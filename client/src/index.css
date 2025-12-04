@@ -12,11 +12,11 @@
   --color-background: hsl(240 15% 8%); /* Deep midnight */
   --color-foreground: hsl(40 20% 95%); /* Warm white */
   
-  --color-card: hsl(35 35% 88%); /* Warm parchment */
-  --color-card-foreground: hsl(30 25% 12%); /* Rich ink */
+  --color-card: hsl(30 25% 18%); /* Dark wood/leather card */
+  --color-card-foreground: hsl(40 30% 90%); /* Light cream text */
   
-  --color-popover: hsl(35 35% 88%);
-  --color-popover-foreground: hsl(30 25% 12%);
+  --color-popover: hsl(30 25% 18%);
+  --color-popover-foreground: hsl(40 30% 90%);
   
   --color-primary: hsl(42 95% 55%); /* Bright gold */
   --color-primary-foreground: hsl(240 15% 8%);
@@ -72,13 +72,10 @@
     font-family: var(--font-display);
   }
 
+  /* Parchment style - now with DARK text for readability */
   .parchment {
-    background-image: 
-      linear-gradient(135deg, rgba(255,255,255,0.1) 0%, transparent 50%),
-      url('/attached_assets/generated_images/old_yellowed_parchment_paper_texture..png');
-    background-size: 100%, cover;
-    background-blend-mode: overlay, multiply;
-    @apply bg-card text-card-foreground shadow-2xl border border-primary/20;
+    background: linear-gradient(135deg, hsl(30 25% 22%) 0%, hsl(30 20% 16%) 100%);
+    @apply text-foreground shadow-2xl border border-primary/30;
     position: relative;
   }
   
@@ -94,6 +91,40 @@
     -webkit-mask-composite: xor;
     mask-composite: exclude;
     pointer-events: none;
+  }
+
+  /* Light parchment variant for detail panels */
+  .parchment-light {
+    background: linear-gradient(135deg, hsl(35 40% 85%) 0%, hsl(35 35% 78%) 100%);
+    @apply shadow-2xl border border-primary/30;
+    color: hsl(30 30% 15%); /* Dark brown text */
+    position: relative;
+  }
+  
+  .parchment-light::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1px;
+    background: linear-gradient(135deg, hsl(42 95% 55% / 0.5), transparent 50%, hsl(42 95% 55% / 0.3));
+    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    pointer-events: none;
+  }
+
+  .parchment-light strong,
+  .parchment-light h1,
+  .parchment-light h2,
+  .parchment-light h3,
+  .parchment-light h4 {
+    color: hsl(30 40% 18%);
+  }
+
+  .parchment-light .text-muted-foreground {
+    color: hsl(30 20% 35%);
   }
 }
 
@@ -262,4 +293,21 @@ input:focus, textarea:focus, select:focus {
   flex: 1;
   height: 1px;
   background: linear-gradient(90deg, transparent, hsl(42 95% 55% / 0.5), transparent);
+}
+
+/* Race/Class card in list - dark themed */
+.selection-card {
+  background: linear-gradient(135deg, hsl(30 20% 16%) 0%, hsl(30 15% 12%) 100%);
+  border: 1px solid hsl(42 60% 30% / 0.3);
+  transition: all 0.3s ease;
+}
+
+.selection-card:hover {
+  border-color: hsl(42 95% 55% / 0.5);
+  background: linear-gradient(135deg, hsl(30 25% 20%) 0%, hsl(30 20% 15%) 100%);
+}
+
+.selection-card.selected {
+  border-color: hsl(42 95% 55% / 0.8);
+  box-shadow: 0 0 20px hsl(42 95% 55% / 0.2);
 }

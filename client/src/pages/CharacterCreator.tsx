@@ -26,6 +26,7 @@ import {
   type ClassDetail,
   type BackgroundDetail
 } from "@/lib/api";
+import { getRaceImage } from "@/lib/raceImages";
 
 interface CharacterDraft {
   name: string;
@@ -293,19 +294,28 @@ export default function CharacterCreator() {
                             key={race.slug}
                             data-testid={`race-${race.slug}`}
                             onClick={() => updateDraft({ race, subrace: "" })}
-                            className={`p-4 cursor-pointer transition-all hover:border-primary/50
-                              ${draft.race?.slug === race.slug ? 'ring-2 ring-primary bg-primary/5' : ''}
+                            className={`selection-card p-4 cursor-pointer rounded-xl
+                              ${draft.race?.slug === race.slug ? 'selected ring-2 ring-primary' : ''}
                             `}
                           >
-                            <div className="flex justify-between items-start">
-                              <div>
-                                <h3 className="font-serif font-bold">{race.name}</h3>
-                                <p className="text-xs text-muted-foreground mt-1">{race.asi_desc}</p>
+                            <div className="flex gap-3 items-center">
+                              <div className="w-12 h-12 rounded-lg bg-gradient-to-br from-primary/20 to-primary/5 border border-primary/20 flex items-center justify-center overflow-hidden shrink-0">
+                                {getRaceImage(race.slug) ? (
+                                  <img src={getRaceImage(race.slug)!} alt={race.name} className="w-full h-full object-cover" />
+                                ) : (
+                                  <Users className="w-6 h-6 text-primary/60" />
+                                )}
                               </div>
-                              <Badge variant="outline" className="text-xs">
-                                <Footprints className="w-3 h-3 mr-1" />
-                                {race.speed?.walk || 30}ft
-                              </Badge>
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-center justify-between gap-2">
+                                  <h3 className="font-serif font-bold text-foreground truncate">{race.name}</h3>
+                                  <Badge variant="outline" className="text-xs border-primary/30 text-primary shrink-0">
+                                    <Footprints className="w-3 h-3 mr-1" />
+                                    {race.speed?.walk || 30}ft
+                                  </Badge>
+                                </div>
+                                <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{race.asi_desc}</p>
+                              </div>
                             </div>
                           </Card>
                         ))}
@@ -318,67 +328,75 @@ export default function CharacterCreator() {
                 <div className="flex-1 min-w-0">
                   {draft.race ? (
                     <ScrollArea className="h-[calc(100vh-280px)]">
-                      <Card className="parchment">
+                      <Card className="parchment-light rounded-xl">
                         <CardContent className="p-6 space-y-6">
-                          <div>
-                            <h2 className="text-2xl font-display mb-2">{draft.race.name}</h2>
-                            <p className="text-sm text-muted-foreground italic">{draft.race.document__title || "SRD"}</p>
+                          <div className="flex gap-6">
+                            <div className="w-32 h-32 rounded-xl bg-gradient-to-br from-amber-100 to-amber-50 border-2 border-primary/30 flex items-center justify-center overflow-hidden shrink-0 shadow-lg">
+                              {getRaceImage(draft.race.slug) ? (
+                                <img src={getRaceImage(draft.race.slug)!} alt={draft.race.name} className="w-full h-full object-cover" />
+                              ) : (
+                                <Users className="w-12 h-12 text-primary/40" />
+                              )}
+                            </div>
+                            <div className="flex-1">
+                              <h2 className="text-3xl font-display text-amber-900 mb-1">{draft.race.name}</h2>
+                              <p className="text-sm italic text-amber-700/70">{draft.race.document__title || "SRD 5.1"}</p>
+                              <p className="text-sm leading-relaxed mt-3 text-amber-900/80">{draft.race.desc}</p>
+                            </div>
                           </div>
-
-                          <p className="text-sm leading-relaxed">{draft.race.desc}</p>
 
                           <div className="grid grid-cols-2 gap-4 text-sm">
-                            <div className="flex items-start gap-2">
-                              <Sparkles className="w-4 h-4 text-primary mt-0.5" />
+                            <div className="flex items-start gap-2 p-3 bg-amber-100/50 rounded-lg">
+                              <Sparkles className="w-4 h-4 text-amber-700 mt-0.5" />
                               <div>
-                                <strong>Ability Scores</strong>
-                                <p className="text-muted-foreground">{draft.race.asi_desc}</p>
+                                <strong className="text-amber-900">Ability Scores</strong>
+                                <p className="text-amber-800/70">{draft.race.asi_desc}</p>
                               </div>
                             </div>
-                            <div className="flex items-start gap-2">
-                              <Footprints className="w-4 h-4 text-primary mt-0.5" />
+                            <div className="flex items-start gap-2 p-3 bg-amber-100/50 rounded-lg">
+                              <Footprints className="w-4 h-4 text-amber-700 mt-0.5" />
                               <div>
-                                <strong>Speed</strong>
-                                <p className="text-muted-foreground">{draft.race.speed_desc}</p>
+                                <strong className="text-amber-900">Speed</strong>
+                                <p className="text-amber-800/70">{draft.race.speed_desc}</p>
                               </div>
                             </div>
-                            <div className="flex items-start gap-2">
-                              <Eye className="w-4 h-4 text-primary mt-0.5" />
+                            <div className="flex items-start gap-2 p-3 bg-amber-100/50 rounded-lg">
+                              <Eye className="w-4 h-4 text-amber-700 mt-0.5" />
                               <div>
-                                <strong>Vision</strong>
-                                <p className="text-muted-foreground">{draft.race.vision || "Normal"}</p>
+                                <strong className="text-amber-900">Vision</strong>
+                                <p className="text-amber-800/70">{draft.race.vision || "Normal"}</p>
                               </div>
                             </div>
-                            <div className="flex items-start gap-2">
-                              <MessageSquare className="w-4 h-4 text-primary mt-0.5" />
+                            <div className="flex items-start gap-2 p-3 bg-amber-100/50 rounded-lg">
+                              <MessageSquare className="w-4 h-4 text-amber-700 mt-0.5" />
                               <div>
-                                <strong>Languages</strong>
-                                <p className="text-muted-foreground">{draft.race.languages}</p>
+                                <strong className="text-amber-900">Languages</strong>
+                                <p className="text-amber-800/70">{draft.race.languages}</p>
                               </div>
                             </div>
                           </div>
 
-                          <div className="flex items-start gap-2">
-                            <Users className="w-4 h-4 text-primary mt-0.5" />
+                          <div className="flex items-start gap-2 p-3 bg-amber-100/50 rounded-lg">
+                            <Users className="w-4 h-4 text-amber-700 mt-0.5" />
                             <div>
-                              <strong>Size</strong>
-                              <p className="text-muted-foreground">{draft.race.size}</p>
+                              <strong className="text-amber-900">Size</strong>
+                              <p className="text-amber-800/70">{draft.race.size}</p>
                             </div>
                           </div>
 
                           {draft.race.age && (
-                            <div>
-                              <strong className="text-sm">Age</strong>
-                              <p className="text-sm text-muted-foreground">{draft.race.age}</p>
+                            <div className="p-3 bg-amber-100/50 rounded-lg">
+                              <strong className="text-sm text-amber-900">Age</strong>
+                              <p className="text-sm text-amber-800/70">{draft.race.age}</p>
                             </div>
                           )}
 
                           {draft.race.traits && (
-                            <Accordion type="single" collapsible>
-                              <AccordionItem value="traits">
-                                <AccordionTrigger className="font-serif">Racial Traits</AccordionTrigger>
-                                <AccordionContent>
-                                  <div className="text-sm whitespace-pre-wrap leading-relaxed">
+                            <Accordion type="single" collapsible className="bg-amber-100/30 rounded-lg">
+                              <AccordionItem value="traits" className="border-amber-300/50">
+                                <AccordionTrigger className="font-serif text-amber-900 px-3">Racial Traits</AccordionTrigger>
+                                <AccordionContent className="px-3">
+                                  <div className="text-sm whitespace-pre-wrap leading-relaxed text-amber-900/80">
                                     {draft.race.traits}
                                   </div>
                                 </AccordionContent>
@@ -388,17 +406,17 @@ export default function CharacterCreator() {
 
                           {draft.race.subraces && draft.race.subraces.length > 0 && (
                             <div>
-                              <Label className="font-serif text-lg mb-3 block">Choose Subrace</Label>
+                              <Label className="font-serif text-lg mb-3 block text-amber-900">Choose Subrace</Label>
                               <RadioGroup 
                                 value={draft.subrace} 
                                 onValueChange={(val) => updateDraft({ subrace: val })}
                               >
                                 {draft.race.subraces.map((sub) => (
-                                  <div key={sub.slug} className="flex items-start space-x-3 p-3 rounded-lg border border-[#8B4513]/20 hover:bg-primary/5">
-                                    <RadioGroupItem value={sub.slug} id={sub.slug} />
+                                  <div key={sub.slug} className="flex items-start space-x-3 p-3 rounded-lg border border-amber-300/50 hover:bg-amber-100/50 bg-amber-50/50">
+                                    <RadioGroupItem value={sub.slug} id={sub.slug} className="border-amber-600" />
                                     <Label htmlFor={sub.slug} className="cursor-pointer flex-1">
-                                      <span className="font-bold">{sub.name}</span>
-                                      <p className="text-xs text-muted-foreground mt-1">{sub.desc}</p>
+                                      <span className="font-bold text-amber-900">{sub.name}</span>
+                                      <p className="text-xs text-amber-800/70 mt-1">{sub.desc}</p>
                                     </Label>
                                   </div>
                                 ))}
@@ -439,19 +457,24 @@ export default function CharacterCreator() {
                             key={cls.slug}
                             data-testid={`class-${cls.slug}`}
                             onClick={() => updateDraft({ dndClass: cls })}
-                            className={`p-4 cursor-pointer transition-all hover:border-primary/50
-                              ${draft.dndClass?.slug === cls.slug ? 'ring-2 ring-primary bg-primary/5' : ''}
+                            className={`selection-card p-4 cursor-pointer rounded-xl
+                              ${draft.dndClass?.slug === cls.slug ? 'selected ring-2 ring-primary' : ''}
                             `}
                           >
-                            <div className="flex justify-between items-start">
-                              <div>
-                                <h3 className="font-serif font-bold">{cls.name}</h3>
+                            <div className="flex gap-3 items-center">
+                              <div className="w-12 h-12 rounded-lg bg-gradient-to-br from-accent/20 to-accent/5 border border-accent/20 flex items-center justify-center shrink-0">
+                                <Sword className="w-6 h-6 text-accent/60" />
+                              </div>
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-center justify-between gap-2">
+                                  <h3 className="font-serif font-bold text-foreground truncate">{cls.name}</h3>
+                                  <Badge variant="outline" className="text-xs border-accent/30 text-accent shrink-0">
+                                    <Heart className="w-3 h-3 mr-1" />
+                                    {cls.hit_dice}
+                                  </Badge>
+                                </div>
                                 <p className="text-xs text-muted-foreground mt-1">Hit Die: {cls.hit_dice}</p>
                               </div>
-                              <Badge variant="outline" className="text-xs">
-                                <Heart className="w-3 h-3 mr-1" />
-                                {cls.hit_dice}
-                              </Badge>
                             </div>
                           </Card>
                         ))}
