@@ -90,3 +90,103 @@ export async function getAIDMResponse(sessionId: string, message: string, contex
   if (!res.ok) throw new Error("Failed to get AI response");
   return res.json();
 }
+
+// D&D 5e Compendium API
+export interface DndSpell {
+  slug?: string;
+  index?: string;
+  name: string;
+  level: number | string;
+  school: string;
+  casting_time: string;
+  range: string;
+  duration: string;
+  components: string | string[];
+  desc: string | string[];
+  higher_level?: string | string[];
+  ritual?: boolean;
+  concentration?: boolean;
+  classes?: string[] | { name: string }[];
+}
+
+export interface DndMonster {
+  slug?: string;
+  index?: string;
+  name: string;
+  size: string;
+  type: string;
+  alignment: string;
+  armor_class: number | { value: number }[];
+  hit_points: number;
+  hit_dice: string;
+  speed: any;
+  strength: number;
+  dexterity: number;
+  constitution: number;
+  intelligence: number;
+  wisdom: number;
+  charisma: number;
+  challenge_rating: number | string;
+  actions?: any[];
+  special_abilities?: any[];
+}
+
+export interface DndEquipment {
+  slug?: string;
+  index?: string;
+  name: string;
+  equipment_category?: any;
+  cost?: { quantity: number; unit: string };
+  weight?: number;
+  desc?: string[];
+  damage?: any;
+  armor_class?: any;
+}
+
+export async function getSpells(search?: string, limit = 50): Promise<DndSpell[]> {
+  const params = new URLSearchParams();
+  if (search) params.set("search", search);
+  params.set("limit", limit.toString());
+  const res = await fetch(`/api/dnd/spells?${params}`);
+  if (!res.ok) throw new Error("Failed to fetch spells");
+  return res.json();
+}
+
+export async function getSpellByName(name: string): Promise<DndSpell> {
+  const res = await fetch(`/api/dnd/spells/${encodeURIComponent(name)}`);
+  if (!res.ok) throw new Error("Failed to fetch spell");
+  return res.json();
+}
+
+export async function getMonsters(search?: string, limit = 50): Promise<DndMonster[]> {
+  const params = new URLSearchParams();
+  if (search) params.set("search", search);
+  params.set("limit", limit.toString());
+  const res = await fetch(`/api/dnd/monsters?${params}`);
+  if (!res.ok) throw new Error("Failed to fetch monsters");
+  return res.json();
+}
+
+export async function getMonsterByName(name: string): Promise<DndMonster> {
+  const res = await fetch(`/api/dnd/monsters/${encodeURIComponent(name)}`);
+  if (!res.ok) throw new Error("Failed to fetch monster");
+  return res.json();
+}
+
+export async function getEquipment(search?: string, limit = 50): Promise<DndEquipment[]> {
+  const params = new URLSearchParams();
+  if (search) params.set("search", search);
+  params.set("limit", limit.toString());
+  const res = await fetch(`/api/dnd/equipment?${params}`);
+  if (!res.ok) throw new Error("Failed to fetch equipment");
+  return res.json();
+}
+
+export async function getMagicItems(search?: string, limit = 50): Promise<DndEquipment[]> {
+  const params = new URLSearchParams();
+  if (search) params.set("search", search);
+  params.set("limit", limit.toString());
+  const res = await fetch(`/api/dnd/magic-items?${params}`);
+  if (!res.ok) throw new Error("Failed to fetch magic items");
+  return res.json();
+}

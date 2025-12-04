@@ -9,6 +9,22 @@ import {
 } from "@shared/schema";
 import { ZodError } from "zod";
 import OpenAI from "openai";
+import {
+  getSpells,
+  getSpellByName,
+  getMonsters,
+  getMonsterByName,
+  getClasses,
+  getClassByName,
+  getRaces,
+  getRaceByName,
+  getEquipment,
+  getMagicItems,
+  getConditions,
+  getRelevantRulesContext,
+  formatSpellForAI,
+  formatMonsterForAI
+} from "./dndApi";
 
 const openai = new OpenAI({
   apiKey: process.env.AI_INTEGRATIONS_OPENAI_API_KEY,
@@ -146,7 +162,131 @@ export async function registerRoutes(
     }
   });
 
-  // AI DM Response Route
+  // D&D 5e API Routes (Compendium)
+  app.get("/api/dnd/spells", async (req, res) => {
+    try {
+      const search = req.query.search as string | undefined;
+      const limit = parseInt(req.query.limit as string) || 50;
+      const spells = await getSpells(search, limit);
+      res.json(spells);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch spells" });
+    }
+  });
+
+  app.get("/api/dnd/spells/:name", async (req, res) => {
+    try {
+      const spell = await getSpellByName(req.params.name);
+      if (!spell) {
+        res.status(404).json({ error: "Spell not found" });
+        return;
+      }
+      res.json(spell);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch spell" });
+    }
+  });
+
+  app.get("/api/dnd/monsters", async (req, res) => {
+    try {
+      const search = req.query.search as string | undefined;
+      const limit = parseInt(req.query.limit as string) || 50;
+      const monsters = await getMonsters(search, limit);
+      res.json(monsters);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch monsters" });
+    }
+  });
+
+  app.get("/api/dnd/monsters/:name", async (req, res) => {
+    try {
+      const monster = await getMonsterByName(req.params.name);
+      if (!monster) {
+        res.status(404).json({ error: "Monster not found" });
+        return;
+      }
+      res.json(monster);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch monster" });
+    }
+  });
+
+  app.get("/api/dnd/classes", async (req, res) => {
+    try {
+      const classes = await getClasses();
+      res.json(classes);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch classes" });
+    }
+  });
+
+  app.get("/api/dnd/classes/:name", async (req, res) => {
+    try {
+      const dndClass = await getClassByName(req.params.name);
+      if (!dndClass) {
+        res.status(404).json({ error: "Class not found" });
+        return;
+      }
+      res.json(dndClass);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch class" });
+    }
+  });
+
+  app.get("/api/dnd/races", async (req, res) => {
+    try {
+      const races = await getRaces();
+      res.json(races);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch races" });
+    }
+  });
+
+  app.get("/api/dnd/races/:name", async (req, res) => {
+    try {
+      const race = await getRaceByName(req.params.name);
+      if (!race) {
+        res.status(404).json({ error: "Race not found" });
+        return;
+      }
+      res.json(race);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch race" });
+    }
+  });
+
+  app.get("/api/dnd/equipment", async (req, res) => {
+    try {
+      const search = req.query.search as string | undefined;
+      const limit = parseInt(req.query.limit as string) || 50;
+      const equipment = await getEquipment(search, limit);
+      res.json(equipment);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch equipment" });
+    }
+  });
+
+  app.get("/api/dnd/magic-items", async (req, res) => {
+    try {
+      const search = req.query.search as string | undefined;
+      const limit = parseInt(req.query.limit as string) || 50;
+      const items = await getMagicItems(search, limit);
+      res.json(items);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch magic items" });
+    }
+  });
+
+  app.get("/api/dnd/conditions", async (req, res) => {
+    try {
+      const conditions = await getConditions();
+      res.json(conditions);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch conditions" });
+    }
+  });
+
+  // AI DM Response Route - Enhanced with D&D 5e Rules
   app.post("/api/ai/dm-response", async (req, res) => {
     try {
       const { message, sessionId, context } = req.body;
@@ -154,10 +294,26 @@ export async function registerRoutes(
       const chatHistory = await storage.getChatMessages(sessionId);
       const recentHistory = chatHistory.slice(-10);
       
+      const rulesContext = await getRelevantRulesContext(message);
+      
       const systemPrompt = `You are a Dungeon Master for a Dungeons & Dragons 5th Edition game. 
-You are creative, engaging, and follow the D&D 5e rules. You narrate the story, control NPCs and monsters, 
-describe environments vividly, and respond to player actions. Keep responses concise but atmospheric.
-${context ? `Current game context: ${context}` : ''}`;
+You are creative, engaging, and strictly follow the D&D 5e rules from the SRD (System Reference Document).
+You narrate the story, control NPCs and monsters, describe environments vividly, and respond to player actions.
+Keep responses concise but atmospheric.
+
+IMPORTANT D&D 5e Rules to follow:
+- Combat uses the standard action economy: Action, Bonus Action, Reaction, Movement
+- Attacks require attack rolls (d20 + modifiers) vs AC
+- Spells require proper components, casting times, and spell slots
+- Skill checks use ability modifiers + proficiency when applicable
+- Death saves at 0 HP: 3 successes = stable, 3 failures = death
+- Advantage/Disadvantage: roll 2d20, take higher/lower
+
+When players attempt actions, describe the outcome based on D&D 5e rules.
+If a spell or ability is mentioned, apply its actual effects from the rules.
+
+${context ? `Current game context: ${context}` : ''}
+${rulesContext ? `\n[RELEVANT D&D 5e RULES]${rulesContext}` : ''}`;
 
       const messages: OpenAI.Chat.ChatCompletionMessageParam[] = [
         { role: "system", content: systemPrompt },
@@ -172,7 +328,7 @@ ${context ? `Current game context: ${context}` : ''}`;
         model: "gpt-4o-mini",
         messages,
         temperature: 0.8,
-        max_tokens: 300,
+        max_tokens: 400,
       });
 
       const aiResponse = completion.choices[0]?.message?.content || "The DM ponders silently...";

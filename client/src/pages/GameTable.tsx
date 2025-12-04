@@ -6,6 +6,7 @@ import ChatInterface from "@/components/ChatInterface";
 import InitiativeTracker from "@/components/InitiativeTracker";
 import mapBg from "@assets/generated_images/a_top-down_fantasy_world_map_on_old_parchment..png";
 import { createGameSession, updateGameState, getGameState } from "@/lib/api";
+import Compendium from "@/components/Compendium";
 
 interface Token {
   id: string;
@@ -101,6 +102,7 @@ export default function GameTable() {
               <div className="bg-background/80 backdrop-blur p-2 rounded border border-[#8B4513]/30 text-xs text-muted-foreground">
                 Click token to select • Click hex to move
               </div>
+              <Compendium />
             </div>
           </div>
         </ResizablePanel>
