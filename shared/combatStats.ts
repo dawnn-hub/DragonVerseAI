@@ -32,7 +32,7 @@ export function calculateAC(character: Character): number {
       baseAC = armor.baseAC;
     }
     
-    // Armor type determines DEX bonus cap
+    // Armor type determines DEX bonus cap (PHB rules)
     switch (armor.armorType) {
       case 'light':
         maxDexBonus = Infinity; // Full DEX
@@ -41,7 +41,7 @@ export function calculateAC(character: Character): number {
         maxDexBonus = 2; // Max +2 DEX
         break;
       case 'heavy':
-        maxDexBonus = 0; // No DEX bonus
+        maxDexBonus = 0; // No DEX bonus (PHB: heavy armor ignores DEX entirely)
         break;
     }
     
@@ -55,11 +55,25 @@ export function calculateAC(character: Character): number {
   }
   
   // Apply DEX bonus with cap
-  const effectiveDexMod = Math.min(dexMod, maxDexBonus);
+  // PHB: Heavy armor ignores DEX entirely (always 0), light/medium armor allows negative DEX penalty
+  let effectiveDexMod: number;
+  if (armor?.armorType === 'heavy') {
+    effectiveDexMod = 0; // Heavy armor: no DEX contribution at all
+  } else {
+    effectiveDexMod = Math.min(dexMod, maxDexBonus); // Allow negative DEX for light/medium
+  }
   let totalAC = baseAC + effectiveDexMod;
   
-  // Add shield bonus (+2 base, plus magic)
-  if (shield) {
+  // Add shield bonus (+2 base, plus magic) - only if proficient
+  // PHB: Shield proficiency by class
+  const shieldProficientClasses = ['fighter', 'paladin', 'ranger', 'cleric', 'druid', 'barbarian'];
+  const proficiencies = character.proficiencies as CharacterProficiencies | null;
+  const classLower = character.class.toLowerCase();
+  
+  const hasShieldProficiency = shieldProficientClasses.includes(classLower) ||
+    proficiencies?.armor?.some(a => a.toLowerCase().includes('shield') || a.toLowerCase() === 'shields');
+  
+  if (shield && hasShieldProficiency) {
     totalAC += 2;
     if (shield.magicBonus) {
       totalAC += shield.magicBonus;
@@ -79,16 +93,21 @@ export function calculateAC(character: Character): number {
   }
   
   // Check for class features that affect AC (Unarmored Defense)
-  const classLower = character.class.toLowerCase();
+  // Note: classLower already defined above for shield proficiency
   if (!armor) {
     if (classLower === 'barbarian') {
-      // Unarmored Defense: 10 + DEX + CON
-      totalAC = 10 + dexMod + getAbilityMod(character.con);
-      if (shield) totalAC += 2;
-    } else if (classLower === 'monk') {
-      // Unarmored Defense: 10 + DEX + WIS
-      totalAC = 10 + dexMod + getAbilityMod(character.wis);
-      if (shield) totalAC += 2;
+      // Barbarian Unarmored Defense: 10 + DEX + CON (can use shield)
+      const barbarianAC = 10 + dexMod + getAbilityMod(character.con);
+      if (barbarianAC > totalAC) {
+        totalAC = barbarianAC;
+        if (shield) totalAC += 2;
+      }
+    } else if (classLower === 'monk' && !shield) {
+      // Monk Unarmored Defense: 10 + DEX + WIS (PHB: no armor or shield)
+      const monkAC = 10 + dexMod + getAbilityMod(character.wis);
+      if (monkAC > totalAC) {
+        totalAC = monkAC;
+      }
     }
   }
   
@@ -112,14 +131,85 @@ export function calculateAttackBonus(character: Character, weapon: EquipmentItem
   
   let attackBonus = abilityMod;
   
-  // Add proficiency if proficient with weapon
-  // For simplicity, assume martial classes are proficient with martial weapons
-  const martialClasses = ['fighter', 'paladin', 'ranger', 'barbarian'];
+  // Add proficiency if proficient with weapon (PHB rules)
   const classLower = character.class.toLowerCase();
-  const isProficient = martialClasses.includes(classLower) || 
-    proficiencies?.weapons?.some(w => weapon?.name?.toLowerCase().includes(w.toLowerCase()));
+  const weaponName = weapon?.name?.toLowerCase() || '';
+  const weaponType = weapon?.weaponType?.toLowerCase() || '';
   
-  if (isProficient !== false) {
+  // PHB class weapon proficiencies
+  const classWeaponProficiencies: Record<string, { simple: boolean; martial: boolean; specific: string[] }> = {
+    fighter: { simple: true, martial: true, specific: [] },
+    paladin: { simple: true, martial: true, specific: [] },
+    ranger: { simple: true, martial: true, specific: [] },
+    barbarian: { simple: true, martial: true, specific: [] },
+    cleric: { simple: true, martial: false, specific: [] },
+    rogue: { simple: true, martial: false, specific: ['hand crossbow', 'longsword', 'rapier', 'shortsword'] },
+    bard: { simple: true, martial: false, specific: ['hand crossbow', 'longsword', 'rapier', 'shortsword'] },
+    monk: { simple: true, martial: false, specific: ['shortsword'] },
+    druid: { simple: false, martial: false, specific: ['club', 'dagger', 'dart', 'javelin', 'mace', 'quarterstaff', 'scimitar', 'sickle', 'sling', 'spear'] },
+    warlock: { simple: false, martial: false, specific: ['dagger', 'dart', 'sling', 'quarterstaff', 'light crossbow'] },
+    sorcerer: { simple: false, martial: false, specific: ['dagger', 'dart', 'sling', 'quarterstaff', 'light crossbow'] },
+    wizard: { simple: false, martial: false, specific: ['dagger', 'dart', 'sling', 'quarterstaff', 'light crossbow'] },
+  };
+  
+  // Simple weapons list
+  const simpleWeapons = ['club', 'dagger', 'greatclub', 'handaxe', 'javelin', 'light hammer', 
+    'mace', 'quarterstaff', 'sickle', 'spear', 'light crossbow', 'dart', 'shortbow', 'sling'];
+  
+  // Determine weapon category first
+  const isSimple = simpleWeapons.some(w => weaponName.includes(w)) || weaponType === 'simple';
+  const isMartial = weaponType === 'martial' || (!isSimple && weapon !== null);
+  
+  // Check proficiency sources
+  let isProficient = false;
+  
+  // Check explicit weapon proficiencies from character data (handle group labels)
+  if (proficiencies?.weapons) {
+    for (const prof of proficiencies.weapons) {
+      const profLower = prof.toLowerCase();
+      // Handle group proficiency labels
+      if (profLower === 'simple weapons' || profLower === 'all simple weapons') {
+        if (isSimple) isProficient = true;
+      } else if (profLower === 'martial weapons' || profLower === 'all martial weapons') {
+        if (isMartial) isProficient = true;
+      } else if (profLower === 'all' || profLower === 'all weapons') {
+        isProficient = true;
+      } else if (profLower === 'monk weapons') {
+        // Monk weapons = shortswords + simple melee
+        if (weaponName.includes('shortsword') || (isSimple && !weaponName.includes('crossbow') && !weaponName.includes('dart') && !weaponName.includes('sling'))) {
+          isProficient = true;
+        }
+      } else if (weaponName.includes(profLower)) {
+        // Direct weapon name match
+        isProficient = true;
+      }
+    }
+  }
+  
+  // Check class-based proficiency
+  const classProficiency = classWeaponProficiencies[classLower];
+  
+  if (classProficiency) {
+    // Check all simple weapons
+    if (isSimple && classProficiency.simple) {
+      isProficient = true;
+    }
+    // Check all martial weapons
+    if (isMartial && classProficiency.martial) {
+      isProficient = true;
+    }
+    // Check specific weapon proficiencies
+    if (classProficiency.specific.some(w => weaponName.includes(w))) {
+      isProficient = true;
+    }
+  }
+  
+  // Unarmed strike - everyone is proficient
+  if (!weapon) {
+    isProficient = true;
+  }
+  
+  if (isProficient === true) {
     attackBonus += proficiencyBonus;
   }
   
