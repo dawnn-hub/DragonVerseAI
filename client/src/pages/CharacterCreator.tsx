@@ -36,6 +36,8 @@ import { getRaceImage } from "@/lib/raceImages";
 interface CharacterDraft {
   name: string;
   gender: 'male' | 'female' | '';
+  level: number;
+  alignment: string;
   race: RaceDetail | null;
   subrace: string;
   draconicAncestry: string;
@@ -532,6 +534,8 @@ const CLASS_PRIMARY_ABILITIES: Record<string, string[]> = {
 const initialDraft: CharacterDraft = {
   name: "",
   gender: "",
+  level: 1,
+  alignment: "",
   race: null,
   subrace: "",
   draconicAncestry: "",
@@ -818,6 +822,73 @@ export default function CharacterCreator() {
                           Female
                         </span>
                       </div>
+                    </div>
+                  </div>
+                  
+                  {/* Starting Level and Alignment Row */}
+                  <div className="grid grid-cols-2 gap-6">
+                    {/* Starting Level */}
+                    <div>
+                      <Label className="text-lg font-bold text-amber-900 block mb-4">Starting Level</Label>
+                      <Select
+                        value={String(draft.level || 1)}
+                        onValueChange={(value) => updateDraft({ level: parseInt(value) })}
+                      >
+                        <SelectTrigger 
+                          data-testid="select-level"
+                          className="bg-amber-50/80 border-amber-300 text-amber-900 h-12 text-lg font-bold"
+                        >
+                          <SelectValue placeholder="Select level" />
+                        </SelectTrigger>
+                        <SelectContent className="bg-amber-50 border-amber-300">
+                          {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20].map((lvl) => (
+                            <SelectItem 
+                              key={lvl} 
+                              value={String(lvl)}
+                              className="text-amber-900 hover:bg-amber-100 focus:bg-amber-100"
+                            >
+                              Level {lvl}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    
+                    {/* Alignment */}
+                    <div>
+                      <Label className="text-lg font-bold text-amber-900 block mb-4">Alignment</Label>
+                      <Select
+                        value={draft.alignment || ''}
+                        onValueChange={(value) => updateDraft({ alignment: value })}
+                      >
+                        <SelectTrigger 
+                          data-testid="select-alignment"
+                          className="bg-amber-50/80 border-amber-300 text-amber-900 h-12 text-lg"
+                        >
+                          <SelectValue placeholder="Select alignment" />
+                        </SelectTrigger>
+                        <SelectContent className="bg-amber-50 border-amber-300">
+                          {[
+                            { value: 'lawful-good', label: 'Lawful Good' },
+                            { value: 'neutral-good', label: 'Neutral Good' },
+                            { value: 'chaotic-good', label: 'Chaotic Good' },
+                            { value: 'lawful-neutral', label: 'Lawful Neutral' },
+                            { value: 'true-neutral', label: 'True Neutral' },
+                            { value: 'chaotic-neutral', label: 'Chaotic Neutral' },
+                            { value: 'lawful-evil', label: 'Lawful Evil' },
+                            { value: 'neutral-evil', label: 'Neutral Evil' },
+                            { value: 'chaotic-evil', label: 'Chaotic Evil' },
+                          ].map((align) => (
+                            <SelectItem 
+                              key={align.value} 
+                              value={align.value}
+                              className="text-amber-900 hover:bg-amber-100 focus:bg-amber-100"
+                            >
+                              {align.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
                     </div>
                   </div>
                 </CardContent>
@@ -2618,15 +2689,17 @@ export default function CharacterCreator() {
                           </div>
                         )}
                         
-                        {/* Level & XP */}
+                        {/* Level & Alignment */}
                         <div className="grid grid-cols-2 gap-2 mt-3">
                           <div className="bg-[#252540]/50 rounded-lg p-2 text-center">
-                            <div className="text-2xl font-display text-amber-400">1</div>
+                            <div className="text-2xl font-display text-amber-400">{draft.level || 1}</div>
                             <div className="text-xs text-amber-600 uppercase">Level</div>
                           </div>
                           <div className="bg-[#252540]/50 rounded-lg p-2 text-center">
-                            <div className="text-2xl font-display text-amber-400">0</div>
-                            <div className="text-xs text-amber-600 uppercase">Experience</div>
+                            <div className="text-sm font-bold text-amber-400">
+                              {draft.alignment ? draft.alignment.split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ') : '—'}
+                            </div>
+                            <div className="text-xs text-amber-600 uppercase">Alignment</div>
                           </div>
                         </div>
                       </CardContent>
