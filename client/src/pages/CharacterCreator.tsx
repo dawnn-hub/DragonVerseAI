@@ -1,14 +1,13 @@
 import { useState } from "react";
-import { Link, useLocation } from "wouter";
+import { useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Separator } from "@/components/ui/separator";
 import { ChevronRight, ChevronLeft, Save, Shield, Sword, Brain, Hand } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { useMutation } from "@tanstack/react-query";
+import { createCharacter } from "@/lib/api";
 
 // Generated Assets
 import humanImg from "@assets/generated_images/portrait_of_a_human_ranger..png";
@@ -130,16 +129,42 @@ export default function CharacterCreator() {
     cha: 10,
   });
 
+  const createCharacterMutation = useMutation({
+    mutationFn: createCharacter,
+    onSuccess: (character) => {
+      toast({
+        title: "Character Created!",
+        description: `${character.name} the ${CLASSES.find(c => c.id === character.class)?.name || 'Adventurer'} is ready.`,
+      });
+      localStorage.setItem('currentCharacterId', character.id);
+      setLocation("/game");
+    },
+    onError: () => {
+      toast({
+        title: "Error",
+        description: "Failed to create character. Please try again.",
+        variant: "destructive",
+      });
+    },
+  });
+
   const updateField = (field: string, value: any) => {
     setFormData(prev => ({ ...prev, [field]: value }));
   };
 
   const handleSave = () => {
-    toast({
-      title: "Character Created!",
-      description: `${formData.name} the ${CLASSES.find(c => c.id === formData.class)?.name || 'Adventurer'} is ready.`,
+    createCharacterMutation.mutate({
+      name: formData.name,
+      race: formData.race,
+      class: formData.class,
+      str: formData.str,
+      dex: formData.dex,
+      con: formData.con,
+      int: formData.int,
+      wis: formData.wis,
+      cha: formData.cha,
+      userId: null,
     });
-    setLocation("/game");
   };
 
   return (
@@ -167,6 +192,7 @@ export default function CharacterCreator() {
                 <Label htmlFor="name" className="text-lg font-serif">Character Name</Label>
                 <Input 
                   id="name" 
+                  data-testid="input-character-name"
                   value={formData.name}
                   onChange={(e) => updateField("name", e.target.value)}
                   className="bg-background/50 border-[#8B4513]/30 font-display text-xl h-12"
@@ -180,6 +206,7 @@ export default function CharacterCreator() {
                   {RACES.map(race => (
                     <div 
                       key={race.id}
+                      data-testid={`select-race-${race.id}`}
                       onClick={() => updateField("race", race.id)}
                       className={`
                         cursor-pointer rounded-xl border-2 transition-all relative overflow-hidden group flex flex-col h-full
@@ -188,7 +215,6 @@ export default function CharacterCreator() {
                           : "border-[#8B4513]/20 hover:border-[#8B4513]/50 bg-card/60 hover:bg-card/80"}
                       `}
                     >
-                      {/* Image Header */}
                       <div className="h-40 w-full overflow-hidden relative bg-neutral-900">
                         <img 
                           src={race.image} 
@@ -207,7 +233,6 @@ export default function CharacterCreator() {
                         </div>
                       </div>
 
-                      {/* Content Body */}
                       <div className="p-4 space-y-3 flex-1 flex flex-col bg-card/80">
                         <div className="space-y-1">
                            <span className="text-xs uppercase tracking-wider text-black font-extrabold opacity-70">Key Details</span>
@@ -220,7 +245,6 @@ export default function CharacterCreator() {
                         </div>
                       </div>
                       
-                      {/* Selection Indicator */}
                       {formData.race === race.id && (
                         <div className="absolute top-2 right-2 bg-primary text-primary-foreground rounded-full p-1 shadow-lg animate-in zoom-in duration-300">
                           <ChevronRight className="w-4 h-4" />
@@ -241,6 +265,7 @@ export default function CharacterCreator() {
                   {CLASSES.map(cls => (
                     <div 
                       key={cls.id}
+                      data-testid={`select-class-${cls.id}`}
                       onClick={() => updateField("class", cls.id)}
                       className={`
                         cursor-pointer p-4 rounded-lg border-2 transition-all flex items-center gap-4
@@ -277,12 +302,14 @@ export default function CharacterCreator() {
                       <div className="flex items-center gap-4">
                         <Button 
                           variant="outline" size="icon" 
+                          data-testid={`decrease-${stat}`}
                           onClick={() => updateField(stat, Math.max(8, formData[stat as keyof typeof formData] as number - 1))}
                           className="h-8 w-8 rounded-full border-[#8B4513]/30"
                         >-</Button>
-                        <span className="font-display text-2xl w-8 text-center">{formData[stat as keyof typeof formData]}</span>
+                        <span data-testid={`stat-${stat}`} className="font-display text-2xl w-8 text-center">{formData[stat as keyof typeof formData]}</span>
                         <Button 
                           variant="outline" size="icon"
+                          data-testid={`increase-${stat}`}
                           onClick={() => updateField(stat, Math.min(20, formData[stat as keyof typeof formData] as number + 1))}
                           className="h-8 w-8 rounded-full border-[#8B4513]/30"
                         >+</Button>
@@ -303,12 +330,14 @@ export default function CharacterCreator() {
                       <div className="flex items-center gap-4">
                         <Button 
                           variant="outline" size="icon" 
+                          data-testid={`decrease-${stat}`}
                           onClick={() => updateField(stat, Math.max(8, formData[stat as keyof typeof formData] as number - 1))}
                           className="h-8 w-8 rounded-full border-[#8B4513]/30"
                         >-</Button>
-                        <span className="font-display text-2xl w-8 text-center">{formData[stat as keyof typeof formData]}</span>
+                        <span data-testid={`stat-${stat}`} className="font-display text-2xl w-8 text-center">{formData[stat as keyof typeof formData]}</span>
                         <Button 
                           variant="outline" size="icon"
+                          data-testid={`increase-${stat}`}
                           onClick={() => updateField(stat, Math.min(20, formData[stat as keyof typeof formData] as number + 1))}
                           className="h-8 w-8 rounded-full border-[#8B4513]/30"
                         >+</Button>
@@ -336,7 +365,7 @@ export default function CharacterCreator() {
                   {['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'].map(stat => (
                     <div key={stat} className="flex flex-col items-center">
                       <span className="text-xs font-serif font-bold text-muted-foreground">{stat}</span>
-                      <span className="text-xl font-display">{formData[stat.toLowerCase() as keyof typeof formData]}</span>
+                      <span data-testid={`final-${stat.toLowerCase()}`} className="text-xl font-display">{formData[stat.toLowerCase() as keyof typeof formData]}</span>
                     </div>
                   ))}
                 </div>
@@ -352,6 +381,7 @@ export default function CharacterCreator() {
         <div className="p-8 pt-0 flex justify-between">
           <Button 
             variant="outline" 
+            data-testid="button-back"
             onClick={() => setStep(s => Math.max(1, s - 1))}
             disabled={step === 1}
             className="border-[#8B4513]/30 hover:bg-[#8B4513]/10"
@@ -361,6 +391,7 @@ export default function CharacterCreator() {
           
           {step < 4 ? (
             <Button 
+              data-testid="button-next"
               onClick={() => setStep(s => Math.min(4, s + 1))}
               className="bg-primary text-primary-foreground hover:bg-primary/90"
             >
@@ -368,10 +399,12 @@ export default function CharacterCreator() {
             </Button>
           ) : (
             <Button 
+              data-testid="button-save-character"
               onClick={handleSave}
+              disabled={createCharacterMutation.isPending}
               className="bg-green-700 text-white hover:bg-green-800"
             >
-              Start Adventure <Save className="w-4 h-4 ml-2" />
+              {createCharacterMutation.isPending ? "Creating..." : "Start Adventure"} <Save className="w-4 h-4 ml-2" />
             </Button>
           )}
         </div>

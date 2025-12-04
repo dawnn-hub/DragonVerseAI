@@ -4,25 +4,39 @@ import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Send, Sparkles } from "lucide-react";
 import { Card } from "@/components/ui/card";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { getChatMessages, sendChatMessage, getAIDMResponse } from "@/lib/api";
+import type { ChatMessage } from "@shared/schema";
 
-interface Message {
-  id: string;
-  sender: "user" | "ai" | "system";
-  text: string;
-  timestamp: Date;
+interface ChatInterfaceProps {
+  sessionId: string;
 }
 
-export default function ChatInterface() {
-  const [messages, setMessages] = useState<Message[]>([
-    {
-      id: "1",
-      sender: "ai",
-      text: "Welcome, adventurers. I am the Dungeon Master. The air is cold and damp as you enter the ancient crypts. What do you wish to do?",
-      timestamp: new Date(),
-    }
-  ]);
+export default function ChatInterface({ sessionId }: ChatInterfaceProps) {
   const [input, setInput] = useState("");
   const scrollAnchorRef = useRef<HTMLDivElement>(null);
+  const queryClient = useQueryClient();
+
+  const { data: messages = [] } = useQuery({
+    queryKey: ['chatMessages', sessionId],
+    queryFn: () => getChatMessages(sessionId),
+    enabled: !!sessionId,
+  });
+
+  const sendMessageMutation = useMutation({
+    mutationFn: sendChatMessage,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['chatMessages', sessionId] });
+    },
+  });
+
+  const getAIResponseMutation = useMutation({
+    mutationFn: ({ message, context }: { message: string; context?: string }) => 
+      getAIDMResponse(sessionId, message, context),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['chatMessages', sessionId] });
+    },
+  });
 
   useEffect(() => {
     if (scrollAnchorRef.current) {
@@ -30,40 +44,44 @@ export default function ChatInterface() {
     }
   }, [messages]);
 
-  const handleSend = () => {
+  useEffect(() => {
+    if (messages.length === 0 && sessionId) {
+      sendMessageMutation.mutate({
+        sessionId,
+        sender: "ai",
+        text: "Welcome, adventurers. I am the Dungeon Master. The air is cold and damp as you enter the ancient crypts. What do you wish to do?",
+      });
+    }
+  }, [sessionId, messages.length]);
+
+  const handleSend = async () => {
     if (!input.trim()) return;
 
-    const userMsg: Message = {
-      id: Date.now().toString(),
-      sender: "user",
-      text: input,
-      timestamp: new Date(),
-    };
-    setMessages(prev => [...prev, userMsg]);
+    const userMessage = input.trim();
     setInput("");
 
-    // Mock AI Response
-    setTimeout(() => {
-      const aiMsg: Message = {
-        id: (Date.now() + 1).toString(),
-        sender: "ai",
-        text: "The shadows shift as you speak. You hear a low growl emanating from the darkness ahead. Roll for initiative!",
-        timestamp: new Date(),
-      };
-      setMessages(prev => [...prev, aiMsg]);
-    }, 1000);
+    await sendMessageMutation.mutateAsync({
+      sessionId,
+      sender: "user",
+      text: userMessage,
+    });
+
+    getAIResponseMutation.mutate({
+      message: userMessage,
+      context: "The party is exploring ancient crypts.",
+    });
   };
 
   return (
     <Card className="h-full flex flex-col bg-background/80 border-l border-[#8B4513]/30 backdrop-blur-sm">
       <div className="p-4 border-b border-[#8B4513]/20 bg-primary/5 flex items-center gap-2">
         <Sparkles className="w-4 h-4 text-primary" />
-        <h3 className="font-serif font-bold text-foreground">DM AI (Grok)</h3>
+        <h3 className="font-serif font-bold text-foreground">DM AI (GPT-4o-mini)</h3>
       </div>
       
       <ScrollArea className="flex-1 p-4">
         <div className="space-y-4">
-          {messages.map(msg => (
+          {messages.map((msg: ChatMessage) => (
             <div 
               key={msg.id} 
               className={`flex ${msg.sender === 'user' ? 'justify-end' : 'justify-start'}`}
@@ -78,11 +96,19 @@ export default function ChatInterface() {
                     : 'bg-card text-card-foreground border border-[#8B4513]/20 rounded-bl-none'
                   }
                 `}
+                data-testid={`message-${msg.sender}`}
               >
                 {msg.text}
               </div>
             </div>
           ))}
+          {getAIResponseMutation.isPending && (
+            <div className="flex justify-start">
+              <div className="max-w-[80%] p-3 rounded-lg text-sm bg-card text-card-foreground border border-[#8B4513]/20 rounded-bl-none italic opacity-70">
+                The DM is thinking...
+              </div>
+            </div>
+          )}
           <div ref={scrollAnchorRef} />
         </div>
       </ScrollArea>
@@ -95,8 +121,16 @@ export default function ChatInterface() {
             onKeyDown={(e) => e.key === 'Enter' && handleSend()}
             placeholder="Describe your action..."
             className="bg-background/50 border-[#8B4513]/30"
+            data-testid="input-chat-message"
+            disabled={getAIResponseMutation.isPending}
           />
-          <Button onClick={handleSend} size="icon" className="bg-primary text-primary-foreground hover:bg-primary/90">
+          <Button 
+            onClick={handleSend} 
+            size="icon" 
+            className="bg-primary text-primary-foreground hover:bg-primary/90"
+            data-testid="button-send-message"
+            disabled={getAIResponseMutation.isPending}
+          >
             <Send className="w-4 h-4" />
           </Button>
         </div>

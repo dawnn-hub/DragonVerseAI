@@ -1,38 +1,147 @@
-import { type User, type InsertUser } from "@shared/schema";
-import { randomUUID } from "crypto";
+import { 
+  type User, 
+  type InsertUser, 
+  type Character,
+  type InsertCharacter,
+  type GameSession,
+  type InsertGameSession,
+  type GameState,
+  type InsertGameState,
+  type ChatMessage,
+  type InsertChatMessage,
+  users,
+  characters,
+  gameSessions,
+  gameStates,
+  chatMessages
+} from "@shared/schema";
+import { neon } from "@neondatabase/serverless";
+import { drizzle } from "drizzle-orm/neon-http";
+import { eq, desc } from "drizzle-orm";
 
-// modify the interface with any CRUD methods
-// you might need
+const sql = neon(process.env.DATABASE_URL!);
+const db = drizzle(sql);
 
 export interface IStorage {
+  // Users
   getUser(id: string): Promise<User | undefined>;
   getUserByUsername(username: string): Promise<User | undefined>;
   createUser(user: InsertUser): Promise<User>;
+  
+  // Characters
+  createCharacter(character: InsertCharacter): Promise<Character>;
+  getCharacter(id: string): Promise<Character | undefined>;
+  getCharactersByUserId(userId: string): Promise<Character[]>;
+  getAllCharacters(): Promise<Character[]>;
+  
+  // Game Sessions
+  createGameSession(session: InsertGameSession): Promise<GameSession>;
+  getGameSession(id: string): Promise<GameSession | undefined>;
+  getAllGameSessions(): Promise<GameSession[]>;
+  updateGameSession(id: string, data: Partial<InsertGameSession>): Promise<GameSession | undefined>;
+  
+  // Game State
+  createOrUpdateGameState(state: InsertGameState): Promise<GameState>;
+  getGameState(sessionId: string): Promise<GameState | undefined>;
+  
+  // Chat Messages
+  createChatMessage(message: InsertChatMessage): Promise<ChatMessage>;
+  getChatMessages(sessionId: string): Promise<ChatMessage[]>;
 }
 
-export class MemStorage implements IStorage {
-  private users: Map<string, User>;
-
-  constructor() {
-    this.users = new Map();
-  }
-
+export class DatabaseStorage implements IStorage {
+  // Users
   async getUser(id: string): Promise<User | undefined> {
-    return this.users.get(id);
+    const [user] = await db.select().from(users).where(eq(users.id, id));
+    return user;
   }
 
   async getUserByUsername(username: string): Promise<User | undefined> {
-    return Array.from(this.users.values()).find(
-      (user) => user.username === username,
-    );
+    const [user] = await db.select().from(users).where(eq(users.username, username));
+    return user;
   }
 
   async createUser(insertUser: InsertUser): Promise<User> {
-    const id = randomUUID();
-    const user: User = { ...insertUser, id };
-    this.users.set(id, user);
+    const [user] = await db.insert(users).values(insertUser).returning();
     return user;
+  }
+
+  // Characters
+  async createCharacter(character: InsertCharacter): Promise<Character> {
+    const [newCharacter] = await db.insert(characters).values(character).returning();
+    return newCharacter;
+  }
+
+  async getCharacter(id: string): Promise<Character | undefined> {
+    const [character] = await db.select().from(characters).where(eq(characters.id, id));
+    return character;
+  }
+
+  async getCharactersByUserId(userId: string): Promise<Character[]> {
+    return db.select().from(characters).where(eq(characters.userId, userId));
+  }
+
+  async getAllCharacters(): Promise<Character[]> {
+    return db.select().from(characters);
+  }
+
+  // Game Sessions
+  async createGameSession(session: InsertGameSession): Promise<GameSession> {
+    const [newSession] = await db.insert(gameSessions).values(session).returning();
+    return newSession;
+  }
+
+  async getGameSession(id: string): Promise<GameSession | undefined> {
+    const [session] = await db.select().from(gameSessions).where(eq(gameSessions.id, id));
+    return session;
+  }
+
+  async getAllGameSessions(): Promise<GameSession[]> {
+    return db.select().from(gameSessions).orderBy(desc(gameSessions.createdAt));
+  }
+
+  async updateGameSession(id: string, data: Partial<InsertGameSession>): Promise<GameSession | undefined> {
+    const [updated] = await db
+      .update(gameSessions)
+      .set({ ...data, updatedAt: new Date() })
+      .where(eq(gameSessions.id, id))
+      .returning();
+    return updated;
+  }
+
+  // Game State
+  async createOrUpdateGameState(state: InsertGameState): Promise<GameState> {
+    const existing = await this.getGameState(state.sessionId);
+    
+    if (existing) {
+      const [updated] = await db
+        .update(gameStates)
+        .set({ ...state, updatedAt: new Date() })
+        .where(eq(gameStates.sessionId, state.sessionId))
+        .returning();
+      return updated;
+    } else {
+      const [newState] = await db.insert(gameStates).values(state).returning();
+      return newState;
+    }
+  }
+
+  async getGameState(sessionId: string): Promise<GameState | undefined> {
+    const [state] = await db.select().from(gameStates).where(eq(gameStates.sessionId, sessionId));
+    return state;
+  }
+
+  // Chat Messages
+  async createChatMessage(message: InsertChatMessage): Promise<ChatMessage> {
+    const [newMessage] = await db.insert(chatMessages).values(message).returning();
+    return newMessage;
+  }
+
+  async getChatMessages(sessionId: string): Promise<ChatMessage[]> {
+    return db.select().from(chatMessages)
+      .where(eq(chatMessages.sessionId, sessionId))
+      .orderBy(chatMessages.timestamp);
   }
 }
 
-export const storage = new MemStorage();
+export const storage = new DatabaseStorage();
