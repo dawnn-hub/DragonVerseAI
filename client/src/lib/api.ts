@@ -40,6 +40,17 @@ export async function getCharacter(id: string): Promise<Character> {
   return res.json();
 }
 
+export async function generateCharacterPortrait(id: string): Promise<{ portraitUrl: string; character: Character }> {
+  const res = await fetch(`/api/characters/${id}/generate-portrait`, {
+    method: "POST",
+  });
+  if (!res.ok) {
+    if (res.status === 401) throw new Error("401: Unauthorized");
+    throw new Error("Failed to generate portrait");
+  }
+  return res.json();
+}
+
 // Game Sessions
 export async function createGameSession(session: InsertGameSession): Promise<GameSession> {
   const res = await fetch("/api/sessions", {

@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
 import { queryClient } from "@/lib/queryClient";
-import { getCharacters, deleteCharacter } from "@/lib/api";
+import { getCharacters, deleteCharacter, generateCharacterPortrait } from "@/lib/api";
 import type { Character } from "@shared/schema";
 import { 
   Plus, 
@@ -22,7 +22,8 @@ import {
   Loader2,
   Crown,
   Wand2,
-  BookOpen
+  BookOpen,
+  ImagePlus
 } from "lucide-react";
 import {
   AlertDialog,
@@ -74,12 +75,16 @@ function CharacterCard({
   character, 
   onDelete, 
   onSelect,
-  isDeleting 
+  onGeneratePortrait,
+  isDeleting,
+  isGeneratingPortrait
 }: { 
   character: Character; 
   onDelete: () => void;
   onSelect: () => void;
+  onGeneratePortrait: () => void;
   isDeleting: boolean;
+  isGeneratingPortrait: boolean;
 }) {
   const classColor = CLASS_COLORS[character.class] || "from-gray-500 to-gray-700";
   const classIcon = CLASS_ICONS[character.class] || <User className="w-5 h-5" />;
@@ -94,7 +99,7 @@ function CharacterCard({
       <CardHeader className="pb-2">
         <div className="flex items-start justify-between">
           <div className="flex items-center gap-3">
-            <div className={`w-14 h-14 rounded-full bg-gradient-to-br ${classColor} flex items-center justify-center text-white shadow-lg`}>
+            <div className={`w-14 h-14 rounded-full bg-gradient-to-br ${classColor} flex items-center justify-center text-white shadow-lg relative group/avatar`}>
               {character.portraitUrl ? (
                 <img 
                   src={character.portraitUrl} 
@@ -106,6 +111,18 @@ function CharacterCard({
                   {character.name.charAt(0).toUpperCase()}
                 </span>
               )}
+              <button
+                onClick={(e) => { e.stopPropagation(); onGeneratePortrait(); }}
+                disabled={isGeneratingPortrait}
+                className="absolute inset-0 rounded-full bg-black/60 flex items-center justify-center opacity-0 group-hover/avatar:opacity-100 transition-opacity cursor-pointer"
+                data-testid={`button-generate-portrait-${character.id}`}
+              >
+                {isGeneratingPortrait ? (
+                  <Loader2 className="w-5 h-5 text-white animate-spin" />
+                ) : (
+                  <ImagePlus className="w-5 h-5 text-white" />
+                )}
+              </button>
             </div>
             <div>
               <CardTitle className="text-xl font-display text-foreground">
@@ -194,6 +211,7 @@ export default function CharacterSelect() {
   const { toast } = useToast();
   const { isAuthenticated, isLoading: authLoading } = useAuth();
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [generatingPortraitId, setGeneratingPortraitId] = useState<string | null>(null);
 
   const { data: characters = [], isLoading, error } = useQuery({
     queryKey: ['characters'],
@@ -220,6 +238,26 @@ export default function CharacterSelect() {
     },
   });
 
+  const portraitMutation = useMutation({
+    mutationFn: generateCharacterPortrait,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['characters'] });
+      toast({
+        title: "Portrait Generated!",
+        description: "Your character's portrait has been created.",
+      });
+      setGeneratingPortraitId(null);
+    },
+    onError: () => {
+      toast({
+        title: "Portrait Failed",
+        description: "Could not generate portrait. Please try again.",
+        variant: "destructive",
+      });
+      setGeneratingPortraitId(null);
+    },
+  });
+
   const handleDelete = (id: string) => {
     setDeleteId(id);
   };
@@ -228,6 +266,11 @@ export default function CharacterSelect() {
     if (deleteId) {
       deleteMutation.mutate(deleteId);
     }
+  };
+
+  const handleGeneratePortrait = (id: string) => {
+    setGeneratingPortraitId(id);
+    portraitMutation.mutate(id);
   };
 
   const handleSelect = (character: Character) => {
@@ -330,7 +373,9 @@ export default function CharacterSelect() {
                 character={character}
                 onDelete={() => handleDelete(character.id)}
                 onSelect={() => handleSelect(character)}
+                onGeneratePortrait={() => handleGeneratePortrait(character.id)}
                 isDeleting={deleteMutation.isPending && deleteId === character.id}
+                isGeneratingPortrait={portraitMutation.isPending && generatingPortraitId === character.id}
               />
             ))}
             

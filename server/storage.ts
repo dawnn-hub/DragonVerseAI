@@ -33,6 +33,7 @@ export interface IStorage {
   getCharacter(id: string): Promise<Character | undefined>;
   getCharactersByUserId(userId: string): Promise<Character[]>;
   countCharactersByUserId(userId: string): Promise<number>;
+  updateCharacter(id: string, userId: string, data: Partial<InsertCharacter>): Promise<Character | undefined>;
   deleteCharacter(id: string, userId: string): Promise<boolean>;
   
   // Game Sessions
@@ -85,6 +86,15 @@ export class DatabaseStorage implements IStorage {
   async countCharactersByUserId(userId: string): Promise<number> {
     const chars = await db.select().from(characters).where(eq(characters.userId, userId));
     return chars.length;
+  }
+
+  async updateCharacter(id: string, userId: string, data: Partial<InsertCharacter>): Promise<Character | undefined> {
+    const [updated] = await db
+      .update(characters)
+      .set(data)
+      .where(and(eq(characters.id, id), eq(characters.userId, userId)))
+      .returning();
+    return updated;
   }
 
   async deleteCharacter(id: string, userId: string): Promise<boolean> {

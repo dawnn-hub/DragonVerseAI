@@ -120,6 +120,46 @@ export async function registerRoutes(
     }
   });
 
+  app.post("/api/characters/:id/generate-portrait", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const character = await storage.getCharacter(req.params.id);
+      
+      if (!character) {
+        res.status(404).json({ error: "Character not found" });
+        return;
+      }
+      
+      if (character.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+
+      const prompt = `Fantasy character portrait for D&D: A ${character.race}${character.subrace ? ` (${character.subrace})` : ''} ${character.class}${character.subclass ? ` (${character.subclass})` : ''} named ${character.name}. High fantasy art style, detailed face, dramatic lighting, heroic pose, medieval fantasy setting. Professional illustration suitable for a tabletop RPG character portrait.`;
+
+      const response = await openai.images.generate({
+        model: "dall-e-3",
+        prompt,
+        n: 1,
+        size: "1024x1024",
+        quality: "standard",
+      });
+
+      const imageUrl = response.data?.[0]?.url;
+      
+      if (!imageUrl) {
+        res.status(500).json({ error: "Failed to generate portrait" });
+        return;
+      }
+
+      const updated = await storage.updateCharacter(req.params.id, userId, { portraitUrl: imageUrl });
+      res.json({ portraitUrl: imageUrl, character: updated });
+    } catch (error) {
+      console.error("Portrait generation error:", error);
+      res.status(500).json({ error: "Failed to generate portrait" });
+    }
+  });
+
   // Game Session Routes
   app.post("/api/sessions", async (req, res) => {
     try {
