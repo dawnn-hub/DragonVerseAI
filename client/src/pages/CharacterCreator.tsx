@@ -13,8 +13,9 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { 
   ChevronRight, ChevronLeft, Save, User, Users, Sword, 
   BookOpen, Dices, CheckCircle2, Sparkles, Shield, Heart,
-  Eye, Footprints, MessageSquare, Scroll
+  Eye, Footprints, MessageSquare, Scroll, Home, X
 } from "lucide-react";
+import { Link } from "wouter";
 import { useToast } from "@/hooks/use-toast";
 import { 
   createCharacter, 
@@ -174,9 +175,17 @@ export default function CharacterCreator() {
   return (
     <div className="min-h-screen flex bg-background">
       {/* Sidebar Navigation */}
-      <div className="w-64 bg-card/50 border-r border-[#8B4513]/20 p-4 flex flex-col">
-        <h2 className="font-display text-xl mb-6 text-primary">Character Builder</h2>
-        <nav className="space-y-1 flex-1">
+      <div className="w-72 glass-dark border-r border-primary/20 p-6 flex flex-col">
+        {/* Header with Home Button */}
+        <div className="flex items-center justify-between mb-8">
+          <h2 className="font-display text-2xl gradient-text text-glow-subtle">Character Builder</h2>
+          <Link href="/">
+            <Button variant="ghost" size="icon" className="hover:bg-primary/10 hover:text-primary" data-testid="button-home">
+              <Home className="w-5 h-5" />
+            </Button>
+          </Link>
+        </div>
+        <nav className="space-y-2 flex-1">
           {STEPS.map((s, idx) => {
             const Icon = s.icon;
             const isActive = idx === step;
@@ -190,30 +199,48 @@ export default function CharacterCreator() {
                 disabled={!isAccessible}
                 data-testid={`nav-${s.id}`}
                 className={`
-                  w-full flex items-center gap-3 px-3 py-2 rounded-lg text-left transition-all
-                  ${isActive ? 'bg-primary text-primary-foreground' : ''}
+                  w-full flex items-center gap-4 px-4 py-3 rounded-xl text-left transition-all duration-300
+                  ${isActive ? 'bg-gradient-to-r from-primary/20 to-primary/5 border border-primary/40 glow-gold-sm' : ''}
                   ${isCompleted ? 'text-primary hover:bg-primary/10' : ''}
-                  ${!isAccessible ? 'text-muted-foreground/50 cursor-not-allowed' : 'cursor-pointer'}
+                  ${!isAccessible ? 'text-muted-foreground/40 cursor-not-allowed' : 'cursor-pointer hover:bg-white/5'}
                 `}
               >
-                <div className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold
-                  ${isCompleted ? 'bg-primary text-primary-foreground' : 'bg-muted'}
+                <div className={`w-8 h-8 rounded-lg flex items-center justify-center text-xs font-bold transition-all
+                  ${isActive ? 'bg-primary text-primary-foreground glow-gold-sm' : ''}
+                  ${isCompleted ? 'bg-primary/20 text-primary border border-primary/30' : ''}
+                  ${!isActive && !isCompleted ? 'bg-muted/50 text-muted-foreground' : ''}
                 `}>
-                  {isCompleted ? <CheckCircle2 className="w-4 h-4" /> : idx + 1}
+                  {isCompleted ? <CheckCircle2 className="w-4 h-4" /> : <Icon className="w-4 h-4" />}
                 </div>
-                <span className="font-serif">{s.label}</span>
+                <div className="flex flex-col">
+                  <span className={`font-serif font-medium ${isActive ? 'text-primary' : ''}`}>{s.label}</span>
+                  <span className="text-xs text-muted-foreground/60">Step {idx + 1}</span>
+                </div>
               </button>
             );
           })}
         </nav>
 
-        {/* Character Preview */}
-        <div className="mt-auto pt-4 border-t border-[#8B4513]/20">
-          <h3 className="text-sm font-bold text-muted-foreground mb-2">Preview</h3>
-          <div className="text-sm space-y-1">
-            <p className="font-display">{draft.name || "Unnamed Hero"}</p>
-            <p className="text-muted-foreground">{draft.race?.name || "Race"} {draft.dndClass?.name || "Class"}</p>
-            {draft.background && <p className="text-xs text-muted-foreground">{draft.background.name}</p>}
+        {/* Character Preview Card */}
+        <div className="mt-auto pt-6 border-t border-primary/10">
+          <div className="bg-gradient-to-br from-primary/10 to-transparent rounded-xl p-4 border border-primary/20">
+            <div className="flex items-center gap-2 mb-3">
+              <Sparkles className="w-4 h-4 text-primary" />
+              <h3 className="text-sm font-bold text-primary">Character Preview</h3>
+            </div>
+            <div className="space-y-2">
+              <p className="font-display text-lg text-glow-subtle">{draft.name || "Unnamed Hero"}</p>
+              <div className="flex flex-wrap gap-2">
+                {draft.race && <Badge variant="outline" className="border-primary/30 text-primary">{draft.race.name}</Badge>}
+                {draft.dndClass && <Badge variant="outline" className="border-accent/30 text-accent">{draft.dndClass.name}</Badge>}
+              </div>
+              {draft.background && (
+                <p className="text-xs text-muted-foreground flex items-center gap-1">
+                  <BookOpen className="w-3 h-3" />
+                  {draft.background.name}
+                </p>
+              )}
+            </div>
           </div>
         </div>
       </div>

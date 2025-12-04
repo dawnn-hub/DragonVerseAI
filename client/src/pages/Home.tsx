@@ -1,59 +1,104 @@
 import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Scroll, Sword, Users, Crown } from "lucide-react";
+import { Scroll, Sword, Users, Crown, Sparkles, Zap } from "lucide-react";
 import mapBg from "@assets/generated_images/a_top-down_fantasy_world_map_on_old_parchment..png";
 
 export default function Home() {
   return (
     <div className="min-h-screen flex flex-col items-center justify-center p-4 relative overflow-hidden">
-      {/* Background Map Overlay */}
+      {/* Animated Background Effects */}
+      <div className="absolute inset-0 overflow-hidden pointer-events-none">
+        <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-primary/5 rounded-full blur-3xl animate-pulse" />
+        <div className="absolute bottom-1/4 right-1/4 w-80 h-80 bg-accent/5 rounded-full blur-3xl animate-pulse" style={{ animationDelay: '1s' }} />
+        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-secondary/3 rounded-full blur-3xl" />
+      </div>
+
+      {/* Background Map */}
       <div 
-        className="absolute inset-0 opacity-20 pointer-events-none z-0"
+        className="absolute inset-0 opacity-15 pointer-events-none z-0"
         style={{
           backgroundImage: `url(${mapBg})`,
           backgroundSize: 'cover',
-          backgroundPosition: 'center'
+          backgroundPosition: 'center',
+          filter: 'sepia(30%)'
         }}
       />
 
-      <div className="relative z-10 max-w-4xl w-full text-center space-y-12">
-        <div className="space-y-4 animate-in fade-in slide-in-from-top-8 duration-1000">
-          <h1 className="text-6xl md:text-8xl font-display text-primary drop-shadow-[0_4px_4px_rgba(0,0,0,0.8)]">
+      <div className="relative z-10 max-w-5xl w-full text-center space-y-16">
+        {/* Hero Section */}
+        <div className="space-y-6 animate-in fade-in slide-in-from-top-8 duration-1000">
+          <div className="flex items-center justify-center gap-3 mb-4">
+            <Sparkles className="w-6 h-6 text-primary animate-pulse" />
+            <span className="text-sm uppercase tracking-[0.3em] text-primary/80 font-medium">AI-Powered Adventure</span>
+            <Sparkles className="w-6 h-6 text-primary animate-pulse" />
+          </div>
+          
+          <h1 className="text-7xl md:text-9xl font-display gradient-text text-glow leading-none">
             Realms & AI
           </h1>
-          <p className="text-xl md:text-2xl text-muted-foreground font-serif italic max-w-2xl mx-auto">
-            "Where artificial intelligence weaves tales of ancient magic."
+          
+          <p className="text-xl md:text-2xl text-muted-foreground font-serif italic max-w-2xl mx-auto leading-relaxed">
+            "Where artificial intelligence weaves tales of ancient magic 
+            <br className="hidden md:block" />
+            and legendary heroes."
           </p>
+
+          <div className="flex items-center justify-center gap-2 text-sm text-muted-foreground/60">
+            <Zap className="w-4 h-4 text-accent" />
+            <span>Powered by GPT-4</span>
+            <span className="text-primary">•</span>
+            <span>D&D 5th Edition SRD</span>
+            <span className="text-primary">•</span>
+            <span>Real-time Multiplayer</span>
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 w-full">
+        {/* Cards Grid */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-8 w-full animate-in fade-in slide-in-from-bottom-8 duration-1000" style={{ animationDelay: '200ms' }}>
           {/* Host Game */}
           <Link href="/game">
             <div className="group cursor-pointer">
-              <Card className="parchment h-64 flex flex-col items-center justify-center p-6 transition-all duration-300 transform group-hover:-translate-y-2 group-hover:shadow-[0_0_30px_rgba(212,175,55,0.3)] border-primary/20 group-hover:border-primary">
-                <div className="w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mb-4 group-hover:bg-primary/20 transition-colors">
-                  <Crown className="w-8 h-8 text-primary" />
+              <Card className="parchment h-72 flex flex-col items-center justify-center p-8 card-hover relative overflow-hidden">
+                {/* Shimmer Effect */}
+                <div className="absolute inset-0 shimmer opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
+                
+                <div className="relative z-10 flex flex-col items-center">
+                  <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-primary/20 to-primary/5 flex items-center justify-center mb-6 group-hover:scale-110 transition-transform duration-300 border border-primary/30 glow-gold-sm">
+                    <Crown className="w-10 h-10 text-primary" />
+                  </div>
+                  <h2 className="text-2xl font-serif font-bold mb-3 text-primary-foreground group-hover:text-primary transition-colors">
+                    Host Campaign
+                  </h2>
+                  <p className="text-center text-sm text-muted-foreground leading-relaxed">
+                    Lead adventurers as the Dungeon Master, with an AI assistant at your side.
+                  </p>
                 </div>
-                <h2 className="text-2xl font-serif font-bold mb-2 text-primary-foreground">Host Campaign</h2>
-                <p className="text-center text-sm text-muted-foreground">
-                  Lead adventurers as the Dungeon Master, aided by AI.
-                </p>
               </Card>
             </div>
           </Link>
 
-          {/* Character Creator */}
+          {/* Character Creator - Featured */}
           <Link href="/create-character">
-            <div className="group cursor-pointer">
-              <Card className="parchment h-64 flex flex-col items-center justify-center p-6 transition-all duration-300 transform group-hover:-translate-y-2 group-hover:shadow-[0_0_30px_rgba(212,175,55,0.3)] border-primary/20 group-hover:border-primary">
-                <div className="w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mb-4 group-hover:bg-primary/20 transition-colors">
-                  <Scroll className="w-8 h-8 text-primary" />
+            <div className="group cursor-pointer md:-mt-4">
+              <Card className="parchment h-80 flex flex-col items-center justify-center p-8 card-hover relative overflow-hidden animate-pulse-glow">
+                <div className="absolute -top-1 left-1/2 -translate-x-1/2 px-4 py-1 bg-primary text-primary-foreground text-xs font-bold rounded-b-lg uppercase tracking-wider">
+                  Start Here
                 </div>
-                <h2 className="text-2xl font-serif font-bold mb-2 text-primary-foreground">Create Character</h2>
-                <p className="text-center text-sm text-muted-foreground">
-                  Forge a new legend using standard 5th Edition rules.
-                </p>
+                
+                <div className="absolute inset-0 shimmer opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
+                
+                <div className="relative z-10 flex flex-col items-center">
+                  <div className="w-24 h-24 rounded-2xl bg-gradient-to-br from-primary/30 to-primary/10 flex items-center justify-center mb-6 group-hover:scale-110 transition-transform duration-300 border-2 border-primary/40 glow-gold">
+                    <Scroll className="w-12 h-12 text-primary" />
+                  </div>
+                  <h2 className="text-3xl font-serif font-bold mb-3 text-primary-foreground group-hover:text-primary transition-colors">
+                    Create Character
+                  </h2>
+                  <p className="text-center text-sm text-muted-foreground leading-relaxed">
+                    Forge your legend with official D&D 5e races, classes, and backgrounds.
+                  </p>
+                </div>
               </Card>
             </div>
           </Link>
@@ -61,22 +106,35 @@ export default function Home() {
           {/* Join Game */}
           <Link href="/game">
             <div className="group cursor-pointer">
-              <Card className="parchment h-64 flex flex-col items-center justify-center p-6 transition-all duration-300 transform group-hover:-translate-y-2 group-hover:shadow-[0_0_30px_rgba(212,175,55,0.3)] border-primary/20 group-hover:border-primary">
-                <div className="w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mb-4 group-hover:bg-primary/20 transition-colors">
-                  <Users className="w-8 h-8 text-primary" />
+              <Card className="parchment h-72 flex flex-col items-center justify-center p-8 card-hover relative overflow-hidden">
+                <div className="absolute inset-0 shimmer opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
+                
+                <div className="relative z-10 flex flex-col items-center">
+                  <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-accent/20 to-accent/5 flex items-center justify-center mb-6 group-hover:scale-110 transition-transform duration-300 border border-accent/30">
+                    <Users className="w-10 h-10 text-accent" />
+                  </div>
+                  <h2 className="text-2xl font-serif font-bold mb-3 text-primary-foreground group-hover:text-accent transition-colors">
+                    Join Party
+                  </h2>
+                  <p className="text-center text-sm text-muted-foreground leading-relaxed">
+                    Connect to a local session and join your friends on an epic quest.
+                  </p>
                 </div>
-                <h2 className="text-2xl font-serif font-bold mb-2 text-primary-foreground">Join Party</h2>
-                <p className="text-center text-sm text-muted-foreground">
-                  Connect to a local lobby and join the adventure.
-                </p>
               </Card>
             </div>
           </Link>
         </div>
       </div>
       
-      <div className="absolute bottom-4 text-xs text-muted-foreground/50">
-        Powered by OpenAI & Grok • 5th Edition SRD Compatible
+      {/* Footer */}
+      <div className="absolute bottom-6 flex flex-col items-center gap-2 text-xs text-muted-foreground/40">
+        <div className="flex items-center gap-4">
+          <span className="flex items-center gap-1">
+            <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse" />
+            Systems Online
+          </span>
+        </div>
+        <span>Open5e API • OpenAI Integration • 5th Edition Compatible</span>
       </div>
     </div>
   );

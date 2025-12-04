@@ -1,6 +1,9 @@
 import { useState, useEffect } from "react";
+import { Link } from "wouter";
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from "@/components/ui/resizable";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { Button } from "@/components/ui/button";
+import { Home, Swords, BookOpen } from "lucide-react";
 import HexGrid from "@/components/HexGrid";
 import ChatInterface from "@/components/ChatInterface";
 import InitiativeTracker from "@/components/InitiativeTracker";
@@ -80,17 +83,39 @@ export default function GameTable() {
 
   return (
     <div className="h-screen flex flex-col overflow-hidden bg-background">
+      {/* Top Header Bar */}
+      <div className="h-14 glass-dark border-b border-primary/20 flex items-center justify-between px-4 shrink-0">
+        <div className="flex items-center gap-4">
+          <Link href="/">
+            <Button variant="ghost" size="sm" className="gap-2 hover:bg-primary/10 hover:text-primary" data-testid="button-home">
+              <Home className="w-4 h-4" />
+              <span className="hidden sm:inline">Main Menu</span>
+            </Button>
+          </Link>
+          <div className="w-px h-6 bg-primary/20" />
+          <div className="flex items-center gap-2">
+            <Swords className="w-5 h-5 text-primary" />
+            <h1 className="font-display text-lg gradient-text">Adventure Session</h1>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse" />
+          <span>Session Active</span>
+        </div>
+      </div>
+
       <InitiativeTracker tokens={tokens} />
       
       <ResizablePanelGroup direction="horizontal" className="flex-1">
         <ResizablePanel defaultSize={75}>
-          <div className="h-full w-full relative overflow-hidden bg-[#1a1a1a]">
+          <div className="h-full w-full relative overflow-hidden bg-[#0a0a0a]">
             <div 
-              className="absolute inset-0 z-0 opacity-50"
+              className="absolute inset-0 z-0 opacity-40"
               style={{
                 backgroundImage: `url(${mapBg})`,
                 backgroundSize: 'cover',
-                backgroundPosition: 'center'
+                backgroundPosition: 'center',
+                filter: 'sepia(20%)'
               }}
             />
             
@@ -98,16 +123,17 @@ export default function GameTable() {
               <HexGrid tokens={tokens} onMoveToken={handleMoveToken} />
             </div>
 
-            <div className="absolute bottom-4 left-4 z-20 flex gap-2">
-              <div className="bg-background/80 backdrop-blur p-2 rounded border border-[#8B4513]/30 text-xs text-muted-foreground">
-                Click token to select • Click hex to move
+            <div className="absolute bottom-4 left-4 z-20 flex gap-3">
+              <div className="glass px-3 py-2 rounded-lg text-xs text-muted-foreground flex items-center gap-2">
+                <BookOpen className="w-4 h-4 text-primary" />
+                <span>Click token to select • Click hex to move</span>
               </div>
               <Compendium />
             </div>
           </div>
         </ResizablePanel>
         
-        <ResizableHandle withHandle className="bg-[#8B4513]/30" />
+        <ResizableHandle withHandle className="bg-primary/20 hover:bg-primary/40 transition-colors" />
         
         <ResizablePanel defaultSize={25} minSize={20} maxSize={40}>
           {sessionId && <ChatInterface sessionId={sessionId} />}
