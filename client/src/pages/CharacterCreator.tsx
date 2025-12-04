@@ -2006,7 +2006,81 @@ export default function CharacterCreator() {
           )}
 
           {/* Step 6: Misc - Languages & Inventory */}
-          {STEPS[step].id === 'misc' && (
+          {STEPS[step].id === 'misc' && (() => {
+            // Parse language information from race, class, and background
+            const parseLanguages = () => {
+              const knownLanguages: string[] = [];
+              const classLanguages: string[] = [];
+              let raceChoices = 0;
+              let backgroundChoices = 0;
+              
+              // Parse race languages
+              if (draft.race?.languages) {
+                const langText = draft.race.languages.toLowerCase();
+                
+                // Extract known languages from the text
+                const allLangs = [...STANDARD_LANGUAGES, ...EXOTIC_LANGUAGES];
+                allLangs.forEach(lang => {
+                  if (langText.includes(lang.toLowerCase())) {
+                    knownLanguages.push(lang);
+                  }
+                });
+                
+                // Check for language choices in race
+                const raceChoiceMatch = langText.match(/(\d+|one|two|three|four)\s+(?:other\s+)?(?:language|languages)\s+of\s+(?:your|the player's)\s+choice/i);
+                if (raceChoiceMatch) {
+                  const numWord = raceChoiceMatch[1].toLowerCase();
+                  raceChoices = numWord === 'one' ? 1 : numWord === 'two' ? 2 : numWord === 'three' ? 3 : numWord === 'four' ? 4 : parseInt(numWord) || 0;
+                }
+              }
+              
+              // Parse class languages (Druids get Druidic, Rogues get Thieves' Cant)
+              if (draft.dndClass) {
+                const className = draft.dndClass.name.toLowerCase();
+                if (className === 'druid') {
+                  classLanguages.push('Druidic');
+                }
+                if (className === 'rogue') {
+                  classLanguages.push("Thieves' Cant");
+                }
+              }
+              
+              // Parse background languages
+              if (draft.background?.languages) {
+                const bgLangText = draft.background.languages.toLowerCase();
+                
+                // Check for specific languages mentioned
+                const allLangs = [...STANDARD_LANGUAGES, ...EXOTIC_LANGUAGES];
+                allLangs.forEach(lang => {
+                  if (bgLangText.includes(lang.toLowerCase()) && !knownLanguages.includes(lang)) {
+                    knownLanguages.push(lang);
+                  }
+                });
+                
+                // Check for "Thieves' Cant" specifically
+                if (bgLangText.includes("thieves' cant") || bgLangText.includes("thieves cant")) {
+                  if (!classLanguages.includes("Thieves' Cant")) {
+                    classLanguages.push("Thieves' Cant");
+                  }
+                }
+                
+                // Check for language choices
+                const bgChoiceMatch = bgLangText.match(/(\d+|one|two|three|four)\s+(?:language|languages)?\s*(?:of\s+(?:your|the player's)\s+choice)?/i);
+                if (bgChoiceMatch && !bgLangText.includes("thieves")) {
+                  const numWord = bgChoiceMatch[1].toLowerCase();
+                  backgroundChoices = numWord === 'one' ? 1 : numWord === 'two' ? 2 : numWord === 'three' ? 3 : numWord === 'four' ? 4 : parseInt(numWord) || 0;
+                }
+              }
+              
+              const totalChoices = raceChoices + backgroundChoices;
+              const remainingChoices = Math.max(0, totalChoices - draft.selectedLanguages.length);
+              
+              return { knownLanguages, classLanguages, raceChoices, backgroundChoices, totalChoices, remainingChoices };
+            };
+            
+            const { knownLanguages, classLanguages, raceChoices, backgroundChoices, totalChoices, remainingChoices } = parseLanguages();
+            
+            return (
             <div className="h-full flex flex-col animate-in fade-in">
               <div className="text-center mb-6">
                 <h1 className="text-3xl font-display text-primary mb-2">Languages & Inventory</h1>
@@ -2018,21 +2092,41 @@ export default function CharacterCreator() {
                 <div className="w-96 flex-shrink-0">
                   <ScrollArea className="h-[calc(100vh-280px)]">
                     <div className="space-y-4 pr-4">
-                      {/* Languages from Race */}
+                      {/* Language Slots Header */}
+                      {totalChoices > 0 && (
+                        <Card className={`border-2 ${remainingChoices > 0 ? 'bg-amber-500/10 border-amber-500/50' : 'bg-green-500/10 border-green-500/50'}`}>
+                          <CardContent className="p-4">
+                            <div className="flex items-center justify-between">
+                              <span className="font-bold text-amber-100">Language Choices</span>
+                              <Badge className={remainingChoices > 0 ? 'bg-amber-600' : 'bg-green-600'}>
+                                {draft.selectedLanguages.length} / {totalChoices} selected
+                              </Badge>
+                            </div>
+                            <p className="text-xs text-muted-foreground mt-1">
+                              {raceChoices > 0 && `Race: ${raceChoices} choice${raceChoices > 1 ? 's' : ''}`}
+                              {raceChoices > 0 && backgroundChoices > 0 && ' | '}
+                              {backgroundChoices > 0 && `Background: ${backgroundChoices} choice${backgroundChoices > 1 ? 's' : ''}`}
+                            </p>
+                          </CardContent>
+                        </Card>
+                      )}
+                      
+                      {/* Known Languages from Race */}
                       <Card className="bg-[#1a1a2e]/90 border-amber-900/30">
                         <CardContent className="p-4">
                           <h3 className="text-sm font-bold text-amber-400 uppercase tracking-wide mb-3 flex items-center gap-2">
-                            <MessageSquare className="w-4 h-4" />
+                            <Users className="w-4 h-4" />
                             Racial Languages
                           </h3>
-                          {draft.race?.languages ? (
+                          {knownLanguages.length > 0 ? (
                             <div className="flex flex-wrap gap-2">
-                              {draft.race.languages.split(',').map((lang, idx) => (
+                              {knownLanguages.map((lang, idx) => (
                                 <Badge 
                                   key={idx} 
-                                  className="bg-amber-600/20 text-amber-300 border-amber-600/40 font-medium"
+                                  className="bg-green-600/20 text-green-300 border-green-600/40 font-medium"
                                 >
-                                  {lang.trim()}
+                                  <CheckCircle2 className="w-3 h-3 mr-1" />
+                                  {lang}
                                 </Badge>
                               ))}
                             </div>
@@ -2041,6 +2135,33 @@ export default function CharacterCreator() {
                           )}
                         </CardContent>
                       </Card>
+                      
+                      {/* Class Languages */}
+                      {classLanguages.length > 0 && (
+                        <Card className="bg-[#1a1a2e]/90 border-amber-900/30">
+                          <CardContent className="p-4">
+                            <h3 className="text-sm font-bold text-amber-400 uppercase tracking-wide mb-3 flex items-center gap-2">
+                              <Sword className="w-4 h-4" />
+                              Class Languages
+                            </h3>
+                            <div className="flex flex-wrap gap-2">
+                              {classLanguages.map((lang, idx) => (
+                                <Badge 
+                                  key={idx} 
+                                  className="bg-purple-600/20 text-purple-300 border-purple-600/40 font-medium"
+                                >
+                                  <Star className="w-3 h-3 mr-1" />
+                                  {lang}
+                                </Badge>
+                              ))}
+                            </div>
+                            <p className="text-xs text-muted-foreground mt-2">
+                              {classLanguages.includes('Druidic') && 'Druidic is the secret language of druids.'}
+                              {classLanguages.includes("Thieves' Cant") && "Thieves' Cant is a secret mix of dialect and code."}
+                            </p>
+                          </CardContent>
+                        </Card>
+                      )}
 
                       {/* Standard Languages */}
                       <Card className="bg-[#1a1a2e]/90 border-amber-900/30">
@@ -2050,31 +2171,34 @@ export default function CharacterCreator() {
                           </h3>
                           <div className="grid grid-cols-2 gap-2">
                             {STANDARD_LANGUAGES.map((lang) => {
-                              const isRacial = draft.race?.languages?.toLowerCase().includes(lang.toLowerCase());
+                              const isKnown = knownLanguages.includes(lang);
                               const isSelected = draft.selectedLanguages.includes(lang);
+                              const canSelect = !isKnown && (isSelected || remainingChoices > 0);
                               return (
                                 <div
                                   key={lang}
                                   data-testid={`lang-${lang.toLowerCase()}`}
                                   onClick={() => {
-                                    if (isRacial) return;
+                                    if (isKnown) return;
                                     if (isSelected) {
                                       updateDraft({ selectedLanguages: draft.selectedLanguages.filter(l => l !== lang) });
-                                    } else {
+                                    } else if (remainingChoices > 0) {
                                       updateDraft({ selectedLanguages: [...draft.selectedLanguages, lang] });
                                     }
                                   }}
-                                  className={`p-2 rounded-lg border text-sm font-medium cursor-pointer transition-all
-                                    ${isRacial 
+                                  className={`p-2 rounded-lg border text-sm font-medium transition-all
+                                    ${isKnown 
                                       ? 'bg-green-500/20 border-green-500/40 text-green-300 cursor-default' 
                                       : isSelected
-                                        ? 'bg-primary/20 border-primary/60 text-primary'
-                                        : 'bg-[#252540]/50 border-amber-900/20 text-amber-100 hover:border-primary/50'
+                                        ? 'bg-primary/20 border-primary/60 text-primary cursor-pointer'
+                                        : canSelect
+                                          ? 'bg-[#252540]/50 border-amber-900/20 text-amber-100 hover:border-primary/50 cursor-pointer'
+                                          : 'bg-[#252540]/30 border-amber-900/10 text-amber-100/40 cursor-not-allowed'
                                     }`}
                                 >
                                   <div className="flex items-center gap-2">
-                                    {isRacial && <CheckCircle2 className="w-4 h-4 text-green-400" />}
-                                    {isSelected && !isRacial && <CheckCircle2 className="w-4 h-4 text-primary" />}
+                                    {isKnown && <CheckCircle2 className="w-4 h-4 text-green-400" />}
+                                    {isSelected && !isKnown && <CheckCircle2 className="w-4 h-4 text-primary" />}
                                     {lang}
                                   </div>
                                 </div>
@@ -2092,31 +2216,34 @@ export default function CharacterCreator() {
                           </h3>
                           <div className="grid grid-cols-2 gap-2">
                             {EXOTIC_LANGUAGES.map((lang) => {
-                              const isRacial = draft.race?.languages?.toLowerCase().includes(lang.toLowerCase());
+                              const isKnown = knownLanguages.includes(lang);
                               const isSelected = draft.selectedLanguages.includes(lang);
+                              const canSelect = !isKnown && (isSelected || remainingChoices > 0);
                               return (
                                 <div
                                   key={lang}
                                   data-testid={`lang-${lang.toLowerCase()}`}
                                   onClick={() => {
-                                    if (isRacial) return;
+                                    if (isKnown) return;
                                     if (isSelected) {
                                       updateDraft({ selectedLanguages: draft.selectedLanguages.filter(l => l !== lang) });
-                                    } else {
+                                    } else if (remainingChoices > 0) {
                                       updateDraft({ selectedLanguages: [...draft.selectedLanguages, lang] });
                                     }
                                   }}
-                                  className={`p-2 rounded-lg border text-sm font-medium cursor-pointer transition-all
-                                    ${isRacial 
+                                  className={`p-2 rounded-lg border text-sm font-medium transition-all
+                                    ${isKnown 
                                       ? 'bg-green-500/20 border-green-500/40 text-green-300 cursor-default' 
                                       : isSelected
-                                        ? 'bg-primary/20 border-primary/60 text-primary'
-                                        : 'bg-[#252540]/50 border-amber-900/20 text-amber-100 hover:border-primary/50'
+                                        ? 'bg-primary/20 border-primary/60 text-primary cursor-pointer'
+                                        : canSelect
+                                          ? 'bg-[#252540]/50 border-amber-900/20 text-amber-100 hover:border-primary/50 cursor-pointer'
+                                          : 'bg-[#252540]/30 border-amber-900/10 text-amber-100/40 cursor-not-allowed'
                                     }`}
                                 >
                                   <div className="flex items-center gap-2">
-                                    {isRacial && <CheckCircle2 className="w-4 h-4 text-green-400" />}
-                                    {isSelected && !isRacial && <CheckCircle2 className="w-4 h-4 text-primary" />}
+                                    {isKnown && <CheckCircle2 className="w-4 h-4 text-green-400" />}
+                                    {isSelected && !isKnown && <CheckCircle2 className="w-4 h-4 text-primary" />}
                                     {lang}
                                   </div>
                                 </div>
@@ -2229,12 +2356,20 @@ export default function CharacterCreator() {
                               Known Languages
                             </h3>
                             <div className="flex flex-wrap gap-2">
-                              {draft.race?.languages?.split(',').map((lang, idx) => (
+                              {knownLanguages.map((lang, idx) => (
                                 <Badge 
-                                  key={`racial-${idx}`} 
+                                  key={`known-${idx}`} 
                                   className="bg-green-100 text-green-800 border-green-300"
                                 >
-                                  {lang.trim()} (Racial)
+                                  {lang} (Racial)
+                                </Badge>
+                              ))}
+                              {classLanguages.map((lang, idx) => (
+                                <Badge 
+                                  key={`class-${idx}`} 
+                                  className="bg-purple-100 text-purple-800 border-purple-300"
+                                >
+                                  {lang} (Class)
                                 </Badge>
                               ))}
                               {draft.selectedLanguages.map((lang, idx) => (
@@ -2242,10 +2377,10 @@ export default function CharacterCreator() {
                                   key={`selected-${idx}`} 
                                   className="bg-amber-100 text-amber-800 border-amber-300"
                                 >
-                                  {lang}
+                                  {lang} (Chosen)
                                 </Badge>
                               ))}
-                              {(!draft.race?.languages && draft.selectedLanguages.length === 0) && (
+                              {(knownLanguages.length === 0 && classLanguages.length === 0 && draft.selectedLanguages.length === 0) && (
                                 <span className="text-sm text-amber-600 italic">No languages selected</span>
                               )}
                             </div>
@@ -2257,7 +2392,8 @@ export default function CharacterCreator() {
                 </div>
               </div>
             </div>
-          )}
+            );
+          })()}
 
           {/* Step 7: Review */}
           {STEPS[step].id === 'review' && (
