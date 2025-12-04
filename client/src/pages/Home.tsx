@@ -4,9 +4,23 @@ import { Card } from "@/components/ui/card";
 import { Scroll, Sword, Users, Crown, Sparkles, Zap, LogIn, LogOut, User } from "lucide-react";
 import mapBg from "@assets/generated_images/a_top-down_fantasy_world_map_on_old_parchment..png";
 import { useAuth } from "@/hooks/useAuth";
+import { useMutation } from "@tanstack/react-query";
+import { queryClient } from "@/lib/queryClient";
+
+async function logoutUser(): Promise<void> {
+  const res = await fetch("/api/auth/logout", { method: "POST" });
+  if (!res.ok) throw new Error("Logout failed");
+}
 
 export default function Home() {
   const { user, isLoading, isAuthenticated } = useAuth();
+
+  const logoutMutation = useMutation({
+    mutationFn: logoutUser,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/auth/user"] });
+    },
+  });
 
   return (
     <div className="min-h-screen flex flex-col items-center justify-center p-4 relative overflow-hidden">
@@ -17,36 +31,32 @@ export default function Home() {
         ) : isAuthenticated && user ? (
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-2 px-3 py-2 bg-card/80 backdrop-blur rounded-lg border border-primary/20">
-              {user.profileImageUrl ? (
-                <img 
-                  src={user.profileImageUrl} 
-                  alt="Profile" 
-                  className="w-8 h-8 rounded-full object-cover border border-primary/30"
-                  data-testid="img-user-avatar"
-                />
-              ) : (
-                <div className="w-8 h-8 rounded-full bg-primary/20 flex items-center justify-center">
-                  <User className="w-4 h-4 text-primary" />
-                </div>
-              )}
+              <div className="w-8 h-8 rounded-full bg-primary/20 flex items-center justify-center">
+                <User className="w-4 h-4 text-primary" />
+              </div>
               <span className="text-sm font-medium text-foreground" data-testid="text-username">
                 {user.firstName || user.email?.split('@')[0] || 'Adventurer'}
               </span>
             </div>
-            <a href="/api/logout">
-              <Button variant="outline" size="sm" className="gap-2" data-testid="button-logout">
-                <LogOut className="w-4 h-4" />
-                Sign Out
-              </Button>
-            </a>
+            <Button 
+              variant="outline" 
+              size="sm" 
+              className="gap-2" 
+              onClick={() => logoutMutation.mutate()}
+              disabled={logoutMutation.isPending}
+              data-testid="button-logout"
+            >
+              <LogOut className="w-4 h-4" />
+              {logoutMutation.isPending ? "..." : "Sign Out"}
+            </Button>
           </div>
         ) : (
-          <a href="/api/login">
+          <Link href="/auth">
             <Button className="gap-2 glow-gold-sm" data-testid="button-login">
               <LogIn className="w-4 h-4" />
               Sign In
             </Button>
-          </a>
+          </Link>
         )}
       </div>
 

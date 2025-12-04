@@ -7,11 +7,13 @@ import NotFound from "@/pages/not-found";
 import Home from "@/pages/Home";
 import CharacterCreator from "@/pages/CharacterCreator";
 import GameTable from "@/pages/GameTable";
+import Auth from "@/pages/Auth";
 
 function Router() {
   return (
     <Switch>
       <Route path="/" component={Home} />
+      <Route path="/auth" component={Auth} />
       <Route path="/create-character" component={CharacterCreator} />
       <Route path="/game" component={GameTable} />
       <Route component={NotFound} />

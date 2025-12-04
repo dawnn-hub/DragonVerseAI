@@ -1,6 +1,6 @@
 import { 
   type User, 
-  type UpsertUser, 
+  type InsertUser, 
   type Character,
   type InsertCharacter,
   type GameSession,
@@ -23,9 +23,10 @@ const sql = neon(process.env.DATABASE_URL!);
 const db = drizzle(sql);
 
 export interface IStorage {
-  // Users (IMPORTANT: these user operations are mandatory for Replit Auth)
+  // Users
   getUser(id: string): Promise<User | undefined>;
-  upsertUser(user: UpsertUser): Promise<User>;
+  getUserByEmail(email: string): Promise<User | undefined>;
+  createUser(user: InsertUser): Promise<User>;
   
   // Characters
   createCharacter(character: InsertCharacter): Promise<Character>;
@@ -50,24 +51,19 @@ export interface IStorage {
 }
 
 export class DatabaseStorage implements IStorage {
-  // Users (IMPORTANT: these user operations are mandatory for Replit Auth)
+  // Users
   async getUser(id: string): Promise<User | undefined> {
     const [user] = await db.select().from(users).where(eq(users.id, id));
     return user;
   }
 
-  async upsertUser(userData: UpsertUser): Promise<User> {
-    const [user] = await db
-      .insert(users)
-      .values(userData)
-      .onConflictDoUpdate({
-        target: users.id,
-        set: {
-          ...userData,
-          updatedAt: new Date(),
-        },
-      })
-      .returning();
+  async getUserByEmail(email: string): Promise<User | undefined> {
+    const [user] = await db.select().from(users).where(eq(users.email, email));
+    return user;
+  }
+
+  async createUser(userData: InsertUser): Promise<User> {
+    const [user] = await db.insert(users).values(userData).returning();
     return user;
   }
 

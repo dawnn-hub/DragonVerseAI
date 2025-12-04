@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { setupAuth, isAuthenticated } from "./replitAuth";
+import { setupAuth, isAuthenticated } from "./auth";
 import { 
   insertCharacterSchema, 
   insertGameSessionSchema,
@@ -45,25 +45,13 @@ export async function registerRoutes(
   app: Express
 ): Promise<Server> {
   
-  // Setup Replit Auth
+  // Setup custom authentication
   await setupAuth(app);
-
-  // Auth routes
-  app.get('/api/auth/user', isAuthenticated, async (req: any, res) => {
-    try {
-      const userId = req.user.claims.sub;
-      const user = await storage.getUser(userId);
-      res.json(user);
-    } catch (error) {
-      console.error("Error fetching user:", error);
-      res.status(500).json({ message: "Failed to fetch user" });
-    }
-  });
 
   // Character Routes (Protected - users can only access their own characters)
   app.post("/api/characters", isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = req.session.userId;
       
       // Check character limit
       const currentCount = await storage.countCharactersByUserId(userId);
@@ -91,7 +79,7 @@ export async function registerRoutes(
 
   app.get("/api/characters", isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = req.session.userId;
       const characters = await storage.getCharactersByUserId(userId);
       res.json(characters);
     } catch (error) {
@@ -101,7 +89,7 @@ export async function registerRoutes(
 
   app.get("/api/characters/:id", isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = req.session.userId;
       const character = await storage.getCharacter(req.params.id);
       if (!character) {
         res.status(404).json({ error: "Character not found" });
@@ -120,7 +108,7 @@ export async function registerRoutes(
 
   app.delete("/api/characters/:id", isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = req.session.userId;
       const deleted = await storage.deleteCharacter(req.params.id, userId);
       if (!deleted) {
         res.status(404).json({ error: "Character not found or access denied" });
