@@ -1375,6 +1375,28 @@ export default function SoloPlay() {
     });
   }, [selectedHex, abilityMutation]);
 
+  const startCombatMutation = useMutation({
+    mutationFn: ({ encounterId }: { encounterId: string }) => startCombat(id!, encounterId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['solo-session', id] });
+      toast({
+        title: "Combat Started!",
+        description: "Roll for initiative!",
+      });
+    },
+    onError: () => {
+      toast({
+        title: "Error",
+        description: "Failed to start combat",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const handleCombatEnd = useCallback(() => {
+    queryClient.invalidateQueries({ queryKey: ['solo-session', id] });
+  }, [id]);
+
   useEffect(() => {
     const handleKeyPress = (e: KeyboardEvent) => {
       const key = parseInt(e.key);
@@ -1433,28 +1455,6 @@ export default function SoloPlay() {
 
   const { session, character, currentMap, recentLogs, activeEncounter } = data;
   const playerPosition = currentMap?.playerPosition as { q: number; r: number } || { q: 1, r: 1 };
-
-  const startCombatMutation = useMutation({
-    mutationFn: ({ encounterId }: { encounterId: string }) => startCombat(id!, encounterId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['solo-session', id] });
-      toast({
-        title: "Combat Started!",
-        description: "Roll for initiative!",
-      });
-    },
-    onError: () => {
-      toast({
-        title: "Error",
-        description: "Failed to start combat",
-        variant: "destructive",
-      });
-    },
-  });
-
-  const handleCombatEnd = useCallback(() => {
-    queryClient.invalidateQueries({ queryKey: ['solo-session', id] });
-  }, [id]);
 
   if (activeEncounter && activeEncounter.status === 'pending') {
     return (
