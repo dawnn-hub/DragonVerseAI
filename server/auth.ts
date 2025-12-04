@@ -12,14 +12,32 @@ declare module "express-session" {
 }
 
 const SALT_ROUNDS = 12;
+const SESSION_TTL = 7 * 24 * 60 * 60 * 1000; // 1 week
+
+const cookieOptions = {
+  httpOnly: true,
+  secure: process.env.NODE_ENV === "production",
+  sameSite: "lax" as const,
+  maxAge: SESSION_TTL,
+};
+
+export function validateAuthEnv() {
+  if (!process.env.DATABASE_URL) {
+    throw new Error("DATABASE_URL environment variable is required");
+  }
+  if (!process.env.SESSION_SECRET) {
+    throw new Error("SESSION_SECRET environment variable is required");
+  }
+}
 
 export function getSession() {
-  const sessionTtl = 7 * 24 * 60 * 60 * 1000; // 1 week
+  validateAuthEnv();
+  
   const pgStore = connectPg(session);
   const sessionStore = new pgStore({
     conString: process.env.DATABASE_URL,
     createTableIfMissing: false,
-    ttl: sessionTtl,
+    ttl: SESSION_TTL,
     tableName: "sessions",
   });
   return session({
@@ -27,12 +45,7 @@ export function getSession() {
     store: sessionStore,
     resave: false,
     saveUninitialized: false,
-    cookie: {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      maxAge: sessionTtl,
-    },
+    cookie: cookieOptions,
   });
 }
 
@@ -49,9 +62,6 @@ const loginSchema = z.object({
 });
 
 export async function setupAuth(app: Express) {
-  app.set("trust proxy", 1);
-  app.use(getSession());
-
   app.post("/api/auth/register", async (req, res) => {
     try {
       const result = registerSchema.safeParse(req.body);
@@ -146,7 +156,11 @@ export async function setupAuth(app: Express) {
         res.status(500).json({ error: "Logout failed" });
         return;
       }
-      res.clearCookie("connect.sid");
+      res.clearCookie("connect.sid", {
+        httpOnly: cookieOptions.httpOnly,
+        secure: cookieOptions.secure,
+        sameSite: cookieOptions.sameSite,
+      });
       res.json({ success: true });
     });
   });
