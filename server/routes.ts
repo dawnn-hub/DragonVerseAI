@@ -23,7 +23,13 @@ import {
   getConditions,
   getRelevantRulesContext,
   formatSpellForAI,
-  formatMonsterForAI
+  formatMonsterForAI,
+  getAllRacesDetailed,
+  getRaceDetailed,
+  getAllClassesDetailed,
+  getClassDetailed,
+  getAllBackgrounds,
+  getBackgroundDetailed
 } from "./dndApi";
 
 const openai = new OpenAI({
@@ -235,7 +241,8 @@ export async function registerRoutes(
 
   app.get("/api/dnd/races", async (req, res) => {
     try {
-      const races = await getRaces();
+      const detailed = req.query.detailed === 'true';
+      const races = detailed ? await getAllRacesDetailed() : await getRaces();
       res.json(races);
     } catch (error) {
       res.status(500).json({ error: "Failed to fetch races" });
@@ -244,7 +251,8 @@ export async function registerRoutes(
 
   app.get("/api/dnd/races/:name", async (req, res) => {
     try {
-      const race = await getRaceByName(req.params.name);
+      const detailed = req.query.detailed === 'true';
+      const race = detailed ? await getRaceDetailed(req.params.name) : await getRaceByName(req.params.name);
       if (!race) {
         res.status(404).json({ error: "Race not found" });
         return;
@@ -252,6 +260,28 @@ export async function registerRoutes(
       res.json(race);
     } catch (error) {
       res.status(500).json({ error: "Failed to fetch race" });
+    }
+  });
+
+  app.get("/api/dnd/backgrounds", async (req, res) => {
+    try {
+      const backgrounds = await getAllBackgrounds();
+      res.json(backgrounds);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch backgrounds" });
+    }
+  });
+
+  app.get("/api/dnd/backgrounds/:slug", async (req, res) => {
+    try {
+      const background = await getBackgroundDetailed(req.params.slug);
+      if (!background) {
+        res.status(404).json({ error: "Background not found" });
+        return;
+      }
+      res.json(background);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch background" });
     }
   });
 

@@ -1,132 +1,95 @@
-import { useState } from "react";
+import { useState, createContext, useContext, ReactNode } from "react";
 import { useLocation } from "wouter";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ChevronRight, ChevronLeft, Save, Shield, Sword, Brain, Hand } from "lucide-react";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Badge } from "@/components/ui/badge";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { 
+  ChevronRight, ChevronLeft, Save, User, Users, Sword, 
+  BookOpen, Dices, CheckCircle2, Sparkles, Shield, Heart,
+  Eye, Footprints, MessageSquare, Scroll
+} from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { useMutation } from "@tanstack/react-query";
-import { createCharacter } from "@/lib/api";
+import { 
+  createCharacter, 
+  getAllRacesDetailed, 
+  getAllClassesDetailed, 
+  getAllBackgrounds,
+  type RaceDetail,
+  type ClassDetail,
+  type BackgroundDetail
+} from "@/lib/api";
 
-// Generated Assets
-import humanImg from "@assets/generated_images/portrait_of_a_human_ranger..png";
-import elfImg from "@assets/generated_images/portrait_of_an_elf_wizard..png";
-import dwarfImg from "@assets/generated_images/portrait_of_a_dwarf_warrior..png";
-import halflingImg from "@assets/generated_images/portrait_of_a_halfling_rogue..png";
-import dragonbornImg from "@assets/generated_images/portrait_of_a_dragonborn_paladin..png";
-import gnomeImg from "@assets/generated_images/portrait_of_a_gnome_artificer..png";
-import tieflingImg from "@assets/generated_images/portrait_of_a_tiefling_warlock..png";
-import orcImg from "@assets/generated_images/portrait_of_a_half-orc_barbarian..png";
-import goliathImg from "@assets/generated_images/portrait_of_a_goliath_fighter..png";
-import aasimarImg from "@assets/generated_images/portrait_of_an_aasimar_cleric..png";
+interface CharacterDraft {
+  name: string;
+  race: RaceDetail | null;
+  subrace: string;
+  dndClass: ClassDetail | null;
+  background: BackgroundDetail | null;
+  str: number;
+  dex: number;
+  con: number;
+  int: number;
+  wis: number;
+  cha: number;
+  abilityMethod: 'standard' | 'pointbuy' | 'manual';
+}
 
-// Mock Data for 5e - Expanded based on D&D Beyond
-const RACES = [
-  { 
-    id: "human", 
-    name: "Human", 
-    traits: "Resourceful, Skillful, Versatile", 
-    details: "+1 to all Ability Scores, Extra Language",
-    speed: "30ft",
-    image: humanImg
-  },
-  { 
-    id: "elf", 
-    name: "Elf", 
-    traits: "Darkvision, Fey Ancestry, Keen Senses, Trance", 
-    details: "+2 Dex, Perception proficiency",
-    speed: "30ft",
-    image: elfImg
-  },
-  { 
-    id: "dwarf", 
-    name: "Dwarf", 
-    traits: "Darkvision, Dwarven Resilience, Stonecunning", 
-    details: "+2 Con, Poison Resistance",
-    speed: "25ft",
-    image: dwarfImg
-  },
-  { 
-    id: "halfling", 
-    name: "Halfling", 
-    traits: "Lucky, Brave, Halfling Nimbleness", 
-    details: "+2 Dex, Reroll 1s on d20",
-    speed: "25ft",
-    image: halflingImg
-  },
-  { 
-    id: "dragonborn", 
-    name: "Dragonborn", 
-    traits: "Breath Weapon, Damage Resistance", 
-    details: "+2 Str, +1 Cha, Draconic Ancestry",
-    speed: "30ft",
-    image: dragonbornImg
-  },
-  { 
-    id: "gnome", 
-    name: "Gnome", 
-    traits: "Darkvision, Gnome Cunning", 
-    details: "+2 Int, Adv. on Int/Wis/Cha saves vs Magic",
-    speed: "25ft",
-    image: gnomeImg
-  },
-  { 
-    id: "tiefling", 
-    name: "Tiefling", 
-    traits: "Darkvision, Hellish Resistance, Infernal Legacy", 
-    details: "+2 Cha, +1 Int, Fire Resistance",
-    speed: "30ft",
-    image: tieflingImg
-  },
-  { 
-    id: "orc", 
-    name: "Orc", 
-    traits: "Adrenaline Rush, Darkvision, Relentless Endurance", 
-    details: "+2 Str, +1 Con, Powerful Build",
-    speed: "30ft",
-    image: orcImg
-  },
-  { 
-    id: "goliath", 
-    name: "Goliath", 
-    traits: "Stone's Endurance, Powerful Build, Mountain Born", 
-    details: "+2 Str, +1 Con, Athletics proficiency",
-    speed: "30ft",
-    image: goliathImg
-  },
-  { 
-    id: "aasimar", 
-    name: "Aasimar", 
-    traits: "Darkvision, Celestial Resistance, Healing Hands", 
-    details: "+2 Cha, Light Bearer",
-    speed: "30ft",
-    image: aasimarImg
-  }
+const STEPS = [
+  { id: 'name', label: 'Name', icon: User },
+  { id: 'race', label: 'Race', icon: Users },
+  { id: 'class', label: 'Class', icon: Sword },
+  { id: 'background', label: 'Background', icon: BookOpen },
+  { id: 'abilities', label: 'Abilities', icon: Dices },
+  { id: 'review', label: 'Review', icon: CheckCircle2 },
 ];
 
-const CLASSES = [
-  { id: "fighter", name: "Fighter", hitDie: "d10", primary: "Strength or Dexterity" },
-  { id: "wizard", name: "Wizard", hitDie: "d6", primary: "Intelligence" },
-  { id: "rogue", name: "Rogue", hitDie: "d8", primary: "Dexterity" },
-  { id: "cleric", name: "Cleric", hitDie: "d8", primary: "Wisdom" },
-];
+const STANDARD_ARRAY = [15, 14, 13, 12, 10, 8];
+const POINT_BUY_COSTS: Record<number, number> = {
+  8: 0, 9: 1, 10: 2, 11: 3, 12: 4, 13: 5, 14: 7, 15: 9
+};
+
+const initialDraft: CharacterDraft = {
+  name: "",
+  race: null,
+  subrace: "",
+  dndClass: null,
+  background: null,
+  str: 10,
+  dex: 10,
+  con: 10,
+  int: 10,
+  wis: 10,
+  cha: 10,
+  abilityMethod: 'standard',
+};
 
 export default function CharacterCreator() {
-  const [step, setStep] = useState(1);
+  const [step, setStep] = useState(0);
+  const [draft, setDraft] = useState<CharacterDraft>(initialDraft);
+  const [standardArrayAssignments, setStandardArrayAssignments] = useState<Record<string, number>>({});
   const [, setLocation] = useLocation();
   const { toast } = useToast();
-  
-  const [formData, setFormData] = useState({
-    name: "",
-    race: "",
-    class: "",
-    str: 10,
-    dex: 10,
-    con: 10,
-    int: 10,
-    wis: 10,
-    cha: 10,
+
+  const { data: races = [], isLoading: loadingRaces } = useQuery({
+    queryKey: ['races-detailed'],
+    queryFn: getAllRacesDetailed,
+  });
+
+  const { data: classes = [], isLoading: loadingClasses } = useQuery({
+    queryKey: ['classes-detailed'],
+    queryFn: getAllClassesDetailed,
+  });
+
+  const { data: backgrounds = [], isLoading: loadingBackgrounds } = useQuery({
+    queryKey: ['backgrounds'],
+    queryFn: getAllBackgrounds,
   });
 
   const createCharacterMutation = useMutation({
@@ -134,7 +97,7 @@ export default function CharacterCreator() {
     onSuccess: (character) => {
       toast({
         title: "Character Created!",
-        description: `${character.name} the ${CLASSES.find(c => c.id === character.class)?.name || 'Adventurer'} is ready.`,
+        description: `${character.name} is ready for adventure.`,
       });
       localStorage.setItem('currentCharacterId', character.id);
       setLocation("/game");
@@ -148,267 +111,736 @@ export default function CharacterCreator() {
     },
   });
 
-  const updateField = (field: string, value: any) => {
-    setFormData(prev => ({ ...prev, [field]: value }));
+  const updateDraft = (updates: Partial<CharacterDraft>) => {
+    setDraft(prev => ({ ...prev, ...updates }));
+  };
+
+  const getMod = (score: number) => {
+    const mod = Math.floor((score - 10) / 2);
+    return mod >= 0 ? `+${mod}` : `${mod}`;
+  };
+
+  const getPointBuyTotal = () => {
+    return Object.entries({ str: draft.str, dex: draft.dex, con: draft.con, int: draft.int, wis: draft.wis, cha: draft.cha })
+      .reduce((total, [_, val]) => total + (POINT_BUY_COSTS[val] || 0), 0);
+  };
+
+  const assignStandardArray = (ability: string, value: number) => {
+    const newAssignments = { ...standardArrayAssignments };
+    Object.keys(newAssignments).forEach(key => {
+      if (newAssignments[key] === value) delete newAssignments[key];
+    });
+    newAssignments[ability] = value;
+    setStandardArrayAssignments(newAssignments);
+    
+    const stats = { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 };
+    Object.entries(newAssignments).forEach(([key, val]) => {
+      stats[key as keyof typeof stats] = val;
+    });
+    updateDraft(stats);
   };
 
   const handleSave = () => {
+    if (!draft.name || !draft.race || !draft.dndClass) {
+      toast({ title: "Incomplete", description: "Please complete all required steps.", variant: "destructive" });
+      return;
+    }
     createCharacterMutation.mutate({
-      name: formData.name,
-      race: formData.race,
-      class: formData.class,
-      str: formData.str,
-      dex: formData.dex,
-      con: formData.con,
-      int: formData.int,
-      wis: formData.wis,
-      cha: formData.cha,
+      name: draft.name,
+      race: draft.race.slug,
+      class: draft.dndClass.slug,
+      str: draft.str,
+      dex: draft.dex,
+      con: draft.con,
+      int: draft.int,
+      wis: draft.wis,
+      cha: draft.cha,
       userId: null,
     });
   };
 
+  const canProceed = () => {
+    switch (STEPS[step].id) {
+      case 'name': return draft.name.length >= 2;
+      case 'race': return draft.race !== null;
+      case 'class': return draft.dndClass !== null;
+      case 'background': return true;
+      case 'abilities': return true;
+      case 'review': return true;
+      default: return true;
+    }
+  };
+
   return (
-    <div className="min-h-screen p-8 flex items-center justify-center">
-      <Card className="parchment w-full max-w-4xl shadow-2xl min-h-[600px] flex flex-col">
-        <CardHeader className="border-b border-[#8B4513]/20 pb-4">
-          <div className="flex justify-between items-center">
-            <CardTitle className="text-3xl font-display text-primary-foreground">Character Creator</CardTitle>
-            <div className="flex items-center gap-2 text-sm text-muted-foreground font-serif">
-              <span className={step >= 1 ? "text-primary font-bold" : ""}>1. Origin</span>
-              <ChevronRight className="w-4 h-4" />
-              <span className={step >= 2 ? "text-primary font-bold" : ""}>2. Class</span>
-              <ChevronRight className="w-4 h-4" />
-              <span className={step >= 3 ? "text-primary font-bold" : ""}>3. Abilities</span>
-              <ChevronRight className="w-4 h-4" />
-              <span className={step >= 4 ? "text-primary font-bold" : ""}>4. Review</span>
-            </div>
+    <div className="min-h-screen flex bg-background">
+      {/* Sidebar Navigation */}
+      <div className="w-64 bg-card/50 border-r border-[#8B4513]/20 p-4 flex flex-col">
+        <h2 className="font-display text-xl mb-6 text-primary">Character Builder</h2>
+        <nav className="space-y-1 flex-1">
+          {STEPS.map((s, idx) => {
+            const Icon = s.icon;
+            const isActive = idx === step;
+            const isCompleted = idx < step;
+            const isAccessible = idx <= step;
+            
+            return (
+              <button
+                key={s.id}
+                onClick={() => isAccessible && setStep(idx)}
+                disabled={!isAccessible}
+                data-testid={`nav-${s.id}`}
+                className={`
+                  w-full flex items-center gap-3 px-3 py-2 rounded-lg text-left transition-all
+                  ${isActive ? 'bg-primary text-primary-foreground' : ''}
+                  ${isCompleted ? 'text-primary hover:bg-primary/10' : ''}
+                  ${!isAccessible ? 'text-muted-foreground/50 cursor-not-allowed' : 'cursor-pointer'}
+                `}
+              >
+                <div className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold
+                  ${isCompleted ? 'bg-primary text-primary-foreground' : 'bg-muted'}
+                `}>
+                  {isCompleted ? <CheckCircle2 className="w-4 h-4" /> : idx + 1}
+                </div>
+                <span className="font-serif">{s.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Character Preview */}
+        <div className="mt-auto pt-4 border-t border-[#8B4513]/20">
+          <h3 className="text-sm font-bold text-muted-foreground mb-2">Preview</h3>
+          <div className="text-sm space-y-1">
+            <p className="font-display">{draft.name || "Unnamed Hero"}</p>
+            <p className="text-muted-foreground">{draft.race?.name || "Race"} {draft.dndClass?.name || "Class"}</p>
+            {draft.background && <p className="text-xs text-muted-foreground">{draft.background.name}</p>}
           </div>
-        </CardHeader>
+        </div>
+      </div>
 
-        <CardContent className="flex-1 p-8">
-          {step === 1 && (
-            <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-500">
-              <div className="space-y-2">
-                <Label htmlFor="name" className="text-lg font-serif">Character Name</Label>
-                <Input 
-                  id="name" 
-                  data-testid="input-character-name"
-                  value={formData.name}
-                  onChange={(e) => updateField("name", e.target.value)}
-                  className="bg-background/50 border-[#8B4513]/30 font-display text-xl h-12"
-                  placeholder="e.g. Aragorn II"
-                />
+      {/* Main Content */}
+      <div className="flex-1 flex flex-col overflow-hidden">
+        <div className="flex-1 overflow-auto p-8">
+          {/* Step 1: Name */}
+          {STEPS[step].id === 'name' && (
+            <div className="max-w-2xl mx-auto space-y-6 animate-in fade-in">
+              <div className="text-center mb-8">
+                <h1 className="text-3xl font-display text-primary mb-2">Name Your Hero</h1>
+                <p className="text-muted-foreground">Every legend begins with a name.</p>
               </div>
-
-              <div className="space-y-4">
-                <Label className="text-lg font-serif">Choose Race</Label>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 h-[500px] overflow-y-auto pr-4 custom-scrollbar">
-                  {RACES.map(race => (
-                    <div 
-                      key={race.id}
-                      data-testid={`select-race-${race.id}`}
-                      onClick={() => updateField("race", race.id)}
-                      className={`
-                        cursor-pointer rounded-xl border-2 transition-all relative overflow-hidden group flex flex-col h-full
-                        ${formData.race === race.id 
-                          ? "border-primary ring-2 ring-primary/50 bg-card/90" 
-                          : "border-[#8B4513]/20 hover:border-[#8B4513]/50 bg-card/60 hover:bg-card/80"}
-                      `}
-                    >
-                      <div className="h-40 w-full overflow-hidden relative bg-neutral-900">
-                        <img 
-                          src={race.image} 
-                          alt={race.name}
-                          className="w-full h-full object-cover object-top transition-transform duration-700 group-hover:scale-110 block"
-                        />
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent flex items-end p-4">
-                          <div className="w-full flex justify-between items-end">
-                            <h3 className="font-bold font-display text-2xl text-white drop-shadow-[0_2px_2px_rgba(0,0,0,0.8)] tracking-wide">
-                              {race.name}
-                            </h3>
-                            <span className="text-xs font-mono bg-black/70 text-white px-2 py-1 rounded border border-white/20 backdrop-blur-sm shadow-sm">
-                              {race.speed}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="p-4 space-y-3 flex-1 flex flex-col bg-card/80">
-                        <div className="space-y-1">
-                           <span className="text-xs uppercase tracking-wider text-black font-extrabold opacity-70">Key Details</span>
-                           <p className="text-sm font-bold text-black">{race.details}</p>
-                        </div>
-                        
-                        <div className="space-y-1 flex-1">
-                           <span className="text-xs uppercase tracking-wider text-black font-extrabold opacity-70">Racial Traits</span>
-                           <p className="text-sm text-black font-medium leading-relaxed">{race.traits}</p>
-                        </div>
-                      </div>
-                      
-                      {formData.race === race.id && (
-                        <div className="absolute top-2 right-2 bg-primary text-primary-foreground rounded-full p-1 shadow-lg animate-in zoom-in duration-300">
-                          <ChevronRight className="w-4 h-4" />
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {step === 2 && (
-            <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-500">
-               <div className="space-y-2">
-                <Label className="text-lg font-serif">Choose Class</Label>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {CLASSES.map(cls => (
-                    <div 
-                      key={cls.id}
-                      data-testid={`select-class-${cls.id}`}
-                      onClick={() => updateField("class", cls.id)}
-                      className={`
-                        cursor-pointer p-4 rounded-lg border-2 transition-all flex items-center gap-4
-                        ${formData.class === cls.id 
-                          ? "border-primary bg-primary/10 shadow-[0_0_15px_rgba(212,175,55,0.2)]" 
-                          : "border-[#8B4513]/20 hover:border-[#8B4513]/50 bg-background/30"}
-                      `}
-                    >
-                      <div className="w-12 h-12 rounded-full bg-background/50 flex items-center justify-center border border-[#8B4513]/30">
-                        {cls.id === 'fighter' && <Sword className="w-6 h-6 text-muted-foreground" />}
-                        {cls.id === 'wizard' && <Brain className="w-6 h-6 text-muted-foreground" />}
-                        {cls.id === 'cleric' && <Shield className="w-6 h-6 text-muted-foreground" />}
-                        {cls.id === 'rogue' && <Hand className="w-6 h-6 text-muted-foreground" />}
-                      </div>
-                      <div>
-                        <h3 className="font-bold font-serif text-lg">{cls.name}</h3>
-                        <p className="text-xs text-muted-foreground">Hit Die: {cls.hitDie} • Primary: {cls.primary}</p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {step === 3 && (
-            <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-500">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                <div className="space-y-4">
-                  <h3 className="font-serif font-bold text-xl border-b border-[#8B4513]/20 pb-2">Physical</h3>
-                  {['str', 'dex', 'con'].map((stat) => (
-                    <div key={stat} className="flex items-center justify-between">
-                      <Label className="font-serif uppercase w-12">{stat}</Label>
-                      <div className="flex items-center gap-4">
-                        <Button 
-                          variant="outline" size="icon" 
-                          data-testid={`decrease-${stat}`}
-                          onClick={() => updateField(stat, Math.max(8, formData[stat as keyof typeof formData] as number - 1))}
-                          className="h-8 w-8 rounded-full border-[#8B4513]/30"
-                        >-</Button>
-                        <span data-testid={`stat-${stat}`} className="font-display text-2xl w-8 text-center">{formData[stat as keyof typeof formData]}</span>
-                        <Button 
-                          variant="outline" size="icon"
-                          data-testid={`increase-${stat}`}
-                          onClick={() => updateField(stat, Math.min(20, formData[stat as keyof typeof formData] as number + 1))}
-                          className="h-8 w-8 rounded-full border-[#8B4513]/30"
-                        >+</Button>
-                      </div>
-                      <span className="w-12 text-right text-sm text-muted-foreground">
-                        {Math.floor(((formData[stat as keyof typeof formData] as number) - 10) / 2) > 0 ? '+' : ''}
-                        {Math.floor(((formData[stat as keyof typeof formData] as number) - 10) / 2)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-                
-                <div className="space-y-4">
-                  <h3 className="font-serif font-bold text-xl border-b border-[#8B4513]/20 pb-2">Mental</h3>
-                  {['int', 'wis', 'cha'].map((stat) => (
-                    <div key={stat} className="flex items-center justify-between">
-                      <Label className="font-serif uppercase w-12">{stat}</Label>
-                      <div className="flex items-center gap-4">
-                        <Button 
-                          variant="outline" size="icon" 
-                          data-testid={`decrease-${stat}`}
-                          onClick={() => updateField(stat, Math.max(8, formData[stat as keyof typeof formData] as number - 1))}
-                          className="h-8 w-8 rounded-full border-[#8B4513]/30"
-                        >-</Button>
-                        <span data-testid={`stat-${stat}`} className="font-display text-2xl w-8 text-center">{formData[stat as keyof typeof formData]}</span>
-                        <Button 
-                          variant="outline" size="icon"
-                          data-testid={`increase-${stat}`}
-                          onClick={() => updateField(stat, Math.min(20, formData[stat as keyof typeof formData] as number + 1))}
-                          className="h-8 w-8 rounded-full border-[#8B4513]/30"
-                        >+</Button>
-                      </div>
-                      <span className="w-12 text-right text-sm text-muted-foreground">
-                        {Math.floor(((formData[stat as keyof typeof formData] as number) - 10) / 2) > 0 ? '+' : ''}
-                        {Math.floor(((formData[stat as keyof typeof formData] as number) - 10) / 2)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {step === 4 && (
-            <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-500 text-center">
-              <h3 className="text-2xl font-display">Hail, {formData.name}!</h3>
-              <p className="text-muted-foreground font-serif">
-                You are a {RACES.find(r => r.id === formData.race)?.name} {CLASSES.find(c => c.id === formData.class)?.name}.
-              </p>
               
-              <div className="bg-background/30 p-6 rounded-lg border border-[#8B4513]/20 max-w-md mx-auto">
-                <div className="grid grid-cols-3 gap-4">
-                  {['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'].map(stat => (
-                    <div key={stat} className="flex flex-col items-center">
-                      <span className="text-xs font-serif font-bold text-muted-foreground">{stat}</span>
-                      <span data-testid={`final-${stat.toLowerCase()}`} className="text-xl font-display">{formData[stat.toLowerCase() as keyof typeof formData]}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <p className="text-sm text-muted-foreground italic">
-                "Your adventure is about to begin..."
-              </p>
+              <Card className="parchment">
+                <CardContent className="p-8">
+                  <Label htmlFor="name" className="text-lg font-serif block mb-4">Character Name</Label>
+                  <Input 
+                    id="name" 
+                    data-testid="input-character-name"
+                    value={draft.name}
+                    onChange={(e) => updateDraft({ name: e.target.value })}
+                    className="bg-background/50 border-[#8B4513]/30 font-display text-2xl h-14 text-center"
+                    placeholder="Enter your character's name..."
+                  />
+                </CardContent>
+              </Card>
             </div>
           )}
-        </CardContent>
 
-        <div className="p-8 pt-0 flex justify-between">
+          {/* Step 2: Race */}
+          {STEPS[step].id === 'race' && (
+            <div className="h-full flex flex-col animate-in fade-in">
+              <div className="text-center mb-6">
+                <h1 className="text-3xl font-display text-primary mb-2">Choose Your Race</h1>
+                <p className="text-muted-foreground">Your ancestry shapes your abilities and traits.</p>
+              </div>
+              
+              <div className="flex-1 flex gap-6 min-h-0">
+                {/* Race List */}
+                <div className="w-80 flex-shrink-0">
+                  <ScrollArea className="h-[calc(100vh-280px)]">
+                    {loadingRaces ? (
+                      <div className="text-center py-8 text-muted-foreground">Loading races...</div>
+                    ) : (
+                      <div className="space-y-2 pr-4">
+                        {races.map((race) => (
+                          <Card
+                            key={race.slug}
+                            data-testid={`race-${race.slug}`}
+                            onClick={() => updateDraft({ race, subrace: "" })}
+                            className={`p-4 cursor-pointer transition-all hover:border-primary/50
+                              ${draft.race?.slug === race.slug ? 'ring-2 ring-primary bg-primary/5' : ''}
+                            `}
+                          >
+                            <div className="flex justify-between items-start">
+                              <div>
+                                <h3 className="font-serif font-bold">{race.name}</h3>
+                                <p className="text-xs text-muted-foreground mt-1">{race.asi_desc}</p>
+                              </div>
+                              <Badge variant="outline" className="text-xs">
+                                <Footprints className="w-3 h-3 mr-1" />
+                                {race.speed?.walk || 30}ft
+                              </Badge>
+                            </div>
+                          </Card>
+                        ))}
+                      </div>
+                    )}
+                  </ScrollArea>
+                </div>
+
+                {/* Race Details */}
+                <div className="flex-1 min-w-0">
+                  {draft.race ? (
+                    <ScrollArea className="h-[calc(100vh-280px)]">
+                      <Card className="parchment">
+                        <CardContent className="p-6 space-y-6">
+                          <div>
+                            <h2 className="text-2xl font-display mb-2">{draft.race.name}</h2>
+                            <p className="text-sm text-muted-foreground italic">{draft.race.document__title || "SRD"}</p>
+                          </div>
+
+                          <p className="text-sm leading-relaxed">{draft.race.desc}</p>
+
+                          <div className="grid grid-cols-2 gap-4 text-sm">
+                            <div className="flex items-start gap-2">
+                              <Sparkles className="w-4 h-4 text-primary mt-0.5" />
+                              <div>
+                                <strong>Ability Scores</strong>
+                                <p className="text-muted-foreground">{draft.race.asi_desc}</p>
+                              </div>
+                            </div>
+                            <div className="flex items-start gap-2">
+                              <Footprints className="w-4 h-4 text-primary mt-0.5" />
+                              <div>
+                                <strong>Speed</strong>
+                                <p className="text-muted-foreground">{draft.race.speed_desc}</p>
+                              </div>
+                            </div>
+                            <div className="flex items-start gap-2">
+                              <Eye className="w-4 h-4 text-primary mt-0.5" />
+                              <div>
+                                <strong>Vision</strong>
+                                <p className="text-muted-foreground">{draft.race.vision || "Normal"}</p>
+                              </div>
+                            </div>
+                            <div className="flex items-start gap-2">
+                              <MessageSquare className="w-4 h-4 text-primary mt-0.5" />
+                              <div>
+                                <strong>Languages</strong>
+                                <p className="text-muted-foreground">{draft.race.languages}</p>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex items-start gap-2">
+                            <Users className="w-4 h-4 text-primary mt-0.5" />
+                            <div>
+                              <strong>Size</strong>
+                              <p className="text-muted-foreground">{draft.race.size}</p>
+                            </div>
+                          </div>
+
+                          {draft.race.age && (
+                            <div>
+                              <strong className="text-sm">Age</strong>
+                              <p className="text-sm text-muted-foreground">{draft.race.age}</p>
+                            </div>
+                          )}
+
+                          {draft.race.traits && (
+                            <Accordion type="single" collapsible>
+                              <AccordionItem value="traits">
+                                <AccordionTrigger className="font-serif">Racial Traits</AccordionTrigger>
+                                <AccordionContent>
+                                  <div className="text-sm whitespace-pre-wrap leading-relaxed">
+                                    {draft.race.traits}
+                                  </div>
+                                </AccordionContent>
+                              </AccordionItem>
+                            </Accordion>
+                          )}
+
+                          {draft.race.subraces && draft.race.subraces.length > 0 && (
+                            <div>
+                              <Label className="font-serif text-lg mb-3 block">Choose Subrace</Label>
+                              <RadioGroup 
+                                value={draft.subrace} 
+                                onValueChange={(val) => updateDraft({ subrace: val })}
+                              >
+                                {draft.race.subraces.map((sub) => (
+                                  <div key={sub.slug} className="flex items-start space-x-3 p-3 rounded-lg border border-[#8B4513]/20 hover:bg-primary/5">
+                                    <RadioGroupItem value={sub.slug} id={sub.slug} />
+                                    <Label htmlFor={sub.slug} className="cursor-pointer flex-1">
+                                      <span className="font-bold">{sub.name}</span>
+                                      <p className="text-xs text-muted-foreground mt-1">{sub.desc}</p>
+                                    </Label>
+                                  </div>
+                                ))}
+                              </RadioGroup>
+                            </div>
+                          )}
+                        </CardContent>
+                      </Card>
+                    </ScrollArea>
+                  ) : (
+                    <div className="h-full flex items-center justify-center text-muted-foreground">
+                      Select a race to view details
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Step 3: Class */}
+          {STEPS[step].id === 'class' && (
+            <div className="h-full flex flex-col animate-in fade-in">
+              <div className="text-center mb-6">
+                <h1 className="text-3xl font-display text-primary mb-2">Choose Your Class</h1>
+                <p className="text-muted-foreground">Your class defines your abilities and role in combat.</p>
+              </div>
+              
+              <div className="flex-1 flex gap-6 min-h-0">
+                {/* Class List */}
+                <div className="w-80 flex-shrink-0">
+                  <ScrollArea className="h-[calc(100vh-280px)]">
+                    {loadingClasses ? (
+                      <div className="text-center py-8 text-muted-foreground">Loading classes...</div>
+                    ) : (
+                      <div className="space-y-2 pr-4">
+                        {classes.map((cls) => (
+                          <Card
+                            key={cls.slug}
+                            data-testid={`class-${cls.slug}`}
+                            onClick={() => updateDraft({ dndClass: cls })}
+                            className={`p-4 cursor-pointer transition-all hover:border-primary/50
+                              ${draft.dndClass?.slug === cls.slug ? 'ring-2 ring-primary bg-primary/5' : ''}
+                            `}
+                          >
+                            <div className="flex justify-between items-start">
+                              <div>
+                                <h3 className="font-serif font-bold">{cls.name}</h3>
+                                <p className="text-xs text-muted-foreground mt-1">Hit Die: {cls.hit_dice}</p>
+                              </div>
+                              <Badge variant="outline" className="text-xs">
+                                <Heart className="w-3 h-3 mr-1" />
+                                {cls.hit_dice}
+                              </Badge>
+                            </div>
+                          </Card>
+                        ))}
+                      </div>
+                    )}
+                  </ScrollArea>
+                </div>
+
+                {/* Class Details */}
+                <div className="flex-1 min-w-0">
+                  {draft.dndClass ? (
+                    <ScrollArea className="h-[calc(100vh-280px)]">
+                      <Card className="parchment">
+                        <CardContent className="p-6 space-y-6">
+                          <div>
+                            <h2 className="text-2xl font-display mb-2">{draft.dndClass.name}</h2>
+                            <p className="text-sm text-muted-foreground italic">{draft.dndClass.document__title || "SRD"}</p>
+                          </div>
+
+                          <p className="text-sm leading-relaxed">{draft.dndClass.desc}</p>
+
+                          <div className="grid grid-cols-2 gap-4 text-sm">
+                            <div className="flex items-start gap-2">
+                              <Heart className="w-4 h-4 text-primary mt-0.5" />
+                              <div>
+                                <strong>Hit Points</strong>
+                                <p className="text-muted-foreground">{draft.dndClass.hp_at_1st_level}</p>
+                              </div>
+                            </div>
+                            <div className="flex items-start gap-2">
+                              <Shield className="w-4 h-4 text-primary mt-0.5" />
+                              <div>
+                                <strong>Armor</strong>
+                                <p className="text-muted-foreground">{draft.dndClass.prof_armor || "None"}</p>
+                              </div>
+                            </div>
+                            <div className="flex items-start gap-2">
+                              <Sword className="w-4 h-4 text-primary mt-0.5" />
+                              <div>
+                                <strong>Weapons</strong>
+                                <p className="text-muted-foreground">{draft.dndClass.prof_weapons}</p>
+                              </div>
+                            </div>
+                            <div className="flex items-start gap-2">
+                              <Dices className="w-4 h-4 text-primary mt-0.5" />
+                              <div>
+                                <strong>Saving Throws</strong>
+                                <p className="text-muted-foreground">{draft.dndClass.prof_saving_throws}</p>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div>
+                            <strong className="text-sm">Skills</strong>
+                            <p className="text-sm text-muted-foreground">{draft.dndClass.prof_skills}</p>
+                          </div>
+
+                          {draft.dndClass.spellcasting_ability && (
+                            <div>
+                              <strong className="text-sm">Spellcasting</strong>
+                              <p className="text-sm text-muted-foreground">Ability: {draft.dndClass.spellcasting_ability}</p>
+                            </div>
+                          )}
+
+                          <Accordion type="single" collapsible>
+                            <AccordionItem value="equipment">
+                              <AccordionTrigger className="font-serif">Starting Equipment</AccordionTrigger>
+                              <AccordionContent>
+                                <div className="text-sm whitespace-pre-wrap leading-relaxed">
+                                  {draft.dndClass.equipment}
+                                </div>
+                              </AccordionContent>
+                            </AccordionItem>
+                          </Accordion>
+
+                          {draft.dndClass.archetypes && draft.dndClass.archetypes.length > 0 && (
+                            <div>
+                              <strong className="text-sm">{draft.dndClass.subtypes_name || "Subclasses"}</strong>
+                              <div className="flex flex-wrap gap-2 mt-2">
+                                {draft.dndClass.archetypes.map((arch) => (
+                                  <Badge key={arch.slug} variant="secondary">{arch.name}</Badge>
+                                ))}
+                              </div>
+                              <p className="text-xs text-muted-foreground mt-2">Subclass selection available at higher levels</p>
+                            </div>
+                          )}
+                        </CardContent>
+                      </Card>
+                    </ScrollArea>
+                  ) : (
+                    <div className="h-full flex items-center justify-center text-muted-foreground">
+                      Select a class to view details
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Step 4: Background */}
+          {STEPS[step].id === 'background' && (
+            <div className="h-full flex flex-col animate-in fade-in">
+              <div className="text-center mb-6">
+                <h1 className="text-3xl font-display text-primary mb-2">Choose Your Background</h1>
+                <p className="text-muted-foreground">Your background describes your life before becoming an adventurer.</p>
+              </div>
+              
+              <div className="flex-1 flex gap-6 min-h-0">
+                {/* Background List */}
+                <div className="w-80 flex-shrink-0">
+                  <ScrollArea className="h-[calc(100vh-280px)]">
+                    {loadingBackgrounds ? (
+                      <div className="text-center py-8 text-muted-foreground">Loading backgrounds...</div>
+                    ) : (
+                      <div className="space-y-2 pr-4">
+                        {backgrounds.map((bg) => (
+                          <Card
+                            key={bg.slug}
+                            data-testid={`background-${bg.slug}`}
+                            onClick={() => updateDraft({ background: bg })}
+                            className={`p-4 cursor-pointer transition-all hover:border-primary/50
+                              ${draft.background?.slug === bg.slug ? 'ring-2 ring-primary bg-primary/5' : ''}
+                            `}
+                          >
+                            <h3 className="font-serif font-bold">{bg.name}</h3>
+                            <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{bg.skill_proficiencies}</p>
+                          </Card>
+                        ))}
+                      </div>
+                    )}
+                  </ScrollArea>
+                </div>
+
+                {/* Background Details */}
+                <div className="flex-1 min-w-0">
+                  {draft.background ? (
+                    <ScrollArea className="h-[calc(100vh-280px)]">
+                      <Card className="parchment">
+                        <CardContent className="p-6 space-y-6">
+                          <h2 className="text-2xl font-display">{draft.background.name}</h2>
+
+                          <p className="text-sm leading-relaxed">{draft.background.desc}</p>
+
+                          <div className="grid grid-cols-2 gap-4 text-sm">
+                            <div>
+                              <strong>Skill Proficiencies</strong>
+                              <p className="text-muted-foreground">{draft.background.skill_proficiencies}</p>
+                            </div>
+                            {draft.background.tool_proficiencies && (
+                              <div>
+                                <strong>Tool Proficiencies</strong>
+                                <p className="text-muted-foreground">{draft.background.tool_proficiencies}</p>
+                              </div>
+                            )}
+                            {draft.background.languages && (
+                              <div>
+                                <strong>Languages</strong>
+                                <p className="text-muted-foreground">{draft.background.languages}</p>
+                              </div>
+                            )}
+                          </div>
+
+                          <div>
+                            <strong className="text-sm">Equipment</strong>
+                            <p className="text-sm text-muted-foreground">{draft.background.equipment}</p>
+                          </div>
+
+                          {draft.background.feature && (
+                            <div className="bg-primary/5 p-4 rounded-lg border border-primary/20">
+                              <strong className="text-sm">Feature: {draft.background.feature}</strong>
+                              <p className="text-sm text-muted-foreground mt-2">{draft.background.feature_desc}</p>
+                            </div>
+                          )}
+                        </CardContent>
+                      </Card>
+                    </ScrollArea>
+                  ) : (
+                    <div className="h-full flex items-center justify-center text-muted-foreground">
+                      Select a background to view details (optional)
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Step 5: Abilities */}
+          {STEPS[step].id === 'abilities' && (
+            <div className="max-w-4xl mx-auto space-y-6 animate-in fade-in">
+              <div className="text-center mb-8">
+                <h1 className="text-3xl font-display text-primary mb-2">Ability Scores</h1>
+                <p className="text-muted-foreground">Determine your character's fundamental attributes.</p>
+              </div>
+
+              <Tabs value={draft.abilityMethod} onValueChange={(v) => updateDraft({ abilityMethod: v as any })}>
+                <TabsList className="grid w-full grid-cols-3">
+                  <TabsTrigger value="standard" data-testid="method-standard">Standard Array</TabsTrigger>
+                  <TabsTrigger value="pointbuy" data-testid="method-pointbuy">Point Buy</TabsTrigger>
+                  <TabsTrigger value="manual" data-testid="method-manual">Manual Entry</TabsTrigger>
+                </TabsList>
+
+                <TabsContent value="standard" className="mt-6">
+                  <Card className="parchment">
+                    <CardContent className="p-6">
+                      <p className="text-sm text-muted-foreground mb-6">
+                        Assign each value from the standard array (15, 14, 13, 12, 10, 8) to an ability.
+                      </p>
+                      <div className="grid grid-cols-2 md:grid-cols-3 gap-6">
+                        {['str', 'dex', 'con', 'int', 'wis', 'cha'].map((ability) => (
+                          <div key={ability} className="space-y-2">
+                            <Label className="uppercase font-bold text-sm">{ability}</Label>
+                            <div className="flex gap-2 flex-wrap">
+                              {STANDARD_ARRAY.map((val) => {
+                                const isUsed = Object.values(standardArrayAssignments).includes(val) && 
+                                               standardArrayAssignments[ability] !== val;
+                                const isSelected = standardArrayAssignments[ability] === val;
+                                return (
+                                  <Button
+                                    key={val}
+                                    variant={isSelected ? "default" : "outline"}
+                                    size="sm"
+                                    disabled={isUsed}
+                                    onClick={() => assignStandardArray(ability, val)}
+                                    className={`w-10 ${isUsed ? 'opacity-30' : ''}`}
+                                  >
+                                    {val}
+                                  </Button>
+                                );
+                              })}
+                            </div>
+                            <p className="text-xs text-muted-foreground">
+                              Current: {draft[ability as 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha']} ({getMod(draft[ability as 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha'])})
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    </CardContent>
+                  </Card>
+                </TabsContent>
+
+                <TabsContent value="pointbuy" className="mt-6">
+                  <Card className="parchment">
+                    <CardContent className="p-6">
+                      <div className="flex justify-between items-center mb-6">
+                        <p className="text-sm text-muted-foreground">
+                          You have 27 points to spend. Scores range from 8 to 15.
+                        </p>
+                        <Badge variant={getPointBuyTotal() <= 27 ? "default" : "destructive"}>
+                          {getPointBuyTotal()} / 27 points used
+                        </Badge>
+                      </div>
+                      <div className="grid grid-cols-2 md:grid-cols-3 gap-6">
+                        {['str', 'dex', 'con', 'int', 'wis', 'cha'].map((ability) => {
+                          const val = draft[ability as keyof CharacterDraft] as number;
+                          return (
+                            <div key={ability} className="space-y-2">
+                              <Label className="uppercase font-bold text-sm">{ability}</Label>
+                              <div className="flex items-center gap-2">
+                                <Button
+                                  variant="outline"
+                                  size="icon"
+                                  disabled={val <= 8}
+                                  onClick={() => updateDraft({ [ability]: val - 1 })}
+                                >-</Button>
+                                <span className="font-display text-2xl w-10 text-center">{val}</span>
+                                <Button
+                                  variant="outline"
+                                  size="icon"
+                                  disabled={val >= 15}
+                                  onClick={() => updateDraft({ [ability]: val + 1 })}
+                                >+</Button>
+                              </div>
+                              <p className="text-xs text-muted-foreground">
+                                Cost: {POINT_BUY_COSTS[val]} | Modifier: {getMod(val)}
+                              </p>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </CardContent>
+                  </Card>
+                </TabsContent>
+
+                <TabsContent value="manual" className="mt-6">
+                  <Card className="parchment">
+                    <CardContent className="p-6">
+                      <p className="text-sm text-muted-foreground mb-6">
+                        Enter ability scores manually (useful for rolled stats).
+                      </p>
+                      <div className="grid grid-cols-2 md:grid-cols-3 gap-6">
+                        {['str', 'dex', 'con', 'int', 'wis', 'cha'].map((ability) => {
+                          const val = draft[ability as keyof CharacterDraft] as number;
+                          return (
+                            <div key={ability} className="space-y-2">
+                              <Label className="uppercase font-bold text-sm">{ability}</Label>
+                              <div className="flex items-center gap-2">
+                                <Button
+                                  variant="outline"
+                                  size="icon"
+                                  disabled={val <= 3}
+                                  onClick={() => updateDraft({ [ability]: val - 1 })}
+                                >-</Button>
+                                <span className="font-display text-2xl w-10 text-center">{val}</span>
+                                <Button
+                                  variant="outline"
+                                  size="icon"
+                                  disabled={val >= 20}
+                                  onClick={() => updateDraft({ [ability]: val + 1 })}
+                                >+</Button>
+                              </div>
+                              <p className="text-xs text-muted-foreground">Modifier: {getMod(val)}</p>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </CardContent>
+                  </Card>
+                </TabsContent>
+              </Tabs>
+            </div>
+          )}
+
+          {/* Step 6: Review */}
+          {STEPS[step].id === 'review' && (
+            <div className="max-w-3xl mx-auto space-y-6 animate-in fade-in">
+              <div className="text-center mb-8">
+                <h1 className="text-3xl font-display text-primary mb-2">Review Your Character</h1>
+                <p className="text-muted-foreground">Confirm your choices and begin your adventure.</p>
+              </div>
+
+              <Card className="parchment">
+                <CardContent className="p-8 space-y-6">
+                  <div className="text-center border-b border-[#8B4513]/20 pb-6">
+                    <h2 className="text-3xl font-display">{draft.name}</h2>
+                    <p className="text-lg text-muted-foreground font-serif">
+                      {draft.race?.name} {draft.dndClass?.name}
+                    </p>
+                    {draft.background && (
+                      <Badge variant="secondary" className="mt-2">{draft.background.name}</Badge>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-6 gap-2 text-center">
+                    {['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'].map((stat) => {
+                      const key = stat.toLowerCase() as keyof CharacterDraft;
+                      const val = draft[key] as number;
+                      return (
+                        <div key={stat} className="bg-background/50 rounded-lg p-3 border border-[#8B4513]/20">
+                          <div className="text-xs font-bold text-muted-foreground">{stat}</div>
+                          <div className="text-2xl font-display">{val}</div>
+                          <div className="text-sm text-primary">{getMod(val)}</div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {draft.race && (
+                    <div className="space-y-2">
+                      <h3 className="font-serif font-bold">Racial Traits</h3>
+                      <p className="text-sm text-muted-foreground">{draft.race.asi_desc}</p>
+                      <p className="text-sm text-muted-foreground">Speed: {draft.race.speed?.walk || 30}ft | Size: {draft.race.size}</p>
+                    </div>
+                  )}
+
+                  {draft.dndClass && (
+                    <div className="space-y-2">
+                      <h3 className="font-serif font-bold">Class Features</h3>
+                      <p className="text-sm text-muted-foreground">Hit Dice: {draft.dndClass.hit_dice}</p>
+                      <p className="text-sm text-muted-foreground">Proficiencies: {draft.dndClass.prof_armor}, {draft.dndClass.prof_weapons}</p>
+                    </div>
+                  )}
+
+                  {draft.background && (
+                    <div className="space-y-2">
+                      <h3 className="font-serif font-bold">Background: {draft.background.name}</h3>
+                      <p className="text-sm text-muted-foreground">{draft.background.skill_proficiencies}</p>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            </div>
+          )}
+        </div>
+
+        {/* Footer Navigation */}
+        <div className="p-4 border-t border-[#8B4513]/20 bg-background/80 backdrop-blur flex justify-between">
           <Button 
             variant="outline" 
+            onClick={() => setStep(s => Math.max(0, s - 1))}
+            disabled={step === 0}
             data-testid="button-back"
-            onClick={() => setStep(s => Math.max(1, s - 1))}
-            disabled={step === 1}
-            className="border-[#8B4513]/30 hover:bg-[#8B4513]/10"
           >
             <ChevronLeft className="w-4 h-4 mr-2" /> Back
           </Button>
           
-          {step < 4 ? (
+          {step < STEPS.length - 1 ? (
             <Button 
+              onClick={() => setStep(s => Math.min(STEPS.length - 1, s + 1))}
+              disabled={!canProceed()}
               data-testid="button-next"
-              onClick={() => setStep(s => Math.min(4, s + 1))}
-              className="bg-primary text-primary-foreground hover:bg-primary/90"
             >
               Next <ChevronRight className="w-4 h-4 ml-2" />
             </Button>
           ) : (
             <Button 
-              data-testid="button-save-character"
               onClick={handleSave}
-              disabled={createCharacterMutation.isPending}
-              className="bg-green-700 text-white hover:bg-green-800"
+              disabled={createCharacterMutation.isPending || !draft.name || !draft.race || !draft.dndClass}
+              className="bg-green-700 hover:bg-green-800"
+              data-testid="button-create-character"
             >
-              {createCharacterMutation.isPending ? "Creating..." : "Start Adventure"} <Save className="w-4 h-4 ml-2" />
+              {createCharacterMutation.isPending ? "Creating..." : "Create Character"} 
+              <Save className="w-4 h-4 ml-2" />
             </Button>
           )}
         </div>
-      </Card>
+      </div>
     </div>
   );
 }

@@ -190,3 +190,92 @@ export async function getMagicItems(search?: string, limit = 50): Promise<DndEqu
   if (!res.ok) throw new Error("Failed to fetch magic items");
   return res.json();
 }
+
+// Detailed D&D Data for Character Builder
+export interface RaceDetail {
+  name: string;
+  slug: string;
+  desc: string;
+  asi_desc: string;
+  asi: { attributes: string[]; value: number }[];
+  age: string;
+  alignment: string;
+  size: string;
+  size_raw: string;
+  speed: { walk: number };
+  speed_desc: string;
+  languages: string;
+  vision: string;
+  traits: string;
+  subraces: { name: string; slug: string; desc: string }[];
+  document__title: string;
+}
+
+export interface ClassDetail {
+  name: string;
+  slug: string;
+  desc: string;
+  hit_dice: string;
+  hp_at_1st_level: string;
+  hp_at_higher_levels: string;
+  prof_armor: string;
+  prof_weapons: string;
+  prof_tools: string;
+  prof_saving_throws: string;
+  prof_skills: string;
+  equipment: string;
+  table: string;
+  spellcasting_ability: string;
+  subtypes_name: string;
+  archetypes: { name: string; slug: string; desc: string }[];
+  document__title: string;
+}
+
+export interface BackgroundDetail {
+  name: string;
+  slug: string;
+  desc: string;
+  skill_proficiencies: string;
+  tool_proficiencies: string;
+  languages: string;
+  equipment: string;
+  feature: string;
+  feature_desc: string;
+  suggested_characteristics: string;
+}
+
+export async function getAllRacesDetailed(): Promise<RaceDetail[]> {
+  const res = await fetch('/api/dnd/races?detailed=true');
+  if (!res.ok) throw new Error("Failed to fetch races");
+  return res.json();
+}
+
+export async function getRaceDetailed(slug: string): Promise<RaceDetail> {
+  const res = await fetch(`/api/dnd/races/${slug}?detailed=true`);
+  if (!res.ok) throw new Error("Failed to fetch race");
+  return res.json();
+}
+
+export async function getAllClassesDetailed(): Promise<ClassDetail[]> {
+  const res = await fetch('/api/dnd/classes');
+  if (!res.ok) throw new Error("Failed to fetch classes");
+  return res.json();
+}
+
+export async function getClassDetailed(slug: string): Promise<ClassDetail> {
+  const res = await fetch(`/api/dnd/classes/${slug}`);
+  if (!res.ok) throw new Error("Failed to fetch class");
+  return res.json();
+}
+
+export async function getAllBackgrounds(): Promise<BackgroundDetail[]> {
+  const res = await fetch('/api/dnd/backgrounds');
+  if (!res.ok) throw new Error("Failed to fetch backgrounds");
+  return res.json();
+}
+
+export async function getBackgroundDetailed(slug: string): Promise<BackgroundDetail> {
+  const res = await fetch(`/api/dnd/backgrounds/${slug}`);
+  if (!res.ok) throw new Error("Failed to fetch background");
+  return res.json();
+}

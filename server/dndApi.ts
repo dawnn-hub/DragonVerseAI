@@ -1,6 +1,58 @@
 const OPEN5E_BASE = "https://api.open5e.com/v1";
 const DND5E_BASE = "https://www.dnd5eapi.co/api";
 
+export interface RaceDetail {
+  name: string;
+  slug: string;
+  desc: string;
+  asi_desc: string;
+  asi: { attributes: string[]; value: number }[];
+  age: string;
+  alignment: string;
+  size: string;
+  size_raw: string;
+  speed: { walk: number };
+  speed_desc: string;
+  languages: string;
+  vision: string;
+  traits: string;
+  subraces: { name: string; slug: string; desc: string }[];
+  document__title: string;
+}
+
+export interface ClassDetail {
+  name: string;
+  slug: string;
+  desc: string;
+  hit_dice: string;
+  hp_at_1st_level: string;
+  hp_at_higher_levels: string;
+  prof_armor: string;
+  prof_weapons: string;
+  prof_tools: string;
+  prof_saving_throws: string;
+  prof_skills: string;
+  equipment: string;
+  table: string;
+  spellcasting_ability: string;
+  subtypes_name: string;
+  archetypes: { name: string; slug: string; desc: string }[];
+  document__title: string;
+}
+
+export interface BackgroundDetail {
+  name: string;
+  slug: string;
+  desc: string;
+  skill_proficiencies: string;
+  tool_proficiencies: string;
+  languages: string;
+  equipment: string;
+  feature: string;
+  feature_desc: string;
+  suggested_characteristics: string;
+}
+
 export interface Spell {
   slug?: string;
   index?: string;
@@ -336,6 +388,81 @@ AC: ${ac} | HP: ${monster.hit_points} (${monster.hit_dice}) | CR: ${monster.chal
 STR ${monster.strength} | DEX ${monster.dexterity} | CON ${monster.constitution} | INT ${monster.intelligence} | WIS ${monster.wisdom} | CHA ${monster.charisma}
 ${monster.special_abilities?.map((a: any) => `• ${a.name}: ${a.desc}`).join('\n') || ''}
 ${monster.actions?.map((a: any) => `• ${a.name}: ${a.desc}`).join('\n') || ''}`;
+}
+
+export async function getAllRacesDetailed(): Promise<RaceDetail[]> {
+  try {
+    const response = await fetch(`${OPEN5E_BASE}/races/?limit=50`);
+    if (response.ok) {
+      const data = await response.json();
+      return data.results || [];
+    }
+  } catch (e) {
+    console.error("Failed to fetch races:", e);
+  }
+  return [];
+}
+
+export async function getRaceDetailed(slug: string): Promise<RaceDetail | null> {
+  try {
+    const response = await fetch(`${OPEN5E_BASE}/races/${slug}/`);
+    if (response.ok) {
+      return await response.json();
+    }
+  } catch (e) {
+    console.error("Failed to fetch race:", e);
+  }
+  return null;
+}
+
+export async function getAllClassesDetailed(): Promise<ClassDetail[]> {
+  try {
+    const response = await fetch(`${OPEN5E_BASE}/classes/?limit=20`);
+    if (response.ok) {
+      const data = await response.json();
+      return data.results || [];
+    }
+  } catch (e) {
+    console.error("Failed to fetch classes:", e);
+  }
+  return [];
+}
+
+export async function getClassDetailed(slug: string): Promise<ClassDetail | null> {
+  try {
+    const response = await fetch(`${OPEN5E_BASE}/classes/${slug}/`);
+    if (response.ok) {
+      return await response.json();
+    }
+  } catch (e) {
+    console.error("Failed to fetch class:", e);
+  }
+  return null;
+}
+
+export async function getAllBackgrounds(): Promise<BackgroundDetail[]> {
+  try {
+    const response = await fetch(`${OPEN5E_BASE}/backgrounds/?limit=50`);
+    if (response.ok) {
+      const data = await response.json();
+      return data.results || [];
+    }
+  } catch (e) {
+    console.error("Failed to fetch backgrounds:", e);
+  }
+  return [];
+}
+
+export async function getBackgroundDetailed(slug: string): Promise<BackgroundDetail | null> {
+  try {
+    const response = await fetch(`${OPEN5E_BASE}/backgrounds/${slug}/`);
+    if (response.ok) {
+      return await response.json();
+    }
+  } catch (e) {
+    console.error("Failed to fetch background:", e);
+  }
+  return null;
 }
 
 export async function getRelevantRulesContext(query: string): Promise<string> {
