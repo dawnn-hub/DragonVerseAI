@@ -1435,6 +1435,37 @@ export async function registerRoutes(
     }
   });
 
+  // Database-backed Spells API (SRD spell database)
+  app.get("/api/spells", async (req, res) => {
+    try {
+      const className = req.query.class as string | undefined;
+      const levelStr = req.query.level as string | undefined;
+      const level = levelStr !== undefined ? parseInt(levelStr) : undefined;
+      
+      const spells = await storage.getSpells({ 
+        className: className?.toLowerCase(), 
+        level: !isNaN(level as number) ? level : undefined 
+      });
+      res.json(spells);
+    } catch (error) {
+      console.error("Failed to fetch spells:", error);
+      res.status(500).json({ error: "Failed to fetch spells from database" });
+    }
+  });
+
+  app.get("/api/spells/:slug", async (req, res) => {
+    try {
+      const spell = await storage.getSpellBySlug(req.params.slug);
+      if (!spell) {
+        res.status(404).json({ error: "Spell not found" });
+        return;
+      }
+      res.json(spell);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch spell" });
+    }
+  });
+
   // D&D 5e API Routes (Compendium)
   app.get("/api/dnd/spells", async (req, res) => {
     try {

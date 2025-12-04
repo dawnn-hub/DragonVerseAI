@@ -19,6 +19,7 @@ import {
   type InsertAbilityLoadout,
   type SoloLog,
   type InsertSoloLog,
+  type Spell,
   users,
   characters,
   gameSessions,
@@ -28,7 +29,9 @@ import {
   soloMaps,
   soloEncounters,
   abilityLoadouts,
-  soloLogs
+  soloLogs,
+  spells,
+  spellClasses
 } from "@shared/schema";
 import { neon } from "@neondatabase/serverless";
 import { drizzle } from "drizzle-orm/neon-http";
@@ -93,6 +96,10 @@ export interface IStorage {
   // Solo Logs
   createSoloLog(log: InsertSoloLog): Promise<SoloLog>;
   getSoloLogs(sessionId: string, limit?: number): Promise<SoloLog[]>;
+  
+  // Spells
+  getSpells(options?: { className?: string; level?: number }): Promise<(Spell & { classes: string[] })[]>;
+  getSpellBySlug(slug: string): Promise<(Spell & { classes: string[] }) | undefined>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -347,6 +354,70 @@ export class DatabaseStorage implements IStorage {
       .orderBy(desc(soloLogs.timestamp))
       .limit(limit);
   }
+
+  // Spells
+  async getSpells(options?: { className?: string; level?: number }): Promise<(Spell & { classes: string[] })[]> {
+    let spellList: Spell[];
+    
+    if (options?.className) {
+      const spellIdsForClass = await db
+        .select({ spellId: spellClasses.spellId })
+        .from(spellClasses)
+        .where(eq(spellClasses.className, options.className.toLowerCase()));
+      
+      const ids = spellIdsForClass.map(s => s.spellId);
+      if (ids.length === 0) return [];
+      
+      if (options.level !== undefined) {
+        spellList = await db.select().from(spells)
+          .where(and(
+            eq(spells.level, options.level),
+            or(...ids.map(id => eq(spells.id, id)))
+          ))
+          .orderBy(spells.level, spells.name);
+      } else {
+        spellList = await db.select().from(spells)
+          .where(or(...ids.map(id => eq(spells.id, id))))
+          .orderBy(spells.level, spells.name);
+      }
+    } else if (options?.level !== undefined) {
+      spellList = await db.select().from(spells)
+        .where(eq(spells.level, options.level))
+        .orderBy(spells.name);
+    } else {
+      spellList = await db.select().from(spells)
+        .orderBy(spells.level, spells.name);
+    }
+    
+    const allClasses = await db.select().from(spellClasses);
+    const classMap = new Map<string, string[]>();
+    for (const sc of allClasses) {
+      if (!classMap.has(sc.spellId)) {
+        classMap.set(sc.spellId, []);
+      }
+      classMap.get(sc.spellId)!.push(sc.className);
+    }
+    
+    return spellList.map(spell => ({
+      ...spell,
+      classes: classMap.get(spell.id) || []
+    }));
+  }
+
+  async getSpellBySlug(slug: string): Promise<(Spell & { classes: string[] }) | undefined> {
+    const [spell] = await db.select().from(spells).where(eq(spells.slug, slug));
+    if (!spell) return undefined;
+    
+    const classes = await db.select({ className: spellClasses.className })
+      .from(spellClasses)
+      .where(eq(spellClasses.spellId, spell.id));
+    
+    return {
+      ...spell,
+      classes: classes.map(c => c.className)
+    };
+  }
 }
 
 export const storage = new DatabaseStorage();
+export { db };
