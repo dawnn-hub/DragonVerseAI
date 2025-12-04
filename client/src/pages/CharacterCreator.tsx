@@ -312,12 +312,9 @@ export default function CharacterCreator() {
                     ) : (
                       <div className="space-y-2 pr-4">
                         {races.map((race) => {
-                          const cleanDesc = (race.asi_desc || '')
-                            .replace(/\*+/g, '')
-                            .replace(/_+/g, '')
-                            .replace(/\s+/g, ' ')
-                            .trim();
-                          const shortDesc = cleanDesc.length > 60 ? cleanDesc.slice(0, 60) + '...' : cleanDesc;
+                          // Use the race description for the preview, not ability scores
+                          const raceDesc = (race.desc || '').replace(/\s+/g, ' ').trim();
+                          const shortDesc = raceDesc.length > 70 ? raceDesc.slice(0, 70) + '...' : raceDesc;
                           
                           return (
                             <Card
