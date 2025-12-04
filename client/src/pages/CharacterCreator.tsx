@@ -470,9 +470,16 @@ const STEPS = [
 ];
 
 const STANDARD_ARRAY = [15, 14, 13, 12, 10, 8];
+// Extended Point Buy costs - official D&D 5e rules plus extended range
+// Official range is 8-15, but we allow 1-18 for flexibility
+// Scores below 8 give back points (negative cost), scores above 15 cost more
 const POINT_BUY_COSTS: Record<number, number> = {
-  8: 0, 9: 1, 10: 2, 11: 3, 12: 4, 13: 5, 14: 7, 15: 9, 16: 12, 17: 15, 18: 19
+  1: -7, 2: -6, 3: -5, 4: -4, 5: -3, 6: -2, 7: -1,  // Below standard (refunds)
+  8: 0, 9: 1, 10: 2, 11: 3, 12: 4, 13: 5, 14: 7, 15: 9,  // Official D&D 5e
+  16: 12, 17: 15, 18: 19  // Extended (expensive)
 };
+
+const POINT_BUY_BUDGET = 27;
 
 const ABILITY_NAMES: Record<string, string> = {
   str: "Strength",
@@ -573,6 +580,24 @@ export default function CharacterCreator() {
   const getPointBuyTotal = () => {
     return Object.entries({ str: draft.str, dex: draft.dex, con: draft.con, int: draft.int, wis: draft.wis, cha: draft.cha })
       .reduce((total, [_, val]) => total + (POINT_BUY_COSTS[val] || 0), 0);
+  };
+
+  // Check if increasing an ability score would exceed the point budget
+  const canIncreaseAbility = (ability: string) => {
+    const currentVal = draft[ability as keyof CharacterDraft] as number;
+    if (currentVal >= 18) return false; // Max score
+    
+    const currentTotal = getPointBuyTotal();
+    const currentCost = POINT_BUY_COSTS[currentVal] || 0;
+    const newCost = POINT_BUY_COSTS[currentVal + 1] || 0;
+    const costDifference = newCost - currentCost;
+    
+    return (currentTotal + costDifference) <= POINT_BUY_BUDGET;
+  };
+
+  // Get remaining points available
+  const getPointsRemaining = () => {
+    return POINT_BUY_BUDGET - getPointBuyTotal();
   };
 
   const assignStandardArray = (ability: string, value: number) => {
@@ -1735,8 +1760,8 @@ export default function CharacterCreator() {
                                   <p className="text-xs text-amber-600 mt-0.5">Character Attributes</p>
                                 </div>
                                 {draft.abilityMethod === 'pointbuy' && (
-                                  <Badge className={`${getPointBuyTotal() <= 27 ? 'bg-amber-700' : 'bg-red-600'} text-white border-0 px-3 py-1 text-sm font-bold shrink-0`}>
-                                    {getPointBuyTotal()} / 27 pts
+                                  <Badge className={`${getPointsRemaining() >= 0 ? 'bg-amber-700' : 'bg-red-600'} text-white border-0 px-3 py-1 text-sm font-bold shrink-0`}>
+                                    {getPointsRemaining()} pts remaining
                                   </Badge>
                                 )}
                               </div>
@@ -1769,7 +1794,7 @@ export default function CharacterCreator() {
                                   <p className="text-sm text-amber-900">Assign each value from the standard array (15, 14, 13, 12, 10, 8) to an ability. Each value can only be used once.</p>
                                 )}
                                 {draft.abilityMethod === 'pointbuy' && (
-                                  <p className="text-sm text-amber-900">Spend 27 points to build your scores. Scores range from 8-18 with increasing point costs. Higher scores cost more points.</p>
+                                  <p className="text-sm text-amber-900">Spend 27 points to build your scores. Standard range is 8-15. Scores below 8 refund points (down to 1). Scores above 15 cost extra (up to 18). The + button is disabled when you can't afford an increase.</p>
                                 )}
                                 {draft.abilityMethod === 'manual' && (
                                   <p className="text-sm text-amber-900">Enter ability scores manually. Useful for rolled stats or custom values (range: 3-20).</p>
@@ -1849,17 +1874,21 @@ export default function CharacterCreator() {
                                         <Button
                                           variant="outline"
                                           size="icon"
-                                          disabled={draft.abilityMethod === 'pointbuy' ? val <= 8 : val <= 3}
+                                          disabled={draft.abilityMethod === 'pointbuy' ? val <= 1 : val <= 3}
                                           onClick={() => updateDraft({ [ability]: val - 1 })}
                                           className="h-8 w-8 border-amber-300 text-amber-800"
                                         >-</Button>
-                                        <div className="w-14 h-14 rounded-xl bg-gradient-to-br from-amber-100 to-amber-50 border-2 border-amber-300 flex flex-col items-center justify-center shadow-inner">
-                                          <span className="font-display text-xl text-amber-900">{val}</span>
+                                        <div className={`w-14 h-14 rounded-xl bg-gradient-to-br border-2 flex flex-col items-center justify-center shadow-inner ${
+                                          val < 8 ? 'from-red-100 to-red-50 border-red-300' : 
+                                          val > 15 ? 'from-green-100 to-green-50 border-green-300' : 
+                                          'from-amber-100 to-amber-50 border-amber-300'
+                                        }`}>
+                                          <span className={`font-display text-xl ${val < 8 ? 'text-red-900' : val > 15 ? 'text-green-900' : 'text-amber-900'}`}>{val}</span>
                                         </div>
                                         <Button
                                           variant="outline"
                                           size="icon"
-                                          disabled={draft.abilityMethod === 'pointbuy' ? val >= 18 : val >= 20}
+                                          disabled={draft.abilityMethod === 'pointbuy' ? !canIncreaseAbility(ability) : val >= 20}
                                           onClick={() => updateDraft({ [ability]: val + 1 })}
                                           className="h-8 w-8 border-amber-300 text-amber-800"
                                         >+</Button>
@@ -1877,7 +1906,9 @@ export default function CharacterCreator() {
                                       Modifier: {mod >= 0 ? `+${mod}` : mod}
                                     </p>
                                     {draft.abilityMethod === 'pointbuy' && (
-                                      <p className="text-xs text-amber-600">Cost: {POINT_BUY_COSTS[val] || 0} pts</p>
+                                      <p className={`text-xs ${(POINT_BUY_COSTS[val] || 0) < 0 ? 'text-green-600' : 'text-amber-600'}`}>
+                                        {(POINT_BUY_COSTS[val] || 0) < 0 ? `Refund: ${Math.abs(POINT_BUY_COSTS[val])} pts` : `Cost: ${POINT_BUY_COSTS[val] || 0} pts`}
+                                      </p>
                                     )}
                                   </div>
                                 </div>
