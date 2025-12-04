@@ -1,4 +1,4 @@
-import { useState, createContext, useContext, ReactNode } from "react";
+import { useState, createContext, useContext, ReactNode, useEffect } from "react";
 import { useLocation } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -23,6 +23,8 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Link } from "wouter";
 import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/hooks/useAuth";
+import { isUnauthorizedError } from "@/lib/authUtils";
 import { 
   createCharacter, 
   getAllRacesDetailed, 
@@ -712,6 +714,21 @@ export default function CharacterCreator() {
   const [standardArrayAssignments, setStandardArrayAssignments] = useState<Record<string, number>>({});
   const [, setLocation] = useLocation();
   const { toast } = useToast();
+  const { isAuthenticated, isLoading: authLoading } = useAuth();
+
+  // Redirect to login if not authenticated
+  useEffect(() => {
+    if (!authLoading && !isAuthenticated) {
+      toast({
+        title: "Sign In Required",
+        description: "Please sign in to create a character.",
+        variant: "destructive",
+      });
+      setTimeout(() => {
+        window.location.href = "/api/login";
+      }, 500);
+    }
+  }, [isAuthenticated, authLoading, toast]);
 
   const { data: races = [], isLoading: loadingRaces } = useQuery({
     queryKey: ['races-detailed'],
@@ -738,10 +755,22 @@ export default function CharacterCreator() {
       localStorage.setItem('currentCharacterId', character.id);
       setLocation("/game");
     },
-    onError: () => {
+    onError: (error) => {
+      if (isUnauthorizedError(error as Error)) {
+        toast({
+          title: "Session Expired",
+          description: "Please sign in again.",
+          variant: "destructive",
+        });
+        setTimeout(() => {
+          window.location.href = "/api/login";
+        }, 500);
+        return;
+      }
+      const errorMessage = (error as any)?.message || "Failed to create character. Please try again.";
       toast({
         title: "Error",
-        description: "Failed to create character. Please try again.",
+        description: errorMessage.includes("5 characters") ? errorMessage : "Failed to create character. Please try again.",
         variant: "destructive",
       });
     },

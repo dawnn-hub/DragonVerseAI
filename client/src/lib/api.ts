@@ -7,14 +7,31 @@ export async function createCharacter(character: InsertCharacter): Promise<Chara
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(character),
   });
-  if (!res.ok) throw new Error("Failed to create character");
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    const errorMessage = errorData.error || "Failed to create character";
+    throw new Error(`${res.status}: ${errorMessage}`);
+  }
   return res.json();
 }
 
 export async function getCharacters(): Promise<Character[]> {
   const res = await fetch("/api/characters");
-  if (!res.ok) throw new Error("Failed to fetch characters");
+  if (!res.ok) {
+    if (res.status === 401) throw new Error("401: Unauthorized");
+    throw new Error("Failed to fetch characters");
+  }
   return res.json();
+}
+
+export async function deleteCharacter(id: string): Promise<void> {
+  const res = await fetch(`/api/characters/${id}`, {
+    method: "DELETE",
+  });
+  if (!res.ok) {
+    if (res.status === 401) throw new Error("401: Unauthorized");
+    throw new Error("Failed to delete character");
+  }
 }
 
 export async function getCharacter(id: string): Promise<Character> {

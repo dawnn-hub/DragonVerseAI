@@ -171,3 +171,33 @@ Preferred communication style: Simple, everyday language.
 - Class-appropriate focus selection (Arcane, Druidic, Holy Symbol)
 - Component Pouch option
 - Visual indicator when focus is equipped
+
+### User Authentication System (December 2025)
+
+**Replit Auth Integration**:
+- OpenID Connect authentication via Replit OAuth
+- Supports Google, GitHub, X, Apple, and email/password login
+- User session stored in PostgreSQL with connect-pg-simple
+- 7-day session duration with automatic token refresh
+
+**User Account Features**:
+- User profile with first name, last name, email, and profile image
+- Maximum 5 characters per user account
+- Character ownership verification on all protected routes
+- Automatic redirect to login for protected pages
+
+**Database Tables**:
+- `sessions` - PostgreSQL session storage for auth
+- `users` - User accounts with Replit ID as primary key
+- `characters.userId` - Links characters to user accounts
+
+**Protected Routes**:
+- `/api/characters` (GET, POST, DELETE) - Requires authentication
+- `/api/auth/user` - Returns current user profile
+- Character Creator page requires sign-in
+
+**Frontend Auth**:
+- `useAuth` hook for authentication state
+- Sign In/Sign Out buttons in header
+- User avatar and name display when logged in
+- Error handling for session expiry with auto-redirect to login
