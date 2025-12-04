@@ -574,7 +574,9 @@ function CombatHexGrid({
   selectedHex,
   selectedMonster,
   movementRange,
-  playerPortrait
+  playerPortrait,
+  attackRange,
+  rangedAttackRange
 }: { 
   map: SoloMap;
   playerPosition: { q: number; r: number };
@@ -585,6 +587,8 @@ function CombatHexGrid({
   selectedMonster: MonsterInstance | null;
   movementRange: number;
   playerPortrait?: string;
+  attackRange?: number;  // Melee attack range in feet (5 for most)
+  rangedAttackRange?: number; // Ranged attack range in feet (60-120)
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -776,8 +780,46 @@ function CombatHexGrid({
       drawHexWithTexture(ctx, x, y, cell.terrain, cell.contents);
 
       const distToPlayer = hexDistance(cell, playerPosition);
+      const distInFeet = distToPlayer * 5; // Each hex is 5 ft
       const inRange = distToPlayer <= Math.floor(movementRange / 5) && cell.walkable;
       
+      // Attack range highlighting (melee - red/orange ring around player)
+      if (attackRange && distInFeet <= attackRange && distInFeet > 0) {
+        ctx.beginPath();
+        for (let i = 0; i < 6; i++) {
+          const angle = 2 * Math.PI / 6 * (i + 0.5);
+          const px = x + HEX_SIZE_COMBAT * Math.cos(angle);
+          const py = y + HEX_SIZE_COMBAT * Math.sin(angle);
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(255, 100, 50, 0.25)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255, 100, 50, 0.6)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+      
+      // Ranged attack range highlighting (blue ring showing max range)
+      if (rangedAttackRange && distInFeet <= rangedAttackRange && distInFeet > (attackRange || 5)) {
+        ctx.beginPath();
+        for (let i = 0; i < 6; i++) {
+          const angle = 2 * Math.PI / 6 * (i + 0.5);
+          const px = x + HEX_SIZE_COMBAT * Math.cos(angle);
+          const py = y + HEX_SIZE_COMBAT * Math.sin(angle);
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(50, 150, 255, 0.15)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(50, 150, 255, 0.4)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+      
+      // Movement range highlighting (green)
       if (inRange && distToPlayer > 0) {
         ctx.beginPath();
         for (let i = 0; i < 6; i++) {
@@ -935,7 +977,7 @@ function CombatHexGrid({
       ctx.fillText('⚔', playerPos.x, playerPos.y);
     }
 
-  }, [map, playerPosition, monsters, hoverHex, selectedHex, selectedMonster, movementRange, pan, canvasSize, playerImage]);
+  }, [map, playerPosition, monsters, hoverHex, selectedHex, selectedMonster, movementRange, pan, canvasSize, playerImage, attackRange, rangedAttackRange]);
 
   const handleMouseDown = (e: React.MouseEvent) => {
     if (e.button === 0 || e.button === 1) {
@@ -1187,7 +1229,8 @@ function CombatActionBar({
   onDisengage,
   onEndTurn,
   onFlee,
-  isPending
+  isPending,
+  onSetAttackMode
 }: {
   selectedMonster: MonsterInstance | null;
   turnState: CombatantTurnState | null;
@@ -1201,6 +1244,7 @@ function CombatActionBar({
   onEndTurn: () => void;
   onFlee: () => void;
   isPending: boolean;
+  onSetAttackMode: (mode: 'melee' | 'ranged' | null) => void;
 }) {
   const [showSpells, setShowSpells] = useState(false);
   const [showAbilities, setShowAbilities] = useState(false);
@@ -1296,13 +1340,15 @@ function CombatActionBar({
             <button
               onClick={() => onAttack(false)}
               disabled={isPending || !canAttack}
+              onMouseEnter={() => onSetAttackMode('melee')}
+              onMouseLeave={() => onSetAttackMode(null)}
               className={`
                 w-14 h-14 rounded-lg border-2 flex flex-col items-center justify-center
                 transition-all duration-200 hover:scale-110 hover:brightness-125
                 bg-red-900/80 border-red-500
                 ${(!canAttack || isPending) ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
               `}
-              title="Melee Attack (uses Action)"
+              title="Melee Attack (5 ft range, uses Action)"
               data-testid="combat-action-melee"
             >
               <Swords className="w-5 h-5 text-red-300" />
@@ -1312,13 +1358,15 @@ function CombatActionBar({
             <button
               onClick={() => onAttack(true)}
               disabled={isPending || !canAttack}
+              onMouseEnter={() => onSetAttackMode('ranged')}
+              onMouseLeave={() => onSetAttackMode(null)}
               className={`
                 w-14 h-14 rounded-lg border-2 flex flex-col items-center justify-center
                 transition-all duration-200 hover:scale-110 hover:brightness-125
                 bg-orange-900/80 border-orange-500
                 ${(!canAttack || isPending) ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
               `}
-              title="Ranged Attack (uses Action)"
+              title="Ranged Attack (up to 120 ft, uses Action)"
               data-testid="combat-action-ranged"
             >
               <CrosshairIcon className="w-5 h-5 text-orange-300" />
@@ -2792,6 +2840,7 @@ function CombatView({
   const [victory, setVictory] = useState<{ xp: number; loot?: VictoryLoot } | null>(null);
   const [defeat, setDefeat] = useState(false);
   const [localHp, setLocalHp] = useState(currentHp);
+  const [attackMode, setAttackMode] = useState<'melee' | 'ranged' | null>(null);
   
   const monsters = (encounter.monsters || []) as MonsterInstance[];
   const initiativeOrder = (encounter.initiativeOrder || []) as InitiativeEntry[];
@@ -3060,6 +3109,8 @@ function CombatView({
             selectedMonster={selectedMonster}
             movementRange={playerTurnState?.movementRemaining || 0}
             playerPortrait={character.portrait || undefined}
+            attackRange={attackMode === 'melee' ? 5 : (selectedMonster ? 5 : undefined)}
+            rangedAttackRange={attackMode === 'ranged' ? 120 : undefined}
           />
         </div>
 
@@ -3104,6 +3155,7 @@ function CombatView({
         onEndTurn={() => endTurnMutation.mutate()}
         onFlee={() => fleeMutation.mutate()}
         isPending={isPending}
+        onSetAttackMode={setAttackMode}
       />
     </div>
   );

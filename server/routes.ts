@@ -2423,9 +2423,14 @@ Make it appropriate for the character's level and class. Be creative and atmosph
         return;
       }
 
-      if (isRanged && distanceInFeet < 5) {
-        // Disadvantage for ranged in melee, but still allowed
+      // Check max range for ranged attacks (default 60 ft short range, 120 ft max)
+      const maxRangedRange = 120; // Standard longbow/shortbow max range
+      if (isRanged && distanceInFeet > maxRangedRange) {
+        res.status(400).json({ error: `Target is out of range (${Math.round(distanceInFeet)} ft, max ${maxRangedRange} ft)` });
+        return;
       }
+
+      // Disadvantage for ranged in melee range (handled in attack roll)
 
       // Roll attack
       const attackBonus = getPlayerAttackBonus(character, isRanged);
