@@ -121,55 +121,178 @@ const GEAR_PACKS = [
   { name: "Diplomat's Pack", contents: "Chest, 2 cases for maps/scrolls, fine clothes, bottle of ink, ink pen, lamp, 2 flasks oil, 5 sheets paper, vial perfume, sealing wax, soap" },
 ];
 
-// Get available weapons based on class proficiencies
-function getAvailableWeapons(profWeapons: string): typeof SIMPLE_WEAPONS {
-  const prof = profWeapons.toLowerCase();
-  let weapons: typeof SIMPLE_WEAPONS = [];
+// Racial weapon proficiencies mapping
+const RACIAL_WEAPON_PROFICIENCIES: Record<string, string[]> = {
+  "dwarf": ["Battleaxe", "Handaxe", "Light Hammer", "Warhammer"],
+  "hill-dwarf": ["Battleaxe", "Handaxe", "Light Hammer", "Warhammer"],
+  "mountain-dwarf": ["Battleaxe", "Handaxe", "Light Hammer", "Warhammer"],
+  "elf": ["Longsword", "Shortsword", "Shortbow", "Longbow"],
+  "high-elf": ["Longsword", "Shortsword", "Shortbow", "Longbow"],
+  "wood-elf": ["Longsword", "Shortsword", "Shortbow", "Longbow"],
+  "dark-elf": ["Rapier", "Shortsword", "Hand Crossbow"],
+  "drow": ["Rapier", "Shortsword", "Hand Crossbow"],
+  "hobgoblin": [], // Gets martial weapons category
+  "githyanki": ["Longsword", "Shortsword", "Greatsword"],
+};
+
+// Races that grant martial weapon proficiency
+const MARTIAL_WEAPON_RACES = ["hobgoblin"];
+
+// Racial armor proficiencies
+const RACIAL_ARMOR_PROFICIENCIES: Record<string, string[]> = {
+  "mountain-dwarf": ["light", "medium"],
+  "githyanki": ["light", "medium"],
+};
+
+// Parse weapon proficiencies from text (for traits parsing)
+function parseWeaponProficienciesFromText(text: string): string[] {
+  const weapons: string[] = [];
+  const lowerText = text.toLowerCase();
   
-  if (prof.includes('simple')) {
-    weapons = [...weapons, ...SIMPLE_WEAPONS];
-  }
-  if (prof.includes('martial')) {
-    weapons = [...weapons, ...MARTIAL_WEAPONS];
-  }
-  // Specific weapon mentions
-  if (prof.includes('rapier') && !weapons.find(w => w.name === 'Rapier')) {
-    weapons.push(MARTIAL_WEAPONS.find(w => w.name === 'Rapier')!);
-  }
-  if (prof.includes('shortsword') && !weapons.find(w => w.name === 'Shortsword')) {
-    weapons.push(MARTIAL_WEAPONS.find(w => w.name === 'Shortsword')!);
-  }
-  if (prof.includes('longsword') && !weapons.find(w => w.name === 'Longsword')) {
-    weapons.push(MARTIAL_WEAPONS.find(w => w.name === 'Longsword')!);
-  }
-  if (prof.includes('hand crossbow') && !weapons.find(w => w.name === 'Hand Crossbow')) {
-    weapons.push(MARTIAL_WEAPONS.find(w => w.name === 'Hand Crossbow')!);
-  }
+  // Check for specific weapon mentions
+  const weaponPatterns = [
+    { pattern: /battleaxe/i, name: "Battleaxe" },
+    { pattern: /handaxe/i, name: "Handaxe" },
+    { pattern: /light hammer/i, name: "Light Hammer" },
+    { pattern: /warhammer/i, name: "Warhammer" },
+    { pattern: /longsword/i, name: "Longsword" },
+    { pattern: /shortsword/i, name: "Shortsword" },
+    { pattern: /shortbow/i, name: "Shortbow" },
+    { pattern: /longbow/i, name: "Longbow" },
+    { pattern: /rapier/i, name: "Rapier" },
+    { pattern: /hand crossbow/i, name: "Hand Crossbow" },
+    { pattern: /greatsword/i, name: "Greatsword" },
+    { pattern: /scimitar/i, name: "Scimitar" },
+  ];
   
-  // If no proficiencies found, default to simple weapons
-  if (weapons.length === 0) {
-    weapons = [...SIMPLE_WEAPONS];
+  for (const { pattern, name } of weaponPatterns) {
+    if (pattern.test(lowerText)) {
+      weapons.push(name);
+    }
   }
   
   return weapons;
 }
 
-// Get available armor based on class proficiencies
-function getAvailableArmor(profArmor: string): typeof ARMOR_OPTIONS {
-  const prof = profArmor.toLowerCase();
-  let armor: typeof ARMOR_OPTIONS = [ARMOR_OPTIONS[0]]; // Always include "No Armor"
+// Get available weapons based on class AND race proficiencies
+function getAvailableWeapons(
+  classProfWeapons: string, 
+  race: RaceDetail | null, 
+  subrace: string
+): typeof SIMPLE_WEAPONS {
+  const classProf = classProfWeapons.toLowerCase();
+  const weaponSet = new Set<string>();
   
-  if (prof.includes('light')) {
-    armor = [...armor, ...ARMOR_OPTIONS.filter(a => a.type === 'light')];
+  // Add class proficiency weapons
+  if (classProf.includes('simple')) {
+    SIMPLE_WEAPONS.forEach(w => weaponSet.add(w.name));
   }
-  if (prof.includes('medium')) {
-    armor = [...armor, ...ARMOR_OPTIONS.filter(a => a.type === 'medium')];
-  }
-  if (prof.includes('heavy') || prof.includes('all armor')) {
-    armor = [...armor, ...ARMOR_OPTIONS.filter(a => a.type === 'heavy')];
+  if (classProf.includes('martial')) {
+    MARTIAL_WEAPONS.forEach(w => weaponSet.add(w.name));
   }
   
-  return armor;
+  // Specific class weapon mentions
+  const classSpecificWeapons = ["rapier", "shortsword", "longsword", "hand crossbow", "scimitar"];
+  for (const weapon of classSpecificWeapons) {
+    if (classProf.includes(weapon)) {
+      const found = [...SIMPLE_WEAPONS, ...MARTIAL_WEAPONS].find(
+        w => w.name.toLowerCase() === weapon || w.name.toLowerCase().includes(weapon)
+      );
+      if (found) weaponSet.add(found.name);
+    }
+  }
+  
+  // Add racial weapon proficiencies
+  if (race) {
+    const raceSlug = race.slug?.toLowerCase() || race.name?.toLowerCase().replace(/\s+/g, '-') || '';
+    const subraceSlug = subrace?.toLowerCase().replace(/\s+/g, '-') || '';
+    
+    // Check predefined racial proficiencies
+    const racialWeapons = RACIAL_WEAPON_PROFICIENCIES[raceSlug] || 
+                          RACIAL_WEAPON_PROFICIENCIES[subraceSlug] || [];
+    racialWeapons.forEach(w => weaponSet.add(w));
+    
+    // Check if race grants martial weapons
+    if (MARTIAL_WEAPON_RACES.includes(raceSlug) || MARTIAL_WEAPON_RACES.includes(subraceSlug)) {
+      MARTIAL_WEAPONS.forEach(w => weaponSet.add(w.name));
+    }
+    
+    // Parse traits for additional weapon proficiencies
+    const traitsText = race.traits || '';
+    const asiDesc = race.asi_desc || '';
+    const parsedFromTraits = parseWeaponProficienciesFromText(traitsText + ' ' + asiDesc);
+    parsedFromTraits.forEach(w => weaponSet.add(w));
+  }
+  
+  // Convert set to weapon objects, maintaining order (simple first, then martial)
+  const weapons: typeof SIMPLE_WEAPONS = [];
+  
+  // Add simple weapons first
+  for (const weapon of SIMPLE_WEAPONS) {
+    if (weaponSet.has(weapon.name)) {
+      weapons.push(weapon);
+    }
+  }
+  
+  // Then add martial weapons
+  for (const weapon of MARTIAL_WEAPONS) {
+    if (weaponSet.has(weapon.name)) {
+      weapons.push(weapon);
+    }
+  }
+  
+  // If no proficiencies found, default to simple weapons
+  if (weapons.length === 0) {
+    return [...SIMPLE_WEAPONS];
+  }
+  
+  return weapons;
+}
+
+// Get available armor based on class AND race proficiencies
+function getAvailableArmor(
+  classProfArmor: string,
+  race: RaceDetail | null,
+  subrace: string
+): typeof ARMOR_OPTIONS {
+  const classProf = classProfArmor.toLowerCase();
+  const armorTypes = new Set<string>(["none"]); // Always include "No Armor"
+  
+  // Add class armor proficiencies
+  if (classProf.includes('light')) armorTypes.add('light');
+  if (classProf.includes('medium')) armorTypes.add('medium');
+  if (classProf.includes('heavy') || classProf.includes('all armor')) armorTypes.add('heavy');
+  
+  // Add racial armor proficiencies
+  if (race) {
+    const raceSlug = race.slug?.toLowerCase() || race.name?.toLowerCase().replace(/\s+/g, '-') || '';
+    const subraceSlug = subrace?.toLowerCase().replace(/\s+/g, '-') || '';
+    
+    const racialArmor = RACIAL_ARMOR_PROFICIENCIES[raceSlug] || 
+                        RACIAL_ARMOR_PROFICIENCIES[subraceSlug] || [];
+    racialArmor.forEach(type => armorTypes.add(type));
+  }
+  
+  // Filter armor options by available types
+  return ARMOR_OPTIONS.filter(armor => armorTypes.has(armor.type));
+}
+
+// Check if shield proficiency is available from class or race
+function canUseShield(classProfArmor: string, race: RaceDetail | null, subrace: string): boolean {
+  const classProf = classProfArmor.toLowerCase();
+  if (classProf.includes('shield')) return true;
+  
+  // Some races might grant shield proficiency (rare but possible)
+  if (race) {
+    const raceSlug = race.slug?.toLowerCase() || '';
+    const subraceSlug = subrace?.toLowerCase().replace(/\s+/g, '-') || '';
+    // Mountain dwarves and some others might have it
+    if (raceSlug === 'mountain-dwarf' || subraceSlug === 'mountain-dwarf') {
+      return true;
+    }
+  }
+  
+  return false;
 }
 
 const DRACONIC_ANCESTRY = [
@@ -783,18 +906,39 @@ export default function CharacterCreator() {
                               <AccordionTrigger className="font-serif text-amber-900 px-3">Starting Equipment</AccordionTrigger>
                               <AccordionContent className="px-3 pb-4">
                                 {(() => {
-                                  const weapons = getAvailableWeapons(draft.dndClass?.prof_weapons || '');
-                                  const armors = getAvailableArmor(draft.dndClass?.prof_armor || '');
-                                  const canUseShield = (draft.dndClass?.prof_armor || '').toLowerCase().includes('shield');
+                                  const weapons = getAvailableWeapons(draft.dndClass?.prof_weapons || '', draft.race, draft.subrace);
+                                  const armors = getAvailableArmor(draft.dndClass?.prof_armor || '', draft.race, draft.subrace);
+                                  const shieldAllowed = canUseShield(draft.dndClass?.prof_armor || '', draft.race, draft.subrace);
+                                  
+                                  // Compute racial proficiency note
+                                  const raceSlug = draft.race?.slug?.toLowerCase() || '';
+                                  const subraceSlug = draft.subrace?.toLowerCase().replace(/\s+/g, '-') || '';
+                                  const racialWeaponNote = RACIAL_WEAPON_PROFICIENCIES[raceSlug] || RACIAL_WEAPON_PROFICIENCIES[subraceSlug];
+                                  const racialArmorNote = RACIAL_ARMOR_PROFICIENCIES[raceSlug] || RACIAL_ARMOR_PROFICIENCIES[subraceSlug];
                                   
                                   return (
                                     <div className="text-sm leading-relaxed text-amber-900/80 space-y-4">
+                                      {/* Proficiency Sources */}
+                                      {(racialWeaponNote || racialArmorNote) && (
+                                        <div className="p-2 bg-amber-200/40 rounded-lg border border-amber-300/50 text-xs">
+                                          <span className="font-medium text-amber-800">Racial Bonus: </span>
+                                          <span className="text-amber-700">
+                                            Your {draft.race?.name} heritage grants additional proficiencies
+                                            {racialWeaponNote ? ` (${racialWeaponNote.join(', ')})` : ''}
+                                            {racialArmorNote ? ` + ${racialArmorNote.join('/')} armor` : ''}
+                                          </span>
+                                        </div>
+                                      )}
+                                      
                                       {/* Weapon Selection */}
                                       <div className="space-y-2">
                                         <Label className="text-xs text-amber-700 font-medium flex items-center gap-2">
                                           <Sword className="w-3 h-3" />
-                                          Weapon ({draft.dndClass?.prof_weapons || 'Simple weapons'})
+                                          Weapon
                                         </Label>
+                                        <p className="text-xs text-amber-600 -mt-1">
+                                          Class: {draft.dndClass?.prof_weapons || 'Simple weapons'}
+                                        </p>
                                         <Select
                                           value={draft.selectedWeapon}
                                           onValueChange={(value) => updateDraft({ selectedWeapon: value })}
@@ -829,8 +973,11 @@ export default function CharacterCreator() {
                                       <div className="space-y-2">
                                         <Label className="text-xs text-amber-700 font-medium flex items-center gap-2">
                                           <Shield className="w-3 h-3" />
-                                          Armor ({draft.dndClass?.prof_armor || 'No armor'})
+                                          Armor
                                         </Label>
+                                        <p className="text-xs text-amber-600 -mt-1">
+                                          Class: {draft.dndClass?.prof_armor || 'No armor proficiency'}
+                                        </p>
                                         <Select
                                           value={draft.selectedArmor}
                                           onValueChange={(value) => updateDraft({ selectedArmor: value })}
@@ -857,7 +1004,7 @@ export default function CharacterCreator() {
                                       </div>
                                       
                                       {/* Shield Option */}
-                                      {canUseShield && (
+                                      {shieldAllowed && (
                                         <div className="flex items-center gap-3 p-2 rounded-lg bg-amber-100/50">
                                           <Checkbox 
                                             id="shield-checkbox"
