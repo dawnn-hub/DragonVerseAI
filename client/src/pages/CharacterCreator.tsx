@@ -189,18 +189,18 @@ export default function CharacterCreator() {
                       `}
                     >
                       {/* Image Header */}
-                      <div className="h-40 w-full overflow-hidden relative bg-black/20">
+                      <div className="h-40 w-full overflow-hidden relative bg-neutral-900">
                         <img 
                           src={race.image} 
                           alt={race.name}
-                          className="w-full h-full object-cover object-top transition-transform duration-700 group-hover:scale-110"
+                          className="w-full h-full object-cover object-top transition-transform duration-700 group-hover:scale-110 block"
                         />
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/80 to-transparent flex items-end p-4">
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent flex items-end p-4">
                           <div className="w-full flex justify-between items-end">
-                            <h3 className="font-bold font-display text-2xl text-white drop-shadow-md">
+                            <h3 className="font-bold font-display text-2xl text-white drop-shadow-[0_2px_2px_rgba(0,0,0,0.8)] tracking-wide">
                               {race.name}
                             </h3>
-                            <span className="text-xs font-mono bg-black/50 text-white px-2 py-1 rounded border border-white/20 backdrop-blur-sm">
+                            <span className="text-xs font-mono bg-black/70 text-white px-2 py-1 rounded border border-white/20 backdrop-blur-sm shadow-sm">
                               {race.speed}
                             </span>
                           </div>
@@ -208,15 +208,15 @@ export default function CharacterCreator() {
                       </div>
 
                       {/* Content Body */}
-                      <div className="p-4 space-y-3 flex-1 flex flex-col">
+                      <div className="p-4 space-y-3 flex-1 flex flex-col bg-card/80">
                         <div className="space-y-1">
-                           <span className="text-xs uppercase tracking-wider text-primary font-bold opacity-80">Key Details</span>
-                           <p className="text-sm font-medium text-foreground">{race.details}</p>
+                           <span className="text-xs uppercase tracking-wider text-black font-extrabold opacity-70">Key Details</span>
+                           <p className="text-sm font-bold text-black">{race.details}</p>
                         </div>
                         
                         <div className="space-y-1 flex-1">
-                           <span className="text-xs uppercase tracking-wider text-muted-foreground font-bold opacity-80">Racial Traits</span>
-                           <p className="text-sm text-muted-foreground italic leading-relaxed">{race.traits}</p>
+                           <span className="text-xs uppercase tracking-wider text-black font-extrabold opacity-70">Racial Traits</span>
+                           <p className="text-sm text-black font-medium leading-relaxed">{race.traits}</p>
                         </div>
                       </div>
                       
