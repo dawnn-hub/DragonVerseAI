@@ -32,7 +32,7 @@ import {
 } from "@shared/schema";
 import { neon } from "@neondatabase/serverless";
 import { drizzle } from "drizzle-orm/neon-http";
-import { eq, desc, and, gte } from "drizzle-orm";
+import { eq, desc, and, gte, or } from "drizzle-orm";
 
 const sql = neon(process.env.DATABASE_URL!);
 const db = drizzle(sql);
@@ -295,7 +295,12 @@ export class DatabaseStorage implements IStorage {
 
   async getActiveEncounterBySessionId(sessionId: string): Promise<SoloEncounter | undefined> {
     const [encounter] = await db.select().from(soloEncounters)
-      .where(and(eq(soloEncounters.sessionId, sessionId), eq(soloEncounters.status, 'active')));
+      .where(and(
+        eq(soloEncounters.sessionId, sessionId), 
+        or(eq(soloEncounters.status, 'active'), eq(soloEncounters.status, 'pending'))
+      ))
+      .orderBy(desc(soloEncounters.createdAt))
+      .limit(1);
     return encounter;
   }
 
