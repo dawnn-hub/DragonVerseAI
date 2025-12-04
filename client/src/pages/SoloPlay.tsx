@@ -1551,7 +1551,6 @@ interface CombatAction {
 // PHB Standard Actions available to ALL characters
 function getStandardCombatActions(): CombatAction[] {
   return [
-    { id: 'attack', name: 'Attack', icon: '⚔️', actionType: 'action', category: 'attack', description: 'Make a weapon attack against a target within range' },
     { id: 'dash', name: 'Dash', icon: '🏃', actionType: 'action', category: 'standard', description: 'Double your movement speed this turn' },
     { id: 'disengage', name: 'Disengage', icon: '🔙', actionType: 'action', category: 'standard', description: 'Your movement doesn\'t provoke opportunity attacks' },
     { id: 'dodge', name: 'Dodge', icon: '🛡️', actionType: 'action', category: 'standard', description: 'Attacks against you have disadvantage, Dex saves have advantage' },
@@ -1945,7 +1944,6 @@ interface ClassAbility {
 // Legacy function for backward compatibility - returns abilities for ActionBar
 function getClassAbilities(classLower: string, level: number): ClassAbility[] {
   const baseAbilities: ClassAbility[] = [
-    { id: 'attack', name: 'Attack', icon: '⚔️', type: 'attack', description: 'Make a weapon attack' },
     { id: 'move', name: 'Move', icon: '👟', type: 'movement', description: 'Move to a hex' },
   ];
   

@@ -639,7 +639,7 @@ const ABILITY_RESOURCE_MAP: Record<string, { resourceKey: keyof ClassResources; 
   // Paladin
   'lay on hands': { resourceKey: 'layOnHandsPool', consumeType: 'decrement' },
   'divine smite': { resourceKey: 'divineSmite', consumeType: 'flag' }, // Uses spell slots
-  'sacred weapon': { resourceKey: 'channelDivinity', consumeType: 'decrement' },
+  'sacred weapon (paladin)': { resourceKey: 'channelDivinity', consumeType: 'decrement' },
   'vow of enmity': { resourceKey: 'channelDivinity', consumeType: 'decrement' },
   'abjure enemy': { resourceKey: 'channelDivinity', consumeType: 'decrement' },
   'nature\'s wrath': { resourceKey: 'channelDivinity', consumeType: 'decrement' },
@@ -959,6 +959,7 @@ async function executeMonsterTurn(
     let remainingMovement = movementInHexes;
     let currentPos = { ...monster.position };
     let stepsTaken = 0; // Track actual steps for accurate distance
+    let blockedReason = '';
     
     while (remainingMovement > 0 && hexDistance(currentPos, playerPosition) > actionRangeInHexes) {
       const currentDist = hexDistance(currentPos, playerPosition);
@@ -988,6 +989,7 @@ async function executeMonsterTurn(
         didMove = true;
       } else {
         // No valid move that gets us closer - stop
+        blockedReason = 'terrain blocks path';
         break;
       }
     }
@@ -1005,9 +1007,24 @@ async function executeMonsterTurn(
         sessionId,
         type: 'movement',
         actor: monster.name,
-        payload: { from: originalPosition, to: movedPosition, distance: movedFeet, stepsTaken }
+        payload: { from: originalPosition, to: movedPosition, distance: movedFeet, stepsTaken, reason: 'approaching target' }
+      });
+    } else if (blockedReason) {
+      await storage.createSoloLog({
+        sessionId,
+        type: 'movement',
+        actor: monster.name,
+        payload: { from: originalPosition, to: originalPosition, distance: 0, reason: blockedReason }
       });
     }
+  } else {
+    // Already in range - log that monster doesn't need to move
+    await storage.createSoloLog({
+      sessionId,
+      type: 'movement',
+      actor: monster.name,
+      payload: { from: originalPosition, to: originalPosition, distance: 0, reason: `already in ${selectedAction.name} range (${actionRangeInFeet} ft)` }
+    });
   }
   
   // Check if in range to attack after movement
