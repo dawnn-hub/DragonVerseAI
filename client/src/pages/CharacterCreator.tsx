@@ -796,8 +796,10 @@ export default function CharacterCreator() {
     return 1;
   };
   
+  const draftLevel = draft.level || 1;
+  
   const { data: classSpells = [] } = useQuery({
-    queryKey: ['class-spells', draft.dndClass?.slug, characterLevel],
+    queryKey: ['class-spells', draft.dndClass?.slug, draftLevel],
     queryFn: async () => {
       if (!draft.dndClass) return [];
       const allSpells = await getSpells('', 1000);
@@ -832,19 +834,19 @@ export default function CharacterCreator() {
           const hasCantripsForClass = classSlug === 'artificer';
           if (spellLevel === 0 && !hasCantripsForClass) return false;
           if (spellLevel === 0) return true;
-          const maxLevel = getMaxSpellLevelForHalfCaster(characterLevel);
+          const maxLevel = getMaxSpellLevelForHalfCaster(draftLevel);
           return maxLevel > 0 && spellLevel <= maxLevel;
         }
         
         if (pactCasterClasses.includes(classSlug)) {
           if (spellLevel === 0) return true;
-          const maxLevel = getMaxSpellLevelForPactCaster(characterLevel);
+          const maxLevel = getMaxSpellLevelForPactCaster(draftLevel);
           return spellLevel <= maxLevel;
         }
         
         if (spellLevel === 0) return true;
         
-        const maxLevel = getMaxSpellLevelForFullCaster(characterLevel);
+        const maxLevel = getMaxSpellLevelForFullCaster(draftLevel);
         return spellLevel <= maxLevel;
       });
     },
