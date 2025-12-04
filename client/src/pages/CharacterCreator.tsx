@@ -2634,17 +2634,24 @@ export default function CharacterCreator() {
             const dieType = hitDieMatch ? `d${hitDieMatch[1]}` : 'd8';
             const hitDiceDisplay = `${characterLevel}${dieType}`;
             
-            // Calculate AC
+            // Calculate AC following PHB armor rules
+            // Light armor: base + full DEX
+            // Medium armor: base + DEX (max +2)
+            // Heavy armor: base only (no DEX)
             const getBaseAC = () => {
-              if (!draft.selectedArmor) return 10 + dexMod;
+              if (!draft.selectedArmor || draft.selectedArmor === 'No Armor') return 10 + dexMod;
               const armorName = draft.selectedArmor.toLowerCase();
+              // Light armor (full DEX)
+              if (armorName.includes('padded')) return 11 + dexMod;
               if (armorName.includes('leather') && !armorName.includes('studded')) return 11 + dexMod;
               if (armorName.includes('studded')) return 12 + dexMod;
+              // Medium armor (DEX capped at +2)
               if (armorName.includes('hide')) return 12 + Math.min(dexMod, 2);
               if (armorName.includes('chain shirt')) return 13 + Math.min(dexMod, 2);
               if (armorName.includes('scale')) return 14 + Math.min(dexMod, 2);
               if (armorName.includes('breastplate')) return 14 + Math.min(dexMod, 2);
               if (armorName.includes('half plate')) return 15 + Math.min(dexMod, 2);
+              // Heavy armor (no DEX)
               if (armorName.includes('ring mail')) return 14;
               if (armorName.includes('chain mail')) return 16;
               if (armorName.includes('splint')) return 17;
