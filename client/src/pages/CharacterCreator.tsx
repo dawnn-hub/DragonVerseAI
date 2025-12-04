@@ -35,6 +35,7 @@ import { getRaceImage } from "@/lib/raceImages";
 
 interface CharacterDraft {
   name: string;
+  gender: 'male' | 'female' | '';
   race: RaceDetail | null;
   subrace: string;
   draconicAncestry: string;
@@ -53,6 +54,7 @@ interface CharacterDraft {
   wis: number;
   cha: number;
   abilityMethod: 'standard' | 'pointbuy' | 'manual';
+  selectedLanguages: string[];
 }
 
 // Equipment data based on D&D 5e SRD
@@ -466,7 +468,19 @@ const STEPS = [
   { id: 'class', label: 'Class', icon: Sword },
   { id: 'background', label: 'Background', icon: BookOpen },
   { id: 'abilities', label: 'Abilities', icon: Dices },
+  { id: 'misc', label: 'Misc', icon: ScrollText },
   { id: 'review', label: 'Review', icon: CheckCircle2 },
+];
+
+// D&D 5e Standard Languages
+const STANDARD_LANGUAGES = [
+  "Common", "Dwarvish", "Elvish", "Giant", "Gnomish", "Goblin", "Halfling", "Orc"
+];
+
+// D&D 5e Exotic Languages
+const EXOTIC_LANGUAGES = [
+  "Abyssal", "Celestial", "Draconic", "Deep Speech", "Infernal", 
+  "Primordial", "Sylvan", "Undercommon"
 ];
 
 const STANDARD_ARRAY = [15, 14, 13, 12, 10, 8];
@@ -507,6 +521,7 @@ const CLASS_PRIMARY_ABILITIES: Record<string, string[]> = {
 
 const initialDraft: CharacterDraft = {
   name: "",
+  gender: "",
   race: null,
   subrace: "",
   draconicAncestry: "",
@@ -525,6 +540,7 @@ const initialDraft: CharacterDraft = {
   wis: 10,
   cha: 10,
   abilityMethod: 'standard',
+  selectedLanguages: [],
 };
 
 export default function CharacterCreator() {
@@ -738,16 +754,58 @@ export default function CharacterCreator() {
               </div>
               
               <Card className="parchment">
-                <CardContent className="p-8">
-                  <Label htmlFor="name" className="text-lg font-serif block mb-4">Character Name</Label>
-                  <Input 
-                    id="name" 
-                    data-testid="input-character-name"
-                    value={draft.name}
-                    onChange={(e) => updateDraft({ name: e.target.value })}
-                    className="bg-background/50 border-[#8B4513]/30 font-display text-2xl h-14 text-center"
-                    placeholder="Enter your character's name..."
-                  />
+                <CardContent className="p-8 space-y-6">
+                  {/* Character Name */}
+                  <div>
+                    <Label htmlFor="name" className="text-lg font-serif block mb-4">Character Name</Label>
+                    <Input 
+                      id="name" 
+                      data-testid="input-character-name"
+                      value={draft.name}
+                      onChange={(e) => updateDraft({ name: e.target.value })}
+                      className="bg-background/50 border-[#8B4513]/30 font-display text-2xl h-14 text-center"
+                      placeholder="Enter your character's name..."
+                    />
+                  </div>
+                  
+                  {/* Gender Selection */}
+                  <div>
+                    <Label className="text-lg font-serif block mb-4">Gender</Label>
+                    <div className="flex gap-4 justify-center">
+                      <div
+                        data-testid="gender-male"
+                        onClick={() => updateDraft({ gender: 'male' })}
+                        className={`flex-1 max-w-[200px] p-6 rounded-xl border-2 cursor-pointer transition-all text-center
+                          ${draft.gender === 'male' 
+                            ? 'border-primary bg-primary/10 ring-2 ring-primary/30' 
+                            : 'border-[#8B4513]/30 hover:border-primary/50 bg-background/50'
+                          }`}
+                      >
+                        <div className="w-16 h-16 mx-auto mb-3 rounded-full bg-blue-100 flex items-center justify-center">
+                          <User className="w-8 h-8 text-blue-600" />
+                        </div>
+                        <span className={`font-serif font-bold text-lg ${draft.gender === 'male' ? 'text-primary' : 'text-foreground'}`}>
+                          Male
+                        </span>
+                      </div>
+                      <div
+                        data-testid="gender-female"
+                        onClick={() => updateDraft({ gender: 'female' })}
+                        className={`flex-1 max-w-[200px] p-6 rounded-xl border-2 cursor-pointer transition-all text-center
+                          ${draft.gender === 'female' 
+                            ? 'border-primary bg-primary/10 ring-2 ring-primary/30' 
+                            : 'border-[#8B4513]/30 hover:border-primary/50 bg-background/50'
+                          }`}
+                      >
+                        <div className="w-16 h-16 mx-auto mb-3 rounded-full bg-pink-100 flex items-center justify-center">
+                          <User className="w-8 h-8 text-pink-600" />
+                        </div>
+                        <span className={`font-serif font-bold text-lg ${draft.gender === 'female' ? 'text-primary' : 'text-foreground'}`}>
+                          Female
+                        </span>
+                      </div>
+                    </div>
+                  </div>
                 </CardContent>
               </Card>
             </div>
@@ -1947,7 +2005,261 @@ export default function CharacterCreator() {
             </div>
           )}
 
-          {/* Step 6: Review */}
+          {/* Step 6: Misc - Languages & Inventory */}
+          {STEPS[step].id === 'misc' && (
+            <div className="h-full flex flex-col animate-in fade-in">
+              <div className="text-center mb-6">
+                <h1 className="text-3xl font-display text-primary mb-2">Languages & Inventory</h1>
+                <p className="text-muted-foreground">Choose your languages and review your starting equipment.</p>
+              </div>
+
+              <div className="flex-1 flex gap-6 min-h-0">
+                {/* Left Panel - Language Selection */}
+                <div className="w-96 flex-shrink-0">
+                  <ScrollArea className="h-[calc(100vh-280px)]">
+                    <div className="space-y-4 pr-4">
+                      {/* Languages from Race */}
+                      <Card className="bg-[#1a1a2e]/90 border-amber-900/30">
+                        <CardContent className="p-4">
+                          <h3 className="text-sm font-bold text-amber-400 uppercase tracking-wide mb-3 flex items-center gap-2">
+                            <MessageSquare className="w-4 h-4" />
+                            Racial Languages
+                          </h3>
+                          {draft.race?.languages ? (
+                            <div className="flex flex-wrap gap-2">
+                              {draft.race.languages.split(',').map((lang, idx) => (
+                                <Badge 
+                                  key={idx} 
+                                  className="bg-amber-600/20 text-amber-300 border-amber-600/40 font-medium"
+                                >
+                                  {lang.trim()}
+                                </Badge>
+                              ))}
+                            </div>
+                          ) : (
+                            <p className="text-sm text-muted-foreground">No race selected</p>
+                          )}
+                        </CardContent>
+                      </Card>
+
+                      {/* Standard Languages */}
+                      <Card className="bg-[#1a1a2e]/90 border-amber-900/30">
+                        <CardContent className="p-4">
+                          <h3 className="text-sm font-bold text-amber-400 uppercase tracking-wide mb-3">
+                            Standard Languages
+                          </h3>
+                          <div className="grid grid-cols-2 gap-2">
+                            {STANDARD_LANGUAGES.map((lang) => {
+                              const isRacial = draft.race?.languages?.toLowerCase().includes(lang.toLowerCase());
+                              const isSelected = draft.selectedLanguages.includes(lang);
+                              return (
+                                <div
+                                  key={lang}
+                                  data-testid={`lang-${lang.toLowerCase()}`}
+                                  onClick={() => {
+                                    if (isRacial) return;
+                                    if (isSelected) {
+                                      updateDraft({ selectedLanguages: draft.selectedLanguages.filter(l => l !== lang) });
+                                    } else {
+                                      updateDraft({ selectedLanguages: [...draft.selectedLanguages, lang] });
+                                    }
+                                  }}
+                                  className={`p-2 rounded-lg border text-sm font-medium cursor-pointer transition-all
+                                    ${isRacial 
+                                      ? 'bg-green-500/20 border-green-500/40 text-green-300 cursor-default' 
+                                      : isSelected
+                                        ? 'bg-primary/20 border-primary/60 text-primary'
+                                        : 'bg-[#252540]/50 border-amber-900/20 text-amber-100 hover:border-primary/50'
+                                    }`}
+                                >
+                                  <div className="flex items-center gap-2">
+                                    {isRacial && <CheckCircle2 className="w-4 h-4 text-green-400" />}
+                                    {isSelected && !isRacial && <CheckCircle2 className="w-4 h-4 text-primary" />}
+                                    {lang}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </CardContent>
+                      </Card>
+
+                      {/* Exotic Languages */}
+                      <Card className="bg-[#1a1a2e]/90 border-amber-900/30">
+                        <CardContent className="p-4">
+                          <h3 className="text-sm font-bold text-amber-400 uppercase tracking-wide mb-3">
+                            Exotic Languages
+                          </h3>
+                          <div className="grid grid-cols-2 gap-2">
+                            {EXOTIC_LANGUAGES.map((lang) => {
+                              const isRacial = draft.race?.languages?.toLowerCase().includes(lang.toLowerCase());
+                              const isSelected = draft.selectedLanguages.includes(lang);
+                              return (
+                                <div
+                                  key={lang}
+                                  data-testid={`lang-${lang.toLowerCase()}`}
+                                  onClick={() => {
+                                    if (isRacial) return;
+                                    if (isSelected) {
+                                      updateDraft({ selectedLanguages: draft.selectedLanguages.filter(l => l !== lang) });
+                                    } else {
+                                      updateDraft({ selectedLanguages: [...draft.selectedLanguages, lang] });
+                                    }
+                                  }}
+                                  className={`p-2 rounded-lg border text-sm font-medium cursor-pointer transition-all
+                                    ${isRacial 
+                                      ? 'bg-green-500/20 border-green-500/40 text-green-300 cursor-default' 
+                                      : isSelected
+                                        ? 'bg-primary/20 border-primary/60 text-primary'
+                                        : 'bg-[#252540]/50 border-amber-900/20 text-amber-100 hover:border-primary/50'
+                                    }`}
+                                >
+                                  <div className="flex items-center gap-2">
+                                    {isRacial && <CheckCircle2 className="w-4 h-4 text-green-400" />}
+                                    {isSelected && !isRacial && <CheckCircle2 className="w-4 h-4 text-primary" />}
+                                    {lang}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </CardContent>
+                      </Card>
+                    </div>
+                  </ScrollArea>
+                </div>
+
+                {/* Right Panel - Inventory Review */}
+                <div className="flex-1 min-w-0">
+                  <ScrollArea className="h-[calc(100vh-280px)]">
+                    <Card className="parchment h-full">
+                      <CardContent className="p-6">
+                        <h2 className="text-xl font-display text-amber-900 mb-4 flex items-center gap-2">
+                          <Package className="w-5 h-5" />
+                          Starting Inventory
+                        </h2>
+                        
+                        <div className="space-y-4">
+                          {/* Weapons */}
+                          <div className="space-y-2">
+                            <h3 className="text-sm font-bold text-amber-900 uppercase tracking-wide flex items-center gap-2">
+                              <Sword className="w-4 h-4" />
+                              Weapons
+                            </h3>
+                            <div className="bg-amber-50/80 rounded-lg p-3 border border-amber-200/50">
+                              {draft.selectedWeapon ? (
+                                <div className="flex items-center justify-between">
+                                  <span className="font-medium text-amber-900">{draft.selectedWeapon}</span>
+                                  {(() => {
+                                    const weapon = [...SIMPLE_WEAPONS, ...MARTIAL_WEAPONS].find(w => w.name === draft.selectedWeapon);
+                                    return weapon && (
+                                      <span className="text-sm text-amber-700">{weapon.damage}</span>
+                                    );
+                                  })()}
+                                </div>
+                              ) : (
+                                <span className="text-sm text-amber-600 italic">No weapon selected</span>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Armor */}
+                          <div className="space-y-2">
+                            <h3 className="text-sm font-bold text-amber-900 uppercase tracking-wide flex items-center gap-2">
+                              <Shield className="w-4 h-4" />
+                              Armor
+                            </h3>
+                            <div className="bg-amber-50/80 rounded-lg p-3 border border-amber-200/50">
+                              {draft.selectedArmor ? (
+                                <div className="flex items-center justify-between">
+                                  <span className="font-medium text-amber-900">{draft.selectedArmor}</span>
+                                  {draft.hasShield && (
+                                    <Badge className="bg-amber-600/20 text-amber-800 border-amber-600/40">
+                                      +Shield
+                                    </Badge>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="text-sm text-amber-600 italic">No armor selected</span>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Gear/Tools */}
+                          <div className="space-y-2">
+                            <h3 className="text-sm font-bold text-amber-900 uppercase tracking-wide flex items-center gap-2">
+                              <Wrench className="w-4 h-4" />
+                              Gear & Tools
+                            </h3>
+                            <div className="bg-amber-50/80 rounded-lg p-3 border border-amber-200/50">
+                              {draft.selectedGear ? (
+                                <span className="font-medium text-amber-900">{draft.selectedGear}</span>
+                              ) : (
+                                <span className="text-sm text-amber-600 italic">No gear selected</span>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Background Equipment */}
+                          {draft.background && (
+                            <div className="space-y-2">
+                              <h3 className="text-sm font-bold text-amber-900 uppercase tracking-wide flex items-center gap-2">
+                                <Scroll className="w-4 h-4" />
+                                Background Equipment
+                              </h3>
+                              <div className="bg-amber-50/80 rounded-lg p-3 border border-amber-200/50">
+                                {draft.background.equipment ? (
+                                  <div className="text-sm text-amber-900 whitespace-pre-line">
+                                    {draft.background.equipment
+                                      .replace(/###\s*/g, '')
+                                      .replace(/\*\*/g, '')
+                                      .replace(/\*/g, '')}
+                                  </div>
+                                ) : (
+                                  <span className="text-sm text-amber-600 italic">No background equipment</span>
+                                )}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Languages Summary */}
+                          <div className="space-y-2 pt-4 border-t border-amber-200/50">
+                            <h3 className="text-sm font-bold text-amber-900 uppercase tracking-wide flex items-center gap-2">
+                              <MessageSquare className="w-4 h-4" />
+                              Known Languages
+                            </h3>
+                            <div className="flex flex-wrap gap-2">
+                              {draft.race?.languages?.split(',').map((lang, idx) => (
+                                <Badge 
+                                  key={`racial-${idx}`} 
+                                  className="bg-green-100 text-green-800 border-green-300"
+                                >
+                                  {lang.trim()} (Racial)
+                                </Badge>
+                              ))}
+                              {draft.selectedLanguages.map((lang, idx) => (
+                                <Badge 
+                                  key={`selected-${idx}`} 
+                                  className="bg-amber-100 text-amber-800 border-amber-300"
+                                >
+                                  {lang}
+                                </Badge>
+                              ))}
+                              {(!draft.race?.languages && draft.selectedLanguages.length === 0) && (
+                                <span className="text-sm text-amber-600 italic">No languages selected</span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  </ScrollArea>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Step 7: Review */}
           {STEPS[step].id === 'review' && (
             <div className="max-w-3xl mx-auto space-y-6 animate-in fade-in">
               <div className="text-center mb-8">
@@ -1960,6 +2272,7 @@ export default function CharacterCreator() {
                   <div className="text-center border-b border-[#8B4513]/20 pb-6">
                     <h2 className="text-3xl font-display">{draft.name}</h2>
                     <p className="text-lg text-muted-foreground font-serif">
+                      {draft.gender && `${draft.gender.charAt(0).toUpperCase() + draft.gender.slice(1)} `}
                       {draft.race?.name} {draft.dndClass?.name}
                     </p>
                     {draft.background && (
@@ -2001,6 +2314,55 @@ export default function CharacterCreator() {
                     <div className="space-y-2">
                       <h3 className="font-serif font-bold">Background: {draft.background.name}</h3>
                       <p className="text-sm text-muted-foreground">{draft.background.skill_proficiencies}</p>
+                    </div>
+                  )}
+
+                  {/* Languages */}
+                  <div className="space-y-2">
+                    <h3 className="font-serif font-bold">Languages</h3>
+                    <div className="flex flex-wrap gap-2">
+                      {draft.race?.languages?.split(',').map((lang, idx) => (
+                        <Badge key={`racial-${idx}`} className="bg-green-100 text-green-800 border-green-300">
+                          {lang.trim()}
+                        </Badge>
+                      ))}
+                      {draft.selectedLanguages.map((lang, idx) => (
+                        <Badge key={`selected-${idx}`} variant="secondary">
+                          {lang}
+                        </Badge>
+                      ))}
+                      {(!draft.race?.languages && draft.selectedLanguages.length === 0) && (
+                        <span className="text-sm text-muted-foreground italic">Common only</span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Equipment Summary */}
+                  {(draft.selectedWeapon || draft.selectedArmor || draft.selectedGear) && (
+                    <div className="space-y-2">
+                      <h3 className="font-serif font-bold">Equipment</h3>
+                      <div className="flex flex-wrap gap-2">
+                        {draft.selectedWeapon && (
+                          <Badge variant="outline" className="border-[#8B4513]/30">
+                            {draft.selectedWeapon}
+                          </Badge>
+                        )}
+                        {draft.selectedArmor && (
+                          <Badge variant="outline" className="border-[#8B4513]/30">
+                            {draft.selectedArmor}
+                          </Badge>
+                        )}
+                        {draft.hasShield && (
+                          <Badge variant="outline" className="border-[#8B4513]/30">
+                            Shield
+                          </Badge>
+                        )}
+                        {draft.selectedGear && (
+                          <Badge variant="outline" className="border-[#8B4513]/30">
+                            {draft.selectedGear}
+                          </Badge>
+                        )}
+                      </div>
                     </div>
                   )}
                 </CardContent>
