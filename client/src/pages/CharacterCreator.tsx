@@ -10,6 +10,8 @@ import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Checkbox } from "@/components/ui/checkbox";
 import { 
   ChevronRight, ChevronLeft, Save, User, Users, Sword, 
   BookOpen, Dices, CheckCircle2, Sparkles, Shield, Heart,
@@ -37,7 +39,10 @@ interface CharacterDraft {
   draconicAncestry: string;
   dndClass: ClassDetail | null;
   selectedSubclass: { name: string; slug: string; desc: string } | null;
-  equipmentChoices: Record<number, string>;
+  selectedWeapon: string;
+  selectedArmor: string;
+  selectedGear: string;
+  hasShield: boolean;
   background: BackgroundDetail | null;
   str: number;
   dex: number;
@@ -48,42 +53,123 @@ interface CharacterDraft {
   abilityMethod: 'standard' | 'pointbuy' | 'manual';
 }
 
-// Parse equipment text to extract choices (a) ... or (b) ... format
-function parseEquipmentChoices(equipment: string): { choiceGroups: { id: number; options: string[] }[]; fixed: string[] } {
-  const lines = equipment.split('\n').filter(line => line.trim());
-  const choiceGroups: { id: number; options: string[] }[] = [];
-  const fixed: string[] = [];
-  let choiceId = 0;
+// Equipment data based on D&D 5e SRD
+const SIMPLE_WEAPONS = [
+  { name: "Club", damage: "1d4 bludgeoning", properties: "Light" },
+  { name: "Dagger", damage: "1d4 piercing", properties: "Finesse, Light, Thrown" },
+  { name: "Greatclub", damage: "1d8 bludgeoning", properties: "Two-handed" },
+  { name: "Handaxe", damage: "1d6 slashing", properties: "Light, Thrown" },
+  { name: "Javelin", damage: "1d6 piercing", properties: "Thrown" },
+  { name: "Light Hammer", damage: "1d4 bludgeoning", properties: "Light, Thrown" },
+  { name: "Mace", damage: "1d6 bludgeoning", properties: "" },
+  { name: "Quarterstaff", damage: "1d6 bludgeoning", properties: "Versatile (1d8)" },
+  { name: "Sickle", damage: "1d4 slashing", properties: "Light" },
+  { name: "Spear", damage: "1d6 piercing", properties: "Thrown, Versatile (1d8)" },
+  { name: "Light Crossbow", damage: "1d8 piercing", properties: "Ammunition, Loading, Two-handed" },
+  { name: "Dart", damage: "1d4 piercing", properties: "Finesse, Thrown" },
+  { name: "Shortbow", damage: "1d6 piercing", properties: "Ammunition, Two-handed" },
+  { name: "Sling", damage: "1d4 bludgeoning", properties: "Ammunition" },
+];
+
+const MARTIAL_WEAPONS = [
+  { name: "Battleaxe", damage: "1d8 slashing", properties: "Versatile (1d10)" },
+  { name: "Flail", damage: "1d8 bludgeoning", properties: "" },
+  { name: "Glaive", damage: "1d10 slashing", properties: "Heavy, Reach, Two-handed" },
+  { name: "Greataxe", damage: "1d12 slashing", properties: "Heavy, Two-handed" },
+  { name: "Greatsword", damage: "2d6 slashing", properties: "Heavy, Two-handed" },
+  { name: "Halberd", damage: "1d10 slashing", properties: "Heavy, Reach, Two-handed" },
+  { name: "Lance", damage: "1d12 piercing", properties: "Reach, Special" },
+  { name: "Longsword", damage: "1d8 slashing", properties: "Versatile (1d10)" },
+  { name: "Maul", damage: "2d6 bludgeoning", properties: "Heavy, Two-handed" },
+  { name: "Morningstar", damage: "1d8 piercing", properties: "" },
+  { name: "Pike", damage: "1d10 piercing", properties: "Heavy, Reach, Two-handed" },
+  { name: "Rapier", damage: "1d8 piercing", properties: "Finesse" },
+  { name: "Scimitar", damage: "1d6 slashing", properties: "Finesse, Light" },
+  { name: "Shortsword", damage: "1d6 piercing", properties: "Finesse, Light" },
+  { name: "Trident", damage: "1d6 piercing", properties: "Thrown, Versatile (1d8)" },
+  { name: "War Pick", damage: "1d8 piercing", properties: "" },
+  { name: "Warhammer", damage: "1d8 bludgeoning", properties: "Versatile (1d10)" },
+  { name: "Whip", damage: "1d4 slashing", properties: "Finesse, Reach" },
+  { name: "Hand Crossbow", damage: "1d6 piercing", properties: "Ammunition, Light, Loading" },
+  { name: "Heavy Crossbow", damage: "1d10 piercing", properties: "Ammunition, Heavy, Loading, Two-handed" },
+  { name: "Longbow", damage: "1d8 piercing", properties: "Ammunition, Heavy, Two-handed" },
+];
+
+const ARMOR_OPTIONS = [
+  { name: "No Armor", ac: "10 + DEX", type: "none" },
+  { name: "Padded", ac: "11 + DEX", type: "light" },
+  { name: "Leather", ac: "11 + DEX", type: "light" },
+  { name: "Studded Leather", ac: "12 + DEX", type: "light" },
+  { name: "Hide", ac: "12 + DEX (max 2)", type: "medium" },
+  { name: "Chain Shirt", ac: "13 + DEX (max 2)", type: "medium" },
+  { name: "Scale Mail", ac: "14 + DEX (max 2)", type: "medium" },
+  { name: "Breastplate", ac: "14 + DEX (max 2)", type: "medium" },
+  { name: "Half Plate", ac: "15 + DEX (max 2)", type: "medium" },
+  { name: "Ring Mail", ac: "14", type: "heavy" },
+  { name: "Chain Mail", ac: "16", type: "heavy" },
+  { name: "Splint", ac: "17", type: "heavy" },
+  { name: "Plate", ac: "18", type: "heavy" },
+];
+
+const GEAR_PACKS = [
+  { name: "Explorer's Pack", contents: "Backpack, bedroll, mess kit, tinderbox, 10 torches, 10 days rations, waterskin, 50 ft rope" },
+  { name: "Dungeoneer's Pack", contents: "Backpack, crowbar, hammer, 10 pitons, 10 torches, tinderbox, 10 days rations, waterskin, 50 ft rope" },
+  { name: "Burglar's Pack", contents: "Backpack, ball bearings, string, bell, 5 candles, crowbar, hammer, 10 pitons, hooded lantern, 2 flasks oil, 5 days rations, tinderbox, waterskin" },
+  { name: "Priest's Pack", contents: "Backpack, blanket, 10 candles, tinderbox, alms box, 2 blocks incense, censer, vestments, 2 days rations, waterskin" },
+  { name: "Scholar's Pack", contents: "Backpack, book of lore, bottle of ink, ink pen, 10 sheets parchment, little bag of sand, small knife" },
+  { name: "Entertainer's Pack", contents: "Backpack, bedroll, 2 costumes, 5 candles, 5 days rations, waterskin, disguise kit" },
+  { name: "Diplomat's Pack", contents: "Chest, 2 cases for maps/scrolls, fine clothes, bottle of ink, ink pen, lamp, 2 flasks oil, 5 sheets paper, vial perfume, sealing wax, soap" },
+];
+
+// Get available weapons based on class proficiencies
+function getAvailableWeapons(profWeapons: string): typeof SIMPLE_WEAPONS {
+  const prof = profWeapons.toLowerCase();
+  let weapons: typeof SIMPLE_WEAPONS = [];
   
-  for (const line of lines) {
-    // Check for choice pattern: (a) ... or (b) ... or a) ... or b) ...
-    const choiceMatch = line.match(/\(?\s*[a-z]\s*\)?\s*.+?\s+or\s+\(?\s*[a-z]\s*\)?\s*.+/i);
-    if (choiceMatch) {
-      // Split by " or " to get options
-      const parts = line.split(/\s+or\s+/i).map(p => 
-        p.replace(/^\(?\s*[a-z]\s*\)?\s*/i, '').trim()
-      );
-      if (parts.length >= 2) {
-        choiceGroups.push({ id: choiceId++, options: parts });
-        continue;
-      }
-    }
-    // Check for simpler choice pattern with just "or"
-    if (line.toLowerCase().includes(' or ') && !line.toLowerCase().includes('more')) {
-      const parts = line.split(/\s+or\s+/i).map(p => p.replace(/^[\*\-•]\s*/, '').trim());
-      if (parts.length >= 2 && parts[0].length > 3 && parts[1].length > 3) {
-        choiceGroups.push({ id: choiceId++, options: parts });
-        continue;
-      }
-    }
-    // Fixed equipment (no choice)
-    const cleaned = line.replace(/^[\*\-•]\s*/, '').trim();
-    if (cleaned) {
-      fixed.push(cleaned);
-    }
+  if (prof.includes('simple')) {
+    weapons = [...weapons, ...SIMPLE_WEAPONS];
+  }
+  if (prof.includes('martial')) {
+    weapons = [...weapons, ...MARTIAL_WEAPONS];
+  }
+  // Specific weapon mentions
+  if (prof.includes('rapier') && !weapons.find(w => w.name === 'Rapier')) {
+    weapons.push(MARTIAL_WEAPONS.find(w => w.name === 'Rapier')!);
+  }
+  if (prof.includes('shortsword') && !weapons.find(w => w.name === 'Shortsword')) {
+    weapons.push(MARTIAL_WEAPONS.find(w => w.name === 'Shortsword')!);
+  }
+  if (prof.includes('longsword') && !weapons.find(w => w.name === 'Longsword')) {
+    weapons.push(MARTIAL_WEAPONS.find(w => w.name === 'Longsword')!);
+  }
+  if (prof.includes('hand crossbow') && !weapons.find(w => w.name === 'Hand Crossbow')) {
+    weapons.push(MARTIAL_WEAPONS.find(w => w.name === 'Hand Crossbow')!);
   }
   
-  return { choiceGroups, fixed };
+  // If no proficiencies found, default to simple weapons
+  if (weapons.length === 0) {
+    weapons = [...SIMPLE_WEAPONS];
+  }
+  
+  return weapons;
+}
+
+// Get available armor based on class proficiencies
+function getAvailableArmor(profArmor: string): typeof ARMOR_OPTIONS {
+  const prof = profArmor.toLowerCase();
+  let armor: typeof ARMOR_OPTIONS = [ARMOR_OPTIONS[0]]; // Always include "No Armor"
+  
+  if (prof.includes('light')) {
+    armor = [...armor, ...ARMOR_OPTIONS.filter(a => a.type === 'light')];
+  }
+  if (prof.includes('medium')) {
+    armor = [...armor, ...ARMOR_OPTIONS.filter(a => a.type === 'medium')];
+  }
+  if (prof.includes('heavy') || prof.includes('all armor')) {
+    armor = [...armor, ...ARMOR_OPTIONS.filter(a => a.type === 'heavy')];
+  }
+  
+  return armor;
 }
 
 const DRACONIC_ANCESTRY = [
@@ -138,7 +224,10 @@ const initialDraft: CharacterDraft = {
   draconicAncestry: "",
   dndClass: null,
   selectedSubclass: null,
-  equipmentChoices: {},
+  selectedWeapon: "",
+  selectedArmor: "",
+  selectedGear: "",
+  hasShield: false,
   background: null,
   str: 10,
   dex: 10,
@@ -592,7 +681,7 @@ export default function CharacterCreator() {
                             <Card
                               key={cls.slug}
                               data-testid={`class-${cls.slug}`}
-                              onClick={() => updateDraft({ dndClass: cls, selectedSubclass: null, equipmentChoices: {} })}
+                              onClick={() => updateDraft({ dndClass: cls, selectedSubclass: null, selectedWeapon: "", selectedArmor: "", selectedGear: "", hasShield: false })}
                               className={`selection-card p-4 cursor-pointer rounded-xl
                                 ${draft.dndClass?.slug === cls.slug ? 'selected ring-2 ring-accent' : ''}
                               `}
@@ -694,54 +783,162 @@ export default function CharacterCreator() {
                               <AccordionTrigger className="font-serif text-amber-900 px-3">Starting Equipment</AccordionTrigger>
                               <AccordionContent className="px-3 pb-4">
                                 {(() => {
-                                  const parsed = parseEquipmentChoices(draft.dndClass?.equipment || '');
+                                  const weapons = getAvailableWeapons(draft.dndClass?.prof_weapons || '');
+                                  const armors = getAvailableArmor(draft.dndClass?.prof_armor || '');
+                                  const canUseShield = (draft.dndClass?.prof_armor || '').toLowerCase().includes('shield');
+                                  
                                   return (
                                     <div className="text-sm leading-relaxed text-amber-900/80 space-y-4">
-                                      {/* Equipment Choices */}
-                                      {parsed.choiceGroups.map((group) => (
-                                        <div key={group.id} className="space-y-2">
-                                          <p className="text-xs text-amber-700 font-medium">Choose one:</p>
-                                          <RadioGroup
-                                            value={draft.equipmentChoices[group.id] || ''}
-                                            onValueChange={(value) => updateDraft({ 
-                                              equipmentChoices: { ...draft.equipmentChoices, [group.id]: value }
-                                            })}
-                                            className="space-y-2"
+                                      {/* Weapon Selection */}
+                                      <div className="space-y-2">
+                                        <Label className="text-xs text-amber-700 font-medium flex items-center gap-2">
+                                          <Sword className="w-3 h-3" />
+                                          Weapon ({draft.dndClass?.prof_weapons || 'Simple weapons'})
+                                        </Label>
+                                        <Select
+                                          value={draft.selectedWeapon}
+                                          onValueChange={(value) => updateDraft({ selectedWeapon: value })}
+                                        >
+                                          <SelectTrigger 
+                                            className="w-full bg-amber-50 border-amber-300 text-amber-900"
+                                            data-testid="select-weapon"
                                           >
-                                            {group.options.map((option, optIdx) => (
-                                              <div key={optIdx} className="flex items-center gap-3 p-2 rounded-lg hover:bg-amber-100/50 cursor-pointer">
-                                                <RadioGroupItem 
-                                                  value={option} 
-                                                  id={`equip-${group.id}-${optIdx}`}
-                                                  className="border-amber-600 text-amber-700"
-                                                />
-                                                <Label 
-                                                  htmlFor={`equip-${group.id}-${optIdx}`}
-                                                  className="cursor-pointer text-amber-900 flex-1"
-                                                >
-                                                  {option}
-                                                </Label>
-                                              </div>
+                                            <SelectValue placeholder="Choose a weapon..." />
+                                          </SelectTrigger>
+                                          <SelectContent className="bg-amber-50 border-amber-300">
+                                            {weapons.map((weapon) => (
+                                              <SelectItem 
+                                                key={weapon.name} 
+                                                value={weapon.name}
+                                                className="text-amber-900 focus:bg-amber-100"
+                                              >
+                                                <span className="font-medium">{weapon.name}</span>
+                                                <span className="text-amber-700 ml-2 text-xs">({weapon.damage})</span>
+                                              </SelectItem>
                                             ))}
-                                          </RadioGroup>
-                                        </div>
-                                      ))}
+                                          </SelectContent>
+                                        </Select>
+                                        {draft.selectedWeapon && (
+                                          <p className="text-xs text-amber-600 italic">
+                                            {weapons.find(w => w.name === draft.selectedWeapon)?.properties || ''}
+                                          </p>
+                                        )}
+                                      </div>
                                       
-                                      {/* Fixed Equipment */}
-                                      {parsed.fixed.length > 0 && (
-                                        <div className="space-y-1 pt-2 border-t border-amber-300/30">
-                                          <p className="text-xs text-amber-700 font-medium">You also receive:</p>
-                                          {parsed.fixed.map((item, i) => (
-                                            <div key={i} className="flex items-start gap-2">
-                                              <span className="text-amber-700">•</span>
-                                              <span>{item}</span>
-                                            </div>
-                                          ))}
+                                      {/* Armor Selection */}
+                                      <div className="space-y-2">
+                                        <Label className="text-xs text-amber-700 font-medium flex items-center gap-2">
+                                          <Shield className="w-3 h-3" />
+                                          Armor ({draft.dndClass?.prof_armor || 'No armor'})
+                                        </Label>
+                                        <Select
+                                          value={draft.selectedArmor}
+                                          onValueChange={(value) => updateDraft({ selectedArmor: value })}
+                                        >
+                                          <SelectTrigger 
+                                            className="w-full bg-amber-50 border-amber-300 text-amber-900"
+                                            data-testid="select-armor"
+                                          >
+                                            <SelectValue placeholder="Choose armor..." />
+                                          </SelectTrigger>
+                                          <SelectContent className="bg-amber-50 border-amber-300">
+                                            {armors.map((armor) => (
+                                              <SelectItem 
+                                                key={armor.name} 
+                                                value={armor.name}
+                                                className="text-amber-900 focus:bg-amber-100"
+                                              >
+                                                <span className="font-medium">{armor.name}</span>
+                                                <span className="text-amber-700 ml-2 text-xs">(AC: {armor.ac})</span>
+                                              </SelectItem>
+                                            ))}
+                                          </SelectContent>
+                                        </Select>
+                                      </div>
+                                      
+                                      {/* Shield Option */}
+                                      {canUseShield && (
+                                        <div className="flex items-center gap-3 p-2 rounded-lg bg-amber-100/50">
+                                          <Checkbox 
+                                            id="shield-checkbox"
+                                            checked={draft.hasShield}
+                                            onCheckedChange={(checked) => updateDraft({ hasShield: checked === true })}
+                                            className="border-amber-600 data-[state=checked]:bg-amber-700"
+                                            data-testid="checkbox-shield"
+                                          />
+                                          <Label htmlFor="shield-checkbox" className="cursor-pointer text-amber-900 flex items-center gap-2">
+                                            <Shield className="w-4 h-4" />
+                                            Shield (+2 AC)
+                                          </Label>
                                         </div>
                                       )}
                                       
-                                      {parsed.choiceGroups.length === 0 && parsed.fixed.length === 0 && (
-                                        <p>Standard adventuring equipment</p>
+                                      {/* Gear Pack Selection */}
+                                      <div className="space-y-2">
+                                        <Label className="text-xs text-amber-700 font-medium flex items-center gap-2">
+                                          <BookOpen className="w-3 h-3" />
+                                          Adventuring Gear
+                                        </Label>
+                                        <Select
+                                          value={draft.selectedGear}
+                                          onValueChange={(value) => updateDraft({ selectedGear: value })}
+                                        >
+                                          <SelectTrigger 
+                                            className="w-full bg-amber-50 border-amber-300 text-amber-900"
+                                            data-testid="select-gear"
+                                          >
+                                            <SelectValue placeholder="Choose a gear pack..." />
+                                          </SelectTrigger>
+                                          <SelectContent className="bg-amber-50 border-amber-300">
+                                            {GEAR_PACKS.map((pack) => (
+                                              <SelectItem 
+                                                key={pack.name} 
+                                                value={pack.name}
+                                                className="text-amber-900 focus:bg-amber-100"
+                                              >
+                                                {pack.name}
+                                              </SelectItem>
+                                            ))}
+                                          </SelectContent>
+                                        </Select>
+                                        {draft.selectedGear && (
+                                          <p className="text-xs text-amber-600 italic">
+                                            {GEAR_PACKS.find(p => p.name === draft.selectedGear)?.contents || ''}
+                                          </p>
+                                        )}
+                                      </div>
+                                      
+                                      {/* Equipment Summary */}
+                                      {(draft.selectedWeapon || draft.selectedArmor || draft.selectedGear) && (
+                                        <div className="mt-4 p-3 bg-amber-200/50 rounded-lg border border-amber-300">
+                                          <p className="text-xs text-amber-700 font-bold mb-2">Your Equipment:</p>
+                                          <div className="space-y-1 text-xs">
+                                            {draft.selectedWeapon && (
+                                              <div className="flex items-center gap-2">
+                                                <Sword className="w-3 h-3 text-amber-600" />
+                                                <span>{draft.selectedWeapon}</span>
+                                              </div>
+                                            )}
+                                            {draft.selectedArmor && draft.selectedArmor !== 'No Armor' && (
+                                              <div className="flex items-center gap-2">
+                                                <Shield className="w-3 h-3 text-amber-600" />
+                                                <span>{draft.selectedArmor}</span>
+                                              </div>
+                                            )}
+                                            {draft.hasShield && (
+                                              <div className="flex items-center gap-2">
+                                                <Shield className="w-3 h-3 text-amber-600" />
+                                                <span>Shield</span>
+                                              </div>
+                                            )}
+                                            {draft.selectedGear && (
+                                              <div className="flex items-center gap-2">
+                                                <BookOpen className="w-3 h-3 text-amber-600" />
+                                                <span>{draft.selectedGear}</span>
+                                              </div>
+                                            )}
+                                          </div>
+                                        </div>
                                       )}
                                     </div>
                                   );
