@@ -9,11 +9,26 @@ import {
   type InsertGameState,
   type ChatMessage,
   type InsertChatMessage,
+  type SoloSession,
+  type InsertSoloSession,
+  type SoloMap,
+  type InsertSoloMap,
+  type SoloEncounter,
+  type InsertSoloEncounter,
+  type AbilityLoadout,
+  type InsertAbilityLoadout,
+  type SoloLog,
+  type InsertSoloLog,
   users,
   characters,
   gameSessions,
   gameStates,
-  chatMessages
+  chatMessages,
+  soloSessions,
+  soloMaps,
+  soloEncounters,
+  abilityLoadouts,
+  soloLogs
 } from "@shared/schema";
 import { neon } from "@neondatabase/serverless";
 import { drizzle } from "drizzle-orm/neon-http";
@@ -51,6 +66,33 @@ export interface IStorage {
   // Chat Messages
   createChatMessage(message: InsertChatMessage): Promise<ChatMessage>;
   getChatMessages(sessionId: string): Promise<ChatMessage[]>;
+  
+  // Solo Sessions
+  createSoloSession(session: InsertSoloSession): Promise<SoloSession>;
+  getSoloSession(id: string): Promise<SoloSession | undefined>;
+  getSoloSessionsByUserId(userId: string): Promise<SoloSession[]>;
+  updateSoloSession(id: string, userId: string, data: Partial<InsertSoloSession>): Promise<SoloSession | undefined>;
+  deleteSoloSession(id: string, userId: string): Promise<boolean>;
+  
+  // Solo Maps
+  createSoloMap(map: InsertSoloMap): Promise<SoloMap>;
+  getSoloMap(id: string): Promise<SoloMap | undefined>;
+  getSoloMapsBySessionId(sessionId: string): Promise<SoloMap[]>;
+  updateSoloMap(id: string, data: Partial<InsertSoloMap>): Promise<SoloMap | undefined>;
+  
+  // Solo Encounters
+  createSoloEncounter(encounter: InsertSoloEncounter): Promise<SoloEncounter>;
+  getSoloEncounter(id: string): Promise<SoloEncounter | undefined>;
+  getActiveEncounterBySessionId(sessionId: string): Promise<SoloEncounter | undefined>;
+  updateSoloEncounter(id: string, data: Partial<InsertSoloEncounter>): Promise<SoloEncounter | undefined>;
+  
+  // Ability Loadouts
+  getOrCreateAbilityLoadout(characterId: string): Promise<AbilityLoadout>;
+  updateAbilityLoadout(characterId: string, slots: Record<string, any>): Promise<AbilityLoadout | undefined>;
+  
+  // Solo Logs
+  createSoloLog(log: InsertSoloLog): Promise<SoloLog>;
+  getSoloLogs(sessionId: string, limit?: number): Promise<SoloLog[]>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -180,6 +222,125 @@ export class DatabaseStorage implements IStorage {
     return db.select().from(chatMessages)
       .where(eq(chatMessages.sessionId, sessionId))
       .orderBy(chatMessages.timestamp);
+  }
+
+  // Solo Sessions
+  async createSoloSession(session: InsertSoloSession): Promise<SoloSession> {
+    const [newSession] = await db.insert(soloSessions).values(session).returning();
+    return newSession;
+  }
+
+  async getSoloSession(id: string): Promise<SoloSession | undefined> {
+    const [session] = await db.select().from(soloSessions).where(eq(soloSessions.id, id));
+    return session;
+  }
+
+  async getSoloSessionsByUserId(userId: string): Promise<SoloSession[]> {
+    return db.select().from(soloSessions)
+      .where(eq(soloSessions.userId, userId))
+      .orderBy(desc(soloSessions.createdAt));
+  }
+
+  async updateSoloSession(id: string, userId: string, data: Partial<InsertSoloSession>): Promise<SoloSession | undefined> {
+    const [updated] = await db
+      .update(soloSessions)
+      .set({ ...data, updatedAt: new Date() })
+      .where(and(eq(soloSessions.id, id), eq(soloSessions.userId, userId)))
+      .returning();
+    return updated;
+  }
+
+  async deleteSoloSession(id: string, userId: string): Promise<boolean> {
+    const result = await db
+      .delete(soloSessions)
+      .where(and(eq(soloSessions.id, id), eq(soloSessions.userId, userId)))
+      .returning();
+    return result.length > 0;
+  }
+
+  // Solo Maps
+  async createSoloMap(map: InsertSoloMap): Promise<SoloMap> {
+    const [newMap] = await db.insert(soloMaps).values(map).returning();
+    return newMap;
+  }
+
+  async getSoloMap(id: string): Promise<SoloMap | undefined> {
+    const [map] = await db.select().from(soloMaps).where(eq(soloMaps.id, id));
+    return map;
+  }
+
+  async getSoloMapsBySessionId(sessionId: string): Promise<SoloMap[]> {
+    return db.select().from(soloMaps).where(eq(soloMaps.sessionId, sessionId));
+  }
+
+  async updateSoloMap(id: string, data: Partial<InsertSoloMap>): Promise<SoloMap | undefined> {
+    const [updated] = await db
+      .update(soloMaps)
+      .set(data)
+      .where(eq(soloMaps.id, id))
+      .returning();
+    return updated;
+  }
+
+  // Solo Encounters
+  async createSoloEncounter(encounter: InsertSoloEncounter): Promise<SoloEncounter> {
+    const [newEncounter] = await db.insert(soloEncounters).values(encounter).returning();
+    return newEncounter;
+  }
+
+  async getSoloEncounter(id: string): Promise<SoloEncounter | undefined> {
+    const [encounter] = await db.select().from(soloEncounters).where(eq(soloEncounters.id, id));
+    return encounter;
+  }
+
+  async getActiveEncounterBySessionId(sessionId: string): Promise<SoloEncounter | undefined> {
+    const [encounter] = await db.select().from(soloEncounters)
+      .where(and(eq(soloEncounters.sessionId, sessionId), eq(soloEncounters.status, 'active')));
+    return encounter;
+  }
+
+  async updateSoloEncounter(id: string, data: Partial<InsertSoloEncounter>): Promise<SoloEncounter | undefined> {
+    const [updated] = await db
+      .update(soloEncounters)
+      .set(data)
+      .where(eq(soloEncounters.id, id))
+      .returning();
+    return updated;
+  }
+
+  // Ability Loadouts
+  async getOrCreateAbilityLoadout(characterId: string): Promise<AbilityLoadout> {
+    const [existing] = await db.select().from(abilityLoadouts)
+      .where(eq(abilityLoadouts.characterId, characterId));
+    
+    if (existing) return existing;
+    
+    const [newLoadout] = await db.insert(abilityLoadouts)
+      .values({ characterId, slots: {} })
+      .returning();
+    return newLoadout;
+  }
+
+  async updateAbilityLoadout(characterId: string, slots: Record<string, any>): Promise<AbilityLoadout | undefined> {
+    const [updated] = await db
+      .update(abilityLoadouts)
+      .set({ slots, updatedAt: new Date() })
+      .where(eq(abilityLoadouts.characterId, characterId))
+      .returning();
+    return updated;
+  }
+
+  // Solo Logs
+  async createSoloLog(log: InsertSoloLog): Promise<SoloLog> {
+    const [newLog] = await db.insert(soloLogs).values(log).returning();
+    return newLog;
+  }
+
+  async getSoloLogs(sessionId: string, limit: number = 50): Promise<SoloLog[]> {
+    return db.select().from(soloLogs)
+      .where(eq(soloLogs.sessionId, sessionId))
+      .orderBy(desc(soloLogs.timestamp))
+      .limit(limit);
   }
 }
 
