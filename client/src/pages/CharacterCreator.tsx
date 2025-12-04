@@ -18,8 +18,9 @@ import {
   Eye, Footprints, MessageSquare, Scroll, Home, X,
   Flame, Music, Cross, Leaf, Swords, Hand, Sun, Target,
   Skull, Wand2, Moon, GraduationCap, Droplets, Hammer, 
-  Wrench, Package, ScrollText, Star, type LucideIcon
+  Wrench, Package, ScrollText, Star, Zap, type LucideIcon
 } from "lucide-react";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Link } from "wouter";
 import { useToast } from "@/hooks/use-toast";
 import { 
@@ -2683,25 +2684,121 @@ export default function CharacterCreator() {
             const savingThrows = draft.dndClass?.prof_saving_throws || '';
             
             const SKILLS = [
-              { name: 'Acrobatics', ability: 'DEX', mod: dexMod },
-              { name: 'Animal Handling', ability: 'WIS', mod: wisMod },
-              { name: 'Arcana', ability: 'INT', mod: intMod },
-              { name: 'Athletics', ability: 'STR', mod: strMod },
-              { name: 'Deception', ability: 'CHA', mod: chaMod },
-              { name: 'History', ability: 'INT', mod: intMod },
-              { name: 'Insight', ability: 'WIS', mod: wisMod },
-              { name: 'Intimidation', ability: 'CHA', mod: chaMod },
-              { name: 'Investigation', ability: 'INT', mod: intMod },
-              { name: 'Medicine', ability: 'WIS', mod: wisMod },
-              { name: 'Nature', ability: 'INT', mod: intMod },
-              { name: 'Perception', ability: 'WIS', mod: wisMod },
-              { name: 'Performance', ability: 'CHA', mod: chaMod },
-              { name: 'Persuasion', ability: 'CHA', mod: chaMod },
-              { name: 'Religion', ability: 'INT', mod: intMod },
-              { name: 'Sleight of Hand', ability: 'DEX', mod: dexMod },
-              { name: 'Stealth', ability: 'DEX', mod: dexMod },
-              { name: 'Survival', ability: 'WIS', mod: wisMod },
+              { name: 'Acrobatics', ability: 'DEX', mod: dexMod, desc: 'Balance, tumbling, and aerial maneuvers', example: 'Walk a tightrope, land safely from a fall, dodge through obstacles' },
+              { name: 'Animal Handling', ability: 'WIS', mod: wisMod, desc: 'Calm, control, or understand animals', example: 'Calm a spooked horse, train a pet, sense an animal\'s mood' },
+              { name: 'Arcana', ability: 'INT', mod: intMod, desc: 'Knowledge of magic, spells, and magical creatures', example: 'Identify a spell, recall lore about magical items, recognize arcane symbols' },
+              { name: 'Athletics', ability: 'STR', mod: strMod, desc: 'Climbing, jumping, swimming, and feats of strength', example: 'Climb a cliff, swim against a current, break down a door' },
+              { name: 'Deception', ability: 'CHA', mod: chaMod, desc: 'Mislead others through lies or disguise', example: 'Bluff past a guard, forge a document, maintain a false identity' },
+              { name: 'History', ability: 'INT', mod: intMod, desc: 'Recall lore about events, places, and cultures', example: 'Remember an ancient battle, identify a noble house\'s heraldry' },
+              { name: 'Insight', ability: 'WIS', mod: wisMod, desc: 'Determine true intentions and read body language', example: 'Sense if someone is lying, detect hidden motives, read emotions' },
+              { name: 'Intimidation', ability: 'CHA', mod: chaMod, desc: 'Influence through threats and hostile actions', example: 'Frighten prisoners, stare down a rival, demand information' },
+              { name: 'Investigation', ability: 'INT', mod: intMod, desc: 'Find clues and make deductions', example: 'Search for secret doors, analyze crime scenes, decode ciphers' },
+              { name: 'Medicine', ability: 'WIS', mod: wisMod, desc: 'Diagnose illness and stabilize the dying', example: 'Stabilize a dying ally, diagnose a disease, treat poison' },
+              { name: 'Nature', ability: 'INT', mod: intMod, desc: 'Knowledge of terrain, plants, weather, and animals', example: 'Identify a plant, predict weather, recall facts about beasts' },
+              { name: 'Perception', ability: 'WIS', mod: wisMod, desc: 'Spot, hear, or detect hidden things', example: 'Notice an ambush, hear whispered conversation, spot a trap' },
+              { name: 'Performance', ability: 'CHA', mod: chaMod, desc: 'Entertain through music, dance, acting, or storytelling', example: 'Play an instrument, deliver a speech, act in a play' },
+              { name: 'Persuasion', ability: 'CHA', mod: chaMod, desc: 'Influence through tact, charm, or good nature', example: 'Negotiate a deal, convince a guard, inspire allies' },
+              { name: 'Religion', ability: 'INT', mod: intMod, desc: 'Knowledge of deities, rites, and religious symbols', example: 'Identify a god\'s symbol, recall religious practices, recognize holy sites' },
+              { name: 'Sleight of Hand', ability: 'DEX', mod: dexMod, desc: 'Manual trickery and fine motor skills', example: 'Pick a pocket, plant an item, perform card tricks' },
+              { name: 'Stealth', ability: 'DEX', mod: dexMod, desc: 'Hide and move silently', example: 'Sneak past guards, hide in shadows, follow someone unseen' },
+              { name: 'Survival', ability: 'WIS', mod: wisMod, desc: 'Track creatures, navigate, and live off the land', example: 'Follow tracks, find food and water, avoid natural hazards' },
             ];
+            
+            // AC breakdown for display - follows PHB armor rules exactly
+            // This must match the getBaseAC() calculation used for totalAC
+            const getACBreakdown = () => {
+              const breakdown: { label: string; value: number; note?: string }[] = [];
+              let armorType: 'none' | 'light' | 'medium' | 'heavy' = 'none';
+              let calculatedTotal = 0;
+              
+              if (!draft.selectedArmor || draft.selectedArmor === 'No Armor') {
+                breakdown.push({ label: 'Unarmored Base', value: 10 });
+                breakdown.push({ label: 'DEX Modifier', value: dexMod });
+                calculatedTotal = 10 + dexMod;
+              } else {
+                const armorName = draft.selectedArmor.toLowerCase();
+                let baseAC = 10;
+                let dexContribution = 0;
+                
+                // Determine armor type and base AC per PHB
+                if (armorName.includes('padded')) { baseAC = 11; armorType = 'light'; }
+                else if (armorName.includes('leather') && !armorName.includes('studded')) { baseAC = 11; armorType = 'light'; }
+                else if (armorName.includes('studded')) { baseAC = 12; armorType = 'light'; }
+                else if (armorName.includes('hide')) { baseAC = 12; armorType = 'medium'; }
+                else if (armorName.includes('chain shirt')) { baseAC = 13; armorType = 'medium'; }
+                else if (armorName.includes('scale')) { baseAC = 14; armorType = 'medium'; }
+                else if (armorName.includes('breastplate')) { baseAC = 14; armorType = 'medium'; }
+                else if (armorName.includes('half plate')) { baseAC = 15; armorType = 'medium'; }
+                else if (armorName.includes('ring mail')) { baseAC = 14; armorType = 'heavy'; }
+                else if (armorName.includes('chain mail')) { baseAC = 16; armorType = 'heavy'; }
+                else if (armorName.includes('splint')) { baseAC = 17; armorType = 'heavy'; }
+                else if (armorName.includes('plate')) { baseAC = 18; armorType = 'heavy'; }
+                
+                breakdown.push({ label: `${draft.selectedArmor} (${armorType})`, value: baseAC });
+                
+                // Calculate DEX contribution per PHB rules
+                if (armorType === 'light') {
+                  // Light armor: add full DEX modifier
+                  dexContribution = dexMod;
+                  breakdown.push({ label: 'DEX Modifier', value: dexContribution });
+                } else if (armorType === 'medium') {
+                  // Medium armor: DEX modifier capped at +2 (but can still be negative)
+                  dexContribution = Math.min(dexMod, 2);
+                  const note = dexMod > 2 ? `(your +${dexMod} capped to +2)` : '';
+                  breakdown.push({ label: 'DEX (max +2)', value: dexContribution, note });
+                } else if (armorType === 'heavy') {
+                  // Heavy armor: no DEX bonus or penalty
+                  dexContribution = 0;
+                  if (dexMod !== 0) {
+                    breakdown.push({ label: 'DEX Modifier', value: 0, note: `(your ${dexMod >= 0 ? '+' : ''}${dexMod} ignored)` });
+                  }
+                }
+                
+                calculatedTotal = baseAC + dexContribution;
+              }
+              
+              if (draft.hasShield) {
+                breakdown.push({ label: 'Shield', value: 2 });
+                calculatedTotal += 2;
+              }
+              
+              return { breakdown, armorType, calculatedTotal };
+            };
+            const { breakdown: acBreakdown, armorType: selectedArmorType, calculatedTotal: breakdownTotal } = getACBreakdown();
+            
+            // Parse racial senses (darkvision, etc.)
+            const parseSenses = () => {
+              const senses: { name: string; range?: string; desc: string }[] = [];
+              const vision = draft.race?.vision || '';
+              if (vision.toLowerCase().includes('darkvision')) {
+                const rangeMatch = vision.match(/(\d+)\s*(?:feet|ft)/i);
+                senses.push({ 
+                  name: 'Darkvision', 
+                  range: rangeMatch ? `${rangeMatch[1]} ft.` : '60 ft.',
+                  desc: 'See in dim light as bright light, darkness as dim light (no color).'
+                });
+              }
+              if (vision.toLowerCase().includes('superior darkvision')) {
+                senses.push({ name: 'Superior Darkvision', range: '120 ft.', desc: 'Extended darkvision range.' });
+              }
+              if (vision.toLowerCase().includes('blindsight')) {
+                senses.push({ name: 'Blindsight', desc: 'Perceive surroundings without relying on sight.' });
+              }
+              if (vision.toLowerCase().includes('tremorsense')) {
+                senses.push({ name: 'Tremorsense', desc: 'Detect creatures through ground vibrations.' });
+              }
+              return senses;
+            };
+            const senses = parseSenses();
+            
+            // Carrying capacity (STR x 15)
+            const carryingCapacity = finalStr * 15;
+            const pushDragLift = finalStr * 30;
+            
+            // Parse weapon proficiencies
+            const weaponProfs = draft.dndClass?.prof_weapons || 'None';
+            const armorProfs = draft.dndClass?.prof_armor || 'None';
+            const toolProfs = draft.dndClass?.prof_tools || draft.background?.tool_proficiencies || 'None';
             
             const classSkillsText = (draft.dndClass?.prof_skills || '').toLowerCase();
             const bgSkillsText = (draft.background?.skill_proficiencies || '').toLowerCase();
@@ -2898,32 +2995,154 @@ export default function CharacterCreator() {
               <div className="flex-1 min-w-0">
                 <ScrollArea className="h-[calc(100vh-200px)]">
                   <div className="space-y-4 pr-2">
-                    {/* Skills Section */}
+                    {/* Skills Section - Expanded with descriptions */}
                     <Card className="parchment-light border-amber-300">
                       <CardContent className="p-4">
                         <h3 className="text-sm font-bold text-amber-800 uppercase tracking-wide mb-3 flex items-center gap-2 border-b border-amber-300 pb-2">
                           <Star className="w-4 h-4" />
                           Skills
+                          <span className="text-xs font-normal text-amber-600 ml-auto">Hover for details</span>
                         </h3>
-                        <div className="grid grid-cols-2 gap-x-4 gap-y-1">
+                        <div className="space-y-1">
                           {SKILLS.map((skill) => {
                             const isProficient = allSkillsText.includes(skill.name.toLowerCase());
                             const total = skill.mod + (isProficient ? profBonus : 0);
                             return (
-                              <div key={skill.name} className={`flex items-center gap-2 text-sm p-1 rounded ${isProficient ? 'bg-green-100' : ''}`}>
-                                <div className={`w-2.5 h-2.5 rounded-full border-2 ${isProficient ? 'bg-amber-600 border-amber-500' : 'border-amber-400'}`}></div>
-                                <span className={`w-6 font-bold ${total >= 0 ? 'text-green-700' : 'text-red-700'}`}>
-                                  {total >= 0 ? `+${total}` : total}
-                                </span>
-                                <span className={`flex-1 ${isProficient ? 'text-amber-900' : 'text-amber-700'}`}>{skill.name}</span>
-                                <span className="text-amber-600 text-xs">({skill.ability})</span>
-                              </div>
+                              <Tooltip key={skill.name}>
+                                <TooltipTrigger asChild>
+                                  <div className={`flex items-center gap-2 text-sm p-2 rounded cursor-help transition-colors hover:bg-amber-200/50 ${isProficient ? 'bg-green-100 hover:bg-green-200/70' : ''}`}>
+                                    <div className={`w-3 h-3 rounded-full border-2 flex-shrink-0 ${isProficient ? 'bg-amber-600 border-amber-500' : 'border-amber-400'}`}></div>
+                                    <span className={`w-8 font-bold ${total >= 0 ? 'text-green-700' : 'text-red-700'}`}>
+                                      {total >= 0 ? `+${total}` : total}
+                                    </span>
+                                    <span className={`flex-1 ${isProficient ? 'text-amber-900 font-medium' : 'text-amber-700'}`}>{skill.name}</span>
+                                    <span className="text-amber-600 text-xs bg-amber-100 px-1.5 py-0.5 rounded">({skill.ability})</span>
+                                  </div>
+                                </TooltipTrigger>
+                                <TooltipContent side="right" className="max-w-xs bg-amber-50 border-amber-300 text-amber-900 p-3">
+                                  <div className="space-y-2">
+                                    <div className="font-bold text-amber-800">{skill.name} ({skill.ability})</div>
+                                    <p className="text-sm">{skill.desc}</p>
+                                    <div className="text-xs text-amber-700 border-t border-amber-200 pt-2">
+                                      <span className="font-medium">Examples:</span> {skill.example}
+                                    </div>
+                                    <div className="text-xs text-amber-600">
+                                      Modifier: {skill.mod >= 0 ? `+${skill.mod}` : skill.mod} {isProficient && `+ ${profBonus} (proficiency) = ${total >= 0 ? `+${total}` : total}`}
+                                    </div>
+                                  </div>
+                                </TooltipContent>
+                              </Tooltip>
                             );
                           })}
                         </div>
-                        <div className="mt-3 pt-3 border-t border-amber-300 flex items-center justify-between">
-                          <span className="text-amber-800 text-sm font-bold">Passive Wisdom (Perception)</span>
-                          <span className="text-xl font-display text-amber-700">{passivePerception}</span>
+                        <div className="mt-3 pt-3 border-t border-amber-300">
+                          <div className="flex items-center justify-between mb-2">
+                            <span className="text-amber-800 text-sm font-bold">Passive Wisdom (Perception)</span>
+                            <span className="text-xl font-display text-amber-700">{passivePerception}</span>
+                          </div>
+                          <div className="text-xs text-amber-600">
+                            10 + WIS ({wisMod >= 0 ? `+${wisMod}` : wisMod}){isPerceptionProficient && ` + Proficiency (+${profBonus})`} = {passivePerception}
+                          </div>
+                        </div>
+                      </CardContent>
+                    </Card>
+                    
+                    {/* Combat Statistics */}
+                    <Card className="parchment-light border-amber-300">
+                      <CardContent className="p-4">
+                        <h3 className="text-sm font-bold text-amber-800 uppercase tracking-wide mb-3 flex items-center gap-2 border-b border-amber-300 pb-2">
+                          <Shield className="w-4 h-4" />
+                          Combat Statistics
+                        </h3>
+                        <div className="grid grid-cols-2 gap-4">
+                          {/* AC Breakdown */}
+                          <div className="bg-amber-100 rounded-lg p-3 border border-amber-300">
+                            <div className="flex items-center justify-between mb-2">
+                              <span className="font-bold text-amber-800">Armor Class</span>
+                              <span className="text-2xl font-display text-blue-700">{totalAC}</span>
+                            </div>
+                            <div className="text-xs text-amber-700 space-y-1">
+                              {acBreakdown.map((item, idx) => (
+                                <div key={idx} className="flex justify-between items-start">
+                                  <span className="flex-1">{item.label}:</span>
+                                  <div className="text-right">
+                                    <span className="font-medium">{item.value >= 0 && idx > 0 ? '+' : ''}{item.value}</span>
+                                    {item.note && <div className="text-amber-500 text-[10px]">{item.note}</div>}
+                                  </div>
+                                </div>
+                              ))}
+                              <div className="border-t border-amber-300 pt-1 flex justify-between font-bold">
+                                <span>Total AC:</span>
+                                <span className="text-blue-700">{totalAC}</span>
+                              </div>
+                            </div>
+                          </div>
+                          
+                          {/* Senses */}
+                          <div className="bg-purple-50 rounded-lg p-3 border border-purple-300">
+                            <div className="font-bold text-purple-800 mb-2 flex items-center gap-2">
+                              <Eye className="w-4 h-4" />
+                              Senses
+                            </div>
+                            {senses.length > 0 ? (
+                              <div className="space-y-2">
+                                {senses.map((sense, idx) => (
+                                  <div key={idx} className="text-sm">
+                                    <div className="font-medium text-purple-700">
+                                      {sense.name} {sense.range && <span className="text-purple-600">({sense.range})</span>}
+                                    </div>
+                                    <div className="text-xs text-purple-600">{sense.desc}</div>
+                                  </div>
+                                ))}
+                                <div className="text-xs text-amber-700 pt-1 border-t border-purple-200">
+                                  Passive Perception: {passivePerception}
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="text-sm text-amber-700">
+                                <div>Normal Vision</div>
+                                <div className="text-xs text-amber-600 mt-1">Passive Perception: {passivePerception}</div>
+                              </div>
+                            )}
+                          </div>
+                          
+                          {/* Carrying Capacity */}
+                          <div className="bg-amber-100 rounded-lg p-3 border border-amber-300">
+                            <div className="font-bold text-amber-800 mb-2 flex items-center gap-2">
+                              <Package className="w-4 h-4" />
+                              Carrying Capacity
+                            </div>
+                            <div className="text-sm space-y-1">
+                              <div className="flex justify-between">
+                                <span className="text-amber-700">Carry:</span>
+                                <span className="font-medium text-amber-900">{carryingCapacity} lbs</span>
+                              </div>
+                              <div className="flex justify-between">
+                                <span className="text-amber-700">Push/Drag/Lift:</span>
+                                <span className="font-medium text-amber-900">{pushDragLift} lbs</span>
+                              </div>
+                            </div>
+                            <div className="text-xs text-amber-600 mt-2">STR ({finalStr}) × 15 = {carryingCapacity} lbs</div>
+                          </div>
+                          
+                          {/* Movement & Initiative */}
+                          <div className="bg-green-50 rounded-lg p-3 border border-green-300">
+                            <div className="font-bold text-green-800 mb-2 flex items-center gap-2">
+                              <Zap className="w-4 h-4" />
+                              Movement & Initiative
+                            </div>
+                            <div className="text-sm space-y-1">
+                              <div className="flex justify-between">
+                                <span className="text-green-700">Speed:</span>
+                                <span className="font-medium text-green-900">{speed} ft.</span>
+                              </div>
+                              <div className="flex justify-between">
+                                <span className="text-green-700">Initiative:</span>
+                                <span className="font-medium text-green-900">{initiative >= 0 ? `+${initiative}` : initiative}</span>
+                              </div>
+                            </div>
+                            <div className="text-xs text-green-600 mt-2">Initiative = DEX modifier ({dexMod >= 0 ? `+${dexMod}` : dexMod})</div>
+                          </div>
                         </div>
                       </CardContent>
                     </Card>
@@ -3016,13 +3235,85 @@ export default function CharacterCreator() {
                                   <span className="font-bold">{draft.dndClass.name} Class Features</span>
                                   <Badge className="ml-auto bg-blue-200 text-blue-800 text-xs">Level {characterLevel}</Badge>
                                 </div>
-                                <div className="space-y-1 text-sm text-amber-800">
-                                  <p><span className="text-amber-900 font-medium">Hit Dice:</span> {hitDiceDisplay}</p>
-                                  <p><span className="text-amber-900 font-medium">Saving Throws:</span> {draft.dndClass.prof_saving_throws}</p>
+                                <div className="space-y-2 text-sm text-amber-800">
+                                  <div className="grid grid-cols-2 gap-2">
+                                    <p><span className="text-amber-900 font-medium">Hit Dice:</span> {hitDiceDisplay}</p>
+                                    <p><span className="text-amber-900 font-medium">Saving Throws:</span> {draft.dndClass.prof_saving_throws}</p>
+                                  </div>
+                                  
+                                  {/* Level-specific features from class table */}
+                                  {draft.dndClass.parsedTable && draft.dndClass.parsedTable.headers.length > 0 && (() => {
+                                    const featureIdx = draft.dndClass.parsedTable.headers.findIndex(h => h.toLowerCase().includes('feature'));
+                                    const profBonusIdx = draft.dndClass.parsedTable.headers.findIndex(h => h.toLowerCase().includes('proficiency'));
+                                    const currentRow = draft.dndClass.parsedTable.rows[characterLevel - 1];
+                                    
+                                    if (currentRow) {
+                                      const levelFeatures = featureIdx >= 0 ? currentRow[featureIdx] : null;
+                                      const tableProfBonus = profBonusIdx >= 0 ? currentRow[profBonusIdx] : null;
+                                      
+                                      return (
+                                        <div className="mt-2 pt-2 border-t border-blue-200">
+                                          <div className="font-medium text-blue-800 mb-1">Level {characterLevel} Features:</div>
+                                          {tableProfBonus && (
+                                            <div className="text-xs text-blue-700 mb-1">
+                                              <span className="font-medium">Proficiency Bonus:</span> {tableProfBonus}
+                                            </div>
+                                          )}
+                                          {levelFeatures && levelFeatures !== '—' && levelFeatures !== '-' && (
+                                            <div className="bg-blue-100 rounded p-2">
+                                              <p className="text-blue-900 text-sm">{levelFeatures}</p>
+                                            </div>
+                                          )}
+                                          {(!levelFeatures || levelFeatures === '—' || levelFeatures === '-') && (
+                                            <p className="text-blue-600 text-xs italic">No new features at this level (ability score improvement or existing features)</p>
+                                          )}
+                                        </div>
+                                      );
+                                    }
+                                    return null;
+                                  })()}
+                                  
+                                  {/* Accumulated features from all levels */}
+                                  {draft.dndClass.parsedTable && draft.dndClass.parsedTable.headers.length > 0 && characterLevel > 1 && (() => {
+                                    const featureIdx = draft.dndClass.parsedTable.headers.findIndex(h => h.toLowerCase().includes('feature'));
+                                    if (featureIdx < 0) return null;
+                                    
+                                    const allFeatures: string[] = [];
+                                    for (let i = 0; i < characterLevel; i++) {
+                                      const row = draft.dndClass.parsedTable.rows[i];
+                                      if (row && row[featureIdx] && row[featureIdx] !== '—' && row[featureIdx] !== '-') {
+                                        allFeatures.push(`Lvl ${i + 1}: ${row[featureIdx]}`);
+                                      }
+                                    }
+                                    
+                                    if (allFeatures.length > 1) {
+                                      return (
+                                        <details className="mt-2">
+                                          <summary className="text-blue-700 text-xs cursor-pointer hover:text-blue-900">
+                                            View all {allFeatures.length} features (Levels 1-{characterLevel})
+                                          </summary>
+                                          <ScrollArea className="max-h-32 mt-1">
+                                            <div className="space-y-1 text-xs text-blue-700 pl-2">
+                                              {allFeatures.map((f, idx) => (
+                                                <p key={idx}>{f}</p>
+                                              ))}
+                                            </div>
+                                          </ScrollArea>
+                                        </details>
+                                      );
+                                    }
+                                    return null;
+                                  })()}
+                                  
                                   {draft.dndClass.desc && (
-                                    <ScrollArea className="max-h-32 mt-2">
-                                      <p className="text-amber-700 text-xs">{cleanMarkdown(draft.dndClass.desc)}</p>
-                                    </ScrollArea>
+                                    <details className="mt-2">
+                                      <summary className="text-amber-700 text-xs cursor-pointer hover:text-amber-900">
+                                        View class description
+                                      </summary>
+                                      <ScrollArea className="max-h-32 mt-1">
+                                        <p className="text-amber-700 text-xs">{cleanMarkdown(draft.dndClass.desc)}</p>
+                                      </ScrollArea>
+                                    </details>
                                   )}
                                 </div>
                               </div>
