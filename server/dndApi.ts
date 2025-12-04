@@ -11,6 +11,8 @@ function stripMarkdown(text: string | null | undefined): string {
     .replace(/\s*#{1,6}\s+/g, ' ')
     // Remove any remaining # symbols that look like headers
     .replace(/#{2,}/g, '')
+    // Remove (table) references
+    .replace(/\s*\(table\)\s*/gi, ' ')
     // Remove bold/italic markers (* ** _ __)
     .replace(/\*\*\*(.+?)\*\*\*/g, '$1')
     .replace(/\*\*(.+?)\*\*/g, '$1')
@@ -32,6 +34,25 @@ function stripMarkdown(text: string | null | undefined): string {
     .replace(/\n{3,}/g, '\n\n')
     .replace(/\s{2,}/g, ' ')
     .trim();
+}
+
+// Parse markdown table to structured data
+function parseMarkdownTable(tableStr: string | null | undefined): { headers: string[], rows: string[][] } | null {
+  if (!tableStr) return null;
+  
+  const lines = tableStr.split('\n').filter(line => line.trim() && !line.match(/^\|?\s*[-:]+\s*\|/));
+  if (lines.length < 1) return null;
+  
+  const parseRow = (line: string): string[] => {
+    return line.split('|')
+      .map(cell => cell.trim())
+      .filter(cell => cell.length > 0);
+  };
+  
+  const headers = parseRow(lines[0]);
+  const rows = lines.slice(1).map(parseRow);
+  
+  return { headers, rows };
 }
 
 // Clean all text fields in a race object
@@ -76,6 +97,7 @@ function cleanClassDetail(cls: ClassDetail): ClassDetail {
     prof_tools: stripMarkdown(cls.prof_tools),
     prof_skills: stripMarkdown(cls.prof_skills),
     equipment: stripMarkdown(cls.equipment),
+    parsedTable: parseMarkdownTable(cls.table),
     archetypes: cls.archetypes?.map(arch => ({
       ...arch,
       desc: stripMarkdown(arch.desc)
@@ -238,6 +260,7 @@ export interface ClassDetail {
   prof_skills: string;
   equipment: string;
   table: string;
+  parsedTable?: { headers: string[], rows: string[][] } | null;
   spellcasting_ability: string;
   subtypes_name: string;
   archetypes: { name: string; slug: string; desc: string }[];

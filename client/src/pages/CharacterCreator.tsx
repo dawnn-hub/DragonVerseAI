@@ -646,8 +646,8 @@ export default function CharacterCreator() {
                             <p className="text-sm text-amber-800/70">{draft.dndClass.prof_skills}</p>
                           </div>
 
-                          {/* Equipment - Accordion Style */}
-                          <Accordion type="single" collapsible className="bg-amber-100/30 rounded-lg">
+                          {/* Equipment & Class Table - Accordion Style */}
+                          <Accordion type="multiple" className="bg-amber-100/30 rounded-lg space-y-1">
                             <AccordionItem value="equipment" className="border-amber-300/50">
                               <AccordionTrigger className="font-serif text-amber-900 px-3">Starting Equipment</AccordionTrigger>
                               <AccordionContent className="px-3">
@@ -661,6 +661,39 @@ export default function CharacterCreator() {
                                 </div>
                               </AccordionContent>
                             </AccordionItem>
+                            
+                            {/* Class Level Table */}
+                            {draft.dndClass.parsedTable && draft.dndClass.parsedTable.headers.length > 0 && (
+                              <AccordionItem value="class-table" className="border-amber-300/50">
+                                <AccordionTrigger className="font-serif text-amber-900 px-3">Class Table</AccordionTrigger>
+                                <AccordionContent className="px-3 pb-3">
+                                  <div className="overflow-x-auto">
+                                    <table className="w-full text-xs border-collapse">
+                                      <thead>
+                                        <tr className="bg-amber-200/50">
+                                          {draft.dndClass.parsedTable.headers.map((header, i) => (
+                                            <th key={i} className="border border-amber-300/50 px-2 py-1 text-left text-amber-900 font-bold">
+                                              {header}
+                                            </th>
+                                          ))}
+                                        </tr>
+                                      </thead>
+                                      <tbody>
+                                        {draft.dndClass.parsedTable.rows.map((row, rowIdx) => (
+                                          <tr key={rowIdx} className={rowIdx % 2 === 0 ? 'bg-amber-50/50' : 'bg-amber-100/30'}>
+                                            {row.map((cell, cellIdx) => (
+                                              <td key={cellIdx} className="border border-amber-300/50 px-2 py-1 text-amber-800">
+                                                {cell}
+                                              </td>
+                                            ))}
+                                          </tr>
+                                        ))}
+                                      </tbody>
+                                    </table>
+                                  </div>
+                                </AccordionContent>
+                              </AccordionItem>
+                            )}
                           </Accordion>
 
                           {/* Spellcasting */}

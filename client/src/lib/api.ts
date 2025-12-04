@@ -227,6 +227,7 @@ export interface ClassDetail {
   prof_skills: string;
   equipment: string;
   table: string;
+  parsedTable?: { headers: string[], rows: string[][] } | null;
   spellcasting_ability: string;
   subtypes_name: string;
   archetypes: { name: string; slug: string; desc: string }[];
