@@ -54,9 +54,14 @@ function cleanRaceDetail(race: RaceDetail): RaceDetail {
 
 // Clean all text fields in a class object
 function cleanClassDetail(cls: ClassDetail): ClassDetail {
+  // Get short description from our mapping, or create a truncated version
+  const shortDesc = CLASS_SHORT_DESCRIPTIONS[cls.slug.toLowerCase()] || 
+    stripMarkdown(cls.desc).slice(0, 115).replace(/\s+\S*$/, '') + (cls.desc.length > 115 ? '' : '');
+  
   return {
     ...cls,
     desc: stripMarkdown(cls.desc),
+    shortDesc: shortDesc,
     hp_at_1st_level: stripMarkdown(cls.hp_at_1st_level),
     hp_at_higher_levels: stripMarkdown(cls.hp_at_higher_levels),
     prof_armor: stripMarkdown(cls.prof_armor),
@@ -172,6 +177,25 @@ const RACE_SHORT_DESCRIPTIONS: Record<string, string> = {
   "rock-gnome": "Inventive gnomes with a knack for creating clever devices and contraptions.",
 };
 
+// Short descriptions for class list cards (max 120 chars)
+const CLASS_SHORT_DESCRIPTIONS: Record<string, string> = {
+  "barbarian": "Fierce warriors who channel primal rage to become unstoppable forces in battle.",
+  "bard": "Charismatic performers who weave magic through music, words, and artistic expression.",
+  "cleric": "Divine spellcasters who serve the gods and channel sacred power to heal and smite.",
+  "druid": "Nature's guardians who draw magic from the natural world and can shapeshift into beasts.",
+  "fighter": "Masters of martial combat trained in a wide variety of weapons and fighting styles.",
+  "monk": "Disciplined warriors who harness ki energy to perform extraordinary physical feats.",
+  "paladin": "Holy warriors bound by sacred oaths, combining martial prowess with divine magic.",
+  "ranger": "Skilled hunters and trackers who protect civilization from wilderness threats.",
+  "rogue": "Stealthy specialists who use cunning and precision to overcome any obstacle.",
+  "sorcerer": "Innate spellcasters whose magic flows from a powerful bloodline or cosmic event.",
+  "warlock": "Wielders of eldritch power granted through pacts with otherworldly patrons.",
+  "wizard": "Scholarly magic-users who study the arcane arts and cast spells from spellbooks.",
+  // Extended classes from Open5e
+  "blood-hunter": "Monster hunters who sacrifice their own vitality to fuel dark blood magic.",
+  "artificer": "Inventors who infuse everyday objects with magical power and create wondrous items.",
+};
+
 export interface RaceDetail {
   name: string;
   slug: string;
@@ -196,6 +220,7 @@ export interface ClassDetail {
   name: string;
   slug: string;
   desc: string;
+  shortDesc?: string;
   hit_dice: string;
   hp_at_1st_level: string;
   hp_at_higher_levels: string;

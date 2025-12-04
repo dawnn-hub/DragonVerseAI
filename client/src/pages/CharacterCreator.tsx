@@ -13,7 +13,9 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { 
   ChevronRight, ChevronLeft, Save, User, Users, Sword, 
   BookOpen, Dices, CheckCircle2, Sparkles, Shield, Heart,
-  Eye, Footprints, MessageSquare, Scroll, Home, X
+  Eye, Footprints, MessageSquare, Scroll, Home, X,
+  Flame, Music, Cross, Leaf, Swords, Hand, Sun, Target,
+  Skull, Wand2, Moon, GraduationCap, Droplets, Hammer, type LucideIcon
 } from "lucide-react";
 import { Link } from "wouter";
 import { useToast } from "@/hooks/use-toast";
@@ -56,6 +58,24 @@ const DRACONIC_ANCESTRY = [
   { dragon: "Silver", damageType: "Cold", breathWeapon: "15 ft. cone (Con. save)" },
   { dragon: "White", damageType: "Cold", breathWeapon: "15 ft. cone (Con. save)" },
 ];
+
+// Custom icons for each class
+const CLASS_ICONS: Record<string, LucideIcon> = {
+  "barbarian": Flame,
+  "bard": Music,
+  "cleric": Cross,
+  "druid": Leaf,
+  "fighter": Swords,
+  "monk": Hand,
+  "paladin": Sun,
+  "ranger": Target,
+  "rogue": Skull,
+  "sorcerer": Sparkles,
+  "warlock": Moon,
+  "wizard": GraduationCap,
+  "blood-hunter": Droplets,
+  "artificer": Hammer,
+};
 
 const STEPS = [
   { id: 'name', label: 'Name', icon: User },
@@ -519,24 +539,25 @@ export default function CharacterCreator() {
                     {loadingClasses ? (
                       <div className="text-center py-8 text-muted-foreground">Loading classes...</div>
                     ) : (
-                      <div className="space-y-2 pr-4">
+                      <div className="space-y-3 pr-4">
                         {classes.map((cls) => {
-                          const primaryAbility = cls.prof_armor ? 
-                            `Armor: ${cls.prof_armor.slice(0, 30)}${cls.prof_armor.length > 30 ? '...' : ''}` : 
-                            'Select to view details';
+                          // Use the short description from the API
+                          const shortDesc = cls.shortDesc || cls.desc?.slice(0, 100) || 'Select to view details';
+                          // Get the custom icon for this class
+                          const ClassIcon = CLASS_ICONS[cls.slug.toLowerCase()] || Sword;
                           
                           return (
                             <Card
                               key={cls.slug}
                               data-testid={`class-${cls.slug}`}
                               onClick={() => updateDraft({ dndClass: cls })}
-                              className={`selection-card p-3 cursor-pointer rounded-xl
+                              className={`selection-card p-4 cursor-pointer rounded-xl
                                 ${draft.dndClass?.slug === cls.slug ? 'selected ring-2 ring-accent' : ''}
                               `}
                             >
                               <div className="flex gap-4 items-center">
-                                <div className="w-16 h-16 rounded-xl bg-gradient-to-br from-accent/20 to-accent/5 border border-accent/30 flex items-center justify-center shrink-0 shadow-md">
-                                  <Sword className="w-8 h-8 text-accent" />
+                                <div className="w-20 h-20 rounded-xl bg-gradient-to-br from-accent/20 to-accent/5 border border-accent/30 flex items-center justify-center shrink-0 shadow-md">
+                                  <ClassIcon className="w-10 h-10 text-accent" />
                                 </div>
                                 <div className="flex-1 min-w-0">
                                   <div className="flex items-center justify-between gap-2 mb-1">
@@ -546,7 +567,7 @@ export default function CharacterCreator() {
                                       {cls.hit_dice}
                                     </Badge>
                                   </div>
-                                  <p className="text-sm text-muted-foreground leading-snug">{primaryAbility}</p>
+                                  <p className="text-sm text-muted-foreground leading-snug">{shortDesc}</p>
                                 </div>
                               </div>
                             </Card>
@@ -566,7 +587,10 @@ export default function CharacterCreator() {
                           {/* Class Header - Like Race Header */}
                           <div className="flex gap-6">
                             <div className="w-32 h-32 rounded-xl bg-gradient-to-br from-amber-100 to-amber-50 border-2 border-primary/30 flex items-center justify-center overflow-hidden shrink-0 shadow-lg">
-                              <Sword className="w-12 h-12 text-primary/40" />
+                              {(() => {
+                                const DetailIcon = CLASS_ICONS[draft.dndClass!.slug.toLowerCase()] || Sword;
+                                return <DetailIcon className="w-16 h-16 text-primary/60" />;
+                              })()}
                             </div>
                             <div className="flex-1">
                               <h2 className="text-3xl font-display text-amber-900 mb-1">{draft.dndClass.name}</h2>

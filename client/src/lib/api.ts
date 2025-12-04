@@ -216,6 +216,7 @@ export interface ClassDetail {
   name: string;
   slug: string;
   desc: string;
+  shortDesc?: string;
   hit_dice: string;
   hp_at_1st_level: string;
   hp_at_higher_levels: string;
