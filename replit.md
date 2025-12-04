@@ -211,3 +211,49 @@ Preferred communication style: Simple, everyday language.
 - SESSION_SECRET environment variable required at startup
 - Secure cookies in production, lax in development
 - Cookie options properly matched on logout for clean session cleanup
+
+### Solo Play Mode (December 2025)
+
+**Overview**:
+Solo Play allows users to experience AI-generated D&D campaigns with a single character. The system procedurally generates hex maps, fog of war, and encounters while providing a WoW-style action bar for combat.
+
+**Database Schema**:
+- `solo_sessions` - Tracks solo game state (HP, conditions, spell slots, campaign progress)
+- `solo_maps` - Procedurally generated hex maps with terrain, fog of war, and player position
+- `solo_encounters` - Combat encounters with monster instances and initiative tracking
+- `ability_loadouts` - Customizable action bar slots per character
+- `solo_logs` - Game event logging (attacks, movement, discoveries, narrative)
+
+**API Endpoints**:
+- `POST /api/solo-sessions` - Create new solo session with AI-generated campaign
+- `GET /api/solo-sessions/:id` - Fetch full session state with map, encounters, and logs
+- `PATCH /api/solo-sessions/:id` - Update session state (HP, conditions)
+- `DELETE /api/solo-sessions/:id` - End and delete solo session
+- `POST /api/solo-sessions/:id/move` - Move player on map, update fog of war
+- `POST /api/solo-sessions/:id/ability` - Use ability with automatic dice rolls
+- `GET/PUT /api/ability-loadouts/:characterId` - Manage action bar configuration
+
+**Frontend Components** (client/src/pages/SoloPlay.tsx):
+- `SoloHexGrid` - Canvas-based hex grid with fog of war rendering
+- `DiceRollOverlay` - Magic 8-ball style dice roll animation
+- `ActionBar` - WoW-style hotbar with class-specific abilities (keys 1-6)
+- `CharacterPanel` - HP, stats, and condition display
+- `CombatLog` - Scrollable event log
+
+**Key Features**:
+- Fog of war: Vision radius of 2 hexes, revealed cells persist
+- Procedural map generation with terrain types (floor, wall, water, door, etc.)
+- Automatic encounter triggers on monster spawn tiles
+- Treasure discovery with gold rewards
+- D&D 5e combat: Attack rolls, damage, critical hits/misses
+- Class-specific abilities (Fighter, Wizard, Cleric, Rogue, etc.)
+
+**Security**:
+- All solo session endpoints verify user ownership
+- Character ownership verified before session creation
+- Session ID + userId check on all mutations
+
+**Routes**:
+- Home page: Solo Play card links to /characters
+- CharacterSelect: "Solo Play" button creates session and navigates to /solo/:id
+- SoloPlay page at /solo/:id renders the game interface

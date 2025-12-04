@@ -1,0 +1,734 @@
+import { useState, useEffect, useCallback, useRef } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { Link, useParams, useLocation } from "wouter";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Progress } from "@/components/ui/progress";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/hooks/useAuth";
+import { queryClient } from "@/lib/queryClient";
+import type { Character, SoloSession, SoloMap, HexCell, DiceRoll } from "@shared/schema";
+import { 
+  ArrowLeft, 
+  Heart, 
+  Shield, 
+  Swords,
+  Loader2,
+  Sparkles,
+  Zap,
+  Target,
+  Move,
+  RotateCcw,
+  Map as MapIcon
+} from "lucide-react";
+
+interface SoloSessionData {
+  session: SoloSession;
+  character: Character;
+  currentMap: SoloMap | null;
+  activeEncounter: any;
+  recentLogs: any[];
+  loadout: any;
+}
+
+async function getSoloSession(id: string): Promise<SoloSessionData> {
+  const res = await fetch(`/api/solo-sessions/${id}`);
+  if (!res.ok) throw new Error("Failed to fetch session");
+  return res.json();
+}
+
+async function movePlayer(sessionId: string, q: number, r: number): Promise<any> {
+  const res = await fetch(`/api/solo-sessions/${sessionId}/move`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ q, r }),
+  });
+  if (!res.ok) throw new Error("Failed to move");
+  return res.json();
+}
+
+async function useAbility(sessionId: string, ability: any): Promise<any> {
+  const res = await fetch(`/api/solo-sessions/${sessionId}/ability`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(ability),
+  });
+  if (!res.ok) throw new Error("Failed to use ability");
+  return res.json();
+}
+
+const TERRAIN_COLORS: Record<string, string> = {
+  floor: "#3a3a3a",
+  wall: "#1a1a1a",
+  water: "#1e4d6b",
+  door: "#5c4033",
+  lava: "#ff4500",
+  pit: "#000000",
+  stairs: "#4a4a4a",
+};
+
+const TERRAIN_WALKABLE = ["floor", "door", "stairs"];
+
+function DiceRollOverlay({ roll, onComplete }: { roll: DiceRoll | null; onComplete: () => void }) {
+  const [visible, setVisible] = useState(false);
+  const [showResult, setShowResult] = useState(false);
+
+  useEffect(() => {
+    if (roll) {
+      setVisible(true);
+      setShowResult(false);
+      const timer = setTimeout(() => {
+        setShowResult(true);
+        const hideTimer = setTimeout(() => {
+          setVisible(false);
+          onComplete();
+        }, 2000);
+        return () => clearTimeout(hideTimer);
+      }, 1000);
+      return () => clearTimeout(timer);
+    }
+  }, [roll, onComplete]);
+
+  if (!visible || !roll) return null;
+
+  return (
+    <div className="fixed top-8 left-8 z-50 animate-in fade-in slide-in-from-top-4 duration-500">
+      <div className="relative w-32 h-32">
+        <div 
+          className={`w-full h-full rounded-full bg-gradient-to-br from-purple-900 to-indigo-900 border-4 flex items-center justify-center
+            ${roll.criticalHit ? 'border-yellow-400 shadow-lg shadow-yellow-400/50' : 
+              roll.criticalMiss ? 'border-red-500 shadow-lg shadow-red-500/50' : 
+              'border-purple-400 shadow-lg shadow-purple-400/30'}
+            ${!showResult ? 'animate-pulse' : ''}
+          `}
+        >
+          {!showResult ? (
+            <div className="text-4xl animate-spin">🎲</div>
+          ) : (
+            <div className="text-center">
+              <div className={`text-4xl font-bold ${
+                roll.criticalHit ? 'text-yellow-400' : 
+                roll.criticalMiss ? 'text-red-400' : 'text-white'
+              }`}>
+                {roll.total}
+              </div>
+              <div className="text-xs text-purple-300 mt-1">{roll.dice}</div>
+              {roll.modifier !== 0 && (
+                <div className="text-xs text-purple-400">
+                  {roll.modifier > 0 ? '+' : ''}{roll.modifier}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+        {showResult && roll.criticalHit && (
+          <div className="absolute -top-2 -right-2 bg-yellow-400 text-yellow-900 px-2 py-1 rounded text-xs font-bold animate-bounce">
+            CRIT!
+          </div>
+        )}
+        {showResult && roll.criticalMiss && (
+          <div className="absolute -top-2 -right-2 bg-red-500 text-white px-2 py-1 rounded text-xs font-bold">
+            MISS!
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function SoloHexGrid({ 
+  map, 
+  playerPosition,
+  onHexClick,
+  selectedHex
+}: { 
+  map: SoloMap;
+  playerPosition: { q: number; r: number };
+  onHexClick: (q: number, r: number) => void;
+  selectedHex: { q: number; r: number } | null;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [hoverHex, setHoverHex] = useState<{ q: number; r: number } | null>(null);
+
+  const HEX_SIZE = 32;
+  const OFFSET_X = 50;
+  const OFFSET_Y = 50;
+
+  const hexToPixel = (q: number, r: number) => {
+    const x = HEX_SIZE * (Math.sqrt(3) * q + Math.sqrt(3)/2 * r) + OFFSET_X;
+    const y = HEX_SIZE * (3/2 * r) + OFFSET_Y;
+    return { x, y };
+  };
+
+  const pixelToHex = (x: number, y: number) => {
+    const xOffset = x - OFFSET_X;
+    const yOffset = y - OFFSET_Y;
+    const q = (Math.sqrt(3)/3 * xOffset - 1/3 * yOffset) / HEX_SIZE;
+    const r = (2/3 * yOffset) / HEX_SIZE;
+    return roundHex(q, r);
+  };
+
+  const roundHex = (q: number, r: number) => {
+    let s = -q - r;
+    let rq = Math.round(q);
+    let rr = Math.round(r);
+    let rs = Math.round(s);
+
+    const q_diff = Math.abs(rq - q);
+    const r_diff = Math.abs(rr - r);
+    const s_diff = Math.abs(rs - s);
+
+    if (q_diff > r_diff && q_diff > s_diff) {
+      rq = -rr - rs;
+    } else if (r_diff > s_diff) {
+      rr = -rq - rs;
+    }
+    
+    return { q: rq, r: rr };
+  };
+
+  const isRevealed = (q: number, r: number) => {
+    const fogState = map.fogState as Array<{ q: number; r: number }>;
+    return fogState.some(f => f.q === q && f.r === r);
+  };
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const layout = map.layout as HexCell[];
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    layout.forEach(cell => {
+      const { x, y } = hexToPixel(cell.q, cell.r);
+      const revealed = isRevealed(cell.q, cell.r);
+      
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const angle = 2 * Math.PI / 6 * (i + 0.5);
+        const px = x + HEX_SIZE * Math.cos(angle);
+        const py = y + HEX_SIZE * Math.sin(angle);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+
+      if (!revealed) {
+        ctx.fillStyle = '#0a0a0f';
+        ctx.fill();
+        ctx.strokeStyle = '#1a1a2f';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        return;
+      }
+
+      ctx.fillStyle = TERRAIN_COLORS[cell.terrain] || '#3a3a3a';
+      ctx.fill();
+
+      if (hoverHex && hoverHex.q === cell.q && hoverHex.r === cell.r) {
+        ctx.fillStyle = cell.walkable ? 'rgba(255, 215, 0, 0.3)' : 'rgba(255, 0, 0, 0.3)';
+        ctx.fill();
+      }
+
+      if (selectedHex && selectedHex.q === cell.q && selectedHex.r === cell.r) {
+        ctx.fillStyle = 'rgba(0, 255, 0, 0.4)';
+        ctx.fill();
+      }
+
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      if (cell.contents === 'treasure') {
+        ctx.fillStyle = '#ffd700';
+        ctx.font = '14px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('💎', x, y);
+      } else if (cell.contents === 'monster_spawn') {
+        ctx.fillStyle = '#ff4444';
+        ctx.font = '14px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('⚔️', x, y);
+      }
+    });
+
+    const playerPos = hexToPixel(playerPosition.q, playerPosition.r);
+    ctx.beginPath();
+    ctx.arc(playerPos.x, playerPos.y, HEX_SIZE * 0.6, 0, 2 * Math.PI);
+    ctx.fillStyle = '#4CAF50';
+    ctx.fill();
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 14px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('P', playerPos.x, playerPos.y);
+
+  }, [map, playerPosition, hoverHex, selectedHex]);
+
+  const handleMouseMove = (e: React.MouseEvent) => {
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    setHoverHex(pixelToHex(x, y));
+  };
+
+  const handleClick = (e: React.MouseEvent) => {
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const hex = pixelToHex(x, y);
+    onHexClick(hex.q, hex.r);
+  };
+
+  return (
+    <canvas
+      ref={canvasRef}
+      width={600}
+      height={500}
+      className="cursor-crosshair rounded-lg"
+      style={{ background: '#0a0a0f' }}
+      onMouseMove={handleMouseMove}
+      onClick={handleClick}
+      data-testid="solo-hex-grid"
+    />
+  );
+}
+
+function ActionBar({ 
+  character, 
+  onUseAbility,
+  isActionPending
+}: { 
+  character: Character;
+  onUseAbility: (ability: any) => void;
+  isActionPending: boolean;
+}) {
+  const classAbilities = getClassAbilities(character.class.toLowerCase(), character.level);
+
+  return (
+    <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40">
+      <div className="flex items-center gap-2 p-3 bg-gradient-to-b from-gray-800 to-gray-900 rounded-xl border-2 border-amber-600/50 shadow-2xl">
+        {classAbilities.map((ability, idx) => (
+          <button
+            key={ability.id}
+            onClick={() => onUseAbility(ability)}
+            disabled={isActionPending}
+            className={`
+              w-14 h-14 rounded-lg border-2 flex flex-col items-center justify-center
+              transition-all duration-200 hover:scale-110 hover:brightness-125
+              ${ability.type === 'attack' ? 'bg-red-900/80 border-red-500' : 
+                ability.type === 'spell' ? 'bg-purple-900/80 border-purple-500' : 
+                ability.type === 'heal' ? 'bg-green-900/80 border-green-500' :
+                'bg-blue-900/80 border-blue-500'}
+              ${isActionPending ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
+            `}
+            title={`${ability.name}\n${ability.description}`}
+            data-testid={`action-slot-${idx}`}
+          >
+            <span className="text-lg">{ability.icon}</span>
+            <span className="text-[10px] text-white/80 mt-0.5 truncate w-full text-center px-1">
+              {idx + 1}
+            </span>
+          </button>
+        ))}
+        <div className="w-px h-12 bg-amber-600/50 mx-2" />
+        <div className="text-xs text-amber-200/60 max-w-20 text-center">
+          Press 1-6<br/>to use
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function getClassAbilities(className: string, level: number) {
+  const baseAbilities = [
+    { id: 'attack', name: 'Attack', icon: '⚔️', type: 'attack', description: 'Basic melee attack' },
+    { id: 'move', name: 'Move', icon: '👟', type: 'movement', description: 'Move to a hex' },
+  ];
+
+  const classSpecificAbilities: Record<string, any[]> = {
+    fighter: [
+      { id: 'second-wind', name: 'Second Wind', icon: '💨', type: 'heal', description: 'Heal 1d10+level HP' },
+      { id: 'action-surge', name: 'Action Surge', icon: '⚡', type: 'buff', description: 'Take an extra action' },
+    ],
+    wizard: [
+      { id: 'firebolt', name: 'Fire Bolt', icon: '🔥', type: 'spell', description: 'Ranged fire attack' },
+      { id: 'magic-missile', name: 'Magic Missile', icon: '✨', type: 'spell', description: 'Auto-hit force damage' },
+    ],
+    cleric: [
+      { id: 'sacred-flame', name: 'Sacred Flame', icon: '☀️', type: 'spell', description: 'Radiant damage cantrip' },
+      { id: 'cure-wounds', name: 'Cure Wounds', icon: '💚', type: 'heal', description: 'Heal 1d8+WIS' },
+    ],
+    rogue: [
+      { id: 'sneak-attack', name: 'Sneak Attack', icon: '🗡️', type: 'attack', description: 'Extra damage if advantage' },
+      { id: 'cunning-action', name: 'Cunning Action', icon: '💨', type: 'movement', description: 'Dash/Disengage/Hide as bonus' },
+    ],
+    barbarian: [
+      { id: 'rage', name: 'Rage', icon: '😤', type: 'buff', description: 'Bonus damage, resistance' },
+      { id: 'reckless-attack', name: 'Reckless', icon: '⚔️', type: 'attack', description: 'Advantage on attacks' },
+    ],
+    paladin: [
+      { id: 'smite', name: 'Divine Smite', icon: '⚡', type: 'attack', description: 'Extra radiant damage' },
+      { id: 'lay-on-hands', name: 'Lay on Hands', icon: '🙏', type: 'heal', description: 'Heal from pool' },
+    ],
+    default: [
+      { id: 'special', name: 'Special', icon: '✨', type: 'spell', description: 'Class special ability' },
+      { id: 'defend', name: 'Defend', icon: '🛡️', type: 'buff', description: 'Increase AC until next turn' },
+    ]
+  };
+
+  return [
+    ...baseAbilities,
+    ...(classSpecificAbilities[className] || classSpecificAbilities.default),
+    { id: 'rest', name: 'Rest', icon: '💤', type: 'heal', description: 'Short rest to recover' },
+  ];
+}
+
+function CharacterPanel({ character, session }: { character: Character; session: SoloSession }) {
+  const currentHp = session.currentHp ?? 0;
+  const maxHp = session.maxHp ?? 1;
+  const hpPercent = (currentHp / maxHp) * 100;
+
+  return (
+    <Card className="bg-gray-900/90 border-amber-600/50 backdrop-blur">
+      <CardHeader className="py-3 px-4">
+        <div className="flex items-center gap-3">
+          {character.portraitUrl ? (
+            <img 
+              src={character.portraitUrl} 
+              alt={character.name}
+              className="w-12 h-12 rounded-full object-cover border-2 border-amber-600"
+            />
+          ) : (
+            <div className="w-12 h-12 rounded-full bg-amber-900 flex items-center justify-center text-amber-100 font-bold text-lg border-2 border-amber-600">
+              {character.name.charAt(0)}
+            </div>
+          )}
+          <div>
+            <CardTitle className="text-amber-100 text-lg">{character.name}</CardTitle>
+            <div className="text-sm text-amber-300/70">
+              Lvl {character.level} {character.class}
+            </div>
+          </div>
+        </div>
+      </CardHeader>
+      <CardContent className="py-2 px-4 space-y-3">
+        <div>
+          <div className="flex justify-between text-sm mb-1">
+            <span className="text-red-400 flex items-center gap-1">
+              <Heart className="w-4 h-4" /> HP
+            </span>
+            <span className="text-red-300">
+              {currentHp} / {maxHp}
+            </span>
+          </div>
+          <Progress 
+            value={hpPercent} 
+            className="h-3 bg-gray-800"
+          />
+        </div>
+
+        <div className="grid grid-cols-3 gap-2 text-center text-xs">
+          <div className="bg-gray-800 rounded p-2">
+            <div className="text-amber-400 font-bold">{character.str}</div>
+            <div className="text-gray-400">STR</div>
+          </div>
+          <div className="bg-gray-800 rounded p-2">
+            <div className="text-amber-400 font-bold">{character.dex}</div>
+            <div className="text-gray-400">DEX</div>
+          </div>
+          <div className="bg-gray-800 rounded p-2">
+            <div className="text-amber-400 font-bold">{character.con}</div>
+            <div className="text-gray-400">CON</div>
+          </div>
+        </div>
+
+        {session.conditions && (session.conditions as string[]).length > 0 && (
+          <div className="flex flex-wrap gap-1">
+            {(session.conditions as string[]).map((condition: string) => (
+              <Badge key={condition} variant="outline" className="text-yellow-400 border-yellow-400/50">
+                {condition}
+              </Badge>
+            ))}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function CombatLog({ logs }: { logs: any[] }) {
+  return (
+    <Card className="bg-gray-900/90 border-amber-600/50 backdrop-blur h-48">
+      <CardHeader className="py-2 px-4">
+        <CardTitle className="text-amber-100 text-sm flex items-center gap-2">
+          <Swords className="w-4 h-4" /> Combat Log
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="p-0">
+        <ScrollArea className="h-32 px-4">
+          {logs.map((log, idx) => (
+            <div key={log.id || idx} className="text-xs py-1 border-b border-gray-800 last:border-0">
+              <span className={`
+                ${log.type === 'attack' ? 'text-red-400' :
+                  log.type === 'movement' ? 'text-blue-400' :
+                  log.type === 'narrative' ? 'text-purple-400' :
+                  log.type === 'discovery' ? 'text-yellow-400' :
+                  'text-gray-400'}
+              `}>
+                [{log.type}]
+              </span>{' '}
+              <span className="text-gray-300">
+                {log.result || log.payload?.message || JSON.stringify(log.payload)}
+              </span>
+            </div>
+          ))}
+          {logs.length === 0 && (
+            <div className="text-gray-500 text-xs py-4 text-center">
+              No actions yet...
+            </div>
+          )}
+        </ScrollArea>
+      </CardContent>
+    </Card>
+  );
+}
+
+export default function SoloPlay() {
+  const { id } = useParams<{ id: string }>();
+  const [, setLocation] = useLocation();
+  const { toast } = useToast();
+  const { isAuthenticated, isLoading: authLoading } = useAuth();
+  const [selectedHex, setSelectedHex] = useState<{ q: number; r: number } | null>(null);
+  const [currentRoll, setCurrentRoll] = useState<DiceRoll | null>(null);
+
+  const { data, isLoading, error, refetch } = useQuery({
+    queryKey: ['solo-session', id],
+    queryFn: () => getSoloSession(id!),
+    enabled: !!id && isAuthenticated,
+    refetchInterval: 5000,
+  });
+
+  const moveMutation = useMutation({
+    mutationFn: ({ q, r }: { q: number; r: number }) => movePlayer(id!, q, r),
+    onSuccess: (result) => {
+      queryClient.invalidateQueries({ queryKey: ['solo-session', id] });
+      if (result.encounterTriggered) {
+        toast({
+          title: result.encounterTriggered.type === 'treasure' 
+            ? "Treasure Found!" 
+            : "Encounter!",
+          description: result.encounterTriggered.type === 'treasure'
+            ? `You found ${result.encounterTriggered.gold} gold!`
+            : "Combat begins!",
+        });
+      }
+      setSelectedHex(null);
+    },
+    onError: () => {
+      toast({
+        title: "Cannot Move",
+        description: "That path is blocked.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const abilityMutation = useMutation({
+    mutationFn: (ability: any) => useAbility(id!, ability),
+    onSuccess: (result) => {
+      queryClient.invalidateQueries({ queryKey: ['solo-session', id] });
+      if (result.rolls && result.rolls.length > 0) {
+        setCurrentRoll(result.rolls[0]);
+      }
+      toast({
+        title: result.rolls?.[0]?.criticalHit ? "Critical Hit!" : "Action Complete",
+        description: result.result,
+      });
+    },
+    onError: () => {
+      toast({
+        title: "Action Failed",
+        description: "Could not perform that action.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const handleHexClick = useCallback((q: number, r: number) => {
+    if (!data?.currentMap) return;
+    
+    const layout = data.currentMap.layout as HexCell[];
+    const hex = layout.find(h => h.q === q && h.r === r);
+    
+    if (!hex) return;
+    
+    if (selectedHex && selectedHex.q === q && selectedHex.r === r) {
+      if (hex.walkable) {
+        moveMutation.mutate({ q, r });
+      }
+      setSelectedHex(null);
+    } else {
+      setSelectedHex({ q, r });
+    }
+  }, [data?.currentMap, selectedHex, moveMutation]);
+
+  const handleUseAbility = useCallback((ability: any) => {
+    abilityMutation.mutate({
+      abilityId: ability.id,
+      abilityType: ability.type,
+      targetPosition: selectedHex,
+    });
+  }, [selectedHex, abilityMutation]);
+
+  useEffect(() => {
+    const handleKeyPress = (e: KeyboardEvent) => {
+      const key = parseInt(e.key);
+      if (key >= 1 && key <= 6 && data?.character) {
+        const abilities = getClassAbilities(data.character.class.toLowerCase(), data.character.level);
+        if (abilities[key - 1]) {
+          handleUseAbility(abilities[key - 1]);
+        }
+      }
+    };
+    window.addEventListener('keypress', handleKeyPress);
+    return () => window.removeEventListener('keypress', handleKeyPress);
+  }, [data?.character, handleUseAbility]);
+
+  if (authLoading || isLoading) {
+    return (
+      <div className="min-h-screen bg-gray-950 flex items-center justify-center">
+        <div className="text-center">
+          <Loader2 className="w-12 h-12 animate-spin text-amber-500 mx-auto mb-4" />
+          <p className="text-amber-200">Generating your adventure...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isAuthenticated) {
+    return (
+      <div className="min-h-screen bg-gray-950 flex items-center justify-center">
+        <Card className="bg-gray-900 border-amber-600/50 p-8 text-center">
+          <Shield className="w-16 h-16 mx-auto mb-4 text-amber-600" />
+          <h2 className="text-2xl font-display text-amber-100 mb-2">Sign In Required</h2>
+          <p className="text-amber-300/70 mb-6">Please sign in to play.</p>
+          <Link href="/auth">
+            <Button className="bg-amber-600 hover:bg-amber-700">Sign In</Button>
+          </Link>
+        </Card>
+      </div>
+    );
+  }
+
+  if (error || !data) {
+    return (
+      <div className="min-h-screen bg-gray-950 flex items-center justify-center">
+        <Card className="bg-gray-900 border-red-600/50 p-8 text-center">
+          <h2 className="text-2xl text-red-400 mb-4">Session Not Found</h2>
+          <p className="text-gray-400 mb-6">This solo adventure may have ended or doesn't exist.</p>
+          <Link href="/characters">
+            <Button variant="outline" className="border-amber-600 text-amber-400">
+              Back to Characters
+            </Button>
+          </Link>
+        </Card>
+      </div>
+    );
+  }
+
+  const { session, character, currentMap, recentLogs } = data;
+  const playerPosition = currentMap?.playerPosition as { q: number; r: number } || { q: 1, r: 1 };
+
+  return (
+    <div className="min-h-screen bg-gray-950 relative overflow-hidden">
+      <DiceRollOverlay roll={currentRoll} onComplete={() => setCurrentRoll(null)} />
+
+      <div className="absolute top-4 left-4 z-30">
+        <Link href="/characters">
+          <Button 
+            variant="outline" 
+            size="sm" 
+            className="gap-2 bg-gray-900/80 border-amber-600/50 text-amber-200 hover:bg-gray-800"
+            data-testid="button-back"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Exit
+          </Button>
+        </Link>
+      </div>
+
+      <div className="absolute top-4 left-1/2 -translate-x-1/2 z-30">
+        <div className="bg-gray-900/90 backdrop-blur px-6 py-2 rounded-lg border border-amber-600/50">
+          <h1 className="text-xl font-display text-amber-100">{session.campaignName}</h1>
+          <p className="text-xs text-amber-300/60 text-center">{currentMap?.name}</p>
+        </div>
+      </div>
+
+      <div className="flex h-screen pt-16 pb-24 px-4 gap-4">
+        <div className="w-64 flex flex-col gap-4">
+          <CharacterPanel character={character} session={session} />
+          <CombatLog logs={recentLogs || []} />
+        </div>
+
+        <div className="flex-1 flex items-center justify-center">
+          {currentMap && (
+            <SoloHexGrid
+              map={currentMap}
+              playerPosition={playerPosition}
+              onHexClick={handleHexClick}
+              selectedHex={selectedHex}
+            />
+          )}
+        </div>
+
+        <div className="w-64 space-y-4">
+          <Card className="bg-gray-900/90 border-amber-600/50 backdrop-blur">
+            <CardHeader className="py-2 px-4">
+              <CardTitle className="text-amber-100 text-sm flex items-center gap-2">
+                <MapIcon className="w-4 h-4" /> Controls
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="py-2 px-4 text-xs text-gray-400 space-y-2">
+              <p><kbd className="bg-gray-800 px-1.5 py-0.5 rounded">Click</kbd> Select hex</p>
+              <p><kbd className="bg-gray-800 px-1.5 py-0.5 rounded">Double-click</kbd> Move</p>
+              <p><kbd className="bg-gray-800 px-1.5 py-0.5 rounded">1-6</kbd> Use ability</p>
+            </CardContent>
+          </Card>
+
+          <Card className="bg-gray-900/90 border-amber-600/50 backdrop-blur">
+            <CardHeader className="py-2 px-4">
+              <CardTitle className="text-amber-100 text-sm flex items-center gap-2">
+                <Target className="w-4 h-4" /> Objective
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="py-2 px-4">
+              <p className="text-xs text-gray-300">
+                {(session.narrativeState as any)?.mainObjective || "Explore and survive!"}
+              </p>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+
+      <ActionBar 
+        character={character} 
+        onUseAbility={handleUseAbility}
+        isActionPending={abilityMutation.isPending}
+      />
+    </div>
+  );
+}

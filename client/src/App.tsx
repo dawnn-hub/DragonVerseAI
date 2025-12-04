@@ -8,6 +8,7 @@ import Home from "@/pages/Home";
 import CharacterCreator from "@/pages/CharacterCreator";
 import CharacterSelect from "@/pages/CharacterSelect";
 import GameTable from "@/pages/GameTable";
+import SoloPlay from "@/pages/SoloPlay";
 import Auth from "@/pages/Auth";
 
 function Router() {
@@ -18,6 +19,7 @@ function Router() {
       <Route path="/characters" component={CharacterSelect} />
       <Route path="/create-character" component={CharacterCreator} />
       <Route path="/game" component={GameTable} />
+      <Route path="/solo/:id" component={SoloPlay} />
       <Route component={NotFound} />
     </Switch>
   );
