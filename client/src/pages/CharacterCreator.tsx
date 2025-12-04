@@ -755,46 +755,48 @@ export default function CharacterCreator() {
       {/* Main Content */}
       <div className="flex-1 flex flex-col overflow-hidden">
         <div className="flex-1 overflow-auto p-8">
-          {/* Step 1: Name */}
+          {/* Step 1: Name - Dark Glass/Amber Theme */}
           {STEPS[step].id === 'name' && (
             <div className="max-w-2xl mx-auto space-y-6 animate-in fade-in">
               <div className="text-center mb-8">
                 <h1 className="text-3xl font-display text-primary mb-2">Name Your Hero</h1>
-                <p className="text-muted-foreground">Every legend begins with a name.</p>
+                <p className="text-amber-400/70">Every legend begins with a name.</p>
               </div>
               
-              <Card className="parchment">
-                <CardContent className="p-8 space-y-6">
+              <Card className="bg-[#1a1a2e]/90 border-amber-900/30">
+                <CardContent className="p-8 space-y-8">
                   {/* Character Name */}
                   <div>
-                    <Label htmlFor="name" className="text-lg font-serif block mb-4">Character Name</Label>
+                    <Label htmlFor="name" className="text-lg font-bold text-amber-400 block mb-4">Character Name</Label>
                     <Input 
                       id="name" 
                       data-testid="input-character-name"
                       value={draft.name}
                       onChange={(e) => updateDraft({ name: e.target.value })}
-                      className="bg-background/50 border-[#8B4513]/30 font-display text-2xl h-14 text-center"
+                      className="bg-[#252540]/50 border-amber-900/30 font-display text-2xl h-14 text-center text-amber-100 placeholder:text-amber-500/50 focus:border-amber-500 focus:ring-amber-500/20"
                       placeholder="Enter your character's name..."
                     />
                   </div>
                   
                   {/* Gender Selection */}
                   <div>
-                    <Label className="text-lg font-serif block mb-4">Gender</Label>
+                    <Label className="text-lg font-bold text-amber-400 block mb-4">Gender</Label>
                     <div className="flex gap-4 justify-center">
                       <div
                         data-testid="gender-male"
                         onClick={() => updateDraft({ gender: 'male' })}
                         className={`flex-1 max-w-[200px] p-6 rounded-xl border-2 cursor-pointer transition-all text-center
                           ${draft.gender === 'male' 
-                            ? 'border-primary bg-primary/10 ring-2 ring-primary/30' 
-                            : 'border-[#8B4513]/30 hover:border-primary/50 bg-background/50'
+                            ? 'border-amber-500 bg-amber-500/10 ring-2 ring-amber-500/30' 
+                            : 'border-amber-900/30 hover:border-amber-500/50 bg-[#252540]/50'
                           }`}
                       >
-                        <div className="w-16 h-16 mx-auto mb-3 rounded-full bg-blue-100 flex items-center justify-center">
-                          <User className="w-8 h-8 text-blue-600" />
+                        <div className={`w-16 h-16 mx-auto mb-3 rounded-full flex items-center justify-center ${
+                          draft.gender === 'male' ? 'bg-blue-500/20' : 'bg-blue-500/10'
+                        }`}>
+                          <User className={`w-8 h-8 ${draft.gender === 'male' ? 'text-blue-400' : 'text-blue-400/60'}`} />
                         </div>
-                        <span className={`font-serif font-bold text-lg ${draft.gender === 'male' ? 'text-primary' : 'text-foreground'}`}>
+                        <span className={`font-bold text-lg ${draft.gender === 'male' ? 'text-amber-300' : 'text-amber-400/70'}`}>
                           Male
                         </span>
                       </div>
@@ -803,14 +805,16 @@ export default function CharacterCreator() {
                         onClick={() => updateDraft({ gender: 'female' })}
                         className={`flex-1 max-w-[200px] p-6 rounded-xl border-2 cursor-pointer transition-all text-center
                           ${draft.gender === 'female' 
-                            ? 'border-primary bg-primary/10 ring-2 ring-primary/30' 
-                            : 'border-[#8B4513]/30 hover:border-primary/50 bg-background/50'
+                            ? 'border-amber-500 bg-amber-500/10 ring-2 ring-amber-500/30' 
+                            : 'border-amber-900/30 hover:border-amber-500/50 bg-[#252540]/50'
                           }`}
                       >
-                        <div className="w-16 h-16 mx-auto mb-3 rounded-full bg-pink-100 flex items-center justify-center">
-                          <User className="w-8 h-8 text-pink-600" />
+                        <div className={`w-16 h-16 mx-auto mb-3 rounded-full flex items-center justify-center ${
+                          draft.gender === 'female' ? 'bg-pink-500/20' : 'bg-pink-500/10'
+                        }`}>
+                          <User className={`w-8 h-8 ${draft.gender === 'female' ? 'text-pink-400' : 'text-pink-400/60'}`} />
                         </div>
-                        <span className={`font-serif font-bold text-lg ${draft.gender === 'female' ? 'text-primary' : 'text-foreground'}`}>
+                        <span className={`font-bold text-lg ${draft.gender === 'female' ? 'text-amber-300' : 'text-amber-400/70'}`}>
                           Female
                         </span>
                       </div>
