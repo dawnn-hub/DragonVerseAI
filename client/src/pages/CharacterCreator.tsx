@@ -59,75 +59,85 @@ interface CharacterDraft {
   abilityMethod: 'standard' | 'pointbuy' | 'manual';
   selectedLanguages: string[];
   hpRolls: number[];
+  coins: { cp: number; sp: number; ep: number; gp: number; pp: number };
 }
 
 // Equipment data based on D&D 5e SRD
+// Weapon weights from PHB (in pounds)
 const SIMPLE_WEAPONS = [
-  { name: "Club", damage: "1d4 bludgeoning", properties: "Light" },
-  { name: "Dagger", damage: "1d4 piercing", properties: "Finesse, Light, Thrown" },
-  { name: "Greatclub", damage: "1d8 bludgeoning", properties: "Two-handed" },
-  { name: "Handaxe", damage: "1d6 slashing", properties: "Light, Thrown" },
-  { name: "Javelin", damage: "1d6 piercing", properties: "Thrown" },
-  { name: "Light Hammer", damage: "1d4 bludgeoning", properties: "Light, Thrown" },
-  { name: "Mace", damage: "1d6 bludgeoning", properties: "" },
-  { name: "Quarterstaff", damage: "1d6 bludgeoning", properties: "Versatile (1d8)" },
-  { name: "Sickle", damage: "1d4 slashing", properties: "Light" },
-  { name: "Spear", damage: "1d6 piercing", properties: "Thrown, Versatile (1d8)" },
-  { name: "Light Crossbow", damage: "1d8 piercing", properties: "Ammunition, Loading, Two-handed" },
-  { name: "Dart", damage: "1d4 piercing", properties: "Finesse, Thrown" },
-  { name: "Shortbow", damage: "1d6 piercing", properties: "Ammunition, Two-handed" },
-  { name: "Sling", damage: "1d4 bludgeoning", properties: "Ammunition" },
+  { name: "Club", damage: "1d4 bludgeoning", properties: "Light", weight: 2 },
+  { name: "Dagger", damage: "1d4 piercing", properties: "Finesse, Light, Thrown", weight: 1 },
+  { name: "Greatclub", damage: "1d8 bludgeoning", properties: "Two-handed", weight: 10 },
+  { name: "Handaxe", damage: "1d6 slashing", properties: "Light, Thrown", weight: 2 },
+  { name: "Javelin", damage: "1d6 piercing", properties: "Thrown", weight: 2 },
+  { name: "Light Hammer", damage: "1d4 bludgeoning", properties: "Light, Thrown", weight: 2 },
+  { name: "Mace", damage: "1d6 bludgeoning", properties: "", weight: 4 },
+  { name: "Quarterstaff", damage: "1d6 bludgeoning", properties: "Versatile (1d8)", weight: 4 },
+  { name: "Sickle", damage: "1d4 slashing", properties: "Light", weight: 2 },
+  { name: "Spear", damage: "1d6 piercing", properties: "Thrown, Versatile (1d8)", weight: 3 },
+  { name: "Light Crossbow", damage: "1d8 piercing", properties: "Ammunition, Loading, Two-handed", weight: 5 },
+  { name: "Dart", damage: "1d4 piercing", properties: "Finesse, Thrown", weight: 0.25 },
+  { name: "Shortbow", damage: "1d6 piercing", properties: "Ammunition, Two-handed", weight: 2 },
+  { name: "Sling", damage: "1d4 bludgeoning", properties: "Ammunition", weight: 0 },
 ];
 
 const MARTIAL_WEAPONS = [
-  { name: "Battleaxe", damage: "1d8 slashing", properties: "Versatile (1d10)" },
-  { name: "Flail", damage: "1d8 bludgeoning", properties: "" },
-  { name: "Glaive", damage: "1d10 slashing", properties: "Heavy, Reach, Two-handed" },
-  { name: "Greataxe", damage: "1d12 slashing", properties: "Heavy, Two-handed" },
-  { name: "Greatsword", damage: "2d6 slashing", properties: "Heavy, Two-handed" },
-  { name: "Halberd", damage: "1d10 slashing", properties: "Heavy, Reach, Two-handed" },
-  { name: "Lance", damage: "1d12 piercing", properties: "Reach, Special" },
-  { name: "Longsword", damage: "1d8 slashing", properties: "Versatile (1d10)" },
-  { name: "Maul", damage: "2d6 bludgeoning", properties: "Heavy, Two-handed" },
-  { name: "Morningstar", damage: "1d8 piercing", properties: "" },
-  { name: "Pike", damage: "1d10 piercing", properties: "Heavy, Reach, Two-handed" },
-  { name: "Rapier", damage: "1d8 piercing", properties: "Finesse" },
-  { name: "Scimitar", damage: "1d6 slashing", properties: "Finesse, Light" },
-  { name: "Shortsword", damage: "1d6 piercing", properties: "Finesse, Light" },
-  { name: "Trident", damage: "1d6 piercing", properties: "Thrown, Versatile (1d8)" },
-  { name: "War Pick", damage: "1d8 piercing", properties: "" },
-  { name: "Warhammer", damage: "1d8 bludgeoning", properties: "Versatile (1d10)" },
-  { name: "Whip", damage: "1d4 slashing", properties: "Finesse, Reach" },
-  { name: "Hand Crossbow", damage: "1d6 piercing", properties: "Ammunition, Light, Loading" },
-  { name: "Heavy Crossbow", damage: "1d10 piercing", properties: "Ammunition, Heavy, Loading, Two-handed" },
-  { name: "Longbow", damage: "1d8 piercing", properties: "Ammunition, Heavy, Two-handed" },
+  { name: "Battleaxe", damage: "1d8 slashing", properties: "Versatile (1d10)", weight: 4 },
+  { name: "Flail", damage: "1d8 bludgeoning", properties: "", weight: 2 },
+  { name: "Glaive", damage: "1d10 slashing", properties: "Heavy, Reach, Two-handed", weight: 6 },
+  { name: "Greataxe", damage: "1d12 slashing", properties: "Heavy, Two-handed", weight: 7 },
+  { name: "Greatsword", damage: "2d6 slashing", properties: "Heavy, Two-handed", weight: 6 },
+  { name: "Halberd", damage: "1d10 slashing", properties: "Heavy, Reach, Two-handed", weight: 6 },
+  { name: "Lance", damage: "1d12 piercing", properties: "Reach, Special", weight: 6 },
+  { name: "Longsword", damage: "1d8 slashing", properties: "Versatile (1d10)", weight: 3 },
+  { name: "Maul", damage: "2d6 bludgeoning", properties: "Heavy, Two-handed", weight: 10 },
+  { name: "Morningstar", damage: "1d8 piercing", properties: "", weight: 4 },
+  { name: "Pike", damage: "1d10 piercing", properties: "Heavy, Reach, Two-handed", weight: 18 },
+  { name: "Rapier", damage: "1d8 piercing", properties: "Finesse", weight: 2 },
+  { name: "Scimitar", damage: "1d6 slashing", properties: "Finesse, Light", weight: 3 },
+  { name: "Shortsword", damage: "1d6 piercing", properties: "Finesse, Light", weight: 2 },
+  { name: "Trident", damage: "1d6 piercing", properties: "Thrown, Versatile (1d8)", weight: 4 },
+  { name: "War Pick", damage: "1d8 piercing", properties: "", weight: 2 },
+  { name: "Warhammer", damage: "1d8 bludgeoning", properties: "Versatile (1d10)", weight: 2 },
+  { name: "Whip", damage: "1d4 slashing", properties: "Finesse, Reach", weight: 3 },
+  { name: "Hand Crossbow", damage: "1d6 piercing", properties: "Ammunition, Light, Loading", weight: 3 },
+  { name: "Heavy Crossbow", damage: "1d10 piercing", properties: "Ammunition, Heavy, Loading, Two-handed", weight: 18 },
+  { name: "Longbow", damage: "1d8 piercing", properties: "Ammunition, Heavy, Two-handed", weight: 2 },
 ];
 
+// Armor weights from PHB (in pounds)
 const ARMOR_OPTIONS = [
-  { name: "No Armor", ac: "10 + DEX", type: "none" },
-  { name: "Padded", ac: "11 + DEX", type: "light" },
-  { name: "Leather", ac: "11 + DEX", type: "light" },
-  { name: "Studded Leather", ac: "12 + DEX", type: "light" },
-  { name: "Hide", ac: "12 + DEX (max 2)", type: "medium" },
-  { name: "Chain Shirt", ac: "13 + DEX (max 2)", type: "medium" },
-  { name: "Scale Mail", ac: "14 + DEX (max 2)", type: "medium" },
-  { name: "Breastplate", ac: "14 + DEX (max 2)", type: "medium" },
-  { name: "Half Plate", ac: "15 + DEX (max 2)", type: "medium" },
-  { name: "Ring Mail", ac: "14", type: "heavy" },
-  { name: "Chain Mail", ac: "16", type: "heavy" },
-  { name: "Splint", ac: "17", type: "heavy" },
-  { name: "Plate", ac: "18", type: "heavy" },
+  { name: "No Armor", ac: "10 + DEX", type: "none", weight: 0 },
+  { name: "Padded", ac: "11 + DEX", type: "light", weight: 8 },
+  { name: "Leather", ac: "11 + DEX", type: "light", weight: 10 },
+  { name: "Studded Leather", ac: "12 + DEX", type: "light", weight: 13 },
+  { name: "Hide", ac: "12 + DEX (max 2)", type: "medium", weight: 12 },
+  { name: "Chain Shirt", ac: "13 + DEX (max 2)", type: "medium", weight: 20 },
+  { name: "Scale Mail", ac: "14 + DEX (max 2)", type: "medium", weight: 45 },
+  { name: "Breastplate", ac: "14 + DEX (max 2)", type: "medium", weight: 20 },
+  { name: "Half Plate", ac: "15 + DEX (max 2)", type: "medium", weight: 40 },
+  { name: "Ring Mail", ac: "14", type: "heavy", weight: 40 },
+  { name: "Chain Mail", ac: "16", type: "heavy", weight: 55 },
+  { name: "Splint", ac: "17", type: "heavy", weight: 60 },
+  { name: "Plate", ac: "18", type: "heavy", weight: 65 },
 ];
 
+// Shield weight from PHB
+const SHIELD_WEIGHT = 6;
+
+// Gear pack weights (approximate, based on PHB individual item weights)
 const GEAR_PACKS = [
-  { name: "Explorer's Pack", contents: "Backpack, bedroll, mess kit, tinderbox, 10 torches, 10 days rations, waterskin, 50 ft rope" },
-  { name: "Dungeoneer's Pack", contents: "Backpack, crowbar, hammer, 10 pitons, 10 torches, tinderbox, 10 days rations, waterskin, 50 ft rope" },
-  { name: "Burglar's Pack", contents: "Backpack, ball bearings, string, bell, 5 candles, crowbar, hammer, 10 pitons, hooded lantern, 2 flasks oil, 5 days rations, tinderbox, waterskin" },
-  { name: "Priest's Pack", contents: "Backpack, blanket, 10 candles, tinderbox, alms box, 2 blocks incense, censer, vestments, 2 days rations, waterskin" },
-  { name: "Scholar's Pack", contents: "Backpack, book of lore, bottle of ink, ink pen, 10 sheets parchment, little bag of sand, small knife" },
-  { name: "Entertainer's Pack", contents: "Backpack, bedroll, 2 costumes, 5 candles, 5 days rations, waterskin, disguise kit" },
-  { name: "Diplomat's Pack", contents: "Chest, 2 cases for maps/scrolls, fine clothes, bottle of ink, ink pen, lamp, 2 flasks oil, 5 sheets paper, vial perfume, sealing wax, soap" },
+  { name: "Explorer's Pack", contents: "Backpack, bedroll, mess kit, tinderbox, 10 torches, 10 days rations, waterskin, 50 ft rope", weight: 59 },
+  { name: "Dungeoneer's Pack", contents: "Backpack, crowbar, hammer, 10 pitons, 10 torches, tinderbox, 10 days rations, waterskin, 50 ft rope", weight: 61.5 },
+  { name: "Burglar's Pack", contents: "Backpack, ball bearings, string, bell, 5 candles, crowbar, hammer, 10 pitons, hooded lantern, 2 flasks oil, 5 days rations, tinderbox, waterskin", weight: 44.5 },
+  { name: "Priest's Pack", contents: "Backpack, blanket, 10 candles, tinderbox, alms box, 2 blocks incense, censer, vestments, 2 days rations, waterskin", weight: 24 },
+  { name: "Scholar's Pack", contents: "Backpack, book of lore, bottle of ink, ink pen, 10 sheets parchment, little bag of sand, small knife", weight: 10 },
+  { name: "Entertainer's Pack", contents: "Backpack, bedroll, 2 costumes, 5 candles, 5 days rations, waterskin, disguise kit", weight: 38 },
+  { name: "Diplomat's Pack", contents: "Chest, 2 cases for maps/scrolls, fine clothes, bottle of ink, ink pen, lamp, 2 flasks oil, 5 sheets paper, vial perfume, sealing wax, soap", weight: 36 },
 ];
+
+// Coin weight: 50 coins = 1 lb (per PHB)
+const COINS_PER_POUND = 50;
 
 // Racial weapon proficiencies mapping
 const RACIAL_WEAPON_PROFICIENCIES: Record<string, string[]> = {
@@ -558,6 +568,7 @@ const initialDraft: CharacterDraft = {
   abilityMethod: 'standard',
   selectedLanguages: [],
   hpRolls: [],
+  coins: { cp: 0, sp: 0, ep: 0, gp: 15, pp: 0 },
 };
 
 // D&D 5e Proficiency Bonus by Level
@@ -2798,9 +2809,79 @@ export default function CharacterCreator() {
             };
             const senses = parseSenses();
             
-            // Carrying capacity (STR x 15)
-            const carryingCapacity = finalStr * 15;
-            const pushDragLift = finalStr * 30;
+            // Carrying capacity (STR x 15) per PHB, with size adjustments
+            // Small creatures: normal capacity (Powerful Build races like halflings can carry more)
+            // Tiny creatures: halved capacity
+            // Large creatures: doubled capacity
+            const sizeRaw = draft.race?.size_raw?.toLowerCase() || 'medium';
+            const hasPowerfulBuild = (draft.race?.traits || '').toLowerCase().includes('powerful build');
+            
+            // Size multiplier for carrying capacity (PHB rules)
+            let sizeMultiplier = 1;
+            if (sizeRaw.includes('tiny')) sizeMultiplier = 0.5;
+            else if (sizeRaw.includes('large')) sizeMultiplier = 2;
+            else if (sizeRaw.includes('huge')) sizeMultiplier = 4;
+            else if (sizeRaw.includes('gargantuan')) sizeMultiplier = 8;
+            
+            // Powerful Build trait (Orcs, Goliaths, etc.) counts as one size larger
+            if (hasPowerfulBuild && sizeMultiplier < 2) sizeMultiplier *= 2;
+            
+            const carryingCapacity = Math.floor(finalStr * 15 * sizeMultiplier);
+            const pushDragLift = Math.floor(finalStr * 30 * sizeMultiplier);
+            
+            // Encumbrance thresholds per PHB Variant Encumbrance rules (also affected by size)
+            const encumberedThreshold = Math.floor(finalStr * 5 * sizeMultiplier);  // Speed -10 ft
+            const heavilyEncumberedThreshold = Math.floor(finalStr * 10 * sizeMultiplier);  // Speed -20 ft, disadvantage on ability checks, attacks, saves using STR, DEX, CON
+            
+            // Calculate current carry weight
+            const calculateCarryWeight = () => {
+              let totalWeight = 0;
+              
+              // Weapon weight
+              if (draft.selectedWeapon) {
+                const weapon = [...SIMPLE_WEAPONS, ...MARTIAL_WEAPONS].find(w => w.name === draft.selectedWeapon);
+                if (weapon) totalWeight += weapon.weight || 0;
+              }
+              
+              // Armor weight
+              if (draft.selectedArmor) {
+                const armor = ARMOR_OPTIONS.find(a => a.name === draft.selectedArmor);
+                if (armor) totalWeight += armor.weight || 0;
+              }
+              
+              // Shield weight
+              if (draft.hasShield) {
+                totalWeight += SHIELD_WEIGHT;
+              }
+              
+              // Gear pack weight
+              if (draft.selectedGear) {
+                const gear = GEAR_PACKS.find(g => g.name === draft.selectedGear);
+                if (gear) totalWeight += gear.weight || 0;
+              }
+              
+              // Coin weight (50 coins = 1 lb per PHB)
+              // Default starting gold is 15 GP
+              const coins = draft.coins || { cp: 0, sp: 0, ep: 0, gp: 15, pp: 0 };
+              const totalCoins = coins.cp + coins.sp + coins.ep + coins.gp + coins.pp;
+              totalWeight += totalCoins / COINS_PER_POUND;
+              
+              return Math.round(totalWeight * 10) / 10; // Round to 1 decimal
+            };
+            const currentCarryWeight = calculateCarryWeight();
+            
+            // Determine encumbrance status
+            const getEncumbranceStatus = () => {
+              if (currentCarryWeight > carryingCapacity) {
+                return { status: 'overloaded', color: 'red', effects: 'Speed 0, cannot move' };
+              } else if (currentCarryWeight > heavilyEncumberedThreshold) {
+                return { status: 'heavily encumbered', color: 'orange', effects: 'Speed -20 ft, disadvantage on STR/DEX/CON checks, attacks, and saves' };
+              } else if (currentCarryWeight > encumberedThreshold) {
+                return { status: 'encumbered', color: 'yellow', effects: 'Speed -10 ft' };
+              }
+              return { status: 'normal', color: 'green', effects: 'No penalties' };
+            };
+            const encumbranceStatus = getEncumbranceStatus();
             
             // Parse weapon proficiencies
             const weaponProfs = draft.dndClass?.prof_weapons || 'None';
@@ -3113,43 +3194,125 @@ export default function CharacterCreator() {
                             )}
                           </div>
                           
-                          {/* Carrying Capacity */}
-                          <div className="bg-amber-100 rounded-lg p-3 border border-amber-300">
+                          {/* Carrying Capacity & Weight */}
+                          <div className={`rounded-lg p-3 border ${
+                            encumbranceStatus.color === 'red' ? 'bg-red-50 border-red-300' :
+                            encumbranceStatus.color === 'orange' ? 'bg-orange-50 border-orange-300' :
+                            encumbranceStatus.color === 'yellow' ? 'bg-yellow-50 border-yellow-300' :
+                            'bg-amber-100 border-amber-300'
+                          }`}>
                             <div className="font-bold text-amber-800 mb-2 flex items-center gap-2">
                               <Package className="w-4 h-4" />
                               Carrying Capacity
                             </div>
+                            
+                            {/* Weight Bar */}
+                            <div className="mb-2">
+                              <div className="flex justify-between text-xs mb-1">
+                                <span className="text-amber-700">Current Load</span>
+                                <span className={`font-bold ${
+                                  encumbranceStatus.color === 'red' ? 'text-red-600' :
+                                  encumbranceStatus.color === 'orange' ? 'text-orange-600' :
+                                  encumbranceStatus.color === 'yellow' ? 'text-yellow-600' :
+                                  'text-green-600'
+                                }`}>
+                                  {currentCarryWeight} / {carryingCapacity} lbs
+                                </span>
+                              </div>
+                              <div className="h-2 bg-amber-200 rounded-full overflow-hidden">
+                                <div 
+                                  className={`h-full transition-all ${
+                                    encumbranceStatus.color === 'red' ? 'bg-red-500' :
+                                    encumbranceStatus.color === 'orange' ? 'bg-orange-500' :
+                                    encumbranceStatus.color === 'yellow' ? 'bg-yellow-500' :
+                                    'bg-green-500'
+                                  }`}
+                                  style={{ width: `${Math.min((currentCarryWeight / carryingCapacity) * 100, 100)}%` }}
+                                />
+                              </div>
+                            </div>
+                            
+                            {/* Encumbrance Status */}
+                            {encumbranceStatus.status !== 'normal' && (
+                              <div className={`text-xs p-2 rounded mb-2 ${
+                                encumbranceStatus.color === 'red' ? 'bg-red-100 text-red-700' :
+                                encumbranceStatus.color === 'orange' ? 'bg-orange-100 text-orange-700' :
+                                'bg-yellow-100 text-yellow-700'
+                              }`}>
+                                <div className="font-bold uppercase">{encumbranceStatus.status}</div>
+                                <div>{encumbranceStatus.effects}</div>
+                              </div>
+                            )}
+                            
                             <div className="text-sm space-y-1">
                               <div className="flex justify-between">
-                                <span className="text-amber-700">Carry:</span>
+                                <span className="text-amber-700">Max Carry:</span>
                                 <span className="font-medium text-amber-900">{carryingCapacity} lbs</span>
+                              </div>
+                              <div className="flex justify-between text-xs">
+                                <span className="text-amber-600">Encumbered at:</span>
+                                <span className="text-amber-700">{encumberedThreshold} lbs</span>
+                              </div>
+                              <div className="flex justify-between text-xs">
+                                <span className="text-amber-600">Heavily Encumbered at:</span>
+                                <span className="text-amber-700">{heavilyEncumberedThreshold} lbs</span>
                               </div>
                               <div className="flex justify-between">
                                 <span className="text-amber-700">Push/Drag/Lift:</span>
                                 <span className="font-medium text-amber-900">{pushDragLift} lbs</span>
                               </div>
                             </div>
-                            <div className="text-xs text-amber-600 mt-2">STR ({finalStr}) × 15 = {carryingCapacity} lbs</div>
                           </div>
                           
                           {/* Movement & Initiative */}
-                          <div className="bg-green-50 rounded-lg p-3 border border-green-300">
-                            <div className="font-bold text-green-800 mb-2 flex items-center gap-2">
-                              <Zap className="w-4 h-4" />
-                              Movement & Initiative
-                            </div>
-                            <div className="text-sm space-y-1">
-                              <div className="flex justify-between">
-                                <span className="text-green-700">Speed:</span>
-                                <span className="font-medium text-green-900">{speed} ft.</span>
+                          {(() => {
+                            // Calculate effective speed based on encumbrance
+                            let speedReduction = 0;
+                            if (encumbranceStatus.status === 'overloaded') speedReduction = speed; // Speed 0
+                            else if (encumbranceStatus.status === 'heavily encumbered') speedReduction = 20;
+                            else if (encumbranceStatus.status === 'encumbered') speedReduction = 10;
+                            const effectiveSpeed = Math.max(0, speed - speedReduction);
+                            
+                            return (
+                              <div className={`rounded-lg p-3 border ${
+                                speedReduction > 0 ? 'bg-yellow-50 border-yellow-300' : 'bg-green-50 border-green-300'
+                              }`}>
+                                <div className={`font-bold mb-2 flex items-center gap-2 ${
+                                  speedReduction > 0 ? 'text-yellow-800' : 'text-green-800'
+                                }`}>
+                                  <Zap className="w-4 h-4" />
+                                  Movement & Initiative
+                                </div>
+                                <div className="text-sm space-y-1">
+                                  <div className="flex justify-between">
+                                    <span className={speedReduction > 0 ? 'text-yellow-700' : 'text-green-700'}>Speed:</span>
+                                    <span className={`font-medium ${speedReduction > 0 ? 'text-yellow-900' : 'text-green-900'}`}>
+                                      {effectiveSpeed} ft.
+                                      {speedReduction > 0 && speed > 0 && (
+                                        <span className="text-red-500 text-xs ml-1">(-{speedReduction})</span>
+                                      )}
+                                    </span>
+                                  </div>
+                                  <div className="flex justify-between">
+                                    <span className={speedReduction > 0 ? 'text-yellow-700' : 'text-green-700'}>Initiative:</span>
+                                    <span className={`font-medium ${speedReduction > 0 ? 'text-yellow-900' : 'text-green-900'}`}>
+                                      {initiative >= 0 ? `+${initiative}` : initiative}
+                                    </span>
+                                  </div>
+                                </div>
+                                {speedReduction > 0 && (
+                                  <div className="text-xs text-yellow-600 mt-2">
+                                    Base speed {speed} ft. reduced by encumbrance
+                                  </div>
+                                )}
+                                {speedReduction === 0 && (
+                                  <div className="text-xs text-green-600 mt-2">
+                                    Initiative = DEX modifier ({dexMod >= 0 ? `+${dexMod}` : dexMod})
+                                  </div>
+                                )}
                               </div>
-                              <div className="flex justify-between">
-                                <span className="text-green-700">Initiative:</span>
-                                <span className="font-medium text-green-900">{initiative >= 0 ? `+${initiative}` : initiative}</span>
-                              </div>
-                            </div>
-                            <div className="text-xs text-green-600 mt-2">Initiative = DEX modifier ({dexMod >= 0 ? `+${dexMod}` : dexMod})</div>
-                          </div>
+                            );
+                          })()}
                         </div>
                       </CardContent>
                     </Card>
@@ -3226,9 +3389,14 @@ export default function CharacterCreator() {
                                     <p><span className="text-green-700 font-medium">Ability Scores:</span> {cleanMarkdown(draft.race.asi_desc)}</p>
                                   )}
                                   {draft.race.traits && (
-                                    <ScrollArea className="max-h-32 mt-2">
-                                      <p className="text-amber-700 text-xs">{cleanMarkdown(draft.race.traits)}</p>
-                                    </ScrollArea>
+                                    <details className="mt-2">
+                                      <summary className="text-purple-700 text-sm cursor-pointer hover:text-purple-900 font-medium">
+                                        View Racial Traits
+                                      </summary>
+                                      <div className="mt-2 p-2 bg-purple-100 rounded text-amber-700 text-sm whitespace-pre-wrap">
+                                        {cleanMarkdown(draft.race.traits)}
+                                      </div>
+                                    </details>
                                   )}
                                 </div>
                               </div>
@@ -3336,9 +3504,14 @@ export default function CharacterCreator() {
                                     <Badge className="bg-purple-200 text-purple-800 text-xs">{draft.subclassChoice}</Badge>
                                   )}
                                 </div>
-                                <ScrollArea className="max-h-32">
-                                  <p className="text-amber-700 text-sm">{cleanMarkdown(draft.selectedSubclass.desc)}</p>
-                                </ScrollArea>
+                                <details>
+                                  <summary className="text-purple-700 text-sm cursor-pointer hover:text-purple-900 font-medium">
+                                    View Subclass Features
+                                  </summary>
+                                  <div className="mt-2 p-2 bg-purple-100 rounded text-amber-700 text-sm whitespace-pre-wrap">
+                                    {cleanMarkdown(draft.selectedSubclass.desc)}
+                                  </div>
+                                </details>
                               </div>
                             )}
                             
@@ -3353,9 +3526,14 @@ export default function CharacterCreator() {
                                   <div className="space-y-1 text-sm text-amber-700">
                                     <p><span className="text-amber-900 font-medium">Feature:</span> {draft.background.feature}</p>
                                     {draft.background.feature_desc && (
-                                      <ScrollArea className="max-h-24">
-                                        <p className="text-amber-600 text-xs">{cleanMarkdown(draft.background.feature_desc)}</p>
-                                      </ScrollArea>
+                                      <details className="mt-1">
+                                        <summary className="text-amber-700 text-xs cursor-pointer hover:text-amber-900 font-medium">
+                                          View Feature Description
+                                        </summary>
+                                        <div className="mt-1 p-2 bg-amber-100 rounded text-amber-600 text-sm whitespace-pre-wrap">
+                                          {cleanMarkdown(draft.background.feature_desc)}
+                                        </div>
+                                      </details>
                                     )}
                                   </div>
                                 )}
@@ -3381,7 +3559,15 @@ export default function CharacterCreator() {
                             </div>
                             {draft.selectedWeapon ? (
                               <div className="bg-amber-100 rounded-lg p-2 border border-amber-300">
-                                <div className="font-medium text-amber-900">{draft.selectedWeapon}</div>
+                                <div className="flex justify-between">
+                                  <div className="font-medium text-amber-900">{draft.selectedWeapon}</div>
+                                  {(() => {
+                                    const weapon = [...SIMPLE_WEAPONS, ...MARTIAL_WEAPONS].find(w => w.name === draft.selectedWeapon);
+                                    return weapon && (
+                                      <span className="text-xs text-amber-600">{weapon.weight} lbs</span>
+                                    );
+                                  })()}
+                                </div>
                                 {(() => {
                                   const weapon = [...SIMPLE_WEAPONS, ...MARTIAL_WEAPONS].find(w => w.name === draft.selectedWeapon);
                                   const isFinesse = weapon?.properties?.includes('Finesse');
@@ -3404,8 +3590,21 @@ export default function CharacterCreator() {
                             </div>
                             {draft.selectedArmor ? (
                               <div className="bg-amber-100 rounded-lg p-2 border border-amber-300">
-                                <div className="font-medium text-amber-900">{draft.selectedArmor}</div>
-                                {draft.hasShield && <div className="text-xs text-amber-700">+ Shield (+2 AC)</div>}
+                                <div className="flex justify-between">
+                                  <div className="font-medium text-amber-900">{draft.selectedArmor}</div>
+                                  {(() => {
+                                    const armor = ARMOR_OPTIONS.find(a => a.name === draft.selectedArmor);
+                                    return armor && armor.weight > 0 && (
+                                      <span className="text-xs text-amber-600">{armor.weight} lbs</span>
+                                    );
+                                  })()}
+                                </div>
+                                {draft.hasShield && (
+                                  <div className="flex justify-between text-xs text-amber-700 mt-1">
+                                    <span>+ Shield (+2 AC)</span>
+                                    <span>{SHIELD_WEIGHT} lbs</span>
+                                  </div>
+                                )}
                               </div>
                             ) : <span className="text-amber-600 text-sm italic">None selected</span>}
                           </div>
@@ -3418,7 +3617,15 @@ export default function CharacterCreator() {
                             </div>
                             {draft.selectedGear ? (
                               <div className="bg-amber-100 rounded-lg p-2 border border-amber-300">
-                                <div className="font-medium text-amber-900">{draft.selectedGear}</div>
+                                <div className="flex justify-between">
+                                  <div className="font-medium text-amber-900">{draft.selectedGear}</div>
+                                  {(() => {
+                                    const gear = GEAR_PACKS.find(g => g.name === draft.selectedGear);
+                                    return gear && (
+                                      <span className="text-xs text-amber-600">{gear.weight} lbs</span>
+                                    );
+                                  })()}
+                                </div>
                               </div>
                             ) : <span className="text-amber-600 text-sm italic">None selected</span>}
                           </div>
@@ -3428,25 +3635,35 @@ export default function CharacterCreator() {
                         {draft.background?.equipment && (
                           <div className="mt-4 pt-3 border-t border-amber-300">
                             <div className="text-sm text-amber-800 font-bold mb-2">Background Equipment</div>
-                            <ScrollArea className="max-h-20">
-                              <p className="text-amber-700 text-sm">{cleanMarkdown(draft.background.equipment)}</p>
-                            </ScrollArea>
+                            <div className="text-amber-700 text-sm whitespace-pre-wrap">{cleanMarkdown(draft.background.equipment)}</div>
                           </div>
                         )}
                         
                         {/* Money */}
                         <div className="mt-4 pt-3 border-t border-amber-300">
-                          <div className="text-sm text-amber-800 font-bold mb-2">Money</div>
+                          <div className="flex justify-between items-center mb-2">
+                            <div className="text-sm text-amber-800 font-bold">Money</div>
+                            <div className="text-xs text-amber-600">
+                              {(() => {
+                                const coins = draft.coins || { cp: 0, sp: 0, ep: 0, gp: 15, pp: 0 };
+                                const totalCoins = coins.cp + coins.sp + coins.ep + coins.gp + coins.pp;
+                                const coinWeight = Math.round((totalCoins / COINS_PER_POUND) * 10) / 10;
+                                return `${totalCoins} coins = ${coinWeight} lbs`;
+                              })()}
+                            </div>
+                          </div>
                           <div className="grid grid-cols-5 gap-2 text-center">
                             {[
-                              { name: 'CP', value: 0 },
-                              { name: 'SP', value: 0 },
-                              { name: 'EP', value: 0 },
-                              { name: 'GP', value: 15 },
-                              { name: 'PP', value: 0 },
+                              { name: 'CP', key: 'cp' as const },
+                              { name: 'SP', key: 'sp' as const },
+                              { name: 'EP', key: 'ep' as const },
+                              { name: 'GP', key: 'gp' as const },
+                              { name: 'PP', key: 'pp' as const },
                             ].map((coin) => (
                               <div key={coin.name} className="bg-amber-100 rounded-lg p-2 border border-amber-300">
-                                <div className="text-lg font-bold text-amber-800">{coin.value}</div>
+                                <div className="text-lg font-bold text-amber-800">
+                                  {(draft.coins || { cp: 0, sp: 0, ep: 0, gp: 15, pp: 0 })[coin.key]}
+                                </div>
                                 <div className="text-xs text-amber-600">{coin.name}</div>
                               </div>
                             ))}
