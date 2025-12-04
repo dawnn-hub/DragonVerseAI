@@ -396,16 +396,27 @@ export async function getAllRacesDetailed(): Promise<RaceDetail[]> {
   
   try {
     while (nextUrl) {
+      console.log(`Fetching races from: ${nextUrl}`);
       const response = await fetch(nextUrl);
-      if (!response.ok) break;
+      if (!response.ok) {
+        console.log(`Failed to fetch: ${response.status}`);
+        break;
+      }
       
       const data = await response.json();
       if (data.results) {
         allRaces.push(...data.results);
+        console.log(`Added ${data.results.length} races, total: ${allRaces.length}`);
       }
-      nextUrl = data.next || null;
+      
+      // Handle next URL - ensure https and handle null
+      if (data.next) {
+        nextUrl = data.next.replace('http://', 'https://');
+      } else {
+        nextUrl = null;
+      }
     }
-    console.log(`Fetched ${allRaces.length} races from Open5e API`);
+    console.log(`Fetched ${allRaces.length} total races from Open5e API`);
     return allRaces;
   } catch (e) {
     console.error("Failed to fetch races:", e);
