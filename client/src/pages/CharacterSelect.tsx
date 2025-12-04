@@ -25,7 +25,8 @@ import {
   Wand2,
   BookOpen,
   ImagePlus,
-  Pencil
+  Pencil,
+  Swords
 } from "lucide-react";
 import {
   AlertDialog,
@@ -95,18 +96,22 @@ function CharacterCard({
   character, 
   onDelete, 
   onSelect,
+  onSoloPlay,
   onEdit,
   onGeneratePortrait,
   isDeleting,
-  isGeneratingPortrait
+  isGeneratingPortrait,
+  isStartingSolo
 }: { 
   character: Character; 
   onDelete: () => void;
   onSelect: () => void;
+  onSoloPlay: () => void;
   onEdit: () => void;
   onGeneratePortrait: () => void;
   isDeleting: boolean;
   isGeneratingPortrait: boolean;
+  isStartingSolo: boolean;
 }) {
   const classKey = character.class.toLowerCase();
   const classColor = CLASS_COLORS[classKey] || "from-gray-500 to-gray-700";
@@ -228,12 +233,25 @@ function CharacterCard({
             {/* Action Buttons */}
             <div className="flex gap-2">
               <Button 
+                onClick={onSoloPlay}
+                disabled={isStartingSolo}
+                className="flex-1 gap-2 bg-gradient-to-r from-purple-500 to-purple-600 hover:from-purple-600 hover:to-purple-700 text-white shadow-md"
+                data-testid={`button-solo-${character.id}`}
+              >
+                {isStartingSolo ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Swords className="w-4 h-4" />
+                )}
+                Solo Play
+              </Button>
+              <Button 
                 onClick={onSelect}
                 className="flex-1 gap-2 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white shadow-md"
                 data-testid={`button-select-${character.id}`}
               >
                 <Play className="w-4 h-4" />
-                Play
+                Multiplayer
               </Button>
               <Button 
                 variant="outline"
@@ -242,7 +260,6 @@ function CharacterCard({
                 data-testid={`button-edit-${character.id}`}
               >
                 <Pencil className="w-4 h-4" />
-                Edit
               </Button>
               <Button 
                 variant="outline" 
@@ -266,12 +283,26 @@ function CharacterCard({
   );
 }
 
+async function createSoloSession(characterId: string): Promise<{ session: any; map: any; character: any }> {
+  const res = await fetch("/api/solo-sessions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ characterId }),
+  });
+  if (!res.ok) {
+    const err = await res.json();
+    throw new Error(err.error || "Failed to create solo session");
+  }
+  return res.json();
+}
+
 export default function CharacterSelect() {
   const [, setLocation] = useLocation();
   const { toast } = useToast();
   const { isAuthenticated, isLoading: authLoading } = useAuth();
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [generatingPortraitId, setGeneratingPortraitId] = useState<string | null>(null);
+  const [startingSoloId, setStartingSoloId] = useState<string | null>(null);
 
   const { data: characters = [], isLoading, error } = useQuery({
     queryKey: ['characters'],
@@ -323,6 +354,22 @@ export default function CharacterSelect() {
     },
   });
 
+  const soloMutation = useMutation({
+    mutationFn: createSoloSession,
+    onSuccess: (data) => {
+      sessionStorage.setItem('soloSession', JSON.stringify(data));
+      setLocation(`/solo/${data.session.id}`);
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Failed to Start",
+        description: error.message || "Could not create solo session. Please try again.",
+        variant: "destructive",
+      });
+      setStartingSoloId(null);
+    },
+  });
+
   const handleDelete = (id: string) => {
     setDeleteId(id);
   };
@@ -341,6 +388,11 @@ export default function CharacterSelect() {
   const handleSelect = (character: Character) => {
     sessionStorage.setItem('selectedCharacter', JSON.stringify(character));
     setLocation('/game');
+  };
+
+  const handleSoloPlay = (character: Character) => {
+    setStartingSoloId(character.id);
+    soloMutation.mutate(character.id);
   };
 
   const handleEdit = (character: Character) => {
@@ -462,10 +514,12 @@ export default function CharacterSelect() {
                 character={character}
                 onDelete={() => handleDelete(character.id)}
                 onSelect={() => handleSelect(character)}
+                onSoloPlay={() => handleSoloPlay(character)}
                 onEdit={() => handleEdit(character)}
                 onGeneratePortrait={() => handleGeneratePortrait(character.id)}
                 isDeleting={deleteMutation.isPending && deleteId === character.id}
                 isGeneratingPortrait={portraitMutation.isPending && generatingPortraitId === character.id}
+                isStartingSolo={soloMutation.isPending && startingSoloId === character.id}
               />
             ))}
             

@@ -1,7 +1,7 @@
 import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Scroll, Sword, Users, Crown, Sparkles, Zap, LogIn, LogOut, User, Shield } from "lucide-react";
+import { Scroll, Sword, Users, Crown, Sparkles, Zap, LogIn, LogOut, User, Shield, Swords } from "lucide-react";
 import mapBg from "@assets/generated_images/a_top-down_fantasy_world_map_on_old_parchment..png";
 import { useAuth } from "@/hooks/useAuth";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -164,69 +164,93 @@ export default function Home() {
         </div>
 
         {/* Cards Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-8 w-full animate-in fade-in slide-in-from-bottom-8 duration-1000" style={{ animationDelay: '200ms' }}>
-          {/* Host Game */}
-          <Link href="/game">
-            <div className="group cursor-pointer">
-              <Card className="parchment h-72 flex flex-col items-center justify-center p-8 card-hover relative overflow-hidden">
-                {/* Shimmer Effect */}
-                <div className="absolute inset-0 shimmer opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
-                
-                <div className="relative z-10 flex flex-col items-center">
-                  <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-primary/20 to-primary/5 flex items-center justify-center mb-6 group-hover:scale-110 transition-transform duration-300 border border-primary/30 glow-gold-sm">
-                    <Crown className="w-10 h-10 text-primary" />
-                  </div>
-                  <h2 className="text-2xl font-serif font-bold mb-3 text-primary-foreground group-hover:text-primary transition-colors">
-                    Host Campaign
-                  </h2>
-                  <p className="text-center text-sm text-muted-foreground leading-relaxed">
-                    Lead adventurers as the Dungeon Master, with an AI assistant at your side.
-                  </p>
-                </div>
-              </Card>
-            </div>
-          </Link>
-
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 w-full animate-in fade-in slide-in-from-bottom-8 duration-1000" style={{ animationDelay: '200ms' }}>
           {/* Character Creator - Featured */}
           <Link href="/create-character">
-            <div className="group cursor-pointer md:-mt-4">
-              <Card className="parchment h-80 flex flex-col items-center justify-center p-8 card-hover relative overflow-hidden animate-pulse-glow">
-                <div className="absolute -top-1 left-1/2 -translate-x-1/2 px-4 py-1 bg-primary text-primary-foreground text-xs font-bold rounded-b-lg uppercase tracking-wider">
+            <div className="group cursor-pointer">
+              <Card className="parchment h-72 flex flex-col items-center justify-center p-6 card-hover relative overflow-hidden animate-pulse-glow">
+                <div className="absolute -top-1 left-1/2 -translate-x-1/2 px-3 py-1 bg-primary text-primary-foreground text-xs font-bold rounded-b-lg uppercase tracking-wider">
                   Start Here
                 </div>
                 
                 <div className="absolute inset-0 shimmer opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
                 
                 <div className="relative z-10 flex flex-col items-center">
-                  <div className="w-24 h-24 rounded-2xl bg-gradient-to-br from-primary/30 to-primary/10 flex items-center justify-center mb-6 group-hover:scale-110 transition-transform duration-300 border-2 border-primary/40 glow-gold">
-                    <Scroll className="w-12 h-12 text-primary" />
+                  <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-primary/30 to-primary/10 flex items-center justify-center mb-5 group-hover:scale-110 transition-transform duration-300 border-2 border-primary/40 glow-gold">
+                    <Scroll className="w-10 h-10 text-primary" />
                   </div>
-                  <h2 className="text-3xl font-serif font-bold mb-3 text-primary-foreground group-hover:text-primary transition-colors">
+                  <h2 className="text-2xl font-serif font-bold mb-2 text-primary-foreground group-hover:text-primary transition-colors">
                     Create Character
                   </h2>
                   <p className="text-center text-sm text-muted-foreground leading-relaxed">
-                    Forge your legend with official D&D 5e races, classes, and backgrounds.
+                    Forge your legend with D&D 5e races and classes.
                   </p>
                 </div>
               </Card>
             </div>
           </Link>
 
-          {/* Join Game */}
-          <Link href="/game">
+          {/* Solo Play - NEW */}
+          <Link href="/characters">
             <div className="group cursor-pointer">
-              <Card className="parchment h-72 flex flex-col items-center justify-center p-8 card-hover relative overflow-hidden">
+              <Card className="parchment h-72 flex flex-col items-center justify-center p-6 card-hover relative overflow-hidden border-2 border-accent/30">
+                <div className="absolute -top-1 left-1/2 -translate-x-1/2 px-3 py-1 bg-accent text-accent-foreground text-xs font-bold rounded-b-lg uppercase tracking-wider">
+                  New
+                </div>
+                
                 <div className="absolute inset-0 shimmer opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
                 
                 <div className="relative z-10 flex flex-col items-center">
-                  <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-accent/20 to-accent/5 flex items-center justify-center mb-6 group-hover:scale-110 transition-transform duration-300 border border-accent/30">
-                    <Users className="w-10 h-10 text-accent" />
+                  <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-accent/30 to-accent/10 flex items-center justify-center mb-5 group-hover:scale-110 transition-transform duration-300 border-2 border-accent/40">
+                    <Swords className="w-10 h-10 text-accent" />
                   </div>
-                  <h2 className="text-2xl font-serif font-bold mb-3 text-primary-foreground group-hover:text-accent transition-colors">
+                  <h2 className="text-2xl font-serif font-bold mb-2 text-primary-foreground group-hover:text-accent transition-colors">
+                    Solo Play
+                  </h2>
+                  <p className="text-center text-sm text-muted-foreground leading-relaxed">
+                    AI-generated campaigns with tactical combat.
+                  </p>
+                </div>
+              </Card>
+            </div>
+          </Link>
+
+          {/* Host Campaign */}
+          <Link href="/game">
+            <div className="group cursor-pointer">
+              <Card className="parchment h-72 flex flex-col items-center justify-center p-6 card-hover relative overflow-hidden">
+                <div className="absolute inset-0 shimmer opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
+                
+                <div className="relative z-10 flex flex-col items-center">
+                  <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-primary/20 to-primary/5 flex items-center justify-center mb-5 group-hover:scale-110 transition-transform duration-300 border border-primary/30 glow-gold-sm">
+                    <Crown className="w-10 h-10 text-primary" />
+                  </div>
+                  <h2 className="text-2xl font-serif font-bold mb-2 text-primary-foreground group-hover:text-primary transition-colors">
+                    Host Campaign
+                  </h2>
+                  <p className="text-center text-sm text-muted-foreground leading-relaxed">
+                    Lead as Dungeon Master with AI assistance.
+                  </p>
+                </div>
+              </Card>
+            </div>
+          </Link>
+
+          {/* Join Party */}
+          <Link href="/game">
+            <div className="group cursor-pointer">
+              <Card className="parchment h-72 flex flex-col items-center justify-center p-6 card-hover relative overflow-hidden">
+                <div className="absolute inset-0 shimmer opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
+                
+                <div className="relative z-10 flex flex-col items-center">
+                  <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-muted/40 to-muted/20 flex items-center justify-center mb-5 group-hover:scale-110 transition-transform duration-300 border border-muted/30">
+                    <Users className="w-10 h-10 text-muted-foreground" />
+                  </div>
+                  <h2 className="text-2xl font-serif font-bold mb-2 text-primary-foreground group-hover:text-muted-foreground transition-colors">
                     Join Party
                   </h2>
                   <p className="text-center text-sm text-muted-foreground leading-relaxed">
-                    Connect to a local session and join your friends on an epic quest.
+                    Connect and join friends on epic quests.
                   </p>
                 </div>
               </Card>
