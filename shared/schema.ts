@@ -311,6 +311,32 @@ export interface CombatState {
   round: number;
   currentTurnId: string; // ID of current combatant
   combatLog: string[]; // Recent combat messages
+  classResources?: ClassResources; // Track class-specific resources
+}
+
+// PHB Class Resource Tracking
+export interface ClassResources {
+  // Barbarian
+  rageUses?: { current: number; max: number };
+  // Bard
+  bardicInspiration?: { current: number; max: number };
+  // Cleric/Paladin
+  channelDivinity?: { current: number; max: number };
+  layOnHandsPool?: number;
+  // Druid
+  wildShapeUses?: { current: number; max: number };
+  // Fighter
+  actionSurge?: { current: number; max: number };
+  secondWind?: { current: number; max: number };
+  // Monk
+  kiPoints?: { current: number; max: number };
+  // Paladin
+  divineSmite?: boolean; // Just tracks if available (uses spell slots)
+  // Sorcerer
+  sorceryPoints?: { current: number; max: number };
+  // Warlock (Pact Magic handled separately)
+  // Wizard
+  arcaneRecovery?: { usedThisDay: boolean };
 }
 
 export interface InitiativeEntry {

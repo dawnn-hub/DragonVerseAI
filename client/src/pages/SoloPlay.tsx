@@ -9,7 +9,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
 import { queryClient } from "@/lib/queryClient";
-import type { Character, SoloSession, SoloMap, HexCell, DiceRoll, MonsterInstance, InitiativeEntry, CombatState, CombatantTurnState } from "@shared/schema";
+import type { Character, SoloSession, SoloMap, HexCell, DiceRoll, MonsterInstance, InitiativeEntry, CombatState, CombatantTurnState, ClassResources } from "@shared/schema";
 import { 
   ArrowLeft, 
   Heart, 
@@ -29,7 +29,11 @@ import {
   CrosshairIcon,
   Flag,
   Trophy,
-  XCircle
+  XCircle,
+  BookOpen,
+  Star,
+  Wand2,
+  Users
 } from "lucide-react";
 
 interface SoloSessionData {
@@ -1194,34 +1198,95 @@ function CombatActionBar({
 }) {
   const [showSpells, setShowSpells] = useState(false);
   const [showAbilities, setShowAbilities] = useState(false);
+  const [showActions, setShowActions] = useState(false);
+  const [activeTab, setActiveTab] = useState<'class' | 'racial' | 'standard'>('class');
+  const [bonusActionSpellCast, setBonusActionSpellCast] = useState(false);
+  
+  // Reset bonusActionSpellCast when a new turn starts (when actionUsed resets to false)
+  useEffect(() => {
+    if (turnState && !turnState.actionUsed && !turnState.bonusActionUsed) {
+      setBonusActionSpellCast(false);
+    }
+  }, [turnState?.actionUsed, turnState?.bonusActionUsed]);
   
   const canAct = turnState && !turnState.actionUsed;
   const canBonusAction = turnState && !turnState.bonusActionUsed;
+  const canReaction = turnState && !turnState.reactionUsed;
   const canAttack = canAct && selectedMonster;
   
+  // Build the complete combat action catalog
+  const actionCatalog = buildCombatActionCatalog(character);
   const classLower = character.class?.toLowerCase() || '';
-  const spells = (character.spells as any) || {};
-  const features = (character.features as any[]) || [];
+  const spellsData = (character.spells as any) || {};
   
   const isCaster = ['wizard', 'sorcerer', 'cleric', 'druid', 'bard', 'warlock', 'paladin', 'ranger'].includes(classLower);
-  const cantrips = spells.cantrips || [];
-  const preparedSpells = spells.prepared || [];
-  const spellSlots = spells.slots || {};
   
-  const classAbilities = getCombatClassAbilities(classLower, character.level);
+  // Get spells from character data - handle both rich objects and simple strings
+  const rawCantrips = spellsData.cantripsKnown || spellsData.cantrips || [];
+  const rawKnownSpells = spellsData.known || [];
+  const preparedSpellIds = spellsData.prepared || [];
+  const spellSlotsMax = spellsData.slotsMax || {};
+  const spellSlotsUsed = spellsData.slotsUsed || {};
+  
+  // Normalize cantrips to objects
+  const cantripsKnown = rawCantrips.map((c: any) => 
+    typeof c === 'string' ? { id: c, name: c, level: 0, description: 'Cantrip', castingTime: '1 action' } : c
+  );
+  
+  // Normalize known spells to objects
+  const knownSpells = rawKnownSpells.map((s: any) =>
+    typeof s === 'string' ? { id: s, name: s, level: 1, description: 'Spell', castingTime: '1 action' } : s
+  );
+  
+  // Calculate available spell slots
+  const spellSlots: Record<string, { current: number; max: number }> = {};
+  Object.keys(spellSlotsMax).forEach(level => {
+    spellSlots[level] = {
+      max: spellSlotsMax[level] || 0,
+      current: Math.max(0, (spellSlotsMax[level] || 0) - (spellSlotsUsed[level] || 0))
+    };
+  });
+  
+  // Filter prepared spells - also normalize prepared IDs if they're strings
+  const preparedSpells = knownSpells.filter((s: any) => 
+    preparedSpellIds.includes(s.id) || preparedSpellIds.includes(s.name) ||
+    // If prepared is empty but known is populated, show all known spells (for sorcerer/bard)
+    (preparedSpellIds.length === 0 && knownSpells.length > 0)
+  );
+  
+  // PHB Bonus Action Spellcasting Rule: If you cast a bonus action spell,
+  // you can only cast cantrips with your action that turn
+  const handleSpellCast = (spell: any) => {
+    const isBonusAction = spell.castingTime?.toLowerCase().includes('bonus');
+    if (isBonusAction) {
+      setBonusActionSpellCast(true);
+    }
+    onCastSpell(typeof spell === 'string' ? spell : spell.name);
+    setShowSpells(false);
+  };
   
   return (
     <>
       <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40">
         <div className="flex flex-col items-center gap-2">
+          {/* Class Resources Display */}
+          <ClassResourceDisplay 
+            classLower={classLower}
+            resources={initializeClassResources(classLower, character.level, Math.floor((character.cha - 10) / 2))}
+            level={character.level}
+          />
+          
+          {/* Action Economy Status Bar */}
           <div className="flex items-center gap-2 px-3 py-1.5 bg-gray-900/90 rounded-lg border border-gray-700 text-xs">
             <span className={`px-2 py-0.5 rounded ${canAct ? 'bg-green-600' : 'bg-gray-600'}`}>Action</span>
             <span className={`px-2 py-0.5 rounded ${canBonusAction ? 'bg-blue-600' : 'bg-gray-600'}`}>Bonus</span>
-            <span className={`px-2 py-0.5 rounded ${!turnState?.reactionUsed ? 'bg-purple-600' : 'bg-gray-600'}`}>Reaction</span>
+            <span className={`px-2 py-0.5 rounded ${canReaction ? 'bg-purple-600' : 'bg-gray-600'}`}>Reaction</span>
             <span className="px-2 py-0.5 rounded bg-amber-700">{turnState?.movementRemaining || 0} ft</span>
           </div>
           
+          {/* Main Action Bar */}
           <div className="flex items-center gap-2 p-3 bg-gradient-to-b from-gray-800 to-gray-900 rounded-xl border-2 border-red-600/50 shadow-2xl">
+            {/* Attacks */}
             <button
               onClick={() => onAttack(false)}
               disabled={isPending || !canAttack}
@@ -1231,7 +1296,7 @@ function CombatActionBar({
                 bg-red-900/80 border-red-500
                 ${(!canAttack || isPending) ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
               `}
-              title="Melee Attack"
+              title="Melee Attack (uses Action)"
               data-testid="combat-action-melee"
             >
               <Swords className="w-5 h-5 text-red-300" />
@@ -1247,7 +1312,7 @@ function CombatActionBar({
                 bg-orange-900/80 border-orange-500
                 ${(!canAttack || isPending) ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
               `}
-              title="Ranged Attack"
+              title="Ranged Attack (uses Action)"
               data-testid="combat-action-ranged"
             >
               <CrosshairIcon className="w-5 h-5 text-orange-300" />
@@ -1256,9 +1321,10 @@ function CombatActionBar({
             
             <div className="w-px h-12 bg-gray-600 mx-1" />
             
+            {/* Spells (if caster) */}
             {isCaster && (
               <button
-                onClick={() => setShowSpells(!showSpells)}
+                onClick={() => { setShowSpells(!showSpells); setShowAbilities(false); setShowActions(false); }}
                 disabled={isPending}
                 className={`
                   w-14 h-14 rounded-lg border-2 flex flex-col items-center justify-center
@@ -1275,27 +1341,45 @@ function CombatActionBar({
               </button>
             )}
             
-            {classAbilities.length > 0 && (
-              <button
-                onClick={() => setShowAbilities(!showAbilities)}
-                disabled={isPending}
-                className={`
-                  w-14 h-14 rounded-lg border-2 flex flex-col items-center justify-center
-                  transition-all duration-200 hover:scale-110 hover:brightness-125
-                  bg-cyan-900/80 border-cyan-500
-                  ${showAbilities ? 'ring-2 ring-cyan-400' : ''}
-                  ${isPending ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
-                `}
-                title="Class Abilities"
-                data-testid="combat-action-abilities"
-              >
-                <Zap className="w-5 h-5 text-cyan-300" />
-                <span className="text-[10px] text-white/80 mt-0.5">Abilities</span>
-              </button>
-            )}
+            {/* Class/Racial Abilities */}
+            <button
+              onClick={() => { setShowAbilities(!showAbilities); setShowSpells(false); setShowActions(false); }}
+              disabled={isPending}
+              className={`
+                w-14 h-14 rounded-lg border-2 flex flex-col items-center justify-center
+                transition-all duration-200 hover:scale-110 hover:brightness-125
+                bg-cyan-900/80 border-cyan-500
+                ${showAbilities ? 'ring-2 ring-cyan-400' : ''}
+                ${isPending ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
+              `}
+              title="Class & Racial Abilities"
+              data-testid="combat-action-abilities"
+            >
+              <Zap className="w-5 h-5 text-cyan-300" />
+              <span className="text-[10px] text-white/80 mt-0.5">Abilities</span>
+            </button>
+            
+            {/* Standard Actions Menu */}
+            <button
+              onClick={() => { setShowActions(!showActions); setShowSpells(false); setShowAbilities(false); }}
+              disabled={isPending}
+              className={`
+                w-14 h-14 rounded-lg border-2 flex flex-col items-center justify-center
+                transition-all duration-200 hover:scale-110 hover:brightness-125
+                bg-indigo-900/80 border-indigo-500
+                ${showActions ? 'ring-2 ring-indigo-400' : ''}
+                ${isPending ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
+              `}
+              title="Standard Actions (Dash, Dodge, Hide, Help, etc.)"
+              data-testid="combat-action-standard"
+            >
+              <BookOpen className="w-5 h-5 text-indigo-300" />
+              <span className="text-[10px] text-white/80 mt-0.5">Actions</span>
+            </button>
             
             <div className="w-px h-12 bg-gray-600 mx-1" />
             
+            {/* Quick Actions */}
             <button
               onClick={onDash}
               disabled={isPending || !canAct}
@@ -1305,7 +1389,7 @@ function CombatActionBar({
                 bg-blue-900/80 border-blue-500
                 ${(!canAct || isPending) ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
               `}
-              title="Dash - Double your movement"
+              title="Dash - Double your movement (uses Action)"
               data-testid="combat-action-dash"
             >
               <Move className="w-5 h-5 text-blue-300" />
@@ -1321,7 +1405,7 @@ function CombatActionBar({
                 bg-teal-900/80 border-teal-500
                 ${(!canAct || isPending) ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
               `}
-              title="Dodge - Attacks against you have disadvantage"
+              title="Dodge - Attacks against you have disadvantage (uses Action)"
               data-testid="combat-action-dodge"
             >
               <Shield className="w-5 h-5 text-teal-300" />
@@ -1337,7 +1421,7 @@ function CombatActionBar({
                 bg-slate-700/80 border-slate-500
                 ${(!canAct || isPending) ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
               `}
-              title="Disengage - Move without provoking opportunity attacks"
+              title="Disengage - Move without provoking opportunity attacks (uses Action)"
               data-testid="combat-action-disengage"
             >
               <Footprints className="w-5 h-5 text-slate-300" />
@@ -1355,7 +1439,7 @@ function CombatActionBar({
                 bg-yellow-900/80 border-yellow-500
                 ${(isPending || turnState?.actionUsed) ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
               `}
-              title="Attempt to Flee"
+              title="Attempt to Flee Combat"
               data-testid="combat-action-flee"
             >
               <Flag className="w-5 h-5 text-yellow-300" />
@@ -1383,31 +1467,54 @@ function CombatActionBar({
         </div>
       </div>
       
+      {/* Comprehensive Spell Panel */}
       {showSpells && (
-        <SpellPanel
-          cantrips={cantrips}
-          spells={preparedSpells}
+        <ComprehensiveSpellPanel
+          cantrips={cantripsKnown}
+          preparedSpells={preparedSpells}
+          allKnownSpells={knownSpells}
           spellSlots={spellSlots}
           canAct={canAct ?? false}
-          onCast={(spell) => {
-            onCastSpell(spell);
-            setShowSpells(false);
-          }}
+          canBonusAction={canBonusAction ?? false}
+          bonusActionSpellCast={bonusActionSpellCast}
+          onCast={handleSpellCast}
           onClose={() => setShowSpells(false)}
           isPending={isPending}
+          classLower={classLower}
         />
       )}
       
+      {/* Comprehensive Abilities Panel */}
       {showAbilities && (
-        <AbilityPanel
-          abilities={classAbilities}
+        <ComprehensiveAbilityPanel
+          classFeatures={actionCatalog.classFeatures}
+          racialAbilities={actionCatalog.racialAbilities}
+          reactions={actionCatalog.reactions}
           canAct={canAct ?? false}
           canBonusAction={canBonusAction ?? false}
+          canReaction={canReaction ?? false}
           onUse={(ability) => {
-            onUseAbility(ability);
+            onUseAbility(ability.name);
             setShowAbilities(false);
           }}
           onClose={() => setShowAbilities(false)}
+          isPending={isPending}
+          activeTab={activeTab}
+          setActiveTab={setActiveTab}
+          character={character}
+        />
+      )}
+      
+      {/* Standard Actions Panel */}
+      {showActions && (
+        <StandardActionsPanel
+          actions={actionCatalog.standardActions}
+          canAct={canAct ?? false}
+          onUse={(action) => {
+            onUseAbility(action.name);
+            setShowActions(false);
+          }}
+          onClose={() => setShowActions(false)}
           isPending={isPending}
         />
       )}
@@ -1415,6 +1522,411 @@ function CombatActionBar({
   );
 }
 
+// Comprehensive D&D 5e Combat Action System
+interface CombatAction {
+  id: string;
+  name: string;
+  icon: string;
+  actionType: 'action' | 'bonus_action' | 'reaction' | 'free' | 'movement';
+  category: 'attack' | 'spell' | 'class_feature' | 'racial' | 'standard' | 'item';
+  description: string;
+  damage?: string;
+  damageType?: string;
+  range?: string;
+  usesMax?: number;
+  usesRemaining?: number;
+  rechargeOn?: 'short' | 'long' | 'dawn';
+  requiresConcentration?: boolean;
+  spellLevel?: number;
+  resourceCost?: { type: string; amount: number };
+  enabled?: boolean;
+}
+
+// PHB Standard Actions available to ALL characters
+function getStandardCombatActions(): CombatAction[] {
+  return [
+    { id: 'attack', name: 'Attack', icon: '⚔️', actionType: 'action', category: 'attack', description: 'Make a weapon attack against a target within range' },
+    { id: 'dash', name: 'Dash', icon: '🏃', actionType: 'action', category: 'standard', description: 'Double your movement speed this turn' },
+    { id: 'disengage', name: 'Disengage', icon: '🔙', actionType: 'action', category: 'standard', description: 'Your movement doesn\'t provoke opportunity attacks' },
+    { id: 'dodge', name: 'Dodge', icon: '🛡️', actionType: 'action', category: 'standard', description: 'Attacks against you have disadvantage, Dex saves have advantage' },
+    { id: 'help', name: 'Help', icon: '🤝', actionType: 'action', category: 'standard', description: 'Give an ally advantage on their next attack or ability check' },
+    { id: 'hide', name: 'Hide', icon: '👁️', actionType: 'action', category: 'standard', description: 'Make a Stealth check to become hidden' },
+    { id: 'ready', name: 'Ready', icon: '⏳', actionType: 'action', category: 'standard', description: 'Prepare an action to trigger on a condition' },
+    { id: 'search', name: 'Search', icon: '🔍', actionType: 'action', category: 'standard', description: 'Make a Perception or Investigation check' },
+    { id: 'use-object', name: 'Use Object', icon: '📦', actionType: 'action', category: 'item', description: 'Interact with an object that requires an action' },
+  ];
+}
+
+// Comprehensive PHB Class Features by class and level
+function getClassFeatures(classLower: string, level: number): CombatAction[] {
+  const features: CombatAction[] = [];
+  
+  switch (classLower) {
+    case 'barbarian':
+      features.push({ id: 'rage', name: 'Rage', icon: '😤', actionType: 'bonus_action', category: 'class_feature', 
+        description: 'Advantage on STR checks/saves, +2 melee damage, resistance to physical damage', 
+        usesMax: Math.min(2 + Math.floor((level - 1) / 4), 6), rechargeOn: 'long' });
+      if (level >= 2) features.push({ id: 'reckless-attack', name: 'Reckless Attack', icon: '💥', actionType: 'free', category: 'class_feature', 
+        description: 'Advantage on melee STR attacks this turn, enemies have advantage on attacks against you' });
+      if (level >= 2) features.push({ id: 'danger-sense', name: 'Danger Sense', icon: '⚡', actionType: 'reaction', category: 'class_feature', 
+        description: 'Advantage on DEX saves against effects you can see' });
+      if (level >= 5) features.push({ id: 'extra-attack', name: 'Extra Attack', icon: '⚔️', actionType: 'free', category: 'class_feature', 
+        description: 'Attack twice when you take the Attack action' });
+      if (level >= 5) features.push({ id: 'fast-movement', name: 'Fast Movement', icon: '🏃', actionType: 'free', category: 'class_feature', 
+        description: '+10 ft speed while not wearing heavy armor' });
+      break;
+
+    case 'bard':
+      features.push({ id: 'bardic-inspiration', name: 'Bardic Inspiration', icon: '🎵', actionType: 'bonus_action', category: 'class_feature', 
+        description: `Give ally 1d${level >= 15 ? 12 : level >= 10 ? 10 : level >= 5 ? 8 : 6} to add to one roll`, 
+        usesMax: Math.max(1, Math.floor((level >= 1 ? (level < 5 ? level : 5) : 0) + (level >= 5 ? 1 : 0))), rechargeOn: level >= 5 ? 'short' : 'long' });
+      if (level >= 2) features.push({ id: 'song-of-rest', name: 'Song of Rest', icon: '🎶', actionType: 'free', category: 'class_feature', 
+        description: `Allies regain extra 1d${level >= 17 ? 12 : level >= 13 ? 10 : level >= 9 ? 8 : 6} HP on short rest` });
+      if (level >= 6) features.push({ id: 'countercharm', name: 'Countercharm', icon: '🎼', actionType: 'action', category: 'class_feature', 
+        description: 'Allies within 30ft have advantage on saves vs charmed/frightened' });
+      break;
+
+    case 'cleric':
+      features.push({ id: 'channel-divinity', name: 'Channel Divinity', icon: '✨', actionType: 'action', category: 'class_feature', 
+        description: 'Channel divine energy for Turn Undead or domain feature', 
+        usesMax: level >= 18 ? 3 : level >= 6 ? 2 : 1, rechargeOn: 'short' });
+      if (level >= 2) features.push({ id: 'turn-undead', name: 'Turn Undead', icon: '☀️', actionType: 'action', category: 'class_feature', 
+        description: 'Undead within 30ft must flee for 1 minute (WIS save)', resourceCost: { type: 'channel_divinity', amount: 1 } });
+      if (level >= 5) features.push({ id: 'destroy-undead', name: 'Destroy Undead', icon: '💀', actionType: 'free', category: 'class_feature', 
+        description: `Destroy undead of CR ${level >= 17 ? 4 : level >= 14 ? 3 : level >= 11 ? 2 : level >= 8 ? 1 : 0.5} or lower when turned` });
+      if (level >= 10) features.push({ id: 'divine-intervention', name: 'Divine Intervention', icon: '🙏', actionType: 'action', category: 'class_feature', 
+        description: 'Call on your deity for aid (d% ≤ level to succeed)', usesMax: 1, rechargeOn: 'long' });
+      break;
+
+    case 'druid':
+      if (level >= 2) features.push({ id: 'wild-shape', name: 'Wild Shape', icon: '🐻', actionType: level >= 20 ? 'bonus_action' : 'action', category: 'class_feature', 
+        description: `Transform into a beast (CR ${level >= 8 ? 1 : level >= 4 ? 0.5 : 0.25}, ${level >= 8 ? 'fly/swim' : level >= 4 ? 'swim' : 'no fly/swim'})`, 
+        usesMax: 2, rechargeOn: 'short' });
+      break;
+
+    case 'fighter':
+      features.push({ id: 'second-wind', name: 'Second Wind', icon: '💨', actionType: 'bonus_action', category: 'class_feature', 
+        description: `Regain 1d10 + ${level} HP`, usesMax: 1, rechargeOn: 'short' });
+      if (level >= 2) features.push({ id: 'action-surge', name: 'Action Surge', icon: '⚡', actionType: 'free', category: 'class_feature', 
+        description: 'Take one additional action this turn', usesMax: level >= 17 ? 2 : 1, rechargeOn: 'short' });
+      if (level >= 5) features.push({ id: 'extra-attack', name: 'Extra Attack', icon: '⚔️', actionType: 'free', category: 'class_feature', 
+        description: `Attack ${level >= 20 ? 4 : level >= 11 ? 3 : 2} times when you take the Attack action` });
+      if (level >= 9) features.push({ id: 'indomitable', name: 'Indomitable', icon: '💪', actionType: 'free', category: 'class_feature', 
+        description: 'Reroll a failed saving throw', usesMax: level >= 17 ? 3 : level >= 13 ? 2 : 1, rechargeOn: 'long' });
+      break;
+
+    case 'monk':
+      features.push({ id: 'martial-arts', name: 'Martial Arts', icon: '🥋', actionType: 'bonus_action', category: 'class_feature', 
+        description: `Make an unarmed strike (1d${level >= 17 ? 10 : level >= 11 ? 8 : level >= 5 ? 6 : 4})` });
+      if (level >= 2) {
+        const kiPoints = level;
+        features.push({ id: 'flurry-of-blows', name: 'Flurry of Blows', icon: '👊', actionType: 'bonus_action', category: 'class_feature', 
+          description: 'After Attack action, make 2 unarmed strikes', resourceCost: { type: 'ki', amount: 1 } });
+        features.push({ id: 'patient-defense', name: 'Patient Defense', icon: '🛡️', actionType: 'bonus_action', category: 'class_feature', 
+          description: 'Take the Dodge action', resourceCost: { type: 'ki', amount: 1 } });
+        features.push({ id: 'step-of-the-wind', name: 'Step of the Wind', icon: '💨', actionType: 'bonus_action', category: 'class_feature', 
+          description: 'Take Dash or Disengage action, jump distance doubled', resourceCost: { type: 'ki', amount: 1 } });
+      }
+      if (level >= 3) features.push({ id: 'deflect-missiles', name: 'Deflect Missiles', icon: '🏹', actionType: 'reaction', category: 'class_feature', 
+        description: `Reduce ranged damage by 1d10 + ${level} + DEX mod` });
+      if (level >= 4) features.push({ id: 'slow-fall', name: 'Slow Fall', icon: '🪶', actionType: 'reaction', category: 'class_feature', 
+        description: `Reduce falling damage by ${level * 5}` });
+      if (level >= 5) {
+        features.push({ id: 'stunning-strike', name: 'Stunning Strike', icon: '⭐', actionType: 'free', category: 'class_feature', 
+          description: 'Target must CON save or be stunned until your next turn', resourceCost: { type: 'ki', amount: 1 } });
+        features.push({ id: 'extra-attack', name: 'Extra Attack', icon: '⚔️', actionType: 'free', category: 'class_feature', 
+          description: 'Attack twice when you take the Attack action' });
+      }
+      if (level >= 7) features.push({ id: 'evasion', name: 'Evasion', icon: '💨', actionType: 'free', category: 'class_feature', 
+        description: 'Take no damage on successful DEX save, half on failed' });
+      if (level >= 7) features.push({ id: 'stillness-of-mind', name: 'Stillness of Mind', icon: '🧘', actionType: 'action', category: 'class_feature', 
+        description: 'End charmed or frightened condition on yourself' });
+      break;
+
+    case 'paladin':
+      features.push({ id: 'divine-sense', name: 'Divine Sense', icon: '👁️', actionType: 'action', category: 'class_feature', 
+        description: 'Detect celestials, fiends, and undead within 60ft', usesMax: 1 + Math.floor((level >= 1 ? 1 : 0)), rechargeOn: 'long' });
+      features.push({ id: 'lay-on-hands', name: 'Lay on Hands', icon: '🙌', actionType: 'action', category: 'class_feature', 
+        description: `Heal up to ${level * 5} HP total from your pool`, usesMax: level * 5, rechargeOn: 'long' });
+      if (level >= 2) features.push({ id: 'divine-smite', name: 'Divine Smite', icon: '⚡', actionType: 'free', category: 'class_feature', 
+        description: 'On hit, spend spell slot for +2d8 radiant damage (+1d8 per slot level, +1d8 vs undead/fiend)' });
+      if (level >= 3) features.push({ id: 'channel-divinity-paladin', name: 'Channel Divinity', icon: '✨', actionType: 'action', category: 'class_feature', 
+        description: 'Use your Sacred Oath channel divinity option', usesMax: 1, rechargeOn: 'short' });
+      if (level >= 5) features.push({ id: 'extra-attack', name: 'Extra Attack', icon: '⚔️', actionType: 'free', category: 'class_feature', 
+        description: 'Attack twice when you take the Attack action' });
+      if (level >= 6) features.push({ id: 'aura-protection', name: 'Aura of Protection', icon: '🛡️', actionType: 'free', category: 'class_feature', 
+        description: `+CHA mod to saves for allies within ${level >= 18 ? 30 : 10}ft` });
+      if (level >= 11) features.push({ id: 'improved-divine-smite', name: 'Improved Divine Smite', icon: '⚡', actionType: 'free', category: 'class_feature', 
+        description: 'All melee attacks deal +1d8 radiant damage' });
+      if (level >= 14) features.push({ id: 'cleansing-touch', name: 'Cleansing Touch', icon: '✋', actionType: 'action', category: 'class_feature', 
+        description: 'End one spell on yourself or willing creature', usesMax: Math.max(1, Math.floor(level / 5)), rechargeOn: 'long' });
+      break;
+
+    case 'ranger':
+      if (level >= 3) features.push({ id: 'primeval-awareness', name: 'Primeval Awareness', icon: '🌲', actionType: 'action', category: 'class_feature', 
+        description: 'Sense aberrations, celestials, dragons, elementals, fey, fiends, undead within 1 mile' });
+      if (level >= 5) features.push({ id: 'extra-attack', name: 'Extra Attack', icon: '⚔️', actionType: 'free', category: 'class_feature', 
+        description: 'Attack twice when you take the Attack action' });
+      if (level >= 8) features.push({ id: 'lands-stride', name: "Land's Stride", icon: '🏃', actionType: 'free', category: 'class_feature', 
+        description: 'Move through difficult terrain without extra cost' });
+      if (level >= 14) features.push({ id: 'vanish', name: 'Vanish', icon: '👻', actionType: 'bonus_action', category: 'class_feature', 
+        description: 'Hide as a bonus action, can\'t be tracked nonmagically' });
+      break;
+
+    case 'rogue':
+      features.push({ id: 'sneak-attack', name: 'Sneak Attack', icon: '🗡️', actionType: 'free', category: 'class_feature', 
+        description: `+${Math.ceil(level / 2)}d6 damage with advantage or ally adjacent to target (once per turn)` });
+      if (level >= 2) features.push({ id: 'cunning-action', name: 'Cunning Action', icon: '💨', actionType: 'bonus_action', category: 'class_feature', 
+        description: 'Dash, Disengage, or Hide as a bonus action' });
+      if (level >= 5) features.push({ id: 'uncanny-dodge', name: 'Uncanny Dodge', icon: '🛡️', actionType: 'reaction', category: 'class_feature', 
+        description: 'Halve damage from an attack you can see' });
+      if (level >= 7) features.push({ id: 'evasion', name: 'Evasion', icon: '💨', actionType: 'free', category: 'class_feature', 
+        description: 'Take no damage on successful DEX save, half on failed' });
+      if (level >= 11) features.push({ id: 'reliable-talent', name: 'Reliable Talent', icon: '🎯', actionType: 'free', category: 'class_feature', 
+        description: 'Treat rolls of 9 or lower as 10 for proficient skills' });
+      if (level >= 14) features.push({ id: 'blindsense', name: 'Blindsense', icon: '👂', actionType: 'free', category: 'class_feature', 
+        description: 'Sense hidden/invisible creatures within 10ft' });
+      if (level >= 18) features.push({ id: 'elusive', name: 'Elusive', icon: '🌀', actionType: 'free', category: 'class_feature', 
+        description: 'Attackers never have advantage against you' });
+      break;
+
+    case 'sorcerer':
+      if (level >= 2) {
+        features.push({ id: 'sorcery-points', name: 'Font of Magic', icon: '💫', actionType: 'bonus_action', category: 'class_feature', 
+          description: `${level} sorcery points - convert to/from spell slots`, usesMax: level, rechargeOn: 'long' });
+      }
+      if (level >= 3) {
+        features.push({ id: 'metamagic-careful', name: 'Careful Spell', icon: '🎯', actionType: 'free', category: 'class_feature', 
+          description: 'Allies auto-succeed on spell saves (1 point)' });
+        features.push({ id: 'metamagic-distant', name: 'Distant Spell', icon: '📏', actionType: 'free', category: 'class_feature', 
+          description: 'Double spell range (1 point)' });
+        features.push({ id: 'metamagic-empowered', name: 'Empowered Spell', icon: '💪', actionType: 'free', category: 'class_feature', 
+          description: 'Reroll damage dice (1 point)' });
+        features.push({ id: 'metamagic-extended', name: 'Extended Spell', icon: '⏰', actionType: 'free', category: 'class_feature', 
+          description: 'Double spell duration (1 point)' });
+        features.push({ id: 'metamagic-heightened', name: 'Heightened Spell', icon: '⬆️', actionType: 'free', category: 'class_feature', 
+          description: 'Target has disadvantage on first save (3 points)' });
+        features.push({ id: 'metamagic-quickened', name: 'Quickened Spell', icon: '⚡', actionType: 'free', category: 'class_feature', 
+          description: 'Cast action spell as bonus action (2 points)' });
+        features.push({ id: 'metamagic-subtle', name: 'Subtle Spell', icon: '🤫', actionType: 'free', category: 'class_feature', 
+          description: 'Cast without V/S components (1 point)' });
+        features.push({ id: 'metamagic-twinned', name: 'Twinned Spell', icon: '👯', actionType: 'free', category: 'class_feature', 
+          description: 'Target two creatures (points = spell level)' });
+      }
+      break;
+
+    case 'warlock':
+      if (level >= 2) features.push({ id: 'eldritch-invocations', name: 'Eldritch Invocations', icon: '👁️', actionType: 'free', category: 'class_feature', 
+        description: 'Various passive and active abilities from your pact' });
+      if (level >= 11) features.push({ id: 'mystic-arcanum', name: 'Mystic Arcanum', icon: '📜', actionType: 'action', category: 'class_feature', 
+        description: 'Cast a high-level spell once per long rest', usesMax: 1, rechargeOn: 'long' });
+      break;
+
+    case 'wizard':
+      features.push({ id: 'arcane-recovery', name: 'Arcane Recovery', icon: '📚', actionType: 'free', category: 'class_feature', 
+        description: `Recover ${Math.ceil(level / 2)} levels of spell slots on short rest (once per day)`, usesMax: 1, rechargeOn: 'long' });
+      if (level >= 18) features.push({ id: 'spell-mastery', name: 'Spell Mastery', icon: '✨', actionType: 'free', category: 'class_feature', 
+        description: 'Cast one 1st and one 2nd level spell at will' });
+      if (level >= 20) features.push({ id: 'signature-spells', name: 'Signature Spells', icon: '📖', actionType: 'free', category: 'class_feature', 
+        description: 'Two 3rd level spells always prepared, cast once each free per day' });
+      break;
+  }
+  
+  return features;
+}
+
+// Get racial abilities
+function getRacialAbilities(race: string, subrace?: string): CombatAction[] {
+  const abilities: CombatAction[] = [];
+  const raceLower = race?.toLowerCase() || '';
+  const subraceLower = subrace?.toLowerCase() || '';
+  
+  // Dragonborn
+  if (raceLower.includes('dragonborn')) {
+    abilities.push({ id: 'breath-weapon', name: 'Breath Weapon', icon: '🐉', actionType: 'action', category: 'racial', 
+      description: '2d6 damage in 15ft cone or 30ft line (type based on ancestry)', usesMax: 1, rechargeOn: 'short' });
+  }
+  
+  // Tiefling
+  if (raceLower.includes('tiefling')) {
+    abilities.push({ id: 'hellish-rebuke', name: 'Hellish Rebuke', icon: '🔥', actionType: 'reaction', category: 'racial', 
+      description: '2d10 fire damage when hit (CHA save for half)', usesMax: 1, rechargeOn: 'long' });
+  }
+  
+  // Aasimar
+  if (raceLower.includes('aasimar')) {
+    abilities.push({ id: 'healing-hands', name: 'Healing Hands', icon: '✋', actionType: 'action', category: 'racial', 
+      description: 'Touch heal for your level in HP', usesMax: 1, rechargeOn: 'long' });
+    if (subraceLower.includes('protector')) {
+      abilities.push({ id: 'radiant-soul', name: 'Radiant Soul', icon: '👼', actionType: 'action', category: 'racial', 
+        description: 'Fly 30ft, extra radiant damage for 1 minute', usesMax: 1, rechargeOn: 'long' });
+    }
+    if (subraceLower.includes('scourge')) {
+      abilities.push({ id: 'radiant-consumption', name: 'Radiant Consumption', icon: '☀️', actionType: 'action', category: 'racial', 
+        description: 'Radiant aura damages nearby creatures for 1 minute', usesMax: 1, rechargeOn: 'long' });
+    }
+    if (subraceLower.includes('fallen')) {
+      abilities.push({ id: 'necrotic-shroud', name: 'Necrotic Shroud', icon: '💀', actionType: 'action', category: 'racial', 
+        description: 'Frighten nearby enemies, extra necrotic damage for 1 minute', usesMax: 1, rechargeOn: 'long' });
+    }
+  }
+  
+  // Half-Orc
+  if (raceLower.includes('half-orc')) {
+    abilities.push({ id: 'relentless-endurance', name: 'Relentless Endurance', icon: '💪', actionType: 'reaction', category: 'racial', 
+      description: 'Drop to 1 HP instead of 0 (once per long rest)', usesMax: 1, rechargeOn: 'long' });
+    abilities.push({ id: 'savage-attacks', name: 'Savage Attacks', icon: '⚔️', actionType: 'free', category: 'racial', 
+      description: 'Roll one extra damage die on critical hits' });
+  }
+  
+  // Halfling
+  if (raceLower.includes('halfling')) {
+    abilities.push({ id: 'lucky', name: 'Lucky', icon: '🍀', actionType: 'free', category: 'racial', 
+      description: 'Reroll natural 1s on attacks, saves, and ability checks' });
+    if (subraceLower.includes('stout')) {
+      abilities.push({ id: 'stout-resilience', name: 'Stout Resilience', icon: '🛡️', actionType: 'free', category: 'racial', 
+        description: 'Advantage on saves vs poison, resistance to poison damage' });
+    }
+  }
+  
+  // Dwarf
+  if (raceLower.includes('dwarf')) {
+    abilities.push({ id: 'dwarven-resilience', name: 'Dwarven Resilience', icon: '🛡️', actionType: 'free', category: 'racial', 
+      description: 'Advantage on saves vs poison, resistance to poison damage' });
+  }
+  
+  // Elf
+  if (raceLower.includes('elf')) {
+    abilities.push({ id: 'fey-ancestry', name: 'Fey Ancestry', icon: '🧝', actionType: 'free', category: 'racial', 
+      description: 'Advantage on saves vs charm, immune to magical sleep' });
+    if (subraceLower.includes('high')) {
+      abilities.push({ id: 'high-elf-cantrip', name: 'High Elf Cantrip', icon: '✨', actionType: 'action', category: 'racial', 
+        description: 'You know one wizard cantrip' });
+    }
+    if (subraceLower.includes('wood')) {
+      abilities.push({ id: 'mask-of-the-wild', name: 'Mask of the Wild', icon: '🌿', actionType: 'free', category: 'racial', 
+        description: 'Hide when lightly obscured by natural phenomena' });
+    }
+    if (subraceLower.includes('drow') || subraceLower.includes('dark')) {
+      abilities.push({ id: 'drow-magic', name: 'Drow Magic', icon: '🌙', actionType: 'action', category: 'racial', 
+        description: 'Dancing Lights cantrip, Faerie Fire and Darkness at higher levels' });
+    }
+  }
+  
+  // Gnome
+  if (raceLower.includes('gnome')) {
+    abilities.push({ id: 'gnome-cunning', name: 'Gnome Cunning', icon: '🧠', actionType: 'free', category: 'racial', 
+      description: 'Advantage on INT, WIS, CHA saves vs magic' });
+  }
+  
+  return abilities;
+}
+
+// Build complete combat action catalog for a character
+function buildCombatActionCatalog(character: Character): {
+  standardActions: CombatAction[];
+  classFeatures: CombatAction[];
+  racialAbilities: CombatAction[];
+  spells: CombatAction[];
+  reactions: CombatAction[];
+} {
+  const classLower = character.class?.toLowerCase() || '';
+  const spellsData = character.spells as any || {};
+  const featuresData = character.features as any[] || [];
+  
+  // Get all standard actions
+  const standardActions = getStandardCombatActions();
+  
+  // Get class features
+  const classFeatures = getClassFeatures(classLower, character.level);
+  
+  // Get racial abilities
+  const racialAbilities = getRacialAbilities(character.race, character.subrace || undefined);
+  
+  // Build spell actions from character's actual spell data
+  const spells: CombatAction[] = [];
+  
+  // Add cantrips
+  if (spellsData.cantripsKnown) {
+    spellsData.cantripsKnown.forEach((cantrip: any) => {
+      spells.push({
+        id: `spell-${cantrip.id || cantrip.name}`,
+        name: cantrip.name,
+        icon: '✨',
+        actionType: cantrip.castingTime?.includes('bonus') ? 'bonus_action' : 
+                   cantrip.castingTime?.includes('reaction') ? 'reaction' : 'action',
+        category: 'spell',
+        description: cantrip.description || 'Cantrip',
+        damage: cantrip.damage,
+        damageType: cantrip.damageType,
+        range: cantrip.range,
+        spellLevel: 0,
+        requiresConcentration: cantrip.concentration
+      });
+    });
+  }
+  
+  // Add known/prepared spells
+  const knownSpells = spellsData.known || [];
+  const preparedIds = spellsData.prepared || [];
+  
+  knownSpells.forEach((spell: any) => {
+    const isPrepared = preparedIds.includes(spell.id) || preparedIds.includes(spell.name);
+    if (isPrepared || !['cleric', 'druid', 'paladin', 'wizard'].includes(classLower)) {
+      spells.push({
+        id: `spell-${spell.id || spell.name}`,
+        name: spell.name,
+        icon: spell.level === 0 ? '✨' : '📜',
+        actionType: spell.castingTime?.includes('bonus') ? 'bonus_action' : 
+                   spell.castingTime?.includes('reaction') ? 'reaction' : 'action',
+        category: 'spell',
+        description: spell.description || `Level ${spell.level} spell`,
+        damage: spell.damage,
+        damageType: spell.damageType,
+        range: spell.range,
+        spellLevel: spell.level,
+        requiresConcentration: spell.concentration,
+        enabled: isPrepared || spell.level === 0
+      });
+    }
+  });
+  
+  // Add character features stored in database
+  featuresData.forEach((feature: any) => {
+    if (feature.combatAction) {
+      spells.push({
+        id: `feature-${feature.id || feature.name}`,
+        name: feature.name,
+        icon: '⭐',
+        actionType: feature.actionType || 'action',
+        category: 'class_feature',
+        description: feature.description,
+        damage: feature.damage,
+        damageType: feature.damageType,
+        usesMax: feature.usesMax,
+        usesRemaining: feature.usesRemaining,
+        rechargeOn: feature.rechargeOn
+      });
+    }
+  });
+  
+  // Separate reactions for easy access
+  const reactions = [
+    ...classFeatures.filter(f => f.actionType === 'reaction'),
+    ...racialAbilities.filter(f => f.actionType === 'reaction'),
+    ...spells.filter(s => s.actionType === 'reaction')
+  ];
+  
+  return {
+    standardActions,
+    classFeatures: classFeatures.filter(f => f.actionType !== 'reaction'),
+    racialAbilities: racialAbilities.filter(f => f.actionType !== 'reaction'),
+    spells: spells.filter(s => s.actionType !== 'reaction'),
+    reactions
+  };
+}
+
+// Legacy interface for backward compatibility
 interface ClassAbility {
   id: string;
   name: string;
@@ -1424,113 +1936,153 @@ interface ClassAbility {
   usesPerRest?: string;
 }
 
+// Legacy function for backward compatibility - returns abilities for ActionBar
 function getClassAbilities(classLower: string, level: number): ClassAbility[] {
   const baseAbilities: ClassAbility[] = [
-    { id: 'attack', name: 'Attack', icon: '\u2694\uFE0F', type: 'attack', description: 'Basic melee attack' },
-    { id: 'move', name: 'Move', icon: '\uD83D\uDC5F', type: 'movement', description: 'Move to a hex' },
+    { id: 'attack', name: 'Attack', icon: '⚔️', type: 'attack', description: 'Make a weapon attack' },
+    { id: 'move', name: 'Move', icon: '👟', type: 'movement', description: 'Move to a hex' },
   ];
   
-  const classAbilities: ClassAbility[] = [];
-  
-  switch (classLower) {
-    case 'fighter':
-      if (level >= 1) classAbilities.push({ id: 'second-wind', name: 'Second Wind', icon: '\uD83D\uDCA8', type: 'heal', description: 'Regain 1d10 + level HP', usesPerRest: '1/short rest' });
-      if (level >= 2) classAbilities.push({ id: 'action-surge', name: 'Action Surge', icon: '\u26A1', type: 'buff', description: 'Take an additional action', usesPerRest: '1/short rest' });
-      break;
-    case 'rogue':
-      if (level >= 1) classAbilities.push({ id: 'sneak-attack', name: 'Sneak Attack', icon: '\uD83D\uDDE1\uFE0F', type: 'attack', description: `Extra ${Math.ceil(level / 2)}d6 damage with advantage` });
-      if (level >= 2) classAbilities.push({ id: 'cunning-action', name: 'Cunning Action', icon: '\uD83D\uDCA8', type: 'bonus_action', description: 'Dash, Disengage, or Hide' });
-      break;
-    case 'barbarian':
-      if (level >= 1) classAbilities.push({ id: 'rage', name: 'Rage', icon: '\uD83D\uDE24', type: 'buff', description: '+2 damage, resistance', usesPerRest: `${Math.min(2 + Math.floor(level / 4), 6)}/long rest` });
-      if (level >= 2) classAbilities.push({ id: 'reckless-attack', name: 'Reckless', icon: '\u2694\uFE0F', type: 'attack', description: 'Advantage on attacks' });
-      break;
-    case 'cleric':
-      classAbilities.push({ id: 'sacred-flame', name: 'Sacred Flame', icon: '\u2600\uFE0F', type: 'spell', description: 'Radiant damage cantrip' });
-      classAbilities.push({ id: 'cure-wounds', name: 'Cure Wounds', icon: '\uD83D\uDC9A', type: 'heal', description: 'Heal 1d8+WIS' });
-      if (level >= 1) classAbilities.push({ id: 'turn-undead', name: 'Turn Undead', icon: '\u2728', type: 'action', description: 'Undead must flee' });
-      break;
-    case 'paladin':
-      if (level >= 2) classAbilities.push({ id: 'divine-smite', name: 'Divine Smite', icon: '\u26A1', type: 'attack', description: 'Add 2d8 radiant damage' });
-      classAbilities.push({ id: 'lay-on-hands', name: 'Lay on Hands', icon: '\uD83D\uDE4F', type: 'heal', description: 'Heal from pool' });
-      break;
-    case 'monk':
-      if (level >= 1) classAbilities.push({ id: 'flurry', name: 'Flurry', icon: '\uD83D\uDC4A', type: 'attack', description: 'Two unarmed strikes (1 ki)', usesPerRest: `${level} ki/short rest` });
-      if (level >= 2) classAbilities.push({ id: 'patient-defense', name: 'Patient Defense', icon: '\uD83D\uDEE1\uFE0F', type: 'bonus_action', description: 'Dodge as bonus (1 ki)' });
-      break;
-    case 'wizard':
-      classAbilities.push({ id: 'firebolt', name: 'Fire Bolt', icon: '\uD83D\uDD25', type: 'spell', description: 'Ranged fire attack' });
-      classAbilities.push({ id: 'magic-missile', name: 'Magic Missile', icon: '\u2728', type: 'spell', description: 'Auto-hit force damage' });
-      break;
-    case 'sorcerer':
-      classAbilities.push({ id: 'firebolt', name: 'Fire Bolt', icon: '\uD83D\uDD25', type: 'spell', description: 'Ranged fire attack' });
-      if (level >= 2) classAbilities.push({ id: 'sorcery-points', name: 'Sorcery', icon: '\uD83D\uDCAB', type: 'buff', description: 'Metamagic', usesPerRest: `${level}/long rest` });
-      break;
-    case 'warlock':
-      classAbilities.push({ id: 'eldritch-blast', name: 'Eldritch Blast', icon: '\uD83D\uDCAB', type: 'spell', description: 'Force damage cantrip' });
-      break;
-    case 'bard':
-      classAbilities.push({ id: 'vicious-mockery', name: 'Vicious Mockery', icon: '\uD83C\uDFB5', type: 'spell', description: 'Psychic damage + disadvantage' });
-      if (level >= 1) classAbilities.push({ id: 'inspiration', name: 'Inspiration', icon: '\uD83C\uDFB6', type: 'buff', description: 'Give ally bonus die' });
-      break;
-    case 'druid':
-      classAbilities.push({ id: 'produce-flame', name: 'Produce Flame', icon: '\uD83D\uDD25', type: 'spell', description: 'Fire damage cantrip' });
-      if (level >= 2) classAbilities.push({ id: 'wild-shape', name: 'Wild Shape', icon: '\uD83D\uDC3B', type: 'buff', description: 'Transform into beast', usesPerRest: '2/short rest' });
-      break;
-    case 'ranger':
-      classAbilities.push({ id: 'hunters-mark', name: "Hunter's Mark", icon: '\uD83C\uDFAF', type: 'spell', description: '+1d6 damage to target' });
-      break;
-    default:
-      classAbilities.push({ id: 'special', name: 'Special', icon: '\u2728', type: 'spell', description: 'Class special ability' });
-  }
+  const features = getClassFeatures(classLower, level);
+  const classAbilities: ClassAbility[] = features.slice(0, 4).map(f => ({
+    id: f.id,
+    name: f.name,
+    icon: f.icon,
+    type: f.actionType === 'bonus_action' ? 'bonus_action' : 
+          f.category === 'spell' ? 'spell' : 
+          f.id.includes('heal') || f.id.includes('hands') ? 'heal' : 'action',
+    description: f.description,
+    usesPerRest: f.usesMax ? `${f.usesMax}/${f.rechargeOn || 'long'} rest` : undefined
+  }));
   
   return [
     ...baseAbilities,
     ...classAbilities,
-    { id: 'rest', name: 'Rest', icon: '\uD83D\uDCA4', type: 'heal', description: 'Short rest to recover' },
+    { id: 'rest', name: 'Rest', icon: '💤', type: 'heal', description: 'Short rest to recover' },
   ];
 }
 
+// Legacy function for backward compatibility
 function getCombatClassAbilities(classLower: string, level: number): { name: string; type: 'action' | 'bonus_action'; description: string; usesPerRest?: string }[] {
-  const abilities: { name: string; type: 'action' | 'bonus_action'; description: string; usesPerRest?: string }[] = [];
+  const features = getClassFeatures(classLower, level);
+  return features
+    .filter(f => f.actionType === 'action' || f.actionType === 'bonus_action')
+    .map(f => ({
+      name: f.name,
+      type: f.actionType as 'action' | 'bonus_action',
+      description: f.description,
+      usesPerRest: f.usesMax ? `${f.usesMax}/${f.rechargeOn || 'long'} rest` : undefined
+    }));
+}
+
+// Initialize class resources based on character class and level
+function initializeClassResources(classLower: string, level: number, chaMod: number): ClassResources {
+  const resources: ClassResources = {};
   
   switch (classLower) {
-    case 'fighter':
-      if (level >= 1) abilities.push({ name: 'Second Wind', type: 'bonus_action', description: 'Regain 1d10 + level HP', usesPerRest: '1/short rest' });
-      if (level >= 2) abilities.push({ name: 'Action Surge', type: 'action', description: 'Take an additional action', usesPerRest: '1/short rest' });
-      break;
-    case 'rogue':
-      if (level >= 1) abilities.push({ name: 'Sneak Attack', type: 'action', description: `Extra ${Math.ceil(level / 2)}d6 damage with advantage` });
-      if (level >= 2) abilities.push({ name: 'Cunning Action', type: 'bonus_action', description: 'Dash, Disengage, or Hide' });
-      break;
     case 'barbarian':
-      if (level >= 1) abilities.push({ name: 'Rage', type: 'bonus_action', description: '+2 damage, resistance to physical', usesPerRest: `${Math.min(2 + Math.floor(level / 4), 6)}/long rest` });
-      if (level >= 2) abilities.push({ name: 'Reckless Attack', type: 'action', description: 'Advantage on attacks (they have advantage on you)' });
-      break;
-    case 'cleric':
-      if (level >= 2) abilities.push({ name: 'Turn Undead', type: 'action', description: 'Undead must flee from you' });
-      break;
-    case 'paladin':
-      if (level >= 2) abilities.push({ name: 'Divine Smite', type: 'action', description: 'Add 2d8 radiant damage to melee hit' });
-      abilities.push({ name: 'Lay on Hands', type: 'action', description: 'Heal from your pool (5 x level HP)' });
-      break;
-    case 'monk':
-      if (level >= 1) abilities.push({ name: 'Flurry of Blows', type: 'bonus_action', description: 'Two unarmed strikes (1 ki)', usesPerRest: `${level} ki/short rest` });
-      if (level >= 2) abilities.push({ name: 'Patient Defense', type: 'bonus_action', description: 'Dodge as bonus action (1 ki)' });
-      if (level >= 2) abilities.push({ name: 'Step of the Wind', type: 'bonus_action', description: 'Dash/Disengage bonus (1 ki)' });
-      break;
-    case 'sorcerer':
-      if (level >= 2) abilities.push({ name: 'Sorcery Points', type: 'bonus_action', description: 'Use for metamagic', usesPerRest: `${level}/long rest` });
+      resources.rageUses = { current: Math.min(2 + Math.floor((level - 1) / 4), 6), max: Math.min(2 + Math.floor((level - 1) / 4), 6) };
       break;
     case 'bard':
-      if (level >= 1) abilities.push({ name: 'Bardic Inspiration', type: 'bonus_action', description: `Give ally 1d${level >= 15 ? 12 : level >= 10 ? 10 : level >= 5 ? 8 : 6} bonus` });
+      const bardicMax = Math.max(1, chaMod);
+      resources.bardicInspiration = { current: bardicMax, max: bardicMax };
+      break;
+    case 'cleric':
+      resources.channelDivinity = { current: level >= 18 ? 3 : level >= 6 ? 2 : 1, max: level >= 18 ? 3 : level >= 6 ? 2 : 1 };
       break;
     case 'druid':
-      if (level >= 2) abilities.push({ name: 'Wild Shape', type: 'action', description: 'Transform into a beast', usesPerRest: '2/short rest' });
+      resources.wildShapeUses = { current: 2, max: 2 };
+      break;
+    case 'fighter':
+      if (level >= 2) resources.actionSurge = { current: level >= 17 ? 2 : 1, max: level >= 17 ? 2 : 1 };
+      resources.secondWind = { current: 1, max: 1 };
+      break;
+    case 'monk':
+      resources.kiPoints = { current: level, max: level };
+      break;
+    case 'paladin':
+      resources.channelDivinity = { current: 1, max: 1 };
+      resources.layOnHandsPool = level * 5;
+      resources.divineSmite = true;
+      break;
+    case 'sorcerer':
+      resources.sorceryPoints = { current: level, max: level };
+      break;
+    case 'warlock':
+      // Warlock uses Pact Magic (spell slots) - handled separately
+      break;
+    case 'wizard':
+      resources.arcaneRecovery = { usedThisDay: false };
       break;
   }
   
-  return abilities;
+  return resources;
+}
+
+// Class Resource Display Component
+function ClassResourceDisplay({ 
+  classLower, 
+  resources, 
+  level 
+}: { 
+  classLower: string; 
+  resources: ClassResources; 
+  level: number;
+}) {
+  const getResourceItems = () => {
+    const items: { name: string; current: number; max: number; color: string }[] = [];
+    
+    if (resources.rageUses) {
+      items.push({ name: 'Rage', current: resources.rageUses.current, max: resources.rageUses.max, color: 'bg-red-500' });
+    }
+    if (resources.bardicInspiration) {
+      items.push({ name: 'Bardic Inspiration', current: resources.bardicInspiration.current, max: resources.bardicInspiration.max, color: 'bg-pink-500' });
+    }
+    if (resources.channelDivinity) {
+      items.push({ name: 'Channel Divinity', current: resources.channelDivinity.current, max: resources.channelDivinity.max, color: 'bg-yellow-500' });
+    }
+    if (resources.wildShapeUses) {
+      items.push({ name: 'Wild Shape', current: resources.wildShapeUses.current, max: resources.wildShapeUses.max, color: 'bg-green-500' });
+    }
+    if (resources.actionSurge) {
+      items.push({ name: 'Action Surge', current: resources.actionSurge.current, max: resources.actionSurge.max, color: 'bg-orange-500' });
+    }
+    if (resources.secondWind) {
+      items.push({ name: 'Second Wind', current: resources.secondWind.current, max: resources.secondWind.max, color: 'bg-blue-400' });
+    }
+    if (resources.kiPoints) {
+      items.push({ name: 'Ki Points', current: resources.kiPoints.current, max: resources.kiPoints.max, color: 'bg-cyan-500' });
+    }
+    if (resources.sorceryPoints) {
+      items.push({ name: 'Sorcery Points', current: resources.sorceryPoints.current, max: resources.sorceryPoints.max, color: 'bg-purple-500' });
+    }
+    if (resources.layOnHandsPool !== undefined) {
+      items.push({ name: 'Lay on Hands', current: resources.layOnHandsPool, max: level * 5, color: 'bg-amber-400' });
+    }
+    
+    return items;
+  };
+  
+  const resourceItems = getResourceItems();
+  if (resourceItems.length === 0) return null;
+  
+  return (
+    <div className="flex flex-wrap gap-2">
+      {resourceItems.map((item, idx) => (
+        <div key={idx} className="flex items-center gap-1 px-2 py-1 bg-gray-800/80 rounded border border-gray-700 text-xs">
+          <span className="text-gray-400">{item.name}:</span>
+          <div className="flex gap-0.5">
+            {Array.from({ length: item.max }).map((_, i) => (
+              <div 
+                key={i} 
+                className={`w-2.5 h-2.5 rounded-full ${i < item.current ? item.color : 'bg-gray-700'}`}
+              />
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 function SpellPanel({
@@ -1676,6 +2228,398 @@ function AbilityPanel({
               No class abilities available yet
             </div>
           )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+// Comprehensive Spell Panel - displays all character spells from database
+function ComprehensiveSpellPanel({
+  cantrips,
+  preparedSpells,
+  allKnownSpells,
+  spellSlots,
+  canAct,
+  canBonusAction,
+  bonusActionSpellCast,
+  onCast,
+  onClose,
+  isPending,
+  classLower
+}: {
+  cantrips: any[];
+  preparedSpells: any[];
+  allKnownSpells: any[];
+  spellSlots: Record<string, { current: number; max: number }>;
+  canAct: boolean;
+  canBonusAction: boolean;
+  bonusActionSpellCast: boolean;
+  onCast: (spell: any) => void;
+  onClose: () => void;
+  isPending: boolean;
+  classLower: string;
+}) {
+  const [activeLevel, setActiveLevel] = useState<number>(0);
+  
+  // Group spells by level
+  const spellsByLevel: Record<number, any[]> = { 0: cantrips };
+  preparedSpells.forEach((spell: any) => {
+    const level = spell.level || 1;
+    if (!spellsByLevel[level]) spellsByLevel[level] = [];
+    spellsByLevel[level].push(spell);
+  });
+  
+  const levels = Object.keys(spellsByLevel).map(Number).sort((a, b) => a - b);
+  
+  const getSpellTypeColor = (spell: any) => {
+    const castingTime = spell.castingTime?.toLowerCase() || '';
+    if (castingTime.includes('bonus')) return 'border-blue-500 bg-blue-900/50';
+    if (castingTime.includes('reaction')) return 'border-purple-500 bg-purple-900/50';
+    return 'border-indigo-500 bg-indigo-900/50';
+  };
+  
+  const getActionType = (spell: any): string => {
+    const castingTime = spell.castingTime?.toLowerCase() || '';
+    if (castingTime.includes('bonus')) return 'Bonus';
+    if (castingTime.includes('reaction')) return 'Reaction';
+    return 'Action';
+  };
+  
+  // PHB Bonus Action Spellcasting Rule:
+  // If you cast a spell as a bonus action, you can only cast cantrips with your action that turn
+  const canCastSpell = (spell: any): boolean => {
+    const castingTime = spell.castingTime?.toLowerCase() || '';
+    const isCantrip = (spell.level || 0) === 0;
+    const isBonusActionSpell = castingTime.includes('bonus');
+    
+    // If a bonus action spell was cast this turn, only cantrips can be cast with action
+    if (bonusActionSpellCast && !isCantrip && !isBonusActionSpell) {
+      return false;
+    }
+    
+    // Check if the appropriate action type is available
+    if (isBonusActionSpell) return canBonusAction;
+    return canAct;
+  };
+  
+  // Get reason why spell can't be cast
+  const getDisabledReason = (spell: any): string | null => {
+    const castingTime = spell.castingTime?.toLowerCase() || '';
+    const isCantrip = (spell.level || 0) === 0;
+    const isBonusActionSpell = castingTime.includes('bonus');
+    
+    if (bonusActionSpellCast && !isCantrip && !isBonusActionSpell) {
+      return 'PHB Rule: After casting a bonus action spell, you can only cast cantrips';
+    }
+    if (isBonusActionSpell && !canBonusAction) return 'Bonus action used';
+    if (!isBonusActionSpell && !canAct) return 'Action used';
+    return null;
+  };
+  
+  return (
+    <div className="fixed bottom-28 left-1/2 -translate-x-1/2 z-50 w-[600px] max-h-[400px]">
+      <Card className="bg-gray-900/95 border-purple-600/50">
+        <CardHeader className="py-2 px-4 flex flex-row items-center justify-between">
+          <CardTitle className="text-purple-300 text-sm flex items-center gap-2">
+            <Wand2 className="w-4 h-4" /> Spellbook
+          </CardTitle>
+          <button onClick={onClose} className="text-gray-400 hover:text-white text-xl">×</button>
+        </CardHeader>
+        
+        {/* Spell Slots Display */}
+        <div className="px-4 pb-2 flex flex-wrap gap-3 border-b border-gray-700">
+          {Object.entries(spellSlots).map(([level, slots]) => (
+            <div key={level} className="flex items-center gap-1 text-xs">
+              <span className="text-gray-400">Lvl {level}:</span>
+              <div className="flex gap-0.5">
+                {Array.from({ length: slots.max }).map((_, i) => (
+                  <div 
+                    key={i} 
+                    className={`w-3 h-3 rounded-full ${i < slots.current ? 'bg-purple-500' : 'bg-gray-700'}`}
+                  />
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+        
+        {/* Level Tabs */}
+        <div className="px-4 py-2 flex gap-1 border-b border-gray-700 overflow-x-auto">
+          {levels.map(level => (
+            <button
+              key={level}
+              onClick={() => setActiveLevel(level)}
+              className={`px-3 py-1 rounded text-xs whitespace-nowrap transition-colors ${
+                activeLevel === level 
+                  ? 'bg-purple-600 text-white' 
+                  : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
+              }`}
+            >
+              {level === 0 ? 'Cantrips' : `Level ${level}`}
+              {level > 0 && spellSlots[level] && (
+                <span className="ml-1 text-purple-300">({spellSlots[level].current}/{spellSlots[level].max})</span>
+              )}
+            </button>
+          ))}
+        </div>
+        
+        {/* PHB Bonus Action Rule Warning */}
+        {bonusActionSpellCast && (
+          <div className="mx-4 mb-2 px-3 py-1.5 bg-yellow-900/50 border border-yellow-600/50 rounded text-xs text-yellow-300">
+            PHB Rule: You cast a bonus action spell - only cantrips can be cast with your action this turn
+          </div>
+        )}
+        
+        <CardContent className="py-3 px-4 max-h-[250px] overflow-y-auto">
+          <div className="grid grid-cols-2 gap-2">
+            {(spellsByLevel[activeLevel] || []).map((spell: any, idx: number) => {
+              const disabledReason = getDisabledReason(spell);
+              const noSlotsLeft = activeLevel > 0 && (!spellSlots[activeLevel] || spellSlots[activeLevel].current <= 0);
+              const isDisabled = isPending || !canCastSpell(spell) || noSlotsLeft;
+              
+              return (
+                <button
+                  key={idx}
+                  onClick={() => onCast(spell)}
+                  disabled={isDisabled}
+                  title={disabledReason || (noSlotsLeft ? 'No spell slots remaining' : undefined)}
+                  className={`p-2 rounded border text-left transition-colors hover:brightness-125 disabled:opacity-50 disabled:cursor-not-allowed ${getSpellTypeColor(spell)}`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-white text-sm font-medium truncate">{spell.name}</span>
+                    <span className={`text-[10px] px-1.5 py-0.5 rounded ${
+                      getActionType(spell) === 'Bonus' ? 'bg-blue-600/70' : 
+                      getActionType(spell) === 'Reaction' ? 'bg-purple-600/70' : 'bg-green-600/70'
+                    }`}>
+                      {getActionType(spell)}
+                    </span>
+                  </div>
+                  {spell.damage && (
+                    <div className="text-xs text-red-300 mt-0.5">{spell.damage} {spell.damageType || ''}</div>
+                  )}
+                  <div className="text-[10px] text-gray-400 mt-0.5 line-clamp-2">{spell.description?.substring(0, 80)}...</div>
+                  {spell.concentration && (
+                    <div className="text-[10px] text-yellow-400 mt-0.5">Concentration</div>
+                  )}
+                  {disabledReason && (
+                    <div className="text-[10px] text-red-400 mt-0.5">{disabledReason}</div>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+          
+          {(spellsByLevel[activeLevel] || []).length === 0 && (
+            <div className="text-center text-gray-500 py-8">
+              No {activeLevel === 0 ? 'cantrips' : `level ${activeLevel} spells`} prepared
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+// Comprehensive Ability Panel - displays class features, racial abilities, and reactions
+function ComprehensiveAbilityPanel({
+  classFeatures,
+  racialAbilities,
+  reactions,
+  canAct,
+  canBonusAction,
+  canReaction,
+  onUse,
+  onClose,
+  isPending,
+  activeTab,
+  setActiveTab,
+  character
+}: {
+  classFeatures: CombatAction[];
+  racialAbilities: CombatAction[];
+  reactions: CombatAction[];
+  canAct: boolean;
+  canBonusAction: boolean;
+  canReaction: boolean;
+  onUse: (ability: CombatAction) => void;
+  onClose: () => void;
+  isPending: boolean;
+  activeTab: 'class' | 'racial' | 'standard';
+  setActiveTab: (tab: 'class' | 'racial' | 'standard') => void;
+  character: Character;
+}) {
+  const canUseAbility = (ability: CombatAction): boolean => {
+    switch (ability.actionType) {
+      case 'action': return canAct;
+      case 'bonus_action': return canBonusAction;
+      case 'reaction': return canReaction;
+      case 'free': return true;
+      default: return true;
+    }
+  };
+  
+  const getActionTypeColor = (type: string) => {
+    switch (type) {
+      case 'action': return 'bg-green-600/70';
+      case 'bonus_action': return 'bg-blue-600/70';
+      case 'reaction': return 'bg-purple-600/70';
+      case 'free': return 'bg-amber-600/70';
+      default: return 'bg-gray-600/70';
+    }
+  };
+  
+  const getActionTypeLabel = (type: string) => {
+    switch (type) {
+      case 'action': return 'Action';
+      case 'bonus_action': return 'Bonus';
+      case 'reaction': return 'Reaction';
+      case 'free': return 'Free';
+      default: return type;
+    }
+  };
+  
+  const renderAbilityList = (abilities: CombatAction[]) => (
+    <div className="space-y-2">
+      {abilities.map((ability, idx) => (
+        <button
+          key={idx}
+          onClick={() => onUse(ability)}
+          disabled={isPending || !canUseAbility(ability)}
+          className={`w-full p-2 rounded border text-left transition-colors hover:brightness-125 disabled:opacity-50 disabled:cursor-not-allowed
+            ${ability.actionType === 'reaction' ? 'bg-purple-900/30 border-purple-500/50' :
+              ability.actionType === 'bonus_action' ? 'bg-blue-900/30 border-blue-500/50' :
+              ability.actionType === 'free' ? 'bg-amber-900/30 border-amber-500/50' :
+              'bg-cyan-900/30 border-cyan-500/50'}`}
+        >
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <span className="text-lg">{ability.icon}</span>
+              <span className="text-white text-sm font-medium">{ability.name}</span>
+            </div>
+            <span className={`text-[10px] px-1.5 py-0.5 rounded ${getActionTypeColor(ability.actionType)}`}>
+              {getActionTypeLabel(ability.actionType)}
+            </span>
+          </div>
+          <div className="text-xs text-gray-400 mt-1 ml-7">{ability.description}</div>
+          {ability.usesMax && (
+            <div className="text-xs text-amber-400/70 mt-0.5 ml-7">
+              Uses: {ability.usesRemaining ?? ability.usesMax}/{ability.usesMax} 
+              {ability.rechargeOn && ` (${ability.rechargeOn} rest)`}
+            </div>
+          )}
+          {ability.resourceCost && (
+            <div className="text-xs text-cyan-400/70 mt-0.5 ml-7">
+              Cost: {ability.resourceCost.amount} {ability.resourceCost.type}
+            </div>
+          )}
+        </button>
+      ))}
+      {abilities.length === 0 && (
+        <div className="text-center text-gray-500 py-4 text-sm">
+          No abilities in this category
+        </div>
+      )}
+    </div>
+  );
+  
+  return (
+    <div className="fixed bottom-28 left-1/2 -translate-x-1/2 z-50 w-[500px] max-h-[400px]">
+      <Card className="bg-gray-900/95 border-cyan-600/50">
+        <CardHeader className="py-2 px-4 flex flex-row items-center justify-between">
+          <CardTitle className="text-cyan-300 text-sm flex items-center gap-2">
+            <Star className="w-4 h-4" /> Abilities - {character.class} Lvl {character.level}
+          </CardTitle>
+          <button onClick={onClose} className="text-gray-400 hover:text-white text-xl">×</button>
+        </CardHeader>
+        
+        {/* Tabs */}
+        <div className="px-4 py-2 flex gap-2 border-b border-gray-700">
+          <button
+            onClick={() => setActiveTab('class')}
+            className={`px-3 py-1.5 rounded text-xs flex items-center gap-1 ${
+              activeTab === 'class' ? 'bg-cyan-600 text-white' : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
+            }`}
+          >
+            <Zap className="w-3 h-3" /> Class ({classFeatures.length})
+          </button>
+          <button
+            onClick={() => setActiveTab('racial')}
+            className={`px-3 py-1.5 rounded text-xs flex items-center gap-1 ${
+              activeTab === 'racial' ? 'bg-cyan-600 text-white' : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
+            }`}
+          >
+            <Users className="w-3 h-3" /> Racial ({racialAbilities.length})
+          </button>
+          {reactions.length > 0 && (
+            <button
+              onClick={() => setActiveTab('standard')}
+              className={`px-3 py-1.5 rounded text-xs flex items-center gap-1 ${
+                activeTab === 'standard' ? 'bg-purple-600 text-white' : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
+              }`}
+            >
+              <Shield className="w-3 h-3" /> Reactions ({reactions.length})
+            </button>
+          )}
+        </div>
+        
+        <CardContent className="py-3 px-4 max-h-[280px] overflow-y-auto">
+          {activeTab === 'class' && renderAbilityList(classFeatures)}
+          {activeTab === 'racial' && renderAbilityList(racialAbilities)}
+          {activeTab === 'standard' && renderAbilityList(reactions)}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+// Standard Actions Panel - displays all PHB standard actions
+function StandardActionsPanel({
+  actions,
+  canAct,
+  onUse,
+  onClose,
+  isPending
+}: {
+  actions: CombatAction[];
+  canAct: boolean;
+  onUse: (action: CombatAction) => void;
+  onClose: () => void;
+  isPending: boolean;
+}) {
+  return (
+    <div className="fixed bottom-28 left-1/2 -translate-x-1/2 z-50 w-[500px] max-h-[350px]">
+      <Card className="bg-gray-900/95 border-indigo-600/50">
+        <CardHeader className="py-2 px-4 flex flex-row items-center justify-between">
+          <CardTitle className="text-indigo-300 text-sm flex items-center gap-2">
+            <BookOpen className="w-4 h-4" /> Standard Combat Actions (PHB)
+          </CardTitle>
+          <button onClick={onClose} className="text-gray-400 hover:text-white text-xl">×</button>
+        </CardHeader>
+        <CardContent className="py-3 px-4 max-h-[280px] overflow-y-auto">
+          <div className="grid grid-cols-2 gap-2">
+            {actions.map((action, idx) => (
+              <button
+                key={idx}
+                onClick={() => onUse(action)}
+                disabled={isPending || !canAct}
+                className="p-2 rounded border bg-indigo-900/30 border-indigo-500/50 text-left transition-colors hover:brightness-125 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <div className="flex items-center gap-2">
+                  <span className="text-lg">{action.icon}</span>
+                  <span className="text-white text-sm font-medium">{action.name}</span>
+                </div>
+                <div className="text-xs text-gray-400 mt-1 ml-7">{action.description}</div>
+              </button>
+            ))}
+          </div>
+          
+          <div className="mt-3 p-2 rounded bg-gray-800/50 border border-gray-700">
+            <div className="text-xs text-gray-400">
+              <span className="text-indigo-400 font-medium">Tip:</span> All actions above use your Action for the turn.
+              Quick actions (Dash, Dodge, Disengage) are also available in the main action bar.
+            </div>
+          </div>
         </CardContent>
       </Card>
     </div>
