@@ -391,16 +391,26 @@ ${monster.actions?.map((a: any) => `• ${a.name}: ${a.desc}`).join('\n') || ''}
 }
 
 export async function getAllRacesDetailed(): Promise<RaceDetail[]> {
+  const allRaces: RaceDetail[] = [];
+  let nextUrl: string | null = `${OPEN5E_BASE}/races/?limit=50`;
+  
   try {
-    const response = await fetch(`${OPEN5E_BASE}/races/?limit=200`);
-    if (response.ok) {
+    while (nextUrl) {
+      const response = await fetch(nextUrl);
+      if (!response.ok) break;
+      
       const data = await response.json();
-      return data.results || [];
+      if (data.results) {
+        allRaces.push(...data.results);
+      }
+      nextUrl = data.next || null;
     }
+    console.log(`Fetched ${allRaces.length} races from Open5e API`);
+    return allRaces;
   } catch (e) {
     console.error("Failed to fetch races:", e);
   }
-  return [];
+  return allRaces;
 }
 
 export async function getRaceDetailed(slug: string): Promise<RaceDetail | null> {
