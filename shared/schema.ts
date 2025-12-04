@@ -108,6 +108,54 @@ export type InsertCharacter = z.infer<typeof insertCharacterSchema>;
 export type UpdateCharacter = z.infer<typeof updateCharacterSchema>;
 export type Character = typeof characters.$inferSelect;
 
+// Spells Table - Comprehensive SRD spell database
+export const spells = pgTable("spells", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull().unique(),
+  slug: text("slug").notNull().unique(),
+  level: integer("level").notNull().default(0), // 0 = cantrip, 1-9 = spell levels
+  school: text("school").notNull(), // evocation, abjuration, etc.
+  castingTime: text("casting_time").notNull(),
+  range: text("range").notNull(),
+  components: text("components").notNull(), // "V, S, M (a bit of fur)"
+  duration: text("duration").notNull(),
+  description: text("description").notNull(),
+  higherLevel: text("higher_level"), // Upcast effects
+  ritual: boolean("ritual").default(false),
+  concentration: boolean("concentration").default(false),
+  damageType: text("damage_type"), // fire, cold, etc.
+  savingThrow: text("saving_throw"), // DEX, CON, etc.
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("idx_spells_level").on(table.level),
+  index("idx_spells_school").on(table.school),
+]);
+
+export const insertSpellSchema = createInsertSchema(spells).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertSpell = z.infer<typeof insertSpellSchema>;
+export type Spell = typeof spells.$inferSelect;
+
+// Spell-Class junction table for many-to-many relationship
+export const spellClasses = pgTable("spell_classes", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  spellId: varchar("spell_id").notNull().references(() => spells.id, { onDelete: "cascade" }),
+  className: text("class_name").notNull(), // wizard, cleric, etc.
+}, (table) => [
+  index("idx_spell_classes_spell").on(table.spellId),
+  index("idx_spell_classes_class").on(table.className),
+]);
+
+export const insertSpellClassSchema = createInsertSchema(spellClasses).omit({
+  id: true,
+});
+
+export type InsertSpellClass = z.infer<typeof insertSpellClassSchema>;
+export type SpellClass = typeof spellClasses.$inferSelect;
+
 // Game Sessions Table
 export const gameSessions = pgTable("game_sessions", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
