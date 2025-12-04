@@ -23,6 +23,7 @@ export const users = pgTable("users", {
   lastName: varchar("last_name"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
+  lastActiveAt: timestamp("last_active_at").defaultNow(),
 });
 
 export const insertUserSchema = createInsertSchema(users).omit({

@@ -1,11 +1,24 @@
 import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Scroll, Sword, Users, Crown, Sparkles, Zap, LogIn, LogOut, User } from "lucide-react";
+import { Scroll, Sword, Users, Crown, Sparkles, Zap, LogIn, LogOut, User, Shield } from "lucide-react";
 import mapBg from "@assets/generated_images/a_top-down_fantasy_world_map_on_old_parchment..png";
 import { useAuth } from "@/hooks/useAuth";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { queryClient } from "@/lib/queryClient";
+
+type OnlineUser = {
+  id: string;
+  firstName: string | null;
+  email: string;
+  lastActiveAt: string | null;
+};
+
+async function getOnlineUsers(): Promise<OnlineUser[]> {
+  const res = await fetch("/api/users/online");
+  if (!res.ok) return [];
+  return res.json();
+}
 
 async function logoutUser(): Promise<void> {
   const res = await fetch("/api/auth/logout", { method: "POST" });
@@ -22,14 +35,57 @@ export default function Home() {
     },
   });
 
+  const { data: onlineUsers = [] } = useQuery({
+    queryKey: ['online-users'],
+    queryFn: getOnlineUsers,
+    refetchInterval: 30000,
+  });
+
   return (
     <div className="min-h-screen flex flex-col items-center justify-center p-4 relative overflow-hidden">
+      {/* Online Users - Top Left */}
+      <div className="absolute top-4 left-4 z-20">
+        <div className="flex items-center gap-2 px-3 py-2 bg-card/80 backdrop-blur rounded-lg border border-primary/20">
+          <div className="flex items-center gap-2">
+            <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse" />
+            <span className="text-xs text-muted-foreground font-medium">Online</span>
+          </div>
+          <div className="flex -space-x-2">
+            {onlineUsers.slice(0, 5).map((onlineUser) => (
+              <div
+                key={onlineUser.id}
+                className="w-7 h-7 rounded-full bg-primary/20 border-2 border-card flex items-center justify-center"
+                title={onlineUser.firstName || onlineUser.email?.split('@')[0] || 'User'}
+              >
+                <span className="text-[10px] font-bold text-primary">
+                  {(onlineUser.firstName || onlineUser.email?.charAt(0) || 'U').charAt(0).toUpperCase()}
+                </span>
+              </div>
+            ))}
+            {onlineUsers.length > 5 && (
+              <div className="w-7 h-7 rounded-full bg-muted border-2 border-card flex items-center justify-center">
+                <span className="text-[10px] font-bold text-muted-foreground">+{onlineUsers.length - 5}</span>
+              </div>
+            )}
+          </div>
+          {onlineUsers.length > 0 && (
+            <span className="text-xs text-muted-foreground ml-1">{onlineUsers.length}</span>
+          )}
+        </div>
+      </div>
+
       {/* User Auth Header */}
       <div className="absolute top-4 right-4 z-20">
         {isLoading ? (
           <div className="h-10 w-24 bg-card/50 rounded-lg animate-pulse" />
         ) : isAuthenticated && user ? (
           <div className="flex items-center gap-3">
+            <Link href="/characters">
+              <Button variant="outline" size="sm" className="gap-2" data-testid="button-characters">
+                <Shield className="w-4 h-4" />
+                Characters
+              </Button>
+            </Link>
             <div className="flex items-center gap-2 px-3 py-2 bg-card/80 backdrop-blur rounded-lg border border-primary/20">
               <div className="w-8 h-8 rounded-full bg-primary/20 flex items-center justify-center">
                 <User className="w-4 h-4 text-primary" />

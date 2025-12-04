@@ -48,6 +48,24 @@ export async function registerRoutes(
   // Setup custom authentication
   await setupAuth(app);
 
+  // Online Users Route (Public - shows who's currently online)
+  app.get("/api/users/online", async (req, res) => {
+    try {
+      const onlineUsers = await storage.getOnlineUsers(5); // Last 5 minutes
+      res.json(onlineUsers);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch online users" });
+    }
+  });
+
+  // Middleware to update user activity on authenticated requests
+  app.use(async (req: any, res, next) => {
+    if (req.session?.userId) {
+      storage.updateUserActivity(req.session.userId).catch(() => {});
+    }
+    next();
+  });
+
   // Character Routes (Protected - users can only access their own characters)
   app.post("/api/characters", isAuthenticated, async (req: any, res) => {
     try {

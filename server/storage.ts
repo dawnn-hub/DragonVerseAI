@@ -17,7 +17,7 @@ import {
 } from "@shared/schema";
 import { neon } from "@neondatabase/serverless";
 import { drizzle } from "drizzle-orm/neon-http";
-import { eq, desc, and } from "drizzle-orm";
+import { eq, desc, and, gte } from "drizzle-orm";
 
 const sql = neon(process.env.DATABASE_URL!);
 const db = drizzle(sql);
@@ -27,6 +27,8 @@ export interface IStorage {
   getUser(id: string): Promise<User | undefined>;
   getUserByEmail(email: string): Promise<User | undefined>;
   createUser(user: InsertUser): Promise<User>;
+  updateUserActivity(id: string): Promise<void>;
+  getOnlineUsers(minutesThreshold?: number): Promise<Pick<User, 'id' | 'firstName' | 'email' | 'lastActiveAt'>[]>;
   
   // Characters
   createCharacter(character: InsertCharacter): Promise<Character>;
@@ -66,6 +68,23 @@ export class DatabaseStorage implements IStorage {
   async createUser(userData: InsertUser): Promise<User> {
     const [user] = await db.insert(users).values(userData).returning();
     return user;
+  }
+
+  async updateUserActivity(id: string): Promise<void> {
+    await db.update(users).set({ lastActiveAt: new Date() }).where(eq(users.id, id));
+  }
+
+  async getOnlineUsers(minutesThreshold: number = 5): Promise<Pick<User, 'id' | 'firstName' | 'email' | 'lastActiveAt'>[]> {
+    const threshold = new Date(Date.now() - minutesThreshold * 60 * 1000);
+    return db
+      .select({
+        id: users.id,
+        firstName: users.firstName,
+        email: users.email,
+        lastActiveAt: users.lastActiveAt
+      })
+      .from(users)
+      .where(gte(users.lastActiveAt, threshold));
   }
 
   // Characters
