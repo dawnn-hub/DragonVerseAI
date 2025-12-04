@@ -1,6 +1,7 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
+import { setupAuth, isAuthenticated } from "./replitAuth";
 import { 
   insertCharacterSchema, 
   insertGameSessionSchema,
@@ -37,15 +38,46 @@ const openai = new OpenAI({
   baseURL: process.env.AI_INTEGRATIONS_OPENAI_BASE_URL,
 });
 
+const MAX_CHARACTERS_PER_USER = 5;
+
 export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
   
-  // Character Routes
-  app.post("/api/characters", async (req, res) => {
+  // Setup Replit Auth
+  await setupAuth(app);
+
+  // Auth routes
+  app.get('/api/auth/user', isAuthenticated, async (req: any, res) => {
     try {
-      const validatedData = insertCharacterSchema.parse(req.body);
+      const userId = req.user.claims.sub;
+      const user = await storage.getUser(userId);
+      res.json(user);
+    } catch (error) {
+      console.error("Error fetching user:", error);
+      res.status(500).json({ message: "Failed to fetch user" });
+    }
+  });
+
+  // Character Routes (Protected - users can only access their own characters)
+  app.post("/api/characters", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      
+      // Check character limit
+      const currentCount = await storage.countCharactersByUserId(userId);
+      if (currentCount >= MAX_CHARACTERS_PER_USER) {
+        res.status(400).json({ 
+          error: `You can only have ${MAX_CHARACTERS_PER_USER} characters. Please delete one to create a new character.` 
+        });
+        return;
+      }
+      
+      const validatedData = insertCharacterSchema.parse({
+        ...req.body,
+        userId
+      });
       const character = await storage.createCharacter(validatedData);
       res.json(character);
     } catch (error) {
@@ -57,25 +89,46 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/characters", async (req, res) => {
+  app.get("/api/characters", isAuthenticated, async (req: any, res) => {
     try {
-      const characters = await storage.getAllCharacters();
+      const userId = req.user.claims.sub;
+      const characters = await storage.getCharactersByUserId(userId);
       res.json(characters);
     } catch (error) {
       res.status(500).json({ error: "Failed to fetch characters" });
     }
   });
 
-  app.get("/api/characters/:id", async (req, res) => {
+  app.get("/api/characters/:id", isAuthenticated, async (req: any, res) => {
     try {
+      const userId = req.user.claims.sub;
       const character = await storage.getCharacter(req.params.id);
       if (!character) {
         res.status(404).json({ error: "Character not found" });
         return;
       }
+      // Verify ownership
+      if (character.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
       res.json(character);
     } catch (error) {
       res.status(500).json({ error: "Failed to fetch character" });
+    }
+  });
+
+  app.delete("/api/characters/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const deleted = await storage.deleteCharacter(req.params.id, userId);
+      if (!deleted) {
+        res.status(404).json({ error: "Character not found or access denied" });
+        return;
+      }
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ error: "Failed to delete character" });
     }
   });
 

@@ -1,6 +1,6 @@
 import { 
   type User, 
-  type InsertUser, 
+  type UpsertUser, 
   type Character,
   type InsertCharacter,
   type GameSession,
@@ -17,22 +17,22 @@ import {
 } from "@shared/schema";
 import { neon } from "@neondatabase/serverless";
 import { drizzle } from "drizzle-orm/neon-http";
-import { eq, desc } from "drizzle-orm";
+import { eq, desc, and } from "drizzle-orm";
 
 const sql = neon(process.env.DATABASE_URL!);
 const db = drizzle(sql);
 
 export interface IStorage {
-  // Users
+  // Users (IMPORTANT: these user operations are mandatory for Replit Auth)
   getUser(id: string): Promise<User | undefined>;
-  getUserByUsername(username: string): Promise<User | undefined>;
-  createUser(user: InsertUser): Promise<User>;
+  upsertUser(user: UpsertUser): Promise<User>;
   
   // Characters
   createCharacter(character: InsertCharacter): Promise<Character>;
   getCharacter(id: string): Promise<Character | undefined>;
   getCharactersByUserId(userId: string): Promise<Character[]>;
-  getAllCharacters(): Promise<Character[]>;
+  countCharactersByUserId(userId: string): Promise<number>;
+  deleteCharacter(id: string, userId: string): Promise<boolean>;
   
   // Game Sessions
   createGameSession(session: InsertGameSession): Promise<GameSession>;
@@ -50,19 +50,24 @@ export interface IStorage {
 }
 
 export class DatabaseStorage implements IStorage {
-  // Users
+  // Users (IMPORTANT: these user operations are mandatory for Replit Auth)
   async getUser(id: string): Promise<User | undefined> {
     const [user] = await db.select().from(users).where(eq(users.id, id));
     return user;
   }
 
-  async getUserByUsername(username: string): Promise<User | undefined> {
-    const [user] = await db.select().from(users).where(eq(users.username, username));
-    return user;
-  }
-
-  async createUser(insertUser: InsertUser): Promise<User> {
-    const [user] = await db.insert(users).values(insertUser).returning();
+  async upsertUser(userData: UpsertUser): Promise<User> {
+    const [user] = await db
+      .insert(users)
+      .values(userData)
+      .onConflictDoUpdate({
+        target: users.id,
+        set: {
+          ...userData,
+          updatedAt: new Date(),
+        },
+      })
+      .returning();
     return user;
   }
 
@@ -81,8 +86,17 @@ export class DatabaseStorage implements IStorage {
     return db.select().from(characters).where(eq(characters.userId, userId));
   }
 
-  async getAllCharacters(): Promise<Character[]> {
-    return db.select().from(characters);
+  async countCharactersByUserId(userId: string): Promise<number> {
+    const chars = await db.select().from(characters).where(eq(characters.userId, userId));
+    return chars.length;
+  }
+
+  async deleteCharacter(id: string, userId: string): Promise<boolean> {
+    const result = await db
+      .delete(characters)
+      .where(and(eq(characters.id, id), eq(characters.userId, userId)))
+      .returning();
+    return result.length > 0;
   }
 
   // Game Sessions
