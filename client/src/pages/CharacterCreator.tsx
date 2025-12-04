@@ -283,42 +283,46 @@ export default function CharacterCreator() {
               
               <div className="flex-1 flex gap-6 min-h-0">
                 {/* Race List */}
-                <div className="w-80 flex-shrink-0">
+                <div className="w-96 flex-shrink-0">
                   <ScrollArea className="h-[calc(100vh-280px)]">
                     {loadingRaces ? (
                       <div className="text-center py-8 text-muted-foreground">Loading races...</div>
                     ) : (
                       <div className="space-y-2 pr-4">
-                        {races.map((race) => (
-                          <Card
-                            key={race.slug}
-                            data-testid={`race-${race.slug}`}
-                            onClick={() => updateDraft({ race, subrace: "" })}
-                            className={`selection-card p-4 cursor-pointer rounded-xl
-                              ${draft.race?.slug === race.slug ? 'selected ring-2 ring-primary' : ''}
-                            `}
-                          >
-                            <div className="flex gap-3 items-center">
-                              <div className="w-12 h-12 rounded-lg bg-gradient-to-br from-primary/20 to-primary/5 border border-primary/20 flex items-center justify-center overflow-hidden shrink-0">
-                                {getRaceImage(race.slug) ? (
+                        {races.map((race) => {
+                          const cleanDesc = (race.asi_desc || '')
+                            .replace(/\*+/g, '')
+                            .replace(/_+/g, '')
+                            .replace(/\s+/g, ' ')
+                            .trim();
+                          const shortDesc = cleanDesc.length > 60 ? cleanDesc.slice(0, 60) + '...' : cleanDesc;
+                          
+                          return (
+                            <Card
+                              key={race.slug}
+                              data-testid={`race-${race.slug}`}
+                              onClick={() => updateDraft({ race, subrace: "" })}
+                              className={`selection-card p-3 cursor-pointer rounded-xl
+                                ${draft.race?.slug === race.slug ? 'selected ring-2 ring-primary' : ''}
+                              `}
+                            >
+                              <div className="flex gap-4 items-center">
+                                <div className="w-16 h-16 rounded-xl bg-gradient-to-br from-primary/20 to-primary/5 border border-primary/30 flex items-center justify-center overflow-hidden shrink-0 shadow-md">
                                   <img src={getRaceImage(race.slug)!} alt={race.name} className="w-full h-full object-cover" />
-                                ) : (
-                                  <Users className="w-6 h-6 text-primary/60" />
-                                )}
-                              </div>
-                              <div className="flex-1 min-w-0">
-                                <div className="flex items-center justify-between gap-2">
-                                  <h3 className="font-serif font-bold text-foreground truncate">{race.name}</h3>
-                                  <Badge variant="outline" className="text-xs border-primary/30 text-primary shrink-0">
-                                    <Footprints className="w-3 h-3 mr-1" />
-                                    {race.speed?.walk || 30}ft
-                                  </Badge>
                                 </div>
-                                <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{race.asi_desc}</p>
+                                <div className="flex-1 min-w-0">
+                                  <div className="flex items-center justify-between gap-2 mb-1">
+                                    <h3 className="font-serif font-bold text-lg text-foreground">{race.name}</h3>
+                                    <Badge className="text-xs bg-primary/20 text-primary border-0 px-2 py-1">
+                                      {race.speed?.walk || 30}ft
+                                    </Badge>
+                                  </div>
+                                  <p className="text-sm text-muted-foreground leading-snug">{shortDesc || 'Select to view details'}</p>
+                                </div>
                               </div>
-                            </div>
-                          </Card>
-                        ))}
+                            </Card>
+                          );
+                        })}
                       </div>
                     )}
                   </ScrollArea>
@@ -446,38 +450,44 @@ export default function CharacterCreator() {
               
               <div className="flex-1 flex gap-6 min-h-0">
                 {/* Class List */}
-                <div className="w-80 flex-shrink-0">
+                <div className="w-96 flex-shrink-0">
                   <ScrollArea className="h-[calc(100vh-280px)]">
                     {loadingClasses ? (
                       <div className="text-center py-8 text-muted-foreground">Loading classes...</div>
                     ) : (
                       <div className="space-y-2 pr-4">
-                        {classes.map((cls) => (
-                          <Card
-                            key={cls.slug}
-                            data-testid={`class-${cls.slug}`}
-                            onClick={() => updateDraft({ dndClass: cls })}
-                            className={`selection-card p-4 cursor-pointer rounded-xl
-                              ${draft.dndClass?.slug === cls.slug ? 'selected ring-2 ring-primary' : ''}
-                            `}
-                          >
-                            <div className="flex gap-3 items-center">
-                              <div className="w-12 h-12 rounded-lg bg-gradient-to-br from-accent/20 to-accent/5 border border-accent/20 flex items-center justify-center shrink-0">
-                                <Sword className="w-6 h-6 text-accent/60" />
-                              </div>
-                              <div className="flex-1 min-w-0">
-                                <div className="flex items-center justify-between gap-2">
-                                  <h3 className="font-serif font-bold text-foreground truncate">{cls.name}</h3>
-                                  <Badge variant="outline" className="text-xs border-accent/30 text-accent shrink-0">
-                                    <Heart className="w-3 h-3 mr-1" />
-                                    {cls.hit_dice}
-                                  </Badge>
+                        {classes.map((cls) => {
+                          const primaryAbility = cls.prof_armor ? 
+                            `Armor: ${cls.prof_armor.slice(0, 30)}${cls.prof_armor.length > 30 ? '...' : ''}` : 
+                            'Select to view details';
+                          
+                          return (
+                            <Card
+                              key={cls.slug}
+                              data-testid={`class-${cls.slug}`}
+                              onClick={() => updateDraft({ dndClass: cls })}
+                              className={`selection-card p-3 cursor-pointer rounded-xl
+                                ${draft.dndClass?.slug === cls.slug ? 'selected ring-2 ring-accent' : ''}
+                              `}
+                            >
+                              <div className="flex gap-4 items-center">
+                                <div className="w-16 h-16 rounded-xl bg-gradient-to-br from-accent/20 to-accent/5 border border-accent/30 flex items-center justify-center shrink-0 shadow-md">
+                                  <Sword className="w-8 h-8 text-accent" />
                                 </div>
-                                <p className="text-xs text-muted-foreground mt-1">Hit Die: {cls.hit_dice}</p>
+                                <div className="flex-1 min-w-0">
+                                  <div className="flex items-center justify-between gap-2 mb-1">
+                                    <h3 className="font-serif font-bold text-lg text-foreground">{cls.name}</h3>
+                                    <Badge className="text-xs bg-accent/20 text-accent border-0 px-2 py-1">
+                                      <Heart className="w-3 h-3 mr-1" />
+                                      {cls.hit_dice}
+                                    </Badge>
+                                  </div>
+                                  <p className="text-sm text-muted-foreground leading-snug">{primaryAbility}</p>
+                                </div>
                               </div>
-                            </div>
-                          </Card>
-                        ))}
+                            </Card>
+                          );
+                        })}
                       </div>
                     )}
                   </ScrollArea>
