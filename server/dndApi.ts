@@ -29,9 +29,14 @@ function stripMarkdown(text: string | null | undefined): string {
 
 // Clean all text fields in a race object
 function cleanRaceDetail(race: RaceDetail): RaceDetail {
+  // Get short description from our mapping, or create a truncated version
+  const shortDesc = RACE_SHORT_DESCRIPTIONS[race.slug.toLowerCase()] || 
+    stripMarkdown(race.desc).slice(0, 115).replace(/\s+\S*$/, '') + (race.desc.length > 115 ? '' : '');
+  
   return {
     ...race,
     desc: stripMarkdown(race.desc),
+    shortDesc: shortDesc,
     asi_desc: stripMarkdown(race.asi_desc),
     age: stripMarkdown(race.age),
     alignment: stripMarkdown(race.alignment),
@@ -81,10 +86,85 @@ function cleanBackgroundDetail(bg: BackgroundDetail): BackgroundDetail {
   };
 }
 
+// Short descriptions for race list cards (max 120 chars, no traits)
+const RACE_SHORT_DESCRIPTIONS: Record<string, string> = {
+  // Core Races
+  "human": "Versatile and ambitious, humans are the most adaptable and diverse of all the civilized races.",
+  "elf": "Graceful and long-lived, elves are a magical people with an otherworldly presence and beauty.",
+  "dwarf": "Bold and hardy, dwarves are skilled warriors and craftsmen who live in mountain strongholds.",
+  "halfling": "Small but brave, halflings are a cheerful folk who value home, hearth, and good company.",
+  "half-elf": "Combining human ambition with elven grace, half-elves walk between two worlds.",
+  "half-orc": "Strong and resilient, half-orcs blend human determination with orcish ferocity.",
+  "gnome": "Curious and inventive, gnomes are small folk with a love for discovery and illusion.",
+  "tiefling": "Descended from fiends, tieflings bear the marks of their infernal heritage.",
+  "dragonborn": "Proud draconic humanoids who carry the blood and breath of ancient dragons.",
+  
+  // Expanded Races
+  "aarakocra": "Bird-like humanoids from the Elemental Plane of Air who soar through the skies.",
+  "aasimar": "Blessed with celestial heritage, aasimars are champions of good and light.",
+  "bugbear": "Massive goblinoids known for their stealth and brutal strength in combat.",
+  "centaur": "Half-human, half-horse beings who roam the wilds as fierce hunters and warriors.",
+  "changeling": "Shapeshifters who can alter their appearance at will to become anyone.",
+  "deep-gnome": "Also called svirfneblin, these gnomes dwell in the depths of the Underdark.",
+  "duergar": "Gray dwarves corrupted by the Underdark, known for their psionic abilities.",
+  "firbolg": "Gentle giants with a deep connection to nature and the fey.",
+  "genasi": "Elemental-touched humanoids born with the power of air, earth, fire, or water.",
+  "air-genasi": "Touched by elemental air, these genasi are swift and free as the wind.",
+  "earth-genasi": "Infused with elemental earth, these genasi are strong and unyielding.",
+  "fire-genasi": "Born of elemental fire, these genasi burn with inner flame and passion.",
+  "water-genasi": "Blessed by elemental water, these genasi flow like the tides.",
+  "gith": "Ancient humanoids who escaped mind flayer enslavement and now war among the planes.",
+  "githyanki": "Fierce warriors from the Astral Plane who raid the multiverse on red dragons.",
+  "githzerai": "Disciplined monks from Limbo who have mastered their minds through meditation.",
+  "goblin": "Small but cunning, goblins are resourceful survivors found throughout the world.",
+  "goliath": "Towering mountain dwellers who live for competition and glory in harsh climates.",
+  "grung": "Poisonous frog-like humanoids from tropical rainforests with a rigid caste system.",
+  "harengon": "Rabbit-folk blessed with luck and quick reflexes, always ready to leap into action.",
+  "hobgoblin": "Disciplined and militaristic goblinoids who excel in organized warfare.",
+  "kalashtar": "Humans bound to spirits of light, gifted with psychic powers and dual souls.",
+  "kenku": "Flightless bird-folk cursed to only speak by mimicking sounds they have heard.",
+  "kobold": "Small reptilian creatures distantly related to dragons, known for their traps.",
+  "leonin": "Proud lion-like humanoids who value honor and protect their prides fiercely.",
+  "lizardfolk": "Cold-blooded reptilian hunters who view the world through practical survival.",
+  "locathah": "Amphibious fish-folk who dwell in coastal waters and value community.",
+  "loxodon": "Elephant-like humanoids known for their wisdom, loyalty, and long memories.",
+  "minotaur": "Bull-headed warriors driven by passion and fury, born to charge into battle.",
+  "orc": "Fierce and aggressive, orcs are powerful warriors who thrive in harsh conditions.",
+  "owlin": "Owl-like humanoids with silent wings and keen senses for hunting in darkness.",
+  "satyr": "Fey creatures with goat legs who revel in music, celebration, and mischief.",
+  "shifter": "Descendants of lycanthropes who can temporarily enhance their bestial nature.",
+  "simic-hybrid": "Magically enhanced beings created by the Simic Combine with animal adaptations.",
+  "tabaxi": "Feline humanoids driven by curiosity to explore the world and collect stories.",
+  "thri-kreen": "Insectoid hunters from desert wastes with four arms and alien minds.",
+  "tortle": "Turtle-like wanderers who carry their homes on their backs and seek wisdom.",
+  "triton": "Aquatic guardians from the Elemental Plane of Water who protect the seas.",
+  "vedalken": "Blue-skinned perfectionists dedicated to logic, knowledge, and improvement.",
+  "verdan": "Goblinoid beings transformed by chaos magic into curious, adaptable creatures.",
+  "warforged": "Living constructs originally built for war who now seek their own purpose.",
+  "yuan-ti": "Serpentine humanoids with cold cunning and ancient ties to dark powers.",
+  "yuan-ti-pureblood": "The most human-like yuan-ti, masters of infiltration and manipulation.",
+  "fairy": "Tiny fey beings with gossamer wings and innate magical abilities.",
+  "hadozee": "Simian spacefaring folk with gliding membranes, adapted for life among the stars.",
+  "autognome": "Mechanical beings created by gnomes, clockwork constructs with their own souls.",
+  "plasmoid": "Amorphous ooze-like beings who can reshape their bodies at will.",
+  
+  // Subraces
+  "high-elf": "Elves with a natural gift for magic and a deep appreciation for the arcane arts.",
+  "wood-elf": "Forest-dwelling elves who are swift, stealthy, and attuned to nature.",
+  "dark-elf": "Also called drow, these elves dwell in the Underdark and worship dark powers.",
+  "hill-dwarf": "Hardy dwarves known for their keen senses, intuition, and remarkable resilience.",
+  "mountain-dwarf": "Strong dwarves trained in armor and weapons from an early age.",
+  "lightfoot-halfling": "Stealthy halflings who can easily hide and slip away unnoticed.",
+  "stout-halfling": "Hardy halflings with dwarven blood, resistant to poison and hardship.",
+  "forest-gnome": "Gnomes with a natural talent for illusion and communication with small animals.",
+  "rock-gnome": "Inventive gnomes with a knack for creating clever devices and contraptions.",
+};
+
 export interface RaceDetail {
   name: string;
   slug: string;
   desc: string;
+  shortDesc?: string;
   asi_desc: string;
   asi: { attributes: string[]; value: number }[];
   age: string;

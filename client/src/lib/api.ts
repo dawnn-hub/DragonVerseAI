@@ -196,6 +196,7 @@ export interface RaceDetail {
   name: string;
   slug: string;
   desc: string;
+  shortDesc?: string;
   asi_desc: string;
   asi: { attributes: string[]; value: number }[];
   age: string;

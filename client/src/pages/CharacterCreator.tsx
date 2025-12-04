@@ -312,9 +312,8 @@ export default function CharacterCreator() {
                     ) : (
                       <div className="space-y-3 pr-4">
                         {races.map((race) => {
-                          // Use the race description for the preview, not ability scores
-                          const raceDesc = (race.desc || '').replace(/\s+/g, ' ').trim();
-                          const shortDesc = raceDesc.length > 120 ? raceDesc.slice(0, 120) + '...' : raceDesc;
+                          // Use the short description from the API
+                          const shortDesc = race.shortDesc || race.desc?.slice(0, 100) || 'Select to view details';
                           
                           return (
                             <Card
