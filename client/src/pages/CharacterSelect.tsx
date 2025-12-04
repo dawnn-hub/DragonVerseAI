@@ -114,8 +114,10 @@ function CharacterCard({
               <button
                 onClick={(e) => { e.stopPropagation(); onGeneratePortrait(); }}
                 disabled={isGeneratingPortrait}
-                className="absolute inset-0 rounded-full bg-black/60 flex items-center justify-center opacity-0 group-hover/avatar:opacity-100 transition-opacity cursor-pointer"
+                className="absolute inset-0 rounded-full bg-black/60 flex items-center justify-center opacity-0 group-hover/avatar:opacity-100 focus:opacity-100 transition-opacity cursor-pointer"
                 data-testid={`button-generate-portrait-${character.id}`}
+                aria-label={`Generate AI portrait for ${character.name}`}
+                title="Generate AI Portrait"
               >
                 {isGeneratingPortrait ? (
                   <Loader2 className="w-5 h-5 text-white animate-spin" />
@@ -240,8 +242,13 @@ export default function CharacterSelect() {
 
   const portraitMutation = useMutation({
     mutationFn: generateCharacterPortrait,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['characters'] });
+    onSuccess: (data) => {
+      queryClient.setQueryData(['characters'], (old: Character[] | undefined) => {
+        if (!old) return old;
+        return old.map((char) => 
+          char.id === data.character.id ? data.character : char
+        );
+      });
       toast({
         title: "Portrait Generated!",
         description: "Your character's portrait has been created.",
