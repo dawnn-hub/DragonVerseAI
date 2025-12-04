@@ -417,6 +417,44 @@ export class DatabaseStorage implements IStorage {
       classes: classes.map(c => c.className)
     };
   }
+
+  async getSpellsByNames(names: string[]): Promise<Spell[]> {
+    if (!names || names.length === 0) return [];
+    
+    const spellList = await db.select().from(spells)
+      .where(or(...names.map(name => eq(spells.name, name))));
+    
+    return spellList;
+  }
+
+  async getSpellsByNamesWithClasses(names: string[]): Promise<(Spell & { classes: string[] })[]> {
+    if (!names || names.length === 0) return [];
+    
+    const spellList = await db.select().from(spells)
+      .where(or(...names.map(name => eq(spells.name, name))));
+    
+    if (spellList.length === 0) return [];
+    
+    // Get all class associations for these spells
+    const spellIds = spellList.map(s => s.id);
+    const classAssociations = await db.select()
+      .from(spellClasses)
+      .where(or(...spellIds.map(id => eq(spellClasses.spellId, id))));
+    
+    // Build class map
+    const classMap = new Map<string, string[]>();
+    for (const sc of classAssociations) {
+      if (!classMap.has(sc.spellId)) {
+        classMap.set(sc.spellId, []);
+      }
+      classMap.get(sc.spellId)!.push(sc.className);
+    }
+    
+    return spellList.map(spell => ({
+      ...spell,
+      classes: classMap.get(spell.id) || []
+    }));
+  }
 }
 
 export const storage = new DatabaseStorage();

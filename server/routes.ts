@@ -67,6 +67,28 @@ const openai = new OpenAI({
 
 const MAX_CHARACTERS_PER_USER = 5;
 
+// Helper function to get ability modifier from character stats
+function getAbilityModifier(stats: any, abilityName: string): number {
+  if (!stats) return 0;
+  const abilityMap: Record<string, string> = {
+    'STR': 'strength',
+    'DEX': 'dexterity',
+    'CON': 'constitution',
+    'INT': 'intelligence',
+    'WIS': 'wisdom',
+    'CHA': 'charisma',
+    'Strength': 'strength',
+    'Dexterity': 'dexterity',
+    'Constitution': 'constitution',
+    'Intelligence': 'intelligence',
+    'Wisdom': 'wisdom',
+    'Charisma': 'charisma'
+  };
+  const key = abilityMap[abilityName] || abilityName.toLowerCase();
+  const score = stats[key] || 10;
+  return Math.floor((score - 10) / 2);
+}
+
 // Helper function to roll dice
 function rollDice(count: number, sides: number): number {
   let total = 0;
@@ -1257,6 +1279,81 @@ export async function registerRoutes(
           details: parseResult.error.flatten() 
         });
         return;
+      }
+
+      // Validate spell preparation limits if preparedSpells is being updated
+      if (parseResult.data.preparedSpells !== undefined) {
+        const { getSpellcastingInfo, getMaxSpellLevel, getMaxPreparedSpells } = await import("@shared/spellcasting");
+        
+        const charClass = (character.class || '').toLowerCase();
+        const spellcastingInfo = getSpellcastingInfo(charClass);
+        
+        if (spellcastingInfo) {
+          // Extract ability scores from character stats
+          const stats = character.stats || {};
+          const abilityScores = {
+            int: stats.intelligence || 10,
+            wis: stats.wisdom || 10,
+            cha: stats.charisma || 10
+          };
+          
+          const maxSpellLevel = getMaxSpellLevel(charClass, character.level);
+          const maxPreparedSpells = getMaxPreparedSpells(charClass, character.level, abilityScores);
+          
+          // Dedupe spell names to prevent inflation attacks
+          const spellNames = [...new Set(parseResult.data.preparedSpells as string[])];
+          
+          // Fetch the spells from database to validate levels and class
+          const spells = await storage.getSpellsByNamesWithClasses(spellNames);
+          
+          // Verify all requested spells exist in database
+          if (spells.length !== spellNames.length) {
+            const foundNames = new Set(spells.map(s => s.name));
+            const unknownSpells = spellNames.filter(n => !foundNames.has(n));
+            res.status(400).json({ 
+              error: `Unknown spell(s): ${unknownSpells.join(', ')}`
+            });
+            return;
+          }
+          
+          // Count non-cantrip spells and validate
+          let nonCantripCount = 0;
+          for (const spell of spells) {
+            const spellLevel = typeof spell.level === 'number' ? spell.level : parseInt(spell.level as string) || 0;
+            
+            // Check if spell belongs to character's class (normalize both to lowercase)
+            const spellClasses = (spell.classes || []).map(c => c.toLowerCase());
+            if (!spellClasses.includes(charClass)) {
+              res.status(400).json({ 
+                error: `Cannot prepare ${spell.name}: this spell is not available to ${character.class} class`
+              });
+              return;
+            }
+            
+            // Check if spell level is accessible
+            if (spellLevel > 0 && spellLevel > maxSpellLevel) {
+              res.status(400).json({ 
+                error: `Cannot prepare ${spell.name}: spell level ${spellLevel} is not yet accessible at character level ${character.level}`
+              });
+              return;
+            }
+            
+            if (spellLevel > 0) {
+              nonCantripCount++;
+            }
+          }
+          
+          // Check spell count limit
+          if (nonCantripCount > maxPreparedSpells) {
+            res.status(400).json({ 
+              error: `Cannot prepare ${nonCantripCount} spells: maximum is ${maxPreparedSpells} at your current level`
+            });
+            return;
+          }
+          
+          // Replace with validated, deduped spell list
+          parseResult.data.preparedSpells = spellNames;
+        }
       }
 
       const updatedCharacter = await storage.updateCharacter(req.params.id, userId, parseResult.data);
