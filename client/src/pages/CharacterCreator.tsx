@@ -483,6 +483,16 @@ const EXOTIC_LANGUAGES = [
   "Primordial", "Sylvan", "Undercommon"
 ];
 
+// Race-specific and other languages from D&D 5e
+const RACIAL_LANGUAGES = [
+  "Aarakocra", "Aquan", "Auran", "Gith", "Gnoll", "Grung", "Ignan", "Kenku",
+  "Leonin", "Loxodon", "Minotaur", "Quori", "Sphinx", "Terran", "Vedalken",
+  "Void Speech", "Zemnian"
+];
+
+// All selectable languages combined
+const ALL_LANGUAGES = [...STANDARD_LANGUAGES, ...EXOTIC_LANGUAGES, ...RACIAL_LANGUAGES];
+
 const STANDARD_ARRAY = [15, 14, 13, 12, 10, 8];
 // Extended Point Buy costs - official D&D 5e rules plus extended range
 // Official range is 8-15, but we allow 1-18 for flexibility
@@ -2016,21 +2026,28 @@ export default function CharacterCreator() {
               
               // Parse race languages
               if (draft.race?.languages) {
-                const langText = draft.race.languages.toLowerCase();
+                const langText = draft.race.languages;
+                const langTextLower = langText.toLowerCase();
                 
-                // Extract known languages from the text
-                const allLangs = [...STANDARD_LANGUAGES, ...EXOTIC_LANGUAGES];
-                allLangs.forEach(lang => {
-                  if (langText.includes(lang.toLowerCase())) {
-                    knownLanguages.push(lang);
+                // Extract known languages from the text using ALL_LANGUAGES
+                ALL_LANGUAGES.forEach(lang => {
+                  if (langTextLower.includes(lang.toLowerCase())) {
+                    if (!knownLanguages.includes(lang)) {
+                      knownLanguages.push(lang);
+                    }
                   }
                 });
                 
-                // Check for language choices in race
-                const raceChoiceMatch = langText.match(/(\d+|one|two|three|four)\s+(?:other\s+)?(?:language|languages)\s+of\s+(?:your|the player's)\s+choice/i);
+                // Check for language choices in race (patterns like "one other language", "two languages of your choice")
+                const raceChoiceMatch = langTextLower.match(/(\d+|one|two|three|four)\s+(?:other\s+)?(?:language|languages)\s*(?:of\s+(?:your|the player's)\s+choice)?/i);
                 if (raceChoiceMatch) {
                   const numWord = raceChoiceMatch[1].toLowerCase();
                   raceChoices = numWord === 'one' ? 1 : numWord === 'two' ? 2 : numWord === 'three' ? 3 : numWord === 'four' ? 4 : parseInt(numWord) || 0;
+                }
+                
+                // Also check for "additional language" pattern
+                if (langTextLower.includes('additional language') || langTextLower.includes('one language')) {
+                  if (raceChoices === 0) raceChoices = 1;
                 }
               }
               
@@ -2047,26 +2064,26 @@ export default function CharacterCreator() {
               
               // Parse background languages
               if (draft.background?.languages) {
-                const bgLangText = draft.background.languages.toLowerCase();
+                const bgLangText = draft.background.languages;
+                const bgLangTextLower = bgLangText.toLowerCase();
                 
                 // Check for specific languages mentioned
-                const allLangs = [...STANDARD_LANGUAGES, ...EXOTIC_LANGUAGES];
-                allLangs.forEach(lang => {
-                  if (bgLangText.includes(lang.toLowerCase()) && !knownLanguages.includes(lang)) {
+                ALL_LANGUAGES.forEach(lang => {
+                  if (bgLangTextLower.includes(lang.toLowerCase()) && !knownLanguages.includes(lang)) {
                     knownLanguages.push(lang);
                   }
                 });
                 
                 // Check for "Thieves' Cant" specifically
-                if (bgLangText.includes("thieves' cant") || bgLangText.includes("thieves cant")) {
+                if (bgLangTextLower.includes("thieves' cant") || bgLangTextLower.includes("thieves cant")) {
                   if (!classLanguages.includes("Thieves' Cant")) {
                     classLanguages.push("Thieves' Cant");
                   }
                 }
                 
-                // Check for language choices
-                const bgChoiceMatch = bgLangText.match(/(\d+|one|two|three|four)\s+(?:language|languages)?\s*(?:of\s+(?:your|the player's)\s+choice)?/i);
-                if (bgChoiceMatch && !bgLangText.includes("thieves")) {
+                // Check for language choices (patterns like "Two of your choice", "One language of your choice")
+                const bgChoiceMatch = bgLangTextLower.match(/(\d+|one|two|three|four)\s*(?:language|languages)?\s*(?:of\s+(?:your|the player's)\s+choice)?/i);
+                if (bgChoiceMatch && !bgLangTextLower.includes("thieves")) {
                   const numWord = bgChoiceMatch[1].toLowerCase();
                   backgroundChoices = numWord === 'one' ? 1 : numWord === 'two' ? 2 : numWord === 'three' ? 3 : numWord === 'four' ? 4 : parseInt(numWord) || 0;
                 }
@@ -2223,6 +2240,51 @@ export default function CharacterCreator() {
                                 <div
                                   key={lang}
                                   data-testid={`lang-${lang.toLowerCase()}`}
+                                  onClick={() => {
+                                    if (isKnown) return;
+                                    if (isSelected) {
+                                      updateDraft({ selectedLanguages: draft.selectedLanguages.filter(l => l !== lang) });
+                                    } else if (remainingChoices > 0) {
+                                      updateDraft({ selectedLanguages: [...draft.selectedLanguages, lang] });
+                                    }
+                                  }}
+                                  className={`p-2 rounded-lg border text-sm font-medium transition-all
+                                    ${isKnown 
+                                      ? 'bg-green-500/20 border-green-500/40 text-green-300 cursor-default' 
+                                      : isSelected
+                                        ? 'bg-primary/20 border-primary/60 text-primary cursor-pointer'
+                                        : canSelect
+                                          ? 'bg-[#252540]/50 border-amber-900/20 text-amber-100 hover:border-primary/50 cursor-pointer'
+                                          : 'bg-[#252540]/30 border-amber-900/10 text-amber-100/40 cursor-not-allowed'
+                                    }`}
+                                >
+                                  <div className="flex items-center gap-2">
+                                    {isKnown && <CheckCircle2 className="w-4 h-4 text-green-400" />}
+                                    {isSelected && !isKnown && <CheckCircle2 className="w-4 h-4 text-primary" />}
+                                    {lang}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </CardContent>
+                      </Card>
+
+                      {/* Racial/Rare Languages */}
+                      <Card className="bg-[#1a1a2e]/90 border-amber-900/30">
+                        <CardContent className="p-4">
+                          <h3 className="text-sm font-bold text-amber-400 uppercase tracking-wide mb-3">
+                            Racial & Rare Languages
+                          </h3>
+                          <div className="grid grid-cols-2 gap-2">
+                            {RACIAL_LANGUAGES.map((lang) => {
+                              const isKnown = knownLanguages.includes(lang);
+                              const isSelected = draft.selectedLanguages.includes(lang);
+                              const canSelect = !isKnown && (isSelected || remainingChoices > 0);
+                              return (
+                                <div
+                                  key={lang}
+                                  data-testid={`lang-${lang.toLowerCase().replace(/\s+/g, '-')}`}
                                   onClick={() => {
                                     if (isKnown) return;
                                     if (isSelected) {
