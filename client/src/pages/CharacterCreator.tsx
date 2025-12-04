@@ -10,6 +10,18 @@ import { Separator } from "@/components/ui/separator";
 import { ChevronRight, ChevronLeft, Save, Shield, Sword, Brain, Hand } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
+// Generated Assets
+import humanImg from "@assets/generated_images/portrait_of_a_human_ranger..png";
+import elfImg from "@assets/generated_images/portrait_of_an_elf_wizard..png";
+import dwarfImg from "@assets/generated_images/portrait_of_a_dwarf_warrior..png";
+import halflingImg from "@assets/generated_images/portrait_of_a_halfling_rogue..png";
+import dragonbornImg from "@assets/generated_images/portrait_of_a_dragonborn_paladin..png";
+import gnomeImg from "@assets/generated_images/portrait_of_a_gnome_artificer..png";
+import tieflingImg from "@assets/generated_images/portrait_of_a_tiefling_warlock..png";
+import orcImg from "@assets/generated_images/portrait_of_a_half-orc_barbarian..png";
+import goliathImg from "@assets/generated_images/portrait_of_a_goliath_fighter..png";
+import aasimarImg from "@assets/generated_images/portrait_of_an_aasimar_cleric..png";
+
 // Mock Data for 5e - Expanded based on D&D Beyond
 const RACES = [
   { 
@@ -18,7 +30,7 @@ const RACES = [
     traits: "Resourceful, Skillful, Versatile", 
     details: "+1 to all Ability Scores, Extra Language",
     speed: "30ft",
-    image: "https://www.dndbeyond.com/avatars/43940/544/638607451216364998.jpeg"
+    image: humanImg
   },
   { 
     id: "elf", 
@@ -26,7 +38,7 @@ const RACES = [
     traits: "Darkvision, Fey Ancestry, Keen Senses, Trance", 
     details: "+2 Dex, Perception proficiency",
     speed: "30ft",
-    image: "https://www.dndbeyond.com/avatars/43940/468/638607449396397760.jpeg"
+    image: elfImg
   },
   { 
     id: "dwarf", 
@@ -34,7 +46,7 @@ const RACES = [
     traits: "Darkvision, Dwarven Resilience, Stonecunning", 
     details: "+2 Con, Poison Resistance",
     speed: "25ft",
-    image: "https://www.dndbeyond.com/avatars/43940/450/638607448979027418.jpeg"
+    image: dwarfImg
   },
   { 
     id: "halfling", 
@@ -42,7 +54,7 @@ const RACES = [
     traits: "Lucky, Brave, Halfling Nimbleness", 
     details: "+2 Dex, Reroll 1s on d20",
     speed: "25ft",
-    image: "https://www.dndbeyond.com/avatars/43940/519/638607450550577748.jpeg"
+    image: halflingImg
   },
   { 
     id: "dragonborn", 
@@ -50,7 +62,7 @@ const RACES = [
     traits: "Breath Weapon, Damage Resistance", 
     details: "+2 Str, +1 Cha, Draconic Ancestry",
     speed: "30ft",
-    image: "https://www.dndbeyond.com/avatars/43940/434/638607448650206891.jpeg"
+    image: dragonbornImg
   },
   { 
     id: "gnome", 
@@ -58,7 +70,7 @@ const RACES = [
     traits: "Darkvision, Gnome Cunning", 
     details: "+2 Int, Adv. on Int/Wis/Cha saves vs Magic",
     speed: "25ft",
-    image: "https://www.dndbeyond.com/avatars/43940/481/638607449735178095.jpeg"
+    image: gnomeImg
   },
   { 
     id: "tiefling", 
@@ -66,7 +78,7 @@ const RACES = [
     traits: "Darkvision, Hellish Resistance, Infernal Legacy", 
     details: "+2 Cha, +1 Int, Fire Resistance",
     speed: "30ft",
-    image: "https://www.dndbeyond.com/avatars/43940/585/638607451955402370.jpeg"
+    image: tieflingImg
   },
   { 
     id: "orc", 
@@ -74,7 +86,7 @@ const RACES = [
     traits: "Adrenaline Rush, Darkvision, Relentless Endurance", 
     details: "+2 Str, +1 Con, Powerful Build",
     speed: "30ft",
-    image: "https://www.dndbeyond.com/avatars/43940/566/638607451596013399.png"
+    image: orcImg
   },
   { 
     id: "goliath", 
@@ -82,7 +94,7 @@ const RACES = [
     traits: "Stone's Endurance, Powerful Build, Mountain Born", 
     details: "+2 Str, +1 Con, Athletics proficiency",
     speed: "30ft",
-    image: "https://www.dndbeyond.com/avatars/43940/489/638607450041758398.png"
+    image: goliathImg
   },
   { 
     id: "aasimar", 
@@ -90,7 +102,7 @@ const RACES = [
     traits: "Darkvision, Celestial Resistance, Healing Hands", 
     details: "+2 Cha, Light Bearer",
     speed: "30ft",
-    image: "https://www.dndbeyond.com/avatars/43940/407/638607447894976032.jpeg"
+    image: aasimarImg
   }
 ];
 
