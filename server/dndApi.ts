@@ -1,6 +1,86 @@
 const OPEN5E_BASE = "https://api.open5e.com/v1";
 const DND5E_BASE = "https://www.dnd5eapi.co/api";
 
+// Utility to strip markdown formatting from text
+function stripMarkdown(text: string | null | undefined): string {
+  if (!text) return "";
+  return text
+    // Remove headers (# ## ### etc)
+    .replace(/^#{1,6}\s+/gm, '')
+    // Remove bold/italic markers (* ** _ __)
+    .replace(/\*\*\*(.+?)\*\*\*/g, '$1')
+    .replace(/\*\*(.+?)\*\*/g, '$1')
+    .replace(/\*(.+?)\*/g, '$1')
+    .replace(/___(.+?)___/g, '$1')
+    .replace(/__(.+?)__/g, '$1')
+    .replace(/_(.+?)_/g, '$1')
+    // Remove standalone asterisks at start of lines (bullet points)
+    .replace(/^\s*\*\s+/gm, '• ')
+    // Remove markdown links [text](url) -> text
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    // Remove inline code backticks
+    .replace(/`([^`]+)`/g, '$1')
+    // Remove horizontal rules
+    .replace(/^[-*_]{3,}\s*$/gm, '')
+    // Clean up excessive whitespace
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+// Clean all text fields in a race object
+function cleanRaceDetail(race: RaceDetail): RaceDetail {
+  return {
+    ...race,
+    desc: stripMarkdown(race.desc),
+    asi_desc: stripMarkdown(race.asi_desc),
+    age: stripMarkdown(race.age),
+    alignment: stripMarkdown(race.alignment),
+    size: stripMarkdown(race.size),
+    speed_desc: stripMarkdown(race.speed_desc),
+    languages: stripMarkdown(race.languages),
+    vision: stripMarkdown(race.vision),
+    traits: stripMarkdown(race.traits),
+    subraces: race.subraces?.map(sub => ({
+      ...sub,
+      desc: stripMarkdown(sub.desc)
+    })) || []
+  };
+}
+
+// Clean all text fields in a class object
+function cleanClassDetail(cls: ClassDetail): ClassDetail {
+  return {
+    ...cls,
+    desc: stripMarkdown(cls.desc),
+    hp_at_1st_level: stripMarkdown(cls.hp_at_1st_level),
+    hp_at_higher_levels: stripMarkdown(cls.hp_at_higher_levels),
+    prof_armor: stripMarkdown(cls.prof_armor),
+    prof_weapons: stripMarkdown(cls.prof_weapons),
+    prof_tools: stripMarkdown(cls.prof_tools),
+    prof_skills: stripMarkdown(cls.prof_skills),
+    equipment: stripMarkdown(cls.equipment),
+    archetypes: cls.archetypes?.map(arch => ({
+      ...arch,
+      desc: stripMarkdown(arch.desc)
+    })) || []
+  };
+}
+
+// Clean all text fields in a background object
+function cleanBackgroundDetail(bg: BackgroundDetail): BackgroundDetail {
+  return {
+    ...bg,
+    desc: stripMarkdown(bg.desc),
+    skill_proficiencies: stripMarkdown(bg.skill_proficiencies),
+    tool_proficiencies: stripMarkdown(bg.tool_proficiencies),
+    languages: stripMarkdown(bg.languages),
+    equipment: stripMarkdown(bg.equipment),
+    feature: stripMarkdown(bg.feature),
+    feature_desc: stripMarkdown(bg.feature_desc),
+    suggested_characteristics: stripMarkdown(bg.suggested_characteristics)
+  };
+}
+
 export interface RaceDetail {
   name: string;
   slug: string;
@@ -1112,14 +1192,17 @@ export async function getAllRacesDetailed(): Promise<RaceDetail[]> {
   allRaces.sort((a, b) => a.name.localeCompare(b.name));
   
   console.log(`Total races available: ${allRaces.length} (${allRaces.length - EXTENDED_RACES.length} from API + ${EXTENDED_RACES.length} extended)`);
-  return allRaces;
+  
+  // Clean markdown from all race text fields
+  return allRaces.map(cleanRaceDetail);
 }
 
 export async function getRaceDetailed(slug: string): Promise<RaceDetail | null> {
   try {
     const response = await fetch(`${OPEN5E_BASE}/races/${slug}/`);
     if (response.ok) {
-      return await response.json();
+      const race = await response.json();
+      return cleanRaceDetail(race);
     }
   } catch (e) {
     console.error("Failed to fetch race:", e);
@@ -1132,7 +1215,8 @@ export async function getAllClassesDetailed(): Promise<ClassDetail[]> {
     const response = await fetch(`${OPEN5E_BASE}/classes/?limit=20`);
     if (response.ok) {
       const data = await response.json();
-      return data.results || [];
+      // Clean markdown from all class text fields
+      return (data.results || []).map(cleanClassDetail);
     }
   } catch (e) {
     console.error("Failed to fetch classes:", e);
@@ -1144,7 +1228,8 @@ export async function getClassDetailed(slug: string): Promise<ClassDetail | null
   try {
     const response = await fetch(`${OPEN5E_BASE}/classes/${slug}/`);
     if (response.ok) {
-      return await response.json();
+      const cls = await response.json();
+      return cleanClassDetail(cls);
     }
   } catch (e) {
     console.error("Failed to fetch class:", e);
@@ -1157,7 +1242,8 @@ export async function getAllBackgrounds(): Promise<BackgroundDetail[]> {
     const response = await fetch(`${OPEN5E_BASE}/backgrounds/?limit=50`);
     if (response.ok) {
       const data = await response.json();
-      return data.results || [];
+      // Clean markdown from all background text fields
+      return (data.results || []).map(cleanBackgroundDetail);
     }
   } catch (e) {
     console.error("Failed to fetch backgrounds:", e);
@@ -1169,7 +1255,8 @@ export async function getBackgroundDetailed(slug: string): Promise<BackgroundDet
   try {
     const response = await fetch(`${OPEN5E_BASE}/backgrounds/${slug}/`);
     if (response.ok) {
-      return await response.json();
+      const bg = await response.json();
+      return cleanBackgroundDetail(bg);
     }
   } catch (e) {
     console.error("Failed to fetch background:", e);
