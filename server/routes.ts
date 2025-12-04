@@ -1,5 +1,7 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
+import fs from "fs";
+import path from "path";
 import { storage } from "./storage";
 import { setupAuth, isAuthenticated } from "./auth";
 import { 
@@ -153,22 +155,42 @@ export async function registerRoutes(
         return;
       }
 
-      const prompt = `Fantasy character portrait for D&D: A ${character.race}${character.subrace ? ` (${character.subrace})` : ''} ${character.class}${character.subclass ? ` (${character.subclass})` : ''} named ${character.name}. High fantasy art style, detailed face, dramatic lighting, heroic pose, medieval fantasy setting. Professional illustration suitable for a tabletop RPG character portrait.`;
+      // Build detailed prompt from character info
+      const raceInfo = character.subrace ? `${character.subrace} ${character.race}` : character.race;
+      const classInfo = character.subclass ? `${character.class} (${character.subclass})` : character.class;
+      
+      const prompt = `Fantasy character portrait for D&D 5e: A heroic ${raceInfo} ${classInfo} named ${character.name}. High fantasy art style, detailed face with expressive features, dramatic cinematic lighting, epic heroic pose, medieval fantasy setting with rich atmosphere. Professional digital illustration suitable for a tabletop RPG character portrait. Portrait orientation, upper body focus, painterly style.`;
 
+      // Using gpt-image-1 model with Replit's AI Integrations
+      // the newest OpenAI image model is "gpt-image-1". do not change this unless explicitly requested by the user
       const response = await openai.images.generate({
-        model: "dall-e-3",
+        model: "gpt-image-1",
         prompt,
-        n: 1,
         size: "1024x1024",
-        quality: "standard",
       });
 
-      const imageUrl = response.data?.[0]?.url;
+      const base64Image = response.data?.[0]?.b64_json;
       
-      if (!imageUrl) {
+      if (!base64Image) {
         res.status(500).json({ error: "Failed to generate portrait" });
         return;
       }
+
+      // Save image to file system
+      const portraitsDir = path.join(process.cwd(), "attached_assets", "portraits");
+      if (!fs.existsSync(portraitsDir)) {
+        fs.mkdirSync(portraitsDir, { recursive: true });
+      }
+
+      const filename = `portrait_${character.id}_${Date.now()}.png`;
+      const filepath = path.join(portraitsDir, filename);
+      
+      // Write base64 image to file
+      const imageBuffer = Buffer.from(base64Image, "base64");
+      fs.writeFileSync(filepath, imageBuffer);
+
+      // Store relative URL for serving
+      const imageUrl = `/assets/portraits/${filename}`;
 
       const updated = await storage.updateCharacter(req.params.id, userId, { portraitUrl: imageUrl });
       res.json({ portraitUrl: imageUrl, character: updated });
