@@ -62,6 +62,73 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  HoverCard,
+  HoverCardContent,
+  HoverCardTrigger,
+} from "@/components/ui/hover-card";
+import { Clock, Ruler, Timer, FlaskConical } from "lucide-react";
+
+function SpellTooltip({ spell }: { spell: DndSpell }) {
+  const desc = Array.isArray(spell.desc) ? spell.desc.join('\n\n') : spell.desc;
+  const higherLevel = spell.higher_level 
+    ? (Array.isArray(spell.higher_level) ? spell.higher_level.join('\n\n') : spell.higher_level)
+    : null;
+  const components = Array.isArray(spell.components) ? spell.components.join(', ') : spell.components;
+  const spellLevel = typeof spell.level === 'number' ? spell.level : parseInt(spell.level as string) || 0;
+  
+  return (
+    <div className="space-y-3 max-w-sm">
+      <div>
+        <h4 className="font-display text-lg text-amber-900">{spell.name}</h4>
+        <p className="text-xs text-amber-700 italic">
+          {spellLevel === 0 ? `${spell.school} cantrip` : `Level ${spellLevel} ${spell.school}`}
+        </p>
+      </div>
+      
+      <div className="grid grid-cols-2 gap-2 text-xs">
+        <div className="flex items-center gap-1 text-gray-600">
+          <Clock className="w-3 h-3" />
+          <span>{spell.casting_time}</span>
+        </div>
+        <div className="flex items-center gap-1 text-gray-600">
+          <Ruler className="w-3 h-3" />
+          <span>{spell.range}</span>
+        </div>
+        <div className="flex items-center gap-1 text-gray-600">
+          <Timer className="w-3 h-3" />
+          <span>{spell.duration}</span>
+        </div>
+        <div className="flex items-center gap-1 text-gray-600">
+          <FlaskConical className="w-3 h-3" />
+          <span>{components}</span>
+        </div>
+      </div>
+      
+      <div className="flex gap-2">
+        {spell.concentration && (
+          <Badge className="text-[10px] bg-purple-200 text-purple-800">Concentration</Badge>
+        )}
+        {spell.ritual && (
+          <Badge className="text-[10px] bg-green-200 text-green-800">Ritual</Badge>
+        )}
+      </div>
+      
+      <Separator />
+      
+      <div className="text-xs text-gray-700 max-h-32 overflow-y-auto">
+        <p className="whitespace-pre-wrap">{desc}</p>
+      </div>
+      
+      {higherLevel && (
+        <div className="text-xs">
+          <p className="font-semibold text-amber-800">At Higher Levels:</p>
+          <p className="text-gray-600 whitespace-pre-wrap">{higherLevel}</p>
+        </div>
+      )}
+    </div>
+  );
+}
 
 interface InventoryItem {
   id: string;
@@ -828,29 +895,40 @@ export default function CharacterSheet() {
                               const spell = classSpells.find((s: DndSpell) => s.name === spellName);
                               const spellLevel = spell ? (typeof spell.level === 'number' ? spell.level : 0) : 0;
                               return (
-                                <div
-                                  key={spellName}
-                                  className="flex items-center justify-between p-2 bg-indigo-50 rounded-lg border border-indigo-200"
-                                >
-                                  <div className="flex items-center gap-2">
-                                    <Sparkles className="w-4 h-4 text-indigo-500" />
-                                    <span className="font-medium text-indigo-900">{spellName}</span>
-                                    {spell && (
-                                      <Badge className="text-xs bg-indigo-200 text-indigo-800">
-                                        {spellLevel === 0 ? 'Cantrip' : `Level ${spellLevel}`}
-                                      </Badge>
-                                    )}
-                                  </div>
-                                  <Button
-                                    size="sm"
-                                    variant="ghost"
-                                    onClick={() => handleTogglePreparedSpell(spellName, spellLevel)}
-                                    className="text-red-500 hover:text-red-700"
-                                    data-testid={`button-unprepare-${spellName.toLowerCase().replace(/\s+/g, '-')}`}
-                                  >
-                                    <X className="w-4 h-4" />
-                                  </Button>
-                                </div>
+                                <HoverCard key={spellName} openDelay={200} closeDelay={100}>
+                                  <HoverCardTrigger asChild>
+                                    <div
+                                      className="flex items-center justify-between p-2 bg-indigo-50 rounded-lg border border-indigo-200 cursor-pointer"
+                                    >
+                                      <div className="flex items-center gap-2">
+                                        <Sparkles className="w-4 h-4 text-indigo-500" />
+                                        <span className="font-medium text-indigo-900">{spellName}</span>
+                                        {spell && (
+                                          <Badge className="text-xs bg-indigo-200 text-indigo-800">
+                                            {spellLevel === 0 ? 'Cantrip' : `Level ${spellLevel}`}
+                                          </Badge>
+                                        )}
+                                      </div>
+                                      <Button
+                                        size="sm"
+                                        variant="ghost"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleTogglePreparedSpell(spellName, spellLevel);
+                                        }}
+                                        className="text-red-500 hover:text-red-700"
+                                        data-testid={`button-unprepare-${spellName.toLowerCase().replace(/\s+/g, '-')}`}
+                                      >
+                                        <X className="w-4 h-4" />
+                                      </Button>
+                                    </div>
+                                  </HoverCardTrigger>
+                                  {spell && (
+                                    <HoverCardContent className="w-80 parchment-light border-2 border-amber-200" side="right">
+                                      <SpellTooltip spell={spell} />
+                                    </HoverCardContent>
+                                  )}
+                                </HoverCard>
                               );
                             })}
                           </div>
@@ -893,47 +971,53 @@ export default function CharacterSheet() {
                                   const canSelect = isAccessible && (isPrepared || spellLevel === 0 || !isAtSpellLimit);
                                   
                                   return (
-                                    <div
-                                      key={spell.name}
-                                      className={`flex items-center justify-between p-2 rounded-lg border transition-colors ${
-                                        !isAccessible 
-                                          ? 'bg-gray-100 border-gray-200 opacity-50 cursor-not-allowed'
-                                          : isPrepared 
-                                            ? 'bg-indigo-100 border-indigo-300 cursor-pointer' 
-                                            : canSelect
-                                              ? 'bg-white border-gray-200 hover:bg-gray-50 cursor-pointer'
-                                              : 'bg-gray-50 border-gray-200 opacity-60 cursor-not-allowed'
-                                      }`}
-                                      onClick={() => {
-                                        if (isAccessible && canSelect) {
-                                          handleTogglePreparedSpell(spell.name, spellLevel);
-                                        }
-                                      }}
-                                      data-testid={`spell-option-${spell.slug || spell.name.toLowerCase().replace(/\s+/g, '-')}`}
-                                    >
-                                      <div className="flex items-center gap-2">
-                                        <span className={`font-medium ${
-                                          !isAccessible ? 'text-gray-400' : isPrepared ? 'text-indigo-900' : 'text-gray-900'
-                                        }`}>
-                                          {spell.name}
-                                        </span>
-                                        {spell.concentration && (
-                                          <Badge className="text-[10px] bg-purple-200 text-purple-800">C</Badge>
-                                        )}
-                                        {spell.ritual && (
-                                          <Badge className="text-[10px] bg-green-200 text-green-800">R</Badge>
-                                        )}
-                                      </div>
-                                      <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${
-                                        !isAccessible 
-                                          ? 'border-gray-300 bg-gray-200'
-                                          : isPrepared 
-                                            ? 'bg-indigo-500 border-indigo-500' 
-                                            : 'border-gray-300'
-                                      }`}>
-                                        {isPrepared && <Check className="w-3 h-3 text-white" />}
-                                      </div>
-                                    </div>
+                                    <HoverCard key={spell.name} openDelay={200} closeDelay={100}>
+                                      <HoverCardTrigger asChild>
+                                        <div
+                                          className={`flex items-center justify-between p-2 rounded-lg border transition-colors ${
+                                            !isAccessible 
+                                              ? 'bg-gray-100 border-gray-200 opacity-50 cursor-not-allowed'
+                                              : isPrepared 
+                                                ? 'bg-indigo-100 border-indigo-300 cursor-pointer' 
+                                                : canSelect
+                                                  ? 'bg-white border-gray-200 hover:bg-gray-50 cursor-pointer'
+                                                  : 'bg-gray-50 border-gray-200 opacity-60 cursor-not-allowed'
+                                          }`}
+                                          onClick={() => {
+                                            if (isAccessible && canSelect) {
+                                              handleTogglePreparedSpell(spell.name, spellLevel);
+                                            }
+                                          }}
+                                          data-testid={`spell-option-${spell.slug || spell.name.toLowerCase().replace(/\s+/g, '-')}`}
+                                        >
+                                          <div className="flex items-center gap-2">
+                                            <span className={`font-medium ${
+                                              !isAccessible ? 'text-gray-400' : isPrepared ? 'text-indigo-900' : 'text-gray-900'
+                                            }`}>
+                                              {spell.name}
+                                            </span>
+                                            {spell.concentration && (
+                                              <Badge className="text-[10px] bg-purple-200 text-purple-800">C</Badge>
+                                            )}
+                                            {spell.ritual && (
+                                              <Badge className="text-[10px] bg-green-200 text-green-800">R</Badge>
+                                            )}
+                                          </div>
+                                          <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${
+                                            !isAccessible 
+                                              ? 'border-gray-300 bg-gray-200'
+                                              : isPrepared 
+                                                ? 'bg-indigo-500 border-indigo-500' 
+                                                : 'border-gray-300'
+                                          }`}>
+                                            {isPrepared && <Check className="w-3 h-3 text-white" />}
+                                          </div>
+                                        </div>
+                                      </HoverCardTrigger>
+                                      <HoverCardContent className="w-80 parchment-light border-2 border-amber-200" side="left">
+                                        <SpellTooltip spell={spell} />
+                                      </HoverCardContent>
+                                    </HoverCard>
                                   );
                                 })}
                               </div>
