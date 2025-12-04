@@ -14,6 +14,13 @@ import { useAuth } from "@/hooks/useAuth";
 import { queryClient } from "@/lib/queryClient";
 import { getCharacter, updateCharacter, getSpellsByClass, type DndSpell } from "@/lib/api";
 import type { Character } from "@shared/schema";
+import { 
+  getMaxSpellLevel, 
+  getMaxPreparedSpells, 
+  getSpellcastingInfo,
+  canAccessSpellLevel,
+  getSpellLimitLabel
+} from "@shared/spellcasting";
 import {
   ArrowLeft,
   Save,
@@ -219,6 +226,20 @@ export default function CharacterSheet() {
   const hitDie = getHitDie(character?.class || 'fighter');
   const maxHP = calculateMaxHP(character?.level || 1, conMod, hitDie);
 
+  // Spellcasting calculations
+  const spellcastingInfo = character ? getSpellcastingInfo(character.class) : null;
+  const maxSpellLevel = character ? getMaxSpellLevel(character.class, character.level) : 0;
+  const maxPreparedSpells = character ? getMaxPreparedSpells(
+    character.class,
+    character.level,
+    { int: character.int || 10, wis: character.wis || 10, cha: character.cha || 10 }
+  ) : 0;
+  const spellLimitLabel = character ? getSpellLimitLabel(character.class) : 'Prepared Spells';
+  const isAtSpellLimit = preparedSpells.filter(s => {
+    const spell = classSpells.find((cs: DndSpell) => cs.name === s);
+    return spell && (typeof spell.level === 'number' ? spell.level : parseInt(spell.level as string) || 0) > 0;
+  }).length >= maxPreparedSpells;
+
   // Early returns after all hooks
   if (authLoading || isLoading) {
     return (
@@ -298,11 +319,42 @@ export default function CharacterSheet() {
     setHasUnsavedChanges(true);
   };
 
-  const handleTogglePreparedSpell = (spellName: string) => {
+  const handleTogglePreparedSpell = (spellName: string, spellLevel: number) => {
+    const spell = classSpells.find((s: DndSpell) => s.name === spellName);
+    const level = spellLevel;
+    
+    // Check if spell level is accessible
+    if (level > 0 && level > maxSpellLevel) {
+      toast({
+        title: "Spell Too High Level",
+        description: `You need to be a higher level to ${spellcastingInfo?.type === 'known' ? 'learn' : 'prepare'} level ${level} spells.`,
+        variant: "destructive",
+      });
+      return;
+    }
+    
     setPreparedSpells(prev => {
       if (prev.includes(spellName)) {
         return prev.filter(s => s !== spellName);
       }
+      
+      // Count non-cantrip spells for limit check
+      const currentNonCantrips = prev.filter(s => {
+        const sp = classSpells.find((cs: DndSpell) => cs.name === s);
+        const spLevel = sp ? (typeof sp.level === 'number' ? sp.level : parseInt(sp.level as string) || 0) : 0;
+        return spLevel > 0;
+      }).length;
+      
+      // Check if at limit (cantrips don't count toward limit)
+      if (level > 0 && currentNonCantrips >= maxPreparedSpells) {
+        toast({
+          title: "Spell Limit Reached",
+          description: `You can only ${spellcastingInfo?.type === 'known' ? 'know' : 'prepare'} ${maxPreparedSpells} spells at your current level.`,
+          variant: "destructive",
+        });
+        return prev;
+      }
+      
       return [...prev, spellName];
     });
     setHasUnsavedChanges(true);
@@ -716,120 +768,182 @@ export default function CharacterSheet() {
                 </p>
               </Card>
             ) : (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                {/* Prepared Spells */}
+              <div className="space-y-4">
+                {/* Spellcasting Info Bar */}
                 <Card className="parchment-light border-2 border-amber-200">
-                  <CardHeader className="pb-2">
-                    <CardTitle className="font-display text-amber-800 flex items-center gap-2">
-                      <Star className="w-5 h-5 text-yellow-500 fill-current" />
-                      Prepared Spells ({preparedSpells.length})
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <ScrollArea className="h-[300px]">
-                      {preparedSpells.length === 0 ? (
-                        <p className="text-center text-amber-600 py-8">
-                          No spells prepared. Select spells from the list to prepare them.
-                        </p>
-                      ) : (
-                        <div className="space-y-2">
-                          {preparedSpells.map((spellName) => {
-                            const spell = classSpells.find((s: DndSpell) => s.name === spellName);
-                            return (
-                              <div
-                                key={spellName}
-                                className="flex items-center justify-between p-2 bg-indigo-50 rounded-lg border border-indigo-200"
-                              >
-                                <div className="flex items-center gap-2">
-                                  <Sparkles className="w-4 h-4 text-indigo-500" />
-                                  <span className="font-medium text-indigo-900">{spellName}</span>
-                                  {spell && (
-                                    <Badge className="text-xs bg-indigo-200 text-indigo-800">
-                                      {typeof spell.level === 'number' && spell.level === 0 ? 'Cantrip' : `Level ${spell.level}`}
-                                    </Badge>
-                                  )}
-                                </div>
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  onClick={() => handleTogglePreparedSpell(spellName)}
-                                  className="text-red-500 hover:text-red-700"
-                                  data-testid={`button-unprepare-${spellName.toLowerCase().replace(/\s+/g, '-')}`}
-                                >
-                                  <X className="w-4 h-4" />
-                                </Button>
-                              </div>
-                            );
-                          })}
+                  <CardContent className="py-4">
+                    <div className="flex flex-wrap items-center justify-between gap-4">
+                      <div className="flex items-center gap-4">
+                        <div className="text-center">
+                          <div className="text-xs text-amber-600 uppercase tracking-wide">Spellcasting</div>
+                          <div className="font-display text-amber-800">{spellcastingInfo?.spellcastingAbility}</div>
                         </div>
-                      )}
-                    </ScrollArea>
+                        <Separator orientation="vertical" className="h-8" />
+                        <div className="text-center">
+                          <div className="text-xs text-amber-600 uppercase tracking-wide">Max Spell Level</div>
+                          <div className="font-display text-amber-800">{maxSpellLevel === 0 ? 'Cantrips Only' : `Level ${maxSpellLevel}`}</div>
+                        </div>
+                        <Separator orientation="vertical" className="h-8" />
+                        <div className="text-center">
+                          <div className="text-xs text-amber-600 uppercase tracking-wide">{spellLimitLabel}</div>
+                          <div className="font-display text-amber-800">
+                            <span className={preparedSpells.filter(s => {
+                              const sp = classSpells.find((cs: DndSpell) => cs.name === s);
+                              return sp && (typeof sp.level === 'number' ? sp.level : 0) > 0;
+                            }).length >= maxPreparedSpells ? 'text-red-600' : ''}>
+                              {preparedSpells.filter(s => {
+                                const sp = classSpells.find((cs: DndSpell) => cs.name === s);
+                                return sp && (typeof sp.level === 'number' ? sp.level : 0) > 0;
+                              }).length}
+                            </span>
+                            {' / '}{maxPreparedSpells}
+                          </div>
+                        </div>
+                      </div>
+                      <Badge className={`${spellcastingInfo?.type === 'known' ? 'bg-purple-200 text-purple-800' : 'bg-blue-200 text-blue-800'}`}>
+                        {spellcastingInfo?.type === 'known' ? 'Known Caster' : 'Prepared Caster'}
+                      </Badge>
+                    </div>
                   </CardContent>
                 </Card>
 
-                {/* Available Spells */}
-                <Card className="parchment-light border-2 border-amber-200">
-                  <CardHeader className="pb-2">
-                    <CardTitle className="font-display text-amber-800 flex items-center gap-2">
-                      <BookOpen className="w-5 h-5" />
-                      Available Spells
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <ScrollArea className="h-[300px]">
-                      {Object.keys(spellsByLevel).sort((a, b) => Number(a) - Number(b)).map(levelStr => {
-                        const level = Number(levelStr);
-                        const spells = spellsByLevel[level];
-                        return (
-                          <div key={level} className="mb-4">
-                            <div className="sticky top-0 bg-amber-100 px-2 py-1 rounded font-display text-amber-800 text-sm mb-2">
-                              {level === 0 ? 'Cantrips' : `Level ${level} Spells`}
-                            </div>
-                            <div className="space-y-1">
-                              {spells.slice(0, 10).map((spell: DndSpell) => {
-                                const isPrepared = preparedSpells.includes(spell.name);
-                                return (
-                                  <div
-                                    key={spell.name}
-                                    className={`flex items-center justify-between p-2 rounded-lg border cursor-pointer transition-colors ${
-                                      isPrepared 
-                                        ? 'bg-indigo-100 border-indigo-300' 
-                                        : 'bg-white border-gray-200 hover:bg-gray-50'
-                                    }`}
-                                    onClick={() => handleTogglePreparedSpell(spell.name)}
-                                    data-testid={`spell-option-${spell.slug || spell.name.toLowerCase().replace(/\s+/g, '-')}`}
-                                  >
-                                    <div className="flex items-center gap-2">
-                                      <span className={`font-medium ${isPrepared ? 'text-indigo-900' : 'text-gray-900'}`}>
-                                        {spell.name}
-                                      </span>
-                                      {spell.concentration && (
-                                        <Badge className="text-[10px] bg-purple-200 text-purple-800">C</Badge>
-                                      )}
-                                      {spell.ritual && (
-                                        <Badge className="text-[10px] bg-green-200 text-green-800">R</Badge>
-                                      )}
-                                    </div>
-                                    <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${
-                                      isPrepared ? 'bg-indigo-500 border-indigo-500' : 'border-gray-300'
-                                    }`}>
-                                      {isPrepared && <Check className="w-3 h-3 text-white" />}
-                                    </div>
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                  {/* Prepared/Known Spells */}
+                  <Card className="parchment-light border-2 border-amber-200">
+                    <CardHeader className="pb-2">
+                      <CardTitle className="font-display text-amber-800 flex items-center gap-2">
+                        <Star className="w-5 h-5 text-yellow-500 fill-current" />
+                        {spellLimitLabel}
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                      <ScrollArea className="h-[300px]">
+                        {preparedSpells.length === 0 ? (
+                          <p className="text-center text-amber-600 py-8">
+                            No spells {spellcastingInfo?.type === 'known' ? 'known' : 'prepared'}. Select spells from the list.
+                          </p>
+                        ) : (
+                          <div className="space-y-2">
+                            {preparedSpells.map((spellName) => {
+                              const spell = classSpells.find((s: DndSpell) => s.name === spellName);
+                              const spellLevel = spell ? (typeof spell.level === 'number' ? spell.level : 0) : 0;
+                              return (
+                                <div
+                                  key={spellName}
+                                  className="flex items-center justify-between p-2 bg-indigo-50 rounded-lg border border-indigo-200"
+                                >
+                                  <div className="flex items-center gap-2">
+                                    <Sparkles className="w-4 h-4 text-indigo-500" />
+                                    <span className="font-medium text-indigo-900">{spellName}</span>
+                                    {spell && (
+                                      <Badge className="text-xs bg-indigo-200 text-indigo-800">
+                                        {spellLevel === 0 ? 'Cantrip' : `Level ${spellLevel}`}
+                                      </Badge>
+                                    )}
                                   </div>
-                                );
-                              })}
-                              {spells.length > 10 && (
-                                <p className="text-xs text-amber-600 text-center py-1">
-                                  +{spells.length - 10} more spells available
-                                </p>
-                              )}
-                            </div>
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() => handleTogglePreparedSpell(spellName, spellLevel)}
+                                    className="text-red-500 hover:text-red-700"
+                                    data-testid={`button-unprepare-${spellName.toLowerCase().replace(/\s+/g, '-')}`}
+                                  >
+                                    <X className="w-4 h-4" />
+                                  </Button>
+                                </div>
+                              );
+                            })}
                           </div>
-                        );
-                      })}
-                    </ScrollArea>
-                  </CardContent>
-                </Card>
+                        )}
+                      </ScrollArea>
+                    </CardContent>
+                  </Card>
+
+                  {/* Available Spells */}
+                  <Card className="parchment-light border-2 border-amber-200">
+                    <CardHeader className="pb-2">
+                      <CardTitle className="font-display text-amber-800 flex items-center gap-2">
+                        <BookOpen className="w-5 h-5" />
+                        Available Spells
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                      <ScrollArea className="h-[300px]">
+                        {Object.keys(spellsByLevel).sort((a, b) => Number(a) - Number(b)).map(levelStr => {
+                          const level = Number(levelStr);
+                          const levelSpells = spellsByLevel[level];
+                          const isAccessible = level === 0 || level <= maxSpellLevel;
+                          
+                          return (
+                            <div key={level} className="mb-4">
+                              <div className={`sticky top-0 px-2 py-1 rounded font-display text-sm mb-2 flex items-center justify-between ${
+                                isAccessible ? 'bg-amber-100 text-amber-800' : 'bg-gray-200 text-gray-500'
+                              }`}>
+                                <span>{level === 0 ? 'Cantrips' : `Level ${level} Spells`}</span>
+                                {!isAccessible && (
+                                  <Badge className="text-[10px] bg-gray-300 text-gray-600">
+                                    Requires Level {level === 1 ? 1 : level === 2 ? 3 : level === 3 ? 5 : level === 4 ? 7 : level === 5 ? 9 : level === 6 ? 11 : level === 7 ? 13 : level === 8 ? 15 : 17}
+                                  </Badge>
+                                )}
+                              </div>
+                              <div className="space-y-1">
+                                {levelSpells.map((spell: DndSpell) => {
+                                  const isPrepared = preparedSpells.includes(spell.name);
+                                  const spellLevel = typeof spell.level === 'number' ? spell.level : 0;
+                                  const canSelect = isAccessible && (isPrepared || spellLevel === 0 || !isAtSpellLimit);
+                                  
+                                  return (
+                                    <div
+                                      key={spell.name}
+                                      className={`flex items-center justify-between p-2 rounded-lg border transition-colors ${
+                                        !isAccessible 
+                                          ? 'bg-gray-100 border-gray-200 opacity-50 cursor-not-allowed'
+                                          : isPrepared 
+                                            ? 'bg-indigo-100 border-indigo-300 cursor-pointer' 
+                                            : canSelect
+                                              ? 'bg-white border-gray-200 hover:bg-gray-50 cursor-pointer'
+                                              : 'bg-gray-50 border-gray-200 opacity-60 cursor-not-allowed'
+                                      }`}
+                                      onClick={() => {
+                                        if (isAccessible && canSelect) {
+                                          handleTogglePreparedSpell(spell.name, spellLevel);
+                                        }
+                                      }}
+                                      data-testid={`spell-option-${spell.slug || spell.name.toLowerCase().replace(/\s+/g, '-')}`}
+                                    >
+                                      <div className="flex items-center gap-2">
+                                        <span className={`font-medium ${
+                                          !isAccessible ? 'text-gray-400' : isPrepared ? 'text-indigo-900' : 'text-gray-900'
+                                        }`}>
+                                          {spell.name}
+                                        </span>
+                                        {spell.concentration && (
+                                          <Badge className="text-[10px] bg-purple-200 text-purple-800">C</Badge>
+                                        )}
+                                        {spell.ritual && (
+                                          <Badge className="text-[10px] bg-green-200 text-green-800">R</Badge>
+                                        )}
+                                      </div>
+                                      <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${
+                                        !isAccessible 
+                                          ? 'border-gray-300 bg-gray-200'
+                                          : isPrepared 
+                                            ? 'bg-indigo-500 border-indigo-500' 
+                                            : 'border-gray-300'
+                                      }`}>
+                                        {isPrepared && <Check className="w-3 h-3 text-white" />}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </ScrollArea>
+                    </CardContent>
+                  </Card>
+                </div>
               </div>
             )}
           </TabsContent>
