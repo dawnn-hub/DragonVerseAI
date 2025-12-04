@@ -17,70 +17,80 @@ const RACES = [
     name: "Human", 
     traits: "Resourceful, Skillful, Versatile", 
     details: "+1 to all Ability Scores, Extra Language",
-    speed: "30ft" 
+    speed: "30ft",
+    image: "https://www.dndbeyond.com/avatars/43940/544/638607451216364998.jpeg"
   },
   { 
     id: "elf", 
     name: "Elf", 
     traits: "Darkvision, Fey Ancestry, Keen Senses, Trance", 
     details: "+2 Dex, Perception proficiency",
-    speed: "30ft" 
+    speed: "30ft",
+    image: "https://www.dndbeyond.com/avatars/43940/468/638607449396397760.jpeg"
   },
   { 
     id: "dwarf", 
     name: "Dwarf", 
     traits: "Darkvision, Dwarven Resilience, Stonecunning", 
     details: "+2 Con, Poison Resistance",
-    speed: "25ft" 
+    speed: "25ft",
+    image: "https://www.dndbeyond.com/avatars/43940/450/638607448979027418.jpeg"
   },
   { 
     id: "halfling", 
     name: "Halfling", 
     traits: "Lucky, Brave, Halfling Nimbleness", 
     details: "+2 Dex, Reroll 1s on d20",
-    speed: "25ft" 
+    speed: "25ft",
+    image: "https://www.dndbeyond.com/avatars/43940/519/638607450550577748.jpeg"
   },
   { 
     id: "dragonborn", 
     name: "Dragonborn", 
     traits: "Breath Weapon, Damage Resistance", 
     details: "+2 Str, +1 Cha, Draconic Ancestry",
-    speed: "30ft" 
+    speed: "30ft",
+    image: "https://www.dndbeyond.com/avatars/43940/434/638607448650206891.jpeg"
   },
   { 
     id: "gnome", 
     name: "Gnome", 
     traits: "Darkvision, Gnome Cunning", 
     details: "+2 Int, Adv. on Int/Wis/Cha saves vs Magic",
-    speed: "25ft" 
+    speed: "25ft",
+    image: "https://www.dndbeyond.com/avatars/43940/481/638607449735178095.jpeg"
   },
   { 
     id: "tiefling", 
     name: "Tiefling", 
     traits: "Darkvision, Hellish Resistance, Infernal Legacy", 
     details: "+2 Cha, +1 Int, Fire Resistance",
-    speed: "30ft" 
+    speed: "30ft",
+    image: "https://www.dndbeyond.com/avatars/43940/585/638607451955402370.jpeg"
   },
   { 
     id: "orc", 
     name: "Orc", 
     traits: "Adrenaline Rush, Darkvision, Relentless Endurance", 
     details: "+2 Str, +1 Con, Powerful Build",
-    speed: "30ft" 
+    speed: "30ft",
+    image: "https://www.dndbeyond.com/avatars/43940/566/638607451596013399.png"
   },
   { 
     id: "goliath", 
     name: "Goliath", 
     traits: "Stone's Endurance, Powerful Build, Mountain Born", 
     details: "+2 Str, +1 Con, Athletics proficiency",
-    speed: "30ft" 
+    speed: "30ft",
+    image: "https://www.dndbeyond.com/avatars/43940/489/638607450041758398.png"
   },
   { 
     id: "aasimar", 
     name: "Aasimar", 
     traits: "Darkvision, Celestial Resistance, Healing Hands", 
     details: "+2 Cha, Light Bearer",
-    speed: "30ft" 
+    speed: "30ft",
+    image: "https://www.dndbeyond.com/avatars/43940/407/638607447894976032.jpeg"
   }
 ];
 
@@ -152,32 +162,58 @@ export default function CharacterCreator() {
                 />
               </div>
 
-              <div className="space-y-2">
+              <div className="space-y-4">
                 <Label className="text-lg font-serif">Choose Race</Label>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 h-[400px] overflow-y-auto pr-2 custom-scrollbar">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 h-[500px] overflow-y-auto pr-4 custom-scrollbar">
                   {RACES.map(race => (
                     <div 
                       key={race.id}
                       onClick={() => updateField("race", race.id)}
                       className={`
-                        cursor-pointer p-4 rounded-lg border-2 transition-all hover:scale-[1.02] relative overflow-hidden group
+                        cursor-pointer rounded-xl border-2 transition-all relative overflow-hidden group flex flex-col h-full
                         ${formData.race === race.id 
-                          ? "border-primary bg-primary/10 shadow-[0_0_15px_rgba(212,175,55,0.2)]" 
-                          : "border-[#8B4513]/20 hover:border-[#8B4513]/50 bg-background/30"}
+                          ? "border-primary ring-2 ring-primary/50 bg-card/90" 
+                          : "border-[#8B4513]/20 hover:border-[#8B4513]/50 bg-card/60 hover:bg-card/80"}
                       `}
                     >
-                      <div className="relative z-10">
-                        <div className="flex justify-between items-start mb-2">
-                          <h3 className="font-bold font-serif text-lg text-primary-foreground/90 group-hover:text-primary transition-colors">
-                            {race.name}
-                          </h3>
-                          <span className="text-xs font-mono bg-background/50 px-2 py-1 rounded border border-[#8B4513]/20">
-                            {race.speed}
-                          </span>
+                      {/* Image Header */}
+                      <div className="h-40 w-full overflow-hidden relative bg-black/20">
+                        <img 
+                          src={race.image} 
+                          alt={race.name}
+                          className="w-full h-full object-cover object-top transition-transform duration-700 group-hover:scale-110"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/80 to-transparent flex items-end p-4">
+                          <div className="w-full flex justify-between items-end">
+                            <h3 className="font-bold font-display text-2xl text-white drop-shadow-md">
+                              {race.name}
+                            </h3>
+                            <span className="text-xs font-mono bg-black/50 text-white px-2 py-1 rounded border border-white/20 backdrop-blur-sm">
+                              {race.speed}
+                            </span>
+                          </div>
                         </div>
-                        <p className="text-xs text-muted-foreground font-bold mb-1">{race.details}</p>
-                        <p className="text-xs text-muted-foreground/80 italic leading-relaxed">{race.traits}</p>
                       </div>
+
+                      {/* Content Body */}
+                      <div className="p-4 space-y-3 flex-1 flex flex-col">
+                        <div className="space-y-1">
+                           <span className="text-xs uppercase tracking-wider text-primary font-bold opacity-80">Key Details</span>
+                           <p className="text-sm font-medium text-foreground">{race.details}</p>
+                        </div>
+                        
+                        <div className="space-y-1 flex-1">
+                           <span className="text-xs uppercase tracking-wider text-muted-foreground font-bold opacity-80">Racial Traits</span>
+                           <p className="text-sm text-muted-foreground italic leading-relaxed">{race.traits}</p>
+                        </div>
+                      </div>
+                      
+                      {/* Selection Indicator */}
+                      {formData.race === race.id && (
+                        <div className="absolute top-2 right-2 bg-primary text-primary-foreground rounded-full p-1 shadow-lg animate-in zoom-in duration-300">
+                          <ChevronRight className="w-4 h-4" />
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
