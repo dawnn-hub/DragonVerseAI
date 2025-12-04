@@ -88,6 +88,10 @@ export async function setupAuth(app: Express) {
       });
 
       req.session.userId = user.id;
+      
+      // Update activity timestamp
+      await storage.updateUserActivity(user.id);
+      
       req.session.save((err) => {
         if (err) {
           console.error("Session save error:", err);
@@ -130,6 +134,10 @@ export async function setupAuth(app: Express) {
       }
 
       req.session.userId = user.id;
+      
+      // Update activity timestamp
+      await storage.updateUserActivity(user.id);
+      
       req.session.save((err) => {
         if (err) {
           console.error("Session save error:", err);
@@ -178,6 +186,9 @@ export async function setupAuth(app: Express) {
         res.status(401).json({ error: "User not found" });
         return;
       }
+
+      // Update activity timestamp when checking auth status
+      await storage.updateUserActivity(user.id);
 
       res.json({
         id: user.id,
