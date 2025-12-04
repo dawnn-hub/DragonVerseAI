@@ -1,0 +1,257 @@
+import { useState } from "react";
+import { Link, useLocation } from "wouter";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Separator } from "@/components/ui/separator";
+import { ChevronRight, ChevronLeft, Save, Shield, Sword, Brain, Hand } from "lucide-react";
+import { useToast } from "@/hooks/use-toast";
+
+// Mock Data for 5e
+const RACES = [
+  { id: "human", name: "Human", traits: "+1 to all Ability Scores", speed: "30ft" },
+  { id: "elf", name: "Elf", traits: "Darkvision, Fey Ancestry", speed: "30ft" },
+  { id: "dwarf", name: "Dwarf", traits: "Darkvision, Dwarven Resilience", speed: "25ft" },
+  { id: "halfling", name: "Halfling", traits: "Lucky, Brave", speed: "25ft" },
+];
+
+const CLASSES = [
+  { id: "fighter", name: "Fighter", hitDie: "d10", primary: "Strength or Dexterity" },
+  { id: "wizard", name: "Wizard", hitDie: "d6", primary: "Intelligence" },
+  { id: "rogue", name: "Rogue", hitDie: "d8", primary: "Dexterity" },
+  { id: "cleric", name: "Cleric", hitDie: "d8", primary: "Wisdom" },
+];
+
+export default function CharacterCreator() {
+  const [step, setStep] = useState(1);
+  const [, setLocation] = useLocation();
+  const { toast } = useToast();
+  
+  const [formData, setFormData] = useState({
+    name: "",
+    race: "",
+    class: "",
+    str: 10,
+    dex: 10,
+    con: 10,
+    int: 10,
+    wis: 10,
+    cha: 10,
+  });
+
+  const updateField = (field: string, value: any) => {
+    setFormData(prev => ({ ...prev, [field]: value }));
+  };
+
+  const handleSave = () => {
+    toast({
+      title: "Character Created!",
+      description: `${formData.name} the ${CLASSES.find(c => c.id === formData.class)?.name || 'Adventurer'} is ready.`,
+    });
+    setLocation("/game");
+  };
+
+  return (
+    <div className="min-h-screen p-8 flex items-center justify-center">
+      <Card className="parchment w-full max-w-4xl shadow-2xl min-h-[600px] flex flex-col">
+        <CardHeader className="border-b border-[#8B4513]/20 pb-4">
+          <div className="flex justify-between items-center">
+            <CardTitle className="text-3xl font-display text-primary-foreground">Character Creator</CardTitle>
+            <div className="flex items-center gap-2 text-sm text-muted-foreground font-serif">
+              <span className={step >= 1 ? "text-primary font-bold" : ""}>1. Origin</span>
+              <ChevronRight className="w-4 h-4" />
+              <span className={step >= 2 ? "text-primary font-bold" : ""}>2. Class</span>
+              <ChevronRight className="w-4 h-4" />
+              <span className={step >= 3 ? "text-primary font-bold" : ""}>3. Abilities</span>
+              <ChevronRight className="w-4 h-4" />
+              <span className={step >= 4 ? "text-primary font-bold" : ""}>4. Review</span>
+            </div>
+          </div>
+        </CardHeader>
+
+        <CardContent className="flex-1 p-8">
+          {step === 1 && (
+            <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-500">
+              <div className="space-y-2">
+                <Label htmlFor="name" className="text-lg font-serif">Character Name</Label>
+                <Input 
+                  id="name" 
+                  value={formData.name}
+                  onChange={(e) => updateField("name", e.target.value)}
+                  className="bg-background/50 border-[#8B4513]/30 font-display text-xl h-12"
+                  placeholder="e.g. Aragorn II"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label className="text-lg font-serif">Choose Race</Label>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                  {RACES.map(race => (
+                    <div 
+                      key={race.id}
+                      onClick={() => updateField("race", race.id)}
+                      className={`
+                        cursor-pointer p-4 rounded-lg border-2 transition-all hover:scale-105
+                        ${formData.race === race.id 
+                          ? "border-primary bg-primary/10 shadow-[0_0_15px_rgba(212,175,55,0.2)]" 
+                          : "border-[#8B4513]/20 hover:border-[#8B4513]/50 bg-background/30"}
+                      `}
+                    >
+                      <h3 className="font-bold font-serif text-lg mb-1">{race.name}</h3>
+                      <p className="text-xs text-muted-foreground">{race.traits}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {step === 2 && (
+            <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-500">
+               <div className="space-y-2">
+                <Label className="text-lg font-serif">Choose Class</Label>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {CLASSES.map(cls => (
+                    <div 
+                      key={cls.id}
+                      onClick={() => updateField("class", cls.id)}
+                      className={`
+                        cursor-pointer p-4 rounded-lg border-2 transition-all flex items-center gap-4
+                        ${formData.class === cls.id 
+                          ? "border-primary bg-primary/10 shadow-[0_0_15px_rgba(212,175,55,0.2)]" 
+                          : "border-[#8B4513]/20 hover:border-[#8B4513]/50 bg-background/30"}
+                      `}
+                    >
+                      <div className="w-12 h-12 rounded-full bg-background/50 flex items-center justify-center border border-[#8B4513]/30">
+                        {cls.id === 'fighter' && <Sword className="w-6 h-6 text-muted-foreground" />}
+                        {cls.id === 'wizard' && <Brain className="w-6 h-6 text-muted-foreground" />}
+                        {cls.id === 'cleric' && <Shield className="w-6 h-6 text-muted-foreground" />}
+                        {cls.id === 'rogue' && <Hand className="w-6 h-6 text-muted-foreground" />}
+                      </div>
+                      <div>
+                        <h3 className="font-bold font-serif text-lg">{cls.name}</h3>
+                        <p className="text-xs text-muted-foreground">Hit Die: {cls.hitDie} • Primary: {cls.primary}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {step === 3 && (
+            <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-500">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+                <div className="space-y-4">
+                  <h3 className="font-serif font-bold text-xl border-b border-[#8B4513]/20 pb-2">Physical</h3>
+                  {['str', 'dex', 'con'].map((stat) => (
+                    <div key={stat} className="flex items-center justify-between">
+                      <Label className="font-serif uppercase w-12">{stat}</Label>
+                      <div className="flex items-center gap-4">
+                        <Button 
+                          variant="outline" size="icon" 
+                          onClick={() => updateField(stat, Math.max(8, formData[stat as keyof typeof formData] as number - 1))}
+                          className="h-8 w-8 rounded-full border-[#8B4513]/30"
+                        >-</Button>
+                        <span className="font-display text-2xl w-8 text-center">{formData[stat as keyof typeof formData]}</span>
+                        <Button 
+                          variant="outline" size="icon"
+                          onClick={() => updateField(stat, Math.min(20, formData[stat as keyof typeof formData] as number + 1))}
+                          className="h-8 w-8 rounded-full border-[#8B4513]/30"
+                        >+</Button>
+                      </div>
+                      <span className="w-12 text-right text-sm text-muted-foreground">
+                        {Math.floor(((formData[stat as keyof typeof formData] as number) - 10) / 2) > 0 ? '+' : ''}
+                        {Math.floor(((formData[stat as keyof typeof formData] as number) - 10) / 2)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                
+                <div className="space-y-4">
+                  <h3 className="font-serif font-bold text-xl border-b border-[#8B4513]/20 pb-2">Mental</h3>
+                  {['int', 'wis', 'cha'].map((stat) => (
+                    <div key={stat} className="flex items-center justify-between">
+                      <Label className="font-serif uppercase w-12">{stat}</Label>
+                      <div className="flex items-center gap-4">
+                        <Button 
+                          variant="outline" size="icon" 
+                          onClick={() => updateField(stat, Math.max(8, formData[stat as keyof typeof formData] as number - 1))}
+                          className="h-8 w-8 rounded-full border-[#8B4513]/30"
+                        >-</Button>
+                        <span className="font-display text-2xl w-8 text-center">{formData[stat as keyof typeof formData]}</span>
+                        <Button 
+                          variant="outline" size="icon"
+                          onClick={() => updateField(stat, Math.min(20, formData[stat as keyof typeof formData] as number + 1))}
+                          className="h-8 w-8 rounded-full border-[#8B4513]/30"
+                        >+</Button>
+                      </div>
+                      <span className="w-12 text-right text-sm text-muted-foreground">
+                        {Math.floor(((formData[stat as keyof typeof formData] as number) - 10) / 2) > 0 ? '+' : ''}
+                        {Math.floor(((formData[stat as keyof typeof formData] as number) - 10) / 2)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {step === 4 && (
+            <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-500 text-center">
+              <h3 className="text-2xl font-display">Hail, {formData.name}!</h3>
+              <p className="text-muted-foreground font-serif">
+                You are a {RACES.find(r => r.id === formData.race)?.name} {CLASSES.find(c => c.id === formData.class)?.name}.
+              </p>
+              
+              <div className="bg-background/30 p-6 rounded-lg border border-[#8B4513]/20 max-w-md mx-auto">
+                <div className="grid grid-cols-3 gap-4">
+                  {['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'].map(stat => (
+                    <div key={stat} className="flex flex-col items-center">
+                      <span className="text-xs font-serif font-bold text-muted-foreground">{stat}</span>
+                      <span className="text-xl font-display">{formData[stat.toLowerCase() as keyof typeof formData]}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <p className="text-sm text-muted-foreground italic">
+                "Your adventure is about to begin..."
+              </p>
+            </div>
+          )}
+        </CardContent>
+
+        <div className="p-8 pt-0 flex justify-between">
+          <Button 
+            variant="outline" 
+            onClick={() => setStep(s => Math.max(1, s - 1))}
+            disabled={step === 1}
+            className="border-[#8B4513]/30 hover:bg-[#8B4513]/10"
+          >
+            <ChevronLeft className="w-4 h-4 mr-2" /> Back
+          </Button>
+          
+          {step < 4 ? (
+            <Button 
+              onClick={() => setStep(s => Math.min(4, s + 1))}
+              className="bg-primary text-primary-foreground hover:bg-primary/90"
+            >
+              Next <ChevronRight className="w-4 h-4 ml-2" />
+            </Button>
+          ) : (
+            <Button 
+              onClick={handleSave}
+              className="bg-green-700 text-white hover:bg-green-800"
+            >
+              Start Adventure <Save className="w-4 h-4 ml-2" />
+            </Button>
+          )}
+        </div>
+      </Card>
+    </div>
+  );
+}
