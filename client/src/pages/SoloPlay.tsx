@@ -9,7 +9,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
 import { queryClient } from "@/lib/queryClient";
-import type { Character, SoloSession, SoloMap, HexCell, DiceRoll } from "@shared/schema";
+import type { Character, SoloSession, SoloMap, HexCell, DiceRoll, MonsterInstance, InitiativeEntry, CombatState, CombatantTurnState } from "@shared/schema";
 import { 
   ArrowLeft, 
   Heart, 
@@ -21,7 +21,15 @@ import {
   Target,
   Move,
   RotateCcw,
-  Map as MapIcon
+  Map as MapIcon,
+  User,
+  Skull,
+  Clock,
+  Footprints,
+  CrosshairIcon,
+  Flag,
+  Trophy,
+  XCircle
 } from "lucide-react";
 
 interface SoloSessionData {
@@ -56,6 +64,65 @@ async function useAbility(sessionId: string, ability: any): Promise<any> {
     body: JSON.stringify(ability),
   });
   if (!res.ok) throw new Error("Failed to use ability");
+  return res.json();
+}
+
+async function startCombat(sessionId: string, encounterId: string): Promise<any> {
+  const res = await fetch(`/api/solo-sessions/${sessionId}/encounters/${encounterId}/start`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+  });
+  if (!res.ok) throw new Error("Failed to start combat");
+  return res.json();
+}
+
+async function getCombatState(sessionId: string): Promise<any> {
+  const res = await fetch(`/api/solo-sessions/${sessionId}/combat`);
+  if (!res.ok) throw new Error("Failed to get combat state");
+  return res.json();
+}
+
+async function combatMove(sessionId: string, q: number, r: number): Promise<any> {
+  const res = await fetch(`/api/solo-sessions/${sessionId}/combat/move`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ q, r }),
+  });
+  if (!res.ok) {
+    const err = await res.json();
+    throw new Error(err.error || "Failed to move");
+  }
+  return res.json();
+}
+
+async function combatAttack(sessionId: string, targetId: string, isRanged: boolean = false): Promise<any> {
+  const res = await fetch(`/api/solo-sessions/${sessionId}/combat/attack`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ targetId, isRanged }),
+  });
+  if (!res.ok) {
+    const err = await res.json();
+    throw new Error(err.error || "Failed to attack");
+  }
+  return res.json();
+}
+
+async function endCombatTurn(sessionId: string): Promise<any> {
+  const res = await fetch(`/api/solo-sessions/${sessionId}/combat/end-turn`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+  });
+  if (!res.ok) throw new Error("Failed to end turn");
+  return res.json();
+}
+
+async function fleeCombat(sessionId: string): Promise<any> {
+  const res = await fetch(`/api/solo-sessions/${sessionId}/combat/flee`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+  });
+  if (!res.ok) throw new Error("Failed to flee");
   return res.json();
 }
 
@@ -507,6 +574,720 @@ function CombatLog({ logs }: { logs: any[] }) {
   );
 }
 
+const HEX_SIZE_COMBAT = 35;
+
+function CombatHexGrid({ 
+  map, 
+  playerPosition, 
+  monsters,
+  onHexClick,
+  onMonsterClick,
+  selectedHex,
+  selectedMonster,
+  movementRange
+}: { 
+  map: SoloMap;
+  playerPosition: { q: number; r: number };
+  monsters: MonsterInstance[];
+  onHexClick: (q: number, r: number) => void;
+  onMonsterClick: (monster: MonsterInstance) => void;
+  selectedHex: { q: number; r: number } | null;
+  selectedMonster: MonsterInstance | null;
+  movementRange: number;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [hoverHex, setHoverHex] = useState<{ q: number; r: number } | null>(null);
+
+  const hexToPixel = (q: number, r: number) => {
+    const x = HEX_SIZE_COMBAT * (3/2 * q) + HEX_SIZE_COMBAT * 2;
+    const y = HEX_SIZE_COMBAT * (Math.sqrt(3)/2 * q + Math.sqrt(3) * r) + HEX_SIZE_COMBAT * 2;
+    return { x, y };
+  };
+
+  const pixelToHex = (x: number, y: number) => {
+    x = x - HEX_SIZE_COMBAT * 2;
+    y = y - HEX_SIZE_COMBAT * 2;
+    const q = (2/3 * x) / HEX_SIZE_COMBAT;
+    const r = (-1/3 * x + Math.sqrt(3)/3 * y) / HEX_SIZE_COMBAT;
+    const s = -q - r;
+    let rq = Math.round(q);
+    let rr = Math.round(r);
+    let rs = Math.round(s);
+    const q_diff = Math.abs(rq - q);
+    const r_diff = Math.abs(rr - r);
+    const s_diff = Math.abs(rs - s);
+    if (q_diff > r_diff && q_diff > s_diff) {
+      rq = -rr - rs;
+    } else if (r_diff > s_diff) {
+      rr = -rq - rs;
+    }
+    return { q: rq, r: rr };
+  };
+
+  const hexDistance = (a: { q: number; r: number }, b: { q: number; r: number }) => {
+    return Math.max(
+      Math.abs(a.q - b.q),
+      Math.abs(a.r - b.r),
+      Math.abs((a.q + a.r) - (b.q + b.r))
+    );
+  };
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const layout = map.layout as HexCell[];
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    layout.forEach(cell => {
+      const { x, y } = hexToPixel(cell.q, cell.r);
+      
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const angle = 2 * Math.PI / 6 * (i + 0.5);
+        const px = x + HEX_SIZE_COMBAT * Math.cos(angle);
+        const py = y + HEX_SIZE_COMBAT * Math.sin(angle);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+
+      ctx.fillStyle = TERRAIN_COLORS[cell.terrain] || '#3a3a3a';
+      ctx.fill();
+
+      const distToPlayer = hexDistance(cell, playerPosition);
+      const inRange = distToPlayer <= Math.floor(movementRange / 5) && cell.walkable;
+      
+      if (inRange && distToPlayer > 0) {
+        ctx.fillStyle = 'rgba(100, 200, 100, 0.15)';
+        ctx.fill();
+      }
+
+      if (hoverHex && hoverHex.q === cell.q && hoverHex.r === cell.r) {
+        ctx.fillStyle = cell.walkable ? 'rgba(255, 215, 0, 0.3)' : 'rgba(255, 0, 0, 0.3)';
+        ctx.fill();
+      }
+
+      if (selectedHex && selectedHex.q === cell.q && selectedHex.r === cell.r) {
+        ctx.fillStyle = 'rgba(0, 255, 0, 0.4)';
+        ctx.fill();
+      }
+
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    });
+
+    monsters.filter(m => m.currentHp > 0).forEach(monster => {
+      const { x, y } = hexToPixel(monster.position.q, monster.position.r);
+      
+      ctx.beginPath();
+      ctx.arc(x, y, HEX_SIZE_COMBAT * 0.7, 0, 2 * Math.PI);
+      ctx.fillStyle = selectedMonster?.id === monster.id ? '#ff6666' : '#cc3333';
+      ctx.fill();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 14px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(monster.name.charAt(0), x, y);
+
+      const hpPercent = monster.currentHp / monster.maxHp;
+      ctx.fillStyle = '#333';
+      ctx.fillRect(x - 15, y + 18, 30, 4);
+      ctx.fillStyle = hpPercent > 0.5 ? '#22c55e' : hpPercent > 0.25 ? '#eab308' : '#ef4444';
+      ctx.fillRect(x - 15, y + 18, 30 * hpPercent, 4);
+    });
+
+    const playerPos = hexToPixel(playerPosition.q, playerPosition.r);
+    ctx.beginPath();
+    ctx.arc(playerPos.x, playerPos.y, HEX_SIZE_COMBAT * 0.7, 0, 2 * Math.PI);
+    ctx.fillStyle = '#4CAF50';
+    ctx.fill();
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 14px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('P', playerPos.x, playerPos.y);
+
+  }, [map, playerPosition, monsters, hoverHex, selectedHex, selectedMonster, movementRange]);
+
+  const handleMouseMove = (e: React.MouseEvent) => {
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    setHoverHex(pixelToHex(x, y));
+  };
+
+  const handleClick = (e: React.MouseEvent) => {
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const hex = pixelToHex(x, y);
+
+    const monster = monsters.find(m => 
+      m.currentHp > 0 && m.position.q === hex.q && m.position.r === hex.r
+    );
+    
+    if (monster) {
+      onMonsterClick(monster);
+    } else {
+      onHexClick(hex.q, hex.r);
+    }
+  };
+
+  return (
+    <canvas
+      ref={canvasRef}
+      width={500}
+      height={400}
+      className="cursor-crosshair rounded-lg border-2 border-red-900/50"
+      style={{ background: '#0a0a0f' }}
+      onMouseMove={handleMouseMove}
+      onClick={handleClick}
+      data-testid="combat-hex-grid"
+    />
+  );
+}
+
+function InitiativeTracker({ 
+  initiativeOrder, 
+  currentTurnId,
+  monsters,
+  playerName
+}: { 
+  initiativeOrder: InitiativeEntry[];
+  currentTurnId: string;
+  monsters: MonsterInstance[];
+  playerName: string;
+}) {
+  return (
+    <div className="flex items-center gap-2 p-2 bg-gray-900/95 rounded-lg border border-amber-600/50 shadow-xl">
+      <div className="text-xs text-amber-400 font-bold mr-2">INIT</div>
+      {initiativeOrder.map((entry, idx) => {
+        const isCurrent = entry.id === currentTurnId;
+        const monster = !entry.isPlayer ? monsters.find(m => m.id === entry.id) : null;
+        const isDead = monster && monster.currentHp <= 0;
+        
+        return (
+          <div
+            key={entry.id}
+            className={`
+              flex items-center gap-1 px-2 py-1 rounded
+              ${isCurrent ? 'bg-amber-600 ring-2 ring-amber-400' : 'bg-gray-800'}
+              ${isDead ? 'opacity-40 line-through' : ''}
+            `}
+            data-testid={`initiative-entry-${idx}`}
+          >
+            {entry.isPlayer ? (
+              <User className="w-3 h-3 text-green-400" />
+            ) : (
+              <Skull className="w-3 h-3 text-red-400" />
+            )}
+            <span className={`text-xs font-medium ${entry.isPlayer ? 'text-green-300' : 'text-red-300'}`}>
+              {entry.isPlayer ? playerName : entry.name}
+            </span>
+            <Badge variant="outline" className="text-[10px] h-4 px-1">
+              {entry.initiative}
+            </Badge>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function TurnStatusPanel({
+  turnState,
+  playerSpeed,
+  currentHp,
+  maxHp,
+  round
+}: {
+  turnState: CombatantTurnState | null;
+  playerSpeed: number;
+  currentHp: number;
+  maxHp: number;
+  round: number;
+}) {
+  const hpPercent = (currentHp / maxHp) * 100;
+  
+  return (
+    <Card className="bg-gray-900/95 border-red-900/50">
+      <CardHeader className="py-2 px-4">
+        <CardTitle className="text-red-400 text-sm flex items-center gap-2">
+          <Clock className="w-4 h-4" /> Round {round} - Your Turn
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="py-2 px-4 space-y-2">
+        <div className="flex items-center gap-2">
+          <Heart className={`w-4 h-4 ${hpPercent < 25 ? 'text-red-500 animate-pulse' : 'text-red-400'}`} />
+          <Progress value={hpPercent} className="h-3 flex-1" />
+          <span className="text-xs text-red-300 w-16 text-right">{currentHp}/{maxHp}</span>
+        </div>
+        
+        {turnState && (
+          <>
+            <div className="flex items-center gap-2">
+              <Footprints className="w-4 h-4 text-blue-400" />
+              <div className="flex-1 bg-gray-800 rounded h-2">
+                <div 
+                  className="h-full bg-blue-500 rounded transition-all"
+                  style={{ width: `${(turnState.movementRemaining / playerSpeed) * 100}%` }}
+                />
+              </div>
+              <span className="text-xs text-blue-300 w-16 text-right">{turnState.movementRemaining} ft</span>
+            </div>
+            
+            <div className="flex gap-2 mt-2">
+              <Badge 
+                variant={turnState.actionUsed ? "secondary" : "default"} 
+                className={`text-xs ${turnState.actionUsed ? 'opacity-50' : 'bg-red-600'}`}
+              >
+                Action {turnState.actionUsed ? '✓' : ''}
+              </Badge>
+              <Badge 
+                variant={turnState.bonusActionUsed ? "secondary" : "default"}
+                className={`text-xs ${turnState.bonusActionUsed ? 'opacity-50' : 'bg-orange-600'}`}
+              >
+                Bonus {turnState.bonusActionUsed ? '✓' : ''}
+              </Badge>
+              <Badge 
+                variant={turnState.reactionUsed ? "secondary" : "default"}
+                className={`text-xs ${turnState.reactionUsed ? 'opacity-50' : 'bg-purple-600'}`}
+              >
+                Reaction {turnState.reactionUsed ? '✓' : ''}
+              </Badge>
+            </div>
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function MonsterInfoPanel({ monster }: { monster: MonsterInstance | null }) {
+  if (!monster) return null;
+  
+  const hpPercent = (monster.currentHp / monster.maxHp) * 100;
+  
+  return (
+    <Card className="bg-gray-900/95 border-red-600/50">
+      <CardHeader className="py-2 px-4">
+        <CardTitle className="text-red-400 text-sm flex items-center gap-2">
+          <Skull className="w-4 h-4" /> {monster.name}
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="py-2 px-4 space-y-2">
+        <div className="flex items-center gap-2">
+          <Heart className="w-4 h-4 text-red-500" />
+          <Progress value={hpPercent} className="h-2 flex-1" />
+          <span className="text-xs text-red-300">{monster.currentHp}/{monster.maxHp}</span>
+        </div>
+        <div className="flex gap-4 text-xs">
+          <div><Shield className="w-3 h-3 inline mr-1 text-blue-400" />AC: {monster.ac}</div>
+          <div><Footprints className="w-3 h-3 inline mr-1 text-green-400" />Speed: {monster.speed} ft</div>
+        </div>
+        <div className="text-xs text-gray-400 mt-1">
+          <div className="font-semibold text-gray-300 mb-1">Actions:</div>
+          {monster.actions.map((action, idx) => (
+            <div key={idx} className="text-gray-400">
+              {action.name}: +{action.attackBonus} to hit, {action.damage} {action.damageType}
+            </div>
+          ))}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function CombatActionBar({
+  selectedMonster,
+  turnState,
+  onAttack,
+  onEndTurn,
+  onFlee,
+  isPending
+}: {
+  selectedMonster: MonsterInstance | null;
+  turnState: CombatantTurnState | null;
+  onAttack: (isRanged: boolean) => void;
+  onEndTurn: () => void;
+  onFlee: () => void;
+  isPending: boolean;
+}) {
+  const canAttack = turnState && !turnState.actionUsed && selectedMonster;
+  
+  return (
+    <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40">
+      <div className="flex items-center gap-3 p-3 bg-gradient-to-b from-gray-800 to-gray-900 rounded-xl border-2 border-red-600/50 shadow-2xl">
+        <button
+          onClick={() => onAttack(false)}
+          disabled={isPending || !canAttack}
+          className={`
+            w-14 h-14 rounded-lg border-2 flex flex-col items-center justify-center
+            transition-all duration-200 hover:scale-110 hover:brightness-125
+            bg-red-900/80 border-red-500
+            ${(!canAttack || isPending) ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
+          `}
+          title="Melee Attack"
+          data-testid="combat-action-melee"
+        >
+          <Swords className="w-5 h-5 text-red-300" />
+          <span className="text-[10px] text-white/80 mt-0.5">Melee</span>
+        </button>
+        
+        <button
+          onClick={() => onAttack(true)}
+          disabled={isPending || !canAttack}
+          className={`
+            w-14 h-14 rounded-lg border-2 flex flex-col items-center justify-center
+            transition-all duration-200 hover:scale-110 hover:brightness-125
+            bg-orange-900/80 border-orange-500
+            ${(!canAttack || isPending) ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
+          `}
+          title="Ranged Attack"
+          data-testid="combat-action-ranged"
+        >
+          <CrosshairIcon className="w-5 h-5 text-orange-300" />
+          <span className="text-[10px] text-white/80 mt-0.5">Ranged</span>
+        </button>
+        
+        <div className="w-px h-12 bg-gray-600 mx-1" />
+        
+        <button
+          onClick={onFlee}
+          disabled={isPending || (turnState?.actionUsed ?? false)}
+          className={`
+            w-14 h-14 rounded-lg border-2 flex flex-col items-center justify-center
+            transition-all duration-200 hover:scale-110 hover:brightness-125
+            bg-yellow-900/80 border-yellow-500
+            ${(isPending || turnState?.actionUsed) ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
+          `}
+          title="Attempt to Flee"
+          data-testid="combat-action-flee"
+        >
+          <Flag className="w-5 h-5 text-yellow-300" />
+          <span className="text-[10px] text-white/80 mt-0.5">Flee</span>
+        </button>
+        
+        <div className="w-px h-12 bg-gray-600 mx-1" />
+        
+        <button
+          onClick={onEndTurn}
+          disabled={isPending}
+          className={`
+            w-16 h-14 rounded-lg border-2 flex flex-col items-center justify-center
+            transition-all duration-200 hover:scale-110 hover:brightness-125
+            bg-green-900/80 border-green-500
+            ${isPending ? 'opacity-50 cursor-not-allowed animate-pulse' : 'cursor-pointer'}
+          `}
+          title="End Your Turn"
+          data-testid="combat-action-end-turn"
+        >
+          <RotateCcw className={`w-5 h-5 text-green-300 ${isPending ? 'animate-spin' : ''}`} />
+          <span className="text-[10px] text-white/80 mt-0.5">End Turn</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function VictoryOverlay({ 
+  xp, 
+  onContinue 
+}: { 
+  xp: number;
+  onContinue: () => void;
+}) {
+  return (
+    <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center animate-in fade-in duration-500">
+      <Card className="bg-gray-900 border-amber-500 p-8 text-center max-w-md">
+        <Trophy className="w-20 h-20 mx-auto mb-4 text-amber-400 animate-bounce" />
+        <h2 className="text-3xl font-display text-amber-100 mb-2">Victory!</h2>
+        <p className="text-amber-300/70 mb-4">You have defeated your enemies!</p>
+        <div className="bg-amber-900/30 rounded-lg p-4 mb-6">
+          <div className="text-2xl font-bold text-amber-400">+{xp} XP</div>
+          <div className="text-sm text-amber-300/60">Experience Gained</div>
+        </div>
+        <Button 
+          onClick={onContinue}
+          className="bg-amber-600 hover:bg-amber-700 text-white px-8"
+          data-testid="victory-continue-button"
+        >
+          Continue Adventure
+        </Button>
+      </Card>
+    </div>
+  );
+}
+
+function DefeatOverlay({ 
+  onRetry 
+}: { 
+  onRetry: () => void;
+}) {
+  return (
+    <div className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center animate-in fade-in duration-500">
+      <Card className="bg-gray-900 border-red-600 p-8 text-center max-w-md">
+        <XCircle className="w-20 h-20 mx-auto mb-4 text-red-500" />
+        <h2 className="text-3xl font-display text-red-400 mb-2">Defeated...</h2>
+        <p className="text-gray-400 mb-6">You have fallen in battle. Your adventure ends here.</p>
+        <Link href="/characters">
+          <Button 
+            variant="outline"
+            className="border-red-600 text-red-400 hover:bg-red-900/30"
+            data-testid="defeat-return-button"
+          >
+            Return to Characters
+          </Button>
+        </Link>
+      </Card>
+    </div>
+  );
+}
+
+function CombatView({
+  sessionId,
+  encounter,
+  combatMap,
+  character,
+  currentHp,
+  maxHp,
+  onCombatEnd,
+  toast
+}: {
+  sessionId: string;
+  encounter: any;
+  combatMap: SoloMap;
+  character: Character;
+  currentHp: number;
+  maxHp: number;
+  onCombatEnd: () => void;
+  toast: any;
+}) {
+  const [selectedHex, setSelectedHex] = useState<{ q: number; r: number } | null>(null);
+  const [selectedMonster, setSelectedMonster] = useState<MonsterInstance | null>(null);
+  const [combatMessages, setCombatMessages] = useState<string[]>([encounter.message || 'Combat begins!']);
+  const [victory, setVictory] = useState<{ xp: number } | null>(null);
+  const [defeat, setDefeat] = useState(false);
+  const [localHp, setLocalHp] = useState(currentHp);
+  
+  const monsters = (encounter.monsters || []) as MonsterInstance[];
+  const initiativeOrder = (encounter.initiativeOrder || []) as InitiativeEntry[];
+  const combatState = encounter.combatState as CombatState;
+  const playerPosition = encounter.playerPosition as { q: number; r: number };
+  const playerTurnState = combatState?.turnStates?.['player'] || null;
+  const round = encounter.round || 1;
+
+  const playerSpeed = 30;
+
+  const moveMutation = useMutation({
+    mutationFn: ({ q, r }: { q: number; r: number }) => combatMove(sessionId, q, r),
+    onSuccess: (result) => {
+      setCombatMessages(prev => [...prev, result.message]);
+      queryClient.invalidateQueries({ queryKey: ['solo-session', sessionId] });
+      setSelectedHex(null);
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Cannot Move",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
+  });
+
+  const attackMutation = useMutation({
+    mutationFn: ({ targetId, isRanged }: { targetId: string; isRanged: boolean }) => 
+      combatAttack(sessionId, targetId, isRanged),
+    onSuccess: (result) => {
+      setCombatMessages(prev => [...prev, result.message]);
+      queryClient.invalidateQueries({ queryKey: ['solo-session', sessionId] });
+      setSelectedMonster(null);
+      
+      if (result.victory) {
+        setVictory({ xp: result.victory.experienceReward });
+      }
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Attack Failed",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
+  });
+
+  const endTurnMutation = useMutation({
+    mutationFn: () => endCombatTurn(sessionId),
+    onSuccess: (result) => {
+      result.monsterActions?.forEach((action: any) => {
+        setCombatMessages(prev => [...prev, action.message]);
+      });
+      setCombatMessages(prev => [...prev, result.message]);
+      setLocalHp(result.currentHp);
+      queryClient.invalidateQueries({ queryKey: ['solo-session', sessionId] });
+      
+      if (result.defeat) {
+        setDefeat(true);
+      }
+    },
+    onError: () => {
+      toast({
+        title: "Error",
+        description: "Failed to end turn",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const fleeMutation = useMutation({
+    mutationFn: () => fleeCombat(sessionId),
+    onSuccess: (result) => {
+      setCombatMessages(prev => [...prev, result.message]);
+      if (result.success) {
+        toast({
+          title: "Escaped!",
+          description: result.message,
+        });
+        onCombatEnd();
+      } else {
+        queryClient.invalidateQueries({ queryKey: ['solo-session', sessionId] });
+      }
+    },
+    onError: () => {
+      toast({
+        title: "Flee Failed",
+        description: "Could not escape",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const handleHexClick = (q: number, r: number) => {
+    if (selectedHex && selectedHex.q === q && selectedHex.r === r) {
+      moveMutation.mutate({ q, r });
+      setSelectedHex(null);
+    } else {
+      setSelectedHex({ q, r });
+      setSelectedMonster(null);
+    }
+  };
+
+  const handleMonsterClick = (monster: MonsterInstance) => {
+    setSelectedMonster(monster);
+    setSelectedHex(null);
+  };
+
+  const handleAttack = (isRanged: boolean) => {
+    if (!selectedMonster) return;
+    attackMutation.mutate({ targetId: selectedMonster.id, isRanged });
+  };
+
+  const isPending = moveMutation.isPending || attackMutation.isPending || endTurnMutation.isPending || fleeMutation.isPending;
+
+  if (victory) {
+    return <VictoryOverlay xp={victory.xp} onContinue={onCombatEnd} />;
+  }
+
+  if (defeat) {
+    return <DefeatOverlay onRetry={() => {}} />;
+  }
+
+  return (
+    <div className="min-h-screen bg-gray-950 relative overflow-hidden">
+      <div className="absolute top-4 left-4 z-30">
+        <Badge variant="destructive" className="text-lg px-4 py-2">
+          <Swords className="w-5 h-5 mr-2" /> COMBAT
+        </Badge>
+      </div>
+
+      <div className="absolute top-4 left-1/2 -translate-x-1/2 z-30">
+        <InitiativeTracker
+          initiativeOrder={initiativeOrder}
+          currentTurnId={combatState?.currentTurnId || 'player'}
+          monsters={monsters}
+          playerName={character.name}
+        />
+      </div>
+
+      <div className="flex h-screen pt-20 pb-24 px-4 gap-4">
+        <div className="w-64 flex flex-col gap-4">
+          <TurnStatusPanel
+            turnState={playerTurnState}
+            playerSpeed={playerSpeed}
+            currentHp={localHp}
+            maxHp={maxHp}
+            round={round}
+          />
+          <MonsterInfoPanel monster={selectedMonster} />
+        </div>
+
+        <div className="flex-1 flex items-center justify-center">
+          <CombatHexGrid
+            map={combatMap}
+            playerPosition={playerPosition}
+            monsters={monsters}
+            onHexClick={handleHexClick}
+            onMonsterClick={handleMonsterClick}
+            selectedHex={selectedHex}
+            selectedMonster={selectedMonster}
+            movementRange={playerTurnState?.movementRemaining || 0}
+          />
+        </div>
+
+        <div className="w-64 space-y-4">
+          <Card className="bg-gray-900/95 border-red-900/50">
+            <CardHeader className="py-2 px-4">
+              <CardTitle className="text-red-400 text-sm flex items-center gap-2">
+                <Swords className="w-4 h-4" /> Battle Log
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="p-0">
+              <ScrollArea className="h-64 px-4">
+                {combatMessages.map((msg, idx) => (
+                  <div key={idx} className="text-xs py-1 border-b border-gray-800 last:border-0 text-gray-300">
+                    {msg}
+                  </div>
+                ))}
+              </ScrollArea>
+            </CardContent>
+          </Card>
+          
+          <Card className="bg-gray-900/95 border-gray-700">
+            <CardContent className="py-3 px-4 text-xs text-gray-400 space-y-1">
+              <p><kbd className="bg-gray-800 px-1.5 py-0.5 rounded">Click</kbd> hex to select move</p>
+              <p><kbd className="bg-gray-800 px-1.5 py-0.5 rounded">Click</kbd> enemy to target</p>
+              <p>Green area = movement range</p>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+
+      <CombatActionBar
+        selectedMonster={selectedMonster}
+        turnState={playerTurnState}
+        onAttack={handleAttack}
+        onEndTurn={() => endTurnMutation.mutate()}
+        onFlee={() => fleeMutation.mutate()}
+        isPending={isPending}
+      />
+    </div>
+  );
+}
+
 export default function SoloPlay() {
   const { id } = useParams<{ id: string }>();
   const [, setLocation] = useLocation();
@@ -650,8 +1431,71 @@ export default function SoloPlay() {
     );
   }
 
-  const { session, character, currentMap, recentLogs } = data;
+  const { session, character, currentMap, recentLogs, activeEncounter } = data;
   const playerPosition = currentMap?.playerPosition as { q: number; r: number } || { q: 1, r: 1 };
+
+  const startCombatMutation = useMutation({
+    mutationFn: ({ encounterId }: { encounterId: string }) => startCombat(id!, encounterId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['solo-session', id] });
+      toast({
+        title: "Combat Started!",
+        description: "Roll for initiative!",
+      });
+    },
+    onError: () => {
+      toast({
+        title: "Error",
+        description: "Failed to start combat",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const handleCombatEnd = useCallback(() => {
+    queryClient.invalidateQueries({ queryKey: ['solo-session', id] });
+  }, [id]);
+
+  if (activeEncounter && activeEncounter.status === 'pending') {
+    return (
+      <div className="min-h-screen bg-gray-950 flex items-center justify-center">
+        <Card className="bg-gray-900 border-red-600/50 p-8 text-center max-w-md">
+          <Swords className="w-16 h-16 mx-auto mb-4 text-red-500 animate-pulse" />
+          <h2 className="text-2xl font-display text-red-400 mb-2">Encounter!</h2>
+          <p className="text-gray-400 mb-6">{activeEncounter.description || "Enemies lurk ahead!"}</p>
+          <Button 
+            onClick={() => startCombatMutation.mutate({ encounterId: activeEncounter.id })}
+            disabled={startCombatMutation.isPending}
+            className="bg-red-600 hover:bg-red-700 text-white px-8"
+            data-testid="start-combat-button"
+          >
+            {startCombatMutation.isPending ? (
+              <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+            ) : (
+              <Swords className="w-4 h-4 mr-2" />
+            )}
+            Enter Combat
+          </Button>
+        </Card>
+      </div>
+    );
+  }
+
+  if (activeEncounter && activeEncounter.status === 'active' && activeEncounter.combatMapId) {
+    const combatMapData = currentMap;
+    
+    return (
+      <CombatViewWrapper
+        sessionId={id!}
+        activeEncounter={activeEncounter}
+        character={character}
+        currentHp={session.currentHp ?? 0}
+        maxHp={session.maxHp ?? 1}
+        onCombatEnd={handleCombatEnd}
+        toast={toast}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen bg-gray-950 relative overflow-hidden">
@@ -730,5 +1574,53 @@ export default function SoloPlay() {
         isActionPending={abilityMutation.isPending}
       />
     </div>
+  );
+}
+
+function CombatViewWrapper({
+  sessionId,
+  activeEncounter,
+  character,
+  currentHp,
+  maxHp,
+  onCombatEnd,
+  toast
+}: {
+  sessionId: string;
+  activeEncounter: any;
+  character: Character;
+  currentHp: number;
+  maxHp: number;
+  onCombatEnd: () => void;
+  toast: any;
+}) {
+  const { data: combatData, isLoading } = useQuery({
+    queryKey: ['combat', sessionId],
+    queryFn: () => getCombatState(sessionId),
+    refetchInterval: 2000,
+  });
+
+  if (isLoading || !combatData) {
+    return (
+      <div className="min-h-screen bg-gray-950 flex items-center justify-center">
+        <div className="text-center">
+          <Loader2 className="w-12 h-12 animate-spin text-red-500 mx-auto mb-4" />
+          <p className="text-red-200">Loading combat...</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <CombatView
+      sessionId={sessionId}
+      encounter={combatData.encounter}
+      combatMap={combatData.combatMap}
+      character={character}
+      currentHp={combatData.currentHp || currentHp}
+      maxHp={combatData.maxHp || maxHp}
+      onCombatEnd={onCombatEnd}
+      toast={toast}
+    />
   );
 }
