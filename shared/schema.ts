@@ -22,6 +22,8 @@ export const characters = pgTable("characters", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   name: text("name").notNull(),
   race: text("race").notNull(),
+  subrace: text("subrace"),
+  draconicAncestry: text("draconic_ancestry"),
   class: text("class").notNull(),
   str: integer("str").notNull().default(10),
   dex: integer("dex").notNull().default(10),

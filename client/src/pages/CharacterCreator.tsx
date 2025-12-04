@@ -32,6 +32,7 @@ interface CharacterDraft {
   name: string;
   race: RaceDetail | null;
   subrace: string;
+  draconicAncestry: string;
   dndClass: ClassDetail | null;
   background: BackgroundDetail | null;
   str: number;
@@ -42,6 +43,19 @@ interface CharacterDraft {
   cha: number;
   abilityMethod: 'standard' | 'pointbuy' | 'manual';
 }
+
+const DRACONIC_ANCESTRY = [
+  { dragon: "Black", damageType: "Acid", breathWeapon: "5 by 30 ft. line (Dex. save)" },
+  { dragon: "Blue", damageType: "Lightning", breathWeapon: "5 by 30 ft. line (Dex. save)" },
+  { dragon: "Brass", damageType: "Fire", breathWeapon: "5 by 30 ft. line (Dex. save)" },
+  { dragon: "Bronze", damageType: "Lightning", breathWeapon: "5 by 30 ft. line (Dex. save)" },
+  { dragon: "Copper", damageType: "Acid", breathWeapon: "5 by 30 ft. line (Dex. save)" },
+  { dragon: "Gold", damageType: "Fire", breathWeapon: "15 ft. cone (Dex. save)" },
+  { dragon: "Green", damageType: "Poison", breathWeapon: "15 ft. cone (Con. save)" },
+  { dragon: "Red", damageType: "Fire", breathWeapon: "15 ft. cone (Dex. save)" },
+  { dragon: "Silver", damageType: "Cold", breathWeapon: "15 ft. cone (Con. save)" },
+  { dragon: "White", damageType: "Cold", breathWeapon: "15 ft. cone (Con. save)" },
+];
 
 const STEPS = [
   { id: 'name', label: 'Name', icon: User },
@@ -61,6 +75,7 @@ const initialDraft: CharacterDraft = {
   name: "",
   race: null,
   subrace: "",
+  draconicAncestry: "",
   dndClass: null,
   background: null,
   str: 10,
@@ -147,9 +162,16 @@ export default function CharacterCreator() {
       toast({ title: "Incomplete", description: "Please complete all required steps.", variant: "destructive" });
       return;
     }
+    // Check if dragonborn requires draconic ancestry
+    if (draft.race.slug === 'dragonborn' && !draft.draconicAncestry) {
+      toast({ title: "Incomplete", description: "Please select your Draconic Ancestry.", variant: "destructive" });
+      return;
+    }
     createCharacterMutation.mutate({
       name: draft.name,
       race: draft.race.slug,
+      subrace: draft.subrace || null,
+      draconicAncestry: draft.draconicAncestry || null,
       class: draft.dndClass.slug,
       str: draft.str,
       dex: draft.dex,
@@ -301,7 +323,7 @@ export default function CharacterCreator() {
                             <Card
                               key={race.slug}
                               data-testid={`race-${race.slug}`}
-                              onClick={() => updateDraft({ race, subrace: "" })}
+                              onClick={() => updateDraft({ race, subrace: "", draconicAncestry: "" })}
                               className={`selection-card p-3 cursor-pointer rounded-xl
                                 ${draft.race?.slug === race.slug ? 'selected ring-2 ring-primary' : ''}
                               `}
@@ -424,6 +446,52 @@ export default function CharacterCreator() {
                                     </Label>
                                   </div>
                                 ))}
+                              </RadioGroup>
+                            </div>
+                          )}
+
+                          {/* Draconic Ancestry for Dragonborn */}
+                          {draft.race.slug === 'dragonborn' && (
+                            <div className="mt-4">
+                              <Label className="font-serif text-lg mb-3 block text-amber-900">
+                                Choose Draconic Ancestry <span className="text-red-600">*</span>
+                              </Label>
+                              <p className="text-sm text-amber-800/70 mb-3">
+                                Your draconic ancestry determines your breath weapon type and damage resistance.
+                              </p>
+                              <RadioGroup 
+                                value={draft.draconicAncestry} 
+                                onValueChange={(val) => updateDraft({ draconicAncestry: val })}
+                                data-testid="draconic-ancestry-select"
+                              >
+                                <div className="grid grid-cols-2 gap-2">
+                                  {DRACONIC_ANCESTRY.map((ancestry) => (
+                                    <div 
+                                      key={ancestry.dragon} 
+                                      className={`flex items-start space-x-3 p-3 rounded-lg border cursor-pointer transition-all
+                                        ${draft.draconicAncestry === ancestry.dragon 
+                                          ? 'border-primary bg-primary/10 ring-2 ring-primary/30' 
+                                          : 'border-amber-300/50 hover:bg-amber-100/50 bg-amber-50/50'
+                                        }`}
+                                      onClick={() => updateDraft({ draconicAncestry: ancestry.dragon })}
+                                    >
+                                      <RadioGroupItem 
+                                        value={ancestry.dragon} 
+                                        id={`dragon-${ancestry.dragon}`} 
+                                        className="border-amber-600 mt-1" 
+                                      />
+                                      <Label htmlFor={`dragon-${ancestry.dragon}`} className="cursor-pointer flex-1">
+                                        <span className="font-bold text-amber-900">{ancestry.dragon} Dragon</span>
+                                        <p className="text-xs text-amber-800/70 mt-1">
+                                          <span className="font-semibold">Damage:</span> {ancestry.damageType}
+                                        </p>
+                                        <p className="text-xs text-amber-800/70">
+                                          <span className="font-semibold">Breath:</span> {ancestry.breathWeapon}
+                                        </p>
+                                      </Label>
+                                    </div>
+                                  ))}
+                                </div>
                               </RadioGroup>
                             </div>
                           )}
