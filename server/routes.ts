@@ -219,7 +219,7 @@ export async function registerRoutes(
 
   app.get("/api/dnd/classes", async (req, res) => {
     try {
-      const classes = await getClasses();
+      const classes = await getAllClassesDetailed();
       res.json(classes);
     } catch (error) {
       res.status(500).json({ error: "Failed to fetch classes" });
@@ -228,7 +228,7 @@ export async function registerRoutes(
 
   app.get("/api/dnd/classes/:name", async (req, res) => {
     try {
-      const dndClass = await getClassByName(req.params.name);
+      const dndClass = await getClassDetailed(req.params.name);
       if (!dndClass) {
         res.status(404).json({ error: "Class not found" });
         return;
