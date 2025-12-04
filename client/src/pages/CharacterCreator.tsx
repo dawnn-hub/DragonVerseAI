@@ -10,12 +10,78 @@ import { Separator } from "@/components/ui/separator";
 import { ChevronRight, ChevronLeft, Save, Shield, Sword, Brain, Hand } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
-// Mock Data for 5e
+// Mock Data for 5e - Expanded based on D&D Beyond
 const RACES = [
-  { id: "human", name: "Human", traits: "+1 to all Ability Scores", speed: "30ft" },
-  { id: "elf", name: "Elf", traits: "Darkvision, Fey Ancestry", speed: "30ft" },
-  { id: "dwarf", name: "Dwarf", traits: "Darkvision, Dwarven Resilience", speed: "25ft" },
-  { id: "halfling", name: "Halfling", traits: "Lucky, Brave", speed: "25ft" },
+  { 
+    id: "human", 
+    name: "Human", 
+    traits: "Resourceful, Skillful, Versatile", 
+    details: "+1 to all Ability Scores, Extra Language",
+    speed: "30ft" 
+  },
+  { 
+    id: "elf", 
+    name: "Elf", 
+    traits: "Darkvision, Fey Ancestry, Keen Senses, Trance", 
+    details: "+2 Dex, Perception proficiency",
+    speed: "30ft" 
+  },
+  { 
+    id: "dwarf", 
+    name: "Dwarf", 
+    traits: "Darkvision, Dwarven Resilience, Stonecunning", 
+    details: "+2 Con, Poison Resistance",
+    speed: "25ft" 
+  },
+  { 
+    id: "halfling", 
+    name: "Halfling", 
+    traits: "Lucky, Brave, Halfling Nimbleness", 
+    details: "+2 Dex, Reroll 1s on d20",
+    speed: "25ft" 
+  },
+  { 
+    id: "dragonborn", 
+    name: "Dragonborn", 
+    traits: "Breath Weapon, Damage Resistance", 
+    details: "+2 Str, +1 Cha, Draconic Ancestry",
+    speed: "30ft" 
+  },
+  { 
+    id: "gnome", 
+    name: "Gnome", 
+    traits: "Darkvision, Gnome Cunning", 
+    details: "+2 Int, Adv. on Int/Wis/Cha saves vs Magic",
+    speed: "25ft" 
+  },
+  { 
+    id: "tiefling", 
+    name: "Tiefling", 
+    traits: "Darkvision, Hellish Resistance, Infernal Legacy", 
+    details: "+2 Cha, +1 Int, Fire Resistance",
+    speed: "30ft" 
+  },
+  { 
+    id: "orc", 
+    name: "Orc", 
+    traits: "Adrenaline Rush, Darkvision, Relentless Endurance", 
+    details: "+2 Str, +1 Con, Powerful Build",
+    speed: "30ft" 
+  },
+  { 
+    id: "goliath", 
+    name: "Goliath", 
+    traits: "Stone's Endurance, Powerful Build, Mountain Born", 
+    details: "+2 Str, +1 Con, Athletics proficiency",
+    speed: "30ft" 
+  },
+  { 
+    id: "aasimar", 
+    name: "Aasimar", 
+    traits: "Darkvision, Celestial Resistance, Healing Hands", 
+    details: "+2 Cha, Light Bearer",
+    speed: "30ft" 
+  }
 ];
 
 const CLASSES = [
@@ -88,20 +154,30 @@ export default function CharacterCreator() {
 
               <div className="space-y-2">
                 <Label className="text-lg font-serif">Choose Race</Label>
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 h-[400px] overflow-y-auto pr-2 custom-scrollbar">
                   {RACES.map(race => (
                     <div 
                       key={race.id}
                       onClick={() => updateField("race", race.id)}
                       className={`
-                        cursor-pointer p-4 rounded-lg border-2 transition-all hover:scale-105
+                        cursor-pointer p-4 rounded-lg border-2 transition-all hover:scale-[1.02] relative overflow-hidden group
                         ${formData.race === race.id 
                           ? "border-primary bg-primary/10 shadow-[0_0_15px_rgba(212,175,55,0.2)]" 
                           : "border-[#8B4513]/20 hover:border-[#8B4513]/50 bg-background/30"}
                       `}
                     >
-                      <h3 className="font-bold font-serif text-lg mb-1">{race.name}</h3>
-                      <p className="text-xs text-muted-foreground">{race.traits}</p>
+                      <div className="relative z-10">
+                        <div className="flex justify-between items-start mb-2">
+                          <h3 className="font-bold font-serif text-lg text-primary-foreground/90 group-hover:text-primary transition-colors">
+                            {race.name}
+                          </h3>
+                          <span className="text-xs font-mono bg-background/50 px-2 py-1 rounded border border-[#8B4513]/20">
+                            {race.speed}
+                          </span>
+                        </div>
+                        <p className="text-xs text-muted-foreground font-bold mb-1">{race.details}</p>
+                        <p className="text-xs text-muted-foreground/80 italic leading-relaxed">{race.traits}</p>
+                      </div>
                     </div>
                   ))}
                 </div>
