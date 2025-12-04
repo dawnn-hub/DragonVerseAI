@@ -589,24 +589,74 @@ function initializeClassResources(classLower: string, level: number, chaMod: num
   return resources;
 }
 
-// Map ability names to resource keys for consumption
-const ABILITY_RESOURCE_MAP: Record<string, { resourceKey: keyof ClassResources; consumeType: 'decrement' | 'flag' }> = {
+// Map ability names to resource keys for consumption (comprehensive PHB list)
+const ABILITY_RESOURCE_MAP: Record<string, { resourceKey: keyof ClassResources; consumeType: 'decrement' | 'flag'; cost?: number }> = {
+  // Barbarian
   'rage': { resourceKey: 'rageUses', consumeType: 'decrement' },
+  'reckless attack': { resourceKey: 'rageUses', consumeType: 'flag' }, // Needs active rage
+  'frenzy': { resourceKey: 'rageUses', consumeType: 'flag' }, // Berserker - needs active rage
+  
+  // Bard
   'bardic inspiration': { resourceKey: 'bardicInspiration', consumeType: 'decrement' },
+  'cutting words': { resourceKey: 'bardicInspiration', consumeType: 'decrement' },
+  'countercharm': { resourceKey: 'bardicInspiration', consumeType: 'flag' }, // Free
+  
+  // Cleric - Channel Divinity variants
   'channel divinity': { resourceKey: 'channelDivinity', consumeType: 'decrement' },
   'turn undead': { resourceKey: 'channelDivinity', consumeType: 'decrement' },
   'preserve life': { resourceKey: 'channelDivinity', consumeType: 'decrement' },
+  'sacred weapon': { resourceKey: 'channelDivinity', consumeType: 'decrement' },
+  'turn the unholy': { resourceKey: 'channelDivinity', consumeType: 'decrement' },
+  'radiance of the dawn': { resourceKey: 'channelDivinity', consumeType: 'decrement' },
+  'war god\'s blessing': { resourceKey: 'channelDivinity', consumeType: 'decrement' },
+  'guided strike': { resourceKey: 'channelDivinity', consumeType: 'decrement' },
+  'charm animals and plants': { resourceKey: 'channelDivinity', consumeType: 'decrement' },
+  'read thoughts': { resourceKey: 'channelDivinity', consumeType: 'decrement' },
+  'invoke duplicity': { resourceKey: 'channelDivinity', consumeType: 'decrement' },
+  'cloak of shadows': { resourceKey: 'channelDivinity', consumeType: 'decrement' },
+  'destructive wrath': { resourceKey: 'channelDivinity', consumeType: 'decrement' },
+  'path to the grave': { resourceKey: 'channelDivinity', consumeType: 'decrement' },
+  'touch of death': { resourceKey: 'channelDivinity', consumeType: 'decrement' },
+  
+  // Druid
   'wild shape': { resourceKey: 'wildShapeUses', consumeType: 'decrement' },
+  
+  // Fighter
   'action surge': { resourceKey: 'actionSurge', consumeType: 'decrement' },
   'second wind': { resourceKey: 'secondWind', consumeType: 'decrement' },
+  
+  // Monk - Ki abilities
   'flurry of blows': { resourceKey: 'kiPoints', consumeType: 'decrement' },
   'patient defense': { resourceKey: 'kiPoints', consumeType: 'decrement' },
   'step of the wind': { resourceKey: 'kiPoints', consumeType: 'decrement' },
   'stunning strike': { resourceKey: 'kiPoints', consumeType: 'decrement' },
+  'deflect missiles': { resourceKey: 'kiPoints', consumeType: 'decrement' },
+  'slow fall': { resourceKey: 'kiPoints', consumeType: 'flag' }, // Free reaction
+  'stillness of mind': { resourceKey: 'kiPoints', consumeType: 'flag' }, // Free action
+  'quivering palm': { resourceKey: 'kiPoints', consumeType: 'decrement', cost: 3 },
+  'empty body': { resourceKey: 'kiPoints', consumeType: 'decrement', cost: 4 },
+  
+  // Paladin
   'lay on hands': { resourceKey: 'layOnHandsPool', consumeType: 'decrement' },
-  'divine smite': { resourceKey: 'divineSmite', consumeType: 'flag' },
+  'divine smite': { resourceKey: 'divineSmite', consumeType: 'flag' }, // Uses spell slots
+  'sacred weapon': { resourceKey: 'channelDivinity', consumeType: 'decrement' },
+  'vow of enmity': { resourceKey: 'channelDivinity', consumeType: 'decrement' },
+  'abjure enemy': { resourceKey: 'channelDivinity', consumeType: 'decrement' },
+  'nature\'s wrath': { resourceKey: 'channelDivinity', consumeType: 'decrement' },
+  
+  // Sorcerer - Metamagic
   'font of magic': { resourceKey: 'sorceryPoints', consumeType: 'decrement' },
   'metamagic': { resourceKey: 'sorceryPoints', consumeType: 'decrement' },
+  'careful spell': { resourceKey: 'sorceryPoints', consumeType: 'decrement' },
+  'distant spell': { resourceKey: 'sorceryPoints', consumeType: 'decrement' },
+  'empowered spell': { resourceKey: 'sorceryPoints', consumeType: 'decrement' },
+  'extended spell': { resourceKey: 'sorceryPoints', consumeType: 'decrement' },
+  'heightened spell': { resourceKey: 'sorceryPoints', consumeType: 'decrement', cost: 3 },
+  'quickened spell': { resourceKey: 'sorceryPoints', consumeType: 'decrement', cost: 2 },
+  'subtle spell': { resourceKey: 'sorceryPoints', consumeType: 'decrement' },
+  'twinned spell': { resourceKey: 'sorceryPoints', consumeType: 'decrement' }, // Cost varies by spell level
+  
+  // Wizard
   'arcane recovery': { resourceKey: 'arcaneRecovery', consumeType: 'flag' },
 };
 
@@ -614,7 +664,7 @@ const ABILITY_RESOURCE_MAP: Record<string, { resourceKey: keyof ClassResources; 
 function consumeClassResource(
   abilityName: string, 
   resources: ClassResources,
-  cost: number = 1
+  overrideCost?: number
 ): { success: boolean; message: string; newResources: ClassResources } {
   const abilityLower = abilityName.toLowerCase();
   const mapping = ABILITY_RESOURCE_MAP[abilityLower];
@@ -626,6 +676,7 @@ function consumeClassResource(
   
   const resourceKey = mapping.resourceKey;
   const consumeType = mapping.consumeType;
+  const cost = overrideCost ?? mapping.cost ?? 1;
   const newResources = { ...resources };
   
   if (consumeType === 'decrement') {

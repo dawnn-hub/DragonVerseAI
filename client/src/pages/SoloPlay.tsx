@@ -67,7 +67,13 @@ async function useAbility(sessionId: string, ability: any): Promise<any> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(ability),
   });
-  if (!res.ok) throw new Error("Failed to use ability");
+  if (!res.ok) {
+    const err = await res.json();
+    if (err.resourceDepleted) {
+      throw new Error(err.error || "Resource depleted");
+    }
+    throw new Error(err.error || "Failed to use ability");
+  }
   return res.json();
 }
 
@@ -2899,10 +2905,10 @@ function CombatView({
         description: result.result || "The spell takes effect.",
       });
     },
-    onError: () => {
+    onError: (error: Error) => {
       toast({
         title: "Spell Failed",
-        description: "Could not cast that spell.",
+        description: error.message || "Could not cast that spell.",
         variant: "destructive",
       });
     },
@@ -2923,10 +2929,10 @@ function CombatView({
         description: result.result || "The ability takes effect.",
       });
     },
-    onError: () => {
+    onError: (error: Error) => {
       toast({
         title: "Ability Failed",
-        description: "Could not use that ability.",
+        description: error.message || "Could not use that ability.",
         variant: "destructive",
       });
     },
@@ -2948,10 +2954,10 @@ function CombatView({
       setCombatMessages(prev => [...prev, message]);
       queryClient.invalidateQueries({ queryKey: ['solo-session', sessionId] });
     },
-    onError: () => {
+    onError: (error: Error) => {
       toast({
         title: "Action Failed",
-        description: "Could not perform that action.",
+        description: error.message || "Could not perform that action.",
         variant: "destructive",
       });
     },
