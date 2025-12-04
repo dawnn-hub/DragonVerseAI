@@ -36,6 +36,8 @@ interface CharacterDraft {
   subrace: string;
   draconicAncestry: string;
   dndClass: ClassDetail | null;
+  selectedSubclass: { name: string; slug: string; desc: string } | null;
+  equipmentChoices: Record<number, string>;
   background: BackgroundDetail | null;
   str: number;
   dex: number;
@@ -44,6 +46,44 @@ interface CharacterDraft {
   wis: number;
   cha: number;
   abilityMethod: 'standard' | 'pointbuy' | 'manual';
+}
+
+// Parse equipment text to extract choices (a) ... or (b) ... format
+function parseEquipmentChoices(equipment: string): { choiceGroups: { id: number; options: string[] }[]; fixed: string[] } {
+  const lines = equipment.split('\n').filter(line => line.trim());
+  const choiceGroups: { id: number; options: string[] }[] = [];
+  const fixed: string[] = [];
+  let choiceId = 0;
+  
+  for (const line of lines) {
+    // Check for choice pattern: (a) ... or (b) ... or a) ... or b) ...
+    const choiceMatch = line.match(/\(?\s*[a-z]\s*\)?\s*.+?\s+or\s+\(?\s*[a-z]\s*\)?\s*.+/i);
+    if (choiceMatch) {
+      // Split by " or " to get options
+      const parts = line.split(/\s+or\s+/i).map(p => 
+        p.replace(/^\(?\s*[a-z]\s*\)?\s*/i, '').trim()
+      );
+      if (parts.length >= 2) {
+        choiceGroups.push({ id: choiceId++, options: parts });
+        continue;
+      }
+    }
+    // Check for simpler choice pattern with just "or"
+    if (line.toLowerCase().includes(' or ') && !line.toLowerCase().includes('more')) {
+      const parts = line.split(/\s+or\s+/i).map(p => p.replace(/^[\*\-•]\s*/, '').trim());
+      if (parts.length >= 2 && parts[0].length > 3 && parts[1].length > 3) {
+        choiceGroups.push({ id: choiceId++, options: parts });
+        continue;
+      }
+    }
+    // Fixed equipment (no choice)
+    const cleaned = line.replace(/^[\*\-•]\s*/, '').trim();
+    if (cleaned) {
+      fixed.push(cleaned);
+    }
+  }
+  
+  return { choiceGroups, fixed };
 }
 
 const DRACONIC_ANCESTRY = [
@@ -97,6 +137,8 @@ const initialDraft: CharacterDraft = {
   subrace: "",
   draconicAncestry: "",
   dndClass: null,
+  selectedSubclass: null,
+  equipmentChoices: {},
   background: null,
   str: 10,
   dex: 10,
@@ -550,7 +592,7 @@ export default function CharacterCreator() {
                             <Card
                               key={cls.slug}
                               data-testid={`class-${cls.slug}`}
-                              onClick={() => updateDraft({ dndClass: cls })}
+                              onClick={() => updateDraft({ dndClass: cls, selectedSubclass: null, equipmentChoices: {} })}
                               className={`selection-card p-4 cursor-pointer rounded-xl
                                 ${draft.dndClass?.slug === cls.slug ? 'selected ring-2 ring-accent' : ''}
                               `}
@@ -647,18 +689,63 @@ export default function CharacterCreator() {
                           </div>
 
                           {/* Equipment & Class Table - Accordion Style */}
-                          <Accordion type="multiple" className="bg-amber-100/30 rounded-lg space-y-1">
+                          <Accordion type="multiple" defaultValue={["equipment"]} className="bg-amber-100/30 rounded-lg space-y-1">
                             <AccordionItem value="equipment" className="border-amber-300/50">
                               <AccordionTrigger className="font-serif text-amber-900 px-3">Starting Equipment</AccordionTrigger>
-                              <AccordionContent className="px-3">
-                                <div className="text-sm leading-relaxed text-amber-900/80 space-y-1">
-                                  {draft.dndClass.equipment?.split('\n').filter(line => line.trim()).map((line, i) => (
-                                    <div key={i} className="flex items-start gap-2">
-                                      <span className="text-amber-700">•</span>
-                                      <span>{line.replace(/^[\*\-•]\s*/, '')}</span>
+                              <AccordionContent className="px-3 pb-4">
+                                {(() => {
+                                  const parsed = parseEquipmentChoices(draft.dndClass?.equipment || '');
+                                  return (
+                                    <div className="text-sm leading-relaxed text-amber-900/80 space-y-4">
+                                      {/* Equipment Choices */}
+                                      {parsed.choiceGroups.map((group) => (
+                                        <div key={group.id} className="space-y-2">
+                                          <p className="text-xs text-amber-700 font-medium">Choose one:</p>
+                                          <RadioGroup
+                                            value={draft.equipmentChoices[group.id] || ''}
+                                            onValueChange={(value) => updateDraft({ 
+                                              equipmentChoices: { ...draft.equipmentChoices, [group.id]: value }
+                                            })}
+                                            className="space-y-2"
+                                          >
+                                            {group.options.map((option, optIdx) => (
+                                              <div key={optIdx} className="flex items-center gap-3 p-2 rounded-lg hover:bg-amber-100/50 cursor-pointer">
+                                                <RadioGroupItem 
+                                                  value={option} 
+                                                  id={`equip-${group.id}-${optIdx}`}
+                                                  className="border-amber-600 text-amber-700"
+                                                />
+                                                <Label 
+                                                  htmlFor={`equip-${group.id}-${optIdx}`}
+                                                  className="cursor-pointer text-amber-900 flex-1"
+                                                >
+                                                  {option}
+                                                </Label>
+                                              </div>
+                                            ))}
+                                          </RadioGroup>
+                                        </div>
+                                      ))}
+                                      
+                                      {/* Fixed Equipment */}
+                                      {parsed.fixed.length > 0 && (
+                                        <div className="space-y-1 pt-2 border-t border-amber-300/30">
+                                          <p className="text-xs text-amber-700 font-medium">You also receive:</p>
+                                          {parsed.fixed.map((item, i) => (
+                                            <div key={i} className="flex items-start gap-2">
+                                              <span className="text-amber-700">•</span>
+                                              <span>{item}</span>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      )}
+                                      
+                                      {parsed.choiceGroups.length === 0 && parsed.fixed.length === 0 && (
+                                        <p>Standard adventuring equipment</p>
+                                      )}
                                     </div>
-                                  )) || <p>Standard adventuring equipment</p>}
-                                </div>
+                                  );
+                                })()}
                               </AccordionContent>
                             </AccordionItem>
                             
@@ -711,14 +798,34 @@ export default function CharacterCreator() {
                           {draft.dndClass.archetypes && draft.dndClass.archetypes.length > 0 && (
                             <div>
                               <Label className="font-serif text-lg mb-3 block text-amber-900">{draft.dndClass.subtypes_name || "Subclasses"}</Label>
-                              <p className="text-xs text-amber-800/70 mb-3 italic">Choose a subclass at the appropriate level to specialize your character.</p>
-                              <div className="grid grid-cols-2 gap-2">
+                              <p className="text-xs text-amber-800/70 mb-3 italic">Select a subclass to specialize your character (chosen at the appropriate level).</p>
+                              <div className="grid grid-cols-2 gap-2 mb-4">
                                 {draft.dndClass.archetypes.map((arch) => (
-                                  <div key={arch.slug} className="p-3 rounded-lg border border-amber-300/50 bg-amber-50/50">
-                                    <span className="font-bold text-amber-900 text-sm">{arch.name}</span>
+                                  <div 
+                                    key={arch.slug} 
+                                    onClick={() => updateDraft({ selectedSubclass: arch })}
+                                    className={`p-3 rounded-lg border cursor-pointer transition-all
+                                      ${draft.selectedSubclass?.slug === arch.slug 
+                                        ? 'border-accent bg-accent/10 ring-2 ring-accent' 
+                                        : 'border-amber-300/50 bg-amber-50/50 hover:border-amber-400 hover:bg-amber-100/50'
+                                      }`}
+                                  >
+                                    <span className={`font-bold text-sm ${draft.selectedSubclass?.slug === arch.slug ? 'text-accent' : 'text-amber-900'}`}>
+                                      {arch.name}
+                                    </span>
                                   </div>
                                 ))}
                               </div>
+                              
+                              {/* Selected Subclass Description */}
+                              {draft.selectedSubclass && (
+                                <div className="p-4 rounded-lg bg-amber-100/50 border border-amber-300/50 animate-in fade-in">
+                                  <h4 className="font-serif font-bold text-amber-900 mb-2">{draft.selectedSubclass.name}</h4>
+                                  <p className="text-sm text-amber-800/80 leading-relaxed">
+                                    {draft.selectedSubclass.desc || "This subclass provides unique abilities and features as you level up."}
+                                  </p>
+                                </div>
+                              )}
                             </div>
                           )}
                         </CardContent>
