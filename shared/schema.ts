@@ -175,6 +175,7 @@ export const soloEncounters = pgTable("solo_encounters", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   sessionId: varchar("session_id").notNull().references(() => soloSessions.id, { onDelete: "cascade" }),
   mapId: varchar("map_id").notNull().references(() => soloMaps.id, { onDelete: "cascade" }),
+  combatMapId: varchar("combat_map_id"), // Reference to dedicated combat map
   status: text("status").notNull().default("pending"), // 'pending', 'active', 'completed', 'fled'
   name: text("name"),
   description: text("description"),
@@ -182,6 +183,8 @@ export const soloEncounters = pgTable("solo_encounters", {
   initiativeOrder: jsonb("initiative_order").notNull().default([]), // Ordered array of { id, name, initiative, isPlayer }
   currentTurnIndex: integer("current_turn_index").default(0),
   round: integer("round").default(1),
+  combatState: jsonb("combat_state").default({}), // Per-combatant action economy tracking
+  playerPosition: jsonb("player_position").default({ q: 0, r: 0 }), // Player position on combat map
   loot: jsonb("loot").default([]), // Rewards after combat
   experienceReward: integer("experience_reward").default(0),
   createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -243,6 +246,19 @@ export interface HexCell {
   elevation?: number;
 }
 
+export interface MonsterAction {
+  name: string;
+  attackBonus?: number;
+  damage?: string; // "1d8+3"
+  damageType?: string;
+  range?: string; // "5 ft" or "60 ft"
+  description?: string;
+  recharge?: string; // "5-6" for recharge abilities
+  isRecharging?: boolean;
+  uses?: number; // Limited use abilities
+  maxUses?: number;
+}
+
 export interface MonsterInstance {
   id: string;
   monsterId: string; // Reference to Open5e monster
@@ -250,9 +266,43 @@ export interface MonsterInstance {
   currentHp: number;
   maxHp: number;
   ac: number;
+  speed: number; // Movement speed in feet
   position: { q: number; r: number };
   conditions: string[];
   isHostile: boolean;
+  // Combat stats
+  str: number;
+  dex: number;
+  con: number;
+  int: number;
+  wis: number;
+  cha: number;
+  // Actions available
+  actions: MonsterAction[];
+  multiattack?: string; // Description of multiattack
+  // Per-turn tracking (reset each turn)
+  movementRemaining: number;
+  actionUsed: boolean;
+  bonusActionUsed: boolean;
+  reactionUsed: boolean;
+}
+
+export interface CombatantTurnState {
+  id: string;
+  isPlayer: boolean;
+  movementRemaining: number; // In feet
+  actionUsed: boolean;
+  bonusActionUsed: boolean;
+  reactionUsed: boolean;
+  hasHaste?: boolean;
+  extraAttacksRemaining?: number;
+}
+
+export interface CombatState {
+  turnStates: Record<string, CombatantTurnState>; // Keyed by combatant ID
+  round: number;
+  currentTurnId: string; // ID of current combatant
+  combatLog: string[]; // Recent combat messages
 }
 
 export interface InitiativeEntry {

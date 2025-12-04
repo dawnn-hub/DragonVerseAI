@@ -15,8 +15,12 @@ import {
   insertSoloLogSchema,
   type HexCell,
   type MonsterInstance,
+  type MonsterAction,
   type InitiativeEntry,
-  type DiceRoll
+  type DiceRoll,
+  type CombatState,
+  type CombatantTurnState,
+  type Character
 } from "@shared/schema";
 import { ZodError } from "zod";
 import OpenAI from "openai";
@@ -133,6 +137,483 @@ function generateHexMap(width: number, height: number, theme: string): HexCell[]
   return cells;
 }
 
+// PHB Monster Templates with full stats for combat
+const MONSTER_TEMPLATES: Record<string, Omit<MonsterInstance, 'id' | 'position' | 'movementRemaining' | 'actionUsed' | 'bonusActionUsed' | 'reactionUsed'>> = {
+  goblin: {
+    monsterId: 'goblin',
+    name: 'Goblin',
+    currentHp: 7,
+    maxHp: 7,
+    ac: 15,
+    speed: 30,
+    conditions: [],
+    isHostile: true,
+    str: 8, dex: 14, con: 10, int: 10, wis: 8, cha: 8,
+    actions: [
+      { name: 'Scimitar', attackBonus: 4, damage: '1d6+2', damageType: 'slashing', range: '5 ft' },
+      { name: 'Shortbow', attackBonus: 4, damage: '1d6+2', damageType: 'piercing', range: '80 ft' }
+    ]
+  },
+  skeleton: {
+    monsterId: 'skeleton',
+    name: 'Skeleton',
+    currentHp: 13,
+    maxHp: 13,
+    ac: 13,
+    speed: 30,
+    conditions: [],
+    isHostile: true,
+    str: 10, dex: 14, con: 15, int: 6, wis: 8, cha: 5,
+    actions: [
+      { name: 'Shortsword', attackBonus: 4, damage: '1d6+2', damageType: 'piercing', range: '5 ft' },
+      { name: 'Shortbow', attackBonus: 4, damage: '1d6+2', damageType: 'piercing', range: '80 ft' }
+    ]
+  },
+  orc: {
+    monsterId: 'orc',
+    name: 'Orc',
+    currentHp: 15,
+    maxHp: 15,
+    ac: 13,
+    speed: 30,
+    conditions: [],
+    isHostile: true,
+    str: 16, dex: 12, con: 16, int: 7, wis: 11, cha: 10,
+    actions: [
+      { name: 'Greataxe', attackBonus: 5, damage: '1d12+3', damageType: 'slashing', range: '5 ft' },
+      { name: 'Javelin', attackBonus: 5, damage: '1d6+3', damageType: 'piercing', range: '30 ft' }
+    ]
+  },
+  zombie: {
+    monsterId: 'zombie',
+    name: 'Zombie',
+    currentHp: 22,
+    maxHp: 22,
+    ac: 8,
+    speed: 20,
+    conditions: [],
+    isHostile: true,
+    str: 13, dex: 6, con: 16, int: 3, wis: 6, cha: 5,
+    actions: [
+      { name: 'Slam', attackBonus: 3, damage: '1d6+1', damageType: 'bludgeoning', range: '5 ft' }
+    ]
+  },
+  wolf: {
+    monsterId: 'wolf',
+    name: 'Wolf',
+    currentHp: 11,
+    maxHp: 11,
+    ac: 13,
+    speed: 40,
+    conditions: [],
+    isHostile: true,
+    str: 12, dex: 15, con: 12, int: 3, wis: 12, cha: 6,
+    actions: [
+      { name: 'Bite', attackBonus: 4, damage: '2d4+2', damageType: 'piercing', range: '5 ft', description: 'DC 11 STR save or knocked prone' }
+    ]
+  },
+  giant_spider: {
+    monsterId: 'giant_spider',
+    name: 'Giant Spider',
+    currentHp: 26,
+    maxHp: 26,
+    ac: 14,
+    speed: 30,
+    conditions: [],
+    isHostile: true,
+    str: 14, dex: 16, con: 12, int: 2, wis: 11, cha: 4,
+    actions: [
+      { name: 'Bite', attackBonus: 5, damage: '1d8+3', damageType: 'piercing', range: '5 ft', description: 'Plus 2d8 poison damage, DC 11 CON save for half' },
+      { name: 'Web', attackBonus: 5, damage: '0', range: '30 ft', description: 'Target is restrained, DC 12 STR to escape', recharge: '5-6' }
+    ]
+  },
+  bandit: {
+    monsterId: 'bandit',
+    name: 'Bandit',
+    currentHp: 11,
+    maxHp: 11,
+    ac: 12,
+    speed: 30,
+    conditions: [],
+    isHostile: true,
+    str: 11, dex: 12, con: 12, int: 10, wis: 10, cha: 10,
+    actions: [
+      { name: 'Scimitar', attackBonus: 3, damage: '1d6+1', damageType: 'slashing', range: '5 ft' },
+      { name: 'Light Crossbow', attackBonus: 3, damage: '1d8+1', damageType: 'piercing', range: '80 ft' }
+    ]
+  },
+  cultist: {
+    monsterId: 'cultist',
+    name: 'Cultist',
+    currentHp: 9,
+    maxHp: 9,
+    ac: 12,
+    speed: 30,
+    conditions: [],
+    isHostile: true,
+    str: 11, dex: 12, con: 10, int: 10, wis: 11, cha: 10,
+    actions: [
+      { name: 'Scimitar', attackBonus: 3, damage: '1d6+1', damageType: 'slashing', range: '5 ft' }
+    ]
+  }
+};
+
+// Get random monsters for an encounter based on character level
+function getRandomMonsters(characterLevel: number, count?: number): string[] {
+  const monstersByLevel: Record<number, string[]> = {
+    1: ['goblin', 'skeleton', 'bandit', 'cultist'],
+    2: ['goblin', 'skeleton', 'orc', 'wolf', 'bandit'],
+    3: ['orc', 'zombie', 'wolf', 'giant_spider'],
+    4: ['orc', 'zombie', 'giant_spider', 'bandit'],
+    5: ['orc', 'zombie', 'giant_spider', 'wolf']
+  };
+  
+  const tier = Math.min(characterLevel, 5);
+  const available = monstersByLevel[tier] || monstersByLevel[1];
+  const numMonsters = count ?? (Math.floor(Math.random() * 2) + 1 + Math.floor(characterLevel / 3));
+  
+  const selected: string[] = [];
+  for (let i = 0; i < numMonsters; i++) {
+    selected.push(available[Math.floor(Math.random() * available.length)]);
+  }
+  return selected;
+}
+
+// Create monster instances from templates
+function createMonsterInstances(monsterTypes: string[], combatMapWidth: number, combatMapHeight: number): MonsterInstance[] {
+  return monsterTypes.map((type, index) => {
+    const template = MONSTER_TEMPLATES[type] || MONSTER_TEMPLATES.goblin;
+    // Position monsters on the opposite side of the map from player
+    const q = combatMapWidth - 3 + (index % 3);
+    const r = Math.floor(combatMapHeight / 2) + (index - 1);
+    
+    return {
+      ...template,
+      id: `monster_${index}_${Date.now()}`,
+      position: { q, r },
+      movementRemaining: template.speed,
+      actionUsed: false,
+      bonusActionUsed: false,
+      reactionUsed: false
+    };
+  });
+}
+
+// Generate a combat map with appropriate terrain
+function generateCombatMap(width: number, height: number, theme: string): HexCell[] {
+  const cells: HexCell[] = [];
+  
+  // Combat maps are more open than exploration maps
+  const terrainWeights: Record<string, Record<string, number>> = {
+    dungeon: { floor: 85, wall: 12, pit: 3 },
+    cave: { floor: 80, wall: 15, water: 5 },
+    forest: { floor: 90, wall: 10 },
+    ruins: { floor: 75, wall: 20, pit: 5 },
+    castle: { floor: 85, wall: 15 },
+    crypt: { floor: 80, wall: 15, pit: 5 }
+  };
+  
+  const weights = terrainWeights[theme] || terrainWeights.dungeon;
+  
+  for (let r = 0; r < height; r++) {
+    for (let q = 0; q < width; q++) {
+      // Ensure edges are mostly walls
+      const isEdge = q === 0 || q === width - 1 || r === 0 || r === height - 1;
+      
+      let selectedTerrain = 'floor';
+      if (isEdge && Math.random() < 0.7) {
+        selectedTerrain = 'wall';
+      } else {
+        const roll = Math.random() * 100;
+        let cumulative = 0;
+        for (const [terrain, weight] of Object.entries(weights)) {
+          cumulative += weight;
+          if (roll < cumulative) {
+            selectedTerrain = terrain;
+            break;
+          }
+        }
+      }
+      
+      const walkable = !['wall', 'water', 'lava', 'pit'].includes(selectedTerrain);
+      
+      cells.push({
+        q, r,
+        terrain: selectedTerrain as HexCell['terrain'],
+        walkable
+      });
+    }
+  }
+  
+  // Ensure player starting area (bottom-left) is walkable
+  cells.filter(c => c.q >= 1 && c.q <= 3 && c.r >= 1 && c.r <= 3).forEach(c => {
+    c.terrain = 'floor';
+    c.walkable = true;
+  });
+  
+  // Ensure monster starting area (top-right) is walkable
+  cells.filter(c => c.q >= width - 4 && c.q <= width - 2 && c.r >= height - 4 && c.r <= height - 2).forEach(c => {
+    c.terrain = 'floor';
+    c.walkable = true;
+  });
+  
+  return cells;
+}
+
+// Calculate player speed based on class and equipment
+function getPlayerSpeed(character: Character): number {
+  const baseSpeed: Record<string, number> = {
+    elf: 30, 'high elf': 30, 'wood elf': 35, 'dark elf': 30,
+    dwarf: 25, 'hill dwarf': 25, 'mountain dwarf': 25,
+    halfling: 25, lightfoot: 25, stout: 25,
+    human: 30, variant: 30,
+    dragonborn: 30,
+    gnome: 25, 'forest gnome': 25, 'rock gnome': 25,
+    'half-elf': 30,
+    'half-orc': 30,
+    tiefling: 30
+  };
+  
+  const race = character.race.toLowerCase();
+  return baseSpeed[race] || 30;
+}
+
+// Roll initiative for a combatant
+function rollInitiative(dexMod: number): { roll: number, total: number } {
+  const roll = rollDice(1, 20);
+  return { roll, total: roll + dexMod };
+}
+
+// Calculate ability modifier
+function getAbilityMod(score: number): number {
+  return Math.floor((score - 10) / 2);
+}
+
+// Parse damage string like "1d8+3" and roll it
+function rollDamage(damageStr: string): { rolls: number[], modifier: number, total: number } {
+  const match = damageStr.match(/(\d+)d(\d+)(?:\+(\d+))?/);
+  if (!match) return { rolls: [0], modifier: 0, total: 0 };
+  
+  const count = parseInt(match[1]);
+  const sides = parseInt(match[2]);
+  const modifier = match[3] ? parseInt(match[3]) : 0;
+  
+  const rolls: number[] = [];
+  for (let i = 0; i < count; i++) {
+    rolls.push(rollDice(1, sides));
+  }
+  
+  const total = rolls.reduce((a, b) => a + b, 0) + modifier;
+  return { rolls, modifier, total };
+}
+
+// Calculate hex distance (for movement and range)
+function hexDistance(a: { q: number, r: number }, b: { q: number, r: number }): number {
+  return Math.max(
+    Math.abs(a.q - b.q),
+    Math.abs(a.r - b.r),
+    Math.abs((a.q + a.r) - (b.q + b.r))
+  );
+}
+
+// Convert hex distance to feet (5 ft per hex)
+const HEX_SIZE_FEET = 5;
+
+// Initialize combat state for all combatants
+function initializeCombatState(
+  playerId: string,
+  playerSpeed: number,
+  monsters: MonsterInstance[]
+): CombatState {
+  const turnStates: Record<string, CombatantTurnState> = {};
+  
+  // Player turn state
+  turnStates[playerId] = {
+    id: playerId,
+    isPlayer: true,
+    movementRemaining: playerSpeed,
+    actionUsed: false,
+    bonusActionUsed: false,
+    reactionUsed: false
+  };
+  
+  // Monster turn states
+  monsters.forEach(monster => {
+    turnStates[monster.id] = {
+      id: monster.id,
+      isPlayer: false,
+      movementRemaining: monster.speed,
+      actionUsed: false,
+      bonusActionUsed: false,
+      reactionUsed: false
+    };
+  });
+  
+  return {
+    turnStates,
+    round: 1,
+    currentTurnId: playerId,
+    combatLog: []
+  };
+}
+
+// Get proficiency bonus by level
+function getProficiencyBonus(level: number): number {
+  return Math.ceil(level / 4) + 1;
+}
+
+// Get attack bonus for player
+function getPlayerAttackBonus(character: Character, isRanged: boolean): number {
+  const abilityMod = isRanged ? getAbilityMod(character.dex) : Math.max(getAbilityMod(character.str), getAbilityMod(character.dex));
+  return abilityMod + getProficiencyBonus(character.level);
+}
+
+// Get player damage dice based on class
+function getPlayerDamageDice(character: Character): string {
+  const weaponDice: Record<string, string> = {
+    barbarian: '1d12',
+    fighter: '1d10',
+    paladin: '1d10',
+    ranger: '1d8',
+    rogue: '1d6',
+    monk: '1d6',
+    cleric: '1d8',
+    druid: '1d6',
+    bard: '1d8',
+    warlock: '1d10',
+    sorcerer: '1d6',
+    wizard: '1d6'
+  };
+  
+  return weaponDice[character.class.toLowerCase()] || '1d8';
+}
+
+// Monster AI decision making
+async function executeMonsterTurn(
+  monster: MonsterInstance,
+  playerPosition: { q: number, r: number },
+  combatMapLayout: HexCell[],
+  character: Character,
+  sessionId: string
+): Promise<{ action: string, damage?: number, hit?: boolean, message: string }> {
+  const distanceToPlayer = hexDistance(monster.position, playerPosition);
+  const distanceInFeet = distanceToPlayer * HEX_SIZE_FEET;
+  
+  // Find best action based on distance
+  let selectedAction = monster.actions[0];
+  for (const action of monster.actions) {
+    const rangeMatch = action.range?.match(/(\d+)/);
+    const actionRange = rangeMatch ? parseInt(rangeMatch[1]) : 5;
+    
+    if (distanceInFeet <= actionRange) {
+      selectedAction = action;
+      break;
+    }
+  }
+  
+  // Calculate if monster needs to move
+  const actionRangeMatch = selectedAction.range?.match(/(\d+)/);
+  const actionRangeInFeet = actionRangeMatch ? parseInt(actionRangeMatch[1]) : 5;
+  const actionRangeInHexes = Math.ceil(actionRangeInFeet / HEX_SIZE_FEET);
+  
+  let message = "";
+  let newPosition = monster.position;
+  
+  // Move towards player if needed
+  if (distanceToPlayer > actionRangeInHexes) {
+    const movementInHexes = Math.floor(monster.speed / HEX_SIZE_FEET);
+    
+    // Simple pathfinding: move towards player
+    const dx = playerPosition.q - monster.position.q;
+    const dr = playerPosition.r - monster.position.r;
+    
+    const moveQ = dx !== 0 ? Math.sign(dx) * Math.min(Math.abs(dx), movementInHexes) : 0;
+    const moveR = dr !== 0 ? Math.sign(dr) * Math.min(Math.abs(dr), movementInHexes - Math.abs(moveQ)) : 0;
+    
+    newPosition = {
+      q: monster.position.q + moveQ,
+      r: monster.position.r + moveR
+    };
+    
+    const newDistance = hexDistance(newPosition, playerPosition);
+    message += `${monster.name} moves ${(Math.abs(moveQ) + Math.abs(moveR)) * HEX_SIZE_FEET} ft towards you. `;
+    
+    // Update monster position
+    monster.position = newPosition;
+    
+    // Check if now in range
+    if (newDistance > actionRangeInHexes) {
+      // Can't attack this turn, just moved
+      await storage.createSoloLog({
+        sessionId,
+        type: 'movement',
+        actor: monster.name,
+        payload: { from: monster.position, to: newPosition }
+      });
+      
+      return { action: 'move', message: message + `${monster.name} is not in range to attack.` };
+    }
+  }
+  
+  // Roll attack
+  const attackRoll = rollDice(1, 20);
+  const attackBonus = selectedAction.attackBonus || 0;
+  const attackTotal = attackRoll + attackBonus;
+  
+  // Calculate player AC (simplified)
+  const playerAC = 10 + getAbilityMod(character.dex); // Base AC, should use equipped armor
+  
+  const isCrit = attackRoll === 20;
+  const isCritMiss = attackRoll === 1;
+  const isHit = isCrit || (!isCritMiss && attackTotal >= playerAC);
+  
+  if (isHit) {
+    const damageResult = rollDamage(selectedAction.damage || '1d4');
+    const totalDamage = isCrit ? damageResult.total * 2 : damageResult.total;
+    
+    message += isCrit 
+      ? `Critical Hit! ${monster.name} attacks with ${selectedAction.name} and deals ${totalDamage} ${selectedAction.damageType || ''} damage!`
+      : `${monster.name} attacks with ${selectedAction.name} (${attackTotal} vs AC ${playerAC}) and deals ${totalDamage} ${selectedAction.damageType || ''} damage.`;
+    
+    await storage.createSoloLog({
+      sessionId,
+      type: 'attack',
+      actor: monster.name,
+      target: character.name,
+      payload: { 
+        action: selectedAction.name, 
+        attackRoll, 
+        attackTotal, 
+        damage: totalDamage,
+        critical: isCrit
+      },
+      result: 'hit'
+    });
+    
+    return { action: 'attack', damage: totalDamage, hit: true, message };
+  } else {
+    message += isCritMiss
+      ? `Critical Miss! ${monster.name}'s ${selectedAction.name} attack goes wildly astray!`
+      : `${monster.name} attacks with ${selectedAction.name} (${attackTotal} vs AC ${playerAC}) and misses.`;
+    
+    await storage.createSoloLog({
+      sessionId,
+      type: 'attack',
+      actor: monster.name,
+      target: character.name,
+      payload: { 
+        action: selectedAction.name, 
+        attackRoll, 
+        attackTotal,
+        critical: isCritMiss
+      },
+      result: 'miss'
+    });
+    
+    return { action: 'attack', damage: 0, hit: false, message };
+  }
+}
+
 // Helper function to check for encounters when moving to a tile
 async function checkForEncounter(
   sessionId: string, 
@@ -141,13 +622,13 @@ async function checkForEncounter(
   userId: string
 ): Promise<any> {
   if (hex.contents === 'monster_spawn') {
-    // Create an encounter
+    // Create an encounter with pending status (combat starts via dedicated endpoint)
     const encounter = await storage.createSoloEncounter({
       sessionId,
       mapId,
       status: 'pending',
       name: 'Random Encounter',
-      description: 'Enemies appear!',
+      description: 'Enemies lurk ahead! Prepare for combat.',
       monsters: [],
       initiativeOrder: [],
       currentTurnIndex: 0,
@@ -160,7 +641,7 @@ async function checkForEncounter(
       sessionId,
       type: 'encounter',
       actor: 'system',
-      payload: { encounterId: encounter.id, message: 'Combat begins!' }
+      payload: { encounterId: encounter.id, message: 'You sense danger ahead...' }
     });
     
     return encounter;
@@ -996,6 +1477,684 @@ Make it appropriate for the character's level and class. Be creative and atmosph
       res.json(logs);
     } catch (error) {
       res.status(500).json({ error: "Failed to fetch logs" });
+    }
+  });
+
+  // ========================================
+  // COMBAT SYSTEM ROUTES (PHB-Compliant)
+  // ========================================
+
+  // Start combat from a pending encounter
+  app.post("/api/solo-sessions/:sessionId/encounters/:encounterId/start", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const { sessionId, encounterId } = req.params;
+
+      // Verify session ownership
+      const session = await storage.getSoloSession(sessionId);
+      if (!session || session.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+
+      // Get the encounter
+      const encounter = await storage.getSoloEncounter(encounterId);
+      if (!encounter || encounter.sessionId !== sessionId) {
+        res.status(404).json({ error: "Encounter not found" });
+        return;
+      }
+
+      if (encounter.status !== 'pending') {
+        res.status(400).json({ error: "Encounter already started or completed" });
+        return;
+      }
+
+      // Get character for stats
+      const character = await storage.getCharacter(session.characterId);
+      if (!character) {
+        res.status(404).json({ error: "Character not found" });
+        return;
+      }
+
+      // Get map theme from narrative state
+      const narrativeState = session.narrativeState as any;
+      const mapTheme = narrativeState?.mapTheme || 'dungeon';
+
+      // Generate combat map (10x8 for tactical combat)
+      const combatMapWidth = 10;
+      const combatMapHeight = 8;
+      const combatMapLayout = generateCombatMap(combatMapWidth, combatMapHeight, mapTheme);
+
+      // Create combat map in database
+      const combatMap = await storage.createSoloMap({
+        sessionId,
+        name: `Combat Arena - ${encounter.name}`,
+        description: 'Tactical combat map',
+        width: combatMapWidth,
+        height: combatMapHeight,
+        layout: combatMapLayout,
+        fogState: combatMapLayout.map(c => ({ q: c.q, r: c.r })), // All visible in combat
+        playerPosition: { q: 2, r: Math.floor(combatMapHeight / 2) },
+        exits: []
+      });
+
+      // Generate monsters based on character level
+      const monsterTypes = getRandomMonsters(character.level);
+      const monsters = createMonsterInstances(monsterTypes, combatMapWidth, combatMapHeight);
+
+      // Roll initiative for all combatants
+      const playerDexMod = getAbilityMod(character.dex);
+      const playerInit = rollInitiative(playerDexMod);
+      
+      const initiativeOrder: InitiativeEntry[] = [
+        {
+          id: 'player',
+          name: character.name,
+          initiative: playerInit.total,
+          isPlayer: true,
+          dexMod: playerDexMod
+        }
+      ];
+
+      // Roll initiative for each monster
+      monsters.forEach(monster => {
+        const monsterDexMod = getAbilityMod(monster.dex);
+        const monsterInit = rollInitiative(monsterDexMod);
+        initiativeOrder.push({
+          id: monster.id,
+          name: monster.name,
+          initiative: monsterInit.total,
+          isPlayer: false,
+          dexMod: monsterDexMod
+        });
+      });
+
+      // Sort by initiative (highest first), use dex mod as tiebreaker
+      initiativeOrder.sort((a, b) => {
+        if (b.initiative !== a.initiative) return b.initiative - a.initiative;
+        return b.dexMod - a.dexMod;
+      });
+
+      // Initialize combat state with turn tracking
+      const playerSpeed = getPlayerSpeed(character);
+      const combatState = initializeCombatState('player', playerSpeed, monsters);
+      combatState.currentTurnId = initiativeOrder[0].id;
+
+      // Calculate XP reward (basic CR calculation)
+      const totalXP = monsters.reduce((sum, m) => {
+        const template = MONSTER_TEMPLATES[m.monsterId];
+        const baseXP: Record<string, number> = {
+          goblin: 50, skeleton: 50, orc: 100, zombie: 50,
+          wolf: 50, giant_spider: 200, bandit: 25, cultist: 25
+        };
+        return sum + (baseXP[m.monsterId] || 50);
+      }, 0);
+
+      // Update encounter with combat data
+      await storage.updateSoloEncounter(encounterId, {
+        status: 'active',
+        combatMapId: combatMap.id,
+        monsters: monsters,
+        initiativeOrder: initiativeOrder,
+        currentTurnIndex: 0,
+        round: 1,
+        combatState: combatState,
+        playerPosition: { q: 2, r: Math.floor(combatMapHeight / 2) },
+        experienceReward: totalXP
+      });
+
+      // Log combat start
+      await storage.createSoloLog({
+        sessionId,
+        type: 'combat_start',
+        actor: 'system',
+        payload: {
+          monsters: monsters.map(m => m.name),
+          initiativeOrder: initiativeOrder.map(i => `${i.name}: ${i.initiative}`)
+        }
+      });
+
+      // Get the updated encounter
+      const updatedEncounter = await storage.getSoloEncounter(encounterId);
+
+      res.json({
+        encounter: updatedEncounter,
+        combatMap,
+        monsters,
+        initiativeOrder,
+        combatState,
+        message: `Combat begins! Initiative order: ${initiativeOrder.map(i => `${i.name} (${i.initiative})`).join(', ')}`
+      });
+    } catch (error) {
+      console.error("Start combat error:", error);
+      res.status(500).json({ error: "Failed to start combat" });
+    }
+  });
+
+  // Get current combat state
+  app.get("/api/solo-sessions/:sessionId/combat", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const { sessionId } = req.params;
+
+      const session = await storage.getSoloSession(sessionId);
+      if (!session || session.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+
+      const encounter = await storage.getActiveEncounterBySessionId(sessionId);
+      if (!encounter) {
+        res.status(404).json({ error: "No active combat" });
+        return;
+      }
+
+      const combatMap = encounter.combatMapId ? await storage.getSoloMap(encounter.combatMapId) : null;
+      const character = await storage.getCharacter(session.characterId);
+
+      res.json({
+        encounter,
+        combatMap,
+        character,
+        currentHp: session.currentHp,
+        maxHp: session.maxHp
+      });
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch combat state" });
+    }
+  });
+
+  // Player movement in combat
+  app.post("/api/solo-sessions/:sessionId/combat/move", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const { sessionId } = req.params;
+      const { q, r } = req.body;
+
+      const session = await storage.getSoloSession(sessionId);
+      if (!session || session.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+
+      const encounter = await storage.getActiveEncounterBySessionId(sessionId);
+      if (!encounter) {
+        res.status(404).json({ error: "No active combat" });
+        return;
+      }
+
+      const combatState = encounter.combatState as CombatState;
+      if (combatState.currentTurnId !== 'player') {
+        res.status(400).json({ error: "Not your turn" });
+        return;
+      }
+
+      const playerTurn = combatState.turnStates['player'];
+      if (!playerTurn) {
+        res.status(400).json({ error: "Combat state error" });
+        return;
+      }
+
+      const currentPos = encounter.playerPosition as { q: number, r: number };
+      const distance = hexDistance(currentPos, { q, r });
+      const movementCost = distance * HEX_SIZE_FEET;
+
+      if (movementCost > playerTurn.movementRemaining) {
+        res.status(400).json({ 
+          error: `Not enough movement. Need ${movementCost} ft, have ${playerTurn.movementRemaining} ft remaining.`
+        });
+        return;
+      }
+
+      // Check if target hex is walkable and not occupied
+      const combatMap = await storage.getSoloMap(encounter.combatMapId!);
+      if (!combatMap) {
+        res.status(404).json({ error: "Combat map not found" });
+        return;
+      }
+
+      const layout = combatMap.layout as HexCell[];
+      const targetHex = layout.find(h => h.q === q && h.r === r);
+      if (!targetHex || !targetHex.walkable) {
+        res.status(400).json({ error: "Cannot move to that location" });
+        return;
+      }
+
+      // Check for monster occupation
+      const monsters = encounter.monsters as MonsterInstance[];
+      const occupied = monsters.find(m => m.currentHp > 0 && m.position.q === q && m.position.r === r);
+      if (occupied) {
+        res.status(400).json({ error: "Hex is occupied by an enemy" });
+        return;
+      }
+
+      // Update movement remaining
+      playerTurn.movementRemaining -= movementCost;
+      combatState.turnStates['player'] = playerTurn;
+
+      // Update encounter with new position and combat state
+      await storage.updateSoloEncounter(encounter.id, {
+        playerPosition: { q, r },
+        combatState: combatState
+      });
+
+      // Log movement
+      await storage.createSoloLog({
+        sessionId,
+        type: 'movement',
+        actor: 'player',
+        payload: { from: currentPos, to: { q, r }, cost: movementCost }
+      });
+
+      res.json({
+        newPosition: { q, r },
+        movementRemaining: playerTurn.movementRemaining,
+        message: `Moved ${movementCost} ft. ${playerTurn.movementRemaining} ft remaining.`
+      });
+    } catch (error) {
+      console.error("Combat move error:", error);
+      res.status(500).json({ error: "Failed to move" });
+    }
+  });
+
+  // Player attack action in combat
+  app.post("/api/solo-sessions/:sessionId/combat/attack", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const { sessionId } = req.params;
+      const { targetId, isRanged } = req.body;
+
+      const session = await storage.getSoloSession(sessionId);
+      if (!session || session.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+
+      const encounter = await storage.getActiveEncounterBySessionId(sessionId);
+      if (!encounter) {
+        res.status(404).json({ error: "No active combat" });
+        return;
+      }
+
+      const combatState = encounter.combatState as CombatState;
+      if (combatState.currentTurnId !== 'player') {
+        res.status(400).json({ error: "Not your turn" });
+        return;
+      }
+
+      const playerTurn = combatState.turnStates['player'];
+      if (playerTurn.actionUsed) {
+        res.status(400).json({ error: "You have already used your action this turn" });
+        return;
+      }
+
+      const character = await storage.getCharacter(session.characterId);
+      if (!character) {
+        res.status(404).json({ error: "Character not found" });
+        return;
+      }
+
+      // Find target monster
+      const monsters = encounter.monsters as MonsterInstance[];
+      const target = monsters.find(m => m.id === targetId);
+      if (!target || target.currentHp <= 0) {
+        res.status(400).json({ error: "Invalid target" });
+        return;
+      }
+
+      // Check range
+      const playerPos = encounter.playerPosition as { q: number, r: number };
+      const distance = hexDistance(playerPos, target.position);
+      const distanceInFeet = distance * HEX_SIZE_FEET;
+
+      if (!isRanged && distanceInFeet > 5) {
+        res.status(400).json({ error: "Target is not in melee range (5 ft)" });
+        return;
+      }
+
+      if (isRanged && distanceInFeet < 5) {
+        // Disadvantage for ranged in melee, but still allowed
+      }
+
+      // Roll attack
+      const attackBonus = getPlayerAttackBonus(character, isRanged);
+      const attackRoll = rollDice(1, 20);
+      const attackTotal = attackRoll + attackBonus;
+
+      const isCrit = attackRoll === 20;
+      const isCritMiss = attackRoll === 1;
+      const isHit = isCrit || (!isCritMiss && attackTotal >= target.ac);
+
+      const rolls: DiceRoll[] = [{
+        dice: "1d20",
+        rolls: [attackRoll],
+        modifier: attackBonus,
+        total: attackTotal,
+        type: "attack",
+        criticalHit: isCrit,
+        criticalMiss: isCritMiss
+      }];
+
+      let damageDealt = 0;
+      let resultMessage = "";
+
+      if (isHit) {
+        // Roll damage
+        const damageDice = getPlayerDamageDice(character);
+        const strMod = getAbilityMod(isRanged ? character.dex : character.str);
+        const damageResult = rollDamage(damageDice);
+        damageDealt = (isCrit ? damageResult.total * 2 : damageResult.total) + strMod;
+
+        rolls.push({
+          dice: isCrit ? `2x${damageDice}` : damageDice,
+          rolls: damageResult.rolls,
+          modifier: strMod,
+          total: damageDealt,
+          type: "damage",
+          criticalHit: isCrit
+        });
+
+        // Apply damage to monster
+        target.currentHp = Math.max(0, target.currentHp - damageDealt);
+
+        resultMessage = isCrit
+          ? `Critical Hit! You deal ${damageDealt} damage to ${target.name}!`
+          : `Hit! You deal ${damageDealt} damage to ${target.name}. (${attackTotal} vs AC ${target.ac})`;
+
+        if (target.currentHp <= 0) {
+          resultMessage += ` ${target.name} is defeated!`;
+        }
+      } else {
+        resultMessage = isCritMiss
+          ? "Critical Miss! Your attack goes wildly astray!"
+          : `Miss! Your attack fails to hit ${target.name}. (${attackTotal} vs AC ${target.ac})`;
+      }
+
+      // Mark action as used
+      playerTurn.actionUsed = true;
+      combatState.turnStates['player'] = playerTurn;
+
+      // Update encounter
+      await storage.updateSoloEncounter(encounter.id, {
+        monsters: monsters,
+        combatState: combatState
+      });
+
+      // Log the attack
+      await storage.createSoloLog({
+        sessionId,
+        type: 'attack',
+        actor: character.name,
+        target: target.name,
+        payload: { rolls, damage: damageDealt, targetHpRemaining: target.currentHp },
+        result: isHit ? 'hit' : 'miss'
+      });
+
+      // Check for victory
+      const allDefeated = monsters.every(m => m.currentHp <= 0);
+      let victoryData = null;
+      if (allDefeated) {
+        victoryData = {
+          experienceReward: encounter.experienceReward,
+          loot: encounter.loot
+        };
+        
+        // End combat
+        await storage.updateSoloEncounter(encounter.id, { status: 'completed' });
+        
+        await storage.createSoloLog({
+          sessionId,
+          type: 'combat_end',
+          actor: 'system',
+          payload: { victory: true, xp: encounter.experienceReward },
+          result: 'victory'
+        });
+      }
+
+      res.json({
+        rolls,
+        hit: isHit,
+        damage: damageDealt,
+        targetHp: target.currentHp,
+        message: resultMessage,
+        actionUsed: true,
+        victory: victoryData
+      });
+    } catch (error) {
+      console.error("Combat attack error:", error);
+      res.status(500).json({ error: "Failed to process attack" });
+    }
+  });
+
+  // End player turn
+  app.post("/api/solo-sessions/:sessionId/combat/end-turn", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const { sessionId } = req.params;
+
+      const session = await storage.getSoloSession(sessionId);
+      if (!session || session.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+
+      const encounter = await storage.getActiveEncounterBySessionId(sessionId);
+      if (!encounter) {
+        res.status(404).json({ error: "No active combat" });
+        return;
+      }
+
+      const combatState = encounter.combatState as CombatState;
+      if (combatState.currentTurnId !== 'player') {
+        res.status(400).json({ error: "Not your turn" });
+        return;
+      }
+
+      const character = await storage.getCharacter(session.characterId);
+      if (!character) {
+        res.status(404).json({ error: "Character not found" });
+        return;
+      }
+
+      const combatMap = await storage.getSoloMap(encounter.combatMapId!);
+      if (!combatMap) {
+        res.status(404).json({ error: "Combat map not found" });
+        return;
+      }
+
+      const initiativeOrder = encounter.initiativeOrder as InitiativeEntry[];
+      let currentIndex = encounter.currentTurnIndex || 0;
+      let round = encounter.round || 1;
+      let monsters = encounter.monsters as MonsterInstance[];
+      const playerPosition = encounter.playerPosition as { q: number, r: number };
+
+      // Process all monster turns until it's the player's turn again
+      const monsterActions: any[] = [];
+      let playerDamageTotal = 0;
+
+      // Move to next combatant
+      currentIndex = (currentIndex + 1) % initiativeOrder.length;
+
+      while (!initiativeOrder[currentIndex].isPlayer) {
+        const currentCombatant = initiativeOrder[currentIndex];
+        const monster = monsters.find(m => m.id === currentCombatant.id);
+
+        if (monster && monster.currentHp > 0) {
+          // Execute monster turn
+          const result = await executeMonsterTurn(
+            monster,
+            playerPosition,
+            combatMap.layout as HexCell[],
+            character,
+            sessionId
+          );
+
+          monsterActions.push({
+            monsterId: monster.id,
+            monsterName: monster.name,
+            ...result
+          });
+
+          if (result.damage && result.hit) {
+            playerDamageTotal += result.damage;
+          }
+
+          // Reset monster's turn state for next round
+          if (combatState.turnStates[monster.id]) {
+            combatState.turnStates[monster.id].movementRemaining = monster.speed;
+            combatState.turnStates[monster.id].actionUsed = false;
+            combatState.turnStates[monster.id].bonusActionUsed = false;
+            combatState.turnStates[monster.id].reactionUsed = false;
+          }
+        }
+
+        // Move to next combatant
+        currentIndex = (currentIndex + 1) % initiativeOrder.length;
+
+        // Check if we've looped back to start (new round)
+        if (currentIndex === 0) {
+          round++;
+          combatState.round = round;
+        }
+      }
+
+      // Apply damage to player
+      let currentHp = session.currentHp || 0;
+      if (playerDamageTotal > 0) {
+        currentHp = Math.max(0, currentHp - playerDamageTotal);
+        await storage.updateSoloSession(sessionId, userId, { currentHp });
+      }
+
+      // Reset player's turn state for new turn
+      const playerSpeed = getPlayerSpeed(character);
+      combatState.turnStates['player'] = {
+        id: 'player',
+        isPlayer: true,
+        movementRemaining: playerSpeed,
+        actionUsed: false,
+        bonusActionUsed: false,
+        reactionUsed: false
+      };
+      combatState.currentTurnId = 'player';
+
+      // Update encounter
+      await storage.updateSoloEncounter(encounter.id, {
+        currentTurnIndex: currentIndex,
+        round: round,
+        combatState: combatState,
+        monsters: monsters
+      });
+
+      // Check for defeat
+      let defeatData = null;
+      if (currentHp <= 0) {
+        defeatData = { message: "You have fallen in battle..." };
+        
+        await storage.updateSoloEncounter(encounter.id, { status: 'completed' });
+        await storage.updateSoloSession(sessionId, userId, { status: 'failed' });
+        
+        await storage.createSoloLog({
+          sessionId,
+          type: 'combat_end',
+          actor: 'system',
+          payload: { victory: false },
+          result: 'defeat'
+        });
+      }
+
+      res.json({
+        round,
+        monsterActions,
+        playerDamageTaken: playerDamageTotal,
+        currentHp,
+        maxHp: session.maxHp,
+        defeat: defeatData,
+        message: defeatData 
+          ? "You have been defeated..." 
+          : `Round ${round} - Your turn! You took ${playerDamageTotal} damage. HP: ${currentHp}/${session.maxHp}`
+      });
+    } catch (error) {
+      console.error("End turn error:", error);
+      res.status(500).json({ error: "Failed to end turn" });
+    }
+  });
+
+  // Flee from combat
+  app.post("/api/solo-sessions/:sessionId/combat/flee", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const { sessionId } = req.params;
+
+      const session = await storage.getSoloSession(sessionId);
+      if (!session || session.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+
+      const encounter = await storage.getActiveEncounterBySessionId(sessionId);
+      if (!encounter) {
+        res.status(404).json({ error: "No active combat" });
+        return;
+      }
+
+      // Dexterity check to flee (DC 10)
+      const character = await storage.getCharacter(session.characterId);
+      if (!character) {
+        res.status(404).json({ error: "Character not found" });
+        return;
+      }
+
+      const dexMod = getAbilityMod(character.dex);
+      const fleeRoll = rollDice(1, 20);
+      const fleeTotal = fleeRoll + dexMod;
+      const dc = 10;
+
+      if (fleeTotal >= dc) {
+        // Successful flee
+        await storage.updateSoloEncounter(encounter.id, { status: 'fled' });
+        
+        await storage.createSoloLog({
+          sessionId,
+          type: 'combat_end',
+          actor: character.name,
+          payload: { roll: fleeRoll, total: fleeTotal, dc },
+          result: 'fled'
+        });
+
+        res.json({
+          success: true,
+          roll: fleeRoll,
+          total: fleeTotal,
+          dc,
+          message: `You successfully flee from combat! (Rolled ${fleeTotal} vs DC ${dc})`
+        });
+      } else {
+        // Failed flee - lose your action
+        const combatState = encounter.combatState as CombatState;
+        if (combatState.turnStates['player']) {
+          combatState.turnStates['player'].actionUsed = true;
+          await storage.updateSoloEncounter(encounter.id, { combatState });
+        }
+
+        await storage.createSoloLog({
+          sessionId,
+          type: 'flee_attempt',
+          actor: character.name,
+          payload: { roll: fleeRoll, total: fleeTotal, dc },
+          result: 'failed'
+        });
+
+        res.json({
+          success: false,
+          roll: fleeRoll,
+          total: fleeTotal,
+          dc,
+          message: `Failed to flee! (Rolled ${fleeTotal} vs DC ${dc}) You lose your action this turn.`
+        });
+      }
+    } catch (error) {
+      console.error("Flee error:", error);
+      res.status(500).json({ error: "Failed to process flee attempt" });
     }
   });
 
