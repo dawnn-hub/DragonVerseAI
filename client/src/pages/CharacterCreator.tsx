@@ -832,76 +832,100 @@ export default function CharacterCreator() {
                   </ScrollArea>
                 </div>
 
-                {/* Class Details - Matching Race Page Style */}
+                {/* Class Details - Polished Design */}
                 <div className="flex-1 min-w-0">
                   {draft.dndClass ? (
                     <ScrollArea className="h-[calc(100vh-280px)]">
-                      <Card className="parchment-light rounded-xl">
-                        <CardContent className="p-6 space-y-6">
-                          {/* Class Header - Like Race Header */}
-                          <div className="flex gap-6">
-                            <div className="w-32 h-32 rounded-xl bg-gradient-to-br from-amber-100 to-amber-50 border-2 border-primary/30 flex items-center justify-center overflow-hidden shrink-0 shadow-lg">
-                              {(() => {
-                                const DetailIcon = CLASS_ICONS[draft.dndClass!.slug.toLowerCase()] || Sword;
-                                return <DetailIcon className="w-16 h-16 text-primary/60" />;
-                              })()}
-                            </div>
-                            <div className="flex-1">
-                              <h2 className="text-3xl font-display text-amber-900 mb-1">{draft.dndClass.name}</h2>
-                              <p className="text-sm italic text-amber-700/70">{draft.dndClass.document__title || "System Reference Document"}</p>
-                              <p className="text-sm leading-relaxed mt-3 text-amber-900/80">{draft.dndClass.desc}</p>
-                            </div>
-                          </div>
-
-                          {/* Quick Stats - Like Race Stats Grid */}
-                          <div className="grid grid-cols-2 gap-4 text-sm">
-                            <div className="flex items-start gap-2 p-3 bg-amber-100/50 rounded-lg">
-                              <Heart className="w-4 h-4 text-amber-700 mt-0.5" />
-                              <div>
-                                <strong className="text-amber-900">Hit Points</strong>
-                                <p className="text-amber-800/70">{draft.dndClass.hp_at_1st_level}</p>
+                      <Card className="parchment-light rounded-xl overflow-hidden">
+                        <CardContent className="p-0">
+                          {/* Class Header - Hero Style */}
+                          <div className="bg-gradient-to-br from-amber-100 via-amber-50 to-orange-50 p-6 border-b border-amber-200">
+                            <div className="flex gap-5">
+                              <div className="w-24 h-24 rounded-2xl bg-gradient-to-br from-amber-200 to-amber-100 border-2 border-amber-300 flex items-center justify-center shadow-lg shrink-0">
+                                {(() => {
+                                  const DetailIcon = CLASS_ICONS[draft.dndClass!.slug.toLowerCase()] || Sword;
+                                  return <DetailIcon className="w-12 h-12 text-amber-700" />;
+                                })()}
                               </div>
-                            </div>
-                            <div className="flex items-start gap-2 p-3 bg-amber-100/50 rounded-lg">
-                              <Dices className="w-4 h-4 text-amber-700 mt-0.5" />
-                              <div>
-                                <strong className="text-amber-900">Hit Dice</strong>
-                                <p className="text-amber-800/70">{draft.dndClass.hit_dice} per level</p>
-                              </div>
-                            </div>
-                            <div className="flex items-start gap-2 p-3 bg-amber-100/50 rounded-lg">
-                              <Shield className="w-4 h-4 text-amber-700 mt-0.5" />
-                              <div>
-                                <strong className="text-amber-900">Armor</strong>
-                                <p className="text-amber-800/70">{draft.dndClass.prof_armor || "None"}</p>
-                              </div>
-                            </div>
-                            <div className="flex items-start gap-2 p-3 bg-amber-100/50 rounded-lg">
-                              <Sword className="w-4 h-4 text-amber-700 mt-0.5" />
-                              <div>
-                                <strong className="text-amber-900">Weapons</strong>
-                                <p className="text-amber-800/70">{draft.dndClass.prof_weapons || "None"}</p>
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-start justify-between gap-3">
+                                  <div>
+                                    <h2 className="text-2xl font-display text-amber-900">{draft.dndClass.name}</h2>
+                                    <p className="text-xs text-amber-600 mt-0.5">{draft.dndClass.document__title || "System Reference Document"}</p>
+                                  </div>
+                                  <Badge className="bg-amber-700 text-white border-0 px-3 py-1 text-sm font-bold shrink-0">
+                                    <Heart className="w-3.5 h-3.5 mr-1.5" />
+                                    {draft.dndClass.hit_dice}
+                                  </Badge>
+                                </div>
+                                <p className="text-sm leading-relaxed mt-3 text-amber-800">{draft.dndClass.desc}</p>
                               </div>
                             </div>
                           </div>
-
-                          {/* Saving Throws - Full Width */}
-                          <div className="flex items-start gap-2 p-3 bg-amber-100/50 rounded-lg">
-                            <Sparkles className="w-4 h-4 text-amber-700 mt-0.5" />
-                            <div>
-                              <strong className="text-amber-900">Saving Throws</strong>
-                              <p className="text-amber-800/70">{draft.dndClass.prof_saving_throws}</p>
+                          
+                          <div className="p-6 space-y-5">
+                            {/* Core Stats - Compact Grid */}
+                            <div className="grid grid-cols-2 gap-3">
+                              <div className="p-3 bg-gradient-to-br from-red-50 to-amber-50 rounded-xl border border-red-200/50">
+                                <div className="flex items-center gap-2 mb-1">
+                                  <Heart className="w-4 h-4 text-red-600" />
+                                  <span className="text-xs font-bold text-red-800 uppercase tracking-wide">Hit Points</span>
+                                </div>
+                                <p className="text-sm text-red-900 font-medium">{draft.dndClass.hp_at_1st_level}</p>
+                              </div>
+                              <div className="p-3 bg-gradient-to-br from-purple-50 to-amber-50 rounded-xl border border-purple-200/50">
+                                <div className="flex items-center gap-2 mb-1">
+                                  <Sparkles className="w-4 h-4 text-purple-600" />
+                                  <span className="text-xs font-bold text-purple-800 uppercase tracking-wide">Saving Throws</span>
+                                </div>
+                                <p className="text-sm text-purple-900 font-medium">{draft.dndClass.prof_saving_throws}</p>
+                              </div>
                             </div>
-                          </div>
 
-                          {/* Skills */}
-                          <div className="p-3 bg-amber-100/50 rounded-lg">
-                            <strong className="text-sm text-amber-900">Skills</strong>
-                            <p className="text-sm text-amber-800/70">{draft.dndClass.prof_skills}</p>
-                          </div>
+                            {/* Proficiencies Section */}
+                            <div className="space-y-3">
+                              <h3 className="text-sm font-bold text-amber-900 uppercase tracking-wide flex items-center gap-2">
+                                <div className="w-1.5 h-4 bg-amber-600 rounded-full"></div>
+                                Proficiencies
+                              </h3>
+                              <div className="grid grid-cols-1 gap-2">
+                                <div className="flex items-start gap-3 p-3 bg-amber-50/80 rounded-lg border border-amber-200/50">
+                                  <Shield className="w-4 h-4 text-amber-700 mt-0.5 shrink-0" />
+                                  <div className="min-w-0">
+                                    <span className="text-xs font-semibold text-amber-700 uppercase">Armor</span>
+                                    <p className="text-sm text-amber-900">{draft.dndClass.prof_armor || "None"}</p>
+                                  </div>
+                                </div>
+                                <div className="flex items-start gap-3 p-3 bg-amber-50/80 rounded-lg border border-amber-200/50">
+                                  <Sword className="w-4 h-4 text-amber-700 mt-0.5 shrink-0" />
+                                  <div className="min-w-0">
+                                    <span className="text-xs font-semibold text-amber-700 uppercase">Weapons</span>
+                                    <p className="text-sm text-amber-900">{draft.dndClass.prof_weapons || "None"}</p>
+                                  </div>
+                                </div>
+                                <div className="flex items-start gap-3 p-3 bg-amber-50/80 rounded-lg border border-amber-200/50">
+                                  <BookOpen className="w-4 h-4 text-amber-700 mt-0.5 shrink-0" />
+                                  <div className="min-w-0">
+                                    <span className="text-xs font-semibold text-amber-700 uppercase">Skills</span>
+                                    <p className="text-sm text-amber-900">{draft.dndClass.prof_skills}</p>
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                            
+                            {/* Spellcasting - Show early if applicable */}
+                            {draft.dndClass.spellcasting_ability && (
+                              <div className="p-3 bg-gradient-to-br from-indigo-50 to-purple-50 rounded-xl border border-indigo-200/50">
+                                <div className="flex items-center gap-2 mb-1">
+                                  <Wand2 className="w-4 h-4 text-indigo-600" />
+                                  <span className="text-xs font-bold text-indigo-800 uppercase tracking-wide">Spellcasting Ability</span>
+                                </div>
+                                <p className="text-sm text-indigo-900 font-medium">{draft.dndClass.spellcasting_ability}</p>
+                              </div>
+                            )}
 
-                          {/* Equipment & Class Table - Accordion Style */}
-                          <Accordion type="multiple" defaultValue={["equipment"]} className="bg-amber-100/30 rounded-lg space-y-1">
+                            {/* Equipment & Class Table - Accordion Style */}
+                            <Accordion type="multiple" defaultValue={["equipment"]} className="rounded-xl overflow-hidden border border-amber-200">
                             <AccordionItem value="equipment" className="border-amber-300/50">
                               <AccordionTrigger className="font-serif text-amber-900 px-3">Starting Equipment</AccordionTrigger>
                               <AccordionContent className="px-3 pb-4">
@@ -1125,53 +1149,47 @@ export default function CharacterCreator() {
                                 </AccordionContent>
                               </AccordionItem>
                             )}
-                          </Accordion>
+                            </Accordion>
 
-                          {/* Spellcasting */}
-                          {draft.dndClass.spellcasting_ability && (
-                            <div className="flex items-start gap-2 p-3 bg-amber-100/50 rounded-lg">
-                              <Sparkles className="w-4 h-4 text-amber-700 mt-0.5" />
-                              <div>
-                                <strong className="text-amber-900">Spellcasting Ability</strong>
-                                <p className="text-amber-800/70">{draft.dndClass.spellcasting_ability}</p>
-                              </div>
-                            </div>
-                          )}
-
-                          {/* Subclasses */}
-                          {draft.dndClass.archetypes && draft.dndClass.archetypes.length > 0 && (
-                            <div>
-                              <Label className="font-serif text-lg mb-3 block text-amber-900">{draft.dndClass.subtypes_name || "Subclasses"}</Label>
-                              <p className="text-xs text-amber-800/70 mb-3 italic">Select a subclass to specialize your character (chosen at the appropriate level).</p>
-                              <div className="grid grid-cols-2 gap-2 mb-4">
-                                {draft.dndClass.archetypes.map((arch) => (
-                                  <div 
-                                    key={arch.slug} 
-                                    onClick={() => updateDraft({ selectedSubclass: arch })}
-                                    className={`p-3 rounded-lg border cursor-pointer transition-all
-                                      ${draft.selectedSubclass?.slug === arch.slug 
-                                        ? 'border-accent bg-accent/10 ring-2 ring-accent' 
-                                        : 'border-amber-300/50 bg-amber-50/50 hover:border-amber-400 hover:bg-amber-100/50'
-                                      }`}
-                                  >
-                                    <span className={`font-bold text-sm ${draft.selectedSubclass?.slug === arch.slug ? 'text-accent' : 'text-amber-900'}`}>
-                                      {arch.name}
-                                    </span>
-                                  </div>
-                                ))}
-                              </div>
-                              
-                              {/* Selected Subclass Description */}
-                              {draft.selectedSubclass && (
-                                <div className="p-4 rounded-lg bg-amber-100/50 border border-amber-300/50 animate-in fade-in">
-                                  <h4 className="font-serif font-bold text-amber-900 mb-2">{draft.selectedSubclass.name}</h4>
-                                  <p className="text-sm text-amber-800/80 leading-relaxed">
-                                    {draft.selectedSubclass.desc || "This subclass provides unique abilities and features as you level up."}
-                                  </p>
+                            {/* Subclasses Section - Polished */}
+                            {draft.dndClass.archetypes && draft.dndClass.archetypes.length > 0 && (
+                              <div className="space-y-3">
+                                <h3 className="text-sm font-bold text-amber-900 uppercase tracking-wide flex items-center gap-2">
+                                  <div className="w-1.5 h-4 bg-amber-600 rounded-full"></div>
+                                  {draft.dndClass.subtypes_name || "Subclasses"}
+                                </h3>
+                                <p className="text-xs text-amber-700 italic">Choose your specialization (selected at the appropriate level)</p>
+                                <div className="grid grid-cols-2 gap-2">
+                                  {draft.dndClass.archetypes.map((arch) => (
+                                    <div 
+                                      key={arch.slug} 
+                                      onClick={() => updateDraft({ selectedSubclass: arch })}
+                                      data-testid={`subclass-${arch.slug}`}
+                                      className={`p-3 rounded-xl border-2 cursor-pointer transition-all
+                                        ${draft.selectedSubclass?.slug === arch.slug 
+                                          ? 'border-amber-600 bg-amber-100 shadow-md' 
+                                          : 'border-amber-200 bg-amber-50/50 hover:border-amber-400 hover:bg-amber-100/50'
+                                        }`}
+                                    >
+                                      <span className={`font-bold text-sm ${draft.selectedSubclass?.slug === arch.slug ? 'text-amber-900' : 'text-amber-800'}`}>
+                                        {arch.name}
+                                      </span>
+                                    </div>
+                                  ))}
                                 </div>
-                              )}
-                            </div>
-                          )}
+                                
+                                {/* Selected Subclass Description */}
+                                {draft.selectedSubclass && (
+                                  <div className="p-4 rounded-xl bg-gradient-to-br from-amber-100 to-orange-50 border-2 border-amber-300 shadow-sm animate-in fade-in slide-in-from-top-2">
+                                    <h4 className="font-display font-bold text-amber-900 text-lg mb-2">{draft.selectedSubclass.name}</h4>
+                                    <p className="text-sm text-amber-800 leading-relaxed">
+                                      {draft.selectedSubclass.desc || "This subclass provides unique abilities and features as you level up."}
+                                    </p>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
                         </CardContent>
                       </Card>
                     </ScrollArea>
