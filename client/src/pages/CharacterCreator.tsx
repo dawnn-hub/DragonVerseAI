@@ -1107,7 +1107,7 @@ export default function CharacterCreator() {
                                           >
                                             <SelectValue placeholder="Choose a weapon..." />
                                           </SelectTrigger>
-                                          <SelectContent className="bg-amber-50 border-amber-300">
+                                          <SelectContent className="bg-amber-50 border-amber-300 max-h-60 overflow-y-auto">
                                             {weapons.map((weapon) => (
                                               <SelectItem 
                                                 key={weapon.name} 
@@ -1146,7 +1146,7 @@ export default function CharacterCreator() {
                                           >
                                             <SelectValue placeholder="Choose armor..." />
                                           </SelectTrigger>
-                                          <SelectContent className="bg-amber-50 border-amber-300">
+                                          <SelectContent className="bg-amber-50 border-amber-300 max-h-60 overflow-y-auto">
                                             {armors.map((armor) => (
                                               <SelectItem 
                                                 key={armor.name} 
@@ -1194,7 +1194,7 @@ export default function CharacterCreator() {
                                           >
                                             <SelectValue placeholder="Choose a gear pack..." />
                                           </SelectTrigger>
-                                          <SelectContent className="bg-amber-50 border-amber-300">
+                                          <SelectContent className="bg-amber-50 border-amber-300 max-h-60 overflow-y-auto">
                                             {GEAR_PACKS.map((pack) => (
                                               <SelectItem 
                                                 key={pack.name} 
