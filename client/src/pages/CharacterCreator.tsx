@@ -583,7 +583,7 @@ export default function CharacterCreator() {
 
                           {/* Class Description */}
                           <div className="mb-6">
-                            <p className="text-sm leading-relaxed text-amber-900/90 first-letter:text-3xl first-letter:font-display first-letter:text-amber-800 first-letter:float-left first-letter:mr-2 first-letter:mt-1">
+                            <p className="text-sm leading-relaxed text-amber-900/80 first-letter:text-3xl first-letter:font-display first-letter:text-amber-900 first-letter:float-left first-letter:mr-2 first-letter:mt-1">
                               {draft.dndClass.desc}
                             </p>
                           </div>
@@ -608,68 +608,68 @@ export default function CharacterCreator() {
 
                           {/* Hit Points Section */}
                           <div className="mb-5">
-                            <h3 className="flex items-center gap-2 text-lg font-display text-amber-800 border-b border-amber-300/50 pb-2 mb-3">
-                              <Heart className="w-5 h-5 text-red-700" />
+                            <h3 className="flex items-center gap-2 text-lg font-display text-amber-900 border-b border-amber-300/50 pb-2 mb-3">
+                              <Heart className="w-5 h-5 text-amber-700" />
                               Hit Points
                             </h3>
                             <div className="grid grid-cols-1 gap-2 text-sm">
                               <div className="flex">
                                 <span className="font-semibold text-amber-900 w-32">Hit Dice:</span>
-                                <span className="text-amber-800">{draft.dndClass.hit_dice} per level</span>
+                                <span className="text-amber-800/70">{draft.dndClass.hit_dice} per level</span>
                               </div>
                               <div className="flex">
                                 <span className="font-semibold text-amber-900 w-32">At 1st Level:</span>
-                                <span className="text-amber-800">{draft.dndClass.hp_at_1st_level}</span>
+                                <span className="text-amber-800/70">{draft.dndClass.hp_at_1st_level}</span>
                               </div>
                               <div className="flex">
                                 <span className="font-semibold text-amber-900 w-32">Higher Levels:</span>
-                                <span className="text-amber-800">{draft.dndClass.hp_at_higher_levels || `${draft.dndClass.hit_dice} + Con modifier per level`}</span>
+                                <span className="text-amber-800/70">{draft.dndClass.hp_at_higher_levels || `${draft.dndClass.hit_dice} + Con modifier per level`}</span>
                               </div>
                             </div>
                           </div>
 
                           {/* Proficiencies Section */}
                           <div className="mb-5">
-                            <h3 className="flex items-center gap-2 text-lg font-display text-amber-800 border-b border-amber-300/50 pb-2 mb-3">
+                            <h3 className="flex items-center gap-2 text-lg font-display text-amber-900 border-b border-amber-300/50 pb-2 mb-3">
                               <Shield className="w-5 h-5 text-amber-700" />
                               Proficiencies
                             </h3>
                             <div className="space-y-3 text-sm">
                               <div>
                                 <span className="font-semibold text-amber-900">Armor: </span>
-                                <span className="text-amber-800">{draft.dndClass.prof_armor || "None"}</span>
+                                <span className="text-amber-800/70">{draft.dndClass.prof_armor || "None"}</span>
                               </div>
                               <div>
                                 <span className="font-semibold text-amber-900">Weapons: </span>
-                                <span className="text-amber-800">{draft.dndClass.prof_weapons || "None"}</span>
+                                <span className="text-amber-800/70">{draft.dndClass.prof_weapons || "None"}</span>
                               </div>
                               {draft.dndClass.prof_tools && (
                                 <div>
                                   <span className="font-semibold text-amber-900">Tools: </span>
-                                  <span className="text-amber-800">{draft.dndClass.prof_tools}</span>
+                                  <span className="text-amber-800/70">{draft.dndClass.prof_tools}</span>
                                 </div>
                               )}
                               <div>
                                 <span className="font-semibold text-amber-900">Saving Throws: </span>
-                                <span className="text-amber-800">{draft.dndClass.prof_saving_throws}</span>
+                                <span className="text-amber-800/70">{draft.dndClass.prof_saving_throws}</span>
                               </div>
                               <div>
                                 <span className="font-semibold text-amber-900">Skills: </span>
-                                <span className="text-amber-800">{draft.dndClass.prof_skills}</span>
+                                <span className="text-amber-800/70">{draft.dndClass.prof_skills}</span>
                               </div>
                             </div>
                           </div>
 
                           {/* Equipment Section */}
                           <div className="mb-5">
-                            <h3 className="flex items-center gap-2 text-lg font-display text-amber-800 border-b border-amber-300/50 pb-2 mb-3">
+                            <h3 className="flex items-center gap-2 text-lg font-display text-amber-900 border-b border-amber-300/50 pb-2 mb-3">
                               <Sword className="w-5 h-5 text-amber-700" />
                               Starting Equipment
                             </h3>
-                            <div className="text-sm text-amber-800 space-y-1">
+                            <div className="text-sm text-amber-800/70 space-y-1">
                               {draft.dndClass.equipment?.split('\n').filter(line => line.trim()).map((line, i) => (
                                 <div key={i} className="flex items-start gap-2">
-                                  <span className="text-amber-600 mt-0.5">•</span>
+                                  <span className="text-amber-700 mt-0.5">•</span>
                                   <span>{line.replace(/^[\*\-•]\s*/, '')}</span>
                                 </div>
                               )) || <p>Standard adventuring equipment</p>}
@@ -679,18 +679,18 @@ export default function CharacterCreator() {
                           {/* Spellcasting Section */}
                           {draft.dndClass.spellcasting_ability && (
                             <div className="mb-5">
-                              <h3 className="flex items-center gap-2 text-lg font-display text-amber-800 border-b border-amber-300/50 pb-2 mb-3">
-                                <Sparkles className="w-5 h-5 text-purple-600" />
+                              <h3 className="flex items-center gap-2 text-lg font-display text-amber-900 border-b border-amber-300/50 pb-2 mb-3">
+                                <Sparkles className="w-5 h-5 text-amber-700" />
                                 Spellcasting
                               </h3>
-                              <div className="bg-purple-50/50 border border-purple-200/50 rounded-lg p-4">
+                              <div className="bg-amber-100/50 border border-amber-300/50 rounded-lg p-4">
                                 <div className="flex items-center gap-4 text-sm">
                                   <div>
-                                    <span className="font-semibold text-purple-900">Spellcasting Ability: </span>
-                                    <Badge className="bg-purple-600/90 text-white ml-1">{draft.dndClass.spellcasting_ability}</Badge>
+                                    <span className="font-semibold text-amber-900">Spellcasting Ability: </span>
+                                    <Badge className="bg-amber-700/90 text-amber-50 ml-1">{draft.dndClass.spellcasting_ability}</Badge>
                                   </div>
                                 </div>
-                                <p className="text-xs text-purple-800/70 mt-2">
+                                <p className="text-xs text-amber-800/70 mt-2">
                                   This class can cast spells using {draft.dndClass.spellcasting_ability} as their spellcasting ability.
                                 </p>
                               </div>
@@ -700,11 +700,11 @@ export default function CharacterCreator() {
                           {/* Subclasses Section */}
                           {draft.dndClass.archetypes && draft.dndClass.archetypes.length > 0 && (
                             <div className="mb-4">
-                              <h3 className="flex items-center gap-2 text-lg font-display text-amber-800 border-b border-amber-300/50 pb-2 mb-3">
+                              <h3 className="flex items-center gap-2 text-lg font-display text-amber-900 border-b border-amber-300/50 pb-2 mb-3">
                                 <BookOpen className="w-5 h-5 text-amber-700" />
                                 {draft.dndClass.subtypes_name || "Subclasses"}
                               </h3>
-                              <p className="text-xs text-amber-700/70 mb-3 italic">
+                              <p className="text-xs text-amber-800/70 mb-3 italic">
                                 Choose a subclass at the appropriate level to specialize your character.
                               </p>
                               <div className="grid grid-cols-2 gap-2">
