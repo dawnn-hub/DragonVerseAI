@@ -396,10 +396,7 @@ export default function CharacterSelect() {
   };
 
   const handleEdit = (character: Character) => {
-    toast({
-      title: "Edit Coming Soon",
-      description: "Character editing will be available in a future update.",
-    });
+    setLocation(`/characters/${character.id}/edit`);
   };
 
   if (authLoading) {

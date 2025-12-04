@@ -7,6 +7,7 @@ import NotFound from "@/pages/not-found";
 import Home from "@/pages/Home";
 import CharacterCreator from "@/pages/CharacterCreator";
 import CharacterSelect from "@/pages/CharacterSelect";
+import CharacterSheet from "@/pages/CharacterSheet";
 import GameTable from "@/pages/GameTable";
 import SoloPlay from "@/pages/SoloPlay";
 import Auth from "@/pages/Auth";
@@ -17,6 +18,7 @@ function Router() {
       <Route path="/" component={Home} />
       <Route path="/auth" component={Auth} />
       <Route path="/characters" component={CharacterSelect} />
+      <Route path="/characters/:id/edit" component={CharacterSheet} />
       <Route path="/create-character" component={CharacterCreator} />
       <Route path="/game" component={GameTable} />
       <Route path="/solo/:id" component={SoloPlay} />

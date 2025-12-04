@@ -1,0 +1,911 @@
+import { useState, useMemo } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { useParams, useLocation, Link } from "wouter";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Separator } from "@/components/ui/separator";
+import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/hooks/useAuth";
+import { queryClient } from "@/lib/queryClient";
+import { getCharacter, updateCharacter, getSpells, type DndSpell } from "@/lib/api";
+import type { Character } from "@shared/schema";
+import {
+  ArrowLeft,
+  Save,
+  Shield,
+  Heart,
+  Swords,
+  Sparkles,
+  BookOpen,
+  Package,
+  TrendingUp,
+  Coins,
+  Star,
+  Wand2,
+  Loader2,
+  Plus,
+  Minus,
+  ChevronUp,
+  Trash2,
+  Check,
+  X,
+  User,
+  Zap,
+  Target,
+  Crown
+} from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+
+interface InventoryItem {
+  id: string;
+  name: string;
+  quantity: number;
+  type: string;
+  weight?: number;
+  value?: string;
+  description?: string;
+  equipped?: boolean;
+  isConsumable?: boolean;
+}
+
+interface Coins {
+  cp: number;
+  sp: number;
+  ep: number;
+  gp: number;
+  pp: number;
+}
+
+const CLASS_COLORS: Record<string, string> = {
+  barbarian: "from-red-600 to-red-800",
+  bard: "from-pink-500 to-purple-600",
+  cleric: "from-yellow-400 to-amber-600",
+  druid: "from-green-500 to-emerald-700",
+  fighter: "from-orange-500 to-red-600",
+  monk: "from-cyan-400 to-blue-600",
+  paladin: "from-yellow-300 to-amber-500",
+  ranger: "from-green-600 to-teal-700",
+  rogue: "from-gray-600 to-gray-800",
+  sorcerer: "from-red-500 to-purple-600",
+  warlock: "from-purple-600 to-indigo-800",
+  wizard: "from-blue-500 to-indigo-700",
+};
+
+function getModifier(score: number): number {
+  return Math.floor((score - 10) / 2);
+}
+
+function formatModifier(mod: number): string {
+  return mod >= 0 ? `+${mod}` : `${mod}`;
+}
+
+function getProficiencyBonus(level: number): number {
+  if (level >= 17) return 6;
+  if (level >= 13) return 5;
+  if (level >= 9) return 4;
+  if (level >= 5) return 3;
+  return 2;
+}
+
+function calculateMaxHP(level: number, conMod: number, hitDie: number): number {
+  const level1HP = hitDie + conMod;
+  if (level === 1) return Math.max(1, level1HP);
+  const avgRoll = Math.ceil(hitDie / 2) + 1;
+  return Math.max(1, level1HP) + (level - 1) * Math.max(1, avgRoll + conMod);
+}
+
+function getHitDie(className: string): number {
+  const hitDice: Record<string, number> = {
+    barbarian: 12,
+    fighter: 10,
+    paladin: 10,
+    ranger: 10,
+    bard: 8,
+    cleric: 8,
+    druid: 8,
+    monk: 8,
+    rogue: 8,
+    warlock: 8,
+    sorcerer: 6,
+    wizard: 6,
+  };
+  return hitDice[className.toLowerCase()] || 8;
+}
+
+const SPELLCASTING_CLASSES = ['wizard', 'sorcerer', 'cleric', 'druid', 'bard', 'warlock', 'paladin', 'ranger', 'artificer'];
+
+export default function CharacterSheet() {
+  const { id } = useParams<{ id: string }>();
+  const [, setLocation] = useLocation();
+  const { toast } = useToast();
+  const { isAuthenticated, isLoading: authLoading } = useAuth();
+  
+  const [activeTab, setActiveTab] = useState("overview");
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const [editedInventory, setEditedInventory] = useState<InventoryItem[]>([]);
+  const [editedCoins, setEditedCoins] = useState<Coins>({ cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 });
+  const [preparedSpells, setPreparedSpells] = useState<string[]>([]);
+  const [showAddItemDialog, setShowAddItemDialog] = useState(false);
+  const [newItem, setNewItem] = useState<Partial<InventoryItem>>({ name: "", quantity: 1, type: "gear" });
+
+  const { data: character, isLoading, error } = useQuery({
+    queryKey: ['character', id],
+    queryFn: () => getCharacter(id!),
+    enabled: !!id && isAuthenticated,
+    staleTime: 30000,
+  });
+
+  const isSpellcaster = character ? SPELLCASTING_CLASSES.includes(character.class.toLowerCase()) : false;
+
+  const { data: classSpells = [] } = useQuery({
+    queryKey: ['class-spells-sheet', character?.class],
+    queryFn: async () => {
+      if (!character) return [];
+      const allSpells = await getSpells('', 1000);
+      const className = character.class.toLowerCase();
+      return allSpells.filter((spell: DndSpell) => {
+        const spellClasses = spell.classes || [];
+        return spellClasses.some((c: string | { name: string }) => {
+          const classStr = (typeof c === 'string' ? c : c.name).toLowerCase();
+          return classStr.includes(className);
+        });
+      });
+    },
+    enabled: !!character && isSpellcaster,
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: (data: Partial<Character>) => updateCharacter(id!, data),
+    onSuccess: (updatedCharacter) => {
+      queryClient.setQueryData(['character', id], updatedCharacter);
+      queryClient.invalidateQueries({ queryKey: ['characters'] });
+      setHasUnsavedChanges(false);
+      toast({
+        title: "Changes Saved",
+        description: "Your character has been updated.",
+      });
+    },
+    onError: (error) => {
+      toast({
+        title: "Error",
+        description: "Failed to save changes. Please try again.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  // Initialize local state when character loads
+  useMemo(() => {
+    if (character) {
+      const inv = (character.inventory as InventoryItem[]) || [];
+      setEditedInventory(inv);
+      setEditedCoins((character.coins as Coins) || { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 });
+      const spells = (character.spells as { prepared?: string[] }) || {};
+      setPreparedSpells(spells.prepared || []);
+    }
+  }, [character?.id]);
+
+  if (authLoading || isLoading) {
+    return (
+      <div className="min-h-screen parchment flex items-center justify-center">
+        <div className="text-center">
+          <Loader2 className="w-12 h-12 text-amber-600 animate-spin mx-auto mb-4" />
+          <p className="text-amber-800 font-display text-lg">Loading character...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isAuthenticated) {
+    setLocation("/auth");
+    return null;
+  }
+
+  if (error || !character) {
+    return (
+      <div className="min-h-screen parchment flex items-center justify-center">
+        <Card className="p-8 text-center">
+          <h2 className="text-xl font-display text-red-800 mb-4">Character Not Found</h2>
+          <p className="text-amber-700 mb-4">This character doesn't exist or you don't have permission to view it.</p>
+          <Link href="/characters">
+            <Button variant="outline">
+              <ArrowLeft className="w-4 h-4 mr-2" />
+              Back to Characters
+            </Button>
+          </Link>
+        </Card>
+      </div>
+    );
+  }
+
+  const classKey = character.class.toLowerCase();
+  const classColor = CLASS_COLORS[classKey] || "from-gray-500 to-gray-700";
+  const profBonus = getProficiencyBonus(character.level);
+  const conMod = getModifier(character.con);
+  const hitDie = getHitDie(character.class);
+  const maxHP = calculateMaxHP(character.level, conMod, hitDie);
+
+  const handleSave = () => {
+    updateMutation.mutate({
+      inventory: editedInventory as any,
+      coins: editedCoins as any,
+      spells: { prepared: preparedSpells } as any,
+    });
+  };
+
+  const handleCoinChange = (coinType: keyof Coins, value: number) => {
+    setEditedCoins(prev => ({ ...prev, [coinType]: Math.max(0, value) }));
+    setHasUnsavedChanges(true);
+  };
+
+  const handleAddItem = () => {
+    if (!newItem.name) return;
+    const item: InventoryItem = {
+      id: `item-${Date.now()}`,
+      name: newItem.name,
+      quantity: newItem.quantity || 1,
+      type: newItem.type || "gear",
+      isConsumable: newItem.type === "consumable",
+    };
+    setEditedInventory(prev => [...prev, item]);
+    setNewItem({ name: "", quantity: 1, type: "gear" });
+    setShowAddItemDialog(false);
+    setHasUnsavedChanges(true);
+  };
+
+  const handleRemoveItem = (itemId: string) => {
+    setEditedInventory(prev => prev.filter(i => i.id !== itemId));
+    setHasUnsavedChanges(true);
+  };
+
+  const handleItemQuantityChange = (itemId: string, delta: number) => {
+    setEditedInventory(prev => prev.map(item => {
+      if (item.id === itemId) {
+        const newQty = Math.max(0, item.quantity + delta);
+        if (newQty === 0) return item;
+        return { ...item, quantity: newQty };
+      }
+      return item;
+    }));
+    setHasUnsavedChanges(true);
+  };
+
+  const handleTogglePreparedSpell = (spellName: string) => {
+    setPreparedSpells(prev => {
+      if (prev.includes(spellName)) {
+        return prev.filter(s => s !== spellName);
+      }
+      return [...prev, spellName];
+    });
+    setHasUnsavedChanges(true);
+  };
+
+  const spellsByLevel = useMemo(() => {
+    const grouped: Record<number, DndSpell[]> = {};
+    classSpells.forEach((spell: DndSpell) => {
+      const level = typeof spell.level === 'string' 
+        ? (spell.level.toLowerCase() === 'cantrip' ? 0 : parseInt(spell.level) || 0)
+        : spell.level;
+      if (!grouped[level]) grouped[level] = [];
+      grouped[level].push(spell);
+    });
+    return grouped;
+  }, [classSpells]);
+
+  return (
+    <div className="min-h-screen parchment">
+      {/* Sticky Header */}
+      <div className="sticky top-0 z-50 bg-gradient-to-b from-amber-100 to-amber-50 border-b-2 border-amber-300 shadow-lg">
+        <div className="max-w-7xl mx-auto px-4 py-4">
+          <div className="flex items-center gap-6">
+            {/* Back Button */}
+            <Link href="/characters">
+              <Button variant="ghost" size="sm" className="text-amber-700 hover:text-amber-900" data-testid="button-back">
+                <ArrowLeft className="w-5 h-5" />
+              </Button>
+            </Link>
+
+            {/* Portrait */}
+            <div className={`w-16 h-16 rounded-xl bg-gradient-to-br ${classColor} flex items-center justify-center text-white shadow-lg border-2 border-amber-200 overflow-hidden`}>
+              {character.portraitUrl ? (
+                <img src={character.portraitUrl} alt={character.name} className="w-full h-full object-cover" />
+              ) : (
+                <span className="text-2xl font-bold font-display">{character.name.charAt(0)}</span>
+              )}
+            </div>
+
+            {/* Character Info */}
+            <div className="flex-1">
+              <h1 className="text-2xl font-display text-amber-900">{character.name}</h1>
+              <div className="flex items-center gap-3 text-sm text-amber-700">
+                <Badge className={`bg-gradient-to-r ${classColor} text-white border-0`}>
+                  Level {character.level} {character.class}
+                </Badge>
+                <span>{character.subrace || character.race}</span>
+                {character.background && <span>• {character.background}</span>}
+              </div>
+            </div>
+
+            {/* Quick Stats */}
+            <div className="hidden md:flex items-center gap-6">
+              <div className="text-center">
+                <div className="flex items-center gap-1 text-red-600">
+                  <Heart className="w-4 h-4 fill-current" />
+                  <span className="font-bold text-lg">{maxHP}</span>
+                </div>
+                <div className="text-xs text-amber-600">HP</div>
+              </div>
+              <div className="text-center">
+                <div className="flex items-center gap-1 text-blue-600">
+                  <Shield className="w-4 h-4" />
+                  <span className="font-bold text-lg">
+                    {10 + getModifier(character.dex)}
+                  </span>
+                </div>
+                <div className="text-xs text-amber-600">AC</div>
+              </div>
+              <div className="text-center">
+                <div className="font-bold text-lg text-amber-800">+{profBonus}</div>
+                <div className="text-xs text-amber-600">Prof</div>
+              </div>
+            </div>
+
+            {/* Save Button */}
+            <Button 
+              onClick={handleSave}
+              disabled={!hasUnsavedChanges || updateMutation.isPending}
+              className={`${hasUnsavedChanges ? 'bg-green-600 hover:bg-green-700' : 'bg-gray-400'} text-white`}
+              data-testid="button-save"
+            >
+              {updateMutation.isPending ? (
+                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+              ) : (
+                <Save className="w-4 h-4 mr-2" />
+              )}
+              {hasUnsavedChanges ? 'Save Changes' : 'Saved'}
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      {/* Main Content */}
+      <div className="max-w-7xl mx-auto px-4 py-6">
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+          <TabsList className="grid w-full grid-cols-4 mb-6 bg-amber-100 border border-amber-300">
+            <TabsTrigger value="overview" className="data-[state=active]:bg-amber-200 font-display" data-testid="tab-overview">
+              <User className="w-4 h-4 mr-2" />
+              Overview
+            </TabsTrigger>
+            <TabsTrigger value="inventory" className="data-[state=active]:bg-amber-200 font-display" data-testid="tab-inventory">
+              <Package className="w-4 h-4 mr-2" />
+              Inventory
+            </TabsTrigger>
+            <TabsTrigger value="spells" className="data-[state=active]:bg-amber-200 font-display" data-testid="tab-spells">
+              <Sparkles className="w-4 h-4 mr-2" />
+              Spells
+            </TabsTrigger>
+            <TabsTrigger value="levelup" className="data-[state=active]:bg-amber-200 font-display" data-testid="tab-levelup">
+              <TrendingUp className="w-4 h-4 mr-2" />
+              Level Up
+            </TabsTrigger>
+          </TabsList>
+
+          {/* Overview Tab */}
+          <TabsContent value="overview" className="space-y-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {/* Ability Scores */}
+              <Card className="parchment-light border-2 border-amber-200">
+                <CardHeader className="pb-2">
+                  <CardTitle className="font-display text-amber-800 flex items-center gap-2">
+                    <Target className="w-5 h-5" />
+                    Ability Scores
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="grid grid-cols-3 gap-3">
+                    {[
+                      { name: 'STR', value: character.str },
+                      { name: 'DEX', value: character.dex },
+                      { name: 'CON', value: character.con },
+                      { name: 'INT', value: character.int },
+                      { name: 'WIS', value: character.wis },
+                      { name: 'CHA', value: character.cha },
+                    ].map(stat => (
+                      <div key={stat.name} className="text-center p-3 bg-amber-50 rounded-lg border border-amber-200">
+                        <div className="text-xs font-bold text-amber-600">{stat.name}</div>
+                        <div className="text-2xl font-display text-amber-900">{stat.value}</div>
+                        <div className="text-sm font-bold text-amber-700">
+                          {formatModifier(getModifier(stat.value))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+
+              {/* Combat Stats */}
+              <Card className="parchment-light border-2 border-amber-200">
+                <CardHeader className="pb-2">
+                  <CardTitle className="font-display text-amber-800 flex items-center gap-2">
+                    <Swords className="w-5 h-5" />
+                    Combat
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="text-center p-4 bg-red-50 rounded-lg border border-red-200">
+                      <Heart className="w-6 h-6 mx-auto text-red-500 fill-current mb-1" />
+                      <div className="text-2xl font-bold text-red-800">{maxHP}</div>
+                      <div className="text-xs text-red-600">Hit Points</div>
+                    </div>
+                    <div className="text-center p-4 bg-blue-50 rounded-lg border border-blue-200">
+                      <Shield className="w-6 h-6 mx-auto text-blue-500 mb-1" />
+                      <div className="text-2xl font-bold text-blue-800">{10 + getModifier(character.dex)}</div>
+                      <div className="text-xs text-blue-600">Armor Class</div>
+                    </div>
+                    <div className="text-center p-4 bg-amber-50 rounded-lg border border-amber-200">
+                      <Zap className="w-6 h-6 mx-auto text-amber-600 mb-1" />
+                      <div className="text-2xl font-bold text-amber-800">{30}</div>
+                      <div className="text-xs text-amber-600">Speed</div>
+                    </div>
+                    <div className="text-center p-4 bg-purple-50 rounded-lg border border-purple-200">
+                      <Star className="w-6 h-6 mx-auto text-purple-500 mb-1" />
+                      <div className="text-2xl font-bold text-purple-800">+{profBonus}</div>
+                      <div className="text-xs text-purple-600">Proficiency</div>
+                    </div>
+                  </div>
+                  <div className="mt-4 text-center p-3 bg-gray-50 rounded-lg border border-gray-200">
+                    <div className="text-sm text-gray-600">Hit Dice</div>
+                    <div className="text-xl font-bold text-gray-800">{character.level}d{hitDie}</div>
+                  </div>
+                </CardContent>
+              </Card>
+
+              {/* Character Details */}
+              <Card className="parchment-light border-2 border-amber-200">
+                <CardHeader className="pb-2">
+                  <CardTitle className="font-display text-amber-800 flex items-center gap-2">
+                    <BookOpen className="w-5 h-5" />
+                    Details
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <div className="flex justify-between items-center py-2 border-b border-amber-100">
+                    <span className="text-amber-600">Race</span>
+                    <span className="font-medium text-amber-900">{character.subrace || character.race}</span>
+                  </div>
+                  <div className="flex justify-between items-center py-2 border-b border-amber-100">
+                    <span className="text-amber-600">Class</span>
+                    <span className="font-medium text-amber-900">{character.class}</span>
+                  </div>
+                  {character.subclass && (
+                    <div className="flex justify-between items-center py-2 border-b border-amber-100">
+                      <span className="text-amber-600">Subclass</span>
+                      <span className="font-medium text-amber-900">{character.subclass}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between items-center py-2 border-b border-amber-100">
+                    <span className="text-amber-600">Background</span>
+                    <span className="font-medium text-amber-900">{character.background || 'None'}</span>
+                  </div>
+                  <div className="flex justify-between items-center py-2">
+                    <span className="text-amber-600">Level</span>
+                    <Badge className="bg-amber-600 text-white">{character.level}</Badge>
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+          </TabsContent>
+
+          {/* Inventory Tab */}
+          <TabsContent value="inventory" className="space-y-6">
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+              {/* Coins */}
+              <Card className="parchment-light border-2 border-amber-200">
+                <CardHeader className="pb-2">
+                  <CardTitle className="font-display text-amber-800 flex items-center gap-2">
+                    <Coins className="w-5 h-5" />
+                    Currency
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="space-y-3">
+                    {[
+                      { key: 'pp', label: 'Platinum', color: 'bg-gray-100 border-gray-300 text-gray-800' },
+                      { key: 'gp', label: 'Gold', color: 'bg-yellow-50 border-yellow-300 text-yellow-800' },
+                      { key: 'ep', label: 'Electrum', color: 'bg-blue-50 border-blue-300 text-blue-800' },
+                      { key: 'sp', label: 'Silver', color: 'bg-gray-50 border-gray-300 text-gray-700' },
+                      { key: 'cp', label: 'Copper', color: 'bg-orange-50 border-orange-300 text-orange-800' },
+                    ].map(coin => (
+                      <div key={coin.key} className={`flex items-center justify-between p-3 rounded-lg border ${coin.color}`}>
+                        <span className="font-medium">{coin.label}</span>
+                        <div className="flex items-center gap-2">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-8 w-8 p-0"
+                            onClick={() => handleCoinChange(coin.key as keyof Coins, editedCoins[coin.key as keyof Coins] - 1)}
+                            data-testid={`button-${coin.key}-minus`}
+                          >
+                            <Minus className="w-4 h-4" />
+                          </Button>
+                          <Input
+                            type="number"
+                            value={editedCoins[coin.key as keyof Coins]}
+                            onChange={(e) => handleCoinChange(coin.key as keyof Coins, parseInt(e.target.value) || 0)}
+                            className="w-20 text-center h-8"
+                            data-testid={`input-${coin.key}`}
+                          />
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-8 w-8 p-0"
+                            onClick={() => handleCoinChange(coin.key as keyof Coins, editedCoins[coin.key as keyof Coins] + 1)}
+                            data-testid={`button-${coin.key}-plus`}
+                          >
+                            <Plus className="w-4 h-4" />
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+
+              {/* Items */}
+              <Card className="lg:col-span-2 parchment-light border-2 border-amber-200">
+                <CardHeader className="pb-2 flex flex-row items-center justify-between">
+                  <CardTitle className="font-display text-amber-800 flex items-center gap-2">
+                    <Package className="w-5 h-5" />
+                    Items ({editedInventory.length})
+                  </CardTitle>
+                  <Dialog open={showAddItemDialog} onOpenChange={setShowAddItemDialog}>
+                    <DialogTrigger asChild>
+                      <Button size="sm" className="bg-amber-600 hover:bg-amber-700" data-testid="button-add-item">
+                        <Plus className="w-4 h-4 mr-1" />
+                        Add Item
+                      </Button>
+                    </DialogTrigger>
+                    <DialogContent>
+                      <DialogHeader>
+                        <DialogTitle>Add New Item</DialogTitle>
+                        <DialogDescription>Add an item to your inventory.</DialogDescription>
+                      </DialogHeader>
+                      <div className="space-y-4 py-4">
+                        <div>
+                          <Label>Item Name</Label>
+                          <Input
+                            value={newItem.name || ''}
+                            onChange={(e) => setNewItem(prev => ({ ...prev, name: e.target.value }))}
+                            placeholder="Healing Potion"
+                            data-testid="input-new-item-name"
+                          />
+                        </div>
+                        <div className="grid grid-cols-2 gap-4">
+                          <div>
+                            <Label>Quantity</Label>
+                            <Input
+                              type="number"
+                              value={newItem.quantity || 1}
+                              onChange={(e) => setNewItem(prev => ({ ...prev, quantity: parseInt(e.target.value) || 1 }))}
+                              min={1}
+                              data-testid="input-new-item-quantity"
+                            />
+                          </div>
+                          <div>
+                            <Label>Type</Label>
+                            <Select
+                              value={newItem.type || 'gear'}
+                              onValueChange={(value) => setNewItem(prev => ({ ...prev, type: value }))}
+                            >
+                              <SelectTrigger data-testid="select-new-item-type">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="gear">Gear</SelectItem>
+                                <SelectItem value="weapon">Weapon</SelectItem>
+                                <SelectItem value="armor">Armor</SelectItem>
+                                <SelectItem value="consumable">Consumable</SelectItem>
+                                <SelectItem value="treasure">Treasure</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </div>
+                        </div>
+                      </div>
+                      <DialogFooter>
+                        <Button variant="outline" onClick={() => setShowAddItemDialog(false)}>Cancel</Button>
+                        <Button onClick={handleAddItem} className="bg-amber-600 hover:bg-amber-700" data-testid="button-confirm-add-item">
+                          Add Item
+                        </Button>
+                      </DialogFooter>
+                    </DialogContent>
+                  </Dialog>
+                </CardHeader>
+                <CardContent>
+                  <ScrollArea className="h-[400px]">
+                    {editedInventory.length === 0 ? (
+                      <div className="text-center py-12 text-amber-600">
+                        <Package className="w-12 h-12 mx-auto mb-3 opacity-50" />
+                        <p>Your inventory is empty</p>
+                        <p className="text-sm mt-1">Click "Add Item" to get started</p>
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {editedInventory.map((item) => (
+                          <div
+                            key={item.id}
+                            className={`flex items-center justify-between p-3 rounded-lg border ${
+                              item.type === 'consumable' ? 'bg-green-50 border-green-200' :
+                              item.type === 'weapon' ? 'bg-red-50 border-red-200' :
+                              item.type === 'armor' ? 'bg-blue-50 border-blue-200' :
+                              item.type === 'treasure' ? 'bg-yellow-50 border-yellow-200' :
+                              'bg-amber-50 border-amber-200'
+                            }`}
+                            data-testid={`item-${item.id}`}
+                          >
+                            <div className="flex items-center gap-3">
+                              <Badge variant="outline" className="text-xs capitalize">
+                                {item.type}
+                              </Badge>
+                              <span className="font-medium text-gray-900">{item.name}</span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-8 w-8 p-0"
+                                onClick={() => handleItemQuantityChange(item.id, -1)}
+                                data-testid={`button-item-minus-${item.id}`}
+                              >
+                                <Minus className="w-4 h-4" />
+                              </Button>
+                              <span className="w-8 text-center font-medium">{item.quantity}</span>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-8 w-8 p-0"
+                                onClick={() => handleItemQuantityChange(item.id, 1)}
+                                data-testid={`button-item-plus-${item.id}`}
+                              >
+                                <Plus className="w-4 h-4" />
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-8 w-8 p-0 text-red-500 hover:text-red-700 hover:bg-red-50"
+                                onClick={() => handleRemoveItem(item.id)}
+                                data-testid={`button-item-remove-${item.id}`}
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </Button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </ScrollArea>
+                </CardContent>
+              </Card>
+            </div>
+          </TabsContent>
+
+          {/* Spells Tab */}
+          <TabsContent value="spells" className="space-y-6">
+            {!isSpellcaster ? (
+              <Card className="parchment-light border-2 border-amber-200 p-8 text-center">
+                <Wand2 className="w-16 h-16 mx-auto text-amber-400 mb-4" />
+                <h3 className="text-xl font-display text-amber-800 mb-2">No Spellcasting</h3>
+                <p className="text-amber-600">
+                  {character.class} characters don't have innate spellcasting abilities.
+                </p>
+              </Card>
+            ) : (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                {/* Prepared Spells */}
+                <Card className="parchment-light border-2 border-amber-200">
+                  <CardHeader className="pb-2">
+                    <CardTitle className="font-display text-amber-800 flex items-center gap-2">
+                      <Star className="w-5 h-5 text-yellow-500 fill-current" />
+                      Prepared Spells ({preparedSpells.length})
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <ScrollArea className="h-[300px]">
+                      {preparedSpells.length === 0 ? (
+                        <p className="text-center text-amber-600 py-8">
+                          No spells prepared. Select spells from the list to prepare them.
+                        </p>
+                      ) : (
+                        <div className="space-y-2">
+                          {preparedSpells.map((spellName) => {
+                            const spell = classSpells.find((s: DndSpell) => s.name === spellName);
+                            return (
+                              <div
+                                key={spellName}
+                                className="flex items-center justify-between p-2 bg-indigo-50 rounded-lg border border-indigo-200"
+                              >
+                                <div className="flex items-center gap-2">
+                                  <Sparkles className="w-4 h-4 text-indigo-500" />
+                                  <span className="font-medium text-indigo-900">{spellName}</span>
+                                  {spell && (
+                                    <Badge className="text-xs bg-indigo-200 text-indigo-800">
+                                      {typeof spell.level === 'number' && spell.level === 0 ? 'Cantrip' : `Level ${spell.level}`}
+                                    </Badge>
+                                  )}
+                                </div>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => handleTogglePreparedSpell(spellName)}
+                                  className="text-red-500 hover:text-red-700"
+                                  data-testid={`button-unprepare-${spellName.toLowerCase().replace(/\s+/g, '-')}`}
+                                >
+                                  <X className="w-4 h-4" />
+                                </Button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </ScrollArea>
+                  </CardContent>
+                </Card>
+
+                {/* Available Spells */}
+                <Card className="parchment-light border-2 border-amber-200">
+                  <CardHeader className="pb-2">
+                    <CardTitle className="font-display text-amber-800 flex items-center gap-2">
+                      <BookOpen className="w-5 h-5" />
+                      Available Spells
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <ScrollArea className="h-[300px]">
+                      {Object.keys(spellsByLevel).sort((a, b) => Number(a) - Number(b)).map(levelStr => {
+                        const level = Number(levelStr);
+                        const spells = spellsByLevel[level];
+                        return (
+                          <div key={level} className="mb-4">
+                            <div className="sticky top-0 bg-amber-100 px-2 py-1 rounded font-display text-amber-800 text-sm mb-2">
+                              {level === 0 ? 'Cantrips' : `Level ${level} Spells`}
+                            </div>
+                            <div className="space-y-1">
+                              {spells.slice(0, 10).map((spell: DndSpell) => {
+                                const isPrepared = preparedSpells.includes(spell.name);
+                                return (
+                                  <div
+                                    key={spell.name}
+                                    className={`flex items-center justify-between p-2 rounded-lg border cursor-pointer transition-colors ${
+                                      isPrepared 
+                                        ? 'bg-indigo-100 border-indigo-300' 
+                                        : 'bg-white border-gray-200 hover:bg-gray-50'
+                                    }`}
+                                    onClick={() => handleTogglePreparedSpell(spell.name)}
+                                    data-testid={`spell-option-${spell.slug || spell.name.toLowerCase().replace(/\s+/g, '-')}`}
+                                  >
+                                    <div className="flex items-center gap-2">
+                                      <span className={`font-medium ${isPrepared ? 'text-indigo-900' : 'text-gray-900'}`}>
+                                        {spell.name}
+                                      </span>
+                                      {spell.concentration && (
+                                        <Badge className="text-[10px] bg-purple-200 text-purple-800">C</Badge>
+                                      )}
+                                      {spell.ritual && (
+                                        <Badge className="text-[10px] bg-green-200 text-green-800">R</Badge>
+                                      )}
+                                    </div>
+                                    <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${
+                                      isPrepared ? 'bg-indigo-500 border-indigo-500' : 'border-gray-300'
+                                    }`}>
+                                      {isPrepared && <Check className="w-3 h-3 text-white" />}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                              {spells.length > 10 && (
+                                <p className="text-xs text-amber-600 text-center py-1">
+                                  +{spells.length - 10} more spells available
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </ScrollArea>
+                  </CardContent>
+                </Card>
+              </div>
+            )}
+          </TabsContent>
+
+          {/* Level Up Tab */}
+          <TabsContent value="levelup" className="space-y-6">
+            <Card className="parchment-light border-2 border-amber-200">
+              <CardHeader>
+                <CardTitle className="font-display text-amber-800 flex items-center gap-2">
+                  <TrendingUp className="w-5 h-5" />
+                  Level Up Your Character
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="text-center py-8">
+                  <div className="inline-flex items-center justify-center w-24 h-24 rounded-full bg-gradient-to-br from-amber-400 to-amber-600 text-white mb-6">
+                    <div>
+                      <div className="text-3xl font-display">{character.level}</div>
+                      <div className="text-xs opacity-80">Current</div>
+                    </div>
+                  </div>
+                  
+                  <div className="flex items-center justify-center gap-4 mb-8">
+                    <ChevronUp className="w-8 h-8 text-amber-500" />
+                    <div className="w-24 h-24 rounded-full bg-gradient-to-br from-green-400 to-green-600 flex items-center justify-center text-white">
+                      <div>
+                        <div className="text-3xl font-display">{character.level + 1}</div>
+                        <div className="text-xs opacity-80">Next Level</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="max-w-md mx-auto space-y-4 mb-8">
+                    <div className="flex items-center justify-between p-3 bg-red-50 rounded-lg">
+                      <span className="text-red-800">HP Increase</span>
+                      <span className="font-bold text-red-900">+{Math.ceil(hitDie / 2) + 1 + conMod} HP</span>
+                    </div>
+                    {character.level + 1 >= 5 && character.level < 5 && (
+                      <div className="flex items-center justify-between p-3 bg-purple-50 rounded-lg">
+                        <span className="text-purple-800">Proficiency Bonus</span>
+                        <span className="font-bold text-purple-900">+2 → +3</span>
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between p-3 bg-blue-50 rounded-lg">
+                      <span className="text-blue-800">Hit Dice</span>
+                      <span className="font-bold text-blue-900">{character.level}d{hitDie} → {character.level + 1}d{hitDie}</span>
+                    </div>
+                  </div>
+
+                  <Button 
+                    size="lg" 
+                    className="bg-gradient-to-r from-green-500 to-green-600 hover:from-green-600 hover:to-green-700 text-white px-8"
+                    onClick={() => {
+                      toast({
+                        title: "Coming Soon",
+                        description: "Full level-up functionality will be available in the next update.",
+                      });
+                    }}
+                    data-testid="button-level-up"
+                  >
+                    <Crown className="w-5 h-5 mr-2" />
+                    Level Up to {character.level + 1}
+                  </Button>
+                  <p className="text-sm text-amber-600 mt-4">
+                    Leveling up will roll your HP and unlock new features for your class.
+                  </p>
+                </div>
+              </CardContent>
+            </Card>
+          </TabsContent>
+        </Tabs>
+      </div>
+    </div>
+  );
+}

@@ -1233,6 +1233,45 @@ export async function registerRoutes(
     }
   });
 
+  app.patch("/api/characters/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const character = await storage.getCharacter(req.params.id);
+      
+      if (!character) {
+        res.status(404).json({ error: "Character not found" });
+        return;
+      }
+      
+      if (character.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+
+      const { updateCharacterSchema } = await import("@shared/schema");
+      const parseResult = updateCharacterSchema.safeParse(req.body);
+      
+      if (!parseResult.success) {
+        res.status(400).json({ 
+          error: "Invalid update data", 
+          details: parseResult.error.flatten() 
+        });
+        return;
+      }
+
+      const updatedCharacter = await storage.updateCharacter(req.params.id, userId, parseResult.data);
+      if (!updatedCharacter) {
+        res.status(500).json({ error: "Failed to update character" });
+        return;
+      }
+      
+      res.json(updatedCharacter);
+    } catch (error) {
+      console.error("Error updating character:", error);
+      res.status(500).json({ error: "Failed to update character" });
+    }
+  });
+
   app.delete("/api/characters/:id", isAuthenticated, async (req: any, res) => {
     try {
       const userId = req.session.userId;

@@ -70,7 +70,42 @@ export const insertCharacterSchema = createInsertSchema(characters).omit({
   createdAt: true,
 });
 
+export const inventoryItemSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  quantity: z.number().int().min(0),
+  type: z.string(),
+  weight: z.number().optional(),
+  value: z.string().optional(),
+  description: z.string().optional(),
+  equipped: z.boolean().optional(),
+  isConsumable: z.boolean().optional(),
+});
+
+export const coinsSchema = z.object({
+  cp: z.number().int().min(0),
+  sp: z.number().int().min(0),
+  ep: z.number().int().min(0),
+  gp: z.number().int().min(0),
+  pp: z.number().int().min(0),
+});
+
+export const spellsSchema = z.object({
+  prepared: z.array(z.string()).optional(),
+  known: z.array(z.string()).optional(),
+});
+
+export const updateCharacterSchema = z.object({
+  inventory: z.array(inventoryItemSchema).optional(),
+  coins: coinsSchema.optional(),
+  spells: spellsSchema.optional(),
+  equipment: z.record(z.any()).optional(),
+  level: z.number().int().min(1).max(20).optional(),
+  features: z.array(z.any()).optional(),
+});
+
 export type InsertCharacter = z.infer<typeof insertCharacterSchema>;
+export type UpdateCharacter = z.infer<typeof updateCharacterSchema>;
 export type Character = typeof characters.$inferSelect;
 
 // Game Sessions Table

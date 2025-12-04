@@ -40,6 +40,20 @@ export async function getCharacter(id: string): Promise<Character> {
   return res.json();
 }
 
+export async function updateCharacter(id: string, data: Partial<Character>): Promise<Character> {
+  const res = await fetch(`/api/characters/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    if (res.status === 401) throw new Error("401: Unauthorized");
+    if (res.status === 404) throw new Error("404: Character not found");
+    throw new Error("Failed to update character");
+  }
+  return res.json();
+}
+
 export async function generateCharacterPortrait(id: string): Promise<{ portraitUrl: string; character: Character }> {
   const res = await fetch(`/api/characters/${id}/generate-portrait`, {
     method: "POST",
