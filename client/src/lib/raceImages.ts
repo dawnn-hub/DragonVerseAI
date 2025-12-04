@@ -18,6 +18,9 @@ import minotaurImg from '@assets/generated_images/minotaur_bull_humanoid_portrai
 import lizardfolkImg from '@assets/generated_images/lizardfolk_reptile_humanoid_portrait.png';
 import goblinImg from '@assets/generated_images/goblin_small_humanoid_portrait.png';
 import aasimarImg from '@assets/generated_images/aasimar_celestial_humanoid_portrait.png';
+import mushroomfolkImg from '@assets/generated_images/mushroomfolk_fungal_humanoid_portrait.png';
+import satarreImg from '@assets/generated_images/satarre_grey_alien_humanoid_portrait.png';
+import shadeImg from '@assets/generated_images/shade_shadow_humanoid_portrait.png';
 
 export const raceImages: Record<string, string> = {
   'dragonborn': dragonbornImg,
@@ -72,6 +75,12 @@ export const raceImages: Record<string, string> = {
   'gith': elfImg,
   'githyanki': elfImg,
   'githzerai': elfImg,
+  'mushroomfolk': mushroomfolkImg,
+  'myconid': mushroomfolkImg,
+  'satarre': satarreImg,
+  'shade': shadeImg,
+  'shadar-kai': shadeImg,
+  'shadow': shadeImg,
 };
 
 export function getRaceImage(raceSlug: string): string | null {
