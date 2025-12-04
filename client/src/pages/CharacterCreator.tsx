@@ -3870,10 +3870,9 @@ export default function CharacterCreator() {
                         <h3 className="text-sm font-bold text-amber-800 uppercase tracking-wide mb-3 border-b border-amber-300 pb-2">
                           Features & Traits
                         </h3>
-                        <ScrollArea className="max-h-[400px]">
-                          <div className="space-y-4 pr-2">
-                            {/* Racial Traits */}
-                            {draft.race && (
+                        <div className="space-y-4">
+                          {/* Racial Traits */}
+                          {draft.race && (
                               <div className="bg-purple-50 rounded-lg p-3 border border-purple-300">
                                 <div className="flex items-center gap-2 text-purple-700 mb-2">
                                   <Users className="w-4 h-4" />
@@ -3967,13 +3966,11 @@ export default function CharacterCreator() {
                                           <summary className="text-blue-700 text-xs cursor-pointer hover:text-blue-900">
                                             View all {allFeatures.length} features (Levels 1-{characterLevel})
                                           </summary>
-                                          <ScrollArea className="max-h-32 mt-1">
-                                            <div className="space-y-1 text-xs text-blue-700 pl-2">
-                                              {allFeatures.map((f, idx) => (
-                                                <p key={idx}>{f}</p>
-                                              ))}
-                                            </div>
-                                          </ScrollArea>
+                                          <div className="space-y-1 text-xs text-blue-700 pl-2 mt-1">
+                                            {allFeatures.map((f, idx) => (
+                                              <p key={idx}>{f}</p>
+                                            ))}
+                                          </div>
                                         </details>
                                       );
                                     }
@@ -3985,9 +3982,9 @@ export default function CharacterCreator() {
                                       <summary className="text-amber-700 text-xs cursor-pointer hover:text-amber-900">
                                         View class description
                                       </summary>
-                                      <ScrollArea className="max-h-32 mt-1">
-                                        <p className="text-amber-700 text-xs">{cleanMarkdown(draft.dndClass.desc)}</p>
-                                      </ScrollArea>
+                                      <div className="mt-1 p-2 bg-blue-100 rounded text-amber-700 text-xs whitespace-pre-wrap">
+                                        {cleanMarkdown(draft.dndClass.desc)}
+                                      </div>
                                     </details>
                                   )}
                                 </div>
@@ -4039,8 +4036,7 @@ export default function CharacterCreator() {
                                 )}
                               </div>
                             )}
-                          </div>
-                        </ScrollArea>
+                        </div>
                       </CardContent>
                     </Card>
                     
