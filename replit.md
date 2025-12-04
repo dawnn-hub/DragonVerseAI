@@ -174,30 +174,40 @@ Preferred communication style: Simple, everyday language.
 
 ### User Authentication System (December 2025)
 
-**Replit Auth Integration**:
-- OpenID Connect authentication via Replit OAuth
-- Supports Google, GitHub, X, Apple, and email/password login
-- User session stored in PostgreSQL with connect-pg-simple
-- 7-day session duration with automatic token refresh
+**Custom Email/Password Authentication**:
+- Email/password registration and login with bcryptjs password hashing (12 salt rounds)
+- PostgreSQL-backed session storage using connect-pg-simple
+- 7-day session duration with secure cookie settings
+- Session middleware mounted in index.ts before all routes for proper session persistence
 
 **User Account Features**:
-- User profile with first name, last name, email, and profile image
+- User profile with first name, last name, and email
 - Maximum 5 characters per user account
 - Character ownership verification on all protected routes
-- Automatic redirect to login for protected pages
+- Automatic redirect to /auth page for protected pages
 
 **Database Tables**:
 - `sessions` - PostgreSQL session storage for auth
-- `users` - User accounts with Replit ID as primary key
+- `users` - User accounts with UUID primary key, email, passwordHash
 - `characters.userId` - Links characters to user accounts
 
+**Authentication Routes**:
+- `POST /api/auth/register` - Create new account with email/password
+- `POST /api/auth/login` - Authenticate and create session
+- `POST /api/auth/logout` - Destroy session
+- `GET /api/auth/user` - Returns current user profile
+
 **Protected Routes**:
-- `/api/characters` (GET, POST, DELETE) - Requires authentication
-- `/api/auth/user` - Returns current user profile
+- `/api/characters` (GET, POST, DELETE) - Requires authentication via isAuthenticated middleware
 - Character Creator page requires sign-in
 
 **Frontend Auth**:
-- `useAuth` hook for authentication state
-- Sign In/Sign Out buttons in header
-- User avatar and name display when logged in
-- Error handling for session expiry with auto-redirect to login
+- `useAuth` hook for authentication state (client/src/hooks/useAuth.ts)
+- Auth page at /auth with login/register toggle (client/src/pages/Auth.tsx)
+- Sign In/Sign Out buttons in home page header
+- Error handling for session expiry with auto-redirect to /auth
+
+**Security Configuration**:
+- SESSION_SECRET environment variable required at startup
+- Secure cookies in production, lax in development
+- Cookie options properly matched on logout for clean session cleanup
