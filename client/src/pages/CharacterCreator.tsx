@@ -471,7 +471,31 @@ const STEPS = [
 
 const STANDARD_ARRAY = [15, 14, 13, 12, 10, 8];
 const POINT_BUY_COSTS: Record<number, number> = {
-  8: 0, 9: 1, 10: 2, 11: 3, 12: 4, 13: 5, 14: 7, 15: 9
+  8: 0, 9: 1, 10: 2, 11: 3, 12: 4, 13: 5, 14: 7, 15: 9, 16: 12, 17: 15, 18: 19
+};
+
+const ABILITY_NAMES: Record<string, string> = {
+  str: "Strength",
+  dex: "Dexterity", 
+  con: "Constitution",
+  int: "Intelligence",
+  wis: "Wisdom",
+  cha: "Charisma"
+};
+
+const CLASS_PRIMARY_ABILITIES: Record<string, string[]> = {
+  barbarian: ["str", "con"],
+  bard: ["cha", "dex"],
+  cleric: ["wis", "str"],
+  druid: ["wis", "con"],
+  fighter: ["str", "con"],
+  monk: ["dex", "wis"],
+  paladin: ["str", "cha"],
+  ranger: ["dex", "wis"],
+  rogue: ["dex", "int"],
+  sorcerer: ["cha", "con"],
+  warlock: ["cha", "con"],
+  wizard: ["int", "con"]
 };
 
 const initialDraft: CharacterDraft = {
@@ -1531,137 +1555,334 @@ export default function CharacterCreator() {
 
           {/* Step 5: Abilities */}
           {STEPS[step].id === 'abilities' && (
-            <div className="max-w-4xl mx-auto space-y-6 animate-in fade-in">
-              <div className="text-center mb-8">
+            <div className="h-full flex flex-col animate-in fade-in">
+              <div className="text-center mb-6">
                 <h1 className="text-3xl font-display text-primary mb-2">Ability Scores</h1>
                 <p className="text-muted-foreground">Determine your character's fundamental attributes.</p>
               </div>
-
-              <Tabs value={draft.abilityMethod} onValueChange={(v) => updateDraft({ abilityMethod: v as any })}>
-                <TabsList className="grid w-full grid-cols-3">
-                  <TabsTrigger value="standard" data-testid="method-standard">Standard Array</TabsTrigger>
-                  <TabsTrigger value="pointbuy" data-testid="method-pointbuy">Point Buy</TabsTrigger>
-                  <TabsTrigger value="manual" data-testid="method-manual">Manual Entry</TabsTrigger>
-                </TabsList>
-
-                <TabsContent value="standard" className="mt-6">
-                  <Card className="parchment">
-                    <CardContent className="p-6">
-                      <p className="text-sm text-muted-foreground mb-6">
-                        Assign each value from the standard array (15, 14, 13, 12, 10, 8) to an ability.
-                      </p>
-                      <div className="grid grid-cols-2 md:grid-cols-3 gap-6">
-                        {['str', 'dex', 'con', 'int', 'wis', 'cha'].map((ability) => (
-                          <div key={ability} className="space-y-2">
-                            <Label className="uppercase font-bold text-sm">{ability}</Label>
-                            <div className="flex gap-2 flex-wrap">
-                              {STANDARD_ARRAY.map((val) => {
-                                const isUsed = Object.values(standardArrayAssignments).includes(val) && 
-                                               standardArrayAssignments[ability] !== val;
-                                const isSelected = standardArrayAssignments[ability] === val;
+              
+              <div className="flex-1 flex gap-6 min-h-0">
+                {/* Left Sidebar - Class & Background Context */}
+                <div className="w-80 flex-shrink-0">
+                  <ScrollArea className="h-[calc(100vh-280px)]">
+                    <div className="space-y-4 pr-4">
+                      {/* Class Info Card */}
+                      {draft.dndClass && (
+                        <Card className="selection-card p-4 rounded-xl">
+                          <div className="flex items-center gap-3 mb-3">
+                            {(() => {
+                              const ClassIcon = CLASS_ICONS[draft.dndClass.slug.toLowerCase()] || Sword;
+                              return (
+                                <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-accent/20 to-accent/5 border border-accent/30 flex items-center justify-center">
+                                  <ClassIcon className="w-6 h-6 text-accent" />
+                                </div>
+                              );
+                            })()}
+                            <div>
+                              <h3 className="font-serif font-bold text-foreground">{draft.dndClass.name}</h3>
+                              <p className="text-xs text-muted-foreground">Your Class</p>
+                            </div>
+                          </div>
+                          
+                          <div className="space-y-3">
+                            {/* Primary Abilities */}
+                            <div className="p-2 bg-amber-100/50 rounded-lg border border-amber-200/50">
+                              <div className="flex items-center gap-2 mb-1">
+                                <Target className="w-3.5 h-3.5 text-amber-700" />
+                                <span className="text-xs font-bold text-amber-800 uppercase">Primary Abilities</span>
+                              </div>
+                              <div className="flex gap-1.5 flex-wrap">
+                                {(CLASS_PRIMARY_ABILITIES[draft.dndClass.slug.toLowerCase()] || ['str', 'con']).map((ab) => (
+                                  <Badge key={ab} className="bg-amber-600 text-white text-xs px-2 py-0.5">
+                                    {ab.toUpperCase()}
+                                  </Badge>
+                                ))}
+                              </div>
+                            </div>
+                            
+                            {/* Saving Throws */}
+                            <div className="p-2 bg-purple-100/50 rounded-lg border border-purple-200/50">
+                              <div className="flex items-center gap-2 mb-1">
+                                <Shield className="w-3.5 h-3.5 text-purple-700" />
+                                <span className="text-xs font-bold text-purple-800 uppercase">Saving Throws</span>
+                              </div>
+                              <p className="text-sm text-purple-900">{draft.dndClass.prof_saving_throws}</p>
+                            </div>
+                            
+                            {/* Spellcasting */}
+                            {draft.dndClass.spellcasting_ability && (
+                              <div className="p-2 bg-indigo-100/50 rounded-lg border border-indigo-200/50">
+                                <div className="flex items-center gap-2 mb-1">
+                                  <Wand2 className="w-3.5 h-3.5 text-indigo-700" />
+                                  <span className="text-xs font-bold text-indigo-800 uppercase">Spellcasting</span>
+                                </div>
+                                <p className="text-sm text-indigo-900">{draft.dndClass.spellcasting_ability}</p>
+                              </div>
+                            )}
+                            
+                            {/* Hit Points */}
+                            <div className="p-2 bg-red-100/50 rounded-lg border border-red-200/50">
+                              <div className="flex items-center gap-2 mb-1">
+                                <Heart className="w-3.5 h-3.5 text-red-700" />
+                                <span className="text-xs font-bold text-red-800 uppercase">Hit Points</span>
+                              </div>
+                              <p className="text-sm text-red-900">{draft.dndClass.hp_at_1st_level}</p>
+                            </div>
+                          </div>
+                        </Card>
+                      )}
+                      
+                      {/* Background Info Card */}
+                      {draft.background && (
+                        <Card className="selection-card p-4 rounded-xl">
+                          <div className="flex items-center gap-3 mb-3">
+                            <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-accent/20 to-accent/5 border border-accent/30 flex items-center justify-center">
+                              <BookOpen className="w-6 h-6 text-accent" />
+                            </div>
+                            <div>
+                              <h3 className="font-serif font-bold text-foreground">{draft.background.name}</h3>
+                              <p className="text-xs text-muted-foreground">Your Background</p>
+                            </div>
+                          </div>
+                          
+                          <div className="p-2 bg-blue-100/50 rounded-lg border border-blue-200/50">
+                            <div className="flex items-center gap-2 mb-1">
+                              <Sparkles className="w-3.5 h-3.5 text-blue-700" />
+                              <span className="text-xs font-bold text-blue-800 uppercase">Skill Proficiencies</span>
+                            </div>
+                            <p className="text-sm text-blue-900">{draft.background.skill_proficiencies}</p>
+                          </div>
+                        </Card>
+                      )}
+                      
+                      {/* Race Bonuses Card */}
+                      {draft.race && (
+                        <Card className="selection-card p-4 rounded-xl">
+                          <div className="flex items-center gap-3 mb-3">
+                            <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-accent/20 to-accent/5 border border-accent/30 flex items-center justify-center overflow-hidden">
+                              {getRaceImage(draft.race.slug) ? (
+                                <img 
+                                  src={getRaceImage(draft.race.slug) || undefined} 
+                                  alt={draft.race.name}
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <Users className="w-6 h-6 text-accent" />
+                              )}
+                            </div>
+                            <div>
+                              <h3 className="font-serif font-bold text-foreground">{draft.race.name}</h3>
+                              <p className="text-xs text-muted-foreground">Your Race</p>
+                            </div>
+                          </div>
+                          
+                          <div className="p-2 bg-emerald-100/50 rounded-lg border border-emerald-200/50">
+                            <div className="flex items-center gap-2 mb-1">
+                              <Dices className="w-3.5 h-3.5 text-emerald-700" />
+                              <span className="text-xs font-bold text-emerald-800 uppercase">Ability Bonuses</span>
+                            </div>
+                            <p className="text-sm text-emerald-900">{draft.race.asi_desc}</p>
+                          </div>
+                        </Card>
+                      )}
+                      
+                      {/* Quick Reference */}
+                      <Card className="selection-card p-4 rounded-xl">
+                        <h4 className="font-serif font-bold text-foreground mb-3 flex items-center gap-2">
+                          <Scroll className="w-4 h-4 text-accent" />
+                          Modifier Reference
+                        </h4>
+                        <div className="grid grid-cols-2 gap-1 text-xs">
+                          <div className="flex justify-between px-2 py-1 bg-muted/30 rounded">
+                            <span>8-9</span><span className="text-red-600">-1</span>
+                          </div>
+                          <div className="flex justify-between px-2 py-1 bg-muted/30 rounded">
+                            <span>10-11</span><span className="text-muted-foreground">+0</span>
+                          </div>
+                          <div className="flex justify-between px-2 py-1 bg-muted/30 rounded">
+                            <span>12-13</span><span className="text-green-600">+1</span>
+                          </div>
+                          <div className="flex justify-between px-2 py-1 bg-muted/30 rounded">
+                            <span>14-15</span><span className="text-green-600">+2</span>
+                          </div>
+                          <div className="flex justify-between px-2 py-1 bg-muted/30 rounded">
+                            <span>16-17</span><span className="text-green-600">+3</span>
+                          </div>
+                          <div className="flex justify-between px-2 py-1 bg-muted/30 rounded">
+                            <span>18-19</span><span className="text-green-600">+4</span>
+                          </div>
+                        </div>
+                      </Card>
+                    </div>
+                  </ScrollArea>
+                </div>
+                
+                {/* Main Content - Ability Score Assignment */}
+                <div className="flex-1 min-w-0">
+                  <ScrollArea className="h-[calc(100vh-280px)]">
+                    <Card className="parchment-light rounded-xl overflow-hidden">
+                      <CardContent className="p-0">
+                        {/* Method Selection Header */}
+                        <div className="bg-gradient-to-br from-amber-100 via-amber-50 to-orange-50 p-4 border-b border-amber-200">
+                          <Tabs value={draft.abilityMethod} onValueChange={(v) => updateDraft({ abilityMethod: v as any })}>
+                            <TabsList className="grid w-full grid-cols-3 bg-amber-200/50">
+                              <TabsTrigger value="standard" data-testid="method-standard" className="data-[state=active]:bg-amber-600 data-[state=active]:text-white">Standard Array</TabsTrigger>
+                              <TabsTrigger value="pointbuy" data-testid="method-pointbuy" className="data-[state=active]:bg-amber-600 data-[state=active]:text-white">Point Buy</TabsTrigger>
+                              <TabsTrigger value="manual" data-testid="method-manual" className="data-[state=active]:bg-amber-600 data-[state=active]:text-white">Manual Entry</TabsTrigger>
+                            </TabsList>
+                          </Tabs>
+                        </div>
+                        
+                        <div className="p-6">
+                          {/* Method Description */}
+                          <div className="mb-6 p-3 bg-amber-50/80 rounded-lg border border-amber-200/50">
+                            {draft.abilityMethod === 'standard' && (
+                              <p className="text-sm text-amber-800">
+                                <strong>Standard Array:</strong> Assign each value from the standard array (15, 14, 13, 12, 10, 8) to an ability. Each value can only be used once.
+                              </p>
+                            )}
+                            {draft.abilityMethod === 'pointbuy' && (
+                              <div className="flex justify-between items-center">
+                                <p className="text-sm text-amber-800">
+                                  <strong>Point Buy:</strong> You have 27 points to spend. Scores range from 8 to 18 with increasing costs.
+                                </p>
+                                <Badge variant={getPointBuyTotal() <= 27 ? "default" : "destructive"} className="shrink-0 ml-4">
+                                  {getPointBuyTotal()} / 27 points
+                                </Badge>
+                              </div>
+                            )}
+                            {draft.abilityMethod === 'manual' && (
+                              <p className="text-sm text-amber-800">
+                                <strong>Manual Entry:</strong> Enter ability scores manually. Useful for rolled stats or custom values (3-20).
+                              </p>
+                            )}
+                          </div>
+                          
+                          {/* Ability Score Grid */}
+                          <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+                            {['str', 'dex', 'con', 'int', 'wis', 'cha'].map((ability) => {
+                              const val = draft[ability as keyof CharacterDraft] as number;
+                              const mod = Math.floor((val - 10) / 2);
+                              const isPrimary = draft.dndClass && (CLASS_PRIMARY_ABILITIES[draft.dndClass.slug.toLowerCase()] || []).includes(ability);
+                              const isSavingThrow = draft.dndClass?.prof_saving_throws?.toLowerCase().includes(ABILITY_NAMES[ability].toLowerCase());
+                              
+                              return (
+                                <div 
+                                  key={ability} 
+                                  className={`p-4 rounded-xl border-2 transition-all ${
+                                    isPrimary 
+                                      ? 'border-amber-400 bg-gradient-to-br from-amber-50 to-yellow-50 shadow-md' 
+                                      : 'border-amber-200 bg-amber-50/50'
+                                  }`}
+                                >
+                                  {/* Ability Header */}
+                                  <div className="flex items-center justify-between mb-3">
+                                    <div>
+                                      <span className="font-bold text-amber-900 uppercase text-sm">{ability}</span>
+                                      <p className="text-xs text-amber-700">{ABILITY_NAMES[ability]}</p>
+                                    </div>
+                                    <div className="flex gap-1">
+                                      {isPrimary && (
+                                        <Badge className="bg-amber-600 text-white text-[10px] px-1.5">Primary</Badge>
+                                      )}
+                                      {isSavingThrow && (
+                                        <Badge className="bg-purple-600 text-white text-[10px] px-1.5">Save</Badge>
+                                      )}
+                                    </div>
+                                  </div>
+                                  
+                                  {/* Score Display & Controls */}
+                                  <div className="flex items-center justify-center gap-3 mb-3">
+                                    {draft.abilityMethod === 'standard' ? (
+                                      <div className="flex gap-1.5 flex-wrap justify-center">
+                                        {STANDARD_ARRAY.map((arrVal) => {
+                                          const isUsed = Object.values(standardArrayAssignments).includes(arrVal) && 
+                                                         standardArrayAssignments[ability] !== arrVal;
+                                          const isSelected = standardArrayAssignments[ability] === arrVal;
+                                          return (
+                                            <Button
+                                              key={arrVal}
+                                              variant={isSelected ? "default" : "outline"}
+                                              size="sm"
+                                              disabled={isUsed}
+                                              onClick={() => assignStandardArray(ability, arrVal)}
+                                              className={`w-9 h-9 p-0 ${isUsed ? 'opacity-30' : ''} ${isSelected ? 'bg-amber-600 hover:bg-amber-700' : ''}`}
+                                            >
+                                              {arrVal}
+                                            </Button>
+                                          );
+                                        })}
+                                      </div>
+                                    ) : (
+                                      <>
+                                        <Button
+                                          variant="outline"
+                                          size="icon"
+                                          disabled={draft.abilityMethod === 'pointbuy' ? val <= 8 : val <= 3}
+                                          onClick={() => updateDraft({ [ability]: val - 1 })}
+                                          className="h-10 w-10 border-amber-300"
+                                        >-</Button>
+                                        <div className="w-16 h-16 rounded-xl bg-gradient-to-br from-amber-100 to-amber-50 border-2 border-amber-300 flex flex-col items-center justify-center shadow-inner">
+                                          <span className="font-display text-2xl text-amber-900">{val}</span>
+                                        </div>
+                                        <Button
+                                          variant="outline"
+                                          size="icon"
+                                          disabled={draft.abilityMethod === 'pointbuy' ? val >= 18 : val >= 20}
+                                          onClick={() => updateDraft({ [ability]: val + 1 })}
+                                          className="h-10 w-10 border-amber-300"
+                                        >+</Button>
+                                      </>
+                                    )}
+                                  </div>
+                                  
+                                  {/* Modifier Display */}
+                                  <div className="text-center">
+                                    <div className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-sm font-bold ${
+                                      mod > 0 ? 'bg-green-100 text-green-700' :
+                                      mod < 0 ? 'bg-red-100 text-red-700' :
+                                      'bg-gray-100 text-gray-600'
+                                    }`}>
+                                      <span>Modifier:</span>
+                                      <span className="text-lg">{mod >= 0 ? `+${mod}` : mod}</span>
+                                    </div>
+                                    {draft.abilityMethod === 'pointbuy' && (
+                                      <p className="text-xs text-amber-600 mt-1">Cost: {POINT_BUY_COSTS[val] || 0} pts</p>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                          
+                          {/* Summary Row */}
+                          <div className="mt-6 p-4 bg-gradient-to-r from-amber-100 to-orange-50 rounded-xl border border-amber-200">
+                            <h4 className="text-sm font-bold text-amber-900 uppercase tracking-wide mb-3 flex items-center gap-2">
+                              <CheckCircle2 className="w-4 h-4" />
+                              Ability Score Summary
+                            </h4>
+                            <div className="grid grid-cols-6 gap-2">
+                              {['str', 'dex', 'con', 'int', 'wis', 'cha'].map((ability) => {
+                                const val = draft[ability as keyof CharacterDraft] as number;
+                                const mod = Math.floor((val - 10) / 2);
                                 return (
-                                  <Button
-                                    key={val}
-                                    variant={isSelected ? "default" : "outline"}
-                                    size="sm"
-                                    disabled={isUsed}
-                                    onClick={() => assignStandardArray(ability, val)}
-                                    className={`w-10 ${isUsed ? 'opacity-30' : ''}`}
-                                  >
-                                    {val}
-                                  </Button>
+                                  <div key={ability} className="text-center p-2 bg-white/50 rounded-lg border border-amber-200/50">
+                                    <div className="text-xs font-bold text-amber-800 uppercase">{ability}</div>
+                                    <div className="text-xl font-display text-amber-900">{val}</div>
+                                    <div className={`text-sm font-semibold ${mod >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                                      {mod >= 0 ? `+${mod}` : mod}
+                                    </div>
+                                  </div>
                                 );
                               })}
                             </div>
-                            <p className="text-xs text-muted-foreground">
-                              Current: {draft[ability as 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha']} ({getMod(draft[ability as 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha'])})
-                            </p>
                           </div>
-                        ))}
-                      </div>
-                    </CardContent>
-                  </Card>
-                </TabsContent>
-
-                <TabsContent value="pointbuy" className="mt-6">
-                  <Card className="parchment">
-                    <CardContent className="p-6">
-                      <div className="flex justify-between items-center mb-6">
-                        <p className="text-sm text-muted-foreground">
-                          You have 27 points to spend. Scores range from 8 to 15.
-                        </p>
-                        <Badge variant={getPointBuyTotal() <= 27 ? "default" : "destructive"}>
-                          {getPointBuyTotal()} / 27 points used
-                        </Badge>
-                      </div>
-                      <div className="grid grid-cols-2 md:grid-cols-3 gap-6">
-                        {['str', 'dex', 'con', 'int', 'wis', 'cha'].map((ability) => {
-                          const val = draft[ability as keyof CharacterDraft] as number;
-                          return (
-                            <div key={ability} className="space-y-2">
-                              <Label className="uppercase font-bold text-sm">{ability}</Label>
-                              <div className="flex items-center gap-2">
-                                <Button
-                                  variant="outline"
-                                  size="icon"
-                                  disabled={val <= 8}
-                                  onClick={() => updateDraft({ [ability]: val - 1 })}
-                                >-</Button>
-                                <span className="font-display text-2xl w-10 text-center">{val}</span>
-                                <Button
-                                  variant="outline"
-                                  size="icon"
-                                  disabled={val >= 15}
-                                  onClick={() => updateDraft({ [ability]: val + 1 })}
-                                >+</Button>
-                              </div>
-                              <p className="text-xs text-muted-foreground">
-                                Cost: {POINT_BUY_COSTS[val]} | Modifier: {getMod(val)}
-                              </p>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </CardContent>
-                  </Card>
-                </TabsContent>
-
-                <TabsContent value="manual" className="mt-6">
-                  <Card className="parchment">
-                    <CardContent className="p-6">
-                      <p className="text-sm text-muted-foreground mb-6">
-                        Enter ability scores manually (useful for rolled stats).
-                      </p>
-                      <div className="grid grid-cols-2 md:grid-cols-3 gap-6">
-                        {['str', 'dex', 'con', 'int', 'wis', 'cha'].map((ability) => {
-                          const val = draft[ability as keyof CharacterDraft] as number;
-                          return (
-                            <div key={ability} className="space-y-2">
-                              <Label className="uppercase font-bold text-sm">{ability}</Label>
-                              <div className="flex items-center gap-2">
-                                <Button
-                                  variant="outline"
-                                  size="icon"
-                                  disabled={val <= 3}
-                                  onClick={() => updateDraft({ [ability]: val - 1 })}
-                                >-</Button>
-                                <span className="font-display text-2xl w-10 text-center">{val}</span>
-                                <Button
-                                  variant="outline"
-                                  size="icon"
-                                  disabled={val >= 20}
-                                  onClick={() => updateDraft({ [ability]: val + 1 })}
-                                >+</Button>
-                              </div>
-                              <p className="text-xs text-muted-foreground">Modifier: {getMod(val)}</p>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </CardContent>
-                  </Card>
-                </TabsContent>
-              </Tabs>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  </ScrollArea>
+                </div>
+              </div>
             </div>
           )}
 
