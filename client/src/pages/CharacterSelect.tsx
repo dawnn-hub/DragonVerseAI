@@ -9,6 +9,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { queryClient } from "@/lib/queryClient";
 import { getCharacters, deleteCharacter, generateCharacterPortrait } from "@/lib/api";
 import type { Character } from "@shared/schema";
+import fantasyBackground from "@assets/generated_images/fantasy_tavern_adventurer_guild.png";
 import { 
   Plus, 
   Trash2, 
@@ -378,8 +379,18 @@ export default function CharacterSelect() {
   }
 
   return (
-    <div className="min-h-screen parchment-light p-4 md:p-8">
-      <div className="max-w-5xl mx-auto">
+    <div 
+      className="min-h-screen p-4 md:p-8 relative"
+      style={{
+        backgroundImage: `url(${fantasyBackground})`,
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
+        backgroundAttachment: 'fixed'
+      }}
+    >
+      {/* Dark overlay for better readability */}
+      <div className="absolute inset-0 bg-black/40" />
+      <div className="max-w-5xl mx-auto relative z-10">
         {/* Header */}
         <div className="flex items-center justify-between mb-8">
           <div className="flex items-center gap-4">
@@ -387,17 +398,17 @@ export default function CharacterSelect() {
               <Button 
                 variant="outline" 
                 size="icon" 
-                className="border-amber-300 text-amber-700 hover:bg-amber-100"
+                className="border-amber-400/50 bg-amber-900/50 text-amber-100 hover:bg-amber-800/70 hover:text-white"
                 data-testid="button-back"
               >
                 <ArrowLeft className="w-5 h-5" />
               </Button>
             </Link>
             <div>
-              <h1 className="text-3xl md:text-4xl font-display text-amber-900">
+              <h1 className="text-3xl md:text-4xl font-display text-amber-100 drop-shadow-lg">
                 Your Heroes
               </h1>
-              <p className="text-amber-700 mt-1">
+              <p className="text-amber-200/80 mt-1">
                 {characters.length} of 5 characters
               </p>
             </div>
@@ -418,7 +429,7 @@ export default function CharacterSelect() {
         {/* Content */}
         {isLoading ? (
           <div className="flex items-center justify-center py-20">
-            <Loader2 className="w-8 h-8 animate-spin text-amber-600" />
+            <Loader2 className="w-8 h-8 animate-spin text-amber-300" />
           </div>
         ) : error ? (
           <Card className="parchment-light text-center p-8 border-2 border-amber-200">

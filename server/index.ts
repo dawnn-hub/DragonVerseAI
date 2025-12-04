@@ -3,11 +3,22 @@ import { registerRoutes } from "./routes";
 import { serveStatic } from "./static";
 import { createServer } from "http";
 import { getSession, validateAuthEnv } from "./auth";
+import path from "path";
+import fs from "fs";
 
 validateAuthEnv();
 
+// Set up portrait static serving (needed in both dev and production)
+const portraitsPath = path.resolve(process.cwd(), "attached_assets", "portraits");
+if (!fs.existsSync(portraitsPath)) {
+  fs.mkdirSync(portraitsPath, { recursive: true });
+}
+
 const app = express();
 const httpServer = createServer(app);
+
+// Serve portraits static files (works in both dev and production)
+app.use("/assets/portraits", express.static(portraitsPath));
 
 declare module "http" {
   interface IncomingMessage {
