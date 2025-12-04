@@ -310,33 +310,33 @@ export default function CharacterCreator() {
                     {loadingRaces ? (
                       <div className="text-center py-8 text-muted-foreground">Loading races...</div>
                     ) : (
-                      <div className="space-y-2 pr-4">
+                      <div className="space-y-3 pr-4">
                         {races.map((race) => {
                           // Use the race description for the preview, not ability scores
                           const raceDesc = (race.desc || '').replace(/\s+/g, ' ').trim();
-                          const shortDesc = raceDesc.length > 70 ? raceDesc.slice(0, 70) + '...' : raceDesc;
+                          const shortDesc = raceDesc.length > 120 ? raceDesc.slice(0, 120) + '...' : raceDesc;
                           
                           return (
                             <Card
                               key={race.slug}
                               data-testid={`race-${race.slug}`}
                               onClick={() => updateDraft({ race, subrace: "", draconicAncestry: "" })}
-                              className={`selection-card p-3 cursor-pointer rounded-xl
+                              className={`selection-card p-4 cursor-pointer rounded-xl
                                 ${draft.race?.slug === race.slug ? 'selected ring-2 ring-primary' : ''}
                               `}
                             >
-                              <div className="flex gap-4 items-center">
-                                <div className="w-16 h-16 rounded-xl bg-gradient-to-br from-primary/20 to-primary/5 border border-primary/30 flex items-center justify-center overflow-hidden shrink-0 shadow-md">
+                              <div className="flex gap-4 items-start">
+                                <div className="w-20 h-20 rounded-xl bg-gradient-to-br from-primary/20 to-primary/5 border border-primary/30 flex items-center justify-center overflow-hidden shrink-0 shadow-md">
                                   <img src={getRaceImage(race.slug)!} alt={race.name} className="w-full h-full object-cover" />
                                 </div>
                                 <div className="flex-1 min-w-0">
-                                  <div className="flex items-center justify-between gap-2 mb-1">
+                                  <div className="flex items-center justify-between gap-2 mb-2">
                                     <h3 className="font-serif font-bold text-lg text-foreground">{race.name}</h3>
                                     <Badge className="text-xs bg-primary/20 text-primary border-0 px-2 py-1">
                                       {race.speed?.walk || 30}ft
                                     </Badge>
                                   </div>
-                                  <p className="text-sm text-muted-foreground leading-snug">{shortDesc || 'Select to view details'}</p>
+                                  <p className="text-sm text-muted-foreground leading-relaxed">{shortDesc || 'Select to view details'}</p>
                                 </div>
                               </div>
                             </Card>
