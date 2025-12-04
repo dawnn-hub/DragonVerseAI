@@ -2884,6 +2884,79 @@ function CombatView({
     },
   });
 
+  const spellMutation = useMutation({
+    mutationFn: (spellData: { name: string; targetId?: string }) => 
+      useAbility(sessionId, { 
+        abilityId: spellData.name, 
+        abilityType: 'spell', 
+        targetId: spellData.targetId || selectedMonster?.id 
+      }),
+    onSuccess: (result) => {
+      setCombatMessages(prev => [...prev, result.result || `Spell cast!`]);
+      queryClient.invalidateQueries({ queryKey: ['solo-session', sessionId] });
+      toast({
+        title: "Spell Cast",
+        description: result.result || "The spell takes effect.",
+      });
+    },
+    onError: () => {
+      toast({
+        title: "Spell Failed",
+        description: "Could not cast that spell.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const abilityMutation = useMutation({
+    mutationFn: (abilityData: { name: string; type: string }) => 
+      useAbility(sessionId, { 
+        abilityId: abilityData.name, 
+        abilityType: abilityData.type, 
+        targetId: selectedMonster?.id 
+      }),
+    onSuccess: (result) => {
+      setCombatMessages(prev => [...prev, result.result || `Ability used!`]);
+      queryClient.invalidateQueries({ queryKey: ['solo-session', sessionId] });
+      toast({
+        title: "Ability Used",
+        description: result.result || "The ability takes effect.",
+      });
+    },
+    onError: () => {
+      toast({
+        title: "Ability Failed",
+        description: "Could not use that ability.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const standardActionMutation = useMutation({
+    mutationFn: (actionName: string) => 
+      useAbility(sessionId, { abilityId: actionName, abilityType: 'standard_action' }),
+    onSuccess: (result) => {
+      let message = '';
+      const action = result.abilityId?.toLowerCase() || '';
+      if (action === 'dash') message = 'You take the Dash action, doubling your movement this turn.';
+      else if (action === 'dodge') message = 'You take the Dodge action. Attacks have disadvantage against you.';
+      else if (action === 'disengage') message = 'You take the Disengage action. No opportunity attacks.';
+      else if (action === 'help') message = 'You take the Help action. An ally gains advantage.';
+      else if (action === 'hide') message = 'You take the Hide action. Make a Stealth check.';
+      else message = result.result || 'Action taken.';
+      
+      setCombatMessages(prev => [...prev, message]);
+      queryClient.invalidateQueries({ queryKey: ['solo-session', sessionId] });
+    },
+    onError: () => {
+      toast({
+        title: "Action Failed",
+        description: "Could not perform that action.",
+        variant: "destructive",
+      });
+    },
+  });
+
   const handleHexClick = (q: number, r: number) => {
     if (selectedHex && selectedHex.q === q && selectedHex.r === r) {
       moveMutation.mutate({ q, r });
@@ -2904,7 +2977,27 @@ function CombatView({
     attackMutation.mutate({ targetId: selectedMonster.id, isRanged });
   };
 
-  const isPending = moveMutation.isPending || attackMutation.isPending || endTurnMutation.isPending || fleeMutation.isPending;
+  const handleCastSpell = (spellName: string) => {
+    spellMutation.mutate({ name: spellName, targetId: selectedMonster?.id });
+  };
+
+  const handleUseAbility = (abilityName: string) => {
+    abilityMutation.mutate({ name: abilityName, type: 'class_feature' });
+  };
+
+  const handleDash = () => {
+    standardActionMutation.mutate('Dash');
+  };
+
+  const handleDodge = () => {
+    standardActionMutation.mutate('Dodge');
+  };
+
+  const handleDisengage = () => {
+    standardActionMutation.mutate('Disengage');
+  };
+
+  const isPending = moveMutation.isPending || attackMutation.isPending || endTurnMutation.isPending || fleeMutation.isPending || spellMutation.isPending || abilityMutation.isPending || standardActionMutation.isPending;
 
   if (victory) {
     return (
@@ -2999,21 +3092,11 @@ function CombatView({
         turnState={playerTurnState}
         character={character}
         onAttack={handleAttack}
-        onCastSpell={(spell) => {
-          toast({ title: "Spell Cast", description: `Casting ${spell}...` });
-        }}
-        onUseAbility={(ability) => {
-          toast({ title: "Ability Used", description: `Using ${ability}...` });
-        }}
-        onDash={() => {
-          toast({ title: "Dash", description: "You take the Dash action, doubling your movement this turn." });
-        }}
-        onDodge={() => {
-          toast({ title: "Dodge", description: "You take the Dodge action. Attacks against you have disadvantage until your next turn." });
-        }}
-        onDisengage={() => {
-          toast({ title: "Disengage", description: "You take the Disengage action. Your movement doesn't provoke opportunity attacks." });
-        }}
+        onCastSpell={handleCastSpell}
+        onUseAbility={handleUseAbility}
+        onDash={handleDash}
+        onDodge={handleDodge}
+        onDisengage={handleDisengage}
         onEndTurn={() => endTurnMutation.mutate()}
         onFlee={() => fleeMutation.mutate()}
         isPending={isPending}
