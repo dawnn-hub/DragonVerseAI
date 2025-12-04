@@ -2457,7 +2457,7 @@ export default function CharacterCreator() {
             );
           })()}
 
-          {/* Step 7: Review - Official D&D 5e Character Sheet */}
+          {/* Step 7: Review - Official D&D 5e Character Sheet with Dark Glass Styling */}
           {STEPS[step].id === 'review' && (() => {
             // Calculate racial ability bonuses from the asi array
             const getRacialBonus = (ability: string): number => {
@@ -2473,7 +2473,6 @@ export default function CharacterCreator() {
                 'cha': ['charisma', 'cha']
               };
               const validNames = abilityMap[abilityLower] || [];
-              
               draft.race.asi.forEach(asi => {
                 asi.attributes.forEach(attr => {
                   const attrLower = attr.toLowerCase();
@@ -2504,7 +2503,7 @@ export default function CharacterCreator() {
             // Proficiency bonus at level 1
             const profBonus = 2;
             
-            // Calculate HP (max at level 1 = hit die max + CON mod)
+            // Calculate HP
             const hitDieValue = draft.dndClass?.hit_dice ? parseInt(draft.dndClass.hit_dice.replace('d', '')) : 8;
             const maxHP = hitDieValue + conMod;
             
@@ -2527,11 +2526,8 @@ export default function CharacterCreator() {
             };
             const totalAC = getBaseAC() + (draft.hasShield ? 2 : 0);
             
-            // Speed and Initiative
             const speed = draft.race?.speed?.walk || 30;
             const initiative = dexMod;
-            
-            // Passive Perception
             const passivePerception = 10 + wisMod;
             
             // Parse languages
@@ -2552,481 +2548,539 @@ export default function CharacterCreator() {
             if (draft.dndClass?.name.toLowerCase() === 'rogue') classLangs.push("Thieves' Cant");
             const allLangs = Array.from(new Set([...knownLangs, ...classLangs, ...draft.selectedLanguages]));
             
-            // Saving throws
             const savingThrows = draft.dndClass?.prof_saving_throws || '';
             
-            // Skills - full D&D 5e skill list
             const SKILLS = [
-              { name: 'Acrobatics', ability: 'dex', mod: dexMod },
-              { name: 'Animal Handling', ability: 'wis', mod: wisMod },
-              { name: 'Arcana', ability: 'int', mod: intMod },
-              { name: 'Athletics', ability: 'str', mod: strMod },
-              { name: 'Deception', ability: 'cha', mod: chaMod },
-              { name: 'History', ability: 'int', mod: intMod },
-              { name: 'Insight', ability: 'wis', mod: wisMod },
-              { name: 'Intimidation', ability: 'cha', mod: chaMod },
-              { name: 'Investigation', ability: 'int', mod: intMod },
-              { name: 'Medicine', ability: 'wis', mod: wisMod },
-              { name: 'Nature', ability: 'int', mod: intMod },
-              { name: 'Perception', ability: 'wis', mod: wisMod },
-              { name: 'Performance', ability: 'cha', mod: chaMod },
-              { name: 'Persuasion', ability: 'cha', mod: chaMod },
-              { name: 'Religion', ability: 'int', mod: intMod },
-              { name: 'Sleight of Hand', ability: 'dex', mod: dexMod },
-              { name: 'Stealth', ability: 'dex', mod: dexMod },
-              { name: 'Survival', ability: 'wis', mod: wisMod },
+              { name: 'Acrobatics', ability: 'DEX', mod: dexMod },
+              { name: 'Animal Handling', ability: 'WIS', mod: wisMod },
+              { name: 'Arcana', ability: 'INT', mod: intMod },
+              { name: 'Athletics', ability: 'STR', mod: strMod },
+              { name: 'Deception', ability: 'CHA', mod: chaMod },
+              { name: 'History', ability: 'INT', mod: intMod },
+              { name: 'Insight', ability: 'WIS', mod: wisMod },
+              { name: 'Intimidation', ability: 'CHA', mod: chaMod },
+              { name: 'Investigation', ability: 'INT', mod: intMod },
+              { name: 'Medicine', ability: 'WIS', mod: wisMod },
+              { name: 'Nature', ability: 'INT', mod: intMod },
+              { name: 'Perception', ability: 'WIS', mod: wisMod },
+              { name: 'Performance', ability: 'CHA', mod: chaMod },
+              { name: 'Persuasion', ability: 'CHA', mod: chaMod },
+              { name: 'Religion', ability: 'INT', mod: intMod },
+              { name: 'Sleight of Hand', ability: 'DEX', mod: dexMod },
+              { name: 'Stealth', ability: 'DEX', mod: dexMod },
+              { name: 'Survival', ability: 'WIS', mod: wisMod },
             ];
             
-            // Combine skill proficiencies from class and background
             const classSkillsText = (draft.dndClass?.prof_skills || '').toLowerCase();
             const bgSkillsText = (draft.background?.skill_proficiencies || '').toLowerCase();
             const allSkillsText = classSkillsText + ' ' + bgSkillsText;
             
-            // Clean markdown from text
             const cleanMarkdown = (text: string) => {
-              return text
-                .replace(/###\s*/g, '')
-                .replace(/\*\*\*/g, '')
-                .replace(/\*\*/g, '')
-                .replace(/\*/g, '')
-                .replace(/__/g, '')
-                .replace(/_/g, ' ')
-                .trim();
+              return text.replace(/###\s*/g, '').replace(/\*\*\*/g, '').replace(/\*\*/g, '').replace(/\*/g, '').replace(/__/g, '').replace(/_/g, ' ').trim();
             };
             
             return (
-            <div className="h-full flex flex-col animate-in fade-in">
-              <div className="text-center mb-3">
-                <h1 className="text-2xl font-display text-primary">Character Sheet</h1>
-              </div>
-              
-              <ScrollArea className="flex-1">
-                <div className="max-w-5xl mx-auto space-y-3 pb-4 px-2">
-                  
-                  {/* Row 1: Character Header */}
-                  <Card className="parchment">
-                    <CardContent className="p-4">
-                      <div className="grid grid-cols-12 gap-4">
-                        {/* Character Name */}
-                        <div className="col-span-4 border-b-2 border-amber-300 pb-2">
-                          <div className="text-2xl font-display text-amber-900">{draft.name || 'Unnamed Hero'}</div>
-                          <div className="text-xs text-amber-600 uppercase tracking-wide">Character Name</div>
-                        </div>
-                        {/* Class & Level */}
-                        <div className="col-span-2 border-b border-amber-200 pb-2">
-                          <div className="font-bold text-amber-900">{draft.dndClass?.name || '—'} 1</div>
-                          <div className="text-xs text-amber-600 uppercase">Class & Level</div>
-                        </div>
-                        {/* Background */}
-                        <div className="col-span-2 border-b border-amber-200 pb-2">
-                          <div className="font-bold text-amber-900">{draft.background?.name || '—'}</div>
-                          <div className="text-xs text-amber-600 uppercase">Background</div>
-                        </div>
-                        {/* Race */}
-                        <div className="col-span-2 border-b border-amber-200 pb-2">
-                          <div className="font-bold text-amber-900">{draft.race?.name || '—'}</div>
-                          <div className="text-xs text-amber-600 uppercase">Race</div>
-                        </div>
-                        {/* Alignment */}
-                        <div className="col-span-2 border-b border-amber-200 pb-2">
-                          <div className="font-bold text-amber-900">—</div>
-                          <div className="text-xs text-amber-600 uppercase">Alignment</div>
-                        </div>
-                      </div>
-                      
-                      {/* Subclass Display */}
-                      {draft.selectedSubclass && (
-                        <div className="mt-3 p-3 bg-gradient-to-r from-purple-100 to-amber-50 rounded-lg border border-purple-200">
-                          <div className="flex items-center gap-2">
-                            <Sparkles className="w-4 h-4 text-purple-600" />
-                            <span className="font-bold text-purple-900">{draft.dndClass?.subtypes_name || 'Subclass'}: {draft.selectedSubclass.name}</span>
-                            {draft.subclassChoice && (
-                              <Badge className="bg-purple-200 text-purple-800 text-xs">{draft.subclassChoice}</Badge>
-                            )}
-                          </div>
-                          {draft.selectedSubclass.desc && (
-                            <p className="text-xs text-purple-700 mt-1 line-clamp-2">
-                              {cleanMarkdown(draft.selectedSubclass.desc).slice(0, 150)}...
-                            </p>
+            <div className="h-full flex animate-in fade-in gap-4">
+              {/* Left Sidebar - Character Summary */}
+              <div className="w-80 flex-shrink-0">
+                <ScrollArea className="h-[calc(100vh-200px)]">
+                  <div className="space-y-3 pr-2">
+                    {/* Character Identity Card */}
+                    <Card className="bg-[#1a1a2e]/90 border-amber-900/30">
+                      <CardContent className="p-4">
+                        <div className="text-center mb-3">
+                          <h2 className="text-2xl font-display text-primary">{draft.name || 'Unnamed Hero'}</h2>
+                          <p className="text-amber-400/80 text-sm">
+                            {draft.gender && `${draft.gender.charAt(0).toUpperCase() + draft.gender.slice(1)} `}
+                            {draft.race?.name} {draft.dndClass?.name}
+                          </p>
+                          {draft.background && (
+                            <Badge className="mt-1 bg-amber-600/20 text-amber-300 border-amber-600/30 text-xs">
+                              {draft.background.name}
+                            </Badge>
                           )}
                         </div>
-                      )}
-                    </CardContent>
-                  </Card>
-                  
-                  {/* Row 2: Main Stats Layout */}
-                  <div className="grid grid-cols-12 gap-3">
-                    
-                    {/* Column 1: Ability Scores */}
-                    <div className="col-span-2 space-y-2">
-                      {[
-                        { name: 'STR', full: 'Strength', base: draft.str, bonus: getRacialBonus('str'), final: finalStr, mod: strMod },
-                        { name: 'DEX', full: 'Dexterity', base: draft.dex, bonus: getRacialBonus('dex'), final: finalDex, mod: dexMod },
-                        { name: 'CON', full: 'Constitution', base: draft.con, bonus: getRacialBonus('con'), final: finalCon, mod: conMod },
-                        { name: 'INT', full: 'Intelligence', base: draft.int, bonus: getRacialBonus('int'), final: finalInt, mod: intMod },
-                        { name: 'WIS', full: 'Wisdom', base: draft.wis, bonus: getRacialBonus('wis'), final: finalWis, mod: wisMod },
-                        { name: 'CHA', full: 'Charisma', base: draft.cha, bonus: getRacialBonus('cha'), final: finalCha, mod: chaMod },
-                      ].map((stat) => (
-                        <Card key={stat.name} className="parchment">
-                          <CardContent className="p-2 text-center">
-                            <div className="text-xs font-bold text-amber-700 uppercase">{stat.full}</div>
-                            <div className="text-3xl font-display text-amber-900">{stat.final}</div>
-                            <div className={`text-lg font-bold ${stat.mod >= 0 ? 'text-green-700' : 'text-red-600'}`}>
-                              {stat.mod >= 0 ? `+${stat.mod}` : stat.mod}
+                        
+                        {/* Subclass */}
+                        {draft.selectedSubclass && (
+                          <div className="mt-3 p-2 bg-purple-500/10 rounded-lg border border-purple-500/30">
+                            <div className="flex items-center gap-2">
+                              <Sparkles className="w-4 h-4 text-purple-400" />
+                              <span className="font-bold text-purple-300 text-sm">{draft.selectedSubclass.name}</span>
                             </div>
-                            {stat.bonus !== 0 && (
-                              <div className="text-xs text-purple-600 font-medium">
-                                ({stat.base} + {stat.bonus} racial)
-                              </div>
+                            {draft.subclassChoice && (
+                              <div className="text-xs text-purple-400 mt-1">{draft.subclassChoice}</div>
                             )}
-                          </CardContent>
-                        </Card>
-                      ))}
-                    </div>
-                    
-                    {/* Column 2: Saving Throws & Skills */}
-                    <div className="col-span-4 space-y-3">
-                      {/* Inspiration & Proficiency */}
-                      <div className="grid grid-cols-2 gap-2">
-                        <Card className="parchment">
-                          <CardContent className="p-2 flex items-center gap-2">
-                            <div className="w-6 h-6 border-2 border-amber-400 rounded-full"></div>
-                            <span className="text-xs font-bold text-amber-800 uppercase">Inspiration</span>
-                          </CardContent>
-                        </Card>
-                        <Card className="parchment">
-                          <CardContent className="p-2 flex items-center gap-2">
-                            <div className="text-xl font-bold text-amber-900">+{profBonus}</div>
-                            <span className="text-xs font-bold text-amber-800 uppercase">Proficiency Bonus</span>
-                          </CardContent>
-                        </Card>
-                      </div>
-                      
-                      {/* Saving Throws */}
-                      <Card className="parchment">
-                        <CardContent className="p-3">
-                          <div className="text-xs font-bold text-amber-800 uppercase mb-2 text-center border-b border-amber-200 pb-1">Saving Throws</div>
-                          <div className="space-y-1">
-                            {[
-                              { name: 'Strength', mod: strMod },
-                              { name: 'Dexterity', mod: dexMod },
-                              { name: 'Constitution', mod: conMod },
-                              { name: 'Intelligence', mod: intMod },
-                              { name: 'Wisdom', mod: wisMod },
-                              { name: 'Charisma', mod: chaMod },
-                            ].map((save) => {
-                              const isProficient = savingThrows.toLowerCase().includes(save.name.toLowerCase().slice(0, 3));
-                              const total = save.mod + (isProficient ? profBonus : 0);
-                              return (
-                                <div key={save.name} className="flex items-center gap-2 text-xs">
-                                  <div className={`w-3 h-3 rounded-full border ${isProficient ? 'bg-amber-600 border-amber-700' : 'border-amber-400'}`}></div>
-                                  <span className={`w-8 font-bold ${total >= 0 ? 'text-green-700' : 'text-red-600'}`}>
-                                    {total >= 0 ? `+${total}` : total}
-                                  </span>
-                                  <span className="text-amber-800">{save.name}</span>
-                                </div>
-                              );
-                            })}
                           </div>
-                        </CardContent>
-                      </Card>
-                      
-                      {/* Skills */}
-                      <Card className="parchment">
-                        <CardContent className="p-3">
-                          <div className="text-xs font-bold text-amber-800 uppercase mb-2 text-center border-b border-amber-200 pb-1">Skills</div>
-                          <div className="grid grid-cols-1 gap-0.5">
-                            {SKILLS.map((skill) => {
-                              const isProficient = allSkillsText.includes(skill.name.toLowerCase());
-                              const total = skill.mod + (isProficient ? profBonus : 0);
-                              return (
-                                <div key={skill.name} className="flex items-center gap-2 text-xs py-0.5">
-                                  <div className={`w-2.5 h-2.5 rounded-full border ${isProficient ? 'bg-amber-600 border-amber-700' : 'border-amber-400'}`}></div>
-                                  <span className={`w-6 font-bold text-right ${total >= 0 ? 'text-green-700' : 'text-red-600'}`}>
-                                    {total >= 0 ? `+${total}` : total}
-                                  </span>
-                                  <span className="text-amber-800">{skill.name}</span>
-                                  <span className="text-amber-500 text-[10px]">({skill.ability.toUpperCase()})</span>
-                                </div>
-                              );
-                            })}
+                        )}
+                        
+                        {/* Level & XP */}
+                        <div className="grid grid-cols-2 gap-2 mt-3">
+                          <div className="bg-[#252540]/50 rounded-lg p-2 text-center">
+                            <div className="text-2xl font-display text-amber-400">1</div>
+                            <div className="text-xs text-amber-600 uppercase">Level</div>
                           </div>
-                        </CardContent>
-                      </Card>
-                      
-                      {/* Passive Perception */}
-                      <Card className="parchment">
-                        <CardContent className="p-2 flex items-center justify-between">
-                          <span className="text-xs font-bold text-amber-800 uppercase">Passive Wisdom (Perception)</span>
-                          <span className="text-xl font-bold text-amber-900">{passivePerception}</span>
-                        </CardContent>
-                      </Card>
-                    </div>
+                          <div className="bg-[#252540]/50 rounded-lg p-2 text-center">
+                            <div className="text-2xl font-display text-amber-400">0</div>
+                            <div className="text-xs text-amber-600 uppercase">Experience</div>
+                          </div>
+                        </div>
+                      </CardContent>
+                    </Card>
                     
-                    {/* Column 3: Combat Stats & HP */}
-                    <div className="col-span-3 space-y-3">
-                      {/* AC, Initiative, Speed */}
-                      <div className="grid grid-cols-3 gap-2">
-                        <Card className="parchment">
-                          <CardContent className="p-2 text-center">
-                            <div className="text-3xl font-display text-amber-900">{totalAC}</div>
-                            <div className="text-xs text-amber-600 uppercase font-bold">Armor Class</div>
-                          </CardContent>
-                        </Card>
-                        <Card className="parchment">
-                          <CardContent className="p-2 text-center">
-                            <div className={`text-3xl font-display ${initiative >= 0 ? 'text-green-700' : 'text-red-600'}`}>
+                    {/* Ability Scores */}
+                    <Card className="bg-[#1a1a2e]/90 border-amber-900/30">
+                      <CardContent className="p-4">
+                        <h3 className="text-sm font-bold text-amber-400 uppercase tracking-wide mb-3 text-center border-b border-amber-900/30 pb-2">
+                          Ability Scores
+                        </h3>
+                        <div className="grid grid-cols-2 gap-2">
+                          {[
+                            { name: 'STR', full: 'Strength', base: draft.str, bonus: getRacialBonus('str'), final: finalStr, mod: strMod },
+                            { name: 'DEX', full: 'Dexterity', base: draft.dex, bonus: getRacialBonus('dex'), final: finalDex, mod: dexMod },
+                            { name: 'CON', full: 'Constitution', base: draft.con, bonus: getRacialBonus('con'), final: finalCon, mod: conMod },
+                            { name: 'INT', full: 'Intelligence', base: draft.int, bonus: getRacialBonus('int'), final: finalInt, mod: intMod },
+                            { name: 'WIS', full: 'Wisdom', base: draft.wis, bonus: getRacialBonus('wis'), final: finalWis, mod: wisMod },
+                            { name: 'CHA', full: 'Charisma', base: draft.cha, bonus: getRacialBonus('cha'), final: finalCha, mod: chaMod },
+                          ].map((stat) => (
+                            <div key={stat.name} className="bg-[#252540]/50 rounded-lg p-2 text-center border border-amber-900/20">
+                              <div className="text-xs font-bold text-amber-500 uppercase">{stat.name}</div>
+                              <div className="text-2xl font-display text-amber-100">{stat.final}</div>
+                              <div className={`text-sm font-bold ${stat.mod >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                                {stat.mod >= 0 ? `+${stat.mod}` : stat.mod}
+                              </div>
+                              {stat.bonus !== 0 && (
+                                <div className="text-[10px] text-purple-400">+{stat.bonus} racial</div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </CardContent>
+                    </Card>
+                    
+                    {/* Combat Stats */}
+                    <Card className="bg-[#1a1a2e]/90 border-amber-900/30">
+                      <CardContent className="p-4">
+                        <div className="grid grid-cols-4 gap-2 text-center">
+                          <div className="bg-red-500/10 rounded-lg p-2 border border-red-500/30">
+                            <div className="text-2xl font-display text-red-400">{maxHP}</div>
+                            <div className="text-[10px] text-red-500 uppercase">HP</div>
+                          </div>
+                          <div className="bg-blue-500/10 rounded-lg p-2 border border-blue-500/30">
+                            <div className="text-2xl font-display text-blue-400">{totalAC}</div>
+                            <div className="text-[10px] text-blue-500 uppercase">AC</div>
+                          </div>
+                          <div className="bg-green-500/10 rounded-lg p-2 border border-green-500/30">
+                            <div className={`text-2xl font-display ${initiative >= 0 ? 'text-green-400' : 'text-red-400'}`}>
                               {initiative >= 0 ? `+${initiative}` : initiative}
                             </div>
-                            <div className="text-xs text-amber-600 uppercase font-bold">Initiative</div>
-                          </CardContent>
-                        </Card>
-                        <Card className="parchment">
-                          <CardContent className="p-2 text-center">
-                            <div className="text-3xl font-display text-amber-900">{speed}ft</div>
-                            <div className="text-xs text-amber-600 uppercase font-bold">Speed</div>
-                          </CardContent>
-                        </Card>
-                      </div>
-                      
-                      {/* Hit Points */}
-                      <Card className="parchment border-2 border-red-200">
-                        <CardContent className="p-3">
-                          <div className="text-center mb-2">
-                            <div className="text-xs text-red-600 uppercase font-bold">Hit Point Maximum</div>
-                            <div className="text-4xl font-display text-red-700">{maxHP}</div>
-                            <div className="text-xs text-amber-600">({hitDieValue} + {conMod} CON)</div>
+                            <div className="text-[10px] text-green-500 uppercase">Init</div>
                           </div>
-                          <div className="border-t border-amber-200 pt-2 mt-2">
-                            <div className="text-xs text-amber-600 uppercase font-bold mb-1">Current Hit Points</div>
-                            <div className="h-8 border border-amber-300 rounded bg-amber-50/50"></div>
+                          <div className="bg-amber-500/10 rounded-lg p-2 border border-amber-500/30">
+                            <div className="text-2xl font-display text-amber-400">{speed}</div>
+                            <div className="text-[10px] text-amber-500 uppercase">Speed</div>
                           </div>
-                          <div className="border-t border-amber-200 pt-2 mt-2">
-                            <div className="text-xs text-amber-600 uppercase font-bold mb-1">Temporary Hit Points</div>
-                            <div className="h-6 border border-amber-300 rounded bg-amber-50/50"></div>
+                        </div>
+                        
+                        {/* Hit Points Detail */}
+                        <div className="mt-3 p-2 bg-[#252540]/50 rounded-lg">
+                          <div className="flex items-center gap-2 text-xs">
+                            <Heart className="w-4 h-4 text-red-400" />
+                            <span className="text-amber-300 font-bold">Hit Points</span>
+                            <span className="text-amber-500 ml-auto">{hitDieValue} + {conMod} Constitution modifier</span>
                           </div>
-                        </CardContent>
-                      </Card>
-                      
-                      {/* Hit Dice & Death Saves */}
-                      <div className="grid grid-cols-2 gap-2">
-                        <Card className="parchment">
-                          <CardContent className="p-2">
-                            <div className="text-xs text-amber-600 uppercase font-bold">Hit Dice</div>
-                            <div className="text-xl font-bold text-amber-900">1{draft.dndClass?.hit_dice || 'd8'}</div>
-                          </CardContent>
-                        </Card>
-                        <Card className="parchment">
-                          <CardContent className="p-2">
-                            <div className="text-xs text-amber-600 uppercase font-bold">Death Saves</div>
-                            <div className="flex justify-between text-xs mt-1">
-                              <div>
-                                <span className="text-green-600">S </span>
-                                <span className="inline-flex gap-0.5">
-                                  {[1,2,3].map(i => <div key={i} className="w-3 h-3 border border-green-400 rounded-full"></div>)}
-                                </span>
-                              </div>
-                              <div>
-                                <span className="text-red-600">F </span>
-                                <span className="inline-flex gap-0.5">
-                                  {[1,2,3].map(i => <div key={i} className="w-3 h-3 border border-red-400 rounded-full"></div>)}
-                                </span>
-                              </div>
-                            </div>
-                          </CardContent>
-                        </Card>
-                      </div>
-                      
-                      {/* Attacks */}
-                      <Card className="parchment">
-                        <CardContent className="p-3">
-                          <div className="text-xs font-bold text-amber-800 uppercase mb-2 text-center border-b border-amber-200 pb-1">Attacks & Spellcasting</div>
-                          {draft.selectedWeapon && (() => {
-                            const weapon = [...SIMPLE_WEAPONS, ...MARTIAL_WEAPONS].find(w => w.name === draft.selectedWeapon);
-                            const isFinesse = weapon?.properties?.includes('Finesse');
-                            const attackMod = isFinesse ? Math.max(strMod, dexMod) : strMod;
+                        </div>
+                        
+                        {/* Proficiency & Hit Dice */}
+                        <div className="grid grid-cols-2 gap-2 mt-2">
+                          <div className="bg-[#252540]/50 rounded-lg p-2 flex items-center gap-2">
+                            <div className="text-lg font-bold text-amber-400">+{profBonus}</div>
+                            <div className="text-xs text-amber-500">Proficiency</div>
+                          </div>
+                          <div className="bg-[#252540]/50 rounded-lg p-2 flex items-center gap-2">
+                            <div className="text-lg font-bold text-amber-400">1{draft.dndClass?.hit_dice || 'd8'}</div>
+                            <div className="text-xs text-amber-500">Hit Dice</div>
+                          </div>
+                        </div>
+                      </CardContent>
+                    </Card>
+                    
+                    {/* Saving Throws */}
+                    <Card className="bg-[#1a1a2e]/90 border-amber-900/30">
+                      <CardContent className="p-4">
+                        <h3 className="text-sm font-bold text-amber-400 uppercase tracking-wide mb-3 flex items-center gap-2">
+                          <Shield className="w-4 h-4" />
+                          Saving Throws
+                        </h3>
+                        <div className="space-y-1">
+                          {[
+                            { name: 'Strength', mod: strMod },
+                            { name: 'Dexterity', mod: dexMod },
+                            { name: 'Constitution', mod: conMod },
+                            { name: 'Intelligence', mod: intMod },
+                            { name: 'Wisdom', mod: wisMod },
+                            { name: 'Charisma', mod: chaMod },
+                          ].map((save) => {
+                            const isProficient = savingThrows.toLowerCase().includes(save.name.toLowerCase().slice(0, 3));
+                            const total = save.mod + (isProficient ? profBonus : 0);
                             return (
-                              <div className="grid grid-cols-3 gap-1 text-xs bg-amber-50/80 p-2 rounded">
-                                <div className="font-bold text-amber-900">{draft.selectedWeapon}</div>
-                                <div className="text-center font-bold text-green-700">+{attackMod + profBonus}</div>
-                                <div className="text-right text-amber-700">{weapon?.damage}</div>
+                              <div key={save.name} className={`flex items-center gap-2 text-sm p-1.5 rounded ${isProficient ? 'bg-green-500/10' : ''}`}>
+                                <div className={`w-3 h-3 rounded-full border-2 ${isProficient ? 'bg-amber-500 border-amber-400' : 'border-amber-700'}`}></div>
+                                <span className={`w-8 font-bold ${total >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                                  {total >= 0 ? `+${total}` : total}
+                                </span>
+                                <span className={`${isProficient ? 'text-amber-200' : 'text-amber-400/70'}`}>{save.name}</span>
                               </div>
                             );
-                          })()}
-                          {!draft.selectedWeapon && <div className="text-xs text-amber-600 italic text-center">No weapon selected</div>}
-                        </CardContent>
-                      </Card>
-                    </div>
+                          })}
+                        </div>
+                      </CardContent>
+                    </Card>
+                  </div>
+                </ScrollArea>
+              </div>
+              
+              {/* Main Content Area */}
+              <div className="flex-1 min-w-0">
+                <ScrollArea className="h-[calc(100vh-200px)]">
+                  <div className="space-y-4 pr-2">
+                    {/* Skills Section */}
+                    <Card className="bg-[#1a1a2e]/90 border-amber-900/30">
+                      <CardContent className="p-4">
+                        <h3 className="text-sm font-bold text-amber-400 uppercase tracking-wide mb-3 flex items-center gap-2 border-b border-amber-900/30 pb-2">
+                          <Star className="w-4 h-4" />
+                          Skills
+                        </h3>
+                        <div className="grid grid-cols-2 gap-x-4 gap-y-1">
+                          {SKILLS.map((skill) => {
+                            const isProficient = allSkillsText.includes(skill.name.toLowerCase());
+                            const total = skill.mod + (isProficient ? profBonus : 0);
+                            return (
+                              <div key={skill.name} className={`flex items-center gap-2 text-sm p-1 rounded ${isProficient ? 'bg-green-500/10' : ''}`}>
+                                <div className={`w-2.5 h-2.5 rounded-full border-2 ${isProficient ? 'bg-amber-500 border-amber-400' : 'border-amber-700'}`}></div>
+                                <span className={`w-6 font-bold ${total >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                                  {total >= 0 ? `+${total}` : total}
+                                </span>
+                                <span className={`flex-1 ${isProficient ? 'text-amber-200' : 'text-amber-400/70'}`}>{skill.name}</span>
+                                <span className="text-amber-600 text-xs">({skill.ability})</span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                        <div className="mt-3 pt-3 border-t border-amber-900/30 flex items-center justify-between">
+                          <span className="text-amber-400 text-sm font-bold">Passive Wisdom (Perception)</span>
+                          <span className="text-xl font-display text-amber-300">{passivePerception}</span>
+                        </div>
+                      </CardContent>
+                    </Card>
                     
-                    {/* Column 4: Personality & Features */}
-                    <div className="col-span-3 space-y-3">
-                      {/* Personality Traits (placeholders for player to fill) */}
-                      <Card className="parchment">
-                        <CardContent className="p-3 space-y-2">
-                          <div>
-                            <div className="text-xs text-amber-600 uppercase font-bold border-b border-amber-200 pb-1 mb-1">Personality Traits</div>
-                            <div className="h-10 border border-dashed border-amber-300 rounded p-1 text-xs text-amber-500 italic">
-                              Choose from {draft.background?.name || 'background'} options...
+                    {/* Proficiencies Section */}
+                    <Card className="bg-[#1a1a2e]/90 border-amber-900/30">
+                      <CardContent className="p-4">
+                        <h3 className="text-sm font-bold text-amber-400 uppercase tracking-wide mb-3 border-b border-amber-900/30 pb-2">
+                          Proficiencies
+                        </h3>
+                        <div className="grid grid-cols-2 gap-4">
+                          {draft.dndClass?.prof_armor && (
+                            <div className="space-y-1">
+                              <div className="flex items-center gap-2 text-amber-400">
+                                <Shield className="w-4 h-4" />
+                                <span className="font-bold text-sm">Armor</span>
+                              </div>
+                              <p className="text-amber-300/80 text-sm pl-6">{draft.dndClass.prof_armor}</p>
                             </div>
-                          </div>
-                          <div>
-                            <div className="text-xs text-amber-600 uppercase font-bold border-b border-amber-200 pb-1 mb-1">Ideals</div>
-                            <div className="h-8 border border-dashed border-amber-300 rounded p-1 text-xs text-amber-500 italic">
-                              Choose from {draft.background?.name || 'background'} options...
+                          )}
+                          {draft.dndClass?.prof_weapons && (
+                            <div className="space-y-1">
+                              <div className="flex items-center gap-2 text-amber-400">
+                                <Sword className="w-4 h-4" />
+                                <span className="font-bold text-sm">Weapons</span>
+                              </div>
+                              <p className="text-amber-300/80 text-sm pl-6">{draft.dndClass.prof_weapons}</p>
                             </div>
-                          </div>
-                          <div>
-                            <div className="text-xs text-amber-600 uppercase font-bold border-b border-amber-200 pb-1 mb-1">Bonds</div>
-                            <div className="h-8 border border-dashed border-amber-300 rounded p-1 text-xs text-amber-500 italic">
-                              Choose from {draft.background?.name || 'background'} options...
+                          )}
+                          {(draft.dndClass?.prof_tools || draft.background?.tool_proficiencies) && (
+                            <div className="space-y-1">
+                              <div className="flex items-center gap-2 text-amber-400">
+                                <Wand2 className="w-4 h-4" />
+                                <span className="font-bold text-sm">Tools</span>
+                              </div>
+                              <p className="text-amber-300/80 text-sm pl-6">
+                                {[draft.dndClass?.prof_tools, draft.background?.tool_proficiencies].filter(Boolean).join(', ') || 'None'}
+                              </p>
                             </div>
-                          </div>
-                          <div>
-                            <div className="text-xs text-amber-600 uppercase font-bold border-b border-amber-200 pb-1 mb-1">Flaws</div>
-                            <div className="h-8 border border-dashed border-amber-300 rounded p-1 text-xs text-amber-500 italic">
-                              Choose from {draft.background?.name || 'background'} options...
+                          )}
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2 text-amber-400">
+                              <MessageSquare className="w-4 h-4" />
+                              <span className="font-bold text-sm">Languages</span>
                             </div>
+                            <p className="text-amber-300/80 text-sm pl-6">{allLangs.length > 0 ? allLangs.join(', ') : 'Common'}</p>
                           </div>
-                        </CardContent>
-                      </Card>
-                      
-                      {/* Features & Traits */}
-                      <Card className="parchment">
-                        <CardContent className="p-3">
-                          <div className="text-xs font-bold text-amber-800 uppercase mb-2 text-center border-b border-amber-200 pb-1">Features & Traits</div>
-                          <div className="space-y-2 text-xs max-h-48 overflow-y-auto">
-                            {/* Racial Traits */}
-                            {draft.race && (
-                              <div>
-                                <div className="font-bold text-purple-700">{draft.race.name} Traits</div>
-                                <div className="text-amber-700">
-                                  <span className="font-medium">Size:</span> {draft.race.size_raw || draft.race.size} | 
-                                  <span className="font-medium"> Speed:</span> {speed}ft
-                                  {draft.race.vision && <> | <span className="font-medium">Vision:</span> {draft.race.vision.split('.')[0]}</>}
-                                </div>
+                        </div>
+                      </CardContent>
+                    </Card>
+                    
+                    {/* Features & Traits */}
+                    <Card className="bg-[#1a1a2e]/90 border-amber-900/30">
+                      <CardContent className="p-4">
+                        <h3 className="text-sm font-bold text-amber-400 uppercase tracking-wide mb-3 border-b border-amber-900/30 pb-2">
+                          Features & Traits
+                        </h3>
+                        <div className="space-y-4">
+                          {/* Racial Traits */}
+                          {draft.race && (
+                            <div className="bg-[#252540]/50 rounded-lg p-3 border border-purple-500/20">
+                              <div className="flex items-center gap-2 text-purple-400 mb-2">
+                                <Users className="w-4 h-4" />
+                                <span className="font-bold">{draft.race.name} Racial Traits</span>
+                              </div>
+                              <div className="space-y-1 text-sm text-amber-300/80">
+                                <p><span className="text-amber-400 font-medium">Size:</span> {draft.race.size_raw || draft.race.size}</p>
+                                <p><span className="text-amber-400 font-medium">Speed:</span> {speed} ft.</p>
+                                {draft.race.vision && (
+                                  <p><span className="text-amber-400 font-medium">Vision:</span> {draft.race.vision.split('.')[0]}</p>
+                                )}
                                 {draft.race.asi_desc && (
-                                  <div className="text-green-700 font-medium">{cleanMarkdown(draft.race.asi_desc)}</div>
+                                  <p><span className="text-green-400 font-medium">Ability Scores:</span> {cleanMarkdown(draft.race.asi_desc)}</p>
                                 )}
                                 {draft.race.traits && (
-                                  <div className="text-amber-600 mt-1">{cleanMarkdown(draft.race.traits).slice(0, 200)}...</div>
+                                  <p className="text-amber-400/70 text-xs mt-2">{cleanMarkdown(draft.race.traits).slice(0, 300)}...</p>
                                 )}
                               </div>
-                            )}
-                            
-                            {/* Class Features */}
-                            {draft.dndClass && (
-                              <div className="border-t border-amber-200 pt-2">
-                                <div className="font-bold text-blue-700">{draft.dndClass.name} Features (Level 1)</div>
-                                <div className="text-amber-700">
-                                  <span className="font-medium">Hit Die:</span> {draft.dndClass.hit_dice} | 
-                                  <span className="font-medium"> Saves:</span> {draft.dndClass.prof_saving_throws}
-                                </div>
+                            </div>
+                          )}
+                          
+                          {/* Class Features */}
+                          {draft.dndClass && (
+                            <div className="bg-[#252540]/50 rounded-lg p-3 border border-blue-500/20">
+                              <div className="flex items-center gap-2 text-blue-400 mb-2">
+                                <BookOpen className="w-4 h-4" />
+                                <span className="font-bold">{draft.dndClass.name} Class Features</span>
+                                <Badge className="ml-auto bg-blue-500/20 text-blue-300 text-xs">Level 1</Badge>
                               </div>
-                            )}
-                            
-                            {/* Subclass Features */}
-                            {draft.selectedSubclass && (
-                              <div className="border-t border-amber-200 pt-2">
-                                <div className="font-bold text-purple-700">{draft.selectedSubclass.name}</div>
+                              <div className="space-y-1 text-sm text-amber-300/80">
+                                <p><span className="text-amber-400 font-medium">Hit Dice:</span> 1{draft.dndClass.hit_dice}</p>
+                                <p><span className="text-amber-400 font-medium">Saving Throws:</span> {draft.dndClass.prof_saving_throws}</p>
+                                {draft.dndClass.desc && (
+                                  <p className="text-amber-400/70 text-xs mt-2">{cleanMarkdown(draft.dndClass.desc).slice(0, 300)}...</p>
+                                )}
+                              </div>
+                            </div>
+                          )}
+                          
+                          {/* Subclass Features */}
+                          {draft.selectedSubclass && (
+                            <div className="bg-[#252540]/50 rounded-lg p-3 border border-purple-500/20">
+                              <div className="flex items-center gap-2 text-purple-400 mb-2">
+                                <Sparkles className="w-4 h-4" />
+                                <span className="font-bold">{draft.selectedSubclass.name}</span>
                                 {draft.subclassChoice && (
-                                  <div className="text-purple-600 font-medium">Choice: {draft.subclassChoice}</div>
+                                  <Badge className="bg-purple-500/20 text-purple-300 text-xs">{draft.subclassChoice}</Badge>
                                 )}
-                                <div className="text-amber-600">{cleanMarkdown(draft.selectedSubclass.desc).slice(0, 150)}...</div>
                               </div>
-                            )}
-                            
-                            {/* Background Feature */}
-                            {draft.background?.feature && (
-                              <div className="border-t border-amber-200 pt-2">
-                                <div className="font-bold text-amber-700">{draft.background.feature}</div>
-                                <div className="text-amber-600">{cleanMarkdown(draft.background.feature_desc || '').slice(0, 100)}...</div>
-                              </div>
-                            )}
-                          </div>
-                        </CardContent>
-                      </Card>
-                    </div>
-                  </div>
-                  
-                  {/* Row 3: Proficiencies, Languages, Equipment */}
-                  <div className="grid grid-cols-12 gap-3">
-                    {/* Proficiencies & Languages */}
-                    <div className="col-span-4">
-                      <Card className="parchment h-full">
-                        <CardContent className="p-3">
-                          <div className="text-xs font-bold text-amber-800 uppercase mb-2 text-center border-b border-amber-200 pb-1">Other Proficiencies & Languages</div>
-                          <div className="space-y-2 text-xs">
-                            <div>
-                              <span className="font-bold text-amber-700">Languages: </span>
-                              <span className="text-amber-600">{allLangs.length > 0 ? allLangs.join(', ') : 'Common'}</span>
+                              <p className="text-amber-300/80 text-sm">{cleanMarkdown(draft.selectedSubclass.desc).slice(0, 250)}...</p>
                             </div>
-                            {draft.dndClass?.prof_armor && (
-                              <div>
-                                <span className="font-bold text-amber-700">Armor: </span>
-                                <span className="text-amber-600">{draft.dndClass.prof_armor}</span>
+                          )}
+                          
+                          {/* Background Feature */}
+                          {draft.background && (
+                            <div className="bg-[#252540]/50 rounded-lg p-3 border border-amber-500/20">
+                              <div className="flex items-center gap-2 text-amber-400 mb-2">
+                                <ScrollText className="w-4 h-4" />
+                                <span className="font-bold">{draft.background.name} Background</span>
                               </div>
-                            )}
-                            {draft.dndClass?.prof_weapons && (
-                              <div>
-                                <span className="font-bold text-amber-700">Weapons: </span>
-                                <span className="text-amber-600">{draft.dndClass.prof_weapons}</span>
-                              </div>
-                            )}
-                            {(draft.dndClass?.prof_tools || draft.background?.tool_proficiencies) && (
-                              <div>
-                                <span className="font-bold text-amber-700">Tools: </span>
-                                <span className="text-amber-600">{[draft.dndClass?.prof_tools, draft.background?.tool_proficiencies].filter(Boolean).join(', ')}</span>
-                              </div>
-                            )}
-                          </div>
-                        </CardContent>
-                      </Card>
-                    </div>
+                              {draft.background.feature && (
+                                <div className="space-y-1 text-sm text-amber-300/80">
+                                  <p><span className="text-amber-400 font-medium">Feature:</span> {draft.background.feature}</p>
+                                  {draft.background.feature_desc && (
+                                    <p className="text-amber-400/70 text-xs">{cleanMarkdown(draft.background.feature_desc).slice(0, 200)}...</p>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </CardContent>
+                    </Card>
                     
-                    {/* Equipment */}
-                    <div className="col-span-8">
-                      <Card className="parchment h-full">
-                        <CardContent className="p-3">
-                          <div className="text-xs font-bold text-amber-800 uppercase mb-2 text-center border-b border-amber-200 pb-1">Equipment</div>
-                          <div className="grid grid-cols-3 gap-3 text-xs">
-                            <div>
-                              <div className="font-bold text-amber-700 mb-1">Weapons</div>
-                              {draft.selectedWeapon ? (
-                                <div className="bg-amber-50/80 p-2 rounded">
-                                  <div className="font-medium text-amber-900">{draft.selectedWeapon}</div>
-                                  {(() => {
-                                    const weapon = [...SIMPLE_WEAPONS, ...MARTIAL_WEAPONS].find(w => w.name === draft.selectedWeapon);
-                                    return weapon && <div className="text-amber-600">{weapon.damage}</div>;
-                                  })()}
-                                </div>
-                              ) : <span className="text-amber-500 italic">None</span>}
+                    {/* Equipment Section */}
+                    <Card className="bg-[#1a1a2e]/90 border-amber-900/30">
+                      <CardContent className="p-4">
+                        <h3 className="text-sm font-bold text-amber-400 uppercase tracking-wide mb-3 border-b border-amber-900/30 pb-2">
+                          Equipment
+                        </h3>
+                        <div className="grid grid-cols-3 gap-4">
+                          {/* Weapons */}
+                          <div className="space-y-2">
+                            <div className="flex items-center gap-2 text-amber-400 text-sm font-bold">
+                              <Sword className="w-4 h-4" />
+                              Weapons
                             </div>
-                            <div>
-                              <div className="font-bold text-amber-700 mb-1">Armor</div>
-                              {draft.selectedArmor ? (
-                                <div className="bg-amber-50/80 p-2 rounded">
-                                  <div className="font-medium text-amber-900">{draft.selectedArmor}</div>
-                                  {draft.hasShield && <div className="text-amber-600">+ Shield</div>}
-                                </div>
-                              ) : <span className="text-amber-500 italic">None</span>}
+                            {draft.selectedWeapon ? (
+                              <div className="bg-[#252540]/50 rounded-lg p-2 border border-amber-900/20">
+                                <div className="font-medium text-amber-200">{draft.selectedWeapon}</div>
+                                {(() => {
+                                  const weapon = [...SIMPLE_WEAPONS, ...MARTIAL_WEAPONS].find(w => w.name === draft.selectedWeapon);
+                                  const isFinesse = weapon?.properties?.includes('Finesse');
+                                  const attackMod = isFinesse ? Math.max(strMod, dexMod) : strMod;
+                                  return weapon && (
+                                    <div className="text-xs text-amber-400/70 mt-1">
+                                      <span className="text-green-400">+{attackMod + profBonus}</span> to hit | {weapon.damage}
+                                    </div>
+                                  );
+                                })()}
+                              </div>
+                            ) : <span className="text-amber-500/50 text-sm italic">None selected</span>}
+                          </div>
+                          
+                          {/* Armor */}
+                          <div className="space-y-2">
+                            <div className="flex items-center gap-2 text-amber-400 text-sm font-bold">
+                              <Shield className="w-4 h-4" />
+                              Armor
                             </div>
-                            <div>
-                              <div className="font-bold text-amber-700 mb-1">Gear & Other</div>
-                              <div className="space-y-1">
-                                {draft.selectedGear && <div className="bg-amber-50/80 p-1 rounded text-amber-900">{draft.selectedGear}</div>}
-                                {draft.background?.equipment && (
-                                  <div className="text-amber-600">{cleanMarkdown(draft.background.equipment).slice(0, 80)}...</div>
-                                )}
+                            {draft.selectedArmor ? (
+                              <div className="bg-[#252540]/50 rounded-lg p-2 border border-amber-900/20">
+                                <div className="font-medium text-amber-200">{draft.selectedArmor}</div>
+                                {draft.hasShield && <div className="text-xs text-amber-400/70">+ Shield (+2 AC)</div>}
+                              </div>
+                            ) : <span className="text-amber-500/50 text-sm italic">None selected</span>}
+                          </div>
+                          
+                          {/* Gear */}
+                          <div className="space-y-2">
+                            <div className="flex items-center gap-2 text-amber-400 text-sm font-bold">
+                              <Package className="w-4 h-4" />
+                              Gear
+                            </div>
+                            {draft.selectedGear ? (
+                              <div className="bg-[#252540]/50 rounded-lg p-2 border border-amber-900/20">
+                                <div className="font-medium text-amber-200">{draft.selectedGear}</div>
+                              </div>
+                            ) : <span className="text-amber-500/50 text-sm italic">None selected</span>}
+                          </div>
+                        </div>
+                        
+                        {/* Background Equipment */}
+                        {draft.background?.equipment && (
+                          <div className="mt-4 pt-3 border-t border-amber-900/30">
+                            <div className="text-sm text-amber-400 font-bold mb-2">Background Equipment</div>
+                            <p className="text-amber-300/70 text-sm">{cleanMarkdown(draft.background.equipment).slice(0, 200)}...</p>
+                          </div>
+                        )}
+                        
+                        {/* Money */}
+                        <div className="mt-4 pt-3 border-t border-amber-900/30">
+                          <div className="text-sm text-amber-400 font-bold mb-2">Money</div>
+                          <div className="grid grid-cols-5 gap-2 text-center">
+                            {[
+                              { name: 'CP', value: 0 },
+                              { name: 'SP', value: 0 },
+                              { name: 'EP', value: 0 },
+                              { name: 'GP', value: 15 },
+                              { name: 'PP', value: 0 },
+                            ].map((coin) => (
+                              <div key={coin.name} className="bg-[#252540]/50 rounded-lg p-2 border border-amber-900/20">
+                                <div className="text-lg font-bold text-amber-300">{coin.value}</div>
+                                <div className="text-xs text-amber-600">{coin.name}</div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </CardContent>
+                    </Card>
+                    
+                    {/* Attacks & Spellcasting */}
+                    <Card className="bg-[#1a1a2e]/90 border-amber-900/30">
+                      <CardContent className="p-4">
+                        <h3 className="text-sm font-bold text-amber-400 uppercase tracking-wide mb-3 border-b border-amber-900/30 pb-2">
+                          Attacks & Spellcasting
+                        </h3>
+                        <div className="grid grid-cols-4 gap-2 text-xs font-bold text-amber-500 uppercase mb-2">
+                          <div>Name</div>
+                          <div className="text-center">Atk Bonus</div>
+                          <div>Damage/Type</div>
+                          <div>Properties</div>
+                        </div>
+                        {draft.selectedWeapon ? (() => {
+                          const weapon = [...SIMPLE_WEAPONS, ...MARTIAL_WEAPONS].find(w => w.name === draft.selectedWeapon);
+                          const isFinesse = weapon?.properties?.includes('Finesse');
+                          const attackMod = isFinesse ? Math.max(strMod, dexMod) : strMod;
+                          return (
+                            <div className="grid grid-cols-4 gap-2 text-sm bg-[#252540]/50 p-2 rounded border border-amber-900/20">
+                              <div className="text-amber-200 font-medium">{draft.selectedWeapon}</div>
+                              <div className="text-center text-green-400 font-bold">+{attackMod + profBonus}</div>
+                              <div className="text-amber-300">{weapon?.damage}</div>
+                              <div className="text-amber-500/70 text-xs">{weapon?.properties || '—'}</div>
+                            </div>
+                          );
+                        })() : (
+                          <div className="text-amber-500/50 text-sm italic text-center py-4">No attacks configured</div>
+                        )}
+                      </CardContent>
+                    </Card>
+                    
+                    {/* Personality */}
+                    <Card className="bg-[#1a1a2e]/90 border-amber-900/30">
+                      <CardContent className="p-4">
+                        <h3 className="text-sm font-bold text-amber-400 uppercase tracking-wide mb-3 border-b border-amber-900/30 pb-2">
+                          Personality
+                        </h3>
+                        <div className="grid grid-cols-2 gap-4">
+                          {[
+                            { name: 'Personality Traits', placeholder: 'Choose from background options...' },
+                            { name: 'Ideals', placeholder: 'Choose from background options...' },
+                            { name: 'Bonds', placeholder: 'Choose from background options...' },
+                            { name: 'Flaws', placeholder: 'Choose from background options...' },
+                          ].map((field) => (
+                            <div key={field.name} className="space-y-1">
+                              <div className="text-xs text-amber-400 font-bold uppercase">{field.name}</div>
+                              <div className="bg-[#252540]/30 rounded-lg p-2 border border-dashed border-amber-900/30 min-h-[60px]">
+                                <span className="text-amber-500/50 text-sm italic">{field.placeholder}</span>
                               </div>
                             </div>
+                          ))}
+                        </div>
+                        {draft.background?.suggested_characteristics && (
+                          <div className="mt-4 pt-3 border-t border-amber-900/30">
+                            <div className="text-xs text-amber-500">
+                              See {draft.background.name} background for personality options
+                            </div>
                           </div>
-                        </CardContent>
-                      </Card>
-                    </div>
+                        )}
+                      </CardContent>
+                    </Card>
+                    
+                    {/* Death Saves */}
+                    <Card className="bg-[#1a1a2e]/90 border-amber-900/30">
+                      <CardContent className="p-4">
+                        <h3 className="text-sm font-bold text-amber-400 uppercase tracking-wide mb-3 border-b border-amber-900/30 pb-2">
+                          Death Saves
+                        </h3>
+                        <div className="flex justify-center gap-8">
+                          <div className="text-center">
+                            <div className="text-green-400 text-sm font-bold mb-2">Successes</div>
+                            <div className="flex gap-2">
+                              {[1,2,3].map(i => (
+                                <div key={i} className="w-6 h-6 rounded-full border-2 border-green-500/50 bg-[#252540]/50"></div>
+                              ))}
+                            </div>
+                          </div>
+                          <div className="text-center">
+                            <div className="text-red-400 text-sm font-bold mb-2">Failures</div>
+                            <div className="flex gap-2">
+                              {[1,2,3].map(i => (
+                                <div key={i} className="w-6 h-6 rounded-full border-2 border-red-500/50 bg-[#252540]/50"></div>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      </CardContent>
+                    </Card>
                   </div>
-                  
-                </div>
-              </ScrollArea>
+                </ScrollArea>
+              </div>
             </div>
             );
           })()}
