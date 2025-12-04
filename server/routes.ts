@@ -20,8 +20,21 @@ import {
   type DiceRoll,
   type CombatState,
   type CombatantTurnState,
-  type Character
+  type Character,
+  type EquipmentSlots,
+  type TreasureRoll,
+  XP_THRESHOLDS,
+  CR_XP
 } from "@shared/schema";
+import { 
+  calculateAC, 
+  getCharacterCombatStats,
+  getAbilityMod as getAbilityModShared,
+  getProficiencyBonus,
+  calculateAttackBonus,
+  calculateDamageBonus,
+  getWeaponDamage
+} from "@shared/combatStats";
 import { ZodError } from "zod";
 import OpenAI from "openai";
 import {
@@ -258,8 +271,107 @@ const MONSTER_TEMPLATES: Record<string, Omit<MonsterInstance, 'id' | 'position' 
   }
 };
 
+// Monster XP values by CR (from D&D 5e DMG)
+const MONSTER_CR_XP: Record<string, { cr: number, xp: number }> = {
+  goblin: { cr: 0.25, xp: 50 },
+  skeleton: { cr: 0.25, xp: 50 },
+  bandit: { cr: 0.125, xp: 25 },
+  cultist: { cr: 0.125, xp: 25 },
+  wolf: { cr: 0.25, xp: 50 },
+  zombie: { cr: 0.25, xp: 50 },
+  orc: { cr: 0.5, xp: 100 },
+  giant_spider: { cr: 1, xp: 200 }
+};
+
+// Get encounter multiplier based on number of monsters (DMG pg 82)
+function getEncounterMultiplier(monsterCount: number): number {
+  if (monsterCount === 1) return 1;
+  if (monsterCount === 2) return 1.5;
+  if (monsterCount <= 6) return 2;
+  if (monsterCount <= 10) return 2.5;
+  if (monsterCount <= 14) return 3;
+  return 4;
+}
+
+// Get XP threshold based on character level and difficulty
+function getXPThreshold(level: number, difficulty: 'easy' | 'medium' | 'hard' | 'deadly'): number {
+  const thresholds = XP_THRESHOLDS[level] || XP_THRESHOLDS[1];
+  return thresholds[difficulty];
+}
+
+// Build an encounter with proper D&D 5e encounter tuning
+function buildEncounter(
+  characterLevel: number, 
+  targetDifficulty: 'easy' | 'medium' | 'hard' | 'deadly' = 'medium'
+): string[] {
+  const xpBudget = getXPThreshold(characterLevel, targetDifficulty);
+  const availableMonsters = Object.entries(MONSTER_CR_XP)
+    .filter(([_, stats]) => stats.xp <= xpBudget * 0.6) // Single monster shouldn't exceed 60% of budget
+    .sort((a, b) => b[1].xp - a[1].xp); // Sort by XP descending
+  
+  if (availableMonsters.length === 0) {
+    return ['goblin']; // Fallback
+  }
+  
+  const selected: string[] = [];
+  let adjustedXP = 0;
+  let attempts = 0;
+  const maxAttempts = 20;
+  
+  while (adjustedXP < xpBudget * 0.8 && attempts < maxAttempts && selected.length < 6) {
+    // Weight selection toward appropriate CR monsters
+    const weights: number[] = availableMonsters.map(([id, stats]) => {
+      const potentialTotal = (selected.length + 1) * stats.xp * getEncounterMultiplier(selected.length + 1);
+      if (potentialTotal > xpBudget * 1.2) return 0.1; // Over budget
+      if (potentialTotal > xpBudget * 0.8) return 1.5; // Good fit
+      return 1;
+    });
+    
+    const totalWeight = weights.reduce((a, b) => a + b, 0);
+    let roll = Math.random() * totalWeight;
+    let selectedIdx = 0;
+    
+    for (let i = 0; i < weights.length; i++) {
+      roll -= weights[i];
+      if (roll <= 0) {
+        selectedIdx = i;
+        break;
+      }
+    }
+    
+    const [monsterId, stats] = availableMonsters[selectedIdx];
+    selected.push(monsterId);
+    
+    // Recalculate adjusted XP
+    const baseXP = selected.reduce((sum, id) => sum + MONSTER_CR_XP[id].xp, 0);
+    adjustedXP = baseXP * getEncounterMultiplier(selected.length);
+    attempts++;
+  }
+  
+  // Ensure at least one monster
+  if (selected.length === 0) {
+    selected.push(availableMonsters[0][0]);
+  }
+  
+  return selected;
+}
+
 // Get random monsters for an encounter based on character level
 function getRandomMonsters(characterLevel: number, count?: number): string[] {
+  // Use proper encounter building if no specific count requested
+  if (count === undefined) {
+    // Vary difficulty randomly with weighted distribution
+    const difficultyRoll = Math.random();
+    let difficulty: 'easy' | 'medium' | 'hard' | 'deadly';
+    if (difficultyRoll < 0.15) difficulty = 'easy';
+    else if (difficultyRoll < 0.65) difficulty = 'medium';
+    else if (difficultyRoll < 0.90) difficulty = 'hard';
+    else difficulty = 'deadly';
+    
+    return buildEncounter(characterLevel, difficulty);
+  }
+  
+  // Legacy behavior for specific count
   const monstersByLevel: Record<number, string[]> = {
     1: ['goblin', 'skeleton', 'bandit', 'cultist'],
     2: ['goblin', 'skeleton', 'orc', 'wolf', 'bandit'],
@@ -270,10 +382,9 @@ function getRandomMonsters(characterLevel: number, count?: number): string[] {
   
   const tier = Math.min(characterLevel, 5);
   const available = monstersByLevel[tier] || monstersByLevel[1];
-  const numMonsters = count ?? (Math.floor(Math.random() * 2) + 1 + Math.floor(characterLevel / 3));
   
   const selected: string[] = [];
-  for (let i = 0; i < numMonsters; i++) {
+  for (let i = 0; i < count; i++) {
     selected.push(available[Math.floor(Math.random() * available.length)]);
   }
   return selected;
@@ -418,6 +529,122 @@ function hexDistance(a: { q: number, r: number }, b: { q: number, r: number }): 
 
 // Convert hex distance to feet (5 ft per hex)
 const HEX_SIZE_FEET = 5;
+
+// D&D 5e Treasure Generation (DMG Tables)
+interface TreasureLoot {
+  coins: { gold: number; silver: number; copper: number };
+  items: { name: string; rarity: string; type: string }[];
+}
+
+// Magic items by rarity (simplified from DMG Magic Item Tables)
+const MAGIC_ITEMS = {
+  common: [
+    { name: 'Potion of Healing', type: 'Potion' },
+    { name: 'Spell Scroll (Cantrip)', type: 'Scroll' },
+    { name: 'Potion of Climbing', type: 'Potion' },
+    { name: 'Candle of the Deep', type: 'Wondrous' },
+    { name: 'Cloak of Billowing', type: 'Wondrous' },
+  ],
+  uncommon: [
+    { name: 'Potion of Greater Healing', type: 'Potion' },
+    { name: '+1 Weapon', type: 'Weapon' },
+    { name: 'Bag of Holding', type: 'Wondrous' },
+    { name: 'Boots of Elvenkind', type: 'Wondrous' },
+    { name: 'Cloak of Elvenkind', type: 'Wondrous' },
+    { name: 'Goggles of Night', type: 'Wondrous' },
+    { name: 'Ring of Protection', type: 'Ring' },
+    { name: 'Spell Scroll (1st Level)', type: 'Scroll' },
+    { name: 'Wand of Magic Missiles', type: 'Wand' },
+  ],
+  rare: [
+    { name: 'Potion of Superior Healing', type: 'Potion' },
+    { name: '+2 Weapon', type: 'Weapon' },
+    { name: '+1 Armor', type: 'Armor' },
+    { name: 'Amulet of Health', type: 'Wondrous' },
+    { name: 'Belt of Giant Strength (Hill)', type: 'Wondrous' },
+    { name: 'Flame Tongue', type: 'Weapon' },
+    { name: 'Ring of Spell Storing', type: 'Ring' },
+    { name: 'Staff of the Woodlands', type: 'Staff' },
+  ],
+  very_rare: [
+    { name: '+3 Weapon', type: 'Weapon' },
+    { name: '+2 Armor', type: 'Armor' },
+    { name: 'Cloak of Invisibility', type: 'Wondrous' },
+    { name: 'Ring of Regeneration', type: 'Ring' },
+    { name: 'Vorpal Sword', type: 'Weapon' },
+  ],
+};
+
+// Generate treasure based on CR (DMG-style individual treasure)
+function generateTreasure(monsters: { monsterId: string; cr?: number }[]): TreasureLoot {
+  const loot: TreasureLoot = {
+    coins: { gold: 0, silver: 0, copper: 0 },
+    items: []
+  };
+  
+  // Calculate total CR for treasure purposes
+  let totalCR = 0;
+  monsters.forEach(m => {
+    const crInfo = MONSTER_CR_XP[m.monsterId];
+    totalCR += crInfo?.cr || 0.25;
+  });
+  
+  // Generate coins based on CR range (DMG Individual Treasure Tables)
+  if (totalCR <= 4) {
+    // CR 0-4: mostly copper and silver, some gold
+    loot.coins.copper = rollDice(5, 6);
+    loot.coins.silver = rollDice(4, 6);
+    loot.coins.gold = rollDice(2, 6);
+  } else if (totalCR <= 10) {
+    // CR 5-10: more silver and gold
+    loot.coins.silver = rollDice(6, 6) * 2;
+    loot.coins.gold = rollDice(4, 6) * 2;
+  } else if (totalCR <= 16) {
+    // CR 11-16: gold and electrum (convert to gold)
+    loot.coins.gold = rollDice(4, 6) * 10;
+  } else {
+    // CR 17+: lots of gold and platinum (convert to gold)
+    loot.coins.gold = rollDice(4, 6) * 25;
+  }
+  
+  // Roll for magic items based on CR
+  const itemChance = Math.min(0.6, 0.1 + (totalCR * 0.05)); // Max 60% chance
+  if (Math.random() < itemChance) {
+    let rarity: keyof typeof MAGIC_ITEMS;
+    const roll = Math.random();
+    
+    if (totalCR >= 11 && roll < 0.15) {
+      rarity = 'very_rare';
+    } else if (totalCR >= 5 && roll < 0.35) {
+      rarity = 'rare';
+    } else if (totalCR >= 1 && roll < 0.60) {
+      rarity = 'uncommon';
+    } else {
+      rarity = 'common';
+    }
+    
+    const itemPool = MAGIC_ITEMS[rarity];
+    const item = itemPool[Math.floor(Math.random() * itemPool.length)];
+    loot.items.push({
+      name: item.name,
+      rarity: rarity.replace('_', ' '),
+      type: item.type
+    });
+  }
+  
+  // Additional item chance for harder encounters
+  if (totalCR >= 3 && Math.random() < 0.2) {
+    const commonItems = MAGIC_ITEMS.common;
+    const item = commonItems[Math.floor(Math.random() * commonItems.length)];
+    loot.items.push({
+      name: item.name,
+      rarity: 'common',
+      type: item.type
+    });
+  }
+  
+  return loot;
+}
 
 // Initialize combat state for all combatants
 function initializeCombatState(
@@ -606,10 +833,8 @@ async function executeMonsterTurn(
   const attackBonus = selectedAction.attackBonus || 0;
   const attackTotal = attackRoll + attackBonus;
   
-  // Calculate player AC from equipment or base
-  const baseAC = 10 + getAbilityMod(character.dex);
-  const equipment = character.equipment as any || {};
-  const playerAC = equipment.armorClass || baseAC;
+  // Calculate player AC using proper D&D 5e rules from equipment
+  const playerAC = calculateAC(character);
   
   const isCrit = attackRoll === 20;
   const isCritMiss = attackRoll === 1;
@@ -1643,6 +1868,9 @@ Make it appropriate for the character's level and class. Be creative and atmosph
         return sum + (baseXP[m.monsterId] || 50);
       }, 0);
 
+      // Generate treasure loot based on monsters
+      const treasureLoot = generateTreasure(monsters);
+
       // Update encounter with combat data
       await storage.updateSoloEncounter(encounterId, {
         status: 'active',
@@ -1653,7 +1881,8 @@ Make it appropriate for the character's level and class. Be creative and atmosph
         round: 1,
         combatState: combatState,
         playerPosition: { q: 2, r: Math.floor(combatMapHeight / 2) },
-        experienceReward: totalXP
+        experienceReward: totalXP,
+        loot: treasureLoot
       });
 
       // Log combat start

@@ -420,50 +420,6 @@ function ActionBar({
   );
 }
 
-function getClassAbilities(className: string, level: number) {
-  const baseAbilities = [
-    { id: 'attack', name: 'Attack', icon: '⚔️', type: 'attack', description: 'Basic melee attack' },
-    { id: 'move', name: 'Move', icon: '👟', type: 'movement', description: 'Move to a hex' },
-  ];
-
-  const classSpecificAbilities: Record<string, any[]> = {
-    fighter: [
-      { id: 'second-wind', name: 'Second Wind', icon: '💨', type: 'heal', description: 'Heal 1d10+level HP' },
-      { id: 'action-surge', name: 'Action Surge', icon: '⚡', type: 'buff', description: 'Take an extra action' },
-    ],
-    wizard: [
-      { id: 'firebolt', name: 'Fire Bolt', icon: '🔥', type: 'spell', description: 'Ranged fire attack' },
-      { id: 'magic-missile', name: 'Magic Missile', icon: '✨', type: 'spell', description: 'Auto-hit force damage' },
-    ],
-    cleric: [
-      { id: 'sacred-flame', name: 'Sacred Flame', icon: '☀️', type: 'spell', description: 'Radiant damage cantrip' },
-      { id: 'cure-wounds', name: 'Cure Wounds', icon: '💚', type: 'heal', description: 'Heal 1d8+WIS' },
-    ],
-    rogue: [
-      { id: 'sneak-attack', name: 'Sneak Attack', icon: '🗡️', type: 'attack', description: 'Extra damage if advantage' },
-      { id: 'cunning-action', name: 'Cunning Action', icon: '💨', type: 'movement', description: 'Dash/Disengage/Hide as bonus' },
-    ],
-    barbarian: [
-      { id: 'rage', name: 'Rage', icon: '😤', type: 'buff', description: 'Bonus damage, resistance' },
-      { id: 'reckless-attack', name: 'Reckless', icon: '⚔️', type: 'attack', description: 'Advantage on attacks' },
-    ],
-    paladin: [
-      { id: 'smite', name: 'Divine Smite', icon: '⚡', type: 'attack', description: 'Extra radiant damage' },
-      { id: 'lay-on-hands', name: 'Lay on Hands', icon: '🙏', type: 'heal', description: 'Heal from pool' },
-    ],
-    default: [
-      { id: 'special', name: 'Special', icon: '✨', type: 'spell', description: 'Class special ability' },
-      { id: 'defend', name: 'Defend', icon: '🛡️', type: 'buff', description: 'Increase AC until next turn' },
-    ]
-  };
-
-  return [
-    ...baseAbilities,
-    ...(classSpecificAbilities[className] || classSpecificAbilities.default),
-    { id: 'rest', name: 'Rest', icon: '💤', type: 'heal', description: 'Short rest to recover' },
-  ];
-}
-
 function CharacterPanel({ character, session }: { character: Character; session: SoloSession }) {
   const currentHp = session.currentHp ?? 0;
   const maxHp = session.maxHp ?? 1;
@@ -1196,122 +1152,643 @@ function MonsterInfoPanel({ monster }: { monster: MonsterInstance | null }) {
   );
 }
 
+interface CharacterAction {
+  id: string;
+  name: string;
+  type: 'action' | 'bonus_action' | 'reaction' | 'movement';
+  icon: React.ReactNode;
+  color: string;
+  usesAction?: boolean;
+  usesBonusAction?: boolean;
+  description: string;
+  available: boolean;
+  onClick: () => void;
+}
+
 function CombatActionBar({
   selectedMonster,
   turnState,
+  character,
   onAttack,
+  onCastSpell,
+  onUseAbility,
+  onDash,
+  onDodge,
+  onDisengage,
   onEndTurn,
   onFlee,
   isPending
 }: {
   selectedMonster: MonsterInstance | null;
   turnState: CombatantTurnState | null;
+  character: Character;
   onAttack: (isRanged: boolean) => void;
+  onCastSpell: (spellName: string) => void;
+  onUseAbility: (abilityName: string) => void;
+  onDash: () => void;
+  onDodge: () => void;
+  onDisengage: () => void;
   onEndTurn: () => void;
   onFlee: () => void;
   isPending: boolean;
 }) {
-  const canAttack = turnState && !turnState.actionUsed && selectedMonster;
+  const [showSpells, setShowSpells] = useState(false);
+  const [showAbilities, setShowAbilities] = useState(false);
+  
+  const canAct = turnState && !turnState.actionUsed;
+  const canBonusAction = turnState && !turnState.bonusActionUsed;
+  const canAttack = canAct && selectedMonster;
+  
+  const classLower = character.class?.toLowerCase() || '';
+  const spells = (character.spells as any) || {};
+  const features = (character.features as any[]) || [];
+  
+  const isCaster = ['wizard', 'sorcerer', 'cleric', 'druid', 'bard', 'warlock', 'paladin', 'ranger'].includes(classLower);
+  const cantrips = spells.cantrips || [];
+  const preparedSpells = spells.prepared || [];
+  const spellSlots = spells.slots || {};
+  
+  const classAbilities = getCombatClassAbilities(classLower, character.level);
   
   return (
-    <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40">
-      <div className="flex items-center gap-3 p-3 bg-gradient-to-b from-gray-800 to-gray-900 rounded-xl border-2 border-red-600/50 shadow-2xl">
-        <button
-          onClick={() => onAttack(false)}
-          disabled={isPending || !canAttack}
-          className={`
-            w-14 h-14 rounded-lg border-2 flex flex-col items-center justify-center
-            transition-all duration-200 hover:scale-110 hover:brightness-125
-            bg-red-900/80 border-red-500
-            ${(!canAttack || isPending) ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
-          `}
-          title="Melee Attack"
-          data-testid="combat-action-melee"
-        >
-          <Swords className="w-5 h-5 text-red-300" />
-          <span className="text-[10px] text-white/80 mt-0.5">Melee</span>
-        </button>
-        
-        <button
-          onClick={() => onAttack(true)}
-          disabled={isPending || !canAttack}
-          className={`
-            w-14 h-14 rounded-lg border-2 flex flex-col items-center justify-center
-            transition-all duration-200 hover:scale-110 hover:brightness-125
-            bg-orange-900/80 border-orange-500
-            ${(!canAttack || isPending) ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
-          `}
-          title="Ranged Attack"
-          data-testid="combat-action-ranged"
-        >
-          <CrosshairIcon className="w-5 h-5 text-orange-300" />
-          <span className="text-[10px] text-white/80 mt-0.5">Ranged</span>
-        </button>
-        
-        <div className="w-px h-12 bg-gray-600 mx-1" />
-        
-        <button
-          onClick={onFlee}
-          disabled={isPending || (turnState?.actionUsed ?? false)}
-          className={`
-            w-14 h-14 rounded-lg border-2 flex flex-col items-center justify-center
-            transition-all duration-200 hover:scale-110 hover:brightness-125
-            bg-yellow-900/80 border-yellow-500
-            ${(isPending || turnState?.actionUsed) ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
-          `}
-          title="Attempt to Flee"
-          data-testid="combat-action-flee"
-        >
-          <Flag className="w-5 h-5 text-yellow-300" />
-          <span className="text-[10px] text-white/80 mt-0.5">Flee</span>
-        </button>
-        
-        <div className="w-px h-12 bg-gray-600 mx-1" />
-        
-        <button
-          onClick={onEndTurn}
-          disabled={isPending}
-          className={`
-            w-16 h-14 rounded-lg border-2 flex flex-col items-center justify-center
-            transition-all duration-200 hover:scale-110 hover:brightness-125
-            bg-green-900/80 border-green-500
-            ${isPending ? 'opacity-50 cursor-not-allowed animate-pulse' : 'cursor-pointer'}
-          `}
-          title="End Your Turn"
-          data-testid="combat-action-end-turn"
-        >
-          <RotateCcw className={`w-5 h-5 text-green-300 ${isPending ? 'animate-spin' : ''}`} />
-          <span className="text-[10px] text-white/80 mt-0.5">End Turn</span>
-        </button>
+    <>
+      <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40">
+        <div className="flex flex-col items-center gap-2">
+          <div className="flex items-center gap-2 px-3 py-1.5 bg-gray-900/90 rounded-lg border border-gray-700 text-xs">
+            <span className={`px-2 py-0.5 rounded ${canAct ? 'bg-green-600' : 'bg-gray-600'}`}>Action</span>
+            <span className={`px-2 py-0.5 rounded ${canBonusAction ? 'bg-blue-600' : 'bg-gray-600'}`}>Bonus</span>
+            <span className={`px-2 py-0.5 rounded ${!turnState?.reactionUsed ? 'bg-purple-600' : 'bg-gray-600'}`}>Reaction</span>
+            <span className="px-2 py-0.5 rounded bg-amber-700">{turnState?.movementRemaining || 0} ft</span>
+          </div>
+          
+          <div className="flex items-center gap-2 p-3 bg-gradient-to-b from-gray-800 to-gray-900 rounded-xl border-2 border-red-600/50 shadow-2xl">
+            <button
+              onClick={() => onAttack(false)}
+              disabled={isPending || !canAttack}
+              className={`
+                w-14 h-14 rounded-lg border-2 flex flex-col items-center justify-center
+                transition-all duration-200 hover:scale-110 hover:brightness-125
+                bg-red-900/80 border-red-500
+                ${(!canAttack || isPending) ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
+              `}
+              title="Melee Attack"
+              data-testid="combat-action-melee"
+            >
+              <Swords className="w-5 h-5 text-red-300" />
+              <span className="text-[10px] text-white/80 mt-0.5">Melee</span>
+            </button>
+            
+            <button
+              onClick={() => onAttack(true)}
+              disabled={isPending || !canAttack}
+              className={`
+                w-14 h-14 rounded-lg border-2 flex flex-col items-center justify-center
+                transition-all duration-200 hover:scale-110 hover:brightness-125
+                bg-orange-900/80 border-orange-500
+                ${(!canAttack || isPending) ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
+              `}
+              title="Ranged Attack"
+              data-testid="combat-action-ranged"
+            >
+              <CrosshairIcon className="w-5 h-5 text-orange-300" />
+              <span className="text-[10px] text-white/80 mt-0.5">Ranged</span>
+            </button>
+            
+            <div className="w-px h-12 bg-gray-600 mx-1" />
+            
+            {isCaster && (
+              <button
+                onClick={() => setShowSpells(!showSpells)}
+                disabled={isPending}
+                className={`
+                  w-14 h-14 rounded-lg border-2 flex flex-col items-center justify-center
+                  transition-all duration-200 hover:scale-110 hover:brightness-125
+                  bg-purple-900/80 border-purple-500
+                  ${showSpells ? 'ring-2 ring-purple-400' : ''}
+                  ${isPending ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
+                `}
+                title="Cast Spell"
+                data-testid="combat-action-spells"
+              >
+                <Sparkles className="w-5 h-5 text-purple-300" />
+                <span className="text-[10px] text-white/80 mt-0.5">Spells</span>
+              </button>
+            )}
+            
+            {classAbilities.length > 0 && (
+              <button
+                onClick={() => setShowAbilities(!showAbilities)}
+                disabled={isPending}
+                className={`
+                  w-14 h-14 rounded-lg border-2 flex flex-col items-center justify-center
+                  transition-all duration-200 hover:scale-110 hover:brightness-125
+                  bg-cyan-900/80 border-cyan-500
+                  ${showAbilities ? 'ring-2 ring-cyan-400' : ''}
+                  ${isPending ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
+                `}
+                title="Class Abilities"
+                data-testid="combat-action-abilities"
+              >
+                <Zap className="w-5 h-5 text-cyan-300" />
+                <span className="text-[10px] text-white/80 mt-0.5">Abilities</span>
+              </button>
+            )}
+            
+            <div className="w-px h-12 bg-gray-600 mx-1" />
+            
+            <button
+              onClick={onDash}
+              disabled={isPending || !canAct}
+              className={`
+                w-14 h-14 rounded-lg border-2 flex flex-col items-center justify-center
+                transition-all duration-200 hover:scale-110 hover:brightness-125
+                bg-blue-900/80 border-blue-500
+                ${(!canAct || isPending) ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
+              `}
+              title="Dash - Double your movement"
+              data-testid="combat-action-dash"
+            >
+              <Move className="w-5 h-5 text-blue-300" />
+              <span className="text-[10px] text-white/80 mt-0.5">Dash</span>
+            </button>
+            
+            <button
+              onClick={onDodge}
+              disabled={isPending || !canAct}
+              className={`
+                w-14 h-14 rounded-lg border-2 flex flex-col items-center justify-center
+                transition-all duration-200 hover:scale-110 hover:brightness-125
+                bg-teal-900/80 border-teal-500
+                ${(!canAct || isPending) ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
+              `}
+              title="Dodge - Attacks against you have disadvantage"
+              data-testid="combat-action-dodge"
+            >
+              <Shield className="w-5 h-5 text-teal-300" />
+              <span className="text-[10px] text-white/80 mt-0.5">Dodge</span>
+            </button>
+            
+            <button
+              onClick={onDisengage}
+              disabled={isPending || !canAct}
+              className={`
+                w-14 h-14 rounded-lg border-2 flex flex-col items-center justify-center
+                transition-all duration-200 hover:scale-110 hover:brightness-125
+                bg-slate-700/80 border-slate-500
+                ${(!canAct || isPending) ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
+              `}
+              title="Disengage - Move without provoking opportunity attacks"
+              data-testid="combat-action-disengage"
+            >
+              <Footprints className="w-5 h-5 text-slate-300" />
+              <span className="text-[10px] text-white/80 mt-0.5">Disengage</span>
+            </button>
+            
+            <div className="w-px h-12 bg-gray-600 mx-1" />
+            
+            <button
+              onClick={onFlee}
+              disabled={isPending || (turnState?.actionUsed ?? false)}
+              className={`
+                w-14 h-14 rounded-lg border-2 flex flex-col items-center justify-center
+                transition-all duration-200 hover:scale-110 hover:brightness-125
+                bg-yellow-900/80 border-yellow-500
+                ${(isPending || turnState?.actionUsed) ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
+              `}
+              title="Attempt to Flee"
+              data-testid="combat-action-flee"
+            >
+              <Flag className="w-5 h-5 text-yellow-300" />
+              <span className="text-[10px] text-white/80 mt-0.5">Flee</span>
+            </button>
+            
+            <div className="w-px h-12 bg-gray-600 mx-1" />
+            
+            <button
+              onClick={onEndTurn}
+              disabled={isPending}
+              className={`
+                w-16 h-14 rounded-lg border-2 flex flex-col items-center justify-center
+                transition-all duration-200 hover:scale-110 hover:brightness-125
+                bg-green-900/80 border-green-500
+                ${isPending ? 'opacity-50 cursor-not-allowed animate-pulse' : 'cursor-pointer'}
+              `}
+              title="End Your Turn"
+              data-testid="combat-action-end-turn"
+            >
+              <RotateCcw className={`w-5 h-5 text-green-300 ${isPending ? 'animate-spin' : ''}`} />
+              <span className="text-[10px] text-white/80 mt-0.5">End Turn</span>
+            </button>
+          </div>
+        </div>
       </div>
+      
+      {showSpells && (
+        <SpellPanel
+          cantrips={cantrips}
+          spells={preparedSpells}
+          spellSlots={spellSlots}
+          canAct={canAct ?? false}
+          onCast={(spell) => {
+            onCastSpell(spell);
+            setShowSpells(false);
+          }}
+          onClose={() => setShowSpells(false)}
+          isPending={isPending}
+        />
+      )}
+      
+      {showAbilities && (
+        <AbilityPanel
+          abilities={classAbilities}
+          canAct={canAct ?? false}
+          canBonusAction={canBonusAction ?? false}
+          onUse={(ability) => {
+            onUseAbility(ability);
+            setShowAbilities(false);
+          }}
+          onClose={() => setShowAbilities(false)}
+          isPending={isPending}
+        />
+      )}
+    </>
+  );
+}
+
+interface ClassAbility {
+  id: string;
+  name: string;
+  icon: string;
+  type: 'action' | 'bonus_action' | 'attack' | 'spell' | 'heal' | 'buff' | 'movement';
+  description: string;
+  usesPerRest?: string;
+}
+
+function getClassAbilities(classLower: string, level: number): ClassAbility[] {
+  const baseAbilities: ClassAbility[] = [
+    { id: 'attack', name: 'Attack', icon: '\u2694\uFE0F', type: 'attack', description: 'Basic melee attack' },
+    { id: 'move', name: 'Move', icon: '\uD83D\uDC5F', type: 'movement', description: 'Move to a hex' },
+  ];
+  
+  const classAbilities: ClassAbility[] = [];
+  
+  switch (classLower) {
+    case 'fighter':
+      if (level >= 1) classAbilities.push({ id: 'second-wind', name: 'Second Wind', icon: '\uD83D\uDCA8', type: 'heal', description: 'Regain 1d10 + level HP', usesPerRest: '1/short rest' });
+      if (level >= 2) classAbilities.push({ id: 'action-surge', name: 'Action Surge', icon: '\u26A1', type: 'buff', description: 'Take an additional action', usesPerRest: '1/short rest' });
+      break;
+    case 'rogue':
+      if (level >= 1) classAbilities.push({ id: 'sneak-attack', name: 'Sneak Attack', icon: '\uD83D\uDDE1\uFE0F', type: 'attack', description: `Extra ${Math.ceil(level / 2)}d6 damage with advantage` });
+      if (level >= 2) classAbilities.push({ id: 'cunning-action', name: 'Cunning Action', icon: '\uD83D\uDCA8', type: 'bonus_action', description: 'Dash, Disengage, or Hide' });
+      break;
+    case 'barbarian':
+      if (level >= 1) classAbilities.push({ id: 'rage', name: 'Rage', icon: '\uD83D\uDE24', type: 'buff', description: '+2 damage, resistance', usesPerRest: `${Math.min(2 + Math.floor(level / 4), 6)}/long rest` });
+      if (level >= 2) classAbilities.push({ id: 'reckless-attack', name: 'Reckless', icon: '\u2694\uFE0F', type: 'attack', description: 'Advantage on attacks' });
+      break;
+    case 'cleric':
+      classAbilities.push({ id: 'sacred-flame', name: 'Sacred Flame', icon: '\u2600\uFE0F', type: 'spell', description: 'Radiant damage cantrip' });
+      classAbilities.push({ id: 'cure-wounds', name: 'Cure Wounds', icon: '\uD83D\uDC9A', type: 'heal', description: 'Heal 1d8+WIS' });
+      if (level >= 1) classAbilities.push({ id: 'turn-undead', name: 'Turn Undead', icon: '\u2728', type: 'action', description: 'Undead must flee' });
+      break;
+    case 'paladin':
+      if (level >= 2) classAbilities.push({ id: 'divine-smite', name: 'Divine Smite', icon: '\u26A1', type: 'attack', description: 'Add 2d8 radiant damage' });
+      classAbilities.push({ id: 'lay-on-hands', name: 'Lay on Hands', icon: '\uD83D\uDE4F', type: 'heal', description: 'Heal from pool' });
+      break;
+    case 'monk':
+      if (level >= 1) classAbilities.push({ id: 'flurry', name: 'Flurry', icon: '\uD83D\uDC4A', type: 'attack', description: 'Two unarmed strikes (1 ki)', usesPerRest: `${level} ki/short rest` });
+      if (level >= 2) classAbilities.push({ id: 'patient-defense', name: 'Patient Defense', icon: '\uD83D\uDEE1\uFE0F', type: 'bonus_action', description: 'Dodge as bonus (1 ki)' });
+      break;
+    case 'wizard':
+      classAbilities.push({ id: 'firebolt', name: 'Fire Bolt', icon: '\uD83D\uDD25', type: 'spell', description: 'Ranged fire attack' });
+      classAbilities.push({ id: 'magic-missile', name: 'Magic Missile', icon: '\u2728', type: 'spell', description: 'Auto-hit force damage' });
+      break;
+    case 'sorcerer':
+      classAbilities.push({ id: 'firebolt', name: 'Fire Bolt', icon: '\uD83D\uDD25', type: 'spell', description: 'Ranged fire attack' });
+      if (level >= 2) classAbilities.push({ id: 'sorcery-points', name: 'Sorcery', icon: '\uD83D\uDCAB', type: 'buff', description: 'Metamagic', usesPerRest: `${level}/long rest` });
+      break;
+    case 'warlock':
+      classAbilities.push({ id: 'eldritch-blast', name: 'Eldritch Blast', icon: '\uD83D\uDCAB', type: 'spell', description: 'Force damage cantrip' });
+      break;
+    case 'bard':
+      classAbilities.push({ id: 'vicious-mockery', name: 'Vicious Mockery', icon: '\uD83C\uDFB5', type: 'spell', description: 'Psychic damage + disadvantage' });
+      if (level >= 1) classAbilities.push({ id: 'inspiration', name: 'Inspiration', icon: '\uD83C\uDFB6', type: 'buff', description: 'Give ally bonus die' });
+      break;
+    case 'druid':
+      classAbilities.push({ id: 'produce-flame', name: 'Produce Flame', icon: '\uD83D\uDD25', type: 'spell', description: 'Fire damage cantrip' });
+      if (level >= 2) classAbilities.push({ id: 'wild-shape', name: 'Wild Shape', icon: '\uD83D\uDC3B', type: 'buff', description: 'Transform into beast', usesPerRest: '2/short rest' });
+      break;
+    case 'ranger':
+      classAbilities.push({ id: 'hunters-mark', name: "Hunter's Mark", icon: '\uD83C\uDFAF', type: 'spell', description: '+1d6 damage to target' });
+      break;
+    default:
+      classAbilities.push({ id: 'special', name: 'Special', icon: '\u2728', type: 'spell', description: 'Class special ability' });
+  }
+  
+  return [
+    ...baseAbilities,
+    ...classAbilities,
+    { id: 'rest', name: 'Rest', icon: '\uD83D\uDCA4', type: 'heal', description: 'Short rest to recover' },
+  ];
+}
+
+function getCombatClassAbilities(classLower: string, level: number): { name: string; type: 'action' | 'bonus_action'; description: string; usesPerRest?: string }[] {
+  const abilities: { name: string; type: 'action' | 'bonus_action'; description: string; usesPerRest?: string }[] = [];
+  
+  switch (classLower) {
+    case 'fighter':
+      if (level >= 1) abilities.push({ name: 'Second Wind', type: 'bonus_action', description: 'Regain 1d10 + level HP', usesPerRest: '1/short rest' });
+      if (level >= 2) abilities.push({ name: 'Action Surge', type: 'action', description: 'Take an additional action', usesPerRest: '1/short rest' });
+      break;
+    case 'rogue':
+      if (level >= 1) abilities.push({ name: 'Sneak Attack', type: 'action', description: `Extra ${Math.ceil(level / 2)}d6 damage with advantage` });
+      if (level >= 2) abilities.push({ name: 'Cunning Action', type: 'bonus_action', description: 'Dash, Disengage, or Hide' });
+      break;
+    case 'barbarian':
+      if (level >= 1) abilities.push({ name: 'Rage', type: 'bonus_action', description: '+2 damage, resistance to physical', usesPerRest: `${Math.min(2 + Math.floor(level / 4), 6)}/long rest` });
+      if (level >= 2) abilities.push({ name: 'Reckless Attack', type: 'action', description: 'Advantage on attacks (they have advantage on you)' });
+      break;
+    case 'cleric':
+      if (level >= 2) abilities.push({ name: 'Turn Undead', type: 'action', description: 'Undead must flee from you' });
+      break;
+    case 'paladin':
+      if (level >= 2) abilities.push({ name: 'Divine Smite', type: 'action', description: 'Add 2d8 radiant damage to melee hit' });
+      abilities.push({ name: 'Lay on Hands', type: 'action', description: 'Heal from your pool (5 x level HP)' });
+      break;
+    case 'monk':
+      if (level >= 1) abilities.push({ name: 'Flurry of Blows', type: 'bonus_action', description: 'Two unarmed strikes (1 ki)', usesPerRest: `${level} ki/short rest` });
+      if (level >= 2) abilities.push({ name: 'Patient Defense', type: 'bonus_action', description: 'Dodge as bonus action (1 ki)' });
+      if (level >= 2) abilities.push({ name: 'Step of the Wind', type: 'bonus_action', description: 'Dash/Disengage bonus (1 ki)' });
+      break;
+    case 'sorcerer':
+      if (level >= 2) abilities.push({ name: 'Sorcery Points', type: 'bonus_action', description: 'Use for metamagic', usesPerRest: `${level}/long rest` });
+      break;
+    case 'bard':
+      if (level >= 1) abilities.push({ name: 'Bardic Inspiration', type: 'bonus_action', description: `Give ally 1d${level >= 15 ? 12 : level >= 10 ? 10 : level >= 5 ? 8 : 6} bonus` });
+      break;
+    case 'druid':
+      if (level >= 2) abilities.push({ name: 'Wild Shape', type: 'action', description: 'Transform into a beast', usesPerRest: '2/short rest' });
+      break;
+  }
+  
+  return abilities;
+}
+
+function SpellPanel({
+  cantrips,
+  spells,
+  spellSlots,
+  canAct,
+  onCast,
+  onClose,
+  isPending
+}: {
+  cantrips: string[];
+  spells: string[];
+  spellSlots: Record<string, { current: number; max: number }>;
+  canAct: boolean;
+  onCast: (spell: string) => void;
+  onClose: () => void;
+  isPending: boolean;
+}) {
+  return (
+    <div className="fixed bottom-28 left-1/2 -translate-x-1/2 z-50 w-[500px] max-h-[300px] overflow-auto">
+      <Card className="bg-gray-900/95 border-purple-600/50">
+        <CardHeader className="py-2 px-4 flex flex-row items-center justify-between">
+          <CardTitle className="text-purple-300 text-sm flex items-center gap-2">
+            <Sparkles className="w-4 h-4" /> Spells
+          </CardTitle>
+          <button onClick={onClose} className="text-gray-400 hover:text-white">×</button>
+        </CardHeader>
+        <CardContent className="py-2 px-4">
+          {cantrips.length > 0 && (
+            <div className="mb-3">
+              <div className="text-xs text-gray-400 mb-1">Cantrips (At Will)</div>
+              <div className="flex flex-wrap gap-2">
+                {cantrips.map((cantrip, idx) => (
+                  <button
+                    key={idx}
+                    onClick={() => onCast(cantrip)}
+                    disabled={isPending || !canAct}
+                    className="px-3 py-1.5 rounded bg-purple-800/50 border border-purple-500/50 text-purple-200 text-xs hover:bg-purple-700/50 disabled:opacity-50"
+                  >
+                    {cantrip}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          
+          {Object.keys(spellSlots).length > 0 && (
+            <div className="mb-3">
+              <div className="text-xs text-gray-400 mb-1">Spell Slots</div>
+              <div className="flex gap-4 text-xs">
+                {Object.entries(spellSlots).map(([level, slots]) => (
+                  <div key={level} className="flex items-center gap-1">
+                    <span className="text-gray-400">Lvl {level}:</span>
+                    <span className={slots.current > 0 ? 'text-purple-300' : 'text-gray-600'}>
+                      {slots.current}/{slots.max}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          
+          {spells.length > 0 && (
+            <div>
+              <div className="text-xs text-gray-400 mb-1">Prepared Spells</div>
+              <div className="flex flex-wrap gap-2">
+                {spells.map((spell, idx) => (
+                  <button
+                    key={idx}
+                    onClick={() => onCast(spell)}
+                    disabled={isPending || !canAct}
+                    className="px-3 py-1.5 rounded bg-indigo-800/50 border border-indigo-500/50 text-indigo-200 text-xs hover:bg-indigo-700/50 disabled:opacity-50"
+                  >
+                    {spell}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          
+          {cantrips.length === 0 && spells.length === 0 && (
+            <div className="text-center text-gray-500 py-4 text-sm">
+              No spells prepared
+            </div>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }
 
+function AbilityPanel({
+  abilities,
+  canAct,
+  canBonusAction,
+  onUse,
+  onClose,
+  isPending
+}: {
+  abilities: { name: string; type: 'action' | 'bonus_action'; description: string; usesPerRest?: string }[];
+  canAct: boolean;
+  canBonusAction: boolean;
+  onUse: (ability: string) => void;
+  onClose: () => void;
+  isPending: boolean;
+}) {
+  return (
+    <div className="fixed bottom-28 left-1/2 -translate-x-1/2 z-50 w-[400px] max-h-[300px] overflow-auto">
+      <Card className="bg-gray-900/95 border-cyan-600/50">
+        <CardHeader className="py-2 px-4 flex flex-row items-center justify-between">
+          <CardTitle className="text-cyan-300 text-sm flex items-center gap-2">
+            <Zap className="w-4 h-4" /> Class Abilities
+          </CardTitle>
+          <button onClick={onClose} className="text-gray-400 hover:text-white">×</button>
+        </CardHeader>
+        <CardContent className="py-2 px-4 space-y-2">
+          {abilities.map((ability, idx) => {
+            const canUse = ability.type === 'action' ? canAct : canBonusAction;
+            return (
+              <button
+                key={idx}
+                onClick={() => onUse(ability.name)}
+                disabled={isPending || !canUse}
+                className="w-full p-2 rounded bg-cyan-800/30 border border-cyan-500/30 text-left hover:bg-cyan-700/40 disabled:opacity-50"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-cyan-200 text-sm font-medium">{ability.name}</span>
+                  <span className={`text-xs px-2 py-0.5 rounded ${ability.type === 'action' ? 'bg-green-600/50' : 'bg-blue-600/50'}`}>
+                    {ability.type === 'action' ? 'Action' : 'Bonus'}
+                  </span>
+                </div>
+                <div className="text-xs text-gray-400 mt-1">{ability.description}</div>
+                {ability.usesPerRest && (
+                  <div className="text-xs text-amber-400/70 mt-0.5">{ability.usesPerRest}</div>
+                )}
+              </button>
+            );
+          })}
+          
+          {abilities.length === 0 && (
+            <div className="text-center text-gray-500 py-4 text-sm">
+              No class abilities available yet
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+interface VictoryLoot {
+  coins: { gold: number; silver: number; copper: number };
+  items: { name: string; rarity: string; type: string }[];
+}
+
 function VictoryOverlay({ 
   xp, 
+  loot,
+  onLootAll,
   onContinue 
 }: { 
   xp: number;
+  loot?: VictoryLoot;
+  onLootAll: () => void;
   onContinue: () => void;
 }) {
+  const [looted, setLooted] = useState(false);
+  
+  const handleLoot = () => {
+    onLootAll();
+    setLooted(true);
+  };
+  
+  const formatCoins = () => {
+    if (!loot) return "No treasure";
+    const parts = [];
+    if (loot.coins.gold > 0) parts.push(`${loot.coins.gold} gp`);
+    if (loot.coins.silver > 0) parts.push(`${loot.coins.silver} sp`);
+    if (loot.coins.copper > 0) parts.push(`${loot.coins.copper} cp`);
+    return parts.length > 0 ? parts.join(', ') : "No coins";
+  };
+  
+  const getRarityColor = (rarity: string) => {
+    switch (rarity.toLowerCase()) {
+      case 'common': return 'text-gray-300';
+      case 'uncommon': return 'text-green-400';
+      case 'rare': return 'text-blue-400';
+      case 'very rare': return 'text-purple-400';
+      case 'legendary': return 'text-amber-400';
+      default: return 'text-gray-300';
+    }
+  };
+  
   return (
     <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center animate-in fade-in duration-500">
-      <Card className="bg-gray-900 border-amber-500 p-8 text-center max-w-md">
-        <Trophy className="w-20 h-20 mx-auto mb-4 text-amber-400 animate-bounce" />
-        <h2 className="text-3xl font-display text-amber-100 mb-2">Victory!</h2>
-        <p className="text-amber-300/70 mb-4">You have defeated your enemies!</p>
-        <div className="bg-amber-900/30 rounded-lg p-4 mb-6">
-          <div className="text-2xl font-bold text-amber-400">+{xp} XP</div>
-          <div className="text-sm text-amber-300/60">Experience Gained</div>
+      <Card className="bg-gray-900 border-amber-500 p-6 text-center max-w-lg w-full mx-4">
+        <Trophy className="w-16 h-16 mx-auto mb-3 text-amber-400 animate-bounce" />
+        <h2 className="text-2xl font-display text-amber-100 mb-2">Victory!</h2>
+        <p className="text-amber-300/70 mb-4 text-sm">You have defeated your enemies!</p>
+        
+        <div className="bg-amber-900/30 rounded-lg p-3 mb-4">
+          <div className="text-xl font-bold text-amber-400">+{xp} XP</div>
+          <div className="text-xs text-amber-300/60">Experience Gained</div>
         </div>
-        <Button 
-          onClick={onContinue}
-          className="bg-amber-600 hover:bg-amber-700 text-white px-8"
-          data-testid="victory-continue-button"
-        >
-          Continue Adventure
-        </Button>
+        
+        {loot && (
+          <div className="bg-gray-800/50 rounded-lg p-4 mb-4 text-left">
+            <h3 className="text-amber-300 font-semibold text-sm mb-3 flex items-center gap-2">
+              <Sparkles className="w-4 h-4" /> Treasure Found
+            </h3>
+            
+            <div className="mb-3">
+              <div className="text-xs text-gray-400 mb-1">Coins</div>
+              <div className="text-amber-200 text-sm">{formatCoins()}</div>
+            </div>
+            
+            {loot.items.length > 0 && (
+              <div>
+                <div className="text-xs text-gray-400 mb-1">Items</div>
+                <div className="space-y-1">
+                  {loot.items.map((item, idx) => (
+                    <div key={idx} className="flex items-center justify-between text-sm">
+                      <span className={getRarityColor(item.rarity)}>{item.name}</span>
+                      <span className="text-xs text-gray-500">{item.type}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+            
+            {!looted && (
+              <Button 
+                onClick={handleLoot}
+                className="w-full mt-3 bg-amber-700 hover:bg-amber-600 text-white text-sm"
+                data-testid="victory-loot-button"
+              >
+                <Sparkles className="w-4 h-4 mr-2" /> Collect All Loot
+              </Button>
+            )}
+            
+            {looted && (
+              <div className="w-full mt-3 py-2 text-center text-green-400 text-sm">
+                Loot collected!
+              </div>
+            )}
+          </div>
+        )}
+        
+        <div className="flex gap-3">
+          <Button 
+            onClick={onContinue}
+            className="flex-1 bg-amber-600 hover:bg-amber-700 text-white"
+            data-testid="victory-continue-button"
+          >
+            Continue Adventure
+          </Button>
+        </div>
       </Card>
     </div>
   );
@@ -1364,7 +1841,7 @@ function CombatView({
   const [selectedHex, setSelectedHex] = useState<{ q: number; r: number } | null>(null);
   const [selectedMonster, setSelectedMonster] = useState<MonsterInstance | null>(null);
   const [combatMessages, setCombatMessages] = useState<string[]>([encounter.message || 'Combat begins!']);
-  const [victory, setVictory] = useState<{ xp: number } | null>(null);
+  const [victory, setVictory] = useState<{ xp: number; loot?: VictoryLoot } | null>(null);
   const [defeat, setDefeat] = useState(false);
   const [localHp, setLocalHp] = useState(currentHp);
   
@@ -1402,7 +1879,10 @@ function CombatView({
       setSelectedMonster(null);
       
       if (result.victory) {
-        setVictory({ xp: result.victory.experienceReward });
+        setVictory({ 
+          xp: result.victory.experienceReward,
+          loot: result.victory.loot 
+        });
       }
     },
     onError: (error: Error) => {
@@ -1483,7 +1963,16 @@ function CombatView({
   const isPending = moveMutation.isPending || attackMutation.isPending || endTurnMutation.isPending || fleeMutation.isPending;
 
   if (victory) {
-    return <VictoryOverlay xp={victory.xp} onContinue={onCombatEnd} />;
+    return (
+      <VictoryOverlay 
+        xp={victory.xp} 
+        loot={victory.loot}
+        onLootAll={() => {
+          toast({ title: "Loot Collected", description: "All treasure has been added to your inventory!" });
+        }}
+        onContinue={onCombatEnd} 
+      />
+    );
   }
 
   if (defeat) {
@@ -1564,7 +2053,23 @@ function CombatView({
       <CombatActionBar
         selectedMonster={selectedMonster}
         turnState={playerTurnState}
+        character={character}
         onAttack={handleAttack}
+        onCastSpell={(spell) => {
+          toast({ title: "Spell Cast", description: `Casting ${spell}...` });
+        }}
+        onUseAbility={(ability) => {
+          toast({ title: "Ability Used", description: `Using ${ability}...` });
+        }}
+        onDash={() => {
+          toast({ title: "Dash", description: "You take the Dash action, doubling your movement this turn." });
+        }}
+        onDodge={() => {
+          toast({ title: "Dodge", description: "You take the Dodge action. Attacks against you have disadvantage until your next turn." });
+        }}
+        onDisengage={() => {
+          toast({ title: "Disengage", description: "You take the Disengage action. Your movement doesn't provoke opportunity attacks." });
+        }}
         onEndTurn={() => endTurnMutation.mutate()}
         onFlee={() => fleeMutation.mutate()}
         isPending={isPending}
