@@ -134,3 +134,39 @@ Preferred communication style: Simple, everyday language.
 - Replaced constrained ScrollArea components with expandable details elements
 - All racial traits, subclass features, and background descriptions now fully visible
 - Click to expand/collapse for organized display
+
+### Equipment & Inventory System (PHB-Accurate)
+
+**Equipment Slots**:
+- Worn Armor (1 slot) - auto-unequips old armor when new armor equipped
+- Shield (1 slot) - adds +2 AC when equipped
+- Main Hand / Off Hand weapon slots
+- Attuned Magic Items (3 slots max) - enforced limit with toast notification
+
+**Armor Rules**:
+- Light armor: full DEX modifier to AC
+- Medium armor: DEX modifier capped at +2
+- Heavy armor: no DEX modifier, STR requirement check
+- Armor proficiency warnings when wearing non-proficient armor
+- Stealth disadvantage displayed for applicable armor
+
+**Unarmored Defense**:
+- Barbarian: 10 + DEX + CON (can use shield)
+- Monk: 10 + DEX + WIS
+
+**Heavy Armor Strength Requirements**:
+- Chain Mail requires STR 13
+- Splint and Plate require STR 15
+- Speed reduced by 10 ft if STR requirement not met
+
+**Magic Item System**:
+- Add/remove magic items to inventory
+- Attunement tracking with 3-item limit
+- AC bonuses from equipped/attuned items (Ring of Protection, Cloak of Protection, +1/+2 Armor/Shield)
+- Saving throw bonuses from attuned items
+- Stat modifiers (Amulet of Health sets CON to 19, Belt of Giant Strength, etc.)
+
+**Spellcasting Focus**:
+- Class-appropriate focus selection (Arcane, Druidic, Holy Symbol)
+- Component Pouch option
+- Visual indicator when focus is equipped

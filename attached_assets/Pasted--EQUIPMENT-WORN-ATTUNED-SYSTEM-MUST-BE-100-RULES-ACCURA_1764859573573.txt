@@ -1,0 +1,77 @@
+=== EQUIPMENT & WORN / ATTUNED SYSTEM – MUST BE 100% RULES-ACCURATE ===
+
+Add a complete equipment and inventory system that works exactly like the official D&D 5e character sheet. Every single item the character owns must be an object with these tracked properties that automatically affect the character when checked:
+
+Each item in inventory must have these exact flags (all default False unless equipped):
+- equipped (or worn) → True/False checkbox
+- shield → special flag (only one shield at a time)
+- attuned → True/False (max 3 attuned items normally)
+- focus → True/False (for spellcasting focus – holy symbol, wand, etc.)
+
+The system must automatically do ALL of the following the moment any checkbox is changed:
+
+1. Armor & Shield AC
+   - Only one suit of armor can be worn at a time (if you equip a new one, auto-unequip the old)
+   - Only one shield at a time
+   - AC recalculates instantly using:
+       • Base armor value
+       • Correct Dex cap (Light = full Dex, Medium = max +2, Heavy = 0 Dex)
+       • +2 from shield if equipped
+       • Unarmored Defense overrides everything if no armor is worn (Barbarian = 10 + Dex + Con, Monk = 10 + Dex + Wis)
+   - If wearing armor you are not proficient with → show disadvantage on Str/Dex attacks/saves and can’t cast spells
+
+2. Speed & Encumbrance
+   - If wearing Heavy armor and your Strength is below the armor’s “Strength requirement” (e.g., Plate requires Str 15), speed = speed - 10
+   - Track total weight carried vs Strength score ×15
+   - If over carrying capacity → heavily encumbered (-20 speed, disadvantage on Str/Dex/Con checks)
+   - If over 2× capacity → speed 5 ft, can’t move normally
+
+3. Attunement
+   - Max 3 attuned items (some classes/races raise this)
+   - Trying to attune a 4th item → must choose which one to break attunement with
+   - Magic items that require attunement only grant their bonuses if attuned = True
+
+4. Spellcasting Focus & Component Pouch
+   - If a spell has material components and you have either:
+       • An equipped/attuned focus appropriate to your class, OR
+       • A component pouch in inventory (doesn’t need to be equipped)
+     → you can ignore material components that have no cost and aren’t consumed
+
+5. Weapon Equipping
+   - Track which weapons are currently wielded (one- or two-handed)
+   - Support two-weapon fighting flags
+   - Automatically know which weapons you are proficient with based on class/race/background
+
+6. Inventory Slots (like the official sheet)
+   - Have exactly these sections:
+       • Worn Armor (1 slot)
+       • Shield (1 slot)
+       • Attuned Magic Items (3 slots, expandable)
+       • Wielded Weapons (Main Hand + Off Hand)
+       • Other Equipped (rings, cloak, boots, belt, etc. – just list them)
+       • Backpack / Carried (unlimited but tracks weight)
+   - Make methods like:
+       character.equip("Plate Mail")        # auto-wears it, unequips old armor
+       character.equip_shield("Shield")
+       character.attune("Cloak of Protection")
+       character.wield("Longsword", hand="main")
+       character.inventory_add("Potion of Healing", quantity=3)
+
+7. Visual Sheet Updates
+   - When you call character.print_sheet(), it must show:
+       • Clear [✓] or [ ] checkboxes next to every item showing equipped/attuned status
+       • Current AC with breakdown (e.g., "AC 18 (Plate 18 + Shield 2)")
+       • Current speed with penalties noted
+       • Current carrying capacity (e.g., "147 / 255 lbs – Lightly encumbered")
+
+8. Bonus Application
+   - Every magic item that grants a bonus (e.g., +1 Sword, Cloak of Protection, Ring of Protection, Belt of Giant Strength) must automatically apply its bonus to attack, damage, AC, saves, or ability scores the moment it is equipped/attuned.
+
+Make this system so bulletproof that I can literally type:
+player.equip("Plate Mail")
+player.equip_shield("Shield")
+player.attune("Ring of Protection")
+player.attune("Amulet of Health")  # sets Con to 19 automatically
+and the sheet instantly shows AC 21, Con 19, correct speed, etc.
+
+Do NOT leave any of this as “future work”. I need the full, working, gorgeous equipment system included in the final character class.

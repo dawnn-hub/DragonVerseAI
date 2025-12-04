@@ -60,6 +60,12 @@ interface CharacterDraft {
   selectedLanguages: string[];
   hpRolls: number[];
   coins: { cp: number; sp: number; ep: number; gp: number; pp: number };
+  inventory: InventoryItem[];
+  equippedArmor: string | null;
+  equippedShield: string | null;
+  mainHandWeapon: string | null;
+  offHandWeapon: string | null;
+  attunedItems: string[];
 }
 
 // Equipment data based on D&D 5e SRD
@@ -105,22 +111,83 @@ const MARTIAL_WEAPONS = [
   { name: "Longbow", damage: "1d8 piercing", properties: "Ammunition, Heavy, Two-handed", weight: 2 },
 ];
 
-// Armor weights from PHB (in pounds)
+// Armor weights and strength requirements from PHB (in pounds)
 const ARMOR_OPTIONS = [
-  { name: "No Armor", ac: "10 + DEX", type: "none", weight: 0 },
-  { name: "Padded", ac: "11 + DEX", type: "light", weight: 8 },
-  { name: "Leather", ac: "11 + DEX", type: "light", weight: 10 },
-  { name: "Studded Leather", ac: "12 + DEX", type: "light", weight: 13 },
-  { name: "Hide", ac: "12 + DEX (max 2)", type: "medium", weight: 12 },
-  { name: "Chain Shirt", ac: "13 + DEX (max 2)", type: "medium", weight: 20 },
-  { name: "Scale Mail", ac: "14 + DEX (max 2)", type: "medium", weight: 45 },
-  { name: "Breastplate", ac: "14 + DEX (max 2)", type: "medium", weight: 20 },
-  { name: "Half Plate", ac: "15 + DEX (max 2)", type: "medium", weight: 40 },
-  { name: "Ring Mail", ac: "14", type: "heavy", weight: 40 },
-  { name: "Chain Mail", ac: "16", type: "heavy", weight: 55 },
-  { name: "Splint", ac: "17", type: "heavy", weight: 60 },
-  { name: "Plate", ac: "18", type: "heavy", weight: 65 },
+  { name: "No Armor", ac: "10 + DEX", type: "none", weight: 0, baseAC: 10, strReq: 0, stealthDisadvantage: false },
+  { name: "Padded", ac: "11 + DEX", type: "light", weight: 8, baseAC: 11, strReq: 0, stealthDisadvantage: true },
+  { name: "Leather", ac: "11 + DEX", type: "light", weight: 10, baseAC: 11, strReq: 0, stealthDisadvantage: false },
+  { name: "Studded Leather", ac: "12 + DEX", type: "light", weight: 13, baseAC: 12, strReq: 0, stealthDisadvantage: false },
+  { name: "Hide", ac: "12 + DEX (max 2)", type: "medium", weight: 12, baseAC: 12, strReq: 0, stealthDisadvantage: false },
+  { name: "Chain Shirt", ac: "13 + DEX (max 2)", type: "medium", weight: 20, baseAC: 13, strReq: 0, stealthDisadvantage: false },
+  { name: "Scale Mail", ac: "14 + DEX (max 2)", type: "medium", weight: 45, baseAC: 14, strReq: 0, stealthDisadvantage: true },
+  { name: "Breastplate", ac: "14 + DEX (max 2)", type: "medium", weight: 20, baseAC: 14, strReq: 0, stealthDisadvantage: false },
+  { name: "Half Plate", ac: "15 + DEX (max 2)", type: "medium", weight: 40, baseAC: 15, strReq: 0, stealthDisadvantage: true },
+  { name: "Ring Mail", ac: "14", type: "heavy", weight: 40, baseAC: 14, strReq: 0, stealthDisadvantage: true },
+  { name: "Chain Mail", ac: "16", type: "heavy", weight: 55, baseAC: 16, strReq: 13, stealthDisadvantage: true },
+  { name: "Splint", ac: "17", type: "heavy", weight: 60, baseAC: 17, strReq: 15, stealthDisadvantage: true },
+  { name: "Plate", ac: "18", type: "heavy", weight: 65, baseAC: 18, strReq: 15, stealthDisadvantage: true },
 ];
+
+// Inventory item types
+type ItemCategory = 'weapon' | 'armor' | 'shield' | 'gear' | 'magic' | 'consumable' | 'focus' | 'other';
+
+interface InventoryItem {
+  id: string;
+  name: string;
+  category: ItemCategory;
+  weight: number;
+  quantity: number;
+  equipped: boolean;
+  attuned: boolean;
+  isFocus: boolean;
+  requiresAttunement: boolean;
+  description?: string;
+  properties?: string;
+  damage?: string;
+  acBonus?: number;
+  magicBonus?: number;
+  statModifiers?: { stat: string; value: number }[];
+  saveBonus?: number;
+  slot?: 'armor' | 'shield' | 'mainHand' | 'offHand' | 'ring' | 'amulet' | 'cloak' | 'boots' | 'belt' | 'gloves' | 'helm' | 'other';
+}
+
+// Common magic items for the inventory
+const COMMON_MAGIC_ITEMS: Partial<InventoryItem>[] = [
+  { name: "Ring of Protection", category: "magic", weight: 0, requiresAttunement: true, acBonus: 1, saveBonus: 1, slot: "ring", description: "+1 AC and saving throws while attuned" },
+  { name: "Cloak of Protection", category: "magic", weight: 1, requiresAttunement: true, acBonus: 1, saveBonus: 1, slot: "cloak", description: "+1 AC and saving throws while attuned" },
+  { name: "Amulet of Health", category: "magic", weight: 1, requiresAttunement: true, statModifiers: [{ stat: "con", value: 19 }], slot: "amulet", description: "Constitution becomes 19 while attuned" },
+  { name: "Belt of Giant Strength (Hill)", category: "magic", weight: 1, requiresAttunement: true, statModifiers: [{ stat: "str", value: 21 }], slot: "belt", description: "Strength becomes 21 while attuned" },
+  { name: "Gauntlets of Ogre Power", category: "magic", weight: 1, requiresAttunement: true, statModifiers: [{ stat: "str", value: 19 }], slot: "gloves", description: "Strength becomes 19 while attuned" },
+  { name: "Headband of Intellect", category: "magic", weight: 0, requiresAttunement: true, statModifiers: [{ stat: "int", value: 19 }], slot: "helm", description: "Intelligence becomes 19 while attuned" },
+  { name: "Periapt of Wisdom", category: "magic", weight: 0, requiresAttunement: true, statModifiers: [{ stat: "wis", value: 19 }], slot: "amulet", description: "Wisdom becomes 19 while attuned (homebrew)" },
+  { name: "+1 Weapon", category: "weapon", weight: 0, requiresAttunement: false, magicBonus: 1, description: "+1 to attack and damage rolls" },
+  { name: "+2 Weapon", category: "weapon", weight: 0, requiresAttunement: false, magicBonus: 2, description: "+2 to attack and damage rolls" },
+  { name: "+3 Weapon", category: "weapon", weight: 0, requiresAttunement: false, magicBonus: 3, description: "+3 to attack and damage rolls" },
+  { name: "+1 Shield", category: "shield", weight: 6, requiresAttunement: false, acBonus: 1, description: "+1 AC (in addition to shield's +2)" },
+  { name: "+2 Shield", category: "shield", weight: 6, requiresAttunement: false, acBonus: 2, description: "+2 AC (in addition to shield's +2)" },
+  { name: "+1 Armor", category: "armor", weight: 0, requiresAttunement: false, acBonus: 1, description: "+1 AC" },
+  { name: "+2 Armor", category: "armor", weight: 0, requiresAttunement: false, acBonus: 2, description: "+2 AC" },
+];
+
+// Spellcasting focus items
+const SPELLCASTING_FOCI: Partial<InventoryItem>[] = [
+  { name: "Arcane Focus (Crystal)", category: "focus", weight: 1, isFocus: true, description: "Spellcasting focus for sorcerer, warlock, wizard" },
+  { name: "Arcane Focus (Orb)", category: "focus", weight: 3, isFocus: true, description: "Spellcasting focus for sorcerer, warlock, wizard" },
+  { name: "Arcane Focus (Rod)", category: "focus", weight: 2, isFocus: true, description: "Spellcasting focus for sorcerer, warlock, wizard" },
+  { name: "Arcane Focus (Staff)", category: "focus", weight: 4, isFocus: true, description: "Spellcasting focus for sorcerer, warlock, wizard" },
+  { name: "Arcane Focus (Wand)", category: "focus", weight: 1, isFocus: true, description: "Spellcasting focus for sorcerer, warlock, wizard" },
+  { name: "Druidic Focus (Sprig of Mistletoe)", category: "focus", weight: 0, isFocus: true, description: "Spellcasting focus for druid" },
+  { name: "Druidic Focus (Totem)", category: "focus", weight: 0, isFocus: true, description: "Spellcasting focus for druid" },
+  { name: "Druidic Focus (Wooden Staff)", category: "focus", weight: 4, isFocus: true, description: "Spellcasting focus for druid" },
+  { name: "Druidic Focus (Yew Wand)", category: "focus", weight: 1, isFocus: true, description: "Spellcasting focus for druid" },
+  { name: "Holy Symbol (Amulet)", category: "focus", weight: 1, isFocus: true, description: "Spellcasting focus for cleric, paladin" },
+  { name: "Holy Symbol (Emblem)", category: "focus", weight: 0, isFocus: true, description: "Spellcasting focus for cleric, paladin" },
+  { name: "Holy Symbol (Reliquary)", category: "focus", weight: 2, isFocus: true, description: "Spellcasting focus for cleric, paladin" },
+  { name: "Component Pouch", category: "gear", weight: 2, isFocus: true, description: "Contains material components for spells without gold cost" },
+];
+
+// Max attunement slots (normally 3, some features increase this)
+const MAX_ATTUNEMENT_SLOTS = 3;
 
 // Shield weight from PHB
 const SHIELD_WEIGHT = 6;
@@ -569,6 +636,12 @@ const initialDraft: CharacterDraft = {
   selectedLanguages: [],
   hpRolls: [],
   coins: { cp: 0, sp: 0, ep: 0, gp: 15, pp: 0 },
+  inventory: [],
+  equippedArmor: null,
+  equippedShield: null,
+  mainHandWeapon: null,
+  offHandWeapon: null,
+  attunedItems: [],
 };
 
 // D&D 5e Proficiency Bonus by Level
@@ -632,6 +705,310 @@ export default function CharacterCreator() {
 
   const updateDraft = (updates: Partial<CharacterDraft>) => {
     setDraft(prev => ({ ...prev, ...updates }));
+  };
+
+  // Generate unique ID for inventory items
+  const generateItemId = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+
+  // Add item to inventory
+  const addToInventory = (item: Partial<InventoryItem>) => {
+    const newItem: InventoryItem = {
+      id: generateItemId(),
+      name: item.name || "Unknown Item",
+      category: item.category || "other",
+      weight: item.weight || 0,
+      quantity: item.quantity || 1,
+      equipped: false,
+      attuned: false,
+      isFocus: item.isFocus || false,
+      requiresAttunement: item.requiresAttunement || false,
+      description: item.description,
+      properties: item.properties,
+      damage: item.damage,
+      acBonus: item.acBonus,
+      magicBonus: item.magicBonus,
+      statModifiers: item.statModifiers,
+      saveBonus: item.saveBonus,
+      slot: item.slot,
+    };
+    setDraft(prev => ({
+      ...prev,
+      inventory: [...prev.inventory, newItem]
+    }));
+    return newItem.id;
+  };
+
+  // Remove item from inventory
+  const removeFromInventory = (itemId: string) => {
+    setDraft(prev => {
+      const item = prev.inventory.find(i => i.id === itemId);
+      const updates: Partial<CharacterDraft> = {
+        inventory: prev.inventory.filter(i => i.id !== itemId)
+      };
+      
+      // If item was equipped/attuned, unequip/unattune it
+      if (item) {
+        if (prev.equippedArmor === itemId) updates.equippedArmor = null;
+        if (prev.equippedShield === itemId) updates.equippedShield = null;
+        if (prev.mainHandWeapon === itemId) updates.mainHandWeapon = null;
+        if (prev.offHandWeapon === itemId) updates.offHandWeapon = null;
+        if (prev.attunedItems.includes(itemId)) {
+          updates.attunedItems = prev.attunedItems.filter(id => id !== itemId);
+        }
+      }
+      
+      return { ...prev, ...updates };
+    });
+  };
+
+  // Equip armor (auto-unequips previous armor)
+  const equipArmor = (itemId: string) => {
+    setDraft(prev => {
+      const item = prev.inventory.find(i => i.id === itemId);
+      if (!item || item.category !== 'armor') return prev;
+      
+      // Update the inventory to mark this item as equipped and others as not
+      const updatedInventory = prev.inventory.map(i => ({
+        ...i,
+        equipped: i.id === itemId ? true : (i.category === 'armor' ? false : i.equipped)
+      }));
+      
+      return {
+        ...prev,
+        inventory: updatedInventory,
+        equippedArmor: itemId
+      };
+    });
+  };
+
+  // Unequip armor
+  const unequipArmor = () => {
+    setDraft(prev => ({
+      ...prev,
+      inventory: prev.inventory.map(i => ({
+        ...i,
+        equipped: i.id === prev.equippedArmor ? false : i.equipped
+      })),
+      equippedArmor: null
+    }));
+  };
+
+  // Equip shield (auto-unequips previous shield)
+  const equipShield = (itemId: string) => {
+    setDraft(prev => {
+      const item = prev.inventory.find(i => i.id === itemId);
+      if (!item || item.category !== 'shield') return prev;
+      
+      const updatedInventory = prev.inventory.map(i => ({
+        ...i,
+        equipped: i.id === itemId ? true : (i.category === 'shield' ? false : i.equipped)
+      }));
+      
+      return {
+        ...prev,
+        inventory: updatedInventory,
+        equippedShield: itemId
+      };
+    });
+  };
+
+  // Unequip shield
+  const unequipShield = () => {
+    setDraft(prev => ({
+      ...prev,
+      inventory: prev.inventory.map(i => ({
+        ...i,
+        equipped: i.id === prev.equippedShield ? false : i.equipped
+      })),
+      equippedShield: null
+    }));
+  };
+
+  // Wield weapon in main hand
+  const wieldMainHand = (itemId: string) => {
+    setDraft(prev => {
+      const item = prev.inventory.find(i => i.id === itemId);
+      if (!item || item.category !== 'weapon') return prev;
+      
+      const updatedInventory = prev.inventory.map(i => ({
+        ...i,
+        equipped: i.id === itemId ? true : (i.id === prev.mainHandWeapon ? false : i.equipped)
+      }));
+      
+      return {
+        ...prev,
+        inventory: updatedInventory,
+        mainHandWeapon: itemId
+      };
+    });
+  };
+
+  // Wield weapon in off hand
+  const wieldOffHand = (itemId: string) => {
+    setDraft(prev => {
+      const item = prev.inventory.find(i => i.id === itemId);
+      if (!item || item.category !== 'weapon') return prev;
+      
+      const updatedInventory = prev.inventory.map(i => ({
+        ...i,
+        equipped: i.id === itemId ? true : (i.id === prev.offHandWeapon ? false : i.equipped)
+      }));
+      
+      return {
+        ...prev,
+        inventory: updatedInventory,
+        offHandWeapon: itemId
+      };
+    });
+  };
+
+  // Sheathe weapon (unequip from hands)
+  const sheatheWeapon = (hand: 'main' | 'off') => {
+    setDraft(prev => {
+      const itemId = hand === 'main' ? prev.mainHandWeapon : prev.offHandWeapon;
+      if (!itemId) return prev;
+      
+      return {
+        ...prev,
+        inventory: prev.inventory.map(i => ({
+          ...i,
+          equipped: i.id === itemId ? false : i.equipped
+        })),
+        [hand === 'main' ? 'mainHandWeapon' : 'offHandWeapon']: null
+      };
+    });
+  };
+
+  // Attune to magic item (max 3 normally)
+  const attuneItem = (itemId: string) => {
+    setDraft(prev => {
+      const item = prev.inventory.find(i => i.id === itemId);
+      if (!item || !item.requiresAttunement) return prev;
+      if (prev.attunedItems.includes(itemId)) return prev;
+      if (prev.attunedItems.length >= MAX_ATTUNEMENT_SLOTS) {
+        toast({
+          title: "Attunement Limit Reached",
+          description: `You can only attune to ${MAX_ATTUNEMENT_SLOTS} items. Unattune from another item first.`,
+          variant: "destructive"
+        });
+        return prev;
+      }
+      
+      const updatedInventory = prev.inventory.map(i => ({
+        ...i,
+        attuned: i.id === itemId ? true : i.attuned,
+        equipped: i.id === itemId ? true : i.equipped
+      }));
+      
+      return {
+        ...prev,
+        inventory: updatedInventory,
+        attunedItems: [...prev.attunedItems, itemId]
+      };
+    });
+  };
+
+  // Break attunement
+  const unattuneItem = (itemId: string) => {
+    setDraft(prev => ({
+      ...prev,
+      inventory: prev.inventory.map(i => ({
+        ...i,
+        attuned: i.id === itemId ? false : i.attuned
+      })),
+      attunedItems: prev.attunedItems.filter(id => id !== itemId)
+    }));
+  };
+
+  // Toggle equipment on/off for general items
+  const toggleEquipped = (itemId: string) => {
+    setDraft(prev => ({
+      ...prev,
+      inventory: prev.inventory.map(i => ({
+        ...i,
+        equipped: i.id === itemId ? !i.equipped : i.equipped
+      }))
+    }));
+  };
+
+  // Get effective stats after magic item modifiers
+  const getEffectiveStats = () => {
+    let stats = {
+      str: draft.str,
+      dex: draft.dex,
+      con: draft.con,
+      int: draft.int,
+      wis: draft.wis,
+      cha: draft.cha
+    };
+    
+    // Apply stat modifiers from attuned items
+    draft.inventory
+      .filter(item => item.attuned && item.statModifiers)
+      .forEach(item => {
+        item.statModifiers?.forEach(mod => {
+          const statKey = mod.stat as keyof typeof stats;
+          if (statKey in stats) {
+            // "Set to X" type items (like Amulet of Health) - use the value directly if higher
+            stats[statKey] = Math.max(stats[statKey], mod.value);
+          }
+        });
+      });
+    
+    return stats;
+  };
+
+  // Get total AC bonus from magic items
+  const getMagicACBonus = () => {
+    return draft.inventory
+      .filter(item => (item.equipped || item.attuned) && item.acBonus)
+      .reduce((total, item) => total + (item.acBonus || 0), 0);
+  };
+
+  // Get total save bonus from magic items
+  const getMagicSaveBonus = () => {
+    return draft.inventory
+      .filter(item => item.attuned && item.saveBonus)
+      .reduce((total, item) => total + (item.saveBonus || 0), 0);
+  };
+
+  // Check if character has a spellcasting focus equipped
+  const hasSpellcastingFocus = () => {
+    return draft.inventory.some(item => item.isFocus && (item.equipped || item.category === 'gear'));
+  };
+
+  // Get armor proficiency status for current armor
+  const getArmorProficiencyStatus = () => {
+    const armor = ARMOR_OPTIONS.find(a => a.name === draft.selectedArmor);
+    if (!armor || armor.type === 'none') return { isProficient: true, type: 'none' };
+    
+    const classProfArmor = (draft.dndClass?.prof_armor || '').toLowerCase();
+    const raceSlug = draft.race?.slug?.toLowerCase() || '';
+    const subraceSlug = draft.subrace?.toLowerCase().replace(/\s+/g, '-') || '';
+    const racialArmor = RACIAL_ARMOR_PROFICIENCIES[raceSlug] || RACIAL_ARMOR_PROFICIENCIES[subraceSlug] || [];
+    
+    let isProficient = false;
+    if (armor.type === 'light' && (classProfArmor.includes('light') || racialArmor.includes('light'))) {
+      isProficient = true;
+    } else if (armor.type === 'medium' && (classProfArmor.includes('medium') || racialArmor.includes('medium'))) {
+      isProficient = true;
+    } else if (armor.type === 'heavy' && classProfArmor.includes('heavy')) {
+      isProficient = true;
+    }
+    
+    return { isProficient, type: armor.type };
+  };
+
+  // Check heavy armor strength requirement
+  const getArmorStrengthPenalty = () => {
+    const armor = ARMOR_OPTIONS.find(a => a.name === draft.selectedArmor);
+    if (!armor || armor.strReq === 0) return 0;
+    
+    const effectiveStats = getEffectiveStats();
+    if (effectiveStats.str < armor.strReq) {
+      return 10; // Speed reduced by 10 ft
+    }
+    return 0;
   };
 
   const getMod = (score: number) => {
@@ -2650,7 +3027,22 @@ export default function CharacterCreator() {
             // Medium armor: base + DEX (max +2)
             // Heavy armor: base only (no DEX)
             const getBaseAC = () => {
-              if (!draft.selectedArmor || draft.selectedArmor === 'No Armor') return 10 + dexMod;
+              const className = draft.dndClass?.name?.toLowerCase() || '';
+              
+              // Unarmored Defense check (no armor worn, can use shield for Barbarian)
+              if (!draft.selectedArmor || draft.selectedArmor === 'No Armor') {
+                // Barbarian: 10 + DEX + CON (can use shield)
+                if (className === 'barbarian') {
+                  return 10 + dexMod + conMod;
+                }
+                // Monk: 10 + DEX + WIS (no shield)
+                if (className === 'monk') {
+                  return 10 + dexMod + wisMod;
+                }
+                // Normal unarmored: 10 + DEX
+                return 10 + dexMod;
+              }
+              
               const armorName = draft.selectedArmor.toLowerCase();
               // Light armor (full DEX)
               if (armorName.includes('padded')) return 11 + dexMod;
@@ -2669,9 +3061,13 @@ export default function CharacterCreator() {
               if (armorName.includes('plate')) return 18;
               return 10 + dexMod;
             };
-            const totalAC = getBaseAC() + (draft.hasShield ? 2 : 0);
+            const magicACBonus = getMagicACBonus();
+            const totalAC = getBaseAC() + (draft.hasShield ? 2 : 0) + magicACBonus;
             
-            const speed = draft.race?.speed?.walk || 30;
+            // Calculate speed with armor penalties
+            const baseSpeed = draft.race?.speed?.walk || 30;
+            const armorStrPenalty = getArmorStrengthPenalty();
+            const speed = Math.max(0, baseSpeed - armorStrPenalty);
             const initiative = dexMod;
             
             // Check if proficient in Perception (will be calculated after skills are defined)
@@ -2728,11 +3124,25 @@ export default function CharacterCreator() {
               const breakdown: { label: string; value: number; note?: string }[] = [];
               let armorType: 'none' | 'light' | 'medium' | 'heavy' = 'none';
               let calculatedTotal = 0;
+              const className = draft.dndClass?.name?.toLowerCase() || '';
               
               if (!draft.selectedArmor || draft.selectedArmor === 'No Armor') {
-                breakdown.push({ label: 'Unarmored Base', value: 10 });
-                breakdown.push({ label: 'DEX Modifier', value: dexMod });
-                calculatedTotal = 10 + dexMod;
+                // Unarmored Defense for Barbarian and Monk
+                if (className === 'barbarian') {
+                  breakdown.push({ label: 'Unarmored Defense (Barbarian)', value: 10, note: '10 + DEX + CON' });
+                  breakdown.push({ label: 'DEX Modifier', value: dexMod });
+                  breakdown.push({ label: 'CON Modifier', value: conMod });
+                  calculatedTotal = 10 + dexMod + conMod;
+                } else if (className === 'monk') {
+                  breakdown.push({ label: 'Unarmored Defense (Monk)', value: 10, note: '10 + DEX + WIS' });
+                  breakdown.push({ label: 'DEX Modifier', value: dexMod });
+                  breakdown.push({ label: 'WIS Modifier', value: wisMod });
+                  calculatedTotal = 10 + dexMod + wisMod;
+                } else {
+                  breakdown.push({ label: 'Unarmored Base', value: 10 });
+                  breakdown.push({ label: 'DEX Modifier', value: dexMod });
+                  calculatedTotal = 10 + dexMod;
+                }
               } else {
                 const armorName = draft.selectedArmor.toLowerCase();
                 let baseAC = 10;
@@ -2778,6 +3188,18 @@ export default function CharacterCreator() {
               if (draft.hasShield) {
                 breakdown.push({ label: 'Shield', value: 2 });
                 calculatedTotal += 2;
+              }
+              
+              // Add magic item AC bonuses
+              const magicBonus = getMagicACBonus();
+              if (magicBonus > 0) {
+                const magicItems = draft.inventory.filter(item => (item.equipped || item.attuned) && item.acBonus).map(i => i.name);
+                breakdown.push({ 
+                  label: 'Magic Items', 
+                  value: magicBonus, 
+                  note: magicItems.length > 0 ? `(${magicItems.join(', ')})` : undefined 
+                });
+                calculatedTotal += magicBonus;
               }
               
               return { breakdown, armorType, calculatedTotal };
@@ -3052,26 +3474,32 @@ export default function CharacterCreator() {
                           Saving Throws
                         </h3>
                         <div className="space-y-1">
-                          {[
-                            { name: 'Strength', mod: strMod },
-                            { name: 'Dexterity', mod: dexMod },
-                            { name: 'Constitution', mod: conMod },
-                            { name: 'Intelligence', mod: intMod },
-                            { name: 'Wisdom', mod: wisMod },
-                            { name: 'Charisma', mod: chaMod },
-                          ].map((save) => {
-                            const isProficient = savingThrows.toLowerCase().includes(save.name.toLowerCase().slice(0, 3));
-                            const total = save.mod + (isProficient ? profBonus : 0);
-                            return (
-                              <div key={save.name} className={`flex items-center gap-2 text-sm p-1.5 rounded ${isProficient ? 'bg-green-100' : ''}`}>
-                                <div className={`w-3 h-3 rounded-full border-2 ${isProficient ? 'bg-amber-600 border-amber-500' : 'border-amber-400'}`}></div>
-                                <span className={`w-8 font-bold ${total >= 0 ? 'text-green-700' : 'text-red-700'}`}>
-                                  {total >= 0 ? `+${total}` : total}
-                                </span>
-                                <span className={`${isProficient ? 'text-amber-900' : 'text-amber-700'}`}>{save.name}</span>
-                              </div>
-                            );
-                          })}
+                          {(() => {
+                            const magicSaveBonus = getMagicSaveBonus();
+                            return [
+                              { name: 'Strength', mod: strMod },
+                              { name: 'Dexterity', mod: dexMod },
+                              { name: 'Constitution', mod: conMod },
+                              { name: 'Intelligence', mod: intMod },
+                              { name: 'Wisdom', mod: wisMod },
+                              { name: 'Charisma', mod: chaMod },
+                            ].map((save) => {
+                              const isProficient = savingThrows.toLowerCase().includes(save.name.toLowerCase().slice(0, 3));
+                              const total = save.mod + (isProficient ? profBonus : 0) + magicSaveBonus;
+                              return (
+                                <div key={save.name} className={`flex items-center gap-2 text-sm p-1.5 rounded ${isProficient ? 'bg-green-100' : ''}`}>
+                                  <div className={`w-3 h-3 rounded-full border-2 ${isProficient ? 'bg-amber-600 border-amber-500' : 'border-amber-400'}`}></div>
+                                  <span className={`w-8 font-bold ${total >= 0 ? 'text-green-700' : 'text-red-700'}`}>
+                                    {total >= 0 ? `+${total}` : total}
+                                  </span>
+                                  <span className={`${isProficient ? 'text-amber-900' : 'text-amber-700'}`}>{save.name}</span>
+                                  {magicSaveBonus > 0 && (
+                                    <span className="text-xs text-purple-600">(+{magicSaveBonus} magic)</span>
+                                  )}
+                                </div>
+                              );
+                            });
+                          })()}
                         </div>
                       </CardContent>
                     </Card>
@@ -3266,46 +3694,57 @@ export default function CharacterCreator() {
                           
                           {/* Movement & Initiative */}
                           {(() => {
-                            // Calculate effective speed based on encumbrance
-                            let speedReduction = 0;
-                            if (encumbranceStatus.status === 'overloaded') speedReduction = speed; // Speed 0
-                            else if (encumbranceStatus.status === 'heavily encumbered') speedReduction = 20;
-                            else if (encumbranceStatus.status === 'encumbered') speedReduction = 10;
-                            const effectiveSpeed = Math.max(0, speed - speedReduction);
+                            // Calculate effective speed based on encumbrance AND armor strength penalty
+                            let encumbranceReduction = 0;
+                            if (encumbranceStatus.status === 'overloaded') encumbranceReduction = speed; // Speed 0
+                            else if (encumbranceStatus.status === 'heavily encumbered') encumbranceReduction = 20;
+                            else if (encumbranceStatus.status === 'encumbered') encumbranceReduction = 10;
+                            
+                            // Note: speed already includes armorStrPenalty from earlier calculation
+                            // Now we apply encumbrance on top of that
+                            const totalReduction = encumbranceReduction + armorStrPenalty;
+                            const effectiveSpeed = Math.max(0, baseSpeed - totalReduction);
+                            const hasPenalty = totalReduction > 0;
                             
                             return (
                               <div className={`rounded-lg p-3 border ${
-                                speedReduction > 0 ? 'bg-yellow-50 border-yellow-300' : 'bg-green-50 border-green-300'
+                                hasPenalty ? 'bg-yellow-50 border-yellow-300' : 'bg-green-50 border-green-300'
                               }`}>
                                 <div className={`font-bold mb-2 flex items-center gap-2 ${
-                                  speedReduction > 0 ? 'text-yellow-800' : 'text-green-800'
+                                  hasPenalty ? 'text-yellow-800' : 'text-green-800'
                                 }`}>
                                   <Zap className="w-4 h-4" />
                                   Movement & Initiative
                                 </div>
                                 <div className="text-sm space-y-1">
                                   <div className="flex justify-between">
-                                    <span className={speedReduction > 0 ? 'text-yellow-700' : 'text-green-700'}>Speed:</span>
-                                    <span className={`font-medium ${speedReduction > 0 ? 'text-yellow-900' : 'text-green-900'}`}>
+                                    <span className={hasPenalty ? 'text-yellow-700' : 'text-green-700'}>Speed:</span>
+                                    <span className={`font-medium ${hasPenalty ? 'text-yellow-900' : 'text-green-900'}`}>
                                       {effectiveSpeed} ft.
-                                      {speedReduction > 0 && speed > 0 && (
-                                        <span className="text-red-500 text-xs ml-1">(-{speedReduction})</span>
+                                      {totalReduction > 0 && baseSpeed > 0 && (
+                                        <span className="text-red-500 text-xs ml-1">(-{totalReduction})</span>
                                       )}
                                     </span>
                                   </div>
                                   <div className="flex justify-between">
-                                    <span className={speedReduction > 0 ? 'text-yellow-700' : 'text-green-700'}>Initiative:</span>
-                                    <span className={`font-medium ${speedReduction > 0 ? 'text-yellow-900' : 'text-green-900'}`}>
+                                    <span className={hasPenalty ? 'text-yellow-700' : 'text-green-700'}>Initiative:</span>
+                                    <span className={`font-medium ${hasPenalty ? 'text-yellow-900' : 'text-green-900'}`}>
                                       {initiative >= 0 ? `+${initiative}` : initiative}
                                     </span>
                                   </div>
                                 </div>
-                                {speedReduction > 0 && (
-                                  <div className="text-xs text-yellow-600 mt-2">
-                                    Base speed {speed} ft. reduced by encumbrance
+                                {hasPenalty && (
+                                  <div className="text-xs text-yellow-600 mt-2 space-y-0.5">
+                                    <div>Base speed: {baseSpeed} ft.</div>
+                                    {armorStrPenalty > 0 && (
+                                      <div className="text-red-600">Heavy armor STR req. not met: -{armorStrPenalty} ft</div>
+                                    )}
+                                    {encumbranceReduction > 0 && (
+                                      <div>Encumbrance: -{encumbranceReduction} ft</div>
+                                    )}
                                   </div>
                                 )}
-                                {speedReduction === 0 && (
+                                {!hasPenalty && (
                                   <div className="text-xs text-green-600 mt-2">
                                     Initiative = DEX modifier ({dexMod >= 0 ? `+${dexMod}` : dexMod})
                                   </div>
@@ -3544,103 +3983,376 @@ export default function CharacterCreator() {
                       </CardContent>
                     </Card>
                     
-                    {/* Equipment Section */}
+                    {/* Equipment & Inventory Section */}
                     <Card className="parchment-light border-amber-300">
                       <CardContent className="p-4">
                         <h3 className="text-sm font-bold text-amber-800 uppercase tracking-wide mb-3 border-b border-amber-300 pb-2">
-                          Equipment
+                          Equipment & Inventory
                         </h3>
-                        <div className="grid grid-cols-3 gap-4">
-                          {/* Weapons */}
-                          <div className="space-y-2">
-                            <div className="flex items-center gap-2 text-amber-800 text-sm font-bold">
-                              <Sword className="w-4 h-4" />
-                              Weapons
+                        
+                        {/* Equipment Slots - Official D&D 5e Layout */}
+                        <div className="grid grid-cols-2 gap-4 mb-4">
+                          {/* Worn Armor Slot (1 slot) */}
+                          <div className="bg-amber-50 rounded-lg p-3 border border-amber-300">
+                            <div className="flex items-center gap-2 text-amber-800 text-sm font-bold mb-2">
+                              <Shield className="w-4 h-4" />
+                              Worn Armor
+                              <span className="text-xs text-amber-500 font-normal">(1 slot)</span>
                             </div>
-                            {draft.selectedWeapon ? (
-                              <div className="bg-amber-100 rounded-lg p-2 border border-amber-300">
-                                <div className="flex justify-between">
-                                  <div className="font-medium text-amber-900">{draft.selectedWeapon}</div>
-                                  {(() => {
-                                    const weapon = [...SIMPLE_WEAPONS, ...MARTIAL_WEAPONS].find(w => w.name === draft.selectedWeapon);
-                                    return weapon && (
-                                      <span className="text-xs text-amber-600">{weapon.weight} lbs</span>
-                                    );
-                                  })()}
+                            {draft.selectedArmor && draft.selectedArmor !== "No Armor" ? (
+                              <div className="space-y-2">
+                                <div className="flex items-center gap-2 bg-amber-100 rounded p-2 border border-amber-300">
+                                  <Checkbox checked={true} className="border-amber-400 data-[state=checked]:bg-amber-600" disabled />
+                                  <div className="flex-1">
+                                    <div className="font-medium text-amber-900 text-sm">{draft.selectedArmor}</div>
+                                    {(() => {
+                                      const armor = ARMOR_OPTIONS.find(a => a.name === draft.selectedArmor);
+                                      const profStatus = getArmorProficiencyStatus();
+                                      const strPenalty = getArmorStrengthPenalty();
+                                      return armor && (
+                                        <div className="text-xs space-y-1">
+                                          <div className="flex justify-between text-amber-700">
+                                            <span>AC: {armor.baseAC}{armor.type === 'light' ? ' + DEX' : armor.type === 'medium' ? ' + DEX (max 2)' : ''}</span>
+                                            <span>{armor.weight} lbs</span>
+                                          </div>
+                                          {!profStatus.isProficient && (
+                                            <div className="text-red-600 font-medium flex items-center gap-1">
+                                              <X className="w-3 h-3" />
+                                              Not proficient! Disadvantage on STR/DEX checks, attacks, saves. Cannot cast spells.
+                                            </div>
+                                          )}
+                                          {armor.strReq > 0 && (
+                                            <div className={strPenalty > 0 ? "text-red-600" : "text-amber-600"}>
+                                              Requires STR {armor.strReq} {strPenalty > 0 && `(Speed -${strPenalty} ft)`}
+                                            </div>
+                                          )}
+                                          {armor.stealthDisadvantage && (
+                                            <div className="text-amber-600">Stealth: Disadvantage</div>
+                                          )}
+                                        </div>
+                                      );
+                                    })()}
+                                  </div>
                                 </div>
+                              </div>
+                            ) : (
+                              <div className="text-amber-600 text-sm italic p-2">
                                 {(() => {
-                                  const weapon = [...SIMPLE_WEAPONS, ...MARTIAL_WEAPONS].find(w => w.name === draft.selectedWeapon);
-                                  const isFinesse = weapon?.properties?.includes('Finesse');
-                                  const attackMod = isFinesse ? Math.max(strMod, dexMod) : strMod;
-                                  return weapon && (
-                                    <div className="text-xs text-amber-700 mt-1">
-                                      <span className="text-green-700 font-bold">+{attackMod + profBonus}</span> to hit | {weapon.damage}
-                                    </div>
-                                  );
+                                  const className = draft.dndClass?.name?.toLowerCase() || '';
+                                  const hasUnarmoredDefense = className === 'barbarian' || className === 'monk';
+                                  if (hasUnarmoredDefense) {
+                                    return `Unarmored Defense active (${className === 'barbarian' ? '10 + DEX + CON' : '10 + DEX + WIS'})`;
+                                  }
+                                  return "No armor worn (AC = 10 + DEX)";
                                 })()}
                               </div>
-                            ) : <span className="text-amber-600 text-sm italic">None selected</span>}
+                            )}
                           </div>
                           
-                          {/* Armor */}
-                          <div className="space-y-2">
-                            <div className="flex items-center gap-2 text-amber-800 text-sm font-bold">
+                          {/* Shield Slot (1 slot) */}
+                          <div className="bg-amber-50 rounded-lg p-3 border border-amber-300">
+                            <div className="flex items-center gap-2 text-amber-800 text-sm font-bold mb-2">
                               <Shield className="w-4 h-4" />
-                              Armor
+                              Shield
+                              <span className="text-xs text-amber-500 font-normal">(1 slot)</span>
                             </div>
-                            {draft.selectedArmor ? (
-                              <div className="bg-amber-100 rounded-lg p-2 border border-amber-300">
-                                <div className="flex justify-between">
-                                  <div className="font-medium text-amber-900">{draft.selectedArmor}</div>
-                                  {(() => {
-                                    const armor = ARMOR_OPTIONS.find(a => a.name === draft.selectedArmor);
-                                    return armor && armor.weight > 0 && (
-                                      <span className="text-xs text-amber-600">{armor.weight} lbs</span>
-                                    );
-                                  })()}
-                                </div>
-                                {draft.hasShield && (
-                                  <div className="flex justify-between text-xs text-amber-700 mt-1">
-                                    <span>+ Shield (+2 AC)</span>
+                            {draft.hasShield ? (
+                              <div className="flex items-center gap-2 bg-amber-100 rounded p-2 border border-amber-300">
+                                <Checkbox checked={true} className="border-amber-400 data-[state=checked]:bg-amber-600" disabled />
+                                <div className="flex-1">
+                                  <div className="font-medium text-amber-900 text-sm">Shield</div>
+                                  <div className="text-xs text-amber-700 flex justify-between">
+                                    <span>+2 AC</span>
                                     <span>{SHIELD_WEIGHT} lbs</span>
                                   </div>
-                                )}
-                              </div>
-                            ) : <span className="text-amber-600 text-sm italic">None selected</span>}
-                          </div>
-                          
-                          {/* Gear */}
-                          <div className="space-y-2">
-                            <div className="flex items-center gap-2 text-amber-800 text-sm font-bold">
-                              <Package className="w-4 h-4" />
-                              Gear
-                            </div>
-                            {draft.selectedGear ? (
-                              <div className="bg-amber-100 rounded-lg p-2 border border-amber-300">
-                                <div className="flex justify-between">
-                                  <div className="font-medium text-amber-900">{draft.selectedGear}</div>
-                                  {(() => {
-                                    const gear = GEAR_PACKS.find(g => g.name === draft.selectedGear);
-                                    return gear && (
-                                      <span className="text-xs text-amber-600">{gear.weight} lbs</span>
-                                    );
-                                  })()}
                                 </div>
                               </div>
-                            ) : <span className="text-amber-600 text-sm italic">None selected</span>}
+                            ) : (
+                              <div className="text-amber-600 text-sm italic p-2">No shield equipped</div>
+                            )}
                           </div>
                         </div>
                         
-                        {/* Background Equipment */}
-                        {draft.background?.equipment && (
-                          <div className="mt-4 pt-3 border-t border-amber-300">
-                            <div className="text-sm text-amber-800 font-bold mb-2">Background Equipment</div>
-                            <div className="text-amber-700 text-sm whitespace-pre-wrap">{cleanMarkdown(draft.background.equipment)}</div>
+                        {/* Wielded Weapons */}
+                        <div className="bg-amber-50 rounded-lg p-3 border border-amber-300 mb-4">
+                          <div className="flex items-center gap-2 text-amber-800 text-sm font-bold mb-2">
+                            <Swords className="w-4 h-4" />
+                            Wielded Weapons
                           </div>
+                          <div className="grid grid-cols-2 gap-3">
+                            {/* Main Hand */}
+                            <div className="space-y-1">
+                              <div className="text-xs text-amber-600 font-medium">Main Hand</div>
+                              {draft.selectedWeapon ? (
+                                <div className="flex items-center gap-2 bg-amber-100 rounded p-2 border border-amber-300">
+                                  <Checkbox checked={true} className="border-amber-400 data-[state=checked]:bg-amber-600" disabled />
+                                  <div className="flex-1">
+                                    <div className="font-medium text-amber-900 text-sm">{draft.selectedWeapon}</div>
+                                    {(() => {
+                                      const weapon = [...SIMPLE_WEAPONS, ...MARTIAL_WEAPONS].find(w => w.name === draft.selectedWeapon);
+                                      const effectiveStats = getEffectiveStats();
+                                      const effStrMod = Math.floor((effectiveStats.str - 10) / 2);
+                                      const effDexMod = Math.floor((effectiveStats.dex - 10) / 2);
+                                      const isFinesse = weapon?.properties?.includes('Finesse');
+                                      const isRanged = weapon?.properties?.includes('Ammunition');
+                                      const attackMod = isRanged ? effDexMod : (isFinesse ? Math.max(effStrMod, effDexMod) : effStrMod);
+                                      const magicBonus = draft.inventory.find(i => i.equipped && i.category === 'weapon' && i.magicBonus)?.magicBonus || 0;
+                                      return weapon && (
+                                        <div className="text-xs text-amber-700">
+                                          <span className="text-green-700 font-bold">+{attackMod + profBonus + magicBonus}</span> | {weapon.damage}{magicBonus > 0 ? ` +${magicBonus}` : ''} | {weapon.weight} lbs
+                                        </div>
+                                      );
+                                    })()}
+                                  </div>
+                                </div>
+                              ) : (
+                                <div className="text-amber-600 text-xs italic p-2 bg-amber-100/50 rounded border border-amber-200">Empty</div>
+                              )}
+                            </div>
+                            
+                            {/* Off Hand */}
+                            <div className="space-y-1">
+                              <div className="text-xs text-amber-600 font-medium">Off Hand</div>
+                              {draft.hasShield ? (
+                                <div className="text-amber-600 text-xs italic p-2 bg-amber-100/50 rounded border border-amber-200">
+                                  Shield equipped
+                                </div>
+                              ) : (
+                                <div className="text-amber-600 text-xs italic p-2 bg-amber-100/50 rounded border border-amber-200">
+                                  Empty (can dual-wield light weapons)
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                        
+                        {/* Attuned Magic Items (3 slots) */}
+                        <div className="bg-purple-50 rounded-lg p-3 border border-purple-300 mb-4">
+                          <div className="flex items-center justify-between text-purple-800 text-sm font-bold mb-2">
+                            <div className="flex items-center gap-2">
+                              <Sparkles className="w-4 h-4" />
+                              Attuned Items
+                            </div>
+                            <span className="text-xs text-purple-500 font-normal">
+                              {draft.attunedItems.length} / {MAX_ATTUNEMENT_SLOTS} slots
+                            </span>
+                          </div>
+                          <div className="space-y-2">
+                            {draft.inventory.filter(item => item.attuned).map((item) => (
+                              <div key={item.id} className="flex items-center gap-2 bg-purple-100 rounded p-2 border border-purple-300">
+                                <Checkbox 
+                                  checked={true} 
+                                  className="border-purple-400 data-[state=checked]:bg-purple-600"
+                                  onCheckedChange={() => unattuneItem(item.id)}
+                                />
+                                <div className="flex-1">
+                                  <div className="font-medium text-purple-900 text-sm">{item.name}</div>
+                                  {item.description && (
+                                    <div className="text-xs text-purple-700">{item.description}</div>
+                                  )}
+                                </div>
+                                <Button 
+                                  variant="ghost" 
+                                  size="sm"
+                                  className="h-6 w-6 p-0 text-purple-600 hover:text-red-600 hover:bg-red-100"
+                                  onClick={() => removeFromInventory(item.id)}
+                                >
+                                  <X className="w-3 h-3" />
+                                </Button>
+                              </div>
+                            ))}
+                            {draft.attunedItems.length === 0 && (
+                              <div className="text-purple-600 text-sm italic p-2">No attuned items</div>
+                            )}
+                            {draft.attunedItems.length < MAX_ATTUNEMENT_SLOTS && (
+                              <div className="text-xs text-purple-500 mt-2">
+                                {MAX_ATTUNEMENT_SLOTS - draft.attunedItems.length} attunement slot{MAX_ATTUNEMENT_SLOTS - draft.attunedItems.length !== 1 ? 's' : ''} available
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                        
+                        {/* Other Equipped Items */}
+                        <div className="bg-amber-50 rounded-lg p-3 border border-amber-300 mb-4">
+                          <div className="flex items-center gap-2 text-amber-800 text-sm font-bold mb-2">
+                            <Package className="w-4 h-4" />
+                            Other Equipped (Worn Items)
+                          </div>
+                          <div className="text-xs text-amber-600 mb-2">Rings, cloaks, boots, belts, gloves, etc.</div>
+                          <div className="space-y-2">
+                            {draft.inventory.filter(item => item.equipped && !item.attuned && item.category !== 'armor' && item.category !== 'shield' && item.category !== 'weapon').map((item) => (
+                              <div key={item.id} className="flex items-center gap-2 bg-amber-100 rounded p-2 border border-amber-300">
+                                <Checkbox 
+                                  checked={item.equipped}
+                                  className="border-amber-400 data-[state=checked]:bg-amber-600"
+                                  onCheckedChange={() => toggleEquipped(item.id)}
+                                />
+                                <div className="flex-1">
+                                  <div className="font-medium text-amber-900 text-sm">{item.name}</div>
+                                  {item.description && (
+                                    <div className="text-xs text-amber-700">{item.description}</div>
+                                  )}
+                                </div>
+                                <span className="text-xs text-amber-600">{item.weight} lbs</span>
+                              </div>
+                            ))}
+                            {draft.inventory.filter(item => item.equipped && !item.attuned && item.category !== 'armor' && item.category !== 'shield' && item.category !== 'weapon').length === 0 && (
+                              <div className="text-amber-600 text-sm italic p-2">No other items equipped</div>
+                            )}
+                          </div>
+                        </div>
+                        
+                        {/* Backpack / Carried Items */}
+                        <div className="bg-amber-50 rounded-lg p-3 border border-amber-300 mb-4">
+                          <div className="flex items-center justify-between text-amber-800 text-sm font-bold mb-2">
+                            <div className="flex items-center gap-2">
+                              <Package className="w-4 h-4" />
+                              Backpack / Carried
+                            </div>
+                          </div>
+                          
+                          {/* Starting Gear Pack */}
+                          {draft.selectedGear && (
+                            <div className="bg-amber-100 rounded p-2 border border-amber-300 mb-2">
+                              <div className="flex justify-between items-center">
+                                <div className="font-medium text-amber-900 text-sm">{draft.selectedGear}</div>
+                                {(() => {
+                                  const gear = GEAR_PACKS.find(g => g.name === draft.selectedGear);
+                                  return gear && <span className="text-xs text-amber-600">{gear.weight} lbs</span>;
+                                })()}
+                              </div>
+                              {(() => {
+                                const gear = GEAR_PACKS.find(g => g.name === draft.selectedGear);
+                                return gear && (
+                                  <div className="text-xs text-amber-700 mt-1">{gear.contents}</div>
+                                );
+                              })()}
+                            </div>
+                          )}
+                          
+                          {/* Inventory Items in Backpack */}
+                          <div className="space-y-2">
+                            {draft.inventory.filter(item => !item.equipped).map((item) => (
+                              <div key={item.id} className="flex items-center gap-2 bg-amber-100/50 rounded p-2 border border-amber-200">
+                                <Checkbox 
+                                  checked={false}
+                                  className="border-amber-400"
+                                  onCheckedChange={() => {
+                                    if (item.requiresAttunement) {
+                                      attuneItem(item.id);
+                                    } else {
+                                      toggleEquipped(item.id);
+                                    }
+                                  }}
+                                />
+                                <div className="flex-1">
+                                  <div className="flex items-center gap-2">
+                                    <span className="text-amber-900 text-sm">{item.name}</span>
+                                    {item.quantity > 1 && <span className="text-xs text-amber-600">×{item.quantity}</span>}
+                                    {item.requiresAttunement && (
+                                      <Badge variant="outline" className="text-xs border-purple-400 text-purple-600">Req. Attunement</Badge>
+                                    )}
+                                  </div>
+                                  {item.description && (
+                                    <div className="text-xs text-amber-600">{item.description}</div>
+                                  )}
+                                </div>
+                                <span className="text-xs text-amber-600">{item.weight * item.quantity} lbs</span>
+                                <Button 
+                                  variant="ghost" 
+                                  size="sm"
+                                  className="h-6 w-6 p-0 text-amber-600 hover:text-red-600 hover:bg-red-100"
+                                  onClick={() => removeFromInventory(item.id)}
+                                >
+                                  <X className="w-3 h-3" />
+                                </Button>
+                              </div>
+                            ))}
+                          </div>
+                          
+                          {/* Background Equipment */}
+                          {draft.background?.equipment && (
+                            <details className="mt-3">
+                              <summary className="text-xs text-amber-700 cursor-pointer hover:text-amber-900 font-medium">
+                                Background Equipment (from {draft.background.name})
+                              </summary>
+                              <div className="mt-1 p-2 bg-amber-100 rounded text-amber-700 text-xs whitespace-pre-wrap">
+                                {cleanMarkdown(draft.background.equipment)}
+                              </div>
+                            </details>
+                          )}
+                        </div>
+                        
+                        {/* Add Magic Item Quick-Add */}
+                        <details className="bg-purple-50 rounded-lg p-3 border border-purple-300 mb-4">
+                          <summary className="flex items-center gap-2 text-purple-800 text-sm font-bold cursor-pointer">
+                            <Sparkles className="w-4 h-4" />
+                            Add Magic Item
+                          </summary>
+                          <div className="mt-3 grid grid-cols-2 gap-2">
+                            {COMMON_MAGIC_ITEMS.map((item, idx) => (
+                              <Button
+                                key={idx}
+                                variant="outline"
+                                size="sm"
+                                className="text-xs border-purple-300 text-purple-700 hover:bg-purple-100 justify-start h-auto py-2"
+                                onClick={() => addToInventory(item)}
+                              >
+                                <div className="text-left">
+                                  <div className="font-medium">{item.name}</div>
+                                  <div className="text-purple-500 text-xs">{item.description}</div>
+                                </div>
+                              </Button>
+                            ))}
+                          </div>
+                        </details>
+                        
+                        {/* Add Spellcasting Focus */}
+                        {draft.dndClass && ['wizard', 'sorcerer', 'warlock', 'cleric', 'druid', 'paladin', 'bard'].includes(draft.dndClass.slug?.toLowerCase() || '') && (
+                          <details className="bg-blue-50 rounded-lg p-3 border border-blue-300 mb-4">
+                            <summary className="flex items-center gap-2 text-blue-800 text-sm font-bold cursor-pointer">
+                              <Wand2 className="w-4 h-4" />
+                              Spellcasting Focus
+                              {hasSpellcastingFocus() && <CheckCircle2 className="w-4 h-4 text-green-600" />}
+                            </summary>
+                            <div className="mt-3 grid grid-cols-2 gap-2">
+                              {SPELLCASTING_FOCI.filter(focus => {
+                                const className = draft.dndClass?.slug?.toLowerCase() || '';
+                                if (['wizard', 'sorcerer', 'warlock'].includes(className)) {
+                                  return focus.name?.includes('Arcane') || focus.name === 'Component Pouch';
+                                }
+                                if (['cleric', 'paladin'].includes(className)) {
+                                  return focus.name?.includes('Holy') || focus.name === 'Component Pouch';
+                                }
+                                if (className === 'druid') {
+                                  return focus.name?.includes('Druidic') || focus.name === 'Component Pouch';
+                                }
+                                if (className === 'bard') {
+                                  return focus.name === 'Component Pouch' || focus.description?.includes('instrument');
+                                }
+                                return true;
+                              }).map((focus, idx) => (
+                                <Button
+                                  key={idx}
+                                  variant="outline"
+                                  size="sm"
+                                  className="text-xs border-blue-300 text-blue-700 hover:bg-blue-100 justify-start"
+                                  onClick={() => addToInventory({ ...focus, equipped: true })}
+                                >
+                                  {focus.name}
+                                </Button>
+                              ))}
+                            </div>
+                            {hasSpellcastingFocus() && (
+                              <div className="mt-2 text-xs text-green-600">
+                                ✓ You can use your focus for spells with material components (no gold cost)
+                              </div>
+                            )}
+                          </details>
                         )}
                         
                         {/* Money */}
-                        <div className="mt-4 pt-3 border-t border-amber-300">
+                        <div className="pt-3 border-t border-amber-300">
                           <div className="flex justify-between items-center mb-2">
                             <div className="text-sm text-amber-800 font-bold">Money</div>
                             <div className="text-xs text-amber-600">
