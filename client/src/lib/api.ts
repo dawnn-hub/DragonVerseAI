@@ -200,6 +200,62 @@ export async function getSpellByName(name: string): Promise<DndSpell> {
   return res.json();
 }
 
+// Database-backed spells API (comprehensive SRD spell data)
+// Normalizes camelCase DB fields to snake_case to match Open5e format for UI compatibility
+interface DbSpell {
+  id: string;
+  name: string;
+  slug: string;
+  level: number;
+  school: string;
+  castingTime: string;
+  range: string;
+  components: string;
+  duration: string;
+  description: string;
+  higherLevel?: string | null;
+  ritual: boolean;
+  concentration: boolean;
+  damageType?: string | null;
+  savingThrow?: string | null;
+  classes: string[];
+}
+
+function normalizeDbSpell(dbSpell: DbSpell): DndSpell {
+  return {
+    slug: dbSpell.slug,
+    name: dbSpell.name,
+    level: dbSpell.level,
+    school: dbSpell.school,
+    casting_time: dbSpell.castingTime,
+    range: dbSpell.range,
+    components: dbSpell.components,
+    duration: dbSpell.duration,
+    desc: dbSpell.description,
+    higher_level: dbSpell.higherLevel || undefined,
+    ritual: dbSpell.ritual,
+    concentration: dbSpell.concentration,
+    classes: dbSpell.classes,
+  };
+}
+
+export async function getSpellsByClass(className: string, level?: number): Promise<DndSpell[]> {
+  const params = new URLSearchParams();
+  params.set("class", className.toLowerCase());
+  if (level !== undefined) params.set("level", level.toString());
+  const res = await fetch(`/api/spells?${params}`);
+  if (!res.ok) throw new Error("Failed to fetch spells from database");
+  const dbSpells: DbSpell[] = await res.json();
+  return dbSpells.map(normalizeDbSpell);
+}
+
+export async function getSpellBySlug(slug: string): Promise<DndSpell> {
+  const res = await fetch(`/api/spells/${encodeURIComponent(slug)}`);
+  if (!res.ok) throw new Error("Failed to fetch spell");
+  const dbSpell: DbSpell = await res.json();
+  return normalizeDbSpell(dbSpell);
+}
+
 export async function getMonsters(search?: string, limit = 50): Promise<DndMonster[]> {
   const params = new URLSearchParams();
   if (search) params.set("search", search);

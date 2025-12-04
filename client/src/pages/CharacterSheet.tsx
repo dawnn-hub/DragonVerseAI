@@ -12,7 +12,7 @@ import { Separator } from "@/components/ui/separator";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
 import { queryClient } from "@/lib/queryClient";
-import { getCharacter, updateCharacter, getSpells, type DndSpell } from "@/lib/api";
+import { getCharacter, updateCharacter, getSpellsByClass, type DndSpell } from "@/lib/api";
 import type { Character } from "@shared/schema";
 import {
   ArrowLeft,
@@ -158,18 +158,10 @@ export default function CharacterSheet() {
   const isSpellcaster = character ? SPELLCASTING_CLASSES.includes(character.class.toLowerCase()) : false;
 
   const { data: classSpells = [] } = useQuery({
-    queryKey: ['class-spells-sheet', character?.class],
+    queryKey: ['class-spells-db', character?.class],
     queryFn: async () => {
       if (!character) return [];
-      const allSpells = await getSpells('', 1000);
-      const className = character.class.toLowerCase();
-      return allSpells.filter((spell: DndSpell) => {
-        const spellClasses = spell.classes || [];
-        return spellClasses.some((c: string | { name: string }) => {
-          const classStr = (typeof c === 'string' ? c : c.name).toLowerCase();
-          return classStr.includes(className);
-        });
-      });
+      return getSpellsByClass(character.class);
     },
     enabled: !!character && isSpellcaster,
   });
