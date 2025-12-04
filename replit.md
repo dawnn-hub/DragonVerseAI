@@ -165,6 +165,7 @@ Preferred communication style: Simple, everyday language.
 - AC bonuses from equipped/attuned items (Ring of Protection, Cloak of Protection, +1/+2 Armor/Shield)
 - Saving throw bonuses from attuned items
 - Stat modifiers (Amulet of Health sets CON to 19, Belt of Giant Strength, etc.)
+- Armor normalization layer maps magic armor names ("+1 Plate", "Mithral Half Plate", "Elven Chain") to canonical base types for correct AC, proficiency, and STR requirement calculations
 
 **Spellcasting Focus**:
 - Class-appropriate focus selection (Arcane, Druidic, Holy Symbol)

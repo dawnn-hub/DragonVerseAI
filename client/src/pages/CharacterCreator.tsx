@@ -128,6 +128,50 @@ const ARMOR_OPTIONS = [
   { name: "Plate", ac: "18", type: "heavy", weight: 65, baseAC: 18, strReq: 15, stealthDisadvantage: true },
 ];
 
+const normalizeArmorName = (name: string | null | undefined): string | null => {
+  if (!name || name === 'No Armor') return null;
+  const lowerName = name.toLowerCase();
+  
+  const armorKeywords: { keyword: string; canonical: string }[] = [
+    { keyword: 'half plate', canonical: 'Half Plate' },
+    { keyword: 'breastplate', canonical: 'Breastplate' },
+    { keyword: 'scale mail', canonical: 'Scale Mail' },
+    { keyword: 'chain mail', canonical: 'Chain Mail' },
+    { keyword: 'chain shirt', canonical: 'Chain Shirt' },
+    { keyword: 'ring mail', canonical: 'Ring Mail' },
+    { keyword: 'studded leather', canonical: 'Studded Leather' },
+    { keyword: 'leather', canonical: 'Leather' },
+    { keyword: 'splint', canonical: 'Splint' },
+    { keyword: 'plate', canonical: 'Plate' },
+    { keyword: 'hide', canonical: 'Hide' },
+    { keyword: 'padded', canonical: 'Padded' },
+    { keyword: 'mithral', canonical: 'Chain Shirt' },
+    { keyword: 'elven chain', canonical: 'Chain Shirt' },
+    { keyword: 'adamantine', canonical: 'Chain Mail' },
+    { keyword: 'dwarven plate', canonical: 'Plate' },
+  ];
+  
+  for (const { keyword, canonical } of armorKeywords) {
+    if (lowerName.includes(keyword)) {
+      return canonical;
+    }
+  }
+  
+  return null;
+};
+
+const findArmorByName = (name: string | null | undefined) => {
+  if (!name) return null;
+  
+  const exact = ARMOR_OPTIONS.find(a => a.name === name);
+  if (exact) return exact;
+  
+  const normalizedName = normalizeArmorName(name);
+  if (!normalizedName) return null;
+  
+  return ARMOR_OPTIONS.find(a => a.name === normalizedName) || null;
+};
+
 // Inventory item types
 type ItemCategory = 'weapon' | 'armor' | 'shield' | 'gear' | 'magic' | 'consumable' | 'focus' | 'other';
 
@@ -977,9 +1021,15 @@ export default function CharacterCreator() {
     return draft.inventory.some(item => item.isFocus && (item.equipped || item.category === 'gear'));
   };
 
-  // Get armor proficiency status for current armor
+  // Get armor proficiency status for current armor - considers both selectedArmor and equipped inventory armor
   const getArmorProficiencyStatus = () => {
-    const armor = ARMOR_OPTIONS.find(a => a.name === draft.selectedArmor);
+    // First check equipped armor from inventory, then fall back to selectedArmor
+    const equippedArmorItem = draft.equippedArmor 
+      ? draft.inventory.find(i => i.id === draft.equippedArmor)
+      : null;
+    const activeArmorName = equippedArmorItem?.name || draft.selectedArmor;
+    
+    const armor = findArmorByName(activeArmorName);
     if (!armor || armor.type === 'none') return { isProficient: true, type: 'none' };
     
     const classProfArmor = (draft.dndClass?.prof_armor || '').toLowerCase();
@@ -999,9 +1049,15 @@ export default function CharacterCreator() {
     return { isProficient, type: armor.type };
   };
 
-  // Check heavy armor strength requirement
+  // Check heavy armor strength requirement - considers both selectedArmor and equipped inventory armor
   const getArmorStrengthPenalty = () => {
-    const armor = ARMOR_OPTIONS.find(a => a.name === draft.selectedArmor);
+    // First check equipped armor from inventory, then fall back to selectedArmor
+    const equippedArmorItem = draft.equippedArmor 
+      ? draft.inventory.find(i => i.id === draft.equippedArmor)
+      : null;
+    const activeArmorName = equippedArmorItem?.name || draft.selectedArmor;
+    
+    const armor = findArmorByName(activeArmorName);
     if (!armor || armor.strReq === 0) return 0;
     
     const effectiveStats = getEffectiveStats();
@@ -3029,8 +3085,17 @@ export default function CharacterCreator() {
             const getBaseAC = () => {
               const className = draft.dndClass?.name?.toLowerCase() || '';
               
+              // Determine the active armor - check equipped inventory armor first, then fall back to selectedArmor
+              const equippedArmorItem = draft.equippedArmor 
+                ? draft.inventory.find(i => i.id === draft.equippedArmor)
+                : null;
+              const activeArmorName = equippedArmorItem?.name || draft.selectedArmor;
+              
+              // Use findArmorByName to properly match magic armor variants to their base type
+              const armor = findArmorByName(activeArmorName);
+              
               // Unarmored Defense check (no armor worn, can use shield for Barbarian)
-              if (!draft.selectedArmor || draft.selectedArmor === 'No Armor') {
+              if (!armor || armor.type === 'none') {
                 // Barbarian: 10 + DEX + CON (can use shield)
                 if (className === 'barbarian') {
                   return 10 + dexMod + conMod;
@@ -3043,26 +3108,20 @@ export default function CharacterCreator() {
                 return 10 + dexMod;
               }
               
-              const armorName = draft.selectedArmor.toLowerCase();
-              // Light armor (full DEX)
-              if (armorName.includes('padded')) return 11 + dexMod;
-              if (armorName.includes('leather') && !armorName.includes('studded')) return 11 + dexMod;
-              if (armorName.includes('studded')) return 12 + dexMod;
-              // Medium armor (DEX capped at +2)
-              if (armorName.includes('hide')) return 12 + Math.min(dexMod, 2);
-              if (armorName.includes('chain shirt')) return 13 + Math.min(dexMod, 2);
-              if (armorName.includes('scale')) return 14 + Math.min(dexMod, 2);
-              if (armorName.includes('breastplate')) return 14 + Math.min(dexMod, 2);
-              if (armorName.includes('half plate')) return 15 + Math.min(dexMod, 2);
-              // Heavy armor (no DEX)
-              if (armorName.includes('ring mail')) return 14;
-              if (armorName.includes('chain mail')) return 16;
-              if (armorName.includes('splint')) return 17;
-              if (armorName.includes('plate')) return 18;
+              // Calculate AC based on armor type using PHB rules
+              if (armor.type === 'light') {
+                return armor.baseAC + dexMod;
+              } else if (armor.type === 'medium') {
+                return armor.baseAC + Math.min(dexMod, 2);
+              } else if (armor.type === 'heavy') {
+                return armor.baseAC;
+              }
               return 10 + dexMod;
             };
             const magicACBonus = getMagicACBonus();
-            const totalAC = getBaseAC() + (draft.hasShield ? 2 : 0) + magicACBonus;
+            // Check if shield is equipped from inventory or from hasShield toggle
+            const hasEquippedShield = draft.equippedShield !== null || draft.hasShield;
+            const totalAC = getBaseAC() + (hasEquippedShield ? 2 : 0) + magicACBonus;
             
             // Calculate speed with armor penalties
             const baseSpeed = draft.race?.speed?.walk || 30;
@@ -3126,7 +3185,16 @@ export default function CharacterCreator() {
               let calculatedTotal = 0;
               const className = draft.dndClass?.name?.toLowerCase() || '';
               
-              if (!draft.selectedArmor || draft.selectedArmor === 'No Armor') {
+              // Determine the active armor - check equipped inventory armor first, then fall back to selectedArmor
+              const equippedArmorItem = draft.equippedArmor 
+                ? draft.inventory.find(i => i.id === draft.equippedArmor)
+                : null;
+              const activeArmorName = equippedArmorItem?.name || draft.selectedArmor;
+              
+              // Use findArmorByName to properly match magic armor variants to their base type
+              const armor = findArmorByName(activeArmorName);
+              
+              if (!armor || armor.type === 'none') {
                 // Unarmored Defense for Barbarian and Monk
                 if (className === 'barbarian') {
                   breakdown.push({ label: 'Unarmored Defense (Barbarian)', value: 10, note: '10 + DEX + CON' });
@@ -3144,25 +3212,12 @@ export default function CharacterCreator() {
                   calculatedTotal = 10 + dexMod;
                 }
               } else {
-                const armorName = draft.selectedArmor.toLowerCase();
-                let baseAC = 10;
+                armorType = armor.type as 'light' | 'medium' | 'heavy';
                 let dexContribution = 0;
                 
-                // Determine armor type and base AC per PHB
-                if (armorName.includes('padded')) { baseAC = 11; armorType = 'light'; }
-                else if (armorName.includes('leather') && !armorName.includes('studded')) { baseAC = 11; armorType = 'light'; }
-                else if (armorName.includes('studded')) { baseAC = 12; armorType = 'light'; }
-                else if (armorName.includes('hide')) { baseAC = 12; armorType = 'medium'; }
-                else if (armorName.includes('chain shirt')) { baseAC = 13; armorType = 'medium'; }
-                else if (armorName.includes('scale')) { baseAC = 14; armorType = 'medium'; }
-                else if (armorName.includes('breastplate')) { baseAC = 14; armorType = 'medium'; }
-                else if (armorName.includes('half plate')) { baseAC = 15; armorType = 'medium'; }
-                else if (armorName.includes('ring mail')) { baseAC = 14; armorType = 'heavy'; }
-                else if (armorName.includes('chain mail')) { baseAC = 16; armorType = 'heavy'; }
-                else if (armorName.includes('splint')) { baseAC = 17; armorType = 'heavy'; }
-                else if (armorName.includes('plate')) { baseAC = 18; armorType = 'heavy'; }
-                
-                breakdown.push({ label: `${draft.selectedArmor} (${armorType})`, value: baseAC });
+                // Display the actual armor name (which may be a magic variant) with type
+                const displayName = activeArmorName || armor.name;
+                breakdown.push({ label: `${displayName} (${armorType})`, value: armor.baseAC });
                 
                 // Calculate DEX contribution per PHB rules
                 if (armorType === 'light') {
@@ -3182,11 +3237,17 @@ export default function CharacterCreator() {
                   }
                 }
                 
-                calculatedTotal = baseAC + dexContribution;
+                calculatedTotal = armor.baseAC + dexContribution;
               }
               
-              if (draft.hasShield) {
-                breakdown.push({ label: 'Shield', value: 2 });
+              // Check for shield from inventory or from hasShield toggle
+              const hasEquippedShield = draft.equippedShield !== null || draft.hasShield;
+              if (hasEquippedShield) {
+                const shieldItem = draft.equippedShield 
+                  ? draft.inventory.find(i => i.id === draft.equippedShield)
+                  : null;
+                const shieldLabel = shieldItem ? shieldItem.name : 'Shield';
+                breakdown.push({ label: shieldLabel, value: 2 });
                 calculatedTotal += 2;
               }
               
