@@ -39,6 +39,7 @@ interface CharacterDraft {
   draconicAncestry: string;
   dndClass: ClassDetail | null;
   selectedSubclass: { name: string; slug: string; desc: string } | null;
+  subclassChoice: string;
   selectedWeapon: string;
   selectedArmor: string;
   selectedGear: string;
@@ -308,6 +309,138 @@ const DRACONIC_ANCESTRY = [
   { dragon: "White", damageType: "Cold", breathWeapon: "15 ft. cone (Con. save)" },
 ];
 
+// Subclass choices - subclasses that require additional selections
+interface SubclassChoice {
+  label: string;
+  options: { value: string; label: string; description?: string }[];
+}
+
+const SUBCLASS_CHOICES: Record<string, SubclassChoice> = {
+  // Barbarian subclasses
+  "path-of-the-dragon": {
+    label: "Dragon Type",
+    options: DRACONIC_ANCESTRY.map(d => ({
+      value: d.dragon,
+      label: `${d.dragon} Dragon`,
+      description: `${d.damageType} damage, ${d.breathWeapon}`
+    }))
+  },
+  "path-of-the-totem-warrior": {
+    label: "Totem Spirit",
+    options: [
+      { value: "Bear", label: "Bear", description: "Resistance to all damage except psychic while raging" },
+      { value: "Eagle", label: "Eagle", description: "Dash as bonus action, opportunity attacks have disadvantage" },
+      { value: "Elk", label: "Elk", description: "Walking speed increases by 15 feet while raging" },
+      { value: "Tiger", label: "Tiger", description: "Add 10 feet to long jumps, 3 feet to high jumps" },
+      { value: "Wolf", label: "Wolf", description: "Allies have advantage on melee attacks against hostile creatures within 5 feet of you" },
+    ]
+  },
+  "path-of-the-storm-herald": {
+    label: "Storm Aura",
+    options: [
+      { value: "Desert", label: "Desert", description: "Fire damage aura, ignite flammable objects" },
+      { value: "Sea", label: "Sea", description: "Lightning damage, can shock creatures in water" },
+      { value: "Tundra", label: "Tundra", description: "Cold damage aura, grant temporary hit points" },
+    ]
+  },
+  "path-of-the-ancestral-guardian": {
+    label: "Ancestral Protectors",
+    options: [] // No specific choice needed
+  },
+  
+  // Sorcerer subclasses
+  "draconic-bloodline": {
+    label: "Dragon Ancestor",
+    options: DRACONIC_ANCESTRY.map(d => ({
+      value: d.dragon,
+      label: `${d.dragon} Dragon`,
+      description: `${d.damageType} damage affinity`
+    }))
+  },
+  "storm-sorcery": {
+    label: "Storm Origin",
+    options: [] // No specific choice
+  },
+  
+  // Druid subclasses
+  "circle-of-the-land": {
+    label: "Land Type",
+    options: [
+      { value: "Arctic", label: "Arctic", description: "Cold terrain spells: hold person, spike growth, sleet storm" },
+      { value: "Coast", label: "Coast", description: "Water terrain spells: mirror image, water walk, control water" },
+      { value: "Desert", label: "Desert", description: "Arid terrain spells: blur, silence, create food and water" },
+      { value: "Forest", label: "Forest", description: "Woodland spells: barkskin, call lightning, plant growth" },
+      { value: "Grassland", label: "Grassland", description: "Plains spells: invisibility, daylight, freedom of movement" },
+      { value: "Mountain", label: "Mountain", description: "Highland spells: spider climb, lightning bolt, stone shape" },
+      { value: "Swamp", label: "Swamp", description: "Wetland spells: darkness, stinking cloud, locate creature" },
+      { value: "Underdark", label: "Underdark", description: "Underground spells: web, gaseous form, greater invisibility" },
+    ]
+  },
+  
+  // Ranger subclasses
+  "hunter": {
+    label: "Hunter's Prey",
+    options: [
+      { value: "Colossus Slayer", label: "Colossus Slayer", description: "Extra 1d8 damage when enemy is below max HP" },
+      { value: "Giant Killer", label: "Giant Killer", description: "Reaction attack when Large or larger creature attacks" },
+      { value: "Horde Breaker", label: "Horde Breaker", description: "Attack a second creature within 5 feet" },
+    ]
+  },
+  "beast-master": {
+    label: "Companion Type",
+    options: [
+      { value: "Beast of the Land", label: "Beast of the Land", description: "Medium beast companion with charging attack" },
+      { value: "Beast of the Sky", label: "Beast of the Sky", description: "Small flying companion with flyby attack" },
+      { value: "Beast of the Sea", label: "Beast of the Sea", description: "Medium swimming companion with blinding strike" },
+    ]
+  },
+  "gloom-stalker": {
+    label: "Stalker Origin",
+    options: [] // No specific choice
+  },
+  
+  // Warlock subclasses
+  "the-fiend": {
+    label: "Fiendish Patron",
+    options: [
+      { value: "Archdevil", label: "Archdevil", description: "Devil lord from the Nine Hells" },
+      { value: "Demon Lord", label: "Demon Lord", description: "Chaotic demon prince from the Abyss" },
+      { value: "Yugoloth Lord", label: "Yugoloth Lord", description: "Mercenary fiend from Gehenna" },
+    ]
+  },
+  "the-great-old-one": {
+    label: "Eldritch Entity",
+    options: [
+      { value: "Cthulhu", label: "Cthulhu", description: "The dreaming god beneath the waves" },
+      { value: "Dendar", label: "Dendar", description: "The Night Serpent who feeds on nightmares" },
+      { value: "Ghaunadaur", label: "Ghaunadaur", description: "The Elder Eye, god of abominations" },
+      { value: "Tharizdun", label: "Tharizdun", description: "The Chained God of eternal darkness" },
+      { value: "Unknown", label: "Unknowable Entity", description: "A nameless horror from beyond the stars" },
+    ]
+  },
+  "the-archfey": {
+    label: "Fey Patron",
+    options: [
+      { value: "Summer Court", label: "Summer Court", description: "Titania and the Seelie fey" },
+      { value: "Winter Court", label: "Winter Court", description: "The Queen of Air and Darkness" },
+      { value: "The Green Lord", label: "The Green Lord", description: "Oberon, lord of nature" },
+    ]
+  },
+  
+  // Fighter subclasses
+  "battle-master": {
+    label: "Combat Superiority",
+    options: [] // Maneuvers are selected at level up, not at subclass selection
+  },
+  
+  // Cleric domains - usually don't need extra choices
+  // Wizard schools - usually don't need extra choices
+  // Monk traditions - usually don't need extra choices
+  // Paladin oaths - usually don't need extra choices
+  // Rogue archetypes - usually don't need extra choices
+  // Bard colleges - usually don't need extra choices
+};
+
 // Custom icons for each class
 const CLASS_ICONS: Record<string, LucideIcon> = {
   "barbarian": Flame,
@@ -347,6 +480,7 @@ const initialDraft: CharacterDraft = {
   draconicAncestry: "",
   dndClass: null,
   selectedSubclass: null,
+  subclassChoice: "",
   selectedWeapon: "",
   selectedArmor: "",
   selectedGear: "",
@@ -1163,7 +1297,7 @@ export default function CharacterCreator() {
                                   {draft.dndClass.archetypes.map((arch) => (
                                     <div 
                                       key={arch.slug} 
-                                      onClick={() => updateDraft({ selectedSubclass: arch })}
+                                      onClick={() => updateDraft({ selectedSubclass: arch, subclassChoice: "" })}
                                       data-testid={`subclass-${arch.slug}`}
                                       className={`p-3 rounded-xl border-2 cursor-pointer transition-all
                                         ${draft.selectedSubclass?.slug === arch.slug 
@@ -1174,6 +1308,10 @@ export default function CharacterCreator() {
                                       <span className={`font-bold text-sm ${draft.selectedSubclass?.slug === arch.slug ? 'text-amber-900' : 'text-amber-800'}`}>
                                         {arch.name}
                                       </span>
+                                      {/* Show indicator if subclass has choices */}
+                                      {SUBCLASS_CHOICES[arch.slug]?.options.length > 0 && (
+                                        <span className="ml-2 text-xs text-amber-600">*</span>
+                                      )}
                                     </div>
                                   ))}
                                 </div>
@@ -1182,9 +1320,50 @@ export default function CharacterCreator() {
                                 {draft.selectedSubclass && (
                                   <div className="p-4 rounded-xl bg-gradient-to-br from-amber-100 to-orange-50 border-2 border-amber-300 shadow-sm animate-in fade-in slide-in-from-top-2">
                                     <h4 className="font-display font-bold text-amber-900 text-lg mb-2">{draft.selectedSubclass.name}</h4>
-                                    <p className="text-sm text-amber-800 leading-relaxed">
+                                    <p className="text-sm text-amber-800 leading-relaxed mb-3">
                                       {draft.selectedSubclass.desc || "This subclass provides unique abilities and features as you level up."}
                                     </p>
+                                    
+                                    {/* Subclass Choice Selection */}
+                                    {(() => {
+                                      const subclassChoiceData = SUBCLASS_CHOICES[draft.selectedSubclass.slug];
+                                      if (!subclassChoiceData || subclassChoiceData.options.length === 0) return null;
+                                      
+                                      return (
+                                        <div className="mt-4 pt-4 border-t border-amber-300">
+                                          <Label className="text-sm font-bold text-amber-900 flex items-center gap-2 mb-3">
+                                            <Sparkles className="w-4 h-4 text-amber-600" />
+                                            {subclassChoiceData.label}
+                                          </Label>
+                                          <div className="grid grid-cols-1 gap-2">
+                                            {subclassChoiceData.options.map((option) => (
+                                              <div
+                                                key={option.value}
+                                                onClick={() => updateDraft({ subclassChoice: option.value })}
+                                                data-testid={`subclass-choice-${option.value}`}
+                                                className={`p-3 rounded-lg border cursor-pointer transition-all
+                                                  ${draft.subclassChoice === option.value
+                                                    ? 'border-amber-600 bg-amber-200/50 ring-1 ring-amber-500'
+                                                    : 'border-amber-200 bg-white/50 hover:border-amber-400 hover:bg-amber-50'
+                                                  }`}
+                                              >
+                                                <div className="flex items-center justify-between">
+                                                  <span className={`font-semibold text-sm ${draft.subclassChoice === option.value ? 'text-amber-900' : 'text-amber-800'}`}>
+                                                    {option.label}
+                                                  </span>
+                                                  {draft.subclassChoice === option.value && (
+                                                    <CheckCircle2 className="w-4 h-4 text-amber-700" />
+                                                  )}
+                                                </div>
+                                                {option.description && (
+                                                  <p className="text-xs text-amber-600 mt-1">{option.description}</p>
+                                                )}
+                                              </div>
+                                            ))}
+                                          </div>
+                                        </div>
+                                      );
+                                    })()}
                                   </div>
                                 )}
                               </div>
