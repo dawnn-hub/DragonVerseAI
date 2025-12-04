@@ -392,7 +392,7 @@ ${monster.actions?.map((a: any) => `• ${a.name}: ${a.desc}`).join('\n') || ''}
 
 export async function getAllRacesDetailed(): Promise<RaceDetail[]> {
   try {
-    const response = await fetch(`${OPEN5E_BASE}/races/?limit=50`);
+    const response = await fetch(`${OPEN5E_BASE}/races/?limit=200`);
     if (response.ok) {
       const data = await response.json();
       return data.results || [];
