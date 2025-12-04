@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useParams, useLocation, Link } from "wouter";
 import { Button } from "@/components/ui/button";
@@ -195,7 +195,8 @@ export default function CharacterSheet() {
   });
 
   // Initialize local state when character loads
-  useMemo(() => {
+  const characterId = character?.id;
+  useEffect(() => {
     if (character) {
       const inv = (character.inventory as InventoryItem[]) || [];
       setEditedInventory(inv);
@@ -203,8 +204,30 @@ export default function CharacterSheet() {
       const spells = (character.spells as { prepared?: string[] }) || {};
       setPreparedSpells(spells.prepared || []);
     }
-  }, [character?.id]);
+  }, [characterId]);
 
+  // All useMemo hooks must be before early returns
+  const spellsByLevel = useMemo(() => {
+    const grouped: Record<number, DndSpell[]> = {};
+    classSpells.forEach((spell: DndSpell) => {
+      const level = typeof spell.level === 'string' 
+        ? (spell.level.toLowerCase() === 'cantrip' ? 0 : parseInt(spell.level) || 0)
+        : spell.level;
+      if (!grouped[level]) grouped[level] = [];
+      grouped[level].push(spell);
+    });
+    return grouped;
+  }, [classSpells]);
+
+  // Computed values that don't need to be hooks
+  const classKey = character?.class?.toLowerCase() || '';
+  const classColor = CLASS_COLORS[classKey] || "from-gray-500 to-gray-700";
+  const profBonus = getProficiencyBonus(character?.level || 1);
+  const conMod = getModifier(character?.con || 10);
+  const hitDie = getHitDie(character?.class || 'fighter');
+  const maxHP = calculateMaxHP(character?.level || 1, conMod, hitDie);
+
+  // Early returns after all hooks
   if (authLoading || isLoading) {
     return (
       <div className="min-h-screen parchment flex items-center justify-center">
@@ -237,13 +260,6 @@ export default function CharacterSheet() {
       </div>
     );
   }
-
-  const classKey = character.class.toLowerCase();
-  const classColor = CLASS_COLORS[classKey] || "from-gray-500 to-gray-700";
-  const profBonus = getProficiencyBonus(character.level);
-  const conMod = getModifier(character.con);
-  const hitDie = getHitDie(character.class);
-  const maxHP = calculateMaxHP(character.level, conMod, hitDie);
 
   const handleSave = () => {
     updateMutation.mutate({
@@ -299,18 +315,6 @@ export default function CharacterSheet() {
     });
     setHasUnsavedChanges(true);
   };
-
-  const spellsByLevel = useMemo(() => {
-    const grouped: Record<number, DndSpell[]> = {};
-    classSpells.forEach((spell: DndSpell) => {
-      const level = typeof spell.level === 'string' 
-        ? (spell.level.toLowerCase() === 'cantrip' ? 0 : parseInt(spell.level) || 0)
-        : spell.level;
-      if (!grouped[level]) grouped[level] = [];
-      grouped[level].push(spell);
-    });
-    return grouped;
-  }, [classSpells]);
 
   return (
     <div className="min-h-screen parchment">
