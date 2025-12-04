@@ -148,6 +148,18 @@ const RACE_SHORT_DESCRIPTIONS: Record<string, string> = {
   "autognome": "Mechanical beings created by gnomes, clockwork constructs with their own souls.",
   "plasmoid": "Amorphous ooze-like beings who can reshape their bodies at will.",
   
+  // Additional Races from Open5e
+  "alseid": "Graceful deer-centaurs who dwell in enchanted forests as guardians of nature.",
+  "catfolk": "Feline humanoids known for their agility, curiosity, and love of exploration.",
+  "darakhul": "Intelligent undead ghouls who have built an empire beneath the earth.",
+  "derro": "Maddened dwarf-like beings from the Underdark twisted by dark experiments.",
+  "drow": "Dark elves who dwell in the Underdark, known for their cunning and magic.",
+  "erina": "Hedgehog-like folk who are friendly, brave, and fiercely loyal to their friends.",
+  "gearforged": "Souls transferred into mechanical bodies, living constructs with mortal minds.",
+  "mushroomfolk": "Fungal humanoids who communicate through spores and tend to underground gardens.",
+  "satarre": "Enigmatic beings touched by the void, often serving as mercenaries and mystics.",
+  "shade": "Humanoids infused with shadow essence, dwelling between light and darkness.",
+  
   // Subraces
   "high-elf": "Elves with a natural gift for magic and a deep appreciation for the arcane arts.",
   "wood-elf": "Forest-dwelling elves who are swift, stealthy, and attuned to nature.",
