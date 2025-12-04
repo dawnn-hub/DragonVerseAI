@@ -530,6 +530,153 @@ function hexDistance(a: { q: number, r: number }, b: { q: number, r: number }): 
 // Convert hex distance to feet (5 ft per hex)
 const HEX_SIZE_FEET = 5;
 
+// Class Resource Types (shared with frontend)
+interface ClassResources {
+  rageUses?: { current: number; max: number };
+  bardicInspiration?: { current: number; max: number };
+  channelDivinity?: { current: number; max: number };
+  layOnHandsPool?: number;
+  wildShapeUses?: { current: number; max: number };
+  actionSurge?: { current: number; max: number };
+  secondWind?: { current: number; max: number };
+  kiPoints?: { current: number; max: number };
+  divineSmite?: boolean;
+  sorceryPoints?: { current: number; max: number };
+  arcaneRecovery?: { usedThisDay: boolean };
+}
+
+// Initialize class resources based on class and level (PHB rules)
+function initializeClassResources(classLower: string, level: number, chaMod: number): ClassResources {
+  const resources: ClassResources = {};
+  
+  switch (classLower) {
+    case 'barbarian':
+      resources.rageUses = { current: Math.min(2 + Math.floor((level - 1) / 4), 6), max: Math.min(2 + Math.floor((level - 1) / 4), 6) };
+      break;
+    case 'bard':
+      const bardicMax = Math.max(1, chaMod);
+      resources.bardicInspiration = { current: bardicMax, max: bardicMax };
+      break;
+    case 'cleric':
+      resources.channelDivinity = { current: level >= 18 ? 3 : level >= 6 ? 2 : 1, max: level >= 18 ? 3 : level >= 6 ? 2 : 1 };
+      break;
+    case 'druid':
+      resources.wildShapeUses = { current: 2, max: 2 };
+      break;
+    case 'fighter':
+      if (level >= 2) resources.actionSurge = { current: level >= 17 ? 2 : 1, max: level >= 17 ? 2 : 1 };
+      resources.secondWind = { current: 1, max: 1 };
+      break;
+    case 'monk':
+      resources.kiPoints = { current: level, max: level };
+      break;
+    case 'paladin':
+      resources.channelDivinity = { current: 1, max: 1 };
+      resources.layOnHandsPool = level * 5;
+      resources.divineSmite = true;
+      break;
+    case 'sorcerer':
+      resources.sorceryPoints = { current: level, max: level };
+      break;
+    case 'warlock':
+      // Warlock uses Pact Magic (spell slots) - handled separately
+      break;
+    case 'wizard':
+      resources.arcaneRecovery = { usedThisDay: false };
+      break;
+  }
+  
+  return resources;
+}
+
+// Map ability names to resource keys for consumption
+const ABILITY_RESOURCE_MAP: Record<string, { resourceKey: keyof ClassResources; consumeType: 'decrement' | 'flag' }> = {
+  'rage': { resourceKey: 'rageUses', consumeType: 'decrement' },
+  'bardic inspiration': { resourceKey: 'bardicInspiration', consumeType: 'decrement' },
+  'channel divinity': { resourceKey: 'channelDivinity', consumeType: 'decrement' },
+  'turn undead': { resourceKey: 'channelDivinity', consumeType: 'decrement' },
+  'preserve life': { resourceKey: 'channelDivinity', consumeType: 'decrement' },
+  'wild shape': { resourceKey: 'wildShapeUses', consumeType: 'decrement' },
+  'action surge': { resourceKey: 'actionSurge', consumeType: 'decrement' },
+  'second wind': { resourceKey: 'secondWind', consumeType: 'decrement' },
+  'flurry of blows': { resourceKey: 'kiPoints', consumeType: 'decrement' },
+  'patient defense': { resourceKey: 'kiPoints', consumeType: 'decrement' },
+  'step of the wind': { resourceKey: 'kiPoints', consumeType: 'decrement' },
+  'stunning strike': { resourceKey: 'kiPoints', consumeType: 'decrement' },
+  'lay on hands': { resourceKey: 'layOnHandsPool', consumeType: 'decrement' },
+  'divine smite': { resourceKey: 'divineSmite', consumeType: 'flag' },
+  'font of magic': { resourceKey: 'sorceryPoints', consumeType: 'decrement' },
+  'metamagic': { resourceKey: 'sorceryPoints', consumeType: 'decrement' },
+  'arcane recovery': { resourceKey: 'arcaneRecovery', consumeType: 'flag' },
+};
+
+// Try to consume a class resource - returns { success, message, newResources }
+function consumeClassResource(
+  abilityName: string, 
+  resources: ClassResources,
+  cost: number = 1
+): { success: boolean; message: string; newResources: ClassResources } {
+  const abilityLower = abilityName.toLowerCase();
+  const mapping = ABILITY_RESOURCE_MAP[abilityLower];
+  
+  if (!mapping) {
+    // Ability doesn't require a resource (standard attacks, cantrips, etc.)
+    return { success: true, message: '', newResources: resources };
+  }
+  
+  const resourceKey = mapping.resourceKey;
+  const consumeType = mapping.consumeType;
+  const newResources = { ...resources };
+  
+  if (consumeType === 'decrement') {
+    const resource = resources[resourceKey] as { current: number; max: number } | number | undefined;
+    
+    if (typeof resource === 'number') {
+      // Pool-type resource (Lay on Hands)
+      if (resource < cost) {
+        return { 
+          success: false, 
+          message: `Not enough ${abilityName} pool remaining (have ${resource}, need ${cost})`,
+          newResources: resources 
+        };
+      }
+      (newResources as any)[resourceKey] = resource - cost;
+    } else if (resource && typeof resource === 'object' && 'current' in resource) {
+      // Uses-type resource (Rage, Ki, etc.)
+      if (resource.current < cost) {
+        return { 
+          success: false, 
+          message: `No ${abilityName} uses remaining (${resource.current}/${resource.max})`,
+          newResources: resources 
+        };
+      }
+      (newResources as any)[resourceKey] = { ...resource, current: resource.current - cost };
+    } else {
+      return { 
+        success: false, 
+        message: `${abilityName} is not available for this class`,
+        newResources: resources 
+      };
+    }
+  } else if (consumeType === 'flag') {
+    const resource = resources[resourceKey];
+    if (resourceKey === 'arcaneRecovery') {
+      const ar = resource as { usedThisDay: boolean } | undefined;
+      if (!ar || ar.usedThisDay) {
+        return { 
+          success: false, 
+          message: 'Arcane Recovery already used today',
+          newResources: resources 
+        };
+      }
+      (newResources as any)[resourceKey] = { usedThisDay: true };
+    }
+    // Divine Smite uses spell slots, not tracked here
+  }
+  
+  return { success: true, message: '', newResources };
+}
+
 // D&D 5e Treasure Generation (DMG Tables)
 interface TreasureLoot {
   coins: { gold: number; silver: number; copper: number };
@@ -1394,6 +1541,7 @@ Make it appropriate for the character's level and class. Be creative and atmosph
 
       // Calculate character HP
       const conMod = Math.floor((character.con - 10) / 2);
+      const chaMod = Math.floor((character.cha - 10) / 2);
       const hitDice: Record<string, number> = {
         barbarian: 12, fighter: 10, paladin: 10, ranger: 10,
         bard: 8, cleric: 8, druid: 8, monk: 8, rogue: 8, warlock: 8,
@@ -1401,6 +1549,9 @@ Make it appropriate for the character's level and class. Be creative and atmosph
       };
       const hitDie = hitDice[character.class.toLowerCase()] || 8;
       const maxHp = hitDie + conMod + ((character.level - 1) * (Math.ceil(hitDie / 2) + 1 + conMod));
+
+      // Initialize class resources (Rage, Ki, Channel Divinity, etc.)
+      const classResources = initializeClassResources(character.class.toLowerCase(), character.level, chaMod);
 
       // Create the solo session
       const session = await storage.createSoloSession({
@@ -1413,6 +1564,7 @@ Make it appropriate for the character's level and class. Be creative and atmosph
         maxHp: maxHp,
         tempHp: 0,
         spellSlots: {},
+        classResources: classResources,
         conditions: [],
         narrativeState: {
           mainObjective: campaignData.mainObjective,
@@ -1632,6 +1784,27 @@ Make it appropriate for the character's level and class. Be creative and atmosph
         return;
       }
 
+      // Check and consume class resources if ability requires them
+      const currentResources = (session.classResources as ClassResources) || {};
+      const resourceCheck = consumeClassResource(abilityId, currentResources);
+      
+      if (!resourceCheck.success) {
+        // Resource depleted - return error
+        res.status(400).json({ 
+          error: resourceCheck.message,
+          resourceDepleted: true,
+          classResources: currentResources
+        });
+        return;
+      }
+      
+      // If resource was consumed, update session
+      if (JSON.stringify(resourceCheck.newResources) !== JSON.stringify(currentResources)) {
+        await storage.updateSoloSession(session.id, userId, { 
+          classResources: resourceCheck.newResources 
+        });
+      }
+
       // Roll dice based on ability type
       const rolls: DiceRoll[] = [];
       let resultMessage = "";
@@ -1692,7 +1865,12 @@ Make it appropriate for the character's level and class. Be creative and atmosph
         result: resultMessage
       });
 
-      res.json({ rolls, result: resultMessage });
+      res.json({ 
+        rolls, 
+        result: resultMessage, 
+        classResources: resourceCheck.newResources,
+        abilityId 
+      });
     } catch (error) {
       console.error("Ability error:", error);
       res.status(500).json({ error: "Failed to process ability" });
