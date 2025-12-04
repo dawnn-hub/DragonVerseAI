@@ -854,7 +854,8 @@ export default function CharacterCreator() {
                         value={String(draft.level || 1)}
                         onValueChange={(value) => {
                           const newLevel = parseInt(value);
-                          const hitDie = draft.dndClass?.hit_dice ? parseInt(draft.dndClass.hit_dice.replace('d', '')) : 8;
+                          const hitDieMatch = draft.dndClass?.hit_dice?.match(/d(\d+)/);
+                          const hitDie = hitDieMatch ? parseInt(hitDieMatch[1]) : 8;
                           const newRolls = newLevel > 1 ? generateHpRolls(hitDie, newLevel - 1) : [];
                           updateDraft({ level: newLevel, hpRolls: newRolls });
                         }}
@@ -1157,7 +1158,8 @@ export default function CharacterCreator() {
                               key={cls.slug}
                               data-testid={`class-${cls.slug}`}
                               onClick={() => {
-                                const hitDie = cls.hit_dice ? parseInt(cls.hit_dice.replace('d', '')) : 8;
+                                const hitDieMatch = cls.hit_dice?.match(/d(\d+)/);
+                                const hitDie = hitDieMatch ? parseInt(hitDieMatch[1]) : 8;
                                 const newRolls = (draft.level || 1) > 1 ? generateHpRolls(hitDie, (draft.level || 1) - 1) : [];
                                 updateDraft({ dndClass: cls, selectedSubclass: null, selectedWeapon: "", selectedArmor: "", selectedGear: "", hasShield: false, hpRolls: newRolls });
                               }}
@@ -2609,7 +2611,8 @@ export default function CharacterCreator() {
             const characterLevel = draft.level || 1;
             
             // Calculate HP (D&D 5e rules: max HP at level 1, rolls for subsequent levels)
-            const hitDieValue = draft.dndClass?.hit_dice ? parseInt(draft.dndClass.hit_dice.replace('d', '')) : 8;
+            const hitDieMatch = draft.dndClass?.hit_dice?.match(/d(\d+)/);
+            const hitDieValue = hitDieMatch ? parseInt(hitDieMatch[1]) : 8;
             const level1HP = hitDieValue + conMod;
             
             // Calculate total HP for levels > 1 using stored rolls
