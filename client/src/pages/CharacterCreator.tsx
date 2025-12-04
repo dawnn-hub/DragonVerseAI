@@ -2630,7 +2630,8 @@ export default function CharacterCreator() {
             const maxHP = calculateTotalHP();
             
             // Hit Dice display (e.g., "5d10" for level 5 Fighter)
-            const hitDiceDisplay = `${characterLevel}${draft.dndClass?.hit_dice || 'd8'}`;
+            const dieType = hitDieMatch ? `d${hitDieMatch[1]}` : 'd8';
+            const hitDiceDisplay = `${characterLevel}${dieType}`;
             
             // Calculate AC
             const getBaseAC = () => {
