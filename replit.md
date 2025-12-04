@@ -106,3 +106,31 @@ Preferred communication style: Simple, everyday language.
 - Custom meta image plugin updates OpenGraph images with correct Replit deployment URLs
 - Environment-based build modes (development vs production)
 - Session persistence across server restarts via database storage
+
+## Recent Changes (December 2025)
+
+### PHB-Accurate Character Sheet Enhancements
+
+**Encumbrance System**:
+- Full PHB Variant Encumbrance rules implementation
+- Size-based carrying capacity adjustments (Tiny ×0.5, Small/Medium ×1, Large ×2, Huge ×4, Gargantuan ×8)
+- Powerful Build trait support (counts as one size larger)
+- Automatic weight tracking for weapons, armor, shields, gear packs, and coins (50 coins = 1 lb)
+- Visual progress bar with color-coded encumbrance status (green/yellow/red)
+- Encumbrance thresholds: Normal < STR×5, Encumbered < STR×10, Heavily Encumbered < STR×15
+
+**Movement Speed Penalties**:
+- Speed reduced by 10 ft when encumbered
+- Speed reduced by 20 ft when heavily encumbered
+- Speed 0 when overloaded
+- Movement card changes to yellow with penalty indicator when affected
+
+**AC Breakdown Improvements**:
+- Light armor: adds full DEX modifier
+- Medium armor: DEX modifier capped at +2
+- Heavy armor: no DEX modifier
+
+**Text Visibility Fix**:
+- Replaced constrained ScrollArea components with expandable details elements
+- All racial traits, subclass features, and background descriptions now fully visible
+- Click to expand/collapse for organized display
