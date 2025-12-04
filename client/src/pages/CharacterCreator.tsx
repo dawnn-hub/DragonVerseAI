@@ -239,15 +239,15 @@ const MAX_ATTUNEMENT_SLOTS = 3;
 // Shield weight from PHB
 const SHIELD_WEIGHT = 6;
 
-// Gear pack weights (approximate, based on PHB individual item weights)
+// Gear packs (weight not tracked for adventuring gear packs)
 const GEAR_PACKS = [
-  { name: "Explorer's Pack", contents: "Backpack, bedroll, mess kit, tinderbox, 10 torches, 10 days rations, waterskin, 50 ft rope", weight: 59 },
-  { name: "Dungeoneer's Pack", contents: "Backpack, crowbar, hammer, 10 pitons, 10 torches, tinderbox, 10 days rations, waterskin, 50 ft rope", weight: 61.5 },
-  { name: "Burglar's Pack", contents: "Backpack, ball bearings, string, bell, 5 candles, crowbar, hammer, 10 pitons, hooded lantern, 2 flasks oil, 5 days rations, tinderbox, waterskin", weight: 44.5 },
-  { name: "Priest's Pack", contents: "Backpack, blanket, 10 candles, tinderbox, alms box, 2 blocks incense, censer, vestments, 2 days rations, waterskin", weight: 24 },
-  { name: "Scholar's Pack", contents: "Backpack, book of lore, bottle of ink, ink pen, 10 sheets parchment, little bag of sand, small knife", weight: 10 },
-  { name: "Entertainer's Pack", contents: "Backpack, bedroll, 2 costumes, 5 candles, 5 days rations, waterskin, disguise kit", weight: 38 },
-  { name: "Diplomat's Pack", contents: "Chest, 2 cases for maps/scrolls, fine clothes, bottle of ink, ink pen, lamp, 2 flasks oil, 5 sheets paper, vial perfume, sealing wax, soap", weight: 36 },
+  { name: "Explorer's Pack", contents: "Backpack, bedroll, mess kit, tinderbox, 10 torches, 10 days rations, waterskin, 50 ft rope", weight: 0 },
+  { name: "Dungeoneer's Pack", contents: "Backpack, crowbar, hammer, 10 pitons, 10 torches, tinderbox, 10 days rations, waterskin, 50 ft rope", weight: 0 },
+  { name: "Burglar's Pack", contents: "Backpack, ball bearings, string, bell, 5 candles, crowbar, hammer, 10 pitons, hooded lantern, 2 flasks oil, 5 days rations, tinderbox, waterskin", weight: 0 },
+  { name: "Priest's Pack", contents: "Backpack, blanket, 10 candles, tinderbox, alms box, 2 blocks incense, censer, vestments, 2 days rations, waterskin", weight: 0 },
+  { name: "Scholar's Pack", contents: "Backpack, book of lore, bottle of ink, ink pen, 10 sheets parchment, little bag of sand, small knife", weight: 0 },
+  { name: "Entertainer's Pack", contents: "Backpack, bedroll, 2 costumes, 5 candles, 5 days rations, waterskin, disguise kit", weight: 0 },
+  { name: "Diplomat's Pack", contents: "Chest, 2 cases for maps/scrolls, fine clothes, bottle of ink, ink pen, lamp, 2 flasks oil, 5 sheets paper, vial perfume, sealing wax, soap", weight: 0 },
 ];
 
 // Coin weight: 50 coins = 1 lb (per PHB)
