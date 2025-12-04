@@ -5,8 +5,12 @@ const DND5E_BASE = "https://www.dnd5eapi.co/api";
 function stripMarkdown(text: string | null | undefined): string {
   if (!text) return "";
   return text
-    // Remove headers (# ## ### etc)
-    .replace(/^#{1,6}\s+/gm, '')
+    // Remove headers at start of lines (# ## ### etc)
+    .replace(/^#{1,6}\s*/gm, '')
+    // Remove inline ### markers (sometimes appear mid-text)
+    .replace(/\s*#{1,6}\s+/g, ' ')
+    // Remove any remaining # symbols that look like headers
+    .replace(/#{2,}/g, '')
     // Remove bold/italic markers (* ** _ __)
     .replace(/\*\*\*(.+?)\*\*\*/g, '$1')
     .replace(/\*\*(.+?)\*\*/g, '$1')
@@ -16,6 +20,8 @@ function stripMarkdown(text: string | null | undefined): string {
     .replace(/_(.+?)_/g, '$1')
     // Remove standalone asterisks at start of lines (bullet points)
     .replace(/^\s*\*\s+/gm, '• ')
+    // Remove stray asterisks
+    .replace(/\s\*\s/g, ' ')
     // Remove markdown links [text](url) -> text
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
     // Remove inline code backticks
@@ -24,6 +30,7 @@ function stripMarkdown(text: string | null | undefined): string {
     .replace(/^[-*_]{3,}\s*$/gm, '')
     // Clean up excessive whitespace
     .replace(/\n{3,}/g, '\n\n')
+    .replace(/\s{2,}/g, ' ')
     .trim();
 }
 
