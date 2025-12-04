@@ -31,9 +31,11 @@ import {
   getAllRacesDetailed, 
   getAllClassesDetailed, 
   getAllBackgrounds,
+  getSpells,
   type RaceDetail,
   type ClassDetail,
-  type BackgroundDetail
+  type BackgroundDetail,
+  type DndSpell
 } from "@/lib/api";
 import { getRaceImage } from "@/lib/raceImages";
 
@@ -744,6 +746,27 @@ export default function CharacterCreator() {
   const { data: backgrounds = [], isLoading: loadingBackgrounds } = useQuery({
     queryKey: ['backgrounds'],
     queryFn: getAllBackgrounds,
+  });
+
+  // Fetch class spells for spellcasting classes
+  const spellcasterClasses = ['wizard', 'sorcerer', 'cleric', 'druid', 'bard', 'warlock', 'paladin', 'ranger'];
+  const isSpellcaster = draft.dndClass && spellcasterClasses.includes(draft.dndClass.slug.toLowerCase());
+  
+  const { data: classSpells = [] } = useQuery({
+    queryKey: ['class-spells', draft.dndClass?.slug],
+    queryFn: async () => {
+      if (!draft.dndClass) return [];
+      const allSpells = await getSpells('', 500);
+      const className = draft.dndClass.name.toLowerCase();
+      return allSpells.filter((spell: DndSpell) => {
+        const spellClasses = spell.classes || [];
+        return spellClasses.some((c: string | { name: string }) => {
+          const classStr = typeof c === 'string' ? c : c.name;
+          return classStr.toLowerCase().includes(className);
+        });
+      });
+    },
+    enabled: !!draft.dndClass && isSpellcaster,
   });
 
   const createCharacterMutation = useMutation({
@@ -4069,6 +4092,145 @@ export default function CharacterCreator() {
                         </div>
                       </CardContent>
                     </Card>
+                    
+                    {/* Spells & Cantrips Section - For Spellcasting Classes */}
+                    {isSpellcaster && classSpells.length > 0 && (
+                      <Card className="parchment-light border-amber-300">
+                        <CardContent className="p-4">
+                          <h3 className="text-sm font-bold text-amber-800 uppercase tracking-wide mb-3 border-b border-amber-300 pb-2 flex items-center gap-2">
+                            <Wand2 className="w-4 h-4" />
+                            Spells & Cantrips
+                            <Badge className="ml-auto bg-indigo-200 text-indigo-800 text-xs">
+                              {draft.dndClass?.spellcasting_ability || 'Spellcaster'}
+                            </Badge>
+                          </h3>
+                          
+                          {/* Spellcasting Stats */}
+                          <div className="bg-indigo-50 rounded-lg p-3 border border-indigo-200 mb-4">
+                            <div className="grid grid-cols-3 gap-3 text-center">
+                              <div>
+                                <div className="text-xs text-indigo-600 uppercase font-bold">Ability</div>
+                                <div className="text-lg font-bold text-indigo-900">{draft.dndClass?.spellcasting_ability?.toUpperCase() || 'N/A'}</div>
+                              </div>
+                              <div>
+                                <div className="text-xs text-indigo-600 uppercase font-bold">Spell Save DC</div>
+                                <div className="text-lg font-bold text-indigo-900">
+                                  {(() => {
+                                    const ability = draft.dndClass?.spellcasting_ability?.toLowerCase() || '';
+                                    const abilityScore = ability === 'intelligence' || ability === 'int' ? finalInt :
+                                                        ability === 'wisdom' || ability === 'wis' ? finalWis :
+                                                        ability === 'charisma' || ability === 'cha' ? finalCha : 10;
+                                    const mod = Math.floor((abilityScore - 10) / 2);
+                                    return 8 + profBonus + mod;
+                                  })()}
+                                </div>
+                              </div>
+                              <div>
+                                <div className="text-xs text-indigo-600 uppercase font-bold">Spell Attack</div>
+                                <div className="text-lg font-bold text-indigo-900">
+                                  {(() => {
+                                    const ability = draft.dndClass?.spellcasting_ability?.toLowerCase() || '';
+                                    const abilityScore = ability === 'intelligence' || ability === 'int' ? finalInt :
+                                                        ability === 'wisdom' || ability === 'wis' ? finalWis :
+                                                        ability === 'charisma' || ability === 'cha' ? finalCha : 10;
+                                    const mod = Math.floor((abilityScore - 10) / 2);
+                                    const bonus = profBonus + mod;
+                                    return bonus >= 0 ? `+${bonus}` : bonus;
+                                  })()}
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                          
+                          {/* Cantrips */}
+                          {(() => {
+                            const cantrips = classSpells.filter((s: DndSpell) => s.level === 0 || s.level === '0' || s.level === 'Cantrip');
+                            if (cantrips.length === 0) return null;
+                            return (
+                              <div className="mb-4">
+                                <div className="flex items-center gap-2 mb-2">
+                                  <Star className="w-4 h-4 text-yellow-600" />
+                                  <span className="font-bold text-amber-800">Cantrips (At Will)</span>
+                                  <Badge className="bg-yellow-200 text-yellow-800 text-xs">{cantrips.length} available</Badge>
+                                </div>
+                                <div className="space-y-2 max-h-60 overflow-y-auto">
+                                  {cantrips.slice(0, 20).map((spell: DndSpell, idx: number) => (
+                                    <details key={idx} className="bg-yellow-50 rounded-lg border border-yellow-200">
+                                      <summary className="p-2 cursor-pointer hover:bg-yellow-100 flex items-center justify-between">
+                                        <span className="font-medium text-amber-900">{spell.name}</span>
+                                        <div className="flex items-center gap-2 text-xs">
+                                          <span className="text-amber-600">{spell.school}</span>
+                                          {spell.concentration && <Badge className="bg-purple-200 text-purple-800 text-[10px] px-1">C</Badge>}
+                                        </div>
+                                      </summary>
+                                      <div className="p-3 border-t border-yellow-200 bg-yellow-100/50 text-sm">
+                                        <div className="grid grid-cols-2 gap-2 mb-2 text-xs">
+                                          <div><span className="font-bold text-amber-800">Casting Time:</span> <span className="text-amber-700">{spell.casting_time}</span></div>
+                                          <div><span className="font-bold text-amber-800">Range:</span> <span className="text-amber-700">{spell.range}</span></div>
+                                          <div><span className="font-bold text-amber-800">Duration:</span> <span className="text-amber-700">{spell.duration}</span></div>
+                                          <div><span className="font-bold text-amber-800">Components:</span> <span className="text-amber-700">{Array.isArray(spell.components) ? spell.components.join(', ') : spell.components}</span></div>
+                                        </div>
+                                        <p className="text-amber-700 text-xs whitespace-pre-wrap">
+                                          {Array.isArray(spell.desc) ? spell.desc.join('\n') : spell.desc}
+                                        </p>
+                                      </div>
+                                    </details>
+                                  ))}
+                                </div>
+                              </div>
+                            );
+                          })()}
+                          
+                          {/* Level 1 Spells */}
+                          {(() => {
+                            const level1Spells = classSpells.filter((s: DndSpell) => s.level === 1 || s.level === '1');
+                            if (level1Spells.length === 0) return null;
+                            return (
+                              <div>
+                                <div className="flex items-center gap-2 mb-2">
+                                  <Sparkles className="w-4 h-4 text-blue-600" />
+                                  <span className="font-bold text-amber-800">1st Level Spells</span>
+                                  <Badge className="bg-blue-200 text-blue-800 text-xs">{level1Spells.length} available</Badge>
+                                </div>
+                                <div className="space-y-2 max-h-60 overflow-y-auto">
+                                  {level1Spells.slice(0, 20).map((spell: DndSpell, idx: number) => (
+                                    <details key={idx} className="bg-blue-50 rounded-lg border border-blue-200">
+                                      <summary className="p-2 cursor-pointer hover:bg-blue-100 flex items-center justify-between">
+                                        <span className="font-medium text-amber-900">{spell.name}</span>
+                                        <div className="flex items-center gap-2 text-xs">
+                                          <span className="text-blue-600">{spell.school}</span>
+                                          {spell.ritual && <Badge className="bg-green-200 text-green-800 text-[10px] px-1">R</Badge>}
+                                          {spell.concentration && <Badge className="bg-purple-200 text-purple-800 text-[10px] px-1">C</Badge>}
+                                        </div>
+                                      </summary>
+                                      <div className="p-3 border-t border-blue-200 bg-blue-100/50 text-sm">
+                                        <div className="grid grid-cols-2 gap-2 mb-2 text-xs">
+                                          <div><span className="font-bold text-amber-800">Casting Time:</span> <span className="text-amber-700">{spell.casting_time}</span></div>
+                                          <div><span className="font-bold text-amber-800">Range:</span> <span className="text-amber-700">{spell.range}</span></div>
+                                          <div><span className="font-bold text-amber-800">Duration:</span> <span className="text-amber-700">{spell.duration}</span></div>
+                                          <div><span className="font-bold text-amber-800">Components:</span> <span className="text-amber-700">{Array.isArray(spell.components) ? spell.components.join(', ') : spell.components}</span></div>
+                                        </div>
+                                        <p className="text-amber-700 text-xs whitespace-pre-wrap">
+                                          {Array.isArray(spell.desc) ? spell.desc.join('\n') : spell.desc}
+                                        </p>
+                                        {spell.higher_level && (
+                                          <div className="mt-2 pt-2 border-t border-blue-200">
+                                            <span className="font-bold text-blue-800 text-xs">At Higher Levels:</span>
+                                            <p className="text-blue-700 text-xs">
+                                              {Array.isArray(spell.higher_level) ? spell.higher_level.join('\n') : spell.higher_level}
+                                            </p>
+                                          </div>
+                                        )}
+                                      </div>
+                                    </details>
+                                  ))}
+                                </div>
+                              </div>
+                            );
+                          })()}
+                        </CardContent>
+                      </Card>
+                    )}
                     
                     {/* Equipment & Inventory Section */}
                     <Card className="parchment-light border-amber-300">
