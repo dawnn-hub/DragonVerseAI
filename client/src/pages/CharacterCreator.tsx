@@ -1,6 +1,7 @@
 import { useState, createContext, useContext, ReactNode, useEffect } from "react";
 import { useLocation } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
+import { queryClient } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -752,8 +753,8 @@ export default function CharacterCreator() {
         title: "Character Created!",
         description: `${character.name} is ready for adventure.`,
       });
-      localStorage.setItem('currentCharacterId', character.id);
-      setLocation("/game");
+      queryClient.invalidateQueries({ queryKey: ['characters'] });
+      setLocation("/characters");
     },
     onError: (error) => {
       if (isUnauthorizedError(error as Error)) {

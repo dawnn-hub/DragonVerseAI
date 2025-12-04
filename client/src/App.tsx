@@ -6,6 +6,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/not-found";
 import Home from "@/pages/Home";
 import CharacterCreator from "@/pages/CharacterCreator";
+import CharacterSelect from "@/pages/CharacterSelect";
 import GameTable from "@/pages/GameTable";
 import Auth from "@/pages/Auth";
 
@@ -14,6 +15,7 @@ function Router() {
     <Switch>
       <Route path="/" component={Home} />
       <Route path="/auth" component={Auth} />
+      <Route path="/characters" component={CharacterSelect} />
       <Route path="/create-character" component={CharacterCreator} />
       <Route path="/game" component={GameTable} />
       <Route component={NotFound} />
