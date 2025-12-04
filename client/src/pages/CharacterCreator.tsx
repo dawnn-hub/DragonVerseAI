@@ -17,7 +17,8 @@ import {
   BookOpen, Dices, CheckCircle2, Sparkles, Shield, Heart,
   Eye, Footprints, MessageSquare, Scroll, Home, X,
   Flame, Music, Cross, Leaf, Swords, Hand, Sun, Target,
-  Skull, Wand2, Moon, GraduationCap, Droplets, Hammer, type LucideIcon
+  Skull, Wand2, Moon, GraduationCap, Droplets, Hammer, 
+  Wrench, Package, ScrollText, Star, type LucideIcon
 } from "lucide-react";
 import { Link } from "wouter";
 import { useToast } from "@/hooks/use-toast";
@@ -1402,17 +1403,21 @@ export default function CharacterCreator() {
                     ) : (
                       <div className="space-y-2 pr-4">
                         {backgrounds.map((bg) => (
-                          <Card
+                          <div
                             key={bg.slug}
                             data-testid={`background-${bg.slug}`}
                             onClick={() => updateDraft({ background: bg })}
-                            className={`p-4 cursor-pointer transition-all hover:border-primary/50
-                              ${draft.background?.slug === bg.slug ? 'ring-2 ring-primary bg-primary/5' : ''}
-                            `}
+                            className={`p-4 rounded-xl border-2 cursor-pointer transition-all
+                              ${draft.background?.slug === bg.slug 
+                                ? 'border-amber-600 bg-gradient-to-br from-amber-100 to-orange-50 shadow-lg ring-2 ring-amber-400/50' 
+                                : 'border-amber-200/50 bg-gradient-to-br from-amber-50/50 to-orange-50/30 hover:border-amber-400 hover:shadow-md'
+                              }`}
                           >
-                            <h3 className="font-serif font-bold">{bg.name}</h3>
-                            <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{bg.skill_proficiencies}</p>
-                          </Card>
+                            <h3 className={`font-display font-bold ${draft.background?.slug === bg.slug ? 'text-amber-900' : 'text-amber-800'}`}>
+                              {bg.name}
+                            </h3>
+                            <p className="text-xs text-amber-700/80 mt-1 line-clamp-2">{bg.skill_proficiencies}</p>
+                          </div>
                         ))}
                       </div>
                     )}
@@ -1423,48 +1428,108 @@ export default function CharacterCreator() {
                 <div className="flex-1 min-w-0">
                   {draft.background ? (
                     <ScrollArea className="h-[calc(100vh-280px)]">
-                      <Card className="parchment">
-                        <CardContent className="p-6 space-y-6">
-                          <h2 className="text-2xl font-display">{draft.background.name}</h2>
-
-                          <p className="text-sm leading-relaxed">{draft.background.desc}</p>
-
-                          <div className="grid grid-cols-2 gap-4 text-sm">
-                            <div>
-                              <strong>Skill Proficiencies</strong>
-                              <p className="text-muted-foreground">{draft.background.skill_proficiencies}</p>
+                      <Card className="border-2 border-amber-300 bg-gradient-to-br from-amber-50 to-orange-50 shadow-xl overflow-hidden">
+                        <CardContent className="p-0">
+                          {/* Hero Header */}
+                          <div className="relative bg-gradient-to-r from-amber-700 via-amber-600 to-orange-600 p-6 text-white">
+                            <div className="absolute inset-0 opacity-10">
+                              <div className="absolute inset-0" style={{backgroundImage: 'url("data:image/svg+xml,%3Csvg width="40" height="40" viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg"%3E%3Cpath d="M20 0L40 20L20 40L0 20z" fill="%23000" fill-opacity="0.1"/%3E%3C/svg%3E")'}}></div>
                             </div>
-                            {draft.background.tool_proficiencies && (
-                              <div>
-                                <strong>Tool Proficiencies</strong>
-                                <p className="text-muted-foreground">{draft.background.tool_proficiencies}</p>
+                            <div className="relative">
+                              <div className="flex items-center gap-3 mb-2">
+                                <div className="w-12 h-12 rounded-full bg-white/20 flex items-center justify-center">
+                                  <BookOpen className="w-6 h-6 text-white" />
+                                </div>
+                                <div>
+                                  <h2 className="text-2xl font-display font-bold">{draft.background.name}</h2>
+                                  <p className="text-amber-100 text-sm">Character Background</p>
+                                </div>
                               </div>
-                            )}
-                            {draft.background.languages && (
-                              <div>
-                                <strong>Languages</strong>
-                                <p className="text-muted-foreground">{draft.background.languages}</p>
+                            </div>
+                          </div>
+
+                          <div className="p-6 space-y-6">
+                            {/* Description */}
+                            <p className="text-sm text-amber-900 leading-relaxed">
+                              {draft.background.desc?.replace(/[#*`]/g, '').replace(/\n+/g, ' ').trim() || "This background shapes your character's history and worldview."}
+                            </p>
+
+                            {/* Proficiencies Grid */}
+                            <div className="grid grid-cols-2 gap-4">
+                              {/* Skill Proficiencies */}
+                              <div className="p-4 rounded-xl bg-gradient-to-br from-blue-100 to-indigo-50 border-2 border-blue-200">
+                                <div className="flex items-center gap-2 mb-2">
+                                  <div className="w-8 h-8 rounded-full bg-blue-500 flex items-center justify-center">
+                                    <Sparkles className="w-4 h-4 text-white" />
+                                  </div>
+                                  <h4 className="font-bold text-blue-900 text-sm uppercase tracking-wide">Skills</h4>
+                                </div>
+                                <p className="text-sm text-blue-800">{draft.background.skill_proficiencies || "None"}</p>
+                              </div>
+
+                              {/* Tool Proficiencies */}
+                              <div className="p-4 rounded-xl bg-gradient-to-br from-emerald-100 to-green-50 border-2 border-emerald-200">
+                                <div className="flex items-center gap-2 mb-2">
+                                  <div className="w-8 h-8 rounded-full bg-emerald-500 flex items-center justify-center">
+                                    <Wrench className="w-4 h-4 text-white" />
+                                  </div>
+                                  <h4 className="font-bold text-emerald-900 text-sm uppercase tracking-wide">Tools</h4>
+                                </div>
+                                <p className="text-sm text-emerald-800">{draft.background.tool_proficiencies || "None"}</p>
+                              </div>
+
+                              {/* Languages */}
+                              {draft.background.languages && (
+                                <div className="p-4 rounded-xl bg-gradient-to-br from-purple-100 to-violet-50 border-2 border-purple-200">
+                                  <div className="flex items-center gap-2 mb-2">
+                                    <div className="w-8 h-8 rounded-full bg-purple-500 flex items-center justify-center">
+                                      <ScrollText className="w-4 h-4 text-white" />
+                                    </div>
+                                    <h4 className="font-bold text-purple-900 text-sm uppercase tracking-wide">Languages</h4>
+                                  </div>
+                                  <p className="text-sm text-purple-800">{draft.background.languages}</p>
+                                </div>
+                              )}
+
+                              {/* Equipment */}
+                              <div className={`p-4 rounded-xl bg-gradient-to-br from-orange-100 to-amber-50 border-2 border-orange-200 ${draft.background.languages ? '' : 'col-span-2'}`}>
+                                <div className="flex items-center gap-2 mb-2">
+                                  <div className="w-8 h-8 rounded-full bg-orange-500 flex items-center justify-center">
+                                    <Package className="w-4 h-4 text-white" />
+                                  </div>
+                                  <h4 className="font-bold text-orange-900 text-sm uppercase tracking-wide">Equipment</h4>
+                                </div>
+                                <p className="text-sm text-orange-800">{draft.background.equipment || "Standard adventuring gear"}</p>
+                              </div>
+                            </div>
+
+                            {/* Feature */}
+                            {draft.background.feature && (
+                              <div className="p-5 rounded-xl bg-gradient-to-br from-amber-100 to-yellow-50 border-2 border-amber-400 shadow-sm">
+                                <div className="flex items-center gap-2 mb-3">
+                                  <div className="w-10 h-10 rounded-full bg-gradient-to-br from-amber-500 to-orange-500 flex items-center justify-center shadow-md">
+                                    <Star className="w-5 h-5 text-white" />
+                                  </div>
+                                  <div>
+                                    <h4 className="font-bold text-amber-900 text-sm uppercase tracking-wide">Feature</h4>
+                                    <p className="text-amber-800 font-display font-semibold">{draft.background.feature}</p>
+                                  </div>
+                                </div>
+                                <p className="text-sm text-amber-800 leading-relaxed pl-12">
+                                  {draft.background.feature_desc?.replace(/[#*`]/g, '').replace(/\n+/g, ' ').trim()}
+                                </p>
                               </div>
                             )}
                           </div>
-
-                          <div>
-                            <strong className="text-sm">Equipment</strong>
-                            <p className="text-sm text-muted-foreground">{draft.background.equipment}</p>
-                          </div>
-
-                          {draft.background.feature && (
-                            <div className="bg-primary/5 p-4 rounded-lg border border-primary/20">
-                              <strong className="text-sm">Feature: {draft.background.feature}</strong>
-                              <p className="text-sm text-muted-foreground mt-2">{draft.background.feature_desc}</p>
-                            </div>
-                          )}
                         </CardContent>
                       </Card>
                     </ScrollArea>
                   ) : (
-                    <div className="h-full flex items-center justify-center text-muted-foreground">
-                      Select a background to view details (optional)
+                    <div className="h-full flex items-center justify-center">
+                      <div className="text-center">
+                        <BookOpen className="w-16 h-16 mx-auto text-amber-300/50 mb-4" />
+                        <p className="text-amber-700/70">Select a background to view details</p>
+                      </div>
                     </div>
                   )}
                 </div>
