@@ -51,6 +51,7 @@ import thrikreenImg from '@assets/generated_images/thri-kreen_insectoid_mantis_p
 import vedalkenImg from '@assets/generated_images/vedalken_blue_scholar_portrait.png';
 import verdanImg from '@assets/generated_images/verdan_green_evolved_goblin_portrait.png';
 import yuantiImg from '@assets/generated_images/yuan-ti_snake_humanoid_portrait.png';
+import grungImg from '@assets/generated_images/grung_frog_humanoid_portrait.png';
 
 export const raceImages: Record<string, string> = {
   'dragonborn': dragonbornImg,
@@ -170,7 +171,7 @@ export const raceImages: Record<string, string> = {
   'verdan': verdanImg,
   'yuan-ti': yuantiImg,
   'yuan-ti-pureblood': yuantiImg,
-  'grung': lizardfolkImg,
+  'grung': grungImg,
   'satyr': alseidImg,
   'mousefolk': erinaImg,
   'ratfolk': erinaImg,
