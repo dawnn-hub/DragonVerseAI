@@ -684,11 +684,6 @@ function initializeCombatState(
   };
 }
 
-// Get proficiency bonus by level
-function getProficiencyBonus(level: number): number {
-  return Math.ceil(level / 4) + 1;
-}
-
 // Get attack bonus for player
 function getPlayerAttackBonus(character: Character, isRanged: boolean): number {
   const abilityMod = isRanged ? getAbilityMod(character.dex) : Math.max(getAbilityMod(character.str), getAbilityMod(character.dex));
@@ -1896,8 +1891,93 @@ Make it appropriate for the character's level and class. Be creative and atmosph
         }
       });
 
+      // If monsters go first, process their turns before giving control to player
+      const monsterActions: any[] = [];
+      let playerDamageTotal = 0;
+      let currentIndex = 0;
+      let round = 1;
+      const playerPosition = { q: 2, r: Math.floor(combatMapHeight / 2) };
+
+      while (!initiativeOrder[currentIndex].isPlayer) {
+        const currentCombatant = initiativeOrder[currentIndex];
+        const monster = monsters.find(m => m.id === currentCombatant.id);
+
+        if (monster && monster.currentHp > 0) {
+          // Execute monster turn
+          const result = await executeMonsterTurn(
+            monster,
+            playerPosition,
+            combatMap.layout as HexCell[],
+            character,
+            sessionId
+          );
+
+          monsterActions.push({
+            monsterId: monster.id,
+            monsterName: monster.name,
+            ...result
+          });
+
+          if (result.damage && result.hit) {
+            playerDamageTotal += result.damage;
+          }
+
+          // Update monster position if moved
+          if (result.newPosition) {
+            monster.position = result.newPosition;
+          }
+
+          // Reset monster's turn state
+          if (combatState.turnStates[monster.id]) {
+            combatState.turnStates[monster.id].movementRemaining = monster.speed;
+            combatState.turnStates[monster.id].actionUsed = false;
+            combatState.turnStates[monster.id].bonusActionUsed = false;
+            combatState.turnStates[monster.id].reactionUsed = false;
+          }
+        }
+
+        // Move to next combatant
+        currentIndex = (currentIndex + 1) % initiativeOrder.length;
+
+        // Check if we've looped back to start (new round)
+        if (currentIndex === 0) {
+          round++;
+          combatState.round = round;
+        }
+      }
+
+      // Apply damage to player if monsters attacked first
+      let currentHp = session.currentHp || character.level * 8;
+      if (playerDamageTotal > 0) {
+        currentHp = Math.max(0, currentHp - playerDamageTotal);
+        await storage.updateSoloSession(sessionId, userId, { currentHp });
+      }
+
+      // Set it to player's turn now
+      combatState.currentTurnId = 'player';
+      combatState.turnStates['player'] = {
+        id: 'player',
+        isPlayer: true,
+        movementRemaining: playerSpeed,
+        actionUsed: false,
+        bonusActionUsed: false,
+        reactionUsed: false
+      };
+
+      // Update encounter with processed monster turns
+      await storage.updateSoloEncounter(encounterId, {
+        currentTurnIndex: currentIndex,
+        round: round,
+        combatState: combatState,
+        monsters: monsters
+      });
+
       // Get the updated encounter
       const updatedEncounter = await storage.getSoloEncounter(encounterId);
+
+      const startMessage = monsterActions.length > 0
+        ? `Combat begins! ${monsterActions.map(a => a.message).join(' ')} Your turn!`
+        : `Combat begins! Initiative order: ${initiativeOrder.map(i => `${i.name} (${i.initiative})`).join(', ')}`;
 
       res.json({
         encounter: updatedEncounter,
@@ -1905,7 +1985,10 @@ Make it appropriate for the character's level and class. Be creative and atmosph
         monsters,
         initiativeOrder,
         combatState,
-        message: `Combat begins! Initiative order: ${initiativeOrder.map(i => `${i.name} (${i.initiative})`).join(', ')}`
+        monsterActions,
+        playerDamage: playerDamageTotal,
+        currentHp,
+        message: startMessage
       });
     } catch (error) {
       console.error("Start combat error:", error);
