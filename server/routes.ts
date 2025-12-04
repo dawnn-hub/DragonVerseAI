@@ -488,18 +488,19 @@ function getPlayerDamageDice(character: Character): string {
   return weaponDice[character.class.toLowerCase()] || '1d8';
 }
 
-// Monster AI decision making
+// Monster AI decision making - follows D&D 5e rules
 async function executeMonsterTurn(
   monster: MonsterInstance,
   playerPosition: { q: number, r: number },
   combatMapLayout: HexCell[],
   character: Character,
   sessionId: string
-): Promise<{ action: string, damage?: number, hit?: boolean, message: string }> {
+): Promise<{ action: string, damage?: number, hit?: boolean, message: string, newPosition?: { q: number, r: number } }> {
+  const originalPosition = { ...monster.position };
   const distanceToPlayer = hexDistance(monster.position, playerPosition);
   const distanceInFeet = distanceToPlayer * HEX_SIZE_FEET;
   
-  // Find best action based on distance
+  // Find best action based on distance - prioritize melee if in range
   let selectedAction = monster.actions[0];
   for (const action of monster.actions) {
     const rangeMatch = action.range?.match(/(\d+)/);
@@ -517,51 +518,98 @@ async function executeMonsterTurn(
   const actionRangeInHexes = Math.ceil(actionRangeInFeet / HEX_SIZE_FEET);
   
   let message = "";
-  let newPosition = monster.position;
+  let movedPosition = { ...monster.position };
+  let didMove = false;
   
-  // Move towards player if needed
+  // Move towards player if needed and not already in range
   if (distanceToPlayer > actionRangeInHexes) {
     const movementInHexes = Math.floor(monster.speed / HEX_SIZE_FEET);
     
-    // Simple pathfinding: move towards player
-    const dx = playerPosition.q - monster.position.q;
-    const dr = playerPosition.r - monster.position.r;
+    // Canonical six neighbors in axial hex coordinates
+    // Each step is exactly 1 hex = 5 ft in D&D terms
+    const HEX_NEIGHBORS = [
+      { dq: 1, dr: 0 },   // East
+      { dq: -1, dr: 0 },  // West
+      { dq: 0, dr: 1 },   // Southeast
+      { dq: 0, dr: -1 },  // Northwest
+      { dq: 1, dr: -1 },  // Northeast
+      { dq: -1, dr: 1 }   // Southwest
+    ];
     
-    const moveQ = dx !== 0 ? Math.sign(dx) * Math.min(Math.abs(dx), movementInHexes) : 0;
-    const moveR = dr !== 0 ? Math.sign(dr) * Math.min(Math.abs(dr), movementInHexes - Math.abs(moveQ)) : 0;
+    let remainingMovement = movementInHexes;
+    let currentPos = { ...monster.position };
+    let stepsTaken = 0; // Track actual steps for accurate distance
     
-    newPosition = {
-      q: monster.position.q + moveQ,
-      r: monster.position.r + moveR
-    };
+    while (remainingMovement > 0 && hexDistance(currentPos, playerPosition) > actionRangeInHexes) {
+      const currentDist = hexDistance(currentPos, playerPosition);
+      
+      // Find the best adjacent hex that gets us closer to the player
+      let bestNeighbor: { q: number; r: number } | null = null;
+      let bestDist = currentDist;
+      
+      for (const dir of HEX_NEIGHBORS) {
+        const neighbor = { q: currentPos.q + dir.dq, r: currentPos.r + dir.dr };
+        const neighborCell = combatMapLayout.find(c => c.q === neighbor.q && c.r === neighbor.r);
+        
+        // Only consider walkable cells that get us closer
+        if (neighborCell && neighborCell.walkable) {
+          const neighborDist = hexDistance(neighbor, playerPosition);
+          if (neighborDist < bestDist) {
+            bestDist = neighborDist;
+            bestNeighbor = neighbor;
+          }
+        }
+      }
+      
+      if (bestNeighbor) {
+        currentPos = bestNeighbor;
+        remainingMovement--;
+        stepsTaken++;
+        didMove = true;
+      } else {
+        // No valid move that gets us closer - stop
+        break;
+      }
+    }
     
-    const newDistance = hexDistance(newPosition, playerPosition);
-    message += `${monster.name} moves ${(Math.abs(moveQ) + Math.abs(moveR)) * HEX_SIZE_FEET} ft towards you. `;
-    
-    // Update monster position
-    monster.position = newPosition;
-    
-    // Check if now in range
-    if (newDistance > actionRangeInHexes) {
-      // Can't attack this turn, just moved
+    if (didMove) {
+      movedPosition = currentPos;
+      // Each step = 1 hex = 5 ft, use actual steps taken
+      const movedFeet = stepsTaken * HEX_SIZE_FEET;
+      message += `${monster.name} moves ${movedFeet} ft towards you. `;
+      
+      // Update monster position
+      monster.position = movedPosition;
+      
       await storage.createSoloLog({
         sessionId,
         type: 'movement',
         actor: monster.name,
-        payload: { from: monster.position, to: newPosition }
+        payload: { from: originalPosition, to: movedPosition, distance: movedFeet, stepsTaken }
       });
-      
-      return { action: 'move', message: message + `${monster.name} is not in range to attack.` };
     }
   }
   
-  // Roll attack
+  // Check if in range to attack after movement
+  const finalDistance = hexDistance(monster.position, playerPosition);
+  if (finalDistance > actionRangeInHexes) {
+    // Can't attack this turn, just moved
+    return { 
+      action: 'move', 
+      message: message + `${monster.name} is not in range to attack.`,
+      newPosition: movedPosition
+    };
+  }
+  
+  // Roll attack - D&D 5e rules
   const attackRoll = rollDice(1, 20);
   const attackBonus = selectedAction.attackBonus || 0;
   const attackTotal = attackRoll + attackBonus;
   
-  // Calculate player AC (simplified)
-  const playerAC = 10 + getAbilityMod(character.dex); // Base AC, should use equipped armor
+  // Calculate player AC from equipment or base
+  const baseAC = 10 + getAbilityMod(character.dex);
+  const equipment = character.equipment as any || {};
+  const playerAC = equipment.armorClass || baseAC;
   
   const isCrit = attackRoll === 20;
   const isCritMiss = attackRoll === 1;
@@ -572,8 +620,8 @@ async function executeMonsterTurn(
     const totalDamage = isCrit ? damageResult.total * 2 : damageResult.total;
     
     message += isCrit 
-      ? `Critical Hit! ${monster.name} attacks with ${selectedAction.name} and deals ${totalDamage} ${selectedAction.damageType || ''} damage!`
-      : `${monster.name} attacks with ${selectedAction.name} (${attackTotal} vs AC ${playerAC}) and deals ${totalDamage} ${selectedAction.damageType || ''} damage.`;
+      ? `CRITICAL HIT! ${monster.name} attacks with ${selectedAction.name} and deals ${totalDamage} ${selectedAction.damageType || ''} damage!`
+      : `${monster.name} attacks with ${selectedAction.name} (${attackRoll}+${attackBonus}=${attackTotal} vs AC ${playerAC}) and deals ${totalDamage} ${selectedAction.damageType || ''} damage.`;
     
     await storage.createSoloLog({
       sessionId,
@@ -583,18 +631,21 @@ async function executeMonsterTurn(
       payload: { 
         action: selectedAction.name, 
         attackRoll, 
+        attackBonus,
         attackTotal, 
+        targetAC: playerAC,
         damage: totalDamage,
+        damageType: selectedAction.damageType,
         critical: isCrit
       },
       result: 'hit'
     });
     
-    return { action: 'attack', damage: totalDamage, hit: true, message };
+    return { action: 'attack', damage: totalDamage, hit: true, message, newPosition: movedPosition };
   } else {
     message += isCritMiss
-      ? `Critical Miss! ${monster.name}'s ${selectedAction.name} attack goes wildly astray!`
-      : `${monster.name} attacks with ${selectedAction.name} (${attackTotal} vs AC ${playerAC}) and misses.`;
+      ? `CRITICAL MISS! ${monster.name}'s ${selectedAction.name} attack goes wildly astray!`
+      : `${monster.name} attacks with ${selectedAction.name} (${attackRoll}+${attackBonus}=${attackTotal} vs AC ${playerAC}) and misses.`;
     
     await storage.createSoloLog({
       sessionId,
@@ -604,13 +655,15 @@ async function executeMonsterTurn(
       payload: { 
         action: selectedAction.name, 
         attackRoll, 
+        attackBonus,
         attackTotal,
+        targetAC: playerAC,
         critical: isCritMiss
       },
       result: 'miss'
     });
     
-    return { action: 'attack', damage: 0, hit: false, message };
+    return { action: 'attack', damage: 0, hit: false, message, newPosition: movedPosition };
   }
 }
 

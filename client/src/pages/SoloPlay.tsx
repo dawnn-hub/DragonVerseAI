@@ -574,7 +574,30 @@ function CombatLog({ logs }: { logs: any[] }) {
   );
 }
 
-const HEX_SIZE_COMBAT = 35;
+const HEX_SIZE_COMBAT = 45;
+
+const TERRAIN_TEXTURES: Record<string, { base: string; pattern?: string; border?: string }> = {
+  floor: { base: '#4a4a3a', pattern: '#3d3d2d', border: '#5a5a4a' },
+  wall: { base: '#2a2a2a', pattern: '#1a1a1a', border: '#3a3a3a' },
+  door: { base: '#6b4423', pattern: '#5a3818', border: '#8b6243' },
+  water: { base: '#2a4a6a', pattern: '#1a3a5a', border: '#3a5a7a' },
+  grass: { base: '#3a5a2a', pattern: '#2a4a1a', border: '#4a6a3a' },
+  stone: { base: '#5a5a5a', pattern: '#4a4a4a', border: '#6a6a6a' },
+  treasure: { base: '#6a5a2a', pattern: '#5a4a1a', border: '#8a7a4a' },
+  monster_spawn: { base: '#5a3a3a', pattern: '#4a2a2a', border: '#7a4a4a' },
+};
+
+const MONSTER_ICONS: Record<string, { color: string; symbol: string; bgColor: string }> = {
+  goblin: { color: '#90EE90', symbol: 'G', bgColor: '#2d5a2d' },
+  skeleton: { color: '#E8E8E8', symbol: '☠', bgColor: '#4a4a4a' },
+  wolf: { color: '#8B4513', symbol: 'W', bgColor: '#3d2817' },
+  orc: { color: '#228B22', symbol: 'O', bgColor: '#1a4a1a' },
+  zombie: { color: '#9ACD32', symbol: 'Z', bgColor: '#3a4a2a' },
+  giant_rat: { color: '#8B8B83', symbol: 'R', bgColor: '#4a4a43' },
+  kobold: { color: '#CD853F', symbol: 'K', bgColor: '#5a3a1a' },
+  bandit: { color: '#DC143C', symbol: 'B', bgColor: '#5a1a1a' },
+  default: { color: '#FF6347', symbol: '?', bgColor: '#4a2a2a' },
+};
 
 function CombatHexGrid({ 
   map, 
@@ -584,7 +607,8 @@ function CombatHexGrid({
   onMonsterClick,
   selectedHex,
   selectedMonster,
-  movementRange
+  movementRange,
+  playerPortrait
 }: { 
   map: SoloMap;
   playerPosition: { q: number; r: number };
@@ -594,21 +618,61 @@ function CombatHexGrid({
   selectedHex: { q: number; r: number } | null;
   selectedMonster: MonsterInstance | null;
   movementRange: number;
+  playerPortrait?: string;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
   const [hoverHex, setHoverHex] = useState<{ q: number; r: number } | null>(null);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [isPanning, setIsPanning] = useState(false);
+  const [lastPanPoint, setLastPanPoint] = useState({ x: 0, y: 0 });
+  const [canvasSize, setCanvasSize] = useState({ width: 800, height: 600 });
+  const [playerImage, setPlayerImage] = useState<HTMLImageElement | null>(null);
+
+  useEffect(() => {
+    if (playerPortrait) {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => setPlayerImage(img);
+      img.src = playerPortrait;
+    }
+  }, [playerPortrait]);
+
+  useEffect(() => {
+    const updateSize = () => {
+      if (containerRef.current) {
+        const rect = containerRef.current.getBoundingClientRect();
+        setCanvasSize({ width: rect.width, height: rect.height });
+      }
+    };
+    updateSize();
+    window.addEventListener('resize', updateSize);
+    return () => window.removeEventListener('resize', updateSize);
+  }, []);
+
+  useEffect(() => {
+    if (playerPosition && canvasSize.width > 0) {
+      const centerX = canvasSize.width / 2;
+      const centerY = canvasSize.height / 2;
+      const playerPixel = {
+        x: HEX_SIZE_COMBAT * (3/2 * playerPosition.q),
+        y: HEX_SIZE_COMBAT * (Math.sqrt(3)/2 * playerPosition.q + Math.sqrt(3) * playerPosition.r)
+      };
+      setPan({ x: centerX - playerPixel.x, y: centerY - playerPixel.y });
+    }
+  }, [playerPosition.q, playerPosition.r, canvasSize.width, canvasSize.height]);
 
   const hexToPixel = (q: number, r: number) => {
-    const x = HEX_SIZE_COMBAT * (3/2 * q) + HEX_SIZE_COMBAT * 2;
-    const y = HEX_SIZE_COMBAT * (Math.sqrt(3)/2 * q + Math.sqrt(3) * r) + HEX_SIZE_COMBAT * 2;
+    const x = HEX_SIZE_COMBAT * (3/2 * q) + pan.x;
+    const y = HEX_SIZE_COMBAT * (Math.sqrt(3)/2 * q + Math.sqrt(3) * r) + pan.y;
     return { x, y };
   };
 
   const pixelToHex = (x: number, y: number) => {
-    x = x - HEX_SIZE_COMBAT * 2;
-    y = y - HEX_SIZE_COMBAT * 2;
-    const q = (2/3 * x) / HEX_SIZE_COMBAT;
-    const r = (-1/3 * x + Math.sqrt(3)/3 * y) / HEX_SIZE_COMBAT;
+    const adjustedX = x - pan.x;
+    const adjustedY = y - pan.y;
+    const q = (2/3 * adjustedX) / HEX_SIZE_COMBAT;
+    const r = (-1/3 * adjustedX + Math.sqrt(3)/3 * adjustedY) / HEX_SIZE_COMBAT;
     const s = -q - r;
     let rq = Math.round(q);
     let rr = Math.round(r);
@@ -632,18 +696,170 @@ function CombatHexGrid({
     );
   };
 
+  const drawHexWithTexture = (ctx: CanvasRenderingContext2D, x: number, y: number, terrain: string, contents?: string) => {
+    const texture = TERRAIN_TEXTURES[contents || terrain] || TERRAIN_TEXTURES[terrain] || TERRAIN_TEXTURES.floor;
+    
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const angle = 2 * Math.PI / 6 * (i + 0.5);
+      const px = x + HEX_SIZE_COMBAT * Math.cos(angle);
+      const py = y + HEX_SIZE_COMBAT * Math.sin(angle);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+
+    const gradient = ctx.createRadialGradient(x, y, 0, x, y, HEX_SIZE_COMBAT);
+    gradient.addColorStop(0, texture.base);
+    gradient.addColorStop(0.7, texture.pattern || texture.base);
+    gradient.addColorStop(1, texture.border || texture.base);
+    ctx.fillStyle = gradient;
+    ctx.fill();
+
+    if (terrain === 'floor' || terrain === 'grass') {
+      ctx.save();
+      ctx.globalAlpha = 0.1;
+      for (let i = 0; i < 5; i++) {
+        const dotX = x + (Math.random() - 0.5) * HEX_SIZE_COMBAT * 1.2;
+        const dotY = y + (Math.random() - 0.5) * HEX_SIZE_COMBAT * 1.2;
+        ctx.beginPath();
+        ctx.arc(dotX, dotY, 2, 0, Math.PI * 2);
+        ctx.fillStyle = '#000';
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    if (terrain === 'wall') {
+      ctx.save();
+      ctx.globalAlpha = 0.3;
+      ctx.strokeStyle = '#555';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(x - 10, y - 5);
+      ctx.lineTo(x + 10, y - 5);
+      ctx.moveTo(x - 5, y + 5);
+      ctx.lineTo(x + 15, y + 5);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    if (terrain === 'door') {
+      ctx.save();
+      ctx.fillStyle = '#4a3010';
+      ctx.fillRect(x - 8, y - 12, 16, 24);
+      ctx.fillStyle = '#8a7030';
+      ctx.beginPath();
+      ctx.arc(x + 4, y, 2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    if (terrain === 'water') {
+      ctx.save();
+      ctx.globalAlpha = 0.4;
+      ctx.strokeStyle = '#6af';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x - 15, y);
+      ctx.quadraticCurveTo(x - 7, y - 5, x, y);
+      ctx.quadraticCurveTo(x + 7, y + 5, x + 15, y);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    if (contents === 'treasure') {
+      ctx.save();
+      ctx.fillStyle = '#ffd700';
+      ctx.beginPath();
+      ctx.moveTo(x, y - 8);
+      for (let i = 0; i < 5; i++) {
+        const angle = (i * 4 * Math.PI) / 5 - Math.PI / 2;
+        const r = i % 2 === 0 ? 8 : 4;
+        ctx.lineTo(x + r * Math.cos(angle), y + r * Math.sin(angle));
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+  };
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    canvas.width = canvasSize.width;
+    canvas.height = canvasSize.height;
+
     const layout = map.layout as HexCell[];
     ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = '#0a0a0f';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
 
     layout.forEach(cell => {
       const { x, y } = hexToPixel(cell.q, cell.r);
       
+      if (x < -HEX_SIZE_COMBAT * 2 || x > canvas.width + HEX_SIZE_COMBAT * 2 ||
+          y < -HEX_SIZE_COMBAT * 2 || y > canvas.height + HEX_SIZE_COMBAT * 2) {
+        return;
+      }
+
+      drawHexWithTexture(ctx, x, y, cell.terrain, cell.contents);
+
+      const distToPlayer = hexDistance(cell, playerPosition);
+      const inRange = distToPlayer <= Math.floor(movementRange / 5) && cell.walkable;
+      
+      if (inRange && distToPlayer > 0) {
+        ctx.beginPath();
+        for (let i = 0; i < 6; i++) {
+          const angle = 2 * Math.PI / 6 * (i + 0.5);
+          const px = x + HEX_SIZE_COMBAT * Math.cos(angle);
+          const py = y + HEX_SIZE_COMBAT * Math.sin(angle);
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(100, 255, 100, 0.15)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(100, 255, 100, 0.4)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+
+      if (hoverHex && hoverHex.q === cell.q && hoverHex.r === cell.r) {
+        ctx.beginPath();
+        for (let i = 0; i < 6; i++) {
+          const angle = 2 * Math.PI / 6 * (i + 0.5);
+          const px = x + HEX_SIZE_COMBAT * Math.cos(angle);
+          const py = y + HEX_SIZE_COMBAT * Math.sin(angle);
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fillStyle = cell.walkable ? 'rgba(255, 215, 0, 0.3)' : 'rgba(255, 0, 0, 0.3)';
+        ctx.fill();
+      }
+
+      if (selectedHex && selectedHex.q === cell.q && selectedHex.r === cell.r) {
+        ctx.beginPath();
+        for (let i = 0; i < 6; i++) {
+          const angle = 2 * Math.PI / 6 * (i + 0.5);
+          const px = x + HEX_SIZE_COMBAT * Math.cos(angle);
+          const py = y + HEX_SIZE_COMBAT * Math.sin(angle);
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(0, 255, 0, 0.4)';
+        ctx.fill();
+        ctx.strokeStyle = '#0f0';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+      }
+
       ctx.beginPath();
       for (let i = 0; i < 6; i++) {
         const angle = 2 * Math.PI / 6 * (i + 0.5);
@@ -653,111 +869,179 @@ function CombatHexGrid({
         else ctx.lineTo(px, py);
       }
       ctx.closePath();
-
-      ctx.fillStyle = TERRAIN_COLORS[cell.terrain] || '#3a3a3a';
-      ctx.fill();
-
-      const distToPlayer = hexDistance(cell, playerPosition);
-      const inRange = distToPlayer <= Math.floor(movementRange / 5) && cell.walkable;
-      
-      if (inRange && distToPlayer > 0) {
-        ctx.fillStyle = 'rgba(100, 200, 100, 0.15)';
-        ctx.fill();
-      }
-
-      if (hoverHex && hoverHex.q === cell.q && hoverHex.r === cell.r) {
-        ctx.fillStyle = cell.walkable ? 'rgba(255, 215, 0, 0.3)' : 'rgba(255, 0, 0, 0.3)';
-        ctx.fill();
-      }
-
-      if (selectedHex && selectedHex.q === cell.q && selectedHex.r === cell.r) {
-        ctx.fillStyle = 'rgba(0, 255, 0, 0.4)';
-        ctx.fill();
-      }
-
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
       ctx.lineWidth = 1;
       ctx.stroke();
     });
 
     monsters.filter(m => m.currentHp > 0).forEach(monster => {
       const { x, y } = hexToPixel(monster.position.q, monster.position.r);
+      const monsterKey = monster.name.toLowerCase().replace(/\s+/g, '_');
+      const iconData = MONSTER_ICONS[monsterKey] || MONSTER_ICONS.default;
+      const tokenSize = HEX_SIZE_COMBAT * 0.75;
       
+      ctx.save();
       ctx.beginPath();
-      ctx.arc(x, y, HEX_SIZE_COMBAT * 0.7, 0, 2 * Math.PI);
-      ctx.fillStyle = selectedMonster?.id === monster.id ? '#ff6666' : '#cc3333';
+      ctx.arc(x, y, tokenSize, 0, 2 * Math.PI);
+      const monsterGrad = ctx.createRadialGradient(x - 5, y - 5, 0, x, y, tokenSize);
+      monsterGrad.addColorStop(0, iconData.bgColor);
+      monsterGrad.addColorStop(1, '#1a0a0a');
+      ctx.fillStyle = monsterGrad;
       ctx.fill();
-      ctx.strokeStyle = '#fff';
-      ctx.lineWidth = 2;
-      ctx.stroke();
+      
+      if (selectedMonster?.id === monster.id) {
+        ctx.strokeStyle = '#ff0';
+        ctx.lineWidth = 4;
+        ctx.stroke();
+        ctx.shadowColor = '#ff0';
+        ctx.shadowBlur = 10;
+      } else {
+        ctx.strokeStyle = iconData.color;
+        ctx.lineWidth = 3;
+        ctx.stroke();
+      }
+      ctx.restore();
 
-      ctx.fillStyle = '#fff';
-      ctx.font = 'bold 14px sans-serif';
+      ctx.fillStyle = iconData.color;
+      ctx.font = `bold ${tokenSize}px sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(monster.name.charAt(0), x, y);
+      ctx.fillText(iconData.symbol, x, y);
 
       const hpPercent = monster.currentHp / monster.maxHp;
+      const barWidth = tokenSize * 1.5;
+      const barHeight = 6;
+      const barY = y + tokenSize + 5;
+      
+      ctx.fillStyle = '#222';
+      ctx.fillRect(x - barWidth/2 - 1, barY - 1, barWidth + 2, barHeight + 2);
       ctx.fillStyle = '#333';
-      ctx.fillRect(x - 15, y + 18, 30, 4);
+      ctx.fillRect(x - barWidth/2, barY, barWidth, barHeight);
       ctx.fillStyle = hpPercent > 0.5 ? '#22c55e' : hpPercent > 0.25 ? '#eab308' : '#ef4444';
-      ctx.fillRect(x - 15, y + 18, 30 * hpPercent, 4);
+      ctx.fillRect(x - barWidth/2, barY, barWidth * hpPercent, barHeight);
+
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 10px sans-serif';
+      ctx.fillText(monster.name, x, barY + barHeight + 10);
     });
 
     const playerPos = hexToPixel(playerPosition.q, playerPosition.r);
-    ctx.beginPath();
-    ctx.arc(playerPos.x, playerPos.y, HEX_SIZE_COMBAT * 0.7, 0, 2 * Math.PI);
-    ctx.fillStyle = '#4CAF50';
-    ctx.fill();
-    ctx.strokeStyle = '#fff';
-    ctx.lineWidth = 3;
-    ctx.stroke();
-
-    ctx.fillStyle = '#fff';
-    ctx.font = 'bold 14px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('P', playerPos.x, playerPos.y);
-
-  }, [map, playerPosition, monsters, hoverHex, selectedHex, selectedMonster, movementRange]);
-
-  const handleMouseMove = (e: React.MouseEvent) => {
-    const rect = canvasRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    setHoverHex(pixelToHex(x, y));
-  };
-
-  const handleClick = (e: React.MouseEvent) => {
-    const rect = canvasRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    const hex = pixelToHex(x, y);
-
-    const monster = monsters.find(m => 
-      m.currentHp > 0 && m.position.q === hex.q && m.position.r === hex.r
-    );
+    const playerTokenSize = HEX_SIZE_COMBAT * 0.8;
     
-    if (monster) {
-      onMonsterClick(monster);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(playerPos.x, playerPos.y, playerTokenSize, 0, 2 * Math.PI);
+    
+    if (playerImage) {
+      ctx.clip();
+      ctx.drawImage(
+        playerImage,
+        playerPos.x - playerTokenSize,
+        playerPos.y - playerTokenSize,
+        playerTokenSize * 2,
+        playerTokenSize * 2
+      );
+      ctx.restore();
+      
+      ctx.beginPath();
+      ctx.arc(playerPos.x, playerPos.y, playerTokenSize, 0, 2 * Math.PI);
+      ctx.strokeStyle = '#4CAF50';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 2;
+      ctx.stroke();
     } else {
-      onHexClick(hex.q, hex.r);
+      const playerGrad = ctx.createRadialGradient(playerPos.x - 5, playerPos.y - 5, 0, playerPos.x, playerPos.y, playerTokenSize);
+      playerGrad.addColorStop(0, '#6BCF6B');
+      playerGrad.addColorStop(1, '#2a6a2a');
+      ctx.fillStyle = playerGrad;
+      ctx.fill();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.fillStyle = '#fff';
+      ctx.font = `bold ${playerTokenSize}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('⚔', playerPos.x, playerPos.y);
+    }
+
+  }, [map, playerPosition, monsters, hoverHex, selectedHex, selectedMonster, movementRange, pan, canvasSize, playerImage]);
+
+  const handleMouseDown = (e: React.MouseEvent) => {
+    if (e.button === 0 || e.button === 1) {
+      setIsPanning(true);
+      setLastPanPoint({ x: e.clientX, y: e.clientY });
     }
   };
 
+  const handleMouseUp = (e: React.MouseEvent) => {
+    if (isPanning) {
+      setIsPanning(false);
+      const moved = Math.abs(e.clientX - lastPanPoint.x) + Math.abs(e.clientY - lastPanPoint.y);
+      if (moved < 5) {
+        const rect = canvasRef.current?.getBoundingClientRect();
+        if (!rect) return;
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+        const hex = pixelToHex(x, y);
+
+        const monster = monsters.find(m => 
+          m.currentHp > 0 && m.position.q === hex.q && m.position.r === hex.r
+        );
+        
+        if (monster) {
+          onMonsterClick(monster);
+        } else {
+          onHexClick(hex.q, hex.r);
+        }
+      }
+    }
+  };
+
+  const handleMouseMove = (e: React.MouseEvent) => {
+    if (isPanning) {
+      const dx = e.clientX - lastPanPoint.x;
+      const dy = e.clientY - lastPanPoint.y;
+      setPan(prev => ({ x: prev.x + dx, y: prev.y + dy }));
+      setLastPanPoint({ x: e.clientX, y: e.clientY });
+    } else {
+      const rect = canvasRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      setHoverHex(pixelToHex(x, y));
+    }
+  };
+
+  const handleMouseLeave = () => {
+    setIsPanning(false);
+    setHoverHex(null);
+  };
+
   return (
-    <canvas
-      ref={canvasRef}
-      width={500}
-      height={400}
-      className="cursor-crosshair rounded-lg border-2 border-red-900/50"
-      style={{ background: '#0a0a0f' }}
-      onMouseMove={handleMouseMove}
-      onClick={handleClick}
-      data-testid="combat-hex-grid"
-    />
+    <div 
+      ref={containerRef} 
+      className="w-full h-full relative overflow-hidden rounded-lg border-2 border-red-900/50"
+      style={{ minHeight: '500px' }}
+    >
+      <canvas
+        ref={canvasRef}
+        className={`${isPanning ? 'cursor-grabbing' : 'cursor-crosshair'}`}
+        style={{ background: '#0a0a0f' }}
+        onMouseDown={handleMouseDown}
+        onMouseUp={handleMouseUp}
+        onMouseMove={handleMouseMove}
+        onMouseLeave={handleMouseLeave}
+        data-testid="combat-hex-grid"
+      />
+      <div className="absolute bottom-2 left-2 bg-black/70 px-2 py-1 rounded text-xs text-gray-400">
+        Drag to pan | Click to select
+      </div>
+    </div>
   );
 }
 
@@ -1235,7 +1519,7 @@ function CombatView({
           <MonsterInfoPanel monster={selectedMonster} />
         </div>
 
-        <div className="flex-1 flex items-center justify-center">
+        <div className="flex-1 h-full">
           <CombatHexGrid
             map={combatMap}
             playerPosition={playerPosition}
@@ -1245,6 +1529,7 @@ function CombatView({
             selectedHex={selectedHex}
             selectedMonster={selectedMonster}
             movementRange={playerTurnState?.movementRemaining || 0}
+            playerPortrait={character.portrait || undefined}
           />
         </div>
 
