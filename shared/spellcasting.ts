@@ -323,3 +323,1036 @@ export function buildSpellsData(
     slotsUsed,
   };
 }
+
+// ========== SPELL EFFECT SYSTEM ==========
+
+export type SpellEffectType = 'damage' | 'healing' | 'buff' | 'debuff' | 'utility' | 'summon' | 'control';
+export type DamageType = 'fire' | 'cold' | 'lightning' | 'thunder' | 'acid' | 'poison' | 'necrotic' | 'radiant' | 'force' | 'psychic' | 'bludgeoning' | 'piercing' | 'slashing';
+export type SaveType = 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha';
+
+export interface SpellEffect {
+  type: SpellEffectType;
+  level: number;
+  school: string;
+  concentration?: boolean;
+  duration?: number; // in rounds (-1 for permanent/until dispelled, 0 for instant)
+  attackType?: 'melee' | 'ranged' | 'none';
+  save?: SaveType;
+  saveHalf?: boolean; // half damage on save
+  damage?: {
+    dice: number;
+    sides: number;
+    bonus?: number;
+    type: DamageType;
+    perLevel?: { dice: number; sides: number }; // extra damage per level above base
+  };
+  healing?: {
+    dice: number;
+    sides: number;
+    bonus?: number;
+    perLevel?: { dice: number; sides: number };
+  };
+  condition?: string; // condition name to apply
+  conditionDuration?: number; // rounds
+  areaOfEffect?: { type: 'sphere' | 'cone' | 'line' | 'cube'; size: number };
+  range?: string;
+  selfOnly?: boolean;
+  targetType?: 'creature' | 'self' | 'area' | 'object';
+}
+
+// Predefined spell effects for common D&D 5e spells
+// These are used when casting spells to determine their mechanical effects
+export const SPELL_EFFECTS: Record<string, SpellEffect> = {
+  // ========== CANTRIPS (Level 0) ==========
+  'fire-bolt': {
+    type: 'damage',
+    level: 0,
+    school: 'evocation',
+    attackType: 'ranged',
+    damage: { dice: 1, sides: 10, type: 'fire' },
+    range: '120 feet',
+    targetType: 'creature',
+  },
+  'ray-of-frost': {
+    type: 'damage',
+    level: 0,
+    school: 'evocation',
+    attackType: 'ranged',
+    damage: { dice: 1, sides: 8, type: 'cold' },
+    condition: 'slowed',
+    conditionDuration: 1,
+    range: '60 feet',
+    targetType: 'creature',
+  },
+  'sacred-flame': {
+    type: 'damage',
+    level: 0,
+    school: 'evocation',
+    save: 'dex',
+    damage: { dice: 1, sides: 8, type: 'radiant' },
+    range: '60 feet',
+    targetType: 'creature',
+  },
+  'eldritch-blast': {
+    type: 'damage',
+    level: 0,
+    school: 'evocation',
+    attackType: 'ranged',
+    damage: { dice: 1, sides: 10, type: 'force' },
+    range: '120 feet',
+    targetType: 'creature',
+  },
+  'chill-touch': {
+    type: 'damage',
+    level: 0,
+    school: 'necromancy',
+    attackType: 'ranged',
+    damage: { dice: 1, sides: 8, type: 'necrotic' },
+    condition: 'no-healing',
+    conditionDuration: 1,
+    range: '120 feet',
+    targetType: 'creature',
+  },
+  'toll-the-dead': {
+    type: 'damage',
+    level: 0,
+    school: 'necromancy',
+    save: 'wis',
+    damage: { dice: 1, sides: 12, type: 'necrotic' }, // d12 if damaged, d8 otherwise - we use d12 by default
+    range: '60 feet',
+    targetType: 'creature',
+  },
+  'shocking-grasp': {
+    type: 'damage',
+    level: 0,
+    school: 'evocation',
+    attackType: 'melee',
+    damage: { dice: 1, sides: 8, type: 'lightning' },
+    condition: 'no-reactions',
+    conditionDuration: 1,
+    range: 'Touch',
+    targetType: 'creature',
+  },
+  'poison-spray': {
+    type: 'damage',
+    level: 0,
+    school: 'conjuration',
+    save: 'con',
+    damage: { dice: 1, sides: 12, type: 'poison' },
+    range: '10 feet',
+    targetType: 'creature',
+  },
+  'vicious-mockery': {
+    type: 'damage',
+    level: 0,
+    school: 'enchantment',
+    save: 'wis',
+    damage: { dice: 1, sides: 4, type: 'psychic' },
+    condition: 'disadvantage-attacks',
+    conditionDuration: 1,
+    range: '60 feet',
+    targetType: 'creature',
+  },
+  'spare-the-dying': {
+    type: 'utility',
+    level: 0,
+    school: 'necromancy',
+    range: 'Touch',
+    selfOnly: false,
+    targetType: 'creature',
+  },
+  'guidance': {
+    type: 'buff',
+    level: 0,
+    school: 'divination',
+    concentration: true,
+    duration: 10, // 1 minute
+    range: 'Touch',
+    targetType: 'creature',
+    condition: 'guidance',
+  },
+  'resistance': {
+    type: 'buff',
+    level: 0,
+    school: 'abjuration',
+    concentration: true,
+    duration: 10, // 1 minute
+    range: 'Touch',
+    targetType: 'creature',
+    condition: 'resistance-saves',
+  },
+  'light': {
+    type: 'utility',
+    level: 0,
+    school: 'evocation',
+    duration: 600, // 1 hour
+    range: 'Touch',
+    targetType: 'object',
+  },
+  'mage-hand': {
+    type: 'utility',
+    level: 0,
+    school: 'conjuration',
+    duration: 10, // 1 minute
+    range: '30 feet',
+    targetType: 'area',
+  },
+  'minor-illusion': {
+    type: 'utility',
+    level: 0,
+    school: 'illusion',
+    duration: 10, // 1 minute
+    range: '30 feet',
+    targetType: 'area',
+  },
+  'prestidigitation': {
+    type: 'utility',
+    level: 0,
+    school: 'transmutation',
+    duration: 600, // 1 hour
+    range: '10 feet',
+    targetType: 'area',
+  },
+  'thaumaturgy': {
+    type: 'utility',
+    level: 0,
+    school: 'transmutation',
+    duration: 10, // 1 minute
+    range: '30 feet',
+    targetType: 'area',
+  },
+  'druidcraft': {
+    type: 'utility',
+    level: 0,
+    school: 'transmutation',
+    duration: 0,
+    range: '30 feet',
+    targetType: 'area',
+  },
+  
+  // ========== 1ST LEVEL SPELLS ==========
+  'magic-missile': {
+    type: 'damage',
+    level: 1,
+    school: 'evocation',
+    damage: { dice: 3, sides: 4, bonus: 3, type: 'force', perLevel: { dice: 1, sides: 4 } },
+    range: '120 feet',
+    targetType: 'creature',
+  },
+  'burning-hands': {
+    type: 'damage',
+    level: 1,
+    school: 'evocation',
+    save: 'dex',
+    saveHalf: true,
+    damage: { dice: 3, sides: 6, type: 'fire', perLevel: { dice: 1, sides: 6 } },
+    areaOfEffect: { type: 'cone', size: 15 },
+    range: 'Self',
+    targetType: 'area',
+  },
+  'thunderwave': {
+    type: 'damage',
+    level: 1,
+    school: 'evocation',
+    save: 'con',
+    saveHalf: true,
+    damage: { dice: 2, sides: 8, type: 'thunder', perLevel: { dice: 1, sides: 8 } },
+    areaOfEffect: { type: 'cube', size: 15 },
+    range: 'Self',
+    targetType: 'area',
+  },
+  'chromatic-orb': {
+    type: 'damage',
+    level: 1,
+    school: 'evocation',
+    attackType: 'ranged',
+    damage: { dice: 3, sides: 8, type: 'fire', perLevel: { dice: 1, sides: 8 } }, // player chooses type
+    range: '90 feet',
+    targetType: 'creature',
+  },
+  'inflict-wounds': {
+    type: 'damage',
+    level: 1,
+    school: 'necromancy',
+    attackType: 'melee',
+    damage: { dice: 3, sides: 10, type: 'necrotic', perLevel: { dice: 1, sides: 10 } },
+    range: 'Touch',
+    targetType: 'creature',
+  },
+  'guiding-bolt': {
+    type: 'damage',
+    level: 1,
+    school: 'evocation',
+    attackType: 'ranged',
+    damage: { dice: 4, sides: 6, type: 'radiant', perLevel: { dice: 1, sides: 6 } },
+    condition: 'advantage-next-attack',
+    conditionDuration: 1,
+    range: '120 feet',
+    targetType: 'creature',
+  },
+  'witch-bolt': {
+    type: 'damage',
+    level: 1,
+    school: 'evocation',
+    concentration: true,
+    attackType: 'ranged',
+    damage: { dice: 1, sides: 12, type: 'lightning', perLevel: { dice: 1, sides: 12 } },
+    duration: 10, // 1 minute
+    range: '30 feet',
+    targetType: 'creature',
+  },
+  'ice-knife': {
+    type: 'damage',
+    level: 1,
+    school: 'conjuration',
+    attackType: 'ranged',
+    save: 'dex', // secondary splash damage
+    damage: { dice: 1, sides: 10, type: 'piercing', perLevel: { dice: 1, sides: 6 } }, // +1d6 cold splash
+    range: '60 feet',
+    targetType: 'creature',
+  },
+  'cure-wounds': {
+    type: 'healing',
+    level: 1,
+    school: 'evocation',
+    healing: { dice: 1, sides: 8, perLevel: { dice: 1, sides: 8 } },
+    range: 'Touch',
+    targetType: 'creature',
+  },
+  'healing-word': {
+    type: 'healing',
+    level: 1,
+    school: 'evocation',
+    healing: { dice: 1, sides: 4, perLevel: { dice: 1, sides: 4 } },
+    range: '60 feet',
+    targetType: 'creature',
+  },
+  'goodberry': {
+    type: 'healing',
+    level: 1,
+    school: 'transmutation',
+    healing: { dice: 0, sides: 0, bonus: 10 }, // 10 berries, 1 HP each
+    duration: -1, // until used
+    range: 'Touch',
+    targetType: 'self',
+  },
+  'bless': {
+    type: 'buff',
+    level: 1,
+    school: 'enchantment',
+    concentration: true,
+    duration: 10, // 1 minute
+    condition: 'blessed',
+    conditionDuration: 10,
+    range: '30 feet',
+    targetType: 'creature',
+  },
+  'shield-of-faith': {
+    type: 'buff',
+    level: 1,
+    school: 'abjuration',
+    concentration: true,
+    duration: 100, // 10 minutes
+    condition: 'shielded',
+    conditionDuration: 100,
+    range: '60 feet',
+    targetType: 'creature',
+  },
+  'mage-armor': {
+    type: 'buff',
+    level: 1,
+    school: 'abjuration',
+    duration: 480, // 8 hours
+    condition: 'mage-armor',
+    conditionDuration: 480,
+    range: 'Touch',
+    targetType: 'creature',
+  },
+  'shield': {
+    type: 'buff',
+    level: 1,
+    school: 'abjuration',
+    duration: 1, // until start of next turn
+    condition: 'shield-spell',
+    conditionDuration: 1,
+    range: 'Self',
+    selfOnly: true,
+    targetType: 'self',
+  },
+  'sanctuary': {
+    type: 'buff',
+    level: 1,
+    school: 'abjuration',
+    duration: 10, // 1 minute
+    condition: 'sanctuary',
+    conditionDuration: 10,
+    range: '30 feet',
+    targetType: 'creature',
+  },
+  'hex': {
+    type: 'debuff',
+    level: 1,
+    school: 'enchantment',
+    concentration: true,
+    duration: 600, // 1 hour
+    damage: { dice: 1, sides: 6, type: 'necrotic' }, // bonus damage per hit
+    condition: 'hexed',
+    conditionDuration: 600,
+    range: '90 feet',
+    targetType: 'creature',
+  },
+  'hunters-mark': {
+    type: 'debuff',
+    level: 1,
+    school: 'divination',
+    concentration: true,
+    duration: 600, // 1 hour
+    damage: { dice: 1, sides: 6, type: 'force' }, // bonus damage per hit
+    condition: 'marked',
+    conditionDuration: 600,
+    range: '90 feet',
+    targetType: 'creature',
+  },
+  'bane': {
+    type: 'debuff',
+    level: 1,
+    school: 'enchantment',
+    concentration: true,
+    save: 'cha',
+    duration: 10, // 1 minute
+    condition: 'baned',
+    conditionDuration: 10,
+    range: '30 feet',
+    targetType: 'creature',
+  },
+  'faerie-fire': {
+    type: 'debuff',
+    level: 1,
+    school: 'evocation',
+    concentration: true,
+    save: 'dex',
+    duration: 10, // 1 minute
+    condition: 'outlined',
+    conditionDuration: 10,
+    areaOfEffect: { type: 'cube', size: 20 },
+    range: '60 feet',
+    targetType: 'area',
+  },
+  'sleep': {
+    type: 'control',
+    level: 1,
+    school: 'enchantment',
+    duration: 10, // 1 minute
+    condition: 'asleep',
+    conditionDuration: 10,
+    areaOfEffect: { type: 'sphere', size: 20 },
+    range: '90 feet',
+    targetType: 'area',
+  },
+  'command': {
+    type: 'control',
+    level: 1,
+    school: 'enchantment',
+    save: 'wis',
+    duration: 1,
+    range: '60 feet',
+    targetType: 'creature',
+  },
+  'entangle': {
+    type: 'control',
+    level: 1,
+    school: 'conjuration',
+    concentration: true,
+    save: 'str',
+    duration: 10, // 1 minute
+    condition: 'restrained',
+    conditionDuration: 10,
+    areaOfEffect: { type: 'square', size: 20 } as any,
+    range: '90 feet',
+    targetType: 'area',
+  },
+  'fog-cloud': {
+    type: 'utility',
+    level: 1,
+    school: 'conjuration',
+    concentration: true,
+    duration: 600, // 1 hour
+    areaOfEffect: { type: 'sphere', size: 20 },
+    range: '120 feet',
+    targetType: 'area',
+  },
+  'detect-magic': {
+    type: 'utility',
+    level: 1,
+    school: 'divination',
+    concentration: true,
+    duration: 100, // 10 minutes
+    range: 'Self',
+    selfOnly: true,
+    targetType: 'self',
+  },
+  'identify': {
+    type: 'utility',
+    level: 1,
+    school: 'divination',
+    duration: 0,
+    range: 'Touch',
+    targetType: 'object',
+  },
+  'feather-fall': {
+    type: 'utility',
+    level: 1,
+    school: 'transmutation',
+    duration: 10, // 1 minute
+    range: '60 feet',
+    targetType: 'creature',
+  },
+  'disguise-self': {
+    type: 'utility',
+    level: 1,
+    school: 'illusion',
+    duration: 600, // 1 hour
+    range: 'Self',
+    selfOnly: true,
+    targetType: 'self',
+  },
+  
+  // ========== 2ND LEVEL SPELLS ==========
+  'scorching-ray': {
+    type: 'damage',
+    level: 2,
+    school: 'evocation',
+    attackType: 'ranged',
+    damage: { dice: 6, sides: 6, type: 'fire', perLevel: { dice: 2, sides: 6 } }, // 3 rays at 2d6 each
+    range: '120 feet',
+    targetType: 'creature',
+  },
+  'shatter': {
+    type: 'damage',
+    level: 2,
+    school: 'evocation',
+    save: 'con',
+    saveHalf: true,
+    damage: { dice: 3, sides: 8, type: 'thunder', perLevel: { dice: 1, sides: 8 } },
+    areaOfEffect: { type: 'sphere', size: 10 },
+    range: '60 feet',
+    targetType: 'area',
+  },
+  'spiritual-weapon': {
+    type: 'damage',
+    level: 2,
+    school: 'evocation',
+    attackType: 'melee',
+    damage: { dice: 1, sides: 8, type: 'force', perLevel: { dice: 1, sides: 8 } },
+    duration: 10, // 1 minute
+    range: '60 feet',
+    targetType: 'creature',
+  },
+  'moonbeam': {
+    type: 'damage',
+    level: 2,
+    school: 'evocation',
+    concentration: true,
+    save: 'con',
+    saveHalf: true,
+    damage: { dice: 2, sides: 10, type: 'radiant', perLevel: { dice: 1, sides: 10 } },
+    duration: 10, // 1 minute
+    areaOfEffect: { type: 'cylinder', size: 5 } as any,
+    range: '120 feet',
+    targetType: 'area',
+  },
+  'prayer-of-healing': {
+    type: 'healing',
+    level: 2,
+    school: 'evocation',
+    healing: { dice: 2, sides: 8, perLevel: { dice: 1, sides: 8 } },
+    range: '30 feet',
+    targetType: 'creature',
+  },
+  'lesser-restoration': {
+    type: 'healing',
+    level: 2,
+    school: 'abjuration',
+    range: 'Touch',
+    targetType: 'creature',
+  },
+  'aid': {
+    type: 'buff',
+    level: 2,
+    school: 'abjuration',
+    healing: { dice: 0, sides: 0, bonus: 5 }, // +5 max HP per level above 2nd
+    duration: 480, // 8 hours
+    condition: 'aided',
+    conditionDuration: 480,
+    range: '30 feet',
+    targetType: 'creature',
+  },
+  'blur': {
+    type: 'buff',
+    level: 2,
+    school: 'illusion',
+    concentration: true,
+    duration: 10, // 1 minute
+    condition: 'blurred',
+    conditionDuration: 10,
+    range: 'Self',
+    selfOnly: true,
+    targetType: 'self',
+  },
+  'mirror-image': {
+    type: 'buff',
+    level: 2,
+    school: 'illusion',
+    duration: 10, // 1 minute
+    condition: 'mirror-images',
+    conditionDuration: 10,
+    range: 'Self',
+    selfOnly: true,
+    targetType: 'self',
+  },
+  'invisibility': {
+    type: 'buff',
+    level: 2,
+    school: 'illusion',
+    concentration: true,
+    duration: 600, // 1 hour
+    condition: 'invisible',
+    conditionDuration: 600,
+    range: 'Touch',
+    targetType: 'creature',
+  },
+  'hold-person': {
+    type: 'control',
+    level: 2,
+    school: 'enchantment',
+    concentration: true,
+    save: 'wis',
+    duration: 10, // 1 minute
+    condition: 'paralyzed',
+    conditionDuration: 10,
+    range: '60 feet',
+    targetType: 'creature',
+  },
+  'web': {
+    type: 'control',
+    level: 2,
+    school: 'conjuration',
+    concentration: true,
+    save: 'dex',
+    duration: 600, // 1 hour
+    condition: 'restrained',
+    conditionDuration: 600,
+    areaOfEffect: { type: 'cube', size: 20 },
+    range: '60 feet',
+    targetType: 'area',
+  },
+  'silence': {
+    type: 'control',
+    level: 2,
+    school: 'illusion',
+    concentration: true,
+    duration: 100, // 10 minutes
+    condition: 'silenced',
+    conditionDuration: 100,
+    areaOfEffect: { type: 'sphere', size: 20 },
+    range: '120 feet',
+    targetType: 'area',
+  },
+  'darkness': {
+    type: 'utility',
+    level: 2,
+    school: 'evocation',
+    concentration: true,
+    duration: 100, // 10 minutes
+    areaOfEffect: { type: 'sphere', size: 15 },
+    range: '60 feet',
+    targetType: 'area',
+  },
+  
+  // ========== 3RD LEVEL SPELLS ==========
+  'fireball': {
+    type: 'damage',
+    level: 3,
+    school: 'evocation',
+    save: 'dex',
+    saveHalf: true,
+    damage: { dice: 8, sides: 6, type: 'fire', perLevel: { dice: 1, sides: 6 } },
+    areaOfEffect: { type: 'sphere', size: 20 },
+    range: '150 feet',
+    targetType: 'area',
+  },
+  'lightning-bolt': {
+    type: 'damage',
+    level: 3,
+    school: 'evocation',
+    save: 'dex',
+    saveHalf: true,
+    damage: { dice: 8, sides: 6, type: 'lightning', perLevel: { dice: 1, sides: 6 } },
+    areaOfEffect: { type: 'line', size: 100 },
+    range: 'Self',
+    targetType: 'area',
+  },
+  'spirit-guardians': {
+    type: 'damage',
+    level: 3,
+    school: 'conjuration',
+    concentration: true,
+    save: 'wis',
+    saveHalf: true,
+    damage: { dice: 3, sides: 8, type: 'radiant', perLevel: { dice: 1, sides: 8 } },
+    duration: 100, // 10 minutes
+    areaOfEffect: { type: 'sphere', size: 15 },
+    range: 'Self',
+    targetType: 'area',
+  },
+  'call-lightning': {
+    type: 'damage',
+    level: 3,
+    school: 'conjuration',
+    concentration: true,
+    save: 'dex',
+    saveHalf: true,
+    damage: { dice: 3, sides: 10, type: 'lightning', perLevel: { dice: 1, sides: 10 } },
+    duration: 100, // 10 minutes
+    range: '120 feet',
+    targetType: 'area',
+  },
+  'mass-healing-word': {
+    type: 'healing',
+    level: 3,
+    school: 'evocation',
+    healing: { dice: 1, sides: 4, perLevel: { dice: 1, sides: 4 } },
+    range: '60 feet',
+    targetType: 'creature',
+  },
+  'revivify': {
+    type: 'healing',
+    level: 3,
+    school: 'necromancy',
+    range: 'Touch',
+    targetType: 'creature',
+  },
+  'haste': {
+    type: 'buff',
+    level: 3,
+    school: 'transmutation',
+    concentration: true,
+    duration: 10, // 1 minute
+    condition: 'hasted',
+    conditionDuration: 10,
+    range: '30 feet',
+    targetType: 'creature',
+  },
+  'fly': {
+    type: 'buff',
+    level: 3,
+    school: 'transmutation',
+    concentration: true,
+    duration: 100, // 10 minutes
+    condition: 'flying',
+    conditionDuration: 100,
+    range: 'Touch',
+    targetType: 'creature',
+  },
+  'protection-from-energy': {
+    type: 'buff',
+    level: 3,
+    school: 'abjuration',
+    concentration: true,
+    duration: 600, // 1 hour
+    condition: 'energy-resistance',
+    conditionDuration: 600,
+    range: 'Touch',
+    targetType: 'creature',
+  },
+  'slow': {
+    type: 'debuff',
+    level: 3,
+    school: 'transmutation',
+    concentration: true,
+    save: 'wis',
+    duration: 10, // 1 minute
+    condition: 'slowed',
+    conditionDuration: 10,
+    areaOfEffect: { type: 'cube', size: 40 },
+    range: '120 feet',
+    targetType: 'area',
+  },
+  'bestow-curse': {
+    type: 'debuff',
+    level: 3,
+    school: 'necromancy',
+    concentration: true,
+    save: 'wis',
+    duration: 10, // 1 minute (no concentration at higher levels)
+    condition: 'cursed',
+    conditionDuration: 10,
+    range: 'Touch',
+    targetType: 'creature',
+  },
+  'counterspell': {
+    type: 'utility',
+    level: 3,
+    school: 'abjuration',
+    duration: 0,
+    range: '60 feet',
+    targetType: 'creature',
+  },
+  'dispel-magic': {
+    type: 'utility',
+    level: 3,
+    school: 'abjuration',
+    duration: 0,
+    range: '120 feet',
+    targetType: 'creature',
+  },
+  'remove-curse': {
+    type: 'utility',
+    level: 3,
+    school: 'abjuration',
+    duration: 0,
+    range: 'Touch',
+    targetType: 'creature',
+  },
+  
+  // ========== 4TH LEVEL SPELLS ==========
+  'fire-shield': {
+    type: 'buff',
+    level: 4,
+    school: 'evocation',
+    duration: 100, // 10 minutes
+    damage: { dice: 2, sides: 8, type: 'fire' }, // damage to attackers
+    condition: 'fire-shielded',
+    conditionDuration: 100,
+    range: 'Self',
+    selfOnly: true,
+    targetType: 'self',
+  },
+  'greater-invisibility': {
+    type: 'buff',
+    level: 4,
+    school: 'illusion',
+    concentration: true,
+    duration: 10, // 1 minute
+    condition: 'greater-invisible',
+    conditionDuration: 10,
+    range: 'Touch',
+    targetType: 'creature',
+  },
+  'stoneskin': {
+    type: 'buff',
+    level: 4,
+    school: 'abjuration',
+    concentration: true,
+    duration: 600, // 1 hour
+    condition: 'stoneskin',
+    conditionDuration: 600,
+    range: 'Touch',
+    targetType: 'creature',
+  },
+  'banishment': {
+    type: 'control',
+    level: 4,
+    school: 'abjuration',
+    concentration: true,
+    save: 'cha',
+    duration: 10, // 1 minute
+    condition: 'banished',
+    conditionDuration: 10,
+    range: '60 feet',
+    targetType: 'creature',
+  },
+  'ice-storm': {
+    type: 'damage',
+    level: 4,
+    school: 'evocation',
+    save: 'dex',
+    saveHalf: true,
+    damage: { dice: 4, sides: 8, type: 'cold', perLevel: { dice: 1, sides: 8 } }, // 2d8 bludgeoning + 4d6 cold simplified
+    areaOfEffect: { type: 'cylinder', size: 20 } as any,
+    range: '300 feet',
+    targetType: 'area',
+  },
+  'blight': {
+    type: 'damage',
+    level: 4,
+    school: 'necromancy',
+    save: 'con',
+    saveHalf: true,
+    damage: { dice: 8, sides: 8, type: 'necrotic', perLevel: { dice: 1, sides: 8 } },
+    range: '30 feet',
+    targetType: 'creature',
+  },
+  
+  // ========== 5TH LEVEL SPELLS ==========
+  'cone-of-cold': {
+    type: 'damage',
+    level: 5,
+    school: 'evocation',
+    save: 'con',
+    saveHalf: true,
+    damage: { dice: 8, sides: 8, type: 'cold', perLevel: { dice: 1, sides: 8 } },
+    areaOfEffect: { type: 'cone', size: 60 },
+    range: 'Self',
+    targetType: 'area',
+  },
+  'flame-strike': {
+    type: 'damage',
+    level: 5,
+    school: 'evocation',
+    save: 'dex',
+    saveHalf: true,
+    damage: { dice: 8, sides: 6, type: 'radiant', perLevel: { dice: 1, sides: 6 } }, // 4d6 fire + 4d6 radiant simplified
+    areaOfEffect: { type: 'cylinder', size: 10 } as any,
+    range: '60 feet',
+    targetType: 'area',
+  },
+  'mass-cure-wounds': {
+    type: 'healing',
+    level: 5,
+    school: 'evocation',
+    healing: { dice: 3, sides: 8, perLevel: { dice: 1, sides: 8 } },
+    range: '60 feet',
+    targetType: 'creature',
+  },
+  'greater-restoration': {
+    type: 'healing',
+    level: 5,
+    school: 'abjuration',
+    range: 'Touch',
+    targetType: 'creature',
+  },
+  'hold-monster': {
+    type: 'control',
+    level: 5,
+    school: 'enchantment',
+    concentration: true,
+    save: 'wis',
+    duration: 10, // 1 minute
+    condition: 'paralyzed',
+    conditionDuration: 10,
+    range: '90 feet',
+    targetType: 'creature',
+  },
+  'wall-of-force': {
+    type: 'control',
+    level: 5,
+    school: 'evocation',
+    concentration: true,
+    duration: 100, // 10 minutes
+    range: '120 feet',
+    targetType: 'area',
+  },
+};
+
+// Get cantrip damage scaling based on character level (PHB p. 201)
+export function getCantripDamageDice(characterLevel: number): number {
+  if (characterLevel >= 17) return 4;
+  if (characterLevel >= 11) return 3;
+  if (characterLevel >= 5) return 2;
+  return 1;
+}
+
+// Get spell effect data with level scaling
+export function getSpellEffect(spellName: string): SpellEffect | null {
+  const slug = spellName.toLowerCase().replace(/[^a-z0-9]/g, '-').replace(/-+/g, '-');
+  return SPELL_EFFECTS[slug] || null;
+}
+
+// Calculate spell damage based on level cast and character level
+export function calculateSpellDamage(
+  effect: SpellEffect,
+  castLevel: number,
+  characterLevel: number,
+  spellcastingMod: number
+): { dice: number; sides: number; bonus: number } {
+  if (!effect.damage) {
+    return { dice: 0, sides: 0, bonus: 0 };
+  }
+  
+  let dice = effect.damage.dice;
+  const sides = effect.damage.sides;
+  let bonus = effect.damage.bonus || 0;
+  
+  // Cantrip scaling
+  if (effect.level === 0) {
+    dice = getCantripDamageDice(characterLevel);
+  }
+  // Higher level spell slot scaling
+  else if (effect.damage.perLevel && castLevel > effect.level) {
+    const extraLevels = castLevel - effect.level;
+    dice += extraLevels * effect.damage.perLevel.dice;
+  }
+  
+  return { dice, sides, bonus };
+}
+
+// Calculate spell healing based on level cast and spellcasting modifier
+export function calculateSpellHealing(
+  effect: SpellEffect,
+  castLevel: number,
+  spellcastingMod: number
+): { dice: number; sides: number; bonus: number } {
+  if (!effect.healing) {
+    return { dice: 0, sides: 0, bonus: 0 };
+  }
+  
+  let dice = effect.healing.dice;
+  const sides = effect.healing.sides;
+  let bonus = (effect.healing.bonus || 0) + spellcastingMod;
+  
+  // Higher level spell slot scaling
+  if (effect.healing.perLevel && castLevel > effect.level) {
+    const extraLevels = castLevel - effect.level;
+    dice += extraLevels * effect.healing.perLevel.dice;
+  }
+  
+  return { dice, sides, bonus };
+}
+
+// Check if a spell slot is available at the given level
+export function hasAvailableSpellSlot(
+  slotsUsed: Record<string, number>,
+  slotsMax: Record<string, number>,
+  spellLevel: number
+): boolean {
+  if (spellLevel === 0) return true; // Cantrips don't use slots
+  
+  const levelStr = spellLevel.toString();
+  const used = slotsUsed[levelStr] || 0;
+  const max = slotsMax[levelStr] || 0;
+  
+  return used < max;
+}
+
+// Find the lowest available spell slot at or above the required level
+export function findLowestAvailableSlot(
+  slotsUsed: Record<string, number>,
+  slotsMax: Record<string, number>,
+  minLevel: number
+): number | null {
+  if (minLevel === 0) return 0; // Cantrips don't use slots
+  
+  for (let level = minLevel; level <= 9; level++) {
+    const levelStr = level.toString();
+    const used = slotsUsed[levelStr] || 0;
+    const max = slotsMax[levelStr] || 0;
+    if (used < max) return level;
+  }
+  
+  return null; // No available slots
+}
+
+// Consume a spell slot
+export function consumeSpellSlot(
+  slotsUsed: Record<string, number>,
+  slotLevel: number
+): Record<string, number> {
+  if (slotLevel === 0) return slotsUsed; // Cantrips don't use slots
+  
+  const levelStr = slotLevel.toString();
+  return {
+    ...slotsUsed,
+    [levelStr]: (slotsUsed[levelStr] || 0) + 1,
+  };
+}

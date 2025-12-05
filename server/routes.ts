@@ -74,6 +74,17 @@ import {
   calculateEquipmentStats,
   type CharacterInventoryItem
 } from "@shared/equipment";
+import {
+  getSpellEffect,
+  calculateSpellDamage,
+  calculateSpellHealing,
+  getCantripDamageDice,
+  findLowestAvailableSlot,
+  consumeSpellSlot,
+  getSpellcastingInfo,
+  CLASS_SPELLCASTING,
+  type SpellEffect
+} from "@shared/spellcasting";
 import { ZodError } from "zod";
 import OpenAI from "openai";
 import {
@@ -3322,58 +3333,360 @@ Make it appropriate for the character's level and class. Be creative and atmosph
           break;
         }
         
-        // ========== DEFAULT ATTACK ==========
+        // ========== DEFAULT - SPELLS AND ATTACKS ==========
         default: {
-          // Generic attack for weapons and attack spells
-          const isRanged = abilityType === 'ranged' || (damage && damage.includes('ranged'));
-          const attackMod = isRanged ? dexMod + profBonus : strMod + profBonus;
-          const damageMod = isRanged ? dexMod : strMod;
+          // First, check if this is a spell by looking up spell effect data
+          const spellEffect = getSpellEffect(normalizedAbilityId);
           
-          const attackRoll = rollDice(1, 20);
-          const attackTotal = attackRoll + attackMod;
-          const isCrit = attackRoll === 20;
-          const isCritMiss = attackRoll === 1;
-
-          rolls.push({
-            dice: "1d20",
-            rolls: [attackRoll],
-            modifier: attackMod,
-            total: attackTotal,
-            type: "attack",
-            criticalHit: isCrit,
-            criticalMiss: isCritMiss
-          });
-
-          // Parse damage dice from ability (e.g., "1d8", "2d6+3")
-          const damageMatch = damage?.match(/(\d+)d(\d+)(?:\+(\d+))?/);
-          const damageDiceCount = damageMatch ? parseInt(damageMatch[1]) : 1;
-          const damageDieSides = damageMatch ? parseInt(damageMatch[2]) : 8;
-          const bonusDamage = damageMatch && damageMatch[3] ? parseInt(damageMatch[3]) : 0;
-          
-          if (attackTotal >= 13 && !isCritMiss) {
-            const critMultiplier = isCrit ? 2 : 1;
-            const damageRolls: number[] = [];
-            for (let i = 0; i < damageDiceCount * critMultiplier; i++) {
-              damageRolls.push(rollDice(1, damageDieSides));
+          if (spellEffect && abilityType === 'spell') {
+            // ========== SPELL RESOLUTION ==========
+            const spellLevel = spellEffect.level;
+            const spellConfig = getSpellcastingInfo(character.class);
+            
+            // Get spellcasting modifier based on class
+            let spellMod = 0;
+            if (spellConfig) {
+              switch (spellConfig.spellcastingAbility) {
+                case 'INT': spellMod = Math.floor((character.int - 10) / 2); break;
+                case 'WIS': spellMod = wisMod; break;
+                case 'CHA': spellMod = chaMod; break;
+              }
             }
-            const damageTotal = damageRolls.reduce((a, b) => a + b, 0) + damageMod + bonusDamage;
+            const spellAttackBonus = spellMod + profBonus;
+            const spellSaveDC = 8 + spellMod + profBonus;
+            
+            // Handle spell slot consumption for non-cantrips
+            let spellSlotUsed = spellLevel;
+            if (spellLevel > 0) {
+              // Get character's spell slots
+              const charSpells = (character.spells as any) || {};
+              const slotsMax = charSpells.slotsMax || {};
+              const slotsUsed = charSpells.slotsUsed || {};
+              
+              // Find lowest available slot
+              const availableSlot = findLowestAvailableSlot(slotsUsed, slotsMax, spellLevel);
+              if (availableSlot === null) {
+                resultMessage = `${character.name} has no spell slots available to cast ${abilityId}!`;
+                break;
+              }
+              
+              spellSlotUsed = availableSlot;
+              
+              // Consume the spell slot
+              const newSlotsUsed = consumeSpellSlot(slotsUsed, spellSlotUsed);
+              const updatedSpells = { ...charSpells, slotsUsed: newSlotsUsed };
+              await storage.updateCharacter(character.id, userId, { spells: updatedSpells });
+            }
+            
+            // Format spell name for display
+            const spellName = abilityId.split('-').map((w: string) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+            
+            // Handle spell based on type
+            switch (spellEffect.type) {
+              case 'damage': {
+                const damageCalc = calculateSpellDamage(spellEffect, spellSlotUsed, character.level, spellMod);
+                
+                if (spellEffect.attackType) {
+                  // Attack roll spell
+                  const attackRoll = rollDice(1, 20);
+                  const attackTotal = attackRoll + spellAttackBonus;
+                  const isCrit = attackRoll === 20;
+                  const isCritMiss = attackRoll === 1;
+                  
+                  rolls.push({
+                    dice: "1d20",
+                    rolls: [attackRoll],
+                    modifier: spellAttackBonus,
+                    total: attackTotal,
+                    type: "attack",
+                    criticalHit: isCrit,
+                    criticalMiss: isCritMiss
+                  });
+                  
+                  if (attackTotal >= 13 && !isCritMiss) {
+                    const critMultiplier = isCrit ? 2 : 1;
+                    const damageRolls: number[] = [];
+                    for (let i = 0; i < damageCalc.dice * critMultiplier; i++) {
+                      damageRolls.push(rollDice(1, damageCalc.sides));
+                    }
+                    const damageTotal = damageRolls.reduce((a, b) => a + b, 0) + damageCalc.bonus;
+                    
+                    rolls.push({
+                      dice: isCrit ? `${damageCalc.dice * 2}d${damageCalc.sides}` : `${damageCalc.dice}d${damageCalc.sides}`,
+                      rolls: damageRolls,
+                      modifier: damageCalc.bonus,
+                      total: damageTotal,
+                      type: "damage",
+                      criticalHit: isCrit
+                    });
+                    
+                    resultMessage = isCrit 
+                      ? `Critical Hit! ${character.name} casts ${spellName} for ${damageTotal} ${spellEffect.damage?.type || ''} damage!`
+                      : `${character.name} casts ${spellName}! Hit for ${damageTotal} ${spellEffect.damage?.type || ''} damage.`;
+                  } else {
+                    resultMessage = isCritMiss 
+                      ? `${character.name} casts ${spellName} but the spell goes wide!`
+                      : `${character.name} casts ${spellName} but misses. (${attackTotal} vs AC)`;
+                  }
+                } else if (spellEffect.save) {
+                  // Saving throw spell
+                  const saveRoll = rollDice(1, 20);
+                  const saveMod = 2; // Average monster save bonus
+                  const saveTotal = saveRoll + saveMod;
+                  const saveSuccess = saveTotal >= spellSaveDC;
+                  
+                  rolls.push({
+                    dice: "1d20",
+                    rolls: [saveRoll],
+                    modifier: saveMod,
+                    total: saveTotal,
+                    type: "save"
+                  });
+                  
+                  const damageRolls: number[] = [];
+                  for (let i = 0; i < damageCalc.dice; i++) {
+                    damageRolls.push(rollDice(1, damageCalc.sides));
+                  }
+                  let damageTotal = damageRolls.reduce((a, b) => a + b, 0) + damageCalc.bonus;
+                  
+                  if (saveSuccess && spellEffect.saveHalf) {
+                    damageTotal = Math.floor(damageTotal / 2);
+                  } else if (saveSuccess) {
+                    damageTotal = 0;
+                  }
+                  
+                  if (damageTotal > 0) {
+                    rolls.push({
+                      dice: `${damageCalc.dice}d${damageCalc.sides}`,
+                      rolls: damageRolls,
+                      modifier: damageCalc.bonus,
+                      total: damageTotal,
+                      type: "damage"
+                    });
+                  }
+                  
+                  resultMessage = saveSuccess 
+                    ? `${character.name} casts ${spellName}! Target saves (${saveTotal} vs DC ${spellSaveDC})${spellEffect.saveHalf ? ` for ${damageTotal} ${spellEffect.damage?.type || ''} damage.` : ', avoiding the effect.'}`
+                    : `${character.name} casts ${spellName}! Target fails save (${saveTotal} vs DC ${spellSaveDC}) for ${damageTotal} ${spellEffect.damage?.type || ''} damage!`;
+                } else {
+                  // Auto-hit spell (like Magic Missile)
+                  const damageRolls: number[] = [];
+                  for (let i = 0; i < damageCalc.dice; i++) {
+                    damageRolls.push(rollDice(1, damageCalc.sides));
+                  }
+                  const damageTotal = damageRolls.reduce((a, b) => a + b, 0) + damageCalc.bonus;
+                  
+                  rolls.push({
+                    dice: `${damageCalc.dice}d${damageCalc.sides}`,
+                    rolls: damageRolls,
+                    modifier: damageCalc.bonus,
+                    total: damageTotal,
+                    type: "damage"
+                  });
+                  
+                  resultMessage = `${character.name} casts ${spellName} for ${damageTotal} ${spellEffect.damage?.type || ''} damage!`;
+                }
+                break;
+              }
+              
+              case 'healing': {
+                const healCalc = calculateSpellHealing(spellEffect, spellSlotUsed, spellMod);
+                const healRolls: number[] = [];
+                for (let i = 0; i < healCalc.dice; i++) {
+                  healRolls.push(rollDice(1, healCalc.sides));
+                }
+                healingDone = Math.max(1, healRolls.reduce((a, b) => a + b, 0) + healCalc.bonus);
+                newHp = Math.min(maxHp, (session.currentHp || 0) + healingDone);
+                
+                rolls.push({
+                  dice: `${healCalc.dice}d${healCalc.sides}`,
+                  rolls: healRolls,
+                  modifier: healCalc.bonus,
+                  total: healingDone,
+                  type: "healing"
+                });
+                
+                await storage.updateSoloSession(session.id, userId, { currentHp: newHp });
+                resultMessage = `${character.name} casts ${spellName} and heals ${healingDone} HP! (${newHp}/${maxHp})`;
+                break;
+              }
+              
+              case 'buff': {
+                // Apply buff condition - works in both combat and exploration
+                const activeEncounter = await storage.getActiveEncounterBySessionId(session.id);
+                
+                if (activeEncounter) {
+                  // In combat: update encounter's combat state
+                  const combatState = (activeEncounter.combatState as CombatState) || { turnStates: {} };
+                  combatState.playerConditions = combatState.playerConditions || [];
+                  
+                  // Remove existing same condition
+                  combatState.playerConditions = combatState.playerConditions.filter(
+                    c => c.id !== spellEffect.condition
+                  );
+                  
+                  // Add new condition
+                  if (spellEffect.condition) {
+                    combatState.playerConditions.push({
+                      id: spellEffect.condition as ConditionId,
+                      name: spellName,
+                      source: `${spellName} spell`,
+                      duration: spellEffect.conditionDuration || spellEffect.duration || 10
+                    });
+                  }
+                  
+                  // Handle concentration
+                  if (spellEffect.concentration) {
+                    const currentRound = (activeEncounter.round as number) || 1;
+                    combatState.playerConcentration = {
+                      spellId: normalizedAbilityId,
+                      spellName: spellName,
+                      startRound: currentRound,
+                      duration: spellEffect.duration || 10
+                    };
+                  }
+                  
+                  await storage.updateSoloEncounter(activeEncounter.id, { combatState });
+                } else {
+                  // In exploration: update session's conditions array
+                  const currentConditions = (session.conditions as string[]) || [];
+                  
+                  // Remove existing same condition
+                  const filteredConditions = currentConditions.filter(
+                    c => c !== spellEffect.condition
+                  );
+                  
+                  // Add new condition
+                  if (spellEffect.condition) {
+                    filteredConditions.push(spellEffect.condition);
+                  }
+                  
+                  // Store concentration spell info in session for exploration mode
+                  const sessionUpdate: any = { conditions: filteredConditions };
+                  if (spellEffect.concentration) {
+                    sessionUpdate.concentrationSpell = spellName;
+                  }
+                  
+                  await storage.updateSoloSession(session.id, userId, sessionUpdate);
+                }
+                
+                effectApplied = spellEffect.condition || 'buff';
+                resultMessage = `${character.name} casts ${spellName}!${spellEffect.concentration ? ' (Concentration)' : ''} Effect applied for ${spellEffect.conditionDuration || spellEffect.duration || 10} rounds.`;
+                break;
+              }
+              
+              case 'debuff':
+              case 'control': {
+                // Apply debuff to target (monster)
+                if (spellEffect.save) {
+                  const saveRoll = rollDice(1, 20);
+                  const saveMod = 2;
+                  const saveTotal = saveRoll + saveMod;
+                  const saveSuccess = saveTotal >= spellSaveDC;
+                  
+                  rolls.push({
+                    dice: "1d20",
+                    rolls: [saveRoll],
+                    modifier: saveMod,
+                    total: saveTotal,
+                    type: "save"
+                  });
+                  
+                  if (!saveSuccess) {
+                    effectApplied = spellEffect.condition || 'debuff';
+                    resultMessage = `${character.name} casts ${spellName}! Target fails save (${saveTotal} vs DC ${spellSaveDC}).${spellEffect.condition ? ` Target is ${spellEffect.condition}!` : ''}`;
+                    
+                    // Handle concentration for debuff spells
+                    if (spellEffect.concentration) {
+                      const debuffEncounter = await storage.getActiveEncounterBySessionId(session.id);
+                      if (debuffEncounter) {
+                        const debuffCombatState = (debuffEncounter.combatState as CombatState) || { turnStates: {} };
+                        const currentRound = (debuffEncounter.round as number) || 1;
+                        debuffCombatState.playerConcentration = {
+                          spellId: normalizedAbilityId,
+                          spellName: spellName,
+                          startRound: currentRound,
+                          duration: spellEffect.duration || 10
+                        };
+                        await storage.updateSoloEncounter(debuffEncounter.id, { combatState: debuffCombatState });
+                      }
+                    }
+                  } else {
+                    resultMessage = `${character.name} casts ${spellName}! Target saves (${saveTotal} vs DC ${spellSaveDC}), resisting the effect.`;
+                  }
+                } else {
+                  effectApplied = spellEffect.condition || 'effect';
+                  resultMessage = `${character.name} casts ${spellName}! Effect applied.`;
+                }
+                break;
+              }
+              
+              case 'utility': {
+                resultMessage = `${character.name} casts ${spellName}!`;
+                if (spellEffect.duration && spellEffect.duration > 0) {
+                  resultMessage += ` Effect lasts for ${spellEffect.duration} rounds.`;
+                }
+                effectApplied = 'utility_spell';
+                break;
+              }
+              
+              default: {
+                resultMessage = `${character.name} casts ${spellName}!`;
+                effectApplied = 'spell_cast';
+              }
+            }
+          } else {
+            // ========== GENERIC ATTACK (non-spell) ==========
+            const isRanged = abilityType === 'ranged' || (damage && damage.includes('ranged'));
+            const attackMod = isRanged ? dexMod + profBonus : strMod + profBonus;
+            const damageMod = isRanged ? dexMod : strMod;
+            
+            const attackRoll = rollDice(1, 20);
+            const attackTotal = attackRoll + attackMod;
+            const isCrit = attackRoll === 20;
+            const isCritMiss = attackRoll === 1;
 
             rolls.push({
-              dice: isCrit ? `${damageDiceCount * 2}d${damageDieSides}` : `${damageDiceCount}d${damageDieSides}`,
-              rolls: damageRolls,
-              modifier: damageMod + bonusDamage,
-              total: damageTotal,
-              type: "damage",
-              criticalHit: isCrit
+              dice: "1d20",
+              rolls: [attackRoll],
+              modifier: attackMod,
+              total: attackTotal,
+              type: "attack",
+              criticalHit: isCrit,
+              criticalMiss: isCritMiss
             });
 
-            resultMessage = isCrit 
-              ? `Critical Hit! ${character.name} deals ${damageTotal} ${damageType || ''} damage!`
-              : `Hit! ${character.name} deals ${damageTotal} ${damageType || ''} damage.`;
-          } else {
-            resultMessage = isCritMiss 
-              ? "Critical Miss! The attack goes wildly astray."
-              : `Miss. The attack fails to connect (${attackTotal} vs AC).`;
+            // Parse damage dice from ability (e.g., "1d8", "2d6+3")
+            const damageMatch = damage?.match(/(\d+)d(\d+)(?:\+(\d+))?/);
+            const damageDiceCount = damageMatch ? parseInt(damageMatch[1]) : 1;
+            const damageDieSides = damageMatch ? parseInt(damageMatch[2]) : 8;
+            const bonusDamage = damageMatch && damageMatch[3] ? parseInt(damageMatch[3]) : 0;
+            
+            if (attackTotal >= 13 && !isCritMiss) {
+              const critMultiplier = isCrit ? 2 : 1;
+              const damageRolls: number[] = [];
+              for (let i = 0; i < damageDiceCount * critMultiplier; i++) {
+                damageRolls.push(rollDice(1, damageDieSides));
+              }
+              const damageTotal = damageRolls.reduce((a, b) => a + b, 0) + damageMod + bonusDamage;
+
+              rolls.push({
+                dice: isCrit ? `${damageDiceCount * 2}d${damageDieSides}` : `${damageDiceCount}d${damageDieSides}`,
+                rolls: damageRolls,
+                modifier: damageMod + bonusDamage,
+                total: damageTotal,
+                type: "damage",
+                criticalHit: isCrit
+              });
+
+              resultMessage = isCrit 
+                ? `Critical Hit! ${character.name} deals ${damageTotal} ${damageType || ''} damage!`
+                : `Hit! ${character.name} deals ${damageTotal} ${damageType || ''} damage.`;
+            } else {
+              resultMessage = isCritMiss 
+                ? "Critical Miss! The attack goes wildly astray."
+                : `Miss. The attack fails to connect (${attackTotal} vs AC).`;
+            }
           }
           break;
         }
