@@ -1017,45 +1017,244 @@ function SoloHexGrid({
 function ActionBar({ 
   character, 
   onUseAbility,
+  onCastSpell,
   isActionPending
 }: { 
   character: Character;
   onUseAbility: (ability: any) => void;
+  onCastSpell: (spellName: string) => void;
   isActionPending: boolean;
 }) {
+  const [showSpells, setShowSpells] = useState(false);
   const classAbilities = getClassAbilities(character.class.toLowerCase(), character.level);
+  const classLower = character.class?.toLowerCase() || '';
+  const isCaster = ['wizard', 'sorcerer', 'cleric', 'druid', 'bard', 'warlock', 'paladin', 'ranger'].includes(classLower);
 
   return (
-    <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40">
-      <div className="flex items-center gap-2 p-3 bg-gradient-to-b from-gray-800 to-gray-900 rounded-xl border-2 border-amber-600/50 shadow-2xl">
-        {classAbilities.map((ability, idx) => (
-          <button
-            key={ability.id}
-            onClick={() => onUseAbility(ability)}
-            disabled={isActionPending}
-            className={`
-              w-14 h-14 rounded-lg border-2 flex flex-col items-center justify-center
-              transition-all duration-200 hover:scale-110 hover:brightness-125
-              ${ability.type === 'attack' ? 'bg-red-900/80 border-red-500' : 
-                ability.type === 'spell' ? 'bg-purple-900/80 border-purple-500' : 
-                ability.type === 'heal' ? 'bg-green-900/80 border-green-500' :
-                'bg-blue-900/80 border-blue-500'}
-              ${isActionPending ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
-            `}
-            title={`${ability.name}\n${ability.description}`}
-            data-testid={`action-slot-${idx}`}
-          >
-            <span className="text-lg">{ability.icon}</span>
-            <span className="text-[10px] text-white/80 mt-0.5 truncate w-full text-center px-1">
-              {idx + 1}
-            </span>
-          </button>
-        ))}
-        <div className="w-px h-12 bg-amber-600/50 mx-2" />
-        <div className="text-xs text-amber-200/60 max-w-20 text-center">
-          Press 1-6<br/>to use
+    <>
+      <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40">
+        <div className="flex items-center gap-2 p-3 bg-gradient-to-b from-gray-800 to-gray-900 rounded-xl border-2 border-amber-600/50 shadow-2xl">
+          {classAbilities.map((ability, idx) => (
+            <button
+              key={ability.id}
+              onClick={() => onUseAbility(ability)}
+              disabled={isActionPending}
+              className={`
+                w-14 h-14 rounded-lg border-2 flex flex-col items-center justify-center
+                transition-all duration-200 hover:scale-110 hover:brightness-125
+                ${ability.type === 'attack' ? 'bg-red-900/80 border-red-500' : 
+                  ability.type === 'spell' ? 'bg-purple-900/80 border-purple-500' : 
+                  ability.type === 'heal' ? 'bg-green-900/80 border-green-500' :
+                  'bg-blue-900/80 border-blue-500'}
+                ${isActionPending ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
+              `}
+              title={`${ability.name}\n${ability.description}`}
+              data-testid={`action-slot-${idx}`}
+            >
+              <span className="text-lg">{ability.icon}</span>
+              <span className="text-[10px] text-white/80 mt-0.5 truncate w-full text-center px-1">
+                {idx + 1}
+              </span>
+            </button>
+          ))}
+          
+          {/* Spells Button for Casters */}
+          {isCaster && (
+            <>
+              <div className="w-px h-12 bg-amber-600/50 mx-1" />
+              <button
+                onClick={() => setShowSpells(!showSpells)}
+                disabled={isActionPending}
+                className={`
+                  w-14 h-14 rounded-lg border-2 flex flex-col items-center justify-center
+                  transition-all duration-200 hover:scale-110 hover:brightness-125
+                  bg-purple-900/80 border-purple-500
+                  ${showSpells ? 'ring-2 ring-purple-400' : ''}
+                  ${isActionPending ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
+                `}
+                title="Open Spellbook"
+                data-testid="exploration-spells-button"
+              >
+                <Sparkles className="w-5 h-5 text-purple-300" />
+                <span className="text-[10px] text-white/80 mt-0.5">Spells</span>
+              </button>
+            </>
+          )}
+          
+          <div className="w-px h-12 bg-amber-600/50 mx-2" />
+          <div className="text-xs text-amber-200/60 max-w-20 text-center">
+            Press 1-6<br/>to use
+          </div>
         </div>
       </div>
+      
+      {/* Exploration Spell Panel */}
+      {showSpells && (
+        <ExplorationSpellPanel
+          character={character}
+          onCast={(spell) => {
+            onCastSpell(typeof spell === 'string' ? spell : spell.name);
+            setShowSpells(false);
+          }}
+          onClose={() => setShowSpells(false)}
+          isPending={isActionPending}
+        />
+      )}
+    </>
+  );
+}
+
+function ExplorationSpellPanel({
+  character,
+  onCast,
+  onClose,
+  isPending
+}: {
+  character: Character;
+  onCast: (spell: any) => void;
+  onClose: () => void;
+  isPending: boolean;
+}) {
+  const [activeLevel, setActiveLevel] = useState<number>(0);
+  const spellsData = (character.spells as any) || {};
+  
+  const rawCantrips = spellsData.cantripsKnown || spellsData.cantrips || [];
+  const rawKnownSpells = spellsData.known || [];
+  const preparedSpellIds = spellsData.prepared || [];
+  const spellSlotsMax = spellsData.slotsMax || {};
+  const spellSlotsUsed = spellsData.slotsUsed || {};
+  
+  const cantripsKnown = rawCantrips.map((c: any) => 
+    typeof c === 'string' ? { id: c, name: c, level: 0, description: 'Cantrip', castingTime: '1 action' } : c
+  );
+  
+  const knownSpells = rawKnownSpells.map((s: any) =>
+    typeof s === 'string' ? { id: s, name: s, level: 1, description: 'Spell', castingTime: '1 action' } : s
+  );
+  
+  const spellSlots: Record<string, { current: number; max: number }> = {};
+  Object.keys(spellSlotsMax).forEach(level => {
+    spellSlots[level] = {
+      max: spellSlotsMax[level] || 0,
+      current: Math.max(0, (spellSlotsMax[level] || 0) - (spellSlotsUsed[level] || 0))
+    };
+  });
+  
+  const preparedSpells = knownSpells.filter((s: any) => 
+    preparedSpellIds.includes(s.id) || preparedSpellIds.includes(s.name) ||
+    (preparedSpellIds.length === 0 && knownSpells.length > 0)
+  );
+  
+  const spellsByLevel: Record<number, any[]> = { 0: cantripsKnown };
+  preparedSpells.forEach((spell: any) => {
+    const level = spell.level || 1;
+    if (!spellsByLevel[level]) spellsByLevel[level] = [];
+    spellsByLevel[level].push(spell);
+  });
+  
+  const levels = Object.keys(spellsByLevel).map(Number).sort((a, b) => a - b);
+  const hasSpells = cantripsKnown.length > 0 || preparedSpells.length > 0;
+  
+  if (!hasSpells) {
+    return (
+      <div className="fixed bottom-28 left-1/2 -translate-x-1/2 z-50 w-[400px]">
+        <Card className="bg-gray-900/95 border-purple-600/50">
+          <CardHeader className="py-2 px-4 flex flex-row items-center justify-between">
+            <CardTitle className="text-purple-300 text-sm flex items-center gap-2">
+              <Wand2 className="w-4 h-4" /> Spellbook
+            </CardTitle>
+            <button onClick={onClose} className="text-gray-400 hover:text-white text-xl">×</button>
+          </CardHeader>
+          <CardContent className="py-4 text-center text-gray-400">
+            No spells available. Select spells during character creation.
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+  
+  return (
+    <div className="fixed bottom-28 left-1/2 -translate-x-1/2 z-50 w-[500px] max-h-[350px]">
+      <Card className="bg-gray-900/95 border-purple-600/50">
+        <CardHeader className="py-2 px-4 flex flex-row items-center justify-between">
+          <CardTitle className="text-purple-300 text-sm flex items-center gap-2">
+            <Wand2 className="w-4 h-4" /> Spellbook (Exploration)
+          </CardTitle>
+          <button onClick={onClose} className="text-gray-400 hover:text-white text-xl">×</button>
+        </CardHeader>
+        
+        {/* Spell Slots Display */}
+        {Object.keys(spellSlots).length > 0 && (
+          <div className="px-4 pb-2 flex flex-wrap gap-3 border-b border-gray-700">
+            {Object.entries(spellSlots).map(([level, slots]) => (
+              <div key={level} className="flex items-center gap-1 text-xs">
+                <span className="text-gray-400">Lvl {level}:</span>
+                <div className="flex gap-0.5">
+                  {Array.from({ length: slots.max }).map((_, i) => (
+                    <div 
+                      key={i} 
+                      className={`w-3 h-3 rounded-full ${i < slots.current ? 'bg-purple-500' : 'bg-gray-700'}`}
+                    />
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        
+        {/* Level Tabs */}
+        <div className="px-4 py-2 flex gap-1 border-b border-gray-700 overflow-x-auto">
+          {levels.map(level => (
+            <button
+              key={level}
+              onClick={() => setActiveLevel(level)}
+              className={`px-3 py-1 rounded text-xs whitespace-nowrap transition-colors ${
+                activeLevel === level 
+                  ? 'bg-purple-600 text-white' 
+                  : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
+              }`}
+            >
+              {level === 0 ? 'Cantrips' : `Level ${level}`}
+              {level > 0 && spellSlots[level] && (
+                <span className="ml-1 text-purple-300">({spellSlots[level].current}/{spellSlots[level].max})</span>
+              )}
+            </button>
+          ))}
+        </div>
+        
+        <CardContent className="py-3 px-4 max-h-[200px] overflow-y-auto">
+          <div className="grid grid-cols-2 gap-2">
+            {(spellsByLevel[activeLevel] || []).map((spell: any, idx: number) => {
+              const noSlotsLeft = activeLevel > 0 && (!spellSlots[activeLevel] || spellSlots[activeLevel].current <= 0);
+              const isDisabled = isPending || noSlotsLeft;
+              
+              return (
+                <button
+                  key={idx}
+                  onClick={() => onCast(spell)}
+                  disabled={isDisabled}
+                  title={noSlotsLeft ? 'No spell slots remaining' : undefined}
+                  className={`p-2 rounded border text-left transition-colors hover:brightness-125 disabled:opacity-50 disabled:cursor-not-allowed border-purple-500 bg-purple-900/50`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-white text-sm font-medium truncate">{spell.name}</span>
+                  </div>
+                  <div className="text-[10px] text-gray-400 mt-0.5 line-clamp-2">{spell.description?.substring(0, 60)}...</div>
+                  {spell.concentration && (
+                    <div className="text-[10px] text-yellow-400 mt-0.5">Concentration</div>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+          
+          {(spellsByLevel[activeLevel] || []).length === 0 && (
+            <div className="text-center text-gray-500 py-4">
+              No {activeLevel === 0 ? 'cantrips' : `level ${activeLevel} spells`} prepared
+            </div>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }
@@ -4365,6 +4564,14 @@ export default function SoloPlay() {
     });
   }, [selectedHex, abilityMutation]);
 
+  const handleCastSpell = useCallback((spellName: string) => {
+    abilityMutation.mutate({
+      abilityId: spellName,
+      abilityType: 'spell',
+      targetPosition: selectedHex,
+    });
+  }, [selectedHex, abilityMutation]);
+
   const startCombatMutation = useMutation({
     mutationFn: ({ encounterId }: { encounterId: string }) => startCombat(id!, encounterId),
     onSuccess: () => {
@@ -4612,6 +4819,7 @@ export default function SoloPlay() {
       <ActionBar 
         character={character} 
         onUseAbility={handleUseAbility}
+        onCastSpell={handleCastSpell}
         isActionPending={abilityMutation.isPending}
       />
 
