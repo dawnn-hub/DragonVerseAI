@@ -1732,6 +1732,222 @@ export async function registerRoutes(
   });
 
   // ========================================
+  // COMPREHENSIVE EQUIPMENT API
+  // ========================================
+  
+  // Get all equipment (mundane + magic) with filters
+  app.get("/api/equipment", async (req, res) => {
+    try {
+      const { getAllSRDItems, parseBonusesFromDescription, determineValidSlots } = await import("@shared/equipment");
+      
+      const search = (req.query.search as string)?.toLowerCase() || '';
+      const category = req.query.category as string | undefined;
+      const rarity = req.query.rarity as string | undefined;
+      const slot = req.query.slot as string | undefined;
+      const magical = req.query.magical === 'true' ? true : req.query.magical === 'false' ? false : undefined;
+      const limit = Math.min(parseInt(req.query.limit as string) || 200, 500);
+      const offset = parseInt(req.query.offset as string) || 0;
+      
+      // Get SRD mundane items
+      let items = getAllSRDItems();
+      
+      // If requesting magic items too or specifically magical items
+      if (magical !== false) {
+        try {
+          const magicItems = await getMagicItems({ limit: 500 });
+          const convertedMagicItems = magicItems.map((mi: any) => {
+            const bonuses = parseBonusesFromDescription(mi.desc || '');
+            const validSlots = determineValidSlots({ 
+              category: mi.type?.toLowerCase().includes('armor') ? 'armor' :
+                        mi.type?.toLowerCase().includes('weapon') ? 'weapon' :
+                        mi.type?.toLowerCase() === 'ring' ? 'ring' :
+                        mi.type?.toLowerCase() === 'rod' ? 'rod' :
+                        mi.type?.toLowerCase() === 'staff' ? 'staff' :
+                        mi.type?.toLowerCase() === 'wand' ? 'wand' :
+                        mi.type?.toLowerCase() === 'potion' ? 'potion' :
+                        mi.type?.toLowerCase() === 'scroll' ? 'scroll' :
+                        'wondrousItem',
+              name: mi.name,
+              subtype: mi.type
+            });
+            
+            const needsAttunement = mi.requires_attunement && 
+              mi.requires_attunement.toLowerCase() !== 'no' && 
+              mi.requires_attunement !== '';
+            
+            return {
+              id: `magic-${mi.slug}`,
+              slug: mi.slug,
+              name: mi.name,
+              category: mi.type?.toLowerCase().includes('armor') ? 'armor' :
+                        mi.type?.toLowerCase().includes('weapon') ? 'weapon' :
+                        mi.type?.toLowerCase() === 'ring' ? 'ring' :
+                        mi.type?.toLowerCase() === 'rod' ? 'rod' :
+                        mi.type?.toLowerCase() === 'staff' ? 'staff' :
+                        mi.type?.toLowerCase() === 'wand' ? 'wand' :
+                        mi.type?.toLowerCase() === 'potion' ? 'potion' :
+                        mi.type?.toLowerCase() === 'scroll' ? 'scroll' :
+                        'wondrousItem',
+              subtype: mi.type,
+              rarity: mi.rarity?.toLowerCase() || 'uncommon',
+              magical: true,
+              description: mi.desc || '',
+              validSlots,
+              requiresAttunement: needsAttunement,
+              attunementRestriction: needsAttunement && mi.requires_attunement !== 'requires attunement' 
+                ? mi.requires_attunement.replace(/requires attunement/i, '').trim()
+                : undefined,
+              acBonus: bonuses.acBonus,
+              attackBonus: bonuses.attackBonus,
+              damageBonus: bonuses.damageBonus,
+              savingThrowBonus: bonuses.savingThrowBonus,
+              source: 'open5e',
+              sourceDocument: mi.document__title,
+            };
+          });
+          
+          items = [...items, ...convertedMagicItems];
+        } catch (err) {
+          console.error('Error fetching magic items:', err);
+        }
+      }
+      
+      // Filter by search
+      if (search) {
+        items = items.filter(item => 
+          item.name.toLowerCase().includes(search) ||
+          item.description?.toLowerCase().includes(search) ||
+          item.category?.toLowerCase().includes(search)
+        );
+      }
+      
+      // Filter by category
+      if (category) {
+        items = items.filter(item => item.category === category);
+      }
+      
+      // Filter by rarity
+      if (rarity) {
+        items = items.filter(item => item.rarity === rarity);
+      }
+      
+      // Filter by valid slot
+      if (slot) {
+        items = items.filter(item => item.validSlots?.includes(slot as any));
+      }
+      
+      // Filter by magical
+      if (magical === true) {
+        items = items.filter(item => item.magical);
+      } else if (magical === false) {
+        items = items.filter(item => !item.magical);
+      }
+      
+      // Sort by name
+      items.sort((a, b) => a.name.localeCompare(b.name));
+      
+      // Paginate
+      const total = items.length;
+      items = items.slice(offset, offset + limit);
+      
+      res.json({
+        items,
+        total,
+        limit,
+        offset,
+        hasMore: offset + limit < total
+      });
+    } catch (error) {
+      console.error('Equipment API error:', error);
+      res.status(500).json({ error: "Failed to fetch equipment" });
+    }
+  });
+  
+  // Get single equipment item by slug
+  app.get("/api/equipment/:slug", async (req, res) => {
+    try {
+      const { getAllSRDItems, parseBonusesFromDescription, determineValidSlots } = await import("@shared/equipment");
+      const slug = req.params.slug;
+      
+      // Check SRD items first
+      const srdItems = getAllSRDItems();
+      const srdItem = srdItems.find(item => item.slug === slug || item.id === slug);
+      
+      if (srdItem) {
+        res.json(srdItem);
+        return;
+      }
+      
+      // Check magic items
+      if (slug.startsWith('magic-')) {
+        const magicSlug = slug.replace('magic-', '');
+        const magicItem = await getMagicItemBySlug(magicSlug);
+        
+        if (magicItem) {
+          const bonuses = parseBonusesFromDescription(magicItem.desc || '');
+          const validSlots = determineValidSlots({ 
+            category: magicItem.type?.toLowerCase().includes('armor') ? 'armor' : 'wondrousItem',
+            name: magicItem.name,
+            subtype: magicItem.type
+          });
+          
+          res.json({
+            id: `magic-${magicItem.slug}`,
+            slug: magicItem.slug,
+            name: magicItem.name,
+            category: magicItem.type?.toLowerCase() || 'wondrousItem',
+            subtype: magicItem.type,
+            rarity: magicItem.rarity?.toLowerCase() || 'uncommon',
+            magical: true,
+            description: magicItem.desc || '',
+            validSlots,
+            requiresAttunement: magicItem.requires_attunement && 
+              magicItem.requires_attunement.toLowerCase() !== 'no',
+            ...bonuses,
+            source: 'open5e',
+            sourceDocument: magicItem.document__title,
+          });
+          return;
+        }
+      }
+      
+      // Try fetching from magic items directly
+      const magicItem = await getMagicItemBySlug(slug);
+      if (magicItem) {
+        const bonuses = parseBonusesFromDescription(magicItem.desc || '');
+        const validSlots = determineValidSlots({ 
+          category: magicItem.type?.toLowerCase().includes('armor') ? 'armor' : 'wondrousItem',
+          name: magicItem.name,
+          subtype: magicItem.type
+        });
+        
+        res.json({
+          id: `magic-${magicItem.slug}`,
+          slug: magicItem.slug,
+          name: magicItem.name,
+          category: magicItem.type?.toLowerCase() || 'wondrousItem',
+          subtype: magicItem.type,
+          rarity: magicItem.rarity?.toLowerCase() || 'uncommon',
+          magical: true,
+          description: magicItem.desc || '',
+          validSlots,
+          requiresAttunement: magicItem.requires_attunement && 
+            magicItem.requires_attunement.toLowerCase() !== 'no',
+          ...bonuses,
+          source: 'open5e',
+          sourceDocument: magicItem.document__title,
+        });
+        return;
+      }
+      
+      res.status(404).json({ error: "Equipment not found" });
+    } catch (error) {
+      console.error('Equipment detail error:', error);
+      res.status(500).json({ error: "Failed to fetch equipment details" });
+    }
+  });
+
+  // ========================================
   // SOLO PLAY ROUTES
   // ========================================
 

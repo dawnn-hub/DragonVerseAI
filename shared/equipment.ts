@@ -1,0 +1,694 @@
+// D&D 5e Equipment System
+// Comprehensive item database with slot restrictions, stats, and full details
+
+export const MAX_ATTUNEMENT_SLOTS = 3;
+
+// ============= ITEM CATEGORIES =============
+export const ITEM_CATEGORIES = {
+  weapon: 'Weapon',
+  armor: 'Armor',
+  shield: 'Shield',
+  ammunition: 'Ammunition',
+  adventuringGear: 'Adventuring Gear',
+  tool: 'Tool',
+  mount: 'Mount',
+  vehicle: 'Vehicle',
+  potion: 'Potion',
+  scroll: 'Scroll',
+  wand: 'Wand',
+  rod: 'Rod',
+  staff: 'Staff',
+  ring: 'Ring',
+  wondrousItem: 'Wondrous Item',
+} as const;
+
+export type ItemCategory = keyof typeof ITEM_CATEGORIES;
+
+// ============= EQUIPMENT SLOTS =============
+export const EQUIPMENT_SLOTS = {
+  head: {
+    name: 'Head',
+    icon: 'crown',
+    description: 'Helmets, circlets, headbands',
+    validCategories: ['wondrousItem'] as ItemCategory[],
+    validSubtypes: ['helm', 'helmet', 'hat', 'circlet', 'headband', 'crown', 'cap', 'hood'],
+  },
+  neck: {
+    name: 'Neck',
+    icon: 'gem',
+    description: 'Amulets, necklaces, medallions',
+    validCategories: ['wondrousItem'] as ItemCategory[],
+    validSubtypes: ['amulet', 'necklace', 'periapt', 'medallion', 'brooch', 'pendant', 'choker', 'torque'],
+  },
+  back: {
+    name: 'Back',
+    icon: 'shirt',
+    description: 'Cloaks, capes, mantles',
+    validCategories: ['wondrousItem'] as ItemCategory[],
+    validSubtypes: ['cloak', 'cape', 'mantle', 'wings', 'backpack'],
+  },
+  chest: {
+    name: 'Chest / Body',
+    icon: 'shield',
+    description: 'Armor, robes, vests',
+    validCategories: ['armor', 'wondrousItem'] as ItemCategory[],
+    validSubtypes: ['armor', 'robe', 'vest', 'vestment', 'coat', 'shirt', 'tunic'],
+  },
+  wrists: {
+    name: 'Wrists',
+    icon: 'watch',
+    description: 'Bracers, bracelets',
+    validCategories: ['wondrousItem'] as ItemCategory[],
+    validSubtypes: ['bracers', 'bracelet', 'vambraces', 'shackles', 'manacles'],
+  },
+  hands: {
+    name: 'Hands',
+    icon: 'hand',
+    description: 'Gloves, gauntlets',
+    validCategories: ['wondrousItem'] as ItemCategory[],
+    validSubtypes: ['gloves', 'gauntlets', 'glove', 'gauntlet'],
+  },
+  waist: {
+    name: 'Waist',
+    icon: 'ribbon',
+    description: 'Belts, girdles, sashes',
+    validCategories: ['wondrousItem'] as ItemCategory[],
+    validSubtypes: ['belt', 'girdle', 'sash', 'cord'],
+  },
+  ring1: {
+    name: 'Ring (Left)',
+    icon: 'circle',
+    description: 'Magic rings',
+    validCategories: ['ring'] as ItemCategory[],
+    validSubtypes: ['ring'],
+  },
+  ring2: {
+    name: 'Ring (Right)',
+    icon: 'circle',
+    description: 'Magic rings',
+    validCategories: ['ring'] as ItemCategory[],
+    validSubtypes: ['ring'],
+  },
+  feet: {
+    name: 'Feet',
+    icon: 'footprints',
+    description: 'Boots, shoes, slippers',
+    validCategories: ['wondrousItem'] as ItemCategory[],
+    validSubtypes: ['boots', 'shoes', 'slippers', 'sandals', 'greaves'],
+  },
+  mainHand: {
+    name: 'Main Hand',
+    icon: 'sword',
+    description: 'Weapons, rods, staves, wands',
+    validCategories: ['weapon', 'rod', 'staff', 'wand'] as ItemCategory[],
+    validSubtypes: [],
+  },
+  offHand: {
+    name: 'Off Hand',
+    icon: 'shield',
+    description: 'Shield, light weapon, or focus',
+    validCategories: ['shield', 'weapon', 'rod', 'staff', 'wand'] as ItemCategory[],
+    validSubtypes: [],
+  },
+  ammunition: {
+    name: 'Ammunition',
+    icon: 'target',
+    description: 'Arrows, bolts, bullets',
+    validCategories: ['ammunition'] as ItemCategory[],
+    validSubtypes: ['arrow', 'bolt', 'bullet', 'needle', 'dart'],
+  },
+} as const;
+
+export type EquipmentSlotId = keyof typeof EQUIPMENT_SLOTS;
+
+// ============= RARITY LEVELS =============
+export const RARITY_LEVELS = {
+  mundane: { name: 'Mundane', color: '#6B7280', bgColor: 'bg-slate-100', textColor: 'text-slate-700', borderColor: 'border-slate-300' },
+  common: { name: 'Common', color: '#9CA3AF', bgColor: 'bg-gray-100', textColor: 'text-gray-700', borderColor: 'border-gray-300' },
+  uncommon: { name: 'Uncommon', color: '#22C55E', bgColor: 'bg-green-100', textColor: 'text-green-700', borderColor: 'border-green-400' },
+  rare: { name: 'Rare', color: '#3B82F6', bgColor: 'bg-blue-100', textColor: 'text-blue-700', borderColor: 'border-blue-400' },
+  'very rare': { name: 'Very Rare', color: '#8B5CF6', bgColor: 'bg-purple-100', textColor: 'text-purple-700', borderColor: 'border-purple-400' },
+  legendary: { name: 'Legendary', color: '#F59E0B', bgColor: 'bg-amber-100', textColor: 'text-amber-700', borderColor: 'border-amber-400' },
+  artifact: { name: 'Artifact', color: '#EF4444', bgColor: 'bg-red-100', textColor: 'text-red-700', borderColor: 'border-red-400' },
+} as const;
+
+export type ItemRarity = keyof typeof RARITY_LEVELS;
+
+// ============= WEAPON PROPERTIES =============
+export const WEAPON_PROPERTIES = {
+  ammunition: 'Requires ammunition to fire',
+  finesse: 'Use DEX or STR for attack/damage',
+  heavy: 'Small creatures have disadvantage',
+  light: 'Good for two-weapon fighting',
+  loading: 'One attack per action regardless of attacks',
+  range: 'Can make ranged attacks',
+  reach: '+5 ft reach',
+  special: 'See item description',
+  thrown: 'Can be thrown for ranged attack',
+  twoHanded: 'Requires two hands to use',
+  versatile: 'Can be used one or two-handed',
+  monk: 'Monk weapon',
+  silvered: 'Silvered weapon',
+  magical: 'Magical weapon',
+} as const;
+
+export type WeaponProperty = keyof typeof WEAPON_PROPERTIES;
+
+// ============= ARMOR TYPES =============
+export const ARMOR_TYPES = {
+  light: { name: 'Light Armor', maxDexBonus: null, stealthDisadvantage: false },
+  medium: { name: 'Medium Armor', maxDexBonus: 2, stealthDisadvantage: false },
+  heavy: { name: 'Heavy Armor', maxDexBonus: 0, stealthDisadvantage: true },
+  shield: { name: 'Shield', maxDexBonus: null, stealthDisadvantage: false },
+} as const;
+
+export type ArmorType = keyof typeof ARMOR_TYPES;
+
+// ============= DAMAGE TYPES =============
+export const DAMAGE_TYPES = [
+  'bludgeoning', 'piercing', 'slashing',
+  'acid', 'cold', 'fire', 'force', 'lightning',
+  'necrotic', 'poison', 'psychic', 'radiant', 'thunder',
+] as const;
+
+export type DamageType = typeof DAMAGE_TYPES[number];
+
+// ============= MAIN ITEM INTERFACE =============
+export interface EquipmentItem {
+  id: string;
+  slug: string;
+  name: string;
+  category: ItemCategory;
+  subtype?: string;
+  rarity: ItemRarity;
+  magical: boolean;
+  
+  // Cost
+  costValue?: number;
+  costUnit?: 'cp' | 'sp' | 'ep' | 'gp' | 'pp';
+  
+  // Weight
+  weight?: number;
+  
+  // Description
+  description: string;
+  shortDescription?: string;
+  
+  // Valid equipment slots
+  validSlots: EquipmentSlotId[];
+  
+  // Attunement
+  requiresAttunement: boolean;
+  attunementRestriction?: string;
+  
+  // Armor stats
+  armorType?: ArmorType;
+  acBase?: number;
+  acBonus?: number;
+  acDexBonus?: boolean;
+  maxDexBonus?: number | null;
+  strengthRequirement?: number;
+  stealthDisadvantage?: boolean;
+  
+  // Weapon stats
+  weaponType?: 'simple' | 'martial';
+  damageAmount?: string;
+  damageType?: DamageType;
+  versatileDamage?: string;
+  rangeNormal?: number;
+  rangeLong?: number;
+  properties?: WeaponProperty[];
+  
+  // Magic bonuses
+  attackBonus?: number;
+  damageBonus?: number;
+  savingThrowBonus?: number;
+  spellAttackBonus?: number;
+  spellSaveDCBonus?: number;
+  abilityBonuses?: { ability: string; bonus: number }[];
+  
+  // Charges (for magic items)
+  charges?: number;
+  chargesRegen?: string;
+  
+  // Consumable
+  consumable?: boolean;
+  
+  // Source
+  source: 'srd' | 'open5e' | 'custom';
+  sourceDocument?: string;
+}
+
+// ============= INVENTORY ITEM (Character's copy) =============
+export interface CharacterInventoryItem extends EquipmentItem {
+visibleId: string;
+  quantity: number;
+  equipped: boolean;
+  attuned: boolean;
+  equippedSlot?: EquipmentSlotId;
+  currentCharges?: number;
+  notes?: string;
+}
+
+// ============= SLOT VALIDATION =============
+export function canEquipToSlot(item: EquipmentItem, slotId: EquipmentSlotId): boolean {
+  return item.validSlots.includes(slotId);
+}
+
+export function getValidSlotsForItem(item: EquipmentItem): EquipmentSlotId[] {
+  return item.validSlots;
+}
+
+export function determineValidSlots(item: Partial<EquipmentItem>): EquipmentSlotId[] {
+  const slots: EquipmentSlotId[] = [];
+  const category = item.category;
+  const subtype = item.subtype?.toLowerCase() || '';
+  const name = item.name?.toLowerCase() || '';
+  
+  for (const [slotId, slotDef] of Object.entries(EQUIPMENT_SLOTS)) {
+    if (category && slotDef.validCategories.includes(category)) {
+      slots.push(slotId as EquipmentSlotId);
+      continue;
+    }
+    
+    if (slotDef.validSubtypes.length > 0) {
+      for (const validSubtype of slotDef.validSubtypes) {
+        if (subtype.includes(validSubtype) || name.includes(validSubtype)) {
+          slots.push(slotId as EquipmentSlotId);
+          break;
+        }
+      }
+    }
+  }
+  
+  return Array.from(new Set(slots));
+}
+
+// ============= PARSE BONUSES FROM DESCRIPTION =============
+export function parseBonusesFromDescription(desc: string): {
+  acBonus?: number;
+  attackBonus?: number;
+  damageBonus?: number;
+  savingThrowBonus?: number;
+} {
+  const bonuses: {
+    acBonus?: number;
+    attackBonus?: number;
+    damageBonus?: number;
+    savingThrowBonus?: number;
+  } = {};
+  
+  const acMatch = desc.match(/\+(\d+)\s*(?:bonus\s+to\s+)?(?:AC|armor class)/i);
+  if (acMatch) bonuses.acBonus = parseInt(acMatch[1]);
+  
+  const attackMatch = desc.match(/\+(\d+)\s*(?:bonus\s+to\s+)?attack(?:\s+and\s+damage)?\s+rolls?/i);
+  if (attackMatch) {
+    bonuses.attackBonus = parseInt(attackMatch[1]);
+    if (desc.toLowerCase().includes('attack and damage')) {
+      bonuses.damageBonus = parseInt(attackMatch[1]);
+    }
+  }
+  
+  const damageMatch = desc.match(/\+(\d+)\s*(?:bonus\s+to\s+)?damage\s+rolls?/i);
+  if (damageMatch && !bonuses.damageBonus) {
+    bonuses.damageBonus = parseInt(damageMatch[1]);
+  }
+  
+  const saveMatch = desc.match(/\+(\d+)\s*(?:bonus\s+to\s+)?saving throws?/i);
+  if (saveMatch) bonuses.savingThrowBonus = parseInt(saveMatch[1]);
+  
+  return bonuses;
+}
+
+// ============= FORMAT ITEM STATS FOR DISPLAY =============
+export function formatItemStats(item: EquipmentItem): string[] {
+  const stats: string[] = [];
+  
+  if (item.acBase) {
+    let acText = `AC ${item.acBase}`;
+    if (item.acDexBonus) {
+      acText += item.maxDexBonus !== null ? ` + DEX (max ${item.maxDexBonus})` : ' + DEX';
+    }
+    stats.push(acText);
+  }
+  
+  if (item.acBonus) stats.push(`+${item.acBonus} AC`);
+  
+  if (item.damageAmount) {
+    let dmgText = `${item.damageAmount} ${item.damageType || ''}`;
+    if (item.versatileDamage) dmgText += ` (${item.versatileDamage} versatile)`;
+    stats.push(dmgText.trim());
+  }
+  
+  if (item.attackBonus) stats.push(`+${item.attackBonus} to hit`);
+  if (item.damageBonus && !item.attackBonus) stats.push(`+${item.damageBonus} damage`);
+  
+  if (item.rangeNormal) {
+    stats.push(item.rangeLong 
+      ? `Range ${item.rangeNormal}/${item.rangeLong} ft`
+      : `Range ${item.rangeNormal} ft`
+    );
+  }
+  
+  if (item.strengthRequirement) stats.push(`Requires STR ${item.strengthRequirement}`);
+  if (item.stealthDisadvantage) stats.push('Stealth Disadvantage');
+  
+  if (item.charges) {
+    stats.push(`${item.charges} charges${item.chargesRegen ? ` (${item.chargesRegen})` : ''}`);
+  }
+  
+  if (item.properties?.length) {
+    const propNames = item.properties.map(p => p.replace(/([A-Z])/g, ' $1').trim());
+    stats.push(propNames.join(', '));
+  }
+  
+  return stats;
+}
+
+// ============= FORMAT COST =============
+export function formatCost(value?: number, unit?: string): string {
+  if (!value || !unit) return 'N/A';
+  return `${value} ${unit}`;
+}
+
+// ============= FORMAT WEIGHT =============
+export function formatWeight(weight?: number): string {
+  if (!weight) return '-';
+  return `${weight} lb${weight !== 1 ? 's' : ''}`;
+}
+
+// ============= MUNDANE EQUIPMENT DATA =============
+// Core SRD weapons
+export const SRD_WEAPONS: Partial<EquipmentItem>[] = [
+  // Simple Melee Weapons
+  { name: 'Club', category: 'weapon', weaponType: 'simple', damageAmount: '1d4', damageType: 'bludgeoning', properties: ['light'], costValue: 1, costUnit: 'sp', weight: 2 },
+  { name: 'Dagger', category: 'weapon', weaponType: 'simple', damageAmount: '1d4', damageType: 'piercing', properties: ['finesse', 'light', 'thrown'], rangeNormal: 20, rangeLong: 60, costValue: 2, costUnit: 'gp', weight: 1 },
+  { name: 'Greatclub', category: 'weapon', weaponType: 'simple', damageAmount: '1d8', damageType: 'bludgeoning', properties: ['twoHanded'], costValue: 2, costUnit: 'sp', weight: 10 },
+  { name: 'Handaxe', category: 'weapon', weaponType: 'simple', damageAmount: '1d6', damageType: 'slashing', properties: ['light', 'thrown'], rangeNormal: 20, rangeLong: 60, costValue: 5, costUnit: 'gp', weight: 2 },
+  { name: 'Javelin', category: 'weapon', weaponType: 'simple', damageAmount: '1d6', damageType: 'piercing', properties: ['thrown'], rangeNormal: 30, rangeLong: 120, costValue: 5, costUnit: 'sp', weight: 2 },
+  { name: 'Light Hammer', category: 'weapon', weaponType: 'simple', damageAmount: '1d4', damageType: 'bludgeoning', properties: ['light', 'thrown'], rangeNormal: 20, rangeLong: 60, costValue: 2, costUnit: 'gp', weight: 2 },
+  { name: 'Mace', category: 'weapon', weaponType: 'simple', damageAmount: '1d6', damageType: 'bludgeoning', costValue: 5, costUnit: 'gp', weight: 4 },
+  { name: 'Quarterstaff', category: 'weapon', weaponType: 'simple', damageAmount: '1d6', damageType: 'bludgeoning', versatileDamage: '1d8', properties: ['versatile'], costValue: 2, costUnit: 'sp', weight: 4 },
+  { name: 'Sickle', category: 'weapon', weaponType: 'simple', damageAmount: '1d4', damageType: 'slashing', properties: ['light'], costValue: 1, costUnit: 'gp', weight: 2 },
+  { name: 'Spear', category: 'weapon', weaponType: 'simple', damageAmount: '1d6', damageType: 'piercing', versatileDamage: '1d8', properties: ['thrown', 'versatile'], rangeNormal: 20, rangeLong: 60, costValue: 1, costUnit: 'gp', weight: 3 },
+  
+  // Simple Ranged Weapons
+  { name: 'Light Crossbow', category: 'weapon', weaponType: 'simple', damageAmount: '1d8', damageType: 'piercing', properties: ['ammunition', 'loading', 'twoHanded'], rangeNormal: 80, rangeLong: 320, costValue: 25, costUnit: 'gp', weight: 5 },
+  { name: 'Dart', category: 'weapon', weaponType: 'simple', damageAmount: '1d4', damageType: 'piercing', properties: ['finesse', 'thrown'], rangeNormal: 20, rangeLong: 60, costValue: 5, costUnit: 'cp', weight: 0.25 },
+  { name: 'Shortbow', category: 'weapon', weaponType: 'simple', damageAmount: '1d6', damageType: 'piercing', properties: ['ammunition', 'twoHanded'], rangeNormal: 80, rangeLong: 320, costValue: 25, costUnit: 'gp', weight: 2 },
+  { name: 'Sling', category: 'weapon', weaponType: 'simple', damageAmount: '1d4', damageType: 'bludgeoning', properties: ['ammunition'], rangeNormal: 30, rangeLong: 120, costValue: 1, costUnit: 'sp', weight: 0 },
+  
+  // Martial Melee Weapons
+  { name: 'Battleaxe', category: 'weapon', weaponType: 'martial', damageAmount: '1d8', damageType: 'slashing', versatileDamage: '1d10', properties: ['versatile'], costValue: 10, costUnit: 'gp', weight: 4 },
+  { name: 'Flail', category: 'weapon', weaponType: 'martial', damageAmount: '1d8', damageType: 'bludgeoning', costValue: 10, costUnit: 'gp', weight: 2 },
+  { name: 'Glaive', category: 'weapon', weaponType: 'martial', damageAmount: '1d10', damageType: 'slashing', properties: ['heavy', 'reach', 'twoHanded'], costValue: 20, costUnit: 'gp', weight: 6 },
+  { name: 'Greataxe', category: 'weapon', weaponType: 'martial', damageAmount: '1d12', damageType: 'slashing', properties: ['heavy', 'twoHanded'], costValue: 30, costUnit: 'gp', weight: 7 },
+  { name: 'Greatsword', category: 'weapon', weaponType: 'martial', damageAmount: '2d6', damageType: 'slashing', properties: ['heavy', 'twoHanded'], costValue: 50, costUnit: 'gp', weight: 6 },
+  { name: 'Halberd', category: 'weapon', weaponType: 'martial', damageAmount: '1d10', damageType: 'slashing', properties: ['heavy', 'reach', 'twoHanded'], costValue: 20, costUnit: 'gp', weight: 6 },
+  { name: 'Lance', category: 'weapon', weaponType: 'martial', damageAmount: '1d12', damageType: 'piercing', properties: ['reach', 'special'], costValue: 10, costUnit: 'gp', weight: 6 },
+  { name: 'Longsword', category: 'weapon', weaponType: 'martial', damageAmount: '1d8', damageType: 'slashing', versatileDamage: '1d10', properties: ['versatile'], costValue: 15, costUnit: 'gp', weight: 3 },
+  { name: 'Maul', category: 'weapon', weaponType: 'martial', damageAmount: '2d6', damageType: 'bludgeoning', properties: ['heavy', 'twoHanded'], costValue: 10, costUnit: 'gp', weight: 10 },
+  { name: 'Morningstar', category: 'weapon', weaponType: 'martial', damageAmount: '1d8', damageType: 'piercing', costValue: 15, costUnit: 'gp', weight: 4 },
+  { name: 'Pike', category: 'weapon', weaponType: 'martial', damageAmount: '1d10', damageType: 'piercing', properties: ['heavy', 'reach', 'twoHanded'], costValue: 5, costUnit: 'gp', weight: 18 },
+  { name: 'Rapier', category: 'weapon', weaponType: 'martial', damageAmount: '1d8', damageType: 'piercing', properties: ['finesse'], costValue: 25, costUnit: 'gp', weight: 2 },
+  { name: 'Scimitar', category: 'weapon', weaponType: 'martial', damageAmount: '1d6', damageType: 'slashing', properties: ['finesse', 'light'], costValue: 25, costUnit: 'gp', weight: 3 },
+  { name: 'Shortsword', category: 'weapon', weaponType: 'martial', damageAmount: '1d6', damageType: 'piercing', properties: ['finesse', 'light'], costValue: 10, costUnit: 'gp', weight: 2 },
+  { name: 'Trident', category: 'weapon', weaponType: 'martial', damageAmount: '1d6', damageType: 'piercing', versatileDamage: '1d8', properties: ['thrown', 'versatile'], rangeNormal: 20, rangeLong: 60, costValue: 5, costUnit: 'gp', weight: 4 },
+  { name: 'War Pick', category: 'weapon', weaponType: 'martial', damageAmount: '1d8', damageType: 'piercing', costValue: 5, costUnit: 'gp', weight: 2 },
+  { name: 'Warhammer', category: 'weapon', weaponType: 'martial', damageAmount: '1d8', damageType: 'bludgeoning', versatileDamage: '1d10', properties: ['versatile'], costValue: 15, costUnit: 'gp', weight: 2 },
+  { name: 'Whip', category: 'weapon', weaponType: 'martial', damageAmount: '1d4', damageType: 'slashing', properties: ['finesse', 'reach'], costValue: 2, costUnit: 'gp', weight: 3 },
+  
+  // Martial Ranged Weapons
+  { name: 'Blowgun', category: 'weapon', weaponType: 'martial', damageAmount: '1', damageType: 'piercing', properties: ['ammunition', 'loading'], rangeNormal: 25, rangeLong: 100, costValue: 10, costUnit: 'gp', weight: 1 },
+  { name: 'Hand Crossbow', category: 'weapon', weaponType: 'martial', damageAmount: '1d6', damageType: 'piercing', properties: ['ammunition', 'light', 'loading'], rangeNormal: 30, rangeLong: 120, costValue: 75, costUnit: 'gp', weight: 3 },
+  { name: 'Heavy Crossbow', category: 'weapon', weaponType: 'martial', damageAmount: '1d10', damageType: 'piercing', properties: ['ammunition', 'heavy', 'loading', 'twoHanded'], rangeNormal: 100, rangeLong: 400, costValue: 50, costUnit: 'gp', weight: 18 },
+  { name: 'Longbow', category: 'weapon', weaponType: 'martial', damageAmount: '1d8', damageType: 'piercing', properties: ['ammunition', 'heavy', 'twoHanded'], rangeNormal: 150, rangeLong: 600, costValue: 50, costUnit: 'gp', weight: 2 },
+  { name: 'Net', category: 'weapon', weaponType: 'martial', damageAmount: '0', damageType: 'bludgeoning', properties: ['special', 'thrown'], rangeNormal: 5, rangeLong: 15, costValue: 1, costUnit: 'gp', weight: 3 },
+];
+
+// Core SRD armor
+export const SRD_ARMOR: Partial<EquipmentItem>[] = [
+  // Light Armor
+  { name: 'Padded Armor', category: 'armor', armorType: 'light', acBase: 11, acDexBonus: true, stealthDisadvantage: true, costValue: 5, costUnit: 'gp', weight: 8 },
+  { name: 'Leather Armor', category: 'armor', armorType: 'light', acBase: 11, acDexBonus: true, costValue: 10, costUnit: 'gp', weight: 10 },
+  { name: 'Studded Leather Armor', category: 'armor', armorType: 'light', acBase: 12, acDexBonus: true, costValue: 45, costUnit: 'gp', weight: 13 },
+  
+  // Medium Armor
+  { name: 'Hide Armor', category: 'armor', armorType: 'medium', acBase: 12, acDexBonus: true, maxDexBonus: 2, costValue: 10, costUnit: 'gp', weight: 12 },
+  { name: 'Chain Shirt', category: 'armor', armorType: 'medium', acBase: 13, acDexBonus: true, maxDexBonus: 2, costValue: 50, costUnit: 'gp', weight: 20 },
+  { name: 'Scale Mail', category: 'armor', armorType: 'medium', acBase: 14, acDexBonus: true, maxDexBonus: 2, stealthDisadvantage: true, costValue: 50, costUnit: 'gp', weight: 45 },
+  { name: 'Breastplate', category: 'armor', armorType: 'medium', acBase: 14, acDexBonus: true, maxDexBonus: 2, costValue: 400, costUnit: 'gp', weight: 20 },
+  { name: 'Half Plate', category: 'armor', armorType: 'medium', acBase: 15, acDexBonus: true, maxDexBonus: 2, stealthDisadvantage: true, costValue: 750, costUnit: 'gp', weight: 40 },
+  
+  // Heavy Armor
+  { name: 'Ring Mail', category: 'armor', armorType: 'heavy', acBase: 14, stealthDisadvantage: true, costValue: 30, costUnit: 'gp', weight: 40 },
+  { name: 'Chain Mail', category: 'armor', armorType: 'heavy', acBase: 16, stealthDisadvantage: true, strengthRequirement: 13, costValue: 75, costUnit: 'gp', weight: 55 },
+  { name: 'Splint Armor', category: 'armor', armorType: 'heavy', acBase: 17, stealthDisadvantage: true, strengthRequirement: 15, costValue: 200, costUnit: 'gp', weight: 60 },
+  { name: 'Plate Armor', category: 'armor', armorType: 'heavy', acBase: 18, stealthDisadvantage: true, strengthRequirement: 15, costValue: 1500, costUnit: 'gp', weight: 65 },
+  
+  // Shield
+  { name: 'Shield', category: 'shield', acBonus: 2, costValue: 10, costUnit: 'gp', weight: 6 },
+];
+
+// Core SRD adventuring gear
+export const SRD_ADVENTURING_GEAR: Partial<EquipmentItem>[] = [
+  { name: 'Abacus', category: 'adventuringGear', costValue: 2, costUnit: 'gp', weight: 2 },
+  { name: 'Acid (vial)', category: 'adventuringGear', costValue: 25, costUnit: 'gp', weight: 1, consumable: true },
+  { name: 'Alchemist\'s Fire (flask)', category: 'adventuringGear', costValue: 50, costUnit: 'gp', weight: 1, consumable: true },
+  { name: 'Arrows (20)', category: 'ammunition', costValue: 1, costUnit: 'gp', weight: 1 },
+  { name: 'Blowgun Needles (50)', category: 'ammunition', costValue: 1, costUnit: 'gp', weight: 1 },
+  { name: 'Crossbow Bolts (20)', category: 'ammunition', costValue: 1, costUnit: 'gp', weight: 1.5 },
+  { name: 'Sling Bullets (20)', category: 'ammunition', costValue: 4, costUnit: 'cp', weight: 1.5 },
+  { name: 'Antitoxin (vial)', category: 'adventuringGear', costValue: 50, costUnit: 'gp', weight: 0, consumable: true },
+  { name: 'Backpack', category: 'adventuringGear', costValue: 2, costUnit: 'gp', weight: 5 },
+  { name: 'Ball Bearings (bag of 1000)', category: 'adventuringGear', costValue: 1, costUnit: 'gp', weight: 2 },
+  { name: 'Barrel', category: 'adventuringGear', costValue: 2, costUnit: 'gp', weight: 70 },
+  { name: 'Basket', category: 'adventuringGear', costValue: 4, costUnit: 'sp', weight: 2 },
+  { name: 'Bedroll', category: 'adventuringGear', costValue: 1, costUnit: 'gp', weight: 7 },
+  { name: 'Bell', category: 'adventuringGear', costValue: 1, costUnit: 'gp', weight: 0 },
+  { name: 'Blanket', category: 'adventuringGear', costValue: 5, costUnit: 'sp', weight: 3 },
+  { name: 'Block and Tackle', category: 'adventuringGear', costValue: 1, costUnit: 'gp', weight: 5 },
+  { name: 'Book', category: 'adventuringGear', costValue: 25, costUnit: 'gp', weight: 5 },
+  { name: 'Bottle, glass', category: 'adventuringGear', costValue: 2, costUnit: 'gp', weight: 2 },
+  { name: 'Bucket', category: 'adventuringGear', costValue: 5, costUnit: 'cp', weight: 2 },
+  { name: 'Caltrops (bag of 20)', category: 'adventuringGear', costValue: 1, costUnit: 'gp', weight: 2 },
+  { name: 'Candle', category: 'adventuringGear', costValue: 1, costUnit: 'cp', weight: 0 },
+  { name: 'Case, crossbow bolt', category: 'adventuringGear', costValue: 1, costUnit: 'gp', weight: 1 },
+  { name: 'Case, map or scroll', category: 'adventuringGear', costValue: 1, costUnit: 'gp', weight: 1 },
+  { name: 'Chain (10 feet)', category: 'adventuringGear', costValue: 5, costUnit: 'gp', weight: 10 },
+  { name: 'Chalk (1 piece)', category: 'adventuringGear', costValue: 1, costUnit: 'cp', weight: 0 },
+  { name: 'Chest', category: 'adventuringGear', costValue: 5, costUnit: 'gp', weight: 25 },
+  { name: 'Climber\'s Kit', category: 'adventuringGear', costValue: 25, costUnit: 'gp', weight: 12 },
+  { name: 'Clothes, common', category: 'adventuringGear', costValue: 5, costUnit: 'sp', weight: 3 },
+  { name: 'Clothes, costume', category: 'adventuringGear', costValue: 5, costUnit: 'gp', weight: 4 },
+  { name: 'Clothes, fine', category: 'adventuringGear', costValue: 15, costUnit: 'gp', weight: 6 },
+  { name: 'Clothes, traveler\'s', category: 'adventuringGear', costValue: 2, costUnit: 'gp', weight: 4 },
+  { name: 'Component Pouch', category: 'adventuringGear', costValue: 25, costUnit: 'gp', weight: 2 },
+  { name: 'Crowbar', category: 'adventuringGear', costValue: 2, costUnit: 'gp', weight: 5 },
+  { name: 'Fishing Tackle', category: 'adventuringGear', costValue: 1, costUnit: 'gp', weight: 4 },
+  { name: 'Flask or Tankard', category: 'adventuringGear', costValue: 2, costUnit: 'cp', weight: 1 },
+  { name: 'Grappling Hook', category: 'adventuringGear', costValue: 2, costUnit: 'gp', weight: 4 },
+  { name: 'Hammer', category: 'adventuringGear', costValue: 1, costUnit: 'gp', weight: 3 },
+  { name: 'Hammer, sledge', category: 'adventuringGear', costValue: 2, costUnit: 'gp', weight: 10 },
+  { name: 'Healer\'s Kit', category: 'adventuringGear', costValue: 5, costUnit: 'gp', weight: 3, consumable: true },
+  { name: 'Holy Symbol', category: 'adventuringGear', costValue: 5, costUnit: 'gp', weight: 1 },
+  { name: 'Holy Water (flask)', category: 'adventuringGear', costValue: 25, costUnit: 'gp', weight: 1, consumable: true },
+  { name: 'Hourglass', category: 'adventuringGear', costValue: 25, costUnit: 'gp', weight: 1 },
+  { name: 'Hunting Trap', category: 'adventuringGear', costValue: 5, costUnit: 'gp', weight: 25 },
+  { name: 'Ink (1 ounce bottle)', category: 'adventuringGear', costValue: 10, costUnit: 'gp', weight: 0 },
+  { name: 'Ink Pen', category: 'adventuringGear', costValue: 2, costUnit: 'cp', weight: 0 },
+  { name: 'Jug or Pitcher', category: 'adventuringGear', costValue: 2, costUnit: 'cp', weight: 4 },
+  { name: 'Ladder (10-foot)', category: 'adventuringGear', costValue: 1, costUnit: 'sp', weight: 25 },
+  { name: 'Lamp', category: 'adventuringGear', costValue: 5, costUnit: 'sp', weight: 1 },
+  { name: 'Lantern, bullseye', category: 'adventuringGear', costValue: 10, costUnit: 'gp', weight: 2 },
+  { name: 'Lantern, hooded', category: 'adventuringGear', costValue: 5, costUnit: 'gp', weight: 2 },
+  { name: 'Lock', category: 'adventuringGear', costValue: 10, costUnit: 'gp', weight: 1 },
+  { name: 'Magnifying Glass', category: 'adventuringGear', costValue: 100, costUnit: 'gp', weight: 0 },
+  { name: 'Manacles', category: 'adventuringGear', costValue: 2, costUnit: 'gp', weight: 6 },
+  { name: 'Mess Kit', category: 'adventuringGear', costValue: 2, costUnit: 'sp', weight: 1 },
+  { name: 'Mirror, steel', category: 'adventuringGear', costValue: 5, costUnit: 'gp', weight: 0.5 },
+  { name: 'Oil (flask)', category: 'adventuringGear', costValue: 1, costUnit: 'sp', weight: 1, consumable: true },
+  { name: 'Paper (one sheet)', category: 'adventuringGear', costValue: 2, costUnit: 'sp', weight: 0 },
+  { name: 'Parchment (one sheet)', category: 'adventuringGear', costValue: 1, costUnit: 'sp', weight: 0 },
+  { name: 'Perfume (vial)', category: 'adventuringGear', costValue: 5, costUnit: 'gp', weight: 0 },
+  { name: 'Pick, miner\'s', category: 'adventuringGear', costValue: 2, costUnit: 'gp', weight: 10 },
+  { name: 'Piton', category: 'adventuringGear', costValue: 5, costUnit: 'cp', weight: 0.25 },
+  { name: 'Poison, basic (vial)', category: 'adventuringGear', costValue: 100, costUnit: 'gp', weight: 0, consumable: true },
+  { name: 'Pole (10-foot)', category: 'adventuringGear', costValue: 5, costUnit: 'cp', weight: 7 },
+  { name: 'Pot, iron', category: 'adventuringGear', costValue: 2, costUnit: 'gp', weight: 10 },
+  { name: 'Pouch', category: 'adventuringGear', costValue: 5, costUnit: 'sp', weight: 1 },
+  { name: 'Quiver', category: 'adventuringGear', costValue: 1, costUnit: 'gp', weight: 1 },
+  { name: 'Ram, portable', category: 'adventuringGear', costValue: 4, costUnit: 'gp', weight: 35 },
+  { name: 'Rations (1 day)', category: 'adventuringGear', costValue: 5, costUnit: 'sp', weight: 2, consumable: true },
+  { name: 'Robes', category: 'adventuringGear', costValue: 1, costUnit: 'gp', weight: 4 },
+  { name: 'Rope, hempen (50 feet)', category: 'adventuringGear', costValue: 1, costUnit: 'gp', weight: 10 },
+  { name: 'Rope, silk (50 feet)', category: 'adventuringGear', costValue: 10, costUnit: 'gp', weight: 5 },
+  { name: 'Sack', category: 'adventuringGear', costValue: 1, costUnit: 'cp', weight: 0.5 },
+  { name: 'Scale, merchant\'s', category: 'adventuringGear', costValue: 5, costUnit: 'gp', weight: 3 },
+  { name: 'Sealing Wax', category: 'adventuringGear', costValue: 5, costUnit: 'sp', weight: 0 },
+  { name: 'Shovel', category: 'adventuringGear', costValue: 2, costUnit: 'gp', weight: 5 },
+  { name: 'Signal Whistle', category: 'adventuringGear', costValue: 5, costUnit: 'cp', weight: 0 },
+  { name: 'Signet Ring', category: 'adventuringGear', costValue: 5, costUnit: 'gp', weight: 0 },
+  { name: 'Soap', category: 'adventuringGear', costValue: 2, costUnit: 'cp', weight: 0 },
+  { name: 'Spellbook', category: 'adventuringGear', costValue: 50, costUnit: 'gp', weight: 3 },
+  { name: 'Spikes, iron (10)', category: 'adventuringGear', costValue: 1, costUnit: 'gp', weight: 5 },
+  { name: 'Spyglass', category: 'adventuringGear', costValue: 1000, costUnit: 'gp', weight: 1 },
+  { name: 'Tent, two-person', category: 'adventuringGear', costValue: 2, costUnit: 'gp', weight: 20 },
+  { name: 'Tinderbox', category: 'adventuringGear', costValue: 5, costUnit: 'sp', weight: 1 },
+  { name: 'Torch', category: 'adventuringGear', costValue: 1, costUnit: 'cp', weight: 1, consumable: true },
+  { name: 'Vial', category: 'adventuringGear', costValue: 1, costUnit: 'gp', weight: 0 },
+  { name: 'Waterskin', category: 'adventuringGear', costValue: 2, costUnit: 'sp', weight: 5 },
+  { name: 'Whetstone', category: 'adventuringGear', costValue: 1, costUnit: 'cp', weight: 1 },
+];
+
+// Tools
+export const SRD_TOOLS: Partial<EquipmentItem>[] = [
+  { name: 'Alchemist\'s Supplies', category: 'tool', costValue: 50, costUnit: 'gp', weight: 8 },
+  { name: 'Brewer\'s Supplies', category: 'tool', costValue: 20, costUnit: 'gp', weight: 9 },
+  { name: 'Calligrapher\'s Supplies', category: 'tool', costValue: 10, costUnit: 'gp', weight: 5 },
+  { name: 'Carpenter\'s Tools', category: 'tool', costValue: 8, costUnit: 'gp', weight: 6 },
+  { name: 'Cartographer\'s Tools', category: 'tool', costValue: 15, costUnit: 'gp', weight: 6 },
+  { name: 'Cobbler\'s Tools', category: 'tool', costValue: 5, costUnit: 'gp', weight: 5 },
+  { name: 'Cook\'s Utensils', category: 'tool', costValue: 1, costUnit: 'gp', weight: 8 },
+  { name: 'Disguise Kit', category: 'tool', costValue: 25, costUnit: 'gp', weight: 3 },
+  { name: 'Forgery Kit', category: 'tool', costValue: 15, costUnit: 'gp', weight: 5 },
+  { name: 'Gaming Set, Dice', category: 'tool', costValue: 1, costUnit: 'sp', weight: 0 },
+  { name: 'Gaming Set, Playing Cards', category: 'tool', costValue: 5, costUnit: 'sp', weight: 0 },
+  { name: 'Glassblower\'s Tools', category: 'tool', costValue: 30, costUnit: 'gp', weight: 5 },
+  { name: 'Herbalism Kit', category: 'tool', costValue: 5, costUnit: 'gp', weight: 3 },
+  { name: 'Jeweler\'s Tools', category: 'tool', costValue: 25, costUnit: 'gp', weight: 2 },
+  { name: 'Leatherworker\'s Tools', category: 'tool', costValue: 5, costUnit: 'gp', weight: 5 },
+  { name: 'Mason\'s Tools', category: 'tool', costValue: 10, costUnit: 'gp', weight: 8 },
+  { name: 'Musical Instrument, Bagpipes', category: 'tool', costValue: 30, costUnit: 'gp', weight: 6 },
+  { name: 'Musical Instrument, Drum', category: 'tool', costValue: 6, costUnit: 'gp', weight: 3 },
+  { name: 'Musical Instrument, Flute', category: 'tool', costValue: 2, costUnit: 'gp', weight: 1 },
+  { name: 'Musical Instrument, Lute', category: 'tool', costValue: 35, costUnit: 'gp', weight: 2 },
+  { name: 'Musical Instrument, Lyre', category: 'tool', costValue: 30, costUnit: 'gp', weight: 2 },
+  { name: 'Musical Instrument, Horn', category: 'tool', costValue: 3, costUnit: 'gp', weight: 2 },
+  { name: 'Musical Instrument, Pan Flute', category: 'tool', costValue: 12, costUnit: 'gp', weight: 2 },
+  { name: 'Musical Instrument, Shawm', category: 'tool', costValue: 2, costUnit: 'gp', weight: 1 },
+  { name: 'Musical Instrument, Viol', category: 'tool', costValue: 30, costUnit: 'gp', weight: 1 },
+  { name: 'Navigator\'s Tools', category: 'tool', costValue: 25, costUnit: 'gp', weight: 2 },
+  { name: 'Painter\'s Supplies', category: 'tool', costValue: 10, costUnit: 'gp', weight: 5 },
+  { name: 'Poisoner\'s Kit', category: 'tool', costValue: 50, costUnit: 'gp', weight: 2 },
+  { name: 'Potter\'s Tools', category: 'tool', costValue: 10, costUnit: 'gp', weight: 3 },
+  { name: 'Smith\'s Tools', category: 'tool', costValue: 20, costUnit: 'gp', weight: 8 },
+  { name: 'Thieves\' Tools', category: 'tool', costValue: 25, costUnit: 'gp', weight: 1 },
+  { name: 'Tinker\'s Tools', category: 'tool', costValue: 50, costUnit: 'gp', weight: 10 },
+  { name: 'Weaver\'s Tools', category: 'tool', costValue: 1, costUnit: 'gp', weight: 5 },
+  { name: 'Woodcarver\'s Tools', category: 'tool', costValue: 1, costUnit: 'gp', weight: 5 },
+];
+
+// Spellcasting Focuses
+export const SRD_FOCUSES: Partial<EquipmentItem>[] = [
+  { name: 'Arcane Focus, Crystal', category: 'adventuringGear', subtype: 'arcane focus', costValue: 10, costUnit: 'gp', weight: 1 },
+  { name: 'Arcane Focus, Orb', category: 'adventuringGear', subtype: 'arcane focus', costValue: 20, costUnit: 'gp', weight: 3 },
+  { name: 'Arcane Focus, Rod', category: 'adventuringGear', subtype: 'arcane focus', costValue: 10, costUnit: 'gp', weight: 2 },
+  { name: 'Arcane Focus, Staff', category: 'adventuringGear', subtype: 'arcane focus', costValue: 5, costUnit: 'gp', weight: 4 },
+  { name: 'Arcane Focus, Wand', category: 'adventuringGear', subtype: 'arcane focus', costValue: 10, costUnit: 'gp', weight: 1 },
+  { name: 'Druidic Focus, Sprig of Mistletoe', category: 'adventuringGear', subtype: 'druidic focus', costValue: 1, costUnit: 'gp', weight: 0 },
+  { name: 'Druidic Focus, Totem', category: 'adventuringGear', subtype: 'druidic focus', costValue: 1, costUnit: 'gp', weight: 0 },
+  { name: 'Druidic Focus, Wooden Staff', category: 'adventuringGear', subtype: 'druidic focus', costValue: 5, costUnit: 'gp', weight: 4 },
+  { name: 'Druidic Focus, Yew Wand', category: 'adventuringGear', subtype: 'druidic focus', costValue: 10, costUnit: 'gp', weight: 1 },
+  { name: 'Holy Symbol, Amulet', category: 'adventuringGear', subtype: 'holy symbol', costValue: 5, costUnit: 'gp', weight: 1 },
+  { name: 'Holy Symbol, Emblem', category: 'adventuringGear', subtype: 'holy symbol', costValue: 5, costUnit: 'gp', weight: 0 },
+  { name: 'Holy Symbol, Reliquary', category: 'adventuringGear', subtype: 'holy symbol', costValue: 5, costUnit: 'gp', weight: 2 },
+];
+
+// Potions
+export const SRD_POTIONS: Partial<EquipmentItem>[] = [
+  { name: 'Potion of Healing', category: 'potion', rarity: 'common', description: 'You regain 2d4+2 hit points when you drink this potion.', costValue: 50, costUnit: 'gp', weight: 0.5, consumable: true },
+  { name: 'Potion of Greater Healing', category: 'potion', rarity: 'uncommon', description: 'You regain 4d4+4 hit points when you drink this potion.', costValue: 150, costUnit: 'gp', weight: 0.5, consumable: true },
+  { name: 'Potion of Superior Healing', category: 'potion', rarity: 'rare', description: 'You regain 8d4+8 hit points when you drink this potion.', costValue: 450, costUnit: 'gp', weight: 0.5, consumable: true },
+  { name: 'Potion of Supreme Healing', category: 'potion', rarity: 'very rare', description: 'You regain 10d4+20 hit points when you drink this potion.', costValue: 1350, costUnit: 'gp', weight: 0.5, consumable: true },
+];
+
+// Helper to create full item from partial
+export function createEquipmentItem(partial: Partial<EquipmentItem>): EquipmentItem {
+  const slug = partial.name?.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/-+$/, '') || 'unknown';
+  const category = partial.category || 'adventuringGear';
+  
+  const item: EquipmentItem = {
+    id: `srd-${slug}`,
+    slug,
+    name: partial.name || 'Unknown Item',
+    category,
+    subtype: partial.subtype,
+    rarity: partial.rarity || 'mundane',
+    magical: partial.magical ?? (partial.rarity && partial.rarity !== 'mundane' ? true : false),
+    costValue: partial.costValue,
+    costUnit: partial.costUnit,
+    weight: partial.weight,
+    description: partial.description || generateDefaultDescription(partial),
+    validSlots: partial.validSlots || determineValidSlots(partial),
+    requiresAttunement: partial.requiresAttunement || false,
+    attunementRestriction: partial.attunementRestriction,
+    armorType: partial.armorType,
+    acBase: partial.acBase,
+    acBonus: partial.acBonus,
+    acDexBonus: partial.acDexBonus,
+    maxDexBonus: partial.maxDexBonus,
+    strengthRequirement: partial.strengthRequirement,
+    stealthDisadvantage: partial.stealthDisadvantage,
+    weaponType: partial.weaponType,
+    damageAmount: partial.damageAmount,
+    damageType: partial.damageType,
+    versatileDamage: partial.versatileDamage,
+    rangeNormal: partial.rangeNormal,
+    rangeLong: partial.rangeLong,
+    properties: partial.properties,
+    attackBonus: partial.attackBonus,
+    damageBonus: partial.damageBonus,
+    savingThrowBonus: partial.savingThrowBonus,
+    charges: partial.charges,
+    chargesRegen: partial.chargesRegen,
+    consumable: partial.consumable,
+    source: 'srd',
+  };
+  
+  return item;
+}
+
+function generateDefaultDescription(item: Partial<EquipmentItem>): string {
+  const parts: string[] = [];
+  
+  if (item.category === 'weapon') {
+    parts.push(`A ${item.weaponType || 'simple'} ${item.name?.toLowerCase() || 'weapon'}.`);
+    if (item.damageAmount && item.damageType) {
+      parts.push(`Deals ${item.damageAmount} ${item.damageType} damage.`);
+    }
+    if (item.properties?.length) {
+      parts.push(`Properties: ${item.properties.join(', ')}.`);
+    }
+  } else if (item.category === 'armor' || item.category === 'shield') {
+    if (item.acBase) {
+      parts.push(`${item.armorType ? ARMOR_TYPES[item.armorType].name : 'Armor'} providing AC ${item.acBase}${item.acDexBonus ? ' + DEX' : ''}.`);
+    } else if (item.acBonus) {
+      parts.push(`Provides +${item.acBonus} to AC.`);
+    }
+  } else {
+    parts.push(`${item.name || 'An item'}.`);
+  }
+  
+  return parts.join(' ');
+}
+
+// Get all SRD equipment items
+export function getAllSRDItems(): EquipmentItem[] {
+  const allPartials = [
+    ...SRD_WEAPONS,
+    ...SRD_ARMOR,
+    ...SRD_ADVENTURING_GEAR,
+    ...SRD_TOOLS,
+    ...SRD_FOCUSES,
+    ...SRD_POTIONS,
+  ];
+  
+  return allPartials.map(createEquipmentItem);
+}
+
+// Get rarity style for UI display
+export function getRarityStyle(rarity: string): typeof RARITY_LEVELS[ItemRarity] {
+  const rarityLower = rarity.toLowerCase() as ItemRarity;
+  return RARITY_LEVELS[rarityLower] || RARITY_LEVELS.common;
+}
