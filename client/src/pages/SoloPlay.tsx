@@ -10,6 +10,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
 import { queryClient } from "@/lib/queryClient";
 import type { Character, SoloSession, SoloMap, HexCell, DiceRoll, MonsterInstance, InitiativeEntry, CombatState, CombatantTurnState, ClassResources } from "@shared/schema";
+import { calculateMaxHP } from "@shared/combatStats";
 import { 
   ArrowLeft, 
   Heart, 
@@ -726,7 +727,7 @@ function RestModal({
   const hitDiceRemaining = session.hitDiceRemaining ?? character.level;
   const hitDiceMax = character.level;
   const currentHp = session.currentHp ?? 0;
-  const maxHp = session.maxHp ?? character.hitPoints;
+  const maxHp = session.maxHp ?? calculateMaxHP(character);
 
   const getHitDieType = (className: string): number => {
     const classHitDice: Record<string, number> = {
@@ -3298,7 +3299,6 @@ function CombatView({
           xp: result.victory.rewards?.totalXP || result.victory.experienceReward || 0,
           loot: result.victory.rewards || result.victory.loot 
         });
-        onCombatEnd();
       }
     },
     onError: (error: Error) => {
