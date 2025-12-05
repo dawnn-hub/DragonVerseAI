@@ -933,11 +933,11 @@ export default function CharacterSheet() {
                       />
                     </div>
                     
-                    {/* Main Body Row - Hands, Chest, Wrist */}
+                    {/* Main Body Row - Hands, Chest, Wrists */}
                     <div className="flex justify-end">
                       <EquipmentSlot 
-                        slotId="wrist" 
-                        item={editedInventory.find(i => (i as any).equippedSlot === 'wrist')} 
+                        slotId="wrists" 
+                        item={editedInventory.find(i => (i as any).equippedSlot === 'wrists')} 
                         onUnequip={(itemId) => handleUnequipItem(itemId)}
                       />
                     </div>
@@ -1003,8 +1003,8 @@ export default function CharacterSheet() {
                           onUnequip={(itemId) => handleUnequipItem(itemId)}
                         />
                         <EquipmentSlot 
-                          slotId="ranged" 
-                          item={editedInventory.find(i => (i as any).equippedSlot === 'ranged')} 
+                          slotId="ammunition" 
+                          item={editedInventory.find(i => (i as any).equippedSlot === 'ammunition')} 
                           onUnequip={(itemId) => handleUnequipItem(itemId)}
                         />
                       </div>
