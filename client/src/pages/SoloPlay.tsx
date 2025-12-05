@@ -2770,6 +2770,30 @@ function CombatHexGrid({
       ctx.fillStyle = '#fff';
       ctx.font = 'bold 10px sans-serif';
       ctx.fillText(monster.name, x, barY + barHeight + 10);
+      
+      // Show distance to monster when in spell targeting mode
+      if (spellTargeting) {
+        // Use proper cube coordinate distance: max(|dq|, |dr|, |ds|) where s = -(q+r)
+        const distHexes = hexDistance(monster.position, playerPosition);
+        const distFeet = distHexes * 5;
+        const spellRangeHexes = Math.floor(spellTargeting.range / 5);
+        const inRange = distHexes <= spellRangeHexes;
+        
+        // Draw distance badge
+        ctx.font = 'bold 11px sans-serif';
+        const distText = `${distFeet} ft`;
+        const textWidth = ctx.measureText(distText).width;
+        
+        // Badge background
+        ctx.fillStyle = inRange ? 'rgba(50, 200, 50, 0.9)' : 'rgba(200, 50, 50, 0.9)';
+        ctx.beginPath();
+        ctx.roundRect(x - textWidth/2 - 4, barY + barHeight + 18, textWidth + 8, 16, 3);
+        ctx.fill();
+        
+        // Badge text
+        ctx.fillStyle = '#fff';
+        ctx.fillText(distText, x, barY + barHeight + 28);
+      }
     });
 
     const playerPos = hexToPixel(playerPosition.q, playerPosition.r);
@@ -2891,8 +2915,8 @@ function CombatHexGrid({
           <div className="text-purple-200">
             <span className="font-bold">{spellTargeting.spellName}</span>
             <span className="text-purple-400 ml-2">
-              Range: {spellTargeting.range === 0 ? 'Self' : `${spellTargeting.range} ft`}
-              {spellTargeting.areaOfEffect && ` | ${spellTargeting.areaOfEffect.size}ft ${spellTargeting.areaOfEffect.type}`}
+              Range: {spellTargeting.range === 0 ? 'Self' : `${spellTargeting.range} ft (${Math.floor(spellTargeting.range / 5)} hexes)`}
+              {spellTargeting.areaOfEffect && ` | AoE: ${spellTargeting.areaOfEffect.size}ft ${spellTargeting.areaOfEffect.type}`}
             </span>
           </div>
           {onCancelSpellTargeting && (
