@@ -303,6 +303,110 @@ export const insertSoloEncounterSchema = createInsertSchema(soloEncounters).omit
 export type InsertSoloEncounter = z.infer<typeof insertSoloEncounterSchema>;
 export type SoloEncounter = typeof soloEncounters.$inferSelect;
 
+// NPC Party Members Table - AI-controlled companions for solo play
+export const soloPartyMembers = pgTable("solo_party_members", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  sessionId: varchar("session_id").notNull().references(() => soloSessions.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  npcClass: text("npc_class").notNull(), // Fighter, Cleric, Wizard, Rogue, etc.
+  level: integer("level").notNull().default(1),
+  role: text("role").notNull().default("striker"), // 'healer', 'tank', 'striker', 'controller', 'support'
+  // Ability Scores
+  str: integer("str").notNull().default(10),
+  dex: integer("dex").notNull().default(10),
+  con: integer("con").notNull().default(10),
+  int: integer("int").notNull().default(10),
+  wis: integer("wis").notNull().default(10),
+  cha: integer("cha").notNull().default(10),
+  // Combat Stats
+  currentHp: integer("current_hp").notNull(),
+  maxHp: integer("max_hp").notNull(),
+  tempHp: integer("temp_hp").default(0),
+  ac: integer("ac").notNull().default(10),
+  speed: integer("speed").notNull().default(30),
+  // Resources
+  hitDiceRemaining: integer("hit_dice_remaining"),
+  hitDiceMax: integer("hit_dice_max"),
+  spellSlots: jsonb("spell_slots").default({}), // { "1": { used: 0, max: 2 }, ... }
+  classResources: jsonb("class_resources").default({}), // Ki, Rage, Channel Divinity, etc.
+  // Equipment & Spells
+  equipment: jsonb("equipment").notNull().default([]), // Array of equipped items
+  preparedSpells: text("prepared_spells").array().default([]), // Array of spell names
+  knownCantrips: text("known_cantrips").array().default([]),
+  // State
+  conditions: text("conditions").array().default([]),
+  isActive: boolean("is_active").notNull().default(true),
+  portraitUrl: text("portrait_url"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertSoloPartyMemberSchema = createInsertSchema(soloPartyMembers).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertSoloPartyMember = z.infer<typeof insertSoloPartyMemberSchema>;
+export type SoloPartyMember = typeof soloPartyMembers.$inferSelect;
+
+// NPC Role type for AI decision making
+export type NPCRole = 'healer' | 'tank' | 'striker' | 'controller' | 'support';
+
+// NPC Combat Instance - runtime state during encounters
+export interface NPCCombatInstance {
+  id: string; // References soloPartyMembers.id
+  name: string;
+  npcClass: string;
+  role: NPCRole;
+  currentHp: number;
+  maxHp: number;
+  tempHp: number;
+  ac: number;
+  speed: number;
+  position: { q: number; r: number };
+  conditions: string[];
+  // Ability scores for combat calculations
+  str: number;
+  dex: number;
+  con: number;
+  int: number;
+  wis: number;
+  cha: number;
+  // Combat tracking
+  movementRemaining: number;
+  actionUsed: boolean;
+  bonusActionUsed: boolean;
+  reactionUsed: boolean;
+  // Spellcasting
+  spellSlots: Record<string, { used: number; max: number }>;
+  preparedSpells: string[];
+  knownCantrips: string[];
+  concentrationSpell?: { spellName: string; duration: number };
+  // Class resources
+  classResources: ClassResources;
+  // Equipment for attack calculations
+  equipment: NPCEquipmentItem[];
+}
+
+// Simplified equipment for NPCs
+export interface NPCEquipmentItem {
+  id: string;
+  name: string;
+  type: 'weapon' | 'armor' | 'shield' | 'focus' | 'gear';
+  equipped: boolean;
+  // Weapon properties
+  damage?: string; // "1d8+3"
+  damageType?: string;
+  attackBonus?: number;
+  range?: string; // "5 ft" or "60/120 ft"
+  properties?: string[]; // finesse, light, two-handed, etc.
+  // Armor properties
+  acBonus?: number;
+  armorType?: 'light' | 'medium' | 'heavy' | 'shield';
+  // Magic properties
+  isMagic?: boolean;
+  magicBonus?: number;
+}
+
 // Ability Loadouts Table - WoW-style action bar configuration per character
 export const abilityLoadouts = pgTable("ability_loadouts", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
