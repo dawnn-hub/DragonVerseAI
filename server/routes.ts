@@ -2980,13 +2980,58 @@ Make it appropriate for the character's level and class. Be creative and atmosph
         // ========== BARBARIAN ABILITIES ==========
         case 'rage': {
           // PHB: Advantage on STR checks/saves, +2 melee damage, resistance to physical damage
+          // Apply rage as a combat buff that persists for 10 rounds
+          const activeEncounter = await storage.getActiveEncounterBySessionId(session.id);
+          if (activeEncounter) {
+            const combatState = (activeEncounter.combatState as CombatState) || { turnStates: {} };
+            combatState.playerConditions = combatState.playerConditions || [];
+            
+            // Remove existing rage if present
+            combatState.playerConditions = combatState.playerConditions.filter(c => c.id !== 'rage');
+            
+            // Add rage condition - lasts 10 rounds (1 minute)
+            combatState.playerConditions.push({
+              id: 'rage' as ConditionId,
+              name: 'Raging',
+              source: 'Barbarian Rage',
+              duration: 10, // 10 rounds = 1 minute
+              damageBonus: 2, // +2 melee damage
+              resistances: ['bludgeoning', 'piercing', 'slashing'],
+              advantageOn: ['str_checks', 'str_saves']
+            });
+            
+            // Update encounter with rage applied
+            await storage.updateSoloEncounter(activeEncounter.id, { combatState });
+          }
+          
           effectApplied = 'rage';
-          resultMessage = `${character.name} enters a RAGE! +2 melee damage, resistance to bludgeoning/piercing/slashing, advantage on STR checks and saves.`;
+          resultMessage = `${character.name} enters a RAGE! +2 melee damage, resistance to bludgeoning/piercing/slashing, advantage on STR checks and saves. (10 rounds)`;
           break;
         }
         
         case 'reckless-attack': {
           // PHB: Advantage on melee attacks, enemies have advantage on you
+          const recklessEncounter = await storage.getActiveEncounterBySessionId(session.id);
+          if (recklessEncounter) {
+            const combatState = (recklessEncounter.combatState as CombatState) || { turnStates: {} };
+            combatState.playerConditions = combatState.playerConditions || [];
+            
+            // Remove existing reckless attack if present
+            combatState.playerConditions = combatState.playerConditions.filter(c => c.id !== 'reckless_attack');
+            
+            // Add reckless attack condition - lasts 1 round (until next turn)
+            combatState.playerConditions.push({
+              id: 'reckless_attack' as ConditionId,
+              name: 'Reckless Attack',
+              source: 'Barbarian ability',
+              duration: 1,
+              advantageOn: ['melee_attacks'],
+              grantAdvantageToEnemies: true
+            });
+            
+            await storage.updateSoloEncounter(recklessEncounter.id, { combatState });
+          }
+          
           effectApplied = 'reckless_attack';
           resultMessage = `${character.name} attacks recklessly! Advantage on melee attacks this turn, but enemies have advantage on attacks against you.`;
           break;
@@ -4449,15 +4494,26 @@ Make it appropriate for the character's level and class. Be creative and atmosph
       if (isHit) {
         // Roll damage using equipped weapon
         const damageDice = weapon.damageDice;
-        const damageMod = getPlayerDamageModifier(character);
+        let damageMod = getPlayerDamageModifier(character);
+        
+        // Check for rage damage bonus (only applies to melee attacks)
+        const playerConditions = combatState.playerConditions || [];
+        const rageCondition = playerConditions.find((c: any) => c.id === 'rage');
+        let rageBonusDamage = 0;
+        if (rageCondition && !isRanged) {
+          // Rage adds +2 damage to melee attacks (+3 at level 9, +4 at level 16)
+          rageBonusDamage = character.level >= 16 ? 4 : character.level >= 9 ? 3 : 2;
+        }
+        
         const damageResult = rollDamage(damageDice);
         const baseDamage = isCrit ? damageResult.total * 2 : damageResult.total;
-        damageDealt = Math.max(1, baseDamage + damageMod); // Minimum 1 damage on hit
+        const totalDamageMod = damageMod + rageBonusDamage;
+        damageDealt = Math.max(1, baseDamage + totalDamageMod); // Minimum 1 damage on hit
 
         rolls.push({
           dice: isCrit ? `2x${damageDice}` : damageDice,
           rolls: isCrit ? [...damageResult.rolls, ...damageResult.rolls] : damageResult.rolls,
-          modifier: damageMod,
+          modifier: totalDamageMod,
           total: damageDealt,
           type: "damage",
           criticalHit: isCrit
@@ -4468,10 +4524,11 @@ Make it appropriate for the character's level and class. Be creative and atmosph
 
         // Detailed attack message with weapon info
         const critText = isCrit ? "CRITICAL HIT! " : "";
+        const rageText = rageBonusDamage > 0 ? ` (RAGE +${rageBonusDamage})` : "";
         const attackBreakdown = `[${attackRoll}]+${attackBonus}=${attackTotal} vs AC ${target.ac}`;
         const damageBreakdown = isCrit 
-          ? `[${damageResult.rolls.join('+')}]x2+${damageMod}=${damageDealt} ${weapon.damageType}`
-          : `[${damageResult.rolls.join('+')}]+${damageMod}=${damageDealt} ${weapon.damageType}`;
+          ? `[${damageResult.rolls.join('+')}]x2+${totalDamageMod}=${damageDealt} ${weapon.damageType}${rageText}`
+          : `[${damageResult.rolls.join('+')}]+${totalDamageMod}=${damageDealt} ${weapon.damageType}${rageText}`;
         
         resultMessage = `${critText}${character.name} attacks ${target.name} with ${weapon.name}! ${attackBreakdown} - HIT! ${damageBreakdown} damage.`;
 
@@ -5488,6 +5545,17 @@ Make it appropriate for the character's level and class. Be creative and atmosph
         autoFailure?: boolean;
       } | null = null;
       
+      // Check for rage resistance (half physical damage)
+      const playerConditions = combatState.playerConditions || [];
+      const rageCondition = playerConditions.find((c: any) => c.id === 'rage' && c.resistances);
+      let damageReduction = 0;
+      if (rageCondition && playerDamageTotal > 0) {
+        // Rage grants resistance to bludgeoning, piercing, slashing
+        // For simplicity, assume all monster physical damage is halved while raging
+        damageReduction = Math.floor(playerDamageTotal / 2);
+        playerDamageTotal = Math.ceil(playerDamageTotal / 2);
+      }
+      
       if (playerDamageTotal > 0) {
         const wasDown = currentHp === 0;
         
@@ -5600,7 +5668,8 @@ Make it appropriate for the character's level and class. Be creative and atmosph
 
       // Build response based on state
       let defeatData = null;
-      let message = `Round ${round} - Your turn! You took ${playerDamageTotal} damage. HP: ${currentHp}/${session.maxHp}`;
+      const rageResistText = damageReduction > 0 ? ` (Rage resisted ${damageReduction})` : '';
+      let message = `Round ${round} - Your turn! You took ${playerDamageTotal} damage${rageResistText}. HP: ${currentHp}/${session.maxHp}`;
       
       if (deathSaveInfo?.dead) {
         if (deathSaveInfo.instantDeath) {

@@ -423,7 +423,7 @@ export interface DeathSaveState {
 
 // Condition with duration tracking
 export interface ActiveCondition {
-  id: string; // blinded, charmed, etc.
+  id: string; // blinded, charmed, rage, etc.
   name: string;
   source: string; // What caused this condition (spell name, ability, etc.)
   sourceId?: string; // ID of the source (monster, player, spell)
@@ -431,6 +431,11 @@ export interface ActiveCondition {
   endTrigger?: 'start_of_turn' | 'end_of_turn' | 'save_success' | 'concentration_broken';
   saveDC?: number; // If condition can be saved against
   saveAbility?: 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha';
+  // Buff effects (for abilities like Rage, Reckless Attack, etc.)
+  damageBonus?: number; // Extra damage on attacks
+  resistances?: string[]; // Damage types to resist (half damage)
+  advantageOn?: string[]; // Types of rolls to gain advantage on
+  grantAdvantageToEnemies?: boolean; // Enemies have advantage against you
 }
 
 // Concentration tracking (PHB p. 203)

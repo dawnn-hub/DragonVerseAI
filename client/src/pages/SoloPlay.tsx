@@ -3022,9 +3022,10 @@ function CombatView({
       
       if (result.victory) {
         setVictory({ 
-          xp: result.victory.experienceReward,
-          loot: result.victory.loot 
+          xp: result.victory.rewards?.totalXP || result.victory.experienceReward || 0,
+          loot: result.victory.rewards || result.victory.loot 
         });
+        onCombatEnd();
       }
     },
     onError: (error: Error) => {
@@ -3048,6 +3049,7 @@ function CombatView({
       
       if (result.defeat) {
         setDefeat(true);
+        onCombatEnd();
       }
     },
     onError: () => {
