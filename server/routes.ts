@@ -2991,7 +2991,8 @@ Make it appropriate for the character's level and class. Be creative and atmosph
             characterId: character.id,
             characterName: character.name,
             previousXP: character.experience || 0,
-            newXP: (character.experience || 0) + xpPerCharacter,
+            xpAwarded: xpPerCharacter,
+            newXP: updatedCharacter.experience || 0,
             currentLevel: updatedCharacter.level,
             xpToNextLevel: XP_THRESHOLDS[updatedCharacter.level]?.medium || 0
           }
