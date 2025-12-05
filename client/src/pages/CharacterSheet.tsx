@@ -1636,12 +1636,12 @@ export default function CharacterSheet() {
             </div>
             <div>
               <Label className="text-sm text-amber-700">Rarity</Label>
-              <Select value={magicItemRarity} onValueChange={setMagicItemRarity}>
+              <Select value={magicItemRarity || "all"} onValueChange={(v) => setMagicItemRarity(v === "all" ? "" : v)}>
                 <SelectTrigger data-testid="select-magic-item-rarity">
                   <SelectValue placeholder="All Rarities" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="">All Rarities</SelectItem>
+                  <SelectItem value="all">All Rarities</SelectItem>
                   <SelectItem value="common">Common</SelectItem>
                   <SelectItem value="uncommon">Uncommon</SelectItem>
                   <SelectItem value="rare">Rare</SelectItem>
@@ -1653,12 +1653,12 @@ export default function CharacterSheet() {
             </div>
             <div>
               <Label className="text-sm text-amber-700">Type</Label>
-              <Select value={magicItemType} onValueChange={setMagicItemType}>
+              <Select value={magicItemType || "all"} onValueChange={(v) => setMagicItemType(v === "all" ? "" : v)}>
                 <SelectTrigger data-testid="select-magic-item-type">
                   <SelectValue placeholder="All Types" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="">All Types</SelectItem>
+                  <SelectItem value="all">All Types</SelectItem>
                   <SelectItem value="armor">Armor</SelectItem>
                   <SelectItem value="potion">Potion</SelectItem>
                   <SelectItem value="ring">Ring</SelectItem>
