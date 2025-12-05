@@ -82,6 +82,7 @@ import {
   findLowestAvailableSlot,
   consumeSpellSlot,
   getSpellcastingInfo,
+  getSpellSlots,
   CLASS_SPELLCASTING,
   type SpellEffect
 } from "@shared/spellcasting";
@@ -3405,8 +3406,23 @@ Make it appropriate for the character's level and class. Be creative and atmosph
             if (spellLevel > 0) {
               // Get character's spell slots
               const charSpells = (character.spells as any) || {};
-              const slotsMax = charSpells.slotsMax || {};
-              const slotsUsed = charSpells.slotsUsed || {};
+              let slotsMax = charSpells.slotsMax || {};
+              let slotsUsed = charSpells.slotsUsed || {};
+              
+              // If slotsMax is empty, initialize spell slots based on class and level
+              if (Object.keys(slotsMax).length === 0) {
+                const calculatedSlots = getSpellSlots(character.class, character.level);
+                // Convert numeric keys to string keys for consistency
+                slotsMax = {};
+                slotsUsed = {};
+                for (const [level, count] of Object.entries(calculatedSlots)) {
+                  slotsMax[level.toString()] = count;
+                  slotsUsed[level.toString()] = 0;
+                }
+                // Save the initialized slots to the character
+                const initializedSpells = { ...charSpells, slotsMax, slotsUsed };
+                await storage.updateCharacter(character.id, userId, { spells: initializedSpells });
+              }
               
               // Find lowest available slot
               const availableSlot = findLowestAvailableSlot(slotsUsed, slotsMax, spellLevel);
@@ -3419,7 +3435,7 @@ Make it appropriate for the character's level and class. Be creative and atmosph
               
               // Consume the spell slot
               const newSlotsUsed = consumeSpellSlot(slotsUsed, spellSlotUsed);
-              const updatedSpells = { ...charSpells, slotsUsed: newSlotsUsed };
+              const updatedSpells = { ...charSpells, slotsMax, slotsUsed: newSlotsUsed };
               await storage.updateCharacter(character.id, userId, { spells: updatedSpells });
             }
             
