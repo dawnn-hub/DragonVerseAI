@@ -1172,9 +1172,79 @@ function ExplorationSpellPanel({
     });
   }
   
-  const cantripsKnown = rawCantrips.map((c: any) => 
-    typeof c === 'string' ? { id: c, name: c, level: 0, description: 'Cantrip', castingTime: '1 action' } : c
-  );
+  // Common cantrip/spell data for tooltips when stored as strings
+  const SPELL_DATA: Record<string, { damage?: string; damageType?: string; description: string; range?: string; school?: string }> = {
+    'fire bolt': { damage: '1d10', damageType: 'fire', description: 'Hurl a mote of fire at a creature. On hit, target takes fire damage.', range: '120 feet', school: 'Evocation' },
+    'ray of frost': { damage: '1d8', damageType: 'cold', description: 'A frigid beam strikes a creature. On hit, it takes cold damage and speed is reduced by 10 feet.', range: '60 feet', school: 'Evocation' },
+    'eldritch blast': { damage: '1d10', damageType: 'force', description: 'A beam of crackling energy streaks toward a creature. On hit, target takes force damage.', range: '120 feet', school: 'Evocation' },
+    'sacred flame': { damage: '1d8', damageType: 'radiant', description: 'Flame-like radiance descends on a creature. Target must succeed on DEX save or take radiant damage.', range: '60 feet', school: 'Evocation' },
+    'toll the dead': { damage: '1d8/1d12', damageType: 'necrotic', description: 'You point at one creature you can see. Target must succeed on WIS save or take necrotic damage (d12 if already damaged).', range: '60 feet', school: 'Necromancy' },
+    'chill touch': { damage: '1d8', damageType: 'necrotic', description: 'A ghostly hand grasps at a creature. On hit, target takes necrotic damage and cannot regain HP until your next turn.', range: '120 feet', school: 'Necromancy' },
+    'shocking grasp': { damage: '1d8', damageType: 'lightning', description: 'Lightning springs from your hand. On hit, target takes lightning damage and cannot take reactions.', range: 'Touch', school: 'Evocation' },
+    'poison spray': { damage: '1d12', damageType: 'poison', description: 'A puff of noxious gas. Target must succeed on CON save or take poison damage.', range: '10 feet', school: 'Conjuration' },
+    'acid splash': { damage: '1d6', damageType: 'acid', description: 'A bubble of acid hurls toward creatures. Target must succeed on DEX save or take acid damage.', range: '60 feet', school: 'Conjuration' },
+    'produce flame': { damage: '1d8', damageType: 'fire', description: 'A flame appears in your hand. You can hurl it at a creature dealing fire damage.', range: '30 feet', school: 'Conjuration' },
+    'vicious mockery': { damage: '1d4', damageType: 'psychic', description: 'You unleash insults laced with enchantment. Target must succeed on WIS save or take psychic damage and have disadvantage on next attack.', range: '60 feet', school: 'Enchantment' },
+    'thorn whip': { damage: '1d6', damageType: 'piercing', description: 'You create a vine-like whip. On hit, target takes piercing damage and is pulled 10 feet closer.', range: '30 feet', school: 'Transmutation' },
+    'word of radiance': { damage: '1d6', damageType: 'radiant', description: 'Burning radiance erupts from you. Each creature within range must succeed on CON save or take radiant damage.', range: '5 feet', school: 'Evocation' },
+    'frostbite': { damage: '1d6', damageType: 'cold', description: 'You cause numbing frost to form. Target must succeed on CON save or take cold damage and have disadvantage on next weapon attack.', range: '60 feet', school: 'Evocation' },
+    'thunderclap': { damage: '1d6', damageType: 'thunder', description: 'Each creature in range must succeed on CON save or take thunder damage.', range: '5 feet', school: 'Evocation' },
+    'primal savagery': { damage: '1d10', damageType: 'acid', description: 'Your teeth or fingernails become sharp. Make a melee spell attack dealing acid damage.', range: 'Self', school: 'Transmutation' },
+    'guidance': { description: 'Touch a willing creature. Once before the spell ends, they can add 1d4 to one ability check.', range: 'Touch', school: 'Divination' },
+    'resistance': { description: 'Touch a willing creature. Once before the spell ends, they can add 1d4 to one saving throw.', range: 'Touch', school: 'Abjuration' },
+    'light': { description: 'You touch an object. It sheds bright light in a 20-foot radius for 1 hour.', range: 'Touch', school: 'Evocation' },
+    'mage hand': { description: 'A spectral hand appears that can manipulate objects, open containers, or perform simple tasks.', range: '30 feet', school: 'Conjuration' },
+    'prestidigitation': { description: 'Create minor magical effects: clean/soil an object, light/snuff a flame, create trinkets, etc.', range: '10 feet', school: 'Transmutation' },
+    'thaumaturgy': { description: 'Manifest minor divine wonders: boom your voice, cause flames to flicker, make ground tremble.', range: '30 feet', school: 'Transmutation' },
+    'druidcraft': { description: 'Create minor natural effects: predict weather, make flower bloom, create sensory effects.', range: '30 feet', school: 'Transmutation' },
+    'minor illusion': { description: 'Create a sound or image of an object. Investigation check to determine illusion.', range: '30 feet', school: 'Illusion' },
+    'dancing lights': { description: 'Create up to four torch-sized lights that move as you direct them.', range: '120 feet', school: 'Evocation' },
+    'spare the dying': { description: 'Touch a living creature at 0 HP. It becomes stable.', range: 'Touch', school: 'Necromancy' },
+    'mending': { description: 'Repair a single break or tear in an object you touch.', range: 'Touch', school: 'Transmutation' },
+    'message': { description: 'Whisper a message to a creature within range. They can reply in a whisper only you hear.', range: '120 feet', school: 'Transmutation' },
+    'true strike': { description: 'You gain insight into the target\'s defenses. Next attack roll against target has advantage.', range: '30 feet', school: 'Divination' },
+    'blade ward': { description: 'You gain resistance to bludgeoning, piercing, and slashing damage from weapon attacks.', range: 'Self', school: 'Abjuration' },
+    'friends': { description: 'You have advantage on Charisma checks against one creature that isn\'t hostile.', range: 'Self', school: 'Enchantment' },
+    'shillelagh': { damage: '1d8', damageType: 'bludgeoning', description: 'Your club or quarterstaff becomes magical, uses your spellcasting ability for attacks.', range: 'Touch', school: 'Transmutation' },
+    'magic stone': { damage: '1d6', damageType: 'bludgeoning', description: 'Touch 1-3 pebbles. They become magical ranged weapons using your spellcasting ability.', range: 'Touch', school: 'Transmutation' },
+    'booming blade': { damage: '1d8', damageType: 'thunder', description: 'Make a melee attack. If target moves before your next turn, it takes thunder damage.', range: '5 feet', school: 'Evocation' },
+    'green-flame blade': { damage: '1d8', damageType: 'fire', description: 'Make a melee attack. Green fire leaps to a creature within 5 feet of original target.', range: '5 feet', school: 'Evocation' },
+    'sword burst': { damage: '1d6', damageType: 'force', description: 'You create a circle of spectral blades. Each creature in range must succeed on DEX save or take force damage.', range: '5 feet', school: 'Conjuration' },
+  };
+  
+  const enrichSpellData = (spell: any): any => {
+    if (typeof spell === 'string') {
+      const spellLower = spell.toLowerCase();
+      const data = SPELL_DATA[spellLower];
+      return {
+        id: spell,
+        name: spell,
+        level: 0,
+        description: data?.description || 'Cantrip spell',
+        damage: data?.damage,
+        damageType: data?.damageType,
+        range: data?.range,
+        school: data?.school,
+        castingTime: '1 action'
+      };
+    }
+    // If it's already an object but missing data, try to enrich it
+    const spellLower = (spell.name || '').toLowerCase();
+    const data = SPELL_DATA[spellLower];
+    if (data && (!spell.description || spell.description === 'Cantrip' || spell.description === 'Spell')) {
+      return {
+        ...spell,
+        description: data.description,
+        damage: spell.damage || data.damage,
+        damageType: spell.damageType || data.damageType,
+        range: spell.range || data.range,
+        school: spell.school || data.school
+      };
+    }
+    return spell;
+  };
+  
+  const cantripsKnown = rawCantrips.map(enrichSpellData);
   
   const knownSpells = rawKnownSpells.map((s: any) =>
     typeof s === 'string' ? { id: s, name: s, level: 1, description: 'Spell', castingTime: '1 action' } : s
@@ -1296,6 +1366,9 @@ function ExplorationSpellPanel({
                       <div className="flex items-center justify-between">
                         <span className="text-white text-sm font-medium truncate">{spell.name}</span>
                       </div>
+                      {spell.damage && (
+                        <div className="text-xs text-red-300 mt-0.5">{spell.damage} {spell.damageType || ''}</div>
+                      )}
                       <div className="text-[10px] text-gray-400 mt-0.5 line-clamp-2">{spell.description?.substring(0, 60)}...</div>
                       {spell.concentration && (
                         <div className="text-[10px] text-yellow-400 mt-0.5">Concentration</div>
@@ -1305,7 +1378,7 @@ function ExplorationSpellPanel({
                       )}
                     </button>
                   </HoverCardTrigger>
-                  <HoverCardContent side="right" align="start" className="w-80 bg-gray-900 border-purple-600/50 text-white">
+                  <HoverCardContent side="right" align="start" className="w-80 bg-gray-900 border-purple-600/50 text-white z-[60]">
                     <div className="space-y-2">
                       <div className="flex items-center justify-between">
                         <h4 className="font-bold text-purple-300">{spell.name}</h4>
@@ -1321,8 +1394,9 @@ function ExplorationSpellPanel({
                         {spell.range && <p><span className="text-gray-500">Range:</span> {spell.range}</p>}
                         {spell.duration && <p><span className="text-gray-500">Duration:</span> {spell.duration}</p>}
                         {spell.components && <p><span className="text-gray-500">Components:</span> {spell.components}</p>}
+                        {spell.damage && <p><span className="text-gray-500">Damage:</span> <span className="text-red-300">{spell.damage} {spell.damageType || ''}</span></p>}
                       </div>
-                      <p className="text-sm text-gray-200 border-t border-gray-700 pt-2">
+                      <p className="text-sm text-gray-200 border-t border-gray-700 pt-2 max-h-32 overflow-y-auto">
                         {spell.description || 'No description available.'}
                       </p>
                       {spell.concentration && (
@@ -3097,10 +3171,80 @@ function CombatActionBar({
     });
   }
   
-  // Normalize cantrips to objects
-  const cantripsKnown = rawCantrips.map((c: any) => 
-    typeof c === 'string' ? { id: c, name: c, level: 0, description: 'Cantrip', castingTime: '1 action' } : c
-  );
+  // Common cantrip/spell data for tooltips when stored as strings
+  const SPELL_DATA: Record<string, { damage?: string; damageType?: string; description: string; range?: string; school?: string }> = {
+    'fire bolt': { damage: '1d10', damageType: 'fire', description: 'Hurl a mote of fire at a creature. On hit, target takes fire damage.', range: '120 feet', school: 'Evocation' },
+    'ray of frost': { damage: '1d8', damageType: 'cold', description: 'A frigid beam strikes a creature. On hit, it takes cold damage and speed is reduced by 10 feet.', range: '60 feet', school: 'Evocation' },
+    'eldritch blast': { damage: '1d10', damageType: 'force', description: 'A beam of crackling energy streaks toward a creature. On hit, target takes force damage.', range: '120 feet', school: 'Evocation' },
+    'sacred flame': { damage: '1d8', damageType: 'radiant', description: 'Flame-like radiance descends on a creature. Target must succeed on DEX save or take radiant damage.', range: '60 feet', school: 'Evocation' },
+    'toll the dead': { damage: '1d8/1d12', damageType: 'necrotic', description: 'You point at one creature you can see. Target must succeed on WIS save or take necrotic damage (d12 if already damaged).', range: '60 feet', school: 'Necromancy' },
+    'chill touch': { damage: '1d8', damageType: 'necrotic', description: 'A ghostly hand grasps at a creature. On hit, target takes necrotic damage and cannot regain HP until your next turn.', range: '120 feet', school: 'Necromancy' },
+    'shocking grasp': { damage: '1d8', damageType: 'lightning', description: 'Lightning springs from your hand. On hit, target takes lightning damage and cannot take reactions.', range: 'Touch', school: 'Evocation' },
+    'poison spray': { damage: '1d12', damageType: 'poison', description: 'A puff of noxious gas. Target must succeed on CON save or take poison damage.', range: '10 feet', school: 'Conjuration' },
+    'acid splash': { damage: '1d6', damageType: 'acid', description: 'A bubble of acid hurls toward creatures. Target must succeed on DEX save or take acid damage.', range: '60 feet', school: 'Conjuration' },
+    'produce flame': { damage: '1d8', damageType: 'fire', description: 'A flame appears in your hand. You can hurl it at a creature dealing fire damage.', range: '30 feet', school: 'Conjuration' },
+    'vicious mockery': { damage: '1d4', damageType: 'psychic', description: 'You unleash insults laced with enchantment. Target must succeed on WIS save or take psychic damage and have disadvantage on next attack.', range: '60 feet', school: 'Enchantment' },
+    'thorn whip': { damage: '1d6', damageType: 'piercing', description: 'You create a vine-like whip. On hit, target takes piercing damage and is pulled 10 feet closer.', range: '30 feet', school: 'Transmutation' },
+    'word of radiance': { damage: '1d6', damageType: 'radiant', description: 'Burning radiance erupts from you. Each creature within range must succeed on CON save or take radiant damage.', range: '5 feet', school: 'Evocation' },
+    'frostbite': { damage: '1d6', damageType: 'cold', description: 'You cause numbing frost to form. Target must succeed on CON save or take cold damage and have disadvantage on next weapon attack.', range: '60 feet', school: 'Evocation' },
+    'thunderclap': { damage: '1d6', damageType: 'thunder', description: 'Each creature in range must succeed on CON save or take thunder damage.', range: '5 feet', school: 'Evocation' },
+    'primal savagery': { damage: '1d10', damageType: 'acid', description: 'Your teeth or fingernails become sharp. Make a melee spell attack dealing acid damage.', range: 'Self', school: 'Transmutation' },
+    'guidance': { description: 'Touch a willing creature. Once before the spell ends, they can add 1d4 to one ability check.', range: 'Touch', school: 'Divination' },
+    'resistance': { description: 'Touch a willing creature. Once before the spell ends, they can add 1d4 to one saving throw.', range: 'Touch', school: 'Abjuration' },
+    'light': { description: 'You touch an object. It sheds bright light in a 20-foot radius for 1 hour.', range: 'Touch', school: 'Evocation' },
+    'mage hand': { description: 'A spectral hand appears that can manipulate objects, open containers, or perform simple tasks.', range: '30 feet', school: 'Conjuration' },
+    'prestidigitation': { description: 'Create minor magical effects: clean/soil an object, light/snuff a flame, create trinkets, etc.', range: '10 feet', school: 'Transmutation' },
+    'thaumaturgy': { description: 'Manifest minor divine wonders: boom your voice, cause flames to flicker, make ground tremble.', range: '30 feet', school: 'Transmutation' },
+    'druidcraft': { description: 'Create minor natural effects: predict weather, make flower bloom, create sensory effects.', range: '30 feet', school: 'Transmutation' },
+    'minor illusion': { description: 'Create a sound or image of an object. Investigation check to determine illusion.', range: '30 feet', school: 'Illusion' },
+    'dancing lights': { description: 'Create up to four torch-sized lights that move as you direct them.', range: '120 feet', school: 'Evocation' },
+    'spare the dying': { description: 'Touch a living creature at 0 HP. It becomes stable.', range: 'Touch', school: 'Necromancy' },
+    'mending': { description: 'Repair a single break or tear in an object you touch.', range: 'Touch', school: 'Transmutation' },
+    'message': { description: 'Whisper a message to a creature within range. They can reply in a whisper only you hear.', range: '120 feet', school: 'Transmutation' },
+    'true strike': { description: 'You gain insight into the target\'s defenses. Next attack roll against target has advantage.', range: '30 feet', school: 'Divination' },
+    'blade ward': { description: 'You gain resistance to bludgeoning, piercing, and slashing damage from weapon attacks.', range: 'Self', school: 'Abjuration' },
+    'friends': { description: 'You have advantage on Charisma checks against one creature that isn\'t hostile.', range: 'Self', school: 'Enchantment' },
+    'shillelagh': { damage: '1d8', damageType: 'bludgeoning', description: 'Your club or quarterstaff becomes magical, uses your spellcasting ability for attacks.', range: 'Touch', school: 'Transmutation' },
+    'magic stone': { damage: '1d6', damageType: 'bludgeoning', description: 'Touch 1-3 pebbles. They become magical ranged weapons using your spellcasting ability.', range: 'Touch', school: 'Transmutation' },
+    'booming blade': { damage: '1d8', damageType: 'thunder', description: 'Make a melee attack. If target moves before your next turn, it takes thunder damage.', range: '5 feet', school: 'Evocation' },
+    'green-flame blade': { damage: '1d8', damageType: 'fire', description: 'Make a melee attack. Green fire leaps to a creature within 5 feet of original target.', range: '5 feet', school: 'Evocation' },
+    'sword burst': { damage: '1d6', damageType: 'force', description: 'You create a circle of spectral blades. Each creature in range must succeed on DEX save or take force damage.', range: '5 feet', school: 'Conjuration' },
+  };
+  
+  const enrichSpellData = (spell: any): any => {
+    if (typeof spell === 'string') {
+      const spellLower = spell.toLowerCase();
+      const data = SPELL_DATA[spellLower];
+      return {
+        id: spell,
+        name: spell,
+        level: 0,
+        description: data?.description || 'Cantrip spell',
+        damage: data?.damage,
+        damageType: data?.damageType,
+        range: data?.range,
+        school: data?.school,
+        castingTime: '1 action'
+      };
+    }
+    // If it's already an object but missing data, try to enrich it
+    const spellLower = (spell.name || '').toLowerCase();
+    const data = SPELL_DATA[spellLower];
+    if (data && (!spell.description || spell.description === 'Cantrip' || spell.description === 'Spell')) {
+      return {
+        ...spell,
+        description: data.description,
+        damage: spell.damage || data.damage,
+        damageType: spell.damageType || data.damageType,
+        range: spell.range || data.range,
+        school: spell.school || data.school
+      };
+    }
+    return spell;
+  };
+  
+  // Normalize cantrips to objects with enriched data
+  const cantripsKnown = rawCantrips.map(enrichSpellData);
   
   // Normalize known spells to objects
   const knownSpells = rawKnownSpells.map((s: any) =>
