@@ -1026,8 +1026,14 @@ function ActionBar({
   isActionPending: boolean;
 }) {
   const [showSpells, setShowSpells] = useState(false);
-  const classAbilities = getClassAbilities(character.class.toLowerCase(), character.level);
   const classLower = character.class?.toLowerCase() || '';
+  const classAbilities = getClassAbilities(
+    classLower, 
+    character.level, 
+    character.subclass || undefined,
+    character.race || undefined,
+    character.subrace || undefined
+  );
   const isCaster = ['wizard', 'sorcerer', 'cleric', 'druid', 'bard', 'warlock', 'paladin', 'ranger'].includes(classLower);
 
   return (
@@ -2665,7 +2671,7 @@ function CombatActionBar({
   const [showSpells, setShowSpells] = useState(false);
   const [showAbilities, setShowAbilities] = useState(false);
   const [showActions, setShowActions] = useState(false);
-  const [activeTab, setActiveTab] = useState<'class' | 'racial' | 'standard'>('class');
+  const [activeTab, setActiveTab] = useState<'class' | 'subclass' | 'racial' | 'standard'>('class');
   const [bonusActionSpellCast, setBonusActionSpellCast] = useState(false);
   
   // Reset bonusActionSpellCast when a new turn starts (when actionUsed resets to false)
@@ -2994,6 +3000,7 @@ function CombatActionBar({
       {showAbilities && (
         <ComprehensiveAbilityPanel
           classFeatures={actionCatalog.classFeatures}
+          subclassFeatures={actionCatalog.subclassFeatures}
           racialAbilities={actionCatalog.racialAbilities}
           reactions={actionCatalog.reactions}
           canAct={canAct ?? false}
@@ -3240,6 +3247,372 @@ function getClassFeatures(classLower: string, level: number): CombatAction[] {
   return features;
 }
 
+// Get subclass-specific features (PHB subclasses)
+function getSubclassFeatures(classLower: string, subclass: string | undefined, level: number): CombatAction[] {
+  const features: CombatAction[] = [];
+  const subclassLower = subclass?.toLowerCase().replace(/\s+/g, '-') || '';
+  
+  // ========== BARBARIAN SUBCLASSES ==========
+  if (classLower === 'barbarian') {
+    // Path of the Berserker
+    if (subclassLower.includes('berserker')) {
+      if (level >= 3) features.push({ id: 'frenzy-attack', name: 'Frenzy Attack', icon: '😡', actionType: 'bonus_action', category: 'subclass_feature',
+        description: 'While in frenzy rage, make one melee weapon attack as bonus action (causes exhaustion when rage ends)' });
+      if (level >= 6) features.push({ id: 'mindless-rage', name: 'Mindless Rage', icon: '🧠', actionType: 'free', category: 'subclass_feature',
+        description: "Can't be charmed or frightened while raging (passive)" });
+      if (level >= 10) features.push({ id: 'intimidating-presence', name: 'Intimidating Presence', icon: '👁️', actionType: 'action', category: 'subclass_feature',
+        description: 'Frighten a creature within 30ft (WIS save)' });
+      if (level >= 14) features.push({ id: 'retaliation', name: 'Retaliation', icon: '↩️', actionType: 'reaction', category: 'subclass_feature',
+        description: 'Make a melee attack against creature that damages you' });
+    }
+    // Path of the Totem Warrior
+    if (subclassLower.includes('totem')) {
+      if (level >= 3) features.push({ id: 'totem-spirit', name: 'Totem Spirit', icon: '🐺', actionType: 'free', category: 'subclass_feature',
+        description: 'Bear: resist all damage except psychic while raging. Eagle: enemies have disadvantage on opportunity attacks. Wolf: allies have advantage on melee attacks vs creatures within 5ft of you' });
+      if (level >= 6) features.push({ id: 'aspect-of-beast', name: 'Aspect of the Beast', icon: '🦅', actionType: 'free', category: 'subclass_feature',
+        description: 'Gain a supernatural benefit from your totem animal' });
+      if (level >= 14) features.push({ id: 'totemic-attunement', name: 'Totemic Attunement', icon: '🐻', actionType: 'free', category: 'subclass_feature',
+        description: 'Bear: force enemies to attack you. Eagle: fly while raging. Wolf: knock large or smaller creatures prone on hit' });
+    }
+  }
+  
+  // ========== FIGHTER SUBCLASSES ==========
+  if (classLower === 'fighter') {
+    // Champion
+    if (subclassLower.includes('champion')) {
+      if (level >= 3) features.push({ id: 'improved-critical', name: 'Improved Critical', icon: '🎯', actionType: 'free', category: 'subclass_feature',
+        description: 'Crit on 19-20 (18-20 at level 15)' });
+      if (level >= 7) features.push({ id: 'remarkable-athlete', name: 'Remarkable Athlete', icon: '🏃', actionType: 'free', category: 'subclass_feature',
+        description: 'Add half proficiency to STR/DEX/CON checks that don\'t use proficiency' });
+      if (level >= 10) features.push({ id: 'additional-fighting-style', name: 'Additional Fighting Style', icon: '⚔️', actionType: 'free', category: 'subclass_feature',
+        description: 'Choose a second fighting style' });
+      if (level >= 18) features.push({ id: 'survivor', name: 'Survivor', icon: '❤️', actionType: 'free', category: 'subclass_feature',
+        description: 'Regain 5+CON mod HP at start of turn if below half HP' });
+    }
+    // Battle Master
+    if (subclassLower.includes('battle') || subclassLower.includes('master')) {
+      if (level >= 3) {
+        features.push({ id: 'superiority-dice', name: 'Superiority Dice', icon: '🎲', actionType: 'free', category: 'subclass_feature',
+          description: `4d${level >= 18 ? 12 : level >= 10 ? 10 : 8} superiority dice for maneuvers`, 
+          usesMax: level >= 15 ? 6 : level >= 7 ? 5 : 4, rechargeOn: 'short' });
+        features.push({ id: 'maneuver-trip', name: 'Trip Attack', icon: '🦵', actionType: 'free', category: 'subclass_feature',
+          description: 'Add superiority die to damage and knock prone (STR save)', resourceCost: { type: 'superiority_die', amount: 1 } });
+        features.push({ id: 'maneuver-precision', name: 'Precision Attack', icon: '🎯', actionType: 'free', category: 'subclass_feature',
+          description: 'Add superiority die to attack roll', resourceCost: { type: 'superiority_die', amount: 1 } });
+        features.push({ id: 'maneuver-riposte', name: 'Riposte', icon: '↩️', actionType: 'reaction', category: 'subclass_feature',
+          description: 'When enemy misses, make attack and add superiority die to damage', resourceCost: { type: 'superiority_die', amount: 1 } });
+      }
+      if (level >= 7) features.push({ id: 'know-your-enemy', name: 'Know Your Enemy', icon: '🔍', actionType: 'free', category: 'subclass_feature',
+        description: 'Learn if target is equal/superior/inferior in two characteristics' });
+    }
+    // Eldritch Knight
+    if (subclassLower.includes('eldritch') || subclassLower.includes('knight')) {
+      if (level >= 3) features.push({ id: 'weapon-bond', name: 'Weapon Bond', icon: '🔗', actionType: 'action', category: 'subclass_feature',
+        description: "Can't be disarmed of bonded weapon, can summon it as bonus action" });
+      if (level >= 7) features.push({ id: 'war-magic', name: 'War Magic', icon: '⚔️', actionType: 'bonus_action', category: 'subclass_feature',
+        description: 'When you cast a cantrip, make one weapon attack as bonus action' });
+      if (level >= 10) features.push({ id: 'eldritch-strike', name: 'Eldritch Strike', icon: '✨', actionType: 'free', category: 'subclass_feature',
+        description: 'Creature has disadvantage on save vs your spell after you hit it' });
+    }
+  }
+  
+  // ========== ROGUE SUBCLASSES ==========
+  if (classLower === 'rogue') {
+    // Thief
+    if (subclassLower.includes('thief')) {
+      if (level >= 3) features.push({ id: 'fast-hands', name: 'Fast Hands', icon: '✋', actionType: 'bonus_action', category: 'subclass_feature',
+        description: 'Use object, pick lock, or disarm trap as bonus action' });
+      if (level >= 3) features.push({ id: 'second-story-work', name: 'Second-Story Work', icon: '🧗', actionType: 'free', category: 'subclass_feature',
+        description: 'Climb at full speed, add DEX mod to running jump distance' });
+      if (level >= 9) features.push({ id: 'supreme-sneak', name: 'Supreme Sneak', icon: '🤫', actionType: 'free', category: 'subclass_feature',
+        description: 'Advantage on Stealth if you move no more than half speed' });
+      if (level >= 13) features.push({ id: 'use-magic-device', name: 'Use Magic Device', icon: '🪄', actionType: 'free', category: 'subclass_feature',
+        description: 'Ignore class/race/level requirements for magic items' });
+    }
+    // Assassin
+    if (subclassLower.includes('assassin')) {
+      if (level >= 3) features.push({ id: 'assassinate', name: 'Assassinate', icon: '🗡️', actionType: 'free', category: 'subclass_feature',
+        description: 'Advantage on attacks vs creatures that haven\'t acted. Crits against surprised creatures.' });
+      if (level >= 9) features.push({ id: 'infiltration-expertise', name: 'Infiltration Expertise', icon: '🎭', actionType: 'free', category: 'subclass_feature',
+        description: 'Create false identity with 7 days of work' });
+      if (level >= 13) features.push({ id: 'imposter', name: 'Imposter', icon: '👥', actionType: 'free', category: 'subclass_feature',
+        description: 'Unerringly mimic speech, writing, and behavior' });
+    }
+    // Arcane Trickster
+    if (subclassLower.includes('arcane') || subclassLower.includes('trickster')) {
+      if (level >= 3) features.push({ id: 'mage-hand-legerdemain', name: 'Mage Hand Legerdemain', icon: '✋', actionType: 'bonus_action', category: 'subclass_feature',
+        description: 'Control mage hand as bonus action, invisible, can pick locks and disarm traps' });
+      if (level >= 9) features.push({ id: 'magical-ambush', name: 'Magical Ambush', icon: '✨', actionType: 'free', category: 'subclass_feature',
+        description: 'Disadvantage on saves vs your spells when hidden' });
+      if (level >= 13) features.push({ id: 'versatile-trickster', name: 'Versatile Trickster', icon: '🎭', actionType: 'bonus_action', category: 'subclass_feature',
+        description: 'Use mage hand to distract creature, giving you advantage' });
+    }
+  }
+  
+  // ========== MONK SUBCLASSES ==========
+  if (classLower === 'monk') {
+    // Way of the Open Hand
+    if (subclassLower.includes('open') || subclassLower.includes('hand')) {
+      if (level >= 3) features.push({ id: 'open-hand-technique', name: 'Open Hand Technique', icon: '✋', actionType: 'free', category: 'subclass_feature',
+        description: 'On Flurry hit: knock prone (DEX save), push 15ft (STR save), or prevent reactions' });
+      if (level >= 6) features.push({ id: 'wholeness-of-body', name: 'Wholeness of Body', icon: '❤️', actionType: 'action', category: 'subclass_feature',
+        description: 'Heal 3x monk level HP', usesMax: 1, rechargeOn: 'long' });
+      if (level >= 11) features.push({ id: 'tranquility', name: 'Tranquility', icon: '🕊️', actionType: 'free', category: 'subclass_feature',
+        description: 'Sanctuary effect at end of long rest (WIS save to attack you)' });
+      if (level >= 17) features.push({ id: 'quivering-palm', name: 'Quivering Palm', icon: '💀', actionType: 'free', category: 'subclass_feature',
+        description: 'After hitting, spend 3 ki to set vibrations. Use action within days equal to monk level to deal 10d10 necrotic or reduce to 0 HP (CON save)' });
+    }
+    // Way of Shadow
+    if (subclassLower.includes('shadow')) {
+      if (level >= 3) features.push({ id: 'shadow-arts', name: 'Shadow Arts', icon: '🌑', actionType: 'action', category: 'subclass_feature',
+        description: 'Spend 2 ki to cast darkness, darkvision, pass without trace, or silence' });
+      if (level >= 6) features.push({ id: 'shadow-step', name: 'Shadow Step', icon: '👤', actionType: 'bonus_action', category: 'subclass_feature',
+        description: 'Teleport 60ft from dim light/darkness to dim light/darkness. Gain advantage on first melee attack before end of turn.' });
+      if (level >= 11) features.push({ id: 'cloak-of-shadows', name: 'Cloak of Shadows', icon: '🌚', actionType: 'action', category: 'subclass_feature',
+        description: 'Become invisible in dim light or darkness until you attack or cast a spell' });
+      if (level >= 17) features.push({ id: 'opportunist', name: 'Opportunist', icon: '🗡️', actionType: 'reaction', category: 'subclass_feature',
+        description: 'When creature within 5ft is hit by attack from someone else, make melee attack against it' });
+    }
+    // Way of the Four Elements
+    if (subclassLower.includes('four') || subclassLower.includes('element')) {
+      if (level >= 3) {
+        features.push({ id: 'elemental-attunement', name: 'Elemental Attunement', icon: '🌍', actionType: 'action', category: 'subclass_feature',
+          description: 'Minor elemental effects (create fire, move earth, etc.)' });
+        features.push({ id: 'fangs-of-fire-snake', name: 'Fangs of the Fire Snake', icon: '🔥', actionType: 'free', category: 'subclass_feature',
+          description: 'Spend 1 ki: +10ft reach on unarmed strikes this turn, deal fire damage, spend 1 more ki for +1d10 fire' });
+      }
+      if (level >= 6) features.push({ id: 'fist-of-unbroken-air', name: 'Fist of Unbroken Air', icon: '💨', actionType: 'action', category: 'subclass_feature',
+        description: 'Spend 2 ki: 30ft range, 3d10 bludgeoning, STR save or knocked back 20ft and prone' });
+    }
+  }
+  
+  // ========== PALADIN SUBCLASSES ==========
+  if (classLower === 'paladin') {
+    // Oath of Devotion
+    if (subclassLower.includes('devotion')) {
+      if (level >= 3) features.push({ id: 'sacred-weapon', name: 'Sacred Weapon', icon: '✨', actionType: 'action', category: 'subclass_feature',
+        description: 'Add CHA to attack rolls, weapon emits bright light for 1 minute', resourceCost: { type: 'channel_divinity', amount: 1 } });
+      if (level >= 3) features.push({ id: 'turn-the-unholy', name: 'Turn the Unholy', icon: '☀️', actionType: 'action', category: 'subclass_feature',
+        description: 'Fiends and undead within 30ft must flee (WIS save)', resourceCost: { type: 'channel_divinity', amount: 1 } });
+      if (level >= 7) features.push({ id: 'aura-of-devotion', name: 'Aura of Devotion', icon: '💫', actionType: 'free', category: 'subclass_feature',
+        description: 'You and allies within 10ft cannot be charmed' });
+      if (level >= 15) features.push({ id: 'purity-of-spirit', name: 'Purity of Spirit', icon: '👼', actionType: 'free', category: 'subclass_feature',
+        description: 'Always under protection from evil and good' });
+    }
+    // Oath of Vengeance
+    if (subclassLower.includes('vengeance')) {
+      if (level >= 3) features.push({ id: 'abjure-enemy', name: 'Abjure Enemy', icon: '👁️', actionType: 'action', category: 'subclass_feature',
+        description: 'One creature within 60ft: frightened, speed 0 (WIS save)', resourceCost: { type: 'channel_divinity', amount: 1 } });
+      if (level >= 3) features.push({ id: 'vow-of-enmity', name: 'Vow of Enmity', icon: '🎯', actionType: 'bonus_action', category: 'subclass_feature',
+        description: 'Advantage on attacks vs one creature for 1 minute', resourceCost: { type: 'channel_divinity', amount: 1 } });
+      if (level >= 7) features.push({ id: 'relentless-avenger', name: 'Relentless Avenger', icon: '🏃', actionType: 'free', category: 'subclass_feature',
+        description: 'When you hit with opportunity attack, move up to half speed (no opportunity attacks)' });
+      if (level >= 15) features.push({ id: 'soul-of-vengeance', name: 'Soul of Vengeance', icon: '⚔️', actionType: 'reaction', category: 'subclass_feature',
+        description: 'When creature under Vow of Enmity attacks, make a melee attack against it' });
+    }
+    // Oath of the Ancients
+    if (subclassLower.includes('ancients') || subclassLower.includes('ancient')) {
+      if (level >= 3) features.push({ id: 'natures-wrath', name: "Nature's Wrath", icon: '🌿', actionType: 'action', category: 'subclass_feature',
+        description: 'Spectral vines restrain creature (STR or DEX save)', resourceCost: { type: 'channel_divinity', amount: 1 } });
+      if (level >= 3) features.push({ id: 'turn-the-faithless', name: 'Turn the Faithless', icon: '🧚', actionType: 'action', category: 'subclass_feature',
+        description: 'Fey and fiends within 30ft must flee (WIS save)', resourceCost: { type: 'channel_divinity', amount: 1 } });
+      if (level >= 7) features.push({ id: 'aura-of-warding', name: 'Aura of Warding', icon: '🛡️', actionType: 'free', category: 'subclass_feature',
+        description: 'You and allies within 10ft have resistance to spell damage' });
+    }
+  }
+  
+  // ========== CLERIC SUBCLASSES (DOMAINS) ==========
+  if (classLower === 'cleric') {
+    // Life Domain
+    if (subclassLower.includes('life')) {
+      if (level >= 1) features.push({ id: 'disciple-of-life', name: 'Disciple of Life', icon: '❤️', actionType: 'free', category: 'subclass_feature',
+        description: 'Healing spells heal additional 2 + spell level HP' });
+      if (level >= 2) features.push({ id: 'preserve-life', name: 'Preserve Life', icon: '💚', actionType: 'action', category: 'subclass_feature',
+        description: 'Restore 5x cleric level HP divided among creatures within 30ft (max to half HP)', resourceCost: { type: 'channel_divinity', amount: 1 } });
+      if (level >= 6) features.push({ id: 'blessed-healer', name: 'Blessed Healer', icon: '✨', actionType: 'free', category: 'subclass_feature',
+        description: 'When you heal another, regain 2 + spell level HP' });
+      if (level >= 17) features.push({ id: 'supreme-healing', name: 'Supreme Healing', icon: '💖', actionType: 'free', category: 'subclass_feature',
+        description: 'Healing spells use max dice instead of rolling' });
+    }
+    // Light Domain
+    if (subclassLower.includes('light')) {
+      if (level >= 1) features.push({ id: 'warding-flare', name: 'Warding Flare', icon: '✨', actionType: 'reaction', category: 'subclass_feature',
+        description: 'When attacked, impose disadvantage (enemy fails if blinded). Uses WIS mod per long rest', usesMax: 3, rechargeOn: 'long' });
+      if (level >= 2) features.push({ id: 'radiance-of-dawn', name: 'Radiance of the Dawn', icon: '☀️', actionType: 'action', category: 'subclass_feature',
+        description: 'Dispel magical darkness, 2d10+cleric level radiant damage in 30ft (CON save half)', resourceCost: { type: 'channel_divinity', amount: 1 } });
+      if (level >= 6) features.push({ id: 'improved-flare', name: 'Improved Flare', icon: '💫', actionType: 'reaction', category: 'subclass_feature',
+        description: 'Warding Flare can protect allies within 30ft' });
+    }
+    // War Domain
+    if (subclassLower.includes('war')) {
+      if (level >= 1) features.push({ id: 'war-priest', name: 'War Priest', icon: '⚔️', actionType: 'bonus_action', category: 'subclass_feature',
+        description: 'Make one weapon attack as bonus action after Attack action', usesMax: 3, rechargeOn: 'long' });
+      if (level >= 2) features.push({ id: 'guided-strike', name: 'Guided Strike', icon: '🎯', actionType: 'free', category: 'subclass_feature',
+        description: '+10 to attack roll', resourceCost: { type: 'channel_divinity', amount: 1 } });
+      if (level >= 6) features.push({ id: 'war-gods-blessing', name: "War God's Blessing", icon: '🙏', actionType: 'reaction', category: 'subclass_feature',
+        description: "Grant ally within 30ft +10 to attack roll", resourceCost: { type: 'channel_divinity', amount: 1 } });
+    }
+  }
+  
+  // ========== WIZARD SUBCLASSES ==========
+  if (classLower === 'wizard') {
+    // Evocation
+    if (subclassLower.includes('evocation') || subclassLower.includes('evoker')) {
+      if (level >= 2) features.push({ id: 'sculpt-spells', name: 'Sculpt Spells', icon: '🎨', actionType: 'free', category: 'subclass_feature',
+        description: 'Choose up to 1+spell level creatures to auto-succeed on evocation spell saves and take no damage' });
+      if (level >= 6) features.push({ id: 'potent-cantrip', name: 'Potent Cantrip', icon: '✨', actionType: 'free', category: 'subclass_feature',
+        description: 'Cantrips deal half damage on successful saves' });
+      if (level >= 10) features.push({ id: 'empowered-evocation', name: 'Empowered Evocation', icon: '💥', actionType: 'free', category: 'subclass_feature',
+        description: 'Add INT mod to evocation spell damage' });
+      if (level >= 14) features.push({ id: 'overchannel', name: 'Overchannel', icon: '⚡', actionType: 'free', category: 'subclass_feature',
+        description: 'Max damage on 1st-5th level evocation spell (take 2d12 necrotic per spell level after first use per long rest)' });
+    }
+    // Abjuration
+    if (subclassLower.includes('abjur')) {
+      if (level >= 2) features.push({ id: 'arcane-ward', name: 'Arcane Ward', icon: '🛡️', actionType: 'free', category: 'subclass_feature',
+        description: `Ward with ${level * 2 + 2} HP, regains HP when you cast abjuration spells` });
+      if (level >= 6) features.push({ id: 'projected-ward', name: 'Projected Ward', icon: '🛡️', actionType: 'reaction', category: 'subclass_feature',
+        description: 'Use ward to absorb damage for ally within 30ft' });
+      if (level >= 10) features.push({ id: 'improved-abjuration', name: 'Improved Abjuration', icon: '✨', actionType: 'free', category: 'subclass_feature',
+        description: 'Add proficiency bonus to abjuration ability checks' });
+    }
+    // Divination
+    if (subclassLower.includes('divin')) {
+      if (level >= 2) features.push({ id: 'portent', name: 'Portent', icon: '🔮', actionType: 'free', category: 'subclass_feature',
+        description: 'Roll 2 d20s after long rest. Replace any attack/save/ability check with these rolls.', usesMax: 2, rechargeOn: 'long' });
+      if (level >= 6) features.push({ id: 'expert-divination', name: 'Expert Divination', icon: '📖', actionType: 'free', category: 'subclass_feature',
+        description: 'Recover a spell slot (level < spell cast) when casting divination spell' });
+      if (level >= 10) features.push({ id: 'third-eye', name: 'The Third Eye', icon: '👁️', actionType: 'action', category: 'subclass_feature',
+        description: 'Gain darkvision 60ft, see ethereal, read any language, or see invisibility' });
+    }
+  }
+  
+  // ========== SORCERER SUBCLASSES ==========
+  if (classLower === 'sorcerer') {
+    // Draconic Bloodline
+    if (subclassLower.includes('dragon') || subclassLower.includes('draconic')) {
+      if (level >= 1) features.push({ id: 'draconic-resilience', name: 'Draconic Resilience', icon: '🐉', actionType: 'free', category: 'subclass_feature',
+        description: '+1 HP per level, AC 13 + DEX when unarmored' });
+      if (level >= 6) features.push({ id: 'elemental-affinity', name: 'Elemental Affinity', icon: '✨', actionType: 'free', category: 'subclass_feature',
+        description: 'Add CHA to damage of ancestry damage type, spend 1 sorcery point for resistance' });
+      if (level >= 14) features.push({ id: 'dragon-wings', name: 'Dragon Wings', icon: '🦇', actionType: 'bonus_action', category: 'subclass_feature',
+        description: 'Sprout wings, gain fly speed equal to walking speed' });
+      if (level >= 18) features.push({ id: 'draconic-presence', name: 'Draconic Presence', icon: '👁️', actionType: 'action', category: 'subclass_feature',
+        description: 'Spend 5 sorcery points: 60ft aura of awe or fear for 1 minute (WIS save)' });
+    }
+    // Wild Magic
+    if (subclassLower.includes('wild')) {
+      if (level >= 1) features.push({ id: 'wild-magic-surge', name: 'Wild Magic Surge', icon: '🎲', actionType: 'free', category: 'subclass_feature',
+        description: 'Roll d20 after casting. On 1, roll on Wild Magic table. (passive)' });
+      if (level >= 1) features.push({ id: 'tides-of-chaos', name: 'Tides of Chaos', icon: '🌊', actionType: 'free', category: 'subclass_feature',
+        description: 'Gain advantage on one attack/ability check/save', usesMax: 1, rechargeOn: 'long' });
+      if (level >= 6) features.push({ id: 'bend-luck', name: 'Bend Luck', icon: '🍀', actionType: 'reaction', category: 'subclass_feature',
+        description: 'Add or subtract 1d4 from creature\'s roll', resourceCost: { type: 'sorcery_points', amount: 2 } });
+    }
+  }
+  
+  // ========== WARLOCK SUBCLASSES ==========
+  if (classLower === 'warlock') {
+    // The Fiend
+    if (subclassLower.includes('fiend')) {
+      if (level >= 1) features.push({ id: 'dark-ones-blessing', name: "Dark One's Blessing", icon: '💀', actionType: 'free', category: 'subclass_feature',
+        description: 'Gain CHA mod + warlock level temp HP when you reduce hostile to 0' });
+      if (level >= 6) features.push({ id: 'dark-ones-luck', name: "Dark One's Own Luck", icon: '🎲', actionType: 'free', category: 'subclass_feature',
+        description: 'Add 1d10 to ability check or save', usesMax: 1, rechargeOn: 'short' });
+      if (level >= 10) features.push({ id: 'fiendish-resilience', name: 'Fiendish Resilience', icon: '🛡️', actionType: 'free', category: 'subclass_feature',
+        description: 'Choose damage type resistance after short/long rest' });
+    }
+    // The Great Old One
+    if (subclassLower.includes('great') || subclassLower.includes('old')) {
+      if (level >= 1) features.push({ id: 'awakened-mind', name: 'Awakened Mind', icon: '🧠', actionType: 'free', category: 'subclass_feature',
+        description: 'Telepathy 30ft with any creature that understands a language' });
+      if (level >= 6) features.push({ id: 'entropic-ward', name: 'Entropic Ward', icon: '🛡️', actionType: 'reaction', category: 'subclass_feature',
+        description: 'When attacked, impose disadvantage. If miss, gain advantage on next attack vs that creature.', usesMax: 1, rechargeOn: 'short' });
+      if (level >= 10) features.push({ id: 'thought-shield', name: 'Thought Shield', icon: '🧠', actionType: 'free', category: 'subclass_feature',
+        description: 'Resistance to psychic, thoughts can\'t be read' });
+    }
+    // The Archfey
+    if (subclassLower.includes('fey') || subclassLower.includes('archfey')) {
+      if (level >= 1) features.push({ id: 'fey-presence', name: 'Fey Presence', icon: '🧚', actionType: 'action', category: 'subclass_feature',
+        description: 'Creatures in 10ft cube charmed or frightened until end of next turn (WIS save)', usesMax: 1, rechargeOn: 'short' });
+      if (level >= 6) features.push({ id: 'misty-escape', name: 'Misty Escape', icon: '💨', actionType: 'reaction', category: 'subclass_feature',
+        description: 'When damaged, turn invisible and teleport 60ft', usesMax: 1, rechargeOn: 'short' });
+      if (level >= 10) features.push({ id: 'beguiling-defenses', name: 'Beguiling Defenses', icon: '🛡️', actionType: 'reaction', category: 'subclass_feature',
+        description: 'Immune to charm, can reflect charm back (WIS save)' });
+    }
+  }
+  
+  // ========== RANGER SUBCLASSES ==========
+  if (classLower === 'ranger') {
+    // Hunter
+    if (subclassLower.includes('hunter')) {
+      if (level >= 3) features.push({ id: 'colossus-slayer', name: 'Colossus Slayer', icon: '🎯', actionType: 'free', category: 'subclass_feature',
+        description: 'Once per turn, deal extra 1d8 damage to creature below max HP' });
+      if (level >= 7) features.push({ id: 'escape-the-horde', name: 'Escape the Horde', icon: '🏃', actionType: 'free', category: 'subclass_feature',
+        description: 'Opportunity attacks against you have disadvantage' });
+      if (level >= 11) features.push({ id: 'volley', name: 'Volley', icon: '🏹', actionType: 'action', category: 'subclass_feature',
+        description: 'Make a ranged attack against each creature within 10ft of a point in range' });
+    }
+    // Beast Master
+    if (subclassLower.includes('beast')) {
+      if (level >= 3) features.push({ id: 'rangers-companion', name: "Ranger's Companion", icon: '🐺', actionType: 'bonus_action', category: 'subclass_feature',
+        description: 'Command companion to take Attack, Dash, Disengage, Dodge, or Help action' });
+      if (level >= 7) features.push({ id: 'exceptional-training', name: 'Exceptional Training', icon: '🎓', actionType: 'bonus_action', category: 'subclass_feature',
+        description: 'Companion can Dash, Disengage, Dodge, or Help as bonus action on your turn' });
+      if (level >= 11) features.push({ id: 'bestial-fury', name: 'Bestial Fury', icon: '⚔️', actionType: 'free', category: 'subclass_feature',
+        description: 'Companion attacks twice when you command it to Attack' });
+    }
+  }
+  
+  // ========== DRUID SUBCLASSES ==========
+  if (classLower === 'druid') {
+    // Circle of the Land
+    if (subclassLower.includes('land')) {
+      if (level >= 2) features.push({ id: 'natural-recovery', name: 'Natural Recovery', icon: '🌿', actionType: 'free', category: 'subclass_feature',
+        description: 'Recover spell slots during short rest (total levels ≤ half druid level)', usesMax: 1, rechargeOn: 'long' });
+      if (level >= 6) features.push({ id: 'lands-stride', name: "Land's Stride", icon: '🚶', actionType: 'free', category: 'subclass_feature',
+        description: 'Move through nonmagical difficult terrain without extra cost, advantage on saves vs magical plants' });
+      if (level >= 10) features.push({ id: 'natures-ward', name: "Nature's Ward", icon: '🛡️', actionType: 'free', category: 'subclass_feature',
+        description: 'Immune to poison, disease, and charm/frighten by elementals or fey' });
+    }
+    // Circle of the Moon
+    if (subclassLower.includes('moon')) {
+      if (level >= 2) features.push({ id: 'combat-wild-shape', name: 'Combat Wild Shape', icon: '🐻', actionType: 'bonus_action', category: 'subclass_feature',
+        description: 'Wild Shape as bonus action, spend spell slot to heal 1d8 per slot level' });
+      if (level >= 2) features.push({ id: 'circle-forms', name: 'Circle Forms', icon: '🦁', actionType: 'free', category: 'subclass_feature',
+        description: `Wild Shape into beasts up to CR ${level >= 18 ? 6 : level >= 15 ? 5 : level >= 12 ? 4 : level >= 9 ? 3 : level >= 6 ? 2 : 1}` });
+      if (level >= 6) features.push({ id: 'primal-strike', name: 'Primal Strike', icon: '⚔️', actionType: 'free', category: 'subclass_feature',
+        description: 'Beast form attacks count as magical' });
+      if (level >= 10) features.push({ id: 'elemental-wild-shape', name: 'Elemental Wild Shape', icon: '🌍', actionType: 'free', category: 'subclass_feature',
+        description: 'Spend 2 Wild Shape uses to become an elemental' });
+    }
+  }
+  
+  // ========== BARD SUBCLASSES ==========
+  if (classLower === 'bard') {
+    // College of Lore
+    if (subclassLower.includes('lore')) {
+      if (level >= 3) features.push({ id: 'cutting-words', name: 'Cutting Words', icon: '🎭', actionType: 'reaction', category: 'subclass_feature',
+        description: 'Subtract Bardic Inspiration die from enemy attack, ability check, or damage roll' });
+      if (level >= 6) features.push({ id: 'additional-magical-secrets', name: 'Additional Magical Secrets', icon: '📚', actionType: 'free', category: 'subclass_feature',
+        description: 'Learn 2 spells from any class' });
+      if (level >= 14) features.push({ id: 'peerless-skill', name: 'Peerless Skill', icon: '✨', actionType: 'free', category: 'subclass_feature',
+        description: 'Add Bardic Inspiration to your own ability checks' });
+    }
+    // College of Valor
+    if (subclassLower.includes('valor')) {
+      if (level >= 3) features.push({ id: 'combat-inspiration', name: 'Combat Inspiration', icon: '⚔️', actionType: 'free', category: 'subclass_feature',
+        description: 'Bardic Inspiration can be added to damage or AC (after attack roll)' });
+      if (level >= 6) features.push({ id: 'extra-attack-valor', name: 'Extra Attack', icon: '⚔️', actionType: 'free', category: 'subclass_feature',
+        description: 'Attack twice when you take the Attack action' });
+      if (level >= 14) features.push({ id: 'battle-magic', name: 'Battle Magic', icon: '✨', actionType: 'bonus_action', category: 'subclass_feature',
+        description: 'When you cast a spell, make one weapon attack as bonus action' });
+    }
+  }
+  
+  return features;
+}
+
 // Get racial abilities
 function getRacialAbilities(race: string, subrace?: string): CombatAction[] {
   const abilities: CombatAction[] = [];
@@ -3331,6 +3704,7 @@ function getRacialAbilities(race: string, subrace?: string): CombatAction[] {
 function buildCombatActionCatalog(character: Character): {
   standardActions: CombatAction[];
   classFeatures: CombatAction[];
+  subclassFeatures: CombatAction[];
   racialAbilities: CombatAction[];
   spells: CombatAction[];
   reactions: CombatAction[];
@@ -3344,6 +3718,9 @@ function buildCombatActionCatalog(character: Character): {
   
   // Get class features
   const classFeatures = getClassFeatures(classLower, character.level);
+  
+  // Get subclass features
+  const subclassFeatures = getSubclassFeatures(classLower, character.subclass || undefined, character.level);
   
   // Get racial abilities
   const racialAbilities = getRacialAbilities(character.race, character.subrace || undefined);
@@ -3418,6 +3795,7 @@ function buildCombatActionCatalog(character: Character): {
   // Separate reactions for easy access
   const reactions = [
     ...classFeatures.filter(f => f.actionType === 'reaction'),
+    ...subclassFeatures.filter(f => f.actionType === 'reaction'),
     ...racialAbilities.filter(f => f.actionType === 'reaction'),
     ...spells.filter(s => s.actionType === 'reaction')
   ];
@@ -3425,6 +3803,7 @@ function buildCombatActionCatalog(character: Character): {
   return {
     standardActions,
     classFeatures: classFeatures.filter(f => f.actionType !== 'reaction'),
+    subclassFeatures: subclassFeatures.filter(f => f.actionType !== 'reaction'),
     racialAbilities: racialAbilities.filter(f => f.actionType !== 'reaction'),
     spells: spells.filter(s => s.actionType !== 'reaction'),
     reactions
@@ -3436,24 +3815,45 @@ interface ClassAbility {
   id: string;
   name: string;
   icon: string;
-  type: 'action' | 'bonus_action' | 'attack' | 'spell' | 'heal' | 'buff' | 'movement';
+  type: 'action' | 'bonus_action' | 'attack' | 'spell' | 'heal' | 'buff' | 'movement' | 'racial' | 'subclass';
   description: string;
   usesPerRest?: string;
 }
 
 // Legacy function for backward compatibility - returns abilities for ActionBar
-function getClassAbilities(classLower: string, level: number): ClassAbility[] {
+function getClassAbilities(classLower: string, level: number, subclass?: string, race?: string, subrace?: string): ClassAbility[] {
   const baseAbilities: ClassAbility[] = [
     { id: 'move', name: 'Move', icon: '👟', type: 'movement', description: 'Move to a hex' },
   ];
   
-  const features = getClassFeatures(classLower, level);
-  const classAbilities: ClassAbility[] = features.slice(0, 4).map(f => ({
+  // Get class features
+  const classFeatures = getClassFeatures(classLower, level);
+  // Get subclass features
+  const subclassFeatures = getSubclassFeatures(classLower, subclass, level);
+  // Get racial abilities
+  const racialAbilities = getRacialAbilities(race || '', subrace);
+  
+  // Combine and prioritize active abilities (those with action/bonus_action types)
+  const allFeatures = [
+    ...classFeatures,
+    ...subclassFeatures,
+    ...racialAbilities
+  ];
+  
+  // Filter for usable abilities (not passive/free) and prioritize by action type
+  const usableFeatures = allFeatures.filter(f => 
+    f.actionType === 'action' || f.actionType === 'bonus_action' || 
+    (f.usesMax && f.usesMax > 0) || f.category === 'racial'
+  );
+  
+  const classAbilities: ClassAbility[] = usableFeatures.slice(0, 5).map(f => ({
     id: f.id,
     name: f.name,
     icon: f.icon,
     type: f.actionType === 'bonus_action' ? 'bonus_action' : 
           f.category === 'spell' ? 'spell' : 
+          f.category === 'racial' ? 'racial' :
+          f.category === 'subclass_feature' ? 'subclass' :
           f.id.includes('heal') || f.id.includes('hands') ? 'heal' : 'action',
     description: f.description,
     usesPerRest: f.usesMax ? `${f.usesMax}/${f.rechargeOn || 'long'} rest` : undefined
@@ -3928,6 +4328,7 @@ function ComprehensiveSpellPanel({
 // Comprehensive Ability Panel - displays class features, racial abilities, and reactions
 function ComprehensiveAbilityPanel({
   classFeatures,
+  subclassFeatures,
   racialAbilities,
   reactions,
   canAct,
@@ -3941,6 +4342,7 @@ function ComprehensiveAbilityPanel({
   character
 }: {
   classFeatures: CombatAction[];
+  subclassFeatures: CombatAction[];
   racialAbilities: CombatAction[];
   reactions: CombatAction[];
   canAct: boolean;
@@ -3949,8 +4351,8 @@ function ComprehensiveAbilityPanel({
   onUse: (ability: CombatAction) => void;
   onClose: () => void;
   isPending: boolean;
-  activeTab: 'class' | 'racial' | 'standard';
-  setActiveTab: (tab: 'class' | 'racial' | 'standard') => void;
+  activeTab: 'class' | 'subclass' | 'racial' | 'standard';
+  setActiveTab: (tab: 'class' | 'subclass' | 'racial' | 'standard') => void;
   character: Character;
 }) {
   const canUseAbility = (ability: CombatAction): boolean => {
@@ -4038,18 +4440,28 @@ function ComprehensiveAbilityPanel({
         </CardHeader>
         
         {/* Tabs */}
-        <div className="px-4 py-2 flex gap-2 border-b border-gray-700">
+        <div className="px-4 py-2 flex gap-2 border-b border-gray-700 overflow-x-auto">
           <button
             onClick={() => setActiveTab('class')}
-            className={`px-3 py-1.5 rounded text-xs flex items-center gap-1 ${
+            className={`px-3 py-1.5 rounded text-xs flex items-center gap-1 whitespace-nowrap ${
               activeTab === 'class' ? 'bg-cyan-600 text-white' : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
             }`}
           >
             <Zap className="w-3 h-3" /> Class ({classFeatures.length})
           </button>
+          {subclassFeatures.length > 0 && (
+            <button
+              onClick={() => setActiveTab('subclass')}
+              className={`px-3 py-1.5 rounded text-xs flex items-center gap-1 whitespace-nowrap ${
+                activeTab === 'subclass' ? 'bg-emerald-600 text-white' : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
+              }`}
+            >
+              <Star className="w-3 h-3" /> {character.subclass || 'Subclass'} ({subclassFeatures.length})
+            </button>
+          )}
           <button
             onClick={() => setActiveTab('racial')}
-            className={`px-3 py-1.5 rounded text-xs flex items-center gap-1 ${
+            className={`px-3 py-1.5 rounded text-xs flex items-center gap-1 whitespace-nowrap ${
               activeTab === 'racial' ? 'bg-cyan-600 text-white' : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
             }`}
           >
@@ -4058,7 +4470,7 @@ function ComprehensiveAbilityPanel({
           {reactions.length > 0 && (
             <button
               onClick={() => setActiveTab('standard')}
-              className={`px-3 py-1.5 rounded text-xs flex items-center gap-1 ${
+              className={`px-3 py-1.5 rounded text-xs flex items-center gap-1 whitespace-nowrap ${
                 activeTab === 'standard' ? 'bg-purple-600 text-white' : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
               }`}
             >
@@ -4069,6 +4481,7 @@ function ComprehensiveAbilityPanel({
         
         <CardContent className="py-3 px-4 max-h-[280px] overflow-y-auto">
           {activeTab === 'class' && renderAbilityList(classFeatures)}
+          {activeTab === 'subclass' && renderAbilityList(subclassFeatures)}
           {activeTab === 'racial' && renderAbilityList(racialAbilities)}
           {activeTab === 'standard' && renderAbilityList(reactions)}
         </CardContent>
