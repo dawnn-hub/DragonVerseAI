@@ -1796,75 +1796,75 @@ export default function CharacterSheet() {
                             </div>
                           </div>
                         </HoverCardTrigger>
-                        <HoverCardContent className="w-96 p-4" side="right">
+                        <HoverCardContent className="w-96 p-4 parchment-light rounded-lg" side="right">
                           <div className="space-y-3">
                             <div>
-                              <h4 className="font-display font-semibold text-lg flex items-center gap-2">
+                              <h4 className="font-display font-semibold text-lg flex items-center gap-2 text-amber-900">
                                 {item.name}
-                                {item.magical && <Sparkles className="w-4 h-4 text-purple-500" />}
+                                {item.magical && <Sparkles className="w-4 h-4 text-purple-600" />}
                               </h4>
                               <div className="flex items-center gap-2 mt-1 flex-wrap">
-                                <Badge variant="outline" className="capitalize">{item.rarity || 'Mundane'}</Badge>
-                                {item.category && <Badge variant="secondary" className="capitalize">{item.category}</Badge>}
-                                {item.subtype && <span className="text-xs text-gray-500">({item.subtype})</span>}
+                                <Badge variant="outline" className="capitalize border-amber-600 text-amber-800">{item.rarity || 'Mundane'}</Badge>
+                                {item.category && <Badge variant="secondary" className="capitalize bg-amber-200 text-amber-900">{item.category}</Badge>}
+                                {item.subtype && <span className="text-xs text-amber-700">({item.subtype})</span>}
                               </div>
                             </div>
                             
                             {/* Stats Grid */}
                             <div className="grid grid-cols-2 gap-2 text-sm">
                               {item.acBase && (
-                                <div className="bg-blue-50 rounded p-2">
-                                  <div className="text-xs text-blue-600 font-medium">Armor Class</div>
-                                  <div className="font-bold text-blue-800">
+                                <div className="bg-amber-100/50 rounded p-2 border border-amber-300">
+                                  <div className="text-xs text-amber-700 font-medium">Armor Class</div>
+                                  <div className="font-bold text-amber-900">
                                     {item.acBase}{item.acDexBonus ? (item.maxDexBonus !== undefined ? ` + DEX (max ${item.maxDexBonus})` : ' + DEX') : ''}
                                   </div>
                                 </div>
                               )}
                               {item.acBonus && (
-                                <div className="bg-blue-50 rounded p-2">
-                                  <div className="text-xs text-blue-600 font-medium">AC Bonus</div>
-                                  <div className="font-bold text-blue-800">+{item.acBonus}</div>
+                                <div className="bg-amber-100/50 rounded p-2 border border-amber-300">
+                                  <div className="text-xs text-amber-700 font-medium">AC Bonus</div>
+                                  <div className="font-bold text-amber-900">+{item.acBonus}</div>
                                 </div>
                               )}
                               {item.damageAmount && (
-                                <div className="bg-red-50 rounded p-2">
-                                  <div className="text-xs text-red-600 font-medium">Damage</div>
-                                  <div className="font-bold text-red-800">
+                                <div className="bg-amber-100/50 rounded p-2 border border-amber-300">
+                                  <div className="text-xs text-amber-700 font-medium">Damage</div>
+                                  <div className="font-bold text-amber-900">
                                     {item.damageAmount} {item.damageType || ''}
                                     {item.versatileDamage && <span className="text-xs font-normal"> ({item.versatileDamage} versatile)</span>}
                                   </div>
                                 </div>
                               )}
                               {item.attackBonus && (
-                                <div className="bg-green-50 rounded p-2">
-                                  <div className="text-xs text-green-600 font-medium">Attack Bonus</div>
-                                  <div className="font-bold text-green-800">+{item.attackBonus}</div>
+                                <div className="bg-amber-100/50 rounded p-2 border border-amber-300">
+                                  <div className="text-xs text-amber-700 font-medium">Attack Bonus</div>
+                                  <div className="font-bold text-amber-900">+{item.attackBonus}</div>
                                 </div>
                               )}
                               {item.damageBonus && !item.attackBonus && (
-                                <div className="bg-orange-50 rounded p-2">
-                                  <div className="text-xs text-orange-600 font-medium">Damage Bonus</div>
-                                  <div className="font-bold text-orange-800">+{item.damageBonus}</div>
+                                <div className="bg-amber-100/50 rounded p-2 border border-amber-300">
+                                  <div className="text-xs text-amber-700 font-medium">Damage Bonus</div>
+                                  <div className="font-bold text-amber-900">+{item.damageBonus}</div>
                                 </div>
                               )}
                               {item.rangeNormal && (
-                                <div className="bg-gray-50 rounded p-2">
-                                  <div className="text-xs text-gray-600 font-medium">Range</div>
-                                  <div className="font-bold text-gray-800">
+                                <div className="bg-amber-100/50 rounded p-2 border border-amber-300">
+                                  <div className="text-xs text-amber-700 font-medium">Range</div>
+                                  <div className="font-bold text-amber-900">
                                     {item.rangeNormal}{item.rangeLong ? `/${item.rangeLong}` : ''} ft
                                   </div>
                                 </div>
                               )}
                               {item.costValue && (
-                                <div className="bg-yellow-50 rounded p-2">
-                                  <div className="text-xs text-yellow-600 font-medium">Cost</div>
-                                  <div className="font-bold text-yellow-800">{item.costValue} {item.costUnit || 'gp'}</div>
+                                <div className="bg-amber-100/50 rounded p-2 border border-amber-300">
+                                  <div className="text-xs text-amber-700 font-medium">Cost</div>
+                                  <div className="font-bold text-amber-900">{item.costValue} {item.costUnit || 'gp'}</div>
                                 </div>
                               )}
                               {item.weight && (
-                                <div className="bg-gray-50 rounded p-2">
-                                  <div className="text-xs text-gray-600 font-medium">Weight</div>
-                                  <div className="font-bold text-gray-800">{item.weight} lb{item.weight !== 1 ? 's' : ''}</div>
+                                <div className="bg-amber-100/50 rounded p-2 border border-amber-300">
+                                  <div className="text-xs text-amber-700 font-medium">Weight</div>
+                                  <div className="font-bold text-amber-900">{item.weight} lb{item.weight !== 1 ? 's' : ''}</div>
                                 </div>
                               )}
                             </div>
@@ -1872,10 +1872,10 @@ export default function CharacterSheet() {
                             {/* Properties */}
                             {item.properties?.length > 0 && (
                               <div>
-                                <div className="text-xs text-gray-500 font-medium mb-1">Properties</div>
+                                <div className="text-xs text-amber-700 font-medium mb-1">Properties</div>
                                 <div className="flex flex-wrap gap-1">
                                   {item.properties.map((prop: string) => (
-                                    <Badge key={prop} variant="outline" className="text-xs capitalize">
+                                    <Badge key={prop} variant="outline" className="text-xs capitalize border-amber-500 text-amber-800">
                                       {prop.replace(/([A-Z])/g, ' $1').trim()}
                                     </Badge>
                                   ))}
@@ -1886,10 +1886,10 @@ export default function CharacterSheet() {
                             {/* Valid Slots */}
                             {item.validSlots?.length > 0 && (
                               <div>
-                                <div className="text-xs text-gray-500 font-medium mb-1">Equip Slots</div>
+                                <div className="text-xs text-amber-700 font-medium mb-1">Equip Slots</div>
                                 <div className="flex flex-wrap gap-1">
                                   {item.validSlots.map((slot: string) => (
-                                    <Badge key={slot} className="bg-amber-100 text-amber-700 text-xs capitalize">
+                                    <Badge key={slot} className="bg-amber-200 text-amber-800 text-xs capitalize border border-amber-400">
                                       {slot.replace(/([A-Z])/g, ' $1').replace('1', ' (L)').replace('2', ' (R)').trim()}
                                     </Badge>
                                   ))}
@@ -1901,16 +1901,16 @@ export default function CharacterSheet() {
                             {(item.requiresAttunement || item.strengthRequirement || item.stealthDisadvantage) && (
                               <div className="flex flex-wrap gap-2 text-xs">
                                 {item.requiresAttunement && (
-                                  <div className="flex items-center gap-1 text-purple-700">
+                                  <div className="flex items-center gap-1 text-purple-800 font-medium">
                                     <Sparkles className="w-3 h-3" />
                                     <span>Requires Attunement{item.attunementRestriction ? ` ${item.attunementRestriction}` : ''}</span>
                                   </div>
                                 )}
                                 {item.strengthRequirement && (
-                                  <span className="text-orange-600">Requires STR {item.strengthRequirement}</span>
+                                  <span className="text-amber-800 font-medium">Requires STR {item.strengthRequirement}</span>
                                 )}
                                 {item.stealthDisadvantage && (
-                                  <span className="text-red-600">Stealth Disadvantage</span>
+                                  <span className="text-red-800 font-medium">Stealth Disadvantage</span>
                                 )}
                               </div>
                             )}
@@ -1918,8 +1918,8 @@ export default function CharacterSheet() {
                             {/* Description */}
                             {item.description && (
                               <div>
-                                <div className="text-xs text-gray-500 font-medium mb-1">Description</div>
-                                <p className="text-sm text-gray-700 max-h-32 overflow-y-auto">
+                                <div className="text-xs text-amber-700 font-medium mb-1">Description</div>
+                                <p className="text-sm text-amber-900 max-h-32 overflow-y-auto leading-relaxed">
                                   {item.description}
                                 </p>
                               </div>
