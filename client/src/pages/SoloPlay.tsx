@@ -3447,6 +3447,8 @@ function InitiativeTracker({
         const isCurrent = entry.id === currentTurnId;
         const monster = !entry.isPlayer ? monsters.find(m => m.id === entry.id) : null;
         const isDead = monster && monster.currentHp <= 0;
+        const isNpc = (entry as any).isNpc === true;
+        const isActualPlayer = entry.isPlayer && !isNpc;
         
         return (
           <div
@@ -3458,13 +3460,15 @@ function InitiativeTracker({
             `}
             data-testid={`initiative-entry-${idx}`}
           >
-            {entry.isPlayer ? (
+            {isActualPlayer ? (
               <User className="w-3 h-3 text-green-400" />
+            ) : isNpc ? (
+              <Users className="w-3 h-3 text-blue-400" />
             ) : (
               <Skull className="w-3 h-3 text-red-400" />
             )}
-            <span className={`text-xs font-medium ${entry.isPlayer ? 'text-green-300' : 'text-red-300'}`}>
-              {entry.isPlayer ? playerName : entry.name}
+            <span className={`text-xs font-medium ${isActualPlayer ? 'text-green-300' : isNpc ? 'text-blue-300' : 'text-red-300'}`}>
+              {isActualPlayer ? playerName : entry.name}
             </span>
             <Badge variant="outline" className="text-[10px] h-4 px-1">
               {entry.initiative}

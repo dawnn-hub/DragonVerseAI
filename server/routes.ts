@@ -4,6 +4,7 @@ import fs from "fs";
 import path from "path";
 import { storage } from "./storage";
 import { setupAuth, isAuthenticated } from "./auth";
+import { type CombatContext, type NPCCombatState, decideNPCAction } from "./npcAI";
 import { 
   insertCharacterSchema, 
   insertGameSessionSchema,
@@ -1685,6 +1686,126 @@ function hasHalflingLucky(character: Character): boolean {
   const raceTraits = getRacialTraits(race);
   
   return subraceTraits?.rerollOnes === true || raceTraits?.rerollOnes === true;
+}
+
+// Execute NPC party member decision - resolves the AI's tactical choice into game actions
+function executeNPCDecision(
+  decision: { actionType: string; targetId?: string; spellName?: string; moveToPosition?: { q: number; r: number }; reasoning?: string },
+  npcData: any,
+  npcPosition: { q: number; r: number },
+  monsters: MonsterInstance[],
+  npcPositions: Record<string, { q: number; r: number }>,
+  combatState: CombatState
+): { message: string; damage?: number; hit?: boolean; targetId?: string; newPosition?: { q: number; r: number } } {
+  const npcName = npcData.name;
+  const { actionType, targetId, spellName, moveToPosition, reasoning } = decision;
+  
+  const getAbilityMod = (score: number) => Math.floor((score - 10) / 2);
+  
+  // Find target monster if applicable
+  const targetMonster = targetId ? monsters.find(m => m.id === targetId && m.currentHp > 0) : null;
+  
+  switch (actionType) {
+    case 'attack': {
+      if (!targetMonster) {
+        return { message: `${npcName} readies for combat.` };
+      }
+      
+      const weapon = (npcData.equipment || []).find((e: any) => e.type === 'weapon' && e.equipped);
+      const weaponName = weapon?.name || 'unarmed strike';
+      const damageDice = weapon?.damage || '1d4';
+      const damageType = weapon?.damageType || 'bludgeoning';
+      const isFinesse = weapon?.properties?.includes('finesse');
+      
+      const strMod = getAbilityMod(npcData.str);
+      const dexMod = getAbilityMod(npcData.dex);
+      const attackMod = isFinesse ? Math.max(strMod, dexMod) : strMod;
+      const profBonus = Math.ceil(npcData.level / 4) + 1;
+      
+      const attackRoll = Math.floor(Math.random() * 20) + 1;
+      const totalAttack = attackRoll + attackMod + profBonus;
+      const isCrit = attackRoll === 20;
+      const hit = isCrit || totalAttack >= targetMonster.ac;
+      
+      if (hit) {
+        const [numDice, dieSize] = damageDice.split('d').map(Number);
+        let damageTotal = 0;
+        const rollCount = isCrit ? numDice * 2 : numDice;
+        for (let i = 0; i < rollCount; i++) {
+          damageTotal += Math.floor(Math.random() * dieSize) + 1;
+        }
+        damageTotal += attackMod;
+        
+        return {
+          message: `${npcName} attacks ${targetMonster.name} with ${weaponName}. ${isCrit ? 'CRITICAL HIT! ' : ''}(${totalAttack} vs AC ${targetMonster.ac}) - ${damageTotal} ${damageType} damage!`,
+          damage: damageTotal,
+          hit: true,
+          targetId: targetMonster.id
+        };
+      } else {
+        return {
+          message: `${npcName} attacks ${targetMonster.name} with ${weaponName}. (${totalAttack} vs AC ${targetMonster.ac}) - Miss!`,
+          damage: 0,
+          hit: false,
+          targetId: targetMonster.id
+        };
+      }
+    }
+    
+    case 'spell': {
+      const spell = spellName || 'a spell';
+      if (targetMonster) {
+        const spellcastingMod = getAbilityMod(Math.max(npcData.int, npcData.wis, npcData.cha));
+        const profBonus = Math.ceil(npcData.level / 4) + 1;
+        const saveDC = 8 + profBonus + spellcastingMod;
+        
+        const isHealingSpell = ['Cure Wounds', 'Healing Word', 'Mass Healing Word', 'Heal'].includes(spell);
+        
+        if (isHealingSpell) {
+          return { message: `${npcName} casts ${spell} on an ally!` };
+        }
+        
+        const spellDamage = 8 + Math.floor(Math.random() * 8);
+        
+        return {
+          message: `${npcName} casts ${spell} at ${targetMonster.name} (DC ${saveDC})! ${spellDamage} damage!`,
+          damage: spellDamage,
+          hit: true,
+          targetId: targetMonster.id
+        };
+      }
+      return { message: `${npcName} casts ${spell}!` };
+    }
+    
+    case 'heal': {
+      return { message: `${npcName} provides healing support to the party!` };
+    }
+    
+    case 'move': {
+      if (moveToPosition) {
+        return {
+          message: `${npcName} moves to a better position.`,
+          newPosition: moveToPosition
+        };
+      }
+      return { message: `${npcName} repositions.` };
+    }
+    
+    case 'dodge': {
+      return { message: `${npcName} takes the Dodge action, gaining advantage on DEX saves.` };
+    }
+    
+    case 'disengage': {
+      return { message: `${npcName} disengages from combat.` };
+    }
+    
+    case 'help': {
+      return { message: `${npcName} assists an ally with the Help action!` };
+    }
+    
+    default:
+      return { message: `${npcName} ${reasoning || 'takes a defensive stance'}.` };
+  }
 }
 
 // Monster AI decision making - uses AI-powered tactical decisions based on D&D 5e rules
@@ -5908,72 +6029,169 @@ Keep responses concise but immersive. Stay in character as the DM.`;
         }
       });
 
-      // If monsters go first, process their turns before giving control to player
+      // If monsters/NPCs go first, process their turns before giving control to player
       const monsterActions: any[] = [];
+      const npcActionsInitial: any[] = [];
       let playerDamageTotal = 0;
       let currentIndex = 0;
       let round = 1;
       const playerPosition = { q: 2, r: Math.floor(combatMapHeight / 2) };
 
-      while (!initiativeOrder[currentIndex].isPlayer) {
-        const currentCombatant = initiativeOrder[currentIndex];
-        const monster = monsters.find(m => m.id === currentCombatant.id);
-
-        if (monster && monster.currentHp > 0) {
-          // Execute monster turn with AI-powered tactics
-          const result = await executeMonsterTurn(
-            monster,
-            playerPosition,
-            combatMap.layout as HexCell[],
-            character,
-            sessionId,
-            monsters // Pass all monsters for ally awareness
-          );
-
-          monsterActions.push({
-            monsterId: monster.id,
-            monsterName: monster.name,
-            ...result
-          });
-
-          if (result.damage && result.hit) {
-            playerDamageTotal += result.damage;
-          }
-
-          // Update monster position if moved
-          if (result.newPosition) {
-            monster.position = result.newPosition;
-          }
-
-          // Handle fled monsters - remove from combat
-          if (result.fled) {
-            monster.currentHp = 0; // Mark as effectively removed
-            if (combatState.turnStates[monster.id]) {
-              combatState.turnStates[monster.id].movementRemaining = 0;
-              combatState.turnStates[monster.id].actionUsed = true;
-              combatState.turnStates[monster.id].bonusActionUsed = true;
-              combatState.turnStates[monster.id].reactionUsed = true;
+      // Process until we reach the actual player (id === 'player')
+      while (initiativeOrder[currentIndex].id !== 'player') {
+        const currentCombatant = initiativeOrder[currentIndex] as InitiativeEntry & { isNpc?: boolean; npcId?: string };
+        const isNpcCompanion = currentCombatant.isNpc === true;
+        
+        if (isNpcCompanion) {
+          const npcId = currentCombatant.npcId || currentCombatant.id.replace('npc-', '');
+          const npcData = ((combatState as any).npcPartyMembers || []).find((n: any) => n.id === npcId);
+          const npcPos = npcPositions[npcId];
+          
+          if (npcData && npcData.currentHp > 0 && npcPos) {
+            try {
+              const npcCombatState: NPCCombatState = {
+                id: npcId,
+                name: npcData.name,
+                npcClass: npcData.npcClass,
+                role: npcData.role,
+                currentHp: npcData.currentHp,
+                maxHp: npcData.maxHp,
+                tempHp: npcData.tempHp || 0,
+                ac: npcData.ac,
+                speed: npcData.speed || 30,
+                position: npcPos,
+                str: npcData.str,
+                dex: npcData.dex,
+                con: npcData.con,
+                int: npcData.int,
+                wis: npcData.wis,
+                cha: npcData.cha,
+                conditions: npcData.conditions || [],
+                equipment: npcData.equipment || [],
+                preparedSpells: npcData.preparedSpells || [],
+                knownCantrips: npcData.knownCantrips || [],
+                spellSlots: npcData.spellSlots || {},
+                classResources: npcData.classResources || {}
+              };
+              
+              const npcPartyList = (combatState as any).npcPartyMembers || [];
+              const context: CombatContext = {
+                npc: npcCombatState,
+                playerPosition,
+                playerHp: session.currentHp || character.level * 8,
+                playerMaxHp: session.maxHp || character.level * 8,
+                playerAc: character.ac || 10,
+                allies: npcPartyList
+                  .filter((n: any) => n.id !== npcId && n.currentHp > 0)
+                  .map((n: any) => ({
+                    id: n.id,
+                    name: n.name,
+                    position: npcPositions[n.id] || { q: 0, r: 0 },
+                    hp: n.currentHp,
+                    maxHp: n.maxHp
+                  })),
+                enemies: monsters.filter(m => m.currentHp > 0),
+                mapLayout: (combatMap.layout as HexCell[]).map(h => ({
+                  q: h.q,
+                  r: h.r,
+                  terrain: h.terrain,
+                  isPassable: h.walkable
+                }))
+              };
+              
+              const decision = await decideNPCAction(context);
+              
+              const actionResult = executeNPCDecision(
+                decision,
+                npcData,
+                npcPos,
+                monsters,
+                npcPositions,
+                combatState
+              );
+              
+              npcActionsInitial.push({
+                npcId: npcId,
+                npcName: npcData.name,
+                ...actionResult
+              });
+              
+              if (actionResult.newPosition) {
+                npcPositions[npcId] = actionResult.newPosition;
+              }
+              
+              if (actionResult.targetId && actionResult.damage && actionResult.hit) {
+                const targetMonster = monsters.find(m => m.id === actionResult.targetId);
+                if (targetMonster) {
+                  targetMonster.currentHp = Math.max(0, targetMonster.currentHp - actionResult.damage);
+                }
+              }
+            } catch (err) {
+              console.error(`NPC ${npcData?.name} initial turn error:`, err);
+              npcActionsInitial.push({
+                npcId: npcId,
+                npcName: npcData?.name || 'Unknown NPC',
+                message: `${npcData?.name || 'NPC'} prepares for combat.`
+              });
             }
-          } else {
-            // Reset monster's turn state
-            if (combatState.turnStates[monster.id]) {
-              combatState.turnStates[monster.id].movementRemaining = monster.speed;
-              combatState.turnStates[monster.id].actionUsed = false;
-              combatState.turnStates[monster.id].bonusActionUsed = false;
-              combatState.turnStates[monster.id].reactionUsed = false;
+          }
+        } else {
+          // Process monster turn
+          const monster = monsters.find(m => m.id === currentCombatant.id);
+
+          if (monster && monster.currentHp > 0) {
+            const result = await executeMonsterTurn(
+              monster,
+              playerPosition,
+              combatMap.layout as HexCell[],
+              character,
+              sessionId,
+              monsters
+            );
+
+            monsterActions.push({
+              monsterId: monster.id,
+              monsterName: monster.name,
+              ...result
+            });
+
+            if (result.damage && result.hit) {
+              playerDamageTotal += result.damage;
+            }
+
+            if (result.newPosition) {
+              monster.position = result.newPosition;
+            }
+
+            if (result.fled) {
+              monster.currentHp = 0;
+              if (combatState.turnStates[monster.id]) {
+                combatState.turnStates[monster.id].movementRemaining = 0;
+                combatState.turnStates[monster.id].actionUsed = true;
+                combatState.turnStates[monster.id].bonusActionUsed = true;
+                combatState.turnStates[monster.id].reactionUsed = true;
+              }
+            } else {
+              if (combatState.turnStates[monster.id]) {
+                combatState.turnStates[monster.id].movementRemaining = monster.speed;
+                combatState.turnStates[monster.id].actionUsed = false;
+                combatState.turnStates[monster.id].bonusActionUsed = false;
+                combatState.turnStates[monster.id].reactionUsed = false;
+              }
             }
           }
         }
 
-        // Move to next combatant
         currentIndex = (currentIndex + 1) % initiativeOrder.length;
 
-        // Check if we've looped back to start (new round)
         if (currentIndex === 0) {
           round++;
           combatState.round = round;
         }
       }
+      
+      // Update NPC positions after initial turns
+      (combatState as any).npcPositions = npcPositions;
 
       // Apply damage to player if monsters attacked first
       let currentHp = session.currentHp || character.level * 8;
@@ -7346,71 +7564,183 @@ Keep responses concise but immersive. Stay in character as the DM.`;
         return;
       }
 
-      // Process all monster turns until it's the player's turn again
+      // Process all monster and NPC turns until it's the player's turn again
       const monsterActions: any[] = [];
+      const npcActions: any[] = [];
       let playerDamageTotal = 0;
+
+      // Get NPC party member data from combat state
+      const npcPartyMembers = (combatState as any).npcPartyMembers || [];
+      const npcPositions = (combatState as any).npcPositions || {};
 
       // Move to next combatant
       currentIndex = (currentIndex + 1) % initiativeOrder.length;
 
-      while (!initiativeOrder[currentIndex].isPlayer) {
-        const currentCombatant = initiativeOrder[currentIndex];
-        const monster = monsters.find(m => m.id === currentCombatant.id);
-
-        if (monster && monster.currentHp > 0) {
-          // Execute monster turn with AI-powered tactics
-          const result = await executeMonsterTurn(
-            monster,
-            playerPosition,
-            combatMap.layout as HexCell[],
-            character,
-            sessionId,
-            monsters // Pass all monsters for ally awareness
-          );
-
-          monsterActions.push({
-            monsterId: monster.id,
-            monsterName: monster.name,
-            ...result
-          });
-
-          if (result.damage && result.hit) {
-            playerDamageTotal += result.damage;
-          }
-
-          // Handle fled monsters - remove from combat
-          if (result.fled) {
-            monster.currentHp = 0; // Mark as effectively removed
-            if (combatState.turnStates[monster.id]) {
-              combatState.turnStates[monster.id].movementRemaining = 0;
-              combatState.turnStates[monster.id].actionUsed = true;
-              combatState.turnStates[monster.id].bonusActionUsed = true;
-              combatState.turnStates[monster.id].reactionUsed = true;
-            }
-          } else {
-            // Reset monster's turn state for next round
-            if (combatState.turnStates[monster.id]) {
-              combatState.turnStates[monster.id].movementRemaining = monster.speed;
-              combatState.turnStates[monster.id].actionUsed = false;
-              combatState.turnStates[monster.id].bonusActionUsed = false;
-              combatState.turnStates[monster.id].reactionUsed = false;
-            }
-          }
+      // Process until we reach the actual player (id === 'player')
+      while (initiativeOrder[currentIndex].id !== 'player') {
+        const currentCombatant = initiativeOrder[currentIndex] as InitiativeEntry & { isNpc?: boolean; npcId?: string };
+        const isNpcCompanion = currentCombatant.isNpc === true;
+        
+        if (isNpcCompanion) {
+          // Process NPC companion turn
+          const npcId = currentCombatant.npcId || currentCombatant.id.replace('npc-', '');
+          const npcData = npcPartyMembers.find((n: any) => n.id === npcId);
+          const npcPosition = npcPositions[npcId];
           
-          // Decrement monster condition durations at end of their turn
-          if (combatState.monsterConditions && combatState.monsterConditions[monster.id]) {
-            const monsterConditions = combatState.monsterConditions[monster.id];
-            combatState.monsterConditions[monster.id] = monsterConditions.filter((c: any) => {
-              c.duration--;
-              if (c.duration <= 0) {
-                // Remove expired condition from monster's conditions array
-                if (monster.conditions) {
-                  monster.conditions = monster.conditions.filter(cond => cond !== c.condition);
-                }
-                return false; // Remove from monsterConditions
+          if (npcData && npcData.currentHp > 0 && npcPosition) {
+            try {
+              const npcCombatState: NPCCombatState = {
+                id: npcId,
+                name: npcData.name,
+                npcClass: npcData.npcClass,
+                role: npcData.role,
+                currentHp: npcData.currentHp,
+                maxHp: npcData.maxHp,
+                tempHp: npcData.tempHp || 0,
+                ac: npcData.ac,
+                speed: npcData.speed || 30,
+                position: npcPosition,
+                str: npcData.str,
+                dex: npcData.dex,
+                con: npcData.con,
+                int: npcData.int,
+                wis: npcData.wis,
+                cha: npcData.cha,
+                conditions: npcData.conditions || [],
+                equipment: npcData.equipment || [],
+                preparedSpells: npcData.preparedSpells || [],
+                knownCantrips: npcData.knownCantrips || [],
+                spellSlots: npcData.spellSlots || {},
+                classResources: npcData.classResources || {}
+              };
+              
+              const context: CombatContext = {
+                npc: npcCombatState,
+                playerPosition,
+                playerHp: session.currentHp || 1,
+                playerMaxHp: session.maxHp || 1,
+                playerAc: character.ac || 10,
+                allies: npcPartyMembers
+                  .filter((n: any) => n.id !== npcId && n.currentHp > 0)
+                  .map((n: any) => ({
+                    id: n.id,
+                    name: n.name,
+                    position: npcPositions[n.id] || { q: 0, r: 0 },
+                    hp: n.currentHp,
+                    maxHp: n.maxHp
+                  })),
+                enemies: monsters.filter(m => m.currentHp > 0),
+                mapLayout: (combatMap.layout as HexCell[]).map(h => ({
+                  q: h.q,
+                  r: h.r,
+                  terrain: h.terrain,
+                  isPassable: h.walkable
+                }))
+              };
+              
+              const decision = await decideNPCAction(context);
+              
+              const actionResult = executeNPCDecision(
+                decision,
+                npcData,
+                npcPosition,
+                monsters,
+                npcPositions,
+                combatState
+              );
+              
+              npcActions.push({
+                npcId: npcId,
+                npcName: npcData.name,
+                ...actionResult
+              });
+              
+              if (actionResult.newPosition) {
+                npcPositions[npcId] = actionResult.newPosition;
               }
-              return true; // Keep active conditions
+              
+              if (actionResult.targetId && actionResult.damage && actionResult.hit) {
+                const targetMonster = monsters.find(m => m.id === actionResult.targetId);
+                if (targetMonster) {
+                  targetMonster.currentHp = Math.max(0, targetMonster.currentHp - actionResult.damage);
+                }
+              }
+              
+              await storage.createSoloLog({
+                sessionId,
+                type: 'combat',
+                actor: npcData.name,
+                payload: { action: decision.actionType, target: decision.targetId, damage: actionResult.damage },
+                result: actionResult.message
+              });
+            } catch (err) {
+              console.error(`NPC ${npcData?.name} turn error:`, err);
+              npcActions.push({
+                npcId: npcId,
+                npcName: npcData?.name || 'Unknown NPC',
+                message: `${npcData?.name || 'NPC'} takes a defensive stance.`
+              });
+            }
+          }
+        } else {
+          // Process monster turn
+          const monster = monsters.find(m => m.id === currentCombatant.id);
+
+          if (monster && monster.currentHp > 0) {
+            // Execute monster turn with AI-powered tactics
+            const result = await executeMonsterTurn(
+              monster,
+              playerPosition,
+              combatMap.layout as HexCell[],
+              character,
+              sessionId,
+              monsters // Pass all monsters for ally awareness
+            );
+
+            monsterActions.push({
+              monsterId: monster.id,
+              monsterName: monster.name,
+              ...result
             });
+
+            if (result.damage && result.hit) {
+              playerDamageTotal += result.damage;
+            }
+
+            // Handle fled monsters - remove from combat
+            if (result.fled) {
+              monster.currentHp = 0; // Mark as effectively removed
+              if (combatState.turnStates[monster.id]) {
+                combatState.turnStates[monster.id].movementRemaining = 0;
+                combatState.turnStates[monster.id].actionUsed = true;
+                combatState.turnStates[monster.id].bonusActionUsed = true;
+                combatState.turnStates[monster.id].reactionUsed = true;
+              }
+            } else {
+              // Reset monster's turn state for next round
+              if (combatState.turnStates[monster.id]) {
+                combatState.turnStates[monster.id].movementRemaining = monster.speed;
+                combatState.turnStates[monster.id].actionUsed = false;
+                combatState.turnStates[monster.id].bonusActionUsed = false;
+                combatState.turnStates[monster.id].reactionUsed = false;
+              }
+            }
+            
+            // Decrement monster condition durations at end of their turn
+            if (combatState.monsterConditions && combatState.monsterConditions[monster.id]) {
+              const monsterConditions = combatState.monsterConditions[monster.id];
+              combatState.monsterConditions[monster.id] = monsterConditions.filter((c: any) => {
+                c.duration--;
+                if (c.duration <= 0) {
+                  // Remove expired condition from monster's conditions array
+                  if (monster.conditions) {
+                    monster.conditions = monster.conditions.filter(cond => cond !== c.condition);
+                  }
+                  return false; // Remove from monsterConditions
+                }
+                return true; // Keep active conditions
+              });
+            }
           }
         }
 
@@ -7423,6 +7753,9 @@ Keep responses concise but immersive. Stay in character as the DM.`;
           combatState.round = round;
         }
       }
+      
+      // Update NPC positions in combat state
+      (combatState as any).npcPositions = npcPositions;
 
       // Apply damage to player (PHB death save system)
       let currentHp = session.currentHp || 0;
