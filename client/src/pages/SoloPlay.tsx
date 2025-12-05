@@ -9,7 +9,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
 import { queryClient } from "@/lib/queryClient";
-import type { Character, SoloSession, SoloMap, HexCell, DiceRoll, MonsterInstance, InitiativeEntry, CombatState, CombatantTurnState, ClassResources, TerrainFeature, CoverType } from "@shared/schema";
+import type { Character, SoloSession, SoloMap, HexCell, DiceRoll, MonsterInstance, InitiativeEntry, CombatState, CombatantTurnState, ClassResources, TerrainFeature, CoverType, ActiveCondition, ConcentrationState } from "@shared/schema";
 import { TERRAIN_FEATURE_REGISTRY } from "@shared/schema";
 import { calculateMaxHP } from "@shared/combatStats";
 import { 
@@ -1524,6 +1524,116 @@ function CharacterPanel({ character, session }: { character: Character; session:
                 {condition}
               </Badge>
             ))}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function ActiveEffectsPanel({ 
+  effects,
+  concentrationSpell 
+}: { 
+  effects: ActiveCondition[];
+  concentrationSpell?: { spellName: string; duration: number } | null;
+}) {
+  if ((!effects || effects.length === 0) && !concentrationSpell) {
+    return null;
+  }
+  
+  const getEffectColor = (effect: ActiveCondition) => {
+    if (effect.damageBonus || effect.advantageOn) return 'border-green-500 bg-green-900/50';
+    if (effect.resistances) return 'border-blue-500 bg-blue-900/50';
+    if (effect.grantAdvantageToEnemies) return 'border-orange-500 bg-orange-900/50';
+    const debuffConditions = ['blinded', 'charmed', 'deafened', 'frightened', 'grappled', 'incapacitated', 
+      'paralyzed', 'petrified', 'poisoned', 'prone', 'restrained', 'stunned', 'unconscious', 'exhaustion'];
+    if (debuffConditions.some(c => effect.id.toLowerCase().includes(c))) {
+      return 'border-red-500 bg-red-900/50';
+    }
+    return 'border-purple-500 bg-purple-900/50';
+  };
+  
+  const getDurationText = (duration: number) => {
+    if (duration === -1) return 'Permanent';
+    if (duration === 0) return 'Ending';
+    return `${duration} rd${duration !== 1 ? 's' : ''}`;
+  };
+  
+  const getEffectIcon = (effect: ActiveCondition) => {
+    if (effect.id.includes('rage')) return '💢';
+    if (effect.id.includes('bless')) return '✨';
+    if (effect.id.includes('shield')) return '🛡️';
+    if (effect.id.includes('haste')) return '⚡';
+    if (effect.id.includes('poison')) return '☠️';
+    if (effect.id.includes('blind')) return '👁️';
+    if (effect.id.includes('stun')) return '💫';
+    if (effect.id.includes('charm')) return '💖';
+    if (effect.damageBonus) return '⚔️';
+    if (effect.resistances) return '🛡️';
+    return '✧';
+  };
+  
+  return (
+    <Card className="bg-gray-900/90 border-amber-600/50 backdrop-blur">
+      <CardHeader className="py-2 px-4">
+        <CardTitle className="text-amber-100 text-sm flex items-center gap-2">
+          <Clock className="w-4 h-4" /> Active Effects
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="py-2 px-4 space-y-2">
+        {/* Concentration Spell */}
+        {concentrationSpell && (
+          <div className="p-2 rounded border border-yellow-500 bg-yellow-900/30 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <span className="text-lg">🎯</span>
+              <div>
+                <div className="text-sm text-yellow-300 font-medium">{concentrationSpell.spellName}</div>
+                <div className="text-[10px] text-yellow-400/70">Concentration</div>
+              </div>
+            </div>
+            <Badge variant="outline" className="text-yellow-400 border-yellow-500/50">
+              {concentrationSpell.duration === -1 ? '∞' : `${concentrationSpell.duration} rd`}
+            </Badge>
+          </div>
+        )}
+        
+        {/* Active Conditions/Buffs */}
+        {effects.map((effect, idx) => (
+          <div 
+            key={`${effect.id}-${idx}`} 
+            className={`p-2 rounded border ${getEffectColor(effect)} flex items-center justify-between`}
+          >
+            <div className="flex items-center gap-2">
+              <span className="text-lg">{getEffectIcon(effect)}</span>
+              <div>
+                <div className="text-sm text-white font-medium">{effect.name}</div>
+                <div className="text-[10px] text-gray-400 truncate max-w-[150px]">{effect.source}</div>
+              </div>
+            </div>
+            <div className="flex flex-col items-end">
+              <Badge 
+                variant="outline" 
+                className={`
+                  ${effect.duration <= 1 && effect.duration !== -1 ? 'text-red-400 border-red-500/50 animate-pulse' : 
+                    effect.duration === -1 ? 'text-blue-400 border-blue-500/50' : 
+                    'text-gray-300 border-gray-500/50'}
+                `}
+              >
+                {getDurationText(effect.duration)}
+              </Badge>
+              {effect.endTrigger && (
+                <span className="text-[9px] text-gray-500 mt-0.5">
+                  Ends: {effect.endTrigger.replace(/_/g, ' ')}
+                </span>
+              )}
+            </div>
+          </div>
+        ))}
+        
+        {effects.length === 0 && !concentrationSpell && (
+          <div className="text-center text-gray-500 text-xs py-2">
+            No active effects
           </div>
         )}
       </CardContent>
@@ -4126,6 +4236,8 @@ function CombatView({
   const combatState = encounter.combatState as CombatState;
   const playerPosition = encounter.playerPosition as { q: number; r: number };
   const playerTurnState = combatState?.turnStates?.['player'] || null;
+  const playerConditions = combatState?.playerConditions || [];
+  const playerConcentration = combatState?.playerConcentration || null;
   const round = encounter.round || 1;
 
   const playerSpeed = 30;
@@ -4409,6 +4521,13 @@ function CombatView({
             currentHp={localHp}
             maxHp={maxHp}
             round={round}
+          />
+          <ActiveEffectsPanel 
+            effects={playerConditions}
+            concentrationSpell={playerConcentration ? { 
+              spellName: playerConcentration.spellName, 
+              duration: playerConcentration.duration 
+            } : null}
           />
           <MonsterInfoPanel monster={selectedMonster} />
         </div>
@@ -4752,6 +4871,16 @@ export default function SoloPlay() {
       <div className="flex h-screen pt-16 pb-24 px-4 gap-4">
         <div className="w-64 flex flex-col gap-4">
           <CharacterPanel character={character} session={session} />
+          {/* Active effects in exploration mode - derived from session conditions */}
+          <ActiveEffectsPanel 
+            effects={(session.conditions as string[] || []).map(c => ({
+              id: c,
+              name: c.charAt(0).toUpperCase() + c.slice(1),
+              source: 'Condition',
+              duration: -1
+            }))}
+            concentrationSpell={null}
+          />
           <CombatLog logs={recentLogs || []} />
         </div>
 
