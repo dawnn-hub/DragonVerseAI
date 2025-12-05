@@ -224,6 +224,7 @@ export type WeaponProperty = keyof typeof WEAPON_PROPERTIES;
 
 // ============= ARMOR TYPES =============
 export const ARMOR_TYPES = {
+  none: { name: 'Unarmored', maxDexBonus: null, stealthDisadvantage: false },
   light: { name: 'Light Armor', maxDexBonus: null, stealthDisadvantage: false },
   medium: { name: 'Medium Armor', maxDexBonus: 2, stealthDisadvantage: false },
   heavy: { name: 'Heavy Armor', maxDexBonus: 0, stealthDisadvantage: true },
@@ -950,6 +951,92 @@ export const SRD_ARMOR: Partial<EquipmentItem>[] = [
   { name: 'Shield', category: 'shield', acBonus: 2, costValue: 10, costUnit: 'gp', weight: 6 },
 ];
 
+// Magic Armor - separated by bonus level (each is its own item per PHB/DMG)
+export const SRD_MAGIC_ARMOR: Partial<EquipmentItem>[] = [
+  // +1 Light Armor
+  { name: 'Padded Armor +1', category: 'armor', armorType: 'light', acBase: 11, acBonus: 1, acDexBonus: true, stealthDisadvantage: true, rarity: 'uncommon', magical: true, description: 'Magically enhanced padded armor that provides a +1 bonus to AC.' },
+  { name: 'Leather Armor +1', category: 'armor', armorType: 'light', acBase: 11, acBonus: 1, acDexBonus: true, rarity: 'uncommon', magical: true, description: 'Magically enhanced leather armor that provides a +1 bonus to AC.' },
+  { name: 'Studded Leather Armor +1', category: 'armor', armorType: 'light', acBase: 12, acBonus: 1, acDexBonus: true, rarity: 'uncommon', magical: true, description: 'Magically enhanced studded leather armor that provides a +1 bonus to AC.' },
+  
+  // +2 Light Armor
+  { name: 'Padded Armor +2', category: 'armor', armorType: 'light', acBase: 11, acBonus: 2, acDexBonus: true, stealthDisadvantage: true, rarity: 'rare', magical: true, description: 'Magically enhanced padded armor that provides a +2 bonus to AC.' },
+  { name: 'Leather Armor +2', category: 'armor', armorType: 'light', acBase: 11, acBonus: 2, acDexBonus: true, rarity: 'rare', magical: true, description: 'Magically enhanced leather armor that provides a +2 bonus to AC.' },
+  { name: 'Studded Leather Armor +2', category: 'armor', armorType: 'light', acBase: 12, acBonus: 2, acDexBonus: true, rarity: 'rare', magical: true, description: 'Magically enhanced studded leather armor that provides a +2 bonus to AC.' },
+  
+  // +3 Light Armor
+  { name: 'Padded Armor +3', category: 'armor', armorType: 'light', acBase: 11, acBonus: 3, acDexBonus: true, stealthDisadvantage: true, rarity: 'very rare', magical: true, description: 'Magically enhanced padded armor that provides a +3 bonus to AC.' },
+  { name: 'Leather Armor +3', category: 'armor', armorType: 'light', acBase: 11, acBonus: 3, acDexBonus: true, rarity: 'very rare', magical: true, description: 'Magically enhanced leather armor that provides a +3 bonus to AC.' },
+  { name: 'Studded Leather Armor +3', category: 'armor', armorType: 'light', acBase: 12, acBonus: 3, acDexBonus: true, rarity: 'very rare', magical: true, description: 'Magically enhanced studded leather armor that provides a +3 bonus to AC.' },
+  
+  // +1 Medium Armor
+  { name: 'Hide Armor +1', category: 'armor', armorType: 'medium', acBase: 12, acBonus: 1, acDexBonus: true, maxDexBonus: 2, rarity: 'uncommon', magical: true, description: 'Magically enhanced hide armor that provides a +1 bonus to AC.' },
+  { name: 'Chain Shirt +1', category: 'armor', armorType: 'medium', acBase: 13, acBonus: 1, acDexBonus: true, maxDexBonus: 2, rarity: 'uncommon', magical: true, description: 'Magically enhanced chain shirt that provides a +1 bonus to AC.' },
+  { name: 'Scale Mail +1', category: 'armor', armorType: 'medium', acBase: 14, acBonus: 1, acDexBonus: true, maxDexBonus: 2, stealthDisadvantage: true, rarity: 'uncommon', magical: true, description: 'Magically enhanced scale mail that provides a +1 bonus to AC.' },
+  { name: 'Breastplate +1', category: 'armor', armorType: 'medium', acBase: 14, acBonus: 1, acDexBonus: true, maxDexBonus: 2, rarity: 'uncommon', magical: true, description: 'Magically enhanced breastplate that provides a +1 bonus to AC.' },
+  { name: 'Half Plate +1', category: 'armor', armorType: 'medium', acBase: 15, acBonus: 1, acDexBonus: true, maxDexBonus: 2, stealthDisadvantage: true, rarity: 'uncommon', magical: true, description: 'Magically enhanced half plate that provides a +1 bonus to AC.' },
+  
+  // +2 Medium Armor
+  { name: 'Hide Armor +2', category: 'armor', armorType: 'medium', acBase: 12, acBonus: 2, acDexBonus: true, maxDexBonus: 2, rarity: 'rare', magical: true, description: 'Magically enhanced hide armor that provides a +2 bonus to AC.' },
+  { name: 'Chain Shirt +2', category: 'armor', armorType: 'medium', acBase: 13, acBonus: 2, acDexBonus: true, maxDexBonus: 2, rarity: 'rare', magical: true, description: 'Magically enhanced chain shirt that provides a +2 bonus to AC.' },
+  { name: 'Scale Mail +2', category: 'armor', armorType: 'medium', acBase: 14, acBonus: 2, acDexBonus: true, maxDexBonus: 2, stealthDisadvantage: true, rarity: 'rare', magical: true, description: 'Magically enhanced scale mail that provides a +2 bonus to AC.' },
+  { name: 'Breastplate +2', category: 'armor', armorType: 'medium', acBase: 14, acBonus: 2, acDexBonus: true, maxDexBonus: 2, rarity: 'rare', magical: true, description: 'Magically enhanced breastplate that provides a +2 bonus to AC.' },
+  { name: 'Half Plate +2', category: 'armor', armorType: 'medium', acBase: 15, acBonus: 2, acDexBonus: true, maxDexBonus: 2, stealthDisadvantage: true, rarity: 'rare', magical: true, description: 'Magically enhanced half plate that provides a +2 bonus to AC.' },
+  
+  // +3 Medium Armor
+  { name: 'Hide Armor +3', category: 'armor', armorType: 'medium', acBase: 12, acBonus: 3, acDexBonus: true, maxDexBonus: 2, rarity: 'very rare', magical: true, description: 'Magically enhanced hide armor that provides a +3 bonus to AC.' },
+  { name: 'Chain Shirt +3', category: 'armor', armorType: 'medium', acBase: 13, acBonus: 3, acDexBonus: true, maxDexBonus: 2, rarity: 'very rare', magical: true, description: 'Magically enhanced chain shirt that provides a +3 bonus to AC.' },
+  { name: 'Scale Mail +3', category: 'armor', armorType: 'medium', acBase: 14, acBonus: 3, acDexBonus: true, maxDexBonus: 2, stealthDisadvantage: true, rarity: 'very rare', magical: true, description: 'Magically enhanced scale mail that provides a +3 bonus to AC.' },
+  { name: 'Breastplate +3', category: 'armor', armorType: 'medium', acBase: 14, acBonus: 3, acDexBonus: true, maxDexBonus: 2, rarity: 'very rare', magical: true, description: 'Magically enhanced breastplate that provides a +3 bonus to AC.' },
+  { name: 'Half Plate +3', category: 'armor', armorType: 'medium', acBase: 15, acBonus: 3, acDexBonus: true, maxDexBonus: 2, stealthDisadvantage: true, rarity: 'very rare', magical: true, description: 'Magically enhanced half plate that provides a +3 bonus to AC.' },
+  
+  // +1 Heavy Armor
+  { name: 'Ring Mail +1', category: 'armor', armorType: 'heavy', acBase: 14, acBonus: 1, stealthDisadvantage: true, rarity: 'uncommon', magical: true, description: 'Magically enhanced ring mail that provides a +1 bonus to AC.' },
+  { name: 'Chain Mail +1', category: 'armor', armorType: 'heavy', acBase: 16, acBonus: 1, stealthDisadvantage: true, strengthRequirement: 13, rarity: 'uncommon', magical: true, description: 'Magically enhanced chain mail that provides a +1 bonus to AC.' },
+  { name: 'Splint Armor +1', category: 'armor', armorType: 'heavy', acBase: 17, acBonus: 1, stealthDisadvantage: true, strengthRequirement: 15, rarity: 'uncommon', magical: true, description: 'Magically enhanced splint armor that provides a +1 bonus to AC.' },
+  { name: 'Plate Armor +1', category: 'armor', armorType: 'heavy', acBase: 18, acBonus: 1, stealthDisadvantage: true, strengthRequirement: 15, rarity: 'uncommon', magical: true, description: 'Magically enhanced plate armor that provides a +1 bonus to AC.' },
+  
+  // +2 Heavy Armor
+  { name: 'Ring Mail +2', category: 'armor', armorType: 'heavy', acBase: 14, acBonus: 2, stealthDisadvantage: true, rarity: 'rare', magical: true, description: 'Magically enhanced ring mail that provides a +2 bonus to AC.' },
+  { name: 'Chain Mail +2', category: 'armor', armorType: 'heavy', acBase: 16, acBonus: 2, stealthDisadvantage: true, strengthRequirement: 13, rarity: 'rare', magical: true, description: 'Magically enhanced chain mail that provides a +2 bonus to AC.' },
+  { name: 'Splint Armor +2', category: 'armor', armorType: 'heavy', acBase: 17, acBonus: 2, stealthDisadvantage: true, strengthRequirement: 15, rarity: 'rare', magical: true, description: 'Magically enhanced splint armor that provides a +2 bonus to AC.' },
+  { name: 'Plate Armor +2', category: 'armor', armorType: 'heavy', acBase: 18, acBonus: 2, stealthDisadvantage: true, strengthRequirement: 15, rarity: 'rare', magical: true, description: 'Magically enhanced plate armor that provides a +2 bonus to AC.' },
+  
+  // +3 Heavy Armor
+  { name: 'Ring Mail +3', category: 'armor', armorType: 'heavy', acBase: 14, acBonus: 3, stealthDisadvantage: true, rarity: 'very rare', magical: true, description: 'Magically enhanced ring mail that provides a +3 bonus to AC.' },
+  { name: 'Chain Mail +3', category: 'armor', armorType: 'heavy', acBase: 16, acBonus: 3, stealthDisadvantage: true, strengthRequirement: 13, rarity: 'very rare', magical: true, description: 'Magically enhanced chain mail that provides a +3 bonus to AC.' },
+  { name: 'Splint Armor +3', category: 'armor', armorType: 'heavy', acBase: 17, acBonus: 3, stealthDisadvantage: true, strengthRequirement: 15, rarity: 'very rare', magical: true, description: 'Magically enhanced splint armor that provides a +3 bonus to AC.' },
+  { name: 'Plate Armor +3', category: 'armor', armorType: 'heavy', acBase: 18, acBonus: 3, stealthDisadvantage: true, strengthRequirement: 15, rarity: 'very rare', magical: true, description: 'Magically enhanced plate armor that provides a +3 bonus to AC.' },
+  
+  // Magic Shields
+  { name: 'Shield +1', category: 'shield', acBonus: 3, rarity: 'uncommon', magical: true, description: 'A magical shield that provides a +1 bonus to AC in addition to the shield\'s normal bonus to AC.' },
+  { name: 'Shield +2', category: 'shield', acBonus: 4, rarity: 'rare', magical: true, description: 'A magical shield that provides a +2 bonus to AC in addition to the shield\'s normal bonus to AC.' },
+  { name: 'Shield +3', category: 'shield', acBonus: 5, rarity: 'very rare', magical: true, description: 'A magical shield that provides a +3 bonus to AC in addition to the shield\'s normal bonus to AC.' },
+];
+
+// Robes for casters - wearable "armor" with no armor proficiency required
+export const SRD_ROBES: Partial<EquipmentItem>[] = [
+  // Basic Robes (no AC bonus, just clothing)
+  { name: 'Traveler\'s Robes', category: 'armor', subtype: 'robe', armorType: 'none', acBase: 10, acDexBonus: true, rarity: 'mundane', magical: false, weight: 4, costValue: 1, costUnit: 'gp', description: 'Simple robes suitable for travel. Provides no armor bonus.' },
+  { name: 'Scholar\'s Robes', category: 'armor', subtype: 'robe', armorType: 'none', acBase: 10, acDexBonus: true, rarity: 'mundane', magical: false, weight: 4, costValue: 2, costUnit: 'gp', description: 'Elegant robes befitting a scholar or wizard. Provides no armor bonus.' },
+  { name: 'Priest\'s Vestments', category: 'armor', subtype: 'robe', armorType: 'none', acBase: 10, acDexBonus: true, rarity: 'mundane', magical: false, weight: 4, costValue: 5, costUnit: 'gp', description: 'Holy vestments worn by clergy. Provides no armor bonus.' },
+  
+  // Magic Robes
+  { name: 'Robe of Protection', category: 'armor', subtype: 'robe', armorType: 'none', acBase: 10, acBonus: 1, acDexBonus: true, rarity: 'uncommon', magical: true, requiresAttunement: true, weight: 4, description: 'While wearing this robe, you gain a +1 bonus to AC and saving throws.' },
+  { name: 'Robe of the Archmagi', category: 'armor', subtype: 'robe', armorType: 'none', acBase: 15, acDexBonus: true, rarity: 'legendary', magical: true, requiresAttunement: true, attunementRestriction: 'by a sorcerer, warlock, or wizard', weight: 4, description: 'This elegant garment is made from exquisite cloth and adorned with silvery runes. You gain these benefits while wearing the robe: Your base AC is 15 + your Dexterity modifier if you aren\'t wearing armor, you have advantage on saving throws against spells and other magical effects, and your spell save DC and spell attack bonus each increase by 2.' },
+  { name: 'Robe of Eyes', category: 'armor', subtype: 'robe', armorType: 'none', acBase: 10, acDexBonus: true, rarity: 'rare', magical: true, requiresAttunement: true, weight: 4, description: 'This robe is adorned with eyelike patterns. While you wear the robe, you gain darkvision 120 feet, can see invisible creatures and objects within 120 feet, and have advantage on Wisdom (Perception) checks that rely on sight.' },
+  { name: 'Robe of Stars', category: 'armor', subtype: 'robe', armorType: 'none', acBase: 10, acBonus: 1, acDexBonus: true, rarity: 'very rare', magical: true, requiresAttunement: true, weight: 4, description: 'This black or dark blue robe is embroidered with small white or silver stars. You gain a +1 bonus to saving throws while you wear it. The robe has 6 charges for casting Magic Missile.' },
+  { name: 'Robe of Scintillating Colors', category: 'armor', subtype: 'robe', armorType: 'none', acBase: 10, acDexBonus: true, rarity: 'very rare', magical: true, requiresAttunement: true, weight: 4, description: 'This robe has 3 charges. While wearing it, you can use an action to activate one of the following effects: cast Blur, gain advantage on Dexterity saving throws, or blind creatures within 30 feet.' },
+  { name: 'Robe of Useful Items', category: 'armor', subtype: 'robe', armorType: 'none', acBase: 10, acDexBonus: true, rarity: 'uncommon', magical: true, weight: 4, description: 'This robe has patches of various shapes and colors covering it. You can use an action to detach a patch, causing it to become the object or creature it represents.' },
+  { name: 'Robe of Blending', category: 'armor', subtype: 'robe', armorType: 'none', acBase: 10, acDexBonus: true, rarity: 'uncommon', magical: true, requiresAttunement: true, weight: 4, description: 'While wearing this robe, you can pull its hood over your head to cause yourself to become invisible until you pull the hood back or take a hostile action.' },
+  { name: 'Mantle of Spell Resistance', category: 'armor', subtype: 'robe', armorType: 'none', acBase: 10, acDexBonus: true, rarity: 'rare', magical: true, requiresAttunement: true, weight: 4, description: 'You have advantage on saving throws against spells while you wear this cloak.' },
+  
+  // Simple protective robes for lower-level casters
+  { name: 'Apprentice\'s Warded Robes', category: 'armor', subtype: 'robe', armorType: 'none', acBase: 11, acDexBonus: true, rarity: 'common', magical: true, weight: 4, description: 'These robes have minor protective enchantments woven into the fabric, providing AC 11 + Dexterity modifier.' },
+  { name: 'Robes of the Magi', category: 'armor', subtype: 'robe', armorType: 'none', acBase: 12, acDexBonus: true, rarity: 'uncommon', magical: true, requiresAttunement: true, attunementRestriction: 'by a spellcaster', weight: 4, description: 'These enchanted robes provide AC 12 + Dexterity modifier to spellcasters who attune to them.' },
+  { name: 'Battlemage Robes', category: 'armor', subtype: 'robe', armorType: 'none', acBase: 13, acDexBonus: true, rarity: 'rare', magical: true, requiresAttunement: true, attunementRestriction: 'by a spellcaster', weight: 4, description: 'Reinforced magical robes designed for casters who enter combat. Provides AC 13 + Dexterity modifier.' },
+  { name: 'Archmage\'s Vestments', category: 'armor', subtype: 'robe', armorType: 'none', acBase: 14, acDexBonus: true, rarity: 'very rare', magical: true, requiresAttunement: true, attunementRestriction: 'by a spellcaster', weight: 4, description: 'Exquisite robes worn by powerful archmages. Provides AC 14 + Dexterity modifier.' },
+];
+
 // Core SRD adventuring gear
 export const SRD_ADVENTURING_GEAR: Partial<EquipmentItem>[] = [
   { name: 'Abacus', category: 'adventuringGear', costValue: 2, costUnit: 'gp', weight: 2 },
@@ -1178,6 +1265,8 @@ export function getAllSRDItems(): EquipmentItem[] {
   const allPartials = [
     ...SRD_WEAPONS,
     ...SRD_ARMOR,
+    ...SRD_MAGIC_ARMOR,
+    ...SRD_ROBES,
     ...SRD_ADVENTURING_GEAR,
     ...SRD_TOOLS,
     ...SRD_FOCUSES,
