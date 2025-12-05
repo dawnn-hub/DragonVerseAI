@@ -2925,6 +2925,23 @@ Make it appropriate for the character's level and class. Be creative and atmosph
       // Initialize class resources (Rage, Ki, Channel Divinity, etc.)
       const classResources = initializeClassResources(character.class.toLowerCase(), character.level, chaMod);
 
+      // Reset character spell slots on new game
+      const charSpells = (character.spells as any) || {};
+      const calculatedSlots = getSpellSlots(character.class, character.level);
+      const slotsMax: Record<string, number> = {};
+      const slotsUsed: Record<string, number> = {};
+      for (const [level, count] of Object.entries(calculatedSlots)) {
+        slotsMax[level.toString()] = count as number;
+        slotsUsed[level.toString()] = 0;
+      }
+      
+      // Update character with reset spell slots and full HP
+      const resetSpells = { ...charSpells, slotsMax, slotsUsed };
+      await storage.updateCharacter(character.id, userId, { 
+        spells: resetSpells,
+        currentHp: maxHp // Also reset HP to max for new game
+      });
+
       // Create the solo session
       const session = await storage.createSoloSession({
         userId,
