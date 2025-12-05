@@ -1210,22 +1210,202 @@ function ExplorationSpellPanel({
     'booming blade': { damage: '1d8', damageType: 'thunder', description: 'Make a melee attack. If target moves before your next turn, it takes thunder damage.', range: '5 feet', school: 'Evocation' },
     'green-flame blade': { damage: '1d8', damageType: 'fire', description: 'Make a melee attack. Green fire leaps to a creature within 5 feet of original target.', range: '5 feet', school: 'Evocation' },
     'sword burst': { damage: '1d6', damageType: 'force', description: 'You create a circle of spectral blades. Each creature in range must succeed on DEX save or take force damage.', range: '5 feet', school: 'Conjuration' },
+    // Level 1 Spells
+    'magic missile': { level: 1, damage: '3d4+3', damageType: 'force', description: 'You create three glowing darts of magical force. Each dart automatically hits and deals 1d4+1 force damage.', range: '120 feet', school: 'Evocation' },
+    'burning hands': { level: 1, damage: '3d6', damageType: 'fire', description: 'A thin sheet of flames shoots from your fingertips. Each creature in a 15-foot cone must make a DEX save or take fire damage.', range: 'Self (15-foot cone)', school: 'Evocation' },
+    'thunderwave': { level: 1, damage: '2d8', damageType: 'thunder', description: 'A wave of thunderous force sweeps from you. Each creature in a 15-foot cube must make a CON save or take thunder damage and be pushed 10 feet.', range: 'Self (15-foot cube)', school: 'Evocation' },
+    'cure wounds': { level: 1, damage: '1d8+mod', damageType: 'healing', description: 'A creature you touch regains hit points equal to 1d8 + your spellcasting modifier.', range: 'Touch', school: 'Evocation' },
+    'healing word': { level: 1, damage: '1d4+mod', damageType: 'healing', description: 'A creature of your choice that you can see regains hit points equal to 1d4 + your spellcasting modifier.', range: '60 feet', school: 'Evocation', castingTime: '1 bonus action' },
+    'guiding bolt': { level: 1, damage: '4d6', damageType: 'radiant', description: 'A flash of light streaks toward a creature. On hit, it takes radiant damage and the next attack against it has advantage.', range: '120 feet', school: 'Evocation' },
+    'inflict wounds': { level: 1, damage: '3d10', damageType: 'necrotic', description: 'Make a melee spell attack. On hit, the target takes 3d10 necrotic damage.', range: 'Touch', school: 'Necromancy' },
+    'shield': { level: 1, description: 'An invisible barrier of magical force protects you. Until the start of your next turn, you have a +5 bonus to AC.', range: 'Self', school: 'Abjuration', castingTime: '1 reaction' },
+    'mage armor': { level: 1, description: 'You touch a willing creature. Its base AC becomes 13 + its DEX modifier for 8 hours.', range: 'Touch', school: 'Abjuration' },
+    'sleep': { level: 1, description: 'Roll 5d8; creatures in a 20-foot radius are affected in order of current HP, falling unconscious.', range: '90 feet', school: 'Enchantment' },
+    'charm person': { level: 1, description: 'You attempt to charm a humanoid. It must make a WIS save or be charmed by you for 1 hour.', range: '30 feet', school: 'Enchantment' },
+    'detect magic': { level: 1, description: 'You sense the presence of magic within 30 feet. You can see a faint aura around any visible creature or object that bears magic.', range: 'Self', school: 'Divination', concentration: true },
+    'identify': { level: 1, description: 'You learn the properties of a magic item or the spells affecting a creature or object.', range: 'Touch', school: 'Divination' },
+    'bless': { level: 1, description: 'You bless up to three creatures. They can add 1d4 to attack rolls and saving throws for 1 minute.', range: '30 feet', school: 'Enchantment', concentration: true },
+    'bane': { level: 1, description: 'Up to three creatures must make CHA saves. On a failure, they subtract 1d4 from attack rolls and saves.', range: '30 feet', school: 'Enchantment', concentration: true },
+    'faerie fire': { level: 1, description: 'Objects and creatures in a 20-foot cube are outlined in light. Attacks against affected creatures have advantage.', range: '60 feet', school: 'Evocation', concentration: true },
+    'entangle': { level: 1, description: 'Grasping weeds and vines sprout in a 20-foot square. Creatures must make STR save or be restrained.', range: '90 feet', school: 'Conjuration', concentration: true },
+    'fog cloud': { level: 1, description: 'You create a 20-foot-radius sphere of fog. The area is heavily obscured.', range: '120 feet', school: 'Conjuration', concentration: true },
+    'chromatic orb': { level: 1, damage: '3d8', damageType: 'varies', description: 'You hurl a 4-inch sphere of energy at a creature. Choose acid, cold, fire, lightning, poison, or thunder damage.', range: '90 feet', school: 'Evocation' },
+    'witch bolt': { level: 1, damage: '1d12', damageType: 'lightning', description: 'A beam of crackling energy lances toward a creature. On hit, deals lightning damage and you can use your action each turn to deal 1d12 automatically.', range: '30 feet', school: 'Evocation', concentration: true },
+    'hellish rebuke': { level: 1, damage: '2d10', damageType: 'fire', description: 'You point your finger at a creature that damaged you. It must make a DEX save or take fire damage.', range: '60 feet', school: 'Evocation', castingTime: '1 reaction' },
+    'hex': { level: 1, damage: '1d6', damageType: 'necrotic', description: 'You curse a creature. Your attacks deal extra necrotic damage to it, and it has disadvantage on one ability check of your choice.', range: '90 feet', school: 'Enchantment', concentration: true },
+    'hunter\'s mark': { level: 1, damage: '1d6', damageType: 'varies', description: 'You mark a creature as your quarry. You deal extra damage to it and have advantage on Perception/Survival checks to find it.', range: '90 feet', school: 'Divination', concentration: true },
+    'divine favor': { level: 1, damage: '1d4', damageType: 'radiant', description: 'Your weapon attacks deal an extra 1d4 radiant damage on a hit.', range: 'Self', school: 'Evocation', concentration: true },
+    'command': { level: 1, description: 'You speak a one-word command to a creature. It must succeed on a WIS save or follow the command on its next turn.', range: '60 feet', school: 'Enchantment' },
+    'sanctuary': { level: 1, description: 'You ward a creature. Any creature that targets the warded creature with an attack must make a WIS save first.', range: '30 feet', school: 'Abjuration' },
+    'shield of faith': { level: 1, description: 'A shimmering field appears around a creature. Its AC increases by 2 for up to 10 minutes.', range: '60 feet', school: 'Abjuration', concentration: true },
+    'compelled duel': { level: 1, description: 'You attempt to compel a creature into a duel. It must make a WIS save or be drawn to you and have disadvantage on attacks against others.', range: '30 feet', school: 'Enchantment', concentration: true },
+    'wrathful smite': { level: 1, damage: '1d6', damageType: 'psychic', description: 'Your next hit deals extra psychic damage and the target must make a WIS save or be frightened.', range: 'Self', school: 'Evocation', concentration: true },
+    'thunderous smite': { level: 1, damage: '2d6', damageType: 'thunder', description: 'Your next hit deals extra thunder damage and may push the target 10 feet and knock it prone.', range: 'Self', school: 'Evocation', concentration: true },
+    'searing smite': { level: 1, damage: '1d6', damageType: 'fire', description: 'Your next hit deals extra fire damage and ignites the target, dealing 1d6 fire damage at the start of each of its turns.', range: 'Self', school: 'Evocation', concentration: true },
+    'dissonant whispers': { level: 1, damage: '3d6', damageType: 'psychic', description: 'You whisper a discordant melody. Target must make a WIS save or take psychic damage and flee.', range: '60 feet', school: 'Enchantment' },
+    'heroism': { level: 1, description: 'A willing creature gains temporary HP equal to your spellcasting modifier at the start of each turn and is immune to being frightened.', range: 'Touch', school: 'Enchantment', concentration: true },
+    'tasha\'s hideous laughter': { level: 1, description: 'A creature falls prone, becoming incapacitated and unable to stand up for the duration.', range: '30 feet', school: 'Enchantment', concentration: true },
+    'ice knife': { level: 1, damage: '1d10+2d6', damageType: 'cold/piercing', description: 'You create a shard of ice and fling it. On hit, the target takes piercing damage, then the shard explodes dealing cold damage in a 5-foot radius.', range: '60 feet', school: 'Conjuration' },
+    'absorb elements': { level: 1, description: 'Capture incoming energy to reduce damage and boost your next melee attack.', range: 'Self', school: 'Abjuration', castingTime: '1 reaction' },
+    'feather fall': { level: 1, description: 'Choose up to five falling creatures. Their rate of descent slows to 60 feet per round, taking no falling damage.', range: '60 feet', school: 'Transmutation', castingTime: '1 reaction' },
+    'grease': { level: 1, description: 'Slick grease covers a 10-foot square. Creatures entering or starting their turn there must succeed on a DEX save or fall prone.', range: '60 feet', school: 'Conjuration' },
+    'longstrider': { level: 1, description: 'You touch a creature. Its speed increases by 10 feet for 1 hour.', range: 'Touch', school: 'Transmutation' },
+    'jump': { level: 1, description: 'You touch a creature. Its jump distance is tripled for 1 minute.', range: 'Touch', school: 'Transmutation' },
+    'expeditious retreat': { level: 1, description: 'You can take the Dash action as a bonus action on each of your turns.', range: 'Self', school: 'Transmutation', concentration: true },
+    'false life': { level: 1, description: 'You gain 1d4 + 4 temporary hit points for 1 hour.', range: 'Self', school: 'Necromancy' },
+    'ray of sickness': { level: 1, damage: '2d8', damageType: 'poison', description: 'A ray of sickening energy lashes out. On hit, the target takes poison damage and must make a CON save or be poisoned.', range: '60 feet', school: 'Necromancy' },
+    'cause fear': { level: 1, description: 'You awaken the sense of mortality in a creature. It must succeed on a WIS save or become frightened of you.', range: '60 feet', school: 'Necromancy', concentration: true },
+    'armor of agathys': { level: 1, description: 'You gain 5 temporary HP. While you have these HP, any creature that hits you with a melee attack takes 5 cold damage.', range: 'Self', school: 'Abjuration' },
+    'arms of hadar': { level: 1, damage: '2d6', damageType: 'necrotic', description: 'Tendrils of dark energy erupt from you. Each creature within 10 feet must make a STR save or take necrotic damage and be unable to take reactions.', range: 'Self (10-foot radius)', school: 'Conjuration' },
+    // Level 2 Spells
+    'scorching ray': { level: 2, damage: '2d6 per ray', damageType: 'fire', description: 'You create three rays of fire and hurl them at targets. Each ray deals 2d6 fire damage on a hit.', range: '120 feet', school: 'Evocation' },
+    'shatter': { level: 2, damage: '3d8', damageType: 'thunder', description: 'A loud noise painfully rings out. Each creature in a 10-foot radius must make a CON save or take thunder damage.', range: '60 feet', school: 'Evocation' },
+    'hold person': { level: 2, description: 'A humanoid must succeed on a WIS save or be paralyzed for the duration.', range: '60 feet', school: 'Enchantment', concentration: true },
+    'misty step': { level: 2, description: 'Briefly surrounded by silvery mist, you teleport up to 30 feet to an unoccupied space you can see.', range: 'Self', school: 'Conjuration', castingTime: '1 bonus action' },
+    'spiritual weapon': { level: 2, damage: '1d8+mod', damageType: 'force', description: 'You create a floating, spectral weapon. You can make a melee spell attack with it as a bonus action on subsequent turns.', range: '60 feet', school: 'Evocation', castingTime: '1 bonus action' },
+    'lesser restoration': { level: 2, description: 'You touch a creature and can end one disease or one condition afflicting it (blinded, deafened, paralyzed, or poisoned).', range: 'Touch', school: 'Abjuration' },
+    'prayer of healing': { level: 2, damage: '2d8+mod', damageType: 'healing', description: 'Up to six creatures regain hit points equal to 2d8 + your spellcasting modifier.', range: '30 feet', school: 'Evocation' },
+    'aid': { level: 2, description: 'Choose up to three creatures. Each target\'s hit point maximum and current HP increase by 5 for 8 hours.', range: '30 feet', school: 'Abjuration' },
+    'invisibility': { level: 2, description: 'A creature you touch becomes invisible until the spell ends. The spell ends if the target attacks or casts a spell.', range: 'Touch', school: 'Illusion', concentration: true },
+    'mirror image': { level: 2, description: 'Three illusory duplicates of yourself appear. Each duplicate has AC 10 + your DEX modifier.', range: 'Self', school: 'Illusion' },
+    'blur': { level: 2, description: 'Your body becomes blurred. Attack rolls against you have disadvantage.', range: 'Self', school: 'Illusion', concentration: true },
+    'suggestion': { level: 2, description: 'You suggest a course of activity to a creature. It must make a WIS save or pursue that course of action.', range: '30 feet', school: 'Enchantment', concentration: true },
+    'web': { level: 2, description: 'You conjure a mass of sticky webs in a 20-foot cube. Creatures must make a DEX save or be restrained.', range: '60 feet', school: 'Conjuration', concentration: true },
+    'darkness': { level: 2, description: 'Magical darkness spreads from a point within range, filling a 15-foot-radius sphere.', range: '60 feet', school: 'Evocation', concentration: true },
+    'flame blade': { level: 2, damage: '3d6', damageType: 'fire', description: 'You evoke a fiery blade in your hand. You can use your action to make a melee spell attack dealing fire damage.', range: 'Self', school: 'Evocation', concentration: true },
+    'moonbeam': { level: 2, damage: '2d10', damageType: 'radiant', description: 'A beam of pale light shines in a 5-foot-radius, 40-foot-high cylinder. Creatures in it must make a CON save or take radiant damage.', range: '120 feet', school: 'Evocation', concentration: true },
+    'spike growth': { level: 2, damage: '2d4 per 5 feet', damageType: 'piercing', description: 'The ground in a 20-foot radius becomes covered in hard spikes. A creature takes piercing damage for every 5 feet it travels through the area.', range: '150 feet', school: 'Transmutation', concentration: true },
+    'heat metal': { level: 2, damage: '2d8', damageType: 'fire', description: 'Choose a metal object. Any creature in contact with it takes fire damage and must make a CON save or drop it.', range: '60 feet', school: 'Transmutation', concentration: true },
+    'branding smite': { level: 2, damage: '2d6', damageType: 'radiant', description: 'Your next hit deals extra radiant damage and the target becomes visible if invisible and sheds dim light.', range: 'Self', school: 'Evocation', concentration: true },
+    'magic weapon': { level: 2, description: 'A nonmagical weapon you touch becomes a magic weapon with a +1 bonus to attack and damage rolls.', range: 'Touch', school: 'Transmutation', concentration: true },
+    'crown of madness': { level: 2, description: 'One humanoid must succeed on a WIS save or be charmed. While charmed, it must use its action to make a melee attack against a creature you choose.', range: '120 feet', school: 'Enchantment', concentration: true },
+    'phantasmal force': { level: 2, damage: '1d6', damageType: 'psychic', description: 'You craft an illusion in the mind of a creature. The target perceives the illusion as real and takes psychic damage from it.', range: '60 feet', school: 'Illusion', concentration: true },
+    'silence': { level: 2, description: 'For the duration, no sound can be created within or pass through a 20-foot-radius sphere.', range: '120 feet', school: 'Illusion', concentration: true },
+    'blindness/deafness': { level: 2, description: 'You can blind or deafen a foe. The target must make a CON save or be blinded or deafened for 1 minute.', range: '30 feet', school: 'Necromancy' },
+    'ray of enfeeblement': { level: 2, description: 'A black beam saps the target\'s strength. On hit, the target deals only half damage with weapon attacks that use Strength.', range: '60 feet', school: 'Necromancy', concentration: true },
+    'enlarge/reduce': { level: 2, description: 'You cause a creature or object to grow larger or smaller. Enlarged creatures have advantage on STR checks and deal +1d4 weapon damage.', range: '30 feet', school: 'Transmutation', concentration: true },
+    'levitate': { level: 2, description: 'One creature or object rises vertically up to 20 feet and remains suspended there.', range: '60 feet', school: 'Transmutation', concentration: true },
+    'spider climb': { level: 2, description: 'The creature gains the ability to climb difficult surfaces, including upside down on ceilings, without needing to make an ability check.', range: 'Touch', school: 'Transmutation', concentration: true },
+    'alter self': { level: 2, description: 'You assume a different form, gaining aquatic adaptation, natural weapons, or a different appearance.', range: 'Self', school: 'Transmutation', concentration: true },
+    'see invisibility': { level: 2, description: 'For the duration, you see invisible creatures and objects as if they were visible.', range: 'Self', school: 'Divination' },
+    'detect thoughts': { level: 2, description: 'For the duration, you can read the surface thoughts of certain creatures.', range: 'Self', school: 'Divination', concentration: true },
+    'locate object': { level: 2, description: 'You sense the direction to an object, as long as it is within 1,000 feet of you.', range: 'Self', school: 'Divination', concentration: true },
+    'find traps': { level: 2, description: 'You sense the presence of any trap within range that is within line of sight.', range: '120 feet', school: 'Divination' },
+    'zone of truth': { level: 2, description: 'You create a zone where creatures can\'t deliberately speak a lie.', range: '60 feet', school: 'Enchantment' },
+    'calm emotions': { level: 2, description: 'You attempt to suppress strong emotions in creatures. Each humanoid must make a CHA save or be calmed.', range: '60 feet', school: 'Enchantment', concentration: true },
+    'warding bond': { level: 2, description: 'You touch a creature and create a ward. The target gains +1 to AC and saves, and resistance to all damage. You take the same damage it takes.', range: 'Touch', school: 'Abjuration' },
+    'pass without trace': { level: 2, description: 'You and creatures you choose gain +10 to Stealth checks and can\'t be tracked except by magical means.', range: 'Self', school: 'Abjuration', concentration: true },
+    'protection from poison': { level: 2, description: 'You touch a creature and neutralize one poison affecting it. For the duration, the target has advantage on saves against being poisoned.', range: 'Touch', school: 'Abjuration' },
+    'flaming sphere': { level: 2, damage: '2d6', damageType: 'fire', description: 'A 5-foot-diameter sphere of fire appears. Creatures that end their turn within 5 feet must make a DEX save or take fire damage.', range: '60 feet', school: 'Conjuration', concentration: true },
+    'cloud of daggers': { level: 2, damage: '4d4', damageType: 'slashing', description: 'You create a cube of spinning daggers. A creature takes slashing damage when it enters or starts its turn in the area.', range: '60 feet', school: 'Conjuration', concentration: true },
+    'melf\'s acid arrow': { level: 2, damage: '4d4 + 2d4', damageType: 'acid', description: 'A shimmering green arrow streaks toward a target. On a hit, the target takes acid damage immediately and at the end of its next turn.', range: '90 feet', school: 'Evocation' },
+    'aganazzar\'s scorcher': { level: 2, damage: '3d8', damageType: 'fire', description: 'A line of roaring flame 30 feet long and 5 feet wide emanates from you. Each creature in the line must make a DEX save or take fire damage.', range: 'Self (30-foot line)', school: 'Evocation' },
+    'dragon\'s breath': { level: 2, damage: '3d6', damageType: 'varies', description: 'You give a willing creature the ability to exhale energy in a 15-foot cone, dealing damage of a type you choose.', range: 'Touch', school: 'Transmutation', concentration: true },
+    'shadow blade': { level: 2, damage: '2d8', damageType: 'psychic', description: 'You weave shadows into a blade of solidified gloom. It is a simple melee weapon with which you are proficient.', range: 'Self', school: 'Illusion', concentration: true },
+    // Level 3 Spells
+    'fireball': { level: 3, damage: '8d6', damageType: 'fire', description: 'A bright streak flashes to a point and erupts into flame. Each creature in a 20-foot-radius must make a DEX save or take fire damage.', range: '150 feet', school: 'Evocation' },
+    'lightning bolt': { level: 3, damage: '8d6', damageType: 'lightning', description: 'A stroke of lightning in a 100-foot line. Each creature in the line must make a DEX save or take lightning damage.', range: 'Self (100-foot line)', school: 'Evocation' },
+    'counterspell': { level: 3, description: 'You attempt to interrupt a creature casting a spell. If it\'s casting a spell of 3rd level or lower, the spell fails.', range: '60 feet', school: 'Abjuration', castingTime: '1 reaction' },
+    'dispel magic': { level: 3, description: 'Choose one creature, object, or magical effect. Any spell of 3rd level or lower on the target ends.', range: '120 feet', school: 'Abjuration' },
+    'haste': { level: 3, description: 'A willing creature gains +2 to AC, advantage on DEX saves, doubled speed, and an additional action on each turn.', range: '30 feet', school: 'Transmutation', concentration: true },
+    'slow': { level: 3, description: 'Up to six creatures must make WIS saves. On failure, their speed is halved and they can\'t use reactions.', range: '120 feet', school: 'Transmutation', concentration: true },
+    'fly': { level: 3, description: 'You touch a willing creature. It gains a flying speed of 60 feet for the duration.', range: 'Touch', school: 'Transmutation', concentration: true },
+    'revivify': { level: 3, description: 'You touch a creature that has died within the last minute. It returns to life with 1 hit point.', range: 'Touch', school: 'Necromancy' },
+    'spirit guardians': { level: 3, damage: '3d8', damageType: 'radiant/necrotic', description: 'Spirits guard you in a 15-foot radius. Creatures entering or starting their turn there take radiant or necrotic damage.', range: 'Self (15-foot radius)', school: 'Conjuration', concentration: true },
+    'mass healing word': { level: 3, damage: '1d4+mod', damageType: 'healing', description: 'Up to six creatures regain hit points equal to 1d4 + your spellcasting modifier.', range: '60 feet', school: 'Evocation', castingTime: '1 bonus action' },
+    'remove curse': { level: 3, description: 'At your touch, all curses affecting one creature or object end.', range: 'Touch', school: 'Abjuration' },
+    'tongues': { level: 3, description: 'A creature you touch gains the ability to understand any spoken language and be understood by any creature that knows a language.', range: 'Touch', school: 'Divination' },
+    'fear': { level: 3, description: 'Each creature in a 30-foot cone must succeed on a WIS save or become frightened.', range: 'Self (30-foot cone)', school: 'Illusion', concentration: true },
+    'hypnotic pattern': { level: 3, description: 'You create a twisting pattern. Each creature in a 30-foot cube must make a WIS save or become charmed and incapacitated.', range: '120 feet', school: 'Illusion', concentration: true },
+    'major image': { level: 3, description: 'You create an image of an object, creature, or visible phenomenon. It seems completely real.', range: '120 feet', school: 'Illusion', concentration: true },
+    'call lightning': { level: 3, damage: '3d10', damageType: 'lightning', description: 'A storm cloud appears and you can call down lightning bolts. Each creature in a 5-foot radius must make a DEX save.', range: '120 feet', school: 'Conjuration', concentration: true },
+    'sleet storm': { level: 3, description: 'Freezing rain and sleet fall in a 40-foot-tall, 20-foot-radius cylinder. The area is heavily obscured and difficult terrain.', range: '150 feet', school: 'Conjuration', concentration: true },
+    'plant growth': { level: 3, description: 'All normal plants in a 100-foot radius become thick and overgrown, making the area difficult terrain.', range: '150 feet', school: 'Transmutation' },
+    'conjure animals': { level: 3, description: 'You summon fey spirits that take the form of beasts to fight for you.', range: '60 feet', school: 'Conjuration', concentration: true },
+    'vampiric touch': { level: 3, damage: '3d6', damageType: 'necrotic', description: 'Your touch drains life force. On hit, the target takes necrotic damage and you regain HP equal to half the damage dealt.', range: 'Self', school: 'Necromancy', concentration: true },
+    'animate dead': { level: 3, description: 'You create an undead servant. Choose a pile of bones or a corpse; it becomes a skeleton or zombie under your control.', range: '10 feet', school: 'Necromancy' },
+    'bestow curse': { level: 3, description: 'You touch a creature and it must succeed on a WIS save or become cursed.', range: 'Touch', school: 'Necromancy', concentration: true },
+    'speak with dead': { level: 3, description: 'You grant a corpse the ability to answer up to five questions you pose.', range: '10 feet', school: 'Necromancy' },
+    'protection from energy': { level: 3, description: 'A willing creature gains resistance to one damage type of your choice: acid, cold, fire, lightning, or thunder.', range: 'Touch', school: 'Abjuration', concentration: true },
+    'magic circle': { level: 3, description: 'You create a cylinder that prevents certain creature types from entering, exiting, or affecting creatures within.', range: '10 feet', school: 'Abjuration' },
+    'water breathing': { level: 3, description: 'Up to ten willing creatures can breathe underwater for 24 hours.', range: '30 feet', school: 'Transmutation' },
+    'water walk': { level: 3, description: 'Up to ten willing creatures gain the ability to walk on liquid surfaces.', range: '30 feet', school: 'Transmutation' },
+    'blinding smite': { level: 3, damage: '3d8', damageType: 'radiant', description: 'Your next hit deals extra radiant damage and the target must make a CON save or be blinded.', range: 'Self', school: 'Evocation', concentration: true },
+    'crusader\'s mantle': { level: 3, damage: '1d4', damageType: 'radiant', description: 'Allies within 30 feet of you deal an extra 1d4 radiant damage when they hit with a weapon attack.', range: 'Self (30-foot radius)', school: 'Evocation', concentration: true },
+    'aura of vitality': { level: 3, damage: '2d6', damageType: 'healing', description: 'Healing energy radiates from you. As a bonus action, you can restore 2d6 HP to one creature in the aura.', range: 'Self (30-foot radius)', school: 'Evocation', concentration: true },
+    'hunger of hadar': { level: 3, damage: '2d6', damageType: 'cold', description: 'You open a gateway to the void. The 20-foot-radius sphere is difficult terrain, heavily obscured, and damages creatures within.', range: '150 feet', school: 'Conjuration', concentration: true },
+    // Level 4+ Spells (common ones)
+    'dimension door': { level: 4, description: 'You teleport yourself to any spot within range. You can also bring one willing creature with you.', range: '500 feet', school: 'Conjuration' },
+    'greater invisibility': { level: 4, description: 'A creature becomes invisible for the duration. The invisibility doesn\'t end if the target attacks or casts a spell.', range: 'Touch', school: 'Illusion', concentration: true },
+    'banishment': { level: 4, description: 'You attempt to send one creature to another plane. It must succeed on a CHA save or be banished.', range: '60 feet', school: 'Abjuration', concentration: true },
+    'polymorph': { level: 4, description: 'You transform a creature into a different beast. The new form can have CR equal to or less than the target\'s level/CR.', range: '60 feet', school: 'Transmutation', concentration: true },
+    'ice storm': { level: 4, damage: '2d8 + 4d6', damageType: 'bludgeoning/cold', description: 'Hail stones pound a 20-foot-radius, 40-foot-high cylinder. Creatures must make a DEX save or take damage. The area becomes difficult terrain.', range: '300 feet', school: 'Evocation' },
+    'wall of fire': { level: 4, damage: '5d8', damageType: 'fire', description: 'You create a wall of fire on a solid surface. When a creature enters the wall or ends its turn there, it takes fire damage.', range: '120 feet', school: 'Evocation', concentration: true },
+    'blight': { level: 4, damage: '8d8', damageType: 'necrotic', description: 'Necromantic energy washes over a creature. It must make a CON save or take necrotic damage.', range: '30 feet', school: 'Necromancy' },
+    'death ward': { level: 4, description: 'You touch a creature. The first time the target would drop to 0 HP, it drops to 1 HP instead.', range: 'Touch', school: 'Abjuration' },
+    'freedom of movement': { level: 4, description: 'A creature\'s movement is unaffected by difficult terrain, and spells/effects can\'t reduce its speed or cause paralysis/restraint.', range: 'Touch', school: 'Abjuration' },
+    'stoneskin': { level: 4, description: 'A creature gains resistance to nonmagical bludgeoning, piercing, and slashing damage.', range: 'Touch', school: 'Abjuration', concentration: true },
+    'fire shield': { level: 4, damage: '2d8', damageType: 'fire/cold', description: 'Flames or cold wreathe your body. You gain resistance to fire or cold and creatures hitting you in melee take damage.', range: 'Self', school: 'Evocation' },
+    'guardian of faith': { level: 4, damage: '20', damageType: 'radiant', description: 'A Large spectral guardian appears. Hostile creatures that move within 10 feet of it must make a DEX save or take radiant damage.', range: '30 feet', school: 'Conjuration' },
+    'staggering smite': { level: 4, damage: '4d6', damageType: 'psychic', description: 'Your next hit deals extra psychic damage and the target must make a WIS save or be stunned.', range: 'Self', school: 'Evocation', concentration: true },
+    'phantasmal killer': { level: 4, damage: '4d10', damageType: 'psychic', description: 'You tap into a creature\'s nightmares. It must make a WIS save or become frightened and take psychic damage each turn.', range: '120 feet', school: 'Illusion', concentration: true },
+    'confusion': { level: 4, description: 'Creatures in a 10-foot-radius sphere must make WIS saves or be unable to take reactions and behave randomly.', range: '90 feet', school: 'Enchantment', concentration: true },
+    'dominate beast': { level: 4, description: 'You attempt to charm a beast. It must succeed on a WIS save or be charmed and obey your commands.', range: '60 feet', school: 'Enchantment', concentration: true },
+    // Level 5 Spells
+    'cone of cold': { level: 5, damage: '8d8', damageType: 'cold', description: 'A blast of cold air erupts in a 60-foot cone. Each creature must make a CON save or take cold damage.', range: 'Self (60-foot cone)', school: 'Evocation' },
+    'hold monster': { level: 5, description: 'A creature must succeed on a WIS save or be paralyzed for the duration.', range: '90 feet', school: 'Enchantment', concentration: true },
+    'mass cure wounds': { level: 5, damage: '3d8+mod', damageType: 'healing', description: 'Up to six creatures regain hit points equal to 3d8 + your spellcasting modifier.', range: '60 feet', school: 'Evocation' },
+    'raise dead': { level: 5, description: 'You return a dead creature to life, provided it has been dead no longer than 10 days.', range: 'Touch', school: 'Necromancy' },
+    'greater restoration': { level: 5, description: 'You imbue a creature with positive energy to undo a debilitating effect (charmed, petrified, one curse, ability score reduction, or HP max reduction).', range: 'Touch', school: 'Abjuration' },
+    'flame strike': { level: 5, damage: '4d6+4d6', damageType: 'fire/radiant', description: 'A vertical column of divine fire roars down. Creatures in a 10-foot radius, 40-foot high cylinder must make a DEX save.', range: '60 feet', school: 'Evocation' },
+    'destructive wave': { level: 5, damage: '5d6+5d6', damageType: 'thunder/radiant', description: 'You strike the ground, creating a burst of divine energy. Each creature within 30 feet must make a CON save.', range: 'Self (30-foot radius)', school: 'Evocation' },
+    'banishing smite': { level: 5, damage: '5d10', damageType: 'force', description: 'Your next hit deals extra force damage and if the target has 50 HP or fewer after, it\'s banished.', range: 'Self', school: 'Abjuration', concentration: true },
+    'telekinesis': { level: 5, description: 'You gain the ability to move or manipulate creatures or objects by thought.', range: '60 feet', school: 'Transmutation', concentration: true },
+    'cloudkill': { level: 5, damage: '5d8', damageType: 'poison', description: 'You create a 20-foot-radius sphere of poisonous fog. Creatures in it must make a CON save or take poison damage.', range: '120 feet', school: 'Conjuration', concentration: true },
+    'dominate person': { level: 5, description: 'You attempt to charm a humanoid. It must succeed on a WIS save or be charmed and obey your telepathic commands.', range: '60 feet', school: 'Enchantment', concentration: true },
+    'synaptic static': { level: 5, damage: '8d6', damageType: 'psychic', description: 'You cause psychic energy to explode in a 20-foot-radius sphere. Creatures must make an INT save or take damage and subtract 1d6 from attack rolls/checks/saves.', range: '120 feet', school: 'Enchantment' },
+    // Level 6+ Spells
+    'chain lightning': { level: 6, damage: '10d8', damageType: 'lightning', description: 'You create a bolt of lightning that arcs to up to three other targets. Each must make a DEX save or take lightning damage.', range: '150 feet', school: 'Evocation' },
+    'disintegrate': { level: 6, damage: '10d6+40', damageType: 'force', description: 'A thin green ray springs from your finger. On hit, the target takes massive force damage. If reduced to 0 HP, it\'s disintegrated.', range: '60 feet', school: 'Transmutation' },
+    'heal': { level: 6, damage: '70', damageType: 'healing', description: 'A creature regains 70 hit points and is cured of blindness, deafness, and any diseases affecting it.', range: '60 feet', school: 'Evocation' },
+    'blade barrier': { level: 6, damage: '6d10', damageType: 'slashing', description: 'You create a wall of whirling blades. A creature takes slashing damage when it enters or starts its turn in the wall.', range: '90 feet', school: 'Evocation', concentration: true },
+    'circle of death': { level: 6, damage: '8d6', damageType: 'necrotic', description: 'A sphere of negative energy expands to a 60-foot radius. Each creature must make a CON save or take necrotic damage.', range: '150 feet', school: 'Necromancy' },
+    'true seeing': { level: 6, description: 'A creature gains truesight to 120 feet, seeing through illusions, invisibility, and into the Ethereal Plane.', range: 'Touch', school: 'Divination' },
+    'sunbeam': { level: 6, damage: '6d8', damageType: 'radiant', description: 'A beam of brilliant light flashes out from your hand. Creatures in the line must make a CON save or take radiant damage and be blinded.', range: 'Self (60-foot line)', school: 'Evocation', concentration: true },
+    'harm': { level: 6, damage: '14d6', damageType: 'necrotic', description: 'You unleash a virulent disease on a creature. It must make a CON save; on failure, it takes massive necrotic damage.', range: '60 feet', school: 'Necromancy' },
+    'finger of death': { level: 7, damage: '7d8+30', damageType: 'necrotic', description: 'You send negative energy coursing through a creature. It must make a CON save or take massive necrotic damage.', range: '60 feet', school: 'Necromancy' },
+    'fire storm': { level: 7, damage: '7d10', damageType: 'fire', description: 'A storm made up of sheets of roaring flame appears. Each creature in the area must make a DEX save or take fire damage.', range: '150 feet', school: 'Evocation' },
+    'regenerate': { level: 7, description: 'You touch a creature and stimulate its healing. The target regains 4d8+15 HP and continues to regain 1 HP every round.', range: 'Touch', school: 'Transmutation' },
+    'resurrection': { level: 7, description: 'You touch a dead creature that has been dead for no more than a century. It returns to life with all its hit points.', range: 'Touch', school: 'Necromancy' },
+    'divine word': { level: 7, description: 'You utter a divine word with overwhelming power. Creatures are affected based on their current HP.', range: '30 feet', school: 'Evocation' },
+    'forcecage': { level: 7, description: 'An immobile, invisible, cube-shaped prison of magical force springs into existence around an area.', range: '100 feet', school: 'Evocation' },
+    'prismatic spray': { level: 7, damage: '10d6', damageType: 'varies', description: 'Eight multicolored rays of light flash from your hand. Each ray has a different power and purpose.', range: 'Self (60-foot cone)', school: 'Evocation' },
+    'power word stun': { level: 8, description: 'You speak a word of power that can stun a creature. If it has 150 HP or fewer, it is stunned.', range: '60 feet', school: 'Enchantment' },
+    'sunburst': { level: 8, damage: '12d6', damageType: 'radiant', description: 'Brilliant sunlight flashes in a 60-foot radius. Creatures must make CON saves or take radiant damage and be blinded.', range: '150 feet', school: 'Evocation' },
+    'holy aura': { level: 8, description: 'Divine light washes out from you. Creatures of your choice have advantage on all saving throws, and other creatures have disadvantage on attack rolls against them.', range: 'Self', school: 'Abjuration', concentration: true },
+    'earthquake': { level: 8, description: 'You create a seismic disturbance. Creatures must make DEX saves or fall prone, and structures may take damage or collapse.', range: '500 feet', school: 'Evocation', concentration: true },
+    'meteor swarm': { level: 9, damage: '40d6', damageType: 'fire/bludgeoning', description: 'Blazing orbs of fire plummet to four points you choose. Each creature in a 40-foot-radius must make a DEX save or take massive damage.', range: '1 mile', school: 'Evocation' },
+    'power word kill': { level: 9, description: 'You utter a word of power that can compel a creature to die. If it has 100 HP or fewer, it dies.', range: '60 feet', school: 'Enchantment' },
+    'wish': { level: 9, description: 'Wish is the mightiest spell a mortal creature can cast. You can duplicate any spell of 8th level or lower, or achieve a variety of powerful effects.', range: 'Self', school: 'Conjuration' },
+    'true resurrection': { level: 9, description: 'You touch a creature dead for no longer than 200 years. The creature is restored to life with all its hit points.', range: 'Touch', school: 'Necromancy' },
+    'mass heal': { level: 9, damage: '700', damageType: 'healing', description: 'A flood of healing energy flows from you. You restore up to 700 hit points, divided as you choose among any number of creatures.', range: '60 feet', school: 'Evocation' },
   };
   
-  const enrichSpellData = (spell: any): any => {
+  const enrichSpellData = (spell: any, defaultLevel: number = 0): any => {
     if (typeof spell === 'string') {
       const spellLower = spell.toLowerCase();
       const data = SPELL_DATA[spellLower];
       return {
         id: spell,
         name: spell,
-        level: 0,
-        description: data?.description || 'Cantrip spell',
+        level: data?.level ?? defaultLevel,
+        description: data?.description || (defaultLevel === 0 ? 'Cantrip spell' : 'A magical spell.'),
         damage: data?.damage,
         damageType: data?.damageType,
         range: data?.range,
         school: data?.school,
-        castingTime: '1 action'
+        castingTime: data?.castingTime || '1 action',
+        concentration: data?.concentration
       };
     }
     // If it's already an object but missing data, try to enrich it
@@ -1234,21 +1414,22 @@ function ExplorationSpellPanel({
     if (data && (!spell.description || spell.description === 'Cantrip' || spell.description === 'Spell')) {
       return {
         ...spell,
+        level: spell.level ?? data.level ?? defaultLevel,
         description: data.description,
         damage: spell.damage || data.damage,
         damageType: spell.damageType || data.damageType,
         range: spell.range || data.range,
-        school: spell.school || data.school
+        school: spell.school || data.school,
+        castingTime: spell.castingTime || data.castingTime || '1 action',
+        concentration: spell.concentration ?? data.concentration
       };
     }
     return spell;
   };
   
-  const cantripsKnown = rawCantrips.map(enrichSpellData);
+  const cantripsKnown = rawCantrips.map((s: any) => enrichSpellData(s, 0));
   
-  const knownSpells = rawKnownSpells.map((s: any) =>
-    typeof s === 'string' ? { id: s, name: s, level: 1, description: 'Spell', castingTime: '1 action' } : s
-  );
+  const knownSpells = rawKnownSpells.map((s: any) => enrichSpellData(s, 1));
   
   const spellSlots: Record<string, { current: number; max: number }> = {};
   if (Object.keys(spellSlotsMax).length === 0 && isCaster) {
@@ -3215,8 +3396,9 @@ function CombatActionBar({
     });
   }
   
-  // Common cantrip/spell data for tooltips when stored as strings
-  const SPELL_DATA: Record<string, { damage?: string; damageType?: string; description: string; range?: string; school?: string }> = {
+  // Common cantrip/spell data for tooltips when stored as strings - comprehensive spell database
+  const SPELL_DATA: Record<string, { level?: number; damage?: string; damageType?: string; description: string; range?: string; school?: string; castingTime?: string; concentration?: boolean }> = {
+    // Cantrips
     'fire bolt': { damage: '1d10', damageType: 'fire', description: 'Hurl a mote of fire at a creature. On hit, target takes fire damage.', range: '120 feet', school: 'Evocation' },
     'ray of frost': { damage: '1d8', damageType: 'cold', description: 'A frigid beam strikes a creature. On hit, it takes cold damage and speed is reduced by 10 feet.', range: '60 feet', school: 'Evocation' },
     'eldritch blast': { damage: '1d10', damageType: 'force', description: 'A beam of crackling energy streaks toward a creature. On hit, target takes force damage.', range: '120 feet', school: 'Evocation' },
@@ -3253,22 +3435,179 @@ function CombatActionBar({
     'booming blade': { damage: '1d8', damageType: 'thunder', description: 'Make a melee attack. If target moves before your next turn, it takes thunder damage.', range: '5 feet', school: 'Evocation' },
     'green-flame blade': { damage: '1d8', damageType: 'fire', description: 'Make a melee attack. Green fire leaps to a creature within 5 feet of original target.', range: '5 feet', school: 'Evocation' },
     'sword burst': { damage: '1d6', damageType: 'force', description: 'You create a circle of spectral blades. Each creature in range must succeed on DEX save or take force damage.', range: '5 feet', school: 'Conjuration' },
+    // Level 1 Spells
+    'magic missile': { level: 1, damage: '3d4+3', damageType: 'force', description: 'You create three glowing darts of magical force. Each dart automatically hits and deals 1d4+1 force damage.', range: '120 feet', school: 'Evocation' },
+    'burning hands': { level: 1, damage: '3d6', damageType: 'fire', description: 'A thin sheet of flames shoots from your fingertips. Each creature in a 15-foot cone must make a DEX save or take fire damage.', range: 'Self (15-foot cone)', school: 'Evocation' },
+    'thunderwave': { level: 1, damage: '2d8', damageType: 'thunder', description: 'A wave of thunderous force sweeps from you. Each creature in a 15-foot cube must make a CON save or take thunder damage and be pushed 10 feet.', range: 'Self (15-foot cube)', school: 'Evocation' },
+    'cure wounds': { level: 1, damage: '1d8+mod', damageType: 'healing', description: 'A creature you touch regains hit points equal to 1d8 + your spellcasting modifier.', range: 'Touch', school: 'Evocation' },
+    'healing word': { level: 1, damage: '1d4+mod', damageType: 'healing', description: 'A creature of your choice that you can see regains hit points equal to 1d4 + your spellcasting modifier.', range: '60 feet', school: 'Evocation', castingTime: '1 bonus action' },
+    'guiding bolt': { level: 1, damage: '4d6', damageType: 'radiant', description: 'A flash of light streaks toward a creature. On hit, it takes radiant damage and the next attack against it has advantage.', range: '120 feet', school: 'Evocation' },
+    'inflict wounds': { level: 1, damage: '3d10', damageType: 'necrotic', description: 'Make a melee spell attack. On hit, the target takes 3d10 necrotic damage.', range: 'Touch', school: 'Necromancy' },
+    'shield': { level: 1, description: 'An invisible barrier of magical force protects you. Until the start of your next turn, you have a +5 bonus to AC.', range: 'Self', school: 'Abjuration', castingTime: '1 reaction' },
+    'mage armor': { level: 1, description: 'You touch a willing creature. Its base AC becomes 13 + its DEX modifier for 8 hours.', range: 'Touch', school: 'Abjuration' },
+    'sleep': { level: 1, description: 'Roll 5d8; creatures in a 20-foot radius are affected in order of current HP, falling unconscious.', range: '90 feet', school: 'Enchantment' },
+    'charm person': { level: 1, description: 'You attempt to charm a humanoid. It must make a WIS save or be charmed by you for 1 hour.', range: '30 feet', school: 'Enchantment' },
+    'detect magic': { level: 1, description: 'You sense the presence of magic within 30 feet. You can see a faint aura around any visible creature or object that bears magic.', range: 'Self', school: 'Divination', concentration: true },
+    'identify': { level: 1, description: 'You learn the properties of a magic item or the spells affecting a creature or object.', range: 'Touch', school: 'Divination' },
+    'bless': { level: 1, description: 'You bless up to three creatures. They can add 1d4 to attack rolls and saving throws for 1 minute.', range: '30 feet', school: 'Enchantment', concentration: true },
+    'bane': { level: 1, description: 'Up to three creatures must make CHA saves. On a failure, they subtract 1d4 from attack rolls and saves.', range: '30 feet', school: 'Enchantment', concentration: true },
+    'faerie fire': { level: 1, description: 'Objects and creatures in a 20-foot cube are outlined in light. Attacks against affected creatures have advantage.', range: '60 feet', school: 'Evocation', concentration: true },
+    'entangle': { level: 1, description: 'Grasping weeds and vines sprout in a 20-foot square. Creatures must make STR save or be restrained.', range: '90 feet', school: 'Conjuration', concentration: true },
+    'fog cloud': { level: 1, description: 'You create a 20-foot-radius sphere of fog. The area is heavily obscured.', range: '120 feet', school: 'Conjuration', concentration: true },
+    'chromatic orb': { level: 1, damage: '3d8', damageType: 'varies', description: 'You hurl a 4-inch sphere of energy at a creature. Choose acid, cold, fire, lightning, poison, or thunder damage.', range: '90 feet', school: 'Evocation' },
+    'witch bolt': { level: 1, damage: '1d12', damageType: 'lightning', description: 'A beam of crackling energy lances toward a creature. On hit, deals lightning damage and you can use your action each turn to deal 1d12 automatically.', range: '30 feet', school: 'Evocation', concentration: true },
+    'hellish rebuke': { level: 1, damage: '2d10', damageType: 'fire', description: 'You point your finger at a creature that damaged you. It must make a DEX save or take fire damage.', range: '60 feet', school: 'Evocation', castingTime: '1 reaction' },
+    'hex': { level: 1, damage: '1d6', damageType: 'necrotic', description: 'You curse a creature. Your attacks deal extra necrotic damage to it, and it has disadvantage on one ability check of your choice.', range: '90 feet', school: 'Enchantment', concentration: true },
+    'hunter\'s mark': { level: 1, damage: '1d6', damageType: 'varies', description: 'You mark a creature as your quarry. You deal extra damage to it and have advantage on Perception/Survival checks to find it.', range: '90 feet', school: 'Divination', concentration: true },
+    'divine favor': { level: 1, damage: '1d4', damageType: 'radiant', description: 'Your weapon attacks deal an extra 1d4 radiant damage on a hit.', range: 'Self', school: 'Evocation', concentration: true },
+    'command': { level: 1, description: 'You speak a one-word command to a creature. It must succeed on a WIS save or follow the command on its next turn.', range: '60 feet', school: 'Enchantment' },
+    'sanctuary': { level: 1, description: 'You ward a creature. Any creature that targets the warded creature with an attack must make a WIS save first.', range: '30 feet', school: 'Abjuration' },
+    'shield of faith': { level: 1, description: 'A shimmering field appears around a creature. Its AC increases by 2 for up to 10 minutes.', range: '60 feet', school: 'Abjuration', concentration: true },
+    'compelled duel': { level: 1, description: 'You attempt to compel a creature into a duel. It must make a WIS save or be drawn to you and have disadvantage on attacks against others.', range: '30 feet', school: 'Enchantment', concentration: true },
+    'wrathful smite': { level: 1, damage: '1d6', damageType: 'psychic', description: 'Your next hit deals extra psychic damage and the target must make a WIS save or be frightened.', range: 'Self', school: 'Evocation', concentration: true },
+    'thunderous smite': { level: 1, damage: '2d6', damageType: 'thunder', description: 'Your next hit deals extra thunder damage and may push the target 10 feet and knock it prone.', range: 'Self', school: 'Evocation', concentration: true },
+    'searing smite': { level: 1, damage: '1d6', damageType: 'fire', description: 'Your next hit deals extra fire damage and ignites the target, dealing 1d6 fire damage at the start of each of its turns.', range: 'Self', school: 'Evocation', concentration: true },
+    'dissonant whispers': { level: 1, damage: '3d6', damageType: 'psychic', description: 'You whisper a discordant melody. Target must make a WIS save or take psychic damage and flee.', range: '60 feet', school: 'Enchantment' },
+    'heroism': { level: 1, description: 'A willing creature gains temporary HP equal to your spellcasting modifier at the start of each turn and is immune to being frightened.', range: 'Touch', school: 'Enchantment', concentration: true },
+    'tasha\'s hideous laughter': { level: 1, description: 'A creature falls prone, becoming incapacitated and unable to stand up for the duration.', range: '30 feet', school: 'Enchantment', concentration: true },
+    'ice knife': { level: 1, damage: '1d10+2d6', damageType: 'cold/piercing', description: 'You create a shard of ice and fling it. On hit, the target takes piercing damage, then the shard explodes dealing cold damage in a 5-foot radius.', range: '60 feet', school: 'Conjuration' },
+    'absorb elements': { level: 1, description: 'Capture incoming energy to reduce damage and boost your next melee attack.', range: 'Self', school: 'Abjuration', castingTime: '1 reaction' },
+    'feather fall': { level: 1, description: 'Choose up to five falling creatures. Their rate of descent slows to 60 feet per round, taking no falling damage.', range: '60 feet', school: 'Transmutation', castingTime: '1 reaction' },
+    'grease': { level: 1, description: 'Slick grease covers a 10-foot square. Creatures entering or starting their turn there must succeed on a DEX save or fall prone.', range: '60 feet', school: 'Conjuration' },
+    'false life': { level: 1, description: 'You gain 1d4 + 4 temporary hit points for 1 hour.', range: 'Self', school: 'Necromancy' },
+    'ray of sickness': { level: 1, damage: '2d8', damageType: 'poison', description: 'A ray of sickening energy lashes out. On hit, the target takes poison damage and must make a CON save or be poisoned.', range: '60 feet', school: 'Necromancy' },
+    'armor of agathys': { level: 1, description: 'You gain 5 temporary HP. While you have these HP, any creature that hits you with a melee attack takes 5 cold damage.', range: 'Self', school: 'Abjuration' },
+    'arms of hadar': { level: 1, damage: '2d6', damageType: 'necrotic', description: 'Tendrils of dark energy erupt from you. Each creature within 10 feet must make a STR save or take necrotic damage and be unable to take reactions.', range: 'Self (10-foot radius)', school: 'Conjuration' },
+    // Level 2 Spells
+    'scorching ray': { level: 2, damage: '2d6 per ray', damageType: 'fire', description: 'You create three rays of fire and hurl them at targets. Each ray deals 2d6 fire damage on a hit.', range: '120 feet', school: 'Evocation' },
+    'shatter': { level: 2, damage: '3d8', damageType: 'thunder', description: 'A loud noise painfully rings out. Each creature in a 10-foot radius must make a CON save or take thunder damage.', range: '60 feet', school: 'Evocation' },
+    'hold person': { level: 2, description: 'A humanoid must succeed on a WIS save or be paralyzed for the duration.', range: '60 feet', school: 'Enchantment', concentration: true },
+    'misty step': { level: 2, description: 'Briefly surrounded by silvery mist, you teleport up to 30 feet to an unoccupied space you can see.', range: 'Self', school: 'Conjuration', castingTime: '1 bonus action' },
+    'spiritual weapon': { level: 2, damage: '1d8+mod', damageType: 'force', description: 'You create a floating, spectral weapon. You can make a melee spell attack with it as a bonus action on subsequent turns.', range: '60 feet', school: 'Evocation', castingTime: '1 bonus action' },
+    'lesser restoration': { level: 2, description: 'You touch a creature and can end one disease or one condition afflicting it (blinded, deafened, paralyzed, or poisoned).', range: 'Touch', school: 'Abjuration' },
+    'prayer of healing': { level: 2, damage: '2d8+mod', damageType: 'healing', description: 'Up to six creatures regain hit points equal to 2d8 + your spellcasting modifier.', range: '30 feet', school: 'Evocation' },
+    'aid': { level: 2, description: 'Choose up to three creatures. Each target\'s hit point maximum and current HP increase by 5 for 8 hours.', range: '30 feet', school: 'Abjuration' },
+    'invisibility': { level: 2, description: 'A creature you touch becomes invisible until the spell ends. The spell ends if the target attacks or casts a spell.', range: 'Touch', school: 'Illusion', concentration: true },
+    'mirror image': { level: 2, description: 'Three illusory duplicates of yourself appear. Each duplicate has AC 10 + your DEX modifier.', range: 'Self', school: 'Illusion' },
+    'blur': { level: 2, description: 'Your body becomes blurred. Attack rolls against you have disadvantage.', range: 'Self', school: 'Illusion', concentration: true },
+    'suggestion': { level: 2, description: 'You suggest a course of activity to a creature. It must make a WIS save or pursue that course of action.', range: '30 feet', school: 'Enchantment', concentration: true },
+    'web': { level: 2, description: 'You conjure a mass of sticky webs in a 20-foot cube. Creatures must make a DEX save or be restrained.', range: '60 feet', school: 'Conjuration', concentration: true },
+    'darkness': { level: 2, description: 'Magical darkness spreads from a point within range, filling a 15-foot-radius sphere.', range: '60 feet', school: 'Evocation', concentration: true },
+    'flame blade': { level: 2, damage: '3d6', damageType: 'fire', description: 'You evoke a fiery blade in your hand. You can use your action to make a melee spell attack dealing fire damage.', range: 'Self', school: 'Evocation', concentration: true },
+    'moonbeam': { level: 2, damage: '2d10', damageType: 'radiant', description: 'A beam of pale light shines in a 5-foot-radius, 40-foot-high cylinder. Creatures in it must make a CON save or take radiant damage.', range: '120 feet', school: 'Evocation', concentration: true },
+    'spike growth': { level: 2, damage: '2d4 per 5 feet', damageType: 'piercing', description: 'The ground in a 20-foot radius becomes covered in hard spikes. A creature takes piercing damage for every 5 feet it travels through the area.', range: '150 feet', school: 'Transmutation', concentration: true },
+    'heat metal': { level: 2, damage: '2d8', damageType: 'fire', description: 'Choose a metal object. Any creature in contact with it takes fire damage and must make a CON save or drop it.', range: '60 feet', school: 'Transmutation', concentration: true },
+    'branding smite': { level: 2, damage: '2d6', damageType: 'radiant', description: 'Your next hit deals extra radiant damage and the target becomes visible if invisible and sheds dim light.', range: 'Self', school: 'Evocation', concentration: true },
+    'magic weapon': { level: 2, description: 'A nonmagical weapon you touch becomes a magic weapon with a +1 bonus to attack and damage rolls.', range: 'Touch', school: 'Transmutation', concentration: true },
+    'silence': { level: 2, description: 'For the duration, no sound can be created within or pass through a 20-foot-radius sphere.', range: '120 feet', school: 'Illusion', concentration: true },
+    'blindness/deafness': { level: 2, description: 'You can blind or deafen a foe. The target must make a CON save or be blinded or deafened for 1 minute.', range: '30 feet', school: 'Necromancy' },
+    'enlarge/reduce': { level: 2, description: 'You cause a creature or object to grow larger or smaller. Enlarged creatures have advantage on STR checks and deal +1d4 weapon damage.', range: '30 feet', school: 'Transmutation', concentration: true },
+    'levitate': { level: 2, description: 'One creature or object rises vertically up to 20 feet and remains suspended there.', range: '60 feet', school: 'Transmutation', concentration: true },
+    'spider climb': { level: 2, description: 'The creature gains the ability to climb difficult surfaces, including upside down on ceilings, without needing to make an ability check.', range: 'Touch', school: 'Transmutation', concentration: true },
+    'see invisibility': { level: 2, description: 'For the duration, you see invisible creatures and objects as if they were visible.', range: 'Self', school: 'Divination' },
+    'detect thoughts': { level: 2, description: 'For the duration, you can read the surface thoughts of certain creatures.', range: 'Self', school: 'Divination', concentration: true },
+    'zone of truth': { level: 2, description: 'You create a zone where creatures can\'t deliberately speak a lie.', range: '60 feet', school: 'Enchantment' },
+    'calm emotions': { level: 2, description: 'You attempt to suppress strong emotions in creatures. Each humanoid must make a CHA save or be calmed.', range: '60 feet', school: 'Enchantment', concentration: true },
+    'warding bond': { level: 2, description: 'You touch a creature and create a ward. The target gains +1 to AC and saves, and resistance to all damage. You take the same damage it takes.', range: 'Touch', school: 'Abjuration' },
+    'pass without trace': { level: 2, description: 'You and creatures you choose gain +10 to Stealth checks and can\'t be tracked except by magical means.', range: 'Self', school: 'Abjuration', concentration: true },
+    'flaming sphere': { level: 2, damage: '2d6', damageType: 'fire', description: 'A 5-foot-diameter sphere of fire appears. Creatures that end their turn within 5 feet must make a DEX save or take fire damage.', range: '60 feet', school: 'Conjuration', concentration: true },
+    'cloud of daggers': { level: 2, damage: '4d4', damageType: 'slashing', description: 'You create a cube of spinning daggers. A creature takes slashing damage when it enters or starts its turn in the area.', range: '60 feet', school: 'Conjuration', concentration: true },
+    'melf\'s acid arrow': { level: 2, damage: '4d4 + 2d4', damageType: 'acid', description: 'A shimmering green arrow streaks toward a target. On a hit, the target takes acid damage immediately and at the end of its next turn.', range: '90 feet', school: 'Evocation' },
+    'shadow blade': { level: 2, damage: '2d8', damageType: 'psychic', description: 'You weave shadows into a blade of solidified gloom. It is a simple melee weapon with which you are proficient.', range: 'Self', school: 'Illusion', concentration: true },
+    // Level 3 Spells
+    'fireball': { level: 3, damage: '8d6', damageType: 'fire', description: 'A bright streak flashes to a point and erupts into flame. Each creature in a 20-foot-radius must make a DEX save or take fire damage.', range: '150 feet', school: 'Evocation' },
+    'lightning bolt': { level: 3, damage: '8d6', damageType: 'lightning', description: 'A stroke of lightning in a 100-foot line. Each creature in the line must make a DEX save or take lightning damage.', range: 'Self (100-foot line)', school: 'Evocation' },
+    'counterspell': { level: 3, description: 'You attempt to interrupt a creature casting a spell. If it\'s casting a spell of 3rd level or lower, the spell fails.', range: '60 feet', school: 'Abjuration', castingTime: '1 reaction' },
+    'dispel magic': { level: 3, description: 'Choose one creature, object, or magical effect. Any spell of 3rd level or lower on the target ends.', range: '120 feet', school: 'Abjuration' },
+    'haste': { level: 3, description: 'A willing creature gains +2 to AC, advantage on DEX saves, doubled speed, and an additional action on each turn.', range: '30 feet', school: 'Transmutation', concentration: true },
+    'slow': { level: 3, description: 'Up to six creatures must make WIS saves. On failure, their speed is halved and they can\'t use reactions.', range: '120 feet', school: 'Transmutation', concentration: true },
+    'fly': { level: 3, description: 'You touch a willing creature. It gains a flying speed of 60 feet for the duration.', range: 'Touch', school: 'Transmutation', concentration: true },
+    'revivify': { level: 3, description: 'You touch a creature that has died within the last minute. It returns to life with 1 hit point.', range: 'Touch', school: 'Necromancy' },
+    'spirit guardians': { level: 3, damage: '3d8', damageType: 'radiant/necrotic', description: 'Spirits guard you in a 15-foot radius. Creatures entering or starting their turn there take radiant or necrotic damage.', range: 'Self (15-foot radius)', school: 'Conjuration', concentration: true },
+    'mass healing word': { level: 3, damage: '1d4+mod', damageType: 'healing', description: 'Up to six creatures regain hit points equal to 1d4 + your spellcasting modifier.', range: '60 feet', school: 'Evocation', castingTime: '1 bonus action' },
+    'remove curse': { level: 3, description: 'At your touch, all curses affecting one creature or object end.', range: 'Touch', school: 'Abjuration' },
+    'tongues': { level: 3, description: 'A creature you touch gains the ability to understand any spoken language and be understood by any creature that knows a language.', range: 'Touch', school: 'Divination' },
+    'fear': { level: 3, description: 'Each creature in a 30-foot cone must succeed on a WIS save or become frightened.', range: 'Self (30-foot cone)', school: 'Illusion', concentration: true },
+    'hypnotic pattern': { level: 3, description: 'You create a twisting pattern. Each creature in a 30-foot cube must make a WIS save or become charmed and incapacitated.', range: '120 feet', school: 'Illusion', concentration: true },
+    'major image': { level: 3, description: 'You create an image of an object, creature, or visible phenomenon. It seems completely real.', range: '120 feet', school: 'Illusion', concentration: true },
+    'call lightning': { level: 3, damage: '3d10', damageType: 'lightning', description: 'A storm cloud appears and you can call down lightning bolts. Each creature in a 5-foot radius must make a DEX save.', range: '120 feet', school: 'Conjuration', concentration: true },
+    'sleet storm': { level: 3, description: 'Freezing rain and sleet fall in a 40-foot-tall, 20-foot-radius cylinder. The area is heavily obscured and difficult terrain.', range: '150 feet', school: 'Conjuration', concentration: true },
+    'vampiric touch': { level: 3, damage: '3d6', damageType: 'necrotic', description: 'Your touch drains life force. On hit, the target takes necrotic damage and you regain HP equal to half the damage dealt.', range: 'Self', school: 'Necromancy', concentration: true },
+    'animate dead': { level: 3, description: 'You create an undead servant. Choose a pile of bones or a corpse; it becomes a skeleton or zombie under your control.', range: '10 feet', school: 'Necromancy' },
+    'bestow curse': { level: 3, description: 'You touch a creature and it must succeed on a WIS save or become cursed.', range: 'Touch', school: 'Necromancy', concentration: true },
+    'protection from energy': { level: 3, description: 'A willing creature gains resistance to one damage type of your choice: acid, cold, fire, lightning, or thunder.', range: 'Touch', school: 'Abjuration', concentration: true },
+    'magic circle': { level: 3, description: 'You create a cylinder that prevents certain creature types from entering, exiting, or affecting creatures within.', range: '10 feet', school: 'Abjuration' },
+    'water breathing': { level: 3, description: 'Up to ten willing creatures can breathe underwater for 24 hours.', range: '30 feet', school: 'Transmutation' },
+    'blinding smite': { level: 3, damage: '3d8', damageType: 'radiant', description: 'Your next hit deals extra radiant damage and the target must make a CON save or be blinded.', range: 'Self', school: 'Evocation', concentration: true },
+    'crusader\'s mantle': { level: 3, damage: '1d4', damageType: 'radiant', description: 'Allies within 30 feet of you deal an extra 1d4 radiant damage when they hit with a weapon attack.', range: 'Self (30-foot radius)', school: 'Evocation', concentration: true },
+    'hunger of hadar': { level: 3, damage: '2d6', damageType: 'cold', description: 'You open a gateway to the void. The 20-foot-radius sphere is difficult terrain, heavily obscured, and damages creatures within.', range: '150 feet', school: 'Conjuration', concentration: true },
+    // Level 4+ Spells
+    'dimension door': { level: 4, description: 'You teleport yourself to any spot within range. You can also bring one willing creature with you.', range: '500 feet', school: 'Conjuration' },
+    'greater invisibility': { level: 4, description: 'A creature becomes invisible for the duration. The invisibility doesn\'t end if the target attacks or casts a spell.', range: 'Touch', school: 'Illusion', concentration: true },
+    'banishment': { level: 4, description: 'You attempt to send one creature to another plane. It must succeed on a CHA save or be banished.', range: '60 feet', school: 'Abjuration', concentration: true },
+    'polymorph': { level: 4, description: 'You transform a creature into a different beast. The new form can have CR equal to or less than the target\'s level/CR.', range: '60 feet', school: 'Transmutation', concentration: true },
+    'ice storm': { level: 4, damage: '2d8 + 4d6', damageType: 'bludgeoning/cold', description: 'Hail stones pound a 20-foot-radius, 40-foot-high cylinder. Creatures must make a DEX save or take damage. The area becomes difficult terrain.', range: '300 feet', school: 'Evocation' },
+    'wall of fire': { level: 4, damage: '5d8', damageType: 'fire', description: 'You create a wall of fire on a solid surface. When a creature enters the wall or ends its turn there, it takes fire damage.', range: '120 feet', school: 'Evocation', concentration: true },
+    'blight': { level: 4, damage: '8d8', damageType: 'necrotic', description: 'Necromantic energy washes over a creature. It must make a CON save or take necrotic damage.', range: '30 feet', school: 'Necromancy' },
+    'death ward': { level: 4, description: 'You touch a creature. The first time the target would drop to 0 HP, it drops to 1 HP instead.', range: 'Touch', school: 'Abjuration' },
+    'freedom of movement': { level: 4, description: 'A creature\'s movement is unaffected by difficult terrain, and spells/effects can\'t reduce its speed or cause paralysis/restraint.', range: 'Touch', school: 'Abjuration' },
+    'stoneskin': { level: 4, description: 'A creature gains resistance to nonmagical bludgeoning, piercing, and slashing damage.', range: 'Touch', school: 'Abjuration', concentration: true },
+    'fire shield': { level: 4, damage: '2d8', damageType: 'fire/cold', description: 'Flames or cold wreathe your body. You gain resistance to fire or cold and creatures hitting you in melee take damage.', range: 'Self', school: 'Evocation' },
+    'staggering smite': { level: 4, damage: '4d6', damageType: 'psychic', description: 'Your next hit deals extra psychic damage and the target must make a WIS save or be stunned.', range: 'Self', school: 'Evocation', concentration: true },
+    'phantasmal killer': { level: 4, damage: '4d10', damageType: 'psychic', description: 'You tap into a creature\'s nightmares. It must make a WIS save or become frightened and take psychic damage each turn.', range: '120 feet', school: 'Illusion', concentration: true },
+    'confusion': { level: 4, description: 'Creatures in a 10-foot-radius sphere must make WIS saves or be unable to take reactions and behave randomly.', range: '90 feet', school: 'Enchantment', concentration: true },
+    // Level 5+ Spells
+    'cone of cold': { level: 5, damage: '8d8', damageType: 'cold', description: 'A blast of cold air erupts in a 60-foot cone. Each creature must make a CON save or take cold damage.', range: 'Self (60-foot cone)', school: 'Evocation' },
+    'hold monster': { level: 5, description: 'A creature must succeed on a WIS save or be paralyzed for the duration.', range: '90 feet', school: 'Enchantment', concentration: true },
+    'mass cure wounds': { level: 5, damage: '3d8+mod', damageType: 'healing', description: 'Up to six creatures regain hit points equal to 3d8 + your spellcasting modifier.', range: '60 feet', school: 'Evocation' },
+    'raise dead': { level: 5, description: 'You return a dead creature to life, provided it has been dead no longer than 10 days.', range: 'Touch', school: 'Necromancy' },
+    'greater restoration': { level: 5, description: 'You imbue a creature with positive energy to undo a debilitating effect (charmed, petrified, one curse, ability score reduction, or HP max reduction).', range: 'Touch', school: 'Abjuration' },
+    'flame strike': { level: 5, damage: '4d6+4d6', damageType: 'fire/radiant', description: 'A vertical column of divine fire roars down. Creatures in a 10-foot radius, 40-foot high cylinder must make a DEX save.', range: '60 feet', school: 'Evocation' },
+    'destructive wave': { level: 5, damage: '5d6+5d6', damageType: 'thunder/radiant', description: 'You strike the ground, creating a burst of divine energy. Each creature within 30 feet must make a CON save.', range: 'Self (30-foot radius)', school: 'Evocation' },
+    'banishing smite': { level: 5, damage: '5d10', damageType: 'force', description: 'Your next hit deals extra force damage and if the target has 50 HP or fewer after, it\'s banished.', range: 'Self', school: 'Abjuration', concentration: true },
+    'cloudkill': { level: 5, damage: '5d8', damageType: 'poison', description: 'You create a 20-foot-radius sphere of poisonous fog. Creatures in it must make a CON save or take poison damage.', range: '120 feet', school: 'Conjuration', concentration: true },
+    'synaptic static': { level: 5, damage: '8d6', damageType: 'psychic', description: 'You cause psychic energy to explode in a 20-foot-radius sphere. Creatures must make an INT save or take damage and subtract 1d6 from attack rolls/checks/saves.', range: '120 feet', school: 'Enchantment' },
+    // Level 6+ Spells
+    'chain lightning': { level: 6, damage: '10d8', damageType: 'lightning', description: 'You create a bolt of lightning that arcs to up to three other targets. Each must make a DEX save or take lightning damage.', range: '150 feet', school: 'Evocation' },
+    'disintegrate': { level: 6, damage: '10d6+40', damageType: 'force', description: 'A thin green ray springs from your finger. On hit, the target takes massive force damage. If reduced to 0 HP, it\'s disintegrated.', range: '60 feet', school: 'Transmutation' },
+    'heal': { level: 6, damage: '70', damageType: 'healing', description: 'A creature regains 70 hit points and is cured of blindness, deafness, and any diseases affecting it.', range: '60 feet', school: 'Evocation' },
+    'blade barrier': { level: 6, damage: '6d10', damageType: 'slashing', description: 'You create a wall of whirling blades. A creature takes slashing damage when it enters or starts its turn in the wall.', range: '90 feet', school: 'Evocation', concentration: true },
+    'circle of death': { level: 6, damage: '8d6', damageType: 'necrotic', description: 'A sphere of negative energy expands to a 60-foot radius. Each creature must make a CON save or take necrotic damage.', range: '150 feet', school: 'Necromancy' },
+    'true seeing': { level: 6, description: 'A creature gains truesight to 120 feet, seeing through illusions, invisibility, and into the Ethereal Plane.', range: 'Touch', school: 'Divination' },
+    'sunbeam': { level: 6, damage: '6d8', damageType: 'radiant', description: 'A beam of brilliant light flashes out from your hand. Creatures in the line must make a CON save or take radiant damage and be blinded.', range: 'Self (60-foot line)', school: 'Evocation', concentration: true },
+    'harm': { level: 6, damage: '14d6', damageType: 'necrotic', description: 'You unleash a virulent disease on a creature. It must make a CON save; on failure, it takes massive necrotic damage.', range: '60 feet', school: 'Necromancy' },
+    'finger of death': { level: 7, damage: '7d8+30', damageType: 'necrotic', description: 'You send negative energy coursing through a creature. It must make a CON save or take massive necrotic damage.', range: '60 feet', school: 'Necromancy' },
+    'fire storm': { level: 7, damage: '7d10', damageType: 'fire', description: 'A storm made up of sheets of roaring flame appears. Each creature in the area must make a DEX save or take fire damage.', range: '150 feet', school: 'Evocation' },
+    'regenerate': { level: 7, description: 'You touch a creature and stimulate its healing. The target regains 4d8+15 HP and continues to regain 1 HP every round.', range: 'Touch', school: 'Transmutation' },
+    'resurrection': { level: 7, description: 'You touch a dead creature that has been dead for no more than a century. It returns to life with all its hit points.', range: 'Touch', school: 'Necromancy' },
+    'divine word': { level: 7, description: 'You utter a divine word with overwhelming power. Creatures are affected based on their current HP.', range: '30 feet', school: 'Evocation' },
+    'forcecage': { level: 7, description: 'An immobile, invisible, cube-shaped prison of magical force springs into existence around an area.', range: '100 feet', school: 'Evocation' },
+    'prismatic spray': { level: 7, damage: '10d6', damageType: 'varies', description: 'Eight multicolored rays of light flash from your hand. Each ray has a different power and purpose.', range: 'Self (60-foot cone)', school: 'Evocation' },
+    'power word stun': { level: 8, description: 'You speak a word of power that can stun a creature. If it has 150 HP or fewer, it is stunned.', range: '60 feet', school: 'Enchantment' },
+    'sunburst': { level: 8, damage: '12d6', damageType: 'radiant', description: 'Brilliant sunlight flashes in a 60-foot radius. Creatures must make CON saves or take radiant damage and be blinded.', range: '150 feet', school: 'Evocation' },
+    'holy aura': { level: 8, description: 'Divine light washes out from you. Creatures of your choice have advantage on all saving throws, and other creatures have disadvantage on attack rolls against them.', range: 'Self', school: 'Abjuration', concentration: true },
+    'meteor swarm': { level: 9, damage: '40d6', damageType: 'fire/bludgeoning', description: 'Blazing orbs of fire plummet to four points you choose. Each creature in a 40-foot-radius must make a DEX save or take massive damage.', range: '1 mile', school: 'Evocation' },
+    'power word kill': { level: 9, description: 'You utter a word of power that can compel a creature to die. If it has 100 HP or fewer, it dies.', range: '60 feet', school: 'Enchantment' },
+    'wish': { level: 9, description: 'Wish is the mightiest spell a mortal creature can cast. You can duplicate any spell of 8th level or lower, or achieve a variety of powerful effects.', range: 'Self', school: 'Conjuration' },
+    'true resurrection': { level: 9, description: 'You touch a creature dead for no longer than 200 years. The creature is restored to life with all its hit points.', range: 'Touch', school: 'Necromancy' },
+    'mass heal': { level: 9, damage: '700', damageType: 'healing', description: 'A flood of healing energy flows from you. You restore up to 700 hit points, divided as you choose among any number of creatures.', range: '60 feet', school: 'Evocation' },
   };
   
-  const enrichSpellData = (spell: any): any => {
+  const enrichSpellData = (spell: any, defaultLevel: number = 0): any => {
     if (typeof spell === 'string') {
       const spellLower = spell.toLowerCase();
       const data = SPELL_DATA[spellLower];
       return {
         id: spell,
         name: spell,
-        level: 0,
-        description: data?.description || 'Cantrip spell',
+        level: data?.level ?? defaultLevel,
+        description: data?.description || (defaultLevel === 0 ? 'Cantrip spell' : 'A magical spell.'),
         damage: data?.damage,
         damageType: data?.damageType,
         range: data?.range,
         school: data?.school,
-        castingTime: '1 action'
+        castingTime: data?.castingTime || '1 action',
+        concentration: data?.concentration
       };
     }
     // If it's already an object but missing data, try to enrich it
@@ -3277,23 +3616,24 @@ function CombatActionBar({
     if (data && (!spell.description || spell.description === 'Cantrip' || spell.description === 'Spell')) {
       return {
         ...spell,
+        level: spell.level ?? data.level ?? defaultLevel,
         description: data.description,
         damage: spell.damage || data.damage,
         damageType: spell.damageType || data.damageType,
         range: spell.range || data.range,
-        school: spell.school || data.school
+        school: spell.school || data.school,
+        castingTime: spell.castingTime || data.castingTime || '1 action',
+        concentration: spell.concentration ?? data.concentration
       };
     }
     return spell;
   };
   
   // Normalize cantrips to objects with enriched data
-  const cantripsKnown = rawCantrips.map(enrichSpellData);
+  const cantripsKnown = rawCantrips.map((s: any) => enrichSpellData(s, 0));
   
-  // Normalize known spells to objects
-  const knownSpells = rawKnownSpells.map((s: any) =>
-    typeof s === 'string' ? { id: s, name: s, level: 1, description: 'Spell', castingTime: '1 action' } : s
-  );
+  // Normalize known spells to objects with enriched data
+  const knownSpells = rawKnownSpells.map((s: any) => enrichSpellData(s, 1));
   
   // Calculate available spell slots - also provide defaults for casters without explicit slots
   const spellSlots: Record<string, { current: number; max: number }> = {};
