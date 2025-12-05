@@ -3995,8 +3995,8 @@ Make it appropriate for the character's level and class. Be creative and atmosph
             // Format spell name for display
             const spellName = abilityId.split('-').map((w: string) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
             
-            // Get player position for range validation
-            const playerPos = combatState?.playerPosition as HexPosition || { q: 0, r: 0 };
+            // Get player position for range validation - use encounter.playerPosition, not combatState
+            const playerPos = (activeEncounter?.playerPosition as HexPosition) || { q: 0, r: 0 };
             
             // Get spell damage modifiers from racial/class features
             const isCantrip = spellEffect.level === 0;
