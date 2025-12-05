@@ -24,6 +24,74 @@ export const ITEM_CATEGORIES = {
 
 export type ItemCategory = keyof typeof ITEM_CATEGORIES;
 
+// ============= ITEM CATEGORY ICONS =============
+// Maps category to lucide-react icon name for UI display
+export const ITEM_CATEGORY_ICONS: Record<ItemCategory | string, string> = {
+  weapon: 'Sword',
+  armor: 'Shield',
+  shield: 'ShieldHalf',
+  ammunition: 'Target',
+  adventuringGear: 'Backpack',
+  tool: 'Wrench',
+  mount: 'Horse',
+  vehicle: 'Caravan',
+  potion: 'Flask',
+  scroll: 'Scroll',
+  wand: 'Wand2',
+  rod: 'Scepter',
+  staff: 'Wand',
+  ring: 'CircleDot',
+  wondrousItem: 'Sparkles',
+};
+
+// ============= WEAPON SUBTYPE ICONS =============
+// More specific icons for weapon types
+export const WEAPON_SUBTYPE_ICONS: Record<string, string> = {
+  // Simple Melee
+  club: 'Gavel',
+  dagger: 'Knife',
+  greatclub: 'Gavel',
+  handaxe: 'Axe',
+  javelin: 'ArrowUp',
+  'light hammer': 'Hammer',
+  mace: 'Gavel',
+  quarterstaff: 'Wand',
+  sickle: 'Slice',
+  spear: 'ArrowUp',
+  // Simple Ranged
+  'light crossbow': 'Crosshair',
+  crossbow: 'Crosshair',
+  dart: 'MoveUpRight',
+  shortbow: 'Target',
+  bow: 'Target',
+  sling: 'Circle',
+  // Martial Melee
+  battleaxe: 'Axe',
+  flail: 'Link2',
+  glaive: 'Sword',
+  greataxe: 'Axe',
+  greatsword: 'Swords',
+  halberd: 'Sword',
+  lance: 'ArrowUp',
+  longsword: 'Sword',
+  maul: 'Hammer',
+  morningstar: 'Sparkles',
+  pike: 'ArrowUp',
+  rapier: 'Sword',
+  scimitar: 'Sword',
+  shortsword: 'Sword',
+  trident: 'Trident',
+  'war pick': 'Pickaxe',
+  warhammer: 'Hammer',
+  whip: 'Link',
+  // Martial Ranged
+  blowgun: 'Wind',
+  'hand crossbow': 'Crosshair',
+  'heavy crossbow': 'Crosshair',
+  longbow: 'Target',
+  net: 'Grid3x3',
+};
+
 // ============= EQUIPMENT SLOTS =============
 export const EQUIPMENT_SLOTS = {
   head: {
@@ -173,6 +241,86 @@ export const DAMAGE_TYPES = [
 
 export type DamageType = typeof DAMAGE_TYPES[number];
 
+// ============= ABILITY SCORES =============
+export const ABILITIES = ['strength', 'dexterity', 'constitution', 'intelligence', 'wisdom', 'charisma'] as const;
+export type Ability = typeof ABILITIES[number];
+export const ABILITY_ABBREVIATIONS: Record<Ability, string> = {
+  strength: 'STR',
+  dexterity: 'DEX',
+  constitution: 'CON',
+  intelligence: 'INT',
+  wisdom: 'WIS',
+  charisma: 'CHA',
+};
+
+// ============= SKILLS =============
+export const SKILLS = [
+  'acrobatics', 'animalHandling', 'arcana', 'athletics', 'deception',
+  'history', 'insight', 'intimidation', 'investigation', 'medicine',
+  'nature', 'perception', 'performance', 'persuasion', 'religion',
+  'sleightOfHand', 'stealth', 'survival'
+] as const;
+export type Skill = typeof SKILLS[number];
+
+// ============= COMPREHENSIVE ITEM MODIFIERS =============
+export interface ItemModifiers {
+  // AC Modifiers
+  acBonus?: number;
+  
+  // Attack and Damage Modifiers
+  attackBonus?: number;
+  damageBonus?: number;
+  meleeAttackBonus?: number;
+  meleeDamageBonus?: number;
+  rangedAttackBonus?: number;
+  rangedDamageBonus?: number;
+  
+  // Ability Score Modifiers
+  abilityScoreBonuses?: Partial<Record<Ability, number>>;
+  abilityScoreSet?: Partial<Record<Ability, number>>; // Sets ability to fixed value (e.g., Gauntlets of Ogre Power)
+  
+  // Saving Throw Modifiers
+  savingThrowBonus?: number; // Universal bonus to all saves
+  savingThrowBonuses?: Partial<Record<Ability, number>>; // Per-ability save bonuses
+  
+  // Skill Modifiers
+  skillBonuses?: Partial<Record<Skill, number>>;
+  
+  // Speed Modifiers
+  speedBonus?: number;
+  flySpeed?: number;
+  swimSpeed?: number;
+  climbSpeed?: number;
+  burrowSpeed?: number;
+  
+  // HP Modifiers
+  maxHpBonus?: number;
+  maxHpBonusPerLevel?: number;
+  
+  // Spellcasting Modifiers
+  spellAttackBonus?: number;
+  spellSaveDCBonus?: number;
+  
+  // Combat Modifiers
+  initiativeBonus?: number;
+  
+  // Resistances and Immunities
+  damageResistances?: DamageType[];
+  damageImmunities?: DamageType[];
+  damageVulnerabilities?: DamageType[];
+  conditionImmunities?: string[];
+  
+  // Special Properties
+  darkvision?: number;
+  blindsight?: number;
+  tremorsense?: number;
+  truesight?: number;
+  
+  // Advantage/Disadvantage Flags
+  advantageOnSaves?: string[]; // e.g., ['poison', 'fear']
+  advantageOnChecks?: string[]; // e.g., ['stealth', 'perception']
+}
+
 // ============= MAIN ITEM INTERFACE =============
 export interface EquipmentItem {
   id: string;
@@ -219,13 +367,16 @@ export interface EquipmentItem {
   rangeLong?: number;
   properties?: WeaponProperty[];
   
-  // Magic bonuses
+  // Legacy magic bonuses (for backward compatibility)
   attackBonus?: number;
   damageBonus?: number;
   savingThrowBonus?: number;
   spellAttackBonus?: number;
   spellSaveDCBonus?: number;
   abilityBonuses?: { ability: string; bonus: number }[];
+  
+  // Comprehensive modifiers (new system)
+  modifiers?: ItemModifiers;
   
   // Charges (for magic items)
   charges?: number;
@@ -241,13 +392,362 @@ export interface EquipmentItem {
 
 // ============= INVENTORY ITEM (Character's copy) =============
 export interface CharacterInventoryItem extends EquipmentItem {
-visibleId: string;
+  visibleId: string;
   quantity: number;
   equipped: boolean;
   attuned: boolean;
   equippedSlot?: EquipmentSlotId;
   currentCharges?: number;
   notes?: string;
+}
+
+// ============= AGGREGATED EQUIPMENT STATS =============
+export interface AggregatedEquipmentStats {
+  // AC contributions
+  baseAC: number; // From armor (only highest)
+  shieldBonus: number;
+  acBonuses: number; // Sum of all AC bonuses (rings, cloaks, etc.)
+  totalACBonus: number;
+  
+  // Attack/Damage bonuses
+  meleeAttackBonus: number;
+  meleeDamageBonus: number;
+  rangedAttackBonus: number;
+  rangedDamageBonus: number;
+  
+  // Ability Score Modifiers
+  abilityBonuses: Record<Ability, number>;
+  abilitySetValues: Partial<Record<Ability, number>>; // Fixed values like Gauntlets of Ogre Power
+  
+  // Saving Throw Bonuses
+  savingThrowBonus: number; // Universal
+  savingThrowBonuses: Record<Ability, number>; // Per-ability
+  
+  // Skill Bonuses
+  skillBonuses: Partial<Record<Skill, number>>;
+  
+  // Speed
+  speedBonus: number;
+  flySpeed: number;
+  swimSpeed: number;
+  climbSpeed: number;
+  burrowSpeed: number;
+  
+  // HP
+  maxHpBonus: number;
+  maxHpBonusPerLevel: number;
+  
+  // Spellcasting
+  spellAttackBonus: number;
+  spellSaveDCBonus: number;
+  
+  // Combat
+  initiativeBonus: number;
+  
+  // Resistances
+  damageResistances: DamageType[];
+  damageImmunities: DamageType[];
+  conditionImmunities: string[];
+  
+  // Senses
+  darkvision: number;
+  blindsight: number;
+  
+  // Armor properties
+  stealthDisadvantage: boolean;
+  strengthRequirement: number;
+  
+  // Equipped items summary
+  equippedItems: { slot: EquipmentSlotId; item: CharacterInventoryItem }[];
+  attunedCount: number;
+}
+
+// ============= STAT CALCULATION SERVICE =============
+export function calculateEquipmentStats(equippedItems: CharacterInventoryItem[]): AggregatedEquipmentStats {
+  const stats: AggregatedEquipmentStats = {
+    baseAC: 0,
+    shieldBonus: 0,
+    acBonuses: 0,
+    totalACBonus: 0,
+    meleeAttackBonus: 0,
+    meleeDamageBonus: 0,
+    rangedAttackBonus: 0,
+    rangedDamageBonus: 0,
+    abilityBonuses: { strength: 0, dexterity: 0, constitution: 0, intelligence: 0, wisdom: 0, charisma: 0 },
+    abilitySetValues: {},
+    savingThrowBonus: 0,
+    savingThrowBonuses: { strength: 0, dexterity: 0, constitution: 0, intelligence: 0, wisdom: 0, charisma: 0 },
+    skillBonuses: {},
+    speedBonus: 0,
+    flySpeed: 0,
+    swimSpeed: 0,
+    climbSpeed: 0,
+    burrowSpeed: 0,
+    maxHpBonus: 0,
+    maxHpBonusPerLevel: 0,
+    spellAttackBonus: 0,
+    spellSaveDCBonus: 0,
+    initiativeBonus: 0,
+    damageResistances: [],
+    damageImmunities: [],
+    conditionImmunities: [],
+    darkvision: 0,
+    blindsight: 0,
+    stealthDisadvantage: false,
+    strengthRequirement: 0,
+    equippedItems: [],
+    attunedCount: 0,
+  };
+  
+  for (const item of equippedItems) {
+    if (!item.equipped) continue;
+    
+    // Track equipped items
+    if (item.equippedSlot) {
+      stats.equippedItems.push({ slot: item.equippedSlot, item });
+    }
+    
+    // Track attunement
+    if (item.attuned) stats.attunedCount++;
+    
+    // Skip items requiring attunement that aren't attuned
+    if (item.requiresAttunement && !item.attuned) continue;
+    
+    // Get modifiers from both legacy fields and new modifiers object
+    const mods = item.modifiers || {};
+    
+    // AC from armor (only highest base AC)
+    if (item.category === 'armor' && item.acBase && item.acBase > stats.baseAC) {
+      stats.baseAC = item.acBase;
+      stats.stealthDisadvantage = item.stealthDisadvantage || false;
+      stats.strengthRequirement = Math.max(stats.strengthRequirement, item.strengthRequirement || 0);
+    }
+    
+    // Shield bonus (only one shield)
+    if (item.category === 'shield' && item.acBonus) {
+      stats.shieldBonus = Math.max(stats.shieldBonus, item.acBonus);
+    }
+    
+    // AC bonuses (stack from different items)
+    if (item.acBonus && item.category !== 'shield' && item.category !== 'armor') {
+      stats.acBonuses += item.acBonus;
+    }
+    if (mods.acBonus) stats.acBonuses += mods.acBonus;
+    
+    // Attack and damage bonuses
+    const attackBonus = item.attackBonus || mods.attackBonus || 0;
+    const damageBonus = item.damageBonus || mods.damageBonus || 0;
+    
+    // Apply to both melee and ranged by default
+    stats.meleeAttackBonus += attackBonus + (mods.meleeAttackBonus || 0);
+    stats.meleeDamageBonus += damageBonus + (mods.meleeDamageBonus || 0);
+    stats.rangedAttackBonus += attackBonus + (mods.rangedAttackBonus || 0);
+    stats.rangedDamageBonus += damageBonus + (mods.rangedDamageBonus || 0);
+    
+    // Ability score bonuses
+    if (mods.abilityScoreBonuses) {
+      for (const [ability, bonus] of Object.entries(mods.abilityScoreBonuses)) {
+        stats.abilityBonuses[ability as Ability] += bonus || 0;
+      }
+    }
+    // Legacy ability bonuses
+    if (item.abilityBonuses) {
+      for (const { ability, bonus } of item.abilityBonuses) {
+        const ab = ability.toLowerCase() as Ability;
+        if (ABILITIES.includes(ab)) {
+          stats.abilityBonuses[ab] += bonus;
+        }
+      }
+    }
+    
+    // Ability score set values (take highest)
+    if (mods.abilityScoreSet) {
+      for (const [ability, value] of Object.entries(mods.abilityScoreSet)) {
+        const current = stats.abilitySetValues[ability as Ability] || 0;
+        stats.abilitySetValues[ability as Ability] = Math.max(current, value || 0);
+      }
+    }
+    
+    // Saving throw bonuses
+    const saveBonus = item.savingThrowBonus || mods.savingThrowBonus || 0;
+    stats.savingThrowBonus += saveBonus;
+    if (mods.savingThrowBonuses) {
+      for (const [ability, bonus] of Object.entries(mods.savingThrowBonuses)) {
+        stats.savingThrowBonuses[ability as Ability] += bonus || 0;
+      }
+    }
+    
+    // Skill bonuses
+    if (mods.skillBonuses) {
+      for (const [skill, bonus] of Object.entries(mods.skillBonuses)) {
+        stats.skillBonuses[skill as Skill] = (stats.skillBonuses[skill as Skill] || 0) + (bonus || 0);
+      }
+    }
+    
+    // Speed bonuses
+    stats.speedBonus += mods.speedBonus || 0;
+    stats.flySpeed = Math.max(stats.flySpeed, mods.flySpeed || 0);
+    stats.swimSpeed = Math.max(stats.swimSpeed, mods.swimSpeed || 0);
+    stats.climbSpeed = Math.max(stats.climbSpeed, mods.climbSpeed || 0);
+    stats.burrowSpeed = Math.max(stats.burrowSpeed, mods.burrowSpeed || 0);
+    
+    // HP bonuses
+    stats.maxHpBonus += mods.maxHpBonus || 0;
+    stats.maxHpBonusPerLevel += mods.maxHpBonusPerLevel || 0;
+    
+    // Spellcasting bonuses
+    stats.spellAttackBonus += item.spellAttackBonus || mods.spellAttackBonus || 0;
+    stats.spellSaveDCBonus += item.spellSaveDCBonus || mods.spellSaveDCBonus || 0;
+    
+    // Initiative
+    stats.initiativeBonus += mods.initiativeBonus || 0;
+    
+    // Resistances (collect unique)
+    if (mods.damageResistances) {
+      for (const r of mods.damageResistances) {
+        if (!stats.damageResistances.includes(r)) stats.damageResistances.push(r);
+      }
+    }
+    if (mods.damageImmunities) {
+      for (const i of mods.damageImmunities) {
+        if (!stats.damageImmunities.includes(i)) stats.damageImmunities.push(i);
+      }
+    }
+    if (mods.conditionImmunities) {
+      for (const c of mods.conditionImmunities) {
+        if (!stats.conditionImmunities.includes(c)) stats.conditionImmunities.push(c);
+      }
+    }
+    
+    // Senses (take highest)
+    stats.darkvision = Math.max(stats.darkvision, mods.darkvision || 0);
+    stats.blindsight = Math.max(stats.blindsight, mods.blindsight || 0);
+  }
+  
+  // Calculate total AC bonus
+  stats.totalACBonus = stats.shieldBonus + stats.acBonuses;
+  
+  return stats;
+}
+
+// ============= APPLY EQUIPMENT TO CHARACTER STATS =============
+export interface CharacterBaseStats {
+  strength: number;
+  dexterity: number;
+  constitution: number;
+  intelligence: number;
+  wisdom: number;
+  charisma: number;
+  level: number;
+  proficiencyBonus: number;
+  baseSpeed: number;
+  baseAC?: number;
+  saveProficiencies: Ability[];
+  skillProficiencies: Skill[];
+}
+
+export interface ModifiedCharacterStats extends CharacterBaseStats {
+  modifiedAbilities: Record<Ability, number>;
+  modifiedAC: number;
+  modifiedSpeed: number;
+  modifiedMaxHp: number;
+  modifiedSaves: Record<Ability, number>;
+  modifiedSkills: Partial<Record<Skill, number>>;
+  attackBonuses: { melee: number; ranged: number };
+  damageBonuses: { melee: number; ranged: number };
+  spellAttackBonus: number;
+  spellSaveDC: number;
+  equipmentStats: AggregatedEquipmentStats;
+}
+
+export function applyEquipmentToStats(
+  baseStats: CharacterBaseStats,
+  equippedItems: CharacterInventoryItem[]
+): ModifiedCharacterStats {
+  const eqStats = calculateEquipmentStats(equippedItems);
+  
+  // Calculate modified abilities
+  const modifiedAbilities: Record<Ability, number> = { ...baseStats } as Record<Ability, number>;
+  for (const ability of ABILITIES) {
+    // Apply set values first (take highest)
+    if (eqStats.abilitySetValues[ability] !== undefined) {
+      modifiedAbilities[ability] = Math.max(baseStats[ability], eqStats.abilitySetValues[ability]!);
+    }
+    // Then apply bonuses
+    modifiedAbilities[ability] += eqStats.abilityBonuses[ability];
+    // Cap at 20 for normal bonuses (30 for set values)
+    const cap = eqStats.abilitySetValues[ability] !== undefined ? 30 : 20;
+    modifiedAbilities[ability] = Math.min(modifiedAbilities[ability], cap);
+  }
+  
+  // Calculate ability modifiers
+  const getAbilityMod = (score: number) => Math.floor((score - 10) / 2);
+  const dexMod = getAbilityMod(modifiedAbilities.dexterity);
+  
+  // Calculate AC
+  let modifiedAC: number;
+  if (eqStats.baseAC > 0) {
+    // Has armor equipped
+    modifiedAC = eqStats.baseAC + eqStats.totalACBonus;
+    // Add DEX if armor allows it
+    const armorItem = eqStats.equippedItems.find(e => e.item.category === 'armor');
+    if (armorItem?.item.acDexBonus) {
+      const maxDex = armorItem.item.maxDexBonus ?? Infinity;
+      modifiedAC += Math.min(dexMod, maxDex);
+    }
+  } else {
+    // Unarmored: 10 + DEX
+    modifiedAC = (baseStats.baseAC || 10) + dexMod + eqStats.totalACBonus;
+  }
+  
+  // Calculate modified saves
+  const modifiedSaves: Record<Ability, number> = {} as Record<Ability, number>;
+  for (const ability of ABILITIES) {
+    const abilityMod = getAbilityMod(modifiedAbilities[ability]);
+    const profBonus = baseStats.saveProficiencies.includes(ability) ? baseStats.proficiencyBonus : 0;
+    const eqBonus = eqStats.savingThrowBonus + eqStats.savingThrowBonuses[ability];
+    modifiedSaves[ability] = abilityMod + profBonus + eqBonus;
+  }
+  
+  // Calculate modified skills
+  const SKILL_ABILITIES: Record<Skill, Ability> = {
+    acrobatics: 'dexterity', animalHandling: 'wisdom', arcana: 'intelligence',
+    athletics: 'strength', deception: 'charisma', history: 'intelligence',
+    insight: 'wisdom', intimidation: 'charisma', investigation: 'intelligence',
+    medicine: 'wisdom', nature: 'intelligence', perception: 'wisdom',
+    performance: 'charisma', persuasion: 'charisma', religion: 'intelligence',
+    sleightOfHand: 'dexterity', stealth: 'dexterity', survival: 'wisdom',
+  };
+  
+  const modifiedSkills: Partial<Record<Skill, number>> = {};
+  for (const skill of SKILLS) {
+    const ability = SKILL_ABILITIES[skill];
+    const abilityMod = getAbilityMod(modifiedAbilities[ability]);
+    const profBonus = baseStats.skillProficiencies.includes(skill) ? baseStats.proficiencyBonus : 0;
+    const eqBonus = eqStats.skillBonuses[skill] || 0;
+    modifiedSkills[skill] = abilityMod + profBonus + eqBonus;
+  }
+  
+  // Speed
+  const modifiedSpeed = baseStats.baseSpeed + eqStats.speedBonus;
+  
+  // HP bonus
+  const modifiedMaxHp = eqStats.maxHpBonus + (eqStats.maxHpBonusPerLevel * baseStats.level);
+  
+  return {
+    ...baseStats,
+    modifiedAbilities,
+    modifiedAC,
+    modifiedSpeed,
+    modifiedMaxHp,
+    modifiedSaves,
+    modifiedSkills,
+    attackBonuses: { melee: eqStats.meleeAttackBonus, ranged: eqStats.rangedAttackBonus },
+    damageBonuses: { melee: eqStats.meleeDamageBonus, ranged: eqStats.rangedDamageBonus },
+    spellAttackBonus: eqStats.spellAttackBonus,
+    spellSaveDC: eqStats.spellSaveDCBonus,
+    equipmentStats: eqStats,
+  };
 }
 
 // ============= SLOT VALIDATION =============

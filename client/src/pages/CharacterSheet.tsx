@@ -60,13 +60,31 @@ import {
   Footprints,
   Circle,
   Crosshair,
-  Link2
+  Link2,
+  Sword,
+  ShieldHalf,
+  Backpack,
+  Wrench,
+  ScrollText,
+  CircleDot,
+  Hammer,
+  ArrowUp,
+  MoveUpRight,
+  Wind,
+  Grid3X3,
+  Axe,
+  Slice,
+  type LucideIcon
 } from "lucide-react";
 import {
   EQUIPMENT_SLOTS,
   MAX_ATTUNEMENT_SLOTS,
   getRarityStyle,
-  type EquipmentSlotId
+  ITEM_CATEGORY_ICONS,
+  WEAPON_SUBTYPE_ICONS,
+  calculateEquipmentStats,
+  type EquipmentSlotId,
+  type CharacterInventoryItem
 } from "@shared/equipment";
 import {
   Dialog,
@@ -90,6 +108,82 @@ import {
   HoverCardTrigger,
 } from "@/components/ui/hover-card";
 import { Clock, Ruler, Timer, FlaskConical } from "lucide-react";
+
+// Icon mapping for equipment items - maps string names from equipment.ts to Lucide icons
+const ICON_MAP: Record<string, LucideIcon> = {
+  // Category icons
+  Sword: Sword,
+  Swords: Swords,
+  Shield: Shield,
+  ShieldHalf: ShieldHalf,
+  Target: Target,
+  Backpack: Backpack,
+  Wrench: Wrench,
+  Flask: FlaskConical,
+  Scroll: ScrollText,
+  Wand2: Wand2,
+  Wand: Wand2,
+  Scepter: Wand2,
+  CircleDot: CircleDot,
+  Sparkles: Sparkles,
+  Crown: Crown,
+  Gem: Gem,
+  Crosshair: Crosshair,
+  Hammer: Hammer,
+  Circle: Circle,
+  Package: Package,
+  // Weapon subtype icons
+  Axe: Axe,
+  Knife: Sword,
+  Gavel: Hammer,
+  ArrowUp: ArrowUp,
+  MoveUpRight: MoveUpRight,
+  Slice: Slice,
+  Link2: Link2,
+  Link: Link2,
+  Trident: ArrowUp,
+  Pickaxe: Hammer,
+  Wind: Wind,
+  Grid3x3: Grid3X3,
+  Grid3X3: Grid3X3,
+  // Mount/vehicle fallbacks
+  Horse: Package,
+  Caravan: Package,
+};
+
+// Get icon for an item based on its category and subtype
+function getItemIcon(category?: string, subtype?: string, weaponType?: string): LucideIcon {
+  // First check weapon subtype for specific weapon icons
+  if (category === 'weapon' && (subtype || weaponType)) {
+    const weaponKey = (subtype || weaponType || '').toLowerCase();
+    const weaponIconName = WEAPON_SUBTYPE_ICONS[weaponKey];
+    if (weaponIconName && ICON_MAP[weaponIconName]) {
+      return ICON_MAP[weaponIconName];
+    }
+  }
+  
+  // Fall back to category icon
+  if (category) {
+    const categoryIconName = ITEM_CATEGORY_ICONS[category];
+    if (categoryIconName && ICON_MAP[categoryIconName]) {
+      return ICON_MAP[categoryIconName];
+    }
+  }
+  
+  // Default icon
+  return Package;
+}
+
+// ItemIcon component for rendering equipment icons
+function ItemIcon({ category, subtype, weaponType, className = "w-4 h-4" }: { 
+  category?: string; 
+  subtype?: string;
+  weaponType?: string;
+  className?: string;
+}) {
+  const Icon = getItemIcon(category, subtype, weaponType);
+  return <Icon className={className} />;
+}
 
 function SpellTooltip({ spell }: { spell: DndSpell }) {
   const desc = Array.isArray(spell.desc) ? spell.desc.join('\n\n') : spell.desc;
@@ -251,11 +345,53 @@ interface EquipmentSlotProps {
   slotId: EquipmentSlotId;
   item?: InventoryItem;
   onUnequip: (itemId: string) => void;
+  onEquip: (itemId: string, slotId: EquipmentSlotId) => void;
+  canAcceptItem: (itemId: string, slotId: EquipmentSlotId) => boolean;
 }
 
-function EquipmentSlot({ slotId, item, onUnequip }: EquipmentSlotProps) {
+function EquipmentSlot({ slotId, item, onUnequip, onEquip, canAcceptItem }: EquipmentSlotProps) {
   const slotInfo = EQUIPMENT_SLOTS[slotId];
   const icon = SLOT_ICONS[slotId];
+  const [isDragOver, setIsDragOver] = useState(false);
+  const [canDrop, setCanDrop] = useState(false);
+  
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    const itemId = e.dataTransfer.types.includes('text/plain') ? 'pending' : '';
+    if (itemId && !item) {
+      setIsDragOver(true);
+    }
+  };
+  
+  const handleDragEnter = (e: React.DragEvent) => {
+    e.preventDefault();
+    if (!item) {
+      setIsDragOver(true);
+      try {
+        const itemId = e.dataTransfer.getData('text/plain');
+        if (itemId) {
+          setCanDrop(canAcceptItem(itemId, slotId));
+        }
+      } catch {
+        setCanDrop(true);
+      }
+    }
+  };
+  
+  const handleDragLeave = () => {
+    setIsDragOver(false);
+    setCanDrop(false);
+  };
+  
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragOver(false);
+    setCanDrop(false);
+    const itemId = e.dataTransfer.getData('text/plain');
+    if (itemId && canAcceptItem(itemId, slotId)) {
+      onEquip(itemId, slotId);
+    }
+  };
   
   return (
     <HoverCard openDelay={200} closeDelay={100}>
@@ -264,19 +400,27 @@ function EquipmentSlot({ slotId, item, onUnequip }: EquipmentSlotProps) {
           className={`w-16 h-16 rounded-lg border-2 flex flex-col items-center justify-center cursor-pointer transition-all ${
             item 
               ? 'border-amber-400 bg-amber-50 shadow-md hover:shadow-lg' 
-              : 'border-dashed border-gray-300 bg-gray-50 hover:bg-gray-100'
+              : isDragOver 
+                ? canDrop 
+                  ? 'border-green-400 bg-green-50 border-solid ring-2 ring-green-200'
+                  : 'border-red-400 bg-red-50 border-solid'
+                : 'border-dashed border-gray-300 bg-gray-50 hover:bg-gray-100'
           }`}
           data-testid={`equipment-slot-${slotId}`}
+          onDragOver={handleDragOver}
+          onDragEnter={handleDragEnter}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
         >
-          <div className={`${item ? 'text-amber-600' : 'text-gray-400'}`}>
+          <div className={`${item ? 'text-amber-600' : isDragOver && canDrop ? 'text-green-600' : 'text-gray-400'}`}>
             {icon}
           </div>
-          <span className={`text-[10px] mt-1 ${item ? 'text-amber-700 font-medium' : 'text-gray-400'}`}>
+          <span className={`text-[10px] mt-1 ${item ? 'text-amber-700 font-medium' : isDragOver && canDrop ? 'text-green-700 font-medium' : 'text-gray-400'}`}>
             {slotInfo.name}
           </span>
         </div>
       </HoverCardTrigger>
-      <HoverCardContent className="w-64 p-3">
+      <HoverCardContent className="w-64 p-3 parchment-light">
         {item ? (
           <div className="space-y-2">
             <div className="flex items-center justify-between">
@@ -286,24 +430,32 @@ function EquipmentSlot({ slotId, item, onUnequip }: EquipmentSlotProps) {
                 variant="ghost"
                 className="h-6 w-6 p-0 text-red-500 hover:text-red-700"
                 onClick={() => onUnequip(item.id)}
+                data-testid={`button-unequip-${slotId}`}
               >
                 <X className="w-4 h-4" />
               </Button>
             </div>
             <Badge className="text-xs capitalize">{item.type}</Badge>
             {item.description && (
-              <p className="text-xs text-gray-600">{item.description}</p>
+              <p className="text-xs text-amber-700">{item.description}</p>
             )}
             {(item as any).rarity && (
               <Badge className={`text-xs ${getRarityStyle((item as any).rarity).bgColor} ${getRarityStyle((item as any).rarity).textColor}`}>
                 {(item as any).rarity}
               </Badge>
             )}
+            {(item as any).acBase && (
+              <div className="text-xs text-amber-800 mt-1">AC {(item as any).acBase}{(item as any).acDexBonus ? ' + DEX' : ''}</div>
+            )}
+            {(item as any).damageAmount && (
+              <div className="text-xs text-amber-800 mt-1">{(item as any).damageAmount} {(item as any).damageType || ''}</div>
+            )}
           </div>
         ) : (
-          <div className="text-center text-gray-500">
+          <div className="text-center text-amber-700">
             <p className="font-medium">{slotInfo.name}</p>
-            <p className="text-xs mt-1">No item equipped</p>
+            <p className="text-xs mt-1 text-amber-600">{slotInfo.description}</p>
+            <p className="text-xs mt-2 text-amber-500 italic">Drag item here to equip</p>
           </div>
         )}
       </HoverCardContent>
@@ -339,6 +491,41 @@ export default function CharacterSheet() {
   });
 
   const isSpellcaster = character ? SPELLCASTING_CLASSES.includes(character.class.toLowerCase()) : false;
+  
+  const equipmentStats = useMemo(() => {
+    const equippedItems = editedInventory.filter(item => {
+      const itemData = item as any;
+      return itemData.equipped || itemData.equippedSlot;
+    }).map(item => ({
+      ...item,
+      equipped: true,
+      attuned: (item as any).attuned || false,
+    })) as unknown as CharacterInventoryItem[];
+    
+    return calculateEquipmentStats(equippedItems);
+  }, [editedInventory]);
+  
+  const calculatedAC = useMemo(() => {
+    if (!character) return 10;
+    const dexMod = getModifier(character.dex);
+    
+    if (equipmentStats.baseAC > 0) {
+      const armorItem = equipmentStats.equippedItems.find(e => e.item.category === 'armor');
+      let ac = equipmentStats.baseAC;
+      if (armorItem?.item.acDexBonus) {
+        const maxDex = armorItem.item.maxDexBonus ?? Infinity;
+        ac += Math.min(dexMod, maxDex);
+      }
+      return ac + equipmentStats.totalACBonus;
+    }
+    
+    return 10 + dexMod + equipmentStats.totalACBonus;
+  }, [character, equipmentStats]);
+  
+  const calculatedSpeed = useMemo(() => {
+    const baseSpeed = 30;
+    return baseSpeed + equipmentStats.speedBonus;
+  }, [equipmentStats]);
 
   const { data: classSpells = [] } = useQuery({
     queryKey: ['class-spells-db', character?.class],
@@ -529,6 +716,65 @@ export default function CharacterSheet() {
       description: "The item has been removed from its equipment slot.",
     });
   };
+  
+  const canAcceptItemInSlot = (itemId: string, slotId: EquipmentSlotId): boolean => {
+    const item = editedInventory.find(i => i.id === itemId) as any;
+    if (!item) return false;
+    
+    const slotDef = EQUIPMENT_SLOTS[slotId];
+    const itemCategory = item.category || item.type;
+    const itemSubtype = (item.subtype || item.name || '').toLowerCase();
+    
+    if (itemCategory && slotDef.validCategories.includes(itemCategory)) {
+      return true;
+    }
+    
+    if (slotDef.validSubtypes && slotDef.validSubtypes.length > 0) {
+      for (const validSubtype of slotDef.validSubtypes) {
+        if (itemSubtype.includes(validSubtype)) {
+          return true;
+        }
+      }
+    }
+    
+    if (slotId === 'mainHand' || slotId === 'offHand') {
+      if (item.type === 'weapon' || itemCategory === 'weapon') return true;
+    }
+    
+    if (slotId === 'chest' && item.type === 'armor') return true;
+    
+    return false;
+  };
+  
+  const handleEquipToSlot = (itemId: string, slotId: EquipmentSlotId) => {
+    if (!canAcceptItemInSlot(itemId, slotId)) {
+      toast({
+        title: "Cannot Equip",
+        description: "This item cannot be equipped in that slot.",
+        variant: "destructive",
+      });
+      return;
+    }
+    
+    const existingInSlot = editedInventory.find(i => (i as any).equippedSlot === slotId);
+    if (existingInSlot) {
+      handleUnequipItem(existingInSlot.id);
+    }
+    
+    setEditedInventory(prev => prev.map(item => {
+      if (item.id === itemId) {
+        return { ...item, equipped: true, equippedSlot: slotId } as any;
+      }
+      return item;
+    }));
+    setHasUnsavedChanges(true);
+    
+    const item = editedInventory.find(i => i.id === itemId);
+    toast({
+      title: "Item Equipped",
+      description: `${item?.name || 'Item'} equipped to ${EQUIPMENT_SLOTS[slotId].name}.`,
+    });
+  };
 
   const handleToggleAttunement = (itemId: string) => {
     const currentItem = editedInventory.find(i => i.id === itemId);
@@ -690,7 +936,8 @@ export default function CharacterSheet() {
                 <div className="flex items-center gap-1 text-blue-600">
                   <Shield className="w-4 h-4" />
                   <span className="font-bold text-lg">
-                    {10 + getModifier(character.dex)}
+                    {calculatedAC}
+                    {equipmentStats.totalACBonus > 0 && <span className="text-green-600 text-xs ml-1">+{equipmentStats.totalACBonus}</span>}
                   </span>
                 </div>
                 <div className="text-xs text-amber-600">AC</div>
@@ -839,13 +1086,29 @@ export default function CharacterSheet() {
                     </div>
                     <div className="text-center p-4 bg-blue-50 rounded-lg border border-blue-200">
                       <Shield className="w-6 h-6 mx-auto text-blue-500 mb-1" />
-                      <div className="text-2xl font-bold text-blue-800">{10 + getModifier(character.dex)}</div>
+                      <div className="text-2xl font-bold text-blue-800">
+                        {calculatedAC}
+                        {equipmentStats.totalACBonus > 0 && <span className="text-green-600 text-sm ml-1">+{equipmentStats.totalACBonus}</span>}
+                      </div>
                       <div className="text-xs text-blue-600">Armor Class</div>
+                      {equipmentStats.baseAC > 0 && (
+                        <div className="text-[10px] text-blue-500 mt-1">
+                          Base {equipmentStats.baseAC} + {equipmentStats.shieldBonus > 0 ? `Shield ${equipmentStats.shieldBonus}` : ''}
+                        </div>
+                      )}
                     </div>
                     <div className="text-center p-4 bg-amber-50 rounded-lg border border-amber-200">
                       <Zap className="w-6 h-6 mx-auto text-amber-600 mb-1" />
-                      <div className="text-2xl font-bold text-amber-800">{30}</div>
+                      <div className="text-2xl font-bold text-amber-800">
+                        {calculatedSpeed}
+                        {equipmentStats.speedBonus !== 0 && (
+                          <span className={`text-sm ml-1 ${equipmentStats.speedBonus > 0 ? 'text-green-600' : 'text-red-600'}`}>
+                            {equipmentStats.speedBonus > 0 ? '+' : ''}{equipmentStats.speedBonus}
+                          </span>
+                        )}
+                      </div>
                       <div className="text-xs text-amber-600">Speed</div>
+                      {equipmentStats.flySpeed > 0 && <div className="text-[10px] text-purple-600 mt-1">Fly {equipmentStats.flySpeed} ft</div>}
                     </div>
                     <div className="text-center p-4 bg-purple-50 rounded-lg border border-purple-200">
                       <Star className="w-6 h-6 mx-auto text-purple-500 mb-1" />
@@ -912,101 +1175,49 @@ export default function CharacterSheet() {
                   <div className="grid grid-cols-3 gap-3">
                     {/* Head Row */}
                     <div className="col-start-2 flex justify-center">
-                      <EquipmentSlot 
-                        slotId="head" 
-                        item={editedInventory.find(i => (i as any).equippedSlot === 'head')} 
-                        onUnequip={(itemId) => handleUnequipItem(itemId)}
-                      />
+                      <EquipmentSlot slotId="head" item={editedInventory.find(i => (i as any).equippedSlot === 'head')} onUnequip={handleUnequipItem} onEquip={handleEquipToSlot} canAcceptItem={canAcceptItemInSlot} />
                     </div>
                     
                     {/* Neck/Back Row */}
                     <div className="col-span-3 flex justify-center gap-3">
-                      <EquipmentSlot 
-                        slotId="neck" 
-                        item={editedInventory.find(i => (i as any).equippedSlot === 'neck')} 
-                        onUnequip={(itemId) => handleUnequipItem(itemId)}
-                      />
-                      <EquipmentSlot 
-                        slotId="back" 
-                        item={editedInventory.find(i => (i as any).equippedSlot === 'back')} 
-                        onUnequip={(itemId) => handleUnequipItem(itemId)}
-                      />
+                      <EquipmentSlot slotId="neck" item={editedInventory.find(i => (i as any).equippedSlot === 'neck')} onUnequip={handleUnequipItem} onEquip={handleEquipToSlot} canAcceptItem={canAcceptItemInSlot} />
+                      <EquipmentSlot slotId="back" item={editedInventory.find(i => (i as any).equippedSlot === 'back')} onUnequip={handleUnequipItem} onEquip={handleEquipToSlot} canAcceptItem={canAcceptItemInSlot} />
                     </div>
                     
                     {/* Main Body Row - Hands, Chest, Wrists */}
                     <div className="flex justify-end">
-                      <EquipmentSlot 
-                        slotId="wrists" 
-                        item={editedInventory.find(i => (i as any).equippedSlot === 'wrists')} 
-                        onUnequip={(itemId) => handleUnequipItem(itemId)}
-                      />
+                      <EquipmentSlot slotId="wrists" item={editedInventory.find(i => (i as any).equippedSlot === 'wrists')} onUnequip={handleUnequipItem} onEquip={handleEquipToSlot} canAcceptItem={canAcceptItemInSlot} />
                     </div>
                     <div className="flex justify-center">
-                      <EquipmentSlot 
-                        slotId="chest" 
-                        item={editedInventory.find(i => (i as any).equippedSlot === 'chest' || (i as any).type === 'armor' && (i as any).equipped)} 
-                        onUnequip={(itemId) => handleUnequipItem(itemId)}
-                      />
+                      <EquipmentSlot slotId="chest" item={editedInventory.find(i => (i as any).equippedSlot === 'chest' || (i as any).type === 'armor' && (i as any).equipped)} onUnequip={handleUnequipItem} onEquip={handleEquipToSlot} canAcceptItem={canAcceptItemInSlot} />
                     </div>
                     <div className="flex justify-start">
-                      <EquipmentSlot 
-                        slotId="hands" 
-                        item={editedInventory.find(i => (i as any).equippedSlot === 'hands')} 
-                        onUnequip={(itemId) => handleUnequipItem(itemId)}
-                      />
+                      <EquipmentSlot slotId="hands" item={editedInventory.find(i => (i as any).equippedSlot === 'hands')} onUnequip={handleUnequipItem} onEquip={handleEquipToSlot} canAcceptItem={canAcceptItemInSlot} />
                     </div>
                     
                     {/* Waist Row */}
                     <div className="col-start-2 flex justify-center">
-                      <EquipmentSlot 
-                        slotId="waist" 
-                        item={editedInventory.find(i => (i as any).equippedSlot === 'waist')} 
-                        onUnequip={(itemId) => handleUnequipItem(itemId)}
-                      />
+                      <EquipmentSlot slotId="waist" item={editedInventory.find(i => (i as any).equippedSlot === 'waist')} onUnequip={handleUnequipItem} onEquip={handleEquipToSlot} canAcceptItem={canAcceptItemInSlot} />
                     </div>
                     
                     {/* Rings Row */}
                     <div className="col-span-3 flex justify-center gap-3">
-                      <EquipmentSlot 
-                        slotId="ring1" 
-                        item={editedInventory.find(i => (i as any).equippedSlot === 'ring1')} 
-                        onUnequip={(itemId) => handleUnequipItem(itemId)}
-                      />
-                      <EquipmentSlot 
-                        slotId="ring2" 
-                        item={editedInventory.find(i => (i as any).equippedSlot === 'ring2')} 
-                        onUnequip={(itemId) => handleUnequipItem(itemId)}
-                      />
+                      <EquipmentSlot slotId="ring1" item={editedInventory.find(i => (i as any).equippedSlot === 'ring1')} onUnequip={handleUnequipItem} onEquip={handleEquipToSlot} canAcceptItem={canAcceptItemInSlot} />
+                      <EquipmentSlot slotId="ring2" item={editedInventory.find(i => (i as any).equippedSlot === 'ring2')} onUnequip={handleUnequipItem} onEquip={handleEquipToSlot} canAcceptItem={canAcceptItemInSlot} />
                     </div>
                     
                     {/* Feet Row */}
                     <div className="col-start-2 flex justify-center">
-                      <EquipmentSlot 
-                        slotId="feet" 
-                        item={editedInventory.find(i => (i as any).equippedSlot === 'feet')} 
-                        onUnequip={(itemId) => handleUnequipItem(itemId)}
-                      />
+                      <EquipmentSlot slotId="feet" item={editedInventory.find(i => (i as any).equippedSlot === 'feet')} onUnequip={handleUnequipItem} onEquip={handleEquipToSlot} canAcceptItem={canAcceptItemInSlot} />
                     </div>
                     
                     {/* Weapons Row */}
                     <div className="col-span-3 mt-4 pt-4 border-t border-amber-200">
                       <div className="text-xs text-amber-600 text-center mb-2 font-medium">Weapons</div>
                       <div className="flex justify-center gap-3">
-                        <EquipmentSlot 
-                          slotId="mainHand" 
-                          item={editedInventory.find(i => (i as any).equippedSlot === 'mainHand' || ((i as any).type === 'weapon' && (i as any).equipped && !(i as any).equippedSlot))} 
-                          onUnequip={(itemId) => handleUnequipItem(itemId)}
-                        />
-                        <EquipmentSlot 
-                          slotId="offHand" 
-                          item={editedInventory.find(i => (i as any).equippedSlot === 'offHand')} 
-                          onUnequip={(itemId) => handleUnequipItem(itemId)}
-                        />
-                        <EquipmentSlot 
-                          slotId="ammunition" 
-                          item={editedInventory.find(i => (i as any).equippedSlot === 'ammunition')} 
-                          onUnequip={(itemId) => handleUnequipItem(itemId)}
-                        />
+                        <EquipmentSlot slotId="mainHand" item={editedInventory.find(i => (i as any).equippedSlot === 'mainHand' || ((i as any).type === 'weapon' && (i as any).equipped && !(i as any).equippedSlot))} onUnequip={handleUnequipItem} onEquip={handleEquipToSlot} canAcceptItem={canAcceptItemInSlot} />
+                        <EquipmentSlot slotId="offHand" item={editedInventory.find(i => (i as any).equippedSlot === 'offHand')} onUnequip={handleUnequipItem} onEquip={handleEquipToSlot} canAcceptItem={canAcceptItemInSlot} />
+                        <EquipmentSlot slotId="ammunition" item={editedInventory.find(i => (i as any).equippedSlot === 'ammunition')} onUnequip={handleUnequipItem} onEquip={handleEquipToSlot} canAcceptItem={canAcceptItemInSlot} />
                       </div>
                     </div>
                   </div>
@@ -1075,6 +1286,95 @@ export default function CharacterSheet() {
                 </CardContent>
               </Card>
             </div>
+
+            {/* Equipment Bonuses Summary */}
+            {(equipmentStats.meleeAttackBonus !== 0 || equipmentStats.rangedAttackBonus !== 0 || 
+              equipmentStats.savingThrowBonus !== 0 || equipmentStats.spellAttackBonus !== 0 ||
+              equipmentStats.damageResistances.length > 0 || equipmentStats.equippedItems.length > 0) && (
+              <Card className="parchment-light border-2 border-green-200">
+                <CardHeader className="pb-2">
+                  <CardTitle className="font-display text-green-800 flex items-center gap-2">
+                    <TrendingUp className="w-5 h-5" />
+                    Equipment Bonuses
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                    {(equipmentStats.meleeAttackBonus !== 0 || equipmentStats.meleeDamageBonus !== 0) && (
+                      <div className="text-center p-3 bg-red-50 rounded-lg border border-red-200">
+                        <Swords className="w-5 h-5 mx-auto text-red-600 mb-1" />
+                        <div className="font-bold text-red-800">
+                          {equipmentStats.meleeAttackBonus > 0 ? '+' : ''}{equipmentStats.meleeAttackBonus} / {equipmentStats.meleeDamageBonus > 0 ? '+' : ''}{equipmentStats.meleeDamageBonus}
+                        </div>
+                        <div className="text-xs text-red-600">Melee Hit/Dmg</div>
+                      </div>
+                    )}
+                    {(equipmentStats.rangedAttackBonus !== 0 || equipmentStats.rangedDamageBonus !== 0) && (
+                      <div className="text-center p-3 bg-blue-50 rounded-lg border border-blue-200">
+                        <Target className="w-5 h-5 mx-auto text-blue-600 mb-1" />
+                        <div className="font-bold text-blue-800">
+                          {equipmentStats.rangedAttackBonus > 0 ? '+' : ''}{equipmentStats.rangedAttackBonus} / {equipmentStats.rangedDamageBonus > 0 ? '+' : ''}{equipmentStats.rangedDamageBonus}
+                        </div>
+                        <div className="text-xs text-blue-600">Ranged Hit/Dmg</div>
+                      </div>
+                    )}
+                    {equipmentStats.savingThrowBonus !== 0 && (
+                      <div className="text-center p-3 bg-purple-50 rounded-lg border border-purple-200">
+                        <Shield className="w-5 h-5 mx-auto text-purple-600 mb-1" />
+                        <div className="font-bold text-purple-800">+{equipmentStats.savingThrowBonus}</div>
+                        <div className="text-xs text-purple-600">All Saves</div>
+                      </div>
+                    )}
+                    {equipmentStats.spellAttackBonus !== 0 && (
+                      <div className="text-center p-3 bg-indigo-50 rounded-lg border border-indigo-200">
+                        <Wand2 className="w-5 h-5 mx-auto text-indigo-600 mb-1" />
+                        <div className="font-bold text-indigo-800">+{equipmentStats.spellAttackBonus}</div>
+                        <div className="text-xs text-indigo-600">Spell Attack</div>
+                      </div>
+                    )}
+                    {equipmentStats.spellSaveDCBonus !== 0 && (
+                      <div className="text-center p-3 bg-violet-50 rounded-lg border border-violet-200">
+                        <Sparkles className="w-5 h-5 mx-auto text-violet-600 mb-1" />
+                        <div className="font-bold text-violet-800">+{equipmentStats.spellSaveDCBonus}</div>
+                        <div className="text-xs text-violet-600">Spell DC</div>
+                      </div>
+                    )}
+                    {equipmentStats.initiativeBonus !== 0 && (
+                      <div className="text-center p-3 bg-amber-50 rounded-lg border border-amber-200">
+                        <Zap className="w-5 h-5 mx-auto text-amber-600 mb-1" />
+                        <div className="font-bold text-amber-800">+{equipmentStats.initiativeBonus}</div>
+                        <div className="text-xs text-amber-600">Initiative</div>
+                      </div>
+                    )}
+                  </div>
+                  {equipmentStats.damageResistances.length > 0 && (
+                    <div className="mt-3 p-2 bg-green-50 rounded border border-green-200">
+                      <div className="text-xs text-green-700 font-medium mb-1">Damage Resistances</div>
+                      <div className="flex flex-wrap gap-1">
+                        {equipmentStats.damageResistances.map((r: string) => (
+                          <Badge key={r} className="bg-green-200 text-green-800 text-xs capitalize">{r}</Badge>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {equipmentStats.damageImmunities.length > 0 && (
+                    <div className="mt-2 p-2 bg-yellow-50 rounded border border-yellow-200">
+                      <div className="text-xs text-yellow-700 font-medium mb-1">Damage Immunities</div>
+                      <div className="flex flex-wrap gap-1">
+                        {equipmentStats.damageImmunities.map((r: string) => (
+                          <Badge key={r} className="bg-yellow-200 text-yellow-800 text-xs capitalize">{r}</Badge>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {equipmentStats.stealthDisadvantage && (
+                    <div className="mt-2 p-2 bg-orange-50 rounded border border-orange-200">
+                      <div className="text-xs text-orange-700">⚠️ Stealth Disadvantage from armor</div>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            )}
 
             {/* Currency and Items Row */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -1221,56 +1521,141 @@ export default function CharacterSheet() {
                       </div>
                     ) : (
                       <div className="space-y-2">
-                        {editedInventory.map((item) => (
-                          <div
-                            key={item.id}
-                            className={`flex items-center justify-between p-3 rounded-lg border ${
-                              item.type === 'consumable' ? 'bg-green-50 border-green-200' :
-                              item.type === 'weapon' ? 'bg-red-50 border-red-200' :
-                              item.type === 'armor' ? 'bg-blue-50 border-blue-200' :
-                              item.type === 'treasure' ? 'bg-yellow-50 border-yellow-200' :
-                              'bg-amber-50 border-amber-200'
-                            }`}
-                            data-testid={`item-${item.id}`}
-                          >
-                            <div className="flex items-center gap-3">
-                              <Badge variant="outline" className="text-xs capitalize">
-                                {item.type}
-                              </Badge>
-                              <span className="font-medium text-gray-900">{item.name}</span>
-                            </div>
-                            <div className="flex items-center gap-2">
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                className="h-8 w-8 p-0"
-                                onClick={() => handleItemQuantityChange(item.id, -1)}
-                                data-testid={`button-item-minus-${item.id}`}
-                              >
-                                <Minus className="w-4 h-4" />
-                              </Button>
-                              <span className="w-8 text-center font-medium">{item.quantity}</span>
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                className="h-8 w-8 p-0"
-                                onClick={() => handleItemQuantityChange(item.id, 1)}
-                                data-testid={`button-item-plus-${item.id}`}
-                              >
-                                <Plus className="w-4 h-4" />
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                className="h-8 w-8 p-0 text-red-500 hover:text-red-700 hover:bg-red-50"
-                                onClick={() => handleRemoveItem(item.id)}
-                                data-testid={`button-item-remove-${item.id}`}
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </Button>
-                            </div>
-                          </div>
-                        ))}
+                        {editedInventory.map((item) => {
+                          const itemData = item as any;
+                          const itemCategory = itemData.category || item.type;
+                          const isEquipped = itemData.equippedSlot || itemData.equipped;
+                          return (
+                            <HoverCard key={item.id}>
+                              <HoverCardTrigger asChild>
+                                <div
+                                  draggable={!isEquipped}
+                                  onDragStart={(e) => {
+                                    e.dataTransfer.setData('text/plain', item.id);
+                                    e.dataTransfer.effectAllowed = 'move';
+                                  }}
+                                  className={`flex items-center justify-between p-3 rounded-lg border cursor-grab active:cursor-grabbing hover:shadow-md transition-all ${
+                                    isEquipped ? 'ring-2 ring-green-400 ' : ''
+                                  }${
+                                    item.type === 'consumable' ? 'bg-green-50 border-green-200' :
+                                    item.type === 'weapon' ? 'bg-red-50 border-red-200' :
+                                    item.type === 'armor' ? 'bg-blue-50 border-blue-200' :
+                                    item.type === 'treasure' ? 'bg-yellow-50 border-yellow-200' :
+                                    'bg-amber-50 border-amber-200'
+                                  }`}
+                                  data-testid={`item-${item.id}`}
+                                >
+                                  <div className="flex items-center gap-3">
+                                    <div className={`w-8 h-8 rounded-md border flex items-center justify-center shrink-0 ${isEquipped ? 'bg-green-200/50 border-green-400' : 'bg-amber-200/50 border-amber-400'}`}>
+                                      <ItemIcon category={itemCategory} subtype={itemData.subtype} weaponType={itemData.weaponType} className={`w-4 h-4 ${isEquipped ? 'text-green-800' : 'text-amber-800'}`} />
+                                    </div>
+                                    <div className="flex flex-col">
+                                      <div className="flex items-center gap-2">
+                                        <span className="font-medium text-gray-900">{item.name}</span>
+                                        {isEquipped && <Badge className="bg-green-600 text-white text-[9px] px-1 py-0">Equipped</Badge>}
+                                      </div>
+                                      <div className="flex items-center gap-1 flex-wrap">
+                                        <Badge variant="outline" className="text-[10px] px-1 py-0 capitalize">{item.type}</Badge>
+                                        {itemData.damageAmount && <Badge className="bg-red-200 text-red-800 text-[10px] px-1 py-0">{itemData.damageAmount}</Badge>}
+                                        {itemData.acBase && <Badge className="bg-blue-200 text-blue-800 text-[10px] px-1 py-0">AC {itemData.acBase}</Badge>}
+                                        {itemData.acBonus && <Badge className="bg-blue-200 text-blue-800 text-[10px] px-1 py-0">+{itemData.acBonus} AC</Badge>}
+                                        {itemData.attackBonus && <Badge className="bg-green-200 text-green-800 text-[10px] px-1 py-0">+{itemData.attackBonus} hit</Badge>}
+                                        {itemData.magical && <Sparkles className="w-3 h-3 text-purple-500" />}
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center gap-2">
+                                    {!isEquipped && (
+                                      <>
+                                        <Button size="sm" variant="ghost" className="h-8 w-8 p-0" onClick={() => handleItemQuantityChange(item.id, -1)} data-testid={`button-item-minus-${item.id}`}>
+                                          <Minus className="w-4 h-4" />
+                                        </Button>
+                                        <span className="w-8 text-center font-medium">{item.quantity}</span>
+                                        <Button size="sm" variant="ghost" className="h-8 w-8 p-0" onClick={() => handleItemQuantityChange(item.id, 1)} data-testid={`button-item-plus-${item.id}`}>
+                                          <Plus className="w-4 h-4" />
+                                        </Button>
+                                      </>
+                                    )}
+                                    {isEquipped && itemData.equippedSlot && (
+                                      <Button size="sm" variant="outline" className="h-8 px-2 text-amber-700 border-amber-300" onClick={() => handleUnequipItem(item.id)} data-testid={`button-unequip-item-${item.id}`}>
+                                        Unequip
+                                      </Button>
+                                    )}
+                                    <Button size="sm" variant="ghost" className="h-8 w-8 p-0 text-red-500 hover:text-red-700 hover:bg-red-50" onClick={() => handleRemoveItem(item.id)} data-testid={`button-item-remove-${item.id}`}>
+                                      <Trash2 className="w-4 h-4" />
+                                    </Button>
+                                  </div>
+                                </div>
+                              </HoverCardTrigger>
+                              <HoverCardContent className="w-80 p-4 parchment-light rounded-lg z-[100]" side="left" align="start" sideOffset={8} avoidCollisions={true} collisionPadding={20}>
+                                <div className="space-y-3">
+                                  <div>
+                                    <h4 className="font-display font-semibold text-lg flex items-center gap-2 text-amber-900">
+                                      {item.name}
+                                      {itemData.magical && <Sparkles className="w-4 h-4 text-purple-600" />}
+                                    </h4>
+                                    <div className="flex items-center gap-2 mt-1 flex-wrap">
+                                      <Badge variant="outline" className="capitalize border-amber-600 text-amber-800">{itemData.rarity || item.type}</Badge>
+                                      {itemData.category && <Badge variant="secondary" className="capitalize bg-amber-200 text-amber-900">{itemData.category}</Badge>}
+                                    </div>
+                                  </div>
+                                  {(itemData.acBase || itemData.acBonus || itemData.damageAmount || itemData.attackBonus || itemData.weight || itemData.costValue) && (
+                                    <div className="grid grid-cols-2 gap-2 text-sm">
+                                      {itemData.acBase && (
+                                        <div className="bg-amber-100/50 rounded p-2 border border-amber-300">
+                                          <div className="text-xs text-amber-700 font-medium">Armor Class</div>
+                                          <div className="font-bold text-amber-900">{itemData.acBase}{itemData.acDexBonus ? ' + DEX' : ''}</div>
+                                        </div>
+                                      )}
+                                      {itemData.acBonus && (
+                                        <div className="bg-amber-100/50 rounded p-2 border border-amber-300">
+                                          <div className="text-xs text-amber-700 font-medium">AC Bonus</div>
+                                          <div className="font-bold text-amber-900">+{itemData.acBonus}</div>
+                                        </div>
+                                      )}
+                                      {itemData.damageAmount && (
+                                        <div className="bg-amber-100/50 rounded p-2 border border-amber-300">
+                                          <div className="text-xs text-amber-700 font-medium">Damage</div>
+                                          <div className="font-bold text-amber-900">{itemData.damageAmount} {itemData.damageType || ''}</div>
+                                        </div>
+                                      )}
+                                      {itemData.attackBonus && (
+                                        <div className="bg-amber-100/50 rounded p-2 border border-amber-300">
+                                          <div className="text-xs text-amber-700 font-medium">Attack Bonus</div>
+                                          <div className="font-bold text-amber-900">+{itemData.attackBonus}</div>
+                                        </div>
+                                      )}
+                                      {itemData.weight && (
+                                        <div className="bg-amber-100/50 rounded p-2 border border-amber-300">
+                                          <div className="text-xs text-amber-700 font-medium">Weight</div>
+                                          <div className="font-bold text-amber-900">{itemData.weight} lb</div>
+                                        </div>
+                                      )}
+                                      {itemData.costValue && (
+                                        <div className="bg-amber-100/50 rounded p-2 border border-amber-300">
+                                          <div className="text-xs text-amber-700 font-medium">Value</div>
+                                          <div className="font-bold text-amber-900">{itemData.costValue} {itemData.costUnit || 'gp'}</div>
+                                        </div>
+                                      )}
+                                    </div>
+                                  )}
+                                  {itemData.requiresAttunement && (
+                                    <div className="flex items-center gap-1 text-purple-800 text-sm font-medium">
+                                      <Sparkles className="w-3 h-3" />
+                                      <span>Requires Attunement</span>
+                                    </div>
+                                  )}
+                                  {item.description && (
+                                    <div>
+                                      <div className="text-xs text-amber-700 font-medium mb-1">Description</div>
+                                      <p className="text-sm text-amber-900 max-h-24 overflow-y-auto leading-relaxed">{item.description}</p>
+                                    </div>
+                                  )}
+                                </div>
+                              </HoverCardContent>
+                            </HoverCard>
+                          );
+                        })}
                       </div>
                     )}
                   </ScrollArea>
@@ -1738,57 +2123,29 @@ export default function CharacterSheet() {
                             className={`p-3 rounded-lg border-2 ${rarityColor} hover:shadow-md transition-all cursor-pointer`}
                             data-testid={`equipment-item-${item.slug}`}
                           >
-                            <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-start gap-2">
+                              <div className="w-8 h-8 rounded-md bg-amber-200/50 border border-amber-400 flex items-center justify-center shrink-0">
+                                <ItemIcon category={item.category} subtype={item.subtype} weaponType={item.weaponType} className="w-4 h-4 text-amber-800" />
+                              </div>
                               <div className="flex-1 min-w-0">
                                 <div className="flex items-center gap-1.5 flex-wrap">
                                   <span className="font-medium text-sm text-gray-900">{item.name}</span>
-                                  {item.magical && (
-                                    <Sparkles className="w-3 h-3 text-purple-500" />
-                                  )}
+                                  {item.magical && <Sparkles className="w-3 h-3 text-purple-500" />}
                                 </div>
                                 <div className="flex items-center gap-1 mt-1 flex-wrap">
-                                  <Badge variant="outline" className="text-[10px] px-1 py-0 capitalize">
-                                    {item.rarity || 'mundane'}
-                                  </Badge>
-                                  {item.category && (
-                                    <Badge variant="secondary" className="text-[10px] px-1 py-0 capitalize">
-                                      {item.category}
-                                    </Badge>
-                                  )}
-                                  {item.acBase && (
-                                    <Badge className="bg-blue-200 text-blue-800 text-[10px] px-1 py-0">
-                                      AC {item.acBase}{item.acDexBonus ? '+DEX' : ''}
-                                    </Badge>
-                                  )}
-                                  {item.acBonus && (
-                                    <Badge className="bg-blue-200 text-blue-800 text-[10px] px-1 py-0">
-                                      +{item.acBonus} AC
-                                    </Badge>
-                                  )}
-                                  {item.damageAmount && (
-                                    <Badge className="bg-red-200 text-red-800 text-[10px] px-1 py-0">
-                                      {item.damageAmount} {item.damageType || ''}
-                                    </Badge>
-                                  )}
-                                  {item.attackBonus && (
-                                    <Badge className="bg-green-200 text-green-800 text-[10px] px-1 py-0">
-                                      +{item.attackBonus} hit
-                                    </Badge>
-                                  )}
-                                  {item.requiresAttunement && (
-                                    <Badge className="bg-purple-200 text-purple-800 text-[10px] px-1 py-0">
-                                      Attunement
-                                    </Badge>
-                                  )}
+                                  <Badge variant="outline" className="text-[10px] px-1 py-0 capitalize">{item.rarity || 'mundane'}</Badge>
+                                  {item.category && <Badge variant="secondary" className="text-[10px] px-1 py-0 capitalize">{item.category}</Badge>}
+                                  {item.acBase && <Badge className="bg-blue-200 text-blue-800 text-[10px] px-1 py-0">AC {item.acBase}{item.acDexBonus ? '+DEX' : ''}</Badge>}
+                                  {item.acBonus && <Badge className="bg-blue-200 text-blue-800 text-[10px] px-1 py-0">+{item.acBonus} AC</Badge>}
+                                  {item.damageAmount && <Badge className="bg-red-200 text-red-800 text-[10px] px-1 py-0">{item.damageAmount} {item.damageType || ''}</Badge>}
+                                  {item.attackBonus && <Badge className="bg-green-200 text-green-800 text-[10px] px-1 py-0">+{item.attackBonus} hit</Badge>}
+                                  {item.requiresAttunement && <Badge className="bg-purple-200 text-purple-800 text-[10px] px-1 py-0">Attunement</Badge>}
                                 </div>
                               </div>
                               <Button
                                 size="sm"
                                 className="bg-amber-600 hover:bg-amber-700 h-7 px-2 shrink-0"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleAddEquipmentItem(item);
-                                }}
+                                onClick={(e) => { e.stopPropagation(); handleAddEquipmentItem(item); }}
                                 data-testid={`button-add-equipment-${item.slug}`}
                               >
                                 <Plus className="w-3 h-3" />
