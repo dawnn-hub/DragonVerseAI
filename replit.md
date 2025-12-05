@@ -47,7 +47,13 @@ Preferred communication style: Simple, everyday language.
 - **AI Dungeon Master**: Powered by OpenAI API, context-aware responses using D&D rules and game state.
 - **Character Creation**: Multi-step wizard with detailed race/class selection and PHB-accurate stat calculations.
 - **Solo Play Mode**: Procedural hex map generation, fog of war, automated encounters, treasure discovery, and D&D 5e combat mechanics.
-- **Combat System**: PHB-compliant turn-based combat with action economy validation (action, bonus action, reaction, movement), monster AI (threat-based targeting), and combat resolution (victory/defeat/flee).
+- **Combat System**: PHB-compliant turn-based combat with action economy validation (action, bonus action, reaction, movement), AI-powered monster tactics, and combat resolution (victory/defeat/flee).
+- **AI Monster Tactics**: Powered by OpenAI, monsters make intelligent combat decisions based on their INT/WIS scores:
+  - **Intelligence-based behavior**: INT 1-7 (instinctive, fight until dead), INT 8-11 (basic tactics, can retreat), INT 12-13 (use terrain, coordinate), INT 14+ (target spellcasters, exploit weaknesses)
+  - **Wisdom-based survival**: Higher WIS monsters flee at higher HP thresholds (WIS 7- flee at 10%, WIS 16+ flee at 50%)
+  - **Ranged positioning**: Ranged attackers maintain optimal distance, reposition away from melee
+  - **Action types**: attack, move_attack, ranged_attack, retreat, hold_position, flee
+  - **Fallback logic**: Graceful degradation to default tactics if AI unavailable
 - **User Authentication**: Custom email/password system with `bcryptjs` hashing, PostgreSQL-backed sessions, user profiles, and character ownership verification for protected routes.
 - **Magic Item System**: Inventory management, attunement tracking, AC/save/stat bonuses, and armor normalization.
 - **Spellcasting Focus**: Selection and visual indication of equipped class-appropriate focus or component pouch.
