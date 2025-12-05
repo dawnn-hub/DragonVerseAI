@@ -3109,6 +3109,51 @@ Make it appropriate for the character's level and class. Be creative and atmosph
         });
       }
 
+      // Get active encounter for combat action economy
+      const activeEncounter = await storage.getActiveEncounterBySessionId(session.id);
+      let combatState: CombatState | null = null;
+      let playerTurn: any = null;
+      let monsters: MonsterInstance[] = [];
+      
+      if (activeEncounter) {
+        combatState = (activeEncounter.combatState as CombatState) || { turnStates: {}, currentTurnId: 'player' };
+        monsters = (activeEncounter.monsters as MonsterInstance[]) || [];
+        
+        // Check if it's player's turn
+        if (combatState.currentTurnId !== 'player') {
+          res.status(400).json({ error: "Not your turn" });
+          return;
+        }
+        
+        // Initialize player turn state if missing
+        if (!combatState.turnStates) {
+          combatState.turnStates = {};
+        }
+        if (!combatState.turnStates['player']) {
+          combatState.turnStates['player'] = {
+            actionUsed: false,
+            bonusActionUsed: false,
+            movementRemaining: 30,
+            reactionUsed: false
+          };
+        }
+        playerTurn = combatState.turnStates['player'];
+        
+        // Check action economy based on action type (only for spells, not class abilities)
+        if (abilityType === 'spell') {
+          const spellActionType = actionType || 'action'; // Default to action for most spells
+          
+          if (spellActionType === 'action' && playerTurn.actionUsed) {
+            res.status(400).json({ error: "You have already used your action this turn" });
+            return;
+          }
+          if (spellActionType === 'bonus' && playerTurn.bonusActionUsed) {
+            res.status(400).json({ error: "You have already used your bonus action this turn" });
+            return;
+          }
+        }
+      }
+
       const rolls: DiceRoll[] = [];
       let resultMessage = "";
       let healingDone = 0;
@@ -3387,7 +3432,10 @@ Make it appropriate for the character's level and class. Be creative and atmosph
                 const damageCalc = calculateSpellDamage(spellEffect, spellSlotUsed, character.level, spellMod);
                 
                 if (spellEffect.attackType) {
-                  // Attack roll spell
+                  // Attack roll spell - find and damage target monster
+                  const target = targetId ? monsters.find(m => m.id === targetId) : monsters.find(m => m.currentHp > 0);
+                  const targetAC = target?.ac || 13;
+                  
                   const attackRoll = rollDice(1, 20);
                   const attackTotal = attackRoll + spellAttackBonus;
                   const isCrit = attackRoll === 20;
@@ -3403,7 +3451,7 @@ Make it appropriate for the character's level and class. Be creative and atmosph
                     criticalMiss: isCritMiss
                   });
                   
-                  if (attackTotal >= 13 && !isCritMiss) {
+                  if (attackTotal >= targetAC && !isCritMiss) {
                     const critMultiplier = isCrit ? 2 : 1;
                     const damageRolls: number[] = [];
                     for (let i = 0; i < damageCalc.dice * critMultiplier; i++) {
@@ -3420,18 +3468,45 @@ Make it appropriate for the character's level and class. Be creative and atmosph
                       criticalHit: isCrit
                     });
                     
+                    // Apply damage to target monster
+                    if (target && activeEncounter) {
+                      target.currentHp = Math.max(0, target.currentHp - damageTotal);
+                      effectApplied = 'spell_damage';
+                    }
+                    
+                    const targetName = target?.name || 'target';
                     resultMessage = isCrit 
-                      ? `Critical Hit! ${character.name} casts ${spellName} for ${damageTotal} ${spellEffect.damage?.type || ''} damage!`
-                      : `${character.name} casts ${spellName}! Hit for ${damageTotal} ${spellEffect.damage?.type || ''} damage.`;
+                      ? `Critical Hit! ${character.name} casts ${spellName} on ${targetName} for ${damageTotal} ${spellEffect.damage?.type || ''} damage!`
+                      : `${character.name} casts ${spellName}! Hits ${targetName} for ${damageTotal} ${spellEffect.damage?.type || ''} damage.`;
+                    
+                    if (target && target.currentHp <= 0) {
+                      resultMessage += ` ${targetName} is defeated!`;
+                    }
                   } else {
+                    const targetName = target?.name || 'target';
                     resultMessage = isCritMiss 
                       ? `${character.name} casts ${spellName} but the spell goes wide!`
-                      : `${character.name} casts ${spellName} but misses. (${attackTotal} vs AC)`;
+                      : `${character.name} casts ${spellName} at ${targetName} but misses. (${attackTotal} vs AC ${targetAC})`;
                   }
                 } else if (spellEffect.save) {
-                  // Saving throw spell
+                  // Saving throw spell - find target monster
+                  const target = targetId ? monsters.find(m => m.id === targetId) : monsters.find(m => m.currentHp > 0);
+                  const targetName = target?.name || 'target';
+                  
+                  // Get monster's save modifier based on save type
+                  let saveMod = 2; // Default average
+                  if (target) {
+                    // Use appropriate ability modifier for the save
+                    const saveType = spellEffect.save;
+                    if (saveType === 'dex') saveMod = Math.floor(((target as any).dex || 10) - 10) / 2;
+                    else if (saveType === 'con') saveMod = Math.floor(((target as any).con || 10) - 10) / 2;
+                    else if (saveType === 'wis') saveMod = Math.floor(((target as any).wis || 10) - 10) / 2;
+                    else if (saveType === 'int') saveMod = Math.floor(((target as any).int || 10) - 10) / 2;
+                    else if (saveType === 'str') saveMod = Math.floor(((target as any).str || 10) - 10) / 2;
+                    else if (saveType === 'cha') saveMod = Math.floor(((target as any).cha || 10) - 10) / 2;
+                  }
+                  
                   const saveRoll = rollDice(1, 20);
-                  const saveMod = 2; // Average monster save bonus
                   const saveTotal = saveRoll + saveMod;
                   const saveSuccess = saveTotal >= spellSaveDC;
                   
@@ -3463,13 +3538,27 @@ Make it appropriate for the character's level and class. Be creative and atmosph
                       total: damageTotal,
                       type: "damage"
                     });
+                    
+                    // Apply damage to target monster
+                    if (target && activeEncounter) {
+                      target.currentHp = Math.max(0, target.currentHp - damageTotal);
+                      effectApplied = 'spell_damage';
+                    }
                   }
                   
+                  const saveTypeName = (spellEffect.save || 'save').toUpperCase();
                   resultMessage = saveSuccess 
-                    ? `${character.name} casts ${spellName}! Target saves (${saveTotal} vs DC ${spellSaveDC})${spellEffect.saveHalf ? ` for ${damageTotal} ${spellEffect.damage?.type || ''} damage.` : ', avoiding the effect.'}`
-                    : `${character.name} casts ${spellName}! Target fails save (${saveTotal} vs DC ${spellSaveDC}) for ${damageTotal} ${spellEffect.damage?.type || ''} damage!`;
+                    ? `${character.name} casts ${spellName}! ${targetName} makes ${saveTypeName} save (${saveTotal} vs DC ${spellSaveDC})${spellEffect.saveHalf ? ` for ${damageTotal} ${spellEffect.damage?.type || ''} damage.` : ', avoiding the effect.'}`
+                    : `${character.name} casts ${spellName}! ${targetName} fails ${saveTypeName} save (${saveTotal} vs DC ${spellSaveDC}) for ${damageTotal} ${spellEffect.damage?.type || ''} damage!`;
+                  
+                  if (target && target.currentHp <= 0) {
+                    resultMessage += ` ${targetName} is defeated!`;
+                  }
                 } else {
-                  // Auto-hit spell (like Magic Missile)
+                  // Auto-hit spell (like Magic Missile) - find target monster
+                  const target = targetId ? monsters.find(m => m.id === targetId) : monsters.find(m => m.currentHp > 0);
+                  const targetName = target?.name || 'target';
+                  
                   const damageRolls: number[] = [];
                   for (let i = 0; i < damageCalc.dice; i++) {
                     damageRolls.push(rollDice(1, damageCalc.sides));
@@ -3484,7 +3573,17 @@ Make it appropriate for the character's level and class. Be creative and atmosph
                     type: "damage"
                   });
                   
-                  resultMessage = `${character.name} casts ${spellName} for ${damageTotal} ${spellEffect.damage?.type || ''} damage!`;
+                  // Apply damage to target monster
+                  if (target && activeEncounter) {
+                    target.currentHp = Math.max(0, target.currentHp - damageTotal);
+                    effectApplied = 'spell_damage';
+                  }
+                  
+                  resultMessage = `${character.name} casts ${spellName} on ${targetName} for ${damageTotal} ${spellEffect.damage?.type || ''} damage!`;
+                  
+                  if (target && target.currentHp <= 0) {
+                    resultMessage += ` ${targetName} is defeated!`;
+                  }
                 }
                 break;
               }
@@ -3697,6 +3796,25 @@ Make it appropriate for the character's level and class. Be creative and atmosph
           }
           break;
         }
+      }
+
+      // Mark action as used and update encounter state (only in combat)
+      if (activeEncounter && combatState && playerTurn && abilityType === 'spell') {
+        const spellActionType = actionType || 'action';
+        
+        if (spellActionType === 'action') {
+          playerTurn.actionUsed = true;
+        } else if (spellActionType === 'bonus') {
+          playerTurn.bonusActionUsed = true;
+        }
+        
+        combatState.turnStates['player'] = playerTurn;
+        
+        // Update encounter with new combat state and monster HP
+        await storage.updateSoloEncounter(activeEncounter.id, {
+          monsters: monsters,
+          combatState: combatState
+        });
       }
 
       // Log the action
