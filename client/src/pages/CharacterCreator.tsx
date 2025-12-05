@@ -1341,12 +1341,243 @@ export default function CharacterCreator() {
       }
     }
     
+    // Build character features array
+    const features: Array<{
+      id: string;
+      name: string;
+      source: string;
+      level?: number;
+      description: string;
+      isPassive: boolean;
+      combatAction?: boolean;
+      actionType?: string;
+    }> = [];
+    
+    // Parse racial traits from race description
+    if (draft.race && draft.race.traits) {
+      const traitLines = draft.race.traits.split(/\n\n+|\*\*\*/).filter(Boolean);
+      for (const trait of traitLines) {
+        const match = trait.match(/^\*?\*?([^*.]+?)\*?\*?[.:]?\s*([\s\S]+)$/);
+        if (match) {
+          const traitName = match[1].trim().replace(/^\*+|\*+$/g, '').trim();
+          const traitDesc = match[2].trim();
+          if (traitName && traitDesc && traitName.length < 50) {
+            features.push({
+              id: `race_${traitName.toLowerCase().replace(/\s+/g, '_')}_${Date.now()}`,
+              name: traitName,
+              source: 'race',
+              description: traitDesc.slice(0, 500),
+              isPassive: true,
+            });
+          }
+        }
+      }
+      
+      // Also add common racial traits based on race name
+      const raceName = draft.race.name.toLowerCase();
+      const subraceStr = draft.subrace || '';
+      
+      // Add known racial features based on race
+      const knownRacialFeatures: Record<string, Array<{ name: string; desc: string; passive: boolean }>> = {
+        'elf': [
+          { name: 'Darkvision', desc: 'You can see in dim light within 60 feet as if it were bright light, and in darkness as if it were dim light.', passive: true },
+          { name: 'Fey Ancestry', desc: 'You have advantage on saving throws against being charmed, and magic cannot put you to sleep.', passive: true },
+          { name: 'Trance', desc: 'Elves do not sleep. Instead they meditate deeply for 4 hours a day.', passive: true },
+        ],
+        'dwarf': [
+          { name: 'Darkvision', desc: 'You can see in dim light within 60 feet as if it were bright light, and in darkness as if it were dim light.', passive: true },
+          { name: 'Dwarven Resilience', desc: 'You have advantage on saving throws against poison, and you have resistance against poison damage.', passive: true },
+          { name: 'Stonecunning', desc: 'Whenever you make a History check related to the origin of stonework, you are considered proficient and add double your proficiency bonus.', passive: true },
+        ],
+        'halfling': [
+          { name: 'Lucky', desc: 'When you roll a 1 on an attack roll, ability check, or saving throw, you can reroll the die and must use the new roll.', passive: true },
+          { name: 'Brave', desc: 'You have advantage on saving throws against being frightened.', passive: true },
+          { name: 'Halfling Nimbleness', desc: 'You can move through the space of any creature that is of a size larger than yours.', passive: true },
+        ],
+        'human': [
+          { name: 'Versatile', desc: 'Humans gain +1 to all ability scores and proficiency in one skill of their choice.', passive: true },
+        ],
+        'dragonborn': [
+          { name: 'Breath Weapon', desc: 'You can use your action to exhale destructive energy based on your draconic ancestry.', passive: false },
+          { name: 'Damage Resistance', desc: 'You have resistance to the damage type associated with your draconic ancestry.', passive: true },
+        ],
+        'gnome': [
+          { name: 'Darkvision', desc: 'You can see in dim light within 60 feet as if it were bright light, and in darkness as if it were dim light.', passive: true },
+          { name: 'Gnome Cunning', desc: 'You have advantage on all Intelligence, Wisdom, and Charisma saving throws against magic.', passive: true },
+        ],
+        'half-elf': [
+          { name: 'Darkvision', desc: 'You can see in dim light within 60 feet as if it were bright light, and in darkness as if it were dim light.', passive: true },
+          { name: 'Fey Ancestry', desc: 'You have advantage on saving throws against being charmed, and magic cannot put you to sleep.', passive: true },
+          { name: 'Skill Versatility', desc: 'You gain proficiency in two skills of your choice.', passive: true },
+        ],
+        'half-orc': [
+          { name: 'Darkvision', desc: 'You can see in dim light within 60 feet as if it were bright light, and in darkness as if it were dim light.', passive: true },
+          { name: 'Relentless Endurance', desc: 'When you are reduced to 0 HP but not killed, you can drop to 1 HP instead. Once per long rest.', passive: false },
+          { name: 'Savage Attacks', desc: 'When you score a critical hit with a melee weapon attack, you can roll one of the weapon\'s damage dice one additional time.', passive: true },
+        ],
+        'tiefling': [
+          { name: 'Darkvision', desc: 'You can see in dim light within 60 feet as if it were bright light, and in darkness as if it were dim light.', passive: true },
+          { name: 'Hellish Resistance', desc: 'You have resistance to fire damage.', passive: true },
+          { name: 'Infernal Legacy', desc: 'You know the thaumaturgy cantrip. At 3rd level you can cast hellish rebuke once per long rest.', passive: false },
+        ],
+      };
+      
+      // Add known racial features if race found
+      for (const [raceKey, raceFeatures] of Object.entries(knownRacialFeatures)) {
+        if (raceName.includes(raceKey) || raceKey.includes(raceName)) {
+          for (const feat of raceFeatures) {
+            if (!features.some(f => f.name.toLowerCase() === feat.name.toLowerCase())) {
+              features.push({
+                id: `race_${feat.name.toLowerCase().replace(/\s+/g, '_')}_${Date.now()}`,
+                name: feat.name,
+                source: 'race',
+                description: feat.desc,
+                isPassive: feat.passive,
+                combatAction: !feat.passive,
+              });
+            }
+          }
+          break;
+        }
+      }
+    }
+    
+    // Add dragonborn ancestry if selected
+    if (draft.draconicAncestry) {
+      const ancestry = DRACONIC_ANCESTRY.find(d => d.dragon === draft.draconicAncestry);
+      if (ancestry) {
+        features.push({
+          id: `race_draconic_ancestry_${Date.now()}`,
+          name: `${ancestry.dragon} Dragon Ancestry`,
+          source: 'race',
+          description: `Your breath weapon deals ${ancestry.damageType} damage (${ancestry.breathWeapon}). You have resistance to ${ancestry.damageType} damage.`,
+          isPassive: true,
+        });
+      }
+    }
+    
+    // Parse class features from class description
+    if (draft.dndClass) {
+      const className = draft.dndClass.name.toLowerCase();
+      const characterLevel = draft.level || 1;
+      
+      // Common class features at level 1
+      const classFeatures: Record<string, Array<{ name: string; desc: string; level: number; passive: boolean; action?: string }>> = {
+        'barbarian': [
+          { name: 'Rage', desc: 'In battle, you fight with primal ferocity. Bonus action to enter rage for +2 damage, resistance to physical damage, advantage on STR checks.', level: 1, passive: false, action: 'bonus' },
+          { name: 'Unarmored Defense', desc: 'While not wearing armor, your AC equals 10 + DEX modifier + CON modifier. You can use a shield.', level: 1, passive: true },
+        ],
+        'bard': [
+          { name: 'Bardic Inspiration', desc: 'You can inspire others with your words or music. As a bonus action, give one creature a Bardic Inspiration die (d6).', level: 1, passive: false, action: 'bonus' },
+          { name: 'Spellcasting', desc: 'You have learned to cast spells using your charisma. Spell save DC = 8 + proficiency + CHA modifier.', level: 1, passive: true },
+        ],
+        'cleric': [
+          { name: 'Spellcasting', desc: 'As a conduit for divine power, you can cast cleric spells. Spell save DC = 8 + proficiency + WIS modifier.', level: 1, passive: true },
+          { name: 'Divine Domain', desc: 'Choose a domain related to your deity. Your domain grants domain spells and features.', level: 1, passive: true },
+        ],
+        'druid': [
+          { name: 'Druidic', desc: 'You know Druidic, the secret language of druids. You can speak and leave hidden messages in Druidic.', level: 1, passive: true },
+          { name: 'Spellcasting', desc: 'Drawing on the divine essence of nature, you can cast druid spells. Spell save DC = 8 + proficiency + WIS modifier.', level: 1, passive: true },
+        ],
+        'fighter': [
+          { name: 'Fighting Style', desc: 'You adopt a particular style of fighting as your specialty.', level: 1, passive: true },
+          { name: 'Second Wind', desc: 'You have a limited well of stamina. Bonus action to regain 1d10 + fighter level HP. Once per short rest.', level: 1, passive: false, action: 'bonus' },
+        ],
+        'monk': [
+          { name: 'Unarmored Defense', desc: 'While not wearing armor or shield, your AC equals 10 + DEX modifier + WIS modifier.', level: 1, passive: true },
+          { name: 'Martial Arts', desc: 'You can use DEX instead of STR for monk weapons and unarmed strikes. Your unarmed strike uses a d4 damage die.', level: 1, passive: true },
+        ],
+        'paladin': [
+          { name: 'Divine Sense', desc: 'As an action, you can detect celestials, fiends, and undead within 60 feet.', level: 1, passive: false, action: 'action' },
+          { name: 'Lay on Hands', desc: 'You have a pool of healing power equal to 5 x paladin level. As an action, restore HP from this pool.', level: 1, passive: false, action: 'action' },
+        ],
+        'ranger': [
+          { name: 'Favored Enemy', desc: 'You have significant experience studying, tracking, hunting, and even talking to a certain type of enemy.', level: 1, passive: true },
+          { name: 'Natural Explorer', desc: 'You are adept at traveling and surviving in the wilderness.', level: 1, passive: true },
+        ],
+        'rogue': [
+          { name: 'Expertise', desc: 'Choose two of your skill proficiencies. Your proficiency bonus is doubled for ability checks using those skills.', level: 1, passive: true },
+          { name: 'Sneak Attack', desc: 'Once per turn, deal extra 1d6 damage when you have advantage or an ally within 5 ft of the target.', level: 1, passive: true },
+          { name: 'Thieves\' Cant', desc: 'A secret mix of dialect, jargon, and code that allows you to hide messages in seemingly normal conversation.', level: 1, passive: true },
+        ],
+        'sorcerer': [
+          { name: 'Spellcasting', desc: 'An event in your past left a mark of arcane power. Spell save DC = 8 + proficiency + CHA modifier.', level: 1, passive: true },
+          { name: 'Sorcerous Origin', desc: 'Choose a sorcerous origin that describes the source of your innate magical power.', level: 1, passive: true },
+        ],
+        'warlock': [
+          { name: 'Otherworldly Patron', desc: 'You have struck a bargain with an otherworldly being of your choice.', level: 1, passive: true },
+          { name: 'Pact Magic', desc: 'You can cast warlock spells using spell slots that recharge on a short rest.', level: 1, passive: true },
+        ],
+        'wizard': [
+          { name: 'Spellcasting', desc: 'As a student of arcane magic, you have a spellbook. Spell save DC = 8 + proficiency + INT modifier.', level: 1, passive: true },
+          { name: 'Arcane Recovery', desc: 'Once per day during a short rest, recover spell slots with combined level up to half your wizard level (rounded up).', level: 1, passive: false },
+        ],
+      };
+      
+      // Add class features
+      for (const [classKey, classFeatList] of Object.entries(classFeatures)) {
+        if (className.includes(classKey)) {
+          for (const feat of classFeatList) {
+            if (feat.level <= characterLevel) {
+              features.push({
+                id: `class_${feat.name.toLowerCase().replace(/\s+/g, '_')}_${Date.now()}`,
+                name: feat.name,
+                source: 'class',
+                level: feat.level,
+                description: feat.desc,
+                isPassive: feat.passive,
+                combatAction: !feat.passive,
+                actionType: feat.action,
+              });
+            }
+          }
+          break;
+        }
+      }
+    }
+    
+    // Add subclass features
+    if (draft.selectedSubclass) {
+      features.push({
+        id: `subclass_${draft.selectedSubclass.slug}_${Date.now()}`,
+        name: draft.selectedSubclass.name,
+        source: 'subclass',
+        level: 1,
+        description: draft.selectedSubclass.desc?.slice(0, 500) || `You have chosen the ${draft.selectedSubclass.name} path.`,
+        isPassive: true,
+      });
+      
+      // Add subclass choice if applicable
+      if (draft.subclassChoice) {
+        features.push({
+          id: `subclass_choice_${Date.now()}`,
+          name: draft.subclassChoice,
+          source: 'subclass',
+          level: 1,
+          description: `Your chosen specialization within ${draft.selectedSubclass.name}.`,
+          isPassive: true,
+        });
+      }
+    }
+    
+    // Add background feature
+    if (draft.background && draft.background.feature) {
+      features.push({
+        id: `background_${draft.background.slug}_${Date.now()}`,
+        name: draft.background.feature,
+        source: 'background',
+        description: draft.background.feature_desc || `Feature from the ${draft.background.name} background.`,
+        isPassive: true,
+      });
+    }
+    
     createCharacterMutation.mutate({
       name: draft.name,
       race: draft.race.slug,
       subrace: draft.subrace || null,
       draconicAncestry: draft.draconicAncestry || null,
       class: draft.dndClass.slug,
+      subclass: draft.selectedSubclass?.slug || null,
       str: draft.str,
       dex: draft.dex,
       con: draft.con,
@@ -1357,6 +1588,8 @@ export default function CharacterCreator() {
       inventory: startingInventory,
       equipment: equipment,
       coins: draft.coins,
+      features: features,
+      background: draft.background?.slug || null,
     });
   };
 

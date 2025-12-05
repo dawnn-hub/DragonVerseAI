@@ -9,7 +9,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
 import { queryClient } from "@/lib/queryClient";
 import { getCharacters, deleteCharacter, generateCharacterPortrait } from "@/lib/api";
-import type { Character, EquipmentSlots } from "@shared/schema";
+import type { Character, EquipmentSlots, CharacterFeature } from "@shared/schema";
 import { calculateAC, calculateMaxHP, getProficiencyBonus, getAbilityMod } from "@shared/combatStats";
 import { getXPProgressPercent, getXPForNextLevel, getXPForCurrentLevel, canLevelUp } from "@shared/progression";
 import fantasyBackground from "@assets/generated_images/fantasy_tavern_adventurer_guild.png";
@@ -97,6 +97,167 @@ function formatRaceName(race: string, subrace?: string | null): string {
 
 function formatClassName(className: string): string {
   return className.charAt(0).toUpperCase() + className.slice(1);
+}
+
+function FeaturesDisplay({ character }: { character: Character }) {
+  const features = (character.features as CharacterFeature[]) || [];
+  
+  const racialTraits = features.filter(f => f.source === 'race');
+  const classFeatures = features.filter(f => f.source === 'class');
+  const subclassFeatures = features.filter(f => f.source === 'subclass');
+  const backgroundFeatures = features.filter(f => f.source === 'background');
+  const feats = features.filter(f => f.source === 'feat');
+  
+  const hasFeatures = racialTraits.length > 0 || classFeatures.length > 0 || 
+                      subclassFeatures.length > 0 || backgroundFeatures.length > 0 || feats.length > 0;
+  
+  if (!hasFeatures) return null;
+  
+  const getSourceColor = (source: string) => {
+    switch (source) {
+      case 'race': return 'bg-emerald-100 border-emerald-300 text-emerald-800';
+      case 'class': return 'bg-blue-100 border-blue-300 text-blue-800';
+      case 'subclass': return 'bg-purple-100 border-purple-300 text-purple-800';
+      case 'background': return 'bg-orange-100 border-orange-300 text-orange-800';
+      case 'feat': return 'bg-red-100 border-red-300 text-red-800';
+      default: return 'bg-gray-100 border-gray-300 text-gray-800';
+    }
+  };
+  
+  const getSourceIcon = (source: string) => {
+    switch (source) {
+      case 'race': return '🧬';
+      case 'class': return '⚔️';
+      case 'subclass': return '✨';
+      case 'background': return '📜';
+      case 'feat': return '🎯';
+      default: return '📋';
+    }
+  };
+  
+  return (
+    <div className="mb-3 space-y-2">
+      {/* Racial Traits */}
+      {racialTraits.length > 0 && (
+        <div>
+          <div className="text-[10px] font-semibold text-emerald-700 uppercase mb-1 flex items-center gap-1">
+            <span>{getSourceIcon('race')}</span> Racial Traits
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {racialTraits.slice(0, 3).map((trait, idx) => (
+              <Badge 
+                key={idx} 
+                variant="outline" 
+                className={`text-[10px] py-0 px-1.5 ${getSourceColor('race')}`}
+                title={trait.description}
+              >
+                {trait.name}
+              </Badge>
+            ))}
+            {racialTraits.length > 3 && (
+              <Badge variant="outline" className="text-[10px] py-0 px-1.5 bg-emerald-50 border-emerald-200 text-emerald-600">
+                +{racialTraits.length - 3} more
+              </Badge>
+            )}
+          </div>
+        </div>
+      )}
+      
+      {/* Class Features */}
+      {classFeatures.length > 0 && (
+        <div>
+          <div className="text-[10px] font-semibold text-blue-700 uppercase mb-1 flex items-center gap-1">
+            <span>{getSourceIcon('class')}</span> Class Features
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {classFeatures.slice(0, 3).map((feat, idx) => (
+              <Badge 
+                key={idx} 
+                variant="outline" 
+                className={`text-[10px] py-0 px-1.5 ${getSourceColor('class')}`}
+                title={feat.description}
+              >
+                {feat.name}
+              </Badge>
+            ))}
+            {classFeatures.length > 3 && (
+              <Badge variant="outline" className="text-[10px] py-0 px-1.5 bg-blue-50 border-blue-200 text-blue-600">
+                +{classFeatures.length - 3} more
+              </Badge>
+            )}
+          </div>
+        </div>
+      )}
+      
+      {/* Subclass Features */}
+      {subclassFeatures.length > 0 && (
+        <div>
+          <div className="text-[10px] font-semibold text-purple-700 uppercase mb-1 flex items-center gap-1">
+            <span>{getSourceIcon('subclass')}</span> {character.subclass ? formatClassName(character.subclass.replace(/-/g, ' ')) : 'Subclass'}
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {subclassFeatures.slice(0, 3).map((feat, idx) => (
+              <Badge 
+                key={idx} 
+                variant="outline" 
+                className={`text-[10px] py-0 px-1.5 ${getSourceColor('subclass')}`}
+                title={feat.description}
+              >
+                {feat.name}
+              </Badge>
+            ))}
+            {subclassFeatures.length > 3 && (
+              <Badge variant="outline" className="text-[10px] py-0 px-1.5 bg-purple-50 border-purple-200 text-purple-600">
+                +{subclassFeatures.length - 3} more
+              </Badge>
+            )}
+          </div>
+        </div>
+      )}
+      
+      {/* Background Feature */}
+      {backgroundFeatures.length > 0 && (
+        <div>
+          <div className="text-[10px] font-semibold text-orange-700 uppercase mb-1 flex items-center gap-1">
+            <span>{getSourceIcon('background')}</span> Background
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {backgroundFeatures.map((feat, idx) => (
+              <Badge 
+                key={idx} 
+                variant="outline" 
+                className={`text-[10px] py-0 px-1.5 ${getSourceColor('background')}`}
+                title={feat.description}
+              >
+                {feat.name}
+              </Badge>
+            ))}
+          </div>
+        </div>
+      )}
+      
+      {/* Feats */}
+      {feats.length > 0 && (
+        <div>
+          <div className="text-[10px] font-semibold text-red-700 uppercase mb-1 flex items-center gap-1">
+            <span>{getSourceIcon('feat')}</span> Feats
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {feats.map((feat, idx) => (
+              <Badge 
+                key={idx} 
+                variant="outline" 
+                className={`text-[10px] py-0 px-1.5 ${getSourceColor('feat')}`}
+                title={feat.description}
+              >
+                {feat.name}
+              </Badge>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 function CharacterCard({ 
@@ -332,6 +493,9 @@ function CharacterCard({
                 </div>
               </div>
             )}
+
+            {/* Features Section - Racial, Class, Subclass */}
+            <FeaturesDisplay character={character} />
 
             {/* Action Buttons */}
             <div className="flex gap-2">
