@@ -2942,15 +2942,60 @@ Make it appropriate for the character's level and class. Be creative and atmosph
       let victoryData = null;
       if (allDefeated) {
         const xpReward = encounter.experienceReward || 0;
-        victoryData = {
-          experienceReward: xpReward,
-          loot: encounter.loot
-        };
         
-        // Award XP to character
-        if (xpReward > 0) {
-          await storage.addExperience(character.id, xpReward);
+        // Get all characters in party for XP split (future multiplayer support)
+        // For now, solo play awards full XP to the single character
+        const partySize = 1; // Will be dynamic in multiplayer
+        const xpPerCharacter = Math.floor(xpReward / partySize);
+        
+        // Award XP to character immediately
+        let updatedCharacter = character;
+        if (xpPerCharacter > 0) {
+          updatedCharacter = await storage.addExperience(character.id, xpPerCharacter) || character;
         }
+        
+        // Calculate gold from loot (TreasureLoot structure)
+        const treasureLoot = encounter.loot as TreasureLoot | null;
+        const goldEarned = treasureLoot?.coins?.gold || 0;
+        const silverEarned = treasureLoot?.coins?.silver || 0;
+        const copperEarned = treasureLoot?.coins?.copper || 0;
+        const magicItemsFound = treasureLoot?.items || [];
+        
+        // Get defeated monsters summary
+        const defeatedMonsters = monsters.map(m => ({
+          name: m.name,
+          cr: MONSTER_CR_XP[m.monsterId]?.cr || 0,
+          xp: MONSTER_CR_XP[m.monsterId]?.xp || 0
+        }));
+        
+        // Build comprehensive combat summary
+        victoryData = {
+          victory: true,
+          combatSummary: {
+            monstersDefeated: defeatedMonsters,
+            totalMonsters: monsters.length,
+            roundsElapsed: encounter.round || 1,
+          },
+          rewards: {
+            totalXP: xpReward,
+            xpPerCharacter: xpPerCharacter,
+            partySize: partySize,
+            coins: {
+              gold: goldEarned,
+              silver: silverEarned,
+              copper: copperEarned
+            },
+            magicItems: magicItemsFound
+          },
+          characterProgress: {
+            characterId: character.id,
+            characterName: character.name,
+            previousXP: character.experience || 0,
+            newXP: (character.experience || 0) + xpPerCharacter,
+            currentLevel: updatedCharacter.level,
+            xpToNextLevel: XP_THRESHOLDS[updatedCharacter.level]?.medium || 0
+          }
+        };
         
         // End combat
         await storage.updateSoloEncounter(encounter.id, { status: 'completed' });
@@ -2959,7 +3004,13 @@ Make it appropriate for the character's level and class. Be creative and atmosph
           sessionId,
           type: 'combat_end',
           actor: 'system',
-          payload: { victory: true, xp: xpReward },
+          payload: { 
+            victory: true, 
+            xpTotal: xpReward,
+            xpAwarded: xpPerCharacter,
+            goldEarned,
+            monstersDefeated: defeatedMonsters.length
+          },
           result: 'victory'
         });
       }
@@ -2976,6 +3027,81 @@ Make it appropriate for the character's level and class. Be creative and atmosph
     } catch (error) {
       console.error("Combat attack error:", error);
       res.status(500).json({ error: "Failed to process attack" });
+    }
+  });
+
+  // Get combat summary for completed encounter
+  app.get("/api/solo-sessions/:sessionId/encounters/:encounterId/summary", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const { sessionId, encounterId } = req.params;
+
+      const session = await storage.getSoloSession(sessionId);
+      if (!session || session.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+
+      const encounter = await storage.getSoloEncounter(encounterId);
+      if (!encounter || encounter.sessionId !== sessionId) {
+        res.status(404).json({ error: "Encounter not found" });
+        return;
+      }
+
+      if (encounter.status !== 'completed') {
+        res.status(400).json({ error: "Encounter is not completed" });
+        return;
+      }
+
+      const character = await storage.getCharacter(session.characterId);
+      if (!character) {
+        res.status(404).json({ error: "Character not found" });
+        return;
+      }
+
+      // Get monsters that were in the encounter
+      const monsters = encounter.monsters as MonsterInstance[] || [];
+      
+      // Calculate XP and loot from stored data
+      const xpReward = encounter.experienceReward || 0;
+      const treasureLoot = encounter.loot as TreasureLoot | null;
+      
+      // Get defeated monsters summary
+      const defeatedMonsters = monsters.map(m => ({
+        name: m.name,
+        cr: MONSTER_CR_XP[m.monsterId]?.cr || 0,
+        xp: MONSTER_CR_XP[m.monsterId]?.xp || 0
+      }));
+
+      res.json({
+        encounterId: encounter.id,
+        encounterName: encounter.name,
+        status: encounter.status,
+        combatSummary: {
+          monstersDefeated: defeatedMonsters,
+          totalMonsters: monsters.length,
+          roundsElapsed: encounter.round || 1,
+        },
+        rewards: {
+          totalXP: xpReward,
+          coins: {
+            gold: treasureLoot?.coins?.gold || 0,
+            silver: treasureLoot?.coins?.silver || 0,
+            copper: treasureLoot?.coins?.copper || 0
+          },
+          magicItems: treasureLoot?.items || []
+        },
+        character: {
+          id: character.id,
+          name: character.name,
+          currentXP: character.experience || 0,
+          level: character.level,
+          xpToNextLevel: XP_THRESHOLDS[character.level]?.medium || 0
+        }
+      });
+    } catch (error) {
+      console.error("Get combat summary error:", error);
+      res.status(500).json({ error: "Failed to get combat summary" });
     }
   });
 
