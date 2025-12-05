@@ -1,0 +1,228 @@
+Think of combat as a battlefield showdown: You and your party (allies) vs. monsters/NPCs (enemies). Your Dungeon Master (DM) describes the scene, rolls for hidden stuff, and referees rules. You describe what your character does; dice decide success.
+Key Terms Before We Start:
+
+d20: A 20-sided die—the heart of most rolls.
+Hit Points (HP): Your "health." Lose all = unconscious/dying.
+Armor Class (AC): Number enemies must beat to hit you (10 + armor/dex bonuses).
+Proficiency Bonus: +2 at level 1, up to +6 at 20. Adds to skilled rolls.
+Advantage/Disadvantage: Roll two d20s, take higher (adv) or lower (disadv).
+Passive Perception: 10 + Perception mod/2—for noticing without rolling.
+
+1. How Combat Starts
+
+Surprise Round (optional, DM decides): If one side is unaware (e.g., you ambush goblins), the surprised side skips their first turn—no movement, action, or bonus action (reactions ok after). Roll Perception vs. Stealth to avoid surprise.
+Initiative: Everyone rolls d20 + Dexterity modifier. Highest goes first. Ties? DM chooses or reroll. Order is fixed (e.g., Goblin 22, You 18, Ally 15...).
+Track on paper/app: List names + numbers.
+
+Positions: DM sets the map (grid paper, theater-of-mind, or online tool like Roll20). 1 square = 5 feet.
+
+Combat loops: Round 1 (all act), Round 2, etc., until one side flees, dies, or surrenders.
+2. The Structure of Your Turn
+Each turn (your ~6 seconds): Move + Action + (Bonus Action?) + (Reaction later).
+
+Movement: Up to your speed (usually 30 ft = 6 squares). Split anytime (before/after action).
+Difficult Terrain: Costs 2 ft per 1 ft moved (mud, rubble).
+Standing Up: Half speed from prone.
+Jumping/Climbing/Swimming: Part of movement, may need Athletics check.
+
+Main Action: Pick one (see table below).
+Bonus Action: Only if a spell/class feature says "bonus action" (e.g., Barbarian Rage). Max 1/turn.
+Reaction: Once per round (not just your turn). Triggers like "enemy moves away" (Opportunity Attack).
+Free Stuff:
+Talk (yell "Flank him!").
+Interact: 1 free object (draw weapon, open door, pick up item). Extra = action.
+
+
+Example Turn: Move 15 ft to enemy → Attack (action) → Off-hand attack (bonus) → Enemy flees → Opportunity Attack (reaction).
+3. Actions in Combat
+Your main choice! Most common: Attack. Full list from Player's Handbook (PHB p. 192-193).
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ActionWhat It DoesWhen to UseAttackMake one melee (close) or ranged (arrow) attack. Higher levels = Extra Attacks (e.g., Fighter 2 at lvl5).
+Special Melee Attacks (replace one attack):
+• Grapple: Contested Athletics (you) vs. their Athletics/Acrobatics. Success: Their speed=0, restrained.
+• Shove: Contested Athletics vs. theirs. Push 5 ft or knock prone.Core damage dealer. Unarmed = 1 + STR bludg.Cast a SpellCast a spell with "1 action" time (most). Verbal/Somatic/Material components.Wizards/Clerics: Fireball! Check spellbook.DashDouble your speed (60 ft base). Bonus actions too (Monk).Chase/escape.DisengageNo Opportunity Attacks from you this turn. Move safely.Flee melee without free hits.DodgeAttacks vs. you: Disadv (if you see). DEX saves: Adv.Low HP? Tank incoming.HelpAlly gets Adv on next Attack or Ability Check vs. target (lasts 1 turn).Buff Rogue's Sneak Attack.HideDEX (Stealth) check vs. enemy Passive Perception. Success: Invisible to them.Set up Sneak Attack.ReadyPrep: "If X happens, do Y." (e.g., "If goblin nears, Fire Bolt.") Use reaction to trigger.Interrupt enemy spell.SearchWis (Perception) to find hidden doors/creatures.Scout traps.Use an ObjectDrink potion, throw alchemist fire, ring bell.Heal mid-fight.ImproviseCreative: "I swing chandelier!" DM judges.Fun moments.
+Notes: Class features add more (e.g., Rogue Cunning Action: Bonus Dash/Hide/Disengage).
+4. Resolving Attacks
+
+Attack Roll: d20 + Proficiency (if proficient) + Ability Mod (STR melee, DEX ranged/finesse) + other bonuses vs. AC.
+Hit: Roll damage (dice + mod).
+Critical Hit: Natural 20! Double damage dice (roll twice, add mod once).
+
+Damage Types: Slashing (sword), Piercing (arrow), Bludgeoning (hammer), Fire, Poison, etc. Resistances halve.
+Healing: Regain HP (potions, spells). Can't go over max.
+
+Example: Longsword Attack: d20 + 5 (prof+STR) = 17 vs. AC 15 → Hit! 1d8+3 slashing = roll 6+3=9 damage.
+5. Spells in Combat
+
+Slots: Limited "mana" per day/level.
+Cast Time: Most 1 action. Some bonus (Healing Word), reaction (Shield).
+Range/Area: Check spell.
+Concentration: Hold 1 spell active (e.g., Haste). Damage? DEX save or drop it.
+Counterspell: Reaction to cancel enemy spell.
+
+6. Movement & Position
+
+5-ft Grid: Standard (optional theater-of-mind).
+Melee Reach: 5 ft (most weapons).
+Ranged: Longbow 150/600 ft (disadv past 150).
+Opportunity Attack: Reaction! When enemy leaves your reach. Auto if Disengage skipped.
+
+7. Cover & Terrain
+
+Half Cover: +2 AC/DEX saves (barrel).
+Three-Quarters: +5 (thick wall).
+Full: Can't target.
+
+8. Conditions (Full Official List)
+Conditions change how you fight. Spells/monsters apply them.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ConditionEffectsBlindedCan't see. Auto-fail sight DEX saves. Attacks vs. you: Adv. Your attacks/Stealth: Disadv.CharmedCan't attack charmer. Favorable to them.DeafenedCan't hear. Disadv on hearing CON saves.FrightenedDisadv attacks/checks while source visible. Can't approach source.GrappledSpeed 0. Ends if grappler incapacitated.IncapacitatedNo actions/reactions.InvisibleAttacks vs. them: Disadv (unless they attack). Their attacks: Adv.ParalyzedIncapacitated. Can't move/speak. Auto-fail DEX saves. Attacks vs.: Adv (melee auto-crit).PetrifiedIncapacitated. Immune poison/disease. Resistance all damage.PoisonedDisadv attacks/checks.ProneDisadv attacks. Melee vs.: Adv. Ranged vs.: Disadv. Stand: Half speed.RestrainedSpeed 0. Disadv DEX attacks/checks/saves. Attacks vs.: Adv.StunnedIncapacitated. Can't move/speak. Auto-fail STR/DEX saves. Attacks vs.: Adv.UnconsciousIncapacitated. Prone. Drops items. Auto-fail checks/saves. Attacks vs.: Adv (melee auto-crit).
+Exhaustion (separate): Levels 1-6. Stacks from no sleep/starve. 1: Disadv checks. 6: Death.
+9. Death & Dying
+
+0 HP: Unconscious, prone. Start Death Saving Throws (turn start).
+d20: 10+ = Success (mark 1/3). <10 = Failure (1/3).
+Nat 20: 1 HP, conscious!
+Nat 1: 2 Failures.
+3 Successes: 1 HP, conscious.
+3 Failures: Dead.
+
+Damage at 0 HP: Instant death if ≥ current HP.
+Stabilize: Healer’s kit or Medicine DC10 (no saves needed).
+Mass Healing: Revives if not dead.
+
+10. Beginner Tactics
+
+Focus Fire: Pile damage on one enemy. Kills faster.
+Position: Flank (optional rule: Adv if 2+ allies). Use cover.
+Party Roles: Tank (high AC/HP), Damage (attacks), Healer (spare slots), Control (crowd control spells).
+Short Rest: After fights, spend Hit Dice (d6-d12) to heal.
+Retreat: Dash/Disengage. DM may allow.

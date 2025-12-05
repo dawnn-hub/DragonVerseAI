@@ -23,9 +23,37 @@ import {
   type Character,
   type EquipmentSlots,
   type TreasureRoll,
+  type DeathSaveState,
+  type ActiveCondition,
+  type ConcentrationState,
+  type CoverType,
   XP_THRESHOLDS,
   CR_XP
 } from "@shared/schema";
+import {
+  CONDITIONS,
+  rollDeathSave,
+  createInitialDeathSaveState,
+  checkInstantDeath,
+  resolveAdvantageDisadvantage,
+  rollWithAdvantage,
+  rollWithDisadvantage,
+  calculateAttackAdvantageState,
+  calculateACWithCover,
+  resolveAttackRoll,
+  checkOpportunityAttack,
+  calculateConcentrationDC,
+  rollConcentrationSave,
+  rollInitiative as rollCombatInitiative,
+  sortInitiativeOrder,
+  resolveGrapple,
+  resolveShove,
+  calculateMovementCost,
+  getStandFromProneCost,
+  COMBAT_ACTIONS,
+  COVER_TYPES,
+  type ConditionId
+} from "@shared/combat";
 import { 
   calculateAC, 
   getCharacterCombatStats,
@@ -2951,6 +2979,666 @@ Make it appropriate for the character's level and class. Be creative and atmosph
     }
   });
 
+  // PHB Death Saving Throw (p. 197)
+  app.post("/api/solo-sessions/:sessionId/combat/death-save", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const { sessionId } = req.params;
+
+      const session = await storage.getSoloSession(sessionId);
+      if (!session || session.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+
+      const encounter = await storage.getActiveEncounterBySessionId(sessionId);
+      if (!encounter) {
+        res.status(404).json({ error: "No active combat" });
+        return;
+      }
+
+      const character = await storage.getCharacter(session.characterId);
+      if (!character) {
+        res.status(404).json({ error: "Character not found" });
+        return;
+      }
+
+      // Check if player is at 0 HP
+      if (session.currentHp !== 0) {
+        res.status(400).json({ error: "You are not making death saves (HP is not 0)" });
+        return;
+      }
+
+      const combatState = encounter.combatState as CombatState;
+      
+      // PHB: Death saves are made at the start of your turn (once per turn)
+      if (combatState.currentTurnId !== 'player') {
+        res.status(400).json({ error: "Death saves can only be rolled on your turn" });
+        return;
+      }
+      
+      // Check if death save already rolled this turn
+      const playerTurn = combatState.turnStates['player'];
+      if (playerTurn?.deathSaveRolledThisTurn) {
+        res.status(400).json({ error: "You have already rolled your death save this turn" });
+        return;
+      }
+      
+      // Get or initialize death save state
+      let deathSaves: DeathSaveState = combatState.playerDeathSaves || createInitialDeathSaveState();
+      
+      if (deathSaves.stable) {
+        res.status(400).json({ error: "You are already stable" });
+        return;
+      }
+      
+      if (deathSaves.dead) {
+        res.status(400).json({ error: "You have already died" });
+        return;
+      }
+
+      // Roll the death save
+      const { newState, roll, result, message } = rollDeathSave(deathSaves);
+      
+      // Mark death save as rolled this turn
+      combatState.turnStates['player'].deathSaveRolledThisTurn = true;
+      
+      // Update combat state
+      combatState.playerDeathSaves = newState;
+
+      // Log the death save
+      await storage.createSoloLog({
+        sessionId,
+        type: 'death_save',
+        actor: character.name,
+        payload: { 
+          roll, 
+          result,
+          successes: newState.successes, 
+          failures: newState.failures,
+          stable: newState.stable,
+          dead: newState.dead
+        },
+        result: result
+      });
+
+      // Handle revive (natural 20)
+      let currentHp = session.currentHp;
+      if (result === 'revived') {
+        currentHp = 1;
+        await storage.updateSoloSession(sessionId, userId, { currentHp: 1 });
+        combatState.playerDeathSaves = undefined; // Clear death saves
+        
+        // Remove unconscious condition
+        combatState.playerConditions = (combatState.playerConditions || []).filter(c => c.id !== 'unconscious');
+      }
+
+      // Handle death
+      if (newState.dead) {
+        await storage.updateSoloEncounter(encounter.id, { status: 'completed' });
+        await storage.updateSoloSession(sessionId, userId, { status: 'failed' });
+        
+        await storage.createSoloLog({
+          sessionId,
+          type: 'combat_end',
+          actor: 'system',
+          payload: { victory: false, cause: 'death_saves_failed' },
+          result: 'defeat'
+        });
+      }
+
+      await storage.updateSoloEncounter(encounter.id, { combatState });
+
+      res.json({
+        roll,
+        result,
+        message,
+        deathSaves: newState,
+        currentHp,
+        revived: result === 'revived',
+        dead: newState.dead
+      });
+    } catch (error) {
+      console.error("Death save error:", error);
+      res.status(500).json({ error: "Failed to roll death save" });
+    }
+  });
+
+  // PHB Dash Action (p. 192) - Double movement for this turn
+  app.post("/api/solo-sessions/:sessionId/combat/dash", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const { sessionId } = req.params;
+
+      const session = await storage.getSoloSession(sessionId);
+      if (!session || session.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+
+      const encounter = await storage.getActiveEncounterBySessionId(sessionId);
+      if (!encounter) {
+        res.status(404).json({ error: "No active combat" });
+        return;
+      }
+
+      const combatState = encounter.combatState as CombatState;
+      if (combatState.currentTurnId !== 'player') {
+        res.status(400).json({ error: "Not your turn" });
+        return;
+      }
+
+      const playerTurn = combatState.turnStates['player'];
+      if (playerTurn.actionUsed) {
+        res.status(400).json({ error: "You have already used your action this turn" });
+        return;
+      }
+
+      const character = await storage.getCharacter(session.characterId);
+      if (!character) {
+        res.status(404).json({ error: "Character not found" });
+        return;
+      }
+
+      // Dash grants additional movement equal to speed
+      const speed = getPlayerSpeed(character);
+      playerTurn.movementRemaining += speed;
+      playerTurn.actionUsed = true;
+      combatState.turnStates['player'] = playerTurn;
+
+      await storage.updateSoloEncounter(encounter.id, { combatState });
+
+      await storage.createSoloLog({
+        sessionId,
+        type: 'action',
+        actor: character.name,
+        payload: { action: 'Dash', extraMovement: speed, totalMovement: playerTurn.movementRemaining },
+        result: 'success'
+      });
+
+      res.json({
+        action: 'Dash',
+        extraMovement: speed,
+        movementRemaining: playerTurn.movementRemaining,
+        message: `You dash! Gained ${speed} ft of movement. Total: ${playerTurn.movementRemaining} ft remaining.`
+      });
+    } catch (error) {
+      console.error("Dash action error:", error);
+      res.status(500).json({ error: "Failed to use Dash" });
+    }
+  });
+
+  // PHB Disengage Action (p. 192) - No opportunity attacks this turn
+  app.post("/api/solo-sessions/:sessionId/combat/disengage", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const { sessionId } = req.params;
+
+      const session = await storage.getSoloSession(sessionId);
+      if (!session || session.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+
+      const encounter = await storage.getActiveEncounterBySessionId(sessionId);
+      if (!encounter) {
+        res.status(404).json({ error: "No active combat" });
+        return;
+      }
+
+      const combatState = encounter.combatState as CombatState;
+      if (combatState.currentTurnId !== 'player') {
+        res.status(400).json({ error: "Not your turn" });
+        return;
+      }
+
+      const playerTurn = combatState.turnStates['player'];
+      if (playerTurn.actionUsed) {
+        res.status(400).json({ error: "You have already used your action this turn" });
+        return;
+      }
+
+      const character = await storage.getCharacter(session.characterId);
+      if (!character) {
+        res.status(404).json({ error: "Character not found" });
+        return;
+      }
+
+      // Disengage prevents opportunity attacks
+      playerTurn.hasDisengaged = true;
+      playerTurn.actionUsed = true;
+      combatState.turnStates['player'] = playerTurn;
+
+      await storage.updateSoloEncounter(encounter.id, { combatState });
+
+      await storage.createSoloLog({
+        sessionId,
+        type: 'action',
+        actor: character.name,
+        payload: { action: 'Disengage' },
+        result: 'success'
+      });
+
+      res.json({
+        action: 'Disengage',
+        message: 'You disengage! Your movement does not provoke opportunity attacks this turn.'
+      });
+    } catch (error) {
+      console.error("Disengage action error:", error);
+      res.status(500).json({ error: "Failed to use Disengage" });
+    }
+  });
+
+  // PHB Dodge Action (p. 192) - Attacks against you have disadvantage
+  app.post("/api/solo-sessions/:sessionId/combat/dodge", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const { sessionId } = req.params;
+
+      const session = await storage.getSoloSession(sessionId);
+      if (!session || session.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+
+      const encounter = await storage.getActiveEncounterBySessionId(sessionId);
+      if (!encounter) {
+        res.status(404).json({ error: "No active combat" });
+        return;
+      }
+
+      const combatState = encounter.combatState as CombatState;
+      if (combatState.currentTurnId !== 'player') {
+        res.status(400).json({ error: "Not your turn" });
+        return;
+      }
+
+      const playerTurn = combatState.turnStates['player'];
+      if (playerTurn.actionUsed) {
+        res.status(400).json({ error: "You have already used your action this turn" });
+        return;
+      }
+
+      const character = await storage.getCharacter(session.characterId);
+      if (!character) {
+        res.status(404).json({ error: "Character not found" });
+        return;
+      }
+
+      // Dodge gives disadvantage on attacks against you until your next turn
+      playerTurn.hasDodged = true;
+      playerTurn.actionUsed = true;
+      combatState.turnStates['player'] = playerTurn;
+
+      await storage.updateSoloEncounter(encounter.id, { combatState });
+
+      await storage.createSoloLog({
+        sessionId,
+        type: 'action',
+        actor: character.name,
+        payload: { action: 'Dodge' },
+        result: 'success'
+      });
+
+      res.json({
+        action: 'Dodge',
+        message: 'You take the Dodge action! Attacks against you have disadvantage until your next turn. You have advantage on DEX saving throws.'
+      });
+    } catch (error) {
+      console.error("Dodge action error:", error);
+      res.status(500).json({ error: "Failed to use Dodge" });
+    }
+  });
+
+  // PHB Hide Action (p. 192) - Make a Stealth check to hide
+  app.post("/api/solo-sessions/:sessionId/combat/hide", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const { sessionId } = req.params;
+
+      const session = await storage.getSoloSession(sessionId);
+      if (!session || session.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+
+      const encounter = await storage.getActiveEncounterBySessionId(sessionId);
+      if (!encounter) {
+        res.status(404).json({ error: "No active combat" });
+        return;
+      }
+
+      const combatState = encounter.combatState as CombatState;
+      if (combatState.currentTurnId !== 'player') {
+        res.status(400).json({ error: "Not your turn" });
+        return;
+      }
+
+      const playerTurn = combatState.turnStates['player'];
+      if (playerTurn.actionUsed) {
+        res.status(400).json({ error: "You have already used your action this turn" });
+        return;
+      }
+
+      const character = await storage.getCharacter(session.characterId);
+      if (!character) {
+        res.status(404).json({ error: "Character not found" });
+        return;
+      }
+
+      // Roll stealth check
+      const dexMod = getAbilityMod(character.dex);
+      const profBonus = getProficiencyBonus(character.level);
+      const skills = character.skills as any || {};
+      const stealthProficiency = skills.stealth?.proficient ? profBonus : 0;
+      const stealthExpertise = skills.stealth?.expertise ? profBonus : 0;
+      const stealthBonus = dexMod + stealthProficiency + stealthExpertise;
+      
+      const stealthRoll = Math.floor(Math.random() * 20) + 1;
+      const stealthTotal = stealthRoll + stealthBonus;
+
+      // Compare against enemy passive perception
+      const monsters = encounter.monsters as MonsterInstance[];
+      const lowestPerception = monsters
+        .filter(m => m.currentHp > 0)
+        .reduce((min, m) => {
+          const wisModMonster = Math.floor((m.wis - 10) / 2);
+          const passivePerception = 10 + wisModMonster;
+          return Math.min(min, passivePerception);
+        }, 99);
+
+      const isHidden = stealthTotal >= lowestPerception;
+
+      playerTurn.isHidden = isHidden;
+      playerTurn.stealthRoll = stealthTotal;
+      playerTurn.actionUsed = true;
+      combatState.turnStates['player'] = playerTurn;
+
+      await storage.updateSoloEncounter(encounter.id, { combatState });
+
+      await storage.createSoloLog({
+        sessionId,
+        type: 'action',
+        actor: character.name,
+        payload: { 
+          action: 'Hide', 
+          stealthRoll, 
+          stealthBonus, 
+          stealthTotal,
+          success: isHidden
+        },
+        result: isHidden ? 'success' : 'failure'
+      });
+
+      res.json({
+        action: 'Hide',
+        stealthRoll,
+        stealthBonus,
+        stealthTotal,
+        success: isHidden,
+        message: isHidden 
+          ? `You successfully hide! (Stealth ${stealthTotal}) Attacks have advantage until you are found.`
+          : `You fail to hide. (Stealth ${stealthTotal}) The enemies can still see you.`
+      });
+    } catch (error) {
+      console.error("Hide action error:", error);
+      res.status(500).json({ error: "Failed to use Hide" });
+    }
+  });
+
+  // PHB Grapple (p. 195) - Special melee attack to restrain an enemy
+  app.post("/api/solo-sessions/:sessionId/combat/grapple", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const { sessionId } = req.params;
+      const { targetId } = req.body;
+
+      const session = await storage.getSoloSession(sessionId);
+      if (!session || session.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+
+      const encounter = await storage.getActiveEncounterBySessionId(sessionId);
+      if (!encounter) {
+        res.status(404).json({ error: "No active combat" });
+        return;
+      }
+
+      const combatState = encounter.combatState as CombatState;
+      if (combatState.currentTurnId !== 'player') {
+        res.status(400).json({ error: "Not your turn" });
+        return;
+      }
+
+      const playerTurn = combatState.turnStates['player'];
+      if (playerTurn.actionUsed) {
+        res.status(400).json({ error: "You have already used your action this turn" });
+        return;
+      }
+
+      const character = await storage.getCharacter(session.characterId);
+      if (!character) {
+        res.status(404).json({ error: "Character not found" });
+        return;
+      }
+
+      // Find target
+      const monsters = encounter.monsters as MonsterInstance[];
+      const target = monsters.find(m => m.id === targetId);
+      if (!target || target.currentHp <= 0) {
+        res.status(400).json({ error: "Invalid target" });
+        return;
+      }
+
+      // Check range (grapple is melee, 5 ft)
+      const playerPos = encounter.playerPosition as { q: number, r: number };
+      const distance = hexDistance(playerPos, target.position);
+      if (distance > 1) {
+        res.status(400).json({ error: "Target must be within 5 ft for grapple" });
+        return;
+      }
+
+      // Athletics contest
+      const strMod = getAbilityMod(character.str);
+      const profBonus = getProficiencyBonus(character.level);
+      const skills = character.skills as any || {};
+      const athleticsProficiency = skills.athletics?.proficient ? profBonus : 0;
+      const playerAthleticsBonus = strMod + athleticsProficiency;
+
+      // Monster uses higher of Athletics or Acrobatics
+      const targetStrMod = Math.floor((target.str - 10) / 2);
+      const targetDexMod = Math.floor((target.dex - 10) / 2);
+      const targetAthleticsBonus = targetStrMod;
+      const targetAcrobaticsBonus = targetDexMod;
+
+      const result = resolveGrapple(
+        playerAthleticsBonus, 
+        targetAthleticsBonus, 
+        targetAcrobaticsBonus,
+        targetDexMod > targetStrMod ? 'acrobatics' : 'athletics'
+      );
+
+      // Apply grappled condition if successful
+      if (result.success) {
+        if (!target.conditions.includes('grappled')) {
+          target.conditions.push('grappled');
+        }
+      }
+
+      playerTurn.actionUsed = true;
+      combatState.turnStates['player'] = playerTurn;
+
+      await storage.updateSoloEncounter(encounter.id, { 
+        combatState,
+        monsters 
+      });
+
+      await storage.createSoloLog({
+        sessionId,
+        type: 'action',
+        actor: character.name,
+        target: target.name,
+        payload: { 
+          action: 'Grapple', 
+          attackerRoll: result.attackerRoll,
+          attackerTotal: result.attackerTotal,
+          defenderRoll: result.defenderRoll,
+          defenderTotal: result.defenderTotal,
+          success: result.success
+        },
+        result: result.success ? 'success' : 'failure'
+      });
+
+      res.json({
+        action: 'Grapple',
+        success: result.success,
+        attackerRoll: result.attackerRoll,
+        attackerTotal: result.attackerTotal,
+        defenderRoll: result.defenderRoll,
+        defenderTotal: result.defenderTotal,
+        message: result.success
+          ? `You successfully grapple ${target.name}! Their speed is now 0. (${result.attackerTotal} vs ${result.defenderTotal})`
+          : `${target.name} breaks free of your grapple attempt! (${result.attackerTotal} vs ${result.defenderTotal})`
+      });
+    } catch (error) {
+      console.error("Grapple action error:", error);
+      res.status(500).json({ error: "Failed to use Grapple" });
+    }
+  });
+
+  // PHB Shove (p. 195) - Push enemy 5 ft or knock prone
+  app.post("/api/solo-sessions/:sessionId/combat/shove", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const { sessionId } = req.params;
+      const { targetId, effect } = req.body; // effect: 'push' or 'prone'
+
+      const session = await storage.getSoloSession(sessionId);
+      if (!session || session.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+
+      const encounter = await storage.getActiveEncounterBySessionId(sessionId);
+      if (!encounter) {
+        res.status(404).json({ error: "No active combat" });
+        return;
+      }
+
+      const combatState = encounter.combatState as CombatState;
+      if (combatState.currentTurnId !== 'player') {
+        res.status(400).json({ error: "Not your turn" });
+        return;
+      }
+
+      const playerTurn = combatState.turnStates['player'];
+      if (playerTurn.actionUsed) {
+        res.status(400).json({ error: "You have already used your action this turn" });
+        return;
+      }
+
+      const character = await storage.getCharacter(session.characterId);
+      if (!character) {
+        res.status(404).json({ error: "Character not found" });
+        return;
+      }
+
+      // Find target
+      const monsters = encounter.monsters as MonsterInstance[];
+      const target = monsters.find(m => m.id === targetId);
+      if (!target || target.currentHp <= 0) {
+        res.status(400).json({ error: "Invalid target" });
+        return;
+      }
+
+      // Check range
+      const playerPos = encounter.playerPosition as { q: number, r: number };
+      const distance = hexDistance(playerPos, target.position);
+      if (distance > 1) {
+        res.status(400).json({ error: "Target must be within 5 ft for shove" });
+        return;
+      }
+
+      // Athletics contest
+      const strMod = getAbilityMod(character.str);
+      const profBonus = getProficiencyBonus(character.level);
+      const skills = character.skills as any || {};
+      const athleticsProficiency = skills.athletics?.proficient ? profBonus : 0;
+      const playerAthleticsBonus = strMod + athleticsProficiency;
+
+      const targetStrMod = Math.floor((target.str - 10) / 2);
+      const targetDexMod = Math.floor((target.dex - 10) / 2);
+      const targetAthleticsBonus = targetStrMod;
+      const targetAcrobaticsBonus = targetDexMod;
+
+      const result = resolveShove(
+        playerAthleticsBonus, 
+        targetAthleticsBonus, 
+        targetAcrobaticsBonus,
+        targetDexMod > targetStrMod ? 'acrobatics' : 'athletics'
+      );
+
+      // Apply effect if successful
+      const shoveEffect = effect === 'prone' ? 'prone' : 'push';
+      if (result.success) {
+        if (shoveEffect === 'prone') {
+          if (!target.conditions.includes('prone')) {
+            target.conditions.push('prone');
+          }
+        } else {
+          // Push 5 ft away - simple implementation: move to adjacent hex away from player
+          const dx = target.position.q - playerPos.q;
+          const dr = target.position.r - playerPos.r;
+          target.position.q += Math.sign(dx) || 0;
+          target.position.r += Math.sign(dr) || 0;
+        }
+      }
+
+      playerTurn.actionUsed = true;
+      combatState.turnStates['player'] = playerTurn;
+
+      await storage.updateSoloEncounter(encounter.id, { 
+        combatState,
+        monsters 
+      });
+
+      await storage.createSoloLog({
+        sessionId,
+        type: 'action',
+        actor: character.name,
+        target: target.name,
+        payload: { 
+          action: 'Shove', 
+          effect: shoveEffect,
+          attackerRoll: result.attackerRoll,
+          attackerTotal: result.attackerTotal,
+          defenderRoll: result.defenderRoll,
+          defenderTotal: result.defenderTotal,
+          success: result.success
+        },
+        result: result.success ? 'success' : 'failure'
+      });
+
+      const effectDescription = shoveEffect === 'prone' ? 'knocked prone' : 'pushed 5 ft';
+      res.json({
+        action: 'Shove',
+        effect: shoveEffect,
+        success: result.success,
+        attackerRoll: result.attackerRoll,
+        attackerTotal: result.attackerTotal,
+        defenderRoll: result.defenderRoll,
+        defenderTotal: result.defenderTotal,
+        message: result.success
+          ? `You successfully shove ${target.name}! They are ${effectDescription}. (${result.attackerTotal} vs ${result.defenderTotal})`
+          : `${target.name} resists your shove attempt! (${result.attackerTotal} vs ${result.defenderTotal})`
+      });
+    } catch (error) {
+      console.error("Shove action error:", error);
+      res.status(500).json({ error: "Failed to use Shove" });
+    }
+  });
+
   // End player turn
   app.post("/api/solo-sessions/:sessionId/combat/end-turn", isAuthenticated, async (req: any, res) => {
     try {
@@ -3043,11 +3731,103 @@ Make it appropriate for the character's level and class. Be creative and atmosph
         }
       }
 
-      // Apply damage to player
+      // Apply damage to player (PHB death save system)
       let currentHp = session.currentHp || 0;
+      let deathSaveInfo: { 
+        isDown: boolean; 
+        requiresDeathSave: boolean; 
+        dead?: boolean; 
+        instantDeath?: boolean;
+        autoFailure?: boolean;
+      } | null = null;
+      
       if (playerDamageTotal > 0) {
-        currentHp = Math.max(0, currentHp - playerDamageTotal);
-        await storage.updateSoloSession(sessionId, userId, { currentHp });
+        const wasDown = currentHp === 0;
+        
+        // Check for instant death (massive damage)
+        if (!wasDown && playerDamageTotal >= currentHp + session.maxHp) {
+          // Instant death - damage equals or exceeds max HP + current HP
+          deathSaveInfo = { isDown: true, requiresDeathSave: false, dead: true, instantDeath: true };
+          currentHp = 0;
+          
+          await storage.updateSoloSession(sessionId, userId, { currentHp: 0, status: 'failed' });
+          await storage.updateSoloEncounter(encounter.id, { status: 'completed' });
+          
+          await storage.createSoloLog({
+            sessionId,
+            type: 'combat_end',
+            actor: 'system',
+            payload: { victory: false, cause: 'instant_death_massive_damage' },
+            result: 'defeat'
+          });
+        } else if (wasDown) {
+          // Already at 0 HP - taking damage causes automatic death save failure
+          let deathSaves: DeathSaveState = combatState.playerDeathSaves || createInitialDeathSaveState();
+          deathSaves.failures = Math.min(3, deathSaves.failures + 1);
+          
+          if (deathSaves.failures >= 3) {
+            deathSaves.dead = true;
+            deathSaveInfo = { isDown: true, requiresDeathSave: false, dead: true, autoFailure: true };
+            
+            await storage.updateSoloSession(sessionId, userId, { status: 'failed' });
+            await storage.updateSoloEncounter(encounter.id, { status: 'completed' });
+            
+            await storage.createSoloLog({
+              sessionId,
+              type: 'combat_end',
+              actor: 'system',
+              payload: { victory: false, cause: 'death_saves_failed_from_damage' },
+              result: 'defeat'
+            });
+          } else {
+            deathSaveInfo = { isDown: true, requiresDeathSave: true, autoFailure: true };
+            combatState.playerDeathSaves = deathSaves;
+          }
+          
+          await storage.createSoloLog({
+            sessionId,
+            type: 'death_save',
+            actor: character.name,
+            payload: { 
+              autoFailure: true, 
+              reason: 'damage_while_unconscious',
+              failures: deathSaves.failures,
+              dead: deathSaves.dead
+            },
+            result: 'failure'
+          });
+        } else {
+          // Normal damage reduction
+          currentHp = Math.max(0, currentHp - playerDamageTotal);
+          await storage.updateSoloSession(sessionId, userId, { currentHp });
+          
+          // Player just dropped to 0 HP - start death saves
+          if (currentHp === 0) {
+            const initialDeathSaves = createInitialDeathSaveState();
+            combatState.playerDeathSaves = initialDeathSaves;
+            
+            // Add unconscious condition
+            combatState.playerConditions = combatState.playerConditions || [];
+            if (!combatState.playerConditions.find(c => c.id === 'unconscious')) {
+              combatState.playerConditions.push({
+                id: 'unconscious' as ConditionId,
+                name: 'Unconscious',
+                source: 'Dropped to 0 HP',
+                duration: -1
+              });
+            }
+            
+            deathSaveInfo = { isDown: true, requiresDeathSave: true };
+            
+            await storage.createSoloLog({
+              sessionId,
+              type: 'status',
+              actor: character.name,
+              payload: { status: 'unconscious', reason: 'dropped_to_0_hp' },
+              result: 'unconscious'
+            });
+          }
+        }
       }
 
       // Reset player's turn state for new turn
@@ -3058,7 +3838,8 @@ Make it appropriate for the character's level and class. Be creative and atmosph
         movementRemaining: playerSpeed,
         actionUsed: false,
         bonusActionUsed: false,
-        reactionUsed: false
+        reactionUsed: false,
+        deathSaveRolledThisTurn: false // Reset death save flag for new turn
       };
       combatState.currentTurnId = 'player';
 
@@ -3070,21 +3851,22 @@ Make it appropriate for the character's level and class. Be creative and atmosph
         monsters: monsters
       });
 
-      // Check for defeat
+      // Build response based on state
       let defeatData = null;
-      if (currentHp <= 0) {
-        defeatData = { message: "You have fallen in battle..." };
-        
-        await storage.updateSoloEncounter(encounter.id, { status: 'completed' });
-        await storage.updateSoloSession(sessionId, userId, { status: 'failed' });
-        
-        await storage.createSoloLog({
-          sessionId,
-          type: 'combat_end',
-          actor: 'system',
-          payload: { victory: false },
-          result: 'defeat'
-        });
+      let message = `Round ${round} - Your turn! You took ${playerDamageTotal} damage. HP: ${currentHp}/${session.maxHp}`;
+      
+      if (deathSaveInfo?.dead) {
+        if (deathSaveInfo.instantDeath) {
+          defeatData = { message: "Massive damage! You have been slain instantly." };
+          message = "Instant death from massive damage!";
+        } else {
+          defeatData = { message: "You have succumbed to your wounds..." };
+          message = "You have died from accumulated wounds...";
+        }
+      } else if (deathSaveInfo?.isDown) {
+        message = deathSaveInfo.autoFailure
+          ? `Round ${round} - You are unconscious and took ${playerDamageTotal} damage (automatic death save failure)! You must roll death saves.`
+          : `Round ${round} - You have fallen unconscious! Roll a death save to survive.`;
       }
 
       res.json({
@@ -3093,10 +3875,10 @@ Make it appropriate for the character's level and class. Be creative and atmosph
         playerDamageTaken: playerDamageTotal,
         currentHp,
         maxHp: session.maxHp,
+        deathSaves: combatState.playerDeathSaves,
+        deathSaveInfo,
         defeat: defeatData,
-        message: defeatData 
-          ? "You have been defeated..." 
-          : `Round ${round} - Your turn! You took ${playerDamageTotal} damage. HP: ${currentHp}/${session.maxHp}`
+        message
       });
     } catch (error) {
       console.error("End turn error:", error);

@@ -330,6 +330,9 @@ export const insertSoloLogSchema = createInsertSchema(soloLogs).omit({
 export type InsertSoloLog = z.infer<typeof insertSoloLogSchema>;
 export type SoloLog = typeof soloLogs.$inferSelect;
 
+// PHB Cover types (p. 196) - defined early for use in HexCell
+export type CoverType = 'none' | 'half' | 'threeQuarters' | 'full';
+
 // Type definitions for JSONB fields
 export interface HexCell {
   q: number;
@@ -338,6 +341,9 @@ export interface HexCell {
   walkable: boolean;
   contents?: string; // Item, trap, or interactable ID
   elevation?: number;
+  // PHB Cover (p. 196)
+  cover?: CoverType; // Cover provided by this hex
+  difficultTerrain?: boolean; // Movement costs double
 }
 
 export interface MonsterAction {
@@ -390,6 +396,48 @@ export interface CombatantTurnState {
   reactionUsed: boolean;
   hasHaste?: boolean;
   extraAttacksRemaining?: number;
+  // PHB Combat Actions state
+  hasDisengaged?: boolean;   // Disengage action used - no opportunity attacks
+  hasDodged?: boolean;       // Dodge action - attacks against have disadvantage
+  hasReadied?: boolean;      // Ready action - waiting for trigger
+  readiedAction?: {
+    trigger: string;
+    actionType: string;
+    targetId?: string;
+    spellId?: string;
+  };
+  isHidden?: boolean;        // Hide action successful
+  stealthRoll?: number;      // Result of stealth check for hiding
+  deathSaveRolledThisTurn?: boolean; // PHB: One death save per turn
+}
+
+// PHB Death Saving Throws (PHB p. 197)
+export interface DeathSaveState {
+  successes: number; // 0-3
+  failures: number;  // 0-3
+  stable: boolean;   // Stable but unconscious
+  dead: boolean;     // Failed 3 death saves
+}
+
+// Condition with duration tracking
+export interface ActiveCondition {
+  id: string; // blinded, charmed, etc.
+  name: string;
+  source: string; // What caused this condition (spell name, ability, etc.)
+  sourceId?: string; // ID of the source (monster, player, spell)
+  duration: number; // -1 for indefinite, or rounds remaining
+  endTrigger?: 'start_of_turn' | 'end_of_turn' | 'save_success' | 'concentration_broken';
+  saveDC?: number; // If condition can be saved against
+  saveAbility?: 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha';
+}
+
+// Concentration tracking (PHB p. 203)
+export interface ConcentrationState {
+  spellId: string;
+  spellName: string;
+  startRound: number;
+  duration: number; // -1 for "concentration up to X", or specific rounds
+  targetIds?: string[]; // IDs of affected creatures/areas
 }
 
 export interface CombatState {
@@ -398,6 +446,12 @@ export interface CombatState {
   currentTurnId: string; // ID of current combatant
   combatLog: string[]; // Recent combat messages
   classResources?: ClassResources; // Track class-specific resources
+  // PHB Combat enhancements
+  surprisedIds?: string[]; // IDs of surprised combatants (skip first turn)
+  playerDeathSaves?: DeathSaveState; // Player death save tracking
+  playerConditions?: ActiveCondition[]; // Active conditions on player
+  playerConcentration?: ConcentrationState; // Player's concentration spell
+  monsterConcentrations?: Record<string, ConcentrationState>; // Monster concentrations keyed by monster ID
 }
 
 // PHB Class Resource Tracking
