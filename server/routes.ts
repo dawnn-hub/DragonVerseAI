@@ -588,6 +588,333 @@ function hexDistance(a: { q: number, r: number }, b: { q: number, r: number }): 
 // Convert hex distance to feet (5 ft per hex)
 const HEX_SIZE_FEET = 5;
 
+// ============= AI-POWERED MONSTER TACTICS =============
+// Uses OpenAI to make intelligent combat decisions based on monster stats and battlefield state
+
+interface MonsterTacticalDecision {
+  action: 'attack' | 'move_attack' | 'ranged_attack' | 'retreat' | 'seek_cover' | 'flank' | 'hold_position';
+  targetPosition?: { q: number; r: number };
+  selectedActionIndex: number;
+  reasoning: string;
+  shouldFlee: boolean;
+}
+
+interface CombatSituation {
+  monster: {
+    name: string;
+    currentHp: number;
+    maxHp: number;
+    int: number;
+    wis: number;
+    speed: number;
+    position: { q: number; r: number };
+    actions: Array<{ name: string; range: string; damage: string; damageType?: string }>;
+    conditions: string[];
+  };
+  player: {
+    name: string;
+    className: string;
+    position: { q: number; r: number };
+    estimatedAC: string; // "high", "medium", "low" based on armor type
+    isSpellcaster: boolean;
+  };
+  battlefield: {
+    distanceInFeet: number;
+    nearestCover?: { q: number; r: number; distance: number };
+    flankingPosition?: { q: number; r: number };
+  };
+  alliesNearby: number;
+}
+
+// Get tactical advice from AI based on monster intelligence
+async function getAITacticalDecision(situation: CombatSituation): Promise<MonsterTacticalDecision> {
+  const { monster, player, battlefield, alliesNearby } = situation;
+  
+  // Determine tactical sophistication based on INT
+  const intLevel = monster.int <= 7 ? 'instinctive' : 
+                   monster.int <= 11 ? 'basic' : 
+                   monster.int <= 13 ? 'competent' : 
+                   monster.int <= 15 ? 'clever' : 'genius';
+  
+  // Determine survival instinct based on WIS
+  const wisLevel = monster.wis <= 7 ? 'poor' :
+                   monster.wis <= 11 ? 'average' :
+                   monster.wis <= 15 ? 'good' : 'excellent';
+  
+  // Check if monster should flee (based on WIS and HP)
+  const hpPercent = (monster.currentHp / monster.maxHp) * 100;
+  const fleeThreshold = monster.wis <= 7 ? 10 : 
+                        monster.wis <= 11 ? 30 : 
+                        monster.wis <= 15 ? 40 : 50;
+  
+  // Determine available attack types
+  const meleeActions = monster.actions.filter(a => {
+    const range = parseInt(a.range?.match(/(\d+)/)?.[1] || '5');
+    return range <= 10;
+  });
+  const rangedActions = monster.actions.filter(a => {
+    const range = parseInt(a.range?.match(/(\d+)/)?.[1] || '5');
+    return range > 10;
+  });
+  
+  const hasRanged = rangedActions.length > 0;
+  const hasMelee = meleeActions.length > 0;
+  
+  const prompt = `You are a D&D 5e monster AI making a tactical combat decision. Respond ONLY with valid JSON.
+
+MONSTER STATE:
+- Name: ${monster.name}
+- HP: ${monster.currentHp}/${monster.maxHp} (${Math.round(hpPercent)}%)
+- Intelligence: ${monster.int} (${intLevel} tactics)
+- Wisdom: ${monster.wis} (${wisLevel} survival instinct)
+- Speed: ${monster.speed} ft
+- Conditions: ${monster.conditions.length > 0 ? monster.conditions.join(', ') : 'none'}
+- Has Melee Attack: ${hasMelee} ${hasMelee ? `(${meleeActions[0].name}: ${meleeActions[0].damage} ${meleeActions[0].damageType || ''})` : ''}
+- Has Ranged Attack: ${hasRanged} ${hasRanged ? `(${rangedActions[0].name}: ${rangedActions[0].damage} ${rangedActions[0].damageType || ''} range ${rangedActions[0].range})` : ''}
+
+BATTLEFIELD:
+- Distance to player: ${battlefield.distanceInFeet} ft
+- Cover nearby: ${battlefield.nearestCover ? `yes, ${battlefield.nearestCover.distance} ft away` : 'no'}
+- Flanking position available: ${battlefield.flankingPosition ? 'yes' : 'no'}
+- Allies nearby: ${alliesNearby}
+
+PLAYER:
+- Class: ${player.className} ${player.isSpellcaster ? '(spellcaster)' : '(martial)'}
+- Estimated AC: ${player.estimatedAC}
+
+TACTICS BY INTELLIGENCE:
+- INT 1-7 (${intLevel}): Use one attack pattern repeatedly, no adaptation, fight until dead
+- INT 8-11: Basic tactics, can switch targets, retreat when seriously hurt
+- INT 12-13: Coordinate, use terrain, target wounded enemies
+- INT 14+: Target spellcasters first, exploit weaknesses, tactical retreat
+
+DECISION RULES:
+1. Ranged attackers should maintain distance (optimal range) and avoid melee
+2. Melee fighters close distance efficiently
+3. Low HP + good WIS = consider retreat
+4. ${player.isSpellcaster ? 'Target spellcaster to break concentration (if INT 14+)' : 'Standard targeting'}
+5. Use cover if available and fighting ranged
+
+Respond with ONLY this JSON (no other text):
+{
+  "action": "attack" | "move_attack" | "ranged_attack" | "retreat" | "seek_cover" | "hold_position",
+  "preferRanged": true | false,
+  "shouldFlee": true | false,
+  "reasoning": "1-2 sentence tactical explanation"
+}`;
+
+  try {
+    const completion = await openai.chat.completions.create({
+      model: "gpt-4o-mini",
+      messages: [{ role: "user", content: prompt }],
+      max_tokens: 300,
+      temperature: 0.3
+    });
+    
+    const responseText = completion.choices[0]?.message?.content || '{}';
+    const cleanedResponse = responseText.replace(/```json\n?|\n?```/g, '').trim();
+    const decision = JSON.parse(cleanedResponse);
+    
+    // Normalize action to supported types
+    let normalizedAction: MonsterTacticalDecision['action'] = 'attack';
+    const validActions = ['attack', 'move_attack', 'ranged_attack', 'retreat', 'hold_position'];
+    if (validActions.includes(decision.action)) {
+      normalizedAction = decision.action;
+    } else if (decision.action === 'seek_cover') {
+      // Seek cover becomes retreat if no ranged capability, otherwise hold position
+      normalizedAction = hasRanged ? 'hold_position' : 'retreat';
+    } else if (decision.action === 'flank') {
+      normalizedAction = 'move_attack';
+    }
+    
+    // Map AI decision to tactical action with safe index selection
+    const preferRanged = decision.preferRanged && hasRanged;
+    let selectedActionIndex = 0;
+    
+    if (preferRanged) {
+      const rangedIdx = monster.actions.findIndex(a => parseInt(a.range?.match(/(\d+)/)?.[1] || '5') > 10);
+      selectedActionIndex = rangedIdx >= 0 ? rangedIdx : 0; // Fall back to first action if no ranged found
+    }
+    
+    // Ensure index is always valid
+    selectedActionIndex = Math.min(Math.max(0, selectedActionIndex), monster.actions.length - 1);
+    
+    return {
+      action: normalizedAction,
+      selectedActionIndex,
+      reasoning: decision.reasoning || 'Default attack pattern',
+      shouldFlee: decision.shouldFlee === true && hpPercent <= fleeThreshold
+    };
+  } catch (error) {
+    console.error('AI tactical decision error:', error);
+    // Fallback to basic tactics based on INT/WIS
+    return getDefaultTacticalDecision(situation, hpPercent, fleeThreshold);
+  }
+}
+
+// Fallback tactical decision without AI
+function getDefaultTacticalDecision(
+  situation: CombatSituation, 
+  hpPercent: number, 
+  fleeThreshold: number
+): MonsterTacticalDecision {
+  const { monster, battlefield } = situation;
+  
+  // Ensure we always have a valid action index
+  const safeIndex = (idx: number) => Math.min(Math.max(0, idx), Math.max(0, monster.actions.length - 1));
+  
+  // Check for ranged attacks
+  const rangedActionIndex = monster.actions.findIndex(a => {
+    const range = parseInt(a.range?.match(/(\d+)/)?.[1] || '5');
+    return range > 10;
+  });
+  const hasRanged = rangedActionIndex >= 0;
+  
+  // Intelligent creatures with ranged attacks prefer to stay at range
+  if (monster.int >= 10 && hasRanged) {
+    const rangedRange = parseInt(monster.actions[rangedActionIndex].range?.match(/(\d+)/)?.[1] || '30');
+    
+    // If too close, move back; if at good range, attack
+    if (battlefield.distanceInFeet < 20) {
+      return {
+        action: 'retreat',
+        selectedActionIndex: safeIndex(rangedActionIndex),
+        reasoning: 'Moving to optimal ranged position',
+        shouldFlee: false
+      };
+    } else if (battlefield.distanceInFeet <= rangedRange) {
+      return {
+        action: 'ranged_attack',
+        selectedActionIndex: safeIndex(rangedActionIndex),
+        reasoning: 'Attacking from range',
+        shouldFlee: false
+      };
+    }
+  }
+  
+  // Check for flee
+  if (monster.wis >= 8 && hpPercent <= fleeThreshold) {
+    return {
+      action: 'retreat',
+      selectedActionIndex: safeIndex(0),
+      reasoning: `Wounded (${Math.round(hpPercent)}% HP), attempting to flee`,
+      shouldFlee: true
+    };
+  }
+  
+  // Default: move and melee attack
+  return {
+    action: battlefield.distanceInFeet > 5 ? 'move_attack' : 'attack',
+    selectedActionIndex: safeIndex(0),
+    reasoning: 'Standard melee engagement',
+    shouldFlee: false
+  };
+}
+
+// Find a position to retreat to (away from player)
+function findRetreatPosition(
+  currentPos: { q: number; r: number },
+  playerPos: { q: number; r: number },
+  combatMapLayout: HexCell[],
+  movementHexes: number
+): { q: number; r: number } | null {
+  const HEX_NEIGHBORS = [
+    { dq: 1, dr: 0 }, { dq: -1, dr: 0 },
+    { dq: 0, dr: 1 }, { dq: 0, dr: -1 },
+    { dq: 1, dr: -1 }, { dq: -1, dr: 1 }
+  ];
+  
+  let bestPosition = currentPos;
+  let bestDistance = hexDistance(currentPos, playerPos);
+  let currentSearchPos = currentPos;
+  
+  for (let step = 0; step < movementHexes; step++) {
+    let foundBetter = false;
+    
+    for (const dir of HEX_NEIGHBORS) {
+      const neighbor = { q: currentSearchPos.q + dir.dq, r: currentSearchPos.r + dir.dr };
+      const cell = combatMapLayout.find(c => c.q === neighbor.q && c.r === neighbor.r);
+      
+      if (cell && cell.walkable) {
+        const dist = hexDistance(neighbor, playerPos);
+        if (dist > bestDistance) {
+          bestDistance = dist;
+          bestPosition = neighbor;
+          foundBetter = true;
+        }
+      }
+    }
+    
+    if (foundBetter) {
+      currentSearchPos = bestPosition;
+    } else {
+      break;
+    }
+  }
+  
+  return bestPosition.q !== currentPos.q || bestPosition.r !== currentPos.r ? bestPosition : null;
+}
+
+// Find optimal ranged attack position (maintain distance but in range)
+function findRangedPosition(
+  currentPos: { q: number; r: number },
+  playerPos: { q: number; r: number },
+  combatMapLayout: HexCell[],
+  optimalRange: number,
+  movementHexes: number
+): { q: number; r: number } | null {
+  const HEX_NEIGHBORS = [
+    { dq: 1, dr: 0 }, { dq: -1, dr: 0 },
+    { dq: 0, dr: 1 }, { dq: 0, dr: -1 },
+    { dq: 1, dr: -1 }, { dq: -1, dr: 1 }
+  ];
+  
+  const currentDistance = hexDistance(currentPos, playerPos);
+  const optimalHexes = Math.ceil(optimalRange / HEX_SIZE_FEET);
+  
+  // If too close, find position further away but still in range
+  if (currentDistance < optimalHexes * 0.5) {
+    return findRetreatPosition(currentPos, playerPos, combatMapLayout, movementHexes);
+  }
+  
+  // If too far, move closer but stop at optimal range
+  if (currentDistance > optimalHexes) {
+    let bestPos = currentPos;
+    let currentSearchPos = currentPos;
+    
+    for (let step = 0; step < movementHexes; step++) {
+      let bestNeighbor: { q: number; r: number } | null = null;
+      let bestDist = hexDistance(currentSearchPos, playerPos);
+      
+      for (const dir of HEX_NEIGHBORS) {
+        const neighbor = { q: currentSearchPos.q + dir.dq, r: currentSearchPos.r + dir.dr };
+        const cell = combatMapLayout.find(c => c.q === neighbor.q && c.r === neighbor.r);
+        
+        if (cell && cell.walkable) {
+          const dist = hexDistance(neighbor, playerPos);
+          // Move closer but stay at optimal range
+          if (dist < bestDist && dist >= optimalHexes * 0.6) {
+            bestDist = dist;
+            bestNeighbor = neighbor;
+          }
+        }
+      }
+      
+      if (bestNeighbor) {
+        currentSearchPos = bestNeighbor;
+        bestPos = bestNeighbor;
+      } else {
+        break;
+      }
+    }
+    
+    return bestPos.q !== currentPos.q || bestPos.r !== currentPos.r ? bestPos : null;
+  }
+  
+  // Already at good range
+  return null;
+}
+
 // Class Resource Types (shared with frontend)
 interface ClassResources {
   rageUses?: { current: number; max: number };
@@ -966,63 +1293,180 @@ function getPlayerDamageDice(character: Character): string {
   return weaponDice[character.class.toLowerCase()] || '1d8';
 }
 
-// Monster AI decision making - follows D&D 5e rules
+// Monster AI decision making - uses AI-powered tactical decisions based on D&D 5e rules
 async function executeMonsterTurn(
   monster: MonsterInstance,
   playerPosition: { q: number, r: number },
   combatMapLayout: HexCell[],
   character: Character,
-  sessionId: string
-): Promise<{ action: string, damage?: number, hit?: boolean, message: string, newPosition?: { q: number, r: number } }> {
+  sessionId: string,
+  allMonsters?: MonsterInstance[]
+): Promise<{ action: string, damage?: number, hit?: boolean, message: string, newPosition?: { q: number, r: number }, fled?: boolean }> {
   const originalPosition = { ...monster.position };
   const distanceToPlayer = hexDistance(monster.position, playerPosition);
   const distanceInFeet = distanceToPlayer * HEX_SIZE_FEET;
+  const movementInHexes = Math.floor(monster.speed / HEX_SIZE_FEET);
   
-  // Find best action based on distance - prioritize melee if in range
-  let selectedAction = monster.actions[0];
-  for (const action of monster.actions) {
-    const rangeMatch = action.range?.match(/(\d+)/);
-    const actionRange = rangeMatch ? parseInt(rangeMatch[1]) : 5;
-    
-    if (distanceInFeet <= actionRange) {
-      selectedAction = action;
-      break;
-    }
-  }
+  // Determine if player is a spellcaster
+  const spellcasterClasses = ['wizard', 'sorcerer', 'warlock', 'cleric', 'druid', 'bard'];
+  const isPlayerSpellcaster = spellcasterClasses.includes(character.class.toLowerCase());
   
-  // Calculate if monster needs to move
-  const actionRangeMatch = selectedAction.range?.match(/(\d+)/);
-  const actionRangeInFeet = actionRangeMatch ? parseInt(actionRangeMatch[1]) : 5;
-  const actionRangeInHexes = Math.ceil(actionRangeInFeet / HEX_SIZE_FEET);
+  // Estimate player AC for tactical decisions
+  const playerAC = calculateAC(character);
+  const estimatedAC = playerAC >= 18 ? 'high' : playerAC >= 14 ? 'medium' : 'low';
+  
+  // Count nearby allies
+  const alliesNearby = allMonsters 
+    ? allMonsters.filter(m => m.id !== monster.id && m.currentHp > 0 && hexDistance(m.position, monster.position) <= 2).length 
+    : 0;
+  
+  // Build combat situation for AI decision
+  const situation: CombatSituation = {
+    monster: {
+      name: monster.name,
+      currentHp: monster.currentHp,
+      maxHp: monster.maxHp,
+      int: monster.int || 10,
+      wis: monster.wis || 10,
+      speed: monster.speed,
+      position: monster.position,
+      actions: monster.actions.map(a => ({ 
+        name: a.name, 
+        range: a.range || '5 ft', 
+        damage: a.damage || '1d4',
+        damageType: a.damageType
+      })),
+      conditions: monster.conditions || []
+    },
+    player: {
+      name: character.name,
+      className: character.class,
+      position: playerPosition,
+      estimatedAC,
+      isSpellcaster: isPlayerSpellcaster
+    },
+    battlefield: {
+      distanceInFeet,
+      nearestCover: undefined, // TODO: Implement cover detection
+      flankingPosition: undefined // TODO: Implement flanking detection
+    },
+    alliesNearby
+  };
+  
+  // Get tactical decision from AI
+  const tacticalDecision = await getAITacticalDecision(situation);
   
   let message = "";
   let movedPosition = { ...monster.position };
   let didMove = false;
   
-  // Move towards player if needed and not already in range
-  if (distanceToPlayer > actionRangeInHexes) {
-    const movementInHexes = Math.floor(monster.speed / HEX_SIZE_FEET);
+  // Select the action based on AI decision
+  const selectedAction = monster.actions[tacticalDecision.selectedActionIndex] || monster.actions[0];
+  const actionRangeMatch = selectedAction.range?.match(/(\d+)/);
+  const actionRangeInFeet = actionRangeMatch ? parseInt(actionRangeMatch[1]) : 5;
+  const actionRangeInHexes = Math.ceil(actionRangeInFeet / HEX_SIZE_FEET);
+  
+  // Log the tactical decision
+  await storage.createSoloLog({
+    sessionId,
+    type: 'tactics',
+    actor: monster.name,
+    payload: { 
+      decision: tacticalDecision.action, 
+      reasoning: tacticalDecision.reasoning,
+      monsterInt: monster.int || 10,
+      monsterWis: monster.wis || 10,
+      hpPercent: Math.round((monster.currentHp / monster.maxHp) * 100)
+    }
+  });
+  
+  // Handle flee/retreat action
+  if (tacticalDecision.shouldFlee) {
+    const retreatPos = findRetreatPosition(monster.position, playerPosition, combatMapLayout, movementInHexes);
+    if (retreatPos) {
+      const stepsTaken = hexDistance(monster.position, retreatPos);
+      monster.position = retreatPos;
+      movedPosition = retreatPos;
+      const movedFeet = stepsTaken * HEX_SIZE_FEET;
+      
+      await storage.createSoloLog({
+        sessionId,
+        type: 'movement',
+        actor: monster.name,
+        payload: { from: originalPosition, to: retreatPos, distance: movedFeet, reason: 'fleeing - wounded' }
+      });
+      
+      return {
+        action: 'flee',
+        message: `${monster.name} is badly wounded and flees ${movedFeet} ft! (${tacticalDecision.reasoning})`,
+        newPosition: retreatPos,
+        fled: true
+      };
+    }
+    // If can't retreat, continue to attack
+    message += `${monster.name} is cornered and fights desperately! `;
+  }
+  
+  // Handle hold_position - monster stays in place and attacks only if already in range
+  if (tacticalDecision.action === 'hold_position') {
+    await storage.createSoloLog({
+      sessionId,
+      type: 'movement',
+      actor: monster.name,
+      payload: { from: originalPosition, to: originalPosition, distance: 0, reason: 'holding position' }
+    });
     
-    // Canonical six neighbors in axial hex coordinates
-    // Each step is exactly 1 hex = 5 ft in D&D terms
+    // Check if in range to attack from current position
+    if (distanceToPlayer > actionRangeInHexes) {
+      // Not in range, hold position and wait
+      return {
+        action: 'hold',
+        message: `${monster.name} holds position, watching warily. (${tacticalDecision.reasoning})`,
+        newPosition: movedPosition
+      };
+    }
+    // In range, fall through to attack logic below
+  }
+  // Handle ranged attack positioning
+  else if (tacticalDecision.action === 'ranged_attack' || tacticalDecision.action === 'retreat') {
+    const rangedPos = findRangedPosition(monster.position, playerPosition, combatMapLayout, actionRangeInFeet, movementInHexes);
+    
+    // Only move if we got a valid position different from current
+    if (rangedPos && (rangedPos.q !== monster.position.q || rangedPos.r !== monster.position.r)) {
+      const stepsTaken = hexDistance(monster.position, rangedPos);
+      const movedFeet = stepsTaken * HEX_SIZE_FEET;
+      
+      // Moving to better ranged position
+      const moveDirection = hexDistance(rangedPos, playerPosition) > hexDistance(monster.position, playerPosition) ? 'back' : 'into position';
+      message += `${monster.name} repositions ${movedFeet} ft ${moveDirection}. `;
+      
+      movedPosition = rangedPos;
+      monster.position = rangedPos;
+      didMove = true;
+      
+      await storage.createSoloLog({
+        sessionId,
+        type: 'movement',
+        actor: monster.name,
+        payload: { from: originalPosition, to: rangedPos, distance: movedFeet, reason: 'tactical repositioning for ranged attack' }
+      });
+    }
+    // If position helper returned null or same position, stay put and attack from current position
+  }
+  // Handle move to melee range
+  else if (tacticalDecision.action === 'move_attack' || tacticalDecision.action === 'attack' || distanceToPlayer > actionRangeInHexes) {
     const HEX_NEIGHBORS = [
-      { dq: 1, dr: 0 },   // East
-      { dq: -1, dr: 0 },  // West
-      { dq: 0, dr: 1 },   // Southeast
-      { dq: 0, dr: -1 },  // Northwest
-      { dq: 1, dr: -1 },  // Northeast
-      { dq: -1, dr: 1 }   // Southwest
+      { dq: 1, dr: 0 }, { dq: -1, dr: 0 },
+      { dq: 0, dr: 1 }, { dq: 0, dr: -1 },
+      { dq: 1, dr: -1 }, { dq: -1, dr: 1 }
     ];
     
     let remainingMovement = movementInHexes;
     let currentPos = { ...monster.position };
-    let stepsTaken = 0; // Track actual steps for accurate distance
-    let blockedReason = '';
+    let stepsTaken = 0;
     
     while (remainingMovement > 0 && hexDistance(currentPos, playerPosition) > actionRangeInHexes) {
       const currentDist = hexDistance(currentPos, playerPosition);
-      
-      // Find the best adjacent hex that gets us closer to the player
       let bestNeighbor: { q: number; r: number } | null = null;
       let bestDist = currentDist;
       
@@ -1030,7 +1474,6 @@ async function executeMonsterTurn(
         const neighbor = { q: currentPos.q + dir.dq, r: currentPos.r + dir.dr };
         const neighborCell = combatMapLayout.find(c => c.q === neighbor.q && c.r === neighbor.r);
         
-        // Only consider walkable cells that get us closer
         if (neighborCell && neighborCell.walkable) {
           const neighborDist = hexDistance(neighbor, playerPosition);
           if (neighborDist < bestDist) {
@@ -1046,75 +1489,55 @@ async function executeMonsterTurn(
         stepsTaken++;
         didMove = true;
       } else {
-        // No valid move that gets us closer - stop
-        blockedReason = 'terrain blocks path';
         break;
       }
     }
     
     if (didMove) {
       movedPosition = currentPos;
-      // Each step = 1 hex = 5 ft, use actual steps taken
-      const movedFeet = stepsTaken * HEX_SIZE_FEET;
-      message += `${monster.name} moves ${movedFeet} ft towards you. `;
-      
-      // Update monster position
       monster.position = movedPosition;
+      const movedFeet = stepsTaken * HEX_SIZE_FEET;
+      message += `${monster.name} advances ${movedFeet} ft. `;
       
       await storage.createSoloLog({
         sessionId,
         type: 'movement',
         actor: monster.name,
-        payload: { from: originalPosition, to: movedPosition, distance: movedFeet, stepsTaken, reason: 'approaching target' }
-      });
-    } else if (blockedReason) {
-      await storage.createSoloLog({
-        sessionId,
-        type: 'movement',
-        actor: monster.name,
-        payload: { from: originalPosition, to: originalPosition, distance: 0, reason: blockedReason }
+        payload: { from: originalPosition, to: movedPosition, distance: movedFeet, stepsTaken, reason: 'engaging target' }
       });
     }
-  } else {
-    // Already in range - log that monster doesn't need to move
-    await storage.createSoloLog({
-      sessionId,
-      type: 'movement',
-      actor: monster.name,
-      payload: { from: originalPosition, to: originalPosition, distance: 0, reason: `already in ${selectedAction.name} range (${actionRangeInFeet} ft)` }
-    });
   }
   
   // Check if in range to attack after movement
   const finalDistance = hexDistance(monster.position, playerPosition);
   if (finalDistance > actionRangeInHexes) {
-    // Can't attack this turn, just moved
     return { 
       action: 'move', 
-      message: message + `${monster.name} is not in range to attack.`,
+      message: message + `${monster.name} closes distance but cannot attack yet.`,
       newPosition: movedPosition
     };
   }
   
-  // Roll attack - D&D 5e rules
+  // Execute the attack
   const attackRoll = rollDice(1, 20);
   const attackBonus = selectedAction.attackBonus || 0;
   const attackTotal = attackRoll + attackBonus;
   
-  // Calculate player AC using proper D&D 5e rules from equipment
-  const playerAC = calculateAC(character);
-  
   const isCrit = attackRoll === 20;
   const isCritMiss = attackRoll === 1;
   const isHit = isCrit || (!isCritMiss && attackTotal >= playerAC);
+  
+  // Determine attack type description
+  const isRangedAttack = actionRangeInFeet > 10;
+  const attackVerb = isRangedAttack ? 'fires' : 'strikes';
   
   if (isHit) {
     const damageResult = rollDamage(selectedAction.damage || '1d4');
     const totalDamage = isCrit ? damageResult.total * 2 : damageResult.total;
     
     message += isCrit 
-      ? `CRITICAL HIT! ${monster.name} attacks with ${selectedAction.name} and deals ${totalDamage} ${selectedAction.damageType || ''} damage!`
-      : `${monster.name} attacks with ${selectedAction.name} (${attackRoll}+${attackBonus}=${attackTotal} vs AC ${playerAC}) and deals ${totalDamage} ${selectedAction.damageType || ''} damage.`;
+      ? `CRITICAL HIT! ${monster.name} ${attackVerb} with ${selectedAction.name} for ${totalDamage} ${selectedAction.damageType || ''} damage!`
+      : `${monster.name} ${attackVerb} with ${selectedAction.name} (${attackRoll}+${attackBonus}=${attackTotal} vs AC ${playerAC}) dealing ${totalDamage} ${selectedAction.damageType || ''} damage.`;
     
     await storage.createSoloLog({
       sessionId,
@@ -1129,7 +1552,9 @@ async function executeMonsterTurn(
         targetAC: playerAC,
         damage: totalDamage,
         damageType: selectedAction.damageType,
-        critical: isCrit
+        critical: isCrit,
+        isRanged: isRangedAttack,
+        tacticalReasoning: tacticalDecision.reasoning
       },
       result: 'hit'
     });
@@ -1137,8 +1562,8 @@ async function executeMonsterTurn(
     return { action: 'attack', damage: totalDamage, hit: true, message, newPosition: movedPosition };
   } else {
     message += isCritMiss
-      ? `CRITICAL MISS! ${monster.name}'s ${selectedAction.name} attack goes wildly astray!`
-      : `${monster.name} attacks with ${selectedAction.name} (${attackRoll}+${attackBonus}=${attackTotal} vs AC ${playerAC}) and misses.`;
+      ? `CRITICAL MISS! ${monster.name}'s ${selectedAction.name} goes wildly astray!`
+      : `${monster.name} ${attackVerb} with ${selectedAction.name} (${attackRoll}+${attackBonus}=${attackTotal} vs AC ${playerAC}) and misses.`;
     
     await storage.createSoloLog({
       sessionId,
@@ -1151,7 +1576,9 @@ async function executeMonsterTurn(
         attackBonus,
         attackTotal,
         targetAC: playerAC,
-        critical: isCritMiss
+        critical: isCritMiss,
+        isRanged: isRangedAttack,
+        tacticalReasoning: tacticalDecision.reasoning
       },
       result: 'miss'
     });
@@ -2631,13 +3058,14 @@ Make it appropriate for the character's level and class. Be creative and atmosph
         const monster = monsters.find(m => m.id === currentCombatant.id);
 
         if (monster && monster.currentHp > 0) {
-          // Execute monster turn
+          // Execute monster turn with AI-powered tactics
           const result = await executeMonsterTurn(
             monster,
             playerPosition,
             combatMap.layout as HexCell[],
             character,
-            sessionId
+            sessionId,
+            monsters // Pass all monsters for ally awareness
           );
 
           monsterActions.push({
@@ -2655,12 +3083,23 @@ Make it appropriate for the character's level and class. Be creative and atmosph
             monster.position = result.newPosition;
           }
 
-          // Reset monster's turn state
-          if (combatState.turnStates[monster.id]) {
-            combatState.turnStates[monster.id].movementRemaining = monster.speed;
-            combatState.turnStates[monster.id].actionUsed = false;
-            combatState.turnStates[monster.id].bonusActionUsed = false;
-            combatState.turnStates[monster.id].reactionUsed = false;
+          // Handle fled monsters - remove from combat
+          if (result.fled) {
+            monster.currentHp = 0; // Mark as effectively removed
+            combatState.turnStates[monster.id] = {
+              movementRemaining: 0,
+              actionUsed: true,
+              bonusActionUsed: true,
+              reactionUsed: true
+            };
+          } else {
+            // Reset monster's turn state
+            if (combatState.turnStates[monster.id]) {
+              combatState.turnStates[monster.id].movementRemaining = monster.speed;
+              combatState.turnStates[monster.id].actionUsed = false;
+              combatState.turnStates[monster.id].bonusActionUsed = false;
+              combatState.turnStates[monster.id].reactionUsed = false;
+            }
           }
         }
 
@@ -3871,13 +4310,14 @@ Make it appropriate for the character's level and class. Be creative and atmosph
         const monster = monsters.find(m => m.id === currentCombatant.id);
 
         if (monster && monster.currentHp > 0) {
-          // Execute monster turn
+          // Execute monster turn with AI-powered tactics
           const result = await executeMonsterTurn(
             monster,
             playerPosition,
             combatMap.layout as HexCell[],
             character,
-            sessionId
+            sessionId,
+            monsters // Pass all monsters for ally awareness
           );
 
           monsterActions.push({
@@ -3890,12 +4330,23 @@ Make it appropriate for the character's level and class. Be creative and atmosph
             playerDamageTotal += result.damage;
           }
 
-          // Reset monster's turn state for next round
-          if (combatState.turnStates[monster.id]) {
-            combatState.turnStates[monster.id].movementRemaining = monster.speed;
-            combatState.turnStates[monster.id].actionUsed = false;
-            combatState.turnStates[monster.id].bonusActionUsed = false;
-            combatState.turnStates[monster.id].reactionUsed = false;
+          // Handle fled monsters - remove from combat
+          if (result.fled) {
+            monster.currentHp = 0; // Mark as effectively removed
+            combatState.turnStates[monster.id] = {
+              movementRemaining: 0,
+              actionUsed: true,
+              bonusActionUsed: true,
+              reactionUsed: true
+            };
+          } else {
+            // Reset monster's turn state for next round
+            if (combatState.turnStates[monster.id]) {
+              combatState.turnStates[monster.id].movementRemaining = monster.speed;
+              combatState.turnStates[monster.id].actionUsed = false;
+              combatState.turnStates[monster.id].bonusActionUsed = false;
+              combatState.turnStates[monster.id].reactionUsed = false;
+            }
           }
         }
 
