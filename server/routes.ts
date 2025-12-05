@@ -63,7 +63,11 @@ import {
   getStandFromProneCost,
   COMBAT_ACTIONS,
   COVER_TYPES,
-  type ConditionId
+  type ConditionId,
+  hexDistance,
+  isTargetInSpellRange,
+  isSelfOnlySpell,
+  type HexPosition
 } from "@shared/combat";
 import { 
   calculateAC, 
@@ -72,7 +76,8 @@ import {
   getProficiencyBonus,
   calculateAttackBonus,
   calculateDamageBonus,
-  getWeaponDamage
+  getWeaponDamage,
+  getSpellDamageModifiers
 } from "@shared/combatStats";
 import { 
   calculateEquipmentStats,
@@ -3990,14 +3995,33 @@ Make it appropriate for the character's level and class. Be creative and atmosph
             // Format spell name for display
             const spellName = abilityId.split('-').map((w: string) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
             
+            // Get player position for range validation
+            const playerPos = combatState?.playerPosition as HexPosition || { q: 0, r: 0 };
+            
+            // Get spell damage modifiers from racial/class features
+            const isCantrip = spellEffect.level === 0;
+            const spellDamageType = spellEffect.damage?.type || null;
+            const spellModifiers = getSpellDamageModifiers(character, spellDamageType, isCantrip);
+            
             // Handle spell based on type
             switch (spellEffect.type) {
               case 'damage': {
                 const damageCalc = calculateSpellDamage(spellEffect, spellSlotUsed, character.level, spellMod);
+                // Add feature bonuses to damage calculation
+                damageCalc.bonus += spellModifiers.bonusDamage;
                 
                 if (spellEffect.attackType) {
                   // Attack roll spell - find and damage target monster
                   const target = targetId ? monsters.find(m => m.id === targetId) : monsters.find(m => m.currentHp > 0);
+                  
+                  // Validate spell range
+                  if (target && target.position) {
+                    const rangeCheck = isTargetInSpellRange(playerPos, target.position as HexPosition, spellEffect.range);
+                    if (!rangeCheck.inRange) {
+                      resultMessage = `${character.name} cannot cast ${spellName}: ${rangeCheck.reason}`;
+                      break;
+                    }
+                  }
                   const targetAC = target?.ac || 13;
                   
                   const attackRoll = rollDice(1, 20);
@@ -4064,10 +4088,11 @@ Make it appropriate for the character's level and class. Be creative and atmosph
                     }
                     
                     const targetName = target?.name || 'target';
+                    const bonusText = spellModifiers.sources.length > 0 ? ` (${spellModifiers.sources.join(', ')})` : '';
                     if (!resultMessage) {
                       resultMessage = isCrit 
-                        ? `Critical Hit! ${character.name} casts ${spellName} on ${targetName} for ${damageTotal} ${spellEffect.damage?.type || ''} damage!`
-                        : `${character.name} casts ${spellName}! Hits ${targetName} for ${damageTotal} ${spellEffect.damage?.type || ''} damage.`;
+                        ? `Critical Hit! ${character.name} casts ${spellName} on ${targetName} for ${damageTotal} ${spellEffect.damage?.type || ''} damage!${bonusText}`
+                        : `${character.name} casts ${spellName}! Hits ${targetName} for ${damageTotal} ${spellEffect.damage?.type || ''} damage.${bonusText}`;
                     }
                     
                     if (target && target.currentHp <= 0) {
@@ -4082,6 +4107,16 @@ Make it appropriate for the character's level and class. Be creative and atmosph
                 } else if (spellEffect.save) {
                   // Saving throw spell - find target monster
                   const target = targetId ? monsters.find(m => m.id === targetId) : monsters.find(m => m.currentHp > 0);
+                  
+                  // Validate spell range
+                  if (target && target.position) {
+                    const rangeCheck = isTargetInSpellRange(playerPos, target.position as HexPosition, spellEffect.range);
+                    if (!rangeCheck.inRange) {
+                      resultMessage = `${character.name} cannot cast ${spellName}: ${rangeCheck.reason}`;
+                      break;
+                    }
+                  }
+                  
                   const targetName = target?.name || 'target';
                   
                   // Get monster's save modifier based on save type
@@ -4163,9 +4198,10 @@ Make it appropriate for the character's level and class. Be creative and atmosph
                   if (!saveSuccess && spellEffect.condition && target && target.currentHp > 0) {
                     conditionText = ` ${targetName} is ${spellEffect.condition}!`;
                   }
+                  const bonusTextSave = spellModifiers.sources.length > 0 ? ` (${spellModifiers.sources.join(', ')})` : '';
                   resultMessage = saveSuccess 
-                    ? `${character.name} casts ${spellName}! ${targetName} makes ${saveTypeName} save (${saveTotal} vs DC ${spellSaveDC})${spellEffect.saveHalf ? ` for ${damageTotal} ${spellEffect.damage?.type || ''} damage.` : ', avoiding the effect.'}`
-                    : `${character.name} casts ${spellName}! ${targetName} fails ${saveTypeName} save (${saveTotal} vs DC ${spellSaveDC}) for ${damageTotal} ${spellEffect.damage?.type || ''} damage!${conditionText}`;
+                    ? `${character.name} casts ${spellName}! ${targetName} makes ${saveTypeName} save (${saveTotal} vs DC ${spellSaveDC})${spellEffect.saveHalf ? ` for ${damageTotal} ${spellEffect.damage?.type || ''} damage.${bonusTextSave}` : ', avoiding the effect.'}`
+                    : `${character.name} casts ${spellName}! ${targetName} fails ${saveTypeName} save (${saveTotal} vs DC ${spellSaveDC}) for ${damageTotal} ${spellEffect.damage?.type || ''} damage!${bonusTextSave}${conditionText}`;
                   
                   if (target && target.currentHp <= 0) {
                     resultMessage += ` ${targetName} is defeated!`;
@@ -4173,6 +4209,16 @@ Make it appropriate for the character's level and class. Be creative and atmosph
                 } else {
                   // Auto-hit spell (like Magic Missile) - find target monster
                   const target = targetId ? monsters.find(m => m.id === targetId) : monsters.find(m => m.currentHp > 0);
+                  
+                  // Validate spell range
+                  if (target && target.position) {
+                    const rangeCheck = isTargetInSpellRange(playerPos, target.position as HexPosition, spellEffect.range);
+                    if (!rangeCheck.inRange) {
+                      resultMessage = `${character.name} cannot cast ${spellName}: ${rangeCheck.reason}`;
+                      break;
+                    }
+                  }
+                  
                   const targetName = target?.name || 'target';
                   
                   const damageRolls: number[] = [];
@@ -4220,7 +4266,8 @@ Make it appropriate for the character's level and class. Be creative and atmosph
                   if (spellEffect.condition && target && target.currentHp > 0) {
                     conditionText = ` ${targetName} is ${spellEffect.condition}!`;
                   }
-                  resultMessage = `${character.name} casts ${spellName} on ${targetName} for ${damageTotal} ${spellEffect.damage?.type || ''} damage!${conditionText}`;
+                  const bonusTextAuto = spellModifiers.sources.length > 0 ? ` (${spellModifiers.sources.join(', ')})` : '';
+                  resultMessage = `${character.name} casts ${spellName} on ${targetName} for ${damageTotal} ${spellEffect.damage?.type || ''} damage!${bonusTextAuto}${conditionText}`;
                   
                   if (target && target.currentHp <= 0) {
                     resultMessage += ` ${targetName} is defeated!`;
@@ -4265,14 +4312,30 @@ Make it appropriate for the character's level and class. Be creative and atmosph
                     c => c.id !== spellEffect.condition
                   );
                   
-                  // Add new condition
+                  // Add new condition with appropriate buff effects
                   if (spellEffect.condition) {
-                    combatState.playerConditions.push({
+                    const buffCondition: any = {
                       id: spellEffect.condition as ConditionId,
                       name: spellName,
                       source: `${spellName} spell`,
                       duration: spellEffect.conditionDuration || spellEffect.duration || 10
-                    });
+                    };
+                    
+                    // Add specific buff effects based on spell
+                    if (spellEffect.condition === 'blade-ward') {
+                      buffCondition.resistances = ['bludgeoning', 'piercing', 'slashing'];
+                    } else if (spellEffect.condition === 'shield') {
+                      buffCondition.acBonus = 5;
+                    } else if (spellEffect.condition === 'mage-armor') {
+                      buffCondition.acBonus = 3;
+                    } else if (spellEffect.condition === 'bless') {
+                      buffCondition.savingThrowBonus = '1d4';
+                      buffCondition.attackBonus = '1d4';
+                    } else if (spellEffect.condition === 'protection-from-evil') {
+                      buffCondition.protectedFrom = ['aberration', 'celestial', 'elemental', 'fey', 'fiend', 'undead'];
+                    }
+                    
+                    combatState.playerConditions.push(buffCondition);
                   }
                   
                   // Handle concentration
@@ -4749,6 +4812,26 @@ Make it appropriate for the character's level and class. Be creative and atmosph
       const permanentConditions = ['lycanthropy', 'vampirism'];
       const currentConditions = (session.conditions as string[]) || [];
       const remainingConditions = currentConditions.filter(c => permanentConditions.includes(c));
+      
+      // Also reset the character's spell slots (used during combat)
+      const charSpells = (character.spells as any) || {};
+      const resetSlotsMax: Record<string, number> = {};
+      const resetSlotsUsed: Record<string, number> = {};
+      
+      // Convert fullSpellSlots to character spell format
+      for (const [level, slotData] of Object.entries(fullSpellSlots)) {
+        resetSlotsMax[level.toString()] = slotData.max;
+        resetSlotsUsed[level.toString()] = 0; // Reset used to 0
+      }
+      
+      const updatedSpells = {
+        ...charSpells,
+        slotsMax: resetSlotsMax,
+        slotsUsed: resetSlotsUsed
+      };
+      
+      // Update character's spell slots
+      await storage.updateCharacter(character.id, userId, { spells: updatedSpells });
       
       // Update session
       await storage.updateSoloSession(session.id, userId, {

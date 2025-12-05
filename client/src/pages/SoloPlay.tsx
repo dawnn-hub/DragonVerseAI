@@ -1654,12 +1654,14 @@ function ActiveEffectsPanel({
   const getEffectIcon = (effect: ActiveCondition) => {
     if (effect.id.includes('rage')) return '💢';
     if (effect.id.includes('bless')) return '✨';
-    if (effect.id.includes('shield')) return '🛡️';
+    if (effect.id.includes('shield') || effect.id.includes('blade-ward')) return '🛡️';
     if (effect.id.includes('haste')) return '⚡';
     if (effect.id.includes('poison')) return '☠️';
     if (effect.id.includes('blind')) return '👁️';
     if (effect.id.includes('stun')) return '💫';
     if (effect.id.includes('charm')) return '💖';
+    if (effect.id.includes('mage-armor')) return '🧥';
+    if (effect.id.includes('protection')) return '✝️';
     if (effect.damageBonus) return '⚔️';
     if (effect.resistances) return '🛡️';
     return '✧';

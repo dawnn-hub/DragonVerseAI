@@ -64,6 +64,12 @@ Preferred communication style: Simple, everyday language.
 - **User Authentication**: Custom email/password system with `bcryptjs` hashing, PostgreSQL-backed sessions, user profiles, and character ownership verification for protected routes.
 - **Magic Item System**: Inventory management, attunement tracking, AC/save/stat bonuses, and armor normalization.
 - **Spellcasting Focus**: Selection and visual indication of equipped class-appropriate focus or component pouch.
+- **Spell Damage Modifiers**: Racial and class feature bonuses to spell damage, implemented in `shared/combatStats.ts`:
+  - **Draconic Sorcerer Elemental Affinity** (Level 6+): Add CHA modifier to spells matching ancestry damage type (e.g., Bronze = lightning).
+  - **Evocation Wizard Empowered Evocation** (Level 10+): Add INT modifier to evocation spell damage.
+  - **Light/Arcana Cleric Potent Spellcasting** (Level 8+): Add WIS modifier to cleric cantrip damage.
+  - **Celestial Warlock Radiant Soul** (Level 6+): Add CHA modifier to radiant/fire damage.
+  - Damage bonuses display in combat messages with source attribution.
 
 ## External Dependencies
 

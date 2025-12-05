@@ -712,3 +712,152 @@ export function getCharacterCombatStats(character: Character): CharacterCombatSt
     passivePerception,
   };
 }
+
+// ============= SPELL DAMAGE MODIFIERS =============
+// Calculate bonus damage from racial/class/subclass features
+
+export interface SpellDamageModifiers {
+  bonusDamage: number;
+  bonusDice: string | null;
+  sources: string[];
+}
+
+const DRAGONBORN_ANCESTRY_DAMAGE: Record<string, string> = {
+  'black': 'acid',
+  'blue': 'lightning', 
+  'brass': 'fire',
+  'bronze': 'lightning',
+  'copper': 'acid',
+  'gold': 'fire',
+  'green': 'poison',
+  'red': 'fire',
+  'silver': 'cold',
+  'white': 'cold',
+};
+
+const DRACONIC_SORCERER_ANCESTRY_DAMAGE: Record<string, string> = {
+  'black dragon': 'acid',
+  'blue dragon': 'lightning',
+  'brass dragon': 'fire',
+  'bronze dragon': 'lightning',
+  'copper dragon': 'acid',
+  'gold dragon': 'fire',
+  'green dragon': 'poison',
+  'red dragon': 'fire',
+  'silver dragon': 'cold',
+  'white dragon': 'cold',
+};
+
+export function getDraconicAncestryDamageType(character: Character): string | null {
+  const subrace = (character.subrace || '').toLowerCase();
+  const subclass = (character.subclass || '').toLowerCase();
+  const draconicAncestry = (character.draconicAncestry || '').toLowerCase();
+  const classLower = (character.class || '').toLowerCase();
+  
+  // Check for Dragonborn subrace first
+  for (const [ancestry, damageType] of Object.entries(DRAGONBORN_ANCESTRY_DAMAGE)) {
+    if (subrace.includes(ancestry)) {
+      return damageType;
+    }
+  }
+  
+  // Check for Draconic Bloodline Sorcerer
+  if (classLower === 'sorcerer' && (subclass.includes('draconic') || subclass.includes('dragon'))) {
+    // Check draconicAncestry field first
+    if (draconicAncestry) {
+      for (const [ancestry, damageType] of Object.entries(DRACONIC_SORCERER_ANCESTRY_DAMAGE)) {
+        if (draconicAncestry.includes(ancestry.split(' ')[0])) {
+          return damageType;
+        }
+      }
+    }
+    
+    // Check subclass name for dragon color
+    for (const [ancestry, damageType] of Object.entries(DRAGONBORN_ANCESTRY_DAMAGE)) {
+      if (subclass.includes(ancestry)) {
+        return damageType;
+      }
+    }
+  }
+  
+  return null;
+}
+
+export function getSpellDamageModifiers(
+  character: Character,
+  spellDamageType: string | null,
+  isCantrip: boolean = false
+): SpellDamageModifiers {
+  const result: SpellDamageModifiers = {
+    bonusDamage: 0,
+    bonusDice: null,
+    sources: [],
+  };
+  
+  const classLower = (character.class || '').toLowerCase();
+  const subclass = (character.subclass || '').toLowerCase();
+  const level = character.level;
+  const chaMod = getAbilityMod(character.cha);
+  const intMod = getAbilityMod(character.int);
+  const wisMod = getAbilityMod(character.wis);
+  
+  // 1. Draconic Bloodline Sorcerer - Elemental Affinity (Level 6+)
+  // PHB p. 102: Add CHA modifier to damage of spells that match ancestry damage type
+  if (classLower === 'sorcerer' && 
+      (subclass.includes('draconic') || subclass.includes('dragon')) && 
+      level >= 6) {
+    const ancestryDamage = getDraconicAncestryDamageType(character);
+    if (ancestryDamage && spellDamageType && 
+        spellDamageType.toLowerCase() === ancestryDamage.toLowerCase()) {
+      result.bonusDamage += chaMod;
+      result.sources.push(`Elemental Affinity (Draconic Sorcerer) +${chaMod}`);
+    }
+  }
+  
+  // 2. Evocation Wizard - Empowered Evocation (Level 10+)
+  // PHB p. 117: Add INT modifier to damage of evocation spells
+  if (classLower === 'wizard' && 
+      (subclass.includes('evocation') || subclass.includes('evoker')) && 
+      level >= 10) {
+    // This applies to all evocation spells - caller should check spell school
+    result.bonusDamage += intMod;
+    result.sources.push(`Empowered Evocation (Evoker) +${intMod}`);
+  }
+  
+  // 3. Light Domain Cleric - Potent Spellcasting (Level 8+)
+  // PHB p. 61: Add WIS modifier to cleric cantrip damage
+  if (classLower === 'cleric' && 
+      (subclass.includes('light')) && 
+      level >= 8 && isCantrip) {
+    result.bonusDamage += wisMod;
+    result.sources.push(`Potent Spellcasting (Light Domain) +${wisMod}`);
+  }
+  
+  // 4. Arcana Domain Cleric - Potent Spellcasting (Level 8+)
+  if (classLower === 'cleric' && 
+      (subclass.includes('arcana')) && 
+      level >= 8 && isCantrip) {
+    result.bonusDamage += wisMod;
+    result.sources.push(`Potent Spellcasting (Arcana Domain) +${wisMod}`);
+  }
+  
+  // 5. Celestial Warlock - Radiant Soul (Level 6+)
+  // XGE: Add CHA modifier to radiant/fire damage
+  if (classLower === 'warlock' && 
+      subclass.includes('celestial') && 
+      level >= 6) {
+    if (spellDamageType && ['radiant', 'fire'].includes(spellDamageType.toLowerCase())) {
+      result.bonusDamage += chaMod;
+      result.sources.push(`Radiant Soul (Celestial Warlock) +${chaMod}`);
+    }
+  }
+  
+  // 6. Fiend Warlock - Fiendish Resilience doesn't add damage, but Dark One's Blessing does at level 14
+  // Skipping as it's more complex (on kill effects)
+  
+  // 7. Storm Sorcery - Heart of the Storm (Level 6+) 
+  // XGE: When casting lightning/thunder spell, deal extra damage to creatures within 10 feet
+  // This is an area effect, not direct damage bonus - handled separately
+  
+  return result;
+}

@@ -992,3 +992,97 @@ export function resetReactionForNewRound(turnState: TurnState): TurnState {
     reactionUsed: false,
   };
 }
+
+// ============= HEX DISTANCE AND RANGE VALIDATION =============
+// Hex-based distance calculation using axial coordinates
+
+export type HexPosition = { q: number; r: number };
+
+export function hexDistance(a: HexPosition, b: HexPosition): number {
+  return Math.max(
+    Math.abs(a.q - b.q),
+    Math.abs(a.r - b.r),
+    Math.abs((a.q + a.r) - (b.q + b.r))
+  );
+}
+
+export function hexDistanceToFeet(hexes: number): number {
+  return hexes * 5;
+}
+
+export function feetToHexes(feet: number): number {
+  return Math.floor(feet / 5);
+}
+
+export function parseSpellRange(rangeString: string | undefined): { type: 'self' | 'touch' | 'feet' | 'unlimited'; feet?: number } {
+  if (!rangeString) {
+    return { type: 'feet', feet: 60 };
+  }
+  
+  const rangeLower = rangeString.toLowerCase().trim();
+  
+  if (rangeLower === 'self' || rangeLower.startsWith('self ')) {
+    return { type: 'self' };
+  }
+  
+  if (rangeLower === 'touch') {
+    return { type: 'touch' };
+  }
+  
+  if (rangeLower === 'unlimited' || rangeLower === 'sight' || rangeLower === 'special') {
+    return { type: 'unlimited' };
+  }
+  
+  const feetMatch = rangeLower.match(/(\d+)\s*(feet|ft|foot)/);
+  if (feetMatch) {
+    return { type: 'feet', feet: parseInt(feetMatch[1], 10) };
+  }
+  
+  const mileMatch = rangeLower.match(/(\d+)\s*mile/);
+  if (mileMatch) {
+    return { type: 'unlimited' };
+  }
+  
+  return { type: 'feet', feet: 60 };
+}
+
+export function isTargetInSpellRange(
+  casterPosition: HexPosition,
+  targetPosition: HexPosition,
+  spellRange: string | undefined
+): { inRange: boolean; reason?: string } {
+  const parsedRange = parseSpellRange(spellRange);
+  const distance = hexDistance(casterPosition, targetPosition);
+  const distanceInFeet = hexDistanceToFeet(distance);
+  
+  switch (parsedRange.type) {
+    case 'self':
+      if (distance !== 0) {
+        return { inRange: false, reason: 'This spell can only target yourself' };
+      }
+      return { inRange: true };
+      
+    case 'touch':
+      if (distance > 1) {
+        return { inRange: false, reason: `Target is ${distanceInFeet} feet away. Touch spells require you to be adjacent (5 feet)` };
+      }
+      return { inRange: true };
+      
+    case 'feet':
+      if (distanceInFeet > (parsedRange.feet || 60)) {
+        return { inRange: false, reason: `Target is ${distanceInFeet} feet away, but spell range is only ${parsedRange.feet} feet` };
+      }
+      return { inRange: true };
+      
+    case 'unlimited':
+      return { inRange: true };
+      
+    default:
+      return { inRange: true };
+  }
+}
+
+export function isSelfOnlySpell(spellRange: string | undefined): boolean {
+  const parsedRange = parseSpellRange(spellRange);
+  return parsedRange.type === 'self';
+}
