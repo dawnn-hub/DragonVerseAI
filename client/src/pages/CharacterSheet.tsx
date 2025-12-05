@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useParams, useLocation, Link } from "wouter";
 import { Button } from "@/components/ui/button";
@@ -564,10 +564,6 @@ export default function CharacterSheet() {
       queryClient.setQueryData(['character', id], updatedCharacter);
       queryClient.invalidateQueries({ queryKey: ['characters'] });
       setHasUnsavedChanges(false);
-      toast({
-        title: "Changes Saved",
-        description: "Your character has been updated.",
-      });
     },
     onError: (error) => {
       toast({
@@ -578,17 +574,68 @@ export default function CharacterSheet() {
     },
   });
 
+  // Refs for auto-save
+  const autoSaveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const isInitialLoadRef = useRef(true);
+  const initialLoadTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+
+  // Helper to clear auto-save timeout
+  const clearAutoSaveTimeout = () => {
+    if (autoSaveTimeoutRef.current) {
+      clearTimeout(autoSaveTimeoutRef.current);
+      autoSaveTimeoutRef.current = null;
+    }
+  };
+
   // Initialize local state when character loads
   const characterId = character?.id;
   useEffect(() => {
     if (character) {
+      isInitialLoadRef.current = true;
+      clearAutoSaveTimeout();
+      
       const inv = (character.inventory as InventoryItem[]) || [];
       setEditedInventory(inv);
       setEditedCoins((character.coins as Coins) || { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 });
       const spells = (character.spells as { prepared?: string[] }) || {};
       setPreparedSpells(spells.prepared || []);
+      
+      if (initialLoadTimeoutRef.current) {
+        clearTimeout(initialLoadTimeoutRef.current);
+      }
+      initialLoadTimeoutRef.current = setTimeout(() => {
+        isInitialLoadRef.current = false;
+        initialLoadTimeoutRef.current = null;
+      }, 100);
     }
+    
+    return () => {
+      if (initialLoadTimeoutRef.current) {
+        clearTimeout(initialLoadTimeoutRef.current);
+        initialLoadTimeoutRef.current = null;
+      }
+    };
   }, [characterId]);
+
+  // Auto-save when inventory, coins, or spells change
+  useEffect(() => {
+    clearAutoSaveTimeout();
+    
+    if (isInitialLoadRef.current || !hasUnsavedChanges || !character || updateMutation.isPending) {
+      return;
+    }
+
+    autoSaveTimeoutRef.current = setTimeout(() => {
+      autoSaveTimeoutRef.current = null;
+      updateMutation.mutate({
+        inventory: editedInventory as any,
+        coins: editedCoins as any,
+        spells: { prepared: preparedSpells } as any,
+      });
+    }, 1000);
+
+    return clearAutoSaveTimeout;
+  }, [editedInventory, editedCoins, preparedSpells, hasUnsavedChanges, character, updateMutation.isPending]);
 
   // All useMemo hooks must be before early returns
   const spellsByLevel = useMemo(() => {
@@ -658,14 +705,6 @@ export default function CharacterSheet() {
       </div>
     );
   }
-
-  const handleSave = () => {
-    updateMutation.mutate({
-      inventory: editedInventory as any,
-      coins: editedCoins as any,
-      spells: { prepared: preparedSpells } as any,
-    });
-  };
 
   const handleCoinChange = (coinType: keyof Coins, value: number) => {
     setEditedCoins(prev => ({ ...prev, [coinType]: Math.max(0, value) }));
@@ -997,20 +1036,34 @@ export default function CharacterSheet() {
               </div>
             </div>
 
-            {/* Save Button */}
-            <Button 
-              onClick={handleSave}
-              disabled={!hasUnsavedChanges || updateMutation.isPending}
-              className={`${hasUnsavedChanges ? 'bg-green-600 hover:bg-green-700' : 'bg-gray-400'} text-white`}
-              data-testid="button-save"
+            {/* Auto-save Status Indicator */}
+            <div 
+              className={`flex items-center gap-2 px-4 py-2 rounded-md text-sm ${
+                updateMutation.isPending 
+                  ? 'bg-amber-100 text-amber-800' 
+                  : hasUnsavedChanges 
+                    ? 'bg-amber-50 text-amber-700' 
+                    : 'bg-green-100 text-green-800'
+              }`}
+              data-testid="autosave-status"
             >
               {updateMutation.isPending ? (
-                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Saving...</span>
+                </>
+              ) : hasUnsavedChanges ? (
+                <>
+                  <Save className="w-4 h-4" />
+                  <span>Saving...</span>
+                </>
               ) : (
-                <Save className="w-4 h-4 mr-2" />
+                <>
+                  <Check className="w-4 h-4" />
+                  <span>All changes saved</span>
+                </>
               )}
-              {hasUnsavedChanges ? 'Save Changes' : 'Saved'}
-            </Button>
+            </div>
           </div>
         </div>
       </div>
