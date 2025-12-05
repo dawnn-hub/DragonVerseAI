@@ -1,0 +1,76 @@
+How Combat Time Works Exactly in D&D 5th Edition (5e)
+Combat in D&D 5e uses a strict structure of rounds and turns to represent the passage of time during battle. This applies only during structured combat; outside of it, time is handled narratively by the Dungeon Master (DM).
+Core Concepts: Rounds and Turns
+
+Round: Represents approximately 6 seconds in the game world. In a round, each participant takes a turn in initiative order. After everyone has acted, the round ends, and the next round begins.
+All actions in a round occur narratively simultaneously within those 6 seconds—initiative determines only the order of declaration and resolution.
+
+Turn: A participant's opportunity to act during the round. On your turn: Move (up to speed) + one Action + optional Bonus Action (if allowed) + save Reaction (once per round).
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Time UnitIn-Game DurationWhat HappensRound~6 secondsEveryone acts once, in initiative order. Cycle repeats.TurnFraction of a round (abstracted)One participant: Move + Action + Bonus Action + Reaction (saved).Minute10 roundsUsed for durations (e.g., many spells last 1 minute = 10 rounds).
+Initiative: Establishing Order
+
+Roll Initiative at combat start: d20 + Dexterity modifier for all participants (DM rolls for monsters).
+Order: Highest to lowest. This order is fixed for the entire combat unless a spell or feature specifies otherwise.
+Ties: DM decides or reroll.
+
+Combat Flow
+
+Determine Surprise (if applicable): Surprised participants skip their first turn (no move, action, bonus action, or reaction until their turn ends).
+Set Starting Positions.
+Roll Initiative and rank order.
+Begin Turns: Highest initiative acts first.
+Repeat Turns through the order (end of round).
+Next Round: Return to step 4 until combat ends (e.g., victory, defeat, surrender, or flight).
+
+Reactions and Ready Actions
+
+Reaction: Available once per round (resets at the start of your turn). Can trigger anytime during the round (even on others' turns), such as Opportunity Attacks or spells like Counterspell.
+Example: An enemy leaves your reach → Reaction interrupts immediately before they complete the move.
+
+Ready Action: On your turn, prepare a trigger (e.g., "If the enemy approaches, I Attack"). It uses your Reaction when triggered.
+
+Durations and Timers
+
+Effects track in rounds:
+Instant: No duration (e.g., Fireball).
+Rounds: Counts up each round end (e.g., a condition lasting 1 round).
+Minutes: 10 rounds per minute (e.g., Haste = 1 minute concentration = 10 rounds).
+Hours: 600 rounds (rare in combat).
+
+Concentration: Maintain one spell up to its duration; damage forces a Constitution save or it ends.
+DM announces round numbers (e.g., "Round 3 begins") to track.
+
+Example: You cast Haste (1 action, concentration, 1 minute). An ally gains benefits for 10 full rounds (~1 minute in-game).
+Key Rules
+
+Round Progression: Continues even for incapacitated participants (unless specified).
+Pausing: Time halts only for DM rulings; combat resumes in the same round.
+End of Combat: Time reverts to narrative flow (e.g., "10 minutes pass while you search bodies").
+
+This system ensures balanced, tactical combat within precise in-game timeframes.

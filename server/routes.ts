@@ -1592,7 +1592,8 @@ async function checkForEncounter(
   sessionId: string, 
   mapId: string, 
   hex: HexCell, 
-  userId: string
+  userId: string,
+  characterId?: string
 ): Promise<any> {
   if (hex.contents === 'monster_spawn') {
     // Create an encounter with pending status (combat starts via dedicated endpoint)
@@ -1621,14 +1622,42 @@ async function checkForEncounter(
   }
   
   if (hex.contents === 'treasure') {
+    // Roll for treasure
+    const goldFound = rollDice(4, 10) * 10;
+    const silverFound = rollDice(3, 6) * 5;
+    const copperFound = rollDice(5, 10);
+    
+    // Add treasure directly to character inventory
+    if (characterId) {
+      const character = await storage.getCharacter(characterId);
+      if (character) {
+        const currentCoins = (character.coins as { cp: number; sp: number; ep: number; gp: number; pp: number }) || { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 };
+        const newCoins = {
+          cp: (currentCoins.cp || 0) + copperFound,
+          sp: (currentCoins.sp || 0) + silverFound,
+          ep: currentCoins.ep || 0,
+          gp: (currentCoins.gp || 0) + goldFound,
+          pp: currentCoins.pp || 0
+        };
+        
+        await storage.updateCharacter(character.id, userId, { coins: newCoins });
+      }
+    }
+    
     await storage.createSoloLog({
       sessionId,
       type: 'discovery',
       actor: 'player',
-      payload: { type: 'treasure', message: 'You found a treasure chest!' }
+      payload: { 
+        type: 'treasure', 
+        message: `You found a treasure chest! Gained ${goldFound} gold, ${silverFound} silver, and ${copperFound} copper.`,
+        gold: goldFound,
+        silver: silverFound,
+        copper: copperFound
+      }
     });
     
-    return { type: 'treasure', gold: rollDice(4, 10) * 10 };
+    return { type: 'treasure', gold: goldFound, silver: silverFound, copper: copperFound };
   }
   
   return null;
@@ -2732,7 +2761,17 @@ Make it appropriate for the character's level and class. Be creative and atmosph
       let encounterTriggered = null;
       if (targetHex.contents) {
         // Handle special contents (chest, trap, monster spawn)
-        encounterTriggered = await checkForEncounter(session.id, map.id, targetHex, userId);
+        encounterTriggered = await checkForEncounter(session.id, map.id, targetHex, userId, session.characterId);
+        
+        // Clear the contents after pickup (treasure only)
+        if (encounterTriggered && encounterTriggered.type === 'treasure') {
+          const updatedLayout = (map.layout as HexCell[]).map(h => 
+            h.q === targetHex.q && h.r === targetHex.r 
+              ? { ...h, contents: undefined } 
+              : h
+          );
+          await storage.updateSoloMap(map.id, { layout: updatedLayout });
+        }
       }
 
       const updatedMap = await storage.getSoloMap(map.id);
@@ -2743,11 +2782,11 @@ Make it appropriate for the character's level and class. Be creative and atmosph
     }
   });
 
-  // Use ability (triggers combat actions, dice rolls)
+  // Use ability (triggers combat actions, dice rolls) - Proper D&D 5e ability resolution
   app.post("/api/solo-sessions/:id/ability", isAuthenticated, async (req: any, res) => {
     try {
       const userId = req.session.userId;
-      const { abilityId, abilityType, targetId, targetPosition } = req.body;
+      const { abilityId, abilityType, targetId, targetPosition, actionType, category, damage, damageType } = req.body;
 
       const session = await storage.getSoloSession(req.params.id);
       if (!session || session.userId !== userId) {
@@ -2766,7 +2805,6 @@ Make it appropriate for the character's level and class. Be creative and atmosph
       const resourceCheck = consumeClassResource(abilityId, currentResources);
       
       if (!resourceCheck.success) {
-        // Resource depleted - return error
         res.status(400).json({ 
           error: resourceCheck.message,
           resourceDepleted: true,
@@ -2782,63 +2820,246 @@ Make it appropriate for the character's level and class. Be creative and atmosph
         });
       }
 
-      // Roll dice based on ability type
       const rolls: DiceRoll[] = [];
       let resultMessage = "";
-
-      // Attack roll
-      const attackRoll = rollDice(1, 20);
+      let healingDone = 0;
+      let effectApplied: string | null = null;
+      let newHp = session.currentHp || 0;
+      const maxHp = session.maxHp || character.level * 8;
+      
       const strMod = Math.floor((character.str - 10) / 2);
       const dexMod = Math.floor((character.dex - 10) / 2);
+      const conMod = Math.floor((character.con - 10) / 2);
+      const wisMod = Math.floor((character.wis - 10) / 2);
+      const chaMod = Math.floor((character.cha - 10) / 2);
       const profBonus = Math.ceil(character.level / 4) + 1;
-      
-      const attackMod = abilityType === 'ranged' ? dexMod + profBonus : strMod + profBonus;
-      const attackTotal = attackRoll + attackMod;
-      
-      const isCrit = attackRoll === 20;
-      const isCritMiss = attackRoll === 1;
 
-      rolls.push({
-        dice: "1d20",
-        rolls: [attackRoll],
-        modifier: attackMod,
-        total: attackTotal,
-        type: "attack",
-        criticalHit: isCrit,
-        criticalMiss: isCritMiss
-      });
+      // Handle ability based on its type/category
+      switch (abilityId) {
+        // ========== FIGHTER ABILITIES ==========
+        case 'second-wind': {
+          // PHB: Regain 1d10 + fighter level HP as bonus action
+          const healRoll = rollDice(1, 10);
+          healingDone = healRoll + character.level;
+          newHp = Math.min(maxHp, (session.currentHp || 0) + healingDone);
+          rolls.push({ dice: "1d10", rolls: [healRoll], modifier: character.level, total: healingDone, type: "healing" });
+          resultMessage = `${character.name} uses Second Wind and recovers ${healingDone} HP! (${newHp}/${maxHp})`;
+          await storage.updateSoloSession(session.id, userId, { currentHp: newHp });
+          break;
+        }
+        
+        case 'action-surge': {
+          // PHB: Gain an additional action this turn
+          effectApplied = 'action_surge';
+          resultMessage = `${character.name} uses Action Surge! You gain an additional action this turn.`;
+          break;
+        }
+        
+        // ========== BARBARIAN ABILITIES ==========
+        case 'rage': {
+          // PHB: Advantage on STR checks/saves, +2 melee damage, resistance to physical damage
+          effectApplied = 'rage';
+          resultMessage = `${character.name} enters a RAGE! +2 melee damage, resistance to bludgeoning/piercing/slashing, advantage on STR checks and saves.`;
+          break;
+        }
+        
+        case 'reckless-attack': {
+          // PHB: Advantage on melee attacks, enemies have advantage on you
+          effectApplied = 'reckless_attack';
+          resultMessage = `${character.name} attacks recklessly! Advantage on melee attacks this turn, but enemies have advantage on attacks against you.`;
+          break;
+        }
+        
+        // ========== ROGUE ABILITIES ==========
+        case 'cunning-action': {
+          effectApplied = 'cunning_action';
+          resultMessage = `${character.name} uses Cunning Action! You can Dash, Disengage, or Hide as a bonus action.`;
+          break;
+        }
+        
+        case 'sneak-attack': {
+          // PHB: Extra damage when you have advantage or ally nearby
+          const sneakDice = Math.ceil(character.level / 2);
+          const sneakRolls: number[] = [];
+          for (let i = 0; i < sneakDice; i++) {
+            sneakRolls.push(rollDice(1, 6));
+          }
+          const sneakDamage = sneakRolls.reduce((a, b) => a + b, 0);
+          rolls.push({ dice: `${sneakDice}d6`, rolls: sneakRolls, modifier: 0, total: sneakDamage, type: "damage" });
+          resultMessage = `${character.name}'s Sneak Attack deals an additional ${sneakDamage} damage!`;
+          break;
+        }
+        
+        // ========== MONK ABILITIES ==========
+        case 'flurry-of-blows': {
+          // PHB: After Attack action, make 2 unarmed strikes as bonus action (1 ki)
+          const martialArtsDie = character.level >= 17 ? 10 : character.level >= 11 ? 8 : character.level >= 5 ? 6 : 4;
+          const hit1 = rollDice(1, 20) + dexMod + profBonus;
+          const hit2 = rollDice(1, 20) + dexMod + profBonus;
+          const dmg1 = rollDice(1, martialArtsDie) + dexMod;
+          const dmg2 = rollDice(1, martialArtsDie) + dexMod;
+          rolls.push({ dice: "1d20", rolls: [hit1 - dexMod - profBonus], modifier: dexMod + profBonus, total: hit1, type: "attack" });
+          rolls.push({ dice: `1d${martialArtsDie}`, rolls: [dmg1 - dexMod], modifier: dexMod, total: dmg1, type: "damage" });
+          rolls.push({ dice: "1d20", rolls: [hit2 - dexMod - profBonus], modifier: dexMod + profBonus, total: hit2, type: "attack" });
+          rolls.push({ dice: `1d${martialArtsDie}`, rolls: [dmg2 - dexMod], modifier: dexMod, total: dmg2, type: "damage" });
+          resultMessage = `${character.name} unleashes a Flurry of Blows! Attack 1: ${hit1} to hit, ${dmg1} damage. Attack 2: ${hit2} to hit, ${dmg2} damage.`;
+          break;
+        }
+        
+        case 'patient-defense': {
+          effectApplied = 'dodge';
+          resultMessage = `${character.name} uses Patient Defense! Attacks against you have disadvantage until your next turn.`;
+          break;
+        }
+        
+        case 'step-of-the-wind': {
+          effectApplied = 'step_of_the_wind';
+          resultMessage = `${character.name} uses Step of the Wind! Your jump distance is doubled and you can Dash or Disengage as a bonus action.`;
+          break;
+        }
+        
+        // ========== PALADIN ABILITIES ==========
+        case 'divine-smite': {
+          // PHB: Extra 2d8 radiant damage, +1d8 per slot level above 1st
+          const smiteLevel = 1; // Default to 1st level slot
+          const smiteDice = 2 + (smiteLevel - 1);
+          const smiteRolls: number[] = [];
+          for (let i = 0; i < smiteDice; i++) {
+            smiteRolls.push(rollDice(1, 8));
+          }
+          const smiteDamage = smiteRolls.reduce((a, b) => a + b, 0);
+          rolls.push({ dice: `${smiteDice}d8`, rolls: smiteRolls, modifier: 0, total: smiteDamage, type: "damage" });
+          resultMessage = `${character.name}'s Divine Smite deals ${smiteDamage} radiant damage!`;
+          break;
+        }
+        
+        case 'lay-on-hands': {
+          // PHB: Heal up to 5 HP per paladin level from pool
+          const poolMax = character.level * 5;
+          const healAmount = Math.min(10, poolMax, maxHp - (session.currentHp || 0));
+          if (healAmount > 0) {
+            newHp = Math.min(maxHp, (session.currentHp || 0) + healAmount);
+            healingDone = healAmount;
+            resultMessage = `${character.name} uses Lay on Hands and heals ${healAmount} HP! (${newHp}/${maxHp})`;
+            await storage.updateSoloSession(session.id, userId, { currentHp: newHp });
+          } else {
+            resultMessage = `${character.name} is already at full health.`;
+          }
+          break;
+        }
+        
+        // ========== CLERIC/DRUID HEALING ==========
+        case 'healing-word':
+        case 'cure-wounds': {
+          const healDice = abilityId === 'healing-word' ? 4 : 8;
+          const healRoll = rollDice(1, healDice);
+          healingDone = healRoll + wisMod;
+          newHp = Math.min(maxHp, (session.currentHp || 0) + healingDone);
+          rolls.push({ dice: `1d${healDice}`, rolls: [healRoll], modifier: wisMod, total: healingDone, type: "healing" });
+          resultMessage = `${character.name} casts ${abilityId === 'healing-word' ? 'Healing Word' : 'Cure Wounds'} and heals ${healingDone} HP! (${newHp}/${maxHp})`;
+          await storage.updateSoloSession(session.id, userId, { currentHp: newHp });
+          break;
+        }
+        
+        // ========== STANDARD ACTIONS ==========
+        case 'dash': {
+          effectApplied = 'dash';
+          resultMessage = `${character.name} takes the Dash action! Movement speed is doubled this turn.`;
+          break;
+        }
+        
+        case 'disengage': {
+          effectApplied = 'disengage';
+          resultMessage = `${character.name} takes the Disengage action! Movement doesn't provoke opportunity attacks this turn.`;
+          break;
+        }
+        
+        case 'dodge': {
+          effectApplied = 'dodge';
+          resultMessage = `${character.name} takes the Dodge action! Attacks against you have disadvantage.`;
+          break;
+        }
+        
+        case 'hide': {
+          const stealthCheck = rollDice(1, 20) + dexMod + profBonus;
+          rolls.push({ dice: "1d20", rolls: [stealthCheck - dexMod - profBonus], modifier: dexMod + profBonus, total: stealthCheck, type: "check" });
+          effectApplied = stealthCheck >= 15 ? 'hidden' : null;
+          resultMessage = stealthCheck >= 15 
+            ? `${character.name} hides successfully! (Stealth: ${stealthCheck}) You are hidden.`
+            : `${character.name} fails to hide. (Stealth: ${stealthCheck})`;
+          break;
+        }
+        
+        case 'help': {
+          effectApplied = 'helped';
+          resultMessage = `${character.name} takes the Help action! An ally has advantage on their next attack or check.`;
+          break;
+        }
+        
+        // ========== DEFAULT ATTACK ==========
+        default: {
+          // Generic attack for weapons and attack spells
+          const isRanged = abilityType === 'ranged' || (damage && damage.includes('ranged'));
+          const attackMod = isRanged ? dexMod + profBonus : strMod + profBonus;
+          const damageMod = isRanged ? dexMod : strMod;
+          
+          const attackRoll = rollDice(1, 20);
+          const attackTotal = attackRoll + attackMod;
+          const isCrit = attackRoll === 20;
+          const isCritMiss = attackRoll === 1;
 
-      // If hit (assume AC 13 for now), roll damage
-      if (attackTotal >= 13 && !isCritMiss) {
-        const damageDice = isCrit ? 2 : 1;
-        const damageRolls = Array.from({ length: damageDice }, () => rollDice(1, 8));
-        const damageTotal = damageRolls.reduce((a, b) => a + b, 0) + strMod;
+          rolls.push({
+            dice: "1d20",
+            rolls: [attackRoll],
+            modifier: attackMod,
+            total: attackTotal,
+            type: "attack",
+            criticalHit: isCrit,
+            criticalMiss: isCritMiss
+          });
 
-        rolls.push({
-          dice: isCrit ? "2d8" : "1d8",
-          rolls: damageRolls,
-          modifier: strMod,
-          total: damageTotal,
-          type: "damage",
-          criticalHit: isCrit
-        });
+          // Parse damage dice from ability (e.g., "1d8", "2d6+3")
+          const damageMatch = damage?.match(/(\d+)d(\d+)(?:\+(\d+))?/);
+          const damageDiceCount = damageMatch ? parseInt(damageMatch[1]) : 1;
+          const damageDieSides = damageMatch ? parseInt(damageMatch[2]) : 8;
+          const bonusDamage = damageMatch && damageMatch[3] ? parseInt(damageMatch[3]) : 0;
+          
+          if (attackTotal >= 13 && !isCritMiss) {
+            const critMultiplier = isCrit ? 2 : 1;
+            const damageRolls: number[] = [];
+            for (let i = 0; i < damageDiceCount * critMultiplier; i++) {
+              damageRolls.push(rollDice(1, damageDieSides));
+            }
+            const damageTotal = damageRolls.reduce((a, b) => a + b, 0) + damageMod + bonusDamage;
 
-        resultMessage = isCrit 
-          ? `Critical Hit! ${character.name} deals ${damageTotal} damage!`
-          : `Hit! ${character.name} deals ${damageTotal} damage.`;
-      } else {
-        resultMessage = isCritMiss 
-          ? "Critical Miss! The attack goes wildly astray."
-          : `Miss. The attack fails to connect.`;
+            rolls.push({
+              dice: isCrit ? `${damageDiceCount * 2}d${damageDieSides}` : `${damageDiceCount}d${damageDieSides}`,
+              rolls: damageRolls,
+              modifier: damageMod + bonusDamage,
+              total: damageTotal,
+              type: "damage",
+              criticalHit: isCrit
+            });
+
+            resultMessage = isCrit 
+              ? `Critical Hit! ${character.name} deals ${damageTotal} ${damageType || ''} damage!`
+              : `Hit! ${character.name} deals ${damageTotal} ${damageType || ''} damage.`;
+          } else {
+            resultMessage = isCritMiss 
+              ? "Critical Miss! The attack goes wildly astray."
+              : `Miss. The attack fails to connect (${attackTotal} vs AC).`;
+          }
+          break;
+        }
       }
 
       // Log the action
       await storage.createSoloLog({
         sessionId: session.id,
-        type: "attack",
+        type: category || "ability",
         actor: character.name,
-        target: targetId || "enemy",
-        payload: { abilityId, abilityType, rolls },
+        target: targetId || "self",
+        payload: { abilityId, abilityType, rolls, effectApplied, healingDone },
         result: resultMessage
       });
 
@@ -2846,11 +3067,706 @@ Make it appropriate for the character's level and class. Be creative and atmosph
         rolls, 
         result: resultMessage, 
         classResources: resourceCheck.newResources,
-        abilityId 
+        abilityId,
+        effectApplied,
+        healingDone,
+        newHp: healingDone > 0 ? newHp : undefined
       });
     } catch (error) {
       console.error("Ability error:", error);
       res.status(500).json({ error: "Failed to process ability" });
+    }
+  });
+
+  // ========================================
+  // REST MECHANICS (PHB p. 186-187)
+  // ========================================
+
+  // Short Rest - Spend hit dice to heal, recharge short rest abilities
+  app.post("/api/solo-sessions/:id/short-rest", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const { hitDiceToSpend = 0 } = req.body;
+      
+      const session = await storage.getSoloSession(req.params.id);
+      if (!session || session.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+      
+      const character = await storage.getCharacter(session.characterId);
+      if (!character) {
+        res.status(404).json({ error: "Character not found" });
+        return;
+      }
+      
+      // Check for random encounter (25% chance during short rest)
+      const encounterRoll = rollDice(1, 100);
+      if (encounterRoll <= 25) {
+        await storage.createSoloLog({
+          sessionId: session.id,
+          type: "rest_interrupted",
+          actor: "system",
+          payload: { restType: "short", encounterRoll },
+          result: "Your rest is interrupted by hostile creatures!"
+        });
+        
+        res.json({
+          success: false,
+          interrupted: true,
+          message: "Your rest is interrupted by hostile creatures!",
+          encounterRoll
+        });
+        return;
+      }
+      
+      // Get hit die size based on class
+      const hitDiceByClass: Record<string, number> = {
+        'barbarian': 12, 'fighter': 10, 'paladin': 10, 'ranger': 10,
+        'bard': 8, 'cleric': 8, 'druid': 8, 'monk': 8, 'rogue': 8, 'warlock': 8,
+        'sorcerer': 6, 'wizard': 6
+      };
+      const hitDie = hitDiceByClass[character.class.toLowerCase()] || 8;
+      const conMod = Math.floor((character.con - 10) / 2);
+      
+      // Initialize hit dice if not set
+      const maxHitDice = character.level;
+      let hitDiceRemaining = session.hitDiceRemaining ?? maxHitDice;
+      
+      // Calculate healing from hit dice
+      const diceToSpend = Math.min(hitDiceToSpend, hitDiceRemaining);
+      let totalHealing = 0;
+      const healingRolls: number[] = [];
+      
+      for (let i = 0; i < diceToSpend; i++) {
+        const roll = rollDice(1, hitDie);
+        const healing = Math.max(1, roll + conMod);
+        healingRolls.push(healing);
+        totalHealing += healing;
+      }
+      
+      const maxHp = session.maxHp || character.level * 8;
+      const newHp = Math.min(maxHp, (session.currentHp || 0) + totalHealing);
+      hitDiceRemaining -= diceToSpend;
+      
+      // Recharge short rest abilities
+      const currentResources = (session.classResources as ClassResources) || {};
+      const refreshedResources = { ...currentResources };
+      
+      // Reset short rest abilities based on class
+      const shortRestAbilities: Record<string, string[]> = {
+        'fighter': ['second-wind', 'action-surge'],
+        'monk': ['ki'],
+        'warlock': ['spell_slots'],
+        'bard': ['bardic-inspiration'],
+        'cleric': ['channel-divinity'],
+        'druid': ['wild-shape']
+      };
+      
+      const classAbilities = shortRestAbilities[character.class.toLowerCase()] || [];
+      for (const ability of classAbilities) {
+        if (refreshedResources[ability] !== undefined) {
+          // Reset to max uses
+          const maxByLevel: Record<string, number> = {
+            'second-wind': 1,
+            'action-surge': character.level >= 17 ? 2 : 1,
+            'ki': character.level,
+            'bardic-inspiration': Math.max(1, Math.floor((character.cha - 10) / 2)),
+            'channel-divinity': character.level >= 18 ? 3 : character.level >= 6 ? 2 : 1,
+            'wild-shape': 2
+          };
+          refreshedResources[ability] = maxByLevel[ability] || 1;
+        }
+      }
+      
+      // Update session
+      await storage.updateSoloSession(session.id, userId, {
+        currentHp: newHp,
+        hitDiceRemaining,
+        hitDiceMax: maxHitDice,
+        classResources: refreshedResources
+      });
+      
+      // Log the rest
+      await storage.createSoloLog({
+        sessionId: session.id,
+        type: "short_rest",
+        actor: character.name,
+        payload: { hitDiceSpent: diceToSpend, healingRolls, totalHealing, abilitiesRecharged: classAbilities },
+        result: diceToSpend > 0 
+          ? `${character.name} takes a short rest, spending ${diceToSpend} hit dice to recover ${totalHealing} HP. (${newHp}/${maxHp})`
+          : `${character.name} takes a short rest. Short rest abilities recharged.`
+      });
+      
+      res.json({
+        success: true,
+        interrupted: false,
+        message: diceToSpend > 0 
+          ? `Short rest complete! Spent ${diceToSpend} hit dice, recovered ${totalHealing} HP.`
+          : `Short rest complete! Abilities recharged.`,
+        hitDiceSpent: diceToSpend,
+        hitDiceRemaining,
+        hitDiceMax: maxHitDice,
+        hitDie,
+        healingRolls,
+        totalHealing,
+        currentHp: newHp,
+        maxHp,
+        classResources: refreshedResources,
+        abilitiesRecharged: classAbilities
+      });
+    } catch (error) {
+      console.error("Short rest error:", error);
+      res.status(500).json({ error: "Failed to complete short rest" });
+    }
+  });
+
+  // Long Rest - Full HP, reset all abilities, regain half hit dice (PHB p. 186)
+  app.post("/api/solo-sessions/:id/long-rest", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      
+      const session = await storage.getSoloSession(req.params.id);
+      if (!session || session.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+      
+      const character = await storage.getCharacter(session.characterId);
+      if (!character) {
+        res.status(404).json({ error: "Character not found" });
+        return;
+      }
+      
+      // Check for random encounter (15% chance during long rest)
+      const encounterRoll = rollDice(1, 100);
+      if (encounterRoll <= 15) {
+        await storage.createSoloLog({
+          sessionId: session.id,
+          type: "rest_interrupted",
+          actor: "system",
+          payload: { restType: "long", encounterRoll },
+          result: "Your rest is interrupted! Hostile creatures approach in the night!"
+        });
+        
+        res.json({
+          success: false,
+          interrupted: true,
+          message: "Your long rest is interrupted by hostile creatures approaching in the night!",
+          encounterRoll
+        });
+        return;
+      }
+      
+      const maxHp = session.maxHp || character.level * 8;
+      const maxHitDice = character.level;
+      
+      // PHB: Regain at least 1 hit die, up to half your total (rounded down)
+      const hitDiceToRegain = Math.max(1, Math.floor(maxHitDice / 2));
+      const currentHitDice = session.hitDiceRemaining ?? 0;
+      const newHitDice = Math.min(maxHitDice, currentHitDice + hitDiceToRegain);
+      
+      // Reset ALL class resources and spell slots
+      const fullResources: ClassResources = {};
+      const classLower = character.class.toLowerCase();
+      
+      // Set all class-specific resources to max
+      switch (classLower) {
+        case 'fighter':
+          fullResources['second-wind'] = 1;
+          fullResources['action-surge'] = character.level >= 17 ? 2 : character.level >= 2 ? 1 : 0;
+          if (character.level >= 9) fullResources['indomitable'] = character.level >= 17 ? 3 : character.level >= 13 ? 2 : 1;
+          break;
+        case 'barbarian':
+          fullResources['rage'] = Math.min(2 + Math.floor((character.level - 1) / 4), character.level >= 20 ? 999 : 6);
+          break;
+        case 'monk':
+          fullResources['ki'] = character.level;
+          break;
+        case 'paladin':
+          fullResources['lay-on-hands'] = character.level * 5;
+          fullResources['divine-sense'] = 1 + Math.floor((character.cha - 10) / 2);
+          if (character.level >= 3) fullResources['channel-divinity'] = character.level >= 18 ? 3 : character.level >= 6 ? 2 : 1;
+          break;
+        case 'cleric':
+          fullResources['channel-divinity'] = character.level >= 18 ? 3 : character.level >= 6 ? 2 : character.level >= 2 ? 1 : 0;
+          break;
+        case 'druid':
+          fullResources['wild-shape'] = 2;
+          break;
+        case 'bard':
+          fullResources['bardic-inspiration'] = Math.max(1, Math.floor((character.cha - 10) / 2));
+          break;
+        case 'rogue':
+          fullResources['sneak-attack'] = 999; // Unlimited uses
+          break;
+        case 'sorcerer':
+          fullResources['sorcery-points'] = character.level;
+          break;
+        case 'warlock':
+          // Warlock spell slots reset on short rest, but other features here
+          fullResources['eldritch-invocations'] = 999;
+          break;
+        case 'wizard':
+          fullResources['arcane-recovery'] = 1;
+          break;
+      }
+      
+      // Reset spell slots for spellcasters
+      const spellSlotsByLevel: Record<string, Record<number, { max: number; used: number }>> = {
+        'wizard': { 1: { max: 2, used: 0 }, 2: { max: 0, used: 0 } },
+        'sorcerer': { 1: { max: 2, used: 0 }, 2: { max: 0, used: 0 } },
+        'cleric': { 1: { max: 2, used: 0 }, 2: { max: 0, used: 0 } },
+        'druid': { 1: { max: 2, used: 0 }, 2: { max: 0, used: 0 } },
+        'bard': { 1: { max: 2, used: 0 }, 2: { max: 0, used: 0 } },
+        'paladin': { 1: { max: character.level >= 2 ? 2 : 0, used: 0 } },
+        'ranger': { 1: { max: character.level >= 2 ? 2 : 0, used: 0 } },
+        'warlock': { 1: { max: 1, used: 0 } }
+      };
+      
+      // Calculate proper spell slots based on level
+      const casterLevel = classLower === 'paladin' || classLower === 'ranger' 
+        ? Math.floor(character.level / 2) 
+        : character.level;
+      
+      const fullSpellSlots: Record<number, { max: number; used: number }> = {};
+      if (['wizard', 'sorcerer', 'cleric', 'druid', 'bard', 'warlock', 'paladin', 'ranger'].includes(classLower)) {
+        // Simplified spell slot progression
+        if (casterLevel >= 1) fullSpellSlots[1] = { max: Math.min(4, 1 + Math.floor(casterLevel / 2)), used: 0 };
+        if (casterLevel >= 3) fullSpellSlots[2] = { max: Math.min(3, Math.floor((casterLevel - 1) / 2)), used: 0 };
+        if (casterLevel >= 5) fullSpellSlots[3] = { max: Math.min(3, Math.floor((casterLevel - 3) / 2)), used: 0 };
+        if (casterLevel >= 7) fullSpellSlots[4] = { max: Math.min(3, Math.floor((casterLevel - 5) / 2)), used: 0 };
+        if (casterLevel >= 9) fullSpellSlots[5] = { max: Math.min(2, 1), used: 0 };
+      }
+      
+      // Clear all conditions except permanent ones
+      const permanentConditions = ['lycanthropy', 'vampirism'];
+      const currentConditions = (session.conditions as string[]) || [];
+      const remainingConditions = currentConditions.filter(c => permanentConditions.includes(c));
+      
+      // Update session
+      await storage.updateSoloSession(session.id, userId, {
+        currentHp: maxHp,
+        hitDiceRemaining: newHitDice,
+        hitDiceMax: maxHitDice,
+        classResources: fullResources,
+        spellSlots: fullSpellSlots,
+        conditions: remainingConditions
+      });
+      
+      // Log the rest
+      await storage.createSoloLog({
+        sessionId: session.id,
+        type: "long_rest",
+        actor: character.name,
+        payload: { hitDiceRegained: hitDiceToRegain, newHitDice, spellSlotsReset: true },
+        result: `${character.name} completes a long rest. Fully healed to ${maxHp} HP. Regained ${hitDiceToRegain} hit dice (${newHitDice}/${maxHitDice}). All abilities and spell slots restored.`
+      });
+      
+      res.json({
+        success: true,
+        interrupted: false,
+        message: `Long rest complete! Fully healed. Regained ${hitDiceToRegain} hit dice. All abilities restored.`,
+        currentHp: maxHp,
+        maxHp,
+        hitDiceRemaining: newHitDice,
+        hitDiceMax: maxHitDice,
+        hitDiceRegained: hitDiceToRegain,
+        classResources: fullResources,
+        spellSlots: fullSpellSlots,
+        conditionsCleared: currentConditions.filter(c => !permanentConditions.includes(c))
+      });
+    } catch (error) {
+      console.error("Long rest error:", error);
+      res.status(500).json({ error: "Failed to complete long rest" });
+    }
+  });
+
+  // ========================================
+  // CONSUMABLE ITEM USAGE (Potions, etc.)
+  // ========================================
+
+  // Use a consumable item (potions, scrolls, etc.) - works in combat and exploration
+  app.post("/api/solo-sessions/:id/use-item", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const { itemId, itemName, targetId } = req.body;
+      
+      const session = await storage.getSoloSession(req.params.id);
+      if (!session || session.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+      
+      const character = await storage.getCharacter(session.characterId);
+      if (!character) {
+        res.status(404).json({ error: "Character not found" });
+        return;
+      }
+      
+      // Find the item in inventory
+      const inventory = (character.inventory as any[]) || [];
+      const itemIndex = inventory.findIndex(item => 
+        item.id === itemId || item.name?.toLowerCase() === itemName?.toLowerCase()
+      );
+      
+      if (itemIndex === -1) {
+        res.status(404).json({ error: "Item not found in inventory" });
+        return;
+      }
+      
+      const item = inventory[itemIndex];
+      const itemNameLower = (item.name || '').toLowerCase();
+      
+      let effect: { type: string; value: number; roll?: number[]; modifier?: number } | null = null;
+      let resultMessage = "";
+      const maxHp = session.maxHp || character.level * 8;
+      let newHp = session.currentHp || 0;
+      
+      // Determine item effect based on name/type
+      if (itemNameLower.includes('potion of healing') || itemNameLower === 'healing potion') {
+        // PHB Healing Potions
+        let healDice = 2;
+        let healDie = 4;
+        let bonus = 2;
+        
+        if (itemNameLower.includes('greater')) {
+          healDice = 4; healDie = 4; bonus = 4; // 4d4+4
+        } else if (itemNameLower.includes('superior')) {
+          healDice = 8; healDie = 4; bonus = 8; // 8d4+8
+        } else if (itemNameLower.includes('supreme')) {
+          healDice = 10; healDie = 4; bonus = 20; // 10d4+20
+        }
+        
+        const rolls: number[] = [];
+        for (let i = 0; i < healDice; i++) {
+          rolls.push(rollDice(1, healDie));
+        }
+        const healing = rolls.reduce((a, b) => a + b, 0) + bonus;
+        newHp = Math.min(maxHp, newHp + healing);
+        
+        effect = { type: 'healing', value: healing, roll: rolls, modifier: bonus };
+        resultMessage = `${character.name} drinks a ${item.name} and recovers ${healing} HP! (${newHp}/${maxHp})`;
+        
+        await storage.updateSoloSession(session.id, userId, { currentHp: newHp });
+      } 
+      else if (itemNameLower.includes('antidote')) {
+        // Remove poisoned condition
+        const currentConditions = (session.conditions as string[]) || [];
+        const newConditions = currentConditions.filter(c => c !== 'poisoned');
+        
+        if (currentConditions.includes('poisoned')) {
+          effect = { type: 'cure_condition', value: 1 };
+          resultMessage = `${character.name} drinks an antidote and is no longer poisoned!`;
+          await storage.updateSoloSession(session.id, userId, { conditions: newConditions });
+        } else {
+          effect = { type: 'no_effect', value: 0 };
+          resultMessage = `${character.name} drinks an antidote, but wasn't poisoned.`;
+        }
+      }
+      else if (itemNameLower.includes('potion of climbing')) {
+        effect = { type: 'buff', value: 60 }; // Duration in minutes
+        resultMessage = `${character.name} drinks a Potion of Climbing and gains climbing speed for 1 hour!`;
+      }
+      else if (itemNameLower.includes('potion of invisibility')) {
+        effect = { type: 'buff', value: 60 };
+        resultMessage = `${character.name} drinks a Potion of Invisibility and becomes invisible for 1 hour!`;
+      }
+      else if (itemNameLower.includes('potion of speed')) {
+        effect = { type: 'buff', value: 1 }; // 1 minute
+        resultMessage = `${character.name} drinks a Potion of Speed and gains the effects of Haste for 1 minute!`;
+      }
+      else if (itemNameLower.includes('scroll')) {
+        effect = { type: 'spell_scroll', value: 1 };
+        resultMessage = `${character.name} reads and consumes a ${item.name}.`;
+      }
+      else {
+        // Generic consumable
+        effect = { type: 'consumed', value: 1 };
+        resultMessage = `${character.name} uses ${item.name}.`;
+      }
+      
+      // Remove item from inventory (decrease quantity or remove entirely)
+      const updatedInventory = [...inventory];
+      if (item.quantity && item.quantity > 1) {
+        updatedInventory[itemIndex] = { ...item, quantity: item.quantity - 1 };
+      } else {
+        updatedInventory.splice(itemIndex, 1);
+      }
+      
+      await storage.updateCharacter(character.id, userId, { inventory: updatedInventory });
+      
+      // Log the usage
+      await storage.createSoloLog({
+        sessionId: session.id,
+        type: "item_use",
+        actor: character.name,
+        target: targetId || "self",
+        payload: { itemName: item.name, effect },
+        result: resultMessage
+      });
+      
+      res.json({
+        success: true,
+        message: resultMessage,
+        effect,
+        currentHp: newHp,
+        maxHp,
+        itemRemaining: item.quantity ? item.quantity - 1 : 0,
+        updatedInventory
+      });
+    } catch (error) {
+      console.error("Use item error:", error);
+      res.status(500).json({ error: "Failed to use item" });
+    }
+  });
+
+  // ========================================
+  // INVENTORY DROP/PICKUP MECHANICS
+  // ========================================
+
+  // Drop an item from inventory onto the current map tile
+  app.post("/api/solo-sessions/:id/drop-item", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const { itemId, itemName, quantity = 1 } = req.body;
+      
+      const session = await storage.getSoloSession(req.params.id);
+      if (!session || session.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+      
+      const character = await storage.getCharacter(session.characterId);
+      if (!character) {
+        res.status(404).json({ error: "Character not found" });
+        return;
+      }
+      
+      const map = session.currentMapId ? await storage.getSoloMap(session.currentMapId) : null;
+      if (!map) {
+        res.status(404).json({ error: "No active map" });
+        return;
+      }
+      
+      // Find item in inventory
+      const inventory = (character.inventory as any[]) || [];
+      const itemIndex = inventory.findIndex(item => 
+        item.id === itemId || item.name?.toLowerCase() === itemName?.toLowerCase()
+      );
+      
+      if (itemIndex === -1) {
+        res.status(404).json({ error: "Item not found in inventory" });
+        return;
+      }
+      
+      const item = inventory[itemIndex];
+      const dropQuantity = Math.min(quantity, item.quantity || 1);
+      
+      // Remove from inventory
+      const updatedInventory = [...inventory];
+      if (item.quantity && item.quantity > dropQuantity) {
+        updatedInventory[itemIndex] = { ...item, quantity: item.quantity - dropQuantity };
+      } else {
+        updatedInventory.splice(itemIndex, 1);
+      }
+      
+      await storage.updateCharacter(character.id, userId, { inventory: updatedInventory });
+      
+      // Add to map tile as dropped item
+      const playerPos = map.playerPosition as { q: number; r: number };
+      const layout = (map.layout as HexCell[]) || [];
+      const tileIndex = layout.findIndex(h => h.q === playerPos.q && h.r === playerPos.r);
+      
+      if (tileIndex !== -1) {
+        const tile = layout[tileIndex];
+        const droppedItems = (tile as any).droppedItems || [];
+        droppedItems.push({
+          ...item,
+          quantity: dropQuantity,
+          droppedAt: new Date().toISOString()
+        });
+        
+        const updatedLayout = [...layout];
+        updatedLayout[tileIndex] = { ...tile, droppedItems } as any;
+        
+        await storage.updateSoloMap(map.id, { layout: updatedLayout });
+      }
+      
+      // Log the drop
+      await storage.createSoloLog({
+        sessionId: session.id,
+        type: "item_drop",
+        actor: character.name,
+        payload: { itemName: item.name, quantity: dropQuantity, position: playerPos },
+        result: `${character.name} dropped ${dropQuantity}x ${item.name} on the ground.`
+      });
+      
+      res.json({
+        success: true,
+        message: `Dropped ${dropQuantity}x ${item.name}`,
+        updatedInventory,
+        position: playerPos
+      });
+    } catch (error) {
+      console.error("Drop item error:", error);
+      res.status(500).json({ error: "Failed to drop item" });
+    }
+  });
+
+  // Pick up items from current map tile
+  app.post("/api/solo-sessions/:id/pickup-items", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const { itemId, itemName, all = false } = req.body;
+      
+      const session = await storage.getSoloSession(req.params.id);
+      if (!session || session.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+      
+      const character = await storage.getCharacter(session.characterId);
+      if (!character) {
+        res.status(404).json({ error: "Character not found" });
+        return;
+      }
+      
+      const map = session.currentMapId ? await storage.getSoloMap(session.currentMapId) : null;
+      if (!map) {
+        res.status(404).json({ error: "No active map" });
+        return;
+      }
+      
+      const playerPos = map.playerPosition as { q: number; r: number };
+      const layout = (map.layout as HexCell[]) || [];
+      const tileIndex = layout.findIndex(h => h.q === playerPos.q && h.r === playerPos.r);
+      
+      if (tileIndex === -1) {
+        res.status(404).json({ error: "Invalid player position" });
+        return;
+      }
+      
+      const tile = layout[tileIndex] as any;
+      const droppedItems = tile.droppedItems || [];
+      
+      if (droppedItems.length === 0) {
+        res.status(404).json({ error: "No items to pick up" });
+        return;
+      }
+      
+      const inventory = (character.inventory as any[]) || [];
+      const updatedInventory = [...inventory];
+      const pickedUpItems: any[] = [];
+      let remainingDroppedItems = [...droppedItems];
+      
+      if (all) {
+        // Pick up all items
+        for (const droppedItem of droppedItems) {
+          const existingIndex = updatedInventory.findIndex(i => 
+            i.name?.toLowerCase() === droppedItem.name?.toLowerCase()
+          );
+          
+          if (existingIndex !== -1) {
+            updatedInventory[existingIndex] = {
+              ...updatedInventory[existingIndex],
+              quantity: (updatedInventory[existingIndex].quantity || 1) + (droppedItem.quantity || 1)
+            };
+          } else {
+            updatedInventory.push({ ...droppedItem, droppedAt: undefined });
+          }
+          
+          pickedUpItems.push(droppedItem);
+        }
+        remainingDroppedItems = [];
+      } else {
+        // Pick up specific item
+        const itemIdx = droppedItems.findIndex((item: any) => 
+          item.id === itemId || item.name?.toLowerCase() === itemName?.toLowerCase()
+        );
+        
+        if (itemIdx === -1) {
+          res.status(404).json({ error: "Specified item not found on ground" });
+          return;
+        }
+        
+        const droppedItem = droppedItems[itemIdx];
+        const existingIndex = updatedInventory.findIndex(i => 
+          i.name?.toLowerCase() === droppedItem.name?.toLowerCase()
+        );
+        
+        if (existingIndex !== -1) {
+          updatedInventory[existingIndex] = {
+            ...updatedInventory[existingIndex],
+            quantity: (updatedInventory[existingIndex].quantity || 1) + (droppedItem.quantity || 1)
+          };
+        } else {
+          updatedInventory.push({ ...droppedItem, droppedAt: undefined });
+        }
+        
+        pickedUpItems.push(droppedItem);
+        remainingDroppedItems.splice(itemIdx, 1);
+      }
+      
+      // Update character inventory
+      await storage.updateCharacter(character.id, userId, { inventory: updatedInventory });
+      
+      // Update map tile
+      const updatedLayout = [...layout];
+      updatedLayout[tileIndex] = { ...tile, droppedItems: remainingDroppedItems };
+      await storage.updateSoloMap(map.id, { layout: updatedLayout });
+      
+      // Log the pickup
+      const itemNames = pickedUpItems.map(i => `${i.quantity || 1}x ${i.name}`).join(', ');
+      await storage.createSoloLog({
+        sessionId: session.id,
+        type: "item_pickup",
+        actor: character.name,
+        payload: { items: pickedUpItems, position: playerPos },
+        result: `${character.name} picked up ${itemNames}.`
+      });
+      
+      res.json({
+        success: true,
+        message: `Picked up ${itemNames}`,
+        pickedUpItems,
+        updatedInventory,
+        remainingOnGround: remainingDroppedItems
+      });
+    } catch (error) {
+      console.error("Pickup items error:", error);
+      res.status(500).json({ error: "Failed to pick up items" });
+    }
+  });
+
+  // Get items on current tile (for UI display)
+  app.get("/api/solo-sessions/:id/ground-items", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      
+      const session = await storage.getSoloSession(req.params.id);
+      if (!session || session.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+      
+      const map = session.currentMapId ? await storage.getSoloMap(session.currentMapId) : null;
+      if (!map) {
+        res.json({ items: [] });
+        return;
+      }
+      
+      const playerPos = map.playerPosition as { q: number; r: number };
+      const layout = (map.layout as HexCell[]) || [];
+      const tile = layout.find(h => h.q === playerPos.q && h.r === playerPos.r) as any;
+      
+      res.json({
+        items: tile?.droppedItems || [],
+        position: playerPos
+      });
+    } catch (error) {
+      console.error("Get ground items error:", error);
+      res.status(500).json({ error: "Failed to get ground items" });
     }
   });
 
@@ -3086,12 +4002,12 @@ Make it appropriate for the character's level and class. Be creative and atmosph
           // Handle fled monsters - remove from combat
           if (result.fled) {
             monster.currentHp = 0; // Mark as effectively removed
-            combatState.turnStates[monster.id] = {
-              movementRemaining: 0,
-              actionUsed: true,
-              bonusActionUsed: true,
-              reactionUsed: true
-            };
+            if (combatState.turnStates[monster.id]) {
+              combatState.turnStates[monster.id].movementRemaining = 0;
+              combatState.turnStates[monster.id].actionUsed = true;
+              combatState.turnStates[monster.id].bonusActionUsed = true;
+              combatState.turnStates[monster.id].reactionUsed = true;
+            }
           } else {
             // Reset monster's turn state
             if (combatState.turnStates[monster.id]) {
@@ -3450,6 +4366,40 @@ Make it appropriate for the character's level and class. Be creative and atmosph
         const silverEarned = treasureLoot?.coins?.silver || 0;
         const copperEarned = treasureLoot?.coins?.copper || 0;
         const magicItemsFound = treasureLoot?.items || [];
+        
+        // Actually add the loot to character's inventory
+        const currentCoins = (character.coins as { cp: number; sp: number; ep: number; gp: number; pp: number }) || { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 };
+        const newCoins = {
+          cp: (currentCoins.cp || 0) + copperEarned,
+          sp: (currentCoins.sp || 0) + silverEarned,
+          ep: currentCoins.ep || 0,
+          gp: (currentCoins.gp || 0) + goldEarned,
+          pp: currentCoins.pp || 0
+        };
+        
+        // Add magic items to inventory
+        const currentInventory = (character.inventory as any[]) || [];
+        const newInventory = [...currentInventory];
+        for (const item of magicItemsFound) {
+          newInventory.push({
+            id: `loot-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+            name: item.name,
+            type: item.type || 'wondrousItem',
+            quantity: 1,
+            weight: item.weight || 0,
+            value: item.value || 0,
+            description: item.description || '',
+            rarity: item.rarity || 'common',
+            magical: true,
+            isConsumable: false
+          });
+        }
+        
+        // Update character with new coins and inventory
+        await storage.updateCharacter(character.id, userId, { 
+          coins: newCoins,
+          inventory: newInventory
+        });
         
         // Get defeated monsters summary
         const defeatedMonsters = monsters.map(m => ({
@@ -4333,12 +5283,12 @@ Make it appropriate for the character's level and class. Be creative and atmosph
           // Handle fled monsters - remove from combat
           if (result.fled) {
             monster.currentHp = 0; // Mark as effectively removed
-            combatState.turnStates[monster.id] = {
-              movementRemaining: 0,
-              actionUsed: true,
-              bonusActionUsed: true,
-              reactionUsed: true
-            };
+            if (combatState.turnStates[monster.id]) {
+              combatState.turnStates[monster.id].movementRemaining = 0;
+              combatState.turnStates[monster.id].actionUsed = true;
+              combatState.turnStates[monster.id].bonusActionUsed = true;
+              combatState.turnStates[monster.id].reactionUsed = true;
+            }
           } else {
             // Reset monster's turn state for next round
             if (combatState.turnStates[monster.id]) {
