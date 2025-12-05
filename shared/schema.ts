@@ -740,6 +740,8 @@ export interface InitiativeEntry {
   initiative: number;
   isPlayer: boolean;
   dexMod: number;
+  isNpc?: boolean;
+  npcId?: string;
 }
 
 export interface ActionSlot {

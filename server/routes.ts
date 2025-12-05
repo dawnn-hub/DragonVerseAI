@@ -1371,7 +1371,8 @@ function generateTreasure(monsters: { monsterId: string; cr?: number }[]): Treas
 function initializeCombatState(
   playerId: string,
   playerSpeed: number,
-  monsters: MonsterInstance[]
+  monsters: MonsterInstance[],
+  npcPartyMembers?: Array<{ id: string; speed: number }>
 ): CombatState {
   const turnStates: Record<string, CombatantTurnState> = {};
   
@@ -1384,6 +1385,20 @@ function initializeCombatState(
     bonusActionUsed: false,
     reactionUsed: false
   };
+  
+  // NPC party member turn states (allies)
+  if (npcPartyMembers) {
+    npcPartyMembers.forEach(npc => {
+      turnStates[`npc-${npc.id}`] = {
+        id: `npc-${npc.id}`,
+        isPlayer: true, // Fights on player's side
+        movementRemaining: npc.speed,
+        actionUsed: false,
+        bonusActionUsed: false,
+        reactionUsed: false
+      };
+    });
+  }
   
   // Monster turn states
   monsters.forEach(monster => {
@@ -5764,6 +5779,10 @@ Keep responses concise but immersive. Stay in character as the DM.`;
       const monsterTypes = getRandomMonsters(character.level);
       const monsters = createMonsterInstances(monsterTypes, combatMapWidth, combatMapHeight);
 
+      // Get party members for this session
+      const partyMembers = await storage.getPartyMembersBySessionId(sessionId);
+      const activePartyMembers = partyMembers.filter(m => m.isActive && m.currentHp > 0);
+
       // Roll initiative for all combatants
       const playerDexMod = getAbilityMod(character.dex);
       const playerInit = rollInitiative(playerDexMod);
@@ -5777,6 +5796,28 @@ Keep responses concise but immersive. Stay in character as the DM.`;
           dexMod: playerDexMod
         }
       ];
+
+      // Roll initiative for NPC party members (allies)
+      const npcPositions: Record<string, { q: number; r: number }> = {};
+      activePartyMembers.forEach((npc, index) => {
+        const npcDexMod = getAbilityMod(npc.dex);
+        const npcInit = rollInitiative(npcDexMod);
+        initiativeOrder.push({
+          id: `npc-${npc.id}`,
+          name: npc.name,
+          initiative: npcInit.total,
+          isPlayer: true, // NPCs fight on player's side
+          dexMod: npcDexMod,
+          isNpc: true,
+          npcId: npc.id
+        } as InitiativeEntry & { isNpc?: boolean; npcId?: string });
+        
+        // Position NPCs near player (left side of map, spread out vertically)
+        npcPositions[npc.id] = {
+          q: 1,
+          r: Math.floor(combatMapHeight / 2) - 1 + index
+        };
+      });
 
       // Roll initiative for each monster
       monsters.forEach(monster => {
@@ -5799,8 +5840,35 @@ Keep responses concise but immersive. Stay in character as the DM.`;
 
       // Initialize combat state with turn tracking
       const playerSpeed = getPlayerSpeed(character);
-      const combatState = initializeCombatState('player', playerSpeed, monsters);
+      const npcPartyData = activePartyMembers.map(npc => ({ id: npc.id, speed: npc.speed }));
+      const combatState = initializeCombatState('player', playerSpeed, monsters, npcPartyData);
       combatState.currentTurnId = initiativeOrder[0].id;
+      
+      // Store NPC positions in combat state
+      (combatState as any).npcPositions = npcPositions;
+      (combatState as any).npcPartyMembers = activePartyMembers.map(npc => ({
+        id: npc.id,
+        name: npc.name,
+        npcClass: npc.npcClass,
+        role: npc.role,
+        currentHp: npc.currentHp,
+        maxHp: npc.maxHp,
+        tempHp: npc.tempHp || 0,
+        ac: npc.ac,
+        speed: npc.speed,
+        str: npc.str,
+        dex: npc.dex,
+        con: npc.con,
+        int: npc.int,
+        wis: npc.wis,
+        cha: npc.cha,
+        conditions: npc.conditions || [],
+        equipment: npc.equipment || [],
+        preparedSpells: npc.preparedSpells || [],
+        knownCantrips: npc.knownCantrips || [],
+        spellSlots: npc.spellSlots || {},
+        classResources: npc.classResources || {}
+      }));
 
       // Calculate XP reward (basic CR calculation)
       const totalXP = monsters.reduce((sum, m) => {
