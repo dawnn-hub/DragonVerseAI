@@ -1624,7 +1624,7 @@ export default function CharacterSheet() {
 
       {/* Equipment Browser Dialog */}
       <Dialog open={showEquipmentBrowser} onOpenChange={setShowEquipmentBrowser}>
-        <DialogContent className="max-w-5xl max-h-[85vh] overflow-hidden flex flex-col parchment-light">
+        <DialogContent className="max-w-6xl max-h-[92vh] overflow-hidden flex flex-col parchment-light">
           <DialogHeader>
             <DialogTitle className="font-display text-amber-900 flex items-center gap-2">
               <Package className="w-5 h-5 text-amber-700" />
@@ -1796,7 +1796,7 @@ export default function CharacterSheet() {
                             </div>
                           </div>
                         </HoverCardTrigger>
-                        <HoverCardContent className="w-96 p-4 parchment-light rounded-lg" side="bottom" align="start" sideOffset={5} collisionPadding={20}>
+                        <HoverCardContent className="w-96 max-h-[70vh] overflow-y-auto p-4 parchment-light rounded-lg z-[100]" side="top" align="center" sideOffset={8} avoidCollisions={true} collisionPadding={{ top: 20, bottom: 20, left: 20, right: 20 }}>
                           <div className="space-y-3">
                             <div>
                               <h4 className="font-display font-semibold text-lg flex items-center gap-2 text-amber-900">
