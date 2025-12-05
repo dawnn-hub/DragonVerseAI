@@ -3077,6 +3077,18 @@ function CombatView({
         </Badge>
       </div>
 
+      <div className="absolute top-4 right-4 z-30">
+        <div className="bg-gradient-to-br from-red-900 to-red-950 border-2 border-red-600 rounded-lg px-4 py-3 shadow-lg shadow-red-900/50">
+          <div className="text-center">
+            <div className="text-red-400 text-xs font-medium uppercase tracking-wider mb-1">Round</div>
+            <div className="text-4xl font-bold text-red-200 tabular-nums" data-testid="round-counter">
+              {round}
+            </div>
+            <div className="text-red-400/60 text-[10px] mt-1">~{round * 6} seconds</div>
+          </div>
+        </div>
+      </div>
+
       <div className="absolute top-4 left-1/2 -translate-x-1/2 z-30">
         <InitiativeTracker
           initiativeOrder={initiativeOrder}
