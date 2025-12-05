@@ -2089,8 +2089,9 @@ export default function CharacterSheet() {
           </div>
           
           {/* Results */}
-          <ScrollArea className="flex-1 min-h-0 border border-amber-400 rounded-lg bg-amber-100/30">
-            <div className="p-3">
+          <div className="flex-1 min-h-0 overflow-hidden">
+            <ScrollArea className="h-full border border-amber-400 rounded-lg bg-amber-100/30">
+              <div className="p-3">
               {equipmentLoading ? (
                 <div className="flex items-center justify-center py-12">
                   <div className="animate-spin w-8 h-8 border-4 border-amber-600 border-t-transparent rounded-full" />
@@ -2296,8 +2297,9 @@ export default function CharacterSheet() {
                   })}
                 </div>
               )}
-            </div>
-          </ScrollArea>
+              </div>
+            </ScrollArea>
+          </div>
           
           <DialogFooter className="pt-3 border-t border-amber-400">
             <div className="text-sm text-amber-800 mr-auto font-medium">
