@@ -1117,12 +1117,36 @@ function ExplorationSpellPanel({
 }) {
   const [activeLevel, setActiveLevel] = useState<number>(0);
   const spellsData = (character.spells as any) || {};
+  const classLower = character.class?.toLowerCase() || '';
+  const isCaster = ['wizard', 'sorcerer', 'cleric', 'druid', 'bard', 'warlock', 'paladin', 'ranger'].includes(classLower);
   
-  const rawCantrips = spellsData.cantripsKnown || spellsData.cantrips || [];
-  const rawKnownSpells = spellsData.known || [];
+  const KNOWN_CANTRIPS = [
+    'acid splash', 'blade ward', 'booming blade', 'chill touch', 'create bonfire', 
+    'dancing lights', 'eldritch blast', 'fire bolt', 'friends', 'frostbite',
+    'green-flame blade', 'guidance', 'gust', 'infestation', 'light', 'lightning lure',
+    'mage hand', 'magic stone', 'mending', 'message', 'minor illusion', 'mold earth',
+    'poison spray', 'prestidigitation', 'primal savagery', 'produce flame', 'ray of frost',
+    'resistance', 'sacred flame', 'shape water', 'shillelagh', 'shocking grasp',
+    'spare the dying', 'sword burst', 'thaumaturgy', 'thorn whip', 'thunderclap',
+    'toll the dead', 'true strike', 'vicious mockery', 'word of radiance'
+  ];
+  
+  let rawCantrips = spellsData.cantripsKnown || spellsData.cantrips || [];
+  let rawKnownSpells = spellsData.known || [];
   const preparedSpellIds = spellsData.prepared || [];
   const spellSlotsMax = spellsData.slotsMax || {};
   const spellSlotsUsed = spellsData.slotsUsed || {};
+  
+  if (rawCantrips.length === 0 && rawKnownSpells.length === 0 && preparedSpellIds.length > 0) {
+    rawCantrips = preparedSpellIds.filter((spell: any) => {
+      const name = (typeof spell === 'string' ? spell : spell.name || '').toLowerCase();
+      return KNOWN_CANTRIPS.some(cantrip => name.includes(cantrip) || cantrip.includes(name));
+    });
+    rawKnownSpells = preparedSpellIds.filter((spell: any) => {
+      const name = (typeof spell === 'string' ? spell : spell.name || '').toLowerCase();
+      return !KNOWN_CANTRIPS.some(cantrip => name.includes(cantrip) || cantrip.includes(name));
+    });
+  }
   
   const cantripsKnown = rawCantrips.map((c: any) => 
     typeof c === 'string' ? { id: c, name: c, level: 0, description: 'Cantrip', castingTime: '1 action' } : c
@@ -1133,17 +1157,24 @@ function ExplorationSpellPanel({
   );
   
   const spellSlots: Record<string, { current: number; max: number }> = {};
-  Object.keys(spellSlotsMax).forEach(level => {
-    spellSlots[level] = {
-      max: spellSlotsMax[level] || 0,
-      current: Math.max(0, (spellSlotsMax[level] || 0) - (spellSlotsUsed[level] || 0))
-    };
-  });
+  if (Object.keys(spellSlotsMax).length === 0 && isCaster) {
+    spellSlots['1'] = { max: 2, current: 2 };
+  } else {
+    Object.keys(spellSlotsMax).forEach(level => {
+      spellSlots[level] = {
+        max: spellSlotsMax[level] || 0,
+        current: Math.max(0, (spellSlotsMax[level] || 0) - (spellSlotsUsed[level] || 0))
+      };
+    });
+  }
   
-  const preparedSpells = knownSpells.filter((s: any) => 
-    preparedSpellIds.includes(s.id) || preparedSpellIds.includes(s.name) ||
-    (preparedSpellIds.length === 0 && knownSpells.length > 0)
-  );
+  const preparedSpells = knownSpells.filter((s: any) => {
+    if (['sorcerer', 'bard', 'warlock', 'ranger'].includes(classLower)) {
+      return true;
+    }
+    return preparedSpellIds.includes(s.id) || preparedSpellIds.includes(s.name) ||
+      (preparedSpellIds.length === 0 && knownSpells.length > 0);
+  });
   
   const spellsByLevel: Record<number, any[]> = { 0: cantripsKnown };
   preparedSpells.forEach((spell: any) => {
@@ -2656,12 +2687,37 @@ function CombatActionBar({
   
   const isCaster = ['wizard', 'sorcerer', 'cleric', 'druid', 'bard', 'warlock', 'paladin', 'ranger'].includes(classLower);
   
+  // Known D&D 5e Cantrip names for legacy data detection
+  const KNOWN_CANTRIPS = [
+    'acid splash', 'blade ward', 'booming blade', 'chill touch', 'create bonfire', 
+    'dancing lights', 'eldritch blast', 'fire bolt', 'friends', 'frostbite',
+    'green-flame blade', 'guidance', 'gust', 'infestation', 'light', 'lightning lure',
+    'mage hand', 'magic stone', 'mending', 'message', 'minor illusion', 'mold earth',
+    'poison spray', 'prestidigitation', 'primal savagery', 'produce flame', 'ray of frost',
+    'resistance', 'sacred flame', 'shape water', 'shillelagh', 'shocking grasp',
+    'spare the dying', 'sword burst', 'thaumaturgy', 'thorn whip', 'thunderclap',
+    'toll the dead', 'true strike', 'vicious mockery', 'word of radiance'
+  ];
+  
   // Get spells from character data - handle both rich objects and simple strings
-  const rawCantrips = spellsData.cantripsKnown || spellsData.cantrips || [];
-  const rawKnownSpells = spellsData.known || [];
+  let rawCantrips = spellsData.cantripsKnown || spellsData.cantrips || [];
+  let rawKnownSpells = spellsData.known || [];
   const preparedSpellIds = spellsData.prepared || [];
   const spellSlotsMax = spellsData.slotsMax || {};
   const spellSlotsUsed = spellsData.slotsUsed || {};
+  
+  // LEGACY DATA HANDLING: If cantripsKnown and known are empty but prepared has data,
+  // split prepared into cantrips vs leveled spells based on known cantrip names
+  if (rawCantrips.length === 0 && rawKnownSpells.length === 0 && preparedSpellIds.length > 0) {
+    rawCantrips = preparedSpellIds.filter((spell: any) => {
+      const name = (typeof spell === 'string' ? spell : spell.name || '').toLowerCase();
+      return KNOWN_CANTRIPS.some(cantrip => name.includes(cantrip) || cantrip.includes(name));
+    });
+    rawKnownSpells = preparedSpellIds.filter((spell: any) => {
+      const name = (typeof spell === 'string' ? spell : spell.name || '').toLowerCase();
+      return !KNOWN_CANTRIPS.some(cantrip => name.includes(cantrip) || cantrip.includes(name));
+    });
+  }
   
   // Normalize cantrips to objects
   const cantripsKnown = rawCantrips.map((c: any) => 
@@ -2673,21 +2729,32 @@ function CombatActionBar({
     typeof s === 'string' ? { id: s, name: s, level: 1, description: 'Spell', castingTime: '1 action' } : s
   );
   
-  // Calculate available spell slots
+  // Calculate available spell slots - also provide defaults for casters without explicit slots
   const spellSlots: Record<string, { current: number; max: number }> = {};
-  Object.keys(spellSlotsMax).forEach(level => {
-    spellSlots[level] = {
-      max: spellSlotsMax[level] || 0,
-      current: Math.max(0, (spellSlotsMax[level] || 0) - (spellSlotsUsed[level] || 0))
-    };
-  });
+  if (Object.keys(spellSlotsMax).length === 0 && isCaster) {
+    // Default spell slots for level 1 full caster if not specified
+    spellSlots['1'] = { max: 2, current: 2 };
+  } else {
+    Object.keys(spellSlotsMax).forEach(level => {
+      spellSlots[level] = {
+        max: spellSlotsMax[level] || 0,
+        current: Math.max(0, (spellSlotsMax[level] || 0) - (spellSlotsUsed[level] || 0))
+      };
+    });
+  }
   
-  // Filter prepared spells - also normalize prepared IDs if they're strings
-  const preparedSpells = knownSpells.filter((s: any) => 
-    preparedSpellIds.includes(s.id) || preparedSpellIds.includes(s.name) ||
-    // If prepared is empty but known is populated, show all known spells (for sorcerer/bard)
-    (preparedSpellIds.length === 0 && knownSpells.length > 0)
-  );
+  // For known casters (sorcerer, bard, warlock), all known spells are automatically prepared
+  // For prepared casters, use the prepared list to filter
+  const preparedSpells = knownSpells.filter((s: any) => {
+    // If this is a known caster, all spells are prepared
+    if (['sorcerer', 'bard', 'warlock', 'ranger'].includes(classLower)) {
+      return true;
+    }
+    // Otherwise check if it's in the prepared list
+    return preparedSpellIds.includes(s.id) || preparedSpellIds.includes(s.name) ||
+      // If prepared is empty but known is populated, show all known spells
+      (preparedSpellIds.length === 0 && knownSpells.length > 0);
+  });
   
   // PHB Bonus Action Spellcasting Rule: If you cast a bonus action spell,
   // you can only cast cantrips with your action that turn

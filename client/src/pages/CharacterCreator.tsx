@@ -5144,41 +5144,68 @@ export default function CharacterCreator() {
                           {hasCantrips && (() => {
                             const cantrips = classSpells.filter((s: DndSpell) => s.level === 0 || s.level === '0' || s.level === 'Cantrip');
                             if (cantrips.length === 0) return null;
+                            const maxCantrips = getCantripsKnown(classSlug, characterLevel);
+                            const selectedCount = draft.selectedCantrips.length;
                             return (
                               <div className="mb-4">
                                 <div className="flex items-center gap-2 mb-2">
                                   <Star className="w-4 h-4 text-yellow-600" />
-                                  <span className="font-bold text-amber-800">Cantrips (At Will)</span>
-                                  <Badge className="bg-yellow-200 text-yellow-800 text-xs">{cantrips.length} available</Badge>
+                                  <span className="font-bold text-amber-800">Select Cantrips</span>
+                                  <Badge className={`text-xs ${selectedCount === maxCantrips ? 'bg-green-200 text-green-800' : 'bg-yellow-200 text-yellow-800'}`}>
+                                    {selectedCount}/{maxCantrips} selected
+                                  </Badge>
                                 </div>
                                 <div className="space-y-2 max-h-80 overflow-y-auto">
-                                  {cantrips.slice(0, 20).map((spell: DndSpell, idx: number) => {
+                                  {cantrips.slice(0, 30).map((spell: DndSpell, idx: number) => {
+                                    const spellId = spell.name;
+                                    const isSelected = draft.selectedCantrips.includes(spellId);
+                                    const canSelect = isSelected || selectedCount < maxCantrips;
                                     const descText = Array.isArray(spell.desc) ? spell.desc.join(' ') : spell.desc;
                                     const damageMatch = descText.match(/(\d+d\d+(?:\s*\+\s*\d+)?)\s*(?:(\w+)\s+)?damage/i);
                                     const damage = damageMatch ? `${damageMatch[1]}${damageMatch[2] ? ` ${damageMatch[2]}` : ''}` : null;
                                     
                                     return (
-                                      <details key={idx} className="bg-yellow-50 rounded-lg border border-yellow-200" data-testid={`spell-cantrip-${spell.slug || spell.name.toLowerCase().replace(/\s+/g, '-')}`}>
-                                        <summary className="p-2 cursor-pointer hover:bg-yellow-100 flex items-center justify-between">
-                                          <span className="font-medium text-amber-900">{spell.name}</span>
+                                      <div key={idx} className={`bg-yellow-50 rounded-lg border ${isSelected ? 'border-green-400 bg-green-50' : 'border-yellow-200'}`} data-testid={`spell-cantrip-${spell.slug || spell.name.toLowerCase().replace(/\s+/g, '-')}`}>
+                                        <div 
+                                          className={`p-2 flex items-center gap-3 ${canSelect ? 'cursor-pointer hover:bg-yellow-100' : 'opacity-50'}`}
+                                          onClick={() => {
+                                            if (!canSelect && !isSelected) return;
+                                            if (isSelected) {
+                                              setDraft({...draft, selectedCantrips: draft.selectedCantrips.filter(c => c !== spellId)});
+                                            } else {
+                                              setDraft({...draft, selectedCantrips: [...draft.selectedCantrips, spellId]});
+                                            }
+                                          }}
+                                        >
+                                          <Checkbox 
+                                            checked={isSelected} 
+                                            disabled={!canSelect && !isSelected}
+                                            className="border-amber-400 data-[state=checked]:bg-green-600" 
+                                          />
+                                          <span className="font-medium text-amber-900 flex-1">{spell.name}</span>
                                           <div className="flex items-center gap-2 text-xs">
                                             {damage && <Badge className="bg-red-200 text-red-800 text-[10px] px-1">{damage}</Badge>}
                                             <span className="text-amber-600">{spell.school}</span>
                                             {spell.concentration && <Badge className="bg-purple-200 text-purple-800 text-[10px] px-1">C</Badge>}
                                           </div>
-                                        </summary>
-                                        <div className="p-3 border-t border-yellow-200 bg-yellow-100/50 text-sm">
-                                          <div className="grid grid-cols-2 gap-2 mb-2 text-xs">
-                                            <div><span className="font-bold text-amber-800">Casting Time:</span> <span className="text-amber-700">{spell.casting_time}</span></div>
-                                            <div><span className="font-bold text-amber-800">Range:</span> <span className="text-amber-700">{spell.range}</span></div>
-                                            <div><span className="font-bold text-amber-800">Duration:</span> <span className="text-amber-700">{spell.duration}</span></div>
-                                            <div><span className="font-bold text-amber-800">Components:</span> <span className="text-amber-700">{Array.isArray(spell.components) ? spell.components.join(', ') : spell.components}</span></div>
-                                          </div>
-                                          <div className="text-amber-700 text-xs whitespace-pre-wrap max-h-40 overflow-y-auto">
-                                            {Array.isArray(spell.desc) ? spell.desc.join('\n\n') : spell.desc}
-                                          </div>
                                         </div>
-                                      </details>
+                                        <details className="border-t border-yellow-200">
+                                          <summary className="p-1 px-2 text-xs text-amber-600 cursor-pointer hover:bg-yellow-100">
+                                            View details
+                                          </summary>
+                                          <div className="p-3 bg-yellow-100/50 text-sm">
+                                            <div className="grid grid-cols-2 gap-2 mb-2 text-xs">
+                                              <div><span className="font-bold text-amber-800">Casting Time:</span> <span className="text-amber-700">{spell.casting_time}</span></div>
+                                              <div><span className="font-bold text-amber-800">Range:</span> <span className="text-amber-700">{spell.range}</span></div>
+                                              <div><span className="font-bold text-amber-800">Duration:</span> <span className="text-amber-700">{spell.duration}</span></div>
+                                              <div><span className="font-bold text-amber-800">Components:</span> <span className="text-amber-700">{Array.isArray(spell.components) ? spell.components.join(', ') : spell.components}</span></div>
+                                            </div>
+                                            <div className="text-amber-700 text-xs whitespace-pre-wrap max-h-40 overflow-y-auto">
+                                              {Array.isArray(spell.desc) ? spell.desc.join('\n\n') : spell.desc}
+                                            </div>
+                                          </div>
+                                        </details>
+                                      </div>
                                     );
                                   })}
                                 </div>
@@ -5190,15 +5217,26 @@ export default function CharacterCreator() {
                           {(() => {
                             const level1Spells = classSpells.filter((s: DndSpell) => s.level === 1 || s.level === '1');
                             if (level1Spells.length === 0) return null;
+                            const maxSpells = getMaxPreparedSpells(classSlug, characterLevel, {
+                              int: finalInt,
+                              wis: finalWis,
+                              cha: finalCha
+                            });
+                            const selectedCount = draft.selectedSpells.length;
                             return (
                               <div>
                                 <div className="flex items-center gap-2 mb-2">
                                   <Sparkles className="w-4 h-4 text-blue-600" />
-                                  <span className="font-bold text-amber-800">1st Level Spells</span>
-                                  <Badge className="bg-blue-200 text-blue-800 text-xs">{level1Spells.length} available</Badge>
+                                  <span className="font-bold text-amber-800">Select 1st Level Spells</span>
+                                  <Badge className={`text-xs ${selectedCount >= maxSpells ? 'bg-green-200 text-green-800' : 'bg-blue-200 text-blue-800'}`}>
+                                    {selectedCount}/{maxSpells} selected
+                                  </Badge>
                                 </div>
                                 <div className="space-y-2 max-h-80 overflow-y-auto">
-                                  {level1Spells.slice(0, 20).map((spell: DndSpell, idx: number) => {
+                                  {level1Spells.slice(0, 30).map((spell: DndSpell, idx: number) => {
+                                    const spellId = spell.name;
+                                    const isSelected = draft.selectedSpells.includes(spellId);
+                                    const canSelect = isSelected || selectedCount < maxSpells;
                                     const descText = Array.isArray(spell.desc) ? spell.desc.join(' ') : spell.desc;
                                     const damageMatch = descText.match(/(\d+d\d+(?:\s*\+\s*\d+)?)\s*(?:(\w+)\s+)?damage/i);
                                     const damage = damageMatch ? `${damageMatch[1]}${damageMatch[2] ? ` ${damageMatch[2]}` : ''}` : null;
@@ -5206,9 +5244,24 @@ export default function CharacterCreator() {
                                     const healing = healMatch ? healMatch[1] : null;
                                     
                                     return (
-                                      <details key={idx} className="bg-blue-50 rounded-lg border border-blue-200" data-testid={`spell-level1-${spell.slug || spell.name.toLowerCase().replace(/\s+/g, '-')}`}>
-                                        <summary className="p-2 cursor-pointer hover:bg-blue-100 flex items-center justify-between">
-                                          <span className="font-medium text-amber-900">{spell.name}</span>
+                                      <div key={idx} className={`bg-blue-50 rounded-lg border ${isSelected ? 'border-green-400 bg-green-50' : 'border-blue-200'}`} data-testid={`spell-level1-${spell.slug || spell.name.toLowerCase().replace(/\s+/g, '-')}`}>
+                                        <div 
+                                          className={`p-2 flex items-center gap-3 ${canSelect ? 'cursor-pointer hover:bg-blue-100' : 'opacity-50'}`}
+                                          onClick={() => {
+                                            if (!canSelect && !isSelected) return;
+                                            if (isSelected) {
+                                              setDraft({...draft, selectedSpells: draft.selectedSpells.filter(s => s !== spellId)});
+                                            } else {
+                                              setDraft({...draft, selectedSpells: [...draft.selectedSpells, spellId]});
+                                            }
+                                          }}
+                                        >
+                                          <Checkbox 
+                                            checked={isSelected} 
+                                            disabled={!canSelect && !isSelected}
+                                            className="border-blue-400 data-[state=checked]:bg-green-600" 
+                                          />
+                                          <span className="font-medium text-amber-900 flex-1">{spell.name}</span>
                                           <div className="flex items-center gap-2 text-xs">
                                             {damage && <Badge className="bg-red-200 text-red-800 text-[10px] px-1">{damage}</Badge>}
                                             {healing && <Badge className="bg-green-200 text-green-800 text-[10px] px-1">Heal: {healing}</Badge>}
@@ -5216,27 +5269,32 @@ export default function CharacterCreator() {
                                             {spell.ritual && <Badge className="bg-emerald-200 text-emerald-800 text-[10px] px-1">R</Badge>}
                                             {spell.concentration && <Badge className="bg-purple-200 text-purple-800 text-[10px] px-1">C</Badge>}
                                           </div>
-                                        </summary>
-                                        <div className="p-3 border-t border-blue-200 bg-blue-100/50 text-sm">
-                                          <div className="grid grid-cols-2 gap-2 mb-2 text-xs">
-                                            <div><span className="font-bold text-amber-800">Casting Time:</span> <span className="text-amber-700">{spell.casting_time}</span></div>
-                                            <div><span className="font-bold text-amber-800">Range:</span> <span className="text-amber-700">{spell.range}</span></div>
-                                            <div><span className="font-bold text-amber-800">Duration:</span> <span className="text-amber-700">{spell.duration}</span></div>
-                                            <div><span className="font-bold text-amber-800">Components:</span> <span className="text-amber-700">{Array.isArray(spell.components) ? spell.components.join(', ') : spell.components}</span></div>
-                                          </div>
-                                          <div className="text-amber-700 text-xs whitespace-pre-wrap max-h-40 overflow-y-auto">
-                                            {Array.isArray(spell.desc) ? spell.desc.join('\n\n') : spell.desc}
-                                          </div>
-                                          {spell.higher_level && (
-                                            <div className="mt-2 pt-2 border-t border-blue-200">
-                                              <span className="font-bold text-blue-800 text-xs">At Higher Levels:</span>
-                                              <div className="text-blue-700 text-xs">
-                                                {Array.isArray(spell.higher_level) ? spell.higher_level.join('\n') : spell.higher_level}
-                                              </div>
-                                            </div>
-                                          )}
                                         </div>
-                                      </details>
+                                        <details className="border-t border-blue-200">
+                                          <summary className="p-1 px-2 text-xs text-blue-600 cursor-pointer hover:bg-blue-100">
+                                            View details
+                                          </summary>
+                                          <div className="p-3 bg-blue-100/50 text-sm">
+                                            <div className="grid grid-cols-2 gap-2 mb-2 text-xs">
+                                              <div><span className="font-bold text-amber-800">Casting Time:</span> <span className="text-amber-700">{spell.casting_time}</span></div>
+                                              <div><span className="font-bold text-amber-800">Range:</span> <span className="text-amber-700">{spell.range}</span></div>
+                                              <div><span className="font-bold text-amber-800">Duration:</span> <span className="text-amber-700">{spell.duration}</span></div>
+                                              <div><span className="font-bold text-amber-800">Components:</span> <span className="text-amber-700">{Array.isArray(spell.components) ? spell.components.join(', ') : spell.components}</span></div>
+                                            </div>
+                                            <div className="text-amber-700 text-xs whitespace-pre-wrap max-h-40 overflow-y-auto">
+                                              {Array.isArray(spell.desc) ? spell.desc.join('\n\n') : spell.desc}
+                                            </div>
+                                            {spell.higher_level && (
+                                              <div className="mt-2 pt-2 border-t border-blue-200">
+                                                <span className="font-bold text-blue-800 text-xs">At Higher Levels:</span>
+                                                <div className="text-blue-700 text-xs">
+                                                  {Array.isArray(spell.higher_level) ? spell.higher_level.join('\n') : spell.higher_level}
+                                                </div>
+                                              </div>
+                                            )}
+                                          </div>
+                                        </details>
+                                      </div>
                                     );
                                   })}
                                 </div>
