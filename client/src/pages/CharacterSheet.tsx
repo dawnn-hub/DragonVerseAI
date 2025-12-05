@@ -1741,7 +1741,7 @@ export default function CharacterSheet() {
                             <div className="flex items-start justify-between gap-2">
                               <div className="flex-1 min-w-0">
                                 <div className="flex items-center gap-1.5 flex-wrap">
-                                  <span className="font-medium text-sm">{item.name}</span>
+                                  <span className="font-medium text-sm text-gray-900">{item.name}</span>
                                   {item.magical && (
                                     <Sparkles className="w-3 h-3 text-purple-500" />
                                   )}
