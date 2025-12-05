@@ -3554,7 +3554,6 @@ function CombatView({
         setWeaponInfo(result.weaponInfo);
       }
       setCombatMessages(prev => [...prev, result.message]);
-      queryClient.invalidateQueries({ queryKey: ['solo-session', sessionId] });
       setSelectedMonster(null);
       
       if (result.victory) {
@@ -3562,6 +3561,8 @@ function CombatView({
           xp: result.victory.rewards?.totalXP || result.victory.experienceReward || 0,
           loot: result.victory.rewards || result.victory.loot 
         });
+      } else {
+        queryClient.invalidateQueries({ queryKey: ['solo-session', sessionId] });
       }
     },
     onError: (error: Error) => {
