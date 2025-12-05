@@ -46,6 +46,7 @@ export const characters = pgTable("characters", {
   subclass: text("subclass"),
   background: text("background"),
   level: integer("level").notNull().default(1),
+  experience: integer("experience").notNull().default(0),
   str: integer("str").notNull().default(10),
   dex: integer("dex").notNull().default(10),
   con: integer("con").notNull().default(10),
@@ -101,6 +102,7 @@ export const updateCharacterSchema = z.object({
   spells: spellsSchema.optional(),
   equipment: z.record(z.any()).optional(),
   level: z.number().int().min(1).max(20).optional(),
+  experience: z.number().int().min(0).optional(),
   features: z.array(z.any()).optional(),
 });
 

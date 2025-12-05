@@ -54,6 +54,7 @@ export interface IStorage {
   getCharactersByUserId(userId: string): Promise<Character[]>;
   countCharactersByUserId(userId: string): Promise<number>;
   updateCharacter(id: string, userId: string, data: Partial<InsertCharacter>): Promise<Character | undefined>;
+  addExperience(characterId: string, xpAmount: number): Promise<Character | undefined>;
   deleteCharacter(id: string, userId: string): Promise<boolean>;
   
   // Game Sessions
@@ -161,6 +162,21 @@ export class DatabaseStorage implements IStorage {
       .update(characters)
       .set(data)
       .where(and(eq(characters.id, id), eq(characters.userId, userId)))
+      .returning();
+    return updated;
+  }
+
+  async addExperience(characterId: string, xpAmount: number): Promise<Character | undefined> {
+    const character = await this.getCharacter(characterId);
+    if (!character) return undefined;
+    
+    const currentXP = character.experience || 0;
+    const newXP = currentXP + xpAmount;
+    
+    const [updated] = await db
+      .update(characters)
+      .set({ experience: newXP })
+      .where(eq(characters.id, characterId))
       .returning();
     return updated;
   }

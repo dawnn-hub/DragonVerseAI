@@ -2677,10 +2677,16 @@ Make it appropriate for the character's level and class. Be creative and atmosph
       const allDefeated = monsters.every(m => m.currentHp <= 0);
       let victoryData = null;
       if (allDefeated) {
+        const xpReward = encounter.experienceReward || 0;
         victoryData = {
-          experienceReward: encounter.experienceReward,
+          experienceReward: xpReward,
           loot: encounter.loot
         };
+        
+        // Award XP to character
+        if (xpReward > 0) {
+          await storage.addExperience(character.id, xpReward);
+        }
         
         // End combat
         await storage.updateSoloEncounter(encounter.id, { status: 'completed' });
@@ -2689,7 +2695,7 @@ Make it appropriate for the character's level and class. Be creative and atmosph
           sessionId,
           type: 'combat_end',
           actor: 'system',
-          payload: { victory: true, xp: encounter.experienceReward },
+          payload: { victory: true, xp: xpReward },
           result: 'victory'
         });
       }

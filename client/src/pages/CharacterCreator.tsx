@@ -1257,6 +1257,90 @@ export default function CharacterCreator() {
       toast({ title: "Incomplete", description: "Please select your Draconic Ancestry.", variant: "destructive" });
       return;
     }
+    
+    // Build starting inventory from selected equipment
+    const startingInventory: Array<{
+      id: string;
+      name: string;
+      type: string;
+      weight: number;
+      quantity: number;
+      equipped?: boolean;
+      damage?: string;
+      description?: string;
+    }> = [];
+    const equipment: Record<string, any> = {};
+    
+    // Add selected weapon
+    if (draft.selectedWeapon) {
+      const allWeapons = [...SIMPLE_WEAPONS, ...MARTIAL_WEAPONS];
+      const weaponData = allWeapons.find(w => w.name === draft.selectedWeapon);
+      if (weaponData) {
+        const weaponItem = {
+          id: `weapon_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+          name: weaponData.name,
+          type: 'weapon',
+          weight: weaponData.weight,
+          quantity: 1,
+          equipped: true,
+          damage: weaponData.damage,
+          description: weaponData.properties,
+        };
+        startingInventory.push(weaponItem);
+        equipment.mainHandWeapon = weaponItem.name;
+      }
+    }
+    
+    // Add selected armor
+    if (draft.selectedArmor && draft.selectedArmor !== 'No Armor') {
+      const armorData = ARMOR_OPTIONS.find(a => a.name === draft.selectedArmor);
+      if (armorData) {
+        const armorItem = {
+          id: `armor_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+          name: armorData.name,
+          type: 'armor',
+          weight: armorData.weight,
+          quantity: 1,
+          equipped: true,
+          description: `AC: ${armorData.ac}`,
+        };
+        startingInventory.push(armorItem);
+        equipment.equippedArmor = armorItem.name;
+      }
+    }
+    
+    // Add shield if selected
+    if (draft.hasShield) {
+      const shieldItem = {
+        id: `shield_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+        name: 'Shield',
+        type: 'armor',
+        weight: SHIELD_WEIGHT,
+        quantity: 1,
+        equipped: true,
+        description: '+2 AC',
+      };
+      startingInventory.push(shieldItem);
+      equipment.equippedShield = 'Shield';
+    }
+    
+    // Add gear pack
+    if (draft.selectedGear) {
+      const gearPack = GEAR_PACKS.find(g => g.name === draft.selectedGear);
+      if (gearPack) {
+        const gearItem = {
+          id: `gear_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+          name: gearPack.name,
+          type: 'gear',
+          weight: gearPack.weight,
+          quantity: 1,
+          equipped: false,
+          description: gearPack.contents,
+        };
+        startingInventory.push(gearItem);
+      }
+    }
+    
     createCharacterMutation.mutate({
       name: draft.name,
       race: draft.race.slug,
@@ -1270,6 +1354,9 @@ export default function CharacterCreator() {
       wis: draft.wis,
       cha: draft.cha,
       userId: null,
+      inventory: startingInventory,
+      equipment: equipment,
+      coins: draft.coins,
     });
   };
 

@@ -9,6 +9,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
+import { Progress } from "@/components/ui/progress";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
 import { queryClient } from "@/lib/queryClient";
@@ -21,6 +22,13 @@ import {
   canAccessSpellLevel,
   getSpellLimitLabel
 } from "@shared/spellcasting";
+import {
+  getXPProgressPercent,
+  getXPForNextLevel,
+  getXPToNextLevel,
+  formatXPProgress,
+  canLevelUp
+} from "@shared/progression";
 import {
   ArrowLeft,
   Save,
@@ -482,6 +490,54 @@ export default function CharacterSheet() {
               <div className="text-center">
                 <div className="font-bold text-lg text-amber-800">+{profBonus}</div>
                 <div className="text-xs text-amber-600">Prof</div>
+              </div>
+            </div>
+
+            {/* XP Progress Bar */}
+            <div className="hidden lg:flex flex-col gap-1 min-w-[200px]" data-testid="xp-progress-section">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-amber-700 font-medium flex items-center gap-1">
+                  <Star className="w-3 h-3 text-yellow-500 fill-current" />
+                  Experience
+                </span>
+                <span className="text-amber-600 font-bold">
+                  {formatXPProgress(character.experience || 0, character.level)}
+                </span>
+              </div>
+              <div className="relative">
+                <Progress 
+                  value={getXPProgressPercent(character.experience || 0, character.level)} 
+                  className="h-3 bg-amber-200/50 border border-amber-300"
+                />
+                <div 
+                  className="absolute inset-0 h-3 rounded-full overflow-hidden"
+                  style={{
+                    background: `linear-gradient(90deg, 
+                      rgba(251,191,36,0.8) 0%, 
+                      rgba(245,158,11,0.9) ${getXPProgressPercent(character.experience || 0, character.level)}%, 
+                      rgba(217,119,6,0.3) ${getXPProgressPercent(character.experience || 0, character.level)}%,
+                      transparent 100%)`,
+                    width: `${getXPProgressPercent(character.experience || 0, character.level)}%`,
+                    boxShadow: canLevelUp(character.experience || 0, character.level) 
+                      ? '0 0 10px rgba(251,191,36,0.8), 0 0 20px rgba(251,191,36,0.4)' 
+                      : 'none',
+                    animation: canLevelUp(character.experience || 0, character.level) 
+                      ? 'pulse 2s ease-in-out infinite' 
+                      : 'none'
+                  }}
+                />
+              </div>
+              <div className="flex items-center justify-between text-[10px] text-amber-600">
+                <span>Level {character.level}</span>
+                {character.level < 20 ? (
+                  <span className={canLevelUp(character.experience || 0, character.level) ? 'text-green-600 font-bold' : ''}>
+                    {canLevelUp(character.experience || 0, character.level) 
+                      ? '✨ Ready to Level Up!' 
+                      : `${getXPToNextLevel(character.experience || 0, character.level).toLocaleString()} XP to Level ${character.level + 1}`}
+                  </span>
+                ) : (
+                  <span className="text-amber-500 font-bold">MAX LEVEL</span>
+                )}
               </div>
             </div>
 
@@ -1043,6 +1099,7 @@ export default function CharacterSheet() {
               </CardHeader>
               <CardContent>
                 <div className="text-center py-8">
+                  {/* Current Level */}
                   <div className="inline-flex items-center justify-center w-24 h-24 rounded-full bg-gradient-to-br from-amber-400 to-amber-600 text-white mb-6">
                     <div>
                       <div className="text-3xl font-display">{character.level}</div>
@@ -1050,50 +1107,115 @@ export default function CharacterSheet() {
                     </div>
                   </div>
                   
-                  <div className="flex items-center justify-center gap-4 mb-8">
-                    <ChevronUp className="w-8 h-8 text-amber-500" />
-                    <div className="w-24 h-24 rounded-full bg-gradient-to-br from-green-400 to-green-600 flex items-center justify-center text-white">
-                      <div>
-                        <div className="text-3xl font-display">{character.level + 1}</div>
-                        <div className="text-xs opacity-80">Next Level</div>
-                      </div>
+                  {/* XP Progress Display */}
+                  <div className="max-w-md mx-auto mb-6">
+                    <div className="flex items-center justify-between text-sm mb-2">
+                      <span className="text-amber-700 font-medium flex items-center gap-1">
+                        <Star className="w-4 h-4 text-yellow-500 fill-current" />
+                        Experience Progress
+                      </span>
+                      <span className="text-amber-600 font-bold">
+                        {formatXPProgress(character.experience || 0, character.level)}
+                      </span>
+                    </div>
+                    <div className="relative h-4 bg-amber-200/50 rounded-full border border-amber-300 overflow-hidden">
+                      <div 
+                        className="h-full rounded-full transition-all duration-500"
+                        style={{
+                          width: `${getXPProgressPercent(character.experience || 0, character.level)}%`,
+                          background: 'linear-gradient(90deg, #fbbf24, #f59e0b, #d97706)',
+                          boxShadow: canLevelUp(character.experience || 0, character.level) 
+                            ? '0 0 15px rgba(251,191,36,0.8), inset 0 1px 0 rgba(255,255,255,0.3)' 
+                            : 'inset 0 1px 0 rgba(255,255,255,0.3)',
+                        }}
+                      />
+                    </div>
+                    <div className="text-xs text-amber-600 mt-1">
+                      {character.level < 20 
+                        ? `${getXPToNextLevel(character.experience || 0, character.level).toLocaleString()} XP needed for Level ${character.level + 1}`
+                        : 'Maximum level reached!'
+                      }
                     </div>
                   </div>
 
-                  <div className="max-w-md mx-auto space-y-4 mb-8">
-                    <div className="flex items-center justify-between p-3 bg-red-50 rounded-lg">
-                      <span className="text-red-800">HP Increase</span>
-                      <span className="font-bold text-red-900">+{Math.ceil(hitDie / 2) + 1 + conMod} HP</span>
-                    </div>
-                    {character.level + 1 >= 5 && character.level < 5 && (
-                      <div className="flex items-center justify-between p-3 bg-purple-50 rounded-lg">
-                        <span className="text-purple-800">Proficiency Bonus</span>
-                        <span className="font-bold text-purple-900">+2 → +3</span>
+                  {character.level < 20 && (
+                    <>
+                      <div className="flex items-center justify-center gap-4 mb-8">
+                        <ChevronUp className={`w-8 h-8 ${canLevelUp(character.experience || 0, character.level) ? 'text-green-500 animate-bounce' : 'text-amber-500'}`} />
+                        <div className={`w-24 h-24 rounded-full flex items-center justify-center text-white ${
+                          canLevelUp(character.experience || 0, character.level) 
+                            ? 'bg-gradient-to-br from-green-400 to-green-600 shadow-lg shadow-green-500/50' 
+                            : 'bg-gradient-to-br from-gray-400 to-gray-500 opacity-60'
+                        }`}>
+                          <div>
+                            <div className="text-3xl font-display">{character.level + 1}</div>
+                            <div className="text-xs opacity-80">Next Level</div>
+                          </div>
+                        </div>
                       </div>
-                    )}
-                    <div className="flex items-center justify-between p-3 bg-blue-50 rounded-lg">
-                      <span className="text-blue-800">Hit Dice</span>
-                      <span className="font-bold text-blue-900">{character.level}d{hitDie} → {character.level + 1}d{hitDie}</span>
-                    </div>
-                  </div>
 
-                  <Button 
-                    size="lg" 
-                    className="bg-gradient-to-r from-green-500 to-green-600 hover:from-green-600 hover:to-green-700 text-white px-8"
-                    onClick={() => {
-                      toast({
-                        title: "Coming Soon",
-                        description: "Full level-up functionality will be available in the next update.",
-                      });
-                    }}
-                    data-testid="button-level-up"
-                  >
-                    <Crown className="w-5 h-5 mr-2" />
-                    Level Up to {character.level + 1}
-                  </Button>
-                  <p className="text-sm text-amber-600 mt-4">
-                    Leveling up will roll your HP and unlock new features for your class.
-                  </p>
+                      <div className="max-w-md mx-auto space-y-4 mb-8">
+                        <div className="flex items-center justify-between p-3 bg-red-50 rounded-lg">
+                          <span className="text-red-800">HP Increase</span>
+                          <span className="font-bold text-red-900">+{Math.ceil(hitDie / 2) + 1 + conMod} HP</span>
+                        </div>
+                        {character.level + 1 >= 5 && character.level < 5 && (
+                          <div className="flex items-center justify-between p-3 bg-purple-50 rounded-lg">
+                            <span className="text-purple-800">Proficiency Bonus</span>
+                            <span className="font-bold text-purple-900">+2 → +3</span>
+                          </div>
+                        )}
+                        <div className="flex items-center justify-between p-3 bg-blue-50 rounded-lg">
+                          <span className="text-blue-800">Hit Dice</span>
+                          <span className="font-bold text-blue-900">{character.level}d{hitDie} → {character.level + 1}d{hitDie}</span>
+                        </div>
+                      </div>
+
+                      <Button 
+                        size="lg" 
+                        className={`px-8 ${
+                          canLevelUp(character.experience || 0, character.level)
+                            ? 'bg-gradient-to-r from-green-500 to-green-600 hover:from-green-600 hover:to-green-700 text-white shadow-lg shadow-green-500/30'
+                            : 'bg-gray-300 text-gray-500 cursor-not-allowed'
+                        }`}
+                        disabled={!canLevelUp(character.experience || 0, character.level)}
+                        onClick={() => {
+                          if (canLevelUp(character.experience || 0, character.level)) {
+                            toast({
+                              title: "Coming Soon",
+                              description: "Full level-up functionality will be available in the next update.",
+                            });
+                          }
+                        }}
+                        data-testid="button-level-up"
+                      >
+                        <Crown className="w-5 h-5 mr-2" />
+                        {canLevelUp(character.experience || 0, character.level) 
+                          ? `Level Up to ${character.level + 1}` 
+                          : 'Not Enough XP'
+                        }
+                      </Button>
+                      
+                      {!canLevelUp(character.experience || 0, character.level) && (
+                        <p className="text-sm text-amber-600 mt-4">
+                          Earn more experience in Solo Play or hosted games to unlock the next level!
+                        </p>
+                      )}
+                      {canLevelUp(character.experience || 0, character.level) && (
+                        <p className="text-sm text-green-600 mt-4 font-medium">
+                          ✨ You have enough XP! Leveling up will roll your HP and unlock new features.
+                        </p>
+                      )}
+                    </>
+                  )}
+                  
+                  {character.level >= 20 && (
+                    <div className="text-center">
+                      <Crown className="w-16 h-16 mx-auto text-amber-500 mb-4" />
+                      <p className="text-xl font-display text-amber-800 mb-2">Maximum Level Achieved!</p>
+                      <p className="text-amber-600">Your character has reached the pinnacle of power.</p>
+                    </div>
+                  )}
                 </div>
               </CardContent>
             </Card>
