@@ -1764,6 +1764,23 @@ export default function CharacterCreator() {
       });
     }
     
+    // Build skills object with background skills included
+    const backgroundSlug = draft.background?.slug?.toLowerCase() || '';
+    const backgroundSkills = BACKGROUND_SKILLS[backgroundSlug] || [];
+    const finalSkills: Record<string, { proficient: boolean; expertise: boolean }> = {};
+    
+    // Add all skills from draft
+    Object.entries(draft.skills).forEach(([skillId, skill]) => {
+      if (skill.proficient) {
+        finalSkills[skillId] = { proficient: true, expertise: skill.expertise || false };
+      }
+    });
+    
+    // Ensure background skills are included
+    backgroundSkills.forEach(skillId => {
+      finalSkills[skillId] = { proficient: true, expertise: false };
+    });
+    
     createCharacterMutation.mutate({
       name: draft.name,
       race: draft.race.slug,
@@ -1782,6 +1799,7 @@ export default function CharacterCreator() {
       equipment: equipment,
       coins: draft.coins,
       features: features,
+      skills: finalSkills,
       background: draft.background?.slug || null,
     });
   };
