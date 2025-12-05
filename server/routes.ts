@@ -134,6 +134,34 @@ function rollDice(count: number, sides: number): number {
   return total;
 }
 
+// Helper function to derive map environment from description
+function deriveEnvironmentFromDescription(description: string, campaignSetting?: string): string {
+  const text = `${description || ''} ${campaignSetting || ''}`.toLowerCase();
+  
+  const environmentKeywords: Record<string, string[]> = {
+    forest: ['forest', 'woods', 'grove', 'glade', 'trees', 'woodland', 'jungle'],
+    cave: ['cave', 'cavern', 'underground', 'grotto', 'mine', 'tunnel'],
+    swamp: ['swamp', 'marsh', 'bog', 'wetland', 'bayou', 'fen'],
+    ruins: ['ruin', 'ancient', 'abandoned', 'crumbling', 'overgrown'],
+    crypt: ['crypt', 'tomb', 'mausoleum', 'catacomb', 'cemetery', 'graveyard', 'undead'],
+    temple: ['temple', 'shrine', 'sanctuary', 'chapel', 'altar', 'holy', 'sacred'],
+    desert: ['desert', 'sand', 'dune', 'oasis', 'arid', 'scorching'],
+    city: ['city', 'town', 'urban', 'streets', 'marketplace', 'tavern', 'inn'],
+    village: ['village', 'hamlet', 'settlement', 'farm', 'cottage'],
+    mountain: ['mountain', 'peak', 'cliff', 'rocky', 'highland', 'alpine'],
+    coast: ['coast', 'beach', 'shore', 'harbor', 'port', 'sea', 'ocean', 'island'],
+    dungeon: ['dungeon', 'castle', 'fortress', 'prison', 'keep', 'stronghold', 'tower']
+  };
+  
+  for (const [environment, keywords] of Object.entries(environmentKeywords)) {
+    if (keywords.some(keyword => text.includes(keyword))) {
+      return environment;
+    }
+  }
+  
+  return 'dungeon';
+}
+
 // Helper function to generate a hex map procedurally
 function generateHexMap(width: number, height: number, theme: string): HexCell[] {
   const cells: HexCell[] = [];
@@ -1719,6 +1747,7 @@ async function checkForEncounter(
 ): Promise<any> {
   if (hex.contents === 'monster_spawn') {
     // Create an encounter with pending status (combat starts via dedicated endpoint)
+    // Store the spawn position so we can clear it after combat
     const encounter = await storage.createSoloEncounter({
       sessionId,
       mapId,
@@ -1730,7 +1759,8 @@ async function checkForEncounter(
       currentTurnIndex: 0,
       round: 1,
       loot: [],
-      experienceReward: 50
+      experienceReward: 50,
+      spawnPosition: { q: hex.q, r: hex.r }
     });
     
     await storage.createSoloLog({
@@ -2679,10 +2709,17 @@ Make it appropriate for the character's level and class. Be creative and atmosph
       const initialVisionRange = getVisionRangeInHexes(character.race, charEquipmentDarkvision, startInDarkness);
       const initialFogState = getHexesInVisionRange(startingPosition.q, startingPosition.r, initialVisionRange);
       
+      // Derive environment from description for hex textures
+      const mapEnvironment = deriveEnvironmentFromDescription(
+        campaignData.campaignDescription || '', 
+        campaignData.startingLocation || ''
+      );
+      
       const map = await storage.createSoloMap({
         sessionId: session.id,
         name: campaignData.startingLocation || "Starting Area",
         description: campaignData.campaignDescription,
+        environment: mapEnvironment,
         width: 15,
         height: 12,
         layout: mapLayout,
@@ -3995,6 +4032,220 @@ Make it appropriate for the character's level and class. Be creative and atmosph
   });
 
   // ========================================
+  // AI DUNGEON MASTER CHAT (Solo Play)
+  // ========================================
+
+  // Get chat history for solo session
+  app.get("/api/solo-sessions/:id/chat", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const session = await storage.getSoloSession(req.params.id);
+      
+      if (!session || session.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+
+      // Get recent DM chat logs (type: 'dm_chat')
+      const logs = await storage.getSoloLogs(session.id, 100);
+      const chatLogs = logs.filter(log => log.type === 'dm_chat' || log.type === 'player_chat');
+      res.json(chatLogs);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch chat history" });
+    }
+  });
+
+  // Send message to AI Dungeon Master
+  app.post("/api/solo-sessions/:id/chat", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const { message } = req.body;
+      
+      if (!message?.trim()) {
+        res.status(400).json({ error: "Message is required" });
+        return;
+      }
+
+      const session = await storage.getSoloSession(req.params.id);
+      if (!session || session.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+
+      const character = await storage.getCharacter(session.characterId);
+      if (!character) {
+        res.status(404).json({ error: "Character not found" });
+        return;
+      }
+
+      const currentMap = session.currentMapId ? await storage.getSoloMap(session.currentMapId) : null;
+      const narrativeState = session.narrativeState as any;
+      
+      // Log player message
+      await storage.createSoloLog({
+        sessionId: session.id,
+        type: 'player_chat',
+        actor: character.name,
+        payload: { message: message.trim() }
+      });
+
+      // Get recent logs for context
+      const recentLogs = await storage.getSoloLogs(session.id, 20);
+
+      // Build AI context
+      const systemPrompt = `You are an AI Dungeon Master for a D&D 5th Edition solo adventure.
+      
+Current Campaign: ${session.campaignName}
+Campaign Description: ${session.campaignDescription}
+Character: ${character.name}, Level ${character.level} ${character.race} ${character.class}
+Current Location: ${currentMap?.name || 'Unknown'}
+Map Environment: ${currentMap?.environment || 'dungeon'}
+Current HP: ${session.currentHp}/${session.maxHp}
+
+Recent Events:
+${recentLogs.slice(0, 10).map(log => `- ${log.type}: ${JSON.stringify(log.payload)}`).join('\n')}
+
+You are the Dungeon Master guiding this adventure. Respond to the player's messages with:
+- Vivid descriptions of the environment and NPCs
+- Narration of actions and their consequences  
+- Information about the world when asked
+- Hints and guidance when appropriate
+- Dice roll requests when actions require checks
+
+If the player wants to TRAVEL to a new location (like a city, dungeon, forest, etc.), include a special marker in your response: [TRAVEL_TO: location_name, environment_type] where environment_type is one of: dungeon, forest, cave, swamp, ruins, crypt, temple, desert, city, village, mountain, coast
+
+Keep responses concise but immersive. Stay in character as the DM.`;
+
+      // Call OpenAI
+      const completion = await openai.chat.completions.create({
+        model: "gpt-4o",
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: message.trim() }
+        ],
+        max_tokens: 500,
+        temperature: 0.8
+      });
+
+      const dmResponse = completion.choices[0]?.message?.content || "The DM ponders your words...";
+
+      // Check for travel commands in response
+      const travelMatch = dmResponse.match(/\[TRAVEL_TO:\s*([^,\]]+),\s*([^\]]+)\]/);
+      let travelInfo = null;
+      
+      if (travelMatch) {
+        const locationName = travelMatch[1].trim();
+        const environmentType = travelMatch[2].trim().toLowerCase();
+        travelInfo = { locationName, environmentType };
+      }
+
+      // Log DM response
+      await storage.createSoloLog({
+        sessionId: session.id,
+        type: 'dm_chat',
+        actor: 'DM',
+        payload: { 
+          message: dmResponse.replace(/\[TRAVEL_TO:[^\]]+\]/g, '').trim(),
+          travelInfo 
+        }
+      });
+
+      res.json({ 
+        response: dmResponse.replace(/\[TRAVEL_TO:[^\]]+\]/g, '').trim(),
+        travelInfo
+      });
+    } catch (error) {
+      console.error("AI DM chat error:", error);
+      res.status(500).json({ error: "Failed to get DM response" });
+    }
+  });
+
+  // Travel to new location (regenerate map)
+  app.post("/api/solo-sessions/:id/travel", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const { locationName, environmentType } = req.body;
+      
+      if (!locationName) {
+        res.status(400).json({ error: "Location name is required" });
+        return;
+      }
+
+      const session = await storage.getSoloSession(req.params.id);
+      if (!session || session.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+
+      const character = await storage.getCharacter(session.characterId);
+      if (!character) {
+        res.status(404).json({ error: "Character not found" });
+        return;
+      }
+
+      // Generate new map for the location
+      const environment = environmentType || deriveEnvironmentFromDescription(locationName, '');
+      const mapTheme = environment === 'city' || environment === 'village' ? 'ruins' : 
+                       environment === 'forest' ? 'forest' : 
+                       environment === 'cave' ? 'cave' : 
+                       environment === 'crypt' ? 'crypt' : 'dungeon';
+      
+      const mapLayout = generateHexMap(15, 12, mapTheme);
+      const startingPosition = { q: 1, r: 1 };
+      
+      // Calculate vision for new map
+      const charInventory = (character.inventory || []) as CharacterInventoryItem[];
+      const charEquippedItems = charInventory.filter(item => item.equipped);
+      const charEquipmentStats = calculateEquipmentStats(charEquippedItems);
+      const charEquipmentDarkvision = charEquipmentStats.darkvision || 0;
+      
+      const darkEnvironments = ['dungeon', 'cave', 'crypt'];
+      const startInDarkness = darkEnvironments.includes(environment);
+      
+      const visionRange = getVisionRangeInHexes(character.race, charEquipmentDarkvision, startInDarkness);
+      const initialFogState = getHexesInVisionRange(startingPosition.q, startingPosition.r, visionRange);
+
+      // Create new map
+      const newMap = await storage.createSoloMap({
+        sessionId: session.id,
+        name: locationName,
+        description: `You have arrived at ${locationName}.`,
+        environment: environment,
+        width: 15,
+        height: 12,
+        layout: mapLayout,
+        fogState: initialFogState,
+        playerPosition: startingPosition,
+        exits: []
+      });
+
+      // Update session with new map
+      await storage.updateSoloSession(session.id, userId, { currentMapId: newMap.id });
+
+      // Log the travel
+      await storage.createSoloLog({
+        sessionId: session.id,
+        type: 'travel',
+        actor: character.name,
+        payload: { 
+          destination: locationName, 
+          environment: environment,
+          message: `You travel to ${locationName}.`
+        }
+      });
+
+      res.json({ 
+        success: true,
+        map: newMap,
+        message: `You have arrived at ${locationName}.`
+      });
+    } catch (error) {
+      console.error("Travel error:", error);
+      res.status(500).json({ error: "Failed to travel" });
+    }
+  });
+
+  // ========================================
   // COMBAT SYSTEM ROUTES (PHB-Compliant)
   // ========================================
 
@@ -4661,6 +4912,20 @@ Make it appropriate for the character's level and class. Be creative and atmosph
         
         // End combat
         await storage.updateSoloEncounter(encounter.id, { status: 'completed' });
+        
+        // Clear the monster_spawn marker from the exploration map
+        const spawnPos = encounter.spawnPosition as { q: number; r: number } | null;
+        if (spawnPos && encounter.mapId) {
+          const explorationMap = await storage.getSoloMap(encounter.mapId);
+          if (explorationMap) {
+            const updatedLayout = (explorationMap.layout as HexCell[]).map(h => 
+              h.q === spawnPos.q && h.r === spawnPos.r 
+                ? { ...h, contents: undefined } 
+                : h
+            );
+            await storage.updateSoloMap(encounter.mapId, { layout: updatedLayout });
+          }
+        }
         
         await storage.createSoloLog({
           sessionId,

@@ -244,12 +244,16 @@ export const insertSoloSessionSchema = createInsertSchema(soloSessions).omit({
 export type InsertSoloSession = z.infer<typeof insertSoloSessionSchema>;
 export type SoloSession = typeof soloSessions.$inferSelect;
 
+// Environment types for map theming
+export type MapEnvironment = 'dungeon' | 'forest' | 'cave' | 'swamp' | 'ruins' | 'crypt' | 'temple' | 'desert' | 'city' | 'village' | 'mountain' | 'coast';
+
 // Solo Maps Table - AI-generated map layouts with fog of war
 export const soloMaps = pgTable("solo_maps", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   sessionId: varchar("session_id").notNull().references(() => soloSessions.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
   description: text("description"),
+  environment: text("environment").default("dungeon"), // MapEnvironment - determines hex textures
   width: integer("width").notNull().default(20),
   height: integer("height").notNull().default(15),
   layout: jsonb("layout").notNull().default([]), // Array of hex data: { q, r, terrain, walkable, contents }
@@ -282,6 +286,7 @@ export const soloEncounters = pgTable("solo_encounters", {
   round: integer("round").default(1),
   combatState: jsonb("combat_state").default({}), // Per-combatant action economy tracking
   playerPosition: jsonb("player_position").default({ q: 0, r: 0 }), // Player position on combat map
+  spawnPosition: jsonb("spawn_position").default(null), // Original hex position where encounter was triggered
   loot: jsonb("loot").default([]), // Rewards after combat
   experienceReward: integer("experience_reward").default(0),
   createdAt: timestamp("created_at").defaultNow().notNull(),

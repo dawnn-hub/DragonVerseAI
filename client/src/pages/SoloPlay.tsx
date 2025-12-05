@@ -39,7 +39,12 @@ import {
   Sun,
   Dices,
   Plus,
-  Minus
+  Minus,
+  MessageSquare,
+  Send,
+  Compass,
+  ChevronDown,
+  ChevronUp
 } from "lucide-react";
 import {
   Dialog,
@@ -163,6 +168,32 @@ async function takeRest(sessionId: string, restType: 'short' | 'long', hitDiceTo
   return res.json();
 }
 
+async function getChatHistory(sessionId: string): Promise<any[]> {
+  const res = await fetch(`/api/solo-sessions/${sessionId}/chat`);
+  if (!res.ok) throw new Error("Failed to fetch chat");
+  return res.json();
+}
+
+async function sendChatMessage(sessionId: string, message: string): Promise<{ response: string; travelInfo?: { locationName: string; environmentType: string } }> {
+  const res = await fetch(`/api/solo-sessions/${sessionId}/chat`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message }),
+  });
+  if (!res.ok) throw new Error("Failed to send message");
+  return res.json();
+}
+
+async function travelToLocation(sessionId: string, locationName: string, environmentType: string): Promise<any> {
+  const res = await fetch(`/api/solo-sessions/${sessionId}/travel`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ locationName, environmentType }),
+  });
+  if (!res.ok) throw new Error("Failed to travel");
+  return res.json();
+}
+
 const TERRAIN_COLORS: Record<string, string> = {
   floor: "#3a3a3a",
   wall: "#1a1a1a",
@@ -228,6 +259,30 @@ const ENVIRONMENT_TEXTURES: Record<string, EnvironmentTextures> = {
     wall: { base: '#4a3a20', accent: '#5a4a30' },
     water: { base: '#2a5a6a', accent: '#3a6a7a' },
     special: { base: '#6a5030', accent: '#7a6040' },
+  },
+  city: {
+    floor: { base: '#4a4a4a', accent: '#5a5a5a', pattern: 'noise' },
+    wall: { base: '#3a3a3a', accent: '#4a4a4a' },
+    water: { base: '#2a4a5a', accent: '#3a5a6a' },
+    special: { base: '#5a4a3a', accent: '#6a5a4a' },
+  },
+  village: {
+    floor: { base: '#4a5a3a', accent: '#5a6a4a', pattern: 'gradient' },
+    wall: { base: '#5a4530', accent: '#6a5540' },
+    water: { base: '#2a4a5a', accent: '#3a5a6a' },
+    special: { base: '#5a5040', accent: '#6a6050' },
+  },
+  mountain: {
+    floor: { base: '#4a4a50', accent: '#5a5a60', pattern: 'noise' },
+    wall: { base: '#3a3a40', accent: '#4a4a50' },
+    water: { base: '#3a5a6a', accent: '#4a6a7a' },
+    special: { base: '#5a5a55', accent: '#6a6a65' },
+  },
+  coast: {
+    floor: { base: '#5a5a4a', accent: '#6a6a5a', pattern: 'gradient' },
+    wall: { base: '#4a4a3a', accent: '#5a5a4a' },
+    water: { base: '#2a5a7a', accent: '#3a6a8a' },
+    special: { base: '#6a5a4a', accent: '#7a6a5a' },
   },
 };
 
@@ -853,6 +908,205 @@ function ActionBar({
           Press 1-6<br/>to use
         </div>
       </div>
+    </div>
+  );
+}
+
+interface ChatMessage {
+  id: string;
+  type: 'player_chat' | 'dm_chat';
+  actor: string;
+  payload: { message: string; travelInfo?: { locationName: string; environmentType: string } };
+  timestamp: string;
+}
+
+function DMChatPanel({ 
+  sessionId, 
+  characterName,
+  onTravel
+}: { 
+  sessionId: string;
+  characterName: string;
+  onTravel: (locationName: string, environmentType: string) => void;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [message, setMessage] = useState('');
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [isLoading, setIsLoading] = useState(false);
+  const [pendingTravel, setPendingTravel] = useState<{ locationName: string; environmentType: string } | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const { toast } = useToast();
+
+  useEffect(() => {
+    if (isOpen) {
+      getChatHistory(sessionId)
+        .then(logs => {
+          setMessages(logs.reverse().map((log: any) => ({
+            id: log.id,
+            type: log.type,
+            actor: log.actor,
+            payload: log.payload,
+            timestamp: log.timestamp
+          })));
+        })
+        .catch(() => {});
+    }
+  }, [isOpen, sessionId]);
+
+  useEffect(() => {
+    if (scrollRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    }
+  }, [messages]);
+
+  const handleSend = async () => {
+    if (!message.trim() || isLoading) return;
+    
+    const userMessage = message.trim();
+    setMessage('');
+    setIsLoading(true);
+
+    const tempId = Date.now().toString();
+    setMessages(prev => [...prev, {
+      id: tempId,
+      type: 'player_chat',
+      actor: characterName,
+      payload: { message: userMessage },
+      timestamp: new Date().toISOString()
+    }]);
+
+    try {
+      const result = await sendChatMessage(sessionId, userMessage);
+      
+      setMessages(prev => [...prev, {
+        id: (Date.now() + 1).toString(),
+        type: 'dm_chat',
+        actor: 'DM',
+        payload: { message: result.response, travelInfo: result.travelInfo },
+        timestamp: new Date().toISOString()
+      }]);
+
+      if (result.travelInfo) {
+        setPendingTravel(result.travelInfo);
+      }
+    } catch (error) {
+      toast({
+        title: "Error",
+        description: "Failed to get DM response",
+        variant: "destructive"
+      });
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleTravel = () => {
+    if (pendingTravel) {
+      onTravel(pendingTravel.locationName, pendingTravel.environmentType);
+      setPendingTravel(null);
+    }
+  };
+
+  return (
+    <div className="fixed bottom-20 right-4 z-40">
+      {!isOpen ? (
+        <Button
+          onClick={() => setIsOpen(true)}
+          className="bg-purple-700 hover:bg-purple-600 text-white rounded-full p-4 shadow-lg"
+          data-testid="open-dm-chat"
+        >
+          <MessageSquare className="w-6 h-6" />
+        </Button>
+      ) : (
+        <Card className="w-80 bg-gray-900/95 border-purple-600/50 shadow-2xl">
+          <CardHeader className="py-2 px-3 border-b border-purple-600/30 flex flex-row items-center justify-between">
+            <div className="flex items-center gap-2">
+              <MessageSquare className="w-5 h-5 text-purple-400" />
+              <CardTitle className="text-purple-200 text-sm">Dungeon Master</CardTitle>
+            </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setIsOpen(false)}
+              className="h-6 w-6 p-0 text-gray-400 hover:text-white"
+            >
+              <ChevronDown className="w-4 h-4" />
+            </Button>
+          </CardHeader>
+          <CardContent className="p-0">
+            <ScrollArea 
+              ref={scrollRef}
+              className="h-64 p-3"
+            >
+              {messages.length === 0 && (
+                <div className="text-center text-gray-500 text-sm py-4">
+                  Ask the DM about your adventure...
+                </div>
+              )}
+              {messages.map((msg) => (
+                <div
+                  key={msg.id}
+                  className={`mb-3 ${msg.type === 'player_chat' ? 'text-right' : ''}`}
+                >
+                  <div className={`inline-block max-w-[90%] rounded-lg px-3 py-2 ${
+                    msg.type === 'player_chat' 
+                      ? 'bg-blue-800/60 text-blue-100' 
+                      : 'bg-purple-900/60 text-purple-100'
+                  }`}>
+                    <div className="text-xs opacity-70 mb-1">
+                      {msg.actor}
+                    </div>
+                    <div className="text-sm whitespace-pre-wrap">
+                      {msg.payload.message}
+                    </div>
+                  </div>
+                </div>
+              ))}
+              {isLoading && (
+                <div className="text-center py-2">
+                  <Loader2 className="w-5 h-5 animate-spin text-purple-400 mx-auto" />
+                </div>
+              )}
+            </ScrollArea>
+            
+            {pendingTravel && (
+              <div className="px-3 pb-2">
+                <Button
+                  onClick={handleTravel}
+                  className="w-full bg-amber-700 hover:bg-amber-600 text-white text-sm"
+                  data-testid="travel-button"
+                >
+                  <Compass className="w-4 h-4 mr-2" />
+                  Travel to {pendingTravel.locationName}
+                </Button>
+              </div>
+            )}
+            
+            <div className="p-2 border-t border-purple-600/30">
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={message}
+                  onChange={(e) => setMessage(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && handleSend()}
+                  placeholder="Talk to the DM..."
+                  className="flex-1 bg-gray-800 border border-gray-700 rounded px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-purple-500"
+                  disabled={isLoading}
+                  data-testid="dm-chat-input"
+                />
+                <Button
+                  onClick={handleSend}
+                  disabled={isLoading || !message.trim()}
+                  className="bg-purple-700 hover:bg-purple-600"
+                  data-testid="send-dm-message"
+                >
+                  <Send className="w-4 h-4" />
+                </Button>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }
@@ -3980,6 +4234,29 @@ export default function SoloPlay() {
     queryClient.invalidateQueries({ queryKey: ['solo-session', id] });
   }, [id]);
 
+  const travelMutation = useMutation({
+    mutationFn: ({ locationName, environmentType }: { locationName: string; environmentType: string }) => 
+      travelToLocation(id!, locationName, environmentType),
+    onSuccess: (result) => {
+      queryClient.invalidateQueries({ queryKey: ['solo-session', id] });
+      toast({
+        title: "Traveled to New Location",
+        description: result.message,
+      });
+    },
+    onError: () => {
+      toast({
+        title: "Travel Failed",
+        description: "Could not travel to that location.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const handleTravel = useCallback((locationName: string, environmentType: string) => {
+    travelMutation.mutate({ locationName, environmentType });
+  }, [travelMutation]);
+
   useEffect(() => {
     const handleKeyPress = (e: KeyboardEvent) => {
       const key = parseInt(e.key);
@@ -4192,6 +4469,12 @@ export default function SoloPlay() {
           });
           setShowRestModal(false);
         }}
+      />
+
+      <DMChatPanel
+        sessionId={id!}
+        characterName={character.name}
+        onTravel={handleTravel}
       />
     </div>
   );
