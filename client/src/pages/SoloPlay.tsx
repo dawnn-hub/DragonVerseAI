@@ -3112,7 +3112,7 @@ function VictoryOverlay({
   };
   
   const formatCoins = () => {
-    if (!loot) return "No treasure";
+    if (!loot || !loot.coins) return "No treasure";
     const parts = [];
     if (loot.coins.gold > 0) parts.push(`${loot.coins.gold} gp`);
     if (loot.coins.silver > 0) parts.push(`${loot.coins.silver} sp`);
@@ -3154,7 +3154,7 @@ function VictoryOverlay({
               <div className="text-amber-200 text-sm">{formatCoins()}</div>
             </div>
             
-            {loot.items.length > 0 && (
+            {loot.items && loot.items.length > 0 && (
               <div>
                 <div className="text-xs text-gray-400 mb-1">Items</div>
                 <div className="space-y-1">
