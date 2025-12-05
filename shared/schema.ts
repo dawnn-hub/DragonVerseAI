@@ -94,6 +94,9 @@ export const coinsSchema = z.object({
 export const spellsSchema = z.object({
   prepared: z.array(z.string()).optional(),
   known: z.array(z.string()).optional(),
+  cantripsKnown: z.array(z.string()).optional(),
+  slotsMax: z.record(z.string(), z.number()).optional(),
+  slotsUsed: z.record(z.string(), z.number()).optional(),
 });
 
 export const updateCharacterSchema = z.object({

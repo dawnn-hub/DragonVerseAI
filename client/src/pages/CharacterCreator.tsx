@@ -38,6 +38,13 @@ import {
   type DndSpell
 } from "@/lib/api";
 import { getRaceImage } from "@/lib/raceImages";
+import { 
+  buildSpellsData, 
+  getSpellcastingInfo,
+  getCantripsKnown,
+  getMaxPreparedSpells,
+  CLASS_SPELLCASTING
+} from "@shared/spellcasting";
 
 interface CharacterDraft {
   name: string;
@@ -72,6 +79,8 @@ interface CharacterDraft {
   offHandWeapon: string | null;
   attunedItems: string[];
   skills: Record<string, { proficient: boolean; expertise: boolean }>;
+  selectedCantrips: string[];
+  selectedSpells: string[];
 }
 
 // Equipment data based on D&D 5e SRD
@@ -884,6 +893,8 @@ const initialDraft: CharacterDraft = {
   offHandWeapon: null,
   attunedItems: [],
   skills: {},
+  selectedCantrips: [],
+  selectedSpells: [],
 };
 
 // D&D 5e Proficiency Bonus by Level
@@ -1781,6 +1792,26 @@ export default function CharacterCreator() {
       finalSkills[skillId] = { proficient: true, expertise: false };
     });
     
+    // Build spells data for spellcasting classes
+    const classSlug = draft.dndClass.slug.toLowerCase();
+    const spellcastingInfo = getSpellcastingInfo(classSlug);
+    let spellsData = {};
+    
+    if (spellcastingInfo) {
+      // For known casters (bard, sorcerer, warlock, ranger), selected spells are both known and prepared
+      // For prepared casters (wizard, cleric, druid, paladin), selected spells are the prepared ones
+      const knownSpells = spellcastingInfo.type === 'known' ? draft.selectedSpells : draft.selectedSpells;
+      const preparedSpells = draft.selectedSpells;
+      
+      spellsData = buildSpellsData(
+        classSlug,
+        draft.level,
+        draft.selectedCantrips,
+        knownSpells,
+        preparedSpells
+      );
+    }
+    
     createCharacterMutation.mutate({
       name: draft.name,
       race: draft.race.slug,
@@ -1801,6 +1832,7 @@ export default function CharacterCreator() {
       features: features,
       skills: finalSkills,
       background: draft.background?.slug || null,
+      spells: spellsData,
     });
   };
 
