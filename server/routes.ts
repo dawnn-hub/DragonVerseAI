@@ -4036,12 +4036,39 @@ Make it appropriate for the character's level and class. Be creative and atmosph
                     if (target && activeEncounter) {
                       target.currentHp = Math.max(0, target.currentHp - damageTotal);
                       effectApplied = 'spell_damage';
+                      
+                      // Apply spell condition if defined
+                      if (spellEffect.condition && target.currentHp > 0) {
+                        const conditionDuration = spellEffect.conditionDuration || 1;
+                        if (!target.conditions) target.conditions = [];
+                        // Avoid duplicate conditions
+                        if (!target.conditions.includes(spellEffect.condition)) {
+                          target.conditions.push(spellEffect.condition);
+                        }
+                        // Store condition in combat state's monsterConditions
+                        if (combatState) {
+                          combatState.monsterConditions = combatState.monsterConditions || {};
+                          combatState.monsterConditions[target.id] = combatState.monsterConditions[target.id] || [];
+                          // Remove existing condition of same type
+                          combatState.monsterConditions[target.id] = combatState.monsterConditions[target.id].filter(
+                            (c: any) => c.condition !== spellEffect.condition
+                          );
+                          combatState.monsterConditions[target.id].push({
+                            condition: spellEffect.condition,
+                            duration: conditionDuration,
+                            source: spellName
+                          });
+                        }
+                        resultMessage += ` ${target.name} is ${spellEffect.condition}!`;
+                      }
                     }
                     
                     const targetName = target?.name || 'target';
-                    resultMessage = isCrit 
-                      ? `Critical Hit! ${character.name} casts ${spellName} on ${targetName} for ${damageTotal} ${spellEffect.damage?.type || ''} damage!`
-                      : `${character.name} casts ${spellName}! Hits ${targetName} for ${damageTotal} ${spellEffect.damage?.type || ''} damage.`;
+                    if (!resultMessage) {
+                      resultMessage = isCrit 
+                        ? `Critical Hit! ${character.name} casts ${spellName} on ${targetName} for ${damageTotal} ${spellEffect.damage?.type || ''} damage!`
+                        : `${character.name} casts ${spellName}! Hits ${targetName} for ${damageTotal} ${spellEffect.damage?.type || ''} damage.`;
+                    }
                     
                     if (target && target.currentHp <= 0) {
                       resultMessage += ` ${targetName} is defeated!`;
@@ -4110,10 +4137,35 @@ Make it appropriate for the character's level and class. Be creative and atmosph
                     }
                   }
                   
+                  // Apply spell condition if save failed (conditions from save spells only apply on failed save)
+                  if (!saveSuccess && spellEffect.condition && target && target.currentHp > 0) {
+                    const conditionDuration = spellEffect.conditionDuration || 1;
+                    if (!target.conditions) target.conditions = [];
+                    if (!target.conditions.includes(spellEffect.condition)) {
+                      target.conditions.push(spellEffect.condition);
+                    }
+                    if (combatState) {
+                      combatState.monsterConditions = combatState.monsterConditions || {};
+                      combatState.monsterConditions[target.id] = combatState.monsterConditions[target.id] || [];
+                      combatState.monsterConditions[target.id] = combatState.monsterConditions[target.id].filter(
+                        (c: any) => c.condition !== spellEffect.condition
+                      );
+                      combatState.monsterConditions[target.id].push({
+                        condition: spellEffect.condition,
+                        duration: conditionDuration,
+                        source: spellName
+                      });
+                    }
+                  }
+                  
                   const saveTypeName = (spellEffect.save || 'save').toUpperCase();
+                  let conditionText = '';
+                  if (!saveSuccess && spellEffect.condition && target && target.currentHp > 0) {
+                    conditionText = ` ${targetName} is ${spellEffect.condition}!`;
+                  }
                   resultMessage = saveSuccess 
                     ? `${character.name} casts ${spellName}! ${targetName} makes ${saveTypeName} save (${saveTotal} vs DC ${spellSaveDC})${spellEffect.saveHalf ? ` for ${damageTotal} ${spellEffect.damage?.type || ''} damage.` : ', avoiding the effect.'}`
-                    : `${character.name} casts ${spellName}! ${targetName} fails ${saveTypeName} save (${saveTotal} vs DC ${spellSaveDC}) for ${damageTotal} ${spellEffect.damage?.type || ''} damage!`;
+                    : `${character.name} casts ${spellName}! ${targetName} fails ${saveTypeName} save (${saveTotal} vs DC ${spellSaveDC}) for ${damageTotal} ${spellEffect.damage?.type || ''} damage!${conditionText}`;
                   
                   if (target && target.currentHp <= 0) {
                     resultMessage += ` ${targetName} is defeated!`;
@@ -4141,9 +4193,34 @@ Make it appropriate for the character's level and class. Be creative and atmosph
                   if (target && activeEncounter) {
                     target.currentHp = Math.max(0, target.currentHp - damageTotal);
                     effectApplied = 'spell_damage';
+                    
+                    // Apply spell condition if defined for auto-hit spells
+                    if (spellEffect.condition && target.currentHp > 0) {
+                      const conditionDuration = spellEffect.conditionDuration || 1;
+                      if (!target.conditions) target.conditions = [];
+                      if (!target.conditions.includes(spellEffect.condition)) {
+                        target.conditions.push(spellEffect.condition);
+                      }
+                      if (combatState) {
+                        combatState.monsterConditions = combatState.monsterConditions || {};
+                        combatState.monsterConditions[target.id] = combatState.monsterConditions[target.id] || [];
+                        combatState.monsterConditions[target.id] = combatState.monsterConditions[target.id].filter(
+                          (c: any) => c.condition !== spellEffect.condition
+                        );
+                        combatState.monsterConditions[target.id].push({
+                          condition: spellEffect.condition,
+                          duration: conditionDuration,
+                          source: spellName
+                        });
+                      }
+                    }
                   }
                   
-                  resultMessage = `${character.name} casts ${spellName} on ${targetName} for ${damageTotal} ${spellEffect.damage?.type || ''} damage!`;
+                  let conditionText = '';
+                  if (spellEffect.condition && target && target.currentHp > 0) {
+                    conditionText = ` ${targetName} is ${spellEffect.condition}!`;
+                  }
+                  resultMessage = `${character.name} casts ${spellName} on ${targetName} for ${damageTotal} ${spellEffect.damage?.type || ''} damage!${conditionText}`;
                   
                   if (target && target.currentHp <= 0) {
                     resultMessage += ` ${targetName} is defeated!`;
@@ -6992,6 +7069,22 @@ Keep responses concise but immersive. Stay in character as the DM.`;
               combatState.turnStates[monster.id].bonusActionUsed = false;
               combatState.turnStates[monster.id].reactionUsed = false;
             }
+          }
+          
+          // Decrement monster condition durations at end of their turn
+          if (combatState.monsterConditions && combatState.monsterConditions[monster.id]) {
+            const monsterConditions = combatState.monsterConditions[monster.id];
+            combatState.monsterConditions[monster.id] = monsterConditions.filter((c: any) => {
+              c.duration--;
+              if (c.duration <= 0) {
+                // Remove expired condition from monster's conditions array
+                if (monster.conditions) {
+                  monster.conditions = monster.conditions.filter(cond => cond !== c.condition);
+                }
+                return false; // Remove from monsterConditions
+              }
+              return true; // Keep active conditions
+            });
           }
         }
 

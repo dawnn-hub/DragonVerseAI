@@ -55,6 +55,11 @@ import {
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
+import {
+  HoverCard,
+  HoverCardContent,
+  HoverCardTrigger,
+} from "@/components/ui/hover-card";
 
 interface SoloSessionData {
   session: SoloSession;
@@ -1278,21 +1283,60 @@ function ExplorationSpellPanel({
               const isDisabled = isPending || noSlotsLeft;
               
               return (
-                <button
-                  key={idx}
-                  onClick={() => onCast(spell)}
-                  disabled={isDisabled}
-                  title={noSlotsLeft ? 'No spell slots remaining' : undefined}
-                  className={`p-2 rounded border text-left transition-colors hover:brightness-125 disabled:opacity-50 disabled:cursor-not-allowed border-purple-500 bg-purple-900/50`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-white text-sm font-medium truncate">{spell.name}</span>
-                  </div>
-                  <div className="text-[10px] text-gray-400 mt-0.5 line-clamp-2">{spell.description?.substring(0, 60)}...</div>
-                  {spell.concentration && (
-                    <div className="text-[10px] text-yellow-400 mt-0.5">Concentration</div>
-                  )}
-                </button>
+                <HoverCard key={idx} openDelay={200} closeDelay={100}>
+                  <HoverCardTrigger asChild>
+                    <button
+                      onClick={() => onCast(spell)}
+                      disabled={isDisabled}
+                      title={noSlotsLeft ? 'No spell slots remaining' : undefined}
+                      data-testid={`spell-button-${spell.id || spell.name?.toLowerCase().replace(/\s+/g, '-') || idx}`}
+                      className={`p-2 rounded border text-left transition-colors hover:brightness-125 disabled:opacity-50 disabled:cursor-not-allowed border-purple-500 bg-purple-900/50`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-white text-sm font-medium truncate">{spell.name}</span>
+                      </div>
+                      <div className="text-[10px] text-gray-400 mt-0.5 line-clamp-2">{spell.description?.substring(0, 60)}...</div>
+                      {spell.concentration && (
+                        <div className="text-[10px] text-yellow-400 mt-0.5">Concentration</div>
+                      )}
+                      {noSlotsLeft && (
+                        <div className="text-[10px] text-red-400 mt-0.5">No slots</div>
+                      )}
+                    </button>
+                  </HoverCardTrigger>
+                  <HoverCardContent side="right" align="start" className="w-80 bg-gray-900 border-purple-600/50 text-white">
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <h4 className="font-bold text-purple-300">{spell.name}</h4>
+                        <Badge variant="outline" className="text-purple-400 border-purple-500/50">
+                          {spell.level === 0 ? 'Cantrip' : `Level ${spell.level}`}
+                        </Badge>
+                      </div>
+                      {spell.school && (
+                        <p className="text-xs text-gray-400 italic">{spell.school}</p>
+                      )}
+                      <div className="text-xs space-y-1 text-gray-300">
+                        {spell.castingTime && <p><span className="text-gray-500">Casting Time:</span> {spell.castingTime}</p>}
+                        {spell.range && <p><span className="text-gray-500">Range:</span> {spell.range}</p>}
+                        {spell.duration && <p><span className="text-gray-500">Duration:</span> {spell.duration}</p>}
+                        {spell.components && <p><span className="text-gray-500">Components:</span> {spell.components}</p>}
+                      </div>
+                      <p className="text-sm text-gray-200 border-t border-gray-700 pt-2">
+                        {spell.description || 'No description available.'}
+                      </p>
+                      {spell.concentration && (
+                        <p className="text-xs text-yellow-400 flex items-center gap-1">
+                          <span>🎯</span> Requires Concentration
+                        </p>
+                      )}
+                      {noSlotsLeft && (
+                        <p className="text-xs text-red-400 flex items-center gap-1">
+                          <span>⚠️</span> No spell slots remaining
+                        </p>
+                      )}
+                    </div>
+                  </HoverCardContent>
+                </HoverCard>
               );
             })}
           </div>
@@ -1587,9 +1631,7 @@ function ActiveEffectsPanel({
   effects: ActiveCondition[];
   concentrationSpell?: { spellName: string; duration: number } | null;
 }) {
-  if ((!effects || effects.length === 0) && !concentrationSpell) {
-    return null;
-  }
+  // Always show the panel so users know it exists
   
   const getEffectColor = (effect: ActiveCondition) => {
     if (effect.damageBonus || effect.advantageOn) return 'border-green-500 bg-green-900/50';
@@ -4376,33 +4418,70 @@ function ComprehensiveSpellPanel({
               const isDisabled = isPending || !canCastSpell(spell) || noSlotsLeft;
               
               return (
-                <button
-                  key={idx}
-                  onClick={() => onCast(spell)}
-                  disabled={isDisabled}
-                  title={disabledReason || (noSlotsLeft ? 'No spell slots remaining' : undefined)}
-                  className={`p-2 rounded border text-left transition-colors hover:brightness-125 disabled:opacity-50 disabled:cursor-not-allowed ${getSpellTypeColor(spell)}`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-white text-sm font-medium truncate">{spell.name}</span>
-                    <span className={`text-[10px] px-1.5 py-0.5 rounded ${
-                      getActionType(spell) === 'Bonus' ? 'bg-blue-600/70' : 
-                      getActionType(spell) === 'Reaction' ? 'bg-purple-600/70' : 'bg-green-600/70'
-                    }`}>
-                      {getActionType(spell)}
-                    </span>
-                  </div>
-                  {spell.damage && (
-                    <div className="text-xs text-red-300 mt-0.5">{spell.damage} {spell.damageType || ''}</div>
-                  )}
-                  <div className="text-[10px] text-gray-400 mt-0.5 line-clamp-2">{spell.description?.substring(0, 80)}...</div>
-                  {spell.concentration && (
-                    <div className="text-[10px] text-yellow-400 mt-0.5">Concentration</div>
-                  )}
-                  {disabledReason && (
-                    <div className="text-[10px] text-red-400 mt-0.5">{disabledReason}</div>
-                  )}
-                </button>
+                <HoverCard key={idx} openDelay={200} closeDelay={100}>
+                  <HoverCardTrigger asChild>
+                    <button
+                      onClick={() => onCast(spell)}
+                      disabled={isDisabled}
+                      title={[disabledReason, noSlotsLeft ? 'No spell slots remaining' : null].filter(Boolean).join(' | ') || undefined}
+                      data-testid={`combat-spell-button-${spell.id || spell.name?.toLowerCase().replace(/\s+/g, '-') || idx}`}
+                      className={`p-2 rounded border text-left transition-colors hover:brightness-125 disabled:opacity-50 disabled:cursor-not-allowed ${getSpellTypeColor(spell)}`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-white text-sm font-medium truncate">{spell.name}</span>
+                        <span className={`text-[10px] px-1.5 py-0.5 rounded ${
+                          getActionType(spell) === 'Bonus' ? 'bg-blue-600/70' : 
+                          getActionType(spell) === 'Reaction' ? 'bg-purple-600/70' : 'bg-green-600/70'
+                        }`}>
+                          {getActionType(spell)}
+                        </span>
+                      </div>
+                      {spell.damage && (
+                        <div className="text-xs text-red-300 mt-0.5">{spell.damage} {spell.damageType || ''}</div>
+                      )}
+                      <div className="text-[10px] text-gray-400 mt-0.5 line-clamp-2">{spell.description?.substring(0, 80)}...</div>
+                      {spell.concentration && (
+                        <div className="text-[10px] text-yellow-400 mt-0.5">Concentration</div>
+                      )}
+                      {(disabledReason || noSlotsLeft) && (
+                        <div className="text-[10px] text-red-400 mt-0.5">{disabledReason || 'No slots'}</div>
+                      )}
+                    </button>
+                  </HoverCardTrigger>
+                  <HoverCardContent side="top" align="center" className="w-80 bg-gray-900 border-purple-600/50 text-white z-[60]">
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <h4 className="font-bold text-purple-300">{spell.name}</h4>
+                        <Badge variant="outline" className="text-purple-400 border-purple-500/50">
+                          {spell.level === 0 ? 'Cantrip' : `Level ${spell.level}`}
+                        </Badge>
+                      </div>
+                      {spell.school && (
+                        <p className="text-xs text-gray-400 italic">{spell.school}</p>
+                      )}
+                      <div className="text-xs space-y-1 text-gray-300">
+                        {spell.castingTime && <p><span className="text-gray-500">Casting Time:</span> {spell.castingTime}</p>}
+                        {spell.range && <p><span className="text-gray-500">Range:</span> {spell.range}</p>}
+                        {spell.duration && <p><span className="text-gray-500">Duration:</span> {spell.duration}</p>}
+                        {spell.components && <p><span className="text-gray-500">Components:</span> {spell.components}</p>}
+                        {spell.damage && <p><span className="text-gray-500">Damage:</span> {spell.damage} {spell.damageType || ''}</p>}
+                      </div>
+                      <p className="text-sm text-gray-200 border-t border-gray-700 pt-2 max-h-32 overflow-y-auto">
+                        {spell.description || 'No description available.'}
+                      </p>
+                      {spell.concentration && (
+                        <p className="text-xs text-yellow-400 flex items-center gap-1">
+                          <span>🎯</span> Requires Concentration
+                        </p>
+                      )}
+                      {(disabledReason || noSlotsLeft) && (
+                        <p className="text-xs text-red-400 flex items-center gap-1">
+                          <span>⚠️</span> {disabledReason || 'No spell slots remaining'}
+                        </p>
+                      )}
+                    </div>
+                  </HoverCardContent>
+                </HoverCard>
               );
             })}
           </div>
