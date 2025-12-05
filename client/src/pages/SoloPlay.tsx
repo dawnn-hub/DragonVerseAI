@@ -173,6 +173,64 @@ const TERRAIN_COLORS: Record<string, string> = {
   stairs: "#4a4a4a",
 };
 
+interface EnvironmentTextures {
+  floor: { base: string; accent: string; pattern: 'solid' | 'gradient' | 'noise' };
+  wall: { base: string; accent: string };
+  water: { base: string; accent: string };
+  special: { base: string; accent: string };
+}
+
+const ENVIRONMENT_TEXTURES: Record<string, EnvironmentTextures> = {
+  dungeon: {
+    floor: { base: '#2a2a35', accent: '#3a3a45', pattern: 'noise' },
+    wall: { base: '#1a1a20', accent: '#252530' },
+    water: { base: '#1e3d5b', accent: '#2a4d6b' },
+    special: { base: '#4a3a2a', accent: '#5a4a3a' },
+  },
+  forest: {
+    floor: { base: '#2d4a2d', accent: '#3d5a3d', pattern: 'gradient' },
+    wall: { base: '#1a3a1a', accent: '#2a4a2a' },
+    water: { base: '#1e4d6b', accent: '#2e5d7b' },
+    special: { base: '#5a4a3a', accent: '#6a5a4a' },
+  },
+  cave: {
+    floor: { base: '#3a3530', accent: '#4a4540', pattern: 'noise' },
+    wall: { base: '#252320', accent: '#353330' },
+    water: { base: '#1a3a4a', accent: '#2a4a5a' },
+    special: { base: '#5a4030', accent: '#6a5040' },
+  },
+  swamp: {
+    floor: { base: '#2a3a2a', accent: '#3a4a3a', pattern: 'gradient' },
+    wall: { base: '#1a2a1a', accent: '#2a3a2a' },
+    water: { base: '#2a4a3a', accent: '#3a5a4a' },
+    special: { base: '#4a4a30', accent: '#5a5a40' },
+  },
+  ruins: {
+    floor: { base: '#3a3a3a', accent: '#4a4a4a', pattern: 'noise' },
+    wall: { base: '#2a2a2a', accent: '#3a3a3a' },
+    water: { base: '#1e4d6b', accent: '#2e5d7b' },
+    special: { base: '#5a5040', accent: '#6a6050' },
+  },
+  crypt: {
+    floor: { base: '#252530', accent: '#353540', pattern: 'solid' },
+    wall: { base: '#15151a', accent: '#202025' },
+    water: { base: '#1a2a3a', accent: '#2a3a4a' },
+    special: { base: '#3a3040', accent: '#4a4050' },
+  },
+  temple: {
+    floor: { base: '#3a3a45', accent: '#4a4a55', pattern: 'gradient' },
+    wall: { base: '#2a2a35', accent: '#3a3a45' },
+    water: { base: '#2a4a6a', accent: '#3a5a7a' },
+    special: { base: '#5a4a3a', accent: '#6a5a4a' },
+  },
+  desert: {
+    floor: { base: '#5a4a30', accent: '#6a5a40', pattern: 'gradient' },
+    wall: { base: '#4a3a20', accent: '#5a4a30' },
+    water: { base: '#2a5a6a', accent: '#3a6a7a' },
+    special: { base: '#6a5030', accent: '#7a6040' },
+  },
+};
+
 const TERRAIN_WALKABLE = ["floor", "door", "stairs"];
 
 function DiceRollOverlay({ roll, onComplete }: { roll: DiceRoll | null; onComplete: () => void }) {
@@ -391,23 +449,31 @@ function SoloHexGrid({
   selectedHex: { q: number; r: number } | null;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
   const [hoverHex, setHoverHex] = useState<{ q: number; r: number } | null>(null);
+  const [camera, setCamera] = useState({ x: 0, y: 0 });
+  const [isDragging, setIsDragging] = useState(false);
+  const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
+  const [dragStartCamera, setDragStartCamera] = useState({ x: 0, y: 0 });
 
-  const HEX_SIZE = 32;
-  const OFFSET_X = 50;
-  const OFFSET_Y = 50;
+  const HEX_SIZE = 40;
+  const CANVAS_WIDTH = 1400;
+  const CANVAS_HEIGHT = 900;
+
+  const environment = (map as any).environment || 'dungeon';
+  const textures = ENVIRONMENT_TEXTURES[environment] || ENVIRONMENT_TEXTURES.dungeon;
 
   const hexToPixel = (q: number, r: number) => {
-    const x = HEX_SIZE * (Math.sqrt(3) * q + Math.sqrt(3)/2 * r) + OFFSET_X;
-    const y = HEX_SIZE * (3/2 * r) + OFFSET_Y;
-    return { x, y };
+    const x = HEX_SIZE * (Math.sqrt(3) * q + Math.sqrt(3)/2 * r);
+    const y = HEX_SIZE * (3/2 * r);
+    return { x: x + camera.x, y: y + camera.y };
   };
 
-  const pixelToHex = (x: number, y: number) => {
-    const xOffset = x - OFFSET_X;
-    const yOffset = y - OFFSET_Y;
-    const q = (Math.sqrt(3)/3 * xOffset - 1/3 * yOffset) / HEX_SIZE;
-    const r = (2/3 * yOffset) / HEX_SIZE;
+  const pixelToHex = (screenX: number, screenY: number) => {
+    const x = screenX - camera.x;
+    const y = screenY - camera.y;
+    const q = (Math.sqrt(3)/3 * x - 1/3 * y) / HEX_SIZE;
+    const r = (2/3 * y) / HEX_SIZE;
     return roundHex(q, r);
   };
 
@@ -435,6 +501,59 @@ function SoloHexGrid({
     return fogState.some(f => f.q === q && f.r === r);
   };
 
+  const getTerrainColor = (terrain: string, cellQ: number, cellR: number): string => {
+    const seed = (cellQ * 7 + cellR * 13) % 100;
+    
+    if (terrain === 'wall') {
+      return seed < 50 ? textures.wall.base : textures.wall.accent;
+    } else if (terrain === 'water') {
+      return seed < 50 ? textures.water.base : textures.water.accent;
+    } else if (terrain === 'door' || terrain === 'stairs') {
+      return seed < 50 ? textures.special.base : textures.special.accent;
+    } else if (terrain === 'lava') {
+      return seed < 30 ? '#ff4500' : seed < 60 ? '#ff6600' : '#cc3300';
+    } else if (terrain === 'pit') {
+      return '#050508';
+    } else {
+      if (textures.floor.pattern === 'noise') {
+        const variation = (seed % 20) - 10;
+        const baseColor = textures.floor.base;
+        return adjustBrightness(baseColor, variation);
+      } else if (textures.floor.pattern === 'gradient') {
+        return seed < 40 ? textures.floor.base : seed < 70 ? textures.floor.accent : blendColors(textures.floor.base, textures.floor.accent, 0.5);
+      }
+      return textures.floor.base;
+    }
+  };
+
+  const adjustBrightness = (hex: string, percent: number): string => {
+    const num = parseInt(hex.replace('#', ''), 16);
+    const r = Math.min(255, Math.max(0, (num >> 16) + percent));
+    const g = Math.min(255, Math.max(0, ((num >> 8) & 0x00FF) + percent));
+    const b = Math.min(255, Math.max(0, (num & 0x0000FF) + percent));
+    return `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`;
+  };
+
+  const blendColors = (color1: string, color2: string, ratio: number): string => {
+    const num1 = parseInt(color1.replace('#', ''), 16);
+    const num2 = parseInt(color2.replace('#', ''), 16);
+    const r = Math.round((num1 >> 16) * (1 - ratio) + (num2 >> 16) * ratio);
+    const g = Math.round(((num1 >> 8) & 0xFF) * (1 - ratio) + ((num2 >> 8) & 0xFF) * ratio);
+    const b = Math.round((num1 & 0xFF) * (1 - ratio) + (num2 & 0xFF) * ratio);
+    return `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`;
+  };
+
+  useEffect(() => {
+    const playerPixel = {
+      x: HEX_SIZE * (Math.sqrt(3) * playerPosition.q + Math.sqrt(3)/2 * playerPosition.r),
+      y: HEX_SIZE * (3/2 * playerPosition.r)
+    };
+    setCamera({
+      x: CANVAS_WIDTH / 2 - playerPixel.x,
+      y: CANVAS_HEIGHT / 2 - playerPixel.y
+    });
+  }, []);
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -443,10 +562,17 @@ function SoloHexGrid({
 
     const layout = map.layout as HexCell[];
 
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#050508';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
 
     layout.forEach(cell => {
       const { x, y } = hexToPixel(cell.q, cell.r);
+      
+      if (x < -HEX_SIZE * 2 || x > CANVAS_WIDTH + HEX_SIZE * 2 || 
+          y < -HEX_SIZE * 2 || y > CANVAS_HEIGHT + HEX_SIZE * 2) {
+        return;
+      }
+
       const revealed = isRevealed(cell.q, cell.r);
       
       ctx.beginPath();
@@ -460,91 +586,228 @@ function SoloHexGrid({
       ctx.closePath();
 
       if (!revealed) {
-        ctx.fillStyle = '#0a0a0f';
+        ctx.fillStyle = '#08080c';
         ctx.fill();
-        ctx.strokeStyle = '#1a1a2f';
+        ctx.strokeStyle = '#121218';
         ctx.lineWidth = 1;
         ctx.stroke();
         return;
       }
 
-      ctx.fillStyle = TERRAIN_COLORS[cell.terrain] || '#3a3a3a';
+      ctx.fillStyle = getTerrainColor(cell.terrain, cell.q, cell.r);
       ctx.fill();
 
+      if (cell.terrain === 'water') {
+        const waveOffset = (Date.now() / 1000 + cell.q * 0.5 + cell.r * 0.3) % 1;
+        ctx.globalAlpha = 0.15 + Math.sin(waveOffset * Math.PI * 2) * 0.1;
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+
       if (hoverHex && hoverHex.q === cell.q && hoverHex.r === cell.r) {
-        ctx.fillStyle = cell.walkable ? 'rgba(255, 215, 0, 0.3)' : 'rgba(255, 0, 0, 0.3)';
+        ctx.fillStyle = cell.walkable ? 'rgba(255, 215, 0, 0.35)' : 'rgba(255, 50, 50, 0.35)';
         ctx.fill();
       }
 
       if (selectedHex && selectedHex.q === cell.q && selectedHex.r === cell.r) {
-        ctx.fillStyle = 'rgba(0, 255, 0, 0.4)';
+        ctx.fillStyle = 'rgba(50, 255, 100, 0.45)';
+        ctx.fill();
+        ctx.strokeStyle = '#50ff70';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+      } else {
+        const borderBrightness = revealed ? 0.2 : 0.05;
+        ctx.strokeStyle = `rgba(255, 255, 255, ${borderBrightness})`;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+
+      if (cell.terrain === 'wall' && revealed) {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+        ctx.beginPath();
+        ctx.arc(x, y + 2, HEX_SIZE * 0.2, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-
       if (cell.contents === 'treasure') {
-        ctx.fillStyle = '#ffd700';
-        ctx.font = '14px sans-serif';
+        ctx.save();
+        ctx.shadowColor = '#ffd700';
+        ctx.shadowBlur = 10;
+        ctx.font = '20px sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText('💎', x, y);
+        ctx.restore();
       } else if (cell.contents === 'monster_spawn') {
-        ctx.fillStyle = '#ff4444';
-        ctx.font = '14px sans-serif';
+        ctx.save();
+        ctx.shadowColor = '#ff4444';
+        ctx.shadowBlur = 8;
+        ctx.font = '20px sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText('⚔️', x, y);
+        ctx.restore();
+      } else if (cell.contents === 'rest_area') {
+        ctx.save();
+        ctx.shadowColor = '#4488ff';
+        ctx.shadowBlur = 8;
+        ctx.font = '18px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('🏕️', x, y);
+        ctx.restore();
       }
     });
 
     const playerPos = hexToPixel(playerPosition.q, playerPosition.r);
+    
+    ctx.save();
+    ctx.shadowColor = '#4CAF50';
+    ctx.shadowBlur = 15;
+    
     ctx.beginPath();
-    ctx.arc(playerPos.x, playerPos.y, HEX_SIZE * 0.6, 0, 2 * Math.PI);
-    ctx.fillStyle = '#4CAF50';
+    ctx.arc(playerPos.x, playerPos.y, HEX_SIZE * 0.55, 0, 2 * Math.PI);
+    const gradient = ctx.createRadialGradient(
+      playerPos.x - 5, playerPos.y - 5, 0,
+      playerPos.x, playerPos.y, HEX_SIZE * 0.55
+    );
+    gradient.addColorStop(0, '#6AE66A');
+    gradient.addColorStop(0.7, '#4CAF50');
+    gradient.addColorStop(1, '#388E3C');
+    ctx.fillStyle = gradient;
     ctx.fill();
     ctx.strokeStyle = '#fff';
     ctx.lineWidth = 3;
     ctx.stroke();
+    
+    ctx.restore();
 
     ctx.fillStyle = '#fff';
-    ctx.font = 'bold 14px sans-serif';
+    ctx.font = 'bold 16px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('P', playerPos.x, playerPos.y);
+    ctx.fillText('⚔', playerPos.x, playerPos.y);
 
-  }, [map, playerPosition, hoverHex, selectedHex]);
+  }, [map, playerPosition, hoverHex, selectedHex, camera, environment]);
 
-  const handleMouseMove = (e: React.MouseEvent) => {
-    const rect = canvasRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    setHoverHex(pixelToHex(x, y));
+  const getCanvasCoords = (e: React.PointerEvent | React.WheelEvent) => {
+    const canvas = canvasRef.current;
+    const rect = canvas?.getBoundingClientRect();
+    if (!canvas || !rect) return null;
+    
+    const scaleX = canvas.width / rect.width;
+    const scaleY = canvas.height / rect.height;
+    
+    const x = (e.clientX - rect.left) * scaleX;
+    const y = (e.clientY - rect.top) * scaleY;
+    
+    return { x, y, scaleX, scaleY };
   };
 
-  const handleClick = (e: React.MouseEvent) => {
-    const rect = canvasRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    const hex = pixelToHex(x, y);
-    onHexClick(hex.q, hex.r);
+  const handlePointerDown = (e: React.PointerEvent) => {
+    if (e.button === 0 || e.button === 1) {
+      setIsDragging(true);
+      setDragStart({ x: e.clientX, y: e.clientY });
+      setDragStartCamera({ ...camera });
+      (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    }
+  };
+
+  const handlePointerMove = (e: React.PointerEvent) => {
+    const coords = getCanvasCoords(e);
+    if (!coords) return;
+    
+    if (isDragging) {
+      const dx = (e.clientX - dragStart.x) * coords.scaleX;
+      const dy = (e.clientY - dragStart.y) * coords.scaleY;
+      setCamera({
+        x: dragStartCamera.x + dx,
+        y: dragStartCamera.y + dy
+      });
+    } else {
+      setHoverHex(pixelToHex(coords.x, coords.y));
+    }
+  };
+
+  const handlePointerUp = (e: React.PointerEvent) => {
+    const wasDragging = isDragging;
+    const coords = getCanvasCoords(e);
+    const dragDistance = Math.sqrt(
+      Math.pow(e.clientX - dragStart.x, 2) + 
+      Math.pow(e.clientY - dragStart.y, 2)
+    );
+    
+    setIsDragging(false);
+    (e.target as HTMLElement).releasePointerCapture(e.pointerId);
+    
+    if ((!wasDragging || dragDistance < 5) && coords) {
+      const hex = pixelToHex(coords.x, coords.y);
+      onHexClick(hex.q, hex.r);
+    }
+  };
+
+  const handleWheel = (e: React.WheelEvent) => {
+    e.preventDefault();
+    const coords = getCanvasCoords(e);
+    if (!coords) return;
+    
+    setCamera(prev => ({
+      x: prev.x - e.deltaX * coords.scaleX,
+      y: prev.y - e.deltaY * coords.scaleY
+    }));
+  };
+
+  const centerOnPlayer = () => {
+    const playerPixel = {
+      x: HEX_SIZE * (Math.sqrt(3) * playerPosition.q + Math.sqrt(3)/2 * playerPosition.r),
+      y: HEX_SIZE * (3/2 * playerPosition.r)
+    };
+    setCamera({
+      x: CANVAS_WIDTH / 2 - playerPixel.x,
+      y: CANVAS_HEIGHT / 2 - playerPixel.y
+    });
   };
 
   return (
-    <canvas
-      ref={canvasRef}
-      width={600}
-      height={500}
-      className="cursor-crosshair rounded-lg"
-      style={{ background: '#0a0a0f' }}
-      onMouseMove={handleMouseMove}
-      onClick={handleClick}
-      data-testid="solo-hex-grid"
-    />
+    <div ref={containerRef} className="relative">
+      <canvas
+        ref={canvasRef}
+        width={CANVAS_WIDTH}
+        height={CANVAS_HEIGHT}
+        className={`rounded-xl shadow-2xl border border-gray-700 ${isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
+        style={{ 
+          background: '#050508',
+          maxWidth: '100%',
+          height: 'auto'
+        }}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerLeave={() => { setIsDragging(false); setHoverHex(null); }}
+        onWheel={handleWheel}
+        data-testid="solo-hex-grid"
+      />
+      <div className="absolute top-3 left-3 flex gap-2">
+        <Badge className="bg-gray-900/90 text-amber-300 border-amber-600/50 text-xs px-2 py-1">
+          {environment.charAt(0).toUpperCase() + environment.slice(1)}
+        </Badge>
+      </div>
+      <div className="absolute top-3 right-3 flex gap-2">
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={centerOnPlayer}
+          className="bg-gray-900/90 border-amber-600/50 text-amber-300 hover:bg-amber-900/50 text-xs px-2 py-1"
+          title="Center on player"
+        >
+          <Target className="w-4 h-4 mr-1" /> Center
+        </Button>
+      </div>
+      <div className="absolute bottom-3 left-3 text-xs text-gray-400 bg-gray-900/80 px-2 py-1 rounded">
+        Drag to pan • Click hex to move
+      </div>
+    </div>
   );
 }
 
