@@ -457,19 +457,24 @@ export interface DiceRoll {
 
 // Character equipment and inventory types
 export interface EquipmentSlots {
-  armor?: EquipmentItem;
-  shield?: EquipmentItem;
-  mainHand?: EquipmentItem;
-  offHand?: EquipmentItem;
-  ring1?: EquipmentItem;
-  ring2?: EquipmentItem;
-  amulet?: EquipmentItem;
-  cloak?: EquipmentItem;
-  boots?: EquipmentItem;
-  belt?: EquipmentItem;
-  gloves?: EquipmentItem;
-  helm?: EquipmentItem;
-  armorClass?: number; // Calculated total AC
+  // Body slots
+  head?: EquipmentItem;      // Helms, hats, circlets, headbands, crowns
+  neck?: EquipmentItem;      // Amulets, necklaces, periapts, medallions
+  back?: EquipmentItem;      // Cloaks, capes, mantles
+  chest?: EquipmentItem;     // Armor, robes, vests
+  wrist?: EquipmentItem;     // Bracers, bracelets, vambraces
+  hands?: EquipmentItem;     // Gloves, gauntlets
+  waist?: EquipmentItem;     // Belts, girdles, sashes
+  ring1?: EquipmentItem;     // Ring (left hand)
+  ring2?: EquipmentItem;     // Ring (right hand)
+  feet?: EquipmentItem;      // Boots, shoes, slippers
+  // Weapon/held slots
+  mainHand?: EquipmentItem;  // Primary weapon, rod, staff, wand
+  offHand?: EquipmentItem;   // Shield, secondary weapon, or focus
+  ranged?: EquipmentItem;    // Bow, crossbow, or ranged weapon
+  ammunition?: EquipmentItem; // Arrows, bolts, etc.
+  // Calculated values
+  armorClass?: number;       // Total AC from equipped items
 }
 
 export interface EquipmentItem {
@@ -482,6 +487,7 @@ export interface EquipmentItem {
   attuned: boolean;
   isFocus: boolean;
   requiresAttunement: boolean;
+  attunementRequirement?: string; // e.g., "by a cleric or paladin"
   description?: string;
   properties?: string;
   damage?: string; // "1d8+STR"
@@ -493,10 +499,13 @@ export interface EquipmentItem {
   saveBonus?: number;
   attackBonus?: number;
   range?: string;
-  slot?: string;
+  slot?: 'head' | 'neck' | 'back' | 'chest' | 'wrist' | 'hands' | 'waist' | 'ring1' | 'ring2' | 'feet' | 'mainHand' | 'offHand' | 'ranged' | 'ammunition';
   armorType?: 'light' | 'medium' | 'heavy' | 'shield';
   stealthDisadvantage?: boolean;
   strRequirement?: number;
+  rarity?: 'common' | 'uncommon' | 'rare' | 'very rare' | 'legendary' | 'artifact';
+  itemType?: string; // Open5e item type
+  sourceSlug?: string; // Open5e source slug for reference
 }
 
 export interface CharacterSpells {

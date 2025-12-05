@@ -575,18 +575,87 @@ export async function getConditions(): Promise<Condition[]> {
   return [];
 }
 
-export async function getMagicItems(search?: string, limit = 50): Promise<Equipment[]> {
-  const searchParam = search ? `&search=${encodeURIComponent(search)}` : "";
+export interface MagicItemFilters {
+  search?: string;
+  rarity?: string;
+  type?: string;
+  requiresAttunement?: boolean;
+  limit?: number;
+}
+
+export async function getMagicItems(filters: MagicItemFilters = {}): Promise<any[]> {
+  const { search, rarity, type, requiresAttunement, limit = 100 } = filters;
+  
+  let url = `${OPEN5E_BASE}/magicitems/?limit=${limit}`;
+  
+  if (search) {
+    url += `&search=${encodeURIComponent(search)}`;
+  }
+  if (rarity) {
+    url += `&rarity=${encodeURIComponent(rarity)}`;
+  }
+  if (type) {
+    url += `&type__icontains=${encodeURIComponent(type)}`;
+  }
   
   try {
-    const response = await fetch(`${OPEN5E_BASE}/magicitems/?limit=${limit}${searchParam}`);
+    const response = await fetch(url);
     if (response.ok) {
       const data = await response.json();
-      return data.results || [];
+      let items = data.results || [];
+      
+      // Filter by attunement if specified
+      if (requiresAttunement !== undefined) {
+        items = items.filter((item: any) => {
+          const needsAttunement = item.requires_attunement && 
+            item.requires_attunement.toLowerCase() !== 'no' && 
+            item.requires_attunement !== '';
+          return requiresAttunement ? needsAttunement : !needsAttunement;
+        });
+      }
+      
+      return items;
     }
-  } catch (e) {}
+  } catch (e) {
+    console.error('Error fetching magic items:', e);
+  }
   
   return [];
+}
+
+export async function getMagicItemBySlug(slug: string): Promise<any | null> {
+  try {
+    const response = await fetch(`${OPEN5E_BASE}/magicitems/${slug}/`);
+    if (response.ok) {
+      return await response.json();
+    }
+  } catch (e) {
+    console.error('Error fetching magic item:', e);
+  }
+  
+  return null;
+}
+
+export async function getAllMagicItems(): Promise<any[]> {
+  const allItems: any[] = [];
+  let nextUrl: string | null = `${OPEN5E_BASE}/magicitems/?limit=100`;
+  
+  try {
+    while (nextUrl) {
+      const response = await fetch(nextUrl);
+      if (response.ok) {
+        const data = await response.json();
+        allItems.push(...(data.results || []));
+        nextUrl = data.next;
+      } else {
+        break;
+      }
+    }
+  } catch (e) {
+    console.error('Error fetching all magic items:', e);
+  }
+  
+  return allItems;
 }
 
 export function formatSpellForAI(spell: Spell): string {

@@ -48,6 +48,8 @@ import {
   getRaceByName,
   getEquipment,
   getMagicItems,
+  getMagicItemBySlug,
+  getAllMagicItems,
   getConditions,
   getRelevantRulesContext,
   formatSpellForAI,
@@ -1694,11 +1696,29 @@ export async function registerRoutes(
   app.get("/api/dnd/magic-items", async (req, res) => {
     try {
       const search = req.query.search as string | undefined;
-      const limit = parseInt(req.query.limit as string) || 50;
-      const items = await getMagicItems(search, limit);
+      const rarity = req.query.rarity as string | undefined;
+      const type = req.query.type as string | undefined;
+      const requiresAttunement = req.query.requiresAttunement === 'true' ? true : 
+                                  req.query.requiresAttunement === 'false' ? false : undefined;
+      const limit = parseInt(req.query.limit as string) || 100;
+      
+      const items = await getMagicItems({ search, rarity, type, requiresAttunement, limit });
       res.json(items);
     } catch (error) {
       res.status(500).json({ error: "Failed to fetch magic items" });
+    }
+  });
+
+  app.get("/api/dnd/magic-items/:slug", async (req, res) => {
+    try {
+      const item = await getMagicItemBySlug(req.params.slug);
+      if (!item) {
+        res.status(404).json({ error: "Magic item not found" });
+        return;
+      }
+      res.json(item);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch magic item" });
     }
   });
 

@@ -52,8 +52,22 @@ import {
   User,
   Zap,
   Target,
-  Crown
+  Crown,
+  Gem,
+  Shirt,
+  Watch,
+  Hand,
+  Footprints,
+  Circle,
+  Crosshair,
+  Link2
 } from "lucide-react";
+import {
+  EQUIPMENT_SLOTS,
+  MAX_ATTUNEMENT_SLOTS,
+  getRarityStyle,
+  type EquipmentSlotId
+} from "@shared/magicItems";
 import {
   Dialog,
   DialogContent,
@@ -216,6 +230,88 @@ function getHitDie(className: string): number {
 
 const SPELLCASTING_CLASSES = ['wizard', 'sorcerer', 'cleric', 'druid', 'bard', 'warlock', 'paladin', 'ranger', 'artificer'];
 
+// Equipment Slot Icons mapping
+const SLOT_ICONS: Record<EquipmentSlotId, React.ReactNode> = {
+  head: <Crown className="w-5 h-5" />,
+  neck: <Gem className="w-5 h-5" />,
+  back: <Shirt className="w-5 h-5" />,
+  chest: <Shield className="w-5 h-5" />,
+  wrist: <Watch className="w-5 h-5" />,
+  hands: <Hand className="w-5 h-5" />,
+  waist: <Circle className="w-5 h-5" />,
+  ring1: <Circle className="w-4 h-4" />,
+  ring2: <Circle className="w-4 h-4" />,
+  feet: <Footprints className="w-5 h-5" />,
+  mainHand: <Swords className="w-5 h-5" />,
+  offHand: <Shield className="w-5 h-5" />,
+  ranged: <Crosshair className="w-5 h-5" />,
+  ammunition: <Target className="w-5 h-5" />,
+};
+
+interface EquipmentSlotProps {
+  slotId: EquipmentSlotId;
+  item?: InventoryItem;
+  onUnequip: (itemId: string) => void;
+}
+
+function EquipmentSlot({ slotId, item, onUnequip }: EquipmentSlotProps) {
+  const slotInfo = EQUIPMENT_SLOTS[slotId];
+  const icon = SLOT_ICONS[slotId];
+  
+  return (
+    <HoverCard openDelay={200} closeDelay={100}>
+      <HoverCardTrigger asChild>
+        <div
+          className={`w-16 h-16 rounded-lg border-2 flex flex-col items-center justify-center cursor-pointer transition-all ${
+            item 
+              ? 'border-amber-400 bg-amber-50 shadow-md hover:shadow-lg' 
+              : 'border-dashed border-gray-300 bg-gray-50 hover:bg-gray-100'
+          }`}
+          data-testid={`equipment-slot-${slotId}`}
+        >
+          <div className={`${item ? 'text-amber-600' : 'text-gray-400'}`}>
+            {icon}
+          </div>
+          <span className={`text-[10px] mt-1 ${item ? 'text-amber-700 font-medium' : 'text-gray-400'}`}>
+            {slotInfo.name}
+          </span>
+        </div>
+      </HoverCardTrigger>
+      <HoverCardContent className="w-64 p-3">
+        {item ? (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <h4 className="font-display text-amber-900">{item.name}</h4>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-6 w-6 p-0 text-red-500 hover:text-red-700"
+                onClick={() => onUnequip(item.id)}
+              >
+                <X className="w-4 h-4" />
+              </Button>
+            </div>
+            <Badge className="text-xs capitalize">{item.type}</Badge>
+            {item.description && (
+              <p className="text-xs text-gray-600">{item.description}</p>
+            )}
+            {(item as any).rarity && (
+              <Badge className={`text-xs ${getRarityStyle((item as any).rarity).bgColor} ${getRarityStyle((item as any).rarity).textColor}`}>
+                {(item as any).rarity}
+              </Badge>
+            )}
+          </div>
+        ) : (
+          <div className="text-center text-gray-500">
+            <p className="font-medium">{slotInfo.name}</p>
+            <p className="text-xs mt-1">No item equipped</p>
+          </div>
+        )}
+      </HoverCardContent>
+    </HoverCard>
+  );
+}
+
 export default function CharacterSheet() {
   const { id } = useParams<{ id: string }>();
   const [, setLocation] = useLocation();
@@ -228,6 +324,10 @@ export default function CharacterSheet() {
   const [editedCoins, setEditedCoins] = useState<Coins>({ cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 });
   const [preparedSpells, setPreparedSpells] = useState<string[]>([]);
   const [showAddItemDialog, setShowAddItemDialog] = useState(false);
+  const [showMagicItemBrowser, setShowMagicItemBrowser] = useState(false);
+  const [magicItemSearch, setMagicItemSearch] = useState("");
+  const [magicItemRarity, setMagicItemRarity] = useState<string>("");
+  const [magicItemType, setMagicItemType] = useState<string>("");
   const [newItem, setNewItem] = useState<Partial<InventoryItem>>({ name: "", quantity: 1, type: "gear" });
 
   const { data: character, isLoading, error } = useQuery({
@@ -246,6 +346,24 @@ export default function CharacterSheet() {
       return getSpellsByClass(character.class);
     },
     enabled: !!character && isSpellcaster,
+  });
+
+  // Magic Items query
+  const { data: magicItems = [], isLoading: magicItemsLoading } = useQuery({
+    queryKey: ['magic-items', magicItemSearch, magicItemRarity, magicItemType],
+    queryFn: async () => {
+      const params = new URLSearchParams();
+      if (magicItemSearch) params.append('search', magicItemSearch);
+      if (magicItemRarity) params.append('rarity', magicItemRarity);
+      if (magicItemType) params.append('type', magicItemType);
+      params.append('limit', '50');
+      
+      const response = await fetch(`/api/dnd/magic-items?${params.toString()}`);
+      if (!response.ok) throw new Error('Failed to fetch magic items');
+      return response.json();
+    },
+    enabled: showMagicItemBrowser,
+    staleTime: 60000,
   });
 
   const updateMutation = useMutation({
@@ -392,6 +510,83 @@ export default function CharacterSheet() {
       return item;
     }));
     setHasUnsavedChanges(true);
+  };
+
+  const handleUnequipItem = (itemId: string) => {
+    setEditedInventory(prev => prev.map(item => {
+      if (item.id === itemId) {
+        return { ...item, equipped: false, equippedSlot: undefined } as any;
+      }
+      return item;
+    }));
+    setHasUnsavedChanges(true);
+    toast({
+      title: "Item Unequipped",
+      description: "The item has been removed from its equipment slot.",
+    });
+  };
+
+  const handleToggleAttunement = (itemId: string) => {
+    const currentItem = editedInventory.find(i => i.id === itemId);
+    if (!currentItem) return;
+    
+    const isCurrentlyAttuned = (currentItem as any).attuned;
+    const attunedCount = editedInventory.filter(i => (i as any).attuned).length;
+    
+    // Check if we can attune (limit of 3)
+    if (!isCurrentlyAttuned && attunedCount >= MAX_ATTUNEMENT_SLOTS) {
+      toast({
+        title: "Attunement Limit Reached",
+        description: `You can only attune to ${MAX_ATTUNEMENT_SLOTS} magic items at once. Unattune from another item first.`,
+        variant: "destructive",
+      });
+      return;
+    }
+    
+    setEditedInventory(prev => prev.map(item => {
+      if (item.id === itemId) {
+        return { ...item, attuned: !isCurrentlyAttuned } as any;
+      }
+      return item;
+    }));
+    setHasUnsavedChanges(true);
+    
+    toast({
+      title: isCurrentlyAttuned ? "Attunement Broken" : "Item Attuned",
+      description: isCurrentlyAttuned 
+        ? "You are no longer attuned to this item."
+        : "You have attuned to this magic item.",
+    });
+  };
+
+  const handleAddMagicItem = (magicItem: any) => {
+    const needsAttunement = magicItem.requires_attunement && 
+      magicItem.requires_attunement.toLowerCase() !== 'no' && 
+      magicItem.requires_attunement !== '';
+    
+    const newInventoryItem: InventoryItem = {
+      id: `magic_${magicItem.slug}_${Date.now()}`,
+      name: magicItem.name,
+      quantity: 1,
+      type: 'magic',
+      description: magicItem.desc?.substring(0, 200) + (magicItem.desc?.length > 200 ? '...' : ''),
+      equipped: false,
+      rarity: magicItem.rarity?.toLowerCase(),
+      requiresAttunement: needsAttunement,
+      attunementRequirement: needsAttunement && magicItem.requires_attunement !== 'requires attunement' 
+        ? magicItem.requires_attunement.replace('requires attunement', '').trim()
+        : undefined,
+      itemType: magicItem.type,
+      sourceSlug: magicItem.slug,
+    } as any;
+    
+    setEditedInventory(prev => [...prev, newInventoryItem]);
+    setHasUnsavedChanges(true);
+    
+    toast({
+      title: "Magic Item Added",
+      description: `${magicItem.name} has been added to your inventory.`,
+    });
   };
 
   const handleTogglePreparedSpell = (spellName: string, spellLevel: number) => {
@@ -690,6 +885,185 @@ export default function CharacterSheet() {
 
           {/* Inventory Tab */}
           <TabsContent value="inventory" className="space-y-6">
+            {/* Equipment Slots and Attunement Row */}
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+              {/* Equipment Slots - Visual Paper Doll */}
+              <Card className="parchment-light border-2 border-amber-200">
+                <CardHeader className="pb-2">
+                  <CardTitle className="font-display text-amber-800 flex items-center gap-2">
+                    <User className="w-5 h-5" />
+                    Equipment Slots
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="grid grid-cols-3 gap-3">
+                    {/* Head Row */}
+                    <div className="col-start-2 flex justify-center">
+                      <EquipmentSlot 
+                        slotId="head" 
+                        item={editedInventory.find(i => (i as any).equippedSlot === 'head')} 
+                        onUnequip={(itemId) => handleUnequipItem(itemId)}
+                      />
+                    </div>
+                    
+                    {/* Neck/Back Row */}
+                    <div className="col-span-3 flex justify-center gap-3">
+                      <EquipmentSlot 
+                        slotId="neck" 
+                        item={editedInventory.find(i => (i as any).equippedSlot === 'neck')} 
+                        onUnequip={(itemId) => handleUnequipItem(itemId)}
+                      />
+                      <EquipmentSlot 
+                        slotId="back" 
+                        item={editedInventory.find(i => (i as any).equippedSlot === 'back')} 
+                        onUnequip={(itemId) => handleUnequipItem(itemId)}
+                      />
+                    </div>
+                    
+                    {/* Main Body Row - Hands, Chest, Wrist */}
+                    <div className="flex justify-end">
+                      <EquipmentSlot 
+                        slotId="wrist" 
+                        item={editedInventory.find(i => (i as any).equippedSlot === 'wrist')} 
+                        onUnequip={(itemId) => handleUnequipItem(itemId)}
+                      />
+                    </div>
+                    <div className="flex justify-center">
+                      <EquipmentSlot 
+                        slotId="chest" 
+                        item={editedInventory.find(i => (i as any).equippedSlot === 'chest' || (i as any).type === 'armor' && (i as any).equipped)} 
+                        onUnequip={(itemId) => handleUnequipItem(itemId)}
+                      />
+                    </div>
+                    <div className="flex justify-start">
+                      <EquipmentSlot 
+                        slotId="hands" 
+                        item={editedInventory.find(i => (i as any).equippedSlot === 'hands')} 
+                        onUnequip={(itemId) => handleUnequipItem(itemId)}
+                      />
+                    </div>
+                    
+                    {/* Waist Row */}
+                    <div className="col-start-2 flex justify-center">
+                      <EquipmentSlot 
+                        slotId="waist" 
+                        item={editedInventory.find(i => (i as any).equippedSlot === 'waist')} 
+                        onUnequip={(itemId) => handleUnequipItem(itemId)}
+                      />
+                    </div>
+                    
+                    {/* Rings Row */}
+                    <div className="col-span-3 flex justify-center gap-3">
+                      <EquipmentSlot 
+                        slotId="ring1" 
+                        item={editedInventory.find(i => (i as any).equippedSlot === 'ring1')} 
+                        onUnequip={(itemId) => handleUnequipItem(itemId)}
+                      />
+                      <EquipmentSlot 
+                        slotId="ring2" 
+                        item={editedInventory.find(i => (i as any).equippedSlot === 'ring2')} 
+                        onUnequip={(itemId) => handleUnequipItem(itemId)}
+                      />
+                    </div>
+                    
+                    {/* Feet Row */}
+                    <div className="col-start-2 flex justify-center">
+                      <EquipmentSlot 
+                        slotId="feet" 
+                        item={editedInventory.find(i => (i as any).equippedSlot === 'feet')} 
+                        onUnequip={(itemId) => handleUnequipItem(itemId)}
+                      />
+                    </div>
+                    
+                    {/* Weapons Row */}
+                    <div className="col-span-3 mt-4 pt-4 border-t border-amber-200">
+                      <div className="text-xs text-amber-600 text-center mb-2 font-medium">Weapons</div>
+                      <div className="flex justify-center gap-3">
+                        <EquipmentSlot 
+                          slotId="mainHand" 
+                          item={editedInventory.find(i => (i as any).equippedSlot === 'mainHand' || ((i as any).type === 'weapon' && (i as any).equipped && !(i as any).equippedSlot))} 
+                          onUnequip={(itemId) => handleUnequipItem(itemId)}
+                        />
+                        <EquipmentSlot 
+                          slotId="offHand" 
+                          item={editedInventory.find(i => (i as any).equippedSlot === 'offHand')} 
+                          onUnequip={(itemId) => handleUnequipItem(itemId)}
+                        />
+                        <EquipmentSlot 
+                          slotId="ranged" 
+                          item={editedInventory.find(i => (i as any).equippedSlot === 'ranged')} 
+                          onUnequip={(itemId) => handleUnequipItem(itemId)}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+
+              {/* Attunement Panel */}
+              <Card className="parchment-light border-2 border-purple-200">
+                <CardHeader className="pb-2">
+                  <CardTitle className="font-display text-purple-800 flex items-center gap-2">
+                    <Link2 className="w-5 h-5" />
+                    Attuned Items ({editedInventory.filter(i => (i as any).attuned).length}/{MAX_ATTUNEMENT_SLOTS})
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="space-y-3">
+                    {/* Attunement Slots */}
+                    {[0, 1, 2].map((slotIndex) => {
+                      const attunedItems = editedInventory.filter(i => (i as any).attuned);
+                      const item = attunedItems[slotIndex];
+                      return (
+                        <div
+                          key={slotIndex}
+                          className={`p-3 rounded-lg border-2 border-dashed ${
+                            item 
+                              ? 'border-purple-400 bg-purple-50' 
+                              : 'border-gray-300 bg-gray-50'
+                          }`}
+                          data-testid={`attunement-slot-${slotIndex}`}
+                        >
+                          {item ? (
+                            <div className="flex items-center justify-between">
+                              <div className="flex items-center gap-2">
+                                <Sparkles className="w-4 h-4 text-purple-500" />
+                                <span className="font-medium text-purple-900">{item.name}</span>
+                                {(item as any).rarity && (
+                                  <Badge className={`text-xs ${getRarityStyle((item as any).rarity).bgColor} ${getRarityStyle((item as any).rarity).textColor}`}>
+                                    {(item as any).rarity}
+                                  </Badge>
+                                )}
+                              </div>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-6 w-6 p-0 text-purple-500 hover:text-purple-700"
+                                onClick={() => handleToggleAttunement(item.id)}
+                                data-testid={`button-unattune-${item.id}`}
+                              >
+                                <X className="w-4 h-4" />
+                              </Button>
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-2 text-gray-400">
+                              <Circle className="w-4 h-4" />
+                              <span className="text-sm">Empty Attunement Slot</span>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                    <p className="text-xs text-purple-600 mt-2">
+                      You can attune to a maximum of {MAX_ATTUNEMENT_SLOTS} magic items at once. 
+                      Some items require attunement by a specific class.
+                    </p>
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+
+            {/* Currency and Items Row */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
               {/* Coins */}
               <Card className="parchment-light border-2 border-amber-200">
@@ -750,13 +1124,24 @@ export default function CharacterSheet() {
                     <Package className="w-5 h-5" />
                     Items ({editedInventory.length})
                   </CardTitle>
-                  <Dialog open={showAddItemDialog} onOpenChange={setShowAddItemDialog}>
-                    <DialogTrigger asChild>
-                      <Button size="sm" className="bg-amber-600 hover:bg-amber-700" data-testid="button-add-item">
-                        <Plus className="w-4 h-4 mr-1" />
-                        Add Item
-                      </Button>
-                    </DialogTrigger>
+                  <div className="flex gap-2">
+                    <Button 
+                      size="sm" 
+                      variant="outline"
+                      className="border-purple-400 text-purple-700 hover:bg-purple-50" 
+                      onClick={() => setShowMagicItemBrowser(true)}
+                      data-testid="button-browse-magic-items"
+                    >
+                      <Sparkles className="w-4 h-4 mr-1" />
+                      Magic Items
+                    </Button>
+                    <Dialog open={showAddItemDialog} onOpenChange={setShowAddItemDialog}>
+                      <DialogTrigger asChild>
+                        <Button size="sm" className="bg-amber-600 hover:bg-amber-700" data-testid="button-add-item">
+                          <Plus className="w-4 h-4 mr-1" />
+                          Add Item
+                        </Button>
+                      </DialogTrigger>
                     <DialogContent>
                       <DialogHeader>
                         <DialogTitle>Add New Item</DialogTitle>
@@ -810,7 +1195,8 @@ export default function CharacterSheet() {
                         </Button>
                       </DialogFooter>
                     </DialogContent>
-                  </Dialog>
+                    </Dialog>
+                  </div>
                 </CardHeader>
                 <CardContent>
                   <ScrollArea className="h-[400px]">
@@ -1222,6 +1608,158 @@ export default function CharacterSheet() {
           </TabsContent>
         </Tabs>
       </div>
+
+      {/* Magic Item Browser Dialog */}
+      <Dialog open={showMagicItemBrowser} onOpenChange={setShowMagicItemBrowser}>
+        <DialogContent className="max-w-4xl max-h-[80vh] overflow-hidden flex flex-col">
+          <DialogHeader>
+            <DialogTitle className="font-display text-amber-800 flex items-center gap-2">
+              <Sparkles className="w-5 h-5 text-purple-500" />
+              Magic Item Compendium
+            </DialogTitle>
+            <DialogDescription>
+              Browse and add magic items from the D&D 5e SRD to your inventory.
+            </DialogDescription>
+          </DialogHeader>
+          
+          {/* Filters */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 py-4">
+            <div>
+              <Label className="text-sm text-amber-700">Search</Label>
+              <Input
+                placeholder="Search magic items..."
+                value={magicItemSearch}
+                onChange={(e) => setMagicItemSearch(e.target.value)}
+                className="border-amber-300"
+                data-testid="input-magic-item-search"
+              />
+            </div>
+            <div>
+              <Label className="text-sm text-amber-700">Rarity</Label>
+              <Select value={magicItemRarity} onValueChange={setMagicItemRarity}>
+                <SelectTrigger data-testid="select-magic-item-rarity">
+                  <SelectValue placeholder="All Rarities" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="">All Rarities</SelectItem>
+                  <SelectItem value="common">Common</SelectItem>
+                  <SelectItem value="uncommon">Uncommon</SelectItem>
+                  <SelectItem value="rare">Rare</SelectItem>
+                  <SelectItem value="very rare">Very Rare</SelectItem>
+                  <SelectItem value="legendary">Legendary</SelectItem>
+                  <SelectItem value="artifact">Artifact</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label className="text-sm text-amber-700">Type</Label>
+              <Select value={magicItemType} onValueChange={setMagicItemType}>
+                <SelectTrigger data-testid="select-magic-item-type">
+                  <SelectValue placeholder="All Types" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="">All Types</SelectItem>
+                  <SelectItem value="armor">Armor</SelectItem>
+                  <SelectItem value="potion">Potion</SelectItem>
+                  <SelectItem value="ring">Ring</SelectItem>
+                  <SelectItem value="rod">Rod</SelectItem>
+                  <SelectItem value="scroll">Scroll</SelectItem>
+                  <SelectItem value="staff">Staff</SelectItem>
+                  <SelectItem value="wand">Wand</SelectItem>
+                  <SelectItem value="weapon">Weapon</SelectItem>
+                  <SelectItem value="wondrous item">Wondrous Item</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          
+          {/* Results */}
+          <ScrollArea className="flex-1 min-h-0 border rounded-lg">
+            <div className="p-4">
+              {magicItemsLoading ? (
+                <div className="flex items-center justify-center py-12">
+                  <div className="animate-spin w-8 h-8 border-4 border-purple-500 border-t-transparent rounded-full" />
+                  <span className="ml-3 text-amber-700">Loading magic items...</span>
+                </div>
+              ) : magicItems.length === 0 ? (
+                <div className="text-center py-12 text-amber-600">
+                  <Sparkles className="w-12 h-12 mx-auto mb-3 opacity-50" />
+                  <p>No magic items found</p>
+                  <p className="text-sm mt-1">Try adjusting your search filters</p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {magicItems.map((item: any) => {
+                    const rarityColors: Record<string, string> = {
+                      common: 'bg-gray-100 border-gray-300 text-gray-700',
+                      uncommon: 'bg-green-50 border-green-300 text-green-700',
+                      rare: 'bg-blue-50 border-blue-300 text-blue-700',
+                      'very rare': 'bg-purple-50 border-purple-300 text-purple-700',
+                      legendary: 'bg-orange-50 border-orange-300 text-orange-700',
+                      artifact: 'bg-red-50 border-red-300 text-red-700',
+                    };
+                    const rarityColor = rarityColors[item.rarity?.toLowerCase()] || 'bg-gray-50 border-gray-200';
+                    const needsAttunement = item.requires_attunement && 
+                      item.requires_attunement.toLowerCase() !== 'no' && 
+                      item.requires_attunement !== '';
+                    
+                    return (
+                      <div
+                        key={item.slug}
+                        className={`p-4 rounded-lg border-2 ${rarityColor} hover:shadow-md transition-shadow`}
+                        data-testid={`magic-item-${item.slug}`}
+                      >
+                        <div className="flex items-start justify-between gap-4">
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <h4 className="font-display font-semibold">{item.name}</h4>
+                              <Badge variant="outline" className="text-xs capitalize">
+                                {item.rarity}
+                              </Badge>
+                              {item.type && (
+                                <Badge variant="secondary" className="text-xs">
+                                  {item.type}
+                                </Badge>
+                              )}
+                              {needsAttunement && (
+                                <Badge className="bg-purple-200 text-purple-800 text-xs">
+                                  <Sparkles className="w-3 h-3 mr-1" />
+                                  Attunement
+                                </Badge>
+                              )}
+                            </div>
+                            <p className="text-sm text-gray-600 mt-2 line-clamp-2">
+                              {item.desc?.substring(0, 200)}{item.desc?.length > 200 ? '...' : ''}
+                            </p>
+                          </div>
+                          <Button
+                            size="sm"
+                            className="bg-purple-600 hover:bg-purple-700 shrink-0"
+                            onClick={() => handleAddMagicItem(item)}
+                            data-testid={`button-add-magic-item-${item.slug}`}
+                          >
+                            <Plus className="w-4 h-4 mr-1" />
+                            Add
+                          </Button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </ScrollArea>
+          
+          <DialogFooter className="pt-4">
+            <div className="text-sm text-amber-600 mr-auto">
+              {magicItems.length} items found
+            </div>
+            <Button variant="outline" onClick={() => setShowMagicItemBrowser(false)}>
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
