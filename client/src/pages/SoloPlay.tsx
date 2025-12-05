@@ -215,6 +215,143 @@ function DiceRollOverlay({ roll, onComplete }: { roll: DiceRoll | null; onComple
   );
 }
 
+function CombatRollOverlay({ 
+  rolls, 
+  weaponInfo,
+  onComplete 
+}: { 
+  rolls: DiceRoll[] | null; 
+  weaponInfo: { name: string; damageDice: string; damageType: string } | null;
+  onComplete: () => void;
+}) {
+  const [visible, setVisible] = useState(false);
+  const [phase, setPhase] = useState<'rolling' | 'attack' | 'damage' | 'done'>('rolling');
+
+  useEffect(() => {
+    if (rolls && rolls.length > 0) {
+      setVisible(true);
+      setPhase('rolling');
+      
+      const timer1 = setTimeout(() => setPhase('attack'), 800);
+      const timer2 = setTimeout(() => {
+        if (rolls.length > 1) {
+          setPhase('damage');
+        } else {
+          setPhase('done');
+        }
+      }, 2000);
+      const timer3 = setTimeout(() => setPhase('done'), 3200);
+      const timer4 = setTimeout(() => {
+        setVisible(false);
+        onComplete();
+      }, 4500);
+      
+      return () => {
+        clearTimeout(timer1);
+        clearTimeout(timer2);
+        clearTimeout(timer3);
+        clearTimeout(timer4);
+      };
+    }
+  }, [rolls, onComplete]);
+
+  if (!visible || !rolls || rolls.length === 0) return null;
+
+  const attackRoll = rolls.find(r => r.type === 'attack');
+  const damageRoll = rolls.find(r => r.type === 'damage');
+  const isHit = attackRoll && !attackRoll.criticalMiss && (attackRoll.criticalHit || damageRoll);
+  const isCrit = attackRoll?.criticalHit;
+  const isMiss = attackRoll?.criticalMiss || (!attackRoll?.criticalHit && !damageRoll);
+
+  return (
+    <div className="fixed top-20 left-4 z-50 animate-in fade-in slide-in-from-left-4 duration-300" data-testid="combat-roll-overlay">
+      <div className="bg-gradient-to-br from-gray-900 to-gray-950 border-2 border-amber-600/50 rounded-lg p-4 shadow-2xl shadow-black/50 min-w-[280px]">
+        {weaponInfo && (
+          <div className="text-center mb-3 pb-2 border-b border-gray-700">
+            <div className="text-amber-400 font-display text-lg">{weaponInfo.name}</div>
+            <div className="text-gray-400 text-xs">{weaponInfo.damageDice} {weaponInfo.damageType}</div>
+          </div>
+        )}
+        
+        <div className="space-y-3">
+          <div className={`flex items-center gap-3 p-2 rounded transition-all duration-300 ${
+            phase === 'rolling' ? 'bg-purple-900/50 animate-pulse' :
+            phase === 'attack' || phase === 'damage' || phase === 'done' ? 
+              (isCrit ? 'bg-yellow-900/30 border border-yellow-500' : 
+               isMiss ? 'bg-red-900/30 border border-red-500' : 
+               'bg-green-900/30 border border-green-600') : 'bg-gray-800/50'
+          }`}>
+            <div className="w-12 h-12 rounded-lg bg-gradient-to-br from-purple-800 to-indigo-900 flex items-center justify-center border-2 border-purple-500">
+              {phase === 'rolling' ? (
+                <span className="text-2xl animate-spin">🎲</span>
+              ) : (
+                <span className={`text-2xl font-bold ${
+                  isCrit ? 'text-yellow-400' : isMiss ? 'text-red-400' : 'text-white'
+                }`}>
+                  {attackRoll?.rolls[0] || '?'}
+                </span>
+              )}
+            </div>
+            <div className="flex-1">
+              <div className="text-gray-400 text-xs uppercase">Attack Roll</div>
+              {phase !== 'rolling' && attackRoll && (
+                <div className="text-white font-medium">
+                  <span className="text-purple-300">[{attackRoll.rolls[0]}]</span>
+                  <span className="text-gray-400">+{attackRoll.modifier}</span>
+                  <span className="text-white">=</span>
+                  <span className={`font-bold ${isCrit ? 'text-yellow-400' : isMiss ? 'text-red-400' : 'text-green-400'}`}>
+                    {attackRoll.total}
+                  </span>
+                </div>
+              )}
+            </div>
+            {phase !== 'rolling' && (
+              <div className={`px-2 py-1 rounded text-xs font-bold ${
+                isCrit ? 'bg-yellow-500 text-yellow-900' : 
+                isMiss ? 'bg-red-600 text-white' : 
+                'bg-green-600 text-white'
+              }`}>
+                {isCrit ? 'CRIT!' : isMiss ? 'MISS' : 'HIT'}
+              </div>
+            )}
+          </div>
+          
+          {damageRoll && (phase === 'damage' || phase === 'done') && (
+            <div className={`flex items-center gap-3 p-2 rounded transition-all duration-300 ${
+              phase === 'damage' ? 'bg-red-900/30 animate-pulse' : 'bg-red-900/20 border border-red-600/50'
+            }`}>
+              <div className="w-12 h-12 rounded-lg bg-gradient-to-br from-red-800 to-orange-900 flex items-center justify-center border-2 border-red-500">
+                <span className="text-2xl font-bold text-red-200">
+                  {damageRoll.total}
+                </span>
+              </div>
+              <div className="flex-1">
+                <div className="text-gray-400 text-xs uppercase">Damage</div>
+                <div className="text-white font-medium">
+                  <span className="text-red-300">[{damageRoll.rolls.join('+')}]</span>
+                  {damageRoll.modifier !== 0 && (
+                    <>
+                      <span className="text-gray-400">{damageRoll.modifier > 0 ? '+' : ''}{damageRoll.modifier}</span>
+                    </>
+                  )}
+                  <span className="text-white">=</span>
+                  <span className="font-bold text-red-400">{damageRoll.total}</span>
+                  {isCrit && <span className="text-yellow-400 ml-1">(x2)</span>}
+                </div>
+              </div>
+              {weaponInfo && (
+                <div className="text-xs text-red-300 capitalize">
+                  {weaponInfo.damageType}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function SoloHexGrid({ 
   map, 
   playerPosition,
@@ -2841,6 +2978,8 @@ function CombatView({
   const [defeat, setDefeat] = useState(false);
   const [localHp, setLocalHp] = useState(currentHp);
   const [attackMode, setAttackMode] = useState<'melee' | 'ranged' | null>(null);
+  const [currentRolls, setCurrentRolls] = useState<DiceRoll[] | null>(null);
+  const [weaponInfo, setWeaponInfo] = useState<{ name: string; damageDice: string; damageType: string } | null>(null);
   
   const monsters = (encounter.monsters || []) as MonsterInstance[];
   const initiativeOrder = (encounter.initiativeOrder || []) as InitiativeEntry[];
@@ -2871,6 +3010,12 @@ function CombatView({
     mutationFn: ({ targetId, isRanged }: { targetId: string; isRanged: boolean }) => 
       combatAttack(sessionId, targetId, isRanged),
     onSuccess: (result) => {
+      if (result.rolls) {
+        setCurrentRolls(result.rolls);
+      }
+      if (result.weaponInfo) {
+        setWeaponInfo(result.weaponInfo);
+      }
       setCombatMessages(prev => [...prev, result.message]);
       queryClient.invalidateQueries({ queryKey: ['solo-session', sessionId] });
       setSelectedMonster(null);
@@ -3071,6 +3216,15 @@ function CombatView({
 
   return (
     <div className="min-h-screen bg-gray-950 relative overflow-hidden">
+      <CombatRollOverlay 
+        rolls={currentRolls} 
+        weaponInfo={weaponInfo}
+        onComplete={() => {
+          setCurrentRolls(null);
+          setWeaponInfo(null);
+        }} 
+      />
+
       <div className="absolute top-4 left-4 z-30">
         <Badge variant="destructive" className="text-lg px-4 py-2">
           <Swords className="w-5 h-5 mr-2" /> COMBAT

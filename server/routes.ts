@@ -1267,30 +1267,152 @@ function initializeCombatState(
   };
 }
 
-// Get attack bonus for player
-function getPlayerAttackBonus(character: Character, isRanged: boolean): number {
-  const abilityMod = isRanged ? getAbilityMod(character.dex) : Math.max(getAbilityMod(character.str), getAbilityMod(character.dex));
-  return abilityMod + getProficiencyBonus(character.level);
+// Get equipped weapon info from character
+interface EquippedWeaponInfo {
+  name: string;
+  damageDice: string;
+  damageType: string;
+  attackBonus: number;
+  damageBonus: number;
+  isFinesse: boolean;
+  isRanged: boolean; // Uses DEX (ammunition weapons only)
+  isThrown: boolean; // Can be thrown (javelins, daggers) - still uses STR unless finesse
+  rangeNormal?: number;
+  rangeLong?: number;
+  properties: string[];
 }
 
-// Get player damage dice based on class
-function getPlayerDamageDice(character: Character): string {
-  const weaponDice: Record<string, string> = {
-    barbarian: '1d12',
-    fighter: '1d10',
-    paladin: '1d10',
-    ranger: '1d8',
-    rogue: '1d6',
-    monk: '1d6',
-    cleric: '1d8',
-    druid: '1d6',
-    bard: '1d8',
-    warlock: '1d10',
-    sorcerer: '1d6',
-    wizard: '1d6'
+function getEquippedWeapon(character: Character): EquippedWeaponInfo {
+  const equipment = character.equipment as Record<string, any> | null;
+  const mainHandItem = equipment?.mainHand;
+  
+  // Default unarmed strike (1 + STR mod damage per PHB)
+  const defaultWeapon: EquippedWeaponInfo = {
+    name: 'Unarmed Strike',
+    damageDice: '1d1', // Will roll 1, then add STR modifier
+    damageType: 'bludgeoning',
+    attackBonus: 0,
+    damageBonus: 0,
+    isFinesse: false,
+    isRanged: false,
+    isThrown: false,
+    properties: []
   };
   
-  return weaponDice[character.class.toLowerCase()] || '1d8';
+  // Class-based fallback weapons when no weapon equipped
+  const classDefaultWeapons: Record<string, { name: string; dice: string; type: string; isFinesse?: boolean }> = {
+    barbarian: { name: 'Greataxe', dice: '1d12', type: 'slashing' },
+    fighter: { name: 'Longsword', dice: '1d8', type: 'slashing' },
+    paladin: { name: 'Longsword', dice: '1d8', type: 'slashing' },
+    ranger: { name: 'Longbow', dice: '1d8', type: 'piercing' },
+    rogue: { name: 'Shortsword', dice: '1d6', type: 'piercing', isFinesse: true },
+    monk: { name: 'Quarterstaff', dice: '1d6', type: 'bludgeoning' },
+    cleric: { name: 'Mace', dice: '1d6', type: 'bludgeoning' },
+    druid: { name: 'Quarterstaff', dice: '1d6', type: 'bludgeoning' },
+    bard: { name: 'Rapier', dice: '1d8', type: 'piercing', isFinesse: true },
+    warlock: { name: 'Eldritch Blast', dice: '1d10', type: 'force' },
+    sorcerer: { name: 'Dagger', dice: '1d4', type: 'piercing', isFinesse: true },
+    wizard: { name: 'Quarterstaff', dice: '1d6', type: 'bludgeoning' }
+  };
+  
+  if (!mainHandItem || !mainHandItem.category || mainHandItem.category !== 'weapon') {
+    // Use class default weapon
+    const classDefault = classDefaultWeapons[character.class.toLowerCase()];
+    if (classDefault) {
+      return {
+        name: classDefault.name,
+        damageDice: classDefault.dice,
+        damageType: classDefault.type,
+        attackBonus: 0,
+        damageBonus: 0,
+        isFinesse: classDefault.isFinesse || false,
+        isRanged: ['Longbow', 'Shortbow', 'Light Crossbow', 'Hand Crossbow', 'Heavy Crossbow', 'Eldritch Blast'].includes(classDefault.name),
+        isThrown: false,
+        properties: classDefault.isFinesse ? ['finesse'] : []
+      };
+    }
+    return defaultWeapon;
+  }
+  
+  // Extract weapon properties
+  const properties = (mainHandItem.properties as string[]) || [];
+  const isFinesse = properties.includes('finesse');
+  const isThrown = properties.includes('thrown');
+  // A weapon uses DEX (is "ranged") ONLY if it has 'ammunition' property (bows, crossbows)
+  // Thrown weapons use STR even when thrown at range, per PHB
+  const hasAmmunition = properties.includes('ammunition');
+  const isRanged = hasAmmunition; // Only ammunition weapons use DEX
+  
+  return {
+    name: mainHandItem.name || 'Unknown Weapon',
+    damageDice: mainHandItem.damageAmount || '1d4',
+    damageType: mainHandItem.damageType || 'bludgeoning',
+    attackBonus: mainHandItem.attackBonus || 0,
+    damageBonus: mainHandItem.damageBonus || 0,
+    isFinesse,
+    isRanged,
+    isThrown,
+    rangeNormal: mainHandItem.rangeNormal,
+    rangeLong: mainHandItem.rangeLong,
+    properties
+  };
+}
+
+// Get attack bonus for player using equipped weapon
+function getPlayerAttackBonus(character: Character): number {
+  const weapon = getEquippedWeapon(character);
+  
+  // D&D 5e PHB Rules for attack ability modifiers:
+  // - Finesse weapons: use higher of STR or DEX
+  // - Ranged weapons (bows, crossbows with ammunition): use DEX
+  // - Thrown weapons (javelins, handaxes): use STR even when thrown
+  // - Melee weapons: use STR
+  let abilityMod: number;
+  if (weapon.isFinesse) {
+    // Finesse weapons can use either STR or DEX
+    abilityMod = Math.max(getAbilityMod(character.str), getAbilityMod(character.dex));
+  } else if (weapon.isRanged) {
+    // Only true ranged weapons (ammunition property) use DEX
+    abilityMod = getAbilityMod(character.dex);
+  } else {
+    // Melee and thrown weapons use STR
+    abilityMod = getAbilityMod(character.str);
+  }
+  
+  const profBonus = getProficiencyBonus(character.level);
+  const weaponBonus = weapon.attackBonus;
+  
+  return abilityMod + profBonus + weaponBonus;
+}
+
+// Get player damage dice based on equipped weapon
+function getPlayerDamageDice(character: Character): string {
+  const weapon = getEquippedWeapon(character);
+  return weapon.damageDice;
+}
+
+// Get damage modifier for player using equipped weapon
+function getPlayerDamageModifier(character: Character): number {
+  const weapon = getEquippedWeapon(character);
+  
+  // D&D 5e PHB Rules for damage ability modifiers:
+  // - Finesse weapons: use higher of STR or DEX
+  // - Ranged weapons (bows, crossbows with ammunition): use DEX
+  // - Thrown weapons (javelins, handaxes): use STR even when thrown
+  // - Melee weapons: use STR
+  let abilityMod: number;
+  if (weapon.isFinesse) {
+    // Finesse weapons can use either STR or DEX
+    abilityMod = Math.max(getAbilityMod(character.str), getAbilityMod(character.dex));
+  } else if (weapon.isRanged) {
+    // Only true ranged weapons (ammunition property) use DEX
+    abilityMod = getAbilityMod(character.dex);
+  } else {
+    // Melee and thrown weapons use STR
+    abilityMod = getAbilityMod(character.str);
+  }
+  
+  return abilityMod + weapon.damageBonus;
 }
 
 // Monster AI decision making - uses AI-powered tactical decisions based on D&D 5e rules
@@ -4250,27 +4372,60 @@ Make it appropriate for the character's level and class. Be creative and atmosph
         return;
       }
 
-      // Check range
+      // Get equipped weapon info first to determine range capabilities
+      const weapon = getEquippedWeapon(character);
+      
+      // Check range based on attack type and weapon capabilities
       const playerPos = encounter.playerPosition as { q: number, r: number };
       const distance = hexDistance(playerPos, target.position);
       const distanceInFeet = distance * HEX_SIZE_FEET;
-
+      
+      // Determine if this attack can be made at range
+      // Ranged weapons (bows) and thrown weapons can attack beyond melee range
+      const canAttackAtRange = weapon.isRanged || weapon.isThrown;
+      
+      // PHB-compliant default ranges:
+      // - Thrown weapons without data: 20/60 (handaxe, javelin, dagger, dart, spear, trident)
+      // - Ranged weapons without data: 80/320 (shortbow), 150/600 (longbow), 30/120 (light crossbow)
+      // Use weapon data if available, otherwise reasonable defaults
+      const thrownDefaultNormal = 20;
+      const thrownDefaultLong = 60;
+      const rangedDefaultNormal = 80;
+      const rangedDefaultLong = 320;
+      
+      let weaponNormalRange = weapon.rangeNormal;
+      let weaponLongRange = weapon.rangeLong;
+      
+      // Apply defaults based on weapon type if no data
+      if (!weaponNormalRange && canAttackAtRange) {
+        weaponNormalRange = weapon.isThrown ? thrownDefaultNormal : rangedDefaultNormal;
+        weaponLongRange = weaponLongRange || (weapon.isThrown ? thrownDefaultLong : rangedDefaultLong);
+      }
+      if (!weaponLongRange && canAttackAtRange) {
+        weaponLongRange = weapon.isThrown ? thrownDefaultLong : rangedDefaultLong;
+      }
+      
+      // Melee attack validation - must be within 5ft if not a ranged/thrown attack
       if (!isRanged && distanceInFeet > 5) {
         res.status(400).json({ error: "Target is not in melee range (5 ft)" });
         return;
       }
-
-      // Check max range for ranged attacks (default 60 ft short range, 120 ft max)
-      const maxRangedRange = 120; // Standard longbow/shortbow max range
-      if (isRanged && distanceInFeet > maxRangedRange) {
-        res.status(400).json({ error: `Target is out of range (${Math.round(distanceInFeet)} ft, max ${maxRangedRange} ft)` });
-        return;
+      
+      // Ranged attack validation - check weapon range
+      if (isRanged) {
+        // Can only make ranged attack if weapon supports it
+        if (!canAttackAtRange) {
+          res.status(400).json({ error: `${weapon.name} cannot be used for ranged attacks` });
+          return;
+        }
+        if (distanceInFeet > (weaponLongRange || 60)) {
+          res.status(400).json({ error: `Target is out of ${weapon.name} range (${Math.round(distanceInFeet)} ft, max ${weaponLongRange || 60} ft)` });
+          return;
+        }
       }
 
-      // Disadvantage for ranged in melee range (handled in attack roll)
-
       // Roll attack
-      const attackBonus = getPlayerAttackBonus(character, isRanged);
+      const attackBonus = getPlayerAttackBonus(character);
       const attackRoll = rollDice(1, 20);
       const attackTotal = attackRoll + attackBonus;
 
@@ -4292,16 +4447,17 @@ Make it appropriate for the character's level and class. Be creative and atmosph
       let resultMessage = "";
 
       if (isHit) {
-        // Roll damage
-        const damageDice = getPlayerDamageDice(character);
-        const strMod = getAbilityMod(isRanged ? character.dex : character.str);
+        // Roll damage using equipped weapon
+        const damageDice = weapon.damageDice;
+        const damageMod = getPlayerDamageModifier(character);
         const damageResult = rollDamage(damageDice);
-        damageDealt = (isCrit ? damageResult.total * 2 : damageResult.total) + strMod;
+        const baseDamage = isCrit ? damageResult.total * 2 : damageResult.total;
+        damageDealt = Math.max(1, baseDamage + damageMod); // Minimum 1 damage on hit
 
         rolls.push({
           dice: isCrit ? `2x${damageDice}` : damageDice,
-          rolls: damageResult.rolls,
-          modifier: strMod,
+          rolls: isCrit ? [...damageResult.rolls, ...damageResult.rolls] : damageResult.rolls,
+          modifier: damageMod,
           total: damageDealt,
           type: "damage",
           criticalHit: isCrit
@@ -4310,17 +4466,22 @@ Make it appropriate for the character's level and class. Be creative and atmosph
         // Apply damage to monster
         target.currentHp = Math.max(0, target.currentHp - damageDealt);
 
-        resultMessage = isCrit
-          ? `Critical Hit! You deal ${damageDealt} damage to ${target.name}!`
-          : `Hit! You deal ${damageDealt} damage to ${target.name}. (${attackTotal} vs AC ${target.ac})`;
+        // Detailed attack message with weapon info
+        const critText = isCrit ? "CRITICAL HIT! " : "";
+        const attackBreakdown = `[${attackRoll}]+${attackBonus}=${attackTotal} vs AC ${target.ac}`;
+        const damageBreakdown = isCrit 
+          ? `[${damageResult.rolls.join('+')}]x2+${damageMod}=${damageDealt} ${weapon.damageType}`
+          : `[${damageResult.rolls.join('+')}]+${damageMod}=${damageDealt} ${weapon.damageType}`;
+        
+        resultMessage = `${critText}${character.name} attacks ${target.name} with ${weapon.name}! ${attackBreakdown} - HIT! ${damageBreakdown} damage.`;
 
         if (target.currentHp <= 0) {
           resultMessage += ` ${target.name} is defeated!`;
         }
       } else {
-        resultMessage = isCritMiss
-          ? "Critical Miss! Your attack goes wildly astray!"
-          : `Miss! Your attack fails to hit ${target.name}. (${attackTotal} vs AC ${target.ac})`;
+        const missText = isCritMiss ? "CRITICAL MISS! " : "";
+        const attackBreakdown = `[${attackRoll}]+${attackBonus}=${attackTotal} vs AC ${target.ac}`;
+        resultMessage = `${missText}${character.name} attacks ${target.name} with ${weapon.name}. ${attackBreakdown} - MISS!`;
       }
 
       // Mark action as used
@@ -4463,7 +4624,14 @@ Make it appropriate for the character's level and class. Be creative and atmosph
         targetHp: target.currentHp,
         message: resultMessage,
         actionUsed: true,
-        victory: victoryData
+        victory: victoryData,
+        weaponInfo: {
+          name: weapon.name,
+          damageDice: weapon.damageDice,
+          damageType: weapon.damageType,
+          attackBonus,
+          isRanged: isRanged || weapon.isRanged
+        }
       });
     } catch (error) {
       console.error("Combat attack error:", error);
