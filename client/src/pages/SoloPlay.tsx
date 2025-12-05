@@ -12,6 +12,7 @@ import { queryClient } from "@/lib/queryClient";
 import type { Character, SoloSession, SoloMap, HexCell, DiceRoll, MonsterInstance, InitiativeEntry, CombatState, CombatantTurnState, ClassResources, TerrainFeature, CoverType, ActiveCondition, ConcentrationState } from "@shared/schema";
 import { TERRAIN_FEATURE_REGISTRY } from "@shared/schema";
 import { calculateMaxHP } from "@shared/combatStats";
+import { getSpellEffect } from "@shared/spellcasting";
 import { 
   ArrowLeft, 
   Heart, 
@@ -2020,6 +2021,214 @@ function RestModal({
 
 const HEX_SIZE_COMBAT = 45;
 
+// Spell targeting interface
+interface SpellTargetingState {
+  spellName: string;
+  range: number; // in feet
+  areaOfEffect?: { type: 'sphere' | 'cone' | 'line' | 'cube' | 'cylinder'; size: number };
+  targetType: 'creature' | 'self' | 'area' | 'object';
+  isSelfOnly?: boolean;
+}
+
+// Hex coordinate math helpers using axial coordinates (q, r) with s = -q - r
+function hexDistance(a: { q: number; r: number }, b: { q: number; r: number }): number {
+  return Math.max(Math.abs(a.q - b.q), Math.abs(a.r - b.r), Math.abs((a.q + a.r) - (b.q + b.r)));
+}
+
+// 6 hex directions in axial coordinates
+const HEX_DIRECTIONS = [
+  { q: 1, r: 0 },   // East
+  { q: 1, r: -1 },  // Northeast
+  { q: 0, r: -1 },  // Northwest
+  { q: -1, r: 0 },  // West
+  { q: -1, r: 1 },  // Southwest
+  { q: 0, r: 1 },   // Southeast
+];
+
+// Get the closest hex direction index based on target position
+function getHexDirection(origin: { q: number; r: number }, target: { q: number; r: number }): number {
+  const dq = target.q - origin.q;
+  const dr = target.r - origin.r;
+  
+  // Convert to angle and find closest hex direction
+  const angle = Math.atan2(dr - dq * 0.5, dq * Math.sqrt(3) / 2);
+  const normalized = ((angle + Math.PI * 2) % (Math.PI * 2));
+  const dirIndex = Math.round(normalized / (Math.PI / 3)) % 6;
+  return dirIndex;
+}
+
+// Helper to get hexes within a sphere/circle radius from center
+function getHexesInSphere(center: { q: number; r: number }, radiusFeet: number): { q: number; r: number }[] {
+  const radiusHexes = Math.floor(radiusFeet / 5);
+  const hexes: { q: number; r: number }[] = [];
+  
+  for (let dq = -radiusHexes; dq <= radiusHexes; dq++) {
+    for (let dr = -radiusHexes; dr <= radiusHexes; dr++) {
+      const ds = -dq - dr;
+      if (Math.max(Math.abs(dq), Math.abs(dr), Math.abs(ds)) <= radiusHexes) {
+        hexes.push({ q: center.q + dq, r: center.r + dr });
+      }
+    }
+  }
+  return hexes;
+}
+
+// Helper to get hexes in a cone emanating from origin toward target
+// D&D 5e cone: originates from caster, spreads in a direction
+function getHexesInCone(
+  origin: { q: number; r: number },
+  target: { q: number; r: number },
+  sizeFeet: number
+): { q: number; r: number }[] {
+  const hexes: { q: number; r: number }[] = [];
+  const sizeHexes = Math.floor(sizeFeet / 5);
+  
+  if (sizeHexes === 0) return hexes;
+  
+  // Get primary direction
+  const primaryDir = getHexDirection(origin, target);
+  
+  // Cone spreads: at distance d, it's d hexes wide (roughly 60° arc)
+  // Use a fan pattern expanding from origin
+  for (let dist = 1; dist <= sizeHexes; dist++) {
+    // Width at this distance: roughly dist hexes on each side of center line
+    const width = Math.floor((dist + 1) / 2);
+    
+    // Walk along the primary direction
+    const dir = HEX_DIRECTIONS[primaryDir];
+    const centerQ = origin.q + dir.q * dist;
+    const centerR = origin.r + dir.r * dist;
+    
+    // Add center hex
+    hexes.push({ q: centerQ, r: centerR });
+    
+    // Add hexes to the left and right of center line
+    const leftDir = HEX_DIRECTIONS[(primaryDir + 1) % 6];
+    const rightDir = HEX_DIRECTIONS[(primaryDir + 5) % 6];
+    
+    for (let w = 1; w <= width; w++) {
+      // Check if perpendicular hexes are within cone distance
+      const leftQ = centerQ + leftDir.q * w;
+      const leftR = centerR + leftDir.r * w;
+      if (hexDistance(origin, { q: leftQ, r: leftR }) <= sizeHexes) {
+        hexes.push({ q: leftQ, r: leftR });
+      }
+      
+      const rightQ = centerQ + rightDir.q * w;
+      const rightR = centerR + rightDir.r * w;
+      if (hexDistance(origin, { q: rightQ, r: rightR }) <= sizeHexes) {
+        hexes.push({ q: rightQ, r: rightR });
+      }
+    }
+  }
+  
+  return hexes;
+}
+
+// Helper to draw a hex line using lerp
+function hexLerp(a: { q: number; r: number }, b: { q: number; r: number }, t: number): { q: number; r: number } {
+  return {
+    q: a.q + (b.q - a.q) * t,
+    r: a.r + (b.r - a.r) * t
+  };
+}
+
+function hexRound(q: number, r: number): { q: number; r: number } {
+  let s = -q - r;
+  let rq = Math.round(q);
+  let rr = Math.round(r);
+  let rs = Math.round(s);
+  
+  const qDiff = Math.abs(rq - q);
+  const rDiff = Math.abs(rr - r);
+  const sDiff = Math.abs(rs - s);
+  
+  if (qDiff > rDiff && qDiff > sDiff) {
+    rq = -rr - rs;
+  } else if (rDiff > sDiff) {
+    rr = -rq - rs;
+  }
+  
+  return { q: rq, r: rr };
+}
+
+// Helper to get hexes in a line from origin toward target
+// D&D 5e line: originates from caster in a direction
+function getHexesInLine(
+  origin: { q: number; r: number },
+  target: { q: number; r: number },
+  lengthFeet: number,
+  widthFeet: number = 5
+): { q: number; r: number }[] {
+  const hexes: { q: number; r: number }[] = [];
+  const lengthHexes = Math.floor(lengthFeet / 5);
+  const widthHexes = Math.max(0, Math.floor(widthFeet / 5) - 1);
+  
+  const dist = hexDistance(origin, target);
+  if (dist === 0) {
+    // If target is on origin, use a default direction
+    for (let i = 1; i <= lengthHexes; i++) {
+      hexes.push({ q: origin.q + i, r: origin.r });
+    }
+    return hexes;
+  }
+  
+  // Create an extended target point for the line
+  const extendedTarget = {
+    q: origin.q + (target.q - origin.q) * (lengthHexes / dist),
+    r: origin.r + (target.r - origin.r) * (lengthHexes / dist)
+  };
+  
+  // Sample points along the line
+  const n = lengthHexes + 1;
+  const seen = new Set<string>();
+  
+  for (let i = 1; i <= n; i++) {
+    const t = i / n;
+    const lerped = hexLerp(origin, extendedTarget, t);
+    const hex = hexRound(lerped.q, lerped.r);
+    const key = `${hex.q},${hex.r}`;
+    
+    if (!seen.has(key) && hexDistance(origin, hex) <= lengthHexes && hexDistance(origin, hex) > 0) {
+      seen.add(key);
+      hexes.push(hex);
+      
+      // Add width (perpendicular hexes)
+      if (widthHexes > 0) {
+        // Get perpendicular directions
+        const primaryDir = getHexDirection(origin, target);
+        const leftDir = HEX_DIRECTIONS[(primaryDir + 1) % 6];
+        const rightDir = HEX_DIRECTIONS[(primaryDir + 5) % 6];
+        
+        for (let w = 1; w <= widthHexes; w++) {
+          const leftHex = { q: hex.q + leftDir.q * w, r: hex.r + leftDir.r * w };
+          const rightHex = { q: hex.q + rightDir.q * w, r: hex.r + rightDir.r * w };
+          const leftKey = `${leftHex.q},${leftHex.r}`;
+          const rightKey = `${rightHex.q},${rightHex.r}`;
+          
+          if (!seen.has(leftKey)) {
+            seen.add(leftKey);
+            hexes.push(leftHex);
+          }
+          if (!seen.has(rightKey)) {
+            seen.add(rightKey);
+            hexes.push(rightHex);
+          }
+        }
+      }
+    }
+  }
+  
+  return hexes;
+}
+
+// Helper to get hexes in a cube (square area in hex grid)
+function getHexesInCube(center: { q: number; r: number }, sizeFeet: number): { q: number; r: number }[] {
+  // Cube in D&D is measured from edge, so a 15ft cube has radius ~1.5 hexes
+  const radiusHexes = Math.ceil(sizeFeet / 10);
+  return getHexesInSphere(center, radiusHexes * 5);
+}
+
 const TERRAIN_TEXTURES: Record<string, { base: string; pattern?: string; border?: string }> = {
   floor: { base: '#4a4a3a', pattern: '#3d3d2d', border: '#5a5a4a' },
   wall: { base: '#2a2a2a', pattern: '#1a1a1a', border: '#3a3a3a' },
@@ -2054,7 +2263,9 @@ function CombatHexGrid({
   movementRange,
   playerPortrait,
   attackRange,
-  rangedAttackRange
+  rangedAttackRange,
+  spellTargeting,
+  onCancelSpellTargeting
 }: { 
   map: SoloMap;
   playerPosition: { q: number; r: number };
@@ -2067,6 +2278,8 @@ function CombatHexGrid({
   playerPortrait?: string;
   attackRange?: number;  // Melee attack range in feet (5 for most)
   rangedAttackRange?: number; // Ranged attack range in feet (60-120)
+  spellTargeting?: SpellTargetingState | null;
+  onCancelSpellTargeting?: () => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -2297,8 +2510,8 @@ function CombatHexGrid({
         ctx.stroke();
       }
       
-      // Movement range highlighting (green)
-      if (inRange && distToPlayer > 0) {
+      // Movement range highlighting (green) - only when not spell targeting
+      if (!spellTargeting && inRange && distToPlayer > 0) {
         ctx.beginPath();
         for (let i = 0; i < 6; i++) {
           const angle = 2 * Math.PI / 6 * (i + 0.5);
@@ -2313,6 +2526,80 @@ function CombatHexGrid({
         ctx.strokeStyle = 'rgba(100, 255, 100, 0.4)';
         ctx.lineWidth = 2;
         ctx.stroke();
+      }
+      
+      // Spell targeting - range indicator (purple ring)
+      if (spellTargeting && !spellTargeting.isSelfOnly) {
+        const spellRangeHexes = Math.floor(spellTargeting.range / 5);
+        const inSpellRange = distToPlayer <= spellRangeHexes && distToPlayer > 0;
+        
+        if (inSpellRange) {
+          ctx.beginPath();
+          for (let i = 0; i < 6; i++) {
+            const angle = 2 * Math.PI / 6 * (i + 0.5);
+            const px = x + HEX_SIZE_COMBAT * Math.cos(angle);
+            const py = y + HEX_SIZE_COMBAT * Math.sin(angle);
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          ctx.fillStyle = 'rgba(150, 100, 255, 0.2)';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(150, 100, 255, 0.5)';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
+      }
+      
+      // Spell targeting - area of effect visualization
+      if (spellTargeting && spellTargeting.areaOfEffect && hoverHex) {
+        let aoeHexes: { q: number; r: number }[] = [];
+        const aoeType = spellTargeting.areaOfEffect.type;
+        const aoeSize = spellTargeting.areaOfEffect.size;
+        
+        // Self-centered AoE (like Thunderwave, Burning Hands)
+        if (spellTargeting.targetType === 'area' && spellTargeting.range === 0) {
+          if (aoeType === 'cone') {
+            aoeHexes = getHexesInCone(playerPosition, hoverHex, aoeSize);
+          } else if (aoeType === 'sphere' || aoeType === 'cylinder') {
+            aoeHexes = getHexesInSphere(playerPosition, aoeSize);
+          } else if (aoeType === 'line') {
+            aoeHexes = getHexesInLine(playerPosition, hoverHex, aoeSize, 5);
+          } else if (aoeType === 'cube') {
+            aoeHexes = getHexesInCube(playerPosition, aoeSize);
+          }
+        } else {
+          // Targeted AoE (like Fireball - place center on target)
+          if (aoeType === 'sphere' || aoeType === 'cylinder') {
+            aoeHexes = getHexesInSphere(hoverHex, aoeSize);
+          } else if (aoeType === 'cube') {
+            aoeHexes = getHexesInCube(hoverHex, aoeSize);
+          } else if (aoeType === 'cone') {
+            aoeHexes = getHexesInCone(playerPosition, hoverHex, aoeSize);
+          } else if (aoeType === 'line') {
+            aoeHexes = getHexesInLine(playerPosition, hoverHex, aoeSize, 5);
+          }
+        }
+        
+        // Check if this cell is in the AoE
+        const isInAoe = aoeHexes.some(h => h.q === cell.q && h.r === cell.r);
+        if (isInAoe) {
+          ctx.beginPath();
+          for (let i = 0; i < 6; i++) {
+            const angle = 2 * Math.PI / 6 * (i + 0.5);
+            const px = x + HEX_SIZE_COMBAT * Math.cos(angle);
+            const py = y + HEX_SIZE_COMBAT * Math.sin(angle);
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          // Orange/red for damage AoE
+          ctx.fillStyle = 'rgba(255, 120, 50, 0.4)';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(255, 100, 30, 0.8)';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
       }
 
       if (hoverHex && hoverHex.q === cell.q && hoverHex.r === cell.r) {
@@ -2455,7 +2742,7 @@ function CombatHexGrid({
       ctx.fillText('⚔', playerPos.x, playerPos.y);
     }
 
-  }, [map, playerPosition, monsters, hoverHex, selectedHex, selectedMonster, movementRange, pan, canvasSize, playerImage, attackRange, rangedAttackRange]);
+  }, [map, playerPosition, monsters, hoverHex, selectedHex, selectedMonster, movementRange, pan, canvasSize, playerImage, attackRange, rangedAttackRange, spellTargeting]);
 
   const handleMouseDown = (e: React.MouseEvent) => {
     if (e.button === 0 || e.button === 1) {
@@ -2516,7 +2803,7 @@ function CombatHexGrid({
     >
       <canvas
         ref={canvasRef}
-        className={`${isPanning ? 'cursor-grabbing' : 'cursor-crosshair'}`}
+        className={`${isPanning ? 'cursor-grabbing' : spellTargeting ? 'cursor-crosshair' : 'cursor-pointer'}`}
         style={{ background: '#0a0a0f' }}
         onMouseDown={handleMouseDown}
         onMouseUp={handleMouseUp}
@@ -2524,8 +2811,29 @@ function CombatHexGrid({
         onMouseLeave={handleMouseLeave}
         data-testid="combat-hex-grid"
       />
+      {spellTargeting && (
+        <div className="absolute top-2 left-1/2 -translate-x-1/2 bg-purple-900/90 border border-purple-500 px-4 py-2 rounded-lg flex items-center gap-3 shadow-lg">
+          <Wand2 className="w-5 h-5 text-purple-300" />
+          <div className="text-purple-200">
+            <span className="font-bold">{spellTargeting.spellName}</span>
+            <span className="text-purple-400 ml-2">
+              Range: {spellTargeting.range === 0 ? 'Self' : `${spellTargeting.range} ft`}
+              {spellTargeting.areaOfEffect && ` | ${spellTargeting.areaOfEffect.size}ft ${spellTargeting.areaOfEffect.type}`}
+            </span>
+          </div>
+          {onCancelSpellTargeting && (
+            <button 
+              onClick={onCancelSpellTargeting}
+              className="ml-2 text-red-400 hover:text-red-300 text-sm"
+              data-testid="cancel-spell-targeting"
+            >
+              [Cancel]
+            </button>
+          )}
+        </div>
+      )}
       <div className="absolute bottom-2 left-2 bg-black/70 px-2 py-1 rounded text-xs text-gray-400">
-        Drag to pan | Click to select
+        {spellTargeting ? 'Click to target spell | Right-click to cancel' : 'Drag to pan | Click to select'}
       </div>
     </div>
   );
@@ -4884,6 +5192,7 @@ function CombatView({
   const [attackMode, setAttackMode] = useState<'melee' | 'ranged' | null>(null);
   const [currentRolls, setCurrentRolls] = useState<DiceRoll[] | null>(null);
   const [weaponInfo, setWeaponInfo] = useState<{ name: string; damageDice: string; damageType: string } | null>(null);
+  const [spellTargeting, setSpellTargeting] = useState<SpellTargetingState | null>(null);
   
   const monsters = (encounter.monsters || []) as MonsterInstance[];
   const initiativeOrder = (encounter.initiativeOrder || []) as InitiativeEntry[];
@@ -5044,6 +5353,7 @@ function CombatView({
       }),
     onSuccess: (result) => {
       setCombatMessages(prev => [...prev, result.result || `Spell cast!`]);
+      setSpellTargeting(null); // Clear spell targeting mode
       queryClient.invalidateQueries({ queryKey: ['solo-session', sessionId] });
       toast({
         title: "Spell Cast",
@@ -5051,6 +5361,7 @@ function CombatView({
       });
     },
     onError: (error: Error) => {
+      setSpellTargeting(null); // Clear spell targeting on error too
       toast({
         title: "Spell Failed",
         description: error.message || "Could not cast that spell.",
@@ -5109,6 +5420,31 @@ function CombatView({
   });
 
   const handleHexClick = (q: number, r: number) => {
+    // If in spell targeting mode, cast the spell at this hex (for AoE spells)
+    if (spellTargeting) {
+      // Check if click is in range
+      const distToPlayer = Math.max(
+        Math.abs(q - playerPosition.q),
+        Math.abs(r - playerPosition.r),
+        Math.abs((q + r) - (playerPosition.q + playerPosition.r))
+      );
+      const distInFeet = distToPlayer * 5;
+      
+      if (distInFeet <= spellTargeting.range || spellTargeting.range === 0) {
+        // Convert spell name back to slug format
+        const spellSlug = spellTargeting.spellName.toLowerCase().replace(/\s+/g, '-');
+        spellMutation.mutate({ name: spellSlug, targetId: undefined });
+        setSpellTargeting(null);
+      } else {
+        toast({
+          title: "Out of Range",
+          description: `${spellTargeting.spellName} has a range of ${spellTargeting.range} feet.`,
+          variant: "destructive"
+        });
+      }
+      return;
+    }
+    
     if (selectedHex && selectedHex.q === q && selectedHex.r === r) {
       moveMutation.mutate({ q, r });
       setSelectedHex(null);
@@ -5119,6 +5455,31 @@ function CombatView({
   };
 
   const handleMonsterClick = (monster: MonsterInstance) => {
+    // If in spell targeting mode, cast the spell at this monster
+    if (spellTargeting) {
+      // Check if monster is in range
+      const distToPlayer = Math.max(
+        Math.abs(monster.position.q - playerPosition.q),
+        Math.abs(monster.position.r - playerPosition.r),
+        Math.abs((monster.position.q + monster.position.r) - (playerPosition.q + playerPosition.r))
+      );
+      const distInFeet = distToPlayer * 5;
+      
+      if (distInFeet <= spellTargeting.range) {
+        // Convert spell name back to slug format
+        const spellSlug = spellTargeting.spellName.toLowerCase().replace(/\s+/g, '-');
+        spellMutation.mutate({ name: spellSlug, targetId: monster.id });
+        setSpellTargeting(null);
+      } else {
+        toast({
+          title: "Out of Range",
+          description: `${spellTargeting.spellName} has a range of ${spellTargeting.range} feet.`,
+          variant: "destructive"
+        });
+      }
+      return;
+    }
+    
     setSelectedMonster(monster);
     setSelectedHex(null);
   };
@@ -5129,7 +5490,59 @@ function CombatView({
   };
 
   const handleCastSpell = (spellName: string) => {
-    spellMutation.mutate({ name: spellName, targetId: selectedMonster?.id });
+    // Get spell effect to determine if we need targeting
+    const spellEffect = getSpellEffect(spellName);
+    
+    if (spellEffect) {
+      // Parse range from spell effect
+      let rangeFeet = 60; // Default
+      if (spellEffect.range) {
+        const rangeStr = spellEffect.range.toLowerCase();
+        if (rangeStr === 'self' || rangeStr.includes('self')) {
+          rangeFeet = 0;
+        } else if (rangeStr === 'touch') {
+          rangeFeet = 5;
+        } else {
+          const match = rangeStr.match(/(\d+)/);
+          if (match) rangeFeet = parseInt(match[1]);
+        }
+      }
+      
+      // Check if spell is self-only (no targeting needed)
+      const isSelfOnly = spellEffect.selfOnly || spellEffect.targetType === 'self' || rangeFeet === 0;
+      
+      // Check if spell has AoE (needs targeting for placement)
+      const hasAoE = spellEffect.areaOfEffect && rangeFeet > 0;
+      
+      // Check if spell needs a target
+      const needsTarget = spellEffect.targetType === 'creature' || hasAoE;
+      
+      if (isSelfOnly && !hasAoE) {
+        // Self spells cast immediately
+        spellMutation.mutate({ name: spellName, targetId: selectedMonster?.id });
+      } else if (needsTarget && !selectedMonster) {
+        // Enter spell targeting mode
+        const spellDisplayName = spellName.split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+        setSpellTargeting({
+          spellName: spellDisplayName,
+          range: rangeFeet,
+          areaOfEffect: spellEffect.areaOfEffect as SpellTargetingState['areaOfEffect'],
+          targetType: spellEffect.targetType || 'creature',
+          isSelfOnly: isSelfOnly
+        });
+        toast({
+          title: "Select Target",
+          description: `Click on a target or hex to cast ${spellDisplayName}.`
+        });
+      } else {
+        // Cast with selected monster
+        spellMutation.mutate({ name: spellName, targetId: selectedMonster?.id });
+        setSpellTargeting(null);
+      }
+    } else {
+      // Unknown spell, try to cast with default behavior
+      spellMutation.mutate({ name: spellName, targetId: selectedMonster?.id });
+    }
   };
 
   const handleUseAbility = (ability: CombatAction | string) => {
@@ -5241,6 +5654,8 @@ function CombatView({
             playerPortrait={character.portrait || undefined}
             attackRange={attackMode === 'melee' ? 5 : (selectedMonster ? 5 : undefined)}
             rangedAttackRange={attackMode === 'ranged' ? 120 : undefined}
+            spellTargeting={spellTargeting}
+            onCancelSpellTargeting={() => setSpellTargeting(null)}
           />
         </div>
 

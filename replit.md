@@ -41,6 +41,7 @@ Preferred communication style: Simple, everyday language.
 - **Equipment & Inventory**: Dedicated slots for armor, shield, weapons, and attuned magic items (3-item limit enforced). Includes armor proficiency warnings, unarmored defense rules, and heavy armor strength requirements.
 - **Solo Play**: WoW-style action bar, canvas-based hex grid with fog of war, DiceRollOverlay, CharacterPanel, and CombatLog.
 - **Combat System**: Dedicated turn-based combat screen with initiative tracker, movement range highlighting, monster info panel, and combat-specific action bar.
+- **Spell Targeting System**: Visual spell range and area of effect indicators on hex grid. Shows purple range ring for valid target hexes, orange/red AoE overlay for cone/sphere/line/cube spells. Supports self-centered AoE (Thunderwave, Burning Hands) and targeted AoE (Fireball, Spirit Guardians).
 
 ### Technical Implementations & Feature Specifications
 
