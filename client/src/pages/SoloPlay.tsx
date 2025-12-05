@@ -1647,7 +1647,7 @@ function CombatActionBar({
   character: Character;
   onAttack: (isRanged: boolean) => void;
   onCastSpell: (spellName: string) => void;
-  onUseAbility: (abilityName: string) => void;
+  onUseAbility: (ability: CombatAction | string) => void;
   onDash: () => void;
   onDodge: () => void;
   onDisengage: () => void;
@@ -1958,7 +1958,7 @@ function CombatActionBar({
           canBonusAction={canBonusAction ?? false}
           canReaction={canReaction ?? false}
           onUse={(ability) => {
-            onUseAbility(ability.name);
+            onUseAbility(ability);
             setShowAbilities(false);
           }}
           onClose={() => setShowAbilities(false)}
@@ -1975,7 +1975,7 @@ function CombatActionBar({
           actions={actionCatalog.standardActions}
           canAct={canAct ?? false}
           onUse={(action) => {
-            onUseAbility(action.name);
+            onUseAbility(action);
             setShowActions(false);
           }}
           onClose={() => setShowActions(false)}
@@ -3454,8 +3454,12 @@ function CombatView({
     spellMutation.mutate({ name: spellName, targetId: selectedMonster?.id });
   };
 
-  const handleUseAbility = (abilityName: string) => {
-    abilityMutation.mutate({ name: abilityName, type: 'class_feature' });
+  const handleUseAbility = (ability: CombatAction | string) => {
+    if (typeof ability === 'string') {
+      abilityMutation.mutate({ name: ability, type: 'class_feature' });
+    } else {
+      abilityMutation.mutate({ name: ability.id, type: ability.category || 'class_feature' });
+    }
   };
 
   const handleDash = () => {

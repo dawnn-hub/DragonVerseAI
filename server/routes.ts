@@ -2956,8 +2956,11 @@ Make it appropriate for the character's level and class. Be creative and atmosph
       const chaMod = Math.floor((character.cha - 10) / 2);
       const profBonus = Math.ceil(character.level / 4) + 1;
 
+      // Normalize ability ID to lowercase and handle spaces/hyphens
+      const normalizedAbilityId = abilityId.toLowerCase().replace(/\s+/g, '-');
+
       // Handle ability based on its type/category
-      switch (abilityId) {
+      switch (normalizedAbilityId) {
         // ========== FIGHTER ABILITIES ==========
         case 'second-wind': {
           // PHB: Regain 1d10 + fighter level HP as bonus action
