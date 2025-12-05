@@ -3243,8 +3243,9 @@ Make it appropriate for the character's level and class. Be creative and atmosph
         combatState = (activeEncounter.combatState as CombatState) || { turnStates: {}, currentTurnId: 'player' };
         monsters = (activeEncounter.monsters as MonsterInstance[]) || [];
         
-        // Check if it's player's turn
-        if (combatState.currentTurnId !== 'player') {
+        // Check if it's player's turn - allow reactions during enemy turns
+        const isReaction = actionType === 'reaction';
+        if (combatState.currentTurnId !== 'player' && !isReaction) {
           res.status(400).json({ error: "Not your turn" });
           return;
         }
@@ -3499,6 +3500,430 @@ Make it appropriate for the character's level and class. Be creative and atmosph
         case 'help': {
           effectApplied = 'helped';
           resultMessage = `${character.name} takes the Help action! An ally has advantage on their next attack or check.`;
+          break;
+        }
+        
+        // ========== SUBCLASS ABILITIES ==========
+        // Berserker (Barbarian)
+        case 'frenzy-attack': {
+          // PHB: While in frenzy rage, make one melee attack as bonus action
+          // Use equipped weapon or default to greataxe (1d12)
+          const equipment = (character.equipment as any) || {};
+          const mainWeapon = equipment.mainHand || { damageDice: '1d12' };
+          const weaponDiceMatch = mainWeapon.damageDice?.match(/(\d+)d(\d+)/);
+          const weaponDiceNum = weaponDiceMatch ? parseInt(weaponDiceMatch[1]) : 1;
+          const weaponDiceSize = weaponDiceMatch ? parseInt(weaponDiceMatch[2]) : 12;
+          
+          // Rage damage: +2 at levels 1-8, +3 at 9-15, +4 at 16+
+          const rageDamageBonus = character.level >= 16 ? 4 : character.level >= 9 ? 3 : 2;
+          
+          const frenzyHitRaw = rollDice(1, 20);
+          const frenzyHit = frenzyHitRaw + strMod + profBonus;
+          const frenzyDmgRaw = rollDice(weaponDiceNum, weaponDiceSize);
+          const frenzyDmg = frenzyDmgRaw + strMod + rageDamageBonus;
+          rolls.push({ dice: "1d20", rolls: [frenzyHitRaw], modifier: strMod + profBonus, total: frenzyHit, type: "attack" });
+          rolls.push({ dice: `${weaponDiceNum}d${weaponDiceSize}`, rolls: [frenzyDmgRaw], modifier: strMod + rageDamageBonus, total: frenzyDmg, type: "damage" });
+          resultMessage = `${character.name} makes a frenzied attack! ${frenzyHit} to hit, ${frenzyDmg} damage (+${rageDamageBonus} rage).`;
+          break;
+        }
+        
+        case 'retaliation': {
+          // PHB: Reaction to attack creature that hit you - can be used on enemy turns
+          // Check if reaction is already used this round
+          if (activeEncounter && playerTurn?.reactionUsed) {
+            resultMessage = `${character.name} has already used their reaction this round!`;
+            break;
+          }
+          
+          const reqEquip = (character.equipment as any) || {};
+          const retWeapon = reqEquip.mainHand || { damageDice: '1d12' };
+          const retDiceMatch = retWeapon.damageDice?.match(/(\d+)d(\d+)/);
+          const retDiceNum = retDiceMatch ? parseInt(retDiceMatch[1]) : 1;
+          const retDiceSize = retDiceMatch ? parseInt(retDiceMatch[2]) : 12;
+          const retRageDmg = character.level >= 16 ? 4 : character.level >= 9 ? 3 : 2;
+          
+          const retaliationHitRaw = rollDice(1, 20);
+          const retaliationHit = retaliationHitRaw + strMod + profBonus;
+          const retaliationDmgRaw = rollDice(retDiceNum, retDiceSize);
+          const retaliationDmg = retaliationDmgRaw + strMod + retRageDmg;
+          rolls.push({ dice: "1d20", rolls: [retaliationHitRaw], modifier: strMod + profBonus, total: retaliationHit, type: "attack" });
+          rolls.push({ dice: `${retDiceNum}d${retDiceSize}`, rolls: [retaliationDmgRaw], modifier: strMod + retRageDmg, total: retaliationDmg, type: "damage" });
+          resultMessage = `${character.name} retaliates with a furious strike! ${retaliationHit} to hit, ${retaliationDmg} damage.`;
+          
+          // Mark reaction as used
+          if (activeEncounter && combatState) {
+            if (!combatState.turnStates) combatState.turnStates = {};
+            if (!combatState.turnStates['player']) {
+              combatState.turnStates['player'] = { actionUsed: false, bonusActionUsed: false, movementRemaining: 30, reactionUsed: false };
+            }
+            combatState.turnStates['player'].reactionUsed = true;
+            await storage.updateSoloEncounter(activeEncounter.id, { combatState });
+          }
+          break;
+        }
+        
+        case 'intimidating-presence': {
+          const intimidateDC = 8 + profBonus + chaMod;
+          // Apply frightened condition to monsters in encounter
+          if (activeEncounter) {
+            const cs = (activeEncounter.combatState as CombatState) || { turnStates: {} };
+            // Initialize monster conditions if needed
+            cs.monsterConditions = cs.monsterConditions || {};
+            
+            // Each monster makes a WIS save
+            const affectedMonsters: string[] = [];
+            const saveResults: string[] = [];
+            for (const monster of monsters) {
+              if (monster.currentHp > 0) {
+                const monsterWisMod = Math.floor(((monster.stats?.wis || 10) - 10) / 2);
+                const wisSaveRoll = rollDice(1, 20);
+                const wisSave = wisSaveRoll + monsterWisMod;
+                
+                saveResults.push(`${monster.name}: ${wisSave} (${wisSaveRoll}+${monsterWisMod})`);
+                
+                if (wisSave < intimidateDC) {
+                  // Monster is frightened - PHB: disadvantage on ability checks and attacks while source is in sight, can't move closer
+                  cs.monsterConditions[monster.id] = cs.monsterConditions[monster.id] || [];
+                  // Remove existing frightened from this source if present
+                  cs.monsterConditions[monster.id] = cs.monsterConditions[monster.id].filter(
+                    (c: any) => !(c.id === 'frightened' && c.source === 'Intimidating Presence')
+                  );
+                  cs.monsterConditions[monster.id].push({
+                    id: 'frightened' as ConditionId,
+                    name: 'Frightened',
+                    source: 'Intimidating Presence',
+                    duration: 10, // 1 minute = 10 rounds
+                    saveDC: intimidateDC, // Save DC for repeat saves
+                    saveAbility: 'WIS',
+                    disadvantageOn: ['attack_rolls', 'ability_checks'], // PHB frightened effects
+                    cantApproachSource: true
+                  });
+                  affectedMonsters.push(monster.name);
+                }
+              }
+            }
+            await storage.updateSoloEncounter(activeEncounter.id, { combatState: cs });
+            
+            if (affectedMonsters.length > 0) {
+              resultMessage = `${character.name} channels intimidating presence! ${affectedMonsters.join(', ')} ${affectedMonsters.length === 1 ? 'is' : 'are'} frightened! (DC ${intimidateDC} WIS save - disadvantage on attacks/checks, can't move closer)`;
+            } else {
+              resultMessage = `${character.name} channels intimidating presence, but all creatures resist! (DC ${intimidateDC} WIS save)`;
+            }
+          } else {
+            resultMessage = `${character.name} channels intimidating presence! Creatures within 30ft must make a DC ${intimidateDC} Wisdom save or be frightened for 1 minute.`;
+          }
+          effectApplied = 'intimidating_presence';
+          break;
+        }
+        
+        // Way of Shadow (Monk)
+        case 'shadow-step': {
+          // PHB: Teleport up to 60ft from dim light/darkness to another dim light/darkness space
+          // Handle teleportation to target position if provided
+          if (targetPosition) {
+            const map = await storage.getSoloMapBySessionId(session.id);
+            if (!map) {
+              resultMessage = `${character.name} cannot find shadows to step through!`;
+              break;
+            }
+            
+            // Calculate distance (60ft = ~12 hexes at 5ft per hex)
+            const currentPos = combatState?.playerPosition || map.playerPosition;
+            if (currentPos) {
+              const hexDistance = Math.max(
+                Math.abs(targetPosition.q - currentPos.q),
+                Math.abs(targetPosition.r - currentPos.r),
+                Math.abs((-targetPosition.q - targetPosition.r) - (-currentPos.q - currentPos.r))
+              );
+              const distanceFeet = hexDistance * 5;
+              
+              if (distanceFeet > 60) {
+                resultMessage = `${character.name} cannot Shadow Step more than 60 feet! (Target is ${distanceFeet}ft away)`;
+                break;
+              }
+            }
+            
+            // Check if destination hex exists and is not blocked
+            const layout = map.layout as any[];
+            const destHex = layout?.find((h: any) => h.q === targetPosition.q && h.r === targetPosition.r);
+            if (!destHex) {
+              resultMessage = `${character.name} cannot step to an invalid location!`;
+              break;
+            }
+            
+            // Check for dim light/darkness (forest, cave, night, or shadow terrain)
+            const isDimLightDest = destHex.terrain === 'forest' || destHex.terrain === 'cave' || 
+                                   destHex.terrain === 'shadow' || destHex.terrain === 'ruins' ||
+                                   destHex.lightLevel === 'dim' || destHex.lightLevel === 'dark';
+            
+            // In combat at night or in dungeons, we assume dim light is available
+            const isNightOrDungeon = map.environment === 'dungeon' || map.environment === 'cave' || 
+                                     map.environment === 'night' || map.biome === 'cave';
+            
+            if (!isDimLightDest && !isNightOrDungeon && !activeEncounter) {
+              // Only warn in exploration, combat is more lenient
+              resultMessage = `${character.name} can only Shadow Step to areas of dim light or darkness! (Destination appears well-lit)`;
+              break;
+            }
+            
+            // Update player position on map (exploration mode)
+            await storage.updateSoloMap(map.id, { playerPosition: targetPosition });
+            
+            // Also update combat position if in encounter
+            if (activeEncounter && combatState) {
+              // Update player's combat position in combatState
+              combatState.playerPosition = targetPosition;
+              await storage.updateSoloEncounter(activeEncounter.id, { combatState });
+            }
+            
+            resultMessage = `${character.name} vanishes into the shadows and reappears at a new location! (Advantage on next melee attack this turn)`;
+          } else {
+            resultMessage = `${character.name} prepares to step through the shadows! Select a destination within 60ft in dim light or darkness. (Advantage on next melee attack)`;
+          }
+          effectApplied = 'shadow_step';
+          // Apply advantage on next attack
+          if (activeEncounter) {
+            const cs = (activeEncounter.combatState as CombatState) || { turnStates: {} };
+            cs.playerConditions = cs.playerConditions || [];
+            cs.playerConditions = cs.playerConditions.filter(c => c.id !== 'shadow_step');
+            cs.playerConditions.push({
+              id: 'shadow_step' as ConditionId,
+              name: 'Shadow Step',
+              source: 'Way of Shadow',
+              duration: 1,
+              advantageOn: ['melee_attacks']
+            });
+            await storage.updateSoloEncounter(activeEncounter.id, { combatState: cs });
+          }
+          break;
+        }
+        
+        case 'cloak-of-shadows': {
+          // PHB: Become invisible while in dim light/darkness
+          resultMessage = `${character.name} wraps themselves in shadows and becomes invisible!`;
+          effectApplied = 'invisible';
+          if (activeEncounter) {
+            const cs = (activeEncounter.combatState as CombatState) || { turnStates: {} };
+            cs.playerConditions = cs.playerConditions || [];
+            cs.playerConditions = cs.playerConditions.filter(c => c.id !== 'invisible');
+            cs.playerConditions.push({
+              id: 'invisible' as ConditionId,
+              name: 'Invisible',
+              source: 'Cloak of Shadows',
+              duration: -1, // Until broken
+              advantageOn: ['attack_rolls'],
+              disadvantageOn: ['enemy_attacks']
+            });
+            await storage.updateSoloEncounter(activeEncounter.id, { combatState: cs });
+          }
+          break;
+        }
+        
+        case 'wholeness-of-body': {
+          // PHB: Heal 3x monk level once per long rest
+          const healAmount = character.level * 3;
+          newHp = Math.min(maxHp, (session.currentHp || 0) + healAmount);
+          healingDone = healAmount;
+          resultMessage = `${character.name} channels ki to heal ${healAmount} HP! (${newHp}/${maxHp})`;
+          await storage.updateSoloSession(session.id, userId, { currentHp: newHp });
+          break;
+        }
+        
+        // Champion (Fighter)
+        case 'remarkable-athlete': {
+          const athleteBonus = Math.ceil(profBonus / 2);
+          resultMessage = `${character.name}'s Remarkable Athlete adds +${athleteBonus} to STR/DEX/CON checks that don't already use proficiency!`;
+          effectApplied = 'remarkable_athlete';
+          break;
+        }
+        
+        // Oath of Devotion (Paladin)
+        case 'sacred-weapon': {
+          // PHB: Add CHA to attack rolls, weapon emits light for 1 minute
+          resultMessage = `${character.name}'s weapon glows with divine radiance! +${chaMod} to attack rolls for 1 minute.`;
+          effectApplied = 'sacred_weapon';
+          if (activeEncounter) {
+            const cs = (activeEncounter.combatState as CombatState) || { turnStates: {} };
+            cs.playerConditions = cs.playerConditions || [];
+            cs.playerConditions = cs.playerConditions.filter(c => c.id !== 'sacred_weapon');
+            cs.playerConditions.push({
+              id: 'sacred_weapon' as ConditionId,
+              name: 'Sacred Weapon',
+              source: 'Channel Divinity',
+              duration: 10,
+              attackBonus: chaMod
+            });
+            await storage.updateSoloEncounter(activeEncounter.id, { combatState: cs });
+          }
+          break;
+        }
+        
+        case 'turn-the-unholy': {
+          const turnDC = 8 + profBonus + chaMod;
+          resultMessage = `${character.name} presents their holy symbol! Fiends and undead within 30ft must make DC ${turnDC} WIS save or be turned for 1 minute.`;
+          effectApplied = 'turn_the_unholy';
+          break;
+        }
+        
+        // Dragonborn Racial (Breath Weapon)
+        case 'breath-weapon': {
+          // PHB: Damage scales with level - 2d6 at 1st, 3d6 at 6th, 4d6 at 11th, 5d6 at 16th
+          const breathDice = character.level >= 16 ? 5 : character.level >= 11 ? 4 : character.level >= 6 ? 3 : 2;
+          const breathRolls: number[] = [];
+          for (let i = 0; i < breathDice; i++) {
+            breathRolls.push(rollDice(1, 6));
+          }
+          const breathDamage = breathRolls.reduce((a, b) => a + b, 0);
+          const breathDC = 8 + conMod + profBonus;
+          rolls.push({ dice: `${breathDice}d6`, rolls: breathRolls, modifier: 0, total: breathDamage, type: "damage" });
+          resultMessage = `${character.name} unleashes their Breath Weapon! ${breathDamage} damage (DC ${breathDC} DEX save for half) in a 15ft cone/30ft line.`;
+          break;
+        }
+        
+        // Life Domain (Cleric)
+        case 'preserve-life': {
+          // PHB: Restore 5x cleric level HP distributed among creatures within 30ft
+          const preserveTotal = character.level * 5;
+          const healedAmount = Math.min(preserveTotal, maxHp - (session.currentHp || 0));
+          newHp = Math.min(maxHp, (session.currentHp || 0) + healedAmount);
+          healingDone = healedAmount;
+          resultMessage = `${character.name} channels Preserve Life! Healed ${healedAmount} HP. (${newHp}/${maxHp})`;
+          await storage.updateSoloSession(session.id, userId, { currentHp: newHp });
+          break;
+        }
+        
+        // War Domain (Cleric)  
+        case 'war-priest': {
+          // PHB: Make a bonus action weapon attack after Attack action
+          const warHit = rollDice(1, 20) + strMod + profBonus;
+          const warDmg = rollDice(1, 8) + strMod;
+          rolls.push({ dice: "1d20", rolls: [warHit - strMod - profBonus], modifier: strMod + profBonus, total: warHit, type: "attack" });
+          rolls.push({ dice: "1d8", rolls: [warDmg - strMod], modifier: strMod, total: warDmg, type: "damage" });
+          resultMessage = `${character.name} strikes with divine fury! ${warHit} to hit, ${warDmg} damage.`;
+          break;
+        }
+        
+        case 'guided-strike': {
+          // PHB: +10 to attack roll after seeing roll
+          resultMessage = `${character.name} invokes Guided Strike! +10 to that attack roll.`;
+          effectApplied = 'guided_strike';
+          break;
+        }
+        
+        // Wild Magic (Sorcerer)
+        case 'tides-of-chaos': {
+          resultMessage = `${character.name} bends fate! Advantage on the next attack roll, ability check, or saving throw.`;
+          effectApplied = 'tides_of_chaos';
+          if (activeEncounter) {
+            const cs = (activeEncounter.combatState as CombatState) || { turnStates: {} };
+            cs.playerConditions = cs.playerConditions || [];
+            cs.playerConditions = cs.playerConditions.filter(c => c.id !== 'tides_of_chaos');
+            cs.playerConditions.push({
+              id: 'tides_of_chaos' as ConditionId,
+              name: 'Tides of Chaos',
+              source: 'Wild Magic',
+              duration: 1,
+              advantageOn: ['attack_rolls', 'ability_checks', 'saving_throws']
+            });
+            await storage.updateSoloEncounter(activeEncounter.id, { combatState: cs });
+          }
+          break;
+        }
+        
+        case 'bend-luck': {
+          const luckRoll = rollDice(1, 4);
+          rolls.push({ dice: "1d4", rolls: [luckRoll], modifier: 0, total: luckRoll, type: "modifier" });
+          resultMessage = `${character.name} bends luck! Roll of ${luckRoll} is added to or subtracted from a creature's roll.`;
+          break;
+        }
+        
+        // Draconic Bloodline (Sorcerer)
+        case 'draconic-resilience': {
+          resultMessage = `${character.name}'s draconic scales provide natural armor (AC = 13 + DEX) and extra HP!`;
+          effectApplied = 'draconic_resilience';
+          break;
+        }
+        
+        case 'elemental-affinity': {
+          resultMessage = `${character.name}'s draconic heritage adds +${chaMod} damage to spells matching their ancestry damage type!`;
+          effectApplied = 'elemental_affinity';
+          break;
+        }
+        
+        // The Fiend (Warlock)
+        case 'dark-ones-blessing': {
+          // PHB: Gain temp HP = CHA mod + warlock level when reducing hostile to 0
+          const tempHp = chaMod + character.level;
+          resultMessage = `${character.name} gains ${tempHp} temporary HP from Dark One's Blessing!`;
+          effectApplied = 'temp_hp';
+          break;
+        }
+        
+        case 'dark-ones-own-luck': {
+          const luckDie = rollDice(1, 10);
+          rolls.push({ dice: "1d10", rolls: [luckDie], modifier: 0, total: luckDie, type: "modifier" });
+          resultMessage = `${character.name} calls upon Dark One's Own Luck! Add ${luckDie} to an ability check or saving throw.`;
+          break;
+        }
+        
+        // Great Old One (Warlock)
+        case 'awakened-mind': {
+          resultMessage = `${character.name} establishes telepathic communication with a creature within 30ft that can understand at least one language.`;
+          effectApplied = 'awakened_mind';
+          break;
+        }
+        
+        // Hunter (Ranger)
+        case 'colossus-slayer': {
+          // PHB: Extra 1d8 damage to creatures below max HP
+          const colossusRoll = rollDice(1, 8);
+          rolls.push({ dice: "1d8", rolls: [colossusRoll], modifier: 0, total: colossusRoll, type: "damage" });
+          resultMessage = `${character.name}'s Colossus Slayer deals an extra ${colossusRoll} damage!`;
+          break;
+        }
+        
+        case 'giant-killer': {
+          // PHB: Reaction attack against Large+ creature that attacks you
+          const giantHit = rollDice(1, 20) + dexMod + profBonus;
+          const giantDmg = rollDice(1, 8) + dexMod;
+          rolls.push({ dice: "1d20", rolls: [giantHit - dexMod - profBonus], modifier: dexMod + profBonus, total: giantHit, type: "attack" });
+          rolls.push({ dice: "1d8", rolls: [giantDmg - dexMod], modifier: dexMod, total: giantDmg, type: "damage" });
+          resultMessage = `${character.name} strikes back at the giant! ${giantHit} to hit, ${giantDmg} damage.`;
+          break;
+        }
+        
+        case 'horde-breaker': {
+          // PHB: Make an extra attack against a different creature within 5ft
+          const hordeHit = rollDice(1, 20) + dexMod + profBonus;
+          const hordeDmg = rollDice(1, 8) + dexMod;
+          rolls.push({ dice: "1d20", rolls: [hordeHit - dexMod - profBonus], modifier: dexMod + profBonus, total: hordeHit, type: "attack" });
+          rolls.push({ dice: "1d8", rolls: [hordeDmg - dexMod], modifier: dexMod, total: hordeDmg, type: "damage" });
+          resultMessage = `${character.name} strikes a second foe! ${hordeHit} to hit, ${hordeDmg} damage.`;
+          break;
+        }
+        
+        // College of Valor (Bard)
+        case 'combat-inspiration': {
+          const bardDie = character.level >= 15 ? 12 : character.level >= 10 ? 10 : character.level >= 5 ? 8 : 6;
+          const inspirationRoll = rollDice(1, bardDie);
+          rolls.push({ dice: `1d${bardDie}`, rolls: [inspirationRoll], modifier: 0, total: inspirationRoll, type: "modifier" });
+          resultMessage = `${character.name} grants Combat Inspiration! Add ${inspirationRoll} to damage or AC.`;
+          break;
+        }
+        
+        // College of Lore (Bard)
+        case 'cutting-words': {
+          const bardDie = character.level >= 15 ? 12 : character.level >= 10 ? 10 : character.level >= 5 ? 8 : 6;
+          const cutRoll = rollDice(1, bardDie);
+          rolls.push({ dice: `1d${bardDie}`, rolls: [cutRoll], modifier: 0, total: cutRoll, type: "modifier" });
+          resultMessage = `${character.name} uses Cutting Words! Subtract ${cutRoll} from the creature's attack, ability check, or damage.`;
+          break;
+        }
+        
+        // Circle of the Moon (Druid)
+        case 'combat-wild-shape': {
+          resultMessage = `${character.name} transforms into a beast using Combat Wild Shape as a bonus action!`;
+          effectApplied = 'wild_shape';
           break;
         }
         
