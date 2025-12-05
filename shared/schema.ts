@@ -686,3 +686,112 @@ export interface TreasureRoll {
   art: { value: number; count: number; description: string }[];
   magicItems: { name: string; rarity: string; description: string }[];
 }
+
+// ============= VISION & FOG OF WAR =============
+// D&D 5e Vision Rules (PHB p. 183-185)
+// Standard darkvision is 60 ft, superior darkvision is 120 ft
+// Bright light allows full vision, dim light provides disadvantage on Perception
+// In darkness without darkvision, characters are effectively blind
+
+// Darkvision by race (in feet) - based on PHB/SRD
+export const RACE_DARKVISION: Record<string, number> = {
+  // Races with 60 ft darkvision
+  'dwarf': 60,
+  'hill-dwarf': 60,
+  'mountain-dwarf': 60,
+  'elf': 60,
+  'high-elf': 60,
+  'wood-elf': 60,
+  'gnome': 60,
+  'forest-gnome': 60,
+  'rock-gnome': 60,
+  'half-elf': 60,
+  'half-orc': 60,
+  'tiefling': 60,
+  'aasimar': 60,
+  'genasi': 60,
+  'tabaxi': 60,
+  'triton': 60,
+  'firbolg': 60,
+  'goliath': 0, // Goliaths don't have darkvision
+  'bugbear': 60,
+  'goblin': 60,
+  'hobgoblin': 60,
+  'kobold': 60,
+  'orc': 60,
+  'yuan-ti': 60,
+  // Races with 120 ft superior darkvision
+  'drow': 120,
+  'dark-elf': 120,
+  'deep-gnome': 120,
+  'svirfneblin': 120,
+  'duergar': 120,
+  'gray-dwarf': 120,
+  // Races without darkvision
+  'human': 0,
+  'halfling': 0,
+  'lightfoot-halfling': 0,
+  'stout-halfling': 0,
+  'dragonborn': 0,
+  'aarakocra': 0,
+  'kenku': 0,
+  'lizardfolk': 0,
+  'tortle': 0,
+};
+
+// Default vision range in normal/bright light (in feet)
+export const DEFAULT_VISION_RANGE = 60;
+
+// Hex size in feet (for movement and vision calculations)
+export const HEX_SIZE_FEET = 10; // Each hex represents 10 feet
+
+// Calculate vision range in hexes based on race and equipment
+export function getVisionRangeInHexes(
+  raceName: string,
+  equipmentDarkvision: number = 0,
+  inDarkness: boolean = false
+): number {
+  // Normalize race name for lookup
+  const normalizedRace = raceName.toLowerCase()
+    .replace(/\s+/g, '-')
+    .replace(/[^a-z0-9-]/g, '');
+  
+  // Get base darkvision from race
+  let darkvisionFeet = RACE_DARKVISION[normalizedRace] ?? 0;
+  
+  // Add equipment bonuses (e.g., Goggles of Night grant 60 ft darkvision)
+  darkvisionFeet = Math.max(darkvisionFeet, equipmentDarkvision);
+  
+  // In darkness, vision is limited to darkvision range
+  // In normal light, everyone can see DEFAULT_VISION_RANGE
+  const visionFeet = inDarkness ? darkvisionFeet : Math.max(darkvisionFeet, DEFAULT_VISION_RANGE);
+  
+  // Convert feet to hex units (round up to ensure good visibility)
+  const visionHexes = Math.ceil(visionFeet / HEX_SIZE_FEET);
+  
+  // Minimum vision of 1 hex (can always see current position)
+  return Math.max(1, visionHexes);
+}
+
+// Get hexes within vision range using axial distance
+export function getHexesInVisionRange(
+  centerQ: number,
+  centerR: number,
+  rangeHexes: number
+): Array<{ q: number; r: number }> {
+  const hexes: Array<{ q: number; r: number }> = [];
+  
+  for (let dq = -rangeHexes; dq <= rangeHexes; dq++) {
+    for (let dr = -rangeHexes; dr <= rangeHexes; dr++) {
+      // Axial distance formula for hex grids
+      const ds = -dq - dr;
+      const distance = Math.max(Math.abs(dq), Math.abs(dr), Math.abs(ds));
+      
+      if (distance <= rangeHexes) {
+        hexes.push({ q: centerQ + dq, r: centerR + dr });
+      }
+    }
+  }
+  
+  return hexes;
+}

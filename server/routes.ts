@@ -28,7 +28,9 @@ import {
   type ConcentrationState,
   type CoverType,
   XP_THRESHOLDS,
-  CR_XP
+  CR_XP,
+  getVisionRangeInHexes,
+  getHexesInVisionRange
 } from "@shared/schema";
 import {
   CONDITIONS,
@@ -63,6 +65,10 @@ import {
   calculateDamageBonus,
   getWeaponDamage
 } from "@shared/combatStats";
+import { 
+  calculateEquipmentStats,
+  type CharacterInventoryItem
+} from "@shared/equipment";
 import { ZodError } from "zod";
 import OpenAI from "openai";
 import {
@@ -2076,6 +2082,25 @@ Make it appropriate for the character's level and class. Be creative and atmosph
       // Generate the starting map
       const mapLayout = generateHexMap(15, 12, campaignData.mapTheme || 'dungeon');
       
+      // Calculate initial vision range based on character race, equipment, and map lighting
+      const startingPosition = { q: 1, r: 1 };
+      const charInventory = (character.inventory || []) as CharacterInventoryItem[];
+      const charEquippedItems = charInventory.filter(item => item.equipped);
+      const charEquipmentStats = calculateEquipmentStats(charEquippedItems);
+      const charEquipmentDarkvision = charEquipmentStats.darkvision || 0;
+      
+      // Determine if starting area is dark based on map theme
+      // Use substring matching for robust darkness detection
+      const mapTheme = (campaignData.mapTheme || 'dungeon').toLowerCase();
+      const darkKeywords = ['dungeon', 'cave', 'underground', 'crypt', 'catacomb', 'sewer', 'mine', 'tomb', 'cellar', 'basement', 'shadow', 'dark', 'abyss', 'underdark', 'depths'];
+      const lightKeywords = ['forest', 'field', 'village', 'town', 'city', 'beach', 'desert', 'mountain', 'outdoor', 'daylight', 'sunny', 'bright'];
+      const hasDarkKeyword = darkKeywords.some(keyword => mapTheme.includes(keyword));
+      const hasLightKeyword = lightKeywords.some(keyword => mapTheme.includes(keyword));
+      const startInDarkness = hasDarkKeyword && !hasLightKeyword;
+      
+      const initialVisionRange = getVisionRangeInHexes(character.race, charEquipmentDarkvision, startInDarkness);
+      const initialFogState = getHexesInVisionRange(startingPosition.q, startingPosition.r, initialVisionRange);
+      
       const map = await storage.createSoloMap({
         sessionId: session.id,
         name: campaignData.startingLocation || "Starting Area",
@@ -2083,8 +2108,8 @@ Make it appropriate for the character's level and class. Be creative and atmosph
         width: 15,
         height: 12,
         layout: mapLayout,
-        fogState: [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 0, r: 1 }, { q: 1, r: 1 }], // Reveal starting area
-        playerPosition: { q: 1, r: 1 },
+        fogState: initialFogState, // Reveal hexes based on character vision
+        playerPosition: startingPosition,
         exits: []
       });
 
@@ -2213,6 +2238,13 @@ Make it appropriate for the character's level and class. Be creative and atmosph
         return;
       }
 
+      // Get character for vision range calculation
+      const character = await storage.getCharacter(session.characterId);
+      if (!character) {
+        res.status(404).json({ error: "Character not found" });
+        return;
+      }
+
       // Check if hex is walkable
       const layout = map.layout as HexCell[];
       const targetHex = layout.find((h: HexCell) => h.q === q && h.r === r);
@@ -2221,19 +2253,38 @@ Make it appropriate for the character's level and class. Be creative and atmosph
         return;
       }
 
-      // Update player position
-      const newFogState = [...(map.fogState as Array<{q: number, r: number}>)];
+      // Calculate character's vision range based on race and equipment
+      // Get equipment darkvision from character's equipped items
+      const inventory = (character.inventory || []) as CharacterInventoryItem[];
+      const equippedItems = inventory.filter(item => item.equipped);
+      const equipmentStats = calculateEquipmentStats(equippedItems);
+      const equipmentDarkvision = equipmentStats.darkvision || 0;
       
-      // Reveal adjacent hexes (vision radius of 2)
-      for (let dq = -2; dq <= 2; dq++) {
-        for (let dr = -2; dr <= 2; dr++) {
-          if (Math.abs(dq) + Math.abs(dr) <= 3) {
-            const newQ = q + dq;
-            const newR = r + dr;
-            if (!newFogState.find(f => f.q === newQ && f.r === newR)) {
-              newFogState.push({ q: newQ, r: newR });
-            }
-          }
+      // Determine lighting based on map theme (stored in narrative state)
+      // Dungeons, caves, underground areas are dark; outdoor areas are lit
+      const narrativeState = session.narrativeState as any || {};
+      const mapTheme = (narrativeState.mapTheme || 'dungeon').toLowerCase();
+      
+      // Use substring matching for robust darkness detection
+      // Dark keywords indicate no natural light source
+      const darkKeywords = ['dungeon', 'cave', 'underground', 'crypt', 'catacomb', 'sewer', 'mine', 'tomb', 'cellar', 'basement', 'shadow', 'dark', 'abyss', 'underdark', 'depths'];
+      const lightKeywords = ['forest', 'field', 'village', 'town', 'city', 'beach', 'desert', 'mountain', 'outdoor', 'daylight', 'sunny', 'bright'];
+      
+      // Check if theme contains any dark keywords (unless it also has light keywords)
+      const hasDarkKeyword = darkKeywords.some(keyword => mapTheme.includes(keyword));
+      const hasLightKeyword = lightKeywords.some(keyword => mapTheme.includes(keyword));
+      const inDarkness = hasDarkKeyword && !hasLightKeyword;
+      
+      const visionRangeHexes = getVisionRangeInHexes(character.race, equipmentDarkvision, inDarkness);
+      
+      // Update player position and reveal hexes within vision range
+      const newFogState = [...(map.fogState as Array<{q: number, r: number}>)];
+      const visibleHexes = getHexesInVisionRange(q, r, visionRangeHexes);
+      
+      // Add newly visible hexes to fog state (revealed hexes stay revealed)
+      for (const hex of visibleHexes) {
+        if (!newFogState.find(f => f.q === hex.q && f.r === hex.r)) {
+          newFogState.push(hex);
         }
       }
 
