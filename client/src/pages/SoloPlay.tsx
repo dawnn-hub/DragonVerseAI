@@ -33,8 +33,21 @@ import {
   BookOpen,
   Star,
   Wand2,
-  Users
+  Users,
+  Moon,
+  Sun,
+  Dices,
+  Plus,
+  Minus
 } from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from "@/components/ui/dialog";
 
 interface SoloSessionData {
   session: SoloSession;
@@ -133,6 +146,19 @@ async function fleeCombat(sessionId: string): Promise<any> {
     headers: { "Content-Type": "application/json" },
   });
   if (!res.ok) throw new Error("Failed to flee");
+  return res.json();
+}
+
+async function takeRest(sessionId: string, restType: 'short' | 'long', hitDiceToSpend: number = 0): Promise<any> {
+  const res = await fetch(`/api/solo-sessions/${sessionId}/rest`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ restType, hitDiceToSpend }),
+  });
+  if (!res.ok) {
+    const err = await res.json();
+    throw new Error(err.error || "Failed to rest");
+  }
   return res.json();
 }
 
@@ -674,6 +700,253 @@ function CombatLog({ logs }: { logs: any[] }) {
         </ScrollArea>
       </CardContent>
     </Card>
+  );
+}
+
+function RestModal({ 
+  isOpen, 
+  onClose, 
+  sessionId, 
+  character, 
+  session,
+  onRestComplete
+}: { 
+  isOpen: boolean; 
+  onClose: () => void; 
+  sessionId: string; 
+  character: Character; 
+  session: SoloSession;
+  onRestComplete: (result: any) => void;
+}) {
+  const [restType, setRestType] = useState<'short' | 'long'>('short');
+  const [hitDiceToSpend, setHitDiceToSpend] = useState(0);
+  const [isResting, setIsResting] = useState(false);
+  const [restResult, setRestResult] = useState<any>(null);
+
+  const hitDiceRemaining = session.hitDiceRemaining ?? character.level;
+  const hitDiceMax = character.level;
+  const currentHp = session.currentHp ?? 0;
+  const maxHp = session.maxHp ?? character.hitPoints;
+
+  const getHitDieType = (className: string): number => {
+    const classHitDice: Record<string, number> = {
+      'barbarian': 12,
+      'fighter': 10, 'paladin': 10, 'ranger': 10,
+      'bard': 8, 'cleric': 8, 'druid': 8, 'monk': 8, 'rogue': 8, 'warlock': 8,
+      'sorcerer': 6, 'wizard': 6,
+    };
+    return classHitDice[className.toLowerCase()] || 8;
+  };
+
+  const hitDieType = getHitDieType(character.class);
+  const conMod = Math.floor((character.con - 10) / 2);
+
+  const handleRest = async () => {
+    setIsResting(true);
+    try {
+      const result = await takeRest(sessionId, restType, restType === 'short' ? hitDiceToSpend : 0);
+      setRestResult(result);
+      if (result.success) {
+        onRestComplete(result);
+      }
+    } catch (error: any) {
+      setRestResult({ success: false, error: error.message });
+    }
+    setIsResting(false);
+  };
+
+  const handleClose = () => {
+    setRestResult(null);
+    setHitDiceToSpend(0);
+    onClose();
+  };
+
+  return (
+    <Dialog open={isOpen} onOpenChange={handleClose}>
+      <DialogContent className="bg-gray-900 border-amber-600/50 text-amber-100 max-w-md">
+        <DialogHeader>
+          <DialogTitle className="text-amber-200 flex items-center gap-2">
+            {restType === 'short' ? <Clock className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
+            Take a Rest
+          </DialogTitle>
+          <DialogDescription className="text-gray-400">
+            Recover HP, hit dice, and class features
+          </DialogDescription>
+        </DialogHeader>
+
+        {restResult ? (
+          <div className="space-y-4">
+            {restResult.success ? (
+              <div className="text-center space-y-3">
+                <div className="text-4xl">
+                  {restType === 'long' ? '🌙' : '⏱️'}
+                </div>
+                <p className="text-green-400 font-semibold">
+                  {restResult.message}
+                </p>
+                {restResult.healing > 0 && (
+                  <div className="text-lg text-green-300">
+                    +{restResult.healing} HP healed
+                  </div>
+                )}
+                {restResult.healingRolls && restResult.healingRolls.length > 0 && (
+                  <div className="text-sm text-gray-400">
+                    Dice rolls: {restResult.healingRolls.join(', ')} (+{conMod} CON each)
+                  </div>
+                )}
+                {restResult.resourcesRecovered && restResult.resourcesRecovered.length > 0 && (
+                  <div className="text-sm text-blue-300">
+                    Recovered: {restResult.resourcesRecovered.join(', ')}
+                  </div>
+                )}
+                <div className="text-amber-300">
+                  HP: {restResult.currentHp}/{restResult.maxHp} | Hit Dice: {restResult.hitDiceRemaining}/{restResult.hitDiceMax}
+                </div>
+              </div>
+            ) : restResult.interrupted ? (
+              <div className="text-center space-y-3">
+                <div className="text-4xl">⚔️</div>
+                <p className="text-red-400 font-semibold">
+                  {restResult.message}
+                </p>
+              </div>
+            ) : (
+              <div className="text-center space-y-3">
+                <div className="text-4xl">❌</div>
+                <p className="text-red-400 font-semibold">
+                  {restResult.error}
+                </p>
+              </div>
+            )}
+            <Button 
+              onClick={handleClose} 
+              className="w-full bg-amber-600 hover:bg-amber-700"
+            >
+              Continue
+            </Button>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="flex gap-2">
+              <Button
+                variant={restType === 'short' ? 'default' : 'outline'}
+                className={`flex-1 ${restType === 'short' ? 'bg-blue-600' : 'border-gray-600'}`}
+                onClick={() => setRestType('short')}
+                data-testid="button-short-rest"
+              >
+                <Clock className="w-4 h-4 mr-2" />
+                Short Rest
+              </Button>
+              <Button
+                variant={restType === 'long' ? 'default' : 'outline'}
+                className={`flex-1 ${restType === 'long' ? 'bg-indigo-600' : 'border-gray-600'}`}
+                onClick={() => setRestType('long')}
+                data-testid="button-long-rest"
+              >
+                <Moon className="w-4 h-4 mr-2" />
+                Long Rest
+              </Button>
+            </div>
+
+            <div className="bg-gray-800 rounded-lg p-4 space-y-3">
+              {restType === 'short' ? (
+                <>
+                  <p className="text-sm text-gray-300">
+                    <strong>Short Rest (1 hour):</strong> Spend hit dice to recover HP. 
+                    Short rest features will recharge.
+                  </p>
+                  <div className="text-sm text-gray-400">
+                    25% chance of random encounter
+                  </div>
+
+                  <div className="border-t border-gray-700 pt-3">
+                    <div className="flex justify-between items-center mb-2">
+                      <span className="text-amber-200">Hit Dice to Spend:</span>
+                      <span className="text-amber-400">
+                        {hitDiceRemaining}d{hitDieType} available
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-center gap-4">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setHitDiceToSpend(Math.max(0, hitDiceToSpend - 1))}
+                        disabled={hitDiceToSpend <= 0}
+                        className="border-gray-600"
+                      >
+                        <Minus className="w-4 h-4" />
+                      </Button>
+                      <span className="text-2xl font-bold text-amber-100 w-12 text-center">
+                        {hitDiceToSpend}
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setHitDiceToSpend(Math.min(hitDiceRemaining, hitDiceToSpend + 1))}
+                        disabled={hitDiceToSpend >= hitDiceRemaining || currentHp >= maxHp}
+                        className="border-gray-600"
+                      >
+                        <Plus className="w-4 h-4" />
+                      </Button>
+                    </div>
+
+                    {hitDiceToSpend > 0 && (
+                      <p className="text-center text-sm text-gray-400 mt-2">
+                        Expected healing: {hitDiceToSpend}d{hitDieType}+{hitDiceToSpend * Math.max(0, conMod)} 
+                        ({Math.floor(hitDiceToSpend * ((hitDieType + 1) / 2 + conMod))}-{hitDiceToSpend * (hitDieType + conMod)} HP)
+                      </p>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p className="text-sm text-gray-300">
+                    <strong>Long Rest (8 hours):</strong> Recover all HP, half your hit dice,
+                    all spell slots, and all class features.
+                  </p>
+                  <div className="text-sm text-gray-400">
+                    15% chance of random encounter • Once per 24 hours
+                  </div>
+                  <div className="text-sm text-green-300 mt-2">
+                    Will recover: {maxHp - currentHp} HP, {Math.max(1, Math.floor(hitDiceMax / 2))} hit dice
+                  </div>
+                </>
+              )}
+
+              <div className="flex justify-between text-sm pt-2 border-t border-gray-700">
+                <span className="text-red-400">Current HP:</span>
+                <span>{currentHp}/{maxHp}</span>
+              </div>
+            </div>
+
+            <DialogFooter className="gap-2">
+              <Button variant="outline" onClick={handleClose} className="border-gray-600">
+                Cancel
+              </Button>
+              <Button 
+                onClick={handleRest} 
+                disabled={isResting || (restType === 'short' && hitDiceToSpend === 0 && currentHp >= maxHp)}
+                className={restType === 'long' ? 'bg-indigo-600 hover:bg-indigo-700' : 'bg-blue-600 hover:bg-blue-700'}
+                data-testid="button-confirm-rest"
+              >
+                {isResting ? (
+                  <>
+                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                    Resting...
+                  </>
+                ) : (
+                  <>
+                    {restType === 'short' ? <Clock className="w-4 h-4 mr-2" /> : <Moon className="w-4 h-4 mr-2" />}
+                    Take {restType === 'short' ? 'Short' : 'Long'} Rest
+                  </>
+                )}
+              </Button>
+            </DialogFooter>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -3336,6 +3609,7 @@ export default function SoloPlay() {
   const { isAuthenticated, isLoading: authLoading } = useAuth();
   const [selectedHex, setSelectedHex] = useState<{ q: number; r: number } | null>(null);
   const [currentRoll, setCurrentRoll] = useState<DiceRoll | null>(null);
+  const [showRestModal, setShowRestModal] = useState(false);
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['solo-session', id],
@@ -3584,6 +3858,27 @@ export default function SoloPlay() {
           <Card className="bg-gray-900/90 border-amber-600/50 backdrop-blur">
             <CardHeader className="py-2 px-4">
               <CardTitle className="text-amber-100 text-sm flex items-center gap-2">
+                <Moon className="w-4 h-4" /> Rest
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="py-2 px-4">
+              <Button
+                onClick={() => setShowRestModal(true)}
+                className="w-full bg-indigo-600 hover:bg-indigo-700"
+                data-testid="button-open-rest"
+              >
+                <Moon className="w-4 h-4 mr-2" />
+                Take a Rest
+              </Button>
+              <p className="text-xs text-gray-400 mt-2 text-center">
+                Recover HP and abilities
+              </p>
+            </CardContent>
+          </Card>
+
+          <Card className="bg-gray-900/90 border-amber-600/50 backdrop-blur">
+            <CardHeader className="py-2 px-4">
+              <CardTitle className="text-amber-100 text-sm flex items-center gap-2">
                 <MapIcon className="w-4 h-4" /> Controls
               </CardTitle>
             </CardHeader>
@@ -3613,6 +3908,22 @@ export default function SoloPlay() {
         character={character} 
         onUseAbility={handleUseAbility}
         isActionPending={abilityMutation.isPending}
+      />
+
+      <RestModal
+        isOpen={showRestModal}
+        onClose={() => setShowRestModal(false)}
+        sessionId={id!}
+        character={character}
+        session={session}
+        onRestComplete={(result) => {
+          queryClient.invalidateQueries({ queryKey: ['solo-session', id] });
+          toast({
+            title: result.restType === 'long' ? "Long Rest Complete" : "Short Rest Complete",
+            description: result.message,
+          });
+          setShowRestModal(false);
+        }}
       />
     </div>
   );
