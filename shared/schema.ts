@@ -568,6 +568,8 @@ export interface EquipmentItem {
   rarity?: 'common' | 'uncommon' | 'rare' | 'very rare' | 'legendary' | 'artifact';
   itemType?: string; // Open5e item type
   sourceSlug?: string; // Open5e source slug for reference
+  subtype?: string; // e.g., "studded leather", "longsword", etc.
+  weaponType?: 'simple' | 'martial'; // PHB weapon category
 }
 
 export interface CharacterSpells {

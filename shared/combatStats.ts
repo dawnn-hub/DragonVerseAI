@@ -13,27 +13,107 @@ export function getProficiencyBonus(level: number): number {
 // Calculate character's armor class from equipment
 export function calculateAC(character: Character): number {
   const equipment = character.equipment as EquipmentSlots | null;
+  const inventory = character.inventory as any[] || [];
   const dexMod = getAbilityMod(character.dex);
+  const classLower = character.class.toLowerCase();
   
-  // If no equipment, use unarmored AC
-  if (!equipment) {
-    return 10 + dexMod;
+  // If no equipment, check inventory for equipped armor
+  let armor: EquipmentItem | null = null;
+  let shield: EquipmentItem | null = null;
+  
+  // Check equipment slots first (chest = armor, offHand could be shield)
+  if (equipment) {
+    // Chest slot is for armor
+    if (equipment.chest) {
+      armor = equipment.chest;
+    }
+    // OffHand could be a shield - check if it's a shield type
+    if (equipment.offHand) {
+      const offHandItem = equipment.offHand;
+      const isShield = offHandItem.category?.toLowerCase() === 'shield' ||
+                       offHandItem.subtype?.toLowerCase().includes('shield') ||
+                       offHandItem.name?.toLowerCase().includes('shield') ||
+                       offHandItem.armorType?.toLowerCase() === 'shield';
+      if (isShield) {
+        shield = offHandItem;
+      }
+    }
   }
   
-  // Check for equipped armor
-  const armor = equipment.armor;
-  const shield = equipment.shield;
+  // Also check inventory for equipped armor/shield if not found in equipment slots
+  for (const item of inventory) {
+    if (!item.equipped) continue;
+    
+    const itemName = (item.name || '').toLowerCase();
+    const itemType = (item.type || '').toLowerCase();
+    const itemCategory = (item.category || '').toLowerCase();
+    const itemSubtype = (item.subtype || '').toLowerCase();
+    
+    // Check if it's armor
+    if (!armor && (itemCategory === 'armor' || itemType === 'armor' || 
+        itemSubtype.includes('armor') || 
+        itemName.includes('leather') || itemName.includes('chain') || 
+        itemName.includes('plate') || itemName.includes('mail') ||
+        itemName.includes('hide') || itemName.includes('scale') ||
+        itemName.includes('breastplate') || itemName.includes('half plate'))) {
+      armor = item as EquipmentItem;
+    }
+    
+    // Check if it's a shield
+    if (!shield && (itemCategory === 'shield' || itemType === 'shield' || 
+        itemName.includes('shield'))) {
+      shield = item as EquipmentItem;
+    }
+  }
   
   let baseAC = 10;
   let maxDexBonus = Infinity;
+  let armorType: string | null = null;
   
   if (armor) {
-    if (armor.baseAC !== undefined) {
+    // Try to get base AC from the armor
+    if (armor.baseAC !== undefined && armor.baseAC > 0) {
       baseAC = armor.baseAC;
+    } else {
+      // Determine base AC from armor name/type if baseAC not set
+      const armorName = (armor.name || '').toLowerCase();
+      const armorSubtype = (armor.subtype || '').toLowerCase();
+      
+      // PHB armor base AC values
+      if (armorName.includes('padded') || armorSubtype.includes('padded')) {
+        baseAC = 11; armorType = 'light';
+      } else if (armorName.includes('leather') && !armorName.includes('studded')) {
+        baseAC = 11; armorType = 'light';
+      } else if (armorName.includes('studded leather') || armorSubtype.includes('studded')) {
+        baseAC = 12; armorType = 'light';
+      } else if (armorName.includes('hide')) {
+        baseAC = 12; armorType = 'medium';
+      } else if (armorName.includes('chain shirt')) {
+        baseAC = 13; armorType = 'medium';
+      } else if (armorName.includes('scale mail') || armorName.includes('scale')) {
+        baseAC = 14; armorType = 'medium';
+      } else if (armorName.includes('breastplate')) {
+        baseAC = 14; armorType = 'medium';
+      } else if (armorName.includes('half plate')) {
+        baseAC = 15; armorType = 'medium';
+      } else if (armorName.includes('ring mail')) {
+        baseAC = 14; armorType = 'heavy';
+      } else if (armorName.includes('chain mail') || (armorName.includes('chain') && !armorName.includes('shirt'))) {
+        baseAC = 16; armorType = 'heavy';
+      } else if (armorName.includes('splint')) {
+        baseAC = 17; armorType = 'heavy';
+      } else if (armorName.includes('plate') && !armorName.includes('half') && !armorName.includes('breast')) {
+        baseAC = 18; armorType = 'heavy';
+      }
+    }
+    
+    // Get armor type from item if available
+    if (armor.armorType) {
+      armorType = armor.armorType.toLowerCase();
     }
     
     // Armor type determines DEX bonus cap (PHB rules)
-    switch (armor.armorType) {
+    switch (armorType) {
       case 'light':
         maxDexBonus = Infinity; // Full DEX
         break;
@@ -41,7 +121,7 @@ export function calculateAC(character: Character): number {
         maxDexBonus = 2; // Max +2 DEX
         break;
       case 'heavy':
-        maxDexBonus = 0; // No DEX bonus (PHB: heavy armor ignores DEX entirely)
+        maxDexBonus = 0; // No DEX bonus
         break;
     }
     
@@ -55,20 +135,17 @@ export function calculateAC(character: Character): number {
   }
   
   // Apply DEX bonus with cap
-  // PHB: Heavy armor ignores DEX entirely (always 0), light/medium armor allows negative DEX penalty
   let effectiveDexMod: number;
-  if (armor?.armorType === 'heavy') {
-    effectiveDexMod = 0; // Heavy armor: no DEX contribution at all
+  if (armorType === 'heavy') {
+    effectiveDexMod = 0; // Heavy armor: no DEX contribution
   } else {
-    effectiveDexMod = Math.min(dexMod, maxDexBonus); // Allow negative DEX for light/medium
+    effectiveDexMod = Math.min(dexMod, maxDexBonus);
   }
   let totalAC = baseAC + effectiveDexMod;
   
   // Add shield bonus (+2 base, plus magic) - only if proficient
-  // PHB: Shield proficiency by class
   const shieldProficientClasses = ['fighter', 'paladin', 'ranger', 'cleric', 'druid', 'barbarian'];
   const proficiencies = character.proficiencies as CharacterProficiencies | null;
-  const classLower = character.class.toLowerCase();
   
   const hasShieldProficiency = shieldProficientClasses.includes(classLower) ||
     proficiencies?.armor?.some(a => a.toLowerCase().includes('shield') || a.toLowerCase() === 'shields');
@@ -83,24 +160,25 @@ export function calculateAC(character: Character): number {
     }
   }
   
-  // Check for other AC modifiers from equipment
-  const slots: (keyof EquipmentSlots)[] = ['ring1', 'ring2', 'amulet', 'cloak', 'boots', 'belt', 'gloves', 'helm'];
-  for (const slot of slots) {
-    const item = equipment[slot] as EquipmentItem | undefined;
-    if (item?.acBonus) {
-      totalAC += item.acBonus;
+  // Check for other AC modifiers from equipment slots
+  if (equipment) {
+    const acBonusSlots: (keyof EquipmentSlots)[] = ['ring1', 'ring2', 'neck', 'back', 'feet', 'waist', 'hands', 'head', 'wrist'];
+    for (const slot of acBonusSlots) {
+      const item = equipment[slot] as EquipmentItem | undefined;
+      if (item?.acBonus) {
+        totalAC += item.acBonus;
+      }
     }
   }
   
   // Check for class features that affect AC (Unarmored Defense)
-  // Note: classLower already defined above for shield proficiency
   if (!armor) {
     if (classLower === 'barbarian') {
       // Barbarian Unarmored Defense: 10 + DEX + CON (can use shield)
       const barbarianAC = 10 + dexMod + getAbilityMod(character.con);
       if (barbarianAC > totalAC) {
         totalAC = barbarianAC;
-        if (shield) totalAC += 2;
+        if (shield && hasShieldProficiency) totalAC += 2;
       }
     } else if (classLower === 'monk' && !shield) {
       // Monk Unarmored Defense: 10 + DEX + WIS (PHB: no armor or shield)
