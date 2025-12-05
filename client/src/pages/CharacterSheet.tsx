@@ -1624,13 +1624,13 @@ export default function CharacterSheet() {
 
       {/* Equipment Browser Dialog */}
       <Dialog open={showEquipmentBrowser} onOpenChange={setShowEquipmentBrowser}>
-        <DialogContent className="max-w-5xl max-h-[85vh] overflow-hidden flex flex-col">
+        <DialogContent className="max-w-5xl max-h-[85vh] overflow-hidden flex flex-col parchment-light">
           <DialogHeader>
-            <DialogTitle className="font-display text-amber-800 flex items-center gap-2">
-              <Package className="w-5 h-5 text-amber-600" />
+            <DialogTitle className="font-display text-amber-900 flex items-center gap-2">
+              <Package className="w-5 h-5 text-amber-700" />
               Equipment Compendium
             </DialogTitle>
-            <DialogDescription>
+            <DialogDescription className="text-amber-800">
               Browse weapons, armor, gear, and magic items from D&D 5e SRD. Hover over items for full details.
             </DialogDescription>
           </DialogHeader>
@@ -1704,15 +1704,15 @@ export default function CharacterSheet() {
           </div>
           
           {/* Results */}
-          <ScrollArea className="flex-1 min-h-0 border rounded-lg bg-amber-50/30">
+          <ScrollArea className="flex-1 min-h-0 border border-amber-400 rounded-lg bg-amber-100/30">
             <div className="p-3">
               {equipmentLoading ? (
                 <div className="flex items-center justify-center py-12">
-                  <div className="animate-spin w-8 h-8 border-4 border-amber-500 border-t-transparent rounded-full" />
-                  <span className="ml-3 text-amber-700">Loading equipment...</span>
+                  <div className="animate-spin w-8 h-8 border-4 border-amber-600 border-t-transparent rounded-full" />
+                  <span className="ml-3 text-amber-800">Loading equipment...</span>
                 </div>
               ) : equipmentItems.length === 0 ? (
-                <div className="text-center py-12 text-amber-600">
+                <div className="text-center py-12 text-amber-700">
                   <Package className="w-12 h-12 mx-auto mb-3 opacity-50" />
                   <p>No equipment found</p>
                   <p className="text-sm mt-1">Try adjusting your search filters</p>
@@ -1721,15 +1721,15 @@ export default function CharacterSheet() {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                   {equipmentItems.map((item: any) => {
                     const rarityColors: Record<string, string> = {
-                      mundane: 'bg-slate-50 border-slate-300',
-                      common: 'bg-gray-50 border-gray-300',
-                      uncommon: 'bg-green-50 border-green-400',
-                      rare: 'bg-blue-50 border-blue-400',
-                      'very rare': 'bg-purple-50 border-purple-400',
-                      legendary: 'bg-amber-50 border-amber-400',
-                      artifact: 'bg-red-50 border-red-400',
+                      mundane: 'bg-amber-50 border-amber-300',
+                      common: 'bg-amber-50 border-amber-400',
+                      uncommon: 'bg-green-100 border-green-500',
+                      rare: 'bg-blue-100 border-blue-500',
+                      'very rare': 'bg-purple-100 border-purple-500',
+                      legendary: 'bg-orange-100 border-orange-500',
+                      artifact: 'bg-red-100 border-red-500',
                     };
-                    const rarityColor = rarityColors[item.rarity?.toLowerCase()] || 'bg-slate-50 border-slate-200';
+                    const rarityColor = rarityColors[item.rarity?.toLowerCase()] || 'bg-amber-50 border-amber-300';
                     
                     return (
                       <HoverCard key={item.id || item.slug}>
@@ -1796,7 +1796,7 @@ export default function CharacterSheet() {
                             </div>
                           </div>
                         </HoverCardTrigger>
-                        <HoverCardContent className="w-96 p-4 parchment-light rounded-lg" side="right">
+                        <HoverCardContent className="w-96 p-4 parchment-light rounded-lg" side="bottom" align="start" sideOffset={5} collisionPadding={20}>
                           <div className="space-y-3">
                             <div>
                               <h4 className="font-display font-semibold text-lg flex items-center gap-2 text-amber-900">
@@ -1942,12 +1942,12 @@ export default function CharacterSheet() {
             </div>
           </ScrollArea>
           
-          <DialogFooter className="pt-3 border-t">
-            <div className="text-sm text-amber-600 mr-auto">
+          <DialogFooter className="pt-3 border-t border-amber-400">
+            <div className="text-sm text-amber-800 mr-auto font-medium">
               {equipmentData?.total || equipmentItems.length} items found
               {equipmentData?.hasMore && ' (showing first 100)'}
             </div>
-            <Button variant="outline" onClick={() => setShowEquipmentBrowser(false)}>
+            <Button variant="outline" className="border-amber-600 text-amber-800 hover:bg-amber-100" onClick={() => setShowEquipmentBrowser(false)}>
               Close
             </Button>
           </DialogFooter>
