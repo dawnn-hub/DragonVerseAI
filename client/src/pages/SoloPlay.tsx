@@ -3751,6 +3751,7 @@ function CombatView({
   currentHp,
   maxHp,
   onCombatEnd,
+  onCombatEnded,
   toast
 }: {
   sessionId: string;
@@ -3760,6 +3761,7 @@ function CombatView({
   currentHp: number;
   maxHp: number;
   onCombatEnd: () => void;
+  onCombatEnded?: () => void;
   toast: any;
 }) {
   const [selectedHex, setSelectedHex] = useState<{ q: number; r: number } | null>(null);
@@ -3815,6 +3817,7 @@ function CombatView({
           xp: result.victory.rewards?.totalXP || result.victory.experienceReward || 0,
           loot: result.victory.rewards || result.victory.loot 
         });
+        onCombatEnded?.();
       } else {
         queryClient.invalidateQueries({ queryKey: ['solo-session', sessionId] });
       }
@@ -3840,6 +3843,7 @@ function CombatView({
       
       if (result.defeat) {
         setDefeat(true);
+        onCombatEnded?.();
         onCombatEnd();
       }
     },
@@ -3861,6 +3865,7 @@ function CombatView({
           title: "Escaped!",
           description: result.message,
         });
+        onCombatEnded?.();
         onCombatEnd();
       } else {
         queryClient.invalidateQueries({ queryKey: ['solo-session', sessionId] });
@@ -4337,6 +4342,11 @@ export default function SoloPlay() {
             Enter Combat
           </Button>
         </Card>
+        <DMChatPanel
+          sessionId={id!}
+          characterName={character.name}
+          onTravel={handleTravel}
+        />
       </div>
     );
   }
@@ -4349,9 +4359,11 @@ export default function SoloPlay() {
         sessionId={id!}
         activeEncounter={activeEncounter}
         character={character}
+        characterName={character.name}
         currentHp={session.currentHp ?? 0}
         maxHp={session.maxHp ?? 1}
         onCombatEnd={handleCombatEnd}
+        onTravel={handleTravel}
         toast={toast}
       />
     );
@@ -4484,24 +4496,39 @@ function CombatViewWrapper({
   sessionId,
   activeEncounter,
   character,
+  characterName,
   currentHp,
   maxHp,
   onCombatEnd,
+  onTravel,
   toast
 }: {
   sessionId: string;
   activeEncounter: any;
   character: Character;
+  characterName: string;
   currentHp: number;
   maxHp: number;
   onCombatEnd: () => void;
+  onTravel: (locationName: string, environmentType: string) => void;
   toast: any;
 }) {
+  const [combatEnded, setCombatEnded] = useState(false);
+  const encounterId = activeEncounter?.id;
+  
+  useEffect(() => {
+    setCombatEnded(false);
+  }, [encounterId]);
+  
   const { data: combatData, isLoading } = useQuery({
     queryKey: ['combat', sessionId],
     queryFn: () => getCombatState(sessionId),
-    refetchInterval: 2000,
+    refetchInterval: combatEnded ? false : 2000,
   });
+
+  const handleCombatEnded = useCallback(() => {
+    setCombatEnded(true);
+  }, []);
 
   if (isLoading || !combatData) {
     return (
@@ -4510,20 +4537,33 @@ function CombatViewWrapper({
           <Loader2 className="w-12 h-12 animate-spin text-red-500 mx-auto mb-4" />
           <p className="text-red-200">Loading combat...</p>
         </div>
+        <DMChatPanel
+          sessionId={sessionId}
+          characterName={characterName}
+          onTravel={onTravel}
+        />
       </div>
     );
   }
 
   return (
-    <CombatView
-      sessionId={sessionId}
-      encounter={combatData.encounter}
-      combatMap={combatData.combatMap}
-      character={character}
-      currentHp={combatData.currentHp || currentHp}
-      maxHp={combatData.maxHp || maxHp}
-      onCombatEnd={onCombatEnd}
-      toast={toast}
-    />
+    <>
+      <CombatView
+        sessionId={sessionId}
+        encounter={combatData.encounter}
+        combatMap={combatData.combatMap}
+        character={character}
+        currentHp={combatData.currentHp || currentHp}
+        maxHp={combatData.maxHp || maxHp}
+        onCombatEnd={onCombatEnd}
+        onCombatEnded={handleCombatEnded}
+        toast={toast}
+      />
+      <DMChatPanel
+        sessionId={sessionId}
+        characterName={characterName}
+        onTravel={onTravel}
+      />
+    </>
   );
 }
