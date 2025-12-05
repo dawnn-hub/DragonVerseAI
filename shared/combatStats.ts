@@ -1,4 +1,5 @@
 import type { Character, EquipmentSlots, EquipmentItem, CharacterSpells, CharacterFeature, CharacterProficiencies } from './schema';
+import { SRD_WEAPONS } from './equipment';
 
 // Calculate ability modifier from score
 export function getAbilityMod(score: number): number {
@@ -323,9 +324,117 @@ export function calculateDamageBonus(character: Character, weapon: EquipmentItem
   return damageBonus;
 }
 
-// Get weapon damage dice
-export function getWeaponDamage(weapon: EquipmentItem | null, character: Character): string {
-  if (!weapon || !weapon.damage) {
+// Build a weapon lookup table from SRD_WEAPONS for faster access
+const WEAPON_LOOKUP: Map<string, { damage: string; damageType: string; versatileDamage?: string }> = new Map();
+
+// Initialize the weapon lookup from SRD_WEAPONS
+function initWeaponLookup() {
+  if (WEAPON_LOOKUP.size === 0) {
+    for (const weapon of SRD_WEAPONS) {
+      if (weapon.name && weapon.damageAmount) {
+        WEAPON_LOOKUP.set(weapon.name.toLowerCase(), {
+          damage: weapon.damageAmount,
+          damageType: weapon.damageType || 'bludgeoning',
+          versatileDamage: weapon.versatileDamage
+        });
+      }
+    }
+  }
+  return WEAPON_LOOKUP;
+}
+
+// Generic weapon class to default SRD weapon mapping
+// Used when a magic item name contains a generic term like "sword" but not a specific type
+const GENERIC_WEAPON_DEFAULTS: Record<string, string> = {
+  'sword': 'longsword',
+  'blade': 'longsword',
+  'axe': 'battleaxe',
+  'hammer': 'warhammer',
+  'mace': 'mace',
+  'staff': 'quarterstaff',
+  'spear': 'spear',
+  'bow': 'longbow',
+  'crossbow': 'light crossbow',
+  'dagger': 'dagger',
+  'knife': 'dagger',
+  'club': 'club',
+  'flail': 'flail',
+  'trident': 'trident',
+  'halberd': 'halberd',
+  'glaive': 'glaive',
+  'pike': 'pike',
+  'lance': 'lance',
+  'whip': 'whip',
+  'scimitar': 'scimitar',
+  'rapier': 'rapier',
+  'sickle': 'sickle',
+};
+
+// Get the base weapon data from SRD_WEAPONS by weapon name
+export function getBaseWeaponData(weaponName: string): { damage: string; damageType: string; versatileDamage?: string } | null {
+  const lookup = initWeaponLookup();
+  const nameLower = weaponName.toLowerCase().trim();
+  
+  // Check for exact match first
+  if (lookup.has(nameLower)) {
+    return lookup.get(nameLower)!;
+  }
+  
+  // Check if weapon name contains a base weapon type (for magic items like "Flame Tongue Longsword")
+  // Sort by length descending to match longer names first (e.g., "light crossbow" before "crossbow")
+  const weaponNames = Array.from(lookup.keys()).sort((a, b) => b.length - a.length);
+  for (const baseType of weaponNames) {
+    if (nameLower.includes(baseType)) {
+      return lookup.get(baseType)!;
+    }
+  }
+  
+  // Check generic weapon class names (e.g., "Sword of Wounding" → "sword" → longsword)
+  for (const [genericName, defaultWeapon] of Object.entries(GENERIC_WEAPON_DEFAULTS)) {
+    if (nameLower.includes(genericName)) {
+      if (lookup.has(defaultWeapon)) {
+        return lookup.get(defaultWeapon)!;
+      }
+    }
+  }
+  
+  return null;
+}
+
+// Get the base weapon type name from a magic weapon name
+export function getBaseWeaponType(weaponName: string): string | null {
+  const lookup = initWeaponLookup();
+  const nameLower = weaponName.toLowerCase().trim();
+  
+  // Check for exact match first
+  if (lookup.has(nameLower)) {
+    return nameLower;
+  }
+  
+  // Check if weapon name contains a base weapon type
+  const weaponNames = Array.from(lookup.keys()).sort((a, b) => b.length - a.length);
+  for (const baseType of weaponNames) {
+    if (nameLower.includes(baseType)) {
+      return baseType;
+    }
+  }
+  
+  // Check generic weapon class names (e.g., "Sword of Wounding" → "sword" → longsword)
+  for (const [genericName, defaultWeapon] of Object.entries(GENERIC_WEAPON_DEFAULTS)) {
+    if (nameLower.includes(genericName)) {
+      if (lookup.has(defaultWeapon)) {
+        return defaultWeapon;
+      }
+    }
+  }
+  
+  return null;
+}
+
+// Get weapon damage dice - checks damage property or looks up by weapon name
+// Set versatile=true to get the two-handed damage for versatile weapons
+export function getWeaponDamage(weapon: EquipmentItem | null, character: Character, versatile: boolean = false): string {
+  if (!weapon) {
     // Unarmed strike
     const classLower = character.class.toLowerCase();
     if (classLower === 'monk') {
@@ -337,7 +446,61 @@ export function getWeaponDamage(weapon: EquipmentItem | null, character: Charact
     }
     return '1d4'; // Standard unarmed
   }
-  return weapon.damage;
+  
+  // Check for explicit damage property (from schema.ts EquipmentItem)
+  if (weapon.damage) {
+    // Clean up damage string - remove ability modifier suffixes like "+STR"
+    const cleanDamage = weapon.damage.replace(/\+\w+/g, '').trim();
+    return cleanDamage || weapon.damage;
+  }
+  
+  // Check for damageAmount property (from equipment.ts EquipmentItem)
+  if ((weapon as any).damageAmount) {
+    return (weapon as any).damageAmount;
+  }
+  
+  // Look up by weapon name from SRD_WEAPONS
+  const weaponData = getBaseWeaponData(weapon.name || '');
+  if (weaponData) {
+    // Return versatile damage if requested and available
+    if (versatile && weaponData.versatileDamage) {
+      return weaponData.versatileDamage;
+    }
+    return weaponData.damage;
+  }
+  
+  // Default to 1d4 if unknown weapon
+  return '1d4';
+}
+
+// Get versatile weapon damage (two-handed)
+export function getVersatileWeaponDamage(weapon: EquipmentItem | null, character: Character): string | null {
+  if (!weapon) return null;
+  
+  const weaponData = getBaseWeaponData(weapon.name || '');
+  if (weaponData?.versatileDamage) {
+    return weaponData.versatileDamage;
+  }
+  
+  return null;
+}
+
+// Get weapon damage type
+export function getWeaponDamageType(weapon: EquipmentItem | null): string {
+  if (!weapon) return 'bludgeoning'; // Unarmed
+  
+  // Check for explicit damage type
+  if (weapon.damageType) {
+    return weapon.damageType;
+  }
+  
+  // Look up by weapon name from SRD_WEAPONS
+  const weaponData = getBaseWeaponData(weapon.name || '');
+  if (weaponData) {
+    return weaponData.damageType;
+  }
+  
+  return 'bludgeoning'; // Default
 }
 
 // Calculate spell save DC
