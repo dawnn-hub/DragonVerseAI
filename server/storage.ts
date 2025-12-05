@@ -20,6 +20,8 @@ import {
   type SoloLog,
   type InsertSoloLog,
   type Spell,
+  type SoloPartyMember,
+  type InsertSoloPartyMember,
   users,
   characters,
   gameSessions,
@@ -31,7 +33,8 @@ import {
   abilityLoadouts,
   soloLogs,
   spells,
-  spellClasses
+  spellClasses,
+  soloPartyMembers
 } from "@shared/schema";
 import { neon } from "@neondatabase/serverless";
 import { drizzle } from "drizzle-orm/neon-http";
@@ -101,6 +104,14 @@ export interface IStorage {
   // Spells
   getSpells(options?: { className?: string; level?: number }): Promise<(Spell & { classes: string[] })[]>;
   getSpellBySlug(slug: string): Promise<(Spell & { classes: string[] }) | undefined>;
+  
+  // Solo Party Members
+  createPartyMember(member: InsertSoloPartyMember): Promise<SoloPartyMember>;
+  getPartyMember(id: string): Promise<SoloPartyMember | undefined>;
+  getPartyMembersBySessionId(sessionId: string): Promise<SoloPartyMember[]>;
+  updatePartyMember(id: string, data: Partial<InsertSoloPartyMember>): Promise<SoloPartyMember | undefined>;
+  deletePartyMember(id: string): Promise<boolean>;
+  countPartyMembersBySessionId(sessionId: string): Promise<number>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -470,6 +481,46 @@ export class DatabaseStorage implements IStorage {
       ...spell,
       classes: classMap.get(spell.id) || []
     }));
+  }
+
+  // Solo Party Members
+  async createPartyMember(member: InsertSoloPartyMember): Promise<SoloPartyMember> {
+    const [newMember] = await db.insert(soloPartyMembers).values(member).returning();
+    return newMember;
+  }
+
+  async getPartyMember(id: string): Promise<SoloPartyMember | undefined> {
+    const [member] = await db.select().from(soloPartyMembers).where(eq(soloPartyMembers.id, id));
+    return member;
+  }
+
+  async getPartyMembersBySessionId(sessionId: string): Promise<SoloPartyMember[]> {
+    return db.select().from(soloPartyMembers)
+      .where(eq(soloPartyMembers.sessionId, sessionId))
+      .orderBy(soloPartyMembers.createdAt);
+  }
+
+  async updatePartyMember(id: string, data: Partial<InsertSoloPartyMember>): Promise<SoloPartyMember | undefined> {
+    const [updated] = await db
+      .update(soloPartyMembers)
+      .set(data)
+      .where(eq(soloPartyMembers.id, id))
+      .returning();
+    return updated;
+  }
+
+  async deletePartyMember(id: string): Promise<boolean> {
+    const result = await db
+      .delete(soloPartyMembers)
+      .where(eq(soloPartyMembers.id, id))
+      .returning();
+    return result.length > 0;
+  }
+
+  async countPartyMembersBySessionId(sessionId: string): Promise<number> {
+    const members = await db.select().from(soloPartyMembers)
+      .where(eq(soloPartyMembers.sessionId, sessionId));
+    return members.length;
   }
 }
 

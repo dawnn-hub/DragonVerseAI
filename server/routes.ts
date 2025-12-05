@@ -5331,6 +5331,164 @@ Make it appropriate for the character's level and class. Be creative and atmosph
   });
 
   // ========================================
+  // NPC PARTY COMPANIONS (Solo Play)
+  // ========================================
+
+  // Get all party members for a session
+  app.get("/api/solo-sessions/:sessionId/party", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const session = await storage.getSoloSession(req.params.sessionId);
+      
+      if (!session || session.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+
+      const partyMembers = await storage.getPartyMembersBySessionId(session.id);
+      res.json(partyMembers);
+    } catch (error) {
+      console.error("Error fetching party members:", error);
+      res.status(500).json({ error: "Failed to fetch party members" });
+    }
+  });
+
+  // Add a new party member (recruit NPC companion)
+  app.post("/api/solo-sessions/:sessionId/party", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const { npcClass, level } = req.body;
+      
+      if (!npcClass) {
+        res.status(400).json({ error: "NPC class is required" });
+        return;
+      }
+
+      const session = await storage.getSoloSession(req.params.sessionId);
+      if (!session || session.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+
+      // Check party size limit (max 3 companions)
+      const currentCount = await storage.countPartyMembersBySessionId(session.id);
+      if (currentCount >= 3) {
+        res.status(400).json({ error: "Party is full (maximum 3 companions)" });
+        return;
+      }
+
+      // Import NPC generation function
+      const { generateNPCCompanion } = await import("@shared/npcCompanions");
+      
+      // Get character level if not specified
+      const character = await storage.getCharacter(session.characterId);
+      const npcLevel = level || character?.level || 1;
+      
+      const npcData = generateNPCCompanion(npcClass, npcLevel, session.id);
+      const newMember = await storage.createPartyMember(npcData);
+
+      // Log the recruitment
+      await storage.createSoloLog({
+        sessionId: session.id,
+        type: 'narrative',
+        actor: 'System',
+        payload: { 
+          message: `${newMember.name} the ${newMember.npcClass} has joined the party!`,
+          npcId: newMember.id
+        }
+      });
+
+      res.json(newMember);
+    } catch (error) {
+      console.error("Error recruiting party member:", error);
+      res.status(500).json({ error: "Failed to recruit party member" });
+    }
+  });
+
+  // Update a party member
+  app.patch("/api/solo-sessions/:sessionId/party/:memberId", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const session = await storage.getSoloSession(req.params.sessionId);
+      
+      if (!session || session.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+
+      const member = await storage.getPartyMember(req.params.memberId);
+      if (!member || member.sessionId !== session.id) {
+        res.status(404).json({ error: "Party member not found" });
+        return;
+      }
+
+      const updated = await storage.updatePartyMember(req.params.memberId, req.body);
+      res.json(updated);
+    } catch (error) {
+      console.error("Error updating party member:", error);
+      res.status(500).json({ error: "Failed to update party member" });
+    }
+  });
+
+  // Dismiss a party member
+  app.delete("/api/solo-sessions/:sessionId/party/:memberId", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const session = await storage.getSoloSession(req.params.sessionId);
+      
+      if (!session || session.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+
+      const member = await storage.getPartyMember(req.params.memberId);
+      if (!member || member.sessionId !== session.id) {
+        res.status(404).json({ error: "Party member not found" });
+        return;
+      }
+
+      await storage.deletePartyMember(req.params.memberId);
+      
+      // Log the dismissal
+      await storage.createSoloLog({
+        sessionId: session.id,
+        type: 'narrative',
+        actor: 'System',
+        payload: { message: `${member.name} the ${member.npcClass} has left the party.` }
+      });
+
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Error dismissing party member:", error);
+      res.status(500).json({ error: "Failed to dismiss party member" });
+    }
+  });
+
+  // Get available NPC classes for recruitment
+  app.get("/api/npc-classes", isAuthenticated, async (req: any, res) => {
+    try {
+      const { getAvailableNPCClasses, NPC_CLASS_TEMPLATES, getRoleDescription } = await import("@shared/npcCompanions");
+      const classes = getAvailableNPCClasses();
+      const classInfo = classes.map(className => {
+        const template = NPC_CLASS_TEMPLATES[className];
+        return {
+          id: className,
+          name: template.name,
+          role: template.role,
+          roleDescription: getRoleDescription(template.role),
+          hitDie: template.hitDie,
+          isSpellcaster: template.isSpellcaster,
+          primaryAbility: template.primaryAbility
+        };
+      });
+      res.json(classInfo);
+    } catch (error) {
+      console.error("Error fetching NPC classes:", error);
+      res.status(500).json({ error: "Failed to fetch NPC classes" });
+    }
+  });
+
+  // ========================================
   // AI DUNGEON MASTER CHAT (Solo Play)
   // ========================================
 
