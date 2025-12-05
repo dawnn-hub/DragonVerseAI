@@ -260,6 +260,87 @@ function FeaturesDisplay({ character }: { character: Character }) {
   );
 }
 
+const SKILL_NAMES: Record<string, { name: string; ability: string }> = {
+  acrobatics: { name: 'Acrobatics', ability: 'DEX' },
+  animalHandling: { name: 'Animal Handling', ability: 'WIS' },
+  arcana: { name: 'Arcana', ability: 'INT' },
+  athletics: { name: 'Athletics', ability: 'STR' },
+  deception: { name: 'Deception', ability: 'CHA' },
+  history: { name: 'History', ability: 'INT' },
+  insight: { name: 'Insight', ability: 'WIS' },
+  intimidation: { name: 'Intimidation', ability: 'CHA' },
+  investigation: { name: 'Investigation', ability: 'INT' },
+  medicine: { name: 'Medicine', ability: 'WIS' },
+  nature: { name: 'Nature', ability: 'INT' },
+  perception: { name: 'Perception', ability: 'WIS' },
+  performance: { name: 'Performance', ability: 'CHA' },
+  persuasion: { name: 'Persuasion', ability: 'CHA' },
+  religion: { name: 'Religion', ability: 'INT' },
+  sleightOfHand: { name: 'Sleight of Hand', ability: 'DEX' },
+  stealth: { name: 'Stealth', ability: 'DEX' },
+  survival: { name: 'Survival', ability: 'WIS' },
+};
+
+function SkillsDisplay({ character }: { character: Character }) {
+  const skills = (character.skills as Record<string, { proficient: boolean; expertise: boolean }>) || {};
+  const proficientSkills = Object.entries(skills).filter(([, skill]) => skill?.proficient);
+  
+  if (proficientSkills.length === 0) return null;
+  
+  const level = character.level || 1;
+  const profBonus = getProficiencyBonus(level);
+  
+  const getAbilityScore = (ability: string): number => {
+    switch (ability) {
+      case 'STR': return character.str;
+      case 'DEX': return character.dex;
+      case 'CON': return character.con;
+      case 'INT': return character.int;
+      case 'WIS': return character.wis;
+      case 'CHA': return character.cha;
+      default: return 10;
+    }
+  };
+  
+  const getSkillBonus = (skillId: string, hasExpertise: boolean): number => {
+    const skillInfo = SKILL_NAMES[skillId];
+    if (!skillInfo) return 0;
+    const abilityMod = getAbilityMod(getAbilityScore(skillInfo.ability));
+    const bonus = abilityMod + profBonus * (hasExpertise ? 2 : 1);
+    return bonus;
+  };
+  
+  return (
+    <div className="mb-3">
+      <div className="text-[10px] font-semibold text-teal-700 uppercase mb-1 flex items-center gap-1">
+        <Target className="w-3 h-3" /> Skill Proficiencies
+      </div>
+      <div className="flex flex-wrap gap-1">
+        {proficientSkills.slice(0, 6).map(([skillId, skill]) => {
+          const skillInfo = SKILL_NAMES[skillId];
+          if (!skillInfo) return null;
+          const bonus = getSkillBonus(skillId, skill.expertise);
+          return (
+            <Badge 
+              key={skillId} 
+              variant="outline" 
+              className={`text-[10px] py-0 px-1.5 ${skill.expertise ? 'bg-teal-200 border-teal-400 text-teal-900' : 'bg-teal-100 border-teal-300 text-teal-800'}`}
+              title={`${skillInfo.name} (${skillInfo.ability})${skill.expertise ? ' - Expertise' : ''}`}
+            >
+              {skillInfo.name} +{bonus}
+            </Badge>
+          );
+        })}
+        {proficientSkills.length > 6 && (
+          <Badge variant="outline" className="text-[10px] py-0 px-1.5 bg-teal-50 border-teal-200 text-teal-600">
+            +{proficientSkills.length - 6} more
+          </Badge>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function CharacterCard({ 
   character, 
   onDelete, 
@@ -496,6 +577,9 @@ function CharacterCard({
 
             {/* Features Section - Racial, Class, Subclass */}
             <FeaturesDisplay character={character} />
+            
+            {/* Skills Section */}
+            <SkillsDisplay character={character} />
 
             {/* Action Buttons */}
             <div className="flex gap-2">
