@@ -3635,6 +3635,13 @@ Make it appropriate for the character's level and class. Be creative and atmosph
                 effectApplied = 'spell_cast';
               }
             }
+          } else if (abilityType === 'spell') {
+            // ========== UNKNOWN SPELL (not in registry) ==========
+            // Fallback for spells not in SPELL_EFFECTS - log a warning and treat as utility
+            const spellName = abilityId.split('-').map((w: string) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+            console.warn(`[SPELL_REGISTRY] Spell "${spellName}" (${normalizedAbilityId}) not found in SPELL_EFFECTS registry. Consider adding it.`);
+            resultMessage = `${character.name} casts ${spellName}! (Spell effect not fully defined - treating as utility spell)`;
+            effectApplied = 'unknown_spell';
           } else {
             // ========== GENERIC ATTACK (non-spell) ==========
             const isRanged = abilityType === 'ranged' || (damage && damage.includes('ranged'));
@@ -3709,7 +3716,8 @@ Make it appropriate for the character's level and class. Be creative and atmosph
         abilityId,
         effectApplied,
         healingDone,
-        newHp: healingDone > 0 ? newHp : undefined
+        newHp: healingDone > 0 ? newHp : undefined,
+        unknownSpell: effectApplied === 'unknown_spell' ? true : undefined
       });
     } catch (error) {
       console.error("Ability error:", error);

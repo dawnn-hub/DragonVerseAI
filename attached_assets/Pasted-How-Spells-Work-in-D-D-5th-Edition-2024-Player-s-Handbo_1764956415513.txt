@@ -1,0 +1,230 @@
+How Spells Work in D&D 5th Edition (2024 Player's Handbook Rules)
+Spells in D&D 5e are discrete magical effects channeled through spell slots (your "mana") or at-will cantrips. They follow a standardized format in spell descriptions: Level (0–9), School, Casting Time, Range, Components, Duration, and effects (damage, conditions, etc.). Every class with spells has a spellcasting ability (e.g., Intelligence for Wizard, Wisdom for Cleric)—use its modifier for calculations.
+Key 2024 Rule: One spell slot per turn. You can expend only one slot to cast any spell (action, bonus, or reaction). Cantrips don't count. This prevents combos like Fireball (action) + Counterspell (reaction).
+1. Spell Slots & Cantrips
+
+Slots: Limited by level (e.g., Level 5 Wizard: four 1st, three 2nd, two 3rd). Expend one of equal or higher level to cast. Regain all on long rest.
+Cantrips (Level 0): Unlimited, scale with level (e.g., Fire Bolt at Level 5: 2d10 fire).
+Preparation/Known: Varies by class (e.g., Wizard prepares daily; Sorcerer knows fixed list).
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Character Level1st2nd3rd4th5th(Higher slots follow class table)12————5432——1043332
+2. Casting a Spell
+On your turn (or reaction): Declare spell → Meet requirements → Resolve.
+
+Casting Time:TimeExampleNotes1 ActionFireballMost common.BonusHealing WordSwift; limits other spells to cantrips (pre-2024).ReactionShield, CounterspellTriggered (e.g., "when hit").1min+Identify (ritual)Action + Concentration each turn; fails if interrupted (no slot spent).
+Components (must provide all):V (Verbal)S (Somatic)M (Material)Speak (no gag/silence).Gestures (free hand needed).Item (use focus like wand/holy symbol or pouch; consumed if specified).
+
+3. Range & Targeting
+
+Range: Self (from you), Touch (reach), or feet (e.g., 120 ft). Clear path needed—no total cover.
+Targets:
+Creature/Object: Must see/perceive (unless specified); pick valid one(s). Invalid? No effect, slot spent.
+Point: In space (start AOE); can target self.
+Self: Emanates from you.
+
+
+4. Areas of Effect (AOE)
+Spells like Fireball target a point; affects everything in shape. Place point of origin at grid intersection (5-ft squares). AOE affects a square if it covers ≥ half.
+
+Total Cover: Blocks.
+Origin Inclusion: Your choice (except always for Cylinder/Sphere).
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ShapeDescriptionExamplesConeWidens from origin (width = distance); max length.Burning Hands (15-ft cone).CubeFrom face/point; side length.Cloud of Daggers (5-ft cube).CylinderRadius base, height; from center.Fog Cloud (20-ft radius, 20-ft high).LineStraight path; width (usu. 5 ft).Lightning Bolt (100-ft line, 5-ft wide).SphereRadius from center (incl. origin).Fireball (20-ft radius).Emanation/WallAll directions or vertical plane.Spirit Guardians (15-ft emanation).
+Grid Tips: Use templates/tokens. Rotate freely; half-coverage rule for precision.
+5. Resolving Effects: Attacks, Saves, & Damage
+
+Spell Attack Roll: d20 + Proficiency + Ability Mod vs. target's AC. Ranged: Disadv. if hostile within 5 ft.
+Attack Bonus: Prof + Mod (e.g., +7 at L5 Wizard w/ INT 18).
+
+Saving Throw: Target d20 + Save Prof/Mod vs. your Spell Save DC.
+DC Formula: 8 + Prof + Ability Mod (e.g., 15 at L5).
+
+Damage: Roll dice + Mod (if applicable). Half on save common for AOE.
+Damage Types (13): Acid, Bludgeoning, Cold, Fire, Force, Lightning, Necrotic, Piercing, Poison, Psychic, Radiant, Slashing, Thunder. Resist/Immune halves/nullifies.
+
+6. Duration & Concentration
+
+Instantaneous: Permanent/one-off (can't dispel).
+Timed: Fixed (e.g., 1 hour); dismiss free.
+Concentration (up to max): One at a time. Ends if:TriggerMechanicCast another Conc.Auto.DamageCON Save (DC 10 or half dmg; adv. if ≤ half HP).Incapacitated/DieAuto.Environment (DM)CON Save DC 10.
+
+7. Upcasting (Higher-Level Slots)
+Use higher slot: Spell level = slot level. Enhanced if "At Higher Levels" noted (e.g., Cure Wounds: +1d8 HP/slot above 1st). Always allowed.
+8. Schools of Magic
+Categorize effects (flavor/rules reference):
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+SchoolFocusAbjurationProtection, banish, dispel. (Shield)ConjurationSummon/create. (Conjure Animals)DivinationKnowledge, detect. (Detect Magic)EnchantmentMind control. (Charm Person)EvocationEnergy blasts. (Fireball)IllusionDeception. (Major Image)NecromancyLife/death. (Animate Dead)TransmutationAlter form/properties. (Enlarge/Reduce)
+9. Ailments (Conditions from Spells)
+Spells apply conditions (status effects). Common examples:
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ConditionCommon SpellsEffectsBlindedBlindness/DeafnessCan't see; attacks disadv/adv vs.CharmedCharm PersonFriendly to caster.FrightenedCause FearDisadv while source visible.ParalyzedHold PersonIncapacitated, auto-crit melee.PoisonedPoison SprayDisadv attacks/checks.ProneGreaseMelee adv vs., ranged disadv.RestrainedWebSpeed 0, disadv DEX.StunnedHold MonsterIncapacitated, auto-fail STR/DEX.
