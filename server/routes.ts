@@ -6294,13 +6294,25 @@ Keep responses concise but immersive. Stay in character as the DM.`;
 
       await storage.updateSoloEncounter(encounter.id, { combatState });
 
+      const rolls: DiceRoll[] = [{
+        dice: "1d20",
+        rolls: [roll],
+        modifier: 0,
+        total: roll,
+        type: "save" as const,
+        criticalHit: roll === 20,
+        criticalMiss: roll === 1
+      }];
+
       res.json({
         roll,
+        rolls,
         result,
         message,
         deathSaves: newState,
         currentHp,
         revived: result === 'revived',
+        stabilized: newState.stable,
         dead: newState.dead
       });
     } catch (error) {
@@ -6886,6 +6898,51 @@ Keep responses concise but immersive. Stay in character as the DM.`;
       let monsters = encounter.monsters as MonsterInstance[];
       const playerPosition = encounter.playerPosition as { q: number, r: number };
 
+      // Check for victory before processing turns (all monsters defeated)
+      const allMonstersDefeated = monsters.every(m => m.currentHp <= 0);
+      if (allMonstersDefeated) {
+        // Award victory
+        const xpReward = encounter.experienceReward || 0;
+        const treasureLoot = encounter.loot as TreasureLoot | null;
+        const goldEarned = treasureLoot?.coins?.gold || 0;
+        
+        await storage.addExperience(character.id, xpReward);
+        await storage.updateSoloEncounter(encounter.id, { status: 'completed' });
+        
+        // Clear unconscious condition if present (stabilized by combat ending)
+        const playerConditions = combatState.playerConditions || [];
+        const updatedConditions = playerConditions.filter((c: any) => c.id !== 'unconscious');
+        combatState.playerConditions = updatedConditions;
+        combatState.playerDeathSaves = undefined;
+        
+        await storage.updateSoloEncounter(encounter.id, { 
+          status: 'completed',
+          combatState: combatState
+        });
+        
+        await storage.createSoloLog({
+          sessionId,
+          type: 'combat_end',
+          actor: 'system',
+          payload: { victory: true, xpTotal: xpReward, goldEarned },
+          result: 'victory'
+        });
+        
+        res.json({
+          round,
+          victory: {
+            rewards: {
+              totalXP: xpReward,
+              xpPerCharacter: xpReward,
+              coins: treasureLoot?.coins,
+              magicItems: treasureLoot?.items || []
+            }
+          },
+          message: `Victory! All enemies have been defeated. You earned ${xpReward} XP!`
+        });
+        return;
+      }
+
       // Process all monster turns until it's the player's turn again
       const monsterActions: any[] = [];
       let playerDamageTotal = 0;
@@ -7060,12 +7117,18 @@ Keep responses concise but immersive. Stay in character as the DM.`;
 
       // Reset player's turn state for new turn
       const playerSpeed = getPlayerSpeed(character);
+      
+      // Check if player is unconscious - they can only roll death saves
+      const isUnconscious = (combatState.playerConditions || []).some(
+        (c: any) => c.id === 'unconscious'
+      );
+      
       combatState.turnStates['player'] = {
         id: 'player',
         isPlayer: true,
-        movementRemaining: playerSpeed,
-        actionUsed: false,
-        bonusActionUsed: false,
+        movementRemaining: isUnconscious ? 0 : playerSpeed, // No movement when unconscious
+        actionUsed: isUnconscious, // Can't take actions when unconscious
+        bonusActionUsed: isUnconscious, // Can't take bonus actions when unconscious
         reactionUsed: false,
         deathSaveRolledThisTurn: false // Reset death save flag for new turn
       };

@@ -156,6 +156,18 @@ async function fleeCombat(sessionId: string): Promise<any> {
   return res.json();
 }
 
+async function rollDeathSave(sessionId: string): Promise<any> {
+  const res = await fetch(`/api/solo-sessions/${sessionId}/combat/death-save`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+  });
+  if (!res.ok) {
+    const err = await res.json();
+    throw new Error(err.error || "Failed to roll death save");
+  }
+  return res.json();
+}
+
 async function takeRest(sessionId: string, restType: 'short' | 'long', hitDiceToSpend: number = 0): Promise<any> {
   const res = await fetch(`/api/solo-sessions/${sessionId}/rest`, {
     method: "POST",
@@ -2651,8 +2663,12 @@ function CombatActionBar({
   onDisengage,
   onEndTurn,
   onFlee,
+  onRollDeathSave,
   isPending,
-  onSetAttackMode
+  onSetAttackMode,
+  isUnconscious,
+  deathSaves,
+  deathSaveRolledThisTurn
 }: {
   selectedMonster: MonsterInstance | null;
   turnState: CombatantTurnState | null;
@@ -2665,8 +2681,12 @@ function CombatActionBar({
   onDisengage: () => void;
   onEndTurn: () => void;
   onFlee: () => void;
+  onRollDeathSave: () => void;
   isPending: boolean;
   onSetAttackMode: (mode: 'melee' | 'ranged' | null) => void;
+  isUnconscious: boolean;
+  deathSaves?: { successes: number; failures: number; stable: boolean; dead: boolean };
+  deathSaveRolledThisTurn?: boolean;
 }) {
   const [showSpells, setShowSpells] = useState(false);
   const [showAbilities, setShowAbilities] = useState(false);
@@ -2772,6 +2792,79 @@ function CombatActionBar({
     onCastSpell(typeof spell === 'string' ? spell : spell.name);
     setShowSpells(false);
   };
+  
+  if (isUnconscious) {
+    const successes = deathSaves?.successes || 0;
+    const failures = deathSaves?.failures || 0;
+    const isStable = deathSaves?.stable || false;
+    const canRollDeathSave = !deathSaveRolledThisTurn && !isStable;
+    
+    return (
+      <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40">
+        <div className="flex flex-col items-center gap-3 p-6 bg-gradient-to-b from-gray-900 to-black rounded-xl border-2 border-red-600 shadow-2xl shadow-red-900/50">
+          <div className="text-center">
+            <div className="text-red-500 font-display text-xl mb-2 animate-pulse">UNCONSCIOUS</div>
+            <p className="text-gray-400 text-sm mb-4">You are dying. Roll a death save to survive.</p>
+          </div>
+          
+          <div className="flex items-center gap-6 mb-4">
+            <div className="text-center">
+              <div className="text-green-400 text-xs uppercase tracking-wider mb-1">Successes</div>
+              <div className="flex gap-1">
+                {[0, 1, 2].map(i => (
+                  <div key={i} className={`w-4 h-4 rounded-full border-2 ${i < successes ? 'bg-green-500 border-green-400' : 'border-gray-600'}`} />
+                ))}
+              </div>
+            </div>
+            <div className="w-px h-8 bg-gray-600" />
+            <div className="text-center">
+              <div className="text-red-400 text-xs uppercase tracking-wider mb-1">Failures</div>
+              <div className="flex gap-1">
+                {[0, 1, 2].map(i => (
+                  <div key={i} className={`w-4 h-4 rounded-full border-2 ${i < failures ? 'bg-red-500 border-red-400' : 'border-gray-600'}`} />
+                ))}
+              </div>
+            </div>
+          </div>
+          
+          {isStable && (
+            <div className="text-amber-400 text-sm mb-2">You are stable but unconscious.</div>
+          )}
+          
+          <div className="flex gap-3">
+            <button
+              onClick={onRollDeathSave}
+              disabled={isPending || !canRollDeathSave}
+              className={`
+                px-6 py-3 rounded-lg font-display text-lg
+                transition-all duration-200
+                ${canRollDeathSave 
+                  ? 'bg-gradient-to-b from-red-700 to-red-900 border-2 border-red-500 text-white hover:scale-105 hover:brightness-110 cursor-pointer' 
+                  : 'bg-gray-700 border-2 border-gray-600 text-gray-400 cursor-not-allowed'
+                }
+              `}
+              data-testid="death-save-button"
+            >
+              {deathSaveRolledThisTurn ? 'Death Save Rolled' : 'Roll Death Save'}
+            </button>
+            
+            <button
+              onClick={onEndTurn}
+              disabled={isPending}
+              className={`
+                px-4 py-3 rounded-lg border-2 border-gray-500 bg-gray-800 text-gray-300
+                transition-all duration-200 hover:brightness-110
+                ${isPending ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
+              `}
+              data-testid="end-turn-unconscious"
+            >
+              End Turn
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
   
   return (
     <>
@@ -4777,10 +4870,18 @@ function CombatView({
         setCombatMessages(prev => [...prev, action.message]);
       });
       setCombatMessages(prev => [...prev, result.message]);
-      setLocalHp(result.currentHp);
+      if (result.currentHp !== undefined) {
+        setLocalHp(result.currentHp);
+      }
       queryClient.invalidateQueries({ queryKey: ['solo-session', sessionId] });
       
-      if (result.defeat) {
+      if (result.victory) {
+        setVictory({ 
+          xp: result.victory.rewards?.totalXP || 0,
+          loot: result.victory.rewards
+        });
+        onCombatEnded?.();
+      } else if (result.defeat) {
         setDefeat(true);
         onCombatEnded?.();
         onCombatEnd();
@@ -4814,6 +4915,40 @@ function CombatView({
       toast({
         title: "Flee Failed",
         description: "Could not escape",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const deathSaveMutation = useMutation({
+    mutationFn: () => rollDeathSave(sessionId),
+    onSuccess: (result) => {
+      setCombatMessages(prev => [...prev, result.message]);
+      if (result.rolls) {
+        setCurrentRolls(result.rolls);
+      }
+      queryClient.invalidateQueries({ queryKey: ['solo-session', sessionId] });
+      
+      if (result.stabilized) {
+        toast({
+          title: "Stabilized!",
+          description: "You are stable but still unconscious.",
+        });
+      } else if (result.revived) {
+        toast({
+          title: "Back on Your Feet!",
+          description: `Critical success! You regain 1 HP.`,
+        });
+      } else if (result.dead) {
+        setDefeat(true);
+        onCombatEnded?.();
+        onCombatEnd();
+      }
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Death Save Failed",
+        description: error.message,
         variant: "destructive",
       });
     },
@@ -4936,7 +5071,7 @@ function CombatView({
     standardActionMutation.mutate('Disengage');
   };
 
-  const isPending = moveMutation.isPending || attackMutation.isPending || endTurnMutation.isPending || fleeMutation.isPending || spellMutation.isPending || abilityMutation.isPending || standardActionMutation.isPending;
+  const isPending = moveMutation.isPending || attackMutation.isPending || endTurnMutation.isPending || fleeMutation.isPending || deathSaveMutation.isPending || spellMutation.isPending || abilityMutation.isPending || standardActionMutation.isPending;
 
   if (victory) {
     return (
@@ -5068,8 +5203,12 @@ function CombatView({
         onDisengage={handleDisengage}
         onEndTurn={() => endTurnMutation.mutate()}
         onFlee={() => fleeMutation.mutate()}
+        onRollDeathSave={() => deathSaveMutation.mutate()}
         isPending={isPending}
         onSetAttackMode={setAttackMode}
+        isUnconscious={playerConditions.some((c: any) => c.id === 'unconscious')}
+        deathSaves={combatState?.playerDeathSaves}
+        deathSaveRolledThisTurn={playerTurnState?.deathSaveRolledThisTurn}
       />
     </div>
   );
