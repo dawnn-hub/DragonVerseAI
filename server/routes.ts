@@ -5781,6 +5781,284 @@ Make it appropriate for the character's level and class. Be creative and atmosph
     }
   });
 
+  // PHB Rest System - Short and Long Rests
+  app.post("/api/solo-sessions/:sessionId/rest", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const { sessionId } = req.params;
+      const { restType, hitDiceToSpend = 0 } = req.body; // restType: 'short' or 'long'
+
+      if (!['short', 'long'].includes(restType)) {
+        res.status(400).json({ error: "Invalid rest type. Must be 'short' or 'long'." });
+        return;
+      }
+
+      const session = await storage.getSoloSession(sessionId);
+      if (!session || session.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+
+      // Cannot rest during active combat
+      const activeEncounter = await storage.getActiveEncounterBySessionId(sessionId);
+      if (activeEncounter) {
+        res.status(400).json({ error: "Cannot rest during active combat" });
+        return;
+      }
+
+      const character = await storage.getCharacter(session.characterId);
+      if (!character) {
+        res.status(404).json({ error: "Character not found" });
+        return;
+      }
+
+      // Get class hit die type (PHB p. 12)
+      const getHitDieType = (className: string): number => {
+        const classHitDice: Record<string, number> = {
+          'barbarian': 12, // d12
+          'fighter': 10, 'paladin': 10, 'ranger': 10, // d10
+          'bard': 8, 'cleric': 8, 'druid': 8, 'monk': 8, 'rogue': 8, 'warlock': 8, // d8
+          'sorcerer': 6, 'wizard': 6, // d6
+        };
+        return classHitDice[className.toLowerCase()] || 8;
+      };
+
+      const hitDieType = getHitDieType(character.class);
+      const conMod = getAbilityMod(character.con);
+      let currentHp = session.currentHp || 0;
+      const maxHp = session.maxHp || character.hitPoints;
+      let hitDiceRemaining = session.hitDiceRemaining ?? character.level;
+      const hitDiceMax = character.level;
+      let classResources = (session.classResources as ClassResources) || {};
+      let spellSlots = (session.spellSlots as Record<string, { used: number; max: number }>) || {};
+
+      const healingRolls: number[] = [];
+      let totalHealing = 0;
+      let resourcesRecovered: string[] = [];
+      let randomEncounter = false;
+
+      if (restType === 'short') {
+        // SHORT REST (PHB p. 186)
+        // 25% random encounter chance
+        if (Math.random() < 0.25) {
+          randomEncounter = true;
+        } else {
+          // Spend hit dice to heal
+          const diceToSpend = Math.min(hitDiceToSpend, hitDiceRemaining);
+          for (let i = 0; i < diceToSpend; i++) {
+            const roll = rollDice(1, hitDieType);
+            const healing = Math.max(0, roll + conMod); // PHB: minimum 0 HP per die
+            healingRolls.push(roll);
+            totalHealing += healing;
+          }
+          hitDiceRemaining -= diceToSpend;
+          currentHp = Math.min(maxHp, currentHp + totalHealing);
+
+          // Recover short rest class features
+          const classLower = character.class.toLowerCase();
+          
+          // Fighter: Second Wind, Action Surge
+          if (classLower === 'fighter') {
+            if (classResources.secondWind) {
+              classResources.secondWind.current = classResources.secondWind.max;
+              resourcesRecovered.push('Second Wind');
+            }
+            // Action Surge recovers on short rest at level 17+
+            if (character.level >= 17 && classResources.actionSurge) {
+              classResources.actionSurge.current = Math.min(
+                classResources.actionSurge.current + 1,
+                classResources.actionSurge.max
+              );
+              resourcesRecovered.push('Action Surge');
+            }
+          }
+          
+          // Monk: Ki Points
+          if (classLower === 'monk' && classResources.kiPoints) {
+            classResources.kiPoints.current = classResources.kiPoints.max;
+            resourcesRecovered.push('Ki Points');
+          }
+          
+          // Warlock: Pact Magic spell slots
+          if (classLower === 'warlock') {
+            for (const level in spellSlots) {
+              spellSlots[level].used = 0;
+            }
+            resourcesRecovered.push('Pact Magic Slots');
+          }
+          
+          // Bard: Bardic Inspiration at level 5+
+          if (classLower === 'bard' && character.level >= 5 && classResources.bardicInspiration) {
+            classResources.bardicInspiration.current = classResources.bardicInspiration.max;
+            resourcesRecovered.push('Bardic Inspiration');
+          }
+          
+          // Cleric/Paladin: Channel Divinity
+          if ((classLower === 'cleric' || classLower === 'paladin') && classResources.channelDivinity) {
+            classResources.channelDivinity.current = classResources.channelDivinity.max;
+            resourcesRecovered.push('Channel Divinity');
+          }
+          
+          // Druid: Wild Shape (2 uses, recover on short rest)
+          if (classLower === 'druid' && classResources.wildShapeUses) {
+            classResources.wildShapeUses.current = classResources.wildShapeUses.max;
+            resourcesRecovered.push('Wild Shape');
+          }
+        }
+      } else {
+        // LONG REST (PHB p. 186)
+        // Check 24-hour cooldown
+        const lastLongRest = session.lastLongRestAt;
+        const now = new Date();
+        if (lastLongRest) {
+          const hoursSinceLastRest = (now.getTime() - new Date(lastLongRest).getTime()) / (1000 * 60 * 60);
+          if (hoursSinceLastRest < 24) {
+            res.status(400).json({ 
+              error: `You must wait ${Math.ceil(24 - hoursSinceLastRest)} more hours before taking another long rest.` 
+            });
+            return;
+          }
+        }
+
+        // 15% random encounter chance during long rest
+        if (Math.random() < 0.15) {
+          randomEncounter = true;
+        } else {
+          // Full HP recovery
+          totalHealing = maxHp - currentHp;
+          currentHp = maxHp;
+          resourcesRecovered.push('Full HP');
+
+          // Recover half hit dice (rounded down, minimum 1)
+          const diceRecovered = Math.max(1, Math.floor(hitDiceMax / 2));
+          hitDiceRemaining = Math.min(hitDiceMax, hitDiceRemaining + diceRecovered);
+          resourcesRecovered.push(`${diceRecovered} Hit Dice`);
+
+          // Recover ALL spell slots (except Warlock which uses short rest)
+          const classLower = character.class.toLowerCase();
+          if (classLower !== 'warlock') {
+            for (const level in spellSlots) {
+              spellSlots[level].used = 0;
+            }
+            if (Object.keys(spellSlots).length > 0) {
+              resourcesRecovered.push('All Spell Slots');
+            }
+          }
+
+          // Recover ALL class resources
+          if (classResources.rageUses) {
+            classResources.rageUses.current = classResources.rageUses.max;
+            resourcesRecovered.push('Rage');
+          }
+          if (classResources.bardicInspiration) {
+            classResources.bardicInspiration.current = classResources.bardicInspiration.max;
+            resourcesRecovered.push('Bardic Inspiration');
+          }
+          if (classResources.channelDivinity) {
+            classResources.channelDivinity.current = classResources.channelDivinity.max;
+            resourcesRecovered.push('Channel Divinity');
+          }
+          if (classResources.layOnHandsPool !== undefined) {
+            classResources.layOnHandsPool = character.level * 5; // 5 HP per paladin level
+            resourcesRecovered.push('Lay on Hands');
+          }
+          if (classResources.wildShapeUses) {
+            classResources.wildShapeUses.current = classResources.wildShapeUses.max;
+            resourcesRecovered.push('Wild Shape');
+          }
+          if (classResources.actionSurge) {
+            classResources.actionSurge.current = classResources.actionSurge.max;
+            resourcesRecovered.push('Action Surge');
+          }
+          if (classResources.secondWind) {
+            classResources.secondWind.current = classResources.secondWind.max;
+            resourcesRecovered.push('Second Wind');
+          }
+          if (classResources.kiPoints) {
+            classResources.kiPoints.current = classResources.kiPoints.max;
+            resourcesRecovered.push('Ki Points');
+          }
+          if (classResources.sorceryPoints) {
+            classResources.sorceryPoints.current = classResources.sorceryPoints.max;
+            resourcesRecovered.push('Sorcery Points');
+          }
+          if (classResources.arcaneRecovery) {
+            classResources.arcaneRecovery.usedThisDay = false;
+            resourcesRecovered.push('Arcane Recovery');
+          }
+
+          // Remove temporary conditions (like exhaustion level -1)
+          // TODO: Implement exhaustion tracking
+        }
+      }
+
+      if (randomEncounter) {
+        // Trigger random encounter - rest is interrupted
+        await storage.createSoloLog({
+          sessionId,
+          type: 'rest_interrupted',
+          actor: 'system',
+          payload: { restType },
+          result: 'encounter'
+        });
+
+        res.json({
+          success: false,
+          interrupted: true,
+          restType,
+          message: `Your ${restType} rest is interrupted by approaching danger! Prepare for combat!`
+        });
+        return;
+      }
+
+      // Update session with recovered resources
+      await storage.updateSoloSession(sessionId, userId, {
+        currentHp,
+        hitDiceRemaining,
+        classResources,
+        spellSlots,
+        ...(restType === 'long' ? { lastLongRestAt: new Date() } : {})
+      });
+
+      // Log the rest
+      await storage.createSoloLog({
+        sessionId,
+        type: restType === 'short' ? 'short_rest' : 'long_rest',
+        actor: character.name,
+        payload: { 
+          healing: totalHealing, 
+          hitDiceSpent: hitDiceToSpend,
+          hitDiceRemaining,
+          resourcesRecovered
+        },
+        result: 'success'
+      });
+
+      const restDescription = restType === 'short' 
+        ? `You take a short rest (1 hour). ${hitDiceToSpend > 0 ? `Spent ${hitDiceToSpend} hit dice (d${hitDieType}+${conMod}): ${healingRolls.join(', ')} for ${totalHealing} HP healed.` : 'No hit dice spent.'}`
+        : `You take a long rest (8 hours). Fully recovered!`;
+
+      res.json({
+        success: true,
+        restType,
+        healing: totalHealing,
+        healingRolls: restType === 'short' ? healingRolls : undefined,
+        hitDieType,
+        conMod,
+        currentHp,
+        maxHp,
+        hitDiceRemaining,
+        hitDiceMax,
+        resourcesRecovered,
+        message: restDescription
+      });
+
+    } catch (error) {
+      console.error("Rest error:", error);
+      res.status(500).json({ error: "Failed to process rest" });
+    }
+  });
+
   // AI DM Response Route - Enhanced with D&D 5e Rules
   app.post("/api/ai/dm-response", async (req, res) => {
     try {

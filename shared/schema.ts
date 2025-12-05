@@ -226,6 +226,7 @@ export const soloSessions = pgTable("solo_sessions", {
   tempHp: integer("temp_hp").default(0),
   hitDiceRemaining: integer("hit_dice_remaining"), // PHB p. 186 - Hit dice for short rest healing
   hitDiceMax: integer("hit_dice_max"), // Max hit dice = character level
+  lastLongRestAt: timestamp("last_long_rest_at"), // Track 24-hour long rest cooldown
   spellSlots: jsonb("spell_slots").default({}), // { "1": { used: 0, max: 2 }, "2": { used: 0, max: 1 }, ... }
   classResources: jsonb("class_resources").default({}), // ClassResources - Rage uses, Ki points, Channel Divinity, etc.
   conditions: text("conditions").array().default([]), // ['poisoned', 'prone', etc.]

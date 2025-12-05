@@ -1,0 +1,93 @@
+Resting in D&D 5e allows characters (and creatures) to recover hit points (HP), Hit Dice, spell slots, and class features after adventuring. There are two types: Short Rest (quick recovery during the day) and Long Rest (full reset to end the day). Rests require downtime with limited activity—strenuous actions (combat, marching, spellcasting) interrupt them.
+Rests occur outside combat, typically between encounters. The Dungeon Master (DM) decides if a location is safe (e.g., no random encounters). Elves trance for 4 hours instead of 8 for long rests.
+Hit Dice: The Core Recovery Mechanic
+
+What They Are: Each class has a Hit Die type (e.g., Fighter d10, Wizard d6). You have one per character level (max = level).
+Short Rest Use: Spend any number (up to max). For each: Roll the die + Constitution modifier (min 0). Regain that HP. Decide sequentially ("spend another?").
+Long Rest Recovery: Regain half your total Hit Dice (rounded down, min 1). E.g., Level 8 Fighter (8d10): Regain 4d10.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+MechanicShort RestLong RestHP RecoverySpend Hit Dice (roll + CON mod)All lost HP (no rolls needed)Hit Dice RecoveryNoneHalf total (min 1)
+Short Rest
+A short rest is at least 1 hour of downtime. Characters do nothing strenuous: eating, drinking, reading, tending wounds.
+
+Interruption: Any strenuous activity (even 1 minute of combat) ends it—no benefits. Restart from scratch.
+Benefits:
+Spend Hit Dice for HP (as above).
+Recover short-rest features (e.g., Warlock spell slots, Monk Ki, Fighter Second Wind).
+
+Frequency: Unlimited (time/resource-limited). Take after combats or delves.
+
+Example: After a fight, your level 3 party (3 Hit Dice each) short rests 1 hour. Rogue (d8) spends 2d8 +2 CON: Rolls 5+7 +2+2 = 16 HP.
+Long Rest
+A long rest is at least 8 hours of downtime: Sleep (or trance) + light activity (≤2 hours total: reading, talking, eating, watch).
+
+Interruption:Interruption LengthResult≤1 hour strenuous (e.g., quick fight)Resume—no penalty.>1 hour strenuous (walking, fighting, spells)Restart entire rest. No benefits until completed.
+Benefits (at end):
+All HP.
+Half Hit Dice.
+All spell slots.
+All class features expended (e.g., Bard inspirations, Paladin Lay on Hands).
+Remove 1 level of exhaustion.
+
+Requirements/Limits:
+1 per 24 hours (can't double up).
+Start with ≥1 HP (unconscious characters get none).
+
+
+Example: Camp 8 hours (6 sleep, 2 watch). Orc ambush (30-min fight): Resume. Hour-long chase: Restart.
+Key Rules & Tips
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+RuleDetails24-Hour ClockLong rests track from start. E.g., Start 10 PM Monday → Next at 10 PM Tuesday.Short During Long?RAW: Possible (first hour), but flavor separates ("shorts mid-day, long ends day"). DM call; often no extra short benefits.Group RestsParty rests together; one watches (light activity).Class FeaturesCheck class: Shorts for martials (Battlemaster superiority dice), longs for most (spell slots).ExhaustionFrom no sleep/starvation. Long rest cures 1 level (6 = death).Variants (DMG p.267)Optional: Slow Recovery (1/day long), Gritty (short=8hr, long=1wk)—DM chooses.
+Rests balance resource management: Plan around 6-8 encounters/day (2 shorts + 1 long). Unsafe areas? Risk encounters!
