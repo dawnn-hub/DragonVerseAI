@@ -2339,7 +2339,8 @@ function CombatHexGrid({
   attackRange,
   rangedAttackRange,
   spellTargeting,
-  onCancelSpellTargeting
+  onCancelSpellTargeting,
+  onConfirmSpellTarget
 }: { 
   map: SoloMap;
   playerPosition: { q: number; r: number };
@@ -2354,6 +2355,7 @@ function CombatHexGrid({
   rangedAttackRange?: number; // Ranged attack range in feet (60-120)
   spellTargeting?: SpellTargetingState | null;
   onCancelSpellTargeting?: () => void;
+  onConfirmSpellTarget?: (monster: MonsterInstance) => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -2919,6 +2921,24 @@ function CombatHexGrid({
               {spellTargeting.areaOfEffect && ` | AoE: ${spellTargeting.areaOfEffect.size}ft ${spellTargeting.areaOfEffect.type}`}
             </span>
           </div>
+          {selectedMonster && onConfirmSpellTarget && (() => {
+            const dist = hexDistance(selectedMonster.position, playerPosition);
+            const distFeet = dist * 5;
+            const inRange = distFeet <= spellTargeting.range || spellTargeting.range === 0;
+            return inRange ? (
+              <button 
+                onClick={() => onConfirmSpellTarget(selectedMonster)}
+                className="ml-2 bg-green-600 hover:bg-green-500 text-white px-3 py-1 rounded text-sm font-bold"
+                data-testid="confirm-spell-target"
+              >
+                Cast on {selectedMonster.name} ({distFeet}ft)
+              </button>
+            ) : (
+              <span className="ml-2 text-red-400 text-sm">
+                {selectedMonster.name} out of range ({distFeet}ft)
+              </span>
+            );
+          })()}
           {onCancelSpellTargeting && (
             <button 
               onClick={onCancelSpellTargeting}
@@ -5688,8 +5708,9 @@ function CombatView({
       if (isSelfOnly && !hasAoE) {
         // Self spells cast immediately
         spellMutation.mutate({ name: spellName, targetId: selectedMonster?.id });
-      } else if (needsTarget && !selectedMonster) {
-        // Enter spell targeting mode
+      } else if (needsTarget) {
+        // Always enter spell targeting mode for targeted spells to show range visualization
+        // This lets the user see the range ring and confirm the target
         const spellDisplayName = spellName.split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
         setSpellTargeting({
           spellName: spellDisplayName,
@@ -5700,10 +5721,10 @@ function CombatView({
         });
         toast({
           title: "Select Target",
-          description: `Click on a target or hex to cast ${spellDisplayName}.`
+          description: `Click on a target or hex to cast ${spellDisplayName}. Range: ${rangeFeet} ft.`
         });
       } else {
-        // Cast with selected monster
+        // Non-targeted spells cast immediately
         spellMutation.mutate({ name: spellName, targetId: selectedMonster?.id });
         setSpellTargeting(null);
       }
@@ -5824,6 +5845,13 @@ function CombatView({
             rangedAttackRange={attackMode === 'ranged' ? 120 : undefined}
             spellTargeting={spellTargeting}
             onCancelSpellTargeting={() => setSpellTargeting(null)}
+            onConfirmSpellTarget={(monster) => {
+              if (spellTargeting) {
+                const spellSlug = spellTargeting.spellName.toLowerCase().replace(/\s+/g, '-');
+                spellMutation.mutate({ name: spellSlug, targetId: monster.id });
+                setSpellTargeting(null);
+              }
+            }}
           />
         </div>
 
