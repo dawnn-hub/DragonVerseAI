@@ -341,6 +341,137 @@ export type SoloLog = typeof soloLogs.$inferSelect;
 // PHB Cover types (p. 196) - defined early for use in HexCell
 export type CoverType = 'none' | 'half' | 'threeQuarters' | 'full';
 
+// Terrain feature types - visual and mechanical modifiers for hex tiles
+export type TerrainFeature = 
+  | 'none'           // Basic terrain
+  | 'rocks'          // Rocky outcrop - half cover, doesn't block vision
+  | 'boulder'        // Large boulder - three-quarters cover, blocks vision
+  | 'tree'           // Single tree - half cover, doesn't block vision
+  | 'dense_trees'    // Dense tree cluster - three-quarters cover, blocks vision
+  | 'pillar'         // Stone pillar - half cover, blocks vision
+  | 'statue'         // Decorative statue - half cover, doesn't block vision
+  | 'rubble'         // Rubble pile - half cover, difficult terrain
+  | 'mushrooms'      // Giant mushrooms - half cover (cave/swamp)
+  | 'stalagmite'     // Cave formation - three-quarters cover, blocks vision
+  | 'altar'          // Temple altar - half cover
+  | 'tombstone'      // Graveyard marker - half cover
+  | 'crates'         // Wooden crates - half cover
+  | 'barrel'         // Storage barrel - half cover
+  | 'tent'           // Campsite tent - half cover
+  | 'campfire'       // Campfire - light source, difficult terrain
+  | 'ice_formation'  // Frozen ice - half cover, difficult terrain
+  | 'sand_dune'      // Desert dune - half cover, difficult terrain
+  | 'coral'          // Underwater/coast coral - half cover
+  | 'cliff_edge';    // Cliff/height boundary - blocks vision, impassable
+
+// Terrain feature registry with visual and mechanical properties
+export interface TerrainFeatureProperties {
+  name: string;
+  blocksVision: boolean;
+  cover: CoverType;
+  walkable: boolean;
+  difficultTerrain: boolean;
+  emoji: string; // For quick visual reference
+  color: string; // Base color for rendering
+}
+
+export const TERRAIN_FEATURE_REGISTRY: Record<TerrainFeature, TerrainFeatureProperties> = {
+  none: { name: 'Open Ground', blocksVision: false, cover: 'none', walkable: true, difficultTerrain: false, emoji: '', color: 'transparent' },
+  rocks: { name: 'Rocky Outcrop', blocksVision: false, cover: 'half', walkable: true, difficultTerrain: false, emoji: '🪨', color: '#5a5a5a' },
+  boulder: { name: 'Large Boulder', blocksVision: true, cover: 'threeQuarters', walkable: false, difficultTerrain: false, emoji: '⛰️', color: '#4a4a4a' },
+  tree: { name: 'Tree', blocksVision: false, cover: 'half', walkable: true, difficultTerrain: false, emoji: '🌲', color: '#2d5a2d' },
+  dense_trees: { name: 'Dense Trees', blocksVision: true, cover: 'threeQuarters', walkable: false, difficultTerrain: false, emoji: '🌳', color: '#1a4a1a' },
+  pillar: { name: 'Stone Pillar', blocksVision: true, cover: 'half', walkable: false, difficultTerrain: false, emoji: '🏛️', color: '#6a6a6a' },
+  statue: { name: 'Statue', blocksVision: false, cover: 'half', walkable: false, difficultTerrain: false, emoji: '🗿', color: '#7a7a7a' },
+  rubble: { name: 'Rubble', blocksVision: false, cover: 'half', walkable: true, difficultTerrain: true, emoji: '🧱', color: '#5a4a4a' },
+  mushrooms: { name: 'Giant Mushrooms', blocksVision: false, cover: 'half', walkable: true, difficultTerrain: false, emoji: '🍄', color: '#8a5a6a' },
+  stalagmite: { name: 'Stalagmite', blocksVision: true, cover: 'threeQuarters', walkable: false, difficultTerrain: false, emoji: '🗻', color: '#5a5040' },
+  altar: { name: 'Altar', blocksVision: false, cover: 'half', walkable: false, difficultTerrain: false, emoji: '⛩️', color: '#6a5a4a' },
+  tombstone: { name: 'Tombstone', blocksVision: false, cover: 'half', walkable: false, difficultTerrain: false, emoji: '🪦', color: '#5a5a5a' },
+  crates: { name: 'Crates', blocksVision: false, cover: 'half', walkable: false, difficultTerrain: false, emoji: '📦', color: '#6a5030' },
+  barrel: { name: 'Barrel', blocksVision: false, cover: 'half', walkable: false, difficultTerrain: false, emoji: '🛢️', color: '#5a4020' },
+  tent: { name: 'Tent', blocksVision: false, cover: 'half', walkable: false, difficultTerrain: false, emoji: '⛺', color: '#7a6a5a' },
+  campfire: { name: 'Campfire', blocksVision: false, cover: 'none', walkable: false, difficultTerrain: true, emoji: '🔥', color: '#ff6a30' },
+  ice_formation: { name: 'Ice Formation', blocksVision: false, cover: 'half', walkable: true, difficultTerrain: true, emoji: '🧊', color: '#a0d0e0' },
+  sand_dune: { name: 'Sand Dune', blocksVision: false, cover: 'half', walkable: true, difficultTerrain: true, emoji: '🏜️', color: '#c9a86c' },
+  coral: { name: 'Coral', blocksVision: false, cover: 'half', walkable: true, difficultTerrain: false, emoji: '🪸', color: '#e07060' },
+  cliff_edge: { name: 'Cliff Edge', blocksVision: true, cover: 'full', walkable: false, difficultTerrain: false, emoji: '🏔️', color: '#4a4050' },
+};
+
+// Environment-specific feature pools for map generation
+export const ENVIRONMENT_FEATURES: Record<string, { feature: TerrainFeature; weight: number }[]> = {
+  dungeon: [
+    { feature: 'pillar', weight: 20 },
+    { feature: 'rubble', weight: 15 },
+    { feature: 'crates', weight: 10 },
+    { feature: 'barrel', weight: 10 },
+    { feature: 'statue', weight: 5 },
+  ],
+  cave: [
+    { feature: 'stalagmite', weight: 25 },
+    { feature: 'rocks', weight: 20 },
+    { feature: 'boulder', weight: 15 },
+    { feature: 'mushrooms', weight: 15 },
+  ],
+  forest: [
+    { feature: 'tree', weight: 30 },
+    { feature: 'dense_trees', weight: 20 },
+    { feature: 'rocks', weight: 10 },
+    { feature: 'campfire', weight: 5 },
+  ],
+  swamp: [
+    { feature: 'tree', weight: 15 },
+    { feature: 'mushrooms', weight: 20 },
+    { feature: 'rocks', weight: 10 },
+  ],
+  ruins: [
+    { feature: 'pillar', weight: 25 },
+    { feature: 'rubble', weight: 25 },
+    { feature: 'statue', weight: 15 },
+    { feature: 'crates', weight: 5 },
+  ],
+  crypt: [
+    { feature: 'tombstone', weight: 30 },
+    { feature: 'pillar', weight: 20 },
+    { feature: 'altar', weight: 10 },
+    { feature: 'rubble', weight: 10 },
+  ],
+  temple: [
+    { feature: 'pillar', weight: 30 },
+    { feature: 'altar', weight: 20 },
+    { feature: 'statue', weight: 20 },
+  ],
+  desert: [
+    { feature: 'sand_dune', weight: 25 },
+    { feature: 'rocks', weight: 20 },
+    { feature: 'boulder', weight: 10 },
+    { feature: 'tent', weight: 5 },
+  ],
+  city: [
+    { feature: 'crates', weight: 20 },
+    { feature: 'barrel', weight: 20 },
+    { feature: 'statue', weight: 10 },
+  ],
+  village: [
+    { feature: 'barrel', weight: 15 },
+    { feature: 'crates', weight: 15 },
+    { feature: 'campfire', weight: 10 },
+    { feature: 'tent', weight: 10 },
+  ],
+  mountain: [
+    { feature: 'boulder', weight: 30 },
+    { feature: 'rocks', weight: 25 },
+    { feature: 'cliff_edge', weight: 15 },
+    { feature: 'ice_formation', weight: 10 },
+  ],
+  coast: [
+    { feature: 'rocks', weight: 20 },
+    { feature: 'coral', weight: 15 },
+    { feature: 'sand_dune', weight: 10 },
+    { feature: 'barrel', weight: 5 },
+  ],
+};
+
 // Type definitions for JSONB fields
 export interface HexCell {
   q: number;
@@ -352,6 +483,10 @@ export interface HexCell {
   // PHB Cover (p. 196)
   cover?: CoverType; // Cover provided by this hex
   difficultTerrain?: boolean; // Movement costs double
+  // Terrain features (rocks, trees, pillars, etc.)
+  feature?: TerrainFeature;
+  blocksVision?: boolean; // Whether this hex blocks line of sight
+  textureVariant?: number; // For visual variation (0-3)
 }
 
 export interface MonsterAction {
@@ -809,4 +944,208 @@ export function getHexesInVisionRange(
   }
   
   return hexes;
+}
+
+// Calculate hex distance
+export function hexDistance(q1: number, r1: number, q2: number, r2: number): number {
+  const dq = q2 - q1;
+  const dr = r2 - r1;
+  const ds = -dq - dr;
+  return Math.max(Math.abs(dq), Math.abs(dr), Math.abs(ds));
+}
+
+// Get hexes along a line from start to end using hex line-drawing algorithm
+export function getHexLine(q1: number, r1: number, q2: number, r2: number): Array<{ q: number; r: number }> {
+  const N = hexDistance(q1, r1, q2, r2);
+  if (N === 0) return [{ q: q1, r: r1 }];
+  
+  const results: Array<{ q: number; r: number }> = [];
+  
+  for (let i = 0; i <= N; i++) {
+    const t = N === 0 ? 0 : i / N;
+    const q = q1 + (q2 - q1) * t;
+    const r = r1 + (r2 - r1) * t;
+    
+    // Round to nearest hex
+    let rq = Math.round(q);
+    let rr = Math.round(r);
+    const rs = Math.round(-q - r);
+    
+    const q_diff = Math.abs(rq - q);
+    const r_diff = Math.abs(rr - r);
+    const s_diff = Math.abs(rs - (-q - r));
+    
+    if (q_diff > r_diff && q_diff > s_diff) {
+      rq = -rr - rs;
+    } else if (r_diff > s_diff) {
+      rr = -rq - rs;
+    }
+    
+    results.push({ q: rq, r: rr });
+  }
+  
+  return results;
+}
+
+// Check if a line of sight from start to end is blocked by any vision-blocking hexes
+export function isLineOfSightBlocked(
+  startQ: number,
+  startR: number,
+  endQ: number,
+  endR: number,
+  blockingHexes: Set<string>
+): boolean {
+  const line = getHexLine(startQ, startR, endQ, endR);
+  
+  // Check all hexes along the line except start and end
+  for (let i = 1; i < line.length - 1; i++) {
+    const hex = line[i];
+    const key = `${hex.q},${hex.r}`;
+    if (blockingHexes.has(key)) {
+      return true;
+    }
+  }
+  
+  return false;
+}
+
+// Helper to get cover value for a hex, checking both hex.cover and feature registry
+function getHexCoverValue(cell: HexCell): CoverType {
+  // First check explicit cover property on the hex
+  if (cell.cover && cell.cover !== 'none') {
+    return cell.cover as CoverType;
+  }
+  
+  // If no explicit cover, check if there's a feature with cover properties
+  if (cell.feature && TERRAIN_FEATURE_REGISTRY[cell.feature as TerrainFeature]) {
+    const featureProps = TERRAIN_FEATURE_REGISTRY[cell.feature as TerrainFeature];
+    if (featureProps.cover && featureProps.cover !== 'none') {
+      return featureProps.cover;
+    }
+  }
+  
+  return 'none';
+}
+
+// Calculate cover from line-of-fire obstructions between attacker and target (PHB p.196)
+// Returns the highest cover granted by any intervening terrain
+// Note: Only intervening hexes between attacker and defender contribute cover
+// The attacker's position does not grant cover to the defender
+export function getCoverFromLineOfFire(
+  attackerQ: number,
+  attackerR: number,
+  targetQ: number,
+  targetR: number,
+  layout: HexCell[]
+): CoverType {
+  // Build map of hex coordinates to their cover properties (from hex.cover or feature registry)
+  const hexCoverMap = new Map<string, CoverType>();
+  for (const cell of layout) {
+    const coverValue = getHexCoverValue(cell);
+    if (coverValue !== 'none') {
+      hexCoverMap.set(`${cell.q},${cell.r}`, coverValue);
+    }
+  }
+  
+  // Get the line of hexes between attacker and target
+  const line = getHexLine(attackerQ, attackerR, targetQ, targetR);
+  
+  // Track highest cover found along the line (excluding attacker and target positions)
+  let highestCover: CoverType = 'none';
+  const coverPriority: Record<CoverType, number> = {
+    'none': 0,
+    'half': 1,
+    'threeQuarters': 2,
+    'full': 3
+  };
+  
+  // Check all hexes along the line except start (attacker) and end (target)
+  // The attacker's position doesn't contribute cover to the defender
+  for (let i = 1; i < line.length - 1; i++) {
+    const hex = line[i];
+    const key = `${hex.q},${hex.r}`;
+    const hexCover = hexCoverMap.get(key);
+    
+    if (hexCover && coverPriority[hexCover] > coverPriority[highestCover]) {
+      highestCover = hexCover;
+      // If we found full cover, no need to check further
+      if (highestCover === 'full') {
+        return 'full';
+      }
+    }
+  }
+  
+  // Also check the target's own hex for its inherent cover
+  const targetHex = layout.find(h => h.q === targetQ && h.r === targetR);
+  if (targetHex) {
+    const targetCover = getHexCoverValue(targetHex);
+    if (coverPriority[targetCover] > coverPriority[highestCover]) {
+      highestCover = targetCover;
+    }
+  }
+  
+  return highestCover;
+}
+
+// Get hexes within vision range with line-of-sight blocking
+export function getHexesInVisionRangeWithBlocking(
+  centerQ: number,
+  centerR: number,
+  rangeHexes: number,
+  layout: HexCell[]
+): Array<{ q: number; r: number }> {
+  // Build set of blocking hex coordinates
+  const blockingHexes = new Set<string>();
+  for (const cell of layout) {
+    if (cell.blocksVision || cell.terrain === 'wall') {
+      blockingHexes.add(`${cell.q},${cell.r}`);
+    }
+  }
+  
+  const visibleHexes: Array<{ q: number; r: number }> = [];
+  const allHexesInRange = getHexesInVisionRange(centerQ, centerR, rangeHexes);
+  
+  for (const hex of allHexesInRange) {
+    // Always can see own position
+    if (hex.q === centerQ && hex.r === centerR) {
+      visibleHexes.push(hex);
+      continue;
+    }
+    
+    // Check line of sight
+    if (!isLineOfSightBlocked(centerQ, centerR, hex.q, hex.r, blockingHexes)) {
+      visibleHexes.push(hex);
+      
+      // Also reveal the blocking hex itself if we can see up to it
+      // (you can see a wall but not past it)
+      const key = `${hex.q},${hex.r}`;
+      if (blockingHexes.has(key)) {
+        // The blocking hex is visible
+      }
+    } else {
+      // Check if the target hex itself is the blocker (we can see the wall)
+      const line = getHexLine(centerQ, centerR, hex.q, hex.r);
+      if (line.length >= 2) {
+        // Check if the blocking is the target hex itself
+        const targetKey = `${hex.q},${hex.r}`;
+        if (blockingHexes.has(targetKey)) {
+          // Check if we can see up to this hex (only blocked by this hex, not others)
+          let isOnlyBlockedBySelf = true;
+          for (let i = 1; i < line.length - 1; i++) {
+            const checkHex = line[i];
+            const checkKey = `${checkHex.q},${checkHex.r}`;
+            if (blockingHexes.has(checkKey)) {
+              isOnlyBlockedBySelf = false;
+              break;
+            }
+          }
+          if (isOnlyBlockedBySelf) {
+            visibleHexes.push(hex);
+          }
+        }
+      }
+    }
+  }
+  
+  return visibleHexes;
 }

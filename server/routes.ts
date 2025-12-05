@@ -27,10 +27,15 @@ import {
   type ActiveCondition,
   type ConcentrationState,
   type CoverType,
+  type TerrainFeature,
   XP_THRESHOLDS,
   CR_XP,
   getVisionRangeInHexes,
-  getHexesInVisionRange
+  getHexesInVisionRange,
+  getHexesInVisionRangeWithBlocking,
+  getCoverFromLineOfFire,
+  TERRAIN_FEATURE_REGISTRY,
+  ENVIRONMENT_FEATURES
 } from "@shared/schema";
 import {
   CONDITIONS,
@@ -162,6 +167,25 @@ function deriveEnvironmentFromDescription(description: string, campaignSetting?:
   return 'dungeon';
 }
 
+// Helper function to select a random terrain feature for an environment
+function selectTerrainFeature(environment: string): TerrainFeature | undefined {
+  const features = ENVIRONMENT_FEATURES[environment] || ENVIRONMENT_FEATURES.dungeon;
+  if (!features || features.length === 0) return undefined;
+  
+  const totalWeight = features.reduce((sum, f) => sum + f.weight, 0);
+  const roll = Math.random() * totalWeight;
+  let cumulative = 0;
+  
+  for (const f of features) {
+    cumulative += f.weight;
+    if (roll < cumulative) {
+      return f.feature;
+    }
+  }
+  
+  return undefined;
+}
+
 // Helper function to generate a hex map procedurally
 function generateHexMap(width: number, height: number, theme: string): HexCell[] {
   const cells: HexCell[] = [];
@@ -172,10 +196,35 @@ function generateHexMap(width: number, height: number, theme: string): HexCell[]
     forest: { floor: 80, wall: 15, water: 3, chest: 2 },
     ruins: { floor: 60, wall: 30, door: 5, chest: 3, stairs: 2 },
     castle: { floor: 65, wall: 25, door: 7, chest: 2, stairs: 1 },
-    crypt: { floor: 55, wall: 35, door: 5, chest: 3, stairs: 2 }
+    crypt: { floor: 55, wall: 35, door: 5, chest: 3, stairs: 2 },
+    swamp: { floor: 60, wall: 10, water: 25, chest: 2, lava: 0, pit: 3 },
+    temple: { floor: 65, wall: 25, door: 5, chest: 3, stairs: 2 },
+    desert: { floor: 85, wall: 10, water: 2, chest: 3 },
+    city: { floor: 70, wall: 25, door: 3, chest: 2 },
+    village: { floor: 75, wall: 15, door: 5, chest: 3, water: 2 },
+    mountain: { floor: 55, wall: 35, water: 5, chest: 2, pit: 3 },
+    coast: { floor: 50, wall: 15, water: 30, chest: 3, pit: 2 },
   };
   
   const weights = terrainWeights[theme] || terrainWeights.dungeon;
+  
+  // Feature density varies by environment (percentage of floor tiles that get features)
+  const featureDensity: Record<string, number> = {
+    dungeon: 0.12,
+    cave: 0.18,
+    forest: 0.25,
+    swamp: 0.15,
+    ruins: 0.20,
+    crypt: 0.15,
+    temple: 0.18,
+    desert: 0.10,
+    city: 0.15,
+    village: 0.12,
+    mountain: 0.22,
+    coast: 0.12,
+  };
+  
+  const density = featureDensity[theme] || 0.12;
   
   for (let r = 0; r < height; r++) {
     for (let q = 0; q < width; q++) {
@@ -186,7 +235,10 @@ function generateHexMap(width: number, height: number, theme: string): HexCell[]
         cells.push({
           q, r,
           terrain: 'wall',
-          walkable: false
+          walkable: false,
+          blocksVision: true,
+          cover: 'full',
+          textureVariant: Math.floor(Math.random() * 4)
         });
         continue;
       }
@@ -204,8 +256,12 @@ function generateHexMap(width: number, height: number, theme: string): HexCell[]
         }
       }
       
-      // Determine walkability
-      const walkable = !['wall', 'water', 'lava', 'pit'].includes(selectedTerrain);
+      // Determine base walkability
+      let walkable = !['wall', 'water', 'lava', 'pit'].includes(selectedTerrain);
+      let blocksVision = selectedTerrain === 'wall';
+      let cover: CoverType = selectedTerrain === 'wall' ? 'full' : 'none';
+      let difficultTerrain = selectedTerrain === 'water' || selectedTerrain === 'lava';
+      let feature: TerrainFeature | undefined = undefined;
       
       // Add contents for special tiles
       let contents: string | undefined;
@@ -216,22 +272,55 @@ function generateHexMap(width: number, height: number, theme: string): HexCell[]
         contents = 'monster_spawn';
       }
       
+      // Add terrain features to floor tiles (not on special content tiles)
+      if (selectedTerrain === 'floor' && !contents && Math.random() < density) {
+        feature = selectTerrainFeature(theme);
+        if (feature && feature !== 'none') {
+          const props = TERRAIN_FEATURE_REGISTRY[feature];
+          if (props) {
+            walkable = props.walkable;
+            blocksVision = props.blocksVision;
+            cover = props.cover;
+            difficultTerrain = props.difficultTerrain;
+          }
+        }
+      }
+      
       cells.push({
         q, r,
         terrain: selectedTerrain,
         walkable,
-        contents
+        contents,
+        cover,
+        difficultTerrain,
+        feature,
+        blocksVision,
+        textureVariant: Math.floor(Math.random() * 4)
       });
     }
   }
   
-  // Ensure starting area is walkable
+  // Ensure starting area is walkable and clear of obstacles
   const startCells = cells.filter(c => c.q >= 1 && c.q <= 3 && c.r >= 1 && c.r <= 3);
   startCells.forEach(c => {
     c.terrain = 'floor';
     c.walkable = true;
     c.contents = undefined;
+    c.feature = undefined;
+    c.blocksVision = false;
+    c.cover = 'none';
+    c.difficultTerrain = false;
   });
+  
+  // Add a rest area somewhere on the map
+  const restAreaCandidates = cells.filter(c => 
+    c.walkable && !c.contents && !c.feature && 
+    c.q > 5 && c.r > 5 && c.q < width - 3 && c.r < height - 3
+  );
+  if (restAreaCandidates.length > 0) {
+    const restCell = restAreaCandidates[Math.floor(Math.random() * restAreaCandidates.length)];
+    restCell.contents = 'rest_area';
+  }
   
   return cells;
 }
@@ -1461,8 +1550,16 @@ async function executeMonsterTurn(
   const spellcasterClasses = ['wizard', 'sorcerer', 'warlock', 'cleric', 'druid', 'bard'];
   const isPlayerSpellcaster = spellcasterClasses.includes(character.class.toLowerCase());
   
-  // Estimate player AC for tactical decisions
-  const playerAC = calculateAC(character);
+  // Estimate player AC for tactical decisions (including cover from line-of-fire obstructions)
+  const basePlayerAC = calculateAC(character);
+  // Calculate cover from intervening terrain AND player's hex (PHB p.196)
+  const playerCover = getCoverFromLineOfFire(
+    monster.position.q, monster.position.r,
+    playerPosition.q, playerPosition.r,
+    combatMapLayout
+  );
+  const playerCoverBonus = playerCover === 'half' ? 2 : playerCover === 'threeQuarters' ? 5 : 0;
+  const playerAC = basePlayerAC + playerCoverBonus;
   const estimatedAC = playerAC >= 18 ? 'high' : playerAC >= 14 ? 'medium' : 'low';
   
   // Count nearby allies
@@ -1668,14 +1765,32 @@ async function executeMonsterTurn(
     };
   }
   
-  // Execute the attack
+  // Recalculate cover from monster's new position after movement
+  const updatedPlayerCover = getCoverFromLineOfFire(
+    monster.position.q, monster.position.r,
+    playerPosition.q, playerPosition.r,
+    combatMapLayout
+  );
+  const updatedPlayerCoverBonus = updatedPlayerCover === 'half' ? 2 : updatedPlayerCover === 'threeQuarters' ? 5 : 0;
+  const updatedPlayerAC = basePlayerAC + updatedPlayerCoverBonus;
+  
+  // Check for full cover - monster cannot attack (PHB p.196)
+  if (updatedPlayerCover === 'full') {
+    return {
+      action: 'blocked',
+      message: message + `${monster.name} cannot attack - ${character.name} has full cover!`,
+      newPosition: movedPosition
+    };
+  }
+  
+  // Execute the attack (using updated cover from monster's current position)
   const attackRoll = rollDice(1, 20);
   const attackBonus = selectedAction.attackBonus || 0;
   const attackTotal = attackRoll + attackBonus;
   
   const isCrit = attackRoll === 20;
   const isCritMiss = attackRoll === 1;
-  const isHit = isCrit || (!isCritMiss && attackTotal >= playerAC);
+  const isHit = isCrit || (!isCritMiss && attackTotal >= updatedPlayerAC);
   
   // Determine attack type description
   const isRangedAttack = actionRangeInFeet > 10;
@@ -1684,10 +1799,11 @@ async function executeMonsterTurn(
   if (isHit) {
     const damageResult = rollDamage(selectedAction.damage || '1d4');
     const totalDamage = isCrit ? damageResult.total * 2 : damageResult.total;
+    const coverText = updatedPlayerCoverBonus > 0 ? ` (${updatedPlayerCover === 'threeQuarters' ? '3/4' : '1/2'} cover +${updatedPlayerCoverBonus})` : "";
     
     message += isCrit 
       ? `CRITICAL HIT! ${monster.name} ${attackVerb} with ${selectedAction.name} for ${totalDamage} ${selectedAction.damageType || ''} damage!`
-      : `${monster.name} ${attackVerb} with ${selectedAction.name} (${attackRoll}+${attackBonus}=${attackTotal} vs AC ${playerAC}) dealing ${totalDamage} ${selectedAction.damageType || ''} damage.`;
+      : `${monster.name} ${attackVerb} with ${selectedAction.name} (${attackRoll}+${attackBonus}=${attackTotal} vs AC ${updatedPlayerAC}${coverText}) dealing ${totalDamage} ${selectedAction.damageType || ''} damage.`;
     
     await storage.createSoloLog({
       sessionId,
@@ -1699,11 +1815,12 @@ async function executeMonsterTurn(
         attackRoll, 
         attackBonus,
         attackTotal, 
-        targetAC: playerAC,
+        targetAC: updatedPlayerAC,
         damage: totalDamage,
         damageType: selectedAction.damageType,
         critical: isCrit,
         isRanged: isRangedAttack,
+        cover: updatedPlayerCover,
         tacticalReasoning: tacticalDecision.reasoning
       },
       result: 'hit'
@@ -1711,9 +1828,10 @@ async function executeMonsterTurn(
     
     return { action: 'attack', damage: totalDamage, hit: true, message, newPosition: movedPosition };
   } else {
+    const coverTextMiss = updatedPlayerCoverBonus > 0 ? ` (${updatedPlayerCover === 'threeQuarters' ? '3/4' : '1/2'} cover +${updatedPlayerCoverBonus})` : "";
     message += isCritMiss
       ? `CRITICAL MISS! ${monster.name}'s ${selectedAction.name} goes wildly astray!`
-      : `${monster.name} ${attackVerb} with ${selectedAction.name} (${attackRoll}+${attackBonus}=${attackTotal} vs AC ${playerAC}) and misses.`;
+      : `${monster.name} ${attackVerb} with ${selectedAction.name} (${attackRoll}+${attackBonus}=${attackTotal} vs AC ${updatedPlayerAC}${coverTextMiss}) and misses.`;
     
     await storage.createSoloLog({
       sessionId,
@@ -1725,9 +1843,10 @@ async function executeMonsterTurn(
         attackRoll, 
         attackBonus,
         attackTotal,
-        targetAC: playerAC,
+        targetAC: updatedPlayerAC,
         critical: isCritMiss,
         isRanged: isRangedAttack,
+        cover: updatedPlayerCover,
         tacticalReasoning: tacticalDecision.reasoning
       },
       result: 'miss'
@@ -2707,7 +2826,7 @@ Make it appropriate for the character's level and class. Be creative and atmosph
       const startInDarkness = hasDarkKeyword && !hasLightKeyword;
       
       const initialVisionRange = getVisionRangeInHexes(character.race, charEquipmentDarkvision, startInDarkness);
-      const initialFogState = getHexesInVisionRange(startingPosition.q, startingPosition.r, initialVisionRange);
+      const initialFogState = getHexesInVisionRangeWithBlocking(startingPosition.q, startingPosition.r, initialVisionRange, mapLayout);
       
       // Derive environment from description for hex textures
       const mapEnvironment = deriveEnvironmentFromDescription(
@@ -2892,9 +3011,9 @@ Make it appropriate for the character's level and class. Be creative and atmosph
       
       const visionRangeHexes = getVisionRangeInHexes(character.race, equipmentDarkvision, inDarkness);
       
-      // Update player position and reveal hexes within vision range
+      // Update player position and reveal hexes within vision range (considering blocking terrain)
       const newFogState = [...(map.fogState as Array<{q: number, r: number}>)];
-      const visibleHexes = getHexesInVisionRange(q, r, visionRangeHexes);
+      const visibleHexes = getHexesInVisionRangeWithBlocking(q, r, visionRangeHexes, layout);
       
       // Add newly visible hexes to fog state (revealed hexes stay revealed)
       for (const hex of visibleHexes) {
@@ -4203,7 +4322,7 @@ Keep responses concise but immersive. Stay in character as the DM.`;
       const startInDarkness = darkEnvironments.includes(environment);
       
       const visionRange = getVisionRangeInHexes(character.race, charEquipmentDarkvision, startInDarkness);
-      const initialFogState = getHexesInVisionRange(startingPosition.q, startingPosition.r, visionRange);
+      const initialFogState = getHexesInVisionRangeWithBlocking(startingPosition.q, startingPosition.r, visionRange, mapLayout);
 
       // Create new map
       const newMap = await storage.createSoloMap({
@@ -4723,6 +4842,27 @@ Keep responses concise but immersive. Stay in character as the DM.`;
         }
       }
 
+      // Check for cover from line-of-fire obstructions (use combat map, not exploration map)
+      const combatMap = encounter.combatMapId ? await storage.getSoloMap(encounter.combatMapId) : null;
+      const combatLayout = combatMap ? (combatMap.layout as HexCell[]) : [];
+      
+      // Calculate cover from intervening terrain AND target's hex (PHB p. 196)
+      const targetCover = getCoverFromLineOfFire(
+        playerPos.q, playerPos.r,
+        target.position.q, target.position.r,
+        combatLayout
+      );
+      
+      // Full cover blocks targeting (PHB p. 196)
+      if (targetCover === 'full') {
+        res.status(400).json({ error: `${target.name} has full cover and cannot be targeted` });
+        return;
+      }
+      
+      // Calculate target AC with cover bonus (PHB p. 196)
+      const coverBonus = targetCover === 'half' ? 2 : targetCover === 'threeQuarters' ? 5 : 0;
+      const effectiveAC = target.ac + coverBonus;
+      
       // Roll attack
       const attackBonus = getPlayerAttackBonus(character);
       const attackRoll = rollDice(1, 20);
@@ -4730,7 +4870,7 @@ Keep responses concise but immersive. Stay in character as the DM.`;
 
       const isCrit = attackRoll === 20;
       const isCritMiss = attackRoll === 1;
-      const isHit = isCrit || (!isCritMiss && attackTotal >= target.ac);
+      const isHit = isCrit || (!isCritMiss && attackTotal >= effectiveAC);
 
       const rolls: DiceRoll[] = [{
         dice: "1d20",
@@ -4776,10 +4916,11 @@ Keep responses concise but immersive. Stay in character as the DM.`;
         // Apply damage to monster
         target.currentHp = Math.max(0, target.currentHp - damageDealt);
 
-        // Detailed attack message with weapon info
+        // Detailed attack message with weapon info and cover
         const critText = isCrit ? "CRITICAL HIT! " : "";
         const rageText = rageBonusDamage > 0 ? ` (RAGE +${rageBonusDamage})` : "";
-        const attackBreakdown = `[${attackRoll}]+${attackBonus}=${attackTotal} vs AC ${target.ac}`;
+        const coverText = coverBonus > 0 ? ` (${targetCover === 'threeQuarters' ? '3/4' : '1/2'} cover +${coverBonus})` : "";
+        const attackBreakdown = `[${attackRoll}]+${attackBonus}=${attackTotal} vs AC ${effectiveAC}${coverText}`;
         const damageBreakdown = isCrit 
           ? `[${damageResult.rolls.join('+')}]x2+${totalDamageMod}=${damageDealt} ${weapon.damageType}${rageText}`
           : `[${damageResult.rolls.join('+')}]+${totalDamageMod}=${damageDealt} ${weapon.damageType}${rageText}`;
@@ -4791,7 +4932,8 @@ Keep responses concise but immersive. Stay in character as the DM.`;
         }
       } else {
         const missText = isCritMiss ? "CRITICAL MISS! " : "";
-        const attackBreakdown = `[${attackRoll}]+${attackBonus}=${attackTotal} vs AC ${target.ac}`;
+        const coverText = coverBonus > 0 ? ` (${targetCover === 'threeQuarters' ? '3/4' : '1/2'} cover +${coverBonus})` : "";
+        const attackBreakdown = `[${attackRoll}]+${attackBonus}=${attackTotal} vs AC ${effectiveAC}${coverText}`;
         resultMessage = `${missText}${character.name} attacks ${target.name} with ${weapon.name}. ${attackBreakdown} - MISS!`;
       }
 

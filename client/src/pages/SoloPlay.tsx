@@ -9,7 +9,8 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
 import { queryClient } from "@/lib/queryClient";
-import type { Character, SoloSession, SoloMap, HexCell, DiceRoll, MonsterInstance, InitiativeEntry, CombatState, CombatantTurnState, ClassResources } from "@shared/schema";
+import type { Character, SoloSession, SoloMap, HexCell, DiceRoll, MonsterInstance, InitiativeEntry, CombatState, CombatantTurnState, ClassResources, TerrainFeature, CoverType } from "@shared/schema";
+import { TERRAIN_FEATURE_REGISTRY } from "@shared/schema";
 import { calculateMaxHP } from "@shared/combatStats";
 import { 
   ArrowLeft, 
@@ -659,6 +660,153 @@ function SoloHexGrid({
         ctx.fill();
         ctx.globalAlpha = 1;
       }
+      
+      const feature = cell.feature as TerrainFeature | undefined;
+      if (feature && feature !== 'none') {
+        const featureProps = TERRAIN_FEATURE_REGISTRY[feature];
+        if (featureProps) {
+          const variant = cell.textureVariant || 0;
+          
+          ctx.save();
+          
+          if (featureProps.blocksVision) {
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.6)';
+            ctx.shadowBlur = 8;
+            ctx.shadowOffsetX = 3;
+            ctx.shadowOffsetY = 3;
+          }
+          
+          const featureColor = featureProps.color;
+          const featureSize = HEX_SIZE * (featureProps.blocksVision ? 0.65 : 0.45);
+          
+          if (feature === 'rocks' || feature === 'boulder') {
+            const numRocks = feature === 'boulder' ? 1 : 2 + (variant % 2);
+            for (let i = 0; i < numRocks; i++) {
+              const angle = (i * 2 * Math.PI / numRocks) + (variant * 0.3);
+              const dist = feature === 'boulder' ? 0 : HEX_SIZE * 0.2;
+              const rx = x + Math.cos(angle) * dist;
+              const ry = y + Math.sin(angle) * dist;
+              const size = featureSize * (feature === 'boulder' ? 1 : 0.5 + (variant % 3) * 0.1);
+              
+              ctx.beginPath();
+              ctx.ellipse(rx, ry, size, size * 0.8, variant * 0.2, 0, Math.PI * 2);
+              ctx.fillStyle = adjustBrightness(featureColor, (variant % 20) - 10);
+              ctx.fill();
+              ctx.strokeStyle = adjustBrightness(featureColor, -20);
+              ctx.lineWidth = 1;
+              ctx.stroke();
+            }
+          } else if (feature === 'tree' || feature === 'dense_trees') {
+            const numTrees = feature === 'dense_trees' ? 3 : 1;
+            for (let i = 0; i < numTrees; i++) {
+              const angle = (i * 2 * Math.PI / numTrees) + (variant * 0.5);
+              const dist = feature === 'dense_trees' ? HEX_SIZE * 0.15 : 0;
+              const tx = x + Math.cos(angle) * dist;
+              const ty = y + Math.sin(angle) * dist;
+              
+              ctx.beginPath();
+              ctx.moveTo(tx, ty - featureSize);
+              ctx.lineTo(tx - featureSize * 0.6, ty + featureSize * 0.3);
+              ctx.lineTo(tx + featureSize * 0.6, ty + featureSize * 0.3);
+              ctx.closePath();
+              ctx.fillStyle = adjustBrightness(featureColor, (variant % 15) - 7);
+              ctx.fill();
+              
+              ctx.fillStyle = '#3a2a1a';
+              ctx.fillRect(tx - 3, ty + featureSize * 0.3, 6, featureSize * 0.3);
+            }
+          } else if (feature === 'pillar' || feature === 'stalagmite') {
+            ctx.beginPath();
+            ctx.moveTo(x, y - featureSize);
+            ctx.lineTo(x - featureSize * 0.4, y + featureSize * 0.5);
+            ctx.lineTo(x + featureSize * 0.4, y + featureSize * 0.5);
+            ctx.closePath();
+            ctx.fillStyle = featureColor;
+            ctx.fill();
+            ctx.strokeStyle = adjustBrightness(featureColor, -15);
+            ctx.lineWidth = 1;
+            ctx.stroke();
+          } else if (feature === 'statue') {
+            ctx.beginPath();
+            ctx.arc(x, y - featureSize * 0.3, featureSize * 0.35, 0, Math.PI * 2);
+            ctx.fillStyle = featureColor;
+            ctx.fill();
+            ctx.fillRect(x - featureSize * 0.2, y - featureSize * 0.1, featureSize * 0.4, featureSize * 0.7);
+          } else if (feature === 'rubble' || feature === 'crates' || feature === 'barrel') {
+            const numPieces = feature === 'rubble' ? 4 : (feature === 'crates' ? 2 : 1);
+            for (let i = 0; i < numPieces; i++) {
+              const px = x + (Math.random() - 0.5) * featureSize;
+              const py = y + (Math.random() - 0.5) * featureSize;
+              const size = featureSize * (0.3 + Math.random() * 0.2);
+              ctx.fillStyle = adjustBrightness(featureColor, (variant * 5) - 10);
+              ctx.fillRect(px - size/2, py - size/2, size, size);
+            }
+          } else if (feature === 'mushrooms') {
+            for (let i = 0; i < 3; i++) {
+              const angle = (i * 2 * Math.PI / 3) + variant * 0.4;
+              const dist = HEX_SIZE * 0.2;
+              const mx = x + Math.cos(angle) * dist;
+              const my = y + Math.sin(angle) * dist;
+              ctx.fillStyle = '#4a3030';
+              ctx.fillRect(mx - 2, my, 4, featureSize * 0.4);
+              ctx.beginPath();
+              ctx.arc(mx, my, featureSize * 0.25, Math.PI, 0);
+              ctx.fillStyle = adjustBrightness('#8a5a6a', variant * 3);
+              ctx.fill();
+            }
+          } else if (feature === 'campfire') {
+            ctx.beginPath();
+            ctx.arc(x, y, featureSize * 0.4, 0, Math.PI * 2);
+            ctx.fillStyle = '#3a2a1a';
+            ctx.fill();
+            ctx.font = `${Math.floor(featureSize)}px sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('🔥', x, y);
+          } else {
+            ctx.font = `${Math.floor(featureSize * 1.2)}px sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(featureProps.emoji, x, y);
+          }
+          
+          ctx.restore();
+          
+          if (cell.cover && cell.cover !== 'none') {
+            ctx.save();
+            ctx.font = 'bold 10px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            const coverIcon = cell.cover === 'half' ? '½' : cell.cover === 'threeQuarters' ? '¾' : '▮';
+            const coverColor = cell.cover === 'full' ? '#ff6666' : cell.cover === 'threeQuarters' ? '#ffaa44' : '#88cc44';
+            ctx.fillStyle = 'rgba(0,0,0,0.7)';
+            ctx.beginPath();
+            ctx.arc(x + HEX_SIZE * 0.3, y - HEX_SIZE * 0.3, 8, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = coverColor;
+            ctx.fillText(coverIcon, x + HEX_SIZE * 0.3, y - HEX_SIZE * 0.3);
+            ctx.restore();
+          }
+          
+          if (cell.blocksVision) {
+            ctx.save();
+            ctx.strokeStyle = 'rgba(100, 50, 50, 0.4)';
+            ctx.lineWidth = 2;
+            ctx.setLineDash([3, 3]);
+            ctx.beginPath();
+            for (let i = 0; i < 6; i++) {
+              const angle = 2 * Math.PI / 6 * (i + 0.5);
+              const px = x + (HEX_SIZE - 3) * Math.cos(angle);
+              const py = y + (HEX_SIZE - 3) * Math.sin(angle);
+              if (i === 0) ctx.moveTo(px, py);
+              else ctx.lineTo(px, py);
+            }
+            ctx.closePath();
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+      }
 
       if (hoverHex && hoverHex.q === cell.q && hoverHex.r === cell.r) {
         ctx.fillStyle = cell.walkable ? 'rgba(255, 215, 0, 0.35)' : 'rgba(255, 50, 50, 0.35)';
@@ -678,7 +826,7 @@ function SoloHexGrid({
         ctx.stroke();
       }
 
-      if (cell.terrain === 'wall' && revealed) {
+      if (cell.terrain === 'wall' && revealed && !cell.feature) {
         ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
         ctx.beginPath();
         ctx.arc(x, y + 2, HEX_SIZE * 0.2, 0, Math.PI * 2);
