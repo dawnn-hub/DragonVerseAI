@@ -1,0 +1,225 @@
+How Ability Scores Work in D&D 5th Edition (2024 Rules)
+Ability scores (often just called "abilities" or "stats") are the six core numbers that define your character's physical, mental, and social capabilities in Dungeons & Dragons 5th Edition. They influence nearly every roll you make—attacks, skill checks, saving throws—and shape your class fantasy (e.g., high Strength for a burly fighter).
+Scores range from 1 (incapable) to 20 (peak mortal) for player characters (up to 30 for monsters/gods). 10–11 is average for humans/commoners; 18+ is exceptional.
+The Six Ability Scores
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+AbilityAbbreviationMeasures...StrengthSTRPhysical power, melee combat, carrying capacity, Athletics.DexterityDEXAgility, reflexes, ranged combat, Stealth/Acrobatics, Initiative/AC.ConstitutionCONHealth, stamina, hit points, enduring poison/disease.IntelligenceINTReasoning, memory, investigation, Arcana/History.WisdomWISPerception, insight, willpower, spotting lies/traps.CharismaCHAConfidence, charm, leadership, Deception/Persuasion.
+Ability Modifiers: The Real Power
+The score sets flavor; the modifier crunches numbers. Calculate: (score - 10) / 2, rounded down.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ScoreModifierScoreModifierScoreModifier1–512–13+124–25+72–3–414–15+226–27+84–5–316–17+328–29+96–7–218–19+430+108–9–120–21+510–11+022–23+6
+Example: STR 17 → (17-10)/2 = 3.5 → +3 mod. Used for melee attacks, Athletics checks.
+Generating Ability Scores (Character Creation)
+
+Choose Method (DM approves):MethodDetailsStandard Array[15, 14, 13, 12, 10, 8]. Balanced, no risk.Point Buy27 points. Buy from 8 (0 pts) to 15 (9 pts). E.g., 15 costs 9, 14 costs 7.Rolling4d6, drop lowest → repeat 6x. Reroll if too low (DM call).
+Assign to STR–CHA.
+Add Bonuses: Species (formerly races) give +1–2 to specific scores. Backgrounds let you pick 3 abilities: +2 to one & +1 to another (or +1 each).
+
+Example: Elf species (+2 DEX), Acolyte background (pick WIS +2, INT/CHA +1). Assign array → final scores.
+How Ability Scores Are Used
+Add modifier (and proficiency bonus if proficient) to d20 rolls.
+1. Ability Checks (Skills & Tools)
+d20 + Ability Mod + Proficiency (if proficient) vs. Difficulty Class (DC).
+
+DCs: 5 (very easy) → 30 (nearly impossible).
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+AbilitySkillsSTRAthletics (climb, jump, grapple, shove).DEXAcrobatics (balance), Sleight of Hand (pickpocket), Stealth (hide).CONNone (raw endurance).INTArcana (magic), History, Investigation (search), Nature, Religion.WISAnimal Handling, Insight (read people), Medicine, Perception (notice), Survival.CHADeception (lie), Intimidation, Performance, Persuasion.
+Passive Scores: 10 + mod (+prof if proficient). E.g., Passive Perception for auto-noticing.
+2. Saving Throws
+d20 + Mod + Prof (if proficient) vs. Save DC (from spells/effects).
+
+STR: Grapples, traps.
+DEX: Dodges, falls.
+CON: Poison, disease.
+INT: Illusions.
+WIS: Charm, fear.
+CHA: Banishment.
+
+3. Attack Rolls
+d20 + Mod + Prof vs. Armor Class (AC).
+
+Melee/Unarmed: + STR mod.
+Ranged/Finesse: + DEX mod.
+Spells: Varies (often spellcasting ability).
+Nat 20: Auto-hit (critical: extra damage dice).
+Nat 1: Auto-miss.
+
+Damage: Weapon/spell dice + Ability mod.
+4. Other Uses
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+MechanicUses AbilityHit PointsCON mod per level.InitiativeDEX mod.ACDEX mod (limited by armor).SpeedUnaffected directly.Carry/Push/LiftSTR x5/15/30 lbs.Spell AttackSpellcasting ability mod.Spell Save DC8 + Prof + Spell mod.
+Increasing Ability Scores
+
+Ability Score Improvement (ASI): Levels 4, 8, 12, 16, 19 (class feature). +2 to one score or +1 to two (max 20).
+Feats: Often include +1–2.
+Magic Items: Belts/Tomes (e.g., +2 STR).
+Epic Boon: Level 19+ (beyond 20).
+Max: 20 for mortals (30 gods); can't exceed without magic.
