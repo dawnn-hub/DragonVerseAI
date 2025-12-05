@@ -48,6 +48,13 @@ Preferred communication style: Simple, everyday language.
 - **Character Creation**: Multi-step wizard with detailed race/class selection and PHB-accurate stat calculations.
 - **Solo Play Mode**: Procedural hex map generation, fog of war, automated encounters, treasure discovery, and D&D 5e combat mechanics.
 - **Combat System**: PHB-compliant turn-based combat with action economy validation (action, bonus action, reaction, movement), AI-powered monster tactics, and combat resolution (victory/defeat/flee).
+- **Ability Resolution System**: Class-specific ability effects properly resolved (Second Wind heals 1d10+level, Rage adds +2 damage and resistance, Lay on Hands heals from pool, Divine Smite adds 2d8+ radiant, Flurry of Blows makes 2 unarmed strikes, etc.).
+- **Rest Mechanics (PHB p. 186-187)**:
+  - **Short Rest**: Spend hit dice (class-specific die size + CON mod) to heal, recharge short rest abilities (Second Wind, Action Surge, Ki, etc.). 25% random encounter chance.
+  - **Long Rest**: Full HP recovery, regain half hit dice (min 1), reset all class resources and spell slots, clear non-permanent conditions. 15% random encounter chance.
+- **Consumable Items**: Use potions and items in combat/exploration. Healing potions (2d4+2 basic, 4d4+4 greater, 8d4+8 superior, 10d4+20 supreme), antidotes, buff potions. Items consumed from inventory.
+- **Inventory Drop/Pickup**: Drop items onto current map tile, pick up items from ground. Dropped items persist on map tiles until collected.
+- **Resource Tracking**: Class resources (rage uses, ki points, spell slots, channel divinity, etc.) tracked across encounters, reset only on appropriate rest types.
 - **AI Monster Tactics**: Powered by OpenAI, monsters make intelligent combat decisions based on their INT/WIS scores:
   - **Intelligence-based behavior**: INT 1-7 (instinctive, fight until dead), INT 8-11 (basic tactics, can retreat), INT 12-13 (use terrain, coordinate), INT 14+ (target spellcasters, exploit weaknesses)
   - **Wisdom-based survival**: Higher WIS monsters flee at higher HP thresholds (WIS 7- flee at 10%, WIS 16+ flee at 50%)
