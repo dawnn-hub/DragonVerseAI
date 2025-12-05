@@ -4,11 +4,14 @@ import { Link, useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Progress } from "@/components/ui/progress";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
 import { queryClient } from "@/lib/queryClient";
 import { getCharacters, deleteCharacter, generateCharacterPortrait } from "@/lib/api";
-import type { Character } from "@shared/schema";
+import type { Character, EquipmentSlots } from "@shared/schema";
+import { calculateAC, calculateMaxHP, getProficiencyBonus, getAbilityMod } from "@shared/combatStats";
+import { getXPProgressPercent, getXPForNextLevel, getXPForCurrentLevel, canLevelUp } from "@shared/progression";
 import fantasyBackground from "@assets/generated_images/fantasy_tavern_adventurer_guild.png";
 import { 
   Plus, 
@@ -26,7 +29,11 @@ import {
   BookOpen,
   ImagePlus,
   Pencil,
-  Swords
+  Swords,
+  Zap,
+  Target,
+  Move,
+  Star
 } from "lucide-react";
 import {
   AlertDialog,
@@ -118,13 +125,47 @@ function CharacterCard({
   const classIcon = CLASS_ICONS[classKey] || <User className="w-5 h-5" />;
 
   const stats = [
-    { label: 'STR', value: character.str },
-    { label: 'DEX', value: character.dex },
-    { label: 'CON', value: character.con },
-    { label: 'INT', value: character.int },
-    { label: 'WIS', value: character.wis },
-    { label: 'CHA', value: character.cha },
+    { label: 'STR', value: character.str, color: 'text-red-600' },
+    { label: 'DEX', value: character.dex, color: 'text-green-600' },
+    { label: 'CON', value: character.con, color: 'text-orange-600' },
+    { label: 'INT', value: character.int, color: 'text-blue-600' },
+    { label: 'WIS', value: character.wis, color: 'text-purple-600' },
+    { label: 'CHA', value: character.cha, color: 'text-pink-600' },
   ];
+
+  const level = character.level || 1;
+  const xp = character.experience || 0;
+  const xpProgress = getXPProgressPercent(xp, level);
+  const xpForNext = getXPForNextLevel(level);
+  const xpForCurrent = getXPForCurrentLevel(level);
+  const canLevel = canLevelUp(xp, level);
+  
+  const ac = calculateAC(character);
+  const maxHp = calculateMaxHP(character);
+  const profBonus = getProficiencyBonus(level);
+  const initiative = getAbilityMod(character.dex);
+  const speed = 30;
+  
+  const equipment = character.equipment as EquipmentSlots | null;
+  const inventory = character.inventory as any[] || [];
+  
+  const equippedItems: { name: string; slot: string; type: string }[] = [];
+  if (equipment?.chest) equippedItems.push({ name: equipment.chest.name, slot: 'Armor', type: 'armor' });
+  if (equipment?.mainHand) equippedItems.push({ name: equipment.mainHand.name, slot: 'Main Hand', type: 'weapon' });
+  if (equipment?.offHand) equippedItems.push({ name: equipment.offHand.name, slot: 'Off Hand', type: 'offhand' });
+  if (equipment?.head) equippedItems.push({ name: equipment.head.name, slot: 'Head', type: 'head' });
+  if (equipment?.neck) equippedItems.push({ name: equipment.neck.name, slot: 'Neck', type: 'neck' });
+  if (equipment?.back) equippedItems.push({ name: equipment.back.name, slot: 'Back', type: 'back' });
+  if (equipment?.hands) equippedItems.push({ name: equipment.hands.name, slot: 'Hands', type: 'hands' });
+  if (equipment?.feet) equippedItems.push({ name: equipment.feet.name, slot: 'Feet', type: 'feet' });
+  if (equipment?.ranged) equippedItems.push({ name: equipment.ranged.name, slot: 'Ranged', type: 'ranged' });
+  
+  const equippedFromInventory = inventory.filter((item: any) => item.equipped);
+  equippedFromInventory.forEach((item: any) => {
+    if (!equippedItems.find(e => e.name === item.name)) {
+      equippedItems.push({ name: item.name, slot: item.type || 'Item', type: item.type || 'item' });
+    }
+  });
 
   return (
     <Card 
@@ -133,11 +174,11 @@ function CharacterCard({
     >
       <div className={`absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r ${classColor}`} />
       
-      <CardContent className="p-6">
-        <div className="flex gap-6">
-          {/* Large Portrait Section */}
+      <CardContent className="p-5">
+        <div className="flex gap-5">
+          {/* Portrait Section */}
           <div className="flex-shrink-0">
-            <div className={`w-32 h-32 rounded-xl bg-gradient-to-br ${classColor} flex items-center justify-center text-white shadow-lg relative group/avatar overflow-hidden border-4 border-amber-100`}>
+            <div className={`w-28 h-28 rounded-xl bg-gradient-to-br ${classColor} flex items-center justify-center text-white shadow-lg relative group/avatar overflow-hidden border-4 border-amber-100`}>
               {character.portraitUrl ? (
                 <img 
                   src={character.portraitUrl} 
@@ -149,7 +190,7 @@ function CharacterCard({
                   }}
                 />
               ) : null}
-              <span className={`text-4xl font-bold font-display ${character.portraitUrl ? 'hidden' : ''}`}>
+              <span className={`text-3xl font-bold font-display ${character.portraitUrl ? 'hidden' : ''}`}>
                 {character.name.charAt(0).toUpperCase()}
               </span>
               <button
@@ -162,117 +203,182 @@ function CharacterCard({
               >
                 {isGeneratingPortrait ? (
                   <>
-                    <Loader2 className="w-8 h-8 text-white animate-spin" />
-                    <span className="text-white text-xs mt-2">Generating...</span>
+                    <Loader2 className="w-6 h-6 text-white animate-spin" />
+                    <span className="text-white text-[10px] mt-1">Generating...</span>
                   </>
                 ) : (
                   <>
-                    <ImagePlus className="w-8 h-8 text-white" />
-                    <span className="text-white text-xs mt-2">Generate Portrait</span>
+                    <ImagePlus className="w-6 h-6 text-white" />
+                    <span className="text-white text-[10px] mt-1">Portrait</span>
                   </>
                 )}
               </button>
+            </div>
+            
+            {/* Combat Stats under portrait */}
+            <div className="mt-3 grid grid-cols-2 gap-1.5">
+              <div className="bg-red-100 rounded-lg p-1.5 text-center border border-red-200">
+                <div className="flex items-center justify-center gap-1">
+                  <Heart className="w-3 h-3 text-red-600" />
+                  <span className="text-xs font-bold text-red-700">{maxHp}</span>
+                </div>
+                <div className="text-[9px] text-red-600">HP</div>
+              </div>
+              <div className="bg-blue-100 rounded-lg p-1.5 text-center border border-blue-200">
+                <div className="flex items-center justify-center gap-1">
+                  <Shield className="w-3 h-3 text-blue-600" />
+                  <span className="text-xs font-bold text-blue-700">{ac}</span>
+                </div>
+                <div className="text-[9px] text-blue-600">AC</div>
+              </div>
+              <div className="bg-amber-100 rounded-lg p-1.5 text-center border border-amber-200">
+                <div className="flex items-center justify-center gap-1">
+                  <Target className="w-3 h-3 text-amber-600" />
+                  <span className="text-xs font-bold text-amber-700">+{profBonus}</span>
+                </div>
+                <div className="text-[9px] text-amber-600">Prof</div>
+              </div>
+              <div className="bg-green-100 rounded-lg p-1.5 text-center border border-green-200">
+                <div className="flex items-center justify-center gap-1">
+                  <Zap className="w-3 h-3 text-green-600" />
+                  <span className="text-xs font-bold text-green-700">{initiative >= 0 ? '+' : ''}{initiative}</span>
+                </div>
+                <div className="text-[9px] text-green-600">Init</div>
+              </div>
             </div>
           </div>
 
           {/* Character Info Section */}
           <div className="flex-1 min-w-0">
-            {/* Header with name and class icon */}
-            <div className="flex items-start justify-between mb-3">
+            {/* Header */}
+            <div className="flex items-start justify-between mb-2">
               <div>
-                <h3 className="text-2xl font-display text-amber-900 font-bold">
+                <h3 className="text-xl font-display text-amber-900 font-bold leading-tight">
                   {character.name}
                 </h3>
                 <div className="flex items-center gap-2 mt-1">
                   <Badge 
-                    className={`bg-gradient-to-r ${classColor} text-white border-0 shadow-sm`}
+                    className={`bg-gradient-to-r ${classColor} text-white border-0 shadow-sm text-xs`}
                   >
-                    {formatClassName(character.class)} {character.level || 1}
+                    {formatClassName(character.class)} {level}
                   </Badge>
-                  {character.subclass && (
-                    <Badge variant="outline" className="text-amber-700 border-amber-300 bg-amber-50">
-                      {character.subclass}
-                    </Badge>
-                  )}
+                  <span className="text-xs text-amber-700">
+                    {formatRaceName(character.race, character.subrace)}
+                  </span>
                 </div>
               </div>
-              <div className={`p-3 rounded-xl bg-gradient-to-br ${classColor} text-white shadow-lg`}>
+              <div className={`p-2 rounded-lg bg-gradient-to-br ${classColor} text-white shadow-md`}>
                 {classIcon}
               </div>
             </div>
 
-            {/* Race and Background */}
-            <div className="text-sm text-amber-800 mb-4 space-y-1">
-              <p>
-                <span className="font-semibold">Race:</span>{' '}
-                {formatRaceName(character.race, character.subrace)}
-                {character.draconicAncestry && ` (${character.draconicAncestry} Ancestry)`}
-              </p>
-              {character.background && (
-                <p>
-                  <span className="font-semibold">Background:</span>{' '}
-                  {character.background}
-                </p>
-              )}
+            {/* XP Bar */}
+            <div className="mb-3">
+              <div className="flex items-center justify-between mb-1">
+                <div className="flex items-center gap-1">
+                  <Star className="w-3 h-3 text-amber-500" />
+                  <span className="text-xs font-semibold text-amber-800">
+                    {xp.toLocaleString()} / {xpForNext.toLocaleString()} XP
+                  </span>
+                </div>
+                {canLevel && (
+                  <Badge className="bg-green-500 text-white text-[10px] animate-pulse">
+                    Level Up Available!
+                  </Badge>
+                )}
+              </div>
+              <Progress 
+                value={xpProgress} 
+                className="h-2 bg-amber-200" 
+              />
+              <div className="text-[10px] text-amber-600 mt-0.5">
+                {level < 20 ? `${Math.round(xpProgress)}% to Level ${level + 1}` : 'Max Level'}
+              </div>
             </div>
 
-            {/* Ability Scores */}
-            <div className="grid grid-cols-6 gap-2 mb-4">
+            {/* Ability Scores - Compact */}
+            <div className="grid grid-cols-6 gap-1 mb-3">
               {stats.map(stat => (
                 <div 
                   key={stat.label} 
-                  className="bg-amber-50 rounded-lg p-2 text-center border border-amber-200 shadow-sm"
+                  className="bg-amber-50/80 rounded p-1 text-center border border-amber-200/50"
                 >
-                  <div className="text-[10px] text-amber-600 font-bold uppercase tracking-wide">{stat.label}</div>
-                  <div className="text-lg font-bold text-amber-900">{stat.value}</div>
-                  <div className="text-xs text-amber-700 font-semibold">{getModifier(stat.value)}</div>
+                  <div className={`text-[9px] font-bold uppercase ${stat.color}`}>{stat.label}</div>
+                  <div className="text-sm font-bold text-amber-900">{stat.value || 10}</div>
+                  <div className="text-[10px] text-amber-700 font-medium">{getModifier(stat.value || 10)}</div>
                 </div>
               ))}
             </div>
+
+            {/* Equipped Items */}
+            {equippedItems.length > 0 && (
+              <div className="mb-3">
+                <div className="text-[10px] font-semibold text-amber-700 uppercase mb-1">Equipped</div>
+                <div className="flex flex-wrap gap-1">
+                  {equippedItems.slice(0, 4).map((item, idx) => (
+                    <Badge 
+                      key={idx} 
+                      variant="outline" 
+                      className="text-[10px] py-0 px-1.5 bg-amber-50 border-amber-300 text-amber-800"
+                    >
+                      {item.name}
+                    </Badge>
+                  ))}
+                  {equippedItems.length > 4 && (
+                    <Badge variant="outline" className="text-[10px] py-0 px-1.5 bg-gray-50 border-gray-300 text-gray-600">
+                      +{equippedItems.length - 4} more
+                    </Badge>
+                  )}
+                </div>
+              </div>
+            )}
 
             {/* Action Buttons */}
             <div className="flex gap-2">
               <Button 
                 onClick={onSoloPlay}
                 disabled={isStartingSolo}
-                className="flex-1 gap-2 bg-gradient-to-r from-purple-500 to-purple-600 hover:from-purple-600 hover:to-purple-700 text-white shadow-md"
+                size="sm"
+                className="flex-1 gap-1.5 bg-gradient-to-r from-purple-500 to-purple-600 hover:from-purple-600 hover:to-purple-700 text-white shadow-md text-xs"
                 data-testid={`button-solo-${character.id}`}
               >
                 {isStartingSolo ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
                 ) : (
-                  <Swords className="w-4 h-4" />
+                  <Swords className="w-3.5 h-3.5" />
                 )}
                 Solo Play
               </Button>
               <Button 
                 onClick={onSelect}
-                className="flex-1 gap-2 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white shadow-md"
+                size="sm"
+                className="flex-1 gap-1.5 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white shadow-md text-xs"
                 data-testid={`button-select-${character.id}`}
               >
-                <Play className="w-4 h-4" />
+                <Play className="w-3.5 h-3.5" />
                 Multiplayer
               </Button>
               <Button 
                 variant="outline"
-                className="gap-2 border-amber-300 text-amber-700 hover:bg-amber-50"
+                size="sm"
+                className="gap-1 border-amber-300 text-amber-700 hover:bg-amber-50"
                 onClick={onEdit}
                 data-testid={`button-edit-${character.id}`}
               >
-                <Pencil className="w-4 h-4" />
+                <Pencil className="w-3.5 h-3.5" />
               </Button>
               <Button 
                 variant="outline" 
-                size="icon"
+                size="sm"
                 className="border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700"
                 onClick={onDelete}
                 disabled={isDeleting}
                 data-testid={`button-delete-${character.id}`}
               >
                 {isDeleting ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
                 ) : (
-                  <Trash2 className="w-4 h-4" />
+                  <Trash2 className="w-3.5 h-3.5" />
                 )}
               </Button>
             </div>
