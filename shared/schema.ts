@@ -892,6 +892,610 @@ export const RACE_DARKVISION: Record<string, number> = {
   'tortle': 0,
 };
 
+// ============= RACIAL TRAITS =============
+// D&D 5e Racial Traits (PHB Chapter 2)
+// Passive traits that apply automatically to characters
+
+export type DamageType = 
+  | 'acid' | 'bludgeoning' | 'cold' | 'fire' | 'force' 
+  | 'lightning' | 'necrotic' | 'piercing' | 'poison' 
+  | 'psychic' | 'radiant' | 'slashing' | 'thunder';
+
+export type ConditionType = 
+  | 'blinded' | 'charmed' | 'deafened' | 'exhaustion' | 'frightened' 
+  | 'grappled' | 'incapacitated' | 'invisible' | 'paralyzed' 
+  | 'petrified' | 'poisoned' | 'prone' | 'restrained' | 'stunned' | 'unconscious'
+  | 'sleep'; // Magical sleep effect
+
+export interface RacialTrait {
+  name: string;
+  description: string;
+  // Combat-relevant traits
+  resistances?: DamageType[];
+  immunities?: DamageType[];
+  conditionImmunities?: ConditionType[];
+  // Ability modifiers
+  savingThrowAdvantage?: string[]; // e.g., ['charmed', 'frightened']
+  savingThrowBonus?: { type: string; bonus: number }[];
+  // Combat abilities
+  rerollOnes?: boolean; // Halfling Lucky
+  extraCritDamage?: string; // e.g., "1 weapon die" for Half-Orc Savage Attacks
+  relentlessEndurance?: boolean; // Half-Orc: drop to 1 HP instead of 0
+  // Skill/ability bonuses
+  skillProficiencies?: string[];
+  weaponProficiencies?: string[];
+  armorProficiencies?: string[];
+  toolProficiencies?: string[];
+  // Special abilities
+  breathWeapon?: {
+    damageType: DamageType;
+    shape: 'line' | 'cone';
+    size: string; // e.g., "5x30 ft" or "15 ft"
+    savingThrow: 'DEX' | 'CON';
+    damage: string; // e.g., "2d6" scales with level
+  };
+  naturalArmor?: number; // Base AC when unarmored (e.g., Tortle = 17)
+  naturalWeapons?: { name: string; damage: string; damageType: DamageType }[];
+  swimSpeed?: number;
+  flySpeed?: number;
+  climbSpeed?: number;
+  // Spellcasting
+  innateSpellcasting?: {
+    ability: 'INT' | 'WIS' | 'CHA' | 'CON';
+    spells: { name: string; level: number; atLevel: number; usesPerDay: number }[];
+  };
+  // Miscellaneous
+  sunlightSensitivity?: boolean; // Disadvantage on attacks and Perception in sunlight
+  maskOfTheWild?: boolean; // Can hide when lightly obscured by nature
+  stoneCunning?: boolean; // Double proficiency on History checks related to stonework
+  gnomeCunning?: boolean; // Advantage on INT/WIS/CHA saves vs magic
+  braveHalfling?: boolean; // Advantage on saves vs frightened
+  feyAncestry?: boolean; // Advantage on saves vs charmed, immune to magical sleep
+  tranceElf?: boolean; // 4 hours of trance instead of 8 hours sleep
+  nimbleHalfling?: boolean; // Can move through larger creatures
+  powerfulBuild?: boolean; // Count as one size larger for carrying/pushing
+}
+
+export const RACIAL_TRAITS: Record<string, RacialTrait> = {
+  // ===== CORE RACES (PHB) =====
+  
+  // DWARF
+  'dwarf': {
+    name: 'Dwarf',
+    description: 'Bold and hardy, dwarves are known as skilled warriors and craftsmen.',
+    resistances: ['poison'],
+    savingThrowAdvantage: ['poisoned'],
+    weaponProficiencies: ['battleaxe', 'handaxe', 'light hammer', 'warhammer'],
+    toolProficiencies: ['smith\'s tools', 'brewer\'s supplies', 'mason\'s tools'],
+    stoneCunning: true,
+  },
+  'hill-dwarf': {
+    name: 'Hill Dwarf',
+    description: 'Hill dwarves have keen senses and remarkable resilience.',
+    resistances: ['poison'],
+    savingThrowAdvantage: ['poisoned'],
+    weaponProficiencies: ['battleaxe', 'handaxe', 'light hammer', 'warhammer'],
+    toolProficiencies: ['smith\'s tools', 'brewer\'s supplies', 'mason\'s tools'],
+    stoneCunning: true,
+    // Dwarven Toughness: +1 HP per level (handled in HP calculation)
+  },
+  'mountain-dwarf': {
+    name: 'Mountain Dwarf',
+    description: 'Mountain dwarves are strong and hardy, accustomed to difficult terrain.',
+    resistances: ['poison'],
+    savingThrowAdvantage: ['poisoned'],
+    weaponProficiencies: ['battleaxe', 'handaxe', 'light hammer', 'warhammer'],
+    armorProficiencies: ['light armor', 'medium armor'],
+    toolProficiencies: ['smith\'s tools', 'brewer\'s supplies', 'mason\'s tools'],
+    stoneCunning: true,
+  },
+  
+  // ELF
+  'elf': {
+    name: 'Elf',
+    description: 'Elves are a magical people of otherworldly grace.',
+    feyAncestry: true,
+    conditionImmunities: ['sleep'],
+    skillProficiencies: ['perception'],
+    tranceElf: true,
+  },
+  'high-elf': {
+    name: 'High Elf',
+    description: 'High elves have a keen mind and mastery of basic magic.',
+    feyAncestry: true,
+    conditionImmunities: ['sleep'],
+    skillProficiencies: ['perception'],
+    weaponProficiencies: ['longsword', 'shortsword', 'shortbow', 'longbow'],
+    tranceElf: true,
+    innateSpellcasting: {
+      ability: 'INT',
+      spells: [{ name: 'prestidigitation', level: 0, atLevel: 1, usesPerDay: -1 }], // -1 = at will
+    },
+  },
+  'wood-elf': {
+    name: 'Wood Elf',
+    description: 'Wood elves have keen senses and can move stealthily through their native forests.',
+    feyAncestry: true,
+    conditionImmunities: ['sleep'],
+    skillProficiencies: ['perception'],
+    weaponProficiencies: ['longsword', 'shortsword', 'shortbow', 'longbow'],
+    tranceElf: true,
+    maskOfTheWild: true,
+  },
+  'dark-elf': {
+    name: 'Drow',
+    description: 'Dark elves live in the Underdark and are known for their cruelty.',
+    feyAncestry: true,
+    conditionImmunities: ['sleep'],
+    skillProficiencies: ['perception'],
+    weaponProficiencies: ['rapier', 'shortsword', 'hand crossbow'],
+    tranceElf: true,
+    sunlightSensitivity: true,
+    innateSpellcasting: {
+      ability: 'CHA',
+      spells: [
+        { name: 'dancing-lights', level: 0, atLevel: 1, usesPerDay: -1 },
+        { name: 'faerie-fire', level: 1, atLevel: 3, usesPerDay: 1 },
+        { name: 'darkness', level: 2, atLevel: 5, usesPerDay: 1 },
+      ],
+    },
+  },
+  'drow': {
+    name: 'Drow',
+    description: 'Dark elves live in the Underdark and are known for their cruelty.',
+    feyAncestry: true,
+    conditionImmunities: ['sleep'],
+    skillProficiencies: ['perception'],
+    weaponProficiencies: ['rapier', 'shortsword', 'hand crossbow'],
+    tranceElf: true,
+    sunlightSensitivity: true,
+    innateSpellcasting: {
+      ability: 'CHA',
+      spells: [
+        { name: 'dancing-lights', level: 0, atLevel: 1, usesPerDay: -1 },
+        { name: 'faerie-fire', level: 1, atLevel: 3, usesPerDay: 1 },
+        { name: 'darkness', level: 2, atLevel: 5, usesPerDay: 1 },
+      ],
+    },
+  },
+  
+  // HALFLING
+  'halfling': {
+    name: 'Halfling',
+    description: 'Halflings are small folk who enjoy peace and comfort.',
+    rerollOnes: true, // Lucky: reroll 1s on attack, ability, save
+    braveHalfling: true, // Advantage on saves vs frightened
+    nimbleHalfling: true, // Move through larger creatures
+  },
+  'lightfoot-halfling': {
+    name: 'Lightfoot Halfling',
+    description: 'Lightfoot halflings can easily hide, even behind larger creatures.',
+    rerollOnes: true,
+    braveHalfling: true,
+    nimbleHalfling: true,
+    // Naturally Stealthy: can hide behind Medium+ creatures
+  },
+  'stout-halfling': {
+    name: 'Stout Halfling',
+    description: 'Stout halflings are hardier than average and have some resistance to poison.',
+    rerollOnes: true,
+    braveHalfling: true,
+    nimbleHalfling: true,
+    resistances: ['poison'],
+    savingThrowAdvantage: ['poisoned'],
+  },
+  
+  // HUMAN
+  'human': {
+    name: 'Human',
+    description: 'Humans are the most adaptable and ambitious people.',
+    // Humans get +1 to all ability scores (handled in character creation)
+  },
+  'variant-human': {
+    name: 'Variant Human',
+    description: 'Variant humans gain a feat and additional skills.',
+    // +1 to two abilities, skill proficiency, feat (handled in character creation)
+  },
+  
+  // DRAGONBORN
+  'dragonborn': {
+    name: 'Dragonborn',
+    description: 'Dragonborn look very much like dragons standing erect in humanoid form.',
+    resistances: ['fire'], // Default, varies by ancestry
+    breathWeapon: {
+      damageType: 'fire',
+      shape: 'line',
+      size: '5x30 ft',
+      savingThrow: 'DEX',
+      damage: '2d6', // Scales: 3d6 at 6th, 4d6 at 11th, 5d6 at 16th
+    },
+  },
+  'dragonborn-black': {
+    name: 'Black Dragonborn',
+    description: 'Descended from black dragons, with acid breath.',
+    resistances: ['acid'],
+    breathWeapon: { damageType: 'acid', shape: 'line', size: '5x30 ft', savingThrow: 'DEX', damage: '2d6' },
+  },
+  'dragonborn-blue': {
+    name: 'Blue Dragonborn',
+    description: 'Descended from blue dragons, with lightning breath.',
+    resistances: ['lightning'],
+    breathWeapon: { damageType: 'lightning', shape: 'line', size: '5x30 ft', savingThrow: 'DEX', damage: '2d6' },
+  },
+  'dragonborn-brass': {
+    name: 'Brass Dragonborn',
+    description: 'Descended from brass dragons, with fire breath.',
+    resistances: ['fire'],
+    breathWeapon: { damageType: 'fire', shape: 'line', size: '5x30 ft', savingThrow: 'DEX', damage: '2d6' },
+  },
+  'dragonborn-bronze': {
+    name: 'Bronze Dragonborn',
+    description: 'Descended from bronze dragons, with lightning breath.',
+    resistances: ['lightning'],
+    breathWeapon: { damageType: 'lightning', shape: 'line', size: '5x30 ft', savingThrow: 'DEX', damage: '2d6' },
+  },
+  'dragonborn-copper': {
+    name: 'Copper Dragonborn',
+    description: 'Descended from copper dragons, with acid breath.',
+    resistances: ['acid'],
+    breathWeapon: { damageType: 'acid', shape: 'line', size: '5x30 ft', savingThrow: 'DEX', damage: '2d6' },
+  },
+  'dragonborn-gold': {
+    name: 'Gold Dragonborn',
+    description: 'Descended from gold dragons, with fire breath.',
+    resistances: ['fire'],
+    breathWeapon: { damageType: 'fire', shape: 'cone', size: '15 ft', savingThrow: 'DEX', damage: '2d6' },
+  },
+  'dragonborn-green': {
+    name: 'Green Dragonborn',
+    description: 'Descended from green dragons, with poison breath.',
+    resistances: ['poison'],
+    breathWeapon: { damageType: 'poison', shape: 'cone', size: '15 ft', savingThrow: 'CON', damage: '2d6' },
+  },
+  'dragonborn-red': {
+    name: 'Red Dragonborn',
+    description: 'Descended from red dragons, with fire breath.',
+    resistances: ['fire'],
+    breathWeapon: { damageType: 'fire', shape: 'cone', size: '15 ft', savingThrow: 'DEX', damage: '2d6' },
+  },
+  'dragonborn-silver': {
+    name: 'Silver Dragonborn',
+    description: 'Descended from silver dragons, with cold breath.',
+    resistances: ['cold'],
+    breathWeapon: { damageType: 'cold', shape: 'cone', size: '15 ft', savingThrow: 'CON', damage: '2d6' },
+  },
+  'dragonborn-white': {
+    name: 'White Dragonborn',
+    description: 'Descended from white dragons, with cold breath.',
+    resistances: ['cold'],
+    breathWeapon: { damageType: 'cold', shape: 'cone', size: '15 ft', savingThrow: 'CON', damage: '2d6' },
+  },
+  
+  // GNOME
+  'gnome': {
+    name: 'Gnome',
+    description: 'A gnome\'s energy and enthusiasm for living shines through every inch.',
+    gnomeCunning: true, // Advantage on INT/WIS/CHA saves vs magic
+  },
+  'forest-gnome': {
+    name: 'Forest Gnome',
+    description: 'Forest gnomes have a knack for illusion and connection with small beasts.',
+    gnomeCunning: true,
+    innateSpellcasting: {
+      ability: 'INT',
+      spells: [{ name: 'minor-illusion', level: 0, atLevel: 1, usesPerDay: -1 }],
+    },
+  },
+  'rock-gnome': {
+    name: 'Rock Gnome',
+    description: 'Rock gnomes are natural inventors and have a special history bonus.',
+    gnomeCunning: true,
+    toolProficiencies: ['tinker\'s tools'],
+  },
+  'deep-gnome': {
+    name: 'Deep Gnome (Svirfneblin)',
+    description: 'Deep gnomes live in the Underdark and have adapted to the darkness.',
+    gnomeCunning: true,
+    stoneCunning: true,
+    innateSpellcasting: {
+      ability: 'INT',
+      spells: [{ name: 'nondetection', level: 3, atLevel: 1, usesPerDay: 1 }],
+    },
+  },
+  
+  // HALF-ELF
+  'half-elf': {
+    name: 'Half-Elf',
+    description: 'Half-elves combine the best qualities of their elf and human parents.',
+    feyAncestry: true,
+    conditionImmunities: ['sleep'],
+    // Two skill proficiencies of choice (handled in character creation)
+  },
+  
+  // HALF-ORC
+  'half-orc': {
+    name: 'Half-Orc',
+    description: 'Half-orcs inherit their orc parent\'s strength and intimidating presence.',
+    skillProficiencies: ['intimidation'],
+    relentlessEndurance: true, // Drop to 1 HP instead of 0, once per long rest
+    extraCritDamage: '1 weapon die', // Savage Attacks
+  },
+  
+  // TIEFLING
+  'tiefling': {
+    name: 'Tiefling',
+    description: 'Tieflings are derived from human bloodlines tainted by infernal heritage.',
+    resistances: ['fire'],
+    innateSpellcasting: {
+      ability: 'CHA',
+      spells: [
+        { name: 'thaumaturgy', level: 0, atLevel: 1, usesPerDay: -1 },
+        { name: 'hellish-rebuke', level: 1, atLevel: 3, usesPerDay: 1 },
+        { name: 'darkness', level: 2, atLevel: 5, usesPerDay: 1 },
+      ],
+    },
+  },
+  
+  // ===== ADDITIONAL RACES =====
+  
+  // AASIMAR
+  'aasimar': {
+    name: 'Aasimar',
+    description: 'Aasimar bear within their souls the light of the heavens.',
+    resistances: ['necrotic', 'radiant'],
+    innateSpellcasting: {
+      ability: 'CHA',
+      spells: [{ name: 'light', level: 0, atLevel: 1, usesPerDay: -1 }],
+    },
+  },
+  
+  // GOLIATH
+  'goliath': {
+    name: 'Goliath',
+    description: 'Goliaths are mountain-dwellers at the peak of physical prowess.',
+    skillProficiencies: ['athletics'],
+    powerfulBuild: true,
+    // Stone\'s Endurance: reduce damage once per short rest (handled in combat)
+  },
+  
+  // TABAXI
+  'tabaxi': {
+    name: 'Tabaxi',
+    description: 'Tabaxi are cat-like humanoids driven by curiosity.',
+    skillProficiencies: ['perception', 'stealth'],
+    climbSpeed: 20,
+    naturalWeapons: [{ name: 'Claws', damage: '1d4', damageType: 'slashing' }],
+    // Feline Agility: double speed for one turn (handled in combat)
+  },
+  
+  // FIRBOLG
+  'firbolg': {
+    name: 'Firbolg',
+    description: 'Firbolgs are reclusive giant kin who prefer the forests.',
+    powerfulBuild: true,
+    innateSpellcasting: {
+      ability: 'WIS',
+      spells: [
+        { name: 'detect-magic', level: 1, atLevel: 1, usesPerDay: 1 },
+        { name: 'disguise-self', level: 1, atLevel: 1, usesPerDay: 1 },
+      ],
+    },
+  },
+  
+  // KENKU
+  'kenku': {
+    name: 'Kenku',
+    description: 'Kenku are flightless bird-folk who can perfectly mimic sounds.',
+    skillProficiencies: ['deception', 'stealth'],
+  },
+  
+  // LIZARDFOLK
+  'lizardfolk': {
+    name: 'Lizardfolk',
+    description: 'Lizardfolk are cold-blooded humanoids with alien mindsets.',
+    naturalArmor: 13, // Natural Armor: 13 + DEX
+    naturalWeapons: [{ name: 'Bite', damage: '1d6', damageType: 'piercing' }],
+    swimSpeed: 30,
+    skillProficiencies: ['survival'],
+  },
+  
+  // TORTLE
+  'tortle': {
+    name: 'Tortle',
+    description: 'Tortles are turtle-like humanoids with protective shells.',
+    naturalArmor: 17, // Fixed AC 17, cannot wear armor
+    naturalWeapons: [{ name: 'Claws', damage: '1d4', damageType: 'slashing' }],
+    // Shell Defense: withdraw into shell for +4 AC (handled in combat)
+  },
+  
+  // YUAN-TI
+  'yuan-ti': {
+    name: 'Yuan-Ti Pureblood',
+    description: 'Yuan-Ti purebloods are serpentine humanoids with magical abilities.',
+    resistances: ['poison'],
+    immunities: ['poison'],
+    conditionImmunities: ['poisoned'],
+    savingThrowAdvantage: ['charmed'], // Magic Resistance for spells
+    innateSpellcasting: {
+      ability: 'CHA',
+      spells: [
+        { name: 'poison-spray', level: 0, atLevel: 1, usesPerDay: -1 },
+        { name: 'animal-friendship', level: 1, atLevel: 1, usesPerDay: -1 }, // Snakes only
+        { name: 'suggestion', level: 2, atLevel: 3, usesPerDay: 1 },
+      ],
+    },
+  },
+  
+  // BUGBEAR
+  'bugbear': {
+    name: 'Bugbear',
+    description: 'Bugbears are hairy goblinoids born for battle.',
+    skillProficiencies: ['stealth'],
+    powerfulBuild: true,
+    // Surprise Attack: extra 2d6 damage on surprised enemies
+  },
+  
+  // GOBLIN
+  'goblin': {
+    name: 'Goblin',
+    description: 'Goblins are small, wiry creatures that occupy an uneasy place.',
+    // Nimble Escape: Disengage or Hide as bonus action
+    nimbleHalfling: true, // Similar to halfling for moving through spaces
+  },
+  
+  // HOBGOBLIN
+  'hobgoblin': {
+    name: 'Hobgoblin',
+    description: 'Hobgoblins are disciplined warriors with a strict honor code.',
+    armorProficiencies: ['light armor'],
+    weaponProficiencies: ['longsword', 'longbow'],
+    // Saving Face: bonus to failed roll based on allies nearby
+  },
+  
+  // KOBOLD
+  'kobold': {
+    name: 'Kobold',
+    description: 'Kobolds are small reptilian humanoids who work well together.',
+    sunlightSensitivity: true,
+    // Pack Tactics: advantage when ally is within 5 ft of target
+  },
+  
+  // ORC
+  'orc': {
+    name: 'Orc',
+    description: 'Orcs are savage raiders and pillagers with stooped postures.',
+    skillProficiencies: ['intimidation'],
+    powerfulBuild: true,
+    // Aggressive: bonus action to move toward enemy
+  },
+  
+  // TRITON
+  'triton': {
+    name: 'Triton',
+    description: 'Tritons are aquatic humanoids who guard the depths.',
+    resistances: ['cold'],
+    swimSpeed: 30,
+    innateSpellcasting: {
+      ability: 'CHA',
+      spells: [
+        { name: 'fog-cloud', level: 1, atLevel: 1, usesPerDay: 1 },
+        { name: 'gust-of-wind', level: 2, atLevel: 3, usesPerDay: 1 },
+        { name: 'wall-of-water', level: 3, atLevel: 5, usesPerDay: 1 },
+      ],
+    },
+  },
+  
+  // GENASI
+  'genasi': {
+    name: 'Genasi',
+    description: 'Genasi are beings infused with elemental power.',
+  },
+  'air-genasi': {
+    name: 'Air Genasi',
+    description: 'Air genasi are touched by primordial air.',
+    innateSpellcasting: {
+      ability: 'CON',
+      spells: [{ name: 'levitate', level: 2, atLevel: 1, usesPerDay: 1 }],
+    },
+  },
+  'earth-genasi': {
+    name: 'Earth Genasi',
+    description: 'Earth genasi are touched by primordial earth.',
+    innateSpellcasting: {
+      ability: 'CON',
+      spells: [{ name: 'pass-without-trace', level: 2, atLevel: 1, usesPerDay: 1 }],
+    },
+  },
+  'fire-genasi': {
+    name: 'Fire Genasi',
+    description: 'Fire genasi are touched by primordial fire.',
+    resistances: ['fire'],
+    innateSpellcasting: {
+      ability: 'CON',
+      spells: [
+        { name: 'produce-flame', level: 0, atLevel: 1, usesPerDay: -1 },
+        { name: 'burning-hands', level: 1, atLevel: 3, usesPerDay: 1 },
+      ],
+    },
+  },
+  'water-genasi': {
+    name: 'Water Genasi',
+    description: 'Water genasi are touched by primordial water.',
+    resistances: ['acid'],
+    swimSpeed: 30,
+    innateSpellcasting: {
+      ability: 'CON',
+      spells: [
+        { name: 'shape-water', level: 0, atLevel: 1, usesPerDay: -1 },
+        { name: 'create-or-destroy-water', level: 1, atLevel: 3, usesPerDay: 1 },
+      ],
+    },
+  },
+  
+  // DUERGAR
+  'duergar': {
+    name: 'Duergar (Gray Dwarf)',
+    description: 'Duergar are evil dwarves who dwell in the Underdark.',
+    resistances: ['poison'],
+    savingThrowAdvantage: ['poisoned', 'charmed', 'paralyzed'],
+    sunlightSensitivity: true,
+    innateSpellcasting: {
+      ability: 'INT',
+      spells: [
+        { name: 'enlarge-reduce', level: 2, atLevel: 3, usesPerDay: 1 },
+        { name: 'invisibility', level: 2, atLevel: 5, usesPerDay: 1 },
+      ],
+    },
+  },
+  'gray-dwarf': {
+    name: 'Duergar (Gray Dwarf)',
+    description: 'Duergar are evil dwarves who dwell in the Underdark.',
+    resistances: ['poison'],
+    savingThrowAdvantage: ['poisoned', 'charmed', 'paralyzed'],
+    sunlightSensitivity: true,
+    innateSpellcasting: {
+      ability: 'INT',
+      spells: [
+        { name: 'enlarge-reduce', level: 2, atLevel: 3, usesPerDay: 1 },
+        { name: 'invisibility', level: 2, atLevel: 5, usesPerDay: 1 },
+      ],
+    },
+  },
+};
+
+// Helper function to get racial traits for a character
+export function getRacialTraits(raceName: string): RacialTrait | null {
+  const normalizedRace = raceName.toLowerCase()
+    .replace(/\s+/g, '-')
+    .replace(/[^a-z0-9-]/g, '');
+  
+  return RACIAL_TRAITS[normalizedRace] || null;
+}
+
+// Helper function to check if character has resistance to a damage type
+export function hasRacialResistance(raceName: string, damageType: DamageType): boolean {
+  const traits = getRacialTraits(raceName);
+  return traits?.resistances?.includes(damageType) ?? false;
+}
+
+// Helper function to check if character has immunity to a damage type
+export function hasRacialImmunity(raceName: string, damageType: DamageType): boolean {
+  const traits = getRacialTraits(raceName);
+  return traits?.immunities?.includes(damageType) ?? false;
+}
+
+// Helper function to check if character has condition immunity
+export function hasRacialConditionImmunity(raceName: string, condition: ConditionType): boolean {
+  const traits = getRacialTraits(raceName);
+  return traits?.conditionImmunities?.includes(condition) ?? false;
+}
+
+// Helper function to check if character has saving throw advantage
+export function hasRacialSaveAdvantage(raceName: string, saveType: string): boolean {
+  const traits = getRacialTraits(raceName);
+  return traits?.savingThrowAdvantage?.includes(saveType) ?? false;
+}
+
 // Default vision range in normal/bright light (in feet)
 export const DEFAULT_VISION_RANGE = 60;
 

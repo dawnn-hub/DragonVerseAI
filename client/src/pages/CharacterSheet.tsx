@@ -14,7 +14,8 @@ import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
 import { queryClient } from "@/lib/queryClient";
 import { getCharacter, updateCharacter, getSpellsByClass, type DndSpell } from "@/lib/api";
-import type { Character } from "@shared/schema";
+import type { Character, RacialTrait, DamageType } from "@shared/schema";
+import { getRacialTraits, RACIAL_TRAITS } from "@shared/schema";
 import { 
   getMaxSpellLevel, 
   getMaxPreparedSpells, 
@@ -1156,6 +1157,201 @@ export default function CharacterSheet() {
                   </div>
                 </CardContent>
               </Card>
+
+              {/* Racial Traits Card */}
+              {(() => {
+                // Check both subrace and base race for traits (subrace-specific traits may override or add to base)
+                const subrace = (character.subrace || '').toLowerCase().replace(/\s+/g, '-');
+                const race = (character.race || 'human').toLowerCase().replace(/\s+/g, '-');
+                
+                const subraceTraits = subrace ? getRacialTraits(subrace) : null;
+                const raceTraits = getRacialTraits(race);
+                
+                // Merge traits, with subrace taking precedence
+                const traits = {
+                  ...raceTraits,
+                  ...subraceTraits,
+                  // Combine arrays rather than replacing
+                  resistances: [...(raceTraits?.resistances || []), ...(subraceTraits?.resistances || [])].filter((v, i, a) => a.indexOf(v) === i),
+                  immunities: [...(raceTraits?.immunities || []), ...(subraceTraits?.immunities || [])].filter((v, i, a) => a.indexOf(v) === i),
+                  conditionImmunities: [...(raceTraits?.conditionImmunities || []), ...(subraceTraits?.conditionImmunities || [])].filter((v, i, a) => a.indexOf(v) === i),
+                  savingThrowAdvantage: [...(raceTraits?.savingThrowAdvantage || []), ...(subraceTraits?.savingThrowAdvantage || [])].filter((v, i, a) => a.indexOf(v) === i),
+                } as typeof raceTraits;
+                if (!traits) return null;
+                
+                const hasTraits = traits.resistances?.length || traits.immunities?.length || 
+                                 traits.conditionImmunities?.length || traits.savingThrowAdvantage?.length ||
+                                 traits.weaponProficiencies?.length || traits.armorProficiencies?.length ||
+                                 traits.skillProficiencies?.length || traits.innateSpellcasting ||
+                                 traits.rerollOnes || traits.relentlessEndurance || traits.breathWeapon ||
+                                 traits.naturalArmor || traits.swimSpeed || traits.flySpeed || traits.climbSpeed ||
+                                 traits.feyAncestry || traits.gnomeCunning || traits.braveHalfling ||
+                                 traits.sunlightSensitivity || traits.powerfulBuild;
+                
+                if (!hasTraits) return null;
+                
+                return (
+                  <Card className="parchment-light border-2 border-emerald-200">
+                    <CardHeader className="pb-2">
+                      <CardTitle className="font-display text-emerald-800 flex items-center gap-2">
+                        <Sparkles className="w-5 h-5" />
+                        Racial Traits
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-3">
+                      {/* Damage Resistances */}
+                      {traits.resistances && traits.resistances.length > 0 && (
+                        <div className="py-2 border-b border-emerald-100">
+                          <div className="text-sm text-emerald-600 font-medium mb-1">Damage Resistances</div>
+                          <div className="flex flex-wrap gap-1">
+                            {traits.resistances.map((r: DamageType) => (
+                              <Badge key={r} className="bg-blue-100 text-blue-800 border-blue-300">
+                                {r.charAt(0).toUpperCase() + r.slice(1)}
+                              </Badge>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      
+                      {/* Damage Immunities */}
+                      {traits.immunities && traits.immunities.length > 0 && (
+                        <div className="py-2 border-b border-emerald-100">
+                          <div className="text-sm text-emerald-600 font-medium mb-1">Damage Immunities</div>
+                          <div className="flex flex-wrap gap-1">
+                            {traits.immunities.map((i: DamageType) => (
+                              <Badge key={i} className="bg-purple-100 text-purple-800 border-purple-300">
+                                {i.charAt(0).toUpperCase() + i.slice(1)}
+                              </Badge>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      
+                      {/* Condition Immunities */}
+                      {traits.conditionImmunities && traits.conditionImmunities.length > 0 && (
+                        <div className="py-2 border-b border-emerald-100">
+                          <div className="text-sm text-emerald-600 font-medium mb-1">Condition Immunities</div>
+                          <div className="flex flex-wrap gap-1">
+                            {traits.conditionImmunities.map((c: string) => (
+                              <Badge key={c} className="bg-yellow-100 text-yellow-800 border-yellow-300">
+                                {c.charAt(0).toUpperCase() + c.slice(1)}
+                              </Badge>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      
+                      {/* Saving Throw Advantages */}
+                      {traits.savingThrowAdvantage && traits.savingThrowAdvantage.length > 0 && (
+                        <div className="py-2 border-b border-emerald-100">
+                          <div className="text-sm text-emerald-600 font-medium mb-1">Saving Throw Advantage</div>
+                          <div className="flex flex-wrap gap-1">
+                            {traits.savingThrowAdvantage.map((s: string) => (
+                              <Badge key={s} className="bg-green-100 text-green-800 border-green-300">
+                                vs {s.charAt(0).toUpperCase() + s.slice(1)}
+                              </Badge>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      
+                      {/* Special Abilities */}
+                      <div className="py-2 space-y-2">
+                        {traits.rerollOnes && (
+                          <div className="flex items-center gap-2 text-sm">
+                            <Badge className="bg-amber-100 text-amber-800 border-amber-300">Lucky</Badge>
+                            <span className="text-gray-600">Reroll 1s on attacks, saves, and ability checks</span>
+                          </div>
+                        )}
+                        {traits.relentlessEndurance && (
+                          <div className="flex items-center gap-2 text-sm">
+                            <Badge className="bg-red-100 text-red-800 border-red-300">Relentless Endurance</Badge>
+                            <span className="text-gray-600">Drop to 1 HP instead of 0 (1/long rest)</span>
+                          </div>
+                        )}
+                        {traits.feyAncestry && (
+                          <div className="flex items-center gap-2 text-sm">
+                            <Badge className="bg-pink-100 text-pink-800 border-pink-300">Fey Ancestry</Badge>
+                            <span className="text-gray-600">Advantage vs charmed, immune to magical sleep</span>
+                          </div>
+                        )}
+                        {traits.gnomeCunning && (
+                          <div className="flex items-center gap-2 text-sm">
+                            <Badge className="bg-indigo-100 text-indigo-800 border-indigo-300">Gnome Cunning</Badge>
+                            <span className="text-gray-600">Advantage on INT/WIS/CHA saves vs magic</span>
+                          </div>
+                        )}
+                        {traits.braveHalfling && (
+                          <div className="flex items-center gap-2 text-sm">
+                            <Badge className="bg-orange-100 text-orange-800 border-orange-300">Brave</Badge>
+                            <span className="text-gray-600">Advantage on saves vs frightened</span>
+                          </div>
+                        )}
+                        {traits.sunlightSensitivity && (
+                          <div className="flex items-center gap-2 text-sm">
+                            <Badge className="bg-gray-100 text-gray-800 border-gray-300">Sunlight Sensitivity</Badge>
+                            <span className="text-gray-600">Disadvantage on attacks/Perception in sunlight</span>
+                          </div>
+                        )}
+                        {traits.powerfulBuild && (
+                          <div className="flex items-center gap-2 text-sm">
+                            <Badge className="bg-stone-100 text-stone-800 border-stone-300">Powerful Build</Badge>
+                            <span className="text-gray-600">Count as Large for carrying capacity</span>
+                          </div>
+                        )}
+                        {traits.breathWeapon && (
+                          <div className="flex items-center gap-2 text-sm">
+                            <Badge className="bg-red-100 text-red-800 border-red-300">Breath Weapon</Badge>
+                            <span className="text-gray-600">
+                              {traits.breathWeapon.damage} {traits.breathWeapon.damageType} ({traits.breathWeapon.shape} {traits.breathWeapon.size})
+                            </span>
+                          </div>
+                        )}
+                        {traits.naturalArmor && (
+                          <div className="flex items-center gap-2 text-sm">
+                            <Badge className="bg-slate-100 text-slate-800 border-slate-300">Natural Armor</Badge>
+                            <span className="text-gray-600">Base AC {traits.naturalArmor}</span>
+                          </div>
+                        )}
+                        {traits.swimSpeed && (
+                          <div className="flex items-center gap-2 text-sm">
+                            <Badge className="bg-cyan-100 text-cyan-800 border-cyan-300">Swim Speed</Badge>
+                            <span className="text-gray-600">{traits.swimSpeed} ft</span>
+                          </div>
+                        )}
+                        {traits.flySpeed && (
+                          <div className="flex items-center gap-2 text-sm">
+                            <Badge className="bg-sky-100 text-sky-800 border-sky-300">Fly Speed</Badge>
+                            <span className="text-gray-600">{traits.flySpeed} ft</span>
+                          </div>
+                        )}
+                        {traits.climbSpeed && (
+                          <div className="flex items-center gap-2 text-sm">
+                            <Badge className="bg-amber-100 text-amber-800 border-amber-300">Climb Speed</Badge>
+                            <span className="text-gray-600">{traits.climbSpeed} ft</span>
+                          </div>
+                        )}
+                      </div>
+                      
+                      {/* Innate Spellcasting */}
+                      {traits.innateSpellcasting && (
+                        <div className="py-2 border-t border-emerald-100">
+                          <div className="text-sm text-emerald-600 font-medium mb-1">Innate Spellcasting ({traits.innateSpellcasting.ability})</div>
+                          <div className="space-y-1">
+                            {traits.innateSpellcasting.spells.map((spell: { name: string; level: number; atLevel: number; usesPerDay: number }) => (
+                              <div key={spell.name} className="text-sm text-gray-600">
+                                <span className="font-medium">{spell.name.replace(/-/g, ' ')}</span>
+                                {spell.usesPerDay === -1 ? ' (at will)' : ` (${spell.usesPerDay}/day)`}
+                                {spell.atLevel > 1 && ` - available at level ${spell.atLevel}`}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+                );
+              })()}
             </div>
           </TabsContent>
 

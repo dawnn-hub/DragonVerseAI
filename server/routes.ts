@@ -35,7 +35,11 @@ import {
   getHexesInVisionRangeWithBlocking,
   getCoverFromLineOfFire,
   TERRAIN_FEATURE_REGISTRY,
-  ENVIRONMENT_FEATURES
+  ENVIRONMENT_FEATURES,
+  getRacialTraits,
+  hasRacialResistance,
+  hasRacialImmunity,
+  type DamageType
 } from "@shared/schema";
 import {
   CONDITIONS,
@@ -1542,6 +1546,125 @@ function getPlayerDamageModifier(character: Character): number {
   }
   
   return abilityMod + weapon.damageBonus;
+}
+
+// Apply racial resistances/immunities to damage (D&D 5e PHB Chapter 2)
+// PHB p. 197: Resistance and vulnerability are applied after all other modifiers
+// Multiple resistances/immunities don't stack - you either have it or you don't
+function applyRacialDamageModifiers(
+  character: Character,
+  damage: number,
+  damageType: string,
+  playerConditions: Array<{ id: string; resistances?: string[] }> = []
+): { 
+  modifiedDamage: number; 
+  resistanceApplied: boolean; 
+  immunityApplied: boolean;
+  resistanceSource?: string;
+} {
+  // Check subrace first, then fall back to base race
+  const subrace = character.subrace?.toLowerCase().replace(/\s+/g, '-') || '';
+  const race = character.race?.toLowerCase().replace(/\s+/g, '-') || 'human';
+  const normalizedDamageType = damageType.toLowerCase() as DamageType;
+  
+  // Check for immunity first (takes precedence over resistance)
+  // Check subrace first for more specific traits
+  if (hasRacialImmunity(subrace, normalizedDamageType) || hasRacialImmunity(race, normalizedDamageType)) {
+    return { 
+      modifiedDamage: 0, 
+      resistanceApplied: false, 
+      immunityApplied: true,
+      resistanceSource: `${subrace || race} racial immunity to ${damageType}`
+    };
+  }
+  
+  // Check for racial resistance (check subrace first)
+  const hasSubraceResistance = hasRacialResistance(subrace, normalizedDamageType);
+  const hasBaseRaceResistance = hasRacialResistance(race, normalizedDamageType);
+  
+  if (hasSubraceResistance || hasBaseRaceResistance) {
+    // PHB p. 197: Halve damage (round down is standard for D&D 5e)
+    return { 
+      modifiedDamage: Math.floor(damage / 2), 
+      resistanceApplied: true, 
+      immunityApplied: false,
+      resistanceSource: `${hasSubraceResistance ? subrace : race} racial resistance to ${damageType}`
+    };
+  }
+  
+  // Check for condition-based resistances (rage, bear totem, etc.)
+  // These don't stack with racial resistance (PHB p. 197)
+  for (const condition of playerConditions) {
+    if (condition.resistances?.includes(normalizedDamageType)) {
+      return { 
+        modifiedDamage: Math.floor(damage / 2), 
+        resistanceApplied: true, 
+        immunityApplied: false,
+        resistanceSource: `${condition.id} resistance to ${damageType}`
+      };
+    }
+  }
+  
+  return { 
+    modifiedDamage: damage, 
+    resistanceApplied: false, 
+    immunityApplied: false 
+  };
+}
+
+// Get character's active resistances from race and subrace
+function getCharacterResistances(character: Character): DamageType[] {
+  const subrace = character.subrace?.toLowerCase().replace(/\s+/g, '-') || '';
+  const race = character.race?.toLowerCase().replace(/\s+/g, '-') || 'human';
+  
+  // Get traits from subrace first (more specific), then base race
+  const subraceTraits = getRacialTraits(subrace);
+  const raceTraits = getRacialTraits(race);
+  
+  // Combine resistances (subrace traits take precedence for same type)
+  const resistances = new Set<DamageType>();
+  subraceTraits?.resistances?.forEach(r => resistances.add(r));
+  raceTraits?.resistances?.forEach(r => resistances.add(r));
+  
+  return Array.from(resistances);
+}
+
+// Get character's active immunities from race and subrace
+function getCharacterImmunities(character: Character): DamageType[] {
+  const subrace = character.subrace?.toLowerCase().replace(/\s+/g, '-') || '';
+  const race = character.race?.toLowerCase().replace(/\s+/g, '-') || 'human';
+  
+  const subraceTraits = getRacialTraits(subrace);
+  const raceTraits = getRacialTraits(race);
+  
+  const immunities = new Set<DamageType>();
+  subraceTraits?.immunities?.forEach(i => immunities.add(i));
+  raceTraits?.immunities?.forEach(i => immunities.add(i));
+  
+  return Array.from(immunities);
+}
+
+// Check for Half-Orc Relentless Endurance trait
+function hasRelentlessEndurance(character: Character): boolean {
+  const subrace = character.subrace?.toLowerCase().replace(/\s+/g, '-') || '';
+  const race = character.race?.toLowerCase().replace(/\s+/g, '-') || '';
+  
+  const subraceTraits = getRacialTraits(subrace);
+  const raceTraits = getRacialTraits(race);
+  
+  return subraceTraits?.relentlessEndurance === true || raceTraits?.relentlessEndurance === true;
+}
+
+// Check for Halfling Lucky trait (reroll 1s on d20 rolls)
+// PHB p. 28: When you roll a 1 on the d20 for an attack roll, ability check, or saving throw
+function hasHalflingLucky(character: Character): boolean {
+  const subrace = character.subrace?.toLowerCase().replace(/\s+/g, '-') || '';
+  const race = character.race?.toLowerCase().replace(/\s+/g, '-') || '';
+  
+  const subraceTraits = getRacialTraits(subrace);
+  const raceTraits = getRacialTraits(race);
+  
+  return subraceTraits?.rerollOnes === true || raceTraits?.rerollOnes === true;
 }
 
 // Monster AI decision making - uses AI-powered tactical decisions based on D&D 5e rules
