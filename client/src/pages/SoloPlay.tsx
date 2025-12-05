@@ -213,6 +213,61 @@ async function travelToLocation(sessionId: string, locationName: string, environ
   return res.json();
 }
 
+interface PartyMember {
+  id: string;
+  name: string;
+  npcClass: string;
+  role: string;
+  level: number;
+  currentHp: number;
+  maxHp: number;
+  ac: number;
+  conditions: string[];
+  isActive: boolean;
+}
+
+interface NPCClassInfo {
+  id: string;
+  name: string;
+  role: string;
+  roleDescription: string;
+  hitDie: number;
+  isSpellcaster: boolean;
+  primaryAbility: string;
+}
+
+async function getPartyMembers(sessionId: string): Promise<PartyMember[]> {
+  const res = await fetch(`/api/solo-sessions/${sessionId}/party`);
+  if (!res.ok) throw new Error("Failed to fetch party");
+  return res.json();
+}
+
+async function recruitPartyMember(sessionId: string, npcClass: string, level?: number): Promise<PartyMember> {
+  const res = await fetch(`/api/solo-sessions/${sessionId}/party`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ npcClass, level }),
+  });
+  if (!res.ok) {
+    const err = await res.json();
+    throw new Error(err.error || "Failed to recruit");
+  }
+  return res.json();
+}
+
+async function dismissPartyMember(sessionId: string, memberId: string): Promise<void> {
+  const res = await fetch(`/api/solo-sessions/${sessionId}/party/${memberId}`, {
+    method: "DELETE",
+  });
+  if (!res.ok) throw new Error("Failed to dismiss");
+}
+
+async function getNPCClasses(): Promise<NPCClassInfo[]> {
+  const res = await fetch("/api/npc-classes");
+  if (!res.ok) throw new Error("Failed to fetch NPC classes");
+  return res.json();
+}
+
 const TERRAIN_COLORS: Record<string, string> = {
   floor: "#3a3a3a",
   wall: "#1a1a1a",
@@ -1877,6 +1932,242 @@ function CharacterPanel({ character, session }: { character: Character; session:
         )}
       </CardContent>
     </Card>
+  );
+}
+
+function PartyPanel({ 
+  sessionId, 
+  characterLevel,
+  isInCombat 
+}: { 
+  sessionId: string; 
+  characterLevel: number;
+  isInCombat: boolean;
+}) {
+  const [showRecruitModal, setShowRecruitModal] = useState(false);
+  const [npcClasses, setNpcClasses] = useState<NPCClassInfo[]>([]);
+  const { toast } = useToast();
+  
+  const { data: partyMembers = [], refetch } = useQuery({
+    queryKey: ['party-members', sessionId],
+    queryFn: () => getPartyMembers(sessionId),
+    refetchInterval: 10000,
+  });
+  
+  const recruitMutation = useMutation({
+    mutationFn: ({ npcClass }: { npcClass: string }) => 
+      recruitPartyMember(sessionId, npcClass, characterLevel),
+    onSuccess: (newMember) => {
+      toast({
+        title: "Companion Recruited!",
+        description: `${newMember.name} has joined your party.`,
+      });
+      setShowRecruitModal(false);
+      refetch();
+      queryClient.invalidateQueries({ queryKey: ['solo-session', sessionId] });
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Recruitment Failed",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
+  });
+  
+  const dismissMutation = useMutation({
+    mutationFn: (memberId: string) => dismissPartyMember(sessionId, memberId),
+    onSuccess: () => {
+      toast({
+        title: "Companion Dismissed",
+        description: "The companion has left your party.",
+      });
+      refetch();
+    },
+  });
+  
+  const handleOpenRecruit = async () => {
+    try {
+      const classes = await getNPCClasses();
+      setNpcClasses(classes);
+      setShowRecruitModal(true);
+    } catch {
+      toast({
+        title: "Error",
+        description: "Could not load companion classes",
+        variant: "destructive",
+      });
+    }
+  };
+  
+  const getRoleIcon = (role: string) => {
+    switch (role) {
+      case 'healer': return '💚';
+      case 'tank': return '🛡️';
+      case 'striker': return '⚔️';
+      case 'controller': return '✨';
+      case 'support': return '🎵';
+      default: return '👤';
+    }
+  };
+  
+  const getRoleColor = (role: string) => {
+    switch (role) {
+      case 'healer': return 'text-green-400 border-green-600';
+      case 'tank': return 'text-blue-400 border-blue-600';
+      case 'striker': return 'text-red-400 border-red-600';
+      case 'controller': return 'text-purple-400 border-purple-600';
+      case 'support': return 'text-yellow-400 border-yellow-600';
+      default: return 'text-gray-400 border-gray-600';
+    }
+  };
+  
+  return (
+    <>
+      <Card className="bg-gray-900/90 border-amber-600/50 backdrop-blur">
+        <CardHeader className="py-2 px-4">
+          <div className="flex items-center justify-between">
+            <CardTitle className="text-amber-100 text-sm flex items-center gap-2">
+              <Users className="w-4 h-4" /> Party ({partyMembers.length}/3)
+            </CardTitle>
+            {partyMembers.length < 3 && !isInCombat && (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-6 px-2 text-amber-400 hover:text-amber-300"
+                onClick={handleOpenRecruit}
+                data-testid="recruit-companion-btn"
+              >
+                <Plus className="w-4 h-4" />
+              </Button>
+            )}
+          </div>
+        </CardHeader>
+        <CardContent className="py-2 px-4 space-y-2">
+          {partyMembers.length === 0 ? (
+            <div className="text-center text-gray-500 text-xs py-2">
+              No companions yet.
+              {!isInCombat && (
+                <button 
+                  className="block mx-auto mt-1 text-amber-500 hover:text-amber-400 underline"
+                  onClick={handleOpenRecruit}
+                >
+                  Recruit one!
+                </button>
+              )}
+            </div>
+          ) : (
+            partyMembers.map((member) => {
+              const hpPercent = (member.currentHp / member.maxHp) * 100;
+              return (
+                <div 
+                  key={member.id} 
+                  className={`p-2 rounded border ${getRoleColor(member.role)} bg-gray-800/50`}
+                  data-testid={`party-member-${member.id}`}
+                >
+                  <div className="flex items-center justify-between mb-1">
+                    <div className="flex items-center gap-2">
+                      <span>{getRoleIcon(member.role)}</span>
+                      <div>
+                        <div className="text-sm text-white font-medium">{member.name}</div>
+                        <div className="text-[10px] text-gray-400">
+                          Lvl {member.level} {member.npcClass}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <Badge variant="outline" className="text-xs text-gray-400 border-gray-600">
+                        AC {member.ac}
+                      </Badge>
+                      {!isInCombat && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-5 w-5 p-0 text-red-400 hover:text-red-300 hover:bg-red-900/30"
+                          onClick={() => dismissMutation.mutate(member.id)}
+                          title="Dismiss companion"
+                          data-testid={`dismiss-${member.id}`}
+                        >
+                          <XCircle className="w-3 h-3" />
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Heart className="w-3 h-3 text-red-400" />
+                    <Progress 
+                      value={hpPercent} 
+                      className="h-2 flex-1 bg-gray-700"
+                    />
+                    <span className="text-xs text-red-300 w-12 text-right">
+                      {member.currentHp}/{member.maxHp}
+                    </span>
+                  </div>
+                  {member.conditions && member.conditions.length > 0 && (
+                    <div className="flex gap-1 mt-1 flex-wrap">
+                      {member.conditions.map((c: string) => (
+                        <Badge key={c} variant="outline" className="text-[9px] text-yellow-400 border-yellow-500/50 px-1">
+                          {c}
+                        </Badge>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </CardContent>
+      </Card>
+      
+      <Dialog open={showRecruitModal} onOpenChange={setShowRecruitModal}>
+        <DialogContent className="bg-gray-900 border-amber-600 max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-amber-100 flex items-center gap-2">
+              <Users className="w-5 h-5" /> Recruit Companion
+            </DialogTitle>
+            <DialogDescription className="text-gray-400">
+              Choose a class for your new companion. They will join at level {characterLevel}.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid grid-cols-2 gap-2 max-h-[400px] overflow-y-auto py-2">
+            {npcClasses.map((cls) => (
+              <button
+                key={cls.id}
+                className={`p-3 rounded border ${getRoleColor(cls.role)} bg-gray-800/50 hover:bg-gray-700/50 transition-colors text-left`}
+                onClick={() => recruitMutation.mutate({ npcClass: cls.id })}
+                disabled={recruitMutation.isPending}
+                data-testid={`recruit-${cls.id}`}
+              >
+                <div className="flex items-center gap-2 mb-1">
+                  <span className="text-lg">{getRoleIcon(cls.role)}</span>
+                  <span className="text-white font-medium">{cls.name}</span>
+                </div>
+                <div className="text-[10px] text-gray-400 mb-1">
+                  d{cls.hitDie} Hit Die | {cls.primaryAbility.toUpperCase()}
+                </div>
+                <div className="text-[10px] text-gray-500">
+                  {cls.roleDescription}
+                </div>
+                {cls.isSpellcaster && (
+                  <Badge variant="outline" className="text-[9px] text-purple-400 border-purple-500/50 mt-1">
+                    Spellcaster
+                  </Badge>
+                )}
+              </button>
+            ))}
+          </div>
+          <DialogFooter>
+            <Button 
+              variant="ghost" 
+              onClick={() => setShowRecruitModal(false)}
+              className="text-gray-400"
+            >
+              Cancel
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 
@@ -6520,8 +6811,13 @@ export default function SoloPlay() {
       </div>
 
       <div className="flex h-screen pt-16 pb-24 px-4 gap-4">
-        <div className="w-64 flex flex-col gap-4">
+        <div className="w-64 flex flex-col gap-4 overflow-y-auto">
           <CharacterPanel character={character} session={session} />
+          <PartyPanel 
+            sessionId={session.id} 
+            characterLevel={character.level}
+            isInCombat={!!activeEncounter && activeEncounter.status === 'active'}
+          />
           {/* Active effects in exploration mode - derived from session conditions */}
           <ActiveEffectsPanel 
             effects={(session.conditions as string[] || []).map(c => ({
