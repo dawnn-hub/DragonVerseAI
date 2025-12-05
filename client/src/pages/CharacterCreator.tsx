@@ -71,6 +71,7 @@ interface CharacterDraft {
   mainHandWeapon: string | null;
   offHandWeapon: string | null;
   attunedItems: string[];
+  skills: Record<string, { proficient: boolean; expertise: boolean }>;
 }
 
 // Equipment data based on D&D 5e SRD
@@ -598,9 +599,200 @@ const STEPS = [
   { id: 'class', label: 'Class', icon: Sword },
   { id: 'background', label: 'Background', icon: BookOpen },
   { id: 'abilities', label: 'Abilities', icon: Dices },
+  { id: 'skills', label: 'Skills', icon: Target },
   { id: 'misc', label: 'Misc', icon: ScrollText },
   { id: 'review', label: 'Review', icon: CheckCircle2 },
 ];
+
+// D&D 5e Complete Skills Data (PHB 2024)
+interface SkillInfo {
+  id: string;
+  name: string;
+  ability: 'str' | 'dex' | 'int' | 'wis' | 'cha';
+  abilityName: string;
+  description: string;
+  examples: string[];
+}
+
+const DND_SKILLS: SkillInfo[] = [
+  {
+    id: 'acrobatics',
+    name: 'Acrobatics',
+    ability: 'dex',
+    abilityName: 'Dexterity',
+    description: 'Your Dexterity (Acrobatics) check covers your attempt to stay on your feet in a tricky situation, such as when you\'re trying to run across ice, balance on a tightrope, or stay upright on a rocking ship\'s deck.',
+    examples: ['Balance on tightrope', 'Run on ice', 'Perform stunts, dives, rolls, flips', 'Keep balance on stormy ship deck']
+  },
+  {
+    id: 'animalHandling',
+    name: 'Animal Handling',
+    ability: 'wis',
+    abilityName: 'Wisdom',
+    description: 'When there is any question whether you can calm down a domesticated animal, keep a mount from getting spooked, or intuit an animal\'s intentions, the DM might call for a Wisdom (Animal Handling) check.',
+    examples: ['Calm a domesticated animal', 'Control mount when spooked', 'Understand animal\'s intent', 'Train an animal']
+  },
+  {
+    id: 'arcana',
+    name: 'Arcana',
+    ability: 'int',
+    abilityName: 'Intelligence',
+    description: 'Your Intelligence (Arcana) check measures your ability to recall lore about spells, magic items, eldritch symbols, magical traditions, planes of existence, and inhabitants of those planes.',
+    examples: ['Recall lore about spells', 'Identify magic items', 'Recognize magical traditions', 'Know about planes of existence']
+  },
+  {
+    id: 'athletics',
+    name: 'Athletics',
+    ability: 'str',
+    abilityName: 'Strength',
+    description: 'Your Strength (Athletics) check covers difficult situations you encounter while climbing, jumping, or swimming.',
+    examples: ['Climb a sheer cliff', 'Jump farther than normal', 'Swim in rough water', 'Break something', 'Avoid hazards while climbing']
+  },
+  {
+    id: 'deception',
+    name: 'Deception',
+    ability: 'cha',
+    abilityName: 'Charisma',
+    description: 'Your Charisma (Deception) check determines whether you can convincingly hide the truth, either verbally or through your actions.',
+    examples: ['Tell a convincing lie', 'Fast-talk a guard', 'Con a merchant', 'Pass yourself off in disguise', 'Maintain a straight face']
+  },
+  {
+    id: 'history',
+    name: 'History',
+    ability: 'int',
+    abilityName: 'Intelligence',
+    description: 'Your Intelligence (History) check measures your ability to recall lore about historical events, legendary people, ancient kingdoms, past disputes, recent wars, and lost civilizations.',
+    examples: ['Recall historical events', 'Know about legendary people', 'Remember ancient kingdoms', 'Understand past wars']
+  },
+  {
+    id: 'insight',
+    name: 'Insight',
+    ability: 'wis',
+    abilityName: 'Wisdom',
+    description: 'Your Wisdom (Insight) check decides whether you can determine the true intentions of a creature, such as when searching out a lie or predicting someone\'s next move.',
+    examples: ['Tell if someone is lying', 'Predict someone\'s next move', 'Discern mood and intentions', 'Detect changes in behavior']
+  },
+  {
+    id: 'intimidation',
+    name: 'Intimidation',
+    ability: 'cha',
+    abilityName: 'Charisma',
+    description: 'When you attempt to influence someone through overt threats, hostile actions, or physical violence, the DM might ask you to make a Charisma (Intimidation) check.',
+    examples: ['Pry information from prisoner', 'Convince thugs to back down', 'Use threats to get what you want', 'Awe someone into submission']
+  },
+  {
+    id: 'investigation',
+    name: 'Investigation',
+    ability: 'int',
+    abilityName: 'Intelligence',
+    description: 'When you look around for clues and make deductions based on those clues, you make an Intelligence (Investigation) check.',
+    examples: ['Deduce location of hidden object', 'Determine cause of wound', 'Find weak point in structure', 'Search for hidden knowledge']
+  },
+  {
+    id: 'medicine',
+    name: 'Medicine',
+    ability: 'wis',
+    abilityName: 'Wisdom',
+    description: 'A Wisdom (Medicine) check lets you try to stabilize a dying companion or diagnose an illness.',
+    examples: ['Stabilize a dying creature', 'Diagnose an illness', 'Determine what killed someone', 'Identify poison or disease']
+  },
+  {
+    id: 'nature',
+    name: 'Nature',
+    ability: 'int',
+    abilityName: 'Intelligence',
+    description: 'Your Intelligence (Nature) check measures your ability to recall lore about terrain, plants and animals, the weather, and natural cycles.',
+    examples: ['Identify plants and animals', 'Know about terrain types', 'Predict weather', 'Understand natural cycles']
+  },
+  {
+    id: 'perception',
+    name: 'Perception',
+    ability: 'wis',
+    abilityName: 'Wisdom',
+    description: 'Your Wisdom (Perception) check lets you spot, hear, or otherwise detect the presence of something. It measures your general awareness of your surroundings.',
+    examples: ['Hear conversation through door', 'Spot something obscured', 'Hear creature moving stealthily', 'Notice something easy to miss']
+  },
+  {
+    id: 'performance',
+    name: 'Performance',
+    ability: 'cha',
+    abilityName: 'Charisma',
+    description: 'Your Charisma (Performance) check determines how well you can delight an audience with music, dance, acting, storytelling, or some other form of entertainment.',
+    examples: ['Sing a song well', 'Dance as a distraction', 'Tell a captivating story', 'Entertain a crowd']
+  },
+  {
+    id: 'persuasion',
+    name: 'Persuasion',
+    ability: 'cha',
+    abilityName: 'Charisma',
+    description: 'When you attempt to influence someone through tact, social graces, or good nature, the DM might ask you to make a Charisma (Persuasion) check.',
+    examples: ['Convince chamberlain to grant audience', 'Negotiate peace', 'Foster friendships', 'Make civil request', 'Inspire a crowd']
+  },
+  {
+    id: 'religion',
+    name: 'Religion',
+    ability: 'int',
+    abilityName: 'Intelligence',
+    description: 'Your Intelligence (Religion) check measures your ability to recall lore about deities, rites and prayers, religious hierarchies, holy symbols, and the practices of secret cults.',
+    examples: ['Recall lore about gods', 'Know religious rituals', 'Identify holy symbols', 'Understand cult practices']
+  },
+  {
+    id: 'sleightOfHand',
+    name: 'Sleight of Hand',
+    ability: 'dex',
+    abilityName: 'Dexterity',
+    description: 'Whenever you attempt an act of legerdemain or manual trickery, such as planting something on someone else or concealing an object on your person, make a Dexterity (Sleight of Hand) check.',
+    examples: ['Pick someone\'s pocket', 'Conceal object on yourself', 'Plant object on someone', 'Perform legerdemain']
+  },
+  {
+    id: 'stealth',
+    name: 'Stealth',
+    ability: 'dex',
+    abilityName: 'Dexterity',
+    description: 'Make a Dexterity (Stealth) check when you attempt to conceal yourself from enemies, slink past guards, slip away without being noticed, or sneak up on someone.',
+    examples: ['Hide from enemies', 'Slip past guards', 'Sneak up on someone', 'Escape notice in shadows']
+  },
+  {
+    id: 'survival',
+    name: 'Survival',
+    ability: 'wis',
+    abilityName: 'Wisdom',
+    description: 'The DM might ask you to make a Wisdom (Survival) check to follow tracks, hunt wild game, guide your group through frozen wastelands, or avoid natural hazards.',
+    examples: ['Follow tracks', 'Hunt wild game', 'Guide through rough terrain', 'Avoid natural hazards', 'Predict weather', 'Build campfire']
+  }
+];
+
+// Class skill options (from PHB)
+const CLASS_SKILL_OPTIONS: Record<string, { choose: number; from: string[] }> = {
+  barbarian: { choose: 2, from: ['animalHandling', 'athletics', 'intimidation', 'nature', 'perception', 'survival'] },
+  bard: { choose: 3, from: ['acrobatics', 'animalHandling', 'arcana', 'athletics', 'deception', 'history', 'insight', 'intimidation', 'investigation', 'medicine', 'nature', 'perception', 'performance', 'persuasion', 'religion', 'sleightOfHand', 'stealth', 'survival'] },
+  cleric: { choose: 2, from: ['history', 'insight', 'medicine', 'persuasion', 'religion'] },
+  druid: { choose: 2, from: ['arcana', 'animalHandling', 'insight', 'medicine', 'nature', 'perception', 'religion', 'survival'] },
+  fighter: { choose: 2, from: ['acrobatics', 'animalHandling', 'athletics', 'history', 'insight', 'intimidation', 'perception', 'survival'] },
+  monk: { choose: 2, from: ['acrobatics', 'athletics', 'history', 'insight', 'religion', 'stealth'] },
+  paladin: { choose: 2, from: ['athletics', 'insight', 'intimidation', 'medicine', 'persuasion', 'religion'] },
+  ranger: { choose: 3, from: ['animalHandling', 'athletics', 'insight', 'investigation', 'nature', 'perception', 'stealth', 'survival'] },
+  rogue: { choose: 4, from: ['acrobatics', 'athletics', 'deception', 'insight', 'intimidation', 'investigation', 'perception', 'performance', 'persuasion', 'sleightOfHand', 'stealth'] },
+  sorcerer: { choose: 2, from: ['arcana', 'deception', 'insight', 'intimidation', 'persuasion', 'religion'] },
+  warlock: { choose: 2, from: ['arcana', 'deception', 'history', 'intimidation', 'investigation', 'nature', 'religion'] },
+  wizard: { choose: 2, from: ['arcana', 'history', 'insight', 'investigation', 'medicine', 'religion'] },
+};
+
+// Background skill proficiencies (common backgrounds)
+const BACKGROUND_SKILLS: Record<string, string[]> = {
+  acolyte: ['insight', 'religion'],
+  charlatan: ['deception', 'sleightOfHand'],
+  criminal: ['deception', 'stealth'],
+  entertainer: ['acrobatics', 'performance'],
+  'folk-hero': ['animalHandling', 'survival'],
+  'guild-artisan': ['insight', 'persuasion'],
+  hermit: ['medicine', 'religion'],
+  noble: ['history', 'persuasion'],
+  outlander: ['athletics', 'survival'],
+  sage: ['arcana', 'history'],
+  sailor: ['athletics', 'perception'],
+  soldier: ['athletics', 'intimidation'],
+  urchin: ['sleightOfHand', 'stealth'],
+};
 
 // D&D 5e Standard Languages
 const STANDARD_LANGUAGES = [
@@ -691,6 +883,7 @@ const initialDraft: CharacterDraft = {
   mainHandWeapon: null,
   offHandWeapon: null,
   attunedItems: [],
+  skills: {},
 };
 
 // D&D 5e Proficiency Bonus by Level
@@ -1600,6 +1793,20 @@ export default function CharacterCreator() {
       case 'class': return draft.dndClass !== null;
       case 'background': return true;
       case 'abilities': return true;
+      case 'skills': {
+        const classSlug = draft.dndClass?.slug?.toLowerCase() || '';
+        const classOptions = CLASS_SKILL_OPTIONS[classSlug];
+        const requiredClassSkills = classOptions?.choose || 0;
+        
+        const backgroundSlug = draft.background?.slug?.toLowerCase() || '';
+        const backgroundSkills = BACKGROUND_SKILLS[backgroundSlug] || [];
+        
+        const selectedClassSkills = Object.entries(draft.skills)
+          .filter(([skillId, skill]) => skill.proficient && !backgroundSkills.includes(skillId))
+          .length;
+        
+        return selectedClassSkills >= requiredClassSkills;
+      }
       case 'review': return true;
       default: return true;
     }
@@ -3023,7 +3230,236 @@ export default function CharacterCreator() {
             </div>
           )}
 
-          {/* Step 6: Misc - Languages & Inventory */}
+          {/* Step 6: Skills */}
+          {STEPS[step].id === 'skills' && (() => {
+            const classSlug = draft.dndClass?.slug?.toLowerCase() || '';
+            const classOptions = CLASS_SKILL_OPTIONS[classSlug];
+            const classSkillsAvailable = classOptions?.from || [];
+            const classSkillsToChoose = classOptions?.choose || 0;
+            
+            const backgroundSlug = draft.background?.slug?.toLowerCase() || '';
+            const backgroundSkills = BACKGROUND_SKILLS[backgroundSlug] || [];
+            
+            const selectedClassSkills = Object.entries(draft.skills)
+              .filter(([skillId, skill]) => skill.proficient && !backgroundSkills.includes(skillId))
+              .length;
+            
+            const remainingClassChoices = Math.max(0, classSkillsToChoose - selectedClassSkills);
+            
+            const toggleSkill = (skillId: string) => {
+              const isBackgroundSkill = backgroundSkills.includes(skillId);
+              if (isBackgroundSkill) return;
+              
+              const currentSkill = draft.skills[skillId] || { proficient: false, expertise: false };
+              const isCurrentlyProficient = currentSkill.proficient;
+              
+              if (!isCurrentlyProficient && selectedClassSkills >= classSkillsToChoose) {
+                return;
+              }
+              
+              setDraft(prev => ({
+                ...prev,
+                skills: {
+                  ...prev.skills,
+                  [skillId]: { proficient: !isCurrentlyProficient, expertise: false }
+                }
+              }));
+            };
+            
+            const getAbilityMod = (ability: string) => {
+              const score = draft[ability as keyof CharacterDraft] as number || 10;
+              return Math.floor((score - 10) / 2);
+            };
+            
+            const getSkillBonus = (skill: SkillInfo, isProficient: boolean) => {
+              const abilityMod = getAbilityMod(skill.ability);
+              const profBonus = isProficient ? getProficiencyBonus(draft.level) : 0;
+              return abilityMod + profBonus;
+            };
+            
+            const groupedSkills = {
+              str: DND_SKILLS.filter(s => s.ability === 'str'),
+              dex: DND_SKILLS.filter(s => s.ability === 'dex'),
+              int: DND_SKILLS.filter(s => s.ability === 'int'),
+              wis: DND_SKILLS.filter(s => s.ability === 'wis'),
+              cha: DND_SKILLS.filter(s => s.ability === 'cha'),
+            };
+            
+            const abilityLabels: Record<string, { name: string; color: string }> = {
+              str: { name: 'Strength', color: 'red' },
+              dex: { name: 'Dexterity', color: 'green' },
+              int: { name: 'Intelligence', color: 'blue' },
+              wis: { name: 'Wisdom', color: 'amber' },
+              cha: { name: 'Charisma', color: 'purple' },
+            };
+            
+            return (
+              <div className="flex-1 p-6 overflow-auto animate-in fade-in" data-testid="skills-step">
+                <div className="max-w-5xl mx-auto">
+                  <div className="text-center mb-6">
+                    <h1 className="text-3xl font-display text-primary mb-2">Choose Your Skills</h1>
+                    <p className="text-muted-foreground">
+                      Select your areas of expertise based on your class and background.
+                    </p>
+                  </div>
+                  
+                  <Card className="parchment-light rounded-xl overflow-hidden mb-6">
+                    <CardContent className="p-6">
+                      <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
+                        <div className="flex items-center gap-6">
+                          <div className="flex items-center gap-2">
+                            <Badge variant="outline" className="bg-amber-100 text-amber-800 border-amber-300">
+                              Background: {draft.background?.name || 'None'}
+                            </Badge>
+                            <span className="text-sm text-amber-700">
+                              ({backgroundSkills.length} skills granted)
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <Badge variant="outline" className="bg-blue-100 text-blue-800 border-blue-300">
+                              Class: {draft.dndClass?.name || 'None'}
+                            </Badge>
+                            <span className="text-sm text-blue-700">
+                              (Choose {classSkillsToChoose} from list)
+                            </span>
+                          </div>
+                        </div>
+                        <div className={`text-lg font-bold ${remainingClassChoices > 0 ? 'text-red-600' : 'text-green-600'}`}>
+                          {remainingClassChoices > 0 
+                            ? `${remainingClassChoices} more choice${remainingClassChoices > 1 ? 's' : ''} needed`
+                            : 'All skills selected!'
+                          }
+                        </div>
+                      </div>
+                      
+                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                        {Object.entries(groupedSkills).map(([ability, skills]) => {
+                          const { name: abilityName, color } = abilityLabels[ability];
+                          const abilityScore = draft[ability as keyof CharacterDraft] as number || 10;
+                          const abilityMod = Math.floor((abilityScore - 10) / 2);
+                          
+                          return (
+                            <div key={ability} className={`bg-${color}-50/50 rounded-lg border border-${color}-200/50 p-4`}>
+                              <div className="flex items-center justify-between mb-3">
+                                <h3 className={`font-bold text-${color}-800 uppercase tracking-wide text-sm`}>
+                                  {abilityName}
+                                </h3>
+                                <div className={`text-xs font-medium text-${color}-600 bg-${color}-100 px-2 py-0.5 rounded`}>
+                                  {abilityScore} ({abilityMod >= 0 ? '+' : ''}{abilityMod})
+                                </div>
+                              </div>
+                              
+                              <div className="space-y-2">
+                                {skills.map(skill => {
+                                  const isBackgroundSkill = backgroundSkills.includes(skill.id);
+                                  const isProficient = isBackgroundSkill || draft.skills[skill.id]?.proficient;
+                                  const isClassOption = classSkillsAvailable.includes(skill.id);
+                                  const skillBonus = getSkillBonus(skill, isProficient);
+                                  const canSelect = !isBackgroundSkill && isClassOption && (isProficient || selectedClassSkills < classSkillsToChoose);
+                                  
+                                  return (
+                                    <Tooltip key={skill.id}>
+                                      <TooltipTrigger asChild>
+                                        <div
+                                          data-testid={`skill-${skill.id}`}
+                                          onClick={() => canSelect && toggleSkill(skill.id)}
+                                          className={`
+                                            flex items-center justify-between p-2 rounded-lg transition-all
+                                            ${isBackgroundSkill 
+                                              ? 'bg-amber-200/80 border-2 border-amber-400 cursor-default' 
+                                              : isProficient
+                                                ? 'bg-blue-200/80 border-2 border-blue-400 cursor-pointer'
+                                                : isClassOption
+                                                  ? canSelect 
+                                                    ? 'bg-white/50 border border-gray-300 hover:border-blue-400 hover:bg-blue-50/50 cursor-pointer'
+                                                    : 'bg-gray-100/50 border border-gray-200 cursor-not-allowed opacity-60'
+                                                  : 'bg-gray-100/30 border border-gray-200 cursor-not-allowed opacity-40'
+                                            }
+                                          `}
+                                        >
+                                          <div className="flex items-center gap-2">
+                                            <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center
+                                              ${isProficient 
+                                                ? isBackgroundSkill 
+                                                  ? 'border-amber-600 bg-amber-500' 
+                                                  : 'border-blue-600 bg-blue-500' 
+                                                : 'border-gray-400 bg-white'
+                                              }`}
+                                            >
+                                              {isProficient && <CheckCircle2 className="w-3 h-3 text-white" />}
+                                            </div>
+                                            <span className={`text-sm font-medium ${isProficient ? 'text-gray-900' : 'text-gray-600'}`}>
+                                              {skill.name}
+                                            </span>
+                                            {isBackgroundSkill && (
+                                              <Badge variant="outline" className="text-xs bg-amber-50 text-amber-700 border-amber-300 px-1 py-0">
+                                                BG
+                                              </Badge>
+                                            )}
+                                          </div>
+                                          <div className={`font-mono font-bold text-sm ${skillBonus >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                                            {skillBonus >= 0 ? '+' : ''}{skillBonus}
+                                          </div>
+                                        </div>
+                                      </TooltipTrigger>
+                                      <TooltipContent side="right" className="max-w-xs bg-amber-50 border-amber-300 text-amber-900">
+                                        <div className="space-y-2">
+                                          <div className="font-bold">{skill.name} ({skill.abilityName})</div>
+                                          <p className="text-sm">{skill.description}</p>
+                                          <div className="text-xs text-amber-700">
+                                            <strong>Examples:</strong> {skill.examples.join(', ')}
+                                          </div>
+                                          {isBackgroundSkill && (
+                                            <div className="text-xs text-amber-600 font-medium mt-1">
+                                              Granted by {draft.background?.name} background
+                                            </div>
+                                          )}
+                                          {!isClassOption && !isBackgroundSkill && (
+                                            <div className="text-xs text-gray-500 font-medium mt-1">
+                                              Not available for {draft.dndClass?.name}
+                                            </div>
+                                          )}
+                                        </div>
+                                      </TooltipContent>
+                                    </Tooltip>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </CardContent>
+                  </Card>
+                  
+                  <Card className="parchment-light rounded-xl overflow-hidden">
+                    <CardContent className="p-4">
+                      <h3 className="font-bold text-amber-900 mb-3">Skill Proficiencies Summary</h3>
+                      <div className="flex flex-wrap gap-2">
+                        {DND_SKILLS.filter(skill => backgroundSkills.includes(skill.id) || draft.skills[skill.id]?.proficient).map(skill => {
+                          const isBackgroundSkill = backgroundSkills.includes(skill.id);
+                          const skillBonus = getSkillBonus(skill, true);
+                          return (
+                            <Badge 
+                              key={skill.id}
+                              className={`${isBackgroundSkill ? 'bg-amber-600' : 'bg-blue-600'} text-white`}
+                            >
+                              {skill.name} ({skill.abilityName.slice(0, 3)}) +{skillBonus}
+                            </Badge>
+                          );
+                        })}
+                        {DND_SKILLS.filter(skill => backgroundSkills.includes(skill.id) || draft.skills[skill.id]?.proficient).length === 0 && (
+                          <span className="text-amber-600 text-sm italic">No skills selected yet</span>
+                        )}
+                      </div>
+                    </CardContent>
+                  </Card>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Step 7: Misc - Languages & Inventory */}
           {STEPS[step].id === 'misc' && (() => {
             // Parse language information from race, class, and background
             const parseLanguages = () => {

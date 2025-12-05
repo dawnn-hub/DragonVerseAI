@@ -1,0 +1,255 @@
+Detailed Breakdown of All 18 Skills in D&D 5th Edition (2024 Player's Handbook)
+Skills represent specific areas of training and expertise in D&D 5e. There are exactly 18 skills, each associated with one ability score (Strength, Dexterity, Intelligence, Wisdom, or Charisma—no skills use Constitution directly). When making an ability check with a skill (d20 + ability modifier + proficiency bonus if proficient), proficiency adds your Proficiency Bonus (+2 at level 1, up to +6 at 20). Skills are gained primarily from your Background (2 skills), Class (usually 2–4 more), Feats, or features like Expertise (double proficiency bonus, e.g., Rogue/Bard).
+Key 2024 Rules:
+
+Passive Scores: 10 + ability mod + proficiency (if any). Most common: Passive Perception (spotting hidden things without rolling).
+Skills with Different Abilities: DM may allow proficiency with a non-default ability if it fits (e.g., Strength for Intimidation to physically cow someone).
+Tool + Skill: Proficiency in both a tool and related skill grants Advantage (e.g., Performance + musical instrument).
+DCs (Difficulty Classes): Set by DM based on task.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Task DifficultyDCTrivial5Easy10Moderate15Hard20Very Hard25Nearly Impossible30
+50% Success DC by Level (typical best skill: 10 + prof + max ability mod): Level 1: DC 15; Level 5: DC 17; Level 9: DC 19; Level 13: DC 20; Level 17: DC 21.
+Overview Table of All Skills
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+SkillAbilityExample Uses (from PHB)AcrobaticsDexterityStay on your feet in a tricky situation, or perform an acrobatic stunt.Animal HandlingWisdomCalm or train an animal, or get an animal to behave in a certain way.ArcanaIntelligenceRecall lore about spells, magic items, and the planes of existence.AthleticsStrengthJump farther than normal, stay afloat in rough water, or break something.DeceptionCharismaTell a convincing lie, or wear a disguise convincingly.HistoryIntelligenceRecall lore about historical events, people, nations, and cultures.InsightWisdomDiscern a person’s mood and intentions.IntimidationCharismaAwe or threaten someone into doing what you want.InvestigationIntelligenceFind obscure information in books, or deduce how something works.MedicineWisdomDiagnose an illness, or determine what killed the recently slain.NatureIntelligenceRecall lore about terrain, plants, animals, and weather.PerceptionWisdomUsing a combination of senses, notice something that’s easy to miss.PerformanceCharismaAct, tell a story, perform music, or dance.PersuasionCharismaHonestly and graciously convince someone of something.ReligionIntelligenceRecall lore about gods, religious rituals, and holy symbols.Sleight of HandDexterityPick a pocket, conceal a handheld object, or perform legerdemain.StealthDexterityEscape notice by moving quietly and hiding behind things.SurvivalWisdomFollow tracks, forage, find a trail, or avoid natural hazards.
+Detailed Descriptions by Ability Score
+Strength Skills
+Athletics (Strength): Lift, push, pull, or break something (STR sets carry capacity: mod ×15 lbs; push/lift: ×30 lbs).
+
+Jump farther than normal, stay afloat in rough water, or break something.
+Avoid hazards while climbing.
+Climb a sheer or slippery cliff.
+Jump extra far or do a tricky stunt while jumping.
+Climbing while something is trying to knock you off.
+Swimming or keeping your head above water in strong currents, storms, or thick weeds.
+Keeping your head above water while something else tries to pull you under.
+
+Dexterity Skills
+Acrobatics (Dexterity): Move nimbly, quickly, or quietly.
+
+Stay on your feet in a tricky situation, or perform an acrobatic stunt.
+Balance on tightrope.
+Run on ice.
+Perform stunts, dives, rolls, flips, and somersaults.
+Keep balance on a stormy ship's deck.
+Sleight of Hand (Dexterity):
+Pick a pocket, conceal a handheld object, or perform legerdemain.
+Pick someone else's pocket (coins, object, etc.).
+Conceal an object on yourself.
+Plant an object on someone.
+Stealth (Dexterity):
+Escape notice by moving quietly and hiding behind things.
+Slip away in a busy crowd.
+Hide from enemies in shadows and behind objects.
+Slip past some guards unnoticed.
+Sneak up behind someone without being seen or heard.
+
+Intelligence Skills
+Arcana (Intelligence): Reason or remember.
+
+Recall lore about spells, magic items, and the planes of existence.
+History (Intelligence):
+Recall lore about historical events, people, nations, and cultures.
+Investigation (Intelligence):
+Find obscure information in books, or deduce how something works.
+Deduce the location of a hidden object.
+Determine the cause of a wound.
+Find the weak point in a tunnel to collapse it.
+Search through a scroll for hidden knowledge.
+Nature (Intelligence):
+Recall lore about terrain, plants, animals, and weather.
+Religion (Intelligence):
+Recall lore about gods, religious rituals, and holy symbols.
+
+Wisdom Skills
+Animal Handling (Wisdom): Notice things in the environment or in creatures' behavior.
+
+Calm or train an animal, or get an animal to behave in a certain way.
+Calm a domesticated animal.
+Control a mount when spooked or during risky maneuver.
+Understand an animal's intent.
+Insight (Wisdom):
+Discern a person's mood and intentions.
+Tell if someone is lying.
+Predict someone's next move.
+Detect a change in movements, speech habits, and mannerisms.
+Medicine (Wisdom):
+Diagnose an illness, or determine what killed the recently slain.
+Perception (Wisdom):
+Using a combination of senses, notice something that’s easy to miss.
+Hear a conversation through a closed door.
+Eavesdrop under a window.
+Hear a creature moving stealthily.
+Spot something obscured or easily missed.
+Survival (Wisdom):
+Follow tracks, forage, find a trail, or avoid natural hazards.
+Follow tracks.
+Hunt wild game.
+Guide a group through rough terrain.
+Identify signs of an animal nearby.
+Predict the weather.
+Avoid quicksand or other hazards.
+Build a campfire in the rain.
+
+Charisma Skills
+Deception (Charisma): Influence, entertain, or deceive.
+
+Tell a convincing lie, or wear a disguise convincingly.
+Fast-talk a suspicious guard.
+Con a merchant.
+Trick the dealer when gambling.
+Pass yourself off in a disguise.
+Maintain a straight face and body language when telling a blatant lie.
+Intimidation (Charisma):
+Awe or threaten someone into doing what you want.
+Pry information from a prisoner.
+Convince thugs to back down from a mugging.
+Use an improvised weapon to get someone to reconsider their choice.
+Performance (Charisma):
+Act, tell a story, perform music, or dance.
+Sing a song well.
+Dance on the table as a distraction.
+Entertain bandits.
+Persuasion (Charisma):
+Honestly and graciously convince someone of something.
+Act in good faith.
+Foster friendships.
+Make a civil request.
+Exercise proper etiquette.
+Convince a chamberlain to grant audience with the king.
+Negotiating peace between warring tribes.
+Inspire a crowd.
+
+Pro Tip: Perception, Investigation, and Persuasion see the most use across campaigns. Tailor to your character—e.g., Rogue: Stealth/Sleight; Wizard: Arcana/Religion. DMs often call for raw ability checks (no skill proficiency) for niche tasks like lockpicking (DEX check).
