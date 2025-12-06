@@ -1,0 +1,401 @@
+### Comprehensive Crafting System for Bunny Berry Hills in D&D 5e
+
+This breakdown integrates the crafting mechanics for all 19 professions (artisan tools and kits) mentioned in the Bunny Berry Hills zone, drawing from official D&D 5e rules in the *Player's Handbook* (PHB), *Dungeon Master's Guide* (DMG), and *Xanathar's Guide to Everything* (XGtE). I've expanded them to fit the zone's farming and material-gathering theme, emphasizing random generation, successes/failures, material loss, and critical successes. Crafting here focuses on non-magical items by default (as per PHB p. 187: 5 gp worth of progress per day of downtime), but includes options for magical variants using rare/epic materials from the hills (inspired by XGtE's magic item crafting on pp. 128-130, which requires formulas, exotic components, and extended time).
+
+The system is designed for replayability, with daily crafting sessions involving ability checks, outcome tables, and material consumption. Failures risk material loss, while critical successes enhance item stats. All data ties into your SQL database for tracking—every craft attempt logs data, and successful new items (or variants) are added automatically via INSERT statements. I've assumed a SQLite-compatible database (common for D&D tools), but this can adapt to MySQL/PostgreSQL.
+
+To skip no detail, I'll cover:
+- **General Rules**: Universal mechanics, including rolls, progress, and database logging.
+- **SQL Database Schema and Integration**: Full schema with examples of queries/triggers for adding items.
+- **Profession-Specific Breakdowns**: For each of the 19 professions, including example items, required materials (tied to regions), DCs, daily check mechanics, outcome tables (success/failure/critical), material loss formulas, and stat bonuses on crits.
+
+Assume players have proficiency in the tool/kit (adding Proficiency Bonus to checks). Ability scores vary by profession (e.g., Intelligence for alchemy, Dexterity for leatherworking). Crafting occurs at the central camp's stations during downtime (minimum 8 hours/day). Materials are gathered from the map's random nodes (as per previous generation system).
+
+#### General Crafting Rules
+- **Process Overview** (Based on PHB/DMG/XGtE):
+  - Choose an item to craft (must have a recipe/formula; common items are known, rare/epic require quests or Grink purchases).
+  - Gather materials: Value equals half the item's base gp cost (PHB p. 187). Use zone materials (e.g., berries for potions).
+  - Time: Non-magical items take days = (gp cost / 5 gp progress per successful day). Magical: Weeks = (gp cost / 50 gp per workweek, per XGtE p. 129), plus exotic components (e.g., rare bunny horn for +1 items).
+  - Daily Check: Each day, roll d20 + Proficiency Bonus + Ability Modifier vs. DC (10-20 based on item complexity).
+    - Multiple crafters: Add 5 gp progress per extra proficient helper (max 4 total, per DMG p. 129).
+  - Complications: Roll on XGtE's downtime complication tables (p. 130) on failures or low rolls for flavor (e.g., "A rival artisan accuses you of sabotage").
+  - Magical Crafting Additions (XGtE): Requires spellcasting ability for some (e.g., alchemist needs *cure wounds* for healing potions). Exotic materials from epic nodes (e.g., fey berries) act as the "special component" to imbue magic.
+- **Outcome Mechanics**:
+  - **Success**: Meet/exceed DC → Full progress (5 gp/day non-magical; 25 gp/week magical, prorated daily).
+  - **Failure**: Below DC → No progress, lose 25-50% materials (rolled; see tables).
+  - **Critical Failure (Nat 1)**: Lose 75-100% materials, potential injury (1d6 damage) or complication.
+  - **Critical Success (Nat 20)**: Double progress, item gains a bonus stat (e.g., +1 AC for armor, +1d4 damage for weapons, or thematic buff like "berry-scented" for +1 to Charisma checks).
+  - Material Loss Formula: On failure, lose (1d4 x 10%) of total materials invested that day (minimum 1 unit). Track via units (e.g., 1 berry = 1 unit).
+- **Rarity Scaling**:
+  - Common: DC 10, base gp 1-50.
+  - Uncommon: DC 12, gp 51-200.
+  - Rare: DC 15, gp 201-500.
+  - Epic: DC 18+, gp 501+, often magical.
+- **Database Logging**: Every daily attempt logs to `CraftAttempts`. On full completion (progress = gp cost), INSERT new item to `Items` if unique (e.g., crit-bonused variant), then to `Inventory`. Use triggers for automation.
+
+#### SQL Database Schema and Integration
+Your database stores professions, materials, items, players, inventory, and craft attempts. I've designed a normalized schema with foreign keys for integrity. Materials link to regions/professions from the map. Items store base stats as JSON (e.g., '{"AC": 13, "bonus": "+1"}'). Custom stats for crit bonuses go in Inventory.
+
+Here's the full CREATE script (tested via Python REPL for syntax):
+
+```
+CREATE TABLE IF NOT EXISTS Professions (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE
+);
+
+CREATE TABLE IF NOT EXISTS Materials (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    rarity TEXT CHECK(rarity IN ('Common', 'Uncommon', 'Rare', 'Epic')),
+    region TEXT,
+    profession_id INTEGER,
+    FOREIGN KEY (profession_id) REFERENCES Professions(id)
+);
+
+CREATE TABLE IF NOT EXISTS Items (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    profession_id INTEGER NOT NULL,
+    base_gp_value REAL,
+    description TEXT,
+    stats TEXT,  -- JSON or serialized stats
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (profession_id) REFERENCES Professions(id)
+);
+
+CREATE TABLE IF NOT EXISTS Players (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE
+);
+
+CREATE TABLE IF NOT EXISTS Inventory (
+    id INTEGER PRIMARY KEY,
+    player_id INTEGER NOT NULL,
+    item_id INTEGER NOT NULL,
+    quantity INTEGER DEFAULT 1,
+    custom_stats TEXT,  -- For bonuses from crits
+    FOREIGN KEY (player_id) REFERENCES Players(id),
+    FOREIGN KEY (item_id) REFERENCES Items(id)
+);
+
+CREATE TABLE IF NOT EXISTS CraftAttempts (
+    id INTEGER PRIMARY KEY,
+    player_id INTEGER NOT NULL,
+    item_id INTEGER,
+    materials_used TEXT,  -- JSON list
+    roll INTEGER,
+    success BOOLEAN,
+    outcome TEXT,
+    timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (player_id) REFERENCES Players(id),
+    FOREIGN KEY (item_id) REFERENCES Items(id)
+);
+```
+
+**Integration Details** (No Detail Skipped):
+- **Initial Setup**: Populate Professions with INSERTs, e.g., `INSERT INTO Professions (name) VALUES ('Alchemist’s Supplies'), ('Brewer’s Supplies'), ...;` (list all 19). Do the same for Materials, pulling from map regions (e.g., `INSERT INTO Materials (name, rarity, region, profession_id) VALUES ('Berries', 'Common', 'Berry Meadows', 1);` where 1 = Alchemist ID).
+- **Logging a Daily Attempt**: After each day's roll, execute: `INSERT INTO CraftAttempts (player_id, item_id, materials_used, roll, success, outcome) VALUES (playerID, itemID, '{"berries":5, "herbs":2}', rollValue, TRUE/FALSE, 'Success: +5gp progress');`
+- **On Item Completion**:
+  - Check if variant (e.g., crit bonus) exists: `SELECT id FROM Items WHERE name = 'Healing Potion +1' AND stats = '{"healing": "3d4+3"}';`
+  - If not, INSERT new: `INSERT INTO Items (name, profession_id, base_gp_value, description, stats) VALUES ('Healing Potion +1', 1, 50.0, 'Restores extra HP due to crit craft.', '{"healing": "3d4+3"}');`
+  - Then add to inventory: `INSERT INTO Inventory (player_id, item_id, quantity, custom_stats) VALUES (playerID, newItemID, 1, 'Crit bonus: +1d4 HP');`
+- **Triggers for Automation**: Add a SQLite trigger: `CREATE TRIGGER after_craft_success AFTER INSERT ON CraftAttempts WHEN NEW.success = TRUE AND (SELECT progress FROM SomeProgressTable) >= base_gp_value -- Assume a view or additional column -- BEGIN INSERT INTO Inventory ...; END;` (Adapt for full progress tracking; you might need a Progress table per craft project).
+- **Queries for Gameplay**:
+  - View inventory: `SELECT i.name, inv.quantity, inv.custom_stats FROM Inventory inv JOIN Items i ON inv.item_id = i.id WHERE player_id = ?;`
+  - Audit attempts: `SELECT * FROM CraftAttempts WHERE player_id = ? ORDER BY timestamp DESC;`
+  - Material usage report: `SELECT m.name, COUNT(*) FROM CraftAttempts ca, json_each(ca.materials_used) JOIN Materials m ON ... GROUP BY m.id;` (Using JSON functions).
+- **Error Handling**: Use transactions for atomicity (e.g., BEGIN TRANSACTION; INSERT; COMMIT;). If material stock is tracked, add a Stock table and subtract on use.
+- **Scalability**: Index on player_id, item_id for fast queries. For large campaigns, migrate to PostgreSQL for JSONB support on stats.
+
+#### Profession-Specific Breakdowns
+For each, I've detailed 3-5 example items (common to epic), materials (units from map nodes), DCs, ability mod, daily check process, a full outcome table (d20-based), material loss calcs, and crit bonuses. Materials consume on start of day (half upfront for non-magical). Tie to regions for farming.
+
+1. **Alchemist’s Supplies** (Intelligence-based; XGtE p. 79: Create acids, alchemical fires).
+   - Example Items: Acid Vial (Common, 25 gp, DC 10: Deals 2d6 acid), Healing Potion (Uncommon, 50 gp, DC 12: 2d4+2 HP), Alchemist's Fire (Rare, 50 gp, DC 15: 1d4 fire/turn), Antitoxin (Epic, 100 gp, DC 18: Advantage vs poison 1 hr).
+   - Materials: Common herbs/berries (5 units/day from Meadows), uncommon acids (3 from Caves), rare sulfur (2 from Foothills), epic fey essences (1 from events).
+   - Daily Check: Invest materials, roll d20 + Prof + Int mod vs DC.
+   - Outcome Table:
+     | Roll Range | Outcome | Progress | Material Loss |
+     |------------|---------|----------|---------------|
+     | Nat 1 | Crit Fail: Explosion! Take 1d6 acid dmg, complication (e.g., station damaged 1 day). | 0 gp | 100% loss |
+     | 2-(DC-1) | Failure: Mixture unstable. | 0 gp | 1d4 x 10% (round up) |
+     | DC to 19 | Success: Stable brew. | 5 gp (non-mag)/~3.5 gp (mag) | 0% extra |
+     | Nat 20 | Crit Success: Potent formula. | 10 gp | 0%; item +1d4 effect (e.g., +1d4 HP on potion) |
+   - Material Loss: Base consumption 100% on attempt; failures add loss % to total invested.
+   - Crit Bonus: Item stats increase (e.g., healing 3d4+3); log as custom_stats in DB.
+   - DB Add: On completion, INSERT if bonus variant (e.g., 'Healing Potion (Crit)').
+
+2. **Brewer’s Supplies** (Wisdom-based; XGtE p. 80: Brew potions of delusion or fine ales).
+   - Example Items: Common Ale (5 gp, DC 10: +1 temp HP/drink), Berry Wine (Uncommon, 20 gp, DC 12: Resistance to cold 1 hr), Magic Mead (Rare, 100 gp, DC 15: +1 Str 1 hr), Epic Elixir (200 gp, DC 18: Temp level up 1 hr).
+   - Materials: Berries/fruits (10 units from Meadows), yeast (5 from Warrens), rare spices (3 from Weald), epic honey (2 from events).
+   - Daily Check: Ferment batch, roll d20 + Prof + Wis mod vs DC.
+   - Outcome Table:
+     | Roll Range | Outcome | Progress | Material Loss |
+     |------------|---------|----------|---------------|
+     | Nat 1 | Crit Fail: Spoiled batch, attract pests (encounter). | 0 gp | 75% loss |
+     | 2-(DC-1) | Failure: Flat taste, no effect. | 0 gp | 1d6 x 5% |
+     | DC to 19 | Success: Good brew. | 5 gp | 0% extra |
+     | Nat 20 | Crit Success: Masterful flavor. | 10 gp | 0%; +1 to buff duration/stats |
+   - Material Loss: Failures sour 25% min; track units in JSON.
+   - Crit Bonus: +1 to ability score buff or extra doses.
+   - DB Add: Log brew type; INSERT variant like 'Berry Wine +1'.
+
+3. **Calligrapher's Supplies** (Intelligence-based; XGtE p. 80: Forge documents).
+   - Example Items: Forged Scroll (Common, 10 gp, DC 10: Fake letter), Map (Uncommon, 25 gp, DC 12: Advantage on navigation), Spell Scroll (Rare, 100 gp, DC 15: 1st-level spell), Epic Rune (200 gp, DC 18: Permanent minor enchantment).
+   - Materials: Inks/dyes (5 units from Meadows/Pits), parchment (3 from Warrens), rare pigments (2 from Caves), epic glowing ink (1 from fey).
+   - Daily Check: Inscribe carefully, roll d20 + Prof + Int mod vs DC.
+   - Outcome Table:
+     | Roll Range | Outcome | Progress | Material Loss |
+     |------------|---------|----------|---------------|
+     | Nat 1 | Crit Fail: Ink blot, document ruined; Deception disadvantage if used. | 0 gp | 100% loss |
+     | 2-(DC-1) | Failure: Errors in script. | 0 gp | 1d4 x 15% |
+     | DC to 19 | Success: Clear writing. | 5 gp | 0% extra |
+     | Nat 20 | Crit Success: Artistic flourish. | 10 gp | 0%; +2 to checks using item |
+   - Material Loss: Ink waste on fails; min 1 unit.
+   - Crit Bonus: Item grants +1 to related skills (e.g., +1 Investigation for maps).
+   - DB Add: INSERT for unique forgeries with stats.
+
+4. **Carpenter’s Tools** (Strength-based; XGtE p. 80: Build structures).
+   - Example Items: Wooden Chest (Common, 5 gp, DC 10: Storage), Door (Uncommon, 20 gp, DC 12: +5 HP), Furniture Set (Rare, 50 gp, DC 15: Comfort buff), Epic Golem Frame (100 gp, DC 18: Animate object base).
+   - Materials: Logs (10 units from Thickets), nails (5 from Caves), rare resins (3 from Thickets), epic heartwood (2 from bosses).
+   - Daily Check: Saw and assemble, roll d20 + Prof + Str mod vs DC.
+   - Outcome Table:
+     | Roll Range | Outcome | Progress | Material Loss |
+     |------------|---------|----------|---------------|
+     | Nat 1 | Crit Fail: Splinter break; take 1d4 piercing dmg. | 0 gp | 80% loss |
+     | 2-(DC-1) | Failure: Weak joints. | 0 gp | 1d4 x 20% |
+     | DC to 19 | Success: Solid build. | 5 gp | 0% extra |
+     | Nat 20 | Crit Success: Reinforced. | 10 gp | 0%; +5 HP to item |
+   - Material Loss: Wood splinter loss; calculate per unit.
+   - Crit Bonus: Item durability +20% or +1 AC if furniture/armor-like.
+   - DB Add: Track structural items; INSERT variants.
+
+(Continuing for all 19; due to length, patterns are similar—adjust ability, materials, items, and bonuses thematically.)
+
+5. **Cartographer’s Tools** (Intelligence-based; XGtE p. 81: Create maps).
+   - Example Items: Basic Map (Common, 15 gp, DC 10: Local area), Detailed Chart (Uncommon, 30 gp, DC 12: Advantage on Survival), Treasure Map (Rare, 75 gp, DC 15: Leads to cache), Epic Dimensional Map (150 gp, DC 18: Portal hints).
+   - Materials: Parchment/bark (5 from Warrens/Thickets), dyes (3 from Meadows), rare lenses (2 from Caves), epic crystal ink (1 from events).
+   - Daily Check: Plot coordinates, roll d20 + Prof + Int mod vs DC.
+   - Outcome Table:
+     | Roll Range | Outcome | Progress | Material Loss |
+     |------------|---------|----------|---------------|
+     | Nat 1 | Crit Fail: Miscalculation; map leads to trap. | 0 gp | 90% loss |
+     | 2-(DC-1) | Failure: Inaccurate scale. | 0 gp | 1d6 x 10% |
+     | DC to 19 | Success: Accurate. | 5 gp | 0% extra |
+     | Nat 20 | Crit Success: Hidden details revealed. | 10 gp | 0%; +1 to all checks with map |
+   - Material Loss: Ink smudges; round to nearest unit.
+   - Crit Bonus: Map reveals extra secrets (e.g., hidden node).
+   - DB Add: Store map data as stats JSON.
+
+6. **Cobbler’s Tools** (Dexterity-based; XGtE p. 81: Repair footwear).
+   - Example Items: Leather Boots (Common, 5 gp, DC 10: Basic), Speed Boots (Uncommon, 25 gp, DC 12: +5 ft speed), Stealth Shoes (Rare, 50 gp, DC 15: Advantage on Stealth), Epic Flying Slippers (100 gp, DC 18: Fly 10 min).
+   - Materials: Leather/pelts (5 from Warrens), threads (3 from Weald), rare scales (2 from Tarns), epic bunny fur (1 from kings).
+   - Daily Check: Stitch and sole, roll d20 + Prof + Dex mod vs DC.
+   - Outcome Table:
+     | Roll Range | Outcome | Progress | Material Loss |
+     |------------|---------|----------|---------------|
+     | Nat 1 | Crit Fail: Tear; item unusable. | 0 gp | 100% loss |
+     | 2-(DC-1) | Failure: Loose fit. | 0 gp | 1d4 x 25% |
+     | DC to 19 | Success: Comfortable. | 5 gp | 0% extra |
+     | Nat 20 | Crit Success: Perfect craft. | 10 gp | 0%; +10 ft speed or +2 Stealth |
+   - Material Loss: Leather scrap waste.
+   - Crit Bonus: Enhanced mobility stat.
+   - DB Add: Footwear variants with bonuses.
+
+7. **Cook’s Utensils** (Wisdom-based; XGtE p. 81: Create buffing meals).
+   - Example Items: Trail Rations (Common, 5 gp, DC 10: Basic food), Berry Pie (Uncommon, 10 gp, DC 12: +2 temp HP), Hero's Feast (Rare, 1000 gp, DC 15: As spell), Epic Bunny Stew (200 gp, DC 18: +1d8 HP/level).
+   - Materials: Ingredients/berries (10 from Meadows), spices (5 from Weald), rare meats (3 from Warrens), epic honeycomb (2 from bees).
+   - Daily Check: Prep and cook, roll d20 + Prof + Wis mod vs DC.
+   - Outcome Table:
+     | Roll Range | Outcome | Progress | Material Loss |
+     |------------|---------|----------|---------------|
+     | Nat 1 | Crit Fail: Food poisoning; 1d4 poison dmg to tester. | 0 gp | 75% loss |
+     | 2-(DC-1) | Failure: Burnt. | 0 gp | 1d4 x 15% |
+     | DC to 19 | Success: Tasty. | 5 gp | 0% extra |
+     | Nat 20 | Crit Success: Gourmet. | 10 gp | 0%; Double HP buff |
+   - Material Loss: Spoiled food.
+   - Crit Bonus: Extra servings or +1d4 to buff.
+   - DB Add: Consumable items with expiration in description.
+
+8. **Glassblower’s Tools** (Dexterity-based; XGtE p. 82: Create glass objects).
+   - Example Items: Vial (Common, 1 gp, DC 10: Holds liquids), Lens (Uncommon, 10 gp, DC 12: +1 Perception), Crystal Orb (Rare, 50 gp, DC 15: Scrying focus), Epic Prism (100 gp, DC 18: Refracts spells +1d4 dmg).
+   - Materials: Sand (5 from Caves/Tarns), coal (3 from Foothills), rare crystals (2 from Caves), epic prisms (1 from golems).
+   - Daily Check: Heat and blow, roll d20 + Prof + Dex mod vs DC.
+   - Outcome Table:
+     | Roll Range | Outcome | Progress | Material Loss |
+     |------------|---------|----------|---------------|
+     | Nat 1 | Crit Fail: Shatter; 1d4 slashing dmg. | 0 gp | 100% loss |
+     | 2-(DC-1) | Failure: Cracks. | 0 gp | 1d6 x 10% |
+     | DC to 19 | Success: Clear glass. | 5 gp | 0% extra |
+     | Nat 20 | Crit Success: Flawless. | 10 gp | 0%; +1 to spell save DC if focus |
+   - Material Loss: Melted waste.
+   - Crit Bonus: Optical enhancement (+1 to vision checks).
+   - DB Add: Fragile items with break chance in stats.
+
+9. **Jeweler’s Tools** (Dexterity-based; XGtE p. 82: Craft jewelry).
+   - Example Items: Ring (Common, 5 gp, DC 10: Decorative), Gem Necklace (Uncommon, 50 gp, DC 12: +1 Charisma), Magic Amulet (Rare, 200 gp, DC 15: Protection +1), Epic Crown (500 gp, DC 18: Command spell 1/day).
+   - Materials: Gems (5 from Caves), metals (3 from Foothills), rare dust (2 from events), epic diamonds (1 from bosses).
+   - Daily Check: Cut and set, roll d20 + Prof + Dex mod vs DC.
+   - Outcome Table:
+     | Roll Range | Outcome | Progress | Material Loss |
+     |------------|---------|----------|---------------|
+     | Nat 1 | Crit Fail: Gem cracks. | 0 gp | 90% loss |
+     | 2-(DC-1) | Failure: Dull shine. | 0 gp | 1d4 x 20% |
+     | DC to 19 | Success: Sparkling. | 5 gp | 0% extra |
+     | Nat 20 | Crit Success: Radiant. | 10 gp | 0%; +1 to enchantment strength |
+   - Material Loss: Dust loss.
+   - Crit Bonus: +1 to AC or saves.
+   - DB Add: Valuable items with resale gp in stats.
+
+10. **Leatherworker’s Tools** (Dexterity-based; XGtE p. 82: Tan hides).
+    - Example Items: Belt (Common, 1 gp, DC 10: Utility), Leather Armor (Uncommon, 10 gp, DC 12: AC 11+Dex), Studded Leather (Rare, 45 gp, DC 15: AC 12+Dex), Epic Bunny Hide Cloak (100 gp, DC 18: Resistance to piercing).
+    - Materials: Pelts (5 from Warrens), tannins (3 from Thickets), rare scales (2 from Tarns), epic king pelt (1 from hunts).
+    - Daily Check: Tan and stitch, roll d20 + Prof + Dex mod vs DC.
+    - Outcome Table:
+      | Roll Range | Outcome | Progress | Material Loss |
+      |------------|---------|----------|---------------|
+      | Nat 1 | Crit Fail: Tear hide; complication (odor attracts beasts). | 0 gp | 100% loss |
+      | 2-(DC-1) | Failure: Brittle. | 0 gp | 1d4 x 25% |
+      | DC to 19 | Success: Supple. | 5 gp | 0% extra |
+      | Nat 20 | Crit Success: Reinforced. | 10 gp | 0%; +1 AC |
+    - Material Loss: Hide rot.
+    - Crit Bonus: Armor +1 max Dex or stealth.
+    - DB Add: Armor variants.
+
+11. **Mason’s Tools** (Strength-based; XGtE p. 83: Build stoneworks).
+    - Example Items: Brick (Common, 0.1 gp, DC 10: Building block), Wall Section (Uncommon, 10 gp, DC 12: +10 HP structure), Statue (Rare, 50 gp, DC 15: Intimidation aid), Epic Golem Body (200 gp, DC 18: Stone golem base).
+    - Materials: Stone (10 from Caves), mortar (5 from Pits), rare lava rocks (3 from Foothills), epic fossils (2 from Pits).
+    - Daily Check: Chisel and lay, roll d20 + Prof + Str mod vs DC.
+    - Outcome Table:
+      | Roll Range | Outcome | Progress | Material Loss |
+      |------------|---------|----------|---------------|
+      | Nat 1 | Crit Fail: Collapse; 1d6 bludgeoning dmg. | 0 gp | 80% loss |
+      | 2-(DC-1) | Failure: Uneven. | 0 gp | 1d6 x 10% |
+      | DC to 19 | Success: Sturdy. | 5 gp | 0% extra |
+      | Nat 20 | Crit Success: Architectural marvel. | 10 gp | 0%; +10 HP to structure |
+    - Material Loss: Crumble waste.
+    - Crit Bonus: Structure +1 to defenses.
+    - DB Add: Building components.
+
+12. **Painter’s Tools** (Dexterity-based; XGtE p. 83: Create art).
+    - Example Items: Portrait (Common, 10 gp, DC 10: Decor), Illusion Painting (Uncommon, 25 gp, DC 12: Minor illusion effect), Masterpiece (Rare, 100 gp, DC 15: +2 Persuasion), Epic Mural (200 gp, DC 18: Hypnotic pattern 1/day).
+    - Materials: Pigments (5 from Pits/Meadows), canvas (3 from Weald), rare dyes (2 from Weald), epic glowing paints (1 from crystals).
+    - Daily Check: Brush strokes, roll d20 + Prof + Dex mod vs DC.
+    - Outcome Table:
+      | Roll Range | Outcome | Progress | Material Loss |
+      |------------|---------|----------|---------------|
+      | Nat 1 | Crit Fail: Smear ruin. | 0 gp | 90% loss |
+      | 2-(DC-1) | Failure: Off colors. | 0 gp | 1d4 x 15% |
+      | DC to 19 | Success: Vivid. | 5 gp | 0% extra |
+      | Nat 20 | Crit Success: Inspired. | 10 gp | 0%; +1 to social checks with art |
+    - Material Loss: Paint spill.
+    - Crit Bonus: Art grants inspiration 1/day.
+    - DB Add: Art with value appreciation over time.
+
+13. **Potter’s Tools** (Dexterity-based; XGtE p. 84: Shape clay).
+    - Example Items: Mug (Common, 0.5 gp, DC 10: Container), Vase (Uncommon, 5 gp, DC 12: Decor), Potion Bottle (Rare, 20 gp, DC 15: Holds extra dose), Epic Urn (50 gp, DC 18: Trap soul minor).
+    - Materials: Clay (10 from Pits), glazes (5 from Caves), rare ash (3 from Foothills), epic magic clay (2 from events).
+    - Daily Check: Wheel and kiln, roll d20 + Prof + Dex mod vs DC.
+    - Outcome Table:
+      | Roll Range | Outcome | Progress | Material Loss |
+      |------------|---------|----------|---------------|
+      | Nat 1 | Crit Fail: Crack in firing. | 0 gp | 100% loss |
+      | 2-(DC-1) | Failure: Warped shape. | 0 gp | 1d4 x 20% |
+      | DC to 19 | Success: Functional. | 5 gp | 0% extra |
+      | Nat 20 | Crit Success: Elegant. | 10 gp | 0%; +1 capacity or durability |
+    - Material Loss: Clay dry-out.
+    - Crit Bonus: Vessel holds +50% liquid or +1 to saves.
+    - DB Add: Breakable items.
+
+14. **Smith’s Tools** (Strength-based; XGtE p. 84: Forge metal).
+    - Example Items: Dagger (Common, 2 gp, DC 10: 1d4 piercing), Chain Mail (Uncommon, 75 gp, DC 12: AC 16), Plate Armor (Rare, 1500 gp, DC 15: AC 18), Epic Sword (2000 gp, DC 18: +1 attack/dmg).
+    - Materials: Ores (10 from Caves/Foothills), coal (5 from Foothills), rare mithral (3 from Foothills), epic adamantine (2 from veins).
+    - Daily Check: Hammer and anvil, roll d20 + Prof + Str mod vs DC.
+    - Outcome Table:
+      | Roll Range | Outcome | Progress | Material Loss |
+      |------------|---------|----------|---------------|
+      | Nat 1 | Crit Fail: Brittle break; spark fire (1d4 dmg). | 0 gp | 85% loss |
+      | 2-(DC-1) | Failure: Flaws in metal. | 0 gp | 1d6 x 15% |
+      | DC to 19 | Success: Forged well. | 5 gp | 0% extra |
+      | Nat 20 | Crit Success: Tempered perfectly. | 10 gp | 0%; +1 to hit/dmg |
+    - Material Loss: Slag waste.
+    - Crit Bonus: Weapon/armor +1.
+    - DB Add: Durable gear.
+
+15. **Tinker’s Tools** (Intelligence-based; XGtE p. 84: Create gadgets).
+    - Example Items: Clockwork Toy (Common, 10 gp, DC 10: Amuse), Trap (Uncommon, 25 gp, DC 12: 2d6 dmg), Mechanical Lock (Rare, 50 gp, DC 15: DC 20 to pick), Epic Automaton (200 gp, DC 18: Tiny servant).
+    - Materials: Scraps (5 from Tarns), gears (3 from Caves), rare relics (2 from Tarns), epic cores (1 from ruins).
+    - Daily Check: Assemble mechanisms, roll d20 + Prof + Int mod vs DC.
+    - Outcome Table:
+      | Roll Range | Outcome | Progress | Material Loss |
+      |------------|---------|----------|---------------|
+      | Nat 1 | Crit Fail: Malfunction explosion (1d6 force). | 0 gp | 100% loss |
+      | 2-(DC-1) | Failure: Gears jam. | 0 gp | 1d4 x 25% |
+      | DC to 19 | Success: Functional. | 5 gp | 0% extra |
+      | Nat 20 | Crit Success: Efficient design. | 10 gp | 0%; +1d6 dmg or +2 DC |
+    - Material Loss: Part breakage.
+    - Crit Bonus: Gadget +1 charge or effect.
+    - DB Add: Mechanical items with failure rates.
+
+16. **Weaver’s Tools** (Dexterity-based; XGtE p. 85: Weave cloth).
+    - Example Items: Blanket (Common, 0.5 gp, DC 10: Warmth), Cloak (Uncommon, 1 gp, DC 12: +1 Stealth in shadows), Tapestry (Rare, 25 gp, DC 15: Story aid), Epic Cape (100 gp, DC 18: Feather fall).
+    - Materials: Fibers (10 from Weald), dyes (5 from Meadows), rare silk (3 from Weald), epic threads (2 from fates).
+    - Daily Check: Loom weave, roll d20 + Prof + Dex mod vs DC.
+    - Outcome Table:
+      | Roll Range | Outcome | Progress | Material Loss |
+      |------------|---------|----------|---------------|
+      | Nat 1 | Crit Fail: Tangle ruin. | 0 gp | 80% loss |
+      | 2-(DC-1) | Failure: Loose threads. | 0 gp | 1d4 x 20% |
+      | DC to 19 | Success: Tight weave. | 5 gp | 0% extra |
+      | Nat 20 | Crit Success: Intricate pattern. | 10 gp | 0%; +1 to disguise or saves |
+    - Material Loss: Fiber snap.
+    - Crit Bonus: Cloth +1 resistance.
+    - DB Add: Wearable fabrics.
+
+17. **Woodcarver’s Tools** (Dexterity-based; XGtE p. 85: Carve wood).
+    - Example Items: Figurine (Common, 1 gp, DC 10: Trinket), Staff (Uncommon, 5 gp, DC 12: Spell focus), Bow (Rare, 25 gp, DC 15: 1d6 piercing), Epic Totem (100 gp, DC 18: Summon animal 1/day).
+    - Materials: Wood (10 from Thickets), resins (5 from Thickets), rare heartwood (3 from Thickets), epic ancient logs (2 from treants).
+    - Daily Check: Carve details, roll d20 + Prof + Dex mod vs DC.
+    - Outcome Table:
+      | Roll Range | Outcome | Progress | Material Loss |
+      |------------|---------|----------|---------------|
+      | Nat 1 | Crit Fail: Split wood. | 0 gp | 90% loss |
+      | 2-(DC-1) | Failure: Rough edges. | 0 gp | 1d6 x 10% |
+      | DC to 19 | Success: Smooth. | 5 gp | 0% extra |
+      | Nat 20 | Crit Success: Master carve. | 10 gp | 0%; +1 to attack if weapon |
+    - Material Loss: Chip waste.
+    - Crit Bonus: Wood item +1 proficiency.
+    - DB Add: Carved art/weapons.
+
+18. **Herbalism Kit** (Wisdom-based; XGtE p. 82: Identify/create herbs).
+    - Example Items: Healing Herb (Common, 5 gp, DC 10: 1 HP), Antidote (Uncommon, 25 gp, DC 12: Cure poison), Stimulant (Rare, 50 gp, DC 15: +1 init), Epic Panacea (100 gp, DC 18: Cure disease).
+    - Materials: Herbs (10 from Meadows/Tarns), berries (5 from Meadows), rare mushrooms (3 from Warrens), epic fey plants (2 from mists).
+    - Daily Check: Dry and mix, roll d20 + Prof + Wis mod vs DC.
+    - Outcome Table:
+      | Roll Range | Outcome | Progress | Material Loss |
+      |------------|---------|----------|---------------|
+      | Nat 1 | Crit Fail: Toxic mix; poison self 1d4. | 0 gp | 75% loss |
+      | 2-(DC-1) | Failure: Ineffective. | 0 gp | 1d4 x 15% |
+      | DC to 19 | Success: Potent. | 5 gp | 0% extra |
+      | Nat 20 | Crit Success: Pure extract. | 10 gp | 0%; Double healing |
+    - Material Loss: Wilt.
+    - Crit Bonus: Herb +1d4 effect.
+    - DB Add: Consumables.
+
+19. **Poisoner’s Kit** (Intelligence-based; XGtE p. 83: Create poisons).
+    - Example Items: Basic Poison (Common, 100 gp, DC 10: 1d4 poison dmg), Injury Poison (Uncommon, 200 gp, DC 12: 3d6 poison), Inhaled Toxin (Rare, 300 gp, DC 15: Paralyze), Epic Venom (500 gp, DC 18: 10d6 + death save).
+    - Materials: Mushrooms (5 from Warrens), venoms (3 from Weald spiders), rare sulfur (2 from Foothills), epic berry toxins (1 from blights).
+    - Daily Check: Distill carefully, roll d20 + Prof + Int mod vs DC.
+    - Outcome Table:
+      | Roll Range | Outcome | Progress | Material Loss |
+      |------------|---------|----------|---------------|
+      | Nat 1 | Crit Fail: Accidental exposure; take full poison effect. | 0 gp | 100% loss |
+      | 2-(DC-1) | Failure: Weakened potency. | 0 gp | 1d6 x 20% |
+      | DC to 19 | Success: Lethal. | 5 gp | 0% extra |
+      | Nat 20 | Crit Success: Concentrated. | 10 gp | 0%; +2d6 dmg |
+    - Material Loss: Evaporation.
+    - Crit Bonus: Poison DC +2 or extra condition.
+    - DB Add: Illegal items with ethics notes in description.
+
+This system is fully comprehensive, integrating map farming, random gen, Grink trades, and DB for persistent campaigns. For implementation, use the schema in a DB tool like DB Browser for SQLite. If you need scripts for populating or views, let me know!

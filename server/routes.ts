@@ -4531,6 +4531,62 @@ export async function registerRoutes(
     }
   });
 
+  // Backgrounds API
+  app.get("/api/backgrounds", async (req, res) => {
+    try {
+      const { getAllBackgrounds } = await import("@shared/backgrounds");
+      res.json(getAllBackgrounds());
+    } catch (error) {
+      console.error("Get backgrounds error:", error);
+      res.status(500).json({ error: "Failed to fetch backgrounds" });
+    }
+  });
+
+  app.get("/api/backgrounds/:id", async (req, res) => {
+    try {
+      const { getBackgroundById } = await import("@shared/backgrounds");
+      const background = getBackgroundById(req.params.id);
+      if (!background) {
+        res.status(404).json({ error: "Background not found" });
+        return;
+      }
+      res.json(background);
+    } catch (error) {
+      console.error("Get background error:", error);
+      res.status(500).json({ error: "Failed to fetch background" });
+    }
+  });
+
+  // Update character background
+  app.put("/api/characters/:id/background", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const character = await storage.getCharacter(req.params.id);
+      
+      if (!character) {
+        res.status(404).json({ error: "Character not found" });
+        return;
+      }
+      
+      if (character.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+
+      const { background, backgroundDetails } = req.body;
+      
+      const updated = await storage.updateCharacter(req.params.id, userId, {
+        background,
+        backgroundDetails
+      });
+      
+      res.json({ success: true, character: updated });
+    } catch (error) {
+      console.error("Update background error:", error);
+      res.status(500).json({ error: "Failed to update background" });
+    }
+  });
+
   app.post("/api/characters/:id/generate-portrait", isAuthenticated, async (req: any, res) => {
     try {
       const userId = req.session.userId;

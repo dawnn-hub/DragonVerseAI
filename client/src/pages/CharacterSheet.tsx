@@ -49,6 +49,7 @@ import {
   type SubclassOption,
   type ClassFeature
 } from "@shared/leveling";
+import { getBackgroundById, type Background } from "@shared/backgrounds";
 import {
   ArrowLeft,
   Save,
@@ -1576,6 +1577,102 @@ export default function CharacterSheet() {
                 );
               })()}
             </div>
+
+            {/* Background Details Section */}
+            {character.background && (
+              <Card className="parchment-light border-2 border-teal-200">
+                <CardHeader className="pb-2">
+                  <CardTitle className="font-display text-teal-800 flex items-center gap-2">
+                    <BookOpen className="w-5 h-5" />
+                    Background: {character.background}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  {(() => {
+                    const bgData = getBackgroundById(character.background?.toLowerCase().replace(/\s+/g, '-') || '');
+                    const details = (character.backgroundDetails || {}) as any;
+                    
+                    return (
+                      <div className="space-y-4">
+                        {/* Background Feature */}
+                        {bgData && (
+                          <div className="p-3 bg-teal-50 rounded-lg border border-teal-200">
+                            <div className="font-medium text-teal-900 mb-1">{bgData.feature}</div>
+                            <p className="text-sm text-teal-700">{bgData.featureDescription}</p>
+                          </div>
+                        )}
+
+                        {/* Proficiencies from Background */}
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                          {bgData?.skillProficiencies && bgData.skillProficiencies.length > 0 && (
+                            <div className="p-2 bg-teal-50 rounded-lg border border-teal-100">
+                              <div className="text-xs text-teal-600 uppercase tracking-wide mb-1">Skill Proficiencies</div>
+                              <div className="flex flex-wrap gap-1">
+                                {bgData.skillProficiencies.map(skill => (
+                                  <Badge key={skill} className="bg-teal-100 text-teal-800">{skill}</Badge>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                          {bgData?.toolProficiencies && bgData.toolProficiencies.length > 0 && (
+                            <div className="p-2 bg-teal-50 rounded-lg border border-teal-100">
+                              <div className="text-xs text-teal-600 uppercase tracking-wide mb-1">Tool Proficiencies</div>
+                              <div className="flex flex-wrap gap-1">
+                                {bgData.toolProficiencies.map(tool => (
+                                  <Badge key={tool} className="bg-amber-100 text-amber-800">{tool}</Badge>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                          {bgData?.languages && bgData.languages > 0 && (
+                            <div className="p-2 bg-teal-50 rounded-lg border border-teal-100">
+                              <div className="text-xs text-teal-600 uppercase tracking-wide mb-1">Languages</div>
+                              <Badge className="bg-purple-100 text-purple-800">{bgData.languages} additional language{bgData.languages > 1 ? 's' : ''}</Badge>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Personality Traits Section */}
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                          {details.personalityTraits && details.personalityTraits.length > 0 && (
+                            <div className="p-2 bg-amber-50 rounded-lg border border-amber-100">
+                              <div className="text-xs text-amber-600 uppercase tracking-wide mb-1">Personality Traits</div>
+                              {details.personalityTraits.map((trait: string, idx: number) => (
+                                <p key={idx} className="text-sm text-amber-900 italic">"{trait}"</p>
+                              ))}
+                            </div>
+                          )}
+                          {details.ideals && details.ideals.length > 0 && (
+                            <div className="p-2 bg-blue-50 rounded-lg border border-blue-100">
+                              <div className="text-xs text-blue-600 uppercase tracking-wide mb-1">Ideals</div>
+                              {details.ideals.map((ideal: string, idx: number) => (
+                                <p key={idx} className="text-sm text-blue-900">{ideal}</p>
+                              ))}
+                            </div>
+                          )}
+                          {details.bonds && details.bonds.length > 0 && (
+                            <div className="p-2 bg-green-50 rounded-lg border border-green-100">
+                              <div className="text-xs text-green-600 uppercase tracking-wide mb-1">Bonds</div>
+                              {details.bonds.map((bond: string, idx: number) => (
+                                <p key={idx} className="text-sm text-green-900">{bond}</p>
+                              ))}
+                            </div>
+                          )}
+                          {details.flaws && details.flaws.length > 0 && (
+                            <div className="p-2 bg-red-50 rounded-lg border border-red-100">
+                              <div className="text-xs text-red-600 uppercase tracking-wide mb-1">Flaws</div>
+                              {details.flaws.map((flaw: string, idx: number) => (
+                                <p key={idx} className="text-sm text-red-900">{flaw}</p>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
+                </CardContent>
+              </Card>
+            )}
 
             {/* Class Features Section - Full Width */}
             <Card className="parchment-light border-2 border-indigo-200">

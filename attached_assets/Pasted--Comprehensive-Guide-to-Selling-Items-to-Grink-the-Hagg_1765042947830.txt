@@ -1,0 +1,94 @@
+### Comprehensive Guide to Selling Items to Grink the Haggler in Bunny Berry Hills
+
+Grink the Haggler, the epic goblin merchant at the heart of the Berry Burrows Outpost, is your one-stop shop for offloading excess loot, raw crafting materials, and non-magical gear in the Bunny Berry Hills zone. Drawing from core D&D 5th Edition rules across the **Player's Handbook (PHB)**, **Dungeon Master's Guide (DMG)**, **Xanathar's Guide to Everything (XGtE)**, and **Tasha's Cauldron of Everything (TCoE)**—with homebrew expansions tailored to Grink's legendary persona—this guide details **every step** of the selling process. Grink specializes in **non-magical items and raw materials** (e.g., bunny pelts, berries, ores from the map regions), buying them at a **base rate of 50% of their listed market value** (per DMG p. 129 and PHB equipment chapter).
+
+This aligns with 5e economy principles: Merchants buy low to resell high, and in a remote outpost like this (not a metropolis), prices skew conservative (DMG p. 129: "half or less" outside large cities). Magic items are **not purchased outright** (too risky for Grink; see XGtE p. 133 for downtime selling elsewhere), but he offers **appraisals** and may trade them via quests. All sales use **Charisma-based skill checks** (PHB pp. 177-178: Persuasion, Deception, Intimidation) in a **haggling contest** format (adapted from TCoE social interaction rules, p. 80, and community best practices).
+
+Selling is **interactive roleplay + mechanics**, rewarding clever Charisma builds (e.g., Bard, Rogue with Expertise). High rolls yield better prices (up to 75-100%); failures risk lowballs or walkaways. Track via your SQL database: Log sales in `CraftAttempts` or a new `Sales` table (e.g., INSERT with player_id, item_id, final_gp).
+
+#### Step 1: Preparation – What Can You Sell?
+Grink buys **anything non-magical** from Bunny Berry Hills or standard PHB/DMG lists. No questions asked—perfect for "ethically sourced" bunny loot.
+
+| Category | Examples (from Map/Books) | Base Market Value (PHB/DMG) | Grink's Base Buy Price (50%) |
+|----------|-----------------------------------|-----------------------------|------------------------------|
+| **Raw Materials** | Bunny Pelts (Warrens), Berries (Meadows), Iron Ore (Caves) | 1-5 gp/unit | 0.5-2.5 gp/unit |
+| **Weapons/Armor** | Shortsword, Leather Armor, Arrows (x20) | 10-150 gp | 5-75 gp |
+| **Tools/Trade Goods** | Smith's Tools, Gems (10 gp), Art Objects | 50-250 gp | 25-125 gp |
+| **Consumables** | Rations (x10), Potions (non-magic, crafted) | 5-50 gp | 2.5-25 gp |
+| **Bulk Lots** | 10+ units of same material | As above x quantity | 45% base (volume discount for him) |
+
+- **Value Calculation**: Use PHB Ch. 5/6 (equipment) or DMG p. 134-135 (gems/art). For crafted items, half the crafting cost (PHB p. 187). Raw mats: 1 cp-1 gp base/unit, scaled by rarity (Common: x1, Epic: x10).
+- **Condition**: Undamaged only (PHB: "undamaged items" sell at half). Damaged? Grink offers 25% or repairs for fee.
+- **Limits**: Max 500 gp/transaction (his cart's "demiplane" capacity). Bulk over? Multiple trips or loyalty perk.
+- **Prohibited**: Stolen goods (Insight DC 15 detects; complication), magic items (appraise only), cursed items (he senses via horn).
+
+**Database Tie-In**: Query `Items` table for base_gp_value; compute 0.5 * value.
+
+#### Step 2: Approach and Appraisal (Roleplay Entry)
+Approach Grink's glowing cart: "Ooh, shiny-shiny! What ya got for Grink?" Roleplay sets attitude (TCoE p. 80: Friendly/Indifferent/Hostile).
+
+- **Appraisal (Optional, 5 gp)**: Grink casts *identify*-like (free for loyalty 3+). Reveals true value, flaws, or fey ties. Success: Accurate price. Failure (Deception vs. his +6 Insight): He lowballs by 20%.
+- **Initial Offer**: Grink lowballs at **40% base** ("Grink give you two coppers for that rabbit-skin palace!"). Reveals his hand: "Grink no pay full—too many adventurers flood market!"
+
+#### Step 3: The Haggling Contest – Core Mechanics
+Haggling is a **Charisma skill contest** (PHB p. 174: Opposed rolls). Grink rolls **d20 +6 (Persuasion/Insight)** with **advantage** (Epic Haggler trait). Players choose **one skill** per round (max 3 rounds/transaction; TCoE-inspired skill challenge).
+
+| Player Skill | Approach | Example RP | Grink's Contest Skill | Modifiers |
+|--------------|----------|------------|-----------------------|-----------|
+| **Persuasion (+ Cha mod + Prof if applicable)** | Friendly barter: Flatter, build rapport. | "Grink, these pelts are king-quality—perfect for your noble clients!" | Insight (+6) | Adv if roleplay compliments his "Sovereign" title; +2 if loyalty 2+. |
+| **Deception (+ Cha + Prof)** | Exaggerate value/rarity. | "These aren't ordinary berries—they're from the Feywild heart!" | Insight (+6) | Disadv if obvious lie (e.g., common berries); +2 if forged docs. |
+| **Intimidation (+ Cha + Prof)** | Threaten subtly (or not). | "Pay fair, or these 'pelts' become your new hat... permanently." | Persuasion (+6) | Disadv if overkill (risks hostility); +2 if backed by display (e.g., show strength). |
+
+- **Contest Resolution** (Per Round):
+  1. Players declare skill + RP pitch.
+  2. Both roll (secret for Grink).
+  3. **Margin = Player roll - Grink roll**.
+  4. Adjust offer: Start at 40%. +5% per +5 margin (max 100%). Negative: -5% per -5 (min 25%).
+
+| Margin | Price Adjustment | Grink's Flavor Response |
+|--------|------------------|-------------------------|
+| +10+ (Crit Success) | +25% (to 65%+) | "Heh-heh! You twist Grink's ear good—take extra shiny!" (Double loyalty.) |
+| +1 to +9 | +10-20% | "Ooh, fine-fine! Grink budge little." |
+| 0 | No change (45-50%) | "Stalemate! Grink no move." |
+| -1 to -9 | -10-20% | "Ha! You haggle like baby bunny—Grink laugh!" |
+| -10- (Crit Fail) | -25% (to 25%) + Complication | "No deal! Grink kick you out!" (Berry bomb prank: 1d6 psychic dmg.) |
+
+- **Grink's Specials**:
+  - **Suggestion (1/short rest)**: If losing, "You *want* to accept Grink's fair deal!" (Wis save DC 14).
+  - **Berry Regeneration**: Can't be killed mid-haggle; reforms laughing.
+  - **Loyalty Perk** (from tracker): 5+ trades = +2 player margin; 10+ = auto +10%.
+- **End Haggling**:
+  - Accept: Instant gp (or trade).
+  - Walk Away: No hard feelings (next time starts at 45%).
+  - 3 Rounds Max: Final offer or deal breaks.
+
+**Bulk/Bundle Sales**: Sell lots at once? +1 round, but base +5% if 10+ items (volume appeal).
+
+#### Step 4: Complications and Risks (XGtE p. 130 Adapted)
+10% chance per transaction (d100: 1-10). Roll on table:
+
+| d10 | Complication |
+|----|--------------|
+| 1-2 | **Rival Bidder**: Kobold scout offers 10% more—fight or lose sale. |
+| 3-4 | **Fake-Out**: Grink "accidentally" swaps item (Deception DC 15 detect). |
+| 5-6 | **Berry Curse**: Sold item "curses" seller (hair turns pink 1d4 days). |
+| 7-8 | **Goblin Gang**: His cousins demand cut (Intimidation DC 13 waive). |
+| 9-10 | **Fey Echo**: Horn summons sprite witness—reroll haggle with -2. |
+
+#### Step 5: Payment and Aftermath
+- **Payment**: gp, his random items (at list price), or IOU (quest for rare mat).
+- **Loyalty Update**: +1 per sale (max 10; resets on complication).
+- **Database Logging**: `INSERT INTO Sales (player_id, items_sold JSON, base_gp, final_gp, margin) VALUES (...);` Auto-update inventory.
+
+#### Examples
+1. **Simple Pelt Sale** (10 pelts, base 1 gp ea = 10 gp market): Grink offers 4 gp (40%). Persuasion 18 vs. his 15 (+3 margin = +15% → 55% = 5.5 gp).
+2. **Intimidation Fail**: Ore bundle (50 gp market). Intimidate 12 vs. 22 (-10 = 30% = 15 gp) + gang complication.
+3. **Expert Haggle** (Bard w/ Expertise): Deception 25 vs. 18 (+7 = +20% on 40% base = 60% value).
+
+#### DM Tips for Balance
+- **Roleplay First**: Award inspiration for puns ("berry good deal!").
+- **Economy Loop**: Sales fund Grink buys, crafting.
+- **Scaling**: High-level? Grink offers quests for magic trades (XGtE p. 133 base).
+- **Edge Cases**: Cursed? 0 gp. Quest loot? +10% bonus.
+
+This system makes Grink a **living character**, not a vending machine—haggle, laugh, and profit in Bunny Berry Hills!
