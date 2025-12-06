@@ -68,7 +68,8 @@ import {
   hexDistance,
   isTargetInSpellRange,
   isSelfOnlySpell,
-  type HexPosition
+  type HexPosition,
+  getHexNeighbors
 } from "@shared/combat";
 import { 
   calculateAC, 
@@ -2068,12 +2069,29 @@ function executeNPCDecision(
   npcPosition: { q: number; r: number },
   monsters: MonsterInstance[],
   npcPositions: Record<string, { q: number; r: number }>,
-  combatState: CombatState
+  combatState: CombatState,
+  playerPosition?: { q: number; r: number }
 ): { message: string; damage?: number; hit?: boolean; targetId?: string; newPosition?: { q: number; r: number } } {
   const npcName = npcData.name;
   const { actionType, targetId, spellName, moveToPosition, reasoning } = decision;
   
   const getAbilityMod = (score: number) => Math.floor((score - 10) / 2);
+  
+  // Build occupied hexes map for collision detection
+  const occupiedHexes: Record<string, string> = {};
+  if (playerPosition) {
+    occupiedHexes[`${playerPosition.q},${playerPosition.r}`] = 'player';
+  }
+  for (const m of monsters) {
+    if (m.currentHp > 0) {
+      occupiedHexes[`${m.position.q},${m.position.r}`] = m.id;
+    }
+  }
+  for (const [npcId, pos] of Object.entries(npcPositions)) {
+    if (npcId !== npcData.id && pos) {
+      occupiedHexes[`${pos.q},${pos.r}`] = npcId;
+    }
+  }
   
   // Find target monster if applicable
   const targetMonster = targetId ? monsters.find(m => m.id === targetId && m.currentHp > 0) : null;
@@ -2156,6 +2174,29 @@ function executeNPCDecision(
     
     case 'move': {
       if (moveToPosition) {
+        const targetKey = `${moveToPosition.q},${moveToPosition.r}`;
+        
+        // Check if target hex is occupied
+        if (occupiedHexes[targetKey]) {
+          // Target is occupied - find a valid adjacent hex using shared hex neighbor logic
+          const neighbors = getHexNeighbors(moveToPosition);
+          
+          // Find a valid adjacent hex that isn't occupied and isn't our current position
+          for (const adjPos of neighbors) {
+            const adjKey = `${adjPos.q},${adjPos.r}`;
+            // Check bounds (valid map coordinates)
+            if (adjPos.q < 0 || adjPos.r < 0) continue;
+            if (!occupiedHexes[adjKey] && (adjPos.q !== npcPosition.q || adjPos.r !== npcPosition.r)) {
+              return {
+                message: `${npcName} moves adjacent to ${targetMonster?.name || 'the target'}.`,
+                newPosition: adjPos
+              };
+            }
+          }
+          // No valid adjacent hex found - NPC holds position
+          return { message: `${npcName} holds position (all nearby hexes occupied).` };
+        }
+        
         return {
           message: `${npcName} moves to a better position.`,
           newPosition: moveToPosition
@@ -6917,7 +6958,8 @@ Keep responses concise but immersive. Stay in character as the DM.`;
                 npcPos,
                 monsters,
                 npcPositions,
-                combatState
+                combatState,
+                playerPosition
               );
               
               npcActionsInitial.push({
@@ -8502,7 +8544,8 @@ Keep responses concise but immersive. Stay in character as the DM.`;
                 npcPosition,
                 monsters,
                 npcPositions,
-                combatState
+                combatState,
+                playerPosition
               );
               
               npcActions.push({
@@ -8820,7 +8863,8 @@ Keep responses concise but immersive. Stay in character as the DM.`;
         deathSaveInfo,
         defeat: defeatData,
         message,
-        npcPositions: (combatState as any).npcPositions || {}
+        npcPositions: (combatState as any).npcPositions || {},
+        npcPartyMembers: (combatState as any).npcPartyMembers || []
       });
     } catch (error) {
       console.error("End turn error:", error);

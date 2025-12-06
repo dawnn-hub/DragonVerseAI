@@ -6555,6 +6555,19 @@ function CombatView({
       if (result.currentHp !== undefined) {
         setLocalHp(result.currentHp);
       }
+      
+      // Update combat state with new NPC party member data (including HP changes from damage)
+      if (result.npcPartyMembers) {
+        setCombatState((prev: any) => {
+          if (!prev) return prev; // Guard against null combat state
+          return {
+            ...prev,
+            npcPartyMembers: result.npcPartyMembers,
+            npcPositions: result.npcPositions || prev?.npcPositions || {}
+          };
+        });
+      }
+      
       queryClient.invalidateQueries({ queryKey: ['solo-session', sessionId] });
       
       if (result.victory) {
