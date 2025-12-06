@@ -1,0 +1,66 @@
+Overview of the Bunny Berry Hills Hex Map
+The Bunny Berry Hills hex map is a sprawling, self-contained 10x10 hexagonal grid encompassing approximately 100 square miles of enchanted wilderness, designed as a replayable farming and crafting hub for D&D 5e campaigns. Each hex represents roughly 1 mile across (about 2.6 miles point-to-point), making overland travel between adjacent hexes take 1 hour on foot (30 minutes mounted, per PHB travel paces), with overland movement rules applying (DMG p. 181: difficult terrain halves speed). The map uses an offset hexagonal grid for easy visualization: rows numbered 1-10 from north to south, columns lettered A-J from west to east. Coordinates are denoted as "Row-Column" (e.g., 5E for the central camp hex). Players start at the Berry Burrows Outpost in the exact center at 5E (a neutral safe zone, always cleared of threats).
+Visually, the hills evoke a whimsical yet perilous fey-touched idyll: endless rolling emerald-green mounds carpeted in vibrant berry bushes heavy with jewel-toned fruits (crimson reds, sapphire blues, golden yellows) that sparkle with latent magic, releasing sweet, intoxicating scents on the breeze. Fluffy white bunnies—normal, giant, and iridescent magical variants—bound in hordes, their eyes glowing faintly under moonlight. Dense thickets of twisted oaks and vines frame crystalline streams and steaming vents, while misty grottos hide glittering caves. The sky is perpetually twilight-hued with aurora-like berry mists, and occasional "berry blooms" (random events) paint the horizon in fireworks of pollen. Terrain varies: open meadows for easy travel (no difficult terrain), burrows/tunnels (darkvision needed, climbing DCs), forests (3/4 speed), caves/pits (climb/swim DCs 10-15). Weather cycles mildly: sunny (normal), misty (+2 to Stealth, -2 Perception), rainy (advantage on plant foraging, slippery Dex saves DC 12).
+The map radiates outward from the central camp in eight thematic wedges, each ~12-13 hexes, blending seamlessly at borders for organic exploration (e.g., a Timber Thicket hex might have stray berry bushes). Borders "bleed" materials 1 hex deep (10% chance of crossover nodes). Dynamic Generation: At dawn (or session start), roll 1d6 per visited hex: 4-6 spawns/refreshes 1d4 nodes; 1-3 grows existing ones. Nodes deplete on harvest (Survival/Nature/Investigation DC 10-20 yields 1d6+Prof units) but respawn 1d4 days later. Rarity: d100 (1-60 Common, 61-85 Uncommon, 86-95 Rare, 96-100 Epic). Passive Perception 12+ auto-spots nodes/encounters; active Search (1 hour/hex) grants advantage. Encounters: 1d20 every 2 hours travel (11+ = none; lower = table roll, scaled by party level: 1-5 CR 0-1/8, 6-10 CR 1/2-2, 11+ CR 3+). Events (d20 daily): 1-2 Blight (-50% plants), 13-15 Surge (+1d6 nodes), etc.
+Players mark discovered hexes on their Quest Tracker Sheet 1 (blank hex grid handout). Full exploration (all 100 hexes) unlocks a zone-wide boon: +1 to all foraging/crafting DCs.
+Central Camp: Berry Burrows Outpost (Hex 5E)
+Nestled in a sheltered bowl-valley amid berry-choked hillocks, this cozy halfling-gnome hamlet glows with lantern-light and cooking fires. Ramshackle tents, burrows, and workshops cluster around a communal firepit, ringed by thorn-wards (immune to mundane threats). Grink's vine-wrapped cart dominates the square, humming with fey energy. 19 crafting stations encircle it like spokes. Safe for rests; bulletin board spawns 1-2 quests/session. No random encounters here.
+Region 1: Berry Meadows (North: Rows 1-3, Columns B-H; ~13 Hexes: 1B-1H, 2C-2G, 3D-3F)
+A vast, sun-dappled grassland of knee-high wildflowers and sprawling berry thickets, undulating like a living quilt under gentle winds that carry pollen-sweet air. Patches of vibrant bushes (red-strawberry, blue-huckleberry, gold-raspberry) cluster in sunny dells, with bunny trails weaving between. Distant hilltops offer panoramic views; wild bee swarms hum over honeycombs.
+
+Key Features: Central "Berry Heart" (2E: mega-bush, double yields); wildflower labyrinths (Survival DC 12 navigate).
+Crafting Materials: High plant spawn rate. Nodes: Berry bushes (1-3d8 table: fruits/herbs/dyes/honey/fey berries). Found: Forage in open fields (Survival DC 10-15); bees guard rares (Nature DC 13 calm).
+Encounters (d20 table): 1-5 Bunny swarm (CR 0, 2d6 normals), 6-10 Stirges (berry-sucking, CR 1/8), 11-15 Blight ooze (plant guardian, CR 1/2), 16-18 Fey pixies (trade riddles for rares), 19-20 Epic: Berry elemental (reskinned treant, CR 3).
+
+Region 2: Bunny Warrens (East: Rows 4-7, Columns H-J; ~12 Hexes: 4H-7J, partial borders)
+A labyrinth of earthy burrow-hills pocked with rabbit-hole entrances, descending into torchlit tunnel networks fragrant with moss and fur. Surface: Overgrown warrens with burrow-mounds; underground: twisting passages (dark, narrow—Medium creatures Squeeze), fungal glow-lights, echoey chambers.
+
+Key Features: "King's Den" (6I: boss lair, epic pelts); trap-filled tunnels (Dex DC 13).
+Crafting Materials: Animal/fungal. Nodes: Burrows (pelts/bones/mushrooms/eggs/horns). Found: Track burrows (Survival DC 12); dig (Athletics DC 14) or follow trails.
+Encounters: 1-5 Giant rabbits (CR 1/4 x1d6), 6-10 Kobold scavengers (CR 1/8), 11-15 Giant badger (CR 1), 16-18 Mimic burrows (CR 2), 19-20 Bunny Lord (CR 3, giant rabbit w/ burrow spell).
+
+Region 3: Timber Thickets (West: Rows 4-7, Columns A-D; ~13 Hexes: 4A-7D, partial)
+Impenetrable ancient forest of gnarled oaks, vines, and ferns, canopy filtering sunlight into emerald shafts. Air thick with resin-pine scent; babbling brooks wind through root-tangled glades. Treant groves whisper secrets.
+
+Key Features: "Whispering Grove" (5C: dryad shrine, quests); vine bridges over chasms.
+Crafting Materials: Wood/resins. Nodes: Trees (logs/bark/resins/vines/heartwood). Found: Climb/fell (Athletics DC 13); listen for groves (Perception DC 14).
+Encounters: 1-5 Wolves (CR 1/4), 6-10 Twig blights (CR 1/8 x2d6), 11-15 Awakened trees (CR 2), 16-18 Dryads (friendly/hostile), 19-20 Treant patriarch (CR 9, scaled down).
+
+Region 4: Crystal Caves (South: Rows 8-10, Columns D-H; ~12 Hexes: 8D-10H)
+A subterranean wonderland of jagged hills leading to yawning cave mouths, interiors aglow with bioluminescent crystals refracting rainbows across stalactite-draped chambers. Echoing drips, mineral tang in air; ore veins pulse faintly.
+
+Key Features: "Prism Spire" (9F: vertical shaft, climbing); flooded caverns (swim DC 12).
+Crafting Materials: Minerals. Nodes: Veins (ores/gems/crystals/stone/prisms). Found: Tap walls (Investigation DC 15); mine (Athletics DC 14).
+Encounters: 1-5 Cave bats/swarm (CR 1/4), 6-10 Earth elementals (small, CR 1/2), 11-15 Crystal golems (CR 2), 16-18 Mineral mephits (CR 1/2 x3), 19-20 Cave behir (juvenile, CR 5).
+
+Region 5: Pottery Pits (Southeast: Rows 7-10, Columns G-J; ~12 Hexes: 7G-10J)
+Muddy, clay-slick valleys of terracotta pits and sluggish rivers, steam rising from sun-baked bogs. Earthy scent, squelching underfoot; abandoned kilns dot ridges, fossils embedded in walls.
+
+Key Features: "Mudheart Pit" (8J: quicksand hazard, Str DC 13); reed-choked waterways.
+Crafting Materials: Clay/pigments. Nodes: Deposits (clay/pigments/reeds/fossils/ash). Found: Dig pits (Survival DC 12); pan rivers (Investigation DC 13).
+Encounters: 1-5 Mud mephits (CR 1/4 x4), 6-10 Giant frogs (CR 1/4), 11-15 Oozes (gray, CR 1/2), 16-18 Bullywugs (CR 1/4 tribe), 19-20 Clay golem (minor, CR 4).
+
+Region 6: Forge Foothills (Southwest: Rows 7-10, Columns A-D; ~13 Hexes: 7A-10D)
+Jagged volcanic slopes of black basalt and glowing fissures, superheated air shimmering over lava pools. Sulfur reek, ash flurries; exposed ore seams steam.
+
+Key Features: "Inferno Vent" (9B: natural forge, +2 crafting); precarious ledges (Acrobatics DC 14).
+Crafting Materials: Metals/fuels. Nodes: Seams (metals/coal/sulfur/rocks/dragon ore). Found: Prospect cracks (Investigation DC 15); brave heat (Con save DC 12).
+Encounters: 1-5 Fire snakes (CR 1/8 x3), 6-10 Magmin (CR 1/2), 11-15 Salamanders (lesser, CR 1), 16-18 Azer (CR 2), 19-20 Young fire elemental (CR 5).
+
+Region 7: Weaver's Weald (Northeast: Rows 1-4, Columns G-J; ~13 Hexes: 1G-4J, partial)
+Flowery woodland of cotton fields and silk-spider lairs, petals carpeting glades in pastel hues. Sweet nectar-perfume; webs drape like gossamer curtains.
+
+Key Features: "Silk Spire" (3I: giant spider nest); dye-flower meadows.
+Crafting Materials: Fibers/dyes. Nodes: Plants (fibers/silk/dyes/vines/fate thread). Found: Harvest blooms (Dex DC 14, poison risk); cut webs (Survival DC 13).
+Encounters: 1-5 Giant spiders (CR 1 x2), 6-10 Swarms (insects, CR 1/4), 11-15 Ettercaps (CR 2), 16-18 Phase spiders (CR 3), 19-20 Arachnid queen (CR 6).
+
+Region 8: Tinker's Tarns (Northwest: Rows 1-4, Columns A-D; ~12 Hexes: 1A-4D)
+Mist-shrouded lakes and ponds amid rusty ruins, lily pads and sunken scrap heaps bubbling mysteriously. Fresh water-ozone scent; fish leap from glassy surfaces.
+
+Key Features: "Scrap Lagoon" (3B: diving ruins, swim DC 13); geothermal springs.
+Crafting Materials: Aquatic/scraps. Nodes: Wrecks (scraps/sand/scales/herbs/relics). Found: Fish (Survival DC 12); dive (Athletics DC 14).
+Encounters: 1-5 Giant fish/quippers (CR 1/4), 6-10 Water weirds (CR 3, friendly?), 11-15 Merrow (CR 2), 16-18 Sea hags (CR 3, illusory), 19-20 Kraken spawn (CR 5, tentacled horror).
+
+Advanced Mechanics and Immersion
+Travel and Navigation: Hex edges allow seamless adjacency (6 neighbors/hex). Mounts ignore minor difficult terrain; flying (e.g., broom) reveals hidden nodes (+5 Perception). Player Impact: Overfarm a hex (clear all nodes) → Blight (d6 days barren). Sustainable (leave 20%) → Boon (+1 yield next time). Seasonal Shifts: Summer: +plants; Winter: Ice gems emerge, snow slows travel. Boss Lairs: 1 per region (marked features; CR 3-9, epic loot). Full Map Unlocks: 100% explored → "Berry Sovereign" title (Grink loyalty max, permanent +1 foraging).
+This map breathes life through randomness and interconnection—farm Meadows for berries, flee to Warrens for cover, craft at camp, repeat eternally. Exploration feels boundless, rewards patient play.
