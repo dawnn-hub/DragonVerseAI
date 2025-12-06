@@ -51,8 +51,8 @@ Preferred communication style: Simple, everyday language.
 - **Combat System**: PHB-compliant turn-based combat with action economy validation (action, bonus action, reaction, movement), AI-powered monster tactics, and combat resolution (victory/defeat/flee).
 - **Ability Resolution System**: Class-specific ability effects properly resolved (Second Wind heals 1d10+level, Rage adds +2 damage and resistance, Lay on Hands heals from pool, Divine Smite adds 2d8+ radiant, Flurry of Blows makes 2 unarmed strikes, etc.).
 - **Rest Mechanics (PHB p. 186-187)**:
-  - **Short Rest**: Spend hit dice (class-specific die size + CON mod) to heal, recharge short rest abilities (Second Wind, Action Surge, Ki, etc.). 25% random encounter chance.
-  - **Long Rest**: Full HP recovery, regain half hit dice (min 1), reset all class resources and spell slots, clear non-permanent conditions. 15% random encounter chance.
+  - **Short Rest**: Spend hit dice (class-specific die size + CON mod) to heal, recharge short rest abilities (Second Wind, Action Surge, Ki, etc.). 25% random encounter chance. NPC party members also heal using their hit dice and regain short rest abilities.
+  - **Long Rest**: Full HP recovery, regain half hit dice (min 1), reset all class resources and spell slots, clear non-permanent conditions. 15% random encounter chance. 5-minute cooldown between long rests (gameplay-friendly). NPC party members fully heal and recover all resources/spell slots.
 - **Consumable Items**: Use potions and items in combat/exploration. Healing potions (2d4+2 basic, 4d4+4 greater, 8d4+8 superior, 10d4+20 supreme), antidotes, buff potions. Items consumed from inventory.
 - **Inventory Drop/Pickup**: Drop items onto current map tile, pick up items from ground. Dropped items persist on map tiles until collected.
 - **Resource Tracking**: Class resources (rage uses, ki points, spell slots, channel divinity, etc.) tracked across encounters, reset only on appropriate rest types.
