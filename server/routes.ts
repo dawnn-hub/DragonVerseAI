@@ -10175,9 +10175,10 @@ Keep responses concise but immersive. Stay in character as the DM.`;
         npcPositions: (combatState as any).npcPositions || {},
         npcPartyMembers: (combatState as any).npcPartyMembers || []
       });
-    } catch (error) {
+    } catch (error: any) {
       console.error("End turn error:", error);
-      res.status(500).json({ error: "Failed to end turn" });
+      console.error("End turn error stack:", error?.stack);
+      res.status(500).json({ error: "Failed to end turn", details: error?.message });
     }
   });
 
