@@ -1277,19 +1277,40 @@ export default function TradeSkills() {
                               </Button>
                             </div>
                           )}
-                          {!selectedHex.hasNode && !getBossLair(selectedHex.regionSlug) && (
+                          {!selectedHex.hasNode && !getBossLair(selectedHex.regionSlug) && selectedHex.regionSlug !== "berry-burrows" && (
                             <p className="text-sm text-amber-600 italic">No resources found here.</p>
                           )}
                           
                           <div className="mt-3 pt-3 border-t border-amber-200">
-                            <Button
-                              className="w-full bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-700 hover:to-emerald-800"
-                              onClick={() => navigate(`/trade/${characterId}/explore/${selectedHex.regionSlug}`)}
-                              data-testid="button-explore-region"
-                            >
-                              <Compass className="w-4 h-4 mr-2" />
-                              Explore {getRegionBySlug(selectedHex.regionSlug)?.name || 'Region'}
-                            </Button>
+                            {selectedHex.regionSlug === "berry-burrows" ? (
+                              <div className="space-y-2">
+                                <div className="p-3 bg-amber-100 rounded-lg border border-amber-300 text-center">
+                                  <Tent className="w-8 h-8 mx-auto mb-2 text-amber-700" />
+                                  <p className="text-sm text-amber-800 font-medium">Berry Burrows Outpost</p>
+                                  <p className="text-xs text-amber-600 mt-1">Central camp - safe zone with crafting stations, vendor, and quests.</p>
+                                </div>
+                                <Button
+                                  className="w-full bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-700 hover:to-amber-800"
+                                  onClick={() => {
+                                    const tabsElement = document.querySelector('[data-testid="tab-camp"]') as HTMLElement;
+                                    if (tabsElement) tabsElement.click();
+                                  }}
+                                  data-testid="button-go-to-camp"
+                                >
+                                  <Tent className="w-4 h-4 mr-2" />
+                                  Enter Camp
+                                </Button>
+                              </div>
+                            ) : (
+                              <Button
+                                className="w-full bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-700 hover:to-emerald-800"
+                                onClick={() => navigate(`/trade/${characterId}/explore/${selectedHex.regionSlug}`)}
+                                data-testid="button-explore-region"
+                              >
+                                <Compass className="w-4 h-4 mr-2" />
+                                Explore {getRegionBySlug(selectedHex.regionSlug)?.name || 'Region'}
+                              </Button>
+                            )}
                           </div>
                         </>
                       ) : (
