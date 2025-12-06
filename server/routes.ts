@@ -8107,12 +8107,13 @@ Keep responses concise but immersive. Stay in character as the DM.`;
               };
               
               const npcPartyList = (combatState as any).npcPartyMembers || [];
+              const playerAC = calculateAC(character);
               const context: CombatContext = {
                 npc: npcCombatState,
                 playerPosition,
                 playerHp: session.currentHp || character.level * 8,
                 playerMaxHp: session.maxHp || character.level * 8,
-                playerAc: character.ac || 10,
+                playerAc: playerAC,
                 allies: npcPartyList
                   .filter((n: any) => n.id !== npcId && n.currentHp > 0)
                   .map((n: any) => ({
@@ -9688,9 +9689,18 @@ Keep responses concise but immersive. Stay in character as the DM.`;
       // Move to next combatant
       currentIndex = (currentIndex + 1) % initiativeOrder.length;
 
+      // Safety limit to prevent infinite loops
+      let turnProcessingLimit = initiativeOrder.length + 1;
+      let turnsProcessed = 0;
+
       // Process until we reach the actual player (id === 'player')
-      while (initiativeOrder[currentIndex].id !== 'player') {
+      while (initiativeOrder[currentIndex]?.id !== 'player' && turnsProcessed < turnProcessingLimit) {
+        turnsProcessed++;
         const currentCombatant = initiativeOrder[currentIndex] as InitiativeEntry & { isNpc?: boolean; npcId?: string };
+        if (!currentCombatant) {
+          currentIndex = (currentIndex + 1) % initiativeOrder.length;
+          continue;
+        }
         const isNpcCompanion = currentCombatant.isNpc === true;
         
         if (isNpcCompanion) {
@@ -9726,12 +9736,13 @@ Keep responses concise but immersive. Stay in character as the DM.`;
                 classResources: npcData.classResources || {}
               };
               
+              const playerAC = calculateAC(character);
               const context: CombatContext = {
                 npc: npcCombatState,
                 playerPosition,
                 playerHp: session.currentHp || 1,
                 playerMaxHp: session.maxHp || 1,
-                playerAc: character.ac || 10,
+                playerAc: playerAC,
                 allies: npcPartyMembers
                   .filter((n: any) => n.id !== npcId && n.currentHp > 0)
                   .map((n: any) => ({

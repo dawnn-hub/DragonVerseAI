@@ -1,5 +1,5 @@
 import type { SoloPartyMember, MonsterInstance, NPCRole, NPCEquipmentItem } from "@shared/schema";
-import { hexDistance, type HexPosition } from "@shared/combat";
+import { hexDistance, getHexNeighbors, type HexPosition } from "@shared/combat";
 import OpenAI from "openai";
 
 const openai = new OpenAI({
@@ -120,6 +120,55 @@ function isRangedWeapon(weapon: NPCEquipmentItem): boolean {
   return weapon.range.includes('/') || parseInt(weapon.range) > 5;
 }
 
+function buildOccupiedHexes(context: CombatContext): Set<string> {
+  const occupied = new Set<string>();
+  
+  occupied.add(`${context.playerPosition.q},${context.playerPosition.r}`);
+  occupied.add(`${context.npc.position.q},${context.npc.position.r}`);
+  
+  for (const ally of context.allies) {
+    occupied.add(`${ally.position.q},${ally.position.r}`);
+  }
+  
+  for (const enemy of context.enemies) {
+    if (enemy.currentHp > 0) {
+      occupied.add(`${enemy.position.q},${enemy.position.r}`);
+    }
+  }
+  
+  return occupied;
+}
+
+function findAdjacentHexNearEnemy(
+  npcPosition: HexPosition,
+  enemyPosition: HexPosition,
+  mapLayout: Array<{ q: number; r: number; terrain: string; isPassable: boolean }>,
+  occupiedHexes: Set<string>
+): HexPosition {
+  const neighbors = getHexNeighbors(enemyPosition);
+  
+  const mapWidth = mapLayout.reduce((max, t) => Math.max(max, t.q), 0) + 1;
+  const mapHeight = mapLayout.reduce((max, t) => Math.max(max, t.r), 0) + 1;
+  
+  const validHexes = neighbors.filter(hex => {
+    const key = `${hex.q},${hex.r}`;
+    const mapTile = mapLayout.find(t => t.q === hex.q && t.r === hex.r);
+    const isPassable = mapTile?.isPassable !== false;
+    const isInBounds = hex.q >= 1 && hex.r >= 1 && hex.q < mapWidth - 1 && hex.r < mapHeight - 1;
+    return isPassable && isInBounds && !occupiedHexes.has(key);
+  });
+  
+  if (validHexes.length === 0) {
+    return npcPosition;
+  }
+  
+  return validHexes.reduce((best, curr) => {
+    const bestDist = hexDistance(npcPosition, best);
+    const currDist = hexDistance(npcPosition, curr);
+    return currDist < bestDist ? curr : best;
+  });
+}
+
 export function makeHealerDecision(context: CombatContext): NPCDecision {
   const { npc, playerHp, playerMaxHp, enemies } = context;
   const lowestAlly = getLowestHpAlly(context);
@@ -210,7 +259,7 @@ export function makeHealerDecision(context: CombatContext): NPCDecision {
 }
 
 export function makeTankDecision(context: CombatContext): NPCDecision {
-  const { npc, enemies, playerPosition } = context;
+  const { npc, enemies, playerPosition, mapLayout } = context;
   
   const nearestEnemyToPlayer = enemies
     .filter(e => e.currentHp > 0)
@@ -242,9 +291,12 @@ export function makeTankDecision(context: CombatContext): NPCDecision {
       };
     }
     
+    const occupiedHexes = buildOccupiedHexes(context);
+    const adjacentHex = findAdjacentHexNearEnemy(npc.position, nearestEnemy.position, mapLayout, occupiedHexes);
+    
     return {
       actionType: 'move',
-      moveToPosition: nearestEnemy.position,
+      moveToPosition: adjacentHex,
       targetId: nearestEnemy.id,
       reasoning: `${npc.name} moves to engage ${nearestEnemy.name}`
     };
@@ -257,7 +309,7 @@ export function makeTankDecision(context: CombatContext): NPCDecision {
 }
 
 export function makeStrikerDecision(context: CombatContext): NPCDecision {
-  const { npc, enemies } = context;
+  const { npc, enemies, mapLayout } = context;
   
   const weakestEnemy = getWeakestEnemy(enemies);
   const weapon = getEquippedWeapon(npc);
@@ -285,9 +337,12 @@ export function makeStrikerDecision(context: CombatContext): NPCDecision {
   }
   
   if (nearestEnemy) {
+    const occupiedHexes = buildOccupiedHexes(context);
+    const adjacentHex = findAdjacentHexNearEnemy(npc.position, nearestEnemy.position, mapLayout, occupiedHexes);
+    
     return {
       actionType: 'move',
-      moveToPosition: nearestEnemy.position,
+      moveToPosition: adjacentHex,
       targetId: nearestEnemy.id,
       reasoning: `${npc.name} moves to attack ${nearestEnemy.name}`
     };
