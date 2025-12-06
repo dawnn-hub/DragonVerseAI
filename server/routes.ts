@@ -4090,6 +4090,356 @@ export async function registerRoutes(
     }
   });
 
+  // Bank System - 50 slot storage that doesn't affect weight
+  const BANK_SLOT_LIMIT = 50;
+  const STACKABLE_CATEGORIES = ['potion', 'consumable', 'crafting'];
+  const STACK_LIMIT = 100;
+
+  // Helper to check if item is stackable
+  function isItemStackable(item: any): boolean {
+    return item.isStackable || 
+           STACKABLE_CATEGORIES.includes(item.category) ||
+           item.type === 'potion' ||
+           item.type === 'consumable';
+  }
+
+  // Helper to get stack limit for item
+  function getStackLimit(item: any): number {
+    if (item.stackLimit) return Math.min(item.stackLimit, STACK_LIMIT);
+    if (isItemStackable(item)) return STACK_LIMIT;
+    return 1;
+  }
+
+  // Deposit items to bank
+  app.post("/api/characters/:id/bank/deposit", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const { itemId, quantity = 1 } = req.body;
+
+      if (!itemId) {
+        res.status(400).json({ error: "Item ID required" });
+        return;
+      }
+
+      const character = await storage.getCharacter(req.params.id);
+      if (!character || character.userId !== userId) {
+        res.status(404).json({ error: "Character not found or access denied" });
+        return;
+      }
+
+      const inventory = (character.inventory as any[]) || [];
+      const bank = (character.bank as any[]) || [];
+      
+      // Find item in inventory
+      const itemIndex = inventory.findIndex(i => i.id === itemId);
+      if (itemIndex === -1) {
+        res.status(404).json({ error: "Item not found in inventory" });
+        return;
+      }
+
+      const item = inventory[itemIndex];
+      const transferQty = Math.min(quantity, item.quantity);
+      
+      // Check bank slot limit (count unique non-stackable items + stack slots)
+      const uniqueBankSlots = bank.reduce((count, bankItem) => {
+        return count + (isItemStackable(bankItem) ? 1 : bankItem.quantity);
+      }, 0);
+      
+      // Check if we can add to existing stack or need new slot
+      const existingBankItem = isItemStackable(item) 
+        ? bank.find(b => b.name === item.name && b.type === item.type)
+        : null;
+      
+      if (!existingBankItem && uniqueBankSlots >= BANK_SLOT_LIMIT) {
+        res.status(400).json({ error: "Bank is full (50 slots max)" });
+        return;
+      }
+
+      // Update inventory
+      const newInventory = [...inventory];
+      if (item.quantity <= transferQty) {
+        newInventory.splice(itemIndex, 1);
+      } else {
+        newInventory[itemIndex] = { ...item, quantity: item.quantity - transferQty };
+      }
+
+      // Update bank
+      const newBank = [...bank];
+      if (existingBankItem) {
+        const bankIndex = newBank.findIndex(b => b.id === existingBankItem.id);
+        const stackLimit = getStackLimit(existingBankItem);
+        const newQty = Math.min(existingBankItem.quantity + transferQty, stackLimit);
+        newBank[bankIndex] = { ...existingBankItem, quantity: newQty };
+      } else {
+        newBank.push({
+          ...item,
+          id: `bank-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+          quantity: transferQty,
+          equipped: false
+        });
+      }
+
+      const updated = await storage.updateCharacter(req.params.id, userId, {
+        inventory: newInventory,
+        bank: newBank
+      });
+
+      res.json({ success: true, character: updated });
+    } catch (error) {
+      console.error("Bank deposit error:", error);
+      res.status(500).json({ error: "Failed to deposit item" });
+    }
+  });
+
+  // Withdraw items from bank
+  app.post("/api/characters/:id/bank/withdraw", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const { itemId, quantity = 1 } = req.body;
+
+      if (!itemId) {
+        res.status(400).json({ error: "Item ID required" });
+        return;
+      }
+
+      const character = await storage.getCharacter(req.params.id);
+      if (!character || character.userId !== userId) {
+        res.status(404).json({ error: "Character not found or access denied" });
+        return;
+      }
+
+      const inventory = (character.inventory as any[]) || [];
+      const bank = (character.bank as any[]) || [];
+      
+      // Find item in bank
+      const itemIndex = bank.findIndex(i => i.id === itemId);
+      if (itemIndex === -1) {
+        res.status(404).json({ error: "Item not found in bank" });
+        return;
+      }
+
+      const item = bank[itemIndex];
+      const transferQty = Math.min(quantity, item.quantity);
+
+      // Update bank
+      const newBank = [...bank];
+      if (item.quantity <= transferQty) {
+        newBank.splice(itemIndex, 1);
+      } else {
+        newBank[itemIndex] = { ...item, quantity: item.quantity - transferQty };
+      }
+
+      // Update inventory - stack if possible
+      const newInventory = [...inventory];
+      const existingInvItem = isItemStackable(item)
+        ? newInventory.find(i => i.name === item.name && i.type === item.type)
+        : null;
+
+      if (existingInvItem) {
+        const invIndex = newInventory.findIndex(i => i.id === existingInvItem.id);
+        const stackLimit = getStackLimit(existingInvItem);
+        const newQty = Math.min(existingInvItem.quantity + transferQty, stackLimit);
+        newInventory[invIndex] = { ...existingInvItem, quantity: newQty };
+      } else {
+        newInventory.push({
+          ...item,
+          id: `inv-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+          quantity: transferQty
+        });
+      }
+
+      const updated = await storage.updateCharacter(req.params.id, userId, {
+        inventory: newInventory,
+        bank: newBank
+      });
+
+      res.json({ success: true, character: updated });
+    } catch (error) {
+      console.error("Bank withdraw error:", error);
+      res.status(500).json({ error: "Failed to withdraw item" });
+    }
+  });
+
+  // Deposit coins to bank
+  app.post("/api/characters/:id/bank/deposit-coins", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const { coinType, amount } = req.body;
+
+      if (!coinType || !['cp', 'sp', 'ep', 'gp', 'pp'].includes(coinType)) {
+        res.status(400).json({ error: "Invalid coin type" });
+        return;
+      }
+      if (!amount || amount <= 0) {
+        res.status(400).json({ error: "Invalid amount" });
+        return;
+      }
+
+      const character = await storage.getCharacter(req.params.id);
+      if (!character || character.userId !== userId) {
+        res.status(404).json({ error: "Character not found or access denied" });
+        return;
+      }
+
+      const coins = (character.coins as any) || { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 };
+      const bankCoins = (character.bankCoins as any) || { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 };
+
+      if (coins[coinType] < amount) {
+        res.status(400).json({ error: `Not enough ${coinType.toUpperCase()}` });
+        return;
+      }
+
+      const newCoins = { ...coins, [coinType]: coins[coinType] - amount };
+      const newBankCoins = { ...bankCoins, [coinType]: bankCoins[coinType] + amount };
+
+      const updated = await storage.updateCharacter(req.params.id, userId, {
+        coins: newCoins,
+        bankCoins: newBankCoins
+      });
+
+      res.json({ success: true, character: updated });
+    } catch (error) {
+      console.error("Bank deposit coins error:", error);
+      res.status(500).json({ error: "Failed to deposit coins" });
+    }
+  });
+
+  // Withdraw coins from bank
+  app.post("/api/characters/:id/bank/withdraw-coins", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const { coinType, amount } = req.body;
+
+      if (!coinType || !['cp', 'sp', 'ep', 'gp', 'pp'].includes(coinType)) {
+        res.status(400).json({ error: "Invalid coin type" });
+        return;
+      }
+      if (!amount || amount <= 0) {
+        res.status(400).json({ error: "Invalid amount" });
+        return;
+      }
+
+      const character = await storage.getCharacter(req.params.id);
+      if (!character || character.userId !== userId) {
+        res.status(404).json({ error: "Character not found or access denied" });
+        return;
+      }
+
+      const coins = (character.coins as any) || { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 };
+      const bankCoins = (character.bankCoins as any) || { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 };
+
+      if (bankCoins[coinType] < amount) {
+        res.status(400).json({ error: `Not enough ${coinType.toUpperCase()} in bank` });
+        return;
+      }
+
+      const newCoins = { ...coins, [coinType]: coins[coinType] + amount };
+      const newBankCoins = { ...bankCoins, [coinType]: bankCoins[coinType] - amount };
+
+      const updated = await storage.updateCharacter(req.params.id, userId, {
+        coins: newCoins,
+        bankCoins: newBankCoins
+      });
+
+      res.json({ success: true, character: updated });
+    } catch (error) {
+      console.error("Bank withdraw coins error:", error);
+      res.status(500).json({ error: "Failed to withdraw coins" });
+    }
+  });
+
+  // Update character background details
+  app.patch("/api/characters/:id/background", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const { background, backgroundDetails } = req.body;
+
+      const character = await storage.getCharacter(req.params.id);
+      if (!character || character.userId !== userId) {
+        res.status(404).json({ error: "Character not found or access denied" });
+        return;
+      }
+
+      const updateData: any = {};
+      if (background) updateData.background = background;
+      if (backgroundDetails) updateData.backgroundDetails = backgroundDetails;
+
+      const updated = await storage.updateCharacter(req.params.id, userId, updateData);
+      res.json({ success: true, character: updated });
+    } catch (error) {
+      console.error("Update background error:", error);
+      res.status(500).json({ error: "Failed to update background" });
+    }
+  });
+
+  // Update character class features
+  app.patch("/api/characters/:id/class-features", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const { classFeatures, subclass } = req.body;
+
+      const character = await storage.getCharacter(req.params.id);
+      if (!character || character.userId !== userId) {
+        res.status(404).json({ error: "Character not found or access denied" });
+        return;
+      }
+
+      const updateData: any = {};
+      if (classFeatures) updateData.classFeatures = classFeatures;
+      if (subclass) updateData.subclass = subclass;
+
+      const updated = await storage.updateCharacter(req.params.id, userId, updateData);
+      res.json({ success: true, character: updated });
+    } catch (error) {
+      console.error("Update class features error:", error);
+      res.status(500).json({ error: "Failed to update class features" });
+    }
+  });
+
+  // Read-only equipment catalog (browse but can't add)
+  app.get("/api/equipment-catalog", async (req, res) => {
+    try {
+      const { category, search } = req.query;
+      
+      // Fetch from Open5e API
+      let url = 'https://api.open5e.com/v1/weapons/?limit=100';
+      if (category === 'armor') {
+        url = 'https://api.open5e.com/v1/armor/?limit=100';
+      } else if (category === 'gear') {
+        url = 'https://api.open5e.com/v1/equipment/?limit=100';
+      } else if (category === 'magic-items') {
+        url = 'https://api.open5e.com/v1/magicitems/?limit=100';
+      }
+
+      const response = await fetch(url);
+      if (!response.ok) {
+        throw new Error('Failed to fetch equipment catalog');
+      }
+
+      const data = await response.json();
+      let items = data.results || [];
+
+      // Apply search filter
+      if (search && typeof search === 'string') {
+        const searchLower = search.toLowerCase();
+        items = items.filter((item: any) => 
+          item.name?.toLowerCase().includes(searchLower) ||
+          item.desc?.toLowerCase().includes(searchLower)
+        );
+      }
+
+      res.json({ 
+        items,
+        category: category || 'weapons',
+        readOnly: true,
+        message: "Equipment can only be obtained by looting in-game"
+      });
+    } catch (error) {
+      console.error("Equipment catalog error:", error);
+      res.status(500).json({ error: "Failed to fetch equipment catalog" });
+    }
+  });
+
   app.post("/api/characters/:id/generate-portrait", isAuthenticated, async (req: any, res) => {
     try {
       const userId = req.session.userId;
