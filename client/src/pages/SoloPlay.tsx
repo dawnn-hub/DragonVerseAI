@@ -2473,7 +2473,8 @@ function RestModal({
   sessionId, 
   character, 
   session,
-  onRestComplete
+  onRestComplete,
+  onEncounterTriggered
 }: { 
   isOpen: boolean; 
   onClose: () => void; 
@@ -2481,6 +2482,7 @@ function RestModal({
   character: Character; 
   session: SoloSession;
   onRestComplete: (result: any) => void;
+  onEncounterTriggered: (encounterId: string) => void;
 }) {
   const [restType, setRestType] = useState<'short' | 'long'>('short');
   const [hitDiceToSpend, setHitDiceToSpend] = useState(0);
@@ -2573,6 +2575,11 @@ function RestModal({
                 <p className="text-red-400 font-semibold">
                   {restResult.message}
                 </p>
+                {restResult.encounterId && (
+                  <p className="text-amber-300 text-sm">
+                    Prepare for battle!
+                  </p>
+                )}
               </div>
             ) : (
               <div className="text-center space-y-3">
@@ -2583,10 +2590,19 @@ function RestModal({
               </div>
             )}
             <Button 
-              onClick={handleClose} 
-              className="w-full bg-amber-600 hover:bg-amber-700"
+              onClick={() => {
+                if (restResult.interrupted && restResult.encounterId) {
+                  onEncounterTriggered(restResult.encounterId);
+                  setRestResult(null);
+                  setHitDiceToSpend(0);
+                  onClose();
+                } else {
+                  handleClose();
+                }
+              }} 
+              className={`w-full ${restResult.interrupted && restResult.encounterId ? 'bg-red-600 hover:bg-red-700' : 'bg-amber-600 hover:bg-amber-700'}`}
             >
-              Continue
+              {restResult.interrupted && restResult.encounterId ? 'Fight!' : 'Continue'}
             </Button>
           </div>
         ) : (
@@ -7689,6 +7705,15 @@ export default function SoloPlay() {
             description: result.message,
           });
           setShowRestModal(false);
+        }}
+        onEncounterTriggered={(encounterId) => {
+          setLastEncounterId(encounterId);
+          queryClient.invalidateQueries({ queryKey: ['solo-session', id] });
+          toast({
+            title: "Ambush!",
+            description: "Hostile creatures attack while you were resting!",
+            variant: "destructive",
+          });
         }}
       />
 

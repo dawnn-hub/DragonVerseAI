@@ -6797,6 +6797,45 @@ Make it appropriate for the character's level and class. Be creative and atmosph
       // Check for random encounter (25% chance during short rest)
       const encounterRoll = rollDice(1, 100);
       if (encounterRoll <= 25) {
+        // Get the current map for this session
+        const maps = await storage.getSoloMaps(session.id);
+        const currentMap = maps.find(m => m.id === session.currentMapId) || maps[0];
+        
+        if (currentMap) {
+          // Create a pending encounter so combat can start
+          const encounter = await storage.createSoloEncounter({
+            sessionId: session.id,
+            mapId: currentMap.id,
+            status: 'pending',
+            name: 'Ambush During Rest',
+            description: 'Hostile creatures attack while you were resting!',
+            monsters: [],
+            initiativeOrder: [],
+            currentTurnIndex: 0,
+            round: 1,
+            loot: [],
+            experienceReward: 50
+          });
+          
+          await storage.createSoloLog({
+            sessionId: session.id,
+            type: "rest_interrupted",
+            actor: "system",
+            payload: { restType: "short", encounterRoll, encounterId: encounter.id },
+            result: "Your rest is interrupted by hostile creatures!"
+          });
+          
+          res.json({
+            success: false,
+            interrupted: true,
+            message: "Your rest is interrupted by hostile creatures!",
+            encounterRoll,
+            encounterId: encounter.id
+          });
+          return;
+        }
+        
+        // Fallback if no map found
         await storage.createSoloLog({
           sessionId: session.id,
           type: "rest_interrupted",
@@ -6935,6 +6974,45 @@ Make it appropriate for the character's level and class. Be creative and atmosph
       // Check for random encounter (15% chance during long rest)
       const encounterRoll = rollDice(1, 100);
       if (encounterRoll <= 15) {
+        // Get the current map for this session
+        const maps = await storage.getSoloMaps(session.id);
+        const currentMap = maps.find(m => m.id === session.currentMapId) || maps[0];
+        
+        if (currentMap) {
+          // Create a pending encounter so combat can start
+          const encounter = await storage.createSoloEncounter({
+            sessionId: session.id,
+            mapId: currentMap.id,
+            status: 'pending',
+            name: 'Night Ambush',
+            description: 'Hostile creatures attack while you slept!',
+            monsters: [],
+            initiativeOrder: [],
+            currentTurnIndex: 0,
+            round: 1,
+            loot: [],
+            experienceReward: 75
+          });
+          
+          await storage.createSoloLog({
+            sessionId: session.id,
+            type: "rest_interrupted",
+            actor: "system",
+            payload: { restType: "long", encounterRoll, encounterId: encounter.id },
+            result: "Your rest is interrupted! Hostile creatures approach in the night!"
+          });
+          
+          res.json({
+            success: false,
+            interrupted: true,
+            message: "Your long rest is interrupted by hostile creatures approaching in the night!",
+            encounterRoll,
+            encounterId: encounter.id
+          });
+          return;
+        }
+        
+        // Fallback if no map found
         await storage.createSoloLog({
           sessionId: session.id,
           type: "rest_interrupted",
