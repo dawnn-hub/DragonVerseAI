@@ -56,6 +56,14 @@ Preferred communication style: Simple, everyday language.
 - **Consumable Items**: Use potions and items in combat/exploration. Healing potions (2d4+2 basic, 4d4+4 greater, 8d4+8 superior, 10d4+20 supreme), antidotes, buff potions. Items consumed from inventory.
 - **Inventory Drop/Pickup**: Drop items onto current map tile, pick up items from ground. Dropped items persist on map tiles until collected.
 - **Resource Tracking**: Class resources (rage uses, ki points, spell slots, channel divinity, etc.) tracked across encounters, reset only on appropriate rest types.
+- **Level Up System (PHB-compliant)**:
+  - **XP Thresholds**: Standard PHB XP requirements per level (Level 2: 300, Level 3: 900, ... Level 20: 355,000).
+  - **HP Gain**: Roll hit die twice and take higher + CON modifier (house rule for more heroic progression).
+  - **Proficiency Bonus**: Auto-scales at levels 5, 9, 13, 17 (from +2 to +6).
+  - **Ability Score Improvements**: Available at levels 4, 8, 12, 16, 19 (extra for Fighter at 6, 14; Rogue at 10). Distribute 2 points, max 20 per ability.
+  - **Spell Slot Progression**: Full casters, half casters (Paladin/Ranger), and Warlock pact magic all properly tracked.
+  - **Class Features**: New features displayed on level up with descriptions.
+  - **UI**: Level Up modal with ASI distribution controls, HP roll breakdown, new features list, and spell slot updates.
 - **AI Monster Tactics**: Powered by OpenAI, monsters make intelligent combat decisions based on their INT/WIS scores:
   - **Intelligence-based behavior**: INT 1-7 (instinctive, fight until dead), INT 8-11 (basic tactics, can retreat), INT 12-13 (use terrain, coordinate), INT 14+ (target spellcasters, exploit weaknesses)
   - **Wisdom-based survival**: Higher WIS monsters flee at higher HP thresholds (WIS 7- flee at 10%, WIS 16+ flee at 50%)
