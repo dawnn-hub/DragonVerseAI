@@ -26,8 +26,12 @@ import {
   MapPin,
   Move,
   ZoomIn,
-  ZoomOut
+  ZoomOut,
+  Search,
+  Eye,
+  ScrollText
 } from "lucide-react";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { BUNNY_BERRY_REGIONS } from "@shared/tradeZones";
 import { getMaterialsForRegion, type CraftingMaterialData } from "@shared/craftingMaterials";
 import { BIOME_TILE_SETS, getTileForHex, OBSTACLE_TILES, CAMP_TILE, shouldBeObstacle } from "@/lib/biomeTiles";
@@ -84,6 +88,28 @@ interface GatherResult {
   criticalSuccess?: boolean;
 }
 
+interface ActivityLogEntry {
+  id: string;
+  timestamp: Date;
+  type: 'search' | 'gather' | 'encounter' | 'move' | 'find';
+  roll?: number;
+  modifier?: number;
+  total?: number;
+  dc?: number;
+  success?: boolean;
+  message: string;
+  rarity?: string;
+}
+
+interface SearchResult {
+  roll: number;
+  modifier: number;
+  total: number;
+  foundMaterial?: CraftingMaterialData;
+  encounter?: any;
+  message: string;
+}
+
 async function getCharacter(id: string) {
   const res = await fetch(`/api/characters/${id}`, { credentials: 'include' });
   if (!res.ok) return null;
@@ -123,6 +149,15 @@ export default function TradeExplore() {
   const [tileImages, setTileImages] = useState<Map<string, HTMLImageElement>>(new Map());
   const [tilesLoaded, setTilesLoaded] = useState(false);
   const [obstacleHexes, setObstacleHexes] = useState<Map<string, string>>(new Map());
+  
+  const [activityLog, setActivityLog] = useState<ActivityLogEntry[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
+  const [searchResult, setSearchResult] = useState<SearchResult | null>(null);
+  const [foundMaterial, setFoundMaterial] = useState<CraftingMaterialData | null>(null);
+  const [gatherQuantityRoll, setGatherQuantityRoll] = useState<{ roll: number; dc: number; quantity: number; message: string } | null>(null);
+  const [showSearchDialog, setShowSearchDialog] = useState(false);
+  const [showGatherDialog, setShowGatherDialog] = useState(false);
+  const activityLogRef = useRef<HTMLDivElement>(null);
 
   const { data: character, isLoading: characterLoading } = useQuery({
     queryKey: [`/api/characters/${characterId}`],
@@ -152,19 +187,36 @@ export default function TradeExplore() {
 
   useEffect(() => {
     if (hexData) {
-      if (hexData.hexes && Array.isArray(hexData.hexes)) {
-        const revealed = new Set<string>(hexData.hexes.map((h: any) => `${h.q},${h.r}`));
-        revealed.add('15,15');
-        setRevealedHexes(revealed);
-      }
+      let pos = { q: 15, r: 15 };
       if (hexData.currentPosition) {
-        setPlayerPosition(hexData.currentPosition);
+        pos = hexData.currentPosition;
+        setPlayerPosition(pos);
       }
+      
+      const revealed = new Set<string>();
+      if (hexData.hexes && Array.isArray(hexData.hexes)) {
+        hexData.hexes.forEach((h: any) => revealed.add(`${h.q},${h.r}`));
+      }
+      revealed.add('15,15');
+      revealed.add(`${pos.q},${pos.r}`);
+      setRevealedHexes(revealed);
+      
       if (hexData.nodes && Array.isArray(hexData.nodes)) {
         setMaterialNodes(hexData.nodes);
       }
     }
   }, [hexData]);
+
+  useEffect(() => {
+    if (character && obstacleHexes.size > 0) {
+      const newRevealed = new Set(revealedHexes);
+      const visible = calculateVisibleHexes(playerPosition);
+      visible.forEach(hex => newRevealed.add(hex));
+      if (newRevealed.size > revealedHexes.size) {
+        setRevealedHexes(newRevealed);
+      }
+    }
+  }, [character, playerPosition, obstacleHexes.size]);
 
   useEffect(() => {
     if (character?.portraitUrl) {
@@ -219,6 +271,12 @@ export default function TradeExplore() {
     }
     setObstacleHexes(obstacles);
   }, [regionSlug, tilesLoaded]);
+
+  useEffect(() => {
+    if (activityLogRef.current) {
+      activityLogRef.current.scrollTop = activityLogRef.current.scrollHeight;
+    }
+  }, [activityLog.length]);
 
   useEffect(() => {
     const hexSize = BASE_HEX_SIZE * zoom;
@@ -294,6 +352,249 @@ export default function TradeExplore() {
     return biomeTexture.light;
   };
 
+  const getVisionRange = (): number => {
+    if (!character) return 4;
+    const passivePerception = 10 + (character.wisdomMod || 0) + (character.proficiencyBonus || 2);
+    return Math.min(8, Math.max(3, Math.floor(passivePerception / 3)));
+  };
+
+  const isObstacleBlocking = (obstacleType: string): boolean => {
+    return obstacleType === 'rock' || obstacleType === 'bush';
+  };
+
+  const hasLineOfSight = useCallback((from: { q: number; r: number }, to: { q: number; r: number }): boolean => {
+    const dist = hexDistance(from, to);
+    if (dist === 0) return true;
+    if (dist === 1) return true;
+    
+    const steps = dist;
+    for (let i = 1; i < steps; i++) {
+      const t = i / steps;
+      const q = from.q + (to.q - from.q) * t;
+      const r = from.r + (to.r - from.r) * t;
+      const hex = roundHex(q, r);
+      
+      const obstacleType = obstacleHexes.get(`${hex.q},${hex.r}`);
+      if (obstacleType && isObstacleBlocking(obstacleType)) {
+        return false;
+      }
+    }
+    return true;
+  }, [obstacleHexes]);
+
+  const calculateVisibleHexes = useCallback((fromPos: { q: number; r: number }): Set<string> => {
+    const visible = new Set<string>();
+    const visionRange = getVisionRange();
+    
+    for (let dq = -visionRange; dq <= visionRange; dq++) {
+      for (let dr = -visionRange; dr <= visionRange; dr++) {
+        const targetQ = fromPos.q + dq;
+        const targetR = fromPos.r + dr;
+        
+        if (targetQ < 1 || targetQ > EXPLORE_GRID_SIZE || targetR < 1 || targetR > EXPLORE_GRID_SIZE) continue;
+        
+        const dist = hexDistance(fromPos, { q: targetQ, r: targetR });
+        if (dist > visionRange) continue;
+        
+        if (hasLineOfSight(fromPos, { q: targetQ, r: targetR })) {
+          visible.add(`${targetQ},${targetR}`);
+        }
+      }
+    }
+    
+    return visible;
+  }, [hasLineOfSight, character]);
+
+  const addLogEntry = (entry: Omit<ActivityLogEntry, 'id' | 'timestamp'>) => {
+    const newEntry: ActivityLogEntry = {
+      ...entry,
+      id: `log-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+      timestamp: new Date()
+    };
+    setActivityLog(prev => [...prev.slice(-49), newEntry]);
+    setTimeout(() => {
+      activityLogRef.current?.scrollTo({ top: activityLogRef.current.scrollHeight, behavior: 'smooth' });
+    }, 100);
+  };
+
+  const getSearchModifier = (): { modifier: number; skill: string } => {
+    if (!character) return { modifier: 0, skill: 'Perception' };
+    
+    const perceptionMod = (character.wisdomMod || 0) + (character.skills?.perception ? (character.proficiencyBonus || 2) : 0);
+    const investigationMod = (character.intelligenceMod || 0) + (character.skills?.investigation ? (character.proficiencyBonus || 2) : 0);
+    
+    if (investigationMod > perceptionMod) {
+      return { modifier: investigationMod, skill: 'Investigation' };
+    }
+    return { modifier: perceptionMod, skill: 'Perception' };
+  };
+
+  const getRarityDC = (rarity: string): number => {
+    switch (rarity) {
+      case 'common': return 8;
+      case 'uncommon': return 12;
+      case 'rare': return 16;
+      case 'epic': return 20;
+      default: return 10;
+    }
+  };
+
+  const handleSearch = () => {
+    if (isSearching || regionMaterials.length === 0) return;
+    
+    setIsSearching(true);
+    setSearchResult(null);
+    setFoundMaterial(null);
+    setGatherQuantityRoll(null);
+    
+    setTimeout(() => {
+      const roll = Math.floor(Math.random() * 20) + 1;
+      const { modifier, skill } = getSearchModifier();
+      const total = roll + modifier;
+      
+      if (roll === 1) {
+        const encounter = {
+          monsterName: "Hostile Creature",
+          cr: "1",
+          description: "Your search disturbed something dangerous!"
+        };
+        setCombatEncounter(encounter);
+        addLogEntry({
+          type: 'encounter',
+          roll,
+          modifier,
+          total,
+          message: `Nat 1! ${skill} check failed - encountered hostile creature!`,
+        });
+        setSearchResult({ roll, modifier, total, encounter, message: "Critical Fail! You disturbed something dangerous!" });
+        setIsSearching(false);
+        setShowSearchDialog(true);
+        return;
+      }
+      
+      let foundMat: CraftingMaterialData | null = null;
+      
+      if (total >= 20) {
+        const epicMats = regionMaterials.filter(m => m.rarity === 'epic');
+        const rareMats = regionMaterials.filter(m => m.rarity === 'rare');
+        foundMat = epicMats.length > 0 ? epicMats[Math.floor(Math.random() * epicMats.length)] : 
+                   rareMats.length > 0 ? rareMats[Math.floor(Math.random() * rareMats.length)] : null;
+      } else if (total >= 16) {
+        const rareMats = regionMaterials.filter(m => m.rarity === 'rare');
+        const uncommonMats = regionMaterials.filter(m => m.rarity === 'uncommon');
+        foundMat = rareMats.length > 0 ? rareMats[Math.floor(Math.random() * rareMats.length)] :
+                   uncommonMats.length > 0 ? uncommonMats[Math.floor(Math.random() * uncommonMats.length)] : null;
+      } else if (total >= 12) {
+        const uncommonMats = regionMaterials.filter(m => m.rarity === 'uncommon');
+        const commonMats = regionMaterials.filter(m => m.rarity === 'common');
+        foundMat = uncommonMats.length > 0 ? uncommonMats[Math.floor(Math.random() * uncommonMats.length)] :
+                   commonMats.length > 0 ? commonMats[Math.floor(Math.random() * commonMats.length)] : null;
+      } else if (total >= 8) {
+        const commonMats = regionMaterials.filter(m => m.rarity === 'common');
+        foundMat = commonMats.length > 0 ? commonMats[Math.floor(Math.random() * commonMats.length)] : null;
+      }
+      
+      if (roll === 20 && !foundMat) {
+        const allMats = [...regionMaterials].sort((a, b) => {
+          const rarityOrder = { epic: 0, rare: 1, uncommon: 2, common: 3 };
+          return (rarityOrder[a.rarity as keyof typeof rarityOrder] || 3) - (rarityOrder[b.rarity as keyof typeof rarityOrder] || 3);
+        });
+        foundMat = allMats[0] || null;
+      }
+      
+      let message = '';
+      if (foundMat) {
+        message = roll === 20 ? `Natural 20! You found ${foundMat.name}!` : `Success! You found ${foundMat.name}!`;
+        addLogEntry({
+          type: 'find',
+          roll,
+          modifier,
+          total,
+          message: `${skill} (${roll}+${modifier}=${total}): Found ${foundMat.name}!`,
+          rarity: foundMat.rarity
+        });
+        setFoundMaterial(foundMat);
+      } else {
+        message = `You searched but found nothing useful.`;
+        addLogEntry({
+          type: 'search',
+          roll,
+          modifier,
+          total,
+          success: false,
+          message: `${skill} (${roll}+${modifier}=${total}): Nothing found.`
+        });
+      }
+      
+      setSearchResult({ roll, modifier, total, foundMaterial: foundMat || undefined, message });
+      setIsSearching(false);
+      setShowSearchDialog(true);
+    }, 800);
+  };
+
+  const handleGatherQuantityRoll = async () => {
+    if (!foundMaterial) return;
+    
+    const roll = Math.floor(Math.random() * 20) + 1;
+    const dc = getRarityDC(foundMaterial.rarity);
+    
+    let quantity = 0;
+    let message = '';
+    
+    if (roll === 20) {
+      quantity = 4;
+      message = "Natural 20! Double the harvest!";
+    } else if (roll === 1) {
+      quantity = 1;
+      message = "Natural 1! You only managed to salvage 1.";
+    } else if (roll >= dc) {
+      const margin = roll - dc;
+      quantity = Math.min(3, 2 + Math.floor(margin / 5));
+      message = `Success! Gathered ${quantity} materials.`;
+    } else {
+      quantity = 1;
+      message = "Failed the DC but still got 1.";
+    }
+    
+    setGatherQuantityRoll({ roll, dc, quantity, message });
+    
+    addLogEntry({
+      type: 'gather',
+      roll,
+      dc,
+      success: roll >= dc,
+      message: `Gather roll (${roll} vs DC ${dc}): ${quantity}x ${foundMaterial.name}`,
+      rarity: foundMaterial.rarity
+    });
+    
+    try {
+      await fetch(`/api/trade/characters/${characterId}/add-material`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ 
+          materialId: foundMaterial.slug, 
+          quantity: quantity 
+        })
+      });
+      await queryClient.invalidateQueries({ queryKey: [`/api/trade/characters/${characterId}/materials`] });
+      
+      toast({
+        title: `+${quantity} ${foundMaterial.name}`,
+        description: `Added to your inventory!`
+      });
+    } catch (e) {
+      console.error("Failed to add material:", e);
+    }
+  };
+
+  const closeSearchDialog = () => {
+    setShowSearchDialog(false);
+    setSearchResult(null);
+    setFoundMaterial(null);
+    setGatherQuantityRoll(null);
+  };
+
   const spawnMaterialNode = (q: number, r: number): MaterialNode | null => {
     if (regionMaterials.length === 0) return null;
     if (Math.random() > 0.25) return null;
@@ -342,38 +643,24 @@ export default function TradeExplore() {
     },
     onSuccess: (data) => {
       if (data.success) {
-        setPlayerPosition({ q: data.currentHex.q, r: data.currentHex.r });
+        const newPos = { q: data.currentHex.q, r: data.currentHex.r };
+        setPlayerPosition(newPos);
         
         const newRevealed = new Set(revealedHexes);
-        newRevealed.add(`${data.currentHex.q},${data.currentHex.r}`);
-        
-        for (let dq = -1; dq <= 1; dq++) {
-          for (let dr = -1; dr <= 1; dr++) {
-            if (Math.abs(dq + dr) <= 1) {
-              const nq = data.currentHex.q + dq;
-              const nr = data.currentHex.r + dr;
-              if (nq >= 1 && nq <= EXPLORE_GRID_SIZE && nr >= 1 && nr <= EXPLORE_GRID_SIZE) {
-                newRevealed.add(`${nq},${nr}`);
-              }
-            }
-          }
-        }
+        const visibleFromNew = calculateVisibleHexes(newPos);
+        visibleFromNew.forEach(hex => newRevealed.add(hex));
         setRevealedHexes(newRevealed);
+        
+        addLogEntry({
+          type: 'move',
+          message: `Moved to hex (${newPos.q}, ${newPos.r})`
+        });
         
         if (data.newlyExplored) {
           toast({
             title: "New Area Discovered!",
             description: `You explored deeper into ${region?.name || 'the region'}.`
           });
-          
-          const newNode = spawnMaterialNode(data.currentHex.q, data.currentHex.r);
-          if (newNode) {
-            setMaterialNodes(prev => [...prev, newNode]);
-            toast({
-              title: "Resource Found!",
-              description: `You discovered ${newNode.material_name}!`
-            });
-          }
         }
         
         if (data.encounter) {
@@ -448,6 +735,7 @@ export default function TradeExplore() {
     
     const dist = hexDistance(playerPosition, { q, r });
     const isObstacle = obstacleHexes.has(`${q},${r}`);
+    const revealed = isRevealed(q, r);
     
     if (dist === 0) {
       const node = getNodeAt(q, r);
@@ -455,6 +743,15 @@ export default function TradeExplore() {
         setGatheringNode(node);
         setGatherResult(null);
       }
+      return;
+    }
+    
+    if (!revealed) {
+      toast({
+        title: "Unknown Territory",
+        description: "You can't see that area yet. Explore closer first.",
+        variant: "destructive"
+      });
       return;
     }
     
@@ -473,15 +770,9 @@ export default function TradeExplore() {
       return;
     }
     
-    if (dist === 1 && q >= 1 && q <= EXPLORE_GRID_SIZE && r >= 1 && r <= EXPLORE_GRID_SIZE) {
+    if (q >= 1 && q <= EXPLORE_GRID_SIZE && r >= 1 && r <= EXPLORE_GRID_SIZE) {
       setIsMoving(true);
       moveMutation.mutate({ targetQ: q, targetR: r });
-    } else if (dist > 1) {
-      toast({
-        title: "Too Far",
-        description: "You can only move to adjacent hexes. Click a neighboring tile.",
-        variant: "destructive"
-      });
     }
   };
 
@@ -972,8 +1263,8 @@ export default function TradeExplore() {
                 </div>
                 
                 <div className="mt-4 flex items-center justify-between text-sm text-amber-200/70">
-                  <p>Click adjacent hexes (highlighted in green) to move. Right-click drag to pan the map.</p>
-                  <p>Zoom: {Math.round(zoom * 100)}%</p>
+                  <p>Click any revealed hex to move. Right-click drag to pan the map.</p>
+                  <p>Vision: {getVisionRange()} hexes | Zoom: {Math.round(zoom * 100)}%</p>
                 </div>
               </CardContent>
             </Card>
@@ -1063,6 +1354,33 @@ export default function TradeExplore() {
               </CardContent>
             </Card>
 
+            <Card className="bg-blue-900/40 border-blue-500/40">
+              <CardHeader className="pb-2">
+                <CardTitle className="font-medieval text-blue-100 text-lg flex items-center gap-2">
+                  <Search className="w-5 h-5" />
+                  Search Area
+                </CardTitle>
+                <CardDescription className="text-blue-200/70 text-xs">
+                  Uses {getSearchModifier().skill} (+{getSearchModifier().modifier})
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <Button 
+                  onClick={handleSearch}
+                  disabled={isSearching}
+                  className="w-full bg-blue-600 hover:bg-blue-500"
+                  data-testid="button-search"
+                >
+                  {isSearching ? (
+                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                  ) : (
+                    <Eye className="w-4 h-4 mr-2" />
+                  )}
+                  {isSearching ? 'Searching...' : 'Search This Tile'}
+                </Button>
+              </CardContent>
+            </Card>
+
             <Card className="bg-stone-800/90 border-amber-600/40">
               <CardHeader className="pb-2">
                 <CardTitle className="font-medieval text-amber-100 text-lg">Legend</CardTitle>
@@ -1081,12 +1399,63 @@ export default function TradeExplore() {
                   <span className="text-amber-200">Resource Node</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <div className="w-4 h-4 rounded bg-green-500/30 border border-green-500/60" />
-                  <span className="text-amber-200">Movement Range</span>
-                </div>
-                <div className="flex items-center gap-2">
                   <div className="w-4 h-4 rounded" style={{ backgroundColor: biomeTexture.fog }} />
                   <span className="text-amber-200">Unexplored (Fog)</span>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card className="bg-stone-800/90 border-amber-600/40">
+              <CardHeader className="pb-2">
+                <CardTitle className="font-medieval text-amber-100 text-lg flex items-center gap-2">
+                  <ScrollText className="w-5 h-5" />
+                  Activity Log
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div 
+                  ref={activityLogRef}
+                  className="h-40 overflow-y-auto space-y-1 text-xs"
+                >
+                  {activityLog.length === 0 ? (
+                    <p className="text-amber-200/50 italic">No activity yet. Try searching!</p>
+                  ) : (
+                    activityLog.map((entry) => (
+                      <div 
+                        key={entry.id} 
+                        className={`p-1.5 rounded ${
+                          entry.type === 'encounter' ? 'bg-red-900/30 border-l-2 border-red-500' :
+                          entry.type === 'find' ? 'bg-emerald-900/30 border-l-2 border-emerald-500' :
+                          entry.type === 'gather' ? 'bg-blue-900/30 border-l-2 border-blue-500' :
+                          entry.type === 'move' ? 'bg-stone-700/30' :
+                          'bg-stone-800/50'
+                        }`}
+                      >
+                        <div className="flex items-start gap-2">
+                          {entry.roll !== undefined && (
+                            <Badge 
+                              variant="outline" 
+                              className={`text-xs px-1 ${
+                                entry.roll === 20 ? 'border-yellow-500 text-yellow-400' :
+                                entry.roll === 1 ? 'border-red-500 text-red-400' :
+                                'border-amber-600/50'
+                              }`}
+                            >
+                              {entry.roll}
+                            </Badge>
+                          )}
+                          <span className={`flex-1 ${
+                            entry.type === 'encounter' ? 'text-red-300' :
+                            entry.type === 'find' ? 'text-emerald-300' :
+                            entry.type === 'gather' ? 'text-blue-300' :
+                            'text-amber-200/70'
+                          }`}>
+                            {entry.message}
+                          </span>
+                        </div>
+                      </div>
+                    ))
+                  )}
                 </div>
               </CardContent>
             </Card>
@@ -1231,6 +1600,150 @@ export default function TradeExplore() {
               className="border-amber-600/50 text-amber-200"
             >
               Flee
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={showSearchDialog} onOpenChange={(open) => !open && closeSearchDialog()}>
+        <DialogContent className="bg-stone-800 border-blue-600/50 max-w-md">
+          <DialogHeader>
+            <DialogTitle className="font-medieval text-blue-100 flex items-center gap-2">
+              <Search className="w-5 h-5 text-blue-400" />
+              Search Results
+            </DialogTitle>
+            <DialogDescription className="text-amber-200/70">
+              {foundMaterial ? 'You found something!' : 'Searching the area...'}
+            </DialogDescription>
+          </DialogHeader>
+          
+          {searchResult && (
+            <div className="space-y-4">
+              <div className={`rounded-lg p-4 border ${
+                searchResult.roll === 20 ? 'bg-yellow-900/40 border-yellow-500/50' :
+                searchResult.roll === 1 ? 'bg-red-900/40 border-red-500/50' :
+                searchResult.foundMaterial ? 'bg-emerald-900/40 border-emerald-500/50' :
+                'bg-stone-900/50 border-stone-600/50'
+              }`}>
+                <div className="flex items-center justify-center gap-4 mb-3">
+                  <div className="text-center">
+                    <div className={`text-4xl font-bold ${
+                      searchResult.roll === 20 ? 'text-yellow-400' :
+                      searchResult.roll === 1 ? 'text-red-400' :
+                      'text-blue-300'
+                    }`}>
+                      {searchResult.roll}
+                    </div>
+                    <div className="text-xs text-amber-200/70">D20 Roll</div>
+                  </div>
+                  <div className="text-2xl text-amber-200/50">+</div>
+                  <div className="text-center">
+                    <div className="text-2xl font-bold text-amber-200">{searchResult.modifier}</div>
+                    <div className="text-xs text-amber-200/70">{getSearchModifier().skill}</div>
+                  </div>
+                  <div className="text-2xl text-amber-200/50">=</div>
+                  <div className="text-center">
+                    <div className="text-3xl font-bold text-amber-100">{searchResult.total}</div>
+                    <div className="text-xs text-amber-200/70">Total</div>
+                  </div>
+                </div>
+                
+                <p className={`text-center font-medium ${
+                  searchResult.roll === 20 ? 'text-yellow-300' :
+                  searchResult.roll === 1 ? 'text-red-300' :
+                  searchResult.foundMaterial ? 'text-emerald-300' :
+                  'text-stone-400'
+                }`}>
+                  {searchResult.message}
+                </p>
+              </div>
+
+              {foundMaterial && !gatherQuantityRoll && (
+                <div className="bg-emerald-900/30 rounded-lg p-4 border border-emerald-500/40">
+                  <div className="flex items-center justify-between mb-3">
+                    <div className="flex items-center gap-2">
+                      <span className="text-lg">💎</span>
+                      <span className="text-emerald-100 font-medium">{foundMaterial.name}</span>
+                    </div>
+                    <Badge 
+                      variant="outline"
+                      style={{ borderColor: RARITY_COLORS[foundMaterial.rarity], color: RARITY_COLORS[foundMaterial.rarity] }}
+                    >
+                      {foundMaterial.rarity}
+                    </Badge>
+                  </div>
+                  <p className="text-emerald-200/70 text-sm mb-3">
+                    Roll to determine how much you gather. DC {getRarityDC(foundMaterial.rarity)} based on rarity.
+                  </p>
+                  <Button 
+                    onClick={handleGatherQuantityRoll}
+                    className="w-full bg-emerald-600 hover:bg-emerald-500"
+                    data-testid="button-gather-roll"
+                  >
+                    <Dices className="w-4 h-4 mr-2" />
+                    Roll to Gather (DC {getRarityDC(foundMaterial.rarity)})
+                  </Button>
+                </div>
+              )}
+
+              {gatherQuantityRoll && foundMaterial && (
+                <div className={`rounded-lg p-4 border ${
+                  gatherQuantityRoll.roll === 20 ? 'bg-yellow-900/40 border-yellow-500/50' :
+                  gatherQuantityRoll.roll === 1 ? 'bg-red-900/40 border-red-500/50' :
+                  gatherQuantityRoll.roll >= gatherQuantityRoll.dc ? 'bg-emerald-900/40 border-emerald-500/50' :
+                  'bg-stone-900/50 border-stone-600/50'
+                }`}>
+                  <div className="flex items-center justify-center gap-4 mb-3">
+                    <div className="text-center">
+                      <div className={`text-4xl font-bold ${
+                        gatherQuantityRoll.roll === 20 ? 'text-yellow-400' :
+                        gatherQuantityRoll.roll === 1 ? 'text-red-400' :
+                        gatherQuantityRoll.roll >= gatherQuantityRoll.dc ? 'text-emerald-400' :
+                        'text-stone-400'
+                      }`}>
+                        {gatherQuantityRoll.roll}
+                      </div>
+                      <div className="text-xs text-amber-200/70">D20 Roll</div>
+                    </div>
+                    <div className="text-2xl text-amber-200/50">vs</div>
+                    <div className="text-center">
+                      <div className="text-2xl font-bold text-amber-200">DC {gatherQuantityRoll.dc}</div>
+                      <div className="text-xs text-amber-200/70">{foundMaterial.rarity}</div>
+                    </div>
+                  </div>
+                  
+                  <p className={`text-center font-medium mb-2 ${
+                    gatherQuantityRoll.roll === 20 ? 'text-yellow-300' :
+                    gatherQuantityRoll.roll === 1 ? 'text-red-300' :
+                    gatherQuantityRoll.roll >= gatherQuantityRoll.dc ? 'text-emerald-300' :
+                    'text-stone-400'
+                  }`}>
+                    {gatherQuantityRoll.message}
+                  </p>
+                  
+                  <div className="text-center">
+                    <Badge 
+                      className={`text-lg px-3 py-1 ${
+                        gatherQuantityRoll.roll === 20 ? 'bg-yellow-600' :
+                        gatherQuantityRoll.roll >= gatherQuantityRoll.dc ? 'bg-emerald-600' :
+                        'bg-stone-600'
+                      }`}
+                    >
+                      +{gatherQuantityRoll.quantity} {foundMaterial.name}
+                    </Badge>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+          
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={closeSearchDialog}
+              className="border-amber-600/50 text-amber-200"
+            >
+              {gatherQuantityRoll ? 'Done' : foundMaterial ? 'Skip Gathering' : 'Close'}
             </Button>
           </DialogFooter>
         </DialogContent>
