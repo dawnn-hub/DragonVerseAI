@@ -2626,19 +2626,25 @@ export async function registerRoutes(
         spells: updatedSpells
       });
       
-      await storage.createSoloLog({
-        sessionId: 'character-' + characterId,
-        type: 'level_up',
-        actor: character.name,
-        payload: {
-          oldLevel: currentLevel,
-          newLevel,
-          hpGain: hpRoll,
-          newFeatures: newFeatures.map(f => f.name),
-          asiChoices: hasASI ? asiChoices : null
-        },
-        result: `Leveled up to ${newLevel}`
-      });
+      // Try to log level up, but don't fail if logging fails (e.g., no solo session exists)
+      try {
+        await storage.createSoloLog({
+          sessionId: 'character-' + characterId,
+          type: 'level_up',
+          actor: character.name,
+          payload: {
+            oldLevel: currentLevel,
+            newLevel,
+            hpGain: hpRoll,
+            newFeatures: newFeatures.map(f => f.name),
+            asiChoices: hasASI ? asiChoices : null
+          },
+          result: `Leveled up to ${newLevel}`
+        });
+      } catch (logError) {
+        // Logging is optional - character leveled up successfully even if log fails
+        console.log("Level up log skipped (no solo session):", (logError as any)?.code);
+      }
       
       res.json({
         success: true,
