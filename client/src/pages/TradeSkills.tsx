@@ -55,15 +55,6 @@ import { CRAFTING_PROFESSIONS, getProfessionBySlug, getRecipesForProfession, CRA
 import { CRAFTING_MATERIALS, getMaterialsForRegion, getMaterialBySlug, type CraftingMaterialData } from "@shared/craftingMaterials";
 import grinkPortrait from "@assets/generated_images/gnarly_goblin_vendor_portrait.png";
 import bunnyHillsBackground from "@assets/generated_images/bunny_hills_with_blacksmith.png";
-import berryBurrowsTile from "@assets/generated_images/berry_burrows_camp_tile.png";
-import berryMeadowsTile from "@assets/generated_images/berry_meadows_region_tile.png";
-import bunnyWarrensTile from "@assets/generated_images/bunny_warrens_region_tile.png";
-import timberThicketsTile from "@assets/generated_images/timber_thickets_region_tile.png";
-import crystalCavesTile from "@assets/generated_images/crystal_caves_region_tile.png";
-import potteryPitsTile from "@assets/generated_images/pottery_pits_region_tile.png";
-import forgeFoothillsTile from "@assets/generated_images/forge_foothills_region_tile.png";
-import weaversWealdTile from "@assets/generated_images/weaver's_weald_region_tile.png";
-import tinkersTarnsTile from "@assets/generated_images/tinker's_tarns_region_tile.png";
 import { GRINK_THE_HAGGLER, VENDOR_ITEM_POOL } from "@shared/tradeVendors";
 import { QUEST_TEMPLATES, type QuestTemplateData, type QuestReward } from "@shared/tradeQuests";
 import { REGION_ENCOUNTERS, rollEncounter, getBossLair, getAmbientDescription, type EncounterEntry, type BossLair } from "@shared/tradeEncounters";
@@ -85,17 +76,6 @@ const REGION_ICONS: Record<string, LucideIcon> = {
   "tinkers-tarns": Droplets
 };
 
-const REGION_TILES: Record<string, string> = {
-  "berry-burrows": berryBurrowsTile,
-  "berry-meadows": berryMeadowsTile,
-  "bunny-warrens": bunnyWarrensTile,
-  "timber-thickets": timberThicketsTile,
-  "crystal-caves": crystalCavesTile,
-  "pottery-pits": potteryPitsTile,
-  "forge-foothills": forgeFoothillsTile,
-  "weavers-weald": weaversWealdTile,
-  "tinkers-tarns": tinkersTarnsTile
-};
 
 const REGION_COLORS_NEW: Record<string, string> = {
   "berry-burrows": "#8B4513",
@@ -900,10 +880,24 @@ export default function TradeSkills() {
   function getRegionColor(regionSlug: string): string {
     return REGION_COLORS_NEW[regionSlug] || "#CCCCCC";
   }
+
+  // Check if character has special items that affect the map
+  const hasSpecialItem = (itemName: string): boolean => {
+    if (!character?.inventory) return false;
+    const inv = character.inventory as Array<{ name?: string }>;
+    if (!Array.isArray(inv)) return false;
+    return inv.some((item) => 
+      item.name?.toLowerCase().includes(itemName.toLowerCase())
+    );
+  };
+
+  // Berry Compass reveals all hexes with zones/colors visible (but not explored for gathering)
+  const hasBerryCompass = hasSpecialItem('berry compass');
   
-  function getRegionTile(regionSlug: string): string | undefined {
-    return REGION_TILES[regionSlug];
-  }
+  // Other special items could be checked here
+  const hasGatheringGloves = hasSpecialItem('gathering gloves'); // +1 to gather rolls
+  const hasProspectorsPick = hasSpecialItem("prospector's pick"); // reveals ore nodes
+  const hasHerbalistSatchel = hasSpecialItem("herbalist's satchel"); // +1 herb yield
 
   const generateMapHexes = useMemo(() => {
     const hexes: HexTile[] = [];
@@ -1054,43 +1048,32 @@ export default function TradeSkills() {
                     <div className="relative w-full aspect-square max-w-[500px] mx-auto bg-amber-50 rounded-lg border border-amber-200 overflow-hidden">
                       <svg viewBox="0 0 440 440" className="w-full h-full">
                         <defs>
-                          <pattern id="pattern-berry-burrows" patternUnits="objectBoundingBox" width="1" height="1">
-                            <image href={berryBurrowsTile} width="80" height="80" preserveAspectRatio="xMidYMid slice" />
-                          </pattern>
-                          <pattern id="pattern-berry-meadows" patternUnits="objectBoundingBox" width="1" height="1">
-                            <image href={berryMeadowsTile} width="80" height="80" preserveAspectRatio="xMidYMid slice" />
-                          </pattern>
-                          <pattern id="pattern-bunny-warrens" patternUnits="objectBoundingBox" width="1" height="1">
-                            <image href={bunnyWarrensTile} width="80" height="80" preserveAspectRatio="xMidYMid slice" />
-                          </pattern>
-                          <pattern id="pattern-timber-thickets" patternUnits="objectBoundingBox" width="1" height="1">
-                            <image href={timberThicketsTile} width="80" height="80" preserveAspectRatio="xMidYMid slice" />
-                          </pattern>
-                          <pattern id="pattern-crystal-caves" patternUnits="objectBoundingBox" width="1" height="1">
-                            <image href={crystalCavesTile} width="80" height="80" preserveAspectRatio="xMidYMid slice" />
-                          </pattern>
-                          <pattern id="pattern-pottery-pits" patternUnits="objectBoundingBox" width="1" height="1">
-                            <image href={potteryPitsTile} width="80" height="80" preserveAspectRatio="xMidYMid slice" />
-                          </pattern>
-                          <pattern id="pattern-forge-foothills" patternUnits="objectBoundingBox" width="1" height="1">
-                            <image href={forgeFoothillsTile} width="80" height="80" preserveAspectRatio="xMidYMid slice" />
-                          </pattern>
-                          <pattern id="pattern-weavers-weald" patternUnits="objectBoundingBox" width="1" height="1">
-                            <image href={weaversWealdTile} width="80" height="80" preserveAspectRatio="xMidYMid slice" />
-                          </pattern>
-                          <pattern id="pattern-tinkers-tarns" patternUnits="objectBoundingBox" width="1" height="1">
-                            <image href={tinkersTarnsTile} width="80" height="80" preserveAspectRatio="xMidYMid slice" />
-                          </pattern>
+                          {Object.entries(REGION_COLORS_NEW).map(([slug, baseColor]) => (
+                            <linearGradient key={`gradient-${slug}`} id={`gradient-${slug}`} x1="0%" y1="0%" x2="100%" y2="100%">
+                              <stop offset="0%" stopColor={baseColor} stopOpacity="1" />
+                              <stop offset="50%" stopColor={baseColor} stopOpacity="0.85" />
+                              <stop offset="100%" stopColor={baseColor} stopOpacity="0.95" />
+                            </linearGradient>
+                          ))}
                           <filter id="fog-filter">
                             <feGaussianBlur stdDeviation="2" />
                             <feColorMatrix type="matrix" values="0.3 0 0 0 0.2  0 0.3 0 0 0.2  0 0 0.3 0 0.2  0 0 0 0.7 0" />
+                          </filter>
+                          <filter id="texture-filter">
+                            <feTurbulence type="fractalNoise" baseFrequency="0.04" numOctaves="3" result="noise" />
+                            <feDisplacementMap in="SourceGraphic" in2="noise" scale="3" xChannelSelector="R" yChannelSelector="G" />
                           </filter>
                         </defs>
                         {generateMapHexes.map((hex) => {
                           const pos = hexToPixel(hex.q, hex.r);
                           const isSelected = selectedHex?.q === hex.q && selectedHex?.r === hex.r;
-                          const patternId = `pattern-${hex.regionSlug}`;
                           const isBossLair = getBossLair(hex.regionSlug)?.hexCoord === `${Math.abs(hex.r + 6)}${String.fromCharCode(65 + hex.q + 5)}`;
+                          const regionColor = REGION_COLORS_NEW[hex.regionSlug] || "#CCCCCC";
+                          
+                          // Berry Compass reveals zone colors but doesn't count as explored for gathering
+                          const showZoneColor = hex.revealed || hasBerryCompass;
+                          const canGather = hex.revealed; // Only explored hexes allow gathering
+                          
                           return (
                             <g
                               key={`${hex.q},${hex.r}`}
@@ -1105,12 +1088,24 @@ export default function TradeSkills() {
                             >
                               <path
                                 d={getHexPath(pos.x, pos.y, HEX_SIZE - 2)}
-                                fill={hex.revealed ? `url(#${patternId})` : "#444444"}
+                                fill={showZoneColor ? `url(#gradient-${hex.regionSlug})` : "#555555"}
                                 stroke={isSelected ? "#FFD700" : isBossLair && hex.revealed ? "#FF4500" : "#8B4513"}
                                 strokeWidth={isSelected ? 3 : isBossLair && hex.revealed ? 2 : 1}
-                                opacity={hex.revealed ? 1 : 0.4}
-                                filter={hex.revealed ? undefined : "url(#fog-filter)"}
+                                opacity={hex.revealed ? 1 : (hasBerryCompass ? 0.65 : 0.5)}
+                                filter={hex.revealed ? undefined : (hasBerryCompass ? undefined : "url(#fog-filter)")}
                               />
+                              {/* Show compass icon on unexplored hexes when Berry Compass is active */}
+                              {hasBerryCompass && !hex.revealed && (
+                                <text
+                                  x={pos.x}
+                                  y={pos.y + 4}
+                                  textAnchor="middle"
+                                  fontSize="10"
+                                  opacity={0.6}
+                                >
+                                  🧭
+                                </text>
+                              )}
                               {hex.hasNode && (
                                 <circle
                                   cx={pos.x}
