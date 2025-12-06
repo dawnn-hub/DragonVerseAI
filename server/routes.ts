@@ -347,6 +347,78 @@ function generateHexMap(width: number, height: number, theme: string): HexCell[]
   return cells;
 }
 
+// Zone exit interface for transitions between areas
+interface ZoneExit {
+  q: number;
+  r: number;
+  targetZone: string;
+  targetEnvironment: string;
+  description: string;
+}
+
+// Available zone themes for transitions
+const ZONE_THEMES = [
+  { name: 'Forest Path', environment: 'forest', description: 'A winding trail leads into a dense forest' },
+  { name: 'Beach Cove', environment: 'coast', description: 'The sound of crashing waves beckons from a sandy shore' },
+  { name: 'Mountain Pass', environment: 'mountain', description: 'A rugged path climbs into the misty peaks' },
+  { name: 'Swamp Trail', environment: 'swamp', description: 'A murky path winds through fog-shrouded wetlands' },
+  { name: 'Desert Expanse', environment: 'desert', description: 'Endless dunes shimmer in the heat' },
+  { name: 'Ancient Ruins', environment: 'ruins', description: 'Crumbling stone structures hint at a forgotten civilization' },
+  { name: 'Dark Cave', environment: 'cave', description: 'A yawning cavern opens into darkness' },
+  { name: 'Haunted Crypt', environment: 'crypt', description: 'Stone steps descend into the musty depths' },
+  { name: 'Castle Gate', environment: 'castle', description: 'Weathered towers rise above the trees' },
+  { name: 'Village Road', environment: 'village', description: 'A well-worn path leads toward scattered buildings' },
+  { name: 'Temple Grounds', environment: 'temple', description: 'Sacred architecture emerges from the wilderness' },
+  { name: 'City Streets', environment: 'city', description: 'The bustle of urban life awaits ahead' },
+];
+
+// Generate zone exits at map edges for transitioning to new areas
+function generateZoneExits(width: number, height: number, currentTheme: string): ZoneExit[] {
+  const exits: ZoneExit[] = [];
+  
+  // Filter out the current theme to prevent transitioning to same zone type
+  const availableThemes = ZONE_THEMES.filter(t => t.environment !== currentTheme);
+  
+  // Place 3-4 exits at various map edges
+  const exitPositions = [
+    // North edge (top)
+    { q: Math.floor(width / 2), r: 0, edge: 'north' },
+    // East edge (right)  
+    { q: width - 1, r: Math.floor(height / 2), edge: 'east' },
+    // South edge (bottom)
+    { q: Math.floor(width / 2), r: height - 1, edge: 'south' },
+    // West edge (left) - skip as it's near spawn
+  ];
+  
+  // Shuffle and pick 2-3 exits
+  const shuffled = exitPositions.sort(() => Math.random() - 0.5);
+  const numExits = 2 + Math.floor(Math.random() * 2); // 2-3 exits
+  
+  for (let i = 0; i < Math.min(numExits, shuffled.length); i++) {
+    const pos = shuffled[i];
+    const theme = availableThemes[Math.floor(Math.random() * availableThemes.length)];
+    
+    // Offset position slightly from edge to ensure walkability
+    let adjustedQ = pos.q;
+    let adjustedR = pos.r;
+    
+    if (pos.edge === 'north') adjustedR = 1;
+    if (pos.edge === 'south') adjustedR = height - 2;
+    if (pos.edge === 'east') adjustedQ = width - 2;
+    if (pos.edge === 'west') adjustedQ = 1;
+    
+    exits.push({
+      q: adjustedQ,
+      r: adjustedR,
+      targetZone: theme.name,
+      targetEnvironment: theme.environment,
+      description: theme.description
+    });
+  }
+  
+  return exits;
+}
+
 // PHB Monster Templates with full stats for combat
 const MONSTER_TEMPLATES: Record<string, Omit<MonsterInstance, 'id' | 'position' | 'movementRemaining' | 'actionUsed' | 'bonusActionUsed' | 'reactionUsed'>> = {
   goblin: {
@@ -2138,7 +2210,8 @@ async function checkForEncounter(
   mapId: string, 
   hex: HexCell, 
   userId: string,
-  characterId?: string
+  characterId?: string,
+  mapExits?: ZoneExit[]
 ): Promise<any> {
   if (hex.contents === 'monster_spawn') {
     // Create an encounter with pending status (combat starts via dedicated endpoint)
@@ -2205,6 +2278,32 @@ async function checkForEncounter(
     });
     
     return { type: 'treasure', gold: goldFound, silver: silverFound, copper: copperFound };
+  }
+  
+  // Handle zone exit - player stepping on a transition point
+  if (hex.contents === 'zone_exit') {
+    // Find the zone exit data from the map exits array
+    const zoneExit = mapExits?.find(e => e.q === hex.q && e.r === hex.r);
+    if (zoneExit) {
+      await storage.createSoloLog({
+        sessionId,
+        type: 'discovery',
+        actor: 'player',
+        payload: { 
+          type: 'zone_exit', 
+          message: zoneExit.description,
+          targetZone: zoneExit.targetZone,
+          targetEnvironment: zoneExit.targetEnvironment
+        }
+      });
+      
+      return { 
+        type: 'zone_exit', 
+        targetZone: zoneExit.targetZone,
+        targetEnvironment: zoneExit.targetEnvironment,
+        description: zoneExit.description
+      };
+    }
   }
   
   return null;
@@ -3368,8 +3467,8 @@ Make it appropriate for the character's level and class. Be creative and atmosph
         }
       });
 
-      // Generate the starting map
-      const mapLayout = generateHexMap(15, 12, campaignData.mapTheme || 'dungeon');
+      // Generate the starting map (40x30 for larger exploration experience)
+      const mapLayout = generateHexMap(40, 30, campaignData.mapTheme || 'dungeon');
       
       // Calculate initial vision range based on character race, equipment, and map lighting
       const startingPosition = { q: 1, r: 1 };
@@ -3396,17 +3495,31 @@ Make it appropriate for the character's level and class. Be creative and atmosph
         campaignData.startingLocation || ''
       );
       
+      // Generate zone exits for transitioning to new areas
+      const zoneExits = generateZoneExits(40, 30, campaignData.mapTheme || 'dungeon');
+      
+      // Add zone exits to the map layout (mark hex as zone_exit)
+      zoneExits.forEach(exit => {
+        const exitHex = mapLayout.find(h => h.q === exit.q && h.r === exit.r);
+        if (exitHex) {
+          exitHex.contents = 'zone_exit';
+          exitHex.walkable = true;
+          exitHex.terrain = 'floor';
+          exitHex.blocksVision = false;
+        }
+      });
+      
       const map = await storage.createSoloMap({
         sessionId: session.id,
         name: campaignData.startingLocation || "Starting Area",
         description: campaignData.campaignDescription,
         environment: mapEnvironment,
-        width: 15,
-        height: 12,
+        width: 40,
+        height: 30,
         layout: mapLayout,
         fogState: initialFogState, // Reveal hexes based on character vision
         playerPosition: startingPosition,
-        exits: []
+        exits: zoneExits
       });
 
       // Update session with map ID
@@ -3600,8 +3713,9 @@ Make it appropriate for the character's level and class. Be creative and atmosph
       // Check for encounters or special tiles
       let encounterTriggered = null;
       if (targetHex.contents) {
-        // Handle special contents (chest, trap, monster spawn)
-        encounterTriggered = await checkForEncounter(session.id, map.id, targetHex, userId, session.characterId);
+        // Handle special contents (chest, trap, monster spawn, zone exit)
+        const mapExits = (map.exits as ZoneExit[]) || [];
+        encounterTriggered = await checkForEncounter(session.id, map.id, targetHex, userId, session.characterId, mapExits);
         
         // Clear the contents after pickup (treasure only)
         if (encounterTriggered && encounterTriggered.type === 'treasure') {
@@ -6052,8 +6166,23 @@ Keep responses concise but immersive. Stay in character as the DM.`;
                        environment === 'cave' ? 'cave' : 
                        environment === 'crypt' ? 'crypt' : 'dungeon';
       
-      const mapLayout = generateHexMap(15, 12, mapTheme);
+      // Generate larger map (40x30) for new location
+      const mapLayout = generateHexMap(40, 30, mapTheme);
       const startingPosition = { q: 1, r: 1 };
+      
+      // Generate zone exits for transitioning to other areas
+      const zoneExits = generateZoneExits(40, 30, mapTheme);
+      
+      // Add zone exits to the map layout
+      zoneExits.forEach(exit => {
+        const exitHex = mapLayout.find(h => h.q === exit.q && h.r === exit.r);
+        if (exitHex) {
+          exitHex.contents = 'zone_exit';
+          exitHex.walkable = true;
+          exitHex.terrain = 'floor';
+          (exitHex as any).zoneExit = exit;
+        }
+      });
       
       // Calculate vision for new map
       const charInventory = (character.inventory || []) as CharacterInventoryItem[];
@@ -6073,12 +6202,12 @@ Keep responses concise but immersive. Stay in character as the DM.`;
         name: locationName,
         description: `You have arrived at ${locationName}.`,
         environment: environment,
-        width: 15,
-        height: 12,
+        width: 40,
+        height: 30,
         layout: mapLayout,
         fogState: initialFogState,
         playerPosition: startingPosition,
-        exits: []
+        exits: zoneExits
       });
 
       // Update session with new map

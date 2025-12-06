@@ -933,6 +933,29 @@ function SoloHexGrid({
         ctx.textBaseline = 'middle';
         ctx.fillText('🏕️', x, y);
         ctx.restore();
+      } else if (cell.contents === 'zone_exit') {
+        // Draw zone exit portal
+        ctx.save();
+        ctx.shadowColor = '#00ffaa';
+        ctx.shadowBlur = 15;
+        
+        // Draw swirling portal effect
+        const time = Date.now() / 1000;
+        ctx.beginPath();
+        ctx.arc(x, y, HEX_SIZE * 0.5, 0, Math.PI * 2);
+        const portalGrad = ctx.createRadialGradient(x, y, 0, x, y, HEX_SIZE * 0.5);
+        portalGrad.addColorStop(0, 'rgba(0, 255, 170, 0.9)');
+        portalGrad.addColorStop(0.5, 'rgba(0, 200, 150, 0.6)');
+        portalGrad.addColorStop(1, 'rgba(0, 100, 80, 0.3)');
+        ctx.fillStyle = portalGrad;
+        ctx.fill();
+        
+        // Draw portal icon
+        ctx.font = '22px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('🌀', x, y);
+        ctx.restore();
       }
     });
 
@@ -6989,6 +7012,11 @@ export default function SoloPlay() {
   const [currentRoll, setCurrentRoll] = useState<DiceRoll | null>(null);
   const [showRestModal, setShowRestModal] = useState(false);
   const [showLevelUpModal, setShowLevelUpModal] = useState(false);
+  const [pendingZoneTransition, setPendingZoneTransition] = useState<{
+    targetZone: string;
+    targetEnvironment: string;
+    description: string;
+  } | null>(null);
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['solo-session', id],
@@ -7002,14 +7030,28 @@ export default function SoloPlay() {
     onSuccess: (result) => {
       queryClient.invalidateQueries({ queryKey: ['solo-session', id] });
       if (result.encounterTriggered) {
-        toast({
-          title: result.encounterTriggered.type === 'treasure' 
-            ? "Treasure Found!" 
-            : "Encounter!",
-          description: result.encounterTriggered.type === 'treasure'
-            ? `You found ${result.encounterTriggered.gold} gold!`
-            : "Combat begins!",
-        });
+        if (result.encounterTriggered.type === 'zone_exit') {
+          // Show zone transition confirmation
+          setPendingZoneTransition({
+            targetZone: result.encounterTriggered.targetZone,
+            targetEnvironment: result.encounterTriggered.targetEnvironment,
+            description: result.encounterTriggered.description
+          });
+          toast({
+            title: "Zone Exit Found!",
+            description: result.encounterTriggered.description,
+          });
+        } else if (result.encounterTriggered.type === 'treasure') {
+          toast({
+            title: "Treasure Found!",
+            description: `You found ${result.encounterTriggered.gold} gold!`,
+          });
+        } else {
+          toast({
+            title: "Encounter!",
+            description: "Combat begins!",
+          });
+        }
       }
       setSelectedHex(null);
     },
@@ -7378,6 +7420,69 @@ export default function SoloPlay() {
           setShowLevelUpModal(false);
         }}
       />
+
+      {/* Zone Transition Dialog */}
+      <Dialog open={!!pendingZoneTransition} onOpenChange={(open) => !open && setPendingZoneTransition(null)}>
+        <DialogContent className="sm:max-w-md bg-gradient-to-b from-amber-50 to-amber-100 border-2 border-amber-700">
+          <DialogHeader>
+            <DialogTitle className="font-display text-2xl text-amber-900 flex items-center gap-2">
+              🌀 Zone Exit Discovered
+            </DialogTitle>
+            <DialogDescription className="text-amber-700">
+              {pendingZoneTransition?.description}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="py-4">
+            <div className="p-4 bg-amber-200/50 rounded-lg border border-amber-400">
+              <div className="flex items-center gap-3">
+                <div className="w-12 h-12 bg-gradient-to-br from-emerald-400 to-teal-500 rounded-full flex items-center justify-center text-2xl">
+                  🌀
+                </div>
+                <div>
+                  <p className="font-bold text-amber-900">{pendingZoneTransition?.targetZone}</p>
+                  <p className="text-sm text-amber-700">Environment: {pendingZoneTransition?.targetEnvironment}</p>
+                </div>
+              </div>
+            </div>
+            <p className="mt-4 text-sm text-amber-700">
+              Traveling to a new zone will generate a fresh map with new encounters, treasures, and challenges.
+            </p>
+          </div>
+          <DialogFooter className="flex gap-2">
+            <Button
+              variant="outline"
+              onClick={() => setPendingZoneTransition(null)}
+              className="border-amber-600 text-amber-800"
+              data-testid="button-cancel-travel"
+            >
+              Stay Here
+            </Button>
+            <Button
+              onClick={() => {
+                if (pendingZoneTransition) {
+                  travelMutation.mutate({
+                    locationName: pendingZoneTransition.targetZone,
+                    environmentType: pendingZoneTransition.targetEnvironment
+                  });
+                  setPendingZoneTransition(null);
+                }
+              }}
+              className="bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700"
+              disabled={travelMutation.isPending}
+              data-testid="button-confirm-travel"
+            >
+              {travelMutation.isPending ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin mr-2" />
+                  Traveling...
+                </>
+              ) : (
+                <>Travel to {pendingZoneTransition?.targetZone}</>
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <DMChatPanel
         sessionId={id!}
