@@ -429,14 +429,31 @@ export default function TradeSkills() {
         credentials: 'include',
         body: JSON.stringify({ q, r, regionSlug: getRegionForHex(q, r) })
       });
-      return res.json();
+      const result = await res.json();
+      return { ...result, q, r };
     },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: [`/api/trade/characters/${characterId}/hexes`] });
+      
+      // Update the selected hex to show it's now revealed
+      if (selectedHex && selectedHex.q === data.q && selectedHex.r === data.r) {
+        setSelectedHex({
+          ...selectedHex,
+          revealed: true,
+          hasNode: data.hasNode || data.materialNode ? true : false,
+          nodeMaterial: data.materialNode?.slug || data.nodeMaterial
+        });
+      }
+      
       if (data.materialNode) {
         toast({
           title: "Node Discovered!",
           description: `Found ${data.materialNode.name} (${data.materialNode.rarity})`
+        });
+      } else {
+        toast({
+          title: "Hex Explored!",
+          description: `You've explored this area of ${getRegionForHex(data.q, data.r).replace(/-/g, ' ')}`
         });
       }
     }
