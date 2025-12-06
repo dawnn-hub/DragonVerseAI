@@ -888,6 +888,48 @@ export default function CharacterSheet() {
                      item.category === 'potion' ? 'consumable' :
                      item.magical ? 'magic' : 'gear';
     
+    const isStackable = item.category === 'potion' || 
+                        item.category === 'consumable' || 
+                        item.category === 'crafting' || 
+                        item.category === 'ammunition' ||
+                        itemType === 'consumable';
+    const stackLimit = isStackable ? 100 : 1;
+    
+    if (isStackable) {
+      const existingItem = editedInventory.find(i => 
+        (i.name === item.name || (i as any).sourceSlug === item.slug) && 
+        (i as any).isStackable
+      );
+      
+      if (existingItem) {
+        const currentQty = existingItem.quantity || 1;
+        const effectiveStackLimit = (existingItem as any).stackLimit || stackLimit;
+        
+        if (currentQty >= effectiveStackLimit) {
+          toast({
+            title: "Stack Full",
+            description: `Cannot add more ${item.name}. Maximum stack size is ${effectiveStackLimit}.`,
+            variant: "destructive",
+          });
+          return;
+        }
+        
+        setEditedInventory(prev => prev.map(i => {
+          if (i.id === existingItem.id) {
+            return { ...i, quantity: Math.min(currentQty + 1, effectiveStackLimit) };
+          }
+          return i;
+        }));
+        setHasUnsavedChanges(true);
+        
+        toast({
+          title: "Item Stacked",
+          description: `${item.name} added to existing stack (${Math.min(currentQty + 1, effectiveStackLimit)}/${effectiveStackLimit}).`,
+        });
+        return;
+      }
+    }
+    
     const newInventoryItem: InventoryItem = {
       id: `${item.slug || item.id}_${Date.now()}`,
       name: item.name,
@@ -910,6 +952,9 @@ export default function CharacterSheet() {
       validSlots: item.validSlots,
       magical: item.magical,
       sourceSlug: item.slug,
+      isStackable,
+      stackLimit: isStackable ? stackLimit : undefined,
+      isConsumable: item.category === 'potion' || item.category === 'consumable',
     } as any;
     
     setEditedInventory(prev => [...prev, newInventoryItem]);
