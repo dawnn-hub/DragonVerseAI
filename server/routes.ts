@@ -907,6 +907,172 @@ const MONSTER_TEMPLATES: Record<string, Omit<MonsterInstance, 'id' | 'position' 
       { name: 'Claw', attackBonus: 10, damage: '2d6+6', damageType: 'slashing', range: '5 ft' },
       { name: 'Fire Breath', attackBonus: 0, damage: '16d6', damageType: 'fire', range: '30 ft cone', description: 'DC 17 DEX save for half', recharge: '5-6' }
     ]
+  },
+  bandit_captain: {
+    monsterId: 'bandit_captain',
+    name: 'Bandit Captain',
+    currentHp: 65,
+    maxHp: 65,
+    ac: 15,
+    speed: 30,
+    conditions: [],
+    isHostile: true,
+    str: 15, dex: 16, con: 14, int: 14, wis: 11, cha: 14,
+    actions: [
+      { name: 'Scimitar', attackBonus: 5, damage: '1d6+3', damageType: 'slashing', range: '5 ft' },
+      { name: 'Dagger', attackBonus: 5, damage: '1d4+3', damageType: 'piercing', range: '20 ft' }
+    ]
+  },
+  salamander: {
+    monsterId: 'salamander',
+    name: 'Salamander',
+    currentHp: 90,
+    maxHp: 90,
+    ac: 15,
+    speed: 30,
+    conditions: [],
+    isHostile: true,
+    str: 18, dex: 14, con: 15, int: 11, wis: 10, cha: 12,
+    actions: [
+      { name: 'Spear', attackBonus: 7, damage: '2d6+4', damageType: 'piercing', range: '5 ft', description: 'Plus 1d6 fire damage' },
+      { name: 'Tail', attackBonus: 7, damage: '2d6+4', damageType: 'bludgeoning', range: '10 ft', description: 'Plus 2d6 fire damage and grapple' }
+    ]
+  },
+  cyclops: {
+    monsterId: 'cyclops',
+    name: 'Cyclops',
+    currentHp: 138,
+    maxHp: 138,
+    ac: 14,
+    speed: 30,
+    conditions: [],
+    isHostile: true,
+    str: 22, dex: 11, con: 20, int: 8, wis: 6, cha: 10,
+    actions: [
+      { name: 'Greatclub', attackBonus: 9, damage: '3d8+6', damageType: 'bludgeoning', range: '10 ft' },
+      { name: 'Rock', attackBonus: 9, damage: '4d10+6', damageType: 'bludgeoning', range: '120 ft' }
+    ]
+  },
+  shield_guardian: {
+    monsterId: 'shield_guardian',
+    name: 'Shield Guardian',
+    currentHp: 142,
+    maxHp: 142,
+    ac: 17,
+    speed: 30,
+    conditions: [],
+    isHostile: true,
+    str: 18, dex: 8, con: 18, int: 7, wis: 10, cha: 3,
+    actions: [
+      { name: 'Fist', attackBonus: 7, damage: '2d6+4', damageType: 'bludgeoning', range: '5 ft' }
+    ]
+  },
+  frost_giant: {
+    monsterId: 'frost_giant',
+    name: 'Frost Giant',
+    currentHp: 138,
+    maxHp: 138,
+    ac: 15,
+    speed: 40,
+    conditions: [],
+    isHostile: true,
+    str: 23, dex: 9, con: 21, int: 9, wis: 10, cha: 12,
+    actions: [
+      { name: 'Greataxe', attackBonus: 9, damage: '3d12+6', damageType: 'slashing', range: '10 ft' },
+      { name: 'Rock', attackBonus: 9, damage: '4d10+6', damageType: 'bludgeoning', range: '60 ft' }
+    ]
+  },
+  fire_giant: {
+    monsterId: 'fire_giant',
+    name: 'Fire Giant',
+    currentHp: 162,
+    maxHp: 162,
+    ac: 18,
+    speed: 30,
+    conditions: [],
+    isHostile: true,
+    str: 25, dex: 9, con: 23, int: 10, wis: 14, cha: 13,
+    actions: [
+      { name: 'Greatsword', attackBonus: 11, damage: '6d6+7', damageType: 'slashing', range: '10 ft' },
+      { name: 'Rock', attackBonus: 11, damage: '4d10+7', damageType: 'bludgeoning', range: '60 ft' }
+    ]
+  },
+  bone_devil: {
+    monsterId: 'bone_devil',
+    name: 'Bone Devil',
+    currentHp: 142,
+    maxHp: 142,
+    ac: 19,
+    speed: 40,
+    conditions: [],
+    isHostile: true,
+    str: 18, dex: 16, con: 18, int: 13, wis: 14, cha: 16,
+    actions: [
+      { name: 'Claw', attackBonus: 8, damage: '1d8+4', damageType: 'slashing', range: '10 ft' },
+      { name: 'Sting', attackBonus: 8, damage: '2d8+4', damageType: 'piercing', range: '10 ft', description: 'DC 14 CON save or 5d6 poison damage' }
+    ]
+  },
+  aboleth: {
+    monsterId: 'aboleth',
+    name: 'Aboleth',
+    currentHp: 135,
+    maxHp: 135,
+    ac: 17,
+    speed: 10,
+    conditions: [],
+    isHostile: true,
+    str: 21, dex: 9, con: 15, int: 18, wis: 15, cha: 18,
+    actions: [
+      { name: 'Tentacle', attackBonus: 9, damage: '2d6+5', damageType: 'bludgeoning', range: '10 ft', description: 'DC 14 CON save or diseased' },
+      { name: 'Tail', attackBonus: 9, damage: '3d6+5', damageType: 'bludgeoning', range: '10 ft' }
+    ]
+  },
+  beholder: {
+    monsterId: 'beholder',
+    name: 'Beholder',
+    currentHp: 180,
+    maxHp: 180,
+    ac: 18,
+    speed: 20,
+    conditions: [],
+    isHostile: true,
+    str: 10, dex: 14, con: 18, int: 17, wis: 15, cha: 17,
+    actions: [
+      { name: 'Bite', attackBonus: 5, damage: '4d6', damageType: 'piercing', range: '5 ft' },
+      { name: 'Eye Ray', attackBonus: 7, damage: '4d10', damageType: 'force', range: '120 ft', description: 'Random ray effect' }
+    ]
+  },
+  adult_red_dragon: {
+    monsterId: 'adult_red_dragon',
+    name: 'Adult Red Dragon',
+    currentHp: 256,
+    maxHp: 256,
+    ac: 19,
+    speed: 40,
+    conditions: [],
+    isHostile: true,
+    str: 27, dex: 10, con: 25, int: 16, wis: 13, cha: 21,
+    actions: [
+      { name: 'Bite', attackBonus: 14, damage: '2d10+8', damageType: 'piercing', range: '10 ft', description: 'Plus 2d6 fire damage' },
+      { name: 'Claw', attackBonus: 14, damage: '2d6+8', damageType: 'slashing', range: '5 ft' },
+      { name: 'Fire Breath', attackBonus: 0, damage: '18d6', damageType: 'fire', range: '60 ft cone', description: 'DC 21 DEX save for half', recharge: '5-6' }
+    ]
+  },
+  ancient_red_dragon: {
+    monsterId: 'ancient_red_dragon',
+    name: 'Ancient Red Dragon',
+    currentHp: 546,
+    maxHp: 546,
+    ac: 22,
+    speed: 40,
+    conditions: [],
+    isHostile: true,
+    str: 30, dex: 10, con: 29, int: 18, wis: 15, cha: 23,
+    actions: [
+      { name: 'Bite', attackBonus: 17, damage: '2d10+10', damageType: 'piercing', range: '15 ft', description: 'Plus 4d6 fire damage' },
+      { name: 'Claw', attackBonus: 17, damage: '2d6+10', damageType: 'slashing', range: '10 ft' },
+      { name: 'Fire Breath', attackBonus: 0, damage: '26d6', damageType: 'fire', range: '90 ft cone', description: 'DC 24 DEX save for half', recharge: '5-6' }
+    ]
   }
 };
 
@@ -7745,6 +7911,10 @@ Keep responses concise but immersive. Stay in character as the DM.`;
       const combatMapHeight = 16;
       const combatMapLayout = generateCombatMap(combatMapWidth, combatMapHeight, mapTheme);
 
+      // Get party members for this session BEFORE generating encounters (for CR calculation)
+      const partyMembers = await storage.getPartyMembersBySessionId(sessionId);
+      const activePartyMembers = partyMembers.filter(m => m.isActive && m.currentHp > 0);
+
       // Create combat map in database
       const combatMap = await storage.createSoloMap({
         sessionId,
@@ -7758,13 +7928,13 @@ Keep responses concise but immersive. Stay in character as the DM.`;
         exits: []
       });
 
-      // Generate monsters based on character level
-      const monsterTypes = getRandomMonsters(character.level);
+      // Generate monsters using AI-powered party-aware encounter scaling
+      // This considers the full party (player + NPC companions) and map theme
+      const monsterTypes = await getRandomMonstersForParty(character, activePartyMembers, mapTheme);
       const monsters = createMonsterInstances(monsterTypes, combatMapWidth, combatMapHeight);
+      
+      console.log(`Generated encounter for party of ${1 + activePartyMembers.length} (level ${character.level}): ${monsterTypes.join(', ')}`);
 
-      // Get party members for this session
-      const partyMembers = await storage.getPartyMembersBySessionId(sessionId);
-      const activePartyMembers = partyMembers.filter(m => m.isActive && m.currentHp > 0);
 
       // Roll initiative for all combatants
       const playerDexMod = getAbilityMod(character.dex);
