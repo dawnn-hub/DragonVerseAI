@@ -6920,23 +6920,98 @@ Make it appropriate for the character's level and class. Be creative and atmosph
         classResources: refreshedResources
       });
       
+      // Also heal NPC party members during short rest
+      const partyMembersSR = await storage.getSoloPartyMembers(session.id);
+      const partyHealedSR: string[] = [];
+      
+      for (const member of partyMembersSR) {
+        const memberMaxHp = member.maxHp;
+        const memberCurrentHp = member.currentHp;
+        const memberHitDiceMax = member.hitDiceMax || member.level;
+        let memberHitDiceRemaining = member.hitDiceRemaining ?? memberHitDiceMax;
+        let memberSpellSlots = (member.spellSlots as Record<string, { used: number; max: number }>) || {};
+        let memberClassResources = (member.classResources as Record<string, any>) || {};
+        let newMemberHp = memberCurrentHp;
+        
+        // Hit die types by class
+        const hitDieTypes: Record<string, number> = {
+          'barbarian': 12, 'fighter': 10, 'paladin': 10, 'ranger': 10,
+          'bard': 8, 'cleric': 8, 'druid': 8, 'monk': 8, 'rogue': 8, 'warlock': 8,
+          'sorcerer': 6, 'wizard': 6
+        };
+        const memberHitDie = hitDieTypes[member.npcClass.toLowerCase()] || 8;
+        const memberConMod = Math.floor((member.con - 10) / 2);
+        
+        // NPCs spend only as many hit dice as needed to heal, up to half their pool
+        const memberMissingHp = memberMaxHp - memberCurrentHp;
+        if (memberMissingHp > 0 && memberHitDiceRemaining > 0) {
+          const avgHealPerDie = Math.floor(memberHitDie / 2) + 1 + memberConMod;
+          const estimatedDiceNeeded = Math.max(1, Math.ceil(memberMissingHp / Math.max(1, avgHealPerDie)));
+          const maxDiceToSpend = Math.ceil(memberHitDiceRemaining / 2);
+          const diceToSpendNpc = Math.min(estimatedDiceNeeded, maxDiceToSpend, memberHitDiceRemaining);
+          
+          let healing = 0;
+          let diceActuallySpent = 0;
+          for (let i = 0; i < diceToSpendNpc && newMemberHp < memberMaxHp; i++) {
+            healing += Math.max(1, rollDice(1, memberHitDie) + memberConMod);
+            diceActuallySpent++;
+            newMemberHp = Math.min(memberMaxHp, memberCurrentHp + healing);
+          }
+          memberHitDiceRemaining -= diceActuallySpent;
+          if (healing > 0) {
+            partyHealedSR.push(`${member.name} healed ${healing} HP`);
+          }
+        }
+        
+        // Reset short rest class resources for NPCs
+        const memberClassLower = member.npcClass.toLowerCase();
+        if (memberClassLower === 'monk' && memberClassResources.kiPoints) {
+          memberClassResources.kiPoints.current = memberClassResources.kiPoints.max;
+        }
+        if (memberClassLower === 'warlock') {
+          for (const level in memberSpellSlots) {
+            memberSpellSlots[level].used = 0;
+          }
+        }
+        if (memberClassLower === 'fighter') {
+          if (memberClassResources.secondWind) memberClassResources.secondWind.current = memberClassResources.secondWind.max;
+          if (memberClassResources.actionSurge) memberClassResources.actionSurge.current = memberClassResources.actionSurge.max;
+        }
+        if ((memberClassLower === 'cleric' || memberClassLower === 'paladin') && memberClassResources.channelDivinity) {
+          memberClassResources.channelDivinity.current = memberClassResources.channelDivinity.max;
+        }
+        if (memberClassLower === 'druid' && memberClassResources.wildShapeUses) {
+          memberClassResources.wildShapeUses.current = memberClassResources.wildShapeUses.max;
+        }
+        if (memberClassLower === 'bard' && memberClassResources.bardicInspiration) {
+          memberClassResources.bardicInspiration.current = memberClassResources.bardicInspiration.max;
+        }
+        
+        await storage.updateSoloPartyMember(member.id, {
+          currentHp: newMemberHp,
+          hitDiceRemaining: memberHitDiceRemaining,
+          spellSlots: memberSpellSlots,
+          classResources: memberClassResources
+        });
+      }
+      
       // Log the rest
       await storage.createSoloLog({
         sessionId: session.id,
         type: "short_rest",
         actor: character.name,
-        payload: { hitDiceSpent: diceToSpend, healingRolls, totalHealing, abilitiesRecharged: classAbilities },
+        payload: { hitDiceSpent: diceToSpend, healingRolls, totalHealing, abilitiesRecharged: classAbilities, partyHealed: partyHealedSR },
         result: diceToSpend > 0 
-          ? `${character.name} takes a short rest, spending ${diceToSpend} hit dice to recover ${totalHealing} HP. (${newHp}/${maxHp})`
-          : `${character.name} takes a short rest. Short rest abilities recharged.`
+          ? `${character.name} takes a short rest, spending ${diceToSpend} hit dice to recover ${totalHealing} HP. (${newHp}/${maxHp})${partyHealedSR.length > 0 ? ` Party: ${partyHealedSR.join(', ')}.` : ''}`
+          : `${character.name} takes a short rest. Short rest abilities recharged.${partyHealedSR.length > 0 ? ` Party: ${partyHealedSR.join(', ')}.` : ''}`
       });
       
       res.json({
         success: true,
         interrupted: false,
         message: diceToSpend > 0 
-          ? `Short rest complete! Spent ${diceToSpend} hit dice, recovered ${totalHealing} HP.`
-          : `Short rest complete! Abilities recharged.`,
+          ? `Short rest complete! Spent ${diceToSpend} hit dice, recovered ${totalHealing} HP.${partyHealedSR.length > 0 ? ` Party members also recovered.` : ''}`
+          : `Short rest complete! Abilities recharged.${partyHealedSR.length > 0 ? ` Party members also recovered.` : ''}`,
         hitDiceSpent: diceToSpend,
         hitDiceRemaining,
         hitDiceMax: maxHitDice,
@@ -6946,7 +7021,8 @@ Make it appropriate for the character's level and class. Be creative and atmosph
         currentHp: newHp,
         maxHp,
         classResources: refreshedResources,
-        abilitiesRecharged: classAbilities
+        abilitiesRecharged: classAbilities,
+        partyHealed: partyHealedSR
       });
     } catch (error) {
       console.error("Short rest error:", error);
@@ -6969,6 +7045,20 @@ Make it appropriate for the character's level and class. Be creative and atmosph
       if (!character) {
         res.status(404).json({ error: "Character not found" });
         return;
+      }
+      
+      // Check 5-minute cooldown (gameplay-friendly)
+      const lastLongRestLR = session.lastLongRestAt;
+      const nowLR = new Date();
+      if (lastLongRestLR) {
+        const minutesSinceLastRestLR = (nowLR.getTime() - new Date(lastLongRestLR).getTime()) / (1000 * 60);
+        if (minutesSinceLastRestLR < 5) {
+          const remainingMinutesLR = Math.ceil(5 - minutesSinceLastRestLR);
+          res.status(400).json({ 
+            error: `You must wait ${remainingMinutesLR} more minute${remainingMinutesLR !== 1 ? 's' : ''} before taking another long rest.` 
+          });
+          return;
+        }
       }
       
       // Check for random encounter (15% chance during long rest)
@@ -7143,22 +7233,65 @@ Make it appropriate for the character's level and class. Be creative and atmosph
         hitDiceMax: maxHitDice,
         classResources: fullResources,
         spellSlots: fullSpellSlots,
-        conditions: remainingConditions
+        conditions: remainingConditions,
+        lastLongRestAt: new Date() // Track for 5-minute cooldown
       });
+      
+      // Also heal NPC party members during long rest
+      const partyMembersLR = await storage.getSoloPartyMembers(session.id);
+      const partyHealedLR: string[] = [];
+      
+      for (const member of partyMembersLR) {
+        const memberMaxHp = member.maxHp;
+        const memberHitDiceMax = member.hitDiceMax || member.level;
+        const diceRecovered = Math.max(1, Math.floor(memberHitDiceMax / 2));
+        const newMemberHitDice = Math.min(memberHitDiceMax, (member.hitDiceRemaining || 0) + diceRecovered);
+        
+        // Reset all spell slots (except Warlock)
+        let memberSpellSlots = (member.spellSlots as Record<string, { used: number; max: number }>) || {};
+        const memberClassLower = member.npcClass.toLowerCase();
+        if (memberClassLower !== 'warlock') {
+          for (const level in memberSpellSlots) {
+            memberSpellSlots[level].used = 0;
+          }
+        }
+        
+        // Reset all class resources
+        let memberClassResources = (member.classResources as Record<string, any>) || {};
+        for (const key of Object.keys(memberClassResources)) {
+          if (memberClassResources[key] && typeof memberClassResources[key] === 'object' && 'current' in memberClassResources[key] && 'max' in memberClassResources[key]) {
+            memberClassResources[key].current = memberClassResources[key].max;
+          }
+        }
+        if (memberClassResources.layOnHandsPool !== undefined) {
+          memberClassResources.layOnHandsPool = member.level * 5;
+        }
+        
+        await storage.updateSoloPartyMember(member.id, {
+          currentHp: memberMaxHp,
+          hitDiceRemaining: newMemberHitDice,
+          spellSlots: memberSpellSlots,
+          classResources: memberClassResources
+        });
+        
+        if (member.currentHp < memberMaxHp) {
+          partyHealedLR.push(`${member.name} fully healed`);
+        }
+      }
       
       // Log the rest
       await storage.createSoloLog({
         sessionId: session.id,
         type: "long_rest",
         actor: character.name,
-        payload: { hitDiceRegained: hitDiceToRegain, newHitDice, spellSlotsReset: true },
-        result: `${character.name} completes a long rest. Fully healed to ${maxHp} HP. Regained ${hitDiceToRegain} hit dice (${newHitDice}/${maxHitDice}). All abilities and spell slots restored.`
+        payload: { hitDiceRegained: hitDiceToRegain, newHitDice, spellSlotsReset: true, partyHealed: partyHealedLR },
+        result: `${character.name} completes a long rest. Fully healed to ${maxHp} HP. Regained ${hitDiceToRegain} hit dice (${newHitDice}/${maxHitDice}). All abilities and spell slots restored.${partyHealedLR.length > 0 ? ` Party members also recovered.` : ''}`
       });
       
       res.json({
         success: true,
         interrupted: false,
-        message: `Long rest complete! Fully healed. Regained ${hitDiceToRegain} hit dice. All abilities restored.`,
+        message: `Long rest complete! Fully healed. Regained ${hitDiceToRegain} hit dice. All abilities restored.${partyHealedLR.length > 0 ? ` Party members: ${partyHealedLR.join(', ')}.` : ''}`,
         currentHp: maxHp,
         maxHp,
         hitDiceRemaining: newHitDice,
@@ -7166,7 +7299,8 @@ Make it appropriate for the character's level and class. Be creative and atmosph
         hitDiceRegained: hitDiceToRegain,
         classResources: fullResources,
         spellSlots: fullSpellSlots,
-        conditionsCleared: currentConditions.filter(c => !permanentConditions.includes(c))
+        conditionsCleared: currentConditions.filter(c => !permanentConditions.includes(c)),
+        partyHealed: partyHealedLR
       });
     } catch (error) {
       console.error("Long rest error:", error);
@@ -10683,14 +10817,15 @@ Keep responses concise but immersive. Stay in character as the DM.`;
         }
       } else {
         // LONG REST (PHB p. 186)
-        // Check 24-hour cooldown
+        // Check 5-minute cooldown (gameplay-friendly)
         const lastLongRest = session.lastLongRestAt;
         const now = new Date();
         if (lastLongRest) {
-          const hoursSinceLastRest = (now.getTime() - new Date(lastLongRest).getTime()) / (1000 * 60 * 60);
-          if (hoursSinceLastRest < 24) {
+          const minutesSinceLastRest = (now.getTime() - new Date(lastLongRest).getTime()) / (1000 * 60);
+          if (minutesSinceLastRest < 5) {
+            const remainingMinutes = Math.ceil(5 - minutesSinceLastRest);
             res.status(400).json({ 
-              error: `You must wait ${Math.ceil(24 - hoursSinceLastRest)} more hours before taking another long rest.` 
+              error: `You must wait ${remainingMinutes} more minute${remainingMinutes !== 1 ? 's' : ''} before taking another long rest.` 
             });
             return;
           }
@@ -10795,6 +10930,132 @@ Keep responses concise but immersive. Stay in character as the DM.`;
         spellSlots,
         ...(restType === 'long' ? { lastLongRestAt: new Date() } : {})
       });
+
+      // Also heal NPC party members during rest
+      const partyMembers = await storage.getSoloPartyMembers(sessionId);
+      const partyMembersHealed: string[] = [];
+      
+      for (const member of partyMembers) {
+        const memberMaxHp = member.maxHp;
+        const memberCurrentHp = member.currentHp;
+        const memberHitDiceMax = member.hitDiceMax || member.level;
+        let memberHitDiceRemaining = member.hitDiceRemaining ?? memberHitDiceMax;
+        let memberSpellSlots = (member.spellSlots as Record<string, { used: number; max: number }>) || {};
+        let memberClassResources = (member.classResources as Record<string, any>) || {};
+        let newMemberHp = memberCurrentHp;
+        
+        if (restType === 'short') {
+          // Short rest: Spend hit dice to heal (NPCs auto-spend if injured)
+          const memberConMod = Math.floor((member.con - 10) / 2);
+          const hitDieTypes: Record<string, number> = {
+            'barbarian': 12, 'fighter': 10, 'paladin': 10, 'ranger': 10,
+            'bard': 8, 'cleric': 8, 'druid': 8, 'monk': 8, 'rogue': 8, 'warlock': 8,
+            'sorcerer': 6, 'wizard': 6
+          };
+          const memberHitDie = hitDieTypes[member.npcClass.toLowerCase()] || 8;
+          
+          // NPCs spend only as many hit dice as needed to heal, up to half their pool
+          const memberMissingHp = memberMaxHp - memberCurrentHp;
+          if (memberMissingHp > 0 && memberHitDiceRemaining > 0) {
+            const avgHealPerDie = Math.floor(memberHitDie / 2) + 1 + memberConMod;
+            const estimatedDiceNeeded = Math.max(1, Math.ceil(memberMissingHp / Math.max(1, avgHealPerDie)));
+            const maxDiceToSpend = Math.ceil(memberHitDiceRemaining / 2);
+            const diceToSpendNpc = Math.min(estimatedDiceNeeded, maxDiceToSpend, memberHitDiceRemaining);
+            
+            let healing = 0;
+            let diceActuallySpent = 0;
+            for (let i = 0; i < diceToSpendNpc && newMemberHp < memberMaxHp; i++) {
+              healing += Math.max(1, Math.floor(Math.random() * memberHitDie) + 1 + memberConMod);
+              diceActuallySpent++;
+              newMemberHp = Math.min(memberMaxHp, memberCurrentHp + healing);
+            }
+            memberHitDiceRemaining -= diceActuallySpent;
+            if (healing > 0) {
+              partyMembersHealed.push(`${member.name} healed ${healing} HP`);
+            }
+          }
+          
+          // Reset short rest class resources for NPCs (Ki, Warlock slots, etc.)
+          const memberClassLower = member.npcClass.toLowerCase();
+          if (memberClassLower === 'monk' && memberClassResources.kiPoints) {
+            memberClassResources.kiPoints.current = memberClassResources.kiPoints.max;
+          }
+          if (memberClassLower === 'warlock') {
+            for (const level in memberSpellSlots) {
+              memberSpellSlots[level].used = 0;
+            }
+          }
+          if (memberClassLower === 'fighter' && memberClassResources.secondWind) {
+            memberClassResources.secondWind.current = memberClassResources.secondWind.max;
+          }
+          if ((memberClassLower === 'cleric' || memberClassLower === 'paladin') && memberClassResources.channelDivinity) {
+            memberClassResources.channelDivinity.current = memberClassResources.channelDivinity.max;
+          }
+          if (memberClassLower === 'druid' && memberClassResources.wildShapeUses) {
+            memberClassResources.wildShapeUses.current = memberClassResources.wildShapeUses.max;
+          }
+          
+        } else {
+          // Long rest: Full HP, recover half hit dice, reset all spell slots and resources
+          newMemberHp = memberMaxHp;
+          if (newMemberHp > memberCurrentHp) {
+            partyMembersHealed.push(`${member.name} fully healed`);
+          }
+          
+          // Recover half hit dice (min 1)
+          const diceRecovered = Math.max(1, Math.floor(memberHitDiceMax / 2));
+          memberHitDiceRemaining = Math.min(memberHitDiceMax, memberHitDiceRemaining + diceRecovered);
+          
+          // Reset all spell slots (except Warlock which uses short rest)
+          const memberClassLower = member.npcClass.toLowerCase();
+          if (memberClassLower !== 'warlock') {
+            for (const level in memberSpellSlots) {
+              memberSpellSlots[level].used = 0;
+            }
+          }
+          
+          // Reset all class resources
+          if (memberClassResources.rageUses) {
+            memberClassResources.rageUses.current = memberClassResources.rageUses.max;
+          }
+          if (memberClassResources.bardicInspiration) {
+            memberClassResources.bardicInspiration.current = memberClassResources.bardicInspiration.max;
+          }
+          if (memberClassResources.channelDivinity) {
+            memberClassResources.channelDivinity.current = memberClassResources.channelDivinity.max;
+          }
+          if (memberClassResources.layOnHandsPool !== undefined) {
+            memberClassResources.layOnHandsPool = member.level * 5;
+          }
+          if (memberClassResources.wildShapeUses) {
+            memberClassResources.wildShapeUses.current = memberClassResources.wildShapeUses.max;
+          }
+          if (memberClassResources.actionSurge) {
+            memberClassResources.actionSurge.current = memberClassResources.actionSurge.max;
+          }
+          if (memberClassResources.secondWind) {
+            memberClassResources.secondWind.current = memberClassResources.secondWind.max;
+          }
+          if (memberClassResources.kiPoints) {
+            memberClassResources.kiPoints.current = memberClassResources.kiPoints.max;
+          }
+          if (memberClassResources.sorceryPoints) {
+            memberClassResources.sorceryPoints.current = memberClassResources.sorceryPoints.max;
+          }
+        }
+        
+        // Update the party member
+        await storage.updateSoloPartyMember(member.id, {
+          currentHp: newMemberHp,
+          hitDiceRemaining: memberHitDiceRemaining,
+          spellSlots: memberSpellSlots,
+          classResources: memberClassResources
+        });
+      }
+      
+      if (partyMembersHealed.length > 0) {
+        resourcesRecovered.push(...partyMembersHealed);
+      }
 
       // Log the rest
       await storage.createSoloLog({
