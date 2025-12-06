@@ -1779,7 +1779,7 @@ function DMChatPanel({
   characterName: string;
   onTravel: (locationName: string, environmentType: string) => void;
 }) {
-  const [isOpen, setIsOpen] = useState(false);
+  const [isOpen, setIsOpen] = useState(true);
   const [message, setMessage] = useState('');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -1862,10 +1862,11 @@ function DMChatPanel({
       {!isOpen ? (
         <Button
           onClick={() => setIsOpen(true)}
-          className="bg-purple-700 hover:bg-purple-600 text-white rounded-full p-4 shadow-lg"
+          className="bg-purple-700 hover:bg-purple-600 text-white rounded-lg px-4 py-3 shadow-lg flex items-center gap-2"
           data-testid="open-dm-chat"
         >
-          <MessageSquare className="w-6 h-6" />
+          <MessageSquare className="w-5 h-5" />
+          <span className="font-medium">Ask the DM</span>
         </Button>
       ) : (
         <Card className="w-80 bg-gray-900/95 border-purple-600/50 shadow-2xl">
@@ -2431,6 +2432,14 @@ function ActiveEffectsPanel({
 }
 
 function CombatLog({ logs }: { logs: any[] }) {
+  const bottomRef = useRef<HTMLDivElement>(null);
+  
+  useEffect(() => {
+    if (bottomRef.current) {
+      bottomRef.current.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [logs]);
+  
   return (
     <Card className="bg-gray-900/90 border-amber-600/50 backdrop-blur h-48">
       <CardHeader className="py-2 px-4">
@@ -2461,6 +2470,7 @@ function CombatLog({ logs }: { logs: any[] }) {
               No actions yet...
             </div>
           )}
+          <div ref={bottomRef} />
         </ScrollArea>
       </CardContent>
     </Card>
