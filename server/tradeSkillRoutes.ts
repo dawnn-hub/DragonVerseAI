@@ -467,8 +467,16 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
       const { characterId, itemIndex, finalPrice } = req.body;
       const userId = req.user?.id;
       
+      console.log("[vendor/buy] Request body:", { characterId, itemIndex, finalPrice });
+      console.log("[vendor/buy] User:", req.user);
+      console.log("[vendor/buy] UserId:", userId);
+      
       const character = await storage.getCharacter(characterId);
+      console.log("[vendor/buy] Character found:", character ? { id: character.id, userId: character.userId } : null);
+      console.log("[vendor/buy] Match check:", { characterUserId: character?.userId, requestUserId: userId, match: character?.userId === userId });
+      
       if (!character || character.userId !== userId) {
+        console.log("[vendor/buy] Authorization failed - character not found or userId mismatch");
         return res.status(403).json({ error: "Not authorized" });
       }
       
