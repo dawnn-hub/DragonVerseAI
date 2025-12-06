@@ -2798,10 +2798,22 @@ const MONSTER_ICONS: Record<string, { color: string; symbol: string; bgColor: st
   default: { color: '#FF6347', symbol: '?', bgColor: '#4a2a2a' },
 };
 
+interface NPCPartyMemberDisplay {
+  id: string;
+  name: string;
+  npcClass: string;
+  role: string;
+  currentHp: number;
+  maxHp: number;
+  position: { q: number; r: number };
+}
+
 function CombatHexGrid({ 
   map, 
   playerPosition, 
   monsters,
+  npcPartyMembers,
+  npcPositions,
   onHexClick,
   onMonsterClick,
   selectedHex,
@@ -2817,6 +2829,8 @@ function CombatHexGrid({
   map: SoloMap;
   playerPosition: { q: number; r: number };
   monsters: MonsterInstance[];
+  npcPartyMembers?: NPCPartyMemberDisplay[];
+  npcPositions?: Record<string, { q: number; r: number }>;
   onHexClick: (q: number, r: number) => void;
   onMonsterClick: (monster: MonsterInstance) => void;
   selectedHex: { q: number; r: number } | null;
@@ -3314,7 +3328,76 @@ function CombatHexGrid({
       ctx.fillText('⚔', playerPos.x, playerPos.y);
     }
 
-  }, [map, playerPosition, monsters, hoverHex, selectedHex, selectedMonster, movementRange, pan, canvasSize, playerImage, attackRange, rangedAttackRange, spellTargeting]);
+    // Draw NPC party member tokens
+    if (npcPartyMembers && npcPositions) {
+      const NPC_ROLE_COLORS: Record<string, { primary: string; secondary: string; icon: string }> = {
+        healer: { primary: '#22c55e', secondary: '#166534', icon: '💚' },
+        tank: { primary: '#3b82f6', secondary: '#1e40af', icon: '🛡️' },
+        striker: { primary: '#ef4444', secondary: '#991b1b', icon: '⚔️' },
+        controller: { primary: '#a855f7', secondary: '#6b21a8', icon: '✨' },
+        support: { primary: '#eab308', secondary: '#a16207', icon: '🎵' },
+        default: { primary: '#6b7280', secondary: '#374151', icon: '👤' }
+      };
+      
+      npcPartyMembers.forEach((npc) => {
+        const pos = npcPositions[npc.id];
+        if (!pos || npc.currentHp <= 0) return;
+        
+        const npcPixel = hexToPixel(pos.q, pos.r);
+        const tokenSize = HEX_SIZE_COMBAT * 0.7;
+        const roleColors = NPC_ROLE_COLORS[npc.role] || NPC_ROLE_COLORS.default;
+        
+        // Draw token background
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(npcPixel.x, npcPixel.y, tokenSize, 0, 2 * Math.PI);
+        
+        const npcGrad = ctx.createRadialGradient(
+          npcPixel.x - 5, npcPixel.y - 5, 0, 
+          npcPixel.x, npcPixel.y, tokenSize
+        );
+        npcGrad.addColorStop(0, roleColors.primary);
+        npcGrad.addColorStop(1, roleColors.secondary);
+        ctx.fillStyle = npcGrad;
+        ctx.fill();
+        
+        // Draw border (ally indicator - cyan/teal)
+        ctx.strokeStyle = '#00CED1';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.restore();
+        
+        // Draw role icon
+        ctx.fillStyle = '#fff';
+        ctx.font = `bold ${tokenSize * 0.8}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(roleColors.icon, npcPixel.x, npcPixel.y);
+        
+        // Draw HP bar
+        const hpPercent = npc.currentHp / npc.maxHp;
+        const barWidth = tokenSize * 1.5;
+        const barHeight = 4;
+        const barY = npcPixel.y + tokenSize + 5;
+        
+        ctx.fillStyle = '#222';
+        ctx.fillRect(npcPixel.x - barWidth/2 - 1, barY - 1, barWidth + 2, barHeight + 2);
+        ctx.fillStyle = '#333';
+        ctx.fillRect(npcPixel.x - barWidth/2, barY, barWidth, barHeight);
+        ctx.fillStyle = hpPercent > 0.5 ? '#22c55e' : hpPercent > 0.25 ? '#eab308' : '#ef4444';
+        ctx.fillRect(npcPixel.x - barWidth/2, barY, barWidth * hpPercent, barHeight);
+        
+        // Draw name
+        ctx.fillStyle = '#00CED1';
+        ctx.font = 'bold 10px sans-serif';
+        ctx.fillText(npc.name, npcPixel.x, barY + barHeight + 10);
+      });
+    }
+
+  }, [map, playerPosition, monsters, npcPartyMembers, npcPositions, hoverHex, selectedHex, selectedMonster, movementRange, pan, canvasSize, playerImage, attackRange, rangedAttackRange, spellTargeting]);
 
   const handleMouseDown = (e: React.MouseEvent) => {
     if (e.button === 0 || e.button === 1) {
@@ -6079,6 +6162,11 @@ function CombatView({
   const endTurnMutation = useMutation({
     mutationFn: () => endCombatTurn(sessionId),
     onSuccess: (result) => {
+      // Show NPC party member actions first
+      result.npcActions?.forEach((action: any) => {
+        setCombatMessages(prev => [...prev, `[Ally] ${action.message}`]);
+      });
+      // Then show monster actions
       result.monsterActions?.forEach((action: any) => {
         setCombatMessages(prev => [...prev, action.message]);
       });
@@ -6470,6 +6558,8 @@ function CombatView({
             map={combatMap}
             playerPosition={playerPosition}
             monsters={monsters}
+            npcPartyMembers={(combatState as any)?.npcPartyMembers || []}
+            npcPositions={(combatState as any)?.npcPositions || {}}
             onHexClick={handleHexClick}
             onMonsterClick={handleMonsterClick}
             selectedHex={selectedHex}

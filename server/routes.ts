@@ -6222,8 +6222,10 @@ Keep responses concise but immersive. Stay in character as the DM.`;
       // Get the updated encounter
       const updatedEncounter = await storage.getSoloEncounter(encounterId);
 
-      const startMessage = monsterActions.length > 0
-        ? `Combat begins! ${monsterActions.map(a => a.message).join(' ')} Your turn!`
+      const npcMsgs = npcActionsInitial.map(a => a.message).join(' ');
+      const monsterMsgs = monsterActions.map(a => a.message).join(' ');
+      const startMessage = (npcActionsInitial.length > 0 || monsterActions.length > 0)
+        ? `Combat begins! ${npcMsgs} ${monsterMsgs} Your turn!`.trim().replace(/\s+/g, ' ')
         : `Combat begins! Initiative order: ${initiativeOrder.map(i => `${i.name} (${i.initiative})`).join(', ')}`;
 
       res.json({
@@ -6233,9 +6235,11 @@ Keep responses concise but immersive. Stay in character as the DM.`;
         initiativeOrder,
         combatState,
         monsterActions,
+        npcActions: npcActionsInitial,
         playerDamage: playerDamageTotal,
         currentHp,
-        message: startMessage
+        message: startMessage,
+        npcPositions
       });
     } catch (error) {
       console.error("Start combat error:", error);
@@ -7916,13 +7920,15 @@ Keep responses concise but immersive. Stay in character as the DM.`;
       res.json({
         round,
         monsterActions,
+        npcActions,
         playerDamageTaken: playerDamageTotal,
         currentHp,
         maxHp: session.maxHp,
         deathSaves: combatState.playerDeathSaves,
         deathSaveInfo,
         defeat: defeatData,
-        message
+        message,
+        npcPositions: (combatState as any).npcPositions || {}
       });
     } catch (error) {
       console.error("End turn error:", error);
