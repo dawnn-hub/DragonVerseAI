@@ -53,6 +53,7 @@ import {
 import { BUNNY_BERRY_HILLS, BUNNY_BERRY_REGIONS, type TradeRegionData } from "@shared/tradeZones";
 import { CRAFTING_PROFESSIONS, getProfessionBySlug, getRecipesForProfession, CRAFTING_RECIPES, type CraftingProfessionData, type CraftingRecipe } from "@shared/craftingProfessions";
 import { CRAFTING_MATERIALS, getMaterialsForRegion, getMaterialBySlug, type CraftingMaterialData } from "@shared/craftingMaterials";
+import grinkPortrait from "@assets/generated_images/gnarly_goblin_vendor_portrait.png";
 import { GRINK_THE_HAGGLER, VENDOR_ITEM_POOL } from "@shared/tradeVendors";
 import { QUEST_TEMPLATES, type QuestTemplateData, type QuestReward } from "@shared/tradeQuests";
 
@@ -1241,7 +1242,11 @@ export default function TradeSkills() {
                   </CardHeader>
                   <CardContent>
                     <div className="text-center">
-                      <div className="text-4xl mb-2">🐸</div>
+                      <img 
+                        src={grinkPortrait} 
+                        alt="Grink the Haggler" 
+                        className="w-24 h-24 mx-auto rounded-full border-4 border-amber-300 shadow-lg mb-2 object-cover"
+                      />
                       <p className="text-sm text-amber-700">
                         {GRINK_THE_HAGGLER.personality[0]}
                       </p>
