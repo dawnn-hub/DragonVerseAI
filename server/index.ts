@@ -31,18 +31,28 @@ declare module "http" {
 app.set("trust proxy", 1);
 
 // Security headers - protects against XSS, clickjacking, MIME sniffing, etc.
+// Note: In development, Vite requires looser CSP for HMR. In production, we use stricter settings.
+const isProduction = process.env.NODE_ENV === "production";
+
 app.use(helmet({
-  contentSecurityPolicy: {
+  contentSecurityPolicy: isProduction ? {
     directives: {
       defaultSrc: ["'self'"],
-      scriptSrc: ["'self'", "'unsafe-inline'", "'unsafe-eval'"],
+      scriptSrc: ["'self'"],
       styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
       fontSrc: ["'self'", "https://fonts.gstatic.com"],
       imgSrc: ["'self'", "data:", "blob:", "https:"],
       connectSrc: ["'self'", "wss:", "https://api.open5e.com", "https://www.dnd5eapi.co"],
+      objectSrc: ["'none'"],
+      frameAncestors: ["'none'"],
+      baseUri: ["'self'"],
+      formAction: ["'self'"],
+      upgradeInsecureRequests: [],
     },
-  },
-  crossOriginEmbedderPolicy: false,
+  } : false, // Disable CSP in development for Vite HMR compatibility
+  crossOriginEmbedderPolicy: false, // Required for external API calls
+  hsts: isProduction ? { maxAge: 31536000, includeSubDomains: true } : false,
+  referrerPolicy: { policy: "strict-origin-when-cross-origin" },
 }));
 
 // Rate limiting for auth endpoints - prevents brute force attacks
