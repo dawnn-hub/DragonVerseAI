@@ -711,6 +711,7 @@ export interface CombatState {
   playerConditions?: ActiveCondition[]; // Active conditions on player
   playerConcentration?: ConcentrationState; // Player's concentration spell
   monsterConcentrations?: Record<string, ConcentrationState>; // Monster concentrations keyed by monster ID
+  monsterConditions?: Record<string, ActiveCondition[]>; // Conditions on monsters keyed by monster ID
 }
 
 // PHB Class Resource Tracking

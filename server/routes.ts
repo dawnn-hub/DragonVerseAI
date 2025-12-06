@@ -5365,6 +5365,8 @@ Make it appropriate for the character's level and class. Be creative and atmosph
         }
         if (!combatState.turnStates['player']) {
           combatState.turnStates['player'] = {
+            id: 'player',
+            isPlayer: true,
             actionUsed: false,
             bonusActionUsed: false,
             movementRemaining: 30,
@@ -5663,7 +5665,7 @@ Make it appropriate for the character's level and class. Be creative and atmosph
           if (activeEncounter && combatState) {
             if (!combatState.turnStates) combatState.turnStates = {};
             if (!combatState.turnStates['player']) {
-              combatState.turnStates['player'] = { actionUsed: false, bonusActionUsed: false, movementRemaining: 30, reactionUsed: false };
+              combatState.turnStates['player'] = { id: 'player', isPlayer: true, actionUsed: false, bonusActionUsed: false, movementRemaining: 30, reactionUsed: false };
             }
             combatState.turnStates['player'].reactionUsed = true;
             await storage.updateSoloEncounter(activeEncounter.id, { combatState });
@@ -10027,7 +10029,8 @@ Keep responses concise but immersive. Stay in character as the DM.`;
         const wasDown = currentHp === 0;
         
         // Check for instant death (massive damage)
-        if (!wasDown && playerDamageTotal >= currentHp + session.maxHp) {
+        const maxHp = session.maxHp || 1;
+        if (!wasDown && playerDamageTotal >= currentHp + maxHp) {
           // Instant death - damage equals or exceeds max HP + current HP
           deathSaveInfo = { isDown: true, requiresDeathSave: false, dead: true, instantDeath: true };
           currentHp = 0;
