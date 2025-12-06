@@ -2,9 +2,9 @@ import type { Express, Request, Response, NextFunction } from "express";
 import { neon } from "@neondatabase/serverless";
 import { storage } from "./storage";
 import { BUNNY_BERRY_HILLS, BUNNY_BERRY_REGIONS, getRegionForHex, isCampHex } from "@shared/tradeZones";
-import { CRAFTING_PROFESSIONS, getProfessionBySlug, getRankForXp, getAbilityModifier } from "@shared/craftingProfessions";
+import { CRAFTING_PROFESSIONS, getProfessionBySlug, getRankForXp, getAbilityModifier, generateCraftedItemName, getRecipeBySlug } from "@shared/craftingProfessions";
 import { CRAFTING_MATERIALS, getMaterialBySlug, getMaterialsForRegion, rollRandomMaterial } from "@shared/craftingMaterials";
-import { GRINK_THE_HAGGLER, VENDOR_ITEM_POOL, generateVendorInventory, calculateHaggleResult, getRandomGrinkQuote } from "@shared/tradeVendors";
+import { GRINK_THE_HAGGLER, VENDOR_ITEM_POOL, generateVendorInventory, calculateHaggleResult, getRandomGrinkQuote, calculateCraftedItemSellPrice, getGrinkCraftedItemReaction, calculateCraftedItemBuyPrice } from "@shared/tradeVendors";
 import { QUEST_TEMPLATES, getQuestBySlug, getQuestsForLevel, rollRandomQuest } from "@shared/tradeQuests";
 
 const sql = neon(process.env.DATABASE_URL!);
@@ -1162,6 +1162,220 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
     }
   });
 
+  // Sell a crafted item to the vendor
+  app.post("/api/trade/vendor/sell-crafted", authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { characterId, craftedItemId } = req.body;
+      const userId = req.user?.id;
+      
+      const character = await storage.getCharacter(characterId);
+      if (!character || character.userId !== userId) {
+        return res.status(403).json({ error: "Not authorized" });
+      }
+      
+      // Get the crafted item
+      const craftedResult = await sql`
+        SELECT * FROM crafted_items 
+        WHERE id = ${craftedItemId} AND character_id = ${characterId} AND is_sold = false
+        LIMIT 1
+      `;
+      
+      if (craftedResult.length === 0) {
+        return res.status(404).json({ error: "Crafted item not found or already sold" });
+      }
+      
+      const craftedItem = craftedResult[0];
+      
+      // Calculate sell price using the new pricing function
+      const sellPrice = calculateCraftedItemSellPrice(
+        craftedItem.gp_value as number,
+        craftedItem.rarity as string,
+        craftedItem.is_critical_success as boolean
+      );
+      
+      // Mark the item as sold
+      await sql`
+        UPDATE crafted_items 
+        SET is_sold = true, sold_at = NOW(), sold_price = ${sellPrice}
+        WHERE id = ${craftedItemId}
+      `;
+      
+      // Remove from character inventory if it exists there
+      const inventory = (character.inventory || []) as any[];
+      const itemIndex = inventory.findIndex(item => 
+        item.name === craftedItem.generated_name || item.craftedItemId === craftedItemId
+      );
+      
+      if (itemIndex >= 0) {
+        inventory.splice(itemIndex, 1);
+      }
+      
+      // Add gold to character
+      const characterCoins = (character.coins as { cp: number; sp: number; ep: number; gp: number; pp: number }) || { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 };
+      const newCoins = { ...characterCoins, gp: characterCoins.gp + sellPrice };
+      
+      await storage.updateCharacter(characterId, userId!, { 
+        coins: newCoins, 
+        inventory: inventory 
+      });
+      
+      const reaction = getGrinkCraftedItemReaction(
+        craftedItem.rarity as string,
+        craftedItem.is_critical_success as boolean
+      );
+      
+      res.json({
+        success: true,
+        itemName: craftedItem.generated_name,
+        goldReceived: sellPrice,
+        newBalance: newCoins,
+        grinkReaction: reaction
+      });
+    } catch (error) {
+      console.error("Failed to sell crafted item to vendor:", error);
+      res.status(500).json({ error: "Failed to complete sale" });
+    }
+  });
+
+  // Get crafted items available in vendor inventory (items that were sold to Grink)
+  app.get("/api/trade/vendor/crafted-inventory", authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      // Get recently sold crafted items that Grink has in stock (sold within last 7 days)
+      const soldItems = await sql`
+        SELECT id, generated_name, base_name, rarity, item_type, description, 
+               gp_value, crafter_name, is_critical_success, sold_price
+        FROM crafted_items 
+        WHERE is_sold = true 
+        AND sold_at > NOW() - INTERVAL '7 days'
+        ORDER BY sold_at DESC
+        LIMIT 20
+      `;
+      
+      // Calculate buy prices for each item
+      const itemsWithPrices = soldItems.map(item => ({
+        ...item,
+        buyPrice: calculateCraftedItemBuyPrice(
+          item.gp_value as number,
+          item.rarity as string,
+          item.is_critical_success as boolean
+        ),
+        displayName: `${item.generated_name} (Crafted by ${item.crafter_name})`
+      }));
+      
+      res.json(itemsWithPrices);
+    } catch (error) {
+      console.error("Failed to get crafted vendor inventory:", error);
+      res.status(500).json({ error: "Failed to get inventory" });
+    }
+  });
+
+  // Buy a crafted item from the vendor
+  app.post("/api/trade/vendor/buy-crafted", authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { characterId, craftedItemId } = req.body;
+      const userId = req.user?.id;
+      
+      const character = await storage.getCharacter(characterId);
+      if (!character || character.userId !== userId) {
+        return res.status(403).json({ error: "Not authorized" });
+      }
+      
+      // Get the crafted item
+      const craftedResult = await sql`
+        SELECT * FROM crafted_items 
+        WHERE id = ${craftedItemId} AND is_sold = true
+        LIMIT 1
+      `;
+      
+      if (craftedResult.length === 0) {
+        return res.status(404).json({ error: "Item not available" });
+      }
+      
+      const craftedItem = craftedResult[0];
+      
+      // Calculate buy price
+      const buyPrice = calculateCraftedItemBuyPrice(
+        craftedItem.gp_value as number,
+        craftedItem.rarity as string,
+        craftedItem.is_critical_success as boolean
+      );
+      
+      // Check if character has enough gold
+      const characterCoins = (character.coins as { cp: number; sp: number; ep: number; gp: number; pp: number }) || { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 };
+      if (characterCoins.gp < buyPrice) {
+        return res.status(400).json({ error: "Not enough gold" });
+      }
+      
+      // Transfer ownership
+      await sql`
+        UPDATE crafted_items 
+        SET character_id = ${characterId}, 
+            is_sold = false, 
+            sold_at = NULL, 
+            sold_price = NULL,
+            is_equipped = false
+        WHERE id = ${craftedItemId}
+      `;
+      
+      // Add to character inventory
+      const inventory = (character.inventory || []) as any[];
+      inventory.push({
+        name: craftedItem.generated_name,
+        type: craftedItem.item_type,
+        description: craftedItem.description,
+        properties: craftedItem.properties,
+        quantity: 1,
+        craftedItemId: craftedItem.id,
+        craftedBy: craftedItem.crafter_name,
+        rarity: craftedItem.rarity,
+        isCriticalSuccess: craftedItem.is_critical_success
+      });
+      
+      // Deduct gold
+      const newCoins = { ...characterCoins, gp: characterCoins.gp - buyPrice };
+      
+      await storage.updateCharacter(characterId, userId!, { 
+        coins: newCoins, 
+        inventory: inventory 
+      });
+      
+      res.json({
+        success: true,
+        itemName: craftedItem.generated_name,
+        goldSpent: buyPrice,
+        newBalance: newCoins,
+        grinkQuote: "Grink hope you enjoy! That one made by excellent crafter-crafter!"
+      });
+    } catch (error) {
+      console.error("Failed to buy crafted item:", error);
+      res.status(500).json({ error: "Failed to complete purchase" });
+    }
+  });
+
+  // Get character's crafted items
+  app.get("/api/trade/characters/:characterId/crafted-items", authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { characterId } = req.params;
+      const userId = req.user?.id;
+      
+      const character = await storage.getCharacter(characterId);
+      if (!character || character.userId !== userId) {
+        return res.status(403).json({ error: "Not authorized" });
+      }
+      
+      const craftedItems = await sql`
+        SELECT * FROM crafted_items 
+        WHERE character_id = ${characterId} AND is_sold = false
+        ORDER BY crafted_at DESC
+      `;
+      
+      res.json(craftedItems);
+    } catch (error) {
+      console.error("Failed to get crafted items:", error);
+      res.status(500).json({ error: "Failed to get crafted items" });
+    }
+  });
+
   app.get("/api/trade/quests", authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const { level } = req.query;
@@ -1283,6 +1497,204 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
     } catch (error) {
       console.error("Failed to accept quest:", error);
       res.status(500).json({ error: "Failed to accept quest" });
+    }
+  });
+
+  // Complete a quest and award profession XP
+  app.post("/api/trade/characters/:characterId/quests/:questInstanceId/complete", authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { characterId, questInstanceId } = req.params;
+      const { professionId } = req.body; // Optional - for professionXp rewards
+      const userId = req.user?.id;
+      
+      const character = await storage.getCharacter(characterId);
+      if (!character || character.userId !== userId) {
+        return res.status(403).json({ error: "Not authorized" });
+      }
+      
+      // Get the quest instance with catalog info
+      const questResult = await sql`
+        SELECT qi.*, qc.title, qc.rewards, qc.slug
+        FROM quest_instances qi
+        JOIN quest_catalog qc ON qi.catalog_id = qc.id
+        WHERE qi.id = ${questInstanceId} AND qi.character_id = ${characterId} AND qi.status = 'active'
+        LIMIT 1
+      `;
+      
+      if (questResult.length === 0) {
+        return res.status(404).json({ error: "Quest not found or not active" });
+      }
+      
+      const quest = questResult[0];
+      const objectives = quest.objectives as Array<{ completed: boolean }>;
+      
+      // Check if all objectives are completed
+      const allCompleted = objectives.every(obj => obj.completed);
+      if (!allCompleted) {
+        return res.status(400).json({ error: "Not all objectives are completed" });
+      }
+      
+      const rewards = quest.rewards as Array<{ type: string; value: number | string; description: string }>;
+      const rewardResults: Array<{ type: string; description: string; applied: boolean }> = [];
+      
+      // Process each reward
+      for (const reward of rewards) {
+        switch (reward.type) {
+          case 'gold':
+            const goldAmount = typeof reward.value === 'number' ? reward.value : parseInt(reward.value);
+            const currentCoins = ((character.currency as any)?.coins || 0);
+            await storage.updateCharacter(characterId, {
+              currency: { coins: currentCoins + goldAmount }
+            });
+            rewardResults.push({ type: 'gold', description: `+${goldAmount} gold`, applied: true });
+            break;
+            
+          case 'reputation':
+            const repAmount = typeof reward.value === 'number' ? reward.value : parseInt(reward.value);
+            await sql`
+              UPDATE character_zone_state 
+              SET camp_reputation = camp_reputation + ${repAmount}
+              WHERE character_id = ${characterId}
+            `;
+            rewardResults.push({ type: 'reputation', description: `+${repAmount} camp reputation`, applied: true });
+            break;
+            
+          case 'professionXp':
+            if (!professionId) {
+              rewardResults.push({ type: 'professionXp', description: reward.description, applied: false });
+              continue;
+            }
+            
+            const xpAmount = typeof reward.value === 'number' ? reward.value : parseInt(reward.value);
+            
+            // Check if profession progress exists
+            const existingProgress = await sql`
+              SELECT * FROM character_profession_progress 
+              WHERE character_id = ${characterId} AND profession_id = ${professionId}
+              LIMIT 1
+            `;
+            
+            if (existingProgress.length > 0) {
+              await sql`
+                UPDATE character_profession_progress 
+                SET current_xp = current_xp + ${xpAmount}
+                WHERE character_id = ${characterId} AND profession_id = ${professionId}
+              `;
+            } else {
+              await sql`
+                INSERT INTO character_profession_progress (character_id, profession_id, current_xp, rank)
+                VALUES (${characterId}, ${professionId}, ${xpAmount}, 'novice')
+              `;
+            }
+            
+            // Get profession name for feedback
+            const professionResult = await sql`
+              SELECT name FROM crafting_professions WHERE id = ${professionId} LIMIT 1
+            `;
+            const professionName = professionResult.length > 0 ? professionResult[0].name : 'profession';
+            
+            rewardResults.push({ 
+              type: 'professionXp', 
+              description: `+${xpAmount} XP to ${professionName}`, 
+              applied: true 
+            });
+            break;
+            
+          case 'discount':
+          case 'item':
+          case 'material':
+          case 'recipe':
+          case 'tool':
+            // These require more complex handling - mark as pending
+            rewardResults.push({ type: reward.type, description: reward.description, applied: false });
+            break;
+        }
+      }
+      
+      // Mark quest as completed
+      await sql`
+        UPDATE quest_instances 
+        SET status = 'completed', completed_at = NOW()
+        WHERE id = ${questInstanceId}
+      `;
+      
+      // Check if there are any professionXp rewards that weren't applied
+      const pendingProfessionXp = rewardResults.find(r => r.type === 'professionXp' && !r.applied);
+      
+      res.json({
+        success: true,
+        questTitle: quest.title,
+        rewards: rewardResults,
+        pendingProfessionXpSelection: pendingProfessionXp !== undefined,
+        message: `Quest "${quest.title}" completed!`
+      });
+    } catch (error) {
+      console.error("Failed to complete quest:", error);
+      res.status(500).json({ error: "Failed to complete quest" });
+    }
+  });
+
+  // Award profession XP separately (for when professionId wasn't provided during completion)
+  app.post("/api/trade/characters/:characterId/profession-xp", authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { characterId } = req.params;
+      const { professionId, xpAmount, source } = req.body;
+      const userId = req.user?.id;
+      
+      const character = await storage.getCharacter(characterId);
+      if (!character || character.userId !== userId) {
+        return res.status(403).json({ error: "Not authorized" });
+      }
+      
+      if (!professionId || !xpAmount) {
+        return res.status(400).json({ error: "professionId and xpAmount are required" });
+      }
+      
+      // Validate profession exists
+      const professionResult = await sql`
+        SELECT id, name FROM crafting_professions WHERE id = ${professionId} LIMIT 1
+      `;
+      
+      if (professionResult.length === 0) {
+        return res.status(404).json({ error: "Profession not found" });
+      }
+      
+      const profession = professionResult[0];
+      
+      // Update or insert profession progress
+      const existingProgress = await sql`
+        SELECT * FROM character_profession_progress 
+        WHERE character_id = ${characterId} AND profession_id = ${professionId}
+        LIMIT 1
+      `;
+      
+      let newXp = xpAmount;
+      
+      if (existingProgress.length > 0) {
+        await sql`
+          UPDATE character_profession_progress 
+          SET current_xp = current_xp + ${xpAmount}
+          WHERE character_id = ${characterId} AND profession_id = ${professionId}
+        `;
+        newXp = existingProgress[0].current_xp + xpAmount;
+      } else {
+        await sql`
+          INSERT INTO character_profession_progress (character_id, profession_id, current_xp, rank)
+          VALUES (${characterId}, ${professionId}, ${xpAmount}, 'novice')
+        `;
+      }
+      
+      res.json({
+        success: true,
+        professionName: profession.name,
+        xpAwarded: xpAmount,
+        totalXp: newXp,
+        source: source || 'unknown',
+        message: `+${xpAmount} XP awarded to ${profession.name}`
+      });
+    } catch (error) {
+      console.error("Failed to award profession XP:", error);
+      res.status(500).json({ error: "Failed to award profession XP" });
     }
   });
 
@@ -1521,7 +1933,8 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
         status = 'completed';
         completedAt = new Date();
         
-        if (outcome === 'critical_success') {
+        const isCriticalSuccess = outcome === 'critical_success';
+        if (isCriticalSuccess) {
           criticalBonus = 'enhanced_quality';
         }
         
@@ -1543,12 +1956,62 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
         
         const outputItem = project.output_item as any;
         if (outputItem) {
+          // Get recipe details
+          const recipe = getRecipeBySlug(project.recipe_slug as string);
+          const rarity = recipe?.rarity || 'common';
+          
+          // Get profession slug for the item
+          const professionResult = await sql`
+            SELECT slug FROM crafting_professions WHERE id = ${project.profession_id} LIMIT 1
+          `;
+          const professionSlug = professionResult.length > 0 ? professionResult[0].slug : 'unknown';
+          
+          // Get primary material from materials used
+          const materialsUsed = project.required_materials as any[];
+          const primaryMaterial = materialsUsed.length > 0 ? materialsUsed[0].materialSlug : undefined;
+          
+          // Get character's profession rank for attribution
+          const rankInfo = progressResult.length > 0 ? getRankForXp(progressResult[0].current_xp) : getRankForXp(0);
+          
+          // Generate unique item name
+          const generatedName = generateCraftedItemName(outputItem.name || project.recipe_name, {
+            rarity,
+            professionSlug,
+            primaryMaterial,
+            isCriticalSuccess,
+            crafterName: character.name,
+            rankLabel: rankInfo.label
+          });
+          
+          // Store in crafted_items table
+          await sql`
+            INSERT INTO crafted_items (
+              character_id, crafter_name, profession_slug, recipe_slug, 
+              generated_name, base_name, rarity, item_type, description,
+              properties, gp_value, is_critical_success, critical_bonus,
+              materials_used
+            )
+            VALUES (
+              ${characterId}, ${character.name}, ${professionSlug}, ${project.recipe_slug},
+              ${generatedName.fullName}, ${outputItem.name || project.recipe_name}, ${rarity}, 
+              ${outputItem.type || 'gear'}, ${generatedName.displayDescription},
+              ${JSON.stringify(outputItem.properties || {})}::jsonb, ${targetValue},
+              ${isCriticalSuccess}, ${criticalBonus || null},
+              ${JSON.stringify(materialsUsed)}::jsonb
+            )
+          `;
+          
+          // Also add to character inventory
           const currentInventory = (character.inventory || []) as any[];
           currentInventory.push({
             ...outputItem,
+            name: generatedName.fullName,
+            description: generatedName.displayDescription,
             quantity: 1,
-            source: `crafted:${project.profession_id}`,
-            quality: criticalBonus === 'enhanced_quality' ? 'masterwork' : 'standard'
+            source: `crafted:${professionSlug}`,
+            quality: isCriticalSuccess ? 'masterwork' : 'standard',
+            craftedBy: character.name,
+            rarity
           });
           await storage.updateCharacter(characterId, userId!, { inventory: currentInventory });
         }

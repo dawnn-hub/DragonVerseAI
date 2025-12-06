@@ -201,26 +201,130 @@ export const CRAFTING_PROFESSIONS: CraftingProfessionData[] = [
   },
 ];
 
-export const PROFESSION_RANKS = [
-  { rank: "novice", minXp: 0, label: "Novice", bonus: 0 },
-  { rank: "apprentice", minXp: 100, label: "Apprentice", bonus: 1 },
-  { rank: "journeyman", minXp: 500, label: "Journeyman", bonus: 2 },
-  { rank: "expert", minXp: 1500, label: "Expert", bonus: 3 },
-  { rank: "master", minXp: 5000, label: "Master", bonus: 4 },
-  { rank: "legendary", minXp: 15000, label: "Legendary", bonus: 5 },
+export interface ProfessionRank {
+  rank: string;
+  minXp: number;
+  label: string;
+  bonus: number;
+  critSuccessBonus: number; // Added to crit success roll chance
+  dcReduction: number; // Reduces DC for common/uncommon recipes
+  recipeUnlocks: string[]; // Rarity tiers unlocked at this rank
+  perks: string[]; // Description of perks at this rank
+}
+
+export const PROFESSION_RANKS: ProfessionRank[] = [
+  { 
+    rank: "novice", 
+    minXp: 0, 
+    label: "Novice", 
+    bonus: 0, 
+    critSuccessBonus: 0, 
+    dcReduction: 0,
+    recipeUnlocks: ["common"],
+    perks: ["Can craft common recipes"]
+  },
+  { 
+    rank: "apprentice", 
+    minXp: 100, 
+    label: "Apprentice", 
+    bonus: 1, 
+    critSuccessBonus: 1, 
+    dcReduction: 1,
+    recipeUnlocks: ["common", "uncommon"],
+    perks: ["+1 to crafting rolls", "Unlock uncommon recipes", "+1 to crit success chance"]
+  },
+  { 
+    rank: "journeyman", 
+    minXp: 500, 
+    label: "Journeyman", 
+    bonus: 2, 
+    critSuccessBonus: 2, 
+    dcReduction: 2,
+    recipeUnlocks: ["common", "uncommon", "rare"],
+    perks: ["+2 to crafting rolls", "Unlock rare recipes", "DC -2 for common recipes"]
+  },
+  { 
+    rank: "expert", 
+    minXp: 1500, 
+    label: "Expert", 
+    bonus: 3, 
+    critSuccessBonus: 3, 
+    dcReduction: 3,
+    recipeUnlocks: ["common", "uncommon", "rare"],
+    perks: ["+3 to crafting rolls", "Critical success bonus: Enhanced quality", "DC -3 for uncommon recipes"]
+  },
+  { 
+    rank: "master", 
+    minXp: 5000, 
+    label: "Master", 
+    bonus: 4, 
+    critSuccessBonus: 4, 
+    dcReduction: 4,
+    recipeUnlocks: ["common", "uncommon", "rare", "epic"],
+    perks: ["+4 to crafting rolls", "Unlock epic recipes", "Can add signatures to crafted items"]
+  },
+  { 
+    rank: "legendary", 
+    minXp: 15000, 
+    label: "Legendary", 
+    bonus: 5, 
+    critSuccessBonus: 5, 
+    dcReduction: 5,
+    recipeUnlocks: ["common", "uncommon", "rare", "epic", "legendary"],
+    perks: ["+5 to crafting rolls", "Unlock legendary recipes", "Chance to create masterwork items"]
+  },
 ];
 
 export function getProfessionBySlug(slug: string): CraftingProfessionData | undefined {
   return CRAFTING_PROFESSIONS.find(p => p.slug === slug);
 }
 
-export function getRankForXp(xp: number): typeof PROFESSION_RANKS[0] {
+export function getRankForXp(xp: number): ProfessionRank {
   for (let i = PROFESSION_RANKS.length - 1; i >= 0; i--) {
     if (xp >= PROFESSION_RANKS[i].minXp) {
       return PROFESSION_RANKS[i];
     }
   }
   return PROFESSION_RANKS[0];
+}
+
+export function getNextRank(currentRank: string): ProfessionRank | null {
+  const currentIndex = PROFESSION_RANKS.findIndex(r => r.rank === currentRank);
+  if (currentIndex < 0 || currentIndex >= PROFESSION_RANKS.length - 1) {
+    return null; // Already at max or not found
+  }
+  return PROFESSION_RANKS[currentIndex + 1];
+}
+
+export function getXpToNextRank(currentXp: number): { xpNeeded: number; nextRank: ProfessionRank | null; progress: number } {
+  const currentRank = getRankForXp(currentXp);
+  const currentIndex = PROFESSION_RANKS.findIndex(r => r.rank === currentRank.rank);
+  
+  if (currentIndex >= PROFESSION_RANKS.length - 1) {
+    return { xpNeeded: 0, nextRank: null, progress: 100 }; // At max rank
+  }
+  
+  const nextRank = PROFESSION_RANKS[currentIndex + 1];
+  const xpIntoCurrentRank = currentXp - currentRank.minXp;
+  const xpForThisLevel = nextRank.minXp - currentRank.minXp;
+  const progress = Math.min(100, Math.floor((xpIntoCurrentRank / xpForThisLevel) * 100));
+  
+  return {
+    xpNeeded: nextRank.minXp - currentXp,
+    nextRank,
+    progress
+  };
+}
+
+export function checkRankUp(oldXp: number, newXp: number): { didRankUp: boolean; oldRank: ProfessionRank; newRank: ProfessionRank } {
+  const oldRank = getRankForXp(oldXp);
+  const newRank = getRankForXp(newXp);
+  
+  return {
+    didRankUp: newRank.rank !== oldRank.rank,
+    oldRank,
+    newRank
+  };
 }
 
 export function getAbilityModifier(abilityScore: number): number {
@@ -621,4 +725,144 @@ export function getRecipesForProfession(professionSlug: string): CraftingRecipe[
 
 export function getRecipeBySlug(slug: string): CraftingRecipe | undefined {
   return CRAFTING_RECIPES.find(r => r.slug === slug);
+}
+
+// Crafted Item Name Generation System
+export interface CraftedItemNameParts {
+  prefix?: string;   // Quality modifier (e.g., "Fine", "Masterwork")
+  adjective?: string; // Material or style (e.g., "Oaken", "Crystal-bound")
+  baseName: string;  // The core item name
+  suffix?: string;   // Enchantment or special property (e.g., "of the Meadow")
+}
+
+const QUALITY_PREFIXES: Record<string, string[]> = {
+  common: ["Simple", "Basic", "Plain", "Humble", "Rustic"],
+  uncommon: ["Fine", "Quality", "Sturdy", "Well-Made", "Polished"],
+  rare: ["Superior", "Exceptional", "Elegant", "Pristine", "Refined"],
+  epic: ["Masterwork", "Exquisite", "Magnificent", "Perfect", "Flawless"],
+  legendary: ["Legendary", "Mythic", "Wondrous", "Celestial", "Divine"]
+};
+
+const CRITICAL_SUCCESS_ADJECTIVES = [
+  "Blessed", "Enchanted", "Gleaming", "Radiant", "Mystical",
+  "Glowing", "Shimmering", "Ethereal", "Arcane", "Hallowed"
+];
+
+const MATERIAL_ADJECTIVES: Record<string, string[]> = {
+  berries: ["Berry-Stained", "Crimson", "Sweetened", "Fruited"],
+  pelts: ["Fur-Lined", "Soft", "Plush", "Downy"],
+  herbs: ["Herbal", "Aromatic", "Fragrant", "Botanical"],
+  honey: ["Honeyed", "Sweet", "Golden", "Amber"],
+  crystals: ["Crystal-Bound", "Prismatic", "Faceted", "Sparkling"],
+  wood: ["Oaken", "Wooden", "Timber", "Carved"],
+  ore: ["Iron-Forged", "Steel", "Metallic", "Hammered"],
+  clay: ["Earthen", "Terracotta", "Molded", "Shaped"],
+  gems: ["Gem-Studded", "Jeweled", "Bejeweled", "Glistening"],
+  silk: ["Silken", "Woven", "Gossamer", "Lustrous"],
+  fiber: ["Threaded", "Braided", "Spun", "Woven"],
+  sand: ["Glass", "Crystalline", "Clear", "Vitreous"],
+  bones: ["Bone", "Skeletal", "Reinforced", "Hardened"],
+  dyes: ["Colored", "Tinted", "Vibrant", "Dyed"]
+};
+
+const REGION_SUFFIXES: Record<string, string[]> = {
+  "berry-meadows": ["of the Meadow", "of Spring Bloom", "of Sweet Fields", "of the Harvest"],
+  "bunny-warrens": ["of the Warren", "of Soft Burrows", "of the Den", "of Quick Paws"],
+  "timber-thickets": ["of the Thicket", "of Deep Woods", "of Ancient Bark", "of the Grove"],
+  "crystal-caves": ["of the Cavern", "of Hidden Depths", "of Prismatic Light", "of the Deep"],
+  "pottery-pits": ["of the Kiln", "of Red Earth", "of the Clay Beds", "of the Forge"],
+  "forge-foothills": ["of the Forge", "of Burning Stone", "of the Anvil", "of Ember Hills"],
+  "weavers-weald": ["of the Weald", "of Silken Threads", "of the Loom", "of Spider's Craft"],
+  "tinkers-tarns": ["of the Tarn", "of Misty Waters", "of Sunken Relics", "of the Deep Pool"]
+};
+
+const PROFESSION_SUFFIXES: Record<string, string[]> = {
+  alchemist: ["Brew", "Elixir", "Tincture", "Concoction"],
+  brewer: ["Ale", "Mead", "Draft", "Vintage"],
+  cook: ["Dish", "Feast", "Meal", "Delight"],
+  smith: ["Blade", "Guard", "Shield", "Armor"],
+  jeweler: ["Crown", "Gem", "Trinket", "Bauble"],
+  leatherworker: ["Hide", "Wrap", "Guard", "Cover"],
+  weaver: ["Weave", "Cloth", "Garment", "Wrap"],
+  potter: ["Vessel", "Urn", "Container", "Form"],
+  woodcarver: ["Carving", "Sculpture", "Figure", "Craft"],
+  tinker: ["Device", "Gadget", "Contraption", "Mechanism"]
+};
+
+export interface GeneratedItemName {
+  fullName: string;
+  parts: CraftedItemNameParts;
+  displayDescription: string;
+}
+
+export function generateCraftedItemName(
+  baseName: string,
+  options: {
+    rarity: string;
+    professionSlug: string;
+    primaryMaterial?: string;
+    regionSlug?: string;
+    isCriticalSuccess?: boolean;
+    crafterName?: string;
+    rankLabel?: string;
+  }
+): GeneratedItemName {
+  const parts: CraftedItemNameParts = { baseName };
+  
+  // Add quality prefix based on rarity
+  const prefixes = QUALITY_PREFIXES[options.rarity] || QUALITY_PREFIXES.common;
+  parts.prefix = prefixes[Math.floor(Math.random() * prefixes.length)];
+  
+  // Add material adjective if primary material is provided
+  if (options.primaryMaterial) {
+    const adjectives = MATERIAL_ADJECTIVES[options.primaryMaterial];
+    if (adjectives) {
+      parts.adjective = adjectives[Math.floor(Math.random() * adjectives.length)];
+    }
+  }
+  
+  // Add critical success adjective
+  if (options.isCriticalSuccess) {
+    parts.adjective = CRITICAL_SUCCESS_ADJECTIVES[Math.floor(Math.random() * CRITICAL_SUCCESS_ADJECTIVES.length)];
+  }
+  
+  // Add region suffix for higher rarity items
+  if (options.regionSlug && (options.rarity === 'rare' || options.rarity === 'epic' || options.rarity === 'legendary')) {
+    const suffixes = REGION_SUFFIXES[options.regionSlug];
+    if (suffixes) {
+      parts.suffix = suffixes[Math.floor(Math.random() * suffixes.length)];
+    }
+  }
+  
+  // Build full name
+  let fullName = "";
+  if (parts.prefix) fullName += parts.prefix + " ";
+  if (parts.adjective) fullName += parts.adjective + " ";
+  fullName += parts.baseName;
+  if (parts.suffix) fullName += " " + parts.suffix;
+  
+  // Build description
+  let displayDescription = `A ${options.rarity} quality ${baseName.toLowerCase()}`;
+  if (options.crafterName) {
+    displayDescription += `. Crafted by: ${options.crafterName}`;
+    if (options.rankLabel && options.rankLabel !== 'Novice') {
+      displayDescription += ` (${options.rankLabel})`;
+    }
+  }
+  
+  return {
+    fullName,
+    parts,
+    displayDescription
+  };
+}
+
+// Generate a random unique identifier suffix for truly unique names
+export function generateUniqueItemId(): string {
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  let result = '';
+  for (let i = 0; i < 4; i++) {
+    result += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return result;
 }

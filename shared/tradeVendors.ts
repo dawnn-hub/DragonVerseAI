@@ -175,3 +175,92 @@ export function getRandomGrinkQuote(): string {
   const index = Math.floor(Math.random() * GRINK_THE_HAGGLER.quotes.length);
   return GRINK_THE_HAGGLER.quotes[index];
 }
+
+// Interface for crafted items that can be sold to vendors
+export interface CraftedVendorItem {
+  id: string;
+  generatedName: string;
+  baseName: string;
+  rarity: string;
+  itemType: string;
+  description: string;
+  gpValue: number;
+  crafterName: string;
+  isCriticalSuccess: boolean;
+}
+
+// Calculate sell price for a crafted item
+export function calculateCraftedItemSellPrice(gpValue: number, rarity: string, isCriticalSuccess: boolean): number {
+  let baseMultiplier = 0.5; // Vendors pay 50% of item value
+  
+  // Rarity adjustments
+  switch (rarity) {
+    case 'uncommon':
+      baseMultiplier = 0.55;
+      break;
+    case 'rare':
+      baseMultiplier = 0.6;
+      break;
+    case 'epic':
+      baseMultiplier = 0.65;
+      break;
+    case 'legendary':
+      baseMultiplier = 0.7;
+      break;
+  }
+  
+  // Critical success items are worth more
+  if (isCriticalSuccess) {
+    baseMultiplier += 0.1;
+  }
+  
+  return Math.max(1, Math.floor(gpValue * baseMultiplier));
+}
+
+// Calculate buy price for a crafted item (when vendor sells it back)
+export function calculateCraftedItemBuyPrice(gpValue: number, rarity: string, isCriticalSuccess: boolean): number {
+  let baseMultiplier = 1.0; // Vendors sell at full value
+  
+  // Rarity adjustments - rarer items have higher markups
+  switch (rarity) {
+    case 'uncommon':
+      baseMultiplier = 1.1;
+      break;
+    case 'rare':
+      baseMultiplier = 1.25;
+      break;
+    case 'epic':
+      baseMultiplier = 1.5;
+      break;
+    case 'legendary':
+      baseMultiplier = 2.0;
+      break;
+  }
+  
+  // Critical success items command premium prices
+  if (isCriticalSuccess) {
+    baseMultiplier += 0.25;
+  }
+  
+  return Math.max(1, Math.floor(gpValue * baseMultiplier));
+}
+
+// Generate Grink's reaction to seeing a crafted item
+export function getGrinkCraftedItemReaction(rarity: string, isCriticalSuccess: boolean): string {
+  if (isCriticalSuccess) {
+    return "Ooh! Masterwork! Grink's eyes sparkle-sparkle! Very-very good work, friend-friend!";
+  }
+  
+  switch (rarity) {
+    case 'legendary':
+      return "By the great berry horn! This... this is LEGENDARY! Grink must have it!";
+    case 'epic':
+      return "Magnificent craftsmanship! Grink impressed-impressed!";
+    case 'rare':
+      return "Ooh, rare quality! Grink pay good-good price for this!";
+    case 'uncommon':
+      return "Nice work-work! Grink interested in buying!";
+    default:
+      return "Hmm, decent quality. Grink make fair offer!";
+  }
+}

@@ -774,6 +774,45 @@ export const insertCraftingProjectEventSchema = createInsertSchema(craftingProje
 export type InsertCraftingProjectEvent = z.infer<typeof insertCraftingProjectEventSchema>;
 export type CraftingProjectEvent = typeof craftingProjectEvents.$inferSelect;
 
+// Crafted Items - Player-made items with unique names and attribution
+export const craftedItems = pgTable("crafted_items", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  characterId: varchar("character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  crafterName: text("crafter_name").notNull(), // Character name at time of creation
+  professionSlug: text("profession_slug").notNull(),
+  recipeSlug: text("recipe_slug").notNull(),
+  generatedName: text("generated_name").notNull(), // AI/procedurally generated unique name
+  baseName: text("base_name").notNull(), // Original recipe item name
+  rarity: text("rarity").notNull().default("common"), // common, uncommon, rare, epic, legendary
+  itemType: text("item_type").notNull(), // weapon, armor, potion, gear, trinket, etc.
+  description: text("description").notNull(), // Includes "Crafted by: [Name]"
+  properties: jsonb("properties").default({}), // Item stats, effects, bonuses
+  gpValue: integer("gp_value").notNull().default(0),
+  isCriticalSuccess: boolean("is_critical_success").notNull().default(false),
+  criticalBonus: text("critical_bonus"), // Enhanced quality, extra effect, etc.
+  regionCrafted: text("region_crafted"), // Where it was crafted
+  materialsUsed: jsonb("materials_used").default([]), // Snapshot of materials
+  craftedAt: timestamp("crafted_at").defaultNow().notNull(),
+  isEquipped: boolean("is_equipped").notNull().default(false),
+  isSold: boolean("is_sold").notNull().default(false),
+  soldAt: timestamp("sold_at"),
+  soldPrice: integer("sold_price"),
+}, (table) => [
+  index("idx_crafted_items_character").on(table.characterId),
+  index("idx_crafted_items_profession").on(table.professionSlug),
+  index("idx_crafted_items_rarity").on(table.rarity),
+  index("idx_crafted_items_crafter").on(table.crafterName),
+]);
+
+export const insertCraftedItemSchema = createInsertSchema(craftedItems).omit({
+  id: true,
+  craftedAt: true,
+  soldAt: true,
+});
+
+export type InsertCraftedItem = z.infer<typeof insertCraftedItemSchema>;
+export type CraftedItem = typeof craftedItems.$inferSelect;
+
 // Vendor Profiles - NPC merchants (Grink the Haggler)
 export const vendorProfiles = pgTable("vendor_profiles", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),

@@ -8,7 +8,7 @@ export interface QuestObjective {
 }
 
 export interface QuestReward {
-  type: 'gold' | 'item' | 'material' | 'discount' | 'reputation' | 'recipe' | 'tool';
+  type: 'gold' | 'item' | 'material' | 'discount' | 'reputation' | 'recipe' | 'tool' | 'professionXp';
   value: number | string;
   description: string;
 }
@@ -49,7 +49,11 @@ export const QUEST_TEMPLATES: QuestTemplateData[] = [
     synopsis: "The cook needs fresh berries for a special stew that will boost the camp's morale.",
     regionSlug: "berry-meadows",
     objectives: [{ type: "gather", target: "berries", quantity: 20, description: "Gather 20 Berries from Berry Meadows" }],
-    rewards: [{ type: "gold", value: 25, description: "25 gold pieces" }, { type: "item", value: "cook-buff", description: "+1 to Cooking checks for 1 week" }],
+    rewards: [
+      { type: "gold", value: 25, description: "25 gold pieces" },
+      { type: "item", value: "cook-buff", description: "+1 to Cooking checks for 1 week" },
+      { type: "professionXp", value: 25, description: "+25 Profession XP (choose profession)" }
+    ],
     levelMin: 1,
     levelMax: 5,
     repeatable: true,
@@ -62,7 +66,10 @@ export const QUEST_TEMPLATES: QuestTemplateData[] = [
     giverName: "Grink the Haggler",
     synopsis: "Grink needs bunny pelts for a special order. Sell him 10 pelts for a discount.",
     objectives: [{ type: "trade", target: "pelts", quantity: 10, description: "Sell 10 Bunny Pelts to Grink" }],
-    rewards: [{ type: "discount", value: 20, description: "20% discount on next purchase" }],
+    rewards: [
+      { type: "discount", value: 20, description: "20% discount on next purchase" },
+      { type: "professionXp", value: 30, description: "+30 Profession XP (choose profession)" }
+    ],
     levelMin: 1,
     levelMax: 10,
     repeatable: true,
@@ -76,7 +83,10 @@ export const QUEST_TEMPLATES: QuestTemplateData[] = [
     synopsis: "The tinker needs crystals for a new invention. But beware—the caves are guarded!",
     regionSlug: "crystal-caves",
     objectives: [{ type: "gather", target: "crystals", quantity: 15, description: "Mine 15 Crystal Shards from Crystal Caves" }],
-    rewards: [{ type: "tool", value: "rare-tool", description: "Rare Jeweler Tool (+1 to checks)" }],
+    rewards: [
+      { type: "tool", value: "rare-tool", description: "Rare Jeweler Tool (+1 to checks)" },
+      { type: "professionXp", value: 50, description: "+50 Profession XP (choose profession)" }
+    ],
     levelMin: 3,
     levelMax: 10,
     repeatable: true,
@@ -90,7 +100,11 @@ export const QUEST_TEMPLATES: QuestTemplateData[] = [
     synopsis: "A corrupted Bunny King threatens the warrens. Defeat it to restore peace.",
     regionSlug: "bunny-warrens",
     objectives: [{ type: "hunt", target: "bunny-king", quantity: 1, description: "Defeat the Bunny King in the Warrens" }],
-    rewards: [{ type: "material", value: "king-pelt", description: "King Bunny Pelt (Epic material)" }, { type: "gold", value: 100, description: "100 gold pieces" }],
+    rewards: [
+      { type: "material", value: "king-pelt", description: "King Bunny Pelt (Epic material)" },
+      { type: "gold", value: 100, description: "100 gold pieces" },
+      { type: "professionXp", value: 100, description: "+100 Profession XP (choose profession)" }
+    ],
     levelMin: 5,
     levelMax: 15,
     repeatable: true,
@@ -104,7 +118,11 @@ export const QUEST_TEMPLATES: QuestTemplateData[] = [
     synopsis: "The scout needs updated maps of the Timber Thickets region.",
     regionSlug: "timber-thickets",
     objectives: [{ type: "explore", target: "hexes", quantity: 5, description: "Explore 5 hexes in Timber Thickets", regionSlug: "timber-thickets" }],
-    rewards: [{ type: "gold", value: 50, description: "50 gold pieces" }, { type: "reputation", value: 10, description: "+10 Camp Reputation" }],
+    rewards: [
+      { type: "gold", value: 50, description: "50 gold pieces" },
+      { type: "reputation", value: 10, description: "+10 Camp Reputation" },
+      { type: "professionXp", value: 35, description: "+35 Profession XP (choose profession)" }
+    ],
     levelMin: 2,
     levelMax: 8,
     repeatable: true,
@@ -121,7 +139,10 @@ export const QUEST_TEMPLATES: QuestTemplateData[] = [
       { type: "gather", target: "coal", quantity: 10, description: "Gather 10 Smithing Coal" },
       { type: "gather", target: "iron-ore", quantity: 5, description: "Gather 5 Iron Ore" },
     ],
-    rewards: [{ type: "gold", value: 75, description: "75 gold pieces" }],
+    rewards: [
+      { type: "gold", value: 75, description: "75 gold pieces" },
+      { type: "professionXp", value: 45, description: "+45 Profession XP (choose profession)" }
+    ],
     levelMin: 4,
     levelMax: 12,
     repeatable: true,
@@ -135,7 +156,10 @@ export const QUEST_TEMPLATES: QuestTemplateData[] = [
     synopsis: "A fey spirit whispers of a hidden cache in the meadows. Find it!",
     regionSlug: "berry-meadows",
     objectives: [{ type: "find", target: "secret-cache", quantity: 1, description: "Find the hidden cache in Berry Meadows (Investigation DC 16)" }],
-    rewards: [{ type: "material", value: "rare-bundle", description: "Rare material bundle" }],
+    rewards: [
+      { type: "material", value: "rare-bundle", description: "Rare material bundle" },
+      { type: "professionXp", value: 75, description: "+75 Profession XP (choose profession)" }
+    ],
     levelMin: 3,
     levelMax: 10,
     repeatable: true,
@@ -148,7 +172,11 @@ export const QUEST_TEMPLATES: QuestTemplateData[] = [
     giverName: "Regional Scout",
     synopsis: "Goblins are attacking the camp! Help defend it!",
     objectives: [{ type: "hunt", target: "goblins", quantity: 5, description: "Defeat 5 goblin raiders" }],
-    rewards: [{ type: "gold", value: 100, description: "100 gold pieces" }, { type: "reputation", value: 25, description: "+25 Camp Reputation" }],
+    rewards: [
+      { type: "gold", value: 100, description: "100 gold pieces" },
+      { type: "reputation", value: 25, description: "+25 Camp Reputation" },
+      { type: "professionXp", value: 60, description: "+60 Profession XP (choose profession)" }
+    ],
     levelMin: 3,
     levelMax: 10,
     repeatable: true,
@@ -165,7 +193,10 @@ export const QUEST_TEMPLATES: QuestTemplateData[] = [
       { type: "gather", target: "pigments", quantity: 10, description: "Gather 10 Mineral Pigments" },
       { type: "deliver", target: "treant-guardian", quantity: 1, description: "Deliver to Treant Guardian" },
     ],
-    rewards: [{ type: "item", value: "buff", description: "Temporary nature buff" }],
+    rewards: [
+      { type: "item", value: "buff", description: "Temporary nature buff" },
+      { type: "professionXp", value: 40, description: "+40 Profession XP (choose profession)" }
+    ],
     levelMin: 2,
     levelMax: 8,
     repeatable: true,
@@ -178,7 +209,11 @@ export const QUEST_TEMPLATES: QuestTemplateData[] = [
     giverName: "Halfling Farmer",
     synopsis: "Craft a healing potion to help the farmer's sick livestock.",
     objectives: [{ type: "craft", target: "healing-potion", quantity: 1, description: "Craft 1 Healing Potion" }],
-    rewards: [{ type: "gold", value: 30, description: "30 gold pieces" }, { type: "reputation", value: 5, description: "+5 Camp Reputation" }],
+    rewards: [
+      { type: "gold", value: 30, description: "30 gold pieces" },
+      { type: "reputation", value: 5, description: "+5 Camp Reputation" },
+      { type: "professionXp", value: 35, description: "+35 Profession XP (choose profession)" }
+    ],
     levelMin: 1,
     levelMax: 5,
     repeatable: true,
@@ -192,7 +227,11 @@ export const QUEST_TEMPLATES: QuestTemplateData[] = [
     synopsis: "Giant spiders are overrunning Weaver's Weald. Thin their numbers!",
     regionSlug: "weavers-weald",
     objectives: [{ type: "hunt", target: "giant-spiders", quantity: 3, description: "Hunt 3 Giant Spiders in Weaver's Weald" }],
-    rewards: [{ type: "material", value: "spider-silk", description: "5 Spider Silk" }, { type: "gold", value: 40, description: "40 gold pieces" }],
+    rewards: [
+      { type: "material", value: "spider-silk", description: "5 Spider Silk" },
+      { type: "gold", value: 40, description: "40 gold pieces" },
+      { type: "professionXp", value: 45, description: "+45 Profession XP (choose profession)" }
+    ],
     levelMin: 3,
     levelMax: 8,
     repeatable: true,
@@ -206,7 +245,10 @@ export const QUEST_TEMPLATES: QuestTemplateData[] = [
     synopsis: "Ancient relics lie beneath Tinker's Tarns. Recover them!",
     regionSlug: "tinkers-tarns",
     objectives: [{ type: "gather", target: "scraps", quantity: 20, description: "Gather 20 Mechanical Scraps" }],
-    rewards: [{ type: "recipe", value: "gadget-recipe", description: "Rare Gadget Blueprint" }],
+    rewards: [
+      { type: "recipe", value: "gadget-recipe", description: "Rare Gadget Blueprint" },
+      { type: "professionXp", value: 55, description: "+55 Profession XP (choose profession)" }
+    ],
     levelMin: 4,
     levelMax: 12,
     repeatable: true,
@@ -219,7 +261,10 @@ export const QUEST_TEMPLATES: QuestTemplateData[] = [
     giverName: "Grink the Haggler",
     synopsis: "Prove yourself as a trader! Sell 20 items to Grink.",
     objectives: [{ type: "trade", target: "any-items", quantity: 20, description: "Sell 20 items to Grink" }],
-    rewards: [{ type: "discount", value: 15, description: "Permanent 15% better rates with Grink" }],
+    rewards: [
+      { type: "discount", value: 15, description: "Permanent 15% better rates with Grink" },
+      { type: "professionXp", value: 150, description: "+150 Profession XP (choose profession)" }
+    ],
     levelMin: 1,
     levelMax: 20,
     repeatable: false,
@@ -233,7 +278,10 @@ export const QUEST_TEMPLATES: QuestTemplateData[] = [
     synopsis: "Wolves are threatening the meadow bunnies. Drive them off!",
     regionSlug: "berry-meadows",
     objectives: [{ type: "hunt", target: "wolves", quantity: 3, description: "Hunt 3 Wolves in Berry Meadows" }],
-    rewards: [{ type: "gold", value: 50, description: "50 gold pieces" }],
+    rewards: [
+      { type: "gold", value: 50, description: "50 gold pieces" },
+      { type: "professionXp", value: 40, description: "+40 Profession XP (choose profession)" }
+    ],
     levelMin: 2,
     levelMax: 6,
     repeatable: true,
@@ -247,7 +295,11 @@ export const QUEST_TEMPLATES: QuestTemplateData[] = [
     synopsis: "The cook needs wild honey for special recipes.",
     regionSlug: "berry-meadows",
     objectives: [{ type: "gather", target: "honey", quantity: 5, description: "Gather 5 Wild Honey" }],
-    rewards: [{ type: "gold", value: 35, description: "35 gold pieces" }, { type: "item", value: "honey-cake", description: "Honey Cake (restores 2d4 HP)" }],
+    rewards: [
+      { type: "gold", value: 35, description: "35 gold pieces" },
+      { type: "item", value: "honey-cake", description: "Honey Cake (restores 2d4 HP)" },
+      { type: "professionXp", value: 30, description: "+30 Profession XP (choose profession)" }
+    ],
     levelMin: 2,
     levelMax: 6,
     repeatable: true,
