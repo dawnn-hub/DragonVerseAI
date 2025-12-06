@@ -234,6 +234,8 @@ export const soloSessions = pgTable("solo_sessions", {
   classResources: jsonb("class_resources").default({}), // ClassResources - Rage uses, Ki points, Channel Divinity, etc.
   conditions: text("conditions").array().default([]), // ['poisoned', 'prone', etc.]
   narrativeState: jsonb("narrative_state").default({}), // AI context, story progress
+  objective: jsonb("objective").default(null), // { type, description, targetMapId, targetHex, discovered, completed }
+  objectivesCompleted: integer("objectives_completed").default(0), // Track total objectives completed
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
@@ -263,6 +265,8 @@ export const soloMaps = pgTable("solo_maps", {
   fogState: jsonb("fog_state").notNull().default([]), // Array of revealed hex coordinates: { q, r }
   playerPosition: jsonb("player_position").default({ q: 0, r: 0 }), // Current player hex position
   exits: jsonb("exits").default([]), // Array of exit points leading to other maps
+  objectiveHex: jsonb("objective_hex").default(null), // { q, r } - Location of campaign objective on this map (if any)
+  hasObjective: boolean("has_objective").default(false), // Whether this map contains the campaign objective
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
