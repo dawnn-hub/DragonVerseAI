@@ -620,8 +620,12 @@ export default function CharacterSheet() {
     }
   };
 
-  // Initialize local state when character loads
+  // Initialize local state when character loads or character data changes
   const characterId = character?.id;
+  const characterInventoryJson = JSON.stringify(character?.inventory || []);
+  const characterCoinsJson = JSON.stringify(character?.coins || {});
+  const characterSpellsJson = JSON.stringify((character?.spells as any)?.prepared || []);
+  
   useEffect(() => {
     if (character) {
       isInitialLoadRef.current = true;
@@ -648,7 +652,7 @@ export default function CharacterSheet() {
         initialLoadTimeoutRef.current = null;
       }
     };
-  }, [characterId]);
+  }, [characterId, characterInventoryJson, characterCoinsJson, characterSpellsJson]);
 
   // Auto-save when inventory, coins, or spells change
   useEffect(() => {
