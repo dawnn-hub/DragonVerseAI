@@ -5581,34 +5581,86 @@ Make it appropriate for the character's level and class. Be creative and atmosph
         
         // ========== STANDARD ACTIONS ==========
         case 'dash': {
+          // Check if action is available (these use the action for the turn)
+          if (activeEncounter && playerTurn?.actionUsed) {
+            res.status(400).json({ error: "You have already used your action this turn" });
+            return;
+          }
+          
+          // PHB p.192: Dash - gain extra movement equal to your speed for this turn
+          const dashSpeed = getPlayerSpeed(character);
+          if (playerTurn) {
+            playerTurn.movementRemaining += dashSpeed;
+            playerTurn.actionUsed = true;
+          }
           effectApplied = 'dash';
-          resultMessage = `${character.name} takes the Dash action! Movement speed is doubled this turn.`;
+          resultMessage = `${character.name} takes the Dash action! Gained ${dashSpeed} ft of movement. (${playerTurn?.movementRemaining || dashSpeed * 2} ft remaining)`;
           break;
         }
         
         case 'disengage': {
+          if (activeEncounter && playerTurn?.actionUsed) {
+            res.status(400).json({ error: "You have already used your action this turn" });
+            return;
+          }
+          
+          // PHB p.192: Disengage - movement doesn't provoke opportunity attacks this turn
+          if (playerTurn) {
+            playerTurn.hasDisengaged = true;
+            playerTurn.actionUsed = true;
+          }
           effectApplied = 'disengage';
           resultMessage = `${character.name} takes the Disengage action! Movement doesn't provoke opportunity attacks this turn.`;
           break;
         }
         
         case 'dodge': {
+          if (activeEncounter && playerTurn?.actionUsed) {
+            res.status(400).json({ error: "You have already used your action this turn" });
+            return;
+          }
+          
+          // PHB p.192: Dodge - attacks against you have disadvantage, DEX saves have advantage
+          if (playerTurn) {
+            playerTurn.isDodging = true;
+            playerTurn.actionUsed = true;
+          }
           effectApplied = 'dodge';
-          resultMessage = `${character.name} takes the Dodge action! Attacks against you have disadvantage.`;
+          resultMessage = `${character.name} takes the Dodge action! Attacks against you have disadvantage until your next turn.`;
           break;
         }
         
         case 'hide': {
-          const stealthCheck = rollDice(1, 20) + dexMod + profBonus;
-          rolls.push({ dice: "1d20", rolls: [stealthCheck - dexMod - profBonus], modifier: dexMod + profBonus, total: stealthCheck, type: "check" });
-          effectApplied = stealthCheck >= 15 ? 'hidden' : null;
-          resultMessage = stealthCheck >= 15 
+          if (activeEncounter && playerTurn?.actionUsed) {
+            res.status(400).json({ error: "You have already used your action this turn" });
+            return;
+          }
+          
+          const stealthRaw = rollDice(1, 20);
+          const stealthCheck = stealthRaw + dexMod + profBonus;
+          rolls.push({ dice: "1d20", rolls: [stealthRaw], modifier: dexMod + profBonus, total: stealthCheck, type: "check" });
+          const hideSuccess = stealthCheck >= 15;
+          effectApplied = hideSuccess ? 'hidden' : null;
+          if (playerTurn) {
+            playerTurn.isHidden = hideSuccess;
+            playerTurn.actionUsed = true;
+          }
+          resultMessage = hideSuccess 
             ? `${character.name} hides successfully! (Stealth: ${stealthCheck}) You are hidden.`
             : `${character.name} fails to hide. (Stealth: ${stealthCheck})`;
           break;
         }
         
         case 'help': {
+          if (activeEncounter && playerTurn?.actionUsed) {
+            res.status(400).json({ error: "You have already used your action this turn" });
+            return;
+          }
+          
+          // PHB p.192: Help - give ally advantage on next ability check or attack roll
+          if (playerTurn) {
+            playerTurn.actionUsed = true;
+          }
           effectApplied = 'helped';
           resultMessage = `${character.name} takes the Help action! An ally has advantage on their next attack or check.`;
           break;
@@ -6609,14 +6661,18 @@ Make it appropriate for the character's level and class. Be creative and atmosph
       }
 
       // Mark action as used and update encounter state (only in combat)
-      if (activeEncounter && combatState && playerTurn && abilityType === 'spell') {
-        const spellActionType = actionType || 'action';
-        
-        if (spellActionType === 'action') {
-          playerTurn.actionUsed = true;
-        } else if (spellActionType === 'bonus') {
-          playerTurn.bonusActionUsed = true;
+      if (activeEncounter && combatState && playerTurn) {
+        // For spells, mark action/bonus action based on spell type
+        if (abilityType === 'spell') {
+          const spellActionType = actionType || 'action';
+          
+          if (spellActionType === 'action') {
+            playerTurn.actionUsed = true;
+          } else if (spellActionType === 'bonus') {
+            playerTurn.bonusActionUsed = true;
+          }
         }
+        // Note: Standard actions (dash, dodge, etc.) already mark actionUsed in their case blocks
         
         combatState.turnStates['player'] = playerTurn;
         
