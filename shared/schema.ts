@@ -961,6 +961,11 @@ export const materialNodes = pgTable("material_nodes", {
   guardedBy: text("guarded_by"),
   isDiscovered: boolean("is_discovered").notNull().default(false),
   discoveredBy: varchar("discovered_by").references(() => characters.id),
+  dcBase: integer("dc_base").notNull().default(10),
+  currentDc: integer("current_dc").notNull().default(10),
+  attempts: integer("attempts").notNull().default(0),
+  quantityRemaining: integer("quantity_remaining").notNull().default(5),
+  isDestroyed: boolean("is_destroyed").notNull().default(false),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("idx_material_nodes_zone").on(table.zoneId),

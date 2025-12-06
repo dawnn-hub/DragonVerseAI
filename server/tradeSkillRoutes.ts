@@ -252,13 +252,68 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
       const region = getRegionForHex(targetQ, targetR);
       const isCamp = isCampHex(targetQ, targetR);
       
+      // Spawn material node on newly explored hex (40% chance)
+      let nodeSpawned = false;
+      let nodeMaterial = null;
+      
+      if (!alreadyExplored && region && !isCamp && Math.random() < 0.4) {
+        const material = rollRandomMaterial(region.slug);
+        if (material) {
+          // Calculate DC based on rarity
+          const dcByRarity: Record<string, number> = {
+            'common': 8,
+            'uncommon': 12,
+            'rare': 15,
+            'epic': 18
+          };
+          const baseDc = dcByRarity[material.rarity] || 10;
+          const baseQuantity = material.rarity === 'epic' ? 2 : material.rarity === 'rare' ? 3 : material.rarity === 'uncommon' ? 4 : 5;
+          
+          await sql`
+            INSERT INTO material_nodes (
+              zone_id, hex_q, hex_r, region_slug, material_slug, material_name, 
+              rarity, dc_base, current_dc, quantity_remaining, depleted, is_destroyed
+            )
+            VALUES (
+              'bunny-berry-hills', ${targetQ}, ${targetR}, ${region.slug}, 
+              ${material.slug}, ${material.name}, ${material.rarity},
+              ${baseDc}, ${baseDc}, ${baseQuantity}, false, false
+            )
+            ON CONFLICT DO NOTHING
+          `;
+          
+          nodeSpawned = true;
+          nodeMaterial = material.name;
+        }
+      }
+      
+      // Random encounter chance (15% on non-camp hexes)
+      let encounter = null;
+      if (!isCamp && Math.random() < 0.15) {
+        // Simple low-CR encounter for trade skills
+        const lowCrMonsters = [
+          { name: 'Giant Rat', cr: '1/8' },
+          { name: 'Stirge', cr: '1/8' },
+          { name: 'Kobold', cr: '1/8' },
+          { name: 'Giant Weasel', cr: '1/8' },
+          { name: 'Giant Badger', cr: '1/4' },
+          { name: 'Wolf', cr: '1/4' },
+          { name: 'Boar', cr: '1/4' }
+        ];
+        const monster = lowCrMonsters[Math.floor(Math.random() * lowCrMonsters.length)];
+        encounter = { monsterName: monster.name, cr: monster.cr };
+      }
+      
       res.json({
         success: true,
         currentHex: { q: targetQ, r: targetR },
         region: region ? { slug: region.slug, name: region.name, biome: region.biome } : null,
         isCamp,
         newlyExplored: !alreadyExplored,
-        exploredHexes
+        exploredHexes,
+        nodeSpawned,
+        nodeMaterial,
+        encounter
       });
     } catch (error) {
       console.error("Failed to move character:", error);
@@ -333,11 +388,17 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
       
       // Get any material nodes in explored hexes
       const nodesResult = await sql`
-        SELECT hex_q, hex_r, material_id, depleted FROM material_nodes
-        WHERE zone_id = 'bunny-berry-hills' AND depleted = false
+        SELECT id, hex_q, hex_r, material_slug as material_id, material_name, rarity, 
+               dc_base, current_dc, attempts, quantity_remaining, is_destroyed, depleted 
+        FROM material_nodes
+        WHERE zone_id = 'bunny-berry-hills' AND depleted = false AND is_destroyed = false
       `;
       
-      const nodes = nodesResult as Array<{ hex_q: number; hex_r: number; material_id: string; depleted: boolean }>;
+      const nodes = nodesResult as Array<{ 
+        id: string; hex_q: number; hex_r: number; material_id: string; material_name: string;
+        rarity: string; dc_base: number; current_dc: number; attempts: number; 
+        quantity_remaining: number; is_destroyed: boolean; depleted: boolean 
+      }>;
       
       // Merge node info into explored hexes
       const hexesWithNodes = exploredHexes.map(hex => {
@@ -354,7 +415,8 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
         currentPosition: {
           q: state.current_hex_q,
           r: state.current_hex_r
-        }
+        },
+        nodes: nodes
       });
     } catch (error) {
       console.error("Failed to get character hexes:", error);
@@ -568,6 +630,144 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
           : success
           ? `You gathered ${yieldAmount} ${material.name}.`
           : `You failed to gather any ${material.name}. DC was ${dc}, you rolled ${totalRoll}.`
+      });
+    } catch (error) {
+      console.error("Failed to gather:", error);
+      res.status(500).json({ error: "Failed to gather materials" });
+    }
+  });
+
+  // New gathering mini-game with DC rolls and node depletion
+  app.post("/api/trade/characters/:characterId/gather-roll", authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { characterId } = req.params;
+      const { nodeId } = req.body;
+      const userId = req.user?.id;
+      
+      const character = await storage.getCharacter(characterId);
+      if (!character || character.userId !== userId) {
+        return res.status(403).json({ error: "Not authorized" });
+      }
+      
+      // Get the material node
+      const nodeResult = await sql`
+        SELECT * FROM material_nodes WHERE id = ${nodeId} AND depleted = false AND is_destroyed = false
+      `;
+      
+      if (nodeResult.length === 0) {
+        return res.status(404).json({ error: "Node not found or already depleted" });
+      }
+      
+      const node = nodeResult[0] as any;
+      
+      // Calculate modifiers (WIS-based gathering)
+      const wisdomMod = Math.floor(((character.wis || 10) - 10) / 2);
+      const profBonus = Math.ceil(character.level / 4) + 1;
+      
+      // Roll d20
+      const d20Roll = Math.floor(Math.random() * 20) + 1;
+      const totalRoll = d20Roll + wisdomMod + profBonus;
+      const currentDc = node.current_dc || node.dc_base || 10;
+      
+      let success = totalRoll >= currentDc;
+      let quantity = 0;
+      let message = "";
+      let nodeDestroyed = false;
+      let nodeDepleted = false;
+      let criticalFail = false;
+      let criticalSuccess = false;
+      
+      if (d20Roll === 1) {
+        // Critical failure - destroy the node!
+        criticalFail = true;
+        nodeDestroyed = true;
+        message = "Critical Failure! You accidentally destroyed the resource node!";
+        
+        await sql`
+          UPDATE material_nodes 
+          SET is_destroyed = true 
+          WHERE id = ${nodeId}
+        `;
+      } else if (d20Roll === 20) {
+        // Critical success - gather extra and reduce DC
+        criticalSuccess = true;
+        success = true;
+        quantity = Math.min(3, node.quantity_remaining || 3);
+        message = `Critical Success! You expertly gathered ${quantity} ${node.material_name || node.material_slug}!`;
+      } else if (success) {
+        // Normal success
+        quantity = 1;
+        message = `Success! You gathered 1 ${node.material_name || node.material_slug}.`;
+      } else {
+        message = `Failed to gather. Rolled ${totalRoll} vs DC ${currentDc}.`;
+      }
+      
+      // Update node state if gathered
+      if (success && !nodeDestroyed) {
+        const newQuantity = Math.max(0, (node.quantity_remaining || 5) - quantity);
+        const newDc = currentDc + 2; // DC increases by 2 each attempt
+        const newAttempts = (node.attempts || 0) + 1;
+        
+        if (newQuantity <= 0) {
+          // Node is depleted
+          nodeDepleted = true;
+          message += " The resource node is now depleted.";
+          
+          await sql`
+            UPDATE material_nodes 
+            SET depleted = true, depleted_at = NOW(), quantity_remaining = 0, 
+                current_dc = ${newDc}, attempts = ${newAttempts}
+            WHERE id = ${nodeId}
+          `;
+        } else {
+          await sql`
+            UPDATE material_nodes 
+            SET quantity_remaining = ${newQuantity}, current_dc = ${newDc}, attempts = ${newAttempts}
+            WHERE id = ${nodeId}
+          `;
+        }
+        
+        // Add materials to inventory
+        const existingInventory = await sql`
+          SELECT * FROM character_material_inventory 
+          WHERE character_id = ${characterId} AND material_id = ${node.material_slug}
+          LIMIT 1
+        `;
+        
+        if (existingInventory.length > 0) {
+          await sql`
+            UPDATE character_material_inventory 
+            SET quantity = quantity + ${quantity}, last_gathered_at = NOW()
+            WHERE character_id = ${characterId} AND material_id = ${node.material_slug}
+          `;
+        } else {
+          await sql`
+            INSERT INTO character_material_inventory (character_id, material_id, quantity, last_gathered_at)
+            VALUES (${characterId}, ${node.material_slug}, ${quantity}, NOW())
+          `;
+        }
+      } else if (!nodeDestroyed) {
+        // Failed attempt still increases DC slightly
+        const newDc = currentDc + 1;
+        const newAttempts = (node.attempts || 0) + 1;
+        
+        await sql`
+          UPDATE material_nodes 
+          SET current_dc = ${newDc}, attempts = ${newAttempts}
+          WHERE id = ${nodeId}
+        `;
+      }
+      
+      res.json({
+        success,
+        roll: totalRoll,
+        dc: currentDc,
+        quantity,
+        message,
+        nodeDestroyed,
+        nodeDepleted,
+        criticalFail,
+        criticalSuccess
       });
     } catch (error) {
       console.error("Failed to gather:", error);
