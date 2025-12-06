@@ -593,19 +593,378 @@ const MONSTER_TEMPLATES: Record<string, Omit<MonsterInstance, 'id' | 'position' 
     actions: [
       { name: 'Scimitar', attackBonus: 3, damage: '1d6+1', damageType: 'slashing', range: '5 ft' }
     ]
+  },
+  kobold: {
+    monsterId: 'kobold',
+    name: 'Kobold',
+    currentHp: 5,
+    maxHp: 5,
+    ac: 12,
+    speed: 30,
+    conditions: [],
+    isHostile: true,
+    str: 7, dex: 15, con: 9, int: 8, wis: 7, cha: 8,
+    actions: [
+      { name: 'Dagger', attackBonus: 4, damage: '1d4+2', damageType: 'piercing', range: '5 ft' },
+      { name: 'Sling', attackBonus: 4, damage: '1d4+2', damageType: 'bludgeoning', range: '30 ft' }
+    ]
+  },
+  hobgoblin: {
+    monsterId: 'hobgoblin',
+    name: 'Hobgoblin',
+    currentHp: 11,
+    maxHp: 11,
+    ac: 18,
+    speed: 30,
+    conditions: [],
+    isHostile: true,
+    str: 13, dex: 12, con: 12, int: 10, wis: 10, cha: 9,
+    actions: [
+      { name: 'Longsword', attackBonus: 3, damage: '1d10+1', damageType: 'slashing', range: '5 ft' },
+      { name: 'Longbow', attackBonus: 3, damage: '1d8+1', damageType: 'piercing', range: '150 ft' }
+    ]
+  },
+  gnoll: {
+    monsterId: 'gnoll',
+    name: 'Gnoll',
+    currentHp: 22,
+    maxHp: 22,
+    ac: 15,
+    speed: 30,
+    conditions: [],
+    isHostile: true,
+    str: 14, dex: 12, con: 11, int: 6, wis: 10, cha: 7,
+    actions: [
+      { name: 'Bite', attackBonus: 4, damage: '1d4+2', damageType: 'piercing', range: '5 ft' },
+      { name: 'Spear', attackBonus: 4, damage: '1d6+2', damageType: 'piercing', range: '5 ft' }
+    ]
+  },
+  bugbear: {
+    monsterId: 'bugbear',
+    name: 'Bugbear',
+    currentHp: 27,
+    maxHp: 27,
+    ac: 16,
+    speed: 30,
+    conditions: [],
+    isHostile: true,
+    str: 15, dex: 14, con: 13, int: 8, wis: 11, cha: 9,
+    actions: [
+      { name: 'Morningstar', attackBonus: 4, damage: '2d8+2', damageType: 'piercing', range: '5 ft' },
+      { name: 'Javelin', attackBonus: 4, damage: '1d6+2', damageType: 'piercing', range: '30 ft' }
+    ]
+  },
+  ghoul: {
+    monsterId: 'ghoul',
+    name: 'Ghoul',
+    currentHp: 22,
+    maxHp: 22,
+    ac: 12,
+    speed: 30,
+    conditions: [],
+    isHostile: true,
+    str: 13, dex: 15, con: 10, int: 7, wis: 10, cha: 6,
+    actions: [
+      { name: 'Bite', attackBonus: 2, damage: '2d6+2', damageType: 'piercing', range: '5 ft' },
+      { name: 'Claws', attackBonus: 4, damage: '2d4+2', damageType: 'slashing', range: '5 ft', description: 'DC 10 CON save or paralyzed for 1 minute' }
+    ]
+  },
+  specter: {
+    monsterId: 'specter',
+    name: 'Specter',
+    currentHp: 22,
+    maxHp: 22,
+    ac: 12,
+    speed: 50,
+    conditions: [],
+    isHostile: true,
+    str: 1, dex: 14, con: 11, int: 10, wis: 10, cha: 11,
+    actions: [
+      { name: 'Life Drain', attackBonus: 4, damage: '3d6', damageType: 'necrotic', range: '5 ft', description: 'DC 10 CON save or max HP reduced by damage dealt' }
+    ]
+  },
+  ogre: {
+    monsterId: 'ogre',
+    name: 'Ogre',
+    currentHp: 59,
+    maxHp: 59,
+    ac: 11,
+    speed: 40,
+    conditions: [],
+    isHostile: true,
+    str: 19, dex: 8, con: 16, int: 5, wis: 7, cha: 7,
+    actions: [
+      { name: 'Greatclub', attackBonus: 6, damage: '2d8+4', damageType: 'bludgeoning', range: '5 ft' },
+      { name: 'Javelin', attackBonus: 6, damage: '2d6+4', damageType: 'piercing', range: '30 ft' }
+    ]
+  },
+  ghast: {
+    monsterId: 'ghast',
+    name: 'Ghast',
+    currentHp: 36,
+    maxHp: 36,
+    ac: 13,
+    speed: 30,
+    conditions: [],
+    isHostile: true,
+    str: 16, dex: 17, con: 10, int: 11, wis: 10, cha: 8,
+    actions: [
+      { name: 'Bite', attackBonus: 3, damage: '2d8+3', damageType: 'piercing', range: '5 ft' },
+      { name: 'Claws', attackBonus: 5, damage: '2d6+3', damageType: 'slashing', range: '5 ft', description: 'DC 10 CON save or paralyzed' }
+    ]
+  },
+  gargoyle: {
+    monsterId: 'gargoyle',
+    name: 'Gargoyle',
+    currentHp: 52,
+    maxHp: 52,
+    ac: 15,
+    speed: 30,
+    conditions: [],
+    isHostile: true,
+    str: 15, dex: 11, con: 16, int: 6, wis: 11, cha: 7,
+    actions: [
+      { name: 'Bite', attackBonus: 4, damage: '1d6+2', damageType: 'piercing', range: '5 ft' },
+      { name: 'Claws', attackBonus: 4, damage: '1d6+2', damageType: 'slashing', range: '5 ft' }
+    ]
+  },
+  wight: {
+    monsterId: 'wight',
+    name: 'Wight',
+    currentHp: 45,
+    maxHp: 45,
+    ac: 14,
+    speed: 30,
+    conditions: [],
+    isHostile: true,
+    str: 15, dex: 14, con: 16, int: 10, wis: 13, cha: 15,
+    actions: [
+      { name: 'Longsword', attackBonus: 4, damage: '1d10+2', damageType: 'slashing', range: '5 ft' },
+      { name: 'Life Drain', attackBonus: 4, damage: '1d6+2', damageType: 'necrotic', range: '5 ft', description: 'DC 13 CON save or max HP reduced' }
+    ]
+  },
+  minotaur: {
+    monsterId: 'minotaur',
+    name: 'Minotaur',
+    currentHp: 76,
+    maxHp: 76,
+    ac: 14,
+    speed: 40,
+    conditions: [],
+    isHostile: true,
+    str: 18, dex: 11, con: 16, int: 6, wis: 16, cha: 9,
+    actions: [
+      { name: 'Greataxe', attackBonus: 6, damage: '2d12+4', damageType: 'slashing', range: '5 ft' },
+      { name: 'Gore', attackBonus: 6, damage: '2d8+4', damageType: 'piercing', range: '5 ft' }
+    ]
+  },
+  owlbear: {
+    monsterId: 'owlbear',
+    name: 'Owlbear',
+    currentHp: 59,
+    maxHp: 59,
+    ac: 13,
+    speed: 40,
+    conditions: [],
+    isHostile: true,
+    str: 20, dex: 12, con: 17, int: 3, wis: 12, cha: 7,
+    actions: [
+      { name: 'Beak', attackBonus: 7, damage: '1d10+5', damageType: 'piercing', range: '5 ft' },
+      { name: 'Claws', attackBonus: 7, damage: '2d8+5', damageType: 'slashing', range: '5 ft' }
+    ]
+  },
+  werewolf: {
+    monsterId: 'werewolf',
+    name: 'Werewolf',
+    currentHp: 58,
+    maxHp: 58,
+    ac: 12,
+    speed: 40,
+    conditions: [],
+    isHostile: true,
+    str: 15, dex: 13, con: 14, int: 10, wis: 11, cha: 10,
+    actions: [
+      { name: 'Bite', attackBonus: 4, damage: '1d8+2', damageType: 'piercing', range: '5 ft', description: 'DC 12 CON save or cursed with lycanthropy' },
+      { name: 'Claws', attackBonus: 4, damage: '2d4+2', damageType: 'slashing', range: '5 ft' }
+    ]
+  },
+  ettin: {
+    monsterId: 'ettin',
+    name: 'Ettin',
+    currentHp: 85,
+    maxHp: 85,
+    ac: 12,
+    speed: 40,
+    conditions: [],
+    isHostile: true,
+    str: 21, dex: 8, con: 17, int: 6, wis: 10, cha: 8,
+    actions: [
+      { name: 'Battleaxe', attackBonus: 7, damage: '2d8+5', damageType: 'slashing', range: '5 ft' },
+      { name: 'Morningstar', attackBonus: 7, damage: '2d8+5', damageType: 'piercing', range: '5 ft' }
+    ]
+  },
+  ghost: {
+    monsterId: 'ghost',
+    name: 'Ghost',
+    currentHp: 45,
+    maxHp: 45,
+    ac: 11,
+    speed: 40,
+    conditions: [],
+    isHostile: true,
+    str: 7, dex: 13, con: 10, int: 10, wis: 12, cha: 17,
+    actions: [
+      { name: 'Withering Touch', attackBonus: 5, damage: '4d6+3', damageType: 'necrotic', range: '5 ft' },
+      { name: 'Horrifying Visage', attackBonus: 0, damage: '0', range: '60 ft', description: 'DC 13 WIS save or frightened and aged 1d4x10 years' }
+    ]
+  },
+  troll: {
+    monsterId: 'troll',
+    name: 'Troll',
+    currentHp: 84,
+    maxHp: 84,
+    ac: 15,
+    speed: 30,
+    conditions: [],
+    isHostile: true,
+    str: 18, dex: 13, con: 20, int: 7, wis: 9, cha: 7,
+    actions: [
+      { name: 'Bite', attackBonus: 7, damage: '1d6+4', damageType: 'piercing', range: '5 ft' },
+      { name: 'Claws', attackBonus: 7, damage: '2d6+4', damageType: 'slashing', range: '5 ft' }
+    ]
+  },
+  wraith: {
+    monsterId: 'wraith',
+    name: 'Wraith',
+    currentHp: 67,
+    maxHp: 67,
+    ac: 13,
+    speed: 60,
+    conditions: [],
+    isHostile: true,
+    str: 6, dex: 16, con: 16, int: 12, wis: 14, cha: 15,
+    actions: [
+      { name: 'Life Drain', attackBonus: 6, damage: '4d8+3', damageType: 'necrotic', range: '5 ft', description: 'DC 14 CON save or max HP reduced' }
+    ]
+  },
+  chimera: {
+    monsterId: 'chimera',
+    name: 'Chimera',
+    currentHp: 114,
+    maxHp: 114,
+    ac: 14,
+    speed: 30,
+    conditions: [],
+    isHostile: true,
+    str: 19, dex: 11, con: 19, int: 3, wis: 14, cha: 10,
+    actions: [
+      { name: 'Bite', attackBonus: 7, damage: '2d6+4', damageType: 'piercing', range: '5 ft' },
+      { name: 'Horns', attackBonus: 7, damage: '1d12+4', damageType: 'bludgeoning', range: '5 ft' },
+      { name: 'Fire Breath', attackBonus: 0, damage: '7d8', damageType: 'fire', range: '15 ft cone', description: 'DC 15 DEX save for half', recharge: '5-6' }
+    ]
+  },
+  oni: {
+    monsterId: 'oni',
+    name: 'Oni',
+    currentHp: 110,
+    maxHp: 110,
+    ac: 16,
+    speed: 30,
+    conditions: [],
+    isHostile: true,
+    str: 19, dex: 11, con: 16, int: 14, wis: 12, cha: 15,
+    actions: [
+      { name: 'Glaive', attackBonus: 7, damage: '2d10+4', damageType: 'slashing', range: '10 ft' },
+      { name: 'Claw', attackBonus: 7, damage: '1d8+4', damageType: 'slashing', range: '5 ft' }
+    ]
+  },
+  hydra: {
+    monsterId: 'hydra',
+    name: 'Hydra',
+    currentHp: 172,
+    maxHp: 172,
+    ac: 15,
+    speed: 30,
+    conditions: [],
+    isHostile: true,
+    str: 20, dex: 12, con: 20, int: 2, wis: 10, cha: 7,
+    actions: [
+      { name: 'Bite (x5)', attackBonus: 8, damage: '1d10+5', damageType: 'piercing', range: '10 ft', description: 'Multiple heads - can attack up to 5 times' }
+    ]
+  },
+  young_red_dragon: {
+    monsterId: 'young_red_dragon',
+    name: 'Young Red Dragon',
+    currentHp: 178,
+    maxHp: 178,
+    ac: 18,
+    speed: 40,
+    conditions: [],
+    isHostile: true,
+    str: 23, dex: 10, con: 21, int: 14, wis: 11, cha: 19,
+    actions: [
+      { name: 'Bite', attackBonus: 10, damage: '2d10+6', damageType: 'piercing', range: '10 ft' },
+      { name: 'Claw', attackBonus: 10, damage: '2d6+6', damageType: 'slashing', range: '5 ft' },
+      { name: 'Fire Breath', attackBonus: 0, damage: '16d6', damageType: 'fire', range: '30 ft cone', description: 'DC 17 DEX save for half', recharge: '5-6' }
+    ]
   }
 };
 
-// Monster XP values by CR (from D&D 5e DMG)
+// Monster XP values by CR (from D&D 5e DMG) - Expanded for all levels
 const MONSTER_CR_XP: Record<string, { cr: number, xp: number }> = {
-  goblin: { cr: 0.25, xp: 50 },
-  skeleton: { cr: 0.25, xp: 50 },
+  // CR 1/8 (25 XP)
   bandit: { cr: 0.125, xp: 25 },
   cultist: { cr: 0.125, xp: 25 },
+  kobold: { cr: 0.125, xp: 25 },
+  // CR 1/4 (50 XP)
+  goblin: { cr: 0.25, xp: 50 },
+  skeleton: { cr: 0.25, xp: 50 },
   wolf: { cr: 0.25, xp: 50 },
   zombie: { cr: 0.25, xp: 50 },
+  // CR 1/2 (100 XP)
   orc: { cr: 0.5, xp: 100 },
-  giant_spider: { cr: 1, xp: 200 }
+  hobgoblin: { cr: 0.5, xp: 100 },
+  gnoll: { cr: 0.5, xp: 100 },
+  // CR 1 (200 XP)
+  giant_spider: { cr: 1, xp: 200 },
+  bugbear: { cr: 1, xp: 200 },
+  ghoul: { cr: 1, xp: 200 },
+  specter: { cr: 1, xp: 200 },
+  // CR 2 (450 XP)
+  ogre: { cr: 2, xp: 450 },
+  ghast: { cr: 2, xp: 450 },
+  gargoyle: { cr: 2, xp: 450 },
+  werewolf: { cr: 3, xp: 700 },
+  // CR 3 (700 XP)
+  wight: { cr: 3, xp: 700 },
+  minotaur: { cr: 3, xp: 700 },
+  owlbear: { cr: 3, xp: 700 },
+  // CR 4 (1100 XP)
+  ettin: { cr: 4, xp: 1100 },
+  ghost: { cr: 4, xp: 1100 },
+  bandit_captain: { cr: 2, xp: 450 },
+  // CR 5 (1800 XP)
+  troll: { cr: 5, xp: 1800 },
+  wraith: { cr: 5, xp: 1800 },
+  salamander: { cr: 5, xp: 1800 },
+  // CR 6 (2300 XP)
+  chimera: { cr: 6, xp: 2300 },
+  cyclops: { cr: 6, xp: 2300 },
+  // CR 7 (2900 XP)
+  oni: { cr: 7, xp: 2900 },
+  shield_guardian: { cr: 7, xp: 2900 },
+  // CR 8 (3900 XP)
+  hydra: { cr: 8, xp: 3900 },
+  frost_giant: { cr: 8, xp: 3900 },
+  // CR 9 (5000 XP)
+  fire_giant: { cr: 9, xp: 5000 },
+  bone_devil: { cr: 9, xp: 5000 },
+  // CR 10+ (Boss tier)
+  young_red_dragon: { cr: 10, xp: 5900 },
+  aboleth: { cr: 10, xp: 5900 },
+  beholder: { cr: 13, xp: 10000 },
+  adult_red_dragon: { cr: 17, xp: 18000 },
+  ancient_red_dragon: { cr: 24, xp: 62000 }
 };
 
 // Get encounter multiplier based on number of monsters (DMG pg 82)
