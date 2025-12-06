@@ -33,7 +33,8 @@ import {
   Zap,
   Target,
   Move,
-  Star
+  Star,
+  Tent
 } from "lucide-react";
 import {
   AlertDialog,
@@ -345,6 +346,7 @@ function CharacterCard({
   character, 
   onDelete, 
   onSoloPlay,
+  onTradeSkills,
   onEdit,
   onGeneratePortrait,
   isDeleting,
@@ -354,6 +356,7 @@ function CharacterCard({
   character: Character; 
   onDelete: () => void;
   onSoloPlay: () => void;
+  onTradeSkills: () => void;
   onEdit: () => void;
   onGeneratePortrait: () => void;
   isDeleting: boolean;
@@ -596,6 +599,15 @@ function CharacterCard({
                 Solo Play
               </Button>
               <Button 
+                onClick={onTradeSkills}
+                size="sm"
+                className="flex-1 gap-1.5 bg-gradient-to-r from-green-500 to-green-600 hover:from-green-600 hover:to-green-700 text-white shadow-md text-xs"
+                data-testid={`button-trade-${character.id}`}
+              >
+                <Tent className="w-3.5 h-3.5" />
+                Trade Skills
+              </Button>
+              <Button 
                 variant="outline"
                 size="sm"
                 className="gap-1 border-amber-300 text-amber-700 hover:bg-amber-50"
@@ -737,6 +749,10 @@ export default function CharacterSelect() {
     setLocation(`/characters/${character.id}/edit`);
   };
 
+  const handleTradeSkills = (character: Character) => {
+    setLocation(`/trade/${character.id}`);
+  };
+
   if (authLoading) {
     return (
       <div className="min-h-screen parchment-light flex items-center justify-center">
@@ -849,6 +865,7 @@ export default function CharacterSelect() {
                 character={character}
                 onDelete={() => handleDelete(character.id)}
                 onSoloPlay={() => handleSoloPlay(character)}
+                onTradeSkills={() => handleTradeSkills(character)}
                 onEdit={() => handleEdit(character)}
                 onGeneratePortrait={() => handleGeneratePortrait(character.id)}
                 isDeleting={deleteMutation.isPending && deleteId === character.id}
