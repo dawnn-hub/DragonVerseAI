@@ -54,6 +54,7 @@ import { BUNNY_BERRY_HILLS, BUNNY_BERRY_REGIONS, type TradeRegionData } from "@s
 import { CRAFTING_PROFESSIONS, getProfessionBySlug, getRecipesForProfession, CRAFTING_RECIPES, type CraftingProfessionData, type CraftingRecipe } from "@shared/craftingProfessions";
 import { CRAFTING_MATERIALS, getMaterialsForRegion, getMaterialBySlug, type CraftingMaterialData } from "@shared/craftingMaterials";
 import grinkPortrait from "@assets/generated_images/gnarly_goblin_vendor_portrait.png";
+import bunnyHillsBackground from "@assets/generated_images/bunny_hills_with_blacksmith.png";
 import berryBurrowsTile from "@assets/generated_images/berry_burrows_camp_tile.png";
 import berryMeadowsTile from "@assets/generated_images/berry_meadows_region_tile.png";
 import bunnyWarrensTile from "@assets/generated_images/bunny_warrens_region_tile.png";
@@ -765,20 +766,29 @@ export default function TradeSkills() {
   const coins = character.coins as { cp: number; sp: number; ep: number; gp: number; pp: number } || { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 };
 
   return (
-    <div className="min-h-screen parchment-bg p-4">
-      <div className="max-w-7xl mx-auto">
+    <div 
+      className="min-h-screen p-4 relative"
+      style={{
+        backgroundImage: `url(${bunnyHillsBackground})`,
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
+        backgroundAttachment: 'fixed'
+      }}
+    >
+      <div className="absolute inset-0 bg-amber-50/70 backdrop-blur-[2px]" />
+      <div className="max-w-7xl mx-auto relative z-10">
         <div className="flex items-center justify-between mb-6">
           <div className="flex items-center gap-4">
             <Button
               variant="ghost"
               size="icon"
               onClick={() => navigate(`/characters/${characterId}/edit`)}
-              className="text-amber-700 hover:bg-amber-100"
+              className="text-amber-700 hover:bg-amber-100 bg-white/50"
               data-testid="button-back"
             >
               <ArrowLeft className="w-5 h-5" />
             </Button>
-            <div>
+            <div className="bg-white/80 px-4 py-2 rounded-lg">
               <h1 className="text-3xl font-display text-amber-900">Bunny Berry Hills</h1>
               <p className="text-amber-700">{character.name} - Trade Skills Zone</p>
             </div>
