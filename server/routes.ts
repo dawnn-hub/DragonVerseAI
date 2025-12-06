@@ -6950,13 +6950,44 @@ Keep responses concise but immersive. Stay in character as the DM.`;
           const monster = monsters.find(m => m.id === currentCombatant.id);
 
           if (monster && monster.currentHp > 0) {
+            // Build occupied hexes map for collision detection
+            const occupiedHexes: Record<string, string> = {};
+            // Add player position
+            occupiedHexes[`${playerPosition.q},${playerPosition.r}`] = 'player';
+            // Add all living monsters
+            for (const m of monsters) {
+              if (m.currentHp > 0) {
+                occupiedHexes[`${m.position.q},${m.position.r}`] = m.id;
+              }
+            }
+            // Add NPC positions
+            const npcPartyList = (combatState as any).npcPartyMembers || [];
+            for (const [npcId, pos] of Object.entries(npcPositions)) {
+              const npcData = npcPartyList.find((n: any) => n.id === npcId);
+              if (npcData && npcData.currentHp > 0 && pos) {
+                occupiedHexes[`${(pos as any).q},${(pos as any).r}`] = npcId;
+              }
+            }
+            
+            // Format NPC party members for monster targeting
+            const formattedNpcMembers = npcPartyList.filter((n: any) => n.currentHp > 0).map((n: any) => ({
+              id: n.id,
+              name: n.name,
+              currentHp: n.currentHp,
+              maxHp: n.maxHp,
+              ac: n.ac
+            }));
+            
             const result = await executeMonsterTurn(
               monster,
               playerPosition,
               combatMap.layout as HexCell[],
               character,
               sessionId,
-              monsters
+              monsters,
+              formattedNpcMembers,
+              npcPositions,
+              occupiedHexes
             );
 
             monsterActions.push({
@@ -6965,8 +6996,18 @@ Keep responses concise but immersive. Stay in character as the DM.`;
               ...result
             });
 
+            // Apply damage to the appropriate target (player OR NPC)
             if (result.damage && result.hit) {
-              playerDamageTotal += result.damage;
+              if (result.targetType === 'npc' && result.targetId) {
+                // Apply damage to NPC party member
+                const npcTarget = npcPartyList.find((n: any) => n.id === result.targetId);
+                if (npcTarget) {
+                  npcTarget.currentHp = Math.max(0, npcTarget.currentHp - result.damage);
+                }
+              } else {
+                // Apply damage to player (default)
+                playerDamageTotal += result.damage;
+              }
             }
 
             if (result.newPosition) {
@@ -8502,14 +8543,44 @@ Keep responses concise but immersive. Stay in character as the DM.`;
           const monster = monsters.find(m => m.id === currentCombatant.id);
 
           if (monster && monster.currentHp > 0) {
-            // Execute monster turn with AI-powered tactics
+            // Build occupied hexes map for collision detection
+            const occupiedHexes: Record<string, string> = {};
+            // Add player position
+            occupiedHexes[`${playerPosition.q},${playerPosition.r}`] = 'player';
+            // Add all living monsters
+            for (const m of monsters) {
+              if (m.currentHp > 0) {
+                occupiedHexes[`${m.position.q},${m.position.r}`] = m.id;
+              }
+            }
+            // Add NPC positions
+            for (const [npcId, pos] of Object.entries(npcPositions)) {
+              const npcData = npcPartyMembers.find((n: any) => n.id === npcId);
+              if (npcData && npcData.currentHp > 0 && pos) {
+                occupiedHexes[`${(pos as any).q},${(pos as any).r}`] = npcId;
+              }
+            }
+            
+            // Format NPC party members for monster targeting
+            const formattedNpcMembers = npcPartyMembers.filter((n: any) => n.currentHp > 0).map((n: any) => ({
+              id: n.id,
+              name: n.name,
+              currentHp: n.currentHp,
+              maxHp: n.maxHp,
+              ac: n.ac
+            }));
+            
+            // Execute monster turn with AI-powered tactics (now targets both player AND NPCs)
             const result = await executeMonsterTurn(
               monster,
               playerPosition,
               combatMap.layout as HexCell[],
               character,
               sessionId,
-              monsters // Pass all monsters for ally awareness
+              monsters,
+              formattedNpcMembers,
+              npcPositions,
+              occupiedHexes
             );
 
             monsterActions.push({
@@ -8518,8 +8589,18 @@ Keep responses concise but immersive. Stay in character as the DM.`;
               ...result
             });
 
+            // Apply damage to the appropriate target (player OR NPC)
             if (result.damage && result.hit) {
-              playerDamageTotal += result.damage;
+              if (result.targetType === 'npc' && result.targetId) {
+                // Apply damage to NPC party member
+                const npcTarget = npcPartyMembers.find((n: any) => n.id === result.targetId);
+                if (npcTarget) {
+                  npcTarget.currentHp = Math.max(0, npcTarget.currentHp - result.damage);
+                }
+              } else {
+                // Apply damage to player (default)
+                playerDamageTotal += result.damage;
+              }
             }
 
             // Handle fled monsters - remove from combat

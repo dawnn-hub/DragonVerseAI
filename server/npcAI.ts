@@ -124,6 +124,33 @@ export function makeHealerDecision(context: CombatContext): NPCDecision {
   const { npc, playerHp, playerMaxHp, enemies } = context;
   const lowestAlly = getLowestHpAlly(context);
   
+  // CRITICAL HEALING: Anyone below 35% HP takes absolute priority
+  if (lowestAlly && lowestAlly.hpPercent < 0.35 && canCastHealingSpell(npc)) {
+    const healingSpell = npc.preparedSpells.find(s => 
+      ['Healing Word', 'Cure Wounds', 'Mass Healing Word'].includes(s)
+    );
+    
+    if (healingSpell) {
+      return {
+        actionType: 'heal',
+        spellName: healingSpell,
+        targetId: lowestAlly.id,
+        reasoning: `${npc.name} rushes to cast ${healingSpell} on critically injured ${lowestAlly.name} (${Math.round(lowestAlly.hpPercent * 100)}% HP)!`
+      };
+    }
+  }
+  
+  // Player critical check (below 30%)
+  if (playerHp / playerMaxHp < 0.3 && canCastHealingSpell(npc)) {
+    return {
+      actionType: 'heal',
+      spellName: npc.preparedSpells.find(s => ['Healing Word', 'Cure Wounds'].includes(s)) || 'Healing Word',
+      targetId: 'player',
+      reasoning: `${npc.name} heals the critically injured player`
+    };
+  }
+  
+  // MODERATE HEALING: Anyone below 50% HP still gets healed if enemies aren't threatening
   if (lowestAlly && lowestAlly.hpPercent < 0.5 && canCastHealingSpell(npc)) {
     const healingSpell = npc.preparedSpells.find(s => 
       ['Healing Word', 'Cure Wounds', 'Mass Healing Word'].includes(s)
@@ -137,15 +164,6 @@ export function makeHealerDecision(context: CombatContext): NPCDecision {
         reasoning: `${npc.name} casts ${healingSpell} on ${lowestAlly.name} (${Math.round(lowestAlly.hpPercent * 100)}% HP)`
       };
     }
-  }
-  
-  if (playerHp / playerMaxHp < 0.3 && canCastHealingSpell(npc)) {
-    return {
-      actionType: 'heal',
-      spellName: 'Healing Word',
-      targetId: 'player',
-      reasoning: `${npc.name} heals the critically injured player`
-    };
   }
   
   const nearestEnemy = getNearestEnemy(npc.position, enemies);
