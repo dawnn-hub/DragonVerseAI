@@ -151,7 +151,10 @@ async function endCombatTurn(sessionId: string): Promise<any> {
     method: "POST",
     headers: { "Content-Type": "application/json" },
   });
-  if (!res.ok) throw new Error("Failed to end turn");
+  if (!res.ok) {
+    const err = await res.json();
+    throw new Error(err.details || err.error || "Failed to end turn");
+  }
   return res.json();
 }
 
