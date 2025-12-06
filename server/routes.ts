@@ -1330,14 +1330,52 @@ interface TreasureLoot {
   items: { name: string; rarity: string; type: string }[];
 }
 
-// Magic items by rarity (simplified from DMG Magic Item Tables)
-const MAGIC_ITEMS = {
+// Loot item pools by rarity tier (DMG-style, expanded)
+// Rarity order: Mundane < Common < Uncommon < Rare < Very Rare < Legendary < Artifact
+const LOOT_ITEMS = {
+  mundane: [
+    { name: 'Dagger', type: 'Weapon' },
+    { name: 'Handaxe', type: 'Weapon' },
+    { name: 'Javelin', type: 'Weapon' },
+    { name: 'Light Crossbow', type: 'Weapon' },
+    { name: 'Shortbow', type: 'Weapon' },
+    { name: 'Shortsword', type: 'Weapon' },
+    { name: 'Leather Armor', type: 'Armor' },
+    { name: 'Hide Armor', type: 'Armor' },
+    { name: 'Chain Shirt', type: 'Armor' },
+    { name: 'Shield', type: 'Armor' },
+    { name: 'Rope (50 ft)', type: 'Adventuring Gear' },
+    { name: 'Torch (5)', type: 'Adventuring Gear' },
+    { name: 'Rations (3 days)', type: 'Adventuring Gear' },
+    { name: 'Waterskin', type: 'Adventuring Gear' },
+    { name: 'Tinderbox', type: 'Adventuring Gear' },
+    { name: 'Backpack', type: 'Adventuring Gear' },
+    { name: 'Bedroll', type: 'Adventuring Gear' },
+    { name: 'Crowbar', type: 'Adventuring Gear' },
+    { name: 'Grappling Hook', type: 'Adventuring Gear' },
+    { name: 'Lantern (Hooded)', type: 'Adventuring Gear' },
+    { name: 'Oil Flask (3)', type: 'Adventuring Gear' },
+    { name: 'Caltrops (bag of 20)', type: 'Adventuring Gear' },
+    { name: 'Healer\'s Kit', type: 'Adventuring Gear' },
+    { name: 'Antitoxin Vial', type: 'Adventuring Gear' },
+  ],
   common: [
     { name: 'Potion of Healing', type: 'Potion' },
     { name: 'Spell Scroll (Cantrip)', type: 'Scroll' },
     { name: 'Potion of Climbing', type: 'Potion' },
     { name: 'Candle of the Deep', type: 'Wondrous' },
     { name: 'Cloak of Billowing', type: 'Wondrous' },
+    { name: 'Clockwork Amulet', type: 'Wondrous' },
+    { name: 'Ear Horn of Hearing', type: 'Wondrous' },
+    { name: 'Hat of Vermin', type: 'Wondrous' },
+    { name: 'Mystery Key', type: 'Wondrous' },
+    { name: 'Orb of Direction', type: 'Wondrous' },
+    { name: 'Pole of Collapsing', type: 'Wondrous' },
+    { name: 'Pot of Awakening', type: 'Wondrous' },
+    { name: 'Rope of Mending', type: 'Wondrous' },
+    { name: 'Tankard of Sobriety', type: 'Wondrous' },
+    { name: 'Veteran\'s Cane', type: 'Wondrous' },
+    { name: 'Silvered Weapon', type: 'Weapon' },
   ],
   uncommon: [
     { name: 'Potion of Greater Healing', type: 'Potion' },
@@ -1348,7 +1386,30 @@ const MAGIC_ITEMS = {
     { name: 'Goggles of Night', type: 'Wondrous' },
     { name: 'Ring of Protection', type: 'Ring' },
     { name: 'Spell Scroll (1st Level)', type: 'Scroll' },
+    { name: 'Spell Scroll (2nd Level)', type: 'Scroll' },
     { name: 'Wand of Magic Missiles', type: 'Wand' },
+    { name: 'Gloves of Thievery', type: 'Wondrous' },
+    { name: 'Bracers of Archery', type: 'Wondrous' },
+    { name: 'Circlet of Blasting', type: 'Wondrous' },
+    { name: 'Cloak of Protection', type: 'Wondrous' },
+    { name: 'Dust of Disappearance', type: 'Wondrous' },
+    { name: 'Eyes of Minute Seeing', type: 'Wondrous' },
+    { name: 'Gauntlets of Ogre Power', type: 'Wondrous' },
+    { name: 'Headband of Intellect', type: 'Wondrous' },
+    { name: 'Immovable Rod', type: 'Wondrous' },
+    { name: 'Lantern of Revealing', type: 'Wondrous' },
+    { name: 'Medallion of Thoughts', type: 'Wondrous' },
+    { name: 'Pearl of Power', type: 'Wondrous' },
+    { name: 'Periapt of Wound Closure', type: 'Wondrous' },
+    { name: 'Ring of Jumping', type: 'Ring' },
+    { name: 'Ring of Swimming', type: 'Ring' },
+    { name: 'Ring of Water Walking', type: 'Ring' },
+    { name: 'Rope of Climbing', type: 'Wondrous' },
+    { name: 'Slippers of Spider Climbing', type: 'Wondrous' },
+    { name: 'Stone of Good Luck', type: 'Wondrous' },
+    { name: 'Wand of Web', type: 'Wand' },
+    { name: 'Wind Fan', type: 'Wondrous' },
+    { name: 'Winged Boots', type: 'Wondrous' },
   ],
   rare: [
     { name: 'Potion of Superior Healing', type: 'Potion' },
@@ -1359,6 +1420,34 @@ const MAGIC_ITEMS = {
     { name: 'Flame Tongue', type: 'Weapon' },
     { name: 'Ring of Spell Storing', type: 'Ring' },
     { name: 'Staff of the Woodlands', type: 'Staff' },
+    { name: 'Armor of Resistance', type: 'Armor' },
+    { name: 'Belt of Dwarvenkind', type: 'Wondrous' },
+    { name: 'Boots of Speed', type: 'Wondrous' },
+    { name: 'Cloak of Displacement', type: 'Wondrous' },
+    { name: 'Cloak of the Bat', type: 'Wondrous' },
+    { name: 'Cube of Force', type: 'Wondrous' },
+    { name: 'Daern\'s Instant Fortress', type: 'Wondrous' },
+    { name: 'Dragon Slayer', type: 'Weapon' },
+    { name: 'Elven Chain', type: 'Armor' },
+    { name: 'Figurine of Wondrous Power (Silver Raven)', type: 'Wondrous' },
+    { name: 'Helm of Teleportation', type: 'Wondrous' },
+    { name: 'Mace of Disruption', type: 'Weapon' },
+    { name: 'Mantle of Spell Resistance', type: 'Wondrous' },
+    { name: 'Necklace of Fireballs', type: 'Wondrous' },
+    { name: 'Periapt of Proof Against Poison', type: 'Wondrous' },
+    { name: 'Ring of Evasion', type: 'Ring' },
+    { name: 'Ring of Free Action', type: 'Ring' },
+    { name: 'Ring of X-Ray Vision', type: 'Ring' },
+    { name: 'Robe of Eyes', type: 'Wondrous' },
+    { name: 'Staff of Charming', type: 'Staff' },
+    { name: 'Staff of Healing', type: 'Staff' },
+    { name: 'Sun Blade', type: 'Weapon' },
+    { name: 'Sword of Wounding', type: 'Weapon' },
+    { name: 'Wand of Binding', type: 'Wand' },
+    { name: 'Wand of Fear', type: 'Wand' },
+    { name: 'Wand of Fireballs', type: 'Wand' },
+    { name: 'Wand of Lightning Bolts', type: 'Wand' },
+    { name: 'Wand of Paralysis', type: 'Wand' },
   ],
   very_rare: [
     { name: '+3 Weapon', type: 'Weapon' },
@@ -1366,10 +1455,253 @@ const MAGIC_ITEMS = {
     { name: 'Cloak of Invisibility', type: 'Wondrous' },
     { name: 'Ring of Regeneration', type: 'Ring' },
     { name: 'Vorpal Sword', type: 'Weapon' },
+    { name: 'Amulet of the Planes', type: 'Wondrous' },
+    { name: 'Animated Shield', type: 'Armor' },
+    { name: 'Belt of Giant Strength (Fire)', type: 'Wondrous' },
+    { name: 'Belt of Giant Strength (Frost)', type: 'Wondrous' },
+    { name: 'Carpet of Flying', type: 'Wondrous' },
+    { name: 'Dancing Sword', type: 'Weapon' },
+    { name: 'Demon Armor', type: 'Armor' },
+    { name: 'Dwarven Plate', type: 'Armor' },
+    { name: 'Dwarven Thrower', type: 'Weapon' },
+    { name: 'Efreeti Chain', type: 'Armor' },
+    { name: 'Frost Brand', type: 'Weapon' },
+    { name: 'Helm of Brilliance', type: 'Wondrous' },
+    { name: 'Horn of Valhalla (Bronze)', type: 'Wondrous' },
+    { name: 'Instrument of the Bards (Anstruth Harp)', type: 'Wondrous' },
+    { name: 'Ioun Stone (Mastery)', type: 'Wondrous' },
+    { name: 'Manual of Bodily Health', type: 'Wondrous' },
+    { name: 'Mirror of Life Trapping', type: 'Wondrous' },
+    { name: 'Nine Lives Stealer', type: 'Weapon' },
+    { name: 'Oathbow', type: 'Weapon' },
+    { name: 'Ring of Shooting Stars', type: 'Ring' },
+    { name: 'Ring of Telekinesis', type: 'Ring' },
+    { name: 'Robe of Scintillating Colors', type: 'Wondrous' },
+    { name: 'Robe of Stars', type: 'Wondrous' },
+    { name: 'Rod of Absorption', type: 'Rod' },
+    { name: 'Rod of Security', type: 'Rod' },
+    { name: 'Scimitar of Speed', type: 'Weapon' },
+    { name: 'Staff of Fire', type: 'Staff' },
+    { name: 'Staff of Frost', type: 'Staff' },
+    { name: 'Staff of Power', type: 'Staff' },
+    { name: 'Staff of Striking', type: 'Staff' },
+    { name: 'Staff of Thunder and Lightning', type: 'Staff' },
+    { name: 'Spellguard Shield', type: 'Armor' },
+    { name: 'Tome of Clear Thought', type: 'Wondrous' },
+    { name: 'Tome of Leadership and Influence', type: 'Wondrous' },
+    { name: 'Tome of Understanding', type: 'Wondrous' },
+  ],
+  legendary: [
+    { name: '+3 Armor', type: 'Armor' },
+    { name: 'Apparatus of Kwalish', type: 'Wondrous' },
+    { name: 'Armor of Invulnerability', type: 'Armor' },
+    { name: 'Belt of Giant Strength (Cloud)', type: 'Wondrous' },
+    { name: 'Belt of Giant Strength (Storm)', type: 'Wondrous' },
+    { name: 'Cloak of Arachnida', type: 'Wondrous' },
+    { name: 'Crystal Ball (True Seeing)', type: 'Wondrous' },
+    { name: 'Cubic Gate', type: 'Wondrous' },
+    { name: 'Defender', type: 'Weapon' },
+    { name: 'Efreeti Bottle', type: 'Wondrous' },
+    { name: 'Hammer of Thunderbolts', type: 'Weapon' },
+    { name: 'Holy Avenger', type: 'Weapon' },
+    { name: 'Horn of Valhalla (Iron)', type: 'Wondrous' },
+    { name: 'Ioun Stone (Greater Absorption)', type: 'Wondrous' },
+    { name: 'Ioun Stone (Regeneration)', type: 'Wondrous' },
+    { name: 'Iron Flask', type: 'Wondrous' },
+    { name: 'Luck Blade', type: 'Weapon' },
+    { name: 'Plate Armor of Etherealness', type: 'Armor' },
+    { name: 'Ring of Djinni Summoning', type: 'Ring' },
+    { name: 'Ring of Elemental Command', type: 'Ring' },
+    { name: 'Ring of Invisibility', type: 'Ring' },
+    { name: 'Ring of Spell Turning', type: 'Ring' },
+    { name: 'Ring of Three Wishes', type: 'Ring' },
+    { name: 'Robe of the Archmagi', type: 'Wondrous' },
+    { name: 'Rod of Lordly Might', type: 'Rod' },
+    { name: 'Scarab of Protection', type: 'Wondrous' },
+    { name: 'Sphere of Annihilation', type: 'Wondrous' },
+    { name: 'Staff of the Magi', type: 'Staff' },
+    { name: 'Sword of Sharpness', type: 'Weapon' },
+    { name: 'Talisman of Pure Good', type: 'Wondrous' },
+    { name: 'Talisman of Ultimate Evil', type: 'Wondrous' },
+    { name: 'Well of Many Worlds', type: 'Wondrous' },
+  ],
+  artifact: [
+    { name: 'Axe of the Dwarvish Lords', type: 'Artifact' },
+    { name: 'Book of Exalted Deeds', type: 'Artifact' },
+    { name: 'Book of Vile Darkness', type: 'Artifact' },
+    { name: 'Eye and Hand of Vecna', type: 'Artifact' },
+    { name: 'Orb of Dragonkind', type: 'Artifact' },
+    { name: 'Sword of Kas', type: 'Artifact' },
+    { name: 'Wand of Orcus', type: 'Artifact' },
+    { name: 'Blackrazor', type: 'Artifact' },
+    { name: 'Moonblade', type: 'Artifact' },
+    { name: 'Wave', type: 'Artifact' },
+    { name: 'Whelm', type: 'Artifact' },
+    { name: 'Sunsword', type: 'Artifact' },
+    { name: 'Staff of the Forgotten One', type: 'Artifact' },
+    { name: 'Deck of Many Things', type: 'Artifact' },
+    { name: 'Iron Horn of Valhalla (Legendary)', type: 'Artifact' },
+    { name: 'Talisman of the Sphere', type: 'Artifact' },
   ],
 };
 
+// Define monster types for loot purposes
+type MonsterType = 'normal' | 'elite' | 'boss';
+
+// Rarity type for loot
+type LootRarity = 'mundane' | 'common' | 'uncommon' | 'rare' | 'very_rare' | 'legendary' | 'artifact';
+
+// Loot drop rate tables (percentages) - First roll determines IF an item drops
+// Higher CR monsters have better drop chances
+const ITEM_DROP_CHANCE = {
+  normal: {
+    base: 0.25, // 25% base chance for any item
+    perCR: 0.05, // +5% per CR
+    max: 0.60   // Cap at 60%
+  },
+  elite: {
+    base: 0.50, // 50% base chance
+    perCR: 0.05,
+    max: 0.80   // Cap at 80%
+  },
+  boss: {
+    base: 0.85, // 85% base chance (bosses almost always drop something)
+    perCR: 0.02,
+    max: 0.98   // Cap at 98%
+  }
+};
+
+// Rarity distribution tables (cumulative percentages) - Second roll determines rarity
+// Each entry is the cumulative chance threshold for that rarity or lower
+// Normal mobs: max rarity is Rare (no Very Rare, Legendary, or Artifact)
+// Boss mobs: can drop Legendary (5%) and Artifact (5%)
+const RARITY_DISTRIBUTION = {
+  // Normal monsters - can only drop up to Rare
+  normal: {
+    mundane: 0.45,    // 45% mundane
+    common: 0.70,     // 25% common (45-70)
+    uncommon: 0.88,   // 18% uncommon (70-88)
+    rare: 1.00,       // 12% rare (88-100)
+    very_rare: 1.00,  // 0% (unreachable)
+    legendary: 1.00,  // 0% (unreachable)
+    artifact: 1.00    // 0% (unreachable)
+  },
+  // Elite monsters - can drop up to Very Rare (no Legendary/Artifact)
+  elite: {
+    mundane: 0.30,    // 30% mundane
+    common: 0.55,     // 25% common
+    uncommon: 0.75,   // 20% uncommon
+    rare: 0.90,       // 15% rare
+    very_rare: 1.00,  // 10% very rare
+    legendary: 1.00,  // 0% (unreachable)
+    artifact: 1.00    // 0% (unreachable)
+  },
+  // Boss monsters - can drop Legendary (5%) and Artifact (5%)
+  boss: {
+    mundane: 0.10,    // 10% mundane (bosses rarely drop junk)
+    common: 0.25,     // 15% common
+    uncommon: 0.45,   // 20% uncommon
+    rare: 0.65,       // 20% rare
+    very_rare: 0.85,  // 20% very rare
+    legendary: 0.95,  // 10% legendary (boss exclusive)
+    artifact: 1.00    // 5% artifact (boss exclusive)
+  }
+};
+
+// Determine monster type based on CR and monster characteristics
+function determineMonsterType(monsterId: string, cr: number): MonsterType {
+  // Boss indicators: high CR, unique names, or specific monster types
+  const bossIndicators = [
+    'dragon', 'lich', 'beholder', 'demon lord', 'devil lord', 'archmage',
+    'ancient', 'elder', 'archdevil', 'balor', 'pit fiend', 'death knight',
+    'demilich', 'dracolich', 'kraken', 'tarrasque', 'empyrean', 'solar',
+    'planetar', 'mummy lord', 'vampire lord', 'mind flayer arcanist'
+  ];
+  
+  const eliteIndicators = [
+    'captain', 'champion', 'veteran', 'warlord', 'priest', 'mage',
+    'assassin', 'knight', 'gladiator', 'oni', 'troll', 'giant'
+  ];
+  
+  const monsterLower = monsterId.toLowerCase();
+  
+  // Check for boss indicators
+  if (cr >= 10 || bossIndicators.some(b => monsterLower.includes(b))) {
+    return 'boss';
+  }
+  
+  // Check for elite indicators
+  if (cr >= 3 || eliteIndicators.some(e => monsterLower.includes(e))) {
+    return 'elite';
+  }
+  
+  return 'normal';
+}
+
+// Roll for rarity based on monster type
+function rollLootRarity(monsterType: MonsterType): LootRarity {
+  const distribution = RARITY_DISTRIBUTION[monsterType];
+  const roll = Math.random();
+  
+  if (roll < distribution.mundane) return 'mundane';
+  if (roll < distribution.common) return 'common';
+  if (roll < distribution.uncommon) return 'uncommon';
+  if (roll < distribution.rare) return 'rare';
+  if (roll < distribution.very_rare) return 'very_rare';
+  if (roll < distribution.legendary) return 'legendary';
+  return 'artifact';
+}
+
+// Roll for a specific item from a rarity pool
+function rollLootItem(rarity: LootRarity): { name: string; rarity: string; type: string } {
+  const pool = LOOT_ITEMS[rarity];
+  const item = pool[Math.floor(Math.random() * pool.length)];
+  
+  // Format rarity for display
+  const rarityDisplay = rarity.replace('_', ' ').replace(/\b\w/g, l => l.toUpperCase());
+  
+  return {
+    name: item.name,
+    rarity: rarityDisplay,
+    type: item.type
+  };
+}
+
+// Generate loot drops for defeated monsters (two-roll system)
+function generateMonsterLoot(monsters: { monsterId: string; cr?: number }[]): { name: string; rarity: string; type: string }[] {
+  const items: { name: string; rarity: string; type: string }[] = [];
+  
+  for (const monster of monsters) {
+    const cr = monster.cr || MONSTER_CR_XP[monster.monsterId]?.cr || 0.25;
+    const monsterType = determineMonsterType(monster.monsterId, cr);
+    const dropChance = ITEM_DROP_CHANCE[monsterType];
+    
+    // Calculate actual drop chance (base + CR scaling, capped at max)
+    const actualDropChance = Math.min(dropChance.max, dropChance.base + (cr * dropChance.perCR));
+    
+    // First roll: Does this monster drop an item?
+    if (Math.random() < actualDropChance) {
+      // Second roll: What rarity is the item?
+      const rarity = rollLootRarity(monsterType);
+      
+      // Third roll: What specific item is it?
+      const item = rollLootItem(rarity);
+      items.push(item);
+      
+      // Boss monsters have a small chance to drop a second item
+      if (monsterType === 'boss' && Math.random() < 0.30) {
+        const bonusRarity = rollLootRarity(monsterType);
+        const bonusItem = rollLootItem(bonusRarity);
+        items.push(bonusItem);
+      }
+    }
+  }
+  
+  return items;
+}
+
 // Generate treasure based on CR (DMG-style individual treasure)
+// Now uses the new two-roll loot system with monster type-based rarity distribution
 function generateTreasure(monsters: { monsterId: string; cr?: number }[]): TreasureLoot {
   const loot: TreasureLoot = {
     coins: { gold: 0, silver: 0, copper: 0 },
@@ -1401,41 +1733,10 @@ function generateTreasure(monsters: { monsterId: string; cr?: number }[]): Treas
     loot.coins.gold = rollDice(4, 6) * 25;
   }
   
-  // Roll for magic items based on CR
-  const itemChance = Math.min(0.6, 0.1 + (totalCR * 0.05)); // Max 60% chance
-  if (Math.random() < itemChance) {
-    let rarity: keyof typeof MAGIC_ITEMS;
-    const roll = Math.random();
-    
-    if (totalCR >= 11 && roll < 0.15) {
-      rarity = 'very_rare';
-    } else if (totalCR >= 5 && roll < 0.35) {
-      rarity = 'rare';
-    } else if (totalCR >= 1 && roll < 0.60) {
-      rarity = 'uncommon';
-    } else {
-      rarity = 'common';
-    }
-    
-    const itemPool = MAGIC_ITEMS[rarity];
-    const item = itemPool[Math.floor(Math.random() * itemPool.length)];
-    loot.items.push({
-      name: item.name,
-      rarity: rarity.replace('_', ' '),
-      type: item.type
-    });
-  }
-  
-  // Additional item chance for harder encounters
-  if (totalCR >= 3 && Math.random() < 0.2) {
-    const commonItems = MAGIC_ITEMS.common;
-    const item = commonItems[Math.floor(Math.random() * commonItems.length)];
-    loot.items.push({
-      name: item.name,
-      rarity: 'common',
-      type: item.type
-    });
-  }
+  // Generate item drops using new two-roll loot system
+  // Each monster is evaluated individually for drops based on type (normal/elite/boss)
+  // Normal mobs: max Rare, Elite mobs: max Very Rare, Boss mobs: can drop Legendary/Artifact
+  loot.items = generateMonsterLoot(monsters);
   
   return loot;
 }
@@ -6173,14 +6474,14 @@ Keep responses concise but immersive. Stay in character as the DM.`;
       // Generate zone exits for transitioning to other areas
       const zoneExits = generateZoneExits(40, 30, mapTheme);
       
-      // Add zone exits to the map layout
+      // Add zone exits to the map layout (mark hex as zone_exit)
       zoneExits.forEach(exit => {
         const exitHex = mapLayout.find(h => h.q === exit.q && h.r === exit.r);
         if (exitHex) {
           exitHex.contents = 'zone_exit';
           exitHex.walkable = true;
           exitHex.terrain = 'floor';
-          (exitHex as any).zoneExit = exit;
+          exitHex.blocksVision = false;
         }
       });
       

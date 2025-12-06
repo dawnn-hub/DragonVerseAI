@@ -64,6 +64,13 @@ Preferred communication style: Simple, everyday language.
   - **Spell Slot Progression**: Full casters, half casters (Paladin/Ranger), and Warlock pact magic all properly tracked.
   - **Class Features**: New features displayed on level up with descriptions.
   - **UI**: Level Up modal with ASI distribution controls, HP roll breakdown, new features list, and spell slot updates.
+- **Loot Drop System (DMG-inspired, two-roll system)**:
+  - **Monster Types**: Normal (CR 0-2), Elite (CR 3-9 or elite keywords), Boss (CR 10+ or boss keywords like dragon, lich, beholder)
+  - **Rarity Tiers**: Mundane → Common → Uncommon → Rare → Very Rare → Legendary → Artifact
+  - **Drop Restrictions**: Normal mobs max at Rare. Elite mobs max at Very Rare. Only Boss mobs can drop Legendary (10%) and Artifact (5%)
+  - **Two-Roll System**: First roll determines IF an item drops (25-98% based on monster type and CR). Second roll determines rarity tier. Third roll selects specific item from that rarity pool
+  - **Boss Bonus**: 30% chance to drop a second item
+  - **Item Pools**: Mundane (basic gear), Common (minor magic), Uncommon (useful magic), Rare (powerful), Very Rare (very powerful), Legendary (boss-only), Artifact (boss-only, 5%)
 - **AI Monster Tactics**: Powered by OpenAI, monsters make intelligent combat decisions based on their INT/WIS scores:
   - **Intelligence-based behavior**: INT 1-7 (instinctive, fight until dead), INT 8-11 (basic tactics, can retreat), INT 12-13 (use terrain, coordinate), INT 14+ (target spellcasters, exploit weaknesses)
   - **Wisdom-based survival**: Higher WIS monsters flee at higher HP thresholds (WIS 7- flee at 10%, WIS 16+ flee at 50%)
