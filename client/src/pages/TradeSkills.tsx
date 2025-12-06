@@ -658,19 +658,34 @@ export default function TradeSkills() {
 
   const learnProfessionMutation = useMutation({
     mutationFn: async (professionSlug: string) => {
+      console.log("[learnProfession] Calling API with slug:", professionSlug);
       const res = await fetch(`/api/trade/characters/${characterId}/professions/${professionSlug}/learn`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include'
       });
+      if (!res.ok) {
+        const errorData = await res.json();
+        throw new Error(errorData.error || 'Failed to learn profession');
+      }
       return res.json();
     },
     onSuccess: (data) => {
+      console.log("[learnProfession] Success:", data);
       toast({
         title: "Profession Learned!",
         description: data.message
       });
       queryClient.invalidateQueries({ queryKey: [`/api/trade/characters/${characterId}/professions`] });
+      setSelectedProfession(null);
+    },
+    onError: (error: Error) => {
+      console.error("[learnProfession] Error:", error);
+      toast({
+        title: "Failed to Learn Profession",
+        description: error.message,
+        variant: "destructive"
+      });
     }
   });
 
