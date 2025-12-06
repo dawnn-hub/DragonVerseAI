@@ -7012,6 +7012,8 @@ export default function SoloPlay() {
   const [currentRoll, setCurrentRoll] = useState<DiceRoll | null>(null);
   const [showRestModal, setShowRestModal] = useState(false);
   const [showLevelUpModal, setShowLevelUpModal] = useState(false);
+  const [showCombatView, setShowCombatView] = useState(false);
+  const [lastEncounterId, setLastEncounterId] = useState<string | null>(null);
   const [pendingZoneTransition, setPendingZoneTransition] = useState<{
     targetZone: string;
     targetEnvironment: string;
@@ -7138,8 +7140,24 @@ export default function SoloPlay() {
   });
 
   const handleCombatEnd = useCallback(() => {
+    setShowCombatView(false);
+    setLastEncounterId(null);
     queryClient.invalidateQueries({ queryKey: ['solo-session', id] });
   }, [id]);
+  
+  // Track when an active encounter starts - keep showing combat view until user dismisses it
+  useEffect(() => {
+    if (data?.activeEncounter) {
+      const encId = data.activeEncounter.id;
+      const status = data.activeEncounter.status;
+      
+      // When a new active encounter starts, show combat view
+      if (status === 'active' && encId !== lastEncounterId) {
+        setShowCombatView(true);
+        setLastEncounterId(encId);
+      }
+    }
+  }, [data?.activeEncounter, lastEncounterId]);
 
   const travelMutation = useMutation({
     mutationFn: ({ locationName, environmentType }: { locationName: string; environmentType: string }) => 
@@ -7253,7 +7271,9 @@ export default function SoloPlay() {
     );
   }
 
-  if (activeEncounter && activeEncounter.status === 'active' && activeEncounter.combatMapId) {
+  // Show combat view if showCombatView is true (persists until user clicks Continue Adventure)
+  // This prevents the victory screen from disappearing when the encounter status changes
+  if (showCombatView && activeEncounter && activeEncounter.combatMapId) {
     const combatMapData = currentMap;
     
     return (
