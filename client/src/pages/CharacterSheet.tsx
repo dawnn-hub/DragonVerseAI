@@ -591,6 +591,33 @@ export default function CharacterSheet() {
   
   const equipmentItems = equipmentData?.items || [];
 
+  // Profession progress query for trade skills (uses character?.id after character loads)
+  const { data: professionProgress = [] } = useQuery({
+    queryKey: ['profession-progress', character?.id],
+    queryFn: async () => {
+      if (!character?.id) return [];
+      const response = await fetch(`/api/trade/characters/${character.id}/professions`);
+      if (!response.ok) return [];
+      return response.json();
+    },
+    enabled: !!character?.id && isAuthenticated,
+    staleTime: 30000,
+  });
+
+  // Active crafting projects query (uses character?.id after character loads)
+  const { data: craftingProjects = [] } = useQuery({
+    queryKey: ['crafting-projects', character?.id],
+    queryFn: async () => {
+      if (!character?.id) return [];
+      const response = await fetch(`/api/trade/characters/${character.id}/projects`);
+      if (!response.ok) return [];
+      return response.json();
+    },
+    enabled: !!character?.id && isAuthenticated,
+    staleTime: 10000,
+    refetchInterval: 30000, // Refresh every 30 seconds for timer sync
+  });
+
   const updateMutation = useMutation({
     mutationFn: (data: Partial<Character>) => updateCharacter(id!, data),
     onSuccess: (updatedCharacter) => {
@@ -1827,6 +1854,96 @@ export default function CharacterSheet() {
                     </div>
                   );
                 })()}
+              </CardContent>
+            </Card>
+
+            {/* Professions & Crafting Card */}
+            <Card className="parchment-light border-2 border-teal-200">
+              <CardHeader className="pb-2">
+                <CardTitle className="font-display text-teal-800 flex items-center gap-2">
+                  <Hammer className="w-5 h-5" />
+                  Trade Skills
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {/* Learned Professions */}
+                {professionProgress.length > 0 ? (
+                  <div>
+                    <h4 className="text-sm font-medium text-teal-700 mb-2">Learned Professions ({professionProgress.length})</h4>
+                    <div className="space-y-2">
+                      {professionProgress.map((prof: any) => (
+                        <div key={prof.profession_id} className="p-2 bg-teal-50 rounded-lg border border-teal-100">
+                          <div className="flex items-center justify-between">
+                            <span className="font-medium text-teal-900">{prof.professionDetails?.name || prof.profession_id}</span>
+                            <Badge className="bg-teal-100 text-teal-700">{prof.rankDetails?.name || 'Novice'}</Badge>
+                          </div>
+                          <div className="mt-1">
+                            <div className="flex justify-between text-xs text-teal-600 mb-1">
+                              <span>XP: {prof.current_xp || 0}</span>
+                              <span>Next: {prof.rankDetails?.nextRankXp || 100}</span>
+                            </div>
+                            <Progress 
+                              value={((prof.current_xp || 0) / (prof.rankDetails?.nextRankXp || 100)) * 100} 
+                              className="h-1 bg-teal-100" 
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="text-center py-3 text-sm text-teal-600">
+                    <p>No professions learned yet.</p>
+                    <p className="text-xs mt-1">Visit Bunny Berry Hills to learn crafting professions!</p>
+                  </div>
+                )}
+
+                {/* Active Crafting Projects */}
+                {craftingProjects.filter((p: any) => p.status === 'in_progress').length > 0 && (
+                  <div className="border-t border-teal-100 pt-3">
+                    <h4 className="text-sm font-medium text-amber-700 mb-2 flex items-center gap-2">
+                      <Timer className="w-4 h-4" />
+                      Active Projects
+                    </h4>
+                    <div className="space-y-2">
+                      {craftingProjects
+                        .filter((p: any) => p.status === 'in_progress')
+                        .map((project: any) => {
+                          const progressPercent = project.target_gp_value > 0 
+                            ? Math.min(100, Math.round((project.current_progress / project.target_gp_value) * 100))
+                            : 0;
+                          return (
+                            <div key={project.id} className="p-2 bg-amber-50 rounded-lg border border-amber-200">
+                              <div className="flex items-center justify-between mb-1">
+                                <span className="font-medium text-amber-900 text-sm">{project.recipe_name}</span>
+                                <Badge className="bg-amber-100 text-amber-700 text-xs">{progressPercent}%</Badge>
+                              </div>
+                              <Progress value={progressPercent} className="h-2 bg-amber-100" />
+                              <div className="flex justify-between text-xs text-amber-600 mt-1">
+                                <span>{project.profession_name || project.profession_id}</span>
+                                <span>{project.current_progress}/{project.target_gp_value} GP</span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Link to Trade Skills Zone */}
+                <div className="pt-2 border-t border-teal-100">
+                  <Link href={`/trade/${id}`}>
+                    <Button 
+                      variant="outline" 
+                      size="sm" 
+                      className="w-full border-teal-300 text-teal-700 hover:bg-teal-50"
+                      data-testid="button-goto-trade-zone"
+                    >
+                      <Hammer className="w-4 h-4 mr-2" />
+                      Go to Bunny Berry Hills
+                    </Button>
+                  </Link>
+                </div>
               </CardContent>
             </Card>
           </TabsContent>

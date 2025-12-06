@@ -1109,6 +1109,130 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
     }
   });
 
+  // Abandon/cancel a crafting project with failure severity roll for material return
+  app.post("/api/trade/characters/:characterId/projects/:projectId/abandon", authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { characterId, projectId } = req.params;
+      const userId = req.user?.id;
+      
+      const character = await storage.getCharacter(characterId);
+      if (!character || character.userId !== userId) {
+        return res.status(403).json({ error: "Not authorized" });
+      }
+      
+      const projectResult = await sql`
+        SELECT * FROM crafting_projects WHERE id = ${projectId} AND character_id = ${characterId}
+      `;
+      
+      if (projectResult.length === 0) {
+        return res.status(404).json({ error: "Project not found" });
+      }
+      
+      const project = projectResult[0];
+      
+      if (project.status !== 'in_progress') {
+        return res.status(400).json({ error: "Project is not in progress" });
+      }
+      
+      // Roll for failure severity (d20)
+      // 1-5: Critical failure - lose all materials
+      // 6-10: Major failure - return 25% of materials
+      // 11-15: Minor failure - return 50% of materials
+      // 16-19: Salvage - return 75% of materials
+      // 20: Lucky salvage - return 100% of materials
+      const d20Roll = Math.floor(Math.random() * 20) + 1;
+      
+      let severityLabel: string;
+      let returnPercent: number;
+      let narrativeText: string;
+      
+      if (d20Roll === 20) {
+        severityLabel = 'lucky_salvage';
+        returnPercent = 100;
+        narrativeText = 'Incredible luck! You salvage all your materials.';
+      } else if (d20Roll >= 16) {
+        severityLabel = 'salvage';
+        returnPercent = 75;
+        narrativeText = 'You carefully disassemble the project and salvage most materials.';
+      } else if (d20Roll >= 11) {
+        severityLabel = 'minor_failure';
+        returnPercent = 50;
+        narrativeText = 'A disappointing setback. You recover half of your materials.';
+      } else if (d20Roll >= 6) {
+        severityLabel = 'major_failure';
+        returnPercent = 25;
+        narrativeText = 'Significant loss. Only a quarter of materials can be salvaged.';
+      } else {
+        severityLabel = 'critical_failure';
+        returnPercent = 0;
+        narrativeText = 'Catastrophic failure! All materials are lost in the attempt.';
+      }
+      
+      // Return materials based on severity
+      const requiredMaterials = (project.required_materials || []) as Array<{ materialSlug: string; quantity: number }>;
+      const returnedMaterials: Array<{ materialSlug: string; quantity: number }> = [];
+      
+      for (const mat of requiredMaterials) {
+        const returnQuantity = Math.floor(mat.quantity * (returnPercent / 100));
+        if (returnQuantity > 0) {
+          // Check if material exists in inventory
+          const existingResult = await sql`
+            SELECT quantity FROM character_material_inventory 
+            WHERE character_id = ${characterId} AND material_id = ${mat.materialSlug}
+          `;
+          
+          if (existingResult.length > 0) {
+            await sql`
+              UPDATE character_material_inventory 
+              SET quantity = quantity + ${returnQuantity}
+              WHERE character_id = ${characterId} AND material_id = ${mat.materialSlug}
+            `;
+          } else {
+            await sql`
+              INSERT INTO character_material_inventory (character_id, material_id, quantity)
+              VALUES (${characterId}, ${mat.materialSlug}, ${returnQuantity})
+            `;
+          }
+          
+          returnedMaterials.push({ materialSlug: mat.materialSlug, quantity: returnQuantity });
+        }
+      }
+      
+      // Update project status
+      await sql`
+        UPDATE crafting_projects 
+        SET status = 'failed', completed_at = NOW()
+        WHERE id = ${projectId}
+      `;
+      
+      // Log the abandonment event
+      await sql`
+        INSERT INTO crafting_project_events (
+          project_id, roll_value, modifiers, total_roll, dc, outcome, progress_delta, material_loss, narrative_text
+        )
+        VALUES (
+          ${projectId}, ${d20Roll}, 
+          ${JSON.stringify({ type: 'abandon' })}::jsonb,
+          ${d20Roll}, 0, ${severityLabel}, 0, 
+          ${JSON.stringify({ returned: returnedMaterials, returnPercent })}::jsonb, 
+          ${narrativeText}
+        )
+      `;
+      
+      res.json({
+        success: true,
+        roll: d20Roll,
+        severity: severityLabel,
+        returnPercent,
+        returnedMaterials,
+        narrativeText
+      });
+    } catch (error) {
+      console.error("Failed to abandon crafting project:", error);
+      res.status(500).json({ error: "Failed to abandon project" });
+    }
+  });
+
   app.post("/api/trade/characters/:characterId/professions/:professionSlug/learn", authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const { characterId, professionSlug } = req.params;
