@@ -90,6 +90,8 @@ export interface IStorage {
   // Solo Encounters
   createSoloEncounter(encounter: InsertSoloEncounter): Promise<SoloEncounter>;
   getSoloEncounter(id: string): Promise<SoloEncounter | undefined>;
+  getSoloEncounters(sessionId: string): Promise<SoloEncounter[]>;
+  getEncounterAtPosition(sessionId: string, mapId: string, q: number, r: number): Promise<SoloEncounter | undefined>;
   getActiveEncounterBySessionId(sessionId: string): Promise<SoloEncounter | undefined>;
   updateSoloEncounter(id: string, data: Partial<InsertSoloEncounter>): Promise<SoloEncounter | undefined>;
   
@@ -325,6 +327,44 @@ export class DatabaseStorage implements IStorage {
   async getSoloEncounter(id: string): Promise<SoloEncounter | undefined> {
     const [encounter] = await db.select().from(soloEncounters).where(eq(soloEncounters.id, id));
     return encounter;
+  }
+
+  async getSoloEncounters(sessionId: string): Promise<SoloEncounter[]> {
+    return db.select().from(soloEncounters)
+      .where(eq(soloEncounters.sessionId, sessionId))
+      .orderBy(desc(soloEncounters.createdAt));
+  }
+
+  async getEncounterAtPosition(sessionId: string, mapId: string, q: number, r: number): Promise<SoloEncounter | undefined> {
+    // Find any completed or active encounter at this exact spawn position
+    // This uses a direct database query for efficiency and avoids pagination issues
+    const allEncounters = await db.select().from(soloEncounters)
+      .where(and(
+        eq(soloEncounters.sessionId, sessionId),
+        eq(soloEncounters.mapId, mapId)
+      ));
+    
+    // Filter by spawn position (stored as JSONB, need to check in JS)
+    // Prioritize completed/victory_pending status, then active/pending
+    const matchingEncounters = allEncounters.filter(e => {
+      const spawnPos = e.spawnPosition as { q: number; r: number } | null;
+      return spawnPos && spawnPos.q === q && spawnPos.r === r;
+    });
+    
+    // Return completed encounter if any exists (prevents respawn)
+    const completedEncounter = matchingEncounters.find(e => 
+      e.status === 'completed' || e.status === 'victory_pending'
+    );
+    if (completedEncounter) return completedEncounter;
+    
+    // Return active/pending encounter if any (allows resume)
+    const activeEncounter = matchingEncounters.find(e => 
+      e.status === 'active' || e.status === 'pending'
+    );
+    if (activeEncounter) return activeEncounter;
+    
+    // No encounter at this position (or only fled ones)
+    return undefined;
   }
 
   async getActiveEncounterBySessionId(sessionId: string): Promise<SoloEncounter | undefined> {

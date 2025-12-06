@@ -3740,6 +3740,24 @@ async function checkForEncounter(
   mapExits?: ZoneExit[]
 ): Promise<any> {
   if (hex.contents === 'monster_spawn') {
+    // Check for any completed or active encounter at this exact position
+    // Uses targeted query by sessionId, mapId, and position to avoid pagination issues
+    const existingEncounter = await storage.getEncounterAtPosition(sessionId, mapId, hex.q, hex.r);
+    
+    if (existingEncounter) {
+      // If encounter was completed/victory_pending, don't respawn - it's permanently cleared
+      if (existingEncounter.status === 'completed' || existingEncounter.status === 'victory_pending') {
+        return null;
+      }
+      
+      // If encounter is active/pending, return it to resume
+      if (existingEncounter.status === 'active' || existingEncounter.status === 'pending') {
+        return existingEncounter;
+      }
+    }
+    
+    // Note: 'fled' encounters (or no encounter) allow creating a new encounter
+    
     // Create an encounter with pending status (combat starts via dedicated endpoint)
     // Store the spawn position so we can clear it after combat
     const encounter = await storage.createSoloEncounter({
