@@ -344,7 +344,6 @@ function SkillsDisplay({ character }: { character: Character }) {
 function CharacterCard({ 
   character, 
   onDelete, 
-  onSelect,
   onSoloPlay,
   onEdit,
   onGeneratePortrait,
@@ -354,7 +353,6 @@ function CharacterCard({
 }: { 
   character: Character; 
   onDelete: () => void;
-  onSelect: () => void;
   onSoloPlay: () => void;
   onEdit: () => void;
   onGeneratePortrait: () => void;
@@ -598,15 +596,6 @@ function CharacterCard({
                 Solo Play
               </Button>
               <Button 
-                onClick={onSelect}
-                size="sm"
-                className="flex-1 gap-1.5 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white shadow-md text-xs"
-                data-testid={`button-select-${character.id}`}
-              >
-                <Play className="w-3.5 h-3.5" />
-                Multiplayer
-              </Button>
-              <Button 
                 variant="outline"
                 size="sm"
                 className="gap-1 border-amber-300 text-amber-700 hover:bg-amber-50"
@@ -739,11 +728,6 @@ export default function CharacterSelect() {
     portraitMutation.mutate(id);
   };
 
-  const handleSelect = (character: Character) => {
-    sessionStorage.setItem('selectedCharacter', JSON.stringify(character));
-    setLocation('/game');
-  };
-
   const handleSoloPlay = (character: Character) => {
     setStartingSoloId(character.id);
     soloMutation.mutate(character.id);
@@ -864,7 +848,6 @@ export default function CharacterSelect() {
                 key={character.id}
                 character={character}
                 onDelete={() => handleDelete(character.id)}
-                onSelect={() => handleSelect(character)}
                 onSoloPlay={() => handleSoloPlay(character)}
                 onEdit={() => handleEdit(character)}
                 onGeneratePortrait={() => handleGeneratePortrait(character.id)}
