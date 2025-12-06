@@ -2471,6 +2471,9 @@ export default function CharacterSheet() {
                         disabled={!canLevelUp(character.experience || 0, character.level)}
                         onClick={() => {
                           if (canLevelUp(character.experience || 0, character.level)) {
+                            setLevelUpResult(null);
+                            setAsiChoices({});
+                            setSelectedSubclass(null);
                             setShowLevelUpModal(true);
                           }
                         }}
