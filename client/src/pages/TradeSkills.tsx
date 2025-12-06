@@ -919,11 +919,12 @@ export default function TradeSkills() {
 
   const generateMapHexes = useMemo(() => {
     const hexes: HexTile[] = [];
+    const hexArray = Array.isArray(hexMap) ? hexMap : hexMap?.hexes || [];
     for (let q = -5; q <= 5; q++) {
       for (let r = -5; r <= 5; r++) {
         if (Math.abs(q + r) <= 5) {
           const regionSlug = getRegionForHex(q, r);
-          const revealedHex = hexMap?.find((h: any) => h.q === q && h.r === r);
+          const revealedHex = hexArray.find((h: any) => h.q === q && h.r === r);
           hexes.push({
             q,
             r,
