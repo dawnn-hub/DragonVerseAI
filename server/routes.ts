@@ -2482,6 +2482,269 @@ export async function registerRoutes(
     }
   });
 
+  // Level Up Character
+  app.post("/api/characters/:id/level-up", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const { id: characterId } = req.params;
+      const { asiChoices } = req.body;
+      
+      const character = await storage.getCharacter(characterId);
+      if (!character) {
+        res.status(404).json({ error: "Character not found" });
+        return;
+      }
+      
+      if (character.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+      
+      const { 
+        canLevelUp, 
+        XP_FOR_LEVEL, 
+        CLASS_HIT_DICE, 
+        calculateHPGain, 
+        getProficiencyBonus,
+        getNewFeaturesOnLevelUp,
+        hasASIAtLevel,
+        getSpellSlotsForLevel,
+        getSneakAttackDice,
+        getRageBonus,
+        getRageUses,
+        getKiPoints,
+        getLayOnHandsPool,
+        getBardicInspirationDie,
+        getSorceryPoints
+      } = await import("@shared/leveling");
+      
+      const currentXP = character.experience || 0;
+      const currentLevel = character.level;
+      
+      if (currentLevel >= 20) {
+        res.status(400).json({ error: "Already at maximum level (20)" });
+        return;
+      }
+      
+      if (!canLevelUp(currentLevel, currentXP)) {
+        const xpNeeded = XP_FOR_LEVEL[currentLevel + 1];
+        res.status(400).json({ 
+          error: `Not enough XP to level up. Need ${xpNeeded} XP, have ${currentXP} XP.` 
+        });
+        return;
+      }
+      
+      const newLevel = currentLevel + 1;
+      const classLower = character.class.toLowerCase();
+      const hitDie = CLASS_HIT_DICE[classLower] || 8;
+      const conMod = getAbilityMod(character.con);
+      
+      const hpRoll = calculateHPGain(hitDie, conMod);
+      const { calculateMaxHP } = await import("@shared/combatStats");
+      
+      const oldMaxHp = calculateMaxHP(character);
+      const newMaxHp = oldMaxHp + hpRoll.totalGain;
+      
+      const proficiencyBonus = getProficiencyBonus(newLevel);
+      const newFeatures = getNewFeaturesOnLevelUp(character.class, newLevel);
+      const hasASI = hasASIAtLevel(newLevel, character.class);
+      
+      let updatedStr = character.str;
+      let updatedDex = character.dex;
+      let updatedCon = character.con;
+      let updatedInt = character.int;
+      let updatedWis = character.wis;
+      let updatedCha = character.cha;
+      
+      if (hasASI && asiChoices) {
+        if (asiChoices.feat) {
+          // TODO: Handle feat selection in the future
+        } else if (asiChoices.abilities) {
+          const abilityIncreases = asiChoices.abilities as Record<string, number>;
+          let totalIncrease = 0;
+          
+          for (const [ability, increase] of Object.entries(abilityIncreases)) {
+            if (typeof increase === 'number' && increase > 0) {
+              totalIncrease += increase;
+              if (totalIncrease > 2) {
+                res.status(400).json({ error: "ASI allows maximum 2 points distributed" });
+                return;
+              }
+              
+              switch (ability.toLowerCase()) {
+                case 'str': updatedStr = Math.min(20, updatedStr + increase); break;
+                case 'dex': updatedDex = Math.min(20, updatedDex + increase); break;
+                case 'con': updatedCon = Math.min(20, updatedCon + increase); break;
+                case 'int': updatedInt = Math.min(20, updatedInt + increase); break;
+                case 'wis': updatedWis = Math.min(20, updatedWis + increase); break;
+                case 'cha': updatedCha = Math.min(20, updatedCha + increase); break;
+              }
+            }
+          }
+        }
+      }
+      
+      const newSpellSlots = getSpellSlotsForLevel(character.class, newLevel);
+      
+      const classResourceUpdates: Record<string, any> = {};
+      switch (classLower) {
+        case 'rogue':
+          classResourceUpdates.sneakAttackDice = getSneakAttackDice(newLevel);
+          break;
+        case 'barbarian':
+          classResourceUpdates.rageBonus = getRageBonus(newLevel);
+          classResourceUpdates.rageUses = getRageUses(newLevel);
+          break;
+        case 'monk':
+          classResourceUpdates.kiPoints = getKiPoints(newLevel);
+          break;
+        case 'paladin':
+          classResourceUpdates.layOnHandsPool = getLayOnHandsPool(newLevel);
+          break;
+        case 'bard':
+          classResourceUpdates.bardicInspirationDie = getBardicInspirationDie(newLevel);
+          break;
+        case 'sorcerer':
+          classResourceUpdates.sorceryPoints = getSorceryPoints(newLevel);
+          break;
+      }
+      
+      const characterSpells = character.spells as { preparedSpells?: string[]; knownCantrips?: string[] } || {};
+      const updatedSpells = {
+        ...characterSpells,
+        spellSlots: newSpellSlots
+      };
+      
+      const updatedCharacter = await storage.updateCharacter(characterId, userId, {
+        level: newLevel,
+        str: updatedStr,
+        dex: updatedDex,
+        con: updatedCon,
+        int: updatedInt,
+        wis: updatedWis,
+        cha: updatedCha,
+        spells: updatedSpells
+      });
+      
+      await storage.createSoloLog({
+        sessionId: 'character-' + characterId,
+        type: 'level_up',
+        actor: character.name,
+        payload: {
+          oldLevel: currentLevel,
+          newLevel,
+          hpGain: hpRoll,
+          newFeatures: newFeatures.map(f => f.name),
+          asiChoices: hasASI ? asiChoices : null
+        },
+        result: `Leveled up to ${newLevel}`
+      });
+      
+      res.json({
+        success: true,
+        levelUp: {
+          newLevel,
+          hpGain: {
+            roll1: hpRoll.roll1,
+            roll2: hpRoll.roll2,
+            dieResult: hpRoll.dieResult,
+            conMod,
+            hitDie,
+            total: hpRoll.totalGain
+          },
+          oldMaxHp,
+          newMaxHp,
+          proficiencyBonus,
+          newFeatures,
+          hasASI,
+          asiApplied: hasASI ? asiChoices : null,
+          newSpellSlots: Object.keys(newSpellSlots).length > 0 ? newSpellSlots : null,
+          classResourceUpdates: Object.keys(classResourceUpdates).length > 0 ? classResourceUpdates : null
+        },
+        character: updatedCharacter
+      });
+      
+    } catch (error) {
+      console.error("Level up error:", error);
+      res.status(500).json({ error: "Failed to level up character" });
+    }
+  });
+  
+  // Check if character can level up
+  app.get("/api/characters/:id/level-up-info", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const { id: characterId } = req.params;
+      
+      const character = await storage.getCharacter(characterId);
+      if (!character) {
+        res.status(404).json({ error: "Character not found" });
+        return;
+      }
+      
+      if (character.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+      
+      const { 
+        canLevelUp, 
+        XP_FOR_LEVEL, 
+        CLASS_HIT_DICE,
+        getProficiencyBonus,
+        getNewFeaturesOnLevelUp,
+        hasASIAtLevel,
+        getSpellSlotsForLevel
+      } = await import("@shared/leveling");
+      
+      const currentXP = character.experience || 0;
+      const currentLevel = character.level;
+      const xpForNextLevel = currentLevel >= 20 ? null : XP_FOR_LEVEL[currentLevel + 1];
+      const canLevel = canLevelUp(currentLevel, currentXP);
+      
+      if (!canLevel) {
+        res.json({
+          canLevelUp: false,
+          currentLevel,
+          currentXP,
+          xpForNextLevel,
+          xpNeeded: xpForNextLevel ? xpForNextLevel - currentXP : null
+        });
+        return;
+      }
+      
+      const newLevel = currentLevel + 1;
+      const classLower = character.class.toLowerCase();
+      const hitDie = CLASS_HIT_DICE[classLower] || 8;
+      const newProfBonus = getProficiencyBonus(newLevel);
+      const currentProfBonus = getProficiencyBonus(currentLevel);
+      const newFeatures = getNewFeaturesOnLevelUp(character.class, newLevel);
+      const hasASI = hasASIAtLevel(newLevel, character.class);
+      const currentSpellSlots = getSpellSlotsForLevel(character.class, currentLevel);
+      const newSpellSlots = getSpellSlotsForLevel(character.class, newLevel);
+      
+      res.json({
+        canLevelUp: true,
+        currentLevel,
+        newLevel,
+        currentXP,
+        hitDie,
+        proficiencyBonusIncrease: newProfBonus > currentProfBonus,
+        currentProfBonus,
+        newProfBonus,
+        newFeatures,
+        hasASI,
+        currentSpellSlots,
+        newSpellSlots,
+        spellSlotsChanged: JSON.stringify(currentSpellSlots) !== JSON.stringify(newSpellSlots)
+      });
+      
+    } catch (error) {
+      console.error("Level up info error:", error);
+      res.status(500).json({ error: "Failed to get level up info" });
+    }
+  });
+
   // Game Session Routes
   app.post("/api/sessions", async (req, res) => {
     try {

@@ -65,6 +65,76 @@ export async function generateCharacterPortrait(id: string): Promise<{ portraitU
   return res.json();
 }
 
+export interface LevelUpInfo {
+  canLevelUp: boolean;
+  currentLevel: number;
+  newLevel?: number;
+  currentXP: number;
+  xpForNextLevel: number | null;
+  xpNeeded?: number | null;
+  hitDie?: number;
+  proficiencyBonusIncrease?: boolean;
+  currentProfBonus?: number;
+  newProfBonus?: number;
+  newFeatures?: Array<{ name: string; level: number; description: string }>;
+  hasASI?: boolean;
+  currentSpellSlots?: Record<number, number>;
+  newSpellSlots?: Record<number, number>;
+  spellSlotsChanged?: boolean;
+}
+
+export interface LevelUpResult {
+  success: boolean;
+  levelUp: {
+    newLevel: number;
+    hpGain: {
+      roll1: number;
+      roll2: number;
+      dieResult: number;
+      conMod: number;
+      hitDie: number;
+      total: number;
+    };
+    oldMaxHp: number;
+    newMaxHp: number;
+    proficiencyBonus: number;
+    newFeatures: Array<{ name: string; level: number; description: string }>;
+    hasASI: boolean;
+    asiApplied?: { abilities?: Record<string, number>; feat?: string } | null;
+    newSpellSlots: Record<number, number> | null;
+    classResourceUpdates: Record<string, any> | null;
+  };
+  character: Character;
+}
+
+export async function getLevelUpInfo(characterId: string): Promise<LevelUpInfo> {
+  const res = await fetch(`/api/characters/${characterId}/level-up-info`);
+  if (!res.ok) {
+    if (res.status === 401) throw new Error("401: Unauthorized");
+    if (res.status === 404) throw new Error("404: Character not found");
+    throw new Error("Failed to get level up info");
+  }
+  return res.json();
+}
+
+export async function levelUpCharacter(
+  characterId: string, 
+  asiChoices?: { abilities?: Record<string, number>; feat?: string }
+): Promise<LevelUpResult> {
+  const res = await fetch(`/api/characters/${characterId}/level-up`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ asiChoices }),
+  });
+  if (!res.ok) {
+    if (res.status === 401) throw new Error("401: Unauthorized");
+    if (res.status === 404) throw new Error("404: Character not found");
+    const errorData = await res.json().catch(() => ({ error: "Failed to level up" }));
+    throw new Error(errorData.error || "Failed to level up");
+  }
+  return res.json();
+}
+
 // Game Sessions
 export async function createGameSession(session: InsertGameSession): Promise<GameSession> {
   const res = await fetch("/api/sessions", {

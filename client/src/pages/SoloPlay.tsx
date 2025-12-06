@@ -1862,10 +1862,30 @@ function DMChatPanel({
   );
 }
 
-function CharacterPanel({ character, session }: { character: Character; session: SoloSession }) {
+const XP_FOR_LEVEL: Record<number, number> = {
+  1: 0, 2: 300, 3: 900, 4: 2700, 5: 6500, 6: 14000, 7: 23000, 8: 34000,
+  9: 48000, 10: 64000, 11: 85000, 12: 100000, 13: 120000, 14: 140000,
+  15: 165000, 16: 195000, 17: 225000, 18: 265000, 19: 305000, 20: 355000,
+};
+
+function CharacterPanel({ character, session, onLevelUp }: { 
+  character: Character; 
+  session: SoloSession;
+  onLevelUp?: () => void;
+}) {
   const currentHp = session.currentHp ?? 0;
   const maxHp = session.maxHp ?? 1;
   const hpPercent = (currentHp / maxHp) * 100;
+  
+  const currentXP = character.experience || 0;
+  const currentLevel = character.level;
+  const xpForCurrentLevel = XP_FOR_LEVEL[currentLevel] || 0;
+  const xpForNextLevel = currentLevel >= 20 ? null : XP_FOR_LEVEL[currentLevel + 1];
+  const canLevelUp = xpForNextLevel !== null && currentXP >= xpForNextLevel;
+  
+  const xpProgress = xpForNextLevel !== null 
+    ? ((currentXP - xpForCurrentLevel) / (xpForNextLevel - xpForCurrentLevel)) * 100
+    : 100;
 
   return (
     <Card className="bg-gray-900/90 border-amber-600/50 backdrop-blur">
@@ -1882,10 +1902,15 @@ function CharacterPanel({ character, session }: { character: Character; session:
               {character.name.charAt(0)}
             </div>
           )}
-          <div>
+          <div className="flex-1">
             <CardTitle className="text-amber-100 text-lg">{character.name}</CardTitle>
-            <div className="text-sm text-amber-300/70">
+            <div className="text-sm text-amber-300/70 flex items-center gap-2">
               Lvl {character.level} {character.class}
+              {canLevelUp && (
+                <Badge className="bg-green-600 text-white text-xs animate-pulse" data-testid="badge-level-up-ready">
+                  Level Up!
+                </Badge>
+              )}
             </div>
           </div>
         </div>
@@ -1904,6 +1929,31 @@ function CharacterPanel({ character, session }: { character: Character; session:
             value={hpPercent} 
             className="h-3 bg-gray-800"
           />
+        </div>
+
+        <div>
+          <div className="flex justify-between text-sm mb-1">
+            <span className="text-purple-400 flex items-center gap-1">
+              <Star className="w-4 h-4" /> XP
+            </span>
+            <span className="text-purple-300">
+              {currentXP.toLocaleString()} {xpForNextLevel !== null && `/ ${xpForNextLevel.toLocaleString()}`}
+            </span>
+          </div>
+          <Progress 
+            value={Math.min(100, xpProgress)} 
+            className="h-2 bg-gray-800"
+          />
+          {canLevelUp && onLevelUp && (
+            <Button 
+              onClick={onLevelUp}
+              className="w-full mt-2 bg-green-600 hover:bg-green-700 animate-pulse"
+              data-testid="button-level-up"
+            >
+              <Sparkles className="w-4 h-4 mr-2" />
+              Level Up to {currentLevel + 1}!
+            </Button>
+          )}
         </div>
 
         <div className="grid grid-cols-3 gap-2 text-center text-xs">
@@ -2554,6 +2604,305 @@ function RestModal({
                   <>
                     {restType === 'short' ? <Clock className="w-4 h-4 mr-2" /> : <Moon className="w-4 h-4 mr-2" />}
                     Take {restType === 'short' ? 'Short' : 'Long'} Rest
+                  </>
+                )}
+              </Button>
+            </DialogFooter>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+interface LevelUpModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  characterId: string;
+  character: Character;
+  onLevelUpComplete: (result: any) => void;
+}
+
+function LevelUpModal({ isOpen, onClose, characterId, character, onLevelUpComplete }: LevelUpModalProps) {
+  const [isLeveling, setIsLeveling] = useState(false);
+  const [levelUpResult, setLevelUpResult] = useState<any>(null);
+  const [asiChoices, setAsiChoices] = useState<Record<string, number>>({});
+  const [showASI, setShowASI] = useState(false);
+  const { toast } = useToast();
+
+  const currentLevel = character.level;
+  const newLevel = currentLevel + 1;
+  
+  const ASI_LEVELS = [4, 8, 12, 16, 19];
+  const FIGHTER_EXTRA_ASI = [6, 14];
+  const ROGUE_EXTRA_ASI = [10];
+  
+  const hasASI = ASI_LEVELS.includes(newLevel) || 
+    (character.class.toLowerCase() === 'fighter' && FIGHTER_EXTRA_ASI.includes(newLevel)) ||
+    (character.class.toLowerCase() === 'rogue' && ROGUE_EXTRA_ASI.includes(newLevel));
+  
+  const CLASS_HIT_DICE: Record<string, number> = {
+    barbarian: 12, fighter: 10, paladin: 10, ranger: 10,
+    monk: 8, cleric: 8, druid: 8, bard: 8, rogue: 8, warlock: 8,
+    sorcerer: 6, wizard: 6,
+  };
+  
+  const hitDie = CLASS_HIT_DICE[character.class.toLowerCase()] || 8;
+  
+  const totalASI = Object.values(asiChoices).reduce((sum, val) => sum + val, 0);
+  
+  const handleASIChange = (ability: string, delta: number) => {
+    const current = asiChoices[ability] || 0;
+    const newVal = Math.max(0, Math.min(2, current + delta));
+    const currentTotal = Object.values(asiChoices).reduce((sum, val) => sum + val, 0);
+    const otherTotal = currentTotal - current;
+    
+    if (otherTotal + newVal <= 2) {
+      setAsiChoices({ ...asiChoices, [ability]: newVal });
+    }
+  };
+  
+  const getAbilityValue = (ability: string): number => {
+    switch (ability) {
+      case 'str': return character.str;
+      case 'dex': return character.dex;
+      case 'con': return character.con;
+      case 'int': return character.int;
+      case 'wis': return character.wis;
+      case 'cha': return character.cha;
+      default: return 10;
+    }
+  };
+  
+  const handleLevelUp = async () => {
+    if (hasASI && totalASI !== 2) {
+      toast({
+        title: "Incomplete ASI",
+        description: "You must distribute all 2 ability score points.",
+        variant: "destructive",
+      });
+      return;
+    }
+    
+    setIsLeveling(true);
+    try {
+      const res = await fetch(`/api/characters/${characterId}/level-up`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ 
+          asiChoices: hasASI ? { abilities: asiChoices } : undefined 
+        }),
+      });
+      
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || "Failed to level up");
+      }
+      
+      const result = await res.json();
+      setLevelUpResult(result);
+    } catch (error: any) {
+      toast({
+        title: "Level Up Failed",
+        description: error.message,
+        variant: "destructive",
+      });
+    }
+    setIsLeveling(false);
+  };
+  
+  const handleComplete = () => {
+    if (levelUpResult) {
+      onLevelUpComplete(levelUpResult);
+    }
+    setLevelUpResult(null);
+    setAsiChoices({});
+    setShowASI(false);
+    onClose();
+  };
+
+  return (
+    <Dialog open={isOpen} onOpenChange={handleComplete}>
+      <DialogContent className="bg-gray-900 border-amber-600/50 text-amber-100 max-w-lg">
+        <DialogHeader>
+          <DialogTitle className="text-amber-200 flex items-center gap-2 text-xl">
+            <Sparkles className="w-6 h-6 text-yellow-400" />
+            Level Up!
+          </DialogTitle>
+          <DialogDescription className="text-gray-400">
+            {character.name} is ready to advance to level {newLevel}!
+          </DialogDescription>
+        </DialogHeader>
+
+        {levelUpResult ? (
+          <div className="space-y-4">
+            <div className="text-center space-y-4 py-4">
+              <div className="text-6xl">🎉</div>
+              <div className="text-2xl font-bold text-amber-200">
+                Level {levelUpResult.levelUp.newLevel}!
+              </div>
+              
+              <div className="bg-gray-800 rounded-lg p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-red-400 flex items-center gap-2">
+                    <Heart className="w-5 h-5" /> HP Increase
+                  </span>
+                  <span className="text-green-400 text-lg font-bold">
+                    +{levelUpResult.levelUp.hpGain.total}
+                  </span>
+                </div>
+                <div className="text-sm text-gray-400">
+                  Rolled 2d{levelUpResult.levelUp.hpGain.hitDie}: {levelUpResult.levelUp.hpGain.roll1} and {levelUpResult.levelUp.hpGain.roll2} 
+                  (kept {levelUpResult.levelUp.hpGain.dieResult}) + {levelUpResult.levelUp.hpGain.conMod} CON
+                </div>
+                <div className="text-amber-300">
+                  Max HP: {levelUpResult.levelUp.oldMaxHp} → {levelUpResult.levelUp.newMaxHp}
+                </div>
+              </div>
+              
+              {levelUpResult.levelUp.newFeatures && levelUpResult.levelUp.newFeatures.length > 0 && (
+                <div className="bg-gray-800 rounded-lg p-4 text-left space-y-2">
+                  <div className="text-amber-200 font-semibold flex items-center gap-2">
+                    <BookOpen className="w-5 h-5" /> New Features
+                  </div>
+                  {levelUpResult.levelUp.newFeatures.map((feature: any, idx: number) => (
+                    <div key={idx} className="border-l-2 border-amber-600 pl-3">
+                      <div className="text-amber-100 font-medium">{feature.name}</div>
+                      <div className="text-sm text-gray-400">{feature.description}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+              
+              {levelUpResult.levelUp.asiApplied && (
+                <div className="bg-gray-800 rounded-lg p-4 text-left">
+                  <div className="text-amber-200 font-semibold mb-2">Ability Score Increase</div>
+                  <div className="flex gap-2 flex-wrap">
+                    {Object.entries(levelUpResult.levelUp.asiApplied.abilities || {}).map(([ability, increase]) => (
+                      increase ? (
+                        <Badge key={ability} className="bg-green-600 text-white">
+                          {ability.toUpperCase()} +{increase as number}
+                        </Badge>
+                      ) : null
+                    ))}
+                  </div>
+                </div>
+              )}
+              
+              {levelUpResult.levelUp.newSpellSlots && Object.keys(levelUpResult.levelUp.newSpellSlots).length > 0 && (
+                <div className="bg-gray-800 rounded-lg p-4 text-left">
+                  <div className="text-amber-200 font-semibold mb-2 flex items-center gap-2">
+                    <Wand2 className="w-5 h-5" /> Spell Slots Updated
+                  </div>
+                  <div className="flex gap-2 flex-wrap">
+                    {Object.entries(levelUpResult.levelUp.newSpellSlots).map(([level, slots]) => (
+                      <Badge key={level} variant="outline" className="border-purple-500 text-purple-300">
+                        Level {level}: {slots as number} slots
+                      </Badge>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+            
+            <Button 
+              onClick={handleComplete}
+              className="w-full bg-amber-600 hover:bg-amber-700"
+              data-testid="button-level-up-complete"
+            >
+              Continue Adventuring
+            </Button>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="bg-gray-800 rounded-lg p-4 space-y-3">
+              <div className="flex justify-between items-center">
+                <span className="text-gray-300">Current Level</span>
+                <span className="text-amber-200 font-bold text-lg">{currentLevel}</span>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-gray-300">New Level</span>
+                <span className="text-green-400 font-bold text-lg">{newLevel}</span>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-gray-300">Hit Die</span>
+                <span className="text-amber-200">
+                  2d{hitDie} (take highest) + CON modifier
+                </span>
+              </div>
+            </div>
+            
+            {hasASI && (
+              <div className="bg-gray-800 rounded-lg p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="text-amber-200 font-semibold">Ability Score Improvement</div>
+                  <Badge className={totalASI === 2 ? "bg-green-600" : "bg-yellow-600"}>
+                    {totalASI}/2 points
+                  </Badge>
+                </div>
+                <p className="text-sm text-gray-400">
+                  Distribute 2 points among your abilities (max 20 per ability).
+                </p>
+                
+                <div className="grid grid-cols-2 gap-2">
+                  {['str', 'dex', 'con', 'int', 'wis', 'cha'].map(ability => {
+                    const current = getAbilityValue(ability);
+                    const bonus = asiChoices[ability] || 0;
+                    const canIncrease = current + bonus < 20 && totalASI < 2;
+                    
+                    return (
+                      <div key={ability} className="flex items-center justify-between bg-gray-700 rounded p-2">
+                        <div>
+                          <span className="text-amber-200 font-medium uppercase">{ability}</span>
+                          <span className="text-gray-400 ml-2">{current}</span>
+                          {bonus > 0 && <span className="text-green-400 ml-1">+{bonus}</span>}
+                        </div>
+                        <div className="flex gap-1">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-6 w-6 p-0"
+                            onClick={() => handleASIChange(ability, -1)}
+                            disabled={bonus <= 0}
+                          >
+                            <Minus className="w-3 h-3" />
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-6 w-6 p-0"
+                            onClick={() => handleASIChange(ability, 1)}
+                            disabled={!canIncrease}
+                          >
+                            <Plus className="w-3 h-3" />
+                          </Button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <DialogFooter className="gap-2">
+              <Button variant="outline" onClick={onClose} className="border-gray-600">
+                Cancel
+              </Button>
+              <Button 
+                onClick={handleLevelUp}
+                disabled={isLeveling || (hasASI && totalASI !== 2)}
+                className="bg-green-600 hover:bg-green-700"
+                data-testid="button-confirm-level-up"
+              >
+                {isLeveling ? (
+                  <>
+                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                    Leveling Up...
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="w-4 h-4 mr-2" />
+                    Level Up!
                   </>
                 )}
               </Button>
@@ -6639,6 +6988,7 @@ export default function SoloPlay() {
   const [selectedHex, setSelectedHex] = useState<{ q: number; r: number } | null>(null);
   const [currentRoll, setCurrentRoll] = useState<DiceRoll | null>(null);
   const [showRestModal, setShowRestModal] = useState(false);
+  const [showLevelUpModal, setShowLevelUpModal] = useState(false);
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['solo-session', id],
@@ -6906,7 +7256,11 @@ export default function SoloPlay() {
 
       <div className="flex h-screen pt-16 pb-24 px-4 gap-4">
         <div className="w-64 flex flex-col gap-4 overflow-y-auto">
-          <CharacterPanel character={character} session={session} />
+          <CharacterPanel 
+            character={character} 
+            session={session} 
+            onLevelUp={() => setShowLevelUpModal(true)}
+          />
           <PartyPanel 
             sessionId={session.id} 
             characterLevel={character.level}
@@ -7006,6 +7360,22 @@ export default function SoloPlay() {
             description: result.message,
           });
           setShowRestModal(false);
+        }}
+      />
+
+      <LevelUpModal
+        isOpen={showLevelUpModal}
+        onClose={() => setShowLevelUpModal(false)}
+        characterId={character.id}
+        character={character}
+        onLevelUpComplete={(result) => {
+          queryClient.invalidateQueries({ queryKey: ['solo-session', id] });
+          queryClient.invalidateQueries({ queryKey: ['character', character.id] });
+          toast({
+            title: "Level Up Complete!",
+            description: `${character.name} is now level ${result.levelUp.newLevel}!`,
+          });
+          setShowLevelUpModal(false);
         }}
       />
 
