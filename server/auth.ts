@@ -216,6 +216,13 @@ export const isAuthenticated: RequestHandler = async (req, res, next) => {
       res.status(401).json({ message: "Unauthorized" });
       return;
     }
+    // Attach user to request for downstream handlers
+    (req as any).user = {
+      id: user.id,
+      email: user.email,
+      firstName: user.firstName,
+      lastName: user.lastName
+    };
     next();
   } catch (error) {
     res.status(401).json({ message: "Unauthorized" });
