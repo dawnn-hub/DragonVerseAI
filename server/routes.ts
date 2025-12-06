@@ -1487,46 +1487,63 @@ function createMonsterInstances(monsterTypes: string[], combatMapWidth: number, 
   });
 }
 
-// Generate a combat map with appropriate terrain and cover objects
+// Generate a combat map with appropriate terrain and cover objects matching the travel map style
 function generateCombatMap(width: number, height: number, theme: string): HexCell[] {
   const cells: HexCell[] = [];
   
-  // Combat maps are more open than exploration maps but still have tactical terrain
+  // Terrain weights for combat - only include combat-supported types (floor, wall, water, pit)
+  // Door/stairs/lava are not supported in combat pathing, so we convert them to floor/wall
   const terrainWeights: Record<string, Record<string, number>> = {
-    dungeon: { floor: 85, wall: 12, pit: 3 },
-    cave: { floor: 80, wall: 15, water: 5 },
-    forest: { floor: 90, wall: 10 },
-    ruins: { floor: 75, wall: 20, pit: 5 },
-    castle: { floor: 85, wall: 15 },
-    crypt: { floor: 80, wall: 15, pit: 5 },
-    swamp: { floor: 75, wall: 5, water: 15, pit: 5 },
-    temple: { floor: 80, wall: 15, pit: 5 },
-    desert: { floor: 90, wall: 8, pit: 2 },
-    city: { floor: 80, wall: 18, pit: 2 },
-    village: { floor: 85, wall: 12, water: 3 },
-    mountain: { floor: 70, wall: 25, pit: 5 },
-    coast: { floor: 65, wall: 10, water: 20, pit: 5 }
+    dungeon: { floor: 78, wall: 18, pit: 4 },
+    cave: { floor: 72, wall: 20, water: 5, pit: 3 },
+    forest: { floor: 82, wall: 12, water: 4, pit: 2 },
+    ruins: { floor: 70, wall: 24, pit: 6 },
+    castle: { floor: 75, wall: 20, pit: 5 },
+    crypt: { floor: 68, wall: 25, pit: 7 },
+    swamp: { floor: 62, wall: 8, water: 25, pit: 5 },
+    temple: { floor: 72, wall: 22, pit: 6 },
+    desert: { floor: 88, wall: 8, pit: 2, water: 2 },
+    city: { floor: 78, wall: 18, pit: 4 },
+    village: { floor: 82, wall: 12, water: 4, pit: 2 },
+    mountain: { floor: 62, wall: 28, pit: 5, water: 5 },
+    coast: { floor: 58, wall: 10, water: 27, pit: 5 }
   };
   
-  // Feature pools for combat maps (providing cover)
+  // Feature pools for combat maps (providing cover) - expanded to match travel map features
   const combatFeaturePools: Record<string, TerrainFeature[]> = {
-    dungeon: ['pillar', 'rubble', 'crates', 'barrel', 'statue'],
-    cave: ['rocks', 'boulder', 'stalagmite', 'mushrooms', 'rubble'],
-    forest: ['tree', 'rocks', 'dense_trees', 'rubble'],
-    ruins: ['pillar', 'rubble', 'statue', 'boulder', 'crates'],
-    castle: ['pillar', 'crates', 'barrel', 'statue', 'rubble'],
-    crypt: ['tombstone', 'altar', 'pillar', 'rubble', 'statue'],
-    swamp: ['tree', 'rocks', 'mushrooms', 'rubble'],
-    temple: ['pillar', 'altar', 'statue', 'rubble'],
-    desert: ['rocks', 'boulder', 'sand_dune', 'rubble'],
-    city: ['crates', 'barrel', 'rubble', 'pillar'],
-    village: ['crates', 'barrel', 'tent', 'tree'],
-    mountain: ['rocks', 'boulder', 'rubble', 'stalagmite'],
-    coast: ['rocks', 'boulder', 'coral', 'rubble']
+    dungeon: ['pillar', 'rubble', 'crates', 'barrel', 'statue', 'altar', 'tombstone', 'rocks'],
+    cave: ['rocks', 'boulder', 'stalagmite', 'mushrooms', 'rubble', 'crystal', 'coral'],
+    forest: ['tree', 'rocks', 'dense_trees', 'rubble', 'bush', 'mushrooms', 'boulder'],
+    ruins: ['pillar', 'rubble', 'statue', 'boulder', 'crates', 'tombstone', 'altar', 'rocks'],
+    castle: ['pillar', 'crates', 'barrel', 'statue', 'rubble', 'altar', 'rocks'],
+    crypt: ['tombstone', 'altar', 'pillar', 'rubble', 'statue', 'bones', 'rocks'],
+    swamp: ['tree', 'rocks', 'mushrooms', 'rubble', 'bush', 'dense_trees'],
+    temple: ['pillar', 'altar', 'statue', 'rubble', 'rocks', 'crystal'],
+    desert: ['rocks', 'boulder', 'sand_dune', 'rubble', 'crates', 'tent'],
+    city: ['crates', 'barrel', 'rubble', 'pillar', 'rocks', 'statue'],
+    village: ['crates', 'barrel', 'tent', 'tree', 'bush', 'rocks', 'rubble'],
+    mountain: ['rocks', 'boulder', 'rubble', 'stalagmite', 'crystal', 'pillar'],
+    coast: ['rocks', 'boulder', 'coral', 'rubble', 'crystal', 'sand_dune']
   };
   
-  // Feature density for combat (less dense than exploration, but enough for tactics)
-  const combatFeatureDensity = 0.15;
+  // Feature density matching the travel map (higher density for more interesting terrain)
+  const featureDensities: Record<string, number> = {
+    dungeon: 0.18,
+    cave: 0.22,
+    forest: 0.28,
+    swamp: 0.20,
+    ruins: 0.25,
+    crypt: 0.20,
+    temple: 0.22,
+    desert: 0.15,
+    city: 0.20,
+    village: 0.18,
+    mountain: 0.26,
+    coast: 0.18,
+    castle: 0.18
+  };
+  
+  const combatFeatureDensity = featureDensities[theme] || 0.20;
   
   const weights = terrainWeights[theme] || terrainWeights.dungeon;
   const featurePool = combatFeaturePools[theme] || combatFeaturePools.dungeon;
@@ -1588,8 +1605,13 @@ function generateCombatMap(width: number, height: number, theme: string): HexCel
     }
   }
   
-  // Ensure player starting area (bottom-left quadrant) is walkable and clear
-  cells.filter(c => c.q >= 1 && c.q <= 5 && c.r >= 1 && c.r <= 5).forEach(c => {
+  // Ensure player starting area (left side) is walkable and clear - scaled for larger map
+  const playerClearQ = Math.max(6, Math.floor(width * 0.2));
+  const playerClearR = Math.max(6, Math.floor(height * 0.35));
+  cells.filter(c => 
+    c.q >= 1 && c.q <= playerClearQ && 
+    c.r >= Math.floor(height / 2) - playerClearR && c.r <= Math.floor(height / 2) + playerClearR
+  ).forEach(c => {
     c.terrain = 'floor';
     c.walkable = true;
     c.blocksVision = false;
@@ -1597,8 +1619,12 @@ function generateCombatMap(width: number, height: number, theme: string): HexCel
     c.cover = 'none';
   });
   
-  // Ensure monster starting area (top-right quadrant) is walkable
-  cells.filter(c => c.q >= width - 6 && c.q <= width - 2 && c.r >= height - 6 && c.r <= height - 2).forEach(c => {
+  // Ensure monster starting area (right side) is walkable - scaled for larger map
+  const monsterClearQ = Math.max(6, Math.floor(width * 0.2));
+  cells.filter(c => 
+    c.q >= width - monsterClearQ - 1 && c.q <= width - 2 && 
+    c.r >= Math.floor(height / 2) - playerClearR && c.r <= Math.floor(height / 2) + playerClearR
+  ).forEach(c => {
     c.terrain = 'floor';
     c.walkable = true;
     c.blocksVision = false;
@@ -1606,16 +1632,43 @@ function generateCombatMap(width: number, height: number, theme: string): HexCel
     c.cover = 'none';
   });
   
-  // Add some strategic cover in the middle of the battlefield
+  // Add strategic cover scattered across the battlefield for tactical gameplay - scaled for map size
   const midQ = Math.floor(width / 2);
   const midR = Math.floor(height / 2);
+  const spreadX = Math.floor(width * 0.3);
+  const spreadY = Math.floor(height * 0.35);
+  
   const coverPositions = [
+    // Central cover cluster
     { q: midQ - 2, r: midR },
     { q: midQ + 2, r: midR },
     { q: midQ, r: midR - 2 },
     { q: midQ, r: midR + 2 },
-    { q: midQ - 3, r: midR - 2 },
-    { q: midQ + 3, r: midR + 2 },
+    { q: midQ - 1, r: midR - 1 },
+    { q: midQ + 1, r: midR + 1 },
+    // Flanking cover (proportional to map size)
+    { q: midQ - spreadX / 2, r: midR - spreadY / 2 },
+    { q: midQ + spreadX / 2, r: midR + spreadY / 2 },
+    { q: midQ - spreadX / 2, r: midR + spreadY / 2 },
+    { q: midQ + spreadX / 2, r: midR - spreadY / 2 },
+    // Approach cover (left third)
+    { q: midQ - spreadX, r: midR - 2 },
+    { q: midQ - spreadX, r: midR + 2 },
+    { q: midQ - spreadX + 2, r: midR },
+    // Approach cover (right third)
+    { q: midQ + spreadX, r: midR - 2 },
+    { q: midQ + spreadX, r: midR + 2 },
+    { q: midQ + spreadX - 2, r: midR },
+    // Upper/lower cover
+    { q: midQ - 3, r: midR - spreadY },
+    { q: midQ + 3, r: midR + spreadY },
+    { q: midQ, r: midR - spreadY - 1 },
+    { q: midQ, r: midR + spreadY + 1 },
+    // Corner quadrant cover
+    { q: midQ - spreadX / 2, r: midR - spreadY },
+    { q: midQ + spreadX / 2, r: midR + spreadY },
+    { q: midQ - spreadX / 2, r: midR + spreadY },
+    { q: midQ + spreadX / 2, r: midR - spreadY },
   ];
   
   coverPositions.forEach(pos => {
@@ -7906,9 +7959,9 @@ Keep responses concise but immersive. Stay in character as the DM.`;
       const narrativeState = session.narrativeState as any;
       const mapTheme = narrativeState?.mapTheme || 'dungeon';
 
-      // Generate combat map (20x16 for tactical combat with room to maneuver)
-      const combatMapWidth = 20;
-      const combatMapHeight = 16;
+      // Generate combat map (30x24 for tactical combat with room to maneuver - 50% larger than before)
+      const combatMapWidth = 30;
+      const combatMapHeight = 24;
       const combatMapLayout = generateCombatMap(combatMapWidth, combatMapHeight, mapTheme);
 
       // Get party members for this session BEFORE generating encounters (for CR calculation)
