@@ -375,13 +375,24 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
         return res.status(403).json({ error: "Not authorized" });
       }
       
+      // Join with crafting_professions to get profession details
       const progress = await sql`
-        SELECT * FROM character_profession_progress 
-        WHERE character_id = ${characterId}
+        SELECT cpp.*, cp.slug as profession_slug, cp.name, cp.station_name, 
+               cp.governing_ability, cp.description, cp.tool_required
+        FROM character_profession_progress cpp
+        LEFT JOIN crafting_professions cp ON cpp.profession_id = cp.id
+        WHERE cpp.character_id = ${characterId}
       `;
       
       const progressWithDetails = progress.map(p => {
-        const professionData = getProfessionBySlug(p.profession_id);
+        const professionData = p.profession_slug ? {
+          slug: p.profession_slug,
+          name: p.name,
+          stationName: p.station_name,
+          governingAbility: p.governing_ability,
+          description: p.description,
+          toolRequired: p.tool_required
+        } : getProfessionBySlug(p.profession_id); // fallback to static data
         const rankData = getRankForXp(p.current_xp);
         return {
           ...p,
@@ -872,9 +883,9 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
       }
       
       const projects = await sql`
-        SELECT cp.*, p.name as profession_name, p.governing_ability
+        SELECT cp.*, p.name as profession_name, p.slug as profession_slug, p.governing_ability
         FROM crafting_projects cp
-        LEFT JOIN crafting_professions p ON cp.profession_id = p.slug
+        LEFT JOIN crafting_professions p ON cp.profession_id = p.id
         WHERE cp.character_id = ${characterId}
         ORDER BY cp.started_at DESC
       `;
@@ -901,6 +912,17 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
       if (!profession) {
         return res.status(400).json({ error: "Unknown profession" });
       }
+      
+      // Look up the profession UUID from the database
+      const professionDb = await sql`
+        SELECT id FROM crafting_professions WHERE slug = ${professionSlug} LIMIT 1
+      `;
+      
+      if (professionDb.length === 0) {
+        return res.status(400).json({ error: "Profession not found in database" });
+      }
+      
+      const professionId = professionDb[0].id;
       
       for (const mat of requiredMaterials || []) {
         const inventoryResult = await sql`
@@ -929,7 +951,7 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
           target_gp_value, required_materials, output_item
         )
         VALUES (
-          ${characterId}, ${professionSlug}, ${recipeSlug}, ${recipeName},
+          ${characterId}, ${professionId}, ${recipeSlug}, ${recipeName},
           ${targetGpValue}, ${JSON.stringify(requiredMaterials)}::jsonb, ${JSON.stringify(outputItem)}::jsonb
         )
         RETURNING *
@@ -970,15 +992,22 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
         return res.status(400).json({ error: "Project is not in progress" });
       }
       
-      const profession = getProfessionBySlug(project.profession_id as string);
-      if (!profession) {
+      // Look up the profession from the database by UUID
+      const professionDb = await sql`
+        SELECT * FROM crafting_professions WHERE id = ${project.profession_id} LIMIT 1
+      `;
+      
+      if (professionDb.length === 0) {
         return res.status(400).json({ error: "Unknown profession" });
       }
+      
+      const professionData = professionDb[0];
+      const governingAbility = professionData.governing_ability as string;
       
       const abilityMap: Record<string, 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha'> = {
         str: 'str', dex: 'dex', con: 'con', int: 'int', wis: 'wis', cha: 'cha'
       };
-      const abilityKey = abilityMap[profession.governingAbility] || 'int';
+      const abilityKey = abilityMap[governingAbility] || 'int';
       const abilityScore = character[abilityKey] || 10;
       const abilityMod = Math.floor((abilityScore - 10) / 2);
       const profBonus = Math.ceil(character.level / 4) + 1;
@@ -1248,9 +1277,20 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
         return res.status(400).json({ error: "Unknown profession" });
       }
       
+      // Look up the profession UUID from the database by slug
+      const professionDb = await sql`
+        SELECT id FROM crafting_professions WHERE slug = ${professionSlug} LIMIT 1
+      `;
+      
+      if (professionDb.length === 0) {
+        return res.status(400).json({ error: "Profession not found in database" });
+      }
+      
+      const professionId = professionDb[0].id;
+      
       const existingProgress = await sql`
         SELECT * FROM character_profession_progress 
-        WHERE character_id = ${characterId} AND profession_id = ${professionSlug}
+        WHERE character_id = ${characterId} AND profession_id = ${professionId}
         LIMIT 1
       `;
       
@@ -1260,7 +1300,7 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
       
       await sql`
         INSERT INTO character_profession_progress (character_id, profession_id, rank, current_xp)
-        VALUES (${characterId}, ${professionSlug}, 'novice', 0)
+        VALUES (${characterId}, ${professionId}, 'novice', 0)
       `;
       
       res.json({
