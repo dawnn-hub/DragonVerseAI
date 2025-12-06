@@ -2,7 +2,7 @@ import type { Express } from "express";
 import { createServer, type Server } from "http";
 import fs from "fs";
 import path from "path";
-import { storage } from "./storage";
+import { storage, type IStorage } from "./storage";
 import { setupAuth, isAuthenticated } from "./auth";
 import { type CombatContext, type NPCCombatState, decideNPCAction } from "./npcAI";
 import { 
@@ -473,6 +473,26 @@ function generateMissionRewards(characterLevel: number): MissionReward[] {
   });
   
   return rewards;
+}
+
+// Helper function to persist NPC party member HP after combat ends
+async function persistNpcPartyMemberHp(combatState: any, storage: IStorage): Promise<void> {
+  const npcPartyMembers = combatState?.npcPartyMembers || [];
+  for (const npc of npcPartyMembers) {
+    if (npc.id && typeof npc.currentHp === 'number') {
+      try {
+        await storage.updatePartyMember(npc.id, { 
+          currentHp: npc.currentHp,
+          tempHp: npc.tempHp || 0,
+          spellSlots: npc.spellSlots || {},
+          classResources: npc.classResources || {},
+          conditions: npc.conditions || []
+        });
+      } catch (err) {
+        console.error(`Failed to persist NPC ${npc.name} HP:`, err);
+      }
+    }
+  }
 }
 
 // PHB Monster Templates with full stats for combat
@@ -8964,6 +8984,9 @@ Keep responses concise but immersive. Stay in character as the DM.`;
         // This keeps the combat view open so the player can see the victory screen
         await storage.updateSoloEncounter(encounter.id, { status: 'victory_pending' });
         
+        // Persist NPC party member HP to database after combat
+        await persistNpcPartyMemberHp(combatState, storage);
+        
         // Clear the monster_spawn marker from the exploration map
         const spawnPos = encounter.spawnPosition as { q: number; r: number } | null;
         if (spawnPos && encounter.mapId) {
@@ -9825,6 +9848,9 @@ Keep responses concise but immersive. Stay in character as the DM.`;
           status: 'victory_pending',
           combatState: combatState
         });
+        
+        // Persist NPC party member HP to database after combat
+        await persistNpcPartyMemberHp(combatState, storage);
         
         await storage.createSoloLog({
           sessionId,
