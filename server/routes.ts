@@ -5,6 +5,7 @@ import path from "path";
 import { storage, type IStorage } from "./storage";
 import { setupAuth, isAuthenticated } from "./auth";
 import { type CombatContext, type NPCCombatState, decideNPCAction } from "./npcAI";
+import { getRacialSpells, getAllRacialSpellsForRace } from "@shared/racialSpells";
 import { 
   insertCharacterSchema, 
   insertGameSessionSchema,
@@ -4437,6 +4438,96 @@ export async function registerRoutes(
     } catch (error) {
       console.error("Equipment catalog error:", error);
       res.status(500).json({ error: "Failed to fetch equipment catalog" });
+    }
+  });
+
+  // Get racial spells for a character
+  app.get("/api/characters/:id/racial-spells", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const character = await storage.getCharacter(req.params.id);
+      
+      if (!character) {
+        res.status(404).json({ error: "Character not found" });
+        return;
+      }
+      
+      if (character.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+
+      const availableSpells = getRacialSpells(character.race, character.subrace || undefined, character.level);
+      const allSpells = getAllRacialSpellsForRace(character.race, character.subrace || undefined);
+      
+      res.json({
+        available: availableSpells,
+        all: allSpells,
+        race: character.race,
+        subrace: character.subrace,
+        level: character.level
+      });
+    } catch (error) {
+      console.error("Racial spells error:", error);
+      res.status(500).json({ error: "Failed to get racial spells" });
+    }
+  });
+
+  // Get racial spells for any race/subrace (for character creation)
+  app.get("/api/racial-spells/:race", async (req, res) => {
+    try {
+      const { race } = req.params;
+      const { subrace, level = '1' } = req.query;
+      
+      const characterLevel = parseInt(level as string) || 1;
+      const subraceStr = subrace ? String(subrace) : undefined;
+      
+      const availableSpells = getRacialSpells(race, subraceStr, characterLevel);
+      const allSpells = getAllRacialSpellsForRace(race, subraceStr);
+      
+      res.json({
+        available: availableSpells,
+        all: allSpells,
+        race,
+        subrace: subraceStr,
+        level: characterLevel
+      });
+    } catch (error) {
+      console.error("Racial spells lookup error:", error);
+      res.status(500).json({ error: "Failed to get racial spells" });
+    }
+  });
+
+  // Update character racial spells (sync with current race/level)
+  app.post("/api/characters/:id/sync-racial-spells", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const character = await storage.getCharacter(req.params.id);
+      
+      if (!character) {
+        res.status(404).json({ error: "Character not found" });
+        return;
+      }
+      
+      if (character.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+
+      const racialSpells = getRacialSpells(character.race, character.subrace || undefined, character.level);
+      
+      const updated = await storage.updateCharacter(req.params.id, userId, {
+        racialSpells: racialSpells
+      });
+      
+      res.json({ 
+        success: true, 
+        character: updated,
+        racialSpells
+      });
+    } catch (error) {
+      console.error("Sync racial spells error:", error);
+      res.status(500).json({ error: "Failed to sync racial spells" });
     }
   });
 
