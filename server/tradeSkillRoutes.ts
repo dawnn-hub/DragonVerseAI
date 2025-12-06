@@ -113,7 +113,44 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
         return res.json(newStateResult[0]);
       }
       
-      res.json(result[0]);
+      let state = result[0];
+      
+      // Fix any zero-based coordinates (legacy data) to use 1..10 grid
+      let needsUpdate = false;
+      if (state.current_hex_q < 1 || state.current_hex_r < 1) {
+        state = { 
+          ...state, 
+          current_hex_q: BUNNY_BERRY_HILLS.campHexQ, 
+          current_hex_r: BUNNY_BERRY_HILLS.campHexR 
+        };
+        needsUpdate = true;
+      }
+      
+      // Normalize explored_hexes - filter out invalid coordinates
+      let exploredHexes = (state.explored_hexes || []) as Array<{ q: number; r: number }>;
+      const originalLength = exploredHexes.length;
+      const validHexes = exploredHexes.filter(h => h.q >= 1 && h.q <= BUNNY_BERRY_HILLS.gridSize && h.r >= 1 && h.r <= BUNNY_BERRY_HILLS.gridSize);
+      const removedInvalidEntries = validHexes.length < originalLength;
+      
+      // Add camp hex if not present
+      const hasCamp = validHexes.some(h => h.q === BUNNY_BERRY_HILLS.campHexQ && h.r === BUNNY_BERRY_HILLS.campHexR);
+      if (!hasCamp) {
+        validHexes.push({ q: BUNNY_BERRY_HILLS.campHexQ, r: BUNNY_BERRY_HILLS.campHexR });
+      }
+      
+      // Update if any corrections were needed
+      if (needsUpdate || removedInvalidEntries || !hasCamp) {
+        await sql`
+          UPDATE character_zone_state 
+          SET current_hex_q = ${state.current_hex_q}, 
+              current_hex_r = ${state.current_hex_r},
+              explored_hexes = ${JSON.stringify(validHexes)}::jsonb
+          WHERE character_id = ${characterId}
+        `;
+        state = { ...state, explored_hexes: validHexes };
+      }
+      
+      res.json(state);
     } catch (error) {
       console.error("Failed to get zone state:", error);
       res.status(500).json({ error: "Failed to get zone state" });
@@ -150,7 +187,44 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
         `;
       }
       
-      const currentState = stateResult[0];
+      let currentState = stateResult[0];
+      
+      // Fix any zero-based coordinates (legacy data) to use 1..10 grid
+      let needsPositionFix = false;
+      if (currentState.current_hex_q < 1 || currentState.current_hex_r < 1) {
+        currentState = { 
+          ...currentState, 
+          current_hex_q: BUNNY_BERRY_HILLS.campHexQ, 
+          current_hex_r: BUNNY_BERRY_HILLS.campHexR 
+        };
+        needsPositionFix = true;
+      }
+      
+      // Normalize explored_hexes - filter out invalid coordinates
+      let exploredHexes = (currentState.explored_hexes || []) as Array<{ q: number; r: number }>;
+      const originalLength = exploredHexes.length;
+      const validHexes = exploredHexes.filter(h => h.q >= 1 && h.q <= BUNNY_BERRY_HILLS.gridSize && h.r >= 1 && h.r <= BUNNY_BERRY_HILLS.gridSize);
+      const removedInvalidEntries = validHexes.length < originalLength;
+      
+      // Add camp hex if not present
+      const hasCamp = validHexes.some(h => h.q === BUNNY_BERRY_HILLS.campHexQ && h.r === BUNNY_BERRY_HILLS.campHexR);
+      if (!hasCamp) {
+        validHexes.push({ q: BUNNY_BERRY_HILLS.campHexQ, r: BUNNY_BERRY_HILLS.campHexR });
+      }
+      
+      // Update with cleaned up data if any corrections were needed
+      if (needsPositionFix || removedInvalidEntries || !hasCamp) {
+        await sql`
+          UPDATE character_zone_state 
+          SET current_hex_q = ${currentState.current_hex_q}, 
+              current_hex_r = ${currentState.current_hex_r},
+              explored_hexes = ${JSON.stringify(validHexes)}::jsonb
+          WHERE character_id = ${characterId}
+        `;
+      }
+      
+      exploredHexes = validHexes;
+      
       const currentQ = currentState.current_hex_q;
       const currentR = currentState.current_hex_r;
       
@@ -160,7 +234,6 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
         return res.status(400).json({ error: "Can only move to adjacent hexes" });
       }
       
-      const exploredHexes = (currentState.explored_hexes || []) as Array<{ q: number; r: number }>;
       const alreadyExplored = exploredHexes.some(h => h.q === targetQ && h.r === targetR);
       
       if (!alreadyExplored) {
@@ -190,6 +263,183 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
     } catch (error) {
       console.error("Failed to move character:", error);
       res.status(500).json({ error: "Failed to move character" });
+    }
+  });
+
+  // Get explored hexes for a character
+  app.get("/api/trade/characters/:characterId/hexes", authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { characterId } = req.params;
+      const userId = req.user?.id;
+      
+      const character = await storage.getCharacter(characterId);
+      if (!character || character.userId !== userId) {
+        return res.status(403).json({ error: "Not authorized" });
+      }
+      
+      let stateResult = await sql`
+        SELECT explored_hexes, current_hex_q, current_hex_r FROM character_zone_state 
+        WHERE character_id = ${characterId}
+        LIMIT 1
+      `;
+      
+      if (stateResult.length === 0) {
+        // Create initial state at camp
+        stateResult = await sql`
+          INSERT INTO character_zone_state (character_id, zone_id, current_hex_q, current_hex_r, explored_hexes)
+          VALUES (${characterId}, 'bunny-berry-hills', ${BUNNY_BERRY_HILLS.campHexQ}, ${BUNNY_BERRY_HILLS.campHexR}, '[]'::jsonb)
+          RETURNING explored_hexes, current_hex_q, current_hex_r
+        `;
+      }
+      
+      let state = stateResult[0];
+      
+      // Fix any zero-based coordinates (legacy data) to use 1..10 grid
+      let needsUpdate = false;
+      if (state.current_hex_q < 1 || state.current_hex_r < 1) {
+        state = { 
+          ...state, 
+          current_hex_q: BUNNY_BERRY_HILLS.campHexQ, 
+          current_hex_r: BUNNY_BERRY_HILLS.campHexR 
+        };
+        needsUpdate = true;
+      }
+      
+      // Normalize explored_hexes - filter out invalid coordinates and add camp if needed
+      let exploredHexes = (state.explored_hexes || []) as Array<{ q: number; r: number; hasNode?: boolean; nodeMaterial?: string }>;
+      const originalLength = exploredHexes.length;
+      const validHexes = exploredHexes.filter(h => h.q >= 1 && h.q <= BUNNY_BERRY_HILLS.gridSize && h.r >= 1 && h.r <= BUNNY_BERRY_HILLS.gridSize);
+      const removedInvalidEntries = validHexes.length < originalLength;
+      
+      // Add camp hex if not present (starting position should always be explored)
+      const hasCamp = validHexes.some(h => h.q === BUNNY_BERRY_HILLS.campHexQ && h.r === BUNNY_BERRY_HILLS.campHexR);
+      if (!hasCamp) {
+        validHexes.push({ q: BUNNY_BERRY_HILLS.campHexQ, r: BUNNY_BERRY_HILLS.campHexR });
+      }
+      
+      exploredHexes = validHexes;
+      
+      // Persist corrections if needed
+      if (needsUpdate || removedInvalidEntries || !hasCamp) {
+        await sql`
+          UPDATE character_zone_state 
+          SET current_hex_q = ${state.current_hex_q}, 
+              current_hex_r = ${state.current_hex_r},
+              explored_hexes = ${JSON.stringify(validHexes)}::jsonb
+          WHERE character_id = ${characterId}
+        `;
+        state = { ...state, explored_hexes: validHexes };
+      }
+      
+      // Get any material nodes in explored hexes
+      const nodesResult = await sql`
+        SELECT hex_q, hex_r, material_id, depleted FROM material_nodes
+        WHERE zone_id = 'bunny-berry-hills' AND depleted = false
+      `;
+      
+      const nodes = nodesResult as Array<{ hex_q: number; hex_r: number; material_id: string; depleted: boolean }>;
+      
+      // Merge node info into explored hexes
+      const hexesWithNodes = exploredHexes.map(hex => {
+        const node = nodes.find(n => n.hex_q === hex.q && n.hex_r === hex.r);
+        return {
+          ...hex,
+          hasNode: !!node,
+          nodeMaterial: node?.material_id
+        };
+      });
+      
+      res.json({
+        hexes: hexesWithNodes,
+        currentPosition: {
+          q: state.current_hex_q,
+          r: state.current_hex_r
+        }
+      });
+    } catch (error) {
+      console.error("Failed to get character hexes:", error);
+      res.status(500).json({ error: "Failed to get character hexes" });
+    }
+  });
+
+  // Reveal/explore a hex
+  app.post("/api/trade/characters/:characterId/hexes/reveal", authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { characterId } = req.params;
+      const { q, r, regionSlug } = req.body;
+      const userId = req.user?.id;
+      
+      const character = await storage.getCharacter(characterId);
+      if (!character || character.userId !== userId) {
+        return res.status(403).json({ error: "Not authorized" });
+      }
+      
+      // Get or create zone state
+      let stateResult = await sql`
+        SELECT * FROM character_zone_state 
+        WHERE character_id = ${characterId}
+        LIMIT 1
+      `;
+      
+      if (stateResult.length === 0) {
+        stateResult = await sql`
+          INSERT INTO character_zone_state (character_id, zone_id, current_hex_q, current_hex_r, explored_hexes)
+          VALUES (${characterId}, 'bunny-berry-hills', ${BUNNY_BERRY_HILLS.campHexQ}, ${BUNNY_BERRY_HILLS.campHexR}, '[]'::jsonb)
+          RETURNING *
+        `;
+      }
+      
+      const state = stateResult[0];
+      const exploredHexes = (state.explored_hexes || []) as Array<{ q: number; r: number }>;
+      
+      // Check if already explored
+      const alreadyExplored = exploredHexes.some(h => h.q === q && h.r === r);
+      
+      if (!alreadyExplored) {
+        exploredHexes.push({ q, r });
+        
+        await sql`
+          UPDATE character_zone_state 
+          SET explored_hexes = ${JSON.stringify(exploredHexes)}::jsonb
+          WHERE character_id = ${characterId}
+        `;
+      }
+      
+      // Check for material node (random chance based on region)
+      let materialNode = null;
+      const region = getRegionForHex(q, r);
+      
+      if (region && !alreadyExplored) {
+        // 30% chance to discover a material node
+        if (Math.random() < 0.3) {
+          const material = rollRandomMaterial(region.slug);
+          if (material) {
+            // Create node in database
+            await sql`
+              INSERT INTO material_nodes (zone_id, hex_q, hex_r, material_id, rarity, quantity, depleted)
+              VALUES ('bunny-berry-hills', ${q}, ${r}, ${material.slug}, ${material.rarity}, ${Math.floor(Math.random() * 3) + 1}, false)
+              ON CONFLICT DO NOTHING
+            `;
+            materialNode = {
+              slug: material.slug,
+              name: material.name,
+              rarity: material.rarity
+            };
+          }
+        }
+      }
+      
+      res.json({
+        success: true,
+        q,
+        r,
+        newlyExplored: !alreadyExplored,
+        hasNode: !!materialNode,
+        materialNode
+      });
+    } catch (error) {
+      console.error("Failed to reveal hex:", error);
+      res.status(500).json({ error: "Failed to reveal hex" });
     }
   });
 

@@ -40,6 +40,7 @@ import {
   Moon,
   Clock,
   Zap,
+  Compass,
   type LucideIcon
 } from "lucide-react";
 import {
@@ -1049,6 +1050,23 @@ export default function TradeSkills() {
           </TabsList>
 
           <TabsContent value="map" className="space-y-4">
+            <div className="mb-4 p-4 bg-gradient-to-r from-amber-100 to-amber-200 rounded-lg border-2 border-amber-300 shadow-lg">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="font-display text-xl text-amber-900">Ready for Adventure?</h3>
+                  <p className="text-amber-700 text-sm">Enter a dedicated exploration session to travel the hills, gather materials, and discover secrets.</p>
+                </div>
+                <Button
+                  size="lg"
+                  onClick={() => navigate(`/trade/${characterId}/explore`)}
+                  className="bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-700 hover:to-amber-800 text-white font-display shadow-lg"
+                  data-testid="button-enter-exploration"
+                >
+                  <Compass className="w-5 h-5 mr-2" />
+                  Enter Exploration Mode
+                </Button>
+              </div>
+            </div>
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
               <div className="lg:col-span-2">
                 <Card className="parchment-light border-2 border-amber-200">
