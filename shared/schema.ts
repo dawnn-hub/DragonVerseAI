@@ -533,6 +533,397 @@ export const insertSoloLogSchema = createInsertSchema(soloLogs).omit({
 export type InsertSoloLog = z.infer<typeof insertSoloLogSchema>;
 export type SoloLog = typeof soloLogs.$inferSelect;
 
+// =====================================================
+// BUNNY BERRY HILLS TRADE SKILL ZONE TABLES
+// =====================================================
+
+// Trade Zones - Main zone definitions (e.g., Bunny Berry Hills)
+export const tradeZones = pgTable("trade_zones", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull().unique(),
+  description: text("description"),
+  gridSize: integer("grid_size").notNull().default(10), // 10x10 hex grid
+  campHexQ: integer("camp_hex_q").notNull().default(5), // Central camp position
+  campHexR: integer("camp_hex_r").notNull().default(5),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertTradeZoneSchema = createInsertSchema(tradeZones).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertTradeZone = z.infer<typeof insertTradeZoneSchema>;
+export type TradeZone = typeof tradeZones.$inferSelect;
+
+// Trade Regions - Themed areas within a zone (Berry Meadows, Crystal Caves, etc.)
+export const tradeRegions = pgTable("trade_regions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  zoneId: varchar("zone_id").notNull().references(() => tradeZones.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  slug: text("slug").notNull(),
+  description: text("description"),
+  biome: text("biome").notNull(), // meadow, cave, forest, foothills, etc.
+  color: text("color").notNull().default("#4a7c4e"), // For map visualization
+  levelRange: text("level_range").default("1-5"), // Difficulty range
+  primaryMaterials: jsonb("primary_materials").default([]), // Material types found here
+}, (table) => [
+  index("idx_trade_regions_zone").on(table.zoneId),
+]);
+
+export const insertTradeRegionSchema = createInsertSchema(tradeRegions).omit({
+  id: true,
+});
+
+export type InsertTradeRegion = z.infer<typeof insertTradeRegionSchema>;
+export type TradeRegion = typeof tradeRegions.$inferSelect;
+
+// Trade Hexes - Individual hex tiles in the zone grid
+export const tradeHexes = pgTable("trade_hexes", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  zoneId: varchar("zone_id").notNull().references(() => tradeZones.id, { onDelete: "cascade" }),
+  regionId: varchar("region_id").references(() => tradeRegions.id, { onDelete: "set null" }),
+  q: integer("q").notNull(), // Hex coordinates
+  r: integer("r").notNull(),
+  terrain: text("terrain").notNull().default("grass"), // grass, cave, forest, water, etc.
+  isPassable: boolean("is_passable").notNull().default(true),
+  isCamp: boolean("is_camp").notNull().default(false), // Central camp location
+  baseDifficulty: integer("base_difficulty").notNull().default(10), // Base DC for gathering
+  nodeSpawnChance: integer("node_spawn_chance").notNull().default(50), // % chance of nodes
+  specialFeature: text("special_feature"), // boss_lair, secret_cache, etc.
+}, (table) => [
+  index("idx_trade_hexes_zone").on(table.zoneId),
+  index("idx_trade_hexes_region").on(table.regionId),
+  index("idx_trade_hexes_coords").on(table.q, table.r),
+]);
+
+export const insertTradeHexSchema = createInsertSchema(tradeHexes).omit({
+  id: true,
+});
+
+export type InsertTradeHex = z.infer<typeof insertTradeHexSchema>;
+export type TradeHex = typeof tradeHexes.$inferSelect;
+
+// Crafting Professions - The 19 artisan tools/kits
+export const craftingProfessions = pgTable("crafting_professions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  slug: text("slug").notNull().unique(), // alchemist, brewer, etc.
+  name: text("name").notNull(),
+  stationName: text("station_name").notNull(), // "Alchemist's Lab", "Forge", etc.
+  governingAbility: text("governing_ability").notNull(), // int, wis, str, dex
+  description: text("description"),
+  stationDescription: text("station_description"),
+  toolRequired: text("tool_required"), // "Alchemist's Supplies", etc.
+  recipes: jsonb("recipes").default([]), // Available recipes for this profession
+});
+
+export const insertCraftingProfessionSchema = createInsertSchema(craftingProfessions).omit({
+  id: true,
+});
+
+export type InsertCraftingProfession = z.infer<typeof insertCraftingProfessionSchema>;
+export type CraftingProfession = typeof craftingProfessions.$inferSelect;
+
+// Crafting Materials - Resources gathered from regions
+export const craftingMaterials = pgTable("crafting_materials", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  slug: text("slug").notNull().unique(),
+  name: text("name").notNull(),
+  description: text("description"),
+  rarity: text("rarity").notNull().default("common"), // common, uncommon, rare, epic
+  professionId: varchar("profession_id").references(() => craftingProfessions.id),
+  baseValueGp: integer("base_value_gp").notNull().default(1),
+  gatherDC: integer("gather_dc").notNull().default(10),
+  unitWeight: integer("unit_weight").default(0), // Weight per unit in pounds x10
+  sourceRegions: jsonb("source_regions").default([]), // Region slugs where found
+  dropWeight: integer("drop_weight").notNull().default(100), // For random selection
+}, (table) => [
+  index("idx_crafting_materials_profession").on(table.professionId),
+  index("idx_crafting_materials_rarity").on(table.rarity),
+]);
+
+export const insertCraftingMaterialSchema = createInsertSchema(craftingMaterials).omit({
+  id: true,
+});
+
+export type InsertCraftingMaterial = z.infer<typeof insertCraftingMaterialSchema>;
+export type CraftingMaterial = typeof craftingMaterials.$inferSelect;
+
+// Character Zone State - Player's progress in a zone
+export const characterZoneState = pgTable("character_zone_state", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  characterId: varchar("character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  zoneId: varchar("zone_id").notNull().references(() => tradeZones.id, { onDelete: "cascade" }),
+  campUnlocked: boolean("camp_unlocked").notNull().default(true),
+  campReputation: integer("camp_reputation").notNull().default(0),
+  exploredHexes: jsonb("explored_hexes").default([]), // Array of {q, r} coords
+  currentHexQ: integer("current_hex_q").default(5),
+  currentHexR: integer("current_hex_r").default(5),
+  lastVisit: timestamp("last_visit").defaultNow(),
+  totalGatherAttempts: integer("total_gather_attempts").default(0),
+  totalCraftAttempts: integer("total_craft_attempts").default(0),
+}, (table) => [
+  index("idx_character_zone_state_character").on(table.characterId),
+  index("idx_character_zone_state_zone").on(table.zoneId),
+]);
+
+export const insertCharacterZoneStateSchema = createInsertSchema(characterZoneState).omit({
+  id: true,
+  lastVisit: true,
+});
+
+export type InsertCharacterZoneState = z.infer<typeof insertCharacterZoneStateSchema>;
+export type CharacterZoneState = typeof characterZoneState.$inferSelect;
+
+// Character Profession Progress - Skill progression per profession
+export const characterProfessionProgress = pgTable("character_profession_progress", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  characterId: varchar("character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  professionId: varchar("profession_id").notNull().references(() => craftingProfessions.id, { onDelete: "cascade" }),
+  rank: text("rank").notNull().default("novice"), // novice, apprentice, journeyman, expert, master, legendary
+  currentXp: integer("current_xp").notNull().default(0),
+  totalCrafted: integer("total_crafted").notNull().default(0),
+  criticalSuccesses: integer("critical_successes").notNull().default(0),
+  failures: integer("failures").notNull().default(0),
+  lastCraftAt: timestamp("last_craft_at"),
+}, (table) => [
+  index("idx_character_profession_progress_character").on(table.characterId),
+  index("idx_character_profession_progress_profession").on(table.professionId),
+]);
+
+export const insertCharacterProfessionProgressSchema = createInsertSchema(characterProfessionProgress).omit({
+  id: true,
+  lastCraftAt: true,
+});
+
+export type InsertCharacterProfessionProgress = z.infer<typeof insertCharacterProfessionProgressSchema>;
+export type CharacterProfessionProgress = typeof characterProfessionProgress.$inferSelect;
+
+// Character Material Inventory - Crafting materials storage (separate from main inventory)
+export const characterMaterialInventory = pgTable("character_material_inventory", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  characterId: varchar("character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  materialId: varchar("material_id").notNull().references(() => craftingMaterials.id, { onDelete: "cascade" }),
+  quantity: integer("quantity").notNull().default(0),
+  lastGatheredAt: timestamp("last_gathered_at"),
+}, (table) => [
+  index("idx_character_material_inventory_character").on(table.characterId),
+  index("idx_character_material_inventory_material").on(table.materialId),
+]);
+
+export const insertCharacterMaterialInventorySchema = createInsertSchema(characterMaterialInventory).omit({
+  id: true,
+  lastGatheredAt: true,
+});
+
+export type InsertCharacterMaterialInventory = z.infer<typeof insertCharacterMaterialInventorySchema>;
+export type CharacterMaterialInventory = typeof characterMaterialInventory.$inferSelect;
+
+// Crafting Projects - Active crafting jobs
+export const craftingProjects = pgTable("crafting_projects", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  characterId: varchar("character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  professionId: varchar("profession_id").notNull().references(() => craftingProfessions.id, { onDelete: "cascade" }),
+  recipeSlug: text("recipe_slug").notNull(),
+  recipeName: text("recipe_name").notNull(),
+  status: text("status").notNull().default("in_progress"), // in_progress, completed, failed, cancelled
+  progressPercent: integer("progress_percent").notNull().default(0),
+  targetGpValue: integer("target_gp_value").notNull(), // Total GP value to complete
+  currentProgress: integer("current_progress").notNull().default(0), // GP worth of progress made
+  requiredMaterials: jsonb("required_materials").notNull().default([]), // Snapshot of materials needed
+  outputItem: jsonb("output_item"), // Resulting item on completion
+  criticalBonus: text("critical_bonus"), // Any bonuses from critical successes
+  startedAt: timestamp("started_at").defaultNow().notNull(),
+  completedAt: timestamp("completed_at"),
+}, (table) => [
+  index("idx_crafting_projects_character").on(table.characterId),
+  index("idx_crafting_projects_status").on(table.status),
+]);
+
+export const insertCraftingProjectSchema = createInsertSchema(craftingProjects).omit({
+  id: true,
+  startedAt: true,
+  completedAt: true,
+});
+
+export type InsertCraftingProject = z.infer<typeof insertCraftingProjectSchema>;
+export type CraftingProject = typeof craftingProjects.$inferSelect;
+
+// Crafting Project Events - Daily roll logs
+export const craftingProjectEvents = pgTable("crafting_project_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  projectId: varchar("project_id").notNull().references(() => craftingProjects.id, { onDelete: "cascade" }),
+  rollValue: integer("roll_value").notNull(), // d20 result
+  modifiers: jsonb("modifiers").default({}), // Proficiency, ability mod, tool bonus
+  totalRoll: integer("total_roll").notNull(),
+  dc: integer("dc").notNull(),
+  outcome: text("outcome").notNull(), // success, failure, critical_success, critical_failure
+  progressDelta: integer("progress_delta").notNull().default(0), // GP worth of progress
+  materialLoss: jsonb("material_loss"), // Materials lost on failure
+  narrativeText: text("narrative_text"), // Flavor text
+  timestamp: timestamp("timestamp").defaultNow().notNull(),
+}, (table) => [
+  index("idx_crafting_project_events_project").on(table.projectId),
+]);
+
+export const insertCraftingProjectEventSchema = createInsertSchema(craftingProjectEvents).omit({
+  id: true,
+  timestamp: true,
+});
+
+export type InsertCraftingProjectEvent = z.infer<typeof insertCraftingProjectEventSchema>;
+export type CraftingProjectEvent = typeof craftingProjectEvents.$inferSelect;
+
+// Vendor Profiles - NPC merchants (Grink the Haggler)
+export const vendorProfiles = pgTable("vendor_profiles", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  zoneId: varchar("zone_id").references(() => tradeZones.id, { onDelete: "cascade" }),
+  slug: text("slug").notNull().unique(),
+  name: text("name").notNull(),
+  title: text("title"),
+  description: text("description"),
+  buyMultiplier: integer("buy_multiplier").notNull().default(50), // % of base value when buying from players
+  sellMultiplier: integer("sell_multiplier").notNull().default(100), // % of base value when selling to players
+  haggleModifier: integer("haggle_modifier").notNull().default(6), // Vendor's Persuasion/Insight bonus
+  inventorySlots: integer("inventory_slots").notNull().default(8),
+  refreshIntervalMinutes: integer("refresh_interval_minutes").notNull().default(60), // How often stock refreshes
+  specialAbilities: jsonb("special_abilities").default([]), // "identify", "quest_giver", etc.
+});
+
+export const insertVendorProfileSchema = createInsertSchema(vendorProfiles).omit({
+  id: true,
+});
+
+export type InsertVendorProfile = z.infer<typeof insertVendorProfileSchema>;
+export type VendorProfile = typeof vendorProfiles.$inferSelect;
+
+// Vendor Inventory Snapshots - Current stock for a vendor
+export const vendorInventorySnapshots = pgTable("vendor_inventory_snapshots", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  vendorId: varchar("vendor_id").notNull().references(() => vendorProfiles.id, { onDelete: "cascade" }),
+  items: jsonb("items").notNull().default([]), // Array of items with prices
+  generatedAt: timestamp("generated_at").defaultNow().notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+}, (table) => [
+  index("idx_vendor_inventory_snapshots_vendor").on(table.vendorId),
+  index("idx_vendor_inventory_snapshots_expires").on(table.expiresAt),
+]);
+
+export const insertVendorInventorySnapshotSchema = createInsertSchema(vendorInventorySnapshots).omit({
+  id: true,
+  generatedAt: true,
+});
+
+export type InsertVendorInventorySnapshot = z.infer<typeof insertVendorInventorySnapshotSchema>;
+export type VendorInventorySnapshot = typeof vendorInventorySnapshots.$inferSelect;
+
+// Vendor Transactions - Buy/sell history
+export const vendorTransactions = pgTable("vendor_transactions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  vendorId: varchar("vendor_id").notNull().references(() => vendorProfiles.id, { onDelete: "cascade" }),
+  characterId: varchar("character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  transactionType: text("transaction_type").notNull(), // buy, sell, haggle
+  items: jsonb("items").notNull(), // Items involved
+  basePrice: integer("base_price").notNull(),
+  finalPrice: integer("final_price").notNull(),
+  haggleRoll: integer("haggle_roll"),
+  haggleSuccess: boolean("haggle_success"),
+  timestamp: timestamp("timestamp").defaultNow().notNull(),
+}, (table) => [
+  index("idx_vendor_transactions_vendor").on(table.vendorId),
+  index("idx_vendor_transactions_character").on(table.characterId),
+]);
+
+export const insertVendorTransactionSchema = createInsertSchema(vendorTransactions).omit({
+  id: true,
+  timestamp: true,
+});
+
+export type InsertVendorTransaction = z.infer<typeof insertVendorTransactionSchema>;
+export type VendorTransaction = typeof vendorTransactions.$inferSelect;
+
+// Quest Catalog - Quest templates
+export const questCatalog = pgTable("quest_catalog", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  zoneId: varchar("zone_id").references(() => tradeZones.id, { onDelete: "cascade" }),
+  slug: text("slug").notNull().unique(),
+  title: text("title").notNull(),
+  questType: text("quest_type").notNull(), // gather, hunt, explore, craft, trade, defend, deliver, secret, boss
+  giverName: text("giver_name").notNull(),
+  synopsis: text("synopsis"),
+  regionSlug: text("region_slug"), // Optional region restriction
+  objectives: jsonb("objectives").notNull().default([]), // Array of objective templates
+  rewards: jsonb("rewards").notNull().default({}), // Reward template
+  levelMin: integer("level_min").default(1),
+  levelMax: integer("level_max").default(20),
+  repeatable: boolean("repeatable").default(true),
+  cooldownMinutes: integer("cooldown_minutes").default(1440), // 24 hours default
+});
+
+export const insertQuestCatalogSchema = createInsertSchema(questCatalog).omit({
+  id: true,
+});
+
+export type InsertQuestCatalog = z.infer<typeof insertQuestCatalogSchema>;
+export type QuestCatalog = typeof questCatalog.$inferSelect;
+
+// Quest Instances - Active/completed quests for characters
+export const questInstances = pgTable("quest_instances", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  characterId: varchar("character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  catalogId: varchar("catalog_id").notNull().references(() => questCatalog.id, { onDelete: "cascade" }),
+  status: text("status").notNull().default("active"), // active, completed, failed, abandoned
+  objectives: jsonb("objectives").notNull().default([]), // Current objective progress
+  startedAt: timestamp("started_at").defaultNow().notNull(),
+  completedAt: timestamp("completed_at"),
+  expiresAt: timestamp("expires_at"),
+  rewardsCollected: boolean("rewards_collected").default(false),
+}, (table) => [
+  index("idx_quest_instances_character").on(table.characterId),
+  index("idx_quest_instances_status").on(table.status),
+]);
+
+export const insertQuestInstanceSchema = createInsertSchema(questInstances).omit({
+  id: true,
+  startedAt: true,
+  completedAt: true,
+});
+
+export type InsertQuestInstance = z.infer<typeof insertQuestInstanceSchema>;
+export type QuestInstance = typeof questInstances.$inferSelect;
+
+// Gather Attempts - Log of material gathering attempts
+export const gatherAttempts = pgTable("gather_attempts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  characterId: varchar("character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  zoneId: varchar("zone_id").notNull().references(() => tradeZones.id, { onDelete: "cascade" }),
+  hexQ: integer("hex_q").notNull(),
+  hexR: integer("hex_r").notNull(),
+  materialId: varchar("material_id").references(() => craftingMaterials.id),
+  rollValue: integer("roll_value").notNull(),
+  modifiers: jsonb("modifiers").default({}),
+  totalRoll: integer("total_roll").notNull(),
+  dc: integer("dc").notNull(),
+  success: boolean("success").notNull(),
+  yield: integer("yield").default(0), // Amount gathered
+  timestamp: timestamp("timestamp").defaultNow().notNull(),
+}, (table) => [
+  index("idx_gather_attempts_character").on(table.characterId),
+  index("idx_gather_attempts_zone").on(table.zoneId),
+]);
+
+export const insertGatherAttemptSchema = createInsertSchema(gatherAttempts).omit({
+  id: true,
+  timestamp: true,
+});
+
+export type InsertGatherAttempt = z.infer<typeof insertGatherAttemptSchema>;
+export type GatherAttempt = typeof gatherAttempts.$inferSelect;
+
+// =====================================================
+// END BUNNY BERRY HILLS TRADE SKILL ZONE TABLES
+// =====================================================
+
 // PHB Cover types (p. 196) - defined early for use in HexCell
 export type CoverType = 'none' | 'half' | 'threeQuarters' | 'full';
 
