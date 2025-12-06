@@ -1,7 +1,8 @@
+import { useState, useEffect } from "react";
 import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Scroll, Sword, Users, Crown, Sparkles, Zap, LogIn, LogOut, User, Shield, Swords } from "lucide-react";
+import { Scroll, Sword, Users, Crown, Sparkles, Zap, LogIn, LogOut, User, Shield, Swords, X, Info } from "lucide-react";
 import mapBg from "@assets/generated_images/a_top-down_fantasy_world_map_on_old_parchment..png";
 import { useAuth } from "@/hooks/useAuth";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -27,6 +28,7 @@ async function logoutUser(): Promise<void> {
 
 export default function Home() {
   const { user, isLoading, isAuthenticated } = useAuth();
+  const [showNotice, setShowNotice] = useState(true);
 
   const logoutMutation = useMutation({
     mutationFn: logoutUser,
@@ -43,6 +45,42 @@ export default function Home() {
 
   return (
     <div className="min-h-screen flex flex-col items-center justify-center p-4 relative overflow-hidden">
+      {/* Solo Mode Notice Popup */}
+      {showNotice && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm animate-in fade-in duration-300">
+          <div className="bg-card border-2 border-primary/40 rounded-xl p-6 max-w-md mx-4 shadow-2xl relative">
+            <button
+              onClick={() => setShowNotice(false)}
+              className="absolute top-3 right-3 p-1 hover:bg-muted rounded-full transition-colors"
+              data-testid="button-close-notice"
+            >
+              <X className="w-5 h-5 text-muted-foreground" />
+            </button>
+            <div className="flex items-start gap-4">
+              <div className="w-12 h-12 rounded-full bg-primary/20 flex items-center justify-center flex-shrink-0">
+                <Info className="w-6 h-6 text-primary" />
+              </div>
+              <div>
+                <h3 className="text-xl font-serif font-bold text-primary mb-2">Welcome, Adventurer!</h3>
+                <p className="text-muted-foreground leading-relaxed">
+                  Only <span className="text-accent font-semibold">Solo Mode</span> is available at this time. 
+                  Multiplayer features are coming soon!
+                </p>
+              </div>
+            </div>
+            <div className="mt-6 flex justify-end">
+              <Button 
+                onClick={() => setShowNotice(false)} 
+                className="glow-gold-sm"
+                data-testid="button-got-it"
+              >
+                Got it!
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Online Users - Top Left */}
       <div className="absolute top-4 left-4 z-20">
         <div className="flex items-center gap-2 px-3 py-2 bg-card/80 backdrop-blur rounded-lg border border-primary/20">
@@ -215,47 +253,53 @@ export default function Home() {
             </div>
           </Link>
 
-          {/* Host Campaign */}
-          <Link href="/game">
-            <div className="group cursor-pointer">
-              <Card className="parchment h-72 flex flex-col items-center justify-center p-6 card-hover relative overflow-hidden">
-                <div className="absolute inset-0 shimmer opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
-                
-                <div className="relative z-10 flex flex-col items-center">
-                  <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-primary/20 to-primary/5 flex items-center justify-center mb-5 group-hover:scale-110 transition-transform duration-300 border border-primary/30 glow-gold-sm">
-                    <Crown className="w-10 h-10 text-primary" />
-                  </div>
-                  <h2 className="text-2xl font-serif font-bold mb-2 text-primary-foreground group-hover:text-primary transition-colors">
-                    Host Campaign
-                  </h2>
-                  <p className="text-center text-sm text-muted-foreground leading-relaxed">
-                    Lead as Dungeon Master with AI assistance.
-                  </p>
+          {/* Host Campaign - Disabled */}
+          <div className="group cursor-not-allowed opacity-60">
+            <Card className="parchment h-72 flex flex-col items-center justify-center p-6 relative overflow-hidden">
+              <div className="absolute -top-1 left-1/2 -translate-x-1/2 px-3 py-1 bg-muted text-muted-foreground text-xs font-bold rounded-b-lg uppercase tracking-wider">
+                Coming Soon
+              </div>
+              
+              <div className="relative z-10 flex flex-col items-center">
+                <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-muted/30 to-muted/10 flex items-center justify-center mb-5 border border-muted/30">
+                  <Crown className="w-10 h-10 text-muted-foreground/50" />
                 </div>
-              </Card>
-            </div>
-          </Link>
+                <h2 className="text-2xl font-serif font-bold mb-2 text-muted-foreground">
+                  Host Campaign
+                </h2>
+                <p className="text-center text-sm text-muted-foreground/70 leading-relaxed">
+                  Lead as Dungeon Master with AI assistance.
+                </p>
+                <p className="text-center text-xs text-muted-foreground/50 mt-2 italic">
+                  Under Development
+                </p>
+              </div>
+            </Card>
+          </div>
 
-          {/* Join Party */}
-          <Link href="/game">
-            <div className="group cursor-pointer">
-              <Card className="parchment h-72 flex flex-col items-center justify-center p-6 card-hover relative overflow-hidden">
-                <div className="absolute inset-0 shimmer opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
-                
-                <div className="relative z-10 flex flex-col items-center">
-                  <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-muted/40 to-muted/20 flex items-center justify-center mb-5 group-hover:scale-110 transition-transform duration-300 border border-muted/30">
-                    <Users className="w-10 h-10 text-muted-foreground" />
-                  </div>
-                  <h2 className="text-2xl font-serif font-bold mb-2 text-primary-foreground group-hover:text-muted-foreground transition-colors">
-                    Join Party
-                  </h2>
-                  <p className="text-center text-sm text-muted-foreground leading-relaxed">
-                    Connect and join friends on epic quests.
-                  </p>
+          {/* Join Party - Disabled */}
+          <div className="group cursor-not-allowed opacity-60">
+            <Card className="parchment h-72 flex flex-col items-center justify-center p-6 relative overflow-hidden">
+              <div className="absolute -top-1 left-1/2 -translate-x-1/2 px-3 py-1 bg-muted text-muted-foreground text-xs font-bold rounded-b-lg uppercase tracking-wider">
+                Coming Soon
+              </div>
+              
+              <div className="relative z-10 flex flex-col items-center">
+                <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-muted/30 to-muted/10 flex items-center justify-center mb-5 border border-muted/30">
+                  <Users className="w-10 h-10 text-muted-foreground/50" />
                 </div>
-              </Card>
-            </div>
-          </Link>
+                <h2 className="text-2xl font-serif font-bold mb-2 text-muted-foreground">
+                  Join Party
+                </h2>
+                <p className="text-center text-sm text-muted-foreground/70 leading-relaxed">
+                  Connect and join friends on epic quests.
+                </p>
+                <p className="text-center text-xs text-muted-foreground/50 mt-2 italic">
+                  Under Development
+                </p>
+              </div>
+            </Card>
+          </div>
         </div>
       </div>
       
