@@ -290,6 +290,9 @@ export default function TradeSkills() {
   const [activeHaggleSession, setActiveHaggleSession] = useState<HaggleSession | null>(null);
   const [haggleItemForSale, setHaggleItemForSale] = useState<any>(null);
   const [professionActions, setProfessionActions] = useState<ProfessionAction[]>([]);
+  const [selectedBuyItem, setSelectedBuyItem] = useState<{ index: number; item: any } | null>(null);
+  const [selectedSellItem, setSelectedSellItem] = useState<{ index: number; item: any; type: 'inventory' | 'material' } | null>(null);
+  const [lastTransactionResult, setLastTransactionResult] = useState<{ success: boolean; message: string; goldChange?: number } | null>(null);
 
   useEffect(() => {
     if (selectedProfession) {
@@ -450,8 +453,22 @@ export default function TradeSkills() {
     },
     onSuccess: (data) => {
       setHaggleResult(data);
+      setSelectedBuyItem(null);
+      const itemName = data.itemName || 'Item';
+      const price = data.haggleResult?.finalPrice || data.price || 0;
+      setLastTransactionResult({
+        success: true,
+        message: `Purchased ${itemName} for ${price} gp`,
+        goldChange: -price
+      });
       queryClient.invalidateQueries({ queryKey: [`/api/trade/vendor`] });
       queryClient.invalidateQueries({ queryKey: [`/api/characters/${characterId}`] });
+    },
+    onError: (error: Error) => {
+      setLastTransactionResult({
+        success: false,
+        message: error.message || 'Purchase failed - not enough gold?'
+      });
     }
   });
 
@@ -467,8 +484,22 @@ export default function TradeSkills() {
     },
     onSuccess: (data) => {
       setHaggleResult(data);
+      setSelectedSellItem(null);
+      const materialName = data.materialName || 'Material';
+      const goldReceived = data.goldReceived || 0;
+      setLastTransactionResult({
+        success: true,
+        message: `Sold ${materialName} for ${goldReceived} gp`,
+        goldChange: goldReceived
+      });
       queryClient.invalidateQueries({ queryKey: [`/api/trade/characters/${characterId}/materials`] });
       queryClient.invalidateQueries({ queryKey: [`/api/characters/${characterId}`] });
+    },
+    onError: (error: Error) => {
+      setLastTransactionResult({
+        success: false,
+        message: error.message || 'Sale failed'
+      });
     }
   });
 
@@ -483,13 +514,24 @@ export default function TradeSkills() {
       return res.json();
     },
     onSuccess: (data) => {
+      setSelectedSellItem(null);
+      const goldReceived = data.goldReceived || 0;
+      setLastTransactionResult({
+        success: true,
+        message: `Sold ${data.itemName} for ${goldReceived} gp`,
+        goldChange: goldReceived
+      });
       toast({
         title: "Item Sold!",
-        description: `Sold ${data.itemName} for ${data.goldReceived} gp`
+        description: `Sold ${data.itemName} for ${goldReceived} gp`
       });
       queryClient.invalidateQueries({ queryKey: [`/api/characters/${characterId}`] });
     },
     onError: (error: Error) => {
+      setLastTransactionResult({
+        success: false,
+        message: error.message || 'Sale failed'
+      });
       toast({
         title: "Sale Failed",
         description: error.message,
@@ -497,6 +539,23 @@ export default function TradeSkills() {
       });
     }
   });
+
+  const getCharacterChaModifier = () => {
+    const cha = character?.cha || 10;
+    return Math.floor((cha - 10) / 2);
+  };
+
+  const getHaggleBonus = () => {
+    const chaModifier = getCharacterChaModifier();
+    const proficiencyBonus = character?.level ? Math.ceil((character.level + 4) / 4) + 1 : 2;
+    const skills = character?.skills as Record<string, { proficient?: boolean; expertise?: boolean }> || {};
+    const hasPersuasion = skills.persuasion?.proficient;
+    const hasExpertise = skills.persuasion?.expertise;
+    let bonus = chaModifier;
+    if (hasPersuasion) bonus += proficiencyBonus;
+    if (hasExpertise) bonus += proficiencyBonus;
+    return bonus;
+  };
 
   const learnProfessionMutation = useMutation({
     mutationFn: async (professionSlug: string) => {
@@ -776,7 +835,6 @@ export default function TradeSkills() {
           backgroundRepeat: 'no-repeat'
         }}
       />
-      <div className="fixed inset-0 z-0 bg-gradient-to-t from-amber-100/95 via-amber-50/85 to-amber-50/80" />
       <div className="relative z-10 p-4 min-h-screen">
         <div className="max-w-7xl mx-auto">
           <div className="flex items-center justify-between mb-6">
@@ -1339,17 +1397,17 @@ export default function TradeSkills() {
                       </TabsList>
 
                       <TabsContent value="buy">
-                        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
                           {vendorData?.inventory && vendorData.inventory.length > 0 ? (
                             vendorData.inventory.map((item: any, index: number) => (
                               <Card
                                 key={index}
-                                className={`cursor-pointer hover:ring-2 hover:ring-amber-500 ${
-                                  item.sold ? 'opacity-50' : ''
-                                }`}
+                                className={`cursor-pointer transition-all ${
+                                  item.sold ? 'opacity-50 cursor-not-allowed' : 'hover:ring-2 hover:ring-amber-500'
+                                } ${selectedBuyItem?.index === index ? 'ring-4 ring-green-500 bg-green-50' : ''}`}
                                 onClick={() => {
                                   if (!item.sold) {
-                                    buyMutation.mutate({ itemIndex: index });
+                                    setSelectedBuyItem({ index, item });
                                   }
                                 }}
                                 data-testid={`vendor-slot-${index}`}
@@ -1376,40 +1434,96 @@ export default function TradeSkills() {
                             </div>
                           )}
                         </div>
+                        {selectedBuyItem && (
+                          <div className="p-4 bg-amber-100 rounded-lg border-2 border-amber-300 space-y-3">
+                            <div className="flex items-center justify-between">
+                              <div>
+                                <span className="font-bold text-amber-900">{selectedBuyItem.item.name}</span>
+                                <span className="text-amber-700 ml-2">({selectedBuyItem.item.basePrice} gp)</span>
+                              </div>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => setSelectedBuyItem(null)}
+                              >
+                                <X className="w-4 h-4" />
+                              </Button>
+                            </div>
+                            <div className="flex gap-2">
+                              <Button
+                                className="flex-1 bg-green-600 hover:bg-green-700"
+                                onClick={() => buyMutation.mutate({ itemIndex: selectedBuyItem.index })}
+                                disabled={buyMutation.isPending || coins.gp < selectedBuyItem.item.basePrice}
+                                data-testid="button-confirm-buy"
+                              >
+                                <Check className="w-4 h-4 mr-2" />
+                                Buy ({selectedBuyItem.item.basePrice} gp)
+                              </Button>
+                              <Button
+                                className="flex-1 bg-purple-600 hover:bg-purple-700"
+                                onClick={() => {
+                                  setHaggleItemForSale({ ...selectedBuyItem.item, index: selectedBuyItem.index });
+                                  startHaggleMutation.mutate({
+                                    itemSlug: selectedBuyItem.item.name,
+                                    basePrice: selectedBuyItem.item.basePrice,
+                                    transactionType: 'buy'
+                                  });
+                                }}
+                                disabled={startHaggleMutation.isPending}
+                                data-testid="button-haggle-buy"
+                              >
+                                <Zap className="w-4 h-4 mr-2" />
+                                Haggle (+{getHaggleBonus()})
+                              </Button>
+                            </div>
+                            <div className="text-xs text-amber-600 text-center">
+                              Haggle uses Persuasion (CHA +{getCharacterChaModifier()}{character?.skills?.persuasion?.proficient ? ' + Prof' : ''})
+                            </div>
+                          </div>
+                        )}
                       </TabsContent>
 
                       <TabsContent value="sell">
-                        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                          {/* Character inventory items */}
-                          {(character?.inventory as any[] || []).map((item: any, index: number) => (
-                            <Card
-                              key={`inv-${index}`}
-                              className="cursor-pointer hover:ring-2 hover:ring-amber-500"
-                              onClick={() => sellInventoryItemMutation.mutate({ itemIndex: index })}
-                              data-testid={`sell-inv-${index}`}
-                            >
-                              <CardContent className="p-3 text-center">
-                                <div className="text-sm font-bold text-amber-900">{item.name}</div>
-                                <Badge className={RARITY_COLORS[item.rarity || 'common']}>
-                                  {item.rarity || 'common'}
-                                </Badge>
-                                <div className="mt-2 flex items-center justify-center gap-1">
-                                  <Coins className="w-4 h-4 text-yellow-600" />
-                                  <span className="text-sm">{Math.floor((item.price || item.basePrice || 10) * 0.5)} gp</span>
-                                </div>
-                              </CardContent>
-                            </Card>
-                          ))}
-                          {/* Crafting materials */}
-                          {materialInventory?.map((item: MaterialInventory) => {
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+                          {(character?.inventory as any[] || []).map((item: any, index: number) => {
+                            const sellPrice = Math.floor((item.price || item.basePrice || 10) * 0.5);
+                            return (
+                              <Card
+                                key={`inv-${index}`}
+                                className={`cursor-pointer transition-all hover:ring-2 hover:ring-amber-500 ${
+                                  selectedSellItem?.index === index && selectedSellItem?.type === 'inventory' 
+                                    ? 'ring-4 ring-red-500 bg-red-50' : ''
+                                }`}
+                                onClick={() => setSelectedSellItem({ index, item: { ...item, sellPrice }, type: 'inventory' })}
+                                data-testid={`sell-inv-${index}`}
+                              >
+                                <CardContent className="p-3 text-center">
+                                  <div className="text-sm font-bold text-amber-900">{item.name}</div>
+                                  <Badge className={RARITY_COLORS[item.rarity || 'common']}>
+                                    {item.rarity || 'common'}
+                                  </Badge>
+                                  <div className="mt-2 flex items-center justify-center gap-1">
+                                    <Coins className="w-4 h-4 text-yellow-600" />
+                                    <span className="text-sm">{sellPrice} gp</span>
+                                  </div>
+                                </CardContent>
+                              </Card>
+                            );
+                          })}
+                          {materialInventory?.map((item: MaterialInventory, index: number) => {
                             const material = getMaterialBySlug(item.materialId);
+                            const sellPrice = material?.baseValueGp || 1;
                             return (
                               <Card
                                 key={item.materialId}
-                                className="cursor-pointer hover:ring-2 hover:ring-green-500 bg-green-50"
-                                onClick={() => sellMutation.mutate({
-                                  materialSlug: item.materialId,
-                                  quantity: 1
+                                className={`cursor-pointer transition-all hover:ring-2 hover:ring-green-500 bg-green-50 ${
+                                  selectedSellItem?.item?.materialId === item.materialId && selectedSellItem?.type === 'material'
+                                    ? 'ring-4 ring-red-500' : ''
+                                }`}
+                                onClick={() => setSelectedSellItem({ 
+                                  index, 
+                                  item: { ...item, name: material?.name, sellPrice, materialSlug: item.materialId }, 
+                                  type: 'material' 
                                 })}
                                 data-testid={`sell-${item.materialId}`}
                               >
@@ -1418,7 +1532,7 @@ export default function TradeSkills() {
                                   <Badge variant="outline" className="mt-1 text-green-700 border-green-300">x{item.quantity}</Badge>
                                   <div className="mt-2 flex items-center justify-center gap-1">
                                     <Coins className="w-4 h-4 text-yellow-600" />
-                                    <span className="text-sm">{material?.baseValueGp || 1} gp</span>
+                                    <span className="text-sm">{sellPrice} gp</span>
                                   </div>
                                 </CardContent>
                               </Card>
@@ -1430,6 +1544,59 @@ export default function TradeSkills() {
                             </div>
                           )}
                         </div>
+                        {selectedSellItem && (
+                          <div className="p-4 bg-red-50 rounded-lg border-2 border-red-300 space-y-3">
+                            <div className="flex items-center justify-between">
+                              <div>
+                                <span className="font-bold text-red-900">{selectedSellItem.item.name}</span>
+                                <span className="text-red-700 ml-2">(+{selectedSellItem.item.sellPrice} gp)</span>
+                              </div>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => setSelectedSellItem(null)}
+                              >
+                                <X className="w-4 h-4" />
+                              </Button>
+                            </div>
+                            <div className="flex gap-2">
+                              <Button
+                                className="flex-1 bg-red-600 hover:bg-red-700"
+                                onClick={() => {
+                                  if (selectedSellItem.type === 'inventory') {
+                                    sellInventoryItemMutation.mutate({ itemIndex: selectedSellItem.index });
+                                  } else {
+                                    sellMutation.mutate({ materialSlug: selectedSellItem.item.materialSlug, quantity: 1 });
+                                  }
+                                }}
+                                disabled={sellMutation.isPending || sellInventoryItemMutation.isPending}
+                                data-testid="button-confirm-sell"
+                              >
+                                <Check className="w-4 h-4 mr-2" />
+                                Sell (+{selectedSellItem.item.sellPrice} gp)
+                              </Button>
+                              <Button
+                                className="flex-1 bg-purple-600 hover:bg-purple-700"
+                                onClick={() => {
+                                  setHaggleItemForSale({ ...selectedSellItem.item, index: selectedSellItem.index });
+                                  startHaggleMutation.mutate({
+                                    itemSlug: selectedSellItem.item.name,
+                                    basePrice: selectedSellItem.item.sellPrice,
+                                    transactionType: 'sell'
+                                  });
+                                }}
+                                disabled={startHaggleMutation.isPending}
+                                data-testid="button-haggle-sell"
+                              >
+                                <Zap className="w-4 h-4 mr-2" />
+                                Haggle (+{getHaggleBonus()})
+                              </Button>
+                            </div>
+                            <div className="text-xs text-red-600 text-center">
+                              Haggling may get you a better price using Persuasion
+                            </div>
+                          </div>
+                        )}
                       </TabsContent>
                     </Tabs>
                   </CardContent>
@@ -1463,31 +1630,77 @@ export default function TradeSkills() {
                   </CardContent>
                 </Card>
 
-                {haggleResult && (
+                {(lastTransactionResult || haggleResult) && (
                   <Card className="parchment-light border-2 border-amber-200">
                     <CardHeader className="pb-2">
-                      <CardTitle className="font-display text-amber-800 text-lg">
+                      <CardTitle className="font-display text-amber-800 text-lg flex items-center justify-between">
                         Transaction Result
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => {
+                            setLastTransactionResult(null);
+                            setHaggleResult(null);
+                          }}
+                        >
+                          <X className="w-4 h-4" />
+                        </Button>
                       </CardTitle>
                     </CardHeader>
                     <CardContent>
-                      <div className={`p-3 rounded-lg ${
-                        haggleResult.haggleResult?.success
-                          ? 'bg-green-100 border-green-300'
-                          : 'bg-amber-100 border-amber-300'
-                      } border`}>
-                        <div className="text-sm mb-1">
-                          Roll: {haggleResult.haggleResult?.roll} vs DC {haggleResult.haggleResult?.dc}
-                        </div>
-                        <div className="font-bold text-lg">
-                          Final Price: {haggleResult.haggleResult?.finalPrice} gp
-                        </div>
-                        {haggleResult.haggleResult?.success && (
-                          <div className="text-green-700 text-sm">
-                            Saved {haggleResult.haggleResult?.discount} gp!
+                      {lastTransactionResult && (
+                        <div className={`p-4 rounded-lg ${
+                          lastTransactionResult.success
+                            ? 'bg-green-100 border-green-400'
+                            : 'bg-red-100 border-red-400'
+                        } border-2 mb-3`}>
+                          <div className="flex items-center gap-2 mb-2">
+                            {lastTransactionResult.success ? (
+                              <Check className="w-5 h-5 text-green-600" />
+                            ) : (
+                              <X className="w-5 h-5 text-red-600" />
+                            )}
+                            <span className={`font-bold ${
+                              lastTransactionResult.success ? 'text-green-800' : 'text-red-800'
+                            }`}>
+                              {lastTransactionResult.success ? 'Success!' : 'Failed'}
+                            </span>
                           </div>
-                        )}
-                      </div>
+                          <p className={`text-sm ${
+                            lastTransactionResult.success ? 'text-green-700' : 'text-red-700'
+                          }`}>
+                            {lastTransactionResult.message}
+                          </p>
+                          {lastTransactionResult.goldChange && (
+                            <div className="mt-2 flex items-center gap-1 font-bold">
+                              <Coins className="w-4 h-4 text-yellow-600" />
+                              <span className={lastTransactionResult.goldChange > 0 ? 'text-green-700' : 'text-red-700'}>
+                                {lastTransactionResult.goldChange > 0 ? '+' : ''}{lastTransactionResult.goldChange} gp
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                      {haggleResult?.haggleResult && (
+                        <div className={`p-3 rounded-lg ${
+                          haggleResult.haggleResult?.success
+                            ? 'bg-purple-100 border-purple-400'
+                            : 'bg-amber-100 border-amber-400'
+                        } border-2`}>
+                          <div className="text-sm mb-2 text-gray-700">
+                            <span className="font-bold">Haggle Roll:</span> {haggleResult.haggleResult?.roll} vs DC {haggleResult.haggleResult?.dc}
+                          </div>
+                          <div className="font-bold text-lg text-gray-900 flex items-center gap-2">
+                            <Coins className="w-5 h-5 text-yellow-600" />
+                            Final Price: {haggleResult.haggleResult?.finalPrice} gp
+                          </div>
+                          {haggleResult.haggleResult?.success && (
+                            <div className="text-purple-700 text-sm mt-1 font-medium">
+                              You saved {haggleResult.haggleResult?.discount} gp through haggling!
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </CardContent>
                   </Card>
                 )}
