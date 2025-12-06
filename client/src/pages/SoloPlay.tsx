@@ -6704,49 +6704,64 @@ function CombatView({
   const endTurnMutation = useMutation({
     mutationFn: () => endCombatTurn(sessionId),
     onSuccess: (result) => {
-      // Show NPC party member actions first
-      result.npcActions?.forEach((action: any) => {
-        setCombatMessages(prev => [...prev, `[Ally] ${action.message}`]);
-      });
-      // Then show monster actions
-      result.monsterActions?.forEach((action: any) => {
-        setCombatMessages(prev => [...prev, action.message]);
-      });
-      setCombatMessages(prev => [...prev, result.message]);
-      if (result.currentHp !== undefined) {
-        setLocalHp(result.currentHp);
-      }
-      
-      // Update combat state with new NPC party member data (including HP changes from damage)
-      if (result.npcPartyMembers) {
-        setCombatState((prev: any) => {
-          if (!prev) return prev; // Guard against null combat state
-          return {
-            ...prev,
-            npcPartyMembers: result.npcPartyMembers,
-            npcPositions: result.npcPositions || prev?.npcPositions || {}
-          };
-        });
-      }
-      
-      queryClient.invalidateQueries({ queryKey: ['solo-session', sessionId] });
-      
-      if (result.victory) {
-        setVictory({ 
-          xp: result.victory.rewards?.totalXP || 0,
-          loot: result.victory.rewards
-        });
-        onCombatEnded?.();
-      } else if (result.defeat) {
-        setDefeat(true);
-        onCombatEnded?.();
-        onCombatEnd();
+      try {
+        // Show NPC party member actions first
+        if (result.npcActions && Array.isArray(result.npcActions)) {
+          result.npcActions.forEach((action: any) => {
+            if (action?.message) {
+              setCombatMessages(prev => [...prev, `[Ally] ${action.message}`]);
+            }
+          });
+        }
+        // Then show monster actions
+        if (result.monsterActions && Array.isArray(result.monsterActions)) {
+          result.monsterActions.forEach((action: any) => {
+            if (action?.message) {
+              setCombatMessages(prev => [...prev, action.message]);
+            }
+          });
+        }
+        if (result.message) {
+          setCombatMessages(prev => [...prev, result.message]);
+        }
+        if (result.currentHp !== undefined) {
+          setLocalHp(result.currentHp);
+        }
+        
+        // Update combat state with new NPC party member data (including HP changes from damage)
+        if (result.npcPartyMembers) {
+          setCombatState((prev: any) => {
+            if (!prev) return prev; // Guard against null combat state
+            return {
+              ...prev,
+              npcPartyMembers: result.npcPartyMembers,
+              npcPositions: result.npcPositions || prev?.npcPositions || {}
+            };
+          });
+        }
+        
+        queryClient.invalidateQueries({ queryKey: ['solo-session', sessionId] });
+        
+        if (result.victory) {
+          setVictory({ 
+            xp: result.victory.rewards?.totalXP || 0,
+            loot: result.victory.rewards
+          });
+          onCombatEnded?.();
+        } else if (result.defeat) {
+          setDefeat(true);
+          onCombatEnded?.();
+          onCombatEnd();
+        }
+      } catch (err) {
+        console.error("Error in endTurnMutation onSuccess:", err);
       }
     },
-    onError: () => {
+    onError: (error: Error) => {
+      console.error("endTurnMutation error:", error);
       toast({
         title: "Error",
-        description: "Failed to end turn",
+        description: error?.message || "Failed to end turn",
         variant: "destructive",
       });
     },
