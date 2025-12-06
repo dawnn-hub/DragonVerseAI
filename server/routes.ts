@@ -7379,8 +7379,9 @@ Keep responses concise but immersive. Stay in character as the DM.`;
           }
         };
         
-        // End combat
-        await storage.updateSoloEncounter(encounter.id, { status: 'completed' });
+        // Set status to victory_pending - don't end combat yet, wait for player to acknowledge
+        // This keeps the combat view open so the player can see the victory screen
+        await storage.updateSoloEncounter(encounter.id, { status: 'victory_pending' });
         
         // Clear the monster_spawn marker from the exploration map
         const spawnPos = encounter.spawnPosition as { q: number; r: number } | null;
@@ -8225,13 +8226,12 @@ Keep responses concise but immersive. Stay in character as the DM.`;
       // Check for victory before processing turns (all monsters defeated)
       const allMonstersDefeated = monsters.every(m => m.currentHp <= 0);
       if (allMonstersDefeated) {
-        // Award victory
+        // Award victory - but use victory_pending status to keep combat view open
         const xpReward = encounter.experienceReward || 0;
         const treasureLoot = encounter.loot as TreasureLoot | null;
         const goldEarned = treasureLoot?.coins?.gold || 0;
         
         await storage.addExperience(character.id, xpReward);
-        await storage.updateSoloEncounter(encounter.id, { status: 'completed' });
         
         // Clear unconscious condition if present (stabilized by combat ending)
         const playerConditions = combatState.playerConditions || [];
@@ -8239,8 +8239,9 @@ Keep responses concise but immersive. Stay in character as the DM.`;
         combatState.playerConditions = updatedConditions;
         combatState.playerDeathSaves = undefined;
         
+        // Set to victory_pending instead of completed - wait for player to acknowledge
         await storage.updateSoloEncounter(encounter.id, { 
-          status: 'completed',
+          status: 'victory_pending',
           combatState: combatState
         });
         
@@ -8711,6 +8712,51 @@ Keep responses concise but immersive. Stay in character as the DM.`;
     } catch (error) {
       console.error("Flee error:", error);
       res.status(500).json({ error: "Failed to process flee attempt" });
+    }
+  });
+
+  // Acknowledge victory and finalize combat - called when player clicks "Continue Adventure"
+  app.post("/api/solo-sessions/:sessionId/combat/acknowledge-victory", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const { sessionId } = req.params;
+
+      const session = await storage.getSoloSession(sessionId);
+      if (!session || session.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+
+      // Find the victory_pending encounter
+      const encounter = await storage.getActiveEncounterBySessionId(sessionId);
+      if (!encounter) {
+        res.status(404).json({ error: "No encounter found" });
+        return;
+      }
+
+      if (encounter.status !== 'victory_pending') {
+        res.status(400).json({ error: "Encounter is not in victory pending state" });
+        return;
+      }
+
+      // Now finalize the combat - set status to completed
+      await storage.updateSoloEncounter(encounter.id, { status: 'completed' });
+
+      await storage.createSoloLog({
+        sessionId,
+        type: 'system',
+        actor: 'system',
+        payload: { message: 'Victory acknowledged. Combat ended.' },
+        result: 'completed'
+      });
+
+      res.json({
+        success: true,
+        message: 'Victory acknowledged! Returning to exploration.'
+      });
+    } catch (error) {
+      console.error("Acknowledge victory error:", error);
+      res.status(500).json({ error: "Failed to acknowledge victory" });
     }
   });
 

@@ -331,7 +331,11 @@ export class DatabaseStorage implements IStorage {
     const [encounter] = await db.select().from(soloEncounters)
       .where(and(
         eq(soloEncounters.sessionId, sessionId), 
-        or(eq(soloEncounters.status, 'active'), eq(soloEncounters.status, 'pending'))
+        or(
+          eq(soloEncounters.status, 'active'), 
+          eq(soloEncounters.status, 'pending'),
+          eq(soloEncounters.status, 'victory_pending')
+        )
       ))
       .orderBy(desc(soloEncounters.createdAt))
       .limit(1);

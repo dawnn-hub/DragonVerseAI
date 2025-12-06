@@ -162,6 +162,15 @@ async function fleeCombat(sessionId: string): Promise<any> {
   return res.json();
 }
 
+async function acknowledgeVictory(sessionId: string): Promise<any> {
+  const res = await fetch(`/api/solo-sessions/${sessionId}/combat/acknowledge-victory`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+  });
+  if (!res.ok) throw new Error("Failed to acknowledge victory");
+  return res.json();
+}
+
 async function rollDeathSave(sessionId: string): Promise<any> {
   const res = await fetch(`/api/solo-sessions/${sessionId}/combat/death-save`, {
     method: "POST",
@@ -7139,7 +7148,13 @@ export default function SoloPlay() {
     },
   });
 
-  const handleCombatEnd = useCallback(() => {
+  const handleCombatEnd = useCallback(async () => {
+    // Call acknowledge-victory to finalize the combat on the backend
+    try {
+      await acknowledgeVictory(id!);
+    } catch (error) {
+      console.log("Victory already acknowledged or no victory pending");
+    }
     setShowCombatView(false);
     setLastEncounterId(null);
     queryClient.invalidateQueries({ queryKey: ['solo-session', id] });
@@ -7152,9 +7167,15 @@ export default function SoloPlay() {
       const status = data.activeEncounter.status;
       
       // When a new active encounter starts, show combat view
-      if (status === 'active' && encId !== lastEncounterId) {
+      // Also keep combat view open for 'victory_pending' so player can see victory screen
+      if ((status === 'active' || status === 'victory_pending') && encId !== lastEncounterId) {
         setShowCombatView(true);
         setLastEncounterId(encId);
+      }
+      
+      // If status changed to victory_pending for the current encounter, keep combat view open
+      if (status === 'victory_pending' && encId === lastEncounterId) {
+        setShowCombatView(true);
       }
     }
   }, [data?.activeEncounter, lastEncounterId]);
