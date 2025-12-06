@@ -4097,15 +4097,32 @@ export async function registerRoutes(
 
   // Bank System - 50 slot storage that doesn't affect weight
   const BANK_SLOT_LIMIT = 50;
-  const STACKABLE_CATEGORIES = ['potion', 'consumable', 'crafting'];
+  const STACKABLE_TYPES = ['potion', 'consumable', 'crafting', 'ammunition', 'ammo', 'material', 'component', 'food', 'drink'];
+  const NON_STACKABLE_TYPES = ['weapon', 'armor', 'shield', 'ring', 'amulet', 'cloak', 'boots', 'gloves', 'helmet', 'belt', 'bracers', 'wondrous', 'staff', 'wand', 'rod'];
   const STACK_LIMIT = 100;
 
-  // Helper to check if item is stackable
+  // Helper to check if item is stackable (weapons, armor, wearables never stack)
   function isItemStackable(item: any): boolean {
-    return item.isStackable || 
-           STACKABLE_CATEGORIES.includes(item.category) ||
-           item.type === 'potion' ||
-           item.type === 'consumable';
+    const itemType = (item.type || '').toLowerCase();
+    const itemCategory = (item.category || '').toLowerCase();
+    
+    // Explicitly non-stackable items (weapons, armor, wearables)
+    if (NON_STACKABLE_TYPES.includes(itemType) || NON_STACKABLE_TYPES.includes(itemCategory)) {
+      return false;
+    }
+    
+    // Items with requiresAttunement are never stackable (magic items)
+    if (item.requiresAttunement) {
+      return false;
+    }
+    
+    // Explicitly stackable items
+    if (item.isStackable) {
+      return true;
+    }
+    
+    // Check if type/category is in stackable list
+    return STACKABLE_TYPES.includes(itemType) || STACKABLE_TYPES.includes(itemCategory);
   }
 
   // Helper to get stack limit for item
