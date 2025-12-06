@@ -32,6 +32,14 @@ import {
   Check,
   X,
   Loader2,
+  Sun,
+  Cloud,
+  CloudRain,
+  Wind,
+  CloudFog,
+  Moon,
+  Clock,
+  Zap,
   type LucideIcon
 } from "lucide-react";
 import {
@@ -160,6 +168,73 @@ interface MaterialInventory {
   quantity: number;
 }
 
+interface TimeState {
+  current_hour?: number;
+  currentHour?: number;
+  current_day?: number;
+  currentDay?: number;
+  weather?: string;
+  moon_phase?: string;
+  moonPhase?: string;
+}
+
+interface HaggleSession {
+  id: string;
+  item_name?: string;
+  itemName?: string;
+  base_price?: number;
+  basePrice?: number;
+  current_price?: number;
+  currentPrice?: number;
+  price_percent?: number;
+  pricePercent?: number;
+  is_buying?: boolean;
+  isBuying?: boolean;
+  current_round?: number;
+  currentRound?: number;
+  max_rounds?: number;
+  maxRounds?: number;
+  rounds: any[];
+  status: string;
+}
+
+interface VendorLoyalty {
+  loyalty_points?: number;
+  loyaltyPoints?: number;
+  tier?: string;
+  bonuses?: { priceDiscount?: number; freeAppraisal?: boolean; marginBonus?: number };
+}
+
+interface ProfessionAction {
+  id: string;
+  name: string;
+  description: string;
+  effect: string;
+}
+
+const WEATHER_ICONS: Record<string, LucideIcon> = {
+  clear: Sun,
+  rainy: CloudRain,
+  foggy: CloudFog,
+  windy: Wind,
+  stormy: Zap
+};
+
+const WEATHER_DESCRIPTIONS: Record<string, string> = {
+  clear: "Clear skies",
+  rainy: "Light rain",
+  foggy: "Dense fog",
+  windy: "Strong winds",
+  stormy: "Thunderstorm"
+};
+
+const MOON_ICONS: Record<string, string> = {
+  new: "🌑",
+  waxing: "🌓",
+  full: "🌕",
+  waning: "🌗"
+};
+
 export default function TradeSkills() {
   const { id: characterId } = useParams<{ id: string }>();
   const [, navigate] = useLocation();
@@ -173,6 +248,21 @@ export default function TradeSkills() {
   const [showVendorDialog, setShowVendorDialog] = useState(false);
   const [showRecipeDialog, setShowRecipeDialog] = useState(false);
   const [vendorMode, setVendorMode] = useState<"buy" | "sell">("buy");
+  const [showHaggleDialog, setShowHaggleDialog] = useState(false);
+  const [activeHaggleSession, setActiveHaggleSession] = useState<HaggleSession | null>(null);
+  const [haggleItemForSale, setHaggleItemForSale] = useState<any>(null);
+  const [professionActions, setProfessionActions] = useState<ProfessionAction[]>([]);
+
+  useEffect(() => {
+    if (selectedProfession) {
+      fetch(`/api/trade/professions/${selectedProfession.slug}/actions`, { credentials: 'include' })
+        .then(res => res.ok ? res.json() : [])
+        .then(actions => setProfessionActions(actions))
+        .catch(() => setProfessionActions([]));
+    } else {
+      setProfessionActions([]);
+    }
+  }, [selectedProfession]);
 
   const { data: character, isLoading: characterLoading } = useQuery({
     queryKey: [`/api/characters/${characterId}`],
@@ -245,6 +335,26 @@ export default function TradeSkills() {
     queryFn: async () => {
       const res = await fetch(`/api/trade/characters/${characterId}/quests`, { credentials: 'include' });
       if (!res.ok) return [];
+      return res.json();
+    },
+    enabled: !!characterId
+  });
+
+  const { data: timeState } = useQuery({
+    queryKey: [`/api/trade/characters/${characterId}/time-state`],
+    queryFn: async () => {
+      const res = await fetch(`/api/trade/characters/${characterId}/time-state`, { credentials: 'include' });
+      if (!res.ok) return { current_hour: 8, current_day: 1, weather: 'clear', moon_phase: 'new' };
+      return res.json();
+    },
+    enabled: !!characterId
+  });
+
+  const { data: vendorLoyalty } = useQuery({
+    queryKey: [`/api/trade/characters/${characterId}/vendor-loyalty/grink`],
+    queryFn: async () => {
+      const res = await fetch(`/api/trade/characters/${characterId}/vendor-loyalty/grink`, { credentials: 'include' });
+      if (!res.ok) return { loyalty_points: 0, tier: 'stranger', bonuses: {} };
       return res.json();
     },
     enabled: !!characterId
@@ -421,6 +531,107 @@ export default function TradeSkills() {
     }
   });
 
+  const startHaggleMutation = useMutation({
+    mutationFn: async ({ itemName, basePrice, isBuying }: { itemName: string; basePrice: number; isBuying: boolean }) => {
+      const res = await fetch(`/api/trade/characters/${characterId}/haggle/start`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ itemName, basePrice, isBuying })
+      });
+      return res.json();
+    },
+    onSuccess: (data) => {
+      if (data.success) {
+        setActiveHaggleSession(data.session);
+        setShowHaggleDialog(true);
+        toast({
+          title: "Haggling Started!",
+          description: data.grinkGreeting
+        });
+      }
+    }
+  });
+
+  const haggleRollMutation = useMutation({
+    mutationFn: async ({ sessionId, skill }: { sessionId: string; skill: string }) => {
+      const res = await fetch(`/api/trade/characters/${characterId}/haggle/${sessionId}/roll`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ skill })
+      });
+      return res.json();
+    },
+    onSuccess: (data) => {
+      if (data.success) {
+        setActiveHaggleSession(prev => prev ? {
+          ...prev,
+          currentRound: data.round,
+          pricePercent: data.newPricePercent,
+          currentPrice: data.newPrice,
+          rounds: [...(prev.rounds || []), {
+            playerRoll: data.playerRoll,
+            playerTotal: data.playerTotal,
+            grinkRoll: data.grinkRoll,
+            grinkTotal: data.grinkTotal,
+            margin: data.margin,
+            priceAdjustment: data.priceAdjustment
+          }]
+        } : null);
+        toast({
+          title: data.responseType === 'crit_success' ? "Critical Success!" :
+                 data.responseType === 'success' ? "Success!" :
+                 data.responseType === 'stalemate' ? "Stalemate" :
+                 data.responseType === 'crit_failure' ? "Critical Failure!" : "Failure",
+          description: data.grinkResponse
+        });
+      }
+    }
+  });
+
+  const acceptHaggleMutation = useMutation({
+    mutationFn: async (sessionId: string) => {
+      const res = await fetch(`/api/trade/characters/${characterId}/haggle/${sessionId}/accept`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include'
+      });
+      return res.json();
+    },
+    onSuccess: (data) => {
+      setShowHaggleDialog(false);
+      setActiveHaggleSession(null);
+      queryClient.invalidateQueries({ queryKey: [`/api/trade/characters/${characterId}/vendor-loyalty/grink`] });
+      queryClient.invalidateQueries({ queryKey: [`/api/characters/${characterId}`] });
+      toast({
+        title: "Deal Accepted!",
+        description: data.grinkQuote
+      });
+    }
+  });
+
+  const advanceTimeMutation = useMutation({
+    mutationFn: async (hours: number) => {
+      const res = await fetch(`/api/trade/characters/${characterId}/advance-time`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ hours })
+      });
+      return res.json();
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: [`/api/trade/characters/${characterId}/time-state`] });
+      if (data.dayChanged) {
+        toast({
+          title: `Day ${data.currentDay}`,
+          description: `Weather: ${WEATHER_DESCRIPTIONS[data.weather] || data.weather}`
+        });
+      }
+    }
+  });
+
   function getRegionForHex(q: number, r: number): string {
     const dist = Math.max(Math.abs(q), Math.abs(r), Math.abs(-q - r));
     if (dist <= 1) return "berry-burrows";
@@ -509,6 +720,32 @@ export default function TradeSkills() {
             </div>
           </div>
           <div className="flex items-center gap-4">
+            {timeState && (
+              <div className="flex items-center gap-3 px-4 py-2 bg-blue-50 rounded-lg border border-blue-200" data-testid="time-display">
+                <div className="flex items-center gap-1">
+                  <Clock className="w-4 h-4 text-blue-600" />
+                  <span className="text-sm font-bold text-blue-800">
+                    {(timeState.current_hour ?? timeState.currentHour ?? 8).toString().padStart(2, '0')}:00
+                  </span>
+                </div>
+                <div className="flex items-center gap-1">
+                  <span className="text-sm text-blue-700">Day {timeState.current_day ?? timeState.currentDay ?? 1}</span>
+                </div>
+                <div className="flex items-center gap-1" title={WEATHER_DESCRIPTIONS[timeState.weather || 'clear'] || 'Unknown'}>
+                  {WEATHER_ICONS[timeState.weather || 'clear'] ? (
+                    (() => {
+                      const WeatherIcon = WEATHER_ICONS[timeState.weather || 'clear'];
+                      return <WeatherIcon className="w-4 h-4 text-blue-600" />;
+                    })()
+                  ) : (
+                    <Sun className="w-4 h-4 text-yellow-500" />
+                  )}
+                </div>
+                <div className="flex items-center gap-1">
+                  <span>{MOON_ICONS[timeState.moon_phase ?? timeState.moonPhase ?? 'new'] || '🌙'}</span>
+                </div>
+              </div>
+            )}
             <div className="flex items-center gap-2 px-4 py-2 bg-amber-100 rounded-lg border border-amber-300">
               <Coins className="w-5 h-5 text-yellow-600" />
               <span className="font-bold text-amber-900">{coins.gp} gp</span>
@@ -811,6 +1048,35 @@ export default function TradeSkills() {
                           >
                             Open Workstation
                           </Button>
+                          
+                          {professionActions.length > 0 && (
+                            <div className="mt-3 pt-3 border-t border-amber-200">
+                              <div className="text-xs font-medium text-amber-800 mb-2">Station Actions:</div>
+                              <div className="grid grid-cols-1 gap-2">
+                                {professionActions.map((action) => (
+                                  <Button
+                                    key={action.id}
+                                    variant="outline"
+                                    size="sm"
+                                    className="w-full justify-start text-left h-auto py-2"
+                                    onClick={() => {
+                                      toast({
+                                        title: action.name,
+                                        description: `${action.description} - ${action.effect}`
+                                      });
+                                      advanceTimeMutation.mutate(1);
+                                    }}
+                                    data-testid={`profession-action-${action.id}`}
+                                  >
+                                    <div>
+                                      <div className="font-medium text-amber-900">{action.name}</div>
+                                      <div className="text-xs text-amber-600">{action.effect}</div>
+                                    </div>
+                                  </Button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
                         </div>
                       ) : (
                         <Button
@@ -1282,6 +1548,158 @@ export default function TradeSkills() {
                 <>
                   <Hammer className="w-4 h-4 mr-2" />
                   Start Crafting
+                </>
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Haggling Contest Dialog */}
+      <Dialog open={showHaggleDialog} onOpenChange={setShowHaggleDialog}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="font-display text-amber-800 flex items-center gap-2">
+              <span className="text-2xl">🐸</span>
+              Haggling with Grink
+            </DialogTitle>
+            <DialogDescription>
+              Choose a skill and roll against Grink to negotiate the price!
+            </DialogDescription>
+          </DialogHeader>
+
+          {activeHaggleSession && (
+            <div className="space-y-4">
+              <div className="p-4 bg-amber-50 rounded-lg border border-amber-200">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="font-bold text-amber-900">{activeHaggleSession.item_name || activeHaggleSession.itemName}</span>
+                  <Badge className={activeHaggleSession.is_buying || activeHaggleSession.isBuying ? 'bg-blue-600' : 'bg-green-600'}>
+                    {activeHaggleSession.is_buying || activeHaggleSession.isBuying ? 'Buying' : 'Selling'}
+                  </Badge>
+                </div>
+                <div className="grid grid-cols-2 gap-2 text-sm">
+                  <div>
+                    <span className="text-amber-600">Base Price:</span>
+                    <span className="ml-2 font-bold">{activeHaggleSession.base_price || activeHaggleSession.basePrice} gp</span>
+                  </div>
+                  <div>
+                    <span className="text-amber-600">Current Price:</span>
+                    <span className="ml-2 font-bold text-green-700">{activeHaggleSession.current_price || activeHaggleSession.currentPrice} gp</span>
+                  </div>
+                </div>
+                <div className="mt-2">
+                  <span className="text-amber-600 text-sm">Price: </span>
+                  <span className="font-bold text-lg">{activeHaggleSession.price_percent || activeHaggleSession.pricePercent}%</span>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between text-sm text-amber-700">
+                <span>Round {(activeHaggleSession.current_round || activeHaggleSession.currentRound || 0) + 1} of {activeHaggleSession.max_rounds || activeHaggleSession.maxRounds || 3}</span>
+                <div className="flex gap-1">
+                  {[...Array(activeHaggleSession.max_rounds || activeHaggleSession.maxRounds || 3)].map((_, i) => (
+                    <div
+                      key={i}
+                      className={`w-4 h-4 rounded-full ${
+                        i < (activeHaggleSession.current_round || activeHaggleSession.currentRound || 0)
+                          ? 'bg-amber-600'
+                          : 'bg-amber-200'
+                      }`}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              {(activeHaggleSession.rounds?.length || 0) > 0 && (
+                <div className="space-y-2">
+                  <div className="text-sm font-medium text-amber-800">Previous Rounds:</div>
+                  {(activeHaggleSession.rounds || []).map((round: any, idx: number) => (
+                    <div key={idx} className="p-2 bg-gray-50 rounded border text-xs">
+                      <div className="flex justify-between">
+                        <span>You: {round.playerRoll} + mod = {round.playerTotal}</span>
+                        <span>Grink: {round.grinkRoll} + 6 = {round.grinkTotal}</span>
+                      </div>
+                      <div className={`font-bold ${round.margin > 0 ? 'text-green-600' : round.margin < 0 ? 'text-red-600' : 'text-amber-600'}`}>
+                        {round.margin > 0 ? `Won by ${round.margin}!` : round.margin < 0 ? `Lost by ${Math.abs(round.margin)}` : 'Tie!'}
+                        {round.priceAdjustment !== 0 && (
+                          <span className="ml-2">({round.priceAdjustment > 0 ? '+' : ''}{round.priceAdjustment}%)</span>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {(activeHaggleSession.current_round || activeHaggleSession.currentRound || 0) < (activeHaggleSession.max_rounds || activeHaggleSession.maxRounds || 3) ? (
+                <div className="space-y-2">
+                  <div className="text-sm font-medium text-amber-800">Choose your approach:</div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <Button
+                      onClick={() => haggleRollMutation.mutate({ sessionId: activeHaggleSession.id, skill: 'persuasion' })}
+                      disabled={haggleRollMutation.isPending}
+                      className="bg-blue-600 hover:bg-blue-700"
+                      data-testid="haggle-persuasion"
+                    >
+                      Persuasion
+                    </Button>
+                    <Button
+                      onClick={() => haggleRollMutation.mutate({ sessionId: activeHaggleSession.id, skill: 'deception' })}
+                      disabled={haggleRollMutation.isPending}
+                      className="bg-purple-600 hover:bg-purple-700"
+                      data-testid="haggle-deception"
+                    >
+                      Deception
+                    </Button>
+                    <Button
+                      onClick={() => haggleRollMutation.mutate({ sessionId: activeHaggleSession.id, skill: 'intimidation' })}
+                      disabled={haggleRollMutation.isPending}
+                      className="bg-red-600 hover:bg-red-700"
+                      data-testid="haggle-intimidation"
+                    >
+                      Intimidation
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="text-center py-4 text-amber-700">
+                  All rounds complete! Accept the deal or walk away.
+                </div>
+              )}
+
+              {vendorLoyalty && (
+                <div className="p-2 bg-amber-100 rounded-lg text-sm text-center">
+                  <span className="text-amber-600">Grink's Favor: </span>
+                  <span className="font-bold text-amber-900">{vendorLoyalty.loyalty_points || 0} points</span>
+                  <span className="text-amber-600 ml-2">({vendorLoyalty.tier || 'Stranger'})</span>
+                </div>
+              )}
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button 
+              variant="outline" 
+              onClick={() => {
+                setShowHaggleDialog(false);
+                setActiveHaggleSession(null);
+              }}
+            >
+              Walk Away
+            </Button>
+            <Button
+              className="bg-green-600 hover:bg-green-700"
+              onClick={() => activeHaggleSession && acceptHaggleMutation.mutate(activeHaggleSession.id)}
+              disabled={acceptHaggleMutation.isPending}
+              data-testid="button-accept-haggle"
+            >
+              {acceptHaggleMutation.isPending ? (
+                <>
+                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                  Finalizing...
+                </>
+              ) : (
+                <>
+                  <Check className="w-4 h-4 mr-2" />
+                  Accept Deal ({activeHaggleSession?.current_price || activeHaggleSession?.currentPrice || 0} gp)
                 </>
               )}
             </Button>
