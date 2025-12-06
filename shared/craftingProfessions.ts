@@ -226,3 +226,399 @@ export function getRankForXp(xp: number): typeof PROFESSION_RANKS[0] {
 export function getAbilityModifier(abilityScore: number): number {
   return Math.floor((abilityScore - 10) / 2);
 }
+
+export const CRAFTING_RECIPES: CraftingRecipe[] = [
+  // Alchemist Recipes
+  {
+    slug: "healing-potion",
+    name: "Healing Potion",
+    professionSlug: "alchemist",
+    description: "A red potion that restores 2d4+2 hit points when consumed.",
+    rarity: "common",
+    baseDC: 12,
+    baseGpValue: 50,
+    craftingDays: 2,
+    materials: [{ materialSlug: "herbs", quantity: 3 }, { materialSlug: "berries", quantity: 2 }],
+    outputItem: { name: "Potion of Healing", type: "potion", description: "Heals 2d4+2 HP", properties: { healing: "2d4+2" } }
+  },
+  {
+    slug: "alchemists-fire",
+    name: "Alchemist's Fire",
+    professionSlug: "alchemist",
+    description: "A flask of sticky, flammable liquid that ignites on impact.",
+    rarity: "uncommon",
+    baseDC: 14,
+    baseGpValue: 75,
+    craftingDays: 3,
+    materials: [{ materialSlug: "herbs", quantity: 2 }, { materialSlug: "honey", quantity: 1 }],
+    outputItem: { name: "Alchemist's Fire", type: "consumable", description: "Deals 1d4 fire damage per round" }
+  },
+  {
+    slug: "greater-healing-potion",
+    name: "Greater Healing Potion",
+    professionSlug: "alchemist",
+    description: "A more potent red potion that restores 4d4+4 hit points.",
+    rarity: "rare",
+    baseDC: 16,
+    baseGpValue: 150,
+    craftingDays: 4,
+    materials: [{ materialSlug: "fey-berries", quantity: 2 }, { materialSlug: "herbs", quantity: 5 }],
+    outputItem: { name: "Potion of Greater Healing", type: "potion", description: "Heals 4d4+4 HP", properties: { healing: "4d4+4" } }
+  },
+  // Brewer Recipes
+  {
+    slug: "berry-ale",
+    name: "Berry Ale",
+    professionSlug: "brewer",
+    description: "A refreshing ale brewed from wild berries.",
+    rarity: "common",
+    baseDC: 10,
+    baseGpValue: 15,
+    craftingDays: 2,
+    materials: [{ materialSlug: "berries", quantity: 5 }],
+    outputItem: { name: "Berry Ale", type: "consumable", description: "A refreshing beverage" }
+  },
+  {
+    slug: "honey-mead",
+    name: "Honey Mead",
+    professionSlug: "brewer",
+    description: "Sweet mead made with wild honey, grants temporary vigor.",
+    rarity: "uncommon",
+    baseDC: 13,
+    baseGpValue: 40,
+    craftingDays: 3,
+    materials: [{ materialSlug: "honey", quantity: 3 }, { materialSlug: "berries", quantity: 2 }],
+    outputItem: { name: "Honey Mead", type: "consumable", description: "Grants 1d6 temp HP for 1 hour", properties: { tempHp: "1d6" } }
+  },
+  {
+    slug: "fey-wine",
+    name: "Fey Wine",
+    professionSlug: "brewer",
+    description: "Magical wine that shimmers with fey energy.",
+    rarity: "rare",
+    baseDC: 16,
+    baseGpValue: 100,
+    craftingDays: 5,
+    materials: [{ materialSlug: "fey-berries", quantity: 4 }, { materialSlug: "honey", quantity: 2 }],
+    outputItem: { name: "Fey Wine", type: "consumable", description: "Grants advantage on CHA saves for 1 hour" }
+  },
+  // Cook Recipes
+  {
+    slug: "trail-rations",
+    name: "Trail Rations",
+    professionSlug: "cook",
+    description: "Dried and preserved food for long journeys.",
+    rarity: "common",
+    baseDC: 8,
+    baseGpValue: 10,
+    craftingDays: 1,
+    materials: [{ materialSlug: "berries", quantity: 3 }, { materialSlug: "mushrooms", quantity: 2 }],
+    outputItem: { name: "Trail Rations (5 days)", type: "consumable", description: "Provides sustenance for 5 days" }
+  },
+  {
+    slug: "hearty-stew",
+    name: "Hearty Stew",
+    professionSlug: "cook",
+    description: "A warming stew that restores vigor after a long rest.",
+    rarity: "uncommon",
+    baseDC: 12,
+    baseGpValue: 30,
+    craftingDays: 1,
+    materials: [{ materialSlug: "mushrooms", quantity: 3 }, { materialSlug: "herbs", quantity: 2 }],
+    outputItem: { name: "Hearty Stew", type: "consumable", description: "+2 HP on next long rest", properties: { restBonus: 2 } }
+  },
+  // Leatherworker Recipes
+  {
+    slug: "leather-armor",
+    name: "Leather Armor",
+    professionSlug: "leatherworker",
+    description: "Light armor made from treated pelts.",
+    rarity: "common",
+    baseDC: 12,
+    baseGpValue: 45,
+    craftingDays: 3,
+    materials: [{ materialSlug: "pelts", quantity: 5 }],
+    outputItem: { name: "Leather Armor", type: "armor", description: "AC 11 + DEX", properties: { ac: 11, armorType: "light" } }
+  },
+  {
+    slug: "leather-backpack",
+    name: "Leather Backpack",
+    professionSlug: "leatherworker",
+    description: "A sturdy backpack for carrying adventuring gear.",
+    rarity: "common",
+    baseDC: 10,
+    baseGpValue: 20,
+    craftingDays: 2,
+    materials: [{ materialSlug: "pelts", quantity: 3 }],
+    outputItem: { name: "Backpack", type: "gear", description: "Can hold 30 lbs of gear" }
+  },
+  {
+    slug: "studded-leather",
+    name: "Studded Leather",
+    professionSlug: "leatherworker",
+    description: "Leather armor reinforced with metal studs.",
+    rarity: "uncommon",
+    baseDC: 14,
+    baseGpValue: 90,
+    craftingDays: 4,
+    materials: [{ materialSlug: "pelts", quantity: 8 }, { materialSlug: "bones", quantity: 4 }],
+    outputItem: { name: "Studded Leather", type: "armor", description: "AC 12 + DEX", properties: { ac: 12, armorType: "light" } }
+  },
+  // Woodcarver Recipes
+  {
+    slug: "simple-bow",
+    name: "Shortbow",
+    professionSlug: "woodcarver",
+    description: "A simple wooden bow for hunting.",
+    rarity: "common",
+    baseDC: 11,
+    baseGpValue: 25,
+    craftingDays: 2,
+    materials: [{ materialSlug: "logs", quantity: 2 }, { materialSlug: "fiber", quantity: 1 }],
+    outputItem: { name: "Shortbow", type: "weapon", description: "1d6 piercing, range 80/320", properties: { damage: "1d6", damageType: "piercing" } }
+  },
+  {
+    slug: "quarterstaff",
+    name: "Quarterstaff",
+    professionSlug: "woodcarver",
+    description: "A versatile wooden staff for combat.",
+    rarity: "common",
+    baseDC: 10,
+    baseGpValue: 15,
+    craftingDays: 1,
+    materials: [{ materialSlug: "logs", quantity: 1 }],
+    outputItem: { name: "Quarterstaff", type: "weapon", description: "1d6/1d8 bludgeoning", properties: { damage: "1d6", damageType: "bludgeoning" } }
+  },
+  {
+    slug: "carved-figurine",
+    name: "Carved Figurine",
+    professionSlug: "woodcarver",
+    description: "A decorative carved wooden figurine.",
+    rarity: "uncommon",
+    baseDC: 13,
+    baseGpValue: 35,
+    craftingDays: 2,
+    materials: [{ materialSlug: "logs", quantity: 1 }],
+    outputItem: { name: "Carved Figurine", type: "trinket", description: "A beautifully carved decoration" }
+  },
+  // Smith Recipes
+  {
+    slug: "iron-dagger",
+    name: "Iron Dagger",
+    professionSlug: "smith",
+    description: "A simple iron dagger for close combat.",
+    rarity: "common",
+    baseDC: 11,
+    baseGpValue: 20,
+    craftingDays: 2,
+    materials: [{ materialSlug: "ore", quantity: 2 }],
+    outputItem: { name: "Dagger", type: "weapon", description: "1d4 piercing, finesse, light", properties: { damage: "1d4", damageType: "piercing" } }
+  },
+  {
+    slug: "iron-longsword",
+    name: "Iron Longsword",
+    professionSlug: "smith",
+    description: "A standard iron longsword for warriors.",
+    rarity: "uncommon",
+    baseDC: 14,
+    baseGpValue: 75,
+    craftingDays: 4,
+    materials: [{ materialSlug: "ore", quantity: 5 }, { materialSlug: "coal", quantity: 3 }],
+    outputItem: { name: "Longsword", type: "weapon", description: "1d8/1d10 slashing", properties: { damage: "1d8", damageType: "slashing" } }
+  },
+  {
+    slug: "chain-shirt",
+    name: "Chain Shirt",
+    professionSlug: "smith",
+    description: "Medium armor made of interlocking metal rings.",
+    rarity: "uncommon",
+    baseDC: 15,
+    baseGpValue: 100,
+    craftingDays: 5,
+    materials: [{ materialSlug: "ore", quantity: 8 }, { materialSlug: "coal", quantity: 4 }],
+    outputItem: { name: "Chain Shirt", type: "armor", description: "AC 13 + DEX (max 2)", properties: { ac: 13, armorType: "medium" } }
+  },
+  // Jeweler Recipes
+  {
+    slug: "silver-ring",
+    name: "Silver Ring",
+    professionSlug: "jeweler",
+    description: "A simple but elegant silver ring.",
+    rarity: "common",
+    baseDC: 11,
+    baseGpValue: 25,
+    craftingDays: 2,
+    materials: [{ materialSlug: "gems", quantity: 1 }],
+    outputItem: { name: "Silver Ring", type: "ring", description: "A decorative silver ring" }
+  },
+  {
+    slug: "gem-amulet",
+    name: "Gem Amulet",
+    professionSlug: "jeweler",
+    description: "An amulet with a beautiful cut gemstone.",
+    rarity: "uncommon",
+    baseDC: 14,
+    baseGpValue: 80,
+    craftingDays: 3,
+    materials: [{ materialSlug: "gems", quantity: 2 }, { materialSlug: "crystals", quantity: 1 }],
+    outputItem: { name: "Gem Amulet", type: "amulet", description: "A finely crafted gemstone amulet" }
+  },
+  // Herbalist Recipes
+  {
+    slug: "healing-salve",
+    name: "Healing Salve",
+    professionSlug: "herbalist",
+    description: "A soothing salve that speeds healing during rest.",
+    rarity: "common",
+    baseDC: 10,
+    baseGpValue: 15,
+    craftingDays: 1,
+    materials: [{ materialSlug: "herbs", quantity: 3 }],
+    outputItem: { name: "Healing Salve", type: "consumable", description: "+1 HP per hit die spent during short rest" }
+  },
+  {
+    slug: "antitoxin",
+    name: "Antitoxin",
+    professionSlug: "herbalist",
+    description: "A vial that grants advantage against poison.",
+    rarity: "uncommon",
+    baseDC: 13,
+    baseGpValue: 50,
+    craftingDays: 2,
+    materials: [{ materialSlug: "herbs", quantity: 4 }, { materialSlug: "mushrooms", quantity: 2 }],
+    outputItem: { name: "Antitoxin", type: "consumable", description: "Advantage on saves vs poison for 1 hour" }
+  },
+  // Weaver Recipes
+  {
+    slug: "common-clothes",
+    name: "Common Clothes",
+    professionSlug: "weaver",
+    description: "Simple but well-made clothing.",
+    rarity: "common",
+    baseDC: 8,
+    baseGpValue: 10,
+    craftingDays: 1,
+    materials: [{ materialSlug: "fiber", quantity: 3 }],
+    outputItem: { name: "Common Clothes", type: "gear", description: "Simple but comfortable attire" }
+  },
+  {
+    slug: "travelers-cloak",
+    name: "Traveler's Cloak",
+    professionSlug: "weaver",
+    description: "A warm cloak for protection from the elements.",
+    rarity: "uncommon",
+    baseDC: 12,
+    baseGpValue: 35,
+    craftingDays: 2,
+    materials: [{ materialSlug: "fiber", quantity: 5 }, { materialSlug: "dyes", quantity: 2 }],
+    outputItem: { name: "Traveler's Cloak", type: "cloak", description: "A warm cloak for journeys" }
+  },
+  // Glassblower Recipes
+  {
+    slug: "empty-vial",
+    name: "Empty Vial",
+    professionSlug: "glassblower",
+    description: "A small glass container for potions or liquids.",
+    rarity: "common",
+    baseDC: 9,
+    baseGpValue: 5,
+    craftingDays: 1,
+    materials: [{ materialSlug: "sand", quantity: 2 }],
+    outputItem: { name: "Glass Vial", type: "gear", description: "Holds one potion or liquid" }
+  },
+  {
+    slug: "magnifying-lens",
+    name: "Magnifying Lens",
+    professionSlug: "glassblower",
+    description: "A polished glass lens for examining small objects.",
+    rarity: "uncommon",
+    baseDC: 14,
+    baseGpValue: 50,
+    craftingDays: 3,
+    materials: [{ materialSlug: "sand", quantity: 3 }, { materialSlug: "crystals", quantity: 1 }],
+    outputItem: { name: "Magnifying Glass", type: "gear", description: "Helps examine fine details" }
+  },
+  // Cobbler Recipes
+  {
+    slug: "leather-boots",
+    name: "Leather Boots",
+    professionSlug: "cobbler",
+    description: "Sturdy boots for adventuring.",
+    rarity: "common",
+    baseDC: 10,
+    baseGpValue: 20,
+    craftingDays: 2,
+    materials: [{ materialSlug: "pelts", quantity: 2 }],
+    outputItem: { name: "Leather Boots", type: "boots", description: "Comfortable boots for travel" }
+  },
+  {
+    slug: "reinforced-boots",
+    name: "Reinforced Boots",
+    professionSlug: "cobbler",
+    description: "Boots with extra reinforcement for durability.",
+    rarity: "uncommon",
+    baseDC: 13,
+    baseGpValue: 45,
+    craftingDays: 3,
+    materials: [{ materialSlug: "pelts", quantity: 3 }, { materialSlug: "bones", quantity: 2 }],
+    outputItem: { name: "Reinforced Boots", type: "boots", description: "Extra durable adventuring boots" }
+  },
+  // Potter Recipes
+  {
+    slug: "clay-pot",
+    name: "Clay Pot",
+    professionSlug: "potter",
+    description: "A simple clay container for storage.",
+    rarity: "common",
+    baseDC: 8,
+    baseGpValue: 5,
+    craftingDays: 1,
+    materials: [{ materialSlug: "clay", quantity: 2 }],
+    outputItem: { name: "Clay Pot", type: "gear", description: "Useful for storing small items" }
+  },
+  {
+    slug: "decorative-vase",
+    name: "Decorative Vase",
+    professionSlug: "potter",
+    description: "A beautifully crafted decorative vase.",
+    rarity: "uncommon",
+    baseDC: 13,
+    baseGpValue: 40,
+    craftingDays: 2,
+    materials: [{ materialSlug: "clay", quantity: 3 }, { materialSlug: "dyes", quantity: 2 }],
+    outputItem: { name: "Decorative Vase", type: "trinket", description: "An ornate pottery piece" }
+  },
+  // Tinker Recipes
+  {
+    slug: "caltrops",
+    name: "Caltrops",
+    professionSlug: "tinker",
+    description: "Sharp metal spikes to slow pursuers.",
+    rarity: "common",
+    baseDC: 10,
+    baseGpValue: 15,
+    craftingDays: 1,
+    materials: [{ materialSlug: "ore", quantity: 2 }],
+    outputItem: { name: "Caltrops (bag of 20)", type: "gear", description: "Slows creatures that step on them" }
+  },
+  {
+    slug: "clockwork-toy",
+    name: "Clockwork Toy",
+    professionSlug: "tinker",
+    description: "A small mechanical toy that moves on its own.",
+    rarity: "uncommon",
+    baseDC: 14,
+    baseGpValue: 35,
+    craftingDays: 3,
+    materials: [{ materialSlug: "ore", quantity: 2 }, { materialSlug: "gems", quantity: 1 }],
+    outputItem: { name: "Clockwork Toy", type: "trinket", description: "A charming mechanical toy" }
+  },
+];
+
+export function getRecipesForProfession(professionSlug: string): CraftingRecipe[] {
+  return CRAFTING_RECIPES.filter(r => r.professionSlug === professionSlug);
+}
+
+export function getRecipeBySlug(slug: string): CraftingRecipe | undefined {
+  return CRAFTING_RECIPES.find(r => r.slug === slug);
+}

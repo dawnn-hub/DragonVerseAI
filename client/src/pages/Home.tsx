@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Scroll, Sword, Users, Crown, Sparkles, Zap, LogIn, LogOut, User, Shield, Swords, X, Info } from "lucide-react";
+import { Scroll, Sword, Users, Crown, Sparkles, Zap, LogIn, LogOut, User, Shield, Swords, X, Info, Hammer } from "lucide-react";
 import mapBg from "@assets/generated_images/a_top-down_fantasy_world_map_on_old_parchment..png";
 import { useAuth } from "@/hooks/useAuth";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -253,29 +253,30 @@ export default function Home() {
             </div>
           </Link>
 
-          {/* Host Campaign - Disabled */}
-          <div className="group cursor-not-allowed opacity-60">
-            <Card className="parchment h-72 flex flex-col items-center justify-center p-6 relative overflow-hidden">
-              <div className="absolute -top-1 left-1/2 -translate-x-1/2 px-3 py-1 bg-muted text-muted-foreground text-xs font-bold rounded-b-lg uppercase tracking-wider">
-                Coming Soon
-              </div>
-              
-              <div className="relative z-10 flex flex-col items-center">
-                <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-muted/30 to-muted/10 flex items-center justify-center mb-5 border border-muted/30">
-                  <Crown className="w-10 h-10 text-muted-foreground/50" />
+          {/* Trade Skills - Bunny Berry Hills */}
+          <Link href="/characters">
+            <div className="group cursor-pointer">
+              <Card className="parchment h-72 flex flex-col items-center justify-center p-6 card-hover relative overflow-hidden border-2 border-green-500/30">
+                <div className="absolute -top-1 left-1/2 -translate-x-1/2 px-3 py-1 bg-green-600 text-white text-xs font-bold rounded-b-lg uppercase tracking-wider">
+                  Crafting
                 </div>
-                <h2 className="text-2xl font-serif font-bold mb-2 text-muted-foreground">
-                  Host Campaign
-                </h2>
-                <p className="text-center text-sm text-muted-foreground/70 leading-relaxed">
-                  Lead as Dungeon Master with AI assistance.
-                </p>
-                <p className="text-center text-xs text-muted-foreground/50 mt-2 italic">
-                  Under Development
-                </p>
-              </div>
-            </Card>
-          </div>
+                
+                <div className="absolute inset-0 shimmer opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
+                
+                <div className="relative z-10 flex flex-col items-center">
+                  <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-green-500/30 to-green-500/10 flex items-center justify-center mb-5 group-hover:scale-110 transition-transform duration-300 border-2 border-green-500/40">
+                    <Hammer className="w-10 h-10 text-green-500" />
+                  </div>
+                  <h2 className="text-2xl font-serif font-bold mb-2 text-primary-foreground group-hover:text-green-500 transition-colors">
+                    Trade Skills
+                  </h2>
+                  <p className="text-center text-sm text-muted-foreground leading-relaxed">
+                    Gather materials and craft items in Bunny Berry Hills.
+                  </p>
+                </div>
+              </Card>
+            </div>
+          </Link>
 
           {/* Join Party - Disabled */}
           <div className="group cursor-not-allowed opacity-60">
@@ -289,10 +290,10 @@ export default function Home() {
                   <Users className="w-10 h-10 text-muted-foreground/50" />
                 </div>
                 <h2 className="text-2xl font-serif font-bold mb-2 text-muted-foreground">
-                  Join Party
+                  Multiplayer
                 </h2>
                 <p className="text-center text-sm text-muted-foreground/70 leading-relaxed">
-                  Connect and join friends on epic quests.
+                  Host campaigns or join friends on epic quests.
                 </p>
                 <p className="text-center text-xs text-muted-foreground/50 mt-2 italic">
                   Under Development

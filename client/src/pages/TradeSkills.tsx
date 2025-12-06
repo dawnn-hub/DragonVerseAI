@@ -43,7 +43,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { BUNNY_BERRY_HILLS, BUNNY_BERRY_REGIONS, type TradeRegionData } from "@shared/tradeZones";
-import { CRAFTING_PROFESSIONS, getProfessionBySlug, type CraftingProfessionData } from "@shared/craftingProfessions";
+import { CRAFTING_PROFESSIONS, getProfessionBySlug, getRecipesForProfession, CRAFTING_RECIPES, type CraftingProfessionData, type CraftingRecipe } from "@shared/craftingProfessions";
 import { CRAFTING_MATERIALS, getMaterialsForRegion, getMaterialBySlug, type CraftingMaterialData } from "@shared/craftingMaterials";
 import { GRINK_THE_HAGGLER, VENDOR_ITEM_POOL } from "@shared/tradeVendors";
 import { QUEST_TEMPLATES, type QuestTemplateData, type QuestReward } from "@shared/tradeQuests";
@@ -167,9 +167,11 @@ export default function TradeSkills() {
   const [activeTab, setActiveTab] = useState("map");
   const [selectedHex, setSelectedHex] = useState<HexTile | null>(null);
   const [selectedProfession, setSelectedProfession] = useState<CraftingProfessionData | null>(null);
+  const [selectedRecipe, setSelectedRecipe] = useState<CraftingRecipe | null>(null);
   const [gatheringResult, setGatheringResult] = useState<any>(null);
   const [haggleResult, setHaggleResult] = useState<any>(null);
   const [showVendorDialog, setShowVendorDialog] = useState(false);
+  const [showRecipeDialog, setShowRecipeDialog] = useState(false);
   const [vendorMode, setVendorMode] = useState<"buy" | "sell">("buy");
 
   const { data: character, isLoading: characterLoading } = useQuery({
@@ -361,6 +363,46 @@ export default function TradeSkills() {
       if (data.completed) {
         queryClient.invalidateQueries({ queryKey: [`/api/characters/${characterId}`] });
       }
+    }
+  });
+
+  const startProjectMutation = useMutation({
+    mutationFn: async (recipe: CraftingRecipe) => {
+      const res = await fetch(`/api/trade/characters/${characterId}/projects`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          professionSlug: recipe.professionSlug,
+          recipeSlug: recipe.slug,
+          recipeName: recipe.name,
+          targetGpValue: recipe.baseGpValue,
+          requiredMaterials: recipe.materials,
+          outputItem: recipe.outputItem
+        })
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || "Failed to start project");
+      }
+      return res.json();
+    },
+    onSuccess: (data) => {
+      toast({
+        title: "Project Started!",
+        description: data.message
+      });
+      setShowRecipeDialog(false);
+      setSelectedRecipe(null);
+      queryClient.invalidateQueries({ queryKey: [`/api/trade/characters/${characterId}/projects`] });
+      queryClient.invalidateQueries({ queryKey: [`/api/trade/characters/${characterId}/materials`] });
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Cannot Start Project",
+        description: error.message,
+        variant: "destructive"
+      });
     }
   });
 
@@ -764,6 +806,7 @@ export default function TradeSkills() {
                           />
                           <Button
                             className="w-full bg-amber-600 hover:bg-amber-700 mt-2"
+                            onClick={() => setShowRecipeDialog(true)}
                             data-testid="button-open-workstation"
                           >
                             Open Workstation
@@ -1102,6 +1145,149 @@ export default function TradeSkills() {
           </TabsContent>
         </Tabs>
       </div>
+
+      {/* Recipe Browser Dialog */}
+      <Dialog open={showRecipeDialog} onOpenChange={setShowRecipeDialog}>
+        <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="font-display text-amber-800 flex items-center gap-2">
+              <span className="text-xl">{selectedProfession ? PROFESSION_ICONS[selectedProfession.slug] : "🔧"}</span>
+              {selectedProfession?.name} - Recipe Book
+            </DialogTitle>
+            <DialogDescription>
+              Select a recipe to craft. You'll need the required materials to begin.
+            </DialogDescription>
+          </DialogHeader>
+
+          {selectedProfession && (
+            <div className="space-y-4">
+              {/* Material Inventory Summary */}
+              <Card className="bg-amber-50 border-amber-200">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-display text-amber-800 flex items-center gap-2">
+                    <Package className="w-4 h-4" />
+                    Your Materials
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="pt-0">
+                  {materialInventory && materialInventory.length > 0 ? (
+                    <div className="flex flex-wrap gap-2">
+                      {materialInventory.map((inv: MaterialInventory) => {
+                        const mat = getMaterialBySlug(inv.materialId);
+                        return (
+                          <Badge key={inv.materialId} variant="outline" className="text-amber-700">
+                            {mat?.name || inv.materialId}: {inv.quantity}
+                          </Badge>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-amber-600 italic">No materials gathered yet.</p>
+                  )}
+                </CardContent>
+              </Card>
+
+              {/* Recipe List */}
+              <div className="space-y-3">
+                {getRecipesForProfession(selectedProfession.slug).map((recipe) => {
+                  const canCraft = recipe.materials.every((mat) => {
+                    const inv = materialInventory?.find((i: MaterialInventory) => i.materialId === mat.materialSlug);
+                    return inv && inv.quantity >= mat.quantity;
+                  });
+                  return (
+                    <Card
+                      key={recipe.slug}
+                      className={`cursor-pointer transition-all ${
+                        selectedRecipe?.slug === recipe.slug ? 'ring-2 ring-amber-500' : ''
+                      } ${canCraft ? 'bg-green-50 hover:bg-green-100' : 'bg-gray-50 opacity-75'}`}
+                      onClick={() => setSelectedRecipe(recipe)}
+                      data-testid={`recipe-${recipe.slug}`}
+                    >
+                      <CardContent className="p-4">
+                        <div className="flex items-start justify-between">
+                          <div className="flex-1">
+                            <div className="flex items-center gap-2 mb-1">
+                              <span className="font-bold text-amber-900">{recipe.name}</span>
+                              <Badge className={RARITY_COLORS[recipe.rarity]}>{recipe.rarity}</Badge>
+                            </div>
+                            <p className="text-sm text-amber-700 mb-2">{recipe.description}</p>
+                            <div className="flex flex-wrap gap-2 text-xs">
+                              <Badge variant="outline" className="text-amber-600">DC {recipe.baseDC}</Badge>
+                              <Badge variant="outline" className="text-amber-600">{recipe.craftingDays} days</Badge>
+                              <Badge variant="outline" className="text-yellow-600">
+                                <Coins className="w-3 h-3 mr-1" />
+                                {recipe.baseGpValue} gp
+                              </Badge>
+                            </div>
+                          </div>
+                          {canCraft ? (
+                            <Check className="w-5 h-5 text-green-600 flex-shrink-0" />
+                          ) : (
+                            <X className="w-5 h-5 text-red-400 flex-shrink-0" />
+                          )}
+                        </div>
+
+                        {/* Materials Required */}
+                        <div className="mt-3 pt-3 border-t border-amber-200">
+                          <div className="text-xs font-medium text-amber-800 mb-1">Materials Required:</div>
+                          <div className="flex flex-wrap gap-2">
+                            {recipe.materials.map((mat) => {
+                              const material = getMaterialBySlug(mat.materialSlug);
+                              const inv = materialInventory?.find((i: MaterialInventory) => i.materialId === mat.materialSlug);
+                              const hasEnough = inv && inv.quantity >= mat.quantity;
+                              return (
+                                <Badge
+                                  key={mat.materialSlug}
+                                  variant="outline"
+                                  className={hasEnough ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}
+                                >
+                                  {material?.name || mat.materialSlug}: {inv?.quantity || 0}/{mat.quantity}
+                                </Badge>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  );
+                })}
+                {getRecipesForProfession(selectedProfession.slug).length === 0 && (
+                  <p className="text-center text-amber-600 italic py-4">
+                    No recipes available for this profession yet.
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowRecipeDialog(false)}>
+              Cancel
+            </Button>
+            <Button
+              className="bg-amber-600 hover:bg-amber-700"
+              disabled={!selectedRecipe || startProjectMutation.isPending || !selectedRecipe.materials.every((mat) => {
+                const inv = materialInventory?.find((i: MaterialInventory) => i.materialId === mat.materialSlug);
+                return inv && inv.quantity >= mat.quantity;
+              })}
+              onClick={() => selectedRecipe && startProjectMutation.mutate(selectedRecipe)}
+              data-testid="button-start-crafting"
+            >
+              {startProjectMutation.isPending ? (
+                <>
+                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                  Starting...
+                </>
+              ) : (
+                <>
+                  <Hammer className="w-4 h-4 mr-2" />
+                  Start Crafting
+                </>
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
