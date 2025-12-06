@@ -1,0 +1,127 @@
+import berryMeadows1 from '@assets/generated_images/berry_meadows_hex_tile_1.png';
+import berryMeadows2 from '@assets/generated_images/berry_meadows_hex_tile_2.png';
+import berryMeadows3 from '@assets/generated_images/berry_meadows_hex_tile_3.png';
+
+import bunnyWarrens1 from '@assets/generated_images/bunny_warrens_hex_tile_1.png';
+import bunnyWarrens2 from '@assets/generated_images/bunny_warrens_hex_tile_2.png';
+import bunnyWarrens3 from '@assets/generated_images/bunny_warrens_hex_tile_3.png';
+
+import potteryPits1 from '@assets/generated_images/pottery_pits_hex_tile_1.png';
+import potteryPits2 from '@assets/generated_images/pottery_pits_hex_tile_2.png';
+import potteryPits3 from '@assets/generated_images/pottery_pits_hex_tile_3.png';
+
+import crystalCaves1 from '@assets/generated_images/crystal_caves_hex_tile_1.png';
+import crystalCaves2 from '@assets/generated_images/crystal_caves_hex_tile_2.png';
+import crystalCaves3 from '@assets/generated_images/crystal_caves_hex_tile_3.png';
+
+import forgeFoothills1 from '@assets/generated_images/forge_foothills_hex_tile_1.png';
+import forgeFoothills2 from '@assets/generated_images/forge_foothills_hex_tile_2.png';
+import forgeFoothills3 from '@assets/generated_images/forge_foothills_hex_tile_3.png';
+
+import timberThickets1 from '@assets/generated_images/timber_thickets_hex_tile_1.png';
+import timberThickets2 from '@assets/generated_images/timber_thickets_hex_tile_2.png';
+import timberThickets3 from '@assets/generated_images/timber_thickets_hex_tile_3.png';
+
+import tinkerTarns1 from '@assets/generated_images/tinker_tarns_hex_tile_1.png';
+import tinkerTarns2 from '@assets/generated_images/tinker_tarns_hex_tile_2.png';
+import tinkerTarns3 from '@assets/generated_images/tinker_tarns_hex_tile_3.png';
+
+import weaversWeald1 from '@assets/generated_images/weavers_weald_hex_tile_1.png';
+import weaversWeald2 from '@assets/generated_images/weavers_weald_hex_tile_2.png';
+import weaversWeald3 from '@assets/generated_images/weavers_weald_hex_tile_3.png';
+
+import campTile from '@assets/generated_images/camp_hex_tile.png';
+import rockObstacle from '@assets/generated_images/rock_obstacle_tile.png';
+import bushObstacle from '@assets/generated_images/bush_obstacle_tile.png';
+import waterObstacle from '@assets/generated_images/water_obstacle_tile.png';
+
+export interface BiomeTileSet {
+  tiles: string[];
+  obstacles: string[];
+  fogColor: string;
+  ambientColor: string;
+}
+
+export const BIOME_TILE_SETS: Record<string, BiomeTileSet> = {
+  "berry-meadows": {
+    tiles: [berryMeadows1, berryMeadows2, berryMeadows3],
+    obstacles: [rockObstacle, bushObstacle],
+    fogColor: "#1a2a12",
+    ambientColor: "#4a7c32"
+  },
+  "bunny-warrens": {
+    tiles: [bunnyWarrens1, bunnyWarrens2, bunnyWarrens3],
+    obstacles: [rockObstacle, bushObstacle],
+    fogColor: "#2a211a",
+    ambientColor: "#6b5344"
+  },
+  "pottery-pits": {
+    tiles: [potteryPits1, potteryPits2, potteryPits3],
+    obstacles: [rockObstacle, waterObstacle],
+    fogColor: "#2a251f",
+    ambientColor: "#7a6b5a"
+  },
+  "crystal-caves": {
+    tiles: [crystalCaves1, crystalCaves2, crystalCaves3],
+    obstacles: [rockObstacle],
+    fogColor: "#1a1f2a",
+    ambientColor: "#3d4a6b"
+  },
+  "forge-foothills": {
+    tiles: [forgeFoothills1, forgeFoothills2, forgeFoothills3],
+    obstacles: [rockObstacle],
+    fogColor: "#2a120a",
+    ambientColor: "#8b3a1a"
+  },
+  "timber-thickets": {
+    tiles: [timberThickets1, timberThickets2, timberThickets3],
+    obstacles: [rockObstacle, bushObstacle],
+    fogColor: "#0c220e",
+    ambientColor: "#1e5522"
+  },
+  "tinkers-tarns": {
+    tiles: [tinkerTarns1, tinkerTarns2, tinkerTarns3],
+    obstacles: [waterObstacle, rockObstacle],
+    fogColor: "#152230",
+    ambientColor: "#3a5a7b"
+  },
+  "weavers-weald": {
+    tiles: [weaversWeald1, weaversWeald2, weaversWeald3],
+    obstacles: [bushObstacle, rockObstacle],
+    fogColor: "#221a2a",
+    ambientColor: "#5a3a6b"
+  }
+};
+
+export const OBSTACLE_TILES = {
+  rock: rockObstacle,
+  bush: bushObstacle,
+  water: waterObstacle
+};
+
+export const CAMP_TILE = campTile;
+
+export function getTileForHex(regionSlug: string, q: number, r: number): string {
+  const tileSet = BIOME_TILE_SETS[regionSlug];
+  if (!tileSet) return BIOME_TILE_SETS["berry-meadows"].tiles[0];
+  
+  const hash = Math.abs((q * 31 + r * 17) % tileSet.tiles.length);
+  return tileSet.tiles[hash];
+}
+
+export function getObstacleForHex(regionSlug: string, obstacleType: string): string {
+  if (obstacleType === "rock") return rockObstacle;
+  if (obstacleType === "water") return waterObstacle;
+  if (obstacleType === "bush") return bushObstacle;
+  return rockObstacle;
+}
+
+export function shouldBeObstacle(q: number, r: number, seed: number = 0): { isObstacle: boolean; type: string | null } {
+  const hash = Math.abs((q * 73 + r * 37 + seed) % 100);
+  if (hash < 8) {
+    const typeHash = (q * 11 + r * 7) % 3;
+    const types = ["rock", "bush", "water"];
+    return { isObstacle: true, type: types[typeHash] };
+  }
+  return { isObstacle: false, type: null };
+}

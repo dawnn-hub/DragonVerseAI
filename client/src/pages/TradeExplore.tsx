@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import { BUNNY_BERRY_REGIONS } from "@shared/tradeZones";
 import { getMaterialsForRegion, type CraftingMaterialData } from "@shared/craftingMaterials";
+import { BIOME_TILE_SETS, getTileForHex, OBSTACLE_TILES, CAMP_TILE, shouldBeObstacle } from "@/lib/biomeTiles";
 
 const EXPLORE_GRID_SIZE = 30;
 const BASE_HEX_SIZE = 40;
@@ -118,6 +119,10 @@ export default function TradeExplore() {
   const [isGathering, setIsGathering] = useState(false);
   
   const [combatEncounter, setCombatEncounter] = useState<any>(null);
+  
+  const [tileImages, setTileImages] = useState<Map<string, HTMLImageElement>>(new Map());
+  const [tilesLoaded, setTilesLoaded] = useState(false);
+  const [obstacleHexes, setObstacleHexes] = useState<Map<string, string>>(new Map());
 
   const { data: character, isLoading: characterLoading } = useQuery({
     queryKey: [`/api/characters/${characterId}`],
@@ -169,6 +174,51 @@ export default function TradeExplore() {
       img.src = character.portraitUrl;
     }
   }, [character?.portraitUrl]);
+
+  useEffect(() => {
+    if (!regionSlug || tilesLoaded) return;
+    
+    const tileSet = BIOME_TILE_SETS[regionSlug];
+    if (!tileSet) return;
+    
+    const imagesToLoad: string[] = [...tileSet.tiles, ...tileSet.obstacles, CAMP_TILE];
+    const loadedImages = new Map<string, HTMLImageElement>();
+    let loadedCount = 0;
+    
+    imagesToLoad.forEach(src => {
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = () => {
+        loadedImages.set(src, img);
+        loadedCount++;
+        if (loadedCount === imagesToLoad.length) {
+          setTileImages(loadedImages);
+          setTilesLoaded(true);
+        }
+      };
+      img.onerror = () => {
+        loadedCount++;
+        if (loadedCount === imagesToLoad.length) {
+          setTileImages(loadedImages);
+          setTilesLoaded(true);
+        }
+      };
+      img.src = src;
+    });
+    
+    const obstacles = new Map<string, string>();
+    const seed = regionSlug.split('').reduce((a, c) => a + c.charCodeAt(0), 0);
+    for (let q = 1; q <= EXPLORE_GRID_SIZE; q++) {
+      for (let r = 1; r <= EXPLORE_GRID_SIZE; r++) {
+        if (q === 15 && r === 15) continue;
+        const result = shouldBeObstacle(q, r, seed);
+        if (result.isObstacle && result.type) {
+          obstacles.set(`${q},${r}`, result.type);
+        }
+      }
+    }
+    setObstacleHexes(obstacles);
+  }, [regionSlug, tilesLoaded]);
 
   useEffect(() => {
     const hexSize = BASE_HEX_SIZE * zoom;
@@ -397,6 +447,7 @@ export default function TradeExplore() {
     if (isMoving || isDragging) return;
     
     const dist = hexDistance(playerPosition, { q, r });
+    const isObstacle = obstacleHexes.has(`${q},${r}`);
     
     if (dist === 0) {
       const node = getNodeAt(q, r);
@@ -404,6 +455,21 @@ export default function TradeExplore() {
         setGatheringNode(node);
         setGatherResult(null);
       }
+      return;
+    }
+    
+    if (isObstacle) {
+      const obstacleType = obstacleHexes.get(`${q},${r}`);
+      const obstacleNames: Record<string, string> = {
+        rock: "Large boulders block your path",
+        water: "Deep water blocks your path",
+        bush: "Dense thorny brambles block your path"
+      };
+      toast({
+        title: "Impassable Terrain",
+        description: obstacleNames[obstacleType || 'rock'] || "You cannot move there.",
+        variant: "destructive"
+      });
       return;
     }
     
@@ -526,8 +592,23 @@ export default function TradeExplore() {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    const tileSet = regionSlug ? BIOME_TILE_SETS[regionSlug] : null;
+    const fogColor = tileSet?.fogColor || biomeTexture.fog;
+
     ctx.fillStyle = '#0a0a0f';
     ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+    const drawHexPath = (x: number, y: number) => {
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const angle = 2 * Math.PI / 6 * (i + 0.5);
+        const px = x + hexSize * Math.cos(angle);
+        const py = y + hexSize * Math.sin(angle);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+    };
 
     for (let q = 1; q <= EXPLORE_GRID_SIZE; q++) {
       for (let r = 1; r <= EXPLORE_GRID_SIZE; r++) {
@@ -539,22 +620,41 @@ export default function TradeExplore() {
         }
 
         const revealed = isRevealed(q, r);
-        const terrainColor = getTerrainColor(q, r, revealed);
+        const isObstacle = obstacleHexes.has(`${q},${r}`);
+        const obstacleType = obstacleHexes.get(`${q},${r}`);
         
-        ctx.beginPath();
-        for (let i = 0; i < 6; i++) {
-          const angle = 2 * Math.PI / 6 * (i + 0.5);
-          const px = x + hexSize * Math.cos(angle);
-          const py = y + hexSize * Math.sin(angle);
-          if (i === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        }
-        ctx.closePath();
+        drawHexPath(x, y);
         
-        ctx.fillStyle = terrainColor;
-        ctx.fill();
-
-        if (!revealed) {
+        if (revealed && tilesLoaded && regionSlug) {
+          ctx.save();
+          ctx.clip();
+          
+          let tileSrc: string;
+          if (q === 15 && r === 15) {
+            tileSrc = CAMP_TILE;
+          } else if (isObstacle && obstacleType) {
+            tileSrc = OBSTACLE_TILES[obstacleType as keyof typeof OBSTACLE_TILES] || getTileForHex(regionSlug, q, r);
+          } else {
+            tileSrc = getTileForHex(regionSlug, q, r);
+          }
+          
+          const tileImg = tileImages.get(tileSrc);
+          if (tileImg) {
+            const imgSize = hexSize * 2.2;
+            ctx.drawImage(tileImg, x - imgSize/2, y - imgSize/2, imgSize, imgSize);
+          } else {
+            ctx.fillStyle = getTerrainColor(q, r, revealed);
+            ctx.fillRect(x - hexSize, y - hexSize, hexSize * 2, hexSize * 2);
+          }
+          ctx.restore();
+          
+          drawHexPath(x, y);
+        } else if (revealed) {
+          ctx.fillStyle = getTerrainColor(q, r, revealed);
+          ctx.fill();
+        } else {
+          ctx.fillStyle = fogColor;
+          ctx.fill();
           ctx.strokeStyle = '#1a1a20';
           ctx.lineWidth = 1;
           ctx.stroke();
@@ -564,15 +664,29 @@ export default function TradeExplore() {
         if (q === 15 && r === 15) {
           ctx.save();
           ctx.fillStyle = '#ffd700';
-          ctx.font = `bold ${Math.floor(hexSize * 0.5)}px sans-serif`;
+          ctx.font = `bold ${Math.floor(hexSize * 0.6)}px sans-serif`;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
+          ctx.shadowColor = 'rgba(0,0,0,0.8)';
+          ctx.shadowBlur = 4;
           ctx.fillText('⛺', x, y);
           ctx.restore();
         }
 
+        if (isObstacle && revealed && !(q === 15 && r === 15)) {
+          ctx.save();
+          ctx.font = `bold ${Math.floor(hexSize * 0.4)}px sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.shadowColor = 'rgba(0,0,0,0.6)';
+          ctx.shadowBlur = 3;
+          const obstacleIcon = obstacleType === 'rock' ? '🪨' : obstacleType === 'water' ? '💧' : '🌿';
+          ctx.fillText(obstacleIcon, x, y);
+          ctx.restore();
+        }
+
         const node = getNodeAt(q, r);
-        if (node && !(q === playerPosition.q && r === playerPosition.r)) {
+        if (node && !(q === playerPosition.q && r === playerPosition.r) && !isObstacle) {
           ctx.save();
           const rarityColor = RARITY_COLORS[node.rarity || 'common'];
           ctx.fillStyle = rarityColor;
@@ -586,16 +700,8 @@ export default function TradeExplore() {
         }
 
         const dist = hexDistance(playerPosition, { q, r });
-        if (dist === 1) {
-          ctx.beginPath();
-          for (let i = 0; i < 6; i++) {
-            const angle = 2 * Math.PI / 6 * (i + 0.5);
-            const px = x + hexSize * Math.cos(angle);
-            const py = y + hexSize * Math.sin(angle);
-            if (i === 0) ctx.moveTo(px, py);
-            else ctx.lineTo(px, py);
-          }
-          ctx.closePath();
+        if (dist === 1 && !isObstacle) {
+          drawHexPath(x, y);
           ctx.fillStyle = 'rgba(100, 255, 100, 0.15)';
           ctx.fill();
           ctx.strokeStyle = 'rgba(100, 255, 100, 0.4)';
@@ -604,16 +710,8 @@ export default function TradeExplore() {
         }
 
         if (hoverHex && hoverHex.q === q && hoverHex.r === r) {
-          ctx.beginPath();
-          for (let i = 0; i < 6; i++) {
-            const angle = 2 * Math.PI / 6 * (i + 0.5);
-            const px = x + hexSize * Math.cos(angle);
-            const py = y + hexSize * Math.sin(angle);
-            if (i === 0) ctx.moveTo(px, py);
-            else ctx.lineTo(px, py);
-          }
-          ctx.closePath();
-          ctx.fillStyle = 'rgba(255, 215, 0, 0.3)';
+          drawHexPath(x, y);
+          ctx.fillStyle = isObstacle ? 'rgba(255, 100, 100, 0.3)' : 'rgba(255, 215, 0, 0.3)';
           ctx.fill();
         }
 
@@ -648,7 +746,7 @@ export default function TradeExplore() {
     ctx.stroke();
     ctx.restore();
 
-  }, [hexToPixel, playerPosition, revealedHexes, materialNodes, hoverHex, playerImage, camera, hexSize, biomeTexture]);
+  }, [hexToPixel, playerPosition, revealedHexes, materialNodes, hoverHex, playerImage, camera, hexSize, biomeTexture, tilesLoaded, tileImages, obstacleHexes, regionSlug]);
 
   const handleCanvasMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (isDragging) {
