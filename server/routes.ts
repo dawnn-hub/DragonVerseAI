@@ -9738,8 +9738,10 @@ Keep responses concise but immersive. Stay in character as the DM.`;
       
       // Calculate combat map dimensions from layout
       const mapLayout = combatMap.layout as HexCell[];
-      const combatMapWidth = Math.max(...mapLayout.map(c => c.q)) + 1;
-      const combatMapHeight = Math.max(...mapLayout.map(c => c.r)) + 1;
+      const mapQValues = mapLayout.map(c => c.q);
+      const mapRValues = mapLayout.map(c => c.r);
+      const combatMapWidth = mapQValues.length > 0 ? Math.max(...mapQValues) + 1 : 30;
+      const combatMapHeight = mapRValues.length > 0 ? Math.max(...mapRValues) + 1 : 24;
 
       // Move to next combatant
       currentIndex = (currentIndex + 1) % initiativeOrder.length;
