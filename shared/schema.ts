@@ -920,6 +920,203 @@ export const insertGatherAttemptSchema = createInsertSchema(gatherAttempts).omit
 export type InsertGatherAttempt = z.infer<typeof insertGatherAttemptSchema>;
 export type GatherAttempt = typeof gatherAttempts.$inferSelect;
 
+// Trade Zone Time State - In-game time tracking for zones
+export const tradeZoneTimeState = pgTable("trade_zone_time_state", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  zoneId: varchar("zone_id").notNull().references(() => tradeZones.id, { onDelete: "cascade" }),
+  characterId: varchar("character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  currentHour: integer("current_hour").notNull().default(8),
+  currentDay: integer("current_day").notNull().default(1),
+  weather: text("weather").notNull().default("clear"),
+  moonPhase: text("moon_phase").notNull().default("new"),
+  activeEvents: jsonb("active_events").default([]),
+  lastEventRoll: integer("last_event_roll").default(0),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("idx_trade_zone_time_state_zone").on(table.zoneId),
+  index("idx_trade_zone_time_state_character").on(table.characterId),
+]);
+
+export const insertTradeZoneTimeStateSchema = createInsertSchema(tradeZoneTimeState).omit({
+  id: true,
+  updatedAt: true,
+});
+
+export type InsertTradeZoneTimeState = z.infer<typeof insertTradeZoneTimeStateSchema>;
+export type TradeZoneTimeState = typeof tradeZoneTimeState.$inferSelect;
+
+// Material Nodes - Spawned material nodes in hexes
+export const materialNodes = pgTable("material_nodes", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  zoneId: varchar("zone_id").notNull().references(() => tradeZones.id, { onDelete: "cascade" }),
+  hexQ: integer("hex_q").notNull(),
+  hexR: integer("hex_r").notNull(),
+  regionSlug: text("region_slug").notNull(),
+  materialSlug: text("material_slug").notNull(),
+  materialName: text("material_name").notNull(),
+  rarity: text("rarity").notNull().default("common"),
+  depleted: boolean("depleted").notNull().default(false),
+  depletedAt: timestamp("depleted_at"),
+  respawnDay: integer("respawn_day"),
+  guardedBy: text("guarded_by"),
+  isDiscovered: boolean("is_discovered").notNull().default(false),
+  discoveredBy: varchar("discovered_by").references(() => characters.id),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("idx_material_nodes_zone").on(table.zoneId),
+  index("idx_material_nodes_hex").on(table.hexQ, table.hexR),
+  index("idx_material_nodes_region").on(table.regionSlug),
+]);
+
+export const insertMaterialNodeSchema = createInsertSchema(materialNodes).omit({
+  id: true,
+  createdAt: true,
+  depletedAt: true,
+});
+
+export type InsertMaterialNode = z.infer<typeof insertMaterialNodeSchema>;
+export type MaterialNode = typeof materialNodes.$inferSelect;
+
+// Vendor Loyalty - Character loyalty with vendors
+export const vendorLoyalty = pgTable("vendor_loyalty", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  vendorId: varchar("vendor_id").notNull().references(() => vendorProfiles.id, { onDelete: "cascade" }),
+  characterId: varchar("character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  loyaltyPoints: integer("loyalty_points").notNull().default(0),
+  totalTransactions: integer("total_transactions").notNull().default(0),
+  totalGoldSpent: integer("total_gold_spent").notNull().default(0),
+  totalGoldEarned: integer("total_gold_earned").notNull().default(0),
+  successfulHaggles: integer("successful_haggles").notNull().default(0),
+  failedHaggles: integer("failed_haggles").notNull().default(0),
+  kickedOutCount: integer("kicked_out_count").notNull().default(0),
+  lastInteraction: timestamp("last_interaction"),
+  unlockedRewards: jsonb("unlocked_rewards").default([]),
+}, (table) => [
+  index("idx_vendor_loyalty_vendor").on(table.vendorId),
+  index("idx_vendor_loyalty_character").on(table.characterId),
+]);
+
+export const insertVendorLoyaltySchema = createInsertSchema(vendorLoyalty).omit({
+  id: true,
+  lastInteraction: true,
+});
+
+export type InsertVendorLoyalty = z.infer<typeof insertVendorLoyaltySchema>;
+export type VendorLoyalty = typeof vendorLoyalty.$inferSelect;
+
+// Daily Events - Active zone events
+export const tradeDailyEvents = pgTable("trade_daily_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  zoneId: varchar("zone_id").notNull().references(() => tradeZones.id, { onDelete: "cascade" }),
+  eventType: text("event_type").notNull(),
+  eventName: text("event_name").notNull(),
+  description: text("description"),
+  effects: jsonb("effects").default([]),
+  affectedRegions: jsonb("affected_regions").default([]),
+  startDay: integer("start_day").notNull(),
+  endDay: integer("end_day").notNull(),
+  questTriggered: text("quest_triggered"),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("idx_trade_daily_events_zone").on(table.zoneId),
+  index("idx_trade_daily_events_active").on(table.isActive),
+]);
+
+export const insertTradeDailyEventSchema = createInsertSchema(tradeDailyEvents).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertTradeDailyEvent = z.infer<typeof insertTradeDailyEventSchema>;
+export type TradeDailyEvent = typeof tradeDailyEvents.$inferSelect;
+
+// Blighted Hexes - Hexes affected by overharvesting or events
+export const blightedHexes = pgTable("blighted_hexes", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  zoneId: varchar("zone_id").notNull().references(() => tradeZones.id, { onDelete: "cascade" }),
+  hexQ: integer("hex_q").notNull(),
+  hexR: integer("hex_r").notNull(),
+  reason: text("reason").notNull(),
+  startDay: integer("start_day").notNull(),
+  endDay: integer("end_day").notNull(),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("idx_blighted_hexes_zone").on(table.zoneId),
+  index("idx_blighted_hexes_hex").on(table.hexQ, table.hexR),
+  index("idx_blighted_hexes_active").on(table.isActive),
+]);
+
+export const insertBlightedHexSchema = createInsertSchema(blightedHexes).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertBlightedHex = z.infer<typeof insertBlightedHexSchema>;
+export type BlightedHex = typeof blightedHexes.$inferSelect;
+
+// Haggle Sessions - Active haggling contests
+export const haggleSessions = pgTable("haggle_sessions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  vendorId: varchar("vendor_id").notNull().references(() => vendorProfiles.id, { onDelete: "cascade" }),
+  characterId: varchar("character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  itemName: text("item_name").notNull(),
+  basePrice: integer("base_price").notNull(),
+  currentPrice: integer("current_price").notNull(),
+  pricePercent: integer("price_percent").notNull().default(100),
+  isBuying: boolean("is_buying").notNull(),
+  currentRound: integer("current_round").notNull().default(0),
+  maxRounds: integer("max_rounds").notNull().default(3),
+  rounds: jsonb("rounds").default([]),
+  loyaltyBefore: integer("loyalty_before").notNull().default(0),
+  loyaltyAfter: integer("loyalty_after").notNull().default(0),
+  grinkSuggestionUsed: boolean("grink_suggestion_used").notNull().default(false),
+  status: text("status").notNull().default("in_progress"),
+  startedAt: timestamp("started_at").defaultNow().notNull(),
+  completedAt: timestamp("completed_at"),
+}, (table) => [
+  index("idx_haggle_sessions_vendor").on(table.vendorId),
+  index("idx_haggle_sessions_character").on(table.characterId),
+  index("idx_haggle_sessions_status").on(table.status),
+]);
+
+export const insertHaggleSessionSchema = createInsertSchema(haggleSessions).omit({
+  id: true,
+  startedAt: true,
+  completedAt: true,
+});
+
+export type InsertHaggleSession = z.infer<typeof insertHaggleSessionSchema>;
+export type HaggleSession = typeof haggleSessions.$inferSelect;
+
+// Crafting Complications - Active complications from crafting failures
+export const craftingComplications = pgTable("crafting_complications", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  characterId: varchar("character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  projectId: varchar("project_id").references(() => craftingProjects.id, { onDelete: "cascade" }),
+  complicationType: text("complication_type").notNull(),
+  complicationName: text("complication_name").notNull(),
+  description: text("description"),
+  effect: text("effect").notNull(),
+  durationDays: integer("duration_days"),
+  isResolved: boolean("is_resolved").notNull().default(false),
+  resolvedAt: timestamp("resolved_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("idx_crafting_complications_character").on(table.characterId),
+  index("idx_crafting_complications_resolved").on(table.isResolved),
+]);
+
+export const insertCraftingComplicationSchema = createInsertSchema(craftingComplications).omit({
+  id: true,
+  createdAt: true,
+  resolvedAt: true,
+});
+
+export type InsertCraftingComplication = z.infer<typeof insertCraftingComplicationSchema>;
+export type CraftingComplication = typeof craftingComplications.$inferSelect;
+
 // =====================================================
 // END BUNNY BERRY HILLS TRADE SKILL ZONE TABLES
 // =====================================================

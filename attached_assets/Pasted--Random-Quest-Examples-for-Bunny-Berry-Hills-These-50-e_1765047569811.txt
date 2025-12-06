@@ -1,0 +1,71 @@
+### Random Quest Examples for Bunny Berry Hills
+
+These 50 example quests are designed to populate the **Quest Log** from the tracker system, appearing dynamically from sources like the camp's bulletin board, Grink the Haggler, regional NPCs (e.g., elders or scouts), or random events (e.g., after a blight or stampede). They tie directly into the map's regions, material generation, crafting professions, combat encounters, and Grink's trades. 
+
+Quests scale with party level: Low-level (1-5): Focus on gathering/exploration (CR 0-1/8 foes, DC 10-13). Mid (6-10): Hunts/bosses (CR 1/2-2). High (11+): Epic variants (add "Greater" or multipliers, CR 3+). Rewards can be adjusted (e.g., add 100 gp base).
+
+Roll **d50** for a random quest, or select by type. Each includes:
+- **Giver**: Who assigns it.
+- **Objective**: Clear, actionable goal (with DCs where relevant).
+- **Reward**: Tangible loot, often Grink-related for economy loop.
+
+| Roll | Quest Details |
+|------|---------------|
+| 1 | **Hunt Quest**: From Gnome Tinker - Hunt 3 wolves in Weaver's Weald. Reward: 20% Grink discount. |
+| 2 | **Clear Quest**: From Grink the Haggler - Clear a flood in Pottery Pits (Survival DC 17). Reward: potion of healing. |
+| 3 | **Defense Quest**: From Regional Scout - Defend the camp from goblins raid. Reward: 100 gp. |
+| 4 | **Deliver Quest**: From Camp Cook - Deliver pigments bundle to Camp Cook in Timber Thickets. Reward: 20% Grink discount. |
+| 5 | **Deliver Quest**: From Treant Guardian - Deliver stone bundle to Treant Guardian in Pottery Pits. Reward: temporary buff. |
+| 6 | **Defeat Boss Quest**: From Bunny Elder - Defeat the King Bunny in Crystal Caves. Reward: temporary buff. |
+| 7 | **Secret Quest**: From Bunny Elder - Find the hidden cache in Berry Meadows (Investigation DC 16). Reward: rare material bundle. |
+| 8 | **Clear Quest**: From Fey Spirit - Clear a collapse in Weaver's Weald (Survival DC 13). Reward: magic trinket. |
+| 9 | **Clear Quest**: From Regional Scout - Clear a collapse in Timber Thickets (Survival DC 17). Reward: masterwork tool. |
+| 10 | **Defense Quest**: From Regional Scout - Defend the camp from fey sprites raid. Reward: 100 gp. |
+| 11 | **Defeat Boss Quest**: From Grink the Haggler - Defeat the King Berry in Timber Thickets. Reward: potion of healing. |
+| 12 | **Deliver Quest**: From Fey Spirit - Deliver logs bundle to Fey Spirit in Weaver's Weald. Reward: epic item. |
+| 13 | **Trade Quest**: From Halfling Farmer - Sell 20 items to Grink for special deal. Reward: recipe scroll. |
+| 14 | **Craft Quest**: From Halfling Farmer - Craft a potion using reeds and deliver to Treant Guardian. Reward: camp upgrade. |
+| 15 | **Defeat Boss Quest**: From Treant Guardian - Defeat the King Crystal in Tinker's Tarns. Reward: 100 gp. |
+| 16 | **Defense Quest**: From Bunny Elder - Defend the camp from wolves raid. Reward: recipe scroll. |
+| 17 | **Trade Quest**: From Gnome Tinker - Sell 6 items to Grink for special deal. Reward: magic trinket. |
+| 18 | **Secret Quest**: From Camp Cook - Find the hidden artifact in Tinker's Tarns (Investigation DC 16). Reward: camp upgrade. |
+| 19 | **Explore Quest**: From Camp Cook - Explore 3 hexes in Weaver's Weald and map them. Reward: masterwork tool. |
+| 20 | **Defense Quest**: From Bunny Elder - Defend the camp from goblins raid. Reward: magic trinket. |
+| 21 | **Clear Quest**: From Grink the Haggler - Clear a flood in Tinker's Tarns (Survival DC 18). Reward: 50 gp. |
+| 22 | **Trade Quest**: From Camp Cook - Sell 15 items to Grink for special deal. Reward: potion of healing. |
+| 23 | **Trade Quest**: From Halfling Farmer - Sell 5 items to Grink for special deal. Reward: magic trinket. |
+| 24 | **Defeat Boss Quest**: From Kobold Informant - Defeat the Lord Spider in Crystal Caves. Reward: camp upgrade. |
+| 25 | **Secret Quest**: From Treant Guardian - Find the hidden cache in Forge Foothills (Investigation DC 19). Reward: 20% Grink discount. |
+| 26 | **Deliver Quest**: From Grink the Haggler - Deliver stone bundle to Gnome Tinker in Weaver's Weald. Reward: potion of healing. |
+| 27 | **Explore Quest**: From Fey Spirit - Explore 7 hexes in Bunny Warrens and map them. Reward: temporary buff. |
+| 28 | **Clear Quest**: From Halfling Farmer - Clear a flood in Weaver's Weald (Survival DC 16). Reward: masterwork tool. |
+| 29 | **Defeat Boss Quest**: From Regional Scout - Defeat the King Spider in Weaver's Weald. Reward: potion of healing. |
+| 30 | **Defeat Boss Quest**: From Bunny Elder - Defeat the King Crystal in Berry Meadows. Reward: 100 gp. |
+| 31 | **Craft Quest**: From Camp Cook - Craft a armor using fish scales and deliver to Camp Cook. Reward: magic trinket. |
+| 32 | **Trade Quest**: From Grink the Haggler - Sell 16 items to Grink for special deal. Reward: recipe scroll. |
+| 33 | **Defeat Boss Quest**: From Treant Guardian - Defeat the Lord Bunny in Berry Meadows. Reward: magic trinket. |
+| 34 | **Explore Quest**: From Grink the Haggler - Explore 8 hexes in Berry Meadows and map them. Reward: potion of healing. |
+| 35 | **Secret Quest**: From Grink the Haggler - Find the hidden artifact in Crystal Caves (Investigation DC 16). Reward: 100 gp. |
+| 36 | **Gather Quest**: From Gnome Tinker - Gather 21 gems from Crystal Caves. Reward: 20% Grink discount. |
+| 37 | **Clear Quest**: From Camp Cook - Clear a flood in Tinker's Tarns (Survival DC 16). Reward: 200 gp. |
+| 38 | **Explore Quest**: From Grink the Haggler - Explore 4 hexes in Bunny Warrens and map them. Reward: 20% Grink discount. |
+| 39 | **Defense Quest**: From Grink the Haggler - Defend the camp from kobolds raid. Reward: camp upgrade. |
+| 40 | **Defense Quest**: From Fey Spirit - Defend the camp from bunny swarms raid. Reward: 20% Grink discount. |
+| 41 | **Clear Quest**: From Regional Scout - Clear a collapse in Crystal Caves (Survival DC 12). Reward: 20% Grink discount. |
+| 42 | **Defeat Boss Quest**: From Fey Spirit - Defeat the Lord Berry in Bunny Warrens. Reward: 100 gp. |
+| 43 | **Trade Quest**: From Halfling Farmer - Sell 15 items to Grink for special deal. Reward: 50 gp. |
+| 44 | **Hunt Quest**: From Kobold Informant - Hunt 7 crystal golems in Timber Thickets. Reward: rare material bundle. |
+| 45 | **Secret Quest**: From Treant Guardian - Find the hidden artifact in Berry Meadows (Investigation DC 19). Reward: magic trinket. |
+| 46 | **Explore Quest**: From Grink the Haggler - Explore 6 hexes in Forge Foothills and map them. Reward: rare material bundle. |
+| 47 | **Clear Quest**: From Grink the Haggler - Clear a flood in Forge Foothills (Survival DC 18). Reward: 50 gp. |
+| 48 | **Explore Quest**: From Halfling Farmer - Explore 5 hexes in Crystal Caves and map them. Reward: potion of healing. |
+| 49 | **Craft Quest**: From Treant Guardian - Craft a potion using aquatic herbs and deliver to Treant Guardian. Reward: masterwork tool. |
+| 50 | **Hunt Quest**: From Grink the Haggler - Hunt 9 giant bunnies in Tinker's Tarns. Reward: magic trinket. |
+
+**Usage Tips**:
+- **Integration**: Log in Sheet 3 of the Quest Tracker. Progress ties to Material Inventory (e.g., auto-check gathers).
+- **Randomization**: Reroll for freshness, or chain (e.g., a "Clear Blight" reveals a boss).
+- **Grink Tie-In**: Trade/Deliver quests refresh his inventory early or grant loyalty.
+- **Epic Variants**: For high levels, add "Greater" (double quantities/rewards) or multi-stage arcs (e.g., collect 3 boss trophies for Grink's Horn quest).
+
+Reroll this table in your session for endless variety—perfect for the massive, replayable zone! If you need more (e.g., 50 profession-specific or boss-focused), a custom d100, or SQL inserts for your DB, let me know.

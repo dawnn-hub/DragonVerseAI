@@ -1099,4 +1099,576 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
     }
   });
 
+  // =====================================================
+  // ADVANCED TRADE SKILL FEATURES
+  // =====================================================
+
+  // Get time state for a character in a zone
+  app.get("/api/trade/characters/:characterId/time-state", authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { characterId } = req.params;
+      const userId = req.user?.id;
+      
+      const character = await storage.getCharacter(characterId);
+      if (!character || character.userId !== userId) {
+        return res.status(403).json({ error: "Not authorized" });
+      }
+      
+      let timeState = await sql`
+        SELECT * FROM trade_zone_time_state 
+        WHERE character_id = ${characterId} AND zone_id = 'bunny-berry-hills'
+        LIMIT 1
+      `;
+      
+      if (timeState.length === 0) {
+        timeState = await sql`
+          INSERT INTO trade_zone_time_state (
+            zone_id, character_id, current_hour, current_day, weather, moon_phase
+          )
+          VALUES ('bunny-berry-hills', ${characterId}, 8, 1, 'clear', 'new')
+          RETURNING *
+        `;
+      }
+      
+      res.json(timeState[0]);
+    } catch (error) {
+      console.error("Failed to get time state:", error);
+      res.status(500).json({ error: "Failed to get time state" });
+    }
+  });
+
+  // Advance time (for actions like crafting, resting, gathering)
+  app.post("/api/trade/characters/:characterId/advance-time", authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { characterId } = req.params;
+      const { hours } = req.body;
+      const userId = req.user?.id;
+      
+      const character = await storage.getCharacter(characterId);
+      if (!character || character.userId !== userId) {
+        return res.status(403).json({ error: "Not authorized" });
+      }
+      
+      const hoursToAdvance = Math.min(Math.max(1, hours || 1), 24);
+      
+      let timeState = await sql`
+        SELECT * FROM trade_zone_time_state 
+        WHERE character_id = ${characterId} AND zone_id = 'bunny-berry-hills'
+        LIMIT 1
+      `;
+      
+      if (timeState.length === 0) {
+        return res.status(400).json({ error: "No time state found" });
+      }
+      
+      const current = timeState[0];
+      let newHour = (current.current_hour as number) + hoursToAdvance;
+      let newDay = current.current_day as number;
+      let dayChanged = false;
+      
+      while (newHour >= 24) {
+        newHour -= 24;
+        newDay++;
+        dayChanged = true;
+      }
+      
+      // Roll new weather on day change
+      const weatherRoll = Math.random() * 100;
+      let newWeather = current.weather;
+      if (dayChanged) {
+        if (weatherRoll < 50) newWeather = 'clear';
+        else if (weatherRoll < 70) newWeather = 'rainy';
+        else if (weatherRoll < 85) newWeather = 'foggy';
+        else if (weatherRoll < 95) newWeather = 'windy';
+        else newWeather = 'stormy';
+      }
+      
+      // Calculate moon phase
+      const moonPhases = ['new', 'waxing', 'full', 'waning'];
+      const moonPhase = moonPhases[Math.floor((newDay % 28) / 7)];
+      
+      await sql`
+        UPDATE trade_zone_time_state 
+        SET current_hour = ${newHour}, 
+            current_day = ${newDay},
+            weather = ${newWeather},
+            moon_phase = ${moonPhase},
+            updated_at = NOW()
+        WHERE character_id = ${characterId} AND zone_id = 'bunny-berry-hills'
+      `;
+      
+      res.json({
+        success: true,
+        currentHour: newHour,
+        currentDay: newDay,
+        weather: newWeather,
+        moonPhase,
+        dayChanged
+      });
+    } catch (error) {
+      console.error("Failed to advance time:", error);
+      res.status(500).json({ error: "Failed to advance time" });
+    }
+  });
+
+  // Get vendor loyalty for a character
+  app.get("/api/trade/characters/:characterId/vendor-loyalty/:vendorSlug", authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { characterId, vendorSlug } = req.params;
+      const userId = req.user?.id;
+      
+      const character = await storage.getCharacter(characterId);
+      if (!character || character.userId !== userId) {
+        return res.status(403).json({ error: "Not authorized" });
+      }
+      
+      const vendorResult = await sql`
+        SELECT * FROM vendor_profiles WHERE slug = ${vendorSlug} LIMIT 1
+      `;
+      
+      if (vendorResult.length === 0) {
+        return res.status(404).json({ error: "Vendor not found" });
+      }
+      
+      const vendor = vendorResult[0];
+      
+      let loyalty = await sql`
+        SELECT * FROM vendor_loyalty 
+        WHERE vendor_id = ${vendor.id} AND character_id = ${characterId}
+        LIMIT 1
+      `;
+      
+      if (loyalty.length === 0) {
+        loyalty = await sql`
+          INSERT INTO vendor_loyalty (vendor_id, character_id, loyalty_points)
+          VALUES (${vendor.id}, ${characterId}, 0)
+          RETURNING *
+        `;
+      }
+      
+      // Calculate loyalty tier and bonuses
+      const points = loyalty[0].loyalty_points as number;
+      let tier = 'stranger';
+      let bonuses: any = {};
+      
+      if (points >= 50) {
+        tier = 'honored';
+        bonuses = { priceDiscount: 10, freeAppraisal: true, marginBonus: 2 };
+      } else if (points >= 25) {
+        tier = 'friendly';
+        bonuses = { priceDiscount: 5, freeAppraisal: true };
+      } else if (points >= 10) {
+        tier = 'acquaintance';
+        bonuses = { priceDiscount: 2 };
+      }
+      
+      res.json({
+        ...loyalty[0],
+        tier,
+        bonuses
+      });
+    } catch (error) {
+      console.error("Failed to get vendor loyalty:", error);
+      res.status(500).json({ error: "Failed to get vendor loyalty" });
+    }
+  });
+
+  // Start a haggling session
+  app.post("/api/trade/characters/:characterId/haggle/start", authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { characterId } = req.params;
+      const { itemName, basePrice, isBuying } = req.body;
+      const userId = req.user?.id;
+      
+      const character = await storage.getCharacter(characterId);
+      if (!character || character.userId !== userId) {
+        return res.status(403).json({ error: "Not authorized" });
+      }
+      
+      const vendorResult = await sql`
+        SELECT * FROM vendor_profiles WHERE slug = 'grink' LIMIT 1
+      `;
+      if (vendorResult.length === 0) {
+        return res.status(404).json({ error: "Vendor not found" });
+      }
+      const vendor = vendorResult[0];
+      
+      // Get loyalty
+      let loyalty = await sql`
+        SELECT * FROM vendor_loyalty 
+        WHERE vendor_id = ${vendor.id} AND character_id = ${characterId}
+        LIMIT 1
+      `;
+      const loyaltyPoints = loyalty.length > 0 ? loyalty[0].loyalty_points as number : 0;
+      
+      // Starting price percent
+      const startPercent = isBuying ? 100 : 40;
+      const currentPrice = Math.round(basePrice * startPercent / 100);
+      
+      const session = await sql`
+        INSERT INTO haggle_sessions (
+          vendor_id, character_id, item_name, base_price, current_price, 
+          price_percent, is_buying, loyalty_before
+        )
+        VALUES (
+          ${vendor.id}, ${characterId}, ${itemName}, ${basePrice}, ${currentPrice},
+          ${startPercent}, ${isBuying}, ${loyaltyPoints}
+        )
+        RETURNING *
+      `;
+      
+      res.json({
+        success: true,
+        session: session[0],
+        grinkGreeting: loyaltyPoints >= 10 
+          ? "Ahh, old friend return! Special price for you!" 
+          : "Ooh, shiny-shiny! What ya got for Grink?"
+      });
+    } catch (error) {
+      console.error("Failed to start haggle session:", error);
+      res.status(500).json({ error: "Failed to start haggle session" });
+    }
+  });
+
+  // Make a haggle roll
+  app.post("/api/trade/characters/:characterId/haggle/:sessionId/roll", authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { characterId, sessionId } = req.params;
+      const { skill } = req.body;
+      const userId = req.user?.id;
+      
+      const character = await storage.getCharacter(characterId);
+      if (!character || character.userId !== userId) {
+        return res.status(403).json({ error: "Not authorized" });
+      }
+      
+      const sessionResult = await sql`
+        SELECT * FROM haggle_sessions WHERE id = ${sessionId} AND character_id = ${characterId}
+      `;
+      
+      if (sessionResult.length === 0) {
+        return res.status(404).json({ error: "Haggle session not found" });
+      }
+      
+      const session = sessionResult[0];
+      
+      if (session.status !== 'in_progress') {
+        return res.status(400).json({ error: "Session is not in progress" });
+      }
+      
+      if ((session.current_round as number) >= (session.max_rounds as number)) {
+        return res.status(400).json({ error: "Maximum rounds reached" });
+      }
+      
+      // Get skill modifier
+      const skillMods: Record<string, 'cha' | 'cha' | 'cha'> = {
+        persuasion: 'cha', deception: 'cha', intimidation: 'cha'
+      };
+      const skillKey = skillMods[skill] || 'cha';
+      const abilityScore = character[skillKey] || 10;
+      const abilityMod = Math.floor((abilityScore - 10) / 2);
+      const profBonus = Math.ceil(character.level / 4) + 1;
+      
+      // Player roll
+      const playerRoll = Math.floor(Math.random() * 20) + 1;
+      const playerTotal = playerRoll + abilityMod + profBonus;
+      
+      // Grink roll (advantage)
+      const grinkRoll1 = Math.floor(Math.random() * 20) + 1;
+      const grinkRoll2 = Math.floor(Math.random() * 20) + 1;
+      const grinkRoll = Math.max(grinkRoll1, grinkRoll2);
+      const grinkMod = 6;
+      const grinkTotal = grinkRoll + grinkMod;
+      
+      const margin = playerTotal - grinkTotal;
+      
+      // Determine price adjustment
+      let priceAdjustment = 0;
+      let responseType = 'stalemate';
+      let loyaltyChange = 0;
+      
+      if (margin >= 10) {
+        priceAdjustment = 25;
+        responseType = 'crit_success';
+        loyaltyChange = 2;
+      } else if (margin >= 5) {
+        priceAdjustment = 15;
+        responseType = 'success';
+        loyaltyChange = 1;
+      } else if (margin >= 1) {
+        priceAdjustment = 10;
+        responseType = 'success';
+        loyaltyChange = 1;
+      } else if (margin >= -4) {
+        priceAdjustment = 0;
+        responseType = 'stalemate';
+      } else if (margin >= -9) {
+        priceAdjustment = -10;
+        responseType = 'failure';
+      } else {
+        priceAdjustment = -25;
+        responseType = 'crit_failure';
+        loyaltyChange = -1;
+      }
+      
+      const isBuying = session.is_buying as boolean;
+      let newPricePercent = session.price_percent as number;
+      if (isBuying) {
+        newPricePercent = Math.max(50, newPricePercent - priceAdjustment);
+      } else {
+        newPricePercent = Math.min(100, newPricePercent + priceAdjustment);
+      }
+      
+      const newPrice = Math.round((session.base_price as number) * newPricePercent / 100);
+      const newRound = (session.current_round as number) + 1;
+      
+      // Update session
+      const rounds = (session.rounds as any[]) || [];
+      rounds.push({
+        roundNumber: newRound,
+        playerSkill: skill,
+        playerRoll,
+        playerTotal,
+        grinkRoll,
+        grinkTotal,
+        margin,
+        priceAdjustment
+      });
+      
+      await sql`
+        UPDATE haggle_sessions 
+        SET current_round = ${newRound},
+            rounds = ${JSON.stringify(rounds)}::jsonb,
+            price_percent = ${newPricePercent},
+            current_price = ${newPrice}
+        WHERE id = ${sessionId}
+      `;
+      
+      // Grink responses
+      const grinkResponses: Record<string, string[]> = {
+        crit_success: ["Heh-heh! You twist Grink's ear good—take extra shiny!", "Grink's grandmother weep from her burrow at this deal!"],
+        success: ["Ooh, fine-fine! Grink budge little.", "You haggle like medium bunny—not bad!"],
+        stalemate: ["Stalemate! Grink no move.", "We both stubborn like old goat. Price stay."],
+        failure: ["Ha! You haggle like baby bunny—Grink laugh!", "Grink smell weakness! Price go up!"],
+        crit_failure: ["No deal! Grink kick you out!", "You insult Grink's honor! Get out of cart!"]
+      };
+      
+      const responses = grinkResponses[responseType] || grinkResponses.stalemate;
+      const grinkResponse = responses[Math.floor(Math.random() * responses.length)];
+      
+      res.json({
+        success: true,
+        round: newRound,
+        playerRoll,
+        playerTotal,
+        grinkRoll,
+        grinkTotal,
+        margin,
+        priceAdjustment,
+        newPricePercent,
+        newPrice,
+        responseType,
+        grinkResponse,
+        loyaltyChange,
+        roundsRemaining: (session.max_rounds as number) - newRound
+      });
+    } catch (error) {
+      console.error("Failed to process haggle roll:", error);
+      res.status(500).json({ error: "Failed to process haggle roll" });
+    }
+  });
+
+  // Accept/complete haggle session
+  app.post("/api/trade/characters/:characterId/haggle/:sessionId/accept", authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { characterId, sessionId } = req.params;
+      const userId = req.user?.id;
+      
+      const character = await storage.getCharacter(characterId);
+      if (!character || character.userId !== userId) {
+        return res.status(403).json({ error: "Not authorized" });
+      }
+      
+      const sessionResult = await sql`
+        SELECT * FROM haggle_sessions WHERE id = ${sessionId} AND character_id = ${characterId}
+      `;
+      
+      if (sessionResult.length === 0) {
+        return res.status(404).json({ error: "Haggle session not found" });
+      }
+      
+      const session = sessionResult[0];
+      
+      // Update loyalty
+      const vendorId = session.vendor_id;
+      const rounds = (session.rounds as any[]) || [];
+      const totalLoyaltyChange = rounds.reduce((sum: number, r: any) => {
+        if (r.margin >= 10) return sum + 2;
+        if (r.margin >= 1) return sum + 1;
+        if (r.margin <= -10) return sum - 1;
+        return sum;
+      }, 0);
+      
+      await sql`
+        UPDATE vendor_loyalty 
+        SET loyalty_points = GREATEST(0, loyalty_points + ${totalLoyaltyChange}),
+            total_transactions = total_transactions + 1,
+            last_interaction = NOW()
+        WHERE vendor_id = ${vendorId} AND character_id = ${characterId}
+      `;
+      
+      await sql`
+        UPDATE haggle_sessions 
+        SET status = 'accepted',
+            loyalty_after = ${(session.loyalty_before as number) + totalLoyaltyChange},
+            completed_at = NOW()
+        WHERE id = ${sessionId}
+      `;
+      
+      res.json({
+        success: true,
+        finalPrice: session.current_price,
+        loyaltyChange: totalLoyaltyChange,
+        grinkQuote: totalLoyaltyChange > 0 
+          ? "Good deal! Grink like doing business with you!"
+          : "Mmm, deal is deal. Come back soon, friend-friend!"
+      });
+    } catch (error) {
+      console.error("Failed to accept haggle:", error);
+      res.status(500).json({ error: "Failed to accept haggle" });
+    }
+  });
+
+  // Get profession actions
+  app.get("/api/trade/professions/:professionSlug/actions", authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { professionSlug } = req.params;
+      
+      const professionActions: Record<string, any[]> = {
+        alchemist: [
+          { id: 'mix-reagent', name: 'Mix Reagent', description: 'Select a base acid or poison to mix', effect: 'Choose output type' },
+          { id: 'distill', name: 'Distill', description: 'Accelerates magical brews', effect: '+2 gp progress on success' },
+          { id: 'test-vial', name: 'Test Vial', description: 'Insight DC 12 to preview outcome', effect: 'See next roll result tier' },
+        ],
+        brewer: [
+          { id: 'ferment-batch', name: 'Ferment Batch', description: 'Sets aging timer for quality', effect: '+1d4 days for +1 quality tier' },
+          { id: 'taste-test', name: 'Taste Test', description: 'Wis check for flavor adjustment', effect: '+1 to next craft roll' },
+          { id: 'bottle', name: 'Bottle', description: 'Package for sale or Grink', effect: 'Ready for vendor' },
+        ],
+        smith: [
+          { id: 'hammer-strike', name: 'Hammer Strike', description: 'Shape metal with force', effect: 'Standard forging progress' },
+          { id: 'quench', name: 'Quench', description: 'Temper in water or oil', effect: '+1 durability' },
+          { id: 'sharpen', name: 'Sharpen', description: 'Hone edges', effect: '+1 to attack rolls (weapons)' },
+        ],
+        carpenter: [
+          { id: 'cut-lumber', name: 'Cut Lumber', description: 'Size wood into planks or beams', effect: 'Prepare materials' },
+          { id: 'assemble-frame', name: 'Assemble Frame', description: 'Build base for combos', effect: 'Enable multi-profession project' },
+          { id: 'sand-finish', name: 'Sand Finish', description: 'Polish the work', effect: '+1 quality, +2 gp sell value' },
+        ],
+        cook: [
+          { id: 'prep-ingredients', name: 'Prep Ingredients', description: 'Chop and dice for faster cooking', effect: '-1 day craft time' },
+          { id: 'season', name: 'Season', description: 'Add herbs for flavor', effect: 'Wis check for +1 buff tier' },
+          { id: 'plate-serve', name: 'Plate & Serve', description: 'Distribute servings', effect: 'Split meal into portions' },
+        ],
+        jeweler: [
+          { id: 'cut-facet', name: 'Cut Facet', description: 'Shape gem for maximum brilliance', effect: '+25% gem value' },
+          { id: 'set-stone', name: 'Set Stone', description: 'Attach gem to item', effect: 'Enable enchantment slot' },
+          { id: 'polish', name: 'Polish', description: 'Final shine', effect: '+10% sell price' },
+        ],
+        leatherworker: [
+          { id: 'tan-hide', name: 'Tan Hide', description: 'Soften pelts for working', effect: 'Prepare leather material' },
+          { id: 'cut-pattern', name: 'Cut Pattern', description: 'Shape armor or pouch', effect: 'Define item type' },
+          { id: 'dye-leather', name: 'Dye Leather', description: 'Color for camouflage', effect: '+1 Stealth in matching terrain' },
+        ],
+        weaver: [
+          { id: 'spin-thread', name: 'Spin Thread', description: 'Prepare fibers for weaving', effect: 'Create thread from fiber' },
+          { id: 'loom-weave', name: 'Loom Weave', description: 'Create cloth patterns', effect: 'Weave fabric' },
+          { id: 'hem-edge', name: 'Hem Edge', description: 'Finish garment edges', effect: '+1 durability' },
+        ],
+        herbalist: [
+          { id: 'identify-plant', name: 'Identify Plant', description: 'Nature check to identify herb', effect: 'Reveal properties' },
+          { id: 'dry-bundle', name: 'Dry Bundle', description: 'Preserve herbs for storage', effect: 'Extend shelf life' },
+          { id: 'infuse-oil', name: 'Infuse Oil', description: 'Create oil base for salves', effect: 'Prepare for healing items' },
+        ],
+      };
+      
+      const actions = professionActions[professionSlug] || [];
+      res.json(actions);
+    } catch (error) {
+      console.error("Failed to get profession actions:", error);
+      res.status(500).json({ error: "Failed to get profession actions" });
+    }
+  });
+
+  // Get material nodes for a hex
+  app.get("/api/trade/characters/:characterId/nodes", authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { characterId } = req.params;
+      const { hexQ, hexR } = req.query;
+      const userId = req.user?.id;
+      
+      const character = await storage.getCharacter(characterId);
+      if (!character || character.userId !== userId) {
+        return res.status(403).json({ error: "Not authorized" });
+      }
+      
+      let query = sql`
+        SELECT * FROM material_nodes 
+        WHERE zone_id = 'bunny-berry-hills' AND depleted = false
+      `;
+      
+      if (hexQ && hexR) {
+        query = sql`
+          SELECT * FROM material_nodes 
+          WHERE zone_id = 'bunny-berry-hills' AND hex_q = ${parseInt(hexQ as string)} AND hex_r = ${parseInt(hexR as string)} AND depleted = false
+        `;
+      }
+      
+      const nodes = await query;
+      res.json(nodes);
+    } catch (error) {
+      console.error("Failed to get material nodes:", error);
+      res.status(500).json({ error: "Failed to get material nodes" });
+    }
+  });
+
+  // Get active daily events
+  app.get("/api/trade/zones/:zoneSlug/events", authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { zoneSlug } = req.params;
+      
+      const events = await sql`
+        SELECT * FROM trade_daily_events 
+        WHERE zone_id = ${zoneSlug} AND is_active = true
+        ORDER BY start_day DESC
+      `;
+      
+      res.json(events);
+    } catch (error) {
+      console.error("Failed to get daily events:", error);
+      res.status(500).json({ error: "Failed to get daily events" });
+    }
+  });
+
+  // Get all quests including expanded templates
+  app.get("/api/trade/quests/all", authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { level } = req.query;
+      const characterLevel = level ? parseInt(level as string) : 1;
+      
+      // Combine base and expanded quests
+      const allQuests = [...QUEST_TEMPLATES];
+      
+      // Filter by level
+      const eligibleQuests = allQuests.filter(q => 
+        characterLevel >= q.levelMin && characterLevel <= q.levelMax
+      );
+      
+      res.json(eligibleQuests);
+    } catch (error) {
+      console.error("Failed to get all quests:", error);
+      res.status(500).json({ error: "Failed to get all quests" });
+    }
+  });
+
 }

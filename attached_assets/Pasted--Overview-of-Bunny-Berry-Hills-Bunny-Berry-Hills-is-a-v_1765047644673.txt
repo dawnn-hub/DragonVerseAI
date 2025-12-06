@@ -1,0 +1,69 @@
+### Overview of Bunny Berry Hills
+Bunny Berry Hills is a vast, idyllic yet adventurous farming zone designed for D&D 5e campaigns, spanning roughly 10x10 miles of rolling hills, lush meadows, dense thickets, and hidden grottos. The terrain is themed around playful, berry-laden landscapes teeming with rabbit-like creatures (bunnies, giant bunnies, or magical variants for added flavor). This makes it a perfect hub for gathering raw materials to support all artisan tools and crafting professions from the Player's Handbook and Xanathar's Guide to Everything. Players start at a central camp, which serves as a safe haven with all necessary crafting stations. The zone encourages exploration, light combat (e.g., against territorial wildlife or minor threats like berry-thieving kobolds), and resource management.
+
+The hills are dotted with berry bushes that yield sweet, magical fruits—some granting minor buffs like temporary hit points or resistance to poison when consumed raw. Bunnies here are abundant and can be hunted ethically (or tamed for roleplay). Weather is generally mild, with occasional misty rains that enhance plant growth. To make it massive and replayable, divide the map into hexagonal regions (assume a hex grid for travel, with each hex ~1 mile across). Random encounters could include finding rare material nodes, wildlife ambushes, or hidden caches.
+
+Travel times: Walking between adjacent hexes takes about 1 hour; faster with mounts. Foraging checks (Survival DC 10-15) yield materials, with profession-specific tools granting advantage or bonuses.
+
+### Starting Camp: The Berry Burrows Outpost
+Players spawn or arrive at this cozy encampment nestled in a sheltered valley at the map's center (hex coordinates: 5,5 on a 10x10 grid). It's a neutral, guarded hub run by friendly NPCs (e.g., a mix of halfling farmers and gnome tinkers) who offer basic quests like "gather 10 iron ore for a reward." The camp is protected by simple wards against major threats, but players must defend it if they attract aggression from deeper zones.
+
+All crafting stations are here, centralized for convenience. Each station is a dedicated workstation (e.g., a forge, loom, or alchemy lab) that players can use with their proficient tools. No downtime is required beyond standard 5e crafting rules (e.g., 5 gp worth of progress per day per artisan tool). Stations include:
+
+- **Alchemist’s Supplies**: A bubbling lab tent with vials and herbs for potions and acids.
+- **Brewer’s Supplies**: A barrel-filled shack for ales, wines, and magical brews using berries.
+- **Calligrapher's Supplies**: A scriptorium desk with inks and parchments for scrolls and maps.
+- **Carpenter’s Tools**: A woodworking shed with saws and lathes for furniture and structures.
+- **Cartographer’s Tools**: A mapping table with compasses and dyes for creating detailed maps.
+- **Cobbler’s Tools**: A leather-stitching booth for shoes and boots.
+- **Cook’s Utensils**: An open-fire kitchen for meals that grant buffs (e.g., hero's feast variants).
+- **Glassblower’s Tools**: A furnace hut for vials, lenses, and decorative glass.
+- **Jeweler’s Tools**: A gem-cutting anvil for rings and amulets.
+- **Leatherworker’s Tools**: A tanning rack for armor and bags from bunny hides.
+- **Mason’s Tools**: A stone-carving yard for bricks and statues.
+- **Painter’s Tools**: An easel studio with pigments for artworks and illusions.
+- **Potter’s Tools**: A kiln and wheel for ceramics and vessels.
+- **Smith’s Tools**: A full forge for weapons, armor, and tools from ores.
+- **Tinker’s Tools**: A gadget workshop for mechanical devices and traps.
+- **Weaver’s Tools**: A loom tent for cloth, tapestries, and clothing.
+- **Woodcarver’s Tools**: A carving station for bows, staffs, and figurines.
+- **Herbalism Kit**: A greenhouse for identifying and preparing plants.
+- **Poisoner’s Kit**: A discreet poison lab (hidden behind the alchemist’s tent for flavor).
+
+Additional camp features: A communal storage chest (for sharing materials), a rest area (for short/long rests), and a bulletin board for dynamic quests like "Rare gem sighted in the Crystal Caves—reward: 50 gp."
+
+### The Goblin Vendor: Grink the Haggler
+In the heart of the camp stands Grink, a shrewd goblin merchant with a rickety cart piled high with oddities. He's neutral-good aligned, always eager for a deal, and speaks in a raspy, enthusiastic voice ("Ooh, shiny! Grink buy that for two coppers!"). Grink buys any non-magical items or raw materials from players at 50% of their standard value (per DMG guidelines), no questions asked—perfect for offloading excess bunny pelts or berries.
+
+For selling, Grink offers **8 random items** that refresh every in-game hour (roll or generate anew each time players visit). These are drawn from a curated table to keep things balanced and fun, focusing on common-rare consumables, tools, or minor magic items suitable for crafting boosts. Use a d100 or random generator for variety; here's a sample table you can expand as DM:
+
+| Slot | Item Category | Example Items (Roll 1d6 or Randomize) | Price (gp) | Purpose |
+|------|---------------|---------------------------------------|------------|---------|
+| 1    | Consumable Potion | 1: Healing (2d4+2), 2: Climbing, 3: Animal Friendship (bunnies), 4: Poison, 5: Oil of Slipperiness, 6: Antitoxin | 50-100 | Alchemy aid |
+| 2    | Raw Material Bundle | 1: 5 lbs Iron Ore, 2: Bundle of Rare Herbs, 3: Gem Dust (50 gp worth), 4: Exotic Wood Log, 5: Leather Scraps, 6: Clay Lump | 10-30 | Profession-specific crafting |
+| 3    | Tool Upgrade | 1: Masterwork Hammer (+1 to Smith checks), 2: Fine Brushes (for Painter), 3: Enchanted Needle (for Weaver), 4: Alchemical Catalyst, 5: Sharpened Chisels (Mason), 6: Gnomish Lens (Jeweler) | 25-75 | Bonus to crafting rolls |
+| 4    | Minor Magic Item | 1: Bag of Holding (small), 2: Driftglobe, 3: Sending Stones (pair), 4: Dust of Dryness, 5: Eversmoking Bottle, 6: Immovable Rod | 100-300 | Utility for farmers |
+| 5    | Food/Ingredient | 1: Magic Berries (restore 1 hp each), 2: Spiced Bunny Jerky (+1 to Survival), 3: Fermented Berry Wine, 4: Exotic Spices, 5: Fresh Fish Fillet, 6: Honeycomb | 5-20 | Cooking or brewing |
+| 6    | Scroll or Map | 1: Spell Scroll (1st level), 2: Treasure Map to hidden node, 3: Recipe for Potion, 4: Forgery Template, 5: Calligraphy Sample, 6: Cartographer's Sketch | 25-50 | Inspiration for professions |
+| 7    | Trinket or Oddity | 1: Bunny Foot Charm (luck?), 2: Glowing Berry Seed, 3: Tiny Golem Figurine, 4: Poison Vial Disguise, 5: Weaver's Thread of Fate, 6: Potter's Ever-Wet Clay | 10-40 | Roleplay hooks |
+| 8    | Weapon/Ammo | 1: Silvered Dagger, 2: +1 Arrow (x5), 3: Sling Bullets (poisoned), 4: Throwing Axe, 5: Net, 6: Boomerang (returns) | 20-60 | Hunting aid |
+
+To simulate refreshes, roll for each slot hourly. Grink haggles (Persuasion DC 13 for 10% discount) and might offer quests like "Bring me 10 giant bunny ears for a special item!"
+
+### Map Regions and Farming Opportunities
+The massive map is divided into thematic regions radiating from the central camp. Each region specializes in materials for specific professions, with nodes respawning daily (or faster with magic). Use random tables for yields: e.g., on a successful check, gather 1d6+proficiency bonus units of material.
+
+| Region | Location (Relative to Camp) | Key Features | Primary Materials | Supported Professions | Encounters/Challenges |
+|--------|-----------------------------|--------------|-------------------|-----------------------|-----------------------|
+| Berry Meadows | North, flat grasslands | Endless berry bushes, bunny burrows, wildflowers | Berries, herbs, dyes, honey | Herbalism, Alchemy, Brewing, Cooking, Painting, Poisoner | Swarms of bunnies (CR 0), berry elementals (reskinned water weirds), DC 12 Survival to harvest without pricks (1d4 piercing damage) |
+| Bunny Warrens | East, hilly tunnels | Underground dens, traps, fungal groves | Pelts, bones, leather, mushrooms (poisons) | Leatherworker, Cobbler, Cook, Poisoner | Giant rabbits (CR 1/4), goblin scavengers, cave-ins (Dex save DC 13) |
+| Timber Thickets | West, dense forests | Ancient trees, vines, streams | Wood logs, resins, bark, rare plants | Carpenter, Woodcarver, Weaver, Cartographer (maps from bark) | Treants (friendly if respected), wolves, foraging puzzles (find hidden groves) |
+| Crystal Caves | South, underground hills | Glowing crystals, ore veins, stone quarries | Gems, metals (iron/copper), stone, sand | Jeweler, Smith, Mason, Glassblower, Tinker | Crystal golems (CR 2), mining hazards (collapsing tunnels), DC 15 Investigation for rare veins |
+| Pottery Pits | Southeast, clay-rich valleys | Muddy pits, rivers, kilns (abandoned) | Clay, pigments, water plants | Potter, Painter, Calligrapher | Mud mephits (CR 1/4), flooding (Str save DC 12), creative uses like shaping golems |
+| Forge Foothills | Southwest, rocky slopes | Exposed ores, geothermal vents | Advanced metals (silver/mithral), coal, sulfur | Smith, Tinker, Alchemist (acids from sulfur) | Fire snakes (CR 1), lava pools, high-heat forging bonuses (+2 if using vents) |
+| Weaver's Weald | Northeast, flowery woods | Silk-spinning spiders, cotton fields, dye plants | Fibers, threads, natural dyes | Weaver, Calligrapher, Painter | Giant spiders (CR 1, web traps), harvest minigames (Dex DC 14 to avoid bites) |
+| Tinker's Tarns | Northwest, lakes and ponds | Scrap metal from ruins, fish, aquatic herbs | Mechanical parts, glass (from sand), fish scales | Tinker, Glassblower, Cook, Herbalism | Water elementals, fishing contests (for rare scales), underwater nodes (need swimming) |
+
+To expand the map, add sub-zones like hidden boss areas (e.g., a Berry Dragon lair with epic materials) or seasonal changes (winter snow hides nodes but reveals ice gems). For play, provide players a blank hex map to fill in as they explore.
+
+This setup keeps the zone dynamic, rewarding repeated visits for crafting progression. If you'd like me to expand on random tables, encounters, or even generate a simple ASCII map, let me know!

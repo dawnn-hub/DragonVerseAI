@@ -1,0 +1,238 @@
+### Comprehensive Guide to Profession Interactions, Crafting Stations, and Hypothetical UI in Bunny Berry Hills
+
+In the Bunny Berry Hills D&D 5e farming zone, the **19 crafting professions** (artisan tools/kits from PHB/XGtE) form an interconnected ecosystem. Players proficient in one (or more) use dedicated **crafting stations** at the central Berry Burrows Outpost camp. Interactions occur via **shared materials** (harvested from map regions), **output dependencies** (e.g., one profession's product becomes another's input), **combo crafting** (multi-profession projects for advanced items), and **resource loops** (sell extras to Grink, buy tools/ingredients). This encourages party specialization (e.g., one player focuses on Smith’s Tools for weapons, another on Jeweler’s for gems).
+
+Crafting follows **downtime rules** (PHB p. 187; XGtE pp. 128-130): Gather materials → Select recipe → Daily checks → Progress toward completion. Magical items require rare/epic mats + formulas (from quests/Grink). All tie to the **SQL database** (log attempts, add items to `Items`/`Inventory` tables on success).
+
+#### General Crafting Station Workflow
+Each station is a physical tent/shed/hut in camp (protected for rests). Workflow (1-8 hours/day):
+1. **Select Recipe**: Choose from known/common recipes (unlocked via prof/quests).
+2. **Gather/Assign Materials**: Drag from inventory (regions provide units; e.g., 1 berry = 1 unit).
+3. **Start Project**: Commit materials (half upfront for non-magical).
+4. **Daily Roll**: d20 + Prof Bonus + Ability Mod vs. DC → Outcome table (success: 5 gp progress; failure: material loss).
+5. **Monitor Progress**: Bar fills (days = gp cost / 5 gp/day).
+6. **Completion**: Item added to inventory/DB; crit success adds bonuses (e.g., +1 stats).
+7. **Complications**: XGtE table on fails (e.g., rival theft).
+8. **Cancel/Scrap**: Recover 50% materials (DC 13 check).
+
+**Hypothetical UI** (VTT/app like Foundry/OWB-inspired): 
+- **Global HUD**: Tabs for Inventory (Material Ledger), Map (Quest Tracker), Grink Vendor, Professions List.
+- **Station Panel** (opens on approach): Recipe browser, Material drag-drop slots, Progress slider, Roll button (auto-rolls with mods), Outcome log.
+- **Buttons Common to All**:
+  | Button | Function |
+  |--------|----------|
+  | **Select Recipe** | Dropdown/search: Filters by rarity/DC (e.g., "Common Weapons"). |
+  | **Assign Materials** | Drag from inventory; auto-calcs cost/units needed. |
+  | **Start Craft** | Locks materials; begins progress. |
+  | **Daily Roll** | Rolls check; shows outcome, updates DB/progress. |
+  | **View Progress** | Slider + est. days left; pause/resume. |
+  | **Scrap Project** | DC 13 check; refunds 50% mats. |
+  | **Export to Grink** | Quick-sell button (triggers haggling mini-game). |
+
+Stations interact via **shared inventory** (communal chest) and **combo mode** (link projects: e.g., output auto-feeds next station).
+
+#### Profession Interactions Overview
+| Interaction Type | Examples |
+|------------------|----------|
+| **Shared Inputs** | Berries (Meadows): Alchemy/Brewing/Cooking/Painting/Poisoner. Ore (Caves/Foothills): Smith/Jeweler/Mason/Tinker. |
+| **Output Dependencies** | Leatherworker pelts → Cobbler boots/Weaver cloaks. Carpenter wood → Woodcarver bows/Mason structures. |
+| **Combo Crafts** | Smith sword + Jeweler gems + Tinker hilt = +1 Sword (3 stations, +5 DC). Cook meal + Herbalism herbs = Hero's Feast. |
+| **Cross-Prof Bonuses** | Use output from another prof: +2 to DC check (e.g., Glassblower lens aids Cartographer). |
+| **Loops** | Farm → Craft → Sell to Grink → Buy upgrades → Better crafts. Quests unlock "masterwork" recipes (e.g., +1 tools). |
+
+Now, **per-profession breakdown** (alphabetical for ease). Each includes:
+- **Key Interactions**: Inputs/outputs/combos.
+- **Station Description**: Physical/UI flavor.
+- **UI Buttons** (profession-specific + common).
+
+1. **Alchemist’s Supplies** (Int; potions/acids)
+   - **Interactions**: Inputs: Herbs/berries/sulfur (Meadows/Foothills). Outputs: Potions → Brewer/Cook/Herbalism/Poisoner combos. Combo: + Herbalism for +1d4 healing.
+   - **Station**: Bubbling lab tent with vials/distillery.
+   - **UI Buttons**:
+     | Button | Function |
+     |--------|----------|
+     | **Mix Reagent** | Select base (e.g., acid/poison); previews effects. |
+     | **Distill** | Accelerates magical brews (extra 2 gp progress). |
+     | **Test Vial** | Simulates outcome (Insight DC 12 preview). |
+
+2. **Brewer’s Supplies** (Wis; ales/meads)
+   - **Interactions**: Inputs: Berries/yeast/honey (Meadows/Warrens). Outputs: Brews → Cook meals/Alchemy bases. Combo: + Cook for buffing feasts.
+   - **Station**: Barrel-filled shack with fermenters.
+   - **UI Buttons**:
+     | Button | Function |
+     |--------|----------|
+     | **Ferment Batch** | Sets aging timer (1d4 days for quality). |
+     | **Taste Test** | Wis check for early flavor adjust (+1 next roll). |
+     | **Bottle** | Packages for sale/Grink. |
+
+3. **Calligrapher's Supplies** (Int; scrolls/maps)
+   - **Interactions**: Inputs: Inks/parchment (Meadows/Warrens). Outputs: Forged docs → Cartographer maps. Combo: + Painter pigments for illuminated scrolls.
+   - **Station**: Scriptorium desk with quills/inks.
+   - **UI Buttons**:
+     | Button | Function |
+     |--------|----------|
+     | **Inscribe Text** | Text editor; auto-fills templates (e.g., contract). |
+     | **Forge Seal** | Adds authenticity (Deception +2). |
+     | **Dry Ink** | Speeds multi-page (halves time). |
+
+4. **Carpenter’s Tools** (Str; furniture/structures)
+   - **Interactions**: Inputs: Logs/resins (Thickets). Outputs: Wood frames → Mason walls/Woodcarver details. Combo: + Tinker for mechanical doors.
+   - **Station**: Woodworking shed with saws/lathes.
+   - **UI Buttons**:
+     | Button | Function |
+     |--------|----------|
+     | **Cut Lumber** | Sizes wood (e.g., planks/ beams). |
+     | **Assemble Frame** | Builds base for combos. |
+     | **Sand Finish** | +1 quality (smoother, +2 sell value). |
+
+5. **Cartographer’s Tools** (Int; maps)
+   - **Interactions**: Inputs: Parchment/dyes (Warrens/Meadows). Outputs: Maps → Quests/exploration bonuses. Combo: + Calligrapher for detailed labels.
+   - **Station**: Mapping table with compasses.
+   - **UI Buttons**:
+     | Button | Function |
+     |--------|----------|
+     | **Plot Hex** | Imports map data from tracker. |
+     | **Annotate** | Adds notes/secrets (Investigation +1). |
+     | **Scale Tool** | Adjusts for accuracy (reduces DC 1). |
+
+6. **Cobbler’s Tools** (Dex; shoes/boots)
+   - **Interactions**: Inputs: Leather/threads (Warrens/Weald). Outputs: Boots → Leatherworker upgrades. Combo: + Tinker soles for speed gadgets.
+   - **Station**: Stitching booth.
+   - **UI Buttons**:
+     | Button | Function |
+     |--------|----------|
+     | **Sole Attach** | Base step; selects type (soft/hard). |
+     | **Reinforce** | Adds spikes/pads (+terrain bonuses). |
+     | **Fit Test** | Dex check for comfort (+speed). |
+
+7. **Cook’s Utensils** (Wis; meals)
+   - **Interactions**: Inputs: Berries/meats/eggs (Meadows/Warrens). Outputs: Buff foods → Party-wide. Combo: + Brewer spices for potent stews.
+   - **Station**: Open-fire kitchen.
+   - **UI Buttons**:
+     | Button | Function |
+     |--------|----------|
+     | **Prep Ingredients** | Chops/dices (faster cooking). |
+     | **Season** | Adds herbs (Wis check for +buff). |
+     | **Plate Serve** | Distributes servings. |
+
+8. **Glassblower’s Tools** (Dex; vials/lenses)
+   - **Interactions**: Inputs: Sand/crystals (Caves/Tarns). Outputs: Lenses → Tinker/Jeweler. Combo: + Potter for reinforced vessels.
+   - **Station**: Furnace hut.
+   - **UI Buttons**:
+     | Button | Function |
+     |--------|----------|
+     | **Gather Glass** | Melts sand into blobs. |
+     | **Blow Shape** | Forms (vial/orb). |
+     | **Anneal** | Hardens (prevents shatter). |
+
+9. **Jeweler’s Tools** (Dex; gems/rings)
+   - **Interactions**: Inputs: Gems/metals (Caves/Foothills). Outputs: Settings → Smith weapons/armor. Combo: + Glassblower for lenses in amulets.
+   - **Station**: Gem anvil.
+   - **UI Buttons**:
+     | Button | Function |
+     |--------|----------|
+     | **Cut Facet** | Shapes gem (+value). |
+     | **Set Stone** | Attaches to item. |
+     | **Polish** | +1 shine (sell +10%). |
+
+10. **Leatherworker’s Tools** (Dex; hides/armor)
+    - **Interactions**: Inputs: Pelts/scales (Warrens/Tarns). Outputs: Leather → Cobbler/Weaver. Combo: + Painter dyes for camouflaged.
+    - **Station**: Tanning rack.
+    - **UI Buttons**:
+      | Button | Function |
+      |--------|----------|
+      | **Tan Hide** | Softens pelts. |
+      | **Cut Pattern** | Shapes (armor/pouch). |
+      | **Dye Leather** | Colors (camouflage +Stealth). |
+
+11. **Mason’s Tools** (Str; stoneworks)
+    - **Interactions**: Inputs: Stone/mortar (Caves/Pits). Outputs: Bricks → Carpenter frames. Combo: + Smith reinforcements for golems.
+    - **Station**: Stone yard.
+    - **UI Buttons**:
+      | Button | Function |
+      |--------|----------|
+      | **Quarry Block** | Breaks stone. |
+      | **Lay Mortar** | Builds walls. |
+      | **Carve Detail** | Adds runes (+durability). |
+
+12. **Painter’s Tools** (Dex; art)
+    - **Interactions**: Inputs: Pigments/clay (Pits/Meadows). Outputs: Designs → Calligrapher/Weaver. Combo: + Potter for murals on urns.
+    - **Station**: Easel studio.
+    - **UI Buttons**:
+      | Button | Function |
+      |--------|----------|
+      | **Mix Palette** | Blends colors. |
+      | **Apply Layer** | Builds canvas. |
+      | **Varnish** | Protects (+persuasion). |
+
+13. **Potter’s Tools** (Dex; ceramics)
+    - **Interactions**: Inputs: Clay/ash (Pits/Foothills). Outputs: Vessels → Alchemist storage. Combo: + Glassblower glazes.
+    - **Station**: Kiln/wheel.
+    - **UI Buttons**:
+      | Button | Function |
+      |--------|----------|
+      | **Throw Wheel** | Shapes pot. |
+      | **Glaze** | Adds finish. |
+      | **Fire Kiln** | Bakes (risk shatter). |
+
+14. **Smith’s Tools** (Str; metalwork)
+    - **Interactions**: Inputs: Ores/coal (Caves/Foothills). Outputs: Blades/armor → Jeweler hilts. Combo: + Tinker mechanisms.
+    - **Station**: Forge.
+    - **UI Buttons**:
+      | Button | Function |
+      |--------|----------|
+      | **Hammer Strike** | Shapes metal. |
+      | **Quench** | Tempers (+durability). |
+      | **Sharpen** | Edges weapons. |
+
+15. **Tinker’s Tools** (Int; gadgets)
+    - **Interactions**: Inputs: Scraps/relics (Tarns/Caves). Outputs: Traps → Smith weapons. Combo: + Carpenter for clockworks.
+    - **Station**: Gadget workshop.
+    - **UI Buttons**:
+      | Button | Function |
+      |--------|----------|
+      | **Assemble Gear** | Builds mechanisms. |
+      | **Wire Circuit** | Adds triggers. |
+      | **Calibrate** | Tests function. |
+
+16. **Weaver’s Tools** (Dex; cloth)
+    - **Interactions**: Inputs: Fibers/silk (Weald). Outputs: Fabric → Painter dyes/Cobbler linings. Combo: + Leatherworker for reinforced.
+    - **Station**: Loom tent.
+    - **UI Buttons**:
+      | Button | Function |
+      |--------|----------|
+      | **Spin Thread** | Preps fibers. |
+      | **Loom Weave** | Patterns cloth. |
+      | **Hem Edge** | Finishes (+wear). |
+
+17. **Woodcarver’s Tools** (Dex; carvings)
+    - **Interactions**: Inputs: Wood/heartwood (Thickets). Outputs: Handles → Smith tools. Combo: + Painter details.
+    - **Station**: Carving bench.
+    - **UI Buttons**:
+      | Button | Function |
+      |--------|----------|
+      | **Rough Carve** | Shapes blank. |
+      | **Detail Knife** | Adds finesse. |
+      | **Oil Finish** | Protects wood. |
+
+18. **Herbalism Kit** (Wis; herbs)
+    - **Interactions**: Inputs: Plants/mushrooms (Meadows/Warrens). Outputs: Extracts → Alchemist/Poisoner. Combo: + Cook for poultices.
+    - **Station**: Greenhouse.
+    - **UI Buttons**:
+      | Button | Function |
+      |--------|----------|
+      | **Identify Plant** | Scans herb (Nature check). |
+      | **Dry Bundle** | Preserves. |
+      | **Infuse Oil** | Bases salves. |
+
+19. **Poisoner’s Kit** (Int; toxins)
+    - **Interactions**: Inputs: Mushrooms/venoms (Warrens/Weald). Outputs: Poisons → Weapons (Smith). Combo: + Alchemist for delivery.
+    - **Station**: Hidden lab.
+    - **UI Buttons**:
+      | Button | Function |
+      |--------|----------|
+      | **Distill Venom** | Concentrates. |
+      | **Coat Tip** | Applies to ammo. |
+      | **Neutralize** | Makes antidote. |
+
+This system creates a **web of progression**: Farm solo → Craft basics → Combo for epics → Sell/equip. In UI, **combo button** links stations (e.g., "Feed to Smith"). DB auto-logs cross-prof (e.g., tag `combo_prof_id`). Perfect for sandbox play!

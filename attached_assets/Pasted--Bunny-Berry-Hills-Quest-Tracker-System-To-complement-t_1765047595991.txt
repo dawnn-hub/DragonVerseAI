@@ -1,0 +1,94 @@
+### Bunny Berry Hills Quest Tracker System
+
+To complement the massive, dynamic Bunny Berry Hills farming zone, I've designed a **comprehensive, modular Quest Tracker system** tailored for D&D 5e. This player- and DM-facing toolkit tracks exploration, material gathering, quests, vendor interactions, and random events. It's replayable, ties directly into the random generation mechanics (e.g., material nodes, hourly refreshes, daily events), and scales for long-term campaigns.
+
+The system uses **four printable sheets** (copy-paste these tables into Google Docs/Sheets, Word, or print as PDFs). Players get a simplified version; DM keeps the full with secrets (e.g., true node counts). Update after each session or long rest. For digital play, import into **Google Sheets** with formulas (e.g., `=SUM(B2:B10)` for totals) or use Foundry VTT modules like "5e Resource Trackers."
+
+**Pro Tips**:
+- **Handout Flavor**: Give players a "Berry Compass" (a magical berry-stained map from the camp) that reveals discovered hexes and quests.
+- **Automation**: In Google Sheets, link material totals to quest progress (e.g., auto-complete "Gather 20 Iron Ore" when stock ≥20).
+- **Progression Rewards**: Completing region milestones (e.g., 50% hexes explored) boosts spawn rates (+1d4 nodes/day) or unlocks Grink perks (e.g., 10% better rates).
+- **Session Flow**: Start with Event Roll → Exploration → Harvest → Quests → Grink → Craft/Trade.
+
+#### Sheet 1: Exploration & Region Tracker
+Track hex visits (10x10 grid = 100 total hexes; ~12-13 per region). Mark visited hexes; note key discoveries. Use for random gen: Rolled nodes only appear in visited hexes. Print a blank 10x10 hex grid (inspired by free Hexcrawl Sheets).
+
+| Region | Hexes Total | Visited (Mark ✓) | Nodes Discovered | Blights/Incidents | Milestone Progress | Notes (Bosses, Caches) |
+|--------|-------------|------------------|------------------|-------------------|--------------------|------------------------|
+| Berry Meadows | 13 | □□□□□□□□□□□□ | ____ / 1d4+ per day | ____ | 0/7 (50%) | |
+| Bunny Warrens | 12 | □□□□□□□□□□□ | ____ | ____ | 0/6 | |
+| Timber Thickets | 13 | □□□□□□□□□□□□ | ____ | ____ | 0/7 | |
+| Crystal Caves | 12 | □□□□□□□□□□□ | ____ | ____ | 0/6 | |
+| Pottery Pits | 12 | □□□□□□□□□□□ | ____ | ____ | 0/6 | |
+| Forge Foothills | 13 | □□□□□□□□□□□□ | ____ | ____ | 0/7 | |
+| Weaver's Weald | 13 | □□□□□□□□□□□□ | ____ | ____ | 0/7 | |
+| Tinker's Tarns | 12 | □□□□□□□□□□□ | ____ | ____ | 0/6 | |
+| **Totals** | **100** | **____ /100** | **____** | **____** | **Unlocks: _____** | Central Camp: Always safe |
+
+**Usage**: After exploring a hex, roll for nodes (as per gen rules). Milestone at 50%: +10% rare spawns; 100%: Epic boss spawn.
+
+#### Sheet 2: Material Inventory Ledger
+Track stocks by region (ties to professions). Columns for rarity; total for crafting. Deplete on use; Grink buys at 50%. Formulas: Auto-sum yields from checks.
+
+| Material Type (Region/Profession) | Common (DC10) | Uncommon (DC12-15) | Rare (DC15-18) | Epic (DC20+) | Total Stock | Used/Traded |
+|-----------------------------------|---------------|---------------------|----------------|--------------|-------------|-------------|
+| **Berry Meadows** (Herbalism/Alchemy/Brewing/Cooking/Painting) | Berries/Herbs: ____ | Dyes/Honey: ____ | Fey Berries: ____ | Glow Berries: ____ | ____ | ____ |
+| **Bunny Warrens** (Leather/Cobbler/Poisoner/Cook) | Pelts/Bones: ____ | Mushrooms: ____ | Horns: ____ | King Pelt: ____ | ____ | ____ |
+| **Timber Thickets** (Carpenter/Woodcarver/Weaver/Cartographer) | Logs/Bark: ____ | Resins/Vines: ____ | Heartwood: ____ | Ancient Wood: ____ | ____ | ____ |
+| **Crystal Caves** (Jeweler/Smith/Mason/Glassblower/Tinker) | Ore/Gems/Stone: ____ | Crystals/Sand: ____ | Prisms: ____ | Adamantine: ____ | ____ | ____ |
+| **Pottery Pits** (Potter/Painter/Calligrapher) | Clay/Pigments: ____ | Reeds/Fossils: ____ | Volcanic Ash: ____ | Magic Clay: ____ | ____ | ____ |
+| **Forge Foothills** (Smith/Tinker/Alchemist) | Metals/Coal: ____ | Sulfur/Vents: ____ | Mithral: ____ | Dragon Ore: ____ | ____ | ____ |
+| **Weaver's Weald** (Weaver/Painter/Cobbler) | Fibers/Silk: ____ | Dyes: ____ | Ench. Vines: ____ | Fate Thread: ____ | ____ | ____ |
+| **Tinker's Tarns** (Tinker/Glassblower/Cook/Herbalism) | Scraps/Scales: ____ | Herbs: ____ | Relics: ____ | Gadget Core: ____ | ____ | ____ |
+| **Grand Total** | | | | | **____** | **____** |
+
+**Usage**: After harvest, add 1d6+PB to column. Craft at camp deducts here. Thresholds trigger quests (e.g., 50 ore = Smith upgrade).
+
+#### Sheet 3: Quest Log
+Dynamic quests from bulletin board, Grink, events, or regions. 10 slots; add as needed. Progress auto-updates from inventory/exploration.
+
+| Quest # | Name | Giver | Objective | Progress | Reward | Status (Active/Complete/Failed) | Notes |
+|---------|------|-------|-----------|----------|--------|---------------------------------|-------|
+| 1 | Berry Stew Boost | Camp Cook | Gather 20 Berries (Meadows) | ____/20 | +1 Cooking checks 1 week | | |
+| 2 | Pelt Haul | Grink | Sell 10 Bunny Pelts | ____/10 | 20% discount next hour | | |
+| 3 | Blight Buster | Event Roll | Clear blight in 1 region (Survival DC15) | Region: ____ | +1d6 nodes/day | | |
+| 4 | Crystal Heist | Caves Kobold | Mine 15 Gems (guarded) | ____/15 | Rare Jeweler tool | | |
+| 5 | Bunny King Hunt | Warrens Elder | Defeat CR3 Bunny Lord (Hex __) | ____ HP | Epic Pelt + 100gp | | |
+| 6 | Forge Fury | Foothills Vent | Harvest during eruption (Dex DC13) | ____/10 Sulfur | Fire-Resist Potion x3 | | |
+| 7 | Silk Sabotage | Weald Spiders | Clear web trap (1 hex) | Traps Cleared: ____ | 5 Ench. Threads | | |
+| 8 | Tarn Dive | Tarns Fisher | Fish rare scales (Athletics DC14) | ____/8 | Water Breathing (1hr) | | |
+| 9 | Grink's Horn | Epic Arc | Retrieve lost Haggling Horn | Steps: ____/5 | Legendary Item | Secret |
+| 10 | Full Harvest | Camp Milestone | 500 Total Materials | ____/500 | Unlock Zone Boss | | |
+
+**Sample Quest Gen Table** (Roll 1d10 for new; tie to events):
+1-2: Gather X commons (X=10+1d10). 3-4: Clear incident. 5-6: Hunt mini-boss. 7-8: Trade w/ Grink. 9: Region milestone. 10: Epic (e.g., Fey Bargain).
+
+**Usage**: Roll/assign 1-2 new quests per session. Rewards scale (low: gp/tools; high: magic items).
+
+#### Sheet 4: Grink's Bazaar & Event Tracker
+Hourly refreshes: Note items; track time. DM rolls secretly from epic table.
+
+| Slot | Item Name | Price (gp) | Bought? (Qty) | Sold To Grink | Notes (Haggle?) |
+|------|-----------|------------|---------------|---------------|-----------------|
+| 1 | | | | | |
+| 2 | | | | | |
+| 3 | | | | | |
+| 4 | | | | | |
+| 5 | | | | | |
+| 6 | | | | | |
+| 7 | | | | | |
+| 8 | | | | | |
+
+| Last Refresh | In-Game Time | Trades Today | Loyalty (5+ = Freebie) |
+|--------------|--------------|--------------|------------------------|
+| Session __: ____ | Hour: ____ | ____ | ____/5 |
+
+**Daily Event Log**:
+| Date/Session | Event Roll (1d20) | Effect | Quest Triggered? |
+|--------------|-------------------|--------|------------------|
+| 1 | | | |
+| 2 | | | |
+
+**Usage**: Refresh on visit/hour. Loyalty: After 5 trades, roll free uncommon item.
+
+This tracker makes Bunny Berry Hills feel alive—players farm strategically for quests, Grink becomes a hub, and randomness drives replayability. For printables, adapt the 2024 DMG Tracking Sheets or Quest Tracker PDF. Export to Google Sheets for auto-calcs (search "D&D 5e Campaign Tracker Sheets"). If you need a custom Google Sheet link, HTML version, or more quests, let me know!
