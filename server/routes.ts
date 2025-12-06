@@ -2216,7 +2216,9 @@ function executeNPCDecision(
   playerPosition?: { q: number; r: number },
   playerHp?: number,
   playerMaxHp?: number,
-  npcPartyMembers?: any[]
+  npcPartyMembers?: any[],
+  mapWidth: number = 20,
+  mapHeight: number = 16
 ): { message: string; damage?: number; hit?: boolean; targetId?: string; newPosition?: { q: number; r: number }; healingDone?: number; healingTarget?: string } {
   const npcName = npcData.name;
   const { actionType, targetId, spellName, moveToPosition, reasoning } = decision;
@@ -2367,18 +2369,28 @@ function executeNPCDecision(
     
     case 'move': {
       if (moveToPosition) {
-        const targetKey = `${moveToPosition.q},${moveToPosition.r}`;
+        // Helper to check if position is within map bounds
+        const isInBounds = (pos: { q: number; r: number }) => 
+          pos.q >= 1 && pos.q < mapWidth - 1 && pos.r >= 1 && pos.r < mapHeight - 1;
         
-        // Check if target hex is occupied
-        if (occupiedHexes[targetKey]) {
-          // Target is occupied - find a valid adjacent hex using shared hex neighbor logic
-          const neighbors = getHexNeighbors(moveToPosition);
+        // Clamp target position to map bounds first
+        const clampedTarget = {
+          q: Math.max(1, Math.min(mapWidth - 2, moveToPosition.q)),
+          r: Math.max(1, Math.min(mapHeight - 2, moveToPosition.r))
+        };
+        
+        const targetKey = `${clampedTarget.q},${clampedTarget.r}`;
+        
+        // Check if target hex is occupied or out of bounds
+        if (occupiedHexes[targetKey] || !isInBounds(clampedTarget)) {
+          // Target is occupied or invalid - find a valid adjacent hex using shared hex neighbor logic
+          const neighbors = getHexNeighbors(clampedTarget);
           
-          // Find a valid adjacent hex that isn't occupied and isn't our current position
+          // Find a valid adjacent hex that isn't occupied, is in bounds, and isn't our current position
           for (const adjPos of neighbors) {
             const adjKey = `${adjPos.q},${adjPos.r}`;
-            // Check bounds (valid map coordinates)
-            if (adjPos.q < 0 || adjPos.r < 0) continue;
+            // Check bounds (valid map coordinates - stay inside the walls)
+            if (!isInBounds(adjPos)) continue;
             if (!occupiedHexes[adjKey] && (adjPos.q !== npcPosition.q || adjPos.r !== npcPosition.r)) {
               return {
                 message: `${npcName} moves adjacent to ${targetMonster?.name || 'the target'}.`,
@@ -2392,7 +2404,7 @@ function executeNPCDecision(
         
         return {
           message: `${npcName} moves to a better position.`,
-          newPosition: moveToPosition
+          newPosition: clampedTarget
         };
       }
       return { message: `${npcName} repositions.` };
@@ -7375,7 +7387,9 @@ Keep responses concise but immersive. Stay in character as the DM.`;
                 playerPosition,
                 session.currentHp || 0,
                 session.maxHp || 1,
-                npcPartyList
+                npcPartyList,
+                combatMapWidth,
+                combatMapHeight
               );
               
               npcActionsInitial.push({
@@ -8909,6 +8923,11 @@ Keep responses concise but immersive. Stay in character as the DM.`;
       // Get NPC party member data from combat state
       const npcPartyMembers = (combatState as any).npcPartyMembers || [];
       const npcPositions = (combatState as any).npcPositions || {};
+      
+      // Calculate combat map dimensions from layout
+      const mapLayout = combatMap.layout as HexCell[];
+      const combatMapWidth = Math.max(...mapLayout.map(c => c.q)) + 1;
+      const combatMapHeight = Math.max(...mapLayout.map(c => c.r)) + 1;
 
       // Move to next combatant
       currentIndex = (currentIndex + 1) % initiativeOrder.length;
@@ -8987,7 +9006,9 @@ Keep responses concise but immersive. Stay in character as the DM.`;
                 playerPosition,
                 session.currentHp || 0,
                 session.maxHp || 1,
-                npcPartyMembers
+                npcPartyMembers,
+                combatMapWidth,
+                combatMapHeight
               );
               
               npcActions.push({
