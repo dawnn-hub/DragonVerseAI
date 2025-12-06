@@ -528,6 +528,15 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
       
       await storage.updateCharacter(characterId, userId!, { coins: newCoins, inventory: currentInventory });
       
+      // Mark item as sold in vendor inventory
+      const updatedInventory = [...inventory] as any[];
+      updatedInventory[itemIndex] = { ...updatedInventory[itemIndex], sold: true };
+      await sql`
+        UPDATE vendor_inventory_snapshots 
+        SET items = ${JSON.stringify(updatedInventory)}::jsonb
+        WHERE vendor_id = ${vendor.id} AND expires_at > NOW()
+      `;
+      
       await sql`
         INSERT INTO vendor_transactions (vendor_id, character_id, transaction_type, items, base_price, final_price, haggle_roll, haggle_success)
         VALUES (
@@ -545,7 +554,9 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
       res.json({
         success: true,
         item,
+        itemName: item.name,
         basePrice,
+        price: haggleResult.finalPrice,
         finalPrice: haggleResult.finalPrice,
         haggleSuccess: haggleResult.success,
         priceAdjustment: haggleResult.priceAdjustment,
