@@ -7714,6 +7714,8 @@ export default function SoloPlay() {
             description: "Hostile creatures attack while you were resting!",
             variant: "destructive",
           });
+          // Automatically start combat for the rest encounter
+          startCombatMutation.mutate({ encounterId });
         }}
       />
 

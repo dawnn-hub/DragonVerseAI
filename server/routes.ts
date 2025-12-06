@@ -5488,6 +5488,27 @@ Make it appropriate for the character's level and class. Be creative and atmosph
       // Normalize ability ID to lowercase and handle spaces/hyphens
       const normalizedAbilityId = abilityId.toLowerCase().replace(/\s+/g, '-');
 
+      // List of abilities that require active combat (make attack rolls or target enemies)
+      // Excludes movement/utility abilities that work outside combat
+      const combatOnlyAbilities = [
+        // Attack-based abilities
+        'flurry-of-blows', 'stunning-strike', 'sneak-attack', 'divine-smite',
+        'retaliation', 'breath-weapon',
+        // Abilities that only affect enemies
+        'intimidating-presence', 'turn-the-unholy', 'turn-undead',
+        // Reaction abilities (need an attack to react to)
+        'deflect-missiles', 'uncanny-dodge', 'slow-fall'
+      ];
+      
+      // Block combat-only abilities when not in combat
+      if (!activeEncounter && combatOnlyAbilities.includes(normalizedAbilityId)) {
+        res.status(400).json({ 
+          error: "This ability can only be used in combat",
+          combatRequired: true 
+        });
+        return;
+      }
+
       // Handle ability based on its type/category
       switch (normalizedAbilityId) {
         // ========== FIGHTER ABILITIES ==========
@@ -8401,6 +8422,17 @@ Keep responses concise but immersive. Stay in character as the DM.`;
       const combatState = initializeCombatState('player', playerSpeed, monsters, npcPartyData);
       combatState.currentTurnId = initiativeOrder[0].id;
       
+      // Transfer any persistent conditions from session to combat
+      const sessionConditions = (session.conditions as string[]) || [];
+      if (sessionConditions.length > 0) {
+        combatState.playerConditions = sessionConditions.map(condId => ({
+          id: condId as ConditionId,
+          name: condId.charAt(0).toUpperCase() + condId.slice(1).replace(/_/g, ' '),
+          source: 'Persistent Effect',
+          duration: -1 // Conditions from exploration persist until removed
+        }));
+      }
+      
       // Store NPC positions in combat state
       (combatState as any).npcPositions = npcPositions;
       (combatState as any).npcPartyMembers = activePartyMembers.map(npc => ({
@@ -10688,6 +10720,21 @@ Keep responses concise but immersive. Stay in character as the DM.`;
         return;
       }
 
+      // Transfer persistent conditions from combat to session
+      // Only conditions with duration > 0 or duration = -1 (permanent) persist
+      const combatState = (encounter.combatState as CombatState) || {};
+      const playerConditions = combatState.playerConditions || [];
+      
+      // Filter conditions that should persist to exploration
+      // Conditions with duration -1 are permanent, others with duration > 1 persist
+      const persistentConditions = playerConditions
+        .filter(c => c.duration === -1 || c.duration > 1) // duration > 1 means they'll last beyond this turn
+        .map(c => c.id as string);
+      
+      // Update session with persistent conditions (or clear if none remain)
+      // Always update to ensure stale conditions are cleared
+      await storage.updateSoloSession(sessionId, userId, { conditions: persistentConditions });
+
       // Now finalize the combat - set status to completed
       await storage.updateSoloEncounter(encounter.id, { status: 'completed' });
 
@@ -10695,13 +10742,14 @@ Keep responses concise but immersive. Stay in character as the DM.`;
         sessionId,
         type: 'system',
         actor: 'system',
-        payload: { message: 'Victory acknowledged. Combat ended.' },
+        payload: { message: 'Victory acknowledged. Combat ended.', conditionsTransferred: persistentConditions },
         result: 'completed'
       });
 
       res.json({
         success: true,
-        message: 'Victory acknowledged! Returning to exploration.'
+        message: 'Victory acknowledged! Returning to exploration.',
+        persistentConditions
       });
     } catch (error) {
       console.error("Acknowledge victory error:", error);
@@ -10923,11 +10971,37 @@ Keep responses concise but immersive. Stay in character as the DM.`;
 
       if (randomEncounter) {
         // Trigger random encounter - rest is interrupted
+        // Create an actual encounter so combat can start
+        const maps = await storage.getSoloMapsBySessionId(sessionId);
+        const currentMap = maps.find(m => m.id === session.currentMapId) || maps[0];
+        
+        let encounterId: string | undefined;
+        if (currentMap) {
+          // Create a pending encounter for the ambush
+          const encounter = await storage.createSoloEncounter({
+            sessionId,
+            mapId: currentMap.id,
+            status: 'pending',
+            name: restType === 'long' ? 'Night Ambush' : 'Sudden Attack',
+            description: restType === 'long' 
+              ? 'Hostile creatures attack while you slept!' 
+              : 'Enemies interrupt your rest!',
+            monsters: [],
+            initiativeOrder: [],
+            currentTurnIndex: 0,
+            round: 1,
+            loot: [],
+            experienceReward: restType === 'long' ? 75 : 50,
+            spawnPosition: currentMap.playerPosition as { q: number; r: number } || { q: 0, r: 0 }
+          });
+          encounterId = encounter.id;
+        }
+        
         await storage.createSoloLog({
           sessionId,
           type: 'rest_interrupted',
           actor: 'system',
-          payload: { restType },
+          payload: { restType, encounterId },
           result: 'encounter'
         });
 
@@ -10935,6 +11009,7 @@ Keep responses concise but immersive. Stay in character as the DM.`;
           success: false,
           interrupted: true,
           restType,
+          encounterId,
           message: `Your ${restType} rest is interrupted by approaching danger! Prepare for combat!`
         });
         return;
