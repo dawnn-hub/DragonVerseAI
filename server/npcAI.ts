@@ -124,6 +124,20 @@ export function makeHealerDecision(context: CombatContext): NPCDecision {
   const { npc, playerHp, playerMaxHp, enemies } = context;
   const lowestAlly = getLowestHpAlly(context);
   
+  // UNCONSCIOUS PLAYER (0 HP) - ABSOLUTE TOP PRIORITY - Must heal immediately!
+  if (playerHp <= 0 && canCastHealingSpell(npc)) {
+    const healingSpell = npc.preparedSpells.find(s => 
+      ['Healing Word', 'Cure Wounds'].includes(s)
+    ) || 'Healing Word';
+    
+    return {
+      actionType: 'heal',
+      spellName: healingSpell,
+      targetId: 'player',
+      reasoning: `${npc.name} rushes to cast ${healingSpell} on the unconscious player to revive them!`
+    };
+  }
+  
   // CRITICAL HEALING: Anyone below 35% HP takes absolute priority
   if (lowestAlly && lowestAlly.hpPercent < 0.35 && canCastHealingSpell(npc)) {
     const healingSpell = npc.preparedSpells.find(s => 

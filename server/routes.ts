@@ -2125,8 +2125,11 @@ function executeNPCDecision(
   monsters: MonsterInstance[],
   npcPositions: Record<string, { q: number; r: number }>,
   combatState: CombatState,
-  playerPosition?: { q: number; r: number }
-): { message: string; damage?: number; hit?: boolean; targetId?: string; newPosition?: { q: number; r: number } } {
+  playerPosition?: { q: number; r: number },
+  playerHp?: number,
+  playerMaxHp?: number,
+  npcPartyMembers?: any[]
+): { message: string; damage?: number; hit?: boolean; targetId?: string; newPosition?: { q: number; r: number }; healingDone?: number; healingTarget?: string } {
   const npcName = npcData.name;
   const { actionType, targetId, spellName, moveToPosition, reasoning } = decision;
   
@@ -2224,7 +2227,54 @@ function executeNPCDecision(
     }
     
     case 'heal': {
-      return { message: `${npcName} provides healing support to the party!` };
+      const spell = spellName || 'Cure Wounds';
+      const getAbilMod = (score: number) => Math.floor((score - 10) / 2);
+      const wisMod = getAbilMod(npcData.wis || 14);
+      const npcLevel = npcData.level || 1;
+      
+      // Calculate healing based on spell
+      let healingDone = 0;
+      if (spell === 'Healing Word') {
+        healingDone = Math.floor(Math.random() * 4) + 1 + wisMod;
+      } else if (spell === 'Cure Wounds') {
+        healingDone = Math.floor(Math.random() * 8) + 1 + wisMod;
+      } else if (spell === 'Mass Healing Word') {
+        healingDone = Math.floor(Math.random() * 4) + 1 + wisMod;
+      } else {
+        healingDone = Math.floor(Math.random() * 8) + 1 + wisMod;
+      }
+      
+      // Determine who to heal - prioritize player at 0 HP, then lowest HP ally
+      let healTarget = 'player';
+      let healTargetName = 'the player';
+      
+      if (targetId === 'player' || (playerHp !== undefined && playerHp <= 0)) {
+        healTarget = 'player';
+        healTargetName = 'the player';
+      } else if (targetId && targetId !== 'player' && npcPartyMembers) {
+        const targetNpc = npcPartyMembers.find((n: any) => n.id === targetId);
+        if (targetNpc) {
+          healTarget = targetId;
+          healTargetName = targetNpc.name;
+        }
+      }
+      
+      // Use a spell slot if available
+      if (npcData.spellSlots) {
+        for (const [level, slots] of Object.entries(npcData.spellSlots)) {
+          const slotData = slots as { max: number; used: number };
+          if (slotData.max - slotData.used > 0) {
+            slotData.used++;
+            break;
+          }
+        }
+      }
+      
+      return { 
+        message: `${npcName} casts ${spell} on ${healTargetName}, healing for ${healingDone} HP!`,
+        healingDone,
+        healingTarget: healTarget
+      };
     }
     
     case 'move': {
@@ -7234,7 +7284,10 @@ Keep responses concise but immersive. Stay in character as the DM.`;
                 monsters,
                 npcPositions,
                 combatState,
-                playerPosition
+                playerPosition,
+                session.currentHp || 0,
+                session.maxHp || 1,
+                npcPartyList
               );
               
               npcActionsInitial.push({
@@ -7251,6 +7304,29 @@ Keep responses concise but immersive. Stay in character as the DM.`;
                 const targetMonster = monsters.find(m => m.id === actionResult.targetId);
                 if (targetMonster) {
                   targetMonster.currentHp = Math.max(0, targetMonster.currentHp - actionResult.damage);
+                }
+              }
+              
+              // Process healing from NPC
+              if (actionResult.healingDone && actionResult.healingTarget) {
+                if (actionResult.healingTarget === 'player') {
+                  const newHp = Math.min((session.maxHp || 1), (session.currentHp || 0) + actionResult.healingDone);
+                  await storage.updateSoloSession(sessionId, session.userId, { currentHp: newHp });
+                  session.currentHp = newHp;
+                  
+                  // Clear unconscious condition if healed from 0
+                  if (combatState.playerConditions) {
+                    combatState.playerConditions = combatState.playerConditions.filter((c: any) => c.id !== 'unconscious');
+                  }
+                  if (combatState.playerDeathSaves) {
+                    combatState.playerDeathSaves = undefined;
+                  }
+                } else {
+                  // Heal an NPC ally
+                  const targetNpc = npcPartyList.find((n: any) => n.id === actionResult.healingTarget);
+                  if (targetNpc) {
+                    targetNpc.currentHp = Math.min(targetNpc.maxHp, targetNpc.currentHp + actionResult.healingDone);
+                  }
                 }
               }
             } catch (err) {
@@ -8820,7 +8896,10 @@ Keep responses concise but immersive. Stay in character as the DM.`;
                 monsters,
                 npcPositions,
                 combatState,
-                playerPosition
+                playerPosition,
+                session.currentHp || 0,
+                session.maxHp || 1,
+                npcPartyMembers
               );
               
               npcActions.push({
@@ -8840,11 +8919,34 @@ Keep responses concise but immersive. Stay in character as the DM.`;
                 }
               }
               
+              // Process healing from NPC
+              if (actionResult.healingDone && actionResult.healingTarget) {
+                if (actionResult.healingTarget === 'player') {
+                  const newHp = Math.min((session.maxHp || 1), (session.currentHp || 0) + actionResult.healingDone);
+                  await storage.updateSoloSession(sessionId, session.userId, { currentHp: newHp });
+                  session.currentHp = newHp;
+                  
+                  // Clear unconscious condition if healed from 0
+                  if (combatState.playerConditions) {
+                    combatState.playerConditions = combatState.playerConditions.filter((c: any) => c.id !== 'unconscious');
+                  }
+                  if (combatState.playerDeathSaves) {
+                    combatState.playerDeathSaves = undefined;
+                  }
+                } else {
+                  // Heal an NPC ally
+                  const targetNpc = npcPartyMembers.find((n: any) => n.id === actionResult.healingTarget);
+                  if (targetNpc) {
+                    targetNpc.currentHp = Math.min(targetNpc.maxHp, targetNpc.currentHp + actionResult.healingDone);
+                  }
+                }
+              }
+              
               await storage.createSoloLog({
                 sessionId,
                 type: 'combat',
                 actor: npcData.name,
-                payload: { action: decision.actionType, target: decision.targetId, damage: actionResult.damage },
+                payload: { action: decision.actionType, target: decision.targetId, damage: actionResult.damage, healingDone: actionResult.healingDone },
                 result: actionResult.message
               });
             } catch (err) {

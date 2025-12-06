@@ -9,7 +9,6 @@ packages = ["jq"]
 [deployment]
 deploymentTarget = "autoscale"
 build = ["npm", "run", "build"]
-publicDir = "dist/public"
 run = ["npm", "run", "start"]
 
 [[ports]]
@@ -25,7 +24,7 @@ localPort = 40547
 externalPort = 3003
 
 [[ports]]
-localPort = 44025
+localPort = 44353
 externalPort = 4200
 
 [[ports]]
