@@ -290,9 +290,9 @@ export default function TradeSkills() {
   const [activeHaggleSession, setActiveHaggleSession] = useState<HaggleSession | null>(null);
   const [haggleItemForSale, setHaggleItemForSale] = useState<any>(null);
   const [professionActions, setProfessionActions] = useState<ProfessionAction[]>([]);
-  const [selectedBuyItem, setSelectedBuyItem] = useState<{ index: number; item: any } | null>(null);
-  const [selectedSellItem, setSelectedSellItem] = useState<{ index: number; item: any; type: 'inventory' | 'material' } | null>(null);
-  const [lastTransactionResult, setLastTransactionResult] = useState<{ success: boolean; message: string; goldChange?: number } | null>(null);
+  const [selectedBuyItem, setSelectedBuyItem] = useState<{ index: number; item: any; haggled?: boolean; hagglePrice?: number } | null>(null);
+  const [selectedSellItem, setSelectedSellItem] = useState<{ index: number; item: any; type: 'inventory' | 'material'; haggled?: boolean; hagglePrice?: number } | null>(null);
+  const [lastTransactionResult, setLastTransactionResult] = useState<{ success: boolean; message: string; goldChange?: number; rollDetails?: string } | null>(null);
   const [currentESTTime, setCurrentESTTime] = useState<Date>(new Date());
 
   useEffect(() => {
@@ -584,6 +584,63 @@ export default function TradeSkills() {
     if (hasPersuasion) bonus += proficiencyBonus;
     if (hasExpertise) bonus += proficiencyBonus;
     return bonus;
+  };
+
+  const performHaggle = (basePrice: number, isBuying: boolean) => {
+    const playerRoll = Math.floor(Math.random() * 20) + 1;
+    const haggleBonus = getHaggleBonus();
+    const playerTotal = playerRoll + haggleBonus;
+    
+    const grinkRoll1 = Math.floor(Math.random() * 20) + 1;
+    const grinkRoll2 = Math.floor(Math.random() * 20) + 1;
+    const grinkRoll = Math.max(grinkRoll1, grinkRoll2);
+    const grinkMod = 6;
+    const grinkTotal = grinkRoll + grinkMod;
+    
+    const margin = playerTotal - grinkTotal;
+    
+    let priceAdjustment = 0;
+    let success = false;
+    let resultMessage = '';
+    
+    if (margin >= 10) {
+      priceAdjustment = isBuying ? -25 : 25;
+      success = true;
+      resultMessage = "Critical Success! Grink is impressed!";
+    } else if (margin >= 5) {
+      priceAdjustment = isBuying ? -15 : 15;
+      success = true;
+      resultMessage = "Success! You drive a hard bargain!";
+    } else if (margin >= 1) {
+      priceAdjustment = isBuying ? -10 : 10;
+      success = true;
+      resultMessage = "Success! A fair deal for both.";
+    } else if (margin >= -4) {
+      priceAdjustment = 0;
+      resultMessage = "Stalemate. No change in price.";
+    } else if (margin >= -9) {
+      priceAdjustment = isBuying ? 10 : -10;
+      resultMessage = "Failure! Grink drives UP the price!";
+    } else {
+      priceAdjustment = isBuying ? 15 : -15;
+      resultMessage = "Critical Failure! You insulted Grink!";
+    }
+    
+    const adjustedPrice = Math.max(1, Math.round(basePrice * (100 + priceAdjustment) / 100));
+    
+    return {
+      playerRoll,
+      haggleBonus,
+      playerTotal,
+      grinkRoll,
+      grinkTotal,
+      margin,
+      priceAdjustment,
+      adjustedPrice,
+      success,
+      resultMessage,
+      rollDetails: `You rolled ${playerRoll} + ${haggleBonus} = ${playerTotal} vs Grink's ${grinkRoll} + ${grinkMod} = ${grinkTotal}`
+    };
   };
 
   const learnProfessionMutation = useMutation({
@@ -1494,32 +1551,47 @@ export default function TradeSkills() {
                             <div className="flex gap-2">
                               <Button
                                 className="flex-1 bg-green-600 hover:bg-green-700"
-                                onClick={() => buyMutation.mutate({ itemIndex: selectedBuyItem.index })}
-                                disabled={buyMutation.isPending || coins.gp < selectedBuyItem.item.basePrice}
+                                onClick={() => {
+                                  const finalPrice = selectedBuyItem.haggled ? selectedBuyItem.hagglePrice! : selectedBuyItem.item.basePrice;
+                                  buyMutation.mutate({ itemIndex: selectedBuyItem.index });
+                                }}
+                                disabled={buyMutation.isPending || coins.gp < (selectedBuyItem.haggled ? selectedBuyItem.hagglePrice! : selectedBuyItem.item.basePrice)}
                                 data-testid="button-confirm-buy"
                               >
                                 <Check className="w-4 h-4 mr-2" />
-                                Buy ({selectedBuyItem.item.basePrice} gp)
+                                Buy ({selectedBuyItem.haggled ? selectedBuyItem.hagglePrice : selectedBuyItem.item.basePrice} gp)
                               </Button>
                               <Button
                                 className="flex-1 bg-purple-600 hover:bg-purple-700"
                                 onClick={() => {
-                                  setHaggleItemForSale({ ...selectedBuyItem.item, index: selectedBuyItem.index });
-                                  startHaggleMutation.mutate({
-                                    itemName: selectedBuyItem.item.name,
-                                    basePrice: selectedBuyItem.item.basePrice,
-                                    isBuying: true
+                                  const result = performHaggle(selectedBuyItem.item.basePrice, true);
+                                  setSelectedBuyItem({
+                                    ...selectedBuyItem,
+                                    haggled: true,
+                                    hagglePrice: result.adjustedPrice
+                                  });
+                                  setLastTransactionResult({
+                                    success: result.success,
+                                    message: result.resultMessage,
+                                    rollDetails: result.rollDetails,
+                                    goldChange: result.success ? (selectedBuyItem.item.basePrice - result.adjustedPrice) : undefined
+                                  });
+                                  toast({
+                                    title: result.success ? "Haggle Success!" : "Haggle Failed!",
+                                    description: result.rollDetails
                                   });
                                 }}
-                                disabled={startHaggleMutation.isPending}
+                                disabled={selectedBuyItem.haggled}
                                 data-testid="button-haggle-buy"
                               >
                                 <Zap className="w-4 h-4 mr-2" />
-                                Haggle (+{getHaggleBonus()})
+                                {selectedBuyItem.haggled ? 'Already Haggled' : `Haggle (+${getHaggleBonus()})`}
                               </Button>
                             </div>
                             <div className="text-xs text-amber-600 text-center">
-                              Haggle uses Persuasion (CHA +{getCharacterChaModifier()})
+                              {selectedBuyItem.haggled 
+                                ? `Haggled Price: ${selectedBuyItem.hagglePrice} gp` 
+                                : `Haggle uses Persuasion (CHA +${getCharacterChaModifier()})`}
                             </div>
                           </div>
                         )}
@@ -1615,27 +1687,39 @@ export default function TradeSkills() {
                                 data-testid="button-confirm-sell"
                               >
                                 <Check className="w-4 h-4 mr-2" />
-                                Sell (+{selectedSellItem.item.sellPrice} gp)
+                                Sell (+{selectedSellItem.haggled ? selectedSellItem.hagglePrice : selectedSellItem.item.sellPrice} gp)
                               </Button>
                               <Button
                                 className="flex-1 bg-purple-600 hover:bg-purple-700"
                                 onClick={() => {
-                                  setHaggleItemForSale({ ...selectedSellItem.item, index: selectedSellItem.index });
-                                  startHaggleMutation.mutate({
-                                    itemName: selectedSellItem.item.name,
-                                    basePrice: selectedSellItem.item.sellPrice,
-                                    isBuying: false
+                                  const result = performHaggle(selectedSellItem.item.sellPrice, false);
+                                  setSelectedSellItem({
+                                    ...selectedSellItem,
+                                    haggled: true,
+                                    hagglePrice: result.adjustedPrice
+                                  });
+                                  setLastTransactionResult({
+                                    success: result.success,
+                                    message: result.resultMessage,
+                                    rollDetails: result.rollDetails,
+                                    goldChange: result.success ? (result.adjustedPrice - selectedSellItem.item.sellPrice) : undefined
+                                  });
+                                  toast({
+                                    title: result.success ? "Haggle Success!" : "Haggle Failed!",
+                                    description: result.rollDetails
                                   });
                                 }}
-                                disabled={startHaggleMutation.isPending}
+                                disabled={selectedSellItem.haggled}
                                 data-testid="button-haggle-sell"
                               >
                                 <Zap className="w-4 h-4 mr-2" />
-                                Haggle (+{getHaggleBonus()})
+                                {selectedSellItem.haggled ? 'Already Haggled' : `Haggle (+${getHaggleBonus()})`}
                               </Button>
                             </div>
                             <div className="text-xs text-red-600 text-center">
-                              Haggling may get you a better price using Persuasion
+                              {selectedSellItem.haggled 
+                                ? `Haggled Price: ${selectedSellItem.hagglePrice} gp` 
+                                : 'Haggling may get you a better price using Persuasion'}
                             </div>
                           </div>
                         )}
@@ -1708,16 +1792,21 @@ export default function TradeSkills() {
                               {lastTransactionResult.success ? 'Success!' : 'Failed'}
                             </span>
                           </div>
-                          <p className={`text-sm ${
+                          <p className={`text-sm font-medium ${
                             lastTransactionResult.success ? 'text-green-700' : 'text-red-700'
                           }`}>
                             {lastTransactionResult.message}
                           </p>
-                          {lastTransactionResult.goldChange && (
+                          {lastTransactionResult.rollDetails && (
+                            <div className="mt-2 p-2 bg-white/50 rounded text-xs text-gray-700 font-mono">
+                              🎲 {lastTransactionResult.rollDetails}
+                            </div>
+                          )}
+                          {lastTransactionResult.goldChange !== undefined && lastTransactionResult.goldChange !== 0 && (
                             <div className="mt-2 flex items-center gap-1 font-bold">
                               <Coins className="w-4 h-4 text-yellow-600" />
                               <span className={lastTransactionResult.goldChange > 0 ? 'text-green-700' : 'text-red-700'}>
-                                {lastTransactionResult.goldChange > 0 ? '+' : ''}{lastTransactionResult.goldChange} gp
+                                {lastTransactionResult.goldChange > 0 ? 'Saved ' : 'Lost '}{Math.abs(lastTransactionResult.goldChange)} gp
                               </span>
                             </div>
                           )}
