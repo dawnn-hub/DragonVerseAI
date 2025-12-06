@@ -3039,7 +3039,7 @@ export async function registerRoutes(
     try {
       const userId = req.session.userId;
       const { id: characterId } = req.params;
-      const { asiChoices } = req.body;
+      const { asiChoices, subclassChoice } = req.body;
       
       const character = await storage.getCharacter(characterId);
       if (!character) {
@@ -3067,7 +3067,10 @@ export async function registerRoutes(
         getKiPoints,
         getLayOnHandsPool,
         getBardicInspirationDie,
-        getSorceryPoints
+        getSorceryPoints,
+        needsSubclassChoice,
+        getSubclassById,
+        getSubclassFeaturesAtLevel
       } = await import("@shared/leveling");
       
       const currentXP = character.experience || 0;
@@ -3098,8 +3101,39 @@ export async function registerRoutes(
       const newMaxHp = oldMaxHp + hpRoll.totalGain;
       
       const proficiencyBonus = getProficiencyBonus(newLevel);
-      const newFeatures = getNewFeaturesOnLevelUp(character.class, newLevel);
+      let newFeatures = getNewFeaturesOnLevelUp(character.class, newLevel);
       const hasASI = hasASIAtLevel(newLevel, character.class);
+      
+      const requiresSubclass = needsSubclassChoice(character.class, newLevel, character.subclass);
+      let selectedSubclassName: string | null = null;
+      let subclassToStore: string | null = character.subclass || null;
+      
+      if (requiresSubclass) {
+        if (!subclassChoice) {
+          res.status(400).json({ error: "You must choose a subclass at this level" });
+          return;
+        }
+        const subclassData = getSubclassById(character.class, subclassChoice);
+        if (!subclassData) {
+          res.status(400).json({ error: "Invalid subclass choice" });
+          return;
+        }
+        subclassToStore = subclassChoice;
+        selectedSubclassName = subclassData.name;
+        const subclassFeatures = getSubclassFeaturesAtLevel(character.class, subclassChoice, newLevel);
+        newFeatures = [
+          ...newFeatures.filter(f => !f.name.includes('Archetype') && !f.name.includes('Tradition') && !f.name.includes('Domain') && !f.name.includes('Origin') && !f.name.includes('Patron') && !f.name.includes('Path') && !f.name.includes('College') && !f.name.includes('Circle')),
+          ...subclassFeatures.map(f => ({ name: f.name, level: f.level, description: f.description }))
+        ];
+      } else if (character.subclass) {
+        const subclassFeatures = getSubclassFeaturesAtLevel(character.class, character.subclass, newLevel);
+        if (subclassFeatures.length > 0) {
+          newFeatures = [
+            ...newFeatures,
+            ...subclassFeatures.map(f => ({ name: f.name, level: f.level, description: f.description }))
+          ];
+        }
+      }
       
       let updatedStr = character.str;
       let updatedDex = character.dex;
@@ -3167,7 +3201,7 @@ export async function registerRoutes(
         spellSlots: newSpellSlots
       };
       
-      const updatedCharacter = await storage.updateCharacter(characterId, userId, {
+      const updateData: any = {
         level: newLevel,
         str: updatedStr,
         dex: updatedDex,
@@ -3176,7 +3210,13 @@ export async function registerRoutes(
         wis: updatedWis,
         cha: updatedCha,
         spells: updatedSpells
-      });
+      };
+      
+      if (subclassToStore && subclassToStore !== character.subclass) {
+        updateData.subclass = subclassToStore;
+      }
+      
+      const updatedCharacter = await storage.updateCharacter(characterId, userId, updateData);
       
       // Try to log level up, but don't fail if logging fails (e.g., no solo session exists)
       try {
@@ -3189,9 +3229,12 @@ export async function registerRoutes(
             newLevel,
             hpGain: hpRoll,
             newFeatures: newFeatures.map(f => f.name),
-            asiChoices: hasASI ? asiChoices : null
+            asiChoices: hasASI ? asiChoices : null,
+            subclassChosen: selectedSubclassName
           },
-          result: `Leveled up to ${newLevel}`
+          result: selectedSubclassName 
+            ? `Leveled up to ${newLevel} and chose ${selectedSubclassName}` 
+            : `Leveled up to ${newLevel}`
         });
       } catch (logError) {
         // Logging is optional - character leveled up successfully even if log fails
@@ -3216,6 +3259,7 @@ export async function registerRoutes(
           newFeatures,
           hasASI,
           asiApplied: hasASI ? asiChoices : null,
+          subclassChosen: selectedSubclassName,
           newSpellSlots: Object.keys(newSpellSlots).length > 0 ? newSpellSlots : null,
           classResourceUpdates: Object.keys(classResourceUpdates).length > 0 ? classResourceUpdates : null
         },

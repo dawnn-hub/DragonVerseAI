@@ -39,6 +39,13 @@ import {
   canLevelUp
 } from "@shared/progression";
 import {
+  getSubclassSelectionLevel,
+  getSubclassOptions,
+  needsSubclassChoice,
+  getSubclassFeaturesAtLevel,
+  type SubclassOption
+} from "@shared/leveling";
+import {
   ArrowLeft,
   Save,
   Shield,
@@ -489,6 +496,7 @@ export default function CharacterSheet() {
   const [isLeveling, setIsLeveling] = useState(false);
   const [levelUpResult, setLevelUpResult] = useState<any>(null);
   const [asiChoices, setAsiChoices] = useState<Record<string, number>>({});
+  const [selectedSubclass, setSelectedSubclass] = useState<string | null>(null);
   const [equipmentSearch, setEquipmentSearch] = useState("");
   const [equipmentRarity, setEquipmentRarity] = useState<string>("");
   const [equipmentCategory, setEquipmentCategory] = useState<string>("");
@@ -968,7 +976,7 @@ export default function CharacterSheet() {
               <h1 className="text-2xl font-display text-amber-900">{character.name}</h1>
               <div className="flex items-center gap-3 text-sm text-amber-700">
                 <Badge className={`bg-gradient-to-r ${classColor} text-white border-0`}>
-                  Level {character.level} {character.class}
+                  Level {character.level} {character.class}{character.subclass ? ` (${getSubclassOptions(character.class).find(s => s.id === character.subclass)?.name || character.subclass})` : ''}
                 </Badge>
                 <span>{character.subrace || character.race}</span>
                 {character.background && <span>• {character.background}</span>}
@@ -1312,7 +1320,7 @@ export default function CharacterSheet() {
                   {character.subclass && (
                     <div className="flex justify-between items-center py-2 border-b border-amber-100">
                       <span className="text-amber-600">Subclass</span>
-                      <span className="font-medium text-amber-900">{character.subclass}</span>
+                      <span className="font-medium text-purple-800">{getSubclassOptions(character.class).find(s => s.id === character.subclass)?.name || character.subclass}</span>
                     </div>
                   )}
                   <div className="flex justify-between items-center py-2 border-b border-amber-100">
@@ -2812,6 +2820,7 @@ export default function CharacterSheet() {
           setShowLevelUpModal(false);
           setLevelUpResult(null);
           setAsiChoices({});
+          setSelectedSubclass(null);
         }
       }}>
         <DialogContent className="max-w-lg parchment-light">
@@ -2850,6 +2859,17 @@ export default function CharacterSheet() {
                     Max HP: {levelUpResult.levelUp.oldMaxHp} → {levelUpResult.levelUp.newMaxHp}
                   </div>
                 </div>
+                
+                {levelUpResult.levelUp.subclassChosen && (
+                  <div className="bg-purple-100 rounded-lg p-4 text-center border-2 border-purple-300">
+                    <div className="text-purple-900 font-semibold flex items-center justify-center gap-2">
+                      <Star className="w-5 h-5 text-purple-600" /> Path Chosen
+                    </div>
+                    <div className="text-lg font-bold text-purple-800 mt-1">
+                      {levelUpResult.levelUp.subclassChosen}
+                    </div>
+                  </div>
+                )}
                 
                 {levelUpResult.levelUp.newFeatures && levelUpResult.levelUp.newFeatures.length > 0 && (
                   <div className="bg-amber-100 rounded-lg p-4 text-left space-y-2">
@@ -2902,6 +2922,7 @@ export default function CharacterSheet() {
                   setShowLevelUpModal(false);
                   setLevelUpResult(null);
                   setAsiChoices({});
+                  setSelectedSubclass(null);
                 }}
                 className="w-full bg-amber-600 hover:bg-amber-700"
                 data-testid="button-level-up-complete"
@@ -2946,11 +2967,24 @@ export default function CharacterSheet() {
                   }
                 };
                 
+                const requiresSubclass = character ? needsSubclassChoice(character.class, newLevel, character.subclass) : false;
+                const subclassOptions = character ? getSubclassOptions(character.class) : [];
+                const subclassSelectionLevel = character ? getSubclassSelectionLevel(character.class) : null;
+                
                 const handleLevelUp = async () => {
                   if (hasASI && totalASI !== 2) {
                     toast({
                       title: "Incomplete ASI",
                       description: "You must distribute all 2 ability score points.",
+                      variant: "destructive",
+                    });
+                    return;
+                  }
+                  
+                  if (requiresSubclass && !selectedSubclass) {
+                    toast({
+                      title: "Choose Your Path",
+                      description: "You must select a subclass to continue.",
                       variant: "destructive",
                     });
                     return;
@@ -2962,7 +2996,8 @@ export default function CharacterSheet() {
                       method: "POST",
                       headers: { "Content-Type": "application/json" },
                       body: JSON.stringify({ 
-                        asiChoices: hasASI ? { abilities: asiChoices } : undefined 
+                        asiChoices: hasASI ? { abilities: asiChoices } : undefined,
+                        subclassChoice: requiresSubclass ? selectedSubclass : undefined
                       }),
                     });
                     
@@ -3005,6 +3040,61 @@ export default function CharacterSheet() {
                         </span>
                       </div>
                     </div>
+                    
+                    {requiresSubclass && subclassOptions.length > 0 && (
+                      <div className="bg-purple-100 rounded-lg p-4 space-y-3 border-2 border-purple-300">
+                        <div className="flex items-center gap-2">
+                          <Star className="w-5 h-5 text-purple-600" />
+                          <div className="text-purple-900 font-semibold">Choose Your Path</div>
+                        </div>
+                        <p className="text-sm text-purple-700">
+                          At level {subclassSelectionLevel}, you must choose a specialization for your {character?.class}.
+                        </p>
+                        
+                        <div className="space-y-2">
+                          {subclassOptions.map((subclass) => {
+                            const isSelected = selectedSubclass === subclass.id;
+                            const subclassFeatures = subclass.features.filter(f => f.level === newLevel);
+                            
+                            return (
+                              <div 
+                                key={subclass.id}
+                                className={`p-3 rounded-lg border-2 cursor-pointer transition-all ${
+                                  isSelected 
+                                    ? 'border-purple-600 bg-purple-50 shadow-md' 
+                                    : 'border-purple-200 bg-white hover:border-purple-400'
+                                }`}
+                                onClick={() => setSelectedSubclass(subclass.id)}
+                                data-testid={`subclass-option-${subclass.id}`}
+                              >
+                                <div className="flex items-center gap-2">
+                                  <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center ${
+                                    isSelected ? 'border-purple-600 bg-purple-600' : 'border-purple-300'
+                                  }`}>
+                                    {isSelected && <Check className="w-3 h-3 text-white" />}
+                                  </div>
+                                  <span className={`font-semibold ${isSelected ? 'text-purple-900' : 'text-purple-800'}`}>
+                                    {subclass.name}
+                                  </span>
+                                </div>
+                                <p className="text-sm text-purple-700 mt-1 ml-6">{subclass.description}</p>
+                                
+                                {subclassFeatures.length > 0 && (
+                                  <div className="mt-2 ml-6 space-y-1">
+                                    <div className="text-xs font-medium text-purple-600">Features at this level:</div>
+                                    {subclassFeatures.map((feature, idx) => (
+                                      <div key={idx} className="text-xs text-purple-700 pl-2 border-l-2 border-purple-300">
+                                        <span className="font-medium">{feature.name}:</span> {feature.description.substring(0, 100)}...
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                     
                     {hasASI && (
                       <div className="bg-amber-100 rounded-lg p-4 space-y-3">
@@ -3064,7 +3154,7 @@ export default function CharacterSheet() {
                       </Button>
                       <Button 
                         onClick={handleLevelUp}
-                        disabled={isLeveling || (hasASI && totalASI !== 2)}
+                        disabled={isLeveling || (hasASI && totalASI !== 2) || (requiresSubclass && !selectedSubclass)}
                         className="bg-green-600 hover:bg-green-700"
                         data-testid="button-confirm-level-up"
                       >
