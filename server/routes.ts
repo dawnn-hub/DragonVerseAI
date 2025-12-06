@@ -2182,36 +2182,117 @@ function executeNPCDecision(
 }
 
 // Monster AI decision making - uses AI-powered tactical decisions based on D&D 5e rules
+// Now supports targeting both player AND NPC party members
+interface MonsterTurnContext {
+  monster: MonsterInstance;
+  playerPosition: { q: number; r: number };
+  combatMapLayout: HexCell[];
+  character: Character;
+  sessionId: string;
+  allMonsters?: MonsterInstance[];
+  npcPartyMembers?: Array<{ id: string; name: string; currentHp: number; maxHp: number; ac: number }>;
+  npcPositions?: Record<string, { q: number; r: number }>;
+  occupiedHexes?: Record<string, string>;
+}
+
 async function executeMonsterTurn(
   monster: MonsterInstance,
   playerPosition: { q: number, r: number },
   combatMapLayout: HexCell[],
   character: Character,
   sessionId: string,
-  allMonsters?: MonsterInstance[]
-): Promise<{ action: string, damage?: number, hit?: boolean, message: string, newPosition?: { q: number, r: number }, fled?: boolean }> {
+  allMonsters?: MonsterInstance[],
+  npcPartyMembers?: Array<{ id: string; name: string; currentHp: number; maxHp: number; ac: number }>,
+  npcPositions?: Record<string, { q: number; r: number }>,
+  occupiedHexes?: Record<string, string>
+): Promise<{ action: string, damage?: number, hit?: boolean, message: string, newPosition?: { q: number, r: number }, fled?: boolean, targetId?: string, targetType?: 'player' | 'npc' }> {
   const originalPosition = { ...monster.position };
-  const distanceToPlayer = hexDistance(monster.position, playerPosition);
-  const distanceInFeet = distanceToPlayer * HEX_SIZE_FEET;
   const movementInHexes = Math.floor(monster.speed / HEX_SIZE_FEET);
   
-  // Determine if player is a spellcaster
-  const spellcasterClasses = ['wizard', 'sorcerer', 'warlock', 'cleric', 'druid', 'bard'];
-  const isPlayerSpellcaster = spellcasterClasses.includes(character.class.toLowerCase());
+  // Build target list - monsters can now target both player AND NPC party members
+  const potentialTargets: Array<{ id: string; name: string; position: { q: number; r: number }; hp: number; maxHp: number; ac: number; isPlayer: boolean }> = [];
   
-  // Estimate player AC for tactical decisions (including cover from line-of-fire obstructions)
+  // Add player as target
   const basePlayerAC = calculateAC(character);
-  // Calculate cover from intervening terrain AND player's hex (PHB p.196)
-  const playerCover = getCoverFromLineOfFire(
+  const session = await storage.getSoloSession(sessionId);
+  const playerHp = session?.currentHp || 0;
+  if (playerHp > 0) {
+    potentialTargets.push({
+      id: 'player',
+      name: character.name,
+      position: playerPosition,
+      hp: playerHp,
+      maxHp: session?.maxHp || 1,
+      ac: basePlayerAC,
+      isPlayer: true
+    });
+  }
+  
+  // Add NPC party members as targets
+  if (npcPartyMembers && npcPositions) {
+    for (const npc of npcPartyMembers) {
+      const pos = npcPositions[npc.id];
+      if (pos && npc.currentHp > 0) {
+        potentialTargets.push({
+          id: npc.id,
+          name: npc.name,
+          position: pos,
+          hp: npc.currentHp,
+          maxHp: npc.maxHp,
+          ac: npc.ac,
+          isPlayer: false
+        });
+      }
+    }
+  }
+  
+  // If no valid targets, skip turn
+  if (potentialTargets.length === 0) {
+    return {
+      action: 'skip',
+      message: `${monster.name} has no valid targets.`
+    };
+  }
+  
+  // Select best target based on proximity (closest target gets priority)
+  const sortedTargets = potentialTargets.sort((a, b) => {
+    const distA = hexDistance(monster.position, a.position);
+    const distB = hexDistance(monster.position, b.position);
+    
+    // Prioritize adjacent targets first
+    if (distA <= 1 && distB > 1) return -1;
+    if (distB <= 1 && distA > 1) return 1;
+    
+    // Then prefer targets with lower HP percentage (easier kill)
+    const hpPercentA = a.hp / a.maxHp;
+    const hpPercentB = b.hp / b.maxHp;
+    if (hpPercentA < 0.25 && hpPercentB >= 0.25) return -1;
+    if (hpPercentB < 0.25 && hpPercentA >= 0.25) return 1;
+    
+    // Finally sort by distance
+    return distA - distB;
+  });
+  
+  const selectedTarget = sortedTargets[0];
+  const targetPosition = selectedTarget.position;
+  const distanceToTarget = hexDistance(monster.position, targetPosition);
+  const distanceInFeet = distanceToTarget * HEX_SIZE_FEET;
+  
+  // Determine if player is a spellcaster (for tactical decisions)
+  const spellcasterClasses = ['wizard', 'sorcerer', 'warlock', 'cleric', 'druid', 'bard'];
+  const isTargetSpellcaster = selectedTarget.isPlayer && spellcasterClasses.includes(character.class.toLowerCase());
+  
+  // Calculate cover from monster to target
+  const targetCover = getCoverFromLineOfFire(
     monster.position.q, monster.position.r,
-    playerPosition.q, playerPosition.r,
+    targetPosition.q, targetPosition.r,
     combatMapLayout
   );
-  const playerCoverBonus = playerCover === 'half' ? 2 : playerCover === 'threeQuarters' ? 5 : 0;
-  const playerAC = basePlayerAC + playerCoverBonus;
-  const estimatedAC = playerAC >= 18 ? 'high' : playerAC >= 14 ? 'medium' : 'low';
+  const targetCoverBonus = targetCover === 'half' ? 2 : targetCover === 'threeQuarters' ? 5 : 0;
+  const targetAC = selectedTarget.ac + targetCoverBonus;
+  const estimatedAC = targetAC >= 18 ? 'high' : targetAC >= 14 ? 'medium' : 'low';
   
-  // Count nearby allies
+  // Count nearby monster allies
   const alliesNearby = allMonsters 
     ? allMonsters.filter(m => m.id !== monster.id && m.currentHp > 0 && hexDistance(m.position, monster.position) <= 2).length 
     : 0;
@@ -2235,11 +2316,11 @@ async function executeMonsterTurn(
       conditions: monster.conditions || []
     },
     player: {
-      name: character.name,
-      className: character.class,
-      position: playerPosition,
+      name: selectedTarget.name,
+      className: selectedTarget.isPlayer ? character.class : 'NPC',
+      position: targetPosition,
       estimatedAC,
-      isSpellcaster: isPlayerSpellcaster
+      isSpellcaster: isTargetSpellcaster
     },
     battlefield: {
       distanceInFeet,
@@ -2313,19 +2394,21 @@ async function executeMonsterTurn(
     });
     
     // Check if in range to attack from current position
-    if (distanceToPlayer > actionRangeInHexes) {
+    if (distanceToTarget > actionRangeInHexes) {
       // Not in range, hold position and wait
       return {
         action: 'hold',
         message: `${monster.name} holds position, watching warily. (${tacticalDecision.reasoning})`,
-        newPosition: movedPosition
+        newPosition: movedPosition,
+        targetId: selectedTarget.id,
+        targetType: selectedTarget.isPlayer ? 'player' : 'npc'
       };
     }
     // In range, fall through to attack logic below
   }
   // Handle ranged attack positioning
   else if (tacticalDecision.action === 'ranged_attack' || tacticalDecision.action === 'retreat') {
-    const rangedPos = findRangedPosition(monster.position, playerPosition, combatMapLayout, actionRangeInFeet, movementInHexes);
+    const rangedPos = findRangedPosition(monster.position, targetPosition, combatMapLayout, actionRangeInFeet, movementInHexes);
     
     // Only move if we got a valid position different from current
     if (rangedPos && (rangedPos.q !== monster.position.q || rangedPos.r !== monster.position.r)) {
@@ -2333,7 +2416,7 @@ async function executeMonsterTurn(
       const movedFeet = stepsTaken * HEX_SIZE_FEET;
       
       // Moving to better ranged position
-      const moveDirection = hexDistance(rangedPos, playerPosition) > hexDistance(monster.position, playerPosition) ? 'back' : 'into position';
+      const moveDirection = hexDistance(rangedPos, targetPosition) > hexDistance(monster.position, targetPosition) ? 'back' : 'into position';
       message += `${monster.name} repositions ${movedFeet} ft ${moveDirection}. `;
       
       movedPosition = rangedPos;
@@ -2344,13 +2427,13 @@ async function executeMonsterTurn(
         sessionId,
         type: 'movement',
         actor: monster.name,
-        payload: { from: originalPosition, to: rangedPos, distance: movedFeet, reason: 'tactical repositioning for ranged attack' }
+        payload: { from: originalPosition, to: rangedPos, distance: movedFeet, reason: 'tactical repositioning for ranged attack', target: selectedTarget.name }
       });
     }
     // If position helper returned null or same position, stay put and attack from current position
   }
-  // Handle move to melee range
-  else if (tacticalDecision.action === 'move_attack' || tacticalDecision.action === 'attack' || distanceToPlayer > actionRangeInHexes) {
+  // Handle move to melee range - now includes hex occupancy checking
+  else if (tacticalDecision.action === 'move_attack' || tacticalDecision.action === 'attack' || distanceToTarget > actionRangeInHexes) {
     const HEX_NEIGHBORS = [
       { dq: 1, dr: 0 }, { dq: -1, dr: 0 },
       { dq: 0, dr: 1 }, { dq: 0, dr: -1 },
@@ -2361,8 +2444,8 @@ async function executeMonsterTurn(
     let currentPos = { ...monster.position };
     let stepsTaken = 0;
     
-    while (remainingMovement > 0 && hexDistance(currentPos, playerPosition) > actionRangeInHexes) {
-      const currentDist = hexDistance(currentPos, playerPosition);
+    while (remainingMovement > 0 && hexDistance(currentPos, targetPosition) > actionRangeInHexes) {
+      const currentDist = hexDistance(currentPos, targetPosition);
       let bestNeighbor: { q: number; r: number } | null = null;
       let bestDist = currentDist;
       
@@ -2370,8 +2453,12 @@ async function executeMonsterTurn(
         const neighbor = { q: currentPos.q + dir.dq, r: currentPos.r + dir.dr };
         const neighborCell = combatMapLayout.find(c => c.q === neighbor.q && c.r === neighbor.r);
         
-        if (neighborCell && neighborCell.walkable) {
-          const neighborDist = hexDistance(neighbor, playerPosition);
+        // Check if hex is walkable AND not occupied by another combatant
+        const hexKey = `${neighbor.q},${neighbor.r}`;
+        const isOccupied = occupiedHexes && hexKey in occupiedHexes && occupiedHexes[hexKey] !== monster.id;
+        
+        if (neighborCell && neighborCell.walkable && !isOccupied) {
+          const neighborDist = hexDistance(neighbor, targetPosition);
           if (neighborDist < bestDist) {
             bestDist = neighborDist;
             bestNeighbor = neighbor;
@@ -2393,42 +2480,46 @@ async function executeMonsterTurn(
       movedPosition = currentPos;
       monster.position = movedPosition;
       const movedFeet = stepsTaken * HEX_SIZE_FEET;
-      message += `${monster.name} advances ${movedFeet} ft. `;
+      message += `${monster.name} advances ${movedFeet} ft toward ${selectedTarget.name}. `;
       
       await storage.createSoloLog({
         sessionId,
         type: 'movement',
         actor: monster.name,
-        payload: { from: originalPosition, to: movedPosition, distance: movedFeet, stepsTaken, reason: 'engaging target' }
+        payload: { from: originalPosition, to: movedPosition, distance: movedFeet, stepsTaken, reason: 'engaging target', target: selectedTarget.name }
       });
     }
   }
   
   // Check if in range to attack after movement
-  const finalDistance = hexDistance(monster.position, playerPosition);
+  const finalDistance = hexDistance(monster.position, targetPosition);
   if (finalDistance > actionRangeInHexes) {
     return { 
       action: 'move', 
-      message: message + `${monster.name} closes distance but cannot attack yet.`,
-      newPosition: movedPosition
+      message: message + `${monster.name} closes distance but cannot attack ${selectedTarget.name} yet.`,
+      newPosition: movedPosition,
+      targetId: selectedTarget.id,
+      targetType: selectedTarget.isPlayer ? 'player' : 'npc'
     };
   }
   
   // Recalculate cover from monster's new position after movement
-  const updatedPlayerCover = getCoverFromLineOfFire(
+  const updatedTargetCover = getCoverFromLineOfFire(
     monster.position.q, monster.position.r,
-    playerPosition.q, playerPosition.r,
+    targetPosition.q, targetPosition.r,
     combatMapLayout
   );
-  const updatedPlayerCoverBonus = updatedPlayerCover === 'half' ? 2 : updatedPlayerCover === 'threeQuarters' ? 5 : 0;
-  const updatedPlayerAC = basePlayerAC + updatedPlayerCoverBonus;
+  const updatedTargetCoverBonus = updatedTargetCover === 'half' ? 2 : updatedTargetCover === 'threeQuarters' ? 5 : 0;
+  const updatedTargetAC = selectedTarget.ac + updatedTargetCoverBonus;
   
   // Check for full cover - monster cannot attack (PHB p.196)
-  if (updatedPlayerCover === 'full') {
+  if (updatedTargetCover === 'full') {
     return {
       action: 'blocked',
-      message: message + `${monster.name} cannot attack - ${character.name} has full cover!`,
-      newPosition: movedPosition
+      message: message + `${monster.name} cannot attack - ${selectedTarget.name} has full cover!`,
+      newPosition: movedPosition,
+      targetId: selectedTarget.id,
+      targetType: selectedTarget.isPlayer ? 'player' : 'npc'
     };
   }
   
@@ -2439,7 +2530,7 @@ async function executeMonsterTurn(
   
   const isCrit = attackRoll === 20;
   const isCritMiss = attackRoll === 1;
-  const isHit = isCrit || (!isCritMiss && attackTotal >= updatedPlayerAC);
+  const isHit = isCrit || (!isCritMiss && attackTotal >= updatedTargetAC);
   
   // Determine attack type description
   const isRangedAttack = actionRangeInFeet > 10;
@@ -2448,60 +2539,80 @@ async function executeMonsterTurn(
   if (isHit) {
     const damageResult = rollDamage(selectedAction.damage || '1d4');
     const totalDamage = isCrit ? damageResult.total * 2 : damageResult.total;
-    const coverText = updatedPlayerCoverBonus > 0 ? ` (${updatedPlayerCover === 'threeQuarters' ? '3/4' : '1/2'} cover +${updatedPlayerCoverBonus})` : "";
+    const coverText = updatedTargetCoverBonus > 0 ? ` (${updatedTargetCover === 'threeQuarters' ? '3/4' : '1/2'} cover +${updatedTargetCoverBonus})` : "";
     
     message += isCrit 
-      ? `CRITICAL HIT! ${monster.name} ${attackVerb} with ${selectedAction.name} for ${totalDamage} ${selectedAction.damageType || ''} damage!`
-      : `${monster.name} ${attackVerb} with ${selectedAction.name} (${attackRoll}+${attackBonus}=${attackTotal} vs AC ${updatedPlayerAC}${coverText}) dealing ${totalDamage} ${selectedAction.damageType || ''} damage.`;
+      ? `CRITICAL HIT! ${monster.name} ${attackVerb} ${selectedTarget.name} with ${selectedAction.name} for ${totalDamage} ${selectedAction.damageType || ''} damage!`
+      : `${monster.name} ${attackVerb} ${selectedTarget.name} with ${selectedAction.name} (${attackRoll}+${attackBonus}=${attackTotal} vs AC ${updatedTargetAC}${coverText}) dealing ${totalDamage} ${selectedAction.damageType || ''} damage.`;
     
     await storage.createSoloLog({
       sessionId,
       type: 'attack',
       actor: monster.name,
-      target: character.name,
+      target: selectedTarget.name,
       payload: { 
         action: selectedAction.name, 
         attackRoll, 
         attackBonus,
         attackTotal, 
-        targetAC: updatedPlayerAC,
+        targetAC: updatedTargetAC,
+        targetId: selectedTarget.id,
+        targetType: selectedTarget.isPlayer ? 'player' : 'npc',
         damage: totalDamage,
         damageType: selectedAction.damageType,
         critical: isCrit,
         isRanged: isRangedAttack,
-        cover: updatedPlayerCover,
+        cover: updatedTargetCover,
         tacticalReasoning: tacticalDecision.reasoning
       },
       result: 'hit'
     });
     
-    return { action: 'attack', damage: totalDamage, hit: true, message, newPosition: movedPosition };
+    return { 
+      action: 'attack', 
+      damage: totalDamage, 
+      hit: true, 
+      message, 
+      newPosition: movedPosition,
+      targetId: selectedTarget.id,
+      targetType: selectedTarget.isPlayer ? 'player' : 'npc'
+    };
   } else {
-    const coverTextMiss = updatedPlayerCoverBonus > 0 ? ` (${updatedPlayerCover === 'threeQuarters' ? '3/4' : '1/2'} cover +${updatedPlayerCoverBonus})` : "";
+    const coverTextMiss = updatedTargetCoverBonus > 0 ? ` (${updatedTargetCover === 'threeQuarters' ? '3/4' : '1/2'} cover +${updatedTargetCoverBonus})` : "";
     message += isCritMiss
       ? `CRITICAL MISS! ${monster.name}'s ${selectedAction.name} goes wildly astray!`
-      : `${monster.name} ${attackVerb} with ${selectedAction.name} (${attackRoll}+${attackBonus}=${attackTotal} vs AC ${updatedPlayerAC}${coverTextMiss}) and misses.`;
+      : `${monster.name} ${attackVerb} ${selectedTarget.name} with ${selectedAction.name} (${attackRoll}+${attackBonus}=${attackTotal} vs AC ${updatedTargetAC}${coverTextMiss}) and misses.`;
     
     await storage.createSoloLog({
       sessionId,
       type: 'attack',
       actor: monster.name,
-      target: character.name,
+      target: selectedTarget.name,
       payload: { 
         action: selectedAction.name, 
         attackRoll, 
         attackBonus,
         attackTotal,
-        targetAC: updatedPlayerAC,
+        targetAC: updatedTargetAC,
+        targetId: selectedTarget.id,
+        targetType: selectedTarget.isPlayer ? 'player' : 'npc',
         critical: isCritMiss,
         isRanged: isRangedAttack,
-        cover: updatedPlayerCover,
+        cover: updatedTargetCover,
         tacticalReasoning: tacticalDecision.reasoning
       },
       result: 'miss'
     });
     
-    return { action: 'attack', damage: 0, hit: false, message, newPosition: movedPosition };
+    return { 
+      action: 'attack', 
+      damage: 0, 
+      hit: false, 
+      message, 
+      newPosition: movedPosition,
+      targetId: selectedTarget.id,
+      targetType: selectedTarget.isPlayer ? 'player' : 'npc'
+    };
   }
 }
 

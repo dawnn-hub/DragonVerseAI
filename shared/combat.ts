@@ -1086,3 +1086,288 @@ export function isSelfOnlySpell(spellRange: string | undefined): boolean {
   const parsedRange = parseSpellRange(spellRange);
   return parsedRange.type === 'self';
 }
+
+// ============= HEX OCCUPANCY SYSTEM =============
+// Prevents multiple combatants from occupying the same hex
+
+export interface OccupiedHexMap {
+  [key: string]: string; // "q,r" -> combatantId
+}
+
+export function createOccupancyMap(
+  playerPosition: HexPosition | null,
+  monsters: Array<{ id: string; position: HexPosition; currentHp: number }>,
+  npcPositions: Record<string, HexPosition>
+): OccupiedHexMap {
+  const occupied: OccupiedHexMap = {};
+  
+  if (playerPosition) {
+    occupied[`${playerPosition.q},${playerPosition.r}`] = 'player';
+  }
+  
+  for (const monster of monsters) {
+    if (monster.currentHp > 0) {
+      occupied[`${monster.position.q},${monster.position.r}`] = monster.id;
+    }
+  }
+  
+  for (const [npcId, pos] of Object.entries(npcPositions)) {
+    if (pos) {
+      occupied[`${pos.q},${pos.r}`] = npcId;
+    }
+  }
+  
+  return occupied;
+}
+
+export function isHexOccupied(position: HexPosition, occupiedMap: OccupiedHexMap): boolean {
+  return `${position.q},${position.r}` in occupiedMap;
+}
+
+export function getHexOccupant(position: HexPosition, occupiedMap: OccupiedHexMap): string | null {
+  return occupiedMap[`${position.q},${position.r}`] || null;
+}
+
+export function findUnoccupiedAdjacentHex(
+  targetPosition: HexPosition,
+  occupiedMap: OccupiedHexMap,
+  mapLayout: Array<{ q: number; r: number; isPassable: boolean }>
+): HexPosition | null {
+  const neighbors = getHexNeighbors(targetPosition);
+  
+  for (const neighbor of neighbors) {
+    const hex = mapLayout.find(h => h.q === neighbor.q && h.r === neighbor.r);
+    if (hex && hex.isPassable && !isHexOccupied(neighbor, occupiedMap)) {
+      return neighbor;
+    }
+  }
+  
+  return null;
+}
+
+// ============= FLANKING SYSTEM (PHB-inspired) =============
+// Two allies on opposite sides of an enemy grant advantage
+
+export function getHexNeighbors(position: HexPosition): HexPosition[] {
+  const evenRowOffsets = [
+    { q: +1, r: 0 }, { q: 0, r: -1 }, { q: -1, r: -1 },
+    { q: -1, r: 0 }, { q: -1, r: +1 }, { q: 0, r: +1 }
+  ];
+  const oddRowOffsets = [
+    { q: +1, r: 0 }, { q: +1, r: -1 }, { q: 0, r: -1 },
+    { q: -1, r: 0 }, { q: 0, r: +1 }, { q: +1, r: +1 }
+  ];
+  
+  const offsets = position.r % 2 === 0 ? evenRowOffsets : oddRowOffsets;
+  
+  return offsets.map(o => ({ q: position.q + o.q, r: position.r + o.r }));
+}
+
+export function arePositionsOpposite(
+  pos1: HexPosition,
+  pos2: HexPosition,
+  target: HexPosition
+): boolean {
+  // Two positions are opposite if they are on roughly opposite sides of the target
+  // For hex grids, positions are opposite if they are 3 neighbors apart around the target
+  const neighbors = getHexNeighbors(target);
+  
+  const idx1 = neighbors.findIndex(n => n.q === pos1.q && n.r === pos1.r);
+  const idx2 = neighbors.findIndex(n => n.q === pos2.q && n.r === pos2.r);
+  
+  if (idx1 === -1 || idx2 === -1) return false;
+  
+  // Opposite means 3 positions apart (180 degrees around the hex)
+  const diff = Math.abs(idx1 - idx2);
+  return diff === 3;
+}
+
+export function checkFlanking(
+  attackerPosition: HexPosition,
+  targetPosition: HexPosition,
+  alliedPositions: HexPosition[]
+): { isFlanking: boolean; flankingAllyId?: string } {
+  // Check if attacker is adjacent to target
+  const distToTarget = hexDistance(attackerPosition, targetPosition);
+  if (distToTarget > 1) {
+    return { isFlanking: false };
+  }
+  
+  // Check each ally for flanking position
+  for (let i = 0; i < alliedPositions.length; i++) {
+    const allyPos = alliedPositions[i];
+    
+    // Ally must also be adjacent to target
+    if (hexDistance(allyPos, targetPosition) > 1) continue;
+    
+    // Check if positions are opposite
+    if (arePositionsOpposite(attackerPosition, allyPos, targetPosition)) {
+      return { isFlanking: true };
+    }
+  }
+  
+  return { isFlanking: false };
+}
+
+// ============= TARGET SELECTION SYSTEM =============
+// Allows NPCs to intelligently choose targets based on multiple factors
+
+export interface PotentialTarget {
+  id: string;
+  name: string;
+  position: HexPosition;
+  currentHp: number;
+  maxHp: number;
+  ac: number;
+  isPlayer: boolean;
+  isHostile: boolean;
+  distance: number;
+  hpPercent: number;
+  threatLevel: number;
+}
+
+export function calculateThreatLevel(target: {
+  currentHp: number;
+  maxHp: number;
+  isPlayer: boolean;
+  ac: number;
+}): number {
+  let threat = 50;
+  
+  // Players are generally higher threat
+  if (target.isPlayer) {
+    threat += 20;
+  }
+  
+  // Lower HP means lower threat (finishing blow opportunity)
+  const hpPercent = target.currentHp / target.maxHp;
+  if (hpPercent < 0.25) {
+    threat -= 15;
+  } else if (hpPercent < 0.5) {
+    threat -= 5;
+  }
+  
+  // Higher AC means harder to hit
+  if (target.ac >= 18) {
+    threat -= 10;
+  }
+  
+  return Math.max(0, Math.min(100, threat));
+}
+
+export function buildTargetList(
+  attackerPosition: HexPosition,
+  attackerIsMonster: boolean,
+  playerPosition: HexPosition | null,
+  playerHp: number,
+  playerMaxHp: number,
+  playerAc: number,
+  npcPartyMembers: Array<{
+    id: string;
+    name: string;
+    currentHp: number;
+    maxHp: number;
+    ac: number;
+  }>,
+  npcPositions: Record<string, HexPosition>,
+  monsters: Array<{
+    id: string;
+    name: string;
+    position: HexPosition;
+    currentHp: number;
+    maxHp: number;
+    ac: number;
+  }>
+): PotentialTarget[] {
+  const targets: PotentialTarget[] = [];
+  
+  if (attackerIsMonster) {
+    // Monsters target the player and NPC party members
+    if (playerPosition && playerHp > 0) {
+      targets.push({
+        id: 'player',
+        name: 'Player',
+        position: playerPosition,
+        currentHp: playerHp,
+        maxHp: playerMaxHp,
+        ac: playerAc,
+        isPlayer: true,
+        isHostile: false,
+        distance: hexDistance(attackerPosition, playerPosition),
+        hpPercent: playerHp / playerMaxHp,
+        threatLevel: calculateThreatLevel({ currentHp: playerHp, maxHp: playerMaxHp, isPlayer: true, ac: playerAc })
+      });
+    }
+    
+    for (const npc of npcPartyMembers) {
+      const pos = npcPositions[npc.id];
+      if (pos && npc.currentHp > 0) {
+        targets.push({
+          id: npc.id,
+          name: npc.name,
+          position: pos,
+          currentHp: npc.currentHp,
+          maxHp: npc.maxHp,
+          ac: npc.ac,
+          isPlayer: false,
+          isHostile: false,
+          distance: hexDistance(attackerPosition, pos),
+          hpPercent: npc.currentHp / npc.maxHp,
+          threatLevel: calculateThreatLevel({ currentHp: npc.currentHp, maxHp: npc.maxHp, isPlayer: false, ac: npc.ac })
+        });
+      }
+    }
+  } else {
+    // NPC party members and player target monsters
+    for (const monster of monsters) {
+      if (monster.currentHp > 0) {
+        targets.push({
+          id: monster.id,
+          name: monster.name,
+          position: monster.position,
+          currentHp: monster.currentHp,
+          maxHp: monster.maxHp,
+          ac: monster.ac,
+          isPlayer: false,
+          isHostile: true,
+          distance: hexDistance(attackerPosition, monster.position),
+          hpPercent: monster.currentHp / monster.maxHp,
+          threatLevel: calculateThreatLevel({ currentHp: monster.currentHp, maxHp: monster.maxHp, isPlayer: false, ac: monster.ac })
+        });
+      }
+    }
+  }
+  
+  return targets;
+}
+
+export function selectBestTarget(
+  targets: PotentialTarget[],
+  preferProximity: boolean = true,
+  preferWeakened: boolean = false
+): PotentialTarget | null {
+  if (targets.length === 0) return null;
+  
+  // Sort by priority
+  const sorted = [...targets].sort((a, b) => {
+    // First, prefer adjacent targets (melee range)
+    if (a.distance <= 1 && b.distance > 1) return -1;
+    if (b.distance <= 1 && a.distance > 1) return 1;
+    
+    // If preferring weakened targets, prioritize low HP
+    if (preferWeakened) {
+      if (a.hpPercent < 0.25 && b.hpPercent >= 0.25) return -1;
+      if (b.hpPercent < 0.25 && a.hpPercent >= 0.25) return 1;
+    }
+    
+    // If preferring proximity, sort by distance
+    if (preferProximity) {
+      return a.distance - b.distance;
+    }
+    
+    // Otherwise sort by threat level (higher threat = higher priority)
+    return b.threatLevel - a.threatLevel;
+  });
+  
+  return sorted[0];
+}
