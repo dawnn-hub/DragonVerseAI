@@ -3023,9 +3023,12 @@ function executeNPCDecision(
   playerMaxHp?: number,
   npcPartyMembers?: any[],
   mapWidth: number = 20,
-  mapHeight: number = 16
-): { message: string; damage?: number; hit?: boolean; targetId?: string; newPosition?: { q: number; r: number }; healingDone?: number; healingTarget?: string } {
+  mapHeight: number = 16,
+  npcTurnState?: CombatantTurnState
+): { message: string; damage?: number; hit?: boolean; targetId?: string; newPosition?: { q: number; r: number }; healingDone?: number; healingTarget?: string; movementUsed?: number; actionUsed?: boolean } {
   const npcName = npcData.name;
+  const npcSpeed = npcData.speed || 30;
+  const movementRemaining = npcTurnState?.movementRemaining ?? npcSpeed;
   const { actionType, targetId, spellName, moveToPosition, reasoning } = decision;
   
   const getAbilityMod = (score: number) => Math.floor((score - 10) / 2);
@@ -3084,14 +3087,16 @@ function executeNPCDecision(
           message: `${npcName} attacks ${targetMonster.name} with ${weaponName}. ${isCrit ? 'CRITICAL HIT! ' : ''}(${totalAttack} vs AC ${targetMonster.ac}) - ${damageTotal} ${damageType} damage!`,
           damage: damageTotal,
           hit: true,
-          targetId: targetMonster.id
+          targetId: targetMonster.id,
+          actionUsed: true
         };
       } else {
         return {
           message: `${npcName} attacks ${targetMonster.name} with ${weaponName}. (${totalAttack} vs AC ${targetMonster.ac}) - Miss!`,
           damage: 0,
           hit: false,
-          targetId: targetMonster.id
+          targetId: targetMonster.id,
+          actionUsed: true
         };
       }
     }
@@ -3106,7 +3111,7 @@ function executeNPCDecision(
         const isHealingSpell = ['Cure Wounds', 'Healing Word', 'Mass Healing Word', 'Heal'].includes(spell);
         
         if (isHealingSpell) {
-          return { message: `${npcName} casts ${spell} on an ally!` };
+          return { message: `${npcName} casts ${spell} on an ally!`, actionUsed: true };
         }
         
         const spellDamage = 8 + Math.floor(Math.random() * 8);
@@ -3115,10 +3120,11 @@ function executeNPCDecision(
           message: `${npcName} casts ${spell} at ${targetMonster.name} (DC ${saveDC})! ${spellDamage} damage!`,
           damage: spellDamage,
           hit: true,
-          targetId: targetMonster.id
+          targetId: targetMonster.id,
+          actionUsed: true
         };
       }
-      return { message: `${npcName} casts ${spell}!` };
+      return { message: `${npcName} casts ${spell}!`, actionUsed: true };
     }
     
     case 'heal': {
@@ -3168,7 +3174,8 @@ function executeNPCDecision(
       return { 
         message: `${npcName} casts ${spell} on ${healTargetName}, healing for ${healingDone} HP!`,
         healingDone,
-        healingTarget: healTarget
+        healingTarget: healTarget,
+        actionUsed: true
       };
     }
     
@@ -3178,57 +3185,93 @@ function executeNPCDecision(
         const isInBounds = (pos: { q: number; r: number }) => 
           pos.q >= 1 && pos.q < mapWidth - 1 && pos.r >= 1 && pos.r < mapHeight - 1;
         
+        // Calculate maximum hexes NPC can move this turn
+        const maxHexes = Math.floor(movementRemaining / HEX_SIZE_FEET);
+        if (maxHexes <= 0) {
+          return { message: `${npcName} has no movement remaining.`, movementUsed: 0 };
+        }
+        
         // Clamp target position to map bounds first
         const clampedTarget = {
           q: Math.max(1, Math.min(mapWidth - 2, moveToPosition.q)),
           r: Math.max(1, Math.min(mapHeight - 2, moveToPosition.r))
         };
         
-        const targetKey = `${clampedTarget.q},${clampedTarget.r}`;
+        // Calculate distance to target
+        const distanceToTarget = hexDistance(npcPosition, clampedTarget);
+        
+        // If target is beyond movement range, move as far as possible toward it
+        let finalTarget = clampedTarget;
+        if (distanceToTarget > maxHexes) {
+          // Calculate direction and move step-by-step toward target
+          const direction = {
+            q: clampedTarget.q - npcPosition.q,
+            r: clampedTarget.r - npcPosition.r
+          };
+          const length = Math.sqrt(direction.q * direction.q + direction.r * direction.r);
+          if (length > 0) {
+            finalTarget = {
+              q: Math.round(npcPosition.q + (direction.q / length) * maxHexes),
+              r: Math.round(npcPosition.r + (direction.r / length) * maxHexes)
+            };
+            // Clamp to bounds
+            finalTarget.q = Math.max(1, Math.min(mapWidth - 2, finalTarget.q));
+            finalTarget.r = Math.max(1, Math.min(mapHeight - 2, finalTarget.r));
+          }
+        }
+        
+        const targetKey = `${finalTarget.q},${finalTarget.r}`;
         
         // Check if target hex is occupied or out of bounds
-        if (occupiedHexes[targetKey] || !isInBounds(clampedTarget)) {
+        if (occupiedHexes[targetKey] || !isInBounds(finalTarget)) {
           // Target is occupied or invalid - find a valid adjacent hex using shared hex neighbor logic
-          const neighbors = getHexNeighbors(clampedTarget);
+          const neighbors = getHexNeighbors(finalTarget);
           
-          // Find a valid adjacent hex that isn't occupied, is in bounds, and isn't our current position
+          // Find a valid adjacent hex that isn't occupied, is in bounds, within movement range, and isn't our current position
           for (const adjPos of neighbors) {
             const adjKey = `${adjPos.q},${adjPos.r}`;
+            const adjDistance = hexDistance(npcPosition, adjPos);
             // Check bounds (valid map coordinates - stay inside the walls)
             if (!isInBounds(adjPos)) continue;
+            if (adjDistance > maxHexes) continue; // Must be within movement range
             if (!occupiedHexes[adjKey] && (adjPos.q !== npcPosition.q || adjPos.r !== npcPosition.r)) {
+              const movementUsed = adjDistance * HEX_SIZE_FEET;
               return {
-                message: `${npcName} moves adjacent to ${targetMonster?.name || 'the target'}.`,
-                newPosition: adjPos
+                message: `${npcName} moves adjacent to ${targetMonster?.name || 'the target'}. (${movementUsed} ft)`,
+                newPosition: adjPos,
+                movementUsed
               };
             }
           }
           // No valid adjacent hex found - NPC holds position
-          return { message: `${npcName} holds position (all nearby hexes occupied).` };
+          return { message: `${npcName} holds position (all nearby hexes occupied).`, movementUsed: 0 };
         }
         
+        const actualDistance = hexDistance(npcPosition, finalTarget);
+        const movementUsed = actualDistance * HEX_SIZE_FEET;
         return {
-          message: `${npcName} moves to a better position.`,
-          newPosition: clampedTarget
+          message: `${npcName} moves to a better position. (${movementUsed} ft)`,
+          newPosition: finalTarget,
+          movementUsed
         };
       }
-      return { message: `${npcName} repositions.` };
+      return { message: `${npcName} repositions.`, movementUsed: 0 };
     }
     
     case 'dodge': {
-      return { message: `${npcName} takes the Dodge action, gaining advantage on DEX saves.` };
+      return { message: `${npcName} takes the Dodge action, gaining advantage on DEX saves.`, actionUsed: true };
     }
     
     case 'disengage': {
-      return { message: `${npcName} disengages from combat.` };
+      return { message: `${npcName} disengages from combat.`, actionUsed: true };
     }
     
     case 'help': {
-      return { message: `${npcName} assists an ally with the Help action!` };
+      return { message: `${npcName} assists an ally with the Help action!`, actionUsed: true };
     }
     
     default:
-      return { message: `${npcName} ${reasoning || 'takes a defensive stance'}.` };
+      return { message: `${npcName} ${reasoning || 'takes a defensive stance'}.`, actionUsed: true };
   }
 }
 
@@ -8245,6 +8288,10 @@ Keep responses concise but immersive. Stay in character as the DM.`;
               
               const decision = await decideNPCAction(context);
               
+              // Get NPC turn state for movement constraints
+              const npcTurnStateId = `npc-${npcId}`;
+              const npcTurnState = combatState.turnStates?.[npcTurnStateId];
+              
               const actionResult = executeNPCDecision(
                 decision,
                 npcData,
@@ -8257,8 +8304,19 @@ Keep responses concise but immersive. Stay in character as the DM.`;
                 session.maxHp || 1,
                 npcPartyList,
                 combatMapWidth,
-                combatMapHeight
+                combatMapHeight,
+                npcTurnState
               );
+              
+              // Update NPC turn state after action
+              if (combatState.turnStates && npcTurnState) {
+                if (actionResult.movementUsed !== undefined && actionResult.movementUsed > 0) {
+                  combatState.turnStates[npcTurnStateId].movementRemaining = Math.max(0, npcTurnState.movementRemaining - actionResult.movementUsed);
+                }
+                if (actionResult.actionUsed) {
+                  combatState.turnStates[npcTurnStateId].actionUsed = true;
+                }
+              }
               
               npcActionsInitial.push({
                 npcId: npcId,
@@ -8298,6 +8356,14 @@ Keep responses concise but immersive. Stay in character as the DM.`;
                     targetNpc.currentHp = Math.min(targetNpc.maxHp, targetNpc.currentHp + actionResult.healingDone);
                   }
                 }
+              }
+              
+              // Reset NPC's turn state for next round (if alive)
+              if (npcData.currentHp > 0 && combatState.turnStates[npcTurnStateId]) {
+                combatState.turnStates[npcTurnStateId].movementRemaining = npcData.speed || 30;
+                combatState.turnStates[npcTurnStateId].actionUsed = false;
+                combatState.turnStates[npcTurnStateId].bonusActionUsed = false;
+                combatState.turnStates[npcTurnStateId].reactionUsed = false;
               }
             } catch (err) {
               console.error(`NPC ${npcData?.name} initial turn error:`, err);
@@ -9876,6 +9942,10 @@ Keep responses concise but immersive. Stay in character as the DM.`;
               
               const decision = await decideNPCAction(context);
               
+              // Get NPC turn state for movement constraints
+              const npcTurnStateId = `npc-${npcId}`;
+              const npcTurnState = combatState.turnStates?.[npcTurnStateId];
+              
               const actionResult = executeNPCDecision(
                 decision,
                 npcData,
@@ -9888,8 +9958,19 @@ Keep responses concise but immersive. Stay in character as the DM.`;
                 session.maxHp || 1,
                 npcPartyMembers,
                 combatMapWidth,
-                combatMapHeight
+                combatMapHeight,
+                npcTurnState
               );
+              
+              // Update NPC turn state after action
+              if (combatState.turnStates && npcTurnState) {
+                if (actionResult.movementUsed !== undefined && actionResult.movementUsed > 0) {
+                  combatState.turnStates[npcTurnStateId].movementRemaining = Math.max(0, npcTurnState.movementRemaining - actionResult.movementUsed);
+                }
+                if (actionResult.actionUsed) {
+                  combatState.turnStates[npcTurnStateId].actionUsed = true;
+                }
+              }
               
               npcActions.push({
                 npcId: npcId,
@@ -9938,6 +10019,14 @@ Keep responses concise but immersive. Stay in character as the DM.`;
                 payload: { action: decision.actionType, target: decision.targetId, damage: actionResult.damage, healingDone: actionResult.healingDone },
                 result: actionResult.message
               });
+              
+              // Reset NPC's turn state for next round (if alive)
+              if (npcData.currentHp > 0 && combatState.turnStates[npcTurnStateId]) {
+                combatState.turnStates[npcTurnStateId].movementRemaining = npcData.speed || 30;
+                combatState.turnStates[npcTurnStateId].actionUsed = false;
+                combatState.turnStates[npcTurnStateId].bonusActionUsed = false;
+                combatState.turnStates[npcTurnStateId].reactionUsed = false;
+              }
             } catch (err) {
               console.error(`NPC ${npcData?.name} turn error:`, err);
               npcActions.push({
