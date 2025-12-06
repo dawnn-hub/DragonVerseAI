@@ -25,7 +25,7 @@ function Router() {
       <Route path="/game" component={GameTable} />
       <Route path="/solo/:id" component={SoloPlay} />
       <Route path="/trade/:id" component={TradeSkills} />
-      <Route path="/trade/:id/explore" component={TradeExplore} />
+      <Route path="/trade/:id/explore/:regionSlug" component={TradeExplore} />
       <Route component={NotFound} />
     </Switch>
   );

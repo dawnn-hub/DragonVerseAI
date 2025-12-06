@@ -1280,6 +1280,17 @@ export default function TradeSkills() {
                           {!selectedHex.hasNode && !getBossLair(selectedHex.regionSlug) && (
                             <p className="text-sm text-amber-600 italic">No resources found here.</p>
                           )}
+                          
+                          <div className="mt-3 pt-3 border-t border-amber-200">
+                            <Button
+                              className="w-full bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-700 hover:to-emerald-800"
+                              onClick={() => navigate(`/trade/${characterId}/explore/${selectedHex.regionSlug}`)}
+                              data-testid="button-explore-region"
+                            >
+                              <Compass className="w-4 h-4 mr-2" />
+                              Explore {getRegionBySlug(selectedHex.regionSlug)?.name || 'Region'}
+                            </Button>
+                          </div>
                         </>
                       ) : (
                         <div className="text-center py-4">

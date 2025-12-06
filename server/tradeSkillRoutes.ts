@@ -2336,4 +2336,241 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
     }
   });
 
+  // Add material to character's inventory (for region exploration)
+  app.post("/api/trade/characters/:characterId/add-material", authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { characterId } = req.params;
+      const { materialId, quantity } = req.body;
+      const userId = req.user?.id;
+      
+      const character = await storage.getCharacter(characterId);
+      if (!character || character.userId !== userId) {
+        return res.status(403).json({ error: "Not authorized" });
+      }
+      
+      if (!materialId || !quantity || quantity <= 0) {
+        return res.status(400).json({ error: "Invalid material or quantity" });
+      }
+      
+      // Validate material exists
+      const material = getMaterialBySlug(materialId);
+      if (!material) {
+        return res.status(404).json({ error: "Material not found" });
+      }
+      
+      // Sanitize quantity to prevent exploits
+      const sanitizedQuantity = Math.min(Math.max(1, Math.floor(quantity)), 10);
+      
+      // Check if character already has this material
+      const existing = await sql`
+        SELECT * FROM character_material_inventory 
+        WHERE character_id = ${characterId} AND material_id = ${materialId}
+        LIMIT 1
+      `;
+      
+      if (existing.length > 0) {
+        await sql`
+          UPDATE character_material_inventory 
+          SET quantity = quantity + ${sanitizedQuantity}
+          WHERE character_id = ${characterId} AND material_id = ${materialId}
+        `;
+      } else {
+        await sql`
+          INSERT INTO character_material_inventory (character_id, material_id, quantity)
+          VALUES (${characterId}, ${materialId}, ${sanitizedQuantity})
+        `;
+      }
+      
+      res.json({ success: true, materialId, quantity: sanitizedQuantity });
+    } catch (error) {
+      console.error("Failed to add material:", error);
+      res.status(500).json({ error: "Failed to add material" });
+    }
+  });
+
+  // ==================== REGION EXPLORATION ENDPOINTS ====================
+
+  // Get exploration state for a specific region (30x30 grid per region)
+  app.get("/api/trade/characters/:characterId/explore-hexes", authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { characterId } = req.params;
+      const { region } = req.query;
+      const userId = req.user?.id;
+      
+      const character = await storage.getCharacter(characterId);
+      if (!character || character.userId !== userId) {
+        return res.status(403).json({ error: "Not authorized" });
+      }
+      
+      if (!region) {
+        return res.status(400).json({ error: "Region slug is required" });
+      }
+      
+      const regionData = BUNNY_BERRY_REGIONS.find(r => r.slug === region);
+      if (!regionData) {
+        return res.status(404).json({ error: "Region not found" });
+      }
+      
+      // Get or create exploration state for this region
+      const stateResult = await sql`
+        SELECT * FROM character_region_exploration
+        WHERE character_id = ${characterId} AND region_slug = ${region}
+        LIMIT 1
+      `;
+      
+      let exploreState;
+      if (stateResult.length === 0) {
+        // Create new exploration state - start at center (15, 15)
+        const newState = await sql`
+          INSERT INTO character_region_exploration (
+            character_id, region_slug, current_q, current_r, explored_hexes
+          ) VALUES (
+            ${characterId}, ${region}, 15, 15, ${JSON.stringify([{q: 15, r: 15}])}
+          )
+          RETURNING *
+        `;
+        exploreState = newState[0];
+      } else {
+        exploreState = stateResult[0];
+      }
+      
+      // Parse explored hexes
+      let exploredHexes = [];
+      try {
+        exploredHexes = typeof exploreState.explored_hexes === 'string' 
+          ? JSON.parse(exploreState.explored_hexes)
+          : exploreState.explored_hexes || [];
+      } catch (e) {
+        exploredHexes = [{q: 15, r: 15}];
+      }
+      
+      // Get material nodes for this region exploration
+      const nodes = await sql`
+        SELECT * FROM region_material_nodes
+        WHERE character_id = ${characterId} AND region_slug = ${region}
+        AND depleted = false AND is_destroyed = false
+      `;
+      
+      res.json({
+        hexes: exploredHexes,
+        currentPosition: { q: exploreState.current_q, r: exploreState.current_r },
+        nodes: nodes
+      });
+    } catch (error) {
+      console.error("Failed to get explore hexes:", error);
+      res.status(500).json({ error: "Failed to get exploration state" });
+    }
+  });
+
+  // Move in region exploration (30x30 grid)
+  app.post("/api/trade/characters/:characterId/explore-move", authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { characterId } = req.params;
+      const { targetQ, targetR, regionSlug } = req.body;
+      const userId = req.user?.id;
+      
+      const character = await storage.getCharacter(characterId);
+      if (!character || character.userId !== userId) {
+        return res.status(403).json({ error: "Not authorized" });
+      }
+      
+      if (!regionSlug) {
+        return res.status(400).json({ error: "Region slug is required" });
+      }
+      
+      const regionData = BUNNY_BERRY_REGIONS.find(r => r.slug === regionSlug);
+      if (!regionData) {
+        return res.status(404).json({ error: "Region not found" });
+      }
+      
+      // Validate coordinates (1-30 grid)
+      if (targetQ < 1 || targetQ > 30 || targetR < 1 || targetR > 30) {
+        return res.status(400).json({ error: "Invalid coordinates" });
+      }
+      
+      // Get current exploration state
+      const stateResult = await sql`
+        SELECT * FROM character_region_exploration
+        WHERE character_id = ${characterId} AND region_slug = ${regionSlug}
+        LIMIT 1
+      `;
+      
+      if (stateResult.length === 0) {
+        return res.status(404).json({ error: "Exploration state not found" });
+      }
+      
+      const exploreState = stateResult[0];
+      
+      // Parse explored hexes
+      let exploredHexes = [];
+      try {
+        exploredHexes = typeof exploreState.explored_hexes === 'string'
+          ? JSON.parse(exploreState.explored_hexes)
+          : exploreState.explored_hexes || [];
+      } catch (e) {
+        exploredHexes = [{q: 15, r: 15}];
+      }
+      
+      // Check if the new hex is already explored
+      const wasExplored = exploredHexes.some((h: {q: number, r: number}) => h.q === targetQ && h.r === targetR);
+      
+      // Add to explored hexes if new
+      if (!wasExplored) {
+        exploredHexes.push({ q: targetQ, r: targetR });
+      }
+      
+      // Reveal adjacent hexes too
+      const directions = [
+        {dq: 1, dr: 0}, {dq: -1, dr: 0}, {dq: 0, dr: 1}, 
+        {dq: 0, dr: -1}, {dq: 1, dr: -1}, {dq: -1, dr: 1}
+      ];
+      for (const dir of directions) {
+        const nq = targetQ + dir.dq;
+        const nr = targetR + dir.dr;
+        if (nq >= 1 && nq <= 30 && nr >= 1 && nr <= 30) {
+          if (!exploredHexes.some((h: {q: number, r: number}) => h.q === nq && h.r === nr)) {
+            exploredHexes.push({ q: nq, r: nr });
+          }
+        }
+      }
+      
+      // Update state
+      await sql`
+        UPDATE character_region_exploration
+        SET current_q = ${targetQ}, current_r = ${targetR}, explored_hexes = ${JSON.stringify(exploredHexes)}
+        WHERE character_id = ${characterId} AND region_slug = ${regionSlug}
+      `;
+      
+      // Random encounter chance (10%)
+      let encounter = null;
+      if (!wasExplored && Math.random() < 0.10) {
+        // Simple low-CR encounter based on region
+        const encounters: Record<string, {name: string, cr: string}[]> = {
+          "berry-meadows": [{name: "Giant Rabbit", cr: "1/4"}, {name: "Swarm of Bees", cr: "1/2"}],
+          "bunny-warrens": [{name: "Giant Badger", cr: "1/4"}, {name: "Giant Weasel", cr: "1/8"}],
+          "timber-thickets": [{name: "Wolf", cr: "1/4"}, {name: "Twig Blight", cr: "1/8"}],
+          "crystal-caves": [{name: "Darkmantle", cr: "1/2"}, {name: "Piercer", cr: "1/2"}],
+          "pottery-pits": [{name: "Giant Frog", cr: "1/4"}, {name: "Mud Mephit", cr: "1/4"}],
+          "forge-foothills": [{name: "Magma Mephit", cr: "1/2"}, {name: "Fire Snake", cr: "1"}],
+          "weavers-weald": [{name: "Giant Spider", cr: "1"}, {name: "Sprite", cr: "1/4"}],
+          "tinkers-tarns": [{name: "Giant Crab", cr: "1/8"}, {name: "Steam Mephit", cr: "1/4"}]
+        };
+        
+        const regionEncounters = encounters[regionSlug] || [{name: "Giant Rat", cr: "1/8"}];
+        const selectedEncounter = regionEncounters[Math.floor(Math.random() * regionEncounters.length)];
+        encounter = { monsterName: selectedEncounter.name, cr: selectedEncounter.cr };
+      }
+      
+      res.json({
+        success: true,
+        currentHex: { q: targetQ, r: targetR },
+        newlyExplored: !wasExplored,
+        encounter
+      });
+    } catch (error) {
+      console.error("Failed to move in exploration:", error);
+      res.status(500).json({ error: "Failed to move" });
+    }
+  });
+
 }
