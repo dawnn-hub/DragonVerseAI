@@ -63,6 +63,11 @@ export const characters = pgTable("characters", {
   features: jsonb("features").default([]),
   proficiencies: jsonb("proficiencies").default({}),
   coins: jsonb("coins").default({ cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 }),
+  bank: jsonb("bank").default([]),
+  bankCoins: jsonb("bank_coins").default({ cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 }),
+  racialSpells: jsonb("racial_spells").default([]),
+  backgroundDetails: jsonb("background_details").default({}),
+  classFeatures: jsonb("class_features").default({}),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
@@ -81,6 +86,24 @@ export const inventoryItemSchema = z.object({
   description: z.string().optional(),
   equipped: z.boolean().optional(),
   isConsumable: z.boolean().optional(),
+  isStackable: z.boolean().optional(),
+  stackLimit: z.number().int().min(1).max(100).optional(),
+  category: z.enum(['weapon', 'armor', 'potion', 'consumable', 'crafting', 'tool', 'treasure', 'misc', 'magic-item']).optional(),
+  rarity: z.enum(['common', 'uncommon', 'rare', 'very-rare', 'legendary', 'artifact']).optional(),
+});
+
+export const bankItemSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  quantity: z.number().int().min(0),
+  type: z.string(),
+  weight: z.number().optional(),
+  value: z.string().optional(),
+  description: z.string().optional(),
+  isStackable: z.boolean().optional(),
+  stackLimit: z.number().int().min(1).max(100).optional(),
+  category: z.enum(['weapon', 'armor', 'potion', 'consumable', 'crafting', 'tool', 'treasure', 'misc', 'magic-item']).optional(),
+  rarity: z.enum(['common', 'uncommon', 'rare', 'very-rare', 'legendary', 'artifact']).optional(),
 });
 
 export const coinsSchema = z.object({
@@ -91,12 +114,60 @@ export const coinsSchema = z.object({
   pp: z.number().int().min(0),
 });
 
+export const racialSpellSchema = z.object({
+  spellId: z.string(),
+  spellName: z.string(),
+  level: z.number().int().min(0),
+  levelGranted: z.number().int().min(1),
+  usesPerDay: z.number().int().min(1).optional(),
+  usesRemaining: z.number().int().min(0).optional(),
+  spellcastingAbility: z.enum(['int', 'wis', 'cha']).optional(),
+  source: z.string(),
+});
+
+export const backgroundDetailsSchema = z.object({
+  name: z.string().optional(),
+  feature: z.string().optional(),
+  featureDescription: z.string().optional(),
+  personalityTraits: z.array(z.string()).optional(),
+  ideals: z.array(z.string()).optional(),
+  bonds: z.array(z.string()).optional(),
+  flaws: z.array(z.string()).optional(),
+  skillProficiencies: z.array(z.string()).optional(),
+  toolProficiencies: z.array(z.string()).optional(),
+  languages: z.array(z.string()).optional(),
+  equipment: z.array(z.string()).optional(),
+});
+
+export const classFeaturesSchema = z.object({
+  selectedOptions: z.record(z.string(), z.string()).optional(),
+  fightingStyle: z.string().optional(),
+  metamagic: z.array(z.string()).optional(),
+  invocations: z.array(z.string()).optional(),
+  maneuvers: z.array(z.string()).optional(),
+  infusions: z.array(z.string()).optional(),
+  totemSpirit: z.string().optional(),
+  dragonAncestor: z.string().optional(),
+  arcaneTradition: z.string().optional(),
+  divineDomain: z.string().optional(),
+  patrons: z.string().optional(),
+  pactBoon: z.string().optional(),
+  monkTradition: z.string().optional(),
+  bardCollege: z.string().optional(),
+  sorcerousOrigin: z.string().optional(),
+  roguishArchetype: z.string().optional(),
+  druidCircle: z.string().optional(),
+  rangerArchetype: z.string().optional(),
+  paladinOath: z.string().optional(),
+});
+
 export const spellsSchema = z.object({
   prepared: z.array(z.string()).optional(),
   known: z.array(z.string()).optional(),
   cantripsKnown: z.array(z.string()).optional(),
   slotsMax: z.record(z.string(), z.number()).optional(),
   slotsUsed: z.record(z.string(), z.number()).optional(),
+  racialSpells: z.array(racialSpellSchema).optional(),
 });
 
 export const updateCharacterSchema = z.object({
@@ -107,11 +178,24 @@ export const updateCharacterSchema = z.object({
   level: z.number().int().min(1).max(20).optional(),
   experience: z.number().int().min(0).optional(),
   features: z.array(z.any()).optional(),
+  bank: z.array(bankItemSchema).optional(),
+  bankCoins: coinsSchema.optional(),
+  racialSpells: z.array(racialSpellSchema).optional(),
+  backgroundDetails: backgroundDetailsSchema.optional(),
+  classFeatures: classFeaturesSchema.optional(),
+  background: z.string().optional(),
+  subclass: z.string().optional(),
 });
 
 export type InsertCharacter = z.infer<typeof insertCharacterSchema>;
 export type UpdateCharacter = z.infer<typeof updateCharacterSchema>;
 export type Character = typeof characters.$inferSelect;
+export type InventoryItem = z.infer<typeof inventoryItemSchema>;
+export type BankItem = z.infer<typeof bankItemSchema>;
+export type RacialSpell = z.infer<typeof racialSpellSchema>;
+export type BackgroundDetails = z.infer<typeof backgroundDetailsSchema>;
+export type ClassFeatures = z.infer<typeof classFeaturesSchema>;
+export type Coins = z.infer<typeof coinsSchema>;
 
 // Spells Table - Comprehensive SRD spell database
 export const spells = pgTable("spells", {
