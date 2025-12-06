@@ -464,7 +464,7 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
 
   app.post("/api/trade/vendor/buy", authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const { characterId, itemIndex, haggleRoll } = req.body;
+      const { characterId, itemIndex, finalPrice } = req.body;
       const userId = req.user?.id;
       
       const character = await storage.getCharacter(characterId);
@@ -495,26 +495,24 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
         return res.status(400).json({ error: "Invalid item index" });
       }
       
-      const item = inventory[itemIndex];
+      const item = inventory[itemIndex] as any;
+      
+      // Check if item is already sold
+      if (item.sold) {
+        return res.status(400).json({ error: "Item already sold" });
+      }
+      
       const basePrice = item.basePrice;
-      
-      const charismaMod = Math.floor(((character.cha || 10) - 10) / 2);
-      
-      const haggleResult = calculateHaggleResult(
-        haggleRoll || Math.floor(Math.random() * 20) + 1,
-        charismaMod,
-        vendor.haggle_modifier,
-        basePrice,
-        true
-      );
+      // Use the finalPrice from frontend (which includes haggle adjustments)
+      const priceToCharge = finalPrice !== undefined ? finalPrice : basePrice;
       
       const characterCoins = (character.coins as { cp: number; sp: number; ep: number; gp: number; pp: number }) || { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 };
       const totalGold = characterCoins.gp + (characterCoins.pp * 10) + (characterCoins.ep * 0.5) + (characterCoins.sp * 0.1) + (characterCoins.cp * 0.01);
-      if (totalGold < haggleResult.finalPrice) {
-        return res.status(400).json({ error: "Not enough gold", required: haggleResult.finalPrice, have: totalGold });
+      if (totalGold < priceToCharge) {
+        return res.status(400).json({ error: "Not enough gold", required: priceToCharge, have: totalGold });
       }
       
-      const newGp = characterCoins.gp - haggleResult.finalPrice;
+      const newGp = characterCoins.gp - priceToCharge;
       const newCoins = { ...characterCoins, gp: newGp };
       const currentInventory = (character.inventory || []) as any[];
       currentInventory.push({
@@ -545,9 +543,9 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
           'buy',
           ${JSON.stringify([item])}::jsonb,
           ${basePrice},
-          ${haggleResult.finalPrice},
-          ${haggleRoll || null},
-          ${haggleResult.success}
+          ${priceToCharge},
+          ${null},
+          ${priceToCharge < basePrice}
         )
       `;
       
@@ -556,12 +554,12 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
         item,
         itemName: item.name,
         basePrice,
-        price: haggleResult.finalPrice,
-        finalPrice: haggleResult.finalPrice,
-        haggleSuccess: haggleResult.success,
-        priceAdjustment: haggleResult.priceAdjustment,
+        price: priceToCharge,
+        finalPrice: priceToCharge,
+        haggleSuccess: priceToCharge < basePrice,
+        priceAdjustment: basePrice - priceToCharge,
         newBalance: newCoins,
-        grinkQuote: haggleResult.success 
+        grinkQuote: priceToCharge < basePrice 
           ? "Ooh, you drive hard bargain! Grink respect that!"
           : "Heh-heh, good deal for Grink!"
       });

@@ -471,24 +471,32 @@ export default function TradeSkills() {
   });
 
   const buyMutation = useMutation({
-    mutationFn: async ({ itemIndex }: { itemIndex: number }) => {
+    mutationFn: async ({ itemIndex, finalPrice }: { itemIndex: number; finalPrice: number }) => {
       const res = await fetch(`/api/trade/vendor/buy`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ characterId, itemIndex })
+        body: JSON.stringify({ characterId, itemIndex, finalPrice })
       });
+      if (!res.ok) {
+        const errorData = await res.json();
+        throw new Error(errorData.error || 'Failed to buy item');
+      }
       return res.json();
     },
     onSuccess: (data) => {
       setHaggleResult(data);
       setSelectedBuyItem(null);
       const itemName = data.itemName || 'Item';
-      const price = data.haggleResult?.finalPrice || data.price || 0;
+      const price = data.finalPrice || data.price || 0;
       setLastTransactionResult({
         success: true,
         message: `Purchased ${itemName} for ${price} gp`,
         goldChange: -price
+      });
+      toast({
+        title: "Purchase Complete!",
+        description: `${itemName} added to your inventory`
       });
       queryClient.invalidateQueries({ queryKey: [`/api/trade/vendor`] });
       queryClient.invalidateQueries({ queryKey: [`/api/characters/${characterId}`] });
@@ -497,6 +505,11 @@ export default function TradeSkills() {
       setLastTransactionResult({
         success: false,
         message: error.message || 'Purchase failed - not enough gold?'
+      });
+      toast({
+        title: "Purchase Failed",
+        description: error.message,
+        variant: "destructive"
       });
     }
   });
@@ -1553,7 +1566,7 @@ export default function TradeSkills() {
                                 className="flex-1 bg-green-600 hover:bg-green-700"
                                 onClick={() => {
                                   const finalPrice = selectedBuyItem.haggled ? selectedBuyItem.hagglePrice! : selectedBuyItem.item.basePrice;
-                                  buyMutation.mutate({ itemIndex: selectedBuyItem.index });
+                                  buyMutation.mutate({ itemIndex: selectedBuyItem.index, finalPrice });
                                 }}
                                 disabled={buyMutation.isPending || coins.gp < (selectedBuyItem.haggled ? selectedBuyItem.hagglePrice! : selectedBuyItem.item.basePrice)}
                                 data-testid="button-confirm-buy"
