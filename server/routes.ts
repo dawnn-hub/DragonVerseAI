@@ -420,6 +420,61 @@ function generateZoneExits(width: number, height: number, currentTheme: string):
   return exits;
 }
 
+// Generate random mission rewards based on character level
+interface MissionReward {
+  type: 'gold' | 'item' | 'bonus_xp';
+  name: string;
+  description: string;
+  value: number;
+  rarity?: string;
+}
+
+function generateMissionRewards(characterLevel: number): MissionReward[] {
+  const rewards: MissionReward[] = [];
+  
+  // Gold reward option
+  const baseGold = characterLevel * 25;
+  const goldVariation = Math.floor(Math.random() * characterLevel * 10);
+  rewards.push({
+    type: 'gold',
+    name: 'Gold Coins',
+    description: `A pouch containing ${baseGold + goldVariation} gold pieces`,
+    value: baseGold + goldVariation
+  });
+  
+  // Magic item reward option (rarity based on level)
+  const itemRarities = [
+    { rarity: 'common', minLevel: 1, maxLevel: 4, items: ['Potion of Healing', 'Scroll of Protection', 'Bag of Holding', 'Cloak of Billowing'] },
+    { rarity: 'uncommon', minLevel: 3, maxLevel: 8, items: ['Boots of Elvenkind', 'Cloak of Protection', 'Gauntlets of Ogre Power', 'Ring of Jumping'] },
+    { rarity: 'rare', minLevel: 5, maxLevel: 12, items: ['Flame Tongue Sword', 'Ring of Protection', 'Amulet of Health', 'Belt of Giant Strength'] },
+    { rarity: 'very rare', minLevel: 10, maxLevel: 20, items: ['Staff of Power', 'Ring of Regeneration', 'Vorpal Sword', 'Robe of Stars'] }
+  ];
+  
+  const eligibleRarities = itemRarities.filter(r => characterLevel >= r.minLevel && characterLevel <= r.maxLevel);
+  if (eligibleRarities.length > 0) {
+    const selectedRarity = eligibleRarities[Math.floor(Math.random() * eligibleRarities.length)];
+    const selectedItem = selectedRarity.items[Math.floor(Math.random() * selectedRarity.items.length)];
+    rewards.push({
+      type: 'item',
+      name: selectedItem,
+      description: `A ${selectedRarity.rarity} magic item`,
+      value: 0,
+      rarity: selectedRarity.rarity
+    });
+  }
+  
+  // Bonus XP reward option
+  const bonusXP = characterLevel * 50 + Math.floor(Math.random() * characterLevel * 25);
+  rewards.push({
+    type: 'bonus_xp',
+    name: 'Combat Training',
+    description: `Learn from your adventure and gain ${bonusXP} bonus experience`,
+    value: bonusXP
+  });
+  
+  return rewards;
+}
+
 // PHB Monster Templates with full stats for combat
 const MONSTER_TEMPLATES: Record<string, Omit<MonsterInstance, 'id' | 'position' | 'movementRemaining' | 'actionUsed' | 'bonusActionUsed' | 'reactionUsed'>> = {
   goblin: {
@@ -2759,6 +2814,31 @@ async function checkForEncounter(
     }
   }
   
+  // Handle objective - player reaching the campaign objective
+  if (hex.contents === 'objective') {
+    const session = await storage.getSoloSession(sessionId);
+    const objective = session?.objective as { type: string; description: string; completed: boolean } | null;
+    
+    if (objective && !objective.completed) {
+      await storage.createSoloLog({
+        sessionId,
+        type: 'discovery',
+        actor: 'player',
+        payload: { 
+          type: 'objective_reached', 
+          message: `You have reached the objective: ${objective.description}`,
+          objective: objective.description
+        }
+      });
+      
+      return { 
+        type: 'objective_reached', 
+        description: objective.description,
+        objectiveType: objective.type
+      };
+    }
+  }
+  
   return null;
 }
 
@@ -4006,6 +4086,28 @@ Make it appropriate for the character's level and class. Be creative and atmosph
         }
       });
       
+      // Place the campaign objective on a reachable tile far from the start
+      const objectiveCandidates = mapLayout.filter(h => 
+        h.walkable && 
+        !h.contents && // Not occupied by treasure, monsters, or exits
+        h.q > 25 && h.r > 15 && // Far half of the map
+        h.q < 39 && h.r < 29 // Not on border
+      );
+      
+      let objectiveHex: { q: number; r: number } | null = null;
+      if (objectiveCandidates.length > 0) {
+        const selectedObjective = objectiveCandidates[Math.floor(Math.random() * objectiveCandidates.length)];
+        objectiveHex = { q: selectedObjective.q, r: selectedObjective.r };
+        selectedObjective.contents = 'objective';
+      } else {
+        // Fallback: place in a guaranteed position if no candidates
+        const fallbackHex = mapLayout.find(h => h.q === 30 && h.r === 20 && h.walkable);
+        if (fallbackHex) {
+          objectiveHex = { q: fallbackHex.q, r: fallbackHex.r };
+          fallbackHex.contents = 'objective';
+        }
+      }
+      
       const map = await storage.createSoloMap({
         sessionId: session.id,
         name: campaignData.startingLocation || "Starting Area",
@@ -4016,7 +4118,21 @@ Make it appropriate for the character's level and class. Be creative and atmosph
         layout: mapLayout,
         fogState: initialFogState, // Reveal hexes based on character vision
         playerPosition: startingPosition,
-        exits: zoneExits
+        exits: zoneExits,
+        objectiveHex: objectiveHex,
+        hasObjective: objectiveHex !== null
+      });
+      
+      // Update session with objective info
+      await storage.updateSoloSession(session.id, userId, {
+        objective: {
+          type: 'main',
+          description: campaignData.mainObjective || 'Complete the adventure',
+          targetMapId: map.id,
+          targetHex: objectiveHex,
+          discovered: false,
+          completed: false
+        }
       });
 
       // Update session with map ID
@@ -6730,6 +6846,121 @@ Keep responses concise but immersive. Stay in character as the DM.`;
     } catch (error) {
       console.error("Travel error:", error);
       res.status(500).json({ error: "Failed to travel" });
+    }
+  });
+
+  // Complete mission objective and generate rewards
+  app.post("/api/solo-sessions/:id/complete-objective", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const sessionId = req.params.id;
+
+      const session = await storage.getSoloSession(sessionId);
+      if (!session || session.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+
+      const objective = session.objective as { type: string; description: string; completed: boolean } | null;
+      if (!objective) {
+        res.status(400).json({ error: "No objective to complete" });
+        return;
+      }
+
+      if (objective.completed) {
+        res.status(400).json({ error: "Objective already completed" });
+        return;
+      }
+
+      const character = await storage.getCharacter(session.characterId);
+      if (!character) {
+        res.status(404).json({ error: "Character not found" });
+        return;
+      }
+
+      // Generate random reward options (2-3 choices)
+      const rewardOptions = generateMissionRewards(character.level);
+
+      // Mark objective as completed
+      const updatedObjective = { ...objective, completed: true };
+      const completedCount = (session.objectivesCompleted || 0) + 1;
+      await storage.updateSoloSession(sessionId, userId, { 
+        objective: updatedObjective,
+        objectivesCompleted: completedCount,
+        status: 'completed'
+      });
+
+      // Calculate XP reward based on character level
+      const xpReward = character.level * 100 + Math.floor(Math.random() * 50) + 50;
+
+      // Log completion
+      await storage.createSoloLog({
+        sessionId,
+        type: 'narrative',
+        actor: 'DM',
+        payload: { 
+          message: `Congratulations! You have completed the objective: ${objective.description}`,
+          xpReward,
+          rewardOptions
+        }
+      });
+
+      res.json({ 
+        success: true,
+        message: `Mission Complete: ${objective.description}`,
+        xpReward,
+        rewardOptions,
+        objectivesCompleted: completedCount
+      });
+    } catch (error) {
+      console.error("Complete objective error:", error);
+      res.status(500).json({ error: "Failed to complete objective" });
+    }
+  });
+
+  // Claim mission reward
+  app.post("/api/solo-sessions/:id/claim-reward", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const sessionId = req.params.id;
+      const { rewardIndex, xpReward } = req.body;
+
+      const session = await storage.getSoloSession(sessionId);
+      if (!session || session.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+
+      const character = await storage.getCharacter(session.characterId);
+      if (!character) {
+        res.status(404).json({ error: "Character not found" });
+        return;
+      }
+
+      // Add XP
+      if (xpReward && xpReward > 0) {
+        await storage.addExperience(character.id, xpReward);
+      }
+
+      // Add reward item to inventory (if item reward was selected)
+      // For now, just log the reward claim
+      await storage.createSoloLog({
+        sessionId,
+        type: 'narrative',
+        actor: character.name,
+        payload: { 
+          message: `Claimed reward and gained ${xpReward} XP!`,
+          rewardIndex
+        }
+      });
+
+      res.json({ 
+        success: true,
+        message: `Reward claimed! Gained ${xpReward} XP.`
+      });
+    } catch (error) {
+      console.error("Claim reward error:", error);
+      res.status(500).json({ error: "Failed to claim reward" });
     }
   });
 

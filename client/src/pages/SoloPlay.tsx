@@ -46,7 +46,9 @@ import {
   Send,
   Compass,
   ChevronDown,
-  ChevronUp
+  ChevronUp,
+  Coins,
+  Package
 } from "lucide-react";
 import {
   Dialog,
@@ -219,6 +221,42 @@ async function travelToLocation(sessionId: string, locationName: string, environ
     body: JSON.stringify({ locationName, environmentType }),
   });
   if (!res.ok) throw new Error("Failed to travel");
+  return res.json();
+}
+
+interface MissionReward {
+  type: 'gold' | 'item' | 'bonus_xp';
+  name: string;
+  description: string;
+  value: number;
+  rarity?: string;
+}
+
+async function completeObjective(sessionId: string): Promise<{
+  success: boolean;
+  message: string;
+  xpReward: number;
+  rewardOptions: MissionReward[];
+  objectivesCompleted: number;
+}> {
+  const res = await fetch(`/api/solo-sessions/${sessionId}/complete-objective`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+  });
+  if (!res.ok) {
+    const err = await res.json();
+    throw new Error(err.error || "Failed to complete objective");
+  }
+  return res.json();
+}
+
+async function claimReward(sessionId: string, rewardIndex: number, xpReward: number): Promise<any> {
+  const res = await fetch(`/api/solo-sessions/${sessionId}/claim-reward`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ rewardIndex, xpReward }),
+  });
+  if (!res.ok) throw new Error("Failed to claim reward");
   return res.json();
 }
 
@@ -964,6 +1002,32 @@ function SoloHexGrid({
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText('🌀', x, y);
+        ctx.restore();
+      } else if (cell.contents === 'objective') {
+        // Draw objective marker with pulsing effect
+        ctx.save();
+        const pulseTime = Date.now() / 500;
+        const pulseScale = 1 + Math.sin(pulseTime) * 0.1;
+        
+        // Glowing ring effect
+        ctx.shadowColor = '#ff6600';
+        ctx.shadowBlur = 20;
+        
+        // Draw objective glow
+        ctx.beginPath();
+        ctx.arc(x, y, HEX_SIZE * 0.55 * pulseScale, 0, Math.PI * 2);
+        const objGrad = ctx.createRadialGradient(x, y, 0, x, y, HEX_SIZE * 0.55);
+        objGrad.addColorStop(0, 'rgba(255, 200, 50, 0.95)');
+        objGrad.addColorStop(0.5, 'rgba(255, 150, 0, 0.7)');
+        objGrad.addColorStop(1, 'rgba(200, 100, 0, 0.4)');
+        ctx.fillStyle = objGrad;
+        ctx.fill();
+        
+        // Draw star icon for objective
+        ctx.font = '24px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('⭐', x, y);
         ctx.restore();
       }
     });
@@ -2941,6 +3005,100 @@ function LevelUpModal({ isOpen, onClose, characterId, character, onLevelUpComple
             </DialogFooter>
           </div>
         )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+interface MissionCompleteModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  message: string;
+  xpReward: number;
+  rewardOptions: MissionReward[];
+  onClaimReward: (rewardIndex: number, xpReward: number) => void;
+}
+
+function MissionCompleteModal({ isOpen, onClose, message, xpReward, rewardOptions, onClaimReward }: MissionCompleteModalProps) {
+  const [selectedReward, setSelectedReward] = useState<number | null>(null);
+  
+  const handleClaim = () => {
+    if (selectedReward !== null) {
+      const reward = rewardOptions[selectedReward];
+      const totalXP = reward.type === 'bonus_xp' ? xpReward + reward.value : xpReward;
+      onClaimReward(selectedReward, totalXP);
+    }
+  };
+  
+  return (
+    <Dialog open={isOpen} onOpenChange={onClose}>
+      <DialogContent className="bg-gray-900 border-2 border-amber-600 max-w-lg">
+        <DialogHeader>
+          <DialogTitle className="text-2xl font-display text-amber-400 flex items-center gap-2">
+            <Star className="w-6 h-6 text-yellow-400 fill-yellow-400" />
+            Mission Complete!
+          </DialogTitle>
+          <DialogDescription className="text-amber-200/80">
+            {message}
+          </DialogDescription>
+        </DialogHeader>
+        
+        <div className="space-y-4">
+          <div className="text-center py-4 bg-amber-900/30 rounded-lg border border-amber-600/50">
+            <div className="text-amber-400 text-sm">Base XP Reward</div>
+            <div className="text-2xl font-bold text-amber-100">+{xpReward} XP</div>
+          </div>
+          
+          <div className="space-y-2">
+            <div className="text-amber-200 font-medium">Choose Your Reward:</div>
+            {rewardOptions.map((reward, index) => (
+              <div
+                key={index}
+                onClick={() => setSelectedReward(index)}
+                className={`p-3 rounded-lg border cursor-pointer transition-all ${
+                  selectedReward === index 
+                    ? 'border-amber-500 bg-amber-900/50' 
+                    : 'border-gray-700 bg-gray-800/50 hover:border-amber-600/50'
+                }`}
+                data-testid={`reward-option-${index}`}
+              >
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    {reward.type === 'gold' && <Coins className="w-5 h-5 text-yellow-400" />}
+                    {reward.type === 'item' && <Package className="w-5 h-5 text-purple-400" />}
+                    {reward.type === 'bonus_xp' && <Sparkles className="w-5 h-5 text-blue-400" />}
+                    <div>
+                      <div className="text-amber-100 font-medium">{reward.name}</div>
+                      <div className="text-xs text-gray-400">{reward.description}</div>
+                    </div>
+                  </div>
+                  {reward.rarity && (
+                    <span className={`text-xs px-2 py-1 rounded ${
+                      reward.rarity === 'common' ? 'bg-gray-700 text-gray-300' :
+                      reward.rarity === 'uncommon' ? 'bg-green-900/50 text-green-400' :
+                      reward.rarity === 'rare' ? 'bg-blue-900/50 text-blue-400' :
+                      'bg-purple-900/50 text-purple-400'
+                    }`}>
+                      {reward.rarity}
+                    </span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+        
+        <DialogFooter>
+          <Button
+            onClick={handleClaim}
+            disabled={selectedReward === null}
+            className="w-full bg-amber-600 hover:bg-amber-700"
+            data-testid="button-claim-reward"
+          >
+            <Trophy className="w-4 h-4 mr-2" />
+            Claim Reward
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
@@ -7041,6 +7199,11 @@ export default function SoloPlay() {
     targetEnvironment: string;
     description: string;
   } | null>(null);
+  const [missionCompletionData, setMissionCompletionData] = useState<{
+    message: string;
+    xpReward: number;
+    rewardOptions: MissionReward[];
+  } | null>(null);
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['solo-session', id],
@@ -7055,7 +7218,6 @@ export default function SoloPlay() {
       queryClient.invalidateQueries({ queryKey: ['solo-session', id] });
       if (result.encounterTriggered) {
         if (result.encounterTriggered.type === 'zone_exit') {
-          // Show zone transition confirmation
           setPendingZoneTransition({
             targetZone: result.encounterTriggered.targetZone,
             targetEnvironment: result.encounterTriggered.targetEnvironment,
@@ -7065,6 +7227,8 @@ export default function SoloPlay() {
             title: "Zone Exit Found!",
             description: result.encounterTriggered.description,
           });
+        } else if (result.encounterTriggered.type === 'objective_reached') {
+          completeObjectiveMutation.mutate();
         } else if (result.encounterTriggered.type === 'treasure') {
           toast({
             title: "Treasure Found!",
@@ -7215,6 +7379,49 @@ export default function SoloPlay() {
   const handleTravel = useCallback((locationName: string, environmentType: string) => {
     travelMutation.mutate({ locationName, environmentType });
   }, [travelMutation]);
+
+  const completeObjectiveMutation = useMutation({
+    mutationFn: () => completeObjective(id!),
+    onSuccess: (result) => {
+      queryClient.invalidateQueries({ queryKey: ['solo-session', id] });
+      setMissionCompletionData({
+        message: result.message,
+        xpReward: result.xpReward,
+        rewardOptions: result.rewardOptions
+      });
+      toast({
+        title: "Mission Complete!",
+        description: result.message,
+      });
+    },
+    onError: () => {
+      toast({
+        title: "Error",
+        description: "Could not complete objective.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const claimRewardMutation = useMutation({
+    mutationFn: ({ rewardIndex, xpReward }: { rewardIndex: number; xpReward: number }) => 
+      claimReward(id!, rewardIndex, xpReward),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['solo-session', id] });
+      setMissionCompletionData(null);
+      toast({
+        title: "Reward Claimed!",
+        description: "Your reward has been added.",
+      });
+    },
+    onError: () => {
+      toast({
+        title: "Error",
+        description: "Could not claim reward.",
+        variant: "destructive",
+      });
+    },
+  });
 
   useEffect(() => {
     const handleKeyPress = (e: KeyboardEvent) => {
@@ -7474,6 +7681,19 @@ export default function SoloPlay() {
           setShowLevelUpModal(false);
         }}
       />
+
+      {missionCompletionData && (
+        <MissionCompleteModal
+          isOpen={!!missionCompletionData}
+          onClose={() => setMissionCompletionData(null)}
+          message={missionCompletionData.message}
+          xpReward={missionCompletionData.xpReward}
+          rewardOptions={missionCompletionData.rewardOptions}
+          onClaimReward={(rewardIndex, xpReward) => {
+            claimRewardMutation.mutate({ rewardIndex, xpReward });
+          }}
+        />
+      )}
 
       {/* Zone Transition Dialog */}
       <Dialog open={!!pendingZoneTransition} onOpenChange={(open) => !open && setPendingZoneTransition(null)}>
