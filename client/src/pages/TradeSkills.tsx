@@ -766,33 +766,35 @@ export default function TradeSkills() {
   const coins = character.coins as { cp: number; sp: number; ep: number; gp: number; pp: number } || { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 };
 
   return (
-    <div 
-      className="min-h-screen p-4 relative"
-      style={{
-        backgroundImage: `url(${bunnyHillsBackground})`,
-        backgroundSize: 'cover',
-        backgroundPosition: 'center',
-        backgroundAttachment: 'fixed'
-      }}
-    >
-      <div className="absolute inset-0 bg-amber-50/70 backdrop-blur-[2px]" />
-      <div className="max-w-7xl mx-auto relative z-10">
-        <div className="flex items-center justify-between mb-6">
-          <div className="flex items-center gap-4">
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => navigate(`/characters/${characterId}/edit`)}
-              className="text-amber-700 hover:bg-amber-100 bg-white/50"
-              data-testid="button-back"
-            >
-              <ArrowLeft className="w-5 h-5" />
-            </Button>
-            <div className="bg-white/80 px-4 py-2 rounded-lg">
-              <h1 className="text-3xl font-display text-amber-900">Bunny Berry Hills</h1>
-              <p className="text-amber-700">{character.name} - Trade Skills Zone</p>
+    <div className="min-h-screen relative">
+      <div 
+        className="fixed inset-0 z-0"
+        style={{
+          backgroundImage: `url(${bunnyHillsBackground})`,
+          backgroundSize: 'cover',
+          backgroundPosition: 'center bottom',
+          backgroundRepeat: 'no-repeat'
+        }}
+      />
+      <div className="fixed inset-0 z-0 bg-gradient-to-t from-amber-100/95 via-amber-50/85 to-amber-50/80" />
+      <div className="relative z-10 p-4 min-h-screen">
+        <div className="max-w-7xl mx-auto">
+          <div className="flex items-center justify-between mb-6">
+            <div className="flex items-center gap-4">
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => navigate(`/characters/${characterId}/edit`)}
+                className="text-amber-700 hover:bg-amber-200 bg-amber-100 border border-amber-300"
+                data-testid="button-back"
+              >
+                <ArrowLeft className="w-5 h-5" />
+              </Button>
+              <div className="parchment-light px-4 py-2 rounded-lg border-2 border-amber-300 shadow-md">
+                <h1 className="text-3xl font-display text-amber-900">Bunny Berry Hills</h1>
+                <p className="text-amber-700">{character.name} - Trade Skills Zone</p>
+              </div>
             </div>
-          </div>
           <div className="flex items-center gap-4">
             {timeState && (
               <div className="flex items-center gap-3 px-4 py-2 bg-blue-50 rounded-lg border border-blue-200" data-testid="time-display">
@@ -1912,6 +1914,7 @@ export default function TradeSkills() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      </div>
     </div>
   );
 }
