@@ -54,22 +54,58 @@ import { BUNNY_BERRY_HILLS, BUNNY_BERRY_REGIONS, type TradeRegionData } from "@s
 import { CRAFTING_PROFESSIONS, getProfessionBySlug, getRecipesForProfession, CRAFTING_RECIPES, type CraftingProfessionData, type CraftingRecipe } from "@shared/craftingProfessions";
 import { CRAFTING_MATERIALS, getMaterialsForRegion, getMaterialBySlug, type CraftingMaterialData } from "@shared/craftingMaterials";
 import grinkPortrait from "@assets/generated_images/gnarly_goblin_vendor_portrait.png";
+import berryBurrowsTile from "@assets/generated_images/berry_burrows_camp_tile.png";
+import berryMeadowsTile from "@assets/generated_images/berry_meadows_region_tile.png";
+import bunnyWarrensTile from "@assets/generated_images/bunny_warrens_region_tile.png";
+import timberThicketsTile from "@assets/generated_images/timber_thickets_region_tile.png";
+import crystalCavesTile from "@assets/generated_images/crystal_caves_region_tile.png";
+import potteryPitsTile from "@assets/generated_images/pottery_pits_region_tile.png";
+import forgeFoothillsTile from "@assets/generated_images/forge_foothills_region_tile.png";
+import weaversWealdTile from "@assets/generated_images/weaver's_weald_region_tile.png";
+import tinkersTarnsTile from "@assets/generated_images/tinker's_tarns_region_tile.png";
 import { GRINK_THE_HAGGLER, VENDOR_ITEM_POOL } from "@shared/tradeVendors";
 import { QUEST_TEMPLATES, type QuestTemplateData, type QuestReward } from "@shared/tradeQuests";
+import { REGION_ENCOUNTERS, rollEncounter, getBossLair, getAmbientDescription, type EncounterEntry, type BossLair } from "@shared/tradeEncounters";
+import { calculateTravelTime, getRegionForQR, getBorderBleedRegions, type TravelResult } from "@shared/tradeTravel";
 
 function getRegionBySlug(slug: string): TradeRegionData | undefined {
   return BUNNY_BERRY_REGIONS.find(r => r.slug === slug);
 }
 
 const REGION_ICONS: Record<string, LucideIcon> = {
-  "sunny-slopes": TreePine,
-  "misty-marshes": Droplets,
-  "crystal-caves": Diamond,
-  "wildflower-meadows": Flower2,
   "berry-burrows": Tent,
-  "ancient-grove": Leaf,
-  "shimmering-pond": Shell,
-  "windy-ridge": Mountain
+  "berry-meadows": Flower2,
+  "bunny-warrens": Shell,
+  "timber-thickets": TreePine,
+  "crystal-caves": Diamond,
+  "pottery-pits": Droplets,
+  "forge-foothills": Mountain,
+  "weavers-weald": Leaf,
+  "tinkers-tarns": Droplets
+};
+
+const REGION_TILES: Record<string, string> = {
+  "berry-burrows": berryBurrowsTile,
+  "berry-meadows": berryMeadowsTile,
+  "bunny-warrens": bunnyWarrensTile,
+  "timber-thickets": timberThicketsTile,
+  "crystal-caves": crystalCavesTile,
+  "pottery-pits": potteryPitsTile,
+  "forge-foothills": forgeFoothillsTile,
+  "weavers-weald": weaversWealdTile,
+  "tinkers-tarns": tinkersTarnsTile
+};
+
+const REGION_COLORS_NEW: Record<string, string> = {
+  "berry-burrows": "#8B4513",
+  "berry-meadows": "#90EE90",
+  "bunny-warrens": "#DEB887",
+  "timber-thickets": "#228B22",
+  "crystal-caves": "#87CEEB",
+  "pottery-pits": "#CD853F",
+  "forge-foothills": "#B22222",
+  "weavers-weald": "#DDA0DD",
+  "tinkers-tarns": "#4682B4"
 };
 
 const RARITY_COLORS: Record<string, string> = {
@@ -662,27 +698,28 @@ export default function TradeSkills() {
   function getRegionForHex(q: number, r: number): string {
     const dist = Math.max(Math.abs(q), Math.abs(r), Math.abs(-q - r));
     if (dist <= 1) return "berry-burrows";
-    const angle = Math.atan2(r - (-q - r) / 2, q * 1.5) + Math.PI;
-    const sector = Math.floor(angle / (Math.PI / 4)) % 8;
-    const regions = [
-      "sunny-slopes", "misty-marshes", "crystal-caves", "wildflower-meadows",
-      "ancient-grove", "shimmering-pond", "windy-ridge", "sunny-slopes"
-    ];
-    return regions[sector];
+    
+    const angle = Math.atan2(r, q);
+    const normalizedAngle = ((angle * 180 / Math.PI) + 360) % 360;
+    
+    if (normalizedAngle >= 337.5 || normalizedAngle < 22.5) return "weavers-weald";
+    if (normalizedAngle >= 22.5 && normalizedAngle < 67.5) return "bunny-warrens";
+    if (normalizedAngle >= 67.5 && normalizedAngle < 112.5) return "pottery-pits";
+    if (normalizedAngle >= 112.5 && normalizedAngle < 157.5) return "crystal-caves";
+    if (normalizedAngle >= 157.5 && normalizedAngle < 202.5) return "forge-foothills";
+    if (normalizedAngle >= 202.5 && normalizedAngle < 247.5) return "timber-thickets";
+    if (normalizedAngle >= 247.5 && normalizedAngle < 292.5) return "tinkers-tarns";
+    if (normalizedAngle >= 292.5 && normalizedAngle < 337.5) return "berry-meadows";
+    
+    return "berry-meadows";
   }
 
   function getRegionColor(regionSlug: string): string {
-    const colors: Record<string, string> = {
-      "berry-burrows": "#8B4513",
-      "sunny-slopes": "#90EE90",
-      "misty-marshes": "#87CEEB",
-      "crystal-caves": "#E6E6FA",
-      "wildflower-meadows": "#FFB6C1",
-      "ancient-grove": "#228B22",
-      "shimmering-pond": "#00CED1",
-      "windy-ridge": "#D3D3D3"
-    };
-    return colors[regionSlug] || "#CCCCCC";
+    return REGION_COLORS_NEW[regionSlug] || "#CCCCCC";
+  }
+  
+  function getRegionTile(regionSlug: string): string | undefined {
+    return REGION_TILES[regionSlug];
   }
 
   const generateMapHexes = useMemo(() => {
@@ -814,12 +851,46 @@ export default function TradeSkills() {
                     </CardDescription>
                   </CardHeader>
                   <CardContent>
-                    <div className="relative w-full aspect-square max-w-[500px] mx-auto bg-amber-50 rounded-lg border border-amber-200">
+                    <div className="relative w-full aspect-square max-w-[500px] mx-auto bg-amber-50 rounded-lg border border-amber-200 overflow-hidden">
                       <svg viewBox="0 0 440 440" className="w-full h-full">
+                        <defs>
+                          <pattern id="pattern-berry-burrows" patternUnits="objectBoundingBox" width="1" height="1">
+                            <image href={berryBurrowsTile} width="80" height="80" preserveAspectRatio="xMidYMid slice" />
+                          </pattern>
+                          <pattern id="pattern-berry-meadows" patternUnits="objectBoundingBox" width="1" height="1">
+                            <image href={berryMeadowsTile} width="80" height="80" preserveAspectRatio="xMidYMid slice" />
+                          </pattern>
+                          <pattern id="pattern-bunny-warrens" patternUnits="objectBoundingBox" width="1" height="1">
+                            <image href={bunnyWarrensTile} width="80" height="80" preserveAspectRatio="xMidYMid slice" />
+                          </pattern>
+                          <pattern id="pattern-timber-thickets" patternUnits="objectBoundingBox" width="1" height="1">
+                            <image href={timberThicketsTile} width="80" height="80" preserveAspectRatio="xMidYMid slice" />
+                          </pattern>
+                          <pattern id="pattern-crystal-caves" patternUnits="objectBoundingBox" width="1" height="1">
+                            <image href={crystalCavesTile} width="80" height="80" preserveAspectRatio="xMidYMid slice" />
+                          </pattern>
+                          <pattern id="pattern-pottery-pits" patternUnits="objectBoundingBox" width="1" height="1">
+                            <image href={potteryPitsTile} width="80" height="80" preserveAspectRatio="xMidYMid slice" />
+                          </pattern>
+                          <pattern id="pattern-forge-foothills" patternUnits="objectBoundingBox" width="1" height="1">
+                            <image href={forgeFoothillsTile} width="80" height="80" preserveAspectRatio="xMidYMid slice" />
+                          </pattern>
+                          <pattern id="pattern-weavers-weald" patternUnits="objectBoundingBox" width="1" height="1">
+                            <image href={weaversWealdTile} width="80" height="80" preserveAspectRatio="xMidYMid slice" />
+                          </pattern>
+                          <pattern id="pattern-tinkers-tarns" patternUnits="objectBoundingBox" width="1" height="1">
+                            <image href={tinkersTarnsTile} width="80" height="80" preserveAspectRatio="xMidYMid slice" />
+                          </pattern>
+                          <filter id="fog-filter">
+                            <feGaussianBlur stdDeviation="2" />
+                            <feColorMatrix type="matrix" values="0.3 0 0 0 0.2  0 0.3 0 0 0.2  0 0 0.3 0 0.2  0 0 0 0.7 0" />
+                          </filter>
+                        </defs>
                         {generateMapHexes.map((hex) => {
                           const pos = hexToPixel(hex.q, hex.r);
-                          const regionColor = getRegionColor(hex.regionSlug);
                           const isSelected = selectedHex?.q === hex.q && selectedHex?.r === hex.r;
+                          const patternId = `pattern-${hex.regionSlug}`;
+                          const isBossLair = getBossLair(hex.regionSlug)?.hexCoord === `${Math.abs(hex.r + 6)}${String.fromCharCode(65 + hex.q + 5)}`;
                           return (
                             <g
                               key={`${hex.q},${hex.r}`}
@@ -829,15 +900,16 @@ export default function TradeSkills() {
                                 }
                                 setSelectedHex(hex);
                               }}
-                              className="cursor-pointer"
+                              className="cursor-pointer transition-transform hover:scale-105"
                               data-testid={`hex-${hex.q}-${hex.r}`}
                             >
                               <path
                                 d={getHexPath(pos.x, pos.y, HEX_SIZE - 2)}
-                                fill={hex.revealed ? regionColor : "#666666"}
-                                stroke={isSelected ? "#FFD700" : "#8B4513"}
-                                strokeWidth={isSelected ? 3 : 1}
-                                opacity={hex.revealed ? 1 : 0.5}
+                                fill={hex.revealed ? `url(#${patternId})` : "#444444"}
+                                stroke={isSelected ? "#FFD700" : isBossLair && hex.revealed ? "#FF4500" : "#8B4513"}
+                                strokeWidth={isSelected ? 3 : isBossLair && hex.revealed ? 2 : 1}
+                                opacity={hex.revealed ? 1 : 0.4}
+                                filter={hex.revealed ? undefined : "url(#fog-filter)"}
                               />
                               {hex.hasNode && (
                                 <circle
@@ -849,19 +921,39 @@ export default function TradeSkills() {
                                   strokeWidth={2}
                                 />
                               )}
+                              {isBossLair && hex.revealed && (
+                                <text
+                                  x={pos.x}
+                                  y={pos.y + 4}
+                                  textAnchor="middle"
+                                  fontSize="16"
+                                  fill="#FF4500"
+                                >
+                                  💀
+                                </text>
+                              )}
                               {hex.regionSlug === "berry-burrows" && hex.q === 0 && hex.r === 0 && (
-                                <Tent
-                                  x={pos.x - 10}
-                                  y={pos.y - 10}
-                                  width={20}
-                                  height={20}
-                                  className="text-amber-800"
-                                />
+                                <text
+                                  x={pos.x}
+                                  y={pos.y + 4}
+                                  textAnchor="middle"
+                                  fontSize="18"
+                                >
+                                  🏕️
+                                </text>
                               )}
                             </g>
                           );
                         })}
                       </svg>
+                    </div>
+                    <div className="mt-4 grid grid-cols-3 gap-2 text-xs">
+                      {Object.entries(REGION_COLORS_NEW).slice(0, 9).map(([slug, color]) => (
+                        <div key={slug} className="flex items-center gap-1">
+                          <div className="w-3 h-3 rounded" style={{ backgroundColor: color }} />
+                          <span className="text-amber-700 capitalize">{slug.replace(/-/g, ' ')}</span>
+                        </div>
+                      ))}
                     </div>
                   </CardContent>
                 </Card>
@@ -871,16 +963,65 @@ export default function TradeSkills() {
                 {selectedHex && (
                   <Card className="parchment-light border-2 border-amber-200">
                     <CardHeader className="pb-2">
-                      <CardTitle className="font-display text-amber-800 text-lg">
-                        {getRegionBySlug(selectedHex.regionSlug)?.name || "Unknown Region"}
+                      <CardTitle className="font-display text-amber-800 text-lg flex items-center gap-2">
+                        {(() => {
+                          const Icon = REGION_ICONS[selectedHex.regionSlug];
+                          return Icon ? <Icon className="w-5 h-5" /> : null;
+                        })()}
+                        {getRegionBySlug(selectedHex.regionSlug)?.name || selectedHex.regionSlug.replace(/-/g, ' ').replace(/\b\w/g, l => l.toUpperCase())}
                       </CardTitle>
+                      <CardDescription className="text-xs text-amber-600">
+                        Hex ({selectedHex.q}, {selectedHex.r}) • 1 hour travel
+                      </CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-3">
                       {selectedHex.revealed ? (
                         <>
-                          <p className="text-sm text-amber-700">
-                            {getRegionBySlug(selectedHex.regionSlug)?.description}
+                          <p className="text-sm text-amber-700 italic">
+                            {getAmbientDescription(selectedHex.regionSlug)}
                           </p>
+                          
+                          {(() => {
+                            const bossLair = getBossLair(selectedHex.regionSlug);
+                            const hexCoord = `${Math.abs(selectedHex.r + 6)}${String.fromCharCode(65 + selectedHex.q + 5)}`;
+                            if (bossLair && bossLair.hexCoord === hexCoord) {
+                              return (
+                                <div className="p-3 bg-red-100 rounded-lg border-2 border-red-400">
+                                  <div className="flex items-center gap-2 mb-2">
+                                    <span className="text-xl">💀</span>
+                                    <span className="font-bold text-red-800">{bossLair.name}</span>
+                                  </div>
+                                  <p className="text-xs text-red-700 mb-2">{bossLair.description}</p>
+                                  <div className="flex items-center justify-between text-xs">
+                                    <span className="text-red-600">CR {bossLair.cr}</span>
+                                    <Badge variant="destructive">{bossLair.bossName}</Badge>
+                                  </div>
+                                </div>
+                              );
+                            }
+                            return null;
+                          })()}
+                          
+                          {(() => {
+                            const regionData = REGION_ENCOUNTERS[selectedHex.regionSlug];
+                            if (regionData && regionData.encounters) {
+                              const uniqueCreatures = [...new Set(regionData.encounters.map(e => e.name))].slice(0, 3);
+                              return (
+                                <div className="p-2 bg-amber-50 rounded border border-amber-200">
+                                  <div className="text-xs text-amber-700 mb-1 font-semibold">Common Encounters:</div>
+                                  <div className="flex flex-wrap gap-1">
+                                    {uniqueCreatures.map(creature => (
+                                      <Badge key={creature} variant="outline" className="text-xs">
+                                        {creature}
+                                      </Badge>
+                                    ))}
+                                  </div>
+                                </div>
+                              );
+                            }
+                            return null;
+                          })()}
+                          
                           {selectedHex.hasNode && selectedHex.nodeMaterial && (
                             <div className="p-3 bg-amber-100 rounded-lg border border-amber-300">
                               <div className="flex items-center justify-between mb-2">
@@ -906,7 +1047,7 @@ export default function TradeSkills() {
                               </Button>
                             </div>
                           )}
-                          {!selectedHex.hasNode && (
+                          {!selectedHex.hasNode && !getBossLair(selectedHex.regionSlug) && (
                             <p className="text-sm text-amber-600 italic">No resources found here.</p>
                           )}
                         </>
