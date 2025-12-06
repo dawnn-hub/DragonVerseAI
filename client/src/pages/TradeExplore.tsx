@@ -154,10 +154,20 @@ export default function TradeExplore() {
   const [isSearching, setIsSearching] = useState(false);
   const [searchResult, setSearchResult] = useState<SearchResult | null>(null);
   const [foundMaterial, setFoundMaterial] = useState<CraftingMaterialData | null>(null);
-  const [gatherQuantityRoll, setGatherQuantityRoll] = useState<{ roll: number; dc: number; quantity: number; message: string } | null>(null);
+  const [gatherQuantityRoll, setGatherQuantityRoll] = useState<{ 
+    roll: number; 
+    dc: number; 
+    quantity: number; 
+    message: string; 
+    modifier?: number; 
+    total?: number; 
+    skill?: string;
+    breakdown?: string[];
+  } | null>(null);
   const [showSearchDialog, setShowSearchDialog] = useState(false);
   const [showGatherDialog, setShowGatherDialog] = useState(false);
   const activityLogRef = useRef<HTMLDivElement>(null);
+  const [searchedHexes, setSearchedHexes] = useState<Set<string>>(new Set());
 
   const { data: character, isLoading: characterLoading } = useQuery({
     queryKey: [`/api/characters/${characterId}`],
@@ -439,9 +449,78 @@ export default function TradeExplore() {
     }
   };
 
+  const getGatherModifier = (): { modifier: number; skill: string; breakdown: string[] } => {
+    if (!character) return { modifier: 0, skill: 'Wisdom', breakdown: [] };
+    
+    const breakdown: string[] = [];
+    let modifier = 0;
+    let skill = 'Wisdom';
+    
+    const wisMod = character.wisdomMod || 0;
+    modifier += wisMod;
+    breakdown.push(`WIS ${wisMod >= 0 ? '+' : ''}${wisMod}`);
+    
+    if (character.skills?.nature?.proficient) {
+      const profBonus = character.proficiencyBonus || 2;
+      modifier += profBonus;
+      breakdown.push(`Nature +${profBonus}`);
+      skill = 'Nature';
+    }
+    
+    if (character.skills?.survival?.proficient) {
+      const profBonus = character.proficiencyBonus || 2;
+      if (!character.skills?.nature?.proficient) {
+        modifier += profBonus;
+        breakdown.push(`Survival +${profBonus}`);
+        skill = 'Survival';
+      }
+    }
+    
+    const inv = character.inventory as Array<{ name?: string; type?: string }> | undefined;
+    if (Array.isArray(inv)) {
+      const hasHerbalistKit = inv.some(i => 
+        i.name?.toLowerCase().includes('herbalism kit') || 
+        i.name?.toLowerCase().includes("herbalist's kit")
+      );
+      if (hasHerbalistKit && region?.biome === 'meadow') {
+        modifier += 2;
+        breakdown.push(`Herbalism Kit +2`);
+      }
+      
+      const hasProspectorsPick = inv.some(i => i.name?.toLowerCase().includes("prospector's pick"));
+      if (hasProspectorsPick && (region?.biome === 'cave' || region?.biome === 'volcanic')) {
+        modifier += 2;
+        breakdown.push(`Prospector's Pick +2`);
+      }
+      
+      const hasGatheringGloves = inv.some(i => i.name?.toLowerCase().includes('gathering gloves'));
+      if (hasGatheringGloves) {
+        modifier += 1;
+        breakdown.push(`Gathering Gloves +1`);
+      }
+    }
+    
+    return { modifier, skill, breakdown };
+  };
+
+  const isHexSearched = (q: number, r: number): boolean => {
+    return searchedHexes.has(`${q},${r}`);
+  };
+
   const handleSearch = () => {
     if (isSearching || regionMaterials.length === 0) return;
     
+    const hexKey = `${playerPosition.q},${playerPosition.r}`;
+    if (searchedHexes.has(hexKey)) {
+      toast({
+        title: "Already Searched",
+        description: "You've already thoroughly searched this area.",
+        variant: "destructive"
+      });
+      return;
+    }
+    
+    setSearchedHexes(prev => new Set(Array.from(prev).concat(hexKey)));
     setIsSearching(true);
     setSearchResult(null);
     setFoundMaterial(null);
@@ -537,6 +616,8 @@ export default function TradeExplore() {
     
     const roll = Math.floor(Math.random() * 20) + 1;
     const dc = getRarityDC(foundMaterial.rarity);
+    const { modifier: gatherMod, skill: gatherSkill, breakdown } = getGatherModifier();
+    const total = roll + gatherMod;
     
     let quantity = 0;
     let message = '';
@@ -547,8 +628,8 @@ export default function TradeExplore() {
     } else if (roll === 1) {
       quantity = 1;
       message = "Natural 1! You only managed to salvage 1.";
-    } else if (roll >= dc) {
-      const margin = roll - dc;
+    } else if (total >= dc) {
+      const margin = total - dc;
       quantity = Math.min(3, 2 + Math.floor(margin / 5));
       message = `Success! Gathered ${quantity} materials.`;
     } else {
@@ -556,14 +637,16 @@ export default function TradeExplore() {
       message = "Failed the DC but still got 1.";
     }
     
-    setGatherQuantityRoll({ roll, dc, quantity, message });
+    setGatherQuantityRoll({ roll, dc, quantity, message, modifier: gatherMod, total, skill: gatherSkill, breakdown });
     
     addLogEntry({
       type: 'gather',
       roll,
+      modifier: gatherMod,
+      total,
       dc,
-      success: roll >= dc,
-      message: `Gather roll (${roll} vs DC ${dc}): ${quantity}x ${foundMaterial.name}`,
+      success: total >= dc,
+      message: `${gatherSkill} (${roll}+${gatherMod}=${total} vs DC ${dc}): ${quantity}x ${foundMaterial.name}`,
       rarity: foundMaterial.rarity
     });
     
@@ -1354,29 +1437,34 @@ export default function TradeExplore() {
               </CardContent>
             </Card>
 
-            <Card className="bg-blue-900/40 border-blue-500/40">
+            <Card className={`${isHexSearched(playerPosition.q, playerPosition.r) ? 'bg-stone-700/40 border-stone-500/40' : 'bg-blue-900/40 border-blue-500/40'}`}>
               <CardHeader className="pb-2">
-                <CardTitle className="font-medieval text-blue-100 text-lg flex items-center gap-2">
+                <CardTitle className={`font-medieval text-lg flex items-center gap-2 ${isHexSearched(playerPosition.q, playerPosition.r) ? 'text-stone-400' : 'text-blue-100'}`}>
                   <Search className="w-5 h-5" />
                   Search Area
                 </CardTitle>
-                <CardDescription className="text-blue-200/70 text-xs">
-                  Uses {getSearchModifier().skill} (+{getSearchModifier().modifier})
+                <CardDescription className={`text-xs ${isHexSearched(playerPosition.q, playerPosition.r) ? 'text-stone-400/70' : 'text-blue-200/70'}`}>
+                  {isHexSearched(playerPosition.q, playerPosition.r) 
+                    ? 'Already searched this tile'
+                    : `Uses ${getSearchModifier().skill} (+${getSearchModifier().modifier})`
+                  }
                 </CardDescription>
               </CardHeader>
               <CardContent>
                 <Button 
                   onClick={handleSearch}
-                  disabled={isSearching}
-                  className="w-full bg-blue-600 hover:bg-blue-500"
+                  disabled={isSearching || isHexSearched(playerPosition.q, playerPosition.r)}
+                  className={`w-full ${isHexSearched(playerPosition.q, playerPosition.r) ? 'bg-stone-600 cursor-not-allowed' : 'bg-blue-600 hover:bg-blue-500'}`}
                   data-testid="button-search"
                 >
                   {isSearching ? (
                     <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                  ) : isHexSearched(playerPosition.q, playerPosition.r) ? (
+                    <Eye className="w-4 h-4 mr-2 opacity-50" />
                   ) : (
                     <Eye className="w-4 h-4 mr-2" />
                   )}
-                  {isSearching ? 'Searching...' : 'Search This Tile'}
+                  {isSearching ? 'Searching...' : isHexSearched(playerPosition.q, playerPosition.r) ? 'Already Searched' : 'Search This Tile'}
                 </Button>
               </CardContent>
             </Card>
@@ -1672,16 +1760,22 @@ export default function TradeExplore() {
                       {foundMaterial.rarity}
                     </Badge>
                   </div>
-                  <p className="text-emerald-200/70 text-sm mb-3">
+                  <p className="text-emerald-200/70 text-sm mb-2">
                     Roll to determine how much you gather. DC {getRarityDC(foundMaterial.rarity)} based on rarity.
                   </p>
+                  {getGatherModifier().breakdown.length > 0 && (
+                    <div className="bg-stone-800/50 rounded p-2 mb-3 text-xs text-amber-200/80">
+                      <span className="font-medium">Your modifiers: </span>
+                      {getGatherModifier().breakdown.join(', ')} = <span className="text-emerald-400">+{getGatherModifier().modifier}</span>
+                    </div>
+                  )}
                   <Button 
                     onClick={handleGatherQuantityRoll}
                     className="w-full bg-emerald-600 hover:bg-emerald-500"
                     data-testid="button-gather-roll"
                   >
                     <Dices className="w-4 h-4 mr-2" />
-                    Roll to Gather (DC {getRarityDC(foundMaterial.rarity)})
+                    Roll to Gather (D20{getGatherModifier().modifier > 0 ? `+${getGatherModifier().modifier}` : ''} vs DC {getRarityDC(foundMaterial.rarity)})
                   </Button>
                 </div>
               )}
@@ -1690,7 +1784,7 @@ export default function TradeExplore() {
                 <div className={`rounded-lg p-4 border ${
                   gatherQuantityRoll.roll === 20 ? 'bg-yellow-900/40 border-yellow-500/50' :
                   gatherQuantityRoll.roll === 1 ? 'bg-red-900/40 border-red-500/50' :
-                  gatherQuantityRoll.roll >= gatherQuantityRoll.dc ? 'bg-emerald-900/40 border-emerald-500/50' :
+                  (gatherQuantityRoll.total || gatherQuantityRoll.roll) >= gatherQuantityRoll.dc ? 'bg-emerald-900/40 border-emerald-500/50' :
                   'bg-stone-900/50 border-stone-600/50'
                 }`}>
                   <div className="flex items-center justify-center gap-4 mb-3">
@@ -1698,13 +1792,30 @@ export default function TradeExplore() {
                       <div className={`text-4xl font-bold ${
                         gatherQuantityRoll.roll === 20 ? 'text-yellow-400' :
                         gatherQuantityRoll.roll === 1 ? 'text-red-400' :
-                        gatherQuantityRoll.roll >= gatherQuantityRoll.dc ? 'text-emerald-400' :
-                        'text-stone-400'
+                        'text-blue-300'
                       }`}>
                         {gatherQuantityRoll.roll}
                       </div>
                       <div className="text-xs text-amber-200/70">D20 Roll</div>
                     </div>
+                    {gatherQuantityRoll.modifier !== undefined && gatherQuantityRoll.modifier !== 0 && (
+                      <>
+                        <div className="text-2xl text-amber-200/50">+</div>
+                        <div className="text-center">
+                          <div className="text-2xl font-bold text-amber-200">{gatherQuantityRoll.modifier}</div>
+                          <div className="text-xs text-amber-200/70">{gatherQuantityRoll.skill || 'Modifier'}</div>
+                        </div>
+                        <div className="text-2xl text-amber-200/50">=</div>
+                        <div className="text-center">
+                          <div className={`text-3xl font-bold ${
+                            (gatherQuantityRoll.total || gatherQuantityRoll.roll) >= gatherQuantityRoll.dc ? 'text-emerald-400' : 'text-stone-400'
+                          }`}>
+                            {gatherQuantityRoll.total}
+                          </div>
+                          <div className="text-xs text-amber-200/70">Total</div>
+                        </div>
+                      </>
+                    )}
                     <div className="text-2xl text-amber-200/50">vs</div>
                     <div className="text-center">
                       <div className="text-2xl font-bold text-amber-200">DC {gatherQuantityRoll.dc}</div>
@@ -1712,10 +1823,16 @@ export default function TradeExplore() {
                     </div>
                   </div>
                   
+                  {gatherQuantityRoll.breakdown && gatherQuantityRoll.breakdown.length > 0 && (
+                    <div className="text-center mb-2 text-xs text-amber-200/60">
+                      Modifiers: {gatherQuantityRoll.breakdown.join(', ')}
+                    </div>
+                  )}
+                  
                   <p className={`text-center font-medium mb-2 ${
                     gatherQuantityRoll.roll === 20 ? 'text-yellow-300' :
                     gatherQuantityRoll.roll === 1 ? 'text-red-300' :
-                    gatherQuantityRoll.roll >= gatherQuantityRoll.dc ? 'text-emerald-300' :
+                    (gatherQuantityRoll.total || gatherQuantityRoll.roll) >= gatherQuantityRoll.dc ? 'text-emerald-300' :
                     'text-stone-400'
                   }`}>
                     {gatherQuantityRoll.message}
@@ -1725,7 +1842,7 @@ export default function TradeExplore() {
                     <Badge 
                       className={`text-lg px-3 py-1 ${
                         gatherQuantityRoll.roll === 20 ? 'bg-yellow-600' :
-                        gatherQuantityRoll.roll >= gatherQuantityRoll.dc ? 'bg-emerald-600' :
+                        (gatherQuantityRoll.total || gatherQuantityRoll.roll) >= gatherQuantityRoll.dc ? 'bg-emerald-600' :
                         'bg-stone-600'
                       }`}
                     >
