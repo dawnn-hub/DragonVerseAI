@@ -1,0 +1,60 @@
+Random Generation System for Crafting Materials in Bunny Berry Hills
+To make Bunny Berry Hills a dynamic and replayable farming zone in your D&D 5e campaign, crafting materials are generated procedurally across the map using a combination of fixed regional themes, random spawning mechanics, and player-influenced factors. This system ensures variety, encourages exploration, and ties into the zone's whimsical berry-and-bunny theme. Materials respawn over time, with rarity tiers influencing discovery chances, and environmental events adding unpredictability. Players use Survival, Nature, or Investigation checks (modified by proficiency in relevant artisan tools) to forage or mine them.
+The map's 10x10 hex grid (100 hexes total, each ~1 mile) serves as the foundation. Each hex belongs to one of the eight thematic regions, but materials can "bleed" slightly into adjacent hexes for organic feel (e.g., a forest hex might have stray ore veins if near foothills). Generation happens at the start of each session or after in-game events like rests or weather changes. As DM, you can roll dice or use random tables to populate hexes; for larger groups, consider digital tools like random number generators to speed things up.
+Core Mechanics of Material Generation
+
+Spawning Frequency and Respawn: Materials appear as "nodes" (e.g., berry bushes, ore veins, animal dens) in each hex. At dawn each in-game day, roll 1d6 per hex: On a 4-6, 1d4 new nodes spawn; on a 1-3, existing ones grow or refresh. Nodes deplete after harvesting (successful check yields 1d6+Proficiency Bonus units) but respawn after 1d4 days. Magic like plant growth can force immediate respawns in a hex (affecting 1d6 nodes).
+Rarity Tiers: Materials are categorized by rarity to balance economy and progression:
+Common (60% chance): Basic items, easy to find (DC 10 check).
+Uncommon (25% chance): Moderate quality, some buffs (DC 12-15).
+Rare (10% chance): High-value, magical properties (DC 15-18).
+Epic (5% chance): Legendary, quest-worthy (DC 20+; often guarded by encounters).
+Roll a d100 per node to determine rarity, adjusted by region (e.g., +20% to rare metals in Crystal Caves).
+
+Quantity and Quality Modifiers:
+Environmental Factors: Weather affects spawns—rainy days (+1d6 herbs in meadows), full moons (+rare bunny variants in warrens). Random events (1d20 table below) can surge or deplete materials.
+Player Influence: Overharvesting a hex (e.g., clearing all nodes) triggers a "blight" (no spawns for 1d4 days). Sustainable practices (e.g., leaving some berries) grant bonuses like advantage on future checks.
+Tool Proficiency Bonus: Using the right tool (e.g., herbalism kit for plants) adds +2 to checks and yield.
+
+Discovery and Harvesting: Players must explore hexes to spot nodes (Passive Perception or active Search action). Harvesting requires a check: Success gathers materials; failure might damage them or trigger encounters (e.g., angry bunnies). Critical success doubles yield; critical failure destroys the node.
+Random Event Table (Roll 1d20 once per session or per hex explored):RollEventEffect on Materials1-2Berry BlightAll plant-based nodes wither; -50% spawns for 1 day.3-5Bunny StampedeAnimal materials double, but DC +5 due to chaos.6-8Fey MistRare magical variants appear (e.g., glowing herbs).9-12Normal DayStandard generation.13-15Resource Surge+1d6 nodes per hex in a random region.16-18Intruder AlertNodes guarded by minor foes (e.g., kobolds stealing ore).19-20Epic FindOne hex gains a unique epic node (e.g., ancient artifact ore).
+
+Materials tie directly to professions (from PHB/XGtE), with each yielding components for crafting items like potions, armor, or tools. Below, I expand on generation per region, including sample random tables for node types and yields.
+Region-Specific Generation Details
+Each region has a primary material focus but includes crossovers for versatility. For each hex in a region, roll on the region's node table (1d8 for type), then determine rarity and quantity.
+
+Berry Meadows (North, Grasslands): Focus on plant-based and dye materials. High spawn rate for commons due to fertile soil.
+Node Table (1d8): 1-3: Berry Bushes (fruits for brewing/cooking), 4-5: Wildflowers (dyes for painting/calligraphy), 6: Honeycombs (from bee nests; for alchemy), 7: Herbs (healing/poison), 8: Rare Fey Berries (magical buffs).
+Generation Twist: Bunnies "farm" berries—spotting a burrow (Nature DC 12) reveals hidden nodes. Rain events double berry yields.
+
+Bunny Warrens (East, Tunnels): Animal and fungal materials from underground dens.
+Node Table (1d8): 1-3: Bunny Pelts/Bones (leatherworking/cobbler), 4-5: Mushrooms (poisons/alchemy), 6: Burrow Scraps (fibers for weaver), 7: Eggs (cooking), 8: Mutated Bunny Horns (rare; for tinker gadgets).
+Generation Twist: Tunnels collapse randomly (1d20: 1-5 exposes new nodes). Moon phases influence rarity—full moon spawns epic "moonlit pelts" with silvered properties.
+
+Timber Thickets (West, Forests): Wood and resin-heavy, with vine overgrowth.
+Node Table (1d8): 1-3: Wood Logs (carpenter/woodcarver), 4-5: Resins/Bark (adhesives for tinker/mason), 6: Vines (fibers for weaver), 7: Nuts/Fruits (cooking), 8: Ancient Heartwood (rare; +1 to crafted bows).
+Generation Twist: Tree spirits (dryads) guard rare nodes—Persuasion DC 15 to harvest peacefully, else combat. Foggy weather hides nodes but increases uncommon finds.
+
+Crystal Caves (South, Underground): Mineral and gem focus, with echoing chambers.
+Node Table (1d8): 1-3: Ore Veins (iron/copper for smith), 4-5: Gems (jeweler), 6: Crystals (glassblower/lenses for cartographer), 7: Stone Slabs (mason), 8: Prismatic Shards (epic; for enchanted items).
+Generation Twist: Echoes reveal hidden veins (Investigation DC 14). Earthquakes (random event) unearth rare clusters but risk cave-ins (Dex save DC 13).
+
+Pottery Pits (Southeast, Valleys): Clay and pigment-rich mudlands.
+Node Table (1d8): 1-3: Clay Deposits (potter), 4-5: Pigments (painter/calligrapher), 6: River Reeds (weaver baskets), 7: Fossils (jeweler inlays), 8: Volcanic Ash (rare; for high-fire ceramics).
+Generation Twist: Floods (from rain) refresh clay but make harvesting slippery (Acrobatics DC 12). Drying periods concentrate pigments for better quality.
+
+Forge Foothills (Southwest, Slopes): Metal and geothermal resources.
+Node Table (1d8): 1-3: Metal Ores (silver/mithral for smith), 4-5: Coal/Sulfur (alchemist/tinker fuels), 6: Geothermal Vents (heat for glassblower), 7: Lava Rocks (mason), 8: Dragonfire Ore (epic; fire-resistant crafts).
+Generation Twist: Vents erupt sporadically (1d20: 1-10 safe, 11+ deals 1d6 fire damage but reveals hot nodes). Mining tools grant advantage here.
+
+Weaver's Weald (Northeast, Woods): Fiber and dye plants amid spider webs.
+Node Table (1d8): 1-3: Fibers/Threads (weaver), 4-5: Dye Plants (painter), 6: Spider Silk (cobbler/leather), 7: Berries (cooking crossovers), 8: Enchanted Vines (rare; self-weaving cloth).
+Generation Twist: Spiders weave "traps" over nodes—Stealth DC 15 to avoid, or fight for bonus silk. Windy days scatter fibers, increasing common spawns.
+
+Tinker's Tarns (Northwest, Lakes): Aquatic and scrap materials from ruins.
+Node Table (1d8): 1-3: Mechanical Scraps (tinker), 4-5: Glass Sand (glassblower), 6: Fish Scales/Bones (jeweler/cook), 7: Aquatic Herbs (herbalism), 8: Sunken Relics (epic; ancient gadgets).
+Generation Twist: Water levels fluctuate—low tide exposes more scraps (Survival DC 13 to dive). Fishing minigames can yield bonus materials.
+
+
+Integration with Camp and Vendor
+Harvested materials can be brought back to the Berry Burrows Outpost for crafting at stations. Grink the Haggler buys extras (at 50% value) and might offer trades for rare nodes he "senses" via his horn. For epic play, tie generation to quests—like a "Blight Cure" ritual that permanently boosts spawns in a region.

@@ -90,6 +90,10 @@ import {
   Grid3X3,
   Axe,
   Slice,
+  Landmark,
+  Search,
+  ArrowLeftRight,
+  Archive,
   type LucideIcon
 } from "lucide-react";
 import {
@@ -503,6 +507,10 @@ export default function CharacterSheet() {
   const [equipmentMagical, setEquipmentMagical] = useState<string>("");
   const [selectedItemDetail, setSelectedItemDetail] = useState<any>(null);
   const [newItem, setNewItem] = useState<Partial<InventoryItem>>({ name: "", quantity: 1, type: "gear" });
+  const [bankSearch, setBankSearch] = useState("");
+  const [depositQuantity, setDepositQuantity] = useState<Record<string, number>>({});
+  const [withdrawQuantity, setWithdrawQuantity] = useState<Record<string, number>>({});
+  const [coinTransferAmount, setCoinTransferAmount] = useState<Record<string, number>>({ cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 });
 
   const { data: character, isLoading, error } = useQuery({
     queryKey: ['character', id],
@@ -1091,7 +1099,7 @@ export default function CharacterSheet() {
       {/* Main Content */}
       <div className="max-w-7xl mx-auto px-4 py-6">
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-          <TabsList className="grid w-full grid-cols-4 mb-6 bg-amber-100 border border-amber-300">
+          <TabsList className="grid w-full grid-cols-5 mb-6 bg-amber-100 border border-amber-300">
             <TabsTrigger value="overview" className="data-[state=active]:bg-amber-200 font-display" data-testid="tab-overview">
               <User className="w-4 h-4 mr-2" />
               Overview
@@ -1099,6 +1107,10 @@ export default function CharacterSheet() {
             <TabsTrigger value="inventory" className="data-[state=active]:bg-amber-200 font-display" data-testid="tab-inventory">
               <Package className="w-4 h-4 mr-2" />
               Inventory
+            </TabsTrigger>
+            <TabsTrigger value="bank" className="data-[state=active]:bg-amber-200 font-display" data-testid="tab-bank">
+              <Landmark className="w-4 h-4 mr-2" />
+              Bank
             </TabsTrigger>
             <TabsTrigger value="spells" className="data-[state=active]:bg-amber-200 font-display" data-testid="tab-spells">
               <Sparkles className="w-4 h-4 mr-2" />
@@ -2065,6 +2077,311 @@ export default function CharacterSheet() {
                 </CardContent>
               </Card>
             </div>
+          </TabsContent>
+
+          {/* Bank Tab - 50 Slot Storage */}
+          <TabsContent value="bank" className="space-y-6">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              {/* Bank Storage */}
+              <Card className="parchment-light border-2 border-amber-200">
+                <CardHeader className="pb-2">
+                  <CardTitle className="font-display text-amber-800 flex items-center gap-2">
+                    <Archive className="w-5 h-5" />
+                    Bank Storage
+                    <Badge className="ml-2 bg-amber-100 text-amber-700">
+                      {((character.bank as any[]) || []).length} / 50 slots
+                    </Badge>
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <p className="text-sm text-amber-600 mb-4">
+                    Store items here to free up inventory space. Bank items don't affect your encumbrance.
+                  </p>
+                  
+                  {/* Bank Search */}
+                  <div className="relative mb-4">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-amber-500" />
+                    <Input
+                      placeholder="Search bank..."
+                      value={bankSearch}
+                      onChange={(e) => setBankSearch(e.target.value)}
+                      className="pl-10 border-amber-300"
+                      data-testid="input-bank-search"
+                    />
+                  </div>
+
+                  {/* Bank Grid - 50 slots */}
+                  <ScrollArea className="h-[400px]">
+                    <div className="grid grid-cols-5 gap-2">
+                      {(() => {
+                        const bank = (character.bank as any[]) || [];
+                        const filteredBank = bankSearch 
+                          ? bank.filter(item => item.name?.toLowerCase().includes(bankSearch.toLowerCase()))
+                          : bank;
+                        
+                        return filteredBank.map((item, index) => (
+                          <div
+                            key={item.id || index}
+                            className="relative group aspect-square border border-amber-300 rounded-lg bg-amber-50 hover:bg-amber-100 transition-colors flex flex-col items-center justify-center p-1 cursor-pointer"
+                            data-testid={`bank-slot-${index}`}
+                          >
+                            <div className="text-xs font-medium text-amber-800 truncate w-full text-center">
+                              {item.name}
+                            </div>
+                            {item.quantity > 1 && (
+                              <Badge className="absolute bottom-0 right-0 text-[10px] h-4 px-1 bg-amber-600">
+                                {item.quantity}
+                              </Badge>
+                            )}
+                            <div className="absolute inset-0 bg-black/80 opacity-0 group-hover:opacity-100 transition-opacity rounded-lg flex flex-col items-center justify-center gap-1 p-1">
+                              <span className="text-xs text-white truncate w-full text-center">{item.name}</span>
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                className="h-6 text-xs px-2"
+                                onClick={async () => {
+                                  const qty = withdrawQuantity[item.id] || 1;
+                                  try {
+                                    const res = await fetch(`/api/characters/${id}/bank/withdraw`, {
+                                      method: 'POST',
+                                      headers: { 'Content-Type': 'application/json' },
+                                      body: JSON.stringify({ itemId: item.id, quantity: qty }),
+                                      credentials: 'include'
+                                    });
+                                    if (res.ok) {
+                                      queryClient.invalidateQueries({ queryKey: ['character', id] });
+                                    }
+                                  } catch (error) {
+                                    console.error('Withdraw failed:', error);
+                                  }
+                                }}
+                                data-testid={`withdraw-${item.id}`}
+                              >
+                                Withdraw
+                              </Button>
+                            </div>
+                          </div>
+                        ));
+                      })()}
+                      {/* Empty slots */}
+                      {Array.from({ length: Math.max(0, 50 - ((character.bank as any[]) || []).length) }).map((_, i) => (
+                        <div
+                          key={`empty-${i}`}
+                          className="aspect-square border border-dashed border-amber-200 rounded-lg bg-amber-50/50 flex items-center justify-center"
+                        >
+                          <span className="text-amber-300 text-xs">Empty</span>
+                        </div>
+                      ))}
+                    </div>
+                  </ScrollArea>
+                </CardContent>
+              </Card>
+
+              {/* Deposit from Inventory */}
+              <Card className="parchment-light border-2 border-amber-200">
+                <CardHeader className="pb-2">
+                  <CardTitle className="font-display text-amber-800 flex items-center gap-2">
+                    <ArrowLeftRight className="w-5 h-5" />
+                    Deposit Items
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <p className="text-sm text-amber-600 mb-4">
+                    Click items from your inventory to deposit them into your bank.
+                  </p>
+                  
+                  <ScrollArea className="h-[400px]">
+                    <div className="space-y-2">
+                      {editedInventory.filter(item => !(item as any).equipped).map((item, index) => {
+                        const itemData = item as any;
+                        return (
+                          <div
+                            key={item.id || index}
+                            className="flex items-center justify-between p-2 bg-amber-50 rounded-lg border border-amber-200 hover:bg-amber-100 transition-colors"
+                            data-testid={`deposit-item-${index}`}
+                          >
+                            <div className="flex items-center gap-2 flex-1 min-w-0">
+                              <div className="flex-1 min-w-0">
+                                <div className="font-medium text-amber-900 truncate">{item.name}</div>
+                                <div className="text-xs text-amber-600">
+                                  Qty: {item.quantity} | {itemData.type || 'gear'}
+                                </div>
+                              </div>
+                            </div>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-7 text-xs border-amber-300 hover:bg-amber-200"
+                              onClick={async () => {
+                                try {
+                                  const res = await fetch(`/api/characters/${id}/bank/deposit`, {
+                                    method: 'POST',
+                                    headers: { 'Content-Type': 'application/json' },
+                                    body: JSON.stringify({ itemId: item.id, quantity: 1 }),
+                                    credentials: 'include'
+                                  });
+                                  if (res.ok) {
+                                    queryClient.invalidateQueries({ queryKey: ['character', id] });
+                                  }
+                                } catch (error) {
+                                  console.error('Deposit failed:', error);
+                                }
+                              }}
+                              data-testid={`deposit-${item.id}`}
+                            >
+                              Deposit
+                            </Button>
+                          </div>
+                        );
+                      })}
+                      {editedInventory.filter(item => !(item as any).equipped).length === 0 && (
+                        <div className="text-center text-amber-600 py-8">
+                          No items in inventory to deposit
+                        </div>
+                      )}
+                    </div>
+                  </ScrollArea>
+                </CardContent>
+              </Card>
+            </div>
+
+            {/* Bank Coins */}
+            <Card className="parchment-light border-2 border-amber-200">
+              <CardHeader className="pb-2">
+                <CardTitle className="font-display text-amber-800 flex items-center gap-2">
+                  <Coins className="w-5 h-5" />
+                  Bank Vault - Coin Storage
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <p className="text-sm text-amber-600 mb-4">
+                  Store coins here. Bank coins don't count towards your encumbrance.
+                </p>
+                
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  {/* Current Bank Coins */}
+                  <div>
+                    <h4 className="font-medium text-amber-800 mb-2">Bank Coins</h4>
+                    <div className="flex flex-wrap gap-2">
+                      {(['pp', 'gp', 'ep', 'sp', 'cp'] as const).map(coin => {
+                        const bankCoins = (character.bankCoins as any) || { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 };
+                        const coinColors: Record<string, string> = {
+                          cp: 'bg-orange-100 text-orange-800 border-orange-300',
+                          sp: 'bg-gray-100 text-gray-800 border-gray-300',
+                          ep: 'bg-blue-100 text-blue-800 border-blue-300',
+                          gp: 'bg-yellow-100 text-yellow-800 border-yellow-300',
+                          pp: 'bg-purple-100 text-purple-800 border-purple-300',
+                        };
+                        return (
+                          <div
+                            key={coin}
+                            className={`px-3 py-2 rounded-lg border ${coinColors[coin]} font-medium`}
+                          >
+                            {bankCoins[coin] || 0} {coin.toUpperCase()}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Your Coins */}
+                  <div>
+                    <h4 className="font-medium text-amber-800 mb-2">Your Coins (Inventory)</h4>
+                    <div className="flex flex-wrap gap-2">
+                      {(['pp', 'gp', 'ep', 'sp', 'cp'] as const).map(coin => {
+                        const coinColors: Record<string, string> = {
+                          cp: 'bg-orange-100 text-orange-800 border-orange-300',
+                          sp: 'bg-gray-100 text-gray-800 border-gray-300',
+                          ep: 'bg-blue-100 text-blue-800 border-blue-300',
+                          gp: 'bg-yellow-100 text-yellow-800 border-yellow-300',
+                          pp: 'bg-purple-100 text-purple-800 border-purple-300',
+                        };
+                        return (
+                          <div
+                            key={coin}
+                            className={`px-3 py-2 rounded-lg border ${coinColors[coin]} font-medium`}
+                          >
+                            {editedCoins[coin] || 0} {coin.toUpperCase()}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Coin Transfer */}
+                <div className="mt-6 pt-4 border-t border-amber-200">
+                  <h4 className="font-medium text-amber-800 mb-3">Transfer Coins</h4>
+                  <div className="grid grid-cols-5 gap-3">
+                    {(['cp', 'sp', 'ep', 'gp', 'pp'] as const).map(coin => (
+                      <div key={coin} className="space-y-2">
+                        <Label className="text-xs text-amber-700">{coin.toUpperCase()}</Label>
+                        <Input
+                          type="number"
+                          min={0}
+                          value={coinTransferAmount[coin] || 0}
+                          onChange={(e) => setCoinTransferAmount(prev => ({ ...prev, [coin]: parseInt(e.target.value) || 0 }))}
+                          className="h-8 text-center border-amber-300"
+                          data-testid={`coin-transfer-${coin}`}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                  <div className="flex gap-3 mt-4">
+                    <Button
+                      variant="outline"
+                      className="flex-1 border-amber-300 hover:bg-amber-100"
+                      onClick={async () => {
+                        for (const [coinType, amount] of Object.entries(coinTransferAmount)) {
+                          if (amount > 0) {
+                            try {
+                              await fetch(`/api/characters/${id}/bank/deposit-coins`, {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ coinType, amount }),
+                                credentials: 'include'
+                              });
+                            } catch (error) {
+                              console.error('Deposit coins failed:', error);
+                            }
+                          }
+                        }
+                        queryClient.invalidateQueries({ queryKey: ['character', id] });
+                        setCoinTransferAmount({ cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 });
+                      }}
+                      data-testid="deposit-coins"
+                    >
+                      Deposit to Bank
+                    </Button>
+                    <Button
+                      variant="outline"
+                      className="flex-1 border-amber-300 hover:bg-amber-100"
+                      onClick={async () => {
+                        for (const [coinType, amount] of Object.entries(coinTransferAmount)) {
+                          if (amount > 0) {
+                            try {
+                              await fetch(`/api/characters/${id}/bank/withdraw-coins`, {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ coinType, amount }),
+                                credentials: 'include'
+                              });
+                            } catch (error) {
+                              console.error('Withdraw coins failed:', error);
+                            }
+                          }
+                        }
+                        queryClient.invalidateQueries({ queryKey: ['character', id] });
+                        setCoinTransferAmount({ cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 });
+                      }}
+                      data-testid="withdraw-coins"
+                    >
+                      Withdraw from Bank
+                    </Button>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
           </TabsContent>
 
           {/* Spells Tab */}
