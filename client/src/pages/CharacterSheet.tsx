@@ -14,8 +14,16 @@ import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
 import { queryClient } from "@/lib/queryClient";
 import { getCharacter, updateCharacter, getSpellsByClass, type DndSpell } from "@/lib/api";
-import type { Character, RacialTrait, DamageType } from "@shared/schema";
-import { getRacialTraits, RACIAL_TRAITS } from "@shared/schema";
+import type { Character, RacialTrait, DamageType, InnateSpell } from "@shared/schema";
+import { 
+  getRacialTraits, 
+  RACIAL_TRAITS, 
+  getRacialInnateSpells, 
+  getAllDamageResistances, 
+  getAllDamageImmunities,
+  getAllConditionImmunities,
+  getPassiveRacialAbilities 
+} from "@shared/schema";
 import { 
   getMaxSpellLevel, 
   getMaxPreparedSpells, 
@@ -1181,6 +1189,109 @@ export default function CharacterSheet() {
                 </CardContent>
               </Card>
 
+              {/* Defenses Card */}
+              {(() => {
+                const raceName = character.subrace || character.race || 'human';
+                
+                // Clone arrays to avoid mutating shared data
+                const damageResistances = [...getAllDamageResistances(raceName, character.class, character.level)];
+                const damageImmunities = [...getAllDamageImmunities(raceName)];
+                const conditionImmunities = [...getAllConditionImmunities(raceName)];
+                
+                // Add equipment resistances (safely to cloned arrays)
+                if (equipmentStats.damageResistances) {
+                  equipmentStats.damageResistances.forEach((r: DamageType) => {
+                    if (!damageResistances.find(dr => dr.type === r)) {
+                      damageResistances.push({ type: r, source: 'Equipment' });
+                    }
+                  });
+                }
+                if (equipmentStats.damageImmunities) {
+                  equipmentStats.damageImmunities.forEach((i: DamageType) => {
+                    if (!damageImmunities.find(di => di.type === i)) {
+                      damageImmunities.push({ type: i, source: 'Equipment' });
+                    }
+                  });
+                }
+                if (equipmentStats.conditionImmunities) {
+                  equipmentStats.conditionImmunities.forEach((c: string) => {
+                    if (!conditionImmunities.find(ci => ci.condition === c)) {
+                      conditionImmunities.push({ condition: c as any, source: 'Equipment' });
+                    }
+                  });
+                }
+                
+                const hasDefenses = damageResistances.length > 0 || damageImmunities.length > 0 || conditionImmunities.length > 0;
+                
+                if (!hasDefenses) return null;
+                
+                return (
+                  <Card className="parchment-light border-2 border-blue-200">
+                    <CardHeader className="pb-2">
+                      <CardTitle className="font-display text-blue-800 flex items-center gap-2">
+                        <Shield className="w-5 h-5" />
+                        Defenses
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-3">
+                      {/* Damage Resistances */}
+                      {damageResistances.length > 0 && (
+                        <div className="py-2">
+                          <div className="text-xs text-blue-600 uppercase tracking-wide mb-2">Damage Resistances</div>
+                          <div className="flex flex-wrap gap-1">
+                            {damageResistances.map((r, idx) => (
+                              <Badge 
+                                key={`${r.type}-${idx}`} 
+                                className="bg-blue-100 text-blue-800 border border-blue-300"
+                                title={`Source: ${r.source}`}
+                              >
+                                {r.type.charAt(0).toUpperCase() + r.type.slice(1)}
+                              </Badge>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      
+                      {/* Damage Immunities */}
+                      {damageImmunities.length > 0 && (
+                        <div className="py-2 border-t border-blue-100">
+                          <div className="text-xs text-purple-600 uppercase tracking-wide mb-2">Damage Immunities</div>
+                          <div className="flex flex-wrap gap-1">
+                            {damageImmunities.map((i, idx) => (
+                              <Badge 
+                                key={`${i.type}-${idx}`} 
+                                className="bg-purple-100 text-purple-800 border border-purple-300"
+                                title={`Source: ${i.source}`}
+                              >
+                                {i.type.charAt(0).toUpperCase() + i.type.slice(1)}
+                              </Badge>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      
+                      {/* Condition Immunities */}
+                      {conditionImmunities.length > 0 && (
+                        <div className="py-2 border-t border-blue-100">
+                          <div className="text-xs text-yellow-600 uppercase tracking-wide mb-2">Condition Immunities</div>
+                          <div className="flex flex-wrap gap-1">
+                            {conditionImmunities.map((c, idx) => (
+                              <Badge 
+                                key={`${c.condition}-${idx}`} 
+                                className="bg-yellow-100 text-yellow-800 border border-yellow-300"
+                                title={`Source: ${c.source}`}
+                              >
+                                {c.condition.charAt(0).toUpperCase() + c.condition.slice(1)}
+                              </Badge>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+                );
+              })()}
+
               {/* Character Details */}
               <Card className="parchment-light border-2 border-amber-200">
                 <CardHeader className="pb-2">
@@ -1393,15 +1504,46 @@ export default function CharacterSheet() {
                       {/* Innate Spellcasting */}
                       {traits.innateSpellcasting && (
                         <div className="py-2 border-t border-emerald-100">
-                          <div className="text-sm text-emerald-600 font-medium mb-1">Innate Spellcasting ({traits.innateSpellcasting.ability})</div>
-                          <div className="space-y-1">
-                            {traits.innateSpellcasting.spells.map((spell: { name: string; level: number; atLevel: number; usesPerDay: number }) => (
-                              <div key={spell.name} className="text-sm text-gray-600">
-                                <span className="font-medium">{spell.name.replace(/-/g, ' ')}</span>
-                                {spell.usesPerDay === -1 ? ' (at will)' : ` (${spell.usesPerDay}/day)`}
-                                {spell.atLevel > 1 && ` - available at level ${spell.atLevel}`}
-                              </div>
-                            ))}
+                          <div className="text-sm text-emerald-600 font-medium mb-2">Innate Spellcasting ({traits.innateSpellcasting.ability})</div>
+                          <div className="space-y-2">
+                            {traits.innateSpellcasting.spells.map((spell: { name: string; level: number; atLevel: number; usesPerDay: number }) => {
+                              const isAvailable = character.level >= spell.atLevel;
+                              const spellDisplayName = spell.name.split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+                              return (
+                                <div 
+                                  key={spell.name} 
+                                  className={`flex items-center justify-between p-2 rounded-lg border ${
+                                    isAvailable 
+                                      ? 'bg-purple-50 border-purple-200' 
+                                      : 'bg-gray-100 border-gray-200 opacity-60'
+                                  }`}
+                                >
+                                  <div className="flex items-center gap-2">
+                                    <Wand2 className={`w-4 h-4 ${isAvailable ? 'text-purple-500' : 'text-gray-400'}`} />
+                                    <span className={`font-medium ${isAvailable ? 'text-purple-900' : 'text-gray-500'}`}>
+                                      {spellDisplayName}
+                                    </span>
+                                    <Badge className={`text-xs ${
+                                      spell.level === 0 
+                                        ? 'bg-indigo-100 text-indigo-700' 
+                                        : 'bg-purple-100 text-purple-700'
+                                    }`}>
+                                      {spell.level === 0 ? 'Cantrip' : `Level ${spell.level}`}
+                                    </Badge>
+                                  </div>
+                                  <div className="flex items-center gap-2">
+                                    <span className={`text-xs ${isAvailable ? 'text-purple-600' : 'text-gray-400'}`}>
+                                      {spell.usesPerDay === -1 ? 'At Will' : `${spell.usesPerDay}/day`}
+                                    </span>
+                                    {!isAvailable && (
+                                      <Badge className="bg-gray-200 text-gray-600 text-xs">
+                                        Lv {spell.atLevel}
+                                      </Badge>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })}
                           </div>
                         </div>
                       )}
@@ -1919,14 +2061,117 @@ export default function CharacterSheet() {
 
           {/* Spells Tab */}
           <TabsContent value="spells" className="space-y-6">
+            {/* Racial Innate Spells - Always show if character has them */}
+            {(() => {
+              const raceName = character.subrace || character.race || 'human';
+              const innateSpells = getRacialInnateSpells(raceName, character.level);
+              const pendingSpells = (() => {
+                const traits = getRacialTraits(raceName);
+                if (!traits?.innateSpellcasting) return [];
+                return traits.innateSpellcasting.spells
+                  .filter(s => character.level < s.atLevel)
+                  .map(s => ({
+                    name: s.name.split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' '),
+                    atLevel: s.atLevel,
+                    level: s.level,
+                    usesPerDay: s.usesPerDay
+                  }));
+              })();
+              
+              if (innateSpells.length === 0 && pendingSpells.length === 0) return null;
+              
+              return (
+                <Card className="parchment-light border-2 border-purple-200">
+                  <CardHeader className="pb-2">
+                    <CardTitle className="font-display text-purple-800 flex items-center gap-2">
+                      <Sparkles className="w-5 h-5" />
+                      Racial Innate Spells
+                      <Badge className="ml-2 bg-purple-100 text-purple-700">
+                        {innateSpells.length} Available
+                      </Badge>
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <p className="text-sm text-purple-600 mb-4">
+                      These spells are granted by your {character.subrace || character.race} heritage. They don't require spell slots.
+                    </p>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {innateSpells.map(spell => (
+                        <div 
+                          key={spell.slug}
+                          className="flex items-center justify-between p-3 bg-purple-50 rounded-lg border border-purple-200"
+                          data-testid={`innate-spell-${spell.slug}`}
+                        >
+                          <div className="flex items-center gap-3">
+                            <div className="w-10 h-10 rounded-full bg-purple-200 flex items-center justify-center">
+                              <Wand2 className="w-5 h-5 text-purple-700" />
+                            </div>
+                            <div>
+                              <div className="font-medium text-purple-900">{spell.name}</div>
+                              <div className="text-xs text-purple-600">
+                                {spell.level === 0 ? 'Cantrip' : `Level ${spell.level}`} · {spell.spellcastingAbility}
+                              </div>
+                            </div>
+                          </div>
+                          <Badge className={`${
+                            spell.usesPerDay === -1 
+                              ? 'bg-green-100 text-green-700' 
+                              : 'bg-amber-100 text-amber-700'
+                          }`}>
+                            {spell.usesPerDay === -1 ? 'At Will' : `${spell.usesPerDay}/day`}
+                          </Badge>
+                        </div>
+                      ))}
+                      {pendingSpells.map(spell => (
+                        <div 
+                          key={spell.name}
+                          className="flex items-center justify-between p-3 bg-gray-100 rounded-lg border border-gray-200 opacity-60"
+                        >
+                          <div className="flex items-center gap-3">
+                            <div className="w-10 h-10 rounded-full bg-gray-200 flex items-center justify-center">
+                              <Wand2 className="w-5 h-5 text-gray-400" />
+                            </div>
+                            <div>
+                              <div className="font-medium text-gray-600">{spell.name}</div>
+                              <div className="text-xs text-gray-500">
+                                {spell.level === 0 ? 'Cantrip' : `Level ${spell.level}`}
+                              </div>
+                            </div>
+                          </div>
+                          <Badge className="bg-gray-200 text-gray-600">
+                            Unlocks Lv {spell.atLevel}
+                          </Badge>
+                        </div>
+                      ))}
+                    </div>
+                  </CardContent>
+                </Card>
+              );
+            })()}
+            
             {!isSpellcaster ? (
-              <Card className="parchment-light border-2 border-amber-200 p-8 text-center">
-                <Wand2 className="w-16 h-16 mx-auto text-amber-400 mb-4" />
-                <h3 className="text-xl font-display text-amber-800 mb-2">No Spellcasting</h3>
-                <p className="text-amber-600">
-                  {character.class} characters don't have innate spellcasting abilities.
-                </p>
-              </Card>
+              (() => {
+                const raceName = character.subrace || character.race || 'human';
+                const innateSpells = getRacialInnateSpells(raceName, character.level);
+                if (innateSpells.length > 0) {
+                  return (
+                    <Card className="parchment-light border-2 border-amber-200 p-6 text-center">
+                      <p className="text-amber-600">
+                        {character.class} characters don't have class spellcasting, but you have racial innate spells above!
+                      </p>
+                    </Card>
+                  );
+                }
+                return (
+                  <Card className="parchment-light border-2 border-amber-200 p-8 text-center">
+                    <Wand2 className="w-16 h-16 mx-auto text-amber-400 mb-4" />
+                    <h3 className="text-xl font-display text-amber-800 mb-2">No Spellcasting</h3>
+                    <p className="text-amber-600">
+                      {character.class} characters don't have innate spellcasting abilities.
+                    </p>
+                  </Card>
+                );
+              })()
             ) : (
               <div className="space-y-4">
                 {/* Spellcasting Info Bar */}

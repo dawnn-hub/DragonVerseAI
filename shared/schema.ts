@@ -1602,6 +1602,152 @@ export function hasRacialSaveAdvantage(raceName: string, saveType: string): bool
   return traits?.savingThrowAdvantage?.includes(saveType) ?? false;
 }
 
+// Innate spell from racial traits
+export interface InnateSpell {
+  name: string;
+  slug: string;
+  level: number;
+  usesPerDay: number; // -1 = at will
+  usesRemaining: number;
+  spellcastingAbility: 'INT' | 'WIS' | 'CHA' | 'CON';
+  source: string; // e.g., "Drow Magic", "Infernal Legacy"
+}
+
+// Get racial innate spells available at the character's level
+export function getRacialInnateSpells(raceName: string, characterLevel: number): InnateSpell[] {
+  const traits = getRacialTraits(raceName);
+  if (!traits?.innateSpellcasting) return [];
+  
+  const { ability, spells } = traits.innateSpellcasting;
+  const sourceName = `${traits.name} Magic`;
+  
+  return spells
+    .filter(spell => characterLevel >= spell.atLevel)
+    .map(spell => ({
+      name: spell.name.split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' '),
+      slug: spell.name.toLowerCase().replace(/\s+/g, '-'),
+      level: spell.level,
+      usesPerDay: spell.usesPerDay,
+      usesRemaining: spell.usesPerDay === -1 ? -1 : spell.usesPerDay,
+      spellcastingAbility: ability,
+      source: sourceName,
+    }));
+}
+
+// Get all damage resistances for a character (from race, class, etc.)
+export function getAllDamageResistances(raceName: string, className?: string, classLevel?: number): { type: DamageType; source: string }[] {
+  const resistances: { type: DamageType; source: string }[] = [];
+  
+  // Add racial resistances
+  const traits = getRacialTraits(raceName);
+  if (traits?.resistances) {
+    traits.resistances.forEach(type => {
+      resistances.push({ type, source: traits.name });
+    });
+  }
+  
+  // Add class resistances (e.g., Barbarian Rage at level 1+)
+  if (className && classLevel) {
+    const classLower = className.toLowerCase();
+    if (classLower === 'barbarian' && classLevel >= 1) {
+      // Rage provides resistance to bludgeoning, piercing, slashing (while raging)
+      resistances.push({ type: 'bludgeoning', source: 'Rage (while raging)' });
+      resistances.push({ type: 'piercing', source: 'Rage (while raging)' });
+      resistances.push({ type: 'slashing', source: 'Rage (while raging)' });
+    }
+    if (classLower === 'barbarian' && classLevel >= 3) {
+      // Bear Totem provides resistance to all damage except psychic (handled by subclass)
+    }
+  }
+  
+  return resistances;
+}
+
+// Get all damage immunities for a character
+export function getAllDamageImmunities(raceName: string): { type: DamageType; source: string }[] {
+  const immunities: { type: DamageType; source: string }[] = [];
+  
+  const traits = getRacialTraits(raceName);
+  if (traits?.immunities) {
+    traits.immunities.forEach(type => {
+      immunities.push({ type, source: traits.name });
+    });
+  }
+  
+  return immunities;
+}
+
+// Get all condition immunities for a character
+export function getAllConditionImmunities(raceName: string): { condition: ConditionType; source: string }[] {
+  const immunities: { condition: ConditionType; source: string }[] = [];
+  
+  const traits = getRacialTraits(raceName);
+  if (traits?.conditionImmunities) {
+    traits.conditionImmunities.forEach(condition => {
+      immunities.push({ condition, source: traits.name });
+    });
+  }
+  
+  // Check for fey ancestry (immune to magical sleep)
+  if (traits?.feyAncestry) {
+    if (!immunities.find(i => i.condition === 'sleep')) {
+      immunities.push({ condition: 'sleep', source: `${traits.name} (Fey Ancestry)` });
+    }
+  }
+  
+  return immunities;
+}
+
+// Get all passive racial abilities (non-spell, non-button abilities)
+export function getPassiveRacialAbilities(raceName: string): { name: string; description: string }[] {
+  const traits = getRacialTraits(raceName);
+  if (!traits) return [];
+  
+  const abilities: { name: string; description: string }[] = [];
+  
+  if (traits.feyAncestry) {
+    abilities.push({ name: 'Fey Ancestry', description: 'Advantage on saving throws against being charmed, and magic can\'t put you to sleep.' });
+  }
+  if (traits.tranceElf) {
+    abilities.push({ name: 'Trance', description: 'Elves don\'t need to sleep. Instead, they meditate deeply for 4 hours a day.' });
+  }
+  if (traits.sunlightSensitivity) {
+    abilities.push({ name: 'Sunlight Sensitivity', description: 'Disadvantage on attack rolls and Wisdom (Perception) checks in direct sunlight.' });
+  }
+  if (traits.maskOfTheWild) {
+    abilities.push({ name: 'Mask of the Wild', description: 'You can attempt to hide even when only lightly obscured by foliage, rain, snow, mist, and other natural phenomena.' });
+  }
+  if (traits.stoneCunning) {
+    abilities.push({ name: 'Stonecunning', description: 'Double proficiency bonus on History checks related to the origin of stonework.' });
+  }
+  if (traits.gnomeCunning) {
+    abilities.push({ name: 'Gnome Cunning', description: 'Advantage on INT, WIS, and CHA saving throws against magic.' });
+  }
+  if (traits.braveHalfling) {
+    abilities.push({ name: 'Brave', description: 'Advantage on saving throws against being frightened.' });
+  }
+  if (traits.nimbleHalfling) {
+    abilities.push({ name: 'Halfling Nimbleness', description: 'You can move through the space of any creature that is of a size larger than yours.' });
+  }
+  if (traits.rerollOnes) {
+    abilities.push({ name: 'Lucky', description: 'When you roll a 1 on an attack roll, ability check, or saving throw, you can reroll the die.' });
+  }
+  if (traits.relentlessEndurance) {
+    abilities.push({ name: 'Relentless Endurance', description: 'When reduced to 0 HP but not killed, you can drop to 1 HP instead (once per long rest).' });
+  }
+  if (traits.extraCritDamage) {
+    abilities.push({ name: 'Savage Attacks', description: 'When you score a critical hit with a melee weapon, roll one additional weapon damage die.' });
+  }
+  if (traits.powerfulBuild) {
+    abilities.push({ name: 'Powerful Build', description: 'You count as one size larger when determining carrying capacity and weight you can push, drag, or lift.' });
+  }
+  if (traits.naturalArmor) {
+    abilities.push({ name: 'Natural Armor', description: `Your shell provides a base AC of ${traits.naturalArmor}. You can't wear armor.` });
+  }
+  
+  return abilities;
+}
+
 // Default vision range in normal/bright light (in feet)
 export const DEFAULT_VISION_RANGE = 60;
 
