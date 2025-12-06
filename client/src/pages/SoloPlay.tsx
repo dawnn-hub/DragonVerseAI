@@ -6658,6 +6658,7 @@ function CombatView({
     onSuccess: (result) => {
       setCombatMessages(prev => [...prev, result.message]);
       queryClient.invalidateQueries({ queryKey: ['solo-session', sessionId] });
+      queryClient.invalidateQueries({ queryKey: ['combat', sessionId] });
       setSelectedHex(null);
     },
     onError: (error: Error) => {
@@ -6690,6 +6691,7 @@ function CombatView({
         onCombatEnded?.();
       } else {
         queryClient.invalidateQueries({ queryKey: ['solo-session', sessionId] });
+        queryClient.invalidateQueries({ queryKey: ['combat', sessionId] });
       }
     },
     onError: (error: Error) => {
@@ -6741,6 +6743,7 @@ function CombatView({
         }
         
         queryClient.invalidateQueries({ queryKey: ['solo-session', sessionId] });
+        queryClient.invalidateQueries({ queryKey: ['combat', sessionId] });
         
         if (result.victory) {
           setVictory({ 
@@ -6780,6 +6783,7 @@ function CombatView({
         onCombatEnd();
       } else {
         queryClient.invalidateQueries({ queryKey: ['solo-session', sessionId] });
+        queryClient.invalidateQueries({ queryKey: ['combat', sessionId] });
       }
     },
     onError: () => {
@@ -6799,6 +6803,7 @@ function CombatView({
         setCurrentRolls(result.rolls);
       }
       queryClient.invalidateQueries({ queryKey: ['solo-session', sessionId] });
+      queryClient.invalidateQueries({ queryKey: ['combat', sessionId] });
       
       if (result.stabilized) {
         toast({
@@ -6836,6 +6841,7 @@ function CombatView({
       setCombatMessages(prev => [...prev, result.result || `Spell cast!`]);
       setSpellTargeting(null); // Clear spell targeting mode
       queryClient.invalidateQueries({ queryKey: ['solo-session', sessionId] });
+      queryClient.invalidateQueries({ queryKey: ['combat', sessionId] });
       toast({
         title: "Spell Cast",
         description: result.result || "The spell takes effect.",
@@ -6861,6 +6867,7 @@ function CombatView({
     onSuccess: (result) => {
       setCombatMessages(prev => [...prev, result.result || `Ability used!`]);
       queryClient.invalidateQueries({ queryKey: ['solo-session', sessionId] });
+      queryClient.invalidateQueries({ queryKey: ['combat', sessionId] });
       toast({
         title: "Ability Used",
         description: result.result || "The ability takes effect.",
@@ -6890,6 +6897,7 @@ function CombatView({
       
       setCombatMessages(prev => [...prev, message]);
       queryClient.invalidateQueries({ queryKey: ['solo-session', sessionId] });
+      queryClient.invalidateQueries({ queryKey: ['combat', sessionId] });
     },
     onError: (error: Error) => {
       toast({
