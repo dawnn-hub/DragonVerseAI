@@ -43,7 +43,11 @@ import {
   getSubclassOptions,
   needsSubclassChoice,
   getSubclassFeaturesAtLevel,
-  type SubclassOption
+  getFeaturesAtLevel,
+  CLASS_FEATURES,
+  getSubclassById,
+  type SubclassOption,
+  type ClassFeature
 } from "@shared/leveling";
 import {
   ArrowLeft,
@@ -1572,6 +1576,101 @@ export default function CharacterSheet() {
                 );
               })()}
             </div>
+
+            {/* Class Features Section - Full Width */}
+            <Card className="parchment-light border-2 border-indigo-200">
+              <CardHeader className="pb-2">
+                <CardTitle className="font-display text-indigo-800 flex items-center gap-2">
+                  <Crown className="w-5 h-5" />
+                  Class Features
+                  <Badge className="ml-2 bg-indigo-100 text-indigo-700">
+                    {character.class} Level {character.level}
+                  </Badge>
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                {(() => {
+                  const classLower = character.class.toLowerCase();
+                  const classFeatures = CLASS_FEATURES[classLower] || [];
+                  const earnedFeatures = classFeatures.filter(f => f.level <= character.level);
+                  const pendingFeatures = classFeatures.filter(f => f.level > character.level && f.level <= character.level + 3);
+                  
+                  const subclassData = character.subclass ? getSubclassById(character.class, character.subclass) : null;
+                  const subclassFeatures = subclassData?.features.filter(f => f.level <= character.level) || [];
+                  const pendingSubclassFeatures = subclassData?.features.filter(f => f.level > character.level && f.level <= character.level + 3) || [];
+
+                  return (
+                    <div className="space-y-4">
+                      {/* Current Features */}
+                      <div>
+                        <h4 className="text-sm font-medium text-indigo-700 mb-2">Your Features ({earnedFeatures.length + subclassFeatures.length})</h4>
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
+                          {earnedFeatures.map((feature, idx) => (
+                            <div
+                              key={`${feature.name}-${idx}`}
+                              className="p-3 bg-indigo-50 rounded-lg border border-indigo-200 hover:bg-indigo-100 transition-colors"
+                              data-testid={`class-feature-${idx}`}
+                            >
+                              <div className="flex items-center justify-between mb-1">
+                                <span className="font-medium text-indigo-900">{feature.name}</span>
+                                <Badge className="bg-indigo-100 text-indigo-600 text-xs">Lv {feature.level}</Badge>
+                              </div>
+                              <p className="text-xs text-indigo-700 line-clamp-2">{feature.description}</p>
+                            </div>
+                          ))}
+                          {subclassFeatures.map((feature, idx) => (
+                            <div
+                              key={`sub-${feature.name}-${idx}`}
+                              className="p-3 bg-purple-50 rounded-lg border border-purple-200 hover:bg-purple-100 transition-colors"
+                              data-testid={`subclass-feature-${idx}`}
+                            >
+                              <div className="flex items-center justify-between mb-1">
+                                <span className="font-medium text-purple-900">{feature.name}</span>
+                                <Badge className="bg-purple-100 text-purple-600 text-xs">Lv {feature.level}</Badge>
+                              </div>
+                              <p className="text-xs text-purple-700 line-clamp-2">{feature.description}</p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Upcoming Features */}
+                      {(pendingFeatures.length > 0 || pendingSubclassFeatures.length > 0) && (
+                        <div>
+                          <h4 className="text-sm font-medium text-amber-700 mb-2">Coming Soon</h4>
+                          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
+                            {pendingFeatures.map((feature, idx) => (
+                              <div
+                                key={`pending-${feature.name}-${idx}`}
+                                className="p-3 bg-amber-50 rounded-lg border border-amber-200 opacity-70"
+                              >
+                                <div className="flex items-center justify-between mb-1">
+                                  <span className="font-medium text-amber-800">{feature.name}</span>
+                                  <Badge className="bg-amber-100 text-amber-600 text-xs">Lv {feature.level}</Badge>
+                                </div>
+                                <p className="text-xs text-amber-700 line-clamp-2">{feature.description}</p>
+                              </div>
+                            ))}
+                            {pendingSubclassFeatures.map((feature, idx) => (
+                              <div
+                                key={`pending-sub-${feature.name}-${idx}`}
+                                className="p-3 bg-amber-50 rounded-lg border border-amber-200 opacity-70"
+                              >
+                                <div className="flex items-center justify-between mb-1">
+                                  <span className="font-medium text-amber-800">{feature.name}</span>
+                                  <Badge className="bg-amber-100 text-amber-600 text-xs">Lv {feature.level}</Badge>
+                                </div>
+                                <p className="text-xs text-amber-700 line-clamp-2">{feature.description}</p>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+              </CardContent>
+            </Card>
           </TabsContent>
 
           {/* Inventory Tab */}
