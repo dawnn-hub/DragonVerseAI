@@ -5,6 +5,7 @@ import path from "path";
 import { storage, type IStorage } from "./storage";
 import { setupAuth, isAuthenticated } from "./auth";
 import { type CombatContext, type NPCCombatState, decideNPCAction } from "./npcAI";
+import { registerTradeSkillRoutes } from "./tradeSkillRoutes";
 import { getRacialSpells, getAllRacialSpellsForRace } from "@shared/racialSpells";
 import { 
   insertCharacterSchema, 
@@ -3886,6 +3887,9 @@ export async function registerRoutes(
   
   // Setup custom authentication
   await setupAuth(app);
+  
+  // Register trade skill routes (Bunny Berry Hills crafting zone)
+  registerTradeSkillRoutes(app, isAuthenticated);
 
   // Online Users Route (Public - shows who's currently online)
   app.get("/api/users/online", async (req, res) => {
