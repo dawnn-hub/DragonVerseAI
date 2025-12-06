@@ -896,27 +896,26 @@ export default function CharacterSheet() {
     const stackLimit = isStackable ? 100 : 1;
     
     if (isStackable) {
-      const existingItem = editedInventory.find(i => 
-        (i.name === item.name || (i as any).sourceSlug === item.slug) && 
-        (i as any).isStackable
-      );
+      const existingItem = editedInventory.find(i => {
+        if (i.name !== item.name) return false;
+        if (i.type !== itemType) return false;
+        const itemQty = i.quantity || 1;
+        const itemStackLimit = (i as any).stackLimit || stackLimit;
+        return itemQty < itemStackLimit;
+      });
       
       if (existingItem) {
         const currentQty = existingItem.quantity || 1;
         const effectiveStackLimit = (existingItem as any).stackLimit || stackLimit;
         
-        if (currentQty >= effectiveStackLimit) {
-          toast({
-            title: "Stack Full",
-            description: `Cannot add more ${item.name}. Maximum stack size is ${effectiveStackLimit}.`,
-            variant: "destructive",
-          });
-          return;
-        }
-        
         setEditedInventory(prev => prev.map(i => {
           if (i.id === existingItem.id) {
-            return { ...i, quantity: Math.min(currentQty + 1, effectiveStackLimit) };
+            return { 
+              ...i, 
+              quantity: Math.min(currentQty + 1, effectiveStackLimit),
+              isStackable: true,
+              stackLimit: effectiveStackLimit,
+            } as any;
           }
           return i;
         }));
