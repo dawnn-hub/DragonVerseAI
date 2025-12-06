@@ -1040,7 +1040,229 @@ function buildEncounter(
   return selected;
 }
 
-// Get random monsters for an encounter based on character level
+// Calculate party XP threshold based on all members (DMG pg 82-83)
+function getPartyXPThreshold(
+  partyLevels: number[], 
+  difficulty: 'easy' | 'medium' | 'hard' | 'deadly'
+): number {
+  return partyLevels.reduce((total, level) => {
+    return total + getXPThreshold(level, difficulty);
+  }, 0);
+}
+
+// Adjust encounter multiplier based on party size vs monster count (DMG pg 83)
+function getAdjustedEncounterMultiplier(monsterCount: number, partySize: number): number {
+  let baseMultiplier = getEncounterMultiplier(monsterCount);
+  
+  // Adjust for party size
+  if (partySize < 3) {
+    // Small parties: encounters are harder
+    if (baseMultiplier === 1) baseMultiplier = 1.5;
+    else if (baseMultiplier === 1.5) baseMultiplier = 2;
+    else baseMultiplier = Math.min(baseMultiplier + 0.5, 5);
+  } else if (partySize >= 6) {
+    // Large parties: encounters are easier
+    if (baseMultiplier <= 1.5) baseMultiplier = 1;
+    else baseMultiplier = Math.max(baseMultiplier - 0.5, 1);
+  }
+  
+  return baseMultiplier;
+}
+
+// Build encounter for a full party (player + NPCs)
+function buildPartyEncounter(
+  partyLevels: number[],
+  targetDifficulty: 'easy' | 'medium' | 'hard' | 'deadly' = 'medium',
+  mapTheme: string = 'dungeon'
+): string[] {
+  const partySize = partyLevels.length;
+  const avgLevel = Math.round(partyLevels.reduce((a, b) => a + b, 0) / partySize);
+  const xpBudget = getPartyXPThreshold(partyLevels, targetDifficulty);
+  
+  // Theme-appropriate monsters
+  const themeMonsters: Record<string, string[]> = {
+    dungeon: ['goblin', 'skeleton', 'orc', 'zombie', 'bugbear', 'ogre', 'ghoul', 'wight', 'minotaur', 'troll'],
+    cave: ['kobold', 'giant_spider', 'wolf', 'ghoul', 'owlbear', 'troll', 'ogre'],
+    forest: ['wolf', 'gnoll', 'bugbear', 'owlbear', 'werewolf'],
+    ruins: ['skeleton', 'zombie', 'ghoul', 'specter', 'wight', 'wraith', 'ghost'],
+    castle: ['bandit', 'cultist', 'hobgoblin', 'orc', 'gargoyle', 'ghost', 'wight'],
+    crypt: ['skeleton', 'zombie', 'ghoul', 'specter', 'ghast', 'wight', 'wraith', 'ghost'],
+    swamp: ['zombie', 'ghoul', 'giant_spider', 'troll', 'hydra'],
+    mountain: ['orc', 'ogre', 'ettin', 'chimera', 'cyclops', 'frost_giant'],
+    volcanic: ['salamander', 'fire_giant', 'chimera', 'young_red_dragon'],
+    temple: ['cultist', 'skeleton', 'ghoul', 'specter', 'wight', 'ghost', 'oni']
+  };
+  
+  const themePool = themeMonsters[mapTheme] || themeMonsters.dungeon;
+  
+  // Filter by CR appropriate for party level and available in theme
+  const availableMonsters = Object.entries(MONSTER_CR_XP)
+    .filter(([id, stats]) => {
+      // Must be in theme pool OR if theme pool doesn't have enough options, allow any
+      const isInTheme = themePool.includes(id) || themePool.length < 3;
+      // CR should be appropriate for average party level
+      const maxCR = Math.min(avgLevel + 3, 20);
+      const minCR = Math.max(0, (avgLevel - 4) / 4);
+      // Single monster shouldn't exceed budget
+      const withinBudget = stats.xp <= xpBudget * 0.7;
+      return isInTheme && stats.cr <= maxCR && stats.cr >= minCR && withinBudget;
+    })
+    .sort((a, b) => b[1].xp - a[1].xp);
+  
+  if (availableMonsters.length === 0) {
+    // Fallback to level-appropriate monsters from any theme
+    const fallbackMonsters = Object.entries(MONSTER_CR_XP)
+      .filter(([_, stats]) => stats.xp <= xpBudget * 0.7)
+      .sort((a, b) => b[1].xp - a[1].xp);
+    
+    if (fallbackMonsters.length === 0) return ['goblin'];
+    return [fallbackMonsters[0][0]];
+  }
+  
+  const selected: string[] = [];
+  let adjustedXP = 0;
+  let attempts = 0;
+  const maxAttempts = 25;
+  const maxMonsters = Math.max(4, partySize + 2);
+  
+  while (adjustedXP < xpBudget * 0.75 && attempts < maxAttempts && selected.length < maxMonsters) {
+    // Weight selection based on how well monster fits the XP budget
+    const weights: number[] = availableMonsters.map(([id, stats]) => {
+      const potentialBaseXP = selected.reduce((sum, sid) => sum + MONSTER_CR_XP[sid].xp, 0) + stats.xp;
+      const potentialAdjusted = potentialBaseXP * getAdjustedEncounterMultiplier(selected.length + 1, partySize);
+      
+      if (potentialAdjusted > xpBudget * 1.25) return 0.05; // Way over budget
+      if (potentialAdjusted > xpBudget * 1.1) return 0.2; // Slightly over
+      if (potentialAdjusted > xpBudget * 0.75) return 2; // Good fit
+      if (potentialAdjusted > xpBudget * 0.5) return 1.5; // Under budget but okay
+      return 1;
+    });
+    
+    const totalWeight = weights.reduce((a, b) => a + b, 0);
+    if (totalWeight <= 0) break;
+    
+    let roll = Math.random() * totalWeight;
+    let selectedIdx = 0;
+    
+    for (let i = 0; i < weights.length; i++) {
+      roll -= weights[i];
+      if (roll <= 0) {
+        selectedIdx = i;
+        break;
+      }
+    }
+    
+    const [monsterId, stats] = availableMonsters[selectedIdx];
+    selected.push(monsterId);
+    
+    // Recalculate adjusted XP with party size consideration
+    const baseXP = selected.reduce((sum, id) => sum + MONSTER_CR_XP[id].xp, 0);
+    adjustedXP = baseXP * getAdjustedEncounterMultiplier(selected.length, partySize);
+    attempts++;
+  }
+  
+  if (selected.length === 0) {
+    selected.push(availableMonsters[0][0]);
+  }
+  
+  return selected;
+}
+
+// AI-powered encounter generation that considers party composition
+async function generateAIEncounter(
+  character: any,
+  partyMembers: any[],
+  mapTheme: string
+): Promise<string[]> {
+  const partyLevels = [character.level, ...partyMembers.map(m => m.level)];
+  const partySize = partyLevels.length;
+  const avgLevel = Math.round(partyLevels.reduce((a, b) => a + b, 0) / partySize);
+  
+  // Determine difficulty based on party composition
+  const difficultyRoll = Math.random();
+  let difficulty: 'easy' | 'medium' | 'hard' | 'deadly';
+  if (difficultyRoll < 0.15) difficulty = 'easy';
+  else if (difficultyRoll < 0.60) difficulty = 'medium';
+  else if (difficultyRoll < 0.88) difficulty = 'hard';
+  else difficulty = 'deadly';
+  
+  const xpBudget = getPartyXPThreshold(partyLevels, difficulty);
+  
+  // Build party description
+  const partyDesc = [
+    `${character.name} (${character.race} ${character.class} level ${character.level})`,
+    ...partyMembers.map(m => `${m.name} (${m.npcClass} level ${m.level}, role: ${m.role})`)
+  ].join(', ');
+  
+  // Available monsters with their stats for AI context
+  const availableMonsters = Object.entries(MONSTER_CR_XP)
+    .filter(([_, stats]) => stats.xp <= xpBudget * 0.75)
+    .map(([id, stats]) => ({ id, cr: stats.cr, xp: stats.xp }));
+  
+  const prompt = `You are a D&D 5e encounter designer. Create a balanced encounter for this party:
+
+Party composition (${partySize} members, avg level ${avgLevel}):
+${partyDesc}
+
+Environment: ${mapTheme}
+Target difficulty: ${difficulty}
+XP Budget: ${xpBudget} XP
+
+Available monsters (select from these):
+${availableMonsters.map(m => `- ${m.id} (CR ${m.cr}, ${m.xp} XP)`).join('\n')}
+
+RULES:
+1. Select monsters that make tactical sense together
+2. Total adjusted XP (base XP * encounter multiplier) should be close to ${xpBudget}
+3. Encounter multipliers: 1 monster = x1, 2 = x1.5, 3-6 = x2, 7-10 = x2.5
+4. Consider party composition - if they have a healer, encounters can be slightly harder
+5. Match monsters to the environment theme
+6. For larger parties (${partySize}+), use fewer but stronger monsters OR multiple weaker ones
+
+Respond with ONLY a JSON array of monster IDs. Example: ["orc", "orc", "hobgoblin"]`;
+
+  try {
+    const completion = await openai.chat.completions.create({
+      model: "gpt-4o-mini",
+      messages: [{ role: "user", content: prompt }],
+      temperature: 0.7,
+      max_tokens: 200
+    });
+    
+    const responseText = completion.choices[0]?.message?.content?.trim() || '["goblin"]';
+    
+    // Parse the JSON response
+    const jsonMatch = responseText.match(/\[.*\]/s);
+    if (jsonMatch) {
+      const monsters = JSON.parse(jsonMatch[0]) as string[];
+      // Validate that all monsters exist in our templates
+      const validMonsters = monsters.filter(m => MONSTER_CR_XP[m] && MONSTER_TEMPLATES[m]);
+      if (validMonsters.length > 0) {
+        console.log(`AI generated encounter: ${validMonsters.join(', ')} for ${difficulty} difficulty (${xpBudget} XP budget)`);
+        return validMonsters;
+      }
+    }
+  } catch (error) {
+    console.error('AI encounter generation failed, falling back to algorithmic:', error);
+  }
+  
+  // Fallback to algorithmic generation
+  return buildPartyEncounter(partyLevels, difficulty, mapTheme);
+}
+
+// Get random monsters for an encounter based on party composition
+async function getRandomMonstersForParty(
+  character: any,
+  partyMembers: any[] = [],
+  mapTheme: string = 'dungeon'
+): Promise<string[]> {
+  const activeParty = partyMembers.filter(m => m.isActive && m.currentHp > 0);
+  
+  // Use AI-powered generation for better encounters
+  return generateAIEncounter(character, activeParty, mapTheme);
+}
+
+// Legacy function for backward compatibility
 function getRandomMonsters(characterLevel: number, count?: number): string[] {
   // Use proper encounter building if no specific count requested
   if (count === undefined) {
@@ -1052,19 +1274,24 @@ function getRandomMonsters(characterLevel: number, count?: number): string[] {
     else if (difficultyRoll < 0.90) difficulty = 'hard';
     else difficulty = 'deadly';
     
-    return buildEncounter(characterLevel, difficulty);
+    return buildPartyEncounter([characterLevel], difficulty);
   }
   
   // Legacy behavior for specific count
   const monstersByLevel: Record<number, string[]> = {
-    1: ['goblin', 'skeleton', 'bandit', 'cultist'],
-    2: ['goblin', 'skeleton', 'orc', 'wolf', 'bandit'],
-    3: ['orc', 'zombie', 'wolf', 'giant_spider'],
-    4: ['orc', 'zombie', 'giant_spider', 'bandit'],
-    5: ['orc', 'zombie', 'giant_spider', 'wolf']
+    1: ['goblin', 'skeleton', 'bandit', 'cultist', 'kobold'],
+    2: ['goblin', 'skeleton', 'orc', 'wolf', 'bandit', 'hobgoblin'],
+    3: ['orc', 'zombie', 'wolf', 'giant_spider', 'gnoll', 'bugbear'],
+    4: ['orc', 'zombie', 'giant_spider', 'bugbear', 'ghoul'],
+    5: ['bugbear', 'ghoul', 'ogre', 'specter'],
+    6: ['ogre', 'ghast', 'gargoyle', 'wight'],
+    7: ['wight', 'minotaur', 'owlbear', 'werewolf'],
+    8: ['minotaur', 'owlbear', 'werewolf', 'ettin'],
+    9: ['ettin', 'ghost', 'troll', 'wraith'],
+    10: ['troll', 'wraith', 'chimera', 'cyclops']
   };
   
-  const tier = Math.min(characterLevel, 5);
+  const tier = Math.min(characterLevel, 10);
   const available = monstersByLevel[tier] || monstersByLevel[1];
   
   const selected: string[] = [];
