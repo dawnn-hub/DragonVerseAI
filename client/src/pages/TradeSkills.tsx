@@ -174,10 +174,19 @@ interface MaterialNode {
 }
 
 interface CharacterProgress {
-  professionId: string;
-  rank: string;
-  currentXp: number;
-  totalCrafted: number;
+  professionId?: string;
+  profession_id?: string;
+  profession_slug?: string; // This is the slug we need for comparison
+  rank?: string;
+  currentXp?: number;
+  current_xp?: number;
+  totalCrafted?: number;
+  total_crafted?: number;
+  professionDetails?: {
+    slug: string;
+    name: string;
+    governingAbility: string;
+  };
 }
 
 interface CraftingProject {
@@ -1342,7 +1351,11 @@ export default function TradeSkills() {
                   <CardContent>
                     <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
                       {CRAFTING_PROFESSIONS.map((profession) => {
-                        const progress = professionProgress?.find((p: CharacterProgress) => p.professionId === profession.slug);
+                        const progress = professionProgress?.find((p: CharacterProgress) => 
+                          p.profession_slug === profession.slug || 
+                          p.professionDetails?.slug === profession.slug ||
+                          p.professionId === profession.slug
+                        );
                         const isLearned = !!progress;
                         return (
                           <Card
@@ -1388,16 +1401,37 @@ export default function TradeSkills() {
                         <div>Ability: {selectedProfession.governingAbility.toUpperCase()}</div>
                       </div>
 
-                      {professionProgress?.find((p: CharacterProgress) => p.professionId === selectedProfession.slug) ? (
+                      {(() => {
+                        const learnedProgress = professionProgress?.find((p: CharacterProgress) => 
+                          p.profession_slug === selectedProfession.slug || 
+                          p.professionDetails?.slug === selectedProfession.slug ||
+                          p.professionId === selectedProfession.slug
+                        );
+                        return learnedProgress;
+                      })() ? (
                         <div className="space-y-2">
                           <div className="flex items-center justify-between text-sm">
                             <span className="text-amber-700">Progress</span>
                             <Badge className="bg-amber-600">
-                              {professionProgress.find((p: CharacterProgress) => p.professionId === selectedProfession.slug)?.rank}
+                              {(() => {
+                                const p = professionProgress?.find((p: CharacterProgress) => 
+                                  p.profession_slug === selectedProfession.slug || 
+                                  p.professionDetails?.slug === selectedProfession.slug ||
+                                  p.professionId === selectedProfession.slug
+                                );
+                                return p?.rank || 'Novice';
+                              })()}
                             </Badge>
                           </div>
                           <Progress
-                            value={(professionProgress.find((p: CharacterProgress) => p.professionId === selectedProfession.slug)?.currentXp || 0) % 100}
+                            value={(() => {
+                              const p = professionProgress?.find((p: CharacterProgress) => 
+                                p.profession_slug === selectedProfession.slug || 
+                                p.professionDetails?.slug === selectedProfession.slug ||
+                                p.professionId === selectedProfession.slug
+                              );
+                              return ((p?.current_xp || p?.currentXp || 0) % 100);
+                            })()}
                             className="h-2"
                           />
                           <Button
