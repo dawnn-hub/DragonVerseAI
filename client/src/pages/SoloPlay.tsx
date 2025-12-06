@@ -1915,6 +1915,15 @@ function CharacterPanel({ character, session, onLevelUp }: {
   const xpForNextLevel = currentLevel >= 20 ? null : XP_FOR_LEVEL[currentLevel + 1];
   const canLevelUp = xpForNextLevel !== null && currentXP >= xpForNextLevel;
   
+  console.log('[CharacterPanel] Level up check:', { 
+    name: character.name, 
+    currentXP, 
+    currentLevel, 
+    xpForNextLevel, 
+    canLevelUp,
+    onLevelUpProvided: !!onLevelUp 
+  });
+  
   const xpProgress = xpForNextLevel !== null 
     ? ((currentXP - xpForCurrentLevel) / (xpForNextLevel - xpForCurrentLevel)) * 100
     : 100;
