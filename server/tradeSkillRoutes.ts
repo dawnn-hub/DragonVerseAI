@@ -650,6 +650,48 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
     }
   });
 
+  app.post("/api/trade/vendor/sell-item", authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { characterId, itemIndex } = req.body;
+      const userId = req.user?.id;
+      
+      const character = await storage.getCharacter(characterId);
+      if (!character || character.userId !== userId) {
+        return res.status(403).json({ error: "Not authorized" });
+      }
+      
+      const inventory = (character.inventory || []) as any[];
+      if (itemIndex < 0 || itemIndex >= inventory.length) {
+        return res.status(400).json({ error: "Invalid item index" });
+      }
+      
+      const item = inventory[itemIndex];
+      const itemValue = item.price || item.basePrice || item.value || 10;
+      const sellPrice = Math.floor(itemValue * 0.5);
+      
+      inventory.splice(itemIndex, 1);
+      
+      const characterCoins = (character.coins as { cp: number; sp: number; ep: number; gp: number; pp: number }) || { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 };
+      const newCoins = { ...characterCoins, gp: characterCoins.gp + sellPrice };
+      
+      await storage.updateCharacter(characterId, userId!, { 
+        coins: newCoins, 
+        inventory: inventory 
+      });
+      
+      res.json({
+        success: true,
+        itemName: item.name,
+        goldReceived: sellPrice,
+        newBalance: newCoins,
+        grinkQuote: getRandomGrinkQuote()
+      });
+    } catch (error) {
+      console.error("Failed to sell item to vendor:", error);
+      res.status(500).json({ error: "Failed to complete sale" });
+    }
+  });
+
   app.get("/api/trade/quests", authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const { level } = req.query;

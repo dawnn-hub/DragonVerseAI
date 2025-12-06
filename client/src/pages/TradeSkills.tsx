@@ -321,11 +321,11 @@ export default function TradeSkills() {
     enabled: !!characterId
   });
 
-  const { data: vendorInventory, isLoading: vendorLoading } = useQuery({
-    queryKey: [`/api/trade/vendor/inventory`],
+  const { data: vendorData, isLoading: vendorLoading } = useQuery({
+    queryKey: [`/api/trade/vendor`],
     queryFn: async () => {
-      const res = await fetch(`/api/trade/vendor/inventory`, { credentials: 'include' });
-      if (!res.ok) return { slots: [] };
+      const res = await fetch(`/api/trade/vendor`, { credentials: 'include' });
+      if (!res.ok) return { vendor: null, inventory: [], greeting: '' };
       return res.json();
     },
     enabled: !!characterId
@@ -413,7 +413,7 @@ export default function TradeSkills() {
     },
     onSuccess: (data) => {
       setHaggleResult(data);
-      queryClient.invalidateQueries({ queryKey: [`/api/trade/vendor/inventory`] });
+      queryClient.invalidateQueries({ queryKey: [`/api/trade/vendor`] });
       queryClient.invalidateQueries({ queryKey: [`/api/characters/${characterId}`] });
     }
   });
@@ -432,6 +432,32 @@ export default function TradeSkills() {
       setHaggleResult(data);
       queryClient.invalidateQueries({ queryKey: [`/api/trade/characters/${characterId}/materials`] });
       queryClient.invalidateQueries({ queryKey: [`/api/characters/${characterId}`] });
+    }
+  });
+
+  const sellInventoryItemMutation = useMutation({
+    mutationFn: async ({ itemIndex }: { itemIndex: number }) => {
+      const res = await fetch(`/api/trade/vendor/sell-item`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ characterId, itemIndex })
+      });
+      return res.json();
+    },
+    onSuccess: (data) => {
+      toast({
+        title: "Item Sold!",
+        description: `Sold ${data.itemName} for ${data.goldReceived} gp`
+      });
+      queryClient.invalidateQueries({ queryKey: [`/api/characters/${characterId}`] });
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Sale Failed",
+        description: error.message,
+        variant: "destructive"
+      });
     }
   });
 
@@ -1161,34 +1187,37 @@ export default function TradeSkills() {
 
                       <TabsContent value="buy">
                         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                          {vendorInventory?.slots?.map((slot: any, index: number) => (
-                            <Card
-                              key={index}
-                              className={`cursor-pointer hover:ring-2 hover:ring-amber-500 ${
-                                slot.sold ? 'opacity-50' : ''
-                              }`}
-                              onClick={() => {
-                                if (!slot.sold) {
-                                  buyMutation.mutate({ itemIndex: index });
-                                }
-                              }}
-                              data-testid={`vendor-slot-${index}`}
-                            >
-                              <CardContent className="p-3 text-center">
-                                <div className="text-lg font-bold text-amber-900">{slot.name}</div>
-                                <Badge className={RARITY_COLORS[slot.rarity || 'common']}>
-                                  {slot.rarity}
-                                </Badge>
-                                <div className="mt-2 flex items-center justify-center gap-1">
-                                  <Coins className="w-4 h-4 text-yellow-600" />
-                                  <span className="font-bold">{slot.basePrice} gp</span>
-                                </div>
-                                {slot.sold && (
-                                  <Badge variant="destructive" className="mt-2">SOLD</Badge>
-                                )}
-                              </CardContent>
-                            </Card>
-                          )) || (
+                          {vendorData?.inventory && vendorData.inventory.length > 0 ? (
+                            vendorData.inventory.map((item: any, index: number) => (
+                              <Card
+                                key={index}
+                                className={`cursor-pointer hover:ring-2 hover:ring-amber-500 ${
+                                  item.sold ? 'opacity-50' : ''
+                                }`}
+                                onClick={() => {
+                                  if (!item.sold) {
+                                    buyMutation.mutate({ itemIndex: index });
+                                  }
+                                }}
+                                data-testid={`vendor-slot-${index}`}
+                              >
+                                <CardContent className="p-3 text-center">
+                                  <div className="text-sm font-bold text-amber-900">{item.name}</div>
+                                  <Badge className={RARITY_COLORS[item.rarity || 'common']}>
+                                    {item.rarity}
+                                  </Badge>
+                                  <div className="text-xs text-amber-600 mt-1">{item.type}</div>
+                                  <div className="mt-2 flex items-center justify-center gap-1">
+                                    <Coins className="w-4 h-4 text-yellow-600" />
+                                    <span className="font-bold">{item.basePrice} gp</span>
+                                  </div>
+                                  {item.sold && (
+                                    <Badge variant="destructive" className="mt-2">SOLD</Badge>
+                                  )}
+                                </CardContent>
+                              </Card>
+                            ))
+                          ) : (
                             <div className="col-span-4 text-center py-8 text-amber-600">
                               Grink is restocking...
                             </div>
@@ -1198,12 +1227,33 @@ export default function TradeSkills() {
 
                       <TabsContent value="sell">
                         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                          {/* Character inventory items */}
+                          {(character?.inventory as any[] || []).map((item: any, index: number) => (
+                            <Card
+                              key={`inv-${index}`}
+                              className="cursor-pointer hover:ring-2 hover:ring-amber-500"
+                              onClick={() => sellInventoryItemMutation.mutate({ itemIndex: index })}
+                              data-testid={`sell-inv-${index}`}
+                            >
+                              <CardContent className="p-3 text-center">
+                                <div className="text-sm font-bold text-amber-900">{item.name}</div>
+                                <Badge className={RARITY_COLORS[item.rarity || 'common']}>
+                                  {item.rarity || 'common'}
+                                </Badge>
+                                <div className="mt-2 flex items-center justify-center gap-1">
+                                  <Coins className="w-4 h-4 text-yellow-600" />
+                                  <span className="text-sm">{Math.floor((item.price || item.basePrice || 10) * 0.5)} gp</span>
+                                </div>
+                              </CardContent>
+                            </Card>
+                          ))}
+                          {/* Crafting materials */}
                           {materialInventory?.map((item: MaterialInventory) => {
                             const material = getMaterialBySlug(item.materialId);
                             return (
                               <Card
                                 key={item.materialId}
-                                className="cursor-pointer hover:ring-2 hover:ring-amber-500"
+                                className="cursor-pointer hover:ring-2 hover:ring-green-500 bg-green-50"
                                 onClick={() => sellMutation.mutate({
                                   materialSlug: item.materialId,
                                   quantity: 1
@@ -1211,8 +1261,8 @@ export default function TradeSkills() {
                                 data-testid={`sell-${item.materialId}`}
                               >
                                 <CardContent className="p-3 text-center">
-                                  <div className="text-sm font-bold text-amber-900">{material?.name}</div>
-                                  <Badge variant="outline" className="mt-1">x{item.quantity}</Badge>
+                                  <div className="text-sm font-bold text-green-900">{material?.name}</div>
+                                  <Badge variant="outline" className="mt-1 text-green-700 border-green-300">x{item.quantity}</Badge>
                                   <div className="mt-2 flex items-center justify-center gap-1">
                                     <Coins className="w-4 h-4 text-yellow-600" />
                                     <span className="text-sm">{material?.baseValueGp || 1} gp</span>
@@ -1221,9 +1271,9 @@ export default function TradeSkills() {
                               </Card>
                             );
                           })}
-                          {(!materialInventory || materialInventory.length === 0) && (
+                          {(!character?.inventory || (character.inventory as any[]).length === 0) && (!materialInventory || materialInventory.length === 0) && (
                             <div className="col-span-4 text-center py-8 text-amber-600">
-                              No materials to sell.
+                              No items to sell.
                             </div>
                           )}
                         </div>
