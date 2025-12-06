@@ -1,0 +1,1107 @@
+import { useState, useCallback, useMemo, useEffect } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { useParams, useLocation } from "wouter";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Progress } from "@/components/ui/progress";
+import { useToast } from "@/hooks/use-toast";
+import { queryClient } from "@/lib/queryClient";
+import { getCharacter } from "@/lib/api";
+import {
+  ArrowLeft,
+  Map,
+  Hammer,
+  ShoppingCart,
+  ScrollText,
+  Pickaxe,
+  Sparkles,
+  Package,
+  ChevronRight,
+  TreePine,
+  Droplets,
+  Mountain,
+  Flower2,
+  Leaf,
+  Shell,
+  Tent,
+  Diamond,
+  Coins,
+  Check,
+  X,
+  Loader2,
+  type LucideIcon
+} from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { BUNNY_BERRY_HILLS, BUNNY_BERRY_REGIONS, type TradeRegionData } from "@shared/tradeZones";
+import { CRAFTING_PROFESSIONS, getProfessionBySlug, type CraftingProfessionData } from "@shared/craftingProfessions";
+import { CRAFTING_MATERIALS, getMaterialsForRegion, getMaterialBySlug, type CraftingMaterialData } from "@shared/craftingMaterials";
+import { GRINK_THE_HAGGLER, VENDOR_ITEM_POOL } from "@shared/tradeVendors";
+import { QUEST_TEMPLATES, type QuestTemplateData, type QuestReward } from "@shared/tradeQuests";
+
+function getRegionBySlug(slug: string): TradeRegionData | undefined {
+  return BUNNY_BERRY_REGIONS.find(r => r.slug === slug);
+}
+
+const REGION_ICONS: Record<string, LucideIcon> = {
+  "sunny-slopes": TreePine,
+  "misty-marshes": Droplets,
+  "crystal-caves": Diamond,
+  "wildflower-meadows": Flower2,
+  "berry-burrows": Tent,
+  "ancient-grove": Leaf,
+  "shimmering-pond": Shell,
+  "windy-ridge": Mountain
+};
+
+const RARITY_COLORS: Record<string, string> = {
+  common: "bg-gray-100 text-gray-700 border-gray-300",
+  uncommon: "bg-green-100 text-green-700 border-green-300",
+  rare: "bg-blue-100 text-blue-700 border-blue-300",
+  legendary: "bg-purple-100 text-purple-700 border-purple-300"
+};
+
+const PROFESSION_ICONS: Record<string, string> = {
+  "alchemist": "🧪",
+  "brewer": "🍺",
+  "calligrapher": "✒️",
+  "carpenter": "🪚",
+  "cartographer": "🗺️",
+  "cobbler": "👢",
+  "cook": "🍳",
+  "glassblower": "🔮",
+  "jeweler": "💎",
+  "leatherworker": "🐄",
+  "mason": "🧱",
+  "painter": "🎨",
+  "potter": "🏺",
+  "smith": "⚒️",
+  "tailor": "🧵",
+  "tinker": "⚙️",
+  "weaver": "🕸️",
+  "woodcarver": "🪵",
+  "herbalist": "🌿"
+};
+
+const HEX_SIZE = 40;
+const HEX_HEIGHT = HEX_SIZE * Math.sqrt(3);
+const HEX_WIDTH = HEX_SIZE * 2;
+
+function hexToPixel(q: number, r: number) {
+  const x = HEX_SIZE * (3/2 * q);
+  const y = HEX_SIZE * (Math.sqrt(3)/2 * q + Math.sqrt(3) * r);
+  return { x: x + 220, y: y + 220 };
+}
+
+function getHexPath(cx: number, cy: number, size: number) {
+  const points = [];
+  for (let i = 0; i < 6; i++) {
+    const angle = Math.PI / 180 * (60 * i - 30);
+    points.push(`${cx + size * Math.cos(angle)},${cy + size * Math.sin(angle)}`);
+  }
+  return `M ${points.join(' L ')} Z`;
+}
+
+interface HexTile {
+  q: number;
+  r: number;
+  regionSlug: string;
+  revealed: boolean;
+  hasNode: boolean;
+  nodeType?: string;
+  nodeMaterial?: string;
+}
+
+interface MaterialNode {
+  materialSlug: string;
+  quantity: number;
+  gathered: boolean;
+}
+
+interface CharacterProgress {
+  professionId: string;
+  rank: string;
+  currentXp: number;
+  totalCrafted: number;
+}
+
+interface CraftingProject {
+  id: string;
+  professionId: string;
+  recipeName: string;
+  currentProgress: number;
+  progressPercent: number;
+  status: string;
+}
+
+interface QuestProgress {
+  id: string;
+  templateId: string;
+  status: string;
+  objectives: Array<{
+    type: string;
+    current: number;
+    target: number;
+    completed: boolean;
+  }>;
+}
+
+interface MaterialInventory {
+  materialId: string;
+  quantity: number;
+}
+
+export default function TradeSkills() {
+  const { id: characterId } = useParams<{ id: string }>();
+  const [, navigate] = useLocation();
+  const { toast } = useToast();
+  const [activeTab, setActiveTab] = useState("map");
+  const [selectedHex, setSelectedHex] = useState<HexTile | null>(null);
+  const [selectedProfession, setSelectedProfession] = useState<CraftingProfessionData | null>(null);
+  const [gatheringResult, setGatheringResult] = useState<any>(null);
+  const [haggleResult, setHaggleResult] = useState<any>(null);
+  const [showVendorDialog, setShowVendorDialog] = useState(false);
+  const [vendorMode, setVendorMode] = useState<"buy" | "sell">("buy");
+
+  const { data: character, isLoading: characterLoading } = useQuery({
+    queryKey: [`/api/characters/${characterId}`],
+    queryFn: () => getCharacter(characterId!),
+    enabled: !!characterId
+  });
+
+  const { data: zoneData, isLoading: zoneLoading } = useQuery({
+    queryKey: [`/api/trade/zones/bunny-berry-hills`],
+    queryFn: async () => {
+      const res = await fetch(`/api/trade/zones/bunny-berry-hills`, { credentials: 'include' });
+      if (!res.ok) return null;
+      return res.json();
+    },
+    enabled: !!characterId
+  });
+
+  const { data: hexMap, isLoading: hexLoading } = useQuery({
+    queryKey: [`/api/trade/characters/${characterId}/hexes`],
+    queryFn: async () => {
+      const res = await fetch(`/api/trade/characters/${characterId}/hexes`, { credentials: 'include' });
+      if (!res.ok) return [];
+      return res.json();
+    },
+    enabled: !!characterId
+  });
+
+  const { data: materialInventory, isLoading: materialsLoading } = useQuery({
+    queryKey: [`/api/trade/characters/${characterId}/materials`],
+    queryFn: async () => {
+      const res = await fetch(`/api/trade/characters/${characterId}/materials`, { credentials: 'include' });
+      if (!res.ok) return [];
+      return res.json();
+    },
+    enabled: !!characterId
+  });
+
+  const { data: professionProgress, isLoading: professionsLoading } = useQuery({
+    queryKey: [`/api/trade/characters/${characterId}/professions`],
+    queryFn: async () => {
+      const res = await fetch(`/api/trade/characters/${characterId}/professions`, { credentials: 'include' });
+      if (!res.ok) return [];
+      return res.json();
+    },
+    enabled: !!characterId
+  });
+
+  const { data: activeProjects, isLoading: projectsLoading } = useQuery({
+    queryKey: [`/api/trade/characters/${characterId}/projects`],
+    queryFn: async () => {
+      const res = await fetch(`/api/trade/characters/${characterId}/projects`, { credentials: 'include' });
+      if (!res.ok) return [];
+      return res.json();
+    },
+    enabled: !!characterId
+  });
+
+  const { data: vendorInventory, isLoading: vendorLoading } = useQuery({
+    queryKey: [`/api/trade/vendor/inventory`],
+    queryFn: async () => {
+      const res = await fetch(`/api/trade/vendor/inventory`, { credentials: 'include' });
+      if (!res.ok) return { slots: [] };
+      return res.json();
+    },
+    enabled: !!characterId
+  });
+
+  const { data: activeQuests, isLoading: questsLoading } = useQuery({
+    queryKey: [`/api/trade/characters/${characterId}/quests`],
+    queryFn: async () => {
+      const res = await fetch(`/api/trade/characters/${characterId}/quests`, { credentials: 'include' });
+      if (!res.ok) return [];
+      return res.json();
+    },
+    enabled: !!characterId
+  });
+
+  const isAnyLoading = zoneLoading || hexLoading || materialsLoading || professionsLoading || projectsLoading || vendorLoading || questsLoading;
+
+  const revealHexMutation = useMutation({
+    mutationFn: async ({ q, r }: { q: number; r: number }) => {
+      const res = await fetch(`/api/trade/characters/${characterId}/hexes/reveal`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ q, r, regionSlug: getRegionForHex(q, r) })
+      });
+      return res.json();
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: [`/api/trade/characters/${characterId}/hexes`] });
+      if (data.materialNode) {
+        toast({
+          title: "Node Discovered!",
+          description: `Found ${data.materialNode.name} (${data.materialNode.rarity})`
+        });
+      }
+    }
+  });
+
+  const gatherMutation = useMutation({
+    mutationFn: async ({ q, r, materialSlug }: { q: number; r: number; materialSlug: string }) => {
+      const res = await fetch(`/api/trade/characters/${characterId}/gather`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ q, r, materialSlug })
+      });
+      return res.json();
+    },
+    onSuccess: (data) => {
+      setGatheringResult(data);
+      queryClient.invalidateQueries({ queryKey: [`/api/trade/characters/${characterId}/hexes`] });
+      queryClient.invalidateQueries({ queryKey: [`/api/trade/characters/${characterId}/materials`] });
+    }
+  });
+
+  const buyMutation = useMutation({
+    mutationFn: async ({ itemIndex }: { itemIndex: number }) => {
+      const res = await fetch(`/api/trade/vendor/buy`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ characterId, itemIndex })
+      });
+      return res.json();
+    },
+    onSuccess: (data) => {
+      setHaggleResult(data);
+      queryClient.invalidateQueries({ queryKey: [`/api/trade/vendor/inventory`] });
+      queryClient.invalidateQueries({ queryKey: [`/api/characters/${characterId}`] });
+    }
+  });
+
+  const sellMutation = useMutation({
+    mutationFn: async ({ materialSlug, quantity }: { materialSlug: string; quantity: number }) => {
+      const res = await fetch(`/api/trade/vendor/sell`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ characterId, materialSlug, quantity })
+      });
+      return res.json();
+    },
+    onSuccess: (data) => {
+      setHaggleResult(data);
+      queryClient.invalidateQueries({ queryKey: [`/api/trade/characters/${characterId}/materials`] });
+      queryClient.invalidateQueries({ queryKey: [`/api/characters/${characterId}`] });
+    }
+  });
+
+  const learnProfessionMutation = useMutation({
+    mutationFn: async (professionSlug: string) => {
+      const res = await fetch(`/api/trade/characters/${characterId}/professions/${professionSlug}/learn`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include'
+      });
+      return res.json();
+    },
+    onSuccess: (data) => {
+      toast({
+        title: "Profession Learned!",
+        description: data.message
+      });
+      queryClient.invalidateQueries({ queryKey: [`/api/trade/characters/${characterId}/professions`] });
+    }
+  });
+
+  const craftRollMutation = useMutation({
+    mutationFn: async (projectId: string) => {
+      const res = await fetch(`/api/trade/characters/${characterId}/projects/${projectId}/roll`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include'
+      });
+      return res.json();
+    },
+    onSuccess: (data) => {
+      const outcomeColor = data.outcome === 'critical_success' ? 'text-yellow-500' :
+                          data.outcome === 'success' ? 'text-green-500' :
+                          data.outcome === 'failure' ? 'text-orange-500' : 'text-red-500';
+      toast({
+        title: `Roll: ${data.roll.d20} + ${data.roll.abilityMod + data.roll.profBonus + data.roll.rankBonus} = ${data.roll.total}`,
+        description: data.narrativeText
+      });
+      queryClient.invalidateQueries({ queryKey: [`/api/trade/characters/${characterId}/projects`] });
+      if (data.completed) {
+        queryClient.invalidateQueries({ queryKey: [`/api/characters/${characterId}`] });
+      }
+    }
+  });
+
+  const acceptQuestMutation = useMutation({
+    mutationFn: async (templateId: string) => {
+      const res = await fetch(`/api/trade/characters/${characterId}/quests/accept`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ templateId })
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [`/api/trade/characters/${characterId}/quests`] });
+    }
+  });
+
+  function getRegionForHex(q: number, r: number): string {
+    const dist = Math.max(Math.abs(q), Math.abs(r), Math.abs(-q - r));
+    if (dist <= 1) return "berry-burrows";
+    const angle = Math.atan2(r - (-q - r) / 2, q * 1.5) + Math.PI;
+    const sector = Math.floor(angle / (Math.PI / 4)) % 8;
+    const regions = [
+      "sunny-slopes", "misty-marshes", "crystal-caves", "wildflower-meadows",
+      "ancient-grove", "shimmering-pond", "windy-ridge", "sunny-slopes"
+    ];
+    return regions[sector];
+  }
+
+  function getRegionColor(regionSlug: string): string {
+    const colors: Record<string, string> = {
+      "berry-burrows": "#8B4513",
+      "sunny-slopes": "#90EE90",
+      "misty-marshes": "#87CEEB",
+      "crystal-caves": "#E6E6FA",
+      "wildflower-meadows": "#FFB6C1",
+      "ancient-grove": "#228B22",
+      "shimmering-pond": "#00CED1",
+      "windy-ridge": "#D3D3D3"
+    };
+    return colors[regionSlug] || "#CCCCCC";
+  }
+
+  const generateMapHexes = useMemo(() => {
+    const hexes: HexTile[] = [];
+    for (let q = -5; q <= 5; q++) {
+      for (let r = -5; r <= 5; r++) {
+        if (Math.abs(q + r) <= 5) {
+          const regionSlug = getRegionForHex(q, r);
+          const revealedHex = hexMap?.find((h: any) => h.q === q && h.r === r);
+          hexes.push({
+            q,
+            r,
+            regionSlug,
+            revealed: !!revealedHex,
+            hasNode: revealedHex?.hasNode || false,
+            nodeMaterial: revealedHex?.nodeMaterial
+          });
+        }
+      }
+    }
+    return hexes;
+  }, [hexMap]);
+
+  if (characterLoading || isAnyLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center parchment-bg">
+        <div className="text-center">
+          <Loader2 className="w-8 h-8 animate-spin text-amber-600 mx-auto mb-4" />
+          <p className="text-amber-700">Loading Trade Skills...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!character) {
+    return (
+      <div className="min-h-screen flex items-center justify-center parchment-bg">
+        <div className="text-amber-800">Character not found</div>
+      </div>
+    );
+  }
+
+  const coins = character.coins as { cp: number; sp: number; ep: number; gp: number; pp: number } || { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 };
+
+  return (
+    <div className="min-h-screen parchment-bg p-4">
+      <div className="max-w-7xl mx-auto">
+        <div className="flex items-center justify-between mb-6">
+          <div className="flex items-center gap-4">
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => navigate(`/characters/${characterId}/edit`)}
+              className="text-amber-700 hover:bg-amber-100"
+              data-testid="button-back"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </Button>
+            <div>
+              <h1 className="text-3xl font-display text-amber-900">Bunny Berry Hills</h1>
+              <p className="text-amber-700">{character.name} - Trade Skills Zone</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-4">
+            <div className="flex items-center gap-2 px-4 py-2 bg-amber-100 rounded-lg border border-amber-300">
+              <Coins className="w-5 h-5 text-yellow-600" />
+              <span className="font-bold text-amber-900">{coins.gp} gp</span>
+            </div>
+          </div>
+        </div>
+
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+          <TabsList className="grid w-full grid-cols-4 mb-6 bg-amber-100 border border-amber-300">
+            <TabsTrigger value="map" className="data-[state=active]:bg-amber-200 font-display" data-testid="tab-map">
+              <Map className="w-4 h-4 mr-2" />
+              Explore
+            </TabsTrigger>
+            <TabsTrigger value="camp" className="data-[state=active]:bg-amber-200 font-display" data-testid="tab-camp">
+              <Hammer className="w-4 h-4 mr-2" />
+              Camp
+            </TabsTrigger>
+            <TabsTrigger value="vendor" className="data-[state=active]:bg-amber-200 font-display" data-testid="tab-vendor">
+              <ShoppingCart className="w-4 h-4 mr-2" />
+              Vendor
+            </TabsTrigger>
+            <TabsTrigger value="quests" className="data-[state=active]:bg-amber-200 font-display" data-testid="tab-quests">
+              <ScrollText className="w-4 h-4 mr-2" />
+              Quests
+            </TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="map" className="space-y-4">
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+              <div className="lg:col-span-2">
+                <Card className="parchment-light border-2 border-amber-200">
+                  <CardHeader>
+                    <CardTitle className="font-display text-amber-800 flex items-center gap-2">
+                      <Map className="w-5 h-5" />
+                      Bunny Berry Hills Map
+                    </CardTitle>
+                    <CardDescription>
+                      Click hexes to explore. Gather materials from discovered nodes.
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="relative w-full aspect-square max-w-[500px] mx-auto bg-amber-50 rounded-lg border border-amber-200">
+                      <svg viewBox="0 0 440 440" className="w-full h-full">
+                        {generateMapHexes.map((hex) => {
+                          const pos = hexToPixel(hex.q, hex.r);
+                          const regionColor = getRegionColor(hex.regionSlug);
+                          const isSelected = selectedHex?.q === hex.q && selectedHex?.r === hex.r;
+                          return (
+                            <g
+                              key={`${hex.q},${hex.r}`}
+                              onClick={() => {
+                                if (!hex.revealed) {
+                                  revealHexMutation.mutate({ q: hex.q, r: hex.r });
+                                }
+                                setSelectedHex(hex);
+                              }}
+                              className="cursor-pointer"
+                              data-testid={`hex-${hex.q}-${hex.r}`}
+                            >
+                              <path
+                                d={getHexPath(pos.x, pos.y, HEX_SIZE - 2)}
+                                fill={hex.revealed ? regionColor : "#666666"}
+                                stroke={isSelected ? "#FFD700" : "#8B4513"}
+                                strokeWidth={isSelected ? 3 : 1}
+                                opacity={hex.revealed ? 1 : 0.5}
+                              />
+                              {hex.hasNode && (
+                                <circle
+                                  cx={pos.x}
+                                  cy={pos.y}
+                                  r={8}
+                                  fill="#FFD700"
+                                  stroke="#8B4513"
+                                  strokeWidth={2}
+                                />
+                              )}
+                              {hex.regionSlug === "berry-burrows" && hex.q === 0 && hex.r === 0 && (
+                                <Tent
+                                  x={pos.x - 10}
+                                  y={pos.y - 10}
+                                  width={20}
+                                  height={20}
+                                  className="text-amber-800"
+                                />
+                              )}
+                            </g>
+                          );
+                        })}
+                      </svg>
+                    </div>
+                  </CardContent>
+                </Card>
+              </div>
+
+              <div className="space-y-4">
+                {selectedHex && (
+                  <Card className="parchment-light border-2 border-amber-200">
+                    <CardHeader className="pb-2">
+                      <CardTitle className="font-display text-amber-800 text-lg">
+                        {getRegionBySlug(selectedHex.regionSlug)?.name || "Unknown Region"}
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-3">
+                      {selectedHex.revealed ? (
+                        <>
+                          <p className="text-sm text-amber-700">
+                            {getRegionBySlug(selectedHex.regionSlug)?.description}
+                          </p>
+                          {selectedHex.hasNode && selectedHex.nodeMaterial && (
+                            <div className="p-3 bg-amber-100 rounded-lg border border-amber-300">
+                              <div className="flex items-center justify-between mb-2">
+                                <span className="font-bold text-amber-900">
+                                  {getMaterialBySlug(selectedHex.nodeMaterial)?.name}
+                                </span>
+                                <Badge className={RARITY_COLORS[getMaterialBySlug(selectedHex.nodeMaterial)?.rarity || 'common']}>
+                                  {getMaterialBySlug(selectedHex.nodeMaterial)?.rarity}
+                                </Badge>
+                              </div>
+                              <Button
+                                className="w-full bg-amber-600 hover:bg-amber-700"
+                                onClick={() => gatherMutation.mutate({
+                                  q: selectedHex.q,
+                                  r: selectedHex.r,
+                                  materialSlug: selectedHex.nodeMaterial!
+                                })}
+                                disabled={gatherMutation.isPending}
+                                data-testid="button-gather"
+                              >
+                                <Pickaxe className="w-4 h-4 mr-2" />
+                                Gather
+                              </Button>
+                            </div>
+                          )}
+                          {!selectedHex.hasNode && (
+                            <p className="text-sm text-amber-600 italic">No resources found here.</p>
+                          )}
+                        </>
+                      ) : (
+                        <div className="text-center py-4">
+                          <p className="text-amber-700 mb-3">Unexplored territory</p>
+                          <Button
+                            onClick={() => revealHexMutation.mutate({ q: selectedHex.q, r: selectedHex.r })}
+                            disabled={revealHexMutation.isPending}
+                            className="bg-amber-600 hover:bg-amber-700"
+                            data-testid="button-explore"
+                          >
+                            Explore
+                          </Button>
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+                )}
+
+                {gatheringResult && (
+                  <Card className="parchment-light border-2 border-amber-200">
+                    <CardHeader className="pb-2">
+                      <CardTitle className="font-display text-amber-800 text-lg">
+                        Gathering Result
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                      <div className={`p-3 rounded-lg ${gatheringResult.success ? 'bg-green-100 border-green-300' : 'bg-red-100 border-red-300'} border`}>
+                        <div className="flex items-center gap-2 mb-2">
+                          {gatheringResult.success ? (
+                            <Check className="w-5 h-5 text-green-600" />
+                          ) : (
+                            <X className="w-5 h-5 text-red-600" />
+                          )}
+                          <span className="font-bold">
+                            Roll: {gatheringResult.roll?.d20} + {gatheringResult.roll?.modifier} = {gatheringResult.roll?.total} vs DC {gatheringResult.roll?.dc}
+                          </span>
+                        </div>
+                        <p className="text-sm">
+                          {gatheringResult.success
+                            ? `Gathered ${gatheringResult.quantityGained} ${gatheringResult.materialName}!`
+                            : "Failed to gather materials."}
+                        </p>
+                      </div>
+                    </CardContent>
+                  </Card>
+                )}
+
+                <Card className="parchment-light border-2 border-amber-200">
+                  <CardHeader className="pb-2">
+                    <CardTitle className="font-display text-amber-800 text-lg flex items-center gap-2">
+                      <Package className="w-5 h-5" />
+                      Material Inventory
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <ScrollArea className="h-48">
+                      {materialInventory && materialInventory.length > 0 ? (
+                        <div className="space-y-2">
+                          {materialInventory.map((item: MaterialInventory) => {
+                            const material = getMaterialBySlug(item.materialId);
+                            return (
+                              <div
+                                key={item.materialId}
+                                className="flex items-center justify-between p-2 bg-amber-50 rounded border border-amber-200"
+                              >
+                                <span className="text-amber-900">{material?.name || item.materialId}</span>
+                                <Badge variant="outline" className="text-amber-700">
+                                  x{item.quantity}
+                                </Badge>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <p className="text-amber-600 text-sm italic text-center py-4">
+                          No materials gathered yet.
+                        </p>
+                      )}
+                    </ScrollArea>
+                  </CardContent>
+                </Card>
+              </div>
+            </div>
+          </TabsContent>
+
+          <TabsContent value="camp" className="space-y-4">
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+              <div className="lg:col-span-2">
+                <Card className="parchment-light border-2 border-amber-200">
+                  <CardHeader>
+                    <CardTitle className="font-display text-amber-800 flex items-center gap-2">
+                      <Tent className="w-5 h-5" />
+                      Berry Burrows Camp
+                    </CardTitle>
+                    <CardDescription>
+                      Learn crafting professions and work on projects at the central camp.
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+                      {CRAFTING_PROFESSIONS.map((profession) => {
+                        const progress = professionProgress?.find((p: CharacterProgress) => p.professionId === profession.slug);
+                        const isLearned = !!progress;
+                        return (
+                          <Card
+                            key={profession.slug}
+                            className={`cursor-pointer transition-all hover:scale-105 ${
+                              selectedProfession?.slug === profession.slug
+                                ? 'ring-2 ring-amber-500'
+                                : ''
+                            } ${isLearned ? 'bg-green-50' : 'bg-gray-50'}`}
+                            onClick={() => setSelectedProfession(profession)}
+                            data-testid={`profession-${profession.slug}`}
+                          >
+                            <CardContent className="p-3 text-center">
+                              <div className="text-2xl mb-1">{PROFESSION_ICONS[profession.slug] || "🔧"}</div>
+                              <div className="font-display text-sm text-amber-900">{profession.name}</div>
+                              {isLearned && (
+                                <Badge className="mt-1 bg-green-600">
+                                  {progress.rank}
+                                </Badge>
+                              )}
+                            </CardContent>
+                          </Card>
+                        );
+                      })}
+                    </div>
+                  </CardContent>
+                </Card>
+              </div>
+
+              <div className="space-y-4">
+                {selectedProfession && (
+                  <Card className="parchment-light border-2 border-amber-200">
+                    <CardHeader className="pb-2">
+                      <CardTitle className="font-display text-amber-800 flex items-center gap-2">
+                        <span className="text-xl">{PROFESSION_ICONS[selectedProfession.slug] || "🔧"}</span>
+                        {selectedProfession.name}
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-3">
+                      <p className="text-sm text-amber-700">{selectedProfession.description}</p>
+                      <div className="text-xs text-amber-600">
+                        <div>Station: {selectedProfession.stationName}</div>
+                        <div>Ability: {selectedProfession.governingAbility.toUpperCase()}</div>
+                      </div>
+
+                      {professionProgress?.find((p: CharacterProgress) => p.professionId === selectedProfession.slug) ? (
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between text-sm">
+                            <span className="text-amber-700">Progress</span>
+                            <Badge className="bg-amber-600">
+                              {professionProgress.find((p: CharacterProgress) => p.professionId === selectedProfession.slug)?.rank}
+                            </Badge>
+                          </div>
+                          <Progress
+                            value={(professionProgress.find((p: CharacterProgress) => p.professionId === selectedProfession.slug)?.currentXp || 0) % 100}
+                            className="h-2"
+                          />
+                          <Button
+                            className="w-full bg-amber-600 hover:bg-amber-700 mt-2"
+                            data-testid="button-open-workstation"
+                          >
+                            Open Workstation
+                          </Button>
+                        </div>
+                      ) : (
+                        <Button
+                          className="w-full bg-green-600 hover:bg-green-700"
+                          onClick={() => learnProfessionMutation.mutate(selectedProfession.slug)}
+                          disabled={learnProfessionMutation.isPending}
+                          data-testid="button-learn-profession"
+                        >
+                          <Sparkles className="w-4 h-4 mr-2" />
+                          Learn This Profession
+                        </Button>
+                      )}
+                    </CardContent>
+                  </Card>
+                )}
+
+                <Card className="parchment-light border-2 border-amber-200">
+                  <CardHeader className="pb-2">
+                    <CardTitle className="font-display text-amber-800 text-lg flex items-center gap-2">
+                      <Hammer className="w-5 h-5" />
+                      Active Projects
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <ScrollArea className="h-48">
+                      {activeProjects && activeProjects.length > 0 ? (
+                        <div className="space-y-3">
+                          {activeProjects.filter((p: CraftingProject) => p.status === 'in_progress').map((project: CraftingProject) => (
+                            <div
+                              key={project.id}
+                              className="p-3 bg-amber-50 rounded-lg border border-amber-200"
+                            >
+                              <div className="flex items-center justify-between mb-2">
+                                <span className="font-bold text-amber-900">{project.recipeName}</span>
+                                <span className="text-sm text-amber-600">{project.progressPercent}%</span>
+                              </div>
+                              <Progress value={project.progressPercent} className="h-2 mb-2" />
+                              <Button
+                                size="sm"
+                                className="w-full bg-amber-600 hover:bg-amber-700"
+                                onClick={() => craftRollMutation.mutate(project.id)}
+                                disabled={craftRollMutation.isPending}
+                                data-testid={`button-craft-roll-${project.id}`}
+                              >
+                                Make Daily Progress Roll
+                              </Button>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-amber-600 text-sm italic text-center py-4">
+                          No active projects. Start one at a workstation!
+                        </p>
+                      )}
+                    </ScrollArea>
+                  </CardContent>
+                </Card>
+              </div>
+            </div>
+          </TabsContent>
+
+          <TabsContent value="vendor" className="space-y-4">
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+              <div className="lg:col-span-2">
+                <Card className="parchment-light border-2 border-amber-200">
+                  <CardHeader>
+                    <CardTitle className="font-display text-amber-800 flex items-center gap-2">
+                      <ShoppingCart className="w-5 h-5" />
+                      {GRINK_THE_HAGGLER.name}
+                    </CardTitle>
+                    <CardDescription className="italic">
+                      "{GRINK_THE_HAGGLER.quotes[0]}"
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <Tabs value={vendorMode} onValueChange={(v) => setVendorMode(v as "buy" | "sell")}>
+                      <TabsList className="grid w-full grid-cols-2 mb-4">
+                        <TabsTrigger value="buy" data-testid="tab-buy">Buy</TabsTrigger>
+                        <TabsTrigger value="sell" data-testid="tab-sell">Sell</TabsTrigger>
+                      </TabsList>
+
+                      <TabsContent value="buy">
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                          {vendorInventory?.slots?.map((slot: any, index: number) => (
+                            <Card
+                              key={index}
+                              className={`cursor-pointer hover:ring-2 hover:ring-amber-500 ${
+                                slot.sold ? 'opacity-50' : ''
+                              }`}
+                              onClick={() => {
+                                if (!slot.sold) {
+                                  buyMutation.mutate({ itemIndex: index });
+                                }
+                              }}
+                              data-testid={`vendor-slot-${index}`}
+                            >
+                              <CardContent className="p-3 text-center">
+                                <div className="text-lg font-bold text-amber-900">{slot.name}</div>
+                                <Badge className={RARITY_COLORS[slot.rarity || 'common']}>
+                                  {slot.rarity}
+                                </Badge>
+                                <div className="mt-2 flex items-center justify-center gap-1">
+                                  <Coins className="w-4 h-4 text-yellow-600" />
+                                  <span className="font-bold">{slot.basePrice} gp</span>
+                                </div>
+                                {slot.sold && (
+                                  <Badge variant="destructive" className="mt-2">SOLD</Badge>
+                                )}
+                              </CardContent>
+                            </Card>
+                          )) || (
+                            <div className="col-span-4 text-center py-8 text-amber-600">
+                              Grink is restocking...
+                            </div>
+                          )}
+                        </div>
+                      </TabsContent>
+
+                      <TabsContent value="sell">
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                          {materialInventory?.map((item: MaterialInventory) => {
+                            const material = getMaterialBySlug(item.materialId);
+                            return (
+                              <Card
+                                key={item.materialId}
+                                className="cursor-pointer hover:ring-2 hover:ring-amber-500"
+                                onClick={() => sellMutation.mutate({
+                                  materialSlug: item.materialId,
+                                  quantity: 1
+                                })}
+                                data-testid={`sell-${item.materialId}`}
+                              >
+                                <CardContent className="p-3 text-center">
+                                  <div className="text-sm font-bold text-amber-900">{material?.name}</div>
+                                  <Badge variant="outline" className="mt-1">x{item.quantity}</Badge>
+                                  <div className="mt-2 flex items-center justify-center gap-1">
+                                    <Coins className="w-4 h-4 text-yellow-600" />
+                                    <span className="text-sm">{material?.baseValueGp || 1} gp</span>
+                                  </div>
+                                </CardContent>
+                              </Card>
+                            );
+                          })}
+                          {(!materialInventory || materialInventory.length === 0) && (
+                            <div className="col-span-4 text-center py-8 text-amber-600">
+                              No materials to sell.
+                            </div>
+                          )}
+                        </div>
+                      </TabsContent>
+                    </Tabs>
+                  </CardContent>
+                </Card>
+              </div>
+
+              <div className="space-y-4">
+                <Card className="parchment-light border-2 border-amber-200">
+                  <CardHeader className="pb-2">
+                    <CardTitle className="font-display text-amber-800 text-lg">
+                      Grink's Mood
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="text-center">
+                      <div className="text-4xl mb-2">🐸</div>
+                      <p className="text-sm text-amber-700">
+                        {GRINK_THE_HAGGLER.personality[0]}
+                      </p>
+                      <div className="mt-3 p-2 bg-amber-100 rounded-lg">
+                        <div className="text-xs text-amber-600">Haggling Bonus</div>
+                        <div className="text-lg font-bold text-amber-900">
+                          CHA modifier applies
+                        </div>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                {haggleResult && (
+                  <Card className="parchment-light border-2 border-amber-200">
+                    <CardHeader className="pb-2">
+                      <CardTitle className="font-display text-amber-800 text-lg">
+                        Transaction Result
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                      <div className={`p-3 rounded-lg ${
+                        haggleResult.haggleResult?.success
+                          ? 'bg-green-100 border-green-300'
+                          : 'bg-amber-100 border-amber-300'
+                      } border`}>
+                        <div className="text-sm mb-1">
+                          Roll: {haggleResult.haggleResult?.roll} vs DC {haggleResult.haggleResult?.dc}
+                        </div>
+                        <div className="font-bold text-lg">
+                          Final Price: {haggleResult.haggleResult?.finalPrice} gp
+                        </div>
+                        {haggleResult.haggleResult?.success && (
+                          <div className="text-green-700 text-sm">
+                            Saved {haggleResult.haggleResult?.discount} gp!
+                          </div>
+                        )}
+                      </div>
+                    </CardContent>
+                  </Card>
+                )}
+              </div>
+            </div>
+          </TabsContent>
+
+          <TabsContent value="quests" className="space-y-4">
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+              <div className="lg:col-span-2">
+                <Card className="parchment-light border-2 border-amber-200">
+                  <CardHeader>
+                    <CardTitle className="font-display text-amber-800 flex items-center gap-2">
+                      <ScrollText className="w-5 h-5" />
+                      Available Quests
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {QUEST_TEMPLATES.slice(0, 6).map((quest) => {
+                        const isActive = activeQuests?.some((q: QuestProgress) => q.templateId === quest.slug);
+                        const goldReward = quest.rewards.find((r: QuestReward) => r.type === 'gold');
+                        const questDifficulty = quest.levelMin <= 3 ? 'easy' : quest.levelMin <= 7 ? 'medium' : 'hard';
+                        return (
+                          <Card
+                            key={quest.slug}
+                            className={`${isActive ? 'bg-green-50 border-green-300' : 'bg-amber-50 border-amber-200'} border`}
+                          >
+                            <CardContent className="p-4">
+                              <div className="flex items-start justify-between mb-2">
+                                <h4 className="font-display text-amber-900">{quest.title}</h4>
+                                <Badge className={
+                                  questDifficulty === 'easy' ? 'bg-green-600' :
+                                  questDifficulty === 'medium' ? 'bg-amber-600' : 'bg-red-600'
+                                }>
+                                  {questDifficulty}
+                                </Badge>
+                              </div>
+                              <p className="text-sm text-amber-700 mb-3">{quest.synopsis}</p>
+                              <div className="text-xs text-amber-600 mb-2">
+                                <div>Objectives:</div>
+                                {quest.objectives.map((obj, i) => (
+                                  <div key={i} className="ml-2">
+                                    • {obj.type}: {obj.target} {obj.materialSlug || ''}
+                                  </div>
+                                ))}
+                              </div>
+                              <div className="flex items-center justify-between">
+                                <div className="flex items-center gap-1">
+                                  <Coins className="w-4 h-4 text-yellow-600" />
+                                  <span className="text-sm font-bold">{goldReward?.value || 0} gp</span>
+                                </div>
+                                {!isActive && (
+                                  <Button
+                                    size="sm"
+                                    onClick={() => acceptQuestMutation.mutate(quest.slug)}
+                                    disabled={acceptQuestMutation.isPending}
+                                    className="bg-amber-600 hover:bg-amber-700"
+                                    data-testid={`accept-quest-${quest.slug}`}
+                                  >
+                                    Accept
+                                  </Button>
+                                )}
+                                {isActive && (
+                                  <Badge className="bg-green-600">Active</Badge>
+                                )}
+                              </div>
+                            </CardContent>
+                          </Card>
+                        );
+                      })}
+                    </div>
+                  </CardContent>
+                </Card>
+              </div>
+
+              <div>
+                <Card className="parchment-light border-2 border-amber-200">
+                  <CardHeader className="pb-2">
+                    <CardTitle className="font-display text-amber-800 text-lg flex items-center gap-2">
+                      <ScrollText className="w-5 h-5" />
+                      Active Quests
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <ScrollArea className="h-64">
+                      {activeQuests && activeQuests.length > 0 ? (
+                        <div className="space-y-3">
+                          {activeQuests.map((quest: QuestProgress) => {
+                            const template = QUEST_TEMPLATES.find(t => t.slug === quest.templateId);
+                            return (
+                              <div
+                                key={quest.id}
+                                className="p-3 bg-amber-50 rounded-lg border border-amber-200"
+                              >
+                                <div className="font-bold text-amber-900 mb-2">
+                                  {template?.title}
+                                </div>
+                                {quest.objectives.map((obj, i) => (
+                                  <div key={i} className="mb-1">
+                                    <div className="flex items-center justify-between text-sm">
+                                      <span className={obj.completed ? 'line-through text-amber-500' : 'text-amber-700'}>
+                                        {obj.type}
+                                      </span>
+                                      <span className="text-amber-600">
+                                        {obj.current}/{obj.target}
+                                      </span>
+                                    </div>
+                                    <Progress
+                                      value={(obj.current / obj.target) * 100}
+                                      className="h-1"
+                                    />
+                                  </div>
+                                ))}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <p className="text-amber-600 text-sm italic text-center py-4">
+                          No active quests. Accept one to get started!
+                        </p>
+                      )}
+                    </ScrollArea>
+                  </CardContent>
+                </Card>
+              </div>
+            </div>
+          </TabsContent>
+        </Tabs>
+      </div>
+    </div>
+  );
+}

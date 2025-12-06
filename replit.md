@@ -16,8 +16,8 @@ Preferred communication style: Simple, everyday language.
 **UI**: Shadcn/ui (Radix UI) with a fantasy-themed design (parchment, medieval fonts, dark wood/gold palette) and Tailwind CSS v4.
 **State Management**: TanStack Query for server state, local React state for UI, session storage for persistence.
 **Routing**: Wouter.
-**Key Pages**: Home, Character Creator (multi-step wizard), Game Table (hex grid, chat, initiative, compendium), Solo Play.
-**Major Components**: HexGrid (Canvas-based), ChatInterface (AI DM integration), Compendium (searchable D&D reference), InitiativeTracker.
+**Key Pages**: Home, Character Creator (multi-step wizard), Game Table (hex grid, chat, initiative, compendium), Solo Play, Trade Skills (Bunny Berry Hills crafting zone).
+**Major Components**: HexGrid (Canvas-based), ChatInterface (AI DM integration), Compendium (searchable D&D reference), InitiativeTracker, TradeSkillsMap.
 
 ### Backend Architecture
 
@@ -30,7 +30,7 @@ Preferred communication style: Simple, everyday language.
 
 **Database**: PostgreSQL (Neon serverless driver).
 **ORM**: Drizzle ORM with TypeScript schema definitions.
-**Schema**: `users`, `characters`, `gameSessions`, `gameStates` (JSONB), `chatMessages`, `solo_sessions`, `solo_maps`, `solo_encounters`, `ability_loadouts`, `solo_logs`.
+**Schema**: `users`, `characters`, `gameSessions`, `gameStates` (JSONB), `chatMessages`, `solo_sessions`, `solo_maps`, `solo_encounters`, `ability_loadouts`, `solo_logs`, plus 15 trade skill tables (`trade_zones`, `trade_regions`, `trade_hexes`, `crafting_professions`, `crafting_recipes`, `crafting_materials`, `character_trade_progress`, `character_material_inventory`, `character_profession_progress`, `crafting_projects`, `crafting_project_events`, `trade_vendor_state`, `trade_vendor_inventory`, `character_quests`, `character_quest_log`).
 **Migrations**: Drizzle Kit.
 **Session Management**: PostgreSQL-backed session storage using `connect-pg-simple`.
 
@@ -86,6 +86,14 @@ Preferred communication style: Simple, everyday language.
   - **Light/Arcana Cleric Potent Spellcasting** (Level 8+): Add WIS modifier to cleric cantrip damage.
   - **Celestial Warlock Radiant Soul** (Level 6+): Add CHA modifier to radiant/fire damage.
   - Damage bonuses display in combat messages with source attribution.
+- **Trade Skills System (Bunny Berry Hills)**:
+  - **Zone Structure**: 10x10 hex-based map with 8 biome regions (Berry Meadows, Bunny Warrens, Timber Thickets, Crystal Caves, Pottery Pits, Forge Foothills, Weaver's Glade, Enchanted Springs) plus central Berry Burrows camp.
+  - **Crafting Professions**: 19 crafting professions (Alchemist, Brewer, Calligrapher, Carpenter, Cartographer, Cobbler, Cook, Glassblower, Jeweler, Leatherworker, Mason, Painter, Potter, Smith, Tailor, Tinker, Weaver, Woodcarver, Herbalist) each with governing ability, station, and progression ranks.
+  - **Material Gathering**: Hex exploration reveals material nodes with rarity tiers (common/uncommon/rare/legendary). Gathering uses WIS-based DC checks with proficiency bonuses.
+  - **Crafting Projects**: Multi-day crafting with daily progress rolls using governing ability + proficiency + rank bonus vs DC. Critical success/failure outcomes. Completed items added to character inventory.
+  - **Vendor System (Grink the Haggler)**: Goblin merchant with 8-slot rotating inventory, CHA-based haggling for discounts, buy/sell transactions with gold management.
+  - **Quest System**: Template-based quests (gather, hunt, explore, craft, trade) with objective tracking, rewards (gold, items, materials, discounts), and repeatable cooldowns.
+  - **Routes**: `/trade/:id` - Trade Skills zone page. Entry via "Trade Skills" button on Character Sheet header.
 
 ## External Dependencies
 

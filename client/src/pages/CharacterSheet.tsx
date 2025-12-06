@@ -1113,6 +1113,19 @@ export default function CharacterSheet() {
               </div>
             </div>
 
+            {/* Trade Skills Button */}
+            <Link href={`/trade/${id}`}>
+              <Button
+                variant="outline"
+                size="sm"
+                className="hidden md:flex items-center gap-2 border-amber-400 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                data-testid="button-trade-skills"
+              >
+                <Hammer className="w-4 h-4" />
+                Trade Skills
+              </Button>
+            </Link>
+
             {/* Auto-save Status Indicator */}
             <div 
               className={`flex items-center gap-2 px-4 py-2 rounded-md text-sm ${

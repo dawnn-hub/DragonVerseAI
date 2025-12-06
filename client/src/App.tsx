@@ -10,6 +10,7 @@ import CharacterSelect from "@/pages/CharacterSelect";
 import CharacterSheet from "@/pages/CharacterSheet";
 import GameTable from "@/pages/GameTable";
 import SoloPlay from "@/pages/SoloPlay";
+import TradeSkills from "@/pages/TradeSkills";
 import Auth from "@/pages/Auth";
 
 function Router() {
@@ -22,6 +23,7 @@ function Router() {
       <Route path="/create-character" component={CharacterCreator} />
       <Route path="/game" component={GameTable} />
       <Route path="/solo/:id" component={SoloPlay} />
+      <Route path="/trade/:id" component={TradeSkills} />
       <Route component={NotFound} />
     </Switch>
   );
