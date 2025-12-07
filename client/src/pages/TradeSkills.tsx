@@ -82,7 +82,7 @@ import potteryPitsImg from "@assets/generated_images/pottery_pits_clay_wetlands.
 import forgeFoothillsImg from "@assets/generated_images/forge_foothills_volcanic_slopes.png";
 import weaversWealdImg from "@assets/generated_images/weavers_weald_enchanted_forest.png";
 import tinkersTarnsImg from "@assets/generated_images/tinkers_tarns_lakeside_ruins.png";
-import { GRINK_THE_HAGGLER, VENDOR_ITEM_POOL } from "@shared/tradeVendors";
+import { GRINK_THE_HAGGLER, VENDOR_ITEM_POOL, UNIQUE_VENDOR_ITEMS } from "@shared/tradeVendors";
 import { QUEST_TEMPLATES, type QuestTemplateData, type QuestReward } from "@shared/tradeQuests";
 import { REGION_ENCOUNTERS, rollEncounter, getBossLair, getAmbientDescription, type EncounterEntry, type BossLair } from "@shared/tradeEncounters";
 import { calculateTravelTime, getRegionForQR, getBorderBleedRegions, type TravelResult } from "@shared/tradeTravel";
@@ -926,6 +926,16 @@ export default function TradeSkills() {
 
   const getHaggleBonus = () => {
     return getHaggleBonusDetails().bonus;
+  };
+
+  const checkAlreadyOwnsUniqueItem = (itemName: string): boolean => {
+    if (!UNIQUE_VENDOR_ITEMS.includes(itemName)) return false;
+    const inventory = (character?.inventory || []) as Array<{ name?: string }>;
+    return inventory.some((item) => {
+      const ownedName = item.name?.toLowerCase() || '';
+      const checkName = itemName.toLowerCase();
+      return ownedName.includes(checkName) || checkName.includes(ownedName.replace("grink's ", ""));
+    });
   };
 
   const performHaggle = (basePrice: number, isBuying: boolean) => {
@@ -1882,35 +1892,42 @@ export default function TradeSkills() {
                       <TabsContent value="buy">
                         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
                           {vendorData?.inventory && vendorData.inventory.length > 0 ? (
-                            vendorData.inventory.map((item: any, index: number) => (
-                              <Card
-                                key={index}
-                                className={`cursor-pointer transition-all ${
-                                  item.sold ? 'opacity-50 cursor-not-allowed' : 'hover:ring-2 hover:ring-amber-500'
-                                } ${selectedBuyItem?.index === index ? 'ring-4 ring-green-500 bg-green-50' : ''}`}
-                                onClick={() => {
-                                  if (!item.sold) {
-                                    setSelectedBuyItem({ index, item });
-                                  }
-                                }}
-                                data-testid={`vendor-slot-${index}`}
-                              >
-                                <CardContent className="p-3 text-center">
-                                  <div className="text-sm font-bold text-amber-900">{item.name}</div>
-                                  <Badge className={RARITY_COLORS[item.rarity || 'common']}>
-                                    {item.rarity}
-                                  </Badge>
-                                  <div className="text-xs text-amber-600 mt-1">{item.type}</div>
-                                  <div className="mt-2 flex items-center justify-center gap-1">
-                                    <Coins className="w-4 h-4 text-yellow-600" />
-                                    <span className="font-bold">{item.basePrice} gp</span>
-                                  </div>
-                                  {item.sold && (
-                                    <Badge variant="destructive" className="mt-2">SOLD</Badge>
-                                  )}
-                                </CardContent>
-                              </Card>
-                            ))
+                            vendorData.inventory.map((item: any, index: number) => {
+                              const alreadyOwned = checkAlreadyOwnsUniqueItem(item.name);
+                              const isUnavailable = item.sold || alreadyOwned;
+                              return (
+                                <Card
+                                  key={index}
+                                  className={`cursor-pointer transition-all ${
+                                    isUnavailable ? 'opacity-50 cursor-not-allowed' : 'hover:ring-2 hover:ring-amber-500'
+                                  } ${selectedBuyItem?.index === index ? 'ring-4 ring-green-500 bg-green-50' : ''}`}
+                                  onClick={() => {
+                                    if (!isUnavailable) {
+                                      setSelectedBuyItem({ index, item });
+                                    }
+                                  }}
+                                  data-testid={`vendor-slot-${index}`}
+                                >
+                                  <CardContent className="p-3 text-center">
+                                    <div className="text-sm font-bold text-amber-900">{item.name}</div>
+                                    <Badge className={RARITY_COLORS[item.rarity || 'common']}>
+                                      {item.rarity}
+                                    </Badge>
+                                    <div className="text-xs text-amber-600 mt-1">{item.type}</div>
+                                    <div className="mt-2 flex items-center justify-center gap-1">
+                                      <Coins className="w-4 h-4 text-yellow-600" />
+                                      <span className="font-bold">{item.basePrice} gp</span>
+                                    </div>
+                                    {item.sold && (
+                                      <Badge variant="destructive" className="mt-2">SOLD</Badge>
+                                    )}
+                                    {alreadyOwned && !item.sold && (
+                                      <Badge className="mt-2 bg-blue-500 text-white">Already Owned</Badge>
+                                    )}
+                                  </CardContent>
+                                </Card>
+                              );
+                            })
                           ) : (
                             <div className="col-span-4 text-center py-8 text-amber-600">
                               Grink is restocking...

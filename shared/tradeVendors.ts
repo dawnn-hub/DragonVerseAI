@@ -100,8 +100,10 @@ export const VENDOR_ITEM_POOL: VendorItemTemplate[] = [
   { category: "special", name: "Grink's Lucky Coin", basePrice: 250, rarity: "rare", weight: 5, description: "Reroll one haggle check per day", type: "special" },
 ];
 
-export function generateVendorInventory(slots: number = 8): VendorItemTemplate[] {
-  const inventory: VendorItemTemplate[] = [];
+export const UNIQUE_VENDOR_ITEMS = ["Grink's Lucky Coin", "Berry Compass"];
+
+export function generateVendorInventory(slots: number = 8): (VendorItemTemplate & { sold: boolean })[] {
+  const inventory: (VendorItemTemplate & { sold: boolean })[] = [];
   const availableItems = [...VENDOR_ITEM_POOL];
   
   const rarityWeights = {
@@ -130,7 +132,7 @@ export function generateVendorInventory(slots: number = 8): VendorItemTemplate[]
       const commonItems = availableItems.filter(item => item.rarity === 'common');
       if (commonItems.length > 0) {
         const randomIndex = Math.floor(Math.random() * commonItems.length);
-        inventory.push(commonItems[randomIndex]);
+        inventory.push({ ...commonItems[randomIndex], sold: false });
       }
       continue;
     }
@@ -141,7 +143,7 @@ export function generateVendorInventory(slots: number = 8): VendorItemTemplate[]
     for (const item of candidateItems) {
       weightRoll -= item.weight;
       if (weightRoll <= 0) {
-        inventory.push(item);
+        inventory.push({ ...item, sold: false });
         break;
       }
     }
