@@ -1578,14 +1578,21 @@ export default function TradeSkills() {
                         <div className="space-y-2">
                           {materialInventory.map((item: MaterialInventory) => {
                             const material = getMaterialBySlug(item.materialId);
+                            const materialData = (item as any).materialDetails;
+                            const displayName = material?.name || materialData?.name || item.materialId;
+                            const displayDesc = material?.description || materialData?.description || '';
                             return (
                               <div
                                 key={item.materialId}
-                                className="flex items-center justify-between p-2 bg-amber-100/80 rounded border border-amber-300"
-                                style={{ color: '#78350f' }}
+                                className="flex items-center justify-between p-2 bg-amber-100 rounded border border-amber-300"
                               >
-                                <span className="font-medium" style={{ color: '#78350f' }}>{material?.name || item.materialId}</span>
-                                <Badge variant="outline" className="bg-amber-200 border-amber-400" style={{ color: '#92400e' }}>
+                                <div className="flex-1 min-w-0 mr-2">
+                                  <div className="font-semibold text-amber-900 truncate">{displayName}</div>
+                                  {displayDesc && (
+                                    <div className="text-xs text-amber-700 truncate">{displayDesc}</div>
+                                  )}
+                                </div>
+                                <Badge variant="outline" className="bg-amber-200 border-amber-400 text-amber-900 flex-shrink-0">
                                   x{item.quantity}
                                 </Badge>
                               </div>
@@ -1593,7 +1600,7 @@ export default function TradeSkills() {
                           })}
                         </div>
                       ) : (
-                        <p className="text-sm italic text-center py-4" style={{ color: '#b45309' }}>
+                        <p className="text-sm italic text-center py-4 text-amber-700">
                           No materials gathered yet.
                         </p>
                       )}
