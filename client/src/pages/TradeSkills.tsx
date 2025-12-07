@@ -2485,16 +2485,16 @@ export default function TradeSkills() {
               </Card>
 
               {/* Recipe Search, Sort, and Filter Controls */}
-              <Card className="bg-amber-50/50 border-amber-200 mb-4">
+              <Card className="parchment-light border-2 border-amber-700/40 mb-4">
                 <CardContent className="p-3 space-y-3">
                   {/* Search Bar */}
                   <div className="relative">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-amber-500" />
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-amber-700" />
                     <Input
                       placeholder="Search recipes..."
                       value={recipeSearchQuery}
                       onChange={(e) => setRecipeSearchQuery(e.target.value)}
-                      className="pl-9 bg-white border-amber-200 focus:border-amber-400"
+                      className="pl-9 parchment-light border-2 border-amber-600/50 focus:border-amber-600 text-amber-900 placeholder:text-amber-600/60"
                       data-testid="recipe-search-input"
                     />
                   </div>
@@ -2503,22 +2503,22 @@ export default function TradeSkills() {
                   <div className="flex flex-wrap gap-2">
                     {/* Sort By */}
                     <div className="flex items-center gap-1">
-                      <ArrowUpDown className="w-4 h-4 text-amber-600" />
+                      <ArrowUpDown className="w-4 h-4 text-amber-800" />
                       <Select value={recipeSortBy} onValueChange={(v) => setRecipeSortBy(v as typeof recipeSortBy)}>
-                        <SelectTrigger className="w-[120px] h-8 bg-white border-amber-200 text-xs" data-testid="recipe-sort-select">
+                        <SelectTrigger className="w-[120px] h-8 parchment-light border-2 border-amber-600/50 text-xs text-amber-900" data-testid="recipe-sort-select">
                           <SelectValue placeholder="Sort by" />
                         </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="name">Name</SelectItem>
-                          <SelectItem value="rarity">Rarity</SelectItem>
-                          <SelectItem value="craftingDays">Craft Time</SelectItem>
-                          <SelectItem value="baseGpValue">Value</SelectItem>
+                        <SelectContent className="parchment-light border-2 border-amber-600/50">
+                          <SelectItem value="name" className="text-amber-900">Name</SelectItem>
+                          <SelectItem value="rarity" className="text-amber-900">Rarity</SelectItem>
+                          <SelectItem value="craftingDays" className="text-amber-900">Craft Time</SelectItem>
+                          <SelectItem value="baseGpValue" className="text-amber-900">Value</SelectItem>
                         </SelectContent>
                       </Select>
                       <Button
                         variant="ghost"
                         size="sm"
-                        className="h-8 px-2"
+                        className="h-8 px-2 text-amber-900 hover:bg-amber-200/50"
                         onClick={() => setRecipeSortOrder(recipeSortOrder === "asc" ? "desc" : "asc")}
                         data-testid="recipe-sort-order-toggle"
                       >
@@ -2528,39 +2528,39 @@ export default function TradeSkills() {
                     
                     {/* Rarity Filter */}
                     <div className="flex items-center gap-1">
-                      <Filter className="w-4 h-4 text-amber-600" />
+                      <Filter className="w-4 h-4 text-amber-800" />
                       <Select value={recipeRarityFilter} onValueChange={setRecipeRarityFilter}>
-                        <SelectTrigger className="w-[110px] h-8 bg-white border-amber-200 text-xs" data-testid="recipe-rarity-filter">
+                        <SelectTrigger className="w-[110px] h-8 parchment-light border-2 border-amber-600/50 text-xs text-amber-900" data-testid="recipe-rarity-filter">
                           <SelectValue placeholder="Rarity" />
                         </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="all">All Rarities</SelectItem>
-                          <SelectItem value="common">Common</SelectItem>
-                          <SelectItem value="uncommon">Uncommon</SelectItem>
-                          <SelectItem value="rare">Rare</SelectItem>
-                          <SelectItem value="epic">Epic</SelectItem>
-                          <SelectItem value="legendary">Legendary</SelectItem>
+                        <SelectContent className="parchment-light border-2 border-amber-600/50">
+                          <SelectItem value="all" className="text-amber-900">All Rarities</SelectItem>
+                          <SelectItem value="common" className="text-amber-900">Common</SelectItem>
+                          <SelectItem value="uncommon" className="text-amber-900">Uncommon</SelectItem>
+                          <SelectItem value="rare" className="text-amber-900">Rare</SelectItem>
+                          <SelectItem value="epic" className="text-amber-900">Epic</SelectItem>
+                          <SelectItem value="legendary" className="text-amber-900">Legendary</SelectItem>
                         </SelectContent>
                       </Select>
                     </div>
                     
                     {/* Item Type Filter */}
                     <Select value={recipeTypeFilter} onValueChange={setRecipeTypeFilter}>
-                      <SelectTrigger className="w-[120px] h-8 bg-white border-amber-200 text-xs" data-testid="recipe-type-filter">
+                      <SelectTrigger className="w-[120px] h-8 parchment-light border-2 border-amber-600/50 text-xs text-amber-900" data-testid="recipe-type-filter">
                         <SelectValue placeholder="Type" />
                       </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="all">All Types</SelectItem>
-                        <SelectItem value="weapon">Weapons</SelectItem>
-                        <SelectItem value="armor">Armor</SelectItem>
-                        <SelectItem value="potion">Potions</SelectItem>
-                        <SelectItem value="consumable">Consumables</SelectItem>
-                        <SelectItem value="gear">Gear</SelectItem>
-                        <SelectItem value="crafting tool">Crafting Tools</SelectItem>
-                        <SelectItem value="crafting material">Crafting Materials</SelectItem>
-                        <SelectItem value="focus">Focus</SelectItem>
-                        <SelectItem value="jewelry">Jewelry</SelectItem>
-                        <SelectItem value="trinket">Trinkets</SelectItem>
+                      <SelectContent className="parchment-light border-2 border-amber-600/50">
+                        <SelectItem value="all" className="text-amber-900">All Types</SelectItem>
+                        <SelectItem value="weapon" className="text-amber-900">Weapons</SelectItem>
+                        <SelectItem value="armor" className="text-amber-900">Armor</SelectItem>
+                        <SelectItem value="potion" className="text-amber-900">Potions</SelectItem>
+                        <SelectItem value="consumable" className="text-amber-900">Consumables</SelectItem>
+                        <SelectItem value="gear" className="text-amber-900">Gear</SelectItem>
+                        <SelectItem value="crafting tool" className="text-amber-900">Crafting Tools</SelectItem>
+                        <SelectItem value="crafting material" className="text-amber-900">Crafting Materials</SelectItem>
+                        <SelectItem value="focus" className="text-amber-900">Focus</SelectItem>
+                        <SelectItem value="jewelry" className="text-amber-900">Jewelry</SelectItem>
+                        <SelectItem value="trinket" className="text-amber-900">Trinkets</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
