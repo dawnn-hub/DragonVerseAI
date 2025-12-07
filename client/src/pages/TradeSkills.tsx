@@ -487,7 +487,7 @@ export default function TradeSkills() {
   const [professionActions, setProfessionActions] = useState<ProfessionAction[]>([]);
   const [selectedBuyItem, setSelectedBuyItem] = useState<{ index: number; item: any; haggled?: boolean; hagglePrice?: number } | null>(null);
   const [selectedSellItem, setSelectedSellItem] = useState<{ index: number; item: any; type: 'inventory' | 'material'; haggled?: boolean; hagglePrice?: number } | null>(null);
-  const [lastTransactionResult, setLastTransactionResult] = useState<{ success: boolean; message: string; goldChange?: number; rollDetails?: string; grinkQuote?: string; haggleSuccess?: boolean } | null>(null);
+  const [lastTransactionResult, setLastTransactionResult] = useState<{ success: boolean; message: string; goldChange?: number; rollDetails?: string; grinkQuote?: string; haggleSuccess?: boolean; bonusSources?: string[]; usedLuckyCoin?: boolean } | null>(null);
   const [currentESTTime, setCurrentESTTime] = useState<Date>(new Date());
 
   useEffect(() => {
@@ -809,28 +809,97 @@ export default function TradeSkills() {
     return Math.floor((cha - 10) / 2);
   };
 
-  const getHaggleBonus = () => {
+  const getHaggleBonusDetails = () => {
     const chaModifier = getCharacterChaModifier();
     const proficiencyBonus = character?.level ? Math.ceil((character.level + 4) / 4) + 1 : 2;
     const skills = character?.skills as Record<string, { proficient?: boolean; expertise?: boolean }> || {};
     const hasPersuasion = skills.persuasion?.proficient;
     const hasExpertise = skills.persuasion?.expertise;
+    
+    const inventory = (character?.inventory || []) as any[];
+    
+    const hasLuckyCoin = inventory.some((item: any) => 
+      item.name?.toLowerCase().includes("grink's lucky coin") || 
+      item.name?.toLowerCase().includes("lucky coin")
+    );
+    
+    let itemBonus = 0;
+    const itemBonusSources: string[] = [];
+    
+    inventory.forEach((item: any) => {
+      if (!item.equipped && !item.attuned) return;
+      
+      if (item.modifiers?.skillBonuses?.persuasion) {
+        itemBonus += item.modifiers.skillBonuses.persuasion;
+        itemBonusSources.push(`${item.name} (+${item.modifiers.skillBonuses.persuasion})`);
+      }
+      
+      if (item.name?.toLowerCase().includes('diplomat') || 
+          item.name?.toLowerCase().includes('charm') ||
+          item.description?.toLowerCase().includes('persuasion')) {
+        const bonusMatch = item.description?.match(/\+(\d+) (?:bonus )?to (?:persuasion|charisma)/i);
+        if (bonusMatch) {
+          const bonus = parseInt(bonusMatch[1]);
+          itemBonus += bonus;
+          itemBonusSources.push(`${item.name} (+${bonus})`);
+        }
+      }
+    });
+    
     let bonus = chaModifier;
-    if (hasPersuasion) bonus += proficiencyBonus;
-    if (hasExpertise) bonus += proficiencyBonus;
-    return bonus;
+    const sources: string[] = [`CHA ${chaModifier >= 0 ? '+' : ''}${chaModifier}`];
+    
+    if (hasPersuasion) {
+      bonus += proficiencyBonus;
+      sources.push(`Persuasion +${proficiencyBonus}`);
+    }
+    if (hasExpertise) {
+      bonus += proficiencyBonus;
+      sources.push(`Expertise +${proficiencyBonus}`);
+    }
+    if (itemBonus > 0) {
+      bonus += itemBonus;
+      sources.push(...itemBonusSources);
+    }
+    
+    return { 
+      bonus, 
+      sources, 
+      hasLuckyCoin,
+      chaModifier,
+      hasPersuasion,
+      hasExpertise
+    };
+  };
+
+  const getHaggleBonus = () => {
+    return getHaggleBonusDetails().bonus;
   };
 
   const performHaggle = (basePrice: number, isBuying: boolean) => {
+    const haggleDetails = getHaggleBonusDetails();
     const playerRoll = Math.floor(Math.random() * 20) + 1;
-    const haggleBonus = getHaggleBonus();
-    const playerTotal = playerRoll + haggleBonus;
+    const haggleBonus = haggleDetails.bonus;
+    let playerTotal = playerRoll + haggleBonus;
     
     const grinkRoll1 = Math.floor(Math.random() * 20) + 1;
     const grinkRoll2 = Math.floor(Math.random() * 20) + 1;
     const grinkRoll = Math.max(grinkRoll1, grinkRoll2);
     const grinkMod = 6;
     const grinkTotal = grinkRoll + grinkMod;
+    
+    let usedLuckyCoin = false;
+    let rerollDetails = '';
+    
+    if (haggleDetails.hasLuckyCoin && playerTotal < grinkTotal) {
+      const reroll = Math.floor(Math.random() * 20) + 1;
+      const rerollTotal = reroll + haggleBonus;
+      if (rerollTotal > playerTotal) {
+        rerollDetails = ` | Lucky Coin Reroll: ${reroll} + ${haggleBonus} = ${rerollTotal}`;
+        playerTotal = rerollTotal;
+        usedLuckyCoin = true;
+      }
+    }
     
     const margin = playerTotal - grinkTotal;
     
@@ -874,7 +943,9 @@ export default function TradeSkills() {
       adjustedPrice,
       success,
       resultMessage,
-      rollDetails: `You rolled ${playerRoll} + ${haggleBonus} = ${playerTotal} vs Grink's ${grinkRoll} + ${grinkMod} = ${grinkTotal}`
+      rollDetails: `You rolled ${playerRoll} + ${haggleBonus} = ${playerTotal} vs Grink's ${grinkRoll} + ${grinkMod} = ${grinkTotal}${rerollDetails}`,
+      bonusSources: haggleDetails.sources,
+      usedLuckyCoin
     };
   };
 
@@ -1930,7 +2001,9 @@ export default function TradeSkills() {
                                     rollDetails: result.rollDetails,
                                     goldChange: goldSaved > 0 ? goldSaved : undefined,
                                     grinkQuote,
-                                    haggleSuccess: result.success
+                                    haggleSuccess: result.success,
+                                    bonusSources: result.bonusSources,
+                                    usedLuckyCoin: result.usedLuckyCoin
                                   });
                                   toast({
                                     title: result.success ? "Haggle Success!" : "Haggle Failed!",
@@ -2084,7 +2157,9 @@ export default function TradeSkills() {
                                     rollDetails: result.rollDetails,
                                     goldChange: result.adjustedPrice,
                                     grinkQuote,
-                                    haggleSuccess: result.success
+                                    haggleSuccess: result.success,
+                                    bonusSources: result.bonusSources,
+                                    usedLuckyCoin: result.usedLuckyCoin
                                   });
                                   toast({
                                     title: result.success ? "Haggle Success!" : "Haggle Failed!",
@@ -2198,6 +2273,17 @@ export default function TradeSkills() {
                           {lastTransactionResult.rollDetails && (
                             <div className="mt-2 p-2 bg-white/50 rounded text-xs text-gray-700 font-mono">
                               🎲 {lastTransactionResult.rollDetails}
+                            </div>
+                          )}
+                          {lastTransactionResult.bonusSources && lastTransactionResult.bonusSources.length > 0 && (
+                            <div className="mt-2 p-2 bg-blue-50 rounded text-xs text-blue-700">
+                              <span className="font-bold">Your Modifiers:</span> {lastTransactionResult.bonusSources.join(', ')}
+                            </div>
+                          )}
+                          {lastTransactionResult.usedLuckyCoin && (
+                            <div className="mt-2 p-2 bg-yellow-100 rounded text-xs text-yellow-800 flex items-center gap-2">
+                              <span>🪙</span>
+                              <span className="font-bold">Grink's Lucky Coin activated!</span> Rerolled for a better result!
                             </div>
                           )}
                           {lastTransactionResult.haggleSuccess !== undefined && (
