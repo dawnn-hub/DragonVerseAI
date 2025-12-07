@@ -217,7 +217,7 @@ const BIOME_CARDS: BiomeCardData[] = [
     description: "Enchanted forest with glowing vines and bioluminescent plants. A mystical source of magical fibers and silk.",
     levelRange: "3-7",
     image: weaversWealdImg,
-    primaryMaterials: ["fibers", "silk", "dye-plants", "enchanted-vines"],
+    primaryMaterials: ["fibers", "silk", "dye-plants", "enchanted-vines", "moonweave"],
     color: "#7b1fa2",
     icon: "✨"
   },
@@ -1567,7 +1567,7 @@ export default function TradeSkills() {
                               </div>
                               {hasBerryCompass ? (
                                 <div className="flex flex-wrap gap-1">
-                                  {biome.primaryMaterials.slice(0, 3).map((mat) => {
+                                  {biome.primaryMaterials.map((mat) => {
                                     const material = getMaterialBySlug(mat);
                                     return (
                                       <Badge
@@ -1579,11 +1579,6 @@ export default function TradeSkills() {
                                       </Badge>
                                     );
                                   })}
-                                  {biome.primaryMaterials.length > 3 && (
-                                    <Badge variant="outline" className="text-[10px] py-0 bg-amber-50 border-amber-200 text-amber-600">
-                                      +{biome.primaryMaterials.length - 3} more
-                                    </Badge>
-                                  )}
                                 </div>
                               ) : (
                                 <div className="flex items-center gap-2 text-xs text-amber-500 italic">
