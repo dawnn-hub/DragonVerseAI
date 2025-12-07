@@ -1190,17 +1190,33 @@ export default function TradeSkills() {
   });
 
   const acceptQuestMutation = useMutation({
-    mutationFn: async (templateId: string) => {
+    mutationFn: async (questSlug: string) => {
       const res = await fetch(`/api/trade/characters/${characterId}/quests/accept`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ templateId })
+        body: JSON.stringify({ questSlug })
       });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || "Failed to accept quest");
+      }
       return res.json();
     },
-    onSuccess: () => {
+    onSuccess: (data) => {
+      toast({
+        title: "Quest Accepted!",
+        description: `You've accepted: ${data.quest?.title || 'New Quest'}`
+      });
       queryClient.invalidateQueries({ queryKey: [`/api/trade/characters/${characterId}/quests`] });
+      queryClient.invalidateQueries({ queryKey: [`/api/trade/characters/${characterId}/quest-board`] });
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Cannot Accept Quest",
+        description: error.message,
+        variant: "destructive"
+      });
     }
   });
 
