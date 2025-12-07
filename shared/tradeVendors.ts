@@ -21,7 +21,8 @@ export interface VendorItemTemplate {
   rarity: 'common' | 'uncommon' | 'rare' | 'epic';
   weight: number;
   description: string;
-  type: 'material' | 'potion' | 'tool' | 'recipe' | 'special';
+  type: 'material' | 'potion' | 'tool' | 'recipe' | 'special' | 'weapon' | 'armor' | 'ammo';
+  quantity?: number;
 }
 
 export const GRINK_THE_HAGGLER: VendorData = {
@@ -62,12 +63,24 @@ export const VENDOR_ITEM_POOL: VendorItemTemplate[] = [
   { category: "potion", name: "Greater Healing Potion", basePrice: 200, rarity: "uncommon", weight: 8, description: "Restores 4d4+4 HP", type: "potion" },
   { category: "potion", name: "Bunny Speed Potion", basePrice: 250, rarity: "rare", weight: 5, description: "Haste effect for 1 minute", type: "potion" },
   { category: "potion", name: "Berry Polymorph Potion", basePrice: 400, rarity: "rare", weight: 3, description: "Transform into a giant bunny", type: "potion" },
-  { category: "material", name: "Iron Ore Bundle (5 lbs)", basePrice: 15, rarity: "common", weight: 25, description: "Raw iron for smithing", type: "material" },
-  { category: "material", name: "Rare Herb Bundle", basePrice: 20, rarity: "common", weight: 20, description: "Assorted herbs for alchemy", type: "material" },
-  { category: "material", name: "Gem Dust (50 gp worth)", basePrice: 50, rarity: "uncommon", weight: 10, description: "Powdered gems for enchanting", type: "material" },
-  { category: "material", name: "Exotic Wood Log", basePrice: 25, rarity: "uncommon", weight: 12, description: "Quality wood for crafting", type: "material" },
-  { category: "material", name: "Mithral Ore (10 lbs)", basePrice: 500, rarity: "rare", weight: 3, description: "Precious mithral for masterwork", type: "material" },
-  { category: "material", name: "Dragon Bunny Hide", basePrice: 300, rarity: "rare", weight: 4, description: "Legendary leather material", type: "material" },
+  { category: "weapon", name: "Dagger", basePrice: 2, rarity: "common", weight: 25, description: "1d4 piercing, finesse, light, thrown (20/60)", type: "weapon", quantity: 1 },
+  { category: "weapon", name: "Handaxe", basePrice: 5, rarity: "common", weight: 20, description: "1d6 slashing, light, thrown (20/60)", type: "weapon", quantity: 1 },
+  { category: "weapon", name: "Javelin", basePrice: 5, rarity: "common", weight: 20, description: "1d6 piercing, thrown (30/120)", type: "weapon", quantity: 3 },
+  { category: "weapon", name: "Shortbow", basePrice: 25, rarity: "common", weight: 15, description: "1d6 piercing, ammunition (80/320), two-handed", type: "weapon", quantity: 1 },
+  { category: "weapon", name: "Longsword", basePrice: 15, rarity: "common", weight: 12, description: "1d8 slashing, versatile (1d10)", type: "weapon", quantity: 1 },
+  { category: "weapon", name: "Shortsword", basePrice: 10, rarity: "common", weight: 15, description: "1d6 piercing, finesse, light", type: "weapon", quantity: 1 },
+  { category: "armor", name: "Leather Armor", basePrice: 10, rarity: "common", weight: 12, description: "AC 11 + DEX, light armor", type: "armor", quantity: 1 },
+  { category: "armor", name: "Chain Shirt", basePrice: 50, rarity: "uncommon", weight: 10, description: "AC 13 + DEX (max 2), medium armor", type: "armor", quantity: 1 },
+  { category: "armor", name: "Scale Mail", basePrice: 50, rarity: "uncommon", weight: 10, description: "AC 14 + DEX (max 2), medium armor, stealth disadvantage", type: "armor", quantity: 1 },
+  { category: "armor", name: "Shield", basePrice: 10, rarity: "common", weight: 15, description: "+2 AC, requires one hand", type: "armor", quantity: 1 },
+  { category: "weapon", name: "Longbow", basePrice: 50, rarity: "uncommon", weight: 8, description: "1d8 piercing, ammunition (150/600), heavy, two-handed", type: "weapon", quantity: 1 },
+  { category: "weapon", name: "Battleaxe", basePrice: 10, rarity: "common", weight: 10, description: "1d8 slashing, versatile (1d10)", type: "weapon", quantity: 1 },
+  { category: "weapon", name: "Warhammer", basePrice: 15, rarity: "common", weight: 10, description: "1d8 bludgeoning, versatile (1d10)", type: "weapon", quantity: 1 },
+  { category: "ammo", name: "Arrows", basePrice: 1, rarity: "common", weight: 25, description: "Standard arrows for bows", type: "ammo", quantity: 20 },
+  { category: "ammo", name: "Crossbow Bolts", basePrice: 1, rarity: "common", weight: 20, description: "Standard bolts for crossbows", type: "ammo", quantity: 20 },
+  { category: "weapon", name: "Rapier", basePrice: 25, rarity: "uncommon", weight: 8, description: "1d8 piercing, finesse", type: "weapon", quantity: 1 },
+  { category: "weapon", name: "Greatsword", basePrice: 50, rarity: "uncommon", weight: 5, description: "2d6 slashing, heavy, two-handed", type: "weapon", quantity: 1 },
+  { category: "weapon", name: "Heavy Crossbow", basePrice: 50, rarity: "uncommon", weight: 5, description: "1d10 piercing, ammunition (100/400), heavy, loading, two-handed", type: "weapon", quantity: 1 },
   { category: "tool", name: "Masterwork Hammer", basePrice: 100, rarity: "uncommon", weight: 8, description: "+1 to Smith checks", type: "tool" },
   { category: "tool", name: "Fine Brushes Set", basePrice: 75, rarity: "uncommon", weight: 10, description: "+1 to Painter checks", type: "tool" },
   { category: "tool", name: "Enhanced Mortar", basePrice: 80, rarity: "uncommon", weight: 10, description: "+1 to Alchemist checks", type: "tool" },
