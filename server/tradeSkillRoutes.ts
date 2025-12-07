@@ -1355,6 +1355,133 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
     }
   });
 
+  // Get available vendor recipes for a profession
+  app.get("/api/trade/vendor/recipes/:professionSlug", authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { professionSlug } = req.params;
+      const { characterId } = req.query;
+      const userId = req.user?.id;
+      
+      if (!characterId) {
+        return res.status(400).json({ error: "Character ID required" });
+      }
+      
+      const character = await storage.getCharacter(characterId as string);
+      if (!character || character.userId !== userId) {
+        return res.status(403).json({ error: "Not authorized" });
+      }
+      
+      // Get all recipes for this profession that are vendor-only
+      const allRecipes = getRecipesForProfession(professionSlug);
+      const vendorRecipes = allRecipes.filter(r => r.source === 'vendor');
+      
+      // Get character's purchased recipes for this profession
+      const progressResult = await sql`
+        SELECT purchased_recipes FROM character_profession_progress
+        WHERE character_id = ${characterId}
+        AND profession_id IN (SELECT id FROM crafting_professions WHERE slug = ${professionSlug})
+        LIMIT 1
+      `;
+      
+      const purchasedRecipes = (progressResult.length > 0 && progressResult[0].purchased_recipes) 
+        ? progressResult[0].purchased_recipes as string[]
+        : [];
+      
+      // Mark which recipes are already purchased
+      const recipesWithStatus = vendorRecipes.map(recipe => ({
+        ...recipe,
+        isPurchased: purchasedRecipes.includes(recipe.slug)
+      }));
+      
+      res.json(recipesWithStatus);
+    } catch (error) {
+      console.error("Failed to get vendor recipes:", error);
+      res.status(500).json({ error: "Failed to get vendor recipes" });
+    }
+  });
+
+  // Purchase a vendor recipe
+  app.post("/api/trade/vendor/buy-recipe", authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { characterId, recipeSlug, professionSlug } = req.body;
+      const userId = req.user?.id;
+      
+      const character = await storage.getCharacter(characterId);
+      if (!character || character.userId !== userId) {
+        return res.status(403).json({ error: "Not authorized" });
+      }
+      
+      // Get the recipe
+      const recipe = getRecipeBySlug(recipeSlug);
+      if (!recipe || recipe.source !== 'vendor') {
+        return res.status(404).json({ error: "Vendor recipe not found" });
+      }
+      
+      if (!recipe.vendorPrice) {
+        return res.status(400).json({ error: "Recipe has no price set" });
+      }
+      
+      // Check if character has enough gold
+      const characterCoins = (character.coins as { cp?: number; sp?: number; ep?: number; gp?: number; pp?: number }) || { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 };
+      if ((characterCoins.gp || 0) < recipe.vendorPrice) {
+        return res.status(400).json({ error: "Not enough gold", required: recipe.vendorPrice, have: characterCoins.gp || 0 });
+      }
+      
+      // Get or create profession progress
+      let progressResult = await sql`
+        SELECT id, purchased_recipes FROM character_profession_progress
+        WHERE character_id = ${characterId}
+        AND profession_id IN (SELECT id FROM crafting_professions WHERE slug = ${professionSlug})
+        LIMIT 1
+      `;
+      
+      if (progressResult.length === 0) {
+        // Create profession progress first
+        const professionResult = await sql`
+          SELECT id FROM crafting_professions WHERE slug = ${professionSlug} LIMIT 1
+        `;
+        if (professionResult.length === 0) {
+          return res.status(404).json({ error: "Profession not found" });
+        }
+        
+        await sql`
+          INSERT INTO character_profession_progress (character_id, profession_id, purchased_recipes)
+          VALUES (${characterId}, ${professionResult[0].id}, ${JSON.stringify([recipeSlug])}::jsonb)
+        `;
+      } else {
+        const currentPurchased = (progressResult[0].purchased_recipes as string[]) || [];
+        
+        // Check if already purchased
+        if (currentPurchased.includes(recipeSlug)) {
+          return res.status(400).json({ error: "Recipe already purchased" });
+        }
+        
+        // Add recipe to purchased list
+        const updatedPurchased = [...currentPurchased, recipeSlug];
+        await sql`
+          UPDATE character_profession_progress 
+          SET purchased_recipes = ${JSON.stringify(updatedPurchased)}::jsonb
+          WHERE id = ${progressResult[0].id}
+        `;
+      }
+      
+      // Deduct gold
+      const newCoins = { ...characterCoins, gp: (characterCoins.gp || 0) - recipe.vendorPrice };
+      await storage.updateCharacter(characterId, userId!, { coins: newCoins });
+      
+      res.json({
+        success: true,
+        recipeName: recipe.name,
+        goldSpent: recipe.vendorPrice,
+        newBalance: newCoins,
+        grinkQuote: "Ahhh, secret recipe! Grink love teaching new tricks! Use well-well!"
+      });
+    } catch (error) {
+      console.error("Failed to buy recipe:", error);
+      res.status(500).json({ error: "Failed to purchase recipe" });
+    }
+  });
+
   // Get character's crafted items
   app.get("/api/trade/characters/:characterId/crafted-items", authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
     try {

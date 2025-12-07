@@ -263,6 +263,211 @@ const MOON_ICONS: Record<string, string> = {
   waning: "🌗"
 };
 
+interface VendorRecipe extends CraftingRecipe {
+  isPurchased: boolean;
+}
+
+function VendorRecipesTab({ 
+  characterId, 
+  character,
+  professionProgress,
+  coins,
+  onPurchase 
+}: { 
+  characterId: string;
+  character: any;
+  professionProgress: any[];
+  coins: { gp: number };
+  onPurchase: () => void;
+}) {
+  const { toast } = useToast();
+  const [selectedProfession, setSelectedProfession] = useState<string | null>(null);
+  const [selectedRecipe, setSelectedRecipe] = useState<VendorRecipe | null>(null);
+
+  const learnedProfessions = useMemo(() => {
+    if (!professionProgress) return [];
+    return professionProgress.map((p: any) => ({
+      slug: p.profession_slug || p.professionDetails?.slug,
+      name: p.professionDetails?.name || p.name,
+      purchasedRecipes: (p.purchased_recipes || []) as string[]
+    })).filter((p: any) => p.slug);
+  }, [professionProgress]);
+
+  const { data: vendorRecipes, isLoading } = useQuery({
+    queryKey: [`/api/trade/vendor/recipes/${selectedProfession}`, characterId],
+    queryFn: async () => {
+      if (!selectedProfession) return [];
+      const res = await fetch(`/api/trade/vendor/recipes/${selectedProfession}?characterId=${characterId}`, { credentials: 'include' });
+      if (!res.ok) return [];
+      return res.json() as Promise<VendorRecipe[]>;
+    },
+    enabled: !!selectedProfession && !!characterId
+  });
+
+  const buyRecipeMutation = useMutation({
+    mutationFn: async ({ recipeSlug, professionSlug }: { recipeSlug: string; professionSlug: string }) => {
+      const res = await fetch('/api/trade/vendor/buy-recipe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ characterId, recipeSlug, professionSlug })
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || 'Failed to purchase recipe');
+      }
+      return res.json();
+    },
+    onSuccess: (data) => {
+      toast({
+        title: "Recipe Purchased!",
+        description: `${data.recipeName} added to your recipes. "${data.grinkQuote}"`
+      });
+      setSelectedRecipe(null);
+      onPurchase();
+      queryClient.invalidateQueries({ queryKey: [`/api/trade/vendor/recipes/${selectedProfession}`] });
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Purchase Failed",
+        description: error.message,
+        variant: "destructive"
+      });
+    }
+  });
+
+  return (
+    <div className="space-y-4">
+      <div className="text-sm text-amber-700 mb-2">
+        Grink sells secret recipes not available through normal leveling. Select a profession to see available recipes.
+      </div>
+      
+      {learnedProfessions.length === 0 ? (
+        <div className="text-center py-8 text-amber-600">
+          Learn a profession first to unlock recipe purchasing!
+        </div>
+      ) : (
+        <>
+          <div className="flex flex-wrap gap-2 mb-4">
+            {learnedProfessions.map((prof: any) => (
+              <Button
+                key={prof.slug}
+                variant={selectedProfession === prof.slug ? "default" : "outline"}
+                size="sm"
+                onClick={() => {
+                  setSelectedProfession(prof.slug);
+                  setSelectedRecipe(null);
+                }}
+                className={selectedProfession === prof.slug ? "bg-amber-600 hover:bg-amber-700" : ""}
+              >
+                {PROFESSION_ICONS[prof.slug] || "🔧"} {prof.name}
+              </Button>
+            ))}
+          </div>
+
+          {selectedProfession && (
+            <div className="space-y-3">
+              {isLoading ? (
+                <div className="text-center py-8">
+                  <Loader2 className="w-6 h-6 animate-spin mx-auto text-amber-600" />
+                </div>
+              ) : vendorRecipes && vendorRecipes.length > 0 ? (
+                <ScrollArea className="h-[300px]">
+                  <div className="space-y-2 pr-4">
+                    {vendorRecipes.map((recipe) => (
+                      <Card
+                        key={recipe.slug}
+                        className={`cursor-pointer transition-all ${
+                          recipe.isPurchased 
+                            ? 'opacity-60 bg-green-50 border-green-300' 
+                            : 'hover:ring-2 hover:ring-amber-500'
+                        } ${selectedRecipe?.slug === recipe.slug ? 'ring-2 ring-amber-500 bg-amber-50' : ''}`}
+                        onClick={() => !recipe.isPurchased && setSelectedRecipe(recipe)}
+                      >
+                        <CardContent className="p-3">
+                          <div className="flex items-center justify-between">
+                            <div>
+                              <span className="font-bold text-amber-900">{recipe.name}</span>
+                              <Badge className={`ml-2 ${RARITY_COLORS[recipe.rarity]}`}>
+                                {recipe.rarity}
+                              </Badge>
+                              {recipe.isPurchased && (
+                                <Badge className="ml-2 bg-green-600 text-white">Owned</Badge>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-1 text-yellow-700">
+                              <Coins className="w-4 h-4" />
+                              <span className="font-bold">{recipe.vendorPrice} gp</span>
+                            </div>
+                          </div>
+                          <p className="text-xs text-amber-700 mt-1">{recipe.description}</p>
+                          <div className="text-xs text-amber-600 mt-1">
+                            Creates: {recipe.outputItem.name} ({recipe.craftingDays} days, DC {recipe.baseDC})
+                          </div>
+                        </CardContent>
+                      </Card>
+                    ))}
+                  </div>
+                </ScrollArea>
+              ) : (
+                <div className="text-center py-8 text-amber-600">
+                  No vendor recipes available for this profession.
+                </div>
+              )}
+
+              {selectedRecipe && !selectedRecipe.isPurchased && (
+                <div className="p-4 bg-amber-100 rounded-lg border-2 border-amber-300 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <span className="font-bold text-amber-900">{selectedRecipe.name}</span>
+                      <span className="text-amber-700 ml-2">({selectedRecipe.vendorPrice} gp)</span>
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setSelectedRecipe(null)}
+                    >
+                      <X className="w-4 h-4" />
+                    </Button>
+                  </div>
+                  <div className="text-sm text-amber-700">
+                    <strong>Materials needed:</strong>{' '}
+                    {selectedRecipe.materials.map(m => `${m.quantity}x ${m.materialSlug}`).join(', ')}
+                  </div>
+                  <Button
+                    className="w-full bg-green-600 hover:bg-green-700"
+                    onClick={() => {
+                      if (selectedProfession) {
+                        buyRecipeMutation.mutate({ 
+                          recipeSlug: selectedRecipe.slug, 
+                          professionSlug: selectedProfession 
+                        });
+                      }
+                    }}
+                    disabled={buyRecipeMutation.isPending || coins.gp < (selectedRecipe.vendorPrice || 0)}
+                  >
+                    {buyRecipeMutation.isPending ? (
+                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                    ) : (
+                      <Check className="w-4 h-4 mr-2" />
+                    )}
+                    Purchase Recipe ({selectedRecipe.vendorPrice} gp)
+                  </Button>
+                  {coins.gp < (selectedRecipe.vendorPrice || 0) && (
+                    <div className="text-xs text-red-600 text-center">
+                      Not enough gold! You have {coins.gp} gp.
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 export default function TradeSkills() {
   const { id: characterId } = useParams<{ id: string }>();
   const [, navigate] = useLocation();
@@ -275,7 +480,7 @@ export default function TradeSkills() {
   const [haggleResult, setHaggleResult] = useState<any>(null);
   const [showVendorDialog, setShowVendorDialog] = useState(false);
   const [showRecipeDialog, setShowRecipeDialog] = useState(false);
-  const [vendorMode, setVendorMode] = useState<"buy" | "sell">("buy");
+  const [vendorMode, setVendorMode] = useState<"buy" | "sell" | "recipes">("buy");
   const [showHaggleDialog, setShowHaggleDialog] = useState(false);
   const [activeHaggleSession, setActiveHaggleSession] = useState<HaggleSession | null>(null);
   const [haggleItemForSale, setHaggleItemForSale] = useState<any>(null);
@@ -1615,10 +1820,11 @@ export default function TradeSkills() {
                     </CardDescription>
                   </CardHeader>
                   <CardContent>
-                    <Tabs value={vendorMode} onValueChange={(v) => setVendorMode(v as "buy" | "sell")}>
-                      <TabsList className="grid w-full grid-cols-2 mb-4">
+                    <Tabs value={vendorMode} onValueChange={(v) => setVendorMode(v as "buy" | "sell" | "recipes")}>
+                      <TabsList className="grid w-full grid-cols-3 mb-4">
                         <TabsTrigger value="buy" data-testid="tab-buy">Buy</TabsTrigger>
                         <TabsTrigger value="sell" data-testid="tab-sell">Sell</TabsTrigger>
+                        <TabsTrigger value="recipes" data-testid="tab-recipes">Recipes</TabsTrigger>
                       </TabsList>
 
                       <TabsContent value="buy">
@@ -1853,6 +2059,19 @@ export default function TradeSkills() {
                             </div>
                           </div>
                         )}
+                      </TabsContent>
+
+                      <TabsContent value="recipes">
+                        <VendorRecipesTab 
+                          characterId={characterId!}
+                          character={character!}
+                          professionProgress={professionProgress}
+                          coins={coins}
+                          onPurchase={() => {
+                            queryClient.invalidateQueries({ queryKey: [`/api/characters/${characterId}`] });
+                            queryClient.invalidateQueries({ queryKey: [`/api/trade/characters/${characterId}/professions`] });
+                          }}
+                        />
                       </TabsContent>
                     </Tabs>
                   </CardContent>
@@ -2147,14 +2366,20 @@ export default function TradeSkills() {
                   const currentXp = progress?.current_xp || 0;
                   const currentRank = getRankForXp(currentXp);
                   const unlockedRarities = currentRank.recipeUnlocks;
+                  const purchasedRecipes = ((progress as any)?.purchased_recipes || []) as string[];
                   
                   const availableRecipes = getRecipesForProfession(selectedProfession.slug)
-                    .filter(recipe => unlockedRarities.includes(recipe.rarity));
+                    .filter(recipe => {
+                      if (recipe.source === 'vendor') {
+                        return purchasedRecipes.includes(recipe.slug);
+                      }
+                      return unlockedRarities.includes(recipe.rarity);
+                    });
                   
                   if (availableRecipes.length === 0) {
                     return (
                       <p className="text-center text-amber-600 italic py-4">
-                        No recipes available yet. Gain more experience to unlock recipes!
+                        No recipes available yet. Gain more experience or purchase recipes from Grink!
                       </p>
                     );
                   }
@@ -2179,6 +2404,12 @@ export default function TradeSkills() {
                             <div className="flex items-center gap-2 mb-1">
                               <span className="font-bold text-amber-900">{recipe.name}</span>
                               <Badge className={RARITY_COLORS[recipe.rarity]}>{recipe.rarity}</Badge>
+                              {recipe.source === 'vendor' && (
+                                <Badge className="bg-purple-100 text-purple-700 border-purple-300 text-xs">
+                                  <ShoppingCart className="w-3 h-3 mr-1" />
+                                  Vendor
+                                </Badge>
+                              )}
                             </div>
                             <p className="text-sm text-amber-700 mb-2">{recipe.description}</p>
                             <div className="flex flex-wrap gap-2 text-xs">

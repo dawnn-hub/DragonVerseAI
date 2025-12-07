@@ -686,6 +686,7 @@ export const characterProfessionProgress = pgTable("character_profession_progres
   criticalSuccesses: integer("critical_successes").notNull().default(0),
   failures: integer("failures").notNull().default(0),
   lastCraftAt: timestamp("last_craft_at"),
+  purchasedRecipes: jsonb("purchased_recipes").default([]), // Array of recipe slugs purchased from vendor
 }, (table) => [
   index("idx_character_profession_progress_character").on(table.characterId),
   index("idx_character_profession_progress_profession").on(table.professionId),
