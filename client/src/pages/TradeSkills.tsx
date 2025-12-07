@@ -944,6 +944,7 @@ export default function TradeSkills() {
     let rerollDetails = '';
     const originalPlayerTotal = playerTotal;
     
+    let displayedPlayerRoll = playerRoll;
     if (haggleDetails.hasLuckyCoin) {
       if (playerTotal < grinkTotal) {
         const reroll = Math.floor(Math.random() * 20) + 1;
@@ -953,6 +954,7 @@ export default function TradeSkills() {
         if (rerollTotal > originalPlayerTotal) {
           rerollDetails = ` | 🪙 Lucky Coin Reroll: ${reroll} + ${haggleBonus} = ${rerollTotal} (kept!)`;
           playerTotal = rerollTotal;
+          displayedPlayerRoll = reroll;
         } else {
           rerollDetails = ` | 🪙 Lucky Coin Reroll: ${reroll} + ${haggleBonus} = ${rerollTotal} (kept original)`;
         }
@@ -1003,7 +1005,7 @@ export default function TradeSkills() {
       adjustedPrice,
       success,
       resultMessage,
-      rollDetails: `You rolled ${playerRoll} + ${haggleBonus} = ${playerTotal} vs Grink's ${grinkRoll} + ${grinkMod} = ${grinkTotal}${rerollDetails}`,
+      rollDetails: `You rolled ${displayedPlayerRoll} + ${haggleBonus} = ${playerTotal} vs Grink's ${grinkRoll} + ${grinkMod} = ${grinkTotal}${rerollDetails}`,
       bonusSources: haggleDetails.sources,
       usedLuckyCoin
     };
