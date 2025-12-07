@@ -818,10 +818,15 @@ export default function TradeSkills() {
     
     const inventory = (character?.inventory || []) as any[];
     
-    const hasLuckyCoin = inventory.some((item: any) => 
-      item.name?.toLowerCase().includes("grink's lucky coin") || 
-      item.name?.toLowerCase().includes("lucky coin")
-    );
+    const hasLuckyCoin = inventory.some((item: any) => {
+      const itemName = item.name?.toLowerCase() || '';
+      return itemName.includes("grink's lucky coin") || 
+             itemName.includes("lucky coin") ||
+             itemName.includes("grink") && itemName.includes("coin");
+    });
+    
+    console.log("[Haggle] Inventory items:", inventory.map((i: any) => i.name));
+    console.log("[Haggle] Has Lucky Coin:", hasLuckyCoin);
     
     let itemBonus = 0;
     const itemBonusSources: string[] = [];
@@ -890,14 +895,22 @@ export default function TradeSkills() {
     
     let usedLuckyCoin = false;
     let rerollDetails = '';
+    const originalPlayerTotal = playerTotal;
     
-    if (haggleDetails.hasLuckyCoin && playerTotal < grinkTotal) {
-      const reroll = Math.floor(Math.random() * 20) + 1;
-      const rerollTotal = reroll + haggleBonus;
-      if (rerollTotal > playerTotal) {
-        rerollDetails = ` | Lucky Coin Reroll: ${reroll} + ${haggleBonus} = ${rerollTotal}`;
-        playerTotal = rerollTotal;
+    if (haggleDetails.hasLuckyCoin) {
+      if (playerTotal < grinkTotal) {
+        const reroll = Math.floor(Math.random() * 20) + 1;
+        const rerollTotal = reroll + haggleBonus;
         usedLuckyCoin = true;
+        
+        if (rerollTotal > originalPlayerTotal) {
+          rerollDetails = ` | 🪙 Lucky Coin Reroll: ${reroll} + ${haggleBonus} = ${rerollTotal} (kept!)`;
+          playerTotal = rerollTotal;
+        } else {
+          rerollDetails = ` | 🪙 Lucky Coin Reroll: ${reroll} + ${haggleBonus} = ${rerollTotal} (kept original)`;
+        }
+      } else {
+        rerollDetails = ` | 🪙 Lucky Coin: Not needed (you're winning!)`;
       }
     }
     
