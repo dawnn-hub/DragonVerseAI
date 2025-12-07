@@ -1907,33 +1907,39 @@ export default function TradeSkills() {
                                 className="flex-1 bg-purple-600 hover:bg-purple-700"
                                 onClick={() => {
                                   const result = performHaggle(selectedBuyItem.item.basePrice, true);
-                                  setSelectedBuyItem({
-                                    ...selectedBuyItem,
-                                    haggled: true,
-                                    hagglePrice: result.adjustedPrice
-                                  });
                                   setLastTransactionResult({
                                     success: result.success,
                                     message: result.resultMessage,
                                     rollDetails: result.rollDetails,
-                                    goldChange: result.success ? (selectedBuyItem.item.basePrice - result.adjustedPrice) : undefined
+                                    goldChange: result.success ? (selectedBuyItem.item.basePrice - result.adjustedPrice) : -result.adjustedPrice
                                   });
                                   toast({
                                     title: result.success ? "Haggle Success!" : "Haggle Failed!",
                                     description: result.rollDetails
                                   });
+                                  if (coins.gp >= result.adjustedPrice) {
+                                    buyMutation.mutate({ 
+                                      itemIndex: selectedBuyItem.index, 
+                                      finalPrice: result.adjustedPrice 
+                                    });
+                                  } else {
+                                    toast({
+                                      title: "Not Enough Gold!",
+                                      description: `You need ${result.adjustedPrice} gp but only have ${coins.gp} gp`,
+                                      variant: "destructive"
+                                    });
+                                    setSelectedBuyItem(null);
+                                  }
                                 }}
-                                disabled={selectedBuyItem.haggled}
+                                disabled={buyMutation.isPending || coins.gp < selectedBuyItem.item.basePrice * 0.75}
                                 data-testid="button-haggle-buy"
                               >
                                 <Zap className="w-4 h-4 mr-2" />
-                                {selectedBuyItem.haggled ? 'Already Haggled' : `Haggle (+${getHaggleBonus()})`}
+                                Haggle & Buy (+{getHaggleBonus()})
                               </Button>
                             </div>
                             <div className="text-xs text-amber-600 text-center">
-                              {selectedBuyItem.haggled 
-                                ? `Haggled Price: ${selectedBuyItem.hagglePrice} gp` 
-                                : `Haggle uses Persuasion (CHA +${getCharacterChaModifier()})`}
+                              Haggling may get you a lower price using Persuasion - but commits you to buy!
                             </div>
                           </div>
                         )}
@@ -2046,33 +2052,31 @@ export default function TradeSkills() {
                                 className="flex-1 bg-purple-600 hover:bg-purple-700"
                                 onClick={() => {
                                   const result = performHaggle(selectedSellItem.item.sellPrice, false);
-                                  setSelectedSellItem({
-                                    ...selectedSellItem,
-                                    haggled: true,
-                                    hagglePrice: result.adjustedPrice
-                                  });
                                   setLastTransactionResult({
                                     success: result.success,
                                     message: result.resultMessage,
                                     rollDetails: result.rollDetails,
-                                    goldChange: result.success ? (result.adjustedPrice - selectedSellItem.item.sellPrice) : undefined
+                                    goldChange: result.adjustedPrice
                                   });
                                   toast({
                                     title: result.success ? "Haggle Success!" : "Haggle Failed!",
                                     description: result.rollDetails
                                   });
+                                  if (selectedSellItem.type === 'inventory') {
+                                    sellInventoryItemMutation.mutate({ itemIndex: selectedSellItem.index });
+                                  } else {
+                                    sellMutation.mutate({ materialSlug: selectedSellItem.item.materialSlug, quantity: 1, overridePrice: result.adjustedPrice });
+                                  }
                                 }}
-                                disabled={selectedSellItem.haggled}
+                                disabled={sellMutation.isPending || sellInventoryItemMutation.isPending}
                                 data-testid="button-haggle-sell"
                               >
                                 <Zap className="w-4 h-4 mr-2" />
-                                {selectedSellItem.haggled ? 'Already Haggled' : `Haggle (+${getHaggleBonus()})`}
+                                Haggle & Sell (+{getHaggleBonus()})
                               </Button>
                             </div>
                             <div className="text-xs text-red-600 text-center">
-                              {selectedSellItem.haggled 
-                                ? `Haggled Price: ${selectedSellItem.hagglePrice} gp` 
-                                : 'Haggling may get you a better price using Persuasion'}
+                              Haggling may get you a better price using Persuasion - but commits you to the sale!
                             </div>
                           </div>
                         )}
