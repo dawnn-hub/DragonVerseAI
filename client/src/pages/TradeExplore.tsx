@@ -37,7 +37,7 @@ import {
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { BUNNY_BERRY_REGIONS } from "@shared/tradeZones";
 import { getMaterialsForRegion, type CraftingMaterialData } from "@shared/craftingMaterials";
-import { BIOME_TILE_SETS, getTileForHex, OBSTACLE_TILES, CAMP_TILE, shouldBeObstacle } from "@/lib/biomeTiles";
+import { BIOME_TILE_SETS, getTileForHex, CAMP_TILE, shouldBeObstacle, getObstacleForHex, getObstacleName } from "@/lib/biomeTiles";
 import { getMaterialImage } from "@/lib/materialImages";
 import { getMonsterImage } from "@/lib/monsterImages";
 
@@ -328,8 +328,7 @@ export default function TradeExplore() {
     const tileSet = BIOME_TILE_SETS[regionSlug];
     if (!tileSet) return;
     
-    const waterTiles = Array.isArray(OBSTACLE_TILES.water) ? OBSTACLE_TILES.water : [OBSTACLE_TILES.water];
-    const imagesToLoad: string[] = [...tileSet.tiles, ...tileSet.obstacles, CAMP_TILE, OBSTACLE_TILES.rock, OBSTACLE_TILES.bush, ...waterTiles];
+    const imagesToLoad: string[] = [...tileSet.tiles, ...tileSet.obstacles, CAMP_TILE];
     const loadedImages = new Map<string, HTMLImageElement>();
     let loadedCount = 0;
     
@@ -360,8 +359,8 @@ export default function TradeExplore() {
       for (let r = 1; r <= EXPLORE_GRID_SIZE; r++) {
         if (q === 15 && r === 15) continue;
         const result = shouldBeObstacle(q, r, seed);
-        if (result.isObstacle && result.type) {
-          obstacles.set(`${q},${r}`, result.type);
+        if (result.isObstacle) {
+          obstacles.set(`${q},${r}`, String(result.obstacleIndex));
         }
       }
     }
@@ -1685,16 +1684,9 @@ export default function TradeExplore() {
           let tileSrc: string;
           if (q === 15 && r === 15) {
             tileSrc = CAMP_TILE;
-          } else if (isObstacle && obstacleType) {
-            const obstacleTile = OBSTACLE_TILES[obstacleType as keyof typeof OBSTACLE_TILES];
-            if (obstacleType === 'water' && Array.isArray(obstacleTile)) {
-              const waterIndex = Math.abs((q * 7 + r * 13) % obstacleTile.length);
-              tileSrc = obstacleTile[waterIndex];
-            } else if (typeof obstacleTile === 'string') {
-              tileSrc = obstacleTile;
-            } else {
-              tileSrc = getTileForHex(regionSlug, q, r);
-            }
+          } else if (isObstacle && obstacleType !== undefined) {
+            const obstacleIndex = parseInt(obstacleType, 10) || 0;
+            tileSrc = getObstacleForHex(regionSlug, obstacleIndex, q, r);
           } else {
             tileSrc = getTileForHex(regionSlug, q, r);
           }
@@ -1734,17 +1726,6 @@ export default function TradeExplore() {
           ctx.restore();
         }
 
-        if (isObstacle && revealed && !(q === 15 && r === 15) && obstacleType !== 'water') {
-          ctx.save();
-          ctx.font = `bold ${Math.floor(hexSize * 0.4)}px sans-serif`;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.shadowColor = 'rgba(0,0,0,0.6)';
-          ctx.shadowBlur = 3;
-          const obstacleIcon = obstacleType === 'rock' ? '🪨' : '🌿';
-          ctx.fillText(obstacleIcon, x, y);
-          ctx.restore();
-        }
 
         const node = getNodeAt(q, r);
         if (node && !(q === playerPosition.q && r === playerPosition.r) && !isObstacle) {

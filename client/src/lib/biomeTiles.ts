@@ -35,11 +35,30 @@ import weaversWeald2 from '@assets/generated_images/weavers_weald_hex_tile_2.png
 import weaversWeald3 from '@assets/generated_images/weavers_weald_hex_tile_3.png';
 
 import campTile from '@assets/generated_images/camp_hex_tile.png';
-import rockObstacle from '@assets/generated_images/rock_obstacle_tile.png';
-import bushObstacle from '@assets/generated_images/bush_obstacle_tile.png';
-import waterObstacle1 from '@assets/generated_images/underground_water_texture_1.png';
-import waterObstacle2 from '@assets/generated_images/underground_water_texture_2.png';
-import waterObstacle3 from '@assets/generated_images/underground_water_texture_3.png';
+
+import berryBramble from '@assets/generated_images/berry_meadows_bramble_texture_1.png';
+import berryCart from '@assets/generated_images/berry_meadows_cart_wreckage_texture.png';
+
+import bunnyWarrenSinkhole from '@assets/generated_images/bunny_warrens_sinkhole_texture.png';
+import bunnyWarrenSpore from '@assets/generated_images/bunny_warrens_spore_mound_texture.png';
+
+import timberRoots from '@assets/generated_images/timber_thickets_root_mass_texture.png';
+import timberHedge from '@assets/generated_images/timber_thickets_hedge_wall_texture.png';
+
+import crystalSpire from '@assets/generated_images/crystal_caves_crystal_spire_texture.png';
+import crystalGeode from '@assets/generated_images/crystal_caves_geode_fissure_texture.png';
+
+import potteryMud from '@assets/generated_images/pottery_pits_mud_pit_texture.png';
+import potteryKiln from '@assets/generated_images/pottery_pits_clay_kiln_texture.png';
+
+import forgeLava from '@assets/generated_images/forge_foothills_lava_vent_texture.png';
+import forgeSlag from '@assets/generated_images/forge_foothills_slag_boulder_texture.png';
+
+import weaverCocoon from '@assets/generated_images/weavers_weald_cocoon_cluster_texture.png';
+import weaverWeb from '@assets/generated_images/weavers_weald_arcane_web_texture.png';
+
+import tinkerGears from '@assets/generated_images/tinkers_tarns_flooded_gears_texture.png';
+import tinkerAutomaton from '@assets/generated_images/tinkers_tarns_automaton_wreckage_texture.png';
 
 export interface BiomeTileSet {
   tiles: string[];
@@ -51,58 +70,63 @@ export interface BiomeTileSet {
 export const BIOME_TILE_SETS: Record<string, BiomeTileSet> = {
   "berry-meadows": {
     tiles: [berryMeadows1, berryMeadows2, berryMeadows3],
-    obstacles: [rockObstacle, bushObstacle],
+    obstacles: [berryBramble, berryCart],
     fogColor: "#1a2a12",
     ambientColor: "#4a7c32"
   },
   "bunny-warrens": {
     tiles: [bunnyWarrens1, bunnyWarrens2, bunnyWarrens3, bunnyWarrens4, bunnyWarrens5, bunnyWarrens6, bunnyWarrens7],
-    obstacles: [rockObstacle, bushObstacle],
+    obstacles: [bunnyWarrenSinkhole, bunnyWarrenSpore],
     fogColor: "#2a211a",
     ambientColor: "#6b5344"
   },
   "pottery-pits": {
     tiles: [potteryPits1, potteryPits2, potteryPits3],
-    obstacles: [rockObstacle, waterObstacle1],
+    obstacles: [potteryMud, potteryKiln],
     fogColor: "#2a251f",
     ambientColor: "#7a6b5a"
   },
   "crystal-caves": {
     tiles: [crystalCaves1, crystalCaves2, crystalCaves3],
-    obstacles: [rockObstacle],
+    obstacles: [crystalSpire, crystalGeode],
     fogColor: "#1a1f2a",
     ambientColor: "#3d4a6b"
   },
   "forge-foothills": {
     tiles: [forgeFoothills1, forgeFoothills2, forgeFoothills3],
-    obstacles: [rockObstacle],
+    obstacles: [forgeLava, forgeSlag],
     fogColor: "#2a120a",
     ambientColor: "#8b3a1a"
   },
   "timber-thickets": {
     tiles: [timberThickets1, timberThickets2, timberThickets3],
-    obstacles: [rockObstacle, bushObstacle],
+    obstacles: [timberRoots, timberHedge],
     fogColor: "#0c220e",
     ambientColor: "#1e5522"
   },
   "tinkers-tarns": {
     tiles: [tinkerTarns1, tinkerTarns2, tinkerTarns3],
-    obstacles: [waterObstacle1, waterObstacle2, rockObstacle],
+    obstacles: [tinkerGears, tinkerAutomaton],
     fogColor: "#152230",
     ambientColor: "#3a5a7b"
   },
   "weavers-weald": {
     tiles: [weaversWeald1, weaversWeald2, weaversWeald3],
-    obstacles: [bushObstacle, rockObstacle],
+    obstacles: [weaverCocoon, weaverWeb],
     fogColor: "#221a2a",
     ambientColor: "#5a3a6b"
   }
 };
 
-export const OBSTACLE_TILES = {
-  rock: rockObstacle,
-  bush: bushObstacle,
-  water: [waterObstacle1, waterObstacle2, waterObstacle3]
+export const BIOME_OBSTACLE_NAMES: Record<string, string[]> = {
+  "berry-meadows": ["Thorned Bramble", "Berry Cart Wreckage"],
+  "bunny-warrens": ["Burrow Sinkhole", "Spore Mound"],
+  "pottery-pits": ["Bubbling Mud Pit", "Clay Kiln"],
+  "crystal-caves": ["Crystal Spire", "Geode Fissure"],
+  "forge-foothills": ["Lava Vent", "Slag Boulder"],
+  "timber-thickets": ["Root Mass", "Hedge Wall"],
+  "tinkers-tarns": ["Flooded Gearworks", "Automaton Wreckage"],
+  "weavers-weald": ["Cocoon Cluster", "Arcane Web"]
 };
 
 export const CAMP_TILE = campTile;
@@ -128,20 +152,25 @@ export function getTileForHex(regionSlug: string, q: number, r: number): string 
   return tileSet.tiles[Math.abs(tileIndex)];
 }
 
-export function getObstacleForHex(regionSlug: string, obstacleType: string, q: number = 0, r: number = 0): string {
-  if (obstacleType === "rock") return rockObstacle;
-  if (obstacleType === "water") {
-    const waterTiles = [waterObstacle1, waterObstacle2, waterObstacle3];
-    const index = Math.abs((q * 7 + r * 13) % waterTiles.length);
-    return waterTiles[index];
+export function getObstacleForHex(regionSlug: string, obstacleIndex: number, q: number = 0, r: number = 0): string {
+  const tileSet = BIOME_TILE_SETS[regionSlug];
+  if (!tileSet || !tileSet.obstacles.length) {
+    return BIOME_TILE_SETS["berry-meadows"].obstacles[0];
   }
-  if (obstacleType === "bush") return bushObstacle;
-  return rockObstacle;
+  const index = Math.abs(obstacleIndex) % tileSet.obstacles.length;
+  return tileSet.obstacles[index];
 }
 
-export function shouldBeObstacle(q: number, r: number, seed: number = 0): { isObstacle: boolean; type: string | null } {
-  if (q === 15 && r === 15) return { isObstacle: false, type: null };
-  if (Math.abs(q - 15) <= 2 && Math.abs(r - 15) <= 2) return { isObstacle: false, type: null };
+export function getObstacleName(regionSlug: string, obstacleIndex: number): string {
+  const names = BIOME_OBSTACLE_NAMES[regionSlug];
+  if (!names || !names.length) return "Impassable Terrain";
+  const index = Math.abs(obstacleIndex) % names.length;
+  return names[index];
+}
+
+export function shouldBeObstacle(q: number, r: number, seed: number = 0): { isObstacle: boolean; obstacleIndex: number } {
+  if (q === 15 && r === 15) return { isObstacle: false, obstacleIndex: 0 };
+  if (Math.abs(q - 15) <= 2 && Math.abs(r - 15) <= 2) return { isObstacle: false, obstacleIndex: 0 };
   
   const noise1 = simpleNoise(q * 0.15, r * 0.15, seed + 100);
   const noise2 = simpleNoise(q * 0.3 + 50, r * 0.3 + 50, seed + 200);
@@ -153,19 +182,11 @@ export function shouldBeObstacle(q: number, r: number, seed: number = 0): { isOb
   const clusterNoise = simpleNoise(q * 0.08, r * 0.08, seed + 400);
   const isInCluster = clusterNoise > 0.7;
   
-  const riverNoise = simpleNoise(q * 0.05, r * 0.2, seed + 500);
-  const isRiver = riverNoise > 0.75 && riverNoise < 0.85;
-  
-  if (isRiver) {
-    return { isObstacle: true, type: "water" };
-  }
-  
   if (isMazeWall || (isInCluster && combined > 0.6)) {
     const typeNoise = simpleNoise(q * 0.5, r * 0.5, seed + 600);
-    if (typeNoise < 0.4) return { isObstacle: true, type: "rock" };
-    if (typeNoise < 0.7) return { isObstacle: true, type: "bush" };
-    return { isObstacle: true, type: "water" };
+    const obstacleIndex = typeNoise < 0.5 ? 0 : 1;
+    return { isObstacle: true, obstacleIndex };
   }
   
-  return { isObstacle: false, type: null };
+  return { isObstacle: false, obstacleIndex: 0 };
 }
