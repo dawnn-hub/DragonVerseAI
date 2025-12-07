@@ -48,9 +48,11 @@ export function getGameTimeFromReal(realTimestamp?: number): GameTime {
 }
 
 export function formatGameTime(gameTime: GameTime): string {
-  const hour = gameTime.gameHour.toString().padStart(2, '0');
+  const hour24 = gameTime.gameHour;
+  const hour12 = hour24 === 0 ? 12 : hour24 > 12 ? hour24 - 12 : hour24;
+  const ampm = hour24 >= 12 ? 'PM' : 'AM';
   const minute = gameTime.gameMinute.toString().padStart(2, '0');
-  return `${hour}:${minute}`;
+  return `${hour12}:${minute} ${ampm}`;
 }
 
 export function getGameHoursSinceTimestamp(startTimestamp: number, endTimestamp?: number): number {
@@ -74,26 +76,35 @@ export function gameDaysToRealMilliseconds(gameDays: number): number {
 }
 
 export function getTimeRemaining(startTimestamp: number, gameDaysRequired: number): {
+  gameDaysRemaining: number;
   gameHoursRemaining: number;
   gameMinutesRemaining: number;
   percentComplete: number;
   isComplete: boolean;
-  realMillisecondsRemaining: number;
+  realMinutesRemaining: number;
 } {
-  const totalGameHoursNeeded = gameDaysRequired * 24;
-  const gameHoursElapsed = getGameHoursSinceTimestamp(startTimestamp);
-  const gameHoursRemaining = Math.max(0, totalGameHoursNeeded - gameHoursElapsed);
-  const percentComplete = Math.min(100, (gameHoursElapsed / totalGameHoursNeeded) * 100);
+  const now = Date.now();
+  const realMillisecondsElapsed = now - startTimestamp;
+  const realMinutesElapsed = realMillisecondsElapsed / (1000 * 60);
   
-  const realHoursRemaining = gameHoursRemaining / GAME_TIME_SCALE;
-  const realMillisecondsRemaining = realHoursRemaining * 60 * 60 * 1000;
+  const totalRealMinutesNeeded = gameDaysRequired * 60;
+  const realMinutesRemaining = Math.max(0, totalRealMinutesNeeded - realMinutesElapsed);
+  
+  const percentComplete = Math.min(100, (realMinutesElapsed / totalRealMinutesNeeded) * 100);
+  
+  const gameDaysRemaining = realMinutesRemaining / 60;
+  const fullGameDays = Math.floor(gameDaysRemaining);
+  const remainingGameHours = (gameDaysRemaining - fullGameDays) * 24;
+  const fullGameHours = Math.floor(remainingGameHours);
+  const remainingGameMinutes = Math.floor((remainingGameHours - fullGameHours) * 60);
   
   return {
-    gameHoursRemaining: Math.floor(gameHoursRemaining),
-    gameMinutesRemaining: Math.floor((gameHoursRemaining % 1) * 60),
+    gameDaysRemaining: fullGameDays,
+    gameHoursRemaining: fullGameHours,
+    gameMinutesRemaining: remainingGameMinutes,
     percentComplete,
-    isComplete: gameHoursRemaining <= 0,
-    realMillisecondsRemaining
+    isComplete: realMinutesRemaining <= 0,
+    realMinutesRemaining
   };
 }
 

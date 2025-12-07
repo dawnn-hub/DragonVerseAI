@@ -175,7 +175,8 @@ interface CharacterProgress {
 interface CraftingProject {
   id: string;
   professionId: string;
-  recipeName: string;
+  recipeName?: string;
+  recipe_name?: string;
   currentProgress: number;
   progressPercent: number;
   status: string;
@@ -1918,7 +1919,7 @@ export default function TradeSkills() {
                                 className={`p-3 rounded-lg border ${isReady ? 'bg-green-50 border-green-300' : 'bg-amber-50 border-amber-200'}`}
                               >
                                 <div className="flex items-center justify-between mb-2">
-                                  <span className="font-bold text-amber-900">{project.recipeName}</span>
+                                  <span className="font-bold text-amber-900">{project.recipeName || project.recipe_name || 'Unknown Recipe'}</span>
                                   <span className={`text-sm ${isReady ? 'text-green-600 font-bold' : 'text-amber-600'}`}>
                                     {isReady ? 'Ready!' : `${displayPercent}%`}
                                   </span>
@@ -1931,6 +1932,7 @@ export default function TradeSkills() {
                                   <div className="text-xs text-amber-600 mb-2 flex items-center gap-1">
                                     <Clock className="w-3 h-3" />
                                     <span>
+                                      {timeProgress.gameDaysRemaining > 0 && `${timeProgress.gameDaysRemaining}d `}
                                       {timeProgress.gameHoursRemaining}h {timeProgress.gameMinutesRemaining}m game time remaining
                                     </span>
                                   </div>
