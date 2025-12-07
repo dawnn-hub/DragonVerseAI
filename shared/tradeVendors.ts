@@ -95,7 +95,7 @@ export const VENDOR_ITEM_POOL: VendorItemTemplate[] = [
   { category: "material", name: "Ancient Heartwood", basePrice: 200, rarity: "rare", weight: 5, description: "Dense, magical wood from ancient trees", type: "material", quantity: 5, materialSlug: "heartwood" },
   { category: "material", name: "Fey Berries", basePrice: 125, rarity: "rare", weight: 5, description: "Magical berries shimmering with fey energy", type: "material", quantity: 5, materialSlug: "fey-berries" },
   { category: "material", name: "Dragonfire Ore", basePrice: 250, rarity: "rare", weight: 4, description: "Ore infused with draconic fire", type: "material", quantity: 5, materialSlug: "dragonfire-ore" },
-  { category: "special", name: "Berry Compass", basePrice: 50, rarity: "common", weight: 15, description: "Reveals explored hexes on map", type: "special" },
+  { category: "special", name: "Berry Compass", basePrice: 5000, rarity: "epic", weight: 5, description: "Reveals explored hexes on map", type: "special" },
   { category: "special", name: "Bunny Charm", basePrice: 100, rarity: "uncommon", weight: 12, description: "Advantage on bunny-related checks", type: "special" },
   { category: "special", name: "Grink's Lucky Coin", basePrice: 250, rarity: "rare", weight: 5, description: "Reroll one haggle check per day", type: "special" },
 ];
