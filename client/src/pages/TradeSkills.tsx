@@ -1477,16 +1477,16 @@ export default function TradeSkills() {
                     </CardDescription>
                   </CardHeader>
                   <CardContent>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
                       {BIOME_CARDS.map((biome) => (
                         <div
                           key={biome.slug}
-                          className="group relative overflow-hidden rounded-xl border-2 border-amber-300 bg-white shadow-lg hover:shadow-xl transition-all duration-300 hover:scale-[1.02] hover:border-amber-500 cursor-pointer"
+                          className="group relative overflow-hidden rounded-xl border-2 border-amber-300 bg-white shadow-lg hover:shadow-xl transition-all duration-300 hover:scale-[1.02] hover:border-amber-500 cursor-pointer flex flex-col h-full"
                           onClick={() => navigate(`/trade/${characterId}/explore/${biome.slug}`)}
                           data-testid={`biome-card-${biome.slug}`}
                         >
                           {/* Biome Artwork */}
-                          <div className="relative h-32 overflow-hidden">
+                          <div className="relative h-32 overflow-hidden shrink-0">
                             <img
                               src={biome.image}
                               alt={biome.name}
@@ -1514,14 +1514,14 @@ export default function TradeSkills() {
                             </div>
                           </div>
                           
-                          {/* Biome Info */}
-                          <div className="p-3 bg-gradient-to-b from-amber-50 to-white">
+                          {/* Biome Info - flex-1 to fill remaining space */}
+                          <div className="p-3 bg-gradient-to-b from-amber-50 to-white flex-1 flex flex-col">
                             <p className="text-xs text-amber-700 mb-3 line-clamp-2">
                               {biome.description}
                             </p>
                             
                             {/* Materials Section - Only show if Berry Compass is owned */}
-                            <div className="space-y-1">
+                            <div className="space-y-1 flex-1">
                               <div className="flex items-center gap-1 text-xs font-medium text-amber-800">
                                 <Package className="w-3 h-3" />
                                 Materials:
@@ -1549,7 +1549,7 @@ export default function TradeSkills() {
                               )}
                             </div>
                             
-                            {/* Explore Button */}
+                            {/* Explore Button - pushed to bottom with mt-auto */}
                             <Button
                               size="sm"
                               className="w-full mt-3 bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-700 hover:to-amber-800 text-white font-display text-xs"
@@ -1566,7 +1566,7 @@ export default function TradeSkills() {
                           
                           {/* Colored accent bar at bottom */}
                           <div
-                            className="h-1 w-full"
+                            className="h-1 w-full shrink-0"
                             style={{ backgroundColor: biome.color }}
                           />
                         </div>
