@@ -795,6 +795,7 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
         const materialData = getMaterialBySlug(item.material_id);
         return {
           ...item,
+          materialId: item.material_id,
           materialDetails: materialData || null
         };
       });
