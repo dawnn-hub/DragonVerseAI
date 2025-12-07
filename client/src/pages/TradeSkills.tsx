@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo, useEffect } from "react";
+import { useState, useCallback, useMemo, useEffect, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useParams, useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
@@ -488,6 +488,7 @@ export default function TradeSkills() {
   const [selectedBuyItem, setSelectedBuyItem] = useState<{ index: number; item: any; haggled?: boolean; hagglePrice?: number } | null>(null);
   const [selectedSellItem, setSelectedSellItem] = useState<{ index: number; item: any; type: 'inventory' | 'material'; haggled?: boolean; hagglePrice?: number } | null>(null);
   const [lastTransactionResult, setLastTransactionResult] = useState<{ success: boolean; message: string; goldChange?: number; rollDetails?: string; grinkQuote?: string; haggleSuccess?: boolean; bonusSources?: string[]; usedLuckyCoin?: boolean } | null>(null);
+  const isHaggleTransactionRef = useRef(false);
   const [currentESTTime, setCurrentESTTime] = useState<Date>(new Date());
 
   useEffect(() => {
@@ -701,16 +702,14 @@ export default function TradeSkills() {
       setSelectedBuyItem(null);
       const itemName = data.itemName || 'Item';
       const price = data.finalPrice || data.price || 0;
-      setLastTransactionResult((prev) => {
-        if (prev?.rollDetails) {
-          return prev;
-        }
-        return {
+      if (!isHaggleTransactionRef.current) {
+        setLastTransactionResult({
           success: true,
           message: `Purchased ${itemName} for ${price} gp`,
           goldChange: -price
-        };
-      });
+        });
+      }
+      isHaggleTransactionRef.current = false;
       toast({
         title: "Purchase Complete!",
         description: `${itemName} added to your inventory`
@@ -719,6 +718,7 @@ export default function TradeSkills() {
       queryClient.invalidateQueries({ queryKey: [`/api/characters/${characterId}`] });
     },
     onError: (error: Error) => {
+      isHaggleTransactionRef.current = false;
       setLastTransactionResult({
         success: false,
         message: error.message || 'Purchase failed - not enough gold?'
@@ -746,20 +746,19 @@ export default function TradeSkills() {
       setSelectedSellItem(null);
       const materialName = data.material?.name || data.materialName || 'Material';
       const goldReceived = data.finalPrice || data.goldReceived || 0;
-      setLastTransactionResult((prev) => {
-        if (prev?.rollDetails) {
-          return prev;
-        }
-        return {
+      if (!isHaggleTransactionRef.current) {
+        setLastTransactionResult({
           success: true,
           message: `Sold ${materialName} for ${goldReceived} gp`,
           goldChange: goldReceived
-        };
-      });
+        });
+      }
+      isHaggleTransactionRef.current = false;
       queryClient.invalidateQueries({ queryKey: [`/api/trade/characters/${characterId}/materials`] });
       queryClient.invalidateQueries({ queryKey: [`/api/characters/${characterId}`] });
     },
     onError: (error: Error) => {
+      isHaggleTransactionRef.current = false;
       setLastTransactionResult({
         success: false,
         message: error.message || 'Sale failed'
@@ -780,11 +779,14 @@ export default function TradeSkills() {
     onSuccess: (data) => {
       setSelectedSellItem(null);
       const goldReceived = data.goldReceived || 0;
-      setLastTransactionResult({
-        success: true,
-        message: `Sold ${data.itemName} for ${goldReceived} gp`,
-        goldChange: goldReceived
-      });
+      if (!isHaggleTransactionRef.current) {
+        setLastTransactionResult({
+          success: true,
+          message: `Sold ${data.itemName} for ${goldReceived} gp`,
+          goldChange: goldReceived
+        });
+      }
+      isHaggleTransactionRef.current = false;
       toast({
         title: "Item Sold!",
         description: `Sold ${data.itemName} for ${goldReceived} gp`
@@ -792,6 +794,7 @@ export default function TradeSkills() {
       queryClient.invalidateQueries({ queryKey: [`/api/characters/${characterId}`] });
     },
     onError: (error: Error) => {
+      isHaggleTransactionRef.current = false;
       setLastTransactionResult({
         success: false,
         message: error.message || 'Sale failed'
@@ -824,9 +827,6 @@ export default function TradeSkills() {
              itemName.includes("lucky coin") ||
              itemName.includes("grink") && itemName.includes("coin");
     });
-    
-    console.log("[Haggle] Inventory items:", inventory.map((i: any) => i.name));
-    console.log("[Haggle] Has Lucky Coin:", hasLuckyCoin);
     
     let itemBonus = 0;
     const itemBonusSources: string[] = [];
@@ -2008,6 +2008,7 @@ export default function TradeSkills() {
                                   const grinkQuote = grinkQuotes[Math.floor(Math.random() * grinkQuotes.length)];
                                   const goldSaved = baseBuyPrice - result.adjustedPrice;
                                   
+                                  isHaggleTransactionRef.current = true;
                                   setLastTransactionResult({
                                     success: true,
                                     message: `Purchased ${selectedBuyItem.item.name} for ${result.adjustedPrice} gp`,
@@ -2028,6 +2029,7 @@ export default function TradeSkills() {
                                       finalPrice: result.adjustedPrice 
                                     });
                                   } else {
+                                    isHaggleTransactionRef.current = false;
                                     toast({
                                       title: "Not Enough Gold!",
                                       description: `You need ${result.adjustedPrice} gp but only have ${coins.gp} gp`,
@@ -2164,6 +2166,7 @@ export default function TradeSkills() {
                                   const grinkQuote = grinkQuotes[Math.floor(Math.random() * grinkQuotes.length)];
                                   const goldDifference = result.adjustedPrice - baseSellPrice;
                                   
+                                  isHaggleTransactionRef.current = true;
                                   setLastTransactionResult({
                                     success: true,
                                     message: `Sold ${selectedSellItem.item.name} for ${result.adjustedPrice} gp`,
