@@ -1752,27 +1752,31 @@ export default function TradeSkills() {
                           })}
                           {materialInventory?.map((item: MaterialInventory, index: number) => {
                             const material = getMaterialBySlug(item.materialId);
-                            const sellPrice = material?.baseValueGp || 1;
+                            const rarityMultiplier = { common: 1, uncommon: 3, rare: 6, epic: 12 }[material?.rarity || 'common'] || 1;
+                            const sellPrice = Math.max(1, Math.floor((material?.baseValueGp || 1) * rarityMultiplier * 0.5));
                             return (
                               <Card
                                 key={item.materialId}
-                                className={`cursor-pointer transition-all hover:ring-2 hover:ring-green-500 bg-green-50 ${
+                                className={`cursor-pointer transition-all hover:ring-2 hover:ring-green-500 bg-green-100 border-green-300 ${
                                   selectedSellItem?.item?.materialId === item.materialId && selectedSellItem?.type === 'material'
                                     ? 'ring-4 ring-red-500' : ''
                                 }`}
                                 onClick={() => setSelectedSellItem({ 
                                   index, 
-                                  item: { ...item, name: material?.name, sellPrice, materialSlug: item.materialId }, 
+                                  item: { ...item, name: material?.name || item.materialId, sellPrice, materialSlug: item.materialId }, 
                                   type: 'material' 
                                 })}
                                 data-testid={`sell-${item.materialId}`}
                               >
                                 <CardContent className="p-3 text-center">
-                                  <div className="text-sm font-bold text-green-900">{material?.name}</div>
-                                  <Badge variant="outline" className="mt-1 text-green-700 border-green-300">x{item.quantity}</Badge>
+                                  <div className="text-sm font-bold" style={{ color: '#14532d' }}>{material?.name || item.materialId}</div>
+                                  <Badge className={RARITY_COLORS[material?.rarity || 'common']}>
+                                    {material?.rarity || 'common'}
+                                  </Badge>
+                                  <Badge variant="outline" className="ml-1 border-green-400" style={{ color: '#166534' }}>x{item.quantity}</Badge>
                                   <div className="mt-2 flex items-center justify-center gap-1">
                                     <Coins className="w-4 h-4 text-yellow-600" />
-                                    <span className="text-sm">{sellPrice} gp</span>
+                                    <span className="text-sm font-medium" style={{ color: '#166534' }}>{sellPrice} gp</span>
                                   </div>
                                 </CardContent>
                               </Card>
