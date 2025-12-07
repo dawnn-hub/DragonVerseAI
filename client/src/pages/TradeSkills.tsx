@@ -2467,7 +2467,8 @@ export default function TradeSkills() {
                     ) : (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                       {(questBoard?.quests || []).map((quest: any) => {
-                        const isActive = activeQuests?.some((q: any) => q.catalog_slug === quest.slug);
+                        const matchingQuest = activeQuests?.find((q: any) => q.catalog_slug === quest.slug);
+                        const questStatus = matchingQuest?.status;
                         const rarity = quest.rarity || 'common';
                         const rewardGold = quest.rewardGold || quest.rewards?.find((r: QuestReward) => r.type === 'gold')?.value || 0;
                         const rewardXp = quest.rewardXp || quest.rewards?.find((r: QuestReward) => r.type === 'professionXp')?.value || 0;
@@ -2478,10 +2479,15 @@ export default function TradeSkills() {
                           epic: { bg: 'bg-purple-50', border: 'border-purple-300', text: 'text-purple-700', badge: 'bg-purple-500' },
                         };
                         const colors = rarityColors[rarity] || rarityColors.common;
+                        const cardClass = questStatus === 'completed' 
+                          ? 'bg-emerald-50 border-emerald-400 opacity-75' 
+                          : questStatus === 'active'
+                          ? 'bg-amber-50 border-amber-400'
+                          : colors.bg + ' ' + colors.border;
                         return (
                           <Card
                             key={quest.slug}
-                            className={`${isActive ? 'bg-green-50 border-green-400' : colors.bg + ' ' + colors.border} border-2`}
+                            className={`${cardClass} border-2`}
                           >
                             <CardContent className="p-4">
                               <div className="flex items-start justify-between mb-2">
@@ -2511,25 +2517,31 @@ export default function TradeSkills() {
                                     <span className="text-sm font-bold text-purple-700">{rewardXp} XP</span>
                                   </div>
                                 </div>
-                                {!isActive && (
-                                  <Button
-                                    size="sm"
-                                    onClick={() => acceptQuestMutation.mutate(quest.slug)}
-                                    disabled={acceptQuestMutation.isPending}
-                                    className="bg-amber-600 hover:bg-amber-700"
-                                    data-testid={`accept-quest-${quest.slug}`}
-                                  >
-                                    Accept
-                                  </Button>
-                                )}
-                                {isActive && (() => {
-                                  const activeQuest = activeQuests?.find((q: any) => q.catalog_slug === quest.slug);
-                                  const allComplete = activeQuest?.objectives?.every((obj: any) => obj.completed);
-                                  return allComplete ? (
-                                    <Badge className="bg-emerald-600">Completed</Badge>
-                                  ) : (
-                                    <Badge className="bg-amber-500">In Progress</Badge>
-                                  );
+                                {(() => {
+                                  const matchingQuest = activeQuests?.find((q: any) => q.catalog_slug === quest.slug);
+                                  const isCompleted = matchingQuest?.status === 'completed';
+                                  const isInProgress = matchingQuest?.status === 'active';
+                                  const allObjectivesComplete = matchingQuest?.objectives?.every((obj: any) => obj.completed);
+                                  
+                                  if (isCompleted) {
+                                    return <Badge className="bg-emerald-600">Completed</Badge>;
+                                  } else if (isInProgress && allObjectivesComplete) {
+                                    return <Badge className="bg-emerald-600">Ready to Turn In</Badge>;
+                                  } else if (isInProgress) {
+                                    return <Badge className="bg-amber-500">In Progress</Badge>;
+                                  } else {
+                                    return (
+                                      <Button
+                                        size="sm"
+                                        onClick={() => acceptQuestMutation.mutate(quest.slug)}
+                                        disabled={acceptQuestMutation.isPending}
+                                        className="bg-amber-600 hover:bg-amber-700"
+                                        data-testid={`accept-quest-${quest.slug}`}
+                                      >
+                                        Accept
+                                      </Button>
+                                    );
+                                  }
                                 })()}
                               </div>
                             </CardContent>

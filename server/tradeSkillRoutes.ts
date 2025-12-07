@@ -1592,11 +1592,18 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
         return res.status(403).json({ error: "Not authorized" });
       }
       
+      // Get both active quests AND quests completed in the current hour
+      const currentHourStart = new Date(Math.floor(Date.now() / (1000 * 60 * 60)) * 1000 * 60 * 60);
+      
       const activeQuests = await sql`
         SELECT qi.*, qc.title, qc.quest_type, qc.giver_name, qc.synopsis, qc.rewards, qc.region_slug, qc.slug as catalog_slug
         FROM quest_instances qi
         JOIN quest_catalog qc ON qi.catalog_id = qc.id
-        WHERE qi.character_id = ${characterId} AND qi.status = 'active'
+        WHERE qi.character_id = ${characterId} 
+        AND (
+          qi.status = 'active' 
+          OR (qi.status = 'completed' AND qi.completed_at >= ${currentHourStart.toISOString()})
+        )
         ORDER BY qi.started_at DESC
       `;
       
