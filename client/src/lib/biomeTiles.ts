@@ -140,11 +140,32 @@ export function getObstacleForHex(regionSlug: string, obstacleType: string, q: n
 }
 
 export function shouldBeObstacle(q: number, r: number, seed: number = 0): { isObstacle: boolean; type: string | null } {
-  const hash = Math.abs((q * 73 + r * 37 + seed) % 100);
-  if (hash < 8) {
-    const typeHash = (q * 11 + r * 7) % 3;
-    const types = ["rock", "bush", "water"];
-    return { isObstacle: true, type: types[typeHash] };
+  if (q === 15 && r === 15) return { isObstacle: false, type: null };
+  if (Math.abs(q - 15) <= 2 && Math.abs(r - 15) <= 2) return { isObstacle: false, type: null };
+  
+  const noise1 = simpleNoise(q * 0.15, r * 0.15, seed + 100);
+  const noise2 = simpleNoise(q * 0.3 + 50, r * 0.3 + 50, seed + 200);
+  const combined = (noise1 + noise2 * 0.5) / 1.5;
+  
+  const mazeNoise = simpleNoise(q * 0.4, r * 0.4, seed + 300);
+  const isMazeWall = mazeNoise > 0.65 && mazeNoise < 0.85;
+  
+  const clusterNoise = simpleNoise(q * 0.08, r * 0.08, seed + 400);
+  const isInCluster = clusterNoise > 0.7;
+  
+  const riverNoise = simpleNoise(q * 0.05, r * 0.2, seed + 500);
+  const isRiver = riverNoise > 0.75 && riverNoise < 0.85;
+  
+  if (isRiver) {
+    return { isObstacle: true, type: "water" };
   }
+  
+  if (isMazeWall || (isInCluster && combined > 0.6)) {
+    const typeNoise = simpleNoise(q * 0.5, r * 0.5, seed + 600);
+    if (typeNoise < 0.4) return { isObstacle: true, type: "rock" };
+    if (typeNoise < 0.7) return { isObstacle: true, type: "bush" };
+    return { isObstacle: true, type: "water" };
+  }
+  
   return { isObstacle: false, type: null };
 }

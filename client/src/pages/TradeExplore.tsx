@@ -328,7 +328,8 @@ export default function TradeExplore() {
     const tileSet = BIOME_TILE_SETS[regionSlug];
     if (!tileSet) return;
     
-    const imagesToLoad: string[] = [...tileSet.tiles, ...tileSet.obstacles, CAMP_TILE];
+    const waterTiles = Array.isArray(OBSTACLE_TILES.water) ? OBSTACLE_TILES.water : [OBSTACLE_TILES.water];
+    const imagesToLoad: string[] = [...tileSet.tiles, ...tileSet.obstacles, CAMP_TILE, OBSTACLE_TILES.rock, OBSTACLE_TILES.bush, ...waterTiles];
     const loadedImages = new Map<string, HTMLImageElement>();
     let loadedCount = 0;
     
@@ -1685,7 +1686,15 @@ export default function TradeExplore() {
           if (q === 15 && r === 15) {
             tileSrc = CAMP_TILE;
           } else if (isObstacle && obstacleType) {
-            tileSrc = OBSTACLE_TILES[obstacleType as keyof typeof OBSTACLE_TILES] || getTileForHex(regionSlug, q, r);
+            const obstacleTile = OBSTACLE_TILES[obstacleType as keyof typeof OBSTACLE_TILES];
+            if (obstacleType === 'water' && Array.isArray(obstacleTile)) {
+              const waterIndex = Math.abs((q * 7 + r * 13) % obstacleTile.length);
+              tileSrc = obstacleTile[waterIndex];
+            } else if (typeof obstacleTile === 'string') {
+              tileSrc = obstacleTile;
+            } else {
+              tileSrc = getTileForHex(regionSlug, q, r);
+            }
           } else {
             tileSrc = getTileForHex(regionSlug, q, r);
           }
@@ -1725,14 +1734,14 @@ export default function TradeExplore() {
           ctx.restore();
         }
 
-        if (isObstacle && revealed && !(q === 15 && r === 15)) {
+        if (isObstacle && revealed && !(q === 15 && r === 15) && obstacleType !== 'water') {
           ctx.save();
           ctx.font = `bold ${Math.floor(hexSize * 0.4)}px sans-serif`;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           ctx.shadowColor = 'rgba(0,0,0,0.6)';
           ctx.shadowBlur = 3;
-          const obstacleIcon = obstacleType === 'rock' ? '🪨' : obstacleType === 'water' ? '💧' : '🌿';
+          const obstacleIcon = obstacleType === 'rock' ? '🪨' : '🌿';
           ctx.fillText(obstacleIcon, x, y);
           ctx.restore();
         }
