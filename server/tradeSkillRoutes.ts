@@ -1077,13 +1077,24 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
       
       const charismaMod = Math.floor(((character.cha || 10) - 10) / 2);
       
-      const haggleResult = calculateHaggleResult(
-        haggleRoll || Math.floor(Math.random() * 20) + 1,
-        charismaMod,
-        vendor.haggle_modifier as number,
-        adjustedBasePrice,
-        false
-      );
+      // If player didn't haggle, give them the full displayed price
+      // Only apply haggle reduction if they explicitly haggled
+      let finalPrice = adjustedBasePrice;
+      let haggleSuccess = false;
+      let priceAdjustment = 0;
+      
+      if (haggleRoll) {
+        const haggleResult = calculateHaggleResult(
+          haggleRoll,
+          charismaMod,
+          vendor.haggle_modifier as number,
+          adjustedBasePrice,
+          false
+        );
+        finalPrice = haggleResult.finalPrice;
+        haggleSuccess = haggleResult.success;
+        priceAdjustment = haggleResult.priceAdjustment;
+      }
       
       await sql`
         UPDATE character_material_inventory 
@@ -1092,7 +1103,7 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
       `;
       
       const characterCoins = (character.coins as { cp: number; sp: number; ep: number; gp: number; pp: number }) || { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 };
-      const newCoins = { ...characterCoins, gp: characterCoins.gp + haggleResult.finalPrice };
+      const newCoins = { ...characterCoins, gp: characterCoins.gp + finalPrice };
       await storage.updateCharacter(characterId, userId!, { coins: newCoins });
       
       await sql`
@@ -1103,9 +1114,9 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
           'sell',
           ${JSON.stringify([{ slug: materialSlug, name: material.name, quantity }])}::jsonb,
           ${adjustedBasePrice},
-          ${haggleResult.finalPrice},
+          ${finalPrice},
           ${haggleRoll || null},
-          ${haggleResult.success}
+          ${haggleSuccess}
         )
       `;
       
@@ -1114,11 +1125,11 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
         material: { slug: material.slug, name: material.name },
         quantity,
         basePrice: adjustedBasePrice,
-        finalPrice: haggleResult.finalPrice,
-        haggleSuccess: haggleResult.success,
-        priceAdjustment: haggleResult.priceAdjustment,
+        finalPrice,
+        haggleSuccess,
+        priceAdjustment,
         newBalance: newCoins,
-        grinkQuote: haggleResult.success 
+        grinkQuote: haggleSuccess 
           ? "Grink pay good price for good goods!"
           : "Mmm, tasty materials! Grink happy!"
       });
