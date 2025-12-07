@@ -1695,9 +1695,9 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
         switch (reward.type) {
           case 'gold':
             const goldAmount = typeof reward.value === 'number' ? reward.value : parseInt(reward.value);
-            const currentCoins = ((character.currency as any)?.coins || 0);
-            await storage.updateCharacter(characterId, {
-              currency: { coins: currentCoins + goldAmount }
+            const currentCoins = (character.coins as any)?.gp || 0;
+            await storage.updateCharacter(characterId, userId!, {
+              coins: { ...(character.coins as object), gp: currentCoins + goldAmount }
             });
             rewardResults.push({ type: 'gold', description: `+${goldAmount} gold`, applied: true });
             break;
