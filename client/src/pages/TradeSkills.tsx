@@ -31,6 +31,7 @@ import {
   Coins,
   Check,
   X,
+  XCircle,
   Loader2,
   Sun,
   Cloud,
@@ -60,6 +61,7 @@ import { GRINK_THE_HAGGLER, VENDOR_ITEM_POOL } from "@shared/tradeVendors";
 import { QUEST_TEMPLATES, type QuestTemplateData, type QuestReward } from "@shared/tradeQuests";
 import { REGION_ENCOUNTERS, rollEncounter, getBossLair, getAmbientDescription, type EncounterEntry, type BossLair } from "@shared/tradeEncounters";
 import { calculateTravelTime, getRegionForQR, getBorderBleedRegions, type TravelResult } from "@shared/tradeTravel";
+import { getGameTimeFromReal, formatGameTime, getTimeRemaining, type GameTime, TIME_OF_DAY_ICONS } from "@shared/gameTime";
 
 function getRegionBySlug(slug: string): TradeRegionData | undefined {
   return BUNNY_BERRY_REGIONS.find(r => r.slug === slug);
@@ -177,6 +179,14 @@ interface CraftingProject {
   currentProgress: number;
   progressPercent: number;
   status: string;
+  startedAt?: string;
+  createdAt?: string;
+  started_at?: string;
+  created_at?: string;
+  craftingDays?: number;
+  crafting_days?: number;
+  recipe_slug?: string;
+  recipeSlug?: string;
 }
 
 interface QuestProgress {
@@ -490,14 +500,18 @@ export default function TradeSkills() {
   const [lastTransactionResult, setLastTransactionResult] = useState<{ success: boolean; message: string; goldChange?: number; rollDetails?: string; grinkQuote?: string; haggleSuccess?: boolean; bonusSources?: string[]; usedLuckyCoin?: boolean } | null>(null);
   const isHaggleTransactionRef = useRef(false);
   const [currentESTTime, setCurrentESTTime] = useState<Date>(new Date());
+  const [gameTime, setGameTime] = useState<GameTime>(() => getGameTimeFromReal());
+  const [showCraftingSummary, setShowCraftingSummary] = useState(false);
+  const [craftingSummaryData, setCraftingSummaryData] = useState<any>(null);
 
   useEffect(() => {
-    const updateESTTime = () => {
+    const updateTime = () => {
       const now = new Date();
       setCurrentESTTime(now);
+      setGameTime(getGameTimeFromReal(now.getTime()));
     };
-    updateESTTime();
-    const interval = setInterval(updateESTTime, 1000);
+    updateTime();
+    const interval = setInterval(updateTime, 1000);
     return () => clearInterval(interval);
   }, []);
 
@@ -1002,20 +1016,35 @@ export default function TradeSkills() {
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include'
       });
-      return res.json();
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to complete crafting");
+      }
+      return data;
     },
     onSuccess: (data) => {
-      const outcomeColor = data.outcome === 'critical_success' ? 'text-yellow-500' :
-                          data.outcome === 'success' ? 'text-green-500' :
-                          data.outcome === 'failure' ? 'text-orange-500' : 'text-red-500';
-      toast({
-        title: `Roll: ${data.roll.d20} + ${data.roll.abilityMod + data.roll.profBonus + data.roll.rankBonus} = ${data.roll.total}`,
-        description: data.narrativeText
-      });
+      if (data.completed && data.summary) {
+        setCraftingSummaryData(data.summary);
+        setShowCraftingSummary(true);
+      } else {
+        toast({
+          title: data.isOverallSuccess ? "Crafting Complete!" : "Crafting Failed",
+          description: data.narrativeText
+        });
+      }
       queryClient.invalidateQueries({ queryKey: [`/api/trade/characters/${characterId}/projects`] });
+      queryClient.invalidateQueries({ queryKey: [`/api/trade/characters/${characterId}/materials`] });
       if (data.completed) {
         queryClient.invalidateQueries({ queryKey: [`/api/characters/${characterId}`] });
+        queryClient.invalidateQueries({ queryKey: [`/api/trade/characters/${characterId}/progress`] });
       }
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Cannot Complete Yet",
+        description: error.message,
+        variant: "destructive"
+      });
     }
   });
 
@@ -1031,7 +1060,9 @@ export default function TradeSkills() {
           recipeName: recipe.name,
           targetGpValue: recipe.baseGpValue,
           requiredMaterials: recipe.materials,
-          outputItem: recipe.outputItem
+          outputItem: recipe.outputItem,
+          craftingDays: recipe.craftingDays,
+          baseDC: recipe.baseDC
         })
       });
       if (!res.ok) {
@@ -1296,32 +1327,32 @@ export default function TradeSkills() {
                 <span className="text-xs text-purple-600 ml-1">EST</span>
               </div>
             </div>
-            {timeState && (
-              <div className="flex items-center gap-3 px-4 py-2 bg-blue-50 rounded-lg border border-blue-200" data-testid="time-display">
-                <div className="flex items-center gap-1">
-                  <Clock className="w-4 h-4 text-blue-600" />
-                  <span className="text-sm font-bold text-blue-800">
-                    {(timeState.current_hour ?? timeState.currentHour ?? 8).toString().padStart(2, '0')}:00
-                  </span>
-                </div>
-                <div className="flex items-center gap-1">
-                  <span className="text-sm text-blue-700">Day {timeState.current_day ?? timeState.currentDay ?? 1}</span>
-                </div>
-                <div className="flex items-center gap-1" title={WEATHER_DESCRIPTIONS[timeState.weather || 'clear'] || 'Unknown'}>
-                  {WEATHER_ICONS[timeState.weather || 'clear'] ? (
-                    (() => {
-                      const WeatherIcon = WEATHER_ICONS[timeState.weather || 'clear'];
-                      return <WeatherIcon className="w-4 h-4 text-blue-600" />;
-                    })()
-                  ) : (
-                    <Sun className="w-4 h-4 text-yellow-500" />
-                  )}
-                </div>
-                <div className="flex items-center gap-1">
-                  <span>{MOON_ICONS[timeState.moon_phase ?? timeState.moonPhase ?? 'new'] || '🌙'}</span>
-                </div>
+            <div className="flex items-center gap-3 px-4 py-2 bg-blue-50 rounded-lg border border-blue-200" data-testid="game-time-display">
+              <div className="flex items-center gap-1">
+                <span className="text-lg">{TIME_OF_DAY_ICONS[gameTime.timeOfDay]}</span>
               </div>
-            )}
+              <div className="text-center">
+                <span className="text-sm font-bold text-blue-800">{formatGameTime(gameTime)}</span>
+                <span className="text-xs text-blue-600 ml-1">Game Time</span>
+              </div>
+              {timeState && (
+                <>
+                  <div className="flex items-center gap-1" title={WEATHER_DESCRIPTIONS[timeState.weather || 'clear'] || 'Unknown'}>
+                    {WEATHER_ICONS[timeState.weather || 'clear'] ? (
+                      (() => {
+                        const WeatherIcon = WEATHER_ICONS[timeState.weather || 'clear'];
+                        return <WeatherIcon className="w-4 h-4 text-blue-600" />;
+                      })()
+                    ) : (
+                      <Sun className="w-4 h-4 text-yellow-500" />
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <span>{MOON_ICONS[timeState.moon_phase ?? timeState.moonPhase ?? 'new'] || '🌙'}</span>
+                  </div>
+                </>
+              )}
+            </div>
             <div className="flex items-center gap-2 px-4 py-2 bg-amber-100 rounded-lg border border-amber-300">
               <Coins className="w-5 h-5 text-yellow-600" />
               <span className="font-bold text-amber-900">{coins.gp} gp</span>
@@ -1870,27 +1901,62 @@ export default function TradeSkills() {
                     <ScrollArea className="h-48">
                       {activeProjects && activeProjects.length > 0 ? (
                         <div className="space-y-3">
-                          {activeProjects.filter((p: CraftingProject) => p.status === 'in_progress').map((project: CraftingProject) => (
-                            <div
-                              key={project.id}
-                              className="p-3 bg-amber-50 rounded-lg border border-amber-200"
-                            >
-                              <div className="flex items-center justify-between mb-2">
-                                <span className="font-bold text-amber-900">{project.recipeName}</span>
-                                <span className="text-sm text-amber-600">{project.progressPercent}%</span>
-                              </div>
-                              <Progress value={project.progressPercent} className="h-2 mb-2" />
-                              <Button
-                                size="sm"
-                                className="w-full bg-amber-600 hover:bg-amber-700"
-                                onClick={() => craftRollMutation.mutate(project.id)}
-                                disabled={craftRollMutation.isPending}
-                                data-testid={`button-craft-roll-${project.id}`}
+                          {activeProjects.filter((p: CraftingProject) => p.status === 'in_progress').map((project: CraftingProject) => {
+                            const startTime = project.startedAt || project.started_at || project.createdAt || project.created_at;
+                            const craftDays = project.craftingDays || project.crafting_days || 1;
+                            const timeProgress = startTime 
+                              ? getTimeRemaining(new Date(startTime).getTime(), craftDays)
+                              : null;
+                            const displayPercent = timeProgress 
+                              ? Math.min(100, Math.floor(timeProgress.percentComplete))
+                              : project.progressPercent;
+                            const isReady = timeProgress?.isComplete ?? false;
+                            
+                            return (
+                              <div
+                                key={project.id}
+                                className={`p-3 rounded-lg border ${isReady ? 'bg-green-50 border-green-300' : 'bg-amber-50 border-amber-200'}`}
                               >
-                                Make Daily Progress Roll
-                              </Button>
-                            </div>
-                          ))}
+                                <div className="flex items-center justify-between mb-2">
+                                  <span className="font-bold text-amber-900">{project.recipeName}</span>
+                                  <span className={`text-sm ${isReady ? 'text-green-600 font-bold' : 'text-amber-600'}`}>
+                                    {isReady ? 'Ready!' : `${displayPercent}%`}
+                                  </span>
+                                </div>
+                                <Progress 
+                                  value={displayPercent} 
+                                  className={`h-2 mb-2 ${isReady ? '[&>div]:bg-green-500' : ''}`}
+                                />
+                                {timeProgress && !isReady && (
+                                  <div className="text-xs text-amber-600 mb-2 flex items-center gap-1">
+                                    <Clock className="w-3 h-3" />
+                                    <span>
+                                      {timeProgress.gameHoursRemaining}h {timeProgress.gameMinutesRemaining}m game time remaining
+                                    </span>
+                                  </div>
+                                )}
+                                <Button
+                                  size="sm"
+                                  className={`w-full ${isReady ? 'bg-green-600 hover:bg-green-700' : 'bg-amber-600 hover:bg-amber-700'}`}
+                                  onClick={() => craftRollMutation.mutate(project.id)}
+                                  disabled={craftRollMutation.isPending}
+                                  data-testid={`button-craft-roll-${project.id}`}
+                                >
+                                  {isReady ? (
+                                    <>
+                                      <Check className="w-4 h-4 mr-2" />
+                                      Complete Crafting
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                                      Crafting in Progress...
+                                    </>
+                                  )}
+                                </Button>
+                              </div>
+                            );
+                          })}
                         </div>
                       ) : (
                         <p className="text-amber-600 text-sm italic text-center py-4">
@@ -2818,6 +2884,171 @@ export default function TradeSkills() {
                   Accept Deal ({activeHaggleSession?.current_price || activeHaggleSession?.currentPrice || 0} gp)
                 </>
               )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Crafting Completion Summary Dialog */}
+      <Dialog open={showCraftingSummary} onOpenChange={setShowCraftingSummary}>
+        <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="font-display text-amber-800 flex items-center gap-2">
+              {craftingSummaryData?.isOverallSuccess ? (
+                <>
+                  <Sparkles className="w-5 h-5 text-yellow-500" />
+                  Crafting Complete!
+                </>
+              ) : (
+                <>
+                  <XCircle className="w-5 h-5 text-red-500" />
+                  Crafting Failed
+                </>
+              )}
+            </DialogTitle>
+            <DialogDescription>
+              {craftingSummaryData?.recipeName} - {craftingSummaryData?.craftingDays} day{craftingSummaryData?.craftingDays !== 1 ? 's' : ''} of crafting
+            </DialogDescription>
+          </DialogHeader>
+          
+          {craftingSummaryData && (
+            <div className="space-y-4">
+              {/* Bonuses Summary */}
+              <Card className="bg-amber-50 border-amber-200">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-semibold text-amber-800">Crafting Bonuses</CardTitle>
+                </CardHeader>
+                <CardContent className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
+                  <div className="text-center p-2 bg-white rounded-lg border border-amber-200">
+                    <div className="text-xs text-amber-600">{craftingSummaryData.bonuses?.abilityName}</div>
+                    <div className="font-bold text-lg text-amber-900">
+                      {craftingSummaryData.bonuses?.abilityMod >= 0 ? '+' : ''}{craftingSummaryData.bonuses?.abilityMod}
+                    </div>
+                  </div>
+                  <div className="text-center p-2 bg-white rounded-lg border border-amber-200">
+                    <div className="text-xs text-amber-600">Proficiency</div>
+                    <div className="font-bold text-lg text-amber-900">+{craftingSummaryData.bonuses?.profBonus}</div>
+                  </div>
+                  <div className="text-center p-2 bg-white rounded-lg border border-amber-200">
+                    <div className="text-xs text-amber-600">{craftingSummaryData.bonuses?.rankLabel} Rank</div>
+                    <div className="font-bold text-lg text-amber-900">+{craftingSummaryData.bonuses?.rankBonus}</div>
+                  </div>
+                  <div className="text-center p-2 bg-green-100 rounded-lg border border-green-300">
+                    <div className="text-xs text-green-600">Total Bonus</div>
+                    <div className="font-bold text-lg text-green-700">+{craftingSummaryData.bonuses?.totalBonus}</div>
+                  </div>
+                </CardContent>
+              </Card>
+
+              {/* Daily Rolls */}
+              <Card className="bg-white border-amber-200">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-semibold text-amber-800 flex items-center justify-between">
+                    <span>Daily Progress Checks (DC {craftingSummaryData.dc})</span>
+                    <span className="text-xs font-normal">
+                      {craftingSummaryData.successCount}/{craftingSummaryData.requiredSuccesses} required
+                    </span>
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="space-y-2">
+                    {craftingSummaryData.rolls?.map((roll: any) => (
+                      <div 
+                        key={roll.day}
+                        className={`flex items-center justify-between p-2 rounded-lg ${
+                          roll.outcome === 'critical_success' ? 'bg-yellow-100 border border-yellow-300' :
+                          roll.outcome === 'success' ? 'bg-green-50 border border-green-200' :
+                          roll.outcome === 'critical_failure' ? 'bg-red-100 border border-red-300' :
+                          'bg-orange-50 border border-orange-200'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3">
+                          <span className="text-sm font-medium text-amber-700">Day {roll.day}</span>
+                          <div className="flex items-center gap-1">
+                            <span className={`font-mono font-bold ${
+                              roll.d20 === 20 ? 'text-yellow-600' : 
+                              roll.d20 === 1 ? 'text-red-600' : 'text-amber-900'
+                            }`}>
+                              {roll.d20}
+                            </span>
+                            <span className="text-amber-600">+{craftingSummaryData.bonuses?.totalBonus}</span>
+                            <span className="text-amber-500">=</span>
+                            <span className="font-bold text-amber-900">{roll.total}</span>
+                          </div>
+                        </div>
+                        <Badge className={
+                          roll.outcome === 'critical_success' ? 'bg-yellow-500' :
+                          roll.outcome === 'success' ? 'bg-green-500' :
+                          roll.outcome === 'critical_failure' ? 'bg-red-500' :
+                          'bg-orange-500'
+                        }>
+                          {roll.outcome === 'critical_success' ? 'CRIT!' :
+                           roll.outcome === 'success' ? 'Success' :
+                           roll.outcome === 'critical_failure' ? 'FUMBLE!' :
+                           'Failed'}
+                        </Badge>
+                      </div>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+
+              {/* Result Summary */}
+              <Card className={craftingSummaryData.isOverallSuccess ? 'bg-green-50 border-green-300' : 'bg-red-50 border-red-300'}>
+                <CardContent className="pt-4">
+                  <div className="text-center space-y-2">
+                    <div className={`text-lg font-bold ${craftingSummaryData.isOverallSuccess ? 'text-green-700' : 'text-red-700'}`}>
+                      {craftingSummaryData.finalOutcome === 'masterwork' ? 'Masterwork Quality!' :
+                       craftingSummaryData.finalOutcome === 'success' ? 'Successfully Crafted!' :
+                       craftingSummaryData.finalOutcome === 'catastrophic_failure' ? 'Catastrophic Failure!' :
+                       'Crafting Failed'}
+                    </div>
+                    
+                    {craftingSummaryData.isOverallSuccess && craftingSummaryData.createdItem && (
+                      <div className="p-3 bg-white rounded-lg border border-green-200 mt-3">
+                        <div className="font-bold text-amber-900">{craftingSummaryData.createdItem.name}</div>
+                        {craftingSummaryData.createdItem.description && (
+                          <div className="text-sm text-amber-600 italic">{craftingSummaryData.createdItem.description}</div>
+                        )}
+                        <div className="flex items-center justify-center gap-4 mt-2 text-sm">
+                          <Badge className={RARITY_COLORS[craftingSummaryData.createdItem.rarity || 'common']}>
+                            {craftingSummaryData.createdItem.rarity}
+                          </Badge>
+                          {craftingSummaryData.createdItem.quality === 'masterwork' && (
+                            <Badge className="bg-yellow-500">Masterwork</Badge>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                    
+                    {craftingSummaryData.isOverallSuccess && craftingSummaryData.xpGain > 0 && (
+                      <div className="text-sm text-green-600 flex items-center justify-center gap-1">
+                        <Sparkles className="w-4 h-4" />
+                        +{craftingSummaryData.xpGain} Profession XP
+                      </div>
+                    )}
+                    
+                    {!craftingSummaryData.isOverallSuccess && craftingSummaryData.materialsReturned && (
+                      <div className="text-sm text-amber-600">
+                        {craftingSummaryData.materialsReturned} of materials salvaged
+                      </div>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+          )}
+          
+          <DialogFooter>
+            <Button 
+              className="bg-amber-600 hover:bg-amber-700"
+              onClick={() => {
+                setShowCraftingSummary(false);
+                setCraftingSummaryData(null);
+              }}
+            >
+              <Check className="w-4 h-4 mr-2" />
+              Close
             </Button>
           </DialogFooter>
         </DialogContent>

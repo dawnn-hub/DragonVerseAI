@@ -732,9 +732,12 @@ export const craftingProjects = pgTable("crafting_projects", {
   progressPercent: integer("progress_percent").notNull().default(0),
   targetGpValue: integer("target_gp_value").notNull(), // Total GP value to complete
   currentProgress: integer("current_progress").notNull().default(0), // GP worth of progress made
+  craftingDays: integer("crafting_days").notNull().default(1), // Game days to complete (1 game day = 1 real hour)
+  baseDC: integer("base_dc").notNull().default(10), // DC for crafting check
   requiredMaterials: jsonb("required_materials").notNull().default([]), // Snapshot of materials needed
   outputItem: jsonb("output_item"), // Resulting item on completion
   criticalBonus: text("critical_bonus"), // Any bonuses from critical successes
+  craftingRolls: jsonb("crafting_rolls").default([]), // Array of all rolls made during crafting
   startedAt: timestamp("started_at").defaultNow().notNull(),
   completedAt: timestamp("completed_at"),
 }, (table) => [

@@ -1953,7 +1953,7 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
   app.post("/api/trade/characters/:characterId/projects", authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const { characterId } = req.params;
-      const { professionSlug, recipeSlug, recipeName, targetGpValue, requiredMaterials, outputItem } = req.body;
+      const { professionSlug, recipeSlug, recipeName, targetGpValue, requiredMaterials, outputItem, craftingDays, baseDC } = req.body;
       const userId = req.user?.id;
       
       const character = await storage.getCharacter(characterId);
@@ -1965,6 +1965,11 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
       if (!profession) {
         return res.status(400).json({ error: "Unknown profession" });
       }
+      
+      // Look up the recipe to get crafting days and DC if not provided
+      const recipe = getRecipeBySlug(recipeSlug);
+      const finalCraftingDays = craftingDays || recipe?.craftingDays || 1;
+      const finalBaseDC = baseDC || recipe?.baseDC || 10;
       
       // Look up the profession UUID from the database
       const professionDb = await sql`
@@ -2001,11 +2006,12 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
       const newProject = await sql`
         INSERT INTO crafting_projects (
           character_id, profession_id, recipe_slug, recipe_name, 
-          target_gp_value, required_materials, output_item
+          target_gp_value, required_materials, output_item, crafting_days, base_dc, crafting_rolls
         )
         VALUES (
           ${characterId}, ${professionId}, ${recipeSlug}, ${recipeName},
-          ${targetGpValue}, ${JSON.stringify(requiredMaterials)}::jsonb, ${JSON.stringify(outputItem)}::jsonb
+          ${targetGpValue}, ${JSON.stringify(requiredMaterials)}::jsonb, ${JSON.stringify(outputItem)}::jsonb,
+          ${finalCraftingDays}, ${finalBaseDC}, '[]'::jsonb
         )
         RETURNING *
       `;
@@ -2013,7 +2019,7 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
       res.json({
         success: true,
         project: newProject[0],
-        message: `Started crafting ${recipeName}. Materials consumed.`
+        message: `Started crafting ${recipeName}. Materials consumed. Will complete in ${finalCraftingDays} game day(s).`
       });
     } catch (error) {
       console.error("Failed to start crafting project:", error);
@@ -2045,6 +2051,27 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
         return res.status(400).json({ error: "Project is not in progress" });
       }
       
+      // Check if game time has passed for completion
+      const startTime = new Date(project.started_at).getTime();
+      const craftingDays = project.crafting_days || 1;
+      const baseDC = project.base_dc || 10;
+      
+      // Calculate game time elapsed (1 real hour = 1 game day = 24 game hours)
+      const realMillisecondsElapsed = Date.now() - startTime;
+      const realHoursElapsed = realMillisecondsElapsed / (1000 * 60 * 60);
+      const gameDaysElapsed = realHoursElapsed; // 1 real hour = 1 game day
+      
+      if (gameDaysElapsed < craftingDays) {
+        const remaining = craftingDays - gameDaysElapsed;
+        const remainingMinutes = Math.ceil(remaining * 60);
+        return res.status(400).json({ 
+          error: `Project not ready yet. ${remainingMinutes} real minutes remaining (${Math.ceil(remaining)} game days).`,
+          gameDaysElapsed,
+          craftingDays,
+          percentComplete: Math.min(100, (gameDaysElapsed / craftingDays) * 100)
+        });
+      }
+      
       // Look up the profession from the database by UUID
       const professionDb = await sql`
         SELECT * FROM crafting_professions WHERE id = ${project.profession_id} LIMIT 1
@@ -2070,67 +2097,96 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
         WHERE character_id = ${characterId} AND profession_id = ${project.profession_id}
         LIMIT 1
       `;
-      const rankBonus = progressResult.length > 0 ? getRankForXp(progressResult[0].current_xp).bonus : 0;
+      const rankInfo = progressResult.length > 0 ? getRankForXp(progressResult[0].current_xp) : getRankForXp(0);
+      const rankBonus = rankInfo.bonus;
       
-      const d20Roll = Math.floor(Math.random() * 20) + 1;
-      const totalRoll = d20Roll + abilityMod + profBonus + rankBonus;
-      const dc = 10 + Math.floor((project.target_gp_value as number) / 50);
+      // Auto-roll all daily crafting checks
+      const allRolls: Array<{
+        day: number;
+        d20: number;
+        total: number;
+        dc: number;
+        outcome: 'critical_success' | 'success' | 'failure' | 'critical_failure';
+        narrative: string;
+      }> = [];
       
-      let outcome: 'critical_success' | 'success' | 'failure' | 'critical_failure';
-      let progressDelta = 0;
-      let materialLoss = null;
-      let narrativeText = '';
+      let successCount = 0;
+      let criticalSuccessCount = 0;
+      let criticalFailureCount = 0;
       
-      if (d20Roll === 20) {
-        outcome = 'critical_success';
-        progressDelta = Math.floor((project.target_gp_value as number) * 0.3);
-        narrativeText = 'Exceptional work! Your craftsmanship exceeds expectations.';
-      } else if (d20Roll === 1) {
-        outcome = 'critical_failure';
-        progressDelta = -Math.floor((project.current_progress as number) * 0.1);
-        narrativeText = 'A terrible mishap! Some progress is lost.';
-      } else if (totalRoll >= dc) {
-        outcome = 'success';
-        const margin = totalRoll - dc;
-        progressDelta = 5 + Math.floor(margin * 0.5) + Math.floor((project.target_gp_value as number) * 0.05);
-        narrativeText = 'Solid progress on your project.';
-      } else {
-        outcome = 'failure';
-        progressDelta = 2;
-        narrativeText = 'Slow going, but you make a little headway.';
+      for (let day = 1; day <= craftingDays; day++) {
+        const d20Roll = Math.floor(Math.random() * 20) + 1;
+        const totalRoll = d20Roll + abilityMod + profBonus + rankBonus;
+        
+        let outcome: 'critical_success' | 'success' | 'failure' | 'critical_failure';
+        let narrative = '';
+        
+        if (d20Roll === 20) {
+          outcome = 'critical_success';
+          narrative = 'Exceptional work! Your craftsmanship exceeds expectations.';
+          successCount++;
+          criticalSuccessCount++;
+        } else if (d20Roll === 1) {
+          outcome = 'critical_failure';
+          narrative = 'A terrible mishap! Progress is lost.';
+          criticalFailureCount++;
+        } else if (totalRoll >= baseDC) {
+          outcome = 'success';
+          narrative = 'Solid progress on your project.';
+          successCount++;
+        } else {
+          outcome = 'failure';
+          narrative = 'Slow going, but you make a little headway.';
+        }
+        
+        allRolls.push({
+          day,
+          d20: d20Roll,
+          total: totalRoll,
+          dc: baseDC,
+          outcome,
+          narrative
+        });
+        
+        // Store each roll as an event
+        await sql`
+          INSERT INTO crafting_project_events (
+            project_id, roll_value, modifiers, total_roll, dc, outcome, progress_delta, material_loss, narrative_text
+          )
+          VALUES (
+            ${projectId}, ${d20Roll}, 
+            ${JSON.stringify({ ability: abilityMod, proficiency: profBonus, rank: rankBonus })}::jsonb,
+            ${totalRoll}, ${baseDC}, ${outcome}, 0, null, ${narrative}
+          )
+        `;
       }
       
-      const currentProgress = (project.current_progress as number) || 0;
-      const newProgress = Math.max(0, currentProgress + progressDelta);
+      // Determine overall success: need at least half the days to be successful
+      const requiredSuccesses = Math.ceil(craftingDays / 2);
+      const isOverallSuccess = successCount >= requiredSuccesses;
+      const hasCriticalSuccess = criticalSuccessCount > 0;
+      const hasCriticalFailure = criticalFailureCount > 0 && !isOverallSuccess;
+      
       const targetValue = project.target_gp_value as number;
-      const progressPercent = Math.min(100, Math.floor((newProgress / targetValue) * 100));
-      
-      await sql`
-        INSERT INTO crafting_project_events (
-          project_id, roll_value, modifiers, total_roll, dc, outcome, progress_delta, material_loss, narrative_text
-        )
-        VALUES (
-          ${projectId}, ${d20Roll}, 
-          ${JSON.stringify({ ability: abilityMod, proficiency: profBonus, rank: rankBonus })}::jsonb,
-          ${totalRoll}, ${dc}, ${outcome}, ${progressDelta}, ${materialLoss}::jsonb, ${narrativeText}
-        )
-      `;
-      
-      let status = project.status;
+      let status: string;
       let completedAt = null;
       let criticalBonus = project.critical_bonus;
+      let finalOutcome: string;
+      let xpGain = 0;
+      let createdItem: any = null;
       
-      if (progressPercent >= 100) {
+      if (isOverallSuccess) {
         status = 'completed';
         completedAt = new Date();
+        finalOutcome = hasCriticalSuccess ? 'masterwork' : 'success';
         
-        const isCriticalSuccess = outcome === 'critical_success';
-        if (isCriticalSuccess) {
+        if (hasCriticalSuccess) {
           criticalBonus = 'enhanced_quality';
         }
         
+        // Award XP
+        xpGain = Math.floor(targetValue * 0.5);
         if (progressResult.length > 0) {
-          const xpGain = Math.floor(targetValue * 0.5);
           await sql`
             UPDATE character_profession_progress 
             SET current_xp = current_xp + ${xpGain}, 
@@ -2141,40 +2197,28 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
         } else {
           await sql`
             INSERT INTO character_profession_progress (character_id, profession_id, current_xp, total_crafted, last_craft_at)
-            VALUES (${characterId}, ${project.profession_id}, ${Math.floor(targetValue * 0.5)}, 1, NOW())
+            VALUES (${characterId}, ${project.profession_id}, ${xpGain}, 1, NOW())
           `;
         }
         
+        // Create the item
         const outputItem = project.output_item as any;
         if (outputItem) {
-          // Get recipe details
           const recipe = getRecipeBySlug(project.recipe_slug as string);
           const rarity = recipe?.rarity || 'common';
-          
-          // Get profession slug for the item
-          const professionResult = await sql`
-            SELECT slug FROM crafting_professions WHERE id = ${project.profession_id} LIMIT 1
-          `;
-          const professionSlug = professionResult.length > 0 ? professionResult[0].slug : 'unknown';
-          
-          // Get primary material from materials used
+          const professionSlug = professionData.slug;
           const materialsUsed = project.required_materials as any[];
           const primaryMaterial = materialsUsed.length > 0 ? materialsUsed[0].materialSlug : undefined;
           
-          // Get character's profession rank for attribution
-          const rankInfo = progressResult.length > 0 ? getRankForXp(progressResult[0].current_xp) : getRankForXp(0);
-          
-          // Generate unique item name
           const generatedName = generateCraftedItemName(outputItem.name || project.recipe_name, {
             rarity,
             professionSlug,
             primaryMaterial,
-            isCriticalSuccess,
+            isCriticalSuccess: hasCriticalSuccess,
             crafterName: character.name,
             rankLabel: rankInfo.label
           });
           
-          // Store in crafted_items table
           await sql`
             INSERT INTO crafted_items (
               character_id, crafter_name, profession_slug, recipe_slug, 
@@ -2187,58 +2231,97 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
               ${generatedName.fullName}, ${outputItem.name || project.recipe_name}, ${rarity}, 
               ${outputItem.type || 'gear'}, ${generatedName.displayDescription},
               ${JSON.stringify(outputItem.properties || {})}::jsonb, ${targetValue},
-              ${isCriticalSuccess}, ${criticalBonus || null},
+              ${hasCriticalSuccess}, ${criticalBonus || null},
               ${JSON.stringify(materialsUsed)}::jsonb
             )
           `;
           
-          // Also add to character inventory
-          const currentInventory = (character.inventory || []) as any[];
-          currentInventory.push({
+          createdItem = {
             ...outputItem,
             name: generatedName.fullName,
             description: generatedName.displayDescription,
             quantity: 1,
             source: `crafted:${professionSlug}`,
-            quality: isCriticalSuccess ? 'masterwork' : 'standard',
+            quality: hasCriticalSuccess ? 'masterwork' : 'standard',
             craftedBy: character.name,
             rarity
-          });
+          };
+          
+          const currentInventory = (character.inventory || []) as any[];
+          currentInventory.push(createdItem);
           await storage.updateCharacter(characterId, userId!, { inventory: currentInventory });
+        }
+      } else {
+        status = 'failed';
+        completedAt = new Date();
+        finalOutcome = hasCriticalFailure ? 'catastrophic_failure' : 'failure';
+        
+        // On failure, return some materials
+        const materialsUsed = project.required_materials as any[];
+        const returnPercent = hasCriticalFailure ? 0.25 : 0.5;
+        
+        for (const mat of materialsUsed) {
+          const returnQty = Math.max(1, Math.floor(mat.quantity * returnPercent));
+          await sql`
+            UPDATE character_material_inventory 
+            SET quantity = quantity + ${returnQty}
+            WHERE character_id = ${characterId} AND material_id = ${mat.materialSlug}
+          `;
         }
       }
       
+      // Update project status
       await sql`
         UPDATE crafting_projects 
-        SET current_progress = ${newProgress}, 
-            progress_percent = ${progressPercent},
-            status = ${status},
+        SET status = ${status},
             completed_at = ${completedAt},
-            critical_bonus = ${criticalBonus}
+            progress_percent = 100,
+            critical_bonus = ${criticalBonus},
+            crafting_rolls = ${JSON.stringify(allRolls)}::jsonb
         WHERE id = ${projectId}
       `;
       
-      res.json({
-        success: true,
-        roll: {
-          d20: d20Roll,
+      // Build summary
+      const summary = {
+        recipeName: project.recipe_name,
+        craftingDays,
+        rolls: allRolls,
+        bonuses: {
           abilityMod,
+          abilityName: governingAbility.toUpperCase(),
           profBonus,
           rankBonus,
-          total: totalRoll,
-          dc
+          rankLabel: rankInfo.label,
+          totalBonus: abilityMod + profBonus + rankBonus
         },
-        outcome,
-        progressDelta,
-        newProgress,
-        progressPercent,
-        completed: status === 'completed',
-        criticalBonus,
-        narrativeText
+        dc: baseDC,
+        successCount,
+        requiredSuccesses,
+        criticalSuccessCount,
+        criticalFailureCount,
+        isOverallSuccess,
+        finalOutcome,
+        xpGain,
+        createdItem,
+        materialsReturned: !isOverallSuccess ? (hasCriticalFailure ? '25%' : '50%') : null
+      };
+      
+      res.json({
+        success: true,
+        completed: true,
+        isOverallSuccess,
+        summary,
+        narrativeText: isOverallSuccess 
+          ? (hasCriticalSuccess 
+            ? `Masterwork complete! Your ${project.recipe_name} is of exceptional quality.`
+            : `Success! You've completed crafting ${project.recipe_name}.`)
+          : (hasCriticalFailure 
+            ? `Catastrophic failure! The ${project.recipe_name} is ruined, and most materials are lost.`
+            : `Unfortunately, the ${project.recipe_name} could not be completed. Some materials were salvaged.`)
       });
     } catch (error) {
-      console.error("Failed to roll for crafting progress:", error);
-      res.status(500).json({ error: "Failed to process crafting roll" });
+      console.error("Failed to complete crafting project:", error);
+      res.status(500).json({ error: "Failed to complete crafting project" });
     }
   });
 
