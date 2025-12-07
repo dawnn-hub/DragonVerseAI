@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo, useEffect, useRef } from "react";
+import React, { useState, useCallback, useMemo, useEffect, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useParams, useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
@@ -2742,35 +2742,121 @@ export default function TradeSkills() {
                           </CardContent>
                         </Card>
                         </TooltipTrigger>
-                        <TooltipContent side="right" className="max-w-xs bg-amber-50 border-2 border-amber-400 shadow-lg p-3">
-                          <div className="space-y-2">
-                            <div className="flex items-center gap-2">
-                              <Sparkles className="w-4 h-4 text-amber-600" />
-                              <span className="font-bold text-amber-900">Creates:</span>
+                        <TooltipContent side="right" className="p-0 border-0 bg-transparent shadow-none">
+                          <div className="parchment-light rounded-lg p-4 min-w-[280px] max-w-[320px] shadow-xl border-2 border-amber-700/40">
+                            {/* Item Header with rarity glow */}
+                            <div className={`text-center pb-2 mb-3 border-b-2 ${
+                              recipe.rarity === 'legendary' ? 'border-orange-400' :
+                              recipe.rarity === 'epic' ? 'border-purple-400' :
+                              recipe.rarity === 'rare' ? 'border-blue-400' :
+                              recipe.rarity === 'uncommon' ? 'border-green-400' :
+                              'border-amber-600/50'
+                            }`}>
+                              <h3 className={`font-display text-lg font-bold ${
+                                recipe.rarity === 'legendary' ? 'text-orange-700' :
+                                recipe.rarity === 'epic' ? 'text-purple-700' :
+                                recipe.rarity === 'rare' ? 'text-blue-700' :
+                                recipe.rarity === 'uncommon' ? 'text-green-700' :
+                                'text-amber-900'
+                              }`}>
+                                {recipe.outputItem.name}
+                              </h3>
+                              <p className="text-xs italic text-amber-700 capitalize">
+                                {recipe.rarity} {recipe.outputItem.type}
+                              </p>
                             </div>
-                            <div className="bg-white rounded-md p-2 border border-amber-200">
-                              <div className="flex items-center gap-2 mb-1">
-                                <span className="font-semibold text-amber-800">{recipe.outputItem.name}</span>
-                                <Badge variant="outline" className="text-xs capitalize">{recipe.outputItem.type}</Badge>
+                            
+                            {/* Item Description - the main flavor text */}
+                            <p className="text-sm text-amber-800 italic mb-3 leading-relaxed">
+                              "{recipe.outputItem.description}"
+                            </p>
+                            
+                            {/* Item Stats/Properties in D&D style */}
+                            {recipe.outputItem.properties && Object.keys(recipe.outputItem.properties).length > 0 && (
+                              <div className="space-y-1 text-sm border-t border-amber-600/30 pt-2 mb-2">
+                                {(() => {
+                                  const props = recipe.outputItem.properties;
+                                  const entries: React.ReactNode[] = [];
+                                  
+                                  if (props.ac) entries.push(
+                                    <div key="ac" className="flex justify-between">
+                                      <span className="text-amber-700">Armor Class</span>
+                                      <span className="font-semibold text-amber-900">{props.ac}{props.maxDex ? ` + DEX (max ${props.maxDex})` : props.armorType === 'light' ? ' + DEX' : ''}</span>
+                                    </div>
+                                  );
+                                  if (props.damage) entries.push(
+                                    <div key="dmg" className="flex justify-between">
+                                      <span className="text-amber-700">Damage</span>
+                                      <span className="font-semibold text-amber-900">{props.damage} {props.damageType || ''}</span>
+                                    </div>
+                                  );
+                                  if (props.attackBonus) entries.push(
+                                    <div key="atk" className="flex justify-between">
+                                      <span className="text-amber-700">Attack Bonus</span>
+                                      <span className="font-semibold text-amber-900">+{props.attackBonus}</span>
+                                    </div>
+                                  );
+                                  if (props.damageBonus) entries.push(
+                                    <div key="dmgb" className="flex justify-between">
+                                      <span className="text-amber-700">Damage Bonus</span>
+                                      <span className="font-semibold text-amber-900">+{props.damageBonus}</span>
+                                    </div>
+                                  );
+                                  if (props.acBonus) entries.push(
+                                    <div key="acb" className="flex justify-between">
+                                      <span className="text-amber-700">AC Bonus</span>
+                                      <span className="font-semibold text-amber-900">+{props.acBonus}</span>
+                                    </div>
+                                  );
+                                  if (props.saveBonus) entries.push(
+                                    <div key="save" className="flex justify-between">
+                                      <span className="text-amber-700">Save Bonus</span>
+                                      <span className="font-semibold text-amber-900">+{props.saveBonus}</span>
+                                    </div>
+                                  );
+                                  if (props.healing) entries.push(
+                                    <div key="heal" className="flex justify-between">
+                                      <span className="text-amber-700">Healing</span>
+                                      <span className="font-semibold text-amber-900">{props.healing}</span>
+                                    </div>
+                                  );
+                                  if (props.tempHp) entries.push(
+                                    <div key="temp" className="flex justify-between">
+                                      <span className="text-amber-700">Temp HP</span>
+                                      <span className="font-semibold text-amber-900">{props.tempHp}</span>
+                                    </div>
+                                  );
+                                  if (props.capacity) entries.push(
+                                    <div key="cap" className="flex justify-between">
+                                      <span className="text-amber-700">Capacity</span>
+                                      <span className="font-semibold text-amber-900">{props.capacity}</span>
+                                    </div>
+                                  );
+                                  
+                                  return entries.length > 0 ? entries : Object.entries(props).map(([k, v]) => (
+                                    <div key={k} className="flex justify-between">
+                                      <span className="text-amber-700 capitalize">{k.replace(/([A-Z])/g, ' $1').trim()}</span>
+                                      <span className="font-semibold text-amber-900">{String(v)}</span>
+                                    </div>
+                                  ));
+                                })()}
                               </div>
-                              <p className="text-sm text-amber-700">{recipe.outputItem.description}</p>
-                              {recipe.outputItem.properties && Object.keys(recipe.outputItem.properties).length > 0 && (
-                                <div className="mt-2 pt-2 border-t border-amber-100">
-                                  <div className="text-xs text-amber-600 font-medium mb-1">Properties:</div>
-                                  <div className="flex flex-wrap gap-1">
-                                    {Object.entries(recipe.outputItem.properties).map(([key, value]) => (
-                                      <Badge key={key} variant="secondary" className="text-xs bg-amber-100 text-amber-700">
-                                        {key}: {String(value)}
-                                      </Badge>
-                                    ))}
-                                  </div>
-                                </div>
-                              )}
+                            )}
+                            
+                            {/* Value */}
+                            <div className="flex justify-between items-center text-xs pt-2 border-t border-amber-600/30">
+                              <span className="text-amber-600">Value</span>
+                              <span className="font-semibold text-yellow-700 flex items-center gap-1">
+                                <Coins className="w-3 h-3" />
+                                {recipe.baseGpValue} gp
+                              </span>
                             </div>
+                            
+                            {/* Critical bonus */}
                             {recipe.criticalBonus && (
-                              <div className="text-xs text-purple-600 italic">
-                                <Zap className="w-3 h-3 inline mr-1" />
-                                Critical Success: {recipe.criticalBonus}
+                              <div className="mt-2 pt-2 border-t border-amber-600/30 text-xs text-purple-700 italic flex items-start gap-1">
+                                <Zap className="w-3 h-3 mt-0.5 flex-shrink-0" />
+                                <span>On critical success: {recipe.criticalBonus}</span>
                               </div>
                             )}
                           </div>
