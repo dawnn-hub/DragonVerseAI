@@ -2078,26 +2078,52 @@ export default function TradeExplore() {
             <Card className="bg-stone-800/90 border-amber-600/40">
               <CardHeader className="pb-2">
                 <CardTitle className="font-medieval text-amber-100 text-lg">
-                  Available Materials
+                  Found Materials
                 </CardTitle>
                 <CardDescription className="text-amber-200/70 text-xs">
-                  Materials found in {region.name}
+                  {character?.inventory?.some((item: any) => item.name === 'Berry Compass') 
+                    ? `All materials in ${region.name}` 
+                    : 'Materials you have discovered'}
                 </CardDescription>
               </CardHeader>
               <CardContent>
                 <div className="space-y-1 max-h-32 overflow-y-auto">
-                  {regionMaterials.slice(0, 8).map((mat) => (
-                    <div key={mat.slug} className="flex items-center justify-between text-xs">
-                      <span className="text-amber-200">{mat.name}</span>
-                      <Badge 
-                        variant="outline" 
-                        className="text-xs px-1"
-                        style={{ borderColor: RARITY_COLORS[mat.rarity], color: RARITY_COLORS[mat.rarity] }}
-                      >
-                        {mat.rarity}
-                      </Badge>
-                    </div>
-                  ))}
+                  {character?.inventory?.some((item: any) => item.name === 'Berry Compass') ? (
+                    regionMaterials.slice(0, 8).map((mat) => (
+                      <div key={mat.slug} className="flex items-center justify-between text-xs">
+                        <span className="text-amber-200">{mat.name}</span>
+                        <Badge 
+                          variant="outline" 
+                          className="text-xs px-1"
+                          style={{ borderColor: RARITY_COLORS[mat.rarity], color: RARITY_COLORS[mat.rarity] }}
+                        >
+                          {mat.rarity}
+                        </Badge>
+                      </div>
+                    ))
+                  ) : (() => {
+                    const regionMaterialSlugs = new Set(regionMaterials.map(m => m.slug));
+                    const foundInRegion = materials?.filter((mat: any) => regionMaterialSlugs.has(mat.material_id)) || [];
+                    return foundInRegion.length > 0 ? (
+                      foundInRegion.map((mat: any, idx: number) => {
+                        const matDetails = regionMaterials.find(m => m.slug === mat.material_id);
+                        return (
+                          <div key={idx} className="flex items-center justify-between text-xs">
+                            <span className="text-amber-200">{matDetails?.name || mat.material_id?.replace(/-/g, ' ')}</span>
+                            <Badge 
+                              variant="outline" 
+                              className="text-xs px-1"
+                              style={{ borderColor: RARITY_COLORS[matDetails?.rarity || 'common'], color: RARITY_COLORS[matDetails?.rarity || 'common'] }}
+                            >
+                              {matDetails?.rarity || 'common'}
+                            </Badge>
+                          </div>
+                        );
+                      })
+                    ) : (
+                      <p className="text-amber-200/50 text-xs italic">Search tiles to discover materials</p>
+                    );
+                  })()}
                 </div>
               </CardContent>
             </Card>
@@ -2135,29 +2161,6 @@ export default function TradeExplore() {
               </Card>
             )}
 
-            <Card className="bg-stone-800/90 border-amber-600/40">
-              <CardHeader className="pb-2">
-                <CardTitle className="font-medieval text-amber-100 text-lg flex items-center gap-2">
-                  <Package className="w-5 h-5" />
-                  Inventory
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                {materials && materials.length > 0 ? (
-                  <div className="space-y-2 max-h-60 overflow-y-auto">
-                    {materials.map((mat: any, idx: number) => (
-                      <div key={idx} className="flex justify-between items-center text-sm">
-                        <span className="text-amber-200 capitalize">{mat.material_id?.replace(/-/g, ' ')}</span>
-                        <Badge variant="outline" className="border-amber-600/50">x{mat.quantity}</Badge>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-amber-200/50 text-sm">No materials collected yet</p>
-                )}
-              </CardContent>
-            </Card>
-
             <Card className={`${isHexSearched(playerPosition.q, playerPosition.r) ? 'bg-stone-700/40 border-stone-500/40' : 'bg-blue-900/40 border-blue-500/40'}`}>
               <CardHeader className="pb-2">
                 <CardTitle className={`font-medieval text-lg flex items-center gap-2 ${isHexSearched(playerPosition.q, playerPosition.r) ? 'text-stone-400' : 'text-blue-100'}`}>
@@ -2187,6 +2190,29 @@ export default function TradeExplore() {
                   )}
                   {isSearching ? 'Searching...' : isHexSearched(playerPosition.q, playerPosition.r) ? 'Already Searched' : 'Search This Tile'}
                 </Button>
+              </CardContent>
+            </Card>
+
+            <Card className="bg-stone-800/90 border-amber-600/40">
+              <CardHeader className="pb-2">
+                <CardTitle className="font-medieval text-amber-100 text-lg flex items-center gap-2">
+                  <Package className="w-5 h-5" />
+                  Inventory
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                {materials && materials.length > 0 ? (
+                  <div className="space-y-2 max-h-60 overflow-y-auto">
+                    {materials.map((mat: any, idx: number) => (
+                      <div key={idx} className="flex justify-between items-center text-sm">
+                        <span className="text-amber-200 capitalize">{mat.material_id?.replace(/-/g, ' ')}</span>
+                        <Badge variant="outline" className="border-amber-600/50">x{mat.quantity}</Badge>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-amber-200/50 text-sm">No materials collected yet</p>
+                )}
               </CardContent>
             </Card>
 
