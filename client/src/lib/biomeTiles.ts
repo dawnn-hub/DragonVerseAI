@@ -37,7 +37,9 @@ import weaversWeald3 from '@assets/generated_images/weavers_weald_hex_tile_3.png
 import campTile from '@assets/generated_images/camp_hex_tile.png';
 import rockObstacle from '@assets/generated_images/rock_obstacle_tile.png';
 import bushObstacle from '@assets/generated_images/bush_obstacle_tile.png';
-import waterObstacle from '@assets/generated_images/water_obstacle_tile.png';
+import waterObstacle1 from '@assets/generated_images/underground_water_texture_1.png';
+import waterObstacle2 from '@assets/generated_images/underground_water_texture_2.png';
+import waterObstacle3 from '@assets/generated_images/underground_water_texture_3.png';
 
 export interface BiomeTileSet {
   tiles: string[];
@@ -61,7 +63,7 @@ export const BIOME_TILE_SETS: Record<string, BiomeTileSet> = {
   },
   "pottery-pits": {
     tiles: [potteryPits1, potteryPits2, potteryPits3],
-    obstacles: [rockObstacle, waterObstacle],
+    obstacles: [rockObstacle, waterObstacle1],
     fogColor: "#2a251f",
     ambientColor: "#7a6b5a"
   },
@@ -85,7 +87,7 @@ export const BIOME_TILE_SETS: Record<string, BiomeTileSet> = {
   },
   "tinkers-tarns": {
     tiles: [tinkerTarns1, tinkerTarns2, tinkerTarns3],
-    obstacles: [waterObstacle, rockObstacle],
+    obstacles: [waterObstacle1, waterObstacle2, rockObstacle],
     fogColor: "#152230",
     ambientColor: "#3a5a7b"
   },
@@ -100,7 +102,7 @@ export const BIOME_TILE_SETS: Record<string, BiomeTileSet> = {
 export const OBSTACLE_TILES = {
   rock: rockObstacle,
   bush: bushObstacle,
-  water: waterObstacle
+  water: [waterObstacle1, waterObstacle2, waterObstacle3]
 };
 
 export const CAMP_TILE = campTile;
@@ -126,9 +128,13 @@ export function getTileForHex(regionSlug: string, q: number, r: number): string 
   return tileSet.tiles[Math.abs(tileIndex)];
 }
 
-export function getObstacleForHex(regionSlug: string, obstacleType: string): string {
+export function getObstacleForHex(regionSlug: string, obstacleType: string, q: number = 0, r: number = 0): string {
   if (obstacleType === "rock") return rockObstacle;
-  if (obstacleType === "water") return waterObstacle;
+  if (obstacleType === "water") {
+    const waterTiles = [waterObstacle1, waterObstacle2, waterObstacle3];
+    const index = Math.abs((q * 7 + r * 13) % waterTiles.length);
+    return waterTiles[index];
+  }
   if (obstacleType === "bush") return bushObstacle;
   return rockObstacle;
 }
