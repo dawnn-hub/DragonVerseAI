@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dialog";
 import {
   ArrowLeft,
+  ArrowRight,
   Tent,
   Loader2,
   Dices,
@@ -29,7 +30,9 @@ import {
   ZoomOut,
   Search,
   Eye,
-  ScrollText
+  ScrollText,
+  Sparkles,
+  Star
 } from "lucide-react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { BUNNY_BERRY_REGIONS } from "@shared/tradeZones";
@@ -200,6 +203,14 @@ export default function TradeExplore() {
   const [combatXPReward, setCombatXPReward] = useState(0);
   const [xpApplied, setXpApplied] = useState(false);
   const [playerCurrentHP, setPlayerCurrentHP] = useState<number | null>(null);
+  const [showLevelUpDialog, setShowLevelUpDialog] = useState(false);
+  const [levelUpInfo, setLevelUpInfo] = useState<{
+    professionName: string;
+    oldRank: string;
+    newRank: string;
+    newRankDetails: { bonus: number; dcReduction: number; critSuccessBonus: number; perks: string[] };
+    unlockedRecipes: { name: string; rarity: string; description: string }[];
+  } | null>(null);
   
   const [tileImages, setTileImages] = useState<Map<string, HTMLImageElement>>(new Map());
   const [tilesLoaded, setTilesLoaded] = useState(false);
@@ -2870,28 +2881,45 @@ export default function TradeExplore() {
                         });
                         
                         if (res.ok) {
-                          toast({
-                            title: "Experience Gained!",
-                            description: `${profName} gained ${combatXPReward} XP from combat.`
-                          });
+                          const data = await res.json();
+                          
                           addLogEntry({
                             type: 'find',
                             message: `${profName} +${combatXPReward} XP from combat victory`
                           });
                           queryClient.invalidateQueries({ queryKey: [`/api/trade/characters/${characterId}/professions`] });
+                          
+                          if (data.levelUp) {
+                            setLevelUpInfo({
+                              professionName: data.professionName || profName,
+                              oldRank: data.levelUp.oldRank,
+                              newRank: data.levelUp.newRank,
+                              newRankDetails: data.levelUp.newRankDetails,
+                              unlockedRecipes: data.levelUp.unlockedRecipes || []
+                            });
+                            setShowProfessionXPDialog(false);
+                            setShowLevelUpDialog(true);
+                          } else {
+                            toast({
+                              title: "Experience Gained!",
+                              description: `${profName} gained ${combatXPReward} XP from combat.`
+                            });
+                            setShowProfessionXPDialog(false);
+                          }
                         } else {
                           toast({
                             title: "XP Applied",
                             description: `${profName} would gain ${combatXPReward} XP (endpoint pending).`
                           });
+                          setShowProfessionXPDialog(false);
                         }
                       } catch (err) {
                         toast({
                           title: "XP Applied",
                           description: `${profName} would gain ${combatXPReward} XP.`
                         });
+                        setShowProfessionXPDialog(false);
                       }
-                      setShowProfessionXPDialog(false);
                     }}
                     className={`w-full text-left p-3 rounded-lg border bg-stone-700/50 border-stone-600 hover:border-emerald-500/50 transition-all ${xpApplied ? 'opacity-50 cursor-not-allowed' : ''}`}
                     data-testid={`button-profession-${profId}`}
@@ -2918,6 +2946,88 @@ export default function TradeExplore() {
               className="border-amber-600/50 text-amber-200"
             >
               {xpApplied ? 'Close' : 'Skip'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={showLevelUpDialog} onOpenChange={setShowLevelUpDialog}>
+        <DialogContent className="bg-gradient-to-b from-amber-900 to-stone-900 border-2 border-yellow-500/70 max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="font-medieval text-2xl text-yellow-300 flex items-center justify-center gap-3">
+              <Sparkles className="w-7 h-7 text-yellow-400 animate-pulse" />
+              Level Up!
+              <Sparkles className="w-7 h-7 text-yellow-400 animate-pulse" />
+            </DialogTitle>
+            <DialogDescription className="text-amber-200/80 text-center">
+              Your crafting skills have improved!
+            </DialogDescription>
+          </DialogHeader>
+          
+          {levelUpInfo && (
+            <div className="space-y-4">
+              <div className="text-center p-4 bg-yellow-900/30 rounded-lg border border-yellow-600/40">
+                <h3 className="text-xl font-medieval text-amber-100 mb-2">
+                  {levelUpInfo.professionName}
+                </h3>
+                <div className="flex items-center justify-center gap-3 text-lg">
+                  <span className="text-stone-400">{levelUpInfo.oldRank}</span>
+                  <ArrowRight className="w-5 h-5 text-yellow-400" />
+                  <span className="text-yellow-300 font-bold">{levelUpInfo.newRank}</span>
+                </div>
+              </div>
+              
+              <div className="space-y-2 p-3 bg-stone-800/50 rounded-lg">
+                <h4 className="text-sm font-semibold text-amber-200 flex items-center gap-2">
+                  <Star className="w-4 h-4 text-yellow-400" />
+                  New Bonuses
+                </h4>
+                <ul className="space-y-1 text-sm text-amber-100/80">
+                  {levelUpInfo.newRankDetails?.perks?.map((perk, i) => (
+                    <li key={i} className="flex items-start gap-2">
+                      <span className="text-emerald-400 mt-0.5">+</span>
+                      {perk}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              
+              {levelUpInfo.unlockedRecipes.length > 0 && (
+                <div className="space-y-2 p-3 bg-emerald-900/30 rounded-lg border border-emerald-600/30">
+                  <h4 className="text-sm font-semibold text-emerald-200 flex items-center gap-2">
+                    <ScrollText className="w-4 h-4 text-emerald-400" />
+                    New Recipes Unlocked!
+                  </h4>
+                  <div className="space-y-2 max-h-32 overflow-y-auto">
+                    {levelUpInfo.unlockedRecipes.map((recipe, i) => (
+                      <div key={i} className="flex items-center justify-between p-2 bg-stone-800/50 rounded">
+                        <span className="text-amber-100 text-sm">{recipe.name}</span>
+                        <Badge className={
+                          recipe.rarity === 'common' ? 'bg-gray-600' :
+                          recipe.rarity === 'uncommon' ? 'bg-green-600' :
+                          recipe.rarity === 'rare' ? 'bg-blue-600' :
+                          'bg-purple-600'
+                        }>
+                          {recipe.rarity}
+                        </Badge>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+          
+          <DialogFooter>
+            <Button
+              onClick={() => {
+                setShowLevelUpDialog(false);
+                setLevelUpInfo(null);
+              }}
+              className="w-full bg-gradient-to-r from-yellow-600 to-amber-600 hover:from-yellow-500 hover:to-amber-500 text-white font-medieval"
+              data-testid="button-close-levelup"
+            >
+              Continue Adventuring
             </Button>
           </DialogFooter>
         </DialogContent>
