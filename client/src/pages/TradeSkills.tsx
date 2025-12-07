@@ -153,7 +153,7 @@ const BIOME_CARDS: BiomeCardData[] = [
     description: "Rolling hills covered with colorful berry bushes and wildflowers. A peaceful starting area rich in gathering opportunities.",
     levelRange: "1-5",
     image: berryMeadowsImg,
-    primaryMaterials: ["berries", "herbs", "dyes", "honey", "wildflowers"],
+    primaryMaterials: ["berries", "herbs", "dyes", "honey", "fey-berries"],
     color: "#7cb342",
     icon: "🍓"
   },
@@ -163,7 +163,7 @@ const BIOME_CARDS: BiomeCardData[] = [
     description: "Underground burrows and cozy tunnels where bunnies make their homes. Rich with pelts, bones, and rare mushrooms.",
     levelRange: "1-5",
     image: bunnyWarrensImg,
-    primaryMaterials: ["pelts", "bones", "mushrooms", "eggs", "burrow-fiber"],
+    primaryMaterials: ["pelts", "bones", "mushrooms", "bunny-horns", "king-pelt"],
     color: "#8d6e63",
     icon: "🐰"
   },
@@ -173,7 +173,7 @@ const BIOME_CARDS: BiomeCardData[] = [
     description: "Dense magical forest with towering ancient trees. Prime source of wood, bark, and natural resins.",
     levelRange: "2-6",
     image: timberThicketsImg,
-    primaryMaterials: ["logs", "bark", "resins", "vines", "nuts"],
+    primaryMaterials: ["logs", "bark", "resins", "vines", "heartwood"],
     color: "#2e7d32",
     icon: "🌲"
   },
@@ -183,7 +183,7 @@ const BIOME_CARDS: BiomeCardData[] = [
     description: "Sparkling underground caverns with glowing crystal formations. Rich in ores, gems, and prismatic shards.",
     levelRange: "3-8",
     image: crystalCavesImg,
-    primaryMaterials: ["ore", "gems", "crystals", "stone", "prismatic-shards"],
+    primaryMaterials: ["iron-ore", "gems", "crystals", "stone", "prismatic-shards"],
     color: "#5c6bc0",
     icon: "💎"
   },
@@ -213,7 +213,7 @@ const BIOME_CARDS: BiomeCardData[] = [
     description: "Enchanted forest with glowing vines and bioluminescent plants. A mystical source of magical fibers and silk.",
     levelRange: "3-7",
     image: weaversWealdImg,
-    primaryMaterials: ["fibers", "silk", "dye-plants", "enchanted-vines", "moonweave"],
+    primaryMaterials: ["fibers", "spider-silk", "dye-plants", "enchanted-vines", "sparkdust"],
     color: "#7b1fa2",
     icon: "✨"
   },
