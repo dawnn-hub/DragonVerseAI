@@ -2644,6 +2644,7 @@ export default function TradeSkills() {
               </Card>
 
               {/* Recipe List */}
+              <TooltipProvider delayDuration={300}>
               <ScrollArea className="h-[400px] pr-4">
               <div className="space-y-3">
                 {(() => {
@@ -2679,71 +2680,108 @@ export default function TradeSkills() {
                       return inv && inv.quantity >= mat.quantity;
                     });
                     return (
-                      <Card
-                      key={recipe.slug}
-                      className={`cursor-pointer transition-all ${
-                        selectedRecipe?.slug === recipe.slug ? 'ring-2 ring-amber-500' : ''
-                      } ${canCraft ? 'bg-green-50 hover:bg-green-100' : 'bg-gray-50 opacity-75'}`}
-                      onClick={() => setSelectedRecipe(recipe)}
-                      data-testid={`recipe-${recipe.slug}`}
-                    >
-                      <CardContent className="p-4">
-                        <div className="flex items-start justify-between">
-                          <div className="flex-1">
-                            <div className="flex items-center gap-2 mb-1">
-                              <span className="font-bold text-amber-900">{recipe.name}</span>
-                              <Badge className={RARITY_COLORS[recipe.rarity]}>{recipe.rarity}</Badge>
-                              {recipe.source === 'vendor' && (
-                                <Badge className="bg-purple-100 text-purple-700 border-purple-300 text-xs">
-                                  <ShoppingCart className="w-3 h-3 mr-1" />
-                                  Vendor
-                                </Badge>
+                      <Tooltip key={recipe.slug}>
+                        <TooltipTrigger asChild>
+                          <Card
+                          className={`cursor-pointer transition-all ${
+                            selectedRecipe?.slug === recipe.slug ? 'ring-2 ring-amber-500' : ''
+                          } ${canCraft ? 'bg-green-50 hover:bg-green-100' : 'bg-gray-50 opacity-75'}`}
+                          onClick={() => setSelectedRecipe(recipe)}
+                          data-testid={`recipe-${recipe.slug}`}
+                        >
+                          <CardContent className="p-4">
+                            <div className="flex items-start justify-between">
+                              <div className="flex-1">
+                                <div className="flex items-center gap-2 mb-1">
+                                  <span className="font-bold text-amber-900">{recipe.name}</span>
+                                  <Badge className={RARITY_COLORS[recipe.rarity]}>{recipe.rarity}</Badge>
+                                  {recipe.source === 'vendor' && (
+                                    <Badge className="bg-purple-100 text-purple-700 border-purple-300 text-xs">
+                                      <ShoppingCart className="w-3 h-3 mr-1" />
+                                      Vendor
+                                    </Badge>
+                                  )}
+                                </div>
+                                <p className="text-sm text-amber-700 mb-2">{recipe.description}</p>
+                                <div className="flex flex-wrap gap-2 text-xs">
+                                  <Badge variant="outline" className="text-amber-600">DC {recipe.baseDC}</Badge>
+                                  <Badge variant="outline" className="text-amber-600">{recipe.craftingDays} days</Badge>
+                                  <Badge variant="outline" className="text-yellow-600">
+                                    <Coins className="w-3 h-3 mr-1" />
+                                    {recipe.baseGpValue} gp
+                                  </Badge>
+                                </div>
+                              </div>
+                              {canCraft ? (
+                                <Check className="w-5 h-5 text-green-600 flex-shrink-0" />
+                              ) : (
+                                <X className="w-5 h-5 text-red-400 flex-shrink-0" />
                               )}
                             </div>
-                            <p className="text-sm text-amber-700 mb-2">{recipe.description}</p>
-                            <div className="flex flex-wrap gap-2 text-xs">
-                              <Badge variant="outline" className="text-amber-600">DC {recipe.baseDC}</Badge>
-                              <Badge variant="outline" className="text-amber-600">{recipe.craftingDays} days</Badge>
-                              <Badge variant="outline" className="text-yellow-600">
-                                <Coins className="w-3 h-3 mr-1" />
-                                {recipe.baseGpValue} gp
-                              </Badge>
-                            </div>
-                          </div>
-                          {canCraft ? (
-                            <Check className="w-5 h-5 text-green-600 flex-shrink-0" />
-                          ) : (
-                            <X className="w-5 h-5 text-red-400 flex-shrink-0" />
-                          )}
-                        </div>
 
-                        {/* Materials Required */}
-                        <div className="mt-3 pt-3 border-t border-amber-200">
-                          <div className="text-xs font-medium text-amber-800 mb-1">Materials Required:</div>
-                          <div className="flex flex-wrap gap-2">
-                            {recipe.materials.map((mat) => {
-                              const material = getMaterialBySlug(mat.materialSlug);
-                              const inv = materialInventory?.find((i: MaterialInventory) => i.materialId === mat.materialSlug);
-                              const hasEnough = inv && inv.quantity >= mat.quantity;
-                              return (
-                                <Badge
-                                  key={mat.materialSlug}
-                                  variant="outline"
-                                  className={hasEnough ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}
-                                >
-                                  {material?.name || mat.materialSlug}: {inv?.quantity || 0}/{mat.quantity}
-                                </Badge>
-                              );
-                            })}
+                            {/* Materials Required */}
+                            <div className="mt-3 pt-3 border-t border-amber-200">
+                              <div className="text-xs font-medium text-amber-800 mb-1">Materials Required:</div>
+                              <div className="flex flex-wrap gap-2">
+                                {recipe.materials.map((mat) => {
+                                  const material = getMaterialBySlug(mat.materialSlug);
+                                  const inv = materialInventory?.find((i: MaterialInventory) => i.materialId === mat.materialSlug);
+                                  const hasEnough = inv && inv.quantity >= mat.quantity;
+                                  return (
+                                    <Badge
+                                      key={mat.materialSlug}
+                                      variant="outline"
+                                      className={hasEnough ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}
+                                    >
+                                      {material?.name || mat.materialSlug}: {inv?.quantity || 0}/{mat.quantity}
+                                    </Badge>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          </CardContent>
+                        </Card>
+                        </TooltipTrigger>
+                        <TooltipContent side="right" className="max-w-xs bg-amber-50 border-2 border-amber-400 shadow-lg p-3">
+                          <div className="space-y-2">
+                            <div className="flex items-center gap-2">
+                              <Sparkles className="w-4 h-4 text-amber-600" />
+                              <span className="font-bold text-amber-900">Creates:</span>
+                            </div>
+                            <div className="bg-white rounded-md p-2 border border-amber-200">
+                              <div className="flex items-center gap-2 mb-1">
+                                <span className="font-semibold text-amber-800">{recipe.outputItem.name}</span>
+                                <Badge variant="outline" className="text-xs capitalize">{recipe.outputItem.type}</Badge>
+                              </div>
+                              <p className="text-sm text-amber-700">{recipe.outputItem.description}</p>
+                              {recipe.outputItem.properties && Object.keys(recipe.outputItem.properties).length > 0 && (
+                                <div className="mt-2 pt-2 border-t border-amber-100">
+                                  <div className="text-xs text-amber-600 font-medium mb-1">Properties:</div>
+                                  <div className="flex flex-wrap gap-1">
+                                    {Object.entries(recipe.outputItem.properties).map(([key, value]) => (
+                                      <Badge key={key} variant="secondary" className="text-xs bg-amber-100 text-amber-700">
+                                        {key}: {String(value)}
+                                      </Badge>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                            {recipe.criticalBonus && (
+                              <div className="text-xs text-purple-600 italic">
+                                <Zap className="w-3 h-3 inline mr-1" />
+                                Critical Success: {recipe.criticalBonus}
+                              </div>
+                            )}
                           </div>
-                        </div>
-                      </CardContent>
-                    </Card>
+                        </TooltipContent>
+                      </Tooltip>
                     );
                   });
                 })()}
               </div>
               </ScrollArea>
+              </TooltipProvider>
             </div>
           )}
 
