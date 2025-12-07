@@ -294,7 +294,7 @@ export default function TradeExplore() {
 
   useEffect(() => {
     if (character && playerCurrentHP === null) {
-      const maxHP = character.maxHitPoints || character.hitPoints || 10;
+      const maxHP = character.maxHitPoints || character.hitPoints || calculateMaxHP(character);
       const currentHP = character.currentHitPoints ?? character.hitPoints ?? maxHP;
       setPlayerCurrentHP(currentHP);
     }
@@ -571,18 +571,44 @@ export default function TradeExplore() {
     return Math.floor((score - 10) / 2);
   };
 
+  const getHitDieType = (className: string): number => {
+    const classHitDice: Record<string, number> = {
+      'barbarian': 12,
+      'fighter': 10, 'paladin': 10, 'ranger': 10,
+      'bard': 8, 'cleric': 8, 'druid': 8, 'monk': 8, 'rogue': 8, 'warlock': 8,
+      'sorcerer': 6, 'wizard': 6
+    };
+    return classHitDice[className.toLowerCase()] || 8;
+  };
+
+  const calculateMaxHP = (char: any): number => {
+    if (!char) return 10;
+    
+    const hitDie = getHitDieType(char.class || '');
+    const conMod = getAbilityMod(char.con ?? 10);
+    const level = char.level || 1;
+    
+    let hp = hitDie + conMod;
+    
+    for (let i = 2; i <= level; i++) {
+      hp += Math.floor(hitDie / 2) + 1 + conMod;
+    }
+    
+    return Math.max(hp, 1);
+  };
+
   const getAttackOptions = (): AttackOption[] => {
     if (!character) return [];
     
     const options: AttackOption[] = [];
     const profBonus = character.proficiencyBonus || 2;
     
-    const stats = (character as any).stats || (character as any).abilityScores || {};
-    const strMod = character.strengthMod ?? getAbilityMod(stats.strength ?? character.strength);
-    const dexMod = character.dexterityMod ?? getAbilityMod(stats.dexterity ?? character.dexterity);
-    const intMod = character.intelligenceMod ?? getAbilityMod(stats.intelligence ?? character.intelligence);
-    const wisMod = character.wisdomMod ?? getAbilityMod(stats.wisdom ?? character.wisdom);
-    const chaMod = character.charismaMod ?? getAbilityMod(stats.charisma ?? character.charisma);
+    const stats = (character as any).stats || (character as any).abilityScores || character || {};
+    const strMod = character.strengthMod ?? getAbilityMod(character.str ?? stats.strength ?? stats.str ?? 10);
+    const dexMod = character.dexterityMod ?? getAbilityMod(character.dex ?? stats.dexterity ?? stats.dex ?? 10);
+    const intMod = character.intelligenceMod ?? getAbilityMod(character.int ?? stats.intelligence ?? stats.int ?? 10);
+    const wisMod = character.wisdomMod ?? getAbilityMod(character.wis ?? stats.wisdom ?? stats.wis ?? 10);
+    const chaMod = character.charismaMod ?? getAbilityMod(character.cha ?? stats.charisma ?? stats.cha ?? 10);
     
     const getSpellcastingMod = (): number => {
       const cls = (character.class || '').toLowerCase();
@@ -923,8 +949,8 @@ export default function TradeExplore() {
 
   const handleFlee = () => {
     const fleeRoll = Math.floor(Math.random() * 20) + 1;
-    const stats = (character as any)?.stats || (character as any)?.abilityScores || {};
-    const dexMod = character?.dexterityMod ?? getAbilityMod(stats.dexterity ?? character?.dexterity);
+    const stats = (character as any)?.stats || (character as any)?.abilityScores || character || {};
+    const dexMod = character?.dexterityMod ?? getAbilityMod(character?.dex ?? stats.dexterity ?? stats.dex ?? 10);
     const total = fleeRoll + dexMod;
     const success = total >= 12;
     
@@ -1225,7 +1251,11 @@ export default function TradeExplore() {
         }
         
         if (data.encounter) {
-          setCombatEncounter(data.encounter);
+          startCombat({
+            ...data.encounter,
+            count: data.encounter.count || 1,
+            description: data.encounter.description || 'A creature attacks!'
+          });
         }
         
         queryClient.invalidateQueries({ queryKey: [`/api/trade/characters/${characterId}/explore-hexes`] });
@@ -2161,7 +2191,7 @@ export default function TradeExplore() {
                       <div className="flex items-center gap-1">
                         <Heart className="w-3 h-3 text-blue-400" />
                         <span className="text-blue-100 font-bold text-sm">
-                          {playerCurrentHP ?? character?.hitPoints ?? '?'}/{character?.maxHitPoints ?? character?.hitPoints ?? '?'}
+                          {playerCurrentHP ?? calculateMaxHP(character)}/{calculateMaxHP(character)}
                         </span>
                       </div>
                     </div>
@@ -2170,7 +2200,7 @@ export default function TradeExplore() {
                     <div 
                       className="h-full bg-blue-500 transition-all duration-300"
                       style={{ 
-                        width: `${Math.max(0, ((playerCurrentHP ?? character?.hitPoints ?? 0) / (character?.maxHitPoints ?? character?.hitPoints ?? 1)) * 100)}%` 
+                        width: `${Math.max(0, ((playerCurrentHP ?? calculateMaxHP(character)) / calculateMaxHP(character)) * 100)}%` 
                       }}
                     />
                   </div>
