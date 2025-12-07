@@ -227,7 +227,7 @@ export const PROFESSION_RANKS: ProfessionRank[] = [
   },
   { 
     rank: "apprentice", 
-    minXp: 100, 
+    minXp: 200, 
     label: "Apprentice", 
     bonus: 1, 
     critSuccessBonus: 1, 
@@ -237,7 +237,7 @@ export const PROFESSION_RANKS: ProfessionRank[] = [
   },
   { 
     rank: "journeyman", 
-    minXp: 500, 
+    minXp: 1000, 
     label: "Journeyman", 
     bonus: 2, 
     critSuccessBonus: 2, 
@@ -247,7 +247,7 @@ export const PROFESSION_RANKS: ProfessionRank[] = [
   },
   { 
     rank: "expert", 
-    minXp: 1500, 
+    minXp: 3000, 
     label: "Expert", 
     bonus: 3, 
     critSuccessBonus: 3, 
@@ -257,7 +257,7 @@ export const PROFESSION_RANKS: ProfessionRank[] = [
   },
   { 
     rank: "master", 
-    minXp: 5000, 
+    minXp: 10000, 
     label: "Master", 
     bonus: 4, 
     critSuccessBonus: 4, 
@@ -267,7 +267,7 @@ export const PROFESSION_RANKS: ProfessionRank[] = [
   },
   { 
     rank: "legendary", 
-    minXp: 15000, 
+    minXp: 30000, 
     label: "Legendary", 
     bonus: 5, 
     critSuccessBonus: 5, 
