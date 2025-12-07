@@ -1328,30 +1328,19 @@ export default function TradeSkills() {
                 <span className="text-xs text-purple-600 ml-1">EST</span>
               </div>
             </div>
-            <div className="flex items-center gap-3 px-4 py-2 bg-blue-50 rounded-lg border border-blue-200" data-testid="game-time-display">
-              <div className="flex items-center gap-1">
-                <span className="text-lg">{TIME_OF_DAY_ICONS[gameTime.timeOfDay]}</span>
-              </div>
+            <div className="flex items-center gap-2 px-4 py-2 bg-blue-50 rounded-lg border border-blue-200" data-testid="game-time-display">
+              <span className="text-lg">{TIME_OF_DAY_ICONS[gameTime.timeOfDay]}</span>
               <div className="text-center">
                 <span className="text-sm font-bold text-blue-800">{formatGameTime(gameTime)}</span>
                 <span className="text-xs text-blue-600 ml-1">Game Time</span>
               </div>
-              {timeState && (
-                <>
-                  <div className="flex items-center gap-1" title={WEATHER_DESCRIPTIONS[timeState.weather || 'clear'] || 'Unknown'}>
-                    {WEATHER_ICONS[timeState.weather || 'clear'] ? (
-                      (() => {
-                        const WeatherIcon = WEATHER_ICONS[timeState.weather || 'clear'];
-                        return <WeatherIcon className="w-4 h-4 text-blue-600" />;
-                      })()
-                    ) : (
-                      <Sun className="w-4 h-4 text-yellow-500" />
-                    )}
-                  </div>
-                  <div className="flex items-center gap-1">
-                    <span>{MOON_ICONS[timeState.moon_phase ?? timeState.moonPhase ?? 'new'] || '🌙'}</span>
-                  </div>
-                </>
+              {timeState && timeState.weather && timeState.weather !== 'clear' && WEATHER_ICONS[timeState.weather] && (
+                <div className="flex items-center" title={WEATHER_DESCRIPTIONS[timeState.weather] || 'Weather'}>
+                  {(() => {
+                    const WeatherIcon = WEATHER_ICONS[timeState.weather];
+                    return <WeatherIcon className="w-4 h-4 text-blue-600" />;
+                  })()}
+                </div>
               )}
             </div>
             <div className="flex items-center gap-2 px-4 py-2 bg-amber-100 rounded-lg border border-amber-300">
