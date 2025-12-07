@@ -13,7 +13,7 @@ export interface CraftingRecipe {
   name: string;
   professionSlug: string;
   description: string;
-  rarity: 'common' | 'uncommon' | 'rare' | 'epic';
+  rarity: 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
   baseDC: number;
   baseGpValue: number;
   craftingDays: number;
@@ -333,6 +333,26 @@ export function getAbilityModifier(abilityScore: number): number {
   return Math.floor((abilityScore - 10) / 2);
 }
 
+// Rarity-Based Crafting Constants
+// Used to ensure consistent stats across all recipes
+export interface RarityStats {
+  craftingDaysMin: number;
+  craftingDaysMax: number;
+  dcMin: number;
+  dcMax: number;
+  gpValueMin: number;
+  gpValueMax: number;
+  requiredRank: string;
+}
+
+export const RARITY_CRAFTING_STATS: Record<string, RarityStats> = {
+  common: { craftingDaysMin: 1, craftingDaysMax: 2, dcMin: 8, dcMax: 12, gpValueMin: 5, gpValueMax: 50, requiredRank: "novice" },
+  uncommon: { craftingDaysMin: 2, craftingDaysMax: 4, dcMin: 12, dcMax: 15, gpValueMin: 50, gpValueMax: 150, requiredRank: "apprentice" },
+  rare: { craftingDaysMin: 4, craftingDaysMax: 7, dcMin: 15, dcMax: 18, gpValueMin: 150, gpValueMax: 500, requiredRank: "journeyman" },
+  epic: { craftingDaysMin: 7, craftingDaysMax: 12, dcMin: 18, dcMax: 22, gpValueMin: 500, gpValueMax: 2000, requiredRank: "master" },
+  legendary: { craftingDaysMin: 12, craftingDaysMax: 21, dcMin: 22, dcMax: 25, gpValueMin: 2000, gpValueMax: 10000, requiredRank: "legendary" }
+};
+
 export const CRAFTING_RECIPES: CraftingRecipe[] = [
   // Alchemist Recipes
   {
@@ -391,7 +411,7 @@ export const CRAFTING_RECIPES: CraftingRecipe[] = [
     description: "Sweet mead made with wild honey, grants temporary vigor.",
     rarity: "uncommon",
     baseDC: 13,
-    baseGpValue: 40,
+    baseGpValue: 50,
     craftingDays: 3,
     materials: [{ materialSlug: "honey", quantity: 3 }, { materialSlug: "berries", quantity: 2 }],
     outputItem: { name: "Honey Mead", type: "consumable", description: "Grants 1d6 temp HP for 1 hour", properties: { tempHp: "1d6" } }
@@ -403,7 +423,7 @@ export const CRAFTING_RECIPES: CraftingRecipe[] = [
     description: "Magical wine that shimmers with fey energy.",
     rarity: "rare",
     baseDC: 16,
-    baseGpValue: 100,
+    baseGpValue: 200,
     craftingDays: 5,
     materials: [{ materialSlug: "fey-berries", quantity: 4 }, { materialSlug: "honey", quantity: 2 }],
     outputItem: { name: "Fey Wine", type: "consumable", description: "Grants advantage on CHA saves for 1 hour" }
@@ -428,9 +448,9 @@ export const CRAFTING_RECIPES: CraftingRecipe[] = [
     description: "A warming stew that restores vigor after a long rest.",
     rarity: "uncommon",
     baseDC: 12,
-    baseGpValue: 30,
-    craftingDays: 1,
-    materials: [{ materialSlug: "mushrooms", quantity: 3 }, { materialSlug: "herbs", quantity: 2 }],
+    baseGpValue: 50,
+    craftingDays: 2,
+    materials: [{ materialSlug: "mushrooms", quantity: 4 }, { materialSlug: "herbs", quantity: 3 }],
     outputItem: { name: "Hearty Stew", type: "consumable", description: "+2 HP on next long rest", properties: { restBonus: 2 } }
   },
   // Leatherworker Recipes
@@ -440,10 +460,10 @@ export const CRAFTING_RECIPES: CraftingRecipe[] = [
     professionSlug: "leatherworker",
     description: "Light armor made from treated pelts.",
     rarity: "common",
-    baseDC: 12,
-    baseGpValue: 45,
-    craftingDays: 3,
-    materials: [{ materialSlug: "pelts", quantity: 5 }],
+    baseDC: 11,
+    baseGpValue: 30,
+    craftingDays: 2,
+    materials: [{ materialSlug: "pelts", quantity: 4 }],
     outputItem: { name: "Leather Armor", type: "armor", description: "AC 11 + DEX", properties: { ac: 11, armorType: "light" } }
   },
   {
@@ -501,7 +521,7 @@ export const CRAFTING_RECIPES: CraftingRecipe[] = [
     description: "Supple leather gloves for grip and protection.",
     rarity: "uncommon",
     baseDC: 12,
-    baseGpValue: 35,
+    baseGpValue: 50,
     craftingDays: 2,
     materials: [{ materialSlug: "pelts", quantity: 3 }, { materialSlug: "fibers", quantity: 1 }],
     outputItem: { name: "Leather Gloves", type: "gear", description: "+1 to climbing checks" }
@@ -611,7 +631,7 @@ export const CRAFTING_RECIPES: CraftingRecipe[] = [
     description: "A leather strap with loops for holding potions and vials.",
     rarity: "uncommon",
     baseDC: 12,
-    baseGpValue: 40,
+    baseGpValue: 50,
     craftingDays: 2,
     materials: [{ materialSlug: "pelts", quantity: 3 }, { materialSlug: "bones", quantity: 1 }],
     outputItem: { name: "Bandolier", type: "gear", description: "Holds 6 potions for quick access" },
@@ -639,7 +659,7 @@ export const CRAFTING_RECIPES: CraftingRecipe[] = [
     description: "Forearm guards that protect without hindering movement.",
     rarity: "uncommon",
     baseDC: 13,
-    baseGpValue: 45,
+    baseGpValue: 50,
     craftingDays: 2,
     materials: [{ materialSlug: "pelts", quantity: 4 }, { materialSlug: "bones", quantity: 2 }],
     outputItem: { name: "Leather Vambraces", type: "armor", description: "+1 to AC against melee attacks" }
@@ -651,7 +671,7 @@ export const CRAFTING_RECIPES: CraftingRecipe[] = [
     description: "Tall boots with reinforced heels for riding.",
     rarity: "uncommon",
     baseDC: 12,
-    baseGpValue: 40,
+    baseGpValue: 50,
     craftingDays: 2,
     materials: [{ materialSlug: "pelts", quantity: 4 }],
     outputItem: { name: "Riding Boots", type: "gear", description: "+2 to Animal Handling while mounted" }
@@ -725,7 +745,7 @@ export const CRAFTING_RECIPES: CraftingRecipe[] = [
     description: "Masterfully crafted gloves that enhance dexterity.",
     rarity: "epic",
     baseDC: 20,
-    baseGpValue: 400,
+    baseGpValue: 500,
     craftingDays: 8,
     materials: [{ materialSlug: "pelts", quantity: 8 }, { materialSlug: "moonpetal", quantity: 5 }, { materialSlug: "sparkdust", quantity: 4 }],
     outputItem: { name: "Gloves of Thievery", type: "gear", description: "+5 to Sleight of Hand checks, invisible while worn" }
@@ -774,7 +794,7 @@ export const CRAFTING_RECIPES: CraftingRecipe[] = [
     description: "A decorative carved wooden figurine.",
     rarity: "uncommon",
     baseDC: 13,
-    baseGpValue: 35,
+    baseGpValue: 50,
     craftingDays: 2,
     materials: [{ materialSlug: "logs", quantity: 1 }],
     outputItem: { name: "Carved Figurine", type: "trinket", description: "A beautifully carved decoration" }
@@ -886,7 +906,7 @@ export const CRAFTING_RECIPES: CraftingRecipe[] = [
     description: "A warm cloak for protection from the elements.",
     rarity: "uncommon",
     baseDC: 12,
-    baseGpValue: 35,
+    baseGpValue: 50,
     craftingDays: 2,
     materials: [{ materialSlug: "fibers", quantity: 5 }, { materialSlug: "dyes", quantity: 2 }],
     outputItem: { name: "Traveler's Cloak", type: "cloak", description: "A warm cloak for journeys" }
@@ -918,7 +938,7 @@ export const CRAFTING_RECIPES: CraftingRecipe[] = [
   },
   // Cobbler Recipes
   {
-    slug: "leather-boots",
+    slug: "cobbler-leather-boots",
     name: "Leather Boots",
     professionSlug: "cobbler",
     description: "Sturdy boots for adventuring.",
@@ -936,7 +956,7 @@ export const CRAFTING_RECIPES: CraftingRecipe[] = [
     description: "Boots with extra reinforcement for durability.",
     rarity: "uncommon",
     baseDC: 13,
-    baseGpValue: 45,
+    baseGpValue: 50,
     craftingDays: 3,
     materials: [{ materialSlug: "pelts", quantity: 3 }, { materialSlug: "bones", quantity: 2 }],
     outputItem: { name: "Reinforced Boots", type: "boots", description: "Extra durable adventuring boots" }
@@ -961,7 +981,7 @@ export const CRAFTING_RECIPES: CraftingRecipe[] = [
     description: "A beautifully crafted decorative vase.",
     rarity: "uncommon",
     baseDC: 13,
-    baseGpValue: 40,
+    baseGpValue: 50,
     craftingDays: 2,
     materials: [{ materialSlug: "clay", quantity: 3 }, { materialSlug: "dyes", quantity: 2 }],
     outputItem: { name: "Decorative Vase", type: "trinket", description: "An ornate pottery piece" }
@@ -986,10 +1006,1186 @@ export const CRAFTING_RECIPES: CraftingRecipe[] = [
     description: "A small mechanical toy that moves on its own.",
     rarity: "uncommon",
     baseDC: 14,
-    baseGpValue: 35,
+    baseGpValue: 50,
     craftingDays: 3,
     materials: [{ materialSlug: "iron-ore", quantity: 2 }, { materialSlug: "gems", quantity: 1 }],
     outputItem: { name: "Clockwork Toy", type: "trinket", description: "A charming mechanical toy" }
+  },
+  
+  // ===== EXPANDED SMITH RECIPES =====
+  {
+    slug: "iron-shortsword",
+    name: "Iron Shortsword",
+    professionSlug: "smith",
+    description: "A short blade ideal for close quarters combat.",
+    rarity: "common",
+    baseDC: 10,
+    baseGpValue: 25,
+    craftingDays: 2,
+    materials: [{ materialSlug: "iron-ore", quantity: 3 }],
+    outputItem: { name: "Shortsword", type: "weapon", description: "1d6 piercing, finesse, light", properties: { damage: "1d6", damageType: "piercing" } }
+  },
+  {
+    slug: "iron-handaxe",
+    name: "Iron Handaxe",
+    professionSlug: "smith",
+    description: "A versatile throwing axe.",
+    rarity: "common",
+    baseDC: 10,
+    baseGpValue: 20,
+    craftingDays: 2,
+    materials: [{ materialSlug: "iron-ore", quantity: 2 }, { materialSlug: "logs", quantity: 1 }],
+    outputItem: { name: "Handaxe", type: "weapon", description: "1d6 slashing, light, thrown (20/60)", properties: { damage: "1d6", damageType: "slashing" } }
+  },
+  {
+    slug: "iron-mace",
+    name: "Iron Mace",
+    professionSlug: "smith",
+    description: "A heavy crushing weapon.",
+    rarity: "common",
+    baseDC: 11,
+    baseGpValue: 25,
+    craftingDays: 2,
+    materials: [{ materialSlug: "iron-ore", quantity: 3 }],
+    outputItem: { name: "Mace", type: "weapon", description: "1d6 bludgeoning", properties: { damage: "1d6", damageType: "bludgeoning" } }
+  },
+  {
+    slug: "iron-warhammer",
+    name: "Iron Warhammer",
+    professionSlug: "smith",
+    description: "A devastating two-handed hammer.",
+    rarity: "uncommon",
+    baseDC: 14,
+    baseGpValue: 80,
+    craftingDays: 4,
+    materials: [{ materialSlug: "iron-ore", quantity: 6 }, { materialSlug: "coal", quantity: 3 }, { materialSlug: "logs", quantity: 2 }],
+    outputItem: { name: "Warhammer", type: "weapon", description: "1d8/1d10 bludgeoning", properties: { damage: "1d8", damageType: "bludgeoning" } }
+  },
+  {
+    slug: "iron-greataxe",
+    name: "Iron Greataxe",
+    professionSlug: "smith",
+    description: "A massive two-handed axe.",
+    rarity: "uncommon",
+    baseDC: 15,
+    baseGpValue: 100,
+    craftingDays: 5,
+    materials: [{ materialSlug: "iron-ore", quantity: 7 }, { materialSlug: "coal", quantity: 4 }, { materialSlug: "logs", quantity: 2 }],
+    outputItem: { name: "Greataxe", type: "weapon", description: "1d12 slashing, heavy, two-handed", properties: { damage: "1d12", damageType: "slashing" } }
+  },
+  {
+    slug: "iron-shield",
+    name: "Iron Shield",
+    professionSlug: "smith",
+    description: "A sturdy metal shield for defense.",
+    rarity: "common",
+    baseDC: 12,
+    baseGpValue: 30,
+    craftingDays: 2,
+    materials: [{ materialSlug: "iron-ore", quantity: 4 }, { materialSlug: "coal", quantity: 2 }],
+    outputItem: { name: "Shield", type: "armor", description: "+2 AC", properties: { acBonus: 2 } }
+  },
+  {
+    slug: "scale-mail",
+    name: "Scale Mail",
+    professionSlug: "smith",
+    description: "Overlapping metal scales on leather.",
+    rarity: "uncommon",
+    baseDC: 15,
+    baseGpValue: 150,
+    craftingDays: 6,
+    materials: [{ materialSlug: "iron-ore", quantity: 10 }, { materialSlug: "coal", quantity: 5 }, { materialSlug: "pelts", quantity: 4 }],
+    outputItem: { name: "Scale Mail", type: "armor", description: "AC 14 + DEX (max 2), stealth disadvantage", properties: { ac: 14, armorType: "medium" } }
+  },
+  {
+    slug: "steel-longsword",
+    name: "Steel Longsword",
+    professionSlug: "smith",
+    description: "A finely forged steel blade.",
+    rarity: "rare",
+    baseDC: 16,
+    baseGpValue: 200,
+    craftingDays: 5,
+    materials: [{ materialSlug: "metal-ore", quantity: 4 }, { materialSlug: "coal", quantity: 5 }],
+    outputItem: { name: "Steel Longsword", type: "weapon", description: "1d8/1d10 slashing, +1 attack", properties: { damage: "1d8", damageType: "slashing", attackBonus: 1 } }
+  },
+  {
+    slug: "half-plate",
+    name: "Half Plate Armor",
+    professionSlug: "smith",
+    description: "Heavy armor with shaped metal plates.",
+    rarity: "rare",
+    baseDC: 17,
+    baseGpValue: 400,
+    craftingDays: 8,
+    materials: [{ materialSlug: "metal-ore", quantity: 8 }, { materialSlug: "iron-ore", quantity: 6 }, { materialSlug: "coal", quantity: 8 }],
+    outputItem: { name: "Half Plate", type: "armor", description: "AC 15 + DEX (max 2), stealth disadvantage", properties: { ac: 15, armorType: "medium" } }
+  },
+  {
+    slug: "mithral-chain",
+    name: "Mithral Chain Shirt",
+    professionSlug: "smith",
+    description: "Lightweight armor of rare mithral.",
+    rarity: "rare",
+    baseDC: 18,
+    baseGpValue: 500,
+    craftingDays: 7,
+    materials: [{ materialSlug: "metal-ore", quantity: 10 }, { materialSlug: "prismatic-shards", quantity: 1 }],
+    outputItem: { name: "Mithral Chain Shirt", type: "armor", description: "AC 13 + DEX, no stealth penalty, no STR requirement", properties: { ac: 13, armorType: "medium" } },
+    source: "vendor",
+    vendorPrice: 300
+  },
+  {
+    slug: "flaming-blade",
+    name: "Blade of Ember",
+    professionSlug: "smith",
+    description: "A weapon imbued with dragonfire ore.",
+    rarity: "epic",
+    baseDC: 20,
+    baseGpValue: 1200,
+    craftingDays: 10,
+    materials: [{ materialSlug: "dragonfire-ore", quantity: 2 }, { materialSlug: "metal-ore", quantity: 6 }, { materialSlug: "coal", quantity: 10 }],
+    outputItem: { name: "Blade of Ember", type: "weapon", description: "1d8 slashing + 1d6 fire, sheds bright light 20ft", properties: { damage: "1d8", damageType: "slashing", bonusDamage: "1d6 fire" } },
+    source: "vendor",
+    vendorPrice: 500
+  },
+  {
+    slug: "adamantine-plate",
+    name: "Adamantine Plate",
+    professionSlug: "smith",
+    description: "Legendary armor that negates critical hits.",
+    rarity: "epic",
+    baseDC: 22,
+    baseGpValue: 2000,
+    craftingDays: 14,
+    materials: [{ materialSlug: "dragonfire-ore", quantity: 3 }, { materialSlug: "metal-ore", quantity: 12 }, { materialSlug: "prismatic-shards", quantity: 2 }],
+    outputItem: { name: "Adamantine Plate", type: "armor", description: "AC 18, critical hits become normal hits", properties: { ac: 18, armorType: "heavy" } }
+  },
+
+  // ===== EXPANDED ALCHEMIST RECIPES =====
+  {
+    slug: "acid-vial",
+    name: "Acid Vial",
+    professionSlug: "alchemist",
+    description: "A corrosive liquid that dissolves materials.",
+    rarity: "common",
+    baseDC: 11,
+    baseGpValue: 25,
+    craftingDays: 1,
+    materials: [{ materialSlug: "mushrooms", quantity: 2 }, { materialSlug: "sulfur", quantity: 1 }],
+    outputItem: { name: "Acid Vial", type: "consumable", description: "Deals 2d6 acid damage on hit" }
+  },
+  {
+    slug: "smoke-bomb",
+    name: "Smoke Bomb",
+    professionSlug: "alchemist",
+    description: "Creates a cloud of obscuring smoke.",
+    rarity: "common",
+    baseDC: 10,
+    baseGpValue: 20,
+    craftingDays: 1,
+    materials: [{ materialSlug: "herbs", quantity: 2 }, { materialSlug: "coal", quantity: 1 }],
+    outputItem: { name: "Smoke Bomb", type: "consumable", description: "10ft radius heavily obscured for 1 minute" }
+  },
+  {
+    slug: "potion-of-climbing",
+    name: "Potion of Climbing",
+    professionSlug: "alchemist",
+    description: "Grants a climbing speed for an hour.",
+    rarity: "common",
+    baseDC: 11,
+    baseGpValue: 35,
+    craftingDays: 2,
+    materials: [{ materialSlug: "herbs", quantity: 3 }, { materialSlug: "vines", quantity: 2 }],
+    outputItem: { name: "Potion of Climbing", type: "potion", description: "Gain climbing speed equal to walking speed for 1 hour" }
+  },
+  {
+    slug: "oil-of-slipperiness",
+    name: "Oil of Slipperiness",
+    professionSlug: "alchemist",
+    description: "Makes surfaces or creatures extremely slippery.",
+    rarity: "uncommon",
+    baseDC: 14,
+    baseGpValue: 80,
+    craftingDays: 3,
+    materials: [{ materialSlug: "honey", quantity: 2 }, { materialSlug: "herbs", quantity: 3 }],
+    outputItem: { name: "Oil of Slipperiness", type: "consumable", description: "Freedom of Movement effect for 8 hours" }
+  },
+  {
+    slug: "potion-of-resistance",
+    name: "Potion of Resistance",
+    professionSlug: "alchemist",
+    description: "Grants resistance to one damage type.",
+    rarity: "uncommon",
+    baseDC: 14,
+    baseGpValue: 100,
+    craftingDays: 3,
+    materials: [{ materialSlug: "fey-berries", quantity: 1 }, { materialSlug: "herbs", quantity: 4 }],
+    outputItem: { name: "Potion of Resistance", type: "potion", description: "Resistance to chosen damage type for 1 hour" }
+  },
+  {
+    slug: "potion-of-speed",
+    name: "Potion of Speed",
+    professionSlug: "alchemist",
+    description: "Grants the effects of the Haste spell.",
+    rarity: "rare",
+    baseDC: 17,
+    baseGpValue: 250,
+    craftingDays: 5,
+    materials: [{ materialSlug: "fey-berries", quantity: 3 }, { materialSlug: "glow-berries", quantity: 1 }],
+    outputItem: { name: "Potion of Speed", type: "potion", description: "Haste effect for 1 minute (no concentration)" }
+  },
+  {
+    slug: "superior-healing-potion",
+    name: "Superior Healing Potion",
+    professionSlug: "alchemist",
+    description: "A potent red potion that restores 8d4+8 hit points.",
+    rarity: "rare",
+    baseDC: 18,
+    baseGpValue: 300,
+    craftingDays: 5,
+    materials: [{ materialSlug: "glow-berries", quantity: 2 }, { materialSlug: "fey-berries", quantity: 3 }, { materialSlug: "herbs", quantity: 6 }],
+    outputItem: { name: "Potion of Superior Healing", type: "potion", description: "Heals 8d4+8 HP", properties: { healing: "8d4+8" } }
+  },
+  {
+    slug: "elixir-of-health",
+    name: "Elixir of Health",
+    professionSlug: "alchemist",
+    description: "Cures all diseases and conditions.",
+    rarity: "rare",
+    baseDC: 17,
+    baseGpValue: 200,
+    craftingDays: 4,
+    materials: [{ materialSlug: "moonpetal", quantity: 2 }, { materialSlug: "fey-berries", quantity: 2 }, { materialSlug: "herbs", quantity: 4 }],
+    outputItem: { name: "Elixir of Health", type: "potion", description: "Cures blindness, deafness, disease, and poison" }
+  },
+  {
+    slug: "potion-of-invisibility",
+    name: "Potion of Invisibility",
+    professionSlug: "alchemist",
+    description: "Renders the drinker invisible.",
+    rarity: "epic",
+    baseDC: 20,
+    baseGpValue: 800,
+    craftingDays: 8,
+    materials: [{ materialSlug: "glow-berries", quantity: 3 }, { materialSlug: "moonpetal", quantity: 4 }, { materialSlug: "sparkdust", quantity: 2 }],
+    outputItem: { name: "Potion of Invisibility", type: "potion", description: "Invisible for 1 hour, ends if you attack or cast a spell" },
+    source: "vendor",
+    vendorPrice: 400
+  },
+  {
+    slug: "potion-of-flying",
+    name: "Potion of Flying",
+    professionSlug: "alchemist",
+    description: "Grants the ability to fly.",
+    rarity: "epic",
+    baseDC: 21,
+    baseGpValue: 1000,
+    craftingDays: 9,
+    materials: [{ materialSlug: "glow-berries", quantity: 4 }, { materialSlug: "sparkdust", quantity: 3 }, { materialSlug: "fey-berries", quantity: 5 }],
+    outputItem: { name: "Potion of Flying", type: "potion", description: "Flying speed 60ft for 1 hour" },
+    source: "vendor",
+    vendorPrice: 500
+  },
+
+  // ===== EXPANDED BREWER RECIPES =====
+  {
+    slug: "moonshine-elixir",
+    name: "Moonshine Elixir",
+    professionSlug: "brewer",
+    description: "A potent brew infused with moonpetals.",
+    rarity: "rare",
+    baseDC: 17,
+    baseGpValue: 250,
+    craftingDays: 6,
+    materials: [{ materialSlug: "moonpetal", quantity: 3 }, { materialSlug: "fey-berries", quantity: 2 }, { materialSlug: "honey", quantity: 3 }],
+    outputItem: { name: "Moonshine Elixir", type: "consumable", description: "+2 to Wisdom saves and Perception for 4 hours" }
+  },
+  {
+    slug: "dragons-breath-whiskey",
+    name: "Dragon's Breath Whiskey",
+    professionSlug: "brewer",
+    description: "A fiery spirit that grants temporary fire resistance.",
+    rarity: "epic",
+    baseDC: 19,
+    baseGpValue: 500,
+    craftingDays: 8,
+    materials: [{ materialSlug: "glow-berries", quantity: 2 }, { materialSlug: "volcanic-ash", quantity: 2 }, { materialSlug: "honey", quantity: 4 }],
+    outputItem: { name: "Dragon's Breath Whiskey", type: "consumable", description: "Fire resistance and can breathe 10ft cone of fire (2d6) once" },
+    source: "vendor",
+    vendorPrice: 300
+  },
+
+  // ===== EXPANDED COOK RECIPES =====
+  {
+    slug: "berry-pie",
+    name: "Berry Pie",
+    professionSlug: "cook",
+    description: "A delicious pie that restores morale.",
+    rarity: "common",
+    baseDC: 10,
+    baseGpValue: 15,
+    craftingDays: 1,
+    materials: [{ materialSlug: "berries", quantity: 4 }, { materialSlug: "honey", quantity: 1 }],
+    outputItem: { name: "Berry Pie", type: "consumable", description: "Heals 1d4 HP and grants +1 to next saving throw" }
+  },
+  {
+    slug: "courage-feast",
+    name: "Feast of Courage",
+    professionSlug: "cook",
+    description: "A magnificent meal that bolsters bravery.",
+    rarity: "rare",
+    baseDC: 16,
+    baseGpValue: 200,
+    craftingDays: 4,
+    materials: [{ materialSlug: "fey-berries", quantity: 2 }, { materialSlug: "honey", quantity: 4 }, { materialSlug: "mushrooms", quantity: 5 }],
+    outputItem: { name: "Feast of Courage", type: "consumable", description: "Immunity to fear, +2 to attack rolls for 1 hour" },
+    source: "vendor",
+    vendorPrice: 150
+  },
+  {
+    slug: "heroes-banquet",
+    name: "Hero's Banquet",
+    professionSlug: "cook",
+    description: "A legendary meal worthy of heroes.",
+    rarity: "epic",
+    baseDC: 19,
+    baseGpValue: 600,
+    craftingDays: 7,
+    materials: [{ materialSlug: "glow-berries", quantity: 2 }, { materialSlug: "moonpetal", quantity: 2 }, { materialSlug: "honey", quantity: 6 }, { materialSlug: "fey-berries", quantity: 3 }],
+    outputItem: { name: "Hero's Banquet (serves 6)", type: "consumable", description: "Max HP +10, advantage on all saves for 24 hours" }
+  },
+
+  // ===== EXPANDED LEATHERWORKER RECIPES =====
+  {
+    slug: "backpack",
+    name: "Adventurer's Backpack",
+    professionSlug: "leatherworker",
+    description: "A sturdy backpack for adventuring.",
+    rarity: "common",
+    baseDC: 9,
+    baseGpValue: 15,
+    craftingDays: 1,
+    materials: [{ materialSlug: "pelts", quantity: 3 }],
+    outputItem: { name: "Backpack", type: "gear", description: "Holds 30 lbs of gear" }
+  },
+  {
+    slug: "quiver",
+    name: "Quiver",
+    professionSlug: "leatherworker",
+    description: "Holds arrows or bolts.",
+    rarity: "common",
+    baseDC: 9,
+    baseGpValue: 10,
+    craftingDays: 1,
+    materials: [{ materialSlug: "pelts", quantity: 2 }],
+    outputItem: { name: "Quiver", type: "gear", description: "Holds 20 arrows or bolts" }
+  },
+  {
+    slug: "belt-of-pouches",
+    name: "Belt of Many Pouches",
+    professionSlug: "leatherworker",
+    description: "A belt with multiple secure pouches.",
+    rarity: "uncommon",
+    baseDC: 13,
+    baseGpValue: 60,
+    craftingDays: 3,
+    materials: [{ materialSlug: "pelts", quantity: 4 }, { materialSlug: "bones", quantity: 2 }],
+    outputItem: { name: "Belt of Many Pouches", type: "gear", description: "6 pouches, each holds 5 lbs" }
+  },
+  {
+    slug: "gloves-of-dexterity",
+    name: "Gloves of Dexterity",
+    professionSlug: "leatherworker",
+    description: "Enchanted gloves that enhance nimbleness.",
+    rarity: "epic",
+    baseDC: 21,
+    baseGpValue: 1500,
+    craftingDays: 10,
+    materials: [{ materialSlug: "king-pelt", quantity: 1 }, { materialSlug: "moonpetal", quantity: 4 }, { materialSlug: "sparkdust", quantity: 5 }],
+    outputItem: { name: "Gloves of Dexterity +2", type: "gear", description: "+2 to Dexterity score (max 22)" },
+    source: "vendor",
+    vendorPrice: 600
+  },
+
+  // ===== EXPANDED WOODCARVER RECIPES =====
+  {
+    slug: "longbow",
+    name: "Longbow",
+    professionSlug: "woodcarver",
+    description: "A powerful ranged weapon.",
+    rarity: "uncommon",
+    baseDC: 13,
+    baseGpValue: 75,
+    craftingDays: 3,
+    materials: [{ materialSlug: "logs", quantity: 3 }, { materialSlug: "fibers", quantity: 2 }],
+    outputItem: { name: "Longbow", type: "weapon", description: "1d8 piercing, range 150/600, heavy, two-handed", properties: { damage: "1d8", damageType: "piercing" } }
+  },
+  {
+    slug: "wooden-shield",
+    name: "Wooden Shield",
+    professionSlug: "woodcarver",
+    description: "A carved wooden shield.",
+    rarity: "common",
+    baseDC: 10,
+    baseGpValue: 20,
+    craftingDays: 2,
+    materials: [{ materialSlug: "logs", quantity: 2 }],
+    outputItem: { name: "Wooden Shield", type: "armor", description: "+2 AC", properties: { acBonus: 2 } }
+  },
+  {
+    slug: "crossbow",
+    name: "Light Crossbow",
+    professionSlug: "woodcarver",
+    description: "A mechanical ranged weapon.",
+    rarity: "uncommon",
+    baseDC: 14,
+    baseGpValue: 80,
+    craftingDays: 4,
+    materials: [{ materialSlug: "logs", quantity: 3 }, { materialSlug: "fibers", quantity: 2 }, { materialSlug: "iron-ore", quantity: 2 }],
+    outputItem: { name: "Light Crossbow", type: "weapon", description: "1d8 piercing, range 80/320, loading", properties: { damage: "1d8", damageType: "piercing" } }
+  },
+  {
+    slug: "arcane-focus-staff",
+    name: "Arcane Focus Staff",
+    professionSlug: "woodcarver",
+    description: "A wooden staff for spellcasting.",
+    rarity: "uncommon",
+    baseDC: 14,
+    baseGpValue: 100,
+    craftingDays: 4,
+    materials: [{ materialSlug: "heartwood", quantity: 1 }, { materialSlug: "crystals", quantity: 2 }],
+    outputItem: { name: "Arcane Focus Staff", type: "focus", description: "Can be used as a spellcasting focus" }
+  },
+  {
+    slug: "heartwood-bow",
+    name: "Heartwood Bow",
+    professionSlug: "woodcarver",
+    description: "A powerful bow made from ancient heartwood.",
+    rarity: "rare",
+    baseDC: 17,
+    baseGpValue: 350,
+    craftingDays: 6,
+    materials: [{ materialSlug: "heartwood", quantity: 2 }, { materialSlug: "enchanted-vines", quantity: 1 }],
+    outputItem: { name: "Heartwood Bow", type: "weapon", description: "1d8+1 piercing, range 150/600, +1 attack", properties: { damage: "1d8", damageType: "piercing", attackBonus: 1, damageBonus: 1 } }
+  },
+  {
+    slug: "staff-of-the-woodlands",
+    name: "Staff of the Woodlands",
+    professionSlug: "woodcarver",
+    description: "A powerful druidic staff.",
+    rarity: "epic",
+    baseDC: 20,
+    baseGpValue: 1500,
+    craftingDays: 12,
+    materials: [{ materialSlug: "ancient-wood", quantity: 2 }, { materialSlug: "moonpetal", quantity: 5 }, { materialSlug: "sparkdust", quantity: 3 }],
+    outputItem: { name: "Staff of the Woodlands", type: "weapon", description: "+2 quarterstaff, can cast Pass Without Trace, Animal Friendship, Speak with Animals" },
+    source: "vendor",
+    vendorPrice: 700
+  },
+
+  // ===== EXPANDED JEWELER RECIPES =====
+  {
+    slug: "bone-jewelry",
+    name: "Bone Jewelry Set",
+    professionSlug: "jeweler",
+    description: "Ornamental jewelry made from polished bones.",
+    rarity: "common",
+    baseDC: 10,
+    baseGpValue: 15,
+    craftingDays: 1,
+    materials: [{ materialSlug: "bones", quantity: 4 }],
+    outputItem: { name: "Bone Jewelry Set", type: "trinket", description: "A set of bone earrings and necklace" }
+  },
+  {
+    slug: "crystal-pendant",
+    name: "Crystal Pendant",
+    professionSlug: "jeweler",
+    description: "A pendant with a faceted crystal.",
+    rarity: "uncommon",
+    baseDC: 13,
+    baseGpValue: 60,
+    craftingDays: 2,
+    materials: [{ materialSlug: "crystals", quantity: 2 }, { materialSlug: "metal-ore", quantity: 1 }],
+    outputItem: { name: "Crystal Pendant", type: "amulet", description: "A beautiful crystal pendant" }
+  },
+  {
+    slug: "ring-of-protection",
+    name: "Ring of Protection",
+    professionSlug: "jeweler",
+    description: "A ring enchanted with protective magic.",
+    rarity: "rare",
+    baseDC: 17,
+    baseGpValue: 400,
+    craftingDays: 6,
+    materials: [{ materialSlug: "gems", quantity: 4 }, { materialSlug: "metal-ore", quantity: 3 }, { materialSlug: "moonpetal", quantity: 2 }],
+    outputItem: { name: "Ring of Protection", type: "ring", description: "+1 to AC and saving throws", properties: { acBonus: 1, saveBonus: 1 } }
+  },
+  {
+    slug: "amulet-of-health",
+    name: "Amulet of Health",
+    professionSlug: "jeweler",
+    description: "Increases the wearer's vitality.",
+    rarity: "rare",
+    baseDC: 18,
+    baseGpValue: 500,
+    craftingDays: 7,
+    materials: [{ materialSlug: "gems", quantity: 5 }, { materialSlug: "fey-berries", quantity: 3 }, { materialSlug: "metal-ore", quantity: 4 }],
+    outputItem: { name: "Amulet of Health", type: "amulet", description: "Constitution score becomes 19 while wearing" }
+  },
+  {
+    slug: "prismatic-crown",
+    name: "Prismatic Crown",
+    professionSlug: "jeweler",
+    description: "A crown of incredible beauty and power.",
+    rarity: "epic",
+    baseDC: 22,
+    baseGpValue: 2500,
+    craftingDays: 14,
+    materials: [{ materialSlug: "prismatic-shards", quantity: 3 }, { materialSlug: "gems", quantity: 8 }, { materialSlug: "sparkdust", quantity: 4 }],
+    outputItem: { name: "Prismatic Crown", type: "headwear", description: "+2 Charisma, can cast Charm Person 3/day" },
+    source: "vendor",
+    vendorPrice: 1000
+  },
+
+  // ===== EXPANDED GLASSBLOWER RECIPES =====
+  {
+    slug: "flask-set",
+    name: "Flask Set",
+    professionSlug: "glassblower",
+    description: "A set of glass flasks for potions.",
+    rarity: "common",
+    baseDC: 10,
+    baseGpValue: 15,
+    craftingDays: 1,
+    materials: [{ materialSlug: "glass-sand", quantity: 3 }],
+    outputItem: { name: "Flask Set (5)", type: "gear", description: "5 empty glass flasks" }
+  },
+  {
+    slug: "spyglass",
+    name: "Spyglass",
+    professionSlug: "glassblower",
+    description: "A telescope for viewing distant objects.",
+    rarity: "uncommon",
+    baseDC: 15,
+    baseGpValue: 100,
+    craftingDays: 4,
+    materials: [{ materialSlug: "glass-sand", quantity: 5 }, { materialSlug: "crystals", quantity: 2 }, { materialSlug: "metal-ore", quantity: 2 }],
+    outputItem: { name: "Spyglass", type: "gear", description: "Magnifies objects to 2x size" }
+  },
+  {
+    slug: "hourglass",
+    name: "Hourglass",
+    professionSlug: "glassblower",
+    description: "Measures the passage of time.",
+    rarity: "uncommon",
+    baseDC: 14,
+    baseGpValue: 75,
+    craftingDays: 3,
+    materials: [{ materialSlug: "glass-sand", quantity: 4 }, { materialSlug: "metal-ore", quantity: 1 }],
+    outputItem: { name: "Hourglass", type: "gear", description: "Measures 1 minute precisely" }
+  },
+  {
+    slug: "crystal-ball",
+    name: "Crystal Ball",
+    professionSlug: "glassblower",
+    description: "A clear sphere for divination.",
+    rarity: "rare",
+    baseDC: 18,
+    baseGpValue: 400,
+    craftingDays: 7,
+    materials: [{ materialSlug: "crystals", quantity: 5 }, { materialSlug: "glass-sand", quantity: 6 }, { materialSlug: "prismatic-shards", quantity: 1 }],
+    outputItem: { name: "Crystal Ball", type: "focus", description: "Can be used for scrying spells" },
+    source: "vendor",
+    vendorPrice: 250
+  },
+  {
+    slug: "prismatic-orb",
+    name: "Orb of Prismatic Light",
+    professionSlug: "glassblower",
+    description: "An orb that creates dazzling light displays.",
+    rarity: "epic",
+    baseDC: 21,
+    baseGpValue: 1200,
+    craftingDays: 10,
+    materials: [{ materialSlug: "prismatic-shards", quantity: 4 }, { materialSlug: "glow-berries", quantity: 3 }, { materialSlug: "sparkdust", quantity: 3 }],
+    outputItem: { name: "Orb of Prismatic Light", type: "focus", description: "Can cast Color Spray and Hypnotic Pattern 1/day each" }
+  },
+
+  // ===== EXPANDED TINKER RECIPES =====
+  {
+    slug: "ball-bearings",
+    name: "Ball Bearings",
+    professionSlug: "tinker",
+    description: "Small metal balls that create difficult terrain.",
+    rarity: "common",
+    baseDC: 9,
+    baseGpValue: 10,
+    craftingDays: 1,
+    materials: [{ materialSlug: "iron-ore", quantity: 1 }, { materialSlug: "scraps", quantity: 1 }],
+    outputItem: { name: "Ball Bearings (1000)", type: "gear", description: "Covers 10ft square, DC 10 DEX or fall prone" }
+  },
+  {
+    slug: "hunting-trap",
+    name: "Hunting Trap",
+    professionSlug: "tinker",
+    description: "A spring-loaded trap for catching prey.",
+    rarity: "common",
+    baseDC: 11,
+    baseGpValue: 25,
+    craftingDays: 2,
+    materials: [{ materialSlug: "iron-ore", quantity: 3 }, { materialSlug: "scraps", quantity: 2 }],
+    outputItem: { name: "Hunting Trap", type: "gear", description: "DC 13 to escape, 1d4 piercing damage" }
+  },
+  {
+    slug: "thieves-tools",
+    name: "Thieves' Tools",
+    professionSlug: "tinker",
+    description: "Lockpicks and tools for disarming traps.",
+    rarity: "uncommon",
+    baseDC: 14,
+    baseGpValue: 75,
+    craftingDays: 3,
+    materials: [{ materialSlug: "iron-ore", quantity: 3 }, { materialSlug: "scraps", quantity: 4 }],
+    outputItem: { name: "Thieves' Tools", type: "gear", description: "Required for picking locks and disarming traps" }
+  },
+  {
+    slug: "clockwork-amulet",
+    name: "Clockwork Amulet",
+    professionSlug: "tinker",
+    description: "A ticking amulet that aids concentration.",
+    rarity: "rare",
+    baseDC: 17,
+    baseGpValue: 300,
+    craftingDays: 6,
+    materials: [{ materialSlug: "scraps", quantity: 6 }, { materialSlug: "gems", quantity: 3 }, { materialSlug: "bunny-horns", quantity: 1 }],
+    outputItem: { name: "Clockwork Amulet", type: "amulet", description: "Once per day, treat a d20 roll of 9 or lower as 10" },
+    source: "vendor",
+    vendorPrice: 200
+  },
+  {
+    slug: "mechanical-servant",
+    name: "Mechanical Servant",
+    professionSlug: "tinker",
+    description: "A small clockwork creature that follows commands.",
+    rarity: "epic",
+    baseDC: 21,
+    baseGpValue: 2000,
+    craftingDays: 14,
+    materials: [{ materialSlug: "sunken-relics", quantity: 2 }, { materialSlug: "scraps", quantity: 10 }, { materialSlug: "prismatic-shards", quantity: 2 }],
+    outputItem: { name: "Mechanical Servant", type: "construct", description: "Follows simple commands, AC 13, 10 HP, can carry 30 lbs" }
+  },
+
+  // ===== EXPANDED WEAVER RECIPES =====
+  {
+    slug: "fine-clothes",
+    name: "Fine Clothes",
+    professionSlug: "weaver",
+    description: "Elegant attire for nobles.",
+    rarity: "uncommon",
+    baseDC: 13,
+    baseGpValue: 75,
+    craftingDays: 3,
+    materials: [{ materialSlug: "fibers", quantity: 6 }, { materialSlug: "dyes", quantity: 4 }],
+    outputItem: { name: "Fine Clothes", type: "gear", description: "Elegant noble attire" }
+  },
+  {
+    slug: "silk-rope",
+    name: "Silk Rope",
+    professionSlug: "weaver",
+    description: "Strong and lightweight rope.",
+    rarity: "uncommon",
+    baseDC: 13,
+    baseGpValue: 50,
+    craftingDays: 2,
+    materials: [{ materialSlug: "spider-silk", quantity: 3 }],
+    outputItem: { name: "Silk Rope (50ft)", type: "gear", description: "2 HP, DC 17 to break" }
+  },
+  {
+    slug: "cloak-of-many-fashions",
+    name: "Cloak of Many Fashions",
+    professionSlug: "weaver",
+    description: "A cloak that changes appearance at will.",
+    rarity: "rare",
+    baseDC: 16,
+    baseGpValue: 200,
+    craftingDays: 5,
+    materials: [{ materialSlug: "enchanted-vines", quantity: 2 }, { materialSlug: "spider-silk", quantity: 4 }, { materialSlug: "dye-plants", quantity: 3 }],
+    outputItem: { name: "Cloak of Many Fashions", type: "cloak", description: "Change style, color, and appearance as bonus action" }
+  },
+  {
+    slug: "robe-of-useful-items",
+    name: "Robe of Useful Items",
+    professionSlug: "weaver",
+    description: "A robe covered in magical patches.",
+    rarity: "rare",
+    baseDC: 18,
+    baseGpValue: 400,
+    craftingDays: 7,
+    materials: [{ materialSlug: "enchanted-vines", quantity: 3 }, { materialSlug: "spider-silk", quantity: 5 }, { materialSlug: "sparkdust", quantity: 2 }],
+    outputItem: { name: "Robe of Useful Items", type: "armor", description: "Patches become real items when removed" },
+    source: "vendor",
+    vendorPrice: 300
+  },
+  {
+    slug: "cloak-of-displacement",
+    name: "Cloak of Displacement",
+    professionSlug: "weaver",
+    description: "Projects an illusion that makes you hard to hit.",
+    rarity: "epic",
+    baseDC: 21,
+    baseGpValue: 1800,
+    craftingDays: 12,
+    materials: [{ materialSlug: "enchanted-vines", quantity: 5 }, { materialSlug: "sparkdust", quantity: 5 }, { materialSlug: "moonpetal", quantity: 4 }],
+    outputItem: { name: "Cloak of Displacement", type: "cloak", description: "Attackers have disadvantage until you're hit" }
+  },
+
+  // ===== EXPANDED HERBALIST RECIPES =====
+  {
+    slug: "medicinal-herbs",
+    name: "Medicinal Herb Pouch",
+    professionSlug: "herbalist",
+    description: "A collection of healing herbs.",
+    rarity: "common",
+    baseDC: 9,
+    baseGpValue: 10,
+    craftingDays: 1,
+    materials: [{ materialSlug: "herbs", quantity: 4 }],
+    outputItem: { name: "Medicinal Herbs", type: "consumable", description: "Advantage on Medicine checks for 1 hour" }
+  },
+  {
+    slug: "goodberry-seeds",
+    name: "Goodberry Seeds",
+    professionSlug: "herbalist",
+    description: "Magical seeds that grow into nourishing berries.",
+    rarity: "uncommon",
+    baseDC: 14,
+    baseGpValue: 60,
+    craftingDays: 3,
+    materials: [{ materialSlug: "fey-berries", quantity: 2 }, { materialSlug: "herbs", quantity: 3 }],
+    outputItem: { name: "Goodberry Seeds (5)", type: "consumable", description: "Each grows 1d4 berries that heal 1 HP each" }
+  },
+  {
+    slug: "restorative-poultice",
+    name: "Restorative Poultice",
+    professionSlug: "herbalist",
+    description: "Speeds healing during a long rest.",
+    rarity: "rare",
+    baseDC: 16,
+    baseGpValue: 150,
+    craftingDays: 4,
+    materials: [{ materialSlug: "moonpetal", quantity: 2 }, { materialSlug: "aquatic-herbs", quantity: 2 }, { materialSlug: "herbs", quantity: 5 }],
+    outputItem: { name: "Restorative Poultice", type: "consumable", description: "Regain extra hit dice equal to CON mod on long rest" },
+    source: "vendor",
+    vendorPrice: 100
+  },
+  {
+    slug: "herbal-remedy-kit",
+    name: "Herbal Remedy Kit",
+    professionSlug: "herbalist",
+    description: "A comprehensive kit for treating ailments.",
+    rarity: "rare",
+    baseDC: 17,
+    baseGpValue: 200,
+    craftingDays: 5,
+    materials: [{ materialSlug: "herbs", quantity: 8 }, { materialSlug: "aquatic-herbs", quantity: 3 }, { materialSlug: "moonpetal", quantity: 1 }],
+    outputItem: { name: "Herbal Remedy Kit", type: "gear", description: "+5 to Medicine checks, 10 uses" }
+  },
+
+  // ===== EXPANDED POTTER RECIPES =====
+  {
+    slug: "jug",
+    name: "Ceramic Jug",
+    professionSlug: "potter",
+    description: "A large container for liquids.",
+    rarity: "common",
+    baseDC: 9,
+    baseGpValue: 8,
+    craftingDays: 1,
+    materials: [{ materialSlug: "clay", quantity: 3 }],
+    outputItem: { name: "Ceramic Jug", type: "gear", description: "Holds 1 gallon of liquid" }
+  },
+  {
+    slug: "oil-lamp",
+    name: "Oil Lamp",
+    professionSlug: "potter",
+    description: "A ceramic lamp for lighting.",
+    rarity: "common",
+    baseDC: 10,
+    baseGpValue: 12,
+    craftingDays: 1,
+    materials: [{ materialSlug: "clay", quantity: 2 }],
+    outputItem: { name: "Oil Lamp", type: "gear", description: "Provides bright light 15ft, dim 30ft" }
+  },
+  {
+    slug: "alchemy-jug",
+    name: "Alchemy Jug",
+    professionSlug: "potter",
+    description: "A magical jug that produces liquids.",
+    rarity: "rare",
+    baseDC: 17,
+    baseGpValue: 400,
+    craftingDays: 7,
+    materials: [{ materialSlug: "clay", quantity: 8 }, { materialSlug: "volcanic-ash", quantity: 3 }, { materialSlug: "fey-berries", quantity: 2 }],
+    outputItem: { name: "Alchemy Jug", type: "gear", description: "Produces water, honey, vinegar, wine, or other liquids daily" },
+    source: "vendor",
+    vendorPrice: 300
+  },
+  {
+    slug: "pot-of-awakening",
+    name: "Pot of Awakening",
+    professionSlug: "potter",
+    description: "A magical pot for growing awakened shrubs.",
+    rarity: "epic",
+    baseDC: 20,
+    baseGpValue: 800,
+    craftingDays: 10,
+    materials: [{ materialSlug: "clay", quantity: 10 }, { materialSlug: "volcanic-ash", quantity: 4 }, { materialSlug: "glow-berries", quantity: 2 }, { materialSlug: "sparkdust", quantity: 2 }],
+    outputItem: { name: "Pot of Awakening", type: "gear", description: "Plant grows into awakened shrub after 30 days" }
+  },
+
+  // ===== EXPANDED COBBLER RECIPES =====
+  {
+    slug: "sandals",
+    name: "Simple Sandals",
+    professionSlug: "cobbler",
+    description: "Basic footwear for warm weather.",
+    rarity: "common",
+    baseDC: 8,
+    baseGpValue: 5,
+    craftingDays: 1,
+    materials: [{ materialSlug: "pelts", quantity: 1 }],
+    outputItem: { name: "Sandals", type: "boots", description: "Simple open footwear" }
+  },
+  {
+    slug: "climbing-boots",
+    name: "Climbing Boots",
+    professionSlug: "cobbler",
+    description: "Boots with enhanced grip.",
+    rarity: "uncommon",
+    baseDC: 14,
+    baseGpValue: 80,
+    craftingDays: 3,
+    materials: [{ materialSlug: "pelts", quantity: 4 }, { materialSlug: "spider-silk", quantity: 2 }],
+    outputItem: { name: "Climbing Boots", type: "boots", description: "Advantage on Athletics checks to climb" }
+  },
+  {
+    slug: "boots-of-striding",
+    name: "Boots of Striding and Springing",
+    professionSlug: "cobbler",
+    description: "Magical boots that enhance movement.",
+    rarity: "rare",
+    baseDC: 17,
+    baseGpValue: 400,
+    craftingDays: 6,
+    materials: [{ materialSlug: "pelts", quantity: 6 }, { materialSlug: "spider-silk", quantity: 4 }, { materialSlug: "moonpetal", quantity: 2 }],
+    outputItem: { name: "Boots of Striding and Springing", type: "boots", description: "Speed 30ft minimum, triple jump distance" },
+    source: "vendor",
+    vendorPrice: 300
+  },
+  {
+    slug: "winged-boots",
+    name: "Winged Boots",
+    professionSlug: "cobbler",
+    description: "Boots that grant the power of flight.",
+    rarity: "epic",
+    baseDC: 21,
+    baseGpValue: 2000,
+    craftingDays: 12,
+    materials: [{ materialSlug: "king-pelt", quantity: 1 }, { materialSlug: "sparkdust", quantity: 5 }, { materialSlug: "enchanted-vines", quantity: 3 }],
+    outputItem: { name: "Winged Boots", type: "boots", description: "Fly for up to 4 hours, regain 2 hours after rest" }
+  },
+
+  // ===== CARPENTER RECIPES =====
+  {
+    slug: "wooden-chest",
+    name: "Wooden Chest",
+    professionSlug: "carpenter",
+    description: "A sturdy storage container.",
+    rarity: "common",
+    baseDC: 10,
+    baseGpValue: 20,
+    craftingDays: 2,
+    materials: [{ materialSlug: "logs", quantity: 4 }],
+    outputItem: { name: "Wooden Chest", type: "gear", description: "Holds 12 cubic feet, lockable" }
+  },
+  {
+    slug: "ladder",
+    name: "Wooden Ladder",
+    professionSlug: "carpenter",
+    description: "A 10-foot climbing ladder.",
+    rarity: "common",
+    baseDC: 9,
+    baseGpValue: 10,
+    craftingDays: 1,
+    materials: [{ materialSlug: "logs", quantity: 2 }],
+    outputItem: { name: "Ladder (10ft)", type: "gear", description: "Extends 10 feet for climbing" }
+  },
+  {
+    slug: "portable-ram",
+    name: "Portable Ram",
+    professionSlug: "carpenter",
+    description: "A two-person battering ram.",
+    rarity: "uncommon",
+    baseDC: 13,
+    baseGpValue: 50,
+    craftingDays: 3,
+    materials: [{ materialSlug: "logs", quantity: 5 }, { materialSlug: "iron-ore", quantity: 3 }],
+    outputItem: { name: "Portable Ram", type: "gear", description: "+4 to Strength checks to break doors" }
+  },
+  {
+    slug: "folding-boat",
+    name: "Folding Boat",
+    professionSlug: "carpenter",
+    description: "A magical boat that folds into a box.",
+    rarity: "rare",
+    baseDC: 18,
+    baseGpValue: 500,
+    craftingDays: 8,
+    materials: [{ materialSlug: "heartwood", quantity: 3 }, { materialSlug: "logs", quantity: 8 }, { materialSlug: "enchanted-vines", quantity: 2 }],
+    outputItem: { name: "Folding Boat", type: "vehicle", description: "Unfolds into a 10ft boat or 24ft ship" },
+    source: "vendor",
+    vendorPrice: 400
+  },
+  {
+    slug: "immovable-rod-housing",
+    name: "Immovable Rod",
+    professionSlug: "carpenter",
+    description: "A rod that stays fixed in space.",
+    rarity: "epic",
+    baseDC: 20,
+    baseGpValue: 1000,
+    craftingDays: 10,
+    materials: [{ materialSlug: "heartwood", quantity: 2 }, { materialSlug: "ancient-wood", quantity: 1 }, { materialSlug: "sparkdust", quantity: 4 }],
+    outputItem: { name: "Immovable Rod", type: "gear", description: "Fixes in place, holds up to 8000 lbs" }
+  },
+
+  // ===== CALLIGRAPHER RECIPES =====
+  {
+    slug: "parchment-bundle",
+    name: "Parchment Bundle",
+    professionSlug: "calligrapher",
+    description: "High-quality writing parchment.",
+    rarity: "common",
+    baseDC: 9,
+    baseGpValue: 10,
+    craftingDays: 1,
+    materials: [{ materialSlug: "reeds", quantity: 3 }, { materialSlug: "pigments", quantity: 1 }],
+    outputItem: { name: "Parchment (20 sheets)", type: "gear", description: "Fine quality writing parchment" }
+  },
+  {
+    slug: "spell-scroll-1st",
+    name: "Spell Scroll (1st Level)",
+    professionSlug: "calligrapher",
+    description: "A scroll containing a 1st level spell.",
+    rarity: "uncommon",
+    baseDC: 14,
+    baseGpValue: 75,
+    craftingDays: 2,
+    materials: [{ materialSlug: "reeds", quantity: 2 }, { materialSlug: "pigments", quantity: 3 }, { materialSlug: "herbs", quantity: 2 }],
+    outputItem: { name: "Spell Scroll (1st)", type: "consumable", description: "Contains one 1st level spell" }
+  },
+  {
+    slug: "spell-scroll-2nd",
+    name: "Spell Scroll (2nd Level)",
+    professionSlug: "calligrapher",
+    description: "A scroll containing a 2nd level spell.",
+    rarity: "rare",
+    baseDC: 16,
+    baseGpValue: 200,
+    craftingDays: 4,
+    materials: [{ materialSlug: "reeds", quantity: 3 }, { materialSlug: "pigments", quantity: 5 }, { materialSlug: "fey-berries", quantity: 1 }],
+    outputItem: { name: "Spell Scroll (2nd)", type: "consumable", description: "Contains one 2nd level spell" }
+  },
+  {
+    slug: "spell-scroll-3rd",
+    name: "Spell Scroll (3rd Level)",
+    professionSlug: "calligrapher",
+    description: "A scroll containing a 3rd level spell.",
+    rarity: "rare",
+    baseDC: 18,
+    baseGpValue: 400,
+    craftingDays: 6,
+    materials: [{ materialSlug: "reeds", quantity: 4 }, { materialSlug: "pigments", quantity: 8 }, { materialSlug: "moonpetal", quantity: 2 }],
+    outputItem: { name: "Spell Scroll (3rd)", type: "consumable", description: "Contains one 3rd level spell" },
+    source: "vendor",
+    vendorPrice: 250
+  },
+  {
+    slug: "forged-documents",
+    name: "Forged Documents",
+    professionSlug: "calligrapher",
+    description: "Expert forgeries of official documents.",
+    rarity: "uncommon",
+    baseDC: 15,
+    baseGpValue: 100,
+    craftingDays: 3,
+    materials: [{ materialSlug: "reeds", quantity: 3 }, { materialSlug: "pigments", quantity: 4 }, { materialSlug: "dyes", quantity: 2 }],
+    outputItem: { name: "Forged Documents", type: "gear", description: "DC 20 Investigation to detect as fake" }
+  },
+
+  // ===== CARTOGRAPHER RECIPES =====
+  {
+    slug: "local-map",
+    name: "Local Area Map",
+    professionSlug: "cartographer",
+    description: "A detailed map of the local area.",
+    rarity: "common",
+    baseDC: 10,
+    baseGpValue: 15,
+    craftingDays: 1,
+    materials: [{ materialSlug: "reeds", quantity: 2 }, { materialSlug: "dyes", quantity: 2 }],
+    outputItem: { name: "Local Map", type: "gear", description: "Advantage on Survival checks in mapped area" }
+  },
+  {
+    slug: "treasure-map",
+    name: "Treasure Map",
+    professionSlug: "cartographer",
+    description: "A map leading to hidden treasure.",
+    rarity: "uncommon",
+    baseDC: 14,
+    baseGpValue: 100,
+    craftingDays: 3,
+    materials: [{ materialSlug: "reeds", quantity: 3 }, { materialSlug: "dyes", quantity: 4 }, { materialSlug: "pigments", quantity: 2 }],
+    outputItem: { name: "Treasure Map", type: "gear", description: "Leads to a random treasure location" }
+  },
+  {
+    slug: "map-of-revealing",
+    name: "Map of Revealing",
+    professionSlug: "cartographer",
+    description: "A magical map that shows hidden paths.",
+    rarity: "rare",
+    baseDC: 17,
+    baseGpValue: 350,
+    craftingDays: 6,
+    materials: [{ materialSlug: "reeds", quantity: 5 }, { materialSlug: "moonpetal", quantity: 2 }, { materialSlug: "sparkdust", quantity: 1 }],
+    outputItem: { name: "Map of Revealing", type: "gear", description: "Reveals secret doors within 30ft when held" },
+    source: "vendor",
+    vendorPrice: 250
+  },
+
+  // ===== PAINTER RECIPES =====
+  {
+    slug: "portrait",
+    name: "Portrait Painting",
+    professionSlug: "painter",
+    description: "A detailed portrait of a person.",
+    rarity: "common",
+    baseDC: 11,
+    baseGpValue: 25,
+    craftingDays: 2,
+    materials: [{ materialSlug: "pigments", quantity: 3 }, { materialSlug: "dyes", quantity: 2 }],
+    outputItem: { name: "Portrait", type: "trinket", description: "A lifelike portrait painting" }
+  },
+  {
+    slug: "camouflage-paint",
+    name: "Camouflage Paint Kit",
+    professionSlug: "painter",
+    description: "Face paint for concealment.",
+    rarity: "uncommon",
+    baseDC: 13,
+    baseGpValue: 50,
+    craftingDays: 2,
+    materials: [{ materialSlug: "pigments", quantity: 4 }, { materialSlug: "dye-plants", quantity: 2 }],
+    outputItem: { name: "Camouflage Paint", type: "consumable", description: "+2 to Stealth in natural environments, 10 uses" }
+  },
+  {
+    slug: "painting-of-shadows",
+    name: "Painting of Shadows",
+    professionSlug: "painter",
+    description: "A magical painting that creates darkness.",
+    rarity: "rare",
+    baseDC: 17,
+    baseGpValue: 300,
+    craftingDays: 6,
+    materials: [{ materialSlug: "dye-plants", quantity: 4 }, { materialSlug: "moonpetal", quantity: 2 }, { materialSlug: "sparkdust", quantity: 1 }],
+    outputItem: { name: "Painting of Shadows", type: "gear", description: "Can cast Darkness 1/day when unveiled" },
+    source: "vendor",
+    vendorPrice: 200
+  },
+
+  // ===== MASON RECIPES =====
+  {
+    slug: "stone-block",
+    name: "Carved Stone Block",
+    professionSlug: "mason",
+    description: "A precisely cut building stone.",
+    rarity: "common",
+    baseDC: 10,
+    baseGpValue: 10,
+    craftingDays: 1,
+    materials: [{ materialSlug: "stone", quantity: 3 }],
+    outputItem: { name: "Stone Block", type: "gear", description: "2x1x1 foot building block" }
+  },
+  {
+    slug: "stone-statue",
+    name: "Stone Statue",
+    professionSlug: "mason",
+    description: "A decorative stone sculpture.",
+    rarity: "uncommon",
+    baseDC: 14,
+    baseGpValue: 80,
+    craftingDays: 4,
+    materials: [{ materialSlug: "stone", quantity: 8 }, { materialSlug: "lava-rocks", quantity: 2 }],
+    outputItem: { name: "Stone Statue", type: "trinket", description: "A beautiful carved statue" }
+  },
+  {
+    slug: "stone-golem-core",
+    name: "Golem Core Fragment",
+    professionSlug: "mason",
+    description: "A magical stone that could animate a golem.",
+    rarity: "epic",
+    baseDC: 22,
+    baseGpValue: 2500,
+    craftingDays: 14,
+    materials: [{ materialSlug: "stone", quantity: 20 }, { materialSlug: "lava-rocks", quantity: 8 }, { materialSlug: "prismatic-shards", quantity: 3 }],
+    outputItem: { name: "Golem Core Fragment", type: "gear", description: "A component for creating stone golems" },
+    source: "vendor",
+    vendorPrice: 1000
+  },
+
+  // ===== LEGENDARY RECIPES =====
+  {
+    slug: "vorpal-blade",
+    name: "Vorpal Blade",
+    professionSlug: "smith",
+    description: "A legendary weapon that can sever heads with a single stroke.",
+    rarity: "legendary",
+    baseDC: 25,
+    baseGpValue: 8000,
+    craftingDays: 21,
+    materials: [{ materialSlug: "dragonfire-ore", quantity: 5 }, { materialSlug: "prismatic-shards", quantity: 4 }, { materialSlug: "metal-ore", quantity: 15 }],
+    outputItem: { name: "Vorpal Blade", type: "weapon", description: "+3 longsword, on a roll of 20 decapitates if target has a head", properties: { damage: "1d8", damageType: "slashing", attackBonus: 3, damageBonus: 3 } },
+    source: "vendor",
+    vendorPrice: 5000
+  },
+  {
+    slug: "elixir-of-immortality",
+    name: "Elixir of Immortality",
+    professionSlug: "alchemist",
+    description: "A legendary potion that grants eternal youth.",
+    rarity: "legendary",
+    baseDC: 25,
+    baseGpValue: 10000,
+    craftingDays: 21,
+    materials: [{ materialSlug: "glow-berries", quantity: 8 }, { materialSlug: "moonpetal", quantity: 8 }, { materialSlug: "sparkdust", quantity: 8 }],
+    outputItem: { name: "Elixir of Immortality", type: "potion", description: "Stops aging for 100 years, grants immunity to disease and poison for 1 year" },
+    source: "vendor",
+    vendorPrice: 8000
+  },
+  {
+    slug: "cloak-of-invisibility",
+    name: "Cloak of Invisibility",
+    professionSlug: "weaver",
+    description: "A legendary cloak that renders the wearer completely invisible.",
+    rarity: "legendary",
+    baseDC: 24,
+    baseGpValue: 6000,
+    craftingDays: 18,
+    materials: [{ materialSlug: "enchanted-vines", quantity: 8 }, { materialSlug: "sparkdust", quantity: 8 }, { materialSlug: "spider-silk", quantity: 10 }],
+    outputItem: { name: "Cloak of Invisibility", type: "cloak", description: "Invisibility at will, can't be detected by Truesight" },
+    source: "vendor",
+    vendorPrice: 4000
   },
 ];
 
