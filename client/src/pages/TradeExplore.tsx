@@ -36,6 +36,7 @@ import { BUNNY_BERRY_REGIONS } from "@shared/tradeZones";
 import { getMaterialsForRegion, type CraftingMaterialData } from "@shared/craftingMaterials";
 import { BIOME_TILE_SETS, getTileForHex, OBSTACLE_TILES, CAMP_TILE, shouldBeObstacle } from "@/lib/biomeTiles";
 import { getMaterialImage } from "@/lib/materialImages";
+import { getMonsterImage } from "@/lib/monsterImages";
 
 const EXPLORE_GRID_SIZE = 30;
 const BASE_HEX_SIZE = 40;
@@ -2046,26 +2047,38 @@ export default function TradeExplore() {
           {combatEncounter && (
             <div className="space-y-4">
               <div className="bg-red-900/30 rounded-lg p-4 border border-red-500/40">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <Skull className="w-10 h-10 text-red-400" />
-                    <div>
-                      <p className="text-red-100 font-medium text-lg">{combatEncounter.monsterName}</p>
-                      <p className="text-red-200/70 text-sm">CR {combatEncounter.cr} | AC {combatEncounter.estimatedAC}</p>
+                <div className="flex items-center gap-4">
+                  {getMonsterImage(combatEncounter.monsterName) ? (
+                    <img 
+                      src={getMonsterImage(combatEncounter.monsterName)} 
+                      alt={combatEncounter.monsterName}
+                      className="w-20 h-20 object-cover rounded-lg border-2 border-red-500/50 bg-stone-900/50"
+                    />
+                  ) : (
+                    <div className="w-20 h-20 flex items-center justify-center bg-stone-900/50 rounded-lg border-2 border-red-500/50">
+                      <Skull className="w-10 h-10 text-red-400" />
                     </div>
-                  </div>
-                  <div className="text-right">
-                    <div className="flex items-center gap-1">
-                      <Heart className="w-4 h-4 text-red-400" />
-                      <span className={`font-bold ${combatMonsterHP <= 0 ? 'text-gray-500' : 'text-red-100'}`}>
-                        {combatMonsterHP}/{combatEncounter.estimatedHP}
-                      </span>
-                    </div>
-                    <div className="w-20 h-2 bg-stone-700 rounded-full overflow-hidden mt-1">
-                      <div 
-                        className="h-full bg-red-500 transition-all duration-300"
-                        style={{ width: `${Math.max(0, (combatMonsterHP / combatEncounter.estimatedHP) * 100)}%` }}
-                      />
+                  )}
+                  <div className="flex-1">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <p className="text-red-100 font-medium text-lg">{combatEncounter.monsterName}</p>
+                        <p className="text-red-200/70 text-sm">CR {combatEncounter.cr} | AC {combatEncounter.estimatedAC}</p>
+                      </div>
+                      <div className="text-right">
+                        <div className="flex items-center gap-1">
+                          <Heart className="w-4 h-4 text-red-400" />
+                          <span className={`font-bold ${combatMonsterHP <= 0 ? 'text-gray-500' : 'text-red-100'}`}>
+                            {combatMonsterHP}/{combatEncounter.estimatedHP}
+                          </span>
+                        </div>
+                        <div className="w-20 h-2 bg-stone-700 rounded-full overflow-hidden mt-1">
+                          <div 
+                            className="h-full bg-red-500 transition-all duration-300"
+                            style={{ width: `${Math.max(0, (combatMonsterHP / combatEncounter.estimatedHP) * 100)}%` }}
+                          />
+                        </div>
+                      </div>
                     </div>
                   </div>
                 </div>
