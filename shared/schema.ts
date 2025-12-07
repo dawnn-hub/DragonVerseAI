@@ -936,6 +936,26 @@ export const insertQuestInstanceSchema = createInsertSchema(questInstances).omit
 export type InsertQuestInstance = z.infer<typeof insertQuestInstanceSchema>;
 export type QuestInstance = typeof questInstances.$inferSelect;
 
+// Quest Board - Hourly quest offers for characters (resets with biome/vendor)
+export const questBoard = pgTable("quest_board", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  characterId: varchar("character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  hourEpoch: integer("hour_epoch").notNull(), // Unix timestamp / 3600 to track which hour
+  offeredQuests: jsonb("offered_quests").notNull().default([]), // Array of quest slugs available this hour
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("idx_quest_board_character").on(table.characterId),
+  index("idx_quest_board_epoch").on(table.hourEpoch),
+]);
+
+export const insertQuestBoardSchema = createInsertSchema(questBoard).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertQuestBoard = z.infer<typeof insertQuestBoardSchema>;
+export type QuestBoard = typeof questBoard.$inferSelect;
+
 // Gather Attempts - Log of material gathering attempts
 export const gatherAttempts = pgTable("gather_attempts", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
