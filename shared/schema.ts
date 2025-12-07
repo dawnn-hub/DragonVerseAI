@@ -700,10 +700,11 @@ export type InsertCharacterProfessionProgress = z.infer<typeof insertCharacterPr
 export type CharacterProfessionProgress = typeof characterProfessionProgress.$inferSelect;
 
 // Character Material Inventory - Crafting materials storage (separate from main inventory)
+// NOTE: material_id stores the material slug from shared/craftingMaterials.ts, NOT a foreign key
 export const characterMaterialInventory = pgTable("character_material_inventory", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   characterId: varchar("character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
-  materialId: varchar("material_id").notNull().references(() => craftingMaterials.id, { onDelete: "cascade" }),
+  materialId: varchar("material_id").notNull(), // Material slug from CRAFTING_MATERIALS constant
   quantity: integer("quantity").notNull().default(0),
   lastGatheredAt: timestamp("last_gathered_at"),
 }, (table) => [
