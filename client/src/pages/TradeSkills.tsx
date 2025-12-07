@@ -487,7 +487,7 @@ export default function TradeSkills() {
   const [professionActions, setProfessionActions] = useState<ProfessionAction[]>([]);
   const [selectedBuyItem, setSelectedBuyItem] = useState<{ index: number; item: any; haggled?: boolean; hagglePrice?: number } | null>(null);
   const [selectedSellItem, setSelectedSellItem] = useState<{ index: number; item: any; type: 'inventory' | 'material'; haggled?: boolean; hagglePrice?: number } | null>(null);
-  const [lastTransactionResult, setLastTransactionResult] = useState<{ success: boolean; message: string; goldChange?: number; rollDetails?: string } | null>(null);
+  const [lastTransactionResult, setLastTransactionResult] = useState<{ success: boolean; message: string; goldChange?: number; rollDetails?: string; grinkQuote?: string; haggleSuccess?: boolean } | null>(null);
   const [currentESTTime, setCurrentESTTime] = useState<Date>(new Date());
 
   useEffect(() => {
@@ -701,10 +701,15 @@ export default function TradeSkills() {
       setSelectedBuyItem(null);
       const itemName = data.itemName || 'Item';
       const price = data.finalPrice || data.price || 0;
-      setLastTransactionResult({
-        success: true,
-        message: `Purchased ${itemName} for ${price} gp`,
-        goldChange: -price
+      setLastTransactionResult((prev) => {
+        if (prev?.rollDetails) {
+          return prev;
+        }
+        return {
+          success: true,
+          message: `Purchased ${itemName} for ${price} gp`,
+          goldChange: -price
+        };
       });
       toast({
         title: "Purchase Complete!",
@@ -741,10 +746,15 @@ export default function TradeSkills() {
       setSelectedSellItem(null);
       const materialName = data.material?.name || data.materialName || 'Material';
       const goldReceived = data.finalPrice || data.goldReceived || 0;
-      setLastTransactionResult({
-        success: true,
-        message: `Sold ${materialName} for ${goldReceived} gp`,
-        goldChange: goldReceived
+      setLastTransactionResult((prev) => {
+        if (prev?.rollDetails) {
+          return prev;
+        }
+        return {
+          success: true,
+          message: `Sold ${materialName} for ${goldReceived} gp`,
+          goldChange: goldReceived
+        };
       });
       queryClient.invalidateQueries({ queryKey: [`/api/trade/characters/${characterId}/materials`] });
       queryClient.invalidateQueries({ queryKey: [`/api/characters/${characterId}`] });
@@ -1907,11 +1917,20 @@ export default function TradeSkills() {
                                 className="flex-1 bg-purple-600 hover:bg-purple-700"
                                 onClick={() => {
                                   const result = performHaggle(selectedBuyItem.item.basePrice, true);
+                                  const baseBuyPrice = selectedBuyItem.item.basePrice;
+                                  const grinkQuotes = result.success 
+                                    ? ["Ooh, you drive hard bargain! Grink respect!", "Fine, fine! Take at discount, but don't tell others!", "Grink's heart breaks, but deal is deal!"]
+                                    : ["Hah! Grink know value of goods!", "Nice try, but Grink not born yesterday!", "Pay full price, friend!"];
+                                  const grinkQuote = grinkQuotes[Math.floor(Math.random() * grinkQuotes.length)];
+                                  const goldSaved = baseBuyPrice - result.adjustedPrice;
+                                  
                                   setLastTransactionResult({
-                                    success: result.success,
-                                    message: result.resultMessage,
+                                    success: true,
+                                    message: `Purchased ${selectedBuyItem.item.name} for ${result.adjustedPrice} gp`,
                                     rollDetails: result.rollDetails,
-                                    goldChange: result.success ? (selectedBuyItem.item.basePrice - result.adjustedPrice) : -result.adjustedPrice
+                                    goldChange: goldSaved > 0 ? goldSaved : undefined,
+                                    grinkQuote,
+                                    haggleSuccess: result.success
                                   });
                                   toast({
                                     title: result.success ? "Haggle Success!" : "Haggle Failed!",
@@ -2052,11 +2071,20 @@ export default function TradeSkills() {
                                 className="flex-1 bg-purple-600 hover:bg-purple-700"
                                 onClick={() => {
                                   const result = performHaggle(selectedSellItem.item.sellPrice, false);
+                                  const baseSellPrice = selectedSellItem.item.sellPrice;
+                                  const grinkQuotes = result.success 
+                                    ? ["Grink respect good haggler! Take shiny coins!", "Ooh, you clever one! Fair deal!", "Grink's pockets hurt, but Grink respect skill!"]
+                                    : ["Heh-heh, Grink win this round!", "You try hard, but Grink try harder!", "Better luck next time, friend!"];
+                                  const grinkQuote = grinkQuotes[Math.floor(Math.random() * grinkQuotes.length)];
+                                  const goldDifference = result.adjustedPrice - baseSellPrice;
+                                  
                                   setLastTransactionResult({
-                                    success: result.success,
-                                    message: result.resultMessage,
+                                    success: true,
+                                    message: `Sold ${selectedSellItem.item.name} for ${result.adjustedPrice} gp`,
                                     rollDetails: result.rollDetails,
-                                    goldChange: result.adjustedPrice
+                                    goldChange: result.adjustedPrice,
+                                    grinkQuote,
+                                    haggleSuccess: result.success
                                   });
                                   toast({
                                     title: result.success ? "Haggle Success!" : "Haggle Failed!",
@@ -2172,11 +2200,26 @@ export default function TradeSkills() {
                               🎲 {lastTransactionResult.rollDetails}
                             </div>
                           )}
+                          {lastTransactionResult.haggleSuccess !== undefined && (
+                            <div className={`mt-2 p-2 rounded font-bold text-center ${
+                              lastTransactionResult.haggleSuccess 
+                                ? 'bg-purple-100 text-purple-800' 
+                                : 'bg-orange-100 text-orange-800'
+                            }`}>
+                              {lastTransactionResult.haggleSuccess ? '✨ Haggle Won!' : '💀 Haggle Lost!'}
+                            </div>
+                          )}
+                          {lastTransactionResult.grinkQuote && (
+                            <div className="mt-2 p-2 bg-amber-50 rounded border border-amber-200">
+                              <div className="text-xs text-amber-600 mb-1">Grink says:</div>
+                              <div className="text-sm italic text-amber-800">"{lastTransactionResult.grinkQuote}"</div>
+                            </div>
+                          )}
                           {lastTransactionResult.goldChange !== undefined && lastTransactionResult.goldChange !== 0 && (
                             <div className="mt-2 flex items-center gap-1 font-bold">
                               <Coins className="w-4 h-4 text-yellow-600" />
                               <span className={lastTransactionResult.goldChange > 0 ? 'text-green-700' : 'text-red-700'}>
-                                {lastTransactionResult.goldChange > 0 ? 'Saved ' : 'Lost '}{Math.abs(lastTransactionResult.goldChange)} gp
+                                {lastTransactionResult.goldChange > 0 ? '+' : ''}{lastTransactionResult.goldChange} gp
                               </span>
                             </div>
                           )}
