@@ -32,7 +32,8 @@ import {
   Eye,
   ScrollText,
   Sparkles,
-  Star
+  Star,
+  Coins
 } from "lucide-react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { BUNNY_BERRY_REGIONS } from "@shared/tradeZones";
@@ -2150,35 +2151,65 @@ export default function TradeExplore() {
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
-                  <div className="space-y-3 max-h-48 overflow-y-auto">
-                    {activeQuests.map((quest: any) => (
-                      <div key={quest.id} className="p-2 bg-purple-950/50 rounded border border-purple-600/30">
-                        <div className="text-sm font-medium text-purple-100 mb-1">{quest.title}</div>
-                        {quest.objectives?.map((obj: any, idx: number) => {
-                          const current = obj.current ?? obj.currentProgress ?? 0;
-                          const target = obj.target ?? obj.quantity ?? 1;
-                          const progress = Math.min(100, (current / target) * 100);
-                          return (
-                            <div key={idx} className="mb-1">
-                              <div className="flex items-center justify-between text-xs text-purple-200/70">
-                                <span className={obj.completed ? 'line-through text-purple-400/50' : ''}>
-                                  {obj.description || `${obj.type}: ${target}`}
-                                </span>
-                                <span className="text-purple-300 font-medium">
-                                  {current}/{target}
-                                </span>
+                  <div className="space-y-3 max-h-64 overflow-y-auto">
+                    {activeQuests.map((quest: any) => {
+                      const rarity = quest.rarity || 'common';
+                      const rarityBorderColors: Record<string, string> = {
+                        common: 'border-gray-500/50',
+                        uncommon: 'border-green-500/50',
+                        rare: 'border-blue-500/50',
+                        epic: 'border-purple-400',
+                      };
+                      const rarityBadgeColors: Record<string, string> = {
+                        common: 'bg-gray-600',
+                        uncommon: 'bg-green-600',
+                        rare: 'bg-blue-600',
+                        epic: 'bg-purple-600',
+                      };
+                      return (
+                        <div key={quest.id} className={`p-2 bg-purple-950/50 rounded border-2 ${rarityBorderColors[rarity] || rarityBorderColors.common}`}>
+                          <div className="flex items-center justify-between mb-2">
+                            <div className="text-sm font-medium text-purple-100">{quest.title}</div>
+                            <Badge className={`${rarityBadgeColors[rarity] || rarityBadgeColors.common} text-xs capitalize`}>
+                              {rarity}
+                            </Badge>
+                          </div>
+                          {quest.objectives?.map((obj: any, idx: number) => {
+                            const current = obj.current ?? obj.currentProgress ?? 0;
+                            const target = obj.target ?? obj.quantity ?? 1;
+                            const progress = Math.min(100, (current / target) * 100);
+                            return (
+                              <div key={idx} className="mb-1">
+                                <div className="flex items-center justify-between text-xs text-purple-200/70">
+                                  <span className={obj.completed ? 'line-through text-purple-400/50' : ''}>
+                                    {obj.description || `${obj.type}: ${target}`}
+                                  </span>
+                                  <span className="text-purple-300 font-medium">
+                                    {current}/{target}
+                                  </span>
+                                </div>
+                                <div className="w-full bg-purple-950 rounded-full h-1.5 mt-0.5">
+                                  <div 
+                                    className={`h-1.5 rounded-full transition-all ${obj.completed ? 'bg-green-500' : 'bg-purple-500'}`}
+                                    style={{ width: `${progress}%` }}
+                                  />
+                                </div>
                               </div>
-                              <div className="w-full bg-purple-950 rounded-full h-1.5 mt-0.5">
-                                <div 
-                                  className={`h-1.5 rounded-full transition-all ${obj.completed ? 'bg-green-500' : 'bg-purple-500'}`}
-                                  style={{ width: `${progress}%` }}
-                                />
-                              </div>
+                            );
+                          })}
+                          <div className="flex items-center gap-3 mt-2 pt-2 border-t border-purple-700/30">
+                            <div className="flex items-center gap-1 text-xs">
+                              <Coins className="w-3 h-3 text-yellow-400" />
+                              <span className="text-yellow-200 font-medium">{quest.rewardGold || 0} gp</span>
                             </div>
-                          );
-                        })}
-                      </div>
-                    ))}
+                            <div className="flex items-center gap-1 text-xs">
+                              <Star className="w-3 h-3 text-purple-300" />
+                              <span className="text-purple-200 font-medium">{quest.rewardXp || 0} XP</span>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 </CardContent>
               </Card>

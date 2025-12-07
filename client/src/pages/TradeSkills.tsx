@@ -46,6 +46,7 @@ import {
   ArrowUpDown,
   Filter,
   RefreshCw,
+  Star,
   type LucideIcon
 } from "lucide-react";
 import {
@@ -2415,38 +2416,50 @@ export default function TradeSkills() {
                       <div className="text-center py-8 text-amber-600">Loading quests...</div>
                     ) : (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      {(questBoard?.quests || []).map((quest: QuestTemplateData) => {
-                        const isActive = activeQuests?.some((q: QuestProgress) => q.templateId === quest.slug);
-                        const goldReward = quest.rewards.find((r: QuestReward) => r.type === 'gold');
-                        const questDifficulty = quest.levelMin <= 3 ? 'easy' : quest.levelMin <= 7 ? 'medium' : 'hard';
+                      {(questBoard?.quests || []).map((quest: any) => {
+                        const isActive = activeQuests?.some((q: any) => q.catalog_slug === quest.slug);
+                        const rarity = quest.rarity || 'common';
+                        const rewardGold = quest.rewardGold || quest.rewards?.find((r: QuestReward) => r.type === 'gold')?.value || 0;
+                        const rewardXp = quest.rewardXp || quest.rewards?.find((r: QuestReward) => r.type === 'professionXp')?.value || 0;
+                        const rarityColors: Record<string, { bg: string; border: string; text: string; badge: string }> = {
+                          common: { bg: 'bg-gray-50', border: 'border-gray-300', text: 'text-gray-700', badge: 'bg-gray-500' },
+                          uncommon: { bg: 'bg-green-50', border: 'border-green-300', text: 'text-green-700', badge: 'bg-green-500' },
+                          rare: { bg: 'bg-blue-50', border: 'border-blue-300', text: 'text-blue-700', badge: 'bg-blue-500' },
+                          epic: { bg: 'bg-purple-50', border: 'border-purple-300', text: 'text-purple-700', badge: 'bg-purple-500' },
+                        };
+                        const colors = rarityColors[rarity] || rarityColors.common;
                         return (
                           <Card
                             key={quest.slug}
-                            className={`${isActive ? 'bg-green-50 border-green-300' : 'bg-amber-50 border-amber-200'} border`}
+                            className={`${isActive ? 'bg-green-50 border-green-400' : colors.bg + ' ' + colors.border} border-2`}
                           >
                             <CardContent className="p-4">
                               <div className="flex items-start justify-between mb-2">
-                                <h4 className="font-display text-amber-900">{quest.title}</h4>
-                                <Badge className={
-                                  questDifficulty === 'easy' ? 'bg-green-600' :
-                                  questDifficulty === 'medium' ? 'bg-amber-600' : 'bg-red-600'
-                                }>
-                                  {questDifficulty}
+                                <h4 className="font-display text-amber-900 text-base">{quest.title}</h4>
+                                <Badge className={colors.badge + ' text-xs capitalize'}>
+                                  {rarity}
                                 </Badge>
                               </div>
                               <p className="text-sm text-amber-700 mb-3">{quest.synopsis}</p>
-                              <div className="text-xs text-amber-600 mb-2">
-                                <div>Objectives:</div>
-                                {quest.objectives.map((obj, i) => (
-                                  <div key={i} className="ml-2">
-                                    • {obj.type}: {obj.target} {obj.materialSlug || ''}
+                              <div className="text-xs text-amber-800 mb-3 bg-amber-100/50 p-2 rounded">
+                                <div className="font-semibold mb-1">Objectives:</div>
+                                {quest.objectives.map((obj: any, i: number) => (
+                                  <div key={i} className="flex items-center gap-1">
+                                    <span className="text-amber-600">•</span>
+                                    <span>{obj.description || `${obj.type}: ${obj.quantity} ${obj.target}`}</span>
                                   </div>
                                 ))}
                               </div>
                               <div className="flex items-center justify-between">
-                                <div className="flex items-center gap-1">
-                                  <Coins className="w-4 h-4 text-yellow-600" />
-                                  <span className="text-sm font-bold">{goldReward?.value || 0} gp</span>
+                                <div className="flex items-center gap-3">
+                                  <div className="flex items-center gap-1">
+                                    <Coins className="w-4 h-4 text-yellow-600" />
+                                    <span className="text-sm font-bold text-amber-900">{rewardGold} gp</span>
+                                  </div>
+                                  <div className="flex items-center gap-1">
+                                    <Star className="w-4 h-4 text-purple-500" />
+                                    <span className="text-sm font-bold text-purple-700">{rewardXp} XP</span>
+                                  </div>
                                 </div>
                                 {!isActive && (
                                   <Button
@@ -2485,32 +2498,61 @@ export default function TradeSkills() {
                     <ScrollArea className="h-64">
                       {activeQuests && activeQuests.length > 0 ? (
                         <div className="space-y-3">
-                          {activeQuests.map((quest: QuestProgress) => {
-                            const template = QUEST_TEMPLATES.find(t => t.slug === quest.templateId);
+                          {activeQuests.map((quest: any) => {
+                            const rarity = quest.rarity || 'common';
+                            const rarityColors: Record<string, string> = {
+                              common: 'border-gray-300',
+                              uncommon: 'border-green-400',
+                              rare: 'border-blue-400',
+                              epic: 'border-purple-400',
+                            };
                             return (
                               <div
                                 key={quest.id}
-                                className="p-3 bg-amber-50 rounded-lg border border-amber-200"
+                                className={`p-3 bg-amber-50 rounded-lg border-2 ${rarityColors[rarity] || rarityColors.common}`}
                               >
-                                <div className="font-bold text-amber-900 mb-2">
-                                  {template?.title}
-                                </div>
-                                {quest.objectives.map((obj, i) => (
-                                  <div key={i} className="mb-1">
-                                    <div className="flex items-center justify-between text-sm">
-                                      <span className={obj.completed ? 'line-through text-amber-500' : 'text-amber-700'}>
-                                        {obj.type}
-                                      </span>
-                                      <span className="text-amber-600">
-                                        {obj.current}/{obj.target}
-                                      </span>
-                                    </div>
-                                    <Progress
-                                      value={(obj.current / obj.target) * 100}
-                                      className="h-1"
-                                    />
+                                <div className="flex items-center justify-between mb-2">
+                                  <div className="font-bold text-amber-900">
+                                    {quest.title}
                                   </div>
-                                ))}
+                                  <Badge className={`text-xs capitalize ${
+                                    rarity === 'epic' ? 'bg-purple-500' :
+                                    rarity === 'rare' ? 'bg-blue-500' :
+                                    rarity === 'uncommon' ? 'bg-green-500' : 'bg-gray-500'
+                                  }`}>
+                                    {rarity}
+                                  </Badge>
+                                </div>
+                                {quest.objectives?.map((obj: any, i: number) => {
+                                  const current = obj.current ?? obj.currentProgress ?? 0;
+                                  const target = obj.target ?? obj.quantity ?? 1;
+                                  return (
+                                    <div key={i} className="mb-1">
+                                      <div className="flex items-center justify-between text-sm">
+                                        <span className={obj.completed ? 'line-through text-amber-500' : 'text-amber-700'}>
+                                          {obj.description || `${obj.type}: ${target}`}
+                                        </span>
+                                        <span className="text-amber-600 font-medium">
+                                          {current}/{target}
+                                        </span>
+                                      </div>
+                                      <Progress
+                                        value={Math.min(100, (current / target) * 100)}
+                                        className="h-1"
+                                      />
+                                    </div>
+                                  );
+                                })}
+                                <div className="flex items-center gap-3 mt-2 pt-2 border-t border-amber-200">
+                                  <div className="flex items-center gap-1 text-xs">
+                                    <Coins className="w-3 h-3 text-yellow-600" />
+                                    <span className="font-medium text-amber-800">{quest.rewardGold || 0} gp</span>
+                                  </div>
+                                  <div className="flex items-center gap-1 text-xs">
+                                    <Star className="w-3 h-3 text-purple-500" />
+                                    <span className="font-medium text-purple-700">{quest.rewardXp || 0} XP</span>
+                                  </div>
+                                </div>
                               </div>
                             );
                           })}

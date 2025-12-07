@@ -119,7 +119,7 @@ export interface IStorage {
   
   // Quest Board
   getQuestBoard(characterId: string, hourEpoch: number): Promise<QuestBoard | undefined>;
-  createQuestBoard(characterId: string, hourEpoch: number, offeredQuests: string[]): Promise<QuestBoard>;
+  createQuestBoard(characterId: string, hourEpoch: number, offeredQuests: unknown[]): Promise<QuestBoard>;
   deleteOldQuestBoards(characterId: string, currentHourEpoch: number): Promise<void>;
 }
 
@@ -584,7 +584,7 @@ export class DatabaseStorage implements IStorage {
     return board;
   }
 
-  async createQuestBoard(characterId: string, hourEpoch: number, offeredQuests: string[]): Promise<QuestBoard> {
+  async createQuestBoard(characterId: string, hourEpoch: number, offeredQuests: unknown[]): Promise<QuestBoard> {
     const [newBoard] = await db.insert(questBoard).values({
       characterId,
       hourEpoch,

@@ -334,3 +334,181 @@ export function rollRandomQuest(level: number = 1): QuestTemplateData | undefine
 export function getQuestGiverByName(name: string) {
   return QUEST_GIVERS.find(g => g.name === name);
 }
+
+export type MaterialRarity = 'common' | 'uncommon' | 'rare' | 'epic';
+
+export const RARITY_MULTIPLIERS: Record<MaterialRarity, { gold: number; xp: number; quantity: number }> = {
+  common: { gold: 1, xp: 1, quantity: 1 },
+  uncommon: { gold: 1.5, xp: 1.5, quantity: 0.8 },
+  rare: { gold: 3, xp: 3, quantity: 0.5 },
+  epic: { gold: 5, xp: 5, quantity: 0.3 },
+};
+
+export const BASE_GATHER_REWARDS = {
+  gold: 25,
+  xp: 30,
+  quantity: 10,
+};
+
+export interface GeneratedQuestData extends QuestTemplateData {
+  rarity: MaterialRarity;
+  materialName: string;
+  rewardGold: number;
+  rewardXp: number;
+}
+
+export interface DynamicQuestPattern {
+  questType: 'gather' | 'explore' | 'hunt' | 'trade';
+  titlePattern: string;
+  synopsisPattern: string;
+  giverNames: string[];
+}
+
+export const DYNAMIC_QUEST_PATTERNS: DynamicQuestPattern[] = [
+  {
+    questType: 'gather',
+    titlePattern: 'Collect {material}',
+    synopsisPattern: 'Gather {quantity} {material} from {region}. These valuable materials are needed for crafting.',
+    giverNames: ['Camp Cook', 'Gnome Tinker', 'Halfling Farmer', 'Bunny Elder'],
+  },
+  {
+    questType: 'gather',
+    titlePattern: '{material} Hunt',
+    synopsisPattern: 'Search the {region} for {quantity} {material}. A trader requires these for an important order.',
+    giverNames: ['Grink the Haggler', 'Gnome Tinker', 'Camp Cook'],
+  },
+  {
+    questType: 'gather',
+    titlePattern: 'Rare Find: {material}',
+    synopsisPattern: 'The {region} holds precious {material}. Bring back {quantity} for a handsome reward.',
+    giverNames: ['Fey Spirit', 'Treant Guardian', 'Bunny Elder'],
+  },
+  {
+    questType: 'explore',
+    titlePattern: 'Survey {region}',
+    synopsisPattern: 'Explore and map {quantity} hexes in the {region} region.',
+    giverNames: ['Regional Scout', 'Kobold Informant'],
+  },
+  {
+    questType: 'hunt',
+    titlePattern: 'Clear the {region}',
+    synopsisPattern: 'Dangerous creatures threaten the {region}. Defeat {quantity} of them.',
+    giverNames: ['Regional Scout', 'Halfling Farmer', 'Bunny Elder'],
+  },
+];
+
+export function generateGatherQuest(
+  material: { slug: string; name: string; rarity: MaterialRarity; sourceRegions: string[] },
+  regionSlug: string,
+  regionName: string,
+  characterLevel: number
+): GeneratedQuestData {
+  const multipliers = RARITY_MULTIPLIERS[material.rarity];
+  const baseQuantity = Math.round(BASE_GATHER_REWARDS.quantity * multipliers.quantity);
+  const quantity = Math.max(3, Math.min(20, baseQuantity + Math.floor(characterLevel / 3)));
+  
+  const rewardGold = Math.round(BASE_GATHER_REWARDS.gold * multipliers.gold * (1 + characterLevel * 0.1));
+  const rewardXp = Math.round(BASE_GATHER_REWARDS.xp * multipliers.xp * (1 + characterLevel * 0.1));
+  
+  const patterns = DYNAMIC_QUEST_PATTERNS.filter(p => p.questType === 'gather');
+  const pattern = patterns[Math.floor(Math.random() * patterns.length)];
+  const giverName = pattern.giverNames[Math.floor(Math.random() * pattern.giverNames.length)];
+  
+  const title = pattern.titlePattern
+    .replace('{material}', material.name)
+    .replace('{region}', regionName);
+  
+  const synopsis = pattern.synopsisPattern
+    .replace('{material}', material.name)
+    .replace('{quantity}', quantity.toString())
+    .replace('{region}', regionName);
+  
+  const slug = `gather-${material.slug}-${Date.now()}`;
+  
+  return {
+    slug,
+    title,
+    questType: 'gather',
+    giverName,
+    synopsis,
+    regionSlug,
+    rarity: material.rarity,
+    materialName: material.name,
+    rewardGold,
+    rewardXp,
+    objectives: [{
+      type: 'gather',
+      target: material.slug,
+      materialSlug: material.slug,
+      quantity,
+      description: `Gather ${quantity} ${material.name}`,
+    }],
+    rewards: [
+      { type: 'gold', value: rewardGold, description: `${rewardGold} gold pieces` },
+      { type: 'professionXp', value: rewardXp, description: `+${rewardXp} Profession XP` },
+    ],
+    levelMin: 1,
+    levelMax: 20,
+    repeatable: true,
+    cooldownMinutes: 60,
+  };
+}
+
+export function generateExploreQuest(
+  regionSlug: string,
+  regionName: string,
+  characterLevel: number
+): GeneratedQuestData {
+  const hexCount = 3 + Math.floor(characterLevel / 2);
+  const rewardGold = 30 + characterLevel * 5;
+  const rewardXp = 25 + characterLevel * 5;
+  
+  const patterns = DYNAMIC_QUEST_PATTERNS.filter(p => p.questType === 'explore');
+  const pattern = patterns[Math.floor(Math.random() * patterns.length)];
+  const giverName = pattern.giverNames[Math.floor(Math.random() * pattern.giverNames.length)];
+  
+  const title = pattern.titlePattern.replace('{region}', regionName);
+  const synopsis = pattern.synopsisPattern
+    .replace('{quantity}', hexCount.toString())
+    .replace('{region}', regionName);
+  
+  const slug = `explore-${regionSlug}-${Date.now()}`;
+  
+  return {
+    slug,
+    title,
+    questType: 'explore',
+    giverName,
+    synopsis,
+    regionSlug,
+    rarity: 'common',
+    materialName: '',
+    rewardGold,
+    rewardXp,
+    objectives: [{
+      type: 'explore',
+      target: 'hexes',
+      quantity: hexCount,
+      description: `Explore ${hexCount} hexes in ${regionName}`,
+      regionSlug,
+    }],
+    rewards: [
+      { type: 'gold', value: rewardGold, description: `${rewardGold} gold pieces` },
+      { type: 'professionXp', value: rewardXp, description: `+${rewardXp} Profession XP` },
+    ],
+    levelMin: 1,
+    levelMax: 20,
+    repeatable: true,
+    cooldownMinutes: 60,
+  };
+}
+
+export function getRarityColor(rarity: MaterialRarity): string {
+  switch (rarity) {
+    case 'common': return '#9ca3af';
+    case 'uncommon': return '#22c55e';
+    case 'rare': return '#3b82f6';
+    case 'epic': return '#a855f7';
+    default: return '#9ca3af';
+  }
+}

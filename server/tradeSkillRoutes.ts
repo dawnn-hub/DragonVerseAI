@@ -5,7 +5,7 @@ import { BUNNY_BERRY_HILLS, BUNNY_BERRY_REGIONS, getRegionForHex, isCampHex } fr
 import { CRAFTING_PROFESSIONS, getProfessionBySlug, getRankForXp, getXpToNextRank, getAbilityModifier, generateCraftedItemName, getRecipeBySlug, checkRankUp, getRecipesForProfession, PROFESSION_RANKS } from "@shared/craftingProfessions";
 import { CRAFTING_MATERIALS, getMaterialBySlug, getMaterialsForRegion, rollRandomMaterial } from "@shared/craftingMaterials";
 import { GRINK_THE_HAGGLER, VENDOR_ITEM_POOL, generateVendorInventory, calculateHaggleResult, getRandomGrinkQuote, calculateCraftedItemSellPrice, getGrinkCraftedItemReaction, calculateCraftedItemBuyPrice } from "@shared/tradeVendors";
-import { QUEST_TEMPLATES, getQuestBySlug, getQuestsForLevel, rollRandomQuest } from "@shared/tradeQuests";
+import { QUEST_TEMPLATES, getQuestBySlug, getQuestsForLevel, rollRandomQuest, generateGatherQuest, generateExploreQuest, type GeneratedQuestData, type MaterialRarity } from "@shared/tradeQuests";
 
 const sql = neon(process.env.DATABASE_URL!);
 
@@ -1553,14 +1553,42 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
       }
       
       const activeQuests = await sql`
-        SELECT qi.*, qc.title, qc.quest_type, qc.giver_name, qc.synopsis, qc.rewards
+        SELECT qi.*, qc.title, qc.quest_type, qc.giver_name, qc.synopsis, qc.rewards, qc.region_slug, qc.slug as catalog_slug
         FROM quest_instances qi
         JOIN quest_catalog qc ON qi.catalog_id = qc.id
         WHERE qi.character_id = ${characterId} AND qi.status = 'active'
         ORDER BY qi.started_at DESC
       `;
       
-      res.json(activeQuests);
+      // Enrich with reward data from objectives
+      const enrichedQuests = activeQuests.map((quest: any) => {
+        const rewards = quest.rewards as Array<{ type: string; value: number | string }>;
+        const rewardGold = rewards?.find(r => r.type === 'gold')?.value as number || 0;
+        const rewardXp = rewards?.find(r => r.type === 'professionXp')?.value as number || 0;
+        
+        // Determine rarity from first gather objective's material
+        let rarity: MaterialRarity = 'common';
+        const objectives = quest.objectives as Array<{ type: string; materialSlug?: string }>;
+        if (objectives) {
+          const gatherObj = objectives.find(o => o.type === 'gather' && o.materialSlug);
+          if (gatherObj?.materialSlug) {
+            const material = getMaterialBySlug(gatherObj.materialSlug);
+            if (material) {
+              rarity = material.rarity as MaterialRarity;
+            }
+          }
+        }
+        
+        return {
+          ...quest,
+          rewardGold,
+          rewardXp,
+          rarity,
+          regionSlug: quest.region_slug,
+        };
+      });
+      
+      res.json(enrichedQuests);
     } catch (error) {
       console.error("Failed to get character quests:", error);
       res.status(500).json({ error: "Failed to get character quests" });
@@ -1578,15 +1606,40 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
         return res.status(403).json({ error: "Not authorized" });
       }
       
-      const questTemplate = getQuestBySlug(questSlug);
-      if (!questTemplate) {
+      // First try to get the quest from the current quest board (dynamic quests)
+      const currentHourEpoch = Math.floor(Date.now() / (1000 * 60 * 60));
+      const currentBoard = await storage.getQuestBoard(characterId, currentHourEpoch);
+      
+      let questData: GeneratedQuestData | null = null;
+      
+      if (currentBoard) {
+        const offeredQuests = currentBoard.offeredQuests as GeneratedQuestData[];
+        questData = offeredQuests.find(q => q.slug === questSlug) || null;
+      }
+      
+      // Fall back to static templates if not found in board
+      if (!questData) {
+        const staticQuest = getQuestBySlug(questSlug);
+        if (staticQuest) {
+          questData = {
+            ...staticQuest,
+            rarity: 'common' as MaterialRarity,
+            materialName: '',
+            rewardGold: staticQuest.rewards.find(r => r.type === 'gold')?.value as number || 25,
+            rewardXp: staticQuest.rewards.find(r => r.type === 'professionXp')?.value as number || 25,
+          };
+        }
+      }
+      
+      if (!questData) {
         return res.status(404).json({ error: "Quest not found" });
       }
       
-      if (character.level < questTemplate.levelMin || character.level > questTemplate.levelMax) {
+      if (character.level < questData.levelMin || character.level > questData.levelMax) {
         return res.status(400).json({ error: "Character level not in quest range" });
       }
       
+      // Check if quest already exists in catalog, or insert it
       let catalogResult = await sql`
         SELECT * FROM quest_catalog WHERE slug = ${questSlug} LIMIT 1
       `;
@@ -1596,18 +1649,18 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
           INSERT INTO quest_catalog (zone_id, slug, title, quest_type, giver_name, synopsis, region_slug, objectives, rewards, level_min, level_max, repeatable, cooldown_minutes)
           VALUES (
             'bunny-berry-hills',
-            ${questTemplate.slug},
-            ${questTemplate.title},
-            ${questTemplate.questType},
-            ${questTemplate.giverName},
-            ${questTemplate.synopsis},
-            ${questTemplate.regionSlug || null},
-            ${JSON.stringify(questTemplate.objectives)}::jsonb,
-            ${JSON.stringify(questTemplate.rewards)}::jsonb,
-            ${questTemplate.levelMin},
-            ${questTemplate.levelMax},
-            ${questTemplate.repeatable},
-            ${questTemplate.cooldownMinutes}
+            ${questData.slug},
+            ${questData.title},
+            ${questData.questType},
+            ${questData.giverName},
+            ${questData.synopsis},
+            ${questData.regionSlug || null},
+            ${JSON.stringify(questData.objectives)}::jsonb,
+            ${JSON.stringify(questData.rewards)}::jsonb,
+            ${questData.levelMin},
+            ${questData.levelMax},
+            ${questData.repeatable},
+            ${questData.cooldownMinutes}
           )
           RETURNING *
         `;
@@ -1625,8 +1678,9 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
         return res.status(400).json({ error: "Quest already active" });
       }
       
-      const objectives = questTemplate.objectives.map(obj => ({
+      const objectives = questData.objectives.map(obj => ({
         ...obj,
+        current: 0,
         currentProgress: 0,
         completed: false
       }));
@@ -1641,10 +1695,14 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
         success: true,
         quest: {
           ...newQuest[0],
-          title: questTemplate.title,
-          questType: questTemplate.questType,
-          giverName: questTemplate.giverName,
-          synopsis: questTemplate.synopsis
+          title: questData.title,
+          questType: questData.questType,
+          giverName: questData.giverName,
+          synopsis: questData.synopsis,
+          rarity: questData.rarity,
+          rewardGold: questData.rewardGold,
+          rewardXp: questData.rewardXp,
+          materialName: questData.materialName
         }
       });
     } catch (error) {
@@ -1805,37 +1863,103 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
       const existingBoard = await storage.getQuestBoard(characterId, currentHourEpoch);
       
       if (existingBoard) {
-        // Return existing board
-        const offeredQuests = existingBoard.offeredQuests as string[];
-        const quests = offeredQuests
-          .map((slug: string) => getQuestBySlug(slug))
-          .filter((q: any) => q !== undefined);
+        // Return existing board - now stores full quest data as JSON
+        const offeredQuests = existingBoard.offeredQuests as GeneratedQuestData[];
         
         return res.json({
           hourEpoch: currentHourEpoch,
-          quests,
+          quests: offeredQuests,
           resetAt
         });
       }
       
-      // Generate new quest board for this hour
-      const eligibleQuests = getQuestsForLevel(character.level);
+      // Generate new dynamic quest board for this hour using real materials
+      const generatedQuests: GeneratedQuestData[] = [];
+      const numQuests = 4 + Math.floor(Math.random() * 2); // 4-5 quests
       
-      // Shuffle and pick 3-5 quests
-      const shuffled = [...eligibleQuests].sort(() => Math.random() - 0.5);
-      const numQuests = Math.min(Math.floor(Math.random() * 3) + 3, shuffled.length); // 3-5 quests
-      const selectedQuests = shuffled.slice(0, numQuests);
-      const questSlugs = selectedQuests.map(q => q.slug);
+      // Get all regions for variety
+      const allRegions = BUNNY_BERRY_REGIONS;
+      
+      // Generate gather quests with real materials (3-4 gather quests)
+      const numGatherQuests = 3 + Math.floor(Math.random() * 2);
+      const usedMaterials = new Set<string>();
+      
+      for (let i = 0; i < numGatherQuests; i++) {
+        // Pick a random region
+        const region = allRegions[Math.floor(Math.random() * allRegions.length)];
+        const regionMaterials = getMaterialsForRegion(region.slug);
+        
+        if (regionMaterials.length === 0) continue;
+        
+        // Weighted random by rarity - prefer uncommon/rare for variety
+        const rarityWeights: Record<MaterialRarity, number> = {
+          common: 40,
+          uncommon: 35,
+          rare: 20,
+          epic: 5,
+        };
+        
+        // Filter out already used materials
+        const availableMaterials = regionMaterials.filter(m => !usedMaterials.has(m.slug));
+        if (availableMaterials.length === 0) continue;
+        
+        // Weighted selection
+        const totalWeight = availableMaterials.reduce((sum, m) => sum + rarityWeights[m.rarity as MaterialRarity], 0);
+        let roll = Math.random() * totalWeight;
+        let selectedMaterial = availableMaterials[0];
+        
+        for (const mat of availableMaterials) {
+          roll -= rarityWeights[mat.rarity as MaterialRarity];
+          if (roll <= 0) {
+            selectedMaterial = mat;
+            break;
+          }
+        }
+        
+        usedMaterials.add(selectedMaterial.slug);
+        
+        const gatherQuest = generateGatherQuest(
+          { 
+            slug: selectedMaterial.slug, 
+            name: selectedMaterial.name, 
+            rarity: selectedMaterial.rarity as MaterialRarity, 
+            sourceRegions: selectedMaterial.sourceRegions 
+          },
+          region.slug,
+          region.name,
+          character.level
+        );
+        
+        generatedQuests.push(gatherQuest);
+      }
+      
+      // Generate 1-2 explore quests
+      const numExploreQuests = 1 + Math.floor(Math.random() * 2);
+      const usedRegions = new Set<string>();
+      
+      for (let i = 0; i < numExploreQuests; i++) {
+        const availableRegions = allRegions.filter(r => !usedRegions.has(r.slug));
+        if (availableRegions.length === 0) break;
+        
+        const region = availableRegions[Math.floor(Math.random() * availableRegions.length)];
+        usedRegions.add(region.slug);
+        
+        const exploreQuest = generateExploreQuest(region.slug, region.name, character.level);
+        generatedQuests.push(exploreQuest);
+      }
+      
+      // Shuffle the quests
+      const shuffledQuests = generatedQuests.sort(() => Math.random() - 0.5);
       
       // Delete old boards for this character using storage interface
       await storage.deleteOldQuestBoards(characterId, currentHourEpoch);
       
-      // Insert new board using storage interface
-      await storage.createQuestBoard(characterId, currentHourEpoch, questSlugs);
+      // Insert new board - now stores full quest data as JSON
+      await storage.createQuestBoard(characterId, currentHourEpoch, shuffledQuests);
       
       res.json({
         hourEpoch: currentHourEpoch,
-        quests: selectedQuests,
+        quests: shuffledQuests,
         resetAt
       });
     } catch (error) {
