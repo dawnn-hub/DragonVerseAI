@@ -52,7 +52,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { BUNNY_BERRY_HILLS, BUNNY_BERRY_REGIONS, type TradeRegionData } from "@shared/tradeZones";
-import { CRAFTING_PROFESSIONS, getProfessionBySlug, getRecipesForProfession, CRAFTING_RECIPES, type CraftingProfessionData, type CraftingRecipe } from "@shared/craftingProfessions";
+import { CRAFTING_PROFESSIONS, getProfessionBySlug, getRecipesForProfession, CRAFTING_RECIPES, getRankForXp, type CraftingProfessionData, type CraftingRecipe } from "@shared/craftingProfessions";
 import { CRAFTING_MATERIALS, getMaterialsForRegion, getMaterialBySlug, type CraftingMaterialData } from "@shared/craftingMaterials";
 import grinkPortrait from "@assets/generated_images/gnarly_goblin_vendor_portrait.png";
 import bunnyHillsBackground from "@assets/generated_images/bunny_hills_with_blacksmith.png";
@@ -2136,14 +2136,36 @@ export default function TradeSkills() {
               </Card>
 
               {/* Recipe List */}
+              <ScrollArea className="h-[400px] pr-4">
               <div className="space-y-3">
-                {getRecipesForProfession(selectedProfession.slug).map((recipe) => {
-                  const canCraft = recipe.materials.every((mat) => {
-                    const inv = materialInventory?.find((i: MaterialInventory) => i.materialId === mat.materialSlug);
-                    return inv && inv.quantity >= mat.quantity;
-                  });
-                  return (
-                    <Card
+                {(() => {
+                  const progress = professionProgress?.find((p: CharacterProgress) => 
+                    p.profession_slug === selectedProfession.slug || 
+                    p.professionDetails?.slug === selectedProfession.slug ||
+                    p.professionId === selectedProfession.slug
+                  );
+                  const currentXp = progress?.current_xp || 0;
+                  const currentRank = getRankForXp(currentXp);
+                  const unlockedRarities = currentRank.recipeUnlocks;
+                  
+                  const availableRecipes = getRecipesForProfession(selectedProfession.slug)
+                    .filter(recipe => unlockedRarities.includes(recipe.rarity));
+                  
+                  if (availableRecipes.length === 0) {
+                    return (
+                      <p className="text-center text-amber-600 italic py-4">
+                        No recipes available yet. Gain more experience to unlock recipes!
+                      </p>
+                    );
+                  }
+                  
+                  return availableRecipes.map((recipe) => {
+                    const canCraft = recipe.materials.every((mat) => {
+                      const inv = materialInventory?.find((i: MaterialInventory) => i.materialId === mat.materialSlug);
+                      return inv && inv.quantity >= mat.quantity;
+                    });
+                    return (
+                      <Card
                       key={recipe.slug}
                       className={`cursor-pointer transition-all ${
                         selectedRecipe?.slug === recipe.slug ? 'ring-2 ring-amber-500' : ''
@@ -2197,14 +2219,11 @@ export default function TradeSkills() {
                         </div>
                       </CardContent>
                     </Card>
-                  );
-                })}
-                {getRecipesForProfession(selectedProfession.slug).length === 0 && (
-                  <p className="text-center text-amber-600 italic py-4">
-                    No recipes available for this profession yet.
-                  </p>
-                )}
+                    );
+                  });
+                })()}
               </div>
+              </ScrollArea>
             </div>
           )}
 

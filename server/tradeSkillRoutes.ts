@@ -2,7 +2,7 @@ import type { Express, Request, Response, NextFunction } from "express";
 import { neon } from "@neondatabase/serverless";
 import { storage } from "./storage";
 import { BUNNY_BERRY_HILLS, BUNNY_BERRY_REGIONS, getRegionForHex, isCampHex } from "@shared/tradeZones";
-import { CRAFTING_PROFESSIONS, getProfessionBySlug, getRankForXp, getAbilityModifier, generateCraftedItemName, getRecipeBySlug, checkRankUp, getRecipesForProfession, PROFESSION_RANKS } from "@shared/craftingProfessions";
+import { CRAFTING_PROFESSIONS, getProfessionBySlug, getRankForXp, getXpToNextRank, getAbilityModifier, generateCraftedItemName, getRecipeBySlug, checkRankUp, getRecipesForProfession, PROFESSION_RANKS } from "@shared/craftingProfessions";
 import { CRAFTING_MATERIALS, getMaterialBySlug, getMaterialsForRegion, rollRandomMaterial } from "@shared/craftingMaterials";
 import { GRINK_THE_HAGGLER, VENDOR_ITEM_POOL, generateVendorInventory, calculateHaggleResult, getRandomGrinkQuote, calculateCraftedItemSellPrice, getGrinkCraftedItemReaction, calculateCraftedItemBuyPrice } from "@shared/tradeVendors";
 import { QUEST_TEMPLATES, getQuestBySlug, getQuestsForLevel, rollRandomQuest } from "@shared/tradeQuests";
@@ -844,10 +844,13 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
           toolRequired: p.tool_required
         } : getProfessionBySlug(p.profession_id); // fallback to static data
         const rankData = getRankForXp(p.current_xp);
+        const xpToNextInfo = getXpToNextRank(p.current_xp);
         return {
           ...p,
           professionDetails: professionData,
-          rankDetails: rankData
+          rankDetails: rankData,
+          nextRankXp: xpToNextInfo.nextRank?.minXp || null,
+          progressToNextRank: xpToNextInfo.progress
         };
       });
       

@@ -1875,15 +1875,15 @@ export default function CharacterSheet() {
                         <div key={prof.profession_id} className="p-2 bg-teal-50 rounded-lg border border-teal-100">
                           <div className="flex items-center justify-between">
                             <span className="font-medium text-teal-900">{prof.professionDetails?.name || prof.profession_id}</span>
-                            <Badge className="bg-teal-100 text-teal-700">{prof.rankDetails?.name || 'Novice'}</Badge>
+                            <Badge className="bg-teal-100 text-teal-700">{prof.rankDetails?.label || prof.rankDetails?.name || 'Novice'}</Badge>
                           </div>
                           <div className="mt-1">
                             <div className="flex justify-between text-xs text-teal-600 mb-1">
                               <span>XP: {prof.current_xp || 0}</span>
-                              <span>Next: {prof.rankDetails?.nextRankXp || 100}</span>
+                              <span>Next Rank: {prof.nextRankXp || prof.rankDetails?.nextRankXp || 100} XP</span>
                             </div>
                             <Progress 
-                              value={((prof.current_xp || 0) / (prof.rankDetails?.nextRankXp || 100)) * 100} 
+                              value={prof.progressToNextRank || ((prof.current_xp || 0) / (prof.nextRankXp || prof.rankDetails?.nextRankXp || 100)) * 100} 
                               className="h-1 bg-teal-100" 
                             />
                           </div>
