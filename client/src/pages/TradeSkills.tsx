@@ -1536,7 +1536,7 @@ export default function TradeSkills() {
               <CardContent>
                 {materialInventory && materialInventory.length > 0 ? (
                   <div className="flex flex-wrap gap-2">
-                    {materialInventory.slice(0, 12).map((item: MaterialInventory) => {
+                    {materialInventory.map((item: MaterialInventory) => {
                       const material = getMaterialBySlug(item.materialId);
                       const materialData = (item as any).materialDetails;
                       const displayName = material?.name || materialData?.name || item.materialId;
@@ -1550,11 +1550,6 @@ export default function TradeSkills() {
                         </Badge>
                       );
                     })}
-                    {materialInventory.length > 12 && (
-                      <Badge variant="outline" className="bg-amber-100 border-amber-400 text-amber-700 py-1 px-2">
-                        +{materialInventory.length - 12} more...
-                      </Badge>
-                    )}
                   </div>
                 ) : (
                   <p className="text-sm italic text-amber-700">
