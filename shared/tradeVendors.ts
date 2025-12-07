@@ -23,6 +23,7 @@ export interface VendorItemTemplate {
   description: string;
   type: 'material' | 'potion' | 'tool' | 'recipe' | 'special' | 'weapon' | 'armor' | 'ammo';
   quantity?: number;
+  materialSlug?: string;
 }
 
 export const GRINK_THE_HAGGLER: VendorData = {
@@ -81,13 +82,19 @@ export const VENDOR_ITEM_POOL: VendorItemTemplate[] = [
   { category: "weapon", name: "Rapier", basePrice: 25, rarity: "uncommon", weight: 8, description: "1d8 piercing, finesse", type: "weapon", quantity: 1 },
   { category: "weapon", name: "Greatsword", basePrice: 50, rarity: "uncommon", weight: 5, description: "2d6 slashing, heavy, two-handed", type: "weapon", quantity: 1 },
   { category: "weapon", name: "Heavy Crossbow", basePrice: 50, rarity: "uncommon", weight: 5, description: "1d10 piercing, ammunition (100/400), heavy, loading, two-handed", type: "weapon", quantity: 1 },
-  { category: "tool", name: "Masterwork Hammer", basePrice: 100, rarity: "uncommon", weight: 8, description: "+1 to Smith checks", type: "tool" },
-  { category: "tool", name: "Fine Brushes Set", basePrice: 75, rarity: "uncommon", weight: 10, description: "+1 to Painter checks", type: "tool" },
-  { category: "tool", name: "Enhanced Mortar", basePrice: 80, rarity: "uncommon", weight: 10, description: "+1 to Alchemist checks", type: "tool" },
-  { category: "tool", name: "Precision Chisel Set", basePrice: 90, rarity: "uncommon", weight: 8, description: "+1 to Jeweler checks", type: "tool" },
-  { category: "recipe", name: "Potion Recipe Scroll", basePrice: 150, rarity: "uncommon", weight: 5, description: "Unlock a random potion recipe", type: "recipe" },
-  { category: "recipe", name: "Armor Schematic", basePrice: 200, rarity: "uncommon", weight: 5, description: "Unlock an armor crafting recipe", type: "recipe" },
-  { category: "recipe", name: "Weapon Blueprint", basePrice: 200, rarity: "uncommon", weight: 5, description: "Unlock a weapon crafting recipe", type: "recipe" },
+  { category: "material", name: "Iron Ore", basePrice: 15, rarity: "common", weight: 20, description: "Raw iron for smithing weapons and armor", type: "material", quantity: 5, materialSlug: "iron-ore" },
+  { category: "material", name: "Bunny Pelts", basePrice: 10, rarity: "common", weight: 20, description: "Soft pelts for leather goods", type: "material", quantity: 5, materialSlug: "pelts" },
+  { category: "material", name: "Common Herbs", basePrice: 5, rarity: "common", weight: 25, description: "Medicinal plants for potions and salves", type: "material", quantity: 5, materialSlug: "herbs" },
+  { category: "material", name: "Wood Logs", basePrice: 10, rarity: "common", weight: 15, description: "Quality wood for carpentry and carving", type: "material", quantity: 5, materialSlug: "logs" },
+  { category: "material", name: "Potter's Clay", basePrice: 5, rarity: "common", weight: 15, description: "Smooth clay for ceramics", type: "material", quantity: 5, materialSlug: "clay" },
+  { category: "material", name: "Wild Honey", basePrice: 25, rarity: "uncommon", weight: 12, description: "Sweet honey for brewing and cooking", type: "material", quantity: 5, materialSlug: "honey" },
+  { category: "material", name: "Rough Gems", basePrice: 50, rarity: "uncommon", weight: 10, description: "Uncut gemstones for jewelry", type: "material", quantity: 5, materialSlug: "gems" },
+  { category: "material", name: "Crystal Shards", basePrice: 40, rarity: "uncommon", weight: 10, description: "Clear crystals for lenses and glasswork", type: "material", quantity: 5, materialSlug: "crystals" },
+  { category: "material", name: "Silk Thread", basePrice: 75, rarity: "uncommon", weight: 8, description: "Fine silk from spider webs", type: "material", quantity: 5, materialSlug: "silk" },
+  { category: "material", name: "Refined Metal Ore", basePrice: 50, rarity: "uncommon", weight: 8, description: "High-quality ore with mithral traces", type: "material", quantity: 5, materialSlug: "metal-ore" },
+  { category: "material", name: "Ancient Heartwood", basePrice: 200, rarity: "rare", weight: 5, description: "Dense, magical wood from ancient trees", type: "material", quantity: 5, materialSlug: "heartwood" },
+  { category: "material", name: "Fey Berries", basePrice: 125, rarity: "rare", weight: 5, description: "Magical berries shimmering with fey energy", type: "material", quantity: 5, materialSlug: "fey-berries" },
+  { category: "material", name: "Dragonfire Ore", basePrice: 250, rarity: "rare", weight: 4, description: "Ore infused with draconic fire", type: "material", quantity: 5, materialSlug: "dragonfire-ore" },
   { category: "special", name: "Berry Compass", basePrice: 50, rarity: "common", weight: 15, description: "Reveals explored hexes on map", type: "special" },
   { category: "special", name: "Bunny Charm", basePrice: 100, rarity: "uncommon", weight: 12, description: "Advantage on bunny-related checks", type: "special" },
   { category: "special", name: "Grink's Lucky Coin", basePrice: 250, rarity: "rare", weight: 5, description: "Reroll one haggle check per day", type: "special" },
