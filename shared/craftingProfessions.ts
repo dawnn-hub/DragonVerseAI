@@ -503,7 +503,7 @@ export const CRAFTING_RECIPES: CraftingRecipe[] = [
     baseDC: 12,
     baseGpValue: 35,
     craftingDays: 2,
-    materials: [{ materialSlug: "pelts", quantity: 3 }, { materialSlug: "fiber", quantity: 1 }],
+    materials: [{ materialSlug: "pelts", quantity: 3 }, { materialSlug: "fibers", quantity: 1 }],
     outputItem: { name: "Leather Gloves", type: "gear", description: "+1 to climbing checks" }
   },
   {
@@ -539,7 +539,7 @@ export const CRAFTING_RECIPES: CraftingRecipe[] = [
     baseDC: 10,
     baseGpValue: 18,
     craftingDays: 2,
-    materials: [{ materialSlug: "pelts", quantity: 2 }, { materialSlug: "fiber", quantity: 1 }],
+    materials: [{ materialSlug: "pelts", quantity: 2 }, { materialSlug: "fibers", quantity: 1 }],
     outputItem: { name: "Messenger Satchel", type: "gear", description: "Holds documents and small items" }
   },
   {
@@ -587,7 +587,7 @@ export const CRAFTING_RECIPES: CraftingRecipe[] = [
     baseDC: 10,
     baseGpValue: 25,
     craftingDays: 2,
-    materials: [{ materialSlug: "pelts", quantity: 2 }, { materialSlug: "fiber", quantity: 3 }],
+    materials: [{ materialSlug: "pelts", quantity: 2 }, { materialSlug: "fibers", quantity: 3 }],
     outputItem: { name: "Padded Armor", type: "armor", description: "AC 11 + DEX, disadvantage on Stealth", properties: { ac: 11, stealthDisadvantage: true, armorType: "light" } }
   },
   {
@@ -599,7 +599,7 @@ export const CRAFTING_RECIPES: CraftingRecipe[] = [
     baseDC: 13,
     baseGpValue: 50,
     craftingDays: 3,
-    materials: [{ materialSlug: "pelts", quantity: 4 }, { materialSlug: "fiber", quantity: 2 }],
+    materials: [{ materialSlug: "pelts", quantity: 4 }, { materialSlug: "fibers", quantity: 2 }],
     outputItem: { name: "Hunter's Cloak", type: "gear", description: "+2 to Stealth in forest environments" },
     source: "vendor",
     vendorPrice: 75
@@ -627,7 +627,7 @@ export const CRAFTING_RECIPES: CraftingRecipe[] = [
     baseDC: 14,
     baseGpValue: 65,
     craftingDays: 3,
-    materials: [{ materialSlug: "pelts", quantity: 6 }, { materialSlug: "fiber", quantity: 2 }],
+    materials: [{ materialSlug: "pelts", quantity: 6 }, { materialSlug: "fibers", quantity: 2 }],
     outputItem: { name: "Saddlebags", type: "gear", description: "Holds 30 lbs of gear on a mount" },
     source: "vendor",
     vendorPrice: 95
@@ -715,7 +715,7 @@ export const CRAFTING_RECIPES: CraftingRecipe[] = [
     baseDC: 18,
     baseGpValue: 250,
     craftingDays: 7,
-    materials: [{ materialSlug: "pelts", quantity: 10 }, { materialSlug: "fiber", quantity: 5 }, { materialSlug: "sparkdust", quantity: 3 }],
+    materials: [{ materialSlug: "pelts", quantity: 10 }, { materialSlug: "fibers", quantity: 5 }, { materialSlug: "sparkdust", quantity: 3 }],
     outputItem: { name: "Cloak of Protection", type: "armor", description: "+1 to AC and saving throws", properties: { acBonus: 1, saveBonus: 1 } }
   },
   {
@@ -752,7 +752,7 @@ export const CRAFTING_RECIPES: CraftingRecipe[] = [
     baseDC: 11,
     baseGpValue: 25,
     craftingDays: 2,
-    materials: [{ materialSlug: "logs", quantity: 2 }, { materialSlug: "fiber", quantity: 1 }],
+    materials: [{ materialSlug: "logs", quantity: 2 }, { materialSlug: "fibers", quantity: 1 }],
     outputItem: { name: "Shortbow", type: "weapon", description: "1d6 piercing, range 80/320", properties: { damage: "1d6", damageType: "piercing" } }
   },
   {
@@ -789,7 +789,7 @@ export const CRAFTING_RECIPES: CraftingRecipe[] = [
     baseDC: 11,
     baseGpValue: 20,
     craftingDays: 2,
-    materials: [{ materialSlug: "ore", quantity: 2 }],
+    materials: [{ materialSlug: "iron-ore", quantity: 2 }],
     outputItem: { name: "Dagger", type: "weapon", description: "1d4 piercing, finesse, light", properties: { damage: "1d4", damageType: "piercing" } }
   },
   {
@@ -801,7 +801,7 @@ export const CRAFTING_RECIPES: CraftingRecipe[] = [
     baseDC: 14,
     baseGpValue: 75,
     craftingDays: 4,
-    materials: [{ materialSlug: "ore", quantity: 5 }, { materialSlug: "coal", quantity: 3 }],
+    materials: [{ materialSlug: "iron-ore", quantity: 5 }, { materialSlug: "coal", quantity: 3 }],
     outputItem: { name: "Longsword", type: "weapon", description: "1d8/1d10 slashing", properties: { damage: "1d8", damageType: "slashing" } }
   },
   {
@@ -813,7 +813,7 @@ export const CRAFTING_RECIPES: CraftingRecipe[] = [
     baseDC: 15,
     baseGpValue: 100,
     craftingDays: 5,
-    materials: [{ materialSlug: "ore", quantity: 8 }, { materialSlug: "coal", quantity: 4 }],
+    materials: [{ materialSlug: "iron-ore", quantity: 8 }, { materialSlug: "coal", quantity: 4 }],
     outputItem: { name: "Chain Shirt", type: "armor", description: "AC 13 + DEX (max 2)", properties: { ac: 13, armorType: "medium" } }
   },
   // Jeweler Recipes
@@ -876,7 +876,7 @@ export const CRAFTING_RECIPES: CraftingRecipe[] = [
     baseDC: 8,
     baseGpValue: 10,
     craftingDays: 1,
-    materials: [{ materialSlug: "fiber", quantity: 3 }],
+    materials: [{ materialSlug: "fibers", quantity: 3 }],
     outputItem: { name: "Common Clothes", type: "gear", description: "Simple but comfortable attire" }
   },
   {
@@ -888,7 +888,7 @@ export const CRAFTING_RECIPES: CraftingRecipe[] = [
     baseDC: 12,
     baseGpValue: 35,
     craftingDays: 2,
-    materials: [{ materialSlug: "fiber", quantity: 5 }, { materialSlug: "dyes", quantity: 2 }],
+    materials: [{ materialSlug: "fibers", quantity: 5 }, { materialSlug: "dyes", quantity: 2 }],
     outputItem: { name: "Traveler's Cloak", type: "cloak", description: "A warm cloak for journeys" }
   },
   // Glassblower Recipes
@@ -901,7 +901,7 @@ export const CRAFTING_RECIPES: CraftingRecipe[] = [
     baseDC: 9,
     baseGpValue: 5,
     craftingDays: 1,
-    materials: [{ materialSlug: "sand", quantity: 2 }],
+    materials: [{ materialSlug: "glass-sand", quantity: 2 }],
     outputItem: { name: "Glass Vial", type: "gear", description: "Holds one potion or liquid" }
   },
   {
@@ -913,7 +913,7 @@ export const CRAFTING_RECIPES: CraftingRecipe[] = [
     baseDC: 14,
     baseGpValue: 50,
     craftingDays: 3,
-    materials: [{ materialSlug: "sand", quantity: 3 }, { materialSlug: "crystals", quantity: 1 }],
+    materials: [{ materialSlug: "glass-sand", quantity: 3 }, { materialSlug: "crystals", quantity: 1 }],
     outputItem: { name: "Magnifying Glass", type: "gear", description: "Helps examine fine details" }
   },
   // Cobbler Recipes
@@ -976,7 +976,7 @@ export const CRAFTING_RECIPES: CraftingRecipe[] = [
     baseDC: 10,
     baseGpValue: 15,
     craftingDays: 1,
-    materials: [{ materialSlug: "ore", quantity: 2 }],
+    materials: [{ materialSlug: "iron-ore", quantity: 2 }],
     outputItem: { name: "Caltrops (bag of 20)", type: "gear", description: "Slows creatures that step on them" }
   },
   {
@@ -988,7 +988,7 @@ export const CRAFTING_RECIPES: CraftingRecipe[] = [
     baseDC: 14,
     baseGpValue: 35,
     craftingDays: 3,
-    materials: [{ materialSlug: "ore", quantity: 2 }, { materialSlug: "gems", quantity: 1 }],
+    materials: [{ materialSlug: "iron-ore", quantity: 2 }, { materialSlug: "gems", quantity: 1 }],
     outputItem: { name: "Clockwork Toy", type: "trinket", description: "A charming mechanical toy" }
   },
 ];
