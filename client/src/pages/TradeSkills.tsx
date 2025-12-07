@@ -931,10 +931,16 @@ export default function TradeSkills() {
   const checkAlreadyOwnsUniqueItem = (itemName: string): boolean => {
     if (!UNIQUE_VENDOR_ITEMS.includes(itemName)) return false;
     const inventory = (character?.inventory || []) as Array<{ name?: string }>;
+    const checkName = itemName.toLowerCase();
     return inventory.some((item) => {
       const ownedName = item.name?.toLowerCase() || '';
-      const checkName = itemName.toLowerCase();
-      return ownedName.includes(checkName) || checkName.includes(ownedName.replace("grink's ", ""));
+      if (checkName === "grink's lucky coin") {
+        return ownedName.includes("lucky coin") || ownedName.includes("grink");
+      }
+      if (checkName === "berry compass") {
+        return ownedName.includes("berry compass") || ownedName.includes("compass");
+      }
+      return ownedName === checkName;
     });
   };
 
@@ -1918,12 +1924,11 @@ export default function TradeSkills() {
                                       <Coins className="w-4 h-4 text-yellow-600" />
                                       <span className="font-bold">{item.basePrice} gp</span>
                                     </div>
-                                    {item.sold && (
-                                      <Badge variant="destructive" className="mt-2">SOLD</Badge>
-                                    )}
-                                    {alreadyOwned && !item.sold && (
+                                    {alreadyOwned ? (
                                       <Badge className="mt-2 bg-blue-500 text-white">Already Owned</Badge>
-                                    )}
+                                    ) : item.sold ? (
+                                      <Badge variant="destructive" className="mt-2">SOLD</Badge>
+                                    ) : null}
                                   </CardContent>
                                 </Card>
                               );
