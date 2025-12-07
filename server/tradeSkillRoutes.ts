@@ -1066,9 +1066,14 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
       }
       const vendor = vendorResult[0];
       
-      const basePrice = material.baseValueGp * quantity;
-      const sellMultiplier = (vendor.sell_multiplier as number) / 100;
-      const adjustedBasePrice = Math.floor(basePrice * sellMultiplier);
+      // Apply rarity multiplier to match frontend calculation
+      const rarityMultipliers: Record<string, number> = { common: 1, uncommon: 3, rare: 6, epic: 12 };
+      const rarityMultiplier = rarityMultipliers[material.rarity] || 1;
+      const basePrice = Math.max(1, Math.floor(material.baseValueGp * rarityMultiplier * 0.5)) * quantity;
+      
+      // Note: sell_multiplier can further adjust price (e.g. 80 = 80% of base)
+      const sellMultiplier = (vendor.sell_multiplier as number) || 100;
+      const adjustedBasePrice = Math.floor(basePrice * (sellMultiplier / 100));
       
       const charismaMod = Math.floor(((character.cha || 10) - 10) / 2);
       

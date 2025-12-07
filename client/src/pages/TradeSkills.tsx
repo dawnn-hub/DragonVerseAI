@@ -739,8 +739,8 @@ export default function TradeSkills() {
     onSuccess: (data) => {
       setHaggleResult(data);
       setSelectedSellItem(null);
-      const materialName = data.materialName || 'Material';
-      const goldReceived = data.goldReceived || 0;
+      const materialName = data.material?.name || data.materialName || 'Material';
+      const goldReceived = data.finalPrice || data.goldReceived || 0;
       setLastTransactionResult({
         success: true,
         message: `Sold ${materialName} for ${goldReceived} gp`,
