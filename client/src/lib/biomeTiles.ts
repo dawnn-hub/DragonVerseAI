@@ -86,19 +86,26 @@ import timberThickets11 from '@assets/generated_images/timber_thickets_ground_te
 import timberThickets12 from '@assets/generated_images/timber_thickets_ground_texture_12.png';
 import timberThickets13 from '@assets/generated_images/timber_thickets_ground_texture_13.png';
 
-import tinkerTarns1 from '@assets/generated_images/tinker_tarns_hex_tile_1.png';
-import tinkerTarns2 from '@assets/generated_images/tinker_tarns_hex_tile_2.png';
-import tinkerTarns3 from '@assets/generated_images/tinker_tarns_hex_tile_3.png';
-import tinkerTarns4 from '@assets/generated_images/tinkers_tarns_ground_texture_4.png';
-import tinkerTarns5 from '@assets/generated_images/tinkers_tarns_ground_texture_5.png';
-import tinkerTarns6 from '@assets/generated_images/tinkers_tarns_ground_texture_6.png';
-import tinkerTarns7 from '@assets/generated_images/tinkers_tarns_ground_texture_7.png';
-import tinkerTarns8 from '@assets/generated_images/tinkers_tarns_ground_texture_8.png';
-import tinkerTarns9 from '@assets/generated_images/tinkers_tarns_ground_texture_9.png';
-import tinkerTarns10 from '@assets/generated_images/tinkers_tarns_ground_texture_10.png';
-import tinkerTarns11 from '@assets/generated_images/tinkers_tarns_ground_texture_11.png';
-import tinkerTarns12 from '@assets/generated_images/tinkers_tarns_ground_texture_12.png';
-import tinkerTarns13 from '@assets/generated_images/tinkers_tarns_ground_texture_13.png';
+import tinkerTarns1 from '@assets/generated_images/tinkers_tarns_flooded_gears_1.png';
+import tinkerTarns2 from '@assets/generated_images/tinkers_tarns_damp_silt_floor.png';
+import tinkerTarns3 from '@assets/generated_images/tinkers_tarns_drainage_channel.png';
+import tinkerTarns4 from '@assets/generated_images/tinkers_tarns_oily_workshop.png';
+import tinkerTarns5 from '@assets/generated_images/tinkers_tarns_sandy_shoreline.png';
+import tinkerTarns6 from '@assets/generated_images/tinkers_tarns_rusted_boardwalk.png';
+import tinkerTarns7 from '@assets/generated_images/tinkers_tarns_submerged_clockwork.png';
+import tinkerTarns8 from '@assets/generated_images/tinkers_tarns_tidal_pool.png';
+import tinkerTarns9 from '@assets/generated_images/tinkers_tarns_scrapyard_floor.png';
+import tinkerTarns10 from '@assets/generated_images/tinkers_tarns_workshop_threshold.png';
+import tinkerTarns11 from '@assets/generated_images/tinkers_tarns_pipe_junction.png';
+import tinkerTarns12 from '@assets/generated_images/tinkers_tarns_gear_pit.png';
+import tinkerTarns13 from '@assets/generated_images/tinkers_tarns_mossy_ruins.png';
+import tinkerTarns14 from '@assets/generated_images/tinkers_tarns_dock_planks.png';
+import tinkerTarns15 from '@assets/generated_images/tinkers_tarns_marsh_gears.png';
+import tinkerTarns16 from '@assets/generated_images/tinkers_tarns_metal_panels.png';
+import tinkerTarns17 from '@assets/generated_images/tinkers_tarns_boiler_room.png';
+import tinkerTarns18 from '@assets/generated_images/tinkers_tarns_clear_shallows.png';
+import tinkerTarns19 from '@assets/generated_images/tinkers_tarns_control_room.png';
+import tinkerTarns20 from '@assets/generated_images/tinkers_tarns_forge_remnants.png';
 
 import weaversWeald1 from '@assets/generated_images/weavers_weald_hex_tile_1.png';
 import weaversWeald2 from '@assets/generated_images/weavers_weald_hex_tile_2.png';
@@ -185,7 +192,7 @@ export const BIOME_TILE_SETS: Record<string, BiomeTileSet> = {
     ambientColor: "#1e5522"
   },
   "tinkers-tarns": {
-    tiles: [tinkerTarns1, tinkerTarns2, tinkerTarns3, tinkerTarns4, tinkerTarns5, tinkerTarns6, tinkerTarns7, tinkerTarns8, tinkerTarns9, tinkerTarns10, tinkerTarns11, tinkerTarns12, tinkerTarns13],
+    tiles: [tinkerTarns1, tinkerTarns2, tinkerTarns3, tinkerTarns4, tinkerTarns5, tinkerTarns6, tinkerTarns7, tinkerTarns8, tinkerTarns9, tinkerTarns10, tinkerTarns11, tinkerTarns12, tinkerTarns13, tinkerTarns14, tinkerTarns15, tinkerTarns16, tinkerTarns17, tinkerTarns18, tinkerTarns19, tinkerTarns20],
     obstacles: [tinkerGears, tinkerAutomaton],
     fogColor: "#152230",
     ambientColor: "#3a5a7b"
