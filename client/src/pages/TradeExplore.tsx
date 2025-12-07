@@ -144,6 +144,17 @@ interface CombatResult {
   totalDamage?: number;
   monsterHP: number;
   monsterDefeated: boolean;
+  playerDefeated: boolean;
+  monsterAttack?: {
+    roll: number;
+    bonus: number;
+    total: number;
+    playerAC: number;
+    hit: boolean;
+    critical: boolean;
+    damage?: number;
+    message: string;
+  };
   message: string;
 }
 
@@ -863,6 +874,83 @@ export default function TradeExplore() {
     return 50 + Math.floor(crNum * 50);
   };
 
+  const getMonsterAttackBonus = (cr: string): number => {
+    const crNum = cr.includes('/') ? 
+      (cr === '1/8' ? 0.125 : cr === '1/4' ? 0.25 : cr === '1/2' ? 0.5 : 0) : 
+      parseFloat(cr) || 0;
+    
+    if (crNum <= 0.25) return 2;
+    if (crNum <= 0.5) return 3;
+    if (crNum <= 1) return 4;
+    if (crNum <= 2) return 5;
+    if (crNum <= 4) return 6;
+    if (crNum <= 8) return 7;
+    return 8 + Math.floor((crNum - 8) / 4);
+  };
+
+  const getMonsterDamage = (cr: string): { dice: string; avg: number } => {
+    const crNum = cr.includes('/') ? 
+      (cr === '1/8' ? 0.125 : cr === '1/4' ? 0.25 : cr === '1/2' ? 0.5 : 0) : 
+      parseFloat(cr) || 0;
+    
+    if (crNum <= 0.125) return { dice: '1d4', avg: 2 };
+    if (crNum <= 0.25) return { dice: '1d6', avg: 3 };
+    if (crNum <= 0.5) return { dice: '1d8', avg: 4 };
+    if (crNum <= 1) return { dice: '1d10', avg: 5 };
+    if (crNum <= 2) return { dice: '2d6', avg: 7 };
+    if (crNum <= 4) return { dice: '2d8', avg: 9 };
+    if (crNum <= 8) return { dice: '2d10', avg: 11 };
+    return { dice: '3d8', avg: 13 };
+  };
+
+  const getPlayerAC = (): number => {
+    if (!character) return 10;
+    
+    const dexMod = getAbilityMod(character.dex ?? 10);
+    
+    const equipment = character.equipment as Record<string, any> | undefined;
+    const inventory = character.inventory as Array<{ 
+      name?: string; 
+      type?: string; 
+      armorClass?: number;
+      ac?: number;
+      equipped?: boolean;
+      category?: string;
+    }> | undefined;
+    
+    let baseAC = 10 + dexMod;
+    let armorAC = 0;
+    let shieldBonus = 0;
+    
+    const armorSlot = equipment?.armor || equipment?.bodyArmor;
+    if (armorSlot) {
+      const armorName = typeof armorSlot === 'string' ? armorSlot : armorSlot?.name;
+      if (armorName && inventory) {
+        const armor = inventory.find(i => 
+          i.name?.toLowerCase() === armorName.toLowerCase() && 
+          (i.type === 'armor' || i.category === 'armor')
+        );
+        if (armor) {
+          armorAC = armor.armorClass || armor.ac || 0;
+        }
+      }
+    }
+    
+    const shieldSlot = equipment?.shield || equipment?.offHand;
+    if (shieldSlot) {
+      const shieldName = typeof shieldSlot === 'string' ? shieldSlot : shieldSlot?.name;
+      if (shieldName?.toLowerCase().includes('shield')) {
+        shieldBonus = 2;
+      }
+    }
+    
+    if (armorAC > 0) {
+      return armorAC + shieldBonus;
+    }
+    
+    return baseAC + shieldBonus;
+  };
+
   const rollDice = (diceStr: string): number => {
     if (diceStr === '1' || diceStr === '0') return parseInt(diceStr) || 1;
     
@@ -889,7 +977,7 @@ export default function TradeExplore() {
     
     let damageRoll = 0;
     let totalDamage = 0;
-    let newHP = combatMonsterHP;
+    let newMonsterHP = combatMonsterHP;
     
     if (hit) {
       damageRoll = rollDice(selectedAttack.damageDice);
@@ -897,11 +985,11 @@ export default function TradeExplore() {
         damageRoll += rollDice(selectedAttack.damageDice);
       }
       totalDamage = damageRoll + selectedAttack.damageBonus;
-      newHP = Math.max(0, combatMonsterHP - totalDamage);
-      setCombatMonsterHP(newHP);
+      newMonsterHP = Math.max(0, combatMonsterHP - totalDamage);
+      setCombatMonsterHP(newMonsterHP);
     }
     
-    const monsterDefeated = newHP <= 0;
+    const monsterDefeated = newMonsterHP <= 0;
     
     let message = '';
     if (criticalMiss) {
@@ -914,10 +1002,79 @@ export default function TradeExplore() {
       message = `Miss! Your attack doesn't connect (needed ${targetAC}).`;
     }
     
+    let monsterAttack: CombatResult['monsterAttack'] = undefined;
+    let playerDefeated = false;
+    let newPlayerHP = playerCurrentHP ?? calculateMaxHP(character);
+    
+    if (!monsterDefeated) {
+      const monsterAttackRoll = Math.floor(Math.random() * 20) + 1;
+      const monsterAttackBonus = getMonsterAttackBonus(combatEncounter.cr);
+      const monsterCritical = monsterAttackRoll === 20;
+      const monsterCritMiss = monsterAttackRoll === 1;
+      const monsterTotalAttack = monsterAttackRoll + monsterAttackBonus;
+      const playerAC = getPlayerAC();
+      const monsterHit = monsterCritical || (!monsterCritMiss && monsterTotalAttack >= playerAC);
+      
+      let monsterDamage = 0;
+      let monsterMessage = '';
+      
+      if (monsterHit) {
+        const damageInfo = getMonsterDamage(combatEncounter.cr);
+        monsterDamage = rollDice(damageInfo.dice);
+        if (monsterCritical) {
+          monsterDamage += rollDice(damageInfo.dice);
+        }
+        newPlayerHP = Math.max(0, newPlayerHP - monsterDamage);
+        setPlayerCurrentHP(newPlayerHP);
+        
+        if (monsterCritical) {
+          monsterMessage = `CRITICAL HIT! ${combatEncounter.monsterName} deals ${monsterDamage} damage!`;
+        } else {
+          monsterMessage = `${combatEncounter.monsterName} hits you for ${monsterDamage} damage!`;
+        }
+      } else if (monsterCritMiss) {
+        monsterMessage = `${combatEncounter.monsterName}'s attack goes wide!`;
+      } else {
+        monsterMessage = `${combatEncounter.monsterName} misses! (needed ${playerAC})`;
+      }
+      
+      monsterAttack = {
+        roll: monsterAttackRoll,
+        bonus: monsterAttackBonus,
+        total: monsterTotalAttack,
+        playerAC,
+        hit: monsterHit,
+        critical: monsterCritical,
+        damage: monsterHit ? monsterDamage : undefined,
+        message: monsterMessage
+      };
+      
+      playerDefeated = newPlayerHP <= 0;
+      
+      addLogEntry({
+        type: 'encounter',
+        roll: monsterAttackRoll,
+        modifier: monsterAttackBonus,
+        total: monsterTotalAttack,
+        dc: playerAC,
+        success: monsterHit,
+        message: monsterMessage
+      });
+    }
+    
     if (monsterDefeated) {
       message += ' The creature is defeated!';
       const xp = getCRXP(combatEncounter.cr);
       setCombatXPReward(xp);
+    }
+    
+    if (playerDefeated) {
+      message += ' You have been defeated!';
+      toast({
+        title: "Defeated!",
+        description: "You have fallen in combat. No XP earned.",
+        variant: "destructive"
+      });
     }
     
     setCombatResult({
@@ -931,8 +1088,10 @@ export default function TradeExplore() {
       damageRoll: hit ? damageRoll : undefined,
       damageBonus: hit ? selectedAttack.damageBonus : undefined,
       totalDamage: hit ? totalDamage : undefined,
-      monsterHP: newHP,
+      monsterHP: newMonsterHP,
       monsterDefeated,
+      playerDefeated,
+      monsterAttack,
       message
     });
     
@@ -2166,7 +2325,9 @@ export default function TradeExplore() {
               Combat Encounter!
             </DialogTitle>
             <DialogDescription className="text-amber-200/70">
-              {combatResult?.monsterDefeated 
+              {combatResult?.playerDefeated 
+                ? 'You have fallen in combat!' 
+                : combatResult?.monsterDefeated 
                 ? 'Victory! The creature has been defeated!' 
                 : 'Choose your attack and roll to hit!'}
             </DialogDescription>
@@ -2188,11 +2349,15 @@ export default function TradeExplore() {
                     </div>
                     <div className="flex-1">
                       <p className="text-blue-100 font-medium text-sm">{character?.name || 'You'}</p>
-                      <div className="flex items-center gap-1">
-                        <Heart className="w-3 h-3 text-blue-400" />
-                        <span className="text-blue-100 font-bold text-sm">
-                          {playerCurrentHP ?? calculateMaxHP(character)}/{calculateMaxHP(character)}
-                        </span>
+                      <div className="flex items-center gap-2 text-xs text-blue-200/70">
+                        <span>AC {getPlayerAC()}</span>
+                        <span>|</span>
+                        <div className="flex items-center gap-1">
+                          <Heart className="w-3 h-3 text-blue-400" />
+                          <span className="text-blue-100 font-bold">
+                            {playerCurrentHP ?? calculateMaxHP(character)}/{calculateMaxHP(character)}
+                          </span>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -2341,6 +2506,58 @@ export default function TradeExplore() {
                     {combatResult.message}
                   </p>
                   
+                  {combatResult.monsterAttack && (
+                    <div className={`mt-4 pt-4 border-t border-stone-600/50 rounded-lg p-3 ${
+                      combatResult.monsterAttack.critical ? 'bg-red-900/40 border border-red-500/50' :
+                      combatResult.monsterAttack.hit ? 'bg-orange-900/40 border border-orange-500/50' :
+                      'bg-stone-900/50 border border-stone-600/50'
+                    }`}>
+                      <p className="text-xs text-amber-200/60 mb-2 text-center">Monster's Turn</p>
+                      <div className="flex items-center justify-center gap-3 mb-2">
+                        <div className="text-center">
+                          <div className={`text-2xl font-bold ${
+                            combatResult.monsterAttack.critical ? 'text-red-400' :
+                            combatResult.monsterAttack.hit ? 'text-orange-400' :
+                            'text-stone-400'
+                          }`}>
+                            {combatResult.monsterAttack.roll}
+                          </div>
+                          <div className="text-xs text-amber-200/60">D20</div>
+                        </div>
+                        <div className="text-xl text-amber-200/50">+</div>
+                        <div className="text-center">
+                          <div className="text-lg font-bold text-amber-200">{combatResult.monsterAttack.bonus}</div>
+                          <div className="text-xs text-amber-200/60">Mod</div>
+                        </div>
+                        <div className="text-xl text-amber-200/50">=</div>
+                        <div className="text-center">
+                          <div className="text-2xl font-bold text-amber-100">{combatResult.monsterAttack.total}</div>
+                          <div className="text-xs text-amber-200/60">vs AC {combatResult.monsterAttack.playerAC}</div>
+                        </div>
+                      </div>
+                      {combatResult.monsterAttack.hit && combatResult.monsterAttack.damage && (
+                        <div className="flex items-center justify-center gap-2 mb-1">
+                          <span className="text-amber-200/70 text-sm">Damage taken:</span>
+                          <span className="text-xl font-bold text-red-400">{combatResult.monsterAttack.damage}</span>
+                        </div>
+                      )}
+                      <p className={`text-center text-sm ${
+                        combatResult.monsterAttack.critical ? 'text-red-300' :
+                        combatResult.monsterAttack.hit ? 'text-orange-300' :
+                        'text-stone-400'
+                      }`}>
+                        {combatResult.monsterAttack.message}
+                      </p>
+                    </div>
+                  )}
+
+                  {combatResult.playerDefeated && (
+                    <div className="mt-3 p-3 bg-red-900/50 rounded-lg text-center border border-red-500/50">
+                      <p className="text-red-300 font-bold text-lg">Defeated!</p>
+                      <p className="text-red-200/70 text-sm">You have fallen in combat. No XP earned.</p>
+                    </div>
+                  )}
+
                   {combatResult.monsterDefeated && combatXPReward > 0 && (
                     <div className="mt-3 p-2 bg-emerald-900/40 rounded-lg text-center">
                       <p className="text-emerald-300 font-medium">
@@ -2364,7 +2581,15 @@ export default function TradeExplore() {
           )}
           
           <DialogFooter className="gap-2">
-            {!combatResult?.monsterDefeated ? (
+            {combatResult?.playerDefeated ? (
+              <Button
+                onClick={closeCombatDialog}
+                className="bg-red-600 hover:bg-red-500"
+                data-testid="button-combat-close-defeated"
+              >
+                Accept Defeat
+              </Button>
+            ) : !combatResult?.monsterDefeated ? (
               <>
                 <Button
                   onClick={handleCombatAttack}
