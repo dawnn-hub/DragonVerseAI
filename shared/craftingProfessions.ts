@@ -25,6 +25,8 @@ export interface CraftingRecipe {
     properties?: Record<string, any>;
   };
   criticalBonus?: string;
+  source?: 'level' | 'vendor';
+  vendorPrice?: number;
 }
 
 export const CRAFTING_PROFESSIONS: CraftingProfessionData[] = [
@@ -503,6 +505,182 @@ export const CRAFTING_RECIPES: CraftingRecipe[] = [
     craftingDays: 2,
     materials: [{ materialSlug: "pelts", quantity: 3 }, { materialSlug: "fiber", quantity: 1 }],
     outputItem: { name: "Leather Gloves", type: "gear", description: "+1 to climbing checks" }
+  },
+  {
+    slug: "leather-boots",
+    name: "Leather Boots",
+    professionSlug: "leatherworker",
+    description: "Sturdy boots for long journeys.",
+    rarity: "common",
+    baseDC: 10,
+    baseGpValue: 12,
+    craftingDays: 2,
+    materials: [{ materialSlug: "pelts", quantity: 3 }],
+    outputItem: { name: "Leather Boots", type: "gear", description: "Comfortable footwear for travel" }
+  },
+  {
+    slug: "leather-cap",
+    name: "Leather Cap",
+    professionSlug: "leatherworker",
+    description: "A simple leather cap that protects from the elements.",
+    rarity: "common",
+    baseDC: 8,
+    baseGpValue: 6,
+    craftingDays: 1,
+    materials: [{ materialSlug: "pelts", quantity: 1 }],
+    outputItem: { name: "Leather Cap", type: "gear", description: "Protects from sun and rain" }
+  },
+  {
+    slug: "leather-satchel",
+    name: "Messenger Satchel",
+    professionSlug: "leatherworker",
+    description: "A stylish bag worn across the shoulder.",
+    rarity: "common",
+    baseDC: 10,
+    baseGpValue: 18,
+    craftingDays: 2,
+    materials: [{ materialSlug: "pelts", quantity: 2 }, { materialSlug: "fiber", quantity: 1 }],
+    outputItem: { name: "Messenger Satchel", type: "gear", description: "Holds documents and small items" }
+  },
+  {
+    slug: "waterskin",
+    name: "Waterskin",
+    professionSlug: "leatherworker",
+    description: "A leather container for carrying water.",
+    rarity: "common",
+    baseDC: 8,
+    baseGpValue: 5,
+    craftingDays: 1,
+    materials: [{ materialSlug: "pelts", quantity: 1 }],
+    outputItem: { name: "Waterskin", type: "gear", description: "Holds 4 pints of liquid" }
+  },
+  {
+    slug: "leather-belt",
+    name: "Leather Belt",
+    professionSlug: "leatherworker",
+    description: "A sturdy belt with metal buckle.",
+    rarity: "common",
+    baseDC: 9,
+    baseGpValue: 10,
+    craftingDays: 1,
+    materials: [{ materialSlug: "pelts", quantity: 1 }],
+    outputItem: { name: "Leather Belt", type: "gear", description: "Can hold pouches and small items" }
+  },
+  {
+    slug: "hide-armor",
+    name: "Hide Armor",
+    professionSlug: "leatherworker",
+    description: "Crude but effective armor made from thick hides.",
+    rarity: "common",
+    baseDC: 11,
+    baseGpValue: 35,
+    craftingDays: 2,
+    materials: [{ materialSlug: "pelts", quantity: 4 }],
+    outputItem: { name: "Hide Armor", type: "armor", description: "AC 12 + DEX (max 2)", properties: { ac: 12, maxDex: 2, armorType: "medium" } }
+  },
+  {
+    slug: "padded-armor",
+    name: "Padded Armor",
+    professionSlug: "leatherworker",
+    description: "Quilted layers of cloth and leather.",
+    rarity: "common",
+    baseDC: 10,
+    baseGpValue: 25,
+    craftingDays: 2,
+    materials: [{ materialSlug: "pelts", quantity: 2 }, { materialSlug: "fiber", quantity: 3 }],
+    outputItem: { name: "Padded Armor", type: "armor", description: "AC 11 + DEX, disadvantage on Stealth", properties: { ac: 11, stealthDisadvantage: true, armorType: "light" } }
+  },
+  {
+    slug: "hunters-cloak",
+    name: "Hunter's Cloak",
+    professionSlug: "leatherworker",
+    description: "A camouflage cloak for blending into the wilderness.",
+    rarity: "uncommon",
+    baseDC: 13,
+    baseGpValue: 50,
+    craftingDays: 3,
+    materials: [{ materialSlug: "pelts", quantity: 4 }, { materialSlug: "fiber", quantity: 2 }],
+    outputItem: { name: "Hunter's Cloak", type: "gear", description: "+2 to Stealth in forest environments" },
+    source: "vendor",
+    vendorPrice: 75
+  },
+  {
+    slug: "bandolier",
+    name: "Bandolier",
+    professionSlug: "leatherworker",
+    description: "A leather strap with loops for holding potions and vials.",
+    rarity: "uncommon",
+    baseDC: 12,
+    baseGpValue: 40,
+    craftingDays: 2,
+    materials: [{ materialSlug: "pelts", quantity: 3 }, { materialSlug: "bones", quantity: 1 }],
+    outputItem: { name: "Bandolier", type: "gear", description: "Holds 6 potions for quick access" },
+    source: "vendor",
+    vendorPrice: 60
+  },
+  {
+    slug: "travelers-saddlebags",
+    name: "Traveler's Saddlebags",
+    professionSlug: "leatherworker",
+    description: "Sturdy bags designed to hang from a mount's saddle.",
+    rarity: "uncommon",
+    baseDC: 14,
+    baseGpValue: 65,
+    craftingDays: 3,
+    materials: [{ materialSlug: "pelts", quantity: 6 }, { materialSlug: "fiber", quantity: 2 }],
+    outputItem: { name: "Saddlebags", type: "gear", description: "Holds 30 lbs of gear on a mount" },
+    source: "vendor",
+    vendorPrice: 95
+  },
+  {
+    slug: "leather-vambraces",
+    name: "Leather Vambraces",
+    professionSlug: "leatherworker",
+    description: "Forearm guards that protect without hindering movement.",
+    rarity: "uncommon",
+    baseDC: 13,
+    baseGpValue: 45,
+    craftingDays: 2,
+    materials: [{ materialSlug: "pelts", quantity: 4 }, { materialSlug: "bones", quantity: 2 }],
+    outputItem: { name: "Leather Vambraces", type: "armor", description: "+1 to AC against melee attacks" }
+  },
+  {
+    slug: "riding-boots",
+    name: "Riding Boots",
+    professionSlug: "leatherworker",
+    description: "Tall boots with reinforced heels for riding.",
+    rarity: "uncommon",
+    baseDC: 12,
+    baseGpValue: 40,
+    craftingDays: 2,
+    materials: [{ materialSlug: "pelts", quantity: 4 }],
+    outputItem: { name: "Riding Boots", type: "gear", description: "+2 to Animal Handling while mounted" }
+  },
+  {
+    slug: "component-pouch",
+    name: "Component Pouch",
+    professionSlug: "leatherworker",
+    description: "A waterproof pouch for spell components.",
+    rarity: "uncommon",
+    baseDC: 13,
+    baseGpValue: 55,
+    craftingDays: 2,
+    materials: [{ materialSlug: "pelts", quantity: 3 }, { materialSlug: "moonpetal", quantity: 1 }],
+    outputItem: { name: "Component Pouch", type: "gear", description: "Holds material components for spells" },
+    source: "vendor",
+    vendorPrice: 80
+  },
+  {
+    slug: "leather-weapon-sheath",
+    name: "Weapon Sheath",
+    professionSlug: "leatherworker",
+    description: "A custom-fit sheath for a sword or dagger.",
+    rarity: "common",
+    baseDC: 9,
+    baseGpValue: 8,
+    craftingDays: 1,
+    materials: [{ materialSlug: "pelts", quantity: 2 }],
+    outputItem: { name: "Weapon Sheath", type: "gear", description: "Protects blade and allows quick draw" }
   },
   {
     slug: "bracers-of-defense",
