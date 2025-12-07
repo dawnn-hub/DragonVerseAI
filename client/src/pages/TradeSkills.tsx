@@ -1572,10 +1572,10 @@ export default function TradeSkills() {
                       Material Inventory
                     </CardTitle>
                   </CardHeader>
-                  <CardContent>
-                    <ScrollArea className="h-48">
+                  <CardContent className="pr-1">
+                    <div className="h-48 overflow-y-auto pr-2">
                       {materialInventory && materialInventory.length > 0 ? (
-                        <div className="space-y-2 pr-4">
+                        <div className="space-y-2">
                           {materialInventory.map((item: MaterialInventory) => {
                             const material = getMaterialBySlug(item.materialId);
                             const materialData = (item as any).materialDetails;
@@ -1584,17 +1584,20 @@ export default function TradeSkills() {
                             return (
                               <div
                                 key={item.materialId}
-                                className="flex items-center gap-2 p-2 bg-amber-100 rounded border border-amber-300"
+                                className="grid p-2 bg-amber-100 rounded border border-amber-300"
+                                style={{ gridTemplateColumns: '1fr auto' }}
                               >
-                                <div className="flex-1 min-w-0">
+                                <div className="min-w-0 pr-2">
                                   <div className="font-semibold text-amber-900 truncate">{displayName}</div>
                                   {displayDesc && (
                                     <div className="text-xs text-amber-700 truncate">{displayDesc}</div>
                                   )}
                                 </div>
-                                <span className="bg-amber-200 border border-amber-400 text-amber-900 px-2 py-0.5 rounded text-sm font-medium whitespace-nowrap">
-                                  x{item.quantity}
-                                </span>
+                                <div className="flex items-center">
+                                  <span className="bg-amber-200 border border-amber-400 text-amber-900 px-2 py-0.5 rounded text-sm font-medium">
+                                    x{item.quantity}
+                                  </span>
+                                </div>
                               </div>
                             );
                           })}
@@ -1604,7 +1607,7 @@ export default function TradeSkills() {
                           No materials gathered yet.
                         </p>
                       )}
-                    </ScrollArea>
+                    </div>
                   </CardContent>
                 </Card>
               </div>
