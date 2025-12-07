@@ -621,6 +621,24 @@ export default function TradeSkills() {
     return `${minutesUntilNextHour - 1}:${secondsUntilNextHour.toString().padStart(2, '0')}`;
   };
 
+  const getBiomeResetTime = () => {
+    const now = Date.now();
+    const nextHour = (Math.floor(now / (1000 * 60 * 60)) + 1) * (1000 * 60 * 60);
+    const msUntilReset = nextHour - now;
+    const minutes = Math.floor(msUntilReset / 60000);
+    const seconds = Math.floor((msUntilReset % 60000) / 1000);
+    return `${minutes}:${seconds.toString().padStart(2, '0')}`;
+  };
+
+  const [biomeResetTimer, setBiomeResetTimer] = useState(getBiomeResetTime());
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setBiomeResetTimer(getBiomeResetTime());
+    }, 1000);
+    return () => clearInterval(interval);
+  }, []);
+
   useEffect(() => {
     if (selectedProfession) {
       fetch(`/api/trade/professions/${selectedProfession.slug}/actions`, { credentials: 'include' })
@@ -1438,12 +1456,18 @@ export default function TradeSkills() {
               <div className="lg:col-span-3">
                 <Card className="parchment-light border-2 border-amber-200">
                   <CardHeader>
-                    <CardTitle className="font-display text-amber-800 flex items-center gap-2">
-                      <Map className="w-5 h-5" />
-                      Choose Your Destination
+                    <CardTitle className="font-display text-amber-800 flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <Map className="w-5 h-5" />
+                        Choose Your Destination
+                      </div>
+                      <Badge className="bg-amber-100 text-amber-800 border-amber-300 font-mono text-sm">
+                        <Clock className="w-3 h-3 mr-1" />
+                        Resets in {biomeResetTimer}
+                      </Badge>
                     </CardTitle>
                     <CardDescription className="flex items-center gap-2">
-                      Select a biome to explore and gather materials.
+                      Select a biome to explore and gather materials. Biomes reset hourly with new terrain and cleared progress.
                       {hasBerryCompass && (
                         <Badge className="bg-purple-100 text-purple-700 border-purple-300">
                           <Compass className="w-3 h-3 mr-1" />

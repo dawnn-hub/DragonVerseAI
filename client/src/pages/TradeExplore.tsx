@@ -297,18 +297,13 @@ export default function TradeExplore() {
 
   useEffect(() => {
     if (hexData) {
-      let pos = { q: 0, r: 0 };
-      if (hexData.currentPosition) {
-        pos = hexData.currentPosition;
-        setPlayerPosition(pos);
-      }
+      setPlayerPosition({ q: 0, r: 0 });
       
       const revealed = new Set<string>();
       if (hexData.hexes && Array.isArray(hexData.hexes)) {
         hexData.hexes.forEach((h: any) => revealed.add(`${h.q},${h.r}`));
       }
       revealed.add('0,0');
-      revealed.add(`${pos.q},${pos.r}`);
       setRevealedHexes(revealed);
       
       if (hexData.nodes && Array.isArray(hexData.nodes)) {
@@ -345,6 +340,35 @@ export default function TradeExplore() {
     }
   }, [character, playerCurrentHP]);
 
+  const getCurrentHourEpoch = useCallback(() => {
+    return Math.floor(Date.now() / (1000 * 60 * 60));
+  }, []);
+
+  const getTimeUntilNextReset = useCallback(() => {
+    const now = Date.now();
+    const nextHour = (Math.floor(now / (1000 * 60 * 60)) + 1) * (1000 * 60 * 60);
+    return nextHour - now;
+  }, []);
+
+  const [hourEpoch, setHourEpoch] = useState(getCurrentHourEpoch());
+
+  useEffect(() => {
+    const checkForReset = () => {
+      const currentEpoch = getCurrentHourEpoch();
+      if (currentEpoch !== hourEpoch) {
+        setHourEpoch(currentEpoch);
+        setPlayerPosition({ q: 0, r: 0 });
+        setRevealedHexes(new Set(['0,0']));
+        setSearchedHexes(new Set());
+        setMaterialNodes([]);
+        setTilesLoaded(false);
+      }
+    };
+
+    const interval = setInterval(checkForReset, 1000);
+    return () => clearInterval(interval);
+  }, [hourEpoch, getCurrentHourEpoch]);
+
   useEffect(() => {
     if (!regionSlug || tilesLoaded) return;
     
@@ -377,7 +401,8 @@ export default function TradeExplore() {
     });
     
     const obstacles = new Map<string, string>();
-    const seed = regionSlug.split('').reduce((a, c) => a + c.charCodeAt(0), 0);
+    const baseSeed = regionSlug.split('').reduce((a, c) => a + c.charCodeAt(0), 0);
+    const seed = baseSeed + hourEpoch;
     for (const { q, r } of HEX_MAP_COORDS) {
       if (q === 0 && r === 0) continue;
       const result = shouldBeObstacle(q, r, seed);
@@ -386,7 +411,7 @@ export default function TradeExplore() {
       }
     }
     setObstacleHexes(obstacles);
-  }, [regionSlug, tilesLoaded]);
+  }, [regionSlug, tilesLoaded, hourEpoch]);
 
   useEffect(() => {
     if (activityLogRef.current) {
