@@ -704,6 +704,9 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
       
       // Update node state if gathered
       if (success && !nodeDestroyed) {
+        // Note: material_nodes table uses material_id column, but some code references material_slug
+        const gatheredMaterialSlug = node.material_slug || node.material_id;
+        
         const newQuantity = Math.max(0, (node.quantity_remaining || 5) - quantity);
         const newDc = currentDc + 2; // DC increases by 2 each attempt
         const newAttempts = (node.attempts || 0) + 1;
@@ -730,7 +733,7 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
         // Add materials to inventory
         const existingInventory = await sql`
           SELECT * FROM character_material_inventory 
-          WHERE character_id = ${characterId} AND material_id = ${node.material_slug}
+          WHERE character_id = ${characterId} AND material_id = ${gatheredMaterialSlug}
           LIMIT 1
         `;
         
@@ -738,13 +741,50 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
           await sql`
             UPDATE character_material_inventory 
             SET quantity = quantity + ${quantity}, last_gathered_at = NOW()
-            WHERE character_id = ${characterId} AND material_id = ${node.material_slug}
+            WHERE character_id = ${characterId} AND material_id = ${gatheredMaterialSlug}
           `;
         } else {
           await sql`
             INSERT INTO character_material_inventory (character_id, material_id, quantity, last_gathered_at)
-            VALUES (${characterId}, ${node.material_slug}, ${quantity}, NOW())
+            VALUES (${characterId}, ${gatheredMaterialSlug}, ${quantity}, NOW())
           `;
+        }
+        
+        // Update gather quest progress
+        
+        const activeGatherQuests = await sql`
+          SELECT qi.id, qi.objectives, qc.slug as catalog_slug
+          FROM quest_instances qi
+          JOIN quest_catalog qc ON qi.catalog_id = qc.id
+          WHERE qi.character_id = ${characterId}
+            AND qi.status = 'active'
+            AND qc.quest_type = 'gather'
+        `;
+        
+        for (const quest of activeGatherQuests) {
+          let objectives = quest.objectives;
+          if (typeof objectives === 'string') {
+            objectives = JSON.parse(objectives);
+          }
+          
+          let updated = false;
+          for (const obj of objectives) {
+            if (obj.type === 'gather' && obj.materialSlug === gatheredMaterialSlug && !obj.completed) {
+              obj.currentProgress = (obj.currentProgress || 0) + quantity;
+              if (obj.currentProgress >= obj.quantity) {
+                obj.completed = true;
+              }
+              updated = true;
+            }
+          }
+          
+          if (updated) {
+            await sql`
+              UPDATE quest_instances
+              SET objectives = ${JSON.stringify(objectives)}::jsonb
+              WHERE id = ${quest.id}
+            `;
+          }
         }
       } else if (!nodeDestroyed) {
         // Failed attempt still increases DC slightly
@@ -3465,6 +3505,48 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
         WHERE character_id = ${characterId} AND region_slug = ${regionSlug}
       `;
       
+      // Update explore quest progress if this was a newly explored hex
+      let questProgressUpdated = false;
+      if (!wasExplored) {
+        // Find active explore quests for this region
+        const activeExploreQuests = await sql`
+          SELECT qi.id, qi.objectives, qc.slug as catalog_slug
+          FROM quest_instances qi
+          JOIN quest_catalog qc ON qi.catalog_id = qc.id
+          WHERE qi.character_id = ${characterId}
+            AND qi.status = 'active'
+            AND qc.quest_type = 'explore'
+            AND qc.region_slug = ${regionSlug}
+        `;
+        
+        for (const quest of activeExploreQuests) {
+          let objectives = quest.objectives;
+          if (typeof objectives === 'string') {
+            objectives = JSON.parse(objectives);
+          }
+          
+          let updated = false;
+          for (const obj of objectives) {
+            if (obj.type === 'explore' && obj.regionSlug === regionSlug && !obj.completed) {
+              obj.currentProgress = (obj.currentProgress || 0) + 1;
+              if (obj.currentProgress >= obj.quantity) {
+                obj.completed = true;
+              }
+              updated = true;
+            }
+          }
+          
+          if (updated) {
+            await sql`
+              UPDATE quest_instances
+              SET objectives = ${JSON.stringify(objectives)}::jsonb
+              WHERE id = ${quest.id}
+            `;
+            questProgressUpdated = true;
+          }
+        }
+      }
+      
       // Random encounter chance (10%)
       let encounter = null;
       if (!wasExplored && Math.random() < 0.10) {
@@ -3489,7 +3571,8 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
         success: true,
         currentHex: { q: targetQ, r: targetR },
         newlyExplored: !wasExplored,
-        encounter
+        encounter,
+        questProgressUpdated
       });
     } catch (error) {
       console.error("Failed to move in exploration:", error);

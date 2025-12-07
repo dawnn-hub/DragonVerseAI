@@ -1488,6 +1488,11 @@ export default function TradeExplore() {
         }
         
         queryClient.invalidateQueries({ queryKey: [`/api/trade/characters/${characterId}/explore-hexes`] });
+        
+        // Refresh quest data if progress was updated
+        if (data.questProgressUpdated) {
+          queryClient.invalidateQueries({ queryKey: [`/api/trade/characters/${characterId}/quests`] });
+        }
       }
       setIsMoving(false);
     },
@@ -1532,6 +1537,11 @@ export default function TradeExplore() {
       }
       
       queryClient.invalidateQueries({ queryKey: [`/api/trade/characters/${characterId}/materials`] });
+      
+      // Also refresh quests in case gathering updated quest progress
+      if (data.success) {
+        queryClient.invalidateQueries({ queryKey: [`/api/trade/characters/${characterId}/quests`] });
+      }
       
       if (data.nodeDepleted || data.nodeDestroyed) {
         setTimeout(() => {
