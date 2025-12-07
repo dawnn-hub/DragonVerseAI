@@ -2,9 +2,9 @@ import berryMeadows1 from '@assets/generated_images/berry_meadows_hex_tile_1.png
 import berryMeadows2 from '@assets/generated_images/berry_meadows_hex_tile_2.png';
 import berryMeadows3 from '@assets/generated_images/berry_meadows_hex_tile_3.png';
 
-import bunnyWarrens1 from '@assets/generated_images/bunny_warrens_hex_tile_1.png';
-import bunnyWarrens2 from '@assets/generated_images/bunny_warrens_hex_tile_2.png';
-import bunnyWarrens3 from '@assets/generated_images/bunny_warrens_hex_tile_3.png';
+import bunnyWarrens1 from '@assets/generated_images/bunny_warren_hex_tile_1.png';
+import bunnyWarrens2 from '@assets/generated_images/bunny_warren_hex_tile_2.png';
+import bunnyWarrens3 from '@assets/generated_images/bunny_warren_hex_tile_3.png';
 
 import potteryPits1 from '@assets/generated_images/pottery_pits_hex_tile_1.png';
 import potteryPits2 from '@assets/generated_images/pottery_pits_hex_tile_2.png';
