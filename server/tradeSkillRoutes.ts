@@ -1035,7 +1035,7 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
 
   app.post("/api/trade/vendor/sell", authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const { characterId, materialSlug, quantity, haggleRoll } = req.body;
+      const { characterId, materialSlug, quantity, haggleRoll, overridePrice } = req.body;
       const userId = req.user?.id;
       
       const character = await storage.getCharacter(characterId);
@@ -1077,13 +1077,19 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
       
       const charismaMod = Math.floor(((character.cha || 10) - 10) / 2);
       
-      // If player didn't haggle, give them the full displayed price
-      // Only apply haggle reduction if they explicitly haggled
+      // If frontend provides an override price (from haggle calculation), use it
+      // Otherwise, use the full displayed price
       let finalPrice = adjustedBasePrice;
       let haggleSuccess = false;
       let priceAdjustment = 0;
       
-      if (haggleRoll) {
+      if (overridePrice !== undefined && typeof overridePrice === 'number') {
+        // Frontend calculated the haggle result, use that price
+        finalPrice = Math.max(1, overridePrice);
+        haggleSuccess = overridePrice > adjustedBasePrice;
+        priceAdjustment = overridePrice - adjustedBasePrice;
+      } else if (haggleRoll) {
+        // Legacy: backend calculates haggle (not used currently)
         const haggleResult = calculateHaggleResult(
           haggleRoll,
           charismaMod,

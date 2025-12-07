@@ -727,12 +727,12 @@ export default function TradeSkills() {
   });
 
   const sellMutation = useMutation({
-    mutationFn: async ({ materialSlug, quantity }: { materialSlug: string; quantity: number }) => {
+    mutationFn: async ({ materialSlug, quantity, overridePrice }: { materialSlug: string; quantity: number; overridePrice?: number }) => {
       const res = await fetch(`/api/trade/vendor/sell`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ characterId, materialSlug, quantity })
+        body: JSON.stringify({ characterId, materialSlug, quantity, overridePrice })
       });
       return res.json();
     },
@@ -2032,7 +2032,8 @@ export default function TradeSkills() {
                                   if (selectedSellItem.type === 'inventory') {
                                     sellInventoryItemMutation.mutate({ itemIndex: selectedSellItem.index });
                                   } else {
-                                    sellMutation.mutate({ materialSlug: selectedSellItem.item.materialSlug, quantity: 1 });
+                                    const priceToUse = selectedSellItem.haggled ? selectedSellItem.hagglePrice : undefined;
+                                    sellMutation.mutate({ materialSlug: selectedSellItem.item.materialSlug, quantity: 1, overridePrice: priceToUse });
                                   }
                                 }}
                                 disabled={sellMutation.isPending || sellInventoryItemMutation.isPending}
