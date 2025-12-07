@@ -2,9 +2,13 @@ import berryMeadows1 from '@assets/generated_images/berry_meadows_hex_tile_1.png
 import berryMeadows2 from '@assets/generated_images/berry_meadows_hex_tile_2.png';
 import berryMeadows3 from '@assets/generated_images/berry_meadows_hex_tile_3.png';
 
-import bunnyWarrens1 from '@assets/generated_images/bunny_warren_hex_tile_1.png';
-import bunnyWarrens2 from '@assets/generated_images/bunny_warren_hex_tile_2.png';
-import bunnyWarrens3 from '@assets/generated_images/bunny_warren_hex_tile_3.png';
+import bunnyWarrens1 from '@assets/generated_images/bunny_warren_ground_texture_1.png';
+import bunnyWarrens2 from '@assets/generated_images/bunny_warren_ground_texture_2.png';
+import bunnyWarrens3 from '@assets/generated_images/bunny_warren_ground_texture_3.png';
+import bunnyWarrens4 from '@assets/generated_images/bunny_warren_ground_texture_4.png';
+import bunnyWarrens5 from '@assets/generated_images/bunny_warren_ground_texture_5.png';
+import bunnyWarrens6 from '@assets/generated_images/bunny_warren_ground_texture_6.png';
+import bunnyWarrens7 from '@assets/generated_images/bunny_warren_ground_texture_7.png';
 
 import potteryPits1 from '@assets/generated_images/pottery_pits_hex_tile_1.png';
 import potteryPits2 from '@assets/generated_images/pottery_pits_hex_tile_2.png';
@@ -50,7 +54,7 @@ export const BIOME_TILE_SETS: Record<string, BiomeTileSet> = {
     ambientColor: "#4a7c32"
   },
   "bunny-warrens": {
-    tiles: [bunnyWarrens1, bunnyWarrens2, bunnyWarrens3],
+    tiles: [bunnyWarrens1, bunnyWarrens2, bunnyWarrens3, bunnyWarrens4, bunnyWarrens5, bunnyWarrens6, bunnyWarrens7],
     obstacles: [rockObstacle, bushObstacle],
     fogColor: "#2a211a",
     ambientColor: "#6b5344"
