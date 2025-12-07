@@ -45,6 +45,7 @@ import {
   Search,
   ArrowUpDown,
   Filter,
+  RefreshCw,
   type LucideIcon
 } from "lucide-react";
 import {
@@ -632,6 +633,17 @@ export default function TradeSkills() {
 
   const [biomeResetTimer, setBiomeResetTimer] = useState(getBiomeResetTime());
 
+  const getQuestResetTime = useCallback((resetAt?: number) => {
+    if (!resetAt) return getBiomeResetTime();
+    const msUntilReset = resetAt - Date.now();
+    if (msUntilReset <= 0) return "0:00";
+    const minutes = Math.floor(msUntilReset / 60000);
+    const seconds = Math.floor((msUntilReset % 60000) / 1000);
+    return `${minutes}:${seconds.toString().padStart(2, '0')}`;
+  }, []);
+
+  const [questResetTimer, setQuestResetTimer] = useState(getBiomeResetTime());
+
   useEffect(() => {
     const interval = setInterval(() => {
       setBiomeResetTimer(getBiomeResetTime());
@@ -725,6 +737,24 @@ export default function TradeSkills() {
     },
     enabled: !!characterId
   });
+
+  const { data: questBoard, isLoading: questBoardLoading } = useQuery({
+    queryKey: [`/api/trade/characters/${characterId}/quest-board`],
+    queryFn: async () => {
+      const res = await fetch(`/api/trade/characters/${characterId}/quest-board`, { credentials: 'include' });
+      if (!res.ok) return { quests: [], hourEpoch: 0, resetAt: 0 };
+      return res.json();
+    },
+    enabled: !!characterId
+  });
+
+  useEffect(() => {
+    if (!questBoard?.resetAt) return;
+    const interval = setInterval(() => {
+      setQuestResetTimer(getQuestResetTime(questBoard.resetAt));
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [questBoard?.resetAt, getQuestResetTime]);
 
   const { data: timeState } = useQuery({
     queryKey: [`/api/trade/characters/${characterId}/time-state`],
@@ -2353,14 +2383,23 @@ export default function TradeSkills() {
               <div className="lg:col-span-2">
                 <Card className="parchment-light border-2 border-amber-200">
                   <CardHeader>
-                    <CardTitle className="font-display text-amber-800 flex items-center gap-2">
-                      <ScrollText className="w-5 h-5" />
-                      Available Quests
+                    <CardTitle className="font-display text-amber-800 flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <ScrollText className="w-5 h-5" />
+                        Quest Board
+                      </div>
+                      <div className="flex items-center gap-2 text-sm font-normal">
+                        <RefreshCw className="w-4 h-4 text-amber-600" />
+                        <span className="text-amber-600">New quests in {questResetTimer}</span>
+                      </div>
                     </CardTitle>
                   </CardHeader>
                   <CardContent>
+                    {questBoardLoading ? (
+                      <div className="text-center py-8 text-amber-600">Loading quests...</div>
+                    ) : (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      {QUEST_TEMPLATES.slice(0, 6).map((quest) => {
+                      {(questBoard?.quests || []).map((quest: QuestTemplateData) => {
                         const isActive = activeQuests?.some((q: QuestProgress) => q.templateId === quest.slug);
                         const goldReward = quest.rewards.find((r: QuestReward) => r.type === 'gold');
                         const questDifficulty = quest.levelMin <= 3 ? 'easy' : quest.levelMin <= 7 ? 'medium' : 'hard';
@@ -2413,6 +2452,7 @@ export default function TradeSkills() {
                         );
                       })}
                     </div>
+                    )}
                   </CardContent>
                 </Card>
               </div>

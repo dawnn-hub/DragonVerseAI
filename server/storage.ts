@@ -22,6 +22,7 @@ import {
   type Spell,
   type SoloPartyMember,
   type InsertSoloPartyMember,
+  type QuestBoard,
   users,
   characters,
   gameSessions,
@@ -34,11 +35,12 @@ import {
   soloLogs,
   spells,
   spellClasses,
-  soloPartyMembers
+  soloPartyMembers,
+  questBoard
 } from "@shared/schema";
 import { neon } from "@neondatabase/serverless";
 import { drizzle } from "drizzle-orm/neon-http";
-import { eq, desc, and, gte, or } from "drizzle-orm";
+import { eq, desc, and, gte, or, ne } from "drizzle-orm";
 
 const sql = neon(process.env.DATABASE_URL!);
 const db = drizzle(sql);
@@ -114,6 +116,11 @@ export interface IStorage {
   updatePartyMember(id: string, data: Partial<InsertSoloPartyMember>): Promise<SoloPartyMember | undefined>;
   deletePartyMember(id: string): Promise<boolean>;
   countPartyMembersBySessionId(sessionId: string): Promise<number>;
+  
+  // Quest Board
+  getQuestBoard(characterId: string, hourEpoch: number): Promise<QuestBoard | undefined>;
+  createQuestBoard(characterId: string, hourEpoch: number, offeredQuests: string[]): Promise<QuestBoard>;
+  deleteOldQuestBoards(characterId: string, currentHourEpoch: number): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -565,6 +572,34 @@ export class DatabaseStorage implements IStorage {
     const members = await db.select().from(soloPartyMembers)
       .where(eq(soloPartyMembers.sessionId, sessionId));
     return members.length;
+  }
+
+  // Quest Board
+  async getQuestBoard(characterId: string, hourEpoch: number): Promise<QuestBoard | undefined> {
+    const [board] = await db.select().from(questBoard)
+      .where(and(
+        eq(questBoard.characterId, characterId),
+        eq(questBoard.hourEpoch, hourEpoch)
+      ));
+    return board;
+  }
+
+  async createQuestBoard(characterId: string, hourEpoch: number, offeredQuests: string[]): Promise<QuestBoard> {
+    const [newBoard] = await db.insert(questBoard).values({
+      characterId,
+      hourEpoch,
+      offeredQuests
+    }).returning();
+    return newBoard;
+  }
+
+  async deleteOldQuestBoards(characterId: string, currentHourEpoch: number): Promise<void> {
+    await db.delete(questBoard).where(
+      and(
+        eq(questBoard.characterId, characterId),
+        ne(questBoard.hourEpoch, currentHourEpoch)
+      )
+    );
   }
 }
 

@@ -1787,6 +1787,63 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
     }
   });
 
+  // Get hourly quest board - resets every hour like biomes and vendor
+  app.get("/api/trade/characters/:characterId/quest-board", authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { characterId } = req.params;
+      const userId = req.user?.id;
+      
+      const character = await storage.getCharacter(characterId);
+      if (!character || character.userId !== userId) {
+        return res.status(403).json({ error: "Not authorized" });
+      }
+      
+      const currentHourEpoch = Math.floor(Date.now() / (1000 * 60 * 60));
+      const resetAt = (currentHourEpoch + 1) * 1000 * 60 * 60;
+      
+      // Check if we have a quest board for this hour using storage interface
+      const existingBoard = await storage.getQuestBoard(characterId, currentHourEpoch);
+      
+      if (existingBoard) {
+        // Return existing board
+        const offeredQuests = existingBoard.offeredQuests as string[];
+        const quests = offeredQuests
+          .map((slug: string) => getQuestBySlug(slug))
+          .filter((q: any) => q !== undefined);
+        
+        return res.json({
+          hourEpoch: currentHourEpoch,
+          quests,
+          resetAt
+        });
+      }
+      
+      // Generate new quest board for this hour
+      const eligibleQuests = getQuestsForLevel(character.level);
+      
+      // Shuffle and pick 3-5 quests
+      const shuffled = [...eligibleQuests].sort(() => Math.random() - 0.5);
+      const numQuests = Math.min(Math.floor(Math.random() * 3) + 3, shuffled.length); // 3-5 quests
+      const selectedQuests = shuffled.slice(0, numQuests);
+      const questSlugs = selectedQuests.map(q => q.slug);
+      
+      // Delete old boards for this character using storage interface
+      await storage.deleteOldQuestBoards(characterId, currentHourEpoch);
+      
+      // Insert new board using storage interface
+      await storage.createQuestBoard(characterId, currentHourEpoch, questSlugs);
+      
+      res.json({
+        hourEpoch: currentHourEpoch,
+        quests: selectedQuests,
+        resetAt
+      });
+    } catch (error) {
+      console.error("Failed to get quest board:", error);
+      res.status(500).json({ error: "Failed to get quest board" });
+    }
+  });
+
   // Award profession XP separately (for when professionId wasn't provided during completion)
   app.post("/api/trade/characters/:characterId/profession-xp", authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
     try {
