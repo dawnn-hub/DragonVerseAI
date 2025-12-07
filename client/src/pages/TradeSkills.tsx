@@ -42,6 +42,9 @@ import {
   Clock,
   Zap,
   Compass,
+  Search,
+  ArrowUpDown,
+  Filter,
   type LucideIcon
 } from "lucide-react";
 import {
@@ -52,6 +55,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   Tooltip,
   TooltipContent,
@@ -575,6 +586,11 @@ export default function TradeSkills() {
   const [gameTime, setGameTime] = useState<GameTime>(() => getGameTimeFromReal());
   const [showCraftingSummary, setShowCraftingSummary] = useState(false);
   const [craftingSummaryData, setCraftingSummaryData] = useState<any>(null);
+  const [recipeSearchQuery, setRecipeSearchQuery] = useState("");
+  const [recipeSortBy, setRecipeSortBy] = useState<"name" | "rarity" | "craftingDays" | "baseGpValue">("name");
+  const [recipeSortOrder, setRecipeSortOrder] = useState<"asc" | "desc">("asc");
+  const [recipeRarityFilter, setRecipeRarityFilter] = useState<string>("all");
+  const [recipeTypeFilter, setRecipeTypeFilter] = useState<string>("all");
 
   useEffect(() => {
     const updateTime = () => {
@@ -2468,6 +2484,89 @@ export default function TradeSkills() {
                 </CardContent>
               </Card>
 
+              {/* Recipe Search, Sort, and Filter Controls */}
+              <Card className="bg-amber-50/50 border-amber-200 mb-4">
+                <CardContent className="p-3 space-y-3">
+                  {/* Search Bar */}
+                  <div className="relative">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-amber-500" />
+                    <Input
+                      placeholder="Search recipes..."
+                      value={recipeSearchQuery}
+                      onChange={(e) => setRecipeSearchQuery(e.target.value)}
+                      className="pl-9 bg-white border-amber-200 focus:border-amber-400"
+                      data-testid="recipe-search-input"
+                    />
+                  </div>
+                  
+                  {/* Sort and Filter Row */}
+                  <div className="flex flex-wrap gap-2">
+                    {/* Sort By */}
+                    <div className="flex items-center gap-1">
+                      <ArrowUpDown className="w-4 h-4 text-amber-600" />
+                      <Select value={recipeSortBy} onValueChange={(v) => setRecipeSortBy(v as typeof recipeSortBy)}>
+                        <SelectTrigger className="w-[120px] h-8 bg-white border-amber-200 text-xs" data-testid="recipe-sort-select">
+                          <SelectValue placeholder="Sort by" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="name">Name</SelectItem>
+                          <SelectItem value="rarity">Rarity</SelectItem>
+                          <SelectItem value="craftingDays">Craft Time</SelectItem>
+                          <SelectItem value="baseGpValue">Value</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-8 px-2"
+                        onClick={() => setRecipeSortOrder(recipeSortOrder === "asc" ? "desc" : "asc")}
+                        data-testid="recipe-sort-order-toggle"
+                      >
+                        {recipeSortOrder === "asc" ? "↑" : "↓"}
+                      </Button>
+                    </div>
+                    
+                    {/* Rarity Filter */}
+                    <div className="flex items-center gap-1">
+                      <Filter className="w-4 h-4 text-amber-600" />
+                      <Select value={recipeRarityFilter} onValueChange={setRecipeRarityFilter}>
+                        <SelectTrigger className="w-[110px] h-8 bg-white border-amber-200 text-xs" data-testid="recipe-rarity-filter">
+                          <SelectValue placeholder="Rarity" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="all">All Rarities</SelectItem>
+                          <SelectItem value="common">Common</SelectItem>
+                          <SelectItem value="uncommon">Uncommon</SelectItem>
+                          <SelectItem value="rare">Rare</SelectItem>
+                          <SelectItem value="epic">Epic</SelectItem>
+                          <SelectItem value="legendary">Legendary</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    
+                    {/* Item Type Filter */}
+                    <Select value={recipeTypeFilter} onValueChange={setRecipeTypeFilter}>
+                      <SelectTrigger className="w-[120px] h-8 bg-white border-amber-200 text-xs" data-testid="recipe-type-filter">
+                        <SelectValue placeholder="Type" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">All Types</SelectItem>
+                        <SelectItem value="weapon">Weapons</SelectItem>
+                        <SelectItem value="armor">Armor</SelectItem>
+                        <SelectItem value="potion">Potions</SelectItem>
+                        <SelectItem value="consumable">Consumables</SelectItem>
+                        <SelectItem value="gear">Gear</SelectItem>
+                        <SelectItem value="crafting tool">Crafting Tools</SelectItem>
+                        <SelectItem value="crafting material">Crafting Materials</SelectItem>
+                        <SelectItem value="focus">Focus</SelectItem>
+                        <SelectItem value="jewelry">Jewelry</SelectItem>
+                        <SelectItem value="trinket">Trinkets</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </CardContent>
+              </Card>
+
               {/* Recipe List */}
               <TooltipProvider delayDuration={300}>
               <ScrollArea className="h-[400px] pr-4">
@@ -2483,18 +2582,60 @@ export default function TradeSkills() {
                   const unlockedRarities = currentRank.recipeUnlocks;
                   const purchasedRecipes = ((progress as any)?.purchased_recipes || []) as string[];
                   
-                  const availableRecipes = getRecipesForProfession(selectedProfession.slug)
+                  // Rarity order for sorting
+                  const rarityOrder = { common: 1, uncommon: 2, rare: 3, epic: 4, legendary: 5 };
+                  
+                  let availableRecipes = getRecipesForProfession(selectedProfession.slug)
                     .filter(recipe => {
                       if (recipe.source === 'vendor') {
                         return purchasedRecipes.includes(recipe.slug);
                       }
                       return unlockedRarities.includes(recipe.rarity);
+                    })
+                    // Apply search filter
+                    .filter(recipe => {
+                      if (!recipeSearchQuery) return true;
+                      const query = recipeSearchQuery.toLowerCase();
+                      return recipe.name.toLowerCase().includes(query) ||
+                             recipe.description.toLowerCase().includes(query) ||
+                             recipe.outputItem.name.toLowerCase().includes(query);
+                    })
+                    // Apply rarity filter
+                    .filter(recipe => {
+                      if (recipeRarityFilter === "all") return true;
+                      return recipe.rarity === recipeRarityFilter;
+                    })
+                    // Apply type filter
+                    .filter(recipe => {
+                      if (recipeTypeFilter === "all") return true;
+                      return recipe.outputItem.type.toLowerCase() === recipeTypeFilter.toLowerCase();
+                    })
+                    // Apply sorting
+                    .sort((a, b) => {
+                      let comparison = 0;
+                      switch (recipeSortBy) {
+                        case "name":
+                          comparison = a.name.localeCompare(b.name);
+                          break;
+                        case "rarity":
+                          comparison = (rarityOrder[a.rarity as keyof typeof rarityOrder] || 0) - (rarityOrder[b.rarity as keyof typeof rarityOrder] || 0);
+                          break;
+                        case "craftingDays":
+                          comparison = a.craftingDays - b.craftingDays;
+                          break;
+                        case "baseGpValue":
+                          comparison = a.baseGpValue - b.baseGpValue;
+                          break;
+                      }
+                      return recipeSortOrder === "asc" ? comparison : -comparison;
                     });
                   
                   if (availableRecipes.length === 0) {
                     return (
                       <p className="text-center text-amber-600 italic py-4">
-                        No recipes available yet. Gain more experience or purchase recipes from Grink!
+                        {recipeSearchQuery || recipeRarityFilter !== "all" || recipeTypeFilter !== "all" 
+                          ? "No recipes match your filters. Try adjusting your search criteria."
+                          : "No recipes available yet. Gain more experience or purchase recipes from Grink!"}
                       </p>
                     );
                   }
