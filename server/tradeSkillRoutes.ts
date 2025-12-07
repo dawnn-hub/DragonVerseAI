@@ -3127,7 +3127,13 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
 
   // ==================== REGION EXPLORATION ENDPOINTS ====================
 
-  // Get exploration state for a specific region (30x30 grid per region)
+  // Helper: Check if hex is within radius-24 hexagonal map (centered at 0,0)
+  const isValidHexCoord = (q: number, r: number, radius: number = 24): boolean => {
+    const s = -q - r;
+    return Math.abs(q) <= radius && Math.abs(r) <= radius && Math.abs(s) <= radius;
+  };
+
+  // Get exploration state for a specific region (hexagonal map with radius 24)
   app.get("/api/trade/characters/:characterId/explore-hexes", authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const { characterId } = req.params;
@@ -3157,12 +3163,12 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
       
       let exploreState;
       if (stateResult.length === 0) {
-        // Create new exploration state - start at center (15, 15)
+        // Create new exploration state - start at center (0, 0) for centered hex grid
         const newState = await sql`
           INSERT INTO character_region_exploration (
             character_id, region_slug, current_q, current_r, explored_hexes
           ) VALUES (
-            ${characterId}, ${region}, 15, 15, ${JSON.stringify([{q: 15, r: 15}])}
+            ${characterId}, ${region}, 0, 0, ${JSON.stringify([{q: 0, r: 0}])}
           )
           RETURNING *
         `;
@@ -3178,7 +3184,7 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
           ? JSON.parse(exploreState.explored_hexes)
           : exploreState.explored_hexes || [];
       } catch (e) {
-        exploredHexes = [{q: 15, r: 15}];
+        exploredHexes = [{q: 0, r: 0}];
       }
       
       // Get material nodes for this region exploration
@@ -3199,7 +3205,7 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
     }
   });
 
-  // Move in region exploration (30x30 grid)
+  // Move in region exploration (hexagonal map with radius 24)
   app.post("/api/trade/characters/:characterId/explore-move", authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const { characterId } = req.params;
@@ -3220,8 +3226,8 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
         return res.status(404).json({ error: "Region not found" });
       }
       
-      // Validate coordinates (1-30 grid)
-      if (targetQ < 1 || targetQ > 30 || targetR < 1 || targetR > 30) {
+      // Validate coordinates (hexagonal map with radius 24, centered at 0,0)
+      if (!isValidHexCoord(targetQ, targetR, 24)) {
         return res.status(400).json({ error: "Invalid coordinates" });
       }
       
@@ -3245,7 +3251,7 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
           ? JSON.parse(exploreState.explored_hexes)
           : exploreState.explored_hexes || [];
       } catch (e) {
-        exploredHexes = [{q: 15, r: 15}];
+        exploredHexes = [{q: 0, r: 0}];
       }
       
       // Check if the new hex is already explored
@@ -3264,7 +3270,7 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
       for (const dir of directions) {
         const nq = targetQ + dir.dq;
         const nr = targetR + dir.dr;
-        if (nq >= 1 && nq <= 30 && nr >= 1 && nr <= 30) {
+        if (isValidHexCoord(nq, nr, 24)) {
           if (!exploredHexes.some((h: {q: number, r: number}) => h.q === nq && h.r === nr)) {
             exploredHexes.push({ q: nq, r: nr });
           }
