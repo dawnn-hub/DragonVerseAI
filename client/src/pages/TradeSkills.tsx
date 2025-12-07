@@ -135,10 +135,6 @@ const PROFESSION_ICONS: Record<string, string> = {
   "herbalist": "🌿"
 };
 
-const HEX_SIZE = 40;
-const HEX_HEIGHT = HEX_SIZE * Math.sqrt(3);
-const HEX_WIDTH = HEX_SIZE * 2;
-
 interface BiomeCardData {
   slug: string;
   name: string;
@@ -232,37 +228,6 @@ const BIOME_CARDS: BiomeCardData[] = [
     icon: "⚙️"
   }
 ];
-
-function hexToPixel(q: number, r: number) {
-  const x = HEX_SIZE * (3/2 * q);
-  const y = HEX_SIZE * (Math.sqrt(3)/2 * q + Math.sqrt(3) * r);
-  return { x: x + 220, y: y + 220 };
-}
-
-function getHexPath(cx: number, cy: number, size: number) {
-  const points = [];
-  for (let i = 0; i < 6; i++) {
-    const angle = Math.PI / 180 * (60 * i - 30);
-    points.push(`${cx + size * Math.cos(angle)},${cy + size * Math.sin(angle)}`);
-  }
-  return `M ${points.join(' L ')} Z`;
-}
-
-interface HexTile {
-  q: number;
-  r: number;
-  regionSlug: string;
-  revealed: boolean;
-  hasNode: boolean;
-  nodeType?: string;
-  nodeMaterial?: string;
-}
-
-interface MaterialNode {
-  materialSlug: string;
-  quantity: number;
-  gathered: boolean;
-}
 
 interface CharacterProgress {
   professionId?: string;
@@ -592,10 +557,8 @@ export default function TradeSkills() {
   const [, navigate] = useLocation();
   const { toast } = useToast();
   const [activeTab, setActiveTab] = useState("map");
-  const [selectedHex, setSelectedHex] = useState<HexTile | null>(null);
   const [selectedProfession, setSelectedProfession] = useState<CraftingProfessionData | null>(null);
   const [selectedRecipe, setSelectedRecipe] = useState<CraftingRecipe | null>(null);
-  const [gatheringResult, setGatheringResult] = useState<any>(null);
   const [haggleResult, setHaggleResult] = useState<any>(null);
   const [showVendorDialog, setShowVendorDialog] = useState(false);
   const [showRecipeDialog, setShowRecipeDialog] = useState(false);
@@ -750,61 +713,6 @@ export default function TradeSkills() {
   });
 
   const isAnyLoading = zoneLoading || hexLoading || materialsLoading || professionsLoading || projectsLoading || vendorLoading || questsLoading;
-
-  const revealHexMutation = useMutation({
-    mutationFn: async ({ q, r }: { q: number; r: number }) => {
-      const res = await fetch(`/api/trade/characters/${characterId}/hexes/reveal`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ q, r, regionSlug: getRegionForHex(q, r) })
-      });
-      const result = await res.json();
-      return { ...result, q, r };
-    },
-    onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: [`/api/trade/characters/${characterId}/hexes`] });
-      
-      // Update the selected hex to show it's now revealed
-      if (selectedHex && selectedHex.q === data.q && selectedHex.r === data.r) {
-        setSelectedHex({
-          ...selectedHex,
-          revealed: true,
-          hasNode: data.hasNode || data.materialNode ? true : false,
-          nodeMaterial: data.materialNode?.slug || data.nodeMaterial
-        });
-      }
-      
-      if (data.materialNode) {
-        toast({
-          title: "Node Discovered!",
-          description: `Found ${data.materialNode.name} (${data.materialNode.rarity})`
-        });
-      } else {
-        toast({
-          title: "Hex Explored!",
-          description: `You've explored this area of ${getRegionForHex(data.q, data.r).replace(/-/g, ' ')}`
-        });
-      }
-    }
-  });
-
-  const gatherMutation = useMutation({
-    mutationFn: async ({ q, r, materialSlug }: { q: number; r: number; materialSlug: string }) => {
-      const res = await fetch(`/api/trade/characters/${characterId}/gather`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ q, r, materialSlug })
-      });
-      return res.json();
-    },
-    onSuccess: (data) => {
-      setGatheringResult(data);
-      queryClient.invalidateQueries({ queryKey: [`/api/trade/characters/${characterId}/hexes`] });
-      queryClient.invalidateQueries({ queryKey: [`/api/trade/characters/${characterId}/materials`] });
-    }
-  });
 
   const buyMutation = useMutation({
     mutationFn: async ({ itemIndex, finalPrice }: { itemIndex: number; finalPrice: number }) => {
@@ -1355,28 +1263,6 @@ export default function TradeSkills() {
   const hasGatheringGloves = hasSpecialItem('gathering gloves'); // +1 to gather rolls
   const hasProspectorsPick = hasSpecialItem("prospector's pick"); // reveals ore nodes
   const hasHerbalistSatchel = hasSpecialItem("herbalist's satchel"); // +1 herb yield
-
-  const generateMapHexes = useMemo(() => {
-    const hexes: HexTile[] = [];
-    const hexArray = Array.isArray(hexMap) ? hexMap : hexMap?.hexes || [];
-    for (let q = -5; q <= 5; q++) {
-      for (let r = -5; r <= 5; r++) {
-        if (Math.abs(q + r) <= 5) {
-          const regionSlug = getRegionForHex(q, r);
-          const revealedHex = hexArray.find((h: any) => h.q === q && h.r === r);
-          hexes.push({
-            q,
-            r,
-            regionSlug,
-            revealed: !!revealedHex,
-            hasNode: revealedHex?.hasNode || false,
-            nodeMaterial: revealedHex?.nodeMaterial
-          });
-        }
-      }
-    }
-    return hexes;
-  }, [hexMap]);
 
   if (characterLoading || isAnyLoading) {
     return (
