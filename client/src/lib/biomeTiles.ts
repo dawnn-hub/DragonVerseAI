@@ -105,12 +105,25 @@ export const OBSTACLE_TILES = {
 
 export const CAMP_TILE = campTile;
 
+function simpleNoise(x: number, y: number, seed: number): number {
+  const n = Math.sin(x * 12.9898 + y * 78.233 + seed * 43758.5453) * 43758.5453;
+  return n - Math.floor(n);
+}
+
 export function getTileForHex(regionSlug: string, q: number, r: number): string {
   const tileSet = BIOME_TILE_SETS[regionSlug];
   if (!tileSet) return BIOME_TILE_SETS["berry-meadows"].tiles[0];
   
-  const hash = Math.abs((q * 31 + r * 17) % tileSet.tiles.length);
-  return tileSet.tiles[hash];
+  const clusterScale = 3.5;
+  const clusterQ = Math.floor(q / clusterScale);
+  const clusterR = Math.floor(r / clusterScale);
+  
+  const noise1 = simpleNoise(clusterQ * 0.7, clusterR * 0.7, 1);
+  const noise2 = simpleNoise(clusterQ * 1.3 + 100, clusterR * 1.3 + 100, 2);
+  const combined = (noise1 + noise2 * 0.5) / 1.5;
+  
+  const tileIndex = Math.floor(combined * tileSet.tiles.length * 1.5) % tileSet.tiles.length;
+  return tileSet.tiles[Math.abs(tileIndex)];
 }
 
 export function getObstacleForHex(regionSlug: string, obstacleType: string): string {
