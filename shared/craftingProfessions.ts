@@ -468,6 +468,102 @@ export const CRAFTING_RECIPES: CraftingRecipe[] = [
     materials: [{ materialSlug: "pelts", quantity: 8 }, { materialSlug: "bones", quantity: 4 }],
     outputItem: { name: "Studded Leather", type: "armor", description: "AC 12 + DEX", properties: { ac: 12, armorType: "light" } }
   },
+  {
+    slug: "leather-quiver",
+    name: "Leather Quiver",
+    professionSlug: "leatherworker",
+    description: "A fine quiver that holds arrows securely.",
+    rarity: "common",
+    baseDC: 10,
+    baseGpValue: 15,
+    craftingDays: 1,
+    materials: [{ materialSlug: "pelts", quantity: 2 }],
+    outputItem: { name: "Quiver", type: "gear", description: "Holds 20 arrows" }
+  },
+  {
+    slug: "leather-belt-pouch",
+    name: "Belt Pouch",
+    professionSlug: "leatherworker",
+    description: "A small pouch worn on the belt for coins and small items.",
+    rarity: "common",
+    baseDC: 8,
+    baseGpValue: 8,
+    craftingDays: 1,
+    materials: [{ materialSlug: "pelts", quantity: 1 }],
+    outputItem: { name: "Belt Pouch", type: "gear", description: "Holds small items and coins" }
+  },
+  {
+    slug: "leather-gloves",
+    name: "Leather Gloves",
+    professionSlug: "leatherworker",
+    description: "Supple leather gloves for grip and protection.",
+    rarity: "uncommon",
+    baseDC: 12,
+    baseGpValue: 35,
+    craftingDays: 2,
+    materials: [{ materialSlug: "pelts", quantity: 3 }, { materialSlug: "fiber", quantity: 1 }],
+    outputItem: { name: "Leather Gloves", type: "gear", description: "+1 to climbing checks" }
+  },
+  {
+    slug: "bracers-of-defense",
+    name: "Bracers of Defense",
+    professionSlug: "leatherworker",
+    description: "Reinforced leather bracers that provide extra protection.",
+    rarity: "rare",
+    baseDC: 16,
+    baseGpValue: 150,
+    craftingDays: 5,
+    materials: [{ materialSlug: "pelts", quantity: 6 }, { materialSlug: "bones", quantity: 3 }, { materialSlug: "moonpetal", quantity: 2 }],
+    outputItem: { name: "Bracers of Defense", type: "armor", description: "+1 AC when not wearing armor or shield", properties: { acBonus: 1 } }
+  },
+  {
+    slug: "boots-of-elvenkind",
+    name: "Boots of Elvenkind",
+    professionSlug: "leatherworker",
+    description: "Soft leather boots that make no sound when walking.",
+    rarity: "rare",
+    baseDC: 17,
+    baseGpValue: 200,
+    craftingDays: 6,
+    materials: [{ materialSlug: "pelts", quantity: 8 }, { materialSlug: "moonpetal", quantity: 3 }, { materialSlug: "sparkdust", quantity: 2 }],
+    outputItem: { name: "Boots of Elvenkind", type: "gear", description: "Advantage on Stealth checks to move silently" }
+  },
+  {
+    slug: "cloak-of-protection",
+    name: "Cloak of Protection",
+    professionSlug: "leatherworker",
+    description: "A masterwork cloak imbued with protective magic.",
+    rarity: "rare",
+    baseDC: 18,
+    baseGpValue: 250,
+    craftingDays: 7,
+    materials: [{ materialSlug: "pelts", quantity: 10 }, { materialSlug: "fiber", quantity: 5 }, { materialSlug: "sparkdust", quantity: 3 }],
+    outputItem: { name: "Cloak of Protection", type: "armor", description: "+1 to AC and saving throws", properties: { acBonus: 1, saveBonus: 1 } }
+  },
+  {
+    slug: "gloves-of-thievery",
+    name: "Gloves of Thievery",
+    professionSlug: "leatherworker",
+    description: "Masterfully crafted gloves that enhance dexterity.",
+    rarity: "epic",
+    baseDC: 20,
+    baseGpValue: 400,
+    craftingDays: 8,
+    materials: [{ materialSlug: "pelts", quantity: 8 }, { materialSlug: "moonpetal", quantity: 5 }, { materialSlug: "sparkdust", quantity: 4 }],
+    outputItem: { name: "Gloves of Thievery", type: "gear", description: "+5 to Sleight of Hand checks, invisible while worn" }
+  },
+  {
+    slug: "armor-of-resistance",
+    name: "Armor of Resistance",
+    professionSlug: "leatherworker",
+    description: "Legendary armor that grants resistance to a damage type.",
+    rarity: "epic",
+    baseDC: 22,
+    baseGpValue: 600,
+    craftingDays: 10,
+    materials: [{ materialSlug: "pelts", quantity: 15 }, { materialSlug: "bones", quantity: 8 }, { materialSlug: "sparkdust", quantity: 6 }],
+    outputItem: { name: "Armor of Resistance", type: "armor", description: "AC 12 + DEX, resistance to one damage type", properties: { ac: 12, armorType: "light" } }
+  },
   // Woodcarver Recipes
   {
     slug: "simple-bow",
