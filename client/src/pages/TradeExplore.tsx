@@ -296,6 +296,16 @@ export default function TradeExplore() {
     enabled: !!characterId
   });
 
+  const { data: activeQuests } = useQuery({
+    queryKey: [`/api/trade/characters/${characterId}/quests`],
+    queryFn: async () => {
+      const res = await fetch(`/api/trade/characters/${characterId}/quests`, { credentials: 'include' });
+      if (!res.ok) return [];
+      return res.json();
+    },
+    enabled: !!characterId
+  });
+
   useEffect(() => {
     if (hexData && !hasInitializedRef.current) {
       hasInitializedRef.current = true;
@@ -2127,6 +2137,52 @@ export default function TradeExplore() {
                 </div>
               </CardContent>
             </Card>
+
+            {activeQuests && activeQuests.length > 0 && (
+              <Card className="bg-purple-900/40 border-purple-500/40">
+                <CardHeader className="pb-2">
+                  <CardTitle className="font-medieval text-purple-100 text-lg flex items-center gap-2">
+                    <ScrollText className="w-5 h-5" />
+                    Quest Tracker
+                  </CardTitle>
+                  <CardDescription className="text-purple-200/70 text-xs">
+                    {activeQuests.length} active quest{activeQuests.length !== 1 ? 's' : ''}
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <div className="space-y-3 max-h-48 overflow-y-auto">
+                    {activeQuests.map((quest: any) => (
+                      <div key={quest.id} className="p-2 bg-purple-950/50 rounded border border-purple-600/30">
+                        <div className="text-sm font-medium text-purple-100 mb-1">{quest.title}</div>
+                        {quest.objectives?.map((obj: any, idx: number) => {
+                          const current = obj.current ?? obj.currentProgress ?? 0;
+                          const target = obj.target ?? obj.quantity ?? 1;
+                          const progress = Math.min(100, (current / target) * 100);
+                          return (
+                            <div key={idx} className="mb-1">
+                              <div className="flex items-center justify-between text-xs text-purple-200/70">
+                                <span className={obj.completed ? 'line-through text-purple-400/50' : ''}>
+                                  {obj.description || `${obj.type}: ${target}`}
+                                </span>
+                                <span className="text-purple-300 font-medium">
+                                  {current}/{target}
+                                </span>
+                              </div>
+                              <div className="w-full bg-purple-950 rounded-full h-1.5 mt-0.5">
+                                <div 
+                                  className={`h-1.5 rounded-full transition-all ${obj.completed ? 'bg-green-500' : 'bg-purple-500'}`}
+                                  style={{ width: `${progress}%` }}
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+            )}
 
             {currentNode && (
               <Card className="bg-emerald-900/40 border-emerald-500/40">
