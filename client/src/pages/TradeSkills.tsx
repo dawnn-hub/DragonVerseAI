@@ -63,6 +63,14 @@ import { CRAFTING_PROFESSIONS, getProfessionBySlug, getRecipesForProfession, CRA
 import { CRAFTING_MATERIALS, getMaterialsForRegion, getMaterialBySlug, type CraftingMaterialData } from "@shared/craftingMaterials";
 import grinkPortrait from "@assets/generated_images/gnarly_goblin_vendor_portrait.png";
 import bunnyHillsBackground from "@assets/generated_images/bunny_hills_with_blacksmith.png";
+import berryMeadowsImg from "@assets/generated_images/berry_meadows_rolling_hills.png";
+import bunnyWarrensImg from "@assets/generated_images/bunny_warrens_underground_burrows.png";
+import timberThicketsImg from "@assets/generated_images/timber_thickets_magical_forest.png";
+import crystalCavesImg from "@assets/generated_images/crystal_caves_glowing_cavern.png";
+import potteryPitsImg from "@assets/generated_images/pottery_pits_clay_wetlands.png";
+import forgeFoothillsImg from "@assets/generated_images/forge_foothills_volcanic_slopes.png";
+import weaversWealdImg from "@assets/generated_images/weavers_weald_enchanted_forest.png";
+import tinkersTarnsImg from "@assets/generated_images/tinkers_tarns_lakeside_ruins.png";
 import { GRINK_THE_HAGGLER, VENDOR_ITEM_POOL } from "@shared/tradeVendors";
 import { QUEST_TEMPLATES, type QuestTemplateData, type QuestReward } from "@shared/tradeQuests";
 import { REGION_ENCOUNTERS, rollEncounter, getBossLair, getAmbientDescription, type EncounterEntry, type BossLair } from "@shared/tradeEncounters";
@@ -130,6 +138,100 @@ const PROFESSION_ICONS: Record<string, string> = {
 const HEX_SIZE = 40;
 const HEX_HEIGHT = HEX_SIZE * Math.sqrt(3);
 const HEX_WIDTH = HEX_SIZE * 2;
+
+interface BiomeCardData {
+  slug: string;
+  name: string;
+  description: string;
+  levelRange: string;
+  image: string;
+  primaryMaterials: string[];
+  color: string;
+  icon: string;
+}
+
+const BIOME_CARDS: BiomeCardData[] = [
+  {
+    slug: "berry-meadows",
+    name: "Berry Meadows",
+    description: "Rolling hills covered with colorful berry bushes and wildflowers. A peaceful starting area rich in gathering opportunities.",
+    levelRange: "1-5",
+    image: berryMeadowsImg,
+    primaryMaterials: ["berries", "herbs", "dyes", "honey", "wildflowers"],
+    color: "#7cb342",
+    icon: "🍓"
+  },
+  {
+    slug: "bunny-warrens",
+    name: "Bunny Warrens",
+    description: "Underground burrows and cozy tunnels where bunnies make their homes. Rich with pelts, bones, and rare mushrooms.",
+    levelRange: "1-5",
+    image: bunnyWarrensImg,
+    primaryMaterials: ["pelts", "bones", "mushrooms", "eggs", "burrow-fiber"],
+    color: "#8d6e63",
+    icon: "🐰"
+  },
+  {
+    slug: "timber-thickets",
+    name: "Timber Thickets",
+    description: "Dense magical forest with towering ancient trees. Prime source of wood, bark, and natural resins.",
+    levelRange: "2-6",
+    image: timberThicketsImg,
+    primaryMaterials: ["logs", "bark", "resins", "vines", "nuts"],
+    color: "#2e7d32",
+    icon: "🌲"
+  },
+  {
+    slug: "crystal-caves",
+    name: "Crystal Caves",
+    description: "Sparkling underground caverns with glowing crystal formations. Rich in ores, gems, and prismatic shards.",
+    levelRange: "3-8",
+    image: crystalCavesImg,
+    primaryMaterials: ["ore", "gems", "crystals", "stone", "prismatic-shards"],
+    color: "#5c6bc0",
+    icon: "💎"
+  },
+  {
+    slug: "pottery-pits",
+    name: "Pottery Pits",
+    description: "Clay wetlands with earthy terracotta banks. Perfect for gathering clay, pigments, and volcanic ash.",
+    levelRange: "2-6",
+    image: potteryPitsImg,
+    primaryMaterials: ["clay", "pigments", "reeds", "fossils", "volcanic-ash"],
+    color: "#bf360c",
+    icon: "🏺"
+  },
+  {
+    slug: "forge-foothills",
+    name: "Forge Foothills",
+    description: "Volcanic mountain slopes with glowing lava streams. Source of rare metal ores and dragonfire essence.",
+    levelRange: "4-9",
+    image: forgeFoothillsImg,
+    primaryMaterials: ["metal-ore", "coal", "sulfur", "lava-rocks", "dragonfire-ore"],
+    color: "#d32f2f",
+    icon: "🔥"
+  },
+  {
+    slug: "weavers-weald",
+    name: "Weaver's Weald",
+    description: "Enchanted forest with glowing vines and bioluminescent plants. A mystical source of magical fibers and silk.",
+    levelRange: "3-7",
+    image: weaversWealdImg,
+    primaryMaterials: ["fibers", "silk", "dye-plants", "enchanted-vines"],
+    color: "#7b1fa2",
+    icon: "✨"
+  },
+  {
+    slug: "tinkers-tarns",
+    name: "Tinker's Tarns",
+    description: "Peaceful lakeside with sunken mechanical relics. A treasure trove for tinkers and glassblowers.",
+    levelRange: "3-8",
+    image: tinkersTarnsImg,
+    primaryMaterials: ["scraps", "glass-sand", "fish-scales", "aquatic-herbs", "sunken-relics"],
+    color: "#0288d1",
+    icon: "⚙️"
+  }
+];
 
 function hexToPixel(q: number, r: number) {
   const x = HEX_SIZE * (3/2 * q);
@@ -1395,120 +1497,122 @@ export default function TradeSkills() {
               </div>
             </div>
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-              <div className="lg:col-span-2">
+              {/* Biome Selection Grid */}
+              <div className="lg:col-span-3">
                 <Card className="parchment-light border-2 border-amber-200">
                   <CardHeader>
                     <CardTitle className="font-display text-amber-800 flex items-center gap-2">
                       <Map className="w-5 h-5" />
-                      Bunny Berry Hills Map
+                      Choose Your Destination
                     </CardTitle>
-                    <CardDescription>
-                      Click hexes to explore. Gather materials from discovered nodes.
+                    <CardDescription className="flex items-center gap-2">
+                      Select a biome to explore and gather materials.
+                      {hasBerryCompass && (
+                        <Badge className="bg-purple-100 text-purple-700 border-purple-300">
+                          <Compass className="w-3 h-3 mr-1" />
+                          Berry Compass Active
+                        </Badge>
+                      )}
                     </CardDescription>
                   </CardHeader>
                   <CardContent>
-                    <div className="relative w-full aspect-square max-w-[500px] mx-auto bg-amber-50 rounded-lg border border-amber-200 overflow-hidden">
-                      <svg viewBox="0 0 440 440" className="w-full h-full">
-                        <defs>
-                          {Object.entries(REGION_COLORS_NEW).map(([slug, baseColor]) => (
-                            <linearGradient key={`gradient-${slug}`} id={`gradient-${slug}`} x1="0%" y1="0%" x2="100%" y2="100%">
-                              <stop offset="0%" stopColor={baseColor} stopOpacity="1" />
-                              <stop offset="50%" stopColor={baseColor} stopOpacity="0.85" />
-                              <stop offset="100%" stopColor={baseColor} stopOpacity="0.95" />
-                            </linearGradient>
-                          ))}
-                          <filter id="fog-filter">
-                            <feGaussianBlur stdDeviation="2" />
-                            <feColorMatrix type="matrix" values="0.3 0 0 0 0.2  0 0.3 0 0 0.2  0 0 0.3 0 0.2  0 0 0 0.7 0" />
-                          </filter>
-                          <filter id="texture-filter">
-                            <feTurbulence type="fractalNoise" baseFrequency="0.04" numOctaves="3" result="noise" />
-                            <feDisplacementMap in="SourceGraphic" in2="noise" scale="3" xChannelSelector="R" yChannelSelector="G" />
-                          </filter>
-                        </defs>
-                        {generateMapHexes.map((hex) => {
-                          const pos = hexToPixel(hex.q, hex.r);
-                          const isSelected = selectedHex?.q === hex.q && selectedHex?.r === hex.r;
-                          const isBossLair = getBossLair(hex.regionSlug)?.hexCoord === `${Math.abs(hex.r + 6)}${String.fromCharCode(65 + hex.q + 5)}`;
-                          const regionColor = REGION_COLORS_NEW[hex.regionSlug] || "#CCCCCC";
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                      {BIOME_CARDS.map((biome) => (
+                        <div
+                          key={biome.slug}
+                          className="group relative overflow-hidden rounded-xl border-2 border-amber-300 bg-white shadow-lg hover:shadow-xl transition-all duration-300 hover:scale-[1.02] hover:border-amber-500 cursor-pointer"
+                          onClick={() => navigate(`/trade/${characterId}/explore/${biome.slug}`)}
+                          data-testid={`biome-card-${biome.slug}`}
+                        >
+                          {/* Biome Artwork */}
+                          <div className="relative h-32 overflow-hidden">
+                            <img
+                              src={biome.image}
+                              alt={biome.name}
+                              className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110"
+                            />
+                            <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
+                            
+                            {/* Level Badge */}
+                            <div className="absolute top-2 right-2">
+                              <Badge className="bg-black/50 text-white border-0 backdrop-blur-sm text-xs">
+                                Lv. {biome.levelRange}
+                              </Badge>
+                            </div>
+                            
+                            {/* Biome Icon */}
+                            <div className="absolute top-2 left-2 text-2xl drop-shadow-lg">
+                              {biome.icon}
+                            </div>
+                            
+                            {/* Biome Name Overlay */}
+                            <div className="absolute bottom-0 left-0 right-0 p-3">
+                              <h3 className="font-display text-white text-lg font-bold drop-shadow-lg">
+                                {biome.name}
+                              </h3>
+                            </div>
+                          </div>
                           
-                          // Berry Compass reveals zone colors but doesn't count as explored for gathering
-                          const showZoneColor = hex.revealed || hasBerryCompass;
-                          const canGather = hex.revealed; // Only explored hexes allow gathering
-                          
-                          return (
-                            <g
-                              key={`${hex.q},${hex.r}`}
-                              onClick={() => {
-                                if (!hex.revealed) {
-                                  revealHexMutation.mutate({ q: hex.q, r: hex.r });
-                                }
-                                setSelectedHex(hex);
+                          {/* Biome Info */}
+                          <div className="p-3 bg-gradient-to-b from-amber-50 to-white">
+                            <p className="text-xs text-amber-700 mb-3 line-clamp-2">
+                              {biome.description}
+                            </p>
+                            
+                            {/* Materials Section - Only show if Berry Compass is owned */}
+                            <div className="space-y-1">
+                              <div className="flex items-center gap-1 text-xs font-medium text-amber-800">
+                                <Package className="w-3 h-3" />
+                                Materials:
+                              </div>
+                              {hasBerryCompass ? (
+                                <div className="flex flex-wrap gap-1">
+                                  {biome.primaryMaterials.slice(0, 3).map((mat) => {
+                                    const material = getMaterialBySlug(mat);
+                                    return (
+                                      <Badge
+                                        key={mat}
+                                        variant="outline"
+                                        className="text-[10px] py-0 bg-amber-50 border-amber-200 text-amber-700"
+                                      >
+                                        {material?.name || mat.replace(/-/g, ' ')}
+                                      </Badge>
+                                    );
+                                  })}
+                                  {biome.primaryMaterials.length > 3 && (
+                                    <Badge variant="outline" className="text-[10px] py-0 bg-amber-50 border-amber-200 text-amber-600">
+                                      +{biome.primaryMaterials.length - 3} more
+                                    </Badge>
+                                  )}
+                                </div>
+                              ) : (
+                                <div className="flex items-center gap-2 text-xs text-amber-500 italic">
+                                  <Compass className="w-3 h-3" />
+                                  Find the Berry Compass to reveal
+                                </div>
+                              )}
+                            </div>
+                            
+                            {/* Explore Button */}
+                            <Button
+                              size="sm"
+                              className="w-full mt-3 bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-700 hover:to-amber-800 text-white font-display text-xs"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                navigate(`/trade/${characterId}/explore/${biome.slug}`);
                               }}
-                              className="cursor-pointer transition-transform hover:scale-105"
-                              data-testid={`hex-${hex.q}-${hex.r}`}
+                              data-testid={`button-explore-${biome.slug}`}
                             >
-                              <path
-                                d={getHexPath(pos.x, pos.y, HEX_SIZE - 2)}
-                                fill={showZoneColor ? `url(#gradient-${hex.regionSlug})` : "#555555"}
-                                stroke={isSelected ? "#FFD700" : isBossLair && hex.revealed ? "#FF4500" : "#8B4513"}
-                                strokeWidth={isSelected ? 3 : isBossLair && hex.revealed ? 2 : 1}
-                                opacity={hex.revealed ? 1 : (hasBerryCompass ? 0.65 : 0.5)}
-                                filter={hex.revealed ? undefined : (hasBerryCompass ? undefined : "url(#fog-filter)")}
-                              />
-                              {/* Show compass icon on unexplored hexes when Berry Compass is active */}
-                              {hasBerryCompass && !hex.revealed && (
-                                <text
-                                  x={pos.x}
-                                  y={pos.y + 4}
-                                  textAnchor="middle"
-                                  fontSize="10"
-                                  opacity={0.6}
-                                >
-                                  🧭
-                                </text>
-                              )}
-                              {hex.hasNode && (
-                                <circle
-                                  cx={pos.x}
-                                  cy={pos.y}
-                                  r={8}
-                                  fill="#FFD700"
-                                  stroke="#8B4513"
-                                  strokeWidth={2}
-                                />
-                              )}
-                              {isBossLair && hex.revealed && (
-                                <text
-                                  x={pos.x}
-                                  y={pos.y + 4}
-                                  textAnchor="middle"
-                                  fontSize="16"
-                                  fill="#FF4500"
-                                >
-                                  💀
-                                </text>
-                              )}
-                              {hex.regionSlug === "berry-burrows" && hex.q === 0 && hex.r === 0 && (
-                                <text
-                                  x={pos.x}
-                                  y={pos.y + 4}
-                                  textAnchor="middle"
-                                  fontSize="18"
-                                >
-                                  🏕️
-                                </text>
-                              )}
-                            </g>
-                          );
-                        })}
-                      </svg>
-                    </div>
-                    <div className="mt-4 grid grid-cols-3 gap-2 text-xs">
-                      {Object.entries(REGION_COLORS_NEW).slice(0, 9).map(([slug, color]) => (
-                        <div key={slug} className="flex items-center gap-1">
-                          <div className="w-3 h-3 rounded" style={{ backgroundColor: color }} />
-                          <span className="text-amber-700 capitalize">{slug.replace(/-/g, ' ')}</span>
+                              <Compass className="w-3 h-3 mr-1" />
+                              Explore
+                            </Button>
+                          </div>
+                          
+                          {/* Colored accent bar at bottom */}
+                          <div
+                            className="h-1 w-full"
+                            style={{ backgroundColor: biome.color }}
+                          />
                         </div>
                       ))}
                     </div>
@@ -1516,223 +1620,51 @@ export default function TradeSkills() {
                 </Card>
               </div>
 
-              <div className="space-y-4">
-                {selectedHex && (
-                  <Card className="parchment-light border-2 border-amber-200">
-                    <CardHeader className="pb-2">
-                      <CardTitle className="font-display text-amber-800 text-lg flex items-center gap-2">
-                        {(() => {
-                          const Icon = REGION_ICONS[selectedHex.regionSlug];
-                          return Icon ? <Icon className="w-5 h-5" /> : null;
-                        })()}
-                        {getRegionBySlug(selectedHex.regionSlug)?.name || selectedHex.regionSlug.replace(/-/g, ' ').replace(/\b\w/g, l => l.toUpperCase())}
-                      </CardTitle>
-                      <CardDescription className="text-xs text-amber-600">
-                        Hex ({selectedHex.q}, {selectedHex.r}) • 1 hour travel
-                      </CardDescription>
-                    </CardHeader>
-                    <CardContent className="space-y-3">
-                      {selectedHex.revealed ? (
-                        <>
-                          <p className="text-sm text-amber-700 italic">
-                            {getAmbientDescription(selectedHex.regionSlug)}
-                          </p>
-                          
-                          {(() => {
-                            const bossLair = getBossLair(selectedHex.regionSlug);
-                            const hexCoord = `${Math.abs(selectedHex.r + 6)}${String.fromCharCode(65 + selectedHex.q + 5)}`;
-                            if (bossLair && bossLair.hexCoord === hexCoord) {
-                              return (
-                                <div className="p-3 bg-red-100 rounded-lg border-2 border-red-400">
-                                  <div className="flex items-center gap-2 mb-2">
-                                    <span className="text-xl">💀</span>
-                                    <span className="font-bold text-red-800">{bossLair.name}</span>
-                                  </div>
-                                  <p className="text-xs text-red-700 mb-2">{bossLair.description}</p>
-                                  <div className="flex items-center justify-between text-xs">
-                                    <span className="text-red-600">CR {bossLair.cr}</span>
-                                    <Badge variant="destructive">{bossLair.bossName}</Badge>
-                                  </div>
-                                </div>
-                              );
-                            }
-                            return null;
-                          })()}
-                          
-                          {(() => {
-                            const regionData = REGION_ENCOUNTERS[selectedHex.regionSlug];
-                            if (regionData && regionData.encounters) {
-                              const uniqueCreatures = Array.from(new Set(regionData.encounters.map(e => e.name))).slice(0, 3);
-                              return (
-                                <div className="p-2 bg-amber-50 rounded border border-amber-200">
-                                  <div className="text-xs text-amber-700 mb-1 font-semibold">Common Encounters:</div>
-                                  <div className="flex flex-wrap gap-1">
-                                    {uniqueCreatures.map(creature => (
-                                      <Badge key={creature} variant="outline" className="text-xs">
-                                        {creature}
-                                      </Badge>
-                                    ))}
-                                  </div>
-                                </div>
-                              );
-                            }
-                            return null;
-                          })()}
-                          
-                          {selectedHex.hasNode && selectedHex.nodeMaterial && (
-                            <div className="p-3 bg-amber-100 rounded-lg border border-amber-300">
-                              <div className="flex items-center justify-between mb-2">
-                                <span className="font-bold text-amber-900">
-                                  {getMaterialBySlug(selectedHex.nodeMaterial)?.name}
-                                </span>
-                                <Badge className={RARITY_COLORS[getMaterialBySlug(selectedHex.nodeMaterial)?.rarity || 'common']}>
-                                  {getMaterialBySlug(selectedHex.nodeMaterial)?.rarity}
-                                </Badge>
-                              </div>
-                              <Button
-                                className="w-full bg-amber-600 hover:bg-amber-700"
-                                onClick={() => gatherMutation.mutate({
-                                  q: selectedHex.q,
-                                  r: selectedHex.r,
-                                  materialSlug: selectedHex.nodeMaterial!
-                                })}
-                                disabled={gatherMutation.isPending}
-                                data-testid="button-gather"
-                              >
-                                <Pickaxe className="w-4 h-4 mr-2" />
-                                Gather
-                              </Button>
-                            </div>
-                          )}
-                          {!selectedHex.hasNode && !getBossLair(selectedHex.regionSlug) && selectedHex.regionSlug !== "berry-burrows" && (
-                            <p className="text-sm text-amber-600 italic">No resources found here.</p>
-                          )}
-                          
-                          <div className="mt-3 pt-3 border-t border-amber-200">
-                            {selectedHex.regionSlug === "berry-burrows" ? (
-                              <div className="space-y-2">
-                                <div className="p-3 bg-amber-100 rounded-lg border border-amber-300 text-center">
-                                  <Tent className="w-8 h-8 mx-auto mb-2 text-amber-700" />
-                                  <p className="text-sm text-amber-800 font-medium">Berry Burrows Outpost</p>
-                                  <p className="text-xs text-amber-600 mt-1">Central camp - safe zone with crafting stations, vendor, and quests.</p>
-                                </div>
-                                <Button
-                                  className="w-full bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-700 hover:to-amber-800"
-                                  onClick={() => {
-                                    const tabsElement = document.querySelector('[data-testid="tab-camp"]') as HTMLElement;
-                                    if (tabsElement) tabsElement.click();
-                                  }}
-                                  data-testid="button-go-to-camp"
-                                >
-                                  <Tent className="w-4 h-4 mr-2" />
-                                  Enter Camp
-                                </Button>
-                              </div>
-                            ) : (
-                              <Button
-                                className="w-full bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-700 hover:to-emerald-800"
-                                onClick={() => navigate(`/trade/${characterId}/explore/${selectedHex.regionSlug}`)}
-                                data-testid="button-explore-region"
-                              >
-                                <Compass className="w-4 h-4 mr-2" />
-                                Explore {getRegionBySlug(selectedHex.regionSlug)?.name || 'Region'}
-                              </Button>
-                            )}
-                          </div>
-                        </>
-                      ) : (
-                        <div className="text-center py-4">
-                          <p className="text-amber-700 mb-3">Unexplored territory</p>
-                          <Button
-                            onClick={() => revealHexMutation.mutate({ q: selectedHex.q, r: selectedHex.r })}
-                            disabled={revealHexMutation.isPending}
-                            className="bg-amber-600 hover:bg-amber-700"
-                            data-testid="button-explore"
-                          >
-                            Explore
-                          </Button>
-                        </div>
-                      )}
-                    </CardContent>
-                  </Card>
-                )}
-
-                {gatheringResult && (
-                  <Card className="parchment-light border-2 border-amber-200">
-                    <CardHeader className="pb-2">
-                      <CardTitle className="font-display text-amber-800 text-lg">
-                        Gathering Result
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                      <div className={`p-3 rounded-lg ${gatheringResult.success ? 'bg-green-100 border-green-300' : 'bg-red-100 border-red-300'} border`}>
-                        <div className="flex items-center gap-2 mb-2">
-                          {gatheringResult.success ? (
-                            <Check className="w-5 h-5 text-green-600" />
-                          ) : (
-                            <X className="w-5 h-5 text-red-600" />
-                          )}
-                          <span className="font-bold">
-                            Roll: {gatheringResult.roll?.d20} + {gatheringResult.roll?.modifier} = {gatheringResult.roll?.total} vs DC {gatheringResult.roll?.dc}
-                          </span>
-                        </div>
-                        <p className="text-sm">
-                          {gatheringResult.success
-                            ? `Gathered ${gatheringResult.quantityGained} ${gatheringResult.materialName}!`
-                            : "Failed to gather materials."}
-                        </p>
-                      </div>
-                    </CardContent>
-                  </Card>
-                )}
-
-                <Card className="parchment-light border-2 border-amber-200">
-                  <CardHeader className="pb-2">
-                    <CardTitle className="font-display text-amber-800 text-lg flex items-center gap-2">
-                      <Package className="w-5 h-5 text-amber-700" />
-                      Material Inventory
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="pr-1">
-                    <div className="h-48 overflow-y-auto pr-2">
-                      {materialInventory && materialInventory.length > 0 ? (
-                        <div className="space-y-2">
-                          {materialInventory.map((item: MaterialInventory) => {
-                            const material = getMaterialBySlug(item.materialId);
-                            const materialData = (item as any).materialDetails;
-                            const displayName = material?.name || materialData?.name || item.materialId;
-                            const displayDesc = material?.description || materialData?.description || '';
-                            return (
-                              <div
-                                key={item.materialId}
-                                className="grid p-2 bg-amber-100 rounded border border-amber-300"
-                                style={{ gridTemplateColumns: '1fr auto' }}
-                              >
-                                <div className="min-w-0 pr-2">
-                                  <div className="font-semibold text-amber-900 truncate">{displayName}</div>
-                                  {displayDesc && (
-                                    <div className="text-xs text-amber-700 truncate">{displayDesc}</div>
-                                  )}
-                                </div>
-                                <div className="flex items-center">
-                                  <span className="bg-amber-200 border border-amber-400 text-amber-900 px-2 py-0.5 rounded text-sm font-medium">
-                                    x{item.quantity}
-                                  </span>
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      ) : (
-                        <p className="text-sm italic text-center py-4 text-amber-700">
-                          No materials gathered yet.
-                        </p>
-                      )}
-                    </div>
-                  </CardContent>
-                </Card>
-              </div>
             </div>
+
+            {/* Material Inventory - Collapsible Summary */}
+            <Card className="parchment-light border-2 border-amber-200 mt-4">
+              <CardHeader className="pb-2">
+                <CardTitle className="font-display text-amber-800 text-lg flex items-center gap-2">
+                  <Package className="w-5 h-5 text-amber-700" />
+                  Your Materials
+                  {materialInventory && materialInventory.length > 0 && (
+                    <Badge className="bg-amber-200 text-amber-800 ml-2">
+                      {materialInventory.reduce((sum: number, item: MaterialInventory) => sum + item.quantity, 0)} items
+                    </Badge>
+                  )}
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                {materialInventory && materialInventory.length > 0 ? (
+                  <div className="flex flex-wrap gap-2">
+                    {materialInventory.slice(0, 12).map((item: MaterialInventory) => {
+                      const material = getMaterialBySlug(item.materialId);
+                      const materialData = (item as any).materialDetails;
+                      const displayName = material?.name || materialData?.name || item.materialId;
+                      return (
+                        <Badge
+                          key={item.materialId}
+                          variant="outline"
+                          className="bg-amber-50 border-amber-300 text-amber-800 py-1 px-2"
+                        >
+                          {displayName} x{item.quantity}
+                        </Badge>
+                      );
+                    })}
+                    {materialInventory.length > 12 && (
+                      <Badge variant="outline" className="bg-amber-100 border-amber-400 text-amber-700 py-1 px-2">
+                        +{materialInventory.length - 12} more...
+                      </Badge>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-sm italic text-amber-700">
+                    No materials gathered yet. Explore biomes to collect resources!
+                  </p>
+                )}
+              </CardContent>
+            </Card>
           </TabsContent>
 
           <TabsContent value="camp" className="space-y-4">
