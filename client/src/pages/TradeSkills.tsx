@@ -1967,32 +1967,38 @@ export default function TradeSkills() {
                             );
                           })}
                           {materialInventory?.map((item: MaterialInventory, index: number) => {
-                            const material = getMaterialBySlug(item.materialId);
-                            const rarityMultiplier = { common: 1, uncommon: 3, rare: 6, epic: 12 }[material?.rarity || 'common'] || 1;
-                            const sellPrice = Math.max(1, Math.floor((material?.baseValueGp || 1) * rarityMultiplier * 0.5));
+                            const matId = item.materialId || (item as any).material_id;
+                            const material = getMaterialBySlug(matId);
+                            const materialData = (item as any).materialDetails;
+                            const displayName = material?.name || materialData?.name || matId;
+                            const displayRarity = (material?.rarity || materialData?.rarity || 'common') as 'common' | 'uncommon' | 'rare' | 'epic';
+                            const baseValue = material?.baseValueGp || materialData?.baseValueGp || 1;
+                            const rarityMultipliers: Record<string, number> = { common: 1, uncommon: 3, rare: 6, epic: 12 };
+                            const rarityMultiplier = rarityMultipliers[displayRarity] || 1;
+                            const sellPrice = Math.max(1, Math.floor(baseValue * rarityMultiplier * 0.5));
                             return (
                               <Card
-                                key={item.materialId}
+                                key={matId}
                                 className={`cursor-pointer transition-all hover:ring-2 hover:ring-green-500 bg-green-100 border-green-300 ${
-                                  selectedSellItem?.item?.materialId === item.materialId && selectedSellItem?.type === 'material'
+                                  selectedSellItem?.item?.materialId === matId && selectedSellItem?.type === 'material'
                                     ? 'ring-4 ring-red-500' : ''
                                 }`}
                                 onClick={() => setSelectedSellItem({ 
                                   index, 
-                                  item: { ...item, name: material?.name || item.materialId, sellPrice, materialSlug: item.materialId }, 
+                                  item: { ...item, name: displayName, sellPrice, materialSlug: matId }, 
                                   type: 'material' 
                                 })}
-                                data-testid={`sell-${item.materialId}`}
+                                data-testid={`sell-${matId}`}
                               >
                                 <CardContent className="p-3 text-center">
-                                  <div className="text-sm font-bold" style={{ color: '#14532d' }}>{material?.name || item.materialId}</div>
-                                  <Badge className={RARITY_COLORS[material?.rarity || 'common']}>
-                                    {material?.rarity || 'common'}
+                                  <div className="text-sm font-bold text-green-900">{displayName}</div>
+                                  <Badge className={RARITY_COLORS[displayRarity]}>
+                                    {displayRarity}
                                   </Badge>
-                                  <Badge variant="outline" className="ml-1 border-green-400" style={{ color: '#166534' }}>x{item.quantity}</Badge>
+                                  <Badge variant="outline" className="ml-1 border-green-400 text-green-800">x{item.quantity}</Badge>
                                   <div className="mt-2 flex items-center justify-center gap-1">
                                     <Coins className="w-4 h-4 text-yellow-600" />
-                                    <span className="text-sm font-medium" style={{ color: '#166534' }}>{sellPrice} gp</span>
+                                    <span className="text-sm font-medium text-green-800">{sellPrice} gp</span>
                                   </div>
                                 </CardContent>
                               </Card>
