@@ -1694,7 +1694,14 @@ export default function TradeExplore() {
           const tileImg = tileImages.get(tileSrc);
           if (tileImg) {
             const imgSize = hexSize * 2.2;
-            ctx.drawImage(tileImg, x - imgSize/2, y - imgSize/2, imgSize, imgSize);
+            const rotationIndex = Math.abs((q * 7 + r * 13 + q * r) % 6);
+            const rotation = (rotationIndex * 60) * Math.PI / 180;
+            
+            ctx.translate(x, y);
+            ctx.rotate(rotation);
+            ctx.drawImage(tileImg, -imgSize/2, -imgSize/2, imgSize, imgSize);
+            ctx.rotate(-rotation);
+            ctx.translate(-x, -y);
           } else {
             ctx.fillStyle = getTerrainColor(q, r, revealed);
             ctx.fillRect(x - hexSize, y - hexSize, hexSize * 2, hexSize * 2);
