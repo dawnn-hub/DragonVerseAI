@@ -35,6 +35,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { BUNNY_BERRY_REGIONS } from "@shared/tradeZones";
 import { getMaterialsForRegion, type CraftingMaterialData } from "@shared/craftingMaterials";
 import { BIOME_TILE_SETS, getTileForHex, OBSTACLE_TILES, CAMP_TILE, shouldBeObstacle } from "@/lib/biomeTiles";
+import { getMaterialImage } from "@/lib/materialImages";
 
 const EXPLORE_GRID_SIZE = 30;
 const BASE_HEX_SIZE = 40;
@@ -1748,17 +1749,26 @@ export default function TradeExplore() {
 
               {foundMaterial && !gatherQuantityRoll && (
                 <div className="bg-emerald-900/30 rounded-lg p-4 border border-emerald-500/40">
-                  <div className="flex items-center justify-between mb-3">
-                    <div className="flex items-center gap-2">
-                      <span className="text-lg">💎</span>
-                      <span className="text-emerald-100 font-medium">{foundMaterial.name}</span>
+                  <div className="flex items-center gap-4 mb-3">
+                    {getMaterialImage(foundMaterial.slug) && (
+                      <img 
+                        src={getMaterialImage(foundMaterial.slug)} 
+                        alt={foundMaterial.name}
+                        className="w-16 h-16 object-contain rounded-lg border border-emerald-500/40 bg-stone-800/50"
+                      />
+                    )}
+                    <div className="flex-1">
+                      <div className="flex items-center justify-between">
+                        <span className="text-emerald-100 font-medium text-lg">{foundMaterial.name}</span>
+                        <Badge 
+                          variant="outline"
+                          style={{ borderColor: RARITY_COLORS[foundMaterial.rarity], color: RARITY_COLORS[foundMaterial.rarity] }}
+                        >
+                          {foundMaterial.rarity}
+                        </Badge>
+                      </div>
+                      <p className="text-emerald-200/60 text-xs mt-1">{foundMaterial.description}</p>
                     </div>
-                    <Badge 
-                      variant="outline"
-                      style={{ borderColor: RARITY_COLORS[foundMaterial.rarity], color: RARITY_COLORS[foundMaterial.rarity] }}
-                    >
-                      {foundMaterial.rarity}
-                    </Badge>
                   </div>
                   <p className="text-emerald-200/70 text-sm mb-2">
                     Roll to determine how much you gather. DC {getRarityDC(foundMaterial.rarity)} based on rarity.
@@ -1787,6 +1797,15 @@ export default function TradeExplore() {
                   (gatherQuantityRoll.total || gatherQuantityRoll.roll) >= gatherQuantityRoll.dc ? 'bg-emerald-900/40 border-emerald-500/50' :
                   'bg-stone-900/50 border-stone-600/50'
                 }`}>
+                  {getMaterialImage(foundMaterial.slug) && (
+                    <div className="flex justify-center mb-3">
+                      <img 
+                        src={getMaterialImage(foundMaterial.slug)} 
+                        alt={foundMaterial.name}
+                        className="w-20 h-20 object-contain rounded-lg border border-amber-500/40 bg-stone-800/50"
+                      />
+                    </div>
+                  )}
                   <div className="flex items-center justify-center gap-4 mb-3">
                     <div className="text-center">
                       <div className={`text-4xl font-bold ${
