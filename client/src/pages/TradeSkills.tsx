@@ -2212,23 +2212,23 @@ export default function TradeSkills() {
                       {lastTransactionResult && (
                         <div className={`p-4 rounded-lg ${
                           lastTransactionResult.success
-                            ? 'bg-green-100 border-green-400'
+                            ? (lastTransactionResult.haggleSuccess ? 'bg-green-100 border-green-400' : 'bg-amber-100 border-amber-400')
                             : 'bg-red-100 border-red-400'
                         } border-2 mb-3`}>
                           <div className="flex items-center gap-2 mb-2">
                             {lastTransactionResult.success ? (
-                              <Check className="w-5 h-5 text-green-600" />
+                              <Check className="w-5 h-5 text-amber-600" />
                             ) : (
                               <X className="w-5 h-5 text-red-600" />
                             )}
                             <span className={`font-bold ${
-                              lastTransactionResult.success ? 'text-green-800' : 'text-red-800'
+                              lastTransactionResult.success ? 'text-amber-800' : 'text-red-800'
                             }`}>
-                              {lastTransactionResult.success ? 'Success!' : 'Failed'}
+                              {lastTransactionResult.success ? 'Transaction Complete' : 'Failed'}
                             </span>
                           </div>
                           <p className={`text-sm font-medium ${
-                            lastTransactionResult.success ? 'text-green-700' : 'text-red-700'
+                            lastTransactionResult.success ? 'text-amber-700' : 'text-red-700'
                           }`}>
                             {lastTransactionResult.message}
                           </p>
@@ -2249,10 +2249,10 @@ export default function TradeSkills() {
                             </div>
                           )}
                           {lastTransactionResult.haggleSuccess !== undefined && (
-                            <div className={`mt-2 p-2 rounded font-bold text-center ${
+                            <div className={`mt-3 p-3 rounded-lg font-bold text-center text-lg border-2 ${
                               lastTransactionResult.haggleSuccess 
-                                ? 'bg-purple-100 text-purple-800' 
-                                : 'bg-orange-100 text-orange-800'
+                                ? 'bg-green-100 text-green-800 border-green-400' 
+                                : 'bg-red-100 text-red-800 border-red-400'
                             }`}>
                               {lastTransactionResult.haggleSuccess ? '✨ Haggle Won!' : '💀 Haggle Lost!'}
                             </div>
