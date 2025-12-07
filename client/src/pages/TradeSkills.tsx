@@ -1575,7 +1575,7 @@ export default function TradeSkills() {
                   <CardContent>
                     <ScrollArea className="h-48">
                       {materialInventory && materialInventory.length > 0 ? (
-                        <div className="space-y-2">
+                        <div className="space-y-2 pr-4">
                           {materialInventory.map((item: MaterialInventory) => {
                             const material = getMaterialBySlug(item.materialId);
                             const materialData = (item as any).materialDetails;
@@ -1584,17 +1584,17 @@ export default function TradeSkills() {
                             return (
                               <div
                                 key={item.materialId}
-                                className="flex items-center justify-between p-2 bg-amber-100 rounded border border-amber-300"
+                                className="flex items-center gap-2 p-2 bg-amber-100 rounded border border-amber-300"
                               >
-                                <div className="flex-1 min-w-0 mr-2">
+                                <div className="flex-1 min-w-0">
                                   <div className="font-semibold text-amber-900 truncate">{displayName}</div>
                                   {displayDesc && (
                                     <div className="text-xs text-amber-700 truncate">{displayDesc}</div>
                                   )}
                                 </div>
-                                <Badge variant="outline" className="bg-amber-200 border-amber-400 text-amber-900 flex-shrink-0">
+                                <span className="bg-amber-200 border border-amber-400 text-amber-900 px-2 py-0.5 rounded text-sm font-medium whitespace-nowrap">
                                   x{item.quantity}
-                                </Badge>
+                                </span>
                               </div>
                             );
                           })}
