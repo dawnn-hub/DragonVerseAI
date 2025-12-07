@@ -41,10 +41,33 @@ import { BIOME_TILE_SETS, getTileForHex, CAMP_TILE, shouldBeObstacle, getObstacl
 import { getMaterialImage } from "@/lib/materialImages";
 import { getMonsterImage } from "@/lib/monsterImages";
 
-const EXPLORE_GRID_SIZE = 30;
+const HEX_RADIUS = 24;
 const BASE_HEX_SIZE = 40;
 const CANVAS_WIDTH = 1200;
 const CANVAS_HEIGHT = 900;
+
+function isInsideHexMap(q: number, r: number): boolean {
+  const s = -q - r;
+  return Math.abs(q) <= HEX_RADIUS && Math.abs(r) <= HEX_RADIUS && Math.abs(s) <= HEX_RADIUS;
+}
+
+function getHexMapCoordinates(): Array<{ q: number; r: number }> {
+  const coords: Array<{ q: number; r: number }> = [];
+  for (let q = -HEX_RADIUS; q <= HEX_RADIUS; q++) {
+    const r1 = Math.max(-HEX_RADIUS, -q - HEX_RADIUS);
+    const r2 = Math.min(HEX_RADIUS, -q + HEX_RADIUS);
+    for (let r = r1; r <= r2; r++) {
+      coords.push({ q, r });
+    }
+  }
+  return coords;
+}
+
+const HEX_MAP_COORDS = getHexMapCoordinates();
+
+function getHexCount(): number {
+  return HEX_MAP_COORDS.length;
+}
 
 const BIOME_TEXTURES: Record<string, { base: string; accent: string; fog: string; light: string }> = {
   "meadow": { base: "#4a7c32", accent: "#5d9340", fog: "#1a2a12", light: "#6ba348" },
@@ -184,11 +207,11 @@ export default function TradeExplore() {
   const [isDragging, setIsDragging] = useState(false);
   const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
   const [hoverHex, setHoverHex] = useState<{ q: number; r: number } | null>(null);
-  const [playerPosition, setPlayerPosition] = useState<{ q: number; r: number }>({ q: 15, r: 15 });
+  const [playerPosition, setPlayerPosition] = useState<{ q: number; r: number }>({ q: 0, r: 0 });
   const [isMoving, setIsMoving] = useState(false);
   const [playerImage, setPlayerImage] = useState<HTMLImageElement | null>(null);
   
-  const [revealedHexes, setRevealedHexes] = useState<Set<string>>(new Set(['15,15']));
+  const [revealedHexes, setRevealedHexes] = useState<Set<string>>(new Set(['0,0']));
   const [materialNodes, setMaterialNodes] = useState<MaterialNode[]>([]);
   
   const [gatheringNode, setGatheringNode] = useState<MaterialNode | null>(null);
@@ -245,7 +268,7 @@ export default function TradeExplore() {
     queryKey: [`/api/trade/characters/${characterId}/explore-hexes`, regionSlug],
     queryFn: async () => {
       const res = await fetch(`/api/trade/characters/${characterId}/explore-hexes?region=${regionSlug}`, { credentials: 'include' });
-      if (!res.ok) return { hexes: [], currentPosition: { q: 15, r: 15 }, nodes: [] };
+      if (!res.ok) return { hexes: [], currentPosition: { q: 0, r: 0 }, nodes: [] };
       return res.json();
     },
     enabled: !!characterId && !!regionSlug
@@ -274,7 +297,7 @@ export default function TradeExplore() {
 
   useEffect(() => {
     if (hexData) {
-      let pos = { q: 15, r: 15 };
+      let pos = { q: 0, r: 0 };
       if (hexData.currentPosition) {
         pos = hexData.currentPosition;
         setPlayerPosition(pos);
@@ -284,7 +307,7 @@ export default function TradeExplore() {
       if (hexData.hexes && Array.isArray(hexData.hexes)) {
         hexData.hexes.forEach((h: any) => revealed.add(`${h.q},${h.r}`));
       }
-      revealed.add('15,15');
+      revealed.add('0,0');
       revealed.add(`${pos.q},${pos.r}`);
       setRevealedHexes(revealed);
       
@@ -355,13 +378,11 @@ export default function TradeExplore() {
     
     const obstacles = new Map<string, string>();
     const seed = regionSlug.split('').reduce((a, c) => a + c.charCodeAt(0), 0);
-    for (let q = 1; q <= EXPLORE_GRID_SIZE; q++) {
-      for (let r = 1; r <= EXPLORE_GRID_SIZE; r++) {
-        if (q === 15 && r === 15) continue;
-        const result = shouldBeObstacle(q, r, seed);
-        if (result.isObstacle) {
-          obstacles.set(`${q},${r}`, String(result.obstacleIndex));
-        }
+    for (const { q, r } of HEX_MAP_COORDS) {
+      if (q === 0 && r === 0) continue;
+      const result = shouldBeObstacle(q, r, seed);
+      if (result.isObstacle) {
+        obstacles.set(`${q},${r}`, String(result.obstacleIndex));
       }
     }
     setObstacleHexes(obstacles);
@@ -486,7 +507,7 @@ export default function TradeExplore() {
         const targetQ = fromPos.q + dq;
         const targetR = fromPos.r + dr;
         
-        if (targetQ < 1 || targetQ > EXPLORE_GRID_SIZE || targetR < 1 || targetR > EXPLORE_GRID_SIZE) continue;
+        if (!isInsideHexMap(targetQ, targetR)) continue;
         
         const dist = hexDistance(fromPos, { q: targetQ, r: targetR });
         if (dist > visionRange) continue;
@@ -1531,7 +1552,7 @@ export default function TradeExplore() {
       return;
     }
     
-    if (q >= 1 && q <= EXPLORE_GRID_SIZE && r >= 1 && r <= EXPLORE_GRID_SIZE) {
+    if (isInsideHexMap(q, r)) {
       setIsMoving(true);
       moveMutation.mutate({ targetQ: q, targetR: r });
     }
@@ -1662,8 +1683,7 @@ export default function TradeExplore() {
       ctx.closePath();
     };
 
-    for (let q = 1; q <= EXPLORE_GRID_SIZE; q++) {
-      for (let r = 1; r <= EXPLORE_GRID_SIZE; r++) {
+    for (const { q, r } of HEX_MAP_COORDS) {
         const { x, y } = hexToPixel(q, r);
         
         if (x < -hexSize * 2 || x > CANVAS_WIDTH + hexSize * 2 ||
@@ -1682,7 +1702,7 @@ export default function TradeExplore() {
           ctx.clip();
           
           let tileSrc: string;
-          if (q === 15 && r === 15) {
+          if (q === 0 && r === 0) {
             tileSrc = CAMP_TILE;
           } else if (isObstacle && obstacleType !== undefined) {
             const obstacleIndex = parseInt(obstacleType, 10) || 0;
@@ -1721,7 +1741,7 @@ export default function TradeExplore() {
           continue;
         }
 
-        if (q === 15 && r === 15) {
+        if (q === 0 && r === 0) {
           ctx.save();
           ctx.fillStyle = '#ffd700';
           ctx.font = `bold ${Math.floor(hexSize * 0.6)}px sans-serif`;
@@ -1764,10 +1784,9 @@ export default function TradeExplore() {
           ctx.fill();
         }
 
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
-        ctx.lineWidth = 1;
-        ctx.stroke();
-      }
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
     }
 
     const { x: px, y: py } = hexToPixel(playerPosition.q, playerPosition.r);
@@ -1813,7 +1832,7 @@ export default function TradeExplore() {
     const x = (e.clientX - rect.left) * scaleX;
     const y = (e.clientY - rect.top) * scaleY;
     const hex = pixelToHex(x, y);
-    if (hex.q >= 1 && hex.q <= EXPLORE_GRID_SIZE && hex.r >= 1 && hex.r <= EXPLORE_GRID_SIZE) {
+    if (isInsideHexMap(hex.q, hex.r)) {
       setHoverHex(hex);
     } else {
       setHoverHex(null);
@@ -1840,7 +1859,7 @@ export default function TradeExplore() {
     const x = (e.clientX - rect.left) * scaleX;
     const y = (e.clientY - rect.top) * scaleY;
     const hex = pixelToHex(x, y);
-    if (hex.q >= 1 && hex.q <= EXPLORE_GRID_SIZE && hex.r >= 1 && hex.r <= EXPLORE_GRID_SIZE) {
+    if (isInsideHexMap(hex.q, hex.r)) {
       handleHexClick(hex.q, hex.r);
     }
   };
@@ -1896,7 +1915,7 @@ export default function TradeExplore() {
 
   const currentNode = getNodeAt(playerPosition.q, playerPosition.r);
   const exploredCount = revealedHexes.size;
-  const totalHexes = EXPLORE_GRID_SIZE * EXPLORE_GRID_SIZE;
+  const totalHexes = getHexCount();
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-amber-950 via-stone-900 to-stone-950">
