@@ -62,9 +62,11 @@ export default function Home() {
               </div>
               <div>
                 <h3 className="text-xl font-serif font-bold text-primary mb-2">Welcome, Adventurer!</h3>
+                <p className="text-muted-foreground leading-relaxed mb-3">
+                  <span className="text-accent font-semibold">Solo Mode</span> is now available with AI-powered adventures and tactical combat!
+                </p>
                 <p className="text-muted-foreground leading-relaxed">
-                  Only <span className="text-accent font-semibold">Solo Mode</span> is available at this time. 
-                  Multiplayer features are coming soon!
+                  <span className="text-green-500 font-semibold">NEW: Trade Skills</span> - Explore Bunny Berry Hills! Gather materials across 8 unique biomes, learn crafting professions, and trade with Grink the goblin merchant.
                 </p>
               </div>
             </div>
