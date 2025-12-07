@@ -593,6 +593,10 @@ export default function TradeSkills() {
   const [recipeSortOrder, setRecipeSortOrder] = useState<"asc" | "desc">("asc");
   const [recipeRarityFilter, setRecipeRarityFilter] = useState<string>("all");
   const [recipeTypeFilter, setRecipeTypeFilter] = useState<string>("all");
+  const [showQuestCompleteDialog, setShowQuestCompleteDialog] = useState(false);
+  const [completingQuest, setCompletingQuest] = useState<any>(null);
+  const [selectedXpDestination, setSelectedXpDestination] = useState<string>("adventure");
+  const [isCompletingQuest, setIsCompletingQuest] = useState(false);
 
   useEffect(() => {
     const updateTime = () => {
@@ -1220,6 +1224,52 @@ export default function TradeSkills() {
       });
     }
   });
+
+  const confirmCompleteQuest = async () => {
+    if (!completingQuest || !characterId) return;
+    
+    setIsCompletingQuest(true);
+    try {
+      const res = await fetch(`/api/trade/characters/${characterId}/quests/${completingQuest.id}/complete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ 
+          xpDestination: selectedXpDestination,
+          professionId: selectedXpDestination !== 'adventure' ? selectedXpDestination : undefined
+        })
+      });
+      
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || "Failed to complete quest");
+      }
+      
+      const data = await res.json();
+      
+      toast({
+        title: "Quest Complete!",
+        description: `${completingQuest.title} completed! Rewards collected.`
+      });
+      
+      queryClient.invalidateQueries({ queryKey: [`/api/trade/characters/${characterId}/quests`] });
+      queryClient.invalidateQueries({ queryKey: [`/api/characters/${characterId}`] });
+      queryClient.invalidateQueries({ queryKey: [`/api/trade/characters/${characterId}/professions`] });
+      queryClient.invalidateQueries({ queryKey: [`/api/trade/characters/${characterId}/quest-board`] });
+      
+      setShowQuestCompleteDialog(false);
+      setCompletingQuest(null);
+      setSelectedXpDestination("adventure");
+    } catch (err: any) {
+      toast({
+        title: "Completion Failed",
+        description: err.message || "Could not complete quest",
+        variant: "destructive"
+      });
+    } finally {
+      setIsCompletingQuest(false);
+    }
+  };
 
   const startHaggleMutation = useMutation({
     mutationFn: async ({ itemName, basePrice, isBuying }: { itemName: string; basePrice: number; isBuying: boolean }) => {
@@ -2543,15 +2593,32 @@ export default function TradeSkills() {
                                     </div>
                                   );
                                 })}
-                                <div className="flex items-center gap-3 mt-2 pt-2 border-t border-amber-200">
-                                  <div className="flex items-center gap-1 text-xs">
-                                    <Coins className="w-3 h-3 text-yellow-600" />
-                                    <span className="font-medium text-amber-800">{quest.rewardGold || 0} gp</span>
+                                <div className="flex items-center justify-between gap-3 mt-2 pt-2 border-t border-amber-200">
+                                  <div className="flex items-center gap-3">
+                                    <div className="flex items-center gap-1 text-xs">
+                                      <Coins className="w-3 h-3 text-yellow-600" />
+                                      <span className="font-medium text-amber-800">{quest.rewardGold || 0} gp</span>
+                                    </div>
+                                    <div className="flex items-center gap-1 text-xs">
+                                      <Star className="w-3 h-3 text-purple-500" />
+                                      <span className="font-medium text-purple-700">{quest.rewardXp || 0} XP</span>
+                                    </div>
                                   </div>
-                                  <div className="flex items-center gap-1 text-xs">
-                                    <Star className="w-3 h-3 text-purple-500" />
-                                    <span className="font-medium text-purple-700">{quest.rewardXp || 0} XP</span>
-                                  </div>
+                                  {quest.objectives?.every((obj: any) => obj.completed) && (
+                                    <Button
+                                      size="sm"
+                                      onClick={() => {
+                                        setCompletingQuest(quest);
+                                        setSelectedXpDestination("adventure");
+                                        setShowQuestCompleteDialog(true);
+                                      }}
+                                      className="bg-emerald-600 hover:bg-emerald-500 text-xs h-7"
+                                      data-testid={`complete-quest-${quest.id}`}
+                                    >
+                                      <Check className="w-3 h-3 mr-1" />
+                                      Complete
+                                    </Button>
+                                  )}
                                 </div>
                               </div>
                             );
@@ -3324,6 +3391,117 @@ export default function TradeSkills() {
             >
               <Check className="w-4 h-4 mr-2" />
               Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={showQuestCompleteDialog} onOpenChange={setShowQuestCompleteDialog}>
+        <DialogContent className="bg-amber-50 border-2 border-amber-300 max-w-md">
+          <DialogHeader>
+            <DialogTitle className="font-display text-amber-800 flex items-center gap-2">
+              <Sparkles className="w-5 h-5 text-yellow-500" />
+              Complete Quest
+            </DialogTitle>
+            <DialogDescription className="text-amber-700">
+              {completingQuest?.title}
+            </DialogDescription>
+          </DialogHeader>
+          
+          <div className="space-y-4">
+            <div className="p-3 bg-amber-100 rounded-lg border border-amber-200">
+              <h4 className="text-sm font-semibold text-amber-800 mb-2">Rewards</h4>
+              <div className="flex items-center gap-4">
+                <div className="flex items-center gap-2">
+                  <Coins className="w-5 h-5 text-yellow-600" />
+                  <span className="text-amber-900 font-medium">{completingQuest?.rewardGold || 0} gold</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Star className="w-5 h-5 text-purple-500" />
+                  <span className="text-purple-700 font-medium">{completingQuest?.rewardXp || 0} XP</span>
+                </div>
+              </div>
+            </div>
+            
+            <div className="space-y-2">
+              <h4 className="text-sm font-semibold text-amber-800">Where should the XP go?</h4>
+              
+              <button
+                onClick={() => setSelectedXpDestination('adventure')}
+                className={`w-full text-left p-3 rounded-lg border transition-all ${
+                  selectedXpDestination === 'adventure' 
+                    ? 'bg-blue-100 border-blue-400' 
+                    : 'bg-white border-amber-200 hover:border-blue-300'
+                }`}
+                data-testid="button-xp-adventure"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-amber-900 font-medium">Adventure XP</span>
+                  {selectedXpDestination === 'adventure' && (
+                    <Badge className="bg-blue-500 text-xs">Selected</Badge>
+                  )}
+                </div>
+                <p className="text-xs text-amber-600 mt-1">Add to your character's level progression</p>
+              </button>
+              
+              {professionProgress && (professionProgress as any[]).map((prof: any) => {
+                const profId = prof.profession_id || prof.id;
+                const profName = prof.professionDetails?.name || prof.name || 'Unknown';
+                const profRank = prof.rank || 'Novice';
+                const profXp = prof.current_xp || 0;
+                
+                return (
+                  <button
+                    key={profId}
+                    onClick={() => setSelectedXpDestination(profId)}
+                    className={`w-full text-left p-3 rounded-lg border transition-all ${
+                      selectedXpDestination === profId 
+                        ? 'bg-emerald-100 border-emerald-400' 
+                        : 'bg-white border-amber-200 hover:border-emerald-300'
+                    }`}
+                    data-testid={`button-xp-profession-${profId}`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-amber-900 font-medium">{profName}</span>
+                      {selectedXpDestination === profId && (
+                        <Badge className="bg-emerald-500 text-xs">Selected</Badge>
+                      )}
+                    </div>
+                    <p className="text-xs text-amber-600 mt-1">{profRank} - {profXp} XP</p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          
+          <DialogFooter className="gap-2">
+            <Button
+              variant="outline"
+              onClick={() => {
+                setShowQuestCompleteDialog(false);
+                setCompletingQuest(null);
+              }}
+              className="border-amber-300 text-amber-700"
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={confirmCompleteQuest}
+              disabled={isCompletingQuest}
+              className="bg-emerald-600 hover:bg-emerald-500"
+              data-testid="button-confirm-complete"
+            >
+              {isCompletingQuest ? (
+                <>
+                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                  Completing...
+                </>
+              ) : (
+                <>
+                  <Sparkles className="w-4 h-4 mr-2" />
+                  Complete & Claim
+                </>
+              )}
             </Button>
           </DialogFooter>
         </DialogContent>
