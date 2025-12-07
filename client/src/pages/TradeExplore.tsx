@@ -237,6 +237,17 @@ export default function TradeExplore() {
     enabled: !!characterId
   });
 
+  const { data: trainedProfessions } = useQuery({
+    queryKey: [`/api/trade/characters/${characterId}/professions`],
+    queryFn: async () => {
+      const res = await fetch(`/api/trade/characters/${characterId}/professions`, { credentials: 'include' });
+      if (!res.ok) return [];
+      const data = await res.json();
+      return Array.isArray(data) ? data : (data.professions || data.progress || []);
+    },
+    enabled: !!characterId
+  });
+
   useEffect(() => {
     if (hexData) {
       let pos = { q: 15, r: 15 };
@@ -567,9 +578,58 @@ export default function TradeExplore() {
     const spellMod = getSpellcastingMod();
     
     const equipment = character.equipment as Record<string, any> | undefined;
-    const mainHand = equipment?.mainHand;
-    const offHand = equipment?.offHand;
-    const ranged = equipment?.ranged;
+    const inventory = character.inventory as Array<{ 
+      name?: string; 
+      type?: string; 
+      damage?: string;
+      damageDice?: string;
+      damageType?: string;
+      equipped?: boolean;
+      attackBonus?: number;
+      damageBonus?: number;
+      properties?: string[];
+    }> | undefined;
+    
+    const findWeaponInInventory = (weaponRef: string | undefined) => {
+      if (!weaponRef || !inventory) return null;
+      const refLower = weaponRef.toLowerCase().trim();
+      return inventory.find(item => {
+        const isWeapon = item.type?.toLowerCase() === 'weapon' || 
+          (item as any).category?.toLowerCase() === 'weapon' ||
+          !!(item.damage || item.damageDice);
+        if (!isWeapon) return false;
+        
+        const nameMatch = item.name?.toLowerCase().trim() === refLower;
+        const idMatch = typeof (item as any).id === 'string' && (item as any).id.toLowerCase().trim() === refLower;
+        const slugMatch = typeof (item as any).slug === 'string' && (item as any).slug.toLowerCase().trim() === refLower;
+        const itemIdMatch = typeof (item as any).itemId === 'string' && (item as any).itemId.toLowerCase().trim() === refLower;
+        return nameMatch || idMatch || slugMatch || itemIdMatch;
+      });
+    };
+    
+    const extractWeaponRef = (equipRef: any): string | undefined => {
+      if (!equipRef) return undefined;
+      if (typeof equipRef === 'string') return equipRef;
+      if (typeof equipRef === 'object') {
+        return equipRef.name || equipRef.id || equipRef.itemId || equipRef.slug || undefined;
+      }
+      return undefined;
+    };
+    
+    const mainHandWeaponName = extractWeaponRef(equipment?.mainHandWeapon) || extractWeaponRef(equipment?.mainHand);
+    const offHandWeaponName = extractWeaponRef(equipment?.offHandWeapon) || extractWeaponRef(equipment?.offHand);
+    const rangedWeaponName = extractWeaponRef(equipment?.rangedWeapon) || extractWeaponRef(equipment?.ranged);
+    
+    const mainHandWeapon = findWeaponInInventory(mainHandWeaponName) || 
+      (typeof equipment?.mainHand === 'object' ? equipment.mainHand : null);
+    const offHandWeapon = findWeaponInInventory(offHandWeaponName) ||
+      (typeof equipment?.offHand === 'object' ? equipment.offHand : null);
+    const rangedWeapon = findWeaponInInventory(rangedWeaponName) ||
+      (typeof equipment?.ranged === 'object' ? equipment.ranged : null);
+    
+    const equippedWeapons = inventory?.filter(item => 
+      item.type?.toLowerCase() === 'weapon' && item.equipped
+    ) || [];
     
     const addWeaponOption = (weapon: any, slot: string) => {
       if (!weapon || !weapon.name) return;
@@ -589,8 +649,18 @@ export default function TradeExplore() {
       const attackBonus = abilityMod + profBonus + (weapon.attackBonus || 0);
       const damageBonus = abilityMod + (weapon.damageBonus || 0);
       
-      const damageDice = weapon.damageDice || weapon.damage || '1d6';
-      const damageType = weapon.damageType || 'slashing';
+      let damageDice = weapon.damageDice || '1d6';
+      let damageType = weapon.damageType || 'slashing';
+      
+      if (weapon.damage && typeof weapon.damage === 'string') {
+        const damageMatch = weapon.damage.match(/^(\d+d\d+(?:\s*\+\s*\d+)?)\s*(\w+)?/i);
+        if (damageMatch) {
+          damageDice = damageMatch[1].replace(/\s/g, '');
+          if (damageMatch[2]) {
+            damageType = damageMatch[2].toLowerCase();
+          }
+        }
+      }
       
       const breakdown = [];
       breakdown.push(isRanged ? `DEX ${dexMod >= 0 ? '+' : ''}${dexMod}` : 
@@ -599,20 +669,25 @@ export default function TradeExplore() {
       breakdown.push(`Prof +${profBonus}`);
       if (weapon.attackBonus) breakdown.push(`Magic +${weapon.attackBonus}`);
       
-      options.push({
-        name: weapon.name,
-        type: 'weapon',
-        attackBonus,
-        damageDice,
-        damageBonus,
-        damageType,
-        breakdown
-      });
+      const alreadyAdded = options.some(opt => opt.name === weapon.name);
+      if (!alreadyAdded) {
+        options.push({
+          name: weapon.name,
+          type: 'weapon',
+          attackBonus,
+          damageDice,
+          damageBonus,
+          damageType,
+          breakdown
+        });
+      }
     };
     
-    addWeaponOption(mainHand, 'mainHand');
-    if (offHand && offHand.category !== 'shield') addWeaponOption(offHand, 'offHand');
-    addWeaponOption(ranged, 'ranged');
+    if (mainHandWeapon) addWeaponOption(mainHandWeapon, 'mainHand');
+    if (offHandWeapon && offHandWeapon.type?.toLowerCase() !== 'shield') addWeaponOption(offHandWeapon, 'offHand');
+    if (rangedWeapon) addWeaponOption(rangedWeapon, 'ranged');
+    
+    equippedWeapons.forEach(weapon => addWeaponOption(weapon, 'equipped'));
     
     if (options.length === 0) {
       const unarmedBonus = strMod + profBonus;
@@ -2440,66 +2515,84 @@ export default function TradeExplore() {
           </DialogHeader>
           
           <div className="space-y-2 max-h-64 overflow-y-auto">
-            {[
-              { id: 'smith', name: 'Smithing', desc: 'Metal weapons and armor' },
-              { id: 'leatherworker', name: 'Leatherworking', desc: 'Leather armor and bags' },
-              { id: 'tailor', name: 'Tailoring', desc: 'Cloth armor and cloaks' },
-              { id: 'alchemist', name: 'Alchemy', desc: 'Potions and elixirs' },
-              { id: 'cook', name: 'Cooking', desc: 'Food buffs and rations' },
-              { id: 'jeweler', name: 'Jewelcrafting', desc: 'Rings and amulets' },
-              { id: 'woodcarver', name: 'Woodcarving', desc: 'Bows and staves' },
-              { id: 'herbalist', name: 'Herbalism', desc: 'Herbs and remedies' },
-            ].map(profession => (
-              <button
-                key={profession.id}
-                onClick={async () => {
-                  try {
-                    const res = await fetch(`/api/trade/characters/${characterId}/profession-xp`, {
-                      method: 'POST',
-                      headers: { 'Content-Type': 'application/json' },
-                      credentials: 'include',
-                      body: JSON.stringify({ 
-                        professionId: profession.id, 
-                        xpAmount: combatXPReward 
-                      })
-                    });
-                    
-                    if (res.ok) {
-                      toast({
-                        title: "Experience Gained!",
-                        description: `${profession.name} gained ${combatXPReward} XP from combat.`
-                      });
-                      addLogEntry({
-                        type: 'find',
-                        message: `${profession.name} +${combatXPReward} XP from combat victory`
-                      });
-                    } else {
-                      toast({
-                        title: "XP Applied",
-                        description: `${profession.name} would gain ${combatXPReward} XP (endpoint pending).`
-                      });
-                    }
-                  } catch (err) {
-                    toast({
-                      title: "XP Applied",
-                      description: `${profession.name} would gain ${combatXPReward} XP.`
-                    });
-                  }
-                  setShowProfessionXPDialog(false);
-                  setCombatXPReward(0);
-                }}
-                className="w-full text-left p-3 rounded-lg border bg-stone-700/50 border-stone-600 hover:border-emerald-500/50 transition-all"
-                data-testid={`button-profession-${profession.id}`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-amber-100 font-medium">{profession.name}</span>
-                  <Badge variant="outline" className="text-xs border-emerald-600/50 text-emerald-400">
-                    +{combatXPReward} XP
-                  </Badge>
-                </div>
-                <p className="text-xs text-amber-200/60 mt-1">{profession.desc}</p>
-              </button>
-            ))}
+            {(() => {
+              const professionsList = (trainedProfessions || []) as Array<{
+                profession_id?: string;
+                professionDetails?: { slug?: string; name?: string; description?: string };
+                id?: string;
+                name?: string;
+                current_xp?: number;
+                rank?: string;
+              }>;
+              
+              if (professionsList.length === 0) {
+                return (
+                  <div className="text-center py-4 text-amber-200/60">
+                    <p>You haven't trained any professions yet.</p>
+                    <p className="text-sm mt-2">Visit the Trade Skills hub to learn a profession first.</p>
+                  </div>
+                );
+              }
+              
+              return professionsList.map(profEntry => {
+                const profId = profEntry.profession_id || profEntry.professionDetails?.slug || profEntry.id || 'unknown';
+                const profName = profEntry.professionDetails?.name || profEntry.name || profId;
+                const profDesc = profEntry.professionDetails?.description || `${profEntry.rank || 'Novice'} crafting profession`;
+                
+                return (
+                  <button
+                    key={profId}
+                    onClick={async () => {
+                      try {
+                        const res = await fetch(`/api/trade/characters/${characterId}/profession-xp`, {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          credentials: 'include',
+                          body: JSON.stringify({ 
+                            professionId: profId, 
+                            xpAmount: combatXPReward 
+                          })
+                        });
+                        
+                        if (res.ok) {
+                          toast({
+                            title: "Experience Gained!",
+                            description: `${profName} gained ${combatXPReward} XP from combat.`
+                          });
+                          addLogEntry({
+                            type: 'find',
+                            message: `${profName} +${combatXPReward} XP from combat victory`
+                          });
+                          queryClient.invalidateQueries({ queryKey: [`/api/trade/characters/${characterId}/professions`] });
+                        } else {
+                          toast({
+                            title: "XP Applied",
+                            description: `${profName} would gain ${combatXPReward} XP (endpoint pending).`
+                          });
+                        }
+                      } catch (err) {
+                        toast({
+                          title: "XP Applied",
+                          description: `${profName} would gain ${combatXPReward} XP.`
+                        });
+                      }
+                      setShowProfessionXPDialog(false);
+                      setCombatXPReward(0);
+                    }}
+                    className="w-full text-left p-3 rounded-lg border bg-stone-700/50 border-stone-600 hover:border-emerald-500/50 transition-all"
+                    data-testid={`button-profession-${profId}`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-amber-100 font-medium">{profName}</span>
+                      <Badge variant="outline" className="text-xs border-emerald-600/50 text-emerald-400">
+                        +{combatXPReward} XP
+                      </Badge>
+                    </div>
+                    <p className="text-xs text-amber-200/60 mt-1">{profDesc}</p>
+                  </button>
+                );
+              });
+            })()}
           </div>
           
           <DialogFooter>
