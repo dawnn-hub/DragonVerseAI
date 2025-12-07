@@ -52,6 +52,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { BUNNY_BERRY_HILLS, BUNNY_BERRY_REGIONS, type TradeRegionData } from "@shared/tradeZones";
 import { CRAFTING_PROFESSIONS, getProfessionBySlug, getRecipesForProfession, CRAFTING_RECIPES, getRankForXp, type CraftingProfessionData, type CraftingRecipe } from "@shared/craftingProfessions";
 import { CRAFTING_MATERIALS, getMaterialsForRegion, getMaterialBySlug, type CraftingMaterialData } from "@shared/craftingMaterials";
@@ -1892,60 +1898,102 @@ export default function TradeSkills() {
                       {activeProjects && activeProjects.length > 0 ? (
                         <div className="space-y-3">
                           {activeProjects.filter((p: CraftingProject) => p.status === 'in_progress').map((project: CraftingProject) => {
-                            const startTime = project.startedAt || project.started_at || project.createdAt || project.created_at;
+                            const startTimeStr = project.startedAt || project.started_at || project.createdAt || project.created_at;
+                            const startTime = startTimeStr ? new Date(startTimeStr.replace(' ', 'T') + 'Z').getTime() : null;
                             const craftDays = project.craftingDays || project.crafting_days || 1;
                             const timeProgress = startTime 
-                              ? getTimeRemaining(new Date(startTime).getTime(), craftDays)
+                              ? getTimeRemaining(startTime, craftDays)
                               : null;
                             const displayPercent = timeProgress 
-                              ? Math.min(100, Math.floor(timeProgress.percentComplete))
-                              : project.progressPercent;
+                              ? Math.max(0, Math.min(100, Math.floor(timeProgress.percentComplete)))
+                              : Math.max(0, Math.min(100, project.progressPercent || 0));
                             const isReady = timeProgress?.isComplete ?? false;
+                            const existingRolls = (project as any).crafting_rolls || (project as any).craftingRolls || [];
                             
                             return (
-                              <div
-                                key={project.id}
-                                className={`p-3 rounded-lg border ${isReady ? 'bg-green-50 border-green-300' : 'bg-amber-50 border-amber-200'}`}
-                              >
-                                <div className="flex items-center justify-between mb-2">
-                                  <span className="font-bold text-amber-900">{project.recipeName || project.recipe_name || 'Unknown Recipe'}</span>
-                                  <span className={`text-sm ${isReady ? 'text-green-600 font-bold' : 'text-amber-600'}`}>
-                                    {isReady ? 'Ready!' : `${displayPercent}%`}
-                                  </span>
-                                </div>
-                                <Progress 
-                                  value={displayPercent} 
-                                  className={`h-2 mb-2 ${isReady ? '[&>div]:bg-green-500' : ''}`}
-                                />
-                                {timeProgress && !isReady && (
-                                  <div className="text-xs text-amber-600 mb-2 flex items-center gap-1">
-                                    <Clock className="w-3 h-3" />
-                                    <span>
-                                      {timeProgress.gameDaysRemaining > 0 && `${timeProgress.gameDaysRemaining}d `}
-                                      {timeProgress.gameHoursRemaining}h {timeProgress.gameMinutesRemaining}m game time remaining
-                                    </span>
-                                  </div>
-                                )}
-                                <Button
-                                  size="sm"
-                                  className={`w-full ${isReady ? 'bg-green-600 hover:bg-green-700' : 'bg-amber-600 hover:bg-amber-700'}`}
-                                  onClick={() => craftRollMutation.mutate(project.id)}
-                                  disabled={craftRollMutation.isPending}
-                                  data-testid={`button-craft-roll-${project.id}`}
-                                >
-                                  {isReady ? (
-                                    <>
-                                      <Check className="w-4 h-4 mr-2" />
-                                      Complete Crafting
-                                    </>
-                                  ) : (
-                                    <>
-                                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                                      Crafting in Progress...
-                                    </>
-                                  )}
-                                </Button>
-                              </div>
+                              <TooltipProvider key={project.id}>
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <div
+                                      className={`p-3 rounded-lg border cursor-pointer ${isReady ? 'bg-green-50 border-green-300' : 'bg-amber-50 border-amber-200'}`}
+                                    >
+                                      <div className="flex items-center justify-between mb-2">
+                                        <span className="font-bold text-amber-900">{project.recipeName || project.recipe_name || 'Unknown Recipe'}</span>
+                                        <span className={`text-sm ${isReady ? 'text-green-600 font-bold' : 'text-amber-600'}`}>
+                                          {isReady ? 'Ready!' : `${displayPercent}%`}
+                                        </span>
+                                      </div>
+                                      <Progress 
+                                        value={displayPercent} 
+                                        className={`h-2 mb-2 ${isReady ? '[&>div]:bg-green-500' : ''}`}
+                                      />
+                                      {timeProgress && !isReady && (
+                                        <div className="text-xs text-amber-600 mb-2 flex items-center gap-1">
+                                          <Clock className="w-3 h-3" />
+                                          <span>
+                                            {timeProgress.gameDaysRemaining > 0 && `${timeProgress.gameDaysRemaining}d `}
+                                            {timeProgress.gameHoursRemaining}h {timeProgress.gameMinutesRemaining}m game time remaining
+                                          </span>
+                                        </div>
+                                      )}
+                                      <Button
+                                        size="sm"
+                                        className={`w-full ${isReady ? 'bg-green-600 hover:bg-green-700' : 'bg-amber-600 hover:bg-amber-700'}`}
+                                        onClick={() => craftRollMutation.mutate(project.id)}
+                                        disabled={craftRollMutation.isPending || !isReady}
+                                        data-testid={`button-craft-roll-${project.id}`}
+                                      >
+                                        {isReady ? (
+                                          <>
+                                            <Check className="w-4 h-4 mr-2" />
+                                            Complete Crafting
+                                          </>
+                                        ) : (
+                                          <>
+                                            <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                                            Crafting in Progress...
+                                          </>
+                                        )}
+                                      </Button>
+                                    </div>
+                                  </TooltipTrigger>
+                                  <TooltipContent side="left" className="max-w-xs p-3 bg-amber-50 border-amber-300">
+                                    <div className="space-y-2">
+                                      <div className="font-bold text-amber-900 border-b border-amber-200 pb-1">
+                                        {project.recipeName || project.recipe_name}
+                                      </div>
+                                      <div className="text-xs text-amber-700 space-y-1">
+                                        <div>Status: <span className={isReady ? 'text-green-600 font-bold' : 'text-amber-600'}>{isReady ? 'Ready to Complete!' : 'In Progress'}</span></div>
+                                        <div>Crafting Days: {craftDays}</div>
+                                        <div>DC: {(project as any).base_dc || (project as any).baseDC || 10}</div>
+                                        <div>Progress: {displayPercent}%</div>
+                                      </div>
+                                      {existingRolls.length > 0 && (
+                                        <div className="pt-2 border-t border-amber-200">
+                                          <div className="text-xs font-semibold text-amber-800 mb-1">Roll History:</div>
+                                          <div className="space-y-1">
+                                            {existingRolls.map((roll: any, idx: number) => (
+                                              <div key={idx} className={`text-xs px-2 py-1 rounded ${
+                                                roll.outcome === 'critical_success' ? 'bg-yellow-100 text-yellow-800' :
+                                                roll.outcome === 'success' ? 'bg-green-100 text-green-800' :
+                                                roll.outcome === 'critical_failure' ? 'bg-red-100 text-red-800' :
+                                                'bg-orange-100 text-orange-800'
+                                              }`}>
+                                                Day {roll.day}: {roll.d20} + bonus = {roll.total} ({roll.outcome})
+                                              </div>
+                                            ))}
+                                          </div>
+                                        </div>
+                                      )}
+                                      {existingRolls.length === 0 && (
+                                        <div className="text-xs text-amber-500 italic pt-1">
+                                          No rolls yet - rolls happen when crafting completes
+                                        </div>
+                                      )}
+                                    </div>
+                                  </TooltipContent>
+                                </Tooltip>
+                              </TooltipProvider>
                             );
                           })}
                         </div>
