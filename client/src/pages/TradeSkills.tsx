@@ -2344,7 +2344,7 @@ export default function TradeSkills() {
 
           {selectedProfession && (
             <div className="space-y-4">
-              {/* Material Inventory Summary */}
+              {/* Material Inventory Summary - Only show materials used in this profession's recipes */}
               <Card className="bg-amber-50 border-amber-200">
                 <CardHeader className="pb-2">
                   <CardTitle className="text-sm font-display text-amber-800 flex items-center gap-2">
@@ -2353,20 +2353,38 @@ export default function TradeSkills() {
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="pt-0">
-                  {materialInventory && materialInventory.length > 0 ? (
-                    <div className="flex flex-wrap gap-2">
-                      {materialInventory.map((inv: MaterialInventory) => {
-                        const mat = getMaterialBySlug(inv.materialId);
-                        return (
-                          <Badge key={inv.materialId} variant="outline" className="text-amber-700">
-                            {mat?.name || inv.materialId}: {inv.quantity}
-                          </Badge>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <p className="text-sm text-amber-600 italic">No materials gathered yet.</p>
-                  )}
+                  {(() => {
+                    const professionRecipes = getRecipesForProfession(selectedProfession.slug);
+                    const neededMaterialSlugs = new Set<string>();
+                    professionRecipes.forEach(recipe => {
+                      recipe.materials.forEach(m => neededMaterialSlugs.add(m.materialSlug));
+                    });
+                    
+                    const relevantMaterials = materialInventory?.filter((inv: MaterialInventory) => {
+                      const matId = inv.materialId || (inv as any).material_id;
+                      return neededMaterialSlugs.has(matId);
+                    }) || [];
+                    
+                    if (relevantMaterials.length === 0) {
+                      return <p className="text-sm text-amber-600 italic">No relevant materials for this profession yet.</p>;
+                    }
+                    
+                    return (
+                      <div className="flex flex-wrap gap-2">
+                        {relevantMaterials.map((inv: MaterialInventory) => {
+                          const matId = inv.materialId || (inv as any).material_id;
+                          const mat = getMaterialBySlug(matId);
+                          const materialData = (inv as any).materialDetails;
+                          const displayName = mat?.name || materialData?.name || matId;
+                          return (
+                            <Badge key={matId} variant="outline" className="text-amber-700 bg-amber-100">
+                              {displayName}: {inv.quantity}
+                            </Badge>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
                 </CardContent>
               </Card>
 
