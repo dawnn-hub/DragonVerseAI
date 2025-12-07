@@ -1,6 +1,16 @@
 import berryMeadows1 from '@assets/generated_images/berry_meadows_hex_tile_1.png';
 import berryMeadows2 from '@assets/generated_images/berry_meadows_hex_tile_2.png';
 import berryMeadows3 from '@assets/generated_images/berry_meadows_hex_tile_3.png';
+import berryMeadows4 from '@assets/generated_images/berry_meadows_ground_texture_4.png';
+import berryMeadows5 from '@assets/generated_images/berry_meadows_ground_texture_5.png';
+import berryMeadows6 from '@assets/generated_images/berry_meadows_ground_texture_6.png';
+import berryMeadows7 from '@assets/generated_images/berry_meadows_ground_texture_7.png';
+import berryMeadows8 from '@assets/generated_images/berry_meadows_ground_texture_8.png';
+import berryMeadows9 from '@assets/generated_images/berry_meadows_ground_texture_9.png';
+import berryMeadows10 from '@assets/generated_images/berry_meadows_ground_texture_10.png';
+import berryMeadows11 from '@assets/generated_images/berry_meadows_ground_texture_11.png';
+import berryMeadows12 from '@assets/generated_images/berry_meadows_ground_texture_12.png';
+import berryMeadows13 from '@assets/generated_images/berry_meadows_ground_texture_13.png';
 
 import bunnyWarrens1 from '@assets/generated_images/bunny_warren_ground_texture_1.png';
 import bunnyWarrens2 from '@assets/generated_images/bunny_warren_ground_texture_2.png';
@@ -9,30 +19,100 @@ import bunnyWarrens4 from '@assets/generated_images/bunny_warren_ground_texture_
 import bunnyWarrens5 from '@assets/generated_images/bunny_warren_ground_texture_5.png';
 import bunnyWarrens6 from '@assets/generated_images/bunny_warren_ground_texture_6.png';
 import bunnyWarrens7 from '@assets/generated_images/bunny_warren_ground_texture_7.png';
+import bunnyWarrens8 from '@assets/generated_images/bunny_warrens_ground_texture_8.png';
+import bunnyWarrens9 from '@assets/generated_images/bunny_warrens_ground_texture_9.png';
+import bunnyWarrens10 from '@assets/generated_images/bunny_warrens_ground_texture_10.png';
+import bunnyWarrens11 from '@assets/generated_images/bunny_warrens_ground_texture_11.png';
+import bunnyWarrens12 from '@assets/generated_images/bunny_warrens_ground_texture_12.png';
+import bunnyWarrens13 from '@assets/generated_images/bunny_warrens_ground_texture_13.png';
+import bunnyWarrens14 from '@assets/generated_images/bunny_warrens_ground_texture_14.png';
+import bunnyWarrens15 from '@assets/generated_images/bunny_warrens_ground_texture_15.png';
+import bunnyWarrens16 from '@assets/generated_images/bunny_warrens_ground_texture_16.png';
+import bunnyWarrens17 from '@assets/generated_images/bunny_warrens_ground_texture_17.png';
 
 import potteryPits1 from '@assets/generated_images/pottery_pits_hex_tile_1.png';
 import potteryPits2 from '@assets/generated_images/pottery_pits_hex_tile_2.png';
 import potteryPits3 from '@assets/generated_images/pottery_pits_hex_tile_3.png';
+import potteryPits4 from '@assets/generated_images/pottery_pits_ground_texture_4.png';
+import potteryPits5 from '@assets/generated_images/pottery_pits_ground_texture_5.png';
+import potteryPits6 from '@assets/generated_images/pottery_pits_ground_texture_6.png';
+import potteryPits7 from '@assets/generated_images/pottery_pits_ground_texture_7.png';
+import potteryPits8 from '@assets/generated_images/pottery_pits_ground_texture_8.png';
+import potteryPits9 from '@assets/generated_images/pottery_pits_ground_texture_9.png';
+import potteryPits10 from '@assets/generated_images/pottery_pits_ground_texture_10.png';
+import potteryPits11 from '@assets/generated_images/pottery_pits_ground_texture_11.png';
+import potteryPits12 from '@assets/generated_images/pottery_pits_ground_texture_12.png';
+import potteryPits13 from '@assets/generated_images/pottery_pits_ground_texture_13.png';
 
 import crystalCaves1 from '@assets/generated_images/crystal_caves_hex_tile_1.png';
 import crystalCaves2 from '@assets/generated_images/crystal_caves_hex_tile_2.png';
 import crystalCaves3 from '@assets/generated_images/crystal_caves_hex_tile_3.png';
+import crystalCaves4 from '@assets/generated_images/crystal_caves_ground_texture_4.png';
+import crystalCaves5 from '@assets/generated_images/crystal_caves_ground_texture_5.png';
+import crystalCaves6 from '@assets/generated_images/crystal_caves_ground_texture_6.png';
+import crystalCaves7 from '@assets/generated_images/crystal_caves_ground_texture_7.png';
+import crystalCaves8 from '@assets/generated_images/crystal_caves_ground_texture_8.png';
+import crystalCaves9 from '@assets/generated_images/crystal_caves_ground_texture_9.png';
+import crystalCaves10 from '@assets/generated_images/crystal_caves_ground_texture_10.png';
+import crystalCaves11 from '@assets/generated_images/crystal_caves_ground_texture_11.png';
+import crystalCaves12 from '@assets/generated_images/crystal_caves_ground_texture_12.png';
+import crystalCaves13 from '@assets/generated_images/crystal_caves_ground_texture_13.png';
 
 import forgeFoothills1 from '@assets/generated_images/forge_foothills_hex_tile_1.png';
 import forgeFoothills2 from '@assets/generated_images/forge_foothills_hex_tile_2.png';
 import forgeFoothills3 from '@assets/generated_images/forge_foothills_hex_tile_3.png';
+import forgeFoothills4 from '@assets/generated_images/forge_foothills_ground_texture_4.png';
+import forgeFoothills5 from '@assets/generated_images/forge_foothills_ground_texture_5.png';
+import forgeFoothills6 from '@assets/generated_images/forge_foothills_ground_texture_6.png';
+import forgeFoothills7 from '@assets/generated_images/forge_foothills_ground_texture_7.png';
+import forgeFoothills8 from '@assets/generated_images/forge_foothills_ground_texture_8.png';
+import forgeFoothills9 from '@assets/generated_images/forge_foothills_ground_texture_9.png';
+import forgeFoothills10 from '@assets/generated_images/forge_foothills_ground_texture_10.png';
+import forgeFoothills11 from '@assets/generated_images/forge_foothills_ground_texture_11.png';
+import forgeFoothills12 from '@assets/generated_images/forge_foothills_ground_texture_12.png';
+import forgeFoothills13 from '@assets/generated_images/forge_foothills_ground_texture_13.png';
 
 import timberThickets1 from '@assets/generated_images/timber_thickets_hex_tile_1.png';
 import timberThickets2 from '@assets/generated_images/timber_thickets_hex_tile_2.png';
 import timberThickets3 from '@assets/generated_images/timber_thickets_hex_tile_3.png';
+import timberThickets4 from '@assets/generated_images/timber_thickets_ground_texture_4.png';
+import timberThickets5 from '@assets/generated_images/timber_thickets_ground_texture_5.png';
+import timberThickets6 from '@assets/generated_images/timber_thickets_ground_texture_6.png';
+import timberThickets7 from '@assets/generated_images/timber_thickets_ground_texture_7.png';
+import timberThickets8 from '@assets/generated_images/timber_thickets_ground_texture_8.png';
+import timberThickets9 from '@assets/generated_images/timber_thickets_ground_texture_9.png';
+import timberThickets10 from '@assets/generated_images/timber_thickets_ground_texture_10.png';
+import timberThickets11 from '@assets/generated_images/timber_thickets_ground_texture_11.png';
+import timberThickets12 from '@assets/generated_images/timber_thickets_ground_texture_12.png';
+import timberThickets13 from '@assets/generated_images/timber_thickets_ground_texture_13.png';
 
 import tinkerTarns1 from '@assets/generated_images/tinker_tarns_hex_tile_1.png';
 import tinkerTarns2 from '@assets/generated_images/tinker_tarns_hex_tile_2.png';
 import tinkerTarns3 from '@assets/generated_images/tinker_tarns_hex_tile_3.png';
+import tinkerTarns4 from '@assets/generated_images/tinkers_tarns_ground_texture_4.png';
+import tinkerTarns5 from '@assets/generated_images/tinkers_tarns_ground_texture_5.png';
+import tinkerTarns6 from '@assets/generated_images/tinkers_tarns_ground_texture_6.png';
+import tinkerTarns7 from '@assets/generated_images/tinkers_tarns_ground_texture_7.png';
+import tinkerTarns8 from '@assets/generated_images/tinkers_tarns_ground_texture_8.png';
+import tinkerTarns9 from '@assets/generated_images/tinkers_tarns_ground_texture_9.png';
+import tinkerTarns10 from '@assets/generated_images/tinkers_tarns_ground_texture_10.png';
+import tinkerTarns11 from '@assets/generated_images/tinkers_tarns_ground_texture_11.png';
+import tinkerTarns12 from '@assets/generated_images/tinkers_tarns_ground_texture_12.png';
+import tinkerTarns13 from '@assets/generated_images/tinkers_tarns_ground_texture_13.png';
 
 import weaversWeald1 from '@assets/generated_images/weavers_weald_hex_tile_1.png';
 import weaversWeald2 from '@assets/generated_images/weavers_weald_hex_tile_2.png';
 import weaversWeald3 from '@assets/generated_images/weavers_weald_hex_tile_3.png';
+import weaversWeald4 from '@assets/generated_images/weavers_weald_ground_texture_4.png';
+import weaversWeald5 from '@assets/generated_images/weavers_weald_ground_texture_5.png';
+import weaversWeald6 from '@assets/generated_images/weavers_weald_ground_texture_6.png';
+import weaversWeald7 from '@assets/generated_images/weavers_weald_ground_texture_7.png';
+import weaversWeald8 from '@assets/generated_images/weavers_weald_ground_texture_8.png';
+import weaversWeald9 from '@assets/generated_images/weavers_weald_ground_texture_9.png';
+import weaversWeald10 from '@assets/generated_images/weavers_weald_ground_texture_10.png';
+import weaversWeald11 from '@assets/generated_images/weavers_weald_ground_texture_11.png';
+import weaversWeald12 from '@assets/generated_images/weavers_weald_ground_texture_12.png';
+import weaversWeald13 from '@assets/generated_images/weavers_weald_ground_texture_13.png';
 
 import campTile from '@assets/generated_images/camp_hex_tile.png';
 
@@ -69,49 +149,49 @@ export interface BiomeTileSet {
 
 export const BIOME_TILE_SETS: Record<string, BiomeTileSet> = {
   "berry-meadows": {
-    tiles: [berryMeadows1, berryMeadows2, berryMeadows3],
+    tiles: [berryMeadows1, berryMeadows2, berryMeadows3, berryMeadows4, berryMeadows5, berryMeadows6, berryMeadows7, berryMeadows8, berryMeadows9, berryMeadows10, berryMeadows11, berryMeadows12, berryMeadows13],
     obstacles: [berryBramble, berryCart],
     fogColor: "#1a2a12",
     ambientColor: "#4a7c32"
   },
   "bunny-warrens": {
-    tiles: [bunnyWarrens1, bunnyWarrens2, bunnyWarrens3, bunnyWarrens4, bunnyWarrens5, bunnyWarrens6, bunnyWarrens7],
+    tiles: [bunnyWarrens1, bunnyWarrens2, bunnyWarrens3, bunnyWarrens4, bunnyWarrens5, bunnyWarrens6, bunnyWarrens7, bunnyWarrens8, bunnyWarrens9, bunnyWarrens10, bunnyWarrens11, bunnyWarrens12, bunnyWarrens13, bunnyWarrens14, bunnyWarrens15, bunnyWarrens16, bunnyWarrens17],
     obstacles: [bunnyWarrenSinkhole, bunnyWarrenSpore],
     fogColor: "#2a211a",
     ambientColor: "#6b5344"
   },
   "pottery-pits": {
-    tiles: [potteryPits1, potteryPits2, potteryPits3],
+    tiles: [potteryPits1, potteryPits2, potteryPits3, potteryPits4, potteryPits5, potteryPits6, potteryPits7, potteryPits8, potteryPits9, potteryPits10, potteryPits11, potteryPits12, potteryPits13],
     obstacles: [potteryMud, potteryKiln],
     fogColor: "#2a251f",
     ambientColor: "#7a6b5a"
   },
   "crystal-caves": {
-    tiles: [crystalCaves1, crystalCaves2, crystalCaves3],
+    tiles: [crystalCaves1, crystalCaves2, crystalCaves3, crystalCaves4, crystalCaves5, crystalCaves6, crystalCaves7, crystalCaves8, crystalCaves9, crystalCaves10, crystalCaves11, crystalCaves12, crystalCaves13],
     obstacles: [crystalSpire, crystalGeode],
     fogColor: "#1a1f2a",
     ambientColor: "#3d4a6b"
   },
   "forge-foothills": {
-    tiles: [forgeFoothills1, forgeFoothills2, forgeFoothills3],
+    tiles: [forgeFoothills1, forgeFoothills2, forgeFoothills3, forgeFoothills4, forgeFoothills5, forgeFoothills6, forgeFoothills7, forgeFoothills8, forgeFoothills9, forgeFoothills10, forgeFoothills11, forgeFoothills12, forgeFoothills13],
     obstacles: [forgeLava, forgeSlag],
     fogColor: "#2a120a",
     ambientColor: "#8b3a1a"
   },
   "timber-thickets": {
-    tiles: [timberThickets1, timberThickets2, timberThickets3],
+    tiles: [timberThickets1, timberThickets2, timberThickets3, timberThickets4, timberThickets5, timberThickets6, timberThickets7, timberThickets8, timberThickets9, timberThickets10, timberThickets11, timberThickets12, timberThickets13],
     obstacles: [timberRoots, timberHedge],
     fogColor: "#0c220e",
     ambientColor: "#1e5522"
   },
   "tinkers-tarns": {
-    tiles: [tinkerTarns1, tinkerTarns2, tinkerTarns3],
+    tiles: [tinkerTarns1, tinkerTarns2, tinkerTarns3, tinkerTarns4, tinkerTarns5, tinkerTarns6, tinkerTarns7, tinkerTarns8, tinkerTarns9, tinkerTarns10, tinkerTarns11, tinkerTarns12, tinkerTarns13],
     obstacles: [tinkerGears, tinkerAutomaton],
     fogColor: "#152230",
     ambientColor: "#3a5a7b"
   },
   "weavers-weald": {
-    tiles: [weaversWeald1, weaversWeald2, weaversWeald3],
+    tiles: [weaversWeald1, weaversWeald2, weaversWeald3, weaversWeald4, weaversWeald5, weaversWeald6, weaversWeald7, weaversWeald8, weaversWeald9, weaversWeald10, weaversWeald11, weaversWeald12, weaversWeald13],
     obstacles: [weaverCocoon, weaverWeb],
     fogColor: "#221a2a",
     ambientColor: "#5a3a6b"
