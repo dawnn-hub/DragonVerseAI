@@ -2522,9 +2522,15 @@ export default function TradeSkills() {
                                     Accept
                                   </Button>
                                 )}
-                                {isActive && (
-                                  <Badge className="bg-green-600">Active</Badge>
-                                )}
+                                {isActive && (() => {
+                                  const activeQuest = activeQuests?.find((q: any) => q.catalog_slug === quest.slug);
+                                  const allComplete = activeQuest?.objectives?.every((obj: any) => obj.completed);
+                                  return allComplete ? (
+                                    <Badge className="bg-emerald-600">Completed</Badge>
+                                  ) : (
+                                    <Badge className="bg-amber-500">In Progress</Badge>
+                                  );
+                                })()}
                               </div>
                             </CardContent>
                           </Card>
