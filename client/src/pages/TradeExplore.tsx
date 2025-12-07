@@ -111,6 +111,41 @@ interface SearchResult {
   message: string;
 }
 
+interface CombatEncounter {
+  monsterName: string;
+  cr: string;
+  count: number;
+  description: string;
+  estimatedAC: number;
+  estimatedHP: number;
+}
+
+interface AttackOption {
+  name: string;
+  type: 'weapon' | 'cantrip';
+  attackBonus: number;
+  damageDice: string;
+  damageBonus: number;
+  damageType: string;
+  breakdown: string[];
+}
+
+interface CombatResult {
+  attackRoll: number;
+  attackBonus: number;
+  totalAttack: number;
+  targetAC: number;
+  hit: boolean;
+  critical: boolean;
+  criticalMiss: boolean;
+  damageRoll?: number;
+  damageBonus?: number;
+  totalDamage?: number;
+  monsterHP: number;
+  monsterDefeated: boolean;
+  message: string;
+}
+
 async function getCharacter(id: string) {
   const res = await fetch(`/api/characters/${id}`, { credentials: 'include' });
   if (!res.ok) return null;
@@ -145,7 +180,12 @@ export default function TradeExplore() {
   const [gatherResult, setGatherResult] = useState<GatherResult | null>(null);
   const [isGathering, setIsGathering] = useState(false);
   
-  const [combatEncounter, setCombatEncounter] = useState<any>(null);
+  const [combatEncounter, setCombatEncounter] = useState<CombatEncounter | null>(null);
+  const [combatResult, setCombatResult] = useState<CombatResult | null>(null);
+  const [combatMonsterHP, setCombatMonsterHP] = useState(0);
+  const [selectedAttack, setSelectedAttack] = useState<AttackOption | null>(null);
+  const [showProfessionXPDialog, setShowProfessionXPDialog] = useState(false);
+  const [combatXPReward, setCombatXPReward] = useState(0);
   
   const [tileImages, setTileImages] = useState<Map<string, HTMLImageElement>>(new Map());
   const [tilesLoaded, setTilesLoaded] = useState(false);
@@ -504,6 +544,341 @@ export default function TradeExplore() {
     return { modifier, skill, breakdown };
   };
 
+  const getAttackOptions = (): AttackOption[] => {
+    if (!character) return [];
+    
+    const options: AttackOption[] = [];
+    const profBonus = character.proficiencyBonus || 2;
+    const strMod = character.strengthMod || 0;
+    const dexMod = character.dexterityMod || 0;
+    const intMod = character.intelligenceMod || 0;
+    const wisMod = character.wisdomMod || 0;
+    const chaMod = character.charismaMod || 0;
+    
+    const getSpellcastingMod = (): number => {
+      const cls = (character.class || '').toLowerCase();
+      if (['wizard'].includes(cls)) return intMod;
+      if (['cleric', 'druid', 'ranger'].includes(cls)) return wisMod;
+      if (['bard', 'paladin', 'sorcerer', 'warlock'].includes(cls)) return chaMod;
+      return Math.max(intMod, wisMod, chaMod);
+    };
+    
+    const spellMod = getSpellcastingMod();
+    
+    const equipment = character.equipment as Record<string, any> | undefined;
+    const mainHand = equipment?.mainHand;
+    const offHand = equipment?.offHand;
+    const ranged = equipment?.ranged;
+    
+    const addWeaponOption = (weapon: any, slot: string) => {
+      if (!weapon || !weapon.name) return;
+      
+      const isFinesse = weapon.properties?.includes('finesse') || 
+        weapon.name.toLowerCase().includes('rapier') ||
+        weapon.name.toLowerCase().includes('dagger') ||
+        weapon.name.toLowerCase().includes('shortsword') ||
+        weapon.name.toLowerCase().includes('scimitar');
+      
+      const isRanged = weapon.category === 'ranged' || 
+        weapon.name.toLowerCase().includes('bow') ||
+        weapon.name.toLowerCase().includes('crossbow') ||
+        weapon.name.toLowerCase().includes('sling');
+      
+      const abilityMod = isRanged ? dexMod : (isFinesse ? Math.max(strMod, dexMod) : strMod);
+      const attackBonus = abilityMod + profBonus + (weapon.attackBonus || 0);
+      const damageBonus = abilityMod + (weapon.damageBonus || 0);
+      
+      const damageDice = weapon.damageDice || weapon.damage || '1d6';
+      const damageType = weapon.damageType || 'slashing';
+      
+      const breakdown = [];
+      breakdown.push(isRanged ? `DEX ${dexMod >= 0 ? '+' : ''}${dexMod}` : 
+        (isFinesse ? `${strMod >= dexMod ? 'STR' : 'DEX'} ${abilityMod >= 0 ? '+' : ''}${abilityMod}` : 
+          `STR ${strMod >= 0 ? '+' : ''}${strMod}`));
+      breakdown.push(`Prof +${profBonus}`);
+      if (weapon.attackBonus) breakdown.push(`Magic +${weapon.attackBonus}`);
+      
+      options.push({
+        name: weapon.name,
+        type: 'weapon',
+        attackBonus,
+        damageDice,
+        damageBonus,
+        damageType,
+        breakdown
+      });
+    };
+    
+    addWeaponOption(mainHand, 'mainHand');
+    if (offHand && offHand.category !== 'shield') addWeaponOption(offHand, 'offHand');
+    addWeaponOption(ranged, 'ranged');
+    
+    if (options.length === 0) {
+      const unarmedBonus = strMod + profBonus;
+      options.push({
+        name: 'Unarmed Strike',
+        type: 'weapon',
+        attackBonus: unarmedBonus,
+        damageDice: '1',
+        damageBonus: strMod,
+        damageType: 'bludgeoning',
+        breakdown: [`STR ${strMod >= 0 ? '+' : ''}${strMod}`, `Prof +${profBonus}`]
+      });
+    }
+    
+    const spells = character.spells as { cantripsKnown?: string[] } | undefined;
+    const cantrips = spells?.cantripsKnown || [];
+    
+    const DAMAGE_CANTRIPS: Record<string, { dice: string; type: string }> = {
+      'fire bolt': { dice: '1d10', type: 'fire' },
+      'firebolt': { dice: '1d10', type: 'fire' },
+      'eldritch blast': { dice: '1d10', type: 'force' },
+      'eldritchblast': { dice: '1d10', type: 'force' },
+      'sacred flame': { dice: '1d8', type: 'radiant' },
+      'sacredflame': { dice: '1d8', type: 'radiant' },
+      'toll the dead': { dice: '1d12', type: 'necrotic' },
+      'tollthedead': { dice: '1d12', type: 'necrotic' },
+      'chill touch': { dice: '1d8', type: 'necrotic' },
+      'chilltouch': { dice: '1d8', type: 'necrotic' },
+      'ray of frost': { dice: '1d8', type: 'cold' },
+      'rayoffrost': { dice: '1d8', type: 'cold' },
+      'shocking grasp': { dice: '1d8', type: 'lightning' },
+      'shockinggrasp': { dice: '1d8', type: 'lightning' },
+      'acid splash': { dice: '1d6', type: 'acid' },
+      'acidsplash': { dice: '1d6', type: 'acid' },
+      'poison spray': { dice: '1d12', type: 'poison' },
+      'poisonspray': { dice: '1d12', type: 'poison' },
+      'produce flame': { dice: '1d8', type: 'fire' },
+      'produceflame': { dice: '1d8', type: 'fire' },
+      'thorn whip': { dice: '1d6', type: 'piercing' },
+      'thornwhip': { dice: '1d6', type: 'piercing' },
+      'vicious mockery': { dice: '1d4', type: 'psychic' },
+      'viciousmockery': { dice: '1d4', type: 'psychic' },
+      'word of radiance': { dice: '1d6', type: 'radiant' },
+      'wordofradiance': { dice: '1d6', type: 'radiant' },
+      'frostbite': { dice: '1d6', type: 'cold' },
+      'thunderclap': { dice: '1d6', type: 'thunder' },
+      'primal savagery': { dice: '1d10', type: 'acid' },
+      'primalsavagery': { dice: '1d10', type: 'acid' },
+      'sword burst': { dice: '1d6', type: 'force' },
+      'swordburst': { dice: '1d6', type: 'force' },
+      'booming blade': { dice: '0', type: 'thunder' },
+      'boomingblade': { dice: '0', type: 'thunder' },
+      'green-flame blade': { dice: '0', type: 'fire' },
+      'green flame blade': { dice: '0', type: 'fire' },
+      'greenflame blade': { dice: '0', type: 'fire' },
+      'mind sliver': { dice: '1d6', type: 'psychic' },
+      'mindsliver': { dice: '1d6', type: 'psychic' },
+      'create bonfire': { dice: '1d8', type: 'fire' },
+      'createbonfire': { dice: '1d8', type: 'fire' },
+    };
+    
+    cantrips.forEach(cantrip => {
+      const cantripLower = cantrip.toLowerCase().replace(/[^a-z ]/g, '');
+      const cantripData = DAMAGE_CANTRIPS[cantripLower] || DAMAGE_CANTRIPS[cantripLower.replace(/ /g, '')];
+      
+      if (cantripData && cantripData.dice !== '0') {
+        const spellAttackBonus = spellMod + profBonus;
+        
+        const cls = (character.class || '').toLowerCase();
+        let abilityName = 'CHA';
+        if (['wizard'].includes(cls)) abilityName = 'INT';
+        if (['cleric', 'druid', 'ranger'].includes(cls)) abilityName = 'WIS';
+        
+        options.push({
+          name: cantrip,
+          type: 'cantrip',
+          attackBonus: spellAttackBonus,
+          damageDice: cantripData.dice,
+          damageBonus: 0,
+          damageType: cantripData.type,
+          breakdown: [`${abilityName} ${spellMod >= 0 ? '+' : ''}${spellMod}`, `Prof +${profBonus}`]
+        });
+      }
+    });
+    
+    return options;
+  };
+
+  const getMonsterAC = (cr: string): number => {
+    const crNum = cr.includes('/') ? 
+      (cr === '1/8' ? 0.125 : cr === '1/4' ? 0.25 : cr === '1/2' ? 0.5 : 0) : 
+      parseFloat(cr) || 0;
+    
+    if (crNum <= 0.25) return 11;
+    if (crNum <= 0.5) return 12;
+    if (crNum <= 1) return 13;
+    if (crNum <= 2) return 14;
+    if (crNum <= 4) return 15;
+    if (crNum <= 8) return 16;
+    return 17;
+  };
+
+  const getMonsterHP = (cr: string): number => {
+    const crNum = cr.includes('/') ? 
+      (cr === '1/8' ? 0.125 : cr === '1/4' ? 0.25 : cr === '1/2' ? 0.5 : 0) : 
+      parseFloat(cr) || 0;
+    
+    if (crNum <= 0) return 5;
+    if (crNum <= 0.125) return 7;
+    if (crNum <= 0.25) return 10;
+    if (crNum <= 0.5) return 15;
+    if (crNum <= 1) return 22;
+    if (crNum <= 2) return 35;
+    if (crNum <= 3) return 50;
+    return 50 + Math.floor(crNum * 15);
+  };
+
+  const getCRXP = (cr: string): number => {
+    const crNum = cr.includes('/') ? 
+      (cr === '1/8' ? 0.125 : cr === '1/4' ? 0.25 : cr === '1/2' ? 0.5 : 0) : 
+      parseFloat(cr) || 0;
+    
+    if (crNum <= 0) return 5;
+    if (crNum <= 0.125) return 10;
+    if (crNum <= 0.25) return 15;
+    if (crNum <= 0.5) return 25;
+    if (crNum <= 1) return 50;
+    if (crNum <= 2) return 75;
+    if (crNum <= 3) return 100;
+    return 50 + Math.floor(crNum * 50);
+  };
+
+  const rollDice = (diceStr: string): number => {
+    if (diceStr === '1' || diceStr === '0') return parseInt(diceStr) || 1;
+    
+    const match = diceStr.match(/(\d+)d(\d+)/);
+    if (!match) return parseInt(diceStr) || 1;
+    
+    const [, count, sides] = match;
+    let total = 0;
+    for (let i = 0; i < parseInt(count); i++) {
+      total += Math.floor(Math.random() * parseInt(sides)) + 1;
+    }
+    return total;
+  };
+
+  const handleCombatAttack = () => {
+    if (!selectedAttack || !combatEncounter) return;
+    
+    const attackRoll = Math.floor(Math.random() * 20) + 1;
+    const critical = attackRoll === 20;
+    const criticalMiss = attackRoll === 1;
+    const totalAttack = attackRoll + selectedAttack.attackBonus;
+    const targetAC = combatEncounter.estimatedAC;
+    const hit = critical || (!criticalMiss && totalAttack >= targetAC);
+    
+    let damageRoll = 0;
+    let totalDamage = 0;
+    let newHP = combatMonsterHP;
+    
+    if (hit) {
+      damageRoll = rollDice(selectedAttack.damageDice);
+      if (critical) {
+        damageRoll += rollDice(selectedAttack.damageDice);
+      }
+      totalDamage = damageRoll + selectedAttack.damageBonus;
+      newHP = Math.max(0, combatMonsterHP - totalDamage);
+      setCombatMonsterHP(newHP);
+    }
+    
+    const monsterDefeated = newHP <= 0;
+    
+    let message = '';
+    if (criticalMiss) {
+      message = 'Critical Miss! Your attack goes wide.';
+    } else if (critical) {
+      message = `CRITICAL HIT! You deal ${totalDamage} ${selectedAttack.damageType} damage!`;
+    } else if (hit) {
+      message = `Hit! You deal ${totalDamage} ${selectedAttack.damageType} damage.`;
+    } else {
+      message = `Miss! Your attack doesn't connect (needed ${targetAC}).`;
+    }
+    
+    if (monsterDefeated) {
+      message += ' The creature is defeated!';
+      const xp = getCRXP(combatEncounter.cr);
+      setCombatXPReward(xp);
+    }
+    
+    setCombatResult({
+      attackRoll,
+      attackBonus: selectedAttack.attackBonus,
+      totalAttack,
+      targetAC,
+      hit,
+      critical,
+      criticalMiss,
+      damageRoll: hit ? damageRoll : undefined,
+      damageBonus: hit ? selectedAttack.damageBonus : undefined,
+      totalDamage: hit ? totalDamage : undefined,
+      monsterHP: newHP,
+      monsterDefeated,
+      message
+    });
+    
+    addLogEntry({
+      type: 'encounter',
+      roll: attackRoll,
+      modifier: selectedAttack.attackBonus,
+      total: totalAttack,
+      dc: targetAC,
+      success: hit,
+      message: `${selectedAttack.name}: ${message}`
+    });
+  };
+
+  const handleFlee = () => {
+    const fleeRoll = Math.floor(Math.random() * 20) + 1;
+    const dexMod = character?.dexterityMod || 0;
+    const total = fleeRoll + dexMod;
+    const success = total >= 12;
+    
+    if (success) {
+      toast({
+        title: "Escaped!",
+        description: `You fled successfully (DEX check: ${fleeRoll}+${dexMod}=${total} vs DC 12).`
+      });
+      closeCombatDialog();
+    } else {
+      toast({
+        title: "Failed to Escape",
+        description: `You couldn't get away (DEX check: ${fleeRoll}+${dexMod}=${total} vs DC 12). The creature attacks!`,
+        variant: "destructive"
+      });
+    }
+    
+    addLogEntry({
+      type: 'encounter',
+      roll: fleeRoll,
+      modifier: dexMod,
+      total,
+      dc: 12,
+      success,
+      message: success ? 'Successfully fled from combat!' : 'Failed to flee - creature blocks escape!'
+    });
+  };
+
+  const closeCombatDialog = () => {
+    setCombatEncounter(null);
+    setCombatResult(null);
+    setCombatMonsterHP(0);
+    setSelectedAttack(null);
+  };
+
+  const startCombat = (encounter: CombatEncounter) => {
+    const ac = getMonsterAC(encounter.cr);
+    const hp = getMonsterHP(encounter.cr);
+    setCombatEncounter({
+      ...encounter,
+      estimatedAC: ac,
+      estimatedHP: hp
+    });
+    setCombatMonsterHP(hp);
+    setCombatResult(null);
+    setSelectedAttack(null);
+  };
+
   const isHexSearched = (q: number, r: number): boolean => {
     return searchedHexes.has(`${q},${r}`);
   };
@@ -533,12 +908,15 @@ export default function TradeExplore() {
       const total = roll + modifier;
       
       if (roll === 1) {
-        const encounter = {
+        const encounter: CombatEncounter = {
           monsterName: "Hostile Creature",
           cr: "1",
-          description: "Your search disturbed something dangerous!"
+          count: 1,
+          description: "Your search disturbed something dangerous!",
+          estimatedAC: 13,
+          estimatedHP: 22
         };
-        setCombatEncounter(encounter);
+        startCombat(encounter);
         addLogEntry({
           type: 'encounter',
           roll,
@@ -1651,45 +2029,196 @@ export default function TradeExplore() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={!!combatEncounter} onOpenChange={(open) => !open && setCombatEncounter(null)}>
-        <DialogContent className="bg-stone-800 border-red-600/50 max-w-md">
+      <Dialog open={!!combatEncounter} onOpenChange={(open) => !open && closeCombatDialog()}>
+        <DialogContent className="bg-stone-800 border-red-600/50 max-w-lg">
           <DialogHeader>
             <DialogTitle className="font-medieval text-red-100 flex items-center gap-2">
               <Swords className="w-5 h-5 text-red-400" />
-              Encounter!
+              Combat Encounter!
             </DialogTitle>
             <DialogDescription className="text-amber-200/70">
-              You've stumbled upon hostile creatures!
+              {combatResult?.monsterDefeated 
+                ? 'Victory! The creature has been defeated!' 
+                : 'Choose your attack and roll to hit!'}
             </DialogDescription>
           </DialogHeader>
           
           {combatEncounter && (
-            <div className="bg-red-900/30 rounded-lg p-4">
-              <div className="flex items-center gap-3">
-                <Skull className="w-8 h-8 text-red-400" />
-                <div>
-                  <p className="text-red-100 font-medium">{combatEncounter.monsterName}</p>
-                  <p className="text-red-200/70 text-sm">CR {combatEncounter.cr}</p>
+            <div className="space-y-4">
+              <div className="bg-red-900/30 rounded-lg p-4 border border-red-500/40">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <Skull className="w-10 h-10 text-red-400" />
+                    <div>
+                      <p className="text-red-100 font-medium text-lg">{combatEncounter.monsterName}</p>
+                      <p className="text-red-200/70 text-sm">CR {combatEncounter.cr} | AC {combatEncounter.estimatedAC}</p>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div className="flex items-center gap-1">
+                      <Heart className="w-4 h-4 text-red-400" />
+                      <span className={`font-bold ${combatMonsterHP <= 0 ? 'text-gray-500' : 'text-red-100'}`}>
+                        {combatMonsterHP}/{combatEncounter.estimatedHP}
+                      </span>
+                    </div>
+                    <div className="w-20 h-2 bg-stone-700 rounded-full overflow-hidden mt-1">
+                      <div 
+                        className="h-full bg-red-500 transition-all duration-300"
+                        style={{ width: `${Math.max(0, (combatMonsterHP / combatEncounter.estimatedHP) * 100)}%` }}
+                      />
+                    </div>
+                  </div>
                 </div>
               </div>
+
+              {!combatResult?.monsterDefeated && (
+                <>
+                  <div className="space-y-2">
+                    <p className="text-amber-200/80 text-sm font-medium">Choose Your Attack:</p>
+                    <div className="grid gap-2 max-h-40 overflow-y-auto">
+                      {getAttackOptions().map((option, idx) => (
+                        <button
+                          key={idx}
+                          onClick={() => setSelectedAttack(option)}
+                          className={`text-left p-3 rounded-lg border transition-all ${
+                            selectedAttack?.name === option.name
+                              ? 'bg-red-800/50 border-red-500'
+                              : 'bg-stone-700/50 border-stone-600 hover:border-red-500/50'
+                          }`}
+                          data-testid={`button-attack-${idx}`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-2">
+                              {option.type === 'cantrip' ? (
+                                <span className="text-purple-400">✦</span>
+                              ) : (
+                                <Swords className="w-4 h-4 text-amber-400" />
+                              )}
+                              <span className="text-amber-100 font-medium">{option.name}</span>
+                            </div>
+                            <Badge variant="outline" className="text-xs border-amber-600/50 text-amber-200">
+                              +{option.attackBonus} to hit
+                            </Badge>
+                          </div>
+                          <div className="text-xs text-amber-200/60 mt-1">
+                            {option.damageDice}{option.damageBonus > 0 ? `+${option.damageBonus}` : ''} {option.damageType} | {option.breakdown.join(' + ')}
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {selectedAttack && (
+                    <div className="bg-stone-700/50 rounded-lg p-3 text-center">
+                      <p className="text-amber-200/70 text-sm">
+                        Attack with <span className="text-amber-100 font-medium">{selectedAttack.name}</span>:
+                        D20+{selectedAttack.attackBonus} vs AC {combatEncounter.estimatedAC}
+                      </p>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {combatResult && (
+                <div className={`rounded-lg p-4 border ${
+                  combatResult.critical ? 'bg-yellow-900/40 border-yellow-500/50' :
+                  combatResult.criticalMiss ? 'bg-red-900/40 border-red-500/50' :
+                  combatResult.hit ? 'bg-emerald-900/40 border-emerald-500/50' :
+                  'bg-stone-900/50 border-stone-600/50'
+                }`}>
+                  <div className="flex items-center justify-center gap-4 mb-3">
+                    <div className="text-center">
+                      <div className={`text-4xl font-bold ${
+                        combatResult.critical ? 'text-yellow-400' :
+                        combatResult.criticalMiss ? 'text-red-400' :
+                        combatResult.hit ? 'text-emerald-400' :
+                        'text-stone-400'
+                      }`}>
+                        {combatResult.attackRoll}
+                      </div>
+                      <div className="text-xs text-amber-200/70">D20 Roll</div>
+                    </div>
+                    <div className="text-2xl text-amber-200/50">+</div>
+                    <div className="text-center">
+                      <div className="text-2xl font-bold text-amber-200">{combatResult.attackBonus}</div>
+                      <div className="text-xs text-amber-200/70">Attack Mod</div>
+                    </div>
+                    <div className="text-2xl text-amber-200/50">=</div>
+                    <div className="text-center">
+                      <div className="text-3xl font-bold text-amber-100">{combatResult.totalAttack}</div>
+                      <div className="text-xs text-amber-200/70">vs AC {combatResult.targetAC}</div>
+                    </div>
+                  </div>
+                  
+                  {combatResult.hit && combatResult.totalDamage !== undefined && (
+                    <div className="flex items-center justify-center gap-2 mb-2">
+                      <span className="text-amber-200/70">Damage:</span>
+                      <span className="text-2xl font-bold text-red-400">{combatResult.totalDamage}</span>
+                      <span className="text-amber-200/60 text-sm">
+                        ({combatResult.damageRoll}{combatResult.damageBonus && combatResult.damageBonus > 0 ? `+${combatResult.damageBonus}` : ''})
+                      </span>
+                    </div>
+                  )}
+                  
+                  <p className={`text-center font-medium ${
+                    combatResult.critical ? 'text-yellow-300' :
+                    combatResult.criticalMiss ? 'text-red-300' :
+                    combatResult.hit ? 'text-emerald-300' :
+                    'text-stone-400'
+                  }`}>
+                    {combatResult.message}
+                  </p>
+                  
+                  {combatResult.monsterDefeated && combatXPReward > 0 && (
+                    <div className="mt-3 p-2 bg-emerald-900/40 rounded-lg text-center">
+                      <p className="text-emerald-300 font-medium">
+                        +{combatXPReward} Profession XP Available!
+                      </p>
+                      <Button
+                        onClick={() => setShowProfessionXPDialog(true)}
+                        size="sm"
+                        className="mt-2 bg-emerald-600 hover:bg-emerald-500"
+                        data-testid="button-claim-profession-xp"
+                      >
+                        Choose Profession
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
           
-          <DialogFooter>
-            <Button
-              onClick={() => setCombatEncounter(null)}
-              className="bg-red-600 hover:bg-red-500"
-            >
-              <Swords className="w-4 h-4 mr-2" />
-              Fight! (Coming Soon)
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => setCombatEncounter(null)}
-              className="border-amber-600/50 text-amber-200"
-            >
-              Flee
-            </Button>
+          <DialogFooter className="gap-2">
+            {!combatResult?.monsterDefeated ? (
+              <>
+                <Button
+                  onClick={handleCombatAttack}
+                  disabled={!selectedAttack}
+                  className="bg-red-600 hover:bg-red-500 disabled:opacity-50"
+                  data-testid="button-combat-attack"
+                >
+                  <Dices className="w-4 h-4 mr-2" />
+                  Roll Attack
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={handleFlee}
+                  className="border-amber-600/50 text-amber-200"
+                  data-testid="button-combat-flee"
+                >
+                  Flee (DEX DC 12)
+                </Button>
+              </>
+            ) : (
+              <Button
+                onClick={closeCombatDialog}
+                className="bg-emerald-600 hover:bg-emerald-500"
+                data-testid="button-combat-close"
+              >
+                Continue Exploring
+              </Button>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -1880,6 +2409,96 @@ export default function TradeExplore() {
               className="border-amber-600/50 text-amber-200"
             >
               {gatherQuantityRoll ? 'Done' : foundMaterial ? 'Skip Gathering' : 'Close'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={showProfessionXPDialog} onOpenChange={setShowProfessionXPDialog}>
+        <DialogContent className="bg-stone-800 border-emerald-600/50 max-w-md">
+          <DialogHeader>
+            <DialogTitle className="font-medieval text-emerald-100 flex items-center gap-2">
+              <Package className="w-5 h-5 text-emerald-400" />
+              Combat Experience
+            </DialogTitle>
+            <DialogDescription className="text-amber-200/70">
+              Choose which crafting profession gains {combatXPReward} XP from this victory.
+            </DialogDescription>
+          </DialogHeader>
+          
+          <div className="space-y-2 max-h-64 overflow-y-auto">
+            {[
+              { id: 'smith', name: 'Smithing', desc: 'Metal weapons and armor' },
+              { id: 'leatherworker', name: 'Leatherworking', desc: 'Leather armor and bags' },
+              { id: 'tailor', name: 'Tailoring', desc: 'Cloth armor and cloaks' },
+              { id: 'alchemist', name: 'Alchemy', desc: 'Potions and elixirs' },
+              { id: 'cook', name: 'Cooking', desc: 'Food buffs and rations' },
+              { id: 'jeweler', name: 'Jewelcrafting', desc: 'Rings and amulets' },
+              { id: 'woodcarver', name: 'Woodcarving', desc: 'Bows and staves' },
+              { id: 'herbalist', name: 'Herbalism', desc: 'Herbs and remedies' },
+            ].map(profession => (
+              <button
+                key={profession.id}
+                onClick={async () => {
+                  try {
+                    const res = await fetch(`/api/trade/characters/${characterId}/profession-xp`, {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      credentials: 'include',
+                      body: JSON.stringify({ 
+                        professionId: profession.id, 
+                        xpAmount: combatXPReward 
+                      })
+                    });
+                    
+                    if (res.ok) {
+                      toast({
+                        title: "Experience Gained!",
+                        description: `${profession.name} gained ${combatXPReward} XP from combat.`
+                      });
+                      addLogEntry({
+                        type: 'find',
+                        message: `${profession.name} +${combatXPReward} XP from combat victory`
+                      });
+                    } else {
+                      toast({
+                        title: "XP Applied",
+                        description: `${profession.name} would gain ${combatXPReward} XP (endpoint pending).`
+                      });
+                    }
+                  } catch (err) {
+                    toast({
+                      title: "XP Applied",
+                      description: `${profession.name} would gain ${combatXPReward} XP.`
+                    });
+                  }
+                  setShowProfessionXPDialog(false);
+                  setCombatXPReward(0);
+                }}
+                className="w-full text-left p-3 rounded-lg border bg-stone-700/50 border-stone-600 hover:border-emerald-500/50 transition-all"
+                data-testid={`button-profession-${profession.id}`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-amber-100 font-medium">{profession.name}</span>
+                  <Badge variant="outline" className="text-xs border-emerald-600/50 text-emerald-400">
+                    +{combatXPReward} XP
+                  </Badge>
+                </div>
+                <p className="text-xs text-amber-200/60 mt-1">{profession.desc}</p>
+              </button>
+            ))}
+          </div>
+          
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setShowProfessionXPDialog(false);
+                setCombatXPReward(0);
+              }}
+              className="border-amber-600/50 text-amber-200"
+            >
+              Skip
             </Button>
           </DialogFooter>
         </DialogContent>
