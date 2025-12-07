@@ -2,7 +2,7 @@ import type { Express, Request, Response, NextFunction } from "express";
 import { neon } from "@neondatabase/serverless";
 import { storage } from "./storage";
 import { BUNNY_BERRY_HILLS, BUNNY_BERRY_REGIONS, getRegionForHex, isCampHex } from "@shared/tradeZones";
-import { CRAFTING_PROFESSIONS, getProfessionBySlug, getRankForXp, getAbilityModifier, generateCraftedItemName, getRecipeBySlug } from "@shared/craftingProfessions";
+import { CRAFTING_PROFESSIONS, getProfessionBySlug, getRankForXp, getAbilityModifier, generateCraftedItemName, getRecipeBySlug, checkRankUp, getRecipesForProfession, PROFESSION_RANKS } from "@shared/craftingProfessions";
 import { CRAFTING_MATERIALS, getMaterialBySlug, getMaterialsForRegion, rollRandomMaterial } from "@shared/craftingMaterials";
 import { GRINK_THE_HAGGLER, VENDOR_ITEM_POOL, generateVendorInventory, calculateHaggleResult, getRandomGrinkQuote, calculateCraftedItemSellPrice, getGrinkCraftedItemReaction, calculateCraftedItemBuyPrice } from "@shared/tradeVendors";
 import { QUEST_TEMPLATES, getQuestBySlug, getQuestsForLevel, rollRandomQuest } from "@shared/tradeQuests";
@@ -1668,15 +1668,22 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
         LIMIT 1
       `;
       
+      let oldXp = 0;
       let newXp = xpAmount;
       
       if (existingProgress.length > 0) {
+        oldXp = existingProgress[0].current_xp;
+        newXp = oldXp + xpAmount;
+        
+        // Check for rank up before updating
+        const rankUpResult = checkRankUp(oldXp, newXp);
+        const newRank = rankUpResult.newRank.rank;
+        
         await sql`
           UPDATE character_profession_progress 
-          SET current_xp = current_xp + ${xpAmount}
+          SET current_xp = ${newXp}, rank = ${newRank}
           WHERE character_id = ${characterId} AND profession_id = ${professionId}
         `;
-        newXp = existingProgress[0].current_xp + xpAmount;
       } else {
         await sql`
           INSERT INTO character_profession_progress (character_id, profession_id, current_xp, rank)
@@ -1684,13 +1691,44 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
         `;
       }
       
+      // Check if player ranked up
+      const rankUpResult = checkRankUp(oldXp, newXp);
+      
+      // Get profession slug from name (for recipe lookup)
+      const professionSlug = CRAFTING_PROFESSIONS.find(p => p.name === profession.name)?.slug || professionId;
+      
+      // Get newly unlocked recipes if ranked up
+      let unlockedRecipes: { name: string; rarity: string; description: string }[] = [];
+      if (rankUpResult.didRankUp) {
+        // Get recipes that are available at new rank but weren't at old rank
+        const newUnlocks = rankUpResult.newRank.recipeUnlocks.filter(
+          r => !rankUpResult.oldRank.recipeUnlocks.includes(r)
+        );
+        
+        const allRecipes = getRecipesForProfession(professionSlug);
+        unlockedRecipes = allRecipes
+          .filter(recipe => newUnlocks.includes(recipe.rarity))
+          .map(recipe => ({
+            name: recipe.name,
+            rarity: recipe.rarity,
+            description: recipe.description
+          }));
+      }
+      
       res.json({
         success: true,
         professionName: profession.name,
+        professionSlug,
         xpAwarded: xpAmount,
         totalXp: newXp,
         source: source || 'unknown',
-        message: `+${xpAmount} XP awarded to ${profession.name}`
+        message: `+${xpAmount} XP awarded to ${profession.name}`,
+        levelUp: rankUpResult.didRankUp ? {
+          oldRank: rankUpResult.oldRank.label,
+          newRank: rankUpResult.newRank.label,
+          newRankDetails: rankUpResult.newRank,
+          unlockedRecipes
+        } : null
       });
     } catch (error) {
       console.error("Failed to award profession XP:", error);
