@@ -1751,11 +1751,11 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
     }
   });
 
-  // Complete a quest and award profession XP
+  // Complete a quest and award XP (to profession or adventure)
   app.post("/api/trade/characters/:characterId/quests/:questInstanceId/complete", authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const { characterId, questInstanceId } = req.params;
-      const { professionId } = req.body; // Optional - for professionXp rewards
+      const { professionId, xpDestination } = req.body; // xpDestination: "adventure" or professionId
       const userId = req.user?.id;
       
       const character = await storage.getCharacter(characterId);
@@ -1811,44 +1811,60 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
             break;
             
           case 'professionXp':
-            if (!professionId) {
+            const xpAmount = typeof reward.value === 'number' ? reward.value : parseInt(reward.value);
+            
+            // Check if XP should go to adventure (character level) or profession
+            if (xpDestination === 'adventure') {
+              // Add to character's adventure XP
+              const currentXp = character.experience || 0;
+              await storage.updateCharacter(characterId, userId!, {
+                experience: currentXp + xpAmount
+              });
+              rewardResults.push({ 
+                type: 'adventureXp', 
+                description: `+${xpAmount} Adventure XP`, 
+                applied: true 
+              });
+            } else if (professionId || xpDestination) {
+              // Use xpDestination as professionId if professionId not provided
+              const targetProfessionId = professionId || xpDestination;
+              
+              // Check if profession progress exists
+              const existingProgress = await sql`
+                SELECT * FROM character_profession_progress 
+                WHERE character_id = ${characterId} AND profession_id = ${targetProfessionId}
+                LIMIT 1
+              `;
+              
+              if (existingProgress.length > 0) {
+                await sql`
+                  UPDATE character_profession_progress 
+                  SET current_xp = current_xp + ${xpAmount}
+                  WHERE character_id = ${characterId} AND profession_id = ${targetProfessionId}
+                `;
+              } else {
+                await sql`
+                  INSERT INTO character_profession_progress (character_id, profession_id, current_xp, rank)
+                  VALUES (${characterId}, ${targetProfessionId}, ${xpAmount}, 'novice')
+                `;
+              }
+              
+              // Get profession name for feedback
+              const professionResult = await sql`
+                SELECT name FROM crafting_professions WHERE id = ${targetProfessionId} LIMIT 1
+              `;
+              const professionName = professionResult.length > 0 ? professionResult[0].name : 'profession';
+              
+              rewardResults.push({ 
+                type: 'professionXp', 
+                description: `+${xpAmount} XP to ${professionName}`, 
+                applied: true 
+              });
+            } else {
+              // No destination specified - mark as pending
               rewardResults.push({ type: 'professionXp', description: reward.description, applied: false });
               continue;
             }
-            
-            const xpAmount = typeof reward.value === 'number' ? reward.value : parseInt(reward.value);
-            
-            // Check if profession progress exists
-            const existingProgress = await sql`
-              SELECT * FROM character_profession_progress 
-              WHERE character_id = ${characterId} AND profession_id = ${professionId}
-              LIMIT 1
-            `;
-            
-            if (existingProgress.length > 0) {
-              await sql`
-                UPDATE character_profession_progress 
-                SET current_xp = current_xp + ${xpAmount}
-                WHERE character_id = ${characterId} AND profession_id = ${professionId}
-              `;
-            } else {
-              await sql`
-                INSERT INTO character_profession_progress (character_id, profession_id, current_xp, rank)
-                VALUES (${characterId}, ${professionId}, ${xpAmount}, 'novice')
-              `;
-            }
-            
-            // Get profession name for feedback
-            const professionResult = await sql`
-              SELECT name FROM crafting_professions WHERE id = ${professionId} LIMIT 1
-            `;
-            const professionName = professionResult.length > 0 ? professionResult[0].name : 'profession';
-            
-            rewardResults.push({ 
-              type: 'professionXp', 
-              description: `+${xpAmount} XP to ${professionName}`, 
-              applied: true 
-            });
             break;
             
           case 'discount':
