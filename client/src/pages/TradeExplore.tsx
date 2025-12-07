@@ -202,6 +202,7 @@ export default function TradeExplore() {
   
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const hasInitializedRef = useRef(false);
   const [camera, setCamera] = useState({ x: 0, y: 0 });
   const [zoom, setZoom] = useState(1);
   const [isDragging, setIsDragging] = useState(false);
@@ -296,7 +297,8 @@ export default function TradeExplore() {
   });
 
   useEffect(() => {
-    if (hexData) {
+    if (hexData && !hasInitializedRef.current) {
+      hasInitializedRef.current = true;
       setPlayerPosition({ q: 0, r: 0 });
       
       const revealed = new Set<string>();
