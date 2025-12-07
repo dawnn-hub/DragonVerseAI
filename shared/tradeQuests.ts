@@ -385,9 +385,9 @@ export const DYNAMIC_QUEST_PATTERNS: DynamicQuestPattern[] = [
   },
   {
     questType: 'explore',
-    titlePattern: 'Survey {region}',
-    synopsisPattern: 'Explore and map {quantity} hexes in the {region} region.',
-    giverNames: ['Regional Scout', 'Kobold Informant'],
+    titlePattern: 'Search {region}',
+    synopsisPattern: 'Search and survey {quantity} hexes in the {region} region.',
+    giverNames: ['Regional Scout', 'Kobold Informant', 'Bunny Elder'],
   },
   {
     questType: 'hunt',
@@ -459,9 +459,9 @@ export function generateExploreQuest(
   regionName: string,
   characterLevel: number
 ): GeneratedQuestData {
-  const hexCount = 3 + Math.floor(characterLevel / 2);
-  const rewardGold = 30 + characterLevel * 5;
-  const rewardXp = 25 + characterLevel * 5;
+  const hexCount = 30 + Math.floor(characterLevel * 2) + Math.floor(Math.random() * 20);
+  const rewardGold = 80 + characterLevel * 10;
+  const rewardXp = 60 + characterLevel * 8;
   
   const patterns = DYNAMIC_QUEST_PATTERNS.filter(p => p.questType === 'explore');
   const pattern = patterns[Math.floor(Math.random() * patterns.length)];
@@ -489,7 +489,7 @@ export function generateExploreQuest(
       type: 'explore',
       target: 'hexes',
       quantity: hexCount,
-      description: `Explore ${hexCount} hexes in ${regionName}`,
+      description: `Search ${hexCount} hexes in ${regionName}`,
       regionSlug,
     }],
     rewards: [
