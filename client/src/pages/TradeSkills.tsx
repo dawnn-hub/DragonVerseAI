@@ -1365,21 +1365,38 @@ export default function TradeSkills() {
           </TabsList>
 
           <TabsContent value="map" className="space-y-4">
-            <div className="mb-4 p-4 bg-gradient-to-r from-amber-100 to-amber-200 rounded-lg border-2 border-amber-300 shadow-lg">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="font-display text-xl text-amber-900">Ready for Adventure?</h3>
-                  <p className="text-amber-700 text-sm">Enter a dedicated exploration session to travel the hills, gather materials, and discover secrets.</p>
+            <div className="mb-4 p-5 bg-gradient-to-r from-amber-100 to-amber-200 rounded-lg border-2 border-amber-300 shadow-lg">
+              <div className="flex items-start gap-4">
+                <div className="text-4xl">🐰</div>
+                <div className="flex-1">
+                  <h3 className="font-display text-xl text-amber-900 mb-2">Welcome to Bunny Berry Hills!</h3>
+                  <p className="text-amber-800 text-sm mb-3">
+                    This peaceful yet adventurous zone is perfect for honing your crafting skills. Each biome offers unique materials, encounters, and secrets to discover.
+                  </p>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                    <div className="flex items-start gap-2 bg-amber-50 p-2 rounded border border-amber-200">
+                      <Compass className="w-4 h-4 text-amber-600 mt-0.5 shrink-0" />
+                      <div>
+                        <span className="font-semibold text-amber-900">Explore Biomes</span>
+                        <p className="text-amber-700">Click any biome card below to enter and start gathering materials.</p>
+                      </div>
+                    </div>
+                    <div className="flex items-start gap-2 bg-amber-50 p-2 rounded border border-amber-200">
+                      <Pickaxe className="w-4 h-4 text-amber-600 mt-0.5 shrink-0" />
+                      <div>
+                        <span className="font-semibold text-amber-900">Gather Resources</span>
+                        <p className="text-amber-700">Each biome has different materials - some common, some rare and valuable.</p>
+                      </div>
+                    </div>
+                    <div className="flex items-start gap-2 bg-amber-50 p-2 rounded border border-amber-200">
+                      <Hammer className="w-4 h-4 text-amber-600 mt-0.5 shrink-0" />
+                      <div>
+                        <span className="font-semibold text-amber-900">Craft Items</span>
+                        <p className="text-amber-700">Visit the Camp tab to learn professions and craft gear from your materials.</p>
+                      </div>
+                    </div>
+                  </div>
                 </div>
-                <Button
-                  size="lg"
-                  onClick={() => navigate(`/trade/${characterId}/explore`)}
-                  className="bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-700 hover:to-amber-800 text-white font-display shadow-lg"
-                  data-testid="button-enter-exploration"
-                >
-                  <Compass className="w-5 h-5 mr-2" />
-                  Enter Exploration Mode
-                </Button>
               </div>
             </div>
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
