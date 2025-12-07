@@ -187,6 +187,8 @@ export default function TradeExplore() {
   const [selectedAttack, setSelectedAttack] = useState<AttackOption | null>(null);
   const [showProfessionXPDialog, setShowProfessionXPDialog] = useState(false);
   const [combatXPReward, setCombatXPReward] = useState(0);
+  const [xpApplied, setXpApplied] = useState(false);
+  const [playerCurrentHP, setPlayerCurrentHP] = useState<number | null>(null);
   
   const [tileImages, setTileImages] = useState<Map<string, HTMLImageElement>>(new Map());
   const [tilesLoaded, setTilesLoaded] = useState(false);
@@ -289,6 +291,14 @@ export default function TradeExplore() {
       img.src = character.portraitUrl;
     }
   }, [character?.portraitUrl]);
+
+  useEffect(() => {
+    if (character && playerCurrentHP === null) {
+      const maxHP = character.maxHitPoints || character.hitPoints || 10;
+      const currentHP = character.currentHitPoints ?? character.hitPoints ?? maxHP;
+      setPlayerCurrentHP(currentHP);
+    }
+  }, [character, playerCurrentHP]);
 
   useEffect(() => {
     if (!regionSlug || tilesLoaded) return;
@@ -556,16 +566,23 @@ export default function TradeExplore() {
     return { modifier, skill, breakdown };
   };
 
+  const getAbilityMod = (score: number | undefined): number => {
+    if (score === undefined || score === null) return 0;
+    return Math.floor((score - 10) / 2);
+  };
+
   const getAttackOptions = (): AttackOption[] => {
     if (!character) return [];
     
     const options: AttackOption[] = [];
     const profBonus = character.proficiencyBonus || 2;
-    const strMod = character.strengthMod || 0;
-    const dexMod = character.dexterityMod || 0;
-    const intMod = character.intelligenceMod || 0;
-    const wisMod = character.wisdomMod || 0;
-    const chaMod = character.charismaMod || 0;
+    
+    const stats = (character as any).stats || (character as any).abilityScores || {};
+    const strMod = character.strengthMod ?? getAbilityMod(stats.strength ?? character.strength);
+    const dexMod = character.dexterityMod ?? getAbilityMod(stats.dexterity ?? character.dexterity);
+    const intMod = character.intelligenceMod ?? getAbilityMod(stats.intelligence ?? character.intelligence);
+    const wisMod = character.wisdomMod ?? getAbilityMod(stats.wisdom ?? character.wisdom);
+    const chaMod = character.charismaMod ?? getAbilityMod(stats.charisma ?? character.charisma);
     
     const getSpellcastingMod = (): number => {
       const cls = (character.class || '').toLowerCase();
@@ -906,7 +923,8 @@ export default function TradeExplore() {
 
   const handleFlee = () => {
     const fleeRoll = Math.floor(Math.random() * 20) + 1;
-    const dexMod = character?.dexterityMod || 0;
+    const stats = (character as any)?.stats || (character as any)?.abilityScores || {};
+    const dexMod = character?.dexterityMod ?? getAbilityMod(stats.dexterity ?? character?.dexterity);
     const total = fleeRoll + dexMod;
     const success = total >= 12;
     
@@ -940,6 +958,9 @@ export default function TradeExplore() {
     setCombatResult(null);
     setCombatMonsterHP(0);
     setSelectedAttack(null);
+    setCombatXPReward(0);
+    setXpApplied(false);
+    setShowProfessionXPDialog(false);
   };
 
   const startCombat = (encounter: CombatEncounter) => {
@@ -953,6 +974,8 @@ export default function TradeExplore() {
     setCombatMonsterHP(hp);
     setCombatResult(null);
     setSelectedAttack(null);
+    setCombatXPReward(0);
+    setXpApplied(false);
   };
 
   const isHexSearched = (q: number, r: number): boolean => {
@@ -2121,40 +2144,71 @@ export default function TradeExplore() {
           
           {combatEncounter && (
             <div className="space-y-4">
-              <div className="bg-red-900/30 rounded-lg p-4 border border-red-500/40">
-                <div className="flex items-center gap-4">
-                  {getMonsterImage(combatEncounter.monsterName) ? (
-                    <img 
-                      src={getMonsterImage(combatEncounter.monsterName)} 
-                      alt={combatEncounter.monsterName}
-                      className="w-20 h-20 object-cover rounded-lg border-2 border-red-500/50 bg-stone-900/50"
+              <div className="grid grid-cols-2 gap-3">
+                <div className="bg-blue-900/30 rounded-lg p-3 border border-blue-500/40">
+                  <div className="flex items-center gap-2 mb-2">
+                    <div className="w-10 h-10 rounded-full bg-stone-900/50 border-2 border-blue-500/50 overflow-hidden">
+                      {character?.portraitUrl ? (
+                        <img src={character.portraitUrl} alt={character.name} className="w-full h-full object-cover" />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center">
+                          <Heart className="w-5 h-5 text-blue-400" />
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex-1">
+                      <p className="text-blue-100 font-medium text-sm">{character?.name || 'You'}</p>
+                      <div className="flex items-center gap-1">
+                        <Heart className="w-3 h-3 text-blue-400" />
+                        <span className="text-blue-100 font-bold text-sm">
+                          {playerCurrentHP ?? character?.hitPoints ?? '?'}/{character?.maxHitPoints ?? character?.hitPoints ?? '?'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="w-full h-2 bg-stone-700 rounded-full overflow-hidden">
+                    <div 
+                      className="h-full bg-blue-500 transition-all duration-300"
+                      style={{ 
+                        width: `${Math.max(0, ((playerCurrentHP ?? character?.hitPoints ?? 0) / (character?.maxHitPoints ?? character?.hitPoints ?? 1)) * 100)}%` 
+                      }}
                     />
-                  ) : (
-                    <div className="w-20 h-20 flex items-center justify-center bg-stone-900/50 rounded-lg border-2 border-red-500/50">
-                      <Skull className="w-10 h-10 text-red-400" />
-                    </div>
-                  )}
-                  <div className="flex-1">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <p className="text-red-100 font-medium text-lg">{combatEncounter.monsterName}</p>
-                        <p className="text-red-200/70 text-sm">CR {combatEncounter.cr} | AC {combatEncounter.estimatedAC}</p>
+                  </div>
+                </div>
+
+                <div className="bg-red-900/30 rounded-lg p-3 border border-red-500/40">
+                  <div className="flex items-center gap-2 mb-2">
+                    {getMonsterImage(combatEncounter.monsterName) ? (
+                      <img 
+                        src={getMonsterImage(combatEncounter.monsterName)} 
+                        alt={combatEncounter.monsterName}
+                        className="w-10 h-10 object-cover rounded-full border-2 border-red-500/50 bg-stone-900/50"
+                      />
+                    ) : (
+                      <div className="w-10 h-10 flex items-center justify-center bg-stone-900/50 rounded-full border-2 border-red-500/50">
+                        <Skull className="w-5 h-5 text-red-400" />
                       </div>
-                      <div className="text-right">
-                        <div className="flex items-center gap-1">
-                          <Heart className="w-4 h-4 text-red-400" />
-                          <span className={`font-bold ${combatMonsterHP <= 0 ? 'text-gray-500' : 'text-red-100'}`}>
-                            {combatMonsterHP}/{combatEncounter.estimatedHP}
-                          </span>
-                        </div>
-                        <div className="w-20 h-2 bg-stone-700 rounded-full overflow-hidden mt-1">
-                          <div 
-                            className="h-full bg-red-500 transition-all duration-300"
-                            style={{ width: `${Math.max(0, (combatMonsterHP / combatEncounter.estimatedHP) * 100)}%` }}
-                          />
-                        </div>
+                    )}
+                    <div className="flex-1">
+                      <p className="text-red-100 font-medium text-sm">{combatEncounter.monsterName}</p>
+                      <div className="flex items-center gap-2 text-xs text-red-200/70">
+                        <span>CR {combatEncounter.cr}</span>
+                        <span>|</span>
+                        <span>AC {combatEncounter.estimatedAC}</span>
                       </div>
                     </div>
+                  </div>
+                  <div className="flex items-center gap-1 mb-1">
+                    <Heart className="w-3 h-3 text-red-400" />
+                    <span className={`font-bold text-sm ${combatMonsterHP <= 0 ? 'text-gray-500' : 'text-red-100'}`}>
+                      {combatMonsterHP}/{combatEncounter.estimatedHP}
+                    </span>
+                  </div>
+                  <div className="w-full h-2 bg-stone-700 rounded-full overflow-hidden">
+                    <div 
+                      className="h-full bg-red-500 transition-all duration-300"
+                      style={{ width: `${Math.max(0, (combatMonsterHP / (combatEncounter.estimatedHP || 1)) * 100)}%` }}
+                    />
                   </div>
                 </div>
               </div>
@@ -2260,16 +2314,18 @@ export default function TradeExplore() {
                   {combatResult.monsterDefeated && combatXPReward > 0 && (
                     <div className="mt-3 p-2 bg-emerald-900/40 rounded-lg text-center">
                       <p className="text-emerald-300 font-medium">
-                        +{combatXPReward} Profession XP Available!
+                        {xpApplied ? 'XP Claimed!' : `+${combatXPReward} Profession XP Available!`}
                       </p>
-                      <Button
-                        onClick={() => setShowProfessionXPDialog(true)}
-                        size="sm"
-                        className="mt-2 bg-emerald-600 hover:bg-emerald-500"
-                        data-testid="button-claim-profession-xp"
-                      >
-                        Choose Profession
-                      </Button>
+                      {!xpApplied && (
+                        <Button
+                          onClick={() => setShowProfessionXPDialog(true)}
+                          size="sm"
+                          className="mt-2 bg-emerald-600 hover:bg-emerald-500"
+                          data-testid="button-claim-profession-xp"
+                        >
+                          Choose Profession
+                        </Button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -2542,7 +2598,11 @@ export default function TradeExplore() {
                 return (
                   <button
                     key={profId}
+                    disabled={xpApplied}
                     onClick={async () => {
+                      if (xpApplied) return;
+                      setXpApplied(true);
+                      
                       try {
                         const res = await fetch(`/api/trade/characters/${characterId}/profession-xp`, {
                           method: 'POST',
@@ -2577,9 +2637,8 @@ export default function TradeExplore() {
                         });
                       }
                       setShowProfessionXPDialog(false);
-                      setCombatXPReward(0);
                     }}
-                    className="w-full text-left p-3 rounded-lg border bg-stone-700/50 border-stone-600 hover:border-emerald-500/50 transition-all"
+                    className={`w-full text-left p-3 rounded-lg border bg-stone-700/50 border-stone-600 hover:border-emerald-500/50 transition-all ${xpApplied ? 'opacity-50 cursor-not-allowed' : ''}`}
                     data-testid={`button-profession-${profId}`}
                   >
                     <div className="flex items-center justify-between">
@@ -2600,11 +2659,10 @@ export default function TradeExplore() {
               variant="outline"
               onClick={() => {
                 setShowProfessionXPDialog(false);
-                setCombatXPReward(0);
               }}
               className="border-amber-600/50 text-amber-200"
             >
-              Skip
+              {xpApplied ? 'Close' : 'Skip'}
             </Button>
           </DialogFooter>
         </DialogContent>
