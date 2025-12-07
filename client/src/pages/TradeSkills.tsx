@@ -2554,7 +2554,7 @@ export default function TradeSkills() {
                 </Card>
               </div>
 
-              <div>
+              <div className="space-y-4">
                 <Card className="parchment-light border-2 border-amber-200">
                   <CardHeader className="pb-2">
                     <CardTitle className="font-display text-amber-800 text-lg flex items-center gap-2">
@@ -2563,10 +2563,12 @@ export default function TradeSkills() {
                     </CardTitle>
                   </CardHeader>
                   <CardContent>
-                    <ScrollArea className="h-64">
-                      {activeQuests && activeQuests.length > 0 ? (
+                    <ScrollArea className="h-48">
+                      {(() => {
+                        const inProgressQuests = (activeQuests || []).filter((q: any) => q.status === 'active');
+                        return inProgressQuests.length > 0 ? (
                         <div className="space-y-3">
-                          {activeQuests.map((quest: any) => {
+                          {inProgressQuests.map((quest: any) => {
                             const rarity = quest.rarity || 'common';
                             const rarityColors: Record<string, string> = {
                               common: 'border-gray-300',
@@ -2644,9 +2646,62 @@ export default function TradeSkills() {
                         </div>
                       ) : (
                         <p className="text-amber-600 text-sm italic text-center py-4">
-                          No active quests. Accept one to get started!
+                          No active quests. Accept one from the Quest Board!
                         </p>
-                      )}
+                      );
+                      })()}
+                    </ScrollArea>
+                  </CardContent>
+                </Card>
+
+                <Card className="parchment-light border-2 border-emerald-200">
+                  <CardHeader className="pb-2">
+                    <CardTitle className="font-display text-emerald-800 text-lg flex items-center gap-2">
+                      <Check className="w-5 h-5" />
+                      Completed This Hour
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <ScrollArea className="h-32">
+                      {(() => {
+                        const completedQuests = (activeQuests || []).filter((q: any) => q.status === 'completed');
+                        return completedQuests.length > 0 ? (
+                        <div className="space-y-2">
+                          {completedQuests.map((quest: any) => {
+                            const rarity = quest.rarity || 'common';
+                            return (
+                              <div
+                                key={quest.id}
+                                className="p-2 bg-emerald-50 rounded-lg border border-emerald-300 opacity-80"
+                              >
+                                <div className="flex items-center justify-between">
+                                  <div className="font-medium text-emerald-900 text-sm">
+                                    {quest.title}
+                                  </div>
+                                  <Badge className="bg-emerald-600 text-xs">
+                                    Completed
+                                  </Badge>
+                                </div>
+                                <div className="flex items-center gap-3 mt-1 text-xs text-emerald-700">
+                                  <span className="flex items-center gap-1">
+                                    <Coins className="w-3 h-3 text-yellow-600" />
+                                    +{quest.rewardGold || 0} gp
+                                  </span>
+                                  <span className="flex items-center gap-1">
+                                    <Star className="w-3 h-3 text-purple-500" />
+                                    +{quest.rewardXp || 0} XP
+                                  </span>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <p className="text-emerald-600 text-sm italic text-center py-2">
+                          No quests completed this hour yet.
+                        </p>
+                      );
+                      })()}
                     </ScrollArea>
                   </CardContent>
                 </Card>
