@@ -1363,7 +1363,7 @@ export default function TradeSkills() {
                 <Card className="parchment-light border-2 border-amber-200">
                   <CardHeader className="pb-2">
                     <CardTitle className="font-display text-amber-800 text-lg flex items-center gap-2">
-                      <Package className="w-5 h-5" />
+                      <Package className="w-5 h-5 text-amber-700" />
                       Material Inventory
                     </CardTitle>
                   </CardHeader>
@@ -1376,10 +1376,11 @@ export default function TradeSkills() {
                             return (
                               <div
                                 key={item.materialId}
-                                className="flex items-center justify-between p-2 bg-amber-50 rounded border border-amber-200"
+                                className="flex items-center justify-between p-2 bg-amber-100/80 rounded border border-amber-300"
+                                style={{ color: '#78350f' }}
                               >
-                                <span className="text-amber-900">{material?.name || item.materialId}</span>
-                                <Badge variant="outline" className="text-amber-700">
+                                <span className="font-medium" style={{ color: '#78350f' }}>{material?.name || item.materialId}</span>
+                                <Badge variant="outline" className="bg-amber-200 border-amber-400" style={{ color: '#92400e' }}>
                                   x{item.quantity}
                                 </Badge>
                               </div>
@@ -1387,7 +1388,7 @@ export default function TradeSkills() {
                           })}
                         </div>
                       ) : (
-                        <p className="text-amber-600 text-sm italic text-center py-4">
+                        <p className="text-sm italic text-center py-4" style={{ color: '#b45309' }}>
                           No materials gathered yet.
                         </p>
                       )}
