@@ -658,7 +658,27 @@ export default function EchoingThreshold() {
     const zone = activeQuest.zones[zoneIndex];
     if (!zone) return;
     
-    const cells = generateZoneMap(zone.theme, zone.size, zone.encounterDensity);
+    const wisScore = character?.wisdom || 10;
+    const wisMod = Math.floor((wisScore - 10) / 2);
+    const profBonus = Math.ceil((character?.level || 1) / 4) + 1;
+    const isPerceptionProficient = character?.skillProficiencies?.includes("Perception");
+    const perceptionMod = wisMod + (isPerceptionProficient ? profBonus : 0);
+    const perceptionRadius = perceptionMod >= 7 ? 3 : perceptionMod >= 4 ? 2 : 1;
+    
+    const revealKeys = new Set<string>();
+    for (let dq = -perceptionRadius; dq <= perceptionRadius; dq++) {
+      const r1 = Math.max(-perceptionRadius, -dq - perceptionRadius);
+      const r2 = Math.min(perceptionRadius, -dq + perceptionRadius);
+      for (let dr = r1; dr <= r2; dr++) {
+        revealKeys.add(`${dq},${dr}`);
+      }
+    }
+    
+    const cells = generateZoneMap(zone.theme, zone.size, zone.encounterDensity).map(c => ({
+      ...c,
+      revealed: revealKeys.has(`${c.q},${c.r}`) || (c.q === 0 && c.r === 0),
+    }));
+    
     setMapState({
       cells,
       playerPosition: { q: 0, r: 0 },
@@ -708,20 +728,46 @@ export default function EchoingThreshold() {
     setMovementRange(range);
   };
 
+  const getPerceptionRadius = (): number => {
+    if (!character) return 1;
+    const wisScore = character.wisdom || 10;
+    const wisMod = Math.floor((wisScore - 10) / 2);
+    const profBonus = Math.ceil(character.level / 4) + 1;
+    const isPerceptionProficient = character.skillProficiencies?.includes("Perception");
+    
+    const perceptionMod = wisMod + (isPerceptionProficient ? profBonus : 0);
+    
+    if (perceptionMod >= 7) return 3;
+    if (perceptionMod >= 4) return 2;
+    return 1;
+  };
+  
+  const getHexesInRadius = (centerQ: number, centerR: number, radius: number): { q: number; r: number }[] => {
+    const hexes: { q: number; r: number }[] = [];
+    for (let dq = -radius; dq <= radius; dq++) {
+      const r1 = Math.max(-radius, -dq - radius);
+      const r2 = Math.min(radius, -dq + radius);
+      for (let dr = r1; dr <= r2; dr++) {
+        hexes.push({ q: centerQ + dq, r: centerR + dr });
+      }
+    }
+    return hexes;
+  };
+
   const handleHexClick = (cell: HexCell) => {
     if (!mapState) return;
     
     const key = `${cell.q},${cell.r}`;
     if (!movementRange.has(key)) return;
     
+    const perceptionRadius = getPerceptionRadius();
+    const revealHexes = getHexesInRadius(cell.q, cell.r, perceptionRadius);
+    const revealKeys = new Set(revealHexes.map(h => `${h.q},${h.r}`));
+    
     const newCells = mapState.cells.map(c => {
-      if (c.q === cell.q && c.r === cell.r) {
+      const cellKey = `${c.q},${c.r}`;
+      if (revealKeys.has(cellKey)) {
         return { ...c, revealed: true };
-      }
-      for (const neighbor of getNeighbors(cell.q, cell.r)) {
-        if (c.q === neighbor.q && c.r === neighbor.r) {
-          return { ...c, revealed: true };
-        }
       }
       return c;
     });
@@ -781,7 +827,14 @@ export default function EchoingThreshold() {
     setShowPortalDialog(false);
     
     const zone = activeQuest.zones[pendingZoneTransition.zoneIndex];
-    const cells = generateZoneMap(zone.theme, zone.size, zone.encounterDensity);
+    const perceptionRadius = getPerceptionRadius();
+    const revealHexes = getHexesInRadius(0, 0, perceptionRadius);
+    const revealKeys = new Set(revealHexes.map(h => `${h.q},${h.r}`));
+    
+    const cells = generateZoneMap(zone.theme, zone.size, zone.encounterDensity).map(c => ({
+      ...c,
+      revealed: revealKeys.has(`${c.q},${c.r}`) || (c.q === 0 && c.r === 0),
+    }));
     
     setMapState({
       cells,
