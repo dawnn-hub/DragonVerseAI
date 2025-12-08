@@ -1,4 +1,4 @@
-import type { Character, EquipmentSlots, EquipmentItem, CharacterSpells, CharacterFeature, CharacterProficiencies } from './schema';
+import type { Character, EquipmentSlots, EquipmentItem, CharacterSpells, CharacterFeature, CharacterProficiencies, ClassFeatures } from './schema';
 import { SRD_WEAPONS } from './equipment';
 
 // Calculate ability modifier from score
@@ -11,24 +11,67 @@ export function getProficiencyBonus(level: number): number {
   return Math.floor((level - 1) / 4) + 2;
 }
 
-// Calculate character's armor class from equipment
-export function calculateAC(character: Character): number {
+// Natural Armor by race (PHB/VGtM/XGtE/MPMM/MPMM)
+const NATURAL_ARMOR_RACES: Record<string, { baseAC: number; addDex: boolean; addCon: boolean; canWearArmor: boolean }> = {
+  'tortle': { baseAC: 17, addDex: false, addCon: false, canWearArmor: false },
+  'lizardfolk': { baseAC: 13, addDex: true, addCon: false, canWearArmor: true },
+  'loxodon': { baseAC: 12, addDex: false, addCon: true, canWearArmor: true },
+  'warforged': { baseAC: 11, addDex: true, addCon: false, canWearArmor: true },
+  'simic-hybrid': { baseAC: 13, addDex: true, addCon: false, canWearArmor: true },
+  'locathah': { baseAC: 12, addDex: true, addCon: false, canWearArmor: true },
+  'thri-kreen': { baseAC: 13, addDex: true, addCon: false, canWearArmor: true },
+};
+
+// Calculate character's armor class from equipment with full breakdown
+export interface ACBreakdown {
+  total: number;
+  base: number;
+  dexBonus: number;
+  shieldBonus: number;
+  armorMagicBonus: number;
+  shieldMagicBonus: number;
+  otherBonuses: number;
+  sources: string[];
+  armorName?: string;
+  armorType?: string;
+  isNaturalArmor: boolean;
+  isUnarmoredDefense: boolean;
+}
+
+export function calculateACWithBreakdown(character: Character): ACBreakdown {
   const equipment = character.equipment as EquipmentSlots | null;
   const inventory = character.inventory as any[] || [];
   const dexMod = getAbilityMod(character.dex);
+  const conMod = getAbilityMod(character.con);
+  const wisMod = getAbilityMod(character.wis);
   const classLower = character.class.toLowerCase();
+  const raceLower = (character.race || '').toLowerCase().replace(/\s+/g, '-');
+  const subraceLower = (character.subrace || '').toLowerCase().replace(/\s+/g, '-');
+  const subclass = (character.subclass || '').toLowerCase();
+  const classFeatures = character.classFeatures as ClassFeatures | null;
+  const fightingStyle = classFeatures?.fightingStyle?.toLowerCase() || '';
   
-  // If no equipment, check inventory for equipped armor
+  const breakdown: ACBreakdown = {
+    total: 10,
+    base: 10,
+    dexBonus: 0,
+    shieldBonus: 0,
+    armorMagicBonus: 0,
+    shieldMagicBonus: 0,
+    otherBonuses: 0,
+    sources: [],
+    isNaturalArmor: false,
+    isUnarmoredDefense: false,
+  };
+  
+  // Find equipped armor and shield
   let armor: EquipmentItem | null = null;
   let shield: EquipmentItem | null = null;
   
-  // Check equipment slots first (chest = armor, offHand could be shield)
   if (equipment) {
-    // Chest slot is for armor
     if (equipment.chest) {
       armor = equipment.chest;
     }
-    // OffHand could be a shield - check if it's a shield type
     if (equipment.offHand) {
       const offHandItem = equipment.offHand;
       const isShield = offHandItem.category?.toLowerCase() === 'shield' ||
@@ -41,7 +84,6 @@ export function calculateAC(character: Character): number {
     }
   }
   
-  // Also check inventory for equipped armor/shield if not found in equipment slots
   for (const item of inventory) {
     if (!item.equipped) continue;
     
@@ -50,7 +92,6 @@ export function calculateAC(character: Character): number {
     const itemCategory = (item.category || '').toLowerCase();
     const itemSubtype = (item.subtype || '').toLowerCase();
     
-    // Check if it's armor
     if (!armor && (itemCategory === 'armor' || itemType === 'armor' || 
         itemSubtype.includes('armor') || 
         itemName.includes('leather') || itemName.includes('chain') || 
@@ -60,7 +101,6 @@ export function calculateAC(character: Character): number {
       armor = item as EquipmentItem;
     }
     
-    // Check if it's a shield
     if (!shield && (itemCategory === 'shield' || itemType === 'shield' || 
         itemName.includes('shield'))) {
       shield = item as EquipmentItem;
@@ -70,13 +110,37 @@ export function calculateAC(character: Character): number {
   let baseAC = 10;
   let maxDexBonus = Infinity;
   let armorType: string | null = null;
+  let wearingArmor = false;
   
-  if (armor) {
-    // Try to get base AC from the armor
+  // Check for Natural Armor races first
+  const raceKey = subraceLower || raceLower;
+  const naturalArmor = NATURAL_ARMOR_RACES[raceKey] || NATURAL_ARMOR_RACES[raceLower];
+  
+  if (naturalArmor) {
+    // Tortle: Fixed AC 17, cannot benefit from armor
+    if (!naturalArmor.canWearArmor || !armor) {
+      baseAC = naturalArmor.baseAC;
+      breakdown.isNaturalArmor = true;
+      breakdown.sources.push(`Natural Armor (${character.race})`);
+      
+      if (naturalArmor.addDex) {
+        breakdown.dexBonus = dexMod;
+      }
+      if (naturalArmor.addCon) {
+        breakdown.dexBonus = conMod;
+        breakdown.sources.push(`CON +${conMod}`);
+      }
+    }
+  }
+  
+  // If wearing armor (and race allows it), calculate armor AC
+  if (armor && (!naturalArmor || naturalArmor.canWearArmor)) {
+    wearingArmor = true;
+    breakdown.isNaturalArmor = false;
+    
     if (armor.baseAC !== undefined && armor.baseAC > 0) {
       baseAC = armor.baseAC;
     } else {
-      // Determine base AC from armor name/type if baseAC not set
       const armorName = (armor.name || '').toLowerCase();
       const armorSubtype = (armor.subtype || '').toLowerCase();
       
@@ -108,43 +172,47 @@ export function calculateAC(character: Character): number {
       }
     }
     
-    // Get armor type from item if available
     if (armor.armorType) {
       armorType = armor.armorType.toLowerCase();
     }
     
-    // Armor type determines DEX bonus cap (PHB rules)
     switch (armorType) {
       case 'light':
-        maxDexBonus = Infinity; // Full DEX
+        maxDexBonus = Infinity;
         break;
       case 'medium':
-        maxDexBonus = 2; // Max +2 DEX
+        maxDexBonus = 2;
         break;
       case 'heavy':
-        maxDexBonus = 0; // No DEX bonus
+        maxDexBonus = 0;
         break;
     }
     
-    // Add magic bonus from armor
     if (armor.magicBonus) {
-      baseAC += armor.magicBonus;
+      breakdown.armorMagicBonus = armor.magicBonus;
     }
     if (armor.acBonus) {
-      baseAC += armor.acBonus;
+      breakdown.armorMagicBonus += armor.acBonus;
+    }
+    
+    breakdown.armorName = armor.name;
+    breakdown.armorType = armorType || undefined;
+    breakdown.sources.push(armor.name || 'Armor');
+  }
+  
+  // Calculate DEX bonus
+  if (!breakdown.isNaturalArmor || (naturalArmor?.addDex)) {
+    if (armorType === 'heavy') {
+      breakdown.dexBonus = 0;
+    } else {
+      breakdown.dexBonus = Math.min(dexMod, maxDexBonus);
     }
   }
   
-  // Apply DEX bonus with cap
-  let effectiveDexMod: number;
-  if (armorType === 'heavy') {
-    effectiveDexMod = 0; // Heavy armor: no DEX contribution
-  } else {
-    effectiveDexMod = Math.min(dexMod, maxDexBonus);
-  }
-  let totalAC = baseAC + effectiveDexMod;
+  breakdown.base = baseAC;
+  let totalAC = baseAC + breakdown.dexBonus + breakdown.armorMagicBonus;
   
-  // Add shield bonus (+2 base, plus magic) - only if proficient
+  // Shield bonus
   const shieldProficientClasses = ['fighter', 'paladin', 'ranger', 'cleric', 'druid', 'barbarian'];
   const proficiencies = character.proficiencies as CharacterProficiencies | null;
   
@@ -152,45 +220,86 @@ export function calculateAC(character: Character): number {
     proficiencies?.armor?.some(a => a.toLowerCase().includes('shield') || a.toLowerCase() === 'shields');
   
   if (shield && hasShieldProficiency) {
+    breakdown.shieldBonus = 2;
     totalAC += 2;
+    breakdown.sources.push('Shield +2');
+    
     if (shield.magicBonus) {
+      breakdown.shieldMagicBonus = shield.magicBonus;
       totalAC += shield.magicBonus;
     }
     if (shield.acBonus) {
+      breakdown.shieldMagicBonus += shield.acBonus;
       totalAC += shield.acBonus;
     }
   }
   
-  // Check for other AC modifiers from equipment slots
+  // Fighting Style: Defense (+1 AC when wearing armor)
+  if (wearingArmor && (fightingStyle === 'defense' || fightingStyle.includes('defense'))) {
+    breakdown.otherBonuses += 1;
+    totalAC += 1;
+    breakdown.sources.push('Defense Fighting Style +1');
+  }
+  
+  // Other equipment bonuses (rings, cloaks, etc.)
   if (equipment) {
     const acBonusSlots: (keyof EquipmentSlots)[] = ['ring1', 'ring2', 'neck', 'back', 'feet', 'waist', 'hands', 'head', 'wrist'];
     for (const slot of acBonusSlots) {
       const item = equipment[slot] as EquipmentItem | undefined;
       if (item?.acBonus) {
+        breakdown.otherBonuses += item.acBonus;
         totalAC += item.acBonus;
+        breakdown.sources.push(`${item.name} +${item.acBonus}`);
       }
     }
   }
   
-  // Check for class features that affect AC (Unarmored Defense)
-  if (!armor) {
+  // Unarmored Defense class features (only when not wearing armor)
+  if (!wearingArmor && !breakdown.isNaturalArmor) {
+    // Barbarian Unarmored Defense: 10 + DEX + CON (can use shield)
     if (classLower === 'barbarian') {
-      // Barbarian Unarmored Defense: 10 + DEX + CON (can use shield)
-      const barbarianAC = 10 + dexMod + getAbilityMod(character.con);
-      if (barbarianAC > totalAC) {
-        totalAC = barbarianAC;
-        if (shield && hasShieldProficiency) totalAC += 2;
+      const barbarianAC = 10 + dexMod + conMod;
+      if (barbarianAC > totalAC - breakdown.shieldBonus - breakdown.shieldMagicBonus) {
+        breakdown.base = 10;
+        breakdown.dexBonus = dexMod;
+        breakdown.isUnarmoredDefense = true;
+        totalAC = barbarianAC + breakdown.shieldBonus + breakdown.shieldMagicBonus + breakdown.otherBonuses;
+        breakdown.sources = [`Unarmored Defense (10 + DEX ${dexMod} + CON ${conMod})`];
+        if (shield && hasShieldProficiency) breakdown.sources.push(`Shield +${breakdown.shieldBonus + breakdown.shieldMagicBonus}`);
       }
-    } else if (classLower === 'monk' && !shield) {
-      // Monk Unarmored Defense: 10 + DEX + WIS (PHB: no armor or shield)
-      const monkAC = 10 + dexMod + getAbilityMod(character.wis);
+    }
+    // Monk Unarmored Defense: 10 + DEX + WIS (no shield)
+    else if (classLower === 'monk' && !shield) {
+      const monkAC = 10 + dexMod + wisMod;
       if (monkAC > totalAC) {
-        totalAC = monkAC;
+        breakdown.base = 10;
+        breakdown.dexBonus = dexMod;
+        breakdown.isUnarmoredDefense = true;
+        totalAC = monkAC + breakdown.otherBonuses;
+        breakdown.sources = [`Unarmored Defense (10 + DEX ${dexMod} + WIS ${wisMod})`];
+      }
+    }
+    // Draconic Sorcerer: 13 + DEX when unarmored (Draconic Resilience)
+    else if (classLower === 'sorcerer' && (subclass.includes('draconic') || subclass.includes('dragon'))) {
+      const draconicAC = 13 + dexMod;
+      if (draconicAC > totalAC - breakdown.shieldBonus - breakdown.shieldMagicBonus) {
+        breakdown.base = 13;
+        breakdown.dexBonus = dexMod;
+        breakdown.isUnarmoredDefense = true;
+        totalAC = draconicAC + breakdown.shieldBonus + breakdown.shieldMagicBonus + breakdown.otherBonuses;
+        breakdown.sources = [`Draconic Resilience (13 + DEX ${dexMod})`];
+        if (shield && hasShieldProficiency) breakdown.sources.push(`Shield +${breakdown.shieldBonus + breakdown.shieldMagicBonus}`);
       }
     }
   }
   
-  return totalAC;
+  breakdown.total = totalAC;
+  return breakdown;
+}
+
+// Original function for backward compatibility
+export function calculateAC(character: Character): number {
+  return calculateACWithBreakdown(character).total;
 }
 
 // Calculate attack bonus for a weapon

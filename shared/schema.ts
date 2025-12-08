@@ -1762,6 +1762,17 @@ export type ConditionType =
 export interface RacialTrait {
   name: string;
   description: string;
+  // Ability Score Increases (PHB racial bonuses)
+  abilityScores?: {
+    str?: number;
+    dex?: number;
+    con?: number;
+    int?: number;
+    wis?: number;
+    cha?: number;
+    any?: number; // Number of points to assign to any ability (for flexible races like Half-Elf, Human Variant)
+    anyCount?: number; // How many different abilities can receive the "any" bonus
+  };
   // Combat-relevant traits
   resistances?: DamageType[];
   immunities?: DamageType[];
@@ -1815,6 +1826,7 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
   'dwarf': {
     name: 'Dwarf',
     description: 'Bold and hardy, dwarves are known as skilled warriors and craftsmen.',
+    abilityScores: { con: 2 },
     resistances: ['poison'],
     savingThrowAdvantage: ['poisoned'],
     weaponProficiencies: ['battleaxe', 'handaxe', 'light hammer', 'warhammer'],
@@ -1824,6 +1836,7 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
   'hill-dwarf': {
     name: 'Hill Dwarf',
     description: 'Hill dwarves have keen senses and remarkable resilience.',
+    abilityScores: { con: 2, wis: 1 },
     resistances: ['poison'],
     savingThrowAdvantage: ['poisoned'],
     weaponProficiencies: ['battleaxe', 'handaxe', 'light hammer', 'warhammer'],
@@ -1834,6 +1847,7 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
   'mountain-dwarf': {
     name: 'Mountain Dwarf',
     description: 'Mountain dwarves are strong and hardy, accustomed to difficult terrain.',
+    abilityScores: { con: 2, str: 2 },
     resistances: ['poison'],
     savingThrowAdvantage: ['poisoned'],
     weaponProficiencies: ['battleaxe', 'handaxe', 'light hammer', 'warhammer'],
@@ -1846,6 +1860,7 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
   'elf': {
     name: 'Elf',
     description: 'Elves are a magical people of otherworldly grace.',
+    abilityScores: { dex: 2 },
     feyAncestry: true,
     conditionImmunities: ['sleep'],
     skillProficiencies: ['perception'],
@@ -1854,6 +1869,7 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
   'high-elf': {
     name: 'High Elf',
     description: 'High elves have a keen mind and mastery of basic magic.',
+    abilityScores: { dex: 2, int: 1 },
     feyAncestry: true,
     conditionImmunities: ['sleep'],
     skillProficiencies: ['perception'],
@@ -1861,12 +1877,13 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
     tranceElf: true,
     innateSpellcasting: {
       ability: 'INT',
-      spells: [{ name: 'prestidigitation', level: 0, atLevel: 1, usesPerDay: -1 }], // -1 = at will
+      spells: [{ name: 'prestidigitation', level: 0, atLevel: 1, usesPerDay: -1 }],
     },
   },
   'wood-elf': {
     name: 'Wood Elf',
     description: 'Wood elves have keen senses and can move stealthily through their native forests.',
+    abilityScores: { dex: 2, wis: 1 },
     feyAncestry: true,
     conditionImmunities: ['sleep'],
     skillProficiencies: ['perception'],
@@ -1877,6 +1894,7 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
   'dark-elf': {
     name: 'Drow',
     description: 'Dark elves live in the Underdark and are known for their cruelty.',
+    abilityScores: { dex: 2, cha: 1 },
     feyAncestry: true,
     conditionImmunities: ['sleep'],
     skillProficiencies: ['perception'],
@@ -1895,6 +1913,7 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
   'drow': {
     name: 'Drow',
     description: 'Dark elves live in the Underdark and are known for their cruelty.',
+    abilityScores: { dex: 2, cha: 1 },
     feyAncestry: true,
     conditionImmunities: ['sleep'],
     skillProficiencies: ['perception'],
@@ -1915,6 +1934,7 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
   'halfling': {
     name: 'Halfling',
     description: 'Halflings are small folk who enjoy peace and comfort.',
+    abilityScores: { dex: 2 },
     rerollOnes: true, // Lucky: reroll 1s on attack, ability, save
     braveHalfling: true, // Advantage on saves vs frightened
     nimbleHalfling: true, // Move through larger creatures
@@ -1922,6 +1942,7 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
   'lightfoot-halfling': {
     name: 'Lightfoot Halfling',
     description: 'Lightfoot halflings can easily hide, even behind larger creatures.',
+    abilityScores: { dex: 2, cha: 1 },
     rerollOnes: true,
     braveHalfling: true,
     nimbleHalfling: true,
@@ -1930,6 +1951,7 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
   'stout-halfling': {
     name: 'Stout Halfling',
     description: 'Stout halflings are hardier than average and have some resistance to poison.',
+    abilityScores: { dex: 2, con: 1 },
     rerollOnes: true,
     braveHalfling: true,
     nimbleHalfling: true,
@@ -1941,18 +1963,20 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
   'human': {
     name: 'Human',
     description: 'Humans are the most adaptable and ambitious people.',
-    // Humans get +1 to all ability scores (handled in character creation)
+    abilityScores: { str: 1, dex: 1, con: 1, int: 1, wis: 1, cha: 1 },
   },
   'variant-human': {
     name: 'Variant Human',
     description: 'Variant humans gain a feat and additional skills.',
-    // +1 to two abilities, skill proficiency, feat (handled in character creation)
+    abilityScores: { any: 1, anyCount: 2 }, // +1 to two different abilities of choice
+    // Also gains: one skill proficiency, one feat
   },
   
   // DRAGONBORN
   'dragonborn': {
     name: 'Dragonborn',
     description: 'Dragonborn look very much like dragons standing erect in humanoid form.',
+    abilityScores: { str: 2, cha: 1 },
     resistances: ['fire'], // Default, varies by ancestry
     breathWeapon: {
       damageType: 'fire',
@@ -1965,60 +1989,70 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
   'dragonborn-black': {
     name: 'Black Dragonborn',
     description: 'Descended from black dragons, with acid breath.',
+    abilityScores: { str: 2, cha: 1 },
     resistances: ['acid'],
     breathWeapon: { damageType: 'acid', shape: 'line', size: '5x30 ft', savingThrow: 'DEX', damage: '2d6' },
   },
   'dragonborn-blue': {
     name: 'Blue Dragonborn',
     description: 'Descended from blue dragons, with lightning breath.',
+    abilityScores: { str: 2, cha: 1 },
     resistances: ['lightning'],
     breathWeapon: { damageType: 'lightning', shape: 'line', size: '5x30 ft', savingThrow: 'DEX', damage: '2d6' },
   },
   'dragonborn-brass': {
     name: 'Brass Dragonborn',
     description: 'Descended from brass dragons, with fire breath.',
+    abilityScores: { str: 2, cha: 1 },
     resistances: ['fire'],
     breathWeapon: { damageType: 'fire', shape: 'line', size: '5x30 ft', savingThrow: 'DEX', damage: '2d6' },
   },
   'dragonborn-bronze': {
     name: 'Bronze Dragonborn',
     description: 'Descended from bronze dragons, with lightning breath.',
+    abilityScores: { str: 2, cha: 1 },
     resistances: ['lightning'],
     breathWeapon: { damageType: 'lightning', shape: 'line', size: '5x30 ft', savingThrow: 'DEX', damage: '2d6' },
   },
   'dragonborn-copper': {
     name: 'Copper Dragonborn',
     description: 'Descended from copper dragons, with acid breath.',
+    abilityScores: { str: 2, cha: 1 },
     resistances: ['acid'],
     breathWeapon: { damageType: 'acid', shape: 'line', size: '5x30 ft', savingThrow: 'DEX', damage: '2d6' },
   },
   'dragonborn-gold': {
     name: 'Gold Dragonborn',
     description: 'Descended from gold dragons, with fire breath.',
+    abilityScores: { str: 2, cha: 1 },
     resistances: ['fire'],
     breathWeapon: { damageType: 'fire', shape: 'cone', size: '15 ft', savingThrow: 'DEX', damage: '2d6' },
   },
   'dragonborn-green': {
     name: 'Green Dragonborn',
     description: 'Descended from green dragons, with poison breath.',
+    abilityScores: { str: 2, cha: 1 },
     resistances: ['poison'],
     breathWeapon: { damageType: 'poison', shape: 'cone', size: '15 ft', savingThrow: 'CON', damage: '2d6' },
   },
   'dragonborn-red': {
     name: 'Red Dragonborn',
     description: 'Descended from red dragons, with fire breath.',
+    abilityScores: { str: 2, cha: 1 },
     resistances: ['fire'],
     breathWeapon: { damageType: 'fire', shape: 'cone', size: '15 ft', savingThrow: 'DEX', damage: '2d6' },
   },
   'dragonborn-silver': {
     name: 'Silver Dragonborn',
     description: 'Descended from silver dragons, with cold breath.',
+    abilityScores: { str: 2, cha: 1 },
     resistances: ['cold'],
     breathWeapon: { damageType: 'cold', shape: 'cone', size: '15 ft', savingThrow: 'CON', damage: '2d6' },
   },
   'dragonborn-white': {
     name: 'White Dragonborn',
     description: 'Descended from white dragons, with cold breath.',
+    abilityScores: { str: 2, cha: 1 },
     resistances: ['cold'],
     breathWeapon: { damageType: 'cold', shape: 'cone', size: '15 ft', savingThrow: 'CON', damage: '2d6' },
   },
@@ -2027,11 +2061,13 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
   'gnome': {
     name: 'Gnome',
     description: 'A gnome\'s energy and enthusiasm for living shines through every inch.',
+    abilityScores: { int: 2 },
     gnomeCunning: true, // Advantage on INT/WIS/CHA saves vs magic
   },
   'forest-gnome': {
     name: 'Forest Gnome',
     description: 'Forest gnomes have a knack for illusion and connection with small beasts.',
+    abilityScores: { int: 2, dex: 1 },
     gnomeCunning: true,
     innateSpellcasting: {
       ability: 'INT',
@@ -2041,12 +2077,14 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
   'rock-gnome': {
     name: 'Rock Gnome',
     description: 'Rock gnomes are natural inventors and have a special history bonus.',
+    abilityScores: { int: 2, con: 1 },
     gnomeCunning: true,
     toolProficiencies: ['tinker\'s tools'],
   },
   'deep-gnome': {
     name: 'Deep Gnome (Svirfneblin)',
     description: 'Deep gnomes live in the Underdark and have adapted to the darkness.',
+    abilityScores: { int: 2, dex: 1 },
     gnomeCunning: true,
     stoneCunning: true,
     innateSpellcasting: {
@@ -2059,6 +2097,7 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
   'half-elf': {
     name: 'Half-Elf',
     description: 'Half-elves combine the best qualities of their elf and human parents.',
+    abilityScores: { cha: 2, any: 1, anyCount: 2 }, // +2 CHA, +1 to two other abilities of choice
     feyAncestry: true,
     conditionImmunities: ['sleep'],
     // Two skill proficiencies of choice (handled in character creation)
@@ -2068,6 +2107,7 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
   'half-orc': {
     name: 'Half-Orc',
     description: 'Half-orcs inherit their orc parent\'s strength and intimidating presence.',
+    abilityScores: { str: 2, con: 1 },
     skillProficiencies: ['intimidation'],
     relentlessEndurance: true, // Drop to 1 HP instead of 0, once per long rest
     extraCritDamage: '1 weapon die', // Savage Attacks
@@ -2077,6 +2117,7 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
   'tiefling': {
     name: 'Tiefling',
     description: 'Tieflings are derived from human bloodlines tainted by infernal heritage.',
+    abilityScores: { cha: 2, int: 1 },
     resistances: ['fire'],
     innateSpellcasting: {
       ability: 'CHA',
@@ -2090,21 +2131,11 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
   
   // ===== ADDITIONAL RACES =====
   
-  // AASIMAR
-  'aasimar': {
-    name: 'Aasimar',
-    description: 'Aasimar bear within their souls the light of the heavens.',
-    resistances: ['necrotic', 'radiant'],
-    innateSpellcasting: {
-      ability: 'CHA',
-      spells: [{ name: 'light', level: 0, atLevel: 1, usesPerDay: -1 }],
-    },
-  },
-  
   // GOLIATH
   'goliath': {
     name: 'Goliath',
     description: 'Goliaths are mountain-dwellers at the peak of physical prowess.',
+    abilityScores: { str: 2, con: 1 },
     skillProficiencies: ['athletics'],
     powerfulBuild: true,
     // Stone\'s Endurance: reduce damage once per short rest (handled in combat)
@@ -2114,6 +2145,7 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
   'tabaxi': {
     name: 'Tabaxi',
     description: 'Tabaxi are cat-like humanoids driven by curiosity.',
+    abilityScores: { dex: 2, cha: 1 },
     skillProficiencies: ['perception', 'stealth'],
     climbSpeed: 20,
     naturalWeapons: [{ name: 'Claws', damage: '1d4', damageType: 'slashing' }],
@@ -2124,6 +2156,7 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
   'firbolg': {
     name: 'Firbolg',
     description: 'Firbolgs are reclusive giant kin who prefer the forests.',
+    abilityScores: { wis: 2, str: 1 },
     powerfulBuild: true,
     innateSpellcasting: {
       ability: 'WIS',
@@ -2138,6 +2171,7 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
   'kenku': {
     name: 'Kenku',
     description: 'Kenku are flightless bird-folk who can perfectly mimic sounds.',
+    abilityScores: { dex: 2, wis: 1 },
     skillProficiencies: ['deception', 'stealth'],
   },
   
@@ -2145,6 +2179,7 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
   'lizardfolk': {
     name: 'Lizardfolk',
     description: 'Lizardfolk are cold-blooded humanoids with alien mindsets.',
+    abilityScores: { con: 2, wis: 1 },
     naturalArmor: 13, // Natural Armor: 13 + DEX
     naturalWeapons: [{ name: 'Bite', damage: '1d6', damageType: 'piercing' }],
     swimSpeed: 30,
@@ -2155,6 +2190,7 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
   'tortle': {
     name: 'Tortle',
     description: 'Tortles are turtle-like humanoids with protective shells.',
+    abilityScores: { str: 2, wis: 1 },
     naturalArmor: 17, // Fixed AC 17, cannot wear armor
     naturalWeapons: [{ name: 'Claws', damage: '1d4', damageType: 'slashing' }],
     // Shell Defense: withdraw into shell for +4 AC (handled in combat)
@@ -2164,6 +2200,7 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
   'yuan-ti': {
     name: 'Yuan-Ti Pureblood',
     description: 'Yuan-Ti purebloods are serpentine humanoids with magical abilities.',
+    abilityScores: { cha: 2, int: 1 },
     resistances: ['poison'],
     immunities: ['poison'],
     conditionImmunities: ['poisoned'],
@@ -2182,6 +2219,7 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
   'bugbear': {
     name: 'Bugbear',
     description: 'Bugbears are hairy goblinoids born for battle.',
+    abilityScores: { str: 2, dex: 1 },
     skillProficiencies: ['stealth'],
     powerfulBuild: true,
     // Surprise Attack: extra 2d6 damage on surprised enemies
@@ -2191,6 +2229,7 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
   'goblin': {
     name: 'Goblin',
     description: 'Goblins are small, wiry creatures that occupy an uneasy place.',
+    abilityScores: { dex: 2, con: 1 },
     // Nimble Escape: Disengage or Hide as bonus action
     nimbleHalfling: true, // Similar to halfling for moving through spaces
   },
@@ -2199,6 +2238,7 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
   'hobgoblin': {
     name: 'Hobgoblin',
     description: 'Hobgoblins are disciplined warriors with a strict honor code.',
+    abilityScores: { con: 2, int: 1 },
     armorProficiencies: ['light armor'],
     weaponProficiencies: ['longsword', 'longbow'],
     // Saving Face: bonus to failed roll based on allies nearby
@@ -2208,6 +2248,7 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
   'kobold': {
     name: 'Kobold',
     description: 'Kobolds are small reptilian humanoids who work well together.',
+    abilityScores: { dex: 2 },
     sunlightSensitivity: true,
     // Pack Tactics: advantage when ally is within 5 ft of target
   },
@@ -2216,6 +2257,7 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
   'orc': {
     name: 'Orc',
     description: 'Orcs are savage raiders and pillagers with stooped postures.',
+    abilityScores: { str: 2, con: 1 },
     skillProficiencies: ['intimidation'],
     powerfulBuild: true,
     // Aggressive: bonus action to move toward enemy
@@ -2225,6 +2267,7 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
   'triton': {
     name: 'Triton',
     description: 'Tritons are aquatic humanoids who guard the depths.',
+    abilityScores: { str: 1, con: 1, cha: 1 },
     resistances: ['cold'],
     swimSpeed: 30,
     innateSpellcasting: {
@@ -2241,10 +2284,12 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
   'genasi': {
     name: 'Genasi',
     description: 'Genasi are beings infused with elemental power.',
+    abilityScores: { con: 2 },
   },
   'air-genasi': {
     name: 'Air Genasi',
     description: 'Air genasi are touched by primordial air.',
+    abilityScores: { con: 2, dex: 1 },
     innateSpellcasting: {
       ability: 'CON',
       spells: [{ name: 'levitate', level: 2, atLevel: 1, usesPerDay: 1 }],
@@ -2253,6 +2298,7 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
   'earth-genasi': {
     name: 'Earth Genasi',
     description: 'Earth genasi are touched by primordial earth.',
+    abilityScores: { con: 2, str: 1 },
     innateSpellcasting: {
       ability: 'CON',
       spells: [{ name: 'pass-without-trace', level: 2, atLevel: 1, usesPerDay: 1 }],
@@ -2261,6 +2307,7 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
   'fire-genasi': {
     name: 'Fire Genasi',
     description: 'Fire genasi are touched by primordial fire.',
+    abilityScores: { con: 2, int: 1 },
     resistances: ['fire'],
     innateSpellcasting: {
       ability: 'CON',
@@ -2273,6 +2320,7 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
   'water-genasi': {
     name: 'Water Genasi',
     description: 'Water genasi are touched by primordial water.',
+    abilityScores: { con: 2, wis: 1 },
     resistances: ['acid'],
     swimSpeed: 30,
     innateSpellcasting: {
@@ -2288,6 +2336,7 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
   'duergar': {
     name: 'Duergar (Gray Dwarf)',
     description: 'Duergar are evil dwarves who dwell in the Underdark.',
+    abilityScores: { con: 2, str: 1 },
     resistances: ['poison'],
     savingThrowAdvantage: ['poisoned', 'charmed', 'paralyzed'],
     sunlightSensitivity: true,
@@ -2302,6 +2351,7 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
   'gray-dwarf': {
     name: 'Duergar (Gray Dwarf)',
     description: 'Duergar are evil dwarves who dwell in the Underdark.',
+    abilityScores: { con: 2, str: 1 },
     resistances: ['poison'],
     savingThrowAdvantage: ['poisoned', 'charmed', 'paralyzed'],
     sunlightSensitivity: true,
@@ -2313,6 +2363,308 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
       ],
     },
   },
+  
+  // WARFORGED (Eberron)
+  'warforged': {
+    name: 'Warforged',
+    description: 'Warforged are living constructs created for war, now seeking purpose.',
+    abilityScores: { con: 2, any: 1, anyCount: 1 },
+    naturalArmor: 11, // Integrated Protection: 11 + DEX (no armor), or +1 AC when wearing armor
+    resistances: ['poison'],
+    conditionImmunities: ['poisoned'],
+    // Constructed Resilience: advantage on saves vs disease, no need to eat/drink/breathe, immune to magical sleep
+  },
+  
+  // LOXODON (Ravnica)
+  'loxodon': {
+    name: 'Loxodon',
+    description: 'Loxodons are elephant-like humanoids known for their serenity and loyalty.',
+    abilityScores: { con: 2, wis: 1 },
+    naturalArmor: 12, // Natural Armor: 12 + CON
+    skillProficiencies: ['perception'],
+    powerfulBuild: true,
+  },
+  
+  // SIMIC HYBRID (Ravnica)
+  'simic-hybrid': {
+    name: 'Simic Hybrid',
+    description: 'Simic hybrids are beings enhanced by the Simic Combine\'s biomancy.',
+    abilityScores: { con: 2, any: 1, anyCount: 1 },
+    naturalArmor: 13, // Carapace adaptation: 13 + DEX when not wearing armor
+  },
+  
+  // LOCATHAH (Locathah Rising)
+  'locathah': {
+    name: 'Locathah',
+    description: 'Locathah are fish-like humanoids who dwell in shallow coastal waters.',
+    abilityScores: { str: 2, dex: 1 },
+    naturalArmor: 12, // Leathery Skin: 12 + DEX when unarmored
+    swimSpeed: 30,
+  },
+  
+  // AARAKOCRA
+  'aarakocra': {
+    name: 'Aarakocra',
+    description: 'Aarakocra are bird-like humanoids with powerful wings.',
+    abilityScores: { dex: 2, wis: 1 },
+    flySpeed: 50,
+    naturalWeapons: [{ name: 'Talons', damage: '1d4', damageType: 'slashing' }],
+  },
+  
+  // AASIMAR
+  'aasimar': {
+    name: 'Aasimar',
+    description: 'Aasimar bear within their souls the light of the heavens.',
+    abilityScores: { cha: 2 },
+    resistances: ['necrotic', 'radiant'],
+    innateSpellcasting: {
+      ability: 'CHA',
+      spells: [
+        { name: 'light', level: 0, atLevel: 1, usesPerDay: -1 },
+      ],
+    },
+  },
+  'protector-aasimar': {
+    name: 'Protector Aasimar',
+    description: 'Protector aasimar are charged with guarding the weak.',
+    abilityScores: { cha: 2, wis: 1 },
+    resistances: ['necrotic', 'radiant'],
+    innateSpellcasting: {
+      ability: 'CHA',
+      spells: [
+        { name: 'light', level: 0, atLevel: 1, usesPerDay: -1 },
+      ],
+    },
+  },
+  'scourge-aasimar': {
+    name: 'Scourge Aasimar',
+    description: 'Scourge aasimar are imbued with a divine energy that blazes intensely.',
+    abilityScores: { cha: 2, con: 1 },
+    resistances: ['necrotic', 'radiant'],
+    innateSpellcasting: {
+      ability: 'CHA',
+      spells: [
+        { name: 'light', level: 0, atLevel: 1, usesPerDay: -1 },
+      ],
+    },
+  },
+  'fallen-aasimar': {
+    name: 'Fallen Aasimar',
+    description: 'Fallen aasimar have turned from the light to embrace shadow.',
+    abilityScores: { cha: 2, str: 1 },
+    resistances: ['necrotic', 'radiant'],
+    innateSpellcasting: {
+      ability: 'CHA',
+      spells: [
+        { name: 'light', level: 0, atLevel: 1, usesPerDay: -1 },
+      ],
+    },
+  },
+  
+  // CHANGELING (Eberron)
+  'changeling': {
+    name: 'Changeling',
+    description: 'Changelings can shift their appearance at will.',
+    abilityScores: { cha: 2, any: 1, anyCount: 1 },
+    skillProficiencies: ['deception', 'insight'],
+  },
+  
+  // KALASHTAR (Eberron)
+  'kalashtar': {
+    name: 'Kalashtar',
+    description: 'Kalashtar are bound to spirits from the plane of dreams.',
+    abilityScores: { wis: 2, cha: 1 },
+    resistances: ['psychic'],
+  },
+  
+  // SHIFTER (Eberron)
+  'shifter': {
+    name: 'Shifter',
+    description: 'Shifters are descended from humans and lycanthropes.',
+    abilityScores: { dex: 1 },
+    skillProficiencies: ['perception'],
+  },
+  'beasthide-shifter': {
+    name: 'Beasthide Shifter',
+    description: 'Beasthide shifters are tough and resilient.',
+    abilityScores: { con: 2, str: 1 },
+    skillProficiencies: ['athletics'],
+  },
+  'longtooth-shifter': {
+    name: 'Longtooth Shifter',
+    description: 'Longtooth shifters are fierce and aggressive.',
+    abilityScores: { str: 2, dex: 1 },
+    skillProficiencies: ['intimidation'],
+    naturalWeapons: [{ name: 'Fangs', damage: '1d6', damageType: 'piercing' }],
+  },
+  'swiftstride-shifter': {
+    name: 'Swiftstride Shifter',
+    description: 'Swiftstride shifters are graceful and swift.',
+    abilityScores: { dex: 2, cha: 1 },
+    skillProficiencies: ['acrobatics'],
+  },
+  'wildhunt-shifter': {
+    name: 'Wildhunt Shifter',
+    description: 'Wildhunt shifters have keen senses and tracking abilities.',
+    abilityScores: { wis: 2, dex: 1 },
+    skillProficiencies: ['survival'],
+  },
+  
+  // GITH
+  'githyanki': {
+    name: 'Githyanki',
+    description: 'Githyanki are psionic warriors from the Astral Plane.',
+    abilityScores: { str: 2, int: 1 },
+    armorProficiencies: ['light armor', 'medium armor'],
+    weaponProficiencies: ['shortsword', 'longsword', 'greatsword'],
+    innateSpellcasting: {
+      ability: 'INT',
+      spells: [
+        { name: 'mage-hand', level: 0, atLevel: 1, usesPerDay: -1 },
+        { name: 'jump', level: 1, atLevel: 3, usesPerDay: 1 },
+        { name: 'misty-step', level: 2, atLevel: 5, usesPerDay: 1 },
+      ],
+    },
+  },
+  'githzerai': {
+    name: 'Githzerai',
+    description: 'Githzerai are monastic psions from the plane of Limbo.',
+    abilityScores: { wis: 2, int: 1 },
+    savingThrowAdvantage: ['charmed', 'frightened'],
+    innateSpellcasting: {
+      ability: 'WIS',
+      spells: [
+        { name: 'mage-hand', level: 0, atLevel: 1, usesPerDay: -1 },
+        { name: 'shield', level: 1, atLevel: 3, usesPerDay: 1 },
+        { name: 'detect-thoughts', level: 2, atLevel: 5, usesPerDay: 1 },
+      ],
+    },
+  },
+  
+  // CENTAUR (Ravnica/Theros)
+  'centaur': {
+    name: 'Centaur',
+    description: 'Centaurs have equine lower bodies and humanoid upper bodies.',
+    abilityScores: { str: 2, wis: 1 },
+    skillProficiencies: ['survival'],
+    naturalWeapons: [{ name: 'Hooves', damage: '1d4', damageType: 'bludgeoning' }],
+  },
+  
+  // MINOTAUR (Ravnica/Theros)
+  'minotaur': {
+    name: 'Minotaur',
+    description: 'Minotaurs are fierce bull-headed humanoids.',
+    abilityScores: { str: 2, con: 1 },
+    skillProficiencies: ['intimidation'],
+    naturalWeapons: [{ name: 'Horns', damage: '1d6', damageType: 'piercing' }],
+  },
+  
+  // SATYR (Theros)
+  'satyr': {
+    name: 'Satyr',
+    description: 'Satyrs are fey creatures known for revelry and music.',
+    abilityScores: { cha: 2, dex: 1 },
+    savingThrowAdvantage: ['charmed'],
+    skillProficiencies: ['performance', 'persuasion'],
+    naturalWeapons: [{ name: 'Ram', damage: '1d4', damageType: 'bludgeoning' }],
+  },
+  
+  // LEONIN (Theros)
+  'leonin': {
+    name: 'Leonin',
+    description: 'Leonin are proud lion-like humanoids.',
+    abilityScores: { con: 2, str: 1 },
+    skillProficiencies: ['intimidation'],
+    naturalWeapons: [{ name: 'Claws', damage: '1d4', damageType: 'slashing' }],
+  },
+  
+  // VEDALKEN (Ravnica)
+  'vedalken': {
+    name: 'Vedalken',
+    description: 'Vedalken are tall, blue-skinned beings driven by a quest for knowledge.',
+    abilityScores: { int: 2, wis: 1 },
+    savingThrowAdvantage: ['charmed'],
+  },
+  
+  // VERDAN (Acquisitions Incorporated)
+  'verdan': {
+    name: 'Verdan',
+    description: 'Verdan are a newly emerged race with goblinoid origins.',
+    abilityScores: { con: 1, cha: 2 },
+    skillProficiencies: ['persuasion'],
+  },
+  
+  // GRUNG (One Grung Above)
+  'grung': {
+    name: 'Grung',
+    description: 'Grungs are small, poisonous frog-like humanoids.',
+    abilityScores: { dex: 2, con: 1 },
+    resistances: ['poison'],
+    climbSpeed: 25,
+    swimSpeed: 25,
+    // Poisonous Skin: creatures grappling you take 2d4 poison damage
+    // Standing Leap: long jump 25ft, high jump 15ft
+  },
+  
+  // FAIRY (Wild Beyond the Witchlight)
+  'fairy': {
+    name: 'Fairy',
+    description: 'Fairies are tiny fey creatures with magical abilities.',
+    abilityScores: { any: 2, anyCount: 1 }, // TCoE flexible: +2 and +1 to any
+    flySpeed: 30,
+    innateSpellcasting: {
+      ability: 'CHA',
+      spells: [
+        { name: 'druidcraft', level: 0, atLevel: 1, usesPerDay: -1 },
+        { name: 'faerie-fire', level: 1, atLevel: 3, usesPerDay: 1 },
+        { name: 'enlarge-reduce', level: 2, atLevel: 5, usesPerDay: 1 },
+      ],
+    },
+  },
+  
+  // HARENGON (Wild Beyond the Witchlight)
+  'harengon': {
+    name: 'Harengon',
+    description: 'Harengons are rabbit-like humanoids from the Feywild.',
+    abilityScores: { any: 2, anyCount: 1 }, // TCoE flexible
+    skillProficiencies: ['perception'],
+  },
+  
+  // OWLIN (Strixhaven)
+  'owlin': {
+    name: 'Owlin',
+    description: 'Owlins are owl-like humanoids with keen senses.',
+    abilityScores: { any: 2, anyCount: 1 }, // TCoE flexible
+    flySpeed: 30,
+    skillProficiencies: ['stealth'],
+    darkvision: 120,
+  },
+  
+  // AUTOGNOME (Spelljammer)
+  'autognome': {
+    name: 'Autognome',
+    description: 'Autognomes are mechanical gnomes created by rock gnome inventors.',
+    abilityScores: { any: 2, anyCount: 1 }, // TCoE flexible
+    resistances: ['poison'],
+    conditionImmunities: ['poisoned'],
+  },
+  
+  // PLASMOID (Spelljammer)
+  'plasmoid': {
+    name: 'Plasmoid',
+    description: 'Plasmoids are amorphous beings that can reshape their bodies.',
+    abilityScores: { any: 2, anyCount: 1 }, // TCoE flexible
+    resistances: ['acid', 'poison'],
+    conditionImmunities: ['grappled'],
+  },
+  
+  // THRI-KREEN (Spelljammer)
+  'thri-kreen': {
+    name: 'Thri-Kreen',
+    description: 'Thri-kreen are insectoid humanoids with four arms.',
+    abilityScores: { any: 2, anyCount: 1 }, // TCoE flexible
+    naturalArmor: 13, // Chameleon Carapace: 13 + DEX when unarmored
+  },
 };
 
 // Helper function to get racial traits for a character
@@ -2322,6 +2674,75 @@ export function getRacialTraits(raceName: string): RacialTrait | null {
     .replace(/[^a-z0-9-]/g, '');
   
   return RACIAL_TRAITS[normalizedRace] || null;
+}
+
+// Ability score bonuses from racial traits
+export interface RacialAbilityScoreBonuses {
+  str: number;
+  dex: number;
+  con: number;
+  int: number;
+  wis: number;
+  cha: number;
+  flexibleBonuses: { amount: number; count: number }[]; // For "choose any" bonuses
+}
+
+// Get racial ability score bonuses for a race
+export function getRacialAbilityScoreBonuses(raceName: string): RacialAbilityScoreBonuses {
+  const traits = getRacialTraits(raceName);
+  const bonuses: RacialAbilityScoreBonuses = {
+    str: 0, dex: 0, con: 0, int: 0, wis: 0, cha: 0,
+    flexibleBonuses: [],
+  };
+  
+  if (!traits?.abilityScores) return bonuses;
+  
+  const { str, dex, con, int, wis, cha, any, anyCount } = traits.abilityScores;
+  
+  if (str) bonuses.str = str;
+  if (dex) bonuses.dex = dex;
+  if (con) bonuses.con = con;
+  if (int) bonuses.int = int;
+  if (wis) bonuses.wis = wis;
+  if (cha) bonuses.cha = cha;
+  
+  // Handle flexible "any" bonuses
+  if (any && anyCount) {
+    bonuses.flexibleBonuses.push({ amount: any, count: anyCount });
+  }
+  
+  return bonuses;
+}
+
+// Get formatted racial ability score description for display
+export function getRacialAbilityScoreDescription(raceName: string): string {
+  const traits = getRacialTraits(raceName);
+  if (!traits?.abilityScores) return 'None';
+  
+  const parts: string[] = [];
+  const abilityNames = { str: 'STR', dex: 'DEX', con: 'CON', int: 'INT', wis: 'WIS', cha: 'CHA' };
+  
+  const { str, dex, con, int, wis, cha, any, anyCount } = traits.abilityScores;
+  
+  if (str) parts.push(`+${str} STR`);
+  if (dex) parts.push(`+${dex} DEX`);
+  if (con) parts.push(`+${con} CON`);
+  if (int) parts.push(`+${int} INT`);
+  if (wis) parts.push(`+${wis} WIS`);
+  if (cha) parts.push(`+${cha} CHA`);
+  
+  // Handle flexible "any" bonuses
+  if (any && anyCount) {
+    if (anyCount === 1) {
+      parts.push(`+${any} to one ability of choice`);
+    } else if (anyCount === 2) {
+      parts.push(`+${any} to two abilities of choice`);
+    } else {
+      parts.push(`+${any} to ${anyCount} abilities of choice`);
+    }
+  }
+  
+  return parts.length > 0 ? parts.join(', ') : 'None';
 }
 
 // Helper function to check if character has resistance to a damage type
