@@ -1102,6 +1102,44 @@ export default function EchoingThreshold() {
     }
     return total + (mod ? parseInt(mod) : 0);
   };
+  
+  const calculatePlayerAC = (): number => {
+    if (!character) return 10;
+    const dexMod = Math.floor(((character.dexterity || 10) - 10) / 2);
+    
+    const equippedArmorName = character.equipment?.equippedArmor;
+    const equippedArmor = character.inventory?.find(
+      (i: { name: string; type?: string; description?: string; equipped?: boolean }) => 
+        i.name === equippedArmorName && i.type?.toLowerCase() === "armor"
+    );
+    
+    if (!equippedArmor) {
+      return 10 + dexMod;
+    }
+    
+    const armorDesc = equippedArmor.description?.toLowerCase() || "";
+    
+    if (armorDesc.includes("ac: 11")) return 11 + dexMod;
+    if (armorDesc.includes("ac: 12")) return 12 + dexMod;
+    if (armorDesc.includes("ac: 13")) return 13 + Math.min(dexMod, 2);
+    if (armorDesc.includes("ac: 14")) return 14 + Math.min(dexMod, 2);
+    if (armorDesc.includes("ac: 15")) return 15 + Math.min(dexMod, 2);
+    if (armorDesc.includes("ac: 14") && armorDesc.includes("ring")) return 14;
+    if (armorDesc.includes("ac: 16") && !armorDesc.includes("dex")) return 16;
+    if (armorDesc.includes("ac: 17")) return 17;
+    if (armorDesc.includes("ac: 18")) return 18;
+    
+    const acMatch = armorDesc.match(/ac[:\s]*(\d+)/);
+    if (acMatch) {
+      const baseAc = parseInt(acMatch[1]);
+      if (armorDesc.includes("+ dex")) return baseAc + dexMod;
+      if (armorDesc.includes("max 2") || armorDesc.includes("medium")) return baseAc + Math.min(dexMod, 2);
+      if (armorDesc.includes("heavy") || armorDesc.includes("plate") || armorDesc.includes("chain")) return baseAc;
+      return baseAc + dexMod;
+    }
+    
+    return 10 + dexMod;
+  };
 
   const triggerBossEncounter = (currentMapState: MapState, bossCell: HexCell) => {
     if (!activeQuest || !character) return;
@@ -1328,7 +1366,7 @@ export default function EchoingThreshold() {
         if (attack) {
           const attackRoll = Math.floor(Math.random() * 20) + 1;
           const totalAttack = attackRoll + attack.toHit;
-          const playerAc = 10 + Math.floor(((character?.dexterity || 10) - 10) / 2);
+          const playerAc = calculatePlayerAC();
           
           if (attackRoll === 20 || totalAttack >= playerAc) {
             const damage = rollDice(attack.damage);
@@ -1916,15 +1954,27 @@ export default function EchoingThreshold() {
       const dexMod = Math.floor(((character.dexterity || 10) - 10) / 2);
       const profBonus = Math.ceil((character.level || 1) / 4) + 1;
       
+      const equippedWeapon = character.inventory?.find(
+        (i: { name: string; damage?: string; type?: string; equipped?: boolean; description?: string }) => 
+          i.name === character.equipment?.mainHandWeapon || 
+          (i.type?.toLowerCase() === "weapon" && i.equipped)
+      );
+      const weaponDamage = equippedWeapon?.damage || "1d6";
+      const weaponDesc = equippedWeapon?.description?.toLowerCase() || "";
+      const isRanged = weaponDesc.includes("ammunition") || weaponDesc.includes("ranged");
+      const isFinesse = weaponDesc.includes("finesse");
+      const usesDex = isRanged || (isFinesse && dexMod > strMod);
+      const abilityMod = usesDex ? dexMod : strMod;
+      
       const attackRoll = Math.floor(Math.random() * 20) + 1;
-      const attackBonus = strMod + profBonus;
+      const attackBonus = abilityMod + profBonus;
       const totalAttack = attackRoll + attackBonus;
       
       let logEntry: string;
       let updatedEnemies = combatState.enemies;
       
       if (attackRoll === 20 || totalAttack >= enemy.ac) {
-        const baseDamage = rollDice("1d8") + strMod;
+        const baseDamage = rollDice(weaponDamage) + abilityMod;
         const damage = attackRoll === 20 ? baseDamage * 2 : baseDamage;
         
         updatedEnemies = combatState.enemies.map(e => {
@@ -1979,7 +2029,7 @@ export default function EchoingThreshold() {
           if (chosenAction.damage !== "0") {
             const attackRoll = Math.floor(Math.random() * 20) + 1;
             const totalAttack = attackRoll + chosenAction.toHit;
-            const playerAc = 10 + Math.floor(((character.dexterity || 10) - 10) / 2);
+            const playerAc = calculatePlayerAC();
             
             if (attackRoll === 20 || totalAttack >= playerAc) {
               const damage = rollDice(chosenAction.damage);
@@ -2074,7 +2124,7 @@ export default function EchoingThreshold() {
             if (attack) {
               const attackRoll = Math.floor(Math.random() * 20) + 1;
               const totalAttack = attackRoll + attack.toHit;
-              const playerAc = 10 + Math.floor(((character.dexterity || 10) - 10) / 2);
+              const playerAc = calculatePlayerAC();
               
               if (attackRoll === 20 || totalAttack >= playerAc) {
                 const damage = rollDice(attack.damage);
