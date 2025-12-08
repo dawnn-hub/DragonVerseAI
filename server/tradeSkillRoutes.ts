@@ -3409,6 +3409,8 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
       `;
       
       let questUpdated = false;
+      const materialIdLower = materialId.toLowerCase();
+      
       for (const quest of activeGatherQuests) {
         let objectives = quest.objectives;
         if (typeof objectives === 'string') {
@@ -3417,12 +3419,15 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
         
         let updated = false;
         for (const obj of objectives) {
-          if (obj.type === 'gather' && obj.materialSlug === materialId && !obj.completed) {
-            obj.currentProgress = (obj.currentProgress || 0) + sanitizedQuantity;
-            if (obj.currentProgress >= obj.quantity) {
-              obj.completed = true;
+          if (obj.type === 'gather' && !obj.completed) {
+            const questMaterial = (obj.materialSlug || obj.target || '').toLowerCase();
+            if (questMaterial === materialIdLower) {
+              obj.currentProgress = (obj.currentProgress || 0) + sanitizedQuantity;
+              if (obj.currentProgress >= obj.quantity) {
+                obj.completed = true;
+              }
+              updated = true;
             }
-            updated = true;
           }
         }
         

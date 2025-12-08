@@ -1597,14 +1597,11 @@ export default function TradeExplore() {
       const data = await res.json();
       
       await queryClient.invalidateQueries({ queryKey: [`/api/trade/characters/${characterId}/materials`] });
-      
-      if (data.questUpdated) {
-        await queryClient.invalidateQueries({ queryKey: [`/api/trade/characters/${characterId}/quests`] });
-      }
+      await queryClient.invalidateQueries({ queryKey: [`/api/trade/characters/${characterId}/quests`] });
       
       toast({
         title: `+${quantity} ${foundMaterial.name}`,
-        description: `Added to your inventory!`
+        description: data.questUpdated ? `Added to inventory! Quest progress updated.` : `Added to your inventory!`
       });
     } catch (e) {
       console.error("Failed to add material:", e);
@@ -1921,6 +1918,7 @@ export default function TradeExplore() {
               })
             });
             await queryClient.invalidateQueries({ queryKey: [`/api/trade/characters/${characterId}/materials`] });
+            await queryClient.invalidateQueries({ queryKey: [`/api/trade/characters/${characterId}/quests`] });
           } catch (e) {
             console.error("Failed to add material:", e);
           }
