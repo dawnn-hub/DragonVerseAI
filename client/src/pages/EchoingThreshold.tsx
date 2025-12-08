@@ -1110,35 +1110,55 @@ export default function EchoingThreshold() {
     const equippedArmorName = character.equipment?.equippedArmor;
     const equippedArmor = character.inventory?.find(
       (i: { name: string; type?: string; description?: string; equipped?: boolean }) => 
-        i.name === equippedArmorName && i.type?.toLowerCase() === "armor"
+        i.name === equippedArmorName || (i.type?.toLowerCase() === "armor" && i.equipped)
     );
     
+    let shieldBonus = 0;
+    const hasShield = character.inventory?.find(
+      (i: { name: string; equipped?: boolean }) => 
+        i.name?.toLowerCase().includes("shield") && i.equipped
+    );
+    if (hasShield) shieldBonus = 2;
+    
     if (!equippedArmor) {
-      return 10 + dexMod;
+      return 10 + dexMod + shieldBonus;
     }
     
+    const armorName = equippedArmor.name?.toLowerCase() || "";
     const armorDesc = equippedArmor.description?.toLowerCase() || "";
     
-    if (armorDesc.includes("ac: 11")) return 11 + dexMod;
-    if (armorDesc.includes("ac: 12")) return 12 + dexMod;
-    if (armorDesc.includes("ac: 13")) return 13 + Math.min(dexMod, 2);
-    if (armorDesc.includes("ac: 14")) return 14 + Math.min(dexMod, 2);
-    if (armorDesc.includes("ac: 15")) return 15 + Math.min(dexMod, 2);
-    if (armorDesc.includes("ac: 14") && armorDesc.includes("ring")) return 14;
-    if (armorDesc.includes("ac: 16") && !armorDesc.includes("dex")) return 16;
-    if (armorDesc.includes("ac: 17")) return 17;
-    if (armorDesc.includes("ac: 18")) return 18;
+    const acMatch = armorDesc.match(/ac[:\s]*(\d+)/i);
+    const magicBonus = armorName.match(/\+(\d+)/) ? parseInt(armorName.match(/\+(\d+)/)![1]) : 0;
     
-    const acMatch = armorDesc.match(/ac[:\s]*(\d+)/);
     if (acMatch) {
-      const baseAc = parseInt(acMatch[1]);
-      if (armorDesc.includes("+ dex")) return baseAc + dexMod;
-      if (armorDesc.includes("max 2") || armorDesc.includes("medium")) return baseAc + Math.min(dexMod, 2);
-      if (armorDesc.includes("heavy") || armorDesc.includes("plate") || armorDesc.includes("chain")) return baseAc;
-      return baseAc + dexMod;
+      const baseAc = parseInt(acMatch[1]) + magicBonus;
+      
+      if (armorDesc.includes("+ dex") && !armorDesc.includes("max")) {
+        return baseAc + dexMod + shieldBonus;
+      }
+      if (armorDesc.includes("max 2") || armorDesc.includes("(max 2)")) {
+        return baseAc + Math.min(dexMod, 2) + shieldBonus;
+      }
+      
+      if (armorName.includes("padded") || armorName.includes("leather")) {
+        return baseAc + dexMod + shieldBonus;
+      }
+      if (armorName.includes("studded")) {
+        return baseAc + dexMod + shieldBonus;
+      }
+      if (armorName.includes("hide") || armorName.includes("chain shirt") || 
+          armorName.includes("scale") || armorName.includes("breastplate") || armorName.includes("half plate")) {
+        return baseAc + Math.min(dexMod, 2) + shieldBonus;
+      }
+      if (armorName.includes("ring mail") || armorName.includes("chain mail") || 
+          armorName.includes("splint") || armorName.includes("plate")) {
+        return baseAc + shieldBonus;
+      }
+      
+      return baseAc + dexMod + shieldBonus;
     }
     
-    return 10 + dexMod;
+    return 10 + dexMod + shieldBonus;
   };
 
   const triggerBossEncounter = (currentMapState: MapState, bossCell: HexCell) => {
@@ -1954,15 +1974,48 @@ export default function EchoingThreshold() {
       const dexMod = Math.floor(((character.dexterity || 10) - 10) / 2);
       const profBonus = Math.ceil((character.level || 1) / 4) + 1;
       
+      const mainHandName = character.equipment?.mainHandWeapon || character.equipment?.weapon;
       const equippedWeapon = character.inventory?.find(
         (i: { name: string; damage?: string; type?: string; equipped?: boolean; description?: string }) => 
-          i.name === character.equipment?.mainHandWeapon || 
-          (i.type?.toLowerCase() === "weapon" && i.equipped)
+          i.name === mainHandName
+      ) || character.inventory?.find(
+        (i: { name: string; damage?: string; type?: string; equipped?: boolean; description?: string }) => 
+          i.type?.toLowerCase() === "weapon" && i.equipped
       );
-      const weaponDamage = equippedWeapon?.damage || "1d6";
+      
+      const parseDamageExpression = (raw: string): string => {
+        if (!raw) return "1d6";
+        const noText = raw.replace(/[a-z]+(?:\s|$)/gi, " ").replace(/\s+/g, " ").trim();
+        const dice = noText.match(/\d+d\d+/g);
+        const mods = noText.match(/(?:^|[+\s])(\d+)(?:[^d]|$)/g);
+        
+        if (!dice || dice.length === 0) {
+          const fixedDamage = noText.match(/^\d+$/);
+          if (fixedDamage) return `0d0+${fixedDamage[0]}`;
+          return "1d6";
+        }
+        
+        let result = dice[0];
+        let flatBonus = 0;
+        if (mods) {
+          for (const mod of mods) {
+            const num = mod.replace(/[+\s]/g, "");
+            if (num && !num.includes("d")) {
+              flatBonus += parseInt(num) || 0;
+            }
+          }
+        }
+        if (flatBonus > 0) result += `+${flatBonus}`;
+        return result;
+      };
+      const weaponDamage = parseDamageExpression(equippedWeapon?.damage || "1d6");
       const weaponDesc = equippedWeapon?.description?.toLowerCase() || "";
-      const isRanged = weaponDesc.includes("ammunition") || weaponDesc.includes("ranged");
-      const isFinesse = weaponDesc.includes("finesse");
+      const weaponName = equippedWeapon?.name?.toLowerCase() || "";
+      const isRanged = weaponDesc.includes("ammunition") || weaponDesc.includes("ranged") || 
+        weaponName.includes("bow") || weaponName.includes("crossbow") || weaponName.includes("dart") || 
+        weaponName.includes("sling") || weaponName.includes("javelin");
+      const isFinesse = weaponDesc.includes("finesse") || 
+        weaponName.includes("rapier") || weaponName.includes("dagger") || weaponName.includes("shortsword") || weaponName.includes("scimitar");
       const usesDex = isRanged || (isFinesse && dexMod > strMod);
       const abilityMod = usesDex ? dexMod : strMod;
       
