@@ -2,43 +2,33 @@ import { useRef, useEffect, useState, useCallback } from 'react';
 import type { HexCell, MapZone, TerrainType, ObjectType } from '@shared/mapEngine';
 import { hexToPixel, hexKey, getHexNeighbors, hexDistance } from '@shared/mapEngine';
 
-import grassTile from '@assets/generated_images/grass_hex_tile_texture.png';
-import dirtTile from '@assets/generated_images/dirt_road_hex_tile.png';
-import stoneTile from '@assets/generated_images/stone_hex_tile_texture.png';
-import waterTile from '@assets/generated_images/water_hex_tile_texture.png';
-import caveTile from '@assets/generated_images/cave_floor_hex_tile.png';
-import dungeonTile from '@assets/generated_images/dungeon_floor_hex_tile.png';
-import mudTile from '@assets/generated_images/mud_swamp_hex_tile.png';
-import sandTile from '@assets/generated_images/sand_beach_hex_tile.png';
-
-import oakTree from '@assets/generated_images/oak_tree_map_sprite.png';
-import pineTree from '@assets/generated_images/pine_tree_map_sprite.png';
+import oakTree from '@assets/generated_images/transparent_oak_tree_sprite.png';
+import pineTree from '@assets/generated_images/transparent_pine_tree_sprite.png';
 import deadTree from '@assets/generated_images/dead_tree_map_sprite.png';
-import boulder from '@assets/generated_images/boulder_rock_map_sprite.png';
-import ruinsPillar from '@assets/generated_images/ruins_pillar_map_sprite.png';
-import ruinsWall from '@assets/generated_images/ruins_wall_map_sprite.png';
-import stalagmite from '@assets/generated_images/cave_stalagmite_sprite.png';
+import boulder from '@assets/generated_images/transparent_boulder_sprite.png';
+import ruinsPillar from '@assets/generated_images/transparent_ruins_pillar_sprite.png';
+import smallRock from '@assets/generated_images/transparent_small_rocks_sprite.png';
+import campfire from '@assets/generated_images/transparent_campfire_sprite.png';
+import bush from '@assets/generated_images/transparent_bush_sprite.png';
+import tallGrass from '@assets/generated_images/transparent_tall_grass_sprite.png';
 import chest from '@assets/generated_images/treasure_chest_sprite.png';
-import bridge from '@assets/generated_images/wooden_bridge_sprite.png';
-import campfire from '@assets/generated_images/transparent_campfire_sprite_icon.png';
-import bush from '@assets/generated_images/bush_shrub_map_sprite.png';
-import smallRock from '@assets/generated_images/small_rocks_map_sprite.png';
 import tent from '@assets/generated_images/medieval_tent_sprite.png';
 import well from '@assets/generated_images/stone_well_map_sprite.png';
 import signpost from '@assets/generated_images/wooden_signpost_sprite.png';
 import shrine from '@assets/generated_images/ancient_shrine_sprite.png';
+import stalagmite from '@assets/generated_images/cave_stalagmite_sprite.png';
 
-const TERRAIN_TILES: Record<TerrainType, string> = {
-  grass: grassTile,
-  dirt: dirtTile,
-  stone: stoneTile,
-  water: waterTile,
-  deep_water: waterTile,
-  cave_floor: caveTile,
-  dungeon_floor: dungeonTile,
-  mud: mudTile,
-  sand: sandTile,
-  snow: stoneTile,
+const TERRAIN_COLORS: Record<TerrainType, string> = {
+  grass: '#4a7c59',
+  dirt: '#8b7355',
+  stone: '#6b6b6b',
+  water: '#3d7ea6',
+  deep_water: '#1e4a6e',
+  cave_floor: '#3d3d3d',
+  dungeon_floor: '#2d2d2d',
+  mud: '#5c4a3d',
+  sand: '#d4b896',
+  snow: '#e8e8e8',
 };
 
 const OBJECT_SPRITES: Partial<Record<ObjectType, string>> = {
@@ -49,12 +39,12 @@ const OBJECT_SPRITES: Partial<Record<ObjectType, string>> = {
   rock_large: boulder,
   rock_small: smallRock,
   ruins_pillar: ruinsPillar,
-  ruins_wall: ruinsWall,
+  ruins_wall: ruinsPillar,
   ruins_archway: ruinsPillar,
   cave_stalagmite: stalagmite,
   cave_crystal: stalagmite,
   chest: chest,
-  bridge: bridge,
+  bridge: tallGrass,
   campfire: campfire,
   bush: bush,
   tent: tent,
@@ -111,16 +101,20 @@ export function HexMapRenderer({
   
   useEffect(() => {
     const imagesToLoad: Record<string, string> = {
-      ...TERRAIN_TILES,
       ...OBJECT_SPRITES,
     };
     
     const loaded: Record<string, HTMLImageElement> = {};
     let loadCount = 0;
-    const totalImages = Object.keys(imagesToLoad).length;
+    const entries = Object.entries(imagesToLoad).filter(([_, src]) => src);
+    const totalImages = entries.length;
     
-    Object.entries(imagesToLoad).forEach(([key, src]) => {
-      if (!src) return;
+    if (totalImages === 0) {
+      setLoadedImages({});
+      return;
+    }
+    
+    entries.forEach(([key, src]) => {
       const img = new Image();
       img.onload = () => {
         loaded[key] = img;
@@ -130,6 +124,7 @@ export function HexMapRenderer({
         }
       };
       img.onerror = () => {
+        console.warn(`Failed to load sprite: ${key}`);
         loadCount++;
         if (loadCount >= totalImages) {
           setLoadedImages(loaded);
@@ -220,32 +215,22 @@ export function HexMapRenderer({
         continue;
       }
       
-      const terrainImg = loadedImages[hex.terrain];
       const corners = getHexCorners(x, y, hexSize);
       
-      ctx.save();
       ctx.beginPath();
       ctx.moveTo(corners[0].x, corners[0].y);
       for (let i = 1; i < corners.length; i++) {
         ctx.lineTo(corners[i].x, corners[i].y);
       }
       ctx.closePath();
-      ctx.clip();
       
-      if (terrainImg) {
-        const tileSize = hexSize * 2.2;
-        ctx.drawImage(terrainImg, x - tileSize/2, y - tileSize/2, tileSize, tileSize);
-      } else {
-        ctx.fillStyle = getTerrainColor(hex.terrain);
-        ctx.fill();
-      }
+      ctx.fillStyle = TERRAIN_COLORS[hex.terrain] || '#4a7c59';
+      ctx.fill();
       
       if (hex.isRoad) {
-        ctx.fillStyle = 'rgba(139, 119, 101, 0.4)';
+        ctx.fillStyle = 'rgba(139, 119, 101, 0.5)';
         ctx.fill();
       }
-      
-      ctx.restore();
       
       ctx.beginPath();
       ctx.moveTo(corners[0].x, corners[0].y);
