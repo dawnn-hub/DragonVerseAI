@@ -79,12 +79,12 @@ export const insertCharacterSchema = createInsertSchema(characters).omit({
 });
 
 export const inventoryItemSchema = z.object({
-  id: z.string(),
+  id: z.string().optional(),
   name: z.string(),
   quantity: z.number().int().min(0),
   type: z.string(),
   weight: z.number().optional(),
-  value: z.string().optional(),
+  value: z.union([z.string(), z.number()]).optional(),
   description: z.string().optional(),
   equipped: z.boolean().optional(),
   isConsumable: z.boolean().optional(),
@@ -92,7 +92,9 @@ export const inventoryItemSchema = z.object({
   stackLimit: z.number().int().min(1).max(100).optional(),
   category: z.enum(['weapon', 'armor', 'potion', 'consumable', 'crafting', 'tool', 'treasure', 'misc', 'magic-item']).optional(),
   rarity: z.enum(['common', 'uncommon', 'rare', 'very-rare', 'legendary', 'artifact']).optional(),
-});
+  source: z.string().optional(),
+  magical: z.boolean().optional(),
+}).passthrough();
 
 export const bankItemSchema = z.object({
   id: z.string(),
