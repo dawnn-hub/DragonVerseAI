@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Progress } from "@/components/ui/progress";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
 import { queryClient } from "@/lib/queryClient";
@@ -135,7 +136,7 @@ import {
   HoverCardContent,
   HoverCardTrigger,
 } from "@/components/ui/hover-card";
-import { Clock, Ruler, Timer, FlaskConical } from "lucide-react";
+import { Clock, Ruler, Timer, FlaskConical, ChevronDown } from "lucide-react";
 
 // Icon mapping for equipment items - maps string names from equipment.ts to Lucide icons
 const ICON_MAP: Record<string, LucideIcon> = {
@@ -1292,7 +1293,8 @@ export default function CharacterSheet() {
                     return abilityBreakdown[key];
                   }
                   // Fallback for legacy characters - estimate
-                  const racialBonus = racialBonuses[key as keyof typeof racialBonuses] || 0;
+                  const racialBonusValue = racialBonuses[key as keyof typeof racialBonuses];
+                  const racialBonus = typeof racialBonusValue === 'number' ? racialBonusValue : 0;
                   const currentValue = character[key as keyof typeof character] as number;
                   return {
                     base: currentValue - racialBonus,
@@ -1650,7 +1652,10 @@ export default function CharacterSheet() {
                                  traits.rerollOnes || traits.relentlessEndurance || traits.breathWeapon ||
                                  traits.naturalArmor || traits.swimSpeed || traits.flySpeed || traits.climbSpeed ||
                                  traits.feyAncestry || traits.gnomeCunning || traits.braveHalfling ||
-                                 traits.sunlightSensitivity || traits.powerfulBuild;
+                                 traits.sunlightSensitivity || traits.powerfulBuild ||
+                                 traits.specialFeatures?.length || traits.darkvision || 
+                                 traits.armoredCasing || traits.mechanicalNature || traits.sentrysRest ||
+                                 traits.builtForSuccess || traits.healingMachine || traits.amphibious;
                 
                 if (!hasTraits) return null;
                 
@@ -1796,6 +1801,43 @@ export default function CharacterSheet() {
                           </div>
                         )}
                       </div>
+                      
+                      {/* Darkvision */}
+                      {traits.darkvision && (
+                        <div className="flex items-center gap-2 text-sm py-1">
+                          <Badge className="bg-violet-100 text-violet-800 border-violet-300">Darkvision</Badge>
+                          <span className="text-gray-600">{traits.darkvision} ft</span>
+                        </div>
+                      )}
+                      
+                      {/* Special Features (detailed racial abilities) */}
+                      {traits.specialFeatures && traits.specialFeatures.length > 0 && (
+                        <div className="py-2 border-t border-emerald-100 mt-2">
+                          <div className="text-sm text-emerald-600 font-medium mb-2">Special Features</div>
+                          <div className="space-y-2">
+                            {traits.specialFeatures.map((feature: { name: string; description: string; usesPerRest?: string; usesCount?: number | string }) => (
+                              <Collapsible key={feature.name} className="border border-emerald-200 rounded-lg">
+                                <CollapsibleTrigger className="flex items-center justify-between w-full p-2 hover:bg-emerald-50 rounded-lg transition-colors">
+                                  <div className="flex items-center gap-2">
+                                    <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300">
+                                      {feature.name}
+                                    </Badge>
+                                    {feature.usesPerRest && feature.usesPerRest !== 'atWill' && (
+                                      <span className="text-xs text-emerald-600">
+                                        ({feature.usesCount === 'proficiency' ? 'Prof. bonus' : feature.usesCount}/{feature.usesPerRest === 'longRest' ? 'long rest' : 'short rest'})
+                                      </span>
+                                    )}
+                                  </div>
+                                  <ChevronDown className="w-4 h-4 text-emerald-600" />
+                                </CollapsibleTrigger>
+                                <CollapsibleContent className="p-3 pt-0">
+                                  <p className="text-sm text-gray-600 leading-relaxed">{feature.description}</p>
+                                </CollapsibleContent>
+                              </Collapsible>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                       
                       {/* Innate Spellcasting */}
                       {traits.innateSpellcasting && (

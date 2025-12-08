@@ -1844,6 +1844,42 @@ export interface RacialTrait {
   tranceElf?: boolean; // 4 hours of trance instead of 8 hours sleep
   nimbleHalfling?: boolean; // Can move through larger creatures
   powerfulBuild?: boolean; // Count as one size larger for carrying/pushing
+  darkvision?: number; // Distance in feet for darkvision (60, 120, etc.)
+  
+  // ===== CONSTRUCT/MECHANICAL TRAITS (Autognome, Warforged) =====
+  armoredCasing?: number; // Base AC when unarmored (uses DEX, like 13 + DEX for Autognome)
+  builtForSuccess?: { uses: 'proficiency'; recharge: 'longRest'; bonus: string }; // Add d4 to rolls
+  healingMachine?: boolean; // Cure wounds/healing word/spare the dying work; mending restores HP
+  mechanicalNature?: boolean; // Immune to disease, no need to eat/drink/breathe
+  sentrysRest?: boolean; // Don't need sleep, remain conscious during long rest
+  specializedDesign?: { toolChoices: number }; // Choose additional tool proficiencies
+  integratedProtection?: { modes: string[] }; // Warforged armor integration
+  
+  // ===== OTHER SPECIAL TRAITS =====
+  amphibious?: boolean; // Can breathe air and water
+  holdBreath?: number; // Minutes can hold breath
+  naturallyStealthy?: boolean; // Can hide behind larger creatures
+  speakWithBeasts?: boolean; // Can communicate simple ideas with beasts
+  unarmedStrike?: { damage: string; damageType: DamageType }; // For races with natural weapons
+  telepathy?: number; // Range in feet for telepathy
+  shapeChanger?: boolean; // Can change appearance (Changeling)
+  ragingStorm?: boolean; // Genasi storm features
+  mingleWithTheWind?: boolean; // Air Genasi levitate
+  callToTheWave?: boolean; // Water Genasi water control
+  fireResistance?: boolean; // Innate fire resistance
+  earthWalk?: boolean; // Move through difficult terrain of earth/stone
+  mergeWithStone?: boolean; // Earth Genasi stone meld
+  
+  // ===== LANGUAGE TRAITS =====
+  languages?: string[]; // Additional languages known
+  
+  // ===== SPECIAL FEATURES (descriptive, for display) =====
+  specialFeatures?: Array<{
+    name: string;
+    description: string;
+    usesPerRest?: 'shortRest' | 'longRest' | 'atWill';
+    usesCount?: number | 'proficiency';
+  }>;
 }
 
 export const RACIAL_TRAITS: Record<string, RacialTrait> = {
@@ -2210,7 +2246,36 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
     naturalArmor: 13, // Natural Armor: 13 + DEX
     naturalWeapons: [{ name: 'Bite', damage: '1d6', damageType: 'piercing' }],
     swimSpeed: 30,
+    holdBreath: 15,
     skillProficiencies: ['survival'],
+    specialFeatures: [
+      {
+        name: 'Natural Armor',
+        description: 'When you aren\'t wearing armor, your AC is 13 + your Dexterity modifier. You can use a shield and still gain this benefit.',
+        usesPerRest: 'atWill',
+      },
+      {
+        name: 'Bite',
+        description: 'Your fanged maw is a natural weapon, which you can use to make unarmed strikes. If you hit with it, you deal piercing damage equal to 1d6 + your Strength modifier, instead of the bludgeoning damage normal for an unarmed strike.',
+        usesPerRest: 'atWill',
+      },
+      {
+        name: 'Hungry Jaws',
+        description: 'In battle, you can throw yourself into a vicious feeding frenzy. As a bonus action, you can make a special attack with your Bite. If the attack hits, it deals its normal damage, and you gain temporary hit points equal to your Constitution modifier (minimum of 1), and you can\'t use this trait again until you finish a short or long rest.',
+        usesPerRest: 'shortRest',
+        usesCount: 1,
+      },
+      {
+        name: 'Hold Breath',
+        description: 'You can hold your breath for up to 15 minutes at a time.',
+        usesPerRest: 'atWill',
+      },
+      {
+        name: 'Cunning Artisan',
+        description: 'As part of a short rest, you can harvest bone and hide from a slain beast, construct, dragon, monstrosity, or plant creature of size Small or larger to create one of the following items: a shield, a club, a javelin, or 1d4 darts or blowgun needles. To use this trait, you need a blade, such as a dagger, or appropriate artisan\'s tools, such as leatherworker\'s tools.',
+        usesPerRest: 'shortRest',
+      },
+    ],
   },
   
   // TORTLE
@@ -2399,7 +2464,32 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
     naturalArmor: 11, // Integrated Protection: 11 + DEX (no armor), or +1 AC when wearing armor
     resistances: ['poison'],
     conditionImmunities: ['poisoned'],
-    // Constructed Resilience: advantage on saves vs disease, no need to eat/drink/breathe, immune to magical sleep
+    sentrysRest: true,
+    mechanicalNature: true,
+    specializedDesign: { toolChoices: 1 },
+    integratedProtection: { modes: ['Darkwood Core (11+DEX)', 'Composite Plating (13+DEX, max 2)', 'Heavy Plating (16, STR 13 req)'] },
+    specialFeatures: [
+      {
+        name: 'Constructed Resilience',
+        description: 'You have advantage on saving throws against being poisoned, and you have resistance to poison damage. You don\'t need to eat, drink, or breathe. You are immune to disease. You don\'t need to sleep, and magic can\'t put you to sleep.',
+        usesPerRest: 'atWill',
+      },
+      {
+        name: 'Integrated Protection',
+        description: 'Your body has built-in defensive layers, which can be enhanced with armor. You gain a +1 bonus to Armor Class. You can don only armor with which you have proficiency. To don armor other than a shield, you must incorporate it into your body over the course of 1 hour, during which you remain in contact with the armor. To doff armor, you must spend 1 hour removing it. You can rest while donning or doffing armor in this way. While you live, the armor incorporated into your body can\'t be removed against your will.',
+        usesPerRest: 'atWill',
+      },
+      {
+        name: 'Sentry\'s Rest',
+        description: 'When you take a long rest, you must spend at least six hours in an inactive, motionless state, rather than sleeping. In this state, you appear inert, but it doesn\'t render you unconscious, and you can see and hear as normal.',
+        usesPerRest: 'atWill',
+      },
+      {
+        name: 'Specialized Design',
+        description: 'You gain one skill proficiency and one tool proficiency of your choice.',
+        usesPerRest: 'atWill',
+      },
+    ],
   },
   
   // LOXODON (Ravnica)
@@ -2674,6 +2764,46 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
     abilityScores: { any: 2, anyCount: 1 }, // TCoE flexible
     resistances: ['poison'],
     conditionImmunities: ['poisoned'],
+    armoredCasing: 13, // Armored Casing: AC = 13 + DEX modifier when not wearing armor
+    mechanicalNature: true, // Immune to disease, no need to eat/drink/breathe
+    sentrysRest: true, // Don't need to sleep, remain conscious during long rest
+    builtForSuccess: { uses: 'proficiency', recharge: 'longRest', bonus: '1d4' },
+    healingMachine: true, // Cure wounds, healing word, spare the dying work; mending restores HP
+    specializedDesign: { toolChoices: 2 }, // Gain two tool proficiencies of choice
+    darkvision: 60,
+    specialFeatures: [
+      {
+        name: 'Armored Casing',
+        description: 'You are encased in thin metal or some other durable material. While you are not wearing armor, your base Armor Class is 13 + your Dexterity modifier.',
+        usesPerRest: 'atWill',
+      },
+      {
+        name: 'Built for Success',
+        description: 'You can add a d4 to one attack roll, ability check, or saving throw you make, and you can do so after seeing the d20 roll but before the effects of the roll are resolved. You can use this trait a number of times equal to your proficiency bonus, and you regain all expended uses when you finish a long rest.',
+        usesPerRest: 'longRest',
+        usesCount: 'proficiency',
+      },
+      {
+        name: 'Healing Machine',
+        description: 'If the mending spell is cast on you, you can spend a Hit Die, roll it, and regain a number of hit points equal to the roll plus your Constitution modifier (minimum of 1 hit point). In addition, your creator designed you to benefit from several spells that preserve life but that normally don\'t affect Constructs: cure wounds, healing word, mass cure wounds, mass healing word, and spare the dying.',
+        usesPerRest: 'atWill',
+      },
+      {
+        name: 'Mechanical Nature',
+        description: 'You have resistance to poison damage and immunity to disease, and you have advantage on saving throws against being paralyzed or poisoned. You don\'t need to eat, drink, or breathe.',
+        usesPerRest: 'atWill',
+      },
+      {
+        name: 'Sentry\'s Rest',
+        description: 'When you take a long rest, you spend at least 6 hours in an inactive, motionless state, instead of sleeping. In this state, you appear inert, but you remain conscious.',
+        usesPerRest: 'atWill',
+      },
+      {
+        name: 'Specialized Design',
+        description: 'You gain two tool proficiencies of your choice, selected when you gain this race.',
+        usesPerRest: 'atWill',
+      },
+    ],
   },
   
   // PLASMOID (Spelljammer)

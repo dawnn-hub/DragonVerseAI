@@ -11,15 +11,17 @@ export function getProficiencyBonus(level: number): number {
   return Math.floor((level - 1) / 4) + 2;
 }
 
-// Natural Armor by race (PHB/VGtM/XGtE/MPMM/MPMM)
-const NATURAL_ARMOR_RACES: Record<string, { baseAC: number; addDex: boolean; addCon: boolean; canWearArmor: boolean }> = {
-  'tortle': { baseAC: 17, addDex: false, addCon: false, canWearArmor: false },
-  'lizardfolk': { baseAC: 13, addDex: true, addCon: false, canWearArmor: true },
-  'loxodon': { baseAC: 12, addDex: false, addCon: true, canWearArmor: true },
-  'warforged': { baseAC: 11, addDex: true, addCon: false, canWearArmor: true },
-  'simic-hybrid': { baseAC: 13, addDex: true, addCon: false, canWearArmor: true },
-  'locathah': { baseAC: 12, addDex: true, addCon: false, canWearArmor: true },
-  'thri-kreen': { baseAC: 13, addDex: true, addCon: false, canWearArmor: true },
+// Natural Armor by race (PHB/VGtM/XGtE/MPMM/Spelljammer)
+// Includes Armored Casing (Autognome) and similar AC-modifying racial traits
+const NATURAL_ARMOR_RACES: Record<string, { baseAC: number; addDex: boolean; addCon: boolean; canWearArmor: boolean; traitName?: string }> = {
+  'tortle': { baseAC: 17, addDex: false, addCon: false, canWearArmor: false, traitName: 'Natural Armor (Shell)' },
+  'lizardfolk': { baseAC: 13, addDex: true, addCon: false, canWearArmor: true, traitName: 'Natural Armor (Scales)' },
+  'loxodon': { baseAC: 12, addDex: false, addCon: true, canWearArmor: true, traitName: 'Natural Armor (Thick Hide)' },
+  'warforged': { baseAC: 11, addDex: true, addCon: false, canWearArmor: true, traitName: 'Integrated Protection' },
+  'simic-hybrid': { baseAC: 13, addDex: true, addCon: false, canWearArmor: true, traitName: 'Carapace' },
+  'locathah': { baseAC: 12, addDex: true, addCon: false, canWearArmor: true, traitName: 'Natural Armor' },
+  'thri-kreen': { baseAC: 13, addDex: true, addCon: false, canWearArmor: true, traitName: 'Chameleon Carapace' },
+  'autognome': { baseAC: 13, addDex: true, addCon: false, canWearArmor: true, traitName: 'Armored Casing' },
 };
 
 // Calculate character's armor class from equipment with full breakdown
@@ -121,7 +123,7 @@ export function calculateACWithBreakdown(character: Character): ACBreakdown {
     if (!naturalArmor.canWearArmor || !armor) {
       baseAC = naturalArmor.baseAC;
       breakdown.isNaturalArmor = true;
-      breakdown.sources.push(`Natural Armor (${character.race})`);
+      breakdown.sources.push(naturalArmor.traitName || `Natural Armor (${character.race})`);
       
       if (naturalArmor.addDex) {
         breakdown.dexBonus = dexMod;
