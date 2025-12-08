@@ -41,6 +41,7 @@ import { getMaterialsForRegion, type CraftingMaterialData } from "@shared/crafti
 import { BIOME_TILE_SETS, getTileForHex, CAMP_TILE, shouldBeObstacle, getObstacleForHex, getObstacleName } from "@/lib/biomeTiles";
 import { getMaterialImage } from "@/lib/materialImages";
 import { getMonsterImage } from "@/lib/monsterImages";
+import { getSpellDamageModifiers } from "@shared/combatStats";
 
 const HEX_RADIUS = 24;
 const BASE_HEX_SIZE = 40;
@@ -832,75 +833,218 @@ export default function TradeExplore() {
       });
     }
     
-    const spells = character.spells as { cantripsKnown?: string[] } | undefined;
-    const cantrips = spells?.cantripsKnown || [];
+    interface SpellData {
+      cantripsKnown?: Array<{ name?: string; damage?: string; damageType?: string; level?: number } | string>;
+      known?: Array<{ name?: string; damage?: string; damageType?: string; level?: number; id?: string }>;
+      prepared?: string[];
+      slotsMax?: Record<string, number>;
+      slotsUsed?: Record<string, number>;
+    }
     
-    const DAMAGE_CANTRIPS: Record<string, { dice: string; type: string }> = {
-      'fire bolt': { dice: '1d10', type: 'fire' },
-      'firebolt': { dice: '1d10', type: 'fire' },
-      'eldritch blast': { dice: '1d10', type: 'force' },
-      'eldritchblast': { dice: '1d10', type: 'force' },
-      'sacred flame': { dice: '1d8', type: 'radiant' },
-      'sacredflame': { dice: '1d8', type: 'radiant' },
-      'toll the dead': { dice: '1d12', type: 'necrotic' },
-      'tollthedead': { dice: '1d12', type: 'necrotic' },
-      'chill touch': { dice: '1d8', type: 'necrotic' },
-      'chilltouch': { dice: '1d8', type: 'necrotic' },
-      'ray of frost': { dice: '1d8', type: 'cold' },
-      'rayoffrost': { dice: '1d8', type: 'cold' },
-      'shocking grasp': { dice: '1d8', type: 'lightning' },
-      'shockinggrasp': { dice: '1d8', type: 'lightning' },
-      'acid splash': { dice: '1d6', type: 'acid' },
-      'acidsplash': { dice: '1d6', type: 'acid' },
-      'poison spray': { dice: '1d12', type: 'poison' },
-      'poisonspray': { dice: '1d12', type: 'poison' },
-      'produce flame': { dice: '1d8', type: 'fire' },
-      'produceflame': { dice: '1d8', type: 'fire' },
-      'thorn whip': { dice: '1d6', type: 'piercing' },
-      'thornwhip': { dice: '1d6', type: 'piercing' },
-      'vicious mockery': { dice: '1d4', type: 'psychic' },
-      'viciousmockery': { dice: '1d4', type: 'psychic' },
-      'word of radiance': { dice: '1d6', type: 'radiant' },
-      'wordofradiance': { dice: '1d6', type: 'radiant' },
-      'frostbite': { dice: '1d6', type: 'cold' },
-      'thunderclap': { dice: '1d6', type: 'thunder' },
-      'primal savagery': { dice: '1d10', type: 'acid' },
-      'primalsavagery': { dice: '1d10', type: 'acid' },
-      'sword burst': { dice: '1d6', type: 'force' },
-      'swordburst': { dice: '1d6', type: 'force' },
-      'booming blade': { dice: '0', type: 'thunder' },
-      'boomingblade': { dice: '0', type: 'thunder' },
-      'green-flame blade': { dice: '0', type: 'fire' },
-      'green flame blade': { dice: '0', type: 'fire' },
-      'greenflame blade': { dice: '0', type: 'fire' },
-      'mind sliver': { dice: '1d6', type: 'psychic' },
-      'mindsliver': { dice: '1d6', type: 'psychic' },
-      'create bonfire': { dice: '1d8', type: 'fire' },
-      'createbonfire': { dice: '1d8', type: 'fire' },
+    const spells = character.spells as SpellData | undefined;
+    const cantripsRaw = spells?.cantripsKnown || [];
+    const knownSpells = spells?.known || [];
+    const preparedSpellIds = spells?.prepared || [];
+    const slotsMax = spells?.slotsMax || {};
+    const slotsUsed = spells?.slotsUsed || {};
+    
+    const cls = (character.class || '').toLowerCase();
+    let abilityName = 'CHA';
+    if (['wizard'].includes(cls)) abilityName = 'INT';
+    if (['cleric', 'druid', 'ranger'].includes(cls)) abilityName = 'WIS';
+    
+    const spellAttackBonus = spellMod + profBonus;
+    const characterLevel = character.level || 1;
+    
+    const DAMAGE_CANTRIPS: Record<string, { dice: string; type: string; scaling?: boolean }> = {
+      'fire bolt': { dice: '1d10', type: 'fire', scaling: true },
+      'firebolt': { dice: '1d10', type: 'fire', scaling: true },
+      'eldritch blast': { dice: '1d10', type: 'force', scaling: true },
+      'eldritchblast': { dice: '1d10', type: 'force', scaling: true },
+      'sacred flame': { dice: '1d8', type: 'radiant', scaling: true },
+      'sacredflame': { dice: '1d8', type: 'radiant', scaling: true },
+      'toll the dead': { dice: '1d12', type: 'necrotic', scaling: true },
+      'tollthedead': { dice: '1d12', type: 'necrotic', scaling: true },
+      'chill touch': { dice: '1d8', type: 'necrotic', scaling: true },
+      'chilltouch': { dice: '1d8', type: 'necrotic', scaling: true },
+      'ray of frost': { dice: '1d8', type: 'cold', scaling: true },
+      'rayoffrost': { dice: '1d8', type: 'cold', scaling: true },
+      'shocking grasp': { dice: '1d8', type: 'lightning', scaling: true },
+      'shockinggrasp': { dice: '1d8', type: 'lightning', scaling: true },
+      'acid splash': { dice: '1d6', type: 'acid', scaling: true },
+      'acidsplash': { dice: '1d6', type: 'acid', scaling: true },
+      'poison spray': { dice: '1d12', type: 'poison', scaling: true },
+      'poisonspray': { dice: '1d12', type: 'poison', scaling: true },
+      'produce flame': { dice: '1d8', type: 'fire', scaling: true },
+      'produceflame': { dice: '1d8', type: 'fire', scaling: true },
+      'thorn whip': { dice: '1d6', type: 'piercing', scaling: true },
+      'thornwhip': { dice: '1d6', type: 'piercing', scaling: true },
+      'vicious mockery': { dice: '1d4', type: 'psychic', scaling: true },
+      'viciousmockery': { dice: '1d4', type: 'psychic', scaling: true },
+      'word of radiance': { dice: '1d6', type: 'radiant', scaling: true },
+      'wordofradiance': { dice: '1d6', type: 'radiant', scaling: true },
+      'frostbite': { dice: '1d6', type: 'cold', scaling: true },
+      'thunderclap': { dice: '1d6', type: 'thunder', scaling: true },
+      'primal savagery': { dice: '1d10', type: 'acid', scaling: true },
+      'primalsavagery': { dice: '1d10', type: 'acid', scaling: true },
+      'sword burst': { dice: '1d6', type: 'force', scaling: true },
+      'swordburst': { dice: '1d6', type: 'force', scaling: true },
+      'mind sliver': { dice: '1d6', type: 'psychic', scaling: true },
+      'mindsliver': { dice: '1d6', type: 'psychic', scaling: true },
+      'create bonfire': { dice: '1d8', type: 'fire', scaling: true },
+      'createbonfire': { dice: '1d8', type: 'fire', scaling: true },
     };
     
-    cantrips.forEach(cantrip => {
-      const cantripLower = cantrip.toLowerCase().replace(/[^a-z ]/g, '');
-      const cantripData = DAMAGE_CANTRIPS[cantripLower] || DAMAGE_CANTRIPS[cantripLower.replace(/ /g, '')];
+    const DAMAGE_SPELLS: Record<string, { dice: string; type: string; level: number }> = {
+      'magic missile': { dice: '3d4+3', type: 'force', level: 1 },
+      'burning hands': { dice: '3d6', type: 'fire', level: 1 },
+      'chromatic orb': { dice: '3d8', type: 'varies', level: 1 },
+      'guiding bolt': { dice: '4d6', type: 'radiant', level: 1 },
+      'inflict wounds': { dice: '3d10', type: 'necrotic', level: 1 },
+      'thunderwave': { dice: '2d8', type: 'thunder', level: 1 },
+      'witch bolt': { dice: '1d12', type: 'lightning', level: 1 },
+      'ice knife': { dice: '2d10', type: 'cold', level: 1 },
+      'chaos bolt': { dice: '2d8+1d6', type: 'varies', level: 1 },
+      'scorching ray': { dice: '6d6', type: 'fire', level: 2 },
+      'shatter': { dice: '3d8', type: 'thunder', level: 2 },
+      'melf\'s acid arrow': { dice: '4d4', type: 'acid', level: 2 },
+      'acid arrow': { dice: '4d4', type: 'acid', level: 2 },
+      'fireball': { dice: '8d6', type: 'fire', level: 3 },
+      'lightning bolt': { dice: '8d6', type: 'lightning', level: 3 },
+      'vampiric touch': { dice: '3d6', type: 'necrotic', level: 3 },
+      'spirit guardians': { dice: '3d8', type: 'radiant', level: 3 },
+      'ice storm': { dice: '2d8+4d6', type: 'cold', level: 4 },
+      'blight': { dice: '8d8', type: 'necrotic', level: 4 },
+      'cone of cold': { dice: '8d8', type: 'cold', level: 5 },
+      'flame strike': { dice: '4d6+4d6', type: 'fire', level: 5 },
+    };
+    
+    const getCantripDice = (baseDice: string, level: number): string => {
+      const match = baseDice.match(/(\d+)d(\d+)/);
+      if (!match) return baseDice;
+      const dieSize = parseInt(match[2]);
+      let numDice = 1;
+      if (level >= 17) numDice = 4;
+      else if (level >= 11) numDice = 3;
+      else if (level >= 5) numDice = 2;
+      return `${numDice}d${dieSize}`;
+    };
+    
+    cantripsRaw.forEach(cantrip => {
+      const cantripName = typeof cantrip === 'string' ? cantrip : (cantrip.name || '');
+      if (!cantripName) return;
       
-      if (cantripData && cantripData.dice !== '0') {
-        const spellAttackBonus = spellMod + profBonus;
+      const cantripLower = cantripName.toLowerCase().replace(/[^a-z ]/g, '');
+      let cantripData = DAMAGE_CANTRIPS[cantripLower] || DAMAGE_CANTRIPS[cantripLower.replace(/ /g, '')];
+      
+      if (!cantripData && typeof cantrip !== 'string' && cantrip.damage) {
+        const damageMatch = cantrip.damage.match(/(\d+d\d+)/);
+        if (damageMatch) {
+          cantripData = { dice: damageMatch[1], type: cantrip.damageType || 'magic', scaling: true };
+        }
+      }
+      
+      if (cantripData) {
+        const scaledDice = cantripData.scaling ? getCantripDice(cantripData.dice, characterLevel) : cantripData.dice;
+        const damageType = cantripData.type;
         
-        const cls = (character.class || '').toLowerCase();
-        let abilityName = 'CHA';
-        if (['wizard'].includes(cls)) abilityName = 'INT';
-        if (['cleric', 'druid', 'ranger'].includes(cls)) abilityName = 'WIS';
+        const spellDamageMods = getSpellDamageModifiers(character as any, damageType, true);
+        const totalDamageBonus = spellDamageMods.totalBonus;
+        
+        const breakdown = [`${abilityName} ${spellMod >= 0 ? '+' : ''}${spellMod}`, `Prof +${profBonus}`];
+        if (spellDamageMods.sources.length > 0) {
+          breakdown.push(...spellDamageMods.sources);
+        }
         
         options.push({
-          name: cantrip,
+          name: cantripName,
           type: 'cantrip',
           attackBonus: spellAttackBonus,
-          damageDice: cantripData.dice,
-          damageBonus: 0,
-          damageType: cantripData.type,
-          breakdown: [`${abilityName} ${spellMod >= 0 ? '+' : ''}${spellMod}`, `Prof +${profBonus}`]
+          damageDice: scaledDice,
+          damageBonus: totalDamageBonus,
+          damageType: damageType,
+          breakdown
         });
       }
+    });
+    
+    const hasAvailableSlot = (spellLevel: number): boolean => {
+      for (let lvl = spellLevel; lvl <= 9; lvl++) {
+        const max = slotsMax[String(lvl)] || 0;
+        const used = slotsUsed[String(lvl)] || 0;
+        if (max > used) return true;
+      }
+      return false;
+    };
+    
+    const getPreparedSpells = () => {
+      const prepared: Array<{ name: string; level: number; damage?: string; damageType?: string }> = [];
+      
+      knownSpells.forEach(spell => {
+        if (!spell.name) return;
+        const spellId = spell.id || spell.name.toLowerCase().replace(/\s+/g, '-');
+        const isPrepared = preparedSpellIds.includes(spellId) || preparedSpellIds.includes(spell.name);
+        
+        if (isPrepared && spell.level && spell.level > 0 && hasAvailableSlot(spell.level)) {
+          if (spell.damage || spell.damageType) {
+            prepared.push({
+              name: spell.name,
+              level: spell.level,
+              damage: spell.damage,
+              damageType: spell.damageType
+            });
+          }
+        }
+      });
+      
+      preparedSpellIds.forEach(spellId => {
+        const spellLower = spellId.toLowerCase().replace(/[^a-z ]/g, '').replace(/-/g, ' ');
+        const spellData = DAMAGE_SPELLS[spellLower];
+        if (spellData && hasAvailableSlot(spellData.level)) {
+          const alreadyAdded = prepared.some(s => s.name.toLowerCase() === spellLower);
+          if (!alreadyAdded) {
+            prepared.push({
+              name: spellId.split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' '),
+              level: spellData.level,
+              damage: spellData.dice,
+              damageType: spellData.type
+            });
+          }
+        }
+      });
+      
+      return prepared;
+    };
+    
+    const preparedDamageSpells = getPreparedSpells();
+    
+    preparedDamageSpells.forEach(spell => {
+      let damageDice = spell.damage || '1d6';
+      const damageType = spell.damageType || 'magic';
+      
+      const spellLower = spell.name.toLowerCase().replace(/[^a-z ]/g, '');
+      const knownSpellData = DAMAGE_SPELLS[spellLower];
+      if (knownSpellData) {
+        damageDice = knownSpellData.dice;
+      }
+      
+      const spellDamageMods = getSpellDamageModifiers(character as any, damageType, false);
+      const totalDamageBonus = spellDamageMods.totalBonus;
+      
+      const breakdown = [`${abilityName} ${spellMod >= 0 ? '+' : ''}${spellMod}`, `Prof +${profBonus}`, `Lvl ${spell.level}`];
+      if (spellDamageMods.sources.length > 0) {
+        breakdown.push(...spellDamageMods.sources);
+      }
+      
+      options.push({
+        name: `${spell.name} (Lvl ${spell.level})`,
+        type: 'cantrip',
+        attackBonus: spellAttackBonus,
+        damageDice: damageDice,
+        damageBonus: totalDamageBonus,
+        damageType: damageType,
+        breakdown
+      });
     });
     
     return options;
