@@ -374,27 +374,35 @@ function ItemTooltip({ item, character }: ItemTooltipProps) {
     const isRanged = itemData.properties?.some((p: string) => p?.toLowerCase() === 'ammunition') || 
                      itemData.rangeNormal || itemData.rangeLong;
     
+    const magicBonus = itemData.attackBonus || itemData.magicBonus || 0;
+    
+    if (isFinesse) {
+      const strTotal = strMod + profBonus + magicBonus;
+      const dexTotal = dexMod + profBonus + magicBonus;
+      return { 
+        total: Math.max(strTotal, dexTotal), 
+        strTotal, 
+        dexTotal,
+        abilityMod: Math.max(strMod, dexMod), 
+        profBonus, 
+        magicBonus, 
+        isFinesse: true, 
+        isRanged: false, 
+        abilityUsed: 'STR/DEX' as const
+      };
+    }
+    
     let abilityMod = strMod;
-    let abilityUsed: 'STR' | 'DEX' | 'STR/DEX' = 'STR';
+    let abilityUsed: 'STR' | 'DEX' = 'STR';
     
     if (isRanged) {
       abilityMod = dexMod;
       abilityUsed = 'DEX';
-    } else if (isFinesse) {
-      // Finesse weapons use the better of STR or DEX
-      if (dexMod >= strMod) {
-        abilityMod = dexMod;
-        abilityUsed = 'DEX';
-      } else {
-        abilityMod = strMod;
-        abilityUsed = 'STR';
-      }
     }
     
-    const magicBonus = itemData.attackBonus || itemData.magicBonus || 0;
     const total = abilityMod + profBonus + magicBonus;
     
-    return { total, abilityMod, profBonus, magicBonus, isFinesse, isRanged, abilityUsed };
+    return { total, abilityMod, profBonus, magicBonus, isFinesse: false, isRanged, abilityUsed };
   };
   
   // Calculate damage for weapons
@@ -406,20 +414,30 @@ function ItemTooltip({ item, character }: ItemTooltipProps) {
     const isRanged = itemData.properties?.some((p: string) => p?.toLowerCase() === 'ammunition') || 
                      itemData.rangeNormal || itemData.rangeLong;
     
+    const magicBonus = itemData.damageBonus || itemData.magicBonus || 0;
+    const damageType = itemData.damageType || '';
+    
+    if (isFinesse) {
+      const strTotal = strMod + magicBonus;
+      const dexTotal = dexMod + magicBonus;
+      const strStr = strTotal >= 0 ? `+${strTotal}` : `${strTotal}`;
+      const dexStr = dexTotal >= 0 ? `+${dexTotal}` : `${dexTotal}`;
+      return { 
+        isFinesse: true,
+        strDamage: `${damage}${strStr} ${damageType}`.trim(),
+        dexDamage: `${damage}${dexStr} ${damageType}`.trim(),
+        optimalDamage: strTotal >= dexTotal ? `${damage}${strStr} ${damageType}`.trim() : `${damage}${dexStr} ${damageType}`.trim()
+      };
+    }
+    
     let abilityMod = strMod;
     if (isRanged) {
       abilityMod = dexMod;
-    } else if (isFinesse) {
-      // Finesse weapons use the better of STR or DEX
-      abilityMod = dexMod >= strMod ? dexMod : strMod;
     }
     
-    const magicBonus = itemData.damageBonus || itemData.magicBonus || 0;
     const totalMod = abilityMod + magicBonus;
-    const damageType = itemData.damageType || '';
-    
     const modStr = totalMod >= 0 ? `+${totalMod}` : `${totalMod}`;
-    return `${damage}${modStr} ${damageType}`.trim();
+    return { isFinesse: false, damage: `${damage}${modStr} ${damageType}`.trim() };
   };
   
   // Format properties for display
@@ -485,7 +503,36 @@ function ItemTooltip({ item, character }: ItemTooltipProps) {
       {/* Weapon Stats Block */}
       {isWeapon && (
         <div className="space-y-1.5 text-sm">
-          {attackInfo && character && (
+          {attackInfo && character && attackInfo.isFinesse && 'strTotal' in attackInfo && (
+            <div className="space-y-1">
+              <div className="flex items-baseline gap-2 flex-wrap">
+                <span className="font-semibold text-amber-800">Attack (Finesse):</span>
+              </div>
+              <div className="pl-2 text-xs space-y-0.5">
+                <div className="flex items-baseline gap-2">
+                  <span className="text-amber-700">STR:</span>
+                  <span className={`text-amber-900 ${attackInfo.strTotal >= attackInfo.dexTotal ? 'font-bold' : ''}`}>
+                    {attackInfo.strTotal >= 0 ? '+' : ''}{attackInfo.strTotal} to hit
+                  </span>
+                  <span className="text-amber-500">
+                    (STR {strMod >= 0 ? '+' : ''}{strMod}, prof +{attackInfo.profBonus}
+                    {attackInfo.magicBonus > 0 && `, magic +${attackInfo.magicBonus}`})
+                  </span>
+                </div>
+                <div className="flex items-baseline gap-2">
+                  <span className="text-amber-700">DEX:</span>
+                  <span className={`text-amber-900 ${attackInfo.dexTotal > attackInfo.strTotal ? 'font-bold' : ''}`}>
+                    {attackInfo.dexTotal >= 0 ? '+' : ''}{attackInfo.dexTotal} to hit
+                  </span>
+                  <span className="text-amber-500">
+                    (DEX {dexMod >= 0 ? '+' : ''}{dexMod}, prof +{attackInfo.profBonus}
+                    {attackInfo.magicBonus > 0 && `, magic +${attackInfo.magicBonus}`})
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+          {attackInfo && character && !attackInfo.isFinesse && (
             <div className="flex items-baseline gap-2 flex-wrap">
               <span className="font-semibold text-amber-800">Attack:</span>
               <span className="text-amber-900">
@@ -498,10 +545,27 @@ function ItemTooltip({ item, character }: ItemTooltipProps) {
               </span>
             </div>
           )}
-          {damageStr && (
+          {damageStr && 'isFinesse' in damageStr && damageStr.isFinesse && (
+            <div className="space-y-1">
+              <div className="flex items-baseline gap-2">
+                <span className="font-semibold text-amber-800">Damage (Finesse):</span>
+              </div>
+              <div className="pl-2 text-xs space-y-0.5">
+                <div className="flex items-baseline gap-2">
+                  <span className="text-amber-700">STR:</span>
+                  <span className={`text-amber-900 ${strMod >= dexMod ? 'font-bold' : ''}`}>{damageStr.strDamage}</span>
+                </div>
+                <div className="flex items-baseline gap-2">
+                  <span className="text-amber-700">DEX:</span>
+                  <span className={`text-amber-900 ${dexMod > strMod ? 'font-bold' : ''}`}>{damageStr.dexDamage}</span>
+                </div>
+              </div>
+            </div>
+          )}
+          {damageStr && 'isFinesse' in damageStr && !damageStr.isFinesse && (
             <div className="flex items-baseline gap-2">
               <span className="font-semibold text-amber-800">Damage:</span>
-              <span className="text-amber-900">{damageStr}</span>
+              <span className="text-amber-900">{damageStr.damage}</span>
             </div>
           )}
           {properties.length > 0 && (
