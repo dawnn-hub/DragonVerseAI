@@ -53,6 +53,8 @@ export const characters = pgTable("characters", {
   int: integer("int").notNull().default(10),
   wis: integer("wis").notNull().default(10),
   cha: integer("cha").notNull().default(10),
+  // Ability score breakdown tracking (nullable for legacy characters)
+  abilityBreakdown: jsonb("ability_breakdown").default(null),
   portraitUrl: text("portrait_url"),
   portrait: text("portrait"),
   userId: varchar("user_id"),
@@ -113,6 +115,31 @@ export const coinsSchema = z.object({
   gp: z.number().int().min(0),
   pp: z.number().int().min(0),
 });
+
+// Ability score breakdown - tracks all sources of each ability score
+export const abilityScoreSourceSchema = z.object({
+  base: z.number().int().min(1).max(20),
+  racial: z.number().int().default(0),
+  asi: z.number().int().default(0),
+  magic: z.number().int().default(0),
+  other: z.number().int().default(0),
+  setTo: z.number().int().optional(), // For items like Amulet of Health that set score to a fixed value
+  setToSource: z.string().optional(), // Name of item providing set-to effect
+});
+
+export const abilityBreakdownSchema = z.object({
+  str: abilityScoreSourceSchema.optional(),
+  dex: abilityScoreSourceSchema.optional(),
+  con: abilityScoreSourceSchema.optional(),
+  int: abilityScoreSourceSchema.optional(),
+  wis: abilityScoreSourceSchema.optional(),
+  cha: abilityScoreSourceSchema.optional(),
+  legacyImport: z.boolean().optional(), // True if this was backfilled from legacy data
+  lastUpdated: z.string().optional(), // ISO timestamp of last update
+});
+
+export type AbilityScoreSource = z.infer<typeof abilityScoreSourceSchema>;
+export type AbilityBreakdown = z.infer<typeof abilityBreakdownSchema>;
 
 export const racialSpellSchema = z.object({
   spellId: z.string(),

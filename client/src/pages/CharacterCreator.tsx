@@ -45,6 +45,10 @@ import {
   getMaxPreparedSpells,
   CLASS_SPELLCASTING
 } from "@shared/spellcasting";
+import { 
+  getRacialAbilityScoreBonuses, 
+  getRacialAbilityScoreDescription 
+} from "@shared/schema";
 
 interface CharacterDraft {
   name: string;
@@ -1812,6 +1816,23 @@ export default function CharacterCreator() {
       );
     }
     
+    // Build ability score breakdown for transparency
+    const raceName = draft.subrace || draft.race.slug || draft.race.name;
+    const racialBonuses = getRacialAbilityScoreBonuses(raceName);
+    
+    // Calculate base scores (current value - racial bonus)
+    // Note: At character creation, abilities include racial bonuses
+    const abilityBreakdown = {
+      str: { base: draft.str - (racialBonuses.str || 0), racial: racialBonuses.str || 0, asi: 0, magic: 0, other: 0 },
+      dex: { base: draft.dex - (racialBonuses.dex || 0), racial: racialBonuses.dex || 0, asi: 0, magic: 0, other: 0 },
+      con: { base: draft.con - (racialBonuses.con || 0), racial: racialBonuses.con || 0, asi: 0, magic: 0, other: 0 },
+      int: { base: draft.int - (racialBonuses.int || 0), racial: racialBonuses.int || 0, asi: 0, magic: 0, other: 0 },
+      wis: { base: draft.wis - (racialBonuses.wis || 0), racial: racialBonuses.wis || 0, asi: 0, magic: 0, other: 0 },
+      cha: { base: draft.cha - (racialBonuses.cha || 0), racial: racialBonuses.cha || 0, asi: 0, magic: 0, other: 0 },
+      legacyImport: false,
+      lastUpdated: new Date().toISOString(),
+    };
+    
     createCharacterMutation.mutate({
       name: draft.name,
       race: draft.race.slug,
@@ -1833,6 +1854,7 @@ export default function CharacterCreator() {
       skills: finalSkills,
       background: draft.background?.slug || null,
       spells: spellsData,
+      abilityBreakdown: abilityBreakdown,
     });
   };
 
@@ -3018,35 +3040,123 @@ export default function CharacterCreator() {
                       )}
                       
                       {/* Race Bonuses Card */}
-                      {draft.race && (
-                        <Card className="selection-card p-4 rounded-xl">
-                          <div className="flex items-center gap-3 mb-3">
-                            <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-accent/20 to-accent/5 border border-accent/30 flex items-center justify-center overflow-hidden">
-                              {getRaceImage(draft.race.slug) ? (
-                                <img 
-                                  src={getRaceImage(draft.race.slug) || undefined} 
-                                  alt={draft.race.name}
-                                  className="w-full h-full object-cover"
-                                />
-                              ) : (
-                                <Users className="w-6 h-6 text-accent" />
+                      {draft.race && (() => {
+                        // Parse racial ability bonuses - try API data first, then fallback to local helpers
+                        const racialBonuses: Record<string, number> = {};
+                        const flexibleBonuses: { amount: number; count: number }[] = [];
+                        
+                        // Try to get bonuses from local helper functions first (for extended race data)
+                        const localBonuses = getRacialAbilityScoreBonuses(draft.race.slug || draft.race.name);
+                        const hasLocalData = Object.values(localBonuses).some(v => v > 0);
+                        
+                        if (hasLocalData) {
+                          // Use local data from RACIAL_TRAITS
+                          Object.assign(racialBonuses, localBonuses);
+                          // Check if local data indicates flexible bonuses
+                          const localDesc = getRacialAbilityScoreDescription(draft.race.slug || draft.race.name);
+                          if (localDesc.toLowerCase().includes('choose') || localDesc.toLowerCase().includes('any')) {
+                            // Parse flexible from description
+                            const twoMatch = localDesc.match(/two|2/i);
+                            flexibleBonuses.push({ amount: 1, count: twoMatch ? 2 : 1 });
+                          }
+                        } else if (draft.race.asi) {
+                          // Fallback to API data parsing
+                          draft.race.asi.forEach(asi => {
+                            asi.attributes.forEach(attr => {
+                              const attrLower = attr.toLowerCase();
+                              // Check for flexible bonuses (choose any ability)
+                              if (attrLower.includes('any') || attrLower.includes('choose') || attrLower.includes('other')) {
+                                // Try to detect count from attribute text
+                                const twoMatch = attrLower.match(/two|2/);
+                                const count = twoMatch ? 2 : 1;
+                                flexibleBonuses.push({ amount: asi.value, count });
+                              } else if (attrLower.includes('strength') || attrLower === 'str') {
+                                racialBonuses.str = (racialBonuses.str || 0) + asi.value;
+                              } else if (attrLower.includes('dexterity') || attrLower === 'dex') {
+                                racialBonuses.dex = (racialBonuses.dex || 0) + asi.value;
+                              } else if (attrLower.includes('constitution') || attrLower === 'con') {
+                                racialBonuses.con = (racialBonuses.con || 0) + asi.value;
+                              } else if (attrLower.includes('intelligence') || attrLower === 'int') {
+                                racialBonuses.int = (racialBonuses.int || 0) + asi.value;
+                              } else if (attrLower.includes('wisdom') || attrLower === 'wis') {
+                                racialBonuses.wis = (racialBonuses.wis || 0) + asi.value;
+                              } else if (attrLower.includes('charisma') || attrLower === 'cha') {
+                                racialBonuses.cha = (racialBonuses.cha || 0) + asi.value;
+                              }
+                            });
+                          });
+                        }
+                        
+                        const hasFlexible = flexibleBonuses.length > 0;
+                        
+                        return (
+                          <Card className="selection-card p-4 rounded-xl">
+                            <div className="flex items-center gap-3 mb-3">
+                              <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-accent/20 to-accent/5 border border-accent/30 flex items-center justify-center overflow-hidden">
+                                {getRaceImage(draft.race.slug) ? (
+                                  <img 
+                                    src={getRaceImage(draft.race.slug) || undefined} 
+                                    alt={draft.race.name}
+                                    className="w-full h-full object-cover"
+                                  />
+                                ) : (
+                                  <Users className="w-6 h-6 text-accent" />
+                                )}
+                              </div>
+                              <div>
+                                <h3 className="font-serif font-bold text-foreground">{draft.race.name}</h3>
+                                <p className="text-xs text-muted-foreground">Your Race</p>
+                              </div>
+                            </div>
+                            
+                            <div className="p-2 bg-emerald-100/50 rounded-lg border border-emerald-200/50 space-y-2">
+                              <div className="flex items-center gap-2">
+                                <Dices className="w-3.5 h-3.5 text-emerald-700" />
+                                <span className="text-xs font-bold text-emerald-800 uppercase">Ability Bonuses</span>
+                              </div>
+                              
+                              {/* Detailed breakdown grid */}
+                              <div className="grid grid-cols-3 gap-1">
+                                {['str', 'dex', 'con', 'int', 'wis', 'cha'].map((ability) => {
+                                  const bonus = racialBonuses[ability] || 0;
+                                  return (
+                                    <div 
+                                      key={ability} 
+                                      className={`text-center p-1.5 rounded ${
+                                        bonus > 0 
+                                          ? 'bg-emerald-200/60 border border-emerald-300' 
+                                          : 'bg-gray-100/50 border border-gray-200/50'
+                                      }`}
+                                    >
+                                      <div className="text-[10px] font-bold text-emerald-800 uppercase">{ability}</div>
+                                      <div className={`text-sm font-bold ${
+                                        bonus > 0 ? 'text-emerald-700' : 'text-gray-400'
+                                      }`}>
+                                        {bonus > 0 ? `+${bonus}` : '-'}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                              
+                              {/* Flexible bonuses indicator */}
+                              {hasFlexible && (
+                                <div className="p-2 bg-purple-100/60 rounded border border-purple-200">
+                                  <div className="text-xs font-bold text-purple-800">Flexible Bonuses:</div>
+                                  {flexibleBonuses.map((fb, i) => (
+                                    <div key={i} className="text-xs text-purple-700">
+                                      +{fb.amount} to {fb.count === 1 ? 'one ability' : `${fb.count} abilities`} of your choice
+                                    </div>
+                                  ))}
+                                </div>
                               )}
+                              
+                              {/* Original description */}
+                              <p className="text-xs text-emerald-800 italic mt-1">{draft.race.asi_desc}</p>
                             </div>
-                            <div>
-                              <h3 className="font-serif font-bold text-foreground">{draft.race.name}</h3>
-                              <p className="text-xs text-muted-foreground">Your Race</p>
-                            </div>
-                          </div>
-                          
-                          <div className="p-2 bg-emerald-100/50 rounded-lg border border-emerald-200/50">
-                            <div className="flex items-center gap-2 mb-1">
-                              <Dices className="w-3.5 h-3.5 text-emerald-700" />
-                              <span className="text-xs font-bold text-emerald-800 uppercase">Ability Bonuses</span>
-                            </div>
-                            <p className="text-sm text-emerald-900">{draft.race.asi_desc}</p>
-                          </div>
-                        </Card>
-                      )}
+                          </Card>
+                        );
+                      })()}
                       
                       {/* Quick Reference */}
                       <Card className="selection-card p-4 rounded-xl">
@@ -3253,28 +3363,72 @@ export default function CharacterCreator() {
                             })}
                           </div>
                           
-                          {/* Summary Section - Matches Class Starting Equipment Style */}
-                          <div className="space-y-3">
-                            <h3 className="text-sm font-bold text-amber-900 uppercase tracking-wide flex items-center gap-2">
-                              <div className="w-1.5 h-4 bg-amber-600 rounded-full"></div>
-                              Summary
-                            </h3>
-                            <div className="grid grid-cols-6 gap-2">
-                              {['str', 'dex', 'con', 'int', 'wis', 'cha'].map((ability) => {
-                                const val = draft[ability as keyof CharacterDraft] as number;
-                                const mod = Math.floor((val - 10) / 2);
-                                return (
-                                  <div key={ability} className="text-center p-2 bg-amber-50/80 rounded-lg border border-amber-200/50">
-                                    <div className="text-xs font-bold text-amber-700 uppercase">{ability}</div>
-                                    <div className="text-lg font-display text-amber-900">{val}</div>
-                                    <div className={`text-sm font-bold ${mod >= 0 ? 'text-green-600' : 'text-red-600'}`}>
-                                      {mod >= 0 ? `+${mod}` : mod}
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          </div>
+                          {/* Summary Section with Full Breakdown */}
+                          {(() => {
+                            // Calculate racial bonuses for summary
+                            const getRacialBonusForSummary = (ability: string): number => {
+                              if (!draft.race?.asi) return 0;
+                              let bonus = 0;
+                              const abilityLower = ability.toLowerCase();
+                              const abilityMap: Record<string, string[]> = {
+                                'str': ['strength', 'str'],
+                                'dex': ['dexterity', 'dex'],
+                                'con': ['constitution', 'con'],
+                                'int': ['intelligence', 'int'],
+                                'wis': ['wisdom', 'wis'],
+                                'cha': ['charisma', 'cha']
+                              };
+                              const validNames = abilityMap[abilityLower] || [];
+                              draft.race.asi.forEach(asi => {
+                                asi.attributes.forEach(attr => {
+                                  const attrLower = attr.toLowerCase();
+                                  if (validNames.some(name => attrLower.includes(name))) {
+                                    bonus += asi.value;
+                                  }
+                                });
+                              });
+                              return bonus;
+                            };
+                            
+                            return (
+                              <div className="space-y-3">
+                                <h3 className="text-sm font-bold text-amber-900 uppercase tracking-wide flex items-center gap-2">
+                                  <div className="w-1.5 h-4 bg-amber-600 rounded-full"></div>
+                                  Final Scores (Base + Racial Bonus)
+                                </h3>
+                                <div className="grid grid-cols-6 gap-2">
+                                  {['str', 'dex', 'con', 'int', 'wis', 'cha'].map((ability) => {
+                                    const baseVal = draft[ability as keyof CharacterDraft] as number;
+                                    const racialBonus = getRacialBonusForSummary(ability);
+                                    const finalVal = baseVal + racialBonus;
+                                    const mod = Math.floor((finalVal - 10) / 2);
+                                    
+                                    return (
+                                      <div key={ability} className="text-center p-2 bg-amber-50/80 rounded-lg border border-amber-200/50">
+                                        <div className="text-xs font-bold text-amber-700 uppercase">{ability}</div>
+                                        
+                                        {/* Show breakdown: base + racial = final */}
+                                        {racialBonus > 0 ? (
+                                          <>
+                                            <div className="text-[10px] text-amber-600">
+                                              {baseVal} <span className="text-emerald-600">+{racialBonus}</span>
+                                            </div>
+                                            <div className="text-lg font-display text-amber-900">{finalVal}</div>
+                                          </>
+                                        ) : (
+                                          <div className="text-lg font-display text-amber-900">{finalVal}</div>
+                                        )}
+                                        
+                                        <div className={`text-sm font-bold ${mod >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                                          {mod >= 0 ? `+${mod}` : mod}
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            );
+                          })()}
                         </div>
                       </CardContent>
                     </Card>

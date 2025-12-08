@@ -9,6 +9,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Progress } from "@/components/ui/progress";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
@@ -22,7 +23,9 @@ import {
   getAllDamageResistances, 
   getAllDamageImmunities,
   getAllConditionImmunities,
-  getPassiveRacialAbilities 
+  getPassiveRacialAbilities,
+  getRacialAbilityScoreBonuses,
+  getRacialAbilityScoreDescription
 } from "@shared/schema";
 import { 
   getMaxSpellLevel, 
@@ -1218,35 +1221,215 @@ export default function CharacterSheet() {
           {/* Overview Tab */}
           <TabsContent value="overview" className="space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {/* Ability Scores */}
-              <Card className="parchment-light border-2 border-amber-200">
-                <CardHeader className="pb-2">
-                  <CardTitle className="font-display text-amber-800 flex items-center gap-2">
-                    <Target className="w-5 h-5" />
-                    Ability Scores
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="grid grid-cols-3 gap-3">
-                    {[
-                      { name: 'STR', value: character.str },
-                      { name: 'DEX', value: character.dex },
-                      { name: 'CON', value: character.con },
-                      { name: 'INT', value: character.int },
-                      { name: 'WIS', value: character.wis },
-                      { name: 'CHA', value: character.cha },
-                    ].map(stat => (
-                      <div key={stat.name} className="text-center p-3 bg-amber-50 rounded-lg border border-amber-200">
-                        <div className="text-xs font-bold text-amber-600">{stat.name}</div>
-                        <div className="text-2xl font-display text-amber-900">{stat.value}</div>
-                        <div className="text-sm font-bold text-amber-700">
-                          {formatModifier(getModifier(stat.value))}
-                        </div>
+              {/* Ability Scores with Detailed Breakdown */}
+              {(() => {
+                // Use stored abilityBreakdown if available (new characters)
+                // Otherwise fallback to estimation for legacy characters
+                const abilityBreakdown = character.abilityBreakdown as any;
+                const hasBreakdownData = abilityBreakdown && !abilityBreakdown.legacyImport;
+                
+                // Calculate racial ability score bonuses (fallback for legacy)
+                const raceName = character.subrace || character.race || 'human';
+                const racialBonuses = getRacialAbilityScoreBonuses(raceName);
+                
+                // Get magic item bonuses from equipped items
+                // Returns both additive bonuses and "set to" effects
+                const getMagicItemEffects = (ability: string): { 
+                  additive: { bonus: number; sources: string[] };
+                  setTo: { value: number; source: string } | null;
+                } => {
+                  let additiveBonus = 0;
+                  const additiveSources: string[] = [];
+                  let setToEffect: { value: number; source: string } | null = null;
+                  const equipment = character.equipment as any || {};
+                  
+                  // Check all equipment slots for stat modifiers
+                  Object.values(equipment).forEach((item: any) => {
+                    if (!item || typeof item !== 'object') return;
+                    
+                    // Check if item requires attunement - if so, must be attuned
+                    if (item.requiresAttunement && !item.attuned) {
+                      return;
+                    }
+                    
+                    // Check if item grants stat modifiers (using EquipmentItem.statModifiers format)
+                    if (item.statModifiers && Array.isArray(item.statModifiers)) {
+                      item.statModifiers.forEach((mod: { stat: string; value: number; type?: string }) => {
+                        const modStat = mod.stat.toLowerCase();
+                        const targetAbility = ability.toLowerCase();
+                        if (modStat === targetAbility || 
+                            modStat === ABILITY_FULL_NAMES[targetAbility]?.toLowerCase()) {
+                          // Check if this is a "set to" effect (value >= 19 suggests set-to like Amulet of Health)
+                          if (mod.type === 'set' || mod.value >= 19) {
+                            // "Set to" effect - take the highest one
+                            if (!setToEffect || mod.value > setToEffect.value) {
+                              setToEffect = { value: mod.value, source: item.name };
+                            }
+                          } else {
+                            // Additive bonus
+                            additiveBonus += mod.value;
+                            additiveSources.push(`${item.name}: +${mod.value}`);
+                          }
+                        }
+                      });
+                    }
+                  });
+                  
+                  return { 
+                    additive: { bonus: additiveBonus, sources: additiveSources },
+                    setTo: setToEffect
+                  };
+                };
+                
+                const ABILITY_FULL_NAMES: Record<string, string> = {
+                  str: 'Strength', dex: 'Dexterity', con: 'Constitution',
+                  int: 'Intelligence', wis: 'Wisdom', cha: 'Charisma'
+                };
+                
+                // Get breakdown from stored data or estimate
+                const getAbilityBreakdown = (key: string) => {
+                  if (hasBreakdownData && abilityBreakdown[key]) {
+                    return abilityBreakdown[key];
+                  }
+                  // Fallback for legacy characters - estimate
+                  const racialBonus = racialBonuses[key as keyof typeof racialBonuses] || 0;
+                  const currentValue = character[key as keyof typeof character] as number;
+                  return {
+                    base: currentValue - racialBonus,
+                    racial: racialBonus,
+                    asi: 0,
+                    magic: 0,
+                    other: 0,
+                  };
+                };
+                
+                const abilities = [
+                  { key: 'str', name: 'STR', fullName: 'Strength', value: character.str },
+                  { key: 'dex', name: 'DEX', fullName: 'Dexterity', value: character.dex },
+                  { key: 'con', name: 'CON', fullName: 'Constitution', value: character.con },
+                  { key: 'int', name: 'INT', fullName: 'Intelligence', value: character.int },
+                  { key: 'wis', name: 'WIS', fullName: 'Wisdom', value: character.wis },
+                  { key: 'cha', name: 'CHA', fullName: 'Charisma', value: character.cha },
+                ];
+                
+                return (
+                  <Card className="parchment-light border-2 border-amber-200">
+                    <CardHeader className="pb-2">
+                      <CardTitle className="font-display text-amber-800 flex items-center gap-2">
+                        <Target className="w-5 h-5" />
+                        Ability Scores
+                        <span className="text-xs font-normal text-amber-600">(hover for breakdown)</span>
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                      <div className="grid grid-cols-3 gap-3">
+                        {abilities.map(stat => {
+                          // Get breakdown from stored data or estimate
+                          const breakdown = getAbilityBreakdown(stat.key);
+                          const magicEffects = getMagicItemEffects(stat.key);
+                          const hasSetTo = magicEffects.setTo !== null || breakdown.setTo;
+                          const hasAdditive = magicEffects.additive.bonus > 0;
+                          
+                          // Check if we have any modifiers to show
+                          const hasModifiers = 
+                            breakdown.racial > 0 || 
+                            breakdown.asi > 0 || 
+                            breakdown.magic > 0 || 
+                            breakdown.other > 0 ||
+                            hasAdditive || 
+                            hasSetTo;
+                          
+                          // Build breakdown lines for tooltip - complete Base + Racial + ASI + Magic + Other
+                          const breakdownLines: string[] = [];
+                          
+                          // Handle "set to" items first (like Amulet of Health)
+                          if (hasSetTo) {
+                            const setSource = breakdown.setToSource || magicEffects.setTo?.source || 'Magic Item';
+                            const setValue = breakdown.setTo || magicEffects.setTo?.value || stat.value;
+                            breakdownLines.push(`${setSource}: Set to ${setValue}`);
+                            breakdownLines.push('---');
+                            breakdownLines.push(`Effective score: ${stat.value}`);
+                          } else {
+                            // Full breakdown: Base + Racial + ASI + Magic + Other = Total
+                            breakdownLines.push(`Base score: ${breakdown.base}`);
+                            
+                            if (breakdown.racial > 0) {
+                              breakdownLines.push(`Racial (${character.race}): +${breakdown.racial}`);
+                            }
+                            
+                            if (breakdown.asi > 0) {
+                              breakdownLines.push(`ASI/Feats: +${breakdown.asi}`);
+                            } else if (!hasBreakdownData && character.level >= 4) {
+                              // Legacy character - show note about possible ASIs
+                              const asiCount = Math.floor((character.level - 1) / 4);
+                              if (asiCount > 0) {
+                                breakdownLines.push(`(May include up to ${asiCount} ASI/Feats)`);
+                              }
+                            }
+                            
+                            // Magic item bonuses (combine stored + current equipped)
+                            const totalMagic = breakdown.magic + magicEffects.additive.bonus;
+                            if (totalMagic > 0) {
+                              if (magicEffects.additive.sources.length > 0) {
+                                magicEffects.additive.sources.forEach(s => breakdownLines.push(s));
+                              } else {
+                                breakdownLines.push(`Magic Items: +${totalMagic}`);
+                              }
+                            }
+                            
+                            if (breakdown.other > 0) {
+                              breakdownLines.push(`Other bonuses: +${breakdown.other}`);
+                            }
+                            
+                            breakdownLines.push('---');
+                            breakdownLines.push(`Total: ${stat.value}`);
+                          }
+                          
+                          return (
+                            <Tooltip key={stat.name}>
+                              <TooltipTrigger asChild>
+                                <div className={`text-center p-3 bg-amber-50 rounded-lg border border-amber-200 cursor-help transition-colors hover:bg-amber-100 ${hasModifiers ? 'ring-1 ring-emerald-300/50' : ''}`}>
+                                  <div className="text-xs font-bold text-amber-600">{stat.name}</div>
+                                  <div className="text-2xl font-display text-amber-900">{stat.value}</div>
+                                  <div className="text-sm font-bold text-amber-700">
+                                    {formatModifier(getModifier(stat.value))}
+                                  </div>
+                                  {hasModifiers && (
+                                    <div className="text-[10px] mt-1 space-x-1">
+                                      {hasSetTo && <span className="text-purple-600">set {breakdown.setTo || magicEffects.setTo?.value}</span>}
+                                      {!hasSetTo && breakdown.racial > 0 && <span className="text-emerald-600">+{breakdown.racial} race</span>}
+                                      {!hasSetTo && breakdown.asi > 0 && <span className="text-amber-600">+{breakdown.asi} ASI</span>}
+                                      {!hasSetTo && (breakdown.magic > 0 || hasAdditive) && <span className="text-blue-600">+{breakdown.magic + magicEffects.additive.bonus} magic</span>}
+                                    </div>
+                                  )}
+                                </div>
+                              </TooltipTrigger>
+                              <TooltipContent side="top" className="bg-amber-950 text-amber-100 border-amber-700 max-w-xs">
+                                <div className="text-sm font-bold mb-1">{stat.fullName}</div>
+                                <div className="text-xs space-y-0.5">
+                                  {breakdownLines.map((line, i) => (
+                                    <div key={i} className={line === '---' ? 'border-t border-amber-700 my-1' : ''}>
+                                      {line !== '---' && line}
+                                    </div>
+                                  ))}
+                                </div>
+                                <div className="text-xs text-amber-400 mt-1">
+                                  Modifier: {formatModifier(getModifier(stat.value))}
+                                </div>
+                                {!hasBreakdownData && (
+                                  <div className="text-[10px] text-amber-500/70 mt-1 italic">
+                                    Legacy character - breakdown estimated
+                                  </div>
+                                )}
+                              </TooltipContent>
+                            </Tooltip>
+                          );
+                        })}
                       </div>
-                    ))}
-                  </div>
-                </CardContent>
-              </Card>
+                    </CardContent>
+                  </Card>
+                );
+              })()}
 
               {/* Combat Stats */}
               <Card className="parchment-light border-2 border-amber-200">
