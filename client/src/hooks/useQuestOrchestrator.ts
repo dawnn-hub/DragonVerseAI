@@ -16,7 +16,7 @@ export interface UseQuestOrchestratorResult {
   bossEncounter: PlannedBossEncounter | undefined;
   eventLog: readonly QuestEvent[];
   
-  initializeQuest: (quest: QuestBlock, playerLevel: number, salt?: string) => void;
+  initializeQuest: (quest: QuestBlock, playerLevel: number, salt?: string) => QuestOrchestrator;
   moveToHex: (q: number, r: number) => { triggered: PlannedEncounter | PlannedBossEncounter | null };
   transitionZone: (targetZoneId: string) => boolean;
   completeEncounter: (encounterId: string, success: boolean) => void;
@@ -51,7 +51,7 @@ export function useQuestOrchestrator(
     }
   }, []);
 
-  const initializeQuest = useCallback((quest: QuestBlock, playerLevel: number, salt?: string) => {
+  const initializeQuest = useCallback((quest: QuestBlock, playerLevel: number, salt?: string): QuestOrchestrator => {
     if (eventUnsubscribeRef.current) {
       eventUnsubscribeRef.current();
     }
@@ -65,6 +65,7 @@ export function useQuestOrchestrator(
     });
 
     syncState();
+    return orchestrator;
   }, [onEvent, syncState]);
 
   const moveToHex = useCallback((q: number, r: number): { triggered: PlannedEncounter | PlannedBossEncounter | null } => {

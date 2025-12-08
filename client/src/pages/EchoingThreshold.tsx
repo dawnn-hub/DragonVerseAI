@@ -1407,17 +1407,7 @@ export default function EchoingThreshold() {
     }
     
     const questBlock = convertQuestTemplateToQuestBlock(activeQuest);
-    questOrchestrator.initializeQuest(questBlock, character?.level || 1, `${id}_${Date.now()}`);
-    
-    const orchestratorInstance = questOrchestrator.orchestrator;
-    if (!orchestratorInstance) {
-      toast({
-        title: "Failed to Generate Zone",
-        description: "Could not initialize quest orchestrator. Please try again.",
-        variant: "destructive"
-      });
-      return;
-    }
+    const orchestratorInstance = questOrchestrator.initializeQuest(questBlock, character?.level || 1, `${id}_${Date.now()}`);
     
     const orchestratorState = orchestratorInstance.getState();
     const orchestratorZone = orchestratorState.currentZone;
