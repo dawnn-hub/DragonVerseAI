@@ -1743,6 +1743,63 @@ export default function EchoingThreshold() {
               combatLog: [...prev.combatLog, `${bossSpec.name} summons reinforcements!`],
             } : null);
             break;
+          case 'scripted_retreat':
+            toast({
+              title: "Boss Retreats!",
+              description: event.data.reason as string,
+              variant: "destructive",
+            });
+            
+            const activeEncounterId = combatState?.activeEncounterId;
+            
+            setCombatState(prev => {
+              if (!prev) return prev;
+              const retreatedEnemies = prev.enemies.map(e => ({ ...e, isActive: false }));
+              const retreatedCompanions = prev.companions?.map(c => ({ ...c })) || [];
+              return {
+                ...prev,
+                enemies: retreatedEnemies,
+                companions: retreatedCompanions,
+                turnOrder: [],
+                combatLog: [...prev.combatLog, 
+                  `${bossSpec.name} retreats into the shadows!`,
+                  `The party regroups... Combat ends.`
+                ],
+              };
+            });
+            
+            setTimeout(() => {
+              if (mapState) {
+                const updatedCells = mapState.cells.map(c => {
+                  if (c.occupiedBy === 'enemy' || c.occupiedBy === 'companion') {
+                    return { ...c, occupiedBy: undefined };
+                  }
+                  return c;
+                });
+                
+                setMapState(prev => prev ? { ...prev, cells: updatedCells } : prev);
+                setCombatState(null);
+                setSelectedEnemy(null);
+                setGameMode("exploration");
+                
+                if (activeEncounterId) {
+                  questOrchestrator.completeEncounter(activeEncounterId, true);
+                }
+                
+                toast({
+                  title: "Victory!",
+                  description: "The boss has fled. You've survived the encounter!",
+                });
+              }
+            }, 2000);
+            break;
+          case 'arena_phase_reset':
+            setBossPhaseState(prev => prev ? {
+              ...prev,
+              arenaModifications: [],
+              activeEffects: [],
+            } : null);
+            break;
         }
       });
       
@@ -3284,6 +3341,69 @@ export default function EchoingThreshold() {
                     </g>
                   );
                 })}
+                
+                {bossPhaseState?.arenaModifications?.map((mod) => (
+                  mod.hexPositions.map((hex, idx) => {
+                    const hazardPos = hexToPixel(hex.q, hex.r, HEX_SIZE);
+                    const hazardColor = 
+                      mod.type === 'damage_zone' ? (
+                        mod.damageType === 'fire' ? 'rgba(255, 100, 0, 0.4)' :
+                        mod.damageType === 'acid' ? 'rgba(0, 255, 100, 0.4)' :
+                        mod.damageType === 'cold' ? 'rgba(100, 200, 255, 0.4)' :
+                        mod.damageType === 'lightning' ? 'rgba(200, 200, 255, 0.4)' :
+                        'rgba(255, 0, 0, 0.3)'
+                      ) :
+                      mod.type === 'hazard' ? 'rgba(255, 150, 0, 0.3)' :
+                      mod.type === 'obstacle' ? 'rgba(100, 100, 100, 0.6)' :
+                      mod.type === 'buff_zone' ? 'rgba(100, 255, 100, 0.3)' :
+                      mod.type === 'teleport' ? 'rgba(200, 100, 255, 0.4)' :
+                      'rgba(255, 255, 0, 0.2)';
+                    
+                    const strokeColor = 
+                      mod.type === 'damage_zone' ? '#ff4400' :
+                      mod.type === 'hazard' ? '#ff9900' :
+                      mod.type === 'obstacle' ? '#666666' :
+                      mod.type === 'buff_zone' ? '#00ff44' :
+                      mod.type === 'teleport' ? '#aa44ff' :
+                      '#ffff00';
+                    
+                    return (
+                      <g key={`${mod.id}-${hex.q}-${hex.r}-${idx}`} transform={`translate(${hazardPos.x}, ${hazardPos.y})`}>
+                        <polygon
+                          points={getHexCorners(0, 0, HEX_SIZE * 0.95)}
+                          fill={hazardColor}
+                          stroke={strokeColor}
+                          strokeWidth={2}
+                          className="animate-pulse"
+                          style={{ animationDuration: '2s' }}
+                        />
+                        {mod.type === 'damage_zone' && (
+                          <text
+                            x={0}
+                            y={4}
+                            textAnchor="middle"
+                            fill={strokeColor}
+                            fontSize={12}
+                            fontWeight="bold"
+                          >
+                            ⚠
+                          </text>
+                        )}
+                        {mod.type === 'teleport' && (
+                          <text
+                            x={0}
+                            y={4}
+                            textAnchor="middle"
+                            fill={strokeColor}
+                            fontSize={14}
+                          >
+                            ◉
+                          </text>
+                        )}
+                      </g>
+                    );
+                  })
+                ))}
               </g>
             </svg>
           </div>

@@ -40,9 +40,17 @@ export interface BossActiveEffect {
 
 export interface BossPhaseEvent {
   type: 'phase_transition' | 'legendary_action' | 'lair_action' | 'arena_modification' |
-        'effect_start' | 'effect_tick' | 'effect_end' | 'boss_dialogue' | 'summon_minions' | 'hp_threshold';
+        'effect_start' | 'effect_tick' | 'effect_end' | 'boss_dialogue' | 'summon_minions' | 
+        'hp_threshold' | 'scripted_retreat' | 'arena_phase_reset';
   data: Record<string, unknown>;
   timestamp: number;
+}
+
+export interface ScriptedRetreatConfig {
+  reason: string;
+  targetHexes: { q: number; r: number }[];
+  delay?: number;
+  dialogue?: string;
 }
 
 export type BossPhaseEventListener = (event: BossPhaseEvent) => void;
@@ -157,6 +165,11 @@ export class BossPhaseController {
       }
     }
     
+    const retreatConfig = this.checkRetreatTriggerInternal(this.lastHpPercent, hpPercent);
+    if (retreatConfig) {
+      this.triggerScriptedRetreat(retreatConfig);
+    }
+    
     this.lastHpPercent = hpPercent;
     
     const crossedPhases: number[] = [];
@@ -174,6 +187,32 @@ export class BossPhaseController {
     for (const phaseIndex of crossedPhases) {
       this.transitionToPhase(phaseIndex);
     }
+  }
+  
+  private retreatTriggered: Set<number> = new Set();
+  
+  private checkRetreatTriggerInternal(lastHpPercent: number, hpPercent: number): ScriptedRetreatConfig | null {
+    const retreatThreshold = 25;
+    
+    if (lastHpPercent > retreatThreshold && hpPercent <= retreatThreshold && !this.retreatTriggered.has(retreatThreshold)) {
+      const phaseForThreshold = this.bossSpec.phases.find(p => p.hpThreshold <= retreatThreshold);
+      const shouldRetreat = phaseForThreshold && (
+        phaseForThreshold.behaviorModifiers.preferredRange === 'ranged' ||
+        phaseForThreshold.behaviorModifiers.aggressiveness <= 3 ||
+        this.bossSpec.phases.length >= 3
+      );
+      
+      if (shouldRetreat) {
+        this.retreatTriggered.add(retreatThreshold);
+        return {
+          reason: `${this.bossSpec.name} retreats to regroup!`,
+          targetHexes: this.calculateRetreatHexes(),
+          dialogue: `You fight well, but this is far from over!`,
+          delay: 1500
+        };
+      }
+    }
+    return null;
   }
   
   private transitionToPhase(phaseIndex: number): void {
@@ -544,6 +583,74 @@ export class BossPhaseController {
     } else {
       return this.bossSpec.dialogueOnDefeat;
     }
+  }
+  
+  triggerScriptedRetreat(config: ScriptedRetreatConfig): void {
+    if (config.dialogue) {
+      this.emitEvent({
+        type: 'boss_dialogue',
+        data: {
+          bossName: this.bossSpec.name,
+          text: config.dialogue,
+          isRetreatDialogue: true
+        },
+        timestamp: Date.now()
+      });
+    }
+    
+    this.emitEvent({
+      type: 'scripted_retreat',
+      data: {
+        bossName: this.bossSpec.name,
+        reason: config.reason,
+        targetHexes: config.targetHexes,
+        delay: config.delay || 0
+      },
+      timestamp: Date.now()
+    });
+    
+    this.state.arenaModifications = [];
+    this.state.activeEffects = [];
+    
+    this.emitEvent({
+      type: 'arena_phase_reset',
+      data: {
+        bossName: this.bossSpec.name,
+        reason: config.reason
+      },
+      timestamp: Date.now()
+    });
+  }
+  
+  checkRetreatTrigger(hpPercent: number): ScriptedRetreatConfig | null {
+    const retreatThresholds = [75, 50, 25];
+    
+    for (const threshold of retreatThresholds) {
+      if (this.lastHpPercent > threshold && hpPercent <= threshold) {
+        const phaseForThreshold = this.bossSpec.phases.find(p => p.hpThreshold === threshold);
+        if (phaseForThreshold && phaseForThreshold.behaviorModifiers.preferredRange === 'ranged') {
+          return {
+            reason: `${this.bossSpec.name} retreats to regroup!`,
+            targetHexes: this.calculateRetreatHexes(),
+            dialogue: `You fight well, but this is far from over!`,
+            delay: 1000
+          };
+        }
+      }
+    }
+    return null;
+  }
+  
+  private calculateRetreatHexes(): { q: number; r: number }[] {
+    const cornerHexes = [
+      { q: 0, r: 0 },
+      { q: this.zone.width - 1, r: 0 },
+      { q: 0, r: this.zone.height - 1 },
+      { q: this.zone.width - 1, r: this.zone.height - 1 },
+    ];
+    
+    const randomCorner = cornerHexes[Math.floor(Math.random() * cornerHexes.length)];
+    return [randomCorner];
   }
   
   serialize(): string {
