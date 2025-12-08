@@ -40,6 +40,8 @@ import {
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
+import { SoloExploration, type ExplorationCharacter, type ExplorationCompanion } from "@/components/SoloExploration";
+import type { BiomeType } from "@shared/mapEngine";
 
 import tavernBg from "@assets/generated_images/cozy_medieval_tavern_interior.png";
 import eldricPortrait from "@assets/generated_images/grizzled_ranger_eldric_portrait.png";
@@ -862,6 +864,8 @@ export default function EchoingThreshold() {
   const [partyMembers, setPartyMembers] = useState<Companion[]>([]);
   const [showCompanionDialog, setShowCompanionDialog] = useState(false);
   const [selectedCompanion, setSelectedCompanion] = useState<Companion | null>(null);
+  const [useNewExploration, setUseNewExploration] = useState(true);
+  const [explorationBiome, setExplorationBiome] = useState<BiomeType>("forest");
 
   const { data, isLoading, refetch } = useQuery({
     queryKey: ["threshold-session", id],
@@ -970,6 +974,58 @@ export default function EchoingThreshold() {
     ? QUEST_TEMPLATES.find(q => q.id === session.activeQuestId)
     : null;
 
+  const themeToExplorationBiome = (theme: string): BiomeType => {
+    const mapping: Record<string, BiomeType> = {
+      forest: "forest",
+      cave: "cave",
+      ruins: "ruins",
+      mountain: "mountain",
+      swamp: "swamp",
+      crypt: "dungeon"
+    };
+    return mapping[theme] || "forest";
+  };
+  
+  const convertToExplorationCharacter = (): ExplorationCharacter | null => {
+    if (!character) return null;
+    const dexMod = Math.floor(((character.dex || 10) - 10) / 2);
+    const wisMod = Math.floor(((character.wis || 10) - 10) / 2);
+    const profBonus = Math.ceil(character.level / 4) + 1;
+    
+    return {
+      id: character.id,
+      name: character.name,
+      level: character.level,
+      class: character.class,
+      race: character.race,
+      currentHp: (character as unknown as { currentHitPoints?: number }).currentHitPoints || 20,
+      maxHp: (character as unknown as { maxHitPoints?: number }).maxHitPoints || 20,
+      ac: 10 + dexMod,
+      speed: 30,
+      perception: wisMod + profBonus,
+      stealth: dexMod,
+      proficiencyBonus: profBonus,
+      abilities: {
+        str: character.str || 10,
+        dex: character.dex || 10,
+        con: character.con || 10,
+        int: character.int || 10,
+        wis: character.wis || 10,
+        cha: character.cha || 10
+      }
+    };
+  };
+  
+  const convertToExplorationCompanions = (): ExplorationCompanion[] => {
+    return partyMembers.map(c => ({
+      id: c.id,
+      name: c.name,
+      currentHp: c.currentHp,
+      maxHp: c.maxHp,
+      ac: c.ac
+    }));
+  };
+  
   const startExploration = () => {
     if (!activeQuest) {
       toast({
@@ -980,11 +1036,13 @@ export default function EchoingThreshold() {
       return;
     }
     
-    const zoneIndex = session?.currentZoneIndex ?? 0;
+    const zoneIndex = 0;
     const zone = activeQuest.zones[zoneIndex];
     if (!zone) return;
     
-    const wisScore = character?.wisdom || 10;
+    setExplorationBiome(themeToExplorationBiome(zone.theme));
+    
+    const wisScore = character?.wis || 10;
     const wisMod = Math.floor((wisScore - 10) / 2);
     const profBonus = Math.ceil((character?.level || 1) / 4) + 1;
     const isPerceptionProficient = character?.skillProficiencies?.includes("Perception");
@@ -1581,7 +1639,75 @@ export default function EchoingThreshold() {
     );
   }
 
-  if (gameMode === "exploration" && mapState) {
+  if (gameMode === "exploration") {
+    const explorationChar = convertToExplorationCharacter();
+    const explorationCompanions = convertToExplorationCompanions();
+    
+    if (useNewExploration && explorationChar) {
+      return (
+        <div className="min-h-screen flex flex-col">
+          <SoloExploration
+            character={explorationChar}
+            companions={explorationCompanions}
+            biome={explorationBiome}
+            mapSize={80}
+            onEncounter={(encounter) => {
+              const enemies: CombatEnemy[] = encounter.enemies.map((e, idx) => ({
+                id: e.id,
+                name: e.name,
+                maxHp: e.maxHp,
+                currentHp: e.hp,
+                ac: e.ac,
+                attacks: [{ name: "Attack", damage: "1d6+2", toHit: 4 }],
+                cr: 0.5,
+                position: e.position,
+                initiative: 10 + idx,
+                isActive: true
+              }));
+              
+              const playerDexMod = Math.floor(((character?.dex || 10) - 10) / 2);
+              const playerInitiative = Math.floor(Math.random() * 20) + 1 + playerDexMod;
+              
+              const turnOrder: { id: string; type: "player" | "enemy" | "companion"; initiative: number }[] = [
+                { id: "player", type: "player" as const, initiative: playerInitiative },
+                ...enemies.map(e => ({ id: e.id, type: "enemy" as const, initiative: e.initiative }))
+              ].sort((a, b) => b.initiative - a.initiative);
+              
+              setCombatState({
+                enemies,
+                turnOrder,
+                currentTurnIndex: 0,
+                combatLog: [encounter.description],
+                playerActionUsed: false,
+                playerBonusUsed: false,
+                playerMovementUsed: 0,
+                playerCurrentHp: (character as unknown as { currentHitPoints?: number }).currentHitPoints || 20,
+                playerMaxHp: (character as unknown as { maxHitPoints?: number }).maxHitPoints || 20
+              });
+              setGameMode("combat");
+            }}
+            onExit={returnToInn}
+            onRest={(type) => {
+              toast({
+                title: type === 'short' ? 'Short Rest Complete' : 'Long Rest Complete',
+                description: type === 'short' 
+                  ? 'You catch your breath and recover some strength.'
+                  : 'You feel fully refreshed after a good night\'s rest.'
+              });
+            }}
+          />
+        </div>
+      );
+    }
+    
+    if (!mapState) {
+      return (
+        <div className="min-h-screen bg-gradient-to-b from-stone-900 to-stone-950 flex items-center justify-center">
+          <div className="text-amber-200">Loading map...</div>
+        </div>
+      );
+    }
+    
     const mapCenter = { x: 400, y: 350 };
     
     return (

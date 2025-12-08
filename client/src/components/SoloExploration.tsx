@@ -1,0 +1,556 @@
+import { useState, useEffect, useCallback } from 'react';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Progress } from '@/components/ui/progress';
+import { Badge } from '@/components/ui/badge';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import { 
+  MapPin, 
+  Sword, 
+  Shield, 
+  Heart, 
+  Eye, 
+  Footprints,
+  AlertTriangle,
+  Compass,
+  Moon,
+  Sun
+} from 'lucide-react';
+import { HexMapRenderer } from './HexMapRenderer';
+import { 
+  generateMap, 
+  hexKey, 
+  getHexNeighbors,
+  getHexesInRadius,
+  hexDistance,
+  BIOME_DEFINITIONS,
+  type MapZone,
+  type HexCell,
+  type BiomeType 
+} from '@shared/mapEngine';
+import {
+  checkForEncounter,
+  createTravelState,
+  updateTravelState,
+  getMovableHexes,
+  type TravelState,
+  type EncounterResult,
+  type SpawnedEnemy
+} from '@shared/travelEncounters';
+
+export interface ExplorationCharacter {
+  id: string;
+  name: string;
+  level: number;
+  class: string;
+  race: string;
+  currentHp: number;
+  maxHp: number;
+  ac: number;
+  speed: number;
+  perception: number;
+  stealth: number;
+  proficiencyBonus: number;
+  abilities: {
+    str: number;
+    dex: number;
+    con: number;
+    int: number;
+    wis: number;
+    cha: number;
+  };
+}
+
+export interface ExplorationCompanion {
+  id: string;
+  name: string;
+  currentHp: number;
+  maxHp: number;
+  ac: number;
+}
+
+interface CombatEncounter {
+  id: string;
+  enemies: SpawnedEnemy[];
+  description: string;
+  initiative: 'player' | 'enemy';
+  type: 'ambush' | 'patrol' | 'lair' | 'event';
+}
+
+interface ExplorationLog {
+  id: string;
+  timestamp: number;
+  message: string;
+  type: 'movement' | 'encounter' | 'discovery' | 'combat' | 'rest' | 'system';
+}
+
+interface SoloExplorationProps {
+  character: ExplorationCharacter;
+  companions: ExplorationCompanion[];
+  biome: BiomeType;
+  mapSize?: number;
+  onEncounter: (encounter: CombatEncounter) => void;
+  onExit: () => void;
+  onRest?: (type: 'short' | 'long') => void;
+}
+
+export function SoloExploration({
+  character,
+  companions,
+  biome,
+  mapSize = 60,
+  onEncounter,
+  onExit,
+  onRest
+}: SoloExplorationProps) {
+  const [zone, setZone] = useState<MapZone | null>(null);
+  const [playerPosition, setPlayerPosition] = useState({ q: 0, r: 0 });
+  const [travelState, setTravelState] = useState<TravelState | null>(null);
+  const [visibleHexes, setVisibleHexes] = useState<Set<string>>(new Set());
+  const [movementPoints, setMovementPoints] = useState(character.speed / 5);
+  const [explorationLog, setExplorationLog] = useState<ExplorationLog[]>([]);
+  const [selectedHex, setSelectedHex] = useState<{ q: number; r: number } | null>(null);
+  const [highlightedHexes, setHighlightedHexes] = useState<Set<string>>(new Set());
+  const [isResting, setIsResting] = useState(false);
+  const [entities, setEntities] = useState<{
+    id: string;
+    name: string;
+    position: { q: number; r: number };
+    type: 'player' | 'companion' | 'enemy' | 'npc';
+    hp?: number;
+    maxHp?: number;
+  }[]>([]);
+  
+  useEffect(() => {
+    const seed = Date.now();
+    const newZone = generateMap(mapSize, mapSize, biome, seed);
+    setZone(newZone);
+    
+    const entrance = newZone.entrances[0] || { q: Math.floor(mapSize / 2), r: Math.floor(mapSize / 2) };
+    setPlayerPosition(entrance);
+    setTravelState(createTravelState(biome));
+    
+    addLog(`You enter ${newZone.name}. ${newZone.description}`, 'system');
+  }, [biome, mapSize]);
+  
+  const calculateVisibility = useCallback((pos: { q: number; r: number }) => {
+    if (!zone) return new Set<string>();
+    
+    const biomeDef = BIOME_DEFINITIONS[biome];
+    const wisdomMod = Math.floor((character.abilities.wis - 10) / 2);
+    const perceptionBonus = character.perception;
+    
+    let baseRadius = biomeDef.baseVisibilityRadius;
+    
+    if (perceptionBonus >= 7) baseRadius += 2;
+    else if (perceptionBonus >= 4) baseRadius += 1;
+    
+    const visible = new Set<string>();
+    const hexesInRange = getHexesInRadius(pos.q, pos.r, baseRadius);
+    
+    for (const hex of hexesInRange) {
+      const key = hexKey(hex.q, hex.r);
+      const hexCell = zone.hexes.get(key);
+      if (!hexCell) continue;
+      
+      const distance = hexDistance(pos.q, pos.r, hex.q, hex.r);
+      const effectiveRadius = baseRadius + hexCell.visibilityModifier;
+      
+      if (distance <= effectiveRadius) {
+        visible.add(key);
+        hexCell.revealed = true;
+      }
+    }
+    
+    return visible;
+  }, [zone, biome, character]);
+  
+  useEffect(() => {
+    const newVisible = calculateVisibility(playerPosition);
+    setVisibleHexes(newVisible);
+    
+    const playerEntity = {
+      id: 'player',
+      name: character.name,
+      position: playerPosition,
+      type: 'player' as const,
+      hp: character.currentHp,
+      maxHp: character.maxHp
+    };
+    
+    const companionEntities = companions.map((c, i) => ({
+      id: `companion-${c.id}`,
+      name: c.name,
+      position: {
+        q: playerPosition.q + (i % 2 === 0 ? 1 : -1),
+        r: playerPosition.r + (i < 2 ? 0 : 1)
+      },
+      type: 'companion' as const,
+      hp: c.currentHp,
+      maxHp: c.maxHp
+    }));
+    
+    setEntities([playerEntity, ...companionEntities]);
+  }, [playerPosition, character, companions, calculateVisibility]);
+  
+  useEffect(() => {
+    if (!zone) return;
+    
+    const currentHex = zone.hexes.get(hexKey(playerPosition.q, playerPosition.r));
+    if (!currentHex) return;
+    
+    const movable = getMovableHexes(currentHex, zone, movementPoints);
+    const highlighted = new Set(movable.map(h => hexKey(h.q, h.r)));
+    setHighlightedHexes(highlighted);
+  }, [zone, playerPosition, movementPoints]);
+  
+  const addLog = useCallback((message: string, type: ExplorationLog['type']) => {
+    setExplorationLog(prev => [
+      {
+        id: `log-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+        timestamp: Date.now(),
+        message,
+        type
+      },
+      ...prev.slice(0, 99)
+    ]);
+  }, []);
+  
+  const handleHexClick = useCallback((q: number, r: number) => {
+    if (!zone || !travelState) return;
+    
+    const targetKey = hexKey(q, r);
+    const targetHex = zone.hexes.get(targetKey);
+    if (!targetHex) return;
+    
+    const currentHex = zone.hexes.get(hexKey(playerPosition.q, playerPosition.r));
+    if (!currentHex) return;
+    
+    const distance = hexDistance(playerPosition.q, playerPosition.r, q, r);
+    
+    if (distance > 1) {
+      setSelectedHex({ q, r });
+      return;
+    }
+    
+    if (!targetHex.isWalkable) {
+      addLog(`You cannot move there - the path is blocked.`, 'system');
+      return;
+    }
+    
+    if (targetHex.movementCost > movementPoints) {
+      addLog(`Not enough movement remaining. Rest to recover.`, 'system');
+      return;
+    }
+    
+    const newMovementPoints = movementPoints - targetHex.movementCost;
+    setMovementPoints(newMovementPoints);
+    setPlayerPosition({ q, r });
+    
+    const newTravelState = updateTravelState(travelState, targetHex);
+    setTravelState(newTravelState);
+    
+    const terrainName = targetHex.terrain.replace('_', ' ');
+    if (targetHex.isRoad) {
+      addLog(`You travel along the road.`, 'movement');
+    } else {
+      addLog(`You move through ${terrainName}.`, 'movement');
+    }
+    
+    const encounterResult = checkForEncounter(
+      newTravelState,
+      targetHex,
+      zone,
+      character.level,
+      1 + companions.length
+    );
+    
+    if (encounterResult.triggered) {
+      handleEncounterResult(encounterResult, targetHex);
+    }
+    
+    if (targetHex.pointOfInterest) {
+      handlePointOfInterest(targetHex);
+    }
+    
+    if (targetHex.pointOfInterest === 'exit') {
+      addLog(`You've found an exit from this area!`, 'discovery');
+    }
+  }, [zone, travelState, playerPosition, movementPoints, character, companions, addLog]);
+  
+  const handleEncounterResult = useCallback((result: EncounterResult, hex: HexCell) => {
+    if (result.encounterType === 'event') {
+      addLog(result.description, 'discovery');
+      return;
+    }
+    
+    addLog(result.description, 'encounter');
+    
+    const enemyEntities = result.enemies.map(e => ({
+      id: e.id,
+      name: e.name,
+      position: e.position,
+      type: 'enemy' as const,
+      hp: e.hp,
+      maxHp: e.maxHp
+    }));
+    
+    setEntities(prev => [...prev, ...enemyEntities]);
+    
+    setTimeout(() => {
+      onEncounter({
+        id: `encounter-${Date.now()}`,
+        enemies: result.enemies,
+        description: result.description,
+        initiative: result.initiative,
+        type: result.encounterType as 'ambush' | 'patrol' | 'lair' | 'event'
+      });
+    }, 1500);
+  }, [addLog, onEncounter]);
+  
+  const handlePointOfInterest = useCallback((hex: HexCell) => {
+    switch (hex.pointOfInterest) {
+      case 'treasure':
+        addLog(`You discover a hidden cache of treasure!`, 'discovery');
+        break;
+      case 'rest_point':
+        addLog(`You find a safe place to rest.`, 'discovery');
+        break;
+      case 'merchant':
+        addLog(`A traveling merchant offers their wares.`, 'discovery');
+        break;
+      case 'secret':
+        addLog(`You uncover a hidden secret!`, 'discovery');
+        break;
+      case 'entrance':
+        addLog(`The entrance to this area.`, 'system');
+        break;
+      case 'exit':
+        addLog(`An exit leading to the next area.`, 'discovery');
+        break;
+    }
+  }, [addLog]);
+  
+  const handleRest = useCallback((type: 'short' | 'long') => {
+    setIsResting(true);
+    
+    if (type === 'short') {
+      addLog(`You take a short rest, catching your breath...`, 'rest');
+      setMovementPoints(character.speed / 5);
+    } else {
+      addLog(`You set up camp for a long rest...`, 'rest');
+      setMovementPoints(character.speed / 5);
+    }
+    
+    setTimeout(() => {
+      setIsResting(false);
+      onRest?.(type);
+      addLog(`Your rest is complete. You feel refreshed.`, 'rest');
+    }, type === 'short' ? 1000 : 2000);
+  }, [character, addLog, onRest]);
+  
+  const handleHexHover = useCallback((q: number, r: number | null) => {
+    if (r === null) {
+      setSelectedHex(null);
+      return;
+    }
+    setSelectedHex({ q, r });
+  }, []);
+  
+  if (!zone) {
+    return (
+      <div className="flex items-center justify-center h-full">
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-amber-500 mx-auto mb-4"></div>
+          <p className="text-amber-200">Generating map...</p>
+        </div>
+      </div>
+    );
+  }
+  
+  const biomeDef = BIOME_DEFINITIONS[biome];
+  const currentHex = zone.hexes.get(hexKey(playerPosition.q, playerPosition.r));
+  
+  return (
+    <div className="flex h-full bg-gray-900">
+      <div className="flex-1 relative">
+        <HexMapRenderer
+          zone={zone}
+          playerPosition={playerPosition}
+          entities={entities}
+          visibleHexes={visibleHexes}
+          selectedHex={selectedHex}
+          highlightedHexes={highlightedHexes}
+          hexSize={48}
+          onHexClick={handleHexClick}
+          onHexHover={handleHexHover}
+        />
+        
+        <div className="absolute top-4 left-4 bg-black/80 rounded-lg p-3 text-white max-w-xs">
+          <h3 className="font-bold text-amber-400 flex items-center gap-2">
+            <MapPin className="w-4 h-4" />
+            {zone.name}
+          </h3>
+          <p className="text-sm text-gray-300 mt-1">{zone.description}</p>
+          {currentHex && (
+            <div className="mt-2 text-xs space-y-1">
+              <div className="flex items-center gap-2">
+                <Badge variant="outline" className="text-xs">
+                  {currentHex.terrain.replace('_', ' ')}
+                </Badge>
+                {currentHex.isRoad && (
+                  <Badge variant="secondary" className="text-xs">Road</Badge>
+                )}
+              </div>
+              <div className="flex items-center gap-1 text-gray-400">
+                <Eye className="w-3 h-3" />
+                <span>Visibility: {biomeDef.baseVisibilityRadius} hexes</span>
+              </div>
+              <div className="flex items-center gap-1 text-gray-400">
+                <AlertTriangle className="w-3 h-3" />
+                <span>Danger: {biomeDef.ambientDanger}/5</span>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+      
+      <div className="w-80 bg-gray-800 border-l border-gray-700 flex flex-col">
+        <div className="p-4 border-b border-gray-700">
+          <div className="flex items-center justify-between mb-2">
+            <h3 className="font-bold text-white">{character.name}</h3>
+            <Badge variant="outline">Lvl {character.level}</Badge>
+          </div>
+          
+          <div className="space-y-2">
+            <div className="flex items-center gap-2">
+              <Heart className="w-4 h-4 text-red-500" />
+              <Progress 
+                value={(character.currentHp / character.maxHp) * 100}
+                className="flex-1 h-2"
+              />
+              <span className="text-xs text-gray-400">
+                {character.currentHp}/{character.maxHp}
+              </span>
+            </div>
+            
+            <div className="flex items-center gap-2">
+              <Footprints className="w-4 h-4 text-blue-500" />
+              <Progress 
+                value={(movementPoints / (character.speed / 5)) * 100}
+                className="flex-1 h-2"
+              />
+              <span className="text-xs text-gray-400">
+                {movementPoints.toFixed(1)} / {character.speed / 5}
+              </span>
+            </div>
+            
+            <div className="flex gap-4 text-xs text-gray-400">
+              <div className="flex items-center gap-1">
+                <Shield className="w-3 h-3" />
+                AC {character.ac}
+              </div>
+              <div className="flex items-center gap-1">
+                <Eye className="w-3 h-3" />
+                +{character.perception}
+              </div>
+            </div>
+          </div>
+        </div>
+        
+        {companions.length > 0 && (
+          <div className="p-4 border-b border-gray-700">
+            <h4 className="text-sm font-semibold text-gray-400 mb-2">Companions</h4>
+            <div className="space-y-2">
+              {companions.map(c => (
+                <div key={c.id} className="flex items-center justify-between text-sm">
+                  <span className="text-white">{c.name}</span>
+                  <div className="flex items-center gap-2">
+                    <Progress 
+                      value={(c.currentHp / c.maxHp) * 100}
+                      className="w-16 h-1"
+                    />
+                    <span className="text-xs text-gray-400">
+                      {c.currentHp}/{c.maxHp}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+        
+        <div className="p-4 border-b border-gray-700">
+          <h4 className="text-sm font-semibold text-gray-400 mb-2">Actions</h4>
+          <div className="grid grid-cols-2 gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => handleRest('short')}
+              disabled={isResting}
+              className="text-xs"
+            >
+              <Moon className="w-3 h-3 mr-1" />
+              Short Rest
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => handleRest('long')}
+              disabled={isResting}
+              className="text-xs"
+            >
+              <Sun className="w-3 h-3 mr-1" />
+              Long Rest
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={onExit}
+              className="col-span-2 text-xs"
+            >
+              <Compass className="w-3 h-3 mr-1" />
+              Return to Inn
+            </Button>
+          </div>
+        </div>
+        
+        <div className="flex-1 overflow-hidden">
+          <h4 className="text-sm font-semibold text-gray-400 p-4 pb-2">Exploration Log</h4>
+          <ScrollArea className="h-full px-4 pb-4">
+            <div className="space-y-2">
+              {explorationLog.map(log => (
+                <div 
+                  key={log.id}
+                  className={`text-xs p-2 rounded ${getLogStyle(log.type)}`}
+                >
+                  {log.message}
+                </div>
+              ))}
+            </div>
+          </ScrollArea>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function getLogStyle(type: ExplorationLog['type']): string {
+  switch (type) {
+    case 'encounter':
+      return 'bg-red-900/50 text-red-200 border border-red-700';
+    case 'discovery':
+      return 'bg-amber-900/50 text-amber-200 border border-amber-700';
+    case 'combat':
+      return 'bg-red-800/50 text-red-100 border border-red-600';
+    case 'rest':
+      return 'bg-blue-900/50 text-blue-200 border border-blue-700';
+    case 'movement':
+      return 'bg-gray-700/50 text-gray-300';
+    case 'system':
+    default:
+      return 'bg-gray-800/50 text-gray-400';
+  }
+}
+
+export default SoloExploration;
