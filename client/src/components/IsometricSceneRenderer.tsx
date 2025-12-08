@@ -2,29 +2,29 @@ import { useEffect, useRef, useCallback, useState } from 'react';
 import * as PIXI from 'pixi.js';
 import type { MapZone, TerrainType, ObjectType } from '@shared/mapEngine';
 
-import grassTile from '@assets/generated_images/isometric_grass_terrain_tile.png';
-import forestTile from '@assets/generated_images/isometric_forest_terrain_tile.png';
-import dirtTile from '@assets/generated_images/isometric_dirt_terrain_tile.png';
-import stoneTile from '@assets/generated_images/isometric_stone_terrain_tile.png';
-import waterTile from '@assets/generated_images/isometric_water_terrain_tile.png';
-import snowTile from '@assets/generated_images/isometric_snow_terrain_tile.png';
-import swampTile from '@assets/generated_images/isometric_swamp_terrain_tile.png';
-import caveTile from '@assets/generated_images/isometric_cave_floor_tile.png';
-import sandTile from '@assets/generated_images/isometric_sand_terrain_tile.png';
+import grassTile from '@assets/generated_images/isometric_grass_terrain_tile_clean.png';
+import forestTile from '@assets/generated_images/isometric_forest_terrain_tile_clean.png';
+import dirtTile from '@assets/generated_images/isometric_dirt_terrain_tile_clean.png';
+import stoneTile from '@assets/generated_images/isometric_stone_terrain_tile_clean.png';
+import waterTile from '@assets/generated_images/isometric_water_terrain_tile_clean.png';
+import snowTile from '@assets/generated_images/isometric_snow_terrain_tile_clean.png';
+import swampTile from '@assets/generated_images/isometric_swamp_terrain_tile_clean.png';
+import caveTile from '@assets/generated_images/isometric_cave_floor_tile_clean.png';
+import sandTile from '@assets/generated_images/isometric_sand_terrain_tile_clean.png';
 
-import oakTreeSprite from '@assets/generated_images/isometric_oak_tree_sprite_transparent.png';
-import pineTreeSprite from '@assets/generated_images/isometric_pine_tree_sprite_transparent.png';
-import boulderSprite from '@assets/generated_images/isometric_boulder_sprite_transparent.png';
-import chestSprite from '@assets/generated_images/isometric_treasure_chest_sprite.png';
-import bushSprite from '@assets/generated_images/isometric_bush_sprite_transparent.png';
-import ruinsSprite from '@assets/generated_images/isometric_ruins_pillar_sprite.png';
+import oakTreeSprite from '@assets/generated_images/isometric_oak_tree_sprite_clean.png';
+import pineTreeSprite from '@assets/generated_images/isometric_pine_tree_sprite_clean.png';
+import boulderSprite from '@assets/generated_images/isometric_boulder_sprite_clean.png';
+import chestSprite from '@assets/generated_images/isometric_treasure_chest_sprite_clean.png';
+import bushSprite from '@assets/generated_images/isometric_bush_sprite_clean.png';
+import ruinsSprite from '@assets/generated_images/isometric_ruins_pillar_sprite_clean.png';
 
-import warriorSprite from '@assets/generated_images/isometric_warrior_character_sprite.png';
-import archerSprite from '@assets/generated_images/isometric_archer_character_sprite.png';
-import mageSprite from '@assets/generated_images/isometric_mage_character_sprite.png';
-import goblinSprite from '@assets/generated_images/isometric_goblin_enemy_sprite.png';
-import orcSprite from '@assets/generated_images/isometric_orc_enemy_sprite.png';
-import skeletonSprite from '@assets/generated_images/isometric_skeleton_enemy_sprite.png';
+import warriorSprite from '@assets/generated_images/isometric_warrior_character_sprite_clean.png';
+import archerSprite from '@assets/generated_images/isometric_archer_character_sprite_clean.png';
+import mageSprite from '@assets/generated_images/isometric_mage_character_sprite_clean.png';
+import goblinSprite from '@assets/generated_images/isometric_goblin_enemy_sprite_clean.png';
+import orcSprite from '@assets/generated_images/isometric_orc_enemy_sprite_clean.png';
+import skeletonSprite from '@assets/generated_images/isometric_skeleton_enemy_sprite_clean.png';
 
 const TERRAIN_TILES: Partial<Record<TerrainType, string>> = {
   grass: grassTile,
