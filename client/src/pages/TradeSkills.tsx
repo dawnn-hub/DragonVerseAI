@@ -740,7 +740,8 @@ export default function TradeSkills() {
       if (!res.ok) return [];
       return res.json();
     },
-    enabled: !!characterId
+    enabled: !!characterId,
+    staleTime: 0
   });
 
   const { data: questBoard, isLoading: questBoardLoading } = useQuery({
@@ -2594,8 +2595,8 @@ export default function TradeSkills() {
                                   </Badge>
                                 </div>
                                 {quest.objectives?.map((obj: any, i: number) => {
-                                  const current = obj.current ?? obj.currentProgress ?? 0;
-                                  const target = obj.target ?? obj.quantity ?? 1;
+                                  const current = obj.currentProgress ?? obj.current ?? 0;
+                                  const target = obj.quantity ?? (typeof obj.target === 'number' ? obj.target : 1);
                                   return (
                                     <div key={i} className="mb-1">
                                       <div className="flex items-center justify-between text-sm">
@@ -2624,7 +2625,11 @@ export default function TradeSkills() {
                                       <span className="font-medium text-purple-700">{quest.rewardXp || 0} XP</span>
                                     </div>
                                   </div>
-                                  {quest.objectives?.every((obj: any) => obj.completed) && (
+                                  {quest.objectives?.every((obj: any) => {
+                                    const current = obj.currentProgress ?? obj.current ?? 0;
+                                    const target = obj.quantity ?? (typeof obj.target === 'number' ? obj.target : 1);
+                                    return current >= target || obj.completed;
+                                  }) && (
                                     <Button
                                       size="sm"
                                       onClick={() => {
