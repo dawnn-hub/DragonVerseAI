@@ -45,6 +45,8 @@ import type { BiomeType } from "@shared/mapEngine";
 import { useQuestOrchestrator } from "@/hooks/useQuestOrchestrator";
 import { convertQuestTemplateToQuestBlock } from "@/lib/questAdapter";
 import type { QuestEvent } from "@/lib/QuestOrchestrator";
+import { BossPhaseController, type BossPhaseEvent, type ArenaModification, type BossActiveEffect } from "@/lib/BossPhaseController";
+import type { BossSpec } from "@shared/questSchema";
 
 import tavernBg from "@assets/generated_images/cozy_medieval_tavern_interior.png";
 import eldricPortrait from "@assets/generated_images/grizzled_ranger_eldric_portrait.png";
@@ -439,6 +441,250 @@ const BOSS_MONSTERS: Record<string, Omit<CombatEnemy, "id" | "position" | "initi
     phaseThresholds: [75, 50, 25],
     image: thresholdOverlordBoss,
   },
+};
+
+const BOSS_SPECS: Record<string, BossSpec> = {
+  "echo-spider-queen": {
+    monsterId: "echo-spider-queen",
+    name: "Echo Spider Queen",
+    cr: 5,
+    phases: [
+      {
+        hpThreshold: 100,
+        name: "Hunting Phase",
+        abilities: ["Venomous Bite", "Web Blast"],
+        visualChanges: {},
+        behaviorModifiers: { aggressiveness: 5, preferredRange: "melee", targetPriority: "random" }
+      },
+      {
+        hpThreshold: 50,
+        name: "Frenzied Phase",
+        abilities: ["Venomous Bite", "Web Blast", "Spawn Spiderling"],
+        visualChanges: { scale: 1.1, tint: "#8b0000", arenaModification: "web_floor" },
+        behaviorModifiers: { aggressiveness: 8, preferredRange: "mixed", targetPriority: "lowest_hp" }
+      }
+    ],
+    lairActions: [
+      {
+        name: "Web Eruption",
+        description: "Webs erupt from the ground, restraining creatures",
+        triggerCondition: "turn_count",
+        triggerValue: 3,
+        cooldown: 2,
+        effect: { type: "terrain", areaShape: "sphere", areaSize: 15, saveDC: 14, saveType: "DEX" },
+        visualEffect: "web_burst"
+      }
+    ],
+    legendaryActions: [
+      { name: "Spawn Spiderling", cost: 1, description: "Summons a Giant Spider nearby", effect: "summon:spider:1" },
+      { name: "Poisonous Spit", cost: 1, description: "Ranged poison attack", effect: "damage:2d6+3:poison:30" },
+      { name: "Web Trap", cost: 2, description: "Restrains and damages the target", effect: "damage:1d8+4:bludgeoning:restrained" }
+    ],
+    arenaRequirements: { minSize: 6, maxSize: 10, shape: "circular", features: [{ type: "pillar", count: 4, placement: "corners", destructible: false }], entranceCount: 1, escapeRoutes: false },
+    lootTable: ["rare", "rare", "uncommon"],
+    dialogueOnEngage: "You dare enter my web? Foolish prey!",
+    dialogueOnDefeat: "My children... will avenge me..."
+  },
+  "ironclad-warlord": {
+    monsterId: "ironclad-warlord",
+    name: "Ironclad Warlord",
+    cr: 6,
+    phases: [
+      {
+        hpThreshold: 100,
+        name: "Commander Phase",
+        abilities: ["Greataxe Cleave", "Shield Bash", "War Cry"],
+        visualChanges: {},
+        behaviorModifiers: { aggressiveness: 6, preferredRange: "melee", targetPriority: "highest_threat" }
+      },
+      {
+        hpThreshold: 50,
+        name: "Berserker Phase",
+        abilities: ["Greataxe Cleave", "Brutal Strike", "Whirlwind Attack"],
+        visualChanges: { scale: 1.15, tint: "#ff4500", arenaModification: "fire_floor" },
+        behaviorModifiers: { aggressiveness: 10, preferredRange: "melee", targetPriority: "random" }
+      }
+    ],
+    lairActions: [
+      {
+        name: "War Drums",
+        description: "War drums thunder, empowering allies",
+        triggerCondition: "initiative_20",
+        cooldown: 3,
+        effect: { type: "debuff", areaShape: "sphere", areaSize: 30, saveDC: 14, saveType: "WIS" },
+        visualEffect: "war_drums"
+      }
+    ],
+    legendaryActions: [
+      { name: "War Cry", cost: 1, description: "Allies gain +2 to hit", effect: "buff:inspired:1" },
+      { name: "Brutal Strike", cost: 1, description: "A devastating blow", effect: "damage:2d8+5:slashing:5" },
+      { name: "Whirlwind Attack", cost: 2, description: "Attacks all adjacent enemies", effect: "damage:3d6+5:slashing:aoe" }
+    ],
+    arenaRequirements: { minSize: 5, maxSize: 8, shape: "rectangular", features: [], entranceCount: 2, escapeRoutes: true },
+    lootTable: ["rare", "uncommon", "uncommon"],
+    dialogueOnEngage: "Finally, a worthy challenge!",
+    dialogueOnDefeat: "A... warrior's death... I accept..."
+  },
+  "vampire-spawn": {
+    monsterId: "vampire-spawn",
+    name: "Vampire Spawn",
+    cr: 5,
+    phases: [
+      {
+        hpThreshold: 100,
+        name: "Stalking Phase",
+        abilities: ["Claws", "Bite"],
+        visualChanges: {},
+        behaviorModifiers: { aggressiveness: 4, preferredRange: "melee", targetPriority: "highest_threat" }
+      },
+      {
+        hpThreshold: 50,
+        name: "Feeding Frenzy",
+        abilities: ["Claws", "Bite", "Life Drain"],
+        visualChanges: { tint: "#660000", arenaModification: "blood_mist" },
+        behaviorModifiers: { aggressiveness: 7, preferredRange: "melee", targetPriority: "lowest_hp" }
+      },
+      {
+        hpThreshold: 25,
+        name: "Desperate Phase",
+        abilities: ["Bite", "Life Drain", "Charm Gaze"],
+        visualChanges: { scale: 0.9, tint: "#330000" },
+        behaviorModifiers: { aggressiveness: 3, preferredRange: "ranged", targetPriority: "lowest_hp" }
+      }
+    ],
+    lairActions: [
+      {
+        name: "Darkness Falls",
+        description: "Magical darkness spreads through the area",
+        triggerCondition: "hp_threshold",
+        triggerValue: [50, 25],
+        cooldown: 1,
+        effect: { type: "terrain", areaShape: "sphere", areaSize: 30, saveDC: 13, saveType: "CON" },
+        visualEffect: "darkness_spread"
+      }
+    ],
+    legendaryActions: [
+      { name: "Move", cost: 1, description: "Moves up to half speed without provoking", effect: "move:15" },
+      { name: "Life Drain", cost: 2, description: "Drains life, healing the vampire", effect: "damage:2d6+3:necrotic:heal" },
+      { name: "Charm Gaze", cost: 2, description: "Target must save or lose next action", effect: "control:charmed:1" }
+    ],
+    arenaRequirements: { minSize: 6, maxSize: 10, shape: "throne", features: [{ type: "interactive", count: 1, placement: "center", destructible: false }], entranceCount: 1, escapeRoutes: false },
+    lootTable: ["rare", "rare", "uncommon"],
+    dialogueOnEngage: "Your blood smells... delicious.",
+    dialogueOnDefeat: "The hunger... finally ends..."
+  },
+  "storm-myrmidon": {
+    monsterId: "storm-myrmidon",
+    name: "Storm Myrmidon",
+    cr: 7,
+    phases: [
+      {
+        hpThreshold: 100,
+        name: "Gathering Storm",
+        abilities: ["Thunder Slam", "Lightning Strike"],
+        visualChanges: {},
+        behaviorModifiers: { aggressiveness: 5, preferredRange: "mixed", targetPriority: "random" }
+      },
+      {
+        hpThreshold: 66,
+        name: "Tempest Unleashed",
+        abilities: ["Thunder Slam", "Lightning Strike", "Static Shock"],
+        visualChanges: { scale: 1.1, tint: "#00bfff", arenaModification: "lightning_floor" },
+        behaviorModifiers: { aggressiveness: 7, preferredRange: "ranged", targetPriority: "highest_threat" }
+      },
+      {
+        hpThreshold: 33,
+        name: "Eye of the Storm",
+        abilities: ["Lightning Strike", "Thunderclap", "Gust of Wind"],
+        visualChanges: { scale: 1.2, tint: "#1e90ff", arenaModification: "storm_vortex" },
+        behaviorModifiers: { aggressiveness: 9, preferredRange: "mixed", targetPriority: "lowest_hp" }
+      }
+    ],
+    lairActions: [
+      {
+        name: "Chain Lightning",
+        description: "Lightning arcs between creatures",
+        triggerCondition: "turn_count",
+        triggerValue: 2,
+        cooldown: 2,
+        effect: { type: "damage", damageDice: "3d6", damageType: "lightning", areaShape: "line", areaSize: 40, saveDC: 15, saveType: "DEX" },
+        visualEffect: "chain_lightning"
+      }
+    ],
+    legendaryActions: [
+      { name: "Static Shock", cost: 1, description: "Lightning chains to nearby foes", effect: "damage:1d8+4:lightning:30" },
+      { name: "Gust of Wind", cost: 1, description: "Pushes target back 2 hexes", effect: "control:push:10" },
+      { name: "Thunderclap", cost: 3, description: "Massive AoE thunder damage", effect: "damage:3d6+4:thunder:aoe" }
+    ],
+    arenaRequirements: { minSize: 7, maxSize: 12, shape: "circular", features: [{ type: "pillar", count: 4, placement: "ring", destructible: true }], entranceCount: 1, escapeRoutes: true },
+    lootTable: ["rare", "rare", "rare"],
+    dialogueOnEngage: "The storm answers to none but me!",
+    dialogueOnDefeat: "The tempest... subsides..."
+  },
+  "threshold-overlord": {
+    monsterId: "threshold-overlord",
+    name: "Threshold Overlord",
+    cr: 15,
+    phases: [
+      {
+        hpThreshold: 100,
+        name: "Reality Anchor",
+        abilities: ["Void Tendril", "Reality Tear"],
+        visualChanges: {},
+        behaviorModifiers: { aggressiveness: 5, preferredRange: "ranged", targetPriority: "highest_threat" }
+      },
+      {
+        hpThreshold: 75,
+        name: "Dimensional Rift",
+        abilities: ["Void Tendril", "Reality Tear", "Psychic Scream"],
+        visualChanges: { scale: 1.1, tint: "#4b0082", arenaModification: "void_rifts" },
+        behaviorModifiers: { aggressiveness: 6, preferredRange: "mixed", targetPriority: "healers" }
+      },
+      {
+        hpThreshold: 50,
+        name: "Eldritch Ascension",
+        abilities: ["Reality Tear", "Psychic Scream", "Summon Echo", "Warp Reality"],
+        visualChanges: { scale: 1.2, tint: "#800080", arenaModification: "reality_fracture" },
+        behaviorModifiers: { aggressiveness: 8, preferredRange: "mixed", targetPriority: "lowest_hp" }
+      },
+      {
+        hpThreshold: 25,
+        name: "Final Form",
+        abilities: ["Reality Tear", "Psychic Scream", "Consume Essence", "Warp Reality"],
+        visualChanges: { scale: 1.4, tint: "#ff00ff", arenaModification: "void_collapse" },
+        behaviorModifiers: { aggressiveness: 10, preferredRange: "melee", targetPriority: "random" }
+      }
+    ],
+    lairActions: [
+      {
+        name: "Reality Warp",
+        description: "The arena shifts and warps",
+        triggerCondition: "phase_change",
+        cooldown: 1,
+        effect: { type: "terrain", areaShape: "custom", areaSize: 60, saveDC: 17, saveType: "WIS" },
+        visualEffect: "reality_warp"
+      },
+      {
+        name: "Void Pulse",
+        description: "A pulse of void energy damages all",
+        triggerCondition: "hp_threshold",
+        triggerValue: [75, 50, 25],
+        cooldown: 1,
+        effect: { type: "damage", damageDice: "4d6", damageType: "psychic", areaShape: "sphere", areaSize: 30, saveDC: 17, saveType: "INT" },
+        visualEffect: "void_pulse"
+      }
+    ],
+    legendaryActions: [
+      { name: "Eldritch Blast", cost: 1, description: "Beam of void energy", effect: "damage:2d10+6:force:120" },
+      { name: "Summon Echo", cost: 2, description: "Summons a shadow duplicate", effect: "summon:shadow:1" },
+      { name: "Warp Reality", cost: 2, description: "Teleports and disorients all nearby", effect: "control:confused:1" },
+      { name: "Consume Essence", cost: 3, description: "Life drain that heals the Overlord", effect: "damage:4d6+6:necrotic:heal" }
+    ],
+    arenaRequirements: { minSize: 8, maxSize: 14, shape: "throne", features: [{ type: "pillar", count: 6, placement: "ring", destructible: true }, { type: "interactive", count: 1, placement: "center", destructible: false }], entranceCount: 1, escapeRoutes: false },
+    lootTable: ["legendary", "rare", "rare", "rare"],
+    dialogueOnEngage: "You stand at the threshold of oblivion. There is no turning back.",
+    dialogueOnDefeat: "The threshold... closes... but another... will open..."
+  }
 };
 
 const THEME_ENCOUNTERS: Record<string, string[]> = {
@@ -870,6 +1116,16 @@ export default function EchoingThreshold() {
   const [selectedCompanion, setSelectedCompanion] = useState<Companion | null>(null);
   const [useNewExploration, setUseNewExploration] = useState(true);
   const [explorationBiome, setExplorationBiome] = useState<BiomeType>("forest");
+  
+  const bossPhaseControllerRef = useRef<BossPhaseController | null>(null);
+  const [bossPhaseState, setBossPhaseState] = useState<{
+    currentPhase: string;
+    phaseIndex: number;
+    arenaModifications: ArenaModification[];
+    activeEffects: BossActiveEffect[];
+    legendaryActionsRemaining: number;
+    lairActionReady: boolean;
+  } | null>(null);
 
   const handleQuestEvent = useCallback((event: QuestEvent) => {
     switch (event.type) {
@@ -1389,6 +1645,74 @@ export default function EchoingThreshold() {
     setGameMode("combat");
     setMovementRange(new Set());
     
+    const bossSpec = BOSS_SPECS[bossId];
+    if (bossSpec && questOrchestrator.currentZone) {
+      const controller = new BossPhaseController(bossSpec, questOrchestrator.currentZone);
+      
+      controller.addEventListener((event: BossPhaseEvent) => {
+        switch (event.type) {
+          case 'phase_transition':
+            toast({
+              title: `${event.data.newPhase || 'New Phase'}`,
+              description: "The boss enters a new phase!",
+              variant: "destructive",
+            });
+            setBossPhaseState(prev => prev ? {
+              ...prev,
+              currentPhase: (event.data.newPhase as string) || 'Unknown',
+              phaseIndex: (event.data.phaseIndex as number) || 0,
+            } : null);
+            break;
+          case 'legendary_action':
+            setCombatState(prev => prev ? {
+              ...prev,
+              combatLog: [...prev.combatLog, `LEGENDARY ACTION: ${event.data.actionName}`],
+            } : null);
+            break;
+          case 'lair_action':
+            toast({
+              title: "LAIR ACTION!",
+              description: event.data.description as string,
+              variant: "destructive",
+            });
+            setCombatState(prev => prev ? {
+              ...prev,
+              combatLog: [...prev.combatLog, `LAIR ACTION: ${event.data.description}`],
+            } : null);
+            break;
+          case 'arena_modification':
+            setBossPhaseState(prev => prev ? {
+              ...prev,
+              arenaModifications: controller.getArenaModifications(),
+            } : null);
+            break;
+          case 'effect_start':
+          case 'effect_end':
+            setBossPhaseState(prev => prev ? {
+              ...prev,
+              activeEffects: controller.getActiveEffects(),
+            } : null);
+            break;
+          case 'hp_threshold':
+            setCombatState(prev => prev ? {
+              ...prev,
+              combatLog: [...prev.combatLog, `${bossSpec.name} reaches ${event.data.threshold}% HP!`],
+            } : null);
+            break;
+        }
+      });
+      
+      bossPhaseControllerRef.current = controller;
+      setBossPhaseState({
+        currentPhase: bossSpec.phases[0]?.name || 'Initial',
+        phaseIndex: 0,
+        arenaModifications: [],
+        activeEffects: [],
+        legendaryActionsRemaining: bossSpec.legendaryActions?.length || 0,
+        lairActionReady: false,
+      });
+    }
+    
     if (turnOrder[0].type !== "player") {
       setTimeout(() => processFirstEnemyTurns([boss], turnOrder, currentHp), 500);
     }
@@ -1636,6 +1960,8 @@ export default function EchoingThreshold() {
           setSelectedEnemy(null);
           setGameMode("inn");
           setMapState(null);
+          bossPhaseControllerRef.current = null;
+          setBossPhaseState(null);
         }, 1000);
       }, 500);
     }
@@ -1689,20 +2015,19 @@ export default function EchoingThreshold() {
       if (portalInfo && portalInfo.toZone) {
         const portalState = questOrchestrator.getPortalState(portalInfo.portalId || 'exit_portal');
         
-        if (portalState && !portalState.isUnlocked) {
-          const requiredItems = questOrchestrator.state?.currentZoneDef?.portalRequirements
-            ?.find(p => p.portalId === portalInfo.portalId)?.requirements;
+        if (portalState && portalState.isLocked) {
+          const requiredItems = portalState.requiredItems;
           toast({
             title: "Portal Locked",
             description: requiredItems?.length 
-              ? `Required: ${requiredItems.map(r => `${r.item} x${r.quantity}`).join(', ')}`
+              ? `Required: ${requiredItems.join(', ')}`
               : "This portal is locked.",
             variant: "destructive",
           });
           return;
         }
         
-        const targetZone = questOrchestrator.state?.questBlock?.zones.find(z => z.id === portalInfo.toZone);
+        const targetZone = questOrchestrator.state?.quest?.zones.find((z: { id: string }) => z.id === portalInfo.toZone);
         if (targetZone) {
           setPendingZoneTransition({ zoneIndex: targetZone.order, zoneName: targetZone.name });
           setShowPortalDialog(true);
@@ -1728,8 +2053,8 @@ export default function EchoingThreshold() {
     
     setShowPortalDialog(false);
     
-    const targetZoneId = questOrchestrator.state?.questBlock?.zones.find(
-      z => z.order === pendingZoneTransition.zoneIndex
+    const targetZoneId = questOrchestrator.state?.quest?.zones.find(
+      (z: { order: number }) => z.order === pendingZoneTransition.zoneIndex
     )?.id;
     
     if (targetZoneId) {
@@ -1778,7 +2103,7 @@ export default function EchoingThreshold() {
           }
         });
         
-        const isFinalZone = zoneDef?.order === questOrchestrator.state?.questBlock?.zones.length! - 1;
+        const isFinalZone = zoneDef?.order === (questOrchestrator.state?.quest?.zones.length ?? 0) - 1;
         const isBossQuest = zoneDef?.isBossZone;
         
         if (isFinalZone && isBossQuest) {
@@ -1808,7 +2133,7 @@ export default function EchoingThreshold() {
           title: `Entered ${zoneDef?.name || pendingZoneTransition.zoneName}`,
           description: isFinalZone && isBossQuest 
             ? "The boss awaits! Seek out their lair!"
-            : `Zone ${pendingZoneTransition.zoneIndex + 1} of ${questOrchestrator.state?.questBlock?.zones.length}`,
+            : `Zone ${pendingZoneTransition.zoneIndex + 1} of ${questOrchestrator.state?.quest?.zones.length ?? 0}`,
         });
         return;
       }
@@ -1862,6 +2187,8 @@ export default function EchoingThreshold() {
     setGameMode("inn");
     setMapState(null);
     setMovementRange(new Set());
+    bossPhaseControllerRef.current = null;
+    setBossPhaseState(null);
   };
 
   const HEX_SIZE = 45;
@@ -2402,6 +2729,9 @@ export default function EchoingThreshold() {
         updatedEnemies = combatState.enemies.map(e => {
           if (e.id === enemy.id) {
             const newHp = Math.max(0, e.currentHp - damage);
+            if (e.isBoss && bossPhaseControllerRef.current) {
+              bossPhaseControllerRef.current.updateBossHP(newHp, e.maxHp);
+            }
             return { ...e, currentHp: newHp, isActive: newHp > 0 };
           }
           return e;
@@ -2629,6 +2959,8 @@ export default function EchoingThreshold() {
       setMapState({ ...mapState, cells: updatedCells });
       setCombatState(null);
       setSelectedEnemy(null);
+      bossPhaseControllerRef.current = null;
+      setBossPhaseState(null);
       
       if (victory) {
         let totalXp = 0;
@@ -2639,13 +2971,15 @@ export default function EchoingThreshold() {
           ? questOrchestrator.state.encounters.find(e => e.id === activeEncounterId)
           : null;
         
-        if (activeEncounter?.lootTable) {
-          for (const lootEntry of activeEncounter.lootTable) {
-            if (Math.random() < (lootEntry.chance || 1)) {
-              const quantity = lootEntry.quantity || 1;
-              for (let i = 0; i < quantity; i++) {
-                lootItems.push(lootEntry.itemId);
-              }
+        if (activeEncounter?.lootRolls) {
+          for (let i = 0; i < activeEncounter.lootRolls; i++) {
+            const tableKey = Math.random() < 0.3 ? "uncommon" : "common";
+            const table = LOOT_TABLES[tableKey] || LOOT_TABLES.common;
+            const item = table[Math.floor(Math.random() * table.length)];
+            if (item.name !== "Gold Pieces") {
+              lootItems.push(item.name);
+            } else {
+              totalGold += item.value * (Math.floor(Math.random() * 3) + 1);
             }
           }
         }
@@ -2657,7 +2991,7 @@ export default function EchoingThreshold() {
           const goldDrop = Math.floor(Math.random() * (enemy.cr + 1) * 5) + Math.ceil(enemy.cr * 2);
           totalGold += goldDrop;
           
-          if (!activeEncounter?.lootTable) {
+          if (!activeEncounter?.lootRolls) {
             const lootChance = enemy.isBoss ? 1.0 : (enemy.cr >= 2 ? 0.4 : enemy.cr >= 1 ? 0.25 : 0.15);
             if (Math.random() < lootChance) {
               const tableKey = enemy.isBoss ? "boss" : (enemy.cr >= 2 ? "rare" : enemy.cr >= 1 ? "uncommon" : "common");

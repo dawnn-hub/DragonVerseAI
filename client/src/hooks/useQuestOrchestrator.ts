@@ -29,6 +29,11 @@ export interface UseQuestOrchestratorResult {
   serialize: () => string | null;
   deserialize: (data: string, questDatabase: Map<string, QuestBlock>) => boolean;
   cleanup: () => void;
+  
+  checkEncounterTrigger: (q: number, r: number) => PlannedEncounter | null;
+  markEncounterComplete: (encounterId: string, success: boolean) => void;
+  usePortal: (portalId: string) => MapZone | null;
+  getPortalState: (portalId: string) => { isLocked: boolean; requiredItems?: string[] } | null;
 }
 
 export function useQuestOrchestrator(
@@ -172,6 +177,39 @@ export function useQuestOrchestrator(
     setEventLog([]);
   }, []);
 
+  const checkEncounterTrigger = useCallback((q: number, r: number): PlannedEncounter | null => {
+    if (!orchestratorRef.current) return null;
+    return orchestratorRef.current.checkEncounterTrigger({ q, r });
+  }, []);
+
+  const markEncounterComplete = useCallback((encounterId: string, success: boolean) => {
+    if (!orchestratorRef.current) return;
+    orchestratorRef.current.completeEncounter(encounterId, success);
+    syncState();
+  }, [syncState]);
+
+  const usePortalFn = useCallback((portalId: string): MapZone | null => {
+    if (!orchestratorRef.current) return null;
+    const state = orchestratorRef.current.getState();
+    const portal = state.currentZoneDef?.portalLocations.find(p => p.id === portalId);
+    if (!portal) return null;
+    const success = orchestratorRef.current.transitionToZone(portal.targetZoneId);
+    if (success) {
+      syncState();
+      return orchestratorRef.current.getState().currentZone;
+    }
+    return null;
+  }, [syncState]);
+
+  const getPortalState = useCallback((portalId: string): { isLocked: boolean; requiredItems?: string[] } | null => {
+    if (!orchestratorRef.current) return null;
+    const state = orchestratorRef.current.getState();
+    const portal = state.currentZoneDef?.portalLocations.find(p => p.id === portalId);
+    if (!portal) return null;
+    const isLocked = portal.type === 'locked';
+    return { isLocked, requiredItems: portal.unlockCondition ? [portal.unlockCondition] : undefined };
+  }, []);
+
   useEffect(() => {
     return () => {
       if (eventUnsubscribeRef.current) {
@@ -199,6 +237,10 @@ export function useQuestOrchestrator(
     getQuestProgress,
     serialize,
     deserialize,
-    cleanup
+    cleanup,
+    checkEncounterTrigger,
+    markEncounterComplete,
+    usePortal: usePortalFn,
+    getPortalState,
   };
 }
