@@ -1,27 +1,75 @@
 import { useEffect, useRef, useCallback, useState } from 'react';
 import * as PIXI from 'pixi.js';
-import type { MapZone, BiomeType } from '@shared/mapEngine';
+import type { MapZone, TerrainType, ObjectType } from '@shared/mapEngine';
 
-import snowyMountainBg from '@assets/generated_images/snowy_mountain_isometric_background.png';
-import darkForestBg from '@assets/generated_images/dark_forest_isometric_background.png';
-import ruinsBg from '@assets/generated_images/ancient_ruins_isometric_background.png';
-import caveBg from '@assets/generated_images/underground_cave_isometric_background.png';
-import plainsBg from '@assets/generated_images/plains_grassland_isometric_background.png';
-import swampBg from '@assets/generated_images/swamp_bog_isometric_background.png';
+import grassTile from '@assets/generated_images/isometric_grass_terrain_tile.png';
+import forestTile from '@assets/generated_images/isometric_forest_terrain_tile.png';
+import dirtTile from '@assets/generated_images/isometric_dirt_terrain_tile.png';
+import stoneTile from '@assets/generated_images/isometric_stone_terrain_tile.png';
+import waterTile from '@assets/generated_images/isometric_water_terrain_tile.png';
+import snowTile from '@assets/generated_images/isometric_snow_terrain_tile.png';
+import swampTile from '@assets/generated_images/isometric_swamp_terrain_tile.png';
+import caveTile from '@assets/generated_images/isometric_cave_floor_tile.png';
+import sandTile from '@assets/generated_images/isometric_sand_terrain_tile.png';
 
-const BIOME_BACKGROUNDS: Partial<Record<BiomeType, string>> = {
-  mountain: snowyMountainBg,
-  forest: darkForestBg,
-  dense_forest: darkForestBg,
-  ruins: ruinsBg,
-  cave: caveBg,
-  dungeon: caveBg,
-  plains: plainsBg,
-  swamp: swampBg,
-  road: plainsBg,
-  village: plainsBg,
-  coast: plainsBg,
-  river: plainsBg,
+import oakTreeSprite from '@assets/generated_images/isometric_oak_tree_sprite.png';
+import pineTreeSprite from '@assets/generated_images/isometric_pine_tree_sprite.png';
+import boulderSprite from '@assets/generated_images/isometric_boulder_sprite.png';
+import chestSprite from '@assets/generated_images/isometric_treasure_chest_sprite.png';
+import bushSprite from '@assets/generated_images/isometric_bush_sprite.png';
+import ruinsSprite from '@assets/generated_images/isometric_ruins_pillar_sprite.png';
+
+import warriorSprite from '@assets/generated_images/isometric_warrior_character_sprite.png';
+import archerSprite from '@assets/generated_images/isometric_archer_character_sprite.png';
+import mageSprite from '@assets/generated_images/isometric_mage_character_sprite.png';
+import goblinSprite from '@assets/generated_images/isometric_goblin_enemy_sprite.png';
+import orcSprite from '@assets/generated_images/isometric_orc_enemy_sprite.png';
+import skeletonSprite from '@assets/generated_images/isometric_skeleton_enemy_sprite.png';
+
+const TERRAIN_TILES: Partial<Record<TerrainType, string>> = {
+  grass: grassTile,
+  dirt: dirtTile,
+  stone: stoneTile,
+  water: waterTile,
+  deep_water: waterTile,
+  mud: swampTile,
+  sand: sandTile,
+  snow: snowTile,
+  cave_floor: caveTile,
+  dungeon_floor: stoneTile,
+};
+
+const OBJECT_SPRITES: Partial<Record<ObjectType, string>> = {
+  tree_oak: oakTreeSprite,
+  tree_pine: pineTreeSprite,
+  tree_dead: pineTreeSprite,
+  bush: bushSprite,
+  rock_small: boulderSprite,
+  rock_large: boulderSprite,
+  boulder: boulderSprite,
+  ruins_pillar: ruinsSprite,
+  ruins_wall: ruinsSprite,
+  ruins_archway: ruinsSprite,
+  chest: chestSprite,
+  shrine: ruinsSprite,
+  altar: ruinsSprite,
+  statue: ruinsSprite,
+  cave_stalagmite: boulderSprite,
+  cave_crystal: boulderSprite,
+};
+
+const CHARACTER_SPRITES: Record<string, string> = {
+  player_warrior: warriorSprite,
+  player_archer: archerSprite,
+  player_mage: mageSprite,
+  player: archerSprite,
+  companion: warriorSprite,
+  ally: mageSprite,
+  enemy_goblin: goblinSprite,
+  enemy_orc: orcSprite,
+  enemy_skeleton: skeletonSprite,
+  enemy: goblinSprite,
+  npc: mageSprite,
 };
 
 interface Position {
@@ -36,6 +84,7 @@ interface Entity {
   type: 'player' | 'companion' | 'enemy' | 'npc' | 'ally';
   hp?: number;
   maxHp?: number;
+  spriteType?: string;
 }
 
 interface IsometricSceneRendererProps {
@@ -49,25 +98,26 @@ interface IsometricSceneRendererProps {
   onHexHover?: (q: number, r: number | null) => void;
 }
 
-const ISO_TILE_WIDTH = 64;
-const ISO_TILE_HEIGHT = 32;
+const ISO_TILE_WIDTH = 128;
+const ISO_TILE_HEIGHT = 64;
+const TILE_SCALE = 0.5;
 
 function hexKey(q: number, r: number): string {
   return `${q},${r}`;
 }
 
 function hexToIsometric(q: number, r: number): { x: number; y: number } {
-  const x = (q - r) * (ISO_TILE_WIDTH / 2);
-  const y = (q + r) * (ISO_TILE_HEIGHT / 2);
+  const x = (q - r) * (ISO_TILE_WIDTH * TILE_SCALE / 2);
+  const y = (q + r) * (ISO_TILE_HEIGHT * TILE_SCALE / 2);
   return { x, y };
 }
 
-function isometricToHex(screenX: number, screenY: number, offsetX: number, offsetY: number): { q: number; r: number } {
-  const x = screenX - offsetX;
-  const y = screenY - offsetY;
+function isometricToHex(screenX: number, screenY: number): { q: number; r: number } {
+  const tileW = ISO_TILE_WIDTH * TILE_SCALE;
+  const tileH = ISO_TILE_HEIGHT * TILE_SCALE;
   
-  const q = (x / (ISO_TILE_WIDTH / 2) + y / (ISO_TILE_HEIGHT / 2)) / 2;
-  const r = (y / (ISO_TILE_HEIGHT / 2) - x / (ISO_TILE_WIDTH / 2)) / 2;
+  const q = (screenX / (tileW / 2) + screenY / (tileH / 2)) / 2;
+  const r = (screenY / (tileH / 2) - screenX / (tileW / 2)) / 2;
   
   return { q: Math.round(q), r: Math.round(r) };
 }
@@ -85,10 +135,12 @@ export function IsometricSceneRenderer({
   const containerRef = useRef<HTMLDivElement>(null);
   const appRef = useRef<PIXI.Application | null>(null);
   const sceneContainerRef = useRef<PIXI.Container | null>(null);
+  const texturesRef = useRef<Map<string, PIXI.Texture>>(new Map());
   const [camera, setCamera] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
   const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
   const [zoom, setZoom] = useState(1);
+  const [texturesLoaded, setTexturesLoaded] = useState(false);
 
   useEffect(() => {
     if (!containerRef.current || appRef.current) return;
@@ -112,7 +164,8 @@ export function IsometricSceneRenderer({
       app.stage.addChild(sceneContainer);
       sceneContainerRef.current = sceneContainer;
 
-      renderScene();
+      await loadAllTextures();
+      setTexturesLoaded(true);
     };
 
     initApp();
@@ -125,58 +178,49 @@ export function IsometricSceneRenderer({
     };
   }, []);
 
-  const getTerrainColor = useCallback((terrain: string): number => {
-    switch (terrain) {
-      case 'grass': return 0x4a7c59;
-      case 'forest': return 0x2d5a3d;
-      case 'dense_forest': return 0x1e3d28;
-      case 'water': return 0x3b82f6;
-      case 'shallow_water': return 0x60a5fa;
-      case 'mountain': return 0x6b7280;
-      case 'hill': return 0x8b7355;
-      case 'swamp': return 0x556b2f;
-      case 'sand': return 0xd4a574;
-      case 'snow': return 0xe8eaed;
-      case 'ice': return 0xb8d4e8;
-      case 'stone': return 0x5c5c5c;
-      case 'path': return 0x9c8b7a;
-      case 'road': return 0x7a6a5a;
-      case 'cave_floor': return 0x3d3d3d;
-      case 'dungeon_floor': return 0x4a4a4a;
-      default: return 0x4a7c59;
-    }
-  }, []);
-
-  const renderScene = useCallback(async () => {
-    const app = appRef.current;
-    const sceneContainer = sceneContainerRef.current;
-    if (!app || !sceneContainer) return;
-
-    sceneContainer.removeChildren();
-
-    const backgroundLayer = new PIXI.Container();
-    backgroundLayer.zIndex = -1;
+  const loadAllTextures = async () => {
+    const textures = texturesRef.current;
     
-    const bgImageUrl = BIOME_BACKGROUNDS[zone.biome];
-    if (bgImageUrl) {
-      try {
-        const bgTexture = await PIXI.Assets.load(bgImageUrl);
-        const bgSprite = new PIXI.Sprite(bgTexture);
-        
-        const mapWidth = zone.width * ISO_TILE_WIDTH;
-        const mapHeight = zone.height * ISO_TILE_HEIGHT * 2;
-        
-        bgSprite.width = Math.max(mapWidth * 2, app.screen.width * 3);
-        bgSprite.height = Math.max(mapHeight * 2, app.screen.height * 3);
-        bgSprite.x = -bgSprite.width / 2;
-        bgSprite.y = -bgSprite.height / 3;
-        bgSprite.alpha = 0.85;
-        
-        backgroundLayer.addChild(bgSprite);
-      } catch (e) {
-        console.warn('Could not load background image:', e);
+    const allAssets = [
+      ...Object.entries(TERRAIN_TILES),
+      ...Object.entries(OBJECT_SPRITES),
+      ...Object.entries(CHARACTER_SPRITES),
+    ];
+    
+    for (const [key, url] of allAssets) {
+      if (url && !textures.has(url)) {
+        try {
+          const texture = await PIXI.Assets.load(url);
+          textures.set(url, texture);
+        } catch (e) {
+          console.warn(`Failed to load texture for ${key}:`, e);
+        }
       }
     }
+  };
+
+  const getTerrainTexture = useCallback((terrain: TerrainType): PIXI.Texture | null => {
+    const url = TERRAIN_TILES[terrain] || TERRAIN_TILES.grass;
+    return url ? texturesRef.current.get(url) || null : null;
+  }, []);
+
+  const getObjectTexture = useCallback((object: ObjectType): PIXI.Texture | null => {
+    const url = OBJECT_SPRITES[object];
+    return url ? texturesRef.current.get(url) || null : null;
+  }, []);
+
+  const getCharacterTexture = useCallback((entityType: string, spriteType?: string): PIXI.Texture | null => {
+    const key = spriteType || entityType;
+    const url = CHARACTER_SPRITES[key] || CHARACTER_SPRITES[entityType];
+    return url ? texturesRef.current.get(url) || null : null;
+  }, []);
+
+  const renderScene = useCallback(() => {
+    const app = appRef.current;
+    const sceneContainer = sceneContainerRef.current;
+    if (!app || !sceneContainer || !texturesLoaded) return;
+
+    sceneContainer.removeChildren();
 
     const { x: playerIsoX, y: playerIsoY } = hexToIsometric(playerPosition.q, playerPosition.r);
     const offsetX = app.screen.width / 2 - playerIsoX * zoom - camera.x;
@@ -185,19 +229,29 @@ export function IsometricSceneRenderer({
     sceneContainer.x = offsetX;
     sceneContainer.y = offsetY;
     sceneContainer.scale.set(zoom);
+
+    const terrainLayer = new PIXI.Container();
+    terrainLayer.zIndex = 0;
     
-    const movementLayer = new PIXI.Container();
-    movementLayer.zIndex = 0;
-    movementLayer.alpha = 0.3;
+    const objectLayer = new PIXI.Container();
+    objectLayer.zIndex = 1;
+    objectLayer.sortableChildren = true;
+    
+    const highlightLayer = new PIXI.Container();
+    highlightLayer.zIndex = 2;
     
     const entityLayer = new PIXI.Container();
-    entityLayer.zIndex = 2;
+    entityLayer.zIndex = 3;
     entityLayer.sortableChildren = true;
 
     const fogLayer = new PIXI.Container();
-    fogLayer.zIndex = 3;
+    fogLayer.zIndex = 4;
 
-    for (const [, hex] of Array.from(zone.hexes.entries())) {
+    const sortedHexes = Array.from(zone.hexes.entries())
+      .map(([, hex]) => hex)
+      .sort((a, b) => (a.q + a.r) - (b.q + b.r));
+
+    for (const hex of sortedHexes) {
       const isVisible = visibleHexes.has(hexKey(hex.q, hex.r));
       const isRevealed = hex.revealed || isVisible;
       
@@ -205,39 +259,58 @@ export function IsometricSceneRenderer({
 
       const { x, y } = hexToIsometric(hex.q, hex.r);
       
-      if (selectedHex && selectedHex.q === hex.q && selectedHex.r === hex.r) {
-        const selectTile = new PIXI.Graphics();
-        selectTile.poly([
-          x - ISO_TILE_WIDTH / 2, y,
-          x, y - ISO_TILE_HEIGHT / 2,
-          x + ISO_TILE_WIDTH / 2, y,
-          x, y + ISO_TILE_HEIGHT / 2,
-        ]);
-        selectTile.stroke({ width: 3, color: 0xffd700, alpha: 1 });
-        selectTile.fill({ color: 0xffd700, alpha: 0.2 });
-        movementLayer.addChild(selectTile);
-      } else if (highlightedHexes && highlightedHexes.has(hexKey(hex.q, hex.r))) {
-        const moveTile = new PIXI.Graphics();
-        moveTile.poly([
-          x - ISO_TILE_WIDTH / 2, y,
-          x, y - ISO_TILE_HEIGHT / 2,
-          x + ISO_TILE_WIDTH / 2, y,
-          x, y + ISO_TILE_HEIGHT / 2,
-        ]);
-        moveTile.stroke({ width: 2, color: 0x60a5fa, alpha: 0.8 });
-        moveTile.fill({ color: 0x60a5fa, alpha: 0.15 });
-        movementLayer.addChild(moveTile);
+      const terrainTexture = getTerrainTexture(hex.terrain);
+      if (terrainTexture) {
+        const tile = new PIXI.Sprite(terrainTexture);
+        tile.anchor.set(0.5, 0.5);
+        tile.x = x;
+        tile.y = y;
+        tile.width = ISO_TILE_WIDTH * TILE_SCALE;
+        tile.height = ISO_TILE_HEIGHT * TILE_SCALE;
+        tile.alpha = isVisible ? 1 : 0.5;
+        tile.zIndex = hex.q + hex.r;
+        terrainLayer.addChild(tile);
       }
       
-      if (!isVisible) {
+      if (hex.object && hex.object !== 'none' && isVisible) {
+        const objTexture = getObjectTexture(hex.object);
+        if (objTexture) {
+          const objSprite = new PIXI.Sprite(objTexture);
+          objSprite.anchor.set(0.5, 0.85);
+          objSprite.x = x;
+          objSprite.y = y;
+          
+          const objScale = hex.object.includes('tree') ? 0.12 : 0.08;
+          objSprite.scale.set(objScale);
+          objSprite.zIndex = (hex.q + hex.r) * 10 + 5;
+          objectLayer.addChild(objSprite);
+        }
+      }
+      
+      if (selectedHex && selectedHex.q === hex.q && selectedHex.r === hex.r) {
+        const selectTile = new PIXI.Graphics();
+        const hw = ISO_TILE_WIDTH * TILE_SCALE / 2;
+        const hh = ISO_TILE_HEIGHT * TILE_SCALE / 2;
+        selectTile.poly([x - hw, y, x, y - hh, x + hw, y, x, y + hh]);
+        selectTile.stroke({ width: 3, color: 0xffd700, alpha: 1 });
+        selectTile.fill({ color: 0xffd700, alpha: 0.25 });
+        highlightLayer.addChild(selectTile);
+      } else if (highlightedHexes && highlightedHexes.has(hexKey(hex.q, hex.r))) {
+        const moveTile = new PIXI.Graphics();
+        const hw = ISO_TILE_WIDTH * TILE_SCALE / 2;
+        const hh = ISO_TILE_HEIGHT * TILE_SCALE / 2;
+        moveTile.poly([x - hw, y, x, y - hh, x + hw, y, x, y + hh]);
+        moveTile.stroke({ width: 2, color: 0x60a5fa, alpha: 0.9 });
+        moveTile.fill({ color: 0x60a5fa, alpha: 0.2 });
+        highlightLayer.addChild(moveTile);
+      }
+      
+      if (!isVisible && isRevealed) {
         const fogTile = new PIXI.Graphics();
-        fogTile.poly([
-          x - ISO_TILE_WIDTH / 2, y,
-          x, y - ISO_TILE_HEIGHT / 2,
-          x + ISO_TILE_WIDTH / 2, y,
-          x, y + ISO_TILE_HEIGHT / 2,
-        ]);
-        fogTile.fill({ color: 0x000000, alpha: 0.6 });
+        const hw = ISO_TILE_WIDTH * TILE_SCALE / 2;
+        const hh = ISO_TILE_HEIGHT * TILE_SCALE / 2;
+        fogTile.poly([x - hw, y, x, y - hh, x + hw, y, x, y + hh]);
+        fogTile.fill({ color: 0x0a0a15, alpha: 0.65 });
         fogLayer.addChild(fogTile);
       }
     }
@@ -248,69 +321,62 @@ export function IsometricSceneRenderer({
       const { x, y } = hexToIsometric(entity.position.q, entity.position.r);
       
       const entityContainer = new PIXI.Container();
-      entityContainer.zIndex = y + 200;
+      entityContainer.zIndex = (entity.position.q + entity.position.r) * 10 + 10;
       
       const selectionCircle = new PIXI.Graphics();
-      selectionCircle.ellipse(0, 8, 16, 8);
+      selectionCircle.ellipse(0, 5, 18, 9);
       
       if (entity.type === 'player') {
-        selectionCircle.fill({ color: 0x22c55e, alpha: 0.6 });
+        selectionCircle.fill({ color: 0x22c55e, alpha: 0.5 });
         selectionCircle.stroke({ width: 2, color: 0x22c55e });
-      } else if (entity.type === 'ally') {
-        selectionCircle.fill({ color: 0x3b82f6, alpha: 0.6 });
+      } else if (entity.type === 'ally' || entity.type === 'companion') {
+        selectionCircle.fill({ color: 0x3b82f6, alpha: 0.5 });
         selectionCircle.stroke({ width: 2, color: 0x3b82f6 });
-      } else {
-        selectionCircle.fill({ color: 0xef4444, alpha: 0.6 });
+      } else if (entity.type === 'enemy') {
+        selectionCircle.fill({ color: 0xef4444, alpha: 0.5 });
         selectionCircle.stroke({ width: 2, color: 0xef4444 });
+      } else {
+        selectionCircle.fill({ color: 0xfbbf24, alpha: 0.5 });
+        selectionCircle.stroke({ width: 2, color: 0xfbbf24 });
       }
       entityContainer.addChild(selectionCircle);
       
-      const characterSprite = new PIXI.Graphics();
-      
-      let bodyColor: number;
-      switch (entity.type) {
-        case 'player':
-          bodyColor = 0x3b82f6;
-          break;
-        case 'ally':
-          bodyColor = 0x22c55e;
-          break;
-        case 'enemy':
-          bodyColor = 0xef4444;
-          break;
-        default:
-          bodyColor = 0x6b7280;
+      const charTexture = getCharacterTexture(entity.type, entity.spriteType);
+      if (charTexture) {
+        const charSprite = new PIXI.Sprite(charTexture);
+        charSprite.anchor.set(0.5, 0.9);
+        charSprite.scale.set(0.08);
+        entityContainer.addChild(charSprite);
+      } else {
+        const fallbackChar = new PIXI.Graphics();
+        let bodyColor: number;
+        switch (entity.type) {
+          case 'player': bodyColor = 0x3b82f6; break;
+          case 'ally': case 'companion': bodyColor = 0x22c55e; break;
+          case 'enemy': bodyColor = 0xef4444; break;
+          default: bodyColor = 0xfbbf24;
+        }
+        
+        fallbackChar.circle(0, -22, 8);
+        fallbackChar.fill(0xf5deb3);
+        fallbackChar.roundRect(-10, -14, 20, 22, 4);
+        fallbackChar.fill(bodyColor);
+        
+        entityContainer.addChild(fallbackChar);
       }
-      
-      characterSprite.circle(0, -20, 8);
-      characterSprite.fill(0xf5deb3);
-      
-      characterSprite.roundRect(-10, -12, 20, 20, 4);
-      characterSprite.fill(bodyColor);
-      
-      characterSprite.rect(-12, -8, 4, 16);
-      characterSprite.fill(bodyColor);
-      characterSprite.rect(8, -8, 4, 16);
-      characterSprite.fill(bodyColor);
-      
-      characterSprite.rect(-6, 8, 5, 12);
-      characterSprite.fill(bodyColor);
-      characterSprite.rect(1, 8, 5, 12);
-      characterSprite.fill(bodyColor);
-      
-      entityContainer.addChild(characterSprite);
       
       if (entity.hp !== undefined && entity.maxHp !== undefined) {
         const hpBarBg = new PIXI.Graphics();
-        hpBarBg.rect(-20, -35, 40, 6);
+        hpBarBg.roundRect(-22, -42, 44, 7, 2);
         hpBarBg.fill(0x1a1a1a);
+        hpBarBg.stroke({ width: 1, color: 0x333333 });
         entityContainer.addChild(hpBarBg);
         
-        const hpPercent = entity.hp / entity.maxHp;
+        const hpPercent = Math.max(0, Math.min(1, entity.hp / entity.maxHp));
         const hpColor = hpPercent > 0.5 ? 0x22c55e : hpPercent > 0.25 ? 0xeab308 : 0xef4444;
         
         const hpBar = new PIXI.Graphics();
-        hpBar.rect(-19, -34, 38 * hpPercent, 4);
+        hpBar.roundRect(-20, -40, 40 * hpPercent, 3, 1);
         hpBar.fill(hpColor);
         entityContainer.addChild(hpBar);
       }
@@ -318,15 +384,16 @@ export function IsometricSceneRenderer({
       const nameText = new PIXI.Text({
         text: entity.name,
         style: {
-          fontFamily: 'Arial',
-          fontSize: 10,
+          fontFamily: 'Arial, sans-serif',
+          fontSize: 11,
+          fontWeight: 'bold',
           fill: 0xffffff,
-          stroke: { color: 0x000000, width: 2 },
+          stroke: { color: 0x000000, width: 3 },
           align: 'center'
         }
       });
       nameText.anchor.set(0.5, 1);
-      nameText.y = -40;
+      nameText.y = -48;
       entityContainer.addChild(nameText);
       
       entityContainer.x = x;
@@ -335,15 +402,18 @@ export function IsometricSceneRenderer({
       entityLayer.addChild(entityContainer);
     }
 
-    sceneContainer.addChild(backgroundLayer);
-    sceneContainer.addChild(movementLayer);
+    sceneContainer.addChild(terrainLayer);
+    sceneContainer.addChild(objectLayer);
+    sceneContainer.addChild(highlightLayer);
     sceneContainer.addChild(entityLayer);
     sceneContainer.addChild(fogLayer);
-  }, [zone, playerPosition, entities, visibleHexes, selectedHex, highlightedHexes, camera, zoom]);
+  }, [zone, playerPosition, entities, visibleHexes, selectedHex, highlightedHexes, camera, zoom, texturesLoaded, getTerrainTexture, getObjectTexture, getCharacterTexture]);
 
   useEffect(() => {
-    renderScene();
-  }, [renderScene]);
+    if (texturesLoaded) {
+      renderScene();
+    }
+  }, [renderScene, texturesLoaded]);
 
   const handleMouseDown = (e: React.MouseEvent) => {
     if (e.button === 0) {
@@ -372,9 +442,7 @@ export function IsometricSceneRenderer({
       
       const { q, r } = isometricToHex(
         (screenX - offsetX) / zoom,
-        (screenY - offsetY) / zoom,
-        0,
-        0
+        (screenY - offsetY) / zoom
       );
       
       onHexHover?.(q, r);
@@ -401,9 +469,7 @@ export function IsometricSceneRenderer({
     
     const { q, r } = isometricToHex(
       (screenX - offsetX) / zoom,
-      (screenY - offsetY) / zoom,
-      0,
-      0
+      (screenY - offsetY) / zoom
     );
     
     onHexClick?.(q, r);
@@ -412,7 +478,7 @@ export function IsometricSceneRenderer({
   const handleWheel = (e: React.WheelEvent) => {
     e.preventDefault();
     const delta = e.deltaY > 0 ? -0.1 : 0.1;
-    setZoom(prev => Math.max(0.5, Math.min(2, prev + delta)));
+    setZoom(prev => Math.max(0.5, Math.min(2.5, prev + delta)));
   };
 
   return (
