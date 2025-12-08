@@ -48,6 +48,8 @@ import type { QuestEvent } from "@/lib/QuestOrchestrator";
 import { BossPhaseController, type BossPhaseEvent, type ArenaModification, type BossActiveEffect } from "@/lib/BossPhaseController";
 import type { BossSpec } from "@shared/questSchema";
 import { VFXManager } from "@/lib/VFXManager";
+import { SceneLayerManager, type ZoneType } from "@/lib/SceneLayerManager";
+import SceneRenderer from "@/components/SceneRenderer";
 
 import tavernBg from "@assets/generated_images/cozy_medieval_tavern_interior.png";
 import eldricPortrait from "@assets/generated_images/grizzled_ranger_eldric_portrait.png";
@@ -1121,11 +1123,20 @@ export default function EchoingThreshold() {
   
   const bossPhaseControllerRef = useRef<BossPhaseController | null>(null);
   const vfxManagerRef = useRef<VFXManager | null>(null);
+  const sceneManagerRef = useRef<SceneLayerManager | null>(null);
   
   if (!vfxManagerRef.current) {
     vfxManagerRef.current = new VFXManager();
   }
   const vfxManager = vfxManagerRef.current;
+  
+  if (!sceneManagerRef.current) {
+    sceneManagerRef.current = new SceneLayerManager('haunted_forest');
+    sceneManagerRef.current.generateGroundLayer(15, 12, 40);
+    sceneManagerRef.current.generateDecorations(15, 12, 40, 0.25);
+    sceneManagerRef.current.addLightSource(400, 350, { radius: 150, color: '#ffaa44', flicker: true });
+  }
+  const sceneManager = sceneManagerRef.current;
   const [, setVfxTick] = useState(0);
   
   useEffect(() => {
@@ -1152,6 +1163,38 @@ export default function EchoingThreshold() {
       }
     };
   }, [gameMode, vfxManager]);
+  
+  useEffect(() => {
+    if (!mapState) return;
+    
+    const zoneIndex = mapState.zoneIndex ?? 0;
+    const zoneMap: Record<number, ZoneType> = {
+      0: 'haunted_forest',
+      1: 'frozen_caverns',
+      2: 'ruined_temple',
+      3: 'boss_arena',
+    };
+    
+    const newZone = zoneMap[zoneIndex] || 'haunted_forest';
+    if (sceneManager.getState().zone !== newZone) {
+      sceneManager.setZone(newZone);
+      sceneManager.generateGroundLayer(15, 12, 40);
+      sceneManager.generateDecorations(15, 12, 40, 0.25);
+      
+      if (newZone === 'haunted_forest') {
+        sceneManager.addLightSource(400, 350, { radius: 80, color: '#44ff88', flicker: true, flickerAmount: 0.3 });
+      } else if (newZone === 'frozen_caverns') {
+        sceneManager.addLightSource(300, 300, { radius: 120, color: '#88ccff', flicker: false });
+        sceneManager.addLightSource(500, 400, { radius: 100, color: '#aaddff', flicker: true, flickerAmount: 0.1 });
+      } else if (newZone === 'ruined_temple') {
+        sceneManager.addLightSource(200, 250, { radius: 60, color: '#ffaa44', flicker: true });
+        sceneManager.addLightSource(400, 350, { radius: 80, color: '#ffaa44', flicker: true });
+        sceneManager.addLightSource(600, 300, { radius: 60, color: '#ffaa44', flicker: true });
+      } else if (newZone === 'boss_arena') {
+        sceneManager.addLightSource(400, 350, { radius: 200, color: '#ff4444', flicker: true, flickerAmount: 0.4 });
+      }
+    }
+  }, [mapState, sceneManager]);
   
   const [bossPhaseState, setBossPhaseState] = useState<{
     currentPhase: string;
@@ -3325,11 +3368,18 @@ export default function EchoingThreshold() {
         
         <div className="flex-1 flex">
           <div className="flex-1 relative overflow-hidden">
+            <SceneRenderer
+              sceneManager={sceneManager}
+              width={800}
+              height={700}
+              className="absolute inset-0 z-0"
+            />
             <svg 
               width="100%" 
               height="100%" 
               viewBox="0 0 800 700"
-              className="bg-gradient-to-b from-stone-950 to-red-950/30"
+              className="relative z-10"
+              style={{ background: 'transparent' }}
               data-testid="combat-map"
             >
               <defs>
