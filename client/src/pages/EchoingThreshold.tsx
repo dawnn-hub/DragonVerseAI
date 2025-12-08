@@ -2335,7 +2335,7 @@ export default function EchoingThreshold() {
                       style={{ cursor: enemy && isPlayerTurn ? "crosshair" : "default" }}
                     >
                       <polygon
-                        points={getHexCorners(HEX_SIZE).map(p => `${p.x},${p.y}`).join(" ")}
+                        points={getHexCorners(0, 0, HEX_SIZE)}
                         fill={cell.revealed ? `url(#combat-tile-${cell.terrain})` : "#1a1a1a"}
                         stroke={isEnemySelected ? "#ff4444" : enemy ? "#aa3333" : "#333"}
                         strokeWidth={isEnemySelected ? 3 : enemy ? 2 : 1}
