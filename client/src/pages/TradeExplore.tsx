@@ -2481,7 +2481,7 @@ export default function TradeExplore() {
                           </div>
                           {quest.objectives?.map((obj: any, idx: number) => {
                             const current = obj.current ?? obj.currentProgress ?? 0;
-                            const target = obj.target ?? obj.quantity ?? 1;
+                            const target = obj.quantity ?? (typeof obj.target === 'number' ? obj.target : 1);
                             const progress = Math.min(100, (current / target) * 100);
                             return (
                               <div key={idx} className="mb-1">
@@ -2515,7 +2515,7 @@ export default function TradeExplore() {
                           {(() => {
                             const allCompleted = quest.objectives?.every((obj: any) => {
                               const current = obj.current ?? obj.currentProgress ?? 0;
-                              const target = obj.target ?? obj.quantity ?? 1;
+                              const target = obj.quantity ?? (typeof obj.target === 'number' ? obj.target : 1);
                               return current >= target || obj.completed;
                             });
                             if (allCompleted) {
