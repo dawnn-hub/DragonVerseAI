@@ -92,6 +92,93 @@ export interface ImpactFlash {
   maxAge: number;
 }
 
+export interface PhaseFlash {
+  id: string;
+  color: string;
+  secondaryColor: string;
+  alpha: number;
+  age: number;
+  maxAge: number;
+  pulseCount: number;
+  currentPulse: number;
+}
+
+export interface LegendaryTelegraph {
+  id: string;
+  position: { x: number; y: number };
+  radius: number;
+  color: string;
+  warningText?: string;
+  rotationAngle: number;
+  pulsePhase: number;
+  age: number;
+  maxAge: number;
+  pattern: 'circle' | 'cone' | 'line' | 'cross' | 'spiral';
+  direction?: number;
+}
+
+export interface LairEffect {
+  id: string;
+  effectType: 'ground_crack' | 'pillar_rise' | 'darkness_spread' | 'elemental_surge' | 'spectral_hands' | 'arena_shake';
+  positions: Array<{ x: number; y: number }>;
+  color: string;
+  particles: SpellParticle[];
+  progress: number;
+  age: number;
+  maxAge: number;
+  intensity: number;
+}
+
+export interface ArenaHazard {
+  id: string;
+  hexPositions: Array<{ q: number; r: number }>;
+  hazardType: 'fire' | 'ice' | 'poison' | 'lightning' | 'necrotic' | 'radiant' | 'void';
+  intensity: number;
+  pulsePhase: number;
+  particles: SpellParticle[];
+  age: number;
+  duration: number;
+}
+
+export interface BossAbilityVFX {
+  id: string;
+  abilityType: 'breath_weapon' | 'ground_slam' | 'teleport' | 'charge' | 'summon_circle' | 'dark_ritual' | 'energy_burst';
+  origin: { x: number; y: number };
+  target?: { x: number; y: number };
+  direction?: number;
+  coneAngle?: number;
+  length?: number;
+  color: string;
+  secondaryColor: string;
+  particles: SpellParticle[];
+  progress: number;
+  age: number;
+  maxAge: number;
+}
+
+export interface SummonPortal {
+  id: string;
+  position: { x: number; y: number };
+  radius: number;
+  color: string;
+  rotationAngle: number;
+  particles: SpellParticle[];
+  spawnProgress: number;
+  age: number;
+  maxAge: number;
+}
+
+export interface BossDialogue {
+  id: string;
+  position: { x: number; y: number };
+  text: string;
+  bossName: string;
+  alpha: number;
+  scale: number;
+  age: number;
+  maxAge: number;
+}
+
 export interface VFXState {
   damageNumbers: DamageNumber[];
   bloodArcs: BloodArc[];
@@ -100,6 +187,13 @@ export interface VFXState {
   screenShakes: ScreenShake[];
   impactFlashes: ImpactFlash[];
   currentShakeOffset: { x: number; y: number };
+  phaseFlashes: PhaseFlash[];
+  legendaryTelegraphs: LegendaryTelegraph[];
+  lairEffects: LairEffect[];
+  arenaHazards: ArenaHazard[];
+  bossAbilities: BossAbilityVFX[];
+  summonPortals: SummonPortal[];
+  bossDialogues: BossDialogue[];
 }
 
 export type VFXEventType = 'damage' | 'heal' | 'spell_cast' | 'condition_apply' | 
@@ -175,7 +269,14 @@ export class VFXManager {
       spellEffects: [],
       screenShakes: [],
       impactFlashes: [],
-      currentShakeOffset: { x: 0, y: 0 }
+      currentShakeOffset: { x: 0, y: 0 },
+      phaseFlashes: [],
+      legendaryTelegraphs: [],
+      lairEffects: [],
+      arenaHazards: [],
+      bossAbilities: [],
+      summonPortals: [],
+      bossDialogues: []
     };
     this.lastUpdateTime = Date.now();
   }
@@ -197,6 +298,13 @@ export class VFXManager {
     this.updateSpellEffects(delta);
     this.updateScreenShakes(delta);
     this.updateImpactFlashes(delta);
+    this.updatePhaseFlashes(delta);
+    this.updateLegendaryTelegraphs(delta);
+    this.updateLairEffects(delta);
+    this.updateArenaHazards(delta);
+    this.updateBossAbilities(delta);
+    this.updateSummonPortals(delta);
+    this.updateBossDialogues(delta);
   }
   
   private updateDamageNumbers(delta: number): void {
@@ -854,6 +962,551 @@ export class VFXManager {
     }
   }
   
+  private updatePhaseFlashes(delta: number): void {
+    for (let i = this.state.phaseFlashes.length - 1; i >= 0; i--) {
+      const flash = this.state.phaseFlashes[i];
+      flash.age += delta;
+      
+      const pulseProgress = (flash.age % 0.3) / 0.3;
+      flash.alpha = Math.sin(pulseProgress * Math.PI) * 0.8;
+      flash.currentPulse = Math.floor(flash.age / 0.3);
+      
+      if (flash.age >= flash.maxAge) {
+        this.state.phaseFlashes.splice(i, 1);
+      }
+    }
+  }
+  
+  private updateLegendaryTelegraphs(delta: number): void {
+    for (let i = this.state.legendaryTelegraphs.length - 1; i >= 0; i--) {
+      const telegraph = this.state.legendaryTelegraphs[i];
+      telegraph.age += delta;
+      telegraph.rotationAngle += delta * 2;
+      telegraph.pulsePhase += delta * 4;
+      
+      if (telegraph.age >= telegraph.maxAge) {
+        this.state.legendaryTelegraphs.splice(i, 1);
+      }
+    }
+  }
+  
+  private updateLairEffects(delta: number): void {
+    for (let i = this.state.lairEffects.length - 1; i >= 0; i--) {
+      const effect = this.state.lairEffects[i];
+      effect.age += delta;
+      effect.progress = effect.age / effect.maxAge;
+      
+      for (const particle of effect.particles) {
+        particle.x += particle.vx * delta;
+        particle.y += particle.vy * delta;
+        particle.rotation += particle.rotationSpeed * delta;
+        particle.alpha -= delta * 0.5;
+      }
+      effect.particles = effect.particles.filter(p => p.alpha > 0);
+      
+      if (effect.age >= effect.maxAge) {
+        this.state.lairEffects.splice(i, 1);
+      }
+    }
+  }
+  
+  private updateArenaHazards(delta: number): void {
+    for (let i = this.state.arenaHazards.length - 1; i >= 0; i--) {
+      const hazard = this.state.arenaHazards[i];
+      hazard.age += delta;
+      hazard.pulsePhase += delta * 3;
+      
+      for (const particle of hazard.particles) {
+        particle.x += particle.vx * delta;
+        particle.y += particle.vy * delta;
+        particle.vy -= 30 * delta;
+        particle.alpha -= delta * 0.3;
+      }
+      hazard.particles = hazard.particles.filter(p => p.alpha > 0);
+      
+      if (Math.random() < delta * 5 && hazard.particles.length < 50) {
+        const randomHex = hazard.hexPositions[Math.floor(Math.random() * hazard.hexPositions.length)];
+        if (randomHex) {
+          const baseX = randomHex.q * 40 + randomHex.r * 20;
+          const baseY = randomHex.r * 35;
+          hazard.particles.push(this.createHazardParticle(hazard.hazardType, baseX, baseY));
+        }
+      }
+      
+      if (hazard.duration > 0 && hazard.age >= hazard.duration) {
+        this.state.arenaHazards.splice(i, 1);
+      }
+    }
+  }
+  
+  private createHazardParticle(hazardType: ArenaHazard['hazardType'], x: number, y: number): SpellParticle {
+    const colors: Record<ArenaHazard['hazardType'], string> = {
+      fire: '#ff6600',
+      ice: '#66ccff',
+      poison: '#00cc66',
+      lightning: '#ffff00',
+      necrotic: '#660066',
+      radiant: '#ffff99',
+      void: '#330033'
+    };
+    
+    return {
+      x: x + (Math.random() - 0.5) * 20,
+      y: y + (Math.random() - 0.5) * 20,
+      vx: (Math.random() - 0.5) * 30,
+      vy: -20 - Math.random() * 40,
+      size: 3 + Math.random() * 4,
+      color: colors[hazardType],
+      alpha: 0.8,
+      rotation: Math.random() * Math.PI * 2,
+      rotationSpeed: (Math.random() - 0.5) * 4
+    };
+  }
+  
+  private updateBossAbilities(delta: number): void {
+    for (let i = this.state.bossAbilities.length - 1; i >= 0; i--) {
+      const ability = this.state.bossAbilities[i];
+      ability.age += delta;
+      ability.progress = ability.age / ability.maxAge;
+      
+      for (const particle of ability.particles) {
+        particle.x += particle.vx * delta;
+        particle.y += particle.vy * delta;
+        particle.rotation += particle.rotationSpeed * delta;
+        particle.alpha -= delta * (1 / ability.maxAge);
+      }
+      ability.particles = ability.particles.filter(p => p.alpha > 0);
+      
+      if (ability.age >= ability.maxAge) {
+        this.state.bossAbilities.splice(i, 1);
+      }
+    }
+  }
+  
+  private updateSummonPortals(delta: number): void {
+    for (let i = this.state.summonPortals.length - 1; i >= 0; i--) {
+      const portal = this.state.summonPortals[i];
+      portal.age += delta;
+      portal.rotationAngle += delta * 3;
+      portal.spawnProgress = Math.min(1, portal.age / (portal.maxAge * 0.7));
+      
+      for (const particle of portal.particles) {
+        const angle = Math.atan2(particle.y - portal.position.y, particle.x - portal.position.x);
+        particle.vx = -Math.cos(angle) * 50;
+        particle.vy = -Math.sin(angle) * 50;
+        particle.x += particle.vx * delta;
+        particle.y += particle.vy * delta;
+        particle.rotation += particle.rotationSpeed * delta;
+      }
+      
+      if (Math.random() < delta * 10 && portal.particles.length < 30) {
+        const spawnAngle = Math.random() * Math.PI * 2;
+        const spawnRadius = portal.radius * 1.5;
+        portal.particles.push({
+          x: portal.position.x + Math.cos(spawnAngle) * spawnRadius,
+          y: portal.position.y + Math.sin(spawnAngle) * spawnRadius,
+          vx: 0,
+          vy: 0,
+          size: 4 + Math.random() * 4,
+          color: portal.color,
+          alpha: 1,
+          rotation: 0,
+          rotationSpeed: (Math.random() - 0.5) * 6
+        });
+      }
+      
+      portal.particles = portal.particles.filter(p => {
+        const dist = Math.sqrt(
+          (p.x - portal.position.x) ** 2 + 
+          (p.y - portal.position.y) ** 2
+        );
+        return dist > 5;
+      });
+      
+      if (portal.age >= portal.maxAge) {
+        this.state.summonPortals.splice(i, 1);
+      }
+    }
+  }
+  
+  private updateBossDialogues(delta: number): void {
+    for (let i = this.state.bossDialogues.length - 1; i >= 0; i--) {
+      const dialogue = this.state.bossDialogues[i];
+      dialogue.age += delta;
+      
+      const lifeProgress = dialogue.age / dialogue.maxAge;
+      if (lifeProgress < 0.1) {
+        dialogue.scale = lifeProgress / 0.1;
+        dialogue.alpha = lifeProgress / 0.1;
+      } else if (lifeProgress > 0.8) {
+        dialogue.alpha = 1 - (lifeProgress - 0.8) / 0.2;
+      } else {
+        dialogue.scale = 1;
+        dialogue.alpha = 1;
+      }
+      
+      if (dialogue.age >= dialogue.maxAge) {
+        this.state.bossDialogues.splice(i, 1);
+      }
+    }
+  }
+  
+  spawnPhaseFlash(color: string, secondaryColor: string, pulseCount: number = 3): string {
+    const id = this.generateId();
+    this.state.phaseFlashes.push({
+      id,
+      color,
+      secondaryColor,
+      alpha: 0,
+      age: 0,
+      maxAge: pulseCount * 0.3,
+      pulseCount,
+      currentPulse: 0
+    });
+    this.triggerScreenShake(15, 1.0, 10);
+    return id;
+  }
+  
+  spawnLegendaryTelegraph(
+    position: { x: number; y: number },
+    radius: number,
+    pattern: LegendaryTelegraph['pattern'],
+    options: {
+      color?: string;
+      warningText?: string;
+      duration?: number;
+      direction?: number;
+    } = {}
+  ): string {
+    const id = this.generateId();
+    this.state.legendaryTelegraphs.push({
+      id,
+      position: { ...position },
+      radius,
+      color: options.color || '#ff0000',
+      warningText: options.warningText,
+      rotationAngle: 0,
+      pulsePhase: 0,
+      age: 0,
+      maxAge: options.duration || 2.0,
+      pattern,
+      direction: options.direction
+    });
+    return id;
+  }
+  
+  spawnLairEffect(
+    effectType: LairEffect['effectType'],
+    positions: Array<{ x: number; y: number }>,
+    options: {
+      color?: string;
+      intensity?: number;
+      duration?: number;
+    } = {}
+  ): string {
+    const id = this.generateId();
+    const color = options.color || '#993399';
+    const particles: SpellParticle[] = [];
+    
+    for (const pos of positions) {
+      for (let i = 0; i < 10; i++) {
+        particles.push({
+          x: pos.x + (Math.random() - 0.5) * 30,
+          y: pos.y + (Math.random() - 0.5) * 30,
+          vx: (Math.random() - 0.5) * 60,
+          vy: -30 - Math.random() * 50,
+          size: 4 + Math.random() * 5,
+          color,
+          alpha: 1,
+          rotation: Math.random() * Math.PI * 2,
+          rotationSpeed: (Math.random() - 0.5) * 4
+        });
+      }
+    }
+    
+    this.state.lairEffects.push({
+      id,
+      effectType,
+      positions,
+      color,
+      particles,
+      progress: 0,
+      age: 0,
+      maxAge: options.duration || 2.0,
+      intensity: options.intensity || 1.0
+    });
+    
+    if (effectType === 'arena_shake' || effectType === 'ground_crack') {
+      this.triggerScreenShake(12, 0.8, 15);
+    }
+    
+    return id;
+  }
+  
+  spawnArenaHazard(
+    hexPositions: Array<{ q: number; r: number }>,
+    hazardType: ArenaHazard['hazardType'],
+    options: {
+      intensity?: number;
+      duration?: number;
+    } = {}
+  ): string {
+    const id = this.generateId();
+    const particles: SpellParticle[] = [];
+    
+    for (const hex of hexPositions.slice(0, 5)) {
+      const baseX = hex.q * 40 + hex.r * 20;
+      const baseY = hex.r * 35;
+      particles.push(this.createHazardParticle(hazardType, baseX, baseY));
+    }
+    
+    this.state.arenaHazards.push({
+      id,
+      hexPositions,
+      hazardType,
+      intensity: options.intensity || 1.0,
+      pulsePhase: 0,
+      particles,
+      age: 0,
+      duration: options.duration || 0
+    });
+    
+    return id;
+  }
+  
+  removeArenaHazard(id: string): void {
+    const idx = this.state.arenaHazards.findIndex(h => h.id === id);
+    if (idx >= 0) {
+      this.state.arenaHazards.splice(idx, 1);
+    }
+  }
+  
+  spawnBossAbility(
+    abilityType: BossAbilityVFX['abilityType'],
+    origin: { x: number; y: number },
+    options: {
+      target?: { x: number; y: number };
+      direction?: number;
+      coneAngle?: number;
+      length?: number;
+      color?: string;
+      secondaryColor?: string;
+      duration?: number;
+    } = {}
+  ): string {
+    const id = this.generateId();
+    const color = options.color || '#ff6600';
+    const secondaryColor = options.secondaryColor || '#cc3300';
+    const particles = this.createBossAbilityParticles(abilityType, origin, options);
+    
+    this.state.bossAbilities.push({
+      id,
+      abilityType,
+      origin: { ...origin },
+      target: options.target ? { ...options.target } : undefined,
+      direction: options.direction,
+      coneAngle: options.coneAngle || Math.PI / 3,
+      length: options.length || 150,
+      color,
+      secondaryColor,
+      particles,
+      progress: 0,
+      age: 0,
+      maxAge: options.duration || 1.0
+    });
+    
+    if (abilityType === 'ground_slam' || abilityType === 'energy_burst') {
+      this.triggerScreenShake(20, 0.6, 20);
+    }
+    
+    return id;
+  }
+  
+  private createBossAbilityParticles(
+    abilityType: BossAbilityVFX['abilityType'],
+    origin: { x: number; y: number },
+    options: Record<string, unknown>
+  ): SpellParticle[] {
+    const particles: SpellParticle[] = [];
+    const color = (options.color as string) || '#ff6600';
+    const direction = (options.direction as number) || 0;
+    const coneAngle = (options.coneAngle as number) || Math.PI / 3;
+    const length = (options.length as number) || 150;
+    
+    switch (abilityType) {
+      case 'breath_weapon':
+        for (let i = 0; i < 60; i++) {
+          const angle = direction + (Math.random() - 0.5) * coneAngle;
+          const speed = 100 + Math.random() * 150;
+          const dist = Math.random() * length;
+          particles.push({
+            x: origin.x + Math.cos(angle) * dist * 0.3,
+            y: origin.y + Math.sin(angle) * dist * 0.3,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed,
+            size: 5 + Math.random() * 8,
+            color,
+            alpha: 1,
+            rotation: angle,
+            rotationSpeed: (Math.random() - 0.5) * 3
+          });
+        }
+        break;
+        
+      case 'ground_slam':
+        for (let i = 0; i < 40; i++) {
+          const angle = (i / 40) * Math.PI * 2;
+          const speed = 80 + Math.random() * 100;
+          particles.push({
+            x: origin.x,
+            y: origin.y,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed - 50,
+            size: 6 + Math.random() * 6,
+            color,
+            alpha: 1,
+            rotation: angle,
+            rotationSpeed: (Math.random() - 0.5) * 5
+          });
+        }
+        break;
+        
+      case 'energy_burst':
+        for (let i = 0; i < 50; i++) {
+          const angle = Math.random() * Math.PI * 2;
+          const speed = 120 + Math.random() * 100;
+          particles.push({
+            x: origin.x,
+            y: origin.y,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed,
+            size: 4 + Math.random() * 5,
+            color,
+            alpha: 1,
+            rotation: angle,
+            rotationSpeed: (Math.random() - 0.5) * 8
+          });
+        }
+        break;
+        
+      case 'teleport':
+        for (let i = 0; i < 30; i++) {
+          particles.push({
+            x: origin.x + (Math.random() - 0.5) * 40,
+            y: origin.y + (Math.random() - 0.5) * 40,
+            vx: (Math.random() - 0.5) * 40,
+            vy: -60 - Math.random() * 80,
+            size: 3 + Math.random() * 4,
+            color: '#9966ff',
+            alpha: 1,
+            rotation: 0,
+            rotationSpeed: (Math.random() - 0.5) * 10
+          });
+        }
+        break;
+        
+      case 'dark_ritual':
+        for (let i = 0; i < 40; i++) {
+          const angle = (i / 40) * Math.PI * 2;
+          const radius = 50 + Math.random() * 30;
+          particles.push({
+            x: origin.x + Math.cos(angle) * radius,
+            y: origin.y + Math.sin(angle) * radius,
+            vx: Math.cos(angle + Math.PI / 2) * 30,
+            vy: Math.sin(angle + Math.PI / 2) * 30 - 20,
+            size: 4 + Math.random() * 4,
+            color: '#660066',
+            alpha: 0.9,
+            rotation: angle,
+            rotationSpeed: 2
+          });
+        }
+        break;
+        
+      default:
+        for (let i = 0; i < 30; i++) {
+          const angle = Math.random() * Math.PI * 2;
+          const speed = 60 + Math.random() * 60;
+          particles.push({
+            x: origin.x + (Math.random() - 0.5) * 20,
+            y: origin.y + (Math.random() - 0.5) * 20,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed - 30,
+            size: 4 + Math.random() * 4,
+            color,
+            alpha: 1,
+            rotation: 0,
+            rotationSpeed: (Math.random() - 0.5) * 5
+          });
+        }
+    }
+    
+    return particles;
+  }
+  
+  spawnSummonPortal(
+    position: { x: number; y: number },
+    options: {
+      radius?: number;
+      color?: string;
+      duration?: number;
+    } = {}
+  ): string {
+    const id = this.generateId();
+    const radius = options.radius || 40;
+    const color = options.color || '#9933ff';
+    
+    const particles: SpellParticle[] = [];
+    for (let i = 0; i < 15; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      particles.push({
+        x: position.x + Math.cos(angle) * radius * 1.5,
+        y: position.y + Math.sin(angle) * radius * 1.5,
+        vx: 0,
+        vy: 0,
+        size: 5 + Math.random() * 5,
+        color,
+        alpha: 1,
+        rotation: 0,
+        rotationSpeed: (Math.random() - 0.5) * 4
+      });
+    }
+    
+    this.state.summonPortals.push({
+      id,
+      position: { ...position },
+      radius,
+      color,
+      rotationAngle: 0,
+      particles,
+      spawnProgress: 0,
+      age: 0,
+      maxAge: options.duration || 2.0
+    });
+    
+    return id;
+  }
+  
+  spawnBossDialogue(
+    position: { x: number; y: number },
+    text: string,
+    bossName: string,
+    duration: number = 3.0
+  ): string {
+    const id = this.generateId();
+    this.state.bossDialogues.push({
+      id,
+      position: { ...position },
+      text,
+      bossName,
+      alpha: 0,
+      scale: 0,
+      age: 0,
+      maxAge: duration
+    });
+    return id;
+  }
+  
   clear(): void {
     this.state = {
       damageNumbers: [],
@@ -862,7 +1515,14 @@ export class VFXManager {
       spellEffects: [],
       screenShakes: [],
       impactFlashes: [],
-      currentShakeOffset: { x: 0, y: 0 }
+      currentShakeOffset: { x: 0, y: 0 },
+      phaseFlashes: [],
+      legendaryTelegraphs: [],
+      lairEffects: [],
+      arenaHazards: [],
+      bossAbilities: [],
+      summonPortals: [],
+      bossDialogues: []
     };
   }
 }

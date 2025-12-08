@@ -47,6 +47,7 @@ import { convertQuestTemplateToQuestBlock } from "@/lib/questAdapter";
 import type { QuestEvent } from "@/lib/QuestOrchestrator";
 import { BossPhaseController, type BossPhaseEvent, type ArenaModification, type BossActiveEffect } from "@/lib/BossPhaseController";
 import type { BossSpec } from "@shared/questSchema";
+import { VFXManager } from "@/lib/VFXManager";
 
 import tavernBg from "@assets/generated_images/cozy_medieval_tavern_interior.png";
 import eldricPortrait from "@assets/generated_images/grizzled_ranger_eldric_portrait.png";
@@ -1119,6 +1120,39 @@ export default function EchoingThreshold() {
   const [explorationBiome, setExplorationBiome] = useState<BiomeType>("forest");
   
   const bossPhaseControllerRef = useRef<BossPhaseController | null>(null);
+  const vfxManagerRef = useRef<VFXManager | null>(null);
+  
+  if (!vfxManagerRef.current) {
+    vfxManagerRef.current = new VFXManager();
+  }
+  const vfxManager = vfxManagerRef.current;
+  const [, setVfxTick] = useState(0);
+  
+  useEffect(() => {
+    if (gameMode !== 'combat') return;
+    
+    let lastTime = performance.now();
+    let animationId: number;
+    
+    const updateVfx = () => {
+      const now = performance.now();
+      const deltaMs = now - lastTime;
+      lastTime = now;
+      
+      vfxManager.update(deltaMs);
+      setVfxTick(t => t + 1);
+      animationId = requestAnimationFrame(updateVfx);
+    };
+    
+    animationId = requestAnimationFrame(updateVfx);
+    
+    return () => {
+      if (animationId) {
+        cancelAnimationFrame(animationId);
+      }
+    };
+  }, [gameMode, vfxManager]);
+  
   const [bossPhaseState, setBossPhaseState] = useState<{
     currentPhase: string;
     phaseIndex: number;
@@ -1652,6 +1686,8 @@ export default function EchoingThreshold() {
       const controller = new BossPhaseController(bossSpec, questOrchestrator.currentZone);
       
       controller.addEventListener((event: BossPhaseEvent) => {
+        const bossPixelPos = { x: bossSpawn.q * 60 + bossSpawn.r * 30 + 400, y: bossSpawn.r * 52 + 200 };
+        
         switch (event.type) {
           case 'phase_transition':
             toast({
@@ -1664,6 +1700,12 @@ export default function EchoingThreshold() {
               currentPhase: (event.data.newPhase as string) || 'Unknown',
               phaseIndex: (event.data.phaseIndex as number) || 0,
             } : null);
+            vfxManager.spawnPhaseFlash('#ff3300', '#990000', 4);
+            vfxManager.spawnBossAbility('energy_burst', bossPixelPos, {
+              color: '#ff6600',
+              secondaryColor: '#cc3300',
+              duration: 1.5
+            });
             break;
           case 'legendary_action':
             setCombatState(prev => prev ? {
@@ -1674,6 +1716,12 @@ export default function EchoingThreshold() {
               ...prev,
               legendaryActionsRemaining: Math.max(0, prev.legendaryActionsRemaining - 1),
             } : null);
+            vfxManager.spawnLegendaryTelegraph(bossPixelPos, 80, 'circle', {
+              color: '#ff0000',
+              warningText: event.data.actionName as string,
+              duration: 1.5
+            });
+            vfxManager.triggerScreenShake(8, 0.4, 15);
             break;
           case 'lair_action':
             toast({
@@ -1685,6 +1733,11 @@ export default function EchoingThreshold() {
               ...prev,
               combatLog: [...prev.combatLog, `LAIR ACTION: ${event.data.description}`],
             } : null);
+            vfxManager.spawnLairEffect('ground_crack', [bossPixelPos, { x: bossPixelPos.x - 60, y: bossPixelPos.y }, { x: bossPixelPos.x + 60, y: bossPixelPos.y }], {
+              color: '#993399',
+              intensity: 1.2,
+              duration: 2.5
+            });
             break;
           case 'arena_modification':
             setBossPhaseState(prev => prev ? {
@@ -1721,6 +1774,8 @@ export default function EchoingThreshold() {
               ...prev,
               combatLog: [...prev.combatLog, `${bossSpec.name} reaches ${event.data.threshold}% HP!`],
             } : null);
+            vfxManager.spawnImpactFlash(bossPixelPos, '#ff0000', 100);
+            vfxManager.triggerScreenShake(10, 0.5, 12);
             break;
           case 'boss_dialogue':
             toast({
@@ -1731,6 +1786,12 @@ export default function EchoingThreshold() {
               ...prev,
               combatLog: [...prev.combatLog, `"${event.data.text}"`],
             } : null);
+            vfxManager.spawnBossDialogue(
+              { x: bossPixelPos.x, y: bossPixelPos.y - 60 },
+              event.data.text as string,
+              bossSpec.name,
+              4.0
+            );
             break;
           case 'summon_minions':
             toast({
@@ -1742,6 +1803,18 @@ export default function EchoingThreshold() {
               ...prev,
               combatLog: [...prev.combatLog, `${bossSpec.name} summons reinforcements!`],
             } : null);
+            vfxManager.spawnSummonPortal(
+              { x: bossPixelPos.x - 100, y: bossPixelPos.y + 50 },
+              { radius: 45, color: '#9933ff', duration: 2.5 }
+            );
+            vfxManager.spawnSummonPortal(
+              { x: bossPixelPos.x + 100, y: bossPixelPos.y + 50 },
+              { radius: 45, color: '#9933ff', duration: 2.5 }
+            );
+            vfxManager.spawnBossAbility('dark_ritual', bossPixelPos, {
+              color: '#660066',
+              duration: 2.0
+            });
             break;
           case 'scripted_retreat':
             toast({
@@ -1749,6 +1822,13 @@ export default function EchoingThreshold() {
               description: event.data.reason as string,
               variant: "destructive",
             });
+            
+            vfxManager.spawnBossAbility('teleport', bossPixelPos, {
+              color: '#9966ff',
+              duration: 1.5
+            });
+            vfxManager.spawnPhaseFlash('#330066', '#110022', 2);
+            vfxManager.triggerScreenShake(12, 0.8, 8);
             
             const activeEncounterId = combatState?.activeEncounterId;
             
@@ -3404,8 +3484,183 @@ export default function EchoingThreshold() {
                     );
                   })
                 ))}
+                
+                {/* VFX Rendering Layer */}
+                {vfxManager.getState().legendaryTelegraphs.map(telegraph => (
+                  <g key={telegraph.id} transform={`translate(${telegraph.position.x - 400}, ${telegraph.position.y - 200})`}>
+                    <circle
+                      cx={0}
+                      cy={0}
+                      r={telegraph.radius * (0.5 + Math.sin(telegraph.pulsePhase) * 0.2)}
+                      fill="none"
+                      stroke={telegraph.color}
+                      strokeWidth={3}
+                      opacity={0.7 + Math.sin(telegraph.pulsePhase * 2) * 0.3}
+                      strokeDasharray="8 4"
+                    />
+                    <circle
+                      cx={0}
+                      cy={0}
+                      r={telegraph.radius * 0.3}
+                      fill={telegraph.color}
+                      opacity={0.3}
+                    />
+                    {telegraph.warningText && (
+                      <text
+                        x={0}
+                        y={-telegraph.radius - 10}
+                        textAnchor="middle"
+                        fill={telegraph.color}
+                        fontSize={10}
+                        fontWeight="bold"
+                      >
+                        {telegraph.warningText}
+                      </text>
+                    )}
+                  </g>
+                ))}
+                
+                {vfxManager.getState().summonPortals.map(portal => (
+                  <g key={portal.id} transform={`translate(${portal.position.x - 400}, ${portal.position.y - 200})`}>
+                    <circle
+                      cx={0}
+                      cy={0}
+                      r={portal.radius}
+                      fill="none"
+                      stroke={portal.color}
+                      strokeWidth={4}
+                      opacity={portal.spawnProgress}
+                      strokeDasharray="10 5"
+                      transform={`rotate(${portal.rotationAngle * 57.3})`}
+                    />
+                    <circle
+                      cx={0}
+                      cy={0}
+                      r={portal.radius * 0.7}
+                      fill={portal.color}
+                      opacity={0.3 * portal.spawnProgress}
+                    />
+                    <circle
+                      cx={0}
+                      cy={0}
+                      r={portal.radius * 0.4 * portal.spawnProgress}
+                      fill="#ffffff"
+                      opacity={0.5 * portal.spawnProgress}
+                    />
+                  </g>
+                ))}
+                
+                {vfxManager.getState().impactFlashes.map(flash => (
+                  <circle
+                    key={flash.id}
+                    cx={flash.position.x - 400}
+                    cy={flash.position.y - 200}
+                    r={flash.radius}
+                    fill={flash.color}
+                    opacity={flash.alpha * 0.6}
+                  />
+                ))}
+                
+                {vfxManager.getState().bossAbilities.map(ability => (
+                  <g key={ability.id} transform={`translate(${ability.origin.x - 400}, ${ability.origin.y - 200})`}>
+                    {ability.abilityType === 'energy_burst' && (
+                      <>
+                        {[0, 1, 2, 3, 4, 5].map(i => (
+                          <circle
+                            key={i}
+                            cx={0}
+                            cy={0}
+                            r={30 + ability.progress * 100 + i * 20}
+                            fill="none"
+                            stroke={ability.color}
+                            strokeWidth={3 - ability.progress * 2}
+                            opacity={(1 - ability.progress) * 0.5}
+                          />
+                        ))}
+                      </>
+                    )}
+                    {ability.abilityType === 'teleport' && (
+                      <>
+                        {[0, 1, 2].map(i => (
+                          <circle
+                            key={i}
+                            cx={0}
+                            cy={0}
+                            r={20 + i * 15}
+                            fill="none"
+                            stroke="#9966ff"
+                            strokeWidth={2}
+                            opacity={(1 - ability.progress) * 0.7}
+                            strokeDasharray="5 3"
+                          />
+                        ))}
+                      </>
+                    )}
+                    {ability.abilityType === 'dark_ritual' && (
+                      <circle
+                        cx={0}
+                        cy={0}
+                        r={60}
+                        fill="none"
+                        stroke="#660066"
+                        strokeWidth={ability.progress < 0.5 ? 4 : 2}
+                        opacity={(1 - ability.progress) * 0.8}
+                        strokeDasharray="12 6"
+                      />
+                    )}
+                  </g>
+                ))}
+                
+                {vfxManager.getState().bossDialogues.map(dialogue => (
+                  <g key={dialogue.id} transform={`translate(${dialogue.position.x - 400}, ${dialogue.position.y - 200})`}>
+                    <rect
+                      x={-100}
+                      y={-30}
+                      width={200}
+                      height={45}
+                      rx={8}
+                      fill="rgba(0, 0, 0, 0.85)"
+                      stroke="#aa6600"
+                      strokeWidth={2}
+                      opacity={dialogue.alpha}
+                    />
+                    <text
+                      x={0}
+                      y={-15}
+                      textAnchor="middle"
+                      fill="#ffcc00"
+                      fontSize={10}
+                      fontWeight="bold"
+                      opacity={dialogue.alpha}
+                    >
+                      {dialogue.bossName}
+                    </text>
+                    <text
+                      x={0}
+                      y={5}
+                      textAnchor="middle"
+                      fill="#ffffff"
+                      fontSize={9}
+                      opacity={dialogue.alpha}
+                    >
+                      {dialogue.text.length > 30 ? dialogue.text.substring(0, 30) + '...' : dialogue.text}
+                    </text>
+                  </g>
+                ))}
               </g>
             </svg>
+            
+            {/* Phase Flash Overlay */}
+            {vfxManager.getState().phaseFlashes.map(flash => (
+              <div
+                key={flash.id}
+                className="absolute inset-0 pointer-events-none"
+                style={{
+                  background: `radial-gradient(circle, ${flash.color}${Math.floor(flash.alpha * 80).toString(16).padStart(2, '0')} 0%, transparent 70%)`,
+                  opacity: flash.alpha,
+                }}
+              />
+            ))}
           </div>
           
           <div className="w-80 bg-black/60 p-4 space-y-4 border-l border-red-900/50 overflow-y-auto">
