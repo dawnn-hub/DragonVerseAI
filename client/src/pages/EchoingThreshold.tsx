@@ -193,6 +193,37 @@ const ENCOUNTER_MONSTERS: Record<string, Omit<CombatEnemy, "id" | "position" | "
   ogre: { name: "Ogre", maxHp: 59, currentHp: 59, ac: 11, attacks: [{ name: "Greatclub", damage: "2d8+4", toHit: 6 }], cr: 2 },
 };
 
+const LOOT_TABLES: Record<string, { name: string; value: number; rarity: "common" | "uncommon" | "rare" }[]> = {
+  common: [
+    { name: "Gold Pieces", value: 5, rarity: "common" },
+    { name: "Healing Potion", value: 50, rarity: "common" },
+    { name: "Torch", value: 1, rarity: "common" },
+    { name: "Rations (1 day)", value: 1, rarity: "common" },
+  ],
+  uncommon: [
+    { name: "Greater Healing Potion", value: 150, rarity: "uncommon" },
+    { name: "Scroll of Identify", value: 75, rarity: "uncommon" },
+    { name: "Antitoxin", value: 50, rarity: "uncommon" },
+    { name: "Silvered Dagger", value: 102, rarity: "uncommon" },
+  ],
+  rare: [
+    { name: "Potion of Fire Resistance", value: 250, rarity: "rare" },
+    { name: "Scroll of Fireball", value: 200, rarity: "rare" },
+    { name: "Amulet of Proof Against Detection", value: 500, rarity: "rare" },
+  ],
+  boss: [
+    { name: "Legendary Weapon Token", value: 1000, rarity: "rare" },
+    { name: "Ring of Protection", value: 800, rarity: "rare" },
+    { name: "Cloak of Elvenkind", value: 600, rarity: "rare" },
+    { name: "Bag of Holding", value: 500, rarity: "rare" },
+  ],
+};
+
+const CR_TO_XP: Record<number, number> = {
+  0: 10, 0.125: 25, 0.25: 50, 0.5: 100, 1: 200, 2: 450, 3: 700, 4: 1100,
+  5: 1800, 6: 2300, 7: 2900, 8: 3900, 9: 5000, 10: 5900,
+};
+
 const BOSS_MONSTERS: Record<string, Omit<CombatEnemy, "id" | "position" | "initiative" | "isActive">> = {
   "echo-spider-queen": {
     name: "Echo Spider Queen",
@@ -1880,7 +1911,8 @@ export default function EchoingThreshold() {
     const endCombat = async (victory: boolean) => {
       if (!mapState) return;
       
-      const defeatedBoss = combatState.enemies.find(e => e.isBoss && !e.isActive);
+      const defeatedEnemies = combatState.enemies.filter(e => !e.isActive);
+      const defeatedBoss = defeatedEnemies.find(e => e.isBoss);
       
       const updatedCells = mapState.cells.map(c => ({
         ...c,
@@ -1891,45 +1923,84 @@ export default function EchoingThreshold() {
       setCombatState(null);
       setSelectedEnemy(null);
       
-      if (victory && defeatedBoss && activeQuest?.bossId && session) {
-        const bossesSlain = [...(session.bossesSlain || [])];
-        if (!bossesSlain.includes(activeQuest.bossId)) {
-          bossesSlain.push(activeQuest.bossId);
+      if (victory) {
+        let totalXp = 0;
+        let totalGold = 0;
+        const lootItems: string[] = [];
+        
+        for (const enemy of defeatedEnemies) {
+          const xp = CR_TO_XP[enemy.cr] || Math.floor(enemy.cr * 200);
+          totalXp += xp;
+          
+          const goldDrop = Math.floor(Math.random() * (enemy.cr + 1) * 5) + Math.ceil(enemy.cr * 2);
+          totalGold += goldDrop;
+          
+          const lootChance = enemy.isBoss ? 1.0 : (enemy.cr >= 2 ? 0.4 : enemy.cr >= 1 ? 0.25 : 0.15);
+          if (Math.random() < lootChance) {
+            const tableKey = enemy.isBoss ? "boss" : (enemy.cr >= 2 ? "rare" : enemy.cr >= 1 ? "uncommon" : "common");
+            const table = LOOT_TABLES[tableKey] || LOOT_TABLES.common;
+            const item = table[Math.floor(Math.random() * table.length)];
+            if (item.name !== "Gold Pieces") {
+              lootItems.push(item.name);
+            } else {
+              totalGold += item.value * (Math.floor(Math.random() * 3) + 1);
+            }
+          }
         }
         
-        try {
-          await apiRequest("PATCH", `/api/threshold-sessions/${session.id}`, {
-            bossesSlain,
-            activeQuestId: null,
-            questProgress: session.questProgress,
-          });
-          queryClient.invalidateQueries({ queryKey: ["/api/threshold-sessions", character.id] });
-        } catch (error) {
-          console.error("Failed to save boss victory:", error);
+        if (session) {
+          const newGold = (session.gold || 100) + totalGold;
+          
+          try {
+            if (defeatedBoss && activeQuest?.bossId) {
+              const bossesSlain = [...(session.bossesSlain || [])];
+              if (!bossesSlain.includes(activeQuest.bossId)) {
+                bossesSlain.push(activeQuest.bossId);
+              }
+              
+              const questRewards = activeQuest.rewards;
+              const finalGold = newGold + (questRewards?.gold || 0);
+              const finalXp = totalXp + (questRewards?.xp || 0);
+              
+              await apiRequest("PATCH", `/api/threshold-sessions/${session.id}`, {
+                bossesSlain,
+                activeQuestId: null,
+                questProgress: session.questProgress,
+                gold: finalGold,
+                completedQuests: [...(session.completedQuests || []), activeQuest.id],
+              });
+              queryClient.invalidateQueries({ queryKey: ["/api/threshold-sessions", character.id] });
+              
+              toast({
+                title: "BOSS SLAIN!",
+                description: `${defeatedBoss.name} defeated! +${finalXp} XP, +${finalGold - (session.gold || 100)} gold${lootItems.length ? `, Found: ${lootItems.join(", ")}` : ""}`,
+              });
+              
+              setTimeout(() => {
+                setGameMode("inn");
+                setMapState(null);
+                setMovementRange(new Set());
+              }, 2000);
+              return;
+            } else {
+              await apiRequest("PATCH", `/api/threshold-sessions/${session.id}`, {
+                gold: newGold,
+              });
+              queryClient.invalidateQueries({ queryKey: ["/api/threshold-sessions", character.id] });
+            }
+          } catch (error) {
+            console.error("Failed to save combat rewards:", error);
+          }
         }
         
         toast({
-          title: "BOSS SLAIN!",
-          description: `You have defeated ${defeatedBoss.name}! Return to the inn to celebrate your victory!`,
+          title: "Victory!",
+          description: `+${totalXp} XP, +${totalGold} gold${lootItems.length ? `. Found: ${lootItems.join(", ")}` : ""}`,
         });
-        
-        setTimeout(() => {
-          setGameMode("inn");
-          setMapState(null);
-          setMovementRange(new Set());
-        }, 2000);
-        return;
       }
       
       setGameMode("exploration");
       calculateMovementRange(mapState.playerPosition, updatedCells);
-      
-      if (victory) {
-        toast({
-          title: "Victory!",
-          description: "The enemies have been defeated.",
-        });
-      }
     };
     
     const fleeFromCombat = () => {
