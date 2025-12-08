@@ -534,6 +534,8 @@ export default function EchoingThreshold() {
   const [mapState, setMapState] = useState<MapState | null>(null);
   const [hoveredHex, setHoveredHex] = useState<HexCell | null>(null);
   const [movementRange, setMovementRange] = useState<Set<string>>(new Set());
+  const [showPortalDialog, setShowPortalDialog] = useState(false);
+  const [pendingZoneTransition, setPendingZoneTransition] = useState<{ zoneIndex: number; zoneName: string } | null>(null);
 
   const { data, isLoading, refetch } = useQuery({
     queryKey: ["threshold-session", id],
@@ -745,17 +747,55 @@ export default function EchoingThreshold() {
     } else if (cell.isPortal && activeQuest) {
       const nextZoneIndex = (mapState.zoneIndex + 1);
       if (nextZoneIndex < activeQuest.zones.length) {
-        toast({
-          title: "Portal Discovered!",
-          description: `A path leads to ${activeQuest.zones[nextZoneIndex].name}...`,
-        });
+        const nextZone = activeQuest.zones[nextZoneIndex];
+        const currentZone = activeQuest.zones[mapState.zoneIndex];
+        
+        if (currentZone.portalGateItem) {
+          const hasGateItem = (session?.questProgress as Record<string, QuestObjective[]>)?.[activeQuest.id]?.some(
+            obj => obj.target === currentZone.portalGateItem && (obj.current || 0) >= obj.count
+          );
+          if (!hasGateItem) {
+            toast({
+              title: "Portal Locked",
+              description: `You need to collect ${currentZone.portalGateItem} to unlock this portal.`,
+              variant: "destructive",
+            });
+            return;
+          }
+        }
+        
+        setPendingZoneTransition({ zoneIndex: nextZoneIndex, zoneName: nextZone.name });
+        setShowPortalDialog(true);
       } else {
         toast({
-          title: "Quest Complete Area!",
-          description: "You've reached the final destination.",
+          title: "Quest Complete!",
+          description: "You've reached the final destination. Return to the inn to claim your reward!",
         });
       }
     }
+  };
+  
+  const handleZoneTransition = () => {
+    if (!pendingZoneTransition || !activeQuest) return;
+    
+    setShowPortalDialog(false);
+    
+    const zone = activeQuest.zones[pendingZoneTransition.zoneIndex];
+    const cells = generateZoneMap(zone.theme, zone.size, zone.encounterDensity);
+    
+    setMapState({
+      cells,
+      playerPosition: { q: 0, r: 0 },
+      zoneIndex: pendingZoneTransition.zoneIndex,
+      zoneName: zone.name,
+    });
+    calculateMovementRange({ q: 0, r: 0 }, cells);
+    setPendingZoneTransition(null);
+    
+    toast({
+      title: `Entered ${zone.name}`,
+      description: `Zone ${pendingZoneTransition.zoneIndex + 1} of ${activeQuest.zones.length}`,
+    });
   };
 
   const returnToInn = () => {
@@ -1043,6 +1083,57 @@ export default function EchoingThreshold() {
             </Button>
           </div>
         </div>
+        
+        <Dialog open={showPortalDialog} onOpenChange={setShowPortalDialog}>
+          <DialogContent className="bg-gradient-to-b from-purple-950 to-stone-950 border-purple-700 max-w-md">
+            <DialogHeader>
+              <DialogTitle className="text-purple-100 text-xl flex items-center gap-2" style={{ fontFamily: "Cinzel, serif" }}>
+                <MapPin className="w-5 h-5 text-purple-400" />
+                Portal Discovered
+              </DialogTitle>
+              <DialogDescription className="text-purple-200/70">
+                A shimmering portal pulses with arcane energy before you...
+              </DialogDescription>
+            </DialogHeader>
+            
+            {pendingZoneTransition && activeQuest && (
+              <div className="mt-4 space-y-4">
+                <div className="p-4 bg-purple-900/30 rounded-lg border border-purple-700/50">
+                  <div className="text-sm text-purple-300/70 mb-1">Destination</div>
+                  <div className="text-lg text-purple-100 font-semibold">{pendingZoneTransition.zoneName}</div>
+                  <div className="text-sm text-purple-300/70 mt-1">
+                    Zone {pendingZoneTransition.zoneIndex + 1} of {activeQuest.zones.length}
+                  </div>
+                </div>
+                
+                <div className="text-sm text-purple-200/70 text-center">
+                  Entering this zone will generate new terrain. Are you ready to proceed?
+                </div>
+              </div>
+            )}
+            
+            <DialogFooter className="gap-2">
+              <Button 
+                variant="outline" 
+                className="border-purple-700 text-purple-300"
+                onClick={() => {
+                  setShowPortalDialog(false);
+                  setPendingZoneTransition(null);
+                }}
+              >
+                Stay Here
+              </Button>
+              <Button 
+                className="bg-purple-600 hover:bg-purple-500 text-white"
+                onClick={handleZoneTransition}
+                data-testid="button-enter-portal"
+              >
+                <MapPin className="w-4 h-4 mr-2" />
+                Enter Portal
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </div>
     );
   }
