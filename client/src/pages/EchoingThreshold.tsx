@@ -1402,10 +1402,19 @@ export default function EchoingThreshold() {
   const triggerEncounter = (currentMapState: MapState, encounterCell: HexCell) => {
     if (!activeQuest || !character) return;
     
+    const plannedEncounter = questOrchestrator.checkEncounterTrigger(encounterCell.q, encounterCell.r);
+    
+    if (plannedEncounter) {
+      questOrchestrator.markEncounterComplete(plannedEncounter.id, true);
+    }
+    
     const zone = activeQuest.zones[currentMapState.zoneIndex];
     const themeMonsters = THEME_ENCOUNTERS[zone.theme] || THEME_ENCOUNTERS.forest;
     
-    const enemyCount = Math.floor(Math.random() * 2) + 1 + (zone.encounterDensity === "high" ? 1 : 0);
+    const baseEnemyCount = plannedEncounter 
+      ? (plannedEncounter.difficulty === 'deadly' ? 4 : plannedEncounter.difficulty === 'hard' ? 3 : plannedEncounter.difficulty === 'medium' ? 2 : 1)
+      : Math.floor(Math.random() * 2) + 1 + (zone.encounterDensity === "high" ? 1 : 0);
+    const enemyCount = baseEnemyCount;
     const enemies: CombatEnemy[] = [];
     
     const playerNeighbors = getNeighbors(encounterCell.q, encounterCell.r);
@@ -1418,8 +1427,15 @@ export default function EchoingThreshold() {
     
     const usedSpawns = new Set<string>();
     
+    const enemyTypes = plannedEncounter?.enemies || [];
+    
     for (let i = 0; i < enemyCount && i < validSpawns.length; i++) {
-      const monsterType = themeMonsters[Math.floor(Math.random() * themeMonsters.length)];
+      let monsterType: string;
+      if (enemyTypes.length > 0 && i < enemyTypes.length) {
+        monsterType = enemyTypes[i].monsterId;
+      } else {
+        monsterType = themeMonsters[Math.floor(Math.random() * themeMonsters.length)];
+      }
       const monsterTemplate = ENCOUNTER_MONSTERS[monsterType];
       if (!monsterTemplate) continue;
       
