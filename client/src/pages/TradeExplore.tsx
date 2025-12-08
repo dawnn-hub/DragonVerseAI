@@ -848,6 +848,8 @@ export default function TradeExplore() {
     const slotsMax = spells?.slotsMax || {};
     const slotsUsed = spells?.slotsUsed || {};
     
+    const allPreparedStrings = preparedSpellIds.filter((s): s is string => typeof s === 'string');
+    
     const cls = (character.class || '').toLowerCase();
     let abilityName = 'CHA';
     if (['wizard'].includes(cls)) abilityName = 'INT';
@@ -930,26 +932,21 @@ export default function TradeExplore() {
       return `${numDice}d${dieSize}`;
     };
     
-    cantripsRaw.forEach(cantrip => {
-      const cantripName = typeof cantrip === 'string' ? cantrip : (cantrip.name || '');
+    const processCantrip = (cantripName: string) => {
       if (!cantripName) return;
       
       const cantripLower = cantripName.toLowerCase().replace(/[^a-z ]/g, '');
-      let cantripData = DAMAGE_CANTRIPS[cantripLower] || DAMAGE_CANTRIPS[cantripLower.replace(/ /g, '')];
-      
-      if (!cantripData && typeof cantrip !== 'string' && cantrip.damage) {
-        const damageMatch = cantrip.damage.match(/(\d+d\d+)/);
-        if (damageMatch) {
-          cantripData = { dice: damageMatch[1], type: cantrip.damageType || 'magic', scaling: true };
-        }
-      }
+      const cantripData = DAMAGE_CANTRIPS[cantripLower] || DAMAGE_CANTRIPS[cantripLower.replace(/ /g, '')];
       
       if (cantripData) {
+        const alreadyAdded = options.some(opt => opt.name.toLowerCase() === cantripName.toLowerCase());
+        if (alreadyAdded) return;
+        
         const scaledDice = cantripData.scaling ? getCantripDice(cantripData.dice, characterLevel) : cantripData.dice;
         const damageType = cantripData.type;
         
         const spellDamageMods = getSpellDamageModifiers(character as any, damageType, true);
-        const totalDamageBonus = spellDamageMods.totalBonus;
+        const totalDamageBonus = spellDamageMods.bonusDamage;
         
         const breakdown = [`${abilityName} ${spellMod >= 0 ? '+' : ''}${spellMod}`, `Prof +${profBonus}`];
         if (spellDamageMods.sources.length > 0) {
@@ -966,6 +963,15 @@ export default function TradeExplore() {
           breakdown
         });
       }
+    };
+    
+    cantripsRaw.forEach(cantrip => {
+      const cantripName = typeof cantrip === 'string' ? cantrip : (cantrip.name || '');
+      processCantrip(cantripName);
+    });
+    
+    allPreparedStrings.forEach(spellName => {
+      processCantrip(spellName);
     });
     
     const hasAvailableSlot = (spellLevel: number): boolean => {
@@ -997,14 +1003,19 @@ export default function TradeExplore() {
         }
       });
       
-      preparedSpellIds.forEach(spellId => {
-        const spellLower = spellId.toLowerCase().replace(/[^a-z ]/g, '').replace(/-/g, ' ');
-        const spellData = DAMAGE_SPELLS[spellLower];
-        if (spellData && hasAvailableSlot(spellData.level)) {
-          const alreadyAdded = prepared.some(s => s.name.toLowerCase() === spellLower);
+      allPreparedStrings.forEach(spellName => {
+        const spellLower = spellName.toLowerCase().replace(/[^a-z ]/g, '').replace(/-/g, ' ');
+        
+        if (DAMAGE_CANTRIPS[spellLower] || DAMAGE_CANTRIPS[spellLower.replace(/ /g, '')]) {
+          return;
+        }
+        
+        const spellData = DAMAGE_SPELLS[spellLower] || DAMAGE_SPELLS[spellLower.replace(/ /g, '')];
+        if (spellData) {
+          const alreadyAdded = prepared.some(s => s.name.toLowerCase() === spellLower || s.name.toLowerCase() === spellName.toLowerCase());
           if (!alreadyAdded) {
             prepared.push({
-              name: spellId.split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' '),
+              name: spellName,
               level: spellData.level,
               damage: spellData.dice,
               damageType: spellData.type
@@ -1029,7 +1040,7 @@ export default function TradeExplore() {
       }
       
       const spellDamageMods = getSpellDamageModifiers(character as any, damageType, false);
-      const totalDamageBonus = spellDamageMods.totalBonus;
+      const totalDamageBonus = spellDamageMods.bonusDamage;
       
       const breakdown = [`${abilityName} ${spellMod >= 0 ? '+' : ''}${spellMod}`, `Prof +${profBonus}`, `Lvl ${spell.level}`];
       if (spellDamageMods.sources.length > 0) {
