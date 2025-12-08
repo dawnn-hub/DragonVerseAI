@@ -123,6 +123,10 @@ export class BossPhaseController {
     return this.state.activeEffects;
   }
   
+  getBossSpec(): BossSpec {
+    return this.bossSpec;
+  }
+  
   updateBossHP(currentHP: number, maxHP: number): void {
     const hpPercent = (currentHP / maxHP) * 100;
     

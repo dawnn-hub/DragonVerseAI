@@ -194,6 +194,7 @@ interface CombatState {
   playerMaxHp: number;
   companions?: CombatCompanion[];
   activeEncounterId?: string;
+  roundNumber?: number;
 }
 
 interface CombatCompanion {
@@ -1641,6 +1642,7 @@ export default function EchoingThreshold() {
       playerCurrentHp: currentHp,
       playerMaxHp: character.maxHitPoints,
       companions: companionCombatants,
+      roundNumber: 1,
     });
     setGameMode("combat");
     setMovementRange(new Set());
@@ -1668,6 +1670,10 @@ export default function EchoingThreshold() {
               ...prev,
               combatLog: [...prev.combatLog, `LEGENDARY ACTION: ${event.data.actionName}`],
             } : null);
+            setBossPhaseState(prev => prev ? {
+              ...prev,
+              legendaryActionsRemaining: Math.max(0, prev.legendaryActionsRemaining - 1),
+            } : null);
             break;
           case 'lair_action':
             toast({
@@ -1693,10 +1699,48 @@ export default function EchoingThreshold() {
               activeEffects: controller.getActiveEffects(),
             } : null);
             break;
+          case 'effect_tick':
+            if (event.data.tickEffect) {
+              const tickData = event.data.tickEffect as { damage?: string; damageType?: string };
+              if (tickData.damage) {
+                const damage = rollDice(tickData.damage);
+                setCombatState(prev => {
+                  if (!prev) return prev;
+                  const newHp = Math.max(0, prev.playerCurrentHp - damage);
+                  return {
+                    ...prev,
+                    playerCurrentHp: newHp,
+                    combatLog: [...prev.combatLog, `${event.data.effectName} deals ${damage} ${tickData.damageType || ''} damage!`],
+                  };
+                });
+              }
+            }
+            break;
           case 'hp_threshold':
             setCombatState(prev => prev ? {
               ...prev,
               combatLog: [...prev.combatLog, `${bossSpec.name} reaches ${event.data.threshold}% HP!`],
+            } : null);
+            break;
+          case 'boss_dialogue':
+            toast({
+              title: bossSpec.name,
+              description: event.data.text as string,
+            });
+            setCombatState(prev => prev ? {
+              ...prev,
+              combatLog: [...prev.combatLog, `"${event.data.text}"`],
+            } : null);
+            break;
+          case 'summon_minions':
+            toast({
+              title: "Reinforcements!",
+              description: `${bossSpec.name} summons allies!`,
+              variant: "destructive",
+            });
+            setCombatState(prev => prev ? {
+              ...prev,
+              combatLog: [...prev.combatLog, `${bossSpec.name} summons reinforcements!`],
             } : null);
             break;
         }
@@ -1881,6 +1925,7 @@ export default function EchoingThreshold() {
       playerMaxHp: character.maxHitPoints,
       companions: companionCombatants,
       activeEncounterId: plannedEncounter?.id,
+      roundNumber: 1,
     });
     setGameMode("combat");
     setMovementRange(new Set());
@@ -2252,7 +2297,8 @@ export default function EchoingThreshold() {
                 playerBonusUsed: false,
                 playerMovementUsed: 0,
                 playerCurrentHp: (character as unknown as { currentHitPoints?: number }).currentHitPoints || 20,
-                playerMaxHp: (character as unknown as { maxHitPoints?: number }).maxHitPoints || 20
+                playerMaxHp: (character as unknown as { maxHitPoints?: number }).maxHitPoints || 20,
+                roundNumber: 1,
               });
               setGameMode("combat");
             }}
@@ -2827,6 +2873,10 @@ export default function EchoingThreshold() {
                   const finalDamage = attackRoll === 20 ? damage * 2 : damage;
                   const newHpEnemy = Math.max(0, targetEnemy.currentHp - finalDamage);
                   
+                  if (targetEnemy.isBoss && bossPhaseControllerRef.current) {
+                    bossPhaseControllerRef.current.updateBossHP(newHpEnemy, targetEnemy.maxHp);
+                  }
+                  
                   updatedEnemies = updatedEnemies.map(e => 
                     e.id === targetEnemy.id 
                       ? { ...e, currentHp: newHpEnemy, isActive: newHpEnemy > 0 }
@@ -2907,6 +2957,32 @@ export default function EchoingThreshold() {
       const currentHp = combatState.playerCurrentHp;
       const newHp = Math.max(0, currentHp - totalDamage);
       
+      const isNewRound = newTurnIndex === 0;
+      const newRoundNumber = isNewRound ? (combatState.roundNumber || 1) + 1 : (combatState.roundNumber || 1);
+      
+      if (isNewRound && bossPhaseControllerRef.current) {
+        bossPhaseControllerRef.current.onRoundStart(newRoundNumber);
+        logs.push(`--- Round ${newRoundNumber} begins! ---`);
+        
+        setBossPhaseState(prev => prev ? {
+          ...prev,
+          legendaryActionsRemaining: bossPhaseControllerRef.current?.getBossSpec().legendaryActions?.length || 3,
+          lairActionReady: bossPhaseControllerRef.current?.canUseLairAction() || false,
+        } : null);
+        
+        const boss = updatedEnemies.find(e => e.isBoss && e.isActive);
+        if (boss && bossPhaseControllerRef.current.canUseLairAction()) {
+          const lairActions = bossPhaseControllerRef.current.getBossSpec().lairActions;
+          const turnCountActions = lairActions.filter((la: { triggerCondition: string }) => 
+            la.triggerCondition === 'initiative_20' || la.triggerCondition === 'turn_count'
+          );
+          if (turnCountActions.length > 0) {
+            const action = turnCountActions[Math.floor(Math.random() * turnCountActions.length)];
+            bossPhaseControllerRef.current.useLairAction(action.name);
+          }
+        }
+      }
+      
       setCombatState(prev => {
         if (!prev) return prev;
         
@@ -2920,6 +2996,7 @@ export default function EchoingThreshold() {
           playerMovementUsed: 0,
           playerCurrentHp: newHp,
           companions: updatedCompanions,
+          roundNumber: newRoundNumber,
         };
       });
       
@@ -3244,11 +3321,12 @@ export default function EchoingThreshold() {
             </Card>
             
             {selectedEnemy && (
-              <Card className="bg-red-950/60 border-red-800">
+              <Card className={`border ${selectedEnemy.isBoss ? "bg-purple-950/60 border-purple-800" : "bg-red-950/60 border-red-800"}`}>
                 <CardHeader className="pb-2">
-                  <CardTitle className="text-red-100 text-sm flex items-center gap-2">
+                  <CardTitle className={`text-sm flex items-center gap-2 ${selectedEnemy.isBoss ? "text-purple-100" : "text-red-100"}`}>
                     <Target className="w-4 h-4" />
                     {selectedEnemy.name}
+                    {selectedEnemy.isBoss && <Badge className="bg-purple-700 text-purple-100 text-xs">BOSS</Badge>}
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-2">
@@ -3256,19 +3334,51 @@ export default function EchoingThreshold() {
                     <div className="flex-1">
                       <Progress 
                         value={(selectedEnemy.currentHp / selectedEnemy.maxHp) * 100} 
-                        className="h-2 bg-stone-800"
+                        className={`h-2 ${selectedEnemy.isBoss ? "bg-purple-900" : "bg-stone-800"}`}
                       />
                     </div>
-                    <span className="text-red-200 text-sm font-mono">
+                    <span className={`text-sm font-mono ${selectedEnemy.isBoss ? "text-purple-200" : "text-red-200"}`}>
                       {selectedEnemy.currentHp}/{selectedEnemy.maxHp}
                     </span>
                   </div>
                   <div className="text-xs text-stone-400">
                     AC: {selectedEnemy.ac} | CR: {selectedEnemy.cr}
                   </div>
+                  
+                  {selectedEnemy.isBoss && bossPhaseState && (
+                    <div className="space-y-1 pt-2 border-t border-purple-800/50">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-purple-300">Phase:</span>
+                        <Badge className="bg-purple-800/50 text-purple-200">{bossPhaseState.currentPhase}</Badge>
+                      </div>
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-purple-300">Legendary Actions:</span>
+                        <span className="text-purple-200">{bossPhaseState.legendaryActionsRemaining}/3</span>
+                      </div>
+                      {bossPhaseState.activeEffects.length > 0 && (
+                        <div className="text-xs">
+                          <span className="text-purple-300">Active Effects:</span>
+                          <div className="flex flex-wrap gap-1 mt-1">
+                            {bossPhaseState.activeEffects.map(effect => (
+                              <Badge key={effect.id} className="bg-amber-800/50 text-amber-200 text-xs">
+                                {effect.name}
+                              </Badge>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      {combatState.roundNumber && (
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="text-stone-400">Round:</span>
+                          <span className="text-stone-300">{combatState.roundNumber}</span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  
                   {isPlayerTurn && !combatState.playerActionUsed && (
                     <Button 
-                      className="w-full bg-red-700 hover:bg-red-600"
+                      className={`w-full ${selectedEnemy.isBoss ? "bg-purple-700 hover:bg-purple-600" : "bg-red-700 hover:bg-red-600"}`}
                       onClick={() => attackEnemy(selectedEnemy)}
                       data-testid="button-attack-enemy"
                     >
