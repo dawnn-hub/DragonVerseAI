@@ -1,0 +1,88 @@
+1. The Single Source of Truth: The Quest Itself
+Everything the generator does is a direct, deterministic reaction to the exact quest the player just accepted at the bar.
+There is no “roll a random forest and hope it fits.”
+Instead, the moment the player clicks “Accept” on, say, Queen of the Webveil, the system loads that quest’s data block and treats it like a dungeon master’s adventure module. That data block contains:
+
+Exact ordered list of biomes (Forest → Web Tunnels → Swarming Nest → Royal Throne)
+Exact number of zones (always 4 for this quest)
+Exact progression gates (must harvest 3 specific spider fangs from mini-bosses)
+Exact final boss and its arena requirements (needs a large central clearing, 360° web strands, cocoon props, multiple height levels)
+Exact thematic overlays (web terrain %, darkness level, purple echo-wisp density curve)
+Exact CR curve across the four zones
+Exact “echo lore” density and flavor text snippets
+
+Every other quest has its own identical block. The generator never guesses; it obeys.
+2. The Generation Sequence (the ritual that happens every single time)
+
+Player accepts quest → system grabs that quest’s data block.
+A master seed is created by hashing:
+quest unique ID + player level + (optional secret salt for replay variance)
+→ this guarantees the same quest at the same level always produces the same map skeleton if you want it to, but still feels fresh because of the procedural dressing.
+The engine now walks through the quest’s zone list in strict order and generates one zone at a time.
+
+3. How a Single Zone Is Born (the step-by-step recipe)
+For every zone the quest demands, the generator does the following, in this exact order:
+A. Size & Shape
+
+Pull the zone’s minimum and maximum dimensions from the quest (e.g., zone 1 = small, zone 4 = huge).
+Create a rough oval or blob shape using relaxed noise (very low frequency) so it feels natural, not boxy.
+
+B. Primary Biome Flood
+
+Take the exact biome the quest specified for this zone (e.g., “Web Tunnels”).
+Flood-fill the entire blob with that biome’s base terrain weights, then immediately apply the quest’s thematic overrides (Queen quest adds +20% webbed difficult terrain, +15% darkness, etc.).
+
+C. Mandatory Quest Beats (these are non-negotiable)
+
+Look at the quest’s progression steps that belong to this zone.
+Example: “Harvest Fang #2” → the generator is forced to place exactly one mid-tier spider broodmother encounter somewhere between 45-65% of the distance from entrance to exit portal.
+Do the same for any required keys, lore stones, mini-puzzles, or environmental story beats. These are placed first, before anything else, and the map is not considered valid until every single mandatory beat is reachable.
+
+D. Main Paths That Respect the Beats
+
+Run multiple A* searches from the entrance portal to the exit portal(s), but force the paths to route through the mandatory beats in the correct order.
+Keep the 2-3 best paths; these become the primary arteries of the map. All other terrain will grow around them.
+
+E. Secondary Paths & Loops
+
+Add 1-3 optional detours that loop back or create shortcuts. These are the “secret treasure” or “dangerous but faster” routes.
+
+F. Random Encounter & Decoration Pass (now the fun chaos)
+
+With the skeleton locked, sprinkle the remaining hidden nodes: random combat, traps, neutral events, loot caches.
+Density and CR are still controlled by the quest’s curve (zone 1 = light skirmishes, zone 4 = deadly).
+Encounter flavor is biased by the quest theme (Queen quest = 70% spiders/arachnids, 20% webbed victims, 10% wild card).
+
+G. Boss Arena Carving (only on the final zone)
+
+Reserve a large circular or throne-shaped clearing near the deepest point.
+Apply the boss’s exact arena modifiers (web pillars for cover, cocoon chandeliers that drop spiderlings, multi-level silk platforms, blood pools, lightning rods, whatever the boss data demands).
+Ensure line-of-sight and movement options match the tactical fantasy of that fight.
+
+H. Validation & Emergency Repair
+
+Run a suite of checks:
+→ Are all mandatory beats reachable?
+→ Is the exit portal only accessible after the last gate?
+→ Is the boss arena big enough and properly dressed?
+→ Is walkable terrain >60% and <90%?
+If anything fails, tweak weights slightly and regenerate only that zone (never the whole chain).
+
+4. Zone Transitions & Memory
+
+Each portal is a physical hex with a unique ID that points to the next zone in the quest list.
+When the player steps on it, the current zone is saved (explored hexes, looted nodes, dead enemies) and the next zone loads instantly because it was pre-generated in the background the moment the quest began.
+Back-tracking is fully supported; the previous zone reloads exactly as the player left it.
+
+5. Visual & Atmospheric Dressing (the Icewind Dale sauce)
+
+Every biome has its own tile set, prop set, lighting preset, and particle suite.
+The quest can (and does) push overrides:
+Queen quest → global purple rim lighting, constant faint web-strand particles drifting across screen, darkness shader in tunnels.
+Vampire quest → blood-red moon, creeping fog, desaturated colors.
+Echo-wisp density is a curve defined per quest: almost none in zone 1, thick and interactive in the boss zone.
+
+6. Result
+The player never gets “a random forest that happens to have spiders.”
+They get the Queen of the Webveil’s personal domain, woven fresh each run, yet always recognizably hers — exactly the right number of zones, exactly the right progression gates, exactly the right atmosphere, and a throne room that was literally built for that final showdown.
+Do this for every quest you ever write, and the game will feel hand-crafted even though the player can replay the same quest a hundred times and never see the same map twice.

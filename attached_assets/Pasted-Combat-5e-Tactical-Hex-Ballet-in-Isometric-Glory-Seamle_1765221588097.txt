@@ -1,0 +1,11 @@
+Combat: 5e Tactical Hex Ballet in Isometric Glory
+Seamless zoom—map contracts to a 20-30 hex arena, camera tilting dynamically for perfect overview (drag to rotate view 360° like Divinity: Original Sin). Full D&D 5e fidelity visualized lushly:
+
+Initiative Tracker: Vertical sidebar, portraits pulsing on their turn—hover for full stat block (AC, HP bars filling like Icewind's).
+Turn Wheel: Central HUD spins Action > Bonus > Move icons, clicking unfolds radial menus (Attack: weapon trails preview path; Spells: wireframe AoE hex templates—Fireball ignites a 4-hex burst in fiery previews).
+Hex Tactics Explode: Movement paths glow (6-dir flow, dash doubles lines), flanking auras light up flanking pairs (advantage dice duo). Opportunity Attacks? Red lightning arcs as foes flee your reach-hex.
+5e Twists in Motion:MechanicIsometric VisualAdv/DisadvDual d20s roll with sparkles (high for adv, fizzle for disadv).ConditionsIcons halo models: Prone = topple anim, Poison = green veins pulsing.SpellsBanger VFX—Spirit Guardians encircles NPC in 3-hex radiant thorns (slows enemies via sludge trails); Web (Queen fight) cocoons hexes in sticky webs.Boss PhasesQueen swells, lair actions quake arena (web sprays fan 5-hex cone, particles everywhere). Echo-mirrors: Purple duplicates ape your last move.NPC ControlStance buttons swap behaviors—Aggressive NPC charges with roar trail; click for manual (mirrors your wheel).
+
+Damage lands with brutal feedback: Sword crits spray blood arcs (directional based on hex facing), goblin crumples in ragdoll flop. HP bars deplete smoothly, death saves as teetering coin flips. Victory? Loot orbs float up, XP bursts confetti-like.
+Overall Vibe & Polish: Icewind 5e Reborn
+The whole package feels like Icewind Dale on steroids—grimdark solo crawler with 5e depth. Dynamic lighting (torchlight dances on hex edges), weather overlays (rain slicks webs, fog halves vis), day/night hex-tinting. Audio? Crunchy footsteps on hex gravel, bard echoes fading into boss roars, 5e dice clatters. Campaign progression: Inn upgrades visually (new trophies on walls after boss kills), meta-tracker as a glowing echo-altar.
