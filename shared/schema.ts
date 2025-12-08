@@ -2855,7 +2855,7 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
   },
   
   // DROW SUBRACES (Custom/Homebrew)
-  'drow-delver': {
+  'delver': {
     name: 'Drow (Delver)',
     description: 'Delver drow have adapted to exploring the deepest reaches of the Underdark, developing enhanced senses and survival instincts.',
     abilityScores: { dex: 2, wis: 1 },
@@ -2887,7 +2887,7 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
       },
     ],
   },
-  'drow-purified': {
+  'purified': {
     name: 'Drow (Purified)',
     description: 'Purified drow have freed themselves from Lolth\'s corruption, often through divine intervention or powerful magic, and no longer suffer sunlight sensitivity.',
     abilityScores: { dex: 2, cha: 1 },

@@ -1633,15 +1633,23 @@ export default function CharacterSheet() {
                 const subraceTraits = subrace ? getRacialTraits(subrace) : null;
                 const raceTraits = getRacialTraits(race);
                 
-                // Merge traits, with subrace taking precedence
+                // Merge traits, with subrace taking precedence for scalar values
+                // Arrays are combined (deduplicated) rather than replaced
                 const traits = {
                   ...raceTraits,
                   ...subraceTraits,
-                  // Combine arrays rather than replacing
+                  // Combine arrays rather than replacing (deduplicate by value for primitives, by name for objects)
                   resistances: [...(raceTraits?.resistances || []), ...(subraceTraits?.resistances || [])].filter((v, i, a) => a.indexOf(v) === i),
                   immunities: [...(raceTraits?.immunities || []), ...(subraceTraits?.immunities || [])].filter((v, i, a) => a.indexOf(v) === i),
                   conditionImmunities: [...(raceTraits?.conditionImmunities || []), ...(subraceTraits?.conditionImmunities || [])].filter((v, i, a) => a.indexOf(v) === i),
                   savingThrowAdvantage: [...(raceTraits?.savingThrowAdvantage || []), ...(subraceTraits?.savingThrowAdvantage || [])].filter((v, i, a) => a.indexOf(v) === i),
+                  skillProficiencies: [...(raceTraits?.skillProficiencies || []), ...(subraceTraits?.skillProficiencies || [])].filter((v, i, a) => a.indexOf(v) === i),
+                  weaponProficiencies: [...(raceTraits?.weaponProficiencies || []), ...(subraceTraits?.weaponProficiencies || [])].filter((v, i, a) => a.indexOf(v) === i),
+                  armorProficiencies: [...(raceTraits?.armorProficiencies || []), ...(subraceTraits?.armorProficiencies || [])].filter((v, i, a) => a.indexOf(v) === i),
+                  toolProficiencies: [...(raceTraits?.toolProficiencies || []), ...(subraceTraits?.toolProficiencies || [])].filter((v, i, a) => a.indexOf(v) === i),
+                  // Combine special features by name (deduplicate)
+                  specialFeatures: [...(raceTraits?.specialFeatures || []), ...(subraceTraits?.specialFeatures || [])]
+                    .filter((f, i, arr) => arr.findIndex(x => x.name === f.name) === i),
                 } as typeof raceTraits;
                 if (!traits) return null;
                 
