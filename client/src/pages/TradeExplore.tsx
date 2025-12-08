@@ -848,8 +848,19 @@ export default function TradeExplore() {
     const cantripsRaw = spells?.cantripsKnown || [];
     const knownSpells = spells?.known || [];
     const preparedSpellIds = spells?.prepared || [];
-    const slotsMax = spells?.slotsMax || {};
-    const slotsUsed = spells?.slotsUsed || {};
+    
+    const characterSpellSlots = character.spellSlots as Record<string, { used: number; max: number }> | undefined;
+    let slotsMax: Record<string, number> = spells?.slotsMax || {};
+    let slotsUsed: Record<string, number> = spells?.slotsUsed || {};
+    
+    if (characterSpellSlots && Object.keys(characterSpellSlots).length > 0) {
+      for (const [level, slot] of Object.entries(characterSpellSlots)) {
+        if (slot && typeof slot.max === 'number') {
+          slotsMax[level] = slot.max;
+          slotsUsed[level] = slot.used || 0;
+        }
+      }
+    }
     
     const allPreparedStrings = preparedSpellIds.filter((s): s is string => typeof s === 'string');
     
