@@ -116,6 +116,10 @@ import {
   type CharacterInventoryItem
 } from "@shared/equipment";
 import {
+  calculateACWithBreakdown,
+  type ACBreakdown
+} from "@shared/combatStats";
+import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -543,22 +547,38 @@ export default function CharacterSheet() {
     return calculateEquipmentStats(equippedItems);
   }, [editedInventory]);
   
-  const calculatedAC = useMemo(() => {
-    if (!character) return 10;
-    const dexMod = getModifier(character.dex);
+  const acBreakdown = useMemo((): ACBreakdown => {
+    if (!character) return {
+      total: 10,
+      base: 10,
+      dexBonus: 0,
+      shieldBonus: 0,
+      armorMagicBonus: 0,
+      shieldMagicBonus: 0,
+      otherBonuses: 0,
+      sources: [],
+      isNaturalArmor: false,
+      isUnarmoredDefense: false,
+    };
     
-    if (equipmentStats.baseAC > 0) {
-      const armorItem = equipmentStats.equippedItems.find(e => e.item.category === 'armor');
-      let ac = equipmentStats.baseAC;
-      if (armorItem?.item.acDexBonus) {
-        const maxDex = armorItem.item.maxDexBonus ?? Infinity;
-        ac += Math.min(dexMod, maxDex);
+    const buildEquipmentFromStats = () => {
+      const equipment: Record<string, any> = {};
+      for (const { slot, item } of equipmentStats.equippedItems) {
+        equipment[slot] = item;
       }
-      return ac + equipmentStats.totalACBonus;
-    }
+      return equipment;
+    };
     
-    return 10 + dexMod + equipmentStats.totalACBonus;
-  }, [character, equipmentStats]);
+    const characterWithEditedEquipment = {
+      ...character,
+      inventory: editedInventory,
+      equipment: buildEquipmentFromStats(),
+    };
+    
+    return calculateACWithBreakdown(characterWithEditedEquipment as any);
+  }, [character, editedInventory, equipmentStats]);
+  
+  const calculatedAC = acBreakdown.total;
   
   const calculatedSpeed = useMemo(() => {
     const baseSpeed = 30;
@@ -1087,10 +1107,7 @@ export default function CharacterSheet() {
               <div className="text-center">
                 <div className="flex items-center gap-1 text-blue-600">
                   <Shield className="w-4 h-4" />
-                  <span className="font-bold text-lg">
-                    {calculatedAC}
-                    {equipmentStats.totalACBonus > 0 && <span className="text-green-600 text-xs ml-1">+{equipmentStats.totalACBonus}</span>}
-                  </span>
+                  <span className="font-bold text-lg">{calculatedAC}</span>
                 </div>
                 <div className="text-xs text-amber-600">AC</div>
               </div>
@@ -1448,19 +1465,71 @@ export default function CharacterSheet() {
                       <div className="text-2xl font-bold text-red-800">{maxHP}</div>
                       <div className="text-xs text-red-600">Hit Points</div>
                     </div>
-                    <div className="text-center p-4 bg-blue-50 rounded-lg border border-blue-200">
-                      <Shield className="w-6 h-6 mx-auto text-blue-500 mb-1" />
-                      <div className="text-2xl font-bold text-blue-800">
-                        {calculatedAC}
-                        {equipmentStats.totalACBonus > 0 && <span className="text-green-600 text-sm ml-1">+{equipmentStats.totalACBonus}</span>}
-                      </div>
-                      <div className="text-xs text-blue-600">Armor Class</div>
-                      {equipmentStats.baseAC > 0 && (
-                        <div className="text-[10px] text-blue-500 mt-1">
-                          Base {equipmentStats.baseAC} + {equipmentStats.shieldBonus > 0 ? `Shield ${equipmentStats.shieldBonus}` : ''}
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <div className="text-center p-4 bg-blue-50 rounded-lg border border-blue-200 cursor-help">
+                          <Shield className="w-6 h-6 mx-auto text-blue-500 mb-1" />
+                          <div className="text-2xl font-bold text-blue-800">
+                            {calculatedAC}
+                          </div>
+                          <div className="text-xs text-blue-600">Armor Class</div>
+                          {acBreakdown.sources.length > 0 && (
+                            <div className="text-[10px] text-blue-500 mt-1">
+                              {acBreakdown.armorName || (acBreakdown.isNaturalArmor ? 'Natural Armor' : acBreakdown.isUnarmoredDefense ? 'Unarmored' : 'Base 10')}
+                              {acBreakdown.shieldBonus > 0 && ` + Shield +${acBreakdown.shieldBonus}`}
+                            </div>
+                          )}
                         </div>
-                      )}
-                    </div>
+                      </TooltipTrigger>
+                      <TooltipContent side="bottom" className="bg-blue-900 text-white p-3 max-w-xs">
+                        <div className="font-bold mb-2">AC Breakdown</div>
+                        <div className="space-y-1 text-sm">
+                          <div className="flex justify-between">
+                            <span>Base:</span>
+                            <span>{acBreakdown.base}</span>
+                          </div>
+                          {acBreakdown.dexBonus !== 0 && (
+                            <div className="flex justify-between">
+                              <span>DEX Bonus:</span>
+                              <span>+{acBreakdown.dexBonus}</span>
+                            </div>
+                          )}
+                          {acBreakdown.shieldBonus > 0 && (
+                            <div className="flex justify-between">
+                              <span>Shield:</span>
+                              <span>+{acBreakdown.shieldBonus}</span>
+                            </div>
+                          )}
+                          {acBreakdown.armorMagicBonus > 0 && (
+                            <div className="flex justify-between">
+                              <span>Armor Magic:</span>
+                              <span>+{acBreakdown.armorMagicBonus}</span>
+                            </div>
+                          )}
+                          {acBreakdown.shieldMagicBonus > 0 && (
+                            <div className="flex justify-between">
+                              <span>Shield Magic:</span>
+                              <span>+{acBreakdown.shieldMagicBonus}</span>
+                            </div>
+                          )}
+                          {acBreakdown.otherBonuses > 0 && (
+                            <div className="flex justify-between">
+                              <span>Other Bonuses:</span>
+                              <span>+{acBreakdown.otherBonuses}</span>
+                            </div>
+                          )}
+                          <div className="border-t border-blue-700 pt-1 mt-1 font-bold flex justify-between">
+                            <span>Total:</span>
+                            <span>{acBreakdown.total}</span>
+                          </div>
+                        </div>
+                        {acBreakdown.sources.length > 0 && (
+                          <div className="mt-2 pt-2 border-t border-blue-700 text-xs text-blue-200">
+                            Sources: {acBreakdown.sources.join(', ')}
+                          </div>
+                        )}
+                      </TooltipContent>
+                    </Tooltip>
                     <div className="text-center p-4 bg-amber-50 rounded-lg border border-amber-200">
                       <Zap className="w-6 h-6 mx-auto text-amber-600 mb-1" />
                       <div className="text-2xl font-bold text-amber-800">
