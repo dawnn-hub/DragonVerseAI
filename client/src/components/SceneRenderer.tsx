@@ -1,59 +1,75 @@
 import { useRef, useEffect, useCallback } from 'react';
-import { SceneLayerManager, SceneState, ZoneType } from '../lib/SceneLayerManager';
+import { SceneLayerManager, SceneState } from '../lib/SceneLayerManager';
+import { VisualSceneComposer } from '../lib/VisualSceneComposer';
 
 interface SceneRendererProps {
-  sceneManager: SceneLayerManager;
+  sceneManager?: SceneLayerManager;
+  visualComposer?: VisualSceneComposer;
   width: number;
   height: number;
   className?: string;
 }
 
-export function SceneRenderer({ sceneManager, width, height, className }: SceneRendererProps) {
+export function SceneRenderer({ sceneManager, visualComposer, width, height, className }: SceneRendererProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const animationRef = useRef<number | null>(null);
-  const lastTimeRef = useRef<number>(0);
 
-  const renderScene = useCallback((ctx: CanvasRenderingContext2D, state: SceneState) => {
+  const getState = useCallback((): SceneState | null => {
+    if (visualComposer) {
+      return visualComposer.getState();
+    }
+    if (sceneManager) {
+      return sceneManager.getState();
+    }
+    return null;
+  }, [sceneManager, visualComposer]);
+
+  const getManager = useCallback((): SceneLayerManager | null => {
+    if (visualComposer) {
+      return visualComposer.getSceneManager();
+    }
+    return sceneManager || null;
+  }, [sceneManager, visualComposer]);
+
+  const renderScene = useCallback((ctx: CanvasRenderingContext2D, state: SceneState, manager: SceneLayerManager) => {
     ctx.save();
     ctx.translate(-state.viewOffset.x, -state.viewOffset.y);
 
-    renderGroundLayer(ctx, state, sceneManager);
-    renderDecorationLayer(ctx, state, sceneManager);
+    renderGroundLayer(ctx, state, manager);
+    renderDecorationLayer(ctx, state, manager);
     renderLightingLayer(ctx, state);
     renderWeatherLayer(ctx, state);
     renderFogLayer(ctx, state);
 
     ctx.restore();
-  }, [sceneManager]);
+  }, []);
 
-  const animate = useCallback((timestamp: number) => {
+  const render = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const deltaMs = lastTimeRef.current ? timestamp - lastTimeRef.current : 16;
-    lastTimeRef.current = timestamp;
-
-    sceneManager.update(deltaMs);
-    const state = sceneManager.getState();
+    const state = getState();
+    const manager = getManager();
+    if (!state || !manager) return;
 
     ctx.clearRect(0, 0, width, height);
-    renderScene(ctx, state);
+    renderScene(ctx, state, manager);
 
-    animationRef.current = requestAnimationFrame(animate);
-  }, [sceneManager, width, height, renderScene]);
+    animationRef.current = requestAnimationFrame(render);
+  }, [width, height, renderScene, getState, getManager]);
 
   useEffect(() => {
-    animationRef.current = requestAnimationFrame(animate);
+    animationRef.current = requestAnimationFrame(render);
 
     return () => {
       if (animationRef.current) {
         cancelAnimationFrame(animationRef.current);
       }
     };
-  }, [animate]);
+  }, [render]);
 
   return (
     <canvas

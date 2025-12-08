@@ -49,6 +49,7 @@ import { BossPhaseController, type BossPhaseEvent, type ArenaModification, type 
 import type { BossSpec } from "@shared/questSchema";
 import { VFXManager } from "@/lib/VFXManager";
 import { SceneLayerManager, type ZoneType } from "@/lib/SceneLayerManager";
+import { VisualSceneComposer, type BiomeType as ComposerBiomeType } from "@/lib/VisualSceneComposer";
 import SceneRenderer from "@/components/SceneRenderer";
 
 import tavernBg from "@assets/generated_images/cozy_medieval_tavern_interior.png";
@@ -1124,6 +1125,7 @@ export default function EchoingThreshold() {
   const bossPhaseControllerRef = useRef<BossPhaseController | null>(null);
   const vfxManagerRef = useRef<VFXManager | null>(null);
   const sceneManagerRef = useRef<SceneLayerManager | null>(null);
+  const visualComposerRef = useRef<VisualSceneComposer | null>(null);
   
   if (!vfxManagerRef.current) {
     vfxManagerRef.current = new VFXManager();
@@ -1137,32 +1139,47 @@ export default function EchoingThreshold() {
     sceneManagerRef.current.addLightSource(400, 350, { radius: 150, color: '#ffaa44', flicker: true });
   }
   const sceneManager = sceneManagerRef.current;
+  
+  if (!visualComposerRef.current) {
+    visualComposerRef.current = new VisualSceneComposer({
+      biome: 'forest',
+      mapWidth: 18,
+      mapHeight: 15,
+      hexSize: 45,
+      decorationDensity: 0.3,
+    });
+    visualComposerRef.current.initialize();
+  }
+  const visualComposer = visualComposerRef.current;
   const [, setVfxTick] = useState(0);
   
   useEffect(() => {
-    if (gameMode !== 'combat') return;
+    if (gameMode !== 'combat' && gameMode !== 'exploration') return;
     
     let lastTime = performance.now();
     let animationId: number;
     
-    const updateVfx = () => {
+    const updateScene = () => {
       const now = performance.now();
       const deltaMs = now - lastTime;
       lastTime = now;
       
-      vfxManager.update(deltaMs);
+      if (gameMode === 'combat') {
+        vfxManager.update(deltaMs);
+      }
+      visualComposer.update(deltaMs);
       setVfxTick(t => t + 1);
-      animationId = requestAnimationFrame(updateVfx);
+      animationId = requestAnimationFrame(updateScene);
     };
     
-    animationId = requestAnimationFrame(updateVfx);
+    animationId = requestAnimationFrame(updateScene);
     
     return () => {
       if (animationId) {
         cancelAnimationFrame(animationId);
       }
     };
-  }, [gameMode, vfxManager]);
+  }, [gameMode, vfxManager, visualComposer]);
   
   useEffect(() => {
     if (!mapState) return;
@@ -1175,7 +1192,18 @@ export default function EchoingThreshold() {
       3: 'boss_arena',
     };
     
+    const biomeMap: Record<number, ComposerBiomeType> = {
+      0: 'forest',
+      1: 'cavern',
+      2: 'ruins',
+      3: 'boss_arena',
+    };
+    
     const newZone = zoneMap[zoneIndex] || 'haunted_forest';
+    const newBiome = biomeMap[zoneIndex] || 'forest';
+    
+    visualComposer.setBiome(newBiome);
+    
     if (sceneManager.getState().zone !== newZone) {
       sceneManager.setZone(newZone);
       sceneManager.generateGroundLayer(15, 12, 40);
@@ -1194,7 +1222,7 @@ export default function EchoingThreshold() {
         sceneManager.addLightSource(400, 350, { radius: 200, color: '#ff4444', flicker: true, flickerAmount: 0.4 });
       }
     }
-  }, [mapState, sceneManager]);
+  }, [mapState, sceneManager, visualComposer]);
   
   const [bossPhaseState, setBossPhaseState] = useState<{
     currentPhase: string;
@@ -2548,11 +2576,18 @@ export default function EchoingThreshold() {
         
         <div className="flex-1 flex">
           <div className="flex-1 relative overflow-hidden">
+            <SceneRenderer 
+              visualComposer={visualComposer}
+              width={800}
+              height={700}
+              className="absolute inset-0"
+            />
             <svg 
               width="100%" 
               height="100%" 
               viewBox="0 0 800 700"
-              className="bg-gradient-to-b from-stone-950 to-stone-900"
+              className="relative z-10"
+              style={{ backgroundColor: 'transparent' }}
               data-testid="exploration-map"
             >
               <defs>
