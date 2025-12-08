@@ -49,6 +49,25 @@ Preferred communication style: Simple, everyday language.
 - **Character Creation**: Multi-step wizard with detailed race/class selection and PHB-accurate stat calculations.
 - **Solo Play Mode**: Procedural hex map generation, fog of war, automated encounters, treasure discovery, and D&D 5e combat mechanics.
 - **Combat System**: PHB-compliant turn-based combat with action economy validation (action, bonus action, reaction, movement), AI-powered monster tactics, and combat resolution (victory/defeat/flee).
+- **Combat Director System** (`client/src/lib/CombatDirector.ts`): Orchestrates all combat encounters with:
+  - Initiative tracking and turn management
+  - Movement highlighting with threat zone calculation
+  - Flanking aura detection for advantage bonuses
+  - AoE spell template system (cone, line, sphere, cube)
+  - Attack resolution with advantage/disadvantage calculation
+  - Opportunity attack triggers
+  - Boss encounter integration with BossPhaseController
+- **Boss Combat System** (`client/src/lib/BossPhaseController.ts`): Manages boss-specific mechanics:
+  - **Phase Transitions**: Multi-phase bosses with HP thresholds (e.g., 66%, 33%)
+  - **Legendary Actions**: Tracked per round, reset at round start
+  - **Lair Actions**: Triggered by four conditions:
+    - `initiative_20`: Fires at start of each combat round
+    - `turn_count`: Fires at boss's turn with configurable interval
+    - `phase_change`: Fires when boss transitions between phases
+    - `hp_threshold`: Fires when HP crosses configured breakpoints
+  - **Arena Modifications**: Dynamic terrain changes during boss phases
+  - **Active Effects**: Auras, shields, and timed effects with duration tracking
+- **VFX Manager** (`client/src/lib/VFXManager.ts`): Combat visual effects including damage numbers, blood arcs, screen shake, spell effects, and condition icons.
 - **Ability Resolution System**: Class-specific ability effects properly resolved (Second Wind heals 1d10+level, Rage adds +2 damage and resistance, Lay on Hands heals from pool, Divine Smite adds 2d8+ radiant, Flurry of Blows makes 2 unarmed strikes, etc.).
 - **Rest Mechanics (PHB p. 186-187)**:
   - **Short Rest**: Spend hit dice (class-specific die size + CON mod) to heal, recharge short rest abilities (Second Wind, Action Surge, Ki, etc.). 25% random encounter chance. NPC party members also heal using their hit dice and regain short rest abilities.

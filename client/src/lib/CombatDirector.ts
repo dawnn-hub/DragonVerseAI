@@ -19,6 +19,7 @@ export interface LairActionState {
   action: LairAction;
   cooldownRemaining: number;
   usedThisRound: boolean;
+  normalizedTriggerValues: number[];
 }
 
 export interface CombatantToken {
@@ -258,11 +259,20 @@ export class CombatDirector {
     const boss = encounter.bossSpec;
     const cr = boss.cr;
     
-    const lairActionStates: LairActionState[] = boss.lairActions.map(action => ({
-      action,
-      cooldownRemaining: 0,
-      usedThisRound: false
-    }));
+    const lairActionStates: LairActionState[] = boss.lairActions.map(action => {
+      let normalizedTriggerValues: number[] = [];
+      if (action.triggerValue !== undefined) {
+        normalizedTriggerValues = Array.isArray(action.triggerValue) 
+          ? [...action.triggerValue]
+          : [action.triggerValue];
+      }
+      return {
+        action,
+        cooldownRemaining: 0,
+        usedThisRound: false,
+        normalizedTriggerValues
+      };
+    });
     
     return {
       id: `boss_${boss.monsterId}`,
@@ -1184,9 +1194,8 @@ export class CombatDirector {
     
     if (triggerCondition === 'hp_threshold' && context !== undefined) {
       availableActions = availableActions.filter(la => {
-        if (la.action.triggerValue === undefined) return true;
-        const values = Array.isArray(la.action.triggerValue) ? la.action.triggerValue : [la.action.triggerValue];
-        return values.includes(context);
+        if (la.normalizedTriggerValues.length === 0) return true;
+        return la.normalizedTriggerValues.includes(context);
       });
     }
     
