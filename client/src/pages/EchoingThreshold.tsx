@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Link, useParams } from "wouter";
 import { Button } from "@/components/ui/button";
@@ -42,6 +42,9 @@ import {
 } from "@/components/ui/dialog";
 import { SoloExploration, type ExplorationCharacter, type ExplorationCompanion } from "@/components/SoloExploration";
 import type { BiomeType } from "@shared/mapEngine";
+import { useQuestOrchestrator } from "@/hooks/useQuestOrchestrator";
+import { convertQuestTemplateToQuestBlock } from "@/lib/questAdapter";
+import type { QuestEvent } from "@/lib/QuestOrchestrator";
 
 import tavernBg from "@assets/generated_images/cozy_medieval_tavern_interior.png";
 import eldricPortrait from "@assets/generated_images/grizzled_ranger_eldric_portrait.png";
@@ -867,6 +870,38 @@ export default function EchoingThreshold() {
   const [useNewExploration, setUseNewExploration] = useState(true);
   const [explorationBiome, setExplorationBiome] = useState<BiomeType>("forest");
 
+  const handleQuestEvent = useCallback((event: QuestEvent) => {
+    switch (event.type) {
+      case 'zone_enter':
+        toast({
+          title: `Entering ${event.data.zoneName as string}`,
+          description: event.data.isBossZone ? "The boss awaits..." : "Explore carefully.",
+        });
+        break;
+      case 'encounter_triggered':
+        toast({
+          title: "Encounter!",
+          description: `${event.data.enemies as number} enemies approach!`,
+          variant: "destructive",
+        });
+        break;
+      case 'portal_unlock':
+        toast({
+          title: "Portal Unlocked",
+          description: "A new path has opened!",
+        });
+        break;
+      case 'quest_complete':
+        toast({
+          title: "Quest Complete!",
+          description: `Finished in ${Math.floor((event.data.totalTime as number) / 60000)} minutes`,
+        });
+        break;
+    }
+  }, [toast]);
+
+  const questOrchestrator = useQuestOrchestrator(handleQuestEvent);
+
   const { data, isLoading, refetch } = useQuery({
     queryKey: ["threshold-session", id],
     queryFn: () => getThresholdSession(id!),
@@ -1036,11 +1071,22 @@ export default function EchoingThreshold() {
       return;
     }
     
-    const zoneIndex = 0;
-    const zone = activeQuest.zones[zoneIndex];
-    if (!zone) return;
+    const questBlock = convertQuestTemplateToQuestBlock(activeQuest);
+    questOrchestrator.initializeQuest(questBlock, character?.level || 1, `${id}_${Date.now()}`);
     
-    setExplorationBiome(themeToExplorationBiome(zone.theme));
+    const orchestratorZone = questOrchestrator.currentZone;
+    const zoneDef = questOrchestrator.state?.currentZoneDef;
+    
+    if (!orchestratorZone || !zoneDef) {
+      toast({
+        title: "Failed to Generate Zone",
+        description: "Could not create the quest zone. Please try again.",
+        variant: "destructive"
+      });
+      return;
+    }
+    
+    setExplorationBiome(zoneDef.biome as BiomeType);
     
     const wisScore = character?.wis || 10;
     const wisMod = Math.floor((wisScore - 10) / 2);
@@ -1058,30 +1104,66 @@ export default function EchoingThreshold() {
       }
     }
     
-    let cells = generateZoneMap(zone.theme, zone.size, zone.encounterDensity).map(c => ({
-      ...c,
-      revealed: revealKeys.has(`${c.q},${c.r}`) || (c.q === 0 && c.r === 0),
-    }));
+    const cells: HexCell[] = [];
+    orchestratorZone.hexes.forEach((hex, key) => {
+      const terrainMap: Record<string, TerrainType> = {
+        'grass': 'grass',
+        'dirt': 'road',
+        'stone': 'mountain',
+        'water': 'water',
+        'deep_water': 'water',
+        'mud': 'swamp',
+        'sand': 'grass',
+        'snow': 'mountain',
+        'cave_floor': 'cave',
+        'dungeon_floor': 'ruins'
+      };
+      
+      cells.push({
+        q: hex.q,
+        r: hex.r,
+        terrain: terrainMap[hex.terrain] || 'grass',
+        revealed: revealKeys.has(`${hex.q},${hex.r}`) || (hex.q === 0 && hex.r === 0),
+        hasEncounter: false,
+        hasLoot: hex.object === 'chest',
+        isObjective: false,
+        isPortal: orchestratorZone.exits.some(e => e.q === hex.q && e.r === hex.r)
+      });
+    });
     
-    const isFinalZone = zoneIndex === activeQuest.zones.length - 1;
-    const isBossQuest = !!activeQuest.bossId;
+    const encounters = questOrchestrator.encounters;
+    encounters.forEach(enc => {
+      const cell = cells.find(c => c.q === enc.hexPosition.q && c.r === enc.hexPosition.r);
+      if (cell) {
+        cell.hasEncounter = true;
+        cell.encounterType = enc.difficulty;
+      }
+    });
+    
+    const isFinalZone = zoneDef.order === questBlock.zones.length - 1;
+    const isBossQuest = zoneDef.isBossZone;
     
     if (isFinalZone && isBossQuest) {
-      const portal = cells.find(c => c.isPortal);
-      if (portal) {
-        portal.isPortal = false;
-        portal.isObjective = true;
-        portal.terrain = "ruins";
+      const bossEncounter = questOrchestrator.bossEncounter;
+      if (bossEncounter) {
+        const bossCell = cells.find(c => c.q === bossEncounter.arenaCenter.q && c.r === bossEncounter.arenaCenter.r);
+        if (bossCell) {
+          bossCell.isObjective = true;
+          bossCell.terrain = "ruins";
+        }
       }
     }
     
+    const entrance = orchestratorZone.entrances[0];
+    const startPos = entrance ? { q: entrance.q, r: entrance.r } : { q: 0, r: 0 };
+    
     setMapState({
       cells,
-      playerPosition: { q: 0, r: 0 },
-      zoneIndex,
-      zoneName: zone.name,
+      playerPosition: startPos,
+      zoneIndex: zoneDef.order,
+      zoneName: zoneDef.name,
     });
-    calculateMovementRange({ q: 0, r: 0 }, cells);
+    calculateMovementRange(startPos, cells);
     setGameMode("exploration");
   };
 
