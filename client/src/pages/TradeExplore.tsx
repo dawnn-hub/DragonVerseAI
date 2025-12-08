@@ -151,12 +151,13 @@ interface CombatEncounter {
 
 interface AttackOption {
   name: string;
-  type: 'weapon' | 'cantrip';
+  type: 'weapon' | 'cantrip' | 'spell';
   attackBonus: number;
   damageDice: string;
   damageBonus: number;
   damageType: string;
   breakdown: string[];
+  spellLevel?: number;
 }
 
 interface CombatResult {
@@ -229,6 +230,7 @@ export default function TradeExplore() {
   const [combatXPReward, setCombatXPReward] = useState(0);
   const [xpApplied, setXpApplied] = useState(false);
   const [playerCurrentHP, setPlayerCurrentHP] = useState<number | null>(null);
+  const [encounterSlotsUsed, setEncounterSlotsUsed] = useState<Record<string, number>>({});
   const [showLevelUpDialog, setShowLevelUpDialog] = useState(false);
   const [levelUpInfo, setLevelUpInfo] = useState<{
     professionName: string;
@@ -977,10 +979,30 @@ export default function TradeExplore() {
     const hasAvailableSlot = (spellLevel: number): boolean => {
       for (let lvl = spellLevel; lvl <= 9; lvl++) {
         const max = slotsMax[String(lvl)] || 0;
-        const used = slotsUsed[String(lvl)] || 0;
-        if (max > used) return true;
+        const characterUsed = slotsUsed[String(lvl)] || 0;
+        const encounterUsed = encounterSlotsUsed[String(lvl)] || 0;
+        const totalUsed = characterUsed + encounterUsed;
+        if (max > totalUsed) return true;
       }
       return false;
+    };
+    
+    const getAvailableSlotForLevel = (spellLevel: number): number | null => {
+      for (let lvl = spellLevel; lvl <= 9; lvl++) {
+        const max = slotsMax[String(lvl)] || 0;
+        const characterUsed = slotsUsed[String(lvl)] || 0;
+        const encounterUsed = encounterSlotsUsed[String(lvl)] || 0;
+        const totalUsed = characterUsed + encounterUsed;
+        if (max > totalUsed) return lvl;
+      }
+      return null;
+    };
+    
+    const getRemainingSlots = (level: number): number => {
+      const max = slotsMax[String(level)] || 0;
+      const characterUsed = slotsUsed[String(level)] || 0;
+      const encounterUsed = encounterSlotsUsed[String(level)] || 0;
+      return Math.max(0, max - characterUsed - encounterUsed);
     };
     
     const getPreparedSpells = () => {
@@ -1030,6 +1052,8 @@ export default function TradeExplore() {
     const preparedDamageSpells = getPreparedSpells();
     
     preparedDamageSpells.forEach(spell => {
+      if (!hasAvailableSlot(spell.level)) return;
+      
       let damageDice = spell.damage || '1d6';
       const damageType = spell.damageType || 'magic';
       
@@ -1042,19 +1066,21 @@ export default function TradeExplore() {
       const spellDamageMods = getSpellDamageModifiers(character as any, damageType, false);
       const totalDamageBonus = spellDamageMods.bonusDamage;
       
-      const breakdown = [`${abilityName} ${spellMod >= 0 ? '+' : ''}${spellMod}`, `Prof +${profBonus}`, `Lvl ${spell.level}`];
+      const remaining = getRemainingSlots(spell.level);
+      const breakdown = [`${abilityName} ${spellMod >= 0 ? '+' : ''}${spellMod}`, `Prof +${profBonus}`, `Lvl ${spell.level} (${remaining} slots)`];
       if (spellDamageMods.sources.length > 0) {
         breakdown.push(...spellDamageMods.sources);
       }
       
       options.push({
         name: `${spell.name} (Lvl ${spell.level})`,
-        type: 'cantrip',
+        type: 'spell',
         attackBonus: spellAttackBonus,
         damageDice: damageDice,
         damageBonus: totalDamageBonus,
         damageType: damageType,
-        breakdown
+        breakdown,
+        spellLevel: spell.level
       });
     });
     
@@ -1199,6 +1225,15 @@ export default function TradeExplore() {
   const handleCombatAttack = () => {
     if (!selectedAttack || !combatEncounter) return;
     
+    const usedSpellSlot = selectedAttack.type === 'spell' && selectedAttack.spellLevel;
+    if (usedSpellSlot) {
+      const spellLevel = selectedAttack.spellLevel!;
+      setEncounterSlotsUsed(prev => ({
+        ...prev,
+        [String(spellLevel)]: (prev[String(spellLevel)] || 0) + 1
+      }));
+    }
+    
     const attackRoll = Math.floor(Math.random() * 20) + 1;
     const critical = attackRoll === 20;
     const criticalMiss = attackRoll === 1;
@@ -1335,6 +1370,10 @@ export default function TradeExplore() {
       success: hit,
       message: `${selectedAttack.name}: ${message}`
     });
+    
+    if (usedSpellSlot) {
+      setSelectedAttack(null);
+    }
   };
 
   const handleFlee = () => {
@@ -1377,6 +1416,7 @@ export default function TradeExplore() {
     setCombatXPReward(0);
     setXpApplied(false);
     setShowProfessionXPDialog(false);
+    setEncounterSlotsUsed({});
   };
 
   const startCombat = (encounter: CombatEncounter) => {
@@ -2822,12 +2862,19 @@ export default function TradeExplore() {
                         >
                           <div className="flex items-center justify-between">
                             <div className="flex items-center gap-2">
-                              {option.type === 'cantrip' ? (
+                              {option.type === 'spell' ? (
+                                <span className="text-blue-400">✧</span>
+                              ) : option.type === 'cantrip' ? (
                                 <span className="text-purple-400">✦</span>
                               ) : (
                                 <Swords className="w-4 h-4 text-amber-400" />
                               )}
                               <span className="text-amber-100 font-medium">{option.name}</span>
+                              {option.type === 'spell' && option.spellLevel && (
+                                <Badge variant="outline" className="text-xs border-blue-500/50 text-blue-300 ml-1">
+                                  Slot
+                                </Badge>
+                              )}
                             </div>
                             <Badge variant="outline" className="text-xs border-amber-600/50 text-amber-200">
                               +{option.attackBonus} to hit
