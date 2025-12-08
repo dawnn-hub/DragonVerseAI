@@ -88,6 +88,7 @@ export interface LairAction {
   name: string;
   description: string;
   triggerCondition: 'initiative_20' | 'phase_change' | 'hp_threshold' | 'turn_count';
+  triggerValue?: number | number[];
   effect: {
     type: 'damage' | 'terrain' | 'summon' | 'debuff' | 'movement';
     areaShape: 'cone' | 'line' | 'sphere' | 'cube' | 'custom';
@@ -99,6 +100,7 @@ export interface LairAction {
   };
   visualEffect: string;
   cooldown: number;
+  turnInterval?: number;
 }
 
 export interface LegendaryAction {
