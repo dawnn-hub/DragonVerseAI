@@ -2609,8 +2609,12 @@ export default function EchoingThreshold() {
           </div>
           <div className="flex gap-3">
             <div className="flex items-center gap-2 p-2 bg-amber-900/40 rounded-lg border border-amber-700">
-              <div className="w-10 h-10 rounded-full bg-amber-800 flex items-center justify-center border-2 border-amber-500">
-                <span className="text-amber-100 font-bold text-sm">{character.name.charAt(0)}</span>
+              <div className="w-10 h-10 rounded-full overflow-hidden border-2 border-amber-500 bg-amber-800 flex items-center justify-center">
+                {character.portrait ? (
+                  <img src={character.portrait} alt={character.name} className="w-full h-full object-cover" />
+                ) : (
+                  <span className="text-amber-100 font-bold text-sm">{character.name.charAt(0)}</span>
+                )}
               </div>
               <div>
                 <p className="text-amber-100 text-sm font-semibold">{character.name}</p>
