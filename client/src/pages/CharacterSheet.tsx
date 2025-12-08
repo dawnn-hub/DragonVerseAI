@@ -612,37 +612,85 @@ function ItemTooltip({ item, character }: ItemTooltipProps) {
         </div>
       )}
       
-      {/* Magic Item Bonuses */}
-      {itemData.magical && (
-        <div className="space-y-1 text-sm">
-          {itemData.savingThrowBonus && (
-            <div className="flex items-baseline gap-2">
-              <span className="font-semibold text-purple-800">Saving Throws:</span>
-              <span className="text-purple-900">+{itemData.savingThrowBonus}</span>
-            </div>
-          )}
-          {itemData.spellAttackBonus && (
-            <div className="flex items-baseline gap-2">
-              <span className="font-semibold text-purple-800">Spell Attack:</span>
-              <span className="text-purple-900">+{itemData.spellAttackBonus}</span>
-            </div>
-          )}
-          {itemData.spellSaveDCBonus && (
-            <div className="flex items-baseline gap-2">
-              <span className="font-semibold text-purple-800">Spell Save DC:</span>
-              <span className="text-purple-900">+{itemData.spellSaveDCBonus}</span>
-            </div>
-          )}
-        </div>
-      )}
+      {/* Magic Item Bonuses - check both top-level and properties */}
+      {(() => {
+        const props = (itemData.properties && typeof itemData.properties === 'object' && !Array.isArray(itemData.properties)) 
+          ? itemData.properties as Record<string, any> : {};
+        const acBonus = itemData.acBonus || props.acBonus;
+        const saveBonus = itemData.savingThrowBonus || props.saveBonus || props.savingThrowBonus;
+        const spellAttack = itemData.spellAttackBonus || props.spellAttackBonus;
+        const spellDC = itemData.spellSaveDCBonus || props.spellSaveDCBonus;
+        const setConstitution = props.setConstitution;
+        const setStrength = props.setStrength;
+        const setDexterity = props.setDexterity;
+        const hasAnyBonus = acBonus || saveBonus || spellAttack || spellDC || setConstitution || setStrength || setDexterity;
+        
+        if (!hasAnyBonus && !itemData.magical) return null;
+        
+        return (
+          <div className="space-y-1 text-sm">
+            {acBonus && (
+              <div className="flex items-baseline gap-2">
+                <span className="font-semibold text-purple-800">Armor Class:</span>
+                <span className="text-purple-900">+{acBonus}</span>
+              </div>
+            )}
+            {saveBonus && (
+              <div className="flex items-baseline gap-2">
+                <span className="font-semibold text-purple-800">Saving Throws:</span>
+                <span className="text-purple-900">+{saveBonus}</span>
+              </div>
+            )}
+            {spellAttack && (
+              <div className="flex items-baseline gap-2">
+                <span className="font-semibold text-purple-800">Spell Attack:</span>
+                <span className="text-purple-900">+{spellAttack}</span>
+              </div>
+            )}
+            {spellDC && (
+              <div className="flex items-baseline gap-2">
+                <span className="font-semibold text-purple-800">Spell Save DC:</span>
+                <span className="text-purple-900">+{spellDC}</span>
+              </div>
+            )}
+            {setConstitution && (
+              <div className="flex items-baseline gap-2">
+                <span className="font-semibold text-purple-800">Constitution:</span>
+                <span className="text-purple-900">Set to {setConstitution}</span>
+              </div>
+            )}
+            {setStrength && (
+              <div className="flex items-baseline gap-2">
+                <span className="font-semibold text-purple-800">Strength:</span>
+                <span className="text-purple-900">Set to {setStrength}</span>
+              </div>
+            )}
+            {setDexterity && (
+              <div className="flex items-baseline gap-2">
+                <span className="font-semibold text-purple-800">Dexterity:</span>
+                <span className="text-purple-900">Set to {setDexterity}</span>
+              </div>
+            )}
+          </div>
+        );
+      })()}
       
-      {/* Attunement */}
-      {itemData.requiresAttunement && (
-        <p className="text-sm text-purple-700 italic flex items-center gap-1">
-          <Sparkles className="w-3 h-3" />
-          (Requires Attunement{itemData.attunementRestriction ? ` ${itemData.attunementRestriction}` : ''})
-        </p>
-      )}
+      {/* Attunement - check both top-level and properties */}
+      {(() => {
+        const props = (itemData.properties && typeof itemData.properties === 'object' && !Array.isArray(itemData.properties)) 
+          ? itemData.properties as Record<string, any> : {};
+        const requiresAttunement = itemData.requiresAttunement || props.requiresAttunement;
+        const attunementRestriction = itemData.attunementRestriction || props.attunementRestriction;
+        
+        if (!requiresAttunement) return null;
+        
+        return (
+          <p className="text-sm text-purple-700 italic flex items-center gap-1">
+            <Sparkles className="w-3 h-3" />
+            (Requires Attunement{attunementRestriction ? ` ${attunementRestriction}` : ''})
+          </p>
+        );
+      })()}
       
       {/* Weight and Value */}
       <div className="flex gap-4 text-xs text-amber-600">
@@ -1241,6 +1289,7 @@ export default function CharacterSheet() {
     const slotDef = EQUIPMENT_SLOTS[slotId];
     const itemCategory = item.category || item.type;
     const itemSubtype = (item.subtype || item.name || '').toLowerCase();
+    const itemName = (item.name || '').toLowerCase();
     
     if (itemCategory && slotDef.validCategories.includes(itemCategory)) {
       return true;
@@ -1259,6 +1308,14 @@ export default function CharacterSheet() {
     }
     
     if (slotId === 'chest' && item.type === 'armor') return true;
+    
+    // Special handling for crafted items - check item type directly
+    if ((slotId === 'ring1' || slotId === 'ring2') && (item.type === 'ring' || itemName.includes('ring'))) {
+      return true;
+    }
+    if (slotId === 'neck' && (item.type === 'amulet' || itemName.includes('amulet') || itemName.includes('necklace') || itemName.includes('pendant'))) {
+      return true;
+    }
     
     return false;
   };

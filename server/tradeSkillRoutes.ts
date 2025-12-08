@@ -2535,6 +2535,21 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
             (mergedProperties as any).weaponProperties = weaponProperties;
           }
           
+          // Map item type to category for equipment slot detection
+          const typeToCategory: Record<string, string> = {
+            'weapon': 'weapon',
+            'armor': 'armor',
+            'shield': 'shield',
+            'ring': 'ring',
+            'amulet': 'wondrousItem',
+            'potion': 'potion',
+            'scroll': 'scroll',
+            'wand': 'wand',
+            'rod': 'rod',
+            'staff': 'staff',
+          };
+          const itemCategory = typeToCategory[outputItem.type] || outputItem.type;
+          
           createdItem = {
             ...outputItem,
             name: generatedName.fullName,
@@ -2542,6 +2557,8 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
             description: outputItem.type === 'weapon' 
               ? `${originalDesc}. Crafted by: ${character.name}`
               : generatedName.displayDescription,
+            category: itemCategory,
+            subtype: outputItem.type,
             properties: mergedProperties,
             quantity: 1,
             source: `crafted:${professionSlug}`,
