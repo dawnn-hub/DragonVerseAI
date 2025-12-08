@@ -244,9 +244,8 @@ export function IsometricSceneRenderer({
     const highlightLayer = new PIXI.Container();
     highlightLayer.zIndex = 3;
     
-    const entityLayer = new PIXI.Container();
-    entityLayer.zIndex = 4;
-    entityLayer.sortableChildren = true;
+    const playerGlowLayer = new PIXI.Container();
+    playerGlowLayer.zIndex = 4;
 
     const fogLayer = new PIXI.Container();
     fogLayer.zIndex = 5;
@@ -284,9 +283,10 @@ export function IsometricSceneRenderer({
           objSprite.x = x;
           objSprite.y = y;
           
-          const objScale = hex.object.includes('tree') ? 0.12 : 0.08;
+          const isTree = hex.object.includes('tree');
+          const objScale = isTree ? 0.12 : 0.08;
           objSprite.scale.set(objScale);
-          objSprite.zIndex = (hex.q + hex.r) * 10 + 5;
+          objSprite.zIndex = (hex.q + hex.r) * 10 + (isTree ? 8 : 5);
           objectLayer.addChild(objSprite);
           
           const shadow = new PIXI.Graphics();
@@ -329,9 +329,27 @@ export function IsometricSceneRenderer({
       if (!visibleHexes.has(hexKey(entity.position.q, entity.position.r))) continue;
       
       const { x, y } = hexToIsometric(entity.position.q, entity.position.r);
+      const depthIndex = (entity.position.q + entity.position.r) * 10;
+      
+      if (entity.type === 'player') {
+        const glowContainer = new PIXI.Container();
+        for (let i = 3; i > 0; i--) {
+          const glow = new PIXI.Graphics();
+          glow.circle(0, 0, 20 + i * 8);
+          glow.fill({ color: 0x4ade80, alpha: 0.12 - i * 0.03 });
+          glowContainer.addChild(glow);
+        }
+        const coreGlow = new PIXI.Graphics();
+        coreGlow.circle(0, 0, 16);
+        coreGlow.fill({ color: 0x22c55e, alpha: 0.4 });
+        glowContainer.addChild(coreGlow);
+        glowContainer.x = x;
+        glowContainer.y = y - 10;
+        playerGlowLayer.addChild(glowContainer);
+      }
       
       const entityContainer = new PIXI.Container();
-      entityContainer.zIndex = (entity.position.q + entity.position.r) * 10 + 10;
+      entityContainer.zIndex = depthIndex + 3;
       
       const selectionCircle = new PIXI.Graphics();
       selectionCircle.ellipse(0, 5, 18, 9);
@@ -409,14 +427,14 @@ export function IsometricSceneRenderer({
       entityContainer.x = x;
       entityContainer.y = y;
       
-      entityLayer.addChild(entityContainer);
+      objectLayer.addChild(entityContainer);
     }
 
     sceneContainer.addChild(terrainLayer);
     sceneContainer.addChild(shadowLayer);
     sceneContainer.addChild(objectLayer);
     sceneContainer.addChild(highlightLayer);
-    sceneContainer.addChild(entityLayer);
+    sceneContainer.addChild(playerGlowLayer);
     sceneContainer.addChild(fogLayer);
   }, [zone, playerPosition, entities, visibleHexes, selectedHex, highlightedHexes, camera, zoom, texturesLoaded, getTerrainTexture, getObjectTexture, getCharacterTexture]);
 

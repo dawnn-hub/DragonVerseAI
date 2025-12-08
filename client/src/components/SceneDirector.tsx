@@ -476,9 +476,8 @@ export function SceneDirector({
     const highlightLayer = new PIXI.Container();
     highlightLayer.zIndex = 5;
     
-    const entityLayer = new PIXI.Container();
-    entityLayer.zIndex = 6;
-    entityLayer.sortableChildren = true;
+    const playerGlowLayer = new PIXI.Container();
+    playerGlowLayer.zIndex = 6;
     
     const aoeLayer = new PIXI.Container();
     aoeLayer.zIndex = 7;
@@ -566,7 +565,8 @@ export function SceneDirector({
           }
           
           objSprite.scale.set(scale);
-          objSprite.zIndex = depthIndex + 5;
+          const isTree = hex.object.includes('tree');
+          objSprite.zIndex = depthIndex + (isTree ? 8 : 5);
           objSprite.alpha = Math.max(0.6, lightIntensity);
           objectLayer.addChild(objSprite);
           
@@ -662,9 +662,32 @@ export function SceneDirector({
       
       const { x, y } = hexToIsometric(entity.position.q, entity.position.r);
       const lightIntensity = calculateLightIntensity(entity.position.q, entity.position.r);
+      const depthIndex = (entity.position.q + entity.position.r) * 10;
+      
+      if (entity.type === 'player') {
+        const glowContainer = new PIXI.Container();
+        
+        for (let i = 3; i > 0; i--) {
+          const glow = new PIXI.Graphics();
+          const glowSize = 20 + i * 8;
+          const glowAlpha = (0.15 - i * 0.03) * (0.7 + Math.sin(time * 3) * 0.3);
+          glow.circle(0, 0, glowSize);
+          glow.fill({ color: 0x4ade80, alpha: glowAlpha });
+          glowContainer.addChild(glow);
+        }
+        
+        const coreGlow = new PIXI.Graphics();
+        coreGlow.circle(0, 0, 16);
+        coreGlow.fill({ color: 0x22c55e, alpha: 0.4 + Math.sin(time * 4) * 0.15 });
+        glowContainer.addChild(coreGlow);
+        
+        glowContainer.x = x;
+        glowContainer.y = y - 10;
+        playerGlowLayer.addChild(glowContainer);
+      }
       
       const entityContainer = new PIXI.Container();
-      entityContainer.zIndex = (entity.position.q + entity.position.r) * 10 + 20;
+      entityContainer.zIndex = depthIndex + 3;
       entityContainer.eventMode = 'static';
       entityContainer.cursor = 'pointer';
       entityContainer.on('pointerdown', () => onEntityClick?.(entity.id));
@@ -772,7 +795,7 @@ export function SceneDirector({
       entityContainer.x = x;
       entityContainer.y = y;
       
-      entityLayer.addChild(entityContainer);
+      objectLayer.addChild(entityContainer);
     }
 
     for (const light of lightSources) {
@@ -824,7 +847,7 @@ export function SceneDirector({
     sceneContainer.addChild(objectLayer);
     sceneContainer.addChild(movementLayer);
     sceneContainer.addChild(highlightLayer);
-    sceneContainer.addChild(entityLayer);
+    sceneContainer.addChild(playerGlowLayer);
     sceneContainer.addChild(aoeLayer);
     sceneContainer.addChild(fogLayer);
     sceneContainer.addChild(lightingLayer);
