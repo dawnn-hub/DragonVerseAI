@@ -165,6 +165,8 @@ interface CombatState {
   playerActionUsed: boolean;
   playerBonusUsed: boolean;
   playerMovementUsed: number;
+  playerCurrentHp: number;
+  playerMaxHp: number;
 }
 
 const ENCOUNTER_MONSTERS: Record<string, Omit<CombatEnemy, "id" | "position" | "initiative" | "isActive">> = {
@@ -880,6 +882,7 @@ export default function EchoingThreshold() {
     });
     
     setMapState({ ...currentMapState, cells: updatedCells });
+    const currentHp = character.currentHitPoints || character.maxHitPoints;
     setCombatState({
       enemies,
       turnOrder,
@@ -888,12 +891,14 @@ export default function EchoingThreshold() {
       playerActionUsed: false,
       playerBonusUsed: false,
       playerMovementUsed: 0,
+      playerCurrentHp: currentHp,
+      playerMaxHp: character.maxHitPoints,
     });
     setGameMode("combat");
     setMovementRange(new Set());
     
     if (turnOrder[0].type !== "player") {
-      setTimeout(() => processFirstEnemyTurns(enemies, turnOrder), 500);
+      setTimeout(() => processFirstEnemyTurns(enemies, turnOrder, currentHp), 500);
     }
     
     toast({
@@ -903,9 +908,10 @@ export default function EchoingThreshold() {
     });
   };
 
-  const processFirstEnemyTurns = (enemies: CombatEnemy[], turnOrder: { id: string; type: "player" | "enemy"; initiative: number }[]) => {
+  const processFirstEnemyTurns = (enemies: CombatEnemy[], turnOrder: { id: string; type: "player" | "enemy"; initiative: number }[], initialHp: number) => {
     const logs: string[] = [];
     let currentIdx = 0;
+    let totalDamage = 0;
     
     while (turnOrder[currentIdx]?.type === "enemy") {
       const enemyId = turnOrder[currentIdx].id;
@@ -920,6 +926,7 @@ export default function EchoingThreshold() {
           if (attackRoll === 20 || totalAttack >= playerAc) {
             const damage = rollDice(attack.damage);
             const finalDamage = attackRoll === 20 ? damage * 2 : damage;
+            totalDamage += finalDamage;
             logs.push(attackRoll === 20
               ? `CRITICAL! ${enemy.name} hits for ${finalDamage}!`
               : `${enemy.name} hits for ${finalDamage}!`);
@@ -933,9 +940,15 @@ export default function EchoingThreshold() {
     }
     
     const playerTurnIndex = turnOrder.findIndex(t => t.type === "player");
+    const newPlayerHp = Math.max(0, initialHp - totalDamage);
+    
+    if (newPlayerHp <= 0) {
+      logs.push(`${character?.name || "Hero"} falls unconscious!`);
+    }
     
     setCombatState(prev => {
       if (!prev) return prev;
+      
       return {
         ...prev,
         currentTurnIndex: playerTurnIndex >= 0 ? playerTurnIndex : 0,
@@ -943,8 +956,25 @@ export default function EchoingThreshold() {
         playerActionUsed: false,
         playerBonusUsed: false,
         playerMovementUsed: 0,
+        playerCurrentHp: newPlayerHp,
       };
     });
+    
+    if (newPlayerHp <= 0) {
+      setTimeout(() => {
+        toast({
+          title: "Defeated!",
+          description: "You have fallen in battle. Retreating to the inn...",
+          variant: "destructive",
+        });
+        setTimeout(() => {
+          setCombatState(null);
+          setSelectedEnemy(null);
+          setGameMode("inn");
+          setMapState(null);
+        }, 1000);
+      }, 500);
+    }
   };
 
   const handleHexClick = (cell: HexCell) => {
@@ -1508,6 +1538,7 @@ export default function EchoingThreshold() {
       if (!isPlayerTurn) return;
       
       const logs: string[] = [];
+      let totalDamage = 0;
       let newTurnIndex = (combatState.currentTurnIndex + 1) % combatState.turnOrder.length;
       
       while (combatState.turnOrder[newTurnIndex].type === "enemy") {
@@ -1524,6 +1555,7 @@ export default function EchoingThreshold() {
             if (attackRoll === 20 || totalAttack >= playerAc) {
               const damage = rollDice(attack.damage);
               const finalDamage = attackRoll === 20 ? damage * 2 : damage;
+              totalDamage += finalDamage;
               logs.push(attackRoll === 20
                 ? `CRITICAL! ${enemy.name} hits for ${finalDamage}!`
                 : `${enemy.name} hits for ${finalDamage}!`);
@@ -1538,8 +1570,12 @@ export default function EchoingThreshold() {
         if (combatState.turnOrder[newTurnIndex].type === "player") break;
       }
       
+      const currentHp = combatState.playerCurrentHp;
+      const newHp = Math.max(0, currentHp - totalDamage);
+      
       setCombatState(prev => {
         if (!prev) return prev;
+        
         return {
           ...prev,
           currentTurnIndex: newTurnIndex,
@@ -1547,8 +1583,25 @@ export default function EchoingThreshold() {
           playerActionUsed: false,
           playerBonusUsed: false,
           playerMovementUsed: 0,
+          playerCurrentHp: newHp,
         };
       });
+      
+      if (newHp <= 0) {
+        setTimeout(() => handlePlayerDeath(), 500);
+      }
+    };
+    
+    const handlePlayerDeath = () => {
+      toast({
+        title: "Defeated!",
+        description: "You have fallen in battle. Retreating to the inn...",
+        variant: "destructive",
+      });
+      
+      setTimeout(() => {
+        endCombat(false);
+      }, 1000);
     };
     
     const endCombat = (victory: boolean) => {
@@ -1603,9 +1656,19 @@ export default function EchoingThreshold() {
               </Badge>
             </div>
             <div className="flex items-center gap-2 px-2 py-1 bg-red-900/50 rounded">
+              <Heart className={`w-4 h-4 ${combatState.playerCurrentHp <= combatState.playerMaxHp / 4 ? "text-red-500 animate-pulse" : "text-red-400"}`} />
               <span className="text-red-200 text-sm">{character.name}</span>
-              <Badge variant="outline" className="border-red-600 text-red-300 text-xs">
-                HP: {character.currentHitPoints || character.maxHitPoints}/{character.maxHitPoints}
+              <Badge 
+                variant="outline" 
+                className={`text-xs ${
+                  combatState.playerCurrentHp <= combatState.playerMaxHp / 4 
+                    ? "border-red-500 text-red-400 animate-pulse" 
+                    : combatState.playerCurrentHp <= combatState.playerMaxHp / 2
+                      ? "border-orange-500 text-orange-400"
+                      : "border-green-600 text-green-400"
+                }`}
+              >
+                {combatState.playerCurrentHp}/{combatState.playerMaxHp}
               </Badge>
             </div>
           </div>
