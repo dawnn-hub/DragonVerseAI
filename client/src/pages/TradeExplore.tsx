@@ -313,7 +313,8 @@ export default function TradeExplore() {
       if (!res.ok) return [];
       return res.json();
     },
-    enabled: !!characterId
+    enabled: !!characterId,
+    staleTime: 0
   });
 
   useEffect(() => {
