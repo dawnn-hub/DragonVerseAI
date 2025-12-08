@@ -1409,8 +1409,19 @@ export default function EchoingThreshold() {
     const questBlock = convertQuestTemplateToQuestBlock(activeQuest);
     questOrchestrator.initializeQuest(questBlock, character?.level || 1, `${id}_${Date.now()}`);
     
-    const orchestratorZone = questOrchestrator.currentZone;
-    const zoneDef = questOrchestrator.state?.currentZoneDef;
+    const orchestratorInstance = questOrchestrator.orchestrator;
+    if (!orchestratorInstance) {
+      toast({
+        title: "Failed to Generate Zone",
+        description: "Could not initialize quest orchestrator. Please try again.",
+        variant: "destructive"
+      });
+      return;
+    }
+    
+    const orchestratorState = orchestratorInstance.getState();
+    const orchestratorZone = orchestratorState.currentZone;
+    const zoneDef = orchestratorState.currentZoneDef;
     
     if (!orchestratorZone || !zoneDef) {
       toast({
@@ -1466,7 +1477,7 @@ export default function EchoingThreshold() {
       });
     });
     
-    const encounters = questOrchestrator.encounters;
+    const encounters = orchestratorState.encounters;
     encounters.forEach(enc => {
       const cell = cells.find(c => c.q === enc.hexPosition.q && c.r === enc.hexPosition.r);
       if (cell) {
@@ -1479,7 +1490,7 @@ export default function EchoingThreshold() {
     const isBossQuest = zoneDef.isBossZone;
     
     if (isFinalZone && isBossQuest) {
-      const bossEncounter = questOrchestrator.bossEncounter;
+      const bossEncounter = orchestratorState.bossEncounter;
       if (bossEncounter) {
         const bossCell = cells.find(c => c.q === bossEncounter.arenaCenter.q && c.r === bossEncounter.arenaCenter.r);
         if (bossCell) {
