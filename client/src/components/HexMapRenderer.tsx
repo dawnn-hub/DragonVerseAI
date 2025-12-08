@@ -20,7 +20,7 @@ import ruinsWall from '@assets/generated_images/ruins_wall_map_sprite.png';
 import stalagmite from '@assets/generated_images/cave_stalagmite_sprite.png';
 import chest from '@assets/generated_images/treasure_chest_sprite.png';
 import bridge from '@assets/generated_images/wooden_bridge_sprite.png';
-import campfire from '@assets/generated_images/campfire_map_sprite.png';
+import campfire from '@assets/generated_images/transparent_campfire_sprite_icon.png';
 import bush from '@assets/generated_images/bush_shrub_map_sprite.png';
 import smallRock from '@assets/generated_images/small_rocks_map_sprite.png';
 import tent from '@assets/generated_images/medieval_tent_sprite.png';
@@ -153,7 +153,7 @@ export function HexMapRenderer({
   const getHexCorners = useCallback((centerX: number, centerY: number, size: number) => {
     const corners: { x: number; y: number }[] = [];
     for (let i = 0; i < 6; i++) {
-      const angle = (Math.PI / 3) * i - Math.PI / 6;
+      const angle = (Math.PI / 3) * i;
       corners.push({
         x: centerX + size * Math.cos(angle),
         y: centerY + size * Math.sin(angle),
