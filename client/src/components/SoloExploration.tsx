@@ -16,7 +16,7 @@ import {
   Moon,
   Sun
 } from 'lucide-react';
-import { HexMapRenderer } from './HexMapRenderer';
+import { IsometricSceneRenderer } from './IsometricSceneRenderer';
 import { 
   generateMap, 
   hexKey, 
@@ -374,14 +374,13 @@ export function SoloExploration({
   return (
     <div className="flex h-full bg-gray-900">
       <div className="flex-1 relative">
-        <HexMapRenderer
+        <IsometricSceneRenderer
           zone={zone}
           playerPosition={playerPosition}
           entities={entities}
           visibleHexes={visibleHexes}
           selectedHex={selectedHex}
           highlightedHexes={highlightedHexes}
-          hexSize={48}
           onHexClick={handleHexClick}
           onHexHover={handleHexHover}
         />
