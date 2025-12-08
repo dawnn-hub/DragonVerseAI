@@ -191,6 +191,7 @@ interface CombatState {
   playerCurrentHp: number;
   playerMaxHp: number;
   companions?: CombatCompanion[];
+  activeEncounterId?: string;
 }
 
 interface CombatCompanion {
@@ -1404,17 +1405,9 @@ export default function EchoingThreshold() {
     
     const plannedEncounter = questOrchestrator.checkEncounterTrigger(encounterCell.q, encounterCell.r);
     
-    if (plannedEncounter) {
-      questOrchestrator.markEncounterComplete(plannedEncounter.id, true);
-    }
-    
     const zone = activeQuest.zones[currentMapState.zoneIndex];
     const themeMonsters = THEME_ENCOUNTERS[zone.theme] || THEME_ENCOUNTERS.forest;
     
-    const baseEnemyCount = plannedEncounter 
-      ? (plannedEncounter.difficulty === 'deadly' ? 4 : plannedEncounter.difficulty === 'hard' ? 3 : plannedEncounter.difficulty === 'medium' ? 2 : 1)
-      : Math.floor(Math.random() * 2) + 1 + (zone.encounterDensity === "high" ? 1 : 0);
-    const enemyCount = baseEnemyCount;
     const enemies: CombatEnemy[] = [];
     
     const playerNeighbors = getNeighbors(encounterCell.q, encounterCell.r);
@@ -1427,34 +1420,83 @@ export default function EchoingThreshold() {
     
     const usedSpawns = new Set<string>();
     
-    const enemyTypes = plannedEncounter?.enemies || [];
-    
-    for (let i = 0; i < enemyCount && i < validSpawns.length; i++) {
-      let monsterType: string;
-      if (enemyTypes.length > 0 && i < enemyTypes.length) {
-        monsterType = enemyTypes[i].monsterId;
-      } else {
-        monsterType = themeMonsters[Math.floor(Math.random() * themeMonsters.length)];
+    if (plannedEncounter && plannedEncounter.enemies.length > 0) {
+      let spawnCursor = 0;
+      
+      const findNextFallbackSpawn = (): { q: number; r: number } | null => {
+        while (spawnCursor < validSpawns.length) {
+          const spawn = validSpawns[spawnCursor];
+          const spawnKey = `${spawn.q},${spawn.r}`;
+          if (!usedSpawns.has(spawnKey)) {
+            usedSpawns.add(spawnKey);
+            spawnCursor++;
+            return spawn;
+          }
+          spawnCursor++;
+        }
+        return null;
+      };
+      
+      for (const enemyDef of plannedEncounter.enemies) {
+        const monsterTemplate = ENCOUNTER_MONSTERS[enemyDef.monsterId];
+        if (!monsterTemplate) continue;
+        
+        let spawn: { q: number; r: number } | null = null;
+        
+        if (enemyDef.position) {
+          const posKey = `${enemyDef.position.q},${enemyDef.position.r}`;
+          if (!usedSpawns.has(posKey)) {
+            spawn = enemyDef.position;
+            usedSpawns.add(posKey);
+          } else {
+            console.warn(`Orchestrator position ${posKey} already occupied, using fallback`);
+            spawn = findNextFallbackSpawn();
+          }
+        } else {
+          spawn = findNextFallbackSpawn();
+        }
+        
+        if (!spawn) {
+          console.warn(`Ran out of spawn positions for planned encounter ${plannedEncounter.id}`);
+          break;
+        }
+        
+        const enemyDexMod = Math.floor(Math.random() * 4) - 1;
+        
+        enemies.push({
+          id: `enemy-${enemies.length}-${Date.now()}`,
+          ...monsterTemplate,
+          currentHp: monsterTemplate.maxHp,
+          position: { q: spawn.q, r: spawn.r },
+          initiative: Math.floor(Math.random() * 20) + 1 + enemyDexMod,
+          isActive: true,
+        });
       }
-      const monsterTemplate = ENCOUNTER_MONSTERS[monsterType];
-      if (!monsterTemplate) continue;
+    } else {
+      const baseEnemyCount = Math.floor(Math.random() * 2) + 1 + (zone.encounterDensity === "high" ? 1 : 0);
       
-      const spawn = validSpawns[i];
-      const spawnKey = `${spawn.q},${spawn.r}`;
-      
-      if (usedSpawns.has(spawnKey)) continue;
-      usedSpawns.add(spawnKey);
-      
-      const enemyDexMod = Math.floor(Math.random() * 4) - 1;
-      
-      enemies.push({
-        id: `enemy-${i}-${Date.now()}`,
-        ...monsterTemplate,
-        currentHp: monsterTemplate.maxHp,
-        position: { q: spawn.q, r: spawn.r },
-        initiative: Math.floor(Math.random() * 20) + 1 + enemyDexMod,
-        isActive: true,
-      });
+      for (let i = 0; i < baseEnemyCount && i < validSpawns.length; i++) {
+        const monsterType = themeMonsters[Math.floor(Math.random() * themeMonsters.length)];
+        const monsterTemplate = ENCOUNTER_MONSTERS[monsterType];
+        if (!monsterTemplate) continue;
+        
+        const spawn = validSpawns[i];
+        const spawnKey = `${spawn.q},${spawn.r}`;
+        
+        if (usedSpawns.has(spawnKey)) continue;
+        usedSpawns.add(spawnKey);
+        
+        const enemyDexMod = Math.floor(Math.random() * 4) - 1;
+        
+        enemies.push({
+          id: `enemy-${i}-${Date.now()}`,
+          ...monsterTemplate,
+          currentHp: monsterTemplate.maxHp,
+          position: { q: spawn.q, r: spawn.r },
+          initiative: Math.floor(Math.random() * 20) + 1 + enemyDexMod,
+          isActive: true,
+        });
+      }
     }
     
     if (enemies.length === 0) {
@@ -1514,6 +1556,7 @@ export default function EchoingThreshold() {
       playerCurrentHp: currentHp,
       playerMaxHp: character.maxHitPoints,
       companions: companionCombatants,
+      activeEncounterId: plannedEncounter?.id,
     });
     setGameMode("combat");
     setMovementRange(new Set());
@@ -1811,6 +1854,11 @@ export default function EchoingThreshold() {
   };
 
   const returnToInn = () => {
+    if (combatState?.activeEncounterId && questOrchestrator.state) {
+      questOrchestrator.markEncounterComplete(combatState.activeEncounterId, false);
+    }
+    setCombatState(null);
+    setSelectedEnemy(null);
     setGameMode("inn");
     setMapState(null);
     setMovementRange(new Set());
@@ -2567,6 +2615,11 @@ export default function EchoingThreshold() {
       
       const defeatedEnemies = combatState.enemies.filter(e => !e.isActive);
       const defeatedBoss = defeatedEnemies.find(e => e.isBoss);
+      const activeEncounterId = combatState.activeEncounterId;
+      
+      if (activeEncounterId && questOrchestrator.state) {
+        questOrchestrator.markEncounterComplete(activeEncounterId, victory);
+      }
       
       const updatedCells = mapState.cells.map(c => ({
         ...c,
@@ -2582,6 +2635,21 @@ export default function EchoingThreshold() {
         let totalGold = 0;
         const lootItems: string[] = [];
         
+        const activeEncounter = activeEncounterId && questOrchestrator.state
+          ? questOrchestrator.state.encounters.find(e => e.id === activeEncounterId)
+          : null;
+        
+        if (activeEncounter?.lootTable) {
+          for (const lootEntry of activeEncounter.lootTable) {
+            if (Math.random() < (lootEntry.chance || 1)) {
+              const quantity = lootEntry.quantity || 1;
+              for (let i = 0; i < quantity; i++) {
+                lootItems.push(lootEntry.itemId);
+              }
+            }
+          }
+        }
+        
         for (const enemy of defeatedEnemies) {
           const xp = CR_TO_XP[enemy.cr] || Math.floor(enemy.cr * 200);
           totalXp += xp;
@@ -2589,15 +2657,17 @@ export default function EchoingThreshold() {
           const goldDrop = Math.floor(Math.random() * (enemy.cr + 1) * 5) + Math.ceil(enemy.cr * 2);
           totalGold += goldDrop;
           
-          const lootChance = enemy.isBoss ? 1.0 : (enemy.cr >= 2 ? 0.4 : enemy.cr >= 1 ? 0.25 : 0.15);
-          if (Math.random() < lootChance) {
-            const tableKey = enemy.isBoss ? "boss" : (enemy.cr >= 2 ? "rare" : enemy.cr >= 1 ? "uncommon" : "common");
-            const table = LOOT_TABLES[tableKey] || LOOT_TABLES.common;
-            const item = table[Math.floor(Math.random() * table.length)];
-            if (item.name !== "Gold Pieces") {
-              lootItems.push(item.name);
-            } else {
-              totalGold += item.value * (Math.floor(Math.random() * 3) + 1);
+          if (!activeEncounter?.lootTable) {
+            const lootChance = enemy.isBoss ? 1.0 : (enemy.cr >= 2 ? 0.4 : enemy.cr >= 1 ? 0.25 : 0.15);
+            if (Math.random() < lootChance) {
+              const tableKey = enemy.isBoss ? "boss" : (enemy.cr >= 2 ? "rare" : enemy.cr >= 1 ? "uncommon" : "common");
+              const table = LOOT_TABLES[tableKey] || LOOT_TABLES.common;
+              const item = table[Math.floor(Math.random() * table.length)];
+              if (item.name !== "Gold Pieces") {
+                lootItems.push(item.name);
+              } else {
+                totalGold += item.value * (Math.floor(Math.random() * 3) + 1);
+              }
             }
           }
         }
