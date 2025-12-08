@@ -2822,6 +2822,102 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
     abilityScores: { any: 2, anyCount: 1 }, // TCoE flexible
     naturalArmor: 13, // Chameleon Carapace: 13 + DEX when unarmored
   },
+  
+  // ===== THIRD-PARTY / HOMEBREW RACES =====
+  
+  // ALSEID (Kobold Press - Tome of Heroes)
+  'alseid': {
+    name: 'Alseid',
+    description: 'Alseid are graceful fey with the lower bodies of deer. They are protectors of sacred groves and woodlands.',
+    abilityScores: { dex: 2, wis: 1 },
+    darkvision: 60,
+    skillProficiencies: ['nature'],
+    speedBonus: 5, // 35 ft base speed
+    feyAncestry: true,
+    conditionImmunities: ['sleep'],
+    specialFeatures: [
+      {
+        name: 'Fey Ancestry',
+        description: 'You have advantage on saving throws against being charmed, and magic can\'t put you to sleep.',
+        usesPerRest: 'atWill',
+      },
+      {
+        name: 'Quadruped',
+        description: 'You have four legs instead of two. You can\'t use armor designed for humanoids. When you make a long jump, you can cover a number of feet up to twice your Strength score (high jump is half). Being prone costs you 15 feet of movement to stand.',
+        usesPerRest: 'atWill',
+      },
+      {
+        name: 'Woodfriend',
+        description: 'You can move through nonmagical difficult terrain made of roots, underbrush, or similar forest growth without expending extra movement.',
+        usesPerRest: 'atWill',
+      },
+    ],
+  },
+  
+  // DROW SUBRACES (Custom/Homebrew)
+  'drow-delver': {
+    name: 'Drow (Delver)',
+    description: 'Delver drow have adapted to exploring the deepest reaches of the Underdark, developing enhanced senses and survival instincts.',
+    abilityScores: { dex: 2, wis: 1 },
+    feyAncestry: true,
+    conditionImmunities: ['sleep'],
+    skillProficiencies: ['perception', 'survival'],
+    weaponProficiencies: ['rapier', 'shortsword', 'hand crossbow'],
+    tranceElf: true,
+    sunlightSensitivity: true,
+    darkvision: 120, // Enhanced darkvision for deep exploration
+    innateSpellcasting: {
+      ability: 'CHA',
+      spells: [
+        { name: 'dancing-lights', level: 0, atLevel: 1, usesPerDay: -1 },
+        { name: 'detect-magic', level: 1, atLevel: 3, usesPerDay: 1 },
+        { name: 'darkness', level: 2, atLevel: 5, usesPerDay: 1 },
+      ],
+    },
+    specialFeatures: [
+      {
+        name: 'Deep Delver',
+        description: 'You have advantage on Wisdom (Survival) checks to navigate underground environments and find food/water in the Underdark.',
+        usesPerRest: 'atWill',
+      },
+      {
+        name: 'Enhanced Darkvision',
+        description: 'Your darkvision extends to 120 feet, adapted for the lightless depths of the deep Underdark.',
+        usesPerRest: 'atWill',
+      },
+    ],
+  },
+  'drow-purified': {
+    name: 'Drow (Purified)',
+    description: 'Purified drow have freed themselves from Lolth\'s corruption, often through divine intervention or powerful magic, and no longer suffer sunlight sensitivity.',
+    abilityScores: { dex: 2, cha: 1 },
+    feyAncestry: true,
+    conditionImmunities: ['sleep'],
+    skillProficiencies: ['perception'],
+    weaponProficiencies: ['rapier', 'shortsword', 'hand crossbow'],
+    tranceElf: true,
+    darkvision: 60, // Reduced from 120 but no sunlight sensitivity
+    innateSpellcasting: {
+      ability: 'CHA',
+      spells: [
+        { name: 'light', level: 0, atLevel: 1, usesPerDay: -1 },
+        { name: 'faerie-fire', level: 1, atLevel: 3, usesPerDay: 1 },
+        { name: 'moonbeam', level: 2, atLevel: 5, usesPerDay: 1 },
+      ],
+    },
+    specialFeatures: [
+      {
+        name: 'Purified Soul',
+        description: 'You have been cleansed of Lolth\'s corruption and no longer suffer from Sunlight Sensitivity. Your innate magic reflects your purified nature.',
+        usesPerRest: 'atWill',
+      },
+      {
+        name: 'Blessed Resilience',
+        description: 'You have advantage on saving throws against being charmed or frightened by fiends and undead.',
+        usesPerRest: 'atWill',
+      },
+    ],
+  },
 };
 
 // Helper function to get racial traits for a character
