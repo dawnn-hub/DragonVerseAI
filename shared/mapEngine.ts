@@ -621,12 +621,29 @@ export class MapGenerator {
   }
   
   private initializeHexes(): void {
+    const centerQ = Math.floor(this.width / 2);
+    const centerR = Math.floor(this.height / 2);
+    const baseRadius = Math.min(this.width, this.height) * 0.45;
+    
     for (let q = 0; q < this.width; q++) {
       for (let r = 0; r < this.height; r++) {
-        const hex = createEmptyHex(q, r, this.biome);
-        this.hexes.set(hexKey(q, r), hex);
+        const dist = hexDistance(q, r, centerQ, centerR);
+        
+        const noiseValue = this.simpleNoise(q * 0.1, r * 0.1);
+        const radiusVariation = baseRadius * (0.7 + noiseValue * 0.4);
+        
+        if (dist <= radiusVariation) {
+          const hex = createEmptyHex(q, r, this.biome);
+          this.hexes.set(hexKey(q, r), hex);
+        }
       }
     }
+  }
+  
+  private simpleNoise(x: number, y: number): number {
+    const seed = this.rng.next() * 10000;
+    const n = Math.sin(x * 12.9898 + y * 78.233 + seed) * 43758.5453;
+    return Math.abs((n - Math.floor(n)));
   }
   
   private generatePlains(): void {
@@ -1038,9 +1055,17 @@ export class MapGenerator {
     for (const [, hex] of Array.from(this.hexes)) {
       if (hex.object !== 'none' || !hex.isWalkable || hex.isRoad) continue;
       
+      const neighbors = getHexNeighbors(hex.q, hex.r);
+      let blockedNeighbors = 0;
+      for (const n of neighbors) {
+        const nHex = this.hexes.get(hexKey(n.q, n.r));
+        if (!nHex || !nHex.isWalkable) blockedNeighbors++;
+      }
+      if (blockedNeighbors >= 3) continue;
+      
       const objectChance = this.rng.next();
-      const commonChance = 0.08;
-      const rareChance = 0.02;
+      const commonChance = 0.05;
+      const rareChance = 0.01;
       
       if (objectChance < rareChance && this.biomeDef.rareObjects.length > 0) {
         const idx = this.rng.nextInt(0, this.biomeDef.rareObjects.length - 1);
@@ -1051,8 +1076,8 @@ export class MapGenerator {
       }
       
       if (hex.object === 'tree_oak' || hex.object === 'tree_pine' || hex.object === 'tree_dead') {
-        hex.isWalkable = false;
-        hex.visibilityModifier = -2;
+        hex.isWalkable = true;
+        hex.visibilityModifier = -1;
       } else if (hex.object === 'rock_large' || hex.object === 'boulder' || hex.object === 'ruins_wall') {
         hex.isWalkable = false;
         hex.visibilityModifier = -1;
@@ -1097,18 +1122,58 @@ export class MapGenerator {
     }
     
     if (entrances.length === 0) {
-      for (let r = 0; r < this.height; r++) {
-        const hex = this.hexes.get(hexKey(0, r));
-        if (hex && hex.isWalkable) {
-          hex.pointOfInterest = 'entrance';
-          hex.spawnPoint = 'player';
-          entrances.push({ q: 0, r });
-          break;
+      const walkableHexes: HexCell[] = [];
+      for (const [, hex] of Array.from(this.hexes)) {
+        if (hex.isWalkable && hex.object === 'none') {
+          walkableHexes.push(hex);
         }
+      }
+      
+      if (walkableHexes.length > 0) {
+        const centerQ = Math.floor(this.width / 2);
+        const centerR = Math.floor(this.height / 2);
+        
+        walkableHexes.sort((a, b) => {
+          const distA = hexDistance(a.q, a.r, centerQ, centerR);
+          const distB = hexDistance(b.q, b.r, centerQ, centerR);
+          return distA - distB;
+        });
+        
+        const candidateCount = Math.min(20, Math.floor(walkableHexes.length * 0.3));
+        const candidates = walkableHexes.slice(0, Math.max(1, candidateCount));
+        const selected = candidates[this.rng.nextInt(0, candidates.length - 1)];
+        
+        selected.pointOfInterest = 'entrance';
+        selected.spawnPoint = 'player';
+        entrances.push({ q: selected.q, r: selected.r });
+        
+        this.clearAreaAroundSpawn(selected.q, selected.r);
       }
     }
     
     return entrances;
+  }
+  
+  private clearAreaAroundSpawn(q: number, r: number): void {
+    const neighbors = getHexNeighbors(q, r);
+    for (const neighbor of neighbors) {
+      const hex = this.hexes.get(hexKey(neighbor.q, neighbor.r));
+      if (hex) {
+        hex.object = 'none';
+        hex.isWalkable = true;
+      }
+    }
+    
+    const ring2 = getHexesInRadius(q, r, 2);
+    for (const pos of ring2) {
+      const hex = this.hexes.get(hexKey(pos.q, pos.r));
+      if (hex && !hex.isWalkable) {
+        if (this.rng.next() < 0.7) {
+          hex.object = 'none';
+          hex.isWalkable = true;
+        }
+      }
+    }
   }
   
   private findExits(): { q: number; r: number; toZone?: string }[] {

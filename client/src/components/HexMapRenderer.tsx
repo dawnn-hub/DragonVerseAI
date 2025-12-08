@@ -2,22 +2,6 @@ import { useRef, useEffect, useState, useCallback } from 'react';
 import type { HexCell, MapZone, TerrainType, ObjectType } from '@shared/mapEngine';
 import { hexToPixel, hexKey, getHexNeighbors, hexDistance } from '@shared/mapEngine';
 
-import oakTree from '@assets/generated_images/transparent_oak_tree_sprite.png';
-import pineTree from '@assets/generated_images/transparent_pine_tree_sprite.png';
-import deadTree from '@assets/generated_images/dead_tree_map_sprite.png';
-import boulder from '@assets/generated_images/transparent_boulder_sprite.png';
-import ruinsPillar from '@assets/generated_images/transparent_ruins_pillar_sprite.png';
-import smallRock from '@assets/generated_images/transparent_small_rocks_sprite.png';
-import campfire from '@assets/generated_images/transparent_campfire_sprite.png';
-import bush from '@assets/generated_images/transparent_bush_sprite.png';
-import tallGrass from '@assets/generated_images/transparent_tall_grass_sprite.png';
-import chest from '@assets/generated_images/treasure_chest_sprite.png';
-import tent from '@assets/generated_images/medieval_tent_sprite.png';
-import well from '@assets/generated_images/stone_well_map_sprite.png';
-import signpost from '@assets/generated_images/wooden_signpost_sprite.png';
-import shrine from '@assets/generated_images/ancient_shrine_sprite.png';
-import stalagmite from '@assets/generated_images/cave_stalagmite_sprite.png';
-
 const TERRAIN_COLORS: Record<TerrainType, string> = {
   grass: '#4a7c59',
   dirt: '#8b7355',
@@ -31,26 +15,33 @@ const TERRAIN_COLORS: Record<TerrainType, string> = {
   snow: '#e8e8e8',
 };
 
-const OBJECT_SPRITES: Partial<Record<ObjectType, string>> = {
-  tree_oak: oakTree,
-  tree_pine: pineTree,
-  tree_dead: deadTree,
-  boulder: boulder,
-  rock_large: boulder,
-  rock_small: smallRock,
-  ruins_pillar: ruinsPillar,
-  ruins_wall: ruinsPillar,
-  ruins_archway: ruinsPillar,
-  cave_stalagmite: stalagmite,
-  cave_crystal: stalagmite,
-  chest: chest,
-  bridge: tallGrass,
-  campfire: campfire,
-  bush: bush,
-  tent: tent,
-  well: well,
-  signpost: signpost,
-  shrine: shrine,
+interface ObjectStyle {
+  type: 'tree' | 'rock' | 'structure' | 'item' | 'decoration';
+  color: string;
+  secondaryColor?: string;
+  size: number;
+}
+
+const OBJECT_STYLES: Partial<Record<ObjectType, ObjectStyle>> = {
+  tree_oak: { type: 'tree', color: '#2d5a27', secondaryColor: '#8b4513', size: 0.8 },
+  tree_pine: { type: 'tree', color: '#1a4a1a', secondaryColor: '#5c4033', size: 0.7 },
+  tree_dead: { type: 'tree', color: '#5c4033', secondaryColor: '#3d2817', size: 0.6 },
+  boulder: { type: 'rock', color: '#6b6b6b', secondaryColor: '#4a4a4a', size: 0.6 },
+  rock_large: { type: 'rock', color: '#7a7a7a', secondaryColor: '#5a5a5a', size: 0.5 },
+  rock_small: { type: 'rock', color: '#8a8a8a', size: 0.3 },
+  ruins_pillar: { type: 'structure', color: '#a0a0a0', secondaryColor: '#707070', size: 0.4 },
+  ruins_wall: { type: 'structure', color: '#909090', secondaryColor: '#606060', size: 0.5 },
+  ruins_archway: { type: 'structure', color: '#b0b0b0', size: 0.6 },
+  cave_stalagmite: { type: 'rock', color: '#5a5a5a', secondaryColor: '#3a3a3a', size: 0.5 },
+  cave_crystal: { type: 'item', color: '#9966cc', secondaryColor: '#cc99ff', size: 0.4 },
+  chest: { type: 'item', color: '#cd853f', secondaryColor: '#ffd700', size: 0.4 },
+  bridge: { type: 'structure', color: '#8b7355', size: 0.9 },
+  campfire: { type: 'decoration', color: '#ff6600', secondaryColor: '#ffcc00', size: 0.4 },
+  bush: { type: 'decoration', color: '#3a6b35', size: 0.35 },
+  tent: { type: 'structure', color: '#d2b48c', secondaryColor: '#8b4513', size: 0.6 },
+  well: { type: 'structure', color: '#808080', secondaryColor: '#4169e1', size: 0.45 },
+  signpost: { type: 'decoration', color: '#8b4513', size: 0.3 },
+  shrine: { type: 'structure', color: '#daa520', secondaryColor: '#ffffff', size: 0.5 },
 };
 
 interface Position {
@@ -96,42 +87,89 @@ export function HexMapRenderer({
   const [zoom, setZoom] = useState(1);
   const [isDragging, setIsDragging] = useState(false);
   const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
-  const [loadedImages, setLoadedImages] = useState<Record<string, HTMLImageElement>>({});
   const [hoveredHex, setHoveredHex] = useState<Position | null>(null);
   
-  useEffect(() => {
-    const imagesToLoad: Record<string, string> = {
-      ...OBJECT_SPRITES,
-    };
+  const drawObject = useCallback((ctx: CanvasRenderingContext2D, x: number, y: number, object: ObjectType, size: number) => {
+    const style = OBJECT_STYLES[object];
+    if (!style) return;
     
-    const loaded: Record<string, HTMLImageElement> = {};
-    let loadCount = 0;
-    const entries = Object.entries(imagesToLoad).filter(([_, src]) => src);
-    const totalImages = entries.length;
+    const radius = size * style.size;
     
-    if (totalImages === 0) {
-      setLoadedImages({});
-      return;
+    ctx.save();
+    
+    switch (style.type) {
+      case 'tree':
+        ctx.fillStyle = style.secondaryColor || '#5c4033';
+        ctx.fillRect(x - radius * 0.15, y, radius * 0.3, radius * 0.6);
+        
+        ctx.beginPath();
+        ctx.arc(x, y - radius * 0.2, radius * 0.7, 0, Math.PI * 2);
+        ctx.fillStyle = style.color;
+        ctx.fill();
+        
+        ctx.beginPath();
+        ctx.arc(x - radius * 0.3, y - radius * 0.1, radius * 0.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(x + radius * 0.3, y - radius * 0.1, radius * 0.4, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+        
+      case 'rock':
+        ctx.beginPath();
+        ctx.ellipse(x, y + radius * 0.1, radius * 0.8, radius * 0.5, 0, 0, Math.PI * 2);
+        ctx.fillStyle = style.color;
+        ctx.fill();
+        if (style.secondaryColor) {
+          ctx.beginPath();
+          ctx.ellipse(x - radius * 0.2, y - radius * 0.1, radius * 0.3, radius * 0.25, 0.3, 0, Math.PI * 2);
+          ctx.fillStyle = style.secondaryColor;
+          ctx.fill();
+        }
+        break;
+        
+      case 'structure':
+        ctx.fillStyle = style.color;
+        ctx.fillRect(x - radius * 0.4, y - radius * 0.6, radius * 0.8, radius * 1.2);
+        if (style.secondaryColor) {
+          ctx.fillStyle = style.secondaryColor;
+          ctx.fillRect(x - radius * 0.35, y - radius * 0.5, radius * 0.7, radius * 0.15);
+        }
+        break;
+        
+      case 'item':
+        ctx.beginPath();
+        ctx.roundRect(x - radius * 0.5, y - radius * 0.3, radius, radius * 0.6, radius * 0.1);
+        ctx.fillStyle = style.color;
+        ctx.fill();
+        if (style.secondaryColor) {
+          ctx.beginPath();
+          ctx.arc(x, y, radius * 0.15, 0, Math.PI * 2);
+          ctx.fillStyle = style.secondaryColor;
+          ctx.fill();
+        }
+        break;
+        
+      case 'decoration':
+        if (object === 'campfire') {
+          ctx.beginPath();
+          ctx.arc(x, y, radius * 0.5, 0, Math.PI * 2);
+          ctx.fillStyle = style.secondaryColor || '#ffcc00';
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(x, y - radius * 0.2, radius * 0.3, 0, Math.PI * 2);
+          ctx.fillStyle = style.color;
+          ctx.fill();
+        } else {
+          ctx.beginPath();
+          ctx.arc(x, y, radius * 0.5, 0, Math.PI * 2);
+          ctx.fillStyle = style.color;
+          ctx.fill();
+        }
+        break;
     }
     
-    entries.forEach(([key, src]) => {
-      const img = new Image();
-      img.onload = () => {
-        loaded[key] = img;
-        loadCount++;
-        if (loadCount >= totalImages) {
-          setLoadedImages(loaded);
-        }
-      };
-      img.onerror = () => {
-        console.warn(`Failed to load sprite: ${key}`);
-        loadCount++;
-        if (loadCount >= totalImages) {
-          setLoadedImages(loaded);
-        }
-      };
-      img.src = src;
-    });
+    ctx.restore();
   }, []);
   
   useEffect(() => {
@@ -259,11 +297,7 @@ export function HexMapRenderer({
       ctx.stroke();
       
       if (hex.object && hex.object !== 'none') {
-        const objectImg = loadedImages[hex.object];
-        if (objectImg) {
-          const objSize = hexSize * 1.4;
-          ctx.drawImage(objectImg, x - objSize/2, y - objSize/2, objSize, objSize);
-        }
+        drawObject(ctx, x, y, hex.object, hexSize);
       }
       
       if (!isVisible && isRevealed) {
@@ -339,7 +373,7 @@ export function HexMapRenderer({
     ctx.restore();
     
     drawMinimap(ctx, canvas.width, canvas.height);
-  }, [zone, camera, zoom, hexSize, visibleHexes, selectedHex, highlightedHexes, hoveredHex, entities, loadedImages, getHexCorners]);
+  }, [zone, camera, zoom, hexSize, visibleHexes, selectedHex, highlightedHexes, hoveredHex, entities, getHexCorners, drawObject]);
   
   const drawMinimap = useCallback((ctx: CanvasRenderingContext2D, canvasWidth: number, canvasHeight: number) => {
     const minimapSize = 150;
@@ -382,10 +416,8 @@ export function HexMapRenderer({
   }, [zone, hexSize, playerPosition, visibleHexes]);
   
   useEffect(() => {
-    if (Object.keys(loadedImages).length > 0) {
-      render();
-    }
-  }, [render, loadedImages]);
+    render();
+  }, [render]);
   
   useEffect(() => {
     const canvas = canvasRef.current;
