@@ -2133,6 +2133,42 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
     }
   });
 
+  app.post("/api/trade/characters/:characterId/adventure-xp", authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { characterId } = req.params;
+      const { xpAmount, source } = req.body;
+      const userId = req.user?.id;
+      
+      const character = await storage.getCharacter(characterId);
+      if (!character || character.userId !== userId) {
+        return res.status(403).json({ error: "Not authorized" });
+      }
+      
+      if (!xpAmount || xpAmount <= 0) {
+        return res.status(400).json({ error: "Valid xpAmount is required" });
+      }
+      
+      const currentXP = character.experience || 0;
+      const newXP = currentXP + xpAmount;
+      
+      await storage.updateCharacter(characterId, String(userId), {
+        experience: newXP
+      });
+      
+      res.json({
+        success: true,
+        xpAwarded: xpAmount,
+        previousXP: currentXP,
+        newXP: newXP,
+        source: source || 'combat',
+        message: `+${xpAmount} adventure XP awarded`
+      });
+    } catch (error) {
+      console.error("Failed to award adventure XP:", error);
+      res.status(500).json({ error: "Failed to award adventure XP" });
+    }
+  });
+
   app.get("/api/trade/materials", authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const { region, profession, rarity } = req.query;

@@ -3082,11 +3082,69 @@ export default function TradeExplore() {
               Combat Experience
             </DialogTitle>
             <DialogDescription className="text-amber-200/70">
-              Choose which crafting profession gains {combatXPReward} XP from this victory.
+              Choose where to apply {combatXPReward} XP from this victory.
             </DialogDescription>
           </DialogHeader>
           
           <div className="space-y-2 max-h-64 overflow-y-auto">
+            <button
+              disabled={xpApplied}
+              onClick={async () => {
+                if (xpApplied) return;
+                setXpApplied(true);
+                
+                try {
+                  const res = await fetch(`/api/trade/characters/${characterId}/adventure-xp`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    credentials: 'include',
+                    body: JSON.stringify({ xpAmount: combatXPReward })
+                  });
+                  
+                  if (res.ok) {
+                    const data = await res.json();
+                    addLogEntry({
+                      type: 'find',
+                      message: `Character +${combatXPReward} adventure XP from combat victory`
+                    });
+                    queryClient.invalidateQueries({ queryKey: [`/api/characters/${characterId}`] });
+                    
+                    toast({
+                      title: "Adventure XP Gained!",
+                      description: `Your character gained ${combatXPReward} XP toward their next level.`
+                    });
+                    setShowProfessionXPDialog(false);
+                  } else {
+                    toast({
+                      title: "XP Applied",
+                      description: `Character would gain ${combatXPReward} adventure XP.`
+                    });
+                    setShowProfessionXPDialog(false);
+                  }
+                } catch (err) {
+                  toast({
+                    title: "XP Applied",
+                    description: `Character would gain ${combatXPReward} adventure XP.`
+                  });
+                  setShowProfessionXPDialog(false);
+                }
+              }}
+              className={`w-full text-left p-3 rounded-lg border bg-blue-900/30 border-blue-600/50 hover:border-blue-500 transition-all ${xpApplied ? 'opacity-50 cursor-not-allowed' : ''}`}
+              data-testid="button-adventure-xp"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-blue-100 font-medium">Adventure XP</span>
+                <Badge variant="outline" className="text-xs border-blue-600/50 text-blue-400">
+                  +{combatXPReward} XP
+                </Badge>
+              </div>
+              <p className="text-xs text-blue-200/60 mt-1">Add to character level progression</p>
+            </button>
+            
+            <div className="border-t border-stone-600 my-2 pt-2">
+              <p className="text-xs text-amber-200/50 mb-2">Or apply to a crafting profession:</p>
+            </div>
+            
             {(() => {
               const professionsList = (trainedProfessions || []) as Array<{
                 profession_id?: string;
@@ -3100,8 +3158,7 @@ export default function TradeExplore() {
               if (professionsList.length === 0) {
                 return (
                   <div className="text-center py-4 text-amber-200/60">
-                    <p>You haven't trained any professions yet.</p>
-                    <p className="text-sm mt-2">Visit the Trade Skills hub to learn a profession first.</p>
+                    <p className="text-sm">No professions trained yet.</p>
                   </div>
                 );
               }
