@@ -26,7 +26,10 @@ import {
   X,
   Heart,
   Target,
-  Clock
+  Clock,
+  Plus,
+  Moon,
+  Shield
 } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import {
@@ -172,7 +175,7 @@ interface CombatEnemy {
 
 interface CombatState {
   enemies: CombatEnemy[];
-  turnOrder: { id: string; type: "player" | "enemy"; initiative: number }[];
+  turnOrder: { id: string; type: "player" | "enemy" | "companion"; initiative: number }[];
   currentTurnIndex: number;
   combatLog: string[];
   playerActionUsed: boolean;
@@ -180,6 +183,34 @@ interface CombatState {
   playerMovementUsed: number;
   playerCurrentHp: number;
   playerMaxHp: number;
+  companions?: CombatCompanion[];
+}
+
+interface CombatCompanion {
+  id: string;
+  name: string;
+  class: string;
+  maxHp: number;
+  currentHp: number;
+  ac: number;
+  position: { q: number; r: number };
+  initiative: number;
+  isActive: boolean;
+  attacks: { name: string; damage: string; toHit: number }[];
+  portrait: string;
+}
+
+interface Companion {
+  id: string;
+  name: string;
+  class: string;
+  level: number;
+  portrait: string;
+  description: string;
+  maxHp: number;
+  ac: number;
+  attacks: { name: string; damage: string; toHit: number }[];
+  abilities: string[];
 }
 
 const ENCOUNTER_MONSTERS: Record<string, Omit<CombatEnemy, "id" | "position" | "initiative" | "isActive">> = {
@@ -223,6 +254,57 @@ const CR_TO_XP: Record<number, number> = {
   0: 10, 0.125: 25, 0.25: 50, 0.5: 100, 1: 200, 2: 450, 3: 700, 4: 1100,
   5: 1800, 6: 2300, 7: 2900, 8: 3900, 9: 5000, 10: 5900,
 };
+
+const COMPANIONS: Companion[] = [
+  {
+    id: "thrain-ironforge",
+    name: "Thrain Ironforge",
+    class: "Fighter",
+    level: 3,
+    portrait: thrainPortrait,
+    description: "A stalwart dwarven warrior seeking to reclaim his family's lost honor in the depths.",
+    maxHp: 28,
+    ac: 18,
+    attacks: [{ name: "Warhammer", damage: "1d8+3", toHit: 5 }, { name: "Handaxe", damage: "1d6+3", toHit: 5 }],
+    abilities: ["Second Wind", "Action Surge", "Fighting Style: Defense"],
+  },
+  {
+    id: "lirael-whisper",
+    name: "Lirael Whisper",
+    class: "Ranger",
+    level: 3,
+    portrait: liraelPortrait,
+    description: "An elven ranger who has tracked evil into the Threshold, bow ever at the ready.",
+    maxHp: 24,
+    ac: 15,
+    attacks: [{ name: "Longbow", damage: "1d8+3", toHit: 6 }, { name: "Shortsword", damage: "1d6+3", toHit: 5 }],
+    abilities: ["Hunter's Mark", "Favored Enemy: Undead", "Natural Explorer: Forest"],
+  },
+  {
+    id: "pip-nimblefingers",
+    name: "Pip Nimblefingers",
+    class: "Rogue",
+    level: 3,
+    portrait: pipPortrait,
+    description: "A halfling rogue with quick hands and quicker wit, drawn by tales of treasure.",
+    maxHp: 18,
+    ac: 14,
+    attacks: [{ name: "Rapier", damage: "1d8+3", toHit: 5 }, { name: "Dagger (Thrown)", damage: "1d4+3", toHit: 5 }],
+    abilities: ["Sneak Attack (2d6)", "Cunning Action", "Expertise: Stealth"],
+  },
+  {
+    id: "eldric-stormweaver",
+    name: "Eldric Stormweaver",
+    class: "Wizard",
+    level: 3,
+    portrait: eldricPortrait,
+    description: "A scholarly mage researching the arcane anomalies that plague this realm.",
+    maxHp: 14,
+    ac: 12,
+    attacks: [{ name: "Fire Bolt", damage: "2d10", toHit: 5 }, { name: "Magic Missile", damage: "3d4+3", toHit: 99 }],
+    abilities: ["Arcane Recovery", "Evocation Savant", "Sculpt Spells"],
+  },
+];
 
 const BOSS_MONSTERS: Record<string, Omit<CombatEnemy, "id" | "position" | "initiative" | "isActive">> = {
   "echo-spider-queen": {
@@ -718,6 +800,9 @@ export default function EchoingThreshold() {
   const [pendingZoneTransition, setPendingZoneTransition] = useState<{ zoneIndex: number; zoneName: string } | null>(null);
   const [combatState, setCombatState] = useState<CombatState | null>(null);
   const [selectedEnemy, setSelectedEnemy] = useState<CombatEnemy | null>(null);
+  const [partyMembers, setPartyMembers] = useState<Companion[]>([]);
+  const [showCompanionDialog, setShowCompanionDialog] = useState(false);
+  const [selectedCompanion, setSelectedCompanion] = useState<Companion | null>(null);
 
   const { data, isLoading, refetch } = useQuery({
     queryKey: ["threshold-session", id],
@@ -995,9 +1080,27 @@ export default function EchoingThreshold() {
     const dexMod = Math.floor(((character.dexterity || 10) - 10) / 2);
     const playerInit = Math.floor(Math.random() * 20) + 1 + dexMod;
     
-    const turnOrder: { id: string; type: "player" | "enemy"; initiative: number }[] = [
+    const companionCombatants: CombatCompanion[] = partyMembers.map((companion, idx) => {
+      const companionSpawn = validSpawns[idx + 1] || validSpawns[0];
+      return {
+        id: `companion-${companion.id}`,
+        name: companion.name,
+        class: companion.class,
+        maxHp: companion.maxHp,
+        currentHp: companion.maxHp,
+        ac: companion.ac,
+        position: { q: companionSpawn?.q || currentMapState.playerPosition.q, r: companionSpawn?.r || currentMapState.playerPosition.r },
+        initiative: Math.floor(Math.random() * 20) + 1 + 2,
+        isActive: true,
+        attacks: companion.attacks,
+        portrait: companion.portrait,
+      };
+    });
+    
+    const turnOrder: { id: string; type: "player" | "enemy" | "companion"; initiative: number }[] = [
       { id: "player", type: "player", initiative: playerInit },
       { id: boss.id, type: "enemy", initiative: boss.initiative },
+      ...companionCombatants.map(c => ({ id: c.id, type: "companion" as const, initiative: c.initiative })),
     ].sort((a, b) => b.initiative - a.initiative);
     
     const updatedCells = currentMapState.cells.map(c => {
@@ -1017,12 +1120,13 @@ export default function EchoingThreshold() {
       enemies: [boss],
       turnOrder,
       currentTurnIndex: 0,
-      combatLog: [`BOSS BATTLE! ${boss.name} emerges!`, `"You dare challenge me in my domain?"`],
+      combatLog: [`BOSS BATTLE! ${boss.name} emerges!`, `"You dare challenge me in my domain?"`, ...(companionCombatants.length > 0 ? [`Your companions ready for battle!`] : [])],
       playerActionUsed: false,
       playerBonusUsed: false,
       playerMovementUsed: 0,
       playerCurrentHp: currentHp,
       playerMaxHp: character.maxHitPoints,
+      companions: companionCombatants,
     });
     setGameMode("combat");
     setMovementRange(new Set());
@@ -1091,9 +1195,26 @@ export default function EchoingThreshold() {
     const dexMod = Math.floor(((character.dexterity || 10) - 10) / 2);
     const playerInit = Math.floor(Math.random() * 20) + 1 + dexMod;
     
-    const turnOrder: { id: string; type: "player" | "enemy"; initiative: number }[] = [
+    const companionCombatants: CombatCompanion[] = partyMembers.map((companion) => {
+      return {
+        id: `companion-${companion.id}`,
+        name: companion.name,
+        class: companion.class,
+        maxHp: companion.maxHp,
+        currentHp: companion.maxHp,
+        ac: companion.ac,
+        position: { q: currentMapState.playerPosition.q, r: currentMapState.playerPosition.r },
+        initiative: Math.floor(Math.random() * 20) + 1 + 2,
+        isActive: true,
+        attacks: companion.attacks,
+        portrait: companion.portrait,
+      };
+    });
+    
+    const turnOrder: { id: string; type: "player" | "enemy" | "companion"; initiative: number }[] = [
       { id: "player", type: "player", initiative: playerInit },
       ...enemies.map(e => ({ id: e.id, type: "enemy" as const, initiative: e.initiative })),
+      ...companionCombatants.map(c => ({ id: c.id, type: "companion" as const, initiative: c.initiative })),
     ].sort((a, b) => b.initiative - a.initiative);
     
     const updatedCells = currentMapState.cells.map(c => {
@@ -1119,6 +1240,7 @@ export default function EchoingThreshold() {
       playerMovementUsed: 0,
       playerCurrentHp: currentHp,
       playerMaxHp: character.maxHitPoints,
+      companions: companionCombatants,
     });
     setGameMode("combat");
     setMovementRange(new Set());
@@ -1822,48 +1944,89 @@ export default function EchoingThreshold() {
         }
       }
       
-      while (combatState.turnOrder[newTurnIndex].type === "enemy") {
-        const enemyId = combatState.turnOrder[newTurnIndex].id;
-        const enemy = updatedEnemies.find(e => e.id === enemyId && e.isActive);
+      let updatedCompanions = [...(combatState.companions || [])];
+      
+      while (combatState.turnOrder[newTurnIndex].type !== "player") {
+        const turnEntry = combatState.turnOrder[newTurnIndex];
         
-        if (enemy) {
-          if (enemy.isBoss) {
-            updatedEnemies = updatedEnemies.map(e => 
-              e.id === enemy.id 
-                ? { ...e, legendaryActionsRemaining: e.legendaryActions || 3 }
-                : e
-            );
-            logs.push(`${enemy.name}'s legendary actions refresh!`);
-            
-            const hpPercent = (enemy.currentHp / enemy.maxHp) * 100;
-            const thresholds = enemy.phaseThresholds || [];
-            const currentPhase = enemy.phase || 1;
-            const newPhase = thresholds.filter(t => hpPercent <= t).length + 1;
-            
-            if (newPhase > currentPhase) {
-              updatedEnemies = updatedEnemies.map(e => 
-                e.id === enemy.id ? { ...e, phase: newPhase } : e
-              );
-              logs.push(`${enemy.name} enters PHASE ${newPhase}! Their fury intensifies!`);
+        if (turnEntry.type === "companion") {
+          const companion = updatedCompanions.find(c => c.id === turnEntry.id && c.isActive);
+          if (companion) {
+            const livingEnemies = updatedEnemies.filter(e => e.isActive);
+            if (livingEnemies.length > 0) {
+              const targetEnemy = livingEnemies[Math.floor(Math.random() * livingEnemies.length)];
+              const attack = companion.attacks[0];
+              
+              if (attack) {
+                const attackRoll = Math.floor(Math.random() * 20) + 1;
+                const totalAttack = attackRoll + attack.toHit;
+                
+                if (attackRoll === 20 || totalAttack >= targetEnemy.ac) {
+                  const damage = rollDice(attack.damage);
+                  const finalDamage = attackRoll === 20 ? damage * 2 : damage;
+                  const newHpEnemy = Math.max(0, targetEnemy.currentHp - finalDamage);
+                  
+                  updatedEnemies = updatedEnemies.map(e => 
+                    e.id === targetEnemy.id 
+                      ? { ...e, currentHp: newHpEnemy, isActive: newHpEnemy > 0 }
+                      : e
+                  );
+                  
+                  logs.push(attackRoll === 20
+                    ? `CRITICAL! ${companion.name} hits ${targetEnemy.name} for ${finalDamage}!`
+                    : `${companion.name} attacks ${targetEnemy.name} for ${finalDamage}!`);
+                    
+                  if (newHpEnemy <= 0) {
+                    logs.push(`${targetEnemy.name} is defeated by ${companion.name}!`);
+                  }
+                } else {
+                  logs.push(`${companion.name}'s ${attack.name} misses ${targetEnemy.name}!`);
+                }
+              }
             }
           }
-          
-          const attackIndex = enemy.isBoss ? Math.floor(Math.random() * enemy.attacks.length) : 0;
-          const attack = enemy.attacks[attackIndex];
-          if (attack) {
-            const attackRoll = Math.floor(Math.random() * 20) + 1;
-            const totalAttack = attackRoll + attack.toHit;
-            const playerAc = 10 + Math.floor(((character.dexterity || 10) - 10) / 2);
+        } else if (turnEntry.type === "enemy") {
+          const enemy = updatedEnemies.find(e => e.id === turnEntry.id && e.isActive);
+        
+          if (enemy) {
+            if (enemy.isBoss) {
+              updatedEnemies = updatedEnemies.map(e => 
+                e.id === enemy.id 
+                  ? { ...e, legendaryActionsRemaining: e.legendaryActions || 3 }
+                  : e
+              );
+              logs.push(`${enemy.name}'s legendary actions refresh!`);
+              
+              const hpPercent = (enemy.currentHp / enemy.maxHp) * 100;
+              const thresholds = enemy.phaseThresholds || [];
+              const currentPhase = enemy.phase || 1;
+              const newPhase = thresholds.filter(t => hpPercent <= t).length + 1;
+              
+              if (newPhase > currentPhase) {
+                updatedEnemies = updatedEnemies.map(e => 
+                  e.id === enemy.id ? { ...e, phase: newPhase } : e
+                );
+                logs.push(`${enemy.name} enters PHASE ${newPhase}! Their fury intensifies!`);
+              }
+            }
             
-            if (attackRoll === 20 || totalAttack >= playerAc) {
-              const damage = rollDice(attack.damage);
-              const finalDamage = attackRoll === 20 ? damage * 2 : damage;
-              totalDamage += finalDamage;
-              logs.push(attackRoll === 20
-                ? `CRITICAL! ${enemy.name} uses ${attack.name} for ${finalDamage}!`
-                : `${enemy.name} uses ${attack.name} for ${finalDamage}!`);
-            } else {
-              logs.push(`${enemy.name}'s ${attack.name} misses!`);
+            const attackIndex = enemy.isBoss ? Math.floor(Math.random() * enemy.attacks.length) : 0;
+            const attack = enemy.attacks[attackIndex];
+            if (attack) {
+              const attackRoll = Math.floor(Math.random() * 20) + 1;
+              const totalAttack = attackRoll + attack.toHit;
+              const playerAc = 10 + Math.floor(((character.dexterity || 10) - 10) / 2);
+              
+              if (attackRoll === 20 || totalAttack >= playerAc) {
+                const damage = rollDice(attack.damage);
+                const finalDamage = attackRoll === 20 ? damage * 2 : damage;
+                totalDamage += finalDamage;
+                logs.push(attackRoll === 20
+                  ? `CRITICAL! ${enemy.name} uses ${attack.name} for ${finalDamage}!`
+                  : `${enemy.name} uses ${attack.name} for ${finalDamage}!`);
+              } else {
+                logs.push(`${enemy.name}'s ${attack.name} misses!`);
+              }
             }
           }
         }
@@ -1871,6 +2034,13 @@ export default function EchoingThreshold() {
         newTurnIndex = (newTurnIndex + 1) % combatState.turnOrder.length;
         
         if (combatState.turnOrder[newTurnIndex].type === "player") break;
+      }
+      
+      const livingEnemiesCheck = updatedEnemies.filter(e => e.isActive);
+      if (livingEnemiesCheck.length === 0) {
+        setCombatState(prev => prev ? { ...prev, enemies: updatedEnemies, combatLog: [...prev.combatLog, ...logs], companions: updatedCompanions } : prev);
+        setTimeout(() => endCombat(true), 500);
+        return;
       }
       
       const currentHp = combatState.playerCurrentHp;
@@ -1888,6 +2058,7 @@ export default function EchoingThreshold() {
           playerBonusUsed: false,
           playerMovementUsed: 0,
           playerCurrentHp: newHp,
+          companions: updatedCompanions,
         };
       });
       
@@ -2372,6 +2543,59 @@ export default function EchoingThreshold() {
             </div>
           </div>
         )}
+        
+        <div className="mx-4 mt-4 p-3 bg-stone-950/80 border border-stone-700 rounded-lg backdrop-blur-sm">
+          <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center gap-2">
+              <Users className="w-5 h-5 text-blue-400" />
+              <h3 className="text-stone-100 font-semibold" style={{ fontFamily: "Cinzel, serif" }}>Your Party</h3>
+            </div>
+            <Button 
+              variant="outline"
+              size="sm"
+              className="border-blue-600 text-blue-300 hover:bg-blue-900/50"
+              onClick={() => setShowCompanionDialog(true)}
+              data-testid="button-recruit"
+            >
+              <Plus className="w-4 h-4 mr-1" />
+              Recruit
+            </Button>
+          </div>
+          <div className="flex gap-3">
+            <div className="flex items-center gap-2 p-2 bg-amber-900/40 rounded-lg border border-amber-700">
+              <div className="w-10 h-10 rounded-full bg-amber-800 flex items-center justify-center border-2 border-amber-500">
+                <span className="text-amber-100 font-bold text-sm">{character.name.charAt(0)}</span>
+              </div>
+              <div>
+                <p className="text-amber-100 text-sm font-semibold">{character.name}</p>
+                <p className="text-amber-400 text-xs">Lvl {character.level} {character.class}</p>
+              </div>
+              <Badge className="bg-amber-600 text-xs ml-2">Leader</Badge>
+            </div>
+            {partyMembers.map((companion) => (
+              <div 
+                key={companion.id} 
+                className="flex items-center gap-2 p-2 bg-blue-900/40 rounded-lg border border-blue-700 group cursor-pointer hover:border-red-500"
+                onClick={() => setPartyMembers(partyMembers.filter(c => c.id !== companion.id))}
+              >
+                <div className="w-10 h-10 rounded-full overflow-hidden border-2 border-blue-500">
+                  <img src={companion.portrait} alt={companion.name} className="w-full h-full object-cover" />
+                </div>
+                <div>
+                  <p className="text-blue-100 text-sm font-semibold">{companion.name.split(' ')[0]}</p>
+                  <p className="text-blue-400 text-xs">Lvl {companion.level} {companion.class}</p>
+                </div>
+                <X className="w-4 h-4 text-red-400 opacity-0 group-hover:opacity-100 transition-opacity" />
+              </div>
+            ))}
+            {partyMembers.length === 0 && (
+              <div className="flex items-center gap-2 p-2 border border-dashed border-stone-600 rounded-lg text-stone-500">
+                <Users className="w-5 h-5" />
+                <span className="text-sm">No companions recruited</span>
+              </div>
+            )}
+          </div>
+        </div>
 
         <div className="flex-1 flex items-end justify-center pb-8">
           <div className="flex gap-6 items-end">
@@ -2701,15 +2925,88 @@ export default function EchoingThreshold() {
           )}
         </DialogContent>
       </Dialog>
+      
+      <Dialog open={showCompanionDialog} onOpenChange={setShowCompanionDialog}>
+        <DialogContent className="bg-gradient-to-b from-stone-950 to-blue-950 border-blue-700 max-w-3xl">
+          <DialogHeader>
+            <DialogTitle className="text-blue-100 text-xl" style={{ fontFamily: "Cinzel, serif" }}>
+              Recruit Companions
+            </DialogTitle>
+            <DialogDescription className="text-blue-300">
+              Recruit adventurers to join your party. Companions fight alongside you in combat.
+            </DialogDescription>
+          </DialogHeader>
+          
+          <div className="grid grid-cols-2 gap-4 mt-4">
+            {COMPANIONS.map((companion) => {
+              const isRecruited = partyMembers.some(c => c.id === companion.id);
+              const partyFull = partyMembers.length >= 3;
+              
+              return (
+                <Card 
+                  key={companion.id}
+                  className={`bg-stone-900/60 border-stone-700 ${isRecruited ? 'border-blue-500 bg-blue-900/30' : partyFull ? 'opacity-50' : 'hover:border-blue-500 cursor-pointer'}`}
+                  onClick={() => {
+                    if (isRecruited) {
+                      setPartyMembers(partyMembers.filter(c => c.id !== companion.id));
+                    } else if (!partyFull) {
+                      setPartyMembers([...partyMembers, companion]);
+                    }
+                  }}
+                >
+                  <CardContent className="p-4">
+                    <div className="flex gap-4">
+                      <div className="w-16 h-16 rounded-full overflow-hidden border-2 border-stone-600 shrink-0">
+                        <img src={companion.portrait} alt={companion.name} className="w-full h-full object-cover" />
+                      </div>
+                      <div className="flex-1">
+                        <div className="flex items-center justify-between">
+                          <h4 className="text-stone-100 font-semibold">{companion.name}</h4>
+                          {isRecruited && <Badge className="bg-blue-600">Recruited</Badge>}
+                        </div>
+                        <p className="text-stone-400 text-sm">Level {companion.level} {companion.class}</p>
+                        <p className="text-stone-500 text-xs mt-1">{companion.description}</p>
+                        <div className="flex gap-4 mt-2 text-xs">
+                          <span className="text-red-400 flex items-center gap-1">
+                            <Heart className="w-3 h-3" /> {companion.maxHp} HP
+                          </span>
+                          <span className="text-blue-400 flex items-center gap-1">
+                            <Shield className="w-3 h-3" /> AC {companion.ac}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-1 mt-2">
+                          {companion.abilities.map((ability, idx) => (
+                            <Badge key={idx} variant="outline" className="text-xs border-stone-600 text-stone-400">
+                              {ability}
+                            </Badge>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </div>
+          
+          <DialogFooter className="mt-4">
+            <div className="flex items-center gap-4 w-full justify-between">
+              <p className="text-stone-400 text-sm">
+                Party: {partyMembers.length + 1}/4 (You + {partyMembers.length} companion{partyMembers.length !== 1 ? 's' : ''})
+              </p>
+              <Button
+                className="bg-blue-600 hover:bg-blue-500"
+                onClick={() => setShowCompanionDialog(false)}
+              >
+                Done
+              </Button>
+            </div>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
-
-const Moon = ({ className }: { className?: string }) => (
-  <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-    <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-  </svg>
-);
 
 const Package = ({ className }: { className?: string }) => (
   <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
