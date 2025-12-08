@@ -1,0 +1,55 @@
+### Starter Quest Examples: Campaign Kickoffs in The Echoing Threshold
+
+These quests are designed as **low-level openers** (player levels 1-3, CR-scaled for solo + up to 3 NPCs: Easy-Medium difficulty). They launch from **The Hearth's Whisper** patrons, feel personal and immersive, and force **3-4 zone transitions** for that satisfying grind—total ~300-500 hexes of exploration, 4-8 encounters, and multi-step progression (e.g., collect 2-3 "keys/clues" across zones to unlock portals or the finale). Each generates procedurally per our map gen system: themed biomes, hidden nodes, terrain tactics.
+
+Multi-step means **gated progression**: Early zones yield quest items (e.g., "echo shards") needed for later portals/bosses. Completing one adds to a **campaign tracker** at the inn (e.g., "Echoes Collected: 1/5"), unlocking advanced patrons or a meta-boss after 3-4 quests. Flavor ties into the Threshold's lore: "echoes" of faded heroes linger, whispering hints or haunting fights.
+
+I've formatted them in a table for quick scanning, then detailed breakdowns.
+
+| Quest Name | Patron | Theme & Zones | Steps & Depth | Rewards |
+|------------|--------|---------------|---------------|---------|
+| **Whispers of the Lost Wolf** | Grizzled Ranger (Eldric) | Beast Hunt: Forest → Swamp → Den → Alpha Lair | 4 zones; Collect 3 pelts | 300 XP, +1 weapon, wolf pelt cloak (+1 Survival) |
+| **Echoes in the Crypt** | Elf Scholar (Lirael the Bard's contact) | Ruins Delve: Overgrown Ruins → Flooded Tunnels → Crypt → Vault | 4 zones; 2 relic shards + puzzle | 400 XP, uncommon magic item, lore book |
+| **The Bandit's Echoed Gold** | Halfling Thief (Pip) | Heist: Roads → Encampment → Caves → Hoard | 3 zones; Steal 3 ledgers | 350 XP, 200 gp, rogue's lockpicks |
+| **Spirits of the Moor** | Dwarf Miner (Thrain) | Cursed Wilds: Moors → Glade → Barrow → Heart | 4 zones; Purify 3 echoes | 450 XP, potion stash, ally summon |
+
+#### 1. Whispers of the Lost Wolf (Beast Hunt Classic)
+- **Patron Pitch**: Eldric, scarred ranger at the bar corner: "Me pack's gone mad—echoes drivin' 'em feral. Track the alpha in the misty woods, bring its pelt. I'll mark yer map with howls."
+- **Zone Chain** (4 deep):
+  1. **Misty Forest** (spawn here): Winding paths, wolf tracks (Survival DC 12 reveals). Hidden: 2x wolf packs (CR1), herb caches.
+  2. **Fetid Swamp** (portal: fallen log): Quicksand hazards, fog (disadv ranged). Step: Hunt 1st lesser wolf → get *Pelt 1/3* (unlocks portal).
+  3. **Overgrown Den** (glowing cave mouth): Tight tunnels, burrows for ambushes. Encounters: Giant spiders (CR1), recruitable wounded wolf pup (NPC scout).
+  4. **Alpha Lair** (*Pelt 2/3* from Den boss unlocks): Cramped arena with root cover. **Objective**: Slay Alpha Dire Wolf (CR2, legendary actions: howl fears 1d4 wolves). Echo twist: Spectral wolves mimic player moves.
+- **Multi-Step Grind**: Pelts as keys—lose one? Backtrack risk. ~40 min playtime.
+- **Endgame**: Pelt quest complete → Eldric crafts cloak. Campaign hook: "The alpha's eyes glowed with an old hero's rage..."
+
+#### 2. Echoes in the Crypt (Exploration Puzzle-Delve)
+- **Patron Pitch**: Lirael the bard slides a crumbling scroll: "Ancient echoes trapped a hero's relic in the ruins. Piece the shards, free the whisper—knowledge for you, silence for me."
+- **Zone Chain** (4 deep):
+  1. **Overgrown Ruins**: Ivy-choked pillars (climbable high ground). Hidden: Skeletons (CR1/4 x4), riddle chests (Int DC 13).
+  2. **Flooded Tunnels** (cracked wall portal): Water hexes (swim checks), bioluminescent fungi. Step: Solve lever puzzle → *Echo Shard 1/2*.
+  3. **Sunken Crypt** (drain puzzle with Shard 1): Trapped sarcophagi, ghoul ambushes (CR1). Recruit: Echo-ghost NPC (support caster).
+  4. **Hero's Vault** (Shard 2 unlocks rune door): Collapsing floors, shadow traps. **Objective**: Align shards on altar (3 Dex/Int checks) → fight Echo Wraith Lord (CR3, phase 2: summons minions).
+- **Multi-Step Grind**: Shards enable progression + buffs (e.g., Shard 1: detect traps). Puzzles ramp tension.
+- **Endgame**: Relic (Wand of Secrets, 3 charges). Campaign hook: Scroll hints at "five heroes' echoes converging."
+
+#### 3. The Bandit's Echoed Gold (Stealth Heist)
+- **Patron Pitch**: Pip the halfling thief, grinning slyly: "Bandits raided my echo-vein mine—steal their ledgers provin' it. Gold's yours if ya quiet-like."
+- **Zone Chain** (3 deep, faster pace):
+  1. **Winding Roads**: Ambush-prone clearings, merchant wagons (neutral trades). Hidden: Scout patrols (CR1/2).
+  2. **Bandit Encampment** (smoke signal portal): Tents for stealth (Hide DC 14), campfires (light reveals). Step: Pickpocket *Ledger 1/3*.
+  3. **Echo Caves → Hoard Vault** (Ledger 1 unlocks side tunnel; full 3 needed for vault): Crystal walls (echo sounds alert guards), bat swarms. **Objective**: Crack vault (Thieves' Tools DC 15) amid bandit boss (CR2 assassin, minions flee on morale fail).
+- **Multi-Step Grind**: Ledgers as proof—steal wrong? Alarms raise CR. Rogue NPCs shine here.
+- **Endgame**: Gold + tools. Campaign hook: Ledgers name "Threshold Master" pulling strings.
+
+#### 4. Spirits of the Moor (Horror-Curse Lift)
+- **Patron Pitch**: Thrain the dwarf, ale-slurring: "Me kin's barrow cursed—echo-spirits wailin'. Purify the heart, or the Threshold swallows us all."
+- **Zone Chain** (4 deep):
+  1. **Eerie Moors**: Fog hexes (reduced vis), will-o-wisps lures. Hidden: Zombie ambushes (CR1/4).
+  2. **Haunted Glade** (misty arch portal): Thorny difficult terrain, fear traps (Wis save). Step: Exorcise 1st spirit → *Purified Echo 1/3*.
+  3. **Forgotten Barrow** (Echo 1 opens barrow mound): Narrow crypts, spectral guardians (CR1 shadows). Recruit: Dwarven echo cleric.
+  4. **Cursed Heart Chamber** (Echoes 2-3 unlock): Pulsing altar arena. **Objective**: Ritual circle puzzle (3 Religion/Arcana checks) vs. Wailing Banshee (CR3, lair: fear aura).
+- **Multi-Step Grind**: Echoes as ritual components—fail purify? Curse debuff (exhaustion).
+- **Endgame**: Potions + permanent inn buff (extra inspiration). Campaign hook: "One of five hearts silenced—the others stir."
+
+These kick off a **campaign arc**: After 3, the barkeep Grom reveals a "Threshold Convergence" meta-quest (5 zones, CR5 boss). Replayable with procedural twists, NPC synergies (e.g., ranger for Wolf hunt). Scale up by adding "echo mutations" (harder variants post-first clear). Which one to flesh out more? Or new themes like undead plague?

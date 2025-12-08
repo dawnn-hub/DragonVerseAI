@@ -1,0 +1,95 @@
+### Combat System: Hex-Grid Tactical Mastery in 5e Glory
+
+Let's deep-dive into making your combat **exceptional**—a pixel-perfect emulation of D&D 5e rules, but optimized for solo play on a **hex grid**. Hexes are a game-changer for fluid, tactical movement: 6-directional facing, natural flanking, and seamless area-of-effect (AoE) spells without awkward square distortions. We'll treat every fight like a miniature battlefield from *Descent into Avernus* or *Icewind Dale: Rime of the Frostmaiden*, with full fidelity to PHB, DMG, and MM mechanics. No hand-waving—every rule from opportunity attacks to concentration checks gets its due.
+
+This system shines in your generated maps: encounters trigger on hex exploration (e.g., stepping into a "hidden" hex rolls for ambush). Combat zooms into a dedicated tactical view: a 20-30 hex radius arena (scalable by CR), with fog-of-war lifting as Perception checks reveal enemies. Terrain from the map persists—e.g., dense forest hexes grant cover, rivers force Athletics swims.
+
+#### 1. Combat Initiation and Initiative
+- **Triggering Combat**: Random encounters (scaled to party CR) ambush or alert based on Stealth vs. Passive Perception. Player gets a surprise round if they spot first (e.g., Survival check on tracks).
+- **Initiative Rolls**: Full 5e—d20 + Dex mod for all (player, 3 NPCs, enemies). Display a vertical tracker UI:
+  | Position | Combatant | Initiative | HP/Current | Status |
+  |----------|-----------|------------|------------|--------|
+  | 1       | Player (Elf Rogue) | 22 | 45/45 | Ready |
+  | 2       | NPC Ally (Dwarf Fighter) | 18 | 60/60 | - |
+  | ...     | Goblin #3 | 5 | 7/7 | Surprised |
+  
+  Ties? Use Dex scores, then rolls. Group similar enemies (e.g., "Goblin Mob") for speed.
+
+- **Surprise and Positioning**: Surprised creatures skip their first turn. Initial setup: Enemies 10-15 hexes away in realistic starting positions (e.g., wolves in a hunting pack wedge).
+
+#### 2. Hex Grid Fundamentals
+Hexes elevate tactics beyond squares:
+- **Movement**: Each hex = 5 ft. Speed in hexes (e.g., 30 ft. = 6 hexes). 6 directions—no diagonal penalties. Difficult terrain costs 2 hexes per move.
+- **Facing and Flanking**: Optional but recommended for depth—units "face" one hex forward. Flanking grants advantage if two allies occupy opposite hexes relative to target (DMG p.251 variant). Rear attacks? Auto-advantage.
+- **Range and Measurement**: 
+  | Distance Type | Hex Count | Examples |
+  |---------------|-----------|----------|
+  | Adjacent     | 1        | Melee, Shove |
+  | Close        | 2-3      | Shortbow (80/320 ft. starts at 16 hexes) |
+  | Engaged      | 1 (hostile) | Triggers Opportunity Attacks |
+  
+  Use **range rings** on the grid: Color-coded overlays for spell ranges (e.g., Fireball's 20-ft. radius = 4-hex burst).
+
+- **Terrain Interactions** (pulled from map gen):
+  | Hex Type | Effect |
+  |----------|--------|
+  | Clear   | Normal move |
+  | Forest/Rubble | Difficult terrain, +2 AC cover |
+  | Water   | Swim speed or Athletics DC 10 |
+  | High Ground | +2 to ranged attacks, disadvantage on attacks against |
+  | Pit/Trap| Dex save or 2d6 falling/prone |
+
+#### 3. The Turn Structure: Pure 5e Action Economy
+Player's turn (and NPC turns, controlled by player) follows **Action > Bonus Action > Movement > Reaction** strictly. UI: Clickable buttons/tabs for options, with tooltips quoting rules (e.g., "Dash: Double speed, no Action").
+
+| Phase | Options | 5e Details & Hex Twists |
+|-------|---------|-------------------------|
+| **Action** | Attack, Cast Spell, Dash, Disengage, Dodge, Help, Hide, Ready, Search, Use Object | - **Attack**: Melee (1 hex), Ranged (count hexes). Multiattack for levels 5+. <br> - **Spells**: Full slots, components (V/S/M auto-handled unless material pouch empty). AoE templates: Hex Fireball = central hex + 6 around it + outer ring. <br> - **Grapple/Shove**: Target 1 hex away; contested Athletics/Acrobatics. Shoved prone = falls in chosen direction. |
+| **Bonus Action** | Off-Hand Attack, Cunning Action (Rogues), Spiritual Weapon, etc. | Limited to class features/spells. E.g., Bard's Healing Word as bonus. |
+| **Movement** | Up to speed in hexes; split before/after Action. | Provokes Opportunity Attacks on exit (melee reach 1 hex). Disengage prevents this. |
+| **Reaction** | Opportunity Attack, Counterspell, Shield, etc. | Triggers on enemy moves. E.g., Polearm Master: Attack on enter reach. |
+
+- **Free Actions**: Interact with object (draw weapon), Speak, etc.—unlimited but logical (DMG p.190).
+- **Concentrating**: Track via UI icon; damage forces Con save (10+half damage).
+
+#### 4. Party Control: Solo Command Excellence
+With up to 3 NPCs (recruited from inn or maps), player is the **tactical overlord**:
+- **AI Presets + Manual Override**: NPCs have "stances" for quick play:
+  | Stance | Behavior |
+  |--------|----------|
+  | Aggressive | Dash to nearest enemy, multiattack. |
+  | Defensive | Dodge, position for flanking. |
+  | Support | Heal lowest HP ally, Help action. |
+  | Custom | Player selects full actions. |
+
+- **Full Control Mode**: Click NPC on initiative tracker → their turn UI mirrors player's (action buttons). Perfect for optimization—e.g., position cleric for Spirit Guardians (3-hex radius slows enemies).
+- **Scaling**: NPCs are Sidekick rules (TCoE p.35): Level-scaled to player (e.g., Expert = Rogue-lite). Total party handles CR = player level (solo) to 4x (full party).
+
+#### 5. Advanced Tactics & 5e Depth
+Make it **exceptional** with layers:
+- **Conditions Galore**: Prone (half move, melee advantage), Restrained (speed 0, disadvantage), etc. UI debuff icons with tooltips.
+- **Environmental Mastery**: 
+  - **Hazards**: Roll for dynamic effects (e.g., crumbling ledge = Dex save or 3d6).
+  - **Weather from Maps**: Rain = difficult terrain, disadvantage on fire spells.
+- **Legendary/Multi-Phase Bosses**: For high-CR quests—e.g., Young Dragon lair with lair actions (1/round: steam vent in random hex).
+- **Resource Management**: Track spell slots, HD short rests (1 hour, retreat to safe hex?), inspiration from bard back at inn.
+
+#### 6. UI/Immersion for Solo Flow
+- **Tactical View**: Zoomable hex grid, clickable moves (path highlights), enemy intent previews (e.g., "Goblin aims bow").
+- **Animations**: Crisp—sword swings, spell bursts (hex-lighting for AoE), death ragdolls.
+- **Quick Resolves**: For low-threat mobs, optional "auto-resolve" button (simulates dice, player approves).
+- **Narrator Flair**: Post-turn flavor text: "Your blade bites deep, goblin blood sprays the ferns!"
+
+#### 7. Balance, Victory, and Death
+- **CR Scaling Table** (for party size):
+  | Party Size | Easy | Medium | Hard | Deadly |
+  |------------|------|--------|------|--------|
+  | Solo      | L1  | L1    | L2  | L3   |
+  | +1 NPC    | L2  | L3    | L4  | L5   |
+  | +3 NPCs   | L4  | L6    | L8  | L10  |
+
+- **Victory**: XP (full 5e adjusted), loot rolls (DMG tables), quest progress. Morale breaks for minions (failed Wis save flees).
+- **Defeat/Retreat**: No permadeath—respawn at inn with exhaustion level 1, lost loot. Retreat: Disengage Action + Dash, 50% chance enemies pursue.
+- **Replay Hooks**: Post-combat "what if" analyzer: "Flanking would've saved 2 turns!"
+
+This hex-5e system turns every skirmish into a chess match with dragons. For your **Echoing Threshold**, tie in lore—e.g., "echo shades" that mimic player actions for mind-game bosses. Thoughts on specific class synergies, spell templates, or boss ideas? Or hex size tweaks?
