@@ -54,6 +54,7 @@ import orcWarlordBoss from "@assets/generated_images/ironclad_orc_warlord_boss.p
 import vampireSpawnBoss from "@assets/generated_images/vampire_spawn_boss.png";
 import stormElementalBoss from "@assets/generated_images/storm_elemental_boss.png";
 import thresholdOverlordBoss from "@assets/generated_images/threshold_overlord_boss.png";
+import clericPortrait from "@assets/generated_images/sun_cleric_companion_portrait.png";
 
 import grassTile from "@assets/generated_images/grass_hex_tile.png";
 import forestTile from "@assets/generated_images/forest_hex_tile.png";
@@ -304,6 +305,18 @@ const COMPANIONS: Companion[] = [
     ac: 12,
     attacks: [{ name: "Fire Bolt", damage: "2d10", toHit: 5 }, { name: "Magic Missile", damage: "3d4+3", toHit: 99 }],
     abilities: ["Arcane Recovery", "Evocation Savant", "Sculpt Spells"],
+  },
+  {
+    id: "sister-solara",
+    name: "Sister Solara",
+    class: "Cleric",
+    level: 3,
+    portrait: clericPortrait,
+    description: "A devoted cleric of the sun goddess, her healing light drives back the darkness of the Threshold.",
+    maxHp: 21,
+    ac: 16,
+    attacks: [{ name: "Sacred Flame", damage: "2d8", toHit: 5 }, { name: "Mace", damage: "1d6+2", toHit: 4 }],
+    abilities: ["Healing Word", "Cure Wounds", "Channel Divinity: Turn Undead"],
   },
 ];
 
