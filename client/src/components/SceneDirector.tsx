@@ -14,11 +14,11 @@ import swampTile from '@assets/generated_images/isometric_swamp_terrain_tile.png
 import caveTile from '@assets/generated_images/isometric_cave_floor_tile.png';
 import sandTile from '@assets/generated_images/isometric_sand_terrain_tile.png';
 
-import oakTreeSprite from '@assets/generated_images/isometric_oak_tree_sprite.png';
-import pineTreeSprite from '@assets/generated_images/isometric_pine_tree_sprite.png';
-import boulderSprite from '@assets/generated_images/isometric_boulder_sprite.png';
+import oakTreeSprite from '@assets/generated_images/isometric_oak_tree_sprite_transparent.png';
+import pineTreeSprite from '@assets/generated_images/isometric_pine_tree_sprite_transparent.png';
+import boulderSprite from '@assets/generated_images/isometric_boulder_sprite_transparent.png';
 import chestSprite from '@assets/generated_images/isometric_treasure_chest_sprite.png';
-import bushSprite from '@assets/generated_images/isometric_bush_sprite.png';
+import bushSprite from '@assets/generated_images/isometric_bush_sprite_transparent.png';
 import ruinsSprite from '@assets/generated_images/isometric_ruins_pillar_sprite.png';
 
 import warriorSprite from '@assets/generated_images/isometric_warrior_character_sprite.png';
