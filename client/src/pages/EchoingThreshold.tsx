@@ -144,6 +144,49 @@ interface MapState {
   zoneName: string;
 }
 
+interface CombatEnemy {
+  id: string;
+  name: string;
+  maxHp: number;
+  currentHp: number;
+  ac: number;
+  position: { q: number; r: number };
+  initiative: number;
+  isActive: boolean;
+  attacks: { name: string; damage: string; toHit: number }[];
+  cr: number;
+}
+
+interface CombatState {
+  enemies: CombatEnemy[];
+  turnOrder: { id: string; type: "player" | "enemy"; initiative: number }[];
+  currentTurnIndex: number;
+  combatLog: string[];
+  playerActionUsed: boolean;
+  playerBonusUsed: boolean;
+  playerMovementUsed: number;
+}
+
+const ENCOUNTER_MONSTERS: Record<string, Omit<CombatEnemy, "id" | "position" | "initiative" | "isActive">> = {
+  goblin: { name: "Goblin", maxHp: 7, currentHp: 7, ac: 15, attacks: [{ name: "Scimitar", damage: "1d6+2", toHit: 4 }], cr: 0.25 },
+  skeleton: { name: "Skeleton", maxHp: 13, currentHp: 13, ac: 13, attacks: [{ name: "Shortsword", damage: "1d6+2", toHit: 4 }], cr: 0.25 },
+  wolf: { name: "Wolf", maxHp: 11, currentHp: 11, ac: 13, attacks: [{ name: "Bite", damage: "2d4+2", toHit: 4 }], cr: 0.25 },
+  zombie: { name: "Zombie", maxHp: 22, currentHp: 22, ac: 8, attacks: [{ name: "Slam", damage: "1d6+1", toHit: 3 }], cr: 0.25 },
+  orc: { name: "Orc", maxHp: 15, currentHp: 15, ac: 13, attacks: [{ name: "Greataxe", damage: "1d12+3", toHit: 5 }], cr: 0.5 },
+  spider: { name: "Giant Spider", maxHp: 26, currentHp: 26, ac: 14, attacks: [{ name: "Bite", damage: "1d8+3", toHit: 5 }], cr: 1 },
+  bugbear: { name: "Bugbear", maxHp: 27, currentHp: 27, ac: 16, attacks: [{ name: "Morningstar", damage: "2d8+2", toHit: 4 }], cr: 1 },
+  ogre: { name: "Ogre", maxHp: 59, currentHp: 59, ac: 11, attacks: [{ name: "Greatclub", damage: "2d8+4", toHit: 6 }], cr: 2 },
+};
+
+const THEME_ENCOUNTERS: Record<string, string[]> = {
+  forest: ["wolf", "goblin", "bugbear"],
+  cave: ["spider", "goblin", "orc"],
+  ruins: ["skeleton", "zombie", "orc"],
+  mountain: ["orc", "ogre", "goblin"],
+  swamp: ["zombie", "spider", "wolf"],
+  crypt: ["skeleton", "zombie", "spider"],
+};
+
 const TILE_IMAGES: Record<TerrainType, string> = {
   grass: grassTile,
   forest: forestTile,
@@ -536,6 +579,8 @@ export default function EchoingThreshold() {
   const [movementRange, setMovementRange] = useState<Set<string>>(new Set());
   const [showPortalDialog, setShowPortalDialog] = useState(false);
   const [pendingZoneTransition, setPendingZoneTransition] = useState<{ zoneIndex: number; zoneName: string } | null>(null);
+  const [combatState, setCombatState] = useState<CombatState | null>(null);
+  const [selectedEnemy, setSelectedEnemy] = useState<CombatEnemy | null>(null);
 
   const { data, isLoading, refetch } = useQuery({
     queryKey: ["threshold-session", id],
@@ -754,6 +799,154 @@ export default function EchoingThreshold() {
     return hexes;
   };
 
+  const rollDice = (notation: string): number => {
+    const match = notation.match(/(\d+)d(\d+)(?:\+(\d+))?/);
+    if (!match) return 0;
+    const [, count, sides, mod] = match;
+    let total = 0;
+    for (let i = 0; i < parseInt(count); i++) {
+      total += Math.floor(Math.random() * parseInt(sides)) + 1;
+    }
+    return total + (mod ? parseInt(mod) : 0);
+  };
+
+  const triggerEncounter = (currentMapState: MapState, encounterCell: HexCell) => {
+    if (!activeQuest || !character) return;
+    
+    const zone = activeQuest.zones[currentMapState.zoneIndex];
+    const themeMonsters = THEME_ENCOUNTERS[zone.theme] || THEME_ENCOUNTERS.forest;
+    
+    const enemyCount = Math.floor(Math.random() * 2) + 1 + (zone.encounterDensity === "high" ? 1 : 0);
+    const enemies: CombatEnemy[] = [];
+    
+    const playerNeighbors = getNeighbors(encounterCell.q, encounterCell.r);
+    const validSpawns = playerNeighbors
+      .filter(n => {
+        const cell = currentMapState.cells.find(c => c.q === n.q && c.r === n.r);
+        return cell && cell.terrain !== "water" && cell.terrain !== "mountain" && !cell.occupiedBy;
+      })
+      .sort(() => Math.random() - 0.5);
+    
+    const usedSpawns = new Set<string>();
+    
+    for (let i = 0; i < enemyCount && i < validSpawns.length; i++) {
+      const monsterType = themeMonsters[Math.floor(Math.random() * themeMonsters.length)];
+      const monsterTemplate = ENCOUNTER_MONSTERS[monsterType];
+      if (!monsterTemplate) continue;
+      
+      const spawn = validSpawns[i];
+      const spawnKey = `${spawn.q},${spawn.r}`;
+      
+      if (usedSpawns.has(spawnKey)) continue;
+      usedSpawns.add(spawnKey);
+      
+      const enemyDexMod = Math.floor(Math.random() * 4) - 1;
+      
+      enemies.push({
+        id: `enemy-${i}-${Date.now()}`,
+        ...monsterTemplate,
+        currentHp: monsterTemplate.maxHp,
+        position: { q: spawn.q, r: spawn.r },
+        initiative: Math.floor(Math.random() * 20) + 1 + enemyDexMod,
+        isActive: true,
+      });
+    }
+    
+    if (enemies.length === 0) {
+      toast({
+        title: "Encounter Avoided",
+        description: "The creatures fled before you arrived.",
+      });
+      return;
+    }
+    
+    const dexMod = Math.floor(((character.dexterity || 10) - 10) / 2);
+    const playerInit = Math.floor(Math.random() * 20) + 1 + dexMod;
+    
+    const turnOrder: { id: string; type: "player" | "enemy"; initiative: number }[] = [
+      { id: "player", type: "player", initiative: playerInit },
+      ...enemies.map(e => ({ id: e.id, type: "enemy" as const, initiative: e.initiative })),
+    ].sort((a, b) => b.initiative - a.initiative);
+    
+    const updatedCells = currentMapState.cells.map(c => {
+      if (c.q === encounterCell.q && c.r === encounterCell.r) {
+        return { ...c, hasEncounter: false };
+      }
+      const enemy = enemies.find(e => e.position.q === c.q && e.position.r === c.r);
+      if (enemy) {
+        return { ...c, occupiedBy: "enemy" as const, revealed: true };
+      }
+      return c;
+    });
+    
+    setMapState({ ...currentMapState, cells: updatedCells });
+    setCombatState({
+      enemies,
+      turnOrder,
+      currentTurnIndex: 0,
+      combatLog: [`Combat begins! ${enemies.map(e => e.name).join(", ")} attack!`],
+      playerActionUsed: false,
+      playerBonusUsed: false,
+      playerMovementUsed: 0,
+    });
+    setGameMode("combat");
+    setMovementRange(new Set());
+    
+    if (turnOrder[0].type !== "player") {
+      setTimeout(() => processFirstEnemyTurns(enemies, turnOrder), 500);
+    }
+    
+    toast({
+      title: "Combat!",
+      description: `${enemies.length} ${enemies.length > 1 ? "enemies" : "enemy"} attack!`,
+      variant: "destructive",
+    });
+  };
+
+  const processFirstEnemyTurns = (enemies: CombatEnemy[], turnOrder: { id: string; type: "player" | "enemy"; initiative: number }[]) => {
+    const logs: string[] = [];
+    let currentIdx = 0;
+    
+    while (turnOrder[currentIdx]?.type === "enemy") {
+      const enemyId = turnOrder[currentIdx].id;
+      const enemy = enemies.find(e => e.id === enemyId && e.isActive);
+      if (enemy) {
+        const attack = enemy.attacks[0];
+        if (attack) {
+          const attackRoll = Math.floor(Math.random() * 20) + 1;
+          const totalAttack = attackRoll + attack.toHit;
+          const playerAc = 10 + Math.floor(((character?.dexterity || 10) - 10) / 2);
+          
+          if (attackRoll === 20 || totalAttack >= playerAc) {
+            const damage = rollDice(attack.damage);
+            const finalDamage = attackRoll === 20 ? damage * 2 : damage;
+            logs.push(attackRoll === 20
+              ? `CRITICAL! ${enemy.name} hits for ${finalDamage}!`
+              : `${enemy.name} hits for ${finalDamage}!`);
+          } else {
+            logs.push(`${enemy.name} misses!`);
+          }
+        }
+      }
+      currentIdx++;
+      if (currentIdx >= turnOrder.length) break;
+    }
+    
+    const playerTurnIndex = turnOrder.findIndex(t => t.type === "player");
+    
+    setCombatState(prev => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        currentTurnIndex: playerTurnIndex >= 0 ? playerTurnIndex : 0,
+        combatLog: [...prev.combatLog, ...logs],
+        playerActionUsed: false,
+        playerBonusUsed: false,
+        playerMovementUsed: 0,
+      };
+    });
+  };
+
   const handleHexClick = (cell: HexCell) => {
     if (!mapState) return;
     
@@ -781,10 +974,8 @@ export default function EchoingThreshold() {
     calculateMovementRange({ q: cell.q, r: cell.r }, newCells);
     
     if (cell.hasEncounter) {
-      toast({
-        title: "Encounter!",
-        description: "Enemies approach...",
-      });
+      triggerEncounter(newMapState, cell);
+      return;
     } else if (cell.hasLoot) {
       toast({
         title: "Treasure Found!",
@@ -1032,9 +1223,29 @@ export default function EchoingThreshold() {
               </g>
             </svg>
             
-            <div className="absolute top-4 right-4 w-16 h-16">
-              <img src={compassIcon} alt="Compass" className="w-full h-full object-contain opacity-80" />
-            </div>
+            {(() => {
+              const portal = mapState.cells.find(c => c.isPortal);
+              if (!portal) return null;
+              
+              const playerPos = hexToPixel(mapState.playerPosition.q, mapState.playerPosition.r, 1);
+              const portalPos = hexToPixel(portal.q, portal.r, 1);
+              const angle = Math.atan2(portalPos.y - playerPos.y, portalPos.x - playerPos.x) * (180 / Math.PI) + 90;
+              
+              return (
+                <div className="absolute top-4 right-4 w-20 h-20 bg-stone-900/80 rounded-full p-2 border-2 border-amber-700">
+                  <div 
+                    className="w-full h-full relative"
+                    style={{ transform: `rotate(${angle}deg)` }}
+                  >
+                    <img src={compassIcon} alt="Compass" className="w-full h-full object-contain" />
+                    <div className="absolute top-1 left-1/2 transform -translate-x-1/2 w-0 h-0 border-l-4 border-r-4 border-b-8 border-l-transparent border-r-transparent border-b-purple-500" />
+                  </div>
+                  <div className="absolute bottom-0 left-1/2 transform -translate-x-1/2 text-xs text-purple-300 whitespace-nowrap">
+                    Portal
+                  </div>
+                </div>
+              );
+            })()}
           </div>
           
           <div className="w-72 bg-black/80 border-l border-amber-900/50 p-4 flex flex-col gap-4">
@@ -1045,22 +1256,65 @@ export default function EchoingThreshold() {
                   {character.name}
                 </CardTitle>
               </CardHeader>
-              <CardContent className="space-y-2">
+              <CardContent className="space-y-3">
                 <div className="flex items-center gap-2">
                   <div className="flex-1">
-                    <div className="text-xs text-amber-300/70 mb-1">HP</div>
+                    <div className="text-xs text-red-400/70 mb-1 flex items-center gap-1">
+                      <Heart className="w-3 h-3" /> HP
+                    </div>
                     <Progress 
                       value={((character.currentHitPoints || character.maxHitPoints) / character.maxHitPoints) * 100} 
-                      className="h-2 bg-stone-800"
+                      className="h-3 bg-stone-800"
                     />
                   </div>
-                  <span className="text-amber-200 text-sm font-mono">
+                  <span className="text-red-300 text-sm font-mono font-bold">
                     {character.currentHitPoints || character.maxHitPoints}/{character.maxHitPoints}
                   </span>
                 </div>
-                <div className="text-xs text-amber-300/70">
-                  Speed: {character.speed || 30}ft ({Math.floor((character.speed || 30) / 5)} hexes)
+                
+                <div className="grid grid-cols-3 gap-2 text-center text-xs">
+                  <div className="bg-stone-800/50 rounded p-1">
+                    <div className="text-stone-400">AC</div>
+                    <div className="text-amber-200 font-bold">{10 + Math.floor(((character.dexterity || 10) - 10) / 2)}</div>
+                  </div>
+                  <div className="bg-stone-800/50 rounded p-1">
+                    <div className="text-stone-400">Speed</div>
+                    <div className="text-amber-200 font-bold">{character.speed || 30}ft</div>
+                  </div>
+                  <div className="bg-stone-800/50 rounded p-1">
+                    <div className="text-stone-400">Init</div>
+                    <div className="text-amber-200 font-bold">+{Math.floor(((character.dexterity || 10) - 10) / 2)}</div>
+                  </div>
                 </div>
+                
+                {character.class === "Fighter" && (
+                  <div className="bg-red-950/30 rounded p-2 border border-red-900/50">
+                    <div className="text-xs text-red-300/70">Second Wind</div>
+                    <div className="text-sm text-red-200">1/Short Rest</div>
+                  </div>
+                )}
+                {character.class === "Rogue" && (
+                  <div className="bg-yellow-950/30 rounded p-2 border border-yellow-900/50">
+                    <div className="text-xs text-yellow-300/70">Sneak Attack</div>
+                    <div className="text-sm text-yellow-200">+{Math.ceil(character.level / 2)}d6</div>
+                  </div>
+                )}
+                {(character.class === "Wizard" || character.class === "Sorcerer" || character.class === "Cleric") && (
+                  <div className="bg-purple-950/30 rounded p-2 border border-purple-900/50">
+                    <div className="text-xs text-purple-300/70">Spell Slots</div>
+                    <div className="flex gap-1 mt-1">
+                      {Array.from({ length: Math.min(character.level + 1, 4) }).map((_, i) => (
+                        <div key={i} className="w-4 h-4 rounded-full bg-purple-600 border border-purple-400" />
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {character.class === "Barbarian" && (
+                  <div className="bg-orange-950/30 rounded p-2 border border-orange-900/50">
+                    <div className="text-xs text-orange-300/70">Rage</div>
+                    <div className="text-sm text-orange-200">{Math.max(2, Math.ceil(character.level / 4) + 1)}/Long Rest</div>
+                  </div>
+                )}
               </CardContent>
             </Card>
             
@@ -1187,6 +1441,415 @@ export default function EchoingThreshold() {
             </DialogFooter>
           </DialogContent>
         </Dialog>
+      </div>
+    );
+  }
+
+  if (gameMode === "combat" && mapState && combatState) {
+    const mapCenter = { x: 400, y: 350 };
+    const currentTurn = combatState.turnOrder[combatState.currentTurnIndex];
+    const isPlayerTurn = currentTurn?.type === "player";
+    const speed = Math.floor((character.speed || 30) / 5);
+    const remainingMovement = speed - combatState.playerMovementUsed;
+    
+    const attackEnemy = (enemy: CombatEnemy) => {
+      if (combatState.playerActionUsed || !isPlayerTurn) return;
+      
+      const strMod = Math.floor(((character.strength || 10) - 10) / 2);
+      const dexMod = Math.floor(((character.dexterity || 10) - 10) / 2);
+      const profBonus = Math.ceil((character.level || 1) / 4) + 1;
+      
+      const attackRoll = Math.floor(Math.random() * 20) + 1;
+      const attackBonus = strMod + profBonus;
+      const totalAttack = attackRoll + attackBonus;
+      
+      let logEntry: string;
+      let updatedEnemies = combatState.enemies;
+      
+      if (attackRoll === 20 || totalAttack >= enemy.ac) {
+        const baseDamage = rollDice("1d8") + strMod;
+        const damage = attackRoll === 20 ? baseDamage * 2 : baseDamage;
+        
+        updatedEnemies = combatState.enemies.map(e => {
+          if (e.id === enemy.id) {
+            const newHp = Math.max(0, e.currentHp - damage);
+            return { ...e, currentHp: newHp, isActive: newHp > 0 };
+          }
+          return e;
+        });
+        
+        logEntry = attackRoll === 20
+          ? `CRITICAL! ${character.name} hits ${enemy.name} for ${damage} damage!`
+          : `${character.name} hits ${enemy.name} (${totalAttack} vs AC ${enemy.ac}) for ${damage} damage!`;
+          
+        const defeatedEnemy = updatedEnemies.find(e => e.id === enemy.id);
+        if (defeatedEnemy && !defeatedEnemy.isActive) {
+          logEntry += ` ${enemy.name} is defeated!`;
+        }
+      } else {
+        logEntry = `${character.name} misses ${enemy.name} (${totalAttack} vs AC ${enemy.ac})`;
+      }
+      
+      setCombatState({
+        ...combatState,
+        enemies: updatedEnemies,
+        combatLog: [...combatState.combatLog, logEntry],
+        playerActionUsed: true,
+      });
+      setSelectedEnemy(null);
+      
+      const livingEnemies = updatedEnemies.filter(e => e.isActive);
+      if (livingEnemies.length === 0) {
+        setTimeout(() => endCombat(true), 500);
+      }
+    };
+    
+    const endPlayerTurn = () => {
+      if (!isPlayerTurn) return;
+      
+      const logs: string[] = [];
+      let newTurnIndex = (combatState.currentTurnIndex + 1) % combatState.turnOrder.length;
+      
+      while (combatState.turnOrder[newTurnIndex].type === "enemy") {
+        const enemyId = combatState.turnOrder[newTurnIndex].id;
+        const enemy = combatState.enemies.find(e => e.id === enemyId && e.isActive);
+        
+        if (enemy) {
+          const attack = enemy.attacks[0];
+          if (attack) {
+            const attackRoll = Math.floor(Math.random() * 20) + 1;
+            const totalAttack = attackRoll + attack.toHit;
+            const playerAc = 10 + Math.floor(((character.dexterity || 10) - 10) / 2);
+            
+            if (attackRoll === 20 || totalAttack >= playerAc) {
+              const damage = rollDice(attack.damage);
+              const finalDamage = attackRoll === 20 ? damage * 2 : damage;
+              logs.push(attackRoll === 20
+                ? `CRITICAL! ${enemy.name} hits for ${finalDamage}!`
+                : `${enemy.name} hits for ${finalDamage}!`);
+            } else {
+              logs.push(`${enemy.name} misses!`);
+            }
+          }
+        }
+        
+        newTurnIndex = (newTurnIndex + 1) % combatState.turnOrder.length;
+        
+        if (combatState.turnOrder[newTurnIndex].type === "player") break;
+      }
+      
+      setCombatState(prev => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          currentTurnIndex: newTurnIndex,
+          combatLog: [...prev.combatLog, ...logs],
+          playerActionUsed: false,
+          playerBonusUsed: false,
+          playerMovementUsed: 0,
+        };
+      });
+    };
+    
+    const endCombat = (victory: boolean) => {
+      if (!mapState) return;
+      
+      const updatedCells = mapState.cells.map(c => ({
+        ...c,
+        occupiedBy: c.occupiedBy === "enemy" ? undefined : c.occupiedBy,
+      }));
+      
+      setMapState({ ...mapState, cells: updatedCells });
+      setCombatState(null);
+      setSelectedEnemy(null);
+      setGameMode("exploration");
+      calculateMovementRange(mapState.playerPosition, updatedCells);
+      
+      if (victory) {
+        toast({
+          title: "Victory!",
+          description: "The enemies have been defeated.",
+        });
+      }
+    };
+    
+    const fleeFromCombat = () => {
+      endCombat(false);
+      toast({
+        title: "Retreat!",
+        description: "You fled from combat.",
+        variant: "destructive",
+      });
+    };
+    
+    return (
+      <div className="min-h-screen bg-gradient-to-b from-red-950 via-stone-900 to-stone-950 flex flex-col">
+        <header className="p-3 flex items-center justify-between border-b border-red-900/50 bg-black/80">
+          <div className="flex items-center gap-4">
+            <Badge className="bg-red-800 text-red-100 animate-pulse">
+              <Swords className="w-4 h-4 mr-1" />
+              COMBAT
+            </Badge>
+            <h2 className="text-xl font-bold text-red-100" style={{ fontFamily: "Cinzel, serif" }}>
+              {mapState.zoneName}
+            </h2>
+          </div>
+          
+          <div className="flex items-center gap-4">
+            <div className="flex items-center gap-2 text-amber-200">
+              <span className="text-sm">Turn:</span>
+              <Badge variant="outline" className={isPlayerTurn ? "border-green-500 text-green-400" : "border-red-500 text-red-400"}>
+                {isPlayerTurn ? character.name : combatState.enemies.find(e => e.id === currentTurn?.id)?.name || "Enemy"}
+              </Badge>
+            </div>
+            <div className="flex items-center gap-2 px-2 py-1 bg-red-900/50 rounded">
+              <span className="text-red-200 text-sm">{character.name}</span>
+              <Badge variant="outline" className="border-red-600 text-red-300 text-xs">
+                HP: {character.currentHitPoints || character.maxHitPoints}/{character.maxHitPoints}
+              </Badge>
+            </div>
+          </div>
+        </header>
+        
+        <div className="flex-1 flex">
+          <div className="flex-1 relative overflow-hidden">
+            <svg 
+              width="100%" 
+              height="100%" 
+              viewBox="0 0 800 700"
+              className="bg-gradient-to-b from-stone-950 to-red-950/30"
+              data-testid="combat-map"
+            >
+              <defs>
+                {Object.entries(TILE_IMAGES).map(([terrain, src]) => (
+                  <pattern 
+                    key={terrain}
+                    id={`combat-tile-${terrain}`}
+                    patternUnits="objectBoundingBox"
+                    width="1"
+                    height="1"
+                  >
+                    <image 
+                      href={src} 
+                      x="-10%" 
+                      y="-10%" 
+                      width="120%" 
+                      height="120%"
+                      preserveAspectRatio="xMidYMid slice"
+                    />
+                  </pattern>
+                ))}
+                <filter id="combat-fog">
+                  <feGaussianBlur stdDeviation="3" />
+                  <feColorMatrix type="matrix" values="0.2 0 0 0 0  0 0.2 0 0 0  0 0 0.2 0 0  0 0 0 1 0" />
+                </filter>
+              </defs>
+              
+              <g transform={`translate(${mapCenter.x}, ${mapCenter.y})`}>
+                {mapState.cells.map((cell) => {
+                  const pos = hexToPixel(cell.q, cell.r, HEX_SIZE);
+                  const key = `${cell.q},${cell.r}`;
+                  const isPlayer = cell.q === mapState.playerPosition.q && cell.r === mapState.playerPosition.r;
+                  const enemy = combatState.enemies.find(e => e.position.q === cell.q && e.position.r === cell.r && e.isActive);
+                  const isEnemySelected = selectedEnemy && enemy && selectedEnemy.id === enemy.id;
+                  
+                  return (
+                    <g 
+                      key={key} 
+                      transform={`translate(${pos.x}, ${pos.y})`}
+                      onClick={() => {
+                        if (enemy && isPlayerTurn && !combatState.playerActionUsed) {
+                          setSelectedEnemy(enemy);
+                        }
+                      }}
+                      style={{ cursor: enemy && isPlayerTurn ? "crosshair" : "default" }}
+                    >
+                      <polygon
+                        points={getHexCorners(HEX_SIZE).map(p => `${p.x},${p.y}`).join(" ")}
+                        fill={cell.revealed ? `url(#combat-tile-${cell.terrain})` : "#1a1a1a"}
+                        stroke={isEnemySelected ? "#ff4444" : enemy ? "#aa3333" : "#333"}
+                        strokeWidth={isEnemySelected ? 3 : enemy ? 2 : 1}
+                        filter={!cell.revealed ? "url(#combat-fog)" : undefined}
+                        opacity={cell.revealed ? 1 : 0.3}
+                      />
+                      
+                      {isPlayer && (
+                        <circle
+                          cx={0}
+                          cy={0}
+                          r={HEX_SIZE * 0.5}
+                          fill="#22c55e"
+                          stroke="#166534"
+                          strokeWidth={3}
+                        />
+                      )}
+                      
+                      {enemy && (
+                        <g>
+                          <circle
+                            cx={0}
+                            cy={0}
+                            r={HEX_SIZE * 0.5}
+                            fill="#dc2626"
+                            stroke={isEnemySelected ? "#fef08a" : "#991b1b"}
+                            strokeWidth={isEnemySelected ? 4 : 2}
+                          />
+                          <text
+                            x={0}
+                            y={HEX_SIZE * 0.7}
+                            textAnchor="middle"
+                            fill="#fef2f2"
+                            fontSize={10}
+                            fontWeight="bold"
+                          >
+                            {enemy.currentHp}/{enemy.maxHp}
+                          </text>
+                        </g>
+                      )}
+                    </g>
+                  );
+                })}
+              </g>
+            </svg>
+          </div>
+          
+          <div className="w-80 bg-black/60 p-4 space-y-4 border-l border-red-900/50 overflow-y-auto">
+            <Card className="bg-red-950/60 border-red-800">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-red-100 text-sm flex items-center gap-2">
+                  <Swords className="w-4 h-4" />
+                  Initiative Order
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-1">
+                {combatState.turnOrder.map((turn, idx) => {
+                  const isCurrent = idx === combatState.currentTurnIndex;
+                  const enemy = combatState.enemies.find(e => e.id === turn.id);
+                  const isDefeated = turn.type === "enemy" && enemy && !enemy.isActive;
+                  
+                  return (
+                    <div 
+                      key={turn.id}
+                      className={`flex items-center justify-between p-2 rounded text-sm ${
+                        isCurrent ? "bg-yellow-600/30 border border-yellow-600" :
+                        isDefeated ? "bg-stone-800/50 opacity-50" : "bg-stone-800/30"
+                      }`}
+                    >
+                      <span className={`${turn.type === "player" ? "text-green-400" : isDefeated ? "text-stone-500 line-through" : "text-red-400"}`}>
+                        {turn.type === "player" ? character.name : enemy?.name || "Enemy"}
+                      </span>
+                      <span className="text-stone-400 text-xs">{turn.initiative}</span>
+                    </div>
+                  );
+                })}
+              </CardContent>
+            </Card>
+            
+            {selectedEnemy && (
+              <Card className="bg-red-950/60 border-red-800">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-red-100 text-sm flex items-center gap-2">
+                    <Target className="w-4 h-4" />
+                    {selectedEnemy.name}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-2">
+                  <div className="flex items-center gap-2">
+                    <div className="flex-1">
+                      <Progress 
+                        value={(selectedEnemy.currentHp / selectedEnemy.maxHp) * 100} 
+                        className="h-2 bg-stone-800"
+                      />
+                    </div>
+                    <span className="text-red-200 text-sm font-mono">
+                      {selectedEnemy.currentHp}/{selectedEnemy.maxHp}
+                    </span>
+                  </div>
+                  <div className="text-xs text-stone-400">
+                    AC: {selectedEnemy.ac} | CR: {selectedEnemy.cr}
+                  </div>
+                  {isPlayerTurn && !combatState.playerActionUsed && (
+                    <Button 
+                      className="w-full bg-red-700 hover:bg-red-600"
+                      onClick={() => attackEnemy(selectedEnemy)}
+                      data-testid="button-attack-enemy"
+                    >
+                      <Sword className="w-4 h-4 mr-2" />
+                      Attack
+                    </Button>
+                  )}
+                </CardContent>
+              </Card>
+            )}
+            
+            <Card className="bg-stone-900/60 border-stone-700">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-stone-300 text-xs flex items-center gap-2">
+                  <Scroll className="w-4 h-4" />
+                  Combat Log
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="max-h-32 overflow-y-auto">
+                <div className="space-y-1 text-xs">
+                  {combatState.combatLog.slice(-8).map((log, idx) => (
+                    <div key={idx} className="text-stone-400">{log}</div>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+        </div>
+        
+        <div className="h-24 bg-black/90 border-t border-red-900/50 p-3 flex items-center justify-between">
+          <div className="flex items-center gap-2 bg-stone-900 rounded-lg p-2">
+            <Button 
+              size="sm" 
+              variant="ghost" 
+              className={`w-12 h-12 p-0 ${combatState.playerActionUsed || !isPlayerTurn ? "opacity-50" : ""}`}
+              disabled={combatState.playerActionUsed || !isPlayerTurn}
+            >
+              <img src={meleeIcon} alt="Attack" className="w-10 h-10 object-contain" />
+            </Button>
+            <Button size="sm" variant="ghost" className="w-12 h-12 p-0 opacity-50" disabled>
+              <img src={rangedIcon} alt="Ranged" className="w-10 h-10 object-contain" />
+            </Button>
+            <Button size="sm" variant="ghost" className="w-12 h-12 p-0 opacity-50" disabled>
+              <img src={spellIcon} alt="Cast" className="w-10 h-10 object-contain" />
+            </Button>
+          </div>
+          
+          <div className="flex items-center gap-4">
+            <div className="text-center">
+              <div className="text-xs text-stone-400">Movement</div>
+              <div className="text-lg text-amber-300 font-bold">{remainingMovement}/{speed}</div>
+            </div>
+            <div className="text-center">
+              <div className="text-xs text-stone-400">Action</div>
+              <div className={`text-lg font-bold ${combatState.playerActionUsed ? "text-stone-600" : "text-green-400"}`}>
+                {combatState.playerActionUsed ? "Used" : "Ready"}
+              </div>
+            </div>
+          </div>
+          
+          <div className="flex items-center gap-2">
+            <Button 
+              variant="outline" 
+              className="border-red-700 text-red-300 hover:bg-red-900/30"
+              onClick={fleeFromCombat}
+            >
+              Flee
+            </Button>
+            <Button 
+              className="bg-amber-700 hover:bg-amber-600 text-white"
+              onClick={endPlayerTurn}
+              disabled={!isPlayerTurn}
+              data-testid="button-end-turn"
+            >
+              <img src={endTurnIcon} alt="End Turn" className="w-5 h-5 mr-2 invert" />
+              End Turn
+            </Button>
+          </div>
+        </div>
       </div>
     );
   }
