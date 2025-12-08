@@ -1020,7 +1020,7 @@ export default function EchoingThreshold() {
     return partyMembers.map(c => ({
       id: c.id,
       name: c.name,
-      currentHp: c.currentHp,
+      currentHp: c.maxHp,
       maxHp: c.maxHp,
       ac: c.ac
     }));
