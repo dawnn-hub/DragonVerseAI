@@ -126,7 +126,7 @@ export interface IStorage {
   deleteOldQuestBoards(characterId: string, currentHourEpoch: number): Promise<void>;
   
   // Threshold Sessions (Echoing Threshold)
-  getOrCreateThresholdSession(characterId: string): Promise<ThresholdSession>;
+  getOrCreateThresholdSession(characterId: string, characterGold?: number): Promise<ThresholdSession>;
   getThresholdSession(id: string): Promise<ThresholdSession | undefined>;
   getThresholdSessionByCharacterId(characterId: string): Promise<ThresholdSession | undefined>;
   updateThresholdSession(id: string, data: Partial<InsertThresholdSession>): Promise<ThresholdSession | undefined>;
@@ -612,15 +612,25 @@ export class DatabaseStorage implements IStorage {
   }
   
   // Threshold Sessions (Echoing Threshold)
-  async getOrCreateThresholdSession(characterId: string): Promise<ThresholdSession> {
+  async getOrCreateThresholdSession(characterId: string, characterGold?: number): Promise<ThresholdSession> {
     const existing = await this.getThresholdSessionByCharacterId(characterId);
-    if (existing) return existing;
+    if (existing) {
+      // Sync gold with character's current inventory gold if provided and higher
+      if (characterGold !== undefined && characterGold > existing.gold) {
+        const [updated] = await db.update(thresholdSessions)
+          .set({ gold: characterGold })
+          .where(eq(thresholdSessions.id, existing.id))
+          .returning();
+        return updated;
+      }
+      return existing;
+    }
     
     const [newSession] = await db.insert(thresholdSessions).values({
       characterId,
       bossesSlain: [],
       questProgress: {},
-      gold: 100,
+      gold: characterGold ?? 100,
       innBuffs: [],
       purchasedItems: [],
       completedQuests: [],

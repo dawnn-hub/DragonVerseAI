@@ -5002,7 +5002,11 @@ export async function registerRoutes(
         return;
       }
       
-      const session = await storage.getOrCreateThresholdSession(characterId);
+      // Get character's gold from their coins
+      const coins = character.coins as { cp?: number; sp?: number; ep?: number; gp?: number; pp?: number } || {};
+      const characterGold = (coins.gp || 0) + (coins.pp || 0) * 10 + Math.floor((coins.ep || 0) / 2) + Math.floor((coins.sp || 0) / 10) + Math.floor((coins.cp || 0) / 100);
+      
+      const session = await storage.getOrCreateThresholdSession(characterId, characterGold);
       res.json({ session, character });
     } catch (error) {
       console.error("Threshold session error:", error);
