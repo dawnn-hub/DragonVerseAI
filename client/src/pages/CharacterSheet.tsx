@@ -279,6 +279,325 @@ function SpellTooltip({ spell }: { spell: DndSpell }) {
   );
 }
 
+// D&D PHB-style Item Tooltip Component
+interface ItemTooltipProps {
+  item: any;
+  character?: {
+    str: number;
+    dex: number;
+    con: number;
+    int: number;
+    wis: number;
+    cha: number;
+    level: number;
+    class: string;
+  };
+}
+
+function ItemTooltip({ item, character }: ItemTooltipProps) {
+  const itemData = item as any;
+  
+  // Calculate ability modifiers if character provided
+  const strMod = character ? getModifier(character.str) : 0;
+  const dexMod = character ? getModifier(character.dex) : 0;
+  const profBonus = character ? getProficiencyBonus(character.level) : 2;
+  
+  // Determine item type category for header
+  const getItemTypeHeader = () => {
+    const type = itemData.type?.toLowerCase() || '';
+    const category = itemData.category?.toLowerCase() || '';
+    const subtype = itemData.subtype || '';
+    const weaponType = itemData.weaponType || '';
+    const armorType = itemData.armorType || '';
+    const rarity = itemData.rarity || '';
+    const magical = itemData.magical;
+    
+    let parts: string[] = [];
+    
+    if (type === 'weapon' || category === 'weapon') {
+      parts.push('Weapon');
+      const subparts: string[] = [];
+      if (weaponType) subparts.push(weaponType);
+      if (subtype) subparts.push(subtype);
+      if (itemData.properties?.length > 0) {
+        subparts.push(...itemData.properties.filter((p: string) => 
+          ['finesse', 'versatile', 'two-handed', 'light', 'heavy', 'thrown', 'reach'].includes(p?.toLowerCase())
+        ));
+      }
+      if (subparts.length > 0) {
+        parts[0] = `Weapon (${subparts.join(', ')})`;
+      }
+    } else if (type === 'armor' || category === 'armor') {
+      if (armorType) {
+        parts.push(`Armor (${armorType})`);
+      } else if (subtype) {
+        parts.push(`Armor (${subtype})`);
+      } else {
+        parts.push('Armor');
+      }
+    } else if (category === 'shield' || type === 'shield' || itemData.name?.toLowerCase().includes('shield')) {
+      parts.push('Armor (shield)');
+    } else if (type === 'potion' || category === 'potion') {
+      parts.push('Potion');
+    } else if (type === 'wondrous' || category === 'wondrous item' || magical) {
+      parts.push('Wondrous item');
+    } else if (category === 'ring') {
+      parts.push('Ring');
+    } else if (category === 'rod') {
+      parts.push('Rod');
+    } else if (category === 'staff') {
+      parts.push('Staff');
+    } else if (category === 'wand') {
+      parts.push('Wand');
+    } else if (type === 'gear' || type === 'adventuring-gear') {
+      parts.push('Adventuring gear');
+    } else if (type === 'consumable') {
+      parts.push('Consumable');
+    } else if (type === 'treasure') {
+      parts.push('Treasure');
+    } else if (type === 'tool') {
+      parts.push('Tool');
+    } else {
+      parts.push(type || category || 'Item');
+    }
+    
+    if (rarity && rarity !== 'mundane' && rarity !== 'common') {
+      return `${parts.join(' ')}, ${rarity}`;
+    }
+    
+    return parts.join(' ');
+  };
+  
+  // Calculate attack bonus for weapons
+  const getAttackBonus = () => {
+    const isFinesse = itemData.properties?.some((p: string) => p?.toLowerCase() === 'finesse');
+    const isRanged = itemData.properties?.some((p: string) => p?.toLowerCase() === 'ammunition') || 
+                     itemData.rangeNormal || itemData.rangeLong;
+    
+    let abilityMod = strMod;
+    let abilityUsed: 'STR' | 'DEX' | 'STR/DEX' = 'STR';
+    
+    if (isRanged) {
+      abilityMod = dexMod;
+      abilityUsed = 'DEX';
+    } else if (isFinesse) {
+      // Finesse weapons use the better of STR or DEX
+      if (dexMod >= strMod) {
+        abilityMod = dexMod;
+        abilityUsed = 'DEX';
+      } else {
+        abilityMod = strMod;
+        abilityUsed = 'STR';
+      }
+    }
+    
+    const magicBonus = itemData.attackBonus || itemData.magicBonus || 0;
+    const total = abilityMod + profBonus + magicBonus;
+    
+    return { total, abilityMod, profBonus, magicBonus, isFinesse, isRanged, abilityUsed };
+  };
+  
+  // Calculate damage for weapons
+  const getDamageString = () => {
+    const damage = itemData.damageAmount || itemData.damage;
+    if (!damage) return null;
+    
+    const isFinesse = itemData.properties?.some((p: string) => p?.toLowerCase() === 'finesse');
+    const isRanged = itemData.properties?.some((p: string) => p?.toLowerCase() === 'ammunition') || 
+                     itemData.rangeNormal || itemData.rangeLong;
+    
+    let abilityMod = strMod;
+    if (isRanged) {
+      abilityMod = dexMod;
+    } else if (isFinesse) {
+      // Finesse weapons use the better of STR or DEX
+      abilityMod = dexMod >= strMod ? dexMod : strMod;
+    }
+    
+    const magicBonus = itemData.damageBonus || itemData.magicBonus || 0;
+    const totalMod = abilityMod + magicBonus;
+    const damageType = itemData.damageType || '';
+    
+    const modStr = totalMod >= 0 ? `+${totalMod}` : `${totalMod}`;
+    return `${damage}${modStr} ${damageType}`.trim();
+  };
+  
+  // Format properties for display
+  const getPropertiesDisplay = () => {
+    const props: string[] = [];
+    if (itemData.properties?.length > 0) {
+      props.push(...itemData.properties.map((p: string) => {
+        const lower = p?.toLowerCase() || '';
+        if (lower === 'versatile' && itemData.versatileDamage) {
+          return `versatile (${itemData.versatileDamage})`;
+        }
+        if (lower === 'thrown' && (itemData.rangeNormal || itemData.rangeLong)) {
+          return `thrown (${itemData.rangeNormal}/${itemData.rangeLong})`;
+        }
+        return p;
+      }));
+    }
+    if (itemData.rangeNormal && !props.some(p => p.includes('thrown'))) {
+      props.push(`range ${itemData.rangeNormal}/${itemData.rangeLong || itemData.rangeNormal * 4}`);
+    }
+    return props;
+  };
+  
+  // Get AC display for armor
+  const getACDisplay = () => {
+    if (itemData.acBase) {
+      let acStr = `${itemData.acBase}`;
+      if (itemData.acDexBonus !== false) {
+        if (itemData.maxDexBonus !== undefined && itemData.maxDexBonus !== null) {
+          acStr += ` + Dex modifier (max ${itemData.maxDexBonus})`;
+        } else if (itemData.armorType?.toLowerCase() === 'light') {
+          acStr += ' + Dex modifier';
+        }
+      }
+      return acStr;
+    }
+    if (itemData.acBonus) {
+      return `+${itemData.acBonus}`;
+    }
+    return null;
+  };
+  
+  const isWeapon = itemData.type?.toLowerCase() === 'weapon' || itemData.category?.toLowerCase() === 'weapon';
+  const isArmor = itemData.type?.toLowerCase() === 'armor' || itemData.category?.toLowerCase() === 'armor' || 
+                  itemData.category?.toLowerCase() === 'shield' || itemData.name?.toLowerCase().includes('shield');
+  const attackInfo = isWeapon ? getAttackBonus() : null;
+  const damageStr = isWeapon ? getDamageString() : null;
+  const properties = isWeapon ? getPropertiesDisplay() : [];
+  const acDisplay = isArmor ? getACDisplay() : null;
+  
+  return (
+    <div className="space-y-2 max-w-xs">
+      {/* Header - Item Name */}
+      <div className="border-b border-amber-400 pb-2">
+        <h4 className="font-display font-bold text-lg text-amber-900 flex items-center gap-2">
+          {item.name}
+          {itemData.magical && <Sparkles className="w-4 h-4 text-purple-500" />}
+        </h4>
+        {/* Subheader - Type line in italics like PHB */}
+        <p className="text-sm text-amber-700 italic">{getItemTypeHeader()}</p>
+      </div>
+      
+      {/* Weapon Stats Block */}
+      {isWeapon && (
+        <div className="space-y-1.5 text-sm">
+          {attackInfo && character && (
+            <div className="flex items-baseline gap-2 flex-wrap">
+              <span className="font-semibold text-amber-800">Attack:</span>
+              <span className="text-amber-900">
+                {attackInfo.total >= 0 ? '+' : ''}{attackInfo.total} to hit
+              </span>
+              <span className="text-xs text-amber-600">
+                ({attackInfo.abilityUsed} {attackInfo.abilityMod >= 0 ? '+' : ''}{attackInfo.abilityMod}, 
+                prof +{attackInfo.profBonus}
+                {attackInfo.magicBonus > 0 && `, magic +${attackInfo.magicBonus}`})
+              </span>
+            </div>
+          )}
+          {damageStr && (
+            <div className="flex items-baseline gap-2">
+              <span className="font-semibold text-amber-800">Damage:</span>
+              <span className="text-amber-900">{damageStr}</span>
+            </div>
+          )}
+          {properties.length > 0 && (
+            <div className="flex items-baseline gap-2">
+              <span className="font-semibold text-amber-800">Properties:</span>
+              <span className="text-amber-900 capitalize">{properties.join(', ')}</span>
+            </div>
+          )}
+        </div>
+      )}
+      
+      {/* Armor Stats Block */}
+      {isArmor && (
+        <div className="space-y-1.5 text-sm">
+          {acDisplay && (
+            <div className="flex items-baseline gap-2">
+              <span className="font-semibold text-amber-800">Armor Class:</span>
+              <span className="text-amber-900">{acDisplay}</span>
+            </div>
+          )}
+          {itemData.stealthDisadvantage && (
+            <div className="flex items-baseline gap-2">
+              <span className="font-semibold text-amber-800">Stealth:</span>
+              <span className="text-red-700">Disadvantage</span>
+            </div>
+          )}
+          {itemData.strengthRequirement && (
+            <div className="flex items-baseline gap-2">
+              <span className="font-semibold text-amber-800">Strength:</span>
+              <span className="text-amber-900">Requires STR {itemData.strengthRequirement}</span>
+            </div>
+          )}
+        </div>
+      )}
+      
+      {/* Magic Item Bonuses */}
+      {itemData.magical && (
+        <div className="space-y-1 text-sm">
+          {itemData.savingThrowBonus && (
+            <div className="flex items-baseline gap-2">
+              <span className="font-semibold text-purple-800">Saving Throws:</span>
+              <span className="text-purple-900">+{itemData.savingThrowBonus}</span>
+            </div>
+          )}
+          {itemData.spellAttackBonus && (
+            <div className="flex items-baseline gap-2">
+              <span className="font-semibold text-purple-800">Spell Attack:</span>
+              <span className="text-purple-900">+{itemData.spellAttackBonus}</span>
+            </div>
+          )}
+          {itemData.spellSaveDCBonus && (
+            <div className="flex items-baseline gap-2">
+              <span className="font-semibold text-purple-800">Spell Save DC:</span>
+              <span className="text-purple-900">+{itemData.spellSaveDCBonus}</span>
+            </div>
+          )}
+        </div>
+      )}
+      
+      {/* Attunement */}
+      {itemData.requiresAttunement && (
+        <p className="text-sm text-purple-700 italic flex items-center gap-1">
+          <Sparkles className="w-3 h-3" />
+          (Requires Attunement{itemData.attunementRestriction ? ` ${itemData.attunementRestriction}` : ''})
+        </p>
+      )}
+      
+      {/* Weight and Value */}
+      <div className="flex gap-4 text-xs text-amber-600">
+        {itemData.weight !== undefined && itemData.weight > 0 && (
+          <span>{itemData.weight} lb.</span>
+        )}
+        {itemData.costValue && (
+          <span>{itemData.costValue} {itemData.costUnit || 'gp'}</span>
+        )}
+      </div>
+      
+      {/* Description - Italicized like PHB flavor text */}
+      {item.description && (
+        <div className="border-t border-amber-300 pt-2">
+          <p className="text-sm text-amber-800 italic leading-relaxed max-h-32 overflow-y-auto">
+            {item.description}
+          </p>
+        </div>
+      )}
+      
+      {/* Quantity if more than 1 */}
+      {item.quantity > 1 && (
+        <p className="text-xs text-amber-600 font-medium">
+          Quantity: {item.quantity}
+        </p>
+      )}
+    </div>
+  );
+}
+
 interface InventoryItem {
   id: string;
   name: string;
@@ -380,9 +699,19 @@ interface EquipmentSlotProps {
   onUnequip: (itemId: string) => void;
   onEquip: (itemId: string, slotId: EquipmentSlotId) => void;
   canAcceptItem: (itemId: string, slotId: EquipmentSlotId) => boolean;
+  character?: {
+    str: number;
+    dex: number;
+    con: number;
+    int: number;
+    wis: number;
+    cha: number;
+    level: number;
+    class: string;
+  };
 }
 
-function EquipmentSlot({ slotId, item, onUnequip, onEquip, canAcceptItem }: EquipmentSlotProps) {
+function EquipmentSlot({ slotId, item, onUnequip, onEquip, canAcceptItem, character }: EquipmentSlotProps) {
   const slotInfo = EQUIPMENT_SLOTS[slotId];
   const icon = SLOT_ICONS[slotId];
   const [isDragOver, setIsDragOver] = useState(false);
@@ -453,11 +782,10 @@ function EquipmentSlot({ slotId, item, onUnequip, onEquip, canAcceptItem }: Equi
           </span>
         </div>
       </HoverCardTrigger>
-      <HoverCardContent className="w-64 p-3 parchment-light">
+      <HoverCardContent className="w-80 p-4 parchment-light">
         {item ? (
           <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <h4 className="font-display text-amber-900">{item.name}</h4>
+            <div className="flex justify-end">
               <Button
                 size="sm"
                 variant="ghost"
@@ -468,21 +796,7 @@ function EquipmentSlot({ slotId, item, onUnequip, onEquip, canAcceptItem }: Equi
                 <X className="w-4 h-4" />
               </Button>
             </div>
-            <Badge className="text-xs capitalize">{item.type}</Badge>
-            {item.description && (
-              <p className="text-xs text-amber-700">{item.description}</p>
-            )}
-            {(item as any).rarity && (
-              <Badge className={`text-xs ${getRarityStyle((item as any).rarity).bgColor} ${getRarityStyle((item as any).rarity).textColor}`}>
-                {(item as any).rarity}
-              </Badge>
-            )}
-            {(item as any).acBase && (
-              <div className="text-xs text-amber-800 mt-1">AC {(item as any).acBase}{(item as any).acDexBonus ? ' + DEX' : ''}</div>
-            )}
-            {(item as any).damageAmount && (
-              <div className="text-xs text-amber-800 mt-1">{(item as any).damageAmount} {(item as any).damageType || ''}</div>
-            )}
+            <ItemTooltip item={item} character={character} />
           </div>
         ) : (
           <div className="text-center text-amber-700">
@@ -2266,49 +2580,49 @@ export default function CharacterSheet() {
                   <div className="grid grid-cols-3 gap-3">
                     {/* Head Row */}
                     <div className="col-start-2 flex justify-center">
-                      <EquipmentSlot slotId="head" item={editedInventory.find(i => (i as any).equippedSlot === 'head')} onUnequip={handleUnequipItem} onEquip={handleEquipToSlot} canAcceptItem={canAcceptItemInSlot} />
+                      <EquipmentSlot slotId="head" item={editedInventory.find(i => (i as any).equippedSlot === 'head')} onUnequip={handleUnequipItem} onEquip={handleEquipToSlot} canAcceptItem={canAcceptItemInSlot} character={{ str: character.str, dex: character.dex, con: character.con, int: character.int, wis: character.wis, cha: character.cha, level: character.level, class: character.class }} />
                     </div>
                     
                     {/* Neck/Back Row */}
                     <div className="col-span-3 flex justify-center gap-3">
-                      <EquipmentSlot slotId="neck" item={editedInventory.find(i => (i as any).equippedSlot === 'neck')} onUnequip={handleUnequipItem} onEquip={handleEquipToSlot} canAcceptItem={canAcceptItemInSlot} />
-                      <EquipmentSlot slotId="back" item={editedInventory.find(i => (i as any).equippedSlot === 'back')} onUnequip={handleUnequipItem} onEquip={handleEquipToSlot} canAcceptItem={canAcceptItemInSlot} />
+                      <EquipmentSlot slotId="neck" item={editedInventory.find(i => (i as any).equippedSlot === 'neck')} onUnequip={handleUnequipItem} onEquip={handleEquipToSlot} canAcceptItem={canAcceptItemInSlot} character={{ str: character.str, dex: character.dex, con: character.con, int: character.int, wis: character.wis, cha: character.cha, level: character.level, class: character.class }} />
+                      <EquipmentSlot slotId="back" item={editedInventory.find(i => (i as any).equippedSlot === 'back')} onUnequip={handleUnequipItem} onEquip={handleEquipToSlot} canAcceptItem={canAcceptItemInSlot} character={{ str: character.str, dex: character.dex, con: character.con, int: character.int, wis: character.wis, cha: character.cha, level: character.level, class: character.class }} />
                     </div>
                     
                     {/* Main Body Row - Hands, Chest, Wrists */}
                     <div className="flex justify-end">
-                      <EquipmentSlot slotId="wrists" item={editedInventory.find(i => (i as any).equippedSlot === 'wrists')} onUnequip={handleUnequipItem} onEquip={handleEquipToSlot} canAcceptItem={canAcceptItemInSlot} />
+                      <EquipmentSlot slotId="wrists" item={editedInventory.find(i => (i as any).equippedSlot === 'wrists')} onUnequip={handleUnequipItem} onEquip={handleEquipToSlot} canAcceptItem={canAcceptItemInSlot} character={{ str: character.str, dex: character.dex, con: character.con, int: character.int, wis: character.wis, cha: character.cha, level: character.level, class: character.class }} />
                     </div>
                     <div className="flex justify-center">
-                      <EquipmentSlot slotId="chest" item={editedInventory.find(i => (i as any).equippedSlot === 'chest' || (i as any).type === 'armor' && (i as any).equipped)} onUnequip={handleUnequipItem} onEquip={handleEquipToSlot} canAcceptItem={canAcceptItemInSlot} />
+                      <EquipmentSlot slotId="chest" item={editedInventory.find(i => (i as any).equippedSlot === 'chest' || (i as any).type === 'armor' && (i as any).equipped)} onUnequip={handleUnequipItem} onEquip={handleEquipToSlot} canAcceptItem={canAcceptItemInSlot} character={{ str: character.str, dex: character.dex, con: character.con, int: character.int, wis: character.wis, cha: character.cha, level: character.level, class: character.class }} />
                     </div>
                     <div className="flex justify-start">
-                      <EquipmentSlot slotId="hands" item={editedInventory.find(i => (i as any).equippedSlot === 'hands')} onUnequip={handleUnequipItem} onEquip={handleEquipToSlot} canAcceptItem={canAcceptItemInSlot} />
+                      <EquipmentSlot slotId="hands" item={editedInventory.find(i => (i as any).equippedSlot === 'hands')} onUnequip={handleUnequipItem} onEquip={handleEquipToSlot} canAcceptItem={canAcceptItemInSlot} character={{ str: character.str, dex: character.dex, con: character.con, int: character.int, wis: character.wis, cha: character.cha, level: character.level, class: character.class }} />
                     </div>
                     
                     {/* Waist Row */}
                     <div className="col-start-2 flex justify-center">
-                      <EquipmentSlot slotId="waist" item={editedInventory.find(i => (i as any).equippedSlot === 'waist')} onUnequip={handleUnequipItem} onEquip={handleEquipToSlot} canAcceptItem={canAcceptItemInSlot} />
+                      <EquipmentSlot slotId="waist" item={editedInventory.find(i => (i as any).equippedSlot === 'waist')} onUnequip={handleUnequipItem} onEquip={handleEquipToSlot} canAcceptItem={canAcceptItemInSlot} character={{ str: character.str, dex: character.dex, con: character.con, int: character.int, wis: character.wis, cha: character.cha, level: character.level, class: character.class }} />
                     </div>
                     
                     {/* Rings Row */}
                     <div className="col-span-3 flex justify-center gap-3">
-                      <EquipmentSlot slotId="ring1" item={editedInventory.find(i => (i as any).equippedSlot === 'ring1')} onUnequip={handleUnequipItem} onEquip={handleEquipToSlot} canAcceptItem={canAcceptItemInSlot} />
-                      <EquipmentSlot slotId="ring2" item={editedInventory.find(i => (i as any).equippedSlot === 'ring2')} onUnequip={handleUnequipItem} onEquip={handleEquipToSlot} canAcceptItem={canAcceptItemInSlot} />
+                      <EquipmentSlot slotId="ring1" item={editedInventory.find(i => (i as any).equippedSlot === 'ring1')} onUnequip={handleUnequipItem} onEquip={handleEquipToSlot} canAcceptItem={canAcceptItemInSlot} character={{ str: character.str, dex: character.dex, con: character.con, int: character.int, wis: character.wis, cha: character.cha, level: character.level, class: character.class }} />
+                      <EquipmentSlot slotId="ring2" item={editedInventory.find(i => (i as any).equippedSlot === 'ring2')} onUnequip={handleUnequipItem} onEquip={handleEquipToSlot} canAcceptItem={canAcceptItemInSlot} character={{ str: character.str, dex: character.dex, con: character.con, int: character.int, wis: character.wis, cha: character.cha, level: character.level, class: character.class }} />
                     </div>
                     
                     {/* Feet Row */}
                     <div className="col-start-2 flex justify-center">
-                      <EquipmentSlot slotId="feet" item={editedInventory.find(i => (i as any).equippedSlot === 'feet')} onUnequip={handleUnequipItem} onEquip={handleEquipToSlot} canAcceptItem={canAcceptItemInSlot} />
+                      <EquipmentSlot slotId="feet" item={editedInventory.find(i => (i as any).equippedSlot === 'feet')} onUnequip={handleUnequipItem} onEquip={handleEquipToSlot} canAcceptItem={canAcceptItemInSlot} character={{ str: character.str, dex: character.dex, con: character.con, int: character.int, wis: character.wis, cha: character.cha, level: character.level, class: character.class }} />
                     </div>
                     
                     {/* Weapons Row */}
                     <div className="col-span-3 mt-4 pt-4 border-t border-amber-200">
                       <div className="text-xs text-amber-600 text-center mb-2 font-medium">Weapons</div>
                       <div className="flex justify-center gap-3">
-                        <EquipmentSlot slotId="mainHand" item={editedInventory.find(i => (i as any).equippedSlot === 'mainHand' || ((i as any).type === 'weapon' && (i as any).equipped && !(i as any).equippedSlot))} onUnequip={handleUnequipItem} onEquip={handleEquipToSlot} canAcceptItem={canAcceptItemInSlot} />
-                        <EquipmentSlot slotId="offHand" item={editedInventory.find(i => (i as any).equippedSlot === 'offHand')} onUnequip={handleUnequipItem} onEquip={handleEquipToSlot} canAcceptItem={canAcceptItemInSlot} />
-                        <EquipmentSlot slotId="ammunition" item={editedInventory.find(i => (i as any).equippedSlot === 'ammunition')} onUnequip={handleUnequipItem} onEquip={handleEquipToSlot} canAcceptItem={canAcceptItemInSlot} />
+                        <EquipmentSlot slotId="mainHand" item={editedInventory.find(i => (i as any).equippedSlot === 'mainHand' || ((i as any).type === 'weapon' && (i as any).equipped && !(i as any).equippedSlot))} onUnequip={handleUnequipItem} onEquip={handleEquipToSlot} canAcceptItem={canAcceptItemInSlot} character={{ str: character.str, dex: character.dex, con: character.con, int: character.int, wis: character.wis, cha: character.cha, level: character.level, class: character.class }} />
+                        <EquipmentSlot slotId="offHand" item={editedInventory.find(i => (i as any).equippedSlot === 'offHand')} onUnequip={handleUnequipItem} onEquip={handleEquipToSlot} canAcceptItem={canAcceptItemInSlot} character={{ str: character.str, dex: character.dex, con: character.con, int: character.int, wis: character.wis, cha: character.cha, level: character.level, class: character.class }} />
+                        <EquipmentSlot slotId="ammunition" item={editedInventory.find(i => (i as any).equippedSlot === 'ammunition')} onUnequip={handleUnequipItem} onEquip={handleEquipToSlot} canAcceptItem={canAcceptItemInSlot} character={{ str: character.str, dex: character.dex, con: character.con, int: character.int, wis: character.wis, cha: character.cha, level: character.level, class: character.class }} />
                       </div>
                     </div>
                   </div>
@@ -2679,70 +2993,19 @@ export default function CharacterSheet() {
                                 </div>
                               </HoverCardTrigger>
                               <HoverCardContent className="w-80 p-4 parchment-light rounded-lg z-[100]" side="left" align="start" sideOffset={8} avoidCollisions={true} collisionPadding={20}>
-                                <div className="space-y-3">
-                                  <div>
-                                    <h4 className="font-display font-semibold text-lg flex items-center gap-2 text-amber-900">
-                                      {item.name}
-                                      {itemData.magical && <Sparkles className="w-4 h-4 text-purple-600" />}
-                                    </h4>
-                                    <div className="flex items-center gap-2 mt-1 flex-wrap">
-                                      <Badge variant="outline" className="capitalize border-amber-600 text-amber-800">{itemData.rarity || item.type}</Badge>
-                                      {itemData.category && <Badge variant="secondary" className="capitalize bg-amber-200 text-amber-900">{itemData.category}</Badge>}
-                                    </div>
-                                  </div>
-                                  {(itemData.acBase || itemData.acBonus || itemData.damageAmount || itemData.attackBonus || itemData.weight || itemData.costValue) && (
-                                    <div className="grid grid-cols-2 gap-2 text-sm">
-                                      {itemData.acBase && (
-                                        <div className="bg-amber-100/50 rounded p-2 border border-amber-300">
-                                          <div className="text-xs text-amber-700 font-medium">Armor Class</div>
-                                          <div className="font-bold text-amber-900">{itemData.acBase}{itemData.acDexBonus ? ' + DEX' : ''}</div>
-                                        </div>
-                                      )}
-                                      {itemData.acBonus && (
-                                        <div className="bg-amber-100/50 rounded p-2 border border-amber-300">
-                                          <div className="text-xs text-amber-700 font-medium">AC Bonus</div>
-                                          <div className="font-bold text-amber-900">+{itemData.acBonus}</div>
-                                        </div>
-                                      )}
-                                      {itemData.damageAmount && (
-                                        <div className="bg-amber-100/50 rounded p-2 border border-amber-300">
-                                          <div className="text-xs text-amber-700 font-medium">Damage</div>
-                                          <div className="font-bold text-amber-900">{itemData.damageAmount} {itemData.damageType || ''}</div>
-                                        </div>
-                                      )}
-                                      {itemData.attackBonus && (
-                                        <div className="bg-amber-100/50 rounded p-2 border border-amber-300">
-                                          <div className="text-xs text-amber-700 font-medium">Attack Bonus</div>
-                                          <div className="font-bold text-amber-900">+{itemData.attackBonus}</div>
-                                        </div>
-                                      )}
-                                      {itemData.weight && (
-                                        <div className="bg-amber-100/50 rounded p-2 border border-amber-300">
-                                          <div className="text-xs text-amber-700 font-medium">Weight</div>
-                                          <div className="font-bold text-amber-900">{itemData.weight} lb</div>
-                                        </div>
-                                      )}
-                                      {itemData.costValue && (
-                                        <div className="bg-amber-100/50 rounded p-2 border border-amber-300">
-                                          <div className="text-xs text-amber-700 font-medium">Value</div>
-                                          <div className="font-bold text-amber-900">{itemData.costValue} {itemData.costUnit || 'gp'}</div>
-                                        </div>
-                                      )}
-                                    </div>
-                                  )}
-                                  {itemData.requiresAttunement && (
-                                    <div className="flex items-center gap-1 text-purple-800 text-sm font-medium">
-                                      <Sparkles className="w-3 h-3" />
-                                      <span>Requires Attunement</span>
-                                    </div>
-                                  )}
-                                  {item.description && (
-                                    <div>
-                                      <div className="text-xs text-amber-700 font-medium mb-1">Description</div>
-                                      <p className="text-sm text-amber-900 max-h-24 overflow-y-auto leading-relaxed">{item.description}</p>
-                                    </div>
-                                  )}
-                                </div>
+                                <ItemTooltip 
+                                  item={item} 
+                                  character={{
+                                    str: character.str,
+                                    dex: character.dex,
+                                    con: character.con,
+                                    int: character.int,
+                                    wis: character.wis,
+                                    cha: character.cha,
+                                    level: character.level,
+                                    class: character.class,
+                                  }}
+                                />
                               </HoverCardContent>
                             </HoverCard>
                           );
