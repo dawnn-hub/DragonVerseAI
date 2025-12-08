@@ -118,6 +118,44 @@ export interface HexCell {
   metadata?: Record<string, unknown>;
 }
 
+export interface PortalData {
+  id: string;
+  type: 'entrance' | 'exit' | 'bidirectional' | 'locked';
+  position: { q: number; r: number };
+  targetZoneId: string;
+  visualStyle: string;
+  unlockCondition?: string;
+}
+
+export interface LightingZoneData {
+  center: { q: number; r: number };
+  radius: number;
+  color: string;
+  intensity: number;
+  flickerRate: number;
+}
+
+export interface BossArenaData {
+  center: { q: number; r: number };
+  radius: number;
+  shape: string;
+  featureHexes: { q: number; r: number; type: string }[];
+}
+
+export interface NavigationMeshData {
+  walkableHexKeys: string[];
+  pathCache: Map<string, { q: number; r: number }[]>;
+  entranceToExitPath: { q: number; r: number }[];
+}
+
+export interface EncounterSocketData {
+  id: string;
+  hexPosition: { q: number; r: number };
+  progressionOrder: number;
+  triggerRadius: number;
+  difficulty: string;
+}
+
 export interface MapZone {
   id: string;
   name: string;
@@ -126,13 +164,20 @@ export interface MapZone {
   width: number;
   height: number;
   hexes: Map<string, HexCell>;
-  entrances: { q: number; r: number; fromZone?: string }[];
-  exits: { q: number; r: number; toZone?: string }[];
+  entrances: { q: number; r: number; fromZone?: string; portalId?: string }[];
+  exits: { q: number; r: number; toZone?: string; portalId?: string }[];
   pointsOfInterest: { q: number; r: number; type: PointOfInterestType }[];
   encounterTable: string[];
   bossEncounter?: string;
   minLevel: number;
   maxLevel: number;
+  portals?: PortalData[];
+  lightingZones?: LightingZoneData[];
+  bossArena?: BossArenaData;
+  navigationMesh?: NavigationMeshData;
+  encounterSockets?: EncounterSocketData[];
+  isBossZone?: boolean;
+  order?: number;
 }
 
 export const BIOME_DEFINITIONS: Record<BiomeType, BiomeDefinition> = {
