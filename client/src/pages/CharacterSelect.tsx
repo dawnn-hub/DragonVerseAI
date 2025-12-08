@@ -741,8 +741,7 @@ export default function CharacterSelect() {
   };
 
   const handleSoloPlay = (character: Character) => {
-    setStartingSoloId(character.id);
-    soloMutation.mutate(character.id);
+    setLocation(`/threshold/${character.id}`);
   };
 
   const handleEdit = (character: Character) => {
