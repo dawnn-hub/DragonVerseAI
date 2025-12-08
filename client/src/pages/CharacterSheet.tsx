@@ -368,10 +368,17 @@ function ItemTooltip({ item, character }: ItemTooltipProps) {
     return parts.join(' ');
   };
   
+  // PHB weapon property lookup by weapon name
+  const FINESSE_WEAPONS = ['dagger', 'dart', 'rapier', 'scimitar', 'shortsword', 'whip'];
+  const LIGHT_WEAPONS = ['club', 'dagger', 'handaxe', 'light hammer', 'sickle', 'scimitar', 'shortsword'];
+  const RANGED_WEAPONS = ['light crossbow', 'shortbow', 'longbow', 'heavy crossbow', 'hand crossbow', 'blowgun', 'sling'];
+  const TWO_HANDED_WEAPONS = ['glaive', 'greataxe', 'greatsword', 'halberd', 'maul', 'pike', 'heavy crossbow', 'longbow', 'lance'];
+  
   // Helper to check if a property exists (handles all formats)
   const hasProperty = (propName: string) => {
     const props = itemData.properties;
     const searchTerm = propName.toLowerCase();
+    const itemName = (item.name || '').toLowerCase();
     
     // If properties is an array
     if (Array.isArray(props)) {
@@ -383,8 +390,13 @@ function ItemTooltip({ item, character }: ItemTooltipProps) {
       if (found) return true;
     }
     
-    // If properties is an object map like { finesse: true, light: true }
+    // If properties is an object map like { damage: "1d4", weaponProperties: ["finesse", "light"] }
     if (props && typeof props === 'object' && !Array.isArray(props)) {
+      // Check weaponProperties array (for crafted items)
+      const weaponProps = (props as any).weaponProperties;
+      if (Array.isArray(weaponProps)) {
+        if (weaponProps.some((p: string) => p.toLowerCase() === searchTerm)) return true;
+      }
       // Check if the key exists (e.g., props.finesse)
       const keys = Object.keys(props);
       if (keys.some(k => k.toLowerCase() === searchTerm)) return true;
@@ -401,6 +413,12 @@ function ItemTooltip({ item, character }: ItemTooltipProps) {
     // Also check itemData.damage field for properties like "finesse, light"
     const damageStr = (itemData.damage || '').toLowerCase();
     if (damageStr.includes(searchTerm)) return true;
+    
+    // PHB lookup: check if the weapon name matches known weapon types
+    if (searchTerm === 'finesse' && FINESSE_WEAPONS.some(w => itemName.includes(w))) return true;
+    if (searchTerm === 'light' && LIGHT_WEAPONS.some(w => itemName.includes(w))) return true;
+    if (searchTerm === 'ammunition' && RANGED_WEAPONS.some(w => itemName.includes(w))) return true;
+    if (searchTerm === 'two-handed' && TWO_HANDED_WEAPONS.some(w => itemName.includes(w))) return true;
     
     return false;
   };
@@ -433,14 +451,21 @@ function ItemTooltip({ item, character }: ItemTooltipProps) {
   
   // Calculate damage for weapons
   const getDamageString = () => {
-    const damage = itemData.damageAmount || itemData.damage;
+    // Check multiple sources for damage dice:
+    // 1. itemData.damageAmount (equipment browser items)
+    // 2. itemData.damage (some items store it here)
+    // 3. itemData.properties?.damage (crafted items store it in properties)
+    const props = itemData.properties;
+    const propsObj = (props && typeof props === 'object' && !Array.isArray(props)) ? props : null;
+    const damage = itemData.damageAmount || itemData.damage || propsObj?.damage;
     if (!damage) return null;
     
     const isFinesse = hasProperty('finesse');
     const isRanged = hasProperty('ammunition') || itemData.rangeNormal || itemData.rangeLong;
     
     const magicBonus = itemData.damageBonus || itemData.magicBonus || 0;
-    const damageType = itemData.damageType || '';
+    // Also check properties for damageType
+    const damageType = itemData.damageType || propsObj?.damageType || '';
     
     let abilityMod = strMod;
     if (isRanged) {

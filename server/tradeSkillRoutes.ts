@@ -2516,10 +2516,33 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
             )
           `;
           
+          // For weapons, extract properties from the original recipe description
+          // E.g., "1d4 piercing, finesse, light" -> { finesse: true, light: true }
+          const originalDesc = outputItem.description || '';
+          const weaponProperties: string[] = [];
+          const propertyKeywords = ['finesse', 'light', 'heavy', 'two-handed', 'versatile', 'thrown', 'ammunition', 'reach', 'loading', 'special'];
+          for (const prop of propertyKeywords) {
+            if (originalDesc.toLowerCase().includes(prop)) {
+              weaponProperties.push(prop);
+            }
+          }
+          
+          // Merge properties: keep existing damage/damageType and add weapon properties
+          const mergedProperties = {
+            ...(outputItem.properties || {}),
+          };
+          if (weaponProperties.length > 0) {
+            (mergedProperties as any).weaponProperties = weaponProperties;
+          }
+          
           createdItem = {
             ...outputItem,
             name: generatedName.fullName,
-            description: generatedName.displayDescription,
+            // Preserve original description for weapon properties detection, append crafter info
+            description: outputItem.type === 'weapon' 
+              ? `${originalDesc}. Crafted by: ${character.name}`
+              : generatedName.displayDescription,
+            properties: mergedProperties,
             quantity: 1,
             source: `crafted:${professionSlug}`,
             quality: hasCriticalSuccess ? 'masterwork' : 'standard',
