@@ -3398,7 +3398,45 @@ export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof is
         `;
       }
       
-      res.json({ success: true, materialId, quantity: sanitizedQuantity });
+      // Update gather quest progress
+      const activeGatherQuests = await sql`
+        SELECT qi.id, qi.objectives
+        FROM quest_instances qi
+        JOIN quest_catalog qc ON qi.catalog_id = qc.id
+        WHERE qi.character_id = ${characterId}
+          AND qi.status = 'active'
+          AND qc.quest_type = 'gather'
+      `;
+      
+      let questUpdated = false;
+      for (const quest of activeGatherQuests) {
+        let objectives = quest.objectives;
+        if (typeof objectives === 'string') {
+          objectives = JSON.parse(objectives);
+        }
+        
+        let updated = false;
+        for (const obj of objectives) {
+          if (obj.type === 'gather' && obj.materialSlug === materialId && !obj.completed) {
+            obj.currentProgress = (obj.currentProgress || 0) + sanitizedQuantity;
+            if (obj.currentProgress >= obj.quantity) {
+              obj.completed = true;
+            }
+            updated = true;
+          }
+        }
+        
+        if (updated) {
+          await sql`
+            UPDATE quest_instances
+            SET objectives = ${JSON.stringify(objectives)}::jsonb
+            WHERE id = ${quest.id}
+          `;
+          questUpdated = true;
+        }
+      }
+      
+      res.json({ success: true, materialId, quantity: sanitizedQuantity, questUpdated });
     } catch (error) {
       console.error("Failed to add material:", error);
       res.status(500).json({ error: "Failed to add material" });

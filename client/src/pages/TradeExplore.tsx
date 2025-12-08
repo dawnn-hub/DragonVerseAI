@@ -1545,7 +1545,7 @@ export default function TradeExplore() {
     });
     
     try {
-      await fetch(`/api/trade/characters/${characterId}/add-material`, {
+      const res = await fetch(`/api/trade/characters/${characterId}/add-material`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -1554,7 +1554,13 @@ export default function TradeExplore() {
           quantity: quantity 
         })
       });
+      const data = await res.json();
+      
       await queryClient.invalidateQueries({ queryKey: [`/api/trade/characters/${characterId}/materials`] });
+      
+      if (data.questUpdated) {
+        await queryClient.invalidateQueries({ queryKey: [`/api/trade/characters/${characterId}/quests`] });
+      }
       
       toast({
         title: `+${quantity} ${foundMaterial.name}`,
