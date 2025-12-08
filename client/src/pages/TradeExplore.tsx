@@ -2560,30 +2560,6 @@ export default function TradeExplore() {
 
             <Card className="bg-stone-800/90 border-amber-600/40">
               <CardHeader className="pb-2">
-                <CardTitle className="font-medieval text-amber-100 text-lg">Legend</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-2 text-sm">
-                <div className="flex items-center gap-2">
-                  <div className="w-4 h-4 rounded-full bg-gradient-to-br from-blue-400 to-blue-800 border-2 border-yellow-400" />
-                  <span className="text-amber-200">Your Character</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-lg">⛺</span>
-                  <span className="text-amber-200">Camp (Safe Zone)</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-lg">💎</span>
-                  <span className="text-amber-200">Resource Node</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <div className="w-4 h-4 rounded" style={{ backgroundColor: biomeTexture.fog }} />
-                  <span className="text-amber-200">Unexplored (Fog)</span>
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card className="bg-stone-800/90 border-amber-600/40">
-              <CardHeader className="pb-2">
                 <CardTitle className="font-medieval text-amber-100 text-lg flex items-center gap-2">
                   <ScrollText className="w-5 h-5" />
                   Activity Log
