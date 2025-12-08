@@ -16,14 +16,19 @@ import {
   ShoppingBag,
   Music,
   Sword,
+  Swords,
   MapPin,
   Trophy,
   Skull,
   Star,
   Coins,
   MessageSquare,
-  X
+  X,
+  Heart,
+  Target,
+  Clock
 } from "lucide-react";
+import { apiRequest } from "@/lib/queryClient";
 import {
   Dialog,
   DialogContent,
@@ -65,6 +70,7 @@ import rangedIcon from "@assets/generated_images/ranged_attack_icon.png";
 import spellIcon from "@assets/generated_images/spell_casting_icon.png";
 import healingIcon from "@assets/generated_images/healing_magic_icon.png";
 import potionIcon from "@assets/generated_images/health_potion_icon.png";
+import endTurnIcon from "@assets/generated_images/end_turn_icon.png";
 
 interface QuestTemplate {
   id: string;
@@ -155,6 +161,13 @@ interface CombatEnemy {
   isActive: boolean;
   attacks: { name: string; damage: string; toHit: number }[];
   cr: number;
+  isBoss?: boolean;
+  legendaryActions?: number;
+  legendaryActionsRemaining?: number;
+  legendaryAttacks?: { name: string; damage: string; toHit: number; cost: number; description: string }[];
+  phase?: number;
+  phaseThresholds?: number[];
+  image?: string;
 }
 
 interface CombatState {
@@ -178,6 +191,97 @@ const ENCOUNTER_MONSTERS: Record<string, Omit<CombatEnemy, "id" | "position" | "
   spider: { name: "Giant Spider", maxHp: 26, currentHp: 26, ac: 14, attacks: [{ name: "Bite", damage: "1d8+3", toHit: 5 }], cr: 1 },
   bugbear: { name: "Bugbear", maxHp: 27, currentHp: 27, ac: 16, attacks: [{ name: "Morningstar", damage: "2d8+2", toHit: 4 }], cr: 1 },
   ogre: { name: "Ogre", maxHp: 59, currentHp: 59, ac: 11, attacks: [{ name: "Greatclub", damage: "2d8+4", toHit: 6 }], cr: 2 },
+};
+
+const BOSS_MONSTERS: Record<string, Omit<CombatEnemy, "id" | "position" | "initiative" | "isActive">> = {
+  "echo-spider-queen": {
+    name: "Echo Spider Queen",
+    maxHp: 85,
+    currentHp: 85,
+    ac: 16,
+    attacks: [
+      { name: "Venomous Bite", damage: "2d10+4", toHit: 7 },
+      { name: "Web Blast", damage: "2d8+4", toHit: 6 },
+    ],
+    cr: 5,
+    isBoss: true,
+    legendaryActions: 3,
+    legendaryActionsRemaining: 3,
+    legendaryAttacks: [
+      { name: "Spawn Spiderling", damage: "0", toHit: 0, cost: 1, description: "Summons a Giant Spider nearby" },
+      { name: "Poisonous Spit", damage: "2d6+3", toHit: 6, cost: 1, description: "Ranged poison attack" },
+      { name: "Web Trap", damage: "1d8+4", toHit: 5, cost: 2, description: "Restrains and damages the target" },
+    ],
+    phase: 1,
+    phaseThresholds: [50],
+    image: spiderQueenBoss,
+  },
+  "ironclad-warlord": {
+    name: "Ironclad Warlord",
+    maxHp: 120,
+    currentHp: 120,
+    ac: 18,
+    attacks: [
+      { name: "Greataxe Cleave", damage: "2d12+5", toHit: 8 },
+      { name: "Shield Bash", damage: "1d8+5", toHit: 7 },
+    ],
+    cr: 6,
+    isBoss: true,
+    legendaryActions: 3,
+    legendaryActionsRemaining: 3,
+    legendaryAttacks: [
+      { name: "War Cry", damage: "0", toHit: 0, cost: 1, description: "Allies gain +2 to hit until next turn" },
+      { name: "Brutal Strike", damage: "2d8+5", toHit: 8, cost: 1, description: "A devastating blow" },
+      { name: "Whirlwind Attack", damage: "3d6+5", toHit: 7, cost: 2, description: "Attacks all adjacent enemies" },
+    ],
+    phase: 1,
+    phaseThresholds: [50],
+    image: orcWarlordBoss,
+  },
+  "vampire-spawn": {
+    name: "Vampire Spawn",
+    maxHp: 95,
+    currentHp: 95,
+    ac: 15,
+    attacks: [
+      { name: "Claws", damage: "2d8+3", toHit: 6 },
+      { name: "Bite", damage: "2d6+3", toHit: 6 },
+    ],
+    cr: 5,
+    isBoss: true,
+    legendaryActions: 3,
+    legendaryActionsRemaining: 3,
+    legendaryAttacks: [
+      { name: "Move", damage: "0", toHit: 0, cost: 1, description: "Moves up to half speed without provoking" },
+      { name: "Life Drain", damage: "2d6+3", toHit: 6, cost: 2, description: "Drains life, healing the vampire" },
+      { name: "Charm Gaze", damage: "0", toHit: 0, cost: 2, description: "Target must save or lose next action" },
+    ],
+    phase: 1,
+    phaseThresholds: [50, 25],
+    image: vampireSpawnBoss,
+  },
+  "storm-myrmidon": {
+    name: "Storm Myrmidon",
+    maxHp: 140,
+    currentHp: 140,
+    ac: 17,
+    attacks: [
+      { name: "Thunder Slam", damage: "3d8+4", toHit: 7 },
+      { name: "Lightning Strike", damage: "2d10+4", toHit: 8 },
+    ],
+    cr: 7,
+    isBoss: true,
+    legendaryActions: 3,
+    legendaryActionsRemaining: 3,
+    legendaryAttacks: [
+      { name: "Static Shock", damage: "1d8+4", toHit: 7, cost: 1, description: "Lightning chains to nearby foes" },
+      { name: "Gust of Wind", damage: "0", toHit: 0, cost: 1, description: "Pushes target back 2 hexes" },
+      { name: "Thunderclap", damage: "3d6+4", toHit: 6, cost: 3, description: "Massive AoE thunder damage" },
+    ],
+    phase: 1,
+    phaseThresholds: [66, 33],
+    image: stormElementalBoss,
+  },
 };
 
 const THEME_ENCOUNTERS: Record<string, string[]> = {
@@ -721,10 +825,22 @@ export default function EchoingThreshold() {
       }
     }
     
-    const cells = generateZoneMap(zone.theme, zone.size, zone.encounterDensity).map(c => ({
+    let cells = generateZoneMap(zone.theme, zone.size, zone.encounterDensity).map(c => ({
       ...c,
       revealed: revealKeys.has(`${c.q},${c.r}`) || (c.q === 0 && c.r === 0),
     }));
+    
+    const isFinalZone = zoneIndex === activeQuest.zones.length - 1;
+    const isBossQuest = !!activeQuest.bossId;
+    
+    if (isFinalZone && isBossQuest) {
+      const portal = cells.find(c => c.isPortal);
+      if (portal) {
+        portal.isPortal = false;
+        portal.isObjective = true;
+        portal.terrain = "ruins";
+      }
+    }
     
     setMapState({
       cells,
@@ -810,6 +926,85 @@ export default function EchoingThreshold() {
       total += Math.floor(Math.random() * parseInt(sides)) + 1;
     }
     return total + (mod ? parseInt(mod) : 0);
+  };
+
+  const triggerBossEncounter = (currentMapState: MapState, bossCell: HexCell) => {
+    if (!activeQuest || !character) return;
+    
+    const bossId = activeQuest.bossId;
+    if (!bossId || !BOSS_MONSTERS[bossId]) {
+      toast({ title: "Error", description: "Boss not found!", variant: "destructive" });
+      return;
+    }
+    
+    const bossTemplate = BOSS_MONSTERS[bossId];
+    const playerNeighbors = getNeighbors(bossCell.q, bossCell.r);
+    const validSpawns = playerNeighbors
+      .filter(n => {
+        const cell = currentMapState.cells.find(c => c.q === n.q && c.r === n.r);
+        return cell && cell.terrain !== "water" && cell.terrain !== "mountain" && !cell.occupiedBy;
+      })
+      .sort(() => Math.random() - 0.5);
+    
+    if (validSpawns.length === 0) {
+      toast({ title: "Error", description: "No spawn location for boss!", variant: "destructive" });
+      return;
+    }
+    
+    const bossSpawn = validSpawns[0];
+    const boss: CombatEnemy = {
+      id: `boss-${bossId}-${Date.now()}`,
+      ...bossTemplate,
+      currentHp: bossTemplate.maxHp,
+      position: { q: bossSpawn.q, r: bossSpawn.r },
+      initiative: Math.floor(Math.random() * 20) + 1 + 3,
+      isActive: true,
+    };
+    
+    const dexMod = Math.floor(((character.dexterity || 10) - 10) / 2);
+    const playerInit = Math.floor(Math.random() * 20) + 1 + dexMod;
+    
+    const turnOrder: { id: string; type: "player" | "enemy"; initiative: number }[] = [
+      { id: "player", type: "player", initiative: playerInit },
+      { id: boss.id, type: "enemy", initiative: boss.initiative },
+    ].sort((a, b) => b.initiative - a.initiative);
+    
+    const updatedCells = currentMapState.cells.map(c => {
+      if (c.q === bossCell.q && c.r === bossCell.r) {
+        return { ...c, isObjective: false };
+      }
+      if (c.q === bossSpawn.q && c.r === bossSpawn.r) {
+        return { ...c, occupiedBy: "enemy" as const, revealed: true };
+      }
+      return c;
+    });
+    
+    setMapState({ ...currentMapState, cells: updatedCells });
+    const currentHp = character.currentHitPoints || character.maxHitPoints;
+    
+    setCombatState({
+      enemies: [boss],
+      turnOrder,
+      currentTurnIndex: 0,
+      combatLog: [`BOSS BATTLE! ${boss.name} emerges!`, `"You dare challenge me in my domain?"`],
+      playerActionUsed: false,
+      playerBonusUsed: false,
+      playerMovementUsed: 0,
+      playerCurrentHp: currentHp,
+      playerMaxHp: character.maxHitPoints,
+    });
+    setGameMode("combat");
+    setMovementRange(new Set());
+    
+    if (turnOrder[0].type !== "player") {
+      setTimeout(() => processFirstEnemyTurns([boss], turnOrder, currentHp), 500);
+    }
+    
+    toast({
+      title: "BOSS BATTLE!",
+      description: `${boss.name} challenges you!`,
+      variant: "destructive",
+    });
   };
 
   const triggerEncounter = (currentMapState: MapState, encounterCell: HexCell) => {
@@ -1006,6 +1201,12 @@ export default function EchoingThreshold() {
     if (cell.hasEncounter) {
       triggerEncounter(newMapState, cell);
       return;
+    } else if (cell.isObjective && activeQuest?.bossId) {
+      const isFinalZone = mapState.zoneIndex === activeQuest.zones.length - 1;
+      if (isFinalZone) {
+        triggerBossEncounter(newMapState, cell);
+        return;
+      }
     } else if (cell.hasLoot) {
       toast({
         title: "Treasure Found!",
@@ -1052,10 +1253,22 @@ export default function EchoingThreshold() {
     const revealHexes = getHexesInRadius(0, 0, perceptionRadius);
     const revealKeys = new Set(revealHexes.map(h => `${h.q},${h.r}`));
     
-    const cells = generateZoneMap(zone.theme, zone.size, zone.encounterDensity).map(c => ({
+    let cells = generateZoneMap(zone.theme, zone.size, zone.encounterDensity).map(c => ({
       ...c,
       revealed: revealKeys.has(`${c.q},${c.r}`) || (c.q === 0 && c.r === 0),
     }));
+    
+    const isFinalZone = pendingZoneTransition.zoneIndex === activeQuest.zones.length - 1;
+    const isBossQuest = !!activeQuest.bossId;
+    
+    if (isFinalZone && isBossQuest) {
+      const portal = cells.find(c => c.isPortal);
+      if (portal) {
+        portal.isPortal = false;
+        portal.isObjective = true;
+        portal.terrain = "ruins";
+      }
+    }
     
     setMapState({
       cells,
@@ -1068,7 +1281,9 @@ export default function EchoingThreshold() {
     
     toast({
       title: `Entered ${zone.name}`,
-      description: `Zone ${pendingZoneTransition.zoneIndex + 1} of ${activeQuest.zones.length}`,
+      description: isFinalZone && isBossQuest 
+        ? "The boss awaits! Seek out their lair!"
+        : `Zone ${pendingZoneTransition.zoneIndex + 1} of ${activeQuest.zones.length}`,
     });
   };
 
@@ -1540,13 +1755,70 @@ export default function EchoingThreshold() {
       const logs: string[] = [];
       let totalDamage = 0;
       let newTurnIndex = (combatState.currentTurnIndex + 1) % combatState.turnOrder.length;
+      let updatedEnemies = [...combatState.enemies];
+      
+      const boss = combatState.enemies.find(e => e.isBoss && e.isActive);
+      if (boss && (boss.legendaryActionsRemaining || 0) > 0) {
+        const availableActions = boss.legendaryAttacks?.filter(la => la.cost <= (boss.legendaryActionsRemaining || 0)) || [];
+        if (availableActions.length > 0) {
+          const chosenAction = availableActions[Math.floor(Math.random() * availableActions.length)];
+          logs.push(`LEGENDARY ACTION: ${boss.name} uses ${chosenAction.name}!`);
+          
+          if (chosenAction.damage !== "0") {
+            const attackRoll = Math.floor(Math.random() * 20) + 1;
+            const totalAttack = attackRoll + chosenAction.toHit;
+            const playerAc = 10 + Math.floor(((character.dexterity || 10) - 10) / 2);
+            
+            if (attackRoll === 20 || totalAttack >= playerAc) {
+              const damage = rollDice(chosenAction.damage);
+              const finalDamage = attackRoll === 20 ? damage * 2 : damage;
+              totalDamage += finalDamage;
+              logs.push(attackRoll === 20 
+                ? `CRITICAL! ${chosenAction.name} hits for ${finalDamage}!`
+                : `${chosenAction.name} hits for ${finalDamage}!`);
+            } else {
+              logs.push(`${chosenAction.name} misses!`);
+            }
+          } else {
+            logs.push(chosenAction.description);
+          }
+          
+          updatedEnemies = updatedEnemies.map(e => 
+            e.id === boss.id 
+              ? { ...e, legendaryActionsRemaining: (e.legendaryActionsRemaining || 0) - chosenAction.cost }
+              : e
+          );
+        }
+      }
       
       while (combatState.turnOrder[newTurnIndex].type === "enemy") {
         const enemyId = combatState.turnOrder[newTurnIndex].id;
-        const enemy = combatState.enemies.find(e => e.id === enemyId && e.isActive);
+        const enemy = updatedEnemies.find(e => e.id === enemyId && e.isActive);
         
         if (enemy) {
-          const attack = enemy.attacks[0];
+          if (enemy.isBoss) {
+            updatedEnemies = updatedEnemies.map(e => 
+              e.id === enemy.id 
+                ? { ...e, legendaryActionsRemaining: e.legendaryActions || 3 }
+                : e
+            );
+            logs.push(`${enemy.name}'s legendary actions refresh!`);
+            
+            const hpPercent = (enemy.currentHp / enemy.maxHp) * 100;
+            const thresholds = enemy.phaseThresholds || [];
+            const currentPhase = enemy.phase || 1;
+            const newPhase = thresholds.filter(t => hpPercent <= t).length + 1;
+            
+            if (newPhase > currentPhase) {
+              updatedEnemies = updatedEnemies.map(e => 
+                e.id === enemy.id ? { ...e, phase: newPhase } : e
+              );
+              logs.push(`${enemy.name} enters PHASE ${newPhase}! Their fury intensifies!`);
+            }
+          }
+          
+          const attackIndex = enemy.isBoss ? Math.floor(Math.random() * enemy.attacks.length) : 0;
+          const attack = enemy.attacks[attackIndex];
           if (attack) {
             const attackRoll = Math.floor(Math.random() * 20) + 1;
             const totalAttack = attackRoll + attack.toHit;
@@ -1557,10 +1829,10 @@ export default function EchoingThreshold() {
               const finalDamage = attackRoll === 20 ? damage * 2 : damage;
               totalDamage += finalDamage;
               logs.push(attackRoll === 20
-                ? `CRITICAL! ${enemy.name} hits for ${finalDamage}!`
-                : `${enemy.name} hits for ${finalDamage}!`);
+                ? `CRITICAL! ${enemy.name} uses ${attack.name} for ${finalDamage}!`
+                : `${enemy.name} uses ${attack.name} for ${finalDamage}!`);
             } else {
-              logs.push(`${enemy.name} misses!`);
+              logs.push(`${enemy.name}'s ${attack.name} misses!`);
             }
           }
         }
@@ -1578,6 +1850,7 @@ export default function EchoingThreshold() {
         
         return {
           ...prev,
+          enemies: updatedEnemies,
           currentTurnIndex: newTurnIndex,
           combatLog: [...prev.combatLog, ...logs],
           playerActionUsed: false,
@@ -1604,8 +1877,10 @@ export default function EchoingThreshold() {
       }, 1000);
     };
     
-    const endCombat = (victory: boolean) => {
+    const endCombat = async (victory: boolean) => {
       if (!mapState) return;
+      
+      const defeatedBoss = combatState.enemies.find(e => e.isBoss && !e.isActive);
       
       const updatedCells = mapState.cells.map(c => ({
         ...c,
@@ -1615,6 +1890,37 @@ export default function EchoingThreshold() {
       setMapState({ ...mapState, cells: updatedCells });
       setCombatState(null);
       setSelectedEnemy(null);
+      
+      if (victory && defeatedBoss && activeQuest?.bossId && session) {
+        const bossesSlain = [...(session.bossesSlain || [])];
+        if (!bossesSlain.includes(activeQuest.bossId)) {
+          bossesSlain.push(activeQuest.bossId);
+        }
+        
+        try {
+          await apiRequest("PATCH", `/api/threshold-sessions/${session.id}`, {
+            bossesSlain,
+            activeQuestId: null,
+            questProgress: session.questProgress,
+          });
+          queryClient.invalidateQueries({ queryKey: ["/api/threshold-sessions", character.id] });
+        } catch (error) {
+          console.error("Failed to save boss victory:", error);
+        }
+        
+        toast({
+          title: "BOSS SLAIN!",
+          description: `You have defeated ${defeatedBoss.name}! Return to the inn to celebrate your victory!`,
+        });
+        
+        setTimeout(() => {
+          setGameMode("inn");
+          setMapState(null);
+          setMovementRange(new Set());
+        }, 2000);
+        return;
+      }
+      
       setGameMode("exploration");
       calculateMovementRange(mapState.playerPosition, updatedCells);
       
