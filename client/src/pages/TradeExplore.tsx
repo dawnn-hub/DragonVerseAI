@@ -2374,6 +2374,38 @@ export default function TradeExplore() {
               </CardContent>
             </Card>
 
+            <Card className={`${isHexSearched(playerPosition.q, playerPosition.r) ? 'bg-stone-700/40 border-stone-500/40' : 'bg-blue-900/40 border-blue-500/40'}`}>
+              <CardHeader className="pb-2">
+                <CardTitle className={`font-medieval text-lg flex items-center gap-2 ${isHexSearched(playerPosition.q, playerPosition.r) ? 'text-stone-400' : 'text-blue-100'}`}>
+                  <Search className="w-5 h-5" />
+                  Search Area
+                </CardTitle>
+                <CardDescription className={`text-xs ${isHexSearched(playerPosition.q, playerPosition.r) ? 'text-stone-400/70' : 'text-blue-200/70'}`}>
+                  {isHexSearched(playerPosition.q, playerPosition.r) 
+                    ? 'Already searched this tile'
+                    : `Uses ${getSearchModifier().skill} (+${getSearchModifier().modifier})`
+                  }
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <Button 
+                  onClick={handleSearch}
+                  disabled={isSearching || isHexSearched(playerPosition.q, playerPosition.r)}
+                  className={`w-full ${isHexSearched(playerPosition.q, playerPosition.r) ? 'bg-stone-600 cursor-not-allowed' : 'bg-blue-600 hover:bg-blue-500'}`}
+                  data-testid="button-search"
+                >
+                  {isSearching ? (
+                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                  ) : isHexSearched(playerPosition.q, playerPosition.r) ? (
+                    <Eye className="w-4 h-4 mr-2 opacity-50" />
+                  ) : (
+                    <Eye className="w-4 h-4 mr-2" />
+                  )}
+                  {isSearching ? 'Searching...' : isHexSearched(playerPosition.q, playerPosition.r) ? 'Already Searched' : 'Search This Tile'}
+                </Button>
+              </CardContent>
+            </Card>
+
             {activeQuests && activeQuests.length > 0 && (
               <Card className="bg-purple-900/40 border-purple-500/40">
                 <CardHeader className="pb-2">
@@ -2502,38 +2534,6 @@ export default function TradeExplore() {
                 </CardContent>
               </Card>
             )}
-
-            <Card className={`${isHexSearched(playerPosition.q, playerPosition.r) ? 'bg-stone-700/40 border-stone-500/40' : 'bg-blue-900/40 border-blue-500/40'}`}>
-              <CardHeader className="pb-2">
-                <CardTitle className={`font-medieval text-lg flex items-center gap-2 ${isHexSearched(playerPosition.q, playerPosition.r) ? 'text-stone-400' : 'text-blue-100'}`}>
-                  <Search className="w-5 h-5" />
-                  Search Area
-                </CardTitle>
-                <CardDescription className={`text-xs ${isHexSearched(playerPosition.q, playerPosition.r) ? 'text-stone-400/70' : 'text-blue-200/70'}`}>
-                  {isHexSearched(playerPosition.q, playerPosition.r) 
-                    ? 'Already searched this tile'
-                    : `Uses ${getSearchModifier().skill} (+${getSearchModifier().modifier})`
-                  }
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <Button 
-                  onClick={handleSearch}
-                  disabled={isSearching || isHexSearched(playerPosition.q, playerPosition.r)}
-                  className={`w-full ${isHexSearched(playerPosition.q, playerPosition.r) ? 'bg-stone-600 cursor-not-allowed' : 'bg-blue-600 hover:bg-blue-500'}`}
-                  data-testid="button-search"
-                >
-                  {isSearching ? (
-                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                  ) : isHexSearched(playerPosition.q, playerPosition.r) ? (
-                    <Eye className="w-4 h-4 mr-2 opacity-50" />
-                  ) : (
-                    <Eye className="w-4 h-4 mr-2" />
-                  )}
-                  {isSearching ? 'Searching...' : isHexSearched(playerPosition.q, playerPosition.r) ? 'Already Searched' : 'Search This Tile'}
-                </Button>
-              </CardContent>
-            </Card>
 
             <Card className="bg-stone-800/90 border-amber-600/40">
               <CardHeader className="pb-2">
