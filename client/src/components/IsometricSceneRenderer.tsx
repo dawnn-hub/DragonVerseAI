@@ -233,19 +233,23 @@ export function IsometricSceneRenderer({
     const terrainLayer = new PIXI.Container();
     terrainLayer.zIndex = 0;
     
+    const shadowLayer = new PIXI.Container();
+    shadowLayer.zIndex = 1;
+    shadowLayer.sortableChildren = true;
+    
     const objectLayer = new PIXI.Container();
-    objectLayer.zIndex = 1;
+    objectLayer.zIndex = 2;
     objectLayer.sortableChildren = true;
     
     const highlightLayer = new PIXI.Container();
-    highlightLayer.zIndex = 2;
+    highlightLayer.zIndex = 3;
     
     const entityLayer = new PIXI.Container();
-    entityLayer.zIndex = 3;
+    entityLayer.zIndex = 4;
     entityLayer.sortableChildren = true;
 
     const fogLayer = new PIXI.Container();
-    fogLayer.zIndex = 4;
+    fogLayer.zIndex = 5;
 
     const sortedHexes = Array.from(zone.hexes.entries())
       .map(([, hex]) => hex)
@@ -284,6 +288,12 @@ export function IsometricSceneRenderer({
           objSprite.scale.set(objScale);
           objSprite.zIndex = (hex.q + hex.r) * 10 + 5;
           objectLayer.addChild(objSprite);
+          
+          const shadow = new PIXI.Graphics();
+          shadow.ellipse(x, y + 5, 10 * objScale * 8, 5 * objScale * 8);
+          shadow.fill({ color: 0x000000, alpha: 0.2 });
+          shadow.zIndex = (hex.q + hex.r) * 10;
+          shadowLayer.addChild(shadow);
         }
       }
       
@@ -310,7 +320,7 @@ export function IsometricSceneRenderer({
         const hw = ISO_TILE_WIDTH * TILE_SCALE / 2;
         const hh = ISO_TILE_HEIGHT * TILE_SCALE / 2;
         fogTile.poly([x - hw, y, x, y - hh, x + hw, y, x, y + hh]);
-        fogTile.fill({ color: 0x0a0a15, alpha: 0.65 });
+        fogTile.fill({ color: 0x0a0a15, alpha: 0.5 });
         fogLayer.addChild(fogTile);
       }
     }
@@ -403,6 +413,7 @@ export function IsometricSceneRenderer({
     }
 
     sceneContainer.addChild(terrainLayer);
+    sceneContainer.addChild(shadowLayer);
     sceneContainer.addChild(objectLayer);
     sceneContainer.addChild(highlightLayer);
     sceneContainer.addChild(entityLayer);

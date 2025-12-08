@@ -462,34 +462,38 @@ export function SceneDirector({
     terrainLayer.zIndex = 1;
     terrainLayer.sortableChildren = true;
     
+    const shadowLayer = new PIXI.Container();
+    shadowLayer.zIndex = 2;
+    shadowLayer.sortableChildren = true;
+    
     const objectLayer = new PIXI.Container();
-    objectLayer.zIndex = 2;
+    objectLayer.zIndex = 3;
     objectLayer.sortableChildren = true;
     
     const movementLayer = new PIXI.Container();
-    movementLayer.zIndex = 3;
+    movementLayer.zIndex = 4;
     
     const highlightLayer = new PIXI.Container();
-    highlightLayer.zIndex = 4;
+    highlightLayer.zIndex = 5;
     
     const entityLayer = new PIXI.Container();
-    entityLayer.zIndex = 5;
+    entityLayer.zIndex = 6;
     entityLayer.sortableChildren = true;
     
     const aoeLayer = new PIXI.Container();
-    aoeLayer.zIndex = 6;
+    aoeLayer.zIndex = 7;
 
     const fogLayer = new PIXI.Container();
-    fogLayer.zIndex = 7;
+    fogLayer.zIndex = 8;
     
     const lightingLayer = new PIXI.Container();
-    lightingLayer.zIndex = 8;
+    lightingLayer.zIndex = 9;
     
     const particleLayer = new PIXI.Container();
-    particleLayer.zIndex = 9;
+    particleLayer.zIndex = 10;
     
     const uiLayer = new PIXI.Container();
-    uiLayer.zIndex = 10;
+    uiLayer.zIndex = 11;
 
     const sortedHexes = Array.from(zone.hexes.entries())
       .map(([, hex]) => hex)
@@ -568,10 +572,10 @@ export function SceneDirector({
           
           if (objectStyle && objectStyle.shadowIntensity > 0) {
             const shadow = new PIXI.Graphics();
-            shadow.ellipse(x, y + 3, 12 * scale * 8, 6 * scale * 8);
-            shadow.fill({ color: 0x000000, alpha: objectStyle.shadowIntensity * 0.4 * lightIntensity });
-            shadow.zIndex = depthIndex + 1;
-            objectLayer.addChild(shadow);
+            shadow.ellipse(x, y + 5, 10 * scale * 8, 5 * scale * 8);
+            shadow.fill({ color: 0x000000, alpha: objectStyle.shadowIntensity * 0.2 * lightIntensity });
+            shadow.zIndex = depthIndex;
+            shadowLayer.addChild(shadow);
           }
         }
       }
@@ -623,7 +627,7 @@ export function SceneDirector({
         const hh = ISO_TILE_HEIGHT / 2;
         const fogColor = hexColorToNumber(biomeProfile.atmosphere.fogColor);
         fogTile.poly([x - hw, y, x, y - hh, x + hw, y, x, y + hh]);
-        fogTile.fill({ color: fogColor, alpha: biomeProfile.atmosphere.fogDensity * 1.5 });
+        fogTile.fill({ color: fogColor, alpha: Math.min(0.6, biomeProfile.atmosphere.fogDensity * 0.8) });
         fogLayer.addChild(fogTile);
       }
     }
@@ -816,6 +820,7 @@ export function SceneDirector({
 
     sceneContainer.addChild(baseLayer);
     sceneContainer.addChild(terrainLayer);
+    sceneContainer.addChild(shadowLayer);
     sceneContainer.addChild(objectLayer);
     sceneContainer.addChild(movementLayer);
     sceneContainer.addChild(highlightLayer);
