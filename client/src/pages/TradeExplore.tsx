@@ -41,7 +41,7 @@ import { getMaterialsForRegion, type CraftingMaterialData } from "@shared/crafti
 import { BIOME_TILE_SETS, getTileForHex, CAMP_TILE, shouldBeObstacle, getObstacleForHex, getObstacleName } from "@/lib/biomeTiles";
 import { getMaterialImage } from "@/lib/materialImages";
 import { getMonsterImage } from "@/lib/monsterImages";
-import { getSpellDamageModifiers } from "@shared/combatStats";
+import { getSpellDamageModifiers, calculateMaxHP } from "@shared/combatStats";
 
 const HEX_RADIUS = 24;
 const BASE_HEX_SIZE = 40;
@@ -1409,7 +1409,7 @@ export default function TradeExplore() {
     });
   };
 
-  const closeCombatDialog = () => {
+  const closeCombatDialog = async () => {
     setCombatEncounter(null);
     setCombatResult(null);
     setCombatMonsterHP(0);
@@ -1418,6 +1418,37 @@ export default function TradeExplore() {
     setXpApplied(false);
     setShowProfessionXPDialog(false);
     setEncounterSlotsUsed({});
+    
+    if (character && characterId) {
+      try {
+        const maxHp = calculateMaxHP(character);
+        const resetSpellSlots: Record<string, { used: number; max: number }> = {};
+        if (character.spellSlots) {
+          for (const [level, slot] of Object.entries(character.spellSlots as Record<string, { used: number; max: number }>)) {
+            resetSpellSlots[level] = { used: 0, max: slot.max };
+          }
+        }
+        
+        await fetch(`/api/characters/${characterId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({
+            currentHp: maxHp,
+            spellSlots: resetSpellSlots
+          })
+        });
+        
+        queryClient.invalidateQueries({ queryKey: [`/api/characters/${characterId}`] });
+        
+        addLogEntry({
+          type: 'find',
+          message: `After the encounter, you rest and recover. HP restored to ${maxHp}. All spell slots recovered.`
+        });
+      } catch (err) {
+        console.error("Failed to heal after encounter:", err);
+      }
+    }
   };
 
   const startCombat = (encounter: CombatEncounter) => {
