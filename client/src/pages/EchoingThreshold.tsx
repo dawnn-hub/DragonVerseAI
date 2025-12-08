@@ -1623,32 +1623,43 @@ export default function EchoingThreshold() {
         description: "You discovered something valuable.",
       });
     } else if (cell.isPortal && activeQuest) {
-      const nextZoneIndex = (mapState.zoneIndex + 1);
-      if (nextZoneIndex < activeQuest.zones.length) {
-        const nextZone = activeQuest.zones[nextZoneIndex];
-        const currentZone = activeQuest.zones[mapState.zoneIndex];
+      const portalInfo = questOrchestrator.currentZone?.exits.find(
+        e => e.q === cell.q && e.r === cell.r
+      );
+      
+      if (portalInfo && portalInfo.toZone) {
+        const portalState = questOrchestrator.getPortalState(portalInfo.portalId || 'exit_portal');
         
-        if (currentZone.portalGateItem) {
-          const hasGateItem = (session?.questProgress as Record<string, QuestObjective[]>)?.[activeQuest.id]?.some(
-            obj => obj.target === currentZone.portalGateItem && (obj.current || 0) >= obj.count
-          );
-          if (!hasGateItem) {
-            toast({
-              title: "Portal Locked",
-              description: `You need to collect ${currentZone.portalGateItem} to unlock this portal.`,
-              variant: "destructive",
-            });
-            return;
-          }
+        if (portalState && !portalState.isUnlocked) {
+          const requiredItems = questOrchestrator.state?.currentZoneDef?.portalRequirements
+            ?.find(p => p.portalId === portalInfo.portalId)?.requirements;
+          toast({
+            title: "Portal Locked",
+            description: requiredItems?.length 
+              ? `Required: ${requiredItems.map(r => `${r.item} x${r.quantity}`).join(', ')}`
+              : "This portal is locked.",
+            variant: "destructive",
+          });
+          return;
         }
         
-        setPendingZoneTransition({ zoneIndex: nextZoneIndex, zoneName: nextZone.name });
-        setShowPortalDialog(true);
+        const targetZone = questOrchestrator.state?.questBlock?.zones.find(z => z.id === portalInfo.toZone);
+        if (targetZone) {
+          setPendingZoneTransition({ zoneIndex: targetZone.order, zoneName: targetZone.name });
+          setShowPortalDialog(true);
+        }
       } else {
-        toast({
-          title: "Quest Complete!",
-          description: "You've reached the final destination. Return to the inn to claim your reward!",
-        });
+        const nextZoneIndex = (mapState.zoneIndex + 1);
+        if (nextZoneIndex < activeQuest.zones.length) {
+          const nextZone = activeQuest.zones[nextZoneIndex];
+          setPendingZoneTransition({ zoneIndex: nextZoneIndex, zoneName: nextZone.name });
+          setShowPortalDialog(true);
+        } else {
+          toast({
+            title: "Quest Complete!",
+            description: "You've reached the final destination. Return to the inn to claim your reward!",
+          });
+        }
       }
     }
   };
@@ -1657,6 +1668,92 @@ export default function EchoingThreshold() {
     if (!pendingZoneTransition || !activeQuest) return;
     
     setShowPortalDialog(false);
+    
+    const targetZoneId = questOrchestrator.state?.questBlock?.zones.find(
+      z => z.order === pendingZoneTransition.zoneIndex
+    )?.id;
+    
+    if (targetZoneId) {
+      const portalId = questOrchestrator.currentZone?.exits.find(e => e.toZone === targetZoneId)?.portalId || 'exit_portal';
+      const newZone = questOrchestrator.usePortal(portalId);
+      
+      if (newZone) {
+        const zoneDef = questOrchestrator.state?.currentZoneDef;
+        const perceptionRadius = getPerceptionRadius();
+        const revealHexes = getHexesInRadius(0, 0, perceptionRadius);
+        const revealKeys = new Set(revealHexes.map(h => `${h.q},${h.r}`));
+        
+        const cells: HexCell[] = [];
+        newZone.hexes.forEach((hex, key) => {
+          const terrainMap: Record<string, TerrainType> = {
+            'grass': 'grass',
+            'dirt': 'road',
+            'stone': 'mountain',
+            'water': 'water',
+            'deep_water': 'water',
+            'mud': 'swamp',
+            'sand': 'grass',
+            'snow': 'mountain',
+            'cave_floor': 'cave',
+            'dungeon_floor': 'ruins'
+          };
+          
+          cells.push({
+            q: hex.q,
+            r: hex.r,
+            terrain: terrainMap[hex.terrain] || 'grass',
+            revealed: revealKeys.has(`${hex.q},${hex.r}`) || (hex.q === 0 && hex.r === 0),
+            hasEncounter: false,
+            hasLoot: hex.object === 'chest',
+            isObjective: false,
+            isPortal: newZone.exits.some(e => e.q === hex.q && e.r === hex.r)
+          });
+        });
+        
+        const encounters = questOrchestrator.encounters;
+        encounters.forEach(enc => {
+          const cell = cells.find(c => c.q === enc.hexPosition.q && c.r === enc.hexPosition.r);
+          if (cell) {
+            cell.hasEncounter = true;
+            cell.encounterType = enc.difficulty;
+          }
+        });
+        
+        const isFinalZone = zoneDef?.order === questOrchestrator.state?.questBlock?.zones.length! - 1;
+        const isBossQuest = zoneDef?.isBossZone;
+        
+        if (isFinalZone && isBossQuest) {
+          const bossEncounter = questOrchestrator.bossEncounter;
+          if (bossEncounter) {
+            const bossCell = cells.find(c => c.q === bossEncounter.arenaCenter.q && c.r === bossEncounter.arenaCenter.r);
+            if (bossCell) {
+              bossCell.isObjective = true;
+              bossCell.terrain = "ruins";
+            }
+          }
+        }
+        
+        const entrance = newZone.entrances[0];
+        const startPos = entrance ? { q: entrance.q, r: entrance.r } : { q: 0, r: 0 };
+        
+        setMapState({
+          cells,
+          playerPosition: startPos,
+          zoneIndex: pendingZoneTransition.zoneIndex,
+          zoneName: zoneDef?.name || pendingZoneTransition.zoneName,
+        });
+        calculateMovementRange(startPos, cells);
+        setPendingZoneTransition(null);
+        
+        toast({
+          title: `Entered ${zoneDef?.name || pendingZoneTransition.zoneName}`,
+          description: isFinalZone && isBossQuest 
+            ? "The boss awaits! Seek out their lair!"
+            : `Zone ${pendingZoneTransition.zoneIndex + 1} of ${questOrchestrator.state?.questBlock?.zones.length}`,
+        });
+        return;
+      }
+    }
     
     const zone = activeQuest.zones[pendingZoneTransition.zoneIndex];
     const perceptionRadius = getPerceptionRadius();
