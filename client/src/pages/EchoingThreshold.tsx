@@ -46,6 +46,26 @@ import orcWarlordBoss from "@assets/generated_images/ironclad_orc_warlord_boss.p
 import vampireSpawnBoss from "@assets/generated_images/vampire_spawn_boss.png";
 import stormElementalBoss from "@assets/generated_images/storm_elemental_boss.png";
 
+import grassTile from "@assets/generated_images/grass_hex_tile.png";
+import forestTile from "@assets/generated_images/forest_hex_tile.png";
+import mountainTile from "@assets/generated_images/mountain_hex_tile.png";
+import waterTile from "@assets/generated_images/water_hex_tile.png";
+import swampTile from "@assets/generated_images/swamp_hex_tile.png";
+import ruinsTile from "@assets/generated_images/ruins_hex_tile.png";
+import caveTile from "@assets/generated_images/cave_entrance_hex_tile.png";
+import roadTile from "@assets/generated_images/cobblestone_road_hex_tile.png";
+import webTile from "@assets/generated_images/spider_web_hex_tile.png";
+import campTile from "@assets/generated_images/camp_hex_tile.png";
+import compassIcon from "@assets/generated_images/navigation_compass_icon.png";
+import dashIcon from "@assets/generated_images/dash_action_icon.png";
+import dodgeIcon from "@assets/generated_images/dodge_action_icon.png";
+import hideIcon from "@assets/generated_images/hide_action_icon.png";
+import meleeIcon from "@assets/generated_images/melee_attack_icon.png";
+import rangedIcon from "@assets/generated_images/ranged_attack_icon.png";
+import spellIcon from "@assets/generated_images/spell_casting_icon.png";
+import healingIcon from "@assets/generated_images/healing_magic_icon.png";
+import potionIcon from "@assets/generated_images/health_potion_icon.png";
+
 interface QuestTemplate {
   id: string;
   name: string;
@@ -100,6 +120,149 @@ interface MerchantItem {
   price: number;
   description: string;
   rarity: "common" | "uncommon" | "rare";
+}
+
+type TerrainType = "grass" | "forest" | "mountain" | "water" | "swamp" | "ruins" | "cave" | "road" | "web" | "camp" | "portal";
+
+interface HexCell {
+  q: number;
+  r: number;
+  terrain: TerrainType;
+  revealed: boolean;
+  hasEncounter: boolean;
+  hasLoot: boolean;
+  isObjective: boolean;
+  isPortal: boolean;
+  encounterType?: string;
+  occupiedBy?: "player" | "enemy" | "npc";
+}
+
+interface MapState {
+  cells: HexCell[];
+  playerPosition: { q: number; r: number };
+  zoneIndex: number;
+  zoneName: string;
+}
+
+const TILE_IMAGES: Record<TerrainType, string> = {
+  grass: grassTile,
+  forest: forestTile,
+  mountain: mountainTile,
+  water: waterTile,
+  swamp: swampTile,
+  ruins: ruinsTile,
+  cave: caveTile,
+  road: roadTile,
+  web: webTile,
+  camp: campTile,
+  portal: caveTile,
+};
+
+const THEME_TERRAINS: Record<string, TerrainType[]> = {
+  forest: ["grass", "forest", "forest", "forest", "water", "road"],
+  cave: ["cave", "cave", "cave", "water", "web", "road"],
+  ruins: ["grass", "ruins", "ruins", "road", "road", "forest"],
+  mountain: ["mountain", "mountain", "grass", "road", "cave", "forest"],
+  swamp: ["swamp", "swamp", "water", "water", "grass", "forest"],
+  crypt: ["cave", "ruins", "ruins", "web", "road", "cave"],
+};
+
+function generateZoneMap(theme: string, size: "small" | "medium" | "large", encounterDensity: "low" | "medium" | "high"): HexCell[] {
+  const sizeConfig = { small: 5, medium: 7, large: 9 };
+  const radius = sizeConfig[size];
+  const terrains = THEME_TERRAINS[theme] || THEME_TERRAINS.forest;
+  const encounterChance = { low: 0.1, medium: 0.2, high: 0.35 }[encounterDensity];
+  
+  const cells: HexCell[] = [];
+  const clusterSeeds: { q: number; r: number; terrain: TerrainType }[] = [];
+  for (let i = 0; i < Math.floor(radius * 1.5); i++) {
+    clusterSeeds.push({
+      q: Math.floor(Math.random() * radius * 2) - radius,
+      r: Math.floor(Math.random() * radius * 2) - radius,
+      terrain: terrains[Math.floor(Math.random() * terrains.length)],
+    });
+  }
+  
+  for (let q = -radius; q <= radius; q++) {
+    const r1 = Math.max(-radius, -q - radius);
+    const r2 = Math.min(radius, -q + radius);
+    for (let r = r1; r <= r2; r++) {
+      let nearestCluster = clusterSeeds[0];
+      let minDist = Infinity;
+      for (const seed of clusterSeeds) {
+        const dist = Math.abs(seed.q - q) + Math.abs(seed.r - r) + Math.abs(-seed.q - seed.r + q + r);
+        if (dist < minDist) {
+          minDist = dist;
+          nearestCluster = seed;
+        }
+      }
+      
+      let terrain = nearestCluster.terrain;
+      if (Math.random() < 0.2) {
+        terrain = terrains[Math.floor(Math.random() * terrains.length)];
+      }
+      
+      const isEdge = Math.abs(q) === radius || Math.abs(r) === radius || Math.abs(-q - r) === radius;
+      const hasEncounter = !isEdge && Math.random() < encounterChance;
+      
+      cells.push({
+        q,
+        r,
+        terrain,
+        revealed: q === 0 && r === 0,
+        hasEncounter,
+        hasLoot: !hasEncounter && Math.random() < 0.08,
+        isObjective: false,
+        isPortal: false,
+      });
+    }
+  }
+  
+  const centerCell = cells.find(c => c.q === 0 && c.r === 0);
+  if (centerCell) {
+    centerCell.terrain = "camp";
+    centerCell.hasEncounter = false;
+    centerCell.revealed = true;
+  }
+  
+  const edgeCells = cells.filter(c => {
+    const dist = Math.abs(c.q) + Math.abs(c.r) + Math.abs(-c.q - c.r);
+    return dist >= (radius - 1) * 2 && c.terrain !== "water" && c.terrain !== "mountain";
+  });
+  if (edgeCells.length > 0) {
+    const portalCell = edgeCells[Math.floor(Math.random() * edgeCells.length)];
+    portalCell.isPortal = true;
+    portalCell.terrain = "portal";
+    portalCell.hasEncounter = false;
+  }
+  
+  return cells;
+}
+
+function hexToPixel(q: number, r: number, size: number): { x: number; y: number } {
+  const x = size * (3/2 * q);
+  const y = size * (Math.sqrt(3)/2 * q + Math.sqrt(3) * r);
+  return { x, y };
+}
+
+function getHexCorners(cx: number, cy: number, size: number): string {
+  const corners: string[] = [];
+  for (let i = 0; i < 6; i++) {
+    const angle = (Math.PI / 180) * (60 * i - 30);
+    corners.push(`${cx + size * Math.cos(angle)},${cy + size * Math.sin(angle)}`);
+  }
+  return corners.join(" ");
+}
+
+function getNeighbors(q: number, r: number): { q: number; r: number }[] {
+  return [
+    { q: q + 1, r: r },
+    { q: q - 1, r: r },
+    { q: q, r: r + 1 },
+    { q: q, r: r - 1 },
+    { q: q + 1, r: r - 1 },
+    { q: q - 1, r: r + 1 },
+  ];
 }
 
 const QUEST_TEMPLATES: QuestTemplate[] = [
@@ -366,6 +529,11 @@ export default function EchoingThreshold() {
   const [showQuestDialog, setShowQuestDialog] = useState(false);
   const [selectedQuest, setSelectedQuest] = useState<QuestTemplate | null>(null);
   const [showMerchantDialog, setShowMerchantDialog] = useState(false);
+  
+  const [gameMode, setGameMode] = useState<"inn" | "exploration" | "combat">("inn");
+  const [mapState, setMapState] = useState<MapState | null>(null);
+  const [hoveredHex, setHoveredHex] = useState<HexCell | null>(null);
+  const [movementRange, setMovementRange] = useState<Set<string>>(new Set());
 
   const { data, isLoading, refetch } = useQuery({
     queryKey: ["threshold-session", id],
@@ -474,6 +642,130 @@ export default function EchoingThreshold() {
     ? QUEST_TEMPLATES.find(q => q.id === session.activeQuestId)
     : null;
 
+  const startExploration = () => {
+    if (!activeQuest) {
+      toast({
+        title: "No Active Quest",
+        description: "Accept a quest from the patrons before venturing out!",
+        variant: "destructive"
+      });
+      return;
+    }
+    
+    const zoneIndex = session?.currentZoneIndex ?? 0;
+    const zone = activeQuest.zones[zoneIndex];
+    if (!zone) return;
+    
+    const cells = generateZoneMap(zone.theme, zone.size, zone.encounterDensity);
+    setMapState({
+      cells,
+      playerPosition: { q: 0, r: 0 },
+      zoneIndex,
+      zoneName: zone.name,
+    });
+    calculateMovementRange({ q: 0, r: 0 }, cells);
+    setGameMode("exploration");
+  };
+
+  const calculateMovementRange = (position: { q: number; r: number }, cells: HexCell[]) => {
+    const range = new Set<string>();
+    const speed = Math.floor((character?.speed || 30) / 5);
+    
+    const queue: { q: number; r: number; remaining: number }[] = [{ ...position, remaining: speed }];
+    const visited = new Map<string, number>();
+    visited.set(`${position.q},${position.r}`, speed);
+    
+    while (queue.length > 0) {
+      const current = queue.shift()!;
+      
+      for (const neighbor of getNeighbors(current.q, current.r)) {
+        const key = `${neighbor.q},${neighbor.r}`;
+        
+        const cell = cells.find(c => c.q === neighbor.q && c.r === neighbor.r);
+        if (!cell) continue;
+        if (cell.terrain === "water" || cell.terrain === "mountain") continue;
+        
+        const moveCost = cell.terrain === "swamp" || cell.terrain === "web" ? 2 : 1;
+        
+        if (current.remaining < moveCost) continue;
+        
+        const newRemaining = current.remaining - moveCost;
+        const prevRemaining = visited.get(key);
+        
+        if (prevRemaining !== undefined && prevRemaining >= newRemaining) continue;
+        
+        visited.set(key, newRemaining);
+        range.add(key);
+        
+        if (newRemaining > 0) {
+          queue.push({ ...neighbor, remaining: newRemaining });
+        }
+      }
+    }
+    
+    setMovementRange(range);
+  };
+
+  const handleHexClick = (cell: HexCell) => {
+    if (!mapState) return;
+    
+    const key = `${cell.q},${cell.r}`;
+    if (!movementRange.has(key)) return;
+    
+    const newCells = mapState.cells.map(c => {
+      if (c.q === cell.q && c.r === cell.r) {
+        return { ...c, revealed: true };
+      }
+      for (const neighbor of getNeighbors(cell.q, cell.r)) {
+        if (c.q === neighbor.q && c.r === neighbor.r) {
+          return { ...c, revealed: true };
+        }
+      }
+      return c;
+    });
+    
+    const newMapState = {
+      ...mapState,
+      cells: newCells,
+      playerPosition: { q: cell.q, r: cell.r },
+    };
+    setMapState(newMapState);
+    calculateMovementRange({ q: cell.q, r: cell.r }, newCells);
+    
+    if (cell.hasEncounter) {
+      toast({
+        title: "Encounter!",
+        description: "Enemies approach...",
+      });
+    } else if (cell.hasLoot) {
+      toast({
+        title: "Treasure Found!",
+        description: "You discovered something valuable.",
+      });
+    } else if (cell.isPortal && activeQuest) {
+      const nextZoneIndex = (mapState.zoneIndex + 1);
+      if (nextZoneIndex < activeQuest.zones.length) {
+        toast({
+          title: "Portal Discovered!",
+          description: `A path leads to ${activeQuest.zones[nextZoneIndex].name}...`,
+        });
+      } else {
+        toast({
+          title: "Quest Complete Area!",
+          description: "You've reached the final destination.",
+        });
+      }
+    }
+  };
+
+  const returnToInn = () => {
+    setGameMode("inn");
+    setMapState(null);
+    setMovementRange(new Set());
+  };
+
+  const HEX_SIZE = 45;
+
   if (isLoading) {
     return (
       <div className="min-h-screen bg-gradient-to-b from-amber-950 to-stone-950 flex items-center justify-center">
@@ -486,6 +778,271 @@ export default function EchoingThreshold() {
     return (
       <div className="min-h-screen bg-gradient-to-b from-amber-950 to-stone-950 flex items-center justify-center">
         <div className="text-red-400">Character not found</div>
+      </div>
+    );
+  }
+
+  if (gameMode === "exploration" && mapState) {
+    const mapCenter = { x: 400, y: 350 };
+    
+    return (
+      <div className="min-h-screen bg-gradient-to-b from-stone-900 via-stone-800 to-stone-900 flex flex-col">
+        <header className="p-3 flex items-center justify-between border-b border-amber-900/50 bg-black/80">
+          <div className="flex items-center gap-4">
+            <Button 
+              variant="ghost" 
+              size="sm" 
+              className="text-amber-200 hover:text-amber-100"
+              onClick={returnToInn}
+              data-testid="button-return-inn"
+            >
+              <ArrowLeft className="w-4 h-4 mr-2" />
+              Return to Inn
+            </Button>
+            <div className="h-6 w-px bg-amber-700" />
+            <h2 className="text-xl font-bold text-amber-100" style={{ fontFamily: "Cinzel, serif" }}>
+              {mapState.zoneName}
+            </h2>
+            {activeQuest && (
+              <Badge variant="outline" className="border-amber-600 text-amber-300">
+                Zone {mapState.zoneIndex + 1}/{activeQuest.zones.length}
+              </Badge>
+            )}
+          </div>
+          
+          <div className="flex items-center gap-6">
+            <div className="flex items-center gap-2 text-amber-200">
+              <Coins className="w-4 h-4 text-yellow-500" />
+              <span className="font-bold text-sm">{session?.gold ?? 100}</span>
+            </div>
+            <div className="flex items-center gap-2 px-2 py-1 bg-amber-900/50 rounded">
+              <span className="text-amber-200 text-sm">{character.name}</span>
+              <Badge variant="outline" className="border-amber-600 text-amber-300 text-xs">
+                L{character.level}
+              </Badge>
+            </div>
+          </div>
+        </header>
+        
+        <div className="flex-1 flex">
+          <div className="flex-1 relative overflow-hidden">
+            <svg 
+              width="100%" 
+              height="100%" 
+              viewBox="0 0 800 700"
+              className="bg-gradient-to-b from-stone-950 to-stone-900"
+              data-testid="exploration-map"
+            >
+              <defs>
+                {Object.entries(TILE_IMAGES).map(([terrain, src]) => (
+                  <pattern 
+                    key={terrain}
+                    id={`tile-${terrain}`}
+                    patternUnits="objectBoundingBox"
+                    width="1"
+                    height="1"
+                  >
+                    <image 
+                      href={src} 
+                      x="-10%" 
+                      y="-10%" 
+                      width="120%" 
+                      height="120%"
+                      preserveAspectRatio="xMidYMid slice"
+                    />
+                  </pattern>
+                ))}
+                <filter id="fog">
+                  <feGaussianBlur stdDeviation="3" />
+                  <feColorMatrix type="matrix" values="0.3 0 0 0 0  0 0.3 0 0 0  0 0 0.3 0 0  0 0 0 1 0" />
+                </filter>
+                <filter id="glow-green">
+                  <feGaussianBlur stdDeviation="2" result="blur" />
+                  <feMerge>
+                    <feMergeNode in="blur" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+              </defs>
+              
+              <g transform={`translate(${mapCenter.x}, ${mapCenter.y})`}>
+                {mapState.cells.map((cell) => {
+                  const pos = hexToPixel(cell.q, cell.r, HEX_SIZE);
+                  const key = `${cell.q},${cell.r}`;
+                  const isInRange = movementRange.has(key);
+                  const isPlayer = cell.q === mapState.playerPosition.q && cell.r === mapState.playerPosition.r;
+                  const isHovered = hoveredHex?.q === cell.q && hoveredHex?.r === cell.r;
+                  
+                  return (
+                    <g 
+                      key={key} 
+                      transform={`translate(${pos.x}, ${pos.y})`}
+                      onClick={() => handleHexClick(cell)}
+                      onMouseEnter={() => setHoveredHex(cell)}
+                      onMouseLeave={() => setHoveredHex(null)}
+                      style={{ cursor: isInRange ? 'pointer' : 'default' }}
+                      data-testid={`hex-${cell.q}-${cell.r}`}
+                    >
+                      <polygon
+                        points={getHexCorners(0, 0, HEX_SIZE)}
+                        fill={cell.revealed ? `url(#tile-${cell.terrain})` : '#1a1a2e'}
+                        stroke={
+                          isPlayer ? '#22c55e' :
+                          isHovered && isInRange ? '#fbbf24' :
+                          isInRange ? '#4ade80' :
+                          cell.revealed ? '#44403c' : '#27272a'
+                        }
+                        strokeWidth={isPlayer ? 3 : isInRange ? 2 : 1}
+                        filter={cell.revealed ? undefined : 'url(#fog)'}
+                        opacity={cell.revealed ? 1 : 0.4}
+                      />
+                      
+                      {cell.revealed && cell.hasEncounter && (
+                        <g filter="url(#glow-green)">
+                          <circle cx="0" cy="0" r="8" fill="#ef4444" />
+                          <Skull className="w-4 h-4" x="-8" y="-8" color="white" />
+                        </g>
+                      )}
+                      
+                      {cell.revealed && cell.hasLoot && !cell.hasEncounter && (
+                        <g>
+                          <circle cx="0" cy="0" r="6" fill="#fbbf24" />
+                          <Star className="w-3 h-3" x="-6" y="-6" color="white" />
+                        </g>
+                      )}
+                      
+                      {cell.revealed && cell.isPortal && (
+                        <g filter="url(#glow-green)">
+                          <circle cx="0" cy="0" r="10" fill="#a855f7" opacity="0.8" />
+                          <circle cx="0" cy="0" r="5" fill="#e879f9" />
+                        </g>
+                      )}
+                      
+                      {isPlayer && (
+                        <g>
+                          <circle cx="0" cy="-5" r="12" fill="#22c55e" stroke="#16a34a" strokeWidth="2" />
+                          <text 
+                            x="0" 
+                            y="-1" 
+                            textAnchor="middle" 
+                            fill="white" 
+                            fontSize="12" 
+                            fontWeight="bold"
+                          >
+                            {character.name[0]}
+                          </text>
+                        </g>
+                      )}
+                    </g>
+                  );
+                })}
+              </g>
+            </svg>
+            
+            <div className="absolute top-4 right-4 w-16 h-16">
+              <img src={compassIcon} alt="Compass" className="w-full h-full object-contain opacity-80" />
+            </div>
+          </div>
+          
+          <div className="w-72 bg-black/80 border-l border-amber-900/50 p-4 flex flex-col gap-4">
+            <Card className="bg-amber-950/60 border-amber-800">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-amber-100 text-sm flex items-center gap-2">
+                  <Users className="w-4 h-4" />
+                  {character.name}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                <div className="flex items-center gap-2">
+                  <div className="flex-1">
+                    <div className="text-xs text-amber-300/70 mb-1">HP</div>
+                    <Progress 
+                      value={((character.currentHitPoints || character.maxHitPoints) / character.maxHitPoints) * 100} 
+                      className="h-2 bg-stone-800"
+                    />
+                  </div>
+                  <span className="text-amber-200 text-sm font-mono">
+                    {character.currentHitPoints || character.maxHitPoints}/{character.maxHitPoints}
+                  </span>
+                </div>
+                <div className="text-xs text-amber-300/70">
+                  Speed: {character.speed || 30}ft ({Math.floor((character.speed || 30) / 5)} hexes)
+                </div>
+              </CardContent>
+            </Card>
+            
+            {activeQuest && (
+              <Card className="bg-amber-950/60 border-amber-800">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-amber-100 text-sm flex items-center gap-2">
+                    <Scroll className="w-4 h-4" />
+                    Objectives
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-2">
+                  {(session?.questProgress as Record<string, QuestObjective[]>)?.[activeQuest.id]?.map((obj, idx) => (
+                    <div key={idx} className="flex items-center gap-2 text-xs">
+                      <div className={`w-2 h-2 rounded-full ${(obj.current || 0) >= obj.count ? 'bg-green-500' : 'bg-amber-600'}`} />
+                      <span className="text-amber-200 flex-1">{obj.target}</span>
+                      <span className="text-amber-400">{obj.current || 0}/{obj.count}</span>
+                    </div>
+                  ))}
+                </CardContent>
+              </Card>
+            )}
+            
+            {hoveredHex && hoveredHex.revealed && (
+              <Card className="bg-stone-900/80 border-stone-700">
+                <CardHeader className="pb-1">
+                  <CardTitle className="text-stone-300 text-xs uppercase tracking-wide">
+                    Tile Info
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="text-xs text-stone-400 space-y-1">
+                  <div>Terrain: <span className="text-stone-200 capitalize">{hoveredHex.terrain}</span></div>
+                  {hoveredHex.hasEncounter && <div className="text-red-400">Encounter nearby!</div>}
+                  {hoveredHex.hasLoot && <div className="text-yellow-400">Treasure here!</div>}
+                  {hoveredHex.isPortal && <div className="text-purple-400">Portal to next zone</div>}
+                </CardContent>
+              </Card>
+            )}
+          </div>
+        </div>
+        
+        <div className="h-24 bg-black/90 border-t border-amber-900/50 p-3 flex items-center justify-center gap-2">
+          <div className="flex items-center gap-1 bg-stone-900 rounded-lg p-2">
+            <Button size="sm" variant="ghost" className="w-12 h-12 p-0">
+              <img src={meleeIcon} alt="Attack" className="w-10 h-10 object-contain" />
+            </Button>
+            <Button size="sm" variant="ghost" className="w-12 h-12 p-0">
+              <img src={rangedIcon} alt="Ranged" className="w-10 h-10 object-contain" />
+            </Button>
+            <Button size="sm" variant="ghost" className="w-12 h-12 p-0">
+              <img src={spellIcon} alt="Cast" className="w-10 h-10 object-contain" />
+            </Button>
+          </div>
+          <div className="w-px h-12 bg-amber-900/50" />
+          <div className="flex items-center gap-1 bg-stone-900 rounded-lg p-2">
+            <Button size="sm" variant="ghost" className="w-12 h-12 p-0">
+              <img src={dashIcon} alt="Dash" className="w-10 h-10 object-contain" />
+            </Button>
+            <Button size="sm" variant="ghost" className="w-12 h-12 p-0">
+              <img src={dodgeIcon} alt="Dodge" className="w-10 h-10 object-contain" />
+            </Button>
+            <Button size="sm" variant="ghost" className="w-12 h-12 p-0">
+              <img src={hideIcon} alt="Hide" className="w-10 h-10 object-contain" />
+            </Button>
+          </div>
+          <div className="w-px h-12 bg-amber-900/50" />
+          <div className="flex items-center gap-1 bg-stone-900 rounded-lg p-2">
+            <Button size="sm" variant="ghost" className="w-12 h-12 p-0">
+              <img src={potionIcon} alt="Potion" className="w-10 h-10 object-contain" />
+            </Button>
+            <Button size="sm" variant="ghost" className="w-12 h-12 p-0">
+              <img src={healingIcon} alt="Heal" className="w-10 h-10 object-contain" />
+            </Button>
+          </div>
+        </div>
       </div>
     );
   }
@@ -550,6 +1107,7 @@ export default function EchoingThreshold() {
               <Button 
                 className="bg-amber-700 hover:bg-amber-600 text-white"
                 data-testid="button-embark"
+                onClick={startExploration}
               >
                 <MapPin className="w-4 h-4 mr-2" />
                 Embark on Quest
