@@ -151,13 +151,20 @@ interface CombatEncounter {
 
 interface AttackOption {
   name: string;
-  type: 'weapon' | 'cantrip' | 'spell';
+  type: 'weapon' | 'cantrip' | 'spell' | 'ability';
   attackBonus: number;
   damageDice: string;
   damageBonus: number;
   damageType: string;
   breakdown: string[];
   spellLevel?: number;
+  abilityType?: 'sneak_attack' | 'divine_smite' | 'rage' | 'second_wind' | 'action_surge' | 'flurry_of_blows';
+  requiresCheck?: { type: 'stealth' | 'athletics'; dc: number };
+  bonusDamageDice?: string;
+  resourceCost?: { type: string; amount: number };
+  isToggle?: boolean;
+  healingDice?: string;
+  healingBonus?: number;
 }
 
 interface CombatResult {
@@ -1096,6 +1103,134 @@ export default function TradeExplore() {
       });
     });
     
+    const classResources = character.classResources as Record<string, any> | undefined;
+    
+    if (cls === 'rogue') {
+      const sneakAttackDice = Math.ceil(characterLevel / 2);
+      const mainWeapon = options.find(o => o.type === 'weapon');
+      if (mainWeapon) {
+        options.push({
+          name: `Ambush Attack (+${sneakAttackDice}d6)`,
+          type: 'ability',
+          abilityType: 'sneak_attack',
+          attackBonus: mainWeapon.attackBonus,
+          damageDice: mainWeapon.damageDice,
+          damageBonus: mainWeapon.damageBonus,
+          bonusDamageDice: `${sneakAttackDice}d6`,
+          damageType: mainWeapon.damageType,
+          breakdown: [...mainWeapon.breakdown, `Ambush bonus +${sneakAttackDice}d6 (Rogue Sneak Attack)`]
+        });
+      }
+    }
+    
+    if (cls === 'fighter') {
+      const secondWindAvailable = classResources?.secondWind?.current > 0 || 
+        (classResources?.secondWind === undefined && characterLevel >= 1);
+      if (secondWindAvailable) {
+        options.push({
+          name: 'Second Wind',
+          type: 'ability',
+          abilityType: 'second_wind',
+          attackBonus: 0,
+          damageDice: '0',
+          damageBonus: 0,
+          damageType: 'healing',
+          healingDice: '1d10',
+          healingBonus: characterLevel,
+          breakdown: [`Heal 1d10+${characterLevel} HP`, '1/short rest'],
+          resourceCost: { type: 'secondWind', amount: 1 }
+        });
+      }
+      
+      const actionSurgeAvailable = characterLevel >= 2 && 
+        (classResources?.actionSurge?.current > 0 || classResources?.actionSurge === undefined);
+      if (actionSurgeAvailable) {
+        const mainWeapon = options.find(o => o.type === 'weapon');
+        if (mainWeapon) {
+          options.push({
+            name: 'Action Surge (Extra Attack)',
+            type: 'ability',
+            abilityType: 'action_surge',
+            attackBonus: mainWeapon.attackBonus,
+            damageDice: mainWeapon.damageDice,
+            damageBonus: mainWeapon.damageBonus,
+            damageType: mainWeapon.damageType,
+            breakdown: [...mainWeapon.breakdown, 'Extra attack action'],
+            resourceCost: { type: 'actionSurge', amount: 1 }
+          });
+        }
+      }
+    }
+    
+    if (cls === 'barbarian') {
+      const rageAvailable = classResources?.rageUses?.current > 0 || 
+        (classResources?.rageUses === undefined && characterLevel >= 1);
+      if (rageAvailable) {
+        const rageDamageBonus = characterLevel >= 16 ? 4 : characterLevel >= 9 ? 3 : 2;
+        const mainWeapon = options.find(o => o.type === 'weapon');
+        if (mainWeapon) {
+          options.push({
+            name: `Rage Attack (+${rageDamageBonus} damage)`,
+            type: 'ability',
+            abilityType: 'rage',
+            attackBonus: mainWeapon.attackBonus,
+            damageDice: mainWeapon.damageDice,
+            damageBonus: mainWeapon.damageBonus + rageDamageBonus,
+            damageType: mainWeapon.damageType,
+            breakdown: [...mainWeapon.breakdown, `Rage +${rageDamageBonus} damage`],
+            resourceCost: { type: 'rageUses', amount: 1 },
+            isToggle: true
+          });
+        }
+      }
+    }
+    
+    if (cls === 'paladin') {
+      const hasSpellSlot = Object.keys(slotsMax).some(lvl => {
+        const max = slotsMax[lvl] || 0;
+        const used = slotsUsed[lvl] || 0;
+        const encounterUsed = encounterSlotsUsed[String(lvl)] || 0;
+        return max > used + encounterUsed;
+      });
+      
+      if (hasSpellSlot && characterLevel >= 2) {
+        const mainWeapon = options.find(o => o.type === 'weapon');
+        if (mainWeapon) {
+          options.push({
+            name: 'Divine Smite (2d8 radiant)',
+            type: 'ability',
+            abilityType: 'divine_smite',
+            attackBonus: mainWeapon.attackBonus,
+            damageDice: mainWeapon.damageDice,
+            damageBonus: mainWeapon.damageBonus,
+            bonusDamageDice: '2d8',
+            damageType: mainWeapon.damageType,
+            breakdown: [...mainWeapon.breakdown, '+2d8 radiant (1st level slot)'],
+            spellLevel: 1
+          });
+        }
+      }
+    }
+    
+    if (cls === 'monk') {
+      const kiAvailable = characterLevel >= 2 && 
+        (classResources?.kiPoints?.current >= 1 || classResources?.kiPoints === undefined);
+      if (kiAvailable) {
+        const martialArtsDie = characterLevel >= 17 ? '1d10' : characterLevel >= 11 ? '1d8' : characterLevel >= 5 ? '1d6' : '1d4';
+        options.push({
+          name: 'Flurry of Blows (2 strikes)',
+          type: 'ability',
+          abilityType: 'flurry_of_blows',
+          attackBonus: dexMod + profBonus,
+          damageDice: `2x${martialArtsDie}`,
+          damageBonus: dexMod * 2,
+          damageType: 'bludgeoning',
+          breakdown: [`DEX ${dexMod >= 0 ? '+' : ''}${dexMod}`, `Prof +${profBonus}`, '2 unarmed strikes', '1 ki point'],
+          resourceCost: { type: 'kiPoints', amount: 1 }
+        });
+      }
+    }
+    
     return options;
   };
 
@@ -1237,7 +1372,41 @@ export default function TradeExplore() {
   const handleCombatAttack = () => {
     if (!selectedAttack || !combatEncounter) return;
     
-    const usedSpellSlot = selectedAttack.type === 'spell' && selectedAttack.spellLevel;
+    if (selectedAttack.abilityType === 'second_wind' && selectedAttack.healingDice) {
+      const healRoll = rollDice(selectedAttack.healingDice);
+      const totalHeal = healRoll + (selectedAttack.healingBonus || 0);
+      const maxHP = calculateMaxHP(character);
+      const currentHP = playerCurrentHP ?? maxHP;
+      const newHP = Math.min(maxHP, currentHP + totalHeal);
+      setPlayerCurrentHP(newHP);
+      
+      addLogEntry({
+        type: 'find',
+        message: `Second Wind! Healed ${totalHeal} HP (${healRoll}+${selectedAttack.healingBonus}). HP: ${newHP}/${maxHP}`
+      });
+      
+      toast({
+        title: "Second Wind!",
+        description: `You heal ${totalHeal} HP (now at ${newHP}/${maxHP}).`
+      });
+      
+      setCombatResult({
+        attackRoll: 0,
+        attackBonus: 0,
+        totalAttack: 0,
+        targetAC: 0,
+        hit: true,
+        critical: false,
+        criticalMiss: false,
+        monsterHP: combatMonsterHP,
+        monsterDefeated: false,
+        playerDefeated: false,
+        message: `Second Wind heals you for ${totalHeal} HP!`
+      });
+      return;
+    }
+    
+    const usedSpellSlot = (selectedAttack.type === 'spell' || selectedAttack.abilityType === 'divine_smite') && selectedAttack.spellLevel;
     if (usedSpellSlot) {
       const spellLevel = selectedAttack.spellLevel!;
       setEncounterSlotsUsed(prev => ({
@@ -1245,6 +1414,7 @@ export default function TradeExplore() {
         [String(spellLevel)]: (prev[String(spellLevel)] || 0) + 1
       }));
     }
+    
     
     const attackRoll = Math.floor(Math.random() * 20) + 1;
     const critical = attackRoll === 20;
@@ -1256,13 +1426,33 @@ export default function TradeExplore() {
     let damageRoll = 0;
     let totalDamage = 0;
     let newMonsterHP = combatMonsterHP;
+    let bonusDamageRoll = 0;
     
     if (hit) {
-      damageRoll = rollDice(selectedAttack.damageDice);
-      if (critical) {
-        damageRoll += rollDice(selectedAttack.damageDice);
+      if (selectedAttack.abilityType === 'flurry_of_blows') {
+        const dieMatch = selectedAttack.damageDice.match(/2x(\d+d\d+)/);
+        const singleDie = dieMatch ? dieMatch[1] : '1d4';
+        const attack1 = rollDice(singleDie);
+        const attack2 = rollDice(singleDie);
+        damageRoll = attack1 + attack2;
+        if (critical) {
+          damageRoll += rollDice(singleDie) + rollDice(singleDie);
+        }
+      } else {
+        damageRoll = rollDice(selectedAttack.damageDice);
+        if (critical) {
+          damageRoll += rollDice(selectedAttack.damageDice);
+        }
       }
-      totalDamage = damageRoll + selectedAttack.damageBonus;
+      
+      if (selectedAttack.bonusDamageDice) {
+        if (selectedAttack.abilityType === 'sneak_attack' || selectedAttack.abilityType === 'divine_smite') {
+          bonusDamageRoll = rollDice(selectedAttack.bonusDamageDice);
+          if (critical) bonusDamageRoll += rollDice(selectedAttack.bonusDamageDice);
+        }
+      }
+      
+      totalDamage = damageRoll + bonusDamageRoll + selectedAttack.damageBonus;
       newMonsterHP = Math.max(0, combatMonsterHP - totalDamage);
       setCombatMonsterHP(newMonsterHP);
     }
@@ -1270,15 +1460,28 @@ export default function TradeExplore() {
     const monsterDefeated = newMonsterHP <= 0;
     
     let message = '';
+    let bonusDetails = '';
+    
+    if (selectedAttack.abilityType === 'sneak_attack' && bonusDamageRoll > 0) {
+      bonusDetails = ` (+${bonusDamageRoll} ambush)`;
+    } else if (selectedAttack.abilityType === 'divine_smite' && bonusDamageRoll > 0) {
+      bonusDetails = ` (+${bonusDamageRoll} radiant)`;
+    } else if (selectedAttack.abilityType === 'flurry_of_blows') {
+      bonusDetails = ' (2 strikes)';
+    } else if (selectedAttack.abilityType === 'rage') {
+      bonusDetails = ' (raging)';
+    }
+    
     if (criticalMiss) {
       message = 'Critical Miss! Your attack goes wide.';
     } else if (critical) {
-      message = `CRITICAL HIT! You deal ${totalDamage} ${selectedAttack.damageType} damage!`;
+      message = `CRITICAL HIT! You deal ${totalDamage} ${selectedAttack.damageType} damage${bonusDetails}!`;
     } else if (hit) {
-      message = `Hit! You deal ${totalDamage} ${selectedAttack.damageType} damage.`;
+      message = `Hit! You deal ${totalDamage} ${selectedAttack.damageType} damage${bonusDetails}.`;
     } else {
       message = `Miss! Your attack doesn't connect (needed ${targetAC}).`;
     }
+    
     
     let monsterAttack: CombatResult['monsterAttack'] = undefined;
     let playerDefeated = false;
