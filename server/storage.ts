@@ -23,6 +23,8 @@ import {
   type SoloPartyMember,
   type InsertSoloPartyMember,
   type QuestBoard,
+  type ThresholdSession,
+  type InsertThresholdSession,
   users,
   characters,
   gameSessions,
@@ -36,7 +38,8 @@ import {
   spells,
   spellClasses,
   soloPartyMembers,
-  questBoard
+  questBoard,
+  thresholdSessions
 } from "@shared/schema";
 import { neon } from "@neondatabase/serverless";
 import { drizzle } from "drizzle-orm/neon-http";
@@ -121,6 +124,12 @@ export interface IStorage {
   getQuestBoard(characterId: string, hourEpoch: number): Promise<QuestBoard | undefined>;
   createQuestBoard(characterId: string, hourEpoch: number, offeredQuests: unknown[]): Promise<QuestBoard>;
   deleteOldQuestBoards(characterId: string, currentHourEpoch: number): Promise<void>;
+  
+  // Threshold Sessions (Echoing Threshold)
+  getOrCreateThresholdSession(characterId: string): Promise<ThresholdSession>;
+  getThresholdSession(id: string): Promise<ThresholdSession | undefined>;
+  getThresholdSessionByCharacterId(characterId: string): Promise<ThresholdSession | undefined>;
+  updateThresholdSession(id: string, data: Partial<InsertThresholdSession>): Promise<ThresholdSession | undefined>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -600,6 +609,44 @@ export class DatabaseStorage implements IStorage {
         ne(questBoard.hourEpoch, currentHourEpoch)
       )
     );
+  }
+  
+  // Threshold Sessions (Echoing Threshold)
+  async getOrCreateThresholdSession(characterId: string): Promise<ThresholdSession> {
+    const existing = await this.getThresholdSessionByCharacterId(characterId);
+    if (existing) return existing;
+    
+    const [newSession] = await db.insert(thresholdSessions).values({
+      characterId,
+      bossesSlain: [],
+      questProgress: {},
+      gold: 100,
+      innBuffs: [],
+      purchasedItems: [],
+      completedQuests: [],
+    }).returning();
+    return newSession;
+  }
+  
+  async getThresholdSession(id: string): Promise<ThresholdSession | undefined> {
+    const [session] = await db.select().from(thresholdSessions)
+      .where(eq(thresholdSessions.id, id));
+    return session;
+  }
+  
+  async getThresholdSessionByCharacterId(characterId: string): Promise<ThresholdSession | undefined> {
+    const [session] = await db.select().from(thresholdSessions)
+      .where(eq(thresholdSessions.characterId, characterId));
+    return session;
+  }
+  
+  async updateThresholdSession(id: string, data: Partial<InsertThresholdSession>): Promise<ThresholdSession | undefined> {
+    const [updated] = await db
+      .update(thresholdSessions)
+      .set({ ...data, updatedAt: new Date() })
+      .where(eq(thresholdSessions.id, id))
+      .returning();
+    return updated;
   }
 }
 

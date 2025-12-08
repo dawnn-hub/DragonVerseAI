@@ -1219,6 +1219,54 @@ export type CraftingComplication = typeof craftingComplications.$inferSelect;
 // END BUNNY BERRY HILLS TRADE SKILL ZONE TABLES
 // =====================================================
 
+// =====================================================
+// THE ECHOING THRESHOLD - SOLO PLAY ADVENTURE SYSTEM
+// =====================================================
+
+// Threshold Sessions - Persistent player progress in the Echoing Threshold
+export const thresholdSessions = pgTable("threshold_sessions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  characterId: varchar("character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  bossesSlain: jsonb("bosses_slain").default([]),
+  activeQuestId: text("active_quest_id"),
+  questProgress: jsonb("quest_progress").default({}),
+  gold: integer("gold").notNull().default(100),
+  innBuffs: jsonb("inn_buffs").default([]),
+  purchasedItems: jsonb("purchased_items").default([]),
+  currentZoneIndex: integer("current_zone_index").default(0),
+  currentMapData: jsonb("current_map_data"),
+  playerPosition: jsonb("player_position"),
+  completedQuests: jsonb("completed_quests").default([]),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("idx_threshold_sessions_character").on(table.characterId),
+]);
+
+export const insertThresholdSessionSchema = createInsertSchema(thresholdSessions).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export type InsertThresholdSession = z.infer<typeof insertThresholdSessionSchema>;
+export type ThresholdSession = typeof thresholdSessions.$inferSelect;
+
+// Quest Progress type for tracking objectives
+export const thresholdQuestProgressSchema = z.record(z.array(z.object({
+  id: z.string(),
+  type: z.enum(["kill", "collect", "explore", "escort", "boss"]),
+  target: z.string(),
+  count: z.number(),
+  current: z.number(),
+})));
+
+export type ThresholdQuestProgress = z.infer<typeof thresholdQuestProgressSchema>;
+
+// =====================================================
+// END ECHOING THRESHOLD TABLES
+// =====================================================
+
 // PHB Cover types (p. 196) - defined early for use in HexCell
 export type CoverType = 'none' | 'half' | 'threeQuarters' | 'full';
 

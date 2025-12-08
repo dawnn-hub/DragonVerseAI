@@ -10,6 +10,7 @@ import CharacterSelect from "@/pages/CharacterSelect";
 import CharacterSheet from "@/pages/CharacterSheet";
 import GameTable from "@/pages/GameTable";
 import SoloPlay from "@/pages/SoloPlay";
+import EchoingThreshold from "@/pages/EchoingThreshold";
 import TradeSkills from "@/pages/TradeSkills";
 import TradeExplore from "@/pages/TradeExplore";
 import Auth from "@/pages/Auth";
@@ -24,6 +25,7 @@ function Router() {
       <Route path="/create-character" component={CharacterCreator} />
       <Route path="/game" component={GameTable} />
       <Route path="/solo/:id" component={SoloPlay} />
+      <Route path="/threshold/:id" component={EchoingThreshold} />
       <Route path="/trade/:id" component={TradeSkills} />
       <Route path="/trade/:id/explore/:regionSlug" component={TradeExplore} />
       <Route component={NotFound} />

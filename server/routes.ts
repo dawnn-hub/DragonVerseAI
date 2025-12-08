@@ -4981,6 +4981,198 @@ export async function registerRoutes(
     }
   });
 
+  // =====================================================
+  // ECHOING THRESHOLD API ROUTES
+  // =====================================================
+  
+  // Get or create threshold session for a character
+  app.get("/api/threshold/:characterId", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const { characterId } = req.params;
+      
+      const character = await storage.getCharacter(characterId);
+      if (!character) {
+        res.status(404).json({ error: "Character not found" });
+        return;
+      }
+      
+      if (character.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+      
+      const session = await storage.getOrCreateThresholdSession(characterId);
+      res.json({ session, character });
+    } catch (error) {
+      console.error("Threshold session error:", error);
+      res.status(500).json({ error: "Failed to get threshold session" });
+    }
+  });
+  
+  // Update threshold session (quest acceptance, progress, purchases, etc.)
+  app.patch("/api/threshold/:characterId", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const { characterId } = req.params;
+      
+      const character = await storage.getCharacter(characterId);
+      if (!character) {
+        res.status(404).json({ error: "Character not found" });
+        return;
+      }
+      
+      if (character.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+      
+      const existingSession = await storage.getThresholdSessionByCharacterId(characterId);
+      if (!existingSession) {
+        res.status(404).json({ error: "Threshold session not found" });
+        return;
+      }
+      
+      const updatedSession = await storage.updateThresholdSession(existingSession.id, req.body);
+      res.json({ session: updatedSession });
+    } catch (error) {
+      console.error("Threshold update error:", error);
+      res.status(500).json({ error: "Failed to update threshold session" });
+    }
+  });
+  
+  // Accept a quest
+  app.post("/api/threshold/:characterId/accept-quest", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const { characterId } = req.params;
+      const { questId, objectives } = req.body;
+      
+      const character = await storage.getCharacter(characterId);
+      if (!character) {
+        res.status(404).json({ error: "Character not found" });
+        return;
+      }
+      
+      if (character.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+      
+      const session = await storage.getOrCreateThresholdSession(characterId);
+      
+      // Update with new quest
+      const currentProgress = (session.questProgress as Record<string, any>) || {};
+      currentProgress[questId] = objectives;
+      
+      const updatedSession = await storage.updateThresholdSession(session.id, {
+        activeQuestId: questId,
+        questProgress: currentProgress,
+        currentZoneIndex: 0,
+      });
+      
+      res.json({ session: updatedSession });
+    } catch (error) {
+      console.error("Accept quest error:", error);
+      res.status(500).json({ error: "Failed to accept quest" });
+    }
+  });
+  
+  // Purchase item from merchant
+  app.post("/api/threshold/:characterId/purchase", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const { characterId } = req.params;
+      const { itemName, price } = req.body;
+      
+      const character = await storage.getCharacter(characterId);
+      if (!character) {
+        res.status(404).json({ error: "Character not found" });
+        return;
+      }
+      
+      if (character.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+      
+      const session = await storage.getOrCreateThresholdSession(characterId);
+      
+      if (session.gold < price) {
+        res.status(400).json({ error: "Not enough gold" });
+        return;
+      }
+      
+      const purchasedItems = (session.purchasedItems as string[]) || [];
+      purchasedItems.push(itemName);
+      
+      const updatedSession = await storage.updateThresholdSession(session.id, {
+        gold: session.gold - price,
+        purchasedItems: purchasedItems,
+      });
+      
+      res.json({ session: updatedSession, itemPurchased: itemName });
+    } catch (error) {
+      console.error("Purchase error:", error);
+      res.status(500).json({ error: "Failed to purchase item" });
+    }
+  });
+  
+  // Record boss kill (for meta-progression)
+  app.post("/api/threshold/:characterId/boss-killed", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const { characterId } = req.params;
+      const { bossId, questId, rewards } = req.body;
+      
+      const character = await storage.getCharacter(characterId);
+      if (!character) {
+        res.status(404).json({ error: "Character not found" });
+        return;
+      }
+      
+      if (character.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+      
+      const session = await storage.getOrCreateThresholdSession(characterId);
+      
+      const bossesSlain = (session.bossesSlain as string[]) || [];
+      if (!bossesSlain.includes(bossId)) {
+        bossesSlain.push(bossId);
+      }
+      
+      const completedQuests = (session.completedQuests as string[]) || [];
+      if (questId && !completedQuests.includes(questId)) {
+        completedQuests.push(questId);
+      }
+      
+      // Clear active quest and add rewards
+      const newGold = session.gold + (rewards?.gold || 0);
+      
+      const updatedSession = await storage.updateThresholdSession(session.id, {
+        bossesSlain,
+        completedQuests,
+        gold: newGold,
+        activeQuestId: null,
+        currentZoneIndex: 0,
+        currentMapData: null,
+        playerPosition: null,
+      });
+      
+      // Add XP to character if provided
+      if (rewards?.xp) {
+        await storage.addExperience(characterId, rewards.xp);
+      }
+      
+      res.json({ session: updatedSession, bossSlain: bossId });
+    } catch (error) {
+      console.error("Boss killed error:", error);
+      res.status(500).json({ error: "Failed to record boss kill" });
+    }
+  });
+
   // Game Session Routes
   app.post("/api/sessions", async (req, res) => {
     try {

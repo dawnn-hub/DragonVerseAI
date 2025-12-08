@@ -1611,6 +1611,19 @@ export default function CharacterSheet() {
               </div>
             </div>
 
+            {/* Echoing Threshold Button */}
+            <Link href={`/threshold/${id}`}>
+              <Button
+                variant="outline"
+                size="sm"
+                className="hidden md:flex items-center gap-2 border-purple-400 bg-purple-50 text-purple-800 hover:bg-purple-100"
+                data-testid="button-threshold"
+              >
+                <Sword className="w-4 h-4" />
+                The Threshold
+              </Button>
+            </Link>
+
             {/* Trade Skills Button */}
             <Link href={`/trade/${id}`}>
               <Button
