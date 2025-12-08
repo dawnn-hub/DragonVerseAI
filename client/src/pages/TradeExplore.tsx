@@ -2557,63 +2557,61 @@ export default function TradeExplore() {
                 )}
               </CardContent>
             </Card>
-
-            <Card className="bg-stone-800/90 border-amber-600/40">
-              <CardHeader className="pb-2">
-                <CardTitle className="font-medieval text-amber-100 text-lg flex items-center gap-2">
-                  <ScrollText className="w-5 h-5" />
-                  Activity Log
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div 
-                  ref={activityLogRef}
-                  className="h-40 overflow-y-auto space-y-1 text-xs"
-                >
-                  {activityLog.length === 0 ? (
-                    <p className="text-amber-200/50 italic">No activity yet. Try searching!</p>
-                  ) : (
-                    activityLog.map((entry) => (
-                      <div 
-                        key={entry.id} 
-                        className={`p-1.5 rounded ${
-                          entry.type === 'encounter' ? 'bg-red-900/30 border-l-2 border-red-500' :
-                          entry.type === 'find' ? 'bg-emerald-900/30 border-l-2 border-emerald-500' :
-                          entry.type === 'gather' ? 'bg-blue-900/30 border-l-2 border-blue-500' :
-                          entry.type === 'move' ? 'bg-stone-700/30' :
-                          'bg-stone-800/50'
-                        }`}
-                      >
-                        <div className="flex items-start gap-2">
-                          {entry.roll !== undefined && (
-                            <Badge 
-                              variant="outline" 
-                              className={`text-xs px-1 ${
-                                entry.roll === 20 ? 'border-yellow-500 text-yellow-400' :
-                                entry.roll === 1 ? 'border-red-500 text-red-400' :
-                                'border-amber-600/50'
-                              }`}
-                            >
-                              {entry.roll}
-                            </Badge>
-                          )}
-                          <span className={`flex-1 ${
-                            entry.type === 'encounter' ? 'text-red-300' :
-                            entry.type === 'find' ? 'text-emerald-300' :
-                            entry.type === 'gather' ? 'text-blue-300' :
-                            'text-amber-200/70'
-                          }`}>
-                            {entry.message}
-                          </span>
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </CardContent>
-            </Card>
           </div>
         </div>
+
+        <Card className="bg-stone-800/90 border-amber-600/40 mt-6">
+          <CardHeader className="pb-2">
+            <CardTitle className="font-medieval text-amber-100 text-lg flex items-center gap-2">
+              <ScrollText className="w-5 h-5" />
+              Activity Log
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div 
+              ref={activityLogRef}
+              className="h-32 overflow-y-auto flex flex-wrap gap-2"
+            >
+              {activityLog.length === 0 ? (
+                <p className="text-amber-200/50 italic text-sm">No activity yet. Try searching!</p>
+              ) : (
+                activityLog.map((entry) => (
+                  <div 
+                    key={entry.id} 
+                    className={`p-2 rounded inline-flex items-start gap-2 ${
+                      entry.type === 'encounter' ? 'bg-red-900/30 border-l-2 border-red-500' :
+                      entry.type === 'find' ? 'bg-emerald-900/30 border-l-2 border-emerald-500' :
+                      entry.type === 'gather' ? 'bg-blue-900/30 border-l-2 border-blue-500' :
+                      entry.type === 'move' ? 'bg-stone-700/30' :
+                      'bg-stone-800/50'
+                    }`}
+                  >
+                    {entry.roll !== undefined && (
+                      <Badge 
+                        variant="outline" 
+                        className={`text-xs px-1 ${
+                          entry.roll === 20 ? 'border-yellow-500 text-yellow-400' :
+                          entry.roll === 1 ? 'border-red-500 text-red-400' :
+                          'border-amber-600/50'
+                        }`}
+                      >
+                        {entry.roll}
+                      </Badge>
+                    )}
+                    <span className={`text-sm ${
+                      entry.type === 'encounter' ? 'text-red-300' :
+                      entry.type === 'find' ? 'text-emerald-300' :
+                      entry.type === 'gather' ? 'text-blue-300' :
+                      'text-amber-200/70'
+                    }`}>
+                      {entry.message}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          </CardContent>
+        </Card>
       </div>
 
       <Dialog open={!!gatheringNode} onOpenChange={(open) => !open && setGatheringNode(null)}>
