@@ -53,6 +53,7 @@ import spiderQueenBoss from "@assets/generated_images/echo_spider_queen_boss.png
 import orcWarlordBoss from "@assets/generated_images/ironclad_orc_warlord_boss.png";
 import vampireSpawnBoss from "@assets/generated_images/vampire_spawn_boss.png";
 import stormElementalBoss from "@assets/generated_images/storm_elemental_boss.png";
+import thresholdOverlordBoss from "@assets/generated_images/threshold_overlord_boss.png";
 
 import grassTile from "@assets/generated_images/grass_hex_tile.png";
 import forestTile from "@assets/generated_images/forest_hex_tile.png";
@@ -395,6 +396,30 @@ const BOSS_MONSTERS: Record<string, Omit<CombatEnemy, "id" | "position" | "initi
     phaseThresholds: [66, 33],
     image: stormElementalBoss,
   },
+  "threshold-overlord": {
+    name: "Threshold Overlord",
+    maxHp: 250,
+    currentHp: 250,
+    ac: 19,
+    attacks: [
+      { name: "Void Tendril", damage: "3d10+6", toHit: 10 },
+      { name: "Reality Tear", damage: "4d8+6", toHit: 9 },
+      { name: "Psychic Scream", damage: "3d6+6", toHit: 8 },
+    ],
+    cr: 15,
+    isBoss: true,
+    legendaryActions: 4,
+    legendaryActionsRemaining: 4,
+    legendaryAttacks: [
+      { name: "Eldritch Blast", damage: "2d10+6", toHit: 9, cost: 1, description: "Beam of void energy" },
+      { name: "Summon Echo", damage: "0", toHit: 0, cost: 2, description: "Summons a shadow duplicate of a party member" },
+      { name: "Warp Reality", damage: "0", toHit: 0, cost: 2, description: "Teleports and disorients all nearby" },
+      { name: "Consume Essence", damage: "4d6+6", toHit: 10, cost: 3, description: "Life drain that heals the Overlord" },
+    ],
+    phase: 1,
+    phaseThresholds: [75, 50, 25],
+    image: thresholdOverlordBoss,
+  },
 };
 
 const THEME_ENCOUNTERS: Record<string, string[]> = {
@@ -673,6 +698,26 @@ const QUEST_TEMPLATES: QuestTemplate[] = [
       { id: "slay-elemental", type: "boss", target: "Storm Myrmidon", count: 1, current: 0 }
     ],
     rewards: { gold: 400, xp: 1100, items: ["Stormcaller Staff", "Boots of Lightning"] }
+  },
+  {
+    id: "threshold-overlord",
+    name: "The Echoing Threshold",
+    description: "The barrier between worlds weakens. An ancient entity stirs in the void beyond. End this threat once and for all.",
+    patronId: "grom",
+    difficulty: "boss",
+    bossId: "threshold-overlord",
+    bossImage: thresholdOverlordBoss,
+    unlockRequirement: { bossesSlain: 4 },
+    zones: [
+      { name: "The Fraying Edge", theme: "ruins", size: "large", encounterDensity: "high" },
+      { name: "The Void Breach", theme: "crypt", size: "large", encounterDensity: "high", portalGateItem: "Shard of Reality" },
+      { name: "The Threshold Nexus", theme: "ruins", size: "large", encounterDensity: "low" }
+    ],
+    objectives: [
+      { id: "reach-nexus", type: "explore", target: "The Threshold Nexus", count: 1, current: 0 },
+      { id: "slay-overlord", type: "boss", target: "Threshold Overlord", count: 1, current: 0 }
+    ],
+    rewards: { gold: 1000, xp: 5000, items: ["Crown of the Threshold", "Reality Anchor", "Overlord's Essence"] }
   }
 ];
 
@@ -719,7 +764,8 @@ const NPCS: NPC[] = [
     title: "Barkeep of The Hearth",
     portrait: gromPortrait,
     role: "barkeep",
-    greeting: "Welcome to The Hearth's Whisper. Ale's cold, fire's warm, and I don't ask questions. What'll it be?"
+    greeting: "Welcome to The Hearth's Whisper. Ale's cold, fire's warm, and I don't ask questions. What'll it be?",
+    questIds: ["threshold-overlord"]
   },
   {
     id: "silas",
@@ -2500,7 +2546,7 @@ export default function EchoingThreshold() {
             <div className="flex items-center gap-2">
               <Trophy className="w-5 h-5 text-amber-400" />
               <span className="text-amber-200">
-                Bosses Slain: <span className="font-bold text-amber-100">{(session?.bossesSlain || []).length}/4</span>
+                Bosses Slain: <span className="font-bold text-amber-100">{(session?.bossesSlain || []).length}/5</span>
               </span>
             </div>
             <div className="flex items-center gap-2 px-3 py-1 bg-amber-900/50 rounded-lg">
