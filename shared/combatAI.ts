@@ -193,21 +193,71 @@ export function findPath(
   return [];
 }
 
-export function determineAIType(enemyName: string): 'melee' | 'ranged' | 'caster' | 'support' {
+function findKitePosition(
+  enemy: AIEnemy,
+  playerPos: CombatPosition,
+  grid: CombatGrid,
+  allEnemies: AIEnemy[]
+): CombatPosition | null {
+  const neighbors = getHexNeighbors(enemy.position.q, enemy.position.r);
+  let bestPos: CombatPosition | null = null;
+  let bestDistance = hexDistance(enemy.position, playerPos);
+  
+  const preferredRange = enemy.preferredRange || 6;
+  
+  for (const neighbor of neighbors) {
+    const key = hexKey(neighbor.q, neighbor.r);
+    const cell = grid.cells.get(key);
+    
+    if (!cell || !cell.isWalkable || cell.isOccupied) continue;
+    
+    const distToPlayer = hexDistance(neighbor, playerPos);
+    
+    if (distToPlayer > bestDistance && distToPlayer <= preferredRange + 2) {
+      bestDistance = distToPlayer;
+      bestPos = neighbor;
+    }
+  }
+  
+  return bestPos;
+}
+
+export function determineAIType(enemyName: string, attacks?: AIEnemy['attacks']): 'melee' | 'ranged' | 'caster' | 'support' {
   const lowerName = enemyName.toLowerCase();
   
   if (lowerName.includes('mage') || lowerName.includes('wizard') || 
-      lowerName.includes('sorcerer') || lowerName.includes('warlock')) {
+      lowerName.includes('sorcerer') || lowerName.includes('warlock') ||
+      lowerName.includes('lich') || lowerName.includes('necromancer')) {
     return 'caster';
   }
   if (lowerName.includes('archer') || lowerName.includes('scout') || 
-      lowerName.includes('ranger') || lowerName.includes('goblin')) {
+      lowerName.includes('ranger') || lowerName.includes('hunter') ||
+      lowerName.includes('crossbow')) {
     return 'ranged';
   }
   if (lowerName.includes('cleric') || lowerName.includes('priest') || 
-      lowerName.includes('healer')) {
+      lowerName.includes('healer') || lowerName.includes('shaman')) {
     return 'support';
   }
+  
+  if (attacks && attacks.length > 0) {
+    const hasRangedAttack = attacks.some(a => 
+      a.range && (a.range.type === 'ranged' || a.range.type === 'spell') && a.range.normal >= 30
+    );
+    const hasMeleeAttack = attacks.some(a => 
+      !a.range || a.range.type === 'melee' || a.range.normal <= 10
+    );
+    
+    if (hasRangedAttack && !hasMeleeAttack) {
+      return 'ranged';
+    }
+    if (hasRangedAttack && hasMeleeAttack) {
+      if (lowerName.includes('goblin') || lowerName.includes('skeleton') || lowerName.includes('kobold')) {
+        return 'ranged';
+      }
+    }
+  }
+  
   return 'melee';
 }
 
@@ -259,6 +309,23 @@ export function planEnemyTurn(
   const bestAttack = findBestAttackForEnemy(enemy, distanceFeet);
   
   if (bestAttack.inRange) {
+    if ((enemy.aiType === 'ranged' || enemy.aiType === 'caster') && distanceToPlayer <= 2) {
+      const kitePosition = findKitePosition(enemy, playerPos, tempGrid, allEnemies);
+      if (kitePosition) {
+        const kiteDist = hexDistance(enemy.position, kitePosition);
+        const movementUsed = kiteDist * 5;
+        
+        if (movementUsed <= enemy.movementRemaining) {
+          actions.push({
+            type: 'move',
+            targetPosition: kitePosition,
+            movementUsed,
+            message: `${enemy.name} moves back ${movementUsed}ft to maintain distance.`
+          });
+        }
+      }
+    }
+    
     actions.push({
       type: 'attack',
       attack: bestAttack.attack,

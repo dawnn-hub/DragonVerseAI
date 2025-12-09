@@ -115,6 +115,8 @@ export interface InlineCombatState {
   playerCurrentHp: number;
   playerMaxHp: number;
   roundNumber: number;
+  playerCombatPosition?: { q: number; r: number };
+  combatOrigin?: { q: number; r: number };
 }
 
 interface QuestInfo {
@@ -367,13 +369,17 @@ export function SoloExploration({
     }
     
     const livingEnemies = combatState.enemies.filter(e => e.currentHp > 0);
+    const origin = combatState.combatOrigin || { q: 0, r: 0 };
     
     setEntities(prev => {
       const nonEnemyEntities = prev.filter(e => e.type !== 'enemy');
       const enemyEntities = livingEnemies.map(e => ({
         id: e.id,
         name: e.name,
-        position: e.position,
+        position: {
+          q: e.position.q + origin.q,
+          r: e.position.r + origin.r,
+        },
         type: 'enemy' as const,
         hp: e.currentHp,
         maxHp: e.maxHp,
@@ -414,14 +420,17 @@ export function SoloExploration({
     if (!targetHex) return;
     
     if (combatState) {
+      const origin = combatState.combatOrigin || { q: 0, r: 0 };
       const enemyOnHex = combatState.enemies.find(
-        e => e.position && e.position.q === q && e.position.r === r && e.currentHp > 0
+        e => e.position && 
+             e.position.q + origin.q === q && 
+             e.position.r + origin.r === r && 
+             e.currentHp > 0
       );
       if (enemyOnHex) {
         handleSelectTarget(enemyOnHex.id, 'enemy');
         addLog(`Target selected: ${enemyOnHex.name}`, 'combat');
       }
-      // Block ALL exploration movement during combat - only enemy targeting allowed
       return;
     }
     
@@ -675,10 +684,16 @@ export function SoloExploration({
           zone={zone}
           playerPosition={playerPosition}
           revealedHexes={revealedHexes}
-          enemies={combatState?.enemies.filter(e => e.position && e.currentHp > 0).map(e => ({
-            id: e.id,
-            position: e.position
-          })) || []}
+          enemies={combatState?.enemies.filter(e => e.position && e.currentHp > 0).map(e => {
+            const origin = combatState.combatOrigin || { q: 0, r: 0 };
+            return {
+              id: e.id,
+              position: {
+                q: e.position.q + origin.q,
+                r: e.position.r + origin.r,
+              }
+            };
+          }) || []}
           size="large"
         />
       </div>

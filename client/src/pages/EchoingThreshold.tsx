@@ -230,7 +230,8 @@ interface CombatState {
   companions?: CombatCompanion[];
   activeEncounterId?: string;
   roundNumber: number;
-  playerCombatPosition?: { q: number; r: number };
+  playerCombatPosition: { q: number; r: number };
+  combatOrigin: { q: number; r: number };
 }
 
 interface CombatCompanion {
@@ -1986,8 +1987,26 @@ export default function EchoingThreshold() {
     const charMaxHp = calculateMaxHP(character);
     const charCurrentHp = charMaxHp; // Start combat at full HP
     
+    const combatOrigin = { ...currentMapState.playerPosition };
+    
+    const normalizedBoss = {
+      ...boss,
+      position: {
+        q: boss.position.q - combatOrigin.q,
+        r: boss.position.r - combatOrigin.r,
+      },
+    };
+    
+    const normalizedCompanions = companionCombatants.map(c => ({
+      ...c,
+      position: {
+        q: c.position.q - combatOrigin.q,
+        r: c.position.r - combatOrigin.r,
+      },
+    }));
+    
     setCombatState({
-      enemies: [boss],
+      enemies: [normalizedBoss],
       turnOrder,
       currentTurnIndex: 0,
       combatLog: [`BOSS BATTLE! ${boss.name} emerges!`, `"You dare challenge me in my domain?"`, ...(companionCombatants.length > 0 ? [`Your companions ready for battle!`] : [])],
@@ -1996,8 +2015,10 @@ export default function EchoingThreshold() {
       playerMovementUsed: 0,
       playerCurrentHp: charCurrentHp,
       playerMaxHp: charMaxHp,
-      companions: companionCombatants,
+      companions: normalizedCompanions,
       roundNumber: 1,
+      playerCombatPosition: { q: 0, r: 0 },
+      combatOrigin,
     });
     setGameMode("combat");
     setMovementRange(new Set());
@@ -2216,7 +2237,7 @@ export default function EchoingThreshold() {
     }
     
     if (turnOrder[0].type !== "player") {
-      setTimeout(() => processFirstEnemyTurns([boss], turnOrder, currentHp), 500);
+      setTimeout(() => processFirstEnemyTurns([normalizedBoss], turnOrder, charCurrentHp, combatOrigin), 500);
     }
     
     toast({
@@ -2379,9 +2400,28 @@ export default function EchoingThreshold() {
     
     setMapState({ ...currentMapState, cells: updatedCells });
     const charMaxHp = calculateMaxHP(character);
-    const charCurrentHp = charMaxHp; // Start combat at full HP
+    const charCurrentHp = charMaxHp;
+    
+    const combatOrigin = { ...currentMapState.playerPosition };
+    
+    const normalizedEnemies = enemies.map(e => ({
+      ...e,
+      position: {
+        q: e.position.q - combatOrigin.q,
+        r: e.position.r - combatOrigin.r,
+      },
+    }));
+    
+    const normalizedCompanions = companionCombatants.map(c => ({
+      ...c,
+      position: {
+        q: c.position.q - combatOrigin.q,
+        r: c.position.r - combatOrigin.r,
+      },
+    }));
+    
     setCombatState({
-      enemies,
+      enemies: normalizedEnemies,
       turnOrder,
       currentTurnIndex: 0,
       combatLog: [`Combat begins! ${enemies.map(e => e.name).join(", ")} attack!`],
@@ -2390,14 +2430,16 @@ export default function EchoingThreshold() {
       playerMovementUsed: 0,
       playerCurrentHp: charCurrentHp,
       playerMaxHp: charMaxHp,
-      companions: companionCombatants,
+      companions: normalizedCompanions,
       activeEncounterId: plannedEncounter?.id,
       roundNumber: 1,
+      playerCombatPosition: { q: 0, r: 0 },
+      combatOrigin,
     });
     setMovementRange(new Set());
     
     if (turnOrder[0].type !== "player") {
-      setTimeout(() => processFirstEnemyTurns(enemies, turnOrder, currentHp), 500);
+      setTimeout(() => processFirstEnemyTurns(normalizedEnemies, turnOrder, charCurrentHp, combatOrigin), 500);
     }
     
     toast({
@@ -2407,93 +2449,80 @@ export default function EchoingThreshold() {
     });
   };
 
-  const processFirstEnemyTurns = (enemies: CombatEnemy[], turnOrder: { id: string; type: "player" | "enemy" | "companion"; initiative: number }[], initialHp: number) => {
-    const logs: string[] = [];
-    let currentIdx = 0;
-    let totalDamage = 0;
-    let updatedEnemies = enemies.map(e => ({ ...e }));
-    const currentMapState = mapState;
-    const playerPos = currentMapState?.playerPosition || { q: 0, r: 0 };
-    
+  const processFirstEnemyTurns = (
+    enemies: CombatEnemy[], 
+    turnOrder: { id: string; type: "player" | "enemy" | "companion"; initiative: number }[], 
+    initialHp: number,
+    combatOrigin: { q: number; r: number }
+  ) => {
     const playerTurnIndex = turnOrder.findIndex(t => t.type === "player");
     if (playerTurnIndex < 0) {
       console.error("No player in turn order! Aborting enemy turns.");
       return;
     }
     
-    const movedPositions = new Set<string>();
+    const logs: string[] = [];
     
-    while (currentIdx < playerTurnIndex && currentIdx < turnOrder.length) {
-      const turnEntry = turnOrder[currentIdx];
-      
+    for (let i = 0; i < playerTurnIndex; i++) {
+      const turnEntry = turnOrder[i];
       if (turnEntry.type === "companion") {
         logs.push(`${turnEntry.id.replace('companion-', '')} readies for battle.`);
-        currentIdx++;
-        continue;
       }
-      
-      if (turnEntry.type !== "enemy") {
-        currentIdx++;
-        continue;
-      }
-      
-      const enemyId = turnEntry.id;
-      const enemyIdx = updatedEnemies.findIndex(e => e.id === enemyId && e.isActive);
-      
-      if (enemyIdx >= 0) {
-        let enemy = { ...updatedEnemies[enemyIdx], movementRemaining: updatedEnemies[enemyIdx].speed || 30 };
-        
-        const bestAttackResult = findBestAttack(enemy, playerPos);
-        
-        if (bestAttackResult && !bestAttackResult.inRange) {
-          if (currentMapState) {
-            const moveResult = moveEnemyTowardTarget(enemy, playerPos, currentMapState.cells, updatedEnemies, movedPositions);
-            if (moveResult.moved) {
-              logs.push(`${enemy.name} moves ${moveResult.movementUsed}ft closer.`);
-              movedPositions.add(`${moveResult.newPosition.q},${moveResult.newPosition.r}`);
-              enemy = { 
-                ...enemy, 
-                position: { ...moveResult.newPosition },
-                movementRemaining: enemy.movementRemaining - moveResult.movementUsed 
-              };
-            }
-          }
-        }
-        
-        updatedEnemies[enemyIdx] = enemy;
-        const attackAfterMove = findBestAttack(enemy, playerPos);
-        
-        if (attackAfterMove && attackAfterMove.inRange) {
-          const attack = attackAfterMove.attack;
-          const attackRoll = Math.floor(Math.random() * 20) + 1;
-          let totalAttack = attackRoll + attack.toHit;
-          
-          if (attackAfterMove.inLongRange) {
-            const disadvRoll = Math.floor(Math.random() * 20) + 1;
-            totalAttack = Math.min(attackRoll, disadvRoll) + attack.toHit;
-          }
-          
-          const playerAc = calculatePlayerAC();
-          
-          if (attackRoll === 20 || totalAttack >= playerAc) {
-            const damage = rollDice(attack.damage);
-            const finalDamage = attackRoll === 20 ? damage * 2 : damage;
-            totalDamage += finalDamage;
-            logs.push(attackRoll === 20
-              ? `CRITICAL! ${enemy.name} (${attack.name}) hits for ${finalDamage}!`
-              : `${enemy.name} (${attack.name}) hits for ${finalDamage}!`);
-          } else {
-            logs.push(`${enemy.name} (${attack.name}) misses!`);
-          }
-        } else if (!attackAfterMove?.inRange) {
-          const distFeet = attackAfterMove?.distanceFeet || getHexDistanceFeet(enemy.position, playerPos);
-          logs.push(`${enemy.name} closes distance but is still ${distFeet}ft away.`);
-        }
-      }
-      currentIdx++;
     }
     
-    const newPlayerHp = Math.max(0, initialHp - totalDamage);
+    const enemiesWithAI: AIEnemy[] = enemies.map(e => ({
+      id: e.id,
+      name: e.name,
+      position: { ...e.position },
+      speed: e.speed || 30,
+      movementRemaining: e.speed || 30,
+      isActive: e.isActive,
+      aiType: determineAIType(e.name, e.attacks.map(a => ({
+        name: a.name,
+        damage: a.damage,
+        toHit: a.toHit,
+        range: a.range,
+      }))),
+      preferredRange: getPreferredRange(determineAIType(e.name, e.attacks.map(a => ({
+        name: a.name,
+        damage: a.damage,
+        toHit: a.toHit,
+        range: a.range,
+      })))),
+      attacks: e.attacks.map(a => ({
+        name: a.name,
+        damage: a.damage,
+        toHit: a.toHit,
+        range: a.range,
+      })),
+    }));
+    
+    const playerCombatPos: CombatPosition = { q: 0, r: 0 };
+    const playerAC = calculatePlayerAC();
+    
+    const result = processAllEnemyTurns(
+      enemiesWithAI,
+      playerCombatPos,
+      playerAC,
+      initialHp,
+      undefined
+    );
+    
+    logs.push(...result.allLogs);
+    
+    const updatedEnemies = enemies.map(e => {
+      const aiEnemy = result.updatedEnemies.find(ae => ae.id === e.id);
+      if (aiEnemy) {
+        return {
+          ...e,
+          position: { ...aiEnemy.position },
+          movementRemaining: aiEnemy.movementRemaining,
+        };
+      }
+      return e;
+    });
+    
+    const newPlayerHp = result.playerNewHP;
     
     if (newPlayerHp <= 0) {
       logs.push(`${character?.name || "Hero"} falls unconscious!`);
@@ -2514,9 +2543,18 @@ export default function EchoingThreshold() {
       };
     });
     
-    if (currentMapState) {
-      const updatedCells = currentMapState.cells.map(c => {
-        const hasEnemy = updatedEnemies.some(e => e.position.q === c.q && e.position.r === c.r && e.isActive);
+    if (mapState) {
+      const updatedCells = mapState.cells.map(c => {
+        const worldQ = c.q;
+        const worldR = c.r;
+        const combatQ = worldQ - combatOrigin.q;
+        const combatR = worldR - combatOrigin.r;
+        
+        const hasEnemy = updatedEnemies.some(e => 
+          e.position.q === combatQ && 
+          e.position.r === combatR && 
+          e.isActive
+        );
         if (hasEnemy && !c.occupiedBy) {
           return { ...c, occupiedBy: "enemy" as const };
         }
@@ -2525,7 +2563,7 @@ export default function EchoingThreshold() {
         }
         return c;
       });
-      setMapState({ ...currentMapState, cells: updatedCells });
+      setMapState({ ...mapState, cells: updatedCells });
     }
     
     if (newPlayerHp <= 0) {
@@ -3019,92 +3057,74 @@ export default function EchoingThreshold() {
     if (!combatState || !isPlayerTurnGlobal) return;
     
     const logs: string[] = [];
-    let totalDamage = 0;
-    let newTurnIndex = (combatState.currentTurnIndex + 1) % combatState.turnOrder.length;
-    let updatedEnemies = combatState.enemies.map(e => ({ ...e }));
     const playerAc = calculatePlayerAC();
-    const playerPos = mapState?.playerPosition || { q: 0, r: 0 };
-    let currentCells = mapState?.cells ? [...mapState.cells] : [];
+    const playerCombatPos = combatState.playerCombatPosition || { q: 0, r: 0 };
+    const combatOrigin = combatState.combatOrigin || { q: 0, r: 0 };
     
-    const movedPositions = new Set<string>();
-    
-    while (combatState.turnOrder[newTurnIndex].type !== "player") {
-      const turnEntry = combatState.turnOrder[newTurnIndex];
-      
-      if (turnEntry.type === "companion") {
-        logs.push(`Companion readies.`);
-        newTurnIndex = (newTurnIndex + 1) % combatState.turnOrder.length;
-        if (newTurnIndex === combatState.currentTurnIndex) break;
-        continue;
-      }
-      
-      if (turnEntry.type === "enemy") {
-        const enemyIdx = updatedEnemies.findIndex(e => e.id === turnEntry.id && e.isActive);
-      
-        if (enemyIdx >= 0) {
-          let enemy = { ...updatedEnemies[enemyIdx], movementRemaining: updatedEnemies[enemyIdx].speed || 30 };
-          
-          const bestAttackResult = findBestAttack(enemy, playerPos);
-          
-          if (bestAttackResult && !bestAttackResult.inRange && currentCells.length > 0) {
-            const moveResult = moveEnemyTowardTarget(enemy, playerPos, currentCells, updatedEnemies, movedPositions);
-            if (moveResult.moved) {
-              logs.push(`${enemy.name} moves ${moveResult.movementUsed}ft closer.`);
-              movedPositions.add(`${moveResult.newPosition.q},${moveResult.newPosition.r}`);
-              enemy = { 
-                ...enemy, 
-                position: { ...moveResult.newPosition },
-                movementRemaining: enemy.movementRemaining - moveResult.movementUsed 
-              };
-            }
-          } else if (bestAttackResult && bestAttackResult.inRange) {
-            // Enemy is in range, no movement needed
-          } else if (!bestAttackResult) {
-            logs.push(`${enemy.name} has no attacks!`);
-          }
-          
-          updatedEnemies[enemyIdx] = enemy;
-          const attackAfterMove = findBestAttack(enemy, playerPos);
-          
-          if (attackAfterMove && attackAfterMove.inRange) {
-            const attack = attackAfterMove.attack;
-            const attackRoll = Math.floor(Math.random() * 20) + 1;
-            let totalAttack = attackRoll + attack.toHit;
-            
-            if (attackAfterMove.inLongRange) {
-              const disadvRoll = Math.floor(Math.random() * 20) + 1;
-              totalAttack = Math.min(attackRoll, disadvRoll) + attack.toHit;
-            }
-            
-            addDiceRoll('d20', attackRoll, {
-              modifier: attack.toHit,
-              label: enemy.name,
-              isCritical: attackRoll === 20,
-              isCriticalFail: attackRoll === 1,
-            });
-            
-            if (attackRoll === 20 || (attackRoll !== 1 && totalAttack >= playerAc)) {
-              const damage = rollDice(attack.damage);
-              const finalDamage = attackRoll === 20 ? damage * 2 : damage;
-              totalDamage += finalDamage;
-              logs.push(attackRoll === 20
-                ? `CRITICAL! ${enemy.name} (${attack.name}) hits for ${finalDamage} damage!`
-                : `${enemy.name} (${attack.name}) attacks for ${finalDamage} damage!`);
-            } else {
-              logs.push(`${enemy.name}'s ${attack.name} misses!`);
-            }
-          } else if (!attackAfterMove?.inRange) {
-            const distFeet = attackAfterMove?.distanceFeet || getHexDistanceFeet(enemy.position, playerPos);
-            logs.push(`${enemy.name} closes distance but is still ${distFeet}ft away.`);
-          }
-        }
-      }
-      
+    let newTurnIndex = (combatState.currentTurnIndex + 1) % combatState.turnOrder.length;
+    while (combatState.turnOrder[newTurnIndex].type === "companion") {
+      logs.push(`Companion readies.`);
       newTurnIndex = (newTurnIndex + 1) % combatState.turnOrder.length;
       if (newTurnIndex === combatState.currentTurnIndex) break;
     }
     
-    const newPlayerHp = Math.max(0, combatState.playerCurrentHp - totalDamage);
+    const activeEnemies = combatState.enemies.filter(e => e.isActive);
+    
+    const enemiesWithAI: AIEnemy[] = activeEnemies.map(e => ({
+      id: e.id,
+      name: e.name,
+      position: { ...e.position },
+      speed: e.speed || 30,
+      movementRemaining: e.speed || 30,
+      isActive: e.isActive,
+      aiType: determineAIType(e.name, e.attacks.map(a => ({
+        name: a.name,
+        damage: a.damage,
+        toHit: a.toHit,
+        range: a.range,
+      }))),
+      preferredRange: getPreferredRange(determineAIType(e.name, e.attacks.map(a => ({
+        name: a.name,
+        damage: a.damage,
+        toHit: a.toHit,
+        range: a.range,
+      })))),
+      attacks: e.attacks.map(a => ({
+        name: a.name,
+        damage: a.damage,
+        toHit: a.toHit,
+        range: a.range,
+      })),
+    }));
+    
+    const result = processAllEnemyTurns(
+      enemiesWithAI,
+      playerCombatPos,
+      playerAc,
+      combatState.playerCurrentHp,
+      undefined
+    );
+    
+    logs.push(...result.allLogs);
+    
+    const updatedEnemies = combatState.enemies.map(e => {
+      const aiEnemy = result.updatedEnemies.find(ae => ae.id === e.id);
+      if (aiEnemy) {
+        return {
+          ...e,
+          position: { ...aiEnemy.position },
+          movementRemaining: aiEnemy.movementRemaining,
+        };
+      }
+      return e;
+    });
+    
+    const newPlayerHp = result.playerNewHP;
+    
+    while (combatState.turnOrder[newTurnIndex].type !== "player") {
+      newTurnIndex = (newTurnIndex + 1) % combatState.turnOrder.length;
+      if (newTurnIndex === combatState.currentTurnIndex) break;
+    }
     
     if (newPlayerHp <= 0) {
       setCombatState({
@@ -3131,7 +3151,16 @@ export default function EchoingThreshold() {
     
     if (mapState) {
       const updatedCells = mapState.cells.map(c => {
-        const hasEnemy = updatedEnemies.some(e => e.position.q === c.q && e.position.r === c.r && e.isActive);
+        const worldQ = c.q;
+        const worldR = c.r;
+        const combatQ = worldQ - combatOrigin.q;
+        const combatR = worldR - combatOrigin.r;
+        
+        const hasEnemy = updatedEnemies.some(e => 
+          e.position.q === combatQ && 
+          e.position.r === combatR && 
+          e.isActive
+        );
         if (hasEnemy && !c.occupiedBy) {
           return { ...c, occupiedBy: "enemy" as const };
         }
@@ -3704,6 +3733,15 @@ export default function EchoingThreshold() {
               }
             }}
             onEncounter={(encounter) => {
+              const playerPos = encounter.enemies[0]?.position 
+                ? { 
+                    q: encounter.enemies[0].position.q - 1, 
+                    r: encounter.enemies[0].position.r 
+                  }
+                : { q: 0, r: 0 };
+              
+              const combatOrigin = { ...playerPos };
+              
               const enemies: CombatEnemy[] = encounter.enemies.map((e, idx) => ({
                 id: e.id,
                 name: e.name,
@@ -3714,7 +3752,10 @@ export default function EchoingThreshold() {
                 cr: 0.5,
                 speed: 30,
                 movementRemaining: 30,
-                position: e.position,
+                position: {
+                  q: e.position.q - combatOrigin.q,
+                  r: e.position.r - combatOrigin.r,
+                },
                 initiative: 10 + idx,
                 isActive: true,
                 spriteType: `enemy_${e.templateId}`,
@@ -3730,7 +3771,7 @@ export default function EchoingThreshold() {
               ].sort((a, b) => b.initiative - a.initiative);
               
               const charMaxHp = character ? calculateMaxHP(character) : 20;
-              const charCurrentHp = charMaxHp; // Start encounter at full HP
+              const charCurrentHp = charMaxHp;
               
               setCombatState({
                 enemies,
@@ -3743,12 +3784,13 @@ export default function EchoingThreshold() {
                 playerCurrentHp: charCurrentHp,
                 playerMaxHp: charMaxHp,
                 roundNumber: 1,
+                playerCombatPosition: { q: 0, r: 0 },
+                combatOrigin,
               });
               
-              // If enemies have higher initiative, process their turns first
               if (turnOrder[0].type !== "player") {
                 setTimeout(() => {
-                  processFirstEnemyTurns(enemies, turnOrder, charCurrentHp);
+                  processFirstEnemyTurns(enemies, turnOrder, charCurrentHp, combatOrigin);
                 }, 500);
               }
             }}
