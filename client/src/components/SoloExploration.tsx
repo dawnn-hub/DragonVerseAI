@@ -84,6 +84,33 @@ interface ExplorationLog {
   type: 'movement' | 'encounter' | 'discovery' | 'combat' | 'rest' | 'system';
 }
 
+export interface CombatEnemy {
+  id: string;
+  name: string;
+  maxHp: number;
+  currentHp: number;
+  ac: number;
+  attacks: { name: string; damage: string; toHit: number }[];
+  cr: number;
+  position: { q: number; r: number };
+  initiative: number;
+  isActive: boolean;
+  isBoss?: boolean;
+}
+
+export interface InlineCombatState {
+  enemies: CombatEnemy[];
+  turnOrder: { id: string; type: 'player' | 'enemy' | 'companion'; initiative: number }[];
+  currentTurnIndex: number;
+  combatLog: string[];
+  playerActionUsed: boolean;
+  playerBonusUsed: boolean;
+  playerMovementUsed: number;
+  playerCurrentHp: number;
+  playerMaxHp: number;
+  roundNumber: number;
+}
+
 interface SoloExplorationProps {
   character: ExplorationCharacter;
   companions: ExplorationCompanion[];
@@ -92,6 +119,11 @@ interface SoloExplorationProps {
   onEncounter: (encounter: CombatEncounter) => void;
   onExit: () => void;
   onRest?: (type: 'short' | 'long') => void;
+  combatState?: InlineCombatState | null;
+  selectedEnemy?: CombatEnemy | null;
+  onSelectEnemy?: (enemy: CombatEnemy | null) => void;
+  onAttackEnemy?: (enemy: CombatEnemy) => void;
+  onEndTurn?: () => void;
 }
 
 export function SoloExploration({
