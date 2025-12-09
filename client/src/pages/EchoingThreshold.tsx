@@ -4160,6 +4160,38 @@ export default function EchoingThreshold() {
                 });
               }
             }}
+            onPlayerCombatMove={(newPos, movementCost) => {
+              if (!combatState) return;
+              setCombatState(prev => {
+                if (!prev) return prev;
+                return {
+                  ...prev,
+                  playerCombatPosition: newPos,
+                  playerMovementUsed: prev.playerMovementUsed + movementCost
+                };
+              });
+            }}
+            onDash={() => {
+              if (!combatState) return;
+              const isPlayerTurn = combatState.turnOrder[combatState.currentTurnIndex]?.type === 'player';
+              if (!isPlayerTurn || combatState.playerActionUsed) {
+                toast({ title: "Cannot Dash", description: "You've already used your action this turn.", variant: "destructive" });
+                return;
+              }
+              const speed = (character as any)?.speed || 30;
+              setCombatState(prev => {
+                if (!prev) return prev;
+                return {
+                  ...prev,
+                  playerMovementUsed: prev.playerMovementUsed - speed,
+                  playerActionUsed: true
+                };
+              });
+              addActivityLog(`${character?.name} uses Dash action, gaining ${speed}ft of movement!`, 'combat', {
+                attacker: character?.name || 'Player'
+              });
+              toast({ title: "Dash!", description: `Gained ${speed}ft additional movement.` });
+            }}
           />
         </div>
       );

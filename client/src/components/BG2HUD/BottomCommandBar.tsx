@@ -66,6 +66,7 @@ interface BottomCommandBarProps {
   onUseAbility?: (abilityName: string) => void;
   onUseItem?: (itemName: string) => void;
   onInteract?: () => void;
+  onDash?: () => void;
   combatLog?: CombatLogEntry[];
   fullCharacter?: Character | null;
   lastDiceRoll?: DiceRoll | null;
@@ -255,6 +256,7 @@ export function BottomCommandBar({
   onUseAbility,
   onUseItem,
   onInteract,
+  onDash,
   combatLog = [],
   fullCharacter,
   lastDiceRoll,
@@ -280,7 +282,7 @@ export function BottomCommandBar({
     { id: 'spell', icon: Wand2, label: 'Cast Spell', hotkey: '2', type: 'spell', onClick: () => togglePanel('spell'), disabled: !isPlayerTurn },
     { id: 'ability', icon: Sparkles, label: 'Use Ability', hotkey: '3', type: 'ability', onClick: () => togglePanel('ability'), disabled: !isPlayerTurn },
     { id: 'item', icon: Heart, label: 'Use Item', hotkey: '4', type: 'item', onClick: () => togglePanel('item'), disabled: !isPlayerTurn },
-    { id: 'slot5', icon: Plus, label: 'Quick Slot', hotkey: '5', type: 'empty' },
+    { id: 'dash', icon: Footprints, label: 'Dash', hotkey: '5', type: 'ability', onClick: onDash, disabled: actionUsed || !isPlayerTurn },
     { id: 'slot6', icon: Plus, label: 'Quick Slot', hotkey: '6', type: 'empty' },
     { id: 'slot7', icon: Plus, label: 'Quick Slot', hotkey: '7', type: 'empty' },
     { id: 'endturn', icon: SkipForward, label: 'End Turn', hotkey: '8', type: 'ability', onClick: onEndTurn, disabled: !isPlayerTurn },

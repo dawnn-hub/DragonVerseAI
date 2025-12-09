@@ -163,6 +163,8 @@ interface SoloExplorationProps {
   onReturnToInn?: () => void;
   onUseAbility?: (abilityName: string) => void;
   onUseItem?: (itemName: string) => void;
+  onPlayerCombatMove?: (newPos: { q: number; r: number }, movementCost: number) => void;
+  onDash?: () => void;
 }
 
 export function SoloExploration({
@@ -196,7 +198,9 @@ export function SoloExploration({
   externalCombatLog = [],
   onReturnToInn,
   onUseAbility,
-  onUseItem
+  onUseItem,
+  onPlayerCombatMove,
+  onDash
 }: SoloExplorationProps) {
   const [zone, setZone] = useState<MapZone | null>(null);
   const [playerPosition, setPlayerPosition] = useState({ q: 0, r: 0 });
@@ -431,6 +435,38 @@ export function SoloExploration({
       if (enemyOnHex) {
         handleSelectTarget(enemyOnHex.id, 'enemy');
         addLog(`Target selected: ${enemyOnHex.name}`, 'combat');
+        return;
+      }
+      
+      const isPlayerTurn = combatState.turnOrder[combatState.currentTurnIndex]?.type === 'player';
+      if (!isPlayerTurn) {
+        addLog(`It's not your turn to move.`, 'system');
+        return;
+      }
+      
+      const playerWorldPos = {
+        q: (combatState.playerCombatPosition?.q || 0) + origin.q,
+        r: (combatState.playerCombatPosition?.r || 0) + origin.r
+      };
+      
+      const movementCost = hexDistance(playerWorldPos.q, playerWorldPos.r, q, r) * 5;
+      const movementRemaining = (character.speed || 30) - combatState.playerMovementUsed;
+      
+      if (movementCost > movementRemaining) {
+        addLog(`Not enough movement remaining (need ${movementCost}ft, have ${movementRemaining}ft).`, 'system');
+        return;
+      }
+      
+      if (!targetHex.isWalkable) {
+        addLog(`That hex is blocked.`, 'system');
+        return;
+      }
+      
+      const newCombatPos = { q: q - origin.q, r: r - origin.r };
+      
+      if (onPlayerCombatMove) {
+        onPlayerCombatMove(newCombatPos, movementCost);
+        addLog(`You move ${movementCost}ft.`, 'combat');
       }
       return;
     }
@@ -508,7 +544,7 @@ export function SoloExploration({
     if (targetHex.pointOfInterest === 'exit') {
       addLog(`You've found an exit from this area!`, 'discovery');
     }
-  }, [zone, travelState, playerPosition, character, companions, addLog, highlightedHexes, hexMovementData, combatState, onSelectEnemy]);
+  }, [zone, travelState, playerPosition, character, companions, addLog, highlightedHexes, hexMovementData, combatState, onSelectEnemy, onPlayerCombatMove, handleSelectTarget]);
   
   const handleEncounterResult = useCallback((result: EncounterResult, hex: HexCell) => {
     if (result.encounterType === 'event') {
@@ -646,6 +682,7 @@ export function SoloExploration({
         onCastSpell={onCastSpell}
         onUseAbility={onUseAbility}
         onUseItem={onUseItem}
+        onDash={onDash}
         onInteract={() => {
           const currentHex = zone?.hexes.get(hexKey(playerPosition.q, playerPosition.r));
           if (currentHex?.pointOfInterest) {

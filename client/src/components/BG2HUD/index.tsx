@@ -49,6 +49,7 @@ interface BG2GameHUDProps {
   onUseAbility?: (abilityName: string) => void;
   onUseItem?: (itemName: string) => void;
   onInteract?: () => void;
+  onDash?: () => void;
   fullCharacter?: Character | null;
   concentrationSpell?: { name: string; duration: number } | null;
   nearbyInteractable?: { type: string; name: string } | null;
@@ -73,6 +74,7 @@ export function BG2GameHUD({
   onUseAbility,
   onUseItem,
   onInteract,
+  onDash,
   fullCharacter,
   concentrationSpell,
   nearbyInteractable
@@ -162,14 +164,15 @@ export function BG2GameHUD({
             isPlayerTurn={!!isPlayerTurn}
             actionUsed={combatState?.playerActionUsed || false}
             bonusUsed={combatState?.playerBonusUsed || false}
-            movementRemaining={combatState ? 30 - (combatState.playerMovementUsed || 0) : 30}
-            maxMovement={30}
+            movementRemaining={combatState ? ((fullCharacter as any)?.speed || 30) - (combatState.playerMovementUsed || 0) : ((fullCharacter as any)?.speed || 30)}
+            maxMovement={(fullCharacter as any)?.speed || 30}
             onAttack={handleAttack}
             onCastSpell={onCastSpell}
             onEndTurn={onEndTurn}
             onUseAbility={onUseAbility}
             onUseItem={onUseItem}
             onInteract={onInteract}
+            onDash={onDash}
             combatLog={combatLog}
             fullCharacter={fullCharacter}
             lastDiceRoll={lastDiceRoll}
