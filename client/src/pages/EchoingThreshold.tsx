@@ -2631,7 +2631,7 @@ export default function EchoingThreshold() {
     
     if (useNewExploration && explorationChar) {
       return (
-        <div className="min-h-screen flex flex-col">
+        <div className="h-screen w-screen overflow-hidden">
           <SoloExploration
             character={explorationChar}
             companions={explorationCompanions}

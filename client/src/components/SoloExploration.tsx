@@ -203,7 +203,8 @@ export function SoloExploration({
     }
     
     return visible;
-  }, [zone, biome, character]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [zone, biome, character.abilities.wis, character.perception]);
   
   useEffect(() => {
     const newVisible = calculateVisibility(playerPosition);
@@ -236,7 +237,8 @@ export function SoloExploration({
     }));
     
     setEntities([playerEntity, ...companionEntities]);
-  }, [playerPosition, character, companions, calculateVisibility]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playerPosition.q, playerPosition.r, character.currentHp, character.maxHp, character.name, companions.length]);
   
   useEffect(() => {
     if (!zone) return;
