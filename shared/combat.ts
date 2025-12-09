@@ -1,7 +1,7 @@
 // D&D 5e PHB Combat System
 // Comprehensive combat rules, conditions, and mechanics
 
-import { getAbilityMod, getProficiencyBonus } from './combatStats';
+import { getAbilityMod, getProficiencyBonus, calculateMaxHP } from './combatStats';
 import type { Character } from './schema';
 
 // ============= PHB CONDITIONS =============
@@ -1307,8 +1307,8 @@ export function buildCombatProfile(character: Character, currentHp?: number): Co
     
     armorClass: 10 + getAbilityMod(character.dex), // Basic calculation, should use calculateAC
     acBreakdown: [],
-    maxHp: character.maxHp,
-    currentHp: currentHp ?? character.maxHp,
+    maxHp: calculateMaxHP(character),
+    currentHp: currentHp ?? calculateMaxHP(character),
     tempHp: 0,
     speed,
     

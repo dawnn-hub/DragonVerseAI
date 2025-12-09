@@ -84,6 +84,14 @@ import {
   type LootResult,
   type BeastComponent 
 } from "@shared/lootEngine";
+import {
+  resolveDamage,
+  createCreatureDamageProfile,
+  type CreatureDamageProfile,
+  type DamagePacket,
+  type DamageResolutionResult,
+  type DamageTypeId
+} from "@shared/damageTypes";
 
 import tavernBg from "@assets/generated_images/cozy_medieval_tavern_interior.png";
 import eldricPortrait from "@assets/generated_images/grizzled_ranger_eldric_portrait.png";
@@ -204,14 +212,15 @@ interface CombatEnemy {
   name: string;
   maxHp: number;
   currentHp: number;
+  temporaryHp: number;
   ac: number;
   position: { q: number; r: number };
   initiative: number;
   isActive: boolean;
   attacks: { name: string; damage: string; toHit: number; range?: { type: string; normal: number; long?: number } }[];
   cr: number;
-  speed: number; // Movement speed in feet per turn
-  movementRemaining: number; // Movement left this turn
+  speed: number;
+  movementRemaining: number;
   spriteType?: string;
   templateId?: string;
   isBoss?: boolean;
@@ -221,6 +230,14 @@ interface CombatEnemy {
   phase?: number;
   phaseThresholds?: number[];
   image?: string;
+  creatureType: string;
+  resistances: string[];
+  immunities: string[];
+  vulnerabilities: string[];
+  conditionImmunities: string[];
+  specialResistances?: string[];
+  conditions: { id: string; source: string; duration: number; saveDC?: number; saveType?: string }[];
+  hasUsedReaction: boolean;
 }
 
 interface CombatState {
@@ -233,6 +250,16 @@ interface CombatState {
   playerMovementUsed: number;
   playerCurrentHp: number;
   playerMaxHp: number;
+  playerTemporaryHp: number;
+  playerConditions: { id: string; source: string; duration: number; saveDC?: number; saveType?: string }[];
+  playerDeathSaves: { successes: number; failures: number; stable: boolean };
+  playerIsUnconscious: boolean;
+  playerConcentration?: { spellName: string; spellLevel: number; roundsCast: number };
+  playerHasUsedReaction: boolean;
+  playerIsDodging: boolean;
+  playerUsedDisengage: boolean;
+  playerIsRaging: boolean;
+  playerRageTurnsRemaining: number;
   companions?: CombatCompanion[];
   activeEncounterId?: string;
   roundNumber: number;
@@ -267,37 +294,195 @@ interface Companion {
   abilities: string[];
 }
 
-const ENCOUNTER_MONSTERS: Record<string, Omit<CombatEnemy, "id" | "position" | "initiative" | "isActive" | "movementRemaining">> = {
-  goblin: { name: "Goblin", maxHp: 7, currentHp: 7, ac: 15, speed: 30, attacks: [
+type PartialCombatEnemy = Omit<CombatEnemy, "id" | "position" | "initiative" | "isActive" | "movementRemaining" | "conditions" | "hasUsedReaction" | "temporaryHp" | "specialResistances"> & {
+  temporaryHp?: number;
+  conditions?: CombatEnemy["conditions"];
+  hasUsedReaction?: boolean;
+  specialResistances?: string[];
+  skipCreatureTypeDefaults?: boolean;
+};
+
+function createCombatEnemy(
+  template: PartialCombatEnemy,
+  id: string,
+  position: { q: number; r: number },
+  initiative: number
+): CombatEnemy {
+  const creatureType = template.creatureType || 'humanoid';
+  const skipDefaults = template.skipCreatureTypeDefaults === true;
+  
+  const damageProfile = skipDefaults 
+    ? { resistances: [], immunities: [], vulnerabilities: [], conditionImmunities: [], specialResistances: undefined }
+    : createCreatureDamageProfile(
+        creatureType,
+        template.resistances as DamageTypeId[] | undefined,
+        template.immunities as DamageTypeId[] | undefined,
+        template.vulnerabilities as DamageTypeId[] | undefined
+      );
+  
+  const resistances = skipDefaults && template.resistances !== undefined
+    ? template.resistances
+    : (damageProfile.resistances || []);
+  const immunities = skipDefaults && template.immunities !== undefined
+    ? template.immunities
+    : (damageProfile.immunities || []);
+  const vulnerabilities = skipDefaults && template.vulnerabilities !== undefined
+    ? template.vulnerabilities
+    : (damageProfile.vulnerabilities || []);
+  const conditionImmunities = template.conditionImmunities !== undefined 
+    ? template.conditionImmunities 
+    : (damageProfile.conditionImmunities || []);
+  const specialResistances = template.specialResistances !== undefined
+    ? template.specialResistances
+    : damageProfile.specialResistances;
+  
+  return {
+    ...template,
+    id,
+    position,
+    initiative,
+    isActive: true,
+    movementRemaining: template.speed,
+    temporaryHp: template.temporaryHp ?? 0,
+    conditions: template.conditions ?? [],
+    hasUsedReaction: template.hasUsedReaction ?? false,
+    creatureType,
+    resistances,
+    immunities,
+    vulnerabilities,
+    conditionImmunities,
+    specialResistances,
+  };
+}
+
+function copyEnemyWithDamageProfile(enemy: CombatEnemy, updates: Partial<CombatEnemy>): CombatEnemy {
+  return {
+    ...enemy,
+    ...updates,
+    specialResistances: updates.specialResistances ?? enemy.specialResistances,
+  };
+}
+
+function createInitialCombatState(
+  enemies: CombatEnemy[],
+  turnOrder: { id: string; type: "player" | "enemy" | "companion"; initiative: number }[],
+  playerCurrentHp: number,
+  playerMaxHp: number,
+  playerCombatPosition: { q: number; r: number },
+  combatOrigin: { q: number; r: number },
+  options?: {
+    companions?: CombatCompanion[];
+    combatLog?: string[];
+    activeEncounterId?: string;
+  }
+): CombatState {
+  return {
+    enemies,
+    turnOrder,
+    currentTurnIndex: 0,
+    combatLog: options?.combatLog || [`Combat begins!`],
+    playerActionUsed: false,
+    playerBonusUsed: false,
+    playerMovementUsed: 0,
+    playerCurrentHp,
+    playerMaxHp,
+    playerTemporaryHp: 0,
+    playerConditions: [],
+    playerDeathSaves: { successes: 0, failures: 0, stable: false },
+    playerIsUnconscious: false,
+    playerConcentration: undefined,
+    playerHasUsedReaction: false,
+    playerIsDodging: false,
+    playerUsedDisengage: false,
+    playerIsRaging: false,
+    playerRageTurnsRemaining: 0,
+    companions: options?.companions,
+    activeEncounterId: options?.activeEncounterId,
+    roundNumber: 1,
+    playerCombatPosition,
+    combatOrigin,
+  };
+}
+
+function applyDamageWithResistances(
+  baseDamage: number,
+  damageType: string,
+  resistances: string[],
+  immunities: string[],
+  vulnerabilities: string[],
+  isMagical: boolean = false,
+  specialResistances?: string[]
+): { finalDamage: number; modifier: 'normal' | 'resistant' | 'immune' | 'vulnerable'; message: string } {
+  const damagePacket: DamagePacket = {
+    amount: baseDamage,
+    type: damageType as DamageTypeId,
+    isMagical,
+    source: 'attack'
+  };
+  
+  const result = resolveDamage(
+    damagePacket,
+    resistances as DamageTypeId[],
+    immunities as DamageTypeId[],
+    vulnerabilities as DamageTypeId[],
+    specialResistances
+  );
+  
+  return {
+    finalDamage: result.finalAmount,
+    modifier: result.modifier,
+    message: result.modifierReason || ''
+  };
+}
+
+const ENCOUNTER_MONSTERS: Record<string, Omit<CombatEnemy, "id" | "position" | "initiative" | "isActive" | "movementRemaining" | "conditions" | "hasUsedReaction">> = {
+  goblin: { name: "Goblin", maxHp: 7, currentHp: 7, temporaryHp: 0, ac: 15, speed: 30, attacks: [
     { name: "Scimitar", damage: "1d6+2", toHit: 4, range: { type: 'melee', normal: 5 } },
     { name: "Shortbow", damage: "1d6+2", toHit: 4, range: { type: 'ranged', normal: 80, long: 320 } }
-  ], cr: 0.25 },
-  skeleton: { name: "Skeleton", maxHp: 13, currentHp: 13, ac: 13, speed: 30, attacks: [
+  ], cr: 0.25, creatureType: 'humanoid', resistances: [], immunities: [], vulnerabilities: [], conditionImmunities: [] },
+  skeleton: { name: "Skeleton", maxHp: 13, currentHp: 13, temporaryHp: 0, ac: 13, speed: 30, attacks: [
     { name: "Shortsword", damage: "1d6+2", toHit: 4, range: { type: 'melee', normal: 5 } },
     { name: "Shortbow", damage: "1d6+2", toHit: 4, range: { type: 'ranged', normal: 80, long: 320 } }
-  ], cr: 0.25 },
-  wolf: { name: "Wolf", maxHp: 11, currentHp: 11, ac: 13, speed: 40, attacks: [
+  ], cr: 0.25, creatureType: 'undead', resistances: [], immunities: ['poison'], vulnerabilities: ['bludgeoning'], conditionImmunities: ['exhaustion', 'poisoned'] },
+  wolf: { name: "Wolf", maxHp: 11, currentHp: 11, temporaryHp: 0, ac: 13, speed: 40, attacks: [
     { name: "Bite", damage: "2d4+2", toHit: 4, range: { type: 'melee', normal: 5 } }
-  ], cr: 0.25 },
-  zombie: { name: "Zombie", maxHp: 22, currentHp: 22, ac: 8, speed: 20, attacks: [
+  ], cr: 0.25, creatureType: 'beast', resistances: [], immunities: [], vulnerabilities: [], conditionImmunities: [] },
+  zombie: { name: "Zombie", maxHp: 22, currentHp: 22, temporaryHp: 0, ac: 8, speed: 20, attacks: [
     { name: "Slam", damage: "1d6+1", toHit: 3, range: { type: 'melee', normal: 5 } }
-  ], cr: 0.25 },
-  orc: { name: "Orc", maxHp: 15, currentHp: 15, ac: 13, speed: 30, attacks: [
+  ], cr: 0.25, creatureType: 'undead', resistances: [], immunities: ['poison'], vulnerabilities: [], conditionImmunities: ['poisoned'] },
+  orc: { name: "Orc", maxHp: 15, currentHp: 15, temporaryHp: 0, ac: 13, speed: 30, attacks: [
     { name: "Greataxe", damage: "1d12+3", toHit: 5, range: { type: 'melee', normal: 5 } },
     { name: "Javelin", damage: "1d6+3", toHit: 5, range: { type: 'thrown', normal: 30, long: 120 } }
-  ], cr: 0.5 },
-  spider: { name: "Giant Spider", maxHp: 26, currentHp: 26, ac: 14, speed: 30, attacks: [
+  ], cr: 0.5, creatureType: 'humanoid', resistances: [], immunities: [], vulnerabilities: [], conditionImmunities: [] },
+  spider: { name: "Giant Spider", maxHp: 26, currentHp: 26, temporaryHp: 0, ac: 14, speed: 30, attacks: [
     { name: "Bite", damage: "1d8+3", toHit: 5, range: { type: 'melee', normal: 5 } },
     { name: "Web", damage: "0", toHit: 5, range: { type: 'ranged', normal: 30, long: 60 } }
-  ], cr: 1 },
-  bugbear: { name: "Bugbear", maxHp: 27, currentHp: 27, ac: 16, speed: 30, attacks: [
+  ], cr: 1, creatureType: 'beast', resistances: [], immunities: [], vulnerabilities: [], conditionImmunities: [] },
+  bugbear: { name: "Bugbear", maxHp: 27, currentHp: 27, temporaryHp: 0, ac: 16, speed: 30, attacks: [
     { name: "Morningstar", damage: "2d8+2", toHit: 4, range: { type: 'melee', normal: 5 } },
     { name: "Javelin", damage: "1d6+2", toHit: 4, range: { type: 'thrown', normal: 30, long: 120 } }
-  ], cr: 1 },
-  ogre: { name: "Ogre", maxHp: 59, currentHp: 59, ac: 11, speed: 40, attacks: [
+  ], cr: 1, creatureType: 'humanoid', resistances: [], immunities: [], vulnerabilities: [], conditionImmunities: [] },
+  ogre: { name: "Ogre", maxHp: 59, currentHp: 59, temporaryHp: 0, ac: 11, speed: 40, attacks: [
     { name: "Greatclub", damage: "2d8+4", toHit: 6, range: { type: 'melee', normal: 5 } },
     { name: "Javelin", damage: "2d6+4", toHit: 6, range: { type: 'thrown', normal: 30, long: 120 } }
-  ], cr: 2 },
+  ], cr: 2, creatureType: 'giant', resistances: [], immunities: [], vulnerabilities: [], conditionImmunities: [] },
+  fire_elemental: { name: "Fire Elemental", maxHp: 102, currentHp: 102, temporaryHp: 0, ac: 13, speed: 50, attacks: [
+    { name: "Touch", damage: "2d6+3", toHit: 6, range: { type: 'melee', normal: 5 } }
+  ], cr: 5, creatureType: 'elemental', resistances: ['bludgeoning', 'piercing', 'slashing'], immunities: ['fire', 'poison'], vulnerabilities: ['cold'], conditionImmunities: ['exhaustion', 'grappled', 'paralyzed', 'petrified', 'poisoned', 'prone', 'restrained', 'unconscious'] },
+  shadow: { name: "Shadow", maxHp: 16, currentHp: 16, temporaryHp: 0, ac: 12, speed: 40, attacks: [
+    { name: "Strength Drain", damage: "2d6+2", toHit: 4, range: { type: 'melee', normal: 5 } }
+  ], cr: 0.5, creatureType: 'undead', resistances: ['acid', 'cold', 'fire', 'lightning', 'thunder', 'bludgeoning', 'piercing', 'slashing'], immunities: ['necrotic', 'poison'], vulnerabilities: ['radiant'], conditionImmunities: ['exhaustion', 'frightened', 'grappled', 'paralyzed', 'petrified', 'poisoned', 'prone', 'restrained'] },
+  troll: { name: "Troll", maxHp: 84, currentHp: 84, temporaryHp: 0, ac: 15, speed: 30, attacks: [
+    { name: "Claw", damage: "2d6+4", toHit: 7, range: { type: 'melee', normal: 5 } },
+    { name: "Bite", damage: "1d6+4", toHit: 7, range: { type: 'melee', normal: 5 } }
+  ], cr: 5, creatureType: 'giant', resistances: [], immunities: [], vulnerabilities: ['fire', 'acid'], conditionImmunities: [] },
+  wight: { name: "Wight", maxHp: 45, currentHp: 45, temporaryHp: 0, ac: 14, speed: 30, attacks: [
+    { name: "Life Drain", damage: "1d6+2", toHit: 4, range: { type: 'melee', normal: 5 } },
+    { name: "Longsword", damage: "1d8+2", toHit: 4, range: { type: 'melee', normal: 5 } }
+  ], cr: 3, creatureType: 'undead', resistances: ['necrotic', 'bludgeoning', 'piercing', 'slashing'], immunities: ['poison'], vulnerabilities: [], conditionImmunities: ['exhaustion', 'poisoned'] },
+  wraith: { name: "Wraith", maxHp: 67, currentHp: 67, temporaryHp: 0, ac: 13, speed: 60, attacks: [
+    { name: "Life Drain", damage: "4d8+3", toHit: 6, range: { type: 'melee', normal: 5 } }
+  ], cr: 5, creatureType: 'undead', resistances: ['acid', 'cold', 'fire', 'lightning', 'thunder', 'bludgeoning', 'piercing', 'slashing'], immunities: ['necrotic', 'poison'], vulnerabilities: [], conditionImmunities: ['charmed', 'exhaustion', 'grappled', 'paralyzed', 'petrified', 'poisoned', 'prone', 'restrained'] },
 };
 
 const LOOT_TABLES: Record<string, { name: string; value: number; rarity: "common" | "uncommon" | "rare" }[]> = {
@@ -397,7 +582,7 @@ const COMPANIONS: Companion[] = [
   },
 ];
 
-const BOSS_MONSTERS: Record<string, Omit<CombatEnemy, "id" | "position" | "initiative" | "isActive" | "movementRemaining">> = {
+const BOSS_MONSTERS: Record<string, PartialCombatEnemy & { isBoss: true }> = {
   "echo-spider-queen": {
     name: "Echo Spider Queen",
     maxHp: 85,
@@ -420,6 +605,11 @@ const BOSS_MONSTERS: Record<string, Omit<CombatEnemy, "id" | "position" | "initi
     phase: 1,
     phaseThresholds: [50],
     image: spiderQueenBoss,
+    creatureType: 'monstrosity',
+    resistances: [],
+    immunities: ['poison'],
+    vulnerabilities: [],
+    conditionImmunities: ['poisoned'],
   },
   "ironclad-warlord": {
     name: "Ironclad Warlord",
@@ -443,6 +633,11 @@ const BOSS_MONSTERS: Record<string, Omit<CombatEnemy, "id" | "position" | "initi
     phase: 1,
     phaseThresholds: [50],
     image: orcWarlordBoss,
+    creatureType: 'humanoid',
+    resistances: [],
+    immunities: [],
+    vulnerabilities: [],
+    conditionImmunities: ['frightened'],
   },
   "vampire-spawn": {
     name: "Vampire Spawn",
@@ -466,6 +661,11 @@ const BOSS_MONSTERS: Record<string, Omit<CombatEnemy, "id" | "position" | "initi
     phase: 1,
     phaseThresholds: [50, 25],
     image: vampireSpawnBoss,
+    creatureType: 'undead',
+    resistances: ['necrotic', 'bludgeoning', 'piercing', 'slashing'],
+    immunities: ['poison'],
+    vulnerabilities: ['radiant'],
+    conditionImmunities: ['poisoned'],
   },
   "storm-myrmidon": {
     name: "Storm Myrmidon",
@@ -489,6 +689,11 @@ const BOSS_MONSTERS: Record<string, Omit<CombatEnemy, "id" | "position" | "initi
     phase: 1,
     phaseThresholds: [66, 33],
     image: stormElementalBoss,
+    creatureType: 'elemental',
+    resistances: ['bludgeoning', 'piercing', 'slashing'],
+    immunities: ['lightning', 'poison'],
+    vulnerabilities: [],
+    conditionImmunities: ['exhaustion', 'grappled', 'paralyzed', 'petrified', 'poisoned', 'prone', 'restrained', 'unconscious'],
   },
   "threshold-overlord": {
     name: "Threshold Overlord",
@@ -514,6 +719,11 @@ const BOSS_MONSTERS: Record<string, Omit<CombatEnemy, "id" | "position" | "initi
     phase: 1,
     phaseThresholds: [75, 50, 25],
     image: thresholdOverlordBoss,
+    creatureType: 'aberration',
+    resistances: ['psychic'],
+    immunities: ['necrotic', 'poison'],
+    vulnerabilities: ['radiant'],
+    conditionImmunities: ['charmed', 'frightened', 'paralyzed', 'poisoned'],
   },
 };
 
@@ -2012,21 +2222,18 @@ export default function EchoingThreshold() {
       },
     }));
     
-    setCombatState({
-      enemies: [normalizedBoss],
+    setCombatState(createInitialCombatState(
+      [normalizedBoss],
       turnOrder,
-      currentTurnIndex: 0,
-      combatLog: [`BOSS BATTLE! ${boss.name} emerges!`, `"You dare challenge me in my domain?"`, ...(companionCombatants.length > 0 ? [`Your companions ready for battle!`] : [])],
-      playerActionUsed: false,
-      playerBonusUsed: false,
-      playerMovementUsed: 0,
-      playerCurrentHp: charCurrentHp,
-      playerMaxHp: charMaxHp,
-      companions: normalizedCompanions,
-      roundNumber: 1,
-      playerCombatPosition: { q: 0, r: 0 },
+      charCurrentHp,
+      charMaxHp,
+      { q: 0, r: 0 },
       combatOrigin,
-    });
+      {
+        companions: normalizedCompanions,
+        combatLog: [`BOSS BATTLE! ${boss.name} emerges!`, `"You dare challenge me in my domain?"`, ...(companionCombatants.length > 0 ? [`Your companions ready for battle!`] : [])],
+      }
+    ));
     setGameMode("combat");
     setMovementRange(new Set());
     
@@ -2427,22 +2634,19 @@ export default function EchoingThreshold() {
       },
     }));
     
-    setCombatState({
-      enemies: normalizedEnemies,
+    setCombatState(createInitialCombatState(
+      normalizedEnemies,
       turnOrder,
-      currentTurnIndex: 0,
-      combatLog: [`Combat begins! ${enemies.map(e => e.name).join(", ")} attack!`],
-      playerActionUsed: false,
-      playerBonusUsed: false,
-      playerMovementUsed: 0,
-      playerCurrentHp: charCurrentHp,
-      playerMaxHp: charMaxHp,
-      companions: normalizedCompanions,
-      activeEncounterId: plannedEncounter?.id,
-      roundNumber: 1,
-      playerCombatPosition: { q: 0, r: 0 },
+      charCurrentHp,
+      charMaxHp,
+      { q: 0, r: 0 },
       combatOrigin,
-    });
+      {
+        companions: normalizedCompanions,
+        activeEncounterId: plannedEncounter?.id,
+        combatLog: [`Combat begins! ${enemies.map(e => e.name).join(", ")} attack!`],
+      }
+    ));
     setMovementRange(new Set());
     
     if (turnOrder[0].type !== "player") {
@@ -3745,25 +3949,25 @@ export default function EchoingThreshold() {
                 ? { ...encounter.playerPosition }
                 : { q: 0, r: 0 };
               
-              const enemies: CombatEnemy[] = encounter.enemies.map((e, idx) => ({
-                id: e.id,
-                name: e.name,
-                maxHp: e.maxHp,
-                currentHp: e.hp,
-                ac: e.ac,
-                attacks: [{ name: "Attack", damage: "1d6+2", toHit: 4, range: { type: 'melee', normal: 5 } }],
-                cr: 0.5,
-                speed: 30,
-                movementRemaining: 30,
-                position: {
-                  q: e.position.q - combatOrigin.q,
-                  r: e.position.r - combatOrigin.r,
+              const enemies: CombatEnemy[] = encounter.enemies.map((e, idx) => createCombatEnemy(
+                {
+                  name: e.name,
+                  maxHp: e.maxHp,
+                  currentHp: e.hp,
+                  ac: e.ac,
+                  attacks: [{ name: "Attack", damage: "1d6+2", toHit: 4, range: { type: 'melee', normal: 5 } }],
+                  cr: 0.5,
+                  speed: 30,
+                  creatureType: 'humanoid',
+                  resistances: [],
+                  immunities: [],
+                  vulnerabilities: [],
+                  conditionImmunities: [],
                 },
-                initiative: 10 + idx,
-                isActive: true,
-                spriteType: `enemy_${e.templateId}`,
-                templateId: e.templateId
-              }));
+                e.id,
+                { q: e.position.q - combatOrigin.q, r: e.position.r - combatOrigin.r },
+                10 + idx
+              ));
               
               const playerDexMod = Math.floor(((character?.dex || 10) - 10) / 2);
               const playerInitiative = Math.floor(Math.random() * 20) + 1 + playerDexMod;
@@ -3776,20 +3980,15 @@ export default function EchoingThreshold() {
               const charMaxHp = character ? calculateMaxHP(character) : 20;
               const charCurrentHp = charMaxHp;
               
-              setCombatState({
+              setCombatState(createInitialCombatState(
                 enemies,
                 turnOrder,
-                currentTurnIndex: 0,
-                combatLog: [encounter.description],
-                playerActionUsed: false,
-                playerBonusUsed: false,
-                playerMovementUsed: 0,
-                playerCurrentHp: charCurrentHp,
-                playerMaxHp: charMaxHp,
-                roundNumber: 1,
-                playerCombatPosition: { q: 0, r: 0 },
+                charCurrentHp,
+                charMaxHp,
+                { q: 0, r: 0 },
                 combatOrigin,
-              });
+                { combatLog: [encounter.description] }
+              ));
               
               if (turnOrder[0].type !== "player") {
                 setTimeout(() => {
