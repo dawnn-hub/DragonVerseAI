@@ -2899,22 +2899,6 @@ export default function EchoingThreshold() {
             }}
             gameTime={{ hour: gameTime.gameHour, minute: gameTime.gameMinute }}
             weatherType={gameTime.isNight ? 'cloudy' : 'clear'}
-            preparedSpells={(() => {
-              const spells: Array<{ name: string; level: number; isHealing?: boolean; isBuff?: boolean }> = [];
-              const charClass = character?.characterClass?.toLowerCase() || '';
-              if (['cleric', 'paladin', 'druid', 'bard'].includes(charClass)) {
-                spells.push({ name: 'Cure Wounds', level: 1, isHealing: true });
-                spells.push({ name: 'Healing Word', level: 1, isHealing: true });
-              }
-              if (['cleric', 'wizard', 'bard', 'paladin'].includes(charClass)) {
-                spells.push({ name: 'Bless', level: 1, isBuff: true });
-                spells.push({ name: 'Shield of Faith', level: 1, isBuff: true });
-              }
-              if (['sorcerer', 'wizard', 'bard'].includes(charClass)) {
-                spells.push({ name: 'Mage Armor', level: 1, isBuff: true });
-              }
-              return spells;
-            })()}
             onCastSpell={(spellName) => {
               toast({
                 title: `Cast ${spellName}`,

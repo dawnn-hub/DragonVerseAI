@@ -1,0 +1,287 @@
+import { useState } from 'react';
+import { Crown, Skull, Shield, Swords, Sparkles } from 'lucide-react';
+import stoneTexture from '@assets/generated_images/medieval_stone_texture_tile.png';
+import portraitFrame from '@assets/generated_images/portrait_frame_overlay.png';
+import { calculateMaxHP, calculateAC } from '@shared/combatStats';
+import type { Character } from '@shared/schema';
+
+interface PortraitEntity {
+  id: string;
+  name: string;
+  currentHp: number;
+  maxHp: number;
+  ac: number;
+  level?: number;
+  class?: string;
+  portraitUrl?: string;
+  isPlayer?: boolean;
+  isCompanion?: boolean;
+  isEnemy?: boolean;
+  conditions?: string[];
+}
+
+interface PortraitColumnProps {
+  player: PortraitEntity;
+  companions: PortraitEntity[];
+  enemies?: PortraitEntity[];
+  selectedId?: string | null;
+  currentTurnId?: string | null;
+  onSelectEntity?: (id: string, type: 'player' | 'companion' | 'enemy') => void;
+  isInCombat?: boolean;
+  fullCharacter?: Character | null;
+}
+
+function PortraitCard({
+  entity,
+  isSelected,
+  isCurrentTurn,
+  onClick,
+  size = 'normal'
+}: {
+  entity: PortraitEntity;
+  isSelected?: boolean;
+  isCurrentTurn?: boolean;
+  onClick?: () => void;
+  size?: 'normal' | 'small';
+}) {
+  const [isHovered, setIsHovered] = useState(false);
+  const hpPercent = Math.max(0, Math.min(100, (entity.currentHp / entity.maxHp) * 100));
+  const isDead = entity.currentHp <= 0;
+  const isLowHp = hpPercent <= 25 && !isDead;
+  
+  const height = size === 'small' ? 'h-20' : 'h-28';
+  const portraitHeight = size === 'small' ? 'h-16' : 'h-24';
+  
+  return (
+    <button
+      className={`
+        relative w-full ${height} flex-shrink-0
+        transition-all duration-200
+        ${onClick ? 'cursor-pointer' : 'cursor-default'}
+        ${isSelected ? 'scale-[1.02]' : ''}
+        ${isHovered ? 'brightness-110' : ''}
+      `}
+      onClick={onClick}
+      onMouseEnter={() => setIsHovered(true)}
+      onMouseLeave={() => setIsHovered(false)}
+      data-testid={`portrait-${entity.id}`}
+    >
+      <div className={`
+        relative w-full h-full rounded overflow-hidden
+        border-2 transition-colors
+        ${isSelected ? 'border-amber-400 shadow-lg shadow-amber-500/40' : 
+          isCurrentTurn ? 'border-green-400 shadow-lg shadow-green-500/30' :
+          entity.isEnemy ? 'border-red-800/60' : 'border-amber-800/50'}
+        ${isDead ? 'grayscale' : ''}
+      `}>
+        {entity.portraitUrl ? (
+          <img
+            src={entity.portraitUrl}
+            alt={entity.name}
+            className={`absolute inset-0 w-full h-full object-cover ${isDead ? 'opacity-50' : ''}`}
+          />
+        ) : (
+          <div className={`
+            absolute inset-0 flex items-center justify-center
+            ${entity.isEnemy ? 'bg-gradient-to-b from-red-900 to-red-950' : 'bg-gradient-to-b from-stone-700 to-stone-900'}
+          `}>
+            {entity.isEnemy ? (
+              <Skull className="w-10 h-10 text-red-400/60" />
+            ) : (
+              <Crown className="w-10 h-10 text-amber-400/60" />
+            )}
+          </div>
+        )}
+        
+        <div 
+          className="absolute inset-0 pointer-events-none"
+          style={{
+            backgroundImage: `url(${portraitFrame})`,
+            backgroundSize: 'cover',
+            backgroundPosition: 'center',
+            mixBlendMode: 'overlay',
+            opacity: 0.6
+          }}
+        />
+        
+        <div 
+          className="absolute bottom-0 left-0 right-0 h-full pointer-events-none"
+          style={{
+            background: `linear-gradient(to top, 
+              ${isDead ? 'rgba(127,29,29,0.9)' : 
+                isLowHp ? 'rgba(127,29,29,0.8)' : 
+                hpPercent > 60 ? 'rgba(22,101,52,0.6)' : 'rgba(161,98,7,0.6)'} 0%,
+              transparent ${100 - hpPercent}%)`
+          }}
+        />
+        
+        <div className="absolute bottom-0 left-0 right-0 h-1.5 bg-black/60">
+          <div 
+            className={`h-full transition-all duration-300 ${
+              isDead ? 'bg-red-900' :
+              isLowHp ? 'bg-red-500' :
+              hpPercent > 60 ? 'bg-green-500' : 'bg-yellow-500'
+            }`}
+            style={{ width: `${hpPercent}%` }}
+          />
+        </div>
+        
+        <div className="absolute bottom-2 left-1 right-1 flex items-center justify-between text-[10px] font-bold">
+          <span className="text-white drop-shadow-lg bg-black/40 px-1 rounded">
+            {entity.currentHp}/{entity.maxHp}
+          </span>
+          <span className="text-amber-200 drop-shadow-lg bg-black/40 px-1 rounded flex items-center gap-0.5">
+            <Shield className="w-2.5 h-2.5" />
+            {entity.ac}
+          </span>
+        </div>
+        
+        {entity.isPlayer && (
+          <div className="absolute top-1 left-1">
+            <div className="w-5 h-5 rounded-full bg-gradient-to-br from-amber-500 to-amber-700 border border-amber-400 flex items-center justify-center">
+              <Crown className="w-3 h-3 text-amber-100" />
+            </div>
+          </div>
+        )}
+        
+        {isCurrentTurn && (
+          <div className="absolute top-1 right-1">
+            <div className="w-5 h-5 rounded-full bg-gradient-to-br from-green-500 to-green-700 border border-green-400 flex items-center justify-center animate-pulse">
+              <Swords className="w-3 h-3 text-green-100" />
+            </div>
+          </div>
+        )}
+        
+        {entity.conditions && entity.conditions.length > 0 && (
+          <div className="absolute top-1 right-1 flex gap-0.5">
+            {entity.conditions.slice(0, 3).map((condition, i) => (
+              <div key={i} className="w-4 h-4 rounded-full bg-purple-900/80 border border-purple-500/50 flex items-center justify-center">
+                <Sparkles className="w-2.5 h-2.5 text-purple-300" />
+              </div>
+            ))}
+          </div>
+        )}
+        
+        {isDead && (
+          <div className="absolute inset-0 flex items-center justify-center bg-black/50">
+            <Skull className="w-12 h-12 text-red-500/80" />
+          </div>
+        )}
+      </div>
+      
+      <div className="absolute -bottom-0.5 left-1 right-1 text-center">
+        <span className={`
+          text-[10px] font-serif font-bold px-1 py-0.5 rounded
+          ${entity.isEnemy ? 'text-red-300 bg-red-950/80' : 'text-amber-200 bg-stone-950/80'}
+          drop-shadow-lg truncate block
+        `}>
+          {entity.name}
+          {entity.level && !entity.isEnemy && <span className="text-amber-400/70 ml-1">Lv{entity.level}</span>}
+        </span>
+      </div>
+    </button>
+  );
+}
+
+export function PortraitColumn({
+  player,
+  companions,
+  enemies = [],
+  selectedId,
+  currentTurnId,
+  onSelectEntity,
+  isInCombat = false,
+  fullCharacter
+}: PortraitColumnProps) {
+  const playerWithStats = fullCharacter ? {
+    ...player,
+    maxHp: calculateMaxHP(fullCharacter),
+    ac: calculateAC(fullCharacter)
+  } : player;
+
+  const liveEnemies = enemies.filter(e => e.currentHp > 0);
+  const deadEnemies = enemies.filter(e => e.currentHp <= 0);
+
+  return (
+    <div 
+      className="h-full flex flex-col relative"
+      style={{
+        backgroundImage: `url(${stoneTexture})`,
+        backgroundSize: '128px 128px',
+        backgroundRepeat: 'repeat'
+      }}
+    >
+      <div className="absolute inset-0 bg-gradient-to-l from-black/60 via-transparent to-black/40 pointer-events-none" />
+      <div className="absolute inset-y-0 left-0 w-[3px] bg-gradient-to-b from-amber-900/80 via-amber-700/60 to-amber-900/80" />
+      <div className="absolute inset-y-0 left-[3px] w-[1px] bg-amber-950/80" />
+      
+      <div className="relative flex-1 flex flex-col p-2 gap-3 overflow-y-auto scrollbar-thin scrollbar-thumb-amber-800/50 scrollbar-track-transparent">
+        <div className="space-y-2">
+          <div className="flex items-center gap-1.5 px-1">
+            <Crown className="w-3.5 h-3.5 text-amber-500" />
+            <span className="text-amber-300 font-serif text-[10px] tracking-wider font-semibold uppercase">Party</span>
+            <div className="flex-1 h-px bg-gradient-to-r from-amber-700/50 to-transparent" />
+          </div>
+          
+          <PortraitCard
+            entity={{ ...playerWithStats, isPlayer: true }}
+            isSelected={selectedId === player.id}
+            isCurrentTurn={currentTurnId === player.id}
+            onClick={() => onSelectEntity?.(player.id, 'player')}
+          />
+          
+          {companions.map(companion => (
+            <PortraitCard
+              key={companion.id}
+              entity={{ ...companion, isCompanion: true }}
+              isSelected={selectedId === companion.id}
+              isCurrentTurn={currentTurnId === companion.id}
+              onClick={() => onSelectEntity?.(companion.id, 'companion')}
+              size="small"
+            />
+          ))}
+        </div>
+        
+        {isInCombat && liveEnemies.length > 0 && (
+          <div className="space-y-2 pt-2 border-t border-red-900/30">
+            <div className="flex items-center gap-1.5 px-1">
+              <Skull className="w-3.5 h-3.5 text-red-500" />
+              <span className="text-red-400 font-serif text-[10px] tracking-wider font-semibold uppercase">Enemies</span>
+              <div className="flex-1 h-px bg-gradient-to-r from-red-700/50 to-transparent" />
+            </div>
+            
+            {liveEnemies.map(enemy => (
+              <PortraitCard
+                key={enemy.id}
+                entity={{ ...enemy, isEnemy: true }}
+                isSelected={selectedId === enemy.id}
+                isCurrentTurn={currentTurnId === enemy.id}
+                onClick={() => onSelectEntity?.(enemy.id, 'enemy')}
+                size="small"
+              />
+            ))}
+          </div>
+        )}
+        
+        {isInCombat && deadEnemies.length > 0 && (
+          <div className="space-y-1 pt-2 opacity-50">
+            <div className="flex items-center gap-1.5 px-1">
+              <Skull className="w-3 h-3 text-stone-500" />
+              <span className="text-stone-500 font-serif text-[9px] tracking-wider font-semibold uppercase">Defeated</span>
+            </div>
+            {deadEnemies.slice(0, 2).map(enemy => (
+              <PortraitCard
+                key={enemy.id}
+                entity={{ ...enemy, isEnemy: true }}
+                size="small"
+              />
+            ))}
+          </div>
+        )}
+      </div>
+      
+      <div className="absolute top-0 left-0 right-0 h-4 bg-gradient-to-b from-stone-950 to-transparent pointer-events-none" />
+      <div className="absolute bottom-0 left-0 right-0 h-4 bg-gradient-to-t from-stone-950 to-transparent pointer-events-none" />
+    </div>
+  );
+}

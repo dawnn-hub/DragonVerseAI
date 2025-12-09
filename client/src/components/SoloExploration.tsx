@@ -10,13 +10,12 @@ import {
   AlertTriangle
 } from 'lucide-react';
 import { IsometricSceneRenderer } from './IsometricSceneRenderer';
-import { GameHUD, type ActiveBuff, type PreparedSpell } from './GameHUD';
-import { type QuickSlotAction } from './QuickSlotBar';
+import { BG2GameHUD } from './BG2HUD';
 import {
   CharacterSheetOverlay,
   QuestLogOverlay
 } from './GameOverlays';
-import { CombatLogPanel, type CombatLogEntry } from './CombatLogPanel';
+import { type CombatLogEntry } from './CombatLogPanel';
 import { Minimap } from './Minimap';
 import { 
   generateMap, 
@@ -152,11 +151,8 @@ interface SoloExplorationProps {
   onEquipItem?: (itemId: string, equip: boolean) => Promise<void>;
   gameTime?: { hour: number; minute: number };
   weatherType?: 'clear' | 'cloudy' | 'rain' | 'storm' | 'snow';
-  activeBuffs?: ActiveBuff[];
-  preparedSpells?: PreparedSpell[];
   concentrationSpell?: { name: string; duration: number } | null;
   onCastSpell?: (spellName: string) => void;
-  onRemoveBuff?: (buffId: string) => void;
   onEndConcentration?: () => void;
 }
 
@@ -183,11 +179,8 @@ export function SoloExploration({
   onEquipItem,
   gameTime,
   weatherType,
-  activeBuffs = [],
-  preparedSpells = [],
   concentrationSpell,
   onCastSpell,
-  onRemoveBuff,
   onEndConcentration
 }: SoloExplorationProps) {
   const [zone, setZone] = useState<MapZone | null>(null);
@@ -595,15 +588,13 @@ export function SoloExploration({
         />
       </div>
       
-      {/* Game HUD Overlay */}
-      <GameHUD
+      {/* BG2-Style Game HUD Overlay */}
+      <BG2GameHUD
         character={character}
         companions={companions}
-        movementPoints={maxMovementPoints}
-        maxMovementPoints={maxMovementPoints}
         combatState={combatState}
-        selectedEnemy={selectedEnemy}
         selectedTargetId={selectedTargetId}
+        combatLog={narrativeEntries}
         onRest={handleRest}
         onOpenInventory={() => {
           setInventoryTab('inventory');
@@ -616,35 +607,10 @@ export function SoloExploration({
         }}
         onAttackEnemy={onAttackEnemy}
         onEndTurn={onEndTurn}
-        onSelectPartyMember={() => {}}
         onSelectTarget={handleSelectTarget}
-        inGameTime={gameTime}
-        weatherType={weatherType}
-        activeBuffs={activeBuffs}
-        preparedSpells={preparedSpells}
-        concentrationSpell={concentrationSpell}
         onCastSpell={onCastSpell}
-        onRemoveBuff={onRemoveBuff}
-        onEndConcentration={onEndConcentration}
-        onQuickSlotAction={(action: QuickSlotAction) => {
-          if (action.type === 'melee_attack' || action.type === 'ranged_attack') {
-            if (combatState && combatState.enemies.length > 0) {
-              const target = combatState.enemies.find(e => e.currentHp > 0);
-              if (target) {
-                onAttackEnemy(target);
-              }
-            }
-          } else if (action.type === 'spell') {
-            onCastSpell(action.name);
-          }
-        }}
         fullCharacter={fullCharacter}
       />
-      
-      {/* Combat Log Panel - Bottom Left (offset for party panel) */}
-      <div className="absolute bottom-36 left-60 z-30 w-80">
-        <CombatLogPanel entries={narrativeEntries} maxVisible={5} />
-      </div>
       
       {/* Minimap - Top Right */}
       <Minimap
