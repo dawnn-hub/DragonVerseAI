@@ -3899,7 +3899,7 @@ export default function EchoingThreshold() {
       default:
         toast({ title: action.name, description: "Action not yet implemented." });
     }
-  }, [character, selectedEnemy, combatState, toast, addActivityLog, attackEnemyGlobal, addDiceRoll, resolveSpellCast]);
+  }, [character, selectedEnemy, combatState, toast, addActivityLog, attackEnemyGlobal, addDiceRoll, resolveSpellCast, handleInteract]);
 
   const HEX_SIZE = 45;
 

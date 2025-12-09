@@ -395,9 +395,14 @@ export function QuickSlotBar({
     }
     
     // Add cantrips for spellcasters (if any)
-    const cantrips = spells?.cantripsKnown || [];
-    const attackCantrips = cantrips.filter((c: string) => {
-      const cLower = c.toLowerCase();
+    const cantripsRaw = spells?.cantripsKnown || [];
+    // Handle both string arrays and SpellEntry arrays
+    const cantripNames = cantripsRaw.map((c: unknown) => 
+      typeof c === 'string' ? c : (c as { name?: string })?.name || ''
+    ).filter(Boolean);
+    
+    const attackCantrips = cantripNames.filter((name: string) => {
+      const cLower = name.toLowerCase();
       return cLower.includes('bolt') || cLower.includes('ray') || cLower.includes('blade') || 
              cLower.includes('touch') || cLower.includes('splash') || cLower.includes('fire');
     }).slice(0, 2);
