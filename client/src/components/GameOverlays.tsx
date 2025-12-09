@@ -36,6 +36,7 @@ import {
 } from 'lucide-react';
 import type { Character } from '@shared/schema';
 import type { QuestEvent } from '@/lib/QuestOrchestrator';
+import { calculateMaxHP as sharedCalculateMaxHP, calculateAC as sharedCalculateAC, getAbilityMod, getProficiencyBonus } from '@shared/combatStats';
 
 interface QuestObjective {
   id: string;
@@ -103,57 +104,8 @@ export interface DiceRollResult {
   label?: string;
 }
 
-function getAbilityModifier(score: number): number {
-  return Math.floor((score - 10) / 2);
-}
-
 function formatModifier(mod: number): string {
   return mod >= 0 ? `+${mod}` : `${mod}`;
-}
-
-function calculateMaxHP(character: Character): number {
-  const conMod = getAbilityModifier(character.con || 10);
-  const hitDice: Record<string, number> = {
-    barbarian: 12, fighter: 10, paladin: 10, ranger: 10,
-    bard: 8, cleric: 8, druid: 8, monk: 8, rogue: 8, warlock: 8,
-    sorcerer: 6, wizard: 6
-  };
-  const hd = hitDice[character.class?.toLowerCase() || 'fighter'] || 8;
-  const firstLevelHP = hd + conMod;
-  const additionalHP = (character.level - 1) * (Math.floor(hd / 2) + 1 + conMod);
-  return Math.max(1, firstLevelHP + additionalHP);
-}
-
-function calculateAC(character: Character): number {
-  const dexMod = getAbilityModifier(character.dex || 10);
-  
-  const equipment = character.equipment as { equippedArmor?: string } | undefined;
-  const armorName = equipment?.equippedArmor?.toLowerCase() || '';
-  
-  if (armorName.includes('plate')) return 18;
-  if (armorName.includes('splint')) return 17;
-  if (armorName.includes('chain mail')) return 16;
-  if (armorName.includes('half plate')) return 15 + Math.min(dexMod, 2);
-  if (armorName.includes('breastplate')) return 14 + Math.min(dexMod, 2);
-  if (armorName.includes('scale')) return 14 + Math.min(dexMod, 2);
-  if (armorName.includes('chain shirt')) return 13 + Math.min(dexMod, 2);
-  if (armorName.includes('ring mail')) return 14;
-  if (armorName.includes('hide')) return 12 + Math.min(dexMod, 2);
-  if (armorName.includes('studded')) return 12 + dexMod;
-  if (armorName.includes('leather')) return 11 + dexMod;
-  if (armorName.includes('padded')) return 11 + dexMod;
-  
-  const charClass = character.class?.toLowerCase() || '';
-  if (charClass === 'barbarian') {
-    const conMod = getAbilityModifier(character.con || 10);
-    return 10 + dexMod + conMod;
-  }
-  if (charClass === 'monk') {
-    const wisMod = getAbilityModifier(character.wis || 10);
-    return 10 + dexMod + wisMod;
-  }
-  
-  return 10 + dexMod;
 }
 
 export function CharacterSheetOverlay({ isOpen, onClose, character, onEquipItem, defaultTab = 'equipment' }: CharacterSheetOverlayProps) {
@@ -161,10 +113,10 @@ export function CharacterSheetOverlay({ isOpen, onClose, character, onEquipItem,
   
   if (!character) return null;
   
-  const maxHp = calculateMaxHP(character);
+  const maxHp = sharedCalculateMaxHP(character);
   const currentHp = maxHp;
-  const ac = calculateAC(character);
-  const profBonus = Math.ceil(character.level / 4) + 1;
+  const ac = sharedCalculateAC(character);
+  const profBonus = getProficiencyBonus(character.level);
   
   const abilities = [
     { name: 'STR', score: character.str || 10 },
@@ -232,7 +184,7 @@ export function CharacterSheetOverlay({ isOpen, onClose, character, onEquipItem,
             <h4 className="text-sm font-semibold text-amber-300 mb-3">Ability Scores</h4>
             <div className="grid grid-cols-6 gap-2">
               {abilities.map(({ name, score }) => {
-                const mod = getAbilityModifier(score);
+                const mod = getAbilityMod(score);
                 return (
                   <div key={name} className="text-center bg-stone-800/50 rounded-lg p-2">
                     <div className="text-xs text-gray-400">{name}</div>
@@ -709,4 +661,4 @@ export function NarrativeLog({ entries, maxVisible = 5 }: NarrativeLogProps) {
   );
 }
 
-export { calculateMaxHP, calculateAC, getAbilityModifier };
+export { sharedCalculateMaxHP as calculateMaxHP, sharedCalculateAC as calculateAC, getAbilityMod as getAbilityModifier };
