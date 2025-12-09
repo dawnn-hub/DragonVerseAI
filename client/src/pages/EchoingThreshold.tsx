@@ -485,6 +485,108 @@ const ENCOUNTER_MONSTERS: Record<string, Omit<CombatEnemy, "id" | "position" | "
   ], cr: 5, creatureType: 'undead', resistances: ['acid', 'cold', 'fire', 'lightning', 'thunder', 'bludgeoning', 'piercing', 'slashing'], immunities: ['necrotic', 'poison'], vulnerabilities: [], conditionImmunities: ['charmed', 'exhaustion', 'grappled', 'paralyzed', 'petrified', 'poisoned', 'prone', 'restrained'] },
 };
 
+interface MonsterLoreEntry {
+  description: string;
+  habitat: string;
+  behavior: string;
+  tactics: string;
+  lore: string;
+}
+
+const MONSTER_LORE: Record<string, MonsterLoreEntry> = {
+  goblin: {
+    description: "Small, black-hearted humanoids that lair in despoiled dungeons and other dismal settings. Individually weak, goblins gather in large numbers to torment other creatures.",
+    habitat: "Caves, ruins, forests, and underground lairs",
+    behavior: "Cowardly but cunning, goblins prefer ambushes and overwhelming numbers. They flee when outmatched.",
+    tactics: "Use Nimble Escape to disengage or hide as a bonus action. Prefer ranged attacks from cover.",
+    lore: "Goblins are ruled by the strongest among them, usually a hobgoblin or bugbear. They worship Maglubiyet, the god of war and rulership."
+  },
+  skeleton: {
+    description: "Animated bones of the dead, held together by dark magic. Skeletons obey the orders of their creator without question.",
+    habitat: "Tombs, crypts, necromancer lairs, cursed battlefields",
+    behavior: "Mindless automatons that follow simple commands. They feel no fear and never retreat.",
+    tactics: "Vulnerable to bludgeoning damage. Immune to poison and exhaustion. Will fight until destroyed.",
+    lore: "Skeletons retain muscle memory from life, wielding weapons with surprising skill. They are commonly raised by necromancers as tireless guardians."
+  },
+  wolf: {
+    description: "Cunning pack hunters that work together to bring down prey larger than themselves.",
+    habitat: "Forests, tundra, grasslands, mountains",
+    behavior: "Wolves hunt in packs, using teamwork and flanking tactics. They target the weakest member of a group.",
+    tactics: "Pack Tactics grants advantage when an ally is nearby. Bite attack can knock prone on a failed save.",
+    lore: "Wolves are sometimes companions to rangers and druids, but wild wolves view humanoids as potential prey during lean times."
+  },
+  zombie: {
+    description: "Corpses animated by dark magic, driven by an insatiable hunger for living flesh. Slow but relentless.",
+    habitat: "Anywhere the dead are found: battlefields, graveyards, plague sites",
+    behavior: "Zombies shamble toward the nearest living creature and attack mindlessly. They never flee or strategize.",
+    tactics: "Undead Fortitude lets them potentially survive lethal blows. Very slow movement but surprisingly durable.",
+    lore: "Unlike skeletons, zombies retain some flesh and can sometimes be mistaken for the living at a distance. Their groans can attract more of their kind."
+  },
+  orc: {
+    description: "Savage raiders who live for battle. Orcs worship Gruumsh, the one-eyed god who demands blood.",
+    habitat: "Mountains, caves, conquered settlements, war camps",
+    behavior: "Aggressive and quick to anger. Orcs respect strength above all and will challenge leaders who show weakness.",
+    tactics: "Aggressive trait allows them to move toward enemies as a bonus action. Favor heavy weapons and direct assault.",
+    lore: "Orc tribes are constantly at war, both with other races and among themselves. Their shamans call upon Gruumsh for dark blessings in battle."
+  },
+  spider: {
+    description: "Massive arachnids that spin webs to trap prey. Giant spiders are patient hunters with venomous bites.",
+    habitat: "Caves, forests, ruins, underground passages",
+    behavior: "Patient ambush predators. They create elaborate web traps and wait for vibrations signaling caught prey.",
+    tactics: "Web attack restrains targets. Venomous bite can poison. Can climb walls and ceilings for tactical advantage.",
+    lore: "Giant spiders are often found near drow settlements, where they are bred as mounts and guardians. Some grow large enough to challenge dragons."
+  },
+  bugbear: {
+    description: "Massive goblinoids that combine brute strength with surprising stealth. They are the assassins and shock troops of goblin tribes.",
+    habitat: "Caves, forests, dungeons, goblin strongholds",
+    behavior: "Bugbears are lazy but violent. They prefer to let goblins do the work, stepping in only for the killing blow.",
+    tactics: "Surprise Attack deals extra damage on first hit against surprised foes. Brute adds extra weapon damage.",
+    lore: "Bugbears worship Hruggek, the god of violence. They believe the best victories come from ambush, taking pleasure in seeing terror before the kill."
+  },
+  ogre: {
+    description: "Hulking giants of low intelligence but tremendous strength. Ogres are driven by simple desires: food, treasure, and destruction.",
+    habitat: "Caves, ruins, swamps, forests",
+    behavior: "Ogres are bullies who use their size to intimidate. They serve stronger creatures for food and protection.",
+    tactics: "Massive damage with greatclub. Low AC makes them vulnerable to skilled attackers. Javelin provides ranged option.",
+    lore: "Ogres sometimes serve hill giants or more intelligent masters who can direct their destructive impulses. Their lairs are littered with bones of past meals."
+  },
+  fire_elemental: {
+    description: "A living pillar of flame that burns everything it touches. Fire elementals are beings of pure destruction summoned from the Elemental Plane of Fire.",
+    habitat: "Volcanic regions, areas of magical fire, summoning circles",
+    behavior: "Fire elementals spread flames wherever they go. They are drawn to combustible materials and living creatures.",
+    tactics: "Immune to fire damage but vulnerable to cold. Physical attacks are resisted. Touch sets creatures and objects ablaze.",
+    lore: "Fire elementals can only be truly destroyed on their home plane. When slain on the Material Plane, they reform in the Plane of Fire, nursing hatred for their summoners."
+  },
+  shadow: {
+    description: "Creatures of living darkness, shadows are formed from the essence of creatures slain by other shadows or powerful necromancy.",
+    habitat: "Dark places, cursed ruins, sites of great evil",
+    behavior: "Shadows lurk in darkness, emerging to drain the strength of living creatures. They are drawn to strong life forces.",
+    tactics: "Strength Drain can permanently weaken targets. Vulnerable to radiant damage. Resistant to most physical attacks.",
+    lore: "A creature killed by a shadow rises as a new shadow, creating chains of undeath. Ancient battlefields may harbor dozens of these creatures."
+  },
+  troll: {
+    description: "Lanky, green-skinned giants with incredible regenerative abilities. Trolls are always hungry and will eat anything, including each other.",
+    habitat: "Swamps, caves, forests, underground passages",
+    behavior: "Trolls are fearless due to their regeneration. They attack relentlessly, knowing their wounds will heal.",
+    tactics: "Regenerates 10 HP per turn unless damaged by fire or acid. These damage types prevent regeneration entirely.",
+    lore: "Troll limbs continue to fight when severed, and a severed head can even grow a new body if left unchecked. Wise adventurers always carry fire or acid."
+  },
+  wight: {
+    description: "Undead warriors animated by hatred and dark magic. Wights retain their combat skills and cunning from life.",
+    habitat: "Tombs, barrows, cursed battlefields, places of dark power",
+    behavior: "Wights are intelligent and patient. They guard their territories zealously and seek to create more of their kind.",
+    tactics: "Life Drain reduces maximum HP, potentially killing outright. Resistant to nonmagical weapons. Can raise slain humanoids as zombies.",
+    lore: "Wights were once proud warriors who made dark pacts or were cursed upon death. They remember their former lives with bitter hatred for the living."
+  },
+  wraith: {
+    description: "Incorporeal undead of pure malevolence. Wraiths are the spirits of evil mortals too hateful to pass on.",
+    habitat: "Haunted ruins, cursed locations, sites of massacre or betrayal",
+    behavior: "Wraiths despise all living things and seek to extinguish life wherever they find it. They can move through solid objects.",
+    tactics: "Life Drain deals massive necrotic damage. Incorporeal Movement lets them pass through walls. Create specters from slain humanoids.",
+    lore: "Wraiths are often bound to the location of their death or a treasured possession. Destroying these anchors may be the only way to truly end them."
+  },
+};
+
 const LOOT_TABLES: Record<string, { name: string; value: number; rarity: "common" | "uncommon" | "rare" }[]> = {
   common: [
     { name: "Gold Pieces", value: 5, rarity: "common" },
@@ -1773,6 +1875,37 @@ export default function EchoingThreshold() {
   } | null>(null);
   
   const [activityLog, setActivityLog] = useState<CombatLogEntry[]>([]);
+  const [encounteredMonsters, setEncounteredMonsters] = useState<Set<string>>(() => {
+    const saved = sessionStorage.getItem('encounteredMonsters');
+    return saved ? new Set(JSON.parse(saved)) : new Set();
+  });
+  const [showMonsterManual, setShowMonsterManual] = useState(false);
+  const [selectedMonsterEntry, setSelectedMonsterEntry] = useState<string | null>(null);
+  
+  useEffect(() => {
+    sessionStorage.setItem('encounteredMonsters', JSON.stringify([...encounteredMonsters]));
+  }, [encounteredMonsters]);
+  
+  const trackEncounteredMonsters = useCallback((monsterIds: string[]) => {
+    setEncounteredMonsters(prev => {
+      const newSet = new Set(prev);
+      let hasNew = false;
+      monsterIds.forEach(id => {
+        if (!newSet.has(id)) {
+          newSet.add(id);
+          hasNew = true;
+        }
+      });
+      if (hasNew) {
+        toast({
+          title: "Monster Manual Updated",
+          description: `New creature entries unlocked!`,
+        });
+      }
+      return newSet;
+    });
+  }, []);
+  
   const { rolls: diceRolls, addRoll: addDiceRoll } = useDiceRollFeed();
   const lastCombatLogLengthRef = useRef(0);
   
