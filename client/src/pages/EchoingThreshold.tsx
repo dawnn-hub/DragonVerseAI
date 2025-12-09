@@ -78,6 +78,12 @@ import {
   determineAIType,
   getPreferredRange
 } from "@shared/combatAI";
+import { 
+  generateCombatLoot, 
+  getCreatureType,
+  type LootResult,
+  type BeastComponent 
+} from "@shared/lootEngine";
 
 import tavernBg from "@assets/generated_images/cozy_medieval_tavern_interior.png";
 import eldricPortrait from "@assets/generated_images/grizzled_ranger_eldric_portrait.png";
@@ -1294,7 +1300,8 @@ export default function EchoingThreshold() {
   const [victoryRewards, setVictoryRewards] = useState<{
     xp: number;
     gold: number;
-    items: { name: string; rarity: string }[];
+    items: { name: string; rarity: string; value?: number; description?: string; category?: string }[];
+    components: BeastComponent[];
     defeatedEnemies: string[];
   } | null>(null);
   const [targetedInteractable, setTargetedInteractable] = useState<{ hex: HexCell; type: 'chest' | 'portal' | 'door' } | null>(null);
@@ -3182,43 +3189,40 @@ export default function EchoingThreshold() {
     }
     
     if (victory) {
-      // Calculate XP from all enemies
-      const defeatedEnemies = combatState.enemies;
-      let totalXp = 0;
-      let totalGold = 0;
-      const lootItems: { name: string; rarity: string }[] = [];
-      const enemyNames: string[] = [];
+      // Use new D&D 5e loot engine that respects creature types
+      const defeatedEnemies = combatState.enemies.filter(e => !e.isActive);
+      const enemyNames: string[] = defeatedEnemies.map(e => e.name);
       
-      for (const enemy of defeatedEnemies) {
-        enemyNames.push(enemy.name);
-        // XP from CR
-        const xp = CR_TO_XP[enemy.cr] || Math.max(10, Math.floor(enemy.cr * 200));
-        totalXp += xp;
-        
-        // Gold drop based on CR (DMG-inspired scaling)
-        const crGoldBase = enemy.cr <= 1 ? 10 : enemy.cr <= 4 ? 50 : enemy.cr <= 10 ? 200 : enemy.cr <= 16 ? 1000 : 5000;
-        const goldDrop = Math.floor(crGoldBase * (0.5 + Math.random())) + Math.ceil(enemy.cr * 5);
-        totalGold += goldDrop;
-        
-        // Loot chance based on CR
-        const lootChance = enemy.isBoss ? 1.0 : (enemy.cr >= 2 ? 0.4 : enemy.cr >= 1 ? 0.25 : 0.15);
-        if (Math.random() < lootChance) {
-          const tableKey = enemy.isBoss ? "boss" : (enemy.cr >= 2 ? "rare" : enemy.cr >= 1 ? "uncommon" : "common");
-          const table = LOOT_TABLES[tableKey] || LOOT_TABLES.common;
-          const item = table[Math.floor(Math.random() * table.length)];
-          if (item.name !== "Gold Pieces") {
-            lootItems.push({ name: item.name, rarity: item.rarity });
-          } else {
-            totalGold += item.value * (Math.floor(Math.random() * 3) + 1);
-          }
-        }
-      }
+      // Generate loot using the comprehensive loot engine
+      const lootResult = generateCombatLoot(
+        defeatedEnemies.map(e => ({
+          name: e.name,
+          cr: e.cr,
+          isBoss: e.isBoss
+        }))
+      );
+      
+      // Log creature types for debugging
+      defeatedEnemies.forEach(e => {
+        const creatureType = getCreatureType(e.name);
+        console.log(`[Loot] ${e.name} is a ${creatureType} (CR ${e.cr})`);
+      });
+      
+      // Convert items to the expected format
+      const lootItems = lootResult.items.map(item => ({
+        name: item.name,
+        rarity: item.rarity,
+        value: item.value,
+        description: item.description,
+        category: item.category
+      }));
       
       // Show victory modal with rewards
       setVictoryRewards({
-        xp: totalXp,
-        gold: totalGold,
+        xp: lootResult.xp,
+        gold: lootResult.gold,
         items: lootItems,
+        components: lootResult.components,
         defeatedEnemies: enemyNames,
       });
     } else {
@@ -3424,11 +3428,13 @@ export default function EchoingThreshold() {
           totalDamageDealt += damageToEnemy;
           
           // Apply damage to this enemy
-          updatedEnemies = updatedEnemies.map(e => 
-            e.id === enemy.id 
-              ? { ...e, currentHp: Math.max(0, e.currentHp - damageToEnemy) }
-              : e
-          );
+          updatedEnemies = updatedEnemies.map(e => {
+            if (e.id === enemy.id) {
+              const newHp = Math.max(0, e.currentHp - damageToEnemy);
+              return { ...e, currentHp: newHp, isActive: newHp > 0 };
+            }
+            return e;
+          });
         }
         
         // Log all enemy results
@@ -3508,11 +3514,13 @@ export default function EchoingThreshold() {
           addDiceRoll(dieType, diceTotal, { modifier: dmgCalc.bonus, label: `${spellName} Damage` });
           
           // Apply damage to enemy
-          updatedEnemies = updatedEnemies.map(e => 
-            e.id === targetEnemy.id 
-              ? { ...e, currentHp: Math.max(0, e.currentHp - damageDealt) }
-              : e
-          );
+          updatedEnemies = updatedEnemies.map(e => {
+            if (e.id === targetEnemy.id) {
+              const newHp = Math.max(0, e.currentHp - damageDealt);
+              return { ...e, currentHp: newHp, isActive: newHp > 0 };
+            }
+            return e;
+          });
           
           addActivityLog(`${character.name} casts ${spellName} for ${damageDealt} ${damageType} damage!`, 'damage', { damage: damageDealt });
           
@@ -4792,41 +4800,94 @@ export default function EchoingThreshold() {
                 <div className="text-xl font-bold text-purple-300">+{victoryRewards?.xp} XP</div>
               </div>
               
-              {/* Gold Reward */}
-              <div className="p-3 rounded-lg bg-yellow-900/30 border border-yellow-700/50 flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Coins className="w-5 h-5 text-yellow-400" />
-                  <span className="text-yellow-200 font-medium">Gold</span>
+              {/* Gold Reward - only show if gold > 0 */}
+              {(victoryRewards?.gold ?? 0) > 0 && (
+                <div className="p-3 rounded-lg bg-yellow-900/30 border border-yellow-700/50 flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Coins className="w-5 h-5 text-yellow-400" />
+                    <span className="text-yellow-200 font-medium">Gold</span>
+                  </div>
+                  <div className="text-xl font-bold text-yellow-300">+{victoryRewards?.gold} gp</div>
                 </div>
-                <div className="text-xl font-bold text-yellow-300">+{victoryRewards?.gold} gp</div>
-              </div>
+              )}
               
-              {/* Loot Items */}
+              {/* Creature Components - pelts, fangs, essences, etc. */}
+              {victoryRewards?.components && victoryRewards.components.length > 0 && (
+                <div className="space-y-2">
+                  <div className="text-amber-200/70 text-sm font-medium flex items-center gap-2">
+                    <Skull className="w-4 h-4" />
+                    Harvested Components:
+                  </div>
+                  {victoryRewards.components.map((component, idx) => (
+                    <div 
+                      key={idx}
+                      className={`p-2 rounded-lg border flex items-center gap-2 ${
+                        component.rarity === 'rare' ? 'bg-orange-900/30 border-orange-700/50' :
+                        component.rarity === 'uncommon' ? 'bg-amber-900/30 border-amber-700/50' :
+                        'bg-stone-800/50 border-stone-600/50'
+                      }`}
+                    >
+                      <div className={`w-4 h-4 rounded-full ${
+                        component.rarity === 'rare' ? 'bg-orange-500' :
+                        component.rarity === 'uncommon' ? 'bg-amber-500' :
+                        'bg-stone-500'
+                      }`} />
+                      <div className="flex-1">
+                        <span className={`font-medium ${
+                          component.rarity === 'rare' ? 'text-orange-200' :
+                          component.rarity === 'uncommon' ? 'text-amber-200' :
+                          'text-stone-200'
+                        }`}>
+                          {component.name}
+                        </span>
+                        <p className="text-xs text-stone-400">{component.description}</p>
+                      </div>
+                      <span className="text-xs text-yellow-400 font-medium">{component.value} gp</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              
+              {/* Loot Items - magic items, equipment */}
               {victoryRewards?.items && victoryRewards.items.length > 0 && (
                 <div className="space-y-2">
-                  <div className="text-amber-200/70 text-sm font-medium">Loot Found:</div>
+                  <div className="text-amber-200/70 text-sm font-medium flex items-center gap-2">
+                    <Gift className="w-4 h-4" />
+                    Loot Found:
+                  </div>
                   {victoryRewards.items.map((item, idx) => (
                     <div 
                       key={idx}
                       className={`p-2 rounded-lg border flex items-center gap-2 ${
+                        item.rarity === 'legendary' ? 'bg-amber-900/40 border-amber-500/70' :
+                        item.rarity === 'very-rare' ? 'bg-purple-900/40 border-purple-600/60' :
                         item.rarity === 'rare' ? 'bg-blue-900/30 border-blue-700/50' :
                         item.rarity === 'uncommon' ? 'bg-green-900/30 border-green-700/50' :
                         'bg-stone-800/50 border-stone-700/50'
                       }`}
                     >
                       <Gift className={`w-4 h-4 ${
+                        item.rarity === 'legendary' ? 'text-amber-400' :
+                        item.rarity === 'very-rare' ? 'text-purple-400' :
                         item.rarity === 'rare' ? 'text-blue-400' :
                         item.rarity === 'uncommon' ? 'text-green-400' :
                         'text-stone-400'
                       }`} />
-                      <span className={`font-medium ${
-                        item.rarity === 'rare' ? 'text-blue-200' :
-                        item.rarity === 'uncommon' ? 'text-green-200' :
-                        'text-stone-200'
-                      }`}>
-                        {item.name}
-                      </span>
-                      <span className="text-xs text-stone-400 capitalize ml-auto">({item.rarity})</span>
+                      <div className="flex-1">
+                        <span className={`font-medium ${
+                          item.rarity === 'legendary' ? 'text-amber-200' :
+                          item.rarity === 'very-rare' ? 'text-purple-200' :
+                          item.rarity === 'rare' ? 'text-blue-200' :
+                          item.rarity === 'uncommon' ? 'text-green-200' :
+                          'text-stone-200'
+                        }`}>
+                          {item.name}
+                        </span>
+                        {item.description && (
+                          <p className="text-xs text-stone-400">{item.description}</p>
+                        )}
+                      </div>
+                      <span className="text-xs text-stone-400 capitalize">({item.rarity})</span>
                     </div>
                   ))}
                 </div>
@@ -4846,15 +4907,25 @@ export default function EchoingThreshold() {
                     // Add gold to session
                     const newGold = (session.gold || 0) + victoryRewards.gold;
                     
-                    // Add items to inventory
+                    // Add items and components to inventory
                     const currentInventory = Array.isArray(character.inventory) ? character.inventory : [];
                     const newItems = victoryRewards.items.map(item => ({
                       name: item.name,
-                      type: 'loot',
+                      type: item.category || 'loot',
                       quantity: 1,
                       rarity: item.rarity,
+                      value: item.value,
+                      description: item.description,
                     }));
-                    const updatedInventory = [...currentInventory, ...newItems];
+                    const newComponents = (victoryRewards.components || []).map(comp => ({
+                      name: comp.name,
+                      type: 'component',
+                      quantity: 1,
+                      rarity: comp.rarity,
+                      value: comp.value,
+                      description: comp.description,
+                    }));
+                    const updatedInventory = [...currentInventory, ...newItems, ...newComponents];
                     
                     // Update character with XP and inventory
                     await fetch(`/api/characters/${character.id}`, {
@@ -4877,9 +4948,16 @@ export default function EchoingThreshold() {
                     
                     queryClient.invalidateQueries({ queryKey: ['/api/threshold', id] });
                     
+                    const componentCount = victoryRewards.components?.length || 0;
+                    const itemCount = victoryRewards.items.length;
+                    const lootDesc = itemCount > 0 && componentCount > 0 
+                      ? `, ${itemCount} items, ${componentCount} components`
+                      : itemCount > 0 ? `, ${itemCount} items` 
+                      : componentCount > 0 ? `, ${componentCount} components` 
+                      : '';
                     toast({
                       title: "Rewards Claimed!",
-                      description: `+${victoryRewards.xp} XP, +${victoryRewards.gold} gold${victoryRewards.items.length > 0 ? `, ${victoryRewards.items.length} items` : ''}`,
+                      description: `+${victoryRewards.xp} XP${victoryRewards.gold > 0 ? `, +${victoryRewards.gold} gold` : ''}${lootDesc}`,
                     });
                     
                     setVictoryRewards(null);
