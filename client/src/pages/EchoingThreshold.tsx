@@ -933,20 +933,22 @@ function moveEnemyTowardTarget(
   enemy: CombatEnemy,
   targetPos: { q: number; r: number },
   mapCells: HexCell[],
-  allEnemies: CombatEnemy[]
+  allEnemies: CombatEnemy[],
+  additionalOccupied?: Set<string>
 ): { newPosition: { q: number; r: number }; movementUsed: number; moved: boolean } {
-  const speed = enemy.speed || 30;
+  const speed = enemy.movementRemaining || enemy.speed || 30;
   const maxHexes = Math.floor(speed / 5);
   
   let currentPos = { ...enemy.position };
   let hexesMoved = 0;
   
-  const occupiedPositions = new Set<string>();
+  const occupiedPositions = new Set<string>(additionalOccupied || []);
   for (const e of allEnemies) {
     if (e.id !== enemy.id && e.isActive) {
       occupiedPositions.add(`${e.position.q},${e.position.r}`);
     }
   }
+  occupiedPositions.add(`${targetPos.q},${targetPos.r}`);
   
   while (hexesMoved < maxHexes) {
     const currentDist = getHexDistance(currentPos, targetPos);
@@ -959,7 +961,6 @@ function moveEnemyTowardTarget(
     for (const neighbor of neighbors) {
       const neighborKey = `${neighbor.q},${neighbor.r}`;
       if (occupiedPositions.has(neighborKey)) continue;
-      if (neighbor.q === targetPos.q && neighbor.r === targetPos.r) continue;
       
       const cell = mapCells.find(c => c.q === neighbor.q && c.r === neighbor.r);
       if (!cell || cell.terrain === 'water' || cell.terrain === 'mountain') continue;
@@ -2408,6 +2409,8 @@ export default function EchoingThreshold() {
       return;
     }
     
+    const movedPositions = new Set<string>();
+    
     while (currentIdx < playerTurnIndex && currentIdx < turnOrder.length) {
       const turnEntry = turnOrder[currentIdx];
       
@@ -2432,9 +2435,10 @@ export default function EchoingThreshold() {
         
         if (bestAttackResult && !bestAttackResult.inRange) {
           if (currentMapState) {
-            const moveResult = moveEnemyTowardTarget(enemy, playerPos, currentMapState.cells, updatedEnemies);
+            const moveResult = moveEnemyTowardTarget(enemy, playerPos, currentMapState.cells, updatedEnemies, movedPositions);
             if (moveResult.moved) {
               logs.push(`${enemy.name} moves ${moveResult.movementUsed}ft closer.`);
+              movedPositions.add(`${moveResult.newPosition.q},${moveResult.newPosition.r}`);
               enemy = { 
                 ...enemy, 
                 position: { ...moveResult.newPosition },
@@ -3010,6 +3014,8 @@ export default function EchoingThreshold() {
     const playerPos = mapState?.playerPosition || { q: 0, r: 0 };
     let currentCells = mapState?.cells ? [...mapState.cells] : [];
     
+    const movedPositions = new Set<string>();
+    
     while (combatState.turnOrder[newTurnIndex].type !== "player") {
       const turnEntry = combatState.turnOrder[newTurnIndex];
       
@@ -3029,9 +3035,10 @@ export default function EchoingThreshold() {
           const bestAttackResult = findBestAttack(enemy, playerPos);
           
           if (bestAttackResult && !bestAttackResult.inRange && currentCells.length > 0) {
-            const moveResult = moveEnemyTowardTarget(enemy, playerPos, currentCells, updatedEnemies);
+            const moveResult = moveEnemyTowardTarget(enemy, playerPos, currentCells, updatedEnemies, movedPositions);
             if (moveResult.moved) {
               logs.push(`${enemy.name} moves ${moveResult.movementUsed}ft closer.`);
+              movedPositions.add(`${moveResult.newPosition.q},${moveResult.newPosition.r}`);
               enemy = { 
                 ...enemy, 
                 position: { ...moveResult.newPosition },
