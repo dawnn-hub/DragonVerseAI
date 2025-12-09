@@ -3735,6 +3735,13 @@ export default function EchoingThreshold() {
                 playerMaxHp: charMaxHp,
                 roundNumber: 1,
               });
+              
+              // If enemies have higher initiative, process their turns first
+              if (turnOrder[0].type !== "player") {
+                setTimeout(() => {
+                  processFirstEnemyTurns(enemies, turnOrder, charCurrentHp);
+                }, 500);
+              }
             }}
             onExit={returnToInn}
             onRest={(type) => {
