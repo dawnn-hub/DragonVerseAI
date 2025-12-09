@@ -39,7 +39,13 @@ Preferred communication style: Simple, everyday language.
 - **Theming**: Custom fantasy theme with parchment textures, medieval fonts (Cinzel, MedievalSharp), and a dark wood/gold color palette.
 - **Character Sheet**: PHB-accurate, including encumbrance (with visual progress bar), detailed AC breakdown, and full visibility for racial traits/features via expandable elements.
 - **Equipment & Inventory**: Dedicated slots for armor, shield, weapons, and attuned magic items (3-item limit enforced). Includes armor proficiency warnings, unarmored defense rules, and heavy armor strength requirements.
-- **Solo Play**: WoW-style action bar, canvas-based hex grid with fog of war, DiceRollOverlay, CharacterPanel, and CombatLog.
+- **Solo Play (Baldur's Gate 2 Infinity Engine Style HUD)**: 
+  - **Layout**: CSS grid with left column (220px), center viewport, right column (260px), bottom bar (128px)
+  - **Left Sidebar**: 2-column grid of quick action buttons (weapon, armor, inventory, spellbook, journal, map, character, target, rest, options) with stone texture backgrounds and hotkey labels
+  - **Right Portrait Column**: Stacked party/enemy portraits with HP bars overlaid directly on portraits (BG2-style), selection highlighting, and turn indicators
+  - **Bottom Command Bar**: Character portrait with HP overlay (left), 8-slot horizontal action bar (center), combat log pane (right)
+  - **Artwork Assets**: Generated stone textures, brass corner filigrees, portrait frames, and quick action button backgrounds stored in `attached_assets/generated_images/`
+  - **Components**: `BG2GameHUD`, `LeftQuickColumn`, `PortraitColumn`, `BottomCommandBar` in `client/src/components/BG2HUD/`
 - **Combat System**: Dedicated turn-based combat screen with initiative tracker, movement range highlighting, monster info panel, and combat-specific action bar.
 - **Spell Targeting System**: Visual spell range and area of effect indicators on hex grid. Shows purple range ring for valid target hexes, orange/red AoE overlay for cone/sphere/line/cube spells. Supports self-centered AoE (Thunderwave, Burning Hands) and targeted AoE (Fireball, Spirit Guardians).
 

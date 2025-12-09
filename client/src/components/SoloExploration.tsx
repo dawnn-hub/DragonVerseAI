@@ -612,17 +612,19 @@ export function SoloExploration({
         fullCharacter={fullCharacter}
       />
       
-      {/* Minimap - Top Right */}
-      <Minimap
-        zone={zone}
-        playerPosition={playerPosition}
-        revealedHexes={revealedHexes}
-        enemies={combatState?.enemies.filter(e => e.position && e.currentHp > 0).map(e => ({
-          id: e.id,
-          position: e.position
-        })) || []}
-        size="medium"
-      />
+      {/* Minimap - positioned to avoid portrait column overlap */}
+      <div className="absolute top-16 right-[280px] z-30">
+        <Minimap
+          zone={zone}
+          playerPosition={playerPosition}
+          revealedHexes={revealedHexes}
+          enemies={combatState?.enemies.filter(e => e.position && e.currentHp > 0).map(e => ({
+            id: e.id,
+            position: e.position
+          })) || []}
+          size="small"
+        />
+      </div>
       
       {/* Modal Overlays */}
       {fullCharacter && (
