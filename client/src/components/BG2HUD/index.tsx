@@ -1,7 +1,6 @@
 import { LeftQuickColumn } from './LeftQuickColumn';
 import { PortraitColumn } from './PortraitColumn';
 import { BottomCommandBar } from './BottomCommandBar';
-import brassCorner from '@assets/generated_images/brass_corner_filigree_decoration.png';
 import type { Character } from '@shared/schema';
 import type { CombatLogEntry } from '../CombatLogPanel';
 import type { CombatEnemy, InlineCombatState } from '../SoloExploration';
@@ -37,32 +36,6 @@ interface BG2GameHUDProps {
   onSelectTarget?: (id: string, type: 'player' | 'companion' | 'enemy') => void;
   onCastSpell?: (spellName: string) => void;
   fullCharacter?: Character | null;
-}
-
-function CornerDecoration({ position }: { position: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right' }) {
-  const rotations = {
-    'top-left': 'rotate-90',
-    'top-right': 'rotate-180',
-    'bottom-left': '',
-    'bottom-right': '-rotate-90'
-  };
-  
-  const positions = {
-    'top-left': 'top-0 left-0',
-    'top-right': 'top-0 right-0',
-    'bottom-left': 'bottom-0 left-0',
-    'bottom-right': 'bottom-0 right-0'
-  };
-  
-  return (
-    <div className={`absolute ${positions[position]} w-16 h-16 pointer-events-none z-50`}>
-      <img 
-        src={brassCorner} 
-        alt="" 
-        className={`w-full h-full object-contain ${rotations[position]} opacity-80`}
-      />
-    </div>
-  );
 }
 
 export function BG2GameHUD({
@@ -110,7 +83,6 @@ export function BG2GameHUD({
             onRest={onRest}
             isInCombat={isInCombat}
           />
-          <CornerDecoration position="top-left" />
         </div>
         
         <div className="row-span-1" />
@@ -148,7 +120,6 @@ export function BG2GameHUD({
             isInCombat={isInCombat}
             fullCharacter={fullCharacter}
           />
-          <CornerDecoration position="top-right" />
         </div>
         
         <div className="col-span-3 pointer-events-auto relative">
@@ -175,8 +146,6 @@ export function BG2GameHUD({
             combatLog={combatLog}
             fullCharacter={fullCharacter}
           />
-          <CornerDecoration position="bottom-left" />
-          <CornerDecoration position="bottom-right" />
         </div>
       </div>
     </div>
