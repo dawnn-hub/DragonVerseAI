@@ -2637,6 +2637,19 @@ export default function EchoingThreshold() {
             companions={explorationCompanions}
             biome={explorationBiome}
             mapSize={80}
+            combatState={combatState}
+            selectedEnemy={selectedEnemy}
+            onSelectEnemy={setSelectedEnemy}
+            onAttackEnemy={(enemy) => {
+              if (combatState) {
+                attackEnemyGlobal(enemy);
+              }
+            }}
+            onEndTurn={() => {
+              if (combatState) {
+                endPlayerTurnGlobal();
+              }
+            }}
             onEncounter={(encounter) => {
               const enemies: CombatEnemy[] = encounter.enemies.map((e, idx) => ({
                 id: e.id,
@@ -2671,7 +2684,6 @@ export default function EchoingThreshold() {
                 playerMaxHp: (character as unknown as { maxHitPoints?: number }).maxHitPoints || 20,
                 roundNumber: 1,
               });
-              setGameMode("combat");
             }}
             onExit={returnToInn}
             onRest={(type) => {
