@@ -4126,13 +4126,52 @@ export default function EchoingThreshold() {
               }
             }}
             onExit={returnToInn}
-            onRest={(type) => {
-              toast({
-                title: type === 'short' ? 'Short Rest Complete' : 'Long Rest Complete',
-                description: type === 'short' 
-                  ? 'You catch your breath and recover some strength.'
-                  : 'You feel fully refreshed after a good night\'s rest.'
-              });
+            onRest={async (type) => {
+              if (!character) return;
+              
+              if (type === 'long') {
+                try {
+                  const currentSpells = (character.spells as {
+                    known?: string[];
+                    slotsMax?: Record<string, number>;
+                    slotsUsed?: Record<string, number>;
+                  } | null) ?? {};
+                  
+                  const updatedSpells = {
+                    ...currentSpells,
+                    slotsUsed: {}
+                  };
+                  
+                  await fetch(`/api/characters/${character.id}`, {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    credentials: 'include',
+                    body: JSON.stringify({ 
+                      spells: updatedSpells,
+                      currentHitPoints: calculateMaxHP(character)
+                    })
+                  });
+                  
+                  queryClient.invalidateQueries({ queryKey: ['/api/threshold', id] });
+                  
+                  toast({
+                    title: 'Long Rest Complete',
+                    description: 'All spell slots and HP restored. You feel fully refreshed!'
+                  });
+                } catch (err) {
+                  console.error('Failed to restore spell slots:', err);
+                  toast({
+                    title: 'Long Rest Complete',
+                    description: 'You feel refreshed, but there was an issue saving.',
+                    variant: 'destructive'
+                  });
+                }
+              } else {
+                toast({
+                  title: 'Short Rest Complete',
+                  description: 'You catch your breath and recover some strength.'
+                });
+              }
             }}
             onOpenInventory={() => {
               toast({
