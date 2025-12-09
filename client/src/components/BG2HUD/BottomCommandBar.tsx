@@ -10,7 +10,9 @@ import {
   SkipForward,
   Sparkles,
   Flame,
-  Crown
+  Crown,
+  Hand,
+  Plus
 } from 'lucide-react';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import stoneTexture from '@assets/generated_images/medieval_stone_texture_tile.png';
@@ -19,6 +21,7 @@ import portraitFrame from '@assets/generated_images/portrait_frame_overlay.png';
 import { calculateMaxHP, calculateAC } from '@shared/combatStats';
 import type { Character } from '@shared/schema';
 import type { CombatLogEntry } from '../CombatLogPanel';
+import { SpellPanel, AbilityPanel, ItemPanel } from './ActionBarPanels';
 
 interface ActionSlot {
   id: string;
@@ -58,12 +61,17 @@ interface BottomCommandBarProps {
   movementRemaining?: number;
   maxMovement?: number;
   onAttack?: () => void;
-  onCastSpell?: (spellName: string) => void;
+  onCastSpell?: (spellName: string, level?: number) => void;
   onEndTurn?: () => void;
   onUseAbility?: (abilityName: string) => void;
+  onUseItem?: (itemName: string) => void;
+  onInteract?: () => void;
   combatLog?: CombatLogEntry[];
   fullCharacter?: Character | null;
   lastDiceRoll?: DiceRoll | null;
+  selectedTargetId?: string | null;
+  concentrationSpell?: { name: string; duration: number } | null;
+  nearbyInteractable?: { type: string; name: string } | null;
 }
 
 function ActionButton({
@@ -245,34 +253,46 @@ export function BottomCommandBar({
   onCastSpell,
   onEndTurn,
   onUseAbility,
+  onUseItem,
+  onInteract,
   combatLog = [],
   fullCharacter,
-  lastDiceRoll
+  lastDiceRoll,
+  selectedTargetId,
+  concentrationSpell,
+  nearbyInteractable
 }: BottomCommandBarProps) {
   const [hoveredSlot, setHoveredSlot] = useState<string | null>(null);
+  const [openPanel, setOpenPanel] = useState<'spell' | 'ability' | 'item' | null>(null);
   
   const playerMaxHp = fullCharacter ? calculateMaxHP(fullCharacter) : character.maxHp;
   const playerAC = fullCharacter ? calculateAC(fullCharacter) : character.ac;
   const hpPercent = Math.max(0, Math.min(100, (character.currentHp / playerMaxHp) * 100));
   
+  const togglePanel = (panel: 'spell' | 'ability' | 'item') => {
+    setOpenPanel(openPanel === panel ? null : panel);
+  };
+  
+  const hasInteractable = !!nearbyInteractable;
+  
   const combatSlots: ActionSlot[] = isInCombat ? [
     { id: 'attack', icon: Sword, label: 'Attack', hotkey: '1', type: 'attack', onClick: onAttack, disabled: actionUsed || !isPlayerTurn },
-    { id: 'spell1', icon: Wand2, label: 'Cast Spell', hotkey: '2', type: 'spell', onClick: () => onCastSpell?.('Magic Missile'), disabled: actionUsed || !isPlayerTurn },
-    { id: 'ability1', icon: Zap, label: 'Special Ability', hotkey: '3', type: 'ability', onClick: () => onUseAbility?.('Second Wind'), disabled: bonusUsed || !isPlayerTurn },
-    { id: 'defend', icon: Shield, label: 'Dodge', hotkey: '4', type: 'ability', onClick: () => {}, disabled: actionUsed || !isPlayerTurn },
-    { id: 'item', icon: Heart, label: 'Use Potion', hotkey: '5', type: 'item', disabled: !isPlayerTurn },
-    { id: 'target', icon: Target, label: 'Select Target', hotkey: '6', type: 'ability' },
-    { id: 'move', icon: Footprints, label: `Move (${movementRemaining}ft)`, hotkey: '7', type: 'ability' },
-    { id: 'endturn', icon: SkipForward, label: 'End Turn', hotkey: 'Space', type: 'ability', onClick: onEndTurn, disabled: !isPlayerTurn },
+    { id: 'spell', icon: Wand2, label: 'Cast Spell', hotkey: '2', type: 'spell', onClick: () => togglePanel('spell'), disabled: !isPlayerTurn },
+    { id: 'ability', icon: Sparkles, label: 'Use Ability', hotkey: '3', type: 'ability', onClick: () => togglePanel('ability'), disabled: !isPlayerTurn },
+    { id: 'item', icon: Heart, label: 'Use Item', hotkey: '4', type: 'item', onClick: () => togglePanel('item'), disabled: !isPlayerTurn },
+    { id: 'slot5', icon: Plus, label: 'Quick Slot', hotkey: '5', type: 'empty' },
+    { id: 'slot6', icon: Plus, label: 'Quick Slot', hotkey: '6', type: 'empty' },
+    { id: 'slot7', icon: Plus, label: 'Quick Slot', hotkey: '7', type: 'empty' },
+    { id: 'endturn', icon: SkipForward, label: 'End Turn', hotkey: '8', type: 'ability', onClick: onEndTurn, disabled: !isPlayerTurn },
   ] : [
-    { id: 'interact', icon: Target, label: 'Interact', hotkey: '1', type: 'ability' },
-    { id: 'spell1', icon: Wand2, label: 'Cast Spell', hotkey: '2', type: 'spell' },
-    { id: 'ability1', icon: Sparkles, label: 'Use Ability', hotkey: '3', type: 'ability' },
-    { id: 'item', icon: Heart, label: 'Use Item', hotkey: '4', type: 'item' },
-    { id: 'slot5', icon: Flame, label: 'Empty', hotkey: '5', type: 'empty' },
-    { id: 'slot6', icon: Flame, label: 'Empty', hotkey: '6', type: 'empty' },
-    { id: 'slot7', icon: Flame, label: 'Empty', hotkey: '7', type: 'empty' },
-    { id: 'slot8', icon: Flame, label: 'Empty', hotkey: '8', type: 'empty' },
+    { id: 'interact', icon: Hand, label: nearbyInteractable ? `Interact: ${nearbyInteractable.name}` : 'Interact', hotkey: '1', type: 'ability', onClick: onInteract, disabled: !hasInteractable },
+    { id: 'spell', icon: Wand2, label: 'Cast Spell', hotkey: '2', type: 'spell', onClick: () => togglePanel('spell') },
+    { id: 'ability', icon: Sparkles, label: 'Use Ability', hotkey: '3', type: 'ability', onClick: () => togglePanel('ability') },
+    { id: 'item', icon: Heart, label: 'Use Item', hotkey: '4', type: 'item', onClick: () => togglePanel('item') },
+    { id: 'slot5', icon: Plus, label: 'Quick Slot', hotkey: '5', type: 'empty' },
+    { id: 'slot6', icon: Plus, label: 'Quick Slot', hotkey: '6', type: 'empty' },
+    { id: 'slot7', icon: Plus, label: 'Quick Slot', hotkey: '7', type: 'empty' },
+    { id: 'slot8', icon: Plus, label: 'Quick Slot', hotkey: '8', type: 'empty' },
   ];
 
   return (
@@ -376,6 +396,42 @@ export function BottomCommandBar({
             size={slot.id === 'attack' || slot.id === 'endturn' ? 'large' : 'normal'}
           />
         ))}
+        
+        {fullCharacter && (
+          <>
+            <SpellPanel
+              isOpen={openPanel === 'spell'}
+              onClose={() => setOpenPanel(null)}
+              character={fullCharacter}
+              onCastSpell={(spellName, level) => {
+                onCastSpell?.(spellName, level);
+                setOpenPanel(null);
+              }}
+              selectedTargetId={selectedTargetId}
+              concentrationSpell={concentrationSpell}
+            />
+            
+            <AbilityPanel
+              isOpen={openPanel === 'ability'}
+              onClose={() => setOpenPanel(null)}
+              character={fullCharacter}
+              onUseAbility={(abilityName) => {
+                onUseAbility?.(abilityName);
+                setOpenPanel(null);
+              }}
+            />
+            
+            <ItemPanel
+              isOpen={openPanel === 'item'}
+              onClose={() => setOpenPanel(null)}
+              character={fullCharacter}
+              onUseItem={(itemName) => {
+                onUseItem?.(itemName);
+                setOpenPanel(null);
+              }}
+            />
+          </>
+        )}
       </div>
       
       <div className="absolute right-[360px] top-2 bottom-2 w-[2px] bg-gradient-to-b from-amber-800/50 via-amber-600/30 to-amber-800/50" />

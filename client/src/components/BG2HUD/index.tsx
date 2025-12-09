@@ -45,8 +45,13 @@ interface BG2GameHUDProps {
   onAttackEnemy?: (enemy: CombatEnemy) => void;
   onEndTurn?: () => void;
   onSelectTarget?: (id: string, type: 'player' | 'companion' | 'enemy') => void;
-  onCastSpell?: (spellName: string) => void;
+  onCastSpell?: (spellName: string, level?: number) => void;
+  onUseAbility?: (abilityName: string) => void;
+  onUseItem?: (itemName: string) => void;
+  onInteract?: () => void;
   fullCharacter?: Character | null;
+  concentrationSpell?: { name: string; duration: number } | null;
+  nearbyInteractable?: { type: string; name: string } | null;
 }
 
 export function BG2GameHUD({
@@ -65,7 +70,12 @@ export function BG2GameHUD({
   onEndTurn,
   onSelectTarget,
   onCastSpell,
-  fullCharacter
+  onUseAbility,
+  onUseItem,
+  onInteract,
+  fullCharacter,
+  concentrationSpell,
+  nearbyInteractable
 }: BG2GameHUDProps) {
   const isInCombat = !!combatState;
   const isPlayerTurn = combatState && combatState.turnOrder[combatState.currentTurnIndex]?.type === 'player';
@@ -157,9 +167,15 @@ export function BG2GameHUD({
             onAttack={handleAttack}
             onCastSpell={onCastSpell}
             onEndTurn={onEndTurn}
+            onUseAbility={onUseAbility}
+            onUseItem={onUseItem}
+            onInteract={onInteract}
             combatLog={combatLog}
             fullCharacter={fullCharacter}
             lastDiceRoll={lastDiceRoll}
+            selectedTargetId={selectedTargetId}
+            concentrationSpell={concentrationSpell}
+            nearbyInteractable={nearbyInteractable}
           />
         </div>
       </div>

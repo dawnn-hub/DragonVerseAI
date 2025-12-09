@@ -152,11 +152,13 @@ interface SoloExplorationProps {
   gameTime?: { hour: number; minute: number };
   weatherType?: 'clear' | 'cloudy' | 'rain' | 'storm' | 'snow';
   concentrationSpell?: { name: string; duration: number } | null;
-  onCastSpell?: (spellName: string) => void;
+  onCastSpell?: (spellName: string, level?: number) => void;
   onEndConcentration?: () => void;
   lastDiceRoll?: DiceRoll | null;
   externalCombatLog?: CombatLogEntry[];
   onReturnToInn?: () => void;
+  onUseAbility?: (abilityName: string) => void;
+  onUseItem?: (itemName: string) => void;
 }
 
 export function SoloExploration({
@@ -187,7 +189,9 @@ export function SoloExploration({
   onEndConcentration,
   lastDiceRoll,
   externalCombatLog = [],
-  onReturnToInn
+  onReturnToInn,
+  onUseAbility,
+  onUseItem
 }: SoloExplorationProps) {
   const [zone, setZone] = useState<MapZone | null>(null);
   const [playerPosition, setPlayerPosition] = useState({ q: 0, r: 0 });
@@ -617,9 +621,40 @@ export function SoloExploration({
         onEndTurn={onEndTurn}
         onSelectTarget={handleSelectTarget}
         onCastSpell={onCastSpell}
+        onUseAbility={onUseAbility}
+        onUseItem={onUseItem}
+        onInteract={() => {
+          const currentHex = zone?.hexes.get(hexKey(playerPosition.q, playerPosition.r));
+          if (currentHex?.pointOfInterest) {
+            addNarrativeEntry(`You interact with the ${currentHex.pointOfInterest}.`, 'exploration');
+          } else if (currentHex?.object && currentHex.object !== 'none') {
+            addNarrativeEntry(`You interact with the ${currentHex.object}.`, 'exploration');
+          }
+        }}
         fullCharacter={fullCharacter}
         lastDiceRoll={lastDiceRoll}
         onReturnToInn={onReturnToInn}
+        concentrationSpell={concentrationSpell}
+        nearbyInteractable={(() => {
+          const currentHex = zone?.hexes.get(hexKey(playerPosition.q, playerPosition.r));
+          if (currentHex?.pointOfInterest) {
+            return { type: currentHex.pointOfInterest, name: currentHex.pointOfInterest };
+          }
+          if (currentHex?.object && currentHex.object !== 'none') {
+            return { type: currentHex.object, name: currentHex.object };
+          }
+          const neighbors = getHexNeighbors(playerPosition.q, playerPosition.r);
+          for (const neighbor of neighbors) {
+            const hex = zone?.hexes.get(hexKey(neighbor.q, neighbor.r));
+            if (hex?.pointOfInterest) {
+              return { type: hex.pointOfInterest, name: hex.pointOfInterest };
+            }
+            if (hex?.object && hex.object !== 'none') {
+              return { type: hex.object, name: hex.object };
+            }
+          }
+          return null;
+        })()}
       />
       
       {/* Minimap - positioned next to portrait column */}
