@@ -139,10 +139,12 @@ export function SoloExploration({
   const [playerPosition, setPlayerPosition] = useState({ q: 0, r: 0 });
   const [travelState, setTravelState] = useState<TravelState | null>(null);
   const [visibleHexes, setVisibleHexes] = useState<Set<string>>(new Set());
+  const [revealedHexes, setRevealedHexes] = useState<Set<string>>(new Set());
   const [movementPoints, setMovementPoints] = useState(character.speed / 5);
   const [explorationLog, setExplorationLog] = useState<ExplorationLog[]>([]);
   const [selectedHex, setSelectedHex] = useState<{ q: number; r: number } | null>(null);
   const [highlightedHexes, setHighlightedHexes] = useState<Set<string>>(new Set());
+  const [hexMovementCosts, setHexMovementCosts] = useState<Map<string, { cost: number; steps: number }>>(new Map());
   const [isResting, setIsResting] = useState(false);
   const [entities, setEntities] = useState<{
     id: string;
@@ -200,6 +202,11 @@ export function SoloExploration({
   useEffect(() => {
     const newVisible = calculateVisibility(playerPosition);
     setVisibleHexes(newVisible);
+    setRevealedHexes(prev => {
+      const updated = new Set(prev);
+      newVisible.forEach(hex => updated.add(hex));
+      return updated;
+    });
     
     const playerEntity = {
       id: 'player',
@@ -233,7 +240,9 @@ export function SoloExploration({
     
     const movable = getMovableHexes(currentHex, zone, movementPoints);
     const highlighted = new Set(movable.map(h => hexKey(h.q, h.r)));
+    const costs = new Map(movable.map(h => [hexKey(h.q, h.r), { cost: h.cost, steps: h.steps }]));
     setHighlightedHexes(highlighted);
+    setHexMovementCosts(costs);
   }, [zone, playerPosition, movementPoints]);
   
   const addLog = useCallback((message: string, type: ExplorationLog['type']) => {
@@ -260,37 +269,43 @@ export function SoloExploration({
     
     const distance = hexDistance(playerPosition.q, playerPosition.r, q, r);
     
-    if (distance > 1) {
-      setSelectedHex({ q, r });
-      return;
-    }
-    
     if (!targetHex.isWalkable) {
       addLog(`You cannot move there - the path is blocked.`, 'system');
       return;
     }
     
-    if (targetHex.movementCost > movementPoints) {
-      addLog(`Not enough movement remaining. Rest to recover.`, 'system');
+    if (!highlightedHexes.has(targetKey)) {
+      if (distance > movementPoints) {
+        addLog(`Too far to reach this turn. Rest to recover movement.`, 'system');
+      } else {
+        addLog(`Cannot reach that hex - path may be blocked.`, 'system');
+      }
+      setSelectedHex({ q, r });
       return;
     }
     
-    const newMovementPoints = movementPoints - targetHex.movementCost;
+    const moveData = hexMovementCosts.get(targetKey) ?? { cost: 1, steps: 1 };
+    const { cost: moveCost, steps: moveSteps } = moveData;
+    
+    const newMovementPoints = movementPoints - moveCost;
     setMovementPoints(newMovementPoints);
     setPlayerPosition({ q, r });
     
-    const newTravelState = updateTravelState(travelState, targetHex);
-    setTravelState(newTravelState);
+    let updatedTravelState = travelState;
+    for (let i = 0; i < moveSteps; i++) {
+      updatedTravelState = updateTravelState(updatedTravelState, targetHex);
+    }
+    setTravelState(updatedTravelState);
     
     const terrainName = targetHex.terrain.replace('_', ' ');
     if (targetHex.isRoad) {
-      addLog(`You travel along the road.`, 'movement');
+      addLog(`You travel ${moveSteps} hex${moveSteps > 1 ? 'es' : ''} along the road.`, 'movement');
     } else {
-      addLog(`You move through ${terrainName}.`, 'movement');
+      addLog(`You move ${moveSteps} hex${moveSteps > 1 ? 'es' : ''} through ${terrainName} (cost: ${moveCost}).`, 'movement');
     }
     
     const encounterResult = checkForEncounter(
-      newTravelState,
+      updatedTravelState,
       targetHex,
       zone,
       character.level,
@@ -308,7 +323,7 @@ export function SoloExploration({
     if (targetHex.pointOfInterest === 'exit') {
       addLog(`You've found an exit from this area!`, 'discovery');
     }
-  }, [zone, travelState, playerPosition, movementPoints, character, companions, addLog]);
+  }, [zone, travelState, playerPosition, movementPoints, character, companions, addLog, highlightedHexes, hexMovementCosts]);
   
   const handleEncounterResult = useCallback((result: EncounterResult, hex: HexCell) => {
     if (result.encounterType === 'event') {
@@ -410,7 +425,7 @@ export function SoloExploration({
           zone={zone}
           playerPosition={playerPosition}
           entities={entities}
-          visibleHexes={visibleHexes}
+          visibleHexes={revealedHexes}
           selectedHex={selectedHex}
           highlightedHexes={highlightedHexes}
           onHexClick={handleHexClick}
