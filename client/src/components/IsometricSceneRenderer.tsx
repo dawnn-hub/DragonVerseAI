@@ -395,7 +395,7 @@ export function IsometricSceneRenderer({
       }
       entityContainer.addChild(selectionCircle);
       
-      const charTexture = getCharacterTexture(entity.type, entity.spriteType);
+      const charTexture = entity.type !== 'enemy' ? getCharacterTexture(entity.type, entity.spriteType) : null;
       if (charTexture) {
         const charSprite = new PIXI.Sprite(charTexture);
         charSprite.anchor.set(0.5, 0.9);
@@ -404,17 +404,29 @@ export function IsometricSceneRenderer({
       } else {
         const fallbackChar = new PIXI.Graphics();
         let bodyColor: number;
+        let headColor = 0xf5deb3;
         switch (entity.type) {
           case 'player': bodyColor = 0x3b82f6; break;
           case 'ally': case 'companion': bodyColor = 0x22c55e; break;
-          case 'enemy': bodyColor = 0xef4444; break;
+          case 'enemy': 
+            bodyColor = 0xef4444;
+            headColor = 0x8b4513;
+            break;
           default: bodyColor = 0xfbbf24;
         }
         
         fallbackChar.circle(0, -22, 8);
-        fallbackChar.fill(0xf5deb3);
+        fallbackChar.fill(headColor);
         fallbackChar.roundRect(-10, -14, 20, 22, 4);
         fallbackChar.fill(bodyColor);
+        
+        if (entity.type === 'enemy') {
+          const enemyIcon = new PIXI.Graphics();
+          enemyIcon.moveTo(-5, -8);
+          enemyIcon.lineTo(0, -3);
+          enemyIcon.lineTo(5, -8);
+          enemyIcon.stroke({ width: 2, color: 0xffffff });
+        }
         
         entityContainer.addChild(fallbackChar);
       }

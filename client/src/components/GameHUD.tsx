@@ -836,9 +836,17 @@ export function GameHUD({
                     disabled={combatState?.playerActionUsed || !selectedEnemy || !isPlayerTurn}
                     hotkey="A" />
                   <RuneActionButton icon={Wand2} label="Cast Spell" variant="spell" size="large"
-                    disabled={combatState?.playerActionUsed || !isPlayerTurn}
+                    onClick={() => {
+                      const combatSpell = preparedSpells.find(s => !s.isHealing && !s.isBuff);
+                      if (combatSpell) onCastSpell?.(combatSpell.name);
+                    }}
+                    disabled={combatState?.playerActionUsed || !isPlayerTurn || preparedSpells.filter(s => !s.isHealing && !s.isBuff).length === 0}
                     hotkey="S" />
                   <RuneActionButton icon={Zap} label="Bonus Action" variant="bonus"
+                    onClick={() => {
+                      const bonusSpell = preparedSpells.find(s => s.isHealing);
+                      if (bonusSpell) onCastSpell?.(bonusSpell.name);
+                    }}
                     disabled={combatState?.playerBonusUsed || !isPlayerTurn}
                     hotkey="B" />
                   <RuneActionButton icon={Package} label="Use Item" variant="utility"
