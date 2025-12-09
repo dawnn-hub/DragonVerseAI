@@ -214,6 +214,7 @@ export function SoloExploration({
   const [showQuestLog, setShowQuestLog] = useState(false);
   const [narrativeEntries, setNarrativeEntries] = useState<LogEntry[]>([]);
   const [inventoryTab, setInventoryTab] = useState<'equipment' | 'inventory' | 'spells'>('equipment');
+  const [selectedTargetId, setSelectedTargetId] = useState<string | null>(null);
   
   const addNarrativeEntry = useCallback((message: string, type: LogEntry['type']) => {
     const entry: LogEntry = {
@@ -339,8 +340,13 @@ export function SoloExploration({
   }, [zone, playerPosition, movementPoints]);
   
   useEffect(() => {
+    setSelectedTargetId(selectedEnemy ? selectedEnemy.id : null);
+  }, [selectedEnemy]);
+  
+  useEffect(() => {
     if (!combatState) {
       setEntities(prev => prev.filter(e => e.type !== 'enemy'));
+      setSelectedTargetId(null);
       return;
     }
     
@@ -373,6 +379,17 @@ export function SoloExploration({
     ]);
   }, []);
   
+  const handleSelectTarget = useCallback((id: string, type: 'player' | 'companion' | 'enemy') => {
+    setSelectedTargetId(id);
+    
+    if (type === 'enemy' && combatState && onSelectEnemy) {
+      const enemy = combatState.enemies.find(e => e.id === id);
+      if (enemy) {
+        onSelectEnemy(enemy);
+      }
+    }
+  }, [combatState, onSelectEnemy]);
+  
   const handleHexClick = useCallback((q: number, r: number) => {
     if (!zone || !travelState) return;
     
@@ -380,12 +397,12 @@ export function SoloExploration({
     const targetHex = zone.hexes.get(targetKey);
     if (!targetHex) return;
     
-    if (combatState && onSelectEnemy) {
+    if (combatState) {
       const enemyOnHex = combatState.enemies.find(
         e => e.position && e.position.q === q && e.position.r === r && e.currentHp > 0
       );
       if (enemyOnHex) {
-        onSelectEnemy(enemyOnHex);
+        handleSelectTarget(enemyOnHex.id, 'enemy');
         addLog(`Target selected: ${enemyOnHex.name}`, 'combat');
         return;
       }
@@ -584,8 +601,8 @@ export function SoloExploration({
         />
       </div>
       
-      {/* Location Info - Top Left (offset for combat initiative ladder) */}
-      <div className={`absolute top-14 ${combatState ? 'left-24' : 'left-4'} bg-black/70 backdrop-blur-sm rounded-lg p-3 text-white max-w-xs z-30 transition-all`}>
+      {/* Location Info - Top Left (offset for party panel) */}
+      <div className="absolute top-14 left-80 bg-black/70 backdrop-blur-sm rounded-lg p-3 text-white max-w-xs z-30 transition-all">
         <h3 className="font-bold text-amber-400 flex items-center gap-2 font-serif">
           <MapPin className="w-4 h-4" />
           {zone.name}
@@ -621,6 +638,7 @@ export function SoloExploration({
         maxMovementPoints={maxMovementPoints}
         combatState={combatState}
         selectedEnemy={selectedEnemy}
+        selectedTargetId={selectedTargetId}
         onRest={handleRest}
         onOpenInventory={() => {
           setInventoryTab('inventory');
@@ -634,6 +652,7 @@ export function SoloExploration({
         onAttackEnemy={onAttackEnemy}
         onEndTurn={onEndTurn}
         onSelectPartyMember={() => {}}
+        onSelectTarget={handleSelectTarget}
         inGameTime={gameTime}
         weatherType={weatherType}
         activeBuffs={activeBuffs}

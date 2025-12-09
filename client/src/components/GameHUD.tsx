@@ -36,6 +36,7 @@ import {
   Swords
 } from 'lucide-react';
 import type { ExplorationCharacter, ExplorationCompanion, CombatEnemy, InlineCombatState } from './SoloExploration';
+import { PartyCombatPanel } from './PartyCombatPanel';
 
 interface Condition {
   id: string;
@@ -73,6 +74,7 @@ interface GameHUDProps {
   maxMovementPoints: number;
   combatState?: InlineCombatState | null;
   selectedEnemy?: CombatEnemy | null;
+  selectedTargetId?: string | null;
   conditions?: Condition[];
   activeBuffs?: ActiveBuff[];
   preparedSpells?: PreparedSpell[];
@@ -85,6 +87,7 @@ interface GameHUDProps {
   onAttackEnemy?: (enemy: CombatEnemy) => void;
   onEndTurn?: () => void;
   onSelectPartyMember?: (id: string) => void;
+  onSelectTarget?: (id: string, type: 'player' | 'companion' | 'enemy') => void;
   onEndConcentration?: () => void;
   onCastSpell?: (spellName: string) => void;
   onRemoveBuff?: (buffId: string) => void;
@@ -480,6 +483,7 @@ export function GameHUD({
   maxMovementPoints,
   combatState,
   selectedEnemy,
+  selectedTargetId,
   conditions = [],
   activeBuffs = [],
   preparedSpells = [],
@@ -492,6 +496,7 @@ export function GameHUD({
   onAttackEnemy,
   onEndTurn,
   onSelectPartyMember,
+  onSelectTarget,
   onEndConcentration,
   onCastSpell,
   onRemoveBuff
@@ -711,72 +716,17 @@ export function GameHUD({
       )}
 
       {/* ════════════════════════════════════════════════════════════════════
-          INITIATIVE LADDER - Slides in from left during combat
+          PARTY/COMBAT PANEL - Always visible on left side
       ════════════════════════════════════════════════════════════════════ */}
-      <div className={`absolute left-0 top-24 z-40 transition-all duration-700 ease-out ${
-        isInCombat ? 'translate-x-0 opacity-100' : '-translate-x-full opacity-0'
-      }`}>
-        {combatState && (
-          <OrnateFrame className="ml-4 w-24">
-            <div className="py-3">
-              <div className="text-center mb-3 px-2">
-                <div className="text-red-400 font-bold text-xs font-mono tracking-wider">INITIATIVE</div>
-                <div className="mt-1 flex items-center justify-center gap-2">
-                  <div className="w-2 h-2 rounded-full bg-red-500 animate-pulse shadow-lg shadow-red-500/50" />
-                  <span className="text-amber-300 font-bold font-mono">R{combatState.roundNumber}</span>
-                </div>
-              </div>
-              
-              <div className="px-2 space-y-2 max-h-[350px] overflow-y-auto">
-                {combatState.turnOrder.map((turn, idx) => {
-                  const isCurrentTurn = idx === combatState.currentTurnIndex;
-                  const enemy = combatState.enemies.find(e => e.id === turn.id);
-                  const isPlayer = turn.type === 'player';
-                  const isCompanion = turn.type === 'companion';
-                  const name = isPlayer ? character.name : enemy?.name || 'Unknown';
-                  const initials = name.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase();
-                  const isDead = !isPlayer && enemy && enemy.currentHp <= 0;
-
-                  return (
-                    <div
-                      key={turn.id}
-                      className={`relative flex flex-col items-center p-2 rounded-lg transition-all duration-300 ${
-                        isCurrentTurn
-                          ? 'bg-gradient-to-r from-amber-800/80 to-amber-900/60 border-2 border-amber-400 shadow-lg scale-105'
-                          : isDead
-                          ? 'opacity-30'
-                          : 'bg-stone-800/50 border border-stone-700/50'
-                      }`}
-                    >
-                      <div className={`w-12 h-12 rounded-full flex items-center justify-center border-2 ${
-                        isPlayer ? 'bg-gradient-to-br from-green-700 to-green-900 border-green-400' :
-                        isCompanion ? 'bg-gradient-to-br from-blue-700 to-blue-900 border-blue-400' :
-                        'bg-gradient-to-br from-red-700 to-red-900 border-red-400'
-                      } shadow-lg`}>
-                        {isDead ? (
-                          <Skull className="w-5 h-5 text-red-300" />
-                        ) : (
-                          <span className="text-white font-bold text-sm">{initials}</span>
-                        )}
-                      </div>
-                      
-                      <div className="mt-1 px-2 py-0.5 bg-black/60 rounded text-center">
-                        <span className="text-[10px] text-gray-400 font-mono">{turn.initiative}</span>
-                      </div>
-                      
-                      {isCurrentTurn && (
-                        <div className="absolute -right-1 top-1/2 -translate-y-1/2">
-                          <ChevronRight className="w-4 h-4 text-amber-400 animate-pulse" />
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </OrnateFrame>
-        )}
-      </div>
+      <PartyCombatPanel
+        character={character}
+        companions={companions}
+        combatState={combatState}
+        selectedTargetId={selectedTargetId}
+        conditions={conditions}
+        hasInspiration={hasInspiration}
+        onSelectTarget={onSelectTarget}
+      />
 
       {/* ════════════════════════════════════════════════════════════════════
           BOTTOM HUD - Party portraits, action bar, quick buttons
