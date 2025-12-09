@@ -436,51 +436,51 @@ function applyDamageWithResistances(
 }
 
 const ENCOUNTER_MONSTERS: Record<string, Omit<CombatEnemy, "id" | "position" | "initiative" | "isActive" | "movementRemaining" | "conditions" | "hasUsedReaction">> = {
-  goblin: { name: "Goblin", maxHp: 7, currentHp: 7, temporaryHp: 0, ac: 15, speed: 30, attacks: [
+  goblin: { name: "Goblin", maxHp: 7, currentHp: 7, temporaryHp: 0, ac: 15, speed: 30, spriteType: 'enemy_goblin', attacks: [
     { name: "Scimitar", damage: "1d6+2", toHit: 4, range: { type: 'melee', normal: 5 } },
     { name: "Shortbow", damage: "1d6+2", toHit: 4, range: { type: 'ranged', normal: 80, long: 320 } }
   ], cr: 0.25, creatureType: 'humanoid', resistances: [], immunities: [], vulnerabilities: [], conditionImmunities: [] },
-  skeleton: { name: "Skeleton", maxHp: 13, currentHp: 13, temporaryHp: 0, ac: 13, speed: 30, attacks: [
+  skeleton: { name: "Skeleton", maxHp: 13, currentHp: 13, temporaryHp: 0, ac: 13, speed: 30, spriteType: 'enemy_skeleton', attacks: [
     { name: "Shortsword", damage: "1d6+2", toHit: 4, range: { type: 'melee', normal: 5 } },
     { name: "Shortbow", damage: "1d6+2", toHit: 4, range: { type: 'ranged', normal: 80, long: 320 } }
   ], cr: 0.25, creatureType: 'undead', resistances: [], immunities: ['poison'], vulnerabilities: ['bludgeoning'], conditionImmunities: ['exhaustion', 'poisoned'] },
-  wolf: { name: "Wolf", maxHp: 11, currentHp: 11, temporaryHp: 0, ac: 13, speed: 40, attacks: [
+  wolf: { name: "Wolf", maxHp: 11, currentHp: 11, temporaryHp: 0, ac: 13, speed: 40, spriteType: 'enemy_wolf', attacks: [
     { name: "Bite", damage: "2d4+2", toHit: 4, range: { type: 'melee', normal: 5 } }
   ], cr: 0.25, creatureType: 'beast', resistances: [], immunities: [], vulnerabilities: [], conditionImmunities: [] },
-  zombie: { name: "Zombie", maxHp: 22, currentHp: 22, temporaryHp: 0, ac: 8, speed: 20, attacks: [
+  zombie: { name: "Zombie", maxHp: 22, currentHp: 22, temporaryHp: 0, ac: 8, speed: 20, spriteType: 'enemy_skeleton', attacks: [
     { name: "Slam", damage: "1d6+1", toHit: 3, range: { type: 'melee', normal: 5 } }
   ], cr: 0.25, creatureType: 'undead', resistances: [], immunities: ['poison'], vulnerabilities: [], conditionImmunities: ['poisoned'] },
-  orc: { name: "Orc", maxHp: 15, currentHp: 15, temporaryHp: 0, ac: 13, speed: 30, attacks: [
+  orc: { name: "Orc", maxHp: 15, currentHp: 15, temporaryHp: 0, ac: 13, speed: 30, spriteType: 'enemy_orc', attacks: [
     { name: "Greataxe", damage: "1d12+3", toHit: 5, range: { type: 'melee', normal: 5 } },
     { name: "Javelin", damage: "1d6+3", toHit: 5, range: { type: 'thrown', normal: 30, long: 120 } }
   ], cr: 0.5, creatureType: 'humanoid', resistances: [], immunities: [], vulnerabilities: [], conditionImmunities: [] },
-  spider: { name: "Giant Spider", maxHp: 26, currentHp: 26, temporaryHp: 0, ac: 14, speed: 30, attacks: [
+  spider: { name: "Giant Spider", maxHp: 26, currentHp: 26, temporaryHp: 0, ac: 14, speed: 30, spriteType: 'enemy_spider', attacks: [
     { name: "Bite", damage: "1d8+3", toHit: 5, range: { type: 'melee', normal: 5 } },
     { name: "Web", damage: "0", toHit: 5, range: { type: 'ranged', normal: 30, long: 60 } }
   ], cr: 1, creatureType: 'beast', resistances: [], immunities: [], vulnerabilities: [], conditionImmunities: [] },
-  bugbear: { name: "Bugbear", maxHp: 27, currentHp: 27, temporaryHp: 0, ac: 16, speed: 30, attacks: [
+  bugbear: { name: "Bugbear", maxHp: 27, currentHp: 27, temporaryHp: 0, ac: 16, speed: 30, spriteType: 'enemy_goblin', attacks: [
     { name: "Morningstar", damage: "2d8+2", toHit: 4, range: { type: 'melee', normal: 5 } },
     { name: "Javelin", damage: "1d6+2", toHit: 4, range: { type: 'thrown', normal: 30, long: 120 } }
   ], cr: 1, creatureType: 'humanoid', resistances: [], immunities: [], vulnerabilities: [], conditionImmunities: [] },
-  ogre: { name: "Ogre", maxHp: 59, currentHp: 59, temporaryHp: 0, ac: 11, speed: 40, attacks: [
+  ogre: { name: "Ogre", maxHp: 59, currentHp: 59, temporaryHp: 0, ac: 11, speed: 40, spriteType: 'enemy_orc', attacks: [
     { name: "Greatclub", damage: "2d8+4", toHit: 6, range: { type: 'melee', normal: 5 } },
     { name: "Javelin", damage: "2d6+4", toHit: 6, range: { type: 'thrown', normal: 30, long: 120 } }
   ], cr: 2, creatureType: 'giant', resistances: [], immunities: [], vulnerabilities: [], conditionImmunities: [] },
-  fire_elemental: { name: "Fire Elemental", maxHp: 102, currentHp: 102, temporaryHp: 0, ac: 13, speed: 50, attacks: [
+  fire_elemental: { name: "Fire Elemental", maxHp: 102, currentHp: 102, temporaryHp: 0, ac: 13, speed: 50, spriteType: 'enemy_elemental', attacks: [
     { name: "Touch", damage: "2d6+3", toHit: 6, range: { type: 'melee', normal: 5 } }
   ], cr: 5, creatureType: 'elemental', resistances: ['bludgeoning', 'piercing', 'slashing'], immunities: ['fire', 'poison'], vulnerabilities: ['cold'], conditionImmunities: ['exhaustion', 'grappled', 'paralyzed', 'petrified', 'poisoned', 'prone', 'restrained', 'unconscious'] },
-  shadow: { name: "Shadow", maxHp: 16, currentHp: 16, temporaryHp: 0, ac: 12, speed: 40, attacks: [
+  shadow: { name: "Shadow", maxHp: 16, currentHp: 16, temporaryHp: 0, ac: 12, speed: 40, spriteType: 'enemy_skeleton', attacks: [
     { name: "Strength Drain", damage: "2d6+2", toHit: 4, range: { type: 'melee', normal: 5 } }
   ], cr: 0.5, creatureType: 'undead', resistances: ['acid', 'cold', 'fire', 'lightning', 'thunder', 'bludgeoning', 'piercing', 'slashing'], immunities: ['necrotic', 'poison'], vulnerabilities: ['radiant'], conditionImmunities: ['exhaustion', 'frightened', 'grappled', 'paralyzed', 'petrified', 'poisoned', 'prone', 'restrained'] },
-  troll: { name: "Troll", maxHp: 84, currentHp: 84, temporaryHp: 0, ac: 15, speed: 30, attacks: [
+  troll: { name: "Troll", maxHp: 84, currentHp: 84, temporaryHp: 0, ac: 15, speed: 30, spriteType: 'enemy_orc', attacks: [
     { name: "Claw", damage: "2d6+4", toHit: 7, range: { type: 'melee', normal: 5 } },
     { name: "Bite", damage: "1d6+4", toHit: 7, range: { type: 'melee', normal: 5 } }
   ], cr: 5, creatureType: 'giant', resistances: [], immunities: [], vulnerabilities: ['fire', 'acid'], conditionImmunities: [] },
-  wight: { name: "Wight", maxHp: 45, currentHp: 45, temporaryHp: 0, ac: 14, speed: 30, attacks: [
+  wight: { name: "Wight", maxHp: 45, currentHp: 45, temporaryHp: 0, ac: 14, speed: 30, spriteType: 'enemy_skeleton', attacks: [
     { name: "Life Drain", damage: "1d6+2", toHit: 4, range: { type: 'melee', normal: 5 } },
     { name: "Longsword", damage: "1d8+2", toHit: 4, range: { type: 'melee', normal: 5 } }
   ], cr: 3, creatureType: 'undead', resistances: ['necrotic', 'bludgeoning', 'piercing', 'slashing'], immunities: ['poison'], vulnerabilities: [], conditionImmunities: ['exhaustion', 'poisoned'] },
-  wraith: { name: "Wraith", maxHp: 67, currentHp: 67, temporaryHp: 0, ac: 13, speed: 60, attacks: [
+  wraith: { name: "Wraith", maxHp: 67, currentHp: 67, temporaryHp: 0, ac: 13, speed: 60, spriteType: 'enemy_skeleton', attacks: [
     { name: "Life Drain", damage: "4d8+3", toHit: 6, range: { type: 'melee', normal: 5 } }
   ], cr: 5, creatureType: 'undead', resistances: ['acid', 'cold', 'fire', 'lightning', 'thunder', 'bludgeoning', 'piercing', 'slashing'], immunities: ['necrotic', 'poison'], vulnerabilities: [], conditionImmunities: ['charmed', 'exhaustion', 'grappled', 'paralyzed', 'petrified', 'poisoned', 'prone', 'restrained'] },
 };
@@ -1109,6 +1109,135 @@ function getHexDistance(pos1: { q: number; r: number }, pos2: { q: number; r: nu
 
 function getHexDistanceFeet(pos1: { q: number; r: number }, pos2: { q: number; r: number }): number {
   return getHexDistance(pos1, pos2) * 5;
+}
+
+function getRaceSpeed(race: string): number {
+  const raceSpeedMap: Record<string, number> = {
+    'Dwarf': 25, 'Hill Dwarf': 25, 'Mountain Dwarf': 25,
+    'Elf': 30, 'High Elf': 30, 'Wood Elf': 35, 'Drow': 30,
+    'Halfling': 25, 'Lightfoot Halfling': 25, 'Stout Halfling': 25,
+    'Human': 30, 'Variant Human': 30,
+    'Dragonborn': 30,
+    'Gnome': 25, 'Forest Gnome': 25, 'Rock Gnome': 25,
+    'Half-Elf': 30,
+    'Half-Orc': 30,
+    'Tiefling': 30,
+  };
+  return raceSpeedMap[race] || 30;
+}
+
+function applyPlayerDamage(
+  damage: number,
+  currentHp: number,
+  tempHp: number,
+  maxHp: number
+): { newHp: number; newTempHp: number; damageLog: string; isUnconscious: boolean; massiveDamage: boolean } {
+  let remaining = damage;
+  let newTempHp = tempHp;
+  let damageLog = '';
+  
+  if (newTempHp > 0) {
+    const tempAbsorbed = Math.min(remaining, newTempHp);
+    newTempHp -= tempAbsorbed;
+    remaining -= tempAbsorbed;
+    if (tempAbsorbed > 0) {
+      damageLog = ` (${tempAbsorbed} absorbed by temp HP)`;
+    }
+  }
+  
+  const newHp = Math.max(0, currentHp - remaining);
+  const isUnconscious = newHp <= 0;
+  const massiveDamage = remaining >= maxHp;
+  
+  return { newHp, newTempHp, damageLog, isUnconscious, massiveDamage };
+}
+
+function rollDeathSave(currentSaves: { successes: number; failures: number; stable: boolean }): { 
+  newSaves: { successes: number; failures: number; stable: boolean };
+  roll: number;
+  result: 'success' | 'failure' | 'critical_success' | 'critical_failure' | 'stable' | 'dead';
+  message: string;
+} {
+  const roll = Math.floor(Math.random() * 20) + 1;
+  let newSaves = { ...currentSaves };
+  let result: 'success' | 'failure' | 'critical_success' | 'critical_failure' | 'stable' | 'dead';
+  let message: string;
+  
+  if (roll === 20) {
+    result = 'critical_success';
+    message = `CRITICAL SUCCESS on death save! Player regains consciousness with 1 HP!`;
+    newSaves = { successes: 0, failures: 0, stable: false };
+  } else if (roll === 1) {
+    result = 'critical_failure';
+    newSaves.failures += 2;
+    if (newSaves.failures >= 3) {
+      result = 'dead';
+      message = `CRITICAL FAILURE on death save! Player has died!`;
+    } else {
+      message = `CRITICAL FAILURE on death save! (${newSaves.failures}/3 failures)`;
+    }
+  } else if (roll >= 10) {
+    newSaves.successes += 1;
+    if (newSaves.successes >= 3) {
+      result = 'stable';
+      newSaves.stable = true;
+      message = `Death save SUCCESS! Player is now stable.`;
+    } else {
+      result = 'success';
+      message = `Death save SUCCESS (${newSaves.successes}/3 successes)`;
+    }
+  } else {
+    newSaves.failures += 1;
+    if (newSaves.failures >= 3) {
+      result = 'dead';
+      message = `Death save FAILURE! Player has died!`;
+    } else {
+      result = 'failure';
+      message = `Death save FAILURE (${newSaves.failures}/3 failures)`;
+    }
+  }
+  
+  return { newSaves, roll, result, message };
+}
+
+function calculateSavingThrow(
+  abilityScore: number,
+  proficiencyBonus: number,
+  isProficient: boolean,
+  extraBonus: number = 0
+): number {
+  const abilityMod = getAbilityModifier(abilityScore);
+  return abilityMod + (isProficient ? proficiencyBonus : 0) + extraBonus;
+}
+
+function rollConcentrationCheck(
+  damage: number,
+  constitutionMod: number,
+  proficiencyBonus: number,
+  isProficientInCon: boolean
+): { success: boolean; roll: number; total: number; dc: number; message: string } {
+  const dc = Math.max(10, Math.floor(damage / 2));
+  const roll = Math.floor(Math.random() * 20) + 1;
+  const saveBonus = calculateSavingThrow(10 + constitutionMod * 2, proficiencyBonus, isProficientInCon);
+  const total = roll + saveBonus;
+  
+  if (roll === 1) {
+    return { success: false, roll, total, dc, message: `Concentration FAILED (Natural 1)!` };
+  }
+  if (roll === 20) {
+    return { success: true, roll, total, dc, message: `Concentration maintained (Natural 20)!` };
+  }
+  
+  const success = total >= dc;
+  return {
+    success,
+    roll,
+    total,
+    dc,
+    message: success 
+      ? `Concentration maintained (${total} vs DC ${dc})`
+      : `Concentration BROKEN (${total} vs DC ${dc})!`
+  };
 }
 
 function isInAttackRange(
@@ -2316,11 +2445,13 @@ export default function EchoingThreshold() {
                 const damage = rollDice(tickData.damage);
                 setCombatState(prev => {
                   if (!prev) return prev;
-                  const newHp = Math.max(0, prev.playerCurrentHp - damage);
+                  const damageResult = applyPlayerDamage(damage, prev.playerCurrentHp, prev.playerTemporaryHp, prev.playerMaxHp);
                   return {
                     ...prev,
-                    playerCurrentHp: newHp,
-                    combatLog: [...prev.combatLog, `${event.data.effectName} deals ${damage} ${tickData.damageType || ''} damage!`],
+                    playerCurrentHp: damageResult.newHp,
+                    playerTemporaryHp: damageResult.newTempHp,
+                    playerIsUnconscious: damageResult.isUnconscious,
+                    combatLog: [...prev.combatLog, `${event.data.effectName} deals ${damage} ${tickData.damageType || ''} damage!${damageResult.damageLog}`],
                   };
                 });
               }
@@ -5186,8 +5317,68 @@ export default function EchoingThreshold() {
     const mapCenter = { x: 400, y: 350 };
     const currentTurn = combatState.turnOrder[combatState.currentTurnIndex];
     const isPlayerTurn = currentTurn?.type === "player";
-    const speed = Math.floor((character.speed || 30) / 5);
-    const remainingMovement = speed - combatState.playerMovementUsed;
+    const raceSpeed = getRaceSpeed(character.race || 'Human');
+    const speedInHexes = Math.floor(raceSpeed / 5);
+    const remainingMovement = speedInHexes - combatState.playerMovementUsed;
+    const playerCombatPos = combatState.playerCombatPosition || mapState.playerPosition;
+    
+    const combatMovementRange = new Set<string>();
+    if (isPlayerTurn && remainingMovement > 0) {
+      const visited = new Map<string, number>();
+      const queue: Array<{ q: number; r: number; cost: number }> = [{ ...playerCombatPos, cost: 0 }];
+      visited.set(`${playerCombatPos.q},${playerCombatPos.r}`, 0);
+      
+      while (queue.length > 0) {
+        const current = queue.shift()!;
+        const neighbors = getNeighbors(current.q, current.r);
+        
+        for (const neighbor of neighbors) {
+          const key = `${neighbor.q},${neighbor.r}`;
+          const newCost = current.cost + 1;
+          
+          if (newCost <= remainingMovement && (!visited.has(key) || visited.get(key)! > newCost)) {
+            const cell = mapState.cells.find(c => c.q === neighbor.q && c.r === neighbor.r);
+            const hasEnemy = combatState.enemies.some(e => e.isActive && e.position.q === neighbor.q && e.position.r === neighbor.r);
+            
+            if (cell && cell.revealed && !hasEnemy) {
+              visited.set(key, newCost);
+              combatMovementRange.add(key);
+              queue.push({ q: neighbor.q, r: neighbor.r, cost: newCost });
+            }
+          }
+        }
+      }
+    }
+    
+    const handleCombatHexClick = (cell: HexCell) => {
+      const key = `${cell.q},${cell.r}`;
+      const enemy = combatState.enemies.find(e => e.isActive && e.position.q === cell.q && e.position.r === cell.r);
+      
+      if (enemy && isPlayerTurn) {
+        setSelectedEnemy(enemy);
+        return;
+      }
+      
+      if (combatMovementRange.has(key) && isPlayerTurn) {
+        const distance = getHexDistance(playerCombatPos, { q: cell.q, r: cell.r });
+        setCombatState(prev => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            playerCombatPosition: { q: cell.q, r: cell.r },
+            playerMovementUsed: prev.playerMovementUsed + distance
+          };
+        });
+        setMapState(prev => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            playerPosition: { q: cell.q, r: cell.r }
+          };
+        });
+        addActivityLog(`${character.name} moves ${distance * 5}ft.`, 'combat');
+      }
+    };
     
     const attackEnemy = (enemy: CombatEnemy) => {
       if (combatState.playerActionUsed || !isPlayerTurn) return;
@@ -5405,8 +5596,16 @@ export default function EchoingThreshold() {
         return;
       }
       
-      const currentHp = combatState.playerCurrentHp;
-      const newHp = Math.max(0, currentHp - totalDamage);
+      const damageResult = applyPlayerDamage(
+        totalDamage, 
+        combatState.playerCurrentHp, 
+        combatState.playerTemporaryHp, 
+        combatState.playerMaxHp
+      );
+      
+      if (damageResult.damageLog) {
+        logs.push(damageResult.damageLog.trim());
+      }
       
       const isNewRound = newTurnIndex === 0;
       const newRoundNumber = isNewRound ? (combatState.roundNumber || 1) + 1 : (combatState.roundNumber || 1);
@@ -5434,6 +5633,51 @@ export default function EchoingThreshold() {
         }
       }
       
+      const isBecomingPlayerTurn = combatState.turnOrder[newTurnIndex]?.type === 'player';
+      const wasUnconscious = combatState.playerIsUnconscious;
+      const currentDeathSaves = combatState.playerDeathSaves;
+      
+      let deathSaveUpdates: { 
+        playerDeathSaves?: typeof currentDeathSaves; 
+        playerIsUnconscious?: boolean;
+        playerCurrentHp?: number;
+      } = {};
+      
+      if (isBecomingPlayerTurn && (wasUnconscious || damageResult.isUnconscious) && !currentDeathSaves.stable) {
+        const deathSaveResult = rollDeathSave(currentDeathSaves);
+        logs.push(deathSaveResult.message);
+        addActivityLog(deathSaveResult.message, deathSaveResult.result === 'success' || deathSaveResult.result === 'stable' || deathSaveResult.result === 'critical_success' ? 'combat' : 'death');
+        
+        addDiceRoll({
+          dice: '1d20',
+          roll: deathSaveResult.roll,
+          modifier: 0,
+          total: deathSaveResult.roll,
+          type: 'save',
+          label: 'Death Save'
+        });
+        
+        if (deathSaveResult.result === 'critical_success') {
+          deathSaveUpdates = {
+            playerDeathSaves: { successes: 0, failures: 0, stable: false },
+            playerIsUnconscious: false,
+            playerCurrentHp: 1
+          };
+          toast({ title: "Critical Save!", description: "You regain consciousness with 1 HP!" });
+        } else if (deathSaveResult.result === 'stable') {
+          deathSaveUpdates = { 
+            playerDeathSaves: deathSaveResult.newSaves,
+            playerIsUnconscious: true 
+          };
+          toast({ title: "Stabilized!", description: "You are stable but unconscious." });
+        } else if (deathSaveResult.result === 'dead') {
+          deathSaveUpdates = { playerDeathSaves: deathSaveResult.newSaves };
+          setTimeout(() => handlePlayerDeath(), 500);
+        } else {
+          deathSaveUpdates = { playerDeathSaves: deathSaveResult.newSaves };
+        }
+      }
+      
       setCombatState(prev => {
         if (!prev) return prev;
         
@@ -5445,14 +5689,54 @@ export default function EchoingThreshold() {
           playerActionUsed: false,
           playerBonusUsed: false,
           playerMovementUsed: 0,
-          playerCurrentHp: newHp,
+          playerCurrentHp: deathSaveUpdates.playerCurrentHp ?? damageResult.newHp,
+          playerTemporaryHp: damageResult.newTempHp,
+          playerIsUnconscious: deathSaveUpdates.playerIsUnconscious ?? damageResult.isUnconscious,
+          playerDeathSaves: deathSaveUpdates.playerDeathSaves ?? prev.playerDeathSaves,
           companions: updatedCompanions,
           roundNumber: newRoundNumber,
         };
       });
       
-      if (newHp <= 0) {
+      if (totalDamage > 0 && combatState.playerConcentration) {
+        const conMod = getAbilityModifier(character.constitution || 10);
+        const profBonus = getProficiencyBonus(character.level);
+        const isProficientCon = (character.class || '').toLowerCase() === 'fighter' || 
+                                 (character.class || '').toLowerCase() === 'sorcerer';
+        const concentrationResult = rollConcentrationCheck(totalDamage, conMod, profBonus, isProficientCon);
+        logs.push(concentrationResult.message);
+        addActivityLog(concentrationResult.message, concentrationResult.success ? 'combat' : 'death');
+        
+        if (!concentrationResult.success) {
+          setCombatState(prev => prev ? { ...prev, playerConcentration: undefined } : null);
+          toast({
+            title: "Concentration Broken!",
+            description: `${combatState.playerConcentration.spellName} ends.`,
+            variant: "destructive"
+          });
+        }
+      }
+      
+      if (damageResult.massiveDamage) {
+        addActivityLog(`MASSIVE DAMAGE! ${character.name} takes damage equal to or exceeding maximum HP - INSTANT DEATH!`, 'death');
         setTimeout(() => handlePlayerDeath(), 500);
+      } else if (damageResult.isUnconscious && !combatState.playerIsUnconscious) {
+        addActivityLog(`${character.name} falls unconscious and must make death saving throws!`, 'death');
+        toast({
+          title: "Unconscious!",
+          description: "You've been knocked unconscious! Make death saving throws to stabilize.",
+          variant: "destructive"
+        });
+      } else if (combatState.playerIsUnconscious && totalDamage > 0) {
+        setCombatState(prev => {
+          if (!prev) return prev;
+          const newDeathSaves = { ...prev.playerDeathSaves, failures: prev.playerDeathSaves.failures + 1 };
+          if (newDeathSaves.failures >= 3) {
+            setTimeout(() => handlePlayerDeath(), 500);
+          }
+          return { ...prev, playerDeathSaves: newDeathSaves };
+        });
+        addActivityLog(`${character.name} takes damage while unconscious - automatic death save failure!`, 'death');
       }
     };
     
@@ -5682,26 +5966,32 @@ export default function EchoingThreshold() {
                 {mapState.cells.map((cell) => {
                   const pos = hexToPixel(cell.q, cell.r, HEX_SIZE);
                   const key = `${cell.q},${cell.r}`;
-                  const isPlayer = cell.q === mapState.playerPosition.q && cell.r === mapState.playerPosition.r;
+                  const isPlayer = cell.q === playerCombatPos.q && cell.r === playerCombatPos.r;
                   const enemy = combatState.enemies.find(e => e.position.q === cell.q && e.position.r === cell.r && e.isActive);
                   const isEnemySelected = selectedEnemy && enemy && selectedEnemy.id === enemy.id;
+                  const isInMovementRange = combatMovementRange.has(key);
+                  const isHovered = hoveredHex?.q === cell.q && hoveredHex?.r === cell.r;
                   
                   return (
                     <g 
                       key={key} 
                       transform={`translate(${pos.x}, ${pos.y})`}
-                      onClick={() => {
-                        if (enemy && isPlayerTurn && !combatState.playerActionUsed) {
-                          setSelectedEnemy(enemy);
-                        }
-                      }}
-                      style={{ cursor: enemy && isPlayerTurn ? "crosshair" : "default" }}
+                      onClick={() => handleCombatHexClick(cell)}
+                      onMouseEnter={() => setHoveredHex(cell)}
+                      onMouseLeave={() => setHoveredHex(null)}
+                      style={{ cursor: (enemy && isPlayerTurn) || isInMovementRange ? "pointer" : "default" }}
                     >
                       <polygon
                         points={getHexCorners(0, 0, HEX_SIZE)}
                         fill={cell.revealed ? `url(#combat-tile-${cell.terrain})` : "#1a1a1a"}
-                        stroke={isEnemySelected ? "#ff4444" : enemy ? "#aa3333" : "#333"}
-                        strokeWidth={isEnemySelected ? 3 : enemy ? 2 : 1}
+                        stroke={
+                          isPlayer ? "#22c55e" :
+                          isEnemySelected ? "#ff4444" : 
+                          isHovered && isInMovementRange ? "#fbbf24" :
+                          isInMovementRange ? "#4ade80" :
+                          enemy ? "#aa3333" : "#333"
+                        }
+                        strokeWidth={isPlayer ? 3 : isEnemySelected ? 3 : isInMovementRange ? 2 : enemy ? 2 : 1}
                         filter={!cell.revealed ? "url(#combat-fog)" : undefined}
                         opacity={cell.revealed ? 1 : 0.3}
                       />
