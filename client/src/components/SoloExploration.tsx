@@ -35,7 +35,8 @@ import {
   getMovableHexes,
   type TravelState,
   type EncounterResult,
-  type SpawnedEnemy
+  type SpawnedEnemy,
+  type ReachableHex
 } from '@shared/travelEncounters';
 
 export interface ExplorationCharacter {
@@ -144,7 +145,7 @@ export function SoloExploration({
   const [explorationLog, setExplorationLog] = useState<ExplorationLog[]>([]);
   const [selectedHex, setSelectedHex] = useState<{ q: number; r: number } | null>(null);
   const [highlightedHexes, setHighlightedHexes] = useState<Set<string>>(new Set());
-  const [hexMovementCosts, setHexMovementCosts] = useState<Map<string, { cost: number; steps: number }>>(new Map());
+  const [hexMovementData, setHexMovementData] = useState<Map<string, ReachableHex>>(new Map());
   const [isResting, setIsResting] = useState(false);
   const [entities, setEntities] = useState<{
     id: string;
@@ -240,9 +241,9 @@ export function SoloExploration({
     
     const movable = getMovableHexes(currentHex, zone, movementPoints);
     const highlighted = new Set(movable.map(h => hexKey(h.q, h.r)));
-    const costs = new Map(movable.map(h => [hexKey(h.q, h.r), { cost: h.cost, steps: h.steps }]));
+    const moveData = new Map(movable.map(h => [hexKey(h.q, h.r), h]));
     setHighlightedHexes(highlighted);
-    setHexMovementCosts(costs);
+    setHexMovementData(moveData);
   }, [zone, playerPosition, movementPoints]);
   
   const addLog = useCallback((message: string, type: ExplorationLog['type']) => {
@@ -284,46 +285,66 @@ export function SoloExploration({
       return;
     }
     
-    const moveData = hexMovementCosts.get(targetKey) ?? { cost: 1, steps: 1 };
-    const { cost: moveCost, steps: moveSteps } = moveData;
-    
-    const newMovementPoints = movementPoints - moveCost;
-    setMovementPoints(newMovementPoints);
-    setPlayerPosition({ q, r });
-    
-    let updatedTravelState = travelState;
-    for (let i = 0; i < moveSteps; i++) {
-      updatedTravelState = updateTravelState(updatedTravelState, targetHex);
+    const reachableHex = hexMovementData.get(targetKey);
+    if (!reachableHex) {
+      addLog(`Cannot find path to that hex.`, 'system');
+      return;
     }
-    setTravelState(updatedTravelState);
+    
+    const { path } = reachableHex;
+    
+    let currentTravelState = travelState;
+    let costSpent = 0;
+    let stepsCompleted = 0;
+    let finalPosition = playerPosition;
+    
+    for (const pathHex of path) {
+      const hex = zone.hexes.get(hexKey(pathHex.q, pathHex.r));
+      if (!hex) continue;
+      
+      costSpent += hex.movementCost;
+      stepsCompleted++;
+      finalPosition = { q: pathHex.q, r: pathHex.r };
+      
+      currentTravelState = updateTravelState(currentTravelState, hex);
+      
+      const encounterResult = checkForEncounter(
+        currentTravelState,
+        hex,
+        zone,
+        character.level,
+        1 + companions.length
+      );
+      
+      if (encounterResult.triggered) {
+        setMovementPoints(movementPoints - costSpent);
+        setPlayerPosition(finalPosition);
+        setTravelState(currentTravelState);
+        handleEncounterResult(encounterResult, hex);
+        addLog(`Your journey is interrupted after ${stepsCompleted} hex${stepsCompleted > 1 ? 'es' : ''}!`, 'encounter');
+        return;
+      }
+      
+      if (hex.pointOfInterest) {
+        handlePointOfInterest(hex);
+      }
+    }
+    
+    setMovementPoints(movementPoints - costSpent);
+    setPlayerPosition(finalPosition);
+    setTravelState(currentTravelState);
     
     const terrainName = targetHex.terrain.replace('_', ' ');
     if (targetHex.isRoad) {
-      addLog(`You travel ${moveSteps} hex${moveSteps > 1 ? 'es' : ''} along the road.`, 'movement');
+      addLog(`You travel ${stepsCompleted} hex${stepsCompleted > 1 ? 'es' : ''} along the road.`, 'movement');
     } else {
-      addLog(`You move ${moveSteps} hex${moveSteps > 1 ? 'es' : ''} through ${terrainName} (cost: ${moveCost}).`, 'movement');
-    }
-    
-    const encounterResult = checkForEncounter(
-      updatedTravelState,
-      targetHex,
-      zone,
-      character.level,
-      1 + companions.length
-    );
-    
-    if (encounterResult.triggered) {
-      handleEncounterResult(encounterResult, targetHex);
-    }
-    
-    if (targetHex.pointOfInterest) {
-      handlePointOfInterest(targetHex);
+      addLog(`You move ${stepsCompleted} hex${stepsCompleted > 1 ? 'es' : ''} through ${terrainName} (cost: ${costSpent}).`, 'movement');
     }
     
     if (targetHex.pointOfInterest === 'exit') {
       addLog(`You've found an exit from this area!`, 'discovery');
     }
-  }, [zone, travelState, playerPosition, movementPoints, character, companions, addLog, highlightedHexes, hexMovementCosts]);
+  }, [zone, travelState, playerPosition, movementPoints, character, companions, addLog, highlightedHexes, hexMovementData]);
   
   const handleEncounterResult = useCallback((result: EncounterResult, hex: HexCell) => {
     if (result.encounterType === 'event') {

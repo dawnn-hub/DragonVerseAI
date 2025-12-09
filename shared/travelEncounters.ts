@@ -470,22 +470,32 @@ export function canMove(
   return { canMove: true, cost };
 }
 
+export interface ReachableHex {
+  q: number;
+  r: number;
+  cost: number;
+  steps: number;
+  path: { q: number; r: number }[];
+}
+
 export function getMovableHexes(
   fromHex: HexCell,
   zone: MapZone,
   movementPoints: number
-): { q: number; r: number; cost: number; steps: number }[] {
-  const visited = new Map<string, { cost: number; steps: number }>();
+): ReachableHex[] {
+  const visited = new Map<string, { cost: number; steps: number; predecessor: string | null }>();
   const frontier: { q: number; r: number; cost: number; steps: number }[] = [
     { q: fromHex.q, r: fromHex.r, cost: 0, steps: 0 }
   ];
-  visited.set(hexKey(fromHex.q, fromHex.r), { cost: 0, steps: 0 });
+  const startKey = hexKey(fromHex.q, fromHex.r);
+  visited.set(startKey, { cost: 0, steps: 0, predecessor: null });
   
   while (frontier.length > 0) {
     frontier.sort((a, b) => a.cost - b.cost);
     const current = frontier.shift()!;
+    const currentKey = hexKey(current.q, current.r);
     
-    const currentData = visited.get(hexKey(current.q, current.r));
+    const currentData = visited.get(currentKey);
     if (currentData && currentData.cost < current.cost) continue;
     
     const neighbors = getHexNeighbors(current.q, current.r);
@@ -501,19 +511,29 @@ export function getMovableHexes(
       if (totalCost <= movementPoints) {
         const existing = visited.get(key);
         if (!existing || totalCost < existing.cost) {
-          visited.set(key, { cost: totalCost, steps: totalSteps });
+          visited.set(key, { cost: totalCost, steps: totalSteps, predecessor: currentKey });
           frontier.push({ q: neighbor.q, r: neighbor.r, cost: totalCost, steps: totalSteps });
         }
       }
     }
   }
   
-  visited.delete(hexKey(fromHex.q, fromHex.r));
+  visited.delete(startKey);
   
-  const movable: { q: number; r: number; cost: number; steps: number }[] = [];
+  const movable: ReachableHex[] = [];
   for (const [key, data] of visited.entries()) {
     const [q, r] = key.split(',').map(Number);
-    movable.push({ q, r, cost: data.cost, steps: data.steps });
+    
+    const path: { q: number; r: number }[] = [];
+    let current: string | null = key;
+    while (current && current !== startKey) {
+      const [cq, cr] = current.split(',').map(Number);
+      path.unshift({ q: cq, r: cr });
+      const currentData = visited.get(current);
+      current = currentData?.predecessor ?? null;
+    }
+    
+    movable.push({ q, r, cost: data.cost, steps: data.steps, path });
   }
   
   return movable;
