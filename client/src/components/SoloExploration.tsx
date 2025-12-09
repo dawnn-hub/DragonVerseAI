@@ -280,13 +280,30 @@ export function SoloExploration({
       return updated;
     });
     
+    const classToSprite: Record<string, string> = {
+      fighter: 'player_warrior',
+      barbarian: 'player_warrior',
+      paladin: 'player_warrior',
+      ranger: 'player_archer',
+      rogue: 'player_archer',
+      monk: 'player_archer',
+      wizard: 'player_mage',
+      sorcerer: 'player_mage',
+      warlock: 'player_mage',
+      cleric: 'player_mage',
+      druid: 'player_mage',
+      bard: 'player_mage',
+    };
+    const playerSpriteType = classToSprite[character.class.toLowerCase()] || 'player';
+    
     const playerEntity = {
       id: 'player',
       name: character.name,
       position: playerPosition,
       type: 'player' as const,
       hp: character.currentHp,
-      maxHp: character.maxHp
+      maxHp: character.maxHp,
+      spriteType: playerSpriteType
     };
     
     const companionEntities = companions.map((c, i) => ({
