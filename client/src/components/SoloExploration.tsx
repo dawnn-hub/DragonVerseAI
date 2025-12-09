@@ -204,6 +204,7 @@ export function SoloExploration({
     type: 'player' | 'companion' | 'enemy' | 'npc';
     hp?: number;
     maxHp?: number;
+    spriteType?: string;
   }[]>([]);
   
   const [showCharacterSheet, setShowCharacterSheet] = useState(false);
@@ -333,6 +334,17 @@ export function SoloExploration({
     const targetHex = zone.hexes.get(targetKey);
     if (!targetHex) return;
     
+    if (combatState && onSelectEnemy) {
+      const enemyOnHex = combatState.enemies.find(
+        e => e.position && e.position.q === q && e.position.r === r && e.currentHp > 0
+      );
+      if (enemyOnHex) {
+        onSelectEnemy(enemyOnHex);
+        addLog(`Target selected: ${enemyOnHex.name}`, 'combat');
+        return;
+      }
+    }
+    
     const currentHex = zone.hexes.get(hexKey(playerPosition.q, playerPosition.r));
     if (!currentHex) return;
     
@@ -412,7 +424,7 @@ export function SoloExploration({
     if (targetHex.pointOfInterest === 'exit') {
       addLog(`You've found an exit from this area!`, 'discovery');
     }
-  }, [zone, travelState, playerPosition, movementPoints, character, companions, addLog, highlightedHexes, hexMovementData]);
+  }, [zone, travelState, playerPosition, movementPoints, character, companions, addLog, highlightedHexes, hexMovementData, combatState, onSelectEnemy]);
   
   const handleEncounterResult = useCallback((result: EncounterResult, hex: HexCell) => {
     if (result.encounterType === 'event') {
@@ -428,7 +440,8 @@ export function SoloExploration({
       position: e.position,
       type: 'enemy' as const,
       hp: e.hp,
-      maxHp: e.maxHp
+      maxHp: e.maxHp,
+      spriteType: `enemy_${e.templateId}`
     }));
     
     setEntities(prev => [...prev, ...enemyEntities]);

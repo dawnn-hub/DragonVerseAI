@@ -25,6 +25,19 @@ import mageSprite from '@assets/generated_images/isometric_mage_character_sprite
 import goblinSprite from '@assets/generated_images/isometric_goblin_enemy_sprite_clean.png';
 import orcSprite from '@assets/generated_images/isometric_orc_enemy_sprite_clean.png';
 import skeletonSprite from '@assets/generated_images/isometric_skeleton_enemy_sprite_clean.png';
+import wolfSprite from '@assets/generated_images/wolf_enemy_isometric_sprite.png';
+import zombieSprite from '@assets/generated_images/zombie_enemy_isometric_sprite.png';
+import spiderSprite from '@assets/generated_images/giant_spider_isometric_sprite.png';
+import bugbearSprite from '@assets/generated_images/bugbear_enemy_isometric_sprite.png';
+import ogreSprite from '@assets/generated_images/ogre_enemy_isometric_sprite.png';
+import banditSprite from '@assets/generated_images/bandit_enemy_isometric_sprite.png';
+import banditCaptainSprite from '@assets/generated_images/bandit_captain_isometric_sprite.png';
+import direWolfSprite from '@assets/generated_images/dire_wolf_isometric_sprite.png';
+import trollSprite from '@assets/generated_images/troll_enemy_isometric_sprite.png';
+import owlbearSprite from '@assets/generated_images/owlbear_enemy_isometric_sprite.png';
+import ghoulSprite from '@assets/generated_images/ghoul_enemy_isometric_sprite.png';
+import wightSprite from '@assets/generated_images/wight_enemy_isometric_sprite.png';
+import wraithSprite from '@assets/generated_images/wraith_enemy_isometric_sprite.png';
 
 const TERRAIN_TILES: Partial<Record<TerrainType, string>> = {
   grass: grassTile,
@@ -68,6 +81,19 @@ const CHARACTER_SPRITES: Record<string, string> = {
   enemy_goblin: goblinSprite,
   enemy_orc: orcSprite,
   enemy_skeleton: skeletonSprite,
+  enemy_wolf: wolfSprite,
+  enemy_zombie: zombieSprite,
+  enemy_spider: spiderSprite,
+  enemy_bugbear: bugbearSprite,
+  enemy_ogre: ogreSprite,
+  enemy_bandit: banditSprite,
+  enemy_bandit_captain: banditCaptainSprite,
+  enemy_dire_wolf: direWolfSprite,
+  enemy_troll: trollSprite,
+  enemy_owlbear: owlbearSprite,
+  enemy_ghoul: ghoulSprite,
+  enemy_wight: wightSprite,
+  enemy_wraith: wraithSprite,
   enemy: goblinSprite,
   npc: mageSprite,
 };
