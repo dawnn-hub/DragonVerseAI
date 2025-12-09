@@ -125,7 +125,7 @@ export function Minimap({
   
   return (
     <div 
-      className="absolute top-14 right-2 z-40 pointer-events-auto"
+      className="z-40 pointer-events-auto"
       data-testid="minimap"
     >
       <div className="relative">

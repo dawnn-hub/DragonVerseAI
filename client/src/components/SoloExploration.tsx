@@ -622,8 +622,8 @@ export function SoloExploration({
         onReturnToInn={onReturnToInn}
       />
       
-      {/* Minimap - positioned to avoid portrait column overlap */}
-      <div className="absolute top-16 right-[280px] z-30">
+      {/* Minimap - positioned next to portrait column */}
+      <div className="absolute top-0 right-[260px] z-30">
         <Minimap
           zone={zone}
           playerPosition={playerPosition}
@@ -632,7 +632,7 @@ export function SoloExploration({
             id: e.id,
             position: e.position
           })) || []}
-          size="small"
+          size="large"
         />
       </div>
       
