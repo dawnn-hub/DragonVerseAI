@@ -16,6 +16,8 @@ import {
   Footprints
 } from 'lucide-react';
 import type { ExplorationCharacter, ExplorationCompanion, CombatEnemy, InlineCombatState } from './SoloExploration';
+import type { Character } from '@shared/schema';
+import { calculateAC, calculateMaxHP } from '@shared/combatStats';
 
 interface Condition {
   id: string;
@@ -32,6 +34,7 @@ interface PartyCombatPanelProps {
   conditions?: Condition[];
   hasInspiration?: boolean;
   onSelectTarget?: (id: string, type: 'player' | 'companion' | 'enemy') => void;
+  fullCharacter?: Character | null;
 }
 
 const CONDITION_ICONS: Record<string, React.ElementType> = {
@@ -419,13 +422,22 @@ export function PartyCombatPanel({
   selectedTargetId,
   conditions = [],
   hasInspiration = false,
-  onSelectTarget
+  onSelectTarget,
+  fullCharacter
 }: PartyCombatPanelProps) {
   const isInCombat = !!combatState;
   const liveEnemies = combatState?.enemies.filter(e => e.currentHp > 0) || [];
   const deadEnemies = combatState?.enemies.filter(e => e.currentHp <= 0) || [];
   
   const currentTurnId = combatState?.turnOrder[combatState.currentTurnIndex]?.id;
+  
+  const playerMaxHp = fullCharacter 
+    ? calculateMaxHP(fullCharacter)
+    : character.maxHp;
+  const playerCurrentHp = combatState?.playerCurrentHp ?? character.currentHp;
+  const playerAC = fullCharacter 
+    ? calculateAC(fullCharacter)
+    : character.ac;
   
   return (
     <div className="absolute left-0 top-14 bottom-20 z-40 w-56 pointer-events-none">
@@ -477,13 +489,13 @@ export function PartyCombatPanel({
                   id={character.id}
                   name={character.name}
                   portraitUrl={character.portraitUrl}
-                  currentHp={combatState?.playerCurrentHp ?? character.currentHp}
-                  maxHp={combatState?.playerMaxHp ?? character.maxHp}
-                  ac={character.ac}
+                  currentHp={playerCurrentHp}
+                  maxHp={playerMaxHp}
+                  ac={playerAC}
                   isPlayer
                   isSelected={selectedTargetId === character.id}
                   isCurrentTurn={currentTurnId === character.id}
-                  isDead={(combatState?.playerCurrentHp ?? character.currentHp) <= 0}
+                  isDead={playerCurrentHp <= 0}
                   conditions={conditions}
                   hasInspiration={hasInspiration}
                   initiative={combatState?.turnOrder.find(t => t.id === character.id)?.initiative}

@@ -13,10 +13,9 @@ import { IsometricSceneRenderer } from './IsometricSceneRenderer';
 import { GameHUD, type ActiveBuff, type PreparedSpell } from './GameHUD';
 import {
   CharacterSheetOverlay,
-  QuestLogOverlay,
-  type LogEntry
+  QuestLogOverlay
 } from './GameOverlays';
-import { CombatLogPanel } from './CombatLogPanel';
+import { CombatLogPanel, type CombatLogEntry } from './CombatLogPanel';
 import { Minimap } from './Minimap';
 import { 
   generateMap, 
@@ -212,12 +211,12 @@ export function SoloExploration({
   
   const [showCharacterSheet, setShowCharacterSheet] = useState(false);
   const [showQuestLog, setShowQuestLog] = useState(false);
-  const [narrativeEntries, setNarrativeEntries] = useState<LogEntry[]>([]);
+  const [narrativeEntries, setNarrativeEntries] = useState<CombatLogEntry[]>([]);
   const [inventoryTab, setInventoryTab] = useState<'equipment' | 'inventory' | 'spells'>('equipment');
   const [selectedTargetId, setSelectedTargetId] = useState<string | null>(null);
   
-  const addNarrativeEntry = useCallback((message: string, type: LogEntry['type']) => {
-    const entry: LogEntry = {
+  const addNarrativeEntry = useCallback((message: string, type: CombatLogEntry['type']) => {
+    const entry: CombatLogEntry = {
       id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
       timestamp: Date.now(),
       message,
@@ -655,6 +654,7 @@ export function SoloExploration({
         onCastSpell={onCastSpell}
         onRemoveBuff={onRemoveBuff}
         onEndConcentration={onEndConcentration}
+        fullCharacter={fullCharacter}
       />
       
       {/* Combat Log Panel - Bottom Left */}

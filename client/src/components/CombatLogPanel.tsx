@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { ScrollArea } from '@/components/ui/scroll-area';
 
-interface LogEntry {
+export interface CombatLogEntry {
   id: string;
   message: string;
   type: 'combat' | 'discovery' | 'quest' | 'loot' | 'rest' | 'exploration' | 'system' | 'damage' | 'heal' | 'death';
@@ -31,7 +31,7 @@ interface LogEntry {
 }
 
 interface CombatLogPanelProps {
-  entries: LogEntry[];
+  entries: CombatLogEntry[];
   maxVisible?: number;
   expanded?: boolean;
   onToggleExpand?: () => void;
@@ -113,7 +113,7 @@ const LOG_STYLES: Record<string, { bg: string; border: string; text: string; ico
   }
 };
 
-function LogEntryItem({ entry, index, total }: { entry: LogEntry; index: number; total: number }) {
+function LogEntryItem({ entry, index, total }: { entry: CombatLogEntry; index: number; total: number }) {
   const style = LOG_STYLES[entry.type] || LOG_STYLES.system;
   const Icon = LOG_ICONS[entry.type] || ChevronRight;
   const opacity = Math.max(0.5, 1 - (index / total) * 0.4);

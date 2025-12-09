@@ -36,6 +36,7 @@ import {
   Swords
 } from 'lucide-react';
 import type { ExplorationCharacter, ExplorationCompanion, CombatEnemy, InlineCombatState } from './SoloExploration';
+import type { Character } from '@shared/schema';
 import { PartyCombatPanel } from './PartyCombatPanel';
 
 interface Condition {
@@ -91,6 +92,7 @@ interface GameHUDProps {
   onEndConcentration?: () => void;
   onCastSpell?: (spellName: string) => void;
   onRemoveBuff?: (buffId: string) => void;
+  fullCharacter?: Character | null;
 }
 
 const WEATHER_ICONS = {
@@ -499,7 +501,8 @@ export function GameHUD({
   onSelectTarget,
   onEndConcentration,
   onCastSpell,
-  onRemoveBuff
+  onRemoveBuff,
+  fullCharacter
 }: GameHUDProps) {
   const WeatherIcon = WEATHER_ICONS[weatherType];
   const isInCombat = !!combatState;
@@ -726,6 +729,7 @@ export function GameHUD({
         conditions={conditions}
         hasInspiration={hasInspiration}
         onSelectTarget={onSelectTarget}
+        fullCharacter={fullCharacter}
       />
 
       {/* ════════════════════════════════════════════════════════════════════
@@ -754,30 +758,6 @@ export function GameHUD({
         
         <OrnateFrame className="mx-4 mb-4">
           <div className="flex items-center justify-between py-4 px-6 pointer-events-auto">
-            <div className="flex items-center gap-4">
-              <PortraitFrame
-                name={character.name}
-                portraitUrl={character.portraitUrl}
-                currentHp={combatState?.playerCurrentHp ?? character.currentHp}
-                maxHp={combatState?.playerMaxHp ?? character.maxHp}
-                isPlayer
-                isSelected
-                conditions={conditions}
-                hasInspiration={hasInspiration}
-                onClick={() => onSelectPartyMember?.(character.id)}
-                classIcon={Sword}
-              />
-              
-              {companions.map(comp => (
-                <PortraitFrame
-                  key={comp.id}
-                  name={comp.name}
-                  currentHp={comp.currentHp}
-                  maxHp={comp.maxHp}
-                  onClick={() => onSelectPartyMember?.(comp.id)}
-                />
-              ))}
-            </div>
 
             <div className="flex items-center gap-3">
               {isInCombat ? (
