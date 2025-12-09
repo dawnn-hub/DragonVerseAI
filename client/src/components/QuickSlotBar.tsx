@@ -1,6 +1,15 @@
 import { useMemo } from 'react';
 import { Plus } from 'lucide-react';
-import type { Character, EquipmentSlots, CharacterSpells, InventoryItem } from '@shared/schema';
+import type { Character, EquipmentSlots, CharacterSpells, InventoryItem, EquipmentItem } from '@shared/schema';
+import { 
+  calculateAttackBonus, 
+  calculateDamageBonus, 
+  getWeaponDamage, 
+  getWeaponDamageType,
+  calculateSpellAttackBonus,
+  getProficiencyBonus,
+  getAbilityMod
+} from '@shared/combatStats';
 import meleeIcon from '@assets/generated_images/melee_attack_icon.png';
 import rangedIcon from '@assets/generated_images/ranged_attack_icon.png';
 import spellIcon from '@assets/generated_images/spell_casting_icon.png';
@@ -40,6 +49,12 @@ export interface QuickSlotAction {
   hotkey?: string;
   damageInfo?: string;
   spellLevel?: number;
+  // Combat stats from character sheet
+  attackBonus?: number;
+  damageBonus?: number;
+  damageType?: string;
+  isRanged?: boolean;
+  weaponItem?: EquipmentItem;
 }
 
 interface QuickSlotBarProps {
@@ -151,6 +166,13 @@ function QuickSlot({
         </div>
       )}
       
+      {/* Attack bonus display for weapon/spell attacks */}
+      {action.attackBonus !== undefined && (
+        <div className="absolute -bottom-1 -left-1 px-1 py-0.5 rounded bg-green-800 border border-green-600 text-[9px] text-green-100 font-bold">
+          {action.attackBonus >= 0 ? '+' : ''}{action.attackBonus}
+        </div>
+      )}
+      
       <div className="absolute -bottom-6 left-1/2 -translate-x-1/2 whitespace-nowrap text-[10px] text-stone-400 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
         {action.name}
       </div>
@@ -188,42 +210,77 @@ export function QuickSlotBar({
     const spells = character.spells as CharacterSpells | null;
     const inventory = character.inventory as InventoryItem[] | string[] | null;
     
-    const mainWeaponName = equipment?.mainHandWeapon || equipment?.weapon;
+    // Get main hand weapon name from equipment slots
+    const mainWeaponName = (equipment as any)?.mainHandWeapon || (equipment as any)?.weapon;
     const inventoryItems = Array.isArray(inventory) ? inventory : [];
     
+    // Find the actual weapon item in inventory
     const mainWeaponItem = inventoryItems.find((item): item is InventoryItem => {
       if (typeof item === 'string') return false;
-      return item.name === mainWeaponName || (item.type?.toLowerCase() === 'weapon' && item.equipped);
+      return item.name === mainWeaponName || (item.type?.toLowerCase() === 'weapon' && item.equipped === true);
     });
     
-    if (mainWeaponName) {
-      const weaponNameLower = mainWeaponName.toLowerCase();
-      const isRanged = ['longbow', 'shortbow', 'crossbow', 'sling', 'dart', 'javelin', 'bow'].some(w => weaponNameLower.includes(w));
-      const damageInfo = mainWeaponItem?.damage || (isRanged ? '1d8+DEX' : '1d8+STR');
-      actions.push({
-        id: 'main-attack',
+    // Helper to determine if weapon is ranged
+    const isWeaponRanged = (name: string | undefined): boolean => {
+      if (!name) return false;
+      const nameLower = name.toLowerCase();
+      return ['longbow', 'shortbow', 'crossbow', 'sling', 'dart', 'javelin', 'bow'].some(w => nameLower.includes(w));
+    };
+    
+    // Create weapon action with proper calculated stats
+    const createWeaponAction = (
+      weaponItem: EquipmentItem | null, 
+      weaponName: string, 
+      isRanged: boolean,
+      actionId: string,
+      hotkey: string,
+      requiresBonusAction: boolean = false
+    ): QuickSlotAction => {
+      // Calculate attack bonus using character sheet as source of truth
+      const attackBonus = calculateAttackBonus(character, weaponItem, isRanged);
+      const damageBonus = calculateDamageBonus(character, weaponItem, isRanged);
+      const damageDice = getWeaponDamage(weaponItem, character);
+      const damageType = getWeaponDamageType(weaponItem);
+      
+      // Format damage info: "1d8+5 slashing"
+      const damageModStr = damageBonus >= 0 ? `+${damageBonus}` : `${damageBonus}`;
+      const damageInfo = `${damageDice}${damageModStr} ${damageType}`;
+      
+      return {
+        id: actionId,
         type: isRanged ? 'ranged_attack' : 'melee_attack',
-        name: mainWeaponName,
-        requiresAction: true,
+        name: weaponName,
+        requiresAction: !requiresBonusAction,
+        requiresBonusAction,
         requiresTarget: true,
-        hotkey: '1',
+        hotkey,
         damageInfo,
-      });
-    } else if (mainWeaponItem) {
-      const weaponDesc = mainWeaponItem.description?.toLowerCase() || '';
-      const weaponName = mainWeaponItem.name?.toLowerCase() || '';
-      const isRanged = weaponDesc.includes('ammunition') || weaponDesc.includes('ranged') || 
-        ['longbow', 'shortbow', 'crossbow', 'sling', 'dart', 'javelin'].some(w => weaponName.includes(w));
-      actions.push({
-        id: 'main-attack',
-        type: isRanged ? 'ranged_attack' : 'melee_attack',
-        name: mainWeaponItem.name,
-        requiresAction: true,
-        requiresTarget: true,
-        hotkey: '1',
-        damageInfo: mainWeaponItem.damage || (isRanged ? '1d8+DEX' : '1d8+STR'),
-      });
+        attackBonus,
+        damageBonus,
+        damageType,
+        isRanged,
+        weaponItem: weaponItem || undefined,
+      };
+    };
+    
+    // Main weapon attack
+    if (mainWeaponName || mainWeaponItem) {
+      const weaponName = mainWeaponName || mainWeaponItem?.name || 'Weapon';
+      const isRanged = isWeaponRanged(weaponName);
+      actions.push(createWeaponAction(
+        mainWeaponItem as unknown as EquipmentItem | null, 
+        weaponName, 
+        isRanged, 
+        'main-attack', 
+        '1'
+      ));
     } else {
+      // Unarmed strike
+      const attackBonus = calculateAttackBonus(character, null, false);
+      const damageBonus = calculateDamageBonus(character, null, false);
+      const damageDice = getWeaponDamage(null, character);
+      const damageModStr = damageBonus >= 0 ? `+${damageBonus}` : `${damageBonus}`;
+      
       actions.push({
         id: 'unarmed',
         type: 'melee_attack',
@@ -231,12 +288,31 @@ export function QuickSlotBar({
         requiresAction: true,
         requiresTarget: true,
         hotkey: '1',
-        damageInfo: '1+STR',
+        damageInfo: `${damageDice}${damageModStr} bludgeoning`,
+        attackBonus,
+        damageBonus,
+        damageType: 'bludgeoning',
+        isRanged: false,
       });
     }
     
-    const offhandWeaponName = equipment?.offHandWeapon;
+    // Offhand weapon (for two-weapon fighting)
+    const offhandWeaponName = (equipment as any)?.offHandWeapon;
     if (offhandWeaponName) {
+      const offhandItem = inventoryItems.find((item): item is InventoryItem => {
+        if (typeof item === 'string') return false;
+        return item.name === offhandWeaponName;
+      });
+      
+      // Two-weapon fighting doesn't add ability mod to offhand damage unless Fighting Style
+      const hastwfStyle = (character as any).classFeatures?.fightingStyle?.toLowerCase()?.includes('two-weapon');
+      const offhandWeapon = offhandItem as unknown as EquipmentItem | null;
+      const offhandAttackBonus = calculateAttackBonus(character, offhandWeapon, false);
+      const offhandDamageBonus = hastwfStyle ? calculateDamageBonus(character, offhandWeapon, false) : 0;
+      const offhandDamageDice = getWeaponDamage(offhandWeapon, character);
+      const offhandDamageType = getWeaponDamageType(offhandWeapon);
+      const offhandModStr = offhandDamageBonus >= 0 ? `+${offhandDamageBonus}` : `${offhandDamageBonus}`;
+      
       actions.push({
         id: 'offhand-attack',
         type: 'melee_attack',
@@ -244,16 +320,17 @@ export function QuickSlotBar({
         requiresBonusAction: true,
         requiresTarget: true,
         hotkey: '2',
-        damageInfo: '1d6',
+        damageInfo: `${offhandDamageDice}${offhandDamageBonus !== 0 ? offhandModStr : ''} ${offhandDamageType}`,
+        attackBonus: offhandAttackBonus,
+        damageBonus: offhandDamageBonus,
+        damageType: offhandDamageType,
+        isRanged: false,
       });
     }
     
+    // Find a ranged weapon if not already the main weapon
     const rangedEquipment = inventoryItems.find((item): item is InventoryItem => {
-      if (typeof item === 'string') {
-        const lower = item.toLowerCase();
-        return ['longbow', 'shortbow', 'crossbow', 'sling'].some(w => lower.includes(w)) && 
-               item !== mainWeaponName;
-      }
+      if (typeof item === 'string') return false;
       const name = item.name?.toLowerCase() || '';
       const desc = item.description?.toLowerCase() || '';
       const isRangedType = ['longbow', 'shortbow', 'crossbow', 'sling'].some(w => name.includes(w)) ||
@@ -261,27 +338,19 @@ export function QuickSlotBar({
       return item.type?.toLowerCase() === 'weapon' && isRangedType && item.name !== mainWeaponName;
     });
     
-    const rangedStringItem = inventoryItems.find((item): item is string => {
-      if (typeof item !== 'string') return false;
-      const lower = item.toLowerCase();
-      return ['longbow', 'shortbow', 'crossbow', 'sling'].some(w => lower.includes(w)) && 
-             item !== mainWeaponName;
-    });
-    
-    if (rangedEquipment || rangedStringItem) {
-      const rangedName = typeof rangedEquipment === 'object' ? rangedEquipment.name : (rangedStringItem || 'Ranged Weapon');
-      actions.push({
-        id: 'ranged-attack',
-        type: 'ranged_attack',
-        name: rangedName,
-        requiresAction: true,
-        requiresTarget: true,
-        hotkey: `${actions.length + 1}`,
-        damageInfo: typeof rangedEquipment === 'object' && rangedEquipment.damage ? rangedEquipment.damage : '1d8+DEX',
-      });
+    if (rangedEquipment) {
+      actions.push(createWeaponAction(
+        rangedEquipment as unknown as EquipmentItem,
+        rangedEquipment.name,
+        true,
+        'ranged-attack',
+        `${actions.length + 1}`
+      ));
     }
     
+    // Spell attacks - use spell attack bonus from character sheet
     const knownSpells = spells?.known || [];
+    const spellAttackBonus = calculateSpellAttackBonus(character);
     const damageSpells = knownSpells.slice(0, 2);
     damageSpells.forEach((spell: { name: string; level?: number }) => {
       actions.push({
@@ -292,6 +361,7 @@ export function QuickSlotBar({
         requiresTarget: true,
         hotkey: `${actions.length + 1}`,
         spellLevel: spell.level || 1,
+        attackBonus: spellAttackBonus,
       });
     });
     
@@ -309,6 +379,8 @@ export function QuickSlotBar({
     }
     
     if (character.class === 'Cleric' || character.class === 'Bard') {
+      const wisMod = getAbilityMod(character.wis);
+      const healingModStr = wisMod >= 0 ? `+${wisMod}` : `${wisMod}`;
       actions.push({
         id: 'healing-word',
         type: 'healing_word',
@@ -317,9 +389,31 @@ export function QuickSlotBar({
         requiresTarget: true,
         hotkey: `${actions.length + 1}`,
         spellLevel: 1,
-        damageInfo: '1d4+WIS',
+        damageInfo: `1d4${healingModStr} healing`,
+        attackBonus: spellAttackBonus, // For reference
       });
     }
+    
+    // Add cantrips for spellcasters (if any)
+    const cantrips = spells?.cantripsKnown || [];
+    const attackCantrips = cantrips.filter((c: string) => {
+      const cLower = c.toLowerCase();
+      return cLower.includes('bolt') || cLower.includes('ray') || cLower.includes('blade') || 
+             cLower.includes('touch') || cLower.includes('splash') || cLower.includes('fire');
+    }).slice(0, 2);
+    
+    attackCantrips.forEach((cantripName: string) => {
+      actions.push({
+        id: `cantrip-${cantripName}`,
+        type: 'spell',
+        name: cantripName,
+        requiresAction: true,
+        requiresTarget: true,
+        hotkey: `${actions.length + 1}`,
+        spellLevel: 0,
+        attackBonus: spellAttackBonus,
+      });
+    });
     
     const potions = inventoryItems.filter((item): item is InventoryItem => {
       if (typeof item === 'string') {

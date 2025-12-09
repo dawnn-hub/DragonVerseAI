@@ -805,6 +805,558 @@ export const DAMAGE_TYPES = [
 
 export type DamageType = typeof DAMAGE_TYPES[number];
 
+// ============= RESISTANCE/VULNERABILITY/IMMUNITY SYSTEM =============
+// PHB p. 197
+
+export interface DamageModifiers {
+  resistances: DamageType[];
+  vulnerabilities: DamageType[];
+  immunities: DamageType[];
+  conditionImmunities: ConditionId[];
+}
+
+// Common monster damage modifiers from MM
+export const COMMON_RESISTANCES: Record<string, DamageModifiers> = {
+  // Undead
+  skeleton: {
+    resistances: [],
+    vulnerabilities: ['bludgeoning'],
+    immunities: ['poison'],
+    conditionImmunities: ['poisoned'],
+  },
+  zombie: {
+    resistances: [],
+    vulnerabilities: [],
+    immunities: ['poison'],
+    conditionImmunities: ['poisoned'],
+  },
+  vampire: {
+    resistances: ['necrotic', 'bludgeoning', 'piercing', 'slashing'],
+    vulnerabilities: ['radiant'],
+    immunities: [],
+    conditionImmunities: ['charmed'],
+  },
+  ghost: {
+    resistances: ['acid', 'fire', 'lightning', 'thunder', 'bludgeoning', 'piercing', 'slashing'],
+    vulnerabilities: [],
+    immunities: ['cold', 'necrotic', 'poison'],
+    conditionImmunities: ['charmed', 'frightened', 'grappled', 'paralyzed', 'petrified', 'poisoned', 'prone', 'restrained'],
+  },
+  // Fiends
+  demon: {
+    resistances: ['cold', 'fire', 'lightning', 'bludgeoning', 'piercing', 'slashing'],
+    vulnerabilities: [],
+    immunities: ['poison'],
+    conditionImmunities: ['poisoned'],
+  },
+  devil: {
+    resistances: ['cold', 'bludgeoning', 'piercing', 'slashing'],
+    vulnerabilities: [],
+    immunities: ['fire', 'poison'],
+    conditionImmunities: ['poisoned'],
+  },
+  // Elementals
+  fire_elemental: {
+    resistances: ['bludgeoning', 'piercing', 'slashing'],
+    vulnerabilities: ['cold'],
+    immunities: ['fire', 'poison'],
+    conditionImmunities: ['poisoned', 'paralyzed', 'petrified', 'prone', 'restrained', 'unconscious'],
+  },
+  water_elemental: {
+    resistances: ['acid', 'bludgeoning', 'piercing', 'slashing'],
+    vulnerabilities: [],
+    immunities: ['poison'],
+    conditionImmunities: ['poisoned', 'paralyzed', 'petrified', 'prone', 'restrained', 'unconscious'],
+  },
+  earth_elemental: {
+    resistances: ['bludgeoning', 'piercing', 'slashing'],
+    vulnerabilities: ['thunder'],
+    immunities: ['poison'],
+    conditionImmunities: ['poisoned', 'paralyzed', 'petrified', 'unconscious'],
+  },
+  air_elemental: {
+    resistances: ['lightning', 'thunder', 'bludgeoning', 'piercing', 'slashing'],
+    vulnerabilities: [],
+    immunities: ['poison'],
+    conditionImmunities: ['poisoned', 'paralyzed', 'petrified', 'prone', 'restrained', 'unconscious'],
+  },
+  // Dragons
+  dragon_red: {
+    resistances: [],
+    vulnerabilities: [],
+    immunities: ['fire'],
+    conditionImmunities: [],
+  },
+  dragon_white: {
+    resistances: [],
+    vulnerabilities: [],
+    immunities: ['cold'],
+    conditionImmunities: [],
+  },
+  dragon_blue: {
+    resistances: [],
+    vulnerabilities: [],
+    immunities: ['lightning'],
+    conditionImmunities: [],
+  },
+  dragon_black: {
+    resistances: [],
+    vulnerabilities: [],
+    immunities: ['acid'],
+    conditionImmunities: [],
+  },
+  dragon_green: {
+    resistances: [],
+    vulnerabilities: [],
+    immunities: ['poison'],
+    conditionImmunities: ['poisoned'],
+  },
+  // Common monsters
+  troll: {
+    resistances: [],
+    vulnerabilities: ['acid', 'fire'],
+    immunities: [],
+    conditionImmunities: [],
+  },
+  werewolf: {
+    resistances: [],
+    vulnerabilities: [],
+    immunities: ['bludgeoning', 'piercing', 'slashing'], // From nonmagical attacks
+    conditionImmunities: [],
+  },
+  golem_iron: {
+    resistances: [],
+    vulnerabilities: [],
+    immunities: ['fire', 'poison', 'psychic', 'bludgeoning', 'piercing', 'slashing'],
+    conditionImmunities: ['charmed', 'frightened', 'paralyzed', 'petrified', 'poisoned'],
+  },
+  ooze: {
+    resistances: [],
+    vulnerabilities: [],
+    immunities: ['acid', 'cold', 'lightning', 'slashing'],
+    conditionImmunities: ['blinded', 'charmed', 'deafened', 'frightened', 'prone'],
+  },
+  // Beasts (usually none)
+  beast: {
+    resistances: [],
+    vulnerabilities: [],
+    immunities: [],
+    conditionImmunities: [],
+  },
+};
+
+export function getDefaultDamageModifiers(): DamageModifiers {
+  return {
+    resistances: [],
+    vulnerabilities: [],
+    immunities: [],
+    conditionImmunities: [],
+  };
+}
+
+export function lookupMonsterDamageModifiers(monsterName: string): DamageModifiers {
+  const nameLower = monsterName.toLowerCase();
+  
+  // Check for exact matches first
+  if (COMMON_RESISTANCES[nameLower]) {
+    return COMMON_RESISTANCES[nameLower];
+  }
+  
+  // Check for partial matches (e.g., "Fire Elemental" contains "fire_elemental")
+  for (const [key, modifiers] of Object.entries(COMMON_RESISTANCES)) {
+    const keyWords = key.replace(/_/g, ' ');
+    if (nameLower.includes(keyWords) || nameLower.includes(key)) {
+      return modifiers;
+    }
+  }
+  
+  // Check for creature type keywords
+  if (nameLower.includes('skeleton') || nameLower.includes('zombie') || nameLower.includes('wight') || nameLower.includes('wraith')) {
+    return COMMON_RESISTANCES.skeleton;
+  }
+  if (nameLower.includes('vampire')) return COMMON_RESISTANCES.vampire;
+  if (nameLower.includes('ghost') || nameLower.includes('specter') || nameLower.includes('banshee')) return COMMON_RESISTANCES.ghost;
+  if (nameLower.includes('demon')) return COMMON_RESISTANCES.demon;
+  if (nameLower.includes('devil')) return COMMON_RESISTANCES.devil;
+  if (nameLower.includes('dragon')) {
+    if (nameLower.includes('red')) return COMMON_RESISTANCES.dragon_red;
+    if (nameLower.includes('white')) return COMMON_RESISTANCES.dragon_white;
+    if (nameLower.includes('blue')) return COMMON_RESISTANCES.dragon_blue;
+    if (nameLower.includes('black')) return COMMON_RESISTANCES.dragon_black;
+    if (nameLower.includes('green')) return COMMON_RESISTANCES.dragon_green;
+    return COMMON_RESISTANCES.dragon_red; // Default for generic dragon
+  }
+  if (nameLower.includes('troll')) return COMMON_RESISTANCES.troll;
+  if (nameLower.includes('werewolf') || nameLower.includes('lycanthrope')) return COMMON_RESISTANCES.werewolf;
+  if (nameLower.includes('golem')) return COMMON_RESISTANCES.golem_iron;
+  if (nameLower.includes('ooze') || nameLower.includes('slime') || nameLower.includes('jelly')) return COMMON_RESISTANCES.ooze;
+  if (nameLower.includes('elemental')) {
+    if (nameLower.includes('fire')) return COMMON_RESISTANCES.fire_elemental;
+    if (nameLower.includes('water')) return COMMON_RESISTANCES.water_elemental;
+    if (nameLower.includes('earth')) return COMMON_RESISTANCES.earth_elemental;
+    if (nameLower.includes('air')) return COMMON_RESISTANCES.air_elemental;
+  }
+  
+  return getDefaultDamageModifiers();
+}
+
+export function applyDamageModifiers(
+  baseDamage: number,
+  damageType: DamageType,
+  modifiers: DamageModifiers,
+  isMagical: boolean = false
+): { 
+  finalDamage: number; 
+  wasResisted: boolean; 
+  wasVulnerable: boolean; 
+  wasImmune: boolean;
+  description: string;
+} {
+  // Check immunity first
+  if (modifiers.immunities.includes(damageType)) {
+    return {
+      finalDamage: 0,
+      wasResisted: false,
+      wasVulnerable: false,
+      wasImmune: true,
+      description: `Immune to ${damageType}`,
+    };
+  }
+  
+  // Check vulnerability (double damage)
+  if (modifiers.vulnerabilities.includes(damageType)) {
+    return {
+      finalDamage: baseDamage * 2,
+      wasResisted: false,
+      wasVulnerable: true,
+      wasImmune: false,
+      description: `Vulnerable to ${damageType} (x2)`,
+    };
+  }
+  
+  // Check resistance (half damage, rounded down)
+  if (modifiers.resistances.includes(damageType)) {
+    // Note: Some resistances only apply to nonmagical attacks
+    // For simplicity, if the attack is magical and resistance is to physical damage, ignore it
+    const physicalTypes: DamageType[] = ['bludgeoning', 'piercing', 'slashing'];
+    if (physicalTypes.includes(damageType) && isMagical) {
+      // Magical attacks bypass resistance to nonmagical physical damage
+      return {
+        finalDamage: baseDamage,
+        wasResisted: false,
+        wasVulnerable: false,
+        wasImmune: false,
+        description: `Magic bypasses ${damageType} resistance`,
+      };
+    }
+    
+    return {
+      finalDamage: Math.floor(baseDamage / 2),
+      wasResisted: true,
+      wasVulnerable: false,
+      wasImmune: false,
+      description: `Resistant to ${damageType} (half)`,
+    };
+  }
+  
+  // No modifier
+  return {
+    finalDamage: baseDamage,
+    wasResisted: false,
+    wasVulnerable: false,
+    wasImmune: false,
+    description: '',
+  };
+}
+
+// ============= COMBAT PROFILE =============
+// Builds all combat stats from character sheet at combat start
+
+export interface WeaponProfile {
+  name: string;
+  attackBonus: number;
+  damageBonus: number;
+  damageDice: string;
+  damageType: DamageType;
+  isRanged: boolean;
+  isFinesse: boolean;
+  isMagical: boolean;
+  reach: number; // in feet
+  normalRange: number; // for ranged weapons
+  longRange: number; // for ranged weapons, attacks at disadvantage
+  properties: string[];
+  proficient: boolean;
+}
+
+export interface CombatProfile {
+  // Identity
+  characterId: number;
+  characterName: string;
+  characterClass: string;
+  characterLevel: number;
+  
+  // Defenses
+  armorClass: number;
+  acBreakdown: string[];
+  maxHp: number;
+  currentHp: number;
+  tempHp: number;
+  speed: number;
+  
+  // Saves
+  savingThrows: {
+    str: number;
+    dex: number;
+    con: number;
+    wis: number;
+    int: number;
+    cha: number;
+  };
+  saveProficiencies: ('str' | 'dex' | 'con' | 'wis' | 'int' | 'cha')[];
+  
+  // Attacks
+  weapons: WeaponProfile[];
+  unarmedStrike: WeaponProfile;
+  spellAttackBonus: number;
+  spellSaveDC: number;
+  
+  // Class resources
+  classResources: {
+    name: string;
+    current: number;
+    max: number;
+    rechargeOn: 'short' | 'long';
+  }[];
+  
+  // Spell slots
+  spellSlots: Record<number, { current: number; max: number }>;
+  
+  // Active conditions
+  conditions: ConditionId[];
+  exhaustionLevel: number;
+  
+  // Combat state
+  concentratingOn: string | null;
+  deathSaves: DeathSaveState | null;
+  
+  // Damage modifiers (from race/class features)
+  damageModifiers: DamageModifiers;
+  
+  // Special features
+  hasExtraAttack: boolean;
+  extraAttackCount: number; // 1 for most, 2 for Fighter 11+, 3 for Fighter 20
+  hasCunningAction: boolean;
+  hasUncannyDodge: boolean;
+  hasEvasion: boolean;
+  sneakAttackDice: number; // 0 if not a rogue
+  rageDamageBonus: number; // 0 if not raging
+  isRaging: boolean;
+  
+  // Proficiency bonus
+  proficiencyBonus: number;
+}
+
+// ============= ATTACK BREAKDOWN FOR UI =============
+
+export interface AttackBreakdown {
+  weapon: string;
+  totalBonus: number;
+  components: {
+    abilityMod: number;
+    abilityName: string;
+    proficiencyBonus: number;
+    isProficient: boolean;
+    magicBonus: number;
+    otherBonuses: { name: string; value: number }[];
+  };
+  damage: {
+    dice: string;
+    bonus: number;
+    type: DamageType;
+    additionalDice: { dice: string; type: DamageType; source: string }[];
+  };
+  isRanged: boolean;
+  range: { normal: number; long: number };
+}
+
+// ============= BUILD COMBAT PROFILE FROM CHARACTER =============
+
+export function buildCombatProfile(character: Character, currentHp?: number): CombatProfile {
+  const profBonus = getProficiencyBonus(character.level);
+  const classLower = character.class.toLowerCase();
+  
+  // Calculate saving throw bonuses
+  const saveProficiencies: ('str' | 'dex' | 'con' | 'wis' | 'int' | 'cha')[] = [];
+  
+  // PHB class saving throw proficiencies
+  const classSaveProficiencies: Record<string, ('str' | 'dex' | 'con' | 'wis' | 'int' | 'cha')[]> = {
+    barbarian: ['str', 'con'],
+    bard: ['dex', 'cha'],
+    cleric: ['wis', 'cha'],
+    druid: ['int', 'wis'],
+    fighter: ['str', 'con'],
+    monk: ['str', 'dex'],
+    paladin: ['wis', 'cha'],
+    ranger: ['str', 'dex'],
+    rogue: ['dex', 'int'],
+    sorcerer: ['con', 'cha'],
+    warlock: ['wis', 'cha'],
+    wizard: ['int', 'wis'],
+  };
+  
+  if (classSaveProficiencies[classLower]) {
+    saveProficiencies.push(...classSaveProficiencies[classLower]);
+  }
+  
+  const savingThrows = {
+    str: getAbilityMod(character.str) + (saveProficiencies.includes('str') ? profBonus : 0),
+    dex: getAbilityMod(character.dex) + (saveProficiencies.includes('dex') ? profBonus : 0),
+    con: getAbilityMod(character.con) + (saveProficiencies.includes('con') ? profBonus : 0),
+    wis: getAbilityMod(character.wis) + (saveProficiencies.includes('wis') ? profBonus : 0),
+    int: getAbilityMod(character.int) + (saveProficiencies.includes('int') ? profBonus : 0),
+    cha: getAbilityMod(character.cha) + (saveProficiencies.includes('cha') ? profBonus : 0),
+  };
+  
+  // Determine class features
+  const hasExtraAttack = ['fighter', 'paladin', 'ranger', 'barbarian', 'monk'].includes(classLower) && character.level >= 5;
+  let extraAttackCount = 0;
+  if (hasExtraAttack) {
+    extraAttackCount = 1;
+    if (classLower === 'fighter') {
+      if (character.level >= 20) extraAttackCount = 3;
+      else if (character.level >= 11) extraAttackCount = 2;
+    }
+  }
+  
+  const hasCunningAction = classLower === 'rogue' && character.level >= 2;
+  const hasUncannyDodge = classLower === 'rogue' && character.level >= 5;
+  const hasEvasion = (classLower === 'rogue' && character.level >= 7) || (classLower === 'monk' && character.level >= 7);
+  
+  let sneakAttackDice = 0;
+  if (classLower === 'rogue') {
+    sneakAttackDice = Math.ceil(character.level / 2);
+  }
+  
+  // Get rage damage bonus for barbarian
+  let rageDamageBonus = 0;
+  if (classLower === 'barbarian') {
+    if (character.level >= 16) rageDamageBonus = 4;
+    else if (character.level >= 9) rageDamageBonus = 3;
+    else rageDamageBonus = 2;
+  }
+  
+  // Calculate spell attack bonus
+  let spellAttackBonus = 0;
+  let spellSaveDC = 0;
+  const spellcastingClasses = ['wizard', 'sorcerer', 'warlock', 'bard', 'cleric', 'druid', 'paladin', 'ranger'];
+  if (spellcastingClasses.includes(classLower)) {
+    let spellMod = 0;
+    switch (classLower) {
+      case 'wizard':
+        spellMod = getAbilityMod(character.int);
+        break;
+      case 'cleric':
+      case 'druid':
+      case 'ranger':
+        spellMod = getAbilityMod(character.wis);
+        break;
+      default:
+        spellMod = getAbilityMod(character.cha);
+    }
+    spellAttackBonus = profBonus + spellMod;
+    spellSaveDC = 8 + profBonus + spellMod;
+  }
+  
+  // Get spell slots from character
+  const spellsData = character.spells as { slotsMax?: Record<string, number>; slotsUsed?: Record<string, number> } | null;
+  const spellSlots: Record<number, { current: number; max: number }> = {};
+  if (spellsData?.slotsMax) {
+    for (const [level, max] of Object.entries(spellsData.slotsMax)) {
+      const levelNum = parseInt(level);
+      const used = spellsData.slotsUsed?.[level] || 0;
+      spellSlots[levelNum] = { current: max - used, max };
+    }
+  }
+  
+  // Calculate base speed (30 ft default, adjusted for race)
+  let speed = 30;
+  const raceLower = character.race.toLowerCase();
+  if (raceLower.includes('dwarf') || raceLower.includes('halfling') || raceLower.includes('gnome')) {
+    speed = 25;
+  } else if (raceLower.includes('elf') && raceLower.includes('wood')) {
+    speed = 35;
+  }
+  // Monk Unarmored Movement
+  if (classLower === 'monk') {
+    if (character.level >= 18) speed += 30;
+    else if (character.level >= 14) speed += 25;
+    else if (character.level >= 10) speed += 20;
+    else if (character.level >= 6) speed += 15;
+    else if (character.level >= 2) speed += 10;
+  }
+  // Barbarian Fast Movement (level 5+, not in heavy armor)
+  if (classLower === 'barbarian' && character.level >= 5) {
+    speed += 10;
+  }
+  
+  return {
+    characterId: character.id,
+    characterName: character.name,
+    characterClass: character.class,
+    characterLevel: character.level,
+    
+    armorClass: 10 + getAbilityMod(character.dex), // Basic calculation, should use calculateAC
+    acBreakdown: [],
+    maxHp: character.maxHp,
+    currentHp: currentHp ?? character.maxHp,
+    tempHp: 0,
+    speed,
+    
+    savingThrows,
+    saveProficiencies,
+    
+    weapons: [], // Populated by caller with weapon data
+    unarmedStrike: {
+      name: 'Unarmed Strike',
+      attackBonus: profBonus + getAbilityMod(character.str),
+      damageBonus: getAbilityMod(character.str),
+      damageDice: classLower === 'monk' ? (character.level >= 17 ? '1d10' : character.level >= 11 ? '1d8' : character.level >= 5 ? '1d6' : '1d4') : '1',
+      damageType: 'bludgeoning',
+      isRanged: false,
+      isFinesse: false,
+      isMagical: classLower === 'monk' && character.level >= 6, // Ki-Empowered Strikes
+      reach: 5,
+      normalRange: 5,
+      longRange: 5,
+      properties: [],
+      proficient: true,
+    },
+    spellAttackBonus,
+    spellSaveDC,
+    
+    classResources: [], // Populated by caller with class features
+    spellSlots,
+    
+    conditions: [],
+    exhaustionLevel: 0,
+    concentratingOn: null,
+    deathSaves: null,
+    
+    damageModifiers: getDefaultDamageModifiers(),
+    
+    hasExtraAttack,
+    extraAttackCount,
+    hasCunningAction,
+    hasUncannyDodge,
+    hasEvasion,
+    sneakAttackDice,
+    rageDamageBonus,
+    isRaging: false,
+    
+    proficiencyBonus: profBonus,
+  };
+}
+
 // ============= DIFFICULT TERRAIN =============
 // PHB p. 190
 
