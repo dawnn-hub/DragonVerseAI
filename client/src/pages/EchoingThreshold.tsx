@@ -1743,6 +1743,12 @@ export default function EchoingThreshold() {
   const triggerBossEncounter = (currentMapState: MapState, bossCell: HexCell) => {
     if (!activeQuest || !character) return;
     
+    // Never trigger a boss encounter while already in combat
+    if (combatState) {
+      console.log("Blocked boss encounter trigger during active combat");
+      return;
+    }
+    
     const bossId = activeQuest.bossId;
     if (!bossId || !BOSS_MONSTERS[bossId]) {
       toast({ title: "Error", description: "Boss not found!", variant: "destructive" });
@@ -2056,6 +2062,12 @@ export default function EchoingThreshold() {
   const triggerEncounter = (currentMapState: MapState, encounterCell: HexCell) => {
     if (!activeQuest || !character) return;
     
+    // Never trigger a new encounter while already in combat
+    if (combatState) {
+      console.log("Blocked encounter trigger during active combat");
+      return;
+    }
+    
     const plannedEncounter = questOrchestrator.checkEncounterTrigger(encounterCell.q, encounterCell.r);
     
     const zone = activeQuest.zones[currentMapState.zoneIndex];
@@ -2299,6 +2311,12 @@ export default function EchoingThreshold() {
 
   const handleHexClick = (cell: HexCell) => {
     if (!mapState) return;
+    
+    // Prevent exploration movement and encounter triggers during combat
+    if (combatState) {
+      // During combat, use the combat movement system instead
+      return;
+    }
     
     const key = `${cell.q},${cell.r}`;
     if (!movementRange.has(key)) return;
