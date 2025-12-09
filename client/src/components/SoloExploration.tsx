@@ -594,35 +594,6 @@ export function SoloExploration({
         />
       </div>
       
-      {/* Location Info - Top Left (offset for party panel) */}
-      <div className="absolute top-14 left-80 bg-black/70 backdrop-blur-sm rounded-lg p-3 text-white max-w-xs z-30 transition-all">
-        <h3 className="font-bold text-amber-400 flex items-center gap-2 font-serif">
-          <MapPin className="w-4 h-4" />
-          {zone.name}
-        </h3>
-        <p className="text-sm text-gray-300 mt-1">{zone.description}</p>
-        {currentHex && (
-          <div className="mt-2 text-xs space-y-1">
-            <div className="flex items-center gap-2">
-              <Badge variant="outline" className="text-xs">
-                {currentHex.terrain.replace('_', ' ')}
-              </Badge>
-              {currentHex.isRoad && (
-                <Badge variant="secondary" className="text-xs">Road</Badge>
-              )}
-            </div>
-            <div className="flex items-center gap-1 text-gray-400">
-              <Eye className="w-3 h-3" />
-              <span>Visibility: {biomeDef.baseVisibilityRadius} hexes</span>
-            </div>
-            <div className="flex items-center gap-1 text-gray-400">
-              <AlertTriangle className="w-3 h-3" />
-              <span>Danger: {biomeDef.ambientDanger}/5</span>
-            </div>
-          </div>
-        )}
-      </div>
-      
       {/* Game HUD Overlay */}
       <GameHUD
         character={character}

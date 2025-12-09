@@ -780,9 +780,6 @@ export function GameHUD({
                     }}
                     disabled={combatState?.playerBonusUsed || !isPlayerTurn}
                     hotkey="B" />
-                  <RuneActionButton icon={Package} label="Use Item" variant="utility"
-                    onClick={onOpenInventory}
-                    hotkey="I" />
                   <RuneActionButton icon={HandMetal} label="Dash/Dodge" variant="default"
                     disabled={combatState?.playerActionUsed || !isPlayerTurn}
                     hotkey="D" />
@@ -796,9 +793,6 @@ export function GameHUD({
               ) : (
                 <>
                   <RuneActionButton icon={Crosshair} label="Interact" variant="default" size="large" hotkey="F" />
-                  <RuneActionButton icon={Package} label="Inventory" variant="utility"
-                    onClick={onOpenInventory}
-                    hotkey="I" />
                   <RuneActionButton icon={Footprints} label="Movement" variant="movement"
                     progress={movementPct} />
                 </>
@@ -813,10 +807,9 @@ export function GameHUD({
                 </div>
               )}
               <div className="flex gap-2">
-                <QuickActionButton icon={Backpack} label="Inventory" onClick={onOpenInventory} variant="highlight" />
                 <QuickActionButton icon={Scroll} label="Quest Log" onClick={onOpenQuestLog} />
+                <QuickActionButton icon={BookOpen} label="Character Sheet" onClick={onOpenCharacterSheet} />
               </div>
-              <QuickActionButton icon={BookOpen} label="Character Sheet" onClick={onOpenCharacterSheet} />
             </div>
           </div>
         </OrnateFrame>

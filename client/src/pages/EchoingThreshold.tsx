@@ -9,6 +9,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
 import type { Character } from "@shared/schema";
+import { calculateMaxHP, calculateAC, getProficiencyBonus, getAbilityMod } from "@shared/combatStats";
 import { 
   ArrowLeft, 
   Scroll,
@@ -1397,12 +1398,18 @@ export default function EchoingThreshold() {
   
   const convertToExplorationCharacter = (): ExplorationCharacter | null => {
     if (!character) return null;
-    const dexMod = Math.floor(((character.dex || 10) - 10) / 2);
-    const wisMod = Math.floor(((character.wis || 10) - 10) / 2);
-    const profBonus = Math.ceil(character.level / 4) + 1;
     
-    const charHp = character.currentHp ?? character.maxHp ?? 20;
-    const charMaxHp = character.maxHp ?? 20;
+    // Use shared utility functions - Character Sheet is source of truth
+    const charMaxHp = calculateMaxHP(character);
+    const charAC = calculateAC(character);
+    const profBonus = getProficiencyBonus(character.level);
+    const dexMod = getAbilityMod(character.dex || 10);
+    const wisMod = getAbilityMod(character.wis || 10);
+    
+    // Current HP: use combatState if in combat, otherwise default to max HP
+    // (session could track currentHp for persistence, but defaults to max when starting)
+    const charCurrentHp = combatState ? combatState.playerCurrentHp : charMaxHp;
+    const displayMaxHp = combatState ? combatState.playerMaxHp : charMaxHp;
     
     return {
       id: character.id,
@@ -1410,9 +1417,9 @@ export default function EchoingThreshold() {
       level: character.level,
       class: character.class,
       race: character.race,
-      currentHp: combatState ? combatState.playerCurrentHp : charHp,
-      maxHp: combatState ? combatState.playerMaxHp : charMaxHp,
-      ac: 10 + dexMod,
+      currentHp: charCurrentHp,
+      maxHp: displayMaxHp,
+      ac: charAC,
       speed: 30,
       perception: wisMod + profBonus,
       stealth: dexMod,
@@ -1750,8 +1757,8 @@ export default function EchoingThreshold() {
     });
     
     setMapState({ ...currentMapState, cells: updatedCells });
-    const charCurrentHp = character.currentHp ?? character.maxHp ?? 20;
-    const charMaxHp = character.maxHp ?? 20;
+    const charMaxHp = calculateMaxHP(character);
+    const charCurrentHp = charMaxHp; // Start combat at full HP
     
     setCombatState({
       enemies: [boss],
@@ -2137,8 +2144,8 @@ export default function EchoingThreshold() {
     });
     
     setMapState({ ...currentMapState, cells: updatedCells });
-    const charCurrentHp = character.currentHp ?? character.maxHp ?? 20;
-    const charMaxHp = character.maxHp ?? 20;
+    const charMaxHp = calculateMaxHP(character);
+    const charCurrentHp = charMaxHp; // Start combat at full HP
     setCombatState({
       enemies,
       turnOrder,
@@ -2691,8 +2698,8 @@ export default function EchoingThreshold() {
                 ...enemies.map(e => ({ id: e.id, type: "enemy" as const, initiative: e.initiative }))
               ].sort((a, b) => b.initiative - a.initiative);
               
-              const charHp = character?.currentHp ?? character?.maxHp ?? 20;
-              const charMaxHp = character?.maxHp ?? 20;
+              const charMaxHp = character ? calculateMaxHP(character) : 20;
+              const charCurrentHp = charMaxHp; // Start encounter at full HP
               
               setCombatState({
                 enemies,
@@ -2702,7 +2709,7 @@ export default function EchoingThreshold() {
                 playerActionUsed: false,
                 playerBonusUsed: false,
                 playerMovementUsed: 0,
-                playerCurrentHp: charHp,
+                playerCurrentHp: charCurrentHp,
                 playerMaxHp: charMaxHp,
                 roundNumber: 1,
               });
@@ -3053,35 +3060,45 @@ export default function EchoingThreshold() {
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-3">
-                <div className="flex items-center gap-2">
-                  <div className="flex-1">
-                    <div className="text-xs text-red-400/70 mb-1 flex items-center gap-1">
-                      <Heart className="w-3 h-3" /> HP
-                    </div>
-                    <Progress 
-                      value={((character.currentHp ?? character.maxHp ?? 20) / (character.maxHp ?? 20)) * 100} 
-                      className="h-3 bg-stone-800"
-                    />
-                  </div>
-                  <span className="text-red-300 text-sm font-mono font-bold">
-                    {character.currentHp ?? character.maxHp ?? 20}/{character.maxHp ?? 20}
-                  </span>
-                </div>
-                
-                <div className="grid grid-cols-3 gap-2 text-center text-xs">
-                  <div className="bg-stone-800/50 rounded p-1">
-                    <div className="text-stone-400">AC</div>
-                    <div className="text-amber-200 font-bold">{10 + Math.floor(((character.dexterity || 10) - 10) / 2)}</div>
-                  </div>
-                  <div className="bg-stone-800/50 rounded p-1">
-                    <div className="text-stone-400">Speed</div>
-                    <div className="text-amber-200 font-bold">{character.speed || 30}ft</div>
-                  </div>
-                  <div className="bg-stone-800/50 rounded p-1">
-                    <div className="text-stone-400">Init</div>
-                    <div className="text-amber-200 font-bold">+{Math.floor(((character.dexterity || 10) - 10) / 2)}</div>
-                  </div>
-                </div>
+                {(() => {
+                  const charMaxHp = calculateMaxHP(character);
+                  const charCurrentHp = combatState ? combatState.playerCurrentHp : charMaxHp;
+                  const charAC = calculateAC(character);
+                  const dexMod = getAbilityMod(character.dex || 10);
+                  return (
+                    <>
+                      <div className="flex items-center gap-2">
+                        <div className="flex-1">
+                          <div className="text-xs text-red-400/70 mb-1 flex items-center gap-1">
+                            <Heart className="w-3 h-3" /> HP
+                          </div>
+                          <Progress 
+                            value={(charCurrentHp / charMaxHp) * 100} 
+                            className="h-3 bg-stone-800"
+                          />
+                        </div>
+                        <span className="text-red-300 text-sm font-mono font-bold">
+                          {charCurrentHp}/{charMaxHp}
+                        </span>
+                      </div>
+                      
+                      <div className="grid grid-cols-3 gap-2 text-center text-xs">
+                        <div className="bg-stone-800/50 rounded p-1">
+                          <div className="text-stone-400">AC</div>
+                          <div className="text-amber-200 font-bold">{charAC}</div>
+                        </div>
+                        <div className="bg-stone-800/50 rounded p-1">
+                          <div className="text-stone-400">Speed</div>
+                          <div className="text-amber-200 font-bold">30ft</div>
+                        </div>
+                        <div className="bg-stone-800/50 rounded p-1">
+                          <div className="text-stone-400">Init</div>
+                          <div className="text-amber-200 font-bold">{dexMod >= 0 ? `+${dexMod}` : dexMod}</div>
+                        </div>
+                      </div>
+                    </>
+                  );
+                })()}
                 
                 {character.class === "Fighter" && (
                   <div className="bg-red-950/30 rounded p-2 border border-red-900/50">
