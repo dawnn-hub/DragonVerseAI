@@ -99,6 +99,8 @@ export interface CombatEnemy {
   initiative: number;
   isActive: boolean;
   isBoss?: boolean;
+  spriteType?: string;
+  templateId?: string;
 }
 
 export interface InlineCombatState {
@@ -298,7 +300,10 @@ export function SoloExploration({
       maxHp: c.maxHp
     }));
     
-    setEntities([playerEntity, ...companionEntities]);
+    setEntities(prev => {
+      const enemyEntities = prev.filter(e => e.type === 'enemy' || e.type === 'npc');
+      return [playerEntity, ...companionEntities, ...enemyEntities];
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playerPosition.q, playerPosition.r, character.currentHp, character.maxHp, character.name, companions.length]);
   
@@ -314,6 +319,26 @@ export function SoloExploration({
     setHighlightedHexes(highlighted);
     setHexMovementData(moveData);
   }, [zone, playerPosition, movementPoints]);
+  
+  useEffect(() => {
+    if (!combatState || combatState.enemies.length === 0) return;
+    
+    setEntities(prev => {
+      const nonEnemyEntities = prev.filter(e => e.type !== 'enemy');
+      const enemyEntities = combatState.enemies
+        .filter(e => e.currentHp > 0)
+        .map(e => ({
+          id: e.id,
+          name: e.name,
+          position: e.position,
+          type: 'enemy' as const,
+          hp: e.currentHp,
+          maxHp: e.maxHp,
+          spriteType: e.spriteType || `enemy_${e.templateId || 'wolf'}`
+        }));
+      return [...nonEnemyEntities, ...enemyEntities];
+    });
+  }, [combatState]);
   
   const addLog = useCallback((message: string, type: ExplorationLog['type']) => {
     setExplorationLog(prev => [

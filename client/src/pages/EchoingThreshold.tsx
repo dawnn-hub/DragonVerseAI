@@ -1401,14 +1401,17 @@ export default function EchoingThreshold() {
     const wisMod = Math.floor(((character.wis || 10) - 10) / 2);
     const profBonus = Math.ceil(character.level / 4) + 1;
     
+    const charHp = character.currentHp ?? character.maxHp ?? 20;
+    const charMaxHp = character.maxHp ?? 20;
+    
     return {
       id: character.id,
       name: character.name,
       level: character.level,
       class: character.class,
       race: character.race,
-      currentHp: (character as unknown as { currentHitPoints?: number }).currentHitPoints || 20,
-      maxHp: (character as unknown as { maxHitPoints?: number }).maxHitPoints || 20,
+      currentHp: combatState ? combatState.playerCurrentHp : charHp,
+      maxHp: combatState ? combatState.playerMaxHp : charMaxHp,
       ac: 10 + dexMod,
       speed: 30,
       perception: wisMod + profBonus,
