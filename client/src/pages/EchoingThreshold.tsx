@@ -43,6 +43,7 @@ import {
 } from "@/components/ui/dialog";
 import { SoloExploration, type ExplorationCharacter, type ExplorationCompanion } from "@/components/SoloExploration";
 import { CombatLogPanel, type CombatLogEntry } from "@/components/CombatLogPanel";
+import { QuickSlotBar, type QuickSlotAction } from "@/components/QuickSlotBar";
 import type { BiomeType } from "@shared/mapEngine";
 import { useQuestOrchestrator } from "@/hooks/useQuestOrchestrator";
 import { convertQuestTemplateToQuestBlock } from "@/lib/questAdapter";
@@ -2667,6 +2668,84 @@ export default function EchoingThreshold() {
       variant: victory ? "default" : "destructive",
     });
   }, [combatState, mapState, toast, questOrchestrator]);
+  
+  const handleQuickSlotAction = useCallback((action: QuickSlotAction) => {
+    if (!character) return;
+    
+    switch (action.type) {
+      case 'melee_attack':
+      case 'ranged_attack':
+        if (isInCombat && selectedEnemy && combatState && !combatState.playerActionUsed) {
+          attackEnemyGlobal(selectedEnemy);
+        } else {
+          toast({ title: action.name, description: "Select an enemy target first." });
+        }
+        break;
+      case 'spell':
+        if (action.spellLevel && action.spellLevel > 0) {
+          if (isInCombat && selectedEnemy && combatState && !combatState.playerActionUsed) {
+            attackEnemyGlobal(selectedEnemy);
+          } else {
+            toast({ title: action.name, description: "Select an enemy target for this spell." });
+          }
+        }
+        break;
+      case 'second_wind':
+        if (combatState && !combatState.playerBonusUsed) {
+          const healing = Math.floor(Math.random() * 10) + 1 + character.level;
+          const newHp = Math.min(combatState.playerMaxHp, combatState.playerCurrentHp + healing);
+          setCombatState({
+            ...combatState,
+            playerCurrentHp: newHp,
+            playerBonusUsed: true,
+            combatLog: [...combatState.combatLog, `${character.name} uses Second Wind, healing ${healing} HP!`],
+          });
+          addActivityLog(`${character.name} heals ${healing} HP with Second Wind!`, 'heal', { healing });
+        }
+        break;
+      case 'healing_word':
+        if (combatState && !combatState.playerBonusUsed) {
+          const wisMod = Math.floor(((character.wisdom || 10) - 10) / 2);
+          const healing = Math.floor(Math.random() * 4) + 1 + wisMod;
+          const newHp = Math.min(combatState.playerMaxHp, combatState.playerCurrentHp + healing);
+          setCombatState({
+            ...combatState,
+            playerCurrentHp: newHp,
+            playerBonusUsed: true,
+            combatLog: [...combatState.combatLog, `${character.name} casts Healing Word, healing ${healing} HP!`],
+          });
+          addActivityLog(`${character.name} heals ${healing} HP with Healing Word!`, 'heal', { healing });
+        }
+        break;
+      case 'dash':
+        if (combatState && !combatState.playerActionUsed) {
+          setCombatState({
+            ...combatState,
+            playerActionUsed: true,
+            playerMovementUsed: 0,
+            combatLog: [...combatState.combatLog, `${character.name} takes the Dash action!`],
+          });
+          addActivityLog(`${character.name} dashes, doubling movement!`, 'combat');
+        }
+        break;
+      case 'dodge':
+        if (combatState && !combatState.playerActionUsed) {
+          setCombatState({
+            ...combatState,
+            playerActionUsed: true,
+            combatLog: [...combatState.combatLog, `${character.name} takes the Dodge action! Attacks against them have disadvantage.`],
+          });
+          addActivityLog(`${character.name} dodges, gaining defensive advantage!`, 'combat');
+        }
+        break;
+      case 'consumable':
+        toast({ title: "Use Item", description: `Using ${action.name}...` });
+        addActivityLog(`${character.name} uses ${action.name}`, 'loot');
+        break;
+      default:
+        toast({ title: action.name, description: "Action not yet implemented." });
+    }
+  }, [character, isInCombat, selectedEnemy, combatState, toast, addActivityLog, attackEnemyGlobal]);
 
   const HEX_SIZE = 45;
 
@@ -3247,73 +3326,18 @@ export default function EchoingThreshold() {
           <CombatLogPanel entries={activityLog} maxVisible={5} />
         </div>
         
-        <div className={`h-24 bg-black/90 border-t ${isInCombat ? 'border-red-900/50' : 'border-amber-900/50'} p-3 flex items-center justify-center gap-2`}>
-          {isInCombat && isPlayerTurn && (
-            <div className="absolute left-4 flex items-center gap-2 text-sm">
-              <Badge variant="outline" className={`${combatState.playerActionUsed ? 'border-stone-600 text-stone-500' : 'border-green-600 text-green-400'}`}>
-                Action {combatState.playerActionUsed ? '✗' : '✓'}
-              </Badge>
-              <Badge variant="outline" className={`${combatState.playerBonusUsed ? 'border-stone-600 text-stone-500' : 'border-amber-600 text-amber-400'}`}>
-                Bonus {combatState.playerBonusUsed ? '✗' : '✓'}
-              </Badge>
-            </div>
-          )}
-          
-          <div className="flex items-center gap-1 bg-stone-900 rounded-lg p-2">
-            <Button 
-              size="sm" 
-              variant="ghost" 
-              className={`w-12 h-12 p-0 ${isInCombat && selectedEnemy && !combatState.playerActionUsed ? 'ring-2 ring-red-500' : ''}`}
-              onClick={() => {
-                if (isInCombat && selectedEnemy && !combatState.playerActionUsed) {
-                  attackEnemyGlobal(selectedEnemy);
-                }
-              }}
-              disabled={!isInCombat || !selectedEnemy || combatState?.playerActionUsed}
-            >
-              <img src={meleeIcon} alt="Attack" className="w-10 h-10 object-contain" />
-            </Button>
-            <Button size="sm" variant="ghost" className="w-12 h-12 p-0" disabled={!isInCombat}>
-              <img src={rangedIcon} alt="Ranged" className="w-10 h-10 object-contain" />
-            </Button>
-            <Button size="sm" variant="ghost" className="w-12 h-12 p-0" disabled={!isInCombat}>
-              <img src={spellIcon} alt="Cast" className="w-10 h-10 object-contain" />
-            </Button>
-          </div>
-          <div className="w-px h-12 bg-amber-900/50" />
-          <div className="flex items-center gap-1 bg-stone-900 rounded-lg p-2">
-            <Button size="sm" variant="ghost" className="w-12 h-12 p-0" disabled={!isInCombat}>
-              <img src={dashIcon} alt="Dash" className="w-10 h-10 object-contain" />
-            </Button>
-            <Button size="sm" variant="ghost" className="w-12 h-12 p-0" disabled={!isInCombat}>
-              <img src={dodgeIcon} alt="Dodge" className="w-10 h-10 object-contain" />
-            </Button>
-            <Button size="sm" variant="ghost" className="w-12 h-12 p-0" disabled={!isInCombat}>
-              <img src={hideIcon} alt="Hide" className="w-10 h-10 object-contain" />
-            </Button>
-          </div>
-          <div className="w-px h-12 bg-amber-900/50" />
-          <div className="flex items-center gap-1 bg-stone-900 rounded-lg p-2">
-            <Button size="sm" variant="ghost" className="w-12 h-12 p-0">
-              <img src={potionIcon} alt="Potion" className="w-10 h-10 object-contain" />
-            </Button>
-            <Button size="sm" variant="ghost" className="w-12 h-12 p-0">
-              <img src={healingIcon} alt="Heal" className="w-10 h-10 object-contain" />
-            </Button>
-          </div>
-          
-          {isInCombat && isPlayerTurn && (
-            <div className="absolute right-4">
-              <Button 
-                size="sm" 
-                className="bg-amber-700 hover:bg-amber-600 text-amber-100"
-                onClick={endPlayerTurnGlobal}
-                data-testid="button-end-turn"
-              >
-                End Turn
-              </Button>
-            </div>
-          )}
+        {/* Quick Slot Action Bar */}
+        <div className="h-24 bg-black/90 border-t border-amber-900/50 p-3 flex items-center justify-center">
+          <QuickSlotBar
+            character={character}
+            isInCombat={isInCombat}
+            isPlayerTurn={isInCombat && isPlayerTurn}
+            actionUsed={combatState?.playerActionUsed || false}
+            bonusUsed={combatState?.playerBonusUsed || false}
+            hasTarget={!!selectedEnemy}
+            onExecuteAction={handleQuickSlotAction}
+            onEndTurn={endPlayerTurnGlobal}
+          />
         </div>
         
         <Dialog open={showPortalDialog} onOpenChange={setShowPortalDialog}>
