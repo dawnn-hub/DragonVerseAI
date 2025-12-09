@@ -2402,8 +2402,27 @@ export default function EchoingThreshold() {
     const currentMapState = mapState;
     const playerPos = currentMapState?.playerPosition || { q: 0, r: 0 };
     
-    while (turnOrder[currentIdx]?.type === "enemy") {
-      const enemyId = turnOrder[currentIdx].id;
+    const playerTurnIndex = turnOrder.findIndex(t => t.type === "player");
+    if (playerTurnIndex < 0) {
+      console.error("No player in turn order! Aborting enemy turns.");
+      return;
+    }
+    
+    while (currentIdx < playerTurnIndex && currentIdx < turnOrder.length) {
+      const turnEntry = turnOrder[currentIdx];
+      
+      if (turnEntry.type === "companion") {
+        logs.push(`${turnEntry.id.replace('companion-', '')} readies for battle.`);
+        currentIdx++;
+        continue;
+      }
+      
+      if (turnEntry.type !== "enemy") {
+        currentIdx++;
+        continue;
+      }
+      
+      const enemyId = turnEntry.id;
       const enemyIdx = updatedEnemies.findIndex(e => e.id === enemyId && e.isActive);
       
       if (enemyIdx >= 0) {
@@ -2456,10 +2475,8 @@ export default function EchoingThreshold() {
         }
       }
       currentIdx++;
-      if (currentIdx >= turnOrder.length) break;
     }
     
-    const playerTurnIndex = turnOrder.findIndex(t => t.type === "player");
     const newPlayerHp = Math.max(0, initialHp - totalDamage);
     
     if (newPlayerHp <= 0) {
