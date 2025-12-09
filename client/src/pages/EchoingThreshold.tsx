@@ -30,7 +30,8 @@ import {
   Clock,
   Plus,
   Moon,
-  Shield
+  Shield,
+  Dice6
 } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import {
@@ -44,6 +45,7 @@ import {
 import { SoloExploration, type ExplorationCharacter, type ExplorationCompanion } from "@/components/SoloExploration";
 import { CombatLogPanel, type CombatLogEntry } from "@/components/CombatLogPanel";
 import { QuickSlotBar, type QuickSlotAction } from "@/components/QuickSlotBar";
+import { DiceRollFeedWithState, type DiceRoll, useDiceRollFeed } from "@/components/DiceRollFeed";
 import type { BiomeType } from "@shared/mapEngine";
 import { useQuestOrchestrator } from "@/hooks/useQuestOrchestrator";
 import { convertQuestTemplateToQuestBlock } from "@/lib/questAdapter";
@@ -1248,6 +1250,7 @@ export default function EchoingThreshold() {
   } | null>(null);
   
   const [activityLog, setActivityLog] = useState<CombatLogEntry[]>([]);
+  const { rolls: diceRolls, addRoll: addDiceRoll } = useDiceRollFeed();
   const lastCombatLogLengthRef = useRef(0);
   
   const addActivityLog = useCallback((message: string, type: CombatLogEntry['type'] = 'system', details?: CombatLogEntry['details']) => {
@@ -2539,6 +2542,13 @@ export default function EchoingThreshold() {
     const totalAttack = attackRoll + abilityMod + profBonus;
     const hit = attackRoll === 20 || (attackRoll !== 1 && totalAttack >= enemy.ac);
     
+    addDiceRoll('d20', attackRoll, {
+      modifier: abilityMod + profBonus,
+      label: 'Attack',
+      isCritical: attackRoll === 20,
+      isCriticalFail: attackRoll === 1,
+    });
+    
     let logEntry = "";
     let updatedEnemies = combatState.enemies;
     
@@ -2576,7 +2586,7 @@ export default function EchoingThreshold() {
     if (livingEnemies.length === 0) {
       setTimeout(() => endCombatGlobal(true), 500);
     }
-  }, [combatState, character, isPlayerTurnGlobal]);
+  }, [combatState, character, isPlayerTurnGlobal, addDiceRoll]);
 
   const endPlayerTurnGlobal = useCallback(() => {
     if (!combatState || !isPlayerTurnGlobal) return;
@@ -2598,6 +2608,13 @@ export default function EchoingThreshold() {
           if (attack) {
             const attackRoll = Math.floor(Math.random() * 20) + 1;
             const totalAttack = attackRoll + attack.toHit;
+            
+            addDiceRoll('d20', attackRoll, {
+              modifier: attack.toHit,
+              label: enemy.name,
+              isCritical: attackRoll === 20,
+              isCriticalFail: attackRoll === 1,
+            });
             
             if (attackRoll === 20 || (attackRoll !== 1 && totalAttack >= playerAc)) {
               const damage = rollDice(attack.damage);
@@ -2644,7 +2661,7 @@ export default function EchoingThreshold() {
     if (mapState) {
       calculateMovementRange(mapState.playerPosition, mapState.cells);
     }
-  }, [combatState, character, isPlayerTurnGlobal, mapState]);
+  }, [combatState, character, isPlayerTurnGlobal, mapState, addDiceRoll]);
 
   const endCombatGlobal = useCallback((victory: boolean) => {
     if (!combatState) return;
@@ -3318,6 +3335,19 @@ export default function EchoingThreshold() {
                 </CardContent>
               </Card>
             )}
+            
+            {/* Dice Roll Feed */}
+            <Card className="bg-stone-900/80 border-stone-700 mt-auto">
+              <CardHeader className="pb-1">
+                <CardTitle className="text-stone-300 text-xs uppercase tracking-wide flex items-center gap-2">
+                  <Dice6 className="w-3 h-3" />
+                  Dice Rolls
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="py-1">
+                <DiceRollFeedWithState rolls={diceRolls} maxVisible={4} />
+              </CardContent>
+            </Card>
           </div>
         </div>
         
