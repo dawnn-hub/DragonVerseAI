@@ -2689,10 +2689,12 @@ export default function EchoingThreshold() {
   const handleQuickSlotAction = useCallback((action: QuickSlotAction) => {
     if (!character) return;
     
+    const inCombat = !!combatState;
+    
     switch (action.type) {
       case 'melee_attack':
       case 'ranged_attack':
-        if (isInCombat && selectedEnemy && combatState && !combatState.playerActionUsed) {
+        if (inCombat && selectedEnemy && combatState && !combatState.playerActionUsed) {
           attackEnemyGlobal(selectedEnemy);
         } else {
           toast({ title: action.name, description: "Select an enemy target first." });
@@ -2700,7 +2702,7 @@ export default function EchoingThreshold() {
         break;
       case 'spell':
         if (action.spellLevel && action.spellLevel > 0) {
-          if (isInCombat && selectedEnemy && combatState && !combatState.playerActionUsed) {
+          if (inCombat && selectedEnemy && combatState && !combatState.playerActionUsed) {
             attackEnemyGlobal(selectedEnemy);
           } else {
             toast({ title: action.name, description: "Select an enemy target for this spell." });
@@ -2762,7 +2764,7 @@ export default function EchoingThreshold() {
       default:
         toast({ title: action.name, description: "Action not yet implemented." });
     }
-  }, [character, isInCombat, selectedEnemy, combatState, toast, addActivityLog, attackEnemyGlobal]);
+  }, [character, selectedEnemy, combatState, toast, addActivityLog, attackEnemyGlobal]);
 
   const HEX_SIZE = 45;
 
