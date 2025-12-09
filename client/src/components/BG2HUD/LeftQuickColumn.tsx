@@ -96,14 +96,9 @@ export function LeftQuickColumn({
                 ${isHovered && !action.disabled ? 'text-amber-200' : 'text-amber-100/90'}
               `} />
               
-              <span className="absolute bottom-0.5 right-1 text-[9px] font-bold text-amber-400/70 font-mono">
-                {action.hotkey}
-              </span>
-              
               {isHovered && (
                 <div className="absolute left-full ml-2 px-2 py-1 bg-stone-900/95 border border-amber-700/50 rounded whitespace-nowrap z-50 pointer-events-none">
                   <span className="text-amber-200 text-xs font-serif">{action.label}</span>
-                  <span className="text-amber-500/70 text-xs ml-2">({action.hotkey})</span>
                 </div>
               )}
             </button>
