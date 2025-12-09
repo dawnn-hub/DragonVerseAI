@@ -2998,110 +2998,173 @@ export default function EchoingThreshold() {
     }
     // DAMAGE SPELLS
     else if (spellEffect.type === 'damage' && spellEffect.damage) {
-      if (!targetEnemy) {
-        toast({ title: spellName, description: "Select an enemy target for this spell.", variant: "destructive" });
-        return false;
-      }
-      
+      const isAoESpell = !!spellEffect.areaOfEffect;
       const dmgCalc = calculateSpellDamage(spellEffect, castLevel, character.level, spellMod);
       const spellAttackBonus = getSpellAttackBonus(character);
       const spellSaveDC = getSpellSaveDC(character);
+      const damageType = spellEffect.damage.type || 'magical';
+      const dieType = dmgCalc.sides === 4 ? 'd4' : dmgCalc.sides === 6 ? 'd6' : dmgCalc.sides === 8 ? 'd8' : dmgCalc.sides === 10 ? 'd10' : dmgCalc.sides === 12 ? 'd12' : 'd6';
       
-      let hitSuccess = false;
-      let damageDealt = 0;
-      let attackRoll = 0;
-      let isNatural20 = false;
-      let isNatural1 = false;
-      
-      // Determine if spell attack or save (save is on spellEffect, not damage)
+      // Determine if spell attack or save-based
       const isSpellAttack = spellEffect.targetType === 'creature' && !spellEffect.save;
       
-      if (isSpellAttack) {
-        // Spell attack roll: d20 + proficiency + spellcasting mod vs AC
-        attackRoll = Math.floor(Math.random() * 20) + 1;
-        isNatural20 = attackRoll === 20;
-        isNatural1 = attackRoll === 1;
-        const totalAttack = attackRoll + spellAttackBonus;
-        hitSuccess = isNatural20 || (!isNatural1 && totalAttack >= targetEnemy.ac);
+      if (isAoESpell) {
+        // ========== AoE SPELL: Hits all enemies in area ==========
+        const aliveEnemies = combatState.enemies.filter(e => e.currentHp > 0);
+        if (aliveEnemies.length === 0) {
+          toast({ title: spellName, description: "No enemies in range!", variant: "destructive" });
+          return false;
+        }
         
-        combatLogs.push(`${character.name} casts ${spellName} at ${targetEnemy.name}! Attack: d20(${attackRoll}) + ${spellAttackBonus} = ${totalAttack} vs AC ${targetEnemy.ac} - ${isNatural20 ? 'CRITICAL HIT!' : hitSuccess ? 'HIT!' : 'MISS!'}`);
-        
-        addDiceRoll('d20', attackRoll, {
-          modifier: spellAttackBonus,
-          label: `${spellName} Attack`
-        });
-      } else {
-        // Save-based spell: enemy rolls save vs spell DC
-        const saveType = spellEffect.save || 'dex';
-        const enemySaveMod = 0; // Default enemy save bonus
-        const saveRoll = Math.floor(Math.random() * 20) + 1;
-        const totalSave = saveRoll + enemySaveMod;
-        hitSuccess = totalSave < spellSaveDC; // Failed save = full damage
-        
-        combatLogs.push(`${character.name} casts ${spellName} at ${targetEnemy.name}! ${targetEnemy.name} ${saveType} Save: d20(${saveRoll}) + ${enemySaveMod} = ${totalSave} vs DC ${spellSaveDC} - ${hitSuccess ? 'FAILED!' : 'SAVED!'}`);
-        
-        addDiceRoll('d20', saveRoll, {
-          modifier: enemySaveMod,
-          label: `${targetEnemy.name} ${saveType.toUpperCase()} Save`
-        });
-      }
-      
-      // Determine if we should roll damage
-      // - Spell attacks: only on hit
-      // - Save spells with saveHalf: always roll (half on save, full on fail)
-      // - Save spells without saveHalf: only on failed save (0 damage on success)
-      const shouldRollDamage = hitSuccess || (!isSpellAttack && spellEffect.saveHalf && !hitSuccess);
-      
-      if (shouldRollDamage) {
+        // Roll damage ONCE for the spell (same damage roll for all targets per 5e rules)
         let diceTotal = 0;
         const diceRolls: number[] = [];
-        let diceCount = dmgCalc.dice;
-        
-        // Critical hit doubles damage dice
-        if (isNatural20) diceCount *= 2;
-        
-        for (let i = 0; i < diceCount; i++) {
+        for (let i = 0; i < dmgCalc.dice; i++) {
           const roll = Math.floor(Math.random() * dmgCalc.sides) + 1;
           diceRolls.push(roll);
           diceTotal += roll;
         }
+        const baseDamage = diceTotal + dmgCalc.bonus;
+        const rollBreakdown = `${dmgCalc.dice}d${dmgCalc.sides} (${diceRolls.join('+')}) + ${dmgCalc.bonus} = ${baseDamage}`;
         
-        damageDealt = diceTotal + dmgCalc.bonus;
+        combatLogs.push(`${character.name} casts ${spellName}! ${rollBreakdown} ${damageType} damage!`);
+        addDiceRoll(dieType, diceTotal, { modifier: dmgCalc.bonus, label: `${spellName} Damage` });
         
-        // Half damage on successful save ONLY if spell has saveHalf
-        const savedForHalf = !hitSuccess && !isSpellAttack && spellEffect.saveHalf;
-        if (savedForHalf) {
-          damageDealt = Math.floor(damageDealt / 2);
+        // Roll saves for EACH enemy individually
+        const saveType = spellEffect.save || 'dex';
+        let totalDamageDealt = 0;
+        const enemyResults: string[] = [];
+        
+        for (const enemy of aliveEnemies) {
+          const saveRoll = Math.floor(Math.random() * 20) + 1;
+          const enemySaveMod = 0; // Default enemy save bonus
+          const totalSave = saveRoll + enemySaveMod;
+          const savedSuccessfully = totalSave >= spellSaveDC;
+          
+          let damageToEnemy = baseDamage;
+          let resultText = '';
+          
+          if (savedSuccessfully) {
+            if (spellEffect.saveHalf) {
+              // Save for half damage
+              damageToEnemy = Math.floor(baseDamage / 2);
+              resultText = `${enemy.name}: Save d20(${saveRoll})=${totalSave} vs DC ${spellSaveDC} - SAVED! Takes ${damageToEnemy} (half)`;
+            } else {
+              // Save for no damage
+              damageToEnemy = 0;
+              resultText = `${enemy.name}: Save d20(${saveRoll})=${totalSave} vs DC ${spellSaveDC} - SAVED! Takes 0 damage`;
+            }
+          } else {
+            // Failed save = full damage
+            resultText = `${enemy.name}: Save d20(${saveRoll})=${totalSave} vs DC ${spellSaveDC} - FAILED! Takes ${damageToEnemy} damage`;
+          }
+          
+          enemyResults.push(resultText);
+          totalDamageDealt += damageToEnemy;
+          
+          // Apply damage to this enemy
+          updatedEnemies = updatedEnemies.map(e => 
+            e.id === enemy.id 
+              ? { ...e, currentHp: Math.max(0, e.currentHp - damageToEnemy) }
+              : e
+          );
         }
         
-        const damageType = spellEffect.damage.type || 'magical';
-        const rollBreakdown = `${diceCount}d${dmgCalc.sides} (${diceRolls.join('+')}) + ${dmgCalc.bonus} = ${diceTotal + dmgCalc.bonus}${savedForHalf ? ' (halved)' : ''}`;
-        combatLogs.push(`${spellName} deals ${damageDealt} ${damageType} damage! ${rollBreakdown}`);
+        // Log all enemy results
+        enemyResults.forEach(r => combatLogs.push(r));
         
-        const dieType = dmgCalc.sides === 4 ? 'd4' : dmgCalc.sides === 6 ? 'd6' : dmgCalc.sides === 8 ? 'd8' : dmgCalc.sides === 10 ? 'd10' : dmgCalc.sides === 12 ? 'd12' : 'd6';
-        addDiceRoll(dieType, diceTotal, {
-          modifier: dmgCalc.bonus,
-          label: `${spellName} Damage`
+        addActivityLog(`${character.name} casts ${spellName}! ${aliveEnemies.length} enemies hit for ${totalDamageDealt} total ${damageType} damage!`, 'damage', { damage: totalDamageDealt });
+        toast({ 
+          title: `${spellName}`, 
+          description: `Hit ${aliveEnemies.length} enemies for ${totalDamageDealt} total ${damageType} damage!` 
         });
         
-        // Apply damage to enemy
-        updatedEnemies = updatedEnemies.map(e => 
-          e.id === targetEnemy.id 
-            ? { ...e, currentHp: Math.max(0, e.currentHp - damageDealt) }
-            : e
-        );
-        
-        addActivityLog(`${character.name} casts ${spellName} for ${damageDealt} ${damageType} damage!`, 'damage', { damage: damageDealt });
-        
-        const description = savedForHalf 
-          ? `Saved (half damage)! ${damageDealt} ${damageType} damage to ${targetEnemy.name}!`
-          : `Hit! ${damageDealt} ${damageType} damage to ${targetEnemy.name}!`;
-        toast({ title: spellName, description });
       } else {
-        // Miss (spell attack) or successful save (no half damage)
-        const reason = isSpellAttack ? 'misses' : 'is resisted by';
-        addActivityLog(`${character.name}'s ${spellName} ${reason} ${targetEnemy.name}!`, 'combat');
-        toast({ title: spellName, description: isSpellAttack ? `Missed ${targetEnemy.name}!` : `${targetEnemy.name} resisted the spell!` });
+        // ========== SINGLE TARGET SPELL ==========
+        if (!targetEnemy) {
+          toast({ title: spellName, description: "Select an enemy target for this spell.", variant: "destructive" });
+          return false;
+        }
+        
+        let hitSuccess = false;
+        let damageDealt = 0;
+        let attackRoll = 0;
+        let isNatural20 = false;
+        let isNatural1 = false;
+        
+        if (isSpellAttack) {
+          // Spell attack roll: d20 + proficiency + spellcasting mod vs AC
+          attackRoll = Math.floor(Math.random() * 20) + 1;
+          isNatural20 = attackRoll === 20;
+          isNatural1 = attackRoll === 1;
+          const totalAttack = attackRoll + spellAttackBonus;
+          hitSuccess = isNatural20 || (!isNatural1 && totalAttack >= targetEnemy.ac);
+          
+          combatLogs.push(`${character.name} casts ${spellName} at ${targetEnemy.name}! Attack: d20(${attackRoll}) + ${spellAttackBonus} = ${totalAttack} vs AC ${targetEnemy.ac} - ${isNatural20 ? 'CRITICAL HIT!' : hitSuccess ? 'HIT!' : 'MISS!'}`);
+          
+          addDiceRoll('d20', attackRoll, { modifier: spellAttackBonus, label: `${spellName} Attack` });
+        } else {
+          // Save-based spell: enemy rolls save vs spell DC
+          const saveType = spellEffect.save || 'dex';
+          const enemySaveMod = 0;
+          const saveRoll = Math.floor(Math.random() * 20) + 1;
+          const totalSave = saveRoll + enemySaveMod;
+          hitSuccess = totalSave < spellSaveDC; // Failed save = full damage
+          
+          combatLogs.push(`${character.name} casts ${spellName} at ${targetEnemy.name}! ${targetEnemy.name} ${saveType} Save: d20(${saveRoll}) + ${enemySaveMod} = ${totalSave} vs DC ${spellSaveDC} - ${hitSuccess ? 'FAILED!' : 'SAVED!'}`);
+          
+          addDiceRoll('d20', saveRoll, { modifier: enemySaveMod, label: `${targetEnemy.name} ${saveType.toUpperCase()} Save` });
+        }
+        
+        // Determine if we should roll damage
+        const shouldRollDamage = hitSuccess || (!isSpellAttack && spellEffect.saveHalf && !hitSuccess);
+        
+        if (shouldRollDamage) {
+          let diceTotal = 0;
+          const diceRolls: number[] = [];
+          let diceCount = dmgCalc.dice;
+          
+          // Critical hit doubles damage dice
+          if (isNatural20) diceCount *= 2;
+          
+          for (let i = 0; i < diceCount; i++) {
+            const roll = Math.floor(Math.random() * dmgCalc.sides) + 1;
+            diceRolls.push(roll);
+            diceTotal += roll;
+          }
+          
+          damageDealt = diceTotal + dmgCalc.bonus;
+          
+          // Half damage on successful save ONLY if spell has saveHalf
+          const savedForHalf = !hitSuccess && !isSpellAttack && spellEffect.saveHalf;
+          if (savedForHalf) {
+            damageDealt = Math.floor(damageDealt / 2);
+          }
+          
+          const rollBreakdown = `${diceCount}d${dmgCalc.sides} (${diceRolls.join('+')}) + ${dmgCalc.bonus} = ${diceTotal + dmgCalc.bonus}${savedForHalf ? ' (halved)' : ''}`;
+          combatLogs.push(`${spellName} deals ${damageDealt} ${damageType} damage! ${rollBreakdown}`);
+          
+          addDiceRoll(dieType, diceTotal, { modifier: dmgCalc.bonus, label: `${spellName} Damage` });
+          
+          // Apply damage to enemy
+          updatedEnemies = updatedEnemies.map(e => 
+            e.id === targetEnemy.id 
+              ? { ...e, currentHp: Math.max(0, e.currentHp - damageDealt) }
+              : e
+          );
+          
+          addActivityLog(`${character.name} casts ${spellName} for ${damageDealt} ${damageType} damage!`, 'damage', { damage: damageDealt });
+          
+          const description = savedForHalf 
+            ? `Saved (half damage)! ${damageDealt} ${damageType} damage to ${targetEnemy.name}!`
+            : `Hit! ${damageDealt} ${damageType} damage to ${targetEnemy.name}!`;
+          toast({ title: spellName, description });
+        } else {
+          // Miss (spell attack) or successful save (no half damage)
+          const reason = isSpellAttack ? 'misses' : 'is resisted by';
+          addActivityLog(`${character.name}'s ${spellName} ${reason} ${targetEnemy.name}!`, 'combat');
+          toast({ title: spellName, description: isSpellAttack ? `Missed ${targetEnemy.name}!` : `${targetEnemy.name} resisted the spell!` });
+        }
       }
     }
     // BUFF/CONTROL SPELLS
@@ -3182,21 +3245,16 @@ export default function EchoingThreshold() {
           const spellEffect = getSpellEffect(action.name);
           const isHealingSpell = spellEffect?.type === 'healing';
           const isSelfSpell = spellEffect?.targetType === 'self' || spellEffect?.selfOnly;
-          const isAreaSpell = spellEffect?.targetType === 'area' || !!spellEffect?.areaOfEffect;
+          const isAreaSpell = !!spellEffect?.areaOfEffect; // AoE spells hit all enemies automatically
           const isBuffSpell = spellEffect?.type === 'buff' || spellEffect?.type === 'utility';
           const isBonusAction = action.name.toLowerCase().includes('healing word') || action.name.toLowerCase().includes('misty step');
           
           if (isHealingSpell || isSelfSpell || isBuffSpell) {
             // Healing, self-target, and buff spells don't need an enemy target
             resolveSpellCast(action.name, action.spellLevel || 1, null, isBonusAction);
-          } else if (isAreaSpell && !selectedEnemy) {
-            // AoE spells - for now apply to first enemy, TODO: implement AoE targeting
-            const firstEnemy = combatState.enemies.find(e => e.currentHp > 0);
-            if (firstEnemy) {
-              resolveSpellCast(action.name, action.spellLevel || 0, firstEnemy, isBonusAction);
-            } else {
-              toast({ title: action.name, description: "No enemies in range!", variant: "destructive" });
-            }
+          } else if (isAreaSpell) {
+            // AoE spells hit all enemies in range - no target selection needed
+            resolveSpellCast(action.name, action.spellLevel || 0, null, isBonusAction);
           } else if (selectedEnemy) {
             // Single-target damage/attack spells need a target
             resolveSpellCast(action.name, action.spellLevel || 0, selectedEnemy, isBonusAction);
