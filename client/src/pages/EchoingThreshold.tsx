@@ -3201,30 +3201,30 @@ export default function EchoingThreshold() {
                   description: `Healed ${actualHealing} HP!`
                 });
                 
-                // Remove item from inventory and update HP
-                const inventory = (character.inventory as Array<{ id?: string; name: string; quantity?: number }>) || [];
+                // Only consume item if it's marked as consumable
+                const inventory = (character.inventory as Array<{ id?: string; name: string; quantity?: number; isConsumable?: boolean }>) || [];
                 const itemIndex = inventory.findIndex(i => i.name.toLowerCase() === lowerName);
-                const updatedInventory = [...inventory];
-                if (itemIndex >= 0) {
+                const item = itemIndex >= 0 ? inventory[itemIndex] : null;
+                const isConsumable = item?.isConsumable !== false; // Default to true for potions/healing items
+                
+                if (isConsumable && itemIndex >= 0) {
+                  const updatedInventory = [...inventory];
                   if ((updatedInventory[itemIndex].quantity || 1) > 1) {
                     updatedInventory[itemIndex] = { ...updatedInventory[itemIndex], quantity: (updatedInventory[itemIndex].quantity || 1) - 1 };
                   } else {
                     updatedInventory.splice(itemIndex, 1);
                   }
-                }
-                try {
-                  await fetch(`/api/characters/${character.id}`, {
-                    method: 'PATCH',
-                    headers: { 'Content-Type': 'application/json' },
-                    credentials: 'include',
-                    body: JSON.stringify({ 
-                      inventory: updatedInventory,
-                      currentHp: newHp 
-                    })
-                  });
-                  queryClient.invalidateQueries({ queryKey: ['/api/threshold', id] });
-                } catch (err) {
-                  console.error('Failed to update inventory and HP:', err);
+                  try {
+                    await fetch(`/api/characters/${character.id}`, {
+                      method: 'PATCH',
+                      headers: { 'Content-Type': 'application/json' },
+                      credentials: 'include',
+                      body: JSON.stringify({ inventory: updatedInventory })
+                    });
+                    queryClient.invalidateQueries({ queryKey: ['/api/threshold', id] });
+                  } catch (err) {
+                    console.error('Failed to update inventory:', err);
+                  }
                 }
               } else {
                 addActivityLog(`${character.name} uses ${itemName}.`, 'combat', {
