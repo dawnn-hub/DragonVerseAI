@@ -318,7 +318,7 @@ export function IsometricSceneRenderer({
           const dr = hex.r - playerPosition.r;
           const distToPlayer = Math.max(Math.abs(dq), Math.abs(dr), Math.abs(dq + dr));
           
-          if (distToPlayer <= 1) {
+          if (distToPlayer <= 3) {
             objSprite.alpha = 0.35;
           }
           
@@ -326,7 +326,7 @@ export function IsometricSceneRenderer({
           
           const shadow = new PIXI.Graphics();
           shadow.ellipse(x, y + 5, 10 * objScale * 8, 5 * objScale * 8);
-          const shadowAlpha = distToPlayer <= 1 ? 0.08 : 0.2;
+          const shadowAlpha = distToPlayer <= 3 ? 0.08 : 0.2;
           shadow.fill({ color: 0x000000, alpha: shadowAlpha });
           shadow.zIndex = (hex.q + hex.r) * 10;
           shadowLayer.addChild(shadow);
