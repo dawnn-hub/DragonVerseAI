@@ -2398,17 +2398,16 @@ export default function EchoingThreshold() {
     const logs: string[] = [];
     let currentIdx = 0;
     let totalDamage = 0;
-    const updatedEnemies = [...enemies];
+    let updatedEnemies = enemies.map(e => ({ ...e }));
     const currentMapState = mapState;
     const playerPos = currentMapState?.playerPosition || { q: 0, r: 0 };
     
     while (turnOrder[currentIdx]?.type === "enemy") {
       const enemyId = turnOrder[currentIdx].id;
       const enemyIdx = updatedEnemies.findIndex(e => e.id === enemyId && e.isActive);
-      const enemy = enemyIdx >= 0 ? updatedEnemies[enemyIdx] : null;
       
-      if (enemy) {
-        enemy.movementRemaining = enemy.speed || 30;
+      if (enemyIdx >= 0) {
+        let enemy = { ...updatedEnemies[enemyIdx], movementRemaining: updatedEnemies[enemyIdx].speed || 30 };
         
         const bestAttackResult = findBestAttack(enemy, playerPos);
         
@@ -2417,12 +2416,16 @@ export default function EchoingThreshold() {
             const moveResult = moveEnemyTowardTarget(enemy, playerPos, currentMapState.cells, updatedEnemies);
             if (moveResult.moved) {
               logs.push(`${enemy.name} moves ${moveResult.movementUsed}ft closer.`);
-              enemy.position = moveResult.newPosition;
-              enemy.movementRemaining -= moveResult.movementUsed;
+              enemy = { 
+                ...enemy, 
+                position: { ...moveResult.newPosition },
+                movementRemaining: enemy.movementRemaining - moveResult.movementUsed 
+              };
             }
           }
         }
         
+        updatedEnemies[enemyIdx] = enemy;
         const attackAfterMove = findBestAttack(enemy, playerPos);
         
         if (attackAfterMove && attackAfterMove.inRange) {
@@ -2985,7 +2988,7 @@ export default function EchoingThreshold() {
     const logs: string[] = [];
     let totalDamage = 0;
     let newTurnIndex = (combatState.currentTurnIndex + 1) % combatState.turnOrder.length;
-    let updatedEnemies = [...combatState.enemies];
+    let updatedEnemies = combatState.enemies.map(e => ({ ...e }));
     const playerAc = calculatePlayerAC();
     const playerPos = mapState?.playerPosition || { q: 0, r: 0 };
     
@@ -2994,10 +2997,9 @@ export default function EchoingThreshold() {
       
       if (turnEntry.type === "enemy") {
         const enemyIdx = updatedEnemies.findIndex(e => e.id === turnEntry.id && e.isActive);
-        const enemy = enemyIdx >= 0 ? updatedEnemies[enemyIdx] : null;
       
-        if (enemy) {
-          enemy.movementRemaining = enemy.speed || 30;
+        if (enemyIdx >= 0) {
+          let enemy = { ...updatedEnemies[enemyIdx], movementRemaining: updatedEnemies[enemyIdx].speed || 30 };
           
           const bestAttackResult = findBestAttack(enemy, playerPos);
           
@@ -3005,11 +3007,15 @@ export default function EchoingThreshold() {
             const moveResult = moveEnemyTowardTarget(enemy, playerPos, mapState.cells, updatedEnemies);
             if (moveResult.moved) {
               logs.push(`${enemy.name} moves ${moveResult.movementUsed}ft closer.`);
-              enemy.position = moveResult.newPosition;
-              enemy.movementRemaining -= moveResult.movementUsed;
+              enemy = { 
+                ...enemy, 
+                position: { ...moveResult.newPosition },
+                movementRemaining: enemy.movementRemaining - moveResult.movementUsed 
+              };
             }
           }
           
+          updatedEnemies[enemyIdx] = enemy;
           const attackAfterMove = findBestAttack(enemy, playerPos);
           
           if (attackAfterMove && attackAfterMove.inRange) {
