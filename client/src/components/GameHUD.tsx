@@ -807,6 +807,7 @@ export function GameHUD({
             <div className="flex items-center gap-4">
               <PortraitFrame
                 name={character.name}
+                portraitUrl={character.portraitUrl}
                 currentHp={combatState?.playerCurrentHp ?? character.currentHp}
                 maxHp={combatState?.playerMaxHp ?? character.maxHp}
                 isPlayer

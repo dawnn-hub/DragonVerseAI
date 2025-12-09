@@ -54,6 +54,7 @@ export interface ExplorationCharacter {
   perception: number;
   stealth: number;
   proficiencyBonus: number;
+  portraitUrl?: string;
   abilities: {
     str: number;
     dex: number;

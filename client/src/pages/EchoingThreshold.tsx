@@ -1417,6 +1417,7 @@ export default function EchoingThreshold() {
       perception: wisMod + profBonus,
       stealth: dexMod,
       proficiencyBonus: profBonus,
+      portraitUrl: character.portraitUrl || undefined,
       abilities: {
         str: character.str || 10,
         dex: character.dex || 10,
@@ -1749,7 +1750,8 @@ export default function EchoingThreshold() {
     });
     
     setMapState({ ...currentMapState, cells: updatedCells });
-    const currentHp = character.currentHitPoints || character.maxHitPoints;
+    const charCurrentHp = character.currentHp ?? character.maxHp ?? 20;
+    const charMaxHp = character.maxHp ?? 20;
     
     setCombatState({
       enemies: [boss],
@@ -1759,8 +1761,8 @@ export default function EchoingThreshold() {
       playerActionUsed: false,
       playerBonusUsed: false,
       playerMovementUsed: 0,
-      playerCurrentHp: currentHp,
-      playerMaxHp: character.maxHitPoints,
+      playerCurrentHp: charCurrentHp,
+      playerMaxHp: charMaxHp,
       companions: companionCombatants,
       roundNumber: 1,
     });
@@ -2135,7 +2137,8 @@ export default function EchoingThreshold() {
     });
     
     setMapState({ ...currentMapState, cells: updatedCells });
-    const currentHp = character.currentHitPoints || character.maxHitPoints;
+    const charCurrentHp = character.currentHp ?? character.maxHp ?? 20;
+    const charMaxHp = character.maxHp ?? 20;
     setCombatState({
       enemies,
       turnOrder,
@@ -2144,8 +2147,8 @@ export default function EchoingThreshold() {
       playerActionUsed: false,
       playerBonusUsed: false,
       playerMovementUsed: 0,
-      playerCurrentHp: currentHp,
-      playerMaxHp: character.maxHitPoints,
+      playerCurrentHp: charCurrentHp,
+      playerMaxHp: charMaxHp,
       companions: companionCombatants,
       activeEncounterId: plannedEncounter?.id,
       roundNumber: 1,
@@ -3056,12 +3059,12 @@ export default function EchoingThreshold() {
                       <Heart className="w-3 h-3" /> HP
                     </div>
                     <Progress 
-                      value={((character.currentHitPoints || character.maxHitPoints) / character.maxHitPoints) * 100} 
+                      value={((character.currentHp ?? character.maxHp ?? 20) / (character.maxHp ?? 20)) * 100} 
                       className="h-3 bg-stone-800"
                     />
                   </div>
                   <span className="text-red-300 text-sm font-mono font-bold">
-                    {character.currentHitPoints || character.maxHitPoints}/{character.maxHitPoints}
+                    {character.currentHp ?? character.maxHp ?? 20}/{character.maxHp ?? 20}
                   </span>
                 </div>
                 
