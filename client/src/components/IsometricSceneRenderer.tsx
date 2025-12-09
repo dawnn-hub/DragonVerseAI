@@ -22,22 +22,22 @@ import ruinsSprite from '@assets/generated_images/isometric_ruins_pillar_sprite_
 import warriorSprite from '@assets/generated_images/isometric_warrior_character_sprite_clean.png';
 import archerSprite from '@assets/generated_images/isometric_archer_character_sprite_clean.png';
 import mageSprite from '@assets/generated_images/isometric_mage_character_sprite_clean.png';
-import goblinSprite from '@assets/generated_images/isometric_goblin_sprite.png';
-import orcSprite from '@assets/generated_images/isometric_orc_sprite.png';
-import skeletonSprite from '@assets/generated_images/isometric_skeleton_sprite.png';
-import wolfSprite from '@assets/generated_images/isometric_wolf_sprite.png';
-import zombieSprite from '@assets/generated_images/isometric_zombie_sprite.png';
-import spiderSprite from '@assets/generated_images/isometric_giant_spider_sprite.png';
-import bugbearSprite from '@assets/generated_images/isometric_bugbear_sprite.png';
-import ogreSprite from '@assets/generated_images/isometric_ogre_sprite.png';
-import banditSprite from '@assets/generated_images/isometric_bandit_sprite.png';
-import banditCaptainSprite from '@assets/generated_images/isometric_bandit_captain_sprite.png';
-import direWolfSprite from '@assets/generated_images/isometric_dire_wolf_sprite.png';
-import trollSprite from '@assets/generated_images/isometric_troll_sprite.png';
-import owlbearSprite from '@assets/generated_images/isometric_owlbear_sprite.png';
-import ghoulSprite from '@assets/generated_images/isometric_ghoul_sprite.png';
-import wightSprite from '@assets/generated_images/isometric_wight_sprite.png';
-import wraithSprite from '@assets/generated_images/isometric_wraith_sprite.png';
+import goblinSprite from '@assets/generated_images/clean_goblin_sprite.png';
+import orcSprite from '@assets/generated_images/clean_orc_sprite.png';
+import skeletonSprite from '@assets/generated_images/clean_skeleton_sprite.png';
+import wolfSprite from '@assets/generated_images/clean_wolf_sprite.png';
+import zombieSprite from '@assets/generated_images/clean_zombie_sprite.png';
+import spiderSprite from '@assets/generated_images/clean_spider_sprite.png';
+import bugbearSprite from '@assets/generated_images/clean_bugbear_sprite.png';
+import ogreSprite from '@assets/generated_images/clean_ogre_sprite.png';
+import banditSprite from '@assets/generated_images/clean_bandit_sprite.png';
+import banditCaptainSprite from '@assets/generated_images/clean_bandit_captain_sprite.png';
+import direWolfSprite from '@assets/generated_images/clean_dire_wolf_sprite.png';
+import trollSprite from '@assets/generated_images/clean_troll_sprite.png';
+import owlbearSprite from '@assets/generated_images/clean_owlbear_sprite.png';
+import ghoulSprite from '@assets/generated_images/clean_ghoul_sprite.png';
+import wightSprite from '@assets/generated_images/clean_wight_sprite.png';
+import wraithSprite from '@assets/generated_images/clean_wraith_sprite.png';
 
 const TERRAIN_TILES: Partial<Record<TerrainType, string>> = {
   grass: grassTile,
