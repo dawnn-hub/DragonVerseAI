@@ -46,6 +46,44 @@ import mudmotherImg from '@assets/generated_images/mudmother_giant_toad_boss.png
 import emberclawImg from '@assets/generated_images/emberclaw_hell_hound_boss.png';
 import silkweaverImg from '@assets/generated_images/silkweaver_phase_spider_queen.png';
 import rustkingImg from '@assets/generated_images/rustking_spectator_beholder-kin.png';
+import wolfPortrait from '@assets/generated_images/wolf_enemy_portrait.png';
+import zombiePortrait from '@assets/generated_images/zombie_enemy_portrait.png';
+import spiderPortrait from '@assets/generated_images/spider_enemy_portrait.png';
+import bugbearPortrait from '@assets/generated_images/bugbear_enemy_portrait.png';
+import ogrePortrait from '@assets/generated_images/ogre_enemy_portrait.png';
+import banditPortrait from '@assets/generated_images/bandit_enemy_portrait.png';
+import banditCaptainPortrait from '@assets/generated_images/bandit_captain_portrait.png';
+import direWolfPortrait from '@assets/generated_images/dire_wolf_enemy_portrait.png';
+import trollPortrait from '@assets/generated_images/troll_enemy_portrait.png';
+import owlbearPortrait from '@assets/generated_images/owlbear_enemy_portrait.png';
+import ghoulPortrait from '@assets/generated_images/ghoul_enemy_portrait.png';
+import wightPortrait from '@assets/generated_images/wight_enemy_portrait.png';
+import wraithPortrait from '@assets/generated_images/wraith_enemy_portrait.png';
+
+export const MONSTER_PORTRAITS: Record<string, string> = {
+  'wolf': wolfPortrait,
+  'zombie': zombiePortrait,
+  'spider': spiderPortrait,
+  'giant spider': spiderPortrait,
+  'giant_spider': spiderPortrait,
+  'bugbear': bugbearPortrait,
+  'ogre': ogrePortrait,
+  'bandit': banditPortrait,
+  'bandit_captain': banditCaptainPortrait,
+  'bandit captain': banditCaptainPortrait,
+  'dire_wolf': direWolfPortrait,
+  'dire wolf': direWolfPortrait,
+  'troll': trollPortrait,
+  'owlbear': owlbearPortrait,
+  'ghoul': ghoulPortrait,
+  'wight': wightPortrait,
+  'wraith': wraithPortrait,
+};
+
+export function getMonsterPortrait(monsterName: string): string | undefined {
+  const lowerName = monsterName.toLowerCase().replace(/ /g, '_');
+  return MONSTER_PORTRAITS[lowerName] || MONSTER_PORTRAITS[monsterName.toLowerCase()];
+}
 
 export const MONSTER_IMAGES: Record<string, string> = {
   'stirges': stirgesImg,
