@@ -1,16 +1,10 @@
 import { useState } from 'react';
 import {
-  Sword,
-  Shield,
-  Backpack,
   Scroll,
-  Map,
   Coffee,
   Bed,
   BookOpen,
-  Wand2,
-  Target,
-  Settings
+  Home
 } from 'lucide-react';
 import stoneTexture from '@assets/generated_images/medieval_stone_texture_tile.png';
 import buttonBg from '@assets/generated_images/quick_action_button_background.png';
@@ -29,8 +23,7 @@ interface LeftQuickColumnProps {
   onOpenQuestLog: () => void;
   onOpenCharacterSheet: () => void;
   onRest: (type: 'short' | 'long') => void;
-  onOpenMap?: () => void;
-  onOpenSpellbook?: () => void;
+  onReturnToInn?: () => void;
   isInCombat?: boolean;
 }
 
@@ -39,24 +32,17 @@ export function LeftQuickColumn({
   onOpenQuestLog,
   onOpenCharacterSheet,
   onRest,
-  onOpenMap,
-  onOpenSpellbook,
+  onReturnToInn,
   isInCombat = false
 }: LeftQuickColumnProps) {
   const [hoveredSlot, setHoveredSlot] = useState<string | null>(null);
 
   const quickActions: QuickAction[] = [
-    { id: 'weapon', icon: Sword, label: 'Select Weapon', hotkey: 'W', onClick: onOpenCharacterSheet },
-    { id: 'armor', icon: Shield, label: 'Equipment', hotkey: 'E', onClick: onOpenCharacterSheet },
-    { id: 'inventory', icon: Backpack, label: 'Inventory', hotkey: 'I', onClick: onOpenInventory },
-    { id: 'spellbook', icon: Wand2, label: 'Spellbook', hotkey: 'B', onClick: onOpenSpellbook },
     { id: 'journal', icon: Scroll, label: 'Quest Log', hotkey: 'J', onClick: onOpenQuestLog },
-    { id: 'map', icon: Map, label: 'World Map', hotkey: 'M', onClick: onOpenMap },
     { id: 'character', icon: BookOpen, label: 'Character', hotkey: 'C', onClick: onOpenCharacterSheet },
-    { id: 'target', icon: Target, label: 'Select Target', hotkey: 'T' },
     { id: 'rest_short', icon: Coffee, label: 'Short Rest', hotkey: 'R', onClick: () => onRest('short'), disabled: isInCombat },
     { id: 'rest_long', icon: Bed, label: 'Long Rest', hotkey: 'L', onClick: () => onRest('long'), disabled: isInCombat },
-    { id: 'options', icon: Settings, label: 'Options', hotkey: 'O' },
+    { id: 'return_inn', icon: Home, label: 'Return to Inn', hotkey: 'X', onClick: onReturnToInn, disabled: isInCombat },
   ];
 
   return (
@@ -72,7 +58,7 @@ export function LeftQuickColumn({
       <div className="absolute inset-y-0 right-0 w-[3px] bg-gradient-to-b from-amber-900/80 via-amber-700/60 to-amber-900/80" />
       <div className="absolute inset-y-0 right-[3px] w-[1px] bg-amber-950/80" />
       
-      <div className="relative flex-1 grid grid-cols-2 gap-2 p-3 content-start overflow-y-auto scrollbar-none">
+      <div className="relative flex-1 grid grid-cols-1 gap-2 p-3 content-start overflow-y-auto scrollbar-none">
         {quickActions.map((action) => {
           const Icon = action.icon;
           const isHovered = hoveredSlot === action.id;

@@ -41,6 +41,7 @@ interface BG2GameHUDProps {
   onOpenInventory: () => void;
   onOpenQuestLog: () => void;
   onOpenCharacterSheet: () => void;
+  onReturnToInn?: () => void;
   onAttackEnemy?: (enemy: CombatEnemy) => void;
   onEndTurn?: () => void;
   onSelectTarget?: (id: string, type: 'player' | 'companion' | 'enemy') => void;
@@ -59,6 +60,7 @@ export function BG2GameHUD({
   onOpenInventory,
   onOpenQuestLog,
   onOpenCharacterSheet,
+  onReturnToInn,
   onAttackEnemy,
   onEndTurn,
   onSelectTarget,
@@ -82,7 +84,7 @@ export function BG2GameHUD({
       <div 
         className="absolute inset-0 grid pointer-events-none"
         style={{
-          gridTemplateColumns: '220px 1fr 260px',
+          gridTemplateColumns: '100px 1fr 260px',
           gridTemplateRows: '1fr 128px'
         }}
       >
@@ -92,6 +94,7 @@ export function BG2GameHUD({
             onOpenQuestLog={onOpenQuestLog}
             onOpenCharacterSheet={onOpenCharacterSheet}
             onRest={onRest}
+            onReturnToInn={onReturnToInn}
             isInCombat={isInCombat}
           />
         </div>

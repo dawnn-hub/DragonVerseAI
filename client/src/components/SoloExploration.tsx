@@ -156,6 +156,7 @@ interface SoloExplorationProps {
   onEndConcentration?: () => void;
   lastDiceRoll?: DiceRoll | null;
   externalCombatLog?: CombatLogEntry[];
+  onReturnToInn?: () => void;
 }
 
 export function SoloExploration({
@@ -185,7 +186,8 @@ export function SoloExploration({
   onCastSpell,
   onEndConcentration,
   lastDiceRoll,
-  externalCombatLog = []
+  externalCombatLog = [],
+  onReturnToInn
 }: SoloExplorationProps) {
   const [zone, setZone] = useState<MapZone | null>(null);
   const [playerPosition, setPlayerPosition] = useState({ q: 0, r: 0 });
@@ -617,6 +619,7 @@ export function SoloExploration({
         onCastSpell={onCastSpell}
         fullCharacter={fullCharacter}
         lastDiceRoll={lastDiceRoll}
+        onReturnToInn={onReturnToInn}
       />
       
       {/* Minimap - positioned to avoid portrait column overlap */}

@@ -2914,6 +2914,7 @@ export default function EchoingThreshold() {
               timestamp: Date.now()
             } : null}
             externalCombatLog={activityLog}
+            onReturnToInn={returnToInn}
           />
         </div>
       );
