@@ -2913,6 +2913,7 @@ export default function EchoingThreshold() {
               label: diceRolls[diceRolls.length - 1].label,
               timestamp: Date.now()
             } : null}
+            externalCombatLog={activityLog}
           />
         </div>
       );

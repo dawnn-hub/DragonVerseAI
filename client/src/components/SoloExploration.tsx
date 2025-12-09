@@ -155,6 +155,7 @@ interface SoloExplorationProps {
   onCastSpell?: (spellName: string) => void;
   onEndConcentration?: () => void;
   lastDiceRoll?: DiceRoll | null;
+  externalCombatLog?: CombatLogEntry[];
 }
 
 export function SoloExploration({
@@ -183,7 +184,8 @@ export function SoloExploration({
   concentrationSpell,
   onCastSpell,
   onEndConcentration,
-  lastDiceRoll
+  lastDiceRoll,
+  externalCombatLog = []
 }: SoloExplorationProps) {
   const [zone, setZone] = useState<MapZone | null>(null);
   const [playerPosition, setPlayerPosition] = useState({ q: 0, r: 0 });
@@ -596,7 +598,9 @@ export function SoloExploration({
         companions={companions}
         combatState={combatState}
         selectedTargetId={selectedTargetId}
-        combatLog={narrativeEntries}
+        combatLog={[...narrativeEntries, ...externalCombatLog].sort((a, b) => 
+          parseInt(a.id.split('-')[1] || '0') - parseInt(b.id.split('-')[1] || '0')
+        ).slice(-20)}
         onRest={handleRest}
         onOpenInventory={() => {
           setInventoryTab('inventory');
