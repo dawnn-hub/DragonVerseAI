@@ -17,6 +17,8 @@ import {
   calculateSpellHealing, 
   hasAvailableSpellSlot, 
   consumeSpellSlot,
+  CLASS_SPELLCASTING,
+  getAbilityModifier,
   type SpellEffect 
 } from "@shared/spellcasting";
 import { 
@@ -2875,6 +2877,291 @@ export default function EchoingThreshold() {
     });
   }, [combatState, mapState, toast, questOrchestrator]);
   
+  // Helper: Get spellcasting ability score for this character's class
+  const getSpellcastingAbilityScore = useCallback((char: Character): number => {
+    const config = CLASS_SPELLCASTING[char.class.toLowerCase()];
+    if (!config) return 10;
+    switch (config.spellcastingAbility) {
+      case 'INT': return char.int || 10;
+      case 'WIS': return char.wis || 10;
+      case 'CHA': return char.cha || 10;
+      default: return 10;
+    }
+  }, []);
+
+  // Helper: Calculate spell save DC (8 + proficiency + spellcasting mod)
+  const getSpellSaveDC = useCallback((char: Character): number => {
+    const profBonus = getProficiencyBonus(char.level);
+    const spellAbilityScore = getSpellcastingAbilityScore(char);
+    const spellMod = getAbilityMod(spellAbilityScore);
+    return 8 + profBonus + spellMod;
+  }, [getSpellcastingAbilityScore]);
+
+  // Helper: Calculate spell attack bonus (proficiency + spellcasting mod)
+  const getSpellAttackBonus = useCallback((char: Character): number => {
+    const profBonus = getProficiencyBonus(char.level);
+    const spellAbilityScore = getSpellcastingAbilityScore(char);
+    const spellMod = getAbilityMod(spellAbilityScore);
+    return profBonus + spellMod;
+  }, [getSpellcastingAbilityScore]);
+
+  // Comprehensive spell resolution for combat
+  const resolveSpellCast = useCallback(async (
+    spellName: string,
+    spellLevel: number,
+    targetEnemy?: CombatEnemy | null,
+    isBonusAction: boolean = false
+  ): Promise<boolean> => {
+    if (!character || !combatState) return false;
+    
+    // Check action economy
+    if (isBonusAction) {
+      if (combatState.playerBonusUsed) {
+        toast({ title: "No Bonus Action", description: "You've already used your bonus action this turn.", variant: "destructive" });
+        return false;
+      }
+    } else {
+      if (combatState.playerActionUsed) {
+        toast({ title: "No Action", description: "You've already used your action this turn.", variant: "destructive" });
+        return false;
+      }
+    }
+    
+    // Get spell effect data
+    const spellEffect = getSpellEffect(spellName);
+    if (!spellEffect) {
+      toast({ title: "Unknown Spell", description: `No data found for ${spellName}.`, variant: "destructive" });
+      return false;
+    }
+    
+    // Determine cast level (use spell's base level if not specified or if cantrip)
+    const castLevel = spellLevel === 0 ? 0 : Math.max(spellLevel, spellEffect.level);
+    
+    // Check spell slot availability for non-cantrips
+    const characterSpells = character.spells as { 
+      prepared?: string[]; known?: string[]; cantripsKnown?: string[];
+      slotsMax?: Record<string, number>; slotsUsed?: Record<string, number>;
+    } | null;
+    const slotsMax = characterSpells?.slotsMax || {};
+    const slotsUsed = characterSpells?.slotsUsed || {};
+    
+    if (castLevel > 0 && !hasAvailableSpellSlot(slotsUsed, slotsMax, castLevel)) {
+      toast({ title: "No Spell Slots", description: `No level ${castLevel} slots remaining.`, variant: "destructive" });
+      return false;
+    }
+    
+    // Get spellcasting modifier
+    const spellAbilityScore = getSpellcastingAbilityScore(character);
+    const spellMod = getAbilityMod(spellAbilityScore);
+    const profBonus = getProficiencyBonus(character.level);
+    
+    const combatLogs: string[] = [];
+    let newPlayerHp = combatState.playerCurrentHp;
+    let updatedEnemies = [...combatState.enemies];
+    
+    // HEALING SPELLS
+    if (spellEffect.type === 'healing' && spellEffect.healing) {
+      const healCalc = calculateSpellHealing(spellEffect, castLevel, spellMod);
+      
+      // Roll healing dice
+      let diceTotal = 0;
+      const diceRolls: number[] = [];
+      for (let i = 0; i < healCalc.dice; i++) {
+        const roll = Math.floor(Math.random() * healCalc.sides) + 1;
+        diceRolls.push(roll);
+        diceTotal += roll;
+      }
+      const totalHealing = diceTotal + healCalc.bonus;
+      
+      // Apply healing
+      const maxHp = combatState.playerMaxHp;
+      const actualHealing = Math.min(totalHealing, maxHp - newPlayerHp);
+      newPlayerHp = Math.min(newPlayerHp + totalHealing, maxHp);
+      
+      // Combat log with full roll breakdown
+      const rollBreakdown = `${healCalc.dice}d${healCalc.sides} (${diceRolls.join('+')}) + ${healCalc.bonus} = ${totalHealing}`;
+      combatLogs.push(`${character.name} casts ${spellName}! Healing: ${rollBreakdown}. Restored ${actualHealing} HP.`);
+      
+      // Show dice roll animation
+      const dieType = healCalc.sides === 4 ? 'd4' : healCalc.sides === 6 ? 'd6' : healCalc.sides === 8 ? 'd8' : healCalc.sides === 10 ? 'd10' : 'd12';
+      addDiceRoll(dieType, diceTotal, {
+        modifier: healCalc.bonus,
+        label: `${spellName} Healing`
+      });
+      
+      addActivityLog(`${character.name} casts ${spellName} for ${actualHealing} HP! (${rollBreakdown})`, 'heal', { healing: actualHealing });
+      
+      toast({
+        title: spellName,
+        description: `Healed ${actualHealing} HP! (${diceRolls.join('+')}+${healCalc.bonus}=${totalHealing})`
+      });
+    }
+    // DAMAGE SPELLS
+    else if (spellEffect.type === 'damage' && spellEffect.damage) {
+      if (!targetEnemy) {
+        toast({ title: spellName, description: "Select an enemy target for this spell.", variant: "destructive" });
+        return false;
+      }
+      
+      const dmgCalc = calculateSpellDamage(spellEffect, castLevel, character.level, spellMod);
+      const spellAttackBonus = getSpellAttackBonus(character);
+      const spellSaveDC = getSpellSaveDC(character);
+      
+      let hitSuccess = false;
+      let damageDealt = 0;
+      let attackRoll = 0;
+      let isNatural20 = false;
+      let isNatural1 = false;
+      
+      // Determine if spell attack or save (save is on spellEffect, not damage)
+      const isSpellAttack = spellEffect.targetType === 'creature' && !spellEffect.save;
+      
+      if (isSpellAttack) {
+        // Spell attack roll: d20 + proficiency + spellcasting mod vs AC
+        attackRoll = Math.floor(Math.random() * 20) + 1;
+        isNatural20 = attackRoll === 20;
+        isNatural1 = attackRoll === 1;
+        const totalAttack = attackRoll + spellAttackBonus;
+        hitSuccess = isNatural20 || (!isNatural1 && totalAttack >= targetEnemy.ac);
+        
+        combatLogs.push(`${character.name} casts ${spellName} at ${targetEnemy.name}! Attack: d20(${attackRoll}) + ${spellAttackBonus} = ${totalAttack} vs AC ${targetEnemy.ac} - ${isNatural20 ? 'CRITICAL HIT!' : hitSuccess ? 'HIT!' : 'MISS!'}`);
+        
+        addDiceRoll('d20', attackRoll, {
+          modifier: spellAttackBonus,
+          label: `${spellName} Attack`
+        });
+      } else {
+        // Save-based spell: enemy rolls save vs spell DC
+        const saveType = spellEffect.save || 'dex';
+        const enemySaveMod = 0; // Default enemy save bonus
+        const saveRoll = Math.floor(Math.random() * 20) + 1;
+        const totalSave = saveRoll + enemySaveMod;
+        hitSuccess = totalSave < spellSaveDC; // Failed save = full damage
+        
+        combatLogs.push(`${character.name} casts ${spellName} at ${targetEnemy.name}! ${targetEnemy.name} ${saveType} Save: d20(${saveRoll}) + ${enemySaveMod} = ${totalSave} vs DC ${spellSaveDC} - ${hitSuccess ? 'FAILED!' : 'SAVED!'}`);
+        
+        addDiceRoll('d20', saveRoll, {
+          modifier: enemySaveMod,
+          label: `${targetEnemy.name} ${saveType.toUpperCase()} Save`
+        });
+      }
+      
+      // Determine if we should roll damage
+      // - Spell attacks: only on hit
+      // - Save spells with saveHalf: always roll (half on save, full on fail)
+      // - Save spells without saveHalf: only on failed save (0 damage on success)
+      const shouldRollDamage = hitSuccess || (!isSpellAttack && spellEffect.saveHalf && !hitSuccess);
+      
+      if (shouldRollDamage) {
+        let diceTotal = 0;
+        const diceRolls: number[] = [];
+        let diceCount = dmgCalc.dice;
+        
+        // Critical hit doubles damage dice
+        if (isNatural20) diceCount *= 2;
+        
+        for (let i = 0; i < diceCount; i++) {
+          const roll = Math.floor(Math.random() * dmgCalc.sides) + 1;
+          diceRolls.push(roll);
+          diceTotal += roll;
+        }
+        
+        damageDealt = diceTotal + dmgCalc.bonus;
+        
+        // Half damage on successful save ONLY if spell has saveHalf
+        const savedForHalf = !hitSuccess && !isSpellAttack && spellEffect.saveHalf;
+        if (savedForHalf) {
+          damageDealt = Math.floor(damageDealt / 2);
+        }
+        
+        const damageType = spellEffect.damage.type || 'magical';
+        const rollBreakdown = `${diceCount}d${dmgCalc.sides} (${diceRolls.join('+')}) + ${dmgCalc.bonus} = ${diceTotal + dmgCalc.bonus}${savedForHalf ? ' (halved)' : ''}`;
+        combatLogs.push(`${spellName} deals ${damageDealt} ${damageType} damage! ${rollBreakdown}`);
+        
+        const dieType = dmgCalc.sides === 4 ? 'd4' : dmgCalc.sides === 6 ? 'd6' : dmgCalc.sides === 8 ? 'd8' : dmgCalc.sides === 10 ? 'd10' : dmgCalc.sides === 12 ? 'd12' : 'd6';
+        addDiceRoll(dieType, diceTotal, {
+          modifier: dmgCalc.bonus,
+          label: `${spellName} Damage`
+        });
+        
+        // Apply damage to enemy
+        updatedEnemies = updatedEnemies.map(e => 
+          e.id === targetEnemy.id 
+            ? { ...e, currentHp: Math.max(0, e.currentHp - damageDealt) }
+            : e
+        );
+        
+        addActivityLog(`${character.name} casts ${spellName} for ${damageDealt} ${damageType} damage!`, 'damage', { damage: damageDealt });
+        
+        const description = savedForHalf 
+          ? `Saved (half damage)! ${damageDealt} ${damageType} damage to ${targetEnemy.name}!`
+          : `Hit! ${damageDealt} ${damageType} damage to ${targetEnemy.name}!`;
+        toast({ title: spellName, description });
+      } else {
+        // Miss (spell attack) or successful save (no half damage)
+        const reason = isSpellAttack ? 'misses' : 'is resisted by';
+        addActivityLog(`${character.name}'s ${spellName} ${reason} ${targetEnemy.name}!`, 'combat');
+        toast({ title: spellName, description: isSpellAttack ? `Missed ${targetEnemy.name}!` : `${targetEnemy.name} resisted the spell!` });
+      }
+    }
+    // BUFF/CONTROL SPELLS
+    else {
+      combatLogs.push(`${character.name} casts ${spellName}!`);
+      addActivityLog(`${character.name} casts ${spellName}.`, 'combat');
+      toast({ title: spellName, description: spellEffect.concentration ? 'Concentration spell active!' : 'Spell cast!' });
+    }
+    
+    // Consume spell slot for non-cantrips
+    if (castLevel > 0) {
+      const newSlotsUsed = consumeSpellSlot(slotsUsed, castLevel);
+      const remaining = (slotsMax[castLevel.toString()] || 0) - (newSlotsUsed[castLevel.toString()] || 0);
+      combatLogs.push(`(Level ${castLevel} slot used. ${remaining} remaining)`);
+      
+      // Persist spell slot change to character
+      try {
+        await fetch(`/api/characters/${character.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ 
+            spells: { 
+              ...characterSpells, 
+              slotsUsed: newSlotsUsed 
+            } 
+          })
+        });
+        queryClient.invalidateQueries({ queryKey: ['/api/threshold', id] });
+      } catch (err) {
+        console.error('Failed to update spell slots:', err);
+      }
+    }
+    
+    // Check for defeated enemies
+    const defeatedEnemies = updatedEnemies.filter(e => e.currentHp <= 0 && combatState.enemies.find(orig => orig.id === e.id && orig.currentHp > 0));
+    defeatedEnemies.forEach(e => {
+      combatLogs.push(`${e.name} is defeated!`);
+      addActivityLog(`${e.name} has been defeated!`, 'combat');
+    });
+    
+    // Update combat state
+    setCombatState({
+      ...combatState,
+      enemies: updatedEnemies,
+      playerCurrentHp: newPlayerHp,
+      playerActionUsed: isBonusAction ? combatState.playerActionUsed : true,
+      playerBonusUsed: isBonusAction ? true : combatState.playerBonusUsed,
+      combatLog: [...combatState.combatLog, ...combatLogs],
+    });
+    
+    // Check for victory
+    const activeEnemies = updatedEnemies.filter(e => e.currentHp > 0);
+    if (activeEnemies.length === 0) {
+      setTimeout(() => endCombatGlobal(true), 500);
+    }
+    
+    return true;
+  }, [character, combatState, addDiceRoll, addActivityLog, toast, id, endCombatGlobal, getSpellcastingAbilityScore, getSpellAttackBonus, getSpellSaveDC]);
+
   const handleQuickSlotAction = useCallback((action: QuickSlotAction) => {
     if (!character) return;
     
@@ -2890,39 +3177,63 @@ export default function EchoingThreshold() {
         }
         break;
       case 'spell':
-        if (action.spellLevel && action.spellLevel > 0) {
-          if (inCombat && selectedEnemy && combatState && !combatState.playerActionUsed) {
-            attackEnemyGlobal(selectedEnemy);
+        // Proper spell resolution with dice, modifiers, and slot consumption
+        if (inCombat && combatState) {
+          const spellEffect = getSpellEffect(action.name);
+          const isHealingSpell = spellEffect?.type === 'healing';
+          const isSelfSpell = spellEffect?.targetType === 'self' || spellEffect?.selfOnly;
+          const isAreaSpell = spellEffect?.targetType === 'area' || !!spellEffect?.areaOfEffect;
+          const isBuffSpell = spellEffect?.type === 'buff' || spellEffect?.type === 'utility';
+          const isBonusAction = action.name.toLowerCase().includes('healing word') || action.name.toLowerCase().includes('misty step');
+          
+          if (isHealingSpell || isSelfSpell || isBuffSpell) {
+            // Healing, self-target, and buff spells don't need an enemy target
+            resolveSpellCast(action.name, action.spellLevel || 1, null, isBonusAction);
+          } else if (isAreaSpell && !selectedEnemy) {
+            // AoE spells - for now apply to first enemy, TODO: implement AoE targeting
+            const firstEnemy = combatState.enemies.find(e => e.currentHp > 0);
+            if (firstEnemy) {
+              resolveSpellCast(action.name, action.spellLevel || 0, firstEnemy, isBonusAction);
+            } else {
+              toast({ title: action.name, description: "No enemies in range!", variant: "destructive" });
+            }
+          } else if (selectedEnemy) {
+            // Single-target damage/attack spells need a target
+            resolveSpellCast(action.name, action.spellLevel || 0, selectedEnemy, isBonusAction);
           } else {
-            toast({ title: action.name, description: "Select an enemy target for this spell." });
+            toast({ title: action.name, description: "Select an enemy target for this spell.", variant: "destructive" });
           }
+        } else {
+          toast({ title: action.name, description: "Spells can only be cast in combat." });
         }
         break;
       case 'second_wind':
         if (combatState && !combatState.playerBonusUsed) {
-          const healing = Math.floor(Math.random() * 10) + 1 + character.level;
+          // Roll 1d10 + fighter level
+          const dieRoll = Math.floor(Math.random() * 10) + 1;
+          const healing = dieRoll + character.level;
           const newHp = Math.min(combatState.playerMaxHp, combatState.playerCurrentHp + healing);
+          const actualHealing = newHp - combatState.playerCurrentHp;
+          
+          addDiceRoll('d10', dieRoll, {
+            modifier: character.level,
+            label: 'Second Wind'
+          });
+          
           setCombatState({
             ...combatState,
             playerCurrentHp: newHp,
             playerBonusUsed: true,
-            combatLog: [...combatState.combatLog, `${character.name} uses Second Wind, healing ${healing} HP!`],
+            combatLog: [...combatState.combatLog, `${character.name} uses Second Wind! 1d10(${dieRoll}) + ${character.level} = ${healing} HP restored.`],
           });
-          addActivityLog(`${character.name} heals ${healing} HP with Second Wind!`, 'heal', { healing });
+          addActivityLog(`${character.name} heals ${actualHealing} HP with Second Wind! (1d10(${dieRoll})+${character.level}=${healing})`, 'heal', { healing: actualHealing });
+          toast({ title: "Second Wind", description: `Healed ${actualHealing} HP!` });
         }
         break;
       case 'healing_word':
-        if (combatState && !combatState.playerBonusUsed) {
-          const wisMod = Math.floor(((character.wisdom || 10) - 10) / 2);
-          const healing = Math.floor(Math.random() * 4) + 1 + wisMod;
-          const newHp = Math.min(combatState.playerMaxHp, combatState.playerCurrentHp + healing);
-          setCombatState({
-            ...combatState,
-            playerCurrentHp: newHp,
-            playerBonusUsed: true,
-            combatLog: [...combatState.combatLog, `${character.name} casts Healing Word, healing ${healing} HP!`],
-          });
-          addActivityLog(`${character.name} heals ${healing} HP with Healing Word!`, 'heal', { healing });
+        // Use proper spell resolution for Healing Word (bonus action spell)
+        if (inCombat && combatState) {
+          resolveSpellCast('Healing Word', 1, null, true);
         }
         break;
       case 'interact':
@@ -2956,7 +3267,7 @@ export default function EchoingThreshold() {
       default:
         toast({ title: action.name, description: "Action not yet implemented." });
     }
-  }, [character, selectedEnemy, combatState, toast, addActivityLog, attackEnemyGlobal]);
+  }, [character, selectedEnemy, combatState, toast, addActivityLog, attackEnemyGlobal, addDiceRoll, resolveSpellCast]);
 
   const HEX_SIZE = 45;
 
@@ -3150,9 +3461,7 @@ export default function EchoingThreshold() {
                   const dieType = diceSides === 4 ? 'd4' : diceSides === 6 ? 'd6' : diceSides === 8 ? 'd8' : diceSides === 10 ? 'd10' : diceSides === 12 ? 'd12' : 'd20';
                   addDiceRoll(dieType, diceResult, {
                     modifier: dmg.bonus,
-                    total: totalResult,
-                    label: `${spellName} damage`,
-                    type: 'damage'
+                    label: `${spellName} damage`
                   });
                   
                   addActivityLog(`${character.name} casts ${spellName} for ${effectDescription}!`, 'damage', {
@@ -3181,9 +3490,7 @@ export default function EchoingThreshold() {
                   const dieType = diceSides === 4 ? 'd4' : diceSides === 6 ? 'd6' : diceSides === 8 ? 'd8' : diceSides === 10 ? 'd10' : diceSides === 12 ? 'd12' : 'd20';
                   addDiceRoll(dieType, diceResult, {
                     modifier: heal.bonus,
-                    total: totalResult,
-                    label: `${spellName} healing`,
-                    type: 'heal'
+                    label: `${spellName} healing`
                   });
                   
                   addActivityLog(`${character.name} casts ${spellName} and restores ${actualHealing} HP! (${currentHp} → ${newHp})`, 'heal', {
@@ -3287,9 +3594,7 @@ export default function EchoingThreshold() {
                   if (effect.dice > 0) {
                     addDiceRoll(dieType, diceResult, {
                       modifier: effect.bonus,
-                      total: totalResult,
-                      label: abilityName,
-                      type: 'heal'
+                      label: abilityName
                     });
                   }
                   
@@ -3370,9 +3675,7 @@ export default function EchoingThreshold() {
                 
                 addDiceRoll('d4', diceResult, {
                   modifier: effect.bonus,
-                  total: totalResult,
-                  label: itemName,
-                  type: 'heal'
+                  label: itemName
                 });
                 
                 addActivityLog(`${character.name} drinks ${itemName} and heals ${actualHealing} HP! (${currentHp} → ${newHp})`, 'heal', {
