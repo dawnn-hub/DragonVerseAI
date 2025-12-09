@@ -259,16 +259,16 @@ export function IsometricSceneRenderer({
     const terrainLayer = new PIXI.Container();
     terrainLayer.zIndex = 0;
     
+    const highlightLayer = new PIXI.Container();
+    highlightLayer.zIndex = 1;
+    
     const shadowLayer = new PIXI.Container();
-    shadowLayer.zIndex = 1;
+    shadowLayer.zIndex = 2;
     shadowLayer.sortableChildren = true;
     
     const objectLayer = new PIXI.Container();
-    objectLayer.zIndex = 2;
+    objectLayer.zIndex = 3;
     objectLayer.sortableChildren = true;
-    
-    const highlightLayer = new PIXI.Container();
-    highlightLayer.zIndex = 3;
     
     const playerGlowLayer = new PIXI.Container();
     playerGlowLayer.zIndex = 4;
@@ -313,11 +313,21 @@ export function IsometricSceneRenderer({
           const objScale = isTree ? 0.12 : 0.08;
           objSprite.scale.set(objScale);
           objSprite.zIndex = (hex.q + hex.r) * 10 + (isTree ? 8 : 5);
+          
+          const dq = hex.q - playerPosition.q;
+          const dr = hex.r - playerPosition.r;
+          const distToPlayer = Math.max(Math.abs(dq), Math.abs(dr), Math.abs(dq + dr));
+          
+          if (distToPlayer <= 10) {
+            objSprite.alpha = 0.05;
+          }
+          
           objectLayer.addChild(objSprite);
           
           const shadow = new PIXI.Graphics();
           shadow.ellipse(x, y + 5, 10 * objScale * 8, 5 * objScale * 8);
-          shadow.fill({ color: 0x000000, alpha: 0.2 });
+          const shadowAlpha = distToPlayer <= 10 ? 0.02 : 0.2;
+          shadow.fill({ color: 0x000000, alpha: shadowAlpha });
           shadow.zIndex = (hex.q + hex.r) * 10;
           shadowLayer.addChild(shadow);
         }
@@ -469,9 +479,9 @@ export function IsometricSceneRenderer({
     }
 
     sceneContainer.addChild(terrainLayer);
+    sceneContainer.addChild(highlightLayer);
     sceneContainer.addChild(shadowLayer);
     sceneContainer.addChild(objectLayer);
-    sceneContainer.addChild(highlightLayer);
     sceneContainer.addChild(playerGlowLayer);
     sceneContainer.addChild(fogLayer);
   }, [zone, playerPosition, entities, visibleHexes, selectedHex, highlightedHexes, camera, zoom, texturesLoaded, getTerrainTexture, getObjectTexture, getCharacterTexture]);
