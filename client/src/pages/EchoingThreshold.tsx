@@ -3242,8 +3242,8 @@ export default function EchoingThreshold() {
           </div>
         </div>
         
-        {/* Activity Log - Bottom Left */}
-        <div className="absolute bottom-28 left-4 z-30 w-80">
+        {/* Activity Log - Bottom Left (offset for party panel) */}
+        <div className="absolute bottom-28 left-60 z-30 w-80">
           <CombatLogPanel entries={activityLog} maxVisible={5} />
         </div>
         
@@ -4306,8 +4306,8 @@ export default function EchoingThreshold() {
           </div>
         </div>
         
-        {/* Activity Log - Bottom Left (Boss Combat) */}
-        <div className="absolute bottom-28 left-4 z-30 w-80">
+        {/* Activity Log - Bottom Left (Boss Combat, offset for party panel) */}
+        <div className="absolute bottom-28 left-60 z-30 w-80">
           <CombatLogPanel entries={activityLog} maxVisible={6} />
         </div>
         
