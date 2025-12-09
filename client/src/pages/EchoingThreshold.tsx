@@ -2688,6 +2688,9 @@ export default function EchoingThreshold() {
                 ...enemies.map(e => ({ id: e.id, type: "enemy" as const, initiative: e.initiative }))
               ].sort((a, b) => b.initiative - a.initiative);
               
+              const charHp = character?.currentHp ?? character?.maxHp ?? 20;
+              const charMaxHp = character?.maxHp ?? 20;
+              
               setCombatState({
                 enemies,
                 turnOrder,
@@ -2696,8 +2699,8 @@ export default function EchoingThreshold() {
                 playerActionUsed: false,
                 playerBonusUsed: false,
                 playerMovementUsed: 0,
-                playerCurrentHp: (character as unknown as { currentHitPoints?: number }).currentHitPoints || 20,
-                playerMaxHp: (character as unknown as { maxHitPoints?: number }).maxHitPoints || 20,
+                playerCurrentHp: charHp,
+                playerMaxHp: charMaxHp,
                 roundNumber: 1,
               });
             }}
