@@ -11,6 +11,14 @@ import { queryClient } from "@/lib/queryClient";
 import type { Character } from "@shared/schema";
 import { calculateMaxHP, calculateAC, getProficiencyBonus, getAbilityMod } from "@shared/combatStats";
 import { 
+  getSpellEffect, 
+  calculateSpellDamage, 
+  calculateSpellHealing, 
+  hasAvailableSpellSlot, 
+  consumeSpellSlot,
+  type SpellEffect 
+} from "@shared/spellcasting";
+import { 
   ArrowLeft, 
   Scroll,
   Users,
@@ -2899,11 +2907,164 @@ export default function EchoingThreshold() {
             }}
             gameTime={{ hour: gameTime.gameHour, minute: gameTime.gameMinute }}
             weatherType={gameTime.isNight ? 'cloudy' : 'clear'}
-            onCastSpell={(spellName) => {
-              toast({
-                title: `Cast ${spellName}`,
-                description: `${character?.name} casts ${spellName}.`
-              });
+            onCastSpell={async (spellName, spellLevel) => {
+              if (!character) return;
+              
+              // Get spell effect data
+              const spellEffect = getSpellEffect(spellName);
+              const characterSpells = character.spells as {
+                slotsUsed?: Record<string, number>;
+                slotsMax?: Record<string, number>;
+              } | null;
+              
+              const slotsUsed = characterSpells?.slotsUsed || {};
+              const slotsMax = characterSpells?.slotsMax || {};
+              const castLevel = spellLevel || (spellEffect?.level ?? 0);
+              
+              // Check spell slot availability for non-cantrips
+              if (castLevel > 0) {
+                if (!hasAvailableSpellSlot(slotsUsed, slotsMax, castLevel)) {
+                  toast({
+                    title: "No Spell Slots",
+                    description: `No level ${castLevel} spell slots remaining!`,
+                    variant: "destructive"
+                  });
+                  return;
+                }
+              }
+              
+              // Calculate spellcasting modifier based on class
+              const classToAbility: Record<string, 'int' | 'wis' | 'cha'> = {
+                wizard: 'int', artificer: 'int',
+                cleric: 'wis', druid: 'wis', ranger: 'wis', monk: 'wis',
+                bard: 'cha', sorcerer: 'cha', warlock: 'cha', paladin: 'cha'
+              };
+              const spellAbility = classToAbility[character.class.toLowerCase()] || 'int';
+              const abilityScore = character[spellAbility] || 10;
+              const spellMod = getAbilityMod(abilityScore);
+              
+              // Roll dice based on spell effect type
+              let diceResult = 0;
+              let diceCount = 0;
+              let diceSides = 0;
+              let totalResult = 0;
+              let effectDescription = '';
+              
+              if (spellEffect) {
+                if (spellEffect.type === 'damage' && spellEffect.damage) {
+                  const dmg = calculateSpellDamage(spellEffect, castLevel, character.level, spellMod);
+                  diceCount = dmg.dice;
+                  diceSides = dmg.sides;
+                  // Roll the dice
+                  for (let i = 0; i < diceCount; i++) {
+                    diceResult += Math.floor(Math.random() * diceSides) + 1;
+                  }
+                  totalResult = diceResult + dmg.bonus;
+                  effectDescription = `${totalResult} ${spellEffect.damage.type} damage`;
+                  
+                  // Show dice roll - map to standard die types
+                  const dieType = diceSides === 4 ? 'd4' : diceSides === 6 ? 'd6' : diceSides === 8 ? 'd8' : diceSides === 10 ? 'd10' : diceSides === 12 ? 'd12' : 'd20';
+                  addDiceRoll(dieType, diceResult, {
+                    modifier: dmg.bonus,
+                    total: totalResult,
+                    label: `${spellName} damage`,
+                    type: 'damage'
+                  });
+                  
+                  addActivityLog(`${character.name} casts ${spellName} for ${effectDescription}!`, 'damage', {
+                    attacker: character.name,
+                    damage: totalResult
+                  });
+                  
+                } else if (spellEffect.type === 'healing' && spellEffect.healing) {
+                  const heal = calculateSpellHealing(spellEffect, castLevel, spellMod);
+                  diceCount = heal.dice;
+                  diceSides = heal.sides;
+                  // Roll the dice
+                  for (let i = 0; i < diceCount; i++) {
+                    diceResult += Math.floor(Math.random() * diceSides) + 1;
+                  }
+                  totalResult = diceResult + heal.bonus;
+                  
+                  // Apply healing to character HP
+                  const maxHp = calculateMaxHP(character);
+                  const currentHp = (character as any).currentHp || maxHp;
+                  const newHp = Math.min(currentHp + totalResult, maxHp);
+                  const actualHealing = newHp - currentHp;
+                  effectDescription = `${actualHealing} HP healed`;
+                  
+                  // Show dice roll - map to standard die types
+                  const dieType = diceSides === 4 ? 'd4' : diceSides === 6 ? 'd6' : diceSides === 8 ? 'd8' : diceSides === 10 ? 'd10' : diceSides === 12 ? 'd12' : 'd20';
+                  addDiceRoll(dieType, diceResult, {
+                    modifier: heal.bonus,
+                    total: totalResult,
+                    label: `${spellName} healing`,
+                    type: 'heal'
+                  });
+                  
+                  addActivityLog(`${character.name} casts ${spellName} and restores ${actualHealing} HP! (${currentHp} → ${newHp})`, 'heal', {
+                    attacker: character.name,
+                    healing: actualHealing
+                  });
+                  
+                  // Persist HP change - included with spell slot update below
+                  
+                } else {
+                  // Buff/debuff/control spells
+                  effectDescription = spellEffect.concentration ? 'Concentration' : 'Active';
+                  addActivityLog(`${character.name} casts ${spellName}. ${spellEffect.condition ? `Target is ${spellEffect.condition}.` : ''}`, 'combat', {
+                    attacker: character.name
+                  });
+                }
+              } else {
+                // Unknown spell - show generic message
+                addActivityLog(`${character.name} casts ${spellName}.`, 'combat', {
+                  attacker: character.name
+                });
+              }
+              
+              // Consume spell slot for non-cantrips
+              if (castLevel > 0) {
+                const newSlotsUsed = consumeSpellSlot(slotsUsed, castLevel);
+                const remaining = (slotsMax[castLevel.toString()] || 0) - (newSlotsUsed[castLevel.toString()] || 0);
+                
+                toast({
+                  title: `${spellName}`,
+                  description: effectDescription || 'Spell cast!',
+                });
+                
+                // Update character spell slots via API
+                try {
+                  await fetch(`/api/characters/${character.id}`, {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    credentials: 'include',
+                    body: JSON.stringify({ 
+                      spells: { 
+                        ...characterSpells, 
+                        slotsUsed: newSlotsUsed 
+                      } 
+                    })
+                  });
+                  queryClient.invalidateQueries({ queryKey: ['/api/threshold', id] });
+                  
+                  if (remaining === 0) {
+                    toast({
+                      title: "Spell Slots Depleted",
+                      description: `No more level ${castLevel} slots remaining.`,
+                      variant: "destructive"
+                    });
+                  }
+                } catch (err) {
+                  console.error('Failed to update spell slots:', err);
+                }
+              } else {
+                // Cantrip - no slot consumed
+                toast({
+                  title: `${spellName}`,
+                  description: effectDescription || 'Cantrip cast!'
+                });
+              }
             }}
             lastDiceRoll={diceRolls.length > 0 ? {
               diceType: parseInt(diceRolls[diceRolls.length - 1].dieType.replace('d', '')) || 20,
@@ -2915,6 +3076,166 @@ export default function EchoingThreshold() {
             } : null}
             externalCombatLog={activityLog}
             onReturnToInn={returnToInn}
+            onUseAbility={async (abilityName) => {
+              if (!character) return;
+              
+              const abilityEffects: Record<string, { dice: number; sides: number; bonus: number; type: 'heal' | 'buff'; description: string }> = {
+                'Second Wind': { dice: 1, sides: 10, bonus: character.level, type: 'heal', description: 'Fighter regains HP' },
+                'Lay on Hands': { dice: 0, sides: 0, bonus: 5, type: 'heal', description: 'Paladin heals using divine pool' },
+              };
+              
+              const effect = abilityEffects[abilityName];
+              if (effect) {
+                let diceResult = 0;
+                for (let i = 0; i < effect.dice; i++) {
+                  diceResult += Math.floor(Math.random() * effect.sides) + 1;
+                }
+                const totalResult = diceResult + effect.bonus;
+                
+                if (effect.type === 'heal') {
+                  // Calculate actual healing
+                  const maxHp = calculateMaxHP(character);
+                  const currentHp = (character as any).currentHp || maxHp;
+                  const newHp = Math.min(currentHp + totalResult, maxHp);
+                  const actualHealing = newHp - currentHp;
+                  
+                  const dieType = effect.sides === 10 ? 'd10' : effect.sides === 8 ? 'd8' : 'd6';
+                  if (effect.dice > 0) {
+                    addDiceRoll(dieType, diceResult, {
+                      modifier: effect.bonus,
+                      total: totalResult,
+                      label: abilityName,
+                      type: 'heal'
+                    });
+                  }
+                  
+                  addActivityLog(`${character.name} uses ${abilityName} and heals ${actualHealing} HP! (${currentHp} → ${newHp})`, 'heal', {
+                    attacker: character.name,
+                    healing: actualHealing
+                  });
+                  
+                  toast({
+                    title: abilityName,
+                    description: `Healed ${actualHealing} HP!`
+                  });
+                  
+                  // Update HP via API
+                  try {
+                    await fetch(`/api/characters/${character.id}`, {
+                      method: 'PATCH',
+                      headers: { 'Content-Type': 'application/json' },
+                      credentials: 'include',
+                      body: JSON.stringify({ currentHp: newHp })
+                    });
+                    queryClient.invalidateQueries({ queryKey: ['/api/threshold', id] });
+                  } catch (err) {
+                    console.error('Failed to update HP:', err);
+                  }
+                } else {
+                  addActivityLog(`${character.name} activates ${abilityName}!`, 'combat', {
+                    attacker: character.name
+                  });
+                  
+                  toast({
+                    title: abilityName,
+                    description: effect.description
+                  });
+                }
+              } else {
+                addActivityLog(`${character.name} uses ${abilityName}.`, 'combat', {
+                  attacker: character.name
+                });
+                toast({
+                  title: abilityName,
+                  description: 'Ability activated!'
+                });
+              }
+            }}
+            onUseItem={async (itemName) => {
+              if (!character) return;
+              
+              const itemEffects: Record<string, { dice: number; sides: number; bonus: number; type: 'heal' | 'buff'; description: string }> = {
+                'Potion of Healing': { dice: 2, sides: 4, bonus: 2, type: 'heal', description: 'Restores HP' },
+                'Greater Healing Potion': { dice: 4, sides: 4, bonus: 4, type: 'heal', description: 'Restores HP' },
+                'Superior Healing Potion': { dice: 8, sides: 4, bonus: 8, type: 'heal', description: 'Restores HP' },
+                'Supreme Healing Potion': { dice: 10, sides: 4, bonus: 20, type: 'heal', description: 'Restores HP' },
+                'Antidote': { dice: 0, sides: 0, bonus: 0, type: 'buff', description: 'Cures poison' },
+              };
+              
+              const lowerName = itemName.toLowerCase();
+              let effect = itemEffects[itemName];
+              
+              if (!effect) {
+                if (lowerName.includes('healing') || lowerName.includes('potion')) {
+                  effect = { dice: 2, sides: 4, bonus: 2, type: 'heal', description: 'Restores HP' };
+                }
+              }
+              
+              if (effect && effect.type === 'heal' && effect.dice > 0) {
+                let diceResult = 0;
+                for (let i = 0; i < effect.dice; i++) {
+                  diceResult += Math.floor(Math.random() * effect.sides) + 1;
+                }
+                const totalResult = diceResult + effect.bonus;
+                
+                // Calculate actual healing
+                const maxHp = calculateMaxHP(character);
+                const currentHp = (character as any).currentHp || maxHp;
+                const newHp = Math.min(currentHp + totalResult, maxHp);
+                const actualHealing = newHp - currentHp;
+                
+                addDiceRoll('d4', diceResult, {
+                  modifier: effect.bonus,
+                  total: totalResult,
+                  label: itemName,
+                  type: 'heal'
+                });
+                
+                addActivityLog(`${character.name} drinks ${itemName} and heals ${actualHealing} HP! (${currentHp} → ${newHp})`, 'heal', {
+                  attacker: character.name,
+                  healing: actualHealing
+                });
+                
+                toast({
+                  title: itemName,
+                  description: `Healed ${actualHealing} HP!`
+                });
+                
+                // Remove item from inventory and update HP
+                const inventory = (character.inventory as Array<{ id?: string; name: string; quantity?: number }>) || [];
+                const itemIndex = inventory.findIndex(i => i.name.toLowerCase() === lowerName);
+                const updatedInventory = [...inventory];
+                if (itemIndex >= 0) {
+                  if ((updatedInventory[itemIndex].quantity || 1) > 1) {
+                    updatedInventory[itemIndex] = { ...updatedInventory[itemIndex], quantity: (updatedInventory[itemIndex].quantity || 1) - 1 };
+                  } else {
+                    updatedInventory.splice(itemIndex, 1);
+                  }
+                }
+                try {
+                  await fetch(`/api/characters/${character.id}`, {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    credentials: 'include',
+                    body: JSON.stringify({ 
+                      inventory: updatedInventory,
+                      currentHp: newHp 
+                    })
+                  });
+                  queryClient.invalidateQueries({ queryKey: ['/api/threshold', id] });
+                } catch (err) {
+                  console.error('Failed to update inventory and HP:', err);
+                }
+              } else {
+                addActivityLog(`${character.name} uses ${itemName}.`, 'combat', {
+                  attacker: character.name
+                });
+                toast({
+                  title: itemName,
+                  description: effect?.description || 'Item used!'
+                });
+              }
+            }}
           />
         </div>
       );
