@@ -42,7 +42,9 @@ import {
   Plus,
   Moon,
   Shield,
-  Dice6
+  Dice6,
+  Sparkles,
+  Gift
 } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import {
@@ -286,7 +288,10 @@ const LOOT_TABLES: Record<string, { name: string; value: number; rarity: "common
 
 const CR_TO_XP: Record<number, number> = {
   0: 10, 0.125: 25, 0.25: 50, 0.5: 100, 1: 200, 2: 450, 3: 700, 4: 1100,
-  5: 1800, 6: 2300, 7: 2900, 8: 3900, 9: 5000, 10: 5900,
+  5: 1800, 6: 2300, 7: 2900, 8: 3900, 9: 5000, 10: 5900, 11: 7200, 12: 8400,
+  13: 10000, 14: 11500, 15: 13000, 16: 15000, 17: 18000, 18: 20000, 19: 22000,
+  20: 25000, 21: 33000, 22: 41000, 23: 50000, 24: 62000, 25: 75000, 26: 90000,
+  27: 105000, 28: 120000, 29: 135000, 30: 155000,
 };
 
 const COMPANIONS: Companion[] = [
@@ -1135,6 +1140,12 @@ export default function EchoingThreshold() {
   const [pendingZoneTransition, setPendingZoneTransition] = useState<{ zoneIndex: number; zoneName: string } | null>(null);
   const [combatState, setCombatState] = useState<CombatState | null>(null);
   const [selectedEnemy, setSelectedEnemy] = useState<CombatEnemy | null>(null);
+  const [victoryRewards, setVictoryRewards] = useState<{
+    xp: number;
+    gold: number;
+    items: { name: string; rarity: string }[];
+    defeatedEnemies: string[];
+  } | null>(null);
   const [targetedInteractable, setTargetedInteractable] = useState<{ hex: HexCell; type: 'chest' | 'portal' | 'door' } | null>(null);
   const [showLootDialog, setShowLootDialog] = useState(false);
   const [currentLoot, setCurrentLoot] = useState<Array<{ name: string; type: string; quantity: number; rarity?: string }>>([]);
@@ -2861,20 +2872,61 @@ export default function EchoingThreshold() {
       questOrchestrator.markEncounterComplete(combatState.activeEncounterId, victory);
     }
     
+    if (victory) {
+      // Calculate XP from all enemies
+      const defeatedEnemies = combatState.enemies;
+      let totalXp = 0;
+      let totalGold = 0;
+      const lootItems: { name: string; rarity: string }[] = [];
+      const enemyNames: string[] = [];
+      
+      for (const enemy of defeatedEnemies) {
+        enemyNames.push(enemy.name);
+        // XP from CR
+        const xp = CR_TO_XP[enemy.cr] || Math.max(10, Math.floor(enemy.cr * 200));
+        totalXp += xp;
+        
+        // Gold drop based on CR (DMG-inspired scaling)
+        const crGoldBase = enemy.cr <= 1 ? 10 : enemy.cr <= 4 ? 50 : enemy.cr <= 10 ? 200 : enemy.cr <= 16 ? 1000 : 5000;
+        const goldDrop = Math.floor(crGoldBase * (0.5 + Math.random())) + Math.ceil(enemy.cr * 5);
+        totalGold += goldDrop;
+        
+        // Loot chance based on CR
+        const lootChance = enemy.isBoss ? 1.0 : (enemy.cr >= 2 ? 0.4 : enemy.cr >= 1 ? 0.25 : 0.15);
+        if (Math.random() < lootChance) {
+          const tableKey = enemy.isBoss ? "boss" : (enemy.cr >= 2 ? "rare" : enemy.cr >= 1 ? "uncommon" : "common");
+          const table = LOOT_TABLES[tableKey] || LOOT_TABLES.common;
+          const item = table[Math.floor(Math.random() * table.length)];
+          if (item.name !== "Gold Pieces") {
+            lootItems.push({ name: item.name, rarity: item.rarity });
+          } else {
+            totalGold += item.value * (Math.floor(Math.random() * 3) + 1);
+          }
+        }
+      }
+      
+      // Show victory modal with rewards
+      setVictoryRewards({
+        xp: totalXp,
+        gold: totalGold,
+        items: lootItems,
+        defeatedEnemies: enemyNames,
+      });
+    } else {
+      // Defeat - just show toast
+      toast({
+        title: "Defeated!",
+        description: "You have been defeated...",
+        variant: "destructive",
+      });
+    }
+    
     setCombatState(null);
     setSelectedEnemy(null);
     
     if (mapState) {
       calculateMovementRange(mapState.playerPosition, mapState.cells);
     }
-    
-    toast({
-      title: victory ? "Victory!" : "Defeated!",
-      description: victory 
-        ? "You have defeated all enemies!" 
-        : "You have been defeated...",
-      variant: victory ? "default" : "destructive",
-    });
   }, [combatState, mapState, toast, questOrchestrator]);
   
   // Helper: Get spellcasting ability score for this character's class
@@ -4351,6 +4403,140 @@ export default function EchoingThreshold() {
               >
                 <Coins className="w-4 h-4 mr-2" />
                 Take All
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+        
+        {/* Victory Rewards Dialog - Cannot be dismissed without claiming */}
+        <Dialog open={!!victoryRewards} onOpenChange={() => {}}>
+          <DialogContent className="bg-gradient-to-b from-amber-950 to-stone-950 border-amber-700 max-w-md">
+            <DialogHeader>
+              <DialogTitle className="text-amber-100 text-2xl flex items-center gap-2" style={{ fontFamily: "Cinzel, serif" }}>
+                <Sword className="w-6 h-6 text-yellow-400" />
+                Victory!
+              </DialogTitle>
+              <DialogDescription className="text-amber-200/70">
+                You have defeated {victoryRewards?.defeatedEnemies.length === 1 
+                  ? victoryRewards?.defeatedEnemies[0] 
+                  : `${victoryRewards?.defeatedEnemies.length} enemies`}!
+              </DialogDescription>
+            </DialogHeader>
+            
+            <div className="mt-4 space-y-3">
+              {/* XP Reward */}
+              <div className="p-3 rounded-lg bg-purple-900/30 border border-purple-700/50 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="w-5 h-5 text-purple-400" />
+                  <span className="text-purple-200 font-medium">Experience Points</span>
+                </div>
+                <div className="text-xl font-bold text-purple-300">+{victoryRewards?.xp} XP</div>
+              </div>
+              
+              {/* Gold Reward */}
+              <div className="p-3 rounded-lg bg-yellow-900/30 border border-yellow-700/50 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Coins className="w-5 h-5 text-yellow-400" />
+                  <span className="text-yellow-200 font-medium">Gold</span>
+                </div>
+                <div className="text-xl font-bold text-yellow-300">+{victoryRewards?.gold} gp</div>
+              </div>
+              
+              {/* Loot Items */}
+              {victoryRewards?.items && victoryRewards.items.length > 0 && (
+                <div className="space-y-2">
+                  <div className="text-amber-200/70 text-sm font-medium">Loot Found:</div>
+                  {victoryRewards.items.map((item, idx) => (
+                    <div 
+                      key={idx}
+                      className={`p-2 rounded-lg border flex items-center gap-2 ${
+                        item.rarity === 'rare' ? 'bg-blue-900/30 border-blue-700/50' :
+                        item.rarity === 'uncommon' ? 'bg-green-900/30 border-green-700/50' :
+                        'bg-stone-800/50 border-stone-700/50'
+                      }`}
+                    >
+                      <Gift className={`w-4 h-4 ${
+                        item.rarity === 'rare' ? 'text-blue-400' :
+                        item.rarity === 'uncommon' ? 'text-green-400' :
+                        'text-stone-400'
+                      }`} />
+                      <span className={`font-medium ${
+                        item.rarity === 'rare' ? 'text-blue-200' :
+                        item.rarity === 'uncommon' ? 'text-green-200' :
+                        'text-stone-200'
+                      }`}>
+                        {item.name}
+                      </span>
+                      <span className="text-xs text-stone-400 capitalize ml-auto">({item.rarity})</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+            
+            <DialogFooter className="mt-4">
+              <Button 
+                className="w-full bg-amber-600 hover:bg-amber-500 text-white font-medium"
+                onClick={async () => {
+                  if (!victoryRewards || !character || !session) return;
+                  
+                  try {
+                    // Add XP to character
+                    const newXp = (character.experience || 0) + victoryRewards.xp;
+                    
+                    // Add gold to session
+                    const newGold = (session.gold || 0) + victoryRewards.gold;
+                    
+                    // Add items to inventory
+                    const currentInventory = Array.isArray(character.inventory) ? character.inventory : [];
+                    const newItems = victoryRewards.items.map(item => ({
+                      name: item.name,
+                      type: 'loot',
+                      quantity: 1,
+                      rarity: item.rarity,
+                    }));
+                    const updatedInventory = [...currentInventory, ...newItems];
+                    
+                    // Update character with XP and inventory
+                    await fetch(`/api/characters/${character.id}`, {
+                      method: 'PATCH',
+                      headers: { 'Content-Type': 'application/json' },
+                      credentials: 'include',
+                      body: JSON.stringify({ 
+                        experience: newXp,
+                        inventory: updatedInventory,
+                      })
+                    });
+                    
+                    // Update session with gold
+                    await fetch(`/api/threshold/${id}`, {
+                      method: 'PATCH',
+                      headers: { 'Content-Type': 'application/json' },
+                      credentials: 'include',
+                      body: JSON.stringify({ gold: newGold })
+                    });
+                    
+                    queryClient.invalidateQueries({ queryKey: ['/api/threshold', id] });
+                    
+                    toast({
+                      title: "Rewards Claimed!",
+                      description: `+${victoryRewards.xp} XP, +${victoryRewards.gold} gold${victoryRewards.items.length > 0 ? `, ${victoryRewards.items.length} items` : ''}`,
+                    });
+                    
+                    setVictoryRewards(null);
+                  } catch (err) {
+                    console.error('Failed to claim rewards:', err);
+                    toast({
+                      title: "Error",
+                      description: "Failed to save rewards. Please try again.",
+                      variant: "destructive",
+                    });
+                  }
+                }}
+                data-testid="button-claim-rewards"
+              >
+                <Coins className="w-4 h-4 mr-2" />
+                Claim Rewards
               </Button>
             </DialogFooter>
           </DialogContent>
