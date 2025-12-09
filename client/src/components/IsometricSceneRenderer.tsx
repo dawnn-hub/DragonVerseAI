@@ -336,8 +336,8 @@ export function IsometricSceneRenderer({
         const hw = ISO_TILE_WIDTH * TILE_SCALE / 2;
         const hh = ISO_TILE_HEIGHT * TILE_SCALE / 2;
         moveTile.poly([x - hw, y, x, y - hh, x + hw, y, x, y + hh]);
-        moveTile.stroke({ width: 2, color: 0x60a5fa, alpha: 0.9 });
-        moveTile.fill({ color: 0x60a5fa, alpha: 0.2 });
+        moveTile.stroke({ width: 1.5, color: 0x60a5fa, alpha: 0.6 });
+        moveTile.fill({ color: 0x60a5fa, alpha: 0.08 });
         highlightLayer.addChild(moveTile);
       }
       

@@ -826,10 +826,12 @@ export function GameHUD({
             </div>
 
             <div className="flex flex-col gap-2">
-              <div className="flex gap-2">
-                <QuickActionButton icon={Coffee} label="Short Rest" onClick={() => onRest('short')} />
-                <QuickActionButton icon={Bed} label="Long Rest" onClick={() => onRest('long')} />
-              </div>
+              {!isInCombat && (
+                <div className="flex gap-2">
+                  <QuickActionButton icon={Coffee} label="Short Rest" onClick={() => onRest('short')} />
+                  <QuickActionButton icon={Bed} label="Long Rest" onClick={() => onRest('long')} />
+                </div>
+              )}
               <div className="flex gap-2">
                 <QuickActionButton icon={Backpack} label="Inventory" onClick={onOpenInventory} variant="highlight" />
                 <QuickActionButton icon={Scroll} label="Quest Log" onClick={onOpenQuestLog} />

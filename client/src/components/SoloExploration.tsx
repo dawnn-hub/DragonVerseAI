@@ -195,7 +195,6 @@ export function SoloExploration({
   const [travelState, setTravelState] = useState<TravelState | null>(null);
   const [visibleHexes, setVisibleHexes] = useState<Set<string>>(new Set());
   const [revealedHexes, setRevealedHexes] = useState<Set<string>>(new Set());
-  const [movementPoints, setMovementPoints] = useState(character.speed / 5);
   const [explorationLog, setExplorationLog] = useState<ExplorationLog[]>([]);
   const [selectedHex, setSelectedHex] = useState<{ q: number; r: number } | null>(null);
   const [highlightedHexes, setHighlightedHexes] = useState<Set<string>>(new Set());
@@ -327,18 +326,20 @@ export function SoloExploration({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playerPosition.q, playerPosition.r, character.currentHp, character.maxHp, character.name, companions.length]);
   
+  const maxMovementRange = Math.floor(character.speed / 5);
+  
   useEffect(() => {
     if (!zone) return;
     
     const currentHex = zone.hexes.get(hexKey(playerPosition.q, playerPosition.r));
     if (!currentHex) return;
     
-    const movable = getMovableHexes(currentHex, zone, movementPoints);
+    const movable = getMovableHexes(currentHex, zone, maxMovementRange);
     const highlighted = new Set(movable.map(h => hexKey(h.q, h.r)));
     const moveData = new Map(movable.map(h => [hexKey(h.q, h.r), h]));
     setHighlightedHexes(highlighted);
     setHexMovementData(moveData);
-  }, [zone, playerPosition, movementPoints]);
+  }, [zone, playerPosition, maxMovementRange]);
   
   useEffect(() => {
     setSelectedTargetId(selectedEnemy ? selectedEnemy.id : null);
@@ -420,11 +421,7 @@ export function SoloExploration({
     }
     
     if (!highlightedHexes.has(targetKey)) {
-      if (distance > movementPoints) {
-        addLog(`Too far to reach this turn. Rest to recover movement.`, 'system');
-      } else {
-        addLog(`Cannot reach that hex - path may be blocked.`, 'system');
-      }
+      addLog(`Cannot reach that hex - path may be blocked or too far.`, 'system');
       setSelectedHex({ q, r });
       return;
     }
@@ -461,7 +458,6 @@ export function SoloExploration({
       );
       
       if (encounterResult.triggered) {
-        setMovementPoints(movementPoints - costSpent);
         setPlayerPosition(finalPosition);
         setTravelState(currentTravelState);
         handleEncounterResult(encounterResult, hex);
@@ -474,7 +470,6 @@ export function SoloExploration({
       }
     }
     
-    setMovementPoints(movementPoints - costSpent);
     setPlayerPosition(finalPosition);
     setTravelState(currentTravelState);
     
@@ -488,7 +483,7 @@ export function SoloExploration({
     if (targetHex.pointOfInterest === 'exit') {
       addLog(`You've found an exit from this area!`, 'discovery');
     }
-  }, [zone, travelState, playerPosition, movementPoints, character, companions, addLog, highlightedHexes, hexMovementData, combatState, onSelectEnemy]);
+  }, [zone, travelState, playerPosition, character, companions, addLog, highlightedHexes, hexMovementData, combatState, onSelectEnemy]);
   
   const handleEncounterResult = useCallback((result: EncounterResult, hex: HexCell) => {
     if (result.encounterType === 'event') {
@@ -549,10 +544,8 @@ export function SoloExploration({
     
     if (type === 'short') {
       addLog(`You take a short rest, catching your breath...`, 'rest');
-      setMovementPoints(character.speed / 5);
     } else {
       addLog(`You set up camp for a long rest...`, 'rest');
-      setMovementPoints(character.speed / 5);
     }
     
     setTimeout(() => {
@@ -560,7 +553,7 @@ export function SoloExploration({
       onRest?.(type);
       addLog(`Your rest is complete. You feel refreshed.`, 'rest');
     }, type === 'short' ? 1000 : 2000);
-  }, [character, addLog, onRest]);
+  }, [addLog, onRest]);
   
   const handleHexHover = useCallback((q: number, r: number | null) => {
     if (r === null) {
@@ -635,7 +628,7 @@ export function SoloExploration({
       <GameHUD
         character={character}
         companions={companions}
-        movementPoints={movementPoints}
+        movementPoints={maxMovementPoints}
         maxMovementPoints={maxMovementPoints}
         combatState={combatState}
         selectedEnemy={selectedEnemy}
