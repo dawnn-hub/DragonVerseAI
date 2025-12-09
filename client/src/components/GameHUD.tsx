@@ -16,7 +16,6 @@ import {
   Heart,
   Sparkles,
   SkipForward,
-  Dices,
   Flame,
   Droplet,
   AlertCircle,
@@ -45,6 +44,22 @@ interface Condition {
   duration?: number;
 }
 
+export interface ActiveBuff {
+  id: string;
+  name: string;
+  icon: 'shield' | 'speed' | 'strength' | 'magic' | 'healing' | 'resistance' | 'rage' | 'focus';
+  duration?: number;
+  source?: string;
+}
+
+export interface PreparedSpell {
+  name: string;
+  level: number;
+  school?: string;
+  isHealing?: boolean;
+  isBuff?: boolean;
+}
+
 interface GameHUDProps {
   character: ExplorationCharacter;
   companions: ExplorationCompanion[];
@@ -59,17 +74,20 @@ interface GameHUDProps {
   combatState?: InlineCombatState | null;
   selectedEnemy?: CombatEnemy | null;
   conditions?: Condition[];
+  activeBuffs?: ActiveBuff[];
+  preparedSpells?: PreparedSpell[];
   hasInspiration?: boolean;
   concentrationSpell?: { name: string; duration: number } | null;
   onRest: (type: 'short' | 'long') => void;
   onOpenInventory: () => void;
   onOpenQuestLog: () => void;
   onOpenCharacterSheet: () => void;
-  onOpenDiceRoller?: () => void;
   onAttackEnemy?: (enemy: CombatEnemy) => void;
   onEndTurn?: () => void;
   onSelectPartyMember?: (id: string) => void;
   onEndConcentration?: () => void;
+  onCastSpell?: (spellName: string) => void;
+  onRemoveBuff?: (buffId: string) => void;
 }
 
 const WEATHER_ICONS = {
@@ -463,17 +481,20 @@ export function GameHUD({
   combatState,
   selectedEnemy,
   conditions = [],
+  activeBuffs = [],
+  preparedSpells = [],
   hasInspiration = false,
   concentrationSpell,
   onRest,
   onOpenInventory,
   onOpenQuestLog,
   onOpenCharacterSheet,
-  onOpenDiceRoller,
   onAttackEnemy,
   onEndTurn,
   onSelectPartyMember,
-  onEndConcentration
+  onEndConcentration,
+  onCastSpell,
+  onRemoveBuff
 }: GameHUDProps) {
   const WeatherIcon = WEATHER_ICONS[weatherType];
   const isInCombat = !!combatState;
@@ -593,6 +614,99 @@ export function GameHUD({
           <div className="mt-2 px-3 py-1 bg-black/90 rounded-full border border-purple-600/50 text-center shadow-lg">
             <span className="text-xs text-purple-200 font-medium">{concentrationSpell.name}</span>
           </div>
+        </div>
+      )}
+
+      {/* ════════════════════════════════════════════════════════════════════
+          ACTIVE BUFFS/DEBUFFS BAR - Right side under concentration
+      ════════════════════════════════════════════════════════════════════ */}
+      {(activeBuffs.length > 0 || conditions.length > 0) && (
+        <div className="absolute top-24 right-8 z-40 flex flex-col gap-2 pointer-events-auto" style={{ marginTop: concentrationSpell ? '100px' : '0' }}>
+          {activeBuffs.map(buff => (
+            <div
+              key={buff.id}
+              className="group relative flex items-center gap-2 px-3 py-2 bg-gradient-to-r from-green-900/90 to-emerald-950/90 rounded-lg border-2 border-green-600/50 shadow-lg cursor-pointer hover:border-green-400 transition-colors"
+              onClick={() => onRemoveBuff?.(buff.id)}
+              title={`${buff.name}${buff.duration ? ` - ${buff.duration} rounds` : ''}`}
+              data-testid={`buff-${buff.id}`}
+            >
+              <div className="w-8 h-8 rounded-full bg-green-800/50 flex items-center justify-center border border-green-500/30">
+                {buff.icon === 'shield' && <Shield className="w-4 h-4 text-green-300" />}
+                {buff.icon === 'speed' && <Zap className="w-4 h-4 text-yellow-300" />}
+                {buff.icon === 'strength' && <Sword className="w-4 h-4 text-orange-300" />}
+                {buff.icon === 'magic' && <Sparkles className="w-4 h-4 text-purple-300" />}
+                {buff.icon === 'healing' && <Heart className="w-4 h-4 text-pink-300" />}
+                {buff.icon === 'resistance' && <Shield className="w-4 h-4 text-blue-300" />}
+                {buff.icon === 'rage' && <Flame className="w-4 h-4 text-red-400" />}
+                {buff.icon === 'focus' && <Target className="w-4 h-4 text-amber-300" />}
+              </div>
+              <div className="flex flex-col">
+                <span className="text-xs font-medium text-green-200">{buff.name}</span>
+                {buff.duration && <span className="text-[10px] text-green-400/70">{buff.duration} rounds</span>}
+              </div>
+              <div className="absolute inset-0 flex items-center justify-center bg-red-900/80 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity">
+                <span className="text-red-200 text-xs font-bold">Remove</span>
+              </div>
+            </div>
+          ))}
+          {conditions.map(cond => {
+            const CondIcon = CONDITION_ICONS[cond.icon] || AlertCircle;
+            return (
+              <div
+                key={cond.id}
+                className="flex items-center gap-2 px-3 py-2 bg-gradient-to-r from-red-900/90 to-rose-950/90 rounded-lg border-2 border-red-600/50 shadow-lg"
+                title={`${cond.name}${cond.duration ? ` - ${cond.duration} rounds` : ''}`}
+                data-testid={`condition-${cond.id}`}
+              >
+                <div className="w-8 h-8 rounded-full bg-red-800/50 flex items-center justify-center border border-red-500/30">
+                  <CondIcon className="w-4 h-4 text-red-300" />
+                </div>
+                <div className="flex flex-col">
+                  <span className="text-xs font-medium text-red-200">{cond.name}</span>
+                  {cond.duration && <span className="text-[10px] text-red-400/70">{cond.duration} rounds</span>}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* ════════════════════════════════════════════════════════════════════
+          OUT OF COMBAT SPELL MENU - Beneficial spells available
+      ════════════════════════════════════════════════════════════════════ */}
+      {!isInCombat && preparedSpells.filter(s => s.isHealing || s.isBuff).length > 0 && (
+        <div className="absolute right-8 top-1/2 -translate-y-1/2 z-40 pointer-events-auto">
+          <OrnateFrame className="w-56">
+            <div className="p-3">
+              <div className="text-center mb-2">
+                <span className="text-amber-300 font-serif text-sm font-semibold">Beneficial Spells</span>
+              </div>
+              <div className="space-y-1">
+                {preparedSpells.filter(s => s.isHealing || s.isBuff).map((spell, idx) => (
+                  <button
+                    key={idx}
+                    className="w-full flex items-center gap-2 px-3 py-2 rounded-lg bg-stone-800/50 hover:bg-stone-700/50 border border-stone-600/30 hover:border-amber-600/50 transition-colors text-left"
+                    onClick={() => onCastSpell?.(spell.name)}
+                    data-testid={`btn-cast-${spell.name.toLowerCase().replace(/\s+/g, '-')}`}
+                  >
+                    <div className={`w-6 h-6 rounded-full flex items-center justify-center ${
+                      spell.isHealing ? 'bg-pink-900/50 border border-pink-500/30' : 'bg-blue-900/50 border border-blue-500/30'
+                    }`}>
+                      {spell.isHealing ? (
+                        <Heart className="w-3 h-3 text-pink-300" />
+                      ) : (
+                        <Sparkles className="w-3 h-3 text-blue-300" />
+                      )}
+                    </div>
+                    <div className="flex-1">
+                      <div className="text-xs text-amber-200">{spell.name}</div>
+                      <div className="text-[10px] text-gray-500">Level {spell.level}</div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </OrnateFrame>
         </div>
       )}
 
@@ -742,7 +856,6 @@ export function GameHUD({
                 </>
               ) : (
                 <>
-                  <RuneActionButton icon={Eye} label="Search" variant="default" size="large" hotkey="E" />
                   <RuneActionButton icon={Crosshair} label="Interact" variant="default" size="large" hotkey="F" />
                   <RuneActionButton icon={Package} label="Inventory" variant="utility"
                     onClick={onOpenInventory}
@@ -768,30 +881,6 @@ export function GameHUD({
         </OrnateFrame>
       </div>
 
-      {/* ════════════════════════════════════════════════════════════════════
-          DICE ROLLER - Ornate floating button
-      ════════════════════════════════════════════════════════════════════ */}
-      <button
-        className="absolute bottom-40 right-8 z-50 w-16 h-16 rounded-full transition-all duration-200 hover:scale-110 active:scale-95 pointer-events-auto group"
-        onClick={onOpenDiceRoller}
-        title="Dice Roller"
-        data-testid="btn-dice-roller"
-      >
-        <div className="absolute inset-0 bg-amber-500/30 rounded-full blur-lg opacity-0 group-hover:opacity-100 transition-opacity" />
-        <div className="absolute inset-0 bg-gradient-to-br from-amber-600 via-amber-700 to-amber-900 rounded-full border-4 border-amber-400 shadow-2xl" />
-        <div className="absolute inset-[4px] rounded-full border border-amber-300/30" />
-        
-        <svg className="absolute inset-0 w-full h-full opacity-30" viewBox="0 0 64 64">
-          <defs>
-            <pattern id="diceRunes" patternUnits="userSpaceOnUse" width="8" height="8">
-              <path d="M4 0 L8 4 L4 8 L0 4 Z" fill="none" stroke="rgba(255,255,255,0.15)" strokeWidth="0.5" />
-            </pattern>
-          </defs>
-          <circle cx="32" cy="32" r="28" fill="url(#diceRunes)" />
-        </svg>
-        
-        <Dices className="w-8 h-8 text-amber-100 mx-auto relative z-10 drop-shadow-lg" />
-      </button>
     </>
   );
 }

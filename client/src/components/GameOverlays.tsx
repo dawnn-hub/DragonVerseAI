@@ -64,6 +64,8 @@ interface CharacterSheetOverlayProps {
   isOpen: boolean;
   onClose: () => void;
   character: Character | null;
+  onEquipItem?: (itemId: string, equip: boolean) => Promise<void>;
+  defaultTab?: 'equipment' | 'inventory' | 'spells';
 }
 
 interface QuestLogOverlayProps {
@@ -154,7 +156,9 @@ function calculateAC(character: Character): number {
   return 10 + dexMod;
 }
 
-export function CharacterSheetOverlay({ isOpen, onClose, character }: CharacterSheetOverlayProps) {
+export function CharacterSheetOverlay({ isOpen, onClose, character, onEquipItem, defaultTab = 'equipment' }: CharacterSheetOverlayProps) {
+  const [isTogglingEquip, setIsTogglingEquip] = useState<string | null>(null);
+  
   if (!character) return null;
   
   const maxHp = calculateMaxHP(character);
@@ -174,6 +178,16 @@ export function CharacterSheetOverlay({ isOpen, onClose, character }: CharacterS
   const inventory = (character.inventory as Array<{ id?: string; name: string; type?: string; quantity?: number; equipped?: boolean }>) || [];
   const equippedItems = inventory.filter(i => i.equipped);
   const backpackItems = inventory.filter(i => !i.equipped);
+  
+  const handleToggleEquip = async (itemId: string, currentlyEquipped: boolean) => {
+    if (!onEquipItem || isTogglingEquip) return;
+    setIsTogglingEquip(itemId);
+    try {
+      await onEquipItem(itemId, !currentlyEquipped);
+    } finally {
+      setIsTogglingEquip(null);
+    }
+  };
   
   const spells = (character.spells as { prepared?: string[]; slotsMax?: Record<string, number>; slotsUsed?: Record<string, number> }) || {};
   const preparedSpells = spells.prepared || [];
@@ -232,7 +246,7 @@ export function CharacterSheetOverlay({ isOpen, onClose, character }: CharacterS
             </div>
           </div>
           
-          <Tabs defaultValue="equipment" className="w-full">
+          <Tabs defaultValue={defaultTab} className="w-full">
             <TabsList className="w-full bg-stone-800/50">
               <TabsTrigger value="equipment" className="flex-1">
                 <Sword className="w-4 h-4 mr-1" />
@@ -251,9 +265,23 @@ export function CharacterSheetOverlay({ isOpen, onClose, character }: CharacterS
             <TabsContent value="equipment" className="mt-3">
               <div className="bg-black/30 rounded-lg p-3 border border-stone-700/50 space-y-2">
                 {equippedItems.length > 0 ? equippedItems.map((item, idx) => (
-                  <div key={item.id || idx} className="flex items-center justify-between p-2 bg-stone-800/50 rounded">
+                  <div key={item.id || idx} className="flex items-center justify-between p-2 bg-stone-800/50 rounded group">
                     <span className="text-amber-200">{item.name}</span>
-                    <Badge variant="outline" className="border-green-600 text-green-400">Equipped</Badge>
+                    <div className="flex items-center gap-2">
+                      <Badge variant="outline" className="border-green-600 text-green-400">Equipped</Badge>
+                      {onEquipItem && item.id && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="opacity-0 group-hover:opacity-100 text-red-400 hover:text-red-300 hover:bg-red-900/30 h-7 px-2"
+                          onClick={() => handleToggleEquip(item.id!, true)}
+                          disabled={isTogglingEquip === item.id}
+                          data-testid={`btn-unequip-${item.id}`}
+                        >
+                          {isTogglingEquip === item.id ? 'Removing...' : 'Unequip'}
+                        </Button>
+                      )}
+                    </div>
                   </div>
                 )) : (
                   <div className="text-center text-gray-500 py-4">No equipment</div>
@@ -264,14 +292,33 @@ export function CharacterSheetOverlay({ isOpen, onClose, character }: CharacterS
             <TabsContent value="inventory" className="mt-3">
               <ScrollArea className="h-[150px]">
                 <div className="bg-black/30 rounded-lg p-3 border border-stone-700/50 space-y-1">
-                  {backpackItems.length > 0 ? backpackItems.map((item, idx) => (
-                    <div key={item.id || idx} className="flex items-center justify-between p-2 bg-stone-800/30 rounded text-sm">
-                      <span className="text-gray-300">{item.name}</span>
-                      {item.quantity && item.quantity > 1 && (
-                        <Badge variant="secondary" className="text-xs">x{item.quantity}</Badge>
-                      )}
-                    </div>
-                  )) : (
+                  {backpackItems.length > 0 ? backpackItems.map((item, idx) => {
+                    const canEquip = item.type && ['weapon', 'armor', 'shield', 'focus', 'accessory'].some(t => 
+                      item.type?.toLowerCase().includes(t)
+                    );
+                    return (
+                      <div key={item.id || idx} className="flex items-center justify-between p-2 bg-stone-800/30 rounded text-sm group">
+                        <span className="text-gray-300">{item.name}</span>
+                        <div className="flex items-center gap-2">
+                          {item.quantity && item.quantity > 1 && (
+                            <Badge variant="secondary" className="text-xs">x{item.quantity}</Badge>
+                          )}
+                          {onEquipItem && item.id && canEquip && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="opacity-0 group-hover:opacity-100 text-green-400 hover:text-green-300 hover:bg-green-900/30 h-6 px-2 text-xs"
+                              onClick={() => handleToggleEquip(item.id!, false)}
+                              disabled={isTogglingEquip === item.id}
+                              data-testid={`btn-equip-${item.id}`}
+                            >
+                              {isTogglingEquip === item.id ? '...' : 'Equip'}
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  }) : (
                     <div className="text-center text-gray-500 py-4">Backpack is empty</div>
                   )}
                 </div>

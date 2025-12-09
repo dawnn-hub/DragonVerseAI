@@ -10,14 +10,12 @@ import {
   AlertTriangle
 } from 'lucide-react';
 import { IsometricSceneRenderer } from './IsometricSceneRenderer';
-import { GameHUD } from './GameHUD';
+import { GameHUD, type ActiveBuff, type PreparedSpell } from './GameHUD';
 import {
   CharacterSheetOverlay,
   QuestLogOverlay,
-  DiceRollerOverlay,
   NarrativeLog,
-  type LogEntry,
-  type DiceRollResult
+  type LogEntry
 } from './GameOverlays';
 import { 
   generateMap, 
@@ -147,6 +145,15 @@ interface SoloExplorationProps {
   questInfo?: QuestInfo | null;
   questEvents?: readonly QuestEvent[];
   completedQuests?: string[];
+  onEquipItem?: (itemId: string, equip: boolean) => Promise<void>;
+  gameTime?: { hour: number; minute: number };
+  weatherType?: 'clear' | 'cloudy' | 'rain' | 'storm' | 'snow';
+  activeBuffs?: ActiveBuff[];
+  preparedSpells?: PreparedSpell[];
+  concentrationSpell?: { name: string; duration: number } | null;
+  onCastSpell?: (spellName: string) => void;
+  onRemoveBuff?: (buffId: string) => void;
+  onEndConcentration?: () => void;
 }
 
 export function SoloExploration({
@@ -168,7 +175,16 @@ export function SoloExploration({
   fullCharacter,
   questInfo,
   questEvents = [],
-  completedQuests = []
+  completedQuests = [],
+  onEquipItem,
+  gameTime,
+  weatherType,
+  activeBuffs = [],
+  preparedSpells = [],
+  concentrationSpell,
+  onCastSpell,
+  onRemoveBuff,
+  onEndConcentration
 }: SoloExplorationProps) {
   const [zone, setZone] = useState<MapZone | null>(null);
   const [playerPosition, setPlayerPosition] = useState({ q: 0, r: 0 });
@@ -192,8 +208,8 @@ export function SoloExploration({
   
   const [showCharacterSheet, setShowCharacterSheet] = useState(false);
   const [showQuestLog, setShowQuestLog] = useState(false);
-  const [showDiceRoller, setShowDiceRoller] = useState(false);
   const [narrativeEntries, setNarrativeEntries] = useState<LogEntry[]>([]);
+  const [inventoryTab, setInventoryTab] = useState<'equipment' | 'inventory' | 'spells'>('equipment');
   
   const addNarrativeEntry = useCallback((message: string, type: LogEntry['type']) => {
     const entry: LogEntry = {
@@ -547,13 +563,26 @@ export function SoloExploration({
         combatState={combatState}
         selectedEnemy={selectedEnemy}
         onRest={handleRest}
-        onOpenInventory={onOpenInventory || (() => {})}
+        onOpenInventory={() => {
+          setInventoryTab('inventory');
+          setShowCharacterSheet(true);
+        }}
         onOpenQuestLog={() => setShowQuestLog(true)}
-        onOpenCharacterSheet={() => setShowCharacterSheet(true)}
-        onOpenDiceRoller={() => setShowDiceRoller(true)}
+        onOpenCharacterSheet={() => {
+          setInventoryTab('equipment');
+          setShowCharacterSheet(true);
+        }}
         onAttackEnemy={onAttackEnemy}
         onEndTurn={onEndTurn}
         onSelectPartyMember={() => {}}
+        inGameTime={gameTime}
+        weatherType={weatherType}
+        activeBuffs={activeBuffs}
+        preparedSpells={preparedSpells}
+        concentrationSpell={concentrationSpell}
+        onCastSpell={onCastSpell}
+        onRemoveBuff={onRemoveBuff}
+        onEndConcentration={onEndConcentration}
       />
       
       {/* Narrative Log - Bottom Center */}
@@ -567,6 +596,8 @@ export function SoloExploration({
           isOpen={showCharacterSheet}
           onClose={() => setShowCharacterSheet(false)}
           character={fullCharacter}
+          onEquipItem={onEquipItem}
+          defaultTab={inventoryTab}
         />
       )}
       
@@ -580,18 +611,6 @@ export function SoloExploration({
         />
       )}
       
-      <DiceRollerOverlay
-        isOpen={showDiceRoller}
-        onClose={() => setShowDiceRoller(false)}
-        characterModifiers={{
-          str: Math.floor((character.abilities.str - 10) / 2),
-          dex: Math.floor((character.abilities.dex - 10) / 2),
-          con: Math.floor((character.abilities.con - 10) / 2),
-          int: Math.floor((character.abilities.int - 10) / 2),
-          wis: Math.floor((character.abilities.wis - 10) / 2),
-          cha: Math.floor((character.abilities.cha - 10) / 2)
-        }}
-      />
     </div>
   );
 }

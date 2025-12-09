@@ -51,6 +51,7 @@ import { VFXManager } from "@/lib/VFXManager";
 import { SceneLayerManager, type ZoneType } from "@/lib/SceneLayerManager";
 import { VisualSceneComposer, type BiomeType as ComposerBiomeType } from "@/lib/VisualSceneComposer";
 import SceneRenderer from "@/components/SceneRenderer";
+import { getGameTimeFromReal, type GameTime } from "@shared/gameTime";
 
 import tavernBg from "@assets/generated_images/cozy_medieval_tavern_interior.png";
 import eldricPortrait from "@assets/generated_images/grizzled_ranger_eldric_portrait.png";
@@ -1121,6 +1122,14 @@ export default function EchoingThreshold() {
   const [selectedCompanion, setSelectedCompanion] = useState<Companion | null>(null);
   const [useNewExploration, setUseNewExploration] = useState(true);
   const [explorationBiome, setExplorationBiome] = useState<BiomeType>("forest");
+  const [gameTime, setGameTime] = useState<GameTime>(() => getGameTimeFromReal());
+  
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setGameTime(getGameTimeFromReal());
+    }, 60000);
+    return () => clearInterval(interval);
+  }, []);
   
   const bossPhaseControllerRef = useRef<BossPhaseController | null>(null);
   const vfxManagerRef = useRef<VFXManager | null>(null);
@@ -2709,12 +2718,54 @@ export default function EchoingThreshold() {
               description: activeQuest.description,
               objectives: activeQuest.objectives,
               currentZone: questOrchestrator.currentZone?.name,
-              zoneIndex: questOrchestrator.state.currentZone + 1,
-              totalZones: questOrchestrator.state.totalZones,
+              zoneIndex: (questOrchestrator.state?.currentZone ?? 0) + 1,
+              totalZones: questOrchestrator.state?.allZones?.length ?? 1,
               rewards: activeQuest.rewards
             } : undefined}
             questEvents={questOrchestrator.eventLog}
             completedQuests={[]}
+            onEquipItem={async (itemId: string, equip: boolean) => {
+              if (!character) return;
+              const inventory = (character.inventory as Array<{ id?: string; name: string; equipped?: boolean }>) || [];
+              const updatedInventory = inventory.map(item => 
+                item.id === itemId ? { ...item, equipped: equip } : item
+              );
+              try {
+                await fetch(`/api/characters/${character.id}`, {
+                  method: 'PATCH',
+                  headers: { 'Content-Type': 'application/json' },
+                  credentials: 'include',
+                  body: JSON.stringify({ inventory: updatedInventory })
+                });
+                queryClient.invalidateQueries({ queryKey: ['/api/threshold', id] });
+              } catch (err) {
+                console.error('Failed to update equipment:', err);
+              }
+            }}
+            gameTime={{ hour: gameTime.gameHour, minute: gameTime.gameMinute }}
+            weatherType={gameTime.isNight ? 'cloudy' : 'clear'}
+            preparedSpells={(() => {
+              const spells: Array<{ name: string; level: number; isHealing?: boolean; isBuff?: boolean }> = [];
+              const charClass = character?.characterClass?.toLowerCase() || '';
+              if (['cleric', 'paladin', 'druid', 'bard'].includes(charClass)) {
+                spells.push({ name: 'Cure Wounds', level: 1, isHealing: true });
+                spells.push({ name: 'Healing Word', level: 1, isHealing: true });
+              }
+              if (['cleric', 'wizard', 'bard', 'paladin'].includes(charClass)) {
+                spells.push({ name: 'Bless', level: 1, isBuff: true });
+                spells.push({ name: 'Shield of Faith', level: 1, isBuff: true });
+              }
+              if (['sorcerer', 'wizard', 'bard'].includes(charClass)) {
+                spells.push({ name: 'Mage Armor', level: 1, isBuff: true });
+              }
+              return spells;
+            })()}
+            onCastSpell={(spellName) => {
+              toast({
+                title: `Cast ${spellName}`,
+                description: `${character?.name} casts ${spellName}.`
+              });
+            }}
           />
         </div>
       );
