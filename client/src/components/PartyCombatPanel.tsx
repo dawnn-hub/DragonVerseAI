@@ -271,9 +271,9 @@ function EntityCard({
       )}
       
       {isCurrentTurn && (
-        <div className="absolute -left-2 top-1/2 -translate-y-1/2 z-20">
-          <div className="w-6 h-6 rounded-full bg-gradient-to-r from-amber-400 to-yellow-500 border-2 border-amber-300 flex items-center justify-center shadow-lg shadow-amber-500/50 animate-pulse">
-            <ChevronRight className="w-4 h-4 text-amber-900" />
+        <div className="absolute -left-1.5 top-1/2 -translate-y-1/2 z-20">
+          <div className="w-5 h-5 rounded-full bg-gradient-to-r from-amber-400 to-yellow-500 border border-amber-300 flex items-center justify-center shadow shadow-amber-500/50 animate-pulse">
+            <ChevronRight className="w-3 h-3 text-amber-900" />
           </div>
         </div>
       )}
@@ -288,10 +288,10 @@ function EntityCard({
         
         <div className="absolute top-0 left-4 right-4 h-px bg-gradient-to-r from-transparent via-white/10 to-transparent" />
         
-        <div className="relative flex items-center gap-3 p-3">
+        <div className="relative flex items-center gap-2 p-2">
           <div className="relative flex-shrink-0">
             <div className={`
-              w-14 h-14 rounded-lg overflow-hidden border-2 shadow-lg
+              w-10 h-10 rounded overflow-hidden border shadow
               ${isPlayer ? 'border-amber-600/60' : isEnemy ? 'border-red-600/60' : 'border-blue-600/60'}
               ${isDead ? 'grayscale' : ''}
             `}>
@@ -305,52 +305,52 @@ function EntityCard({
                     : 'bg-gradient-to-br from-amber-800 to-stone-900'
                   }
                 `}>
-                  <span className="text-lg font-bold text-white/90 font-serif">{initials}</span>
+                  <span className="text-xs font-bold text-white/90 font-serif">{initials}</span>
                 </div>
               )}
               
               {isDead && (
                 <div className="absolute inset-0 bg-black/70 flex items-center justify-center">
-                  <Skull className="w-6 h-6 text-red-500 drop-shadow-lg" />
+                  <Skull className="w-4 h-4 text-red-500 drop-shadow-lg" />
                 </div>
               )}
             </div>
             
             {isPlayer && (
-              <div className="absolute -top-1 -left-1 w-5 h-5 rounded-full bg-gradient-to-br from-amber-500 to-amber-700 border border-amber-400 flex items-center justify-center shadow-md">
-                <Crown className="w-3 h-3 text-amber-100" />
+              <div className="absolute -top-0.5 -left-0.5 w-4 h-4 rounded-full bg-gradient-to-br from-amber-500 to-amber-700 border border-amber-400 flex items-center justify-center shadow">
+                <Crown className="w-2.5 h-2.5 text-amber-100" />
               </div>
             )}
             
             {isBoss && (
-              <div className="absolute -top-1 -left-1 w-5 h-5 rounded-full bg-gradient-to-br from-purple-500 to-purple-700 border border-purple-400 flex items-center justify-center shadow-md">
-                <Skull className="w-3 h-3 text-purple-100" />
+              <div className="absolute -top-0.5 -left-0.5 w-4 h-4 rounded-full bg-gradient-to-br from-purple-500 to-purple-700 border border-purple-400 flex items-center justify-center shadow">
+                <Skull className="w-2.5 h-2.5 text-purple-100" />
               </div>
             )}
             
             {hasInspiration && !isDead && (
-              <div className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-gradient-to-br from-yellow-400 to-amber-500 border border-yellow-300 flex items-center justify-center shadow-md animate-pulse">
-                <Sparkles className="w-3 h-3 text-yellow-900" />
+              <div className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-gradient-to-br from-yellow-400 to-amber-500 border border-yellow-300 flex items-center justify-center shadow animate-pulse">
+                <Sparkles className="w-2.5 h-2.5 text-yellow-900" />
               </div>
             )}
           </div>
           
           <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2 mb-1">
+            <div className="flex items-center gap-1 mb-0.5">
               <span className={`
-                font-semibold text-sm truncate font-serif
+                font-semibold text-[11px] truncate font-serif
                 ${isPlayer ? 'text-amber-200' : isEnemy ? 'text-red-200' : 'text-blue-200'}
               `}>
                 {name}
               </span>
               {initiative !== undefined && (
-                <span className="text-[10px] px-1.5 py-0.5 rounded bg-black/40 text-gray-400 font-mono">
+                <span className="text-[8px] px-1 py-0.5 rounded bg-black/40 text-gray-400 font-mono">
                   {initiative}
                 </span>
               )}
             </div>
             
-            <div className="h-3 bg-black/40 rounded-full overflow-hidden border border-white/5 mb-2">
+            <div className="h-2 bg-black/40 rounded-full overflow-hidden border border-white/5 mb-1">
               <div 
                 className="h-full rounded-full transition-all duration-500 ease-out relative"
                 style={{ 
@@ -363,39 +363,34 @@ function EntityCard({
             </div>
             
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1">
                 <Heart className="w-3 h-3" style={{ color: hpColor }} />
-                <span className={`text-xs font-mono font-bold ${
+                <span className={`text-[11px] font-mono font-bold ${
                   pct > 0.3 ? 'text-gray-300' : 'text-red-400'
                 }`}>
                   {currentHp}/{maxHp}
                 </span>
               </div>
               
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1">
                 <Shield className="w-3 h-3 text-blue-400" />
-                <span className="text-xs font-mono font-bold text-blue-300">{ac}</span>
+                <span className="text-[11px] font-mono font-bold text-blue-300">{ac}</span>
               </div>
             </div>
-          </div>
-          
-          <div className="flex flex-col items-center gap-1 flex-shrink-0">
-            <VitalityOrb currentHp={currentHp} maxHp={maxHp} size="small" />
           </div>
         </div>
         
         {conditions.length > 0 && (
-          <div className="px-3 pb-2 flex gap-1 flex-wrap">
-            {conditions.slice(0, 4).map(c => {
+          <div className="px-2 pb-1.5 flex gap-0.5 flex-wrap">
+            {conditions.slice(0, 3).map(c => {
               const Icon = CONDITION_ICONS[c.icon] || AlertCircle;
               return (
                 <div
                   key={c.id}
-                  className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-red-900/40 border border-red-700/40"
+                  className="flex items-center gap-0.5 px-1 py-0.5 rounded bg-red-900/40 border border-red-700/40"
                   title={`${c.name}${c.duration ? ` (${c.duration} rounds)` : ''}`}
                 >
-                  <Icon className="w-3 h-3 text-red-300" />
-                  <span className="text-[9px] text-red-200">{c.name}</span>
+                  <Icon className="w-2.5 h-2.5 text-red-300" />
                 </div>
               );
             })}
@@ -433,9 +428,9 @@ export function PartyCombatPanel({
   const currentTurnId = combatState?.turnOrder[combatState.currentTurnIndex]?.id;
   
   return (
-    <div className="absolute left-0 top-20 bottom-24 z-40 w-72 pointer-events-none">
-      <div className="h-full ml-4 pointer-events-auto overflow-hidden flex flex-col">
-        <div className="relative flex-1 overflow-hidden rounded-xl">
+    <div className="absolute left-0 top-14 bottom-20 z-40 w-56 pointer-events-none">
+      <div className="h-full ml-2 pointer-events-auto overflow-hidden flex flex-col">
+        <div className="relative flex-1 overflow-hidden rounded-lg">
           <div className="absolute inset-0 bg-gradient-to-b from-stone-900/95 via-stone-950/98 to-black/95 backdrop-blur-sm" />
           
           <div className="absolute inset-0 bg-[url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2MCIgaGVpZ2h0PSI2MCI+CjxwYXR0ZXJuIGlkPSJwIiB3aWR0aD0iNjAiIGhlaWdodD0iNjAiIHBhdHRlcm5Vbml0cz0idXNlclNwYWNlT25Vc2UiPgo8cGF0aCBkPSJNMzAgMCBMNjAgMzAgTDMwIDYwIEwwIDMwIFoiIGZpbGw9Im5vbmUiIHN0cm9rZT0icmdiYSgyNTUsMjU1LDI1NSwwLjAxKSIgc3Ryb2tlLXdpZHRoPSIxIi8+CjwvcGF0dGVybj4KPHJlY3Qgd2lkdGg9IjEwMCUiIGhlaWdodD0iMTAwJSIgZmlsbD0idXJsKCNwKSIvPgo8L3N2Zz4=')] opacity-50" />
@@ -467,13 +462,13 @@ export function PartyCombatPanel({
             </svg>
           </div>
           
-          <div className="relative h-full overflow-y-auto scrollbar-thin scrollbar-thumb-amber-800/50 scrollbar-track-transparent p-4 space-y-4">
+          <div className="relative h-full overflow-y-auto scrollbar-thin scrollbar-thumb-amber-800/50 scrollbar-track-transparent p-2 space-y-2">
             <div>
-              <div className="flex items-center gap-2 mb-3">
-                <div className="w-6 h-6 rounded-full bg-gradient-to-br from-amber-600 to-amber-800 border border-amber-500/50 flex items-center justify-center">
-                  <Crown className="w-3.5 h-3.5 text-amber-200" />
+              <div className="flex items-center gap-1.5 mb-2">
+                <div className="w-4 h-4 rounded-full bg-gradient-to-br from-amber-600 to-amber-800 border border-amber-500/50 flex items-center justify-center">
+                  <Crown className="w-2.5 h-2.5 text-amber-200" />
                 </div>
-                <span className="text-amber-300 font-serif font-semibold text-sm tracking-wide">PARTY</span>
+                <span className="text-amber-300 font-serif font-semibold text-[10px] tracking-wide">PARTY</span>
                 <div className="flex-1 h-px bg-gradient-to-r from-amber-700/50 to-transparent" />
               </div>
               
@@ -515,14 +510,14 @@ export function PartyCombatPanel({
             
             {isInCombat && (liveEnemies.length > 0 || deadEnemies.length > 0) && (
               <div>
-                <div className="flex items-center gap-2 mb-3 mt-4">
-                  <div className="w-6 h-6 rounded-full bg-gradient-to-br from-red-600 to-red-800 border border-red-500/50 flex items-center justify-center">
-                    <Swords className="w-3.5 h-3.5 text-red-200" />
+                <div className="flex items-center gap-1.5 mb-2 mt-2">
+                  <div className="w-4 h-4 rounded-full bg-gradient-to-br from-red-600 to-red-800 border border-red-500/50 flex items-center justify-center">
+                    <Swords className="w-2.5 h-2.5 text-red-200" />
                   </div>
-                  <span className="text-red-300 font-serif font-semibold text-sm tracking-wide">ENEMIES</span>
+                  <span className="text-red-300 font-serif font-semibold text-[10px] tracking-wide">ENEMIES</span>
                   <div className="flex-1 h-px bg-gradient-to-r from-red-700/50 to-transparent" />
                   {combatState && (
-                    <span className="text-[10px] px-2 py-0.5 rounded bg-red-900/50 border border-red-700/30 text-red-300 font-mono">
+                    <span className="text-[8px] px-1.5 py-0.5 rounded bg-red-900/50 border border-red-700/30 text-red-300 font-mono">
                       R{combatState.roundNumber}
                     </span>
                   )}

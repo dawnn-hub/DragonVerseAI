@@ -54,9 +54,9 @@ export function Minimap({
   }
   
   const sizeConfig = {
-    small: { containerSize: 120, hexSize: 4, padding: 8 },
-    medium: { containerSize: 160, hexSize: 5, padding: 10 },
-    large: { containerSize: 200, hexSize: 6, padding: 12 }
+    small: { containerSize: 90, hexSize: 3, padding: 6 },
+    medium: { containerSize: 110, hexSize: 4, padding: 8 },
+    large: { containerSize: 140, hexSize: 5, padding: 10 }
   };
   
   const config = sizeConfig[size];
@@ -125,7 +125,7 @@ export function Minimap({
   
   return (
     <div 
-      className="absolute top-20 right-4 z-40 pointer-events-auto"
+      className="absolute top-14 right-2 z-40 pointer-events-auto"
       data-testid="minimap"
     >
       <div className="relative">
@@ -154,13 +154,12 @@ export function Minimap({
           </svg>
         </div>
         
-        <div className="relative p-2">
-          <div className="flex items-center justify-between mb-1 px-1">
+        <div className="relative p-1.5">
+          <div className="flex items-center justify-between mb-0.5 px-0.5">
             <div className="flex items-center gap-1">
               <Compass className="w-3 h-3 text-amber-400" />
-              <span className="text-[10px] font-medium text-amber-300 uppercase tracking-wider">Map</span>
+              <span className="text-[9px] font-medium text-amber-300 uppercase tracking-wider">Map</span>
             </div>
-            <span className="text-[9px] text-amber-400/60">{zone.name}</span>
           </div>
           
           <div 
@@ -257,22 +256,22 @@ export function Minimap({
             </div>
           </div>
           
-          <div className="flex items-center justify-between mt-1 px-1">
+          <div className="flex items-center justify-between mt-1 px-0.5">
             <div className="flex items-center gap-2">
               <div className="flex items-center gap-0.5">
                 <div className="w-2 h-2 rounded-full bg-blue-500" />
-                <span className="text-[8px] text-gray-400">You</span>
+                <span className="text-[9px] text-gray-400">You</span>
               </div>
               {enemies.length > 0 && (
                 <div className="flex items-center gap-0.5">
                   <div className="w-2 h-2 rounded-full bg-red-500" />
-                  <span className="text-[8px] text-gray-400">{enemies.length}</span>
+                  <span className="text-[9px] text-gray-400">{enemies.length}</span>
                 </div>
               )}
             </div>
             <div className="flex items-center gap-0.5">
               <Eye className="w-2.5 h-2.5 text-gray-500" />
-              <span className="text-[8px] text-gray-500">{revealedHexes.size}</span>
+              <span className="text-[9px] text-gray-500">{revealedHexes.size}</span>
             </div>
           </div>
         </div>

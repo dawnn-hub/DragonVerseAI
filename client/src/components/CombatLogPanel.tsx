@@ -120,7 +120,7 @@ function LogEntryItem({ entry, index, total }: { entry: LogEntry; index: number;
   
   return (
     <div
-      className={`group flex items-start gap-2 px-3 py-2 rounded-lg bg-gradient-to-r ${style.bg} border ${style.border} backdrop-blur-sm transition-all duration-300 hover:scale-[1.02] hover:shadow-lg`}
+      className={`group flex items-start gap-1.5 px-2 py-1.5 rounded bg-gradient-to-r ${style.bg} border ${style.border} backdrop-blur-sm transition-all duration-300`}
       style={{ opacity }}
       data-testid={`log-entry-${entry.id}`}
     >
@@ -129,7 +129,7 @@ function LogEntryItem({ entry, index, total }: { entry: LogEntry; index: number;
       </div>
       
       <div className="flex-1 min-w-0">
-        <p className={`text-sm ${style.text} leading-relaxed`}>
+        <p className={`text-xs ${style.text} leading-snug`}>
           {entry.details?.isCritical && (
             <span className="text-yellow-400 font-bold mr-1">CRITICAL!</span>
           )}
@@ -140,28 +140,28 @@ function LogEntryItem({ entry, index, total }: { entry: LogEntry; index: number;
         </p>
         
         {entry.details?.damage !== undefined && entry.details.damage > 0 && (
-          <div className="flex items-center gap-1 mt-0.5">
+          <div className="flex items-center gap-0.5 mt-0.5">
             <Zap className="w-3 h-3 text-orange-400" />
-            <span className="text-xs text-orange-300 font-bold">{entry.details.damage} damage</span>
+            <span className="text-[10px] text-orange-300 font-bold">{entry.details.damage} damage</span>
           </div>
         )}
         
         {entry.details?.healing !== undefined && entry.details.healing > 0 && (
-          <div className="flex items-center gap-1 mt-0.5">
+          <div className="flex items-center gap-0.5 mt-0.5">
             <Heart className="w-3 h-3 text-emerald-400" />
-            <span className="text-xs text-emerald-300 font-bold">+{entry.details.healing} HP</span>
+            <span className="text-[10px] text-emerald-300 font-bold">+{entry.details.healing} HP</span>
           </div>
         )}
       </div>
       
-      <div className="text-[10px] text-gray-500 font-mono flex-shrink-0">
+      <div className="text-[9px] text-gray-500 font-mono flex-shrink-0">
         {new Date(entry.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
       </div>
     </div>
   );
 }
 
-export function CombatLogPanel({ entries, maxVisible = 6, expanded = false, onToggleExpand }: CombatLogPanelProps) {
+export function CombatLogPanel({ entries, maxVisible = 8, expanded = false, onToggleExpand }: CombatLogPanelProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const visibleEntries = expanded ? entries.slice(-20) : entries.slice(-maxVisible);
   
@@ -175,7 +175,7 @@ export function CombatLogPanel({ entries, maxVisible = 6, expanded = false, onTo
   
   return (
     <div 
-      className={`absolute ${expanded ? 'bottom-24 left-4 right-1/2 max-w-lg' : 'bottom-24 left-4 max-w-sm'} z-30 pointer-events-auto`}
+      className={`absolute ${expanded ? 'bottom-16 left-2 right-1/2 max-w-md' : 'bottom-16 left-2 max-w-xs'} z-30 pointer-events-auto`}
       data-testid="combat-log-panel"
     >
       <div className="relative">
@@ -204,25 +204,25 @@ export function CombatLogPanel({ entries, maxVisible = 6, expanded = false, onTo
           </svg>
         </div>
         
-        <div className="relative p-3">
-          <div className="flex items-center justify-between mb-2">
-            <div className="flex items-center gap-2">
-              <Scroll className="w-4 h-4 text-amber-400" />
-              <span className="text-xs font-medium text-amber-300 uppercase tracking-wider">Adventure Log</span>
+        <div className="relative p-2">
+          <div className="flex items-center justify-between mb-1">
+            <div className="flex items-center gap-1">
+              <Scroll className="w-3 h-3 text-amber-400" />
+              <span className="text-[9px] font-medium text-amber-300 uppercase tracking-wider">Log</span>
             </div>
             {onToggleExpand && (
               <button 
-                className="text-[10px] text-amber-400/70 hover:text-amber-300 transition-colors"
+                className="text-[8px] text-amber-400/70 hover:text-amber-300 transition-colors"
                 onClick={onToggleExpand}
               >
-                {expanded ? 'Collapse' : 'Expand'}
+                {expanded ? '−' : '+'}
               </button>
             )}
           </div>
           
           <div 
             ref={scrollRef}
-            className={`space-y-1.5 ${expanded ? 'max-h-80' : 'max-h-48'} overflow-y-auto scrollbar-thin scrollbar-thumb-amber-800/50 scrollbar-track-transparent`}
+            className={`space-y-1 ${expanded ? 'max-h-60' : 'max-h-32'} overflow-y-auto scrollbar-thin scrollbar-thumb-amber-800/50 scrollbar-track-transparent`}
           >
             {visibleEntries.map((entry, idx) => (
               <LogEntryItem 

@@ -512,58 +512,58 @@ export function GameHUD({
           TOP BAR - Ornate glass panel with campaign info
       ════════════════════════════════════════════════════════════════════ */}
       <div className="absolute top-0 left-0 right-0 z-40 pointer-events-none">
-        <OrnateFrame className="mx-4 mt-3" glow={isInCombat}>
-          <div className="flex items-center justify-between h-14 px-8 pointer-events-auto">
-            <div className="flex items-center gap-4">
-              <div className="w-8 h-8 rounded-full bg-gradient-to-br from-amber-600 to-amber-800 border-2 border-amber-400 flex items-center justify-center shadow-lg">
-                <Crown className="w-4 h-4 text-amber-100" />
+        <OrnateFrame className="mx-2 mt-2" glow={isInCombat}>
+          <div className="flex items-center justify-between h-10 px-4 pointer-events-auto">
+            <div className="flex items-center gap-2">
+              <div className="w-5 h-5 rounded-full bg-gradient-to-br from-amber-600 to-amber-800 border border-amber-400 flex items-center justify-center shadow">
+                <Crown className="w-3 h-3 text-amber-100" />
               </div>
               <div>
-                <div className="text-amber-300 font-serif text-lg tracking-wide font-semibold drop-shadow-lg">
+                <div className="text-amber-300 font-serif text-xs tracking-wide font-semibold drop-shadow-lg">
                   {partyName}
                 </div>
                 {isInCombat && (
-                  <div className="flex items-center gap-2 text-xs text-red-400 animate-pulse">
-                    <Swords className="w-3 h-3" />
-                    <span className="font-bold">COMBAT - Round {combatState?.roundNumber}</span>
+                  <div className="flex items-center gap-1 text-[9px] text-red-400 animate-pulse">
+                    <Swords className="w-2.5 h-2.5" />
+                    <span className="font-bold">COMBAT R{combatState?.roundNumber}</span>
                   </div>
                 )}
               </div>
             </div>
             
-            <div className="flex items-center gap-8">
+            <div className="flex items-center gap-4">
               <div className="flex flex-col items-center">
-                <span className="text-amber-100 font-mono text-xl tracking-wider drop-shadow-lg">
+                <span className="text-amber-100 font-mono text-sm tracking-wider drop-shadow-lg">
                   {formatTime(inGameTime.hour, inGameTime.minute)}
                 </span>
-                <span className="text-amber-400/80 text-xs font-serif italic">
+                <span className="text-amber-400/80 text-[9px] font-serif italic">
                   {inGameDate}
                 </span>
               </div>
             </div>
             
-            <div className="flex items-center gap-4">
-              <div className="flex items-center gap-3 px-4 py-2 bg-black/30 rounded-lg border border-stone-700/50">
-                <div className="flex items-center gap-1.5" title={`Moon: ${moonPhase}`}>
-                  <Moon className={`w-5 h-5 ${
+            <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 px-2 py-1 bg-black/30 rounded border border-stone-700/50">
+                <div className="flex items-center gap-1" title={`Moon: ${moonPhase}`}>
+                  <Moon className={`w-3.5 h-3.5 ${
                     moonPhase === 'full' ? 'text-yellow-200 drop-shadow-[0_0_10px_rgba(254,240,138,0.8)]' : 
                     moonPhase === 'new' ? 'text-gray-700' : 'text-gray-400'
                   }`} />
                 </div>
-                <div className="w-px h-4 bg-stone-600" />
-                <div className="flex items-center gap-1.5" title={weatherType}>
-                  <WeatherIcon className={`w-5 h-5 ${
+                <div className="w-px h-3 bg-stone-600" />
+                <div className="flex items-center gap-1" title={weatherType}>
+                  <WeatherIcon className={`w-3.5 h-3.5 ${
                     weatherType === 'clear' ? 'text-yellow-400' :
                     weatherType === 'storm' ? 'text-purple-400 animate-pulse' :
                     weatherType === 'rain' ? 'text-blue-400' :
                     'text-gray-400'
                   }`} />
                 </div>
-                <div className="w-px h-4 bg-stone-600" />
-                <div className="flex items-center gap-1.5" title={`Light: ${lightLevel}`}>
-                  {lightLevel === 'bright' && <Sun className="w-5 h-5 text-yellow-400 drop-shadow-[0_0_8px_rgba(250,204,21,0.6)]" />}
-                  {lightLevel === 'dim' && <Sun className="w-5 h-5 text-orange-500 opacity-70" />}
-                  {lightLevel === 'darkness' && <Moon className="w-5 h-5 text-indigo-400" />}
+                <div className="w-px h-3 bg-stone-600" />
+                <div className="flex items-center gap-1" title={`Light: ${lightLevel}`}>
+                  {lightLevel === 'bright' && <Sun className="w-3.5 h-3.5 text-yellow-400 drop-shadow-[0_0_8px_rgba(250,204,21,0.6)]" />}
+                  {lightLevel === 'dim' && <Sun className="w-3.5 h-3.5 text-orange-500 opacity-70" />}
+                  {lightLevel === 'darkness' && <Moon className="w-3.5 h-3.5 text-indigo-400" />}
                 </div>
               </div>
             </div>
