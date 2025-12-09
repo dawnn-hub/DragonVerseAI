@@ -2136,7 +2136,6 @@ export default function EchoingThreshold() {
       activeEncounterId: plannedEncounter?.id,
       roundNumber: 1,
     });
-    setGameMode("combat");
     setMovementRange(new Set());
     
     if (turnOrder[0].type !== "player") {
@@ -2445,6 +2444,169 @@ export default function EchoingThreshold() {
     setBossPhaseState(null);
   };
 
+  const currentTurnEntry = combatState?.turnOrder[combatState.currentTurnIndex];
+  const isPlayerTurnGlobal = currentTurnEntry?.type === "player";
+
+  const attackEnemyGlobal = useCallback((enemy: CombatEnemy) => {
+    if (!combatState || !character || combatState.playerActionUsed || !isPlayerTurnGlobal) return;
+    
+    const strMod = Math.floor(((character.strength || 10) - 10) / 2);
+    const dexMod = Math.floor(((character.dexterity || 10) - 10) / 2);
+    const profBonus = Math.ceil((character.level || 1) / 4) + 1;
+    
+    const mainHandName = character.equipment?.mainHandWeapon || character.equipment?.weapon;
+    const equippedWeapon = character.inventory?.find(
+      (i: { name: string; damage?: string; type?: string; equipped?: boolean; description?: string }) => 
+        i.name === mainHandName
+    ) || character.inventory?.find(
+      (i: { name: string; damage?: string; type?: string; equipped?: boolean; description?: string }) => 
+        i.type?.toLowerCase() === "weapon" && i.equipped
+    );
+    
+    const weaponDamage = equippedWeapon?.damage || "1d6";
+    const weaponDesc = equippedWeapon?.description?.toLowerCase() || "";
+    const weaponName = equippedWeapon?.name?.toLowerCase() || "";
+    const isRanged = weaponDesc.includes("ammunition") || weaponDesc.includes("ranged") || 
+      weaponName.includes("bow") || weaponName.includes("crossbow");
+    const isFinesse = weaponDesc.includes("finesse") || 
+      weaponName.includes("rapier") || weaponName.includes("dagger") || weaponName.includes("shortsword");
+    const usesDex = isRanged || (isFinesse && dexMod > strMod);
+    const abilityMod = usesDex ? dexMod : strMod;
+    
+    const attackRoll = Math.floor(Math.random() * 20) + 1;
+    const totalAttack = attackRoll + abilityMod + profBonus;
+    const hit = attackRoll === 20 || (attackRoll !== 1 && totalAttack >= enemy.ac);
+    
+    let logEntry = "";
+    let updatedEnemies = combatState.enemies;
+    
+    if (hit) {
+      const damage = rollDice(weaponDamage.match(/\d+d\d+/)?.[0] || "1d6") + abilityMod;
+      const finalDamage = attackRoll === 20 ? damage * 2 : damage;
+      
+      updatedEnemies = combatState.enemies.map(e => 
+        e.id === enemy.id 
+          ? { ...e, currentHp: Math.max(0, e.currentHp - finalDamage), isActive: e.currentHp - finalDamage > 0 }
+          : e
+      );
+      
+      logEntry = attackRoll === 20
+        ? `CRITICAL! ${character.name} hits ${enemy.name} for ${finalDamage} damage!`
+        : `${character.name} hits ${enemy.name} (${totalAttack} vs AC ${enemy.ac}) for ${finalDamage} damage!`;
+        
+      const defeatedEnemy = updatedEnemies.find(e => e.id === enemy.id);
+      if (defeatedEnemy && !defeatedEnemy.isActive) {
+        logEntry += ` ${enemy.name} is defeated!`;
+      }
+    } else {
+      logEntry = `${character.name} misses ${enemy.name} (${totalAttack} vs AC ${enemy.ac})`;
+    }
+    
+    setCombatState({
+      ...combatState,
+      enemies: updatedEnemies,
+      combatLog: [...combatState.combatLog, logEntry],
+      playerActionUsed: true,
+    });
+    setSelectedEnemy(null);
+    
+    const livingEnemies = updatedEnemies.filter(e => e.isActive);
+    if (livingEnemies.length === 0) {
+      setTimeout(() => endCombatGlobal(true), 500);
+    }
+  }, [combatState, character, isPlayerTurnGlobal]);
+
+  const endPlayerTurnGlobal = useCallback(() => {
+    if (!combatState || !isPlayerTurnGlobal) return;
+    
+    const logs: string[] = [];
+    let totalDamage = 0;
+    let newTurnIndex = (combatState.currentTurnIndex + 1) % combatState.turnOrder.length;
+    let updatedEnemies = [...combatState.enemies];
+    const playerAc = calculatePlayerAC();
+    
+    while (combatState.turnOrder[newTurnIndex].type !== "player") {
+      const turnEntry = combatState.turnOrder[newTurnIndex];
+      
+      if (turnEntry.type === "enemy") {
+        const enemy = updatedEnemies.find(e => e.id === turnEntry.id && e.isActive);
+      
+        if (enemy) {
+          const attack = enemy.attacks[0];
+          if (attack) {
+            const attackRoll = Math.floor(Math.random() * 20) + 1;
+            const totalAttack = attackRoll + attack.toHit;
+            
+            if (attackRoll === 20 || (attackRoll !== 1 && totalAttack >= playerAc)) {
+              const damage = rollDice(attack.damage);
+              const finalDamage = attackRoll === 20 ? damage * 2 : damage;
+              totalDamage += finalDamage;
+              logs.push(attackRoll === 20
+                ? `CRITICAL! ${enemy.name} hits for ${finalDamage} damage!`
+                : `${enemy.name} attacks for ${finalDamage} damage!`);
+            } else {
+              logs.push(`${enemy.name}'s ${attack.name} misses!`);
+            }
+          }
+        }
+      }
+      
+      newTurnIndex = (newTurnIndex + 1) % combatState.turnOrder.length;
+      if (newTurnIndex === combatState.currentTurnIndex) break;
+    }
+    
+    const newPlayerHp = Math.max(0, combatState.playerCurrentHp - totalDamage);
+    
+    if (newPlayerHp <= 0) {
+      setCombatState({
+        ...combatState,
+        playerCurrentHp: 0,
+        combatLog: [...combatState.combatLog, ...logs, `${character?.name} has fallen!`],
+      });
+      setTimeout(() => endCombatGlobal(false), 1000);
+      return;
+    }
+    
+    setCombatState({
+      ...combatState,
+      enemies: updatedEnemies,
+      currentTurnIndex: newTurnIndex,
+      combatLog: [...combatState.combatLog, ...logs, "Your turn!"],
+      playerActionUsed: false,
+      playerBonusUsed: false,
+      playerMovementUsed: 0,
+      playerCurrentHp: newPlayerHp,
+      roundNumber: combatState.roundNumber + 1,
+    });
+    
+    if (mapState) {
+      calculateMovementRange(mapState.playerPosition, mapState.cells);
+    }
+  }, [combatState, character, isPlayerTurnGlobal, mapState]);
+
+  const endCombatGlobal = useCallback((victory: boolean) => {
+    if (!combatState) return;
+    
+    if (combatState.activeEncounterId && questOrchestrator.state) {
+      questOrchestrator.markEncounterComplete(combatState.activeEncounterId, victory);
+    }
+    
+    setCombatState(null);
+    setSelectedEnemy(null);
+    
+    if (mapState) {
+      calculateMovementRange(mapState.playerPosition, mapState.cells);
+    }
+    
+    toast({
+      title: victory ? "Victory!" : "Defeated!",
+      description: victory 
+        ? "You have defeated all enemies!" 
+        : "You have been defeated...",
+      variant: victory ? "default" : "destructive",
+    });
+  }, [combatState, mapState, toast, questOrchestrator]);
+
   const HEX_SIZE = 45;
 
   if (isLoading) {
@@ -2535,25 +2697,36 @@ export default function EchoingThreshold() {
     
     const mapCenter = { x: 400, y: 350 };
     
+    const isInCombat = !!combatState;
+    const currentTurn = combatState?.turnOrder[combatState.currentTurnIndex];
+    const isPlayerTurn = currentTurn?.type === "player";
+    
     return (
-      <div className="min-h-screen bg-gradient-to-b from-stone-900 via-stone-800 to-stone-900 flex flex-col">
-        <header className="p-3 flex items-center justify-between border-b border-amber-900/50 bg-black/80">
+      <div className={`min-h-screen bg-gradient-to-b ${isInCombat ? 'from-red-950 via-stone-900 to-stone-950' : 'from-stone-900 via-stone-800 to-stone-900'} flex flex-col`}>
+        <header className={`p-3 flex items-center justify-between border-b ${isInCombat ? 'border-red-900/50' : 'border-amber-900/50'} bg-black/80`}>
           <div className="flex items-center gap-4">
-            <Button 
-              variant="ghost" 
-              size="sm" 
-              className="text-amber-200 hover:text-amber-100"
-              onClick={returnToInn}
-              data-testid="button-return-inn"
-            >
-              <ArrowLeft className="w-4 h-4 mr-2" />
-              Return to Inn
-            </Button>
+            {isInCombat ? (
+              <Badge className="bg-red-800 text-red-100 animate-pulse">
+                <Swords className="w-4 h-4 mr-1" />
+                COMBAT
+              </Badge>
+            ) : (
+              <Button 
+                variant="ghost" 
+                size="sm" 
+                className="text-amber-200 hover:text-amber-100"
+                onClick={returnToInn}
+                data-testid="button-return-inn"
+              >
+                <ArrowLeft className="w-4 h-4 mr-2" />
+                Return to Inn
+              </Button>
+            )}
             <div className="h-6 w-px bg-amber-700" />
             <h2 className="text-xl font-bold text-amber-100" style={{ fontFamily: "Cinzel, serif" }}>
               {mapState.zoneName}
             </h2>
-            {activeQuest && (
+            {activeQuest && !isInCombat && (
               <Badge variant="outline" className="border-amber-600 text-amber-300">
                 Zone {mapState.zoneIndex + 1}/{activeQuest.zones.length}
               </Badge>
@@ -2561,14 +2734,30 @@ export default function EchoingThreshold() {
           </div>
           
           <div className="flex items-center gap-6">
+            {isInCombat && (
+              <div className="flex items-center gap-2">
+                <span className="text-sm text-stone-400">Turn:</span>
+                <Badge variant="outline" className={isPlayerTurn ? "border-green-500 text-green-400" : "border-red-500 text-red-400"}>
+                  {isPlayerTurn ? character.name : combatState.enemies.find(e => e.id === currentTurn?.id)?.name || "Enemy"}
+                </Badge>
+              </div>
+            )}
             <div className="flex items-center gap-2 text-amber-200">
               <Coins className="w-4 h-4 text-yellow-500" />
               <span className="font-bold text-sm">{session?.gold ?? 100}</span>
             </div>
             <div className="flex items-center gap-2 px-2 py-1 bg-amber-900/50 rounded">
+              <Heart className={`w-4 h-4 ${isInCombat && combatState.playerCurrentHp <= combatState.playerMaxHp / 4 ? "text-red-500 animate-pulse" : "text-red-400"}`} />
               <span className="text-amber-200 text-sm">{character.name}</span>
-              <Badge variant="outline" className="border-amber-600 text-amber-300 text-xs">
-                L{character.level}
+              <Badge 
+                variant="outline" 
+                className={`text-xs ${
+                  isInCombat && combatState.playerCurrentHp <= combatState.playerMaxHp / 4 
+                    ? "border-red-500 text-red-400 animate-pulse" 
+                    : "border-amber-600 text-amber-300"
+                }`}
+              >
+                {isInCombat ? `${combatState.playerCurrentHp}/${combatState.playerMaxHp}` : `L${character.level}`}
               </Badge>
             </div>
           </div>
@@ -2690,6 +2879,43 @@ export default function EchoingThreshold() {
                           </text>
                         </g>
                       )}
+                      
+                      {combatState && (() => {
+                        const enemy = combatState.enemies.find(e => 
+                          e.isActive && e.position.q === cell.q && e.position.r === cell.r
+                        );
+                        if (!enemy) return null;
+                        
+                        const hpPercent = enemy.currentHp / enemy.maxHp;
+                        const hpColor = hpPercent > 0.5 ? '#22c55e' : hpPercent > 0.25 ? '#eab308' : '#ef4444';
+                        
+                        return (
+                          <g 
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedEnemy(enemy);
+                            }}
+                            style={{ cursor: 'pointer' }}
+                          >
+                            <circle cx="0" cy="-5" r="14" fill="#ef4444" stroke="#dc2626" strokeWidth="2" />
+                            <text 
+                              x="0" 
+                              y="-1" 
+                              textAnchor="middle" 
+                              fill="white" 
+                              fontSize="10" 
+                              fontWeight="bold"
+                            >
+                              {enemy.name.substring(0, 2)}
+                            </text>
+                            <rect x="-12" y="8" width="24" height="4" fill="#1a1a1a" rx="1" />
+                            <rect x="-11" y="9" width={22 * hpPercent} height="2" fill={hpColor} rx="0.5" />
+                            {selectedEnemy?.id === enemy.id && (
+                              <circle cx="0" cy="-5" r="18" fill="none" stroke="#fbbf24" strokeWidth="2" strokeDasharray="4 2" />
+                            )}
+                          </g>
+                        );
+                      })()}
                     </g>
                   );
                 })}
@@ -2791,7 +3017,55 @@ export default function EchoingThreshold() {
               </CardContent>
             </Card>
             
-            {activeQuest && (
+            {isInCombat && combatState && (
+              <>
+                <Card className="bg-red-950/60 border-red-800">
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-red-100 text-sm flex items-center gap-2">
+                      <Swords className="w-4 h-4" />
+                      Initiative Order
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-1">
+                    {combatState.turnOrder.map((turn, idx) => {
+                      const isCurrent = idx === combatState.currentTurnIndex;
+                      const enemy = combatState.enemies.find(e => e.id === turn.id);
+                      const isDefeated = enemy && !enemy.isActive;
+                      
+                      return (
+                        <div 
+                          key={turn.id}
+                          className={`flex items-center justify-between px-2 py-1 rounded text-xs ${
+                            isCurrent ? 'bg-red-800/50 border border-red-600' : 
+                            isDefeated ? 'opacity-40 line-through' : 'bg-stone-800/30'
+                          }`}
+                        >
+                          <span className={turn.type === 'player' ? 'text-green-400' : 'text-red-400'}>
+                            {turn.type === 'player' ? character.name : enemy?.name || 'Unknown'}
+                          </span>
+                          <span className="text-stone-400">{turn.initiative}</span>
+                        </div>
+                      );
+                    })}
+                  </CardContent>
+                </Card>
+                
+                <Card className="bg-stone-900/80 border-stone-700 max-h-40 overflow-hidden">
+                  <CardHeader className="pb-1">
+                    <CardTitle className="text-stone-300 text-xs uppercase tracking-wide">
+                      Combat Log
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="text-xs space-y-1 max-h-28 overflow-y-auto">
+                    {combatState.combatLog.slice(-6).map((log, idx) => (
+                      <div key={idx} className="text-stone-400">{log}</div>
+                    ))}
+                  </CardContent>
+                </Card>
+              </>
+            )}
+            
+            {activeQuest && !isInCombat && (
               <Card className="bg-amber-950/60 border-amber-800">
                 <CardHeader className="pb-2">
                   <CardTitle className="text-amber-100 text-sm flex items-center gap-2">
@@ -2829,27 +3103,48 @@ export default function EchoingThreshold() {
           </div>
         </div>
         
-        <div className="h-24 bg-black/90 border-t border-amber-900/50 p-3 flex items-center justify-center gap-2">
+        <div className={`h-24 bg-black/90 border-t ${isInCombat ? 'border-red-900/50' : 'border-amber-900/50'} p-3 flex items-center justify-center gap-2`}>
+          {isInCombat && isPlayerTurn && (
+            <div className="absolute left-4 flex items-center gap-2 text-sm">
+              <Badge variant="outline" className={`${combatState.playerActionUsed ? 'border-stone-600 text-stone-500' : 'border-green-600 text-green-400'}`}>
+                Action {combatState.playerActionUsed ? '✗' : '✓'}
+              </Badge>
+              <Badge variant="outline" className={`${combatState.playerBonusUsed ? 'border-stone-600 text-stone-500' : 'border-amber-600 text-amber-400'}`}>
+                Bonus {combatState.playerBonusUsed ? '✗' : '✓'}
+              </Badge>
+            </div>
+          )}
+          
           <div className="flex items-center gap-1 bg-stone-900 rounded-lg p-2">
-            <Button size="sm" variant="ghost" className="w-12 h-12 p-0">
+            <Button 
+              size="sm" 
+              variant="ghost" 
+              className={`w-12 h-12 p-0 ${isInCombat && selectedEnemy && !combatState.playerActionUsed ? 'ring-2 ring-red-500' : ''}`}
+              onClick={() => {
+                if (isInCombat && selectedEnemy && !combatState.playerActionUsed) {
+                  attackEnemyGlobal(selectedEnemy);
+                }
+              }}
+              disabled={!isInCombat || !selectedEnemy || combatState?.playerActionUsed}
+            >
               <img src={meleeIcon} alt="Attack" className="w-10 h-10 object-contain" />
             </Button>
-            <Button size="sm" variant="ghost" className="w-12 h-12 p-0">
+            <Button size="sm" variant="ghost" className="w-12 h-12 p-0" disabled={!isInCombat}>
               <img src={rangedIcon} alt="Ranged" className="w-10 h-10 object-contain" />
             </Button>
-            <Button size="sm" variant="ghost" className="w-12 h-12 p-0">
+            <Button size="sm" variant="ghost" className="w-12 h-12 p-0" disabled={!isInCombat}>
               <img src={spellIcon} alt="Cast" className="w-10 h-10 object-contain" />
             </Button>
           </div>
           <div className="w-px h-12 bg-amber-900/50" />
           <div className="flex items-center gap-1 bg-stone-900 rounded-lg p-2">
-            <Button size="sm" variant="ghost" className="w-12 h-12 p-0">
+            <Button size="sm" variant="ghost" className="w-12 h-12 p-0" disabled={!isInCombat}>
               <img src={dashIcon} alt="Dash" className="w-10 h-10 object-contain" />
             </Button>
-            <Button size="sm" variant="ghost" className="w-12 h-12 p-0">
+            <Button size="sm" variant="ghost" className="w-12 h-12 p-0" disabled={!isInCombat}>
               <img src={dodgeIcon} alt="Dodge" className="w-10 h-10 object-contain" />
             </Button>
-            <Button size="sm" variant="ghost" className="w-12 h-12 p-0">
+            <Button size="sm" variant="ghost" className="w-12 h-12 p-0" disabled={!isInCombat}>
               <img src={hideIcon} alt="Hide" className="w-10 h-10 object-contain" />
             </Button>
           </div>
@@ -2862,6 +3157,19 @@ export default function EchoingThreshold() {
               <img src={healingIcon} alt="Heal" className="w-10 h-10 object-contain" />
             </Button>
           </div>
+          
+          {isInCombat && isPlayerTurn && (
+            <div className="absolute right-4">
+              <Button 
+                size="sm" 
+                className="bg-amber-700 hover:bg-amber-600 text-amber-100"
+                onClick={endPlayerTurnGlobal}
+                data-testid="button-end-turn"
+              >
+                End Turn
+              </Button>
+            </div>
+          )}
         </div>
         
         <Dialog open={showPortalDialog} onOpenChange={setShowPortalDialog}>
