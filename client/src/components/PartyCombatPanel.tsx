@@ -440,7 +440,7 @@ export function PartyCombatPanel({
     : character.ac;
   
   return (
-    <div className="absolute left-0 top-14 bottom-20 z-40 w-56 pointer-events-none">
+    <div className="absolute left-0 top-14 bottom-32 z-40 w-56 pointer-events-none">
       <div className="h-full ml-2 pointer-events-auto overflow-hidden flex flex-col">
         <div className="relative flex-1 overflow-hidden rounded-lg">
           <div className="absolute inset-0 bg-gradient-to-b from-stone-900/95 via-stone-950/98 to-black/95 backdrop-blur-sm" />

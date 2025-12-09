@@ -38,6 +38,7 @@ import {
 import type { ExplorationCharacter, ExplorationCompanion, CombatEnemy, InlineCombatState } from './SoloExploration';
 import type { Character } from '@shared/schema';
 import { PartyCombatPanel } from './PartyCombatPanel';
+import { QuickSlotBar, type QuickSlotAction } from './QuickSlotBar';
 
 interface Condition {
   id: string;
@@ -92,6 +93,7 @@ interface GameHUDProps {
   onEndConcentration?: () => void;
   onCastSpell?: (spellName: string) => void;
   onRemoveBuff?: (buffId: string) => void;
+  onQuickSlotAction?: (action: QuickSlotAction) => void;
   fullCharacter?: Character | null;
 }
 
@@ -502,6 +504,7 @@ export function GameHUD({
   onEndConcentration,
   onCastSpell,
   onRemoveBuff,
+  onQuickSlotAction,
   fullCharacter
 }: GameHUDProps) {
   const WeatherIcon = WEATHER_ICONS[weatherType];
@@ -757,47 +760,47 @@ export function GameHUD({
         )}
         
         <OrnateFrame className="mx-4 mb-4">
-          <div className="flex items-center justify-between py-4 px-6 pointer-events-auto">
-
-            <div className="flex items-center gap-3">
-              {isInCombat ? (
-                <>
-                  <RuneActionButton icon={Sword} label="Attack" variant="attack" size="large"
-                    onClick={() => selectedEnemy && onAttackEnemy?.(selectedEnemy)}
-                    disabled={combatState?.playerActionUsed || !selectedEnemy || !isPlayerTurn}
-                    hotkey="A" />
-                  <RuneActionButton icon={Wand2} label="Cast Spell" variant="spell" size="large"
-                    onClick={() => {
-                      const combatSpell = preparedSpells.find(s => !s.isHealing && !s.isBuff);
-                      if (combatSpell) onCastSpell?.(combatSpell.name);
-                    }}
-                    disabled={combatState?.playerActionUsed || !isPlayerTurn || preparedSpells.filter(s => !s.isHealing && !s.isBuff).length === 0}
-                    hotkey="S" />
-                  <RuneActionButton icon={Zap} label="Bonus Action" variant="bonus"
-                    onClick={() => {
-                      const bonusSpell = preparedSpells.find(s => s.isHealing);
-                      if (bonusSpell) onCastSpell?.(bonusSpell.name);
-                    }}
-                    disabled={combatState?.playerBonusUsed || !isPlayerTurn}
-                    hotkey="B" />
-                  <RuneActionButton icon={HandMetal} label="Dash/Dodge" variant="default"
-                    disabled={combatState?.playerActionUsed || !isPlayerTurn}
-                    hotkey="D" />
-                  <RuneActionButton icon={Shield} label="Reaction" variant="reaction"
-                    disabled
-                    hotkey="R" />
-                  <RuneActionButton icon={Footprints} label="Movement" variant="movement"
-                    progress={movementPct}
-                    hotkey="M" />
-                </>
-              ) : (
-                <>
+          <div className="flex items-center justify-between py-3 px-6 pointer-events-auto">
+            {/* Quick Slot Bar - Center */}
+            {fullCharacter && (
+              <QuickSlotBar
+                character={fullCharacter}
+                isInCombat={isInCombat}
+                isPlayerTurn={!!isPlayerTurn}
+                actionUsed={combatState?.playerActionUsed || false}
+                bonusUsed={combatState?.playerBonusUsed || false}
+                hasTarget={!!selectedEnemy}
+                onExecuteAction={(action) => {
+                  if (onQuickSlotAction) {
+                    onQuickSlotAction(action);
+                  } else if (action.type === 'melee_attack' || action.type === 'ranged_attack') {
+                    selectedEnemy && onAttackEnemy?.(selectedEnemy);
+                  }
+                }}
+                onEndTurn={onEndTurn}
+              />
+            )}
+            {!fullCharacter && (
+              <div className="flex items-center gap-3">
+                {isInCombat ? (
+                  <>
+                    <RuneActionButton icon={Sword} label="Attack" variant="attack" size="large"
+                      onClick={() => selectedEnemy && onAttackEnemy?.(selectedEnemy)}
+                      disabled={combatState?.playerActionUsed || !selectedEnemy || !isPlayerTurn}
+                      hotkey="A" />
+                    <RuneActionButton icon={Wand2} label="Cast Spell" variant="spell" size="large"
+                      onClick={() => {
+                        const combatSpell = preparedSpells.find(s => !s.isHealing && !s.isBuff);
+                        if (combatSpell) onCastSpell?.(combatSpell.name);
+                      }}
+                      disabled={combatState?.playerActionUsed || !isPlayerTurn || preparedSpells.filter(s => !s.isHealing && !s.isBuff).length === 0}
+                      hotkey="S" />
+                  </>
+                ) : (
                   <RuneActionButton icon={Crosshair} label="Interact" variant="default" size="large" hotkey="F" />
-                  <RuneActionButton icon={Footprints} label="Movement" variant="movement"
-                    progress={movementPct} />
-                </>
-              )}
-            </div>
+                )}
+              </div>
+            )}
 
             <div className="flex flex-col gap-2">
               {!isInCombat && (

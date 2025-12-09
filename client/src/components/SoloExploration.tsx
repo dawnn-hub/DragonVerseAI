@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { IsometricSceneRenderer } from './IsometricSceneRenderer';
 import { GameHUD, type ActiveBuff, type PreparedSpell } from './GameHUD';
+import { type QuickSlotAction } from './QuickSlotBar';
 import {
   CharacterSheetOverlay,
   QuestLogOverlay
@@ -625,11 +626,25 @@ export function SoloExploration({
         onCastSpell={onCastSpell}
         onRemoveBuff={onRemoveBuff}
         onEndConcentration={onEndConcentration}
+        onQuickSlotAction={(action: QuickSlotAction) => {
+          if (action.type === 'melee_attack' || action.type === 'ranged_attack') {
+            if (combatState && combatState.enemies.length > 0) {
+              const target = combatState.enemies.find(e => e.currentHp > 0);
+              if (target) {
+                onAttackEnemy(target);
+              }
+            }
+          } else if (action.type === 'spell') {
+            onCastSpell(action.name);
+          }
+        }}
         fullCharacter={fullCharacter}
       />
       
-      {/* Combat Log Panel - Bottom Left */}
-      <CombatLogPanel entries={narrativeEntries} maxVisible={5} />
+      {/* Combat Log Panel - Bottom Left (offset for party panel) */}
+      <div className="absolute bottom-36 left-60 z-30 w-80">
+        <CombatLogPanel entries={narrativeEntries} maxVisible={5} />
+      </div>
       
       {/* Minimap - Top Right */}
       <Minimap
