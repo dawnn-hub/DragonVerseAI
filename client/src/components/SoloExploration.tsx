@@ -6,20 +6,11 @@ import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { 
   MapPin, 
-  Sword, 
-  Swords,
-  Shield, 
-  Heart, 
   Eye, 
-  Footprints,
-  AlertTriangle,
-  Compass,
-  Moon,
-  Sun,
-  Target,
-  SkipForward
+  AlertTriangle
 } from 'lucide-react';
 import { IsometricSceneRenderer } from './IsometricSceneRenderer';
+import { GameHUD } from './GameHUD';
 import { 
   generateMap, 
   hexKey, 
@@ -447,9 +438,12 @@ export function SoloExploration({
   const biomeDef = BIOME_DEFINITIONS[biome];
   const currentHex = zone.hexes.get(hexKey(playerPosition.q, playerPosition.r));
   
+  const maxMovementPoints = character.speed / 5;
+  
   return (
-    <div className="flex h-full bg-gray-900">
-      <div className="flex-1 relative">
+    <div className="relative w-full h-full bg-gray-900">
+      {/* Full-screen map container */}
+      <div className="absolute inset-0">
         <IsometricSceneRenderer
           zone={zone}
           playerPosition={playerPosition}
@@ -460,233 +454,54 @@ export function SoloExploration({
           onHexClick={handleHexClick}
           onHexHover={handleHexHover}
         />
-        
-        {combatState && (
-          <div className="absolute top-4 left-1/2 -translate-x-1/2 bg-red-900/90 rounded-lg px-4 py-2 text-white flex items-center gap-2 border border-red-600 animate-pulse">
-            <Swords className="w-5 h-5 text-red-300" />
-            <span className="font-bold text-red-100">COMBAT</span>
-            <span className="text-red-200">Round {combatState.roundNumber}</span>
-          </div>
-        )}
-        
-        <div className="absolute top-4 left-4 bg-black/80 rounded-lg p-3 text-white max-w-xs">
-          <h3 className="font-bold text-amber-400 flex items-center gap-2">
-            <MapPin className="w-4 h-4" />
-            {zone.name}
-          </h3>
-          <p className="text-sm text-gray-300 mt-1">{zone.description}</p>
-          {currentHex && (
-            <div className="mt-2 text-xs space-y-1">
-              <div className="flex items-center gap-2">
-                <Badge variant="outline" className="text-xs">
-                  {currentHex.terrain.replace('_', ' ')}
-                </Badge>
-                {currentHex.isRoad && (
-                  <Badge variant="secondary" className="text-xs">Road</Badge>
-                )}
-              </div>
-              <div className="flex items-center gap-1 text-gray-400">
-                <Eye className="w-3 h-3" />
-                <span>Visibility: {biomeDef.baseVisibilityRadius} hexes</span>
-              </div>
-              <div className="flex items-center gap-1 text-gray-400">
-                <AlertTriangle className="w-3 h-3" />
-                <span>Danger: {biomeDef.ambientDanger}/5</span>
-              </div>
-            </div>
-          )}
-        </div>
       </div>
       
-      <div className="w-80 bg-gray-800 border-l border-gray-700 flex flex-col">
-        <div className="p-4 border-b border-gray-700">
-          <div className="flex items-center justify-between mb-2">
-            <h3 className="font-bold text-white">{character.name}</h3>
-            <Badge variant="outline">Lvl {character.level}</Badge>
-          </div>
-          
-          <div className="space-y-2">
+      {/* Location Info - Top Left (offset for combat initiative ladder) */}
+      <div className={`absolute top-14 ${combatState ? 'left-24' : 'left-4'} bg-black/70 backdrop-blur-sm rounded-lg p-3 text-white max-w-xs z-30 transition-all`}>
+        <h3 className="font-bold text-amber-400 flex items-center gap-2 font-serif">
+          <MapPin className="w-4 h-4" />
+          {zone.name}
+        </h3>
+        <p className="text-sm text-gray-300 mt-1">{zone.description}</p>
+        {currentHex && (
+          <div className="mt-2 text-xs space-y-1">
             <div className="flex items-center gap-2">
-              <Heart className="w-4 h-4 text-red-500" />
-              <Progress 
-                value={(character.currentHp / character.maxHp) * 100}
-                className="flex-1 h-2"
-              />
-              <span className="text-xs text-gray-400">
-                {character.currentHp}/{character.maxHp}
-              </span>
+              <Badge variant="outline" className="text-xs">
+                {currentHex.terrain.replace('_', ' ')}
+              </Badge>
+              {currentHex.isRoad && (
+                <Badge variant="secondary" className="text-xs">Road</Badge>
+              )}
             </div>
-            
-            <div className="flex items-center gap-2">
-              <Footprints className="w-4 h-4 text-blue-500" />
-              <Progress 
-                value={(movementPoints / (character.speed / 5)) * 100}
-                className="flex-1 h-2"
-              />
-              <span className="text-xs text-gray-400">
-                {movementPoints.toFixed(1)} / {character.speed / 5}
-              </span>
+            <div className="flex items-center gap-1 text-gray-400">
+              <Eye className="w-3 h-3" />
+              <span>Visibility: {biomeDef.baseVisibilityRadius} hexes</span>
             </div>
-            
-            <div className="flex gap-4 text-xs text-gray-400">
-              <div className="flex items-center gap-1">
-                <Shield className="w-3 h-3" />
-                AC {character.ac}
-              </div>
-              <div className="flex items-center gap-1">
-                <Eye className="w-3 h-3" />
-                +{character.perception}
-              </div>
-            </div>
-          </div>
-        </div>
-        
-        {companions.length > 0 && (
-          <div className="p-4 border-b border-gray-700">
-            <h4 className="text-sm font-semibold text-gray-400 mb-2">Companions</h4>
-            <div className="space-y-2">
-              {companions.map(c => (
-                <div key={c.id} className="flex items-center justify-between text-sm">
-                  <span className="text-white">{c.name}</span>
-                  <div className="flex items-center gap-2">
-                    <Progress 
-                      value={(c.currentHp / c.maxHp) * 100}
-                      className="w-16 h-1"
-                    />
-                    <span className="text-xs text-gray-400">
-                      {c.currentHp}/{c.maxHp}
-                    </span>
-                  </div>
-                </div>
-              ))}
+            <div className="flex items-center gap-1 text-gray-400">
+              <AlertTriangle className="w-3 h-3" />
+              <span>Danger: {biomeDef.ambientDanger}/5</span>
             </div>
           </div>
         )}
-        
-        {combatState ? (
-          <>
-            <div className="p-4 border-b border-gray-700">
-              <h4 className="text-sm font-semibold text-red-400 mb-2 flex items-center gap-2">
-                <Swords className="w-4 h-4" />
-                Initiative Order
-              </h4>
-              <div className="space-y-1">
-                {combatState.turnOrder.map((turn, idx) => {
-                  const isCurrentTurn = idx === combatState.currentTurnIndex;
-                  const enemy = combatState.enemies.find(e => e.id === turn.id);
-                  return (
-                    <div 
-                      key={turn.id}
-                      className={`flex items-center justify-between p-2 rounded text-xs ${
-                        isCurrentTurn 
-                          ? 'bg-red-800 text-white border border-red-500' 
-                          : 'bg-gray-700/50 text-gray-300'
-                      }`}
-                    >
-                      <span className={turn.type === 'player' ? 'text-green-400' : turn.type === 'enemy' ? 'text-red-400' : 'text-blue-400'}>
-                        {turn.type === 'player' ? character.name : enemy?.name || 'Unknown'}
-                      </span>
-                      <span className="text-gray-400">{turn.initiative}</span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-            
-            <div className="p-4 border-b border-gray-700">
-              <h4 className="text-sm font-semibold text-red-400 mb-2">Combat Actions</h4>
-              <div className="space-y-2">
-                {selectedEnemy ? (
-                  <Button
-                    size="sm"
-                    className="w-full bg-red-700 hover:bg-red-600"
-                    onClick={() => onAttackEnemy?.(selectedEnemy)}
-                    disabled={combatState.playerActionUsed || combatState.turnOrder[combatState.currentTurnIndex]?.type !== 'player'}
-                  >
-                    <Sword className="w-4 h-4 mr-2" />
-                    Attack {selectedEnemy.name}
-                  </Button>
-                ) : (
-                  <div className="text-xs text-gray-400 text-center py-2">
-                    Click an enemy to target them
-                  </div>
-                )}
-                
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="w-full"
-                  onClick={() => onEndTurn?.()}
-                  disabled={combatState.turnOrder[combatState.currentTurnIndex]?.type !== 'player'}
-                >
-                  <SkipForward className="w-4 h-4 mr-2" />
-                  End Turn
-                </Button>
-              </div>
-              
-              <div className="mt-3 flex gap-2">
-                <Badge variant={combatState.playerActionUsed ? 'secondary' : 'default'} className="text-xs">
-                  Action {combatState.playerActionUsed ? '✓' : '○'}
-                </Badge>
-                <Badge variant={combatState.playerBonusUsed ? 'secondary' : 'default'} className="text-xs">
-                  Bonus {combatState.playerBonusUsed ? '✓' : '○'}
-                </Badge>
-              </div>
-            </div>
-          </>
-        ) : (
-          <div className="p-4 border-b border-gray-700">
-            <h4 className="text-sm font-semibold text-gray-400 mb-2">Actions</h4>
-            <div className="grid grid-cols-2 gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => handleRest('short')}
-                disabled={isResting}
-                className="text-xs"
-              >
-                <Moon className="w-3 h-3 mr-1" />
-                Short Rest
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => handleRest('long')}
-                disabled={isResting}
-                className="text-xs"
-              >
-                <Sun className="w-3 h-3 mr-1" />
-                Long Rest
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={onExit}
-                className="col-span-2 text-xs"
-              >
-                <Compass className="w-3 h-3 mr-1" />
-                Return to Inn
-              </Button>
-            </div>
-          </div>
-        )}
-        
-        <div className="flex-1 overflow-hidden">
-          <h4 className="text-sm font-semibold text-gray-400 p-4 pb-2">Exploration Log</h4>
-          <ScrollArea className="h-full px-4 pb-4">
-            <div className="space-y-2">
-              {explorationLog.map(log => (
-                <div 
-                  key={log.id}
-                  className={`text-xs p-2 rounded ${getLogStyle(log.type)}`}
-                >
-                  {log.message}
-                </div>
-              ))}
-            </div>
-          </ScrollArea>
-        </div>
       </div>
+      
+      {/* Game HUD Overlay */}
+      <GameHUD
+        character={character}
+        companions={companions}
+        movementPoints={movementPoints}
+        maxMovementPoints={maxMovementPoints}
+        combatState={combatState}
+        selectedEnemy={selectedEnemy}
+        onRest={handleRest}
+        onOpenInventory={() => {}}
+        onOpenQuestLog={() => {}}
+        onOpenCharacterSheet={() => {}}
+        onOpenDiceRoller={() => {}}
+        onAttackEnemy={onAttackEnemy}
+        onEndTurn={onEndTurn}
+        onSelectPartyMember={() => {}}
+      />
     </div>
   );
 }

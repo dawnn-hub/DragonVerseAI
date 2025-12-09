@@ -198,7 +198,7 @@ interface CombatState {
   playerMaxHp: number;
   companions?: CombatCompanion[];
   activeEncounterId?: string;
-  roundNumber?: number;
+  roundNumber: number;
 }
 
 interface CombatCompanion {

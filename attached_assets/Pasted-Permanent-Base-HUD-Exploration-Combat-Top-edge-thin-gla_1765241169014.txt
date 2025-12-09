@@ -1,0 +1,41 @@
+Permanent Base HUD (Exploration & Combat)
+
+Top edge (thin glassy bar, slightly transparent, auto-hides edges when not in use):
+Left: Party name / Campaign title in elegant fantasy font
+Center: Real-world clock + In-game time + Current date (Waterdeep, 12:37 PM, 3rd of Flamerule)
+Right: Moon phase icon + Weather icon + Light level indicator (Bright / Dim / Darkness with torch icon)
+
+Bottom edge (the main action bar, always present, 3 distinct zones):Left Zone – Party Strip (horizontal row, never collapses)
+Four (or up to six) circular portraits stacked slightly overlapping
+Each portrait has:
+• Thin colored HP ring (green → yellow → red) + exact number in center
+• Tiny Temp HP shield overlay that pulses blue
+• Condition icons in a small arc below (poison droplet, flames, prone silhouette, etc.)
+• Single glowing pip for Inspiration (gold coin) and Bardic Inspiration (musical note)
+• Death-save hearts or skull if down
+Tap any portrait → instantly centers camera on that character and highlights their token
+Center Zone – Primary Action Bar (7 large glowing slots in a gentle arc)
+Slot 1–5: Main Action (custom-draggable from your character sheet)
+Default loadout example: Attack → Cast a Spell → Bonus Action → Item → Dash/Dodge/Disengage/Help wheel
+Slot 6: Reaction (grayed until available, then flashes white when triggered)
+Slot 7: Movement (shows remaining speed as a glowing blue arc that depletes as you move)
+Every slot has a tiny cooldown circle or uses-remaining number if limited
+Right Zone – Quick Context Buttons (vertical pill cluster)
+Short Rest (moon icon)
+Long Rest (bed icon)
+Party Inventory (backpack)
+Quest Log (scroll)
+Character Sheet (book)
+End Turn (only appears and pulses red when it’s definitively your turn in combat)
+
+Very top-right floating orb (always accessible):
+Concentration timer ring if any spell is active — counts down, shows spell icon, tap to end early
+
+Very bottom-right corner:
+Small dice button → opens full 3D dice roller with advantage/disadvantage toggle and most recent rolls history
+
+Combat-only overlay (appears only when initiative is active):
+Thin vertical initiative ladder slides in from the left edge
+• Portraits in turn order, current turn portrait massively highlighted with gold border and pulsing arrow
+• Legendary Actions / Lair Actions shown as small icons under the active monster
+“End Turn” button enlarges and moves to dead center bottom, impossible to miss
