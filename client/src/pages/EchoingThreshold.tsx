@@ -4081,25 +4081,22 @@ export default function EchoingThreshold() {
                 ? { ...encounter.playerPosition }
                 : { q: 0, r: 0 };
               
-              const enemies: CombatEnemy[] = encounter.enemies.map((e, idx) => createCombatEnemy(
-                {
-                  name: e.name,
-                  maxHp: e.maxHp,
-                  currentHp: e.hp,
-                  ac: e.ac,
-                  attacks: [{ name: "Attack", damage: "1d6+2", toHit: 4, range: { type: 'melee', normal: 5 } }],
-                  cr: 0.5,
-                  speed: 30,
-                  creatureType: 'humanoid',
-                  resistances: [],
-                  immunities: [],
-                  vulnerabilities: [],
-                  conditionImmunities: [],
-                },
-                e.id,
-                { q: e.position.q - combatOrigin.q, r: e.position.r - combatOrigin.r },
-                10 + idx
-              ));
+              const enemies: CombatEnemy[] = encounter.enemies.map((e, idx) => {
+                const templateKey = (e as { templateId?: string }).templateId || 'wolf';
+                const monsterTemplate = ENCOUNTER_MONSTERS[templateKey] || ENCOUNTER_MONSTERS.wolf;
+                
+                return createCombatEnemy(
+                  {
+                    ...monsterTemplate,
+                    name: e.name || monsterTemplate.name,
+                    maxHp: e.maxHp || monsterTemplate.maxHp,
+                    currentHp: e.hp || e.maxHp || monsterTemplate.currentHp,
+                  },
+                  e.id,
+                  { q: e.position.q - combatOrigin.q, r: e.position.r - combatOrigin.r },
+                  10 + idx
+                );
+              });
               
               const playerDexMod = Math.floor(((character?.dex || 10) - 10) / 2);
               const playerInitiative = Math.floor(Math.random() * 20) + 1 + playerDexMod;
