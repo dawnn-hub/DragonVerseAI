@@ -409,8 +409,9 @@ export function SoloExploration({
       if (enemyOnHex) {
         handleSelectTarget(enemyOnHex.id, 'enemy');
         addLog(`Target selected: ${enemyOnHex.name}`, 'combat');
-        return;
       }
+      // Block ALL exploration movement during combat - only enemy targeting allowed
+      return;
     }
     
     const currentHex = zone.hexes.get(hexKey(playerPosition.q, playerPosition.r));
