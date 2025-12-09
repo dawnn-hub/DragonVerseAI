@@ -9,6 +9,7 @@ import dashIcon from '@assets/generated_images/dash_action_icon.png';
 import dodgeIcon from '@assets/generated_images/dodge_action_icon.png';
 import healingIcon from '@assets/generated_images/healing_magic_icon.png';
 import hideIcon from '@assets/generated_images/hide_action_icon.png';
+import interactIcon from '@assets/generated_images/navigation_compass_icon.png';
 
 export type QuickSlotActionType = 
   | 'melee_attack' 
@@ -20,6 +21,7 @@ export type QuickSlotActionType =
   | 'hide'
   | 'second_wind'
   | 'healing_word'
+  | 'interact'
   | 'empty';
 
 export interface QuickSlotAction {
@@ -49,6 +51,8 @@ interface QuickSlotBarProps {
   hasTarget: boolean;
   onExecuteAction: (action: QuickSlotAction) => void;
   onEndTurn?: () => void;
+  onInteract?: () => void;
+  interactableName?: string | null;
 }
 
 const SLOT_COUNT = 8;
@@ -63,6 +67,7 @@ const ACTION_ICONS: Record<QuickSlotActionType, string> = {
   hide: hideIcon,
   second_wind: healingIcon,
   healing_word: healingIcon,
+  interact: interactIcon,
   empty: '',
 };
 
@@ -162,9 +167,22 @@ export function QuickSlotBar({
   hasTarget,
   onExecuteAction,
   onEndTurn,
+  onInteract,
+  interactableName,
 }: QuickSlotBarProps) {
   const slots = useMemo(() => {
     const actions: (QuickSlotAction | null)[] = [];
+    
+    // Add interact action first if there's an interactable target (exploration mode)
+    if (!isInCombat && interactableName) {
+      actions.push({
+        id: 'interact',
+        type: 'interact',
+        name: `Interact: ${interactableName}`,
+        requiresAction: false,
+        hotkey: '1',
+      });
+    }
     
     const equipment = character.equipment as EquipmentSlots | null;
     const spells = character.spells as CharacterSpells | null;
@@ -344,7 +362,7 @@ export function QuickSlotBar({
     }
     
     return actions.slice(0, SLOT_COUNT);
-  }, [character]);
+  }, [character, isInCombat, interactableName]);
   
   const canUseAction = (action: QuickSlotAction | null): boolean => {
     if (!action || action.type === 'empty') return false;

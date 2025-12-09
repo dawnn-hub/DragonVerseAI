@@ -1132,6 +1132,9 @@ export default function EchoingThreshold() {
   const [pendingZoneTransition, setPendingZoneTransition] = useState<{ zoneIndex: number; zoneName: string } | null>(null);
   const [combatState, setCombatState] = useState<CombatState | null>(null);
   const [selectedEnemy, setSelectedEnemy] = useState<CombatEnemy | null>(null);
+  const [targetedInteractable, setTargetedInteractable] = useState<{ hex: HexCell; type: 'chest' | 'portal' | 'door' } | null>(null);
+  const [showLootDialog, setShowLootDialog] = useState(false);
+  const [currentLoot, setCurrentLoot] = useState<Array<{ name: string; type: string; quantity: number; rarity?: string }>>([]);
   const [partyMembers, setPartyMembers] = useState<Companion[]>([]);
   const [showCompanionDialog, setShowCompanionDialog] = useState(false);
   const [selectedCompanion, setSelectedCompanion] = useState<Companion | null>(null);
@@ -2329,13 +2332,63 @@ export default function EchoingThreshold() {
         return;
       }
     } else if (cell.hasLoot) {
+      // Target the chest instead of auto-interacting
+      setTargetedInteractable({ hex: cell, type: 'chest' });
+      addActivityLog(`You see a chest at this location. Use Interact to open it.`, 'discovery');
       toast({
-        title: "Treasure Found!",
-        description: "You discovered something valuable.",
+        title: "Chest Found!",
+        description: "Click Interact to open the chest.",
       });
+      return;
     } else if (cell.isPortal && activeQuest) {
+      // Target the portal instead of auto-interacting
+      setTargetedInteractable({ hex: cell, type: 'portal' });
+      addActivityLog(`You discover a shimmering portal. Use Interact to enter.`, 'discovery');
+      toast({
+        title: "Portal Found!",
+        description: "Click Interact to enter the portal.",
+      });
+    }
+  };
+  
+  // Handle interaction with targeted objects
+  const handleInteract = () => {
+    if (!targetedInteractable || !mapState || !character) return;
+    
+    const { hex, type } = targetedInteractable;
+    
+    // Check if player is on or adjacent to the target
+    const playerPos = mapState.playerPosition;
+    const distance = Math.abs(hex.q - playerPos.q) + Math.abs(hex.r - playerPos.r);
+    if (distance > 1) {
+      toast({
+        title: "Too Far",
+        description: "Move closer to interact with this object.",
+        variant: "destructive",
+      });
+      return;
+    }
+    
+    if (type === 'chest') {
+      // Generate loot and show dialog
+      const loot = generateChestLoot();
+      setCurrentLoot(loot);
+      setShowLootDialog(true);
+      addActivityLog(`${character.name} opens the chest!`, 'loot');
+      
+      // Mark chest as looted
+      const updatedCells = mapState.cells.map(c => {
+        if (c.q === hex.q && c.r === hex.r) {
+          return { ...c, hasLoot: false };
+        }
+        return c;
+      });
+      setMapState({ ...mapState, cells: updatedCells });
+      setTargetedInteractable(null);
+      
+    } else if (type === 'portal') {
       const portalInfo = questOrchestrator.currentZone?.exits.find(
-        e => e.q === cell.q && e.r === cell.r
+        e => e.q === hex.q && e.r === hex.r
       );
       
       if (portalInfo && portalInfo.toZone) {
@@ -2357,21 +2410,132 @@ export default function EchoingThreshold() {
         if (targetZone) {
           setPendingZoneTransition({ zoneIndex: targetZone.order, zoneName: targetZone.name });
           setShowPortalDialog(true);
+          setTargetedInteractable(null);
         }
-      } else {
+      } else if (activeQuest) {
         const nextZoneIndex = (mapState.zoneIndex + 1);
         if (nextZoneIndex < activeQuest.zones.length) {
           const nextZone = activeQuest.zones[nextZoneIndex];
           setPendingZoneTransition({ zoneIndex: nextZoneIndex, zoneName: nextZone.name });
           setShowPortalDialog(true);
+          setTargetedInteractable(null);
         } else {
           toast({
             title: "Quest Complete!",
             description: "You've reached the final destination. Return to the inn to claim your reward!",
           });
+          setTargetedInteractable(null);
+        }
+      }
+    } else if (type === 'door') {
+      // Handle door opening
+      addActivityLog(`${character.name} opens the door.`, 'exploration');
+      toast({ title: "Door Opened", description: "The door creaks open." });
+      setTargetedInteractable(null);
+    }
+  };
+  
+  // Generate random loot for chests
+  const generateChestLoot = (): Array<{ name: string; type: string; quantity: number; rarity?: string }> => {
+    const loot: Array<{ name: string; type: string; quantity: number; rarity?: string }> = [];
+    
+    // Always gold
+    const goldAmount = Math.floor(Math.random() * 50) + 10;
+    loot.push({ name: 'Gold Coins', type: 'currency', quantity: goldAmount });
+    
+    // Random chance for items
+    const itemRoll = Math.random();
+    if (itemRoll < 0.6) {
+      // Common healing potion
+      loot.push({ name: 'Potion of Healing', type: 'consumable', quantity: 1, rarity: 'common' });
+    }
+    if (itemRoll < 0.3) {
+      // Uncommon item
+      const uncommonItems = ['Antidote', 'Scroll of Protection', 'Rope of Climbing'];
+      loot.push({ 
+        name: uncommonItems[Math.floor(Math.random() * uncommonItems.length)], 
+        type: 'consumable', 
+        quantity: 1, 
+        rarity: 'uncommon' 
+      });
+    }
+    if (itemRoll < 0.1) {
+      // Rare item
+      const rareItems = ['Greater Healing Potion', 'Potion of Invisibility', 'Scroll of Fireball'];
+      loot.push({ 
+        name: rareItems[Math.floor(Math.random() * rareItems.length)], 
+        type: 'consumable', 
+        quantity: 1, 
+        rarity: 'rare' 
+      });
+    }
+    
+    return loot;
+  };
+  
+  // Collect loot from chest
+  const collectLoot = async () => {
+    if (!character || currentLoot.length === 0) return;
+    
+    const inventory = (character.inventory as Array<{ id?: string; name: string; quantity?: number; type?: string; isConsumable?: boolean }>) || [];
+    const updatedInventory = [...inventory];
+    let goldToAdd = 0;
+    
+    for (const item of currentLoot) {
+      if (item.type === 'currency') {
+        goldToAdd += item.quantity;
+      } else {
+        // Add to inventory
+        const existingIdx = updatedInventory.findIndex(i => i.name === item.name);
+        if (existingIdx >= 0) {
+          updatedInventory[existingIdx] = {
+            ...updatedInventory[existingIdx],
+            quantity: (updatedInventory[existingIdx].quantity || 1) + item.quantity
+          };
+        } else {
+          updatedInventory.push({
+            id: `loot-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+            name: item.name,
+            quantity: item.quantity,
+            type: item.type,
+            isConsumable: item.type === 'consumable'
+          });
         }
       }
     }
+    
+    // Update character inventory via API
+    try {
+      await fetch(`/api/characters/${character.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ inventory: updatedInventory })
+      });
+      
+      // Update gold in threshold session
+      if (goldToAdd > 0 && session) {
+        await fetch(`/api/threshold/${character.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ gold: (session.gold || 0) + goldToAdd })
+        });
+      }
+      
+      queryClient.invalidateQueries({ queryKey: ['/api/threshold', id] });
+      
+      const itemNames = currentLoot.map(i => i.name).join(', ');
+      addActivityLog(`Collected: ${itemNames}`, 'loot');
+      toast({ title: "Loot Collected!", description: itemNames });
+      
+    } catch (err) {
+      console.error('Failed to collect loot:', err);
+      toast({ title: "Error", description: "Failed to collect loot.", variant: "destructive" });
+    }
+    
+    setShowLootDialog(false);
+    setCurrentLoot([]);
   };
   
   const handleZoneTransition = () => {
@@ -2743,6 +2907,9 @@ export default function EchoingThreshold() {
           });
           addActivityLog(`${character.name} heals ${healing} HP with Healing Word!`, 'heal', { healing });
         }
+        break;
+      case 'interact':
+        handleInteract();
         break;
       case 'dash':
         if (combatState && !combatState.playerActionUsed) {
@@ -3684,6 +3851,12 @@ export default function EchoingThreshold() {
             hasTarget={!!selectedEnemy}
             onExecuteAction={handleQuickSlotAction}
             onEndTurn={endPlayerTurnGlobal}
+            onInteract={handleInteract}
+            interactableName={targetedInteractable ? (
+              targetedInteractable.type === 'chest' ? 'Chest' :
+              targetedInteractable.type === 'portal' ? 'Portal' :
+              targetedInteractable.type === 'door' ? 'Door' : null
+            ) : null}
           />
         </div>
         
@@ -3733,6 +3906,73 @@ export default function EchoingThreshold() {
               >
                 <MapPin className="w-4 h-4 mr-2" />
                 Enter Portal
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+        
+        {/* Loot Dialog */}
+        <Dialog open={showLootDialog} onOpenChange={setShowLootDialog}>
+          <DialogContent className="bg-gradient-to-b from-amber-950 to-stone-950 border-amber-700 max-w-md">
+            <DialogHeader>
+              <DialogTitle className="text-amber-100 text-xl flex items-center gap-2" style={{ fontFamily: "Cinzel, serif" }}>
+                <Coins className="w-5 h-5 text-yellow-400" />
+                Treasure Found!
+              </DialogTitle>
+              <DialogDescription className="text-amber-200/70">
+                You open the chest and discover the following:
+              </DialogDescription>
+            </DialogHeader>
+            
+            <div className="mt-4 space-y-2">
+              {currentLoot.map((item, idx) => (
+                <div 
+                  key={idx}
+                  className={`p-3 rounded-lg border flex items-center justify-between ${
+                    item.rarity === 'rare' ? 'bg-blue-900/30 border-blue-700/50' :
+                    item.rarity === 'uncommon' ? 'bg-green-900/30 border-green-700/50' :
+                    item.type === 'currency' ? 'bg-yellow-900/30 border-yellow-700/50' :
+                    'bg-stone-800/50 border-stone-700/50'
+                  }`}
+                >
+                  <div>
+                    <div className={`font-medium ${
+                      item.rarity === 'rare' ? 'text-blue-200' :
+                      item.rarity === 'uncommon' ? 'text-green-200' :
+                      item.type === 'currency' ? 'text-yellow-200' :
+                      'text-stone-200'
+                    }`}>
+                      {item.name}
+                    </div>
+                    {item.rarity && (
+                      <div className="text-xs text-stone-400 capitalize">{item.rarity}</div>
+                    )}
+                  </div>
+                  <div className="text-lg font-bold text-amber-300">
+                    x{item.quantity}
+                  </div>
+                </div>
+              ))}
+            </div>
+            
+            <DialogFooter className="gap-2 mt-4">
+              <Button 
+                variant="outline" 
+                className="border-stone-700 text-stone-300"
+                onClick={() => {
+                  setShowLootDialog(false);
+                  setCurrentLoot([]);
+                }}
+              >
+                Leave It
+              </Button>
+              <Button 
+                className="bg-amber-600 hover:bg-amber-500 text-white"
+                onClick={collectLoot}
+                data-testid="button-collect-loot"
+              >
+                <Coins className="w-4 h-4 mr-2" />
+                Take All
               </Button>
             </DialogFooter>
           </DialogContent>
