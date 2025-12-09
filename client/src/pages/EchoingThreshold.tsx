@@ -9,7 +9,8 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
 import type { Character } from "@shared/schema";
-import { calculateMaxHP, calculateAC, getProficiencyBonus, getAbilityMod } from "@shared/combatStats";
+import { calculateMaxHP, calculateAC, getProficiencyBonus, getAbilityMod, calculateAttackBonus, calculateDamageBonus, getWeaponDamage, getWeaponDamageType } from "@shared/combatStats";
+import type { EquipmentItem } from "@shared/schema";
 import { 
   getSpellEffect, 
   calculateSpellDamage, 
@@ -1683,7 +1684,7 @@ export default function EchoingThreshold() {
   
   const calculatePlayerAC = (): number => {
     if (!character) return 10;
-    const dexMod = Math.floor(((character.dexterity || 10) - 10) / 2);
+    const dexMod = getAbilityMod(character.dex);
     
     const equippedArmorName = character.equipment?.equippedArmor;
     const equippedArmor = character.inventory?.find(
@@ -1772,7 +1773,7 @@ export default function EchoingThreshold() {
       isActive: true,
     };
     
-    const dexMod = Math.floor(((character.dexterity || 10) - 10) / 2);
+    const dexMod = getAbilityMod(character.dex);
     const playerInit = Math.floor(Math.random() * 20) + 1 + dexMod;
     
     const companionCombatants: CombatCompanion[] = partyMembers.map((companion, idx) => {
@@ -2159,7 +2160,7 @@ export default function EchoingThreshold() {
       return;
     }
     
-    const dexMod = Math.floor(((character.dexterity || 10) - 10) / 2);
+    const dexMod = getAbilityMod(character.dex);
     const playerInit = Math.floor(Math.random() * 20) + 1 + dexMod;
     
     const companionCombatants: CombatCompanion[] = partyMembers.map((companion) => {
@@ -2687,35 +2688,33 @@ export default function EchoingThreshold() {
   const attackEnemyGlobal = useCallback((enemy: CombatEnemy) => {
     if (!combatState || !character || combatState.playerActionUsed || !isPlayerTurnGlobal) return;
     
-    const strMod = Math.floor(((character.strength || 10) - 10) / 2);
-    const dexMod = Math.floor(((character.dexterity || 10) - 10) / 2);
-    const profBonus = Math.ceil((character.level || 1) / 4) + 1;
+    // Get equipped weapon from character inventory
+    const equipment = character.equipment as { mainHandWeapon?: string; weapon?: string } | null;
+    const mainHandName = equipment?.mainHandWeapon || equipment?.weapon;
+    const inventory = character.inventory as Array<{ name: string; damage?: string; type?: string; equipped?: boolean; description?: string }> | null;
     
-    const mainHandName = character.equipment?.mainHandWeapon || character.equipment?.weapon;
-    const equippedWeapon = character.inventory?.find(
-      (i: { name: string; damage?: string; type?: string; equipped?: boolean; description?: string }) => 
-        i.name === mainHandName
-    ) || character.inventory?.find(
-      (i: { name: string; damage?: string; type?: string; equipped?: boolean; description?: string }) => 
-        i.type?.toLowerCase() === "weapon" && i.equipped
-    );
+    const equippedWeapon = inventory?.find(i => i.name === mainHandName) || 
+      inventory?.find(i => i.type?.toLowerCase() === "weapon" && i.equipped);
     
-    const weaponDamage = equippedWeapon?.damage || "1d6";
+    // Determine if ranged attack
     const weaponDesc = equippedWeapon?.description?.toLowerCase() || "";
     const weaponName = equippedWeapon?.name?.toLowerCase() || "";
     const isRanged = weaponDesc.includes("ammunition") || weaponDesc.includes("ranged") || 
       weaponName.includes("bow") || weaponName.includes("crossbow");
-    const isFinesse = weaponDesc.includes("finesse") || 
-      weaponName.includes("rapier") || weaponName.includes("dagger") || weaponName.includes("shortsword");
-    const usesDex = isRanged || (isFinesse && dexMod > strMod);
-    const abilityMod = usesDex ? dexMod : strMod;
+    
+    // Use proper combat stat calculations from character sheet
+    const weaponItem = equippedWeapon as unknown as EquipmentItem | null;
+    const attackBonus = calculateAttackBonus(character, weaponItem, isRanged);
+    const damageBonus = calculateDamageBonus(character, weaponItem, isRanged);
+    const weaponDamage = getWeaponDamage(weaponItem, character);
+    const damageType = getWeaponDamageType(weaponItem);
     
     const attackRoll = Math.floor(Math.random() * 20) + 1;
-    const totalAttack = attackRoll + abilityMod + profBonus;
+    const totalAttack = attackRoll + attackBonus;
     const hit = attackRoll === 20 || (attackRoll !== 1 && totalAttack >= enemy.ac);
     
     addDiceRoll('d20', attackRoll, {
-      modifier: abilityMod + profBonus,
+      modifier: attackBonus,
       label: 'Attack',
       isCritical: attackRoll === 20,
       isCriticalFail: attackRoll === 1,
@@ -2725,8 +2724,8 @@ export default function EchoingThreshold() {
     let updatedEnemies = combatState.enemies;
     
     if (hit) {
-      const damage = rollDice(weaponDamage.match(/\d+d\d+/)?.[0] || "1d6") + abilityMod;
-      const finalDamage = attackRoll === 20 ? damage * 2 : damage;
+      const baseDamage = rollDice(weaponDamage.match(/\d+d\d+/)?.[0] || weaponDamage) + damageBonus;
+      const finalDamage = attackRoll === 20 ? baseDamage * 2 : baseDamage;
       
       updatedEnemies = combatState.enemies.map(e => 
         e.id === enemy.id 
@@ -3991,64 +3990,35 @@ export default function EchoingThreshold() {
     const attackEnemy = (enemy: CombatEnemy) => {
       if (combatState.playerActionUsed || !isPlayerTurn) return;
       
-      const strMod = Math.floor(((character.strength || 10) - 10) / 2);
-      const dexMod = Math.floor(((character.dexterity || 10) - 10) / 2);
-      const profBonus = Math.ceil((character.level || 1) / 4) + 1;
+      // Get equipped weapon from character inventory
+      const equipment = character.equipment as { mainHandWeapon?: string; weapon?: string } | null;
+      const mainHandName = equipment?.mainHandWeapon || equipment?.weapon;
+      const inventory = character.inventory as Array<{ name: string; damage?: string; type?: string; equipped?: boolean; description?: string }> | null;
       
-      const mainHandName = character.equipment?.mainHandWeapon || character.equipment?.weapon;
-      const equippedWeapon = character.inventory?.find(
-        (i: { name: string; damage?: string; type?: string; equipped?: boolean; description?: string }) => 
-          i.name === mainHandName
-      ) || character.inventory?.find(
-        (i: { name: string; damage?: string; type?: string; equipped?: boolean; description?: string }) => 
-          i.type?.toLowerCase() === "weapon" && i.equipped
-      );
+      const equippedWeapon = inventory?.find(i => i.name === mainHandName) || 
+        inventory?.find(i => i.type?.toLowerCase() === "weapon" && i.equipped);
       
-      const parseDamageExpression = (raw: string): string => {
-        if (!raw) return "1d6";
-        const noText = raw.replace(/[a-z]+(?:\s|$)/gi, " ").replace(/\s+/g, " ").trim();
-        const dice = noText.match(/\d+d\d+/g);
-        const mods = noText.match(/(?:^|[+\s])(\d+)(?:[^d]|$)/g);
-        
-        if (!dice || dice.length === 0) {
-          const fixedDamage = noText.match(/^\d+$/);
-          if (fixedDamage) return `0d0+${fixedDamage[0]}`;
-          return "1d6";
-        }
-        
-        let result = dice[0];
-        let flatBonus = 0;
-        if (mods) {
-          for (const mod of mods) {
-            const num = mod.replace(/[+\s]/g, "");
-            if (num && !num.includes("d")) {
-              flatBonus += parseInt(num) || 0;
-            }
-          }
-        }
-        if (flatBonus > 0) result += `+${flatBonus}`;
-        return result;
-      };
-      const weaponDamage = parseDamageExpression(equippedWeapon?.damage || "1d6");
+      // Determine if ranged attack
       const weaponDesc = equippedWeapon?.description?.toLowerCase() || "";
       const weaponName = equippedWeapon?.name?.toLowerCase() || "";
       const isRanged = weaponDesc.includes("ammunition") || weaponDesc.includes("ranged") || 
         weaponName.includes("bow") || weaponName.includes("crossbow") || weaponName.includes("dart") || 
         weaponName.includes("sling") || weaponName.includes("javelin");
-      const isFinesse = weaponDesc.includes("finesse") || 
-        weaponName.includes("rapier") || weaponName.includes("dagger") || weaponName.includes("shortsword") || weaponName.includes("scimitar");
-      const usesDex = isRanged || (isFinesse && dexMod > strMod);
-      const abilityMod = usesDex ? dexMod : strMod;
+      
+      // Use proper combat stat calculations from character sheet
+      const weaponItem = equippedWeapon as unknown as EquipmentItem | null;
+      const attackBonus = calculateAttackBonus(character, weaponItem, isRanged);
+      const damageBonus = calculateDamageBonus(character, weaponItem, isRanged);
+      const weaponDamage = getWeaponDamage(weaponItem, character);
       
       const attackRoll = Math.floor(Math.random() * 20) + 1;
-      const attackBonus = abilityMod + profBonus;
       const totalAttack = attackRoll + attackBonus;
       
       let logEntry: string;
       let updatedEnemies = combatState.enemies;
       
       if (attackRoll === 20 || totalAttack >= enemy.ac) {
-        const baseDamage = rollDice(weaponDamage) + abilityMod;
+        const baseDamage = rollDice(weaponDamage.match(/\d+d\d+/)?.[0] || weaponDamage) + damageBonus;
         const damage = attackRoll === 20 ? baseDamage * 2 : baseDamage;
         
         updatedEnemies = combatState.enemies.map(e => {
