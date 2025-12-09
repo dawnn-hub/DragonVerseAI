@@ -194,8 +194,10 @@ interface CombatEnemy {
   position: { q: number; r: number };
   initiative: number;
   isActive: boolean;
-  attacks: { name: string; damage: string; toHit: number }[];
+  attacks: { name: string; damage: string; toHit: number; range?: { type: string; normal: number; long?: number } }[];
   cr: number;
+  speed: number; // Movement speed in feet per turn
+  movementRemaining: number; // Movement left this turn
   spriteType?: string;
   templateId?: string;
   isBoss?: boolean;
@@ -249,15 +251,37 @@ interface Companion {
   abilities: string[];
 }
 
-const ENCOUNTER_MONSTERS: Record<string, Omit<CombatEnemy, "id" | "position" | "initiative" | "isActive">> = {
-  goblin: { name: "Goblin", maxHp: 7, currentHp: 7, ac: 15, attacks: [{ name: "Scimitar", damage: "1d6+2", toHit: 4 }], cr: 0.25 },
-  skeleton: { name: "Skeleton", maxHp: 13, currentHp: 13, ac: 13, attacks: [{ name: "Shortsword", damage: "1d6+2", toHit: 4 }], cr: 0.25 },
-  wolf: { name: "Wolf", maxHp: 11, currentHp: 11, ac: 13, attacks: [{ name: "Bite", damage: "2d4+2", toHit: 4 }], cr: 0.25 },
-  zombie: { name: "Zombie", maxHp: 22, currentHp: 22, ac: 8, attacks: [{ name: "Slam", damage: "1d6+1", toHit: 3 }], cr: 0.25 },
-  orc: { name: "Orc", maxHp: 15, currentHp: 15, ac: 13, attacks: [{ name: "Greataxe", damage: "1d12+3", toHit: 5 }], cr: 0.5 },
-  spider: { name: "Giant Spider", maxHp: 26, currentHp: 26, ac: 14, attacks: [{ name: "Bite", damage: "1d8+3", toHit: 5 }], cr: 1 },
-  bugbear: { name: "Bugbear", maxHp: 27, currentHp: 27, ac: 16, attacks: [{ name: "Morningstar", damage: "2d8+2", toHit: 4 }], cr: 1 },
-  ogre: { name: "Ogre", maxHp: 59, currentHp: 59, ac: 11, attacks: [{ name: "Greatclub", damage: "2d8+4", toHit: 6 }], cr: 2 },
+const ENCOUNTER_MONSTERS: Record<string, Omit<CombatEnemy, "id" | "position" | "initiative" | "isActive" | "movementRemaining">> = {
+  goblin: { name: "Goblin", maxHp: 7, currentHp: 7, ac: 15, speed: 30, attacks: [
+    { name: "Scimitar", damage: "1d6+2", toHit: 4, range: { type: 'melee', normal: 5 } },
+    { name: "Shortbow", damage: "1d6+2", toHit: 4, range: { type: 'ranged', normal: 80, long: 320 } }
+  ], cr: 0.25 },
+  skeleton: { name: "Skeleton", maxHp: 13, currentHp: 13, ac: 13, speed: 30, attacks: [
+    { name: "Shortsword", damage: "1d6+2", toHit: 4, range: { type: 'melee', normal: 5 } },
+    { name: "Shortbow", damage: "1d6+2", toHit: 4, range: { type: 'ranged', normal: 80, long: 320 } }
+  ], cr: 0.25 },
+  wolf: { name: "Wolf", maxHp: 11, currentHp: 11, ac: 13, speed: 40, attacks: [
+    { name: "Bite", damage: "2d4+2", toHit: 4, range: { type: 'melee', normal: 5 } }
+  ], cr: 0.25 },
+  zombie: { name: "Zombie", maxHp: 22, currentHp: 22, ac: 8, speed: 20, attacks: [
+    { name: "Slam", damage: "1d6+1", toHit: 3, range: { type: 'melee', normal: 5 } }
+  ], cr: 0.25 },
+  orc: { name: "Orc", maxHp: 15, currentHp: 15, ac: 13, speed: 30, attacks: [
+    { name: "Greataxe", damage: "1d12+3", toHit: 5, range: { type: 'melee', normal: 5 } },
+    { name: "Javelin", damage: "1d6+3", toHit: 5, range: { type: 'thrown', normal: 30, long: 120 } }
+  ], cr: 0.5 },
+  spider: { name: "Giant Spider", maxHp: 26, currentHp: 26, ac: 14, speed: 30, attacks: [
+    { name: "Bite", damage: "1d8+3", toHit: 5, range: { type: 'melee', normal: 5 } },
+    { name: "Web", damage: "0", toHit: 5, range: { type: 'ranged', normal: 30, long: 60 } }
+  ], cr: 1 },
+  bugbear: { name: "Bugbear", maxHp: 27, currentHp: 27, ac: 16, speed: 30, attacks: [
+    { name: "Morningstar", damage: "2d8+2", toHit: 4, range: { type: 'melee', normal: 5 } },
+    { name: "Javelin", damage: "1d6+2", toHit: 4, range: { type: 'thrown', normal: 30, long: 120 } }
+  ], cr: 1 },
+  ogre: { name: "Ogre", maxHp: 59, currentHp: 59, ac: 11, speed: 40, attacks: [
+    { name: "Greatclub", damage: "2d8+4", toHit: 6, range: { type: 'melee', normal: 5 } },
+    { name: "Javelin", damage: "2d6+4", toHit: 6, range: { type: 'thrown', normal: 30, long: 120 } }
+  ], cr: 2 },
 };
 
 const LOOT_TABLES: Record<string, { name: string; value: number; rarity: "common" | "uncommon" | "rare" }[]> = {
@@ -357,15 +381,16 @@ const COMPANIONS: Companion[] = [
   },
 ];
 
-const BOSS_MONSTERS: Record<string, Omit<CombatEnemy, "id" | "position" | "initiative" | "isActive">> = {
+const BOSS_MONSTERS: Record<string, Omit<CombatEnemy, "id" | "position" | "initiative" | "isActive" | "movementRemaining">> = {
   "echo-spider-queen": {
     name: "Echo Spider Queen",
     maxHp: 85,
     currentHp: 85,
     ac: 16,
+    speed: 30,
     attacks: [
-      { name: "Venomous Bite", damage: "2d10+4", toHit: 7 },
-      { name: "Web Blast", damage: "2d8+4", toHit: 6 },
+      { name: "Venomous Bite", damage: "2d10+4", toHit: 7, range: { type: 'melee', normal: 5 } },
+      { name: "Web Blast", damage: "2d8+4", toHit: 6, range: { type: 'ranged', normal: 30, long: 60 } },
     ],
     cr: 5,
     isBoss: true,
@@ -385,9 +410,10 @@ const BOSS_MONSTERS: Record<string, Omit<CombatEnemy, "id" | "position" | "initi
     maxHp: 120,
     currentHp: 120,
     ac: 18,
+    speed: 30,
     attacks: [
-      { name: "Greataxe Cleave", damage: "2d12+5", toHit: 8 },
-      { name: "Shield Bash", damage: "1d8+5", toHit: 7 },
+      { name: "Greataxe Cleave", damage: "2d12+5", toHit: 8, range: { type: 'melee', normal: 5 } },
+      { name: "Shield Bash", damage: "1d8+5", toHit: 7, range: { type: 'melee', normal: 5 } },
     ],
     cr: 6,
     isBoss: true,
@@ -407,9 +433,10 @@ const BOSS_MONSTERS: Record<string, Omit<CombatEnemy, "id" | "position" | "initi
     maxHp: 95,
     currentHp: 95,
     ac: 15,
+    speed: 30,
     attacks: [
-      { name: "Claws", damage: "2d8+3", toHit: 6 },
-      { name: "Bite", damage: "2d6+3", toHit: 6 },
+      { name: "Claws", damage: "2d8+3", toHit: 6, range: { type: 'melee', normal: 5 } },
+      { name: "Bite", damage: "2d6+3", toHit: 6, range: { type: 'melee', normal: 5 } },
     ],
     cr: 5,
     isBoss: true,
@@ -429,9 +456,10 @@ const BOSS_MONSTERS: Record<string, Omit<CombatEnemy, "id" | "position" | "initi
     maxHp: 140,
     currentHp: 140,
     ac: 17,
+    speed: 30,
     attacks: [
-      { name: "Thunder Slam", damage: "3d8+4", toHit: 7 },
-      { name: "Lightning Strike", damage: "2d10+4", toHit: 8 },
+      { name: "Thunder Slam", damage: "3d8+4", toHit: 7, range: { type: 'melee', normal: 10 } },
+      { name: "Lightning Strike", damage: "2d10+4", toHit: 8, range: { type: 'ranged', normal: 60, long: 120 } },
     ],
     cr: 7,
     isBoss: true,
@@ -451,10 +479,11 @@ const BOSS_MONSTERS: Record<string, Omit<CombatEnemy, "id" | "position" | "initi
     maxHp: 250,
     currentHp: 250,
     ac: 19,
+    speed: 40,
     attacks: [
-      { name: "Void Tendril", damage: "3d10+6", toHit: 10 },
-      { name: "Reality Tear", damage: "4d8+6", toHit: 9 },
-      { name: "Psychic Scream", damage: "3d6+6", toHit: 8 },
+      { name: "Void Tendril", damage: "3d10+6", toHit: 10, range: { type: 'reach', normal: 10 } },
+      { name: "Reality Tear", damage: "4d8+6", toHit: 9, range: { type: 'ranged', normal: 60, long: 120 } },
+      { name: "Psychic Scream", damage: "3d6+6", toHit: 8, range: { type: 'ranged', normal: 30, long: 60 } },
     ],
     cr: 15,
     isBoss: true,
@@ -844,6 +873,117 @@ function getNeighbors(q: number, r: number): { q: number; r: number }[] {
     { q: q + 1, r: r - 1 },
     { q: q - 1, r: r + 1 },
   ];
+}
+
+function getHexDistance(pos1: { q: number; r: number }, pos2: { q: number; r: number }): number {
+  const dq = pos2.q - pos1.q;
+  const dr = pos2.r - pos1.r;
+  return Math.max(Math.abs(dq), Math.abs(dr), Math.abs(dq + dr));
+}
+
+function getHexDistanceFeet(pos1: { q: number; r: number }, pos2: { q: number; r: number }): number {
+  return getHexDistance(pos1, pos2) * 5;
+}
+
+function isInAttackRange(
+  attackerPos: { q: number; r: number },
+  targetPos: { q: number; r: number },
+  attack: { range?: { type: string; normal: number; long?: number } }
+): { inRange: boolean; inLongRange: boolean; distanceFeet: number } {
+  const distanceFeet = getHexDistanceFeet(attackerPos, targetPos);
+  const range = attack.range || { type: 'melee', normal: 5 };
+  
+  if (range.type === 'melee' || range.type === 'touch' || range.type === 'reach') {
+    return { inRange: distanceFeet <= range.normal, inLongRange: false, distanceFeet };
+  }
+  
+  const inNormalRange = distanceFeet <= range.normal;
+  const inLongRange = !inNormalRange && range.long ? distanceFeet <= range.long : false;
+  return { inRange: inNormalRange || inLongRange, inLongRange, distanceFeet };
+}
+
+function findBestAttack(
+  enemy: CombatEnemy,
+  targetPos: { q: number; r: number }
+): { attack: typeof enemy.attacks[0]; inRange: boolean; inLongRange: boolean; distanceFeet: number } | null {
+  if (!enemy.attacks.length) return null;
+  
+  let bestAttack = null;
+  let bestResult = null;
+  
+  for (const attack of enemy.attacks) {
+    const result = isInAttackRange(enemy.position, targetPos, attack);
+    if (result.inRange) {
+      if (!bestAttack || !result.inLongRange) {
+        bestAttack = attack;
+        bestResult = result;
+        if (!result.inLongRange) break;
+      }
+    }
+  }
+  
+  if (bestAttack && bestResult) {
+    return { attack: bestAttack, ...bestResult };
+  }
+  
+  return { attack: enemy.attacks[0], inRange: false, inLongRange: false, distanceFeet: getHexDistanceFeet(enemy.position, targetPos) };
+}
+
+function moveEnemyTowardTarget(
+  enemy: CombatEnemy,
+  targetPos: { q: number; r: number },
+  mapCells: HexCell[],
+  allEnemies: CombatEnemy[]
+): { newPosition: { q: number; r: number }; movementUsed: number; moved: boolean } {
+  const speed = enemy.speed || 30;
+  const maxHexes = Math.floor(speed / 5);
+  
+  let currentPos = { ...enemy.position };
+  let hexesMoved = 0;
+  
+  const occupiedPositions = new Set<string>();
+  for (const e of allEnemies) {
+    if (e.id !== enemy.id && e.isActive) {
+      occupiedPositions.add(`${e.position.q},${e.position.r}`);
+    }
+  }
+  
+  while (hexesMoved < maxHexes) {
+    const currentDist = getHexDistance(currentPos, targetPos);
+    if (currentDist <= 1) break;
+    
+    const neighbors = getNeighbors(currentPos.q, currentPos.r);
+    let bestNeighbor: { q: number; r: number } | null = null;
+    let bestDist = currentDist;
+    
+    for (const neighbor of neighbors) {
+      const neighborKey = `${neighbor.q},${neighbor.r}`;
+      if (occupiedPositions.has(neighborKey)) continue;
+      if (neighbor.q === targetPos.q && neighbor.r === targetPos.r) continue;
+      
+      const cell = mapCells.find(c => c.q === neighbor.q && c.r === neighbor.r);
+      if (!cell || cell.terrain === 'water' || cell.terrain === 'mountain') continue;
+      
+      const dist = getHexDistance(neighbor, targetPos);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestNeighbor = neighbor;
+      }
+    }
+    
+    if (!bestNeighbor) break;
+    
+    occupiedPositions.delete(`${currentPos.q},${currentPos.r}`);
+    currentPos = bestNeighbor;
+    occupiedPositions.add(`${currentPos.q},${currentPos.r}`);
+    hexesMoved++;
+  }
+  
+  return {
+    newPosition: currentPos,
+    movementUsed: hexesMoved * 5,
+    moved: hexesMoved > 0,
+  };
 }
 
 const QUEST_TEMPLATES: QuestTemplate[] = [
@@ -1790,6 +1930,7 @@ export default function EchoingThreshold() {
       position: { q: bossSpawn.q, r: bossSpawn.r },
       initiative: Math.floor(Math.random() * 20) + 1 + 3,
       isActive: true,
+      movementRemaining: bossTemplate.speed,
     };
     
     const dexMod = getAbilityMod(character.dex);
@@ -2148,6 +2289,7 @@ export default function EchoingThreshold() {
           position: { q: spawn.q, r: spawn.r },
           initiative: Math.floor(Math.random() * 20) + 1 + enemyDexMod,
           isActive: true,
+          movementRemaining: monsterTemplate.speed,
         });
       }
     } else {
@@ -2173,6 +2315,7 @@ export default function EchoingThreshold() {
           position: { q: spawn.q, r: spawn.r },
           initiative: Math.floor(Math.random() * 20) + 1 + enemyDexMod,
           isActive: true,
+          movementRemaining: monsterTemplate.speed,
         });
       }
     }
@@ -2251,19 +2394,47 @@ export default function EchoingThreshold() {
     });
   };
 
-  const processFirstEnemyTurns = (enemies: CombatEnemy[], turnOrder: { id: string; type: "player" | "enemy"; initiative: number }[], initialHp: number) => {
+  const processFirstEnemyTurns = (enemies: CombatEnemy[], turnOrder: { id: string; type: "player" | "enemy" | "companion"; initiative: number }[], initialHp: number) => {
     const logs: string[] = [];
     let currentIdx = 0;
     let totalDamage = 0;
+    const updatedEnemies = [...enemies];
+    const currentMapState = mapState;
+    const playerPos = currentMapState?.playerPosition || { q: 0, r: 0 };
     
     while (turnOrder[currentIdx]?.type === "enemy") {
       const enemyId = turnOrder[currentIdx].id;
-      const enemy = enemies.find(e => e.id === enemyId && e.isActive);
+      const enemyIdx = updatedEnemies.findIndex(e => e.id === enemyId && e.isActive);
+      const enemy = enemyIdx >= 0 ? updatedEnemies[enemyIdx] : null;
+      
       if (enemy) {
-        const attack = enemy.attacks[0];
-        if (attack) {
+        enemy.movementRemaining = enemy.speed || 30;
+        
+        const bestAttackResult = findBestAttack(enemy, playerPos);
+        
+        if (bestAttackResult && !bestAttackResult.inRange) {
+          if (currentMapState) {
+            const moveResult = moveEnemyTowardTarget(enemy, playerPos, currentMapState.cells, updatedEnemies);
+            if (moveResult.moved) {
+              logs.push(`${enemy.name} moves ${moveResult.movementUsed}ft closer.`);
+              enemy.position = moveResult.newPosition;
+              enemy.movementRemaining -= moveResult.movementUsed;
+            }
+          }
+        }
+        
+        const attackAfterMove = findBestAttack(enemy, playerPos);
+        
+        if (attackAfterMove && attackAfterMove.inRange) {
+          const attack = attackAfterMove.attack;
           const attackRoll = Math.floor(Math.random() * 20) + 1;
-          const totalAttack = attackRoll + attack.toHit;
+          let totalAttack = attackRoll + attack.toHit;
+          
+          if (attackAfterMove.inLongRange) {
+            const disadvRoll = Math.floor(Math.random() * 20) + 1;
+            totalAttack = Math.min(attackRoll, disadvRoll) + attack.toHit;
+          }
+          
           const playerAc = calculatePlayerAC();
           
           if (attackRoll === 20 || totalAttack >= playerAc) {
@@ -2271,11 +2442,14 @@ export default function EchoingThreshold() {
             const finalDamage = attackRoll === 20 ? damage * 2 : damage;
             totalDamage += finalDamage;
             logs.push(attackRoll === 20
-              ? `CRITICAL! ${enemy.name} hits for ${finalDamage}!`
-              : `${enemy.name} hits for ${finalDamage}!`);
+              ? `CRITICAL! ${enemy.name} (${attack.name}) hits for ${finalDamage}!`
+              : `${enemy.name} (${attack.name}) hits for ${finalDamage}!`);
           } else {
-            logs.push(`${enemy.name} misses!`);
+            logs.push(`${enemy.name} (${attack.name}) misses!`);
           }
+        } else if (!attackAfterMove?.inRange) {
+          const distFeet = attackAfterMove?.distanceFeet || getHexDistanceFeet(enemy.position, playerPos);
+          logs.push(`${enemy.name} closes distance but is still ${distFeet}ft away.`);
         }
       }
       currentIdx++;
@@ -2294,6 +2468,7 @@ export default function EchoingThreshold() {
       
       return {
         ...prev,
+        enemies: updatedEnemies,
         currentTurnIndex: playerTurnIndex >= 0 ? playerTurnIndex : 0,
         combatLog: [...prev.combatLog, ...logs],
         playerActionUsed: false,
@@ -2302,6 +2477,20 @@ export default function EchoingThreshold() {
         playerCurrentHp: newPlayerHp,
       };
     });
+    
+    if (currentMapState) {
+      const updatedCells = currentMapState.cells.map(c => {
+        const hasEnemy = updatedEnemies.some(e => e.position.q === c.q && e.position.r === c.r && e.isActive);
+        if (hasEnemy && !c.occupiedBy) {
+          return { ...c, occupiedBy: "enemy" as const };
+        }
+        if (!hasEnemy && c.occupiedBy === "enemy") {
+          return { ...c, occupiedBy: undefined };
+        }
+        return c;
+      });
+      setMapState({ ...currentMapState, cells: updatedCells });
+    }
     
     if (newPlayerHp <= 0) {
       setTimeout(() => {
@@ -2798,18 +2987,40 @@ export default function EchoingThreshold() {
     let newTurnIndex = (combatState.currentTurnIndex + 1) % combatState.turnOrder.length;
     let updatedEnemies = [...combatState.enemies];
     const playerAc = calculatePlayerAC();
+    const playerPos = mapState?.playerPosition || { q: 0, r: 0 };
     
     while (combatState.turnOrder[newTurnIndex].type !== "player") {
       const turnEntry = combatState.turnOrder[newTurnIndex];
       
       if (turnEntry.type === "enemy") {
-        const enemy = updatedEnemies.find(e => e.id === turnEntry.id && e.isActive);
+        const enemyIdx = updatedEnemies.findIndex(e => e.id === turnEntry.id && e.isActive);
+        const enemy = enemyIdx >= 0 ? updatedEnemies[enemyIdx] : null;
       
         if (enemy) {
-          const attack = enemy.attacks[0];
-          if (attack) {
+          enemy.movementRemaining = enemy.speed || 30;
+          
+          const bestAttackResult = findBestAttack(enemy, playerPos);
+          
+          if (bestAttackResult && !bestAttackResult.inRange && mapState) {
+            const moveResult = moveEnemyTowardTarget(enemy, playerPos, mapState.cells, updatedEnemies);
+            if (moveResult.moved) {
+              logs.push(`${enemy.name} moves ${moveResult.movementUsed}ft closer.`);
+              enemy.position = moveResult.newPosition;
+              enemy.movementRemaining -= moveResult.movementUsed;
+            }
+          }
+          
+          const attackAfterMove = findBestAttack(enemy, playerPos);
+          
+          if (attackAfterMove && attackAfterMove.inRange) {
+            const attack = attackAfterMove.attack;
             const attackRoll = Math.floor(Math.random() * 20) + 1;
-            const totalAttack = attackRoll + attack.toHit;
+            let totalAttack = attackRoll + attack.toHit;
+            
+            if (attackAfterMove.inLongRange) {
+              const disadvRoll = Math.floor(Math.random() * 20) + 1;
+              totalAttack = Math.min(attackRoll, disadvRoll) + attack.toHit;
+            }
             
             addDiceRoll('d20', attackRoll, {
               modifier: attack.toHit,
@@ -2823,11 +3034,14 @@ export default function EchoingThreshold() {
               const finalDamage = attackRoll === 20 ? damage * 2 : damage;
               totalDamage += finalDamage;
               logs.push(attackRoll === 20
-                ? `CRITICAL! ${enemy.name} hits for ${finalDamage} damage!`
-                : `${enemy.name} attacks for ${finalDamage} damage!`);
+                ? `CRITICAL! ${enemy.name} (${attack.name}) hits for ${finalDamage} damage!`
+                : `${enemy.name} (${attack.name}) attacks for ${finalDamage} damage!`);
             } else {
               logs.push(`${enemy.name}'s ${attack.name} misses!`);
             }
+          } else if (!attackAfterMove?.inRange) {
+            const distFeet = attackAfterMove?.distanceFeet || getHexDistanceFeet(enemy.position, playerPos);
+            logs.push(`${enemy.name} closes distance but is still ${distFeet}ft away.`);
           }
         }
       }
@@ -2841,6 +3055,7 @@ export default function EchoingThreshold() {
     if (newPlayerHp <= 0) {
       setCombatState({
         ...combatState,
+        enemies: updatedEnemies,
         playerCurrentHp: 0,
         combatLog: [...combatState.combatLog, ...logs, `${character?.name} has fallen!`],
       });
@@ -2861,7 +3076,18 @@ export default function EchoingThreshold() {
     });
     
     if (mapState) {
-      calculateMovementRange(mapState.playerPosition, mapState.cells);
+      const updatedCells = mapState.cells.map(c => {
+        const hasEnemy = updatedEnemies.some(e => e.position.q === c.q && e.position.r === c.r && e.isActive);
+        if (hasEnemy && !c.occupiedBy) {
+          return { ...c, occupiedBy: "enemy" as const };
+        }
+        if (!hasEnemy && c.occupiedBy === "enemy") {
+          return { ...c, occupiedBy: undefined };
+        }
+        return c;
+      });
+      setMapState({ ...mapState, cells: updatedCells });
+      calculateMovementRange(mapState.playerPosition, updatedCells);
     }
   }, [combatState, character, isPlayerTurnGlobal, mapState, addDiceRoll]);
 
@@ -3429,8 +3655,10 @@ export default function EchoingThreshold() {
                 maxHp: e.maxHp,
                 currentHp: e.hp,
                 ac: e.ac,
-                attacks: [{ name: "Attack", damage: "1d6+2", toHit: 4 }],
+                attacks: [{ name: "Attack", damage: "1d6+2", toHit: 4, range: { type: 'melee', normal: 5 } }],
                 cr: 0.5,
+                speed: 30,
+                movementRemaining: 30,
                 position: e.position,
                 initiative: 10 + idx,
                 isActive: true,
