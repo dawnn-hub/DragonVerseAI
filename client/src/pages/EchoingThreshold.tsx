@@ -3008,9 +3008,17 @@ export default function EchoingThreshold() {
     let updatedEnemies = combatState.enemies.map(e => ({ ...e }));
     const playerAc = calculatePlayerAC();
     const playerPos = mapState?.playerPosition || { q: 0, r: 0 };
+    let currentCells = mapState?.cells ? [...mapState.cells] : [];
     
     while (combatState.turnOrder[newTurnIndex].type !== "player") {
       const turnEntry = combatState.turnOrder[newTurnIndex];
+      
+      if (turnEntry.type === "companion") {
+        logs.push(`Companion readies.`);
+        newTurnIndex = (newTurnIndex + 1) % combatState.turnOrder.length;
+        if (newTurnIndex === combatState.currentTurnIndex) break;
+        continue;
+      }
       
       if (turnEntry.type === "enemy") {
         const enemyIdx = updatedEnemies.findIndex(e => e.id === turnEntry.id && e.isActive);
@@ -3020,8 +3028,8 @@ export default function EchoingThreshold() {
           
           const bestAttackResult = findBestAttack(enemy, playerPos);
           
-          if (bestAttackResult && !bestAttackResult.inRange && mapState) {
-            const moveResult = moveEnemyTowardTarget(enemy, playerPos, mapState.cells, updatedEnemies);
+          if (bestAttackResult && !bestAttackResult.inRange && currentCells.length > 0) {
+            const moveResult = moveEnemyTowardTarget(enemy, playerPos, currentCells, updatedEnemies);
             if (moveResult.moved) {
               logs.push(`${enemy.name} moves ${moveResult.movementUsed}ft closer.`);
               enemy = { 
@@ -3030,6 +3038,10 @@ export default function EchoingThreshold() {
                 movementRemaining: enemy.movementRemaining - moveResult.movementUsed 
               };
             }
+          } else if (bestAttackResult && bestAttackResult.inRange) {
+            // Enemy is in range, no movement needed
+          } else if (!bestAttackResult) {
+            logs.push(`${enemy.name} has no attacks!`);
           }
           
           updatedEnemies[enemyIdx] = enemy;
