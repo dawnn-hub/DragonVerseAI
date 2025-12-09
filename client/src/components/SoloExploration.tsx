@@ -321,21 +321,24 @@ export function SoloExploration({
   }, [zone, playerPosition, movementPoints]);
   
   useEffect(() => {
-    if (!combatState || combatState.enemies.length === 0) return;
+    if (!combatState) {
+      setEntities(prev => prev.filter(e => e.type !== 'enemy'));
+      return;
+    }
+    
+    const livingEnemies = combatState.enemies.filter(e => e.currentHp > 0);
     
     setEntities(prev => {
       const nonEnemyEntities = prev.filter(e => e.type !== 'enemy');
-      const enemyEntities = combatState.enemies
-        .filter(e => e.currentHp > 0)
-        .map(e => ({
-          id: e.id,
-          name: e.name,
-          position: e.position,
-          type: 'enemy' as const,
-          hp: e.currentHp,
-          maxHp: e.maxHp,
-          spriteType: e.spriteType || `enemy_${e.templateId || 'wolf'}`
-        }));
+      const enemyEntities = livingEnemies.map(e => ({
+        id: e.id,
+        name: e.name,
+        position: e.position,
+        type: 'enemy' as const,
+        hp: e.currentHp,
+        maxHp: e.maxHp,
+        spriteType: e.spriteType || `enemy_${e.templateId || 'wolf'}`
+      }));
       return [...nonEnemyEntities, ...enemyEntities];
     });
   }, [combatState]);
