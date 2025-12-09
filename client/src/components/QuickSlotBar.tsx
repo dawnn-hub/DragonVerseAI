@@ -170,19 +170,40 @@ export function QuickSlotBar({
     const spells = character.spells as CharacterSpells | null;
     const inventory = character.inventory as InventoryItem[] | string[] | null;
     
-    const mainWeapon = equipment?.mainHand;
-    if (mainWeapon) {
-      const isRanged = ['longbow', 'shortbow', 'crossbow', 'sling', 'dart', 'javelin'].some(
-        w => mainWeapon.name.toLowerCase().includes(w)
-      );
+    const mainWeaponName = equipment?.mainHandWeapon || equipment?.weapon;
+    const inventoryItems = Array.isArray(inventory) ? inventory : [];
+    
+    const mainWeaponItem = inventoryItems.find((item): item is InventoryItem => {
+      if (typeof item === 'string') return false;
+      return item.name === mainWeaponName || (item.type?.toLowerCase() === 'weapon' && item.equipped);
+    });
+    
+    if (mainWeaponName) {
+      const weaponNameLower = mainWeaponName.toLowerCase();
+      const isRanged = ['longbow', 'shortbow', 'crossbow', 'sling', 'dart', 'javelin', 'bow'].some(w => weaponNameLower.includes(w));
+      const damageInfo = mainWeaponItem?.damage || (isRanged ? '1d8+DEX' : '1d8+STR');
       actions.push({
         id: 'main-attack',
         type: isRanged ? 'ranged_attack' : 'melee_attack',
-        name: mainWeapon.name,
+        name: mainWeaponName,
         requiresAction: true,
         requiresTarget: true,
         hotkey: '1',
-        damageInfo: mainWeapon.damage || (isRanged ? '1d8+DEX' : '1d8+STR'),
+        damageInfo,
+      });
+    } else if (mainWeaponItem) {
+      const weaponDesc = mainWeaponItem.description?.toLowerCase() || '';
+      const weaponName = mainWeaponItem.name?.toLowerCase() || '';
+      const isRanged = weaponDesc.includes('ammunition') || weaponDesc.includes('ranged') || 
+        ['longbow', 'shortbow', 'crossbow', 'sling', 'dart', 'javelin'].some(w => weaponName.includes(w));
+      actions.push({
+        id: 'main-attack',
+        type: isRanged ? 'ranged_attack' : 'melee_attack',
+        name: mainWeaponItem.name,
+        requiresAction: true,
+        requiresTarget: true,
+        hotkey: '1',
+        damageInfo: mainWeaponItem.damage || (isRanged ? '1d8+DEX' : '1d8+STR'),
       });
     } else {
       actions.push({
@@ -196,29 +217,49 @@ export function QuickSlotBar({
       });
     }
     
-    const offhand = equipment?.offHand;
-    if (offhand && offhand.category === 'weapon') {
+    const offhandWeaponName = equipment?.offHandWeapon;
+    if (offhandWeaponName) {
       actions.push({
         id: 'offhand-attack',
         type: 'melee_attack',
-        name: offhand.name,
+        name: offhandWeaponName,
         requiresBonusAction: true,
         requiresTarget: true,
         hotkey: '2',
-        damageInfo: offhand.damage || '1d6',
+        damageInfo: '1d6',
       });
     }
     
-    const rangedWeapon = equipment?.ranged;
-    if (rangedWeapon) {
+    const rangedEquipment = inventoryItems.find((item): item is InventoryItem => {
+      if (typeof item === 'string') {
+        const lower = item.toLowerCase();
+        return ['longbow', 'shortbow', 'crossbow', 'sling'].some(w => lower.includes(w)) && 
+               item !== mainWeaponName;
+      }
+      const name = item.name?.toLowerCase() || '';
+      const desc = item.description?.toLowerCase() || '';
+      const isRangedType = ['longbow', 'shortbow', 'crossbow', 'sling'].some(w => name.includes(w)) ||
+        desc.includes('ammunition') || desc.includes('ranged');
+      return item.type?.toLowerCase() === 'weapon' && isRangedType && item.name !== mainWeaponName;
+    });
+    
+    const rangedStringItem = inventoryItems.find((item): item is string => {
+      if (typeof item !== 'string') return false;
+      const lower = item.toLowerCase();
+      return ['longbow', 'shortbow', 'crossbow', 'sling'].some(w => lower.includes(w)) && 
+             item !== mainWeaponName;
+    });
+    
+    if (rangedEquipment || rangedStringItem) {
+      const rangedName = typeof rangedEquipment === 'object' ? rangedEquipment.name : (rangedStringItem || 'Ranged Weapon');
       actions.push({
         id: 'ranged-attack',
         type: 'ranged_attack',
-        name: rangedWeapon.name,
+        name: rangedName,
         requiresAction: true,
         requiresTarget: true,
         hotkey: `${actions.length + 1}`,
-        damageInfo: rangedWeapon.damage || '1d8+DEX',
+        damageInfo: typeof rangedEquipment === 'object' && rangedEquipment.damage ? rangedEquipment.damage : '1d8+DEX',
       });
     }
     
@@ -262,7 +303,6 @@ export function QuickSlotBar({
       });
     }
     
-    const inventoryItems = Array.isArray(inventory) ? inventory : [];
     const potions = inventoryItems.filter((item): item is InventoryItem => {
       if (typeof item === 'string') {
         return item.toLowerCase().includes('potion') || item.toLowerCase().includes('elixir');
