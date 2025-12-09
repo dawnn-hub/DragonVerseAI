@@ -11,6 +11,14 @@ import {
 } from 'lucide-react';
 import { IsometricSceneRenderer } from './IsometricSceneRenderer';
 import { GameHUD } from './GameHUD';
+import {
+  CharacterSheetOverlay,
+  QuestLogOverlay,
+  DiceRollerOverlay,
+  NarrativeLog,
+  type LogEntry,
+  type DiceRollResult
+} from './GameOverlays';
 import { 
   generateMap, 
   hexKey, 
@@ -32,6 +40,8 @@ import {
   type SpawnedEnemy,
   type ReachableHex
 } from '@shared/travelEncounters';
+import type { Character } from '@shared/schema';
+import type { QuestEvent } from '@/lib/QuestOrchestrator';
 
 export interface ExplorationCharacter {
   id: string;
@@ -106,6 +116,17 @@ export interface InlineCombatState {
   roundNumber: number;
 }
 
+interface QuestInfo {
+  id: string;
+  name: string;
+  description: string;
+  objectives: { id: string; type: 'kill' | 'collect' | 'explore' | 'escort' | 'boss'; target: string; count: number; current?: number }[];
+  currentZone?: string;
+  zoneIndex?: number;
+  totalZones?: number;
+  rewards?: { gold?: number; xp?: number; items?: string[] };
+}
+
 interface SoloExplorationProps {
   character: ExplorationCharacter;
   companions: ExplorationCompanion[];
@@ -122,6 +143,10 @@ interface SoloExplorationProps {
   onOpenInventory?: () => void;
   onOpenQuestLog?: () => void;
   onOpenCharacterSheet?: () => void;
+  fullCharacter?: Character | null;
+  questInfo?: QuestInfo | null;
+  questEvents?: readonly QuestEvent[];
+  completedQuests?: string[];
 }
 
 export function SoloExploration({
@@ -139,7 +164,11 @@ export function SoloExploration({
   onEndTurn,
   onOpenInventory,
   onOpenQuestLog,
-  onOpenCharacterSheet
+  onOpenCharacterSheet,
+  fullCharacter,
+  questInfo,
+  questEvents = [],
+  completedQuests = []
 }: SoloExplorationProps) {
   const [zone, setZone] = useState<MapZone | null>(null);
   const [playerPosition, setPlayerPosition] = useState({ q: 0, r: 0 });
@@ -161,6 +190,21 @@ export function SoloExploration({
     maxHp?: number;
   }[]>([]);
   
+  const [showCharacterSheet, setShowCharacterSheet] = useState(false);
+  const [showQuestLog, setShowQuestLog] = useState(false);
+  const [showDiceRoller, setShowDiceRoller] = useState(false);
+  const [narrativeEntries, setNarrativeEntries] = useState<LogEntry[]>([]);
+  
+  const addNarrativeEntry = useCallback((message: string, type: LogEntry['type']) => {
+    const entry: LogEntry = {
+      id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
+      timestamp: Date.now(),
+      message,
+      type
+    };
+    setNarrativeEntries(prev => [...prev.slice(-20), entry]);
+  }, []);
+  
   useEffect(() => {
     const seed = Date.now();
     const newZone = generateMap(mapSize, mapSize, biome, seed);
@@ -171,7 +215,8 @@ export function SoloExploration({
     setTravelState(createTravelState(biome));
     
     addLog(`You enter ${newZone.name}. ${newZone.description}`, 'system');
-  }, [biome, mapSize]);
+    addNarrativeEntry(`You enter ${newZone.name}.`, 'exploration');
+  }, [biome, mapSize, addNarrativeEntry]);
   
   const calculateVisibility = useCallback((pos: { q: number; r: number }) => {
     if (!zone) return new Set<string>();
@@ -503,12 +548,49 @@ export function SoloExploration({
         selectedEnemy={selectedEnemy}
         onRest={handleRest}
         onOpenInventory={onOpenInventory || (() => {})}
-        onOpenQuestLog={onOpenQuestLog || (() => {})}
-        onOpenCharacterSheet={onOpenCharacterSheet || (() => {})}
-        onOpenDiceRoller={() => {}}
+        onOpenQuestLog={() => setShowQuestLog(true)}
+        onOpenCharacterSheet={() => setShowCharacterSheet(true)}
+        onOpenDiceRoller={() => setShowDiceRoller(true)}
         onAttackEnemy={onAttackEnemy}
         onEndTurn={onEndTurn}
         onSelectPartyMember={() => {}}
+      />
+      
+      {/* Narrative Log - Bottom Center */}
+      <div className="absolute bottom-32 left-1/2 -translate-x-1/2 w-[600px] z-20">
+        <NarrativeLog entries={narrativeEntries} />
+      </div>
+      
+      {/* Modal Overlays */}
+      {fullCharacter && (
+        <CharacterSheetOverlay
+          isOpen={showCharacterSheet}
+          onClose={() => setShowCharacterSheet(false)}
+          character={fullCharacter}
+        />
+      )}
+      
+      {questInfo && (
+        <QuestLogOverlay
+          isOpen={showQuestLog}
+          onClose={() => setShowQuestLog(false)}
+          activeQuest={questInfo}
+          completedQuests={completedQuests}
+          questEvents={questEvents as QuestEvent[]}
+        />
+      )}
+      
+      <DiceRollerOverlay
+        isOpen={showDiceRoller}
+        onClose={() => setShowDiceRoller(false)}
+        characterModifiers={{
+          str: Math.floor((character.abilities.str - 10) / 2),
+          dex: Math.floor((character.abilities.dex - 10) / 2),
+          con: Math.floor((character.abilities.con - 10) / 2),
+          int: Math.floor((character.abilities.int - 10) / 2),
+          wis: Math.floor((character.abilities.wis - 10) / 2),
+          cha: Math.floor((character.abilities.cha - 10) / 2)
+        }}
       />
     </div>
   );

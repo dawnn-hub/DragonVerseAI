@@ -2700,15 +2700,21 @@ export default function EchoingThreshold() {
                 description: `${character?.name} carries ${character?.inventory?.length || 0} items.`
               });
             }}
-            onOpenQuestLog={() => {
-              toast({
-                title: 'Quest Log',
-                description: questOrchestrator.currentZone?.name || 'No active quest'
-              });
-            }}
-            onOpenCharacterSheet={() => {
-              window.open(`/characters/${id}/edit`, '_blank');
-            }}
+            onOpenQuestLog={() => {}}
+            onOpenCharacterSheet={() => {}}
+            fullCharacter={character}
+            questInfo={activeQuest ? {
+              id: activeQuest.id,
+              name: activeQuest.name,
+              description: activeQuest.description,
+              objectives: activeQuest.objectives,
+              currentZone: questOrchestrator.currentZone?.name,
+              zoneIndex: questOrchestrator.state.currentZone + 1,
+              totalZones: questOrchestrator.state.totalZones,
+              rewards: activeQuest.rewards
+            } : undefined}
+            questEvents={questOrchestrator.eventLog}
+            completedQuests={[]}
           />
         </div>
       );
