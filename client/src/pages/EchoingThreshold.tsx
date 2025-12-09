@@ -1295,6 +1295,7 @@ export default function EchoingThreshold() {
   const [selectedCompanion, setSelectedCompanion] = useState<Companion | null>(null);
   const [useNewExploration, setUseNewExploration] = useState(true);
   const [explorationBiome, setExplorationBiome] = useState<BiomeType>("forest");
+  const [explorationSeed, setExplorationSeed] = useState<number | null>(null);
   const [gameTime, setGameTime] = useState<GameTime>(() => getGameTimeFromReal());
   
   useEffect(() => {
@@ -1680,6 +1681,8 @@ export default function EchoingThreshold() {
     }
     
     setExplorationBiome(zoneDef.biome as BiomeType);
+    // Generate a new seed for this zone
+    setExplorationSeed(Date.now());
     
     const wisScore = character?.wis || 10;
     const wisMod = Math.floor((wisScore - 10) / 2);
@@ -3677,6 +3680,7 @@ export default function EchoingThreshold() {
             companions={explorationCompanions}
             biome={explorationBiome}
             mapSize={80}
+            mapSeed={explorationSeed ?? undefined}
             combatState={combatState}
             selectedEnemy={selectedEnemy}
             onSelectEnemy={setSelectedEnemy}

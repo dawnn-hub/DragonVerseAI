@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
@@ -133,6 +133,7 @@ interface SoloExplorationProps {
   companions: ExplorationCompanion[];
   biome: BiomeType;
   mapSize?: number;
+  mapSeed?: number;
   onEncounter: (encounter: CombatEncounter) => void;
   onExit: () => void;
   onRest?: (type: 'short' | 'long') => void;
@@ -166,6 +167,7 @@ export function SoloExploration({
   companions,
   biome,
   mapSize = 60,
+  mapSeed,
   onEncounter,
   onExit,
   onRest,
@@ -229,8 +231,15 @@ export function SoloExploration({
     setNarrativeEntries(prev => [...prev.slice(-20), entry]);
   }, []);
   
+  const stableSeedRef = useRef<number | null>(null);
+  
   useEffect(() => {
-    const seed = Date.now();
+    // Use provided seed, or create one on first mount and keep it stable
+    if (stableSeedRef.current === null) {
+      stableSeedRef.current = mapSeed ?? Date.now();
+    }
+    const seed = stableSeedRef.current;
+    
     const newZone = generateMap(mapSize, mapSize, biome, seed);
     setZone(newZone);
     
@@ -240,7 +249,9 @@ export function SoloExploration({
     
     addLog(`You enter ${newZone.name}. ${newZone.description}`, 'system');
     addNarrativeEntry(`You enter ${newZone.name}.`, 'exploration');
-  }, [biome, mapSize, addNarrativeEntry]);
+    // Only regenerate map if biome or mapSize TRULY changes, not on every render
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [biome, mapSize]);
   
   const calculateVisibility = useCallback((pos: { q: number; r: number }) => {
     if (!zone) return new Set<string>();
