@@ -119,6 +119,9 @@ interface SoloExplorationProps {
   onSelectEnemy?: (enemy: CombatEnemy | null) => void;
   onAttackEnemy?: (enemy: CombatEnemy) => void;
   onEndTurn?: () => void;
+  onOpenInventory?: () => void;
+  onOpenQuestLog?: () => void;
+  onOpenCharacterSheet?: () => void;
 }
 
 export function SoloExploration({
@@ -133,7 +136,10 @@ export function SoloExploration({
   selectedEnemy,
   onSelectEnemy,
   onAttackEnemy,
-  onEndTurn
+  onEndTurn,
+  onOpenInventory,
+  onOpenQuestLog,
+  onOpenCharacterSheet
 }: SoloExplorationProps) {
   const [zone, setZone] = useState<MapZone | null>(null);
   const [playerPosition, setPlayerPosition] = useState({ q: 0, r: 0 });
@@ -494,9 +500,9 @@ export function SoloExploration({
         combatState={combatState}
         selectedEnemy={selectedEnemy}
         onRest={handleRest}
-        onOpenInventory={() => {}}
-        onOpenQuestLog={() => {}}
-        onOpenCharacterSheet={() => {}}
+        onOpenInventory={onOpenInventory || (() => {})}
+        onOpenQuestLog={onOpenQuestLog || (() => {})}
+        onOpenCharacterSheet={onOpenCharacterSheet || (() => {})}
         onOpenDiceRoller={() => {}}
         onAttackEnemy={onAttackEnemy}
         onEndTurn={onEndTurn}

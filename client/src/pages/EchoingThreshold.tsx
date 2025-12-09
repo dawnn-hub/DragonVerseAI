@@ -2694,6 +2694,21 @@ export default function EchoingThreshold() {
                   : 'You feel fully refreshed after a good night\'s rest.'
               });
             }}
+            onOpenInventory={() => {
+              toast({
+                title: 'Inventory',
+                description: `${character?.name} carries ${character?.inventory?.length || 0} items.`
+              });
+            }}
+            onOpenQuestLog={() => {
+              toast({
+                title: 'Quest Log',
+                description: questOrchestrator.currentZone?.name || 'No active quest'
+              });
+            }}
+            onOpenCharacterSheet={() => {
+              window.open(`/characters/${id}/edit`, '_blank');
+            }}
           />
         </div>
       );
