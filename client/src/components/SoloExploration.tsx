@@ -14,9 +14,10 @@ import { GameHUD, type ActiveBuff, type PreparedSpell } from './GameHUD';
 import {
   CharacterSheetOverlay,
   QuestLogOverlay,
-  NarrativeLog,
   type LogEntry
 } from './GameOverlays';
+import { CombatLogPanel } from './CombatLogPanel';
+import { Minimap } from './Minimap';
 import { 
   generateMap, 
   hexKey, 
@@ -663,10 +664,20 @@ export function SoloExploration({
         onEndConcentration={onEndConcentration}
       />
       
-      {/* Narrative Log - Bottom Center */}
-      <div className="absolute bottom-32 left-1/2 -translate-x-1/2 w-[600px] z-20">
-        <NarrativeLog entries={narrativeEntries} />
-      </div>
+      {/* Combat Log Panel - Bottom Left */}
+      <CombatLogPanel entries={narrativeEntries} maxVisible={5} />
+      
+      {/* Minimap - Top Right */}
+      <Minimap
+        zone={zone}
+        playerPosition={playerPosition}
+        revealedHexes={revealedHexes}
+        enemies={combatState?.enemies.filter(e => e.position && e.currentHp > 0).map(e => ({
+          id: e.id,
+          position: e.position
+        })) || []}
+        size="medium"
+      />
       
       {/* Modal Overlays */}
       {fullCharacter && (
