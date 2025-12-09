@@ -178,6 +178,8 @@ interface CombatEnemy {
   isActive: boolean;
   attacks: { name: string; damage: string; toHit: number }[];
   cr: number;
+  spriteType?: string;
+  templateId?: string;
   isBoss?: boolean;
   legendaryActions?: number;
   legendaryActionsRemaining?: number;
@@ -2670,7 +2672,9 @@ export default function EchoingThreshold() {
                 cr: 0.5,
                 position: e.position,
                 initiative: 10 + idx,
-                isActive: true
+                isActive: true,
+                spriteType: `enemy_${e.templateId}`,
+                templateId: e.templateId
               }));
               
               const playerDexMod = Math.floor(((character?.dex || 10) - 10) / 2);
