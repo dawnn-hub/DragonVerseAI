@@ -88,7 +88,7 @@ export function BG2GameHUD({
           gridTemplateRows: '1fr 128px'
         }}
       >
-        <div className="row-span-1 pointer-events-auto relative">
+        <div className="row-span-1 pointer-events-auto relative overflow-visible">
           <LeftQuickColumn
             onOpenInventory={onOpenInventory}
             onOpenQuestLog={onOpenQuestLog}

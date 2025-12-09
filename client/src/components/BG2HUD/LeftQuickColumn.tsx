@@ -58,7 +58,7 @@ export function LeftQuickColumn({
       <div className="absolute inset-y-0 right-0 w-[3px] bg-gradient-to-b from-amber-900/80 via-amber-700/60 to-amber-900/80" />
       <div className="absolute inset-y-0 right-[3px] w-[1px] bg-amber-950/80" />
       
-      <div className="relative flex-1 grid grid-cols-1 gap-2 p-3 content-start overflow-y-auto scrollbar-none">
+      <div className="relative flex-1 grid grid-cols-1 gap-2 p-3 content-start overflow-visible">
         {quickActions.map((action) => {
           const Icon = action.icon;
           const isHovered = hoveredSlot === action.id;
