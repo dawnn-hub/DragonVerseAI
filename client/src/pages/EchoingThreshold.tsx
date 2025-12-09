@@ -42,6 +42,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { SoloExploration, type ExplorationCharacter, type ExplorationCompanion } from "@/components/SoloExploration";
+import { CombatLogPanel, type CombatLogEntry } from "@/components/CombatLogPanel";
 import type { BiomeType } from "@shared/mapEngine";
 import { useQuestOrchestrator } from "@/hooks/useQuestOrchestrator";
 import { convertQuestTemplateToQuestBlock } from "@/lib/questAdapter";
@@ -1244,6 +1245,38 @@ export default function EchoingThreshold() {
     legendaryActionsRemaining: number;
     lairActionReady: boolean;
   } | null>(null);
+  
+  const [activityLog, setActivityLog] = useState<CombatLogEntry[]>([]);
+  const lastCombatLogLengthRef = useRef(0);
+  
+  const addActivityLog = useCallback((message: string, type: CombatLogEntry['type'] = 'system', details?: CombatLogEntry['details']) => {
+    setActivityLog(prev => [...prev.slice(-50), {
+      id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
+      message,
+      type,
+      timestamp: Date.now(),
+      details
+    }]);
+  }, []);
+  
+  useEffect(() => {
+    if (combatState && combatState.combatLog.length > lastCombatLogLengthRef.current) {
+      const newEntries = combatState.combatLog.slice(lastCombatLogLengthRef.current);
+      newEntries.forEach(msg => {
+        const type: CombatLogEntry['type'] = msg.toLowerCase().includes('damage') || msg.toLowerCase().includes('hit') 
+          ? 'damage' 
+          : msg.toLowerCase().includes('heal') || msg.toLowerCase().includes('restore')
+          ? 'heal'
+          : msg.toLowerCase().includes('defeat') || msg.toLowerCase().includes('fallen') || msg.toLowerCase().includes('slain')
+          ? 'death'
+          : 'combat';
+        addActivityLog(msg, type);
+      });
+      lastCombatLogLengthRef.current = combatState.combatLog.length;
+    } else if (!combatState) {
+      lastCombatLogLengthRef.current = 0;
+    }
+  }, [combatState?.combatLog.length, addActivityLog]);
 
   const handleQuestEvent = useCallback((event: QuestEvent) => {
     switch (event.type) {
@@ -1252,6 +1285,7 @@ export default function EchoingThreshold() {
           title: `Entering ${event.data.zoneName as string}`,
           description: event.data.isBossZone ? "The boss awaits..." : "Explore carefully.",
         });
+        addActivityLog(`Entered ${event.data.zoneName as string}`, 'exploration');
         break;
       case 'encounter_triggered':
         toast({
@@ -1259,21 +1293,24 @@ export default function EchoingThreshold() {
           description: `${event.data.enemies as number} enemies approach!`,
           variant: "destructive",
         });
+        addActivityLog(`${event.data.enemies as number} enemies approach!`, 'combat');
         break;
       case 'portal_unlock':
         toast({
           title: "Portal Unlocked",
           description: "A new path has opened!",
         });
+        addActivityLog("A portal to the next zone has opened!", 'discovery');
         break;
       case 'quest_complete':
         toast({
           title: "Quest Complete!",
           description: `Finished in ${Math.floor((event.data.totalTime as number) / 60000)} minutes`,
         });
+        addActivityLog("Quest completed!", 'quest');
         break;
     }
-  }, [toast]);
+  }, [toast, addActivityLog]);
 
   const questOrchestrator = useQuestOrchestrator(handleQuestEvent);
 
@@ -3164,18 +3201,6 @@ export default function EchoingThreshold() {
                   </CardContent>
                 </Card>
                 
-                <Card className="bg-stone-900/80 border-stone-700 max-h-40 overflow-hidden">
-                  <CardHeader className="pb-1">
-                    <CardTitle className="text-stone-300 text-xs uppercase tracking-wide">
-                      Combat Log
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="text-xs space-y-1 max-h-28 overflow-y-auto">
-                    {combatState.combatLog.slice(-6).map((log, idx) => (
-                      <div key={idx} className="text-stone-400">{log}</div>
-                    ))}
-                  </CardContent>
-                </Card>
               </>
             )}
             
@@ -3215,6 +3240,11 @@ export default function EchoingThreshold() {
               </Card>
             )}
           </div>
+        </div>
+        
+        {/* Activity Log - Bottom Left */}
+        <div className="absolute bottom-28 left-4 z-30 w-80">
+          <CombatLogPanel entries={activityLog} maxVisible={5} />
         </div>
         
         <div className={`h-24 bg-black/90 border-t ${isInCombat ? 'border-red-900/50' : 'border-amber-900/50'} p-3 flex items-center justify-center gap-2`}>
@@ -4273,22 +4303,12 @@ export default function EchoingThreshold() {
               </Card>
             )}
             
-            <Card className="bg-stone-900/60 border-stone-700">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-stone-300 text-xs flex items-center gap-2">
-                  <Scroll className="w-4 h-4" />
-                  Combat Log
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="max-h-32 overflow-y-auto">
-                <div className="space-y-1 text-xs">
-                  {combatState.combatLog.slice(-8).map((log, idx) => (
-                    <div key={idx} className="text-stone-400">{log}</div>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
           </div>
+        </div>
+        
+        {/* Activity Log - Bottom Left (Boss Combat) */}
+        <div className="absolute bottom-28 left-4 z-30 w-80">
+          <CombatLogPanel entries={activityLog} maxVisible={6} />
         </div>
         
         <div className="h-24 bg-black/90 border-t border-red-900/50 p-3 flex items-center justify-between">
