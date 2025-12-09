@@ -70,6 +70,14 @@ import { SceneLayerManager, type ZoneType } from "@/lib/SceneLayerManager";
 import { VisualSceneComposer, type BiomeType as ComposerBiomeType } from "@/lib/VisualSceneComposer";
 import SceneRenderer from "@/components/SceneRenderer";
 import { getGameTimeFromReal, type GameTime } from "@shared/gameTime";
+import { 
+  processAllEnemyTurns, 
+  type AIEnemy, 
+  type CombatPosition,
+  hexDistance as aiHexDistance,
+  determineAIType,
+  getPreferredRange
+} from "@shared/combatAI";
 
 import tavernBg from "@assets/generated_images/cozy_medieval_tavern_interior.png";
 import eldricPortrait from "@assets/generated_images/grizzled_ranger_eldric_portrait.png";
@@ -222,6 +230,7 @@ interface CombatState {
   companions?: CombatCompanion[];
   activeEncounterId?: string;
   roundNumber: number;
+  playerCombatPosition?: { q: number; r: number };
 }
 
 interface CombatCompanion {
