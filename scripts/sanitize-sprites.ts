@@ -117,6 +117,22 @@ async function main() {
     'isometric_pine_tree_sprite_transparent.png',
     'isometric_boulder_sprite_transparent.png',
     'isometric_bush_sprite_transparent.png',
+    'clean_goblin_sprite.png',
+    'clean_skeleton_sprite.png',
+    'clean_wolf_sprite.png',
+    'clean_zombie_sprite.png',
+    'clean_orc_sprite.png',
+    'clean_spider_sprite.png',
+    'clean_bugbear_sprite.png',
+    'clean_ogre_sprite.png',
+    'clean_bandit_sprite.png',
+    'clean_bandit_captain_sprite.png',
+    'clean_dire_wolf_sprite.png',
+    'clean_troll_sprite.png',
+    'clean_owlbear_sprite.png',
+    'clean_ghoul_sprite.png',
+    'clean_wight_sprite.png',
+    'clean_wraith_sprite.png',
   ];
 
   let successCount = 0;
