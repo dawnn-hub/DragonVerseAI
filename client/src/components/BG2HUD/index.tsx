@@ -5,6 +5,15 @@ import type { Character } from '@shared/schema';
 import type { CombatLogEntry } from '../CombatLogPanel';
 import type { CombatEnemy, InlineCombatState } from '../SoloExploration';
 
+export interface DiceRoll {
+  diceType: number;
+  result: number;
+  modifier?: number;
+  total?: number;
+  label?: string;
+  timestamp: number;
+}
+
 interface BG2GameHUDProps {
   character: {
     id: string;
@@ -27,6 +36,7 @@ interface BG2GameHUDProps {
   combatState?: InlineCombatState | null;
   selectedTargetId?: string | null;
   combatLog?: CombatLogEntry[];
+  lastDiceRoll?: DiceRoll | null;
   onRest: (type: 'short' | 'long') => void;
   onOpenInventory: () => void;
   onOpenQuestLog: () => void;
@@ -44,6 +54,7 @@ export function BG2GameHUD({
   combatState,
   selectedTargetId,
   combatLog = [],
+  lastDiceRoll,
   onRest,
   onOpenInventory,
   onOpenQuestLog,
@@ -145,6 +156,7 @@ export function BG2GameHUD({
             onEndTurn={onEndTurn}
             combatLog={combatLog}
             fullCharacter={fullCharacter}
+            lastDiceRoll={lastDiceRoll}
           />
         </div>
       </div>

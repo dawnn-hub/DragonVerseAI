@@ -2905,6 +2905,14 @@ export default function EchoingThreshold() {
                 description: `${character?.name} casts ${spellName}.`
               });
             }}
+            lastDiceRoll={diceRolls.length > 0 ? {
+              diceType: parseInt(diceRolls[diceRolls.length - 1].dieType.replace('d', '')) || 20,
+              result: diceRolls[diceRolls.length - 1].result,
+              modifier: diceRolls[diceRolls.length - 1].modifier,
+              total: diceRolls[diceRolls.length - 1].total,
+              label: diceRolls[diceRolls.length - 1].label,
+              timestamp: Date.now()
+            } : null}
           />
         </div>
       );

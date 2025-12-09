@@ -31,6 +31,15 @@ interface ActionSlot {
   cooldown?: number;
 }
 
+interface DiceRoll {
+  diceType: number;
+  result: number;
+  modifier?: number;
+  total?: number;
+  label?: string;
+  timestamp: number;
+}
+
 interface BottomCommandBarProps {
   character: {
     id: string;
@@ -54,6 +63,7 @@ interface BottomCommandBarProps {
   onUseAbility?: (abilityName: string) => void;
   combatLog?: CombatLogEntry[];
   fullCharacter?: Character | null;
+  lastDiceRoll?: DiceRoll | null;
 }
 
 function ActionButton({
@@ -135,6 +145,94 @@ function ActionButton({
   );
 }
 
+function DiceIcon({ sides, size = 48 }: { sides: number; size?: number }) {
+  const diceFaces: Record<number, string> = {
+    4: 'M24 8L8 40h32L24 8z',
+    6: 'M8 8h32v32H8V8z',
+    8: 'M24 4L4 24l20 20 20-20L24 4z',
+    10: 'M24 4L8 20v8l16 16 16-16v-8L24 4z',
+    12: 'M24 2L6 12v18l18 10 18-10V12L24 2z',
+    20: 'M24 2L4 16v16l20 14 20-14V16L24 2z'
+  };
+  
+  return (
+    <svg 
+      viewBox="0 0 48 48" 
+      width={size} 
+      height={size}
+      className="drop-shadow-lg"
+    >
+      <defs>
+        <linearGradient id="diceGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#fbbf24" />
+          <stop offset="50%" stopColor="#d97706" />
+          <stop offset="100%" stopColor="#92400e" />
+        </linearGradient>
+        <filter id="diceShadow">
+          <feDropShadow dx="1" dy="2" stdDeviation="2" floodOpacity="0.5" />
+        </filter>
+      </defs>
+      <path
+        d={diceFaces[sides] || diceFaces[20]}
+        fill="url(#diceGradient)"
+        stroke="#78350f"
+        strokeWidth="2"
+        filter="url(#diceShadow)"
+      />
+      <text
+        x="24"
+        y="28"
+        textAnchor="middle"
+        fill="#1c1917"
+        fontSize="12"
+        fontWeight="bold"
+        fontFamily="serif"
+      >
+        d{sides}
+      </text>
+    </svg>
+  );
+}
+
+function DiceDisplay({ diceRoll }: { diceRoll: DiceRoll | null | undefined }) {
+  if (!diceRoll) {
+    return (
+      <div className="flex flex-col items-center justify-center h-full gap-1 opacity-40">
+        <DiceIcon sides={20} size={40} />
+        <span className="text-stone-500 text-[10px] font-serif">No roll</span>
+      </div>
+    );
+  }
+  
+  const isNat20 = diceRoll.diceType === 20 && diceRoll.result === 20;
+  const isNat1 = diceRoll.diceType === 20 && diceRoll.result === 1;
+  
+  return (
+    <div className={`
+      flex flex-col items-center justify-center h-full gap-0.5
+      ${isNat20 ? 'animate-pulse' : ''}
+    `}>
+      <DiceIcon sides={diceRoll.diceType} size={36} />
+      <div className={`
+        text-2xl font-bold font-serif drop-shadow-lg
+        ${isNat20 ? 'text-green-400' : isNat1 ? 'text-red-400' : 'text-amber-200'}
+      `}>
+        {diceRoll.result}
+      </div>
+      {diceRoll.modifier !== undefined && diceRoll.modifier !== 0 && (
+        <div className="text-[10px] text-stone-400 font-mono">
+          {diceRoll.modifier >= 0 ? '+' : ''}{diceRoll.modifier} = {diceRoll.total ?? (diceRoll.result + diceRoll.modifier)}
+        </div>
+      )}
+      {diceRoll.label && (
+        <div className="text-[9px] text-amber-400/70 font-serif truncate max-w-full">
+          {diceRoll.label}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function BottomCommandBar({
   character,
   isInCombat,
@@ -148,7 +246,8 @@ export function BottomCommandBar({
   onEndTurn,
   onUseAbility,
   combatLog = [],
-  fullCharacter
+  fullCharacter,
+  lastDiceRoll
 }: BottomCommandBarProps) {
   const [hoveredSlot, setHoveredSlot] = useState<string | null>(null);
   
@@ -279,7 +378,11 @@ export function BottomCommandBar({
         ))}
       </div>
       
-      <div className="absolute right-[280px] top-2 bottom-2 w-[2px] bg-gradient-to-b from-amber-800/50 via-amber-600/30 to-amber-800/50" />
+      <div className="absolute right-[360px] top-2 bottom-2 w-[2px] bg-gradient-to-b from-amber-800/50 via-amber-600/30 to-amber-800/50" />
+      
+      <div className="relative w-20 h-full flex flex-col items-center justify-center p-1 border-r border-amber-900/30">
+        <DiceDisplay diceRoll={lastDiceRoll} />
+      </div>
       
       <div className="relative w-[280px] h-full flex flex-col p-2">
         <div className="flex items-center gap-1.5 mb-1">

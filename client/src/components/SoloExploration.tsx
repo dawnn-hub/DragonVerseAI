@@ -10,7 +10,7 @@ import {
   AlertTriangle
 } from 'lucide-react';
 import { IsometricSceneRenderer } from './IsometricSceneRenderer';
-import { BG2GameHUD } from './BG2HUD';
+import { BG2GameHUD, type DiceRoll } from './BG2HUD';
 import {
   CharacterSheetOverlay,
   QuestLogOverlay
@@ -154,6 +154,7 @@ interface SoloExplorationProps {
   concentrationSpell?: { name: string; duration: number } | null;
   onCastSpell?: (spellName: string) => void;
   onEndConcentration?: () => void;
+  lastDiceRoll?: DiceRoll | null;
 }
 
 export function SoloExploration({
@@ -181,7 +182,8 @@ export function SoloExploration({
   weatherType,
   concentrationSpell,
   onCastSpell,
-  onEndConcentration
+  onEndConcentration,
+  lastDiceRoll
 }: SoloExplorationProps) {
   const [zone, setZone] = useState<MapZone | null>(null);
   const [playerPosition, setPlayerPosition] = useState({ q: 0, r: 0 });
@@ -610,6 +612,7 @@ export function SoloExploration({
         onSelectTarget={handleSelectTarget}
         onCastSpell={onCastSpell}
         fullCharacter={fullCharacter}
+        lastDiceRoll={lastDiceRoll}
       />
       
       {/* Minimap - positioned to avoid portrait column overlap */}
