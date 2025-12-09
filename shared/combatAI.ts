@@ -199,9 +199,18 @@ function findKitePosition(
   grid: CombatGrid,
   allEnemies: AIEnemy[]
 ): CombatPosition | null {
-  const neighbors = getHexNeighbors(enemy.position.q, enemy.position.r);
+  const safeEnemyPos: CombatPosition = {
+    q: enemy.position?.q ?? 0,
+    r: enemy.position?.r ?? 0
+  };
+  const safePlayerPos: CombatPosition = {
+    q: playerPos?.q ?? 0,
+    r: playerPos?.r ?? 0
+  };
+  
+  const neighbors = getHexNeighbors(safeEnemyPos.q, safeEnemyPos.r);
   let bestPos: CombatPosition | null = null;
-  let bestDistance = hexDistance(enemy.position, playerPos);
+  let bestDistance = hexDistance(safeEnemyPos, safePlayerPos);
   
   const preferredRange = enemy.preferredRange || 6;
   
@@ -211,7 +220,7 @@ function findKitePosition(
     
     if (!cell || !cell.isWalkable || cell.isOccupied) continue;
     
-    const distToPlayer = hexDistance(neighbor, playerPos);
+    const distToPlayer = hexDistance(neighbor, safePlayerPos);
     
     if (distToPlayer > bestDistance && distToPlayer <= preferredRange + 2) {
       bestDistance = distToPlayer;
@@ -287,16 +296,39 @@ export function planEnemyTurn(
   allEnemies: AIEnemy[]
 ): AIAction[] {
   const actions: AIAction[] = [];
-  const distanceToPlayer = hexDistance(enemy.position, playerPos);
+  
+  if (!enemy) {
+    return [{ type: 'none', message: 'Enemy cannot act.' }];
+  }
+  
+  const safeEnemyPos: CombatPosition = {
+    q: enemy.position?.q ?? 0,
+    r: enemy.position?.r ?? 0
+  };
+  
+  const safePlayerPos: CombatPosition = {
+    q: playerPos?.q ?? 0,
+    r: playerPos?.r ?? 0
+  };
+  
+  const safeEnemy: AIEnemy = {
+    ...enemy,
+    position: safeEnemyPos,
+    speed: enemy.speed ?? 30,
+    movementRemaining: enemy.movementRemaining ?? enemy.speed ?? 30
+  };
+  
+  const distanceToPlayer = hexDistance(safeEnemyPos, safePlayerPos);
   const distanceFeet = distanceToPlayer * 5;
   
   const occupiedByOthers = new Set<string>();
   allEnemies.forEach(e => {
     if (e.id !== enemy.id && e.isActive) {
-      occupiedByOthers.add(hexKey(e.position.q, e.position.r));
+      const ePos = { q: e.position?.q ?? 0, r: e.position?.r ?? 0 };
+      occupiedByOthers.add(hexKey(ePos.q, ePos.r));
     }
   });
-  occupiedByOthers.add(hexKey(playerPos.q, playerPos.r));
+  occupiedByOthers.add(hexKey(safePlayerPos.q, safePlayerPos.r));
   
   const tempGrid = { ...grid, cells: new Map(grid.cells) };
   occupiedByOthers.forEach(key => {
@@ -306,21 +338,21 @@ export function planEnemyTurn(
     }
   });
   
-  const bestAttack = findBestAttackForEnemy(enemy, distanceFeet);
+  const bestAttack = findBestAttackForEnemy(safeEnemy, distanceFeet);
   
   if (bestAttack.inRange) {
-    if ((enemy.aiType === 'ranged' || enemy.aiType === 'caster') && distanceToPlayer <= 2) {
-      const kitePosition = findKitePosition(enemy, playerPos, tempGrid, allEnemies);
+    if ((safeEnemy.aiType === 'ranged' || safeEnemy.aiType === 'caster') && distanceToPlayer <= 2) {
+      const kitePosition = findKitePosition(safeEnemy, safePlayerPos, tempGrid, allEnemies);
       if (kitePosition) {
-        const kiteDist = hexDistance(enemy.position, kitePosition);
+        const kiteDist = hexDistance(safeEnemyPos, kitePosition);
         const movementUsed = kiteDist * 5;
         
-        if (movementUsed <= enemy.movementRemaining) {
+        if (movementUsed <= safeEnemy.movementRemaining) {
           actions.push({
             type: 'move',
             targetPosition: kitePosition,
             movementUsed,
-            message: `${enemy.name} moves back ${movementUsed}ft to maintain distance.`
+            message: `${safeEnemy.name} moves back ${movementUsed}ft to maintain distance.`
           });
         }
       }
@@ -329,13 +361,13 @@ export function planEnemyTurn(
     actions.push({
       type: 'attack',
       attack: bestAttack.attack,
-      message: `${enemy.name} attacks with ${bestAttack.attack.name}!`
+      message: `${safeEnemy.name} attacks with ${bestAttack.attack.name}!`
     });
     return actions;
   }
   
-  const maxHexes = Math.floor(enemy.movementRemaining / 5);
-  const path = findPath(enemy.position, playerPos, tempGrid, maxHexes, true);
+  const maxHexes = Math.floor(safeEnemy.movementRemaining / 5);
+  const path = findPath(safeEnemyPos, safePlayerPos, tempGrid, maxHexes, true);
   
   if (path.length > 0) {
     const hexesToMove = Math.min(path.length, maxHexes);
@@ -348,23 +380,23 @@ export function planEnemyTurn(
       targetPosition: newPosition,
       path: movePath,
       movementUsed,
-      message: `${enemy.name} moves ${movementUsed}ft toward you.`
+      message: `${safeEnemy.name} moves ${movementUsed}ft toward you.`
     });
     
-    const newDistance = hexDistance(newPosition, playerPos);
+    const newDistance = hexDistance(newPosition, safePlayerPos);
     const newDistanceFeet = newDistance * 5;
-    const attackAfterMove = findBestAttackForEnemy(enemy, newDistanceFeet);
+    const attackAfterMove = findBestAttackForEnemy(safeEnemy, newDistanceFeet);
     
     if (attackAfterMove.inRange) {
       actions.push({
         type: 'attack',
         attack: attackAfterMove.attack,
-        message: `${enemy.name} attacks with ${attackAfterMove.attack.name}!`
+        message: `${safeEnemy.name} attacks with ${attackAfterMove.attack.name}!`
       });
     }
   } else {
     if (distanceToPlayer > 1) {
-      const adjacentHexes = getHexNeighbors(playerPos.q, playerPos.r);
+      const adjacentHexes = getHexNeighbors(safePlayerPos.q, safePlayerPos.r);
       let bestAdjacentPath: CombatPosition[] = [];
       let bestPathLength = Infinity;
       
@@ -373,7 +405,7 @@ export function planEnemyTurn(
         const cell = tempGrid.cells.get(adjKey);
         if (!cell || !cell.isWalkable || cell.isOccupied) continue;
         
-        const testPath = findPath(enemy.position, adjHex, tempGrid, maxHexes, false);
+        const testPath = findPath(safeEnemyPos, adjHex, tempGrid, maxHexes, false);
         if (testPath.length > 0 && testPath.length < bestPathLength) {
           bestAdjacentPath = testPath;
           bestPathLength = testPath.length;
@@ -391,24 +423,24 @@ export function planEnemyTurn(
           targetPosition: newPosition,
           path: movePath,
           movementUsed,
-          message: `${enemy.name} moves ${movementUsed}ft toward you.`
+          message: `${safeEnemy.name} moves ${movementUsed}ft toward you.`
         });
         
-        const newDistance = hexDistance(newPosition, playerPos);
+        const newDistance = hexDistance(newPosition, safePlayerPos);
         const newDistanceFeet = newDistance * 5;
-        const attackAfterMove = findBestAttackForEnemy(enemy, newDistanceFeet);
+        const attackAfterMove = findBestAttackForEnemy(safeEnemy, newDistanceFeet);
         
         if (attackAfterMove.inRange) {
           actions.push({
             type: 'attack',
             attack: attackAfterMove.attack,
-            message: `${enemy.name} attacks with ${attackAfterMove.attack.name}!`
+            message: `${safeEnemy.name} attacks with ${attackAfterMove.attack.name}!`
           });
         }
       } else {
         actions.push({
           type: 'none',
-          message: `${enemy.name} cannot reach you (${Math.round(distanceFeet)}ft away).`
+          message: `${safeEnemy.name} cannot reach you (${Math.round(distanceFeet)}ft away).`
         });
       }
     }
@@ -427,28 +459,30 @@ export function planEnemyTurn(
 function findBestAttackForEnemy(
   enemy: AIEnemy,
   distanceFeet: number
-): { attack: { name: string; damage: string; toHit: number }; inRange: boolean; inLongRange: boolean } {
-  if (!enemy.attacks || enemy.attacks.length === 0) {
+): { attack: { name: string; damage: string; toHit: number; range?: { type: string; normal: number; long?: number } }; inRange: boolean; inLongRange: boolean } {
+  if (!enemy || !enemy.attacks || enemy.attacks.length === 0) {
     return {
-      attack: { name: 'Unarmed Strike', damage: '1d4', toHit: 2 },
+      attack: { name: 'Unarmed Strike', damage: '1d4', toHit: 2, range: { type: 'melee', normal: 5 } },
       inRange: distanceFeet <= 5,
       inLongRange: false
     };
   }
+  
+  const safeDistance = Math.max(0, distanceFeet ?? 0);
   
   for (const attack of enemy.attacks) {
     const range = attack.range;
     
     if (!range || range.type === 'melee') {
       const meleeRange = range?.normal || 5;
-      if (distanceFeet <= meleeRange) {
+      if (safeDistance <= meleeRange) {
         return { attack, inRange: true, inLongRange: false };
       }
     } else if (range.type === 'ranged' || range.type === 'spell') {
-      if (distanceFeet <= range.normal) {
+      if (safeDistance <= range.normal) {
         return { attack, inRange: true, inLongRange: false };
       }
-      if (range.long && distanceFeet <= range.long) {
+      if (range.long && safeDistance <= range.long) {
         return { attack, inRange: true, inLongRange: true };
       }
     }
@@ -570,14 +604,36 @@ export function processAllEnemyTurns(
   playerNewHP: number;
   allLogs: string[];
 } {
-  const grid = createCombatGrid(playerPos, enemies, 20, terrainBlocks);
+  if (!enemies || enemies.length === 0) {
+    return { updatedEnemies: [], totalDamage: 0, playerNewHP: playerHP, allLogs: [] };
+  }
   
-  let currentEnemies: AIEnemy[] = enemies.map(e => ({
+  const safePlayerPos: CombatPosition = {
+    q: playerPos?.q ?? 0,
+    r: playerPos?.r ?? 0
+  };
+  
+  const normalizedEnemies: AIEnemy[] = enemies.map((e, idx) => ({
     ...e,
-    movementRemaining: e.speed,
+    id: e.id || `enemy_${idx}`,
+    name: e.name || 'Enemy',
+    position: {
+      q: e.position?.q ?? (idx + 1),
+      r: e.position?.r ?? 0
+    },
+    speed: e.speed ?? 30,
+    movementRemaining: e.movementRemaining ?? e.speed ?? 30,
+    isActive: e.isActive ?? true,
+    aiType: e.aiType ?? 'melee',
+    preferredRange: e.preferredRange ?? 1,
+    attacks: e.attacks ?? [{ name: 'Attack', damage: '1d6', toHit: 4, range: { type: 'melee', normal: 5 } }],
     hasActed: false,
     hasMoved: false
   }));
+  
+  const grid = createCombatGrid(safePlayerPos, normalizedEnemies, 20, terrainBlocks);
+  
+  let currentEnemies: AIEnemy[] = normalizedEnemies;
   
   let totalDamage = 0;
   let currentPlayerHP = playerHP;
@@ -587,9 +643,9 @@ export function processAllEnemyTurns(
     const enemy = currentEnemies[i];
     if (!enemy.isActive) continue;
     
-    const updatedGrid = createCombatGrid(playerPos, currentEnemies, 20, terrainBlocks);
+    const updatedGrid = createCombatGrid(safePlayerPos, currentEnemies, 20, terrainBlocks);
     
-    const actions = planEnemyTurn(enemy, playerPos, updatedGrid, currentEnemies);
+    const actions = planEnemyTurn(enemy, safePlayerPos, updatedGrid, currentEnemies);
     const result = executeEnemyActions(enemy, actions, playerAC, currentPlayerHP);
     
     currentEnemies[i] = result.updatedEnemy;

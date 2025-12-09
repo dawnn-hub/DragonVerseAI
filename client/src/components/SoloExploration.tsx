@@ -79,6 +79,7 @@ interface CombatEncounter {
   description: string;
   initiative: 'player' | 'enemy';
   type: 'ambush' | 'patrol' | 'lair' | 'event';
+  playerPosition: { q: number; r: number };
 }
 
 interface ExplorationLog {
@@ -535,10 +536,11 @@ export function SoloExploration({
         enemies: result.enemies,
         description: result.description,
         initiative: result.initiative,
-        type: result.encounterType as 'ambush' | 'patrol' | 'lair' | 'event'
+        type: result.encounterType as 'ambush' | 'patrol' | 'lair' | 'event',
+        playerPosition: { ...playerPosition }
       });
     }, 1500);
-  }, [addLog, onEncounter]);
+  }, [addLog, onEncounter, playerPosition]);
   
   const handlePointOfInterest = useCallback((hex: HexCell) => {
     switch (hex.pointOfInterest) {

@@ -3733,14 +3733,9 @@ export default function EchoingThreshold() {
               }
             }}
             onEncounter={(encounter) => {
-              const playerPos = encounter.enemies[0]?.position 
-                ? { 
-                    q: encounter.enemies[0].position.q - 1, 
-                    r: encounter.enemies[0].position.r 
-                  }
+              const combatOrigin = encounter.playerPosition 
+                ? { ...encounter.playerPosition }
                 : { q: 0, r: 0 };
-              
-              const combatOrigin = { ...playerPos };
               
               const enemies: CombatEnemy[] = encounter.enemies.map((e, idx) => ({
                 id: e.id,
