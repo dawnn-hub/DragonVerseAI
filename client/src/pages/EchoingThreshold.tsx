@@ -2154,15 +2154,16 @@ export default function EchoingThreshold() {
     }
     
     const bossSpawn = validSpawns[0];
-    const boss: CombatEnemy = {
-      id: `boss-${bossId}-${Date.now()}`,
-      ...bossTemplate,
-      currentHp: bossTemplate.maxHp,
-      position: { q: bossSpawn.q, r: bossSpawn.r },
-      initiative: Math.floor(Math.random() * 20) + 1 + 3,
-      isActive: true,
-      movementRemaining: bossTemplate.speed,
-    };
+    const bossInitiative = Math.floor(Math.random() * 20) + 1 + 3;
+    const boss: CombatEnemy = createCombatEnemy(
+      {
+        ...bossTemplate,
+        currentHp: bossTemplate.maxHp,
+      },
+      `boss-${bossId}-${Date.now()}`,
+      { q: bossSpawn.q, r: bossSpawn.r },
+      bossInitiative
+    );
     
     const dexMod = getAbilityMod(character.dex);
     const playerInit = Math.floor(Math.random() * 20) + 1 + dexMod;
@@ -2530,15 +2531,15 @@ export default function EchoingThreshold() {
         
         const enemyDexMod = Math.floor(Math.random() * 4) - 1;
         
-        enemies.push({
-          id: `enemy-${enemies.length}-${Date.now()}`,
-          ...monsterTemplate,
-          currentHp: monsterTemplate.maxHp,
-          position: { q: spawn.q, r: spawn.r },
-          initiative: Math.floor(Math.random() * 20) + 1 + enemyDexMod,
-          isActive: true,
-          movementRemaining: monsterTemplate.speed,
-        });
+        enemies.push(createCombatEnemy(
+          {
+            ...monsterTemplate,
+            currentHp: monsterTemplate.maxHp,
+          },
+          `enemy-${enemies.length}-${Date.now()}`,
+          { q: spawn.q, r: spawn.r },
+          Math.floor(Math.random() * 20) + 1 + enemyDexMod
+        ));
       }
     } else {
       const baseEnemyCount = Math.floor(Math.random() * 2) + 1 + (zone.encounterDensity === "high" ? 1 : 0);
@@ -2556,15 +2557,15 @@ export default function EchoingThreshold() {
         
         const enemyDexMod = Math.floor(Math.random() * 4) - 1;
         
-        enemies.push({
-          id: `enemy-${i}-${Date.now()}`,
-          ...monsterTemplate,
-          currentHp: monsterTemplate.maxHp,
-          position: { q: spawn.q, r: spawn.r },
-          initiative: Math.floor(Math.random() * 20) + 1 + enemyDexMod,
-          isActive: true,
-          movementRemaining: monsterTemplate.speed,
-        });
+        enemies.push(createCombatEnemy(
+          {
+            ...monsterTemplate,
+            currentHp: monsterTemplate.maxHp,
+          },
+          `enemy-${i}-${Date.now()}`,
+          { q: spawn.q, r: spawn.r },
+          Math.floor(Math.random() * 20) + 1 + enemyDexMod
+        ));
       }
     }
     
