@@ -307,7 +307,7 @@ const EQUIPMENT_BY_CLASS: Record<string, { weapons: NPCEquipmentItem[]; armor: N
   },
 };
 
-const PREPARED_SPELLS_BY_CLASS: Record<string, Record<number, { cantrips: string[]; spells: string[] }>> = {
+export const PREPARED_SPELLS_BY_CLASS: Record<string, Record<number, { cantrips: string[]; spells: string[] }>> = {
   cleric: {
     1: { cantrips: ['Sacred Flame', 'Spare the Dying', 'Guidance'], spells: ['Cure Wounds', 'Healing Word', 'Bless', 'Shield of Faith'] },
     2: { cantrips: ['Sacred Flame', 'Spare the Dying', 'Guidance'], spells: ['Cure Wounds', 'Healing Word', 'Bless', 'Shield of Faith', 'Guiding Bolt'] },

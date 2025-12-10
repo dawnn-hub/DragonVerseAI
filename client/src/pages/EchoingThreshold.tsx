@@ -83,6 +83,11 @@ import {
   getPreferredRange,
   selectBestTarget,
   assessThreat,
+} from "@shared/combatAI";
+import {
+  PREPARED_SPELLS_BY_CLASS,
+} from "@shared/npcCompanions";
+import {
   createCombatGrid,
   planEnemyTurn,
   executeEnemyActions,
@@ -278,7 +283,7 @@ interface HexCell {
   isObjective: boolean;
   isPortal: boolean;
   encounterType?: string;
-  occupiedBy?: "player" | "enemy" | "npc";
+  occupiedBy?: "player" | "enemy" | "npc" | "companion";
 }
 
 interface MapState {
@@ -400,12 +405,14 @@ interface Companion {
   name: string;
   class: string;
   level: number;
-  portrait: string;
+  portrait: string | undefined;
   description: string;
   maxHp: number;
   ac: number;
   attacks: { name: string; damage: string; toHit: number }[];
   abilities: string[];
+  preparedSpells: string[];
+  knownCantrips: string[];
 }
 
 type PartialCombatEnemy = Omit<CombatEnemy, "id" | "position" | "initiative" | "isActive" | "movementRemaining" | "conditions" | "hasUsedReaction" | "temporaryHp" | "specialResistances"> & {
@@ -530,8 +537,8 @@ function createCombatCompanion(
     conditions: [],
     concentration: undefined,
     spellSlots: spellSlotsFormatted,
-    preparedSpells: [],
-    knownCantrips: [],
+    preparedSpells: companion.preparedSpells || [],
+    knownCantrips: companion.knownCantrips || [],
     classResources,
     extraAttacksRemaining: attackCount,
   };
@@ -876,6 +883,24 @@ function getScaledCompanions(playerLevel: number): Companion[] {
     const conMod = 2;
     const maxHp = hitDie + (hitDie / 2 + 1 + conMod) * (playerLevel - 1);
     
+    // Get spells based on class and level using shared spell table
+    let preparedSpells: string[] = [];
+    let knownCantrips: string[] = [];
+    
+    const classSpells = PREPARED_SPELLS_BY_CLASS[classLower];
+    if (classSpells) {
+      const spellLevel = Object.keys(classSpells)
+        .map(Number)
+        .filter(l => l <= playerLevel)
+        .sort((a, b) => b - a)[0] || 1;
+      
+      const spells = classSpells[spellLevel];
+      if (spells) {
+        preparedSpells = spells.spells;
+        knownCantrips = spells.cantrips;
+      }
+    }
+    
     return {
       id: template.id,
       name: template.name,
@@ -887,6 +912,8 @@ function getScaledCompanions(playerLevel: number): Companion[] {
       ac: baseAc,
       attacks,
       abilities,
+      preparedSpells,
+      knownCantrips,
     };
   });
 }
@@ -4557,10 +4584,22 @@ export default function EchoingThreshold() {
           e.position.r === combatR && 
           e.isActive
         );
-        if (hasEnemy && !c.occupiedBy) {
+        const hasCompanion = updatedCompanions.some(comp => 
+          comp.position.q === combatQ && 
+          comp.position.r === combatR && 
+          comp.isActive
+        );
+        
+        // Preserve player/npc markers
+        const isPlayerCell = c.occupiedBy === "player" || c.occupiedBy === "npc";
+        
+        if (hasEnemy && !isPlayerCell) {
           return { ...c, occupiedBy: "enemy" as const };
         }
-        if (!hasEnemy && c.occupiedBy === "enemy") {
+        if (hasCompanion && !isPlayerCell && !hasEnemy) {
+          return { ...c, occupiedBy: "companion" as const };
+        }
+        if (!hasEnemy && !hasCompanion && (c.occupiedBy === "enemy" || c.occupiedBy === "companion")) {
           return { ...c, occupiedBy: undefined };
         }
         return c;
@@ -5334,10 +5373,23 @@ export default function EchoingThreshold() {
           e.position.r === combatR && 
           e.isActive
         );
-        if (hasEnemy && !c.occupiedBy) {
+        const hasCompanion = updatedCompanions.some(comp => 
+          comp.position.q === combatQ && 
+          comp.position.r === combatR && 
+          comp.isActive
+        );
+        
+        // Update cell occupied status based on new positions - preserve player/npc markers
+        const isPlayerCell = c.occupiedBy === "player" || c.occupiedBy === "npc";
+        
+        if (hasEnemy && !isPlayerCell) {
           return { ...c, occupiedBy: "enemy" as const };
         }
-        if (!hasEnemy && c.occupiedBy === "enemy") {
+        if (hasCompanion && !isPlayerCell && !hasEnemy) {
+          return { ...c, occupiedBy: "companion" as const };
+        }
+        // Clear only enemy/companion status from cells they've vacated
+        if (!hasEnemy && !hasCompanion && (c.occupiedBy === "enemy" || c.occupiedBy === "companion")) {
           return { ...c, occupiedBy: undefined };
         }
         return c;
@@ -6787,10 +6839,10 @@ export default function EchoingThreshold() {
           </div>
         </header>
         
-        {/* Turn Progress Wheel for combat */}
+        {/* Turn Progress Wheel for combat - uses turnProgressState.isVisible directly */}
         {isInCombat && (
           <TurnProgressWheel
-            isVisible={turnProgressState.isVisible && !isPlayerTurn}
+            isVisible={turnProgressState.isVisible}
             currentTurn={turnProgressState.currentActor}
             actionMessage={turnProgressState.actionMessage}
             progress={turnProgressState.progress}
@@ -8374,7 +8426,7 @@ export default function EchoingThreshold() {
         </header>
         
         <TurnProgressWheel
-          isVisible={turnProgressState.isVisible && !isPlayerTurn}
+          isVisible={turnProgressState.isVisible}
           currentTurn={turnProgressState.currentActor}
           actionMessage={turnProgressState.actionMessage}
           progress={turnProgressState.progress}
