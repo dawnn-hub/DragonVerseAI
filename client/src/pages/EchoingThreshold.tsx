@@ -1683,6 +1683,23 @@ async function purchaseItem(characterId: string, itemName: string, price: number
   return res.json();
 }
 
+async function updateQuestProgress(
+  characterId: string, 
+  questId: string, 
+  defeatedEnemyNames: string[]
+): Promise<any> {
+  const res = await fetch(`/api/threshold/${characterId}/update-progress`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ questId, defeatedEnemyNames }),
+  });
+  if (!res.ok) {
+    const err = await res.json();
+    throw new Error(err.error || "Failed to update progress");
+  }
+  return res.json();
+}
+
 export default function EchoingThreshold() {
   const { id } = useParams<{ id: string }>();
   const { toast } = useToast();
@@ -1957,6 +1974,15 @@ export default function EchoingThreshold() {
   const purchaseMutation = useMutation({
     mutationFn: ({ itemName, price }: { itemName: string; price: number }) => 
       purchaseItem(id!, itemName, price),
+    onSuccess: () => {
+      refetch();
+      queryClient.invalidateQueries({ queryKey: ["threshold-session", id] });
+    },
+  });
+
+  const updateProgressMutation = useMutation({
+    mutationFn: ({ questId, defeatedEnemyNames }: { questId: string; defeatedEnemyNames: string[] }) => 
+      updateQuestProgress(id!, questId, defeatedEnemyNames),
     onSuccess: () => {
       refetch();
       queryClient.invalidateQueries({ queryKey: ["threshold-session", id] });
@@ -3632,11 +3658,16 @@ export default function EchoingThreshold() {
     }
     
     if (victory) {
-      // Use new D&D 5e loot engine that respects creature types
       const defeatedEnemies = combatState.enemies.filter(e => !e.isActive);
       const enemyNames: string[] = defeatedEnemies.map(e => e.name);
       
-      // Generate loot using the comprehensive loot engine
+      if (activeQuest && enemyNames.length > 0) {
+        updateProgressMutation.mutate({
+          questId: activeQuest.id,
+          defeatedEnemyNames: enemyNames,
+        });
+      }
+      
       const lootResult = generateCombatLoot(
         defeatedEnemies.map(e => ({
           name: e.name,
@@ -3645,13 +3676,11 @@ export default function EchoingThreshold() {
         }))
       );
       
-      // Log creature types for debugging
       defeatedEnemies.forEach(e => {
         const creatureType = getCreatureType(e.name);
         console.log(`[Loot] ${e.name} is a ${creatureType} (CR ${e.cr})`);
       });
       
-      // Convert items to the expected format
       const lootItems = lootResult.items.map(item => ({
         name: item.name,
         rarity: item.rarity,
@@ -3660,7 +3689,6 @@ export default function EchoingThreshold() {
         category: item.category
       }));
       
-      // Show victory modal with rewards
       setVictoryRewards({
         xp: lootResult.xp,
         gold: lootResult.gold,
@@ -3669,7 +3697,6 @@ export default function EchoingThreshold() {
         defeatedEnemies: enemyNames,
       });
     } else {
-      // Defeat - just show toast
       toast({
         title: "Defeated!",
         description: "You have been defeated...",
@@ -3683,7 +3710,7 @@ export default function EchoingThreshold() {
     if (mapState) {
       calculateMovementRange(mapState.playerPosition, mapState.cells);
     }
-  }, [combatState, mapState, toast, questOrchestrator]);
+  }, [combatState, mapState, toast, questOrchestrator, activeQuest, updateProgressMutation]);
   
   // Helper: Get spellcasting ability score for this character's class
   const getSpellcastingAbilityScore = useCallback((char: Character): number => {

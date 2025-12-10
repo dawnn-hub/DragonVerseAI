@@ -6,6 +6,8 @@ import type {
 } from './questSchema';
 import type { HexCell, MapZone } from './mapEngine';
 import { hexKey, hexDistance, getHexNeighbors } from './mapEngine';
+import { MONSTER_REGISTRY, type MonsterRegistryEntry } from './monsterRegistry';
+import { resolveMonsterPool, getEncounterMonstersForZone } from './questMonsterResolver';
 
 export interface PlannedEncounter {
   id: string;
@@ -46,26 +48,24 @@ export interface PhaseTriggeredEffect {
   effectType: string;
 }
 
-const MONSTER_CR_DATABASE: Record<string, { cr: number; role: string; preferredTerrain: string[] }> = {
-  'spider': { cr: 1, role: 'minion', preferredTerrain: ['cave_floor', 'dungeon_floor', 'grass'] },
-  'goblin': { cr: 0.25, role: 'minion', preferredTerrain: ['cave_floor', 'grass', 'dirt'] },
-  'bugbear': { cr: 1, role: 'elite', preferredTerrain: ['dungeon_floor', 'cave_floor'] },
-  'orc': { cr: 0.5, role: 'minion', preferredTerrain: ['grass', 'dirt', 'cave_floor'] },
-  'ogre': { cr: 2, role: 'leader', preferredTerrain: ['dungeon_floor', 'dirt', 'cave_floor'] },
-  'skeleton': { cr: 0.25, role: 'minion', preferredTerrain: ['dungeon_floor', 'cave_floor'] },
-  'zombie': { cr: 0.25, role: 'minion', preferredTerrain: ['dungeon_floor', 'cave_floor'] },
-  'ghoul': { cr: 1, role: 'elite', preferredTerrain: ['dungeon_floor', 'cave_floor'] },
-  'wight': { cr: 3, role: 'elite', preferredTerrain: ['dungeon_floor', 'cave_floor'] },
-  'wraith': { cr: 5, role: 'leader', preferredTerrain: ['dungeon_floor', 'cave_floor'] },
-  'wolf': { cr: 0.25, role: 'minion', preferredTerrain: ['grass', 'dirt'] },
-  'dire_wolf': { cr: 1, role: 'leader', preferredTerrain: ['grass', 'dirt', 'snow'] },
-  'owlbear': { cr: 3, role: 'elite', preferredTerrain: ['grass', 'forest', 'cave_floor'] },
-  'troll': { cr: 5, role: 'leader', preferredTerrain: ['cave_floor', 'swamp', 'dungeon_floor'] },
-  'bandit': { cr: 0.125, role: 'minion', preferredTerrain: ['grass', 'dirt', 'cave_floor'] },
-  'bandit_captain': { cr: 2, role: 'leader', preferredTerrain: ['dungeon_floor', 'cave_floor'] },
-  'fire_elemental': { cr: 5, role: 'elite', preferredTerrain: ['dungeon_floor', 'cave_floor'] },
-  'shadow': { cr: 0.5, role: 'minion', preferredTerrain: ['dungeon_floor', 'cave_floor'] },
-};
+function getMonsterRoleFromRegistry(monsterId: string): 'leader' | 'elite' | 'minion' | 'support' | 'ranged' {
+  const monster = MONSTER_REGISTRY[monsterId];
+  if (!monster) return 'minion';
+  
+  const cr = monster.challengeRating;
+  if (cr >= 3) return 'leader';
+  if (cr >= 1) return 'elite';
+  
+  const hasRanged = monster.attacks.some(a => a.range.type === 'ranged' || a.range.normal > 5);
+  if (hasRanged && cr < 1) return 'ranged';
+  
+  return 'minion';
+}
+
+function getMonsterCRFromRegistry(monsterId: string): number {
+  const monster = MONSTER_REGISTRY[monsterId];
+  return monster?.challengeRating ?? 0.25;
+}
 
 class SeededRandom {
   private seed: number;
@@ -213,23 +213,24 @@ export class EncounterPlanner {
     const availablePositions = this.getWalkableNeighbors(centerHex.q, centerHex.r);
     availablePositions.unshift({ q: centerHex.q, r: centerHex.r });
     
-    const shuffledPool = this.rng.shuffle([...socket.enemyPool]);
+    const validMonsters = socket.enemyPool.filter(id => MONSTER_REGISTRY[id]);
+    const shuffledPool = this.rng.shuffle([...validMonsters]);
     
     let leaderPlaced = false;
     for (const monsterId of shuffledPool) {
       if (currentCR >= targetCR || availablePositions.length === 0) break;
       
-      const monsterInfo = MONSTER_CR_DATABASE[monsterId];
-      if (!monsterInfo) continue;
+      const monsterCR = getMonsterCRFromRegistry(monsterId);
+      const monsterRole = getMonsterRoleFromRegistry(monsterId);
       
-      if (monsterInfo.role === 'leader' && !leaderPlaced) {
+      if (monsterRole === 'leader' && !leaderPlaced) {
         const pos = availablePositions.shift()!;
         enemies.push({
           monsterId,
           position: pos,
           role: 'leader'
         });
-        currentCR += monsterInfo.cr;
+        currentCR += monsterCR;
         leaderPlaced = true;
         continue;
       }
@@ -239,11 +240,11 @@ export class EncounterPlanner {
         enemies.push({
           monsterId,
           position: pos,
-          role: monsterInfo.role as PlannedEnemy['role']
+          role: monsterRole
         });
-        currentCR += monsterInfo.cr;
+        currentCR += monsterCR;
         
-        if (monsterInfo.role !== 'minion') break;
+        if (monsterRole !== 'minion') break;
       }
     }
     

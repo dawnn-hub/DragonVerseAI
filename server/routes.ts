@@ -5122,6 +5122,56 @@ export async function registerRoutes(
     }
   });
   
+  // Update quest progress when enemies are killed
+  app.post("/api/threshold/:characterId/update-progress", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const { characterId } = req.params;
+      const { questId, defeatedEnemyNames } = req.body;
+      
+      const character = await storage.getCharacter(characterId);
+      if (!character) {
+        res.status(404).json({ error: "Character not found" });
+        return;
+      }
+      
+      if (character.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+      
+      const session = await storage.getOrCreateThresholdSession(characterId);
+      
+      const currentProgress = (session.questProgress as Record<string, any>) || {};
+      const questObjectives = currentProgress[questId] || [];
+      
+      const updatedObjectives = questObjectives.map((obj: any) => {
+        if (obj.type === 'kill') {
+          const matchingKills = defeatedEnemyNames.filter((name: string) => 
+            name.toLowerCase().includes(obj.target.toLowerCase()) ||
+            obj.target.toLowerCase().includes(name.toLowerCase())
+          );
+          return {
+            ...obj,
+            current: Math.min((obj.current || 0) + matchingKills.length, obj.count)
+          };
+        }
+        return obj;
+      });
+      
+      currentProgress[questId] = updatedObjectives;
+      
+      const updatedSession = await storage.updateThresholdSession(session.id, {
+        questProgress: currentProgress,
+      });
+      
+      res.json({ session: updatedSession });
+    } catch (error) {
+      console.error("Update progress error:", error);
+      res.status(500).json({ error: "Failed to update quest progress" });
+    }
+  });
+
   // Record boss kill (for meta-progression)
   app.post("/api/threshold/:characterId/boss-killed", isAuthenticated, async (req: any, res) => {
     try {
