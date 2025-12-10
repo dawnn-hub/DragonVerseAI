@@ -60,6 +60,7 @@ import {
 import { SoloExploration, type ExplorationCharacter, type ExplorationCompanion } from "@/components/SoloExploration";
 import { CombatLogPanel, type CombatLogEntry } from "@/components/CombatLogPanel";
 import { QuickSlotBar, type QuickSlotAction } from "@/components/QuickSlotBar";
+import { TurnProgressWheel } from "@/components/TurnProgressWheel";
 import { DiceRollFeedWithState, type DiceRoll, useDiceRollFeed } from "@/components/DiceRollFeed";
 import type { BiomeType } from "@shared/mapEngine";
 import { useQuestOrchestrator } from "@/hooks/useQuestOrchestrator";
@@ -76,9 +77,15 @@ import {
   processAllEnemyTurns, 
   type AIEnemy, 
   type CombatPosition,
+  type CombatTarget,
   hexDistance as aiHexDistance,
   determineAIType,
-  getPreferredRange
+  getPreferredRange,
+  selectBestTarget,
+  assessThreat,
+  createCombatGrid,
+  planEnemyTurn,
+  executeEnemyActions
 } from "@shared/combatAI";
 import { 
   generateCombatLoot, 
@@ -114,6 +121,20 @@ import {
   type InitiativeState,
   type InitiativeCombatant
 } from "@shared/initiativeManager";
+import {
+  planCompanionTurn,
+  executeAbility,
+  consumeResource,
+  canUseAbility,
+  shouldSmite,
+  canUseSneakAttack,
+  type CompanionCombatState,
+  type CompanionAction,
+  type PartyTarget,
+  type EnemyTarget,
+  type ClassAbilityResult
+} from "@shared/companionAI";
+import { hexDistance as companionHexDistance } from "@shared/combatAI";
 
 import tavernBg from "@assets/generated_images/cozy_medieval_tavern_interior.png";
 import eldricPortrait from "@assets/generated_images/grizzled_ranger_eldric_portrait.png";
@@ -1961,6 +1982,18 @@ export default function EchoingThreshold() {
   const [explorationSeed, setExplorationSeed] = useState<number | null>(null);
   const [gameTime, setGameTime] = useState<GameTime>(() => getGameTimeFromReal());
   
+  const [turnProgressState, setTurnProgressState] = useState<{
+    isVisible: boolean;
+    currentActor: { name: string; type: 'enemy' | 'companion' | 'player'; portraitUrl?: string } | null;
+    actionMessage: string;
+    progress: number;
+  }>({
+    isVisible: false,
+    currentActor: null,
+    actionMessage: '',
+    progress: 0,
+  });
+  
   useEffect(() => {
     const interval = setInterval(() => {
       setGameTime(getGameTimeFromReal());
@@ -2639,6 +2672,356 @@ export default function EchoingThreshold() {
     }
     return total + (mod ? parseInt(mod) : 0);
   };
+
+  const convertToCompanionCombatState = (companion: CombatCompanion): CompanionCombatState => {
+    const classResourcesConverted: Record<string, { current: number; max: number } | number | { usedThisDay: boolean } | undefined> = {};
+    
+    if (companion.classResources.rageUses) {
+      classResourcesConverted['rageUses'] = companion.classResources.rageUses;
+    }
+    if (companion.classResources.bardicInspiration) {
+      classResourcesConverted['bardicInspiration'] = companion.classResources.bardicInspiration;
+    }
+    if (companion.classResources.channelDivinity) {
+      classResourcesConverted['channelDivinity'] = companion.classResources.channelDivinity;
+    }
+    if (companion.classResources.layOnHandsPool !== undefined) {
+      classResourcesConverted['layOnHandsPool'] = { current: companion.classResources.layOnHandsPool, max: companion.level * 5 };
+    }
+    if (companion.classResources.wildShapeUses) {
+      classResourcesConverted['wildShape'] = companion.classResources.wildShapeUses;
+    }
+    if (companion.classResources.actionSurge) {
+      classResourcesConverted['actionSurge'] = companion.classResources.actionSurge;
+    }
+    if (companion.classResources.secondWind) {
+      classResourcesConverted['secondWind'] = companion.classResources.secondWind;
+    }
+    if (companion.classResources.kiPoints) {
+      classResourcesConverted['kiPoints'] = companion.classResources.kiPoints;
+    }
+    if (companion.classResources.sorceryPoints) {
+      classResourcesConverted['sorceryPoints'] = companion.classResources.sorceryPoints;
+    }
+    if (companion.classResources.arcaneRecovery) {
+      classResourcesConverted['arcaneRecovery'] = companion.classResources.arcaneRecovery;
+    }
+    
+    return {
+      id: companion.id,
+      name: companion.name,
+      class: companion.class,
+      level: companion.level,
+      role: companion.role,
+      position: companion.position,
+      currentHp: companion.currentHp,
+      maxHp: companion.maxHp,
+      ac: companion.ac,
+      speed: companion.speed,
+      movementRemaining: companion.movementRemaining,
+      actionUsed: companion.actionUsed,
+      bonusActionUsed: companion.bonusActionUsed,
+      reactionUsed: companion.reactionUsed,
+      isActive: companion.isActive,
+      isUnconscious: companion.isUnconscious,
+      abilityScores: companion.abilityScores,
+      attacks: companion.attacks,
+      spellSlots: companion.spellSlots,
+      preparedSpells: companion.preparedSpells,
+      knownCantrips: companion.knownCantrips,
+      concentration: companion.concentration,
+      classResources: classResourcesConverted,
+      extraAttacksRemaining: companion.extraAttacksRemaining,
+    };
+  };
+
+  const buildPartyTargets = (
+    playerPosition: { q: number; r: number },
+    playerCurrentHp: number,
+    playerMaxHp: number,
+    playerIsUnconscious: boolean,
+    companions: CombatCompanion[]
+  ): PartyTarget[] => {
+    const targets: PartyTarget[] = [];
+    
+    targets.push({
+      id: 'player',
+      type: 'player',
+      position: playerPosition,
+      currentHp: playerCurrentHp,
+      maxHp: playerMaxHp,
+      isUnconscious: playerIsUnconscious,
+      needsHealing: playerCurrentHp < playerMaxHp * 0.5,
+    });
+    
+    for (const c of companions) {
+      if (c.isActive) {
+        targets.push({
+          id: c.id,
+          type: 'companion',
+          position: c.position,
+          currentHp: c.currentHp,
+          maxHp: c.maxHp,
+          isUnconscious: c.isUnconscious,
+          needsHealing: c.currentHp < c.maxHp * 0.5,
+        });
+      }
+    }
+    
+    return targets;
+  };
+
+  const buildEnemyTargets = (enemies: CombatEnemy[]): EnemyTarget[] => {
+    return enemies.filter(e => e.isActive).map(e => ({
+      id: e.id,
+      position: e.position,
+      currentHp: e.currentHp,
+      maxHp: e.maxHp,
+      ac: e.ac,
+      isActive: e.isActive,
+    }));
+  };
+
+  const executeCompanionTurn = (
+    companion: CombatCompanion,
+    enemies: CombatEnemy[],
+    companions: CombatCompanion[],
+    playerPosition: { q: number; r: number },
+    playerCurrentHp: number,
+    playerMaxHp: number,
+    playerIsUnconscious: boolean
+  ): {
+    updatedCompanion: CombatCompanion;
+    updatedEnemies: CombatEnemy[];
+    logs: string[];
+  } => {
+    const logs: string[] = [];
+    let updatedEnemies = [...enemies];
+    
+    const companionState = convertToCompanionCombatState(companion);
+    const partyTargets = buildPartyTargets(playerPosition, playerCurrentHp, playerMaxHp, playerIsUnconscious, companions);
+    const enemyTargets = buildEnemyTargets(enemies);
+    
+    const actions = planCompanionTurn(companionState, partyTargets, enemyTargets, playerPosition);
+    
+    logs.push(`--- ${companion.name}'s Turn (${companion.role}) ---`);
+    
+    let updatedCompanionState = { ...companionState };
+    let updatedCompanionData = { ...companion };
+    
+    for (const action of actions) {
+      switch (action.type) {
+        case 'move': {
+          if (action.targetPosition && action.movementUsed) {
+            updatedCompanionData.position = action.targetPosition;
+            updatedCompanionData.movementRemaining -= action.movementUsed;
+            updatedCompanionState.position = action.targetPosition;
+            updatedCompanionState.movementRemaining -= action.movementUsed;
+            logs.push(action.message);
+          }
+          break;
+        }
+        
+        case 'attack': {
+          if (action.targetId && action.attack) {
+            const target = updatedEnemies.find(e => e.id === action.targetId);
+            if (target && target.isActive) {
+              const attackRoll = Math.floor(Math.random() * 20) + 1;
+              const totalAttack = attackRoll + action.attack.toHit;
+              const isCrit = attackRoll === 20;
+              
+              if (isCrit || totalAttack >= target.ac) {
+                let damage = rollDice(action.attack.damage);
+                let sneakDamage = 0;
+                let smiteDamage = 0;
+                
+                if (companion.class.toLowerCase() === 'rogue') {
+                  const hasAdjacentAlly = partyTargets.some(p => 
+                    p.id !== companion.id && 
+                    !p.isUnconscious && 
+                    companionHexDistance(target.position, p.position) <= 1
+                  );
+                  
+                  if (canUseSneakAttack(updatedCompanionState, action.hasAdvantage || false, hasAdjacentAlly, false)) {
+                    const sneakDice = Math.ceil(companion.level / 2);
+                    sneakDamage = rollDice(`${sneakDice}d6`);
+                    updatedCompanionState.classResources['sneakAttackUsed'] = 1;
+                    logs.push(`  └ Sneak Attack adds ${sneakDamage} damage!`);
+                  }
+                }
+                
+                if (companion.class.toLowerCase() === 'paladin') {
+                  const targetHpPercent = target.currentHp / target.maxHp;
+                  const targetIsUndead = target.creatureType === 'undead' || target.creatureType === 'fiend';
+                  
+                  if (shouldSmite(updatedCompanionState, targetHpPercent, isCrit)) {
+                    const smiteResult = executeAbility(updatedCompanionState, 'Divine Smite', { 
+                      targetIsUndead, 
+                      slotLevel: 1 
+                    });
+                    if (smiteResult && smiteResult.result.success && smiteResult.result.bonusDamage) {
+                      const smiteDiceMatch = smiteResult.result.bonusDamage.match(/(\d+)d8/);
+                      if (smiteDiceMatch) {
+                        smiteDamage = rollDice(`${smiteDiceMatch[1]}d8`);
+                        logs.push(`  └ ${smiteResult.result.message} (+${smiteDamage})`);
+                      }
+                      updatedCompanionState = smiteResult.updatedCompanion;
+                      if (smiteResult.result.resourceUsed) {
+                        const slotLevel = smiteResult.result.resourceUsed.name.split('_')[1];
+                        if (updatedCompanionData.spellSlots[slotLevel]) {
+                          updatedCompanionData.spellSlots[slotLevel].used += 1;
+                        }
+                      }
+                    }
+                  }
+                }
+                
+                const totalDamage = (isCrit ? damage * 2 : damage) + sneakDamage + smiteDamage;
+                const newHp = Math.max(0, target.currentHp - totalDamage);
+                
+                updatedEnemies = updatedEnemies.map(e =>
+                  e.id === target.id
+                    ? { ...e, currentHp: newHp, isActive: newHp > 0 }
+                    : e
+                );
+                
+                logs.push(isCrit
+                  ? `CRITICAL! ${companion.name} hits ${target.name} for ${totalDamage}!`
+                  : `${companion.name} attacks ${target.name} for ${totalDamage}!`);
+                
+                if (newHp <= 0) {
+                  logs.push(`  └ ${target.name} is defeated!`);
+                }
+              } else {
+                logs.push(`${companion.name}'s ${action.attack.name} misses ${target.name}!`);
+              }
+            }
+            if (!action.isBonus) {
+              updatedCompanionData.actionUsed = true;
+              updatedCompanionState.actionUsed = true;
+            }
+          }
+          break;
+        }
+        
+        case 'spell': {
+          logs.push(action.message);
+          
+          if (action.spellLevel && action.spellLevel > 0) {
+            const slotKey = action.spellLevel.toString();
+            if (updatedCompanionData.spellSlots[slotKey]) {
+              updatedCompanionData.spellSlots[slotKey].used += 1;
+              if (updatedCompanionState.spellSlots[slotKey]) {
+                updatedCompanionState.spellSlots[slotKey].used += 1;
+              }
+              logs.push(`  └ Consumed level ${action.spellLevel} spell slot`);
+            }
+          }
+          
+          if (action.spellName === 'Spirit Guardians' || action.spellName === 'Bless') {
+            updatedCompanionData.concentration = {
+              spellName: action.spellName,
+              spellLevel: action.spellLevel || 1,
+              roundsCast: 0
+            };
+            updatedCompanionState.concentration = updatedCompanionData.concentration;
+          }
+          
+          if (action.spellName === 'Healing Word' || action.spellName === 'Cure Wounds') {
+            const wisMod = Math.floor((companion.abilityScores.wis - 10) / 2);
+            const healDice = action.spellName === 'Healing Word' ? '1d4' : '1d8';
+            const healing = rollDice(healDice) + wisMod;
+            logs.push(`  └ Heals for ${healing} HP!`);
+          }
+          
+          if (action.isBonus) {
+            updatedCompanionData.bonusActionUsed = true;
+            updatedCompanionState.bonusActionUsed = true;
+          } else {
+            updatedCompanionData.actionUsed = true;
+            updatedCompanionState.actionUsed = true;
+          }
+          break;
+        }
+        
+        case 'ability': {
+          if (action.abilityName) {
+            const abilityResult = executeAbility(updatedCompanionState, action.abilityName);
+            if (abilityResult && abilityResult.result.success) {
+              logs.push(abilityResult.result.message);
+              updatedCompanionState = abilityResult.updatedCompanion;
+              
+              if (abilityResult.result.resourceUsed) {
+                const resName = abilityResult.result.resourceUsed.name;
+                const resAmount = abilityResult.result.resourceUsed.amount;
+                
+                if (resName === 'secondWind' && updatedCompanionData.classResources.secondWind) {
+                  updatedCompanionData.classResources.secondWind.current -= resAmount;
+                  if (abilityResult.result.healing) {
+                    updatedCompanionData.currentHp = Math.min(
+                      updatedCompanionData.maxHp,
+                      updatedCompanionData.currentHp + abilityResult.result.healing
+                    );
+                    logs.push(`  └ ${companion.name} heals for ${abilityResult.result.healing}!`);
+                  }
+                }
+                if (resName === 'rageUses' && updatedCompanionData.classResources.rageUses) {
+                  updatedCompanionData.classResources.rageUses.current -= resAmount;
+                }
+                if (resName === 'channelDivinity' && updatedCompanionData.classResources.channelDivinity) {
+                  updatedCompanionData.classResources.channelDivinity.current -= resAmount;
+                }
+                if (resName === 'bardicInspiration' && updatedCompanionData.classResources.bardicInspiration) {
+                  updatedCompanionData.classResources.bardicInspiration.current -= resAmount;
+                }
+                if (resName === 'layOnHandsPool' && updatedCompanionData.classResources.layOnHandsPool !== undefined) {
+                  updatedCompanionData.classResources.layOnHandsPool -= resAmount;
+                  if (abilityResult.result.healing) {
+                    logs.push(`  └ ${companion.name} heals for ${abilityResult.result.healing}!`);
+                  }
+                }
+              }
+              
+              if (abilityResult.result.effect === 'extra_action') {
+                updatedCompanionData.actionUsed = false;
+                updatedCompanionState.actionUsed = false;
+              }
+            }
+          }
+          break;
+        }
+        
+        case 'dodge': {
+          updatedCompanionData.hasDodged = true;
+          updatedCompanionData.actionUsed = true;
+          logs.push(`${companion.name} takes the Dodge action!`);
+          break;
+        }
+        
+        case 'disengage': {
+          updatedCompanionData.hasDisengaged = true;
+          if (!action.isBonus) {
+            updatedCompanionData.actionUsed = true;
+          } else {
+            updatedCompanionData.bonusActionUsed = true;
+          }
+          logs.push(`${companion.name} disengages!`);
+          break;
+        }
+        
+        case 'none': {
+          logs.push(action.message);
+          break;
+        }
+      }
+    }
+    
+    return {
+      updatedCompanion: updatedCompanionData,
+      updatedEnemies,
+      logs
+    };
+  };
   
   const calculatePlayerAC = (): number => {
     if (!character) return 10;
@@ -3286,6 +3669,281 @@ export default function EchoingThreshold() {
     });
   };
 
+  const buildCombatTargets = (
+    playerPos: CombatPosition,
+    playerHp: number,
+    playerMaxHp: number,
+    playerAC: number,
+    playerIsUnconscious: boolean,
+    playerIsConcentrating: boolean,
+    companions: CombatCompanion[]
+  ): CombatTarget[] => {
+    const targets: CombatTarget[] = [];
+    
+    targets.push({
+      id: 'player',
+      type: 'player',
+      position: playerPos,
+      currentHp: playerHp,
+      maxHp: playerMaxHp,
+      ac: playerAC,
+      role: 'striker',
+      isUnconscious: playerIsUnconscious,
+      isConcentrating: playerIsConcentrating,
+      threatLevel: 100,
+    });
+    
+    for (const companion of companions) {
+      if (companion.isActive) {
+        targets.push({
+          id: companion.id,
+          type: 'companion',
+          position: companion.position,
+          currentHp: companion.currentHp,
+          maxHp: companion.maxHp,
+          ac: companion.ac,
+          role: companion.role,
+          isUnconscious: companion.isUnconscious,
+          isConcentrating: !!companion.concentration,
+          threatLevel: companion.role === 'healer' ? 90 : companion.role === 'striker' ? 70 : 50,
+        });
+      }
+    }
+    
+    return targets;
+  };
+
+  const getEnemyAbilityScores = (enemy: CombatEnemy): { int: number; wis: number } => {
+    const templateId = enemy.templateId || enemy.name.toLowerCase().replace(/\s+/g, '_');
+    const registryEntry = MONSTER_REGISTRY[templateId];
+    if (registryEntry) {
+      return {
+        int: registryEntry.abilityScores.int,
+        wis: registryEntry.abilityScores.wis,
+      };
+    }
+    return { int: 10, wis: 10 };
+  };
+
+  const rollDamageLocal = (damageStr: string): number => {
+    const matches = damageStr.match(/(\d+)?d(\d+)(?:\s*\+\s*(\d+))?/i);
+    if (!matches) {
+      return parseInt(damageStr) || 1;
+    }
+    const numDice = parseInt(matches[1]) || 1;
+    const dieSize = parseInt(matches[2]);
+    const modifier = parseInt(matches[3]) || 0;
+    let total = 0;
+    for (let i = 0; i < numDice; i++) {
+      total += Math.floor(Math.random() * dieSize) + 1;
+    }
+    return total + modifier;
+  };
+
+  const processIntelligentEnemyTurns = (
+    enemies: CombatEnemy[],
+    playerPos: CombatPosition,
+    playerAC: number,
+    playerHp: number,
+    playerMaxHp: number,
+    playerIsUnconscious: boolean,
+    playerIsConcentrating: boolean,
+    companions: CombatCompanion[],
+    terrainBlocks?: Set<string>
+  ): {
+    updatedEnemies: CombatEnemy[];
+    updatedCompanions: CombatCompanion[];
+    playerNewHP: number;
+    allLogs: string[];
+  } => {
+    if (!enemies || enemies.length === 0) {
+      return { updatedEnemies: [], updatedCompanions: companions, playerNewHP: playerHp, allLogs: [] };
+    }
+
+    const targets = buildCombatTargets(
+      playerPos, playerHp, playerMaxHp, playerAC, 
+      playerIsUnconscious, playerIsConcentrating, companions
+    );
+
+    let currentPlayerHP = playerHp;
+    let currentCompanions = [...companions];
+    const allLogs: string[] = [];
+    const updatedEnemies: CombatEnemy[] = [...enemies];
+
+    for (let i = 0; i < enemies.length; i++) {
+      const enemy = enemies[i];
+      if (!enemy.isActive) continue;
+
+      const { int, wis } = getEnemyAbilityScores(enemy);
+      
+      const aiEnemy: AIEnemy = {
+        id: enemy.id,
+        name: enemy.name,
+        position: { ...enemy.position },
+        speed: enemy.speed || 30,
+        movementRemaining: enemy.speed || 30,
+        isActive: enemy.isActive,
+        aiType: determineAIType(enemy.name, enemy.attacks.map(a => ({
+          name: a.name,
+          damage: a.damage,
+          toHit: a.toHit,
+          range: a.range,
+        }))),
+        preferredRange: getPreferredRange(determineAIType(enemy.name, enemy.attacks.map(a => ({
+          name: a.name,
+          damage: a.damage,
+          toHit: a.toHit,
+          range: a.range,
+        })))),
+        attacks: enemy.attacks.map(a => ({
+          name: a.name,
+          damage: a.damage,
+          toHit: a.toHit,
+          range: a.range,
+        })),
+        int,
+        wis,
+      };
+
+      const currentTargets = buildCombatTargets(
+        playerPos, currentPlayerHP, playerMaxHp, playerAC,
+        currentPlayerHP <= 0, playerIsConcentrating, currentCompanions
+      );
+
+      const activeTargets = currentTargets.filter(t => !t.isUnconscious && t.currentHp > 0);
+      if (activeTargets.length === 0) {
+        allLogs.push(`All targets are down!`);
+        break;
+      }
+
+      const selectedTarget = selectBestTarget(aiEnemy, activeTargets, enemies.map(e => ({
+        ...aiEnemy,
+        id: e.id,
+        name: e.name,
+        position: e.position,
+        isActive: e.isActive,
+      })));
+
+      const assessment = assessThreat(aiEnemy, selectedTarget, activeTargets, []);
+      
+      let targetingReason = '';
+      if (int >= 12) {
+        if (selectedTarget.role === 'healer') {
+          targetingReason = `(High INT: prioritizing healer)`;
+        } else if (selectedTarget.isConcentrating) {
+          targetingReason = `(High INT: breaking concentration)`;
+        } else {
+          targetingReason = `(High INT: strategic target)`;
+        }
+      } else if (int >= 8) {
+        if (selectedTarget.currentHp < selectedTarget.maxHp * 0.5) {
+          targetingReason = `(targeting wounded)`;
+        } else {
+          targetingReason = `(closest target)`;
+        }
+      } else {
+        targetingReason = `(attacking nearest)`;
+      }
+
+      const targetName = selectedTarget.type === 'player' 
+        ? (character?.name || 'Hero')
+        : currentCompanions.find(c => c.id === selectedTarget.id)?.name || 'Ally';
+
+      const distanceToTarget = aiHexDistance(enemy.position, selectedTarget.position);
+      const distanceFeet = distanceToTarget * 5;
+
+      let bestAttack = enemy.attacks[0];
+      let inRange = false;
+      
+      for (const attack of enemy.attacks) {
+        const range = attack.range;
+        if (!range || range.type === 'melee') {
+          const meleeRange = range?.normal || 5;
+          if (distanceFeet <= meleeRange) {
+            bestAttack = attack;
+            inRange = true;
+            break;
+          }
+        } else if (range.type === 'ranged') {
+          if (distanceFeet <= range.normal) {
+            bestAttack = attack;
+            inRange = true;
+            break;
+          }
+        }
+      }
+
+      if (!inRange) {
+        const moveDistance = Math.min(enemy.speed, distanceFeet - 5);
+        allLogs.push(`${enemy.name} moves ${moveDistance}ft toward ${targetName} ${targetingReason}`);
+        
+        if (moveDistance >= distanceFeet - 5) {
+          inRange = true;
+        }
+      }
+
+      if (inRange && bestAttack) {
+        const attackRoll = Math.floor(Math.random() * 20) + 1;
+        const totalAttack = attackRoll + bestAttack.toHit;
+        const targetAC = selectedTarget.ac;
+        const isCrit = attackRoll === 20;
+        const isHit = isCrit || totalAttack >= targetAC;
+
+        if (isHit) {
+          const damageRoll = rollDamageLocal(bestAttack.damage);
+          const totalDamage = isCrit ? damageRoll * 2 : damageRoll;
+
+          if (selectedTarget.type === 'player') {
+            currentPlayerHP = Math.max(0, currentPlayerHP - totalDamage);
+            if (isCrit) {
+              allLogs.push(`CRITICAL! ${enemy.name} hits ${targetName} for ${totalDamage} damage! ${targetingReason}`);
+            } else {
+              allLogs.push(`${enemy.name} hits ${targetName} (${totalAttack} vs AC ${targetAC}) for ${totalDamage} damage! ${targetingReason}`);
+            }
+          } else {
+            currentCompanions = currentCompanions.map(c => {
+              if (c.id === selectedTarget.id) {
+                const newHp = Math.max(0, c.currentHp - totalDamage);
+                const isNowUnconscious = newHp <= 0;
+                if (isCrit) {
+                  allLogs.push(`CRITICAL! ${enemy.name} hits ${c.name} for ${totalDamage} damage! ${targetingReason}`);
+                } else {
+                  allLogs.push(`${enemy.name} hits ${c.name} (${totalAttack} vs AC ${targetAC}) for ${totalDamage} damage! ${targetingReason}`);
+                }
+                if (isNowUnconscious && c.currentHp > 0) {
+                  allLogs.push(`${c.name} falls unconscious!`);
+                }
+                return {
+                  ...c,
+                  currentHp: newHp,
+                  isUnconscious: isNowUnconscious,
+                  isActive: !isNowUnconscious,
+                };
+              }
+              return c;
+            });
+          }
+        } else {
+          allLogs.push(`${enemy.name} misses ${targetName} (${totalAttack} vs AC ${targetAC}) ${targetingReason}`);
+        }
+      } else if (!inRange) {
+        allLogs.push(`${enemy.name} cannot reach ${targetName} (${Math.round(distanceFeet)}ft away)`);
+      }
+
+      updatedEnemies[i] = {
+        ...enemy,
+        movementRemaining: 0,
+      };
+    }
+
+    return {
+      updatedEnemies,
+      updatedCompanions: currentCompanions,
+      playerNewHP: Math.max(0, currentPlayerHP),
+      allLogs,
+    };
+  };
+
   const processFirstEnemyTurns = (
     enemies: CombatEnemy[], 
     turnOrder: { id: string; type: "player" | "enemy" | "companion"; initiative: number }[], 
@@ -3307,70 +3965,55 @@ export default function EchoingThreshold() {
       }
     }
     
-    const enemiesWithAI: AIEnemy[] = enemies.map(e => ({
-      id: e.id,
-      name: e.name,
-      position: { ...e.position },
-      speed: e.speed || 30,
-      movementRemaining: e.speed || 30,
-      isActive: e.isActive,
-      aiType: determineAIType(e.name, e.attacks.map(a => ({
-        name: a.name,
-        damage: a.damage,
-        toHit: a.toHit,
-        range: a.range,
-      }))),
-      preferredRange: getPreferredRange(determineAIType(e.name, e.attacks.map(a => ({
-        name: a.name,
-        damage: a.damage,
-        toHit: a.toHit,
-        range: a.range,
-      })))),
-      attacks: e.attacks.map(a => ({
-        name: a.name,
-        damage: a.damage,
-        toHit: a.toHit,
-        range: a.range,
-      })),
-    }));
-    
     const playerCombatPos: CombatPosition = { q: 0, r: 0 };
     const playerAC = calculatePlayerAC();
+    const charMaxHp = character ? calculateMaxHP(character) : initialHp;
     
-    const result = processAllEnemyTurns(
-      enemiesWithAI,
+    const companionCombatants = partyMembers.map((companion) => {
+      const dexMod = Math.floor((getAbilityMod(NPC_CLASS_TEMPLATES[companion.class.toLowerCase()]?.baseStats.dex || 10)));
+      const initiative = Math.floor(Math.random() * 20) + 1 + dexMod;
+      return createCombatCompanion(
+        companion,
+        { q: 0, r: 0 },
+        initiative
+      );
+    });
+
+    const result = processIntelligentEnemyTurns(
+      enemies,
       playerCombatPos,
       playerAC,
       initialHp,
+      charMaxHp,
+      false,
+      !!combatState?.playerConcentration,
+      companionCombatants,
       undefined
     );
     
     logs.push(...result.allLogs);
     
-    const updatedEnemies = enemies.map(e => {
-      const aiEnemy = result.updatedEnemies.find(ae => ae.id === e.id);
-      if (aiEnemy) {
-        return {
-          ...e,
-          position: { ...aiEnemy.position },
-          movementRemaining: aiEnemy.movementRemaining,
-        };
-      }
-      return e;
-    });
-    
+    const updatedEnemies = result.updatedEnemies;
     const newPlayerHp = result.playerNewHP;
     
     if (newPlayerHp <= 0) {
       logs.push(`${character?.name || "Hero"} falls unconscious!`);
     }
     
+    const updatedCompanions = result.updatedCompanions;
+    
     setCombatState(prev => {
       if (!prev) return prev;
+      
+      const mergedCompanions = prev.companions?.map(c => {
+        const updated = updatedCompanions.find(uc => uc.id === c.id);
+        return updated || c;
+      }) || updatedCompanions;
       
       return {
         ...prev,
         enemies: updatedEnemies,
+        companions: mergedCompanions,
         currentTurnIndex: playerTurnIndex >= 0 ? playerTurnIndex : 0,
         combatLog: [...prev.combatLog, ...logs],
         playerActionUsed: false,
@@ -3928,6 +4571,7 @@ export default function EchoingThreshold() {
     const playerAc = calculatePlayerAC();
     const playerCombatPos = combatState.playerCombatPosition || { q: 0, r: 0 };
     const combatOrigin = combatState.combatOrigin || { q: 0, r: 0 };
+    const charMaxHp = character ? calculateMaxHP(character) : combatState.playerMaxHp;
     
     let newTurnIndex = (combatState.currentTurnIndex + 1) % combatState.turnOrder.length;
     while (combatState.turnOrder[newTurnIndex].type === "companion") {
@@ -3937,56 +4581,28 @@ export default function EchoingThreshold() {
     }
     
     const activeEnemies = combatState.enemies.filter(e => e.isActive);
+    const currentCompanions = combatState.companions || [];
     
-    const enemiesWithAI: AIEnemy[] = activeEnemies.map(e => ({
-      id: e.id,
-      name: e.name,
-      position: { ...e.position },
-      speed: e.speed || 30,
-      movementRemaining: e.speed || 30,
-      isActive: e.isActive,
-      aiType: determineAIType(e.name, e.attacks.map(a => ({
-        name: a.name,
-        damage: a.damage,
-        toHit: a.toHit,
-        range: a.range,
-      }))),
-      preferredRange: getPreferredRange(determineAIType(e.name, e.attacks.map(a => ({
-        name: a.name,
-        damage: a.damage,
-        toHit: a.toHit,
-        range: a.range,
-      })))),
-      attacks: e.attacks.map(a => ({
-        name: a.name,
-        damage: a.damage,
-        toHit: a.toHit,
-        range: a.range,
-      })),
-    }));
-    
-    const result = processAllEnemyTurns(
-      enemiesWithAI,
+    const result = processIntelligentEnemyTurns(
+      activeEnemies,
       playerCombatPos,
       playerAc,
       combatState.playerCurrentHp,
+      charMaxHp,
+      combatState.playerIsUnconscious || false,
+      !!combatState.playerConcentration,
+      currentCompanions,
       undefined
     );
     
     logs.push(...result.allLogs);
     
     const updatedEnemies = combatState.enemies.map(e => {
-      const aiEnemy = result.updatedEnemies.find(ae => ae.id === e.id);
-      if (aiEnemy) {
-        return {
-          ...e,
-          position: { ...aiEnemy.position },
-          movementRemaining: aiEnemy.movementRemaining,
-        };
-      }
-      return e;
+      const updated = result.updatedEnemies.find(ue => ue.id === e.id);
+      return updated || e;
     });
     
+    const updatedCompanions = result.updatedCompanions;
     const newPlayerHp = result.playerNewHP;
     
     while (combatState.turnOrder[newTurnIndex].type !== "player") {
@@ -3994,10 +4610,16 @@ export default function EchoingThreshold() {
       if (newTurnIndex === combatState.currentTurnIndex) break;
     }
     
+    const mergedCompanions = currentCompanions.map(c => {
+      const updated = updatedCompanions.find(uc => uc.id === c.id);
+      return updated || c;
+    });
+    
     if (newPlayerHp <= 0) {
       setCombatState({
         ...combatState,
         enemies: updatedEnemies,
+        companions: mergedCompanions,
         playerCurrentHp: 0,
         combatLog: [...combatState.combatLog, ...logs, `${character?.name} has fallen!`],
       });
@@ -4008,6 +4630,7 @@ export default function EchoingThreshold() {
     setCombatState({
       ...combatState,
       enemies: updatedEnemies,
+      companions: mergedCompanions,
       currentTurnIndex: newTurnIndex,
       combatLog: [...combatState.combatLog, ...logs, "Your turn!"],
       playerActionUsed: false,
@@ -4040,7 +4663,7 @@ export default function EchoingThreshold() {
       setMapState({ ...mapState, cells: updatedCells });
       calculateMovementRange(mapState.playerPosition, updatedCells);
     }
-  }, [combatState, character, isPlayerTurnGlobal, mapState, addDiceRoll]);
+  }, [combatState, character, isPlayerTurnGlobal, mapState, addDiceRoll, processIntelligentEnemyTurns]);
 
   const endCombatGlobal = useCallback(async (victory: boolean) => {
     if (!combatState) return;
@@ -6408,7 +7031,44 @@ export default function EchoingThreshold() {
       }
     };
     
-    const endPlayerTurn = () => {
+    const animateTurnProgress = async (
+      actor: { name: string; type: 'enemy' | 'companion' | 'player'; portraitUrl?: string },
+      actionMessage: string,
+      durationMs: number = 1500
+    ): Promise<void> => {
+      return new Promise((resolve) => {
+        const startTime = Date.now();
+        const updateProgress = () => {
+          const elapsed = Date.now() - startTime;
+          const progress = Math.min(100, (elapsed / durationMs) * 100);
+          
+          setTurnProgressState({
+            isVisible: true,
+            currentActor: actor,
+            actionMessage,
+            progress,
+          });
+          
+          if (progress < 100) {
+            requestAnimationFrame(updateProgress);
+          } else {
+            resolve();
+          }
+        };
+        updateProgress();
+      });
+    };
+    
+    const hideTurnProgress = () => {
+      setTurnProgressState({
+        isVisible: false,
+        currentActor: null,
+        actionMessage: '',
+        progress: 0,
+      });
+    };
+    
+    const endPlayerTurn = async () => {
       if (!isPlayerTurn) return;
       
       const logs: string[] = [];
@@ -6421,6 +7081,13 @@ export default function EchoingThreshold() {
         const availableActions = boss.legendaryAttacks?.filter(la => la.cost <= (boss.legendaryActionsRemaining || 0)) || [];
         if (availableActions.length > 0) {
           const chosenAction = availableActions[Math.floor(Math.random() * availableActions.length)];
+          
+          await animateTurnProgress(
+            { name: boss.name, type: 'enemy', portraitUrl: boss.portraitUrl || boss.image },
+            `Using ${chosenAction.name}...`,
+            1200
+          );
+          
           logs.push(`LEGENDARY ACTION: ${boss.name} uses ${chosenAction.name}!`);
           
           if (chosenAction.damage !== "0") {
@@ -6457,48 +7124,56 @@ export default function EchoingThreshold() {
         
         if (turnEntry.type === "companion") {
           const companion = updatedCompanions.find(c => c.id === turnEntry.id && c.isActive);
-          if (companion) {
-            const livingEnemies = updatedEnemies.filter(e => e.isActive);
-            if (livingEnemies.length > 0) {
-              const targetEnemy = livingEnemies[Math.floor(Math.random() * livingEnemies.length)];
-              const attack = companion.attacks[0];
-              
-              if (attack) {
-                const attackRoll = Math.floor(Math.random() * 20) + 1;
-                const totalAttack = attackRoll + attack.toHit;
-                
-                if (attackRoll === 20 || totalAttack >= targetEnemy.ac) {
-                  const damage = rollDice(attack.damage);
-                  const finalDamage = attackRoll === 20 ? damage * 2 : damage;
-                  const newHpEnemy = Math.max(0, targetEnemy.currentHp - finalDamage);
-                  
-                  if (targetEnemy.isBoss && bossPhaseControllerRef.current) {
-                    bossPhaseControllerRef.current.updateBossHP(newHpEnemy, targetEnemy.maxHp);
-                  }
-                  
-                  updatedEnemies = updatedEnemies.map(e => 
-                    e.id === targetEnemy.id 
-                      ? { ...e, currentHp: newHpEnemy, isActive: newHpEnemy > 0 }
-                      : e
-                  );
-                  
-                  logs.push(attackRoll === 20
-                    ? `CRITICAL! ${companion.name} hits ${targetEnemy.name} for ${finalDamage}!`
-                    : `${companion.name} attacks ${targetEnemy.name} for ${finalDamage}!`);
-                    
-                  if (newHpEnemy <= 0) {
-                    logs.push(`${targetEnemy.name} is defeated by ${companion.name}!`);
-                  }
-                } else {
-                  logs.push(`${companion.name}'s ${attack.name} misses ${targetEnemy.name}!`);
-                }
-              }
+          if (companion && !companion.isUnconscious) {
+            await animateTurnProgress(
+              { name: companion.name, type: 'companion', portraitUrl: companion.portrait },
+              'Planning action...',
+              500
+            );
+            
+            const turnResult = executeCompanionTurn(
+              companion,
+              updatedEnemies,
+              updatedCompanions,
+              combatState.playerCombatPosition,
+              combatState.playerCurrentHp,
+              combatState.playerMaxHp,
+              combatState.playerIsUnconscious
+            );
+            
+            const actionLog = turnResult.logs[0] || 'Acting...';
+            const actionType = actionLog.includes('heals') ? 'Casting Healing Word...' :
+                              actionLog.includes('attacks') || actionLog.includes('hits') ? 'Attacking...' :
+                              actionLog.includes('moves') ? 'Moving...' : 'Taking action...';
+            
+            await animateTurnProgress(
+              { name: companion.name, type: 'companion', portraitUrl: companion.portrait },
+              actionType,
+              1000
+            );
+            
+            updatedEnemies = turnResult.updatedEnemies;
+            logs.push(...turnResult.logs);
+            
+            updatedCompanions = updatedCompanions.map(c =>
+              c.id === companion.id ? turnResult.updatedCompanion : c
+            );
+            
+            const boss = updatedEnemies.find(e => e.isBoss && e.isActive);
+            if (boss && bossPhaseControllerRef.current) {
+              bossPhaseControllerRef.current.updateBossHP(boss.currentHp, boss.maxHp);
             }
           }
         } else if (turnEntry.type === "enemy") {
           const enemy = updatedEnemies.find(e => e.id === turnEntry.id && e.isActive);
         
           if (enemy) {
+            await animateTurnProgress(
+              { name: enemy.name, type: 'enemy', portraitUrl: enemy.portraitUrl || enemy.image },
+              'Preparing...',
+              400
+            );
+            
             if (enemy.isBoss) {
               updatedEnemies = updatedEnemies.map(e => 
                 e.id === enemy.id 
@@ -6523,6 +7198,12 @@ export default function EchoingThreshold() {
             const attackIndex = enemy.isBoss ? Math.floor(Math.random() * enemy.attacks.length) : 0;
             const attack = enemy.attacks[attackIndex];
             if (attack) {
+              await animateTurnProgress(
+                { name: enemy.name, type: 'enemy', portraitUrl: enemy.portraitUrl || enemy.image },
+                `Using ${attack.name}...`,
+                1100
+              );
+              
               const attackRoll = Math.floor(Math.random() * 20) + 1;
               const totalAttack = attackRoll + attack.toHit;
               const playerAc = calculatePlayerAC();
@@ -6545,6 +7226,8 @@ export default function EchoingThreshold() {
         
         if (combatState.turnOrder[newTurnIndex].type === "player") break;
       }
+      
+      hideTurnProgress();
       
       const livingEnemiesCheck = updatedEnemies.filter(e => e.isActive);
       if (livingEnemiesCheck.length === 0) {
@@ -6892,6 +7575,13 @@ export default function EchoingThreshold() {
             </div>
           </div>
         </header>
+        
+        <TurnProgressWheel
+          isVisible={turnProgressState.isVisible && !isPlayerTurn}
+          currentTurn={turnProgressState.currentActor}
+          actionMessage={turnProgressState.actionMessage}
+          progress={turnProgressState.progress}
+        />
         
         <div className="flex-1 flex">
           <div className="flex-1 relative overflow-hidden">
