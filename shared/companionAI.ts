@@ -715,7 +715,22 @@ export function planTankTurn(
           playerPos
         );
         
-        for (let i = 0; i < companion.extraAttacksRemaining; i++) {
+        // extraAttacksRemaining should be 1+ at turn start (1 = base attack)
+        // If somehow it's 0, still allow 1 attack (base attack)
+        const numAttacks = companion.extraAttacksRemaining > 0 ? companion.extraAttacksRemaining : 1;
+        actions.push({
+          type: 'attack',
+          isBonus: false,
+          targetId: target.id,
+          targetPosition: target.position,
+          attack: weapon,
+          hasAdvantage: isFlanking,
+          message: isFlanking 
+            ? `${companion.name} attacks with advantage (flanking)!`
+            : `${companion.name} attacks with ${weapon.name}!`
+        });
+        // Add extra attacks if multiattack
+        for (let i = 1; i < numAttacks; i++) {
           actions.push({
             type: 'attack',
             isBonus: false,
@@ -723,9 +738,7 @@ export function planTankTurn(
             targetPosition: target.position,
             attack: weapon,
             hasAdvantage: isFlanking,
-            message: isFlanking 
-              ? `${companion.name} attacks with advantage (flanking)!`
-              : `${companion.name} attacks with ${weapon.name}!`
+            message: `${companion.name} strikes again!`
           });
         }
       }
@@ -766,23 +779,55 @@ export function planStrikerTurn(
     const adjacentAllies = partyMembers.filter(p => 
       !p.isUnconscious && hexDistance(lowestHpEnemy.position, p.position) <= 1
     );
-    const hasSneakAttack = adjacentAllies.length > 0 || distToTarget <= 1;
+    const hasSneakAttack = adjacentAllies.length > 0;
     
-    if (distToTarget <= 1 && meleeWeapon && !companion.actionUsed) {
+    // Rogue movement: move into melee range if there's an ally adjacent to enemy (for sneak attack)
+    if (distToTarget > 1 && companion.movementRemaining >= 5) {
+      const neighbors = getHexNeighbors(lowestHpEnemy.position.q, lowestHpEnemy.position.r);
+      const freeNeighbors = neighbors.filter(n => {
+        const occupied = enemies.some(e => e.position.q === n.q && e.position.r === n.r) ||
+                        partyMembers.some(p => p.position.q === n.q && p.position.r === n.r);
+        return !occupied;
+      });
+      
+      if (freeNeighbors.length > 0) {
+        const targetPos = freeNeighbors.reduce((closest, pos) => 
+          hexDistance(companion.position, pos) < hexDistance(companion.position, closest) ? pos : closest
+        );
+        const moveDist = hexDistance(companion.position, targetPos) * 5;
+        
+        if (moveDist <= companion.movementRemaining) {
+          actions.push({
+            type: 'move',
+            targetPosition: targetPos,
+            movementUsed: moveDist,
+            message: `${companion.name} sneaks into position!`
+          });
+        }
+      }
+    }
+    
+    // Calculate new distance after potential movement
+    const newRogueDist = actions.length > 0 && actions[0].type === 'move' && actions[0].targetPosition
+      ? hexDistance(actions[0].targetPosition, lowestHpEnemy.position)
+      : distToTarget;
+    const hasFlankAfterMove = adjacentAllies.length > 0 || newRogueDist <= 1;
+    
+    if (newRogueDist <= 1 && meleeWeapon && !companion.actionUsed) {
       actions.push({
         type: 'attack',
         targetId: lowestHpEnemy.id,
         targetPosition: lowestHpEnemy.position,
         attack: meleeWeapon,
-        hasAdvantage: hasSneakAttack,
-        message: hasSneakAttack 
+        hasAdvantage: hasFlankAfterMove,
+        message: hasFlankAfterMove 
           ? `${companion.name} strikes with Sneak Attack!`
           : `${companion.name} attacks with ${meleeWeapon.name}!`
       });
-    } else if (rangedWeapon && !companion.actionUsed) {
+    } else if (rangedWeapon && !companion.actionUsed && newRogueDist > 1) {
       const rangeMatch = rangedWeapon.range?.match(/(\d+)/);
       const normalRange = rangeMatch ? parseInt(rangeMatch[1]) : 80;
-      const distFeet = distToTarget * 5;
+      const distFeet = newRogueDist * 5;
       
       if (distFeet <= normalRange) {
         actions.push({
@@ -830,13 +875,23 @@ export function planStrikerTurn(
         : distToTarget;
       
       if (newDist <= 1 || (isRanged && newDist * 5 <= 80)) {
-        for (let i = 0; i < companion.extraAttacksRemaining; i++) {
+        // extraAttacksRemaining should be 1+ at turn start (1 = base attack)
+        const numAttacks = companion.extraAttacksRemaining > 0 ? companion.extraAttacksRemaining : 1;
+        actions.push({
+          type: 'attack',
+          targetId: lowestHpEnemy.id,
+          targetPosition: lowestHpEnemy.position,
+          attack: weapon,
+          message: `${companion.name} attacks with ${weapon.name}!`
+        });
+        // Add extra attacks if multiattack
+        for (let i = 1; i < numAttacks; i++) {
           actions.push({
             type: 'attack',
             targetId: lowestHpEnemy.id,
             targetPosition: lowestHpEnemy.position,
             attack: weapon,
-            message: `${companion.name} attacks with ${weapon.name}!`
+            message: `${companion.name} strikes again!`
           });
         }
       }

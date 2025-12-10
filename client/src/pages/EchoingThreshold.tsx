@@ -46,7 +46,8 @@ import {
   Sparkles,
   Gift,
   BookOpen,
-  AlertCircle
+  AlertCircle,
+  Home
 } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import {
@@ -2191,6 +2192,7 @@ export default function EchoingThreshold() {
     };
   } | null>(null);
   const [isClaimingRewards, setIsClaimingRewards] = useState(false);
+  const [showDefeatDialog, setShowDefeatDialog] = useState(false);
   const [targetedInteractable, setTargetedInteractable] = useState<{ hex: HexCell; type: 'chest' | 'portal' | 'door' } | null>(null);
   const [showLootDialog, setShowLootDialog] = useState(false);
   const [currentLoot, setCurrentLoot] = useState<Array<{ name: string; type: string; quantity: number; rarity?: string }>>([]);
@@ -5188,11 +5190,14 @@ export default function EchoingThreshold() {
         },
       });
     } else {
-      toast({
-        title: "Defeated!",
-        description: "You have been defeated...",
-        variant: "destructive",
-      });
+      // Show defeat dialog - keep combat state for proper rendering
+      setShowDefeatDialog(true);
+      // Don't clear combat state yet - wait for dialog dismissal
+      // Just clean up boss controller
+      bossPhaseControllerRef.current = null;
+      setBossPhaseState(null);
+      // Stay in current mode until user clicks Return to Inn
+      return;
     }
     
     setCombatState(null);
@@ -5399,14 +5404,34 @@ export default function EchoingThreshold() {
         return;
       }
       
-      // Check for defeat
-      if (currentPlayerHp <= 0) {
+      // Check for party defeat - player AND all companions must be down
+      const playerDown = currentPlayerHp <= 0;
+      const allCompanionsDown = updatedCompanions.every(c => !c.isActive || c.currentHp <= 0);
+      const partyDefeated = playerDown && allCompanionsDown;
+      
+      if (playerDown && !partyDefeated) {
+        // Player is down but companions still fighting - mark player unconscious
+        if (!combatState.playerIsUnconscious) {
+          logs.push(`${character.name} falls unconscious! Your companions fight on!`);
+        }
         setCombatState(prev => prev ? { 
           ...prev, 
           enemies: updatedEnemies,
           playerCurrentHp: 0,
           playerIsUnconscious: true,
-          combatLog: [...prev.combatLog, ...logs, `${character.name} falls unconscious!`], 
+          combatLog: [...prev.combatLog, ...logs], 
+          companions: updatedCompanions 
+        } : prev);
+        // Don't end combat - companions still fighting
+      } else if (partyDefeated) {
+        // Entire party is down
+        logs.push(`Your entire party has fallen!`);
+        setCombatState(prev => prev ? { 
+          ...prev, 
+          enemies: updatedEnemies,
+          playerCurrentHp: 0,
+          playerIsUnconscious: true,
+          combatLog: [...prev.combatLog, ...logs], 
           companions: updatedCompanions 
         } : prev);
         hideTurnProgressGlobal();
@@ -7651,6 +7676,48 @@ export default function EchoingThreshold() {
             </DialogFooter>
           </DialogContent>
         </Dialog>
+        
+        {/* Party Defeat Dialog */}
+        <Dialog open={showDefeatDialog} onOpenChange={() => {}}>
+          <DialogContent className="bg-gradient-to-b from-red-950 to-stone-950 border-red-800 max-w-md">
+            <DialogHeader>
+              <DialogTitle className="text-red-100 text-2xl flex items-center gap-2" style={{ fontFamily: "Cinzel, serif" }}>
+                <Skull className="w-6 h-6 text-red-400" />
+                Party Defeated
+              </DialogTitle>
+              <DialogDescription className="text-red-200/70">
+                Your party has been vanquished. The darkness claims another group of adventurers...
+              </DialogDescription>
+            </DialogHeader>
+            
+            <div className="mt-4 space-y-3">
+              <div className="p-4 rounded-lg bg-red-900/30 border border-red-700/50 text-center">
+                <p className="text-red-200 text-sm">
+                  All party members have fallen in battle. You may return to the Wayward Inn to rest and try again.
+                </p>
+              </div>
+            </div>
+            
+            <DialogFooter className="gap-2 mt-4">
+              <Button 
+                className="bg-amber-700 hover:bg-amber-600 text-white w-full"
+                onClick={() => {
+                  setShowDefeatDialog(false);
+                  // Clean up combat state now that user is leaving
+                  setCombatState(null);
+                  setSelectedEnemy(null);
+                  setGameMode("inn");
+                  setMapState(null);
+                  setMovementRange(new Set());
+                }}
+                data-testid="button-return-to-inn-defeat"
+              >
+                <Home className="w-4 h-4 mr-2" />
+                Return to the Wayward Inn
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </div>
     );
   }
@@ -8985,6 +9052,47 @@ export default function EchoingThreshold() {
             </Button>
           </div>
         </div>
+        
+        {/* Party Defeat Dialog - Combat Mode */}
+        <Dialog open={showDefeatDialog} onOpenChange={() => {}}>
+          <DialogContent className="bg-gradient-to-b from-red-950 to-stone-950 border-red-800 max-w-md">
+            <DialogHeader>
+              <DialogTitle className="text-red-100 text-2xl flex items-center gap-2" style={{ fontFamily: "Cinzel, serif" }}>
+                <Skull className="w-6 h-6 text-red-400" />
+                Party Defeated
+              </DialogTitle>
+              <DialogDescription className="text-red-200/70">
+                Your party has been vanquished. The darkness claims another group of adventurers...
+              </DialogDescription>
+            </DialogHeader>
+            
+            <div className="mt-4 space-y-3">
+              <div className="p-4 rounded-lg bg-red-900/30 border border-red-700/50 text-center">
+                <p className="text-red-200 text-sm">
+                  All party members have fallen in battle. You may return to the Wayward Inn to rest and try again.
+                </p>
+              </div>
+            </div>
+            
+            <DialogFooter className="gap-2 mt-4">
+              <Button 
+                className="bg-amber-700 hover:bg-amber-600 text-white w-full"
+                onClick={() => {
+                  setShowDefeatDialog(false);
+                  setCombatState(null);
+                  setSelectedEnemy(null);
+                  setGameMode("inn");
+                  setMapState(null);
+                  setMovementRange(new Set());
+                }}
+                data-testid="button-return-to-inn-defeat-combat"
+              >
+                <Home className="w-4 h-4 mr-2" />
+                Return to the Wayward Inn
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </div>
     );
   }
