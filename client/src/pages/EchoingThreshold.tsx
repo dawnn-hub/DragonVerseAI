@@ -1875,54 +1875,6 @@ export default function EchoingThreshold() {
   const [showMonsterManual, setShowMonsterManual] = useState(false);
   const [selectedMonsterEntry, setSelectedMonsterEntry] = useState<string | null>(null);
   
-  // Initialize encounteredMonsters from character data when it loads
-  useEffect(() => {
-    if (character?.encounteredMonsters) {
-      const monstersFromDb = character.encounteredMonsters as string[];
-      setEncounteredMonsters(new Set(monstersFromDb));
-    }
-  }, [character?.encounteredMonsters]);
-  
-  // Mutation to save monsters to the database
-  const addToBestiaryMutation = useMutation({
-    mutationFn: async (monsterIds: string[]) => {
-      const response = await fetch(`/api/characters/${id}/bestiary`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ monsterIds }),
-      });
-      if (!response.ok) throw new Error('Failed to update bestiary');
-      return response.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["threshold-session", id] });
-      queryClient.invalidateQueries({ queryKey: ["/api/characters", id] });
-    },
-  });
-  
-  const trackEncounteredMonsters = useCallback((monsterIds: string[]) => {
-    setEncounteredMonsters(prev => {
-      const newSet = new Set(prev);
-      const newlyDiscovered: string[] = [];
-      monsterIds.forEach(id => {
-        if (!newSet.has(id)) {
-          newSet.add(id);
-          newlyDiscovered.push(id);
-        }
-      });
-      if (newlyDiscovered.length > 0) {
-        toast({
-          title: "Monster Manual Updated",
-          description: `New creature entries unlocked!`,
-        });
-        // Save to database
-        addToBestiaryMutation.mutate(newlyDiscovered);
-      }
-      return newSet;
-    });
-  }, [addToBestiaryMutation]);
-  
   const { rolls: diceRolls, addRoll: addDiceRoll } = useDiceRollFeed();
   const lastCombatLogLengthRef = useRef(0);
   
@@ -1999,6 +1951,54 @@ export default function EchoingThreshold() {
 
   const session = data?.session;
   const character = data?.character;
+
+  // Initialize encounteredMonsters from character data when it loads
+  useEffect(() => {
+    if (character?.encounteredMonsters) {
+      const monstersFromDb = character.encounteredMonsters as string[];
+      setEncounteredMonsters(new Set(monstersFromDb));
+    }
+  }, [character?.encounteredMonsters]);
+  
+  // Mutation to save monsters to the database
+  const addToBestiaryMutation = useMutation({
+    mutationFn: async (monsterIds: string[]) => {
+      const response = await fetch(`/api/characters/${id}/bestiary`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ monsterIds }),
+      });
+      if (!response.ok) throw new Error('Failed to update bestiary');
+      return response.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["threshold-session", id] });
+      queryClient.invalidateQueries({ queryKey: ["/api/characters", id] });
+    },
+  });
+  
+  const trackEncounteredMonsters = useCallback((monsterIds: string[]) => {
+    setEncounteredMonsters(prev => {
+      const newSet = new Set(prev);
+      const newlyDiscovered: string[] = [];
+      monsterIds.forEach(monsterId => {
+        if (!newSet.has(monsterId)) {
+          newSet.add(monsterId);
+          newlyDiscovered.push(monsterId);
+        }
+      });
+      if (newlyDiscovered.length > 0) {
+        toast({
+          title: "Monster Manual Updated",
+          description: `New creature entries unlocked!`,
+        });
+        // Save to database
+        addToBestiaryMutation.mutate(newlyDiscovered);
+      }
+      return newSet;
+    });
+  }, [addToBestiaryMutation]);
 
   const acceptQuestMutation = useMutation({
     mutationFn: ({ questId, objectives }: { questId: string; objectives: QuestObjective[] }) => 
