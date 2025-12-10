@@ -1521,7 +1521,7 @@ export default function CharacterSheet() {
             </Link>
 
             {/* Portrait */}
-            <div className={`w-16 h-16 rounded-xl bg-gradient-to-br ${classColor} flex items-center justify-center text-white shadow-lg border-2 border-amber-200 overflow-hidden`}>
+            <div className={`flex-shrink-0 w-16 h-16 rounded-xl bg-gradient-to-br ${classColor} flex items-center justify-center text-white shadow-lg border-2 border-amber-200 overflow-hidden`}>
               {character.portraitUrl ? (
                 <img src={character.portraitUrl} alt={character.name} className="w-full h-full object-cover" />
               ) : (
@@ -1530,14 +1530,14 @@ export default function CharacterSheet() {
             </div>
 
             {/* Character Info */}
-            <div className="flex-1">
-              <h1 className="text-2xl font-display text-amber-900">{character.name}</h1>
-              <div className="flex items-center gap-3 text-sm text-amber-700">
-                <Badge className={`bg-gradient-to-r ${classColor} text-white border-0`}>
+            <div className="flex-1 min-w-0">
+              <h1 className="text-2xl font-display text-amber-900 truncate">{character.name}</h1>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-amber-700">
+                <Badge className={`bg-gradient-to-r ${classColor} text-white border-0 flex-shrink-0`}>
                   Level {character.level} {character.class}{character.subclass ? ` (${getSubclassOptions(character.class).find(s => s.id === character.subclass)?.name || character.subclass})` : ''}
                 </Badge>
-                <span>{character.subrace || character.race}</span>
-                {character.background && <span>• {character.background}</span>}
+                <span className="whitespace-nowrap">{character.subrace || character.race}</span>
+                {character.background && <span className="whitespace-nowrap">• {character.background}</span>}
               </div>
             </div>
 
