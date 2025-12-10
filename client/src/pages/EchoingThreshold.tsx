@@ -226,6 +226,7 @@ interface CombatEnemy {
   movementRemaining: number;
   spriteType?: string;
   templateId?: string;
+  portraitUrl?: string;
   isBoss?: boolean;
   legendaryActions?: number;
   legendaryActionsRemaining?: number;

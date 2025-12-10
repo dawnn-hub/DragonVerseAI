@@ -827,6 +827,7 @@ export function getAllMonsterIds(): string[] {
 }
 
 export function convertRegistryToCombatEnemy(id: string): {
+  templateId: string;
   name: string;
   maxHp: number;
   currentHp: number;
@@ -842,11 +843,13 @@ export function convertRegistryToCombatEnemy(id: string): {
   immunities: string[];
   vulnerabilities: string[];
   conditionImmunities: string[];
+  skipCreatureTypeDefaults: boolean;
 } | undefined {
   const monster = MONSTER_REGISTRY[id];
   if (!monster) return undefined;
 
   return {
+    templateId: id,
     name: monster.name,
     maxHp: monster.hitPoints,
     currentHp: monster.hitPoints,
@@ -866,7 +869,8 @@ export function convertRegistryToCombatEnemy(id: string): {
     resistances: monster.damageResistances,
     immunities: monster.damageImmunities,
     vulnerabilities: monster.damageVulnerabilities,
-    conditionImmunities: monster.conditionImmunities
+    conditionImmunities: monster.conditionImmunities,
+    skipCreatureTypeDefaults: true
   };
 }
 
