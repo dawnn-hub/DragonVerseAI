@@ -2741,7 +2741,8 @@ export default function EchoingThreshold() {
   const convertToExplorationCompanions = (): ExplorationCompanion[] => {
     return partyMembers.map(c => {
       // CRITICAL: During combat, use combat companion HP; otherwise use maxHp
-      const combatCompanion = combatState?.companions?.find(cc => cc.id === c.id);
+      // Combat companion IDs are prefixed with "companion-" (see createCombatCompanion)
+      const combatCompanion = combatState?.companions?.find(cc => cc.id === `companion-${c.id}`);
       return {
         id: c.id,
         name: c.name,
