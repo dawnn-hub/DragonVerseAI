@@ -22,22 +22,22 @@ import ruinsSprite from '@assets/generated_images/isometric_ruins_pillar_sprite_
 import warriorSprite from '@assets/generated_images/isometric_warrior_character_sprite_clean.png';
 import archerSprite from '@assets/generated_images/isometric_archer_character_sprite_clean.png';
 import mageSprite from '@assets/generated_images/isometric_mage_character_sprite_clean.png';
-import goblinSprite from '@assets/generated_images/clean_goblin_sprite_clean.png';
-import orcSprite from '@assets/generated_images/clean_orc_sprite_clean.png';
-import skeletonSprite from '@assets/generated_images/clean_skeleton_sprite_clean.png';
-import wolfSprite from '@assets/generated_images/clean_wolf_sprite_clean.png';
-import zombieSprite from '@assets/generated_images/clean_zombie_sprite_clean.png';
-import spiderSprite from '@assets/generated_images/clean_spider_sprite_clean.png';
-import bugbearSprite from '@assets/generated_images/clean_bugbear_sprite_clean.png';
-import ogreSprite from '@assets/generated_images/clean_ogre_sprite_clean.png';
-import banditSprite from '@assets/generated_images/clean_bandit_sprite_clean.png';
-import banditCaptainSprite from '@assets/generated_images/clean_bandit_captain_sprite_clean.png';
-import direWolfSprite from '@assets/generated_images/clean_dire_wolf_sprite_clean.png';
-import trollSprite from '@assets/generated_images/clean_troll_sprite_clean.png';
-import owlbearSprite from '@assets/generated_images/clean_owlbear_sprite_clean.png';
-import ghoulSprite from '@assets/generated_images/clean_ghoul_sprite_clean.png';
-import wightSprite from '@assets/generated_images/clean_wight_sprite_clean.png';
-import wraithSprite from '@assets/generated_images/clean_wraith_sprite_clean.png';
+import goblinSprite from '@assets/generated_images/isometric_goblin_warrior_sprite_clean.png';
+import orcSprite from '@assets/generated_images/isometric_orc_warrior_sprite_clean.png';
+import skeletonSprite from '@assets/generated_images/isometric_skeleton_warrior_sprite_clean.png';
+import wolfSprite from '@assets/generated_images/isometric_wolf_predator_sprite_clean.png';
+import zombieSprite from '@assets/generated_images/isometric_zombie_undead_sprite_clean.png';
+import spiderSprite from '@assets/generated_images/isometric_giant_spider_sprite_clean.png';
+import bugbearSprite from '@assets/generated_images/isometric_bugbear_warrior_sprite_clean.png';
+import ogreSprite from '@assets/generated_images/isometric_ogre_giant_sprite_clean.png';
+import banditSprite from '@assets/generated_images/isometric_bandit_rogue_sprite_clean.png';
+import banditCaptainSprite from '@assets/generated_images/isometric_bandit_captain_sprite_clean.png';
+import direWolfSprite from '@assets/generated_images/isometric_dire_wolf_sprite_clean.png';
+import trollSprite from '@assets/generated_images/isometric_troll_monster_sprite_clean.png';
+import owlbearSprite from '@assets/generated_images/isometric_owlbear_creature_sprite_clean.png';
+import ghoulSprite from '@assets/generated_images/isometric_ghoul_undead_sprite_clean.png';
+import wightSprite from '@assets/generated_images/isometric_wight_undead_sprite_clean.png';
+import wraithSprite from '@assets/generated_images/isometric_wraith_ghost_sprite_clean.png';
 
 const TERRAIN_TILES: Partial<Record<TerrainType, string>> = {
   grass: grassTile,
@@ -81,9 +81,11 @@ const CHARACTER_SPRITES: Record<string, string> = {
   enemy_goblin: goblinSprite,
   enemy_orc: orcSprite,
   enemy_skeleton: skeletonSprite,
+  enemy_skeleton_archer: skeletonSprite,
   enemy_wolf: wolfSprite,
   enemy_zombie: zombieSprite,
   enemy_spider: spiderSprite,
+  enemy_giant_spider: spiderSprite,
   enemy_bugbear: bugbearSprite,
   enemy_ogre: ogreSprite,
   enemy_bandit: banditSprite,
@@ -94,6 +96,7 @@ const CHARACTER_SPRITES: Record<string, string> = {
   enemy_ghoul: ghoulSprite,
   enemy_wight: wightSprite,
   enemy_wraith: wraithSprite,
+  enemy_spectre: wraithSprite,
   enemy_fire_elemental: wraithSprite,
   enemy_shadow: skeletonSprite,
   enemy: goblinSprite,
@@ -410,8 +413,9 @@ export function IsometricSceneRenderer({
       const charTexture = getCharacterTexture(entity.type, entity.spriteType);
       if (charTexture) {
         const charSprite = new PIXI.Sprite(charTexture);
-        charSprite.anchor.set(0.5, 0.9);
+        charSprite.anchor.set(0.5, 1.0);
         charSprite.scale.set(0.08);
+        charSprite.y = 8;
         entityContainer.addChild(charSprite);
       } else {
         const fallbackChar = new PIXI.Graphics();
