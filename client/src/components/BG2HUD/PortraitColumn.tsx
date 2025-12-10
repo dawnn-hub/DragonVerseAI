@@ -79,6 +79,7 @@ function PortraitCard({
             src={entity.portraitUrl}
             alt={entity.name}
             className={`absolute inset-0 w-full h-full object-cover ${entity.isEnemy ? 'object-center' : 'object-top'} ${isDead ? 'opacity-50' : ''}`}
+            style={{ transform: 'scale(0.85)', transformOrigin: 'center top' }}
           />
         ) : (
           <div className={`
