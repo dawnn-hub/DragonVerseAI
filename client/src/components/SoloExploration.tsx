@@ -389,6 +389,47 @@ export function SoloExploration({
     setSelectedTargetId(selectedEnemy ? selectedEnemy.id : null);
   }, [selectedEnemy]);
   
+  // Update player entity position during combat based on playerCombatPosition
+  useEffect(() => {
+    if (!combatState) return;
+    
+    const origin = combatState.combatOrigin || { q: 0, r: 0 };
+    const combatWorldPos = {
+      q: (combatState.playerCombatPosition?.q || 0) + origin.q,
+      r: (combatState.playerCombatPosition?.r || 0) + origin.r
+    };
+    
+    const classToSprite: Record<string, string> = {
+      fighter: 'player_warrior',
+      barbarian: 'player_warrior',
+      paladin: 'player_warrior',
+      ranger: 'player_archer',
+      rogue: 'player_archer',
+      monk: 'player_archer',
+      wizard: 'player_mage',
+      sorcerer: 'player_mage',
+      warlock: 'player_mage',
+      cleric: 'player_mage',
+      druid: 'player_mage',
+      bard: 'player_mage',
+    };
+    const playerSpriteType = classToSprite[character.class.toLowerCase()] || 'player';
+    
+    setEntities(prev => {
+      const nonPlayerEntities = prev.filter(e => e.id !== 'player');
+      const playerEntity = {
+        id: 'player',
+        name: character.name,
+        position: combatWorldPos,
+        type: 'player' as const,
+        hp: character.currentHp,
+        maxHp: character.maxHp,
+        spriteType: playerSpriteType
+      };
+      return [playerEntity, ...nonPlayerEntities];
+    });
+  }, [combatState?.playerCombatPosition?.q, combatState?.playerCombatPosition?.r, combatState?.combatOrigin, character.name, character.currentHp, character.maxHp, character.class]);
+  
   useEffect(() => {
     if (!combatState) {
       setEntities(prev => prev.filter(e => e.type !== 'enemy'));
