@@ -572,17 +572,23 @@ export interface LootResult {
 }
 
 // Generate loot for a single defeated enemy
+// xp parameter takes precedence - use Monster Registry's experiencePoints as source of truth
 export function generateEnemyLoot(
   enemyName: string,
   cr: number,
-  isBoss: boolean = false
+  isBoss: boolean = false,
+  xp?: number
 ): LootResult {
   const creatureType = getCreatureType(enemyName);
+  // Use provided XP (from Monster Registry) if available, otherwise fall back to CR lookup
+  const calculatedXp = xp !== undefined && xp > 0 
+    ? xp 
+    : (CR_XP_TABLE[String(cr)] || Math.max(10, Math.floor(cr * 200)));
   const result: LootResult = {
     gold: 0,
     items: [],
     components: [],
-    xp: CR_XP_TABLE[String(cr)] || Math.max(10, Math.floor(cr * 200)),
+    xp: calculatedXp,
   };
   
   // CR-based drop chance and rarity
@@ -862,7 +868,7 @@ export function generateEnemyLoot(
 
 // Generate loot for multiple enemies (combat summary)
 export function generateCombatLoot(
-  enemies: { name: string; cr: number; isBoss?: boolean }[]
+  enemies: { name: string; cr: number; isBoss?: boolean; xp?: number }[]
 ): LootResult {
   const combinedResult: LootResult = {
     gold: 0,
@@ -872,7 +878,7 @@ export function generateCombatLoot(
   };
   
   for (const enemy of enemies) {
-    const enemyLoot = generateEnemyLoot(enemy.name, enemy.cr, enemy.isBoss);
+    const enemyLoot = generateEnemyLoot(enemy.name, enemy.cr, enemy.isBoss, enemy.xp);
     combinedResult.gold += enemyLoot.gold;
     combinedResult.xp += enemyLoot.xp;
     

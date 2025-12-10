@@ -1745,7 +1745,6 @@ export default function EchoingThreshold() {
       value?: number; 
       description?: string; 
       category?: string;
-      // Full SRD item data
       damage?: string;
       damageType?: string;
       properties?: string[];
@@ -1759,6 +1758,12 @@ export default function EchoingThreshold() {
     }[];
     components: BeastComponent[];
     defeatedEnemies: string[];
+    xpBreakdown?: {
+      totalXp: number;
+      partySize: number;
+      xpPerMember: number;
+      monsterXp: { name: string; xp: number }[];
+    };
   } | null>(null);
   const [targetedInteractable, setTargetedInteractable] = useState<{ hex: HexCell; type: 'chest' | 'portal' | 'door' } | null>(null);
   const [showLootDialog, setShowLootDialog] = useState(false);
@@ -3865,17 +3870,37 @@ export default function EchoingThreshold() {
         console.error('Data refresh failed:', err);
       }
       
+      // Build XP breakdown from Monster Registry - single source of truth
+      const monsterXpBreakdown: { name: string; xp: number }[] = [];
       const lootResult = generateCombatLoot(
-        defeatedEnemies.map(e => ({
-          name: e.name,
-          cr: e.cr,
-          isBoss: e.isBoss
-        }))
+        defeatedEnemies.map(e => {
+          const templateId = e.templateId || e.name.toLowerCase().replace(/\s+/g, '_');
+          const registryEntry = MONSTER_REGISTRY[templateId];
+          const xp = registryEntry?.experiencePoints || 0;
+          monsterXpBreakdown.push({ name: e.name, xp });
+          console.log(`[XP] ${e.name} (templateId: ${templateId}) → CR ${e.cr}, Registry XP: ${xp}`);
+          return {
+            name: e.name,
+            cr: e.cr,
+            isBoss: e.isBoss,
+            xp: xp
+          };
+        })
       );
+      
+      // Calculate DMG-accurate party XP split (divide total by party size, round down)
+      const totalXp = lootResult.xp;
+      const partySize = 1 + partyMembers.length; // Player + companions
+      const xpPerMember = Math.floor(totalXp / partySize);
+      
+      console.log(`[XP Summary] Total: ${totalXp} XP | Party Size: ${partySize} | Per Member: ${xpPerMember} XP`);
+      monsterXpBreakdown.forEach(m => console.log(`  - ${m.name}: ${m.xp} XP`));
       
       defeatedEnemies.forEach(e => {
         const creatureType = getCreatureType(e.name);
-        console.log(`[Loot] ${e.name} is a ${creatureType} (CR ${e.cr})`);
+        const templateId = e.templateId || e.name.toLowerCase().replace(/\s+/g, '_');
+        const registryEntry = MONSTER_REGISTRY[templateId];
+        console.log(`[Loot] ${e.name} is a ${creatureType} (CR ${e.cr}, Registry XP: ${registryEntry?.experiencePoints || 'N/A'})`);
       });
       
       const lootItems = lootResult.items.map(item => ({
@@ -3887,11 +3912,17 @@ export default function EchoingThreshold() {
       }));
       
       setVictoryRewards({
-        xp: lootResult.xp,
+        xp: xpPerMember, // Player receives their split share
         gold: lootResult.gold,
         items: lootItems,
         components: lootResult.components,
         defeatedEnemies: enemyNames,
+        xpBreakdown: {
+          totalXp,
+          partySize,
+          xpPerMember,
+          monsterXp: monsterXpBreakdown,
+        },
       });
     } else {
       toast({
@@ -3918,7 +3949,7 @@ export default function EchoingThreshold() {
       setMapState({ ...mapState, cells: updatedCells });
       calculateMovementRange(mapState.playerPosition, updatedCells);
     }
-  }, [combatState, mapState, toast, questOrchestrator, activeCharacterQuest, questProgressMutation, id, refetch]);
+  }, [combatState, mapState, toast, questOrchestrator, activeCharacterQuest, questProgressMutation, id, refetch, partyMembers]);
   
   // Helper: Get spellcasting ability score for this character's class
   const getSpellcastingAbilityScore = useCallback((char: Character): number => {
@@ -4935,13 +4966,35 @@ export default function EchoingThreshold() {
             </DialogHeader>
             
             <div className="mt-4 space-y-3">
-              {/* XP Reward */}
-              <div className="p-3 rounded-lg bg-purple-900/30 border border-purple-700/50 flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Sparkles className="w-5 h-5 text-purple-400" />
-                  <span className="text-purple-200 font-medium">Experience Points</span>
+              {/* XP Reward with Breakdown */}
+              <div className="p-3 rounded-lg bg-purple-900/30 border border-purple-700/50">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="w-5 h-5 text-purple-400" />
+                    <span className="text-purple-200 font-medium">Experience Points</span>
+                  </div>
+                  <div className="text-xl font-bold text-purple-300">+{victoryRewards?.xp} XP</div>
                 </div>
-                <div className="text-xl font-bold text-purple-300">+{victoryRewards?.xp} XP</div>
+                {victoryRewards?.xpBreakdown && victoryRewards.xpBreakdown.monsterXp.length > 0 && (
+                  <div className="mt-2 pt-2 border-t border-purple-700/30 text-xs text-purple-300/70 space-y-1">
+                    {victoryRewards.xpBreakdown.monsterXp.map((m, idx) => (
+                      <div key={idx} className="flex justify-between">
+                        <span>{m.name}</span>
+                        <span>{m.xp} XP</span>
+                      </div>
+                    ))}
+                    <div className="flex justify-between pt-1 border-t border-purple-700/20 font-medium text-purple-200/80">
+                      <span>Total</span>
+                      <span>{victoryRewards.xpBreakdown.totalXp} XP</span>
+                    </div>
+                    {victoryRewards.xpBreakdown.partySize > 1 && (
+                      <div className="flex justify-between text-purple-200/60 italic">
+                        <span>Split among {victoryRewards.xpBreakdown.partySize} party members</span>
+                        <span>{victoryRewards.xpBreakdown.xpPerMember} XP each</span>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
               
               {/* Gold Reward */}
@@ -5726,13 +5779,35 @@ export default function EchoingThreshold() {
             </DialogHeader>
             
             <div className="mt-4 space-y-3">
-              {/* XP Reward */}
-              <div className="p-3 rounded-lg bg-purple-900/30 border border-purple-700/50 flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Sparkles className="w-5 h-5 text-purple-400" />
-                  <span className="text-purple-200 font-medium">Experience Points</span>
+              {/* XP Reward with Breakdown */}
+              <div className="p-3 rounded-lg bg-purple-900/30 border border-purple-700/50">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="w-5 h-5 text-purple-400" />
+                    <span className="text-purple-200 font-medium">Experience Points</span>
+                  </div>
+                  <div className="text-xl font-bold text-purple-300">+{victoryRewards?.xp} XP</div>
                 </div>
-                <div className="text-xl font-bold text-purple-300">+{victoryRewards?.xp} XP</div>
+                {victoryRewards?.xpBreakdown && victoryRewards.xpBreakdown.monsterXp.length > 0 && (
+                  <div className="mt-2 pt-2 border-t border-purple-700/30 text-xs text-purple-300/70 space-y-1">
+                    {victoryRewards.xpBreakdown.monsterXp.map((m, idx) => (
+                      <div key={idx} className="flex justify-between">
+                        <span>{m.name}</span>
+                        <span>{m.xp} XP</span>
+                      </div>
+                    ))}
+                    <div className="flex justify-between pt-1 border-t border-purple-700/20 font-medium text-purple-200/80">
+                      <span>Total</span>
+                      <span>{victoryRewards.xpBreakdown.totalXp} XP</span>
+                    </div>
+                    {victoryRewards.xpBreakdown.partySize > 1 && (
+                      <div className="flex justify-between text-purple-200/60 italic">
+                        <span>Split among {victoryRewards.xpBreakdown.partySize} party members</span>
+                        <span>{victoryRewards.xpBreakdown.xpPerMember} XP each</span>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
               
               {/* Gold Reward - only show if gold > 0 */}
