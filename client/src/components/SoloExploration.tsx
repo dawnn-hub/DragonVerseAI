@@ -71,6 +71,7 @@ export interface ExplorationCompanion {
   currentHp: number;
   maxHp: number;
   ac: number;
+  portraitUrl?: string;
 }
 
 interface CombatEncounter {

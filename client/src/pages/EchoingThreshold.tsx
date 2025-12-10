@@ -2744,7 +2744,8 @@ export default function EchoingThreshold() {
       name: c.name,
       currentHp: c.maxHp,
       maxHp: c.maxHp,
-      ac: c.ac
+      ac: c.ac,
+      portraitUrl: c.portrait
     }));
   };
   
