@@ -85,7 +85,9 @@ import {
   assessThreat,
   createCombatGrid,
   planEnemyTurn,
-  executeEnemyActions
+  executeEnemyActions,
+  checkFlanking,
+  checkFlankingForPlayer
 } from "@shared/combatAI";
 import { 
   generateCombatLoot, 
@@ -1546,6 +1548,195 @@ function rollConcentrationCheck(
   };
 }
 
+type RollAdvantageType = 'normal' | 'advantage' | 'disadvantage';
+
+interface D20RollResult {
+  roll: number;
+  roll1: number;
+  roll2: number;
+  rollType: RollAdvantageType;
+  isCritical: boolean;
+  isCriticalFail: boolean;
+  logPrefix: string;
+}
+
+function rollD20WithAdvantage(
+  hasAdvantage: boolean,
+  hasDisadvantage: boolean,
+  advantageReason?: string,
+  disadvantageReason?: string
+): D20RollResult {
+  const roll1 = Math.floor(Math.random() * 20) + 1;
+  const roll2 = Math.floor(Math.random() * 20) + 1;
+  
+  let rollType: RollAdvantageType = 'normal';
+  let roll: number;
+  let logPrefix = '';
+  
+  if (hasAdvantage && hasDisadvantage) {
+    roll = roll1;
+    rollType = 'normal';
+    logPrefix = '(Advantage and disadvantage cancel out) ';
+  } else if (hasAdvantage) {
+    roll = Math.max(roll1, roll2);
+    rollType = 'advantage';
+    logPrefix = advantageReason 
+      ? `(Advantage from ${advantageReason}: ${roll1}, ${roll2} → ${roll}) `
+      : `(Advantage: ${roll1}, ${roll2} → ${roll}) `;
+  } else if (hasDisadvantage) {
+    roll = Math.min(roll1, roll2);
+    rollType = 'disadvantage';
+    logPrefix = disadvantageReason
+      ? `(Disadvantage from ${disadvantageReason}: ${roll1}, ${roll2} → ${roll}) `
+      : `(Disadvantage: ${roll1}, ${roll2} → ${roll}) `;
+  } else {
+    roll = roll1;
+    rollType = 'normal';
+  }
+  
+  return {
+    roll,
+    roll1,
+    roll2,
+    rollType,
+    isCritical: roll === 20,
+    isCriticalFail: roll === 1,
+    logPrefix
+  };
+}
+
+function rollCompanionDeathSave(
+  currentSaves: { successes: number; failures: number; stable: boolean },
+  companionName: string
+): { 
+  newSaves: { successes: number; failures: number; stable: boolean };
+  roll: number;
+  result: 'success' | 'failure' | 'critical_success' | 'critical_failure' | 'stable' | 'dead';
+  message: string;
+  regainedConsciousness: boolean;
+  newHp: number;
+} {
+  const roll = Math.floor(Math.random() * 20) + 1;
+  let newSaves = { ...currentSaves };
+  let result: 'success' | 'failure' | 'critical_success' | 'critical_failure' | 'stable' | 'dead';
+  let message: string;
+  let regainedConsciousness = false;
+  let newHp = 0;
+  
+  if (roll === 20) {
+    result = 'critical_success';
+    message = `CRITICAL SUCCESS! ${companionName} regains consciousness with 1 HP!`;
+    newSaves = { successes: 0, failures: 0, stable: false };
+    regainedConsciousness = true;
+    newHp = 1;
+  } else if (roll === 1) {
+    result = 'critical_failure';
+    newSaves.failures += 2;
+    if (newSaves.failures >= 3) {
+      result = 'dead';
+      message = `CRITICAL FAILURE on death save! ${companionName} has died!`;
+    } else {
+      message = `CRITICAL FAILURE on death save! ${companionName} has ${newSaves.failures}/3 failures!`;
+    }
+  } else if (roll >= 10) {
+    newSaves.successes += 1;
+    if (newSaves.successes >= 3) {
+      result = 'stable';
+      newSaves.stable = true;
+      message = `Death save SUCCESS! ${companionName} is now stable.`;
+    } else {
+      result = 'success';
+      message = `${companionName} death save SUCCESS (${newSaves.successes}/3 successes)`;
+    }
+  } else {
+    newSaves.failures += 1;
+    if (newSaves.failures >= 3) {
+      result = 'dead';
+      message = `Death save FAILURE! ${companionName} has died!`;
+    } else {
+      result = 'failure';
+      message = `${companionName} death save FAILURE (${newSaves.failures}/3 failures)`;
+    }
+  }
+  
+  return { newSaves, roll, result, message, regainedConsciousness, newHp };
+}
+
+function applyCompanionDamage(
+  companion: CombatCompanion,
+  damage: number,
+  isCritical: boolean = false
+): { 
+  updatedCompanion: CombatCompanion; 
+  damageLog: string; 
+  becameUnconscious: boolean;
+  died: boolean;
+  concentrationBroken: boolean;
+  concentrationMessage?: string;
+} {
+  let remaining = damage;
+  let newTempHp = companion.temporaryHp;
+  let damageLog = '';
+  let concentrationBroken = false;
+  let concentrationMessage: string | undefined;
+  
+  if (newTempHp > 0) {
+    const tempAbsorbed = Math.min(remaining, newTempHp);
+    newTempHp -= tempAbsorbed;
+    remaining -= tempAbsorbed;
+    if (tempAbsorbed > 0) {
+      damageLog = ` (${tempAbsorbed} absorbed by temp HP)`;
+    }
+  }
+  
+  const wasUnconscious = companion.isUnconscious;
+  const newHp = Math.max(0, companion.currentHp - remaining);
+  const becameUnconscious = newHp <= 0 && !wasUnconscious;
+  
+  let newDeathSaves = { ...companion.deathSaves };
+  let died = false;
+  
+  if (wasUnconscious && damage > 0 && !companion.deathSaves.stable) {
+    const autoFailures = isCritical ? 2 : 1;
+    newDeathSaves.failures += autoFailures;
+    damageLog += isCritical 
+      ? ` (Critical hit on unconscious - 2 automatic death save failures!)`
+      : ` (Damage while unconscious - automatic death save failure!)`;
+    if (newDeathSaves.failures >= 3) {
+      died = true;
+    }
+  }
+  
+  if (remaining >= companion.maxHp && !wasUnconscious) {
+    died = true;
+    damageLog += ` (MASSIVE DAMAGE - instant death!)`;
+  }
+  
+  if (companion.concentration && damage > 0 && !died) {
+    const conMod = Math.floor((companion.abilityScores.con - 10) / 2);
+    const profBonus = Math.floor((companion.level - 1) / 4) + 2;
+    const isProficientCon = companion.class.toLowerCase() === 'fighter' || 
+                            companion.class.toLowerCase() === 'sorcerer';
+    const concResult = rollConcentrationCheck(damage, conMod, profBonus, isProficientCon);
+    concentrationMessage = `${companion.name}: ${concResult.message}`;
+    if (!concResult.success) {
+      concentrationBroken = true;
+    }
+  }
+  
+  const updatedCompanion: CombatCompanion = {
+    ...companion,
+    currentHp: newHp,
+    temporaryHp: newTempHp,
+    isUnconscious: newHp <= 0 || companion.isUnconscious,
+    isActive: !died,
+    deathSaves: newDeathSaves,
+    concentration: concentrationBroken ? undefined : companion.concentration,
+  };
+  
+  return { updatedCompanion, damageLog, becameUnconscious, died, concentrationBroken, concentrationMessage };
+}
+
 function isInAttackRange(
   attackerPos: { q: number; r: number },
   targetPos: { q: number; r: number },
@@ -2797,17 +2988,42 @@ export default function EchoingThreshold() {
   } => {
     const logs: string[] = [];
     let updatedEnemies = [...enemies];
+    let updatedCompanionData = { ...companion };
     
-    const companionState = convertToCompanionCombatState(companion);
+    logs.push(`--- ${companion.name}'s Turn (${companion.role}) ---`);
+    
+    if (companion.isUnconscious && !companion.deathSaves.stable && companion.isActive) {
+      const deathSaveResult = rollCompanionDeathSave(companion.deathSaves, companion.name);
+      logs.push(deathSaveResult.message);
+      
+      updatedCompanionData.deathSaves = deathSaveResult.newSaves;
+      
+      if (deathSaveResult.result === 'critical_success') {
+        updatedCompanionData.isUnconscious = false;
+        updatedCompanionData.currentHp = deathSaveResult.newHp;
+        logs.push(`${companion.name} springs back into action!`);
+      } else if (deathSaveResult.result === 'stable') {
+        logs.push(`${companion.name} is unconscious but stable.`);
+        return { updatedCompanion: updatedCompanionData, updatedEnemies, logs };
+      } else if (deathSaveResult.result === 'dead') {
+        updatedCompanionData.isActive = false;
+        logs.push(`${companion.name} has fallen in battle!`);
+        return { updatedCompanion: updatedCompanionData, updatedEnemies, logs };
+      } else {
+        return { updatedCompanion: updatedCompanionData, updatedEnemies, logs };
+      }
+    } else if (companion.isUnconscious) {
+      logs.push(`${companion.name} is unconscious and cannot act.`);
+      return { updatedCompanion: updatedCompanionData, updatedEnemies, logs };
+    }
+    
+    const companionState = convertToCompanionCombatState(updatedCompanionData);
     const partyTargets = buildPartyTargets(playerPosition, playerCurrentHp, playerMaxHp, playerIsUnconscious, companions);
     const enemyTargets = buildEnemyTargets(enemies);
     
     const actions = planCompanionTurn(companionState, partyTargets, enemyTargets, playerPosition);
     
-    logs.push(`--- ${companion.name}'s Turn (${companion.role}) ---`);
-    
     let updatedCompanionState = { ...companionState };
-    let updatedCompanionData = { ...companion };
     
     for (const action of actions) {
       switch (action.type) {
@@ -2826,9 +3042,29 @@ export default function EchoingThreshold() {
           if (action.targetId && action.attack) {
             const target = updatedEnemies.find(e => e.id === action.targetId);
             if (target && target.isActive) {
-              const attackRoll = Math.floor(Math.random() * 20) + 1;
-              const totalAttack = attackRoll + action.attack.toHit;
-              const isCrit = attackRoll === 20;
+              const attackRange = action.attack.range || '5 ft';
+              const isMelee = !attackRange.includes('ranged') && (attackRange.includes('5') || attackRange.includes('melee') || parseInt(attackRange) <= 10);
+              const allAllyPositions = [
+                { position: playerPosition, isActive: true },
+                ...companions.filter(c => c.id !== companion.id && c.isActive && !c.isUnconscious)
+                  .map(c => ({ position: c.position, isActive: true }))
+              ];
+              const hasFlanking = isMelee && checkFlanking(updatedCompanionData.position, target.position, allAllyPositions);
+              
+              const hasAdvantageSource = hasFlanking || action.hasAdvantage || false;
+              const hasDisadvantageSource = action.hasDisadvantage || false;
+              const advantageReason = hasFlanking ? 'flanking' : (action.hasAdvantage ? 'ability' : undefined);
+              const disadvantageReason = action.hasDisadvantage ? 'ability' : undefined;
+              
+              const attackRollResult = rollD20WithAdvantage(hasAdvantageSource, hasDisadvantageSource, advantageReason, disadvantageReason);
+              
+              if (attackRollResult.logPrefix) {
+                logs.push(`${companion.name} ${attackRollResult.logPrefix}`);
+              }
+              
+              const totalAttack = attackRollResult.roll + action.attack.toHit;
+              const isCrit = attackRollResult.isCritical;
+              const hasAdvantage = hasAdvantageSource && !hasDisadvantageSource;
               
               if (isCrit || totalAttack >= target.ac) {
                 let damage = rollDice(action.attack.damage);
@@ -2842,7 +3078,7 @@ export default function EchoingThreshold() {
                     companionHexDistance(target.position, p.position) <= 1
                   );
                   
-                  if (canUseSneakAttack(updatedCompanionState, action.hasAdvantage || false, hasAdjacentAlly, false)) {
+                  if (canUseSneakAttack(updatedCompanionState, hasAdvantage, hasAdjacentAlly, false)) {
                     const sneakDice = Math.ceil(companion.level / 2);
                     sneakDamage = rollDice(`${sneakDice}d6`);
                     updatedCompanionState.classResources['sneakAttackUsed'] = 1;
@@ -3883,11 +4119,28 @@ export default function EchoingThreshold() {
       }
 
       if (inRange && bestAttack) {
-        const attackRoll = Math.floor(Math.random() * 20) + 1;
-        const totalAttack = attackRoll + bestAttack.toHit;
+        const attackRange = bestAttack.range;
+        const isMelee = !attackRange || attackRange.type === 'melee';
+        const otherEnemyPositions = enemies
+          .filter(e => e.id !== enemy.id && e.isActive)
+          .map(e => ({ position: e.position, isActive: true }));
+        const hasFlanking = isMelee && checkFlanking(enemy.position, selectedTarget.position, otherEnemyPositions);
+        const targetIsUnconscious = selectedTarget.isUnconscious;
+        
+        const hasAdvantageSource = hasFlanking || (targetIsUnconscious && isMelee);
+        const hasDisadvantageSource = false;
+        const advantageReason = hasFlanking ? 'flanking' : (targetIsUnconscious ? 'target unconscious' : undefined);
+        
+        const attackRollResult = rollD20WithAdvantage(hasAdvantageSource, hasDisadvantageSource, advantageReason, undefined);
+        
+        if (attackRollResult.logPrefix) {
+          allLogs.push(`${enemy.name} ${attackRollResult.logPrefix}`);
+        }
+        
+        const totalAttack = attackRollResult.roll + bestAttack.toHit;
         const targetAC = selectedTarget.ac;
-        const isCrit = attackRoll === 20;
-        const isHit = isCrit || totalAttack >= targetAC;
+        const isCrit = attackRollResult.isCritical;
+        const isHit = isCrit || (!attackRollResult.isCriticalFail && totalAttack >= targetAC);
 
         if (isHit) {
           const damageRoll = rollDamageLocal(bestAttack.damage);
@@ -3903,22 +4156,28 @@ export default function EchoingThreshold() {
           } else {
             currentCompanions = currentCompanions.map(c => {
               if (c.id === selectedTarget.id) {
-                const newHp = Math.max(0, c.currentHp - totalDamage);
-                const isNowUnconscious = newHp <= 0;
+                const damageResult = applyCompanionDamage(c, totalDamage, isCrit);
+                
                 if (isCrit) {
-                  allLogs.push(`CRITICAL! ${enemy.name} hits ${c.name} for ${totalDamage} damage! ${targetingReason}`);
+                  allLogs.push(`CRITICAL! ${enemy.name} hits ${c.name} for ${totalDamage} damage!${damageResult.damageLog} ${targetingReason}`);
                 } else {
-                  allLogs.push(`${enemy.name} hits ${c.name} (${totalAttack} vs AC ${targetAC}) for ${totalDamage} damage! ${targetingReason}`);
+                  allLogs.push(`${enemy.name} hits ${c.name} (${totalAttack} vs AC ${targetAC}) for ${totalDamage} damage!${damageResult.damageLog} ${targetingReason}`);
                 }
-                if (isNowUnconscious && c.currentHp > 0) {
-                  allLogs.push(`${c.name} falls unconscious!`);
+                
+                if (damageResult.becameUnconscious) {
+                  allLogs.push(`${c.name} falls unconscious and must make death saving throws!`);
                 }
-                return {
-                  ...c,
-                  currentHp: newHp,
-                  isUnconscious: isNowUnconscious,
-                  isActive: !isNowUnconscious,
-                };
+                if (damageResult.died) {
+                  allLogs.push(`${c.name} has fallen in battle!`);
+                }
+                if (damageResult.concentrationMessage) {
+                  allLogs.push(damageResult.concentrationMessage);
+                }
+                if (damageResult.concentrationBroken && c.concentration) {
+                  allLogs.push(`${c.concentration.spellName} spell effect ends.`);
+                }
+                
+                return damageResult.updatedCompanion;
               }
               return c;
             });
@@ -4514,18 +4773,30 @@ export default function EchoingThreshold() {
     const weaponDamage = getWeaponDamage(weaponItem, character);
     const damageType = getWeaponDamageType(weaponItem);
     
-    const attackRoll = Math.floor(Math.random() * 20) + 1;
+    const playerPos = combatState.playerCombatPosition || { q: 0, r: 0 };
+    const companionPositions = (combatState.companions || [])
+      .filter(c => c.isActive && !c.isUnconscious)
+      .map(c => ({ position: c.position, isActive: true }));
+    const hasFlanking = !isRanged && checkFlankingForPlayer(playerPos, enemy.position, companionPositions, playerPos);
+    const enemyHasDodged = false;
+    const hasAdvantageSource = hasFlanking;
+    const hasDisadvantageSource = enemyHasDodged;
+    const advantageReason = hasFlanking ? 'flanking' : undefined;
+    const disadvantageReason = enemyHasDodged ? 'target dodging' : undefined;
+    
+    const attackRollResult = rollD20WithAdvantage(hasAdvantageSource, hasDisadvantageSource, advantageReason, disadvantageReason);
+    const attackRoll = attackRollResult.roll;
     const totalAttack = attackRoll + attackBonus;
-    const hit = attackRoll === 20 || (attackRoll !== 1 && totalAttack >= enemy.ac);
+    const hit = attackRollResult.isCritical || (!attackRollResult.isCriticalFail && totalAttack >= enemy.ac);
     
     addDiceRoll('d20', attackRoll, {
       modifier: attackBonus,
-      label: 'Attack',
-      isCritical: attackRoll === 20,
-      isCriticalFail: attackRoll === 1,
+      label: attackRollResult.rollType !== 'normal' ? `Attack (${attackRollResult.rollType})` : 'Attack',
+      isCritical: attackRollResult.isCritical,
+      isCriticalFail: attackRollResult.isCriticalFail,
     });
     
-    let logEntry = "";
+    let logEntry = attackRollResult.logPrefix ? `${character.name} ${attackRollResult.logPrefix}` : '';
     let updatedEnemies = combatState.enemies;
     
     if (hit) {
@@ -6984,15 +7255,24 @@ export default function EchoingThreshold() {
       const damageBonus = calculateDamageBonus(character, weaponItem, isRanged);
       const weaponDamage = getWeaponDamage(weaponItem, character);
       
-      const attackRoll = Math.floor(Math.random() * 20) + 1;
+      const playerPos = combatState.playerCombatPosition || { q: 0, r: 0 };
+      const companionPositions = (combatState.companions || [])
+        .filter(c => c.isActive && !c.isUnconscious)
+        .map(c => ({ position: c.position, isActive: true }));
+      const hasFlanking = !isRanged && checkFlankingForPlayer(playerPos, enemy.position, companionPositions, playerPos);
+      const enemyHasDodged = false;
+      
+      const attackRollResult = rollD20WithAdvantage(hasFlanking, enemyHasDodged, hasFlanking ? 'flanking' : undefined, undefined);
+      const attackRoll = attackRollResult.roll;
       const totalAttack = attackRoll + attackBonus;
       
-      let logEntry: string;
+      let logEntry = attackRollResult.logPrefix ? `${character.name} ${attackRollResult.logPrefix}` : '';
       let updatedEnemies = combatState.enemies;
+      const isCrit = attackRollResult.isCritical;
       
-      if (attackRoll === 20 || totalAttack >= enemy.ac) {
+      if (isCrit || (!attackRollResult.isCriticalFail && totalAttack >= enemy.ac)) {
         const baseDamage = rollDice(weaponDamage.match(/\d+d\d+/)?.[0] || weaponDamage) + damageBonus;
-        const damage = attackRoll === 20 ? baseDamage * 2 : baseDamage;
+        const damage = isCrit ? baseDamage * 2 : baseDamage;
         
         updatedEnemies = combatState.enemies.map(e => {
           if (e.id === enemy.id) {
@@ -7005,7 +7285,7 @@ export default function EchoingThreshold() {
           return e;
         });
         
-        logEntry = attackRoll === 20
+        logEntry += attackRoll === 20
           ? `CRITICAL! ${character.name} hits ${enemy.name} for ${damage} damage!`
           : `${character.name} hits ${enemy.name} (${totalAttack} vs AC ${enemy.ac}) for ${damage} damage!`;
           
@@ -7014,7 +7294,7 @@ export default function EchoingThreshold() {
           logEntry += ` ${enemy.name} is defeated!`;
         }
       } else {
-        logEntry = `${character.name} misses ${enemy.name} (${totalAttack} vs AC ${enemy.ac})`;
+        logEntry += `${character.name} misses ${enemy.name} (${totalAttack} vs AC ${enemy.ac})`;
       }
       
       setCombatState({
@@ -7091,7 +7371,23 @@ export default function EchoingThreshold() {
           logs.push(`LEGENDARY ACTION: ${boss.name} uses ${chosenAction.name}!`);
           
           if (chosenAction.damage !== "0") {
-            const attackRoll = Math.floor(Math.random() * 20) + 1;
+            // Check for flanking advantage (melee legendary actions)
+            const otherEnemyPositions = updatedEnemies
+              .filter(e => e.id !== boss.id && e.isActive)
+              .map(e => ({ position: e.position, isActive: true }));
+            const playerPos = combatState.playerCombatPosition || { q: 0, r: 0 };
+            const hasFlanking = checkFlanking(boss.position, playerPos, otherEnemyPositions);
+            
+            // Roll attack with advantage if flanking
+            let attackRoll: number;
+            if (hasFlanking) {
+              const roll1 = Math.floor(Math.random() * 20) + 1;
+              const roll2 = Math.floor(Math.random() * 20) + 1;
+              attackRoll = Math.max(roll1, roll2);
+              logs.push(`${boss.name} gains advantage from flanking!`);
+            } else {
+              attackRoll = Math.floor(Math.random() * 20) + 1;
+            }
             const totalAttack = attackRoll + chosenAction.toHit;
             const playerAc = calculatePlayerAC();
             
@@ -7204,15 +7500,34 @@ export default function EchoingThreshold() {
                 1100
               );
               
-              const attackRoll = Math.floor(Math.random() * 20) + 1;
-              const totalAttack = attackRoll + attack.toHit;
+              const attackRange = attack.range;
+              const isMelee = !attackRange || attackRange.type === 'melee';
+              const otherEnemyPositions = updatedEnemies
+                .filter(e => e.id !== enemy.id && e.isActive)
+                .map(e => ({ position: e.position, isActive: true }));
+              const playerPos = combatState.playerCombatPosition || { q: 0, r: 0 };
+              const playerIsDodging = combatState.playerIsDodging;
+              const hasFlanking = isMelee && checkFlanking(enemy.position, playerPos, otherEnemyPositions);
+              
+              const hasAdvantageSource = hasFlanking || (combatState.playerIsUnconscious && isMelee);
+              const hasDisadvantageSource = playerIsDodging || false;
+              const advantageReason = hasFlanking ? 'flanking' : (combatState.playerIsUnconscious ? 'target unconscious' : undefined);
+              const disadvantageReason = playerIsDodging ? 'target dodging' : undefined;
+              
+              const attackRollResult = rollD20WithAdvantage(hasAdvantageSource, hasDisadvantageSource, advantageReason, disadvantageReason);
+              
+              if (attackRollResult.logPrefix) {
+                logs.push(`${enemy.name} ${attackRollResult.logPrefix}`);
+              }
+              
+              const totalAttack = attackRollResult.roll + attack.toHit;
               const playerAc = calculatePlayerAC();
               
-              if (attackRoll === 20 || totalAttack >= playerAc) {
+              if (attackRollResult.isCritical || totalAttack >= playerAc) {
                 const damage = rollDice(attack.damage);
-                const finalDamage = attackRoll === 20 ? damage * 2 : damage;
+                const finalDamage = attackRollResult.isCritical ? damage * 2 : damage;
                 totalDamage += finalDamage;
-                logs.push(attackRoll === 20
+                logs.push(attackRollResult.isCritical
                   ? `CRITICAL! ${enemy.name} uses ${attack.name} for ${finalDamage}!`
                   : `${enemy.name} uses ${attack.name} for ${finalDamage}!`);
               } else {
