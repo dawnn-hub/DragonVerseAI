@@ -7218,37 +7218,76 @@ export default function EchoingThreshold() {
             
             {/* Monster Details */}
             <div className="w-2/3 overflow-y-auto pl-2">
-              {selectedMonsterEntry && ENCOUNTER_MONSTERS[selectedMonsterEntry] ? (
+              {selectedMonsterEntry && MONSTER_REGISTRY[selectedMonsterEntry] ? (
                 (() => {
+                  const registry = MONSTER_REGISTRY[selectedMonsterEntry];
                   const monster = ENCOUNTER_MONSTERS[selectedMonsterEntry];
-                  const lore = MONSTER_LORE[selectedMonsterEntry];
                   return (
                     <div className="space-y-4">
-                      {/* Header */}
-                      <div className="border-b border-red-800 pb-3">
-                        <h3 className="text-xl font-medieval text-red-200">{monster.name}</h3>
-                        <p className="text-stone-400 text-sm capitalize">{monster.creatureType}</p>
+                      {/* Header with Portrait */}
+                      <div className="flex gap-4 border-b border-red-800 pb-3">
+                        <div className="w-20 h-20 rounded-lg overflow-hidden border-2 border-red-700 bg-stone-900 flex-shrink-0">
+                          <img 
+                            src={`/attached_assets/generated_images/${registry.portraitPath}`} 
+                            alt={registry.name}
+                            className="w-full h-full object-cover"
+                            onError={(e) => {
+                              (e.target as HTMLImageElement).src = '/attached_assets/generated_images/goblin_monster_portrait_clean.png';
+                            }}
+                          />
+                        </div>
+                        <div className="flex-1">
+                          <h3 className="text-xl font-medieval text-red-200">{registry.name}</h3>
+                          <p className="text-stone-400 text-sm capitalize">
+                            {registry.size} {registry.type}, {registry.alignment}
+                          </p>
+                          <div className="flex gap-2 mt-1">
+                            <Badge className="bg-amber-900/50 text-amber-300 text-xs">
+                              CR {registry.challengeRating} ({registry.experiencePoints} XP)
+                            </Badge>
+                            {registry.senses.darkvision && (
+                              <Badge className="bg-purple-900/50 text-purple-300 text-xs">
+                                Darkvision {registry.senses.darkvision} ft
+                              </Badge>
+                            )}
+                          </div>
+                        </div>
                       </div>
                       
                       {/* Stats Block */}
                       <div className="bg-stone-900/50 rounded p-3 border border-stone-700">
-                        <div className="grid grid-cols-4 gap-3 text-center">
+                        <div className="grid grid-cols-4 gap-3 text-center mb-3">
                           <div>
-                            <div className="text-2xl font-bold text-red-400">{monster.ac}</div>
+                            <div className="text-2xl font-bold text-red-400">{registry.armorClass}</div>
                             <div className="text-xs text-stone-500">Armor Class</div>
                           </div>
                           <div>
-                            <div className="text-2xl font-bold text-green-400">{monster.maxHp}</div>
-                            <div className="text-xs text-stone-500">Hit Points</div>
+                            <div className="text-2xl font-bold text-green-400">{registry.hitPoints}</div>
+                            <div className="text-xs text-stone-500">Hit Points ({registry.hitDice})</div>
                           </div>
                           <div>
-                            <div className="text-2xl font-bold text-blue-400">{monster.speed} ft</div>
+                            <div className="text-2xl font-bold text-blue-400">{registry.speed.walk} ft</div>
                             <div className="text-xs text-stone-500">Speed</div>
                           </div>
                           <div>
-                            <div className="text-2xl font-bold text-amber-400">{monster.cr}</div>
+                            <div className="text-2xl font-bold text-amber-400">{registry.challengeRating}</div>
                             <div className="text-xs text-stone-500">Challenge</div>
                           </div>
+                        </div>
+                        
+                        {/* Ability Scores */}
+                        <div className="grid grid-cols-6 gap-2 text-center border-t border-stone-700 pt-2">
+                          {(['str', 'dex', 'con', 'int', 'wis', 'cha'] as const).map(ability => {
+                            const score = registry.abilityScores[ability];
+                            const mod = Math.floor((score - 10) / 2);
+                            return (
+                              <div key={ability}>
+                                <div className="text-xs text-stone-500 uppercase">{ability}</div>
+                                <div className="text-lg font-bold text-stone-200">{score}</div>
+                                <div className="text-xs text-stone-400">({mod >= 0 ? '+' : ''}{mod})</div>
+                              </div>
+                            );
+                          })}
                         </div>
                       </div>
                       
@@ -7258,53 +7297,75 @@ export default function EchoingThreshold() {
                           <Swords className="w-4 h-4" /> Attacks
                         </h4>
                         <div className="space-y-1">
-                          {monster.attacks.map((attack, idx) => (
-                            <div key={idx} className="bg-stone-800/50 rounded px-2 py-1 text-sm flex justify-between">
-                              <span className="text-stone-300">{attack.name}</span>
-                              <span className="text-stone-400">+{attack.toHit} to hit, {attack.damage} damage</span>
+                          {registry.attacks.map((attack, idx) => (
+                            <div key={idx} className="bg-stone-800/50 rounded px-2 py-1 text-sm">
+                              <div className="flex justify-between">
+                                <span className="text-stone-300 font-medium">{attack.name}</span>
+                                <span className="text-stone-400">+{attack.toHit} to hit, {attack.damage} {attack.damageType}</span>
+                              </div>
+                              {attack.additionalEffects && (
+                                <div className="text-xs text-stone-500 mt-1">{attack.additionalEffects}</div>
+                              )}
                             </div>
                           ))}
                         </div>
                       </div>
                       
+                      {/* Special Abilities */}
+                      {registry.specialAbilities && registry.specialAbilities.length > 0 && (
+                        <div>
+                          <h4 className="text-sm font-semibold text-amber-400 mb-2 flex items-center gap-2">
+                            <Sparkles className="w-4 h-4" /> Special Abilities
+                          </h4>
+                          <div className="space-y-2">
+                            {registry.specialAbilities.map((ability, idx) => (
+                              <div key={idx} className="bg-amber-900/20 rounded px-2 py-1 text-sm border border-amber-800/30">
+                                <div className="text-amber-300 font-medium">{ability.name}</div>
+                                <div className="text-stone-400 text-xs">{ability.description}</div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      
                       {/* Resistances/Immunities/Vulnerabilities */}
-                      {(monster.resistances.length > 0 || monster.immunities.length > 0 || monster.vulnerabilities.length > 0) && (
+                      {(registry.damageResistances.length > 0 || registry.damageImmunities.length > 0 || registry.damageVulnerabilities.length > 0 || registry.conditionImmunities.length > 0) && (
                         <div className="space-y-2">
-                          {monster.vulnerabilities.length > 0 && (
+                          {registry.damageVulnerabilities.length > 0 && (
                             <div>
                               <h4 className="text-xs font-semibold text-green-400 mb-1">Vulnerabilities (2x damage)</h4>
                               <div className="flex flex-wrap gap-1">
-                                {monster.vulnerabilities.map(v => (
+                                {registry.damageVulnerabilities.map(v => (
                                   <Badge key={v} className="bg-green-900/50 text-green-300 text-xs capitalize">{v}</Badge>
                                 ))}
                               </div>
                             </div>
                           )}
-                          {monster.resistances.length > 0 && (
+                          {registry.damageResistances.length > 0 && (
                             <div>
                               <h4 className="text-xs font-semibold text-yellow-400 mb-1">Resistances (½ damage)</h4>
                               <div className="flex flex-wrap gap-1">
-                                {monster.resistances.map(r => (
+                                {registry.damageResistances.map(r => (
                                   <Badge key={r} className="bg-yellow-900/50 text-yellow-300 text-xs capitalize">{r}</Badge>
                                 ))}
                               </div>
                             </div>
                           )}
-                          {monster.immunities.length > 0 && (
+                          {registry.damageImmunities.length > 0 && (
                             <div>
                               <h4 className="text-xs font-semibold text-red-400 mb-1">Immunities (no damage)</h4>
                               <div className="flex flex-wrap gap-1">
-                                {monster.immunities.map(i => (
+                                {registry.damageImmunities.map(i => (
                                   <Badge key={i} className="bg-red-900/50 text-red-300 text-xs capitalize">{i}</Badge>
                                 ))}
                               </div>
                             </div>
                           )}
-                          {monster.conditionImmunities.length > 0 && (
+                          {registry.conditionImmunities.length > 0 && (
                             <div>
                               <h4 className="text-xs font-semibold text-purple-400 mb-1">Condition Immunities</h4>
                               <div className="flex flex-wrap gap-1">
-                                {monster.conditionImmunities.map(c => (
+                                {registry.conditionImmunities.map(c => (
                                   <Badge key={c} className="bg-purple-900/50 text-purple-300 text-xs capitalize">{c}</Badge>
                                 ))}
                               </div>
@@ -7313,31 +7374,49 @@ export default function EchoingThreshold() {
                         </div>
                       )}
                       
-                      {/* Lore */}
-                      {lore && (
-                        <div className="space-y-3 border-t border-stone-700 pt-3">
+                      {/* Languages & Senses */}
+                      <div className="grid grid-cols-2 gap-3 text-sm">
+                        {registry.languages.length > 0 && (
                           <div>
-                            <h4 className="text-sm font-semibold text-stone-300 mb-1">Description</h4>
-                            <p className="text-stone-400 text-sm italic">{lore.description}</p>
+                            <h4 className="text-xs font-semibold text-stone-400 mb-1">Languages</h4>
+                            <p className="text-stone-300 text-xs">{registry.languages.join(', ')}</p>
                           </div>
-                          <div>
-                            <h4 className="text-sm font-semibold text-stone-300 mb-1">Habitat</h4>
-                            <p className="text-stone-400 text-sm">{lore.habitat}</p>
-                          </div>
-                          <div>
-                            <h4 className="text-sm font-semibold text-amber-400 mb-1">Combat Tactics</h4>
-                            <p className="text-stone-400 text-sm">{lore.tactics}</p>
-                          </div>
-                          <div>
-                            <h4 className="text-sm font-semibold text-stone-300 mb-1">Behavior</h4>
-                            <p className="text-stone-400 text-sm">{lore.behavior}</p>
-                          </div>
-                          <div>
-                            <h4 className="text-sm font-semibold text-purple-300 mb-1">Lore</h4>
-                            <p className="text-stone-400 text-sm">{lore.lore}</p>
-                          </div>
+                        )}
+                        <div>
+                          <h4 className="text-xs font-semibold text-stone-400 mb-1">Senses</h4>
+                          <p className="text-stone-300 text-xs">
+                            Passive Perception {registry.senses.passivePerception}
+                            {registry.senses.darkvision && `, Darkvision ${registry.senses.darkvision} ft`}
+                            {registry.senses.blindsight && `, Blindsight ${registry.senses.blindsight} ft`}
+                            {registry.senses.tremorsense && `, Tremorsense ${registry.senses.tremorsense} ft`}
+                            {registry.senses.truesight && `, Truesight ${registry.senses.truesight} ft`}
+                          </p>
                         </div>
-                      )}
+                      </div>
+                      
+                      {/* Lore from Registry */}
+                      <div className="space-y-3 border-t border-stone-700 pt-3">
+                        <div>
+                          <h4 className="text-sm font-semibold text-stone-300 mb-1">Description</h4>
+                          <p className="text-stone-400 text-sm italic">{registry.lore.description}</p>
+                        </div>
+                        <div>
+                          <h4 className="text-sm font-semibold text-stone-300 mb-1">Habitat</h4>
+                          <p className="text-stone-400 text-sm">{registry.lore.habitat}</p>
+                        </div>
+                        <div>
+                          <h4 className="text-sm font-semibold text-amber-400 mb-1">Combat Tactics</h4>
+                          <p className="text-stone-400 text-sm">{registry.lore.tactics}</p>
+                        </div>
+                        <div>
+                          <h4 className="text-sm font-semibold text-stone-300 mb-1">Behavior</h4>
+                          <p className="text-stone-400 text-sm">{registry.lore.behavior}</p>
+                        </div>
+                        <div>
+                          <h4 className="text-sm font-semibold text-red-300 mb-1">Weaknesses</h4>
+                          <p className="text-stone-400 text-sm">{registry.lore.weaknesses}</p>
+                        </div>
+                      </div>
                     </div>
                   );
                 })()
