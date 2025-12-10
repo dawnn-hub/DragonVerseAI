@@ -203,24 +203,34 @@ export class EncounterPlanner {
   private planSingleEncounter(socket: EncounterSocket, centerHex: HexCell): PlannedEncounter {
     const enemies: PlannedEnemy[] = [];
     
-    const crRange = socket.crRange;
-    const targetCR = this.rng.nextInt(
-      Math.floor(crRange[0] * 10),
-      Math.floor(crRange[1] * 10)
-    ) / 10;
+    const thresholds = this.getXPThresholds(this.playerLevel);
+    const targetXP = this.rng.nextInt(
+      Math.floor(thresholds.easy * 0.8),
+      Math.floor(thresholds.medium * 1.2)
+    );
     
-    let currentCR = 0;
     const availablePositions = this.getWalkableNeighbors(centerHex.q, centerHex.r);
     availablePositions.unshift({ q: centerHex.q, r: centerHex.r });
     
-    const validMonsters = socket.enemyPool.filter(id => MONSTER_REGISTRY[id]);
+    const validMonsters = socket.enemyPool
+      .filter(id => MONSTER_REGISTRY[id])
+      .sort((a, b) => {
+        const crA = MONSTER_REGISTRY[a]?.challengeRating || 0;
+        const crB = MONSTER_REGISTRY[b]?.challengeRating || 0;
+        return crB - crA;
+      });
+    
     const shuffledPool = this.rng.shuffle([...validMonsters]);
     
     let leaderPlaced = false;
     for (const monsterId of shuffledPool) {
-      if (currentCR >= targetCR || availablePositions.length === 0) break;
+      const currentAdjustedXP = this.calculateAdjustedXP(enemies);
+      if (currentAdjustedXP >= targetXP || availablePositions.length === 0) break;
       
-      const monsterCR = getMonsterCRFromRegistry(monsterId);
+      const monster = MONSTER_REGISTRY[monsterId];
+      if (!monster) continue;
+      
+      const monsterXP = monster.experiencePoints;
       const monsterRole = getMonsterRoleFromRegistry(monsterId);
       
       if (monsterRole === 'leader' && !leaderPlaced) {
@@ -230,25 +240,51 @@ export class EncounterPlanner {
           position: pos,
           role: 'leader'
         });
-        currentCR += monsterCR;
         leaderPlaced = true;
         continue;
       }
       
-      while (currentCR < targetCR && availablePositions.length > 0) {
+      const potentialAdjustedXP = this.calculateAdjustedXP([...enemies, { monsterId, position: { q: 0, r: 0 }, role: 'minion' }]);
+      if (potentialAdjustedXP <= targetXP * 1.3 && availablePositions.length > 0) {
         const pos = availablePositions.shift()!;
         enemies.push({
           monsterId,
           position: pos,
           role: monsterRole
         });
-        currentCR += monsterCR;
         
-        if (monsterRole !== 'minion') break;
+        if (monsterRole !== 'minion') continue;
+        
+        while (this.calculateAdjustedXP(enemies) < targetXP && availablePositions.length > 0) {
+          const nextAdjusted = this.calculateAdjustedXP([...enemies, { monsterId, position: { q: 0, r: 0 }, role: 'minion' }]);
+          if (nextAdjusted > targetXP * 1.3) break;
+          
+          const nextPos = availablePositions.shift()!;
+          enemies.push({
+            monsterId,
+            position: nextPos,
+            role: 'minion'
+          });
+        }
       }
     }
     
-    const difficulty = this.calculateDifficulty(currentCR);
+    if (enemies.length === 0 && validMonsters.length > 0) {
+      const fallbackMonster = validMonsters.find(id => {
+        const m = MONSTER_REGISTRY[id];
+        return m && m.experiencePoints <= targetXP;
+      }) || validMonsters[0];
+      
+      if (availablePositions.length > 0) {
+        enemies.push({
+          monsterId: fallbackMonster,
+          position: availablePositions.shift()!,
+          role: getMonsterRoleFromRegistry(fallbackMonster)
+        });
+      }
+    }
+    
+    const difficulty = this.calculateDifficulty(enemies);
     
     const ambushHexes = socket.spawnPattern === 'ambush' 
       ? this.getAmbushPositions(centerHex.q, centerHex.r)
@@ -473,30 +509,62 @@ export class EncounterPlanner {
     return hexes;
   }
   
-  private calculateDifficulty(totalCR: number): 'easy' | 'medium' | 'hard' | 'deadly' {
+  private calculateDifficulty(enemies: PlannedEnemy[]): 'easy' | 'medium' | 'hard' | 'deadly' {
+    const adjustedXP = this.calculateAdjustedXP(enemies);
     const thresholds = this.getXPThresholds(this.playerLevel);
     
-    if (totalCR <= thresholds.easy) return 'easy';
-    if (totalCR <= thresholds.medium) return 'medium';
-    if (totalCR <= thresholds.hard) return 'hard';
+    if (adjustedXP <= thresholds.easy) return 'easy';
+    if (adjustedXP <= thresholds.medium) return 'medium';
+    if (adjustedXP <= thresholds.hard) return 'hard';
     return 'deadly';
   }
   
+  private calculateAdjustedXP(enemies: PlannedEnemy[]): number {
+    let totalXP = 0;
+    for (const enemy of enemies) {
+      const monster = MONSTER_REGISTRY[enemy.monsterId];
+      if (monster) {
+        totalXP += monster.experiencePoints;
+      }
+    }
+    
+    const multiplier = this.getEncounterMultiplier(enemies.length);
+    return Math.floor(totalXP * multiplier);
+  }
+  
+  private getEncounterMultiplier(monsterCount: number): number {
+    if (monsterCount === 1) return 1;
+    if (monsterCount === 2) return 1.5;
+    if (monsterCount <= 6) return 2;
+    if (monsterCount <= 10) return 2.5;
+    if (monsterCount <= 14) return 3;
+    return 4;
+  }
+  
   private getXPThresholds(level: number): { easy: number; medium: number; hard: number; deadly: number } {
-    const thresholdsByLevel: Record<number, { easy: number; medium: number; hard: number; deadly: number }> = {
-      1: { easy: 0.5, medium: 1, hard: 1.5, deadly: 2 },
-      2: { easy: 0.75, medium: 1.5, hard: 2, deadly: 3 },
-      3: { easy: 1, medium: 2, hard: 3, deadly: 4 },
-      4: { easy: 1.5, medium: 2.5, hard: 4, deadly: 5 },
-      5: { easy: 2, medium: 3.5, hard: 5, deadly: 7 },
-      6: { easy: 2.5, medium: 4, hard: 6, deadly: 8 },
-      7: { easy: 3, medium: 5, hard: 7, deadly: 9 },
-      8: { easy: 3.5, medium: 5.5, hard: 8, deadly: 10 },
-      9: { easy: 4, medium: 6, hard: 9, deadly: 11 },
-      10: { easy: 4.5, medium: 7, hard: 10, deadly: 13 },
+    const partySize = 4;
+    
+    const perCharacterThresholds: Record<number, { easy: number; medium: number; hard: number; deadly: number }> = {
+      1: { easy: 25, medium: 50, hard: 75, deadly: 100 },
+      2: { easy: 50, medium: 100, hard: 150, deadly: 200 },
+      3: { easy: 75, medium: 150, hard: 225, deadly: 400 },
+      4: { easy: 125, medium: 250, hard: 375, deadly: 500 },
+      5: { easy: 250, medium: 500, hard: 750, deadly: 1100 },
+      6: { easy: 300, medium: 600, hard: 900, deadly: 1400 },
+      7: { easy: 350, medium: 750, hard: 1100, deadly: 1700 },
+      8: { easy: 450, medium: 900, hard: 1400, deadly: 2100 },
+      9: { easy: 550, medium: 1100, hard: 1600, deadly: 2400 },
+      10: { easy: 600, medium: 1200, hard: 1900, deadly: 2800 },
     };
     
-    return thresholdsByLevel[Math.min(level, 10)] || thresholdsByLevel[10];
+    const baseThresholds = perCharacterThresholds[Math.min(level, 10)] || perCharacterThresholds[10];
+    
+    return {
+      easy: baseThresholds.easy * partySize,
+      medium: baseThresholds.medium * partySize,
+      hard: baseThresholds.hard * partySize,
+      deadly: baseThresholds.deadly * partySize,
+    };
   }
   
   private getLootRolls(tier: EncounterSocket['lootTier']): number {
