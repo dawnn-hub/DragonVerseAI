@@ -92,15 +92,15 @@ export function BG2GameHUD({
   };
 
   return (
-    <div className="absolute inset-0 pointer-events-none z-40">
+    <div className="absolute inset-0 pointer-events-none z-40 flex flex-col">
+      {/* Top section: Left column, center space, portrait column */}
       <div 
-        className="absolute inset-0 grid pointer-events-none"
+        className="flex-1 grid pointer-events-none min-h-0"
         style={{
           gridTemplateColumns: '100px 1fr 260px',
-          gridTemplateRows: '1fr 128px'
         }}
       >
-        <div className="row-span-1 pointer-events-auto relative overflow-visible">
+        <div className="pointer-events-auto relative overflow-visible">
           <LeftQuickColumn
             onOpenInventory={onOpenInventory}
             onOpenQuestLog={onOpenQuestLog}
@@ -111,9 +111,9 @@ export function BG2GameHUD({
           />
         </div>
         
-        <div className="row-span-1" />
+        <div />
         
-        <div className="row-span-1 pointer-events-auto relative">
+        <div className="pointer-events-auto relative overflow-hidden">
           <PortraitColumn
             player={{
               id: character.id,
@@ -149,40 +149,41 @@ export function BG2GameHUD({
             fullCharacter={fullCharacter}
           />
         </div>
-        
-        <div className="col-span-3 pointer-events-auto relative">
-          <BottomCommandBar
-            character={{
-              id: character.id,
-              name: character.name,
-              currentHp: combatState?.playerCurrentHp ?? character.currentHp,
-              maxHp: character.maxHp,
-              ac: character.ac,
-              level: character.level,
-              class: character.class,
-              portraitUrl: character.portraitUrl
-            }}
-            isInCombat={isInCombat}
-            isPlayerTurn={!!isPlayerTurn}
-            actionUsed={combatState?.playerActionUsed || false}
-            bonusUsed={combatState?.playerBonusUsed || false}
-            movementRemaining={combatState ? ((fullCharacter as any)?.speed || 30) - (combatState.playerMovementUsed || 0) : ((fullCharacter as any)?.speed || 30)}
-            maxMovement={(fullCharacter as any)?.speed || 30}
-            onAttack={handleAttack}
-            onCastSpell={onCastSpell}
-            onEndTurn={onEndTurn}
-            onUseAbility={onUseAbility}
-            onUseItem={onUseItem}
-            onInteract={onInteract}
-            onDash={onDash}
-            combatLog={combatLog}
-            fullCharacter={fullCharacter}
-            lastDiceRoll={lastDiceRoll}
-            selectedTargetId={selectedTargetId}
-            concentrationSpell={concentrationSpell}
-            nearbyInteractable={nearbyInteractable}
-          />
-        </div>
+      </div>
+      
+      {/* Bottom bar: Fixed at bottom, full width */}
+      <div className="h-[128px] flex-shrink-0 pointer-events-auto relative">
+        <BottomCommandBar
+          character={{
+            id: character.id,
+            name: character.name,
+            currentHp: combatState?.playerCurrentHp ?? character.currentHp,
+            maxHp: character.maxHp,
+            ac: character.ac,
+            level: character.level,
+            class: character.class,
+            portraitUrl: character.portraitUrl
+          }}
+          isInCombat={isInCombat}
+          isPlayerTurn={!!isPlayerTurn}
+          actionUsed={combatState?.playerActionUsed || false}
+          bonusUsed={combatState?.playerBonusUsed || false}
+          movementRemaining={combatState ? ((fullCharacter as any)?.speed || 30) - (combatState.playerMovementUsed || 0) : ((fullCharacter as any)?.speed || 30)}
+          maxMovement={(fullCharacter as any)?.speed || 30}
+          onAttack={handleAttack}
+          onCastSpell={onCastSpell}
+          onEndTurn={onEndTurn}
+          onUseAbility={onUseAbility}
+          onUseItem={onUseItem}
+          onInteract={onInteract}
+          onDash={onDash}
+          combatLog={combatLog}
+          fullCharacter={fullCharacter}
+          lastDiceRoll={lastDiceRoll}
+          selectedTargetId={selectedTargetId}
+          concentrationSpell={concentrationSpell}
+          nearbyInteractable={nearbyInteractable}
+        />
       </div>
     </div>
   );
