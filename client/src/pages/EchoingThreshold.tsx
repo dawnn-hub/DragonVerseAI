@@ -2185,6 +2185,43 @@ export default function EchoingThreshold() {
     progress: 0,
   });
   
+  const animateTurnProgressGlobal = useCallback(async (
+    actor: { name: string; type: 'enemy' | 'companion' | 'player'; portraitUrl?: string },
+    actionMessage: string,
+    durationMs: number = 1500
+  ): Promise<void> => {
+    return new Promise((resolve) => {
+      const startTime = Date.now();
+      const updateProgress = () => {
+        const elapsed = Date.now() - startTime;
+        const progress = Math.min(100, (elapsed / durationMs) * 100);
+        
+        setTurnProgressState({
+          isVisible: true,
+          currentActor: actor,
+          actionMessage,
+          progress,
+        });
+        
+        if (progress < 100) {
+          requestAnimationFrame(updateProgress);
+        } else {
+          resolve();
+        }
+      };
+      updateProgress();
+    });
+  }, []);
+  
+  const hideTurnProgressGlobal = useCallback(() => {
+    setTurnProgressState({
+      isVisible: false,
+      currentActor: null,
+      actionMessage: '',
+      progress: 0,
+    });
+  }, []);
+  
   useEffect(() => {
     const interval = setInterval(() => {
       setGameTime(getGameTimeFromReal());
@@ -4203,6 +4240,231 @@ export default function EchoingThreshold() {
     };
   };
 
+  const processSingleEnemyTurn = (
+    enemy: CombatEnemy,
+    playerPos: CombatPosition,
+    playerAC: number,
+    playerHp: number,
+    playerMaxHp: number,
+    playerIsUnconscious: boolean,
+    playerIsConcentrating: boolean,
+    companions: CombatCompanion[],
+    allEnemies: CombatEnemy[]
+  ): {
+    updatedEnemy: CombatEnemy;
+    updatedCompanions: CombatCompanion[];
+    playerNewHP: number;
+    logs: string[];
+    damageToPlayer: number;
+  } => {
+    if (!enemy.isActive) {
+      return { 
+        updatedEnemy: enemy, 
+        updatedCompanions: companions, 
+        playerNewHP: playerHp, 
+        logs: [],
+        damageToPlayer: 0 
+      };
+    }
+
+    const logs: string[] = [];
+    let currentPlayerHP = playerHp;
+    let currentCompanions = [...companions];
+    let damageToPlayer = 0;
+
+    const { int, wis } = getEnemyAbilityScores(enemy);
+    
+    const aiEnemy: AIEnemy = {
+      id: enemy.id,
+      name: enemy.name,
+      position: { ...enemy.position },
+      speed: enemy.speed || 30,
+      movementRemaining: enemy.speed || 30,
+      isActive: enemy.isActive,
+      aiType: determineAIType(enemy.name, enemy.attacks.map(a => ({
+        name: a.name,
+        damage: a.damage,
+        toHit: a.toHit,
+        range: a.range,
+      }))),
+      preferredRange: getPreferredRange(determineAIType(enemy.name, enemy.attacks.map(a => ({
+        name: a.name,
+        damage: a.damage,
+        toHit: a.toHit,
+        range: a.range,
+      })))),
+      attacks: enemy.attacks.map(a => ({
+        name: a.name,
+        damage: a.damage,
+        toHit: a.toHit,
+        range: a.range,
+      })),
+      int,
+      wis,
+    };
+
+    const targets = buildCombatTargets(
+      playerPos, currentPlayerHP, playerMaxHp, playerAC,
+      currentPlayerHP <= 0 || playerIsUnconscious, playerIsConcentrating, currentCompanions
+    );
+
+    const activeTargets = targets.filter(t => !t.isUnconscious && t.currentHp > 0);
+    if (activeTargets.length === 0) {
+      logs.push(`${enemy.name} finds no valid targets!`);
+      return { 
+        updatedEnemy: { ...enemy, movementRemaining: 0 }, 
+        updatedCompanions: currentCompanions, 
+        playerNewHP: currentPlayerHP, 
+        logs,
+        damageToPlayer: 0 
+      };
+    }
+
+    const selectedTarget = selectBestTarget(aiEnemy, activeTargets, allEnemies.map(e => ({
+      ...aiEnemy,
+      id: e.id,
+      name: e.name,
+      position: e.position,
+      isActive: e.isActive,
+    })));
+
+    let targetingReason = '';
+    if (int >= 12) {
+      if (selectedTarget.role === 'healer') {
+        targetingReason = `(High INT: prioritizing healer)`;
+      } else if (selectedTarget.isConcentrating) {
+        targetingReason = `(High INT: breaking concentration)`;
+      } else {
+        targetingReason = `(High INT: strategic target)`;
+      }
+    } else if (int >= 8) {
+      if (selectedTarget.currentHp < selectedTarget.maxHp * 0.5) {
+        targetingReason = `(targeting wounded)`;
+      } else {
+        targetingReason = `(closest target)`;
+      }
+    } else {
+      targetingReason = `(attacking nearest)`;
+    }
+
+    const targetName = selectedTarget.type === 'player' 
+      ? (character?.name || 'Hero')
+      : currentCompanions.find(c => c.id === selectedTarget.id)?.name || 'Ally';
+
+    const distanceToTarget = aiHexDistance(enemy.position, selectedTarget.position);
+    const distanceFeet = distanceToTarget * 5;
+
+    let bestAttack = enemy.attacks[0];
+    let inRange = false;
+    
+    for (const attack of enemy.attacks) {
+      const range = attack.range;
+      if (!range || range.type === 'melee') {
+        const meleeRange = range?.normal || 5;
+        if (distanceFeet <= meleeRange) {
+          bestAttack = attack;
+          inRange = true;
+          break;
+        }
+      } else if (range.type === 'ranged') {
+        if (distanceFeet <= range.normal) {
+          bestAttack = attack;
+          inRange = true;
+          break;
+        }
+      }
+    }
+
+    if (!inRange) {
+      const moveDistance = Math.min(enemy.speed, distanceFeet - 5);
+      logs.push(`${enemy.name} moves ${moveDistance}ft toward ${targetName} ${targetingReason}`);
+      
+      if (moveDistance >= distanceFeet - 5) {
+        inRange = true;
+      }
+    }
+
+    if (inRange && bestAttack) {
+      const attackRange = bestAttack.range;
+      const isMelee = !attackRange || attackRange.type === 'melee';
+      const otherEnemyPositions = allEnemies
+        .filter(e => e.id !== enemy.id && e.isActive)
+        .map(e => ({ position: e.position, isActive: true }));
+      const hasFlanking = isMelee && checkFlanking(enemy.position, selectedTarget.position, otherEnemyPositions);
+      const targetIsUnconscious = selectedTarget.isUnconscious;
+      
+      const hasAdvantageSource = hasFlanking || (targetIsUnconscious && isMelee);
+      const hasDisadvantageSource = false;
+      const advantageReason = hasFlanking ? 'flanking' : (targetIsUnconscious ? 'target unconscious' : undefined);
+      
+      const attackRollResult = rollD20WithAdvantage(hasAdvantageSource, hasDisadvantageSource, advantageReason, undefined);
+      
+      if (attackRollResult.logPrefix) {
+        logs.push(`${enemy.name} ${attackRollResult.logPrefix}`);
+      }
+      
+      const totalAttack = attackRollResult.roll + bestAttack.toHit;
+      const targetAC = selectedTarget.ac;
+      const isCrit = attackRollResult.isCritical;
+      const isHit = isCrit || (!attackRollResult.isCriticalFail && totalAttack >= targetAC);
+
+      if (isHit) {
+        const damageRoll = rollDamageLocal(bestAttack.damage);
+        const totalDamage = isCrit ? damageRoll * 2 : damageRoll;
+
+        if (selectedTarget.type === 'player') {
+          currentPlayerHP = Math.max(0, currentPlayerHP - totalDamage);
+          damageToPlayer = totalDamage;
+          if (isCrit) {
+            logs.push(`CRITICAL! ${enemy.name} hits ${targetName} for ${totalDamage} damage! ${targetingReason}`);
+          } else {
+            logs.push(`${enemy.name} hits ${targetName} (${totalAttack} vs AC ${targetAC}) for ${totalDamage} damage! ${targetingReason}`);
+          }
+        } else {
+          currentCompanions = currentCompanions.map(c => {
+            if (c.id === selectedTarget.id) {
+              const damageResult = applyCompanionDamage(c, totalDamage, isCrit);
+              
+              if (isCrit) {
+                logs.push(`CRITICAL! ${enemy.name} hits ${c.name} for ${totalDamage} damage!${damageResult.damageLog} ${targetingReason}`);
+              } else {
+                logs.push(`${enemy.name} hits ${c.name} (${totalAttack} vs AC ${targetAC}) for ${totalDamage} damage!${damageResult.damageLog} ${targetingReason}`);
+              }
+              
+              if (damageResult.becameUnconscious) {
+                logs.push(`${c.name} falls unconscious and must make death saving throws!`);
+              }
+              if (damageResult.died) {
+                logs.push(`${c.name} has fallen in battle!`);
+              }
+              if (damageResult.concentrationMessage) {
+                logs.push(damageResult.concentrationMessage);
+              }
+              if (damageResult.concentrationBroken && c.concentration) {
+                logs.push(`${c.concentration.spellName} spell effect ends.`);
+              }
+              
+              return damageResult.updatedCompanion;
+            }
+            return c;
+          });
+        }
+      } else {
+        logs.push(`${enemy.name} misses ${targetName} (${totalAttack} vs AC ${targetAC}) ${targetingReason}`);
+      }
+    } else if (!inRange) {
+      logs.push(`${enemy.name} cannot reach ${targetName} (${Math.round(distanceFeet)}ft away)`);
+    }
+
+    return {
+      updatedEnemy: { ...enemy, movementRemaining: 0 },
+      updatedCompanions: currentCompanions,
+      playerNewHP: Math.max(0, currentPlayerHP),
+      logs,
+      damageToPlayer,
+    };
+  };
+
   const processFirstEnemyTurns = (
     enemies: CombatEnemy[], 
     turnOrder: { id: string; type: "player" | "enemy" | "companion"; initiative: number }[], 
@@ -4835,64 +5097,208 @@ export default function EchoingThreshold() {
     }
   }, [combatState, character, isPlayerTurnGlobal, addDiceRoll]);
 
-  const endPlayerTurnGlobal = useCallback(() => {
+  const endPlayerTurnGlobal = useCallback(async () => {
     if (!combatState || !isPlayerTurnGlobal) return;
     
+    const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
     const logs: string[] = [];
     const playerAc = calculatePlayerAC();
     const playerCombatPos = combatState.playerCombatPosition || { q: 0, r: 0 };
     const combatOrigin = combatState.combatOrigin || { q: 0, r: 0 };
     const charMaxHp = character ? calculateMaxHP(character) : combatState.playerMaxHp;
     
-    let newTurnIndex = (combatState.currentTurnIndex + 1) % combatState.turnOrder.length;
-    while (combatState.turnOrder[newTurnIndex].type === "companion") {
-      logs.push(`Companion readies.`);
-      newTurnIndex = (newTurnIndex + 1) % combatState.turnOrder.length;
-      if (newTurnIndex === combatState.currentTurnIndex) break;
+    let updatedEnemies = [...combatState.enemies];
+    let updatedCompanions = [...(combatState.companions || [])];
+    let currentPlayerHp = combatState.playerCurrentHp;
+    
+    // Use the initiative system for proper turn order
+    let currentInitState = combatState.initiativeState;
+    if (!currentInitState) {
+      // Fallback: create initiative state from existing turn order
+      const dexMod = character ? getAbilityMod(character.dexterity) : 0;
+      currentInitState = createInitiativeState(
+        dexMod,
+        playerCombatPos,
+        combatState.playerCurrentHp,
+        combatState.playerMaxHp,
+        combatState.enemies.map(e => ({
+          id: e.id,
+          name: e.name,
+          dexMod: 0,
+          position: e.position,
+          currentHp: e.currentHp,
+          maxHp: e.maxHp
+        })),
+        updatedCompanions.map(c => ({
+          id: c.id,
+          name: c.name,
+          dexMod: Math.floor((c.abilityScores.dex - 10) / 2),
+          position: c.position,
+          currentHp: c.currentHp,
+          maxHp: c.maxHp
+        }))
+      );
     }
     
-    const activeEnemies = combatState.enemies.filter(e => e.isActive);
-    const currentCompanions = combatState.companions || [];
+    // Advance from player's turn to next combatant
+    currentInitState = advanceTurn(currentInitState);
+    let newTurnIndex = currentInitState.currentIndex;
     
-    const result = processIntelligentEnemyTurns(
-      activeEnemies,
-      playerCombatPos,
-      playerAc,
-      combatState.playerCurrentHp,
-      charMaxHp,
-      combatState.playerIsUnconscious || false,
-      !!combatState.playerConcentration,
-      currentCompanions,
-      undefined
-    );
-    
-    logs.push(...result.allLogs);
-    
-    const updatedEnemies = combatState.enemies.map(e => {
-      const updated = result.updatedEnemies.find(ue => ue.id === e.id);
-      return updated || e;
-    });
-    
-    const updatedCompanions = result.updatedCompanions;
-    const newPlayerHp = result.playerNewHP;
-    
-    while (combatState.turnOrder[newTurnIndex].type !== "player") {
-      newTurnIndex = (newTurnIndex + 1) % combatState.turnOrder.length;
-      if (newTurnIndex === combatState.currentTurnIndex) break;
+    // Process each combatant in initiative order until back to player
+    while (!currentInitState.isPlayerTurn) {
+      const currentCombatant = getCurrentCombatant(currentInitState);
+      if (!currentCombatant) break;
+      
+      // Check if combat is over
+      const combatStatus = isCombatOver(currentInitState);
+      if (combatStatus.over) break;
+      
+      if (currentCombatant.type === 'companion') {
+        const companion = updatedCompanions.find(c => c.id === currentCombatant.id && c.isActive);
+        if (companion && !companion.isUnconscious) {
+          // Delay before showing turn to create visual separation
+          await delay(800);
+          
+          logs.push(`--- ${companion.name}'s Turn (Initiative ${currentCombatant.initiative}) ---`);
+          
+          // Show TurnProgressWheel for this companion with full animation time
+          await animateTurnProgressGlobal(
+            { name: companion.name, type: 'companion', portraitUrl: companion.portrait },
+            `${companion.name}'s turn (Initiative ${currentCombatant.initiative})`,
+            800
+          );
+          
+          const turnResult = executeCompanionTurn(
+            companion,
+            updatedEnemies,
+            updatedCompanions,
+            playerCombatPos,
+            currentPlayerHp,
+            charMaxHp,
+            combatState.playerIsUnconscious || false
+          );
+          
+          // Show action animation
+          const actionLog = turnResult.logs[0] || 'Acting...';
+          const actionType = actionLog.includes('heals') ? 'Casting Healing Word...' :
+                            actionLog.includes('attacks') || actionLog.includes('hits') ? 'Attacking...' :
+                            actionLog.includes('moves') ? 'Moving...' : 'Taking action...';
+          
+          await animateTurnProgressGlobal(
+            { name: companion.name, type: 'companion', portraitUrl: companion.portrait },
+            actionType,
+            1000
+          );
+          
+          updatedEnemies = turnResult.updatedEnemies;
+          logs.push(...turnResult.logs);
+          
+          updatedCompanions = updatedCompanions.map(c =>
+            c.id === companion.id ? turnResult.updatedCompanion : c
+          );
+          
+          // Update initiative state with companion's new HP
+          currentInitState = updateCombatantHp(currentInitState, companion.id, turnResult.updatedCompanion.currentHp);
+          
+          // Brief pause after turn completes for visual separation
+          await delay(500);
+        }
+      } else if (currentCombatant.type === 'enemy') {
+        const enemy = updatedEnemies.find(e => e.id === currentCombatant.id && e.isActive);
+        
+        if (enemy) {
+          // Delay before showing turn to create visual separation
+          await delay(800);
+          
+          logs.push(`--- ${enemy.name}'s Turn (Initiative ${currentCombatant.initiative}) ---`);
+          
+          // Show TurnProgressWheel for this enemy with full animation time
+          await animateTurnProgressGlobal(
+            { name: enemy.name, type: 'enemy', portraitUrl: enemy.portraitUrl || enemy.image },
+            `${enemy.name}'s turn (Initiative ${currentCombatant.initiative})`,
+            800
+          );
+          
+          // Use processSingleEnemyTurn for proper individual enemy processing
+          const enemyTurnResult = processSingleEnemyTurn(
+            enemy,
+            playerCombatPos,
+            playerAc,
+            currentPlayerHp,
+            charMaxHp,
+            combatState.playerIsUnconscious || false,
+            !!combatState.playerConcentration,
+            updatedCompanions,
+            updatedEnemies
+          );
+          
+          // Show attack animation
+          const attack = enemy.attacks[0];
+          if (attack) {
+            await animateTurnProgressGlobal(
+              { name: enemy.name, type: 'enemy', portraitUrl: enemy.portraitUrl || enemy.image },
+              `Using ${attack.name}...`,
+              1100
+            );
+          }
+          
+          logs.push(...enemyTurnResult.logs);
+          currentPlayerHp = enemyTurnResult.playerNewHP;
+          
+          // Update the enemy in the list
+          updatedEnemies = updatedEnemies.map(e => 
+            e.id === enemy.id ? enemyTurnResult.updatedEnemy : e
+          );
+          updatedCompanions = enemyTurnResult.updatedCompanions;
+          
+          // Update initiative state with enemy's current state
+          currentInitState = updateCombatantHp(currentInitState, enemy.id, enemy.currentHp);
+          
+          // Brief pause after turn completes for visual separation
+          await delay(500);
+        }
+      }
+      
+      // Advance to next combatant in initiative order
+      currentInitState = advanceTurn(currentInitState);
+      newTurnIndex = currentInitState.currentIndex;
+      
+      // Check if we're back to player's turn
+      if (currentInitState.isPlayerTurn) {
+        logs.push(`--- Round ${combatState.roundNumber || 1} Complete ---`);
+        break;
+      }
+      
+      // Safety check: prevent infinite loops
+      const activeCount = currentInitState.combatants.filter(c => c.isActive).length;
+      if (activeCount <= 1) break;
     }
     
-    const mergedCompanions = currentCompanions.map(c => {
-      const updated = updatedCompanions.find(uc => uc.id === c.id);
-      return updated || c;
-    });
+    // Hide the turn progress wheel after processing all turns
+    hideTurnProgressGlobal();
     
-    if (newPlayerHp <= 0) {
+    // Check if all enemies defeated
+    const livingEnemiesCheck = updatedEnemies.filter(e => e.isActive);
+    if (livingEnemiesCheck.length === 0) {
       setCombatState({
         ...combatState,
         enemies: updatedEnemies,
-        companions: mergedCompanions,
+        companions: updatedCompanions,
+        combatLog: [...combatState.combatLog, ...logs, "Victory!"],
+        initiativeState: currentInitState,
+      });
+      setTimeout(() => endCombatGlobal(true), 500);
+      return;
+    }
+    
+    if (currentPlayerHp <= 0) {
+      setCombatState({
+        ...combatState,
+        enemies: updatedEnemies,
+        companions: updatedCompanions,
         playerCurrentHp: 0,
         combatLog: [...combatState.combatLog, ...logs, `${character?.name} has fallen!`],
+        initiativeState: currentInitState,
       });
       setTimeout(() => endCombatGlobal(false), 1000);
       return;
@@ -4901,14 +5307,15 @@ export default function EchoingThreshold() {
     setCombatState({
       ...combatState,
       enemies: updatedEnemies,
-      companions: mergedCompanions,
+      companions: updatedCompanions,
       currentTurnIndex: newTurnIndex,
       combatLog: [...combatState.combatLog, ...logs, "Your turn!"],
       playerActionUsed: false,
       playerBonusUsed: false,
       playerMovementUsed: 0,
-      playerCurrentHp: newPlayerHp,
+      playerCurrentHp: currentPlayerHp,
       roundNumber: combatState.roundNumber + 1,
+      initiativeState: currentInitState,
     });
     
     if (mapState) {
@@ -4934,7 +5341,7 @@ export default function EchoingThreshold() {
       setMapState({ ...mapState, cells: updatedCells });
       calculateMovementRange(mapState.playerPosition, updatedCells);
     }
-  }, [combatState, character, isPlayerTurnGlobal, mapState, addDiceRoll, processIntelligentEnemyTurns]);
+  }, [combatState, character, isPlayerTurnGlobal, mapState, addDiceRoll, processSingleEnemyTurn, executeCompanionTurn, animateTurnProgressGlobal, hideTurnProgressGlobal]);
 
   const endCombatGlobal = useCallback(async (victory: boolean) => {
     if (!combatState) return;
@@ -7351,12 +7758,46 @@ export default function EchoingThreshold() {
     const endPlayerTurn = async () => {
       if (!isPlayerTurn) return;
       
+      const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
       const logs: string[] = [];
       let totalDamage = 0;
-      let newTurnIndex = (combatState.currentTurnIndex + 1) % combatState.turnOrder.length;
       let updatedEnemies = [...combatState.enemies];
+      let updatedCompanions = [...(combatState.companions || [])];
+      let currentPlayerHp = combatState.playerCurrentHp;
+      const playerAc = calculatePlayerAC();
+      const playerPos = combatState.playerCombatPosition || { q: 0, r: 0 };
       
-      const boss = combatState.enemies.find(e => e.isBoss && e.isActive);
+      // Use the initiative system for proper turn order
+      let currentInitState = combatState.initiativeState;
+      if (!currentInitState) {
+        // Fallback: create initiative state from existing turn order
+        const dexMod = character ? getAbilityMod(character.dexterity) : 0;
+        currentInitState = createInitiativeState(
+          dexMod,
+          playerPos,
+          combatState.playerCurrentHp,
+          combatState.playerMaxHp,
+          combatState.enemies.map(e => ({
+            id: e.id,
+            name: e.name,
+            dexMod: 0,
+            position: e.position,
+            currentHp: e.currentHp,
+            maxHp: e.maxHp
+          })),
+          updatedCompanions.map(c => ({
+            id: c.id,
+            name: c.name,
+            dexMod: Math.floor((c.abilityScores.dex - 10) / 2),
+            position: c.position,
+            currentHp: c.currentHp,
+            maxHp: c.maxHp
+          }))
+        );
+      }
+      
+      // Check for boss legendary actions (happens at end of any turn)
+      const boss = updatedEnemies.find(e => e.isBoss && e.isActive);
       if (boss && (boss.legendaryActionsRemaining || 0) > 0) {
         const availableActions = boss.legendaryAttacks?.filter(la => la.cost <= (boss.legendaryActionsRemaining || 0)) || [];
         if (availableActions.length > 0) {
@@ -7371,14 +7812,11 @@ export default function EchoingThreshold() {
           logs.push(`LEGENDARY ACTION: ${boss.name} uses ${chosenAction.name}!`);
           
           if (chosenAction.damage !== "0") {
-            // Check for flanking advantage (melee legendary actions)
             const otherEnemyPositions = updatedEnemies
               .filter(e => e.id !== boss.id && e.isActive)
               .map(e => ({ position: e.position, isActive: true }));
-            const playerPos = combatState.playerCombatPosition || { q: 0, r: 0 };
             const hasFlanking = checkFlanking(boss.position, playerPos, otherEnemyPositions);
             
-            // Roll attack with advantage if flanking
             let attackRoll: number;
             if (hasFlanking) {
               const roll1 = Math.floor(Math.random() * 20) + 1;
@@ -7389,7 +7827,6 @@ export default function EchoingThreshold() {
               attackRoll = Math.floor(Math.random() * 20) + 1;
             }
             const totalAttack = attackRoll + chosenAction.toHit;
-            const playerAc = calculatePlayerAC();
             
             if (attackRoll === 20 || totalAttack >= playerAc) {
               const damage = rollDice(chosenAction.damage);
@@ -7413,26 +7850,40 @@ export default function EchoingThreshold() {
         }
       }
       
-      let updatedCompanions = [...(combatState.companions || [])];
+      // Advance from player's turn to next combatant
+      currentInitState = advanceTurn(currentInitState);
+      let newTurnIndex = currentInitState.currentIndex;
       
-      while (combatState.turnOrder[newTurnIndex].type !== "player") {
-        const turnEntry = combatState.turnOrder[newTurnIndex];
+      // Process each combatant in initiative order until back to player
+      while (!currentInitState.isPlayerTurn) {
+        const currentCombatant = getCurrentCombatant(currentInitState);
+        if (!currentCombatant) break;
         
-        if (turnEntry.type === "companion") {
-          const companion = updatedCompanions.find(c => c.id === turnEntry.id && c.isActive);
+        // Check if combat is over
+        const combatStatus = isCombatOver(currentInitState);
+        if (combatStatus.over) break;
+        
+        if (currentCombatant.type === 'companion') {
+          const companion = updatedCompanions.find(c => c.id === currentCombatant.id && c.isActive);
           if (companion && !companion.isUnconscious) {
+            // Delay before showing turn to create visual separation
+            await delay(800);
+            
+            logs.push(`--- ${companion.name}'s Turn (Initiative ${currentCombatant.initiative}) ---`);
+            
+            // Show TurnProgressWheel with full animation time
             await animateTurnProgress(
               { name: companion.name, type: 'companion', portraitUrl: companion.portrait },
-              'Planning action...',
-              500
+              `${companion.name}'s turn (Initiative ${currentCombatant.initiative})`,
+              800
             );
             
             const turnResult = executeCompanionTurn(
               companion,
               updatedEnemies,
               updatedCompanions,
-              combatState.playerCombatPosition,
-              combatState.playerCurrentHp,
+              playerPos,
+              currentPlayerHp,
               combatState.playerMaxHp,
               combatState.playerIsUnconscious
             );
@@ -7455,19 +7906,31 @@ export default function EchoingThreshold() {
               c.id === companion.id ? turnResult.updatedCompanion : c
             );
             
-            const boss = updatedEnemies.find(e => e.isBoss && e.isActive);
-            if (boss && bossPhaseControllerRef.current) {
-              bossPhaseControllerRef.current.updateBossHP(boss.currentHp, boss.maxHp);
+            // Update initiative state with companion's new HP
+            currentInitState = updateCombatantHp(currentInitState, companion.id, turnResult.updatedCompanion.currentHp);
+            
+            const bossCheck = updatedEnemies.find(e => e.isBoss && e.isActive);
+            if (bossCheck && bossPhaseControllerRef.current) {
+              bossPhaseControllerRef.current.updateBossHP(bossCheck.currentHp, bossCheck.maxHp);
             }
+            
+            // Brief pause after turn completes for visual separation
+            await delay(500);
           }
-        } else if (turnEntry.type === "enemy") {
-          const enemy = updatedEnemies.find(e => e.id === turnEntry.id && e.isActive);
+        } else if (currentCombatant.type === 'enemy') {
+          const enemy = updatedEnemies.find(e => e.id === currentCombatant.id && e.isActive);
         
           if (enemy) {
+            // Delay before showing turn to create visual separation
+            await delay(800);
+            
+            logs.push(`--- ${enemy.name}'s Turn (Initiative ${currentCombatant.initiative}) ---`);
+            
+            // Show TurnProgressWheel with full animation time
             await animateTurnProgress(
               { name: enemy.name, type: 'enemy', portraitUrl: enemy.portraitUrl || enemy.image },
-              'Preparing...',
-              400
+              `${enemy.name}'s turn (Initiative ${currentCombatant.initiative})`,
+              800
             );
             
             if (enemy.isBoss) {
@@ -7491,55 +7954,59 @@ export default function EchoingThreshold() {
               }
             }
             
-            const attackIndex = enemy.isBoss ? Math.floor(Math.random() * enemy.attacks.length) : 0;
-            const attack = enemy.attacks[attackIndex];
+            // Use processSingleEnemyTurn for proper individual enemy processing
+            const enemyTurnResult = processSingleEnemyTurn(
+              enemy,
+              playerPos,
+              playerAc,
+              currentPlayerHp,
+              combatState.playerMaxHp,
+              combatState.playerIsUnconscious,
+              !!combatState.playerConcentration,
+              updatedCompanions,
+              updatedEnemies
+            );
+            
+            const attack = enemy.attacks[0];
             if (attack) {
               await animateTurnProgress(
                 { name: enemy.name, type: 'enemy', portraitUrl: enemy.portraitUrl || enemy.image },
                 `Using ${attack.name}...`,
                 1100
               );
-              
-              const attackRange = attack.range;
-              const isMelee = !attackRange || attackRange.type === 'melee';
-              const otherEnemyPositions = updatedEnemies
-                .filter(e => e.id !== enemy.id && e.isActive)
-                .map(e => ({ position: e.position, isActive: true }));
-              const playerPos = combatState.playerCombatPosition || { q: 0, r: 0 };
-              const playerIsDodging = combatState.playerIsDodging;
-              const hasFlanking = isMelee && checkFlanking(enemy.position, playerPos, otherEnemyPositions);
-              
-              const hasAdvantageSource = hasFlanking || (combatState.playerIsUnconscious && isMelee);
-              const hasDisadvantageSource = playerIsDodging || false;
-              const advantageReason = hasFlanking ? 'flanking' : (combatState.playerIsUnconscious ? 'target unconscious' : undefined);
-              const disadvantageReason = playerIsDodging ? 'target dodging' : undefined;
-              
-              const attackRollResult = rollD20WithAdvantage(hasAdvantageSource, hasDisadvantageSource, advantageReason, disadvantageReason);
-              
-              if (attackRollResult.logPrefix) {
-                logs.push(`${enemy.name} ${attackRollResult.logPrefix}`);
-              }
-              
-              const totalAttack = attackRollResult.roll + attack.toHit;
-              const playerAc = calculatePlayerAC();
-              
-              if (attackRollResult.isCritical || totalAttack >= playerAc) {
-                const damage = rollDice(attack.damage);
-                const finalDamage = attackRollResult.isCritical ? damage * 2 : damage;
-                totalDamage += finalDamage;
-                logs.push(attackRollResult.isCritical
-                  ? `CRITICAL! ${enemy.name} uses ${attack.name} for ${finalDamage}!`
-                  : `${enemy.name} uses ${attack.name} for ${finalDamage}!`);
-              } else {
-                logs.push(`${enemy.name}'s ${attack.name} misses!`);
-              }
             }
+            
+            logs.push(...enemyTurnResult.logs);
+            totalDamage += enemyTurnResult.damageToPlayer;
+            currentPlayerHp = enemyTurnResult.playerNewHP;
+            
+            // Update the enemy in the list
+            updatedEnemies = updatedEnemies.map(e => 
+              e.id === enemy.id ? enemyTurnResult.updatedEnemy : e
+            );
+            updatedCompanions = enemyTurnResult.updatedCompanions;
+            
+            // Update initiative state with enemy's current state
+            currentInitState = updateCombatantHp(currentInitState, enemy.id, enemy.currentHp);
+            
+            // Brief pause after turn completes for visual separation
+            await delay(500);
           }
         }
         
-        newTurnIndex = (newTurnIndex + 1) % combatState.turnOrder.length;
+        // Advance to next combatant in initiative order
+        currentInitState = advanceTurn(currentInitState);
+        newTurnIndex = currentInitState.currentIndex;
         
-        if (combatState.turnOrder[newTurnIndex].type === "player") break;
+        // Check if we're back to player's turn
+        if (currentInitState.isPlayerTurn) {
+          logs.push(`--- Round ${combatState.roundNumber || 1} Complete ---`);
+          break;
+        }
+        
+        // Safety check: prevent infinite loops
+        const activeCount = currentInitState.combatants.filter(c => c.isActive).length;
+        if (activeCount <= 1) break;
       }
       
       hideTurnProgress();
@@ -7650,6 +8117,7 @@ export default function EchoingThreshold() {
           playerDeathSaves: deathSaveUpdates.playerDeathSaves ?? prev.playerDeathSaves,
           companions: updatedCompanions,
           roundNumber: newRoundNumber,
+          initiativeState: currentInitState,
         };
       });
       
