@@ -541,6 +541,7 @@ export function PartyCombatPanel({
                       key={enemy.id}
                       id={enemy.id}
                       name={enemy.name}
+                      portraitUrl={enemy.portraitUrl}
                       currentHp={enemy.currentHp}
                       maxHp={enemy.maxHp}
                       ac={enemy.ac}
@@ -559,6 +560,7 @@ export function PartyCombatPanel({
                       key={enemy.id}
                       id={enemy.id}
                       name={enemy.name}
+                      portraitUrl={enemy.portraitUrl}
                       currentHp={0}
                       maxHp={enemy.maxHp}
                       ac={enemy.ac}

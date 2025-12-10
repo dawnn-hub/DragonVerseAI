@@ -103,6 +103,7 @@ export interface CombatEnemy {
   isBoss?: boolean;
   spriteType?: string;
   templateId?: string;
+  portraitUrl?: string;
 }
 
 export interface InlineCombatState {

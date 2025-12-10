@@ -834,6 +834,7 @@ export function convertRegistryToCombatEnemy(id: string): {
   ac: number;
   speed: number;
   spriteType: string;
+  portraitUrl: string;
   attacks: { name: string; damage: string; toHit: number; range: { type: string; normal: number; long?: number } }[];
   cr: number;
   creatureType: string;
@@ -853,6 +854,7 @@ export function convertRegistryToCombatEnemy(id: string): {
     ac: monster.armorClass,
     speed: monster.speed.walk,
     spriteType: `enemy_${id}`,
+    portraitUrl: `/attached_assets/generated_images/${monster.portraitPath}`,
     attacks: monster.attacks.map(a => ({
       name: a.name,
       damage: a.damage,
