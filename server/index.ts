@@ -16,11 +16,17 @@ if (!fs.existsSync(portraitsPath)) {
   fs.mkdirSync(portraitsPath, { recursive: true });
 }
 
+// Set up generated images path for monster portraits
+const generatedImagesPath = path.resolve(process.cwd(), "attached_assets", "generated_images");
+
 const app = express();
 const httpServer = createServer(app);
 
 // Serve portraits static files (works in both dev and production)
 app.use("/assets/portraits", express.static(portraitsPath));
+
+// Serve generated images (monster portraits, sprites, etc.)
+app.use("/attached_assets/generated_images", express.static(generatedImagesPath));
 
 declare module "http" {
   interface IncomingMessage {

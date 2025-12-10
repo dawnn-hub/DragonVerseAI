@@ -83,11 +83,6 @@ export function BG2GameHUD({
   const isPlayerTurn = combatState && combatState.turnOrder[combatState.currentTurnIndex]?.type === 'player';
   const currentTurnId = combatState?.turnOrder[combatState.currentTurnIndex]?.id;
   
-  // DEBUG: Log combatState enemies to check portraitUrl
-  if (combatState?.enemies?.length) {
-    console.log('BG2HUD enemies:', combatState.enemies.map(e => ({ id: e.id, name: e.name, portraitUrl: e.portraitUrl })));
-  }
-  
   const selectedEnemy = combatState?.enemies.find(e => e.id === selectedTargetId);
 
   const handleAttack = () => {
