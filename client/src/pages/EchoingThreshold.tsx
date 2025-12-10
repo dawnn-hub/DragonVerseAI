@@ -3093,6 +3093,17 @@ export default function EchoingThreshold() {
       return { updatedCompanion: updatedCompanionData, updatedEnemies, logs };
     }
     
+    // CRITICAL: Reset per-turn flags at the start of each turn!
+    // Without this, actionUsed stays true from previous round and attacks never execute
+    updatedCompanionData.actionUsed = false;
+    updatedCompanionData.bonusActionUsed = false;
+    updatedCompanionData.reactionUsed = false;
+    updatedCompanionData.movementRemaining = updatedCompanionData.speed;
+    
+    // Calculate extra attacks based on class (Fighter/Paladin/Ranger get Extra Attack at level 5+)
+    const attackCount = getAttackCount(updatedCompanionData.class.toLowerCase(), updatedCompanionData.level);
+    updatedCompanionData.extraAttacksRemaining = attackCount;
+    
     const companionState = convertToCompanionCombatState(updatedCompanionData);
     const partyTargets = buildPartyTargets(playerPosition, playerCurrentHp, playerMaxHp, playerIsUnconscious, companions);
     const enemyTargets = buildEnemyTargets(enemies);
