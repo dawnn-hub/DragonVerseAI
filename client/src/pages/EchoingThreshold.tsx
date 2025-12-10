@@ -6993,7 +6993,79 @@ export default function EchoingThreshold() {
           </div>
         </div>
 
-        <div className="flex-1 flex items-end justify-center pb-8">
+        {/* How to Play Card */}
+        <div className="flex-1 flex items-center justify-center px-4 py-6">
+          <div className="max-w-2xl w-full bg-stone-900/80 backdrop-blur-sm border border-amber-700/50 rounded-xl p-6 shadow-xl">
+            <div className="flex items-center gap-3 mb-4">
+              <div className="w-10 h-10 rounded-full bg-amber-700/50 flex items-center justify-center">
+                <BookOpen className="w-5 h-5 text-amber-300" />
+              </div>
+              <h3 className="text-xl font-bold text-amber-100" style={{ fontFamily: "Cinzel, serif" }}>
+                How to Play
+              </h3>
+            </div>
+            
+            <div className="grid md:grid-cols-2 gap-4 text-sm">
+              <div className="space-y-3">
+                <div className="flex gap-3">
+                  <div className="flex-shrink-0 w-6 h-6 rounded-full bg-amber-600 flex items-center justify-center text-amber-950 font-bold text-xs">1</div>
+                  <div>
+                    <p className="text-amber-100 font-medium">Accept a Quest</p>
+                    <p className="text-amber-300/70">Talk to the NPCs below to find available quests. Each quest has objectives to complete.</p>
+                  </div>
+                </div>
+                <div className="flex gap-3">
+                  <div className="flex-shrink-0 w-6 h-6 rounded-full bg-amber-600 flex items-center justify-center text-amber-950 font-bold text-xs">2</div>
+                  <div>
+                    <p className="text-amber-100 font-medium">Embark on Your Quest</p>
+                    <p className="text-amber-300/70">Once you have a quest, click "Embark on Quest" to explore the wilderness.</p>
+                  </div>
+                </div>
+                <div className="flex gap-3">
+                  <div className="flex-shrink-0 w-6 h-6 rounded-full bg-amber-600 flex items-center justify-center text-amber-950 font-bold text-xs">3</div>
+                  <div>
+                    <p className="text-amber-100 font-medium">Explore & Fight</p>
+                    <p className="text-amber-300/70">Move through the hex map, discover enemies, and engage in turn-based D&D 5e combat.</p>
+                  </div>
+                </div>
+              </div>
+              
+              <div className="space-y-3">
+                <div className="flex gap-3">
+                  <div className="flex-shrink-0 w-6 h-6 rounded-full bg-amber-600 flex items-center justify-center text-amber-950 font-bold text-xs">4</div>
+                  <div>
+                    <p className="text-amber-100 font-medium">Collect Loot & XP</p>
+                    <p className="text-amber-300/70">Defeat enemies to earn experience points, gold, and equipment from the SRD.</p>
+                  </div>
+                </div>
+                <div className="flex gap-3">
+                  <div className="flex-shrink-0 w-6 h-6 rounded-full bg-amber-600 flex items-center justify-center text-amber-950 font-bold text-xs">5</div>
+                  <div>
+                    <p className="text-amber-100 font-medium">Level Up</p>
+                    <p className="text-amber-300/70">Gain enough XP to level up your character with new abilities and stats.</p>
+                  </div>
+                </div>
+                <div className="flex gap-3">
+                  <div className="flex-shrink-0 w-6 h-6 rounded-full bg-amber-600 flex items-center justify-center text-amber-950 font-bold text-xs">6</div>
+                  <div>
+                    <p className="text-amber-100 font-medium">Defeat Bosses</p>
+                    <p className="text-amber-300/70">Complete quests by slaying powerful bosses. Track your progress above!</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+            
+            <div className="mt-4 pt-4 border-t border-amber-700/30 flex items-center justify-between text-xs text-amber-400/60">
+              <span>Click on the NPCs below to get started</span>
+              <span className="flex items-center gap-1">
+                <Scroll className="w-3 h-3" />
+                = Quest Available
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-end justify-center pb-8">
           <div className="flex gap-6 items-end">
             {NPCS.map((npc) => (
               <div
