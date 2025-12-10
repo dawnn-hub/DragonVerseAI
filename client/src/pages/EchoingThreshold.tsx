@@ -5305,11 +5305,14 @@ export default function EchoingThreshold() {
       return;
     }
     
+    // Find the player's index in the turnOrder array (since we're returning to player's turn)
+    const playerTurnIdx = combatState.turnOrder.findIndex(t => t.type === "player");
+    
     setCombatState({
       ...combatState,
       enemies: updatedEnemies,
       companions: updatedCompanions,
-      currentTurnIndex: newTurnIndex,
+      currentTurnIndex: playerTurnIdx >= 0 ? playerTurnIdx : 0,
       combatLog: [...combatState.combatLog, ...logs, "Your turn!"],
       playerActionUsed: false,
       playerBonusUsed: false,
@@ -6783,6 +6786,16 @@ export default function EchoingThreshold() {
             </div>
           </div>
         </header>
+        
+        {/* Turn Progress Wheel for combat */}
+        {isInCombat && (
+          <TurnProgressWheel
+            isVisible={turnProgressState.isVisible && !isPlayerTurn}
+            currentTurn={turnProgressState.currentActor}
+            actionMessage={turnProgressState.actionMessage}
+            progress={turnProgressState.progress}
+          />
+        )}
         
         <div className="flex-1 flex">
           <div className="flex-1 relative overflow-hidden">
