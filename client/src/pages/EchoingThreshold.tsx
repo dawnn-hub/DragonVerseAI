@@ -44,7 +44,9 @@ import {
   Shield,
   Dice6,
   Sparkles,
-  Gift
+  Gift,
+  BookOpen,
+  AlertCircle
 } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import {
@@ -2807,11 +2809,14 @@ export default function EchoingThreshold() {
       }
     } else {
       const baseEnemyCount = Math.floor(Math.random() * 2) + 1 + (zone.encounterDensity === "high" ? 1 : 0);
+      const spawnedMonsterTypes: string[] = [];
       
       for (let i = 0; i < baseEnemyCount && i < validSpawns.length; i++) {
         const monsterType = themeMonsters[Math.floor(Math.random() * themeMonsters.length)];
         const monsterTemplate = ENCOUNTER_MONSTERS[monsterType];
         if (!monsterTemplate) continue;
+        
+        spawnedMonsterTypes.push(monsterType);
         
         const spawn = validSpawns[i];
         const spawnKey = `${spawn.q},${spawn.r}`;
@@ -2830,6 +2835,10 @@ export default function EchoingThreshold() {
           { q: spawn.q, r: spawn.r },
           Math.floor(Math.random() * 20) + 1 + enemyDexMod
         ));
+      }
+      
+      if (spawnedMonsterTypes.length > 0) {
+        trackEncounteredMonsters(spawnedMonsterTypes);
       }
     }
     
@@ -2898,6 +2907,11 @@ export default function EchoingThreshold() {
         r: c.position.r - combatOrigin.r,
       },
     }));
+    
+    if (plannedEncounter) {
+      const plannedMonsterIds = plannedEncounter.enemies.map(e => e.monsterId).filter((id): id is string => !!id);
+      trackEncounteredMonsters(plannedMonsterIds);
+    }
     
     setCombatState(createInitialCombatState(
       normalizedEnemies,
@@ -4241,6 +4255,11 @@ export default function EchoingThreshold() {
               
               const charMaxHp = character ? calculateMaxHP(character) : 20;
               const charCurrentHp = charMaxHp;
+              
+              const travelMonsterIds = encounter.enemies.map(e => 
+                (e as { templateId?: string }).templateId || 'wolf'
+              );
+              trackEncounteredMonsters(travelMonsterIds);
               
               setCombatState(createInitialCombatState(
                 enemies,
@@ -6692,16 +6711,28 @@ export default function EchoingThreshold() {
               <Users className="w-5 h-5 text-blue-400" />
               <h3 className="text-stone-100 font-semibold" style={{ fontFamily: "Cinzel, serif" }}>Your Party</h3>
             </div>
-            <Button 
-              variant="outline"
-              size="sm"
-              className="border-blue-600 text-blue-300 hover:bg-blue-900/50"
-              onClick={() => setShowCompanionDialog(true)}
-              data-testid="button-recruit"
-            >
-              <Plus className="w-4 h-4 mr-1" />
-              Recruit
-            </Button>
+            <div className="flex gap-2">
+              <Button 
+                variant="outline"
+                size="sm"
+                className="border-red-600 text-red-300 hover:bg-red-900/50"
+                onClick={() => setShowMonsterManual(true)}
+                data-testid="button-monster-manual"
+              >
+                <BookOpen className="w-4 h-4 mr-1" />
+                Bestiary ({encounteredMonsters.size})
+              </Button>
+              <Button 
+                variant="outline"
+                size="sm"
+                className="border-blue-600 text-blue-300 hover:bg-blue-900/50"
+                onClick={() => setShowCompanionDialog(true)}
+                data-testid="button-recruit"
+              >
+                <Plus className="w-4 h-4 mr-1" />
+                Recruit
+              </Button>
+            </div>
           </div>
           <div className="flex gap-3">
             <div className="flex items-center gap-2 p-2 bg-amber-900/40 rounded-lg border border-amber-700">
@@ -7147,6 +7178,212 @@ export default function EchoingThreshold() {
                 Done
               </Button>
             </div>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      
+      {/* Monster Manual Dialog */}
+      <Dialog open={showMonsterManual} onOpenChange={setShowMonsterManual}>
+        <DialogContent className="bg-gradient-to-b from-red-950 to-stone-950 border-red-800 max-w-4xl max-h-[80vh] overflow-hidden">
+          <DialogHeader>
+            <DialogTitle className="text-2xl font-medieval text-red-200 flex items-center gap-2">
+              <BookOpen className="w-6 h-6" />
+              Monster Manual
+            </DialogTitle>
+            <DialogDescription className="text-stone-400">
+              Creatures you have encountered on your adventures ({encounteredMonsters.size} discovered)
+            </DialogDescription>
+          </DialogHeader>
+          
+          <div className="flex gap-4 h-[60vh]">
+            {/* Monster List */}
+            <div className="w-1/3 overflow-y-auto pr-2 border-r border-stone-700">
+              {encounteredMonsters.size === 0 ? (
+                <div className="text-stone-500 text-center py-8">
+                  <AlertCircle className="w-12 h-12 mx-auto mb-2 opacity-50" />
+                  <p>No creatures discovered yet.</p>
+                  <p className="text-sm mt-2">Encounter monsters during exploration to unlock entries!</p>
+                </div>
+              ) : (
+                <div className="space-y-1">
+                  {[...encounteredMonsters].sort().map(monsterId => {
+                    const monster = ENCOUNTER_MONSTERS[monsterId];
+                    if (!monster) return null;
+                    return (
+                      <button
+                        key={monsterId}
+                        data-testid={`monster-entry-${monsterId}`}
+                        onClick={() => setSelectedMonsterEntry(monsterId)}
+                        className={`w-full text-left px-3 py-2 rounded transition-colors ${
+                          selectedMonsterEntry === monsterId
+                            ? 'bg-red-900/50 text-red-200 border border-red-700'
+                            : 'hover:bg-stone-800 text-stone-300'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="font-medium">{monster.name}</span>
+                          <Badge 
+                            variant="outline" 
+                            className={`text-xs ${
+                              monster.cr >= 5 ? 'border-red-500 text-red-400' :
+                              monster.cr >= 2 ? 'border-orange-500 text-orange-400' :
+                              monster.cr >= 1 ? 'border-yellow-500 text-yellow-400' :
+                              'border-stone-500 text-stone-400'
+                            }`}
+                          >
+                            CR {monster.cr}
+                          </Badge>
+                        </div>
+                        <div className="text-xs text-stone-500 capitalize">{monster.creatureType}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+            
+            {/* Monster Details */}
+            <div className="w-2/3 overflow-y-auto pl-2">
+              {selectedMonsterEntry && ENCOUNTER_MONSTERS[selectedMonsterEntry] ? (
+                (() => {
+                  const monster = ENCOUNTER_MONSTERS[selectedMonsterEntry];
+                  const lore = MONSTER_LORE[selectedMonsterEntry];
+                  return (
+                    <div className="space-y-4">
+                      {/* Header */}
+                      <div className="border-b border-red-800 pb-3">
+                        <h3 className="text-xl font-medieval text-red-200">{monster.name}</h3>
+                        <p className="text-stone-400 text-sm capitalize">{monster.creatureType}</p>
+                      </div>
+                      
+                      {/* Stats Block */}
+                      <div className="bg-stone-900/50 rounded p-3 border border-stone-700">
+                        <div className="grid grid-cols-4 gap-3 text-center">
+                          <div>
+                            <div className="text-2xl font-bold text-red-400">{monster.ac}</div>
+                            <div className="text-xs text-stone-500">Armor Class</div>
+                          </div>
+                          <div>
+                            <div className="text-2xl font-bold text-green-400">{monster.maxHp}</div>
+                            <div className="text-xs text-stone-500">Hit Points</div>
+                          </div>
+                          <div>
+                            <div className="text-2xl font-bold text-blue-400">{monster.speed} ft</div>
+                            <div className="text-xs text-stone-500">Speed</div>
+                          </div>
+                          <div>
+                            <div className="text-2xl font-bold text-amber-400">{monster.cr}</div>
+                            <div className="text-xs text-stone-500">Challenge</div>
+                          </div>
+                        </div>
+                      </div>
+                      
+                      {/* Attacks */}
+                      <div>
+                        <h4 className="text-sm font-semibold text-stone-300 mb-2 flex items-center gap-2">
+                          <Swords className="w-4 h-4" /> Attacks
+                        </h4>
+                        <div className="space-y-1">
+                          {monster.attacks.map((attack, idx) => (
+                            <div key={idx} className="bg-stone-800/50 rounded px-2 py-1 text-sm flex justify-between">
+                              <span className="text-stone-300">{attack.name}</span>
+                              <span className="text-stone-400">+{attack.toHit} to hit, {attack.damage} damage</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                      
+                      {/* Resistances/Immunities/Vulnerabilities */}
+                      {(monster.resistances.length > 0 || monster.immunities.length > 0 || monster.vulnerabilities.length > 0) && (
+                        <div className="space-y-2">
+                          {monster.vulnerabilities.length > 0 && (
+                            <div>
+                              <h4 className="text-xs font-semibold text-green-400 mb-1">Vulnerabilities (2x damage)</h4>
+                              <div className="flex flex-wrap gap-1">
+                                {monster.vulnerabilities.map(v => (
+                                  <Badge key={v} className="bg-green-900/50 text-green-300 text-xs capitalize">{v}</Badge>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                          {monster.resistances.length > 0 && (
+                            <div>
+                              <h4 className="text-xs font-semibold text-yellow-400 mb-1">Resistances (½ damage)</h4>
+                              <div className="flex flex-wrap gap-1">
+                                {monster.resistances.map(r => (
+                                  <Badge key={r} className="bg-yellow-900/50 text-yellow-300 text-xs capitalize">{r}</Badge>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                          {monster.immunities.length > 0 && (
+                            <div>
+                              <h4 className="text-xs font-semibold text-red-400 mb-1">Immunities (no damage)</h4>
+                              <div className="flex flex-wrap gap-1">
+                                {monster.immunities.map(i => (
+                                  <Badge key={i} className="bg-red-900/50 text-red-300 text-xs capitalize">{i}</Badge>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                          {monster.conditionImmunities.length > 0 && (
+                            <div>
+                              <h4 className="text-xs font-semibold text-purple-400 mb-1">Condition Immunities</h4>
+                              <div className="flex flex-wrap gap-1">
+                                {monster.conditionImmunities.map(c => (
+                                  <Badge key={c} className="bg-purple-900/50 text-purple-300 text-xs capitalize">{c}</Badge>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                      
+                      {/* Lore */}
+                      {lore && (
+                        <div className="space-y-3 border-t border-stone-700 pt-3">
+                          <div>
+                            <h4 className="text-sm font-semibold text-stone-300 mb-1">Description</h4>
+                            <p className="text-stone-400 text-sm italic">{lore.description}</p>
+                          </div>
+                          <div>
+                            <h4 className="text-sm font-semibold text-stone-300 mb-1">Habitat</h4>
+                            <p className="text-stone-400 text-sm">{lore.habitat}</p>
+                          </div>
+                          <div>
+                            <h4 className="text-sm font-semibold text-amber-400 mb-1">Combat Tactics</h4>
+                            <p className="text-stone-400 text-sm">{lore.tactics}</p>
+                          </div>
+                          <div>
+                            <h4 className="text-sm font-semibold text-stone-300 mb-1">Behavior</h4>
+                            <p className="text-stone-400 text-sm">{lore.behavior}</p>
+                          </div>
+                          <div>
+                            <h4 className="text-sm font-semibold text-purple-300 mb-1">Lore</h4>
+                            <p className="text-stone-400 text-sm">{lore.lore}</p>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()
+              ) : (
+                <div className="text-stone-500 text-center py-12">
+                  <BookOpen className="w-16 h-16 mx-auto mb-4 opacity-30" />
+                  <p>Select a creature to view its details</p>
+                </div>
+              )}
+            </div>
+          </div>
+          
+          <DialogFooter>
+            <Button
+              className="bg-red-700 hover:bg-red-600"
+              onClick={() => setShowMonsterManual(false)}
+              data-testid="close-monster-manual"
+            >
+              Close
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
