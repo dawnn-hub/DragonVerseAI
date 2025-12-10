@@ -448,28 +448,13 @@ function buildEncounterMonstersFromRegistry(): Record<string, Omit<CombatEnemy, 
     }
   }
   
-  result.fire_elemental = { name: "Fire Elemental", maxHp: 102, currentHp: 102, temporaryHp: 0, ac: 13, speed: 50, spriteType: 'enemy_wraith', attacks: [
-    { name: "Touch", damage: "2d6+3", toHit: 6, range: { type: 'melee', normal: 5 } }
-  ], cr: 5, creatureType: 'elemental', resistances: ['bludgeoning', 'piercing', 'slashing'], immunities: ['fire', 'poison'], vulnerabilities: ['cold'], conditionImmunities: ['exhaustion', 'grappled', 'paralyzed', 'petrified', 'poisoned', 'prone', 'restrained', 'unconscious'] };
-  
-  result.shadow = { name: "Shadow", maxHp: 16, currentHp: 16, temporaryHp: 0, ac: 12, speed: 40, spriteType: 'enemy_skeleton', attacks: [
-    { name: "Strength Drain", damage: "2d6+2", toHit: 4, range: { type: 'melee', normal: 5 } }
-  ], cr: 0.5, creatureType: 'undead', resistances: ['acid', 'cold', 'fire', 'lightning', 'thunder', 'bludgeoning', 'piercing', 'slashing'], immunities: ['necrotic', 'poison'], vulnerabilities: ['radiant'], conditionImmunities: ['exhaustion', 'frightened', 'grappled', 'paralyzed', 'petrified', 'poisoned', 'prone', 'restrained'] };
-  
   return result;
 }
 
 const ENCOUNTER_MONSTERS = buildEncounterMonstersFromRegistry();
 
-interface MonsterLoreEntry {
-  description: string;
-  habitat: string;
-  behavior: string;
-  tactics: string;
-  lore: string;
-}
-
-const MONSTER_LORE: Record<string, MonsterLoreEntry> = {
+// MONSTER_LORE legacy constant - lore now in MONSTER_REGISTRY
+const MONSTER_LORE_LEGACY: Record<string, { description: string; habitat: string; behavior: string; tactics: string; lore: string }> = {
   goblin: {
     description: "Small, black-hearted humanoids that lair in despoiled dungeons and other dismal settings. Individually weak, goblins gather in large numbers to torment other creatures.",
     habitat: "Caves, ruins, forests, and underground lairs",

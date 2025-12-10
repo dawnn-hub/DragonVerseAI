@@ -721,6 +721,82 @@ export const MONSTER_REGISTRY: Record<string, MonsterRegistryEntry> = {
     },
     spritePath: 'isometric_ghoul_undead_sprite_clean.png',
     portraitPath: 'ghoul_undead_portrait_clean.png'
+  },
+
+  fire_elemental: {
+    id: 'fire_elemental',
+    name: 'Fire Elemental',
+    size: 'Large',
+    type: 'elemental',
+    alignment: 'true neutral',
+    armorClass: 13,
+    hitPoints: 102,
+    hitDice: '12d10+36',
+    speed: { walk: 50 },
+    abilityScores: { str: 10, dex: 17, con: 16, int: 6, wis: 10, cha: 7 },
+    damageResistances: ['bludgeoning', 'piercing', 'slashing'],
+    damageImmunities: ['fire', 'poison'],
+    damageVulnerabilities: ['cold'],
+    conditionImmunities: ['exhaustion', 'grappled', 'paralyzed', 'petrified', 'poisoned', 'prone', 'restrained', 'unconscious'],
+    senses: { darkvision: 60, passivePerception: 10 },
+    languages: ['Ignan'],
+    challengeRating: 5,
+    experiencePoints: crToXP(5),
+    attacks: [
+      { name: 'Touch', damage: '2d6+3', damageType: 'fire', toHit: 6, range: { type: 'melee', normal: 5 }, additionalEffects: 'Target ignites, taking 1d10 fire damage at start of each turn until someone takes an action to douse the flames.' }
+    ],
+    specialAbilities: [
+      { name: 'Fire Form', description: 'The elemental can move through a space as narrow as 1 inch wide without squeezing. A creature that touches the elemental or hits it with a melee attack while within 5 feet takes 1d10 fire damage.' },
+      { name: 'Illumination', description: 'The elemental sheds bright light in a 30-foot radius and dim light for an additional 30 feet.' },
+      { name: 'Water Susceptibility', description: 'For every 5 feet the elemental moves in water or for every gallon of water splashed on it, it takes 1 cold damage.' }
+    ],
+    lore: {
+      description: 'A living pillar of flame that burns everything it touches. Fire elementals are beings of pure destruction summoned from the Elemental Plane of Fire.',
+      habitat: 'Volcanic regions, areas of magical fire, summoning circles.',
+      behavior: 'Fire elementals spread flames wherever they go. They are drawn to combustible materials and living creatures.',
+      tactics: 'Attacks relentlessly, setting targets ablaze. Uses its Fire Form to damage melee attackers. Avoids water at all costs.',
+      weaknesses: 'Vulnerable to cold damage. Water causes damage. Cannot cross bodies of water.'
+    },
+    spritePath: 'isometric_wraith_undead_sprite_clean.png',
+    portraitPath: 'wraith_undead_portrait_clean.png'
+  },
+
+  shadow: {
+    id: 'shadow',
+    name: 'Shadow',
+    size: 'Medium',
+    type: 'undead',
+    alignment: 'chaotic evil',
+    armorClass: 12,
+    hitPoints: 16,
+    hitDice: '3d8+3',
+    speed: { walk: 40 },
+    abilityScores: { str: 6, dex: 14, con: 13, int: 6, wis: 10, cha: 8 },
+    damageResistances: ['acid', 'cold', 'fire', 'lightning', 'thunder', 'bludgeoning', 'piercing', 'slashing'],
+    damageImmunities: ['necrotic', 'poison'],
+    damageVulnerabilities: ['radiant'],
+    conditionImmunities: ['exhaustion', 'frightened', 'grappled', 'paralyzed', 'petrified', 'poisoned', 'prone', 'restrained'],
+    senses: { darkvision: 60, passivePerception: 10 },
+    languages: [],
+    challengeRating: 0.5,
+    experiencePoints: crToXP(0.5),
+    attacks: [
+      { name: 'Strength Drain', damage: '2d6+2', damageType: 'necrotic', toHit: 4, range: { type: 'melee', normal: 5 }, additionalEffects: 'Target\'s Strength score is reduced by 1d4. Target dies if Strength is reduced to 0. Reduction lasts until finishing a short or long rest.' }
+    ],
+    specialAbilities: [
+      { name: 'Amorphous', description: 'The shadow can move through a space as narrow as 1 inch wide without squeezing.' },
+      { name: 'Shadow Stealth', description: 'While in dim light or darkness, the shadow can take the Hide action as a bonus action.' },
+      { name: 'Sunlight Weakness', description: 'While in sunlight, the shadow has disadvantage on attack rolls, ability checks, and saving throws.' }
+    ],
+    lore: {
+      description: 'Creatures of living darkness, shadows are formed from the essence of creatures slain by other shadows or powerful necromancy.',
+      habitat: 'Dark places, cursed ruins, sites of great evil.',
+      behavior: 'Shadows lurk in darkness, emerging to drain the strength of living creatures. They are drawn to strong life forces.',
+      tactics: 'Uses Shadow Stealth to approach unseen, then drains Strength. A creature killed by a shadow rises as a new shadow in 1d4 hours.',
+      weaknesses: 'Vulnerable to radiant damage. Sunlight severely weakens them. Turn Undead can repel them.'
+    },
+    spritePath: 'isometric_skeleton_warrior_sprite_clean.png',
+    portraitPath: 'skeleton_warrior_portrait_clean.png'
   }
 };
 
