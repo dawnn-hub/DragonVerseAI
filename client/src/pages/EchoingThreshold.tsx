@@ -5521,7 +5521,17 @@ export default function EchoingThreshold() {
       prepared?: string[]; known?: string[]; cantripsKnown?: string[];
       slotsMax?: Record<string, number>; slotsUsed?: Record<string, number>;
     } | null;
-    const slotsMax = characterSpells?.slotsMax || {};
+    
+    // Fallback: If character has no spell slots data, calculate from class/level
+    const calculatedSlots = getSpellSlots(character.class.toLowerCase(), character.level);
+    const calculatedSlotsMax: Record<string, number> = {};
+    for (const [level, count] of Object.entries(calculatedSlots)) {
+      calculatedSlotsMax[level.toString()] = count;
+    }
+    
+    const slotsMax = (characterSpells?.slotsMax && Object.keys(characterSpells.slotsMax).length > 0) 
+      ? characterSpells.slotsMax 
+      : calculatedSlotsMax;
     const slotsUsed = characterSpells?.slotsUsed || {};
     
     if (castLevel > 0 && !hasAvailableSpellSlot(slotsUsed, slotsMax, castLevel)) {
@@ -6124,8 +6134,17 @@ export default function EchoingThreshold() {
                 slotsMax?: Record<string, number>;
               } | null;
               
+              // Fallback: Calculate spell slots from class/level if not in character data
+              const calculatedSlots = getSpellSlots(character.class.toLowerCase(), character.level);
+              const calculatedSlotsMax: Record<string, number> = {};
+              for (const [lvl, count] of Object.entries(calculatedSlots)) {
+                calculatedSlotsMax[lvl.toString()] = count;
+              }
+              
               const slotsUsed = characterSpells?.slotsUsed || {};
-              const slotsMax = characterSpells?.slotsMax || {};
+              const slotsMax = (characterSpells?.slotsMax && Object.keys(characterSpells.slotsMax).length > 0) 
+                ? characterSpells.slotsMax 
+                : calculatedSlotsMax;
               const castLevel = spellLevel || (spellEffect?.level ?? 0);
               
               // Check spell slot availability for non-cantrips

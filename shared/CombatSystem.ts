@@ -361,18 +361,36 @@ export function calculateMoveToward(
   const hexesToMove = Math.min(Math.floor(maxDistance / 5), dist - 1);
   if (hexesToMove <= 0) return from;
 
-  const dx = to.q - from.q;
+  // Use axial coordinate direction vectors for proper hex grid movement
+  // Get the direction in cube coordinates, then convert back to axial
+  const dq = to.q - from.q;
   const dr = to.r - from.r;
-  const magnitude = Math.sqrt(dx * dx + dr * dr);
-
-  if (magnitude === 0) return from;
-
-  const moveQ = Math.round((dx / magnitude) * hexesToMove);
-  const moveR = Math.round((dr / magnitude) * hexesToMove);
+  const ds = (-dq - dr) - (-from.q - from.r - (-to.q - to.r)); // s = -q - r
+  
+  // Normalize to unit direction (-1, 0, or 1 for each axis)
+  const signQ = dq === 0 ? 0 : (dq > 0 ? 1 : -1);
+  const signR = dr === 0 ? 0 : (dr > 0 ? 1 : -1);
+  
+  // Move step by step in hex grid
+  let currentQ = from.q;
+  let currentR = from.r;
+  
+  for (let step = 0; step < hexesToMove; step++) {
+    // Calculate remaining distance to target
+    const remainingQ = to.q - currentQ;
+    const remainingR = to.r - currentR;
+    
+    // Choose primary direction based on larger remaining distance
+    if (Math.abs(remainingQ) >= Math.abs(remainingR)) {
+      currentQ += remainingQ > 0 ? 1 : (remainingQ < 0 ? -1 : 0);
+    } else {
+      currentR += remainingR > 0 ? 1 : (remainingR < 0 ? -1 : 0);
+    }
+  }
 
   return {
-    q: from.q + moveQ,
-    r: from.r + moveR,
+    q: currentQ,
+    r: currentR,
   };
 }
 
