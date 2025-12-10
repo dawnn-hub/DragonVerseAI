@@ -7032,24 +7032,24 @@ export default function EchoingThreshold() {
               
               <div className="space-y-3">
                 <div className="flex gap-3">
-                  <div className="flex-shrink-0 w-6 h-6 rounded-full bg-amber-600 flex items-center justify-center text-amber-950 font-bold text-xs">4</div>
+                  <div className="flex-shrink-0 w-6 h-6 rounded-full bg-blue-600 flex items-center justify-center text-blue-950 font-bold text-xs">4</div>
+                  <div>
+                    <p className="text-amber-100 font-medium">Recruit Companions</p>
+                    <p className="text-amber-300/70">Click "Recruit" to hire NPC adventurers to join your party and fight alongside you.</p>
+                  </div>
+                </div>
+                <div className="flex gap-3">
+                  <div className="flex-shrink-0 w-6 h-6 rounded-full bg-amber-600 flex items-center justify-center text-amber-950 font-bold text-xs">5</div>
                   <div>
                     <p className="text-amber-100 font-medium">Collect Loot & XP</p>
                     <p className="text-amber-300/70">Defeat enemies to earn experience points, gold, and equipment from the SRD.</p>
                   </div>
                 </div>
                 <div className="flex gap-3">
-                  <div className="flex-shrink-0 w-6 h-6 rounded-full bg-amber-600 flex items-center justify-center text-amber-950 font-bold text-xs">5</div>
-                  <div>
-                    <p className="text-amber-100 font-medium">Level Up</p>
-                    <p className="text-amber-300/70">Gain enough XP to level up your character with new abilities and stats.</p>
-                  </div>
-                </div>
-                <div className="flex gap-3">
                   <div className="flex-shrink-0 w-6 h-6 rounded-full bg-amber-600 flex items-center justify-center text-amber-950 font-bold text-xs">6</div>
                   <div>
-                    <p className="text-amber-100 font-medium">Defeat Bosses</p>
-                    <p className="text-amber-300/70">Complete quests by slaying powerful bosses. Track your progress above!</p>
+                    <p className="text-amber-100 font-medium">Defeat Bosses & Level Up</p>
+                    <p className="text-amber-300/70">Complete quests, slay bosses, and gain XP to unlock new abilities!</p>
                   </div>
                 </div>
               </div>
