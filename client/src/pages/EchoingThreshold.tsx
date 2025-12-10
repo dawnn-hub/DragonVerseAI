@@ -6709,7 +6709,7 @@ export default function EchoingThreshold() {
                       throw new Error('Failed to save inventory');
                     }
                     
-                    // Update quest progress for collect objectives (let failures bubble up)
+                    // Update quest progress for collect objectives (silently ignore items that don't match quest objectives)
                     if (activeCharacterQuest) {
                       const allLoot = [...newItems, ...newComponents];
                       const collectPromises = allLoot.map(item =>
@@ -6717,10 +6717,12 @@ export default function EchoingThreshold() {
                           questId: activeCharacterQuest.questId,
                           objectiveTarget: item.name,
                           amount: item.quantity || 1,
+                        }).catch(() => {
+                          // Silently ignore - item doesn't match any quest objective
                         })
                       );
                       if (collectPromises.length > 0) {
-                        await Promise.all(collectPromises);
+                        await Promise.allSettled(collectPromises);
                       }
                     }
                     
@@ -7576,7 +7578,7 @@ export default function EchoingThreshold() {
                       throw new Error('Failed to save gold');
                     }
                     
-                    // Update quest progress for collect objectives (let failures bubble up)
+                    // Update quest progress for collect objectives (silently ignore items that don't match quest objectives)
                     if (activeCharacterQuest) {
                       const allLoot = [...newItems, ...newComponents];
                       const collectPromises = allLoot.map(item =>
@@ -7584,10 +7586,12 @@ export default function EchoingThreshold() {
                           questId: activeCharacterQuest.questId,
                           objectiveTarget: item.name,
                           amount: item.quantity || 1,
+                        }).catch(() => {
+                          // Silently ignore - item doesn't match any quest objective
                         })
                       );
                       if (collectPromises.length > 0) {
-                        await Promise.all(collectPromises);
+                        await Promise.allSettled(collectPromises);
                       }
                     }
                     

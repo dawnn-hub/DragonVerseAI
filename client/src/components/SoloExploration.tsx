@@ -106,8 +106,19 @@ export interface CombatEnemy {
   portraitUrl?: string;
 }
 
+interface InlineCombatCompanion {
+  id: string;
+  name: string;
+  class: string;
+  position: { q: number; r: number };
+  currentHp: number;
+  maxHp: number;
+  isActive: boolean;
+}
+
 export interface InlineCombatState {
   enemies: CombatEnemy[];
+  companions?: InlineCombatCompanion[];
   turnOrder: { id: string; type: 'player' | 'enemy' | 'companion'; initiative: number }[];
   currentTurnIndex: number;
   combatLog: string[];
@@ -438,10 +449,13 @@ export function SoloExploration({
     }
     
     const livingEnemies = combatState.enemies.filter(e => e.currentHp > 0);
+    const livingCompanions = (combatState.companions || []).filter(c => c.isActive && c.currentHp > 0);
     const origin = combatState.combatOrigin || { q: 0, r: 0 };
     
     setEntities(prev => {
-      const nonEnemyEntities = prev.filter(e => e.type !== 'enemy');
+      // Keep only the player entity
+      const playerEntity = prev.find(e => e.type === 'player');
+      
       const enemyEntities = livingEnemies.map(e => ({
         id: e.id,
         name: e.name,
@@ -454,7 +468,24 @@ export function SoloExploration({
         maxHp: e.maxHp,
         spriteType: e.spriteType || `enemy_${e.templateId || 'wolf'}`
       }));
-      return [...nonEnemyEntities, ...enemyEntities];
+      
+      // Update companion entities from combatState with correct positions
+      const companionEntities = livingCompanions.map(c => ({
+        id: c.id,
+        name: c.name,
+        position: {
+          q: c.position.q + origin.q,
+          r: c.position.r + origin.r,
+        },
+        type: 'companion' as const,
+        hp: c.currentHp,
+        maxHp: c.maxHp,
+        spriteType: `companion_${c.class.toLowerCase()}`
+      }));
+      
+      return playerEntity 
+        ? [playerEntity, ...companionEntities, ...enemyEntities]
+        : [...companionEntities, ...enemyEntities];
     });
   }, [combatState]);
   
