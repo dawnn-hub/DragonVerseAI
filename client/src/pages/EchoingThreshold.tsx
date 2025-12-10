@@ -6005,12 +6005,34 @@ export default function EchoingThreshold() {
                 );
               });
               
+              // Create combat companions from party members
+              const companionCombatants: CombatCompanion[] = partyMembers.map((companion, idx) => {
+                const dexMod = Math.floor((getAbilityMod(NPC_CLASS_TEMPLATES[companion.class.toLowerCase()]?.baseStats.dex || 10)));
+                const initiative = Math.floor(Math.random() * 20) + 1 + dexMod;
+                return createCombatCompanion(
+                  companion,
+                  { q: combatOrigin.q + (idx % 2 === 0 ? -1 : 1), r: combatOrigin.r + (idx < 2 ? -1 : 1) },
+                  initiative
+                );
+              });
+              
+              // Normalize companion positions relative to combat origin
+              const normalizedCompanions = companionCombatants.map(c => ({
+                ...c,
+                position: {
+                  q: c.position.q - combatOrigin.q,
+                  r: c.position.r - combatOrigin.r,
+                },
+              }));
+              
               const playerDexMod = Math.floor(((character?.dex || 10) - 10) / 2);
               const playerInitiative = Math.floor(Math.random() * 20) + 1 + playerDexMod;
               
+              // Include companions in turn order
               const turnOrder: { id: string; type: "player" | "enemy" | "companion"; initiative: number }[] = [
                 { id: "player", type: "player" as const, initiative: playerInitiative },
-                ...enemies.map(e => ({ id: e.id, type: "enemy" as const, initiative: e.initiative }))
+                ...enemies.map(e => ({ id: e.id, type: "enemy" as const, initiative: e.initiative })),
+                ...normalizedCompanions.map(c => ({ id: c.id, type: "companion" as const, initiative: c.initiative }))
               ].sort((a, b) => b.initiative - a.initiative);
               
               const charMaxHp = character ? calculateMaxHP(character) : 20;
@@ -6034,7 +6056,14 @@ export default function EchoingThreshold() {
                   currentHp: e.currentHp,
                   maxHp: e.maxHp
                 })),
-                []
+                normalizedCompanions.map(c => ({
+                  id: c.id,
+                  name: c.name,
+                  dexMod: Math.floor((c.abilityScores.dex - 10) / 2),
+                  position: c.position,
+                  currentHp: c.currentHp,
+                  maxHp: c.maxHp
+                }))
               );
               
               setCombatState(createInitialCombatState(
@@ -6044,7 +6073,11 @@ export default function EchoingThreshold() {
                 charMaxHp,
                 { q: 0, r: 0 },
                 combatOrigin,
-                { combatLog: [encounter.description], initiativeState: initiativeStateForTravel }
+                { 
+                  companions: normalizedCompanions,
+                  combatLog: [encounter.description, ...(normalizedCompanions.length > 0 ? [`Your companions ready for battle!`] : [])], 
+                  initiativeState: initiativeStateForTravel 
+                }
               ));
               
               if (turnOrder[0].type !== "player") {
