@@ -94,6 +94,8 @@ const CHARACTER_SPRITES: Record<string, string> = {
   enemy_ghoul: ghoulSprite,
   enemy_wight: wightSprite,
   enemy_wraith: wraithSprite,
+  enemy_fire_elemental: wraithSprite,
+  enemy_shadow: skeletonSprite,
   enemy: goblinSprite,
   npc: mageSprite,
 };
