@@ -1871,36 +1871,57 @@ export default function EchoingThreshold() {
   } | null>(null);
   
   const [activityLog, setActivityLog] = useState<CombatLogEntry[]>([]);
-  const [encounteredMonsters, setEncounteredMonsters] = useState<Set<string>>(() => {
-    const saved = sessionStorage.getItem('encounteredMonsters');
-    return saved ? new Set(JSON.parse(saved)) : new Set();
-  });
+  const [encounteredMonsters, setEncounteredMonsters] = useState<Set<string>>(new Set());
   const [showMonsterManual, setShowMonsterManual] = useState(false);
   const [selectedMonsterEntry, setSelectedMonsterEntry] = useState<string | null>(null);
   
+  // Initialize encounteredMonsters from character data when it loads
   useEffect(() => {
-    sessionStorage.setItem('encounteredMonsters', JSON.stringify([...encounteredMonsters]));
-  }, [encounteredMonsters]);
+    if (character?.encounteredMonsters) {
+      const monstersFromDb = character.encounteredMonsters as string[];
+      setEncounteredMonsters(new Set(monstersFromDb));
+    }
+  }, [character?.encounteredMonsters]);
+  
+  // Mutation to save monsters to the database
+  const addToBestiaryMutation = useMutation({
+    mutationFn: async (monsterIds: string[]) => {
+      const response = await fetch(`/api/characters/${id}/bestiary`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ monsterIds }),
+      });
+      if (!response.ok) throw new Error('Failed to update bestiary');
+      return response.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["threshold-session", id] });
+      queryClient.invalidateQueries({ queryKey: ["/api/characters", id] });
+    },
+  });
   
   const trackEncounteredMonsters = useCallback((monsterIds: string[]) => {
     setEncounteredMonsters(prev => {
       const newSet = new Set(prev);
-      let hasNew = false;
+      const newlyDiscovered: string[] = [];
       monsterIds.forEach(id => {
         if (!newSet.has(id)) {
           newSet.add(id);
-          hasNew = true;
+          newlyDiscovered.push(id);
         }
       });
-      if (hasNew) {
+      if (newlyDiscovered.length > 0) {
         toast({
           title: "Monster Manual Updated",
           description: `New creature entries unlocked!`,
         });
+        // Save to database
+        addToBestiaryMutation.mutate(newlyDiscovered);
       }
       return newSet;
     });
-  }, []);
+  }, [addToBestiaryMutation]);
   
   const { rolls: diceRolls, addRoll: addDiceRoll } = useDiceRollFeed();
   const lastCombatLogLengthRef = useRef(0);

@@ -5045,6 +5045,48 @@ export async function registerRoutes(
     }
   });
   
+  // Add monsters to character's bestiary
+  app.post("/api/characters/:characterId/bestiary", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const { characterId } = req.params;
+      const { monsterIds } = req.body;
+      
+      if (!Array.isArray(monsterIds)) {
+        res.status(400).json({ error: "monsterIds must be an array" });
+        return;
+      }
+      
+      const character = await storage.getCharacter(characterId);
+      if (!character) {
+        res.status(404).json({ error: "Character not found" });
+        return;
+      }
+      
+      if (character.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+      
+      // Get existing encountered monsters and merge with new ones (deduplicate)
+      const existingMonsters = (character.encounteredMonsters as string[]) || [];
+      const allMonsters = [...new Set([...existingMonsters, ...monsterIds])];
+      
+      // Update character with new bestiary entries
+      const updatedCharacter = await storage.updateCharacter(characterId, userId, {
+        encounteredMonsters: allMonsters,
+      } as any);
+      
+      res.json({ 
+        encounteredMonsters: allMonsters,
+        newlyAdded: monsterIds.filter((id: string) => !existingMonsters.includes(id))
+      });
+    } catch (error) {
+      console.error("Bestiary update error:", error);
+      res.status(500).json({ error: "Failed to update bestiary" });
+    }
+  });
+  
   // Accept a quest
   app.post("/api/threshold/:characterId/accept-quest", isAuthenticated, async (req: any, res) => {
     try {

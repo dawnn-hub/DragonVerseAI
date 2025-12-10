@@ -70,6 +70,7 @@ export const characters = pgTable("characters", {
   racialSpells: jsonb("racial_spells").default([]),
   backgroundDetails: jsonb("background_details").default({}),
   classFeatures: jsonb("class_features").default({}),
+  encounteredMonsters: text("encountered_monsters").array().default([]),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
@@ -214,6 +215,7 @@ export const updateCharacterSchema = z.object({
   classFeatures: classFeaturesSchema.optional(),
   background: z.string().optional(),
   subclass: z.string().optional(),
+  encounteredMonsters: z.array(z.string()).optional(),
 });
 
 export type InsertCharacter = z.infer<typeof insertCharacterSchema>;
