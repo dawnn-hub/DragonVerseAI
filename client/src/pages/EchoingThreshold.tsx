@@ -3312,6 +3312,7 @@ export default function EchoingThreshold() {
       }
       
       queryClient.invalidateQueries({ queryKey: ['/api/threshold', id] });
+      queryClient.invalidateQueries({ queryKey: [`/api/characters/${character.id}`] });
       
       const itemNames = currentLoot.map(i => i.name).join(', ');
       addActivityLog(`Collected: ${itemNames}`, 'loot');
@@ -4689,6 +4690,7 @@ export default function EchoingThreshold() {
                       body: JSON.stringify({ inventory: updatedInventory })
                     });
                     queryClient.invalidateQueries({ queryKey: ['/api/threshold', id] });
+                    queryClient.invalidateQueries({ queryKey: [`/api/characters/${character.id}`] });
                   } catch (err) {
                     console.error('Failed to update inventory:', err);
                   }
@@ -4882,6 +4884,7 @@ export default function EchoingThreshold() {
                     });
                     
                     await queryClient.invalidateQueries({ queryKey: ['/api/threshold', id] });
+                    await queryClient.invalidateQueries({ queryKey: [`/api/characters/${character.id}`] });
                     await queryClient.refetchQueries({ queryKey: ['/api/threshold', id] });
                     
                     toast({
@@ -5666,6 +5669,7 @@ export default function EchoingThreshold() {
                     });
                     
                     queryClient.invalidateQueries({ queryKey: ['/api/threshold', id] });
+                    queryClient.invalidateQueries({ queryKey: [`/api/characters/${character.id}`] });
                     
                     const componentCount = victoryRewards.components?.length || 0;
                     const itemCount = victoryRewards.items.length;
