@@ -5963,6 +5963,15 @@ export default function EchoingThreshold() {
     if (useNewExploration && explorationChar) {
       return (
         <>
+        {/* Turn Progress Wheel overlay for SoloExploration combat */}
+        {combatState && (
+          <TurnProgressWheel
+            isVisible={turnProgressState.isVisible}
+            currentTurn={turnProgressState.currentActor}
+            actionMessage={turnProgressState.actionMessage || `Round ${combatState?.roundNumber || 1}`}
+            progress={turnProgressState.progress}
+          />
+        )}
         <div className="h-screen w-screen overflow-hidden">
           <SoloExploration
             character={explorationChar}
