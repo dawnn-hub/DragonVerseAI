@@ -1683,23 +1683,6 @@ async function purchaseItem(characterId: string, itemName: string, price: number
   return res.json();
 }
 
-async function updateQuestProgress(
-  characterId: string, 
-  questId: string, 
-  defeatedEnemyNames: string[]
-): Promise<any> {
-  const res = await fetch(`/api/threshold/${characterId}/update-progress`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ questId, defeatedEnemyNames }),
-  });
-  if (!res.ok) {
-    const err = await res.json();
-    throw new Error(err.error || "Failed to update progress");
-  }
-  return res.json();
-}
-
 export default function EchoingThreshold() {
   const { id } = useParams<{ id: string }>();
   const { toast } = useToast();
@@ -2000,27 +1983,83 @@ export default function EchoingThreshold() {
     });
   }, [addToBestiaryMutation]);
 
+  // New character-based quest system
   const acceptQuestMutation = useMutation({
-    mutationFn: ({ questId, objectives }: { questId: string; objectives: QuestObjective[] }) => 
-      acceptQuest(id!, questId, objectives),
+    mutationFn: async ({ quest }: { quest: QuestTemplate }) => {
+      const response = await fetch(`/api/characters/${id}/quests/accept`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          questId: quest.id,
+          name: quest.name,
+          description: quest.description,
+          objectives: quest.objectives,
+          rewards: { xp: quest.rewards.xp, gold: quest.rewards.gold },
+        }),
+      });
+      if (!response.ok) {
+        const err = await response.json();
+        throw new Error(err.error || 'Failed to accept quest');
+      }
+      return response.json();
+    },
     onSuccess: () => {
       refetch();
       queryClient.invalidateQueries({ queryKey: ["threshold-session", id] });
+      queryClient.invalidateQueries({ queryKey: ["/api/characters", id] });
+    },
+  });
+
+  const questProgressMutation = useMutation({
+    mutationFn: async ({ questId, objectiveTarget, amount = 1 }: { questId: string; objectiveTarget: string; amount?: number }) => {
+      const response = await fetch(`/api/characters/${id}/quests/progress`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ questId, objectiveTarget, amount }),
+      });
+      if (!response.ok) {
+        const err = await response.json();
+        throw new Error(err.error || 'Failed to update progress');
+      }
+      return response.json();
+    },
+    onSuccess: () => {
+      refetch();
+      queryClient.invalidateQueries({ queryKey: ["threshold-session", id] });
+      queryClient.invalidateQueries({ queryKey: ["/api/characters", id] });
+    },
+  });
+
+  const completeQuestMutation = useMutation({
+    mutationFn: async ({ questId }: { questId: string }) => {
+      const response = await fetch(`/api/characters/${id}/quests/complete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ questId }),
+      });
+      if (!response.ok) {
+        const err = await response.json();
+        throw new Error(err.error || 'Failed to complete quest');
+      }
+      return response.json();
+    },
+    onSuccess: (data) => {
+      refetch();
+      queryClient.invalidateQueries({ queryKey: ["threshold-session", id] });
+      queryClient.invalidateQueries({ queryKey: ["/api/characters", id] });
+      toast({
+        title: "Quest Completed!",
+        description: `Earned ${data.rewards.xp} XP and ${data.rewards.gold} gold!`,
+      });
     },
   });
 
   const purchaseMutation = useMutation({
     mutationFn: ({ itemName, price }: { itemName: string; price: number }) => 
       purchaseItem(id!, itemName, price),
-    onSuccess: () => {
-      refetch();
-      queryClient.invalidateQueries({ queryKey: ["threshold-session", id] });
-    },
-  });
-
-  const updateProgressMutation = useMutation({
-    mutationFn: ({ questId, defeatedEnemyNames }: { questId: string; defeatedEnemyNames: string[] }) => 
-      updateQuestProgress(id!, questId, defeatedEnemyNames),
     onSuccess: () => {
       refetch();
       queryClient.invalidateQueries({ queryKey: ["threshold-session", id] });
@@ -2035,9 +2074,8 @@ export default function EchoingThreshold() {
   };
 
   const handleAcceptQuest = (quest: QuestTemplate) => {
-    const objectives = quest.objectives.map(obj => ({ ...obj, current: 0 }));
     acceptQuestMutation.mutate(
-      { questId: quest.id, objectives },
+      { quest },
       {
         onSuccess: () => {
           setShowQuestDialog(false);
@@ -2087,25 +2125,45 @@ export default function EchoingThreshold() {
     );
   };
 
+  // Get character's active quests from database
+  const characterActiveQuests = (character?.activeQuests as Array<{
+    questId: string;
+    name: string;
+    description?: string;
+    objectives: Array<{ type: string; target: string; count: number; current: number }>;
+    acceptedAt: number;
+    rewards?: { xp?: number; gold?: number };
+  }>) || [];
+
   const getAvailableQuests = (npc: NPC): QuestTemplate[] => {
     if (!npc.questIds || !session) return [];
     const bossesSlainCount = (session.bossesSlain || []).length;
-    const completedQuests = session.completedQuests || [];
     
     return QUEST_TEMPLATES.filter(quest => {
       if (!npc.questIds?.includes(quest.id)) return false;
       if (quest.unlockRequirement && bossesSlainCount < quest.unlockRequirement.bossesSlain) {
         return false;
       }
-      if (session.activeQuestId === quest.id) return false;
-      if (completedQuests.includes(quest.id)) return false;
+      // Check if quest is already active on character
+      if (characterActiveQuests.some(q => q.questId === quest.id)) return false;
       return true;
     });
   };
 
-  const activeQuest = session?.activeQuestId 
-    ? QUEST_TEMPLATES.find(q => q.id === session.activeQuestId)
+  // Get active quest from character's activeQuests (first one for now)
+  const activeCharacterQuest = characterActiveQuests[0] || null;
+  const activeQuest = activeCharacterQuest 
+    ? QUEST_TEMPLATES.find(q => q.id === activeCharacterQuest.questId)
     : null;
+  
+  // Merge character quest progress with template for display
+  const activeQuestWithProgress = activeQuest && activeCharacterQuest ? {
+    ...activeQuest,
+    objectives: activeQuest.objectives.map((obj, idx) => ({
+      ...obj,
+      current: activeCharacterQuest.objectives[idx]?.current || 0,
+    })),
+  } : null;
 
   const themeToExplorationBiome = (theme: string): BiomeType => {
     const mapping: Record<string, BiomeType> = {
@@ -3700,10 +3758,15 @@ export default function EchoingThreshold() {
       const defeatedEnemies = combatState.enemies.filter(e => !e.isActive);
       const enemyNames: string[] = defeatedEnemies.map(e => e.name);
       
-      if (activeQuest && enemyNames.length > 0) {
-        updateProgressMutation.mutate({
-          questId: activeQuest.id,
-          defeatedEnemyNames: enemyNames,
+      // Update quest progress via character-based API
+      if (activeCharacterQuest && enemyNames.length > 0) {
+        // For each enemy killed, update matching objectives
+        enemyNames.forEach(enemyName => {
+          questProgressMutation.mutate({
+            questId: activeCharacterQuest.questId,
+            objectiveTarget: enemyName,
+            amount: 1,
+          });
         });
       }
       
@@ -3760,7 +3823,7 @@ export default function EchoingThreshold() {
       setMapState({ ...mapState, cells: updatedCells });
       calculateMovementRange(mapState.playerPosition, updatedCells);
     }
-  }, [combatState, mapState, toast, questOrchestrator, activeQuest, updateProgressMutation]);
+  }, [combatState, mapState, toast, questOrchestrator, activeCharacterQuest, questProgressMutation]);
   
   // Helper: Get spellcasting ability score for this character's class
   const getSpellcastingAbilityScore = useCallback((char: Character): number => {
@@ -5311,7 +5374,7 @@ export default function EchoingThreshold() {
               </>
             )}
             
-            {activeQuest && !isInCombat && (
+            {activeCharacterQuest && activeQuest && !isInCombat && (
               <Card className="bg-amber-950/60 border-amber-800">
                 <CardHeader className="pb-2">
                   <CardTitle className="text-amber-100 text-sm flex items-center gap-2">
@@ -5320,11 +5383,11 @@ export default function EchoingThreshold() {
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-2">
-                  {(session?.questProgress as Record<string, QuestObjective[]>)?.[activeQuest.id]?.map((obj, idx) => (
+                  {activeCharacterQuest.objectives.map((obj, idx) => (
                     <div key={idx} className="flex items-center gap-2 text-xs">
-                      <div className={`w-2 h-2 rounded-full ${(obj.current || 0) >= obj.count ? 'bg-green-500' : 'bg-amber-600'}`} />
+                      <div className={`w-2 h-2 rounded-full ${obj.current >= obj.count ? 'bg-green-500' : 'bg-amber-600'}`} />
                       <span className="text-amber-200 flex-1">{obj.target}</span>
-                      <span className="text-amber-400">{obj.current || 0}/{obj.count}</span>
+                      <span className="text-amber-400">{obj.current}/{obj.count}</span>
                     </div>
                   ))}
                 </CardContent>
@@ -6913,7 +6976,7 @@ export default function EchoingThreshold() {
           </div>
         </header>
 
-        {activeQuest && (
+        {activeCharacterQuest && activeQuest && (
           <div className="mx-4 mt-4 p-3 bg-amber-950/80 border border-amber-700 rounded-lg backdrop-blur-sm">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
@@ -6923,21 +6986,35 @@ export default function EchoingThreshold() {
                   <p className="text-amber-300/70 text-sm">{activeQuest.description}</p>
                 </div>
               </div>
-              <Button 
-                className="bg-amber-700 hover:bg-amber-600 text-white"
-                data-testid="button-embark"
-                onClick={startExploration}
-              >
-                <MapPin className="w-4 h-4 mr-2" />
-                Embark on Quest
-              </Button>
+              <div className="flex gap-2">
+                {activeCharacterQuest.objectives.every(obj => obj.current >= obj.count) ? (
+                  <Button 
+                    className="bg-green-700 hover:bg-green-600 text-white"
+                    data-testid="button-complete-quest"
+                    onClick={() => completeQuestMutation.mutate({ questId: activeCharacterQuest.questId })}
+                    disabled={completeQuestMutation.isPending}
+                  >
+                    <Trophy className="w-4 h-4 mr-2" />
+                    {completeQuestMutation.isPending ? 'Completing...' : 'Complete Quest'}
+                  </Button>
+                ) : (
+                  <Button 
+                    className="bg-amber-700 hover:bg-amber-600 text-white"
+                    data-testid="button-embark"
+                    onClick={startExploration}
+                  >
+                    <MapPin className="w-4 h-4 mr-2" />
+                    Embark on Quest
+                  </Button>
+                )}
+              </div>
             </div>
             <div className="mt-3 flex flex-wrap gap-3">
-              {(session?.questProgress as Record<string, QuestObjective[]>)?.[activeQuest.id]?.map((obj, idx) => (
+              {activeCharacterQuest.objectives.map((obj, idx) => (
                 <div key={idx} className="flex items-center gap-2 text-sm">
-                  <div className={`w-2 h-2 rounded-full ${(obj.current || 0) >= obj.count ? 'bg-green-500' : 'bg-amber-600'}`} />
+                  <div className={`w-2 h-2 rounded-full ${obj.current >= obj.count ? 'bg-green-500' : 'bg-amber-600'}`} />
                   <span className="text-amber-200">
-                    {obj.target}: {obj.current || 0}/{obj.count}
+                    {obj.target}: {obj.current}/{obj.count}
                   </span>
                 </div>
               ))}

@@ -71,6 +71,8 @@ export const characters = pgTable("characters", {
   backgroundDetails: jsonb("background_details").default({}),
   classFeatures: jsonb("class_features").default({}),
   encounteredMonsters: text("encountered_monsters").array().default([]),
+  activeQuests: jsonb("active_quests").default([]),
+  completedQuests: text("completed_quests").array().default([]),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
@@ -200,6 +202,27 @@ export const spellsSchema = z.object({
   racialSpells: z.array(racialSpellSchema).optional(),
 });
 
+// Quest objective schema for tracking progress
+export const questObjectiveSchema = z.object({
+  type: z.enum(['kill', 'collect', 'boss']),
+  target: z.string(),
+  count: z.number().int().min(1),
+  current: z.number().int().min(0).default(0),
+});
+
+// Active quest schema stored on character
+export const activeQuestSchema = z.object({
+  questId: z.string(),
+  name: z.string(),
+  description: z.string().optional(),
+  objectives: z.array(questObjectiveSchema),
+  acceptedAt: z.number(),
+  rewards: z.object({
+    xp: z.number().optional(),
+    gold: z.number().optional(),
+  }).optional(),
+});
+
 export const updateCharacterSchema = z.object({
   inventory: z.array(inventoryItemSchema).optional(),
   coins: coinsSchema.optional(),
@@ -216,6 +239,8 @@ export const updateCharacterSchema = z.object({
   background: z.string().optional(),
   subclass: z.string().optional(),
   encounteredMonsters: z.array(z.string()).optional(),
+  activeQuests: z.array(activeQuestSchema).optional(),
+  completedQuests: z.array(z.string()).optional(),
 });
 
 export type InsertCharacter = z.infer<typeof insertCharacterSchema>;
@@ -227,6 +252,8 @@ export type RacialSpell = z.infer<typeof racialSpellSchema>;
 export type BackgroundDetails = z.infer<typeof backgroundDetailsSchema>;
 export type ClassFeatures = z.infer<typeof classFeaturesSchema>;
 export type Coins = z.infer<typeof coinsSchema>;
+export type QuestObjective = z.infer<typeof questObjectiveSchema>;
+export type ActiveQuest = z.infer<typeof activeQuestSchema>;
 
 // Spells Table - Comprehensive SRD spell database
 export const spells = pgTable("spells", {

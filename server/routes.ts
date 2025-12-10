@@ -5087,7 +5087,193 @@ export async function registerRoutes(
     }
   });
   
-  // Accept a quest
+  // Accept a quest - stores on character for persistence
+  app.post("/api/characters/:characterId/quests/accept", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const { characterId } = req.params;
+      const { questId, name, description, objectives, rewards } = req.body;
+      
+      const character = await storage.getCharacter(characterId);
+      if (!character) {
+        res.status(404).json({ error: "Character not found" });
+        return;
+      }
+      
+      if (character.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+      
+      // Get existing active quests
+      const activeQuests = (character.activeQuests as any[]) || [];
+      
+      // Check if quest is already active
+      if (activeQuests.some(q => q.questId === questId)) {
+        res.status(400).json({ error: "Quest already active" });
+        return;
+      }
+      
+      // Add the new quest
+      const newQuest = {
+        questId,
+        name,
+        description,
+        objectives: objectives.map((obj: any) => ({ ...obj, current: 0 })),
+        acceptedAt: Date.now(),
+        rewards,
+      };
+      
+      activeQuests.push(newQuest);
+      
+      await storage.updateCharacter(characterId, userId, {
+        activeQuests,
+      } as any);
+      
+      res.json({ activeQuests, quest: newQuest });
+    } catch (error) {
+      console.error("Accept quest error:", error);
+      res.status(500).json({ error: "Failed to accept quest" });
+    }
+  });
+  
+  // Update quest progress - for kills/collection tracking
+  app.post("/api/characters/:characterId/quests/progress", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const { characterId } = req.params;
+      const { questId, objectiveTarget, amount = 1 } = req.body;
+      
+      const character = await storage.getCharacter(characterId);
+      if (!character) {
+        res.status(404).json({ error: "Character not found" });
+        return;
+      }
+      
+      if (character.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+      
+      const activeQuests = (character.activeQuests as any[]) || [];
+      const questIndex = activeQuests.findIndex(q => q.questId === questId);
+      
+      if (questIndex === -1) {
+        res.status(404).json({ error: "Quest not found" });
+        return;
+      }
+      
+      // Update the objective progress
+      const quest = activeQuests[questIndex];
+      let updated = false;
+      
+      for (const obj of quest.objectives) {
+        if (obj.target.toLowerCase() === objectiveTarget.toLowerCase()) {
+          obj.current = Math.min(obj.current + amount, obj.count);
+          updated = true;
+        }
+      }
+      
+      if (!updated) {
+        res.status(400).json({ error: "Objective not found in quest" });
+        return;
+      }
+      
+      await storage.updateCharacter(characterId, userId, {
+        activeQuests,
+      } as any);
+      
+      // Check if all objectives are complete
+      const allComplete = quest.objectives.every((obj: any) => obj.current >= obj.count);
+      
+      res.json({ 
+        quest,
+        updated: true,
+        allObjectivesComplete: allComplete
+      });
+    } catch (error) {
+      console.error("Quest progress error:", error);
+      res.status(500).json({ error: "Failed to update quest progress" });
+    }
+  });
+  
+  // Complete a quest - removes from activeQuests and awards rewards
+  app.post("/api/characters/:characterId/quests/complete", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const { characterId } = req.params;
+      const { questId } = req.body;
+      
+      const character = await storage.getCharacter(characterId);
+      if (!character) {
+        res.status(404).json({ error: "Character not found" });
+        return;
+      }
+      
+      if (character.userId !== userId) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+      
+      const activeQuests = (character.activeQuests as any[]) || [];
+      const questIndex = activeQuests.findIndex(q => q.questId === questId);
+      
+      if (questIndex === -1) {
+        res.status(404).json({ error: "Quest not found" });
+        return;
+      }
+      
+      const quest = activeQuests[questIndex];
+      
+      // Verify all objectives are complete
+      const allComplete = quest.objectives.every((obj: any) => obj.current >= obj.count);
+      if (!allComplete) {
+        res.status(400).json({ error: "Quest objectives not complete" });
+        return;
+      }
+      
+      // Remove quest from active quests
+      activeQuests.splice(questIndex, 1);
+      
+      // Track completion (for repeatable quests)
+      const completedQuests = (character.completedQuests as string[]) || [];
+      const completionRecord = `${questId}_${Date.now()}`;
+      completedQuests.push(completionRecord);
+      
+      // Award XP if specified
+      const currentXP = character.experience || 0;
+      const xpReward = quest.rewards?.xp || 0;
+      const newXP = currentXP + xpReward;
+      
+      // Award gold if specified
+      const currentCoins = (character.coins as any) || { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 };
+      const goldReward = quest.rewards?.gold || 0;
+      currentCoins.gp = (currentCoins.gp || 0) + goldReward;
+      
+      await storage.updateCharacter(characterId, userId, {
+        activeQuests,
+        completedQuests,
+        experience: newXP,
+        coins: currentCoins,
+      } as any);
+      
+      res.json({ 
+        success: true,
+        questCompleted: quest.name,
+        rewards: {
+          xp: xpReward,
+          gold: goldReward,
+        },
+        newExperience: newXP,
+        activeQuests,
+      });
+    } catch (error) {
+      console.error("Quest complete error:", error);
+      res.status(500).json({ error: "Failed to complete quest" });
+    }
+  });
+  
+  // Accept a quest (legacy - threshold session based)
   app.post("/api/threshold/:characterId/accept-quest", isAuthenticated, async (req: any, res) => {
     try {
       const userId = req.session.userId;
