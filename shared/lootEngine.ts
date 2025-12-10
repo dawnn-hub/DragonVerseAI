@@ -1,7 +1,110 @@
 // D&D 5e Loot Engine - AAA Quality Loot Generation
 // Based on DMG treasure tables with creature type considerations
 
-import { SRD_WEAPONS, SRD_ARMOR, SRD_ADVENTURING_GEAR, SRD_TOOLS, type EquipmentItem } from './equipment';
+import { SRD_WEAPONS, SRD_ARMOR, SRD_ADVENTURING_GEAR, SRD_TOOLS, SRD_MAGIC_ARMOR, SRD_POTIONS, type EquipmentItem } from './equipment';
+
+// Master equipment lookup - combines all SRD databases
+const ALL_EQUIPMENT: Partial<EquipmentItem>[] = [
+  ...SRD_WEAPONS,
+  ...SRD_ARMOR,
+  ...SRD_MAGIC_ARMOR,
+  ...SRD_ADVENTURING_GEAR,
+  ...SRD_TOOLS,
+  ...SRD_POTIONS,
+];
+
+// Lookup function to get full item details from the database
+export function lookupEquipmentByName(name: string): Partial<EquipmentItem> | null {
+  // Exact match first
+  let item = ALL_EQUIPMENT.find(e => e.name?.toLowerCase() === name.toLowerCase());
+  if (item) return item;
+  
+  // Try partial match (for cases like "Studded Leather" vs "Studded Leather Armor")
+  item = ALL_EQUIPMENT.find(e => 
+    e.name?.toLowerCase().includes(name.toLowerCase()) ||
+    name.toLowerCase().includes(e.name?.toLowerCase() || '')
+  );
+  
+  return item || null;
+}
+
+// Get full item with all stats for loot drops
+export function getFullItemForLoot(itemName: string, category: string): {
+  name: string;
+  rarity: string;
+  value: number;
+  description: string;
+  category: string;
+  damage?: string;
+  damageType?: string;
+  properties?: string[];
+  acBase?: number;
+  acBonus?: number;
+  acDexBonus?: boolean;
+  maxDexBonus?: number;
+  armorType?: string;
+  weight?: number;
+  magical?: boolean;
+} {
+  const dbItem = lookupEquipmentByName(itemName);
+  
+  if (dbItem) {
+    // Build description from stats
+    let description = dbItem.description || '';
+    
+    // Weapon description
+    if (dbItem.damageAmount) {
+      description = `${dbItem.damageAmount} ${dbItem.damageType || 'damage'}`;
+      if (dbItem.properties && dbItem.properties.length > 0) {
+        description += `. Properties: ${dbItem.properties.join(', ')}`;
+      }
+    }
+    
+    // Armor description
+    if (dbItem.acBase !== undefined) {
+      description = `AC: ${dbItem.acBase}`;
+      if (dbItem.acDexBonus) {
+        description += dbItem.maxDexBonus ? ` + DEX (max ${dbItem.maxDexBonus})` : ' + DEX';
+      }
+      if (dbItem.acBonus) {
+        description += ` (+${dbItem.acBonus} magical bonus)`;
+      }
+      if (dbItem.stealthDisadvantage) {
+        description += '. Stealth disadvantage';
+      }
+      if (dbItem.strengthRequirement) {
+        description += `. Requires STR ${dbItem.strengthRequirement}`;
+      }
+    }
+    
+    return {
+      name: dbItem.name || itemName,
+      rarity: dbItem.rarity || 'common',
+      value: dbItem.costValue || 10,
+      description: description || `${category} item`,
+      category: dbItem.category || category,
+      damage: dbItem.damageAmount,
+      damageType: dbItem.damageType,
+      properties: dbItem.properties,
+      acBase: dbItem.acBase,
+      acBonus: dbItem.acBonus,
+      acDexBonus: dbItem.acDexBonus,
+      maxDexBonus: dbItem.maxDexBonus !== null ? dbItem.maxDexBonus : undefined,
+      armorType: dbItem.armorType,
+      weight: dbItem.weight,
+      magical: dbItem.magical,
+    };
+  }
+  
+  // Fallback for items not in database
+  return {
+    name: itemName,
+    rarity: 'common',
+    value: 10,
+    description: `Standard ${category}`,
+    category: category,
+  };
+}
 
 // Creature types per D&D 5e rules
 export type CreatureType = 
