@@ -5056,6 +5056,127 @@ export default function EchoingThreshold() {
   const currentTurnEntry = combatState?.turnOrder[combatState.currentTurnIndex];
   const isPlayerTurnGlobal = currentTurnEntry?.type === "player";
 
+  // MOVED: endCombatGlobal must be defined before attackEnemyGlobal and endPlayerTurnGlobal
+  const endCombatGlobal = useCallback(async (victory: boolean) => {
+    if (!combatState) return;
+    
+    if (combatState.activeEncounterId && questOrchestrator.state) {
+      questOrchestrator.markEncounterComplete(combatState.activeEncounterId, victory);
+    }
+    
+    if (victory) {
+      const defeatedEnemies = combatState.enemies.filter(e => !e.isActive);
+      const enemyNames: string[] = defeatedEnemies.map(e => e.name);
+      
+      if (activeCharacterQuest && enemyNames.length > 0) {
+        const killCounts: Record<string, number> = {};
+        enemyNames.forEach(name => {
+          killCounts[name] = (killCounts[name] || 0) + 1;
+        });
+        
+        try {
+          const updatePromises = Object.entries(killCounts).map(([enemyName, count]) => 
+            questProgressMutation.mutateAsync({
+              questId: activeCharacterQuest.questId,
+              objectiveTarget: enemyName,
+              amount: count,
+            })
+          );
+          await Promise.all(updatePromises);
+        } catch (err) {
+          console.error('Quest progress update failed:', err);
+          toast({
+            title: "Quest Progress Error",
+            description: "Some kill progress may not have saved.",
+            variant: "destructive"
+          });
+        }
+      }
+      
+      try {
+        await queryClient.invalidateQueries({ queryKey: ["threshold-session", id] });
+        await queryClient.invalidateQueries({ queryKey: ["/api/characters", id] });
+        await refetch();
+      } catch (err) {
+        console.error('Data refresh failed:', err);
+      }
+      
+      const monsterXpBreakdown: { name: string; xp: number }[] = [];
+      const lootResult = generateCombatLoot(
+        defeatedEnemies.map(e => {
+          const templateId = e.templateId || e.name.toLowerCase().replace(/\s+/g, '_');
+          const registryEntry = MONSTER_REGISTRY[templateId];
+          const xp = registryEntry?.experiencePoints || 0;
+          monsterXpBreakdown.push({ name: e.name, xp });
+          console.log(`[XP] ${e.name} (templateId: ${templateId}) → CR ${e.cr}, Registry XP: ${xp}`);
+          return {
+            name: e.name,
+            cr: e.cr,
+            isBoss: e.isBoss,
+            xp: xp
+          };
+        })
+      );
+      
+      const totalXp = lootResult.xp;
+      const partySize = 1 + partyMembers.length;
+      const xpPerMember = Math.floor(totalXp / partySize);
+      
+      console.log(`[XP Summary] Total: ${totalXp} XP | Party Size: ${partySize} | Per Member: ${xpPerMember} XP`);
+      monsterXpBreakdown.forEach(m => console.log(`  - ${m.name}: ${m.xp} XP`));
+      
+      defeatedEnemies.forEach(e => {
+        const creatureType = getCreatureType(e.name);
+        const templateId = e.templateId || e.name.toLowerCase().replace(/\s+/g, '_');
+        const registryEntry = MONSTER_REGISTRY[templateId];
+        console.log(`[Loot] ${e.name} is a ${creatureType} (CR ${e.cr}, Registry XP: ${registryEntry?.experiencePoints || 'N/A'})`);
+      });
+      
+      const lootItems = lootResult.items.map(item => ({
+        name: item.name,
+        rarity: item.rarity,
+        value: item.value,
+        description: item.description,
+        category: item.category
+      }));
+      
+      setVictoryRewards({
+        xp: xpPerMember,
+        gold: lootResult.gold,
+        items: lootItems,
+        components: lootResult.components,
+        defeatedEnemies: enemyNames,
+        xpBreakdown: {
+          totalXp,
+          partySize,
+          xpPerMember,
+          monsterXp: monsterXpBreakdown,
+        },
+      });
+    } else {
+      toast({
+        title: "Defeated!",
+        description: "You have been defeated...",
+        variant: "destructive",
+      });
+    }
+    
+    setCombatState(null);
+    setSelectedEnemy(null);
+    bossPhaseControllerRef.current = null;
+    setBossPhaseState(null);
+    setGameMode("exploration");
+    
+    if (mapState) {
+      const updatedCells = mapState.cells.map(c => ({
+        ...c,
+        occupiedBy: c.occupiedBy === "enemy" ? undefined : c.occupiedBy,
+      }));
+      setMapState({ ...mapState, cells: updatedCells });
+      calculateMovementRange(mapState.playerPosition, updatedCells);
+    }
+  }, [combatState, mapState, toast, questOrchestrator, activeCharacterQuest, questProgressMutation, id, refetch, partyMembers, calculateMovementRange]);
+
   const attackEnemyGlobal = useCallback((enemy: CombatEnemy) => {
     if (!combatState || !character || combatState.playerActionUsed || !isPlayerTurnGlobal) return;
     
@@ -5309,140 +5430,6 @@ export default function EchoingThreshold() {
     }
   }, [combatState, isPlayerTurnGlobal, character, mapState, animateTurnProgressGlobal, hideTurnProgressGlobal, executeCompanionTurn, processSingleEnemyTurn, endCombatGlobal, calculatePlayerAC]);
 
-  const endCombatGlobal = useCallback(async (victory: boolean) => {
-    if (!combatState) return;
-    
-    if (combatState.activeEncounterId && questOrchestrator.state) {
-      questOrchestrator.markEncounterComplete(combatState.activeEncounterId, victory);
-    }
-    
-    if (victory) {
-      const defeatedEnemies = combatState.enemies.filter(e => !e.isActive);
-      const enemyNames: string[] = defeatedEnemies.map(e => e.name);
-      
-      // Update quest progress via character-based API - await to ensure completion
-      if (activeCharacterQuest && enemyNames.length > 0) {
-        // Count kills per enemy type to handle multi-kills properly
-        const killCounts: Record<string, number> = {};
-        enemyNames.forEach(name => {
-          killCounts[name] = (killCounts[name] || 0) + 1;
-        });
-        
-        // Call API once per enemy type with total count (using mutateAsync for proper sequencing)
-        try {
-          const updatePromises = Object.entries(killCounts).map(([enemyName, count]) => 
-            questProgressMutation.mutateAsync({
-              questId: activeCharacterQuest.questId,
-              objectiveTarget: enemyName,
-              amount: count,
-            })
-          );
-          
-          // Await all updates to ensure quest progress is saved before continuing
-          await Promise.all(updatePromises);
-        } catch (err) {
-          console.error('Quest progress update failed:', err);
-          toast({
-            title: "Quest Progress Error",
-            description: "Some kill progress may not have saved.",
-            variant: "destructive"
-          });
-        }
-      }
-      
-      // Always force refetch character and session data for real-time sync (even without quest)
-      try {
-        await queryClient.invalidateQueries({ queryKey: ["threshold-session", id] });
-        await queryClient.invalidateQueries({ queryKey: ["/api/characters", id] });
-        await refetch();
-      } catch (err) {
-        console.error('Data refresh failed:', err);
-      }
-      
-      // Build XP breakdown from Monster Registry - single source of truth
-      const monsterXpBreakdown: { name: string; xp: number }[] = [];
-      const lootResult = generateCombatLoot(
-        defeatedEnemies.map(e => {
-          const templateId = e.templateId || e.name.toLowerCase().replace(/\s+/g, '_');
-          const registryEntry = MONSTER_REGISTRY[templateId];
-          const xp = registryEntry?.experiencePoints || 0;
-          monsterXpBreakdown.push({ name: e.name, xp });
-          console.log(`[XP] ${e.name} (templateId: ${templateId}) → CR ${e.cr}, Registry XP: ${xp}`);
-          return {
-            name: e.name,
-            cr: e.cr,
-            isBoss: e.isBoss,
-            xp: xp
-          };
-        })
-      );
-      
-      // Calculate DMG-accurate party XP split (divide total by party size, round down)
-      const totalXp = lootResult.xp;
-      const partySize = 1 + partyMembers.length; // Player + companions
-      const xpPerMember = Math.floor(totalXp / partySize);
-      
-      console.log(`[XP Summary] Total: ${totalXp} XP | Party Size: ${partySize} | Per Member: ${xpPerMember} XP`);
-      monsterXpBreakdown.forEach(m => console.log(`  - ${m.name}: ${m.xp} XP`));
-      
-      defeatedEnemies.forEach(e => {
-        const creatureType = getCreatureType(e.name);
-        const templateId = e.templateId || e.name.toLowerCase().replace(/\s+/g, '_');
-        const registryEntry = MONSTER_REGISTRY[templateId];
-        console.log(`[Loot] ${e.name} is a ${creatureType} (CR ${e.cr}, Registry XP: ${registryEntry?.experiencePoints || 'N/A'})`);
-      });
-      
-      const lootItems = lootResult.items.map(item => ({
-        name: item.name,
-        rarity: item.rarity,
-        value: item.value,
-        description: item.description,
-        category: item.category
-      }));
-      
-      setVictoryRewards({
-        xp: xpPerMember, // Player receives their split share
-        gold: lootResult.gold,
-        items: lootItems,
-        components: lootResult.components,
-        defeatedEnemies: enemyNames,
-        xpBreakdown: {
-          totalXp,
-          partySize,
-          xpPerMember,
-          monsterXp: monsterXpBreakdown,
-        },
-      });
-    } else {
-      toast({
-        title: "Defeated!",
-        description: "You have been defeated...",
-        variant: "destructive",
-      });
-    }
-    
-    setCombatState(null);
-    setSelectedEnemy(null);
-    bossPhaseControllerRef.current = null;
-    setBossPhaseState(null);
-    
-    // Return to exploration mode so Victory dialog renders
-    setGameMode("exploration");
-    
-    if (mapState) {
-      // Clear enemy occupation from cells
-      const updatedCells = mapState.cells.map(c => ({
-        ...c,
-        occupiedBy: c.occupiedBy === "enemy" ? undefined : c.occupiedBy,
-      }));
-      setMapState({ ...mapState, cells: updatedCells });
-      calculateMovementRange(mapState.playerPosition, updatedCells);
-    }
-    
-  }, [combatState, mapState, toast, questOrchestrator, activeCharacterQuest, questProgressMutation, id, refetch, partyMembers]);
-  
-  // REMOVED: CombatController victory/defeat wiring - legacy system handles this directly
-  
   // Helper: Get spellcasting ability score for this character's class
   const getSpellcastingAbilityScore = useCallback((char: Character): number => {
     const config = CLASS_SPELLCASTING[char.class.toLowerCase()];
