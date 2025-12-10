@@ -3957,8 +3957,13 @@ export default function EchoingThreshold() {
         initiativeState: initiativeStateForEncounter,
       }
     ));
+    
+    // DISABLED: CombatController startup - using legacy combat system to avoid double-processing
+    // combatCtrl.startCombat(...) removed - legacy system handles all combat
+    
     setMovementRange(new Set());
     
+    // RESTORED: Legacy processFirstEnemyTurns for when enemies go before player in initiative
     if (turnOrder[0].type !== "player") {
       setTimeout(() => processFirstEnemyTurns(normalizedEnemies, turnOrder, charCurrentHp, combatOrigin), 500);
     }
@@ -5054,7 +5059,7 @@ export default function EchoingThreshold() {
   const attackEnemyGlobal = useCallback((enemy: CombatEnemy) => {
     if (!combatState || !character || combatState.playerActionUsed || !isPlayerTurnGlobal) return;
     
-    // Get equipped weapon from character inventory
+    // RESTORED: Legacy attack system - directly calculate and apply damage
     const equipment = character.equipment as { mainHandWeapon?: string; weapon?: string } | null;
     const mainHandName = equipment?.mainHandWeapon || equipment?.weapon;
     const inventory = character.inventory as Array<{ name: string; damage?: string; type?: string; equipped?: boolean; description?: string }> | null;
@@ -5062,65 +5067,53 @@ export default function EchoingThreshold() {
     const equippedWeapon = inventory?.find(i => i.name === mainHandName) || 
       inventory?.find(i => i.type?.toLowerCase() === "weapon" && i.equipped);
     
-    // Determine if ranged attack
     const weaponDesc = equippedWeapon?.description?.toLowerCase() || "";
     const weaponName = equippedWeapon?.name?.toLowerCase() || "";
     const isRanged = weaponDesc.includes("ammunition") || weaponDesc.includes("ranged") || 
-      weaponName.includes("bow") || weaponName.includes("crossbow");
+      weaponName.includes("bow") || weaponName.includes("crossbow") || weaponName.includes("dart") || 
+      weaponName.includes("sling") || weaponName.includes("javelin");
     
-    // Use proper combat stat calculations from character sheet
     const weaponItem = equippedWeapon as unknown as EquipmentItem | null;
     const attackBonus = calculateAttackBonus(character, weaponItem, isRanged);
     const damageBonus = calculateDamageBonus(character, weaponItem, isRanged);
     const weaponDamage = getWeaponDamage(weaponItem, character);
-    const damageType = getWeaponDamageType(weaponItem);
     
     const playerPos = combatState.playerCombatPosition || { q: 0, r: 0 };
     const companionPositions = (combatState.companions || [])
       .filter(c => c.isActive && !c.isUnconscious)
       .map(c => ({ position: c.position, isActive: true }));
     const hasFlanking = !isRanged && checkFlankingForPlayer(playerPos, enemy.position, companionPositions, playerPos);
-    const enemyHasDodged = false;
-    const hasAdvantageSource = hasFlanking;
-    const hasDisadvantageSource = enemyHasDodged;
-    const advantageReason = hasFlanking ? 'flanking' : undefined;
-    const disadvantageReason = enemyHasDodged ? 'target dodging' : undefined;
     
-    const attackRollResult = rollD20WithAdvantage(hasAdvantageSource, hasDisadvantageSource, advantageReason, disadvantageReason);
-    const attackRoll = attackRollResult.roll;
+    const attackRoll = Math.floor(Math.random() * 20) + 1;
     const totalAttack = attackRoll + attackBonus;
-    const hit = attackRollResult.isCritical || (!attackRollResult.isCriticalFail && totalAttack >= enemy.ac);
+    const isCrit = attackRoll === 20;
+    const isCritFail = attackRoll === 1;
     
-    addDiceRoll('d20', attackRoll, {
-      modifier: attackBonus,
-      label: attackRollResult.rollType !== 'normal' ? `Attack (${attackRollResult.rollType})` : 'Attack',
-      isCritical: attackRollResult.isCritical,
-      isCriticalFail: attackRollResult.isCriticalFail,
-    });
-    
-    let logEntry = attackRollResult.logPrefix ? `${character.name} ${attackRollResult.logPrefix}` : '';
+    let logEntry = hasFlanking ? `${character.name} has advantage from flanking! ` : '';
     let updatedEnemies = combatState.enemies;
     
-    if (hit) {
+    if (isCrit || (!isCritFail && totalAttack >= enemy.ac)) {
       const baseDamage = rollDice(weaponDamage.match(/\d+d\d+/)?.[0] || weaponDamage) + damageBonus;
-      const finalDamage = attackRoll === 20 ? baseDamage * 2 : baseDamage;
+      const damage = isCrit ? baseDamage * 2 : baseDamage;
       
-      updatedEnemies = combatState.enemies.map(e => 
-        e.id === enemy.id 
-          ? { ...e, currentHp: Math.max(0, e.currentHp - finalDamage), isActive: e.currentHp - finalDamage > 0 }
-          : e
-      );
+      updatedEnemies = combatState.enemies.map(e => {
+        if (e.id === enemy.id) {
+          const newHp = Math.max(0, e.currentHp - damage);
+          return { ...e, currentHp: newHp, isActive: newHp > 0 };
+        }
+        return e;
+      });
       
-      logEntry = attackRoll === 20
-        ? `CRITICAL! ${character.name} hits ${enemy.name} for ${finalDamage} damage!`
-        : `${character.name} hits ${enemy.name} (${totalAttack} vs AC ${enemy.ac}) for ${finalDamage} damage!`;
+      logEntry += isCrit
+        ? `CRITICAL! ${character.name} hits ${enemy.name} for ${damage} damage!`
+        : `${character.name} hits ${enemy.name} (${totalAttack} vs AC ${enemy.ac}) for ${damage} damage!`;
         
       const defeatedEnemy = updatedEnemies.find(e => e.id === enemy.id);
       if (defeatedEnemy && !defeatedEnemy.isActive) {
         logEntry += ` ${enemy.name} is defeated!`;
       }
     } else {
-      logEntry = `${character.name} misses ${enemy.name} (${totalAttack} vs AC ${enemy.ac})`;
+      logEntry += `${character.name} misses ${enemy.name} (${totalAttack} vs AC ${enemy.ac})`;
     }
     
     setCombatState({
@@ -5135,76 +5128,37 @@ export default function EchoingThreshold() {
     if (livingEnemies.length === 0) {
       setTimeout(() => endCombatGlobal(true), 500);
     }
-  }, [combatState, character, isPlayerTurnGlobal, addDiceRoll]);
+  }, [combatState, character, isPlayerTurnGlobal, endCombatGlobal]);
 
   const endPlayerTurnGlobal = useCallback(async () => {
-    if (!combatState || !isPlayerTurnGlobal) return;
+    if (!combatState || !isPlayerTurnGlobal || !character) return;
     
+    // RESTORED: Legacy turn processing - iterate through turn order until back to player
     const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
     const logs: string[] = [];
-    const playerAc = calculatePlayerAC();
-    const playerCombatPos = combatState.playerCombatPosition || { q: 0, r: 0 };
-    const combatOrigin = combatState.combatOrigin || { q: 0, r: 0 };
-    const charMaxHp = character ? calculateMaxHP(character) : combatState.playerMaxHp;
-    
+    let totalDamage = 0;
     let updatedEnemies = [...combatState.enemies];
     let updatedCompanions = [...(combatState.companions || [])];
     let currentPlayerHp = combatState.playerCurrentHp;
+    const playerAc = calculatePlayerAC();
+    const playerPos = combatState.playerCombatPosition || { q: 0, r: 0 };
     
-    // Use the initiative system for proper turn order
-    let currentInitState = combatState.initiativeState;
-    if (!currentInitState) {
-      // Fallback: create initiative state from existing turn order
-      const dexMod = character ? getAbilityMod(character.dexterity) : 0;
-      currentInitState = createInitiativeState(
-        dexMod,
-        playerCombatPos,
-        combatState.playerCurrentHp,
-        combatState.playerMaxHp,
-        combatState.enemies.map(e => ({
-          id: e.id,
-          name: e.name,
-          dexMod: 0,
-          position: e.position,
-          currentHp: e.currentHp,
-          maxHp: e.maxHp
-        })),
-        updatedCompanions.map(c => ({
-          id: c.id,
-          name: c.name,
-          dexMod: Math.floor((c.abilityScores.dex - 10) / 2),
-          position: c.position,
-          currentHp: c.currentHp,
-          maxHp: c.maxHp
-        }))
-      );
-    }
-    
-    // Advance from player's turn to next combatant
-    currentInitState = advanceTurn(currentInitState);
-    let newTurnIndex = currentInitState.currentIndex;
+    // Find next turn index
+    let newTurnIndex = (combatState.currentTurnIndex + 1) % combatState.turnOrder.length;
     
     // Process each combatant in initiative order until back to player
-    while (!currentInitState.isPlayerTurn) {
-      const currentCombatant = getCurrentCombatant(currentInitState);
-      if (!currentCombatant) break;
+    while (combatState.turnOrder[newTurnIndex]?.type !== "player") {
+      const currentTurn = combatState.turnOrder[newTurnIndex];
+      if (!currentTurn) break;
       
-      // Check if combat is over
-      const combatStatus = isCombatOver(currentInitState);
-      if (combatStatus.over) break;
-      
-      if (currentCombatant.type === 'companion') {
-        const companion = updatedCompanions.find(c => c.id === currentCombatant.id && c.isActive);
+      if (currentTurn.type === 'companion') {
+        const companion = updatedCompanions.find(c => c.id === currentTurn.id && c.isActive);
         if (companion && !companion.isUnconscious) {
-          // Delay before showing turn to create visual separation
-          await delay(800);
+          await delay(600);
           
-          logs.push(`--- ${companion.name}'s Turn (Initiative ${currentCombatant.initiative}) ---`);
-          
-          // Show TurnProgressWheel for this companion with full animation time
           await animateTurnProgressGlobal(
             { name: companion.name, type: 'companion', portraitUrl: companion.portrait },
-            `${companion.name}'s turn (Initiative ${currentCombatant.initiative})`,
+            `${companion.name}'s turn`,
             800
           );
           
@@ -5212,22 +5166,10 @@ export default function EchoingThreshold() {
             companion,
             updatedEnemies,
             updatedCompanions,
-            playerCombatPos,
+            playerPos,
             currentPlayerHp,
-            charMaxHp,
-            combatState.playerIsUnconscious || false
-          );
-          
-          // Show action animation
-          const actionLog = turnResult.logs[0] || 'Acting...';
-          const actionType = actionLog.includes('heals') ? 'Casting Healing Word...' :
-                            actionLog.includes('attacks') || actionLog.includes('hits') ? 'Attacking...' :
-                            actionLog.includes('moves') ? 'Moving...' : 'Taking action...';
-          
-          await animateTurnProgressGlobal(
-            { name: companion.name, type: 'companion', portraitUrl: companion.portrait },
-            actionType,
-            1000
+            combatState.playerMaxHp,
+            combatState.playerIsUnconscious
           );
           
           updatedEnemies = turnResult.updatedEnemies;
@@ -5237,136 +5179,107 @@ export default function EchoingThreshold() {
             c.id === companion.id ? turnResult.updatedCompanion : c
           );
           
-          // Update initiative state with companion's new HP
-          currentInitState = updateCombatantHp(currentInitState, companion.id, turnResult.updatedCompanion.currentHp);
-          
-          // Brief pause after turn completes for visual separation
-          await delay(500);
+          await delay(400);
         }
-      } else if (currentCombatant.type === 'enemy') {
-        const enemy = updatedEnemies.find(e => e.id === currentCombatant.id && e.isActive);
-        
+      } else if (currentTurn.type === 'enemy') {
+        const enemy = updatedEnemies.find(e => e.id === currentTurn.id && e.isActive);
         if (enemy) {
-          // Delay before showing turn to create visual separation
-          await delay(800);
+          await delay(600);
           
-          logs.push(`--- ${enemy.name}'s Turn (Initiative ${currentCombatant.initiative}) ---`);
-          
-          // Show TurnProgressWheel for this enemy with full animation time
           await animateTurnProgressGlobal(
             { name: enemy.name, type: 'enemy', portraitUrl: enemy.portraitUrl || enemy.image },
-            `${enemy.name}'s turn (Initiative ${currentCombatant.initiative})`,
+            `${enemy.name}'s turn`,
             800
           );
           
-          // Use processSingleEnemyTurn for proper individual enemy processing
           const enemyTurnResult = processSingleEnemyTurn(
             enemy,
-            playerCombatPos,
+            playerPos,
             playerAc,
             currentPlayerHp,
-            charMaxHp,
-            combatState.playerIsUnconscious || false,
+            combatState.playerMaxHp,
+            combatState.playerIsUnconscious,
             !!combatState.playerConcentration,
             updatedCompanions,
             updatedEnemies
           );
           
-          // Show attack animation
-          const attack = enemy.attacks[0];
-          if (attack) {
-            await animateTurnProgressGlobal(
-              { name: enemy.name, type: 'enemy', portraitUrl: enemy.portraitUrl || enemy.image },
-              `Using ${attack.name}...`,
-              1100
-            );
-          }
-          
           logs.push(...enemyTurnResult.logs);
+          totalDamage += enemyTurnResult.damageToPlayer;
           currentPlayerHp = enemyTurnResult.playerNewHP;
           
-          // Update the enemy in the list
           updatedEnemies = updatedEnemies.map(e => 
             e.id === enemy.id ? enemyTurnResult.updatedEnemy : e
           );
           updatedCompanions = enemyTurnResult.updatedCompanions;
           
-          // Update initiative state with enemy's current state
-          currentInitState = updateCombatantHp(currentInitState, enemy.id, enemy.currentHp);
-          
-          // Brief pause after turn completes for visual separation
-          await delay(500);
+          await delay(400);
         }
       }
       
-      // Advance to next combatant in initiative order
-      currentInitState = advanceTurn(currentInitState);
-      newTurnIndex = currentInitState.currentIndex;
+      newTurnIndex = (newTurnIndex + 1) % combatState.turnOrder.length;
       
-      // Check if we're back to player's turn
-      if (currentInitState.isPlayerTurn) {
-        logs.push(`--- Round ${combatState.roundNumber || 1} Complete ---`);
-        break;
+      // Check for victory
+      const livingEnemies = updatedEnemies.filter(e => e.isActive);
+      if (livingEnemies.length === 0) {
+        setCombatState(prev => prev ? { 
+          ...prev, 
+          enemies: updatedEnemies, 
+          combatLog: [...prev.combatLog, ...logs], 
+          companions: updatedCompanions 
+        } : prev);
+        hideTurnProgressGlobal();
+        setTimeout(() => endCombatGlobal(true), 500);
+        return;
       }
       
-      // Safety check: prevent infinite loops
-      const activeCount = currentInitState.combatants.filter(c => c.isActive).length;
-      if (activeCount <= 1) break;
+      // Check for defeat
+      if (currentPlayerHp <= 0) {
+        setCombatState(prev => prev ? { 
+          ...prev, 
+          enemies: updatedEnemies,
+          playerCurrentHp: 0,
+          playerIsUnconscious: true,
+          combatLog: [...prev.combatLog, ...logs, `${character.name} falls unconscious!`], 
+          companions: updatedCompanions 
+        } : prev);
+        hideTurnProgressGlobal();
+        setTimeout(() => endCombatGlobal(false), 500);
+        return;
+      }
     }
     
-    // Hide the turn progress wheel after processing all turns
     hideTurnProgressGlobal();
     
-    // Check if all enemies defeated
-    const livingEnemiesCheck = updatedEnemies.filter(e => e.isActive);
-    if (livingEnemiesCheck.length === 0) {
-      setCombatState({
-        ...combatState,
-        enemies: updatedEnemies,
-        companions: updatedCompanions,
-        combatLog: [...combatState.combatLog, ...logs, "Victory!"],
-        initiativeState: currentInitState,
-      });
-      setTimeout(() => endCombatGlobal(true), 500);
-      return;
+    // Check for new round
+    const isNewRound = newTurnIndex === 0;
+    const newRoundNumber = isNewRound ? (combatState.roundNumber || 1) + 1 : (combatState.roundNumber || 1);
+    if (isNewRound) {
+      logs.push(`--- Round ${newRoundNumber} begins! ---`);
     }
     
-    if (currentPlayerHp <= 0) {
-      setCombatState({
-        ...combatState,
+    setCombatState(prev => {
+      if (!prev) return prev;
+      return {
+        ...prev,
         enemies: updatedEnemies,
         companions: updatedCompanions,
-        playerCurrentHp: 0,
-        combatLog: [...combatState.combatLog, ...logs, `${character?.name} has fallen!`],
-        initiativeState: currentInitState,
-      });
-      setTimeout(() => endCombatGlobal(false), 1000);
-      return;
-    }
-    
-    // Find the player's index in the turnOrder array (since we're returning to player's turn)
-    const playerTurnIdx = combatState.turnOrder.findIndex(t => t.type === "player");
-    
-    setCombatState({
-      ...combatState,
-      enemies: updatedEnemies,
-      companions: updatedCompanions,
-      currentTurnIndex: playerTurnIdx >= 0 ? playerTurnIdx : 0,
-      combatLog: [...combatState.combatLog, ...logs, "Your turn!"],
-      playerActionUsed: false,
-      playerBonusUsed: false,
-      playerMovementUsed: 0,
-      playerCurrentHp: currentPlayerHp,
-      roundNumber: combatState.roundNumber + 1,
-      initiativeState: currentInitState,
+        currentTurnIndex: newTurnIndex,
+        combatLog: [...prev.combatLog, ...logs],
+        playerActionUsed: false,
+        playerBonusUsed: false,
+        playerMovementUsed: 0,
+        playerCurrentHp: currentPlayerHp,
+        roundNumber: newRoundNumber,
+      };
     });
     
+    // Update map cells with enemy positions
     if (mapState) {
+      const combatOrigin = combatState.combatOrigin || mapState.playerPosition;
       const updatedCells = mapState.cells.map(c => {
-        const worldQ = c.q;
-        const worldR = c.r;
-        const combatQ = worldQ - combatOrigin.q;
-        const combatR = worldR - combatOrigin.r;
+        const combatQ = c.q - combatOrigin.q;
+        const combatR = c.r - combatOrigin.r;
         
         const hasEnemy = updatedEnemies.some(e => 
           e.position.q === combatQ && 
@@ -5379,7 +5292,6 @@ export default function EchoingThreshold() {
           comp.isActive
         );
         
-        // Update cell occupied status based on new positions - preserve player/npc markers
         const isPlayerCell = c.occupiedBy === "player" || c.occupiedBy === "npc";
         
         if (hasEnemy && !isPlayerCell) {
@@ -5388,16 +5300,14 @@ export default function EchoingThreshold() {
         if (hasCompanion && !isPlayerCell && !hasEnemy) {
           return { ...c, occupiedBy: "companion" as const };
         }
-        // Clear only enemy/companion status from cells they've vacated
         if (!hasEnemy && !hasCompanion && (c.occupiedBy === "enemy" || c.occupiedBy === "companion")) {
           return { ...c, occupiedBy: undefined };
         }
         return c;
       });
       setMapState({ ...mapState, cells: updatedCells });
-      calculateMovementRange(mapState.playerPosition, updatedCells);
     }
-  }, [combatState, character, isPlayerTurnGlobal, mapState, addDiceRoll, processSingleEnemyTurn, executeCompanionTurn, animateTurnProgressGlobal, hideTurnProgressGlobal]);
+  }, [combatState, isPlayerTurnGlobal, character, mapState, animateTurnProgressGlobal, hideTurnProgressGlobal, executeCompanionTurn, processSingleEnemyTurn, endCombatGlobal, calculatePlayerAC]);
 
   const endCombatGlobal = useCallback(async (victory: boolean) => {
     if (!combatState) return;
@@ -5528,7 +5438,10 @@ export default function EchoingThreshold() {
       setMapState({ ...mapState, cells: updatedCells });
       calculateMovementRange(mapState.playerPosition, updatedCells);
     }
+    
   }, [combatState, mapState, toast, questOrchestrator, activeCharacterQuest, questProgressMutation, id, refetch, partyMembers]);
+  
+  // REMOVED: CombatController victory/defeat wiring - legacy system handles this directly
   
   // Helper: Get spellcasting ability score for this character's class
   const getSpellcastingAbilityScore = useCallback((char: Character): number => {
@@ -6839,12 +6752,12 @@ export default function EchoingThreshold() {
           </div>
         </header>
         
-        {/* Turn Progress Wheel for combat - uses turnProgressState.isVisible directly */}
+        {/* Turn Progress Wheel for combat - uses legacy turnProgressState */}
         {isInCombat && (
           <TurnProgressWheel
             isVisible={turnProgressState.isVisible}
             currentTurn={turnProgressState.currentActor}
-            actionMessage={turnProgressState.actionMessage}
+            actionMessage={turnProgressState.actionMessage || `Round ${combatState?.roundNumber || 1}`}
             progress={turnProgressState.progress}
           />
         )}
@@ -8428,7 +8341,7 @@ export default function EchoingThreshold() {
         <TurnProgressWheel
           isVisible={turnProgressState.isVisible}
           currentTurn={turnProgressState.currentActor}
-          actionMessage={turnProgressState.actionMessage}
+          actionMessage={turnProgressState.actionMessage || `Round ${combatState.roundNumber || 1}`}
           progress={turnProgressState.progress}
         />
         
