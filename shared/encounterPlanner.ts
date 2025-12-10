@@ -47,27 +47,24 @@ export interface PhaseTriggeredEffect {
 }
 
 const MONSTER_CR_DATABASE: Record<string, { cr: number; role: string; preferredTerrain: string[] }> = {
-  'giant_spider': { cr: 1, role: 'minion', preferredTerrain: ['cave_floor', 'dungeon_floor', 'grass'] },
-  'phase_spider': { cr: 3, role: 'elite', preferredTerrain: ['cave_floor', 'dungeon_floor'] },
-  'spider_swarm': { cr: 0.5, role: 'minion', preferredTerrain: ['cave_floor', 'dungeon_floor', 'grass'] },
-  'broodmother_spider': { cr: 4, role: 'leader', preferredTerrain: ['cave_floor', 'dungeon_floor'] },
-  'spider_queen': { cr: 8, role: 'boss', preferredTerrain: ['dungeon_floor'] },
-  'ettercap': { cr: 2, role: 'support', preferredTerrain: ['cave_floor', 'grass'] },
-  'web_zombie': { cr: 0.25, role: 'minion', preferredTerrain: ['dungeon_floor', 'cave_floor'] },
-  'cocooned_victim': { cr: 0, role: 'minion', preferredTerrain: ['cave_floor', 'dungeon_floor'] },
+  'spider': { cr: 1, role: 'minion', preferredTerrain: ['cave_floor', 'dungeon_floor', 'grass'] },
   'goblin': { cr: 0.25, role: 'minion', preferredTerrain: ['cave_floor', 'grass', 'dirt'] },
-  'goblin_boss': { cr: 1, role: 'leader', preferredTerrain: ['cave_floor', 'dungeon_floor'] },
-  'hobgoblin': { cr: 0.5, role: 'elite', preferredTerrain: ['dungeon_floor', 'dirt'] },
+  'bugbear': { cr: 1, role: 'elite', preferredTerrain: ['dungeon_floor', 'cave_floor'] },
   'orc': { cr: 0.5, role: 'minion', preferredTerrain: ['grass', 'dirt', 'cave_floor'] },
-  'orc_war_chief': { cr: 4, role: 'leader', preferredTerrain: ['dungeon_floor', 'dirt'] },
+  'ogre': { cr: 2, role: 'leader', preferredTerrain: ['dungeon_floor', 'dirt', 'cave_floor'] },
   'skeleton': { cr: 0.25, role: 'minion', preferredTerrain: ['dungeon_floor', 'cave_floor'] },
-  'skeleton_archer': { cr: 0.5, role: 'ranged', preferredTerrain: ['dungeon_floor', 'cave_floor'] },
   'zombie': { cr: 0.25, role: 'minion', preferredTerrain: ['dungeon_floor', 'cave_floor'] },
   'ghoul': { cr: 1, role: 'elite', preferredTerrain: ['dungeon_floor', 'cave_floor'] },
+  'wight': { cr: 3, role: 'elite', preferredTerrain: ['dungeon_floor', 'cave_floor'] },
+  'wraith': { cr: 5, role: 'leader', preferredTerrain: ['dungeon_floor', 'cave_floor'] },
   'wolf': { cr: 0.25, role: 'minion', preferredTerrain: ['grass', 'dirt'] },
   'dire_wolf': { cr: 1, role: 'leader', preferredTerrain: ['grass', 'dirt', 'snow'] },
+  'owlbear': { cr: 3, role: 'elite', preferredTerrain: ['grass', 'forest', 'cave_floor'] },
+  'troll': { cr: 5, role: 'leader', preferredTerrain: ['cave_floor', 'swamp', 'dungeon_floor'] },
   'bandit': { cr: 0.125, role: 'minion', preferredTerrain: ['grass', 'dirt', 'cave_floor'] },
   'bandit_captain': { cr: 2, role: 'leader', preferredTerrain: ['dungeon_floor', 'cave_floor'] },
+  'fire_elemental': { cr: 5, role: 'elite', preferredTerrain: ['dungeon_floor', 'cave_floor'] },
+  'shadow': { cr: 0.5, role: 'minion', preferredTerrain: ['dungeon_floor', 'cave_floor'] },
 };
 
 class SeededRandom {

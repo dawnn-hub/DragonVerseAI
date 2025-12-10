@@ -301,7 +301,7 @@ export const SAMPLE_QUEST_QUEEN_OF_WEBVEIL: QuestBlock = {
           crRange: [0.5, 1],
           mandatory: false,
           progressionOrder: 1,
-          enemyPool: ['giant_spider', 'spider_swarm'],
+          enemyPool: ['spider', 'goblin'],
           spawnPattern: 'patrol',
           triggerRadius: 3,
           lootTier: 'common'
@@ -312,7 +312,7 @@ export const SAMPLE_QUEST_QUEEN_OF_WEBVEIL: QuestBlock = {
           crRange: [1, 2],
           mandatory: false,
           progressionOrder: 2,
-          enemyPool: ['giant_spider', 'phase_spider'],
+          enemyPool: ['spider', 'bugbear'],
           spawnPattern: 'ambush',
           triggerRadius: 2,
           lootTier: 'uncommon'
@@ -357,7 +357,7 @@ export const SAMPLE_QUEST_QUEEN_OF_WEBVEIL: QuestBlock = {
           crRange: [2, 3],
           mandatory: true,
           progressionOrder: 1,
-          enemyPool: ['broodmother_spider'],
+          enemyPool: ['ogre'],
           spawnPattern: 'lair',
           triggerRadius: 4,
           lootTier: 'uncommon'
@@ -412,7 +412,7 @@ export const SAMPLE_QUEST_QUEEN_OF_WEBVEIL: QuestBlock = {
           crRange: [3, 4],
           mandatory: true,
           progressionOrder: 1,
-          enemyPool: ['broodmother_spider', 'giant_spider'],
+          enemyPool: ['ogre', 'spider'],
           spawnPattern: 'lair',
           triggerRadius: 5,
           lootTier: 'rare'
@@ -423,7 +423,7 @@ export const SAMPLE_QUEST_QUEEN_OF_WEBVEIL: QuestBlock = {
           crRange: [2, 3],
           mandatory: false,
           progressionOrder: 2,
-          enemyPool: ['spider_swarm'],
+          enemyPool: ['goblin', 'spider'],
           spawnPattern: 'ambush',
           triggerRadius: 3,
           lootTier: 'uncommon'
@@ -585,9 +585,9 @@ export const SAMPLE_QUEST_QUEEN_OF_WEBVEIL: QuestBlock = {
   },
   
   enemyTheme: {
-    primaryPool: ['giant_spider', 'phase_spider', 'spider_swarm'],
-    secondaryPool: ['ettercap', 'web_zombie', 'cocooned_victim'],
-    bossPool: ['broodmother_spider', 'spider_queen'],
+    primaryPool: ['spider', 'bugbear', 'goblin'],
+    secondaryPool: ['ghoul', 'zombie', 'skeleton'],
+    bossPool: ['ogre', 'troll'],
     themeWeight: 0.7
   },
   

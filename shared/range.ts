@@ -61,7 +61,7 @@ export const CREATURE_SPEEDS: Record<string, number> = {
   zombie: 20,
   bugbear: 30,
   ogre: 40,
-  hobgoblin: 30,
+  shadow: 40,
   gnoll: 30,
   kobold: 30,
   cultist: 30,
@@ -70,7 +70,7 @@ export const CREATURE_SPEEDS: Record<string, number> = {
   
   // Beasts
   wolf: 40,
-  giant_spider: 30,
+  spider: 30,
   dire_wolf: 50,
   giant_rat: 30,
   giant_bat: 10, // Walk speed (fly 60)
