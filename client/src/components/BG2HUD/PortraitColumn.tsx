@@ -173,7 +173,7 @@ function PortraitCard({
         <span className={`
           text-[10px] font-serif font-bold px-1 py-0.5 rounded
           ${entity.isEnemy ? 'text-red-300 bg-red-950/80' : 'text-amber-200 bg-stone-950/80'}
-          drop-shadow-lg truncate block
+          drop-shadow-lg inline-block max-w-full truncate
         `}>
           {entity.name}
           {entity.level && !entity.isEnemy && <span className="text-amber-400/70 ml-1">Lv{entity.level}</span>}
