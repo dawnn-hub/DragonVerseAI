@@ -94,6 +94,7 @@ import {
   type DamageResolutionResult,
   type DamageTypeId
 } from "@shared/damageTypes";
+import { MONSTER_REGISTRY, convertRegistryToCombatEnemy, type MonsterRegistryEntry } from "@shared/monsterRegistry";
 
 import tavernBg from "@assets/generated_images/cozy_medieval_tavern_interior.png";
 import eldricPortrait from "@assets/generated_images/grizzled_ranger_eldric_portrait.png";
@@ -437,55 +438,28 @@ function applyDamageWithResistances(
   };
 }
 
-const ENCOUNTER_MONSTERS: Record<string, Omit<CombatEnemy, "id" | "position" | "initiative" | "isActive" | "movementRemaining" | "conditions" | "hasUsedReaction">> = {
-  goblin: { name: "Goblin", maxHp: 7, currentHp: 7, temporaryHp: 0, ac: 15, speed: 30, spriteType: 'enemy_goblin', attacks: [
-    { name: "Scimitar", damage: "1d6+2", toHit: 4, range: { type: 'melee', normal: 5 } },
-    { name: "Shortbow", damage: "1d6+2", toHit: 4, range: { type: 'ranged', normal: 80, long: 320 } }
-  ], cr: 0.25, creatureType: 'humanoid', resistances: [], immunities: [], vulnerabilities: [], conditionImmunities: [] },
-  skeleton: { name: "Skeleton", maxHp: 13, currentHp: 13, temporaryHp: 0, ac: 13, speed: 30, spriteType: 'enemy_skeleton', attacks: [
-    { name: "Shortsword", damage: "1d6+2", toHit: 4, range: { type: 'melee', normal: 5 } },
-    { name: "Shortbow", damage: "1d6+2", toHit: 4, range: { type: 'ranged', normal: 80, long: 320 } }
-  ], cr: 0.25, creatureType: 'undead', resistances: [], immunities: ['poison'], vulnerabilities: ['bludgeoning'], conditionImmunities: ['exhaustion', 'poisoned'] },
-  wolf: { name: "Wolf", maxHp: 11, currentHp: 11, temporaryHp: 0, ac: 13, speed: 40, spriteType: 'enemy_wolf', attacks: [
-    { name: "Bite", damage: "2d4+2", toHit: 4, range: { type: 'melee', normal: 5 } }
-  ], cr: 0.25, creatureType: 'beast', resistances: [], immunities: [], vulnerabilities: [], conditionImmunities: [] },
-  zombie: { name: "Zombie", maxHp: 22, currentHp: 22, temporaryHp: 0, ac: 8, speed: 20, spriteType: 'enemy_zombie', attacks: [
-    { name: "Slam", damage: "1d6+1", toHit: 3, range: { type: 'melee', normal: 5 } }
-  ], cr: 0.25, creatureType: 'undead', resistances: [], immunities: ['poison'], vulnerabilities: [], conditionImmunities: ['poisoned'] },
-  orc: { name: "Orc", maxHp: 15, currentHp: 15, temporaryHp: 0, ac: 13, speed: 30, spriteType: 'enemy_orc', attacks: [
-    { name: "Greataxe", damage: "1d12+3", toHit: 5, range: { type: 'melee', normal: 5 } },
-    { name: "Javelin", damage: "1d6+3", toHit: 5, range: { type: 'thrown', normal: 30, long: 120 } }
-  ], cr: 0.5, creatureType: 'humanoid', resistances: [], immunities: [], vulnerabilities: [], conditionImmunities: [] },
-  spider: { name: "Giant Spider", maxHp: 26, currentHp: 26, temporaryHp: 0, ac: 14, speed: 30, spriteType: 'enemy_spider', attacks: [
-    { name: "Bite", damage: "1d8+3", toHit: 5, range: { type: 'melee', normal: 5 } },
-    { name: "Web", damage: "0", toHit: 5, range: { type: 'ranged', normal: 30, long: 60 } }
-  ], cr: 1, creatureType: 'beast', resistances: [], immunities: [], vulnerabilities: [], conditionImmunities: [] },
-  bugbear: { name: "Bugbear", maxHp: 27, currentHp: 27, temporaryHp: 0, ac: 16, speed: 30, spriteType: 'enemy_bugbear', attacks: [
-    { name: "Morningstar", damage: "2d8+2", toHit: 4, range: { type: 'melee', normal: 5 } },
-    { name: "Javelin", damage: "1d6+2", toHit: 4, range: { type: 'thrown', normal: 30, long: 120 } }
-  ], cr: 1, creatureType: 'humanoid', resistances: [], immunities: [], vulnerabilities: [], conditionImmunities: [] },
-  ogre: { name: "Ogre", maxHp: 59, currentHp: 59, temporaryHp: 0, ac: 11, speed: 40, spriteType: 'enemy_ogre', attacks: [
-    { name: "Greatclub", damage: "2d8+4", toHit: 6, range: { type: 'melee', normal: 5 } },
-    { name: "Javelin", damage: "2d6+4", toHit: 6, range: { type: 'thrown', normal: 30, long: 120 } }
-  ], cr: 2, creatureType: 'giant', resistances: [], immunities: [], vulnerabilities: [], conditionImmunities: [] },
-  fire_elemental: { name: "Fire Elemental", maxHp: 102, currentHp: 102, temporaryHp: 0, ac: 13, speed: 50, spriteType: 'enemy_wraith', attacks: [
+function buildEncounterMonstersFromRegistry(): Record<string, Omit<CombatEnemy, "id" | "position" | "initiative" | "isActive" | "movementRemaining" | "conditions" | "hasUsedReaction">> {
+  const result: Record<string, any> = {};
+  
+  for (const [id, monster] of Object.entries(MONSTER_REGISTRY)) {
+    const converted = convertRegistryToCombatEnemy(id);
+    if (converted) {
+      result[id] = converted;
+    }
+  }
+  
+  result.fire_elemental = { name: "Fire Elemental", maxHp: 102, currentHp: 102, temporaryHp: 0, ac: 13, speed: 50, spriteType: 'enemy_wraith', attacks: [
     { name: "Touch", damage: "2d6+3", toHit: 6, range: { type: 'melee', normal: 5 } }
-  ], cr: 5, creatureType: 'elemental', resistances: ['bludgeoning', 'piercing', 'slashing'], immunities: ['fire', 'poison'], vulnerabilities: ['cold'], conditionImmunities: ['exhaustion', 'grappled', 'paralyzed', 'petrified', 'poisoned', 'prone', 'restrained', 'unconscious'] },
-  shadow: { name: "Shadow", maxHp: 16, currentHp: 16, temporaryHp: 0, ac: 12, speed: 40, spriteType: 'enemy_skeleton', attacks: [
+  ], cr: 5, creatureType: 'elemental', resistances: ['bludgeoning', 'piercing', 'slashing'], immunities: ['fire', 'poison'], vulnerabilities: ['cold'], conditionImmunities: ['exhaustion', 'grappled', 'paralyzed', 'petrified', 'poisoned', 'prone', 'restrained', 'unconscious'] };
+  
+  result.shadow = { name: "Shadow", maxHp: 16, currentHp: 16, temporaryHp: 0, ac: 12, speed: 40, spriteType: 'enemy_skeleton', attacks: [
     { name: "Strength Drain", damage: "2d6+2", toHit: 4, range: { type: 'melee', normal: 5 } }
-  ], cr: 0.5, creatureType: 'undead', resistances: ['acid', 'cold', 'fire', 'lightning', 'thunder', 'bludgeoning', 'piercing', 'slashing'], immunities: ['necrotic', 'poison'], vulnerabilities: ['radiant'], conditionImmunities: ['exhaustion', 'frightened', 'grappled', 'paralyzed', 'petrified', 'poisoned', 'prone', 'restrained'] },
-  troll: { name: "Troll", maxHp: 84, currentHp: 84, temporaryHp: 0, ac: 15, speed: 30, spriteType: 'enemy_troll', attacks: [
-    { name: "Claw", damage: "2d6+4", toHit: 7, range: { type: 'melee', normal: 5 } },
-    { name: "Bite", damage: "1d6+4", toHit: 7, range: { type: 'melee', normal: 5 } }
-  ], cr: 5, creatureType: 'giant', resistances: [], immunities: [], vulnerabilities: ['fire', 'acid'], conditionImmunities: [] },
-  wight: { name: "Wight", maxHp: 45, currentHp: 45, temporaryHp: 0, ac: 14, speed: 30, spriteType: 'enemy_wight', attacks: [
-    { name: "Life Drain", damage: "1d6+2", toHit: 4, range: { type: 'melee', normal: 5 } },
-    { name: "Longsword", damage: "1d8+2", toHit: 4, range: { type: 'melee', normal: 5 } }
-  ], cr: 3, creatureType: 'undead', resistances: ['necrotic', 'bludgeoning', 'piercing', 'slashing'], immunities: ['poison'], vulnerabilities: [], conditionImmunities: ['exhaustion', 'poisoned'] },
-  wraith: { name: "Wraith", maxHp: 67, currentHp: 67, temporaryHp: 0, ac: 13, speed: 60, spriteType: 'enemy_wraith', attacks: [
-    { name: "Life Drain", damage: "4d8+3", toHit: 6, range: { type: 'melee', normal: 5 } }
-  ], cr: 5, creatureType: 'undead', resistances: ['acid', 'cold', 'fire', 'lightning', 'thunder', 'bludgeoning', 'piercing', 'slashing'], immunities: ['necrotic', 'poison'], vulnerabilities: [], conditionImmunities: ['charmed', 'exhaustion', 'grappled', 'paralyzed', 'petrified', 'poisoned', 'prone', 'restrained'] },
-};
+  ], cr: 0.5, creatureType: 'undead', resistances: ['acid', 'cold', 'fire', 'lightning', 'thunder', 'bludgeoning', 'piercing', 'slashing'], immunities: ['necrotic', 'poison'], vulnerabilities: ['radiant'], conditionImmunities: ['exhaustion', 'frightened', 'grappled', 'paralyzed', 'petrified', 'poisoned', 'prone', 'restrained'] };
+  
+  return result;
+}
+
+const ENCOUNTER_MONSTERS = buildEncounterMonstersFromRegistry();
 
 interface MonsterLoreEntry {
   description: string;

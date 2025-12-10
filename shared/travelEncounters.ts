@@ -1,5 +1,6 @@
 import type { BiomeType, HexCell, MapZone } from './mapEngine';
 import { BIOME_DEFINITIONS, hexKey, hexDistance, getHexNeighbors } from './mapEngine';
+import { MONSTER_REGISTRY, convertRegistryToTravelMonster } from './monsterRegistry';
 
 export interface EncounterResult {
   triggered: boolean;
@@ -29,24 +30,11 @@ export interface TravelState {
   dangerLevel: number;
 }
 
-const MONSTER_TEMPLATES: Record<string, { name: string; hp: number; ac: number; cr: number }> = {
-  goblin: { name: 'Goblin', hp: 7, ac: 15, cr: 0.25 },
-  skeleton: { name: 'Skeleton', hp: 13, ac: 13, cr: 0.25 },
-  wolf: { name: 'Wolf', hp: 11, ac: 13, cr: 0.25 },
-  zombie: { name: 'Zombie', hp: 22, ac: 8, cr: 0.25 },
-  orc: { name: 'Orc', hp: 15, ac: 13, cr: 0.5 },
-  spider: { name: 'Giant Spider', hp: 26, ac: 14, cr: 1 },
-  bugbear: { name: 'Bugbear', hp: 27, ac: 16, cr: 1 },
-  ogre: { name: 'Ogre', hp: 59, ac: 11, cr: 2 },
-  bandit: { name: 'Bandit', hp: 11, ac: 12, cr: 0.125 },
-  bandit_captain: { name: 'Bandit Captain', hp: 65, ac: 15, cr: 2 },
-  dire_wolf: { name: 'Dire Wolf', hp: 37, ac: 14, cr: 1 },
-  troll: { name: 'Troll', hp: 84, ac: 15, cr: 5 },
-  owlbear: { name: 'Owlbear', hp: 59, ac: 13, cr: 3 },
-  ghoul: { name: 'Ghoul', hp: 22, ac: 12, cr: 1 },
-  wight: { name: 'Wight', hp: 45, ac: 14, cr: 3 },
-  wraith: { name: 'Wraith', hp: 67, ac: 13, cr: 5 },
-};
+function getMonsterTemplate(id: string): { name: string; hp: number; ac: number; cr: number } {
+  const template = convertRegistryToTravelMonster(id);
+  if (template) return template;
+  return { name: 'Unknown', hp: 10, ac: 10, cr: 0.25 };
+}
 
 const BIOME_ENCOUNTER_TABLES: Record<BiomeType, { monsters: string[]; events: string[] }> = {
   plains: {
@@ -288,8 +276,7 @@ function spawnEnemies(
   const enemies: SpawnedEnemy[] = [];
   
   const filteredPool = monsterPool.filter(id => {
-    const template = MONSTER_TEMPLATES[id];
-    if (!template) return false;
+    const template = getMonsterTemplate(id);
     return template.cr <= playerLevel + dangerLevel;
   });
   
@@ -297,9 +284,7 @@ function spawnEnemies(
   
   for (let i = 0; i < positions.length; i++) {
     const templateId = usePool[Math.floor(Math.random() * usePool.length)];
-    const template = MONSTER_TEMPLATES[templateId];
-    
-    if (!template) continue;
+    const template = getMonsterTemplate(templateId);
     
     const hpVariance = Math.floor(template.hp * (Math.random() * 0.2 - 0.1));
     
