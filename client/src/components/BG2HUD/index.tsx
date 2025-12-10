@@ -139,7 +139,8 @@ export function BG2GameHUD({
               currentHp: e.currentHp,
               maxHp: e.maxHp,
               ac: e.ac,
-              portraitUrl: e.portraitUrl
+              portraitUrl: e.portraitUrl,
+              isEnemy: true
             })) || []}
             selectedId={selectedTargetId}
             currentTurnId={currentTurnId}
