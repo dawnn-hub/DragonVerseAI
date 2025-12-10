@@ -4851,7 +4851,8 @@ export default function EchoingThreshold() {
                       body: JSON.stringify({ inventory: updatedInventory })
                     });
                     
-                    queryClient.invalidateQueries({ queryKey: ['/api/threshold', id] });
+                    await queryClient.invalidateQueries({ queryKey: ['/api/threshold', id] });
+                    await queryClient.refetchQueries({ queryKey: ['/api/threshold', id] });
                     
                     toast({
                       title: "Rewards Claimed!",
