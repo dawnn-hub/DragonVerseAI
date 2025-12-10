@@ -1720,7 +1720,24 @@ export default function EchoingThreshold() {
   const [victoryRewards, setVictoryRewards] = useState<{
     xp: number;
     gold: number;
-    items: { name: string; rarity: string; value?: number; description?: string; category?: string }[];
+    items: { 
+      name: string; 
+      rarity: string; 
+      value?: number; 
+      description?: string; 
+      category?: string;
+      // Full SRD item data
+      damage?: string;
+      damageType?: string;
+      properties?: string[];
+      acBase?: number;
+      acBonus?: number;
+      acDexBonus?: boolean;
+      maxDexBonus?: number;
+      armorType?: string;
+      weight?: number;
+      magical?: boolean;
+    }[];
     components: BeastComponent[];
     defeatedEnemies: string[];
   } | null>(null);
@@ -4767,7 +4784,7 @@ export default function EchoingThreshold() {
                   {victoryRewards.components.map((comp, idx) => (
                     <div key={idx} className="p-2 rounded bg-stone-800/50 border border-stone-700/50 flex items-center justify-between">
                       <span className="text-stone-200">{comp.name}</span>
-                      <span className="text-amber-300">x{comp.quantity}</span>
+                      <span className="text-amber-300">{comp.value} gp</span>
                     </div>
                   ))}
                 </div>
@@ -4829,7 +4846,19 @@ export default function EchoingThreshold() {
                       type: item.category || 'misc',
                       rarity: item.rarity,
                       quantity: 1,
-                      description: item.description || ''
+                      description: item.description || '',
+                      // Preserve full SRD item data
+                      damage: item.damage,
+                      damageType: item.damageType,
+                      properties: item.properties,
+                      acBase: item.acBase,
+                      acBonus: item.acBonus,
+                      acDexBonus: item.acDexBonus,
+                      maxDexBonus: item.maxDexBonus,
+                      armorType: item.armorType,
+                      weight: item.weight,
+                      magical: item.magical,
+                      value: item.value,
                     }));
                     
                     const newComponents = (victoryRewards.components || []).map(comp => ({
@@ -4837,7 +4866,8 @@ export default function EchoingThreshold() {
                       name: comp.name,
                       type: 'component',
                       rarity: comp.rarity || 'common',
-                      quantity: comp.quantity,
+                      quantity: 1,
+                      value: comp.value,
                       description: comp.description || ''
                     }));
                     
@@ -5583,17 +5613,30 @@ export default function EchoingThreshold() {
                     // Add gold to session
                     const newGold = (session.gold || 0) + victoryRewards.gold;
                     
-                    // Add items and components to inventory
+                    // Add items and components to inventory - preserve full SRD data
                     const currentInventory = Array.isArray(character.inventory) ? character.inventory : [];
                     const newItems = victoryRewards.items.map(item => ({
+                      id: `loot_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
                       name: item.name,
                       type: item.category || 'loot',
                       quantity: 1,
                       rarity: item.rarity,
                       value: item.value,
                       description: item.description,
+                      // Preserve full SRD item data
+                      damage: item.damage,
+                      damageType: item.damageType,
+                      properties: item.properties,
+                      acBase: item.acBase,
+                      acBonus: item.acBonus,
+                      acDexBonus: item.acDexBonus,
+                      maxDexBonus: item.maxDexBonus,
+                      armorType: item.armorType,
+                      weight: item.weight,
+                      magical: item.magical,
                     }));
                     const newComponents = (victoryRewards.components || []).map(comp => ({
+                      id: `comp_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
                       name: comp.name,
                       type: 'component',
                       quantity: 1,

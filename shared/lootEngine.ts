@@ -622,17 +622,13 @@ export function generateEnemyLoot(
       if (treasureRoll.copper) result.gold += Math.floor(rollDice(treasureRoll.copper) / 100);
       if (treasureRoll.platinum) result.gold += rollDice(treasureRoll.platinum) * 10;
       
-      // Equipment drops
+      // Equipment drops - pull full item data from SRD database
       for (const equip of HUMANOID_EQUIPMENT) {
         const adjustedChance = equip.chance * (1 + cr * 0.1) * (isBoss ? 2 : 1);
         if (Math.random() < adjustedChance) {
-          result.items.push({
-            name: equip.name,
-            rarity: 'common',
-            value: 10,
-            description: `Standard ${equip.category}`,
-            category: equip.category,
-          });
+          // Use SRD database lookup for full item details
+          const fullItem = getFullItemForLoot(equip.name, equip.category);
+          result.items.push(fullItem);
           break; // Only one equipment drop typically
         }
       }
