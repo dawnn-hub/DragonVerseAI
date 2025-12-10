@@ -540,7 +540,6 @@ export function IsometricSceneRenderer({
   };
 
   const handleClick = (e: React.MouseEvent) => {
-    console.log('[DEBUG] IsometricSceneRenderer handleClick, hasDragged:', hasDraggedRef.current);
     if (hasDraggedRef.current) return;
     
     const app = appRef.current;

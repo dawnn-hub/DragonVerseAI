@@ -353,6 +353,28 @@ export function SoloExploration({
   useEffect(() => {
     if (!zone) return;
     
+    // During combat, calculate highlights based on combat position and remaining movement
+    if (combatState) {
+      const origin = combatState.combatOrigin || { q: 0, r: 0 };
+      const combatWorldPos = {
+        q: (combatState.playerCombatPosition?.q || 0) + origin.q,
+        r: (combatState.playerCombatPosition?.r || 0) + origin.r
+      };
+      const currentHex = zone.hexes.get(hexKey(combatWorldPos.q, combatWorldPos.r));
+      if (!currentHex) return;
+      
+      const movementRemaining = (character.speed || 30) - combatState.playerMovementUsed;
+      const combatMoveRange = Math.floor(movementRemaining / 5);
+      
+      const movable = getMovableHexes(currentHex, zone, combatMoveRange);
+      const highlighted = new Set(movable.map(h => hexKey(h.q, h.r)));
+      const moveData = new Map(movable.map(h => [hexKey(h.q, h.r), h]));
+      setHighlightedHexes(highlighted);
+      setHexMovementData(moveData);
+      return;
+    }
+    
+    // Exploration mode
     const currentHex = zone.hexes.get(hexKey(playerPosition.q, playerPosition.r));
     if (!currentHex) return;
     
@@ -361,7 +383,7 @@ export function SoloExploration({
     const moveData = new Map(movable.map(h => [hexKey(h.q, h.r), h]));
     setHighlightedHexes(highlighted);
     setHexMovementData(moveData);
-  }, [zone, playerPosition, maxMovementRange]);
+  }, [zone, playerPosition, maxMovementRange, combatState, character.speed]);
   
   useEffect(() => {
     setSelectedTargetId(selectedEnemy ? selectedEnemy.id : null);
@@ -419,21 +441,14 @@ export function SoloExploration({
   }, [combatState, onSelectEnemy]);
   
   const handleHexClick = useCallback((q: number, r: number) => {
-    console.log('[DEBUG] handleHexClick called:', { q, r, hasCombatState: !!combatState });
-    if (!zone || !travelState) {
-      console.log('[DEBUG] No zone or travelState');
-      return;
-    }
+    if (!zone || !travelState) return;
     
     const targetKey = hexKey(q, r);
     const targetHex = zone.hexes.get(targetKey);
-    console.log('[DEBUG] Target hex:', { targetKey, hasHex: !!targetHex, isWalkable: targetHex?.isWalkable });
     if (!targetHex) return;
     
     if (combatState) {
-      console.log('[DEBUG] In combat block');
       const origin = combatState.combatOrigin || { q: 0, r: 0 };
-      console.log('[DEBUG] Combat origin:', origin);
       const enemyOnHex = combatState.enemies.find(
         e => e.position && 
              e.position.q + origin.q === q && 
@@ -447,7 +462,6 @@ export function SoloExploration({
       }
       
       const isPlayerTurn = combatState.turnOrder[combatState.currentTurnIndex]?.type === 'player';
-      console.log('[DEBUG] isPlayerTurn:', isPlayerTurn, 'turnOrder:', combatState.turnOrder, 'currentTurnIndex:', combatState.currentTurnIndex);
       if (!isPlayerTurn) {
         addLog(`It's not your turn to move.`, 'system');
         return;
@@ -457,11 +471,14 @@ export function SoloExploration({
         q: (combatState.playerCombatPosition?.q || 0) + origin.q,
         r: (combatState.playerCombatPosition?.r || 0) + origin.r
       };
-      console.log('[DEBUG] playerWorldPos:', playerWorldPos, 'playerCombatPosition:', combatState.playerCombatPosition);
       
       const movementCost = hexDistance(playerWorldPos.q, playerWorldPos.r, q, r) * 5;
       const movementRemaining = (character.speed || 30) - combatState.playerMovementUsed;
-      console.log('[DEBUG] movementCost:', movementCost, 'movementRemaining:', movementRemaining, 'playerMovementUsed:', combatState.playerMovementUsed);
+      
+      // Don't allow 0-distance moves (clicking on own hex)
+      if (movementCost === 0) {
+        return;
+      }
       
       if (movementCost > movementRemaining) {
         addLog(`Not enough movement remaining (need ${movementCost}ft, have ${movementRemaining}ft).`, 'system');
@@ -474,7 +491,6 @@ export function SoloExploration({
       }
       
       const newCombatPos = { q: q - origin.q, r: r - origin.r };
-      console.log('[DEBUG] Moving to newCombatPos:', newCombatPos, 'hasOnPlayerCombatMove:', !!onPlayerCombatMove);
       
       if (onPlayerCombatMove) {
         onPlayerCombatMove(newCombatPos, movementCost);
