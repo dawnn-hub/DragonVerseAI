@@ -523,7 +523,7 @@ function createCombatCompanion(
     initiative,
     isActive: true,
     attacks: companion.attacks.map(a => ({ ...a, range: '5 ft', properties: [] })),
-    portrait: companion.portrait,
+    portrait: companion.portrait ?? '',
     role,
     abilityScores: scaledStats,
     actionUsed: false,
@@ -2777,7 +2777,7 @@ export default function EchoingThreshold() {
     const wisScore = character?.wis || 10;
     const wisMod = Math.floor((wisScore - 10) / 2);
     const profBonus = Math.ceil((character?.level || 1) / 4) + 1;
-    const isPerceptionProficient = character?.skillProficiencies?.includes("Perception");
+    const isPerceptionProficient = (character?.proficiencies as string[] | undefined)?.includes("Perception");
     const perceptionMod = wisMod + (isPerceptionProficient ? profBonus : 0);
     const perceptionRadius = perceptionMod >= 7 ? 3 : perceptionMod >= 4 ? 2 : 1;
     
@@ -2855,7 +2855,7 @@ export default function EchoingThreshold() {
 
   const calculateMovementRange = (position: { q: number; r: number }, cells: HexCell[]) => {
     const range = new Set<string>();
-    const speed = Math.floor((character?.speed || 30) / 5);
+    const speed = Math.floor(30 / 5);
     
     const queue: { q: number; r: number; remaining: number }[] = [{ ...position, remaining: speed }];
     const visited = new Map<string, number>();
@@ -2894,10 +2894,10 @@ export default function EchoingThreshold() {
 
   const getPerceptionRadius = (): number => {
     if (!character) return 1;
-    const wisScore = character.wisdom || 10;
+    const wisScore = character.wis || 10;
     const wisMod = Math.floor((wisScore - 10) / 2);
     const profBonus = Math.ceil(character.level / 4) + 1;
-    const isPerceptionProficient = character.skillProficiencies?.includes("Perception");
+    const isPerceptionProficient = (character.proficiencies as string[] | undefined)?.includes("Perception");
     
     const perceptionMod = wisMod + (isPerceptionProficient ? profBonus : 0);
     
@@ -3107,8 +3107,8 @@ export default function EchoingThreshold() {
           if (action.targetId && action.attack) {
             const target = updatedEnemies.find(e => e.id === action.targetId);
             if (target && target.isActive) {
-              const attackRange = action.attack.range || '5 ft';
-              const isMelee = !attackRange.includes('ranged') && (attackRange.includes('5') || attackRange.includes('melee') || parseInt(attackRange) <= 10);
+              const attackName = action.attack.name.toLowerCase();
+              const isMelee = !attackName.includes('ranged') && !attackName.includes('bow') && !attackName.includes('crossbow');
               const allAllyPositions = [
                 { position: playerPosition, isActive: true },
                 ...companions.filter(c => c.id !== companion.id && c.isActive && !c.isUnconscious)
@@ -3117,9 +3117,9 @@ export default function EchoingThreshold() {
               const hasFlanking = isMelee && checkFlanking(updatedCompanionData.position, target.position, allAllyPositions);
               
               const hasAdvantageSource = hasFlanking || action.hasAdvantage || false;
-              const hasDisadvantageSource = action.hasDisadvantage || false;
+              const hasDisadvantageSource = (action as { hasDisadvantage?: boolean }).hasDisadvantage || false;
               const advantageReason = hasFlanking ? 'flanking' : (action.hasAdvantage ? 'ability' : undefined);
-              const disadvantageReason = action.hasDisadvantage ? 'ability' : undefined;
+              const disadvantageReason = (action as { hasDisadvantage?: boolean }).hasDisadvantage ? 'ability' : undefined;
               
               const attackRollResult = rollD20WithAdvantage(hasAdvantageSource, hasDisadvantageSource, advantageReason, disadvantageReason);
               
@@ -3328,16 +3328,16 @@ export default function EchoingThreshold() {
     if (!character) return 10;
     const dexMod = getAbilityMod(character.dex);
     
-    const equippedArmorName = character.equipment?.equippedArmor;
-    const equippedArmor = character.inventory?.find(
-      (i: { name: string; type?: string; description?: string; equipped?: boolean }) => 
-        i.name === equippedArmorName || (i.type?.toLowerCase() === "armor" && i.equipped)
+    const equipment = character.equipment as { equippedArmor?: string } | undefined;
+    const equippedArmorName = equipment?.equippedArmor;
+    const inventory = character.inventory as Array<{ name: string; type?: string; description?: string; equipped?: boolean }> | undefined;
+    const equippedArmor = inventory?.find(
+      (i) => i.name === equippedArmorName || (i.type?.toLowerCase() === "armor" && i.equipped)
     );
     
     let shieldBonus = 0;
-    const hasShield = character.inventory?.find(
-      (i: { name: string; equipped?: boolean }) => 
-        i.name?.toLowerCase().includes("shield") && i.equipped
+    const hasShield = inventory?.find(
+      (i) => i.name?.toLowerCase().includes("shield") && i.equipped
     );
     if (hasShield) shieldBonus = 2;
     
@@ -3438,8 +3438,8 @@ export default function EchoingThreshold() {
     });
     
     const turnOrder: { id: string; type: "player" | "enemy" | "companion"; initiative: number }[] = [
-      { id: "player", type: "player", initiative: playerInit },
-      { id: boss.id, type: "enemy", initiative: boss.initiative },
+      { id: "player", type: "player" as const, initiative: playerInit },
+      { id: boss.id, type: "enemy" as const, initiative: boss.initiative },
       ...companionCombatants.map(c => ({ id: c.id, type: "companion" as const, initiative: c.initiative })),
     ].sort((a, b) => b.initiative - a.initiative);
     
@@ -3666,7 +3666,7 @@ export default function EchoingThreshold() {
             vfxManager.spawnPhaseFlash('#330066', '#110022', 2);
             vfxManager.triggerScreenShake(12, 0.8, 8);
             
-            const activeEncounterId = combatState?.activeEncounterId;
+            const activeEncounterId = combatState ? (combatState as { activeEncounterId?: string }).activeEncounterId : undefined;
             
             setCombatState(prev => {
               if (!prev) return prev;
@@ -3877,7 +3877,7 @@ export default function EchoingThreshold() {
     });
     
     const turnOrder: { id: string; type: "player" | "enemy" | "companion"; initiative: number }[] = [
-      { id: "player", type: "player", initiative: playerInit },
+      { id: "player", type: "player" as const, initiative: playerInit },
       ...enemies.map(e => ({ id: e.id, type: "enemy" as const, initiative: e.initiative })),
       ...companionCombatants.map(c => ({ id: c.id, type: "companion" as const, initiative: c.initiative })),
     ].sort((a, b) => b.initiative - a.initiative);
@@ -4201,7 +4201,7 @@ export default function EchoingThreshold() {
         const hasDisadvantageSource = false;
         const advantageReason = hasFlanking ? 'flanking' : (targetIsUnconscious ? 'target unconscious' : undefined);
         
-        const attackRollResult = rollD20WithAdvantage(hasAdvantageSource, hasDisadvantageSource, advantageReason, undefined);
+        const attackRollResult = rollD20WithAdvantage(hasAdvantageSource ?? false, hasDisadvantageSource ?? false, advantageReason, undefined);
         
         if (attackRollResult.logPrefix) {
           allLogs.push(`${enemy.name} ${attackRollResult.logPrefix}`);
@@ -4456,7 +4456,7 @@ export default function EchoingThreshold() {
       const hasDisadvantageSource = false;
       const advantageReason = hasFlanking ? 'flanking' : (targetIsUnconscious ? 'target unconscious' : undefined);
       
-      const attackRollResult = rollD20WithAdvantage(hasAdvantageSource, hasDisadvantageSource, advantageReason, undefined);
+      const attackRollResult = rollD20WithAdvantage(hasAdvantageSource ?? false, hasDisadvantageSource ?? false, advantageReason, undefined);
       
       if (attackRollResult.logPrefix) {
         logs.push(`${enemy.name} ${attackRollResult.logPrefix}`);
@@ -5944,10 +5944,10 @@ export default function EchoingThreshold() {
             mapSeed={explorationSeed ?? undefined}
             combatState={combatState}
             selectedEnemy={selectedEnemy}
-            onSelectEnemy={setSelectedEnemy}
+            onSelectEnemy={(enemy) => setSelectedEnemy(enemy as CombatEnemy | null)}
             onAttackEnemy={(enemy) => {
               if (combatState) {
-                attackEnemyGlobal(enemy);
+                attackEnemyGlobal(enemy as CombatEnemy);
               }
             }}
             onEndTurn={() => {
@@ -6076,7 +6076,7 @@ export default function EchoingThreshold() {
             onOpenInventory={() => {
               toast({
                 title: 'Inventory',
-                description: `${character?.name} carries ${character?.inventory?.length || 0} items.`
+                description: `${character?.name} carries ${Array.isArray(character?.inventory) ? character.inventory.length : 0} items.`
               });
             }}
             onOpenQuestLog={() => {}}
@@ -6088,8 +6088,8 @@ export default function EchoingThreshold() {
               description: activeQuest.description,
               objectives: activeQuest.objectives,
               currentZone: questOrchestrator.currentZone?.name,
-              zoneIndex: (questOrchestrator.state?.currentZone ?? 0) + 1,
-              totalZones: questOrchestrator.state?.allZones?.length ?? 1,
+              zoneIndex: (typeof questOrchestrator.state?.currentZone === 'number' ? questOrchestrator.state.currentZone : 0) + 1,
+              totalZones: Array.isArray(questOrchestrator.state?.allZones) ? questOrchestrator.state.allZones.length : 1,
               rewards: activeQuest.rewards
             } : undefined}
             questEvents={questOrchestrator.eventLog}
@@ -7763,7 +7763,7 @@ export default function EchoingThreshold() {
       let currentInitState = combatState.initiativeState;
       if (!currentInitState) {
         // Fallback: create initiative state from existing turn order
-        const dexMod = character ? getAbilityMod(character.dexterity) : 0;
+        const dexMod = character ? getAbilityMod(character.dex) : 0;
         currentInitState = createInitiativeState(
           dexMod,
           playerPos,
@@ -8062,12 +8062,8 @@ export default function EchoingThreshold() {
         logs.push(deathSaveResult.message);
         addActivityLog(deathSaveResult.message, deathSaveResult.result === 'success' || deathSaveResult.result === 'stable' || deathSaveResult.result === 'critical_success' ? 'combat' : 'death');
         
-        addDiceRoll({
-          dice: '1d20',
-          roll: deathSaveResult.roll,
+        addDiceRoll('d20', deathSaveResult.roll, {
           modifier: 0,
-          total: deathSaveResult.roll,
-          type: 'save',
           label: 'Death Save'
         });
         
@@ -8114,7 +8110,7 @@ export default function EchoingThreshold() {
       });
       
       if (totalDamage > 0 && combatState.playerConcentration) {
-        const conMod = getAbilityModifier(character.constitution || 10);
+        const conMod = getAbilityModifier(character.con || 10);
         const profBonus = getProficiencyBonus(character.level);
         const isProficientCon = (character.class || '').toLowerCase() === 'fighter' || 
                                  (character.class || '').toLowerCase() === 'sorcerer';
@@ -8868,7 +8864,7 @@ export default function EchoingThreshold() {
           <div className="flex items-center gap-4">
             <div className="text-center">
               <div className="text-xs text-stone-400">Movement</div>
-              <div className="text-lg text-amber-300 font-bold">{remainingMovement}/{speed}</div>
+              <div className="text-lg text-amber-300 font-bold">{remainingMovement}/{speedInHexes}</div>
             </div>
             <div className="text-center">
               <div className="text-xs text-stone-400">Action</div>
