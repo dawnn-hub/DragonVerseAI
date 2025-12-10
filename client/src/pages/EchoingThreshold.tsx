@@ -5138,15 +5138,20 @@ export default function EchoingThreshold() {
   const isPlayerTurnGlobal = currentTurnEntry?.type === "player";
 
   // MOVED: endCombatGlobal must be defined before attackEnemyGlobal and endPlayerTurnGlobal
-  const endCombatGlobal = useCallback(async (victory: boolean) => {
+  // Accept optional finalEnemies parameter to avoid stale closure state
+  const endCombatGlobal = useCallback(async (victory: boolean, finalEnemies?: CombatEnemy[]) => {
     if (!combatState) return;
+    
+    // Use passed enemies if available (avoids stale closure), otherwise fall back to combatState
+    const enemiesForLoot = finalEnemies || combatState.enemies;
     
     if (combatState.activeEncounterId && questOrchestrator.state) {
       questOrchestrator.markEncounterComplete(combatState.activeEncounterId, victory);
     }
     
     if (victory) {
-      const defeatedEnemies = combatState.enemies.filter(e => !e.isActive);
+      // Use enemiesForLoot instead of combatState.enemies to get current defeated enemies
+      const defeatedEnemies = enemiesForLoot.filter(e => !e.isActive);
       const enemyNames: string[] = defeatedEnemies.map(e => e.name);
       
       if (activeCharacterQuest && enemyNames.length > 0) {
@@ -5331,7 +5336,7 @@ export default function EchoingThreshold() {
     
     const livingEnemies = updatedEnemies.filter(e => e.isActive);
     if (livingEnemies.length === 0) {
-      setTimeout(() => endCombatGlobal(true), 500);
+      setTimeout(() => endCombatGlobal(true, updatedEnemies), 500);
     }
   }, [combatState, character, isPlayerTurnGlobal, endCombatGlobal]);
 
@@ -5468,7 +5473,7 @@ export default function EchoingThreshold() {
           companions: updatedCompanions 
         } : prev);
         hideTurnProgressGlobal();
-        setTimeout(() => endCombatGlobal(true), 500);
+        setTimeout(() => endCombatGlobal(true, updatedEnemies), 500);
         return;
       }
       
@@ -5921,10 +5926,12 @@ export default function EchoingThreshold() {
       combatLog: [...combatState.combatLog, ...combatLogs],
     });
     
-    // Check for victory
+    // Check for victory - use updatedEnemies to avoid stale state
     const activeEnemies = updatedEnemies.filter(e => e.currentHp > 0);
     if (activeEnemies.length === 0) {
-      setTimeout(() => endCombatGlobal(true), 500);
+      // Mark all enemies with HP <= 0 as inactive before passing to endCombatGlobal
+      const finalEnemies = updatedEnemies.map(e => ({ ...e, isActive: e.currentHp > 0 }));
+      setTimeout(() => endCombatGlobal(true, finalEnemies), 500);
     }
     
     return true;
@@ -7933,7 +7940,7 @@ export default function EchoingThreshold() {
       
       const livingEnemies = updatedEnemies.filter(e => e.isActive);
       if (livingEnemies.length === 0) {
-        setTimeout(() => endCombatGlobal(true), 500);
+        setTimeout(() => endCombatGlobal(true, updatedEnemies), 500);
       }
     };
     
@@ -8261,7 +8268,7 @@ export default function EchoingThreshold() {
       const livingEnemiesCheck = updatedEnemies.filter(e => e.isActive);
       if (livingEnemiesCheck.length === 0) {
         setCombatState(prev => prev ? { ...prev, enemies: updatedEnemies, combatLog: [...prev.combatLog, ...logs], companions: updatedCompanions } : prev);
-        setTimeout(() => endCombatGlobal(true), 500);
+        setTimeout(() => endCombatGlobal(true, updatedEnemies), 500);
         return;
       }
       
