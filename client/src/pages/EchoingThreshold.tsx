@@ -4408,11 +4408,37 @@ export default function EchoingThreshold() {
       }
     }
 
+    // Track the new position after movement
+    let newPosition = { ...enemy.position };
+    
     if (!inRange) {
       const moveDistance = Math.min(enemy.speed, distanceFeet - 5);
-      logs.push(`${enemy.name} moves ${moveDistance}ft toward ${targetName} ${targetingReason}`);
+      const hexesToMove = Math.floor(moveDistance / 5);
       
-      if (moveDistance >= distanceFeet - 5) {
+      if (hexesToMove > 0) {
+        // Calculate direction toward target and move
+        const dx = selectedTarget.position.q - enemy.position.q;
+        const dr = selectedTarget.position.r - enemy.position.r;
+        const dist = Math.sqrt(dx*dx + dr*dr);
+        
+        if (dist > 0) {
+          // Move toward target in hex coordinates
+          const moveQ = Math.round((dx / dist) * hexesToMove);
+          const moveR = Math.round((dr / dist) * hexesToMove);
+          newPosition = {
+            q: enemy.position.q + moveQ,
+            r: enemy.position.r + moveR
+          };
+          logs.push(`${enemy.name} moves ${moveDistance}ft toward ${targetName} ${targetingReason}`);
+        }
+      }
+      
+      // Recalculate distance after movement
+      const newDistanceToTarget = aiHexDistance(newPosition, selectedTarget.position);
+      const newDistanceFeet = newDistanceToTarget * 5;
+      
+      // Check if now in range for melee (5ft)
+      if (newDistanceFeet <= 5) {
         inRange = true;
       }
     }
@@ -4490,7 +4516,7 @@ export default function EchoingThreshold() {
     }
 
     return {
-      updatedEnemy: { ...enemy, movementRemaining: 0 },
+      updatedEnemy: { ...enemy, position: newPosition, movementRemaining: 0 },
       updatedCompanions: currentCompanions,
       playerNewHP: Math.max(0, currentPlayerHP),
       logs,
