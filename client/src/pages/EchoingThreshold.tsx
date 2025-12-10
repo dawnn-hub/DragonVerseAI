@@ -2218,6 +2218,7 @@ export default function EchoingThreshold() {
     actionMessage: string,
     durationMs: number = 1500
   ): Promise<void> => {
+    console.log('[TURN PROGRESS] Showing wheel for:', actor.name, 'duration:', durationMs);
     return new Promise((resolve) => {
       const startTime = Date.now();
       const updateProgress = () => {
