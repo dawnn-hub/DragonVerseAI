@@ -5163,19 +5163,39 @@ export async function registerRoutes(
         return;
       }
       
-      // Update the objective progress
+      // Update the objective progress with fuzzy matching
       const quest = activeQuests[questIndex];
       let updated = false;
+      const targetLower = objectiveTarget.toLowerCase().trim();
       
       for (const obj of quest.objectives) {
-        if (obj.target.toLowerCase() === objectiveTarget.toLowerCase()) {
-          obj.current = Math.min(obj.current + amount, obj.count);
+        const questTargetLower = obj.target.toLowerCase().trim();
+        // Exact match
+        if (questTargetLower === targetLower) {
+          obj.current = Math.min((obj.current || 0) + amount, obj.count);
           updated = true;
+        }
+        // Fuzzy match: objective target contains the killed enemy name or vice versa
+        // e.g., "Giant Spider" contains "Spider", or "Spider" is in "Giant Spider"
+        else if (questTargetLower.includes(targetLower) || targetLower.includes(questTargetLower)) {
+          obj.current = Math.min((obj.current || 0) + amount, obj.count);
+          updated = true;
+        }
+        // Word-based match: any word matches (e.g., "Wolf" matches "Dire Wolf")
+        else {
+          const targetWords = targetLower.split(/\s+/);
+          const questWords = questTargetLower.split(/\s+/);
+          const hasMatchingWord = targetWords.some(tw => questWords.some(qw => tw === qw && tw.length > 2));
+          if (hasMatchingWord) {
+            obj.current = Math.min((obj.current || 0) + amount, obj.count);
+            updated = true;
+          }
         }
       }
       
       if (!updated) {
-        res.status(400).json({ error: "Objective not found in quest" });
+        // Silently return success for non-matching items (not an error, just no update)
+        res.json({ quest, updated: false, message: "No matching objective found" });
         return;
       }
       

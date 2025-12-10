@@ -2190,6 +2190,7 @@ export default function EchoingThreshold() {
       monsterXp: { name: string; xp: number }[];
     };
   } | null>(null);
+  const [isClaimingRewards, setIsClaimingRewards] = useState(false);
   const [targetedInteractable, setTargetedInteractable] = useState<{ hex: HexCell; type: 'chest' | 'portal' | 'door' } | null>(null);
   const [showLootDialog, setShowLootDialog] = useState(false);
   const [currentLoot, setCurrentLoot] = useState<Array<{ name: string; type: string; quantity: number; rarity?: string }>>([]);
@@ -6653,9 +6654,11 @@ export default function EchoingThreshold() {
             
             <DialogFooter>
               <Button
-                className="w-full bg-amber-600 hover:bg-amber-500 text-white"
+                className="w-full bg-amber-600 hover:bg-amber-500 text-white disabled:opacity-50 disabled:cursor-not-allowed"
+                disabled={isClaimingRewards}
                 onClick={async () => {
-                  if (!victoryRewards || !character || !session) return;
+                  if (!victoryRewards || !character || !session || isClaimingRewards) return;
+                  setIsClaimingRewards(true);
                   
                   try {
                     const newXp = (character.experience || 0) + victoryRewards.xp;
@@ -6746,8 +6749,10 @@ export default function EchoingThreshold() {
                     });
                     
                     setVictoryRewards(null);
+                    setIsClaimingRewards(false);
                   } catch (err) {
                     console.error('Failed to claim rewards:', err);
+                    setIsClaimingRewards(false);
                     // Refetch anyway to show any partial progress
                     await queryClient.invalidateQueries({ queryKey: ["threshold-session", id] });
                     await queryClient.invalidateQueries({ queryKey: ["/api/characters", id] });
@@ -6761,7 +6766,7 @@ export default function EchoingThreshold() {
                 data-testid="button-claim-rewards"
               >
                 <Coins className="w-4 h-4 mr-2" />
-                Claim Rewards
+                {isClaimingRewards ? "Claiming..." : "Claim Rewards"}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -7518,9 +7523,11 @@ export default function EchoingThreshold() {
             
             <DialogFooter className="mt-4">
               <Button 
-                className="w-full bg-amber-600 hover:bg-amber-500 text-white font-medium"
+                className="w-full bg-amber-600 hover:bg-amber-500 text-white font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+                disabled={isClaimingRewards}
                 onClick={async () => {
-                  if (!victoryRewards || !character || !session) return;
+                  if (!victoryRewards || !character || !session || isClaimingRewards) return;
+                  setIsClaimingRewards(true);
                   
                   try {
                     // Add XP to character
@@ -7622,8 +7629,10 @@ export default function EchoingThreshold() {
                     });
                     
                     setVictoryRewards(null);
+                    setIsClaimingRewards(false);
                   } catch (err) {
                     console.error('Failed to claim rewards:', err);
+                    setIsClaimingRewards(false);
                     // Refetch anyway to show any partial progress
                     await queryClient.invalidateQueries({ queryKey: ["threshold-session", id] });
                     await queryClient.invalidateQueries({ queryKey: ["/api/characters", id] });
@@ -7637,7 +7646,7 @@ export default function EchoingThreshold() {
                 data-testid="button-claim-rewards"
               >
                 <Coins className="w-4 h-4 mr-2" />
-                Claim Rewards
+                {isClaimingRewards ? "Claiming..." : "Claim Rewards"}
               </Button>
             </DialogFooter>
           </DialogContent>
