@@ -132,6 +132,42 @@ import healingIcon from "@assets/generated_images/healing_magic_icon.png";
 import potionIcon from "@assets/generated_images/health_potion_icon.png";
 import endTurnIcon from "@assets/generated_images/end_turn_icon.png";
 
+import ancientOakTree from "@assets/generated_images/ancient_oak_tree_sprite.png";
+import curvedBirchTree from "@assets/generated_images/curved_birch_tree_sprite.png";
+import tallElmTree from "@assets/generated_images/tall_elm_tree_sprite.png";
+import autumnOakTree from "@assets/generated_images/autumn_oak_tree_sprite.png";
+import gnarledOakTree from "@assets/generated_images/gnarled_oak_tree_sprite.png";
+import twistedRootTree from "@assets/generated_images/twisted_root_tree_sprite.png";
+import brightMapleTree from "@assets/generated_images/bright_maple_tree_sprite.png";
+import pineTree from "@assets/generated_images/pine_tree_sprite.png";
+
+const TREE_SPRITES = [
+  ancientOakTree,
+  curvedBirchTree,
+  tallElmTree,
+  autumnOakTree,
+  gnarledOakTree,
+  twistedRootTree,
+  brightMapleTree,
+  pineTree,
+];
+
+const FOREST_TREE_SPRITES = [
+  ancientOakTree,
+  curvedBirchTree,
+  tallElmTree,
+  gnarledOakTree,
+  twistedRootTree,
+  brightMapleTree,
+];
+
+const OUTDOOR_TREE_SPRITES = [
+  autumnOakTree,
+  curvedBirchTree,
+  brightMapleTree,
+  pineTree,
+];
+
 interface QuestTemplate {
   id: string;
   name: string;
@@ -5154,6 +5190,31 @@ export default function EchoingThreshold() {
                         opacity={cell.revealed ? 1 : 0.4}
                       />
                       
+                      {cell.revealed && (cell.terrain === 'forest' || cell.terrain === 'grass') && 
+                        !cell.hasEncounter && !cell.hasLoot && !cell.isPortal && !isPlayer && (() => {
+                          const seed = Math.abs((cell.q * 7919 + cell.r * 104729) % 100);
+                          if (seed > 60) return null;
+                          const trees = cell.terrain === 'forest' ? FOREST_TREE_SPRITES : OUTDOOR_TREE_SPRITES;
+                          const treeIndex = seed % trees.length;
+                          const treeSprite = trees[treeIndex];
+                          const treeSize = 32 + (seed % 16);
+                          const offsetX = ((seed * 3) % 10) - 5;
+                          const offsetY = ((seed * 7) % 8) - 4;
+                          return (
+                            <image
+                              href={treeSprite}
+                              x={-treeSize/2 + offsetX}
+                              y={-treeSize - 5 + offsetY}
+                              width={treeSize}
+                              height={treeSize * 1.5}
+                              preserveAspectRatio="xMidYMax meet"
+                              style={{ pointerEvents: 'none' }}
+                              opacity={0.95}
+                            />
+                          );
+                        })()
+                      }
+                      
                       {cell.revealed && cell.hasEncounter && (
                         <g filter="url(#glow-green)">
                           <circle cx="0" cy="0" r="8" fill="#ef4444" />
@@ -6486,6 +6547,31 @@ export default function EchoingThreshold() {
                         filter={!cell.revealed ? "url(#combat-fog)" : undefined}
                         opacity={cell.revealed ? 1 : 0.3}
                       />
+                      
+                      {cell.revealed && (cell.terrain === 'forest' || cell.terrain === 'grass') && 
+                        !isPlayer && !enemy && (() => {
+                          const seed = Math.abs((cell.q * 7919 + cell.r * 104729) % 100);
+                          if (seed > 45) return null;
+                          const trees = cell.terrain === 'forest' ? FOREST_TREE_SPRITES : OUTDOOR_TREE_SPRITES;
+                          const treeIndex = seed % trees.length;
+                          const treeSprite = trees[treeIndex];
+                          const treeSize = 28 + (seed % 12);
+                          const offsetX = ((seed * 3) % 8) - 4;
+                          const offsetY = ((seed * 7) % 6) - 3;
+                          return (
+                            <image
+                              href={treeSprite}
+                              x={-treeSize/2 + offsetX}
+                              y={-treeSize - 5 + offsetY}
+                              width={treeSize}
+                              height={treeSize * 1.5}
+                              preserveAspectRatio="xMidYMax meet"
+                              style={{ pointerEvents: 'none' }}
+                              opacity={0.85}
+                            />
+                          );
+                        })()
+                      }
                       
                       {isPlayer && (
                         <circle
