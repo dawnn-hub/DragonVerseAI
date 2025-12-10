@@ -3709,6 +3709,9 @@ export default function EchoingThreshold() {
     bossPhaseControllerRef.current = null;
     setBossPhaseState(null);
     
+    // Return to exploration mode so Victory dialog renders
+    setGameMode("exploration");
+    
     if (mapState) {
       // Clear enemy occupation from cells
       const updatedCells = mapState.cells.map(c => ({
