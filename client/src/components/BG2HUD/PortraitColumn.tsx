@@ -237,7 +237,6 @@ export function PortraitColumn({
               isSelected={selectedId === companion.id}
               isCurrentTurn={currentTurnId === companion.id}
               onClick={() => onSelectEntity?.(companion.id, 'companion')}
-              size="small"
             />
           ))}
         </div>
