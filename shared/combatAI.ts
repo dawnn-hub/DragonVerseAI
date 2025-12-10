@@ -45,6 +45,187 @@ export interface AIEnemy {
   }[];
   hasActed?: boolean;
   hasMoved?: boolean;
+  int?: number;
+  wis?: number;
+}
+
+export interface CombatTarget {
+  id: string;
+  type: 'player' | 'companion';
+  position: CombatPosition;
+  currentHp: number;
+  maxHp: number;
+  ac: number;
+  role?: 'tank' | 'healer' | 'striker' | 'controller' | 'support';
+  isUnconscious?: boolean;
+  isConcentrating?: boolean;
+  threatLevel?: number;
+}
+
+export interface ThreatAssessment {
+  target: CombatTarget;
+  threatScore: number;
+  distance: number;
+  reasoning: string;
+}
+
+const ROLE_THREAT_PRIORITY: Record<string, number> = {
+  healer: 100,
+  controller: 80,
+  support: 70,
+  striker: 50,
+  tank: 20,
+};
+
+export function assessThreat(
+  enemy: AIEnemy,
+  target: CombatTarget,
+  allTargets: CombatTarget[],
+  allAllies: AIEnemy[]
+): ThreatAssessment {
+  const intScore = enemy.int ?? 10;
+  const wisScore = enemy.wis ?? 10;
+  const distance = hexDistance(enemy.position, target.position);
+  
+  let threatScore = 0;
+  let reasoning = '';
+  
+  if (intScore < 4) {
+    threatScore = 100 - distance * 10;
+    reasoning = 'Low INT: Targets nearest enemy';
+  } else if (intScore < 8) {
+    threatScore = 100 - distance * 5;
+    if (target.currentHp < target.maxHp * 0.3) {
+      threatScore += 20;
+      reasoning = 'Low-med INT: Targets nearest, prefers wounded';
+    } else {
+      reasoning = 'Low-med INT: Targets nearest enemy';
+    }
+  } else if (intScore < 12) {
+    const rolePriority = ROLE_THREAT_PRIORITY[target.role || 'striker'] || 50;
+    threatScore = rolePriority - distance * 3;
+    if (target.isConcentrating) {
+      threatScore += 15;
+    }
+    reasoning = `Med INT: Considers target role (${target.role})`;
+  } else if (intScore < 16) {
+    const rolePriority = ROLE_THREAT_PRIORITY[target.role || 'striker'] || 50;
+    const hpPercent = target.currentHp / target.maxHp;
+    threatScore = rolePriority + (1 - hpPercent) * 30 - distance * 2;
+    if (target.isConcentrating) {
+      threatScore += 25;
+      reasoning = `High INT: Targets ${target.role}, breaking concentration`;
+    } else if (target.role === 'healer') {
+      threatScore += 20;
+      reasoning = 'High INT: Prioritizes healer';
+    } else {
+      reasoning = `High INT: Strategic target selection (${target.role})`;
+    }
+  } else {
+    const rolePriority = ROLE_THREAT_PRIORITY[target.role || 'striker'] || 50;
+    const hpPercent = target.currentHp / target.maxHp;
+    const lowHpBonus = hpPercent < 0.3 ? 40 : hpPercent < 0.5 ? 20 : 0;
+    
+    let canReachBonus = 0;
+    const distanceFeet = distance * 5;
+    if (distanceFeet <= enemy.speed) {
+      canReachBonus = 15;
+    }
+    
+    threatScore = rolePriority + lowHpBonus + canReachBonus - distance * 1.5;
+    
+    if (target.isConcentrating) {
+      threatScore += 30;
+    }
+    if (target.isUnconscious) {
+      threatScore -= 50;
+    }
+    
+    reasoning = `Genius INT (${intScore}): Optimal target analysis`;
+  }
+  
+  if (wisScore >= 12 && target.currentHp < target.maxHp * 0.25) {
+    threatScore += 15;
+    reasoning += ', finishes wounded';
+  }
+  
+  if (wisScore >= 14 && target.role === 'healer' && !target.isUnconscious) {
+    threatScore += 20;
+    reasoning += ', focus healer';
+  }
+  
+  return { target, threatScore, distance, reasoning };
+}
+
+export function selectBestTarget(
+  enemy: AIEnemy,
+  targets: CombatTarget[],
+  allAllies: AIEnemy[]
+): CombatTarget {
+  if (targets.length === 0) {
+    return { id: 'player', type: 'player', position: { q: 0, r: 0 }, currentHp: 1, maxHp: 1, ac: 10 };
+  }
+  
+  if (targets.length === 1) {
+    return targets[0];
+  }
+  
+  const activeTargets = targets.filter(t => !t.isUnconscious);
+  if (activeTargets.length === 0) {
+    return targets.reduce((closest, t) => 
+      hexDistance(enemy.position, t.position) < hexDistance(enemy.position, closest.position) ? t : closest
+    );
+  }
+  
+  const assessments = activeTargets.map(t => assessThreat(enemy, t, targets, allAllies));
+  assessments.sort((a, b) => b.threatScore - a.threatScore);
+  
+  return assessments[0].target;
+}
+
+export function checkFlanking(
+  attackerPos: CombatPosition,
+  targetPos: CombatPosition,
+  allAllies: { position: CombatPosition; isActive: boolean }[]
+): boolean {
+  const neighbors = getHexNeighbors(targetPos.q, targetPos.r);
+  const attackerIndex = neighbors.findIndex(n => n.q === attackerPos.q && n.r === attackerPos.r);
+  
+  if (attackerIndex === -1) return false;
+  
+  const oppositeIndex = (attackerIndex + 3) % 6;
+  const oppositeHex = neighbors[oppositeIndex];
+  
+  const allyInOpposite = allAllies.some(ally => 
+    ally.isActive && ally.position.q === oppositeHex.q && ally.position.r === oppositeHex.r
+  );
+  
+  return allyInOpposite;
+}
+
+export function checkFlankingForPlayer(
+  attackerPos: CombatPosition,
+  targetPos: CombatPosition,
+  companions: { position: CombatPosition; isActive: boolean }[],
+  playerPos: CombatPosition
+): boolean {
+  const neighbors = getHexNeighbors(targetPos.q, targetPos.r);
+  const attackerIndex = neighbors.findIndex(n => n.q === attackerPos.q && n.r === attackerPos.r);
+  
+  if (attackerIndex === -1) return false;
+  
+  const oppositeIndex = (attackerIndex + 3) % 6;
+  const oppositeHex = neighbors[oppositeIndex];
+  
+  if (playerPos.q === oppositeHex.q && playerPos.r === oppositeHex.r) {
+    return true;
+  }
+  
+  const companionInOpposite = companions.some(c => 
+    c.isActive && c.position.q === oppositeHex.q && c.position.r === oppositeHex.r
+  );
+  
+  return companionInOpposite;
 }
 
 export function hexKey(q: number, r: number): string {

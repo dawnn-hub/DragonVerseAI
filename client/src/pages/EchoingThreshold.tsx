@@ -95,6 +95,14 @@ import {
   type DamageTypeId
 } from "@shared/damageTypes";
 import { MONSTER_REGISTRY, convertRegistryToCombatEnemy, type MonsterRegistryEntry } from "@shared/monsterRegistry";
+import { 
+  NPC_CLASS_TEMPLATES, 
+  getScaledAbilityScores, 
+  getClassResources, 
+  getAttackCount,
+  getProficiencyBonus as getNPCProficiencyBonus
+} from "@shared/npcCompanions";
+import { getSpellSlots } from "@shared/spellcasting";
 
 import tavernBg from "@assets/generated_images/cozy_medieval_tavern_interior.png";
 import eldricPortrait from "@assets/generated_images/grizzled_ranger_eldric_portrait.png";
@@ -311,14 +319,45 @@ interface CombatCompanion {
   id: string;
   name: string;
   class: string;
+  level: number;
   maxHp: number;
   currentHp: number;
+  temporaryHp: number;
   ac: number;
+  speed: number;
   position: { q: number; r: number };
   initiative: number;
   isActive: boolean;
-  attacks: { name: string; damage: string; toHit: number }[];
+  attacks: { name: string; damage: string; toHit: number; range?: string; properties?: string[] }[];
   portrait: string;
+  role: 'tank' | 'healer' | 'striker' | 'controller' | 'support';
+  abilityScores: { str: number; dex: number; con: number; int: number; wis: number; cha: number };
+  actionUsed: boolean;
+  bonusActionUsed: boolean;
+  reactionUsed: boolean;
+  movementRemaining: number;
+  hasDisengaged: boolean;
+  hasDodged: boolean;
+  isUnconscious: boolean;
+  deathSaves: { successes: number; failures: number; stable: boolean };
+  conditions: { id: string; source: string; duration: number; saveDC?: number; saveType?: string }[];
+  concentration?: { spellName: string; spellLevel: number; roundsCast: number };
+  spellSlots: Record<string, { used: number; max: number }>;
+  preparedSpells: string[];
+  knownCantrips: string[];
+  classResources: {
+    rageUses?: { current: number; max: number };
+    bardicInspiration?: { current: number; max: number };
+    channelDivinity?: { current: number; max: number };
+    layOnHandsPool?: number;
+    wildShapeUses?: { current: number; max: number };
+    actionSurge?: { current: number; max: number };
+    secondWind?: { current: number; max: number };
+    kiPoints?: { current: number; max: number };
+    sorceryPoints?: { current: number; max: number };
+    arcaneRecovery?: { usedThisDay: boolean };
+  };
+  extraAttacksRemaining: number;
 }
 
 interface Companion {
@@ -400,6 +439,66 @@ function copyEnemyWithDamageProfile(enemy: CombatEnemy, updates: Partial<CombatE
     ...enemy,
     ...updates,
     specialResistances: updates.specialResistances ?? enemy.specialResistances,
+  };
+}
+
+function createCombatCompanion(
+  companion: Companion,
+  position: { q: number; r: number },
+  initiative: number
+): CombatCompanion {
+  const classLower = companion.class.toLowerCase();
+  const template = NPC_CLASS_TEMPLATES[classLower];
+  const level = companion.level || 1;
+  
+  const scaledStats = template 
+    ? getScaledAbilityScores(template.baseStats, template.primaryAbility, level)
+    : { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 };
+  
+  const role = template?.role || 'striker';
+  const speed = template?.baseSpeed || 30;
+  
+  const spellSlots = getSpellSlots(classLower, level);
+  const spellSlotsFormatted: Record<string, { used: number; max: number }> = {};
+  for (const [slotLevel, count] of Object.entries(spellSlots)) {
+    spellSlotsFormatted[slotLevel] = { used: 0, max: count };
+  }
+  
+  const classResources = getClassResources(classLower, level);
+  const attackCount = getAttackCount(classLower, level);
+  
+  return {
+    id: `companion-${companion.id}`,
+    name: companion.name,
+    class: companion.class,
+    level,
+    maxHp: companion.maxHp,
+    currentHp: companion.maxHp,
+    temporaryHp: 0,
+    ac: companion.ac,
+    speed,
+    position,
+    initiative,
+    isActive: true,
+    attacks: companion.attacks.map(a => ({ ...a, range: '5 ft', properties: [] })),
+    portrait: companion.portrait,
+    role,
+    abilityScores: scaledStats,
+    actionUsed: false,
+    bonusActionUsed: false,
+    reactionUsed: false,
+    movementRemaining: speed,
+    hasDisengaged: false,
+    hasDodged: false,
+    isUnconscious: false,
+    deathSaves: { successes: 0, failures: 0, stable: false },
+    conditions: [],
+    concentration: undefined,
+    spellSlots: spellSlotsFormatted,
+    preparedSpells: [],
+    knownCantrips: [],
+    classResources,
+    extraAttacksRemaining: attackCount,
   };
 }
 
@@ -2559,19 +2658,13 @@ export default function EchoingThreshold() {
     
     const companionCombatants: CombatCompanion[] = partyMembers.map((companion, idx) => {
       const companionSpawn = validSpawns[idx + 1] || validSpawns[0];
-      return {
-        id: `companion-${companion.id}`,
-        name: companion.name,
-        class: companion.class,
-        maxHp: companion.maxHp,
-        currentHp: companion.maxHp,
-        ac: companion.ac,
-        position: { q: companionSpawn?.q || currentMapState.playerPosition.q, r: companionSpawn?.r || currentMapState.playerPosition.r },
-        initiative: Math.floor(Math.random() * 20) + 1 + 2,
-        isActive: true,
-        attacks: companion.attacks,
-        portrait: companion.portrait,
-      };
+      const dexMod = Math.floor((getAbilityMod(NPC_CLASS_TEMPLATES[companion.class.toLowerCase()]?.baseStats.dex || 10)));
+      const initiative = Math.floor(Math.random() * 20) + 1 + dexMod;
+      return createCombatCompanion(
+        companion,
+        { q: companionSpawn?.q || currentMapState.playerPosition.q, r: companionSpawn?.r || currentMapState.playerPosition.r },
+        initiative
+      );
     });
     
     const turnOrder: { id: string; type: "player" | "enemy" | "companion"; initiative: number }[] = [
@@ -2979,19 +3072,13 @@ export default function EchoingThreshold() {
     const playerInit = Math.floor(Math.random() * 20) + 1 + dexMod;
     
     const companionCombatants: CombatCompanion[] = partyMembers.map((companion) => {
-      return {
-        id: `companion-${companion.id}`,
-        name: companion.name,
-        class: companion.class,
-        maxHp: companion.maxHp,
-        currentHp: companion.maxHp,
-        ac: companion.ac,
-        position: { q: currentMapState.playerPosition.q, r: currentMapState.playerPosition.r },
-        initiative: Math.floor(Math.random() * 20) + 1 + 2,
-        isActive: true,
-        attacks: companion.attacks,
-        portrait: companion.portrait,
-      };
+      const dexMod = Math.floor((getAbilityMod(NPC_CLASS_TEMPLATES[companion.class.toLowerCase()]?.baseStats.dex || 10)));
+      const initiative = Math.floor(Math.random() * 20) + 1 + dexMod;
+      return createCombatCompanion(
+        companion,
+        { q: currentMapState.playerPosition.q, r: currentMapState.playerPosition.r },
+        initiative
+      );
     });
     
     const turnOrder: { id: string; type: "player" | "enemy" | "companion"; initiative: number }[] = [

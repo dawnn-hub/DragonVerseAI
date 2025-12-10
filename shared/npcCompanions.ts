@@ -366,12 +366,297 @@ export function getProficiencyBonus(level: number): number {
   return Math.floor((level - 1) / 4) + 2;
 }
 
+// Get equipment tier based on level (Tasha's Sidekick / DMG guidelines)
+export function getEquipmentTier(level: number): 'tier1' | 'tier2' | 'tier3' | 'tier4' {
+  if (level <= 4) return 'tier1';
+  if (level <= 10) return 'tier2';
+  if (level <= 16) return 'tier3';
+  return 'tier4';
+}
+
+// ASI levels per PHB rules (4, 8, 12, 16, 19)
+const ASI_LEVELS = [4, 8, 12, 16, 19];
+
+// Secondary ability priority by class type
+const SECONDARY_ABILITY_PRIORITY: Record<string, ('str' | 'dex' | 'con' | 'int' | 'wis' | 'cha')[]> = {
+  str: ['con', 'dex', 'wis'],
+  dex: ['con', 'wis', 'int'],
+  con: ['str', 'dex', 'wis'],
+  int: ['con', 'dex', 'wis'],
+  wis: ['con', 'dex', 'int'],
+  cha: ['con', 'dex', 'wis'],
+};
+
+// Calculate ability scores with ASIs applied (PHB-compliant with +1/+1 split option)
+export function getScaledAbilityScores(
+  baseStats: { str: number; dex: number; con: number; int: number; wis: number; cha: number },
+  primaryAbility: 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha',
+  level: number
+): { str: number; dex: number; con: number; int: number; wis: number; cha: number } {
+  const stats = { ...baseStats };
+  const asiCount = ASI_LEVELS.filter(l => level >= l).length;
+  const secondaryPriority = SECONDARY_ABILITY_PRIORITY[primaryAbility] || ['con', 'dex', 'wis'];
+  
+  for (let i = 0; i < asiCount; i++) {
+    if (stats[primaryAbility] < 20) {
+      if (stats[primaryAbility] === 19) {
+        stats[primaryAbility] = 20;
+        for (const secondary of secondaryPriority) {
+          if (stats[secondary] < 20) {
+            stats[secondary] = Math.min(20, stats[secondary] + 1);
+            break;
+          }
+        }
+      } else {
+        stats[primaryAbility] = Math.min(20, stats[primaryAbility] + 2);
+      }
+    } else {
+      let pointsRemaining = 2;
+      for (const secondary of secondaryPriority) {
+        if (pointsRemaining <= 0) break;
+        if (stats[secondary] < 20) {
+          const canAdd = Math.min(pointsRemaining, 20 - stats[secondary]);
+          stats[secondary] += canAdd;
+          pointsRemaining -= canAdd;
+        }
+      }
+    }
+  }
+  
+  return stats;
+}
+
+// Tiered equipment upgrades by class and tier
+const TIERED_EQUIPMENT: Record<string, Record<'tier1' | 'tier2' | 'tier3' | 'tier4', { weapons: NPCEquipmentItem[]; armor: NPCEquipmentItem[]; other: NPCEquipmentItem[] }>> = {
+  fighter: {
+    tier1: {
+      weapons: [
+        { id: 'longsword', name: 'Longsword', type: 'weapon', equipped: true, damage: '1d8', damageType: 'slashing', range: '5 ft', properties: ['versatile'] },
+        { id: 'shield', name: 'Shield', type: 'shield', equipped: true, acBonus: 2 },
+      ],
+      armor: [{ id: 'chainmail', name: 'Chain Mail', type: 'armor', equipped: true, acBonus: 16, armorType: 'heavy' }],
+      other: [],
+    },
+    tier2: {
+      weapons: [
+        { id: 'longsword_plus1', name: 'Longsword +1', type: 'weapon', equipped: true, damage: '1d8+1', damageType: 'slashing', range: '5 ft', properties: ['versatile', 'magical'], isMagic: true, attackBonus: 1 },
+        { id: 'shield_plus1', name: 'Shield +1', type: 'shield', equipped: true, acBonus: 3 },
+      ],
+      armor: [{ id: 'splint', name: 'Splint Armor', type: 'armor', equipped: true, acBonus: 17, armorType: 'heavy' }],
+      other: [],
+    },
+    tier3: {
+      weapons: [
+        { id: 'longsword_plus2', name: 'Longsword +2', type: 'weapon', equipped: true, damage: '1d8+2', damageType: 'slashing', range: '5 ft', properties: ['versatile', 'magical'], isMagic: true, attackBonus: 2 },
+        { id: 'shield_plus1', name: 'Shield +1', type: 'shield', equipped: true, acBonus: 3 },
+      ],
+      armor: [{ id: 'plate', name: 'Plate Armor', type: 'armor', equipped: true, acBonus: 18, armorType: 'heavy' }],
+      other: [],
+    },
+    tier4: {
+      weapons: [
+        { id: 'longsword_plus3', name: 'Longsword +3', type: 'weapon', equipped: true, damage: '1d8+3', damageType: 'slashing', range: '5 ft', properties: ['versatile', 'magical'], isMagic: true, attackBonus: 3 },
+        { id: 'shield_plus2', name: 'Shield +2', type: 'shield', equipped: true, acBonus: 4 },
+      ],
+      armor: [{ id: 'plate_plus1', name: 'Plate Armor +1', type: 'armor', equipped: true, acBonus: 19, armorType: 'heavy' }],
+      other: [],
+    },
+  },
+  cleric: {
+    tier1: {
+      weapons: [
+        { id: 'mace', name: 'Mace', type: 'weapon', equipped: true, damage: '1d6', damageType: 'bludgeoning', range: '5 ft' },
+        { id: 'shield', name: 'Shield', type: 'shield', equipped: true, acBonus: 2 },
+      ],
+      armor: [{ id: 'chainmail', name: 'Chain Mail', type: 'armor', equipped: true, acBonus: 16, armorType: 'heavy' }],
+      other: [{ id: 'holy_symbol', name: 'Holy Symbol', type: 'focus', equipped: true }],
+    },
+    tier2: {
+      weapons: [
+        { id: 'mace_plus1', name: 'Mace +1', type: 'weapon', equipped: true, damage: '1d6+1', damageType: 'bludgeoning', range: '5 ft', isMagic: true, attackBonus: 1 },
+        { id: 'shield_plus1', name: 'Shield +1', type: 'shield', equipped: true, acBonus: 3 },
+      ],
+      armor: [{ id: 'splint', name: 'Splint Armor', type: 'armor', equipped: true, acBonus: 17, armorType: 'heavy' }],
+      other: [{ id: 'holy_symbol', name: 'Holy Symbol', type: 'focus', equipped: true }],
+    },
+    tier3: {
+      weapons: [
+        { id: 'mace_plus2', name: 'Mace +2', type: 'weapon', equipped: true, damage: '1d6+2', damageType: 'bludgeoning', range: '5 ft', isMagic: true, attackBonus: 2 },
+        { id: 'shield_plus1', name: 'Shield +1', type: 'shield', equipped: true, acBonus: 3 },
+      ],
+      armor: [{ id: 'plate', name: 'Plate Armor', type: 'armor', equipped: true, acBonus: 18, armorType: 'heavy' }],
+      other: [{ id: 'holy_symbol', name: 'Holy Symbol', type: 'focus', equipped: true }],
+    },
+    tier4: {
+      weapons: [
+        { id: 'mace_plus3', name: 'Mace +3', type: 'weapon', equipped: true, damage: '1d6+3', damageType: 'bludgeoning', range: '5 ft', isMagic: true, attackBonus: 3 },
+        { id: 'shield_plus2', name: 'Shield +2', type: 'shield', equipped: true, acBonus: 4 },
+      ],
+      armor: [{ id: 'plate_plus1', name: 'Plate Armor +1', type: 'armor', equipped: true, acBonus: 19, armorType: 'heavy' }],
+      other: [{ id: 'holy_symbol', name: 'Holy Symbol', type: 'focus', equipped: true }],
+    },
+  },
+  wizard: {
+    tier1: {
+      weapons: [{ id: 'quarterstaff', name: 'Quarterstaff', type: 'weapon', equipped: true, damage: '1d6', damageType: 'bludgeoning', range: '5 ft', properties: ['versatile'] }],
+      armor: [],
+      other: [{ id: 'arcane_focus', name: 'Arcane Focus', type: 'focus', equipped: true }],
+    },
+    tier2: {
+      weapons: [{ id: 'staff_plus1', name: 'Staff of Power +1', type: 'weapon', equipped: true, damage: '1d6+1', damageType: 'bludgeoning', range: '5 ft', properties: ['versatile', 'magical'], isMagic: true, attackBonus: 1 }],
+      armor: [{ id: 'bracers_defense', name: 'Bracers of Defense', type: 'armor', equipped: true, acBonus: 12, armorType: 'light' }],
+      other: [{ id: 'arcane_focus', name: 'Arcane Focus', type: 'focus', equipped: true }],
+    },
+    tier3: {
+      weapons: [{ id: 'staff_plus2', name: 'Staff of Power +2', type: 'weapon', equipped: true, damage: '1d6+2', damageType: 'bludgeoning', range: '5 ft', properties: ['versatile', 'magical'], isMagic: true, attackBonus: 2 }],
+      armor: [{ id: 'robe_archmagi', name: 'Robe of the Archmagi', type: 'armor', equipped: true, acBonus: 15, armorType: 'light' }],
+      other: [{ id: 'arcane_focus', name: 'Arcane Focus', type: 'focus', equipped: true }],
+    },
+    tier4: {
+      weapons: [{ id: 'staff_plus3', name: 'Staff of Power +3', type: 'weapon', equipped: true, damage: '1d6+3', damageType: 'bludgeoning', range: '5 ft', properties: ['versatile', 'magical'], isMagic: true, attackBonus: 3 }],
+      armor: [{ id: 'robe_archmagi', name: 'Robe of the Archmagi', type: 'armor', equipped: true, acBonus: 15, armorType: 'light' }],
+      other: [{ id: 'arcane_focus', name: 'Arcane Focus', type: 'focus', equipped: true }],
+    },
+  },
+  rogue: {
+    tier1: {
+      weapons: [
+        { id: 'rapier', name: 'Rapier', type: 'weapon', equipped: true, damage: '1d8', damageType: 'piercing', range: '5 ft', properties: ['finesse'] },
+        { id: 'shortbow', name: 'Shortbow', type: 'weapon', equipped: false, damage: '1d6', damageType: 'piercing', range: '80/320 ft', properties: ['ammunition', 'two-handed'] },
+      ],
+      armor: [{ id: 'leather_armor', name: 'Leather Armor', type: 'armor', equipped: true, acBonus: 11, armorType: 'light' }],
+      other: [],
+    },
+    tier2: {
+      weapons: [
+        { id: 'rapier_plus1', name: 'Rapier +1', type: 'weapon', equipped: true, damage: '1d8+1', damageType: 'piercing', range: '5 ft', properties: ['finesse', 'magical'], isMagic: true, attackBonus: 1 },
+        { id: 'shortbow_plus1', name: 'Shortbow +1', type: 'weapon', equipped: false, damage: '1d6+1', damageType: 'piercing', range: '80/320 ft', properties: ['ammunition', 'two-handed', 'magical'], isMagic: true, attackBonus: 1 },
+      ],
+      armor: [{ id: 'studded_leather', name: 'Studded Leather', type: 'armor', equipped: true, acBonus: 12, armorType: 'light' }],
+      other: [],
+    },
+    tier3: {
+      weapons: [
+        { id: 'rapier_plus2', name: 'Rapier +2', type: 'weapon', equipped: true, damage: '1d8+2', damageType: 'piercing', range: '5 ft', properties: ['finesse', 'magical'], isMagic: true, attackBonus: 2 },
+        { id: 'shortbow_plus2', name: 'Shortbow +2', type: 'weapon', equipped: false, damage: '1d6+2', damageType: 'piercing', range: '80/320 ft', properties: ['ammunition', 'two-handed', 'magical'], isMagic: true, attackBonus: 2 },
+      ],
+      armor: [{ id: 'studded_leather_plus1', name: 'Studded Leather +1', type: 'armor', equipped: true, acBonus: 13, armorType: 'light' }],
+      other: [],
+    },
+    tier4: {
+      weapons: [
+        { id: 'rapier_plus3', name: 'Rapier +3', type: 'weapon', equipped: true, damage: '1d8+3', damageType: 'piercing', range: '5 ft', properties: ['finesse', 'magical'], isMagic: true, attackBonus: 3 },
+        { id: 'shortbow_plus3', name: 'Shortbow +3', type: 'weapon', equipped: false, damage: '1d6+3', damageType: 'piercing', range: '80/320 ft', properties: ['ammunition', 'two-handed', 'magical'], isMagic: true, attackBonus: 3 },
+      ],
+      armor: [{ id: 'studded_leather_plus2', name: 'Studded Leather +2', type: 'armor', equipped: true, acBonus: 14, armorType: 'light' }],
+      other: [],
+    },
+  },
+};
+
+// Get number of attacks for martial classes (Extra Attack feature)
+export function getAttackCount(className: string, level: number): number {
+  const classLower = className.toLowerCase();
+  
+  // Fighter gets most Extra Attacks
+  if (classLower === 'fighter') {
+    if (level >= 20) return 4;
+    if (level >= 11) return 3;
+    if (level >= 5) return 2;
+    return 1;
+  }
+  
+  // Martial classes with Extra Attack at level 5
+  const martialClasses = ['paladin', 'ranger', 'barbarian', 'monk'];
+  if (martialClasses.includes(classLower)) {
+    return level >= 5 ? 2 : 1;
+  }
+  
+  // Monk gets more at level 11 with Flurry of Blows (bonus action)
+  // But base attacks still 2
+  
+  return 1;
+}
+
+// Get scaled equipment for a class at a given tier
+function getScaledEquipment(className: string, level: number): NPCEquipmentItem[] {
+  const classLower = className.toLowerCase();
+  const tier = getEquipmentTier(level);
+  
+  // Check if we have tiered equipment for this class
+  const tieredEquip = TIERED_EQUIPMENT[classLower];
+  if (tieredEquip && tieredEquip[tier]) {
+    const tierData = tieredEquip[tier];
+    return [...tierData.weapons, ...tierData.armor, ...tierData.other];
+  }
+  
+  // Fall back to base equipment
+  const baseEquip = EQUIPMENT_BY_CLASS[classLower];
+  if (baseEquip) {
+    return [...baseEquip.weapons, ...baseEquip.armor, ...baseEquip.other];
+  }
+  
+  return [];
+}
+
 export function calculateNPCMaxHP(template: NPCClassTemplate, level: number): number {
   const conMod = getAbilityMod(template.baseStats.con);
   const avgRoll = Math.floor(template.hitDie / 2) + 1;
   const hpAtLevel1 = template.hitDie + conMod;
   const hpFromLevels = (level - 1) * (avgRoll + conMod);
   return Math.max(1, hpAtLevel1 + hpFromLevels);
+}
+
+// Calculate HP with scaled ability scores (includes ASI bonuses)
+export function calculateScaledNPCMaxHP(template: NPCClassTemplate, level: number): number {
+  const scaledStats = getScaledAbilityScores(template.baseStats, template.primaryAbility, level);
+  const conMod = getAbilityMod(scaledStats.con);
+  const avgRoll = Math.floor(template.hitDie / 2) + 1;
+  const hpAtLevel1 = template.hitDie + conMod;
+  const hpFromLevels = (level - 1) * (avgRoll + conMod);
+  return Math.max(1, hpAtLevel1 + hpFromLevels);
+}
+
+// Calculate AC with scaled stats and tiered equipment
+export function calculateScaledNPCAC(
+  template: NPCClassTemplate,
+  equipment: NPCEquipmentItem[],
+  level: number
+): number {
+  const scaledStats = getScaledAbilityScores(template.baseStats, template.primaryAbility, level);
+  const dexMod = getAbilityMod(scaledStats.dex);
+  const wisMod = getAbilityMod(scaledStats.wis);
+  const conMod = getAbilityMod(scaledStats.con);
+  
+  const armor = equipment.find(e => e.type === 'armor' && e.equipped);
+  const shield = equipment.find(e => e.type === 'shield' && e.equipped);
+  
+  let ac = 10 + dexMod;
+  
+  if (armor) {
+    const armorType = armor.armorType;
+    const baseAC = armor.acBonus || 10;
+    
+    if (armorType === 'light') {
+      ac = baseAC + dexMod;
+    } else if (armorType === 'medium') {
+      ac = baseAC + Math.min(dexMod, 2);
+    } else if (armorType === 'heavy') {
+      ac = baseAC;
+    }
+  } else {
+    if (template.name === 'Barbarian') {
+      ac = 10 + dexMod + conMod;
+    } else if (template.name === 'Monk') {
+      ac = 10 + dexMod + wisMod;
+    }
+  }
+  
+  if (shield) {
+    ac += shield.acBonus || 2;
+  }
+  
+  return ac;
 }
 
 export function calculateNPCAC(template: NPCClassTemplate, equipment: NPCEquipmentItem[]): number {
@@ -470,8 +755,11 @@ export function generateNPCCompanion(
   const names = NPC_NAMES[classLower] || ['Companion'];
   const name = names[Math.floor(Math.random() * names.length)];
   
-  const equipmentData = EQUIPMENT_BY_CLASS[classLower] || { weapons: [], armor: [], other: [] };
-  const equipment = [...equipmentData.weapons, ...equipmentData.armor, ...equipmentData.other];
+  // Use tiered equipment based on level
+  const equipment = getScaledEquipment(classLower, level);
+  
+  // Apply ASI-scaled ability scores
+  const scaledStats = getScaledAbilityScores(template.baseStats, template.primaryAbility, level);
   
   const spellData = PREPARED_SPELLS_BY_CLASS[classLower];
   let preparedSpells: string[] = [];
@@ -490,8 +778,9 @@ export function generateNPCCompanion(
     }
   }
   
-  const maxHp = calculateNPCMaxHP(template, level);
-  const ac = calculateNPCAC(template, equipment);
+  // Use scaled HP and AC calculations
+  const maxHp = calculateScaledNPCMaxHP(template, level);
+  const ac = calculateScaledNPCAC(template, equipment, level);
   const spellSlots = getSpellSlots(classLower, level);
   const spellSlotsFormatted: Record<string, { used: number; max: number }> = {};
   for (const [slotLevel, count] of Object.entries(spellSlots)) {
@@ -506,12 +795,12 @@ export function generateNPCCompanion(
     npcClass: template.name,
     level,
     role: template.role,
-    str: template.baseStats.str,
-    dex: template.baseStats.dex,
-    con: template.baseStats.con,
-    int: template.baseStats.int,
-    wis: template.baseStats.wis,
-    cha: template.baseStats.cha,
+    str: scaledStats.str,
+    dex: scaledStats.dex,
+    con: scaledStats.con,
+    int: scaledStats.int,
+    wis: scaledStats.wis,
+    cha: scaledStats.cha,
     currentHp: maxHp,
     maxHp,
     tempHp: 0,
@@ -527,6 +816,84 @@ export function generateNPCCompanion(
     conditions: [],
     isActive: true,
     portraitUrl: null,
+  };
+}
+
+// Sync an existing companion to a new level (when player levels up)
+export function syncCompanionToLevel(
+  companion: SoloPartyMember,
+  newLevel: number
+): Partial<SoloPartyMember> {
+  const classLower = companion.npcClass.toLowerCase();
+  const template = NPC_CLASS_TEMPLATES[classLower];
+  
+  if (!template) {
+    return { level: newLevel };
+  }
+  
+  // Recalculate scaled stats
+  const scaledStats = getScaledAbilityScores(template.baseStats, template.primaryAbility, newLevel);
+  
+  // Get new tiered equipment
+  const equipment = getScaledEquipment(classLower, newLevel);
+  
+  // Recalculate HP (keep current HP ratio)
+  const oldMaxHp = companion.maxHp;
+  const newMaxHp = calculateScaledNPCMaxHP(template, newLevel);
+  const hpRatio = companion.currentHp / oldMaxHp;
+  const newCurrentHp = Math.max(1, Math.floor(newMaxHp * hpRatio));
+  
+  // Recalculate AC
+  const newAc = calculateScaledNPCAC(template, equipment, newLevel);
+  
+  // Get new spell slots
+  const spellSlots = getSpellSlots(classLower, newLevel);
+  const spellSlotsFormatted: Record<string, { used: number; max: number }> = {};
+  for (const [slotLevel, count] of Object.entries(spellSlots)) {
+    const existing = companion.spellSlots?.[slotLevel];
+    const used = existing ? Math.min(existing.used, count) : 0;
+    spellSlotsFormatted[slotLevel] = { used, max: count };
+  }
+  
+  // Get updated spells for new level
+  const spellData = PREPARED_SPELLS_BY_CLASS[classLower];
+  let preparedSpells: string[] = companion.preparedSpells || [];
+  let knownCantrips: string[] = companion.knownCantrips || [];
+  
+  if (spellData) {
+    const spellLevel = Object.keys(spellData)
+      .map(Number)
+      .filter(l => l <= newLevel)
+      .sort((a, b) => b - a)[0] || 1;
+    
+    const spells = spellData[spellLevel];
+    if (spells) {
+      preparedSpells = spells.spells;
+      knownCantrips = spells.cantrips;
+    }
+  }
+  
+  // Get updated class resources
+  const classResources = getClassResources(classLower, newLevel);
+  
+  return {
+    level: newLevel,
+    str: scaledStats.str,
+    dex: scaledStats.dex,
+    con: scaledStats.con,
+    int: scaledStats.int,
+    wis: scaledStats.wis,
+    cha: scaledStats.cha,
+    currentHp: newCurrentHp,
+    maxHp: newMaxHp,
+    ac: newAc,
+    hitDiceRemaining: newLevel,
+    hitDiceMax: newLevel,
+    spellSlots: spellSlotsFormatted,
+    classResources,
+    equipment,
+    preparedSpells,
+    knownCantrips,
   };
 }
 
