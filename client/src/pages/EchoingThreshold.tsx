@@ -1451,12 +1451,12 @@ const QUEST_TEMPLATES: QuestTemplate[] = [
     difficulty: "starter",
     zones: [
       { name: "Forest Path", theme: "forest", size: "small", encounterDensity: "low" },
-      { name: "Mine Entrance", theme: "cave", size: "medium", encounterDensity: "medium", portalGateItem: "Spider Silk Bundle" },
+      { name: "Mine Entrance", theme: "cave", size: "medium", encounterDensity: "medium", portalGateItem: "Spider Silk" },
       { name: "Spider Nest", theme: "cave", size: "medium", encounterDensity: "high" }
     ],
     objectives: [
       { id: "kill-spiders", type: "kill", target: "Giant Spider", count: 8, current: 0 },
-      { id: "collect-silk", type: "collect", target: "Spider Silk Bundle", count: 3, current: 0 },
+      { id: "collect-silk", type: "collect", target: "Spider Silk", count: 3, current: 0 },
       { id: "clear-nest", type: "explore", target: "Spider Nest", count: 1, current: 0 }
     ],
     rewards: { gold: 50, xp: 150 }
@@ -1966,6 +1966,8 @@ export default function EchoingThreshold() {
     queryKey: ["threshold-session", id],
     queryFn: () => getThresholdSession(id!),
     enabled: !!id,
+    staleTime: 0, // Always refetch for real-time data
+    refetchOnWindowFocus: true,
   });
 
   const session = data?.session;
@@ -3409,37 +3411,67 @@ export default function EchoingThreshold() {
     
     // Update character inventory via API
     try {
-      await fetch(`/api/characters/${character.id}`, {
+      const inventoryRes = await fetch(`/api/characters/${character.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
         body: JSON.stringify({ inventory: updatedInventory })
       });
+      if (!inventoryRes.ok) {
+        throw new Error('Failed to save inventory');
+      }
       
       // Update gold in threshold session
       if (goldToAdd > 0 && session) {
-        await fetch(`/api/threshold/${character.id}`, {
+        const goldRes = await fetch(`/api/threshold/${character.id}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
           body: JSON.stringify({ gold: (session.gold || 0) + goldToAdd })
         });
+        if (!goldRes.ok) {
+          throw new Error('Failed to save gold');
+        }
       }
       
-      queryClient.invalidateQueries({ queryKey: ['/api/threshold', id] });
-      queryClient.invalidateQueries({ queryKey: [`/api/characters/${character.id}`] });
+      // Also update quest progress for collect objectives (await for real-time sync)
+      // Let failures bubble up so the catch block can handle them properly
+      if (activeCharacterQuest) {
+        const collectPromises = currentLoot
+          .filter(item => item.type !== 'currency')
+          .map(item => 
+            questProgressMutation.mutateAsync({
+              questId: activeCharacterQuest.questId,
+              objectiveTarget: item.name,
+              amount: item.quantity,
+            })
+          );
+        
+        if (collectPromises.length > 0) {
+          await Promise.all(collectPromises);
+        }
+      }
+      
+      // Force real-time refresh of character and session data AFTER quest updates
+      await queryClient.invalidateQueries({ queryKey: ["threshold-session", id] });
+      await queryClient.invalidateQueries({ queryKey: ["/api/characters", id] });
+      await refetch(); // Refresh exploration view immediately
       
       const itemNames = currentLoot.map(i => i.name).join(', ');
       addActivityLog(`Collected: ${itemNames}`, 'loot');
       toast({ title: "Loot Collected!", description: itemNames });
       
+      // Only close dialog on success - keeps it open for retry on failure
+      setShowLootDialog(false);
+      setCurrentLoot([]);
     } catch (err) {
       console.error('Failed to collect loot:', err);
-      toast({ title: "Error", description: "Failed to collect loot.", variant: "destructive" });
+      // Refetch anyway to show any partial state
+      await queryClient.invalidateQueries({ queryKey: ["threshold-session", id] });
+      await queryClient.invalidateQueries({ queryKey: ["/api/characters", id] });
+      toast({ title: "Error", description: "Failed to collect loot. Please try again.", variant: "destructive" });
+      // Dialog stays open for retry
     }
-    
-    setShowLootDialog(false);
-    setCurrentLoot([]);
   };
   
   const handleZoneTransition = () => {
@@ -3783,7 +3815,7 @@ export default function EchoingThreshold() {
     }
   }, [combatState, character, isPlayerTurnGlobal, mapState, addDiceRoll]);
 
-  const endCombatGlobal = useCallback((victory: boolean) => {
+  const endCombatGlobal = useCallback(async (victory: boolean) => {
     if (!combatState) return;
     
     if (combatState.activeEncounterId && questOrchestrator.state) {
@@ -3794,16 +3826,43 @@ export default function EchoingThreshold() {
       const defeatedEnemies = combatState.enemies.filter(e => !e.isActive);
       const enemyNames: string[] = defeatedEnemies.map(e => e.name);
       
-      // Update quest progress via character-based API
+      // Update quest progress via character-based API - await to ensure completion
       if (activeCharacterQuest && enemyNames.length > 0) {
-        // For each enemy killed, update matching objectives
-        enemyNames.forEach(enemyName => {
-          questProgressMutation.mutate({
-            questId: activeCharacterQuest.questId,
-            objectiveTarget: enemyName,
-            amount: 1,
-          });
+        // Count kills per enemy type to handle multi-kills properly
+        const killCounts: Record<string, number> = {};
+        enemyNames.forEach(name => {
+          killCounts[name] = (killCounts[name] || 0) + 1;
         });
+        
+        // Call API once per enemy type with total count (using mutateAsync for proper sequencing)
+        try {
+          const updatePromises = Object.entries(killCounts).map(([enemyName, count]) => 
+            questProgressMutation.mutateAsync({
+              questId: activeCharacterQuest.questId,
+              objectiveTarget: enemyName,
+              amount: count,
+            })
+          );
+          
+          // Await all updates to ensure quest progress is saved before continuing
+          await Promise.all(updatePromises);
+        } catch (err) {
+          console.error('Quest progress update failed:', err);
+          toast({
+            title: "Quest Progress Error",
+            description: "Some kill progress may not have saved.",
+            variant: "destructive"
+          });
+        }
+      }
+      
+      // Always force refetch character and session data for real-time sync (even without quest)
+      try {
+        await queryClient.invalidateQueries({ queryKey: ["threshold-session", id] });
+        await queryClient.invalidateQueries({ queryKey: ["/api/characters", id] });
+        await refetch();
+      } catch (err) {
+        console.error('Data refresh failed:', err);
       }
       
       const lootResult = generateCombatLoot(
@@ -3859,7 +3918,7 @@ export default function EchoingThreshold() {
       setMapState({ ...mapState, cells: updatedCells });
       calculateMovementRange(mapState.playerPosition, updatedCells);
     }
-  }, [combatState, mapState, toast, questOrchestrator, activeCharacterQuest, questProgressMutation]);
+  }, [combatState, mapState, toast, questOrchestrator, activeCharacterQuest, questProgressMutation, id, refetch]);
   
   // Helper: Get spellcasting ability score for this character's class
   const getSpellcastingAbilityScore = useCallback((char: Character): number => {
@@ -4996,16 +5055,35 @@ export default function EchoingThreshold() {
                     const currentInventory = (character.inventory as any[]) || [];
                     const updatedInventory = [...currentInventory, ...newItems, ...newComponents];
                     
-                    await fetch(`/api/characters/${character.id}`, {
+                    const inventoryRes = await fetch(`/api/characters/${character.id}`, {
                       method: 'PATCH',
                       headers: { 'Content-Type': 'application/json' },
                       credentials: 'include',
                       body: JSON.stringify({ inventory: updatedInventory })
                     });
+                    if (!inventoryRes.ok) {
+                      throw new Error('Failed to save inventory');
+                    }
                     
-                    await queryClient.invalidateQueries({ queryKey: ['/api/threshold', id] });
-                    await queryClient.invalidateQueries({ queryKey: [`/api/characters/${character.id}`] });
-                    await queryClient.refetchQueries({ queryKey: ['/api/threshold', id] });
+                    // Update quest progress for collect objectives (let failures bubble up)
+                    if (activeCharacterQuest) {
+                      const allLoot = [...newItems, ...newComponents];
+                      const collectPromises = allLoot.map(item =>
+                        questProgressMutation.mutateAsync({
+                          questId: activeCharacterQuest.questId,
+                          objectiveTarget: item.name,
+                          amount: item.quantity || 1,
+                        })
+                      );
+                      if (collectPromises.length > 0) {
+                        await Promise.all(collectPromises);
+                      }
+                    }
+                    
+                    // Force real-time refresh AFTER quest updates
+                    await queryClient.invalidateQueries({ queryKey: ["threshold-session", id] });
+                    await queryClient.invalidateQueries({ queryKey: ["/api/characters", id] });
+                    await refetch();
                     
                     toast({
                       title: "Rewards Claimed!",
@@ -5015,6 +5093,9 @@ export default function EchoingThreshold() {
                     setVictoryRewards(null);
                   } catch (err) {
                     console.error('Failed to claim rewards:', err);
+                    // Refetch anyway to show any partial progress
+                    await queryClient.invalidateQueries({ queryKey: ["threshold-session", id] });
+                    await queryClient.invalidateQueries({ queryKey: ["/api/characters", id] });
                     toast({
                       title: "Error",
                       description: "Failed to save rewards. Please try again.",
@@ -5795,7 +5876,7 @@ export default function EchoingThreshold() {
                     const updatedInventory = [...currentInventory, ...newItems, ...newComponents];
                     
                     // Update character with XP and inventory
-                    await fetch(`/api/characters/${character.id}`, {
+                    const charRes = await fetch(`/api/characters/${character.id}`, {
                       method: 'PATCH',
                       headers: { 'Content-Type': 'application/json' },
                       credentials: 'include',
@@ -5804,17 +5885,40 @@ export default function EchoingThreshold() {
                         inventory: updatedInventory,
                       })
                     });
+                    if (!charRes.ok) {
+                      throw new Error('Failed to save character data');
+                    }
                     
                     // Update session with gold
-                    await fetch(`/api/threshold/${id}`, {
+                    const goldRes = await fetch(`/api/threshold/${id}`, {
                       method: 'PATCH',
                       headers: { 'Content-Type': 'application/json' },
                       credentials: 'include',
                       body: JSON.stringify({ gold: newGold })
                     });
+                    if (!goldRes.ok) {
+                      throw new Error('Failed to save gold');
+                    }
                     
-                    queryClient.invalidateQueries({ queryKey: ['/api/threshold', id] });
-                    queryClient.invalidateQueries({ queryKey: [`/api/characters/${character.id}`] });
+                    // Update quest progress for collect objectives (let failures bubble up)
+                    if (activeCharacterQuest) {
+                      const allLoot = [...newItems, ...newComponents];
+                      const collectPromises = allLoot.map(item =>
+                        questProgressMutation.mutateAsync({
+                          questId: activeCharacterQuest.questId,
+                          objectiveTarget: item.name,
+                          amount: item.quantity || 1,
+                        })
+                      );
+                      if (collectPromises.length > 0) {
+                        await Promise.all(collectPromises);
+                      }
+                    }
+                    
+                    // Force real-time refresh AFTER quest updates
+                    await queryClient.invalidateQueries({ queryKey: ["threshold-session", id] });
+                    await queryClient.invalidateQueries({ queryKey: ["/api/characters", id] });
+                    await refetch();
                     
                     const componentCount = victoryRewards.components?.length || 0;
                     const itemCount = victoryRewards.items.length;
@@ -5831,6 +5935,9 @@ export default function EchoingThreshold() {
                     setVictoryRewards(null);
                   } catch (err) {
                     console.error('Failed to claim rewards:', err);
+                    // Refetch anyway to show any partial progress
+                    await queryClient.invalidateQueries({ queryKey: ["threshold-session", id] });
+                    await queryClient.invalidateQueries({ queryKey: ["/api/characters", id] });
                     toast({
                       title: "Error",
                       description: "Failed to save rewards. Please try again.",

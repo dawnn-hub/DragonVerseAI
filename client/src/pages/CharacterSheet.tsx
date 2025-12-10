@@ -966,7 +966,9 @@ export default function CharacterSheet() {
     queryKey: ['character', id],
     queryFn: () => getCharacter(id!),
     enabled: !!id && isAuthenticated,
-    staleTime: 30000,
+    staleTime: 0, // Always fetch fresh data for real-time inventory updates
+    refetchOnWindowFocus: true,
+    refetchOnMount: 'always', // Force refetch when navigating back from exploration
   });
 
   const isSpellcaster = character ? SPELLCASTING_CLASSES.includes(character.class.toLowerCase()) : false;
