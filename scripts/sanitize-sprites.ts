@@ -92,6 +92,7 @@ async function main() {
   console.log('Sanitizing sprite images to remove checkered backgrounds...\n');
 
   const spriteFiles = [
+    // Environment sprites
     'isometric_oak_tree_sprite.png',
     'isometric_pine_tree_sprite.png',
     'isometric_boulder_sprite.png',
@@ -133,6 +134,40 @@ async function main() {
     'clean_ghoul_sprite.png',
     'clean_wight_sprite.png',
     'clean_wraith_sprite.png',
+    // New monster battle sprites
+    'isometric_goblin_warrior_sprite.png',
+    'isometric_skeleton_warrior_sprite.png',
+    'isometric_wolf_predator_sprite.png',
+    'isometric_zombie_undead_sprite.png',
+    'isometric_orc_warrior_sprite.png',
+    'isometric_giant_spider_sprite.png',
+    'isometric_bugbear_warrior_sprite.png',
+    'isometric_ogre_giant_sprite.png',
+    'isometric_troll_monster_sprite.png',
+    'isometric_wight_undead_sprite.png',
+    'isometric_wraith_ghost_sprite.png',
+    'isometric_bandit_rogue_sprite.png',
+    'isometric_bandit_captain_sprite.png',
+    'isometric_dire_wolf_sprite.png',
+    'isometric_owlbear_creature_sprite.png',
+    'isometric_ghoul_undead_sprite.png',
+    // Monster portraits
+    'goblin_monster_portrait.png',
+    'skeleton_monster_portrait.png',
+    'wolf_beast_portrait.png',
+    'zombie_undead_portrait.png',
+    'orc_warrior_portrait.png',
+    'giant_spider_portrait.png',
+    'bugbear_monster_portrait.png',
+    'ogre_giant_portrait.png',
+    'troll_monster_portrait.png',
+    'wight_undead_portrait.png',
+    'wraith_specter_portrait.png',
+    'bandit_rogue_portrait.png',
+    'bandit_captain_portrait.png',
+    'dire_wolf_beast_portrait.png',
+    'owlbear_creature_portrait.png',
+    'ghoul_undead_portrait.png',
   ];
 
   let successCount = 0;
