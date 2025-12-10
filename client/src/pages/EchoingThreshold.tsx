@@ -3706,9 +3706,17 @@ export default function EchoingThreshold() {
     
     setCombatState(null);
     setSelectedEnemy(null);
+    bossPhaseControllerRef.current = null;
+    setBossPhaseState(null);
     
     if (mapState) {
-      calculateMovementRange(mapState.playerPosition, mapState.cells);
+      // Clear enemy occupation from cells
+      const updatedCells = mapState.cells.map(c => ({
+        ...c,
+        occupiedBy: c.occupiedBy === "enemy" ? undefined : c.occupiedBy,
+      }));
+      setMapState({ ...mapState, cells: updatedCells });
+      calculateMovementRange(mapState.playerPosition, updatedCells);
     }
   }, [combatState, mapState, toast, questOrchestrator, activeQuest, updateProgressMutation]);
   
@@ -5622,7 +5630,7 @@ export default function EchoingThreshold() {
       
       const livingEnemies = updatedEnemies.filter(e => e.isActive);
       if (livingEnemies.length === 0) {
-        setTimeout(() => endCombat(true), 500);
+        setTimeout(() => endCombatGlobal(true), 500);
       }
     };
     
@@ -5767,7 +5775,7 @@ export default function EchoingThreshold() {
       const livingEnemiesCheck = updatedEnemies.filter(e => e.isActive);
       if (livingEnemiesCheck.length === 0) {
         setCombatState(prev => prev ? { ...prev, enemies: updatedEnemies, combatLog: [...prev.combatLog, ...logs], companions: updatedCompanions } : prev);
-        setTimeout(() => endCombat(true), 500);
+        setTimeout(() => endCombatGlobal(true), 500);
         return;
       }
       
@@ -5923,7 +5931,11 @@ export default function EchoingThreshold() {
       });
       
       setTimeout(() => {
-        endCombat(false);
+        endCombatGlobal(false);
+        setGameMode("inn");
+        setMapState(null);
+        bossPhaseControllerRef.current = null;
+        setBossPhaseState(null);
       }, 1000);
     };
     
@@ -6049,7 +6061,18 @@ export default function EchoingThreshold() {
     };
     
     const fleeFromCombat = () => {
-      endCombat(false);
+      endCombatGlobal(false);
+      setGameMode("exploration");
+      if (mapState) {
+        const updatedCells = mapState.cells.map(c => ({
+          ...c,
+          occupiedBy: c.occupiedBy === "enemy" ? undefined : c.occupiedBy,
+        }));
+        setMapState({ ...mapState, cells: updatedCells });
+        calculateMovementRange(mapState.playerPosition, updatedCells);
+      }
+      bossPhaseControllerRef.current = null;
+      setBossPhaseState(null);
       toast({
         title: "Retreat!",
         description: "You fled from combat.",
