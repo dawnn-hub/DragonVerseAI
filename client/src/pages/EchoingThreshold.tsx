@@ -551,10 +551,11 @@ function createInitialCombatState(
     initiativeState?: InitiativeState;
   }
 ): CombatState {
+  const playerTurnIndex = turnOrder.findIndex(t => t.type === "player");
   return {
     enemies,
     turnOrder,
-    currentTurnIndex: 0,
+    currentTurnIndex: playerTurnIndex >= 0 ? playerTurnIndex : 0,
     combatLog: options?.combatLog || [`Combat begins!`],
     playerActionUsed: false,
     playerBonusUsed: false,
