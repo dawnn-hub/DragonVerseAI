@@ -5286,9 +5286,15 @@ export default function EchoingThreshold() {
   const endPlayerTurnGlobal = useCallback(async () => {
     if (!combatState || !isPlayerTurnGlobal || !character) return;
     
+    console.log('[END TURN] Starting turn processing...');
+    console.log('[END TURN] Turn order:', combatState.turnOrder);
+    console.log('[END TURN] Current turn index:', combatState.currentTurnIndex);
+    console.log('[END TURN] Companions in combat:', combatState.companions?.length || 0);
+    
     // RESTORED: Legacy turn processing - iterate through turn order until back to player
     const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
     const logs: string[] = [];
+    logs.push('[DEBUG] Processing turns...');
     let totalDamage = 0;
     let updatedEnemies = [...combatState.enemies];
     let updatedCompanions = [...(combatState.companions || [])];
@@ -5300,11 +5306,14 @@ export default function EchoingThreshold() {
     let newTurnIndex = (combatState.currentTurnIndex + 1) % combatState.turnOrder.length;
     
     // Process each combatant in initiative order until back to player
+    console.log('[END TURN] Processing from index', newTurnIndex, 'Turn:', combatState.turnOrder[newTurnIndex]);
     while (combatState.turnOrder[newTurnIndex]?.type !== "player") {
       const currentTurn = combatState.turnOrder[newTurnIndex];
+      console.log('[END TURN] Processing turn:', currentTurn);
       if (!currentTurn) break;
       
       if (currentTurn.type === 'companion') {
+        console.log('[END TURN] Processing COMPANION turn for:', currentTurn.id);
         const companion = updatedCompanions.find(c => c.id === currentTurn.id && c.isActive);
         if (companion && !companion.isUnconscious) {
           await delay(600);
@@ -5335,8 +5344,10 @@ export default function EchoingThreshold() {
           await delay(400);
         }
       } else if (currentTurn.type === 'enemy') {
+        console.log('[END TURN] Processing ENEMY turn for:', currentTurn.id);
         const enemy = updatedEnemies.find(e => e.id === currentTurn.id && e.isActive);
         if (enemy) {
+          console.log('[END TURN] Found active enemy:', enemy.name);
           await delay(600);
           
           await animateTurnProgressGlobal(
