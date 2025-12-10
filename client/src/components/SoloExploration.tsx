@@ -419,14 +419,21 @@ export function SoloExploration({
   }, [combatState, onSelectEnemy]);
   
   const handleHexClick = useCallback((q: number, r: number) => {
-    if (!zone || !travelState) return;
+    console.log('[DEBUG] handleHexClick called:', { q, r, hasCombatState: !!combatState });
+    if (!zone || !travelState) {
+      console.log('[DEBUG] No zone or travelState');
+      return;
+    }
     
     const targetKey = hexKey(q, r);
     const targetHex = zone.hexes.get(targetKey);
+    console.log('[DEBUG] Target hex:', { targetKey, hasHex: !!targetHex, isWalkable: targetHex?.isWalkable });
     if (!targetHex) return;
     
     if (combatState) {
+      console.log('[DEBUG] In combat block');
       const origin = combatState.combatOrigin || { q: 0, r: 0 };
+      console.log('[DEBUG] Combat origin:', origin);
       const enemyOnHex = combatState.enemies.find(
         e => e.position && 
              e.position.q + origin.q === q && 
@@ -440,6 +447,7 @@ export function SoloExploration({
       }
       
       const isPlayerTurn = combatState.turnOrder[combatState.currentTurnIndex]?.type === 'player';
+      console.log('[DEBUG] isPlayerTurn:', isPlayerTurn, 'turnOrder:', combatState.turnOrder, 'currentTurnIndex:', combatState.currentTurnIndex);
       if (!isPlayerTurn) {
         addLog(`It's not your turn to move.`, 'system');
         return;
@@ -449,9 +457,11 @@ export function SoloExploration({
         q: (combatState.playerCombatPosition?.q || 0) + origin.q,
         r: (combatState.playerCombatPosition?.r || 0) + origin.r
       };
+      console.log('[DEBUG] playerWorldPos:', playerWorldPos, 'playerCombatPosition:', combatState.playerCombatPosition);
       
       const movementCost = hexDistance(playerWorldPos.q, playerWorldPos.r, q, r) * 5;
       const movementRemaining = (character.speed || 30) - combatState.playerMovementUsed;
+      console.log('[DEBUG] movementCost:', movementCost, 'movementRemaining:', movementRemaining, 'playerMovementUsed:', combatState.playerMovementUsed);
       
       if (movementCost > movementRemaining) {
         addLog(`Not enough movement remaining (need ${movementCost}ft, have ${movementRemaining}ft).`, 'system');
@@ -464,6 +474,7 @@ export function SoloExploration({
       }
       
       const newCombatPos = { q: q - origin.q, r: r - origin.r };
+      console.log('[DEBUG] Moving to newCombatPos:', newCombatPos, 'hasOnPlayerCombatMove:', !!onPlayerCombatMove);
       
       if (onPlayerCombatMove) {
         onPlayerCombatMove(newCombatPos, movementCost);
