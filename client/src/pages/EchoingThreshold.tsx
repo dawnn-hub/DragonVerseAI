@@ -4201,6 +4201,7 @@ export default function EchoingThreshold() {
     
     if (useNewExploration && explorationChar) {
       return (
+        <>
         <div className="h-screen w-screen overflow-hidden">
           <SoloExploration
             character={explorationChar}
@@ -4719,6 +4720,163 @@ export default function EchoingThreshold() {
             }}
           />
         </div>
+        
+        {/* Victory Rewards Dialog - Always render outside gameMode blocks */}
+        <Dialog open={!!victoryRewards} onOpenChange={() => {}}>
+          <DialogContent className="bg-gradient-to-b from-amber-950 to-stone-950 border-amber-700 max-w-md">
+            <DialogHeader>
+              <DialogTitle className="text-amber-100 text-2xl flex items-center gap-2" style={{ fontFamily: "Cinzel, serif" }}>
+                <Sword className="w-6 h-6 text-yellow-400" />
+                Victory!
+              </DialogTitle>
+              <DialogDescription className="text-amber-200/70">
+                You have defeated {victoryRewards?.defeatedEnemies.length === 1 
+                  ? victoryRewards?.defeatedEnemies[0] 
+                  : `${victoryRewards?.defeatedEnemies.length} enemies`}!
+              </DialogDescription>
+            </DialogHeader>
+            
+            <div className="mt-4 space-y-3">
+              {/* XP Reward */}
+              <div className="p-3 rounded-lg bg-purple-900/30 border border-purple-700/50 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="w-5 h-5 text-purple-400" />
+                  <span className="text-purple-200 font-medium">Experience Points</span>
+                </div>
+                <div className="text-xl font-bold text-purple-300">+{victoryRewards?.xp} XP</div>
+              </div>
+              
+              {/* Gold Reward */}
+              {(victoryRewards?.gold ?? 0) > 0 && (
+                <div className="p-3 rounded-lg bg-yellow-900/30 border border-yellow-700/50 flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Coins className="w-5 h-5 text-yellow-400" />
+                    <span className="text-yellow-200 font-medium">Gold</span>
+                  </div>
+                  <div className="text-xl font-bold text-yellow-300">+{victoryRewards?.gold} gp</div>
+                </div>
+              )}
+              
+              {/* Components */}
+              {victoryRewards?.components && victoryRewards.components.length > 0 && (
+                <div className="space-y-2">
+                  <div className="text-amber-200/70 text-sm font-medium flex items-center gap-2">
+                    <Skull className="w-4 h-4" />
+                    Harvested Components:
+                  </div>
+                  {victoryRewards.components.map((comp, idx) => (
+                    <div key={idx} className="p-2 rounded bg-stone-800/50 border border-stone-700/50 flex items-center justify-between">
+                      <span className="text-stone-200">{comp.name}</span>
+                      <span className="text-amber-300">x{comp.quantity}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              
+              {/* Items */}
+              {victoryRewards?.items && victoryRewards.items.length > 0 && (
+                <div className="space-y-2">
+                  <div className="text-amber-200/70 text-sm font-medium flex items-center gap-2">
+                    <Package className="w-4 h-4" />
+                    Loot:
+                  </div>
+                  {victoryRewards.items.map((item, idx) => (
+                    <div key={idx} className={`p-2 rounded border flex items-center justify-between ${
+                      item.rarity === 'rare' ? 'bg-blue-900/30 border-blue-700/50' :
+                      item.rarity === 'uncommon' ? 'bg-green-900/30 border-green-700/50' :
+                      'bg-stone-800/50 border-stone-700/50'
+                    }`}>
+                      <div>
+                        <div className={`font-medium ${
+                          item.rarity === 'rare' ? 'text-blue-200' :
+                          item.rarity === 'uncommon' ? 'text-green-200' :
+                          'text-stone-200'
+                        }`}>{item.name}</div>
+                        {item.rarity && <div className="text-xs text-stone-400 capitalize">{item.rarity}</div>}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+            
+            <DialogFooter>
+              <Button
+                className="w-full bg-amber-600 hover:bg-amber-500 text-white"
+                onClick={async () => {
+                  if (!victoryRewards || !character || !session) return;
+                  
+                  try {
+                    const newXp = (character.experience || 0) + victoryRewards.xp;
+                    await fetch(`/api/characters/${character.id}`, {
+                      method: 'PATCH',
+                      headers: { 'Content-Type': 'application/json' },
+                      credentials: 'include',
+                      body: JSON.stringify({ experience: newXp })
+                    });
+                    
+                    const newGold = (session.gold || 0) + victoryRewards.gold;
+                    await fetch(`/api/threshold/${character.id}/update-session`, {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      credentials: 'include',
+                      body: JSON.stringify({ gold: newGold })
+                    });
+                    
+                    const newItems = victoryRewards.items.map(item => ({
+                      id: `loot_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+                      name: item.name,
+                      type: item.category || 'misc',
+                      rarity: item.rarity,
+                      quantity: 1,
+                      description: item.description || ''
+                    }));
+                    
+                    const newComponents = (victoryRewards.components || []).map(comp => ({
+                      id: `comp_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+                      name: comp.name,
+                      type: 'component',
+                      rarity: comp.rarity || 'common',
+                      quantity: comp.quantity,
+                      description: comp.description || ''
+                    }));
+                    
+                    const currentInventory = (character.inventory as any[]) || [];
+                    const updatedInventory = [...currentInventory, ...newItems, ...newComponents];
+                    
+                    await fetch(`/api/characters/${character.id}`, {
+                      method: 'PATCH',
+                      headers: { 'Content-Type': 'application/json' },
+                      credentials: 'include',
+                      body: JSON.stringify({ inventory: updatedInventory })
+                    });
+                    
+                    queryClient.invalidateQueries({ queryKey: ['/api/threshold', id] });
+                    
+                    toast({
+                      title: "Rewards Claimed!",
+                      description: `+${victoryRewards.xp} XP${victoryRewards.gold > 0 ? `, +${victoryRewards.gold} gold` : ''}`,
+                    });
+                    
+                    setVictoryRewards(null);
+                  } catch (err) {
+                    console.error('Failed to claim rewards:', err);
+                    toast({
+                      title: "Error",
+                      description: "Failed to save rewards. Please try again.",
+                      variant: "destructive",
+                    });
+                  }
+                }}
+                data-testid="button-claim-rewards"
+              >
+                <Coins className="w-4 h-4 mr-2" />
+                Claim Rewards
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+        </>
       );
     }
     
