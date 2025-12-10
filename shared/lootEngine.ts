@@ -96,7 +96,8 @@ export function getFullItemForLoot(itemName: string, category: string): {
     };
   }
   
-  // Fallback for items not in database
+  // Fallback for items not in database - log warning for debugging
+  console.warn(`[LootEngine] Item "${itemName}" not found in SRD database, using fallback`);
   return {
     name: itemName,
     rarity: 'common',
