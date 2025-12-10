@@ -169,7 +169,7 @@ function PortraitCard({
         )}
       </div>
       
-      <div className="absolute -bottom-0.5 left-1 right-1 text-center">
+      <div className="absolute -top-0.5 left-1 right-1 text-center z-10">
         <span className={`
           text-[10px] font-serif font-bold px-1 py-0.5 rounded
           ${entity.isEnemy ? 'text-red-300 bg-red-950/80' : 'text-amber-200 bg-stone-950/80'}
