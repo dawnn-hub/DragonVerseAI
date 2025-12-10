@@ -2777,7 +2777,10 @@ export default function EchoingThreshold() {
     const wisScore = character?.wis || 10;
     const wisMod = Math.floor((wisScore - 10) / 2);
     const profBonus = Math.ceil((character?.level || 1) / 4) + 1;
-    const isPerceptionProficient = (character?.proficiencies as string[] | undefined)?.includes("Perception");
+    const proficiencies = character?.proficiencies;
+    const isPerceptionProficient = Array.isArray(proficiencies) 
+      ? proficiencies.includes("Perception")
+      : (typeof proficiencies === 'object' && proficiencies !== null && 'Perception' in proficiencies);
     const perceptionMod = wisMod + (isPerceptionProficient ? profBonus : 0);
     const perceptionRadius = perceptionMod >= 7 ? 3 : perceptionMod >= 4 ? 2 : 1;
     
@@ -2897,7 +2900,10 @@ export default function EchoingThreshold() {
     const wisScore = character.wis || 10;
     const wisMod = Math.floor((wisScore - 10) / 2);
     const profBonus = Math.ceil(character.level / 4) + 1;
-    const isPerceptionProficient = (character.proficiencies as string[] | undefined)?.includes("Perception");
+    const proficienciesData = character.proficiencies;
+    const isPerceptionProficient = Array.isArray(proficienciesData) 
+      ? proficienciesData.includes("Perception")
+      : (typeof proficienciesData === 'object' && proficienciesData !== null && 'Perception' in proficienciesData);
     
     const perceptionMod = wisMod + (isPerceptionProficient ? profBonus : 0);
     
