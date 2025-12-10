@@ -849,8 +849,9 @@ export function syncCompanionToLevel(
   // Get new spell slots
   const spellSlots = getSpellSlots(classLower, newLevel);
   const spellSlotsFormatted: Record<string, { used: number; max: number }> = {};
+  const existingSlots = companion.spellSlots as Record<string, { used: number; max: number }> | undefined;
   for (const [slotLevel, count] of Object.entries(spellSlots)) {
-    const existing = companion.spellSlots?.[slotLevel];
+    const existing = existingSlots?.[slotLevel];
     const used = existing ? Math.min(existing.used, count) : 0;
     spellSlotsFormatted[slotLevel] = { used, max: count };
   }
