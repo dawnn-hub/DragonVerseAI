@@ -103,6 +103,17 @@ import {
   getProficiencyBonus as getNPCProficiencyBonus
 } from "@shared/npcCompanions";
 import { getSpellSlots } from "@shared/spellcasting";
+import {
+  createInitiativeState,
+  getCurrentCombatant,
+  advanceTurn,
+  updateCombatantHp,
+  updateCombatantPosition,
+  isCombatOver,
+  getTurnOrder as getInitiativeTurnOrder,
+  type InitiativeState,
+  type InitiativeCombatant
+} from "@shared/initiativeManager";
 
 import tavernBg from "@assets/generated_images/cozy_medieval_tavern_interior.png";
 import eldricPortrait from "@assets/generated_images/grizzled_ranger_eldric_portrait.png";
@@ -313,6 +324,7 @@ interface CombatState {
   roundNumber: number;
   playerCombatPosition: { q: number; r: number };
   combatOrigin: { q: number; r: number };
+  initiativeState: InitiativeState | null;
 }
 
 interface CombatCompanion {
@@ -513,6 +525,7 @@ function createInitialCombatState(
     companions?: CombatCompanion[];
     combatLog?: string[];
     activeEncounterId?: string;
+    initiativeState?: InitiativeState;
   }
 ): CombatState {
   return {
@@ -540,6 +553,7 @@ function createInitialCombatState(
     roundNumber: 1,
     playerCombatPosition,
     combatOrigin,
+    initiativeState: options?.initiativeState || null,
   };
 }
 
@@ -2777,6 +2791,30 @@ export default function EchoingThreshold() {
       },
     }));
     
+    const bossDexMod = 3;
+    const initiativeStateForBoss = createInitiativeState(
+      dexMod,
+      { q: 0, r: 0 },
+      charCurrentHp,
+      charMaxHp,
+      [{
+        id: normalizedBoss.id,
+        name: normalizedBoss.name,
+        dexMod: bossDexMod,
+        position: normalizedBoss.position,
+        currentHp: normalizedBoss.currentHp,
+        maxHp: normalizedBoss.maxHp
+      }],
+      normalizedCompanions.map(c => ({
+        id: c.id,
+        name: c.name,
+        dexMod: Math.floor((c.abilityScores.dex - 10) / 2),
+        position: c.position,
+        currentHp: c.currentHp,
+        maxHp: c.maxHp
+      }))
+    );
+    
     setCombatState(createInitialCombatState(
       [normalizedBoss],
       turnOrder,
@@ -2787,6 +2825,7 @@ export default function EchoingThreshold() {
       {
         companions: normalizedCompanions,
         combatLog: [`BOSS BATTLE! ${boss.name} emerges!`, `"You dare challenge me in my domain?"`, ...(companionCombatants.length > 0 ? [`Your companions ready for battle!`] : [])],
+        initiativeState: initiativeStateForBoss,
       }
     ));
     setGameMode("combat");
@@ -3197,6 +3236,29 @@ export default function EchoingThreshold() {
       trackEncounteredMonsters(plannedMonsterIds);
     }
     
+    const initiativeStateForEncounter = createInitiativeState(
+      dexMod,
+      { q: 0, r: 0 },
+      charCurrentHp,
+      charMaxHp,
+      normalizedEnemies.map(e => ({
+        id: e.id,
+        name: e.name,
+        dexMod: Math.floor(Math.random() * 4) - 1,
+        position: e.position,
+        currentHp: e.currentHp,
+        maxHp: e.maxHp
+      })),
+      normalizedCompanions.map(c => ({
+        id: c.id,
+        name: c.name,
+        dexMod: Math.floor((c.abilityScores.dex - 10) / 2),
+        position: c.position,
+        currentHp: c.currentHp,
+        maxHp: c.maxHp
+      }))
+    );
+    
     setCombatState(createInitialCombatState(
       normalizedEnemies,
       turnOrder,
@@ -3208,6 +3270,7 @@ export default function EchoingThreshold() {
         companions: normalizedCompanions,
         activeEncounterId: plannedEncounter?.id,
         combatLog: [`Combat begins! ${enemies.map(e => e.name).join(", ")} attack!`],
+        initiativeState: initiativeStateForEncounter,
       }
     ));
     setMovementRange(new Set());
@@ -4647,6 +4710,22 @@ export default function EchoingThreshold() {
               );
               trackEncounteredMonsters(travelMonsterIds);
               
+              const initiativeStateForTravel = createInitiativeState(
+                playerDexMod,
+                { q: 0, r: 0 },
+                charCurrentHp,
+                charMaxHp,
+                enemies.map(e => ({
+                  id: e.id,
+                  name: e.name,
+                  dexMod: 0,
+                  position: e.position,
+                  currentHp: e.currentHp,
+                  maxHp: e.maxHp
+                })),
+                []
+              );
+              
               setCombatState(createInitialCombatState(
                 enemies,
                 turnOrder,
@@ -4654,7 +4733,7 @@ export default function EchoingThreshold() {
                 charMaxHp,
                 { q: 0, r: 0 },
                 combatOrigin,
-                { combatLog: [encounter.description] }
+                { combatLog: [encounter.description], initiativeState: initiativeStateForTravel }
               ));
               
               if (turnOrder[0].type !== "player") {
