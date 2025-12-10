@@ -5193,7 +5193,8 @@ export default function EchoingThreshold() {
                       {cell.revealed && (cell.terrain === 'forest' || cell.terrain === 'grass') && 
                         !cell.hasEncounter && !cell.hasLoot && !cell.isPortal && !isPlayer && (() => {
                           const seed = Math.abs((cell.q * 7919 + cell.r * 104729) % 100);
-                          if (seed > 60) return null;
+                          if (cell.terrain === 'grass' && seed > 30) return null;
+                          if (cell.terrain === 'forest' && seed > 85) return null;
                           const trees = cell.terrain === 'forest' ? FOREST_TREE_SPRITES : OUTDOOR_TREE_SPRITES;
                           const treeIndex = seed % trees.length;
                           const treeSprite = trees[treeIndex];
@@ -5238,17 +5239,16 @@ export default function EchoingThreshold() {
                       
                       {isPlayer && (
                         <g>
-                          <circle cx="0" cy="-5" r="12" fill="#22c55e" stroke="#16a34a" strokeWidth="2" />
-                          <text 
-                            x="0" 
-                            y="-1" 
-                            textAnchor="middle" 
-                            fill="white" 
-                            fontSize="12" 
-                            fontWeight="bold"
-                          >
-                            {character.name[0]}
-                          </text>
+                          <image
+                            href={character.portraitUrl || ''}
+                            x="-14"
+                            y="-19"
+                            width="28"
+                            height="28"
+                            preserveAspectRatio="xMidYMid slice"
+                            clipPath="circle(14px at 14px 14px)"
+                          />
+                          <circle cx="0" cy="-5" r="14" fill="none" stroke="#16a34a" strokeWidth="2" />
                         </g>
                       )}
                       
@@ -6551,7 +6551,8 @@ export default function EchoingThreshold() {
                       {cell.revealed && (cell.terrain === 'forest' || cell.terrain === 'grass') && 
                         !isPlayer && !enemy && (() => {
                           const seed = Math.abs((cell.q * 7919 + cell.r * 104729) % 100);
-                          if (seed > 45) return null;
+                          if (cell.terrain === 'grass' && seed > 25) return null;
+                          if (cell.terrain === 'forest' && seed > 75) return null;
                           const trees = cell.terrain === 'forest' ? FOREST_TREE_SPRITES : OUTDOOR_TREE_SPRITES;
                           const treeIndex = seed % trees.length;
                           const treeSprite = trees[treeIndex];
