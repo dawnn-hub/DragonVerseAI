@@ -172,6 +172,7 @@ export function IsometricSceneRenderer({
   const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
   const [zoom, setZoom] = useState(1);
   const [texturesLoaded, setTexturesLoaded] = useState(false);
+  const hasDraggedRef = useRef(false);
 
   useEffect(() => {
     if (!containerRef.current || appRef.current) return;
@@ -501,12 +502,14 @@ export function IsometricSceneRenderer({
   const handleMouseDown = (e: React.MouseEvent) => {
     if (e.button === 0) {
       setIsDragging(true);
+      hasDraggedRef.current = false;
       setDragStart({ x: e.clientX - camera.x, y: e.clientY - camera.y });
     }
   };
 
   const handleMouseMove = (e: React.MouseEvent) => {
     if (isDragging) {
+      hasDraggedRef.current = true;
       setCamera({
         x: e.clientX - dragStart.x,
         y: e.clientY - dragStart.y
@@ -537,7 +540,7 @@ export function IsometricSceneRenderer({
   };
 
   const handleClick = (e: React.MouseEvent) => {
-    if (isDragging) return;
+    if (hasDraggedRef.current) return;
     
     const app = appRef.current;
     if (!app) return;
