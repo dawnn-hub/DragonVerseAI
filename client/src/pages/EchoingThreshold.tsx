@@ -2739,14 +2739,18 @@ export default function EchoingThreshold() {
   };
   
   const convertToExplorationCompanions = (): ExplorationCompanion[] => {
-    return partyMembers.map(c => ({
-      id: c.id,
-      name: c.name,
-      currentHp: c.maxHp,
-      maxHp: c.maxHp,
-      ac: c.ac,
-      portraitUrl: c.portrait
-    }));
+    return partyMembers.map(c => {
+      // CRITICAL: During combat, use combat companion HP; otherwise use maxHp
+      const combatCompanion = combatState?.companions?.find(cc => cc.id === c.id);
+      return {
+        id: c.id,
+        name: c.name,
+        currentHp: combatCompanion ? combatCompanion.currentHp : c.maxHp,
+        maxHp: c.maxHp,
+        ac: combatCompanion ? combatCompanion.ac : c.ac,
+        portraitUrl: c.portrait
+      };
+    });
   };
   
   const startExploration = () => {
@@ -3060,11 +3064,15 @@ export default function EchoingThreshold() {
   ): {
     updatedCompanion: CombatCompanion;
     updatedEnemies: CombatEnemy[];
+    updatedOtherCompanions: { id: string; healing: number }[];
+    playerHealing: number;
     logs: string[];
   } => {
     const logs: string[] = [];
     let updatedEnemies = [...enemies];
     let updatedCompanionData = { ...companion };
+    let playerHealing = 0;
+    const updatedOtherCompanions: { id: string; healing: number }[] = [];
     
     logs.push(`--- ${companion.name}'s Turn (${companion.role}) ---`);
     
@@ -3080,17 +3088,17 @@ export default function EchoingThreshold() {
         logs.push(`${companion.name} springs back into action!`);
       } else if (deathSaveResult.result === 'stable') {
         logs.push(`${companion.name} is unconscious but stable.`);
-        return { updatedCompanion: updatedCompanionData, updatedEnemies, logs };
+        return { updatedCompanion: updatedCompanionData, updatedEnemies, updatedOtherCompanions, playerHealing, logs };
       } else if (deathSaveResult.result === 'dead') {
         updatedCompanionData.isActive = false;
         logs.push(`${companion.name} has fallen in battle!`);
-        return { updatedCompanion: updatedCompanionData, updatedEnemies, logs };
+        return { updatedCompanion: updatedCompanionData, updatedEnemies, updatedOtherCompanions, playerHealing, logs };
       } else {
-        return { updatedCompanion: updatedCompanionData, updatedEnemies, logs };
+        return { updatedCompanion: updatedCompanionData, updatedEnemies, updatedOtherCompanions, playerHealing, logs };
       }
     } else if (companion.isUnconscious) {
       logs.push(`${companion.name} is unconscious and cannot act.`);
-      return { updatedCompanion: updatedCompanionData, updatedEnemies, logs };
+      return { updatedCompanion: updatedCompanionData, updatedEnemies, updatedOtherCompanions, playerHealing, logs };
     }
     
     // CRITICAL: Reset per-turn flags at the start of each turn!
@@ -3254,7 +3262,29 @@ export default function EchoingThreshold() {
             const wisMod = Math.floor((companion.abilityScores.wis - 10) / 2);
             const healDice = action.spellName === 'Healing Word' ? '1d4' : '1d8';
             const healing = rollDice(healDice) + wisMod;
-            logs.push(`  └ Heals for ${healing} HP!`);
+            
+            // Actually apply the healing to the target!
+            if (action.targetId === 'player') {
+              playerHealing += healing;
+              logs.push(`  └ Heals you for ${healing} HP!`);
+            } else if (action.targetId) {
+              // Target is a companion
+              if (action.targetId === companion.id) {
+                // Self-heal
+                updatedCompanionData.currentHp = Math.min(updatedCompanionData.maxHp, updatedCompanionData.currentHp + healing);
+                if (updatedCompanionData.currentHp > 0 && updatedCompanionData.isUnconscious) {
+                  updatedCompanionData.isUnconscious = false;
+                  updatedCompanionData.deathSaves = { successes: 0, failures: 0, stable: false };
+                }
+                logs.push(`  └ Heals self for ${healing} HP!`);
+              } else {
+                // Heal another companion
+                updatedOtherCompanions.push({ id: action.targetId, healing });
+                logs.push(`  └ Heals ${action.targetId} for ${healing} HP!`);
+              }
+            } else {
+              logs.push(`  └ Heals for ${healing} HP!`);
+            }
           }
           
           if (action.isBonus) {
@@ -3342,6 +3372,8 @@ export default function EchoingThreshold() {
     return {
       updatedCompanion: updatedCompanionData,
       updatedEnemies,
+      updatedOtherCompanions,
+      playerHealing,
       logs
     };
   };
@@ -5355,6 +5387,29 @@ export default function EchoingThreshold() {
           
           updatedEnemies = turnResult.updatedEnemies;
           logs.push(...turnResult.logs);
+          
+          // Apply player healing from companion spells (e.g., Healing Word)
+          if (turnResult.playerHealing > 0) {
+            currentPlayerHp = Math.min(combatState.playerMaxHp, currentPlayerHp + turnResult.playerHealing);
+            logs.push(`You regain ${turnResult.playerHealing} HP! (${currentPlayerHp}/${combatState.playerMaxHp})`);
+          }
+          
+          // Apply healing to other companions
+          for (const heal of turnResult.updatedOtherCompanions) {
+            updatedCompanions = updatedCompanions.map(c => {
+              if (c.id === heal.id) {
+                const newHp = Math.min(c.maxHp, c.currentHp + heal.healing);
+                const wasUnconscious = c.isUnconscious;
+                return {
+                  ...c,
+                  currentHp: newHp,
+                  isUnconscious: newHp > 0 ? false : c.isUnconscious,
+                  deathSaves: newHp > 0 && wasUnconscious ? { successes: 0, failures: 0, stable: false } : c.deathSaves
+                };
+              }
+              return c;
+            });
+          }
           
           updatedCompanions = updatedCompanions.map(c =>
             c.id === companion.id ? turnResult.updatedCompanion : c
@@ -8064,6 +8119,34 @@ export default function EchoingThreshold() {
             
             updatedEnemies = turnResult.updatedEnemies;
             logs.push(...turnResult.logs);
+            
+            // Apply player healing from companion spells (e.g., Healing Word)
+            if (turnResult.playerHealing > 0) {
+              currentPlayerHp = Math.min(combatState.playerMaxHp, currentPlayerHp + turnResult.playerHealing);
+              logs.push(`You regain ${turnResult.playerHealing} HP! (${currentPlayerHp}/${combatState.playerMaxHp})`);
+            }
+            
+            // Apply healing to other companions
+            for (const heal of turnResult.updatedOtherCompanions) {
+              updatedCompanions = updatedCompanions.map(c => {
+                if (c.id === heal.id) {
+                  const newHp = Math.min(c.maxHp, c.currentHp + heal.healing);
+                  const wasUnconscious = c.isUnconscious;
+                  return {
+                    ...c,
+                    currentHp: newHp,
+                    isUnconscious: newHp > 0 ? false : c.isUnconscious,
+                    deathSaves: newHp > 0 && wasUnconscious ? { successes: 0, failures: 0, stable: false } : c.deathSaves
+                  };
+                }
+                return c;
+              });
+              // Update initiative state for healed companion
+              const healedCompanion = updatedCompanions.find(c => c.id === heal.id);
+              if (healedCompanion) {
+                currentInitState = updateCombatantHp(currentInitState, heal.id, healedCompanion.currentHp);
+              }
+            }
             
             updatedCompanions = updatedCompanions.map(c =>
               c.id === companion.id ? turnResult.updatedCompanion : c
