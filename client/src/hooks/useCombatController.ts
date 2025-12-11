@@ -11,11 +11,7 @@ import {
   endCombat,
   moveCombatant,
   attackTarget,
-  applyDamage,
   applyHealing,
-  addCondition,
-  removeCondition,
-  checkVictoryCondition,
   getCurrentCombatant,
   isPlayerTurn as checkIsPlayerTurn,
   getValidTargets,
@@ -26,7 +22,6 @@ import {
   createCompanionCombatant,
   createCombatantFromMonster,
   getCombatantsByType,
-  DamagePacket,
 } from '@shared/rulesEngine/CombatStateMachine';
 
 import {
