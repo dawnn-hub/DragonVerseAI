@@ -172,16 +172,16 @@ import stormElementalBoss from "@assets/generated_images/storm_elemental_boss.pn
 import thresholdOverlordBoss from "@assets/generated_images/threshold_overlord_boss.png";
 import clericPortrait from "@assets/generated_images/sun_cleric_companion_portrait.png";
 
-import grassTile from "@assets/generated_images/grass_hex_tile.png";
-import forestTile from "@assets/generated_images/forest_hex_tile.png";
-import mountainTile from "@assets/generated_images/mountain_hex_tile.png";
-import waterTile from "@assets/generated_images/water_hex_tile.png";
-import swampTile from "@assets/generated_images/swamp_hex_tile.png";
-import ruinsTile from "@assets/generated_images/ruins_hex_tile.png";
-import caveTile from "@assets/generated_images/cave_entrance_hex_tile.png";
-import roadTile from "@assets/generated_images/cobblestone_road_hex_tile.png";
-import webTile from "@assets/generated_images/spider_web_hex_tile.png";
-import campTile from "@assets/generated_images/camp_hex_tile.png";
+import grassTile from "@assets/generated_images/natural_isometric_grass_tile_clean.png";
+import forestTile from "@assets/generated_images/natural_isometric_forest_tile_clean.png";
+import mountainTile from "@assets/generated_images/natural_isometric_stone_tile_clean.png";
+import waterTile from "@assets/generated_images/natural_isometric_water_tile_clean.png";
+import swampTile from "@assets/generated_images/natural_isometric_swamp_tile_clean.png";
+import ruinsTile from "@assets/generated_images/natural_isometric_stone_tile_clean.png";
+import caveTile from "@assets/generated_images/natural_isometric_cave_tile_clean.png";
+import roadTile from "@assets/generated_images/natural_isometric_dirt_tile_clean.png";
+import webTile from "@assets/generated_images/natural_isometric_swamp_tile_clean.png";
+import campTile from "@assets/generated_images/natural_isometric_grass_tile_clean.png";
 import compassIcon from "@assets/generated_images/navigation_compass_icon.png";
 import dashIcon from "@assets/generated_images/dash_action_icon.png";
 import dodgeIcon from "@assets/generated_images/dodge_action_icon.png";
@@ -6982,9 +6982,9 @@ export default function EchoingThreshold() {
                           isPlayer ? '#22c55e' :
                           isHovered && isInRange ? '#fbbf24' :
                           isInRange ? '#4ade80' :
-                          cell.revealed ? '#44403c' : '#27272a'
+                          'none'
                         }
-                        strokeWidth={isPlayer ? 3 : isInRange ? 2 : 1}
+                        strokeWidth={isPlayer ? 2 : isInRange ? 1.5 : 0}
                         filter={cell.revealed ? undefined : 'url(#fog)'}
                         opacity={cell.revealed ? 1 : 0.4}
                       />
@@ -8547,9 +8547,9 @@ export default function EchoingThreshold() {
                           isEnemySelected ? "#ff4444" : 
                           isHovered && isInMovementRange ? "#fbbf24" :
                           isInMovementRange ? "#4ade80" :
-                          enemy ? "#aa3333" : "#333"
+                          enemy ? "#aa3333" : "none"
                         }
-                        strokeWidth={isPlayer ? 3 : isEnemySelected ? 3 : isInMovementRange ? 2 : enemy ? 2 : 1}
+                        strokeWidth={isPlayer ? 2 : isEnemySelected ? 2 : isInMovementRange ? 1.5 : enemy ? 1.5 : 0}
                         filter={!cell.revealed ? "url(#combat-fog)" : undefined}
                         opacity={cell.revealed ? 1 : 0.3}
                       />
