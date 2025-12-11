@@ -168,6 +168,23 @@ async function main() {
     'dire_wolf_beast_portrait.png',
     'owlbear_creature_portrait.png',
     'ghoul_undead_portrait.png',
+    // New natural ground textures (December 2025)
+    'grass_ground_seamless_texture.png',
+    'forest_floor_seamless_texture.png',
+    'dirt_path_seamless_texture.png',
+    'stone_ground_seamless_texture.png',
+    'water_surface_seamless_texture.png',
+    'swamp_ground_seamless_texture.png',
+    'snow_ground_seamless_texture.png',
+    'sand_ground_seamless_texture.png',
+    'cave_floor_seamless_texture.png',
+    // New object sprites without shadows (December 2025)
+    'oak_tree_sprite_no_shadow.png',
+    'pine_tree_sprite_no_shadow.png',
+    'bush_shrub_sprite_no_shadow.png',
+    'boulder_rock_sprite_no_shadow.png',
+    'ruins_pillar_sprite_no_shadow.png',
+    'treasure_chest_sprite_no_shadow.png',
   ];
 
   let successCount = 0;
