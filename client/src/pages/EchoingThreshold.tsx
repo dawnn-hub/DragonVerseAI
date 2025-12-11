@@ -193,25 +193,6 @@ import healingIcon from "@assets/generated_images/healing_magic_icon.png";
 import potionIcon from "@assets/generated_images/health_potion_icon.png";
 import endTurnIcon from "@assets/generated_images/end_turn_icon.png";
 
-import oakCanopy from "@assets/generated_images/oak_tree_canopy_no_shadow.png";
-import pineCanopy from "@assets/generated_images/pine_tree_canopy_no_shadow.png";
-import bushSprite from "@assets/generated_images/bush_shrub_no_shadow.png";
-
-const TREE_SPRITES = [
-  oakCanopy,
-  pineCanopy,
-];
-
-const FOREST_TREE_SPRITES = [
-  oakCanopy,
-  pineCanopy,
-];
-
-const OUTDOOR_TREE_SPRITES = [
-  oakCanopy,
-  pineCanopy,
-  bushSprite,
-];
 
 interface QuestTemplate {
   id: string;
@@ -6978,23 +6959,30 @@ export default function EchoingThreshold() {
                           const seed = Math.abs((cell.q * 7919 + cell.r * 104729) % 100);
                           if (cell.terrain === 'grass' && seed > 30) return null;
                           if (cell.terrain === 'forest' && seed > 85) return null;
-                          const trees = cell.terrain === 'forest' ? FOREST_TREE_SPRITES : OUTDOOR_TREE_SPRITES;
-                          const treeIndex = seed % trees.length;
-                          const treeSprite = trees[treeIndex];
-                          const treeSize = 32 + (seed % 16);
+                          const treeSize = 14 + (seed % 8);
                           const offsetX = ((seed * 3) % 10) - 5;
                           const offsetY = ((seed * 7) % 8) - 4;
+                          const isConifer = seed % 3 === 0;
+                          const foliageColor = isConifer ? '#1a5f2a' : (seed % 2 === 0 ? '#2d7a3d' : '#3d8b4d');
+                          const trunkColor = '#5d4037';
                           return (
-                            <image
-                              href={treeSprite}
-                              x={-treeSize/2 + offsetX}
-                              y={-treeSize - 5 + offsetY}
-                              width={treeSize}
-                              height={treeSize * 1.5}
-                              preserveAspectRatio="xMidYMax meet"
-                              style={{ pointerEvents: 'none' }}
-                              opacity={0.95}
-                            />
+                            <g style={{ pointerEvents: 'none' }} transform={`translate(${offsetX}, ${offsetY - 8})`}>
+                              <rect x={-1} y={treeSize * 0.6} width={2} height={treeSize * 0.4} fill={trunkColor} />
+                              {isConifer ? (
+                                <polygon 
+                                  points={`0,${-treeSize * 0.4} ${-treeSize * 0.5},${treeSize * 0.6} ${treeSize * 0.5},${treeSize * 0.6}`}
+                                  fill={foliageColor}
+                                />
+                              ) : (
+                                <ellipse 
+                                  cx={0} 
+                                  cy={0} 
+                                  rx={treeSize * 0.55} 
+                                  ry={treeSize * 0.5}
+                                  fill={foliageColor}
+                                />
+                              )}
+                            </g>
                           );
                         })()
                       }
@@ -8543,23 +8531,30 @@ export default function EchoingThreshold() {
                           const seed = Math.abs((cell.q * 7919 + cell.r * 104729) % 100);
                           if (cell.terrain === 'grass' && seed > 25) return null;
                           if (cell.terrain === 'forest' && seed > 75) return null;
-                          const trees = cell.terrain === 'forest' ? FOREST_TREE_SPRITES : OUTDOOR_TREE_SPRITES;
-                          const treeIndex = seed % trees.length;
-                          const treeSprite = trees[treeIndex];
-                          const treeSize = 28 + (seed % 12);
+                          const treeSize = 12 + (seed % 6);
                           const offsetX = ((seed * 3) % 8) - 4;
                           const offsetY = ((seed * 7) % 6) - 3;
+                          const isConifer = seed % 3 === 0;
+                          const foliageColor = isConifer ? '#1a5f2a' : (seed % 2 === 0 ? '#2d7a3d' : '#3d8b4d');
+                          const trunkColor = '#5d4037';
                           return (
-                            <image
-                              href={treeSprite}
-                              x={-treeSize/2 + offsetX}
-                              y={-treeSize - 5 + offsetY}
-                              width={treeSize}
-                              height={treeSize * 1.5}
-                              preserveAspectRatio="xMidYMax meet"
-                              style={{ pointerEvents: 'none' }}
-                              opacity={0.85}
-                            />
+                            <g style={{ pointerEvents: 'none' }} transform={`translate(${offsetX}, ${offsetY - 6})`}>
+                              <rect x={-1} y={treeSize * 0.6} width={2} height={treeSize * 0.4} fill={trunkColor} />
+                              {isConifer ? (
+                                <polygon 
+                                  points={`0,${-treeSize * 0.4} ${-treeSize * 0.5},${treeSize * 0.6} ${treeSize * 0.5},${treeSize * 0.6}`}
+                                  fill={foliageColor}
+                                />
+                              ) : (
+                                <ellipse 
+                                  cx={0} 
+                                  cy={0} 
+                                  rx={treeSize * 0.55} 
+                                  ry={treeSize * 0.5}
+                                  fill={foliageColor}
+                                />
+                              )}
+                            </g>
                           );
                         })()
                       }
