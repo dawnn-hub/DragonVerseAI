@@ -10211,8 +10211,9 @@ export default function EchoingThreshold() {
           id: activeQuest.id,
           name: activeQuest.name,
           description: activeQuest.description,
-          objectives: activeCharacterQuest?.objectives.map(obj => ({
-            type: obj.type,
+          objectives: activeCharacterQuest?.objectives.map((obj, idx) => ({
+            id: `obj-${idx}`,
+            type: obj.type as 'kill' | 'collect' | 'explore' | 'escort' | 'boss',
             target: obj.target,
             current: obj.current,
             count: obj.count
