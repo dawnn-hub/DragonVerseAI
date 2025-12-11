@@ -145,7 +145,17 @@ export function SpellPanel({
   
   const cantrips = (spellsData?.cantripsKnown || []).map(s => extractSpellName(s));
   const preparedSpells = spellsData?.prepared || (spellsData?.known || []).map(s => extractSpellName(s));
-  const slotsMax = spellsData?.slotsMax || {};
+  
+  // Fallback: Calculate spell slots from class/level if character.spells.slotsMax is empty
+  const calculatedSlots = getSpellSlots(character.class?.toLowerCase() || '', character.level || 1);
+  const calculatedSlotsMax: Record<string, number> = {};
+  for (const [level, count] of Object.entries(calculatedSlots)) {
+    calculatedSlotsMax[level.toString()] = count;
+  }
+  
+  const slotsMax = (spellsData?.slotsMax && Object.keys(spellsData.slotsMax).length > 0) 
+    ? spellsData.slotsMax 
+    : calculatedSlotsMax;
   const slotsUsed = spellsData?.slotsUsed || {};
   
   const spellsByLevel: Record<number, PreparedSpell[]> = { 0: [] };

@@ -59,6 +59,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { SoloExploration, type ExplorationCharacter, type ExplorationCompanion } from "@/components/SoloExploration";
+import { QuestLogOverlay } from "@/components/GameOverlays";
 import { CombatLogPanel, type CombatLogEntry } from "@/components/CombatLogPanel";
 import { QuickSlotBar, type QuickSlotAction } from "@/components/QuickSlotBar";
 import { TurnProgressWheel } from "@/components/TurnProgressWheel";
@@ -2165,6 +2166,7 @@ export default function EchoingThreshold() {
   const [showQuestDialog, setShowQuestDialog] = useState(false);
   const [selectedQuest, setSelectedQuest] = useState<QuestTemplate | null>(null);
   const [showMerchantDialog, setShowMerchantDialog] = useState(false);
+  const [showQuestLog, setShowQuestLog] = useState(false);
   
   const [gameMode, setGameMode] = useState<"inn" | "exploration" | "combat">("inn");
   const [mapState, setMapState] = useState<MapState | null>(null);
@@ -6325,7 +6327,7 @@ export default function EchoingThreshold() {
                 description: `${character?.name} carries ${Array.isArray(character?.inventory) ? character.inventory.length : 0} items.`
               });
             }}
-            onOpenQuestLog={() => {}}
+            onOpenQuestLog={() => setShowQuestLog(true)}
             onOpenCharacterSheet={() => {}}
             fullCharacter={character}
             questInfo={activeQuest ? {
@@ -10201,6 +10203,28 @@ export default function EchoingThreshold() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <QuestLogOverlay
+        isOpen={showQuestLog}
+        onClose={() => setShowQuestLog(false)}
+        activeQuest={activeQuest ? {
+          id: activeQuest.id,
+          name: activeQuest.name,
+          description: activeQuest.description,
+          objectives: activeCharacterQuest?.objectives.map(obj => ({
+            type: obj.type,
+            target: obj.target,
+            current: obj.current,
+            count: obj.count
+          })) || [],
+          currentZone: questOrchestrator.currentZone?.name,
+          zoneIndex: typeof questOrchestrator.state?.currentZone === 'number' ? questOrchestrator.state.currentZone : undefined,
+          totalZones: Array.isArray(questOrchestrator.state?.allZones) ? questOrchestrator.state.allZones.length : undefined,
+          rewards: activeQuest.rewards
+        } : null}
+        questEvents={questOrchestrator.eventLog}
+        completedQuests={[]}
+      />
     </div>
   );
 }
