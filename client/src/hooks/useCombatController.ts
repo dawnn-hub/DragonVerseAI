@@ -1,228 +1,558 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
-import { CombatController, CombatEvent, CombatActor, Position, Attack, SpellSlot, EventType } from '@shared/CombatController';
+import { useState, useCallback, useRef, useEffect } from 'react';
+import {
+  CombatState,
+  Combatant,
+  Position,
+  Attack,
+  initCombat,
+  rollAllInitiative,
+  startCombat,
+  advanceTurn,
+  endCombat,
+  moveCombatant,
+  attackTarget,
+  applyDamage,
+  applyHealing,
+  addCondition,
+  removeCondition,
+  checkVictoryCondition,
+  getCurrentCombatant,
+  isPlayerTurn as checkIsPlayerTurn,
+  getValidTargets,
+  getValidMovePositions,
+  serializeCombatState,
+  deserializeCombatState,
+  createPlayerCombatant,
+  createCompanionCombatant,
+  createCombatantFromMonster,
+  getCombatantsByType,
+  DamagePacket,
+} from '@shared/rulesEngine/CombatStateMachine';
 
-export interface CombatUIState {
+import {
+  decideTurn,
+  decideCompanionTurn,
+  AIDecision,
+  CompanionDecision,
+  getCombatantClass,
+  getCombatantLevel,
+} from '@shared/rulesEngine/CombatAI';
+
+const COMBAT_STATE_STORAGE_KEY = 'combat_state_session';
+const AI_TURN_DELAY_MS = 800;
+
+interface UseCombatControllerProps {
+  onVictory?: (defeatedEnemies: Combatant[], totalXP: number) => void;
+  onDefeat?: () => void;
+  onCombatLog?: (message: string) => void;
+}
+
+interface UseCombatControllerReturn {
+  state: CombatState | null;
   isInCombat: boolean;
-  phase: string;
-  round: number;
-  currentActorId: string | null;
-  currentActorName: string | null;
-  currentActorType: string | null;
   isPlayerTurn: boolean;
-  turnOrder: { id: string; name: string; type: string; initiative: number; hp: number; maxHp: number; isActive: boolean }[];
+  currentCombatant: Combatant | null;
   combatLog: string[];
-  actors: CombatActor[];
-  isVictory: boolean;
-  isDefeat: boolean;
-  lastEvent: CombatEvent | null;
-  turnProgress: number;
-}
-
-interface PlayerData {
-  id: string;
-  name: string;
-  position: Position;
-  maxHp: number;
-  currentHp: number;
-  ac: number;
-  speed: number;
-  abilityScores: { str: number; dex: number; con: number; int: number; wis: number; cha: number };
-  attacks: Attack[];
-  class: string;
-  level: number;
-  spellSlots: Record<string, SpellSlot>;
-  preparedSpells: string[];
-  knownCantrips: string[];
-}
-
-interface CompanionData {
-  id: string;
-  name: string;
-  class: string;
-  level: number;
-  position: Position;
-  portrait?: string;
-}
-
-interface EnemyData {
-  id: string;
-  name: string;
-  templateId?: string;
-  position: Position;
-  cr: number;
-  isBoss?: boolean;
-}
-
-export function useCombatController() {
-  const controllerRef = useRef<CombatController>(new CombatController());
-  const turnStartTimeRef = useRef<number>(Date.now());
-  const turnProgressIntervalRef = useRef<number | null>(null);
+  round: number;
   
-  const [uiState, setUIState] = useState<CombatUIState>({
-    isInCombat: false,
-    phase: 'idle',
-    round: 1,
-    currentActorId: null,
-    currentActorName: null,
-    currentActorType: null,
-    isPlayerTurn: false,
-    turnOrder: [],
-    combatLog: [],
-    actors: [],
-    isVictory: false,
-    isDefeat: false,
-    lastEvent: null,
-    turnProgress: 0,
-  });
+  startEncounter: (player: Combatant, companions: Combatant[], enemies: Combatant[], origin: Position) => void;
+  movePlayer: (position: Position) => void;
+  playerAttack: (targetId: string, attackIndex?: number) => void;
+  playerCastSpell: (spellId: string, targetIds: string[]) => void;
+  playerEndTurn: () => void;
+  playerDash: () => void;
+  playerDodge: () => void;
+  playerDisengage: () => void;
+  useItem: (itemId: string, targetId?: string) => void;
   
-  const updateUIFromController = useCallback(() => {
-    const controller = controllerRef.current;
-    const state = controller.getState();
-    const currentActor = controller.getCurrentActor();
-    
-    setUIState(prev => ({
-      ...prev,
-      isInCombat: state.phase !== 'idle' && state.phase !== 'victory' && state.phase !== 'defeat',
-      phase: state.phase,
-      round: state.round,
-      currentActorId: state.currentActorId || null,
-      currentActorName: currentActor?.name || null,
-      currentActorType: currentActor?.type || null,
-      isPlayerTurn: state.isPlayerTurn,
-      turnOrder: state.turnOrder.map(id => {
-        const actor = controller.getActor(id);
-        return actor ? {
-          id: actor.id,
-          name: actor.name,
-          type: actor.type,
-          initiative: actor.initiative,
-          hp: actor.currentHp,
-          maxHp: actor.maxHp,
-          isActive: actor.isActive && !actor.isUnconscious,
-        } : { id, name: 'Unknown', type: 'enemy', initiative: 0, hp: 0, maxHp: 1, isActive: false };
-      }),
-      combatLog: state.log,
-      actors: state.actors,
-      isVictory: state.phase === 'victory',
-      isDefeat: state.phase === 'defeat',
-    }));
+  processAITurns: () => Promise<void>;
+  
+  getValidMoveHexes: () => Position[];
+  getValidAttackTargets: (attackIndex?: number) => string[];
+  getCombatant: (id: string) => Combatant | undefined;
+  getEnemies: () => Combatant[];
+  getCompanions: () => Combatant[];
+  getPlayer: () => Combatant | undefined;
+  
+  endCombat: () => void;
+  retreatFromCombat: () => void;
+  
+  saveCombatState: () => void;
+  loadCombatState: () => boolean;
+  clearSavedCombatState: () => void;
+}
+
+function useCombatController(props: UseCombatControllerProps = {}): UseCombatControllerReturn {
+  const { onVictory, onDefeat, onCombatLog } = props;
+  
+  const [state, setState] = useState<CombatState | null>(null);
+  const processingAIRef = useRef(false);
+  const onVictoryRef = useRef(onVictory);
+  const onDefeatRef = useRef(onDefeat);
+  const onCombatLogRef = useRef(onCombatLog);
+  
+  useEffect(() => {
+    onVictoryRef.current = onVictory;
+    onDefeatRef.current = onDefeat;
+    onCombatLogRef.current = onCombatLog;
+  }, [onVictory, onDefeat, onCombatLog]);
+  
+  const isInCombat = state?.phase === 'in_progress';
+  const isPlayerTurnNow = state ? checkIsPlayerTurn(state) : false;
+  const currentCombatant = state ? getCurrentCombatant(state) : null;
+  const combatLog = state?.combatLog.map(entry => entry.message) ?? [];
+  const round = state?.round ?? 0;
+  
+  const logMessage = useCallback((message: string) => {
+    if (onCombatLogRef.current) {
+      onCombatLogRef.current(message);
+    }
   }, []);
   
-  useEffect(() => {
-    const controller = controllerRef.current;
-    
-    const handleEvent = (event: CombatEvent) => {
-      setUIState(prev => ({
-        ...prev,
-        lastEvent: event,
-      }));
-      
-      if (event.type === 'turn_start') {
-        turnStartTimeRef.current = Date.now();
-        setUIState(prev => ({ ...prev, turnProgress: 0 }));
-      }
-      
-      updateUIFromController();
-    };
-    
-    const unsubscribe = controller.subscribe(handleEvent);
-    
-    return () => {
-      unsubscribe();
-      if (turnProgressIntervalRef.current) {
-        clearInterval(turnProgressIntervalRef.current);
-      }
-    };
-  }, [updateUIFromController]);
-  
-  useEffect(() => {
-    if (uiState.isInCombat && !uiState.isPlayerTurn) {
-      turnProgressIntervalRef.current = window.setInterval(() => {
-        const elapsed = Date.now() - turnStartTimeRef.current;
-        const progress = Math.min(100, (elapsed / 2000) * 100);
-        setUIState(prev => ({ ...prev, turnProgress: progress }));
-      }, 50);
-    } else {
-      if (turnProgressIntervalRef.current) {
-        clearInterval(turnProgressIntervalRef.current);
-        turnProgressIntervalRef.current = null;
-      }
+  const checkCombatEnd = useCallback((newState: CombatState) => {
+    if (newState.phase === 'victory') {
+      const defeatedEnemies = Array.from(newState.combatants.values()).filter(
+        c => c.type === 'enemy' && !c.isActive
+      );
+      const totalXP = defeatedEnemies.reduce((sum, e) => {
+        return sum + 100;
+      }, 0);
+      onVictoryRef.current?.(defeatedEnemies, totalXP);
+    } else if (newState.phase === 'defeat') {
+      onDefeatRef.current?.();
     }
-    
-    return () => {
-      if (turnProgressIntervalRef.current) {
-        clearInterval(turnProgressIntervalRef.current);
-      }
-    };
-  }, [uiState.isInCombat, uiState.isPlayerTurn]);
+  }, []);
   
-  const startCombat = useCallback((
-    player: PlayerData,
-    companions: CompanionData[],
-    enemies: EnemyData[],
-    origin: Position,
-    terrain: Set<string> = new Set()
+  const startEncounter = useCallback((
+    player: Combatant,
+    companions: Combatant[],
+    enemies: Combatant[],
+    origin: Position
   ) => {
-    controllerRef.current.start(player, companions, enemies, origin, terrain);
-    updateUIFromController();
-  }, [updateUIFromController]);
+    let combatState = initCombat(player, companions, enemies, origin);
+    logMessage('Combat begins!');
+    
+    combatState = rollAllInitiative(combatState);
+    combatState.combatLog.forEach(entry => {
+      if (entry.type === 'initiative') {
+        logMessage(entry.message);
+      }
+    });
+    
+    combatState = startCombat(combatState);
+    logMessage(`Round ${combatState.round} begins!`);
+    
+    setState(combatState);
+  }, [logMessage]);
+  
+  const movePlayer = useCallback((position: Position) => {
+    setState(prevState => {
+      if (!prevState || prevState.phase !== 'in_progress') return prevState;
+      
+      const player = getPlayer();
+      if (!player) return prevState;
+      
+      const newState = moveCombatant(prevState, player.id, position);
+      const lastLog = newState.combatLog[newState.combatLog.length - 1];
+      if (lastLog) logMessage(lastLog.message);
+      
+      return newState;
+    });
+  }, [logMessage]);
   
   const playerAttack = useCallback((targetId: string, attackIndex: number = 0) => {
-    controllerRef.current.playerAttack(targetId, attackIndex);
-    updateUIFromController();
-  }, [updateUIFromController]);
+    setState(prevState => {
+      if (!prevState || prevState.phase !== 'in_progress') return prevState;
+      
+      const player = Array.from(prevState.combatants.values()).find(c => c.type === 'player');
+      if (!player) return prevState;
+      
+      const newState = attackTarget(prevState, player.id, targetId, attackIndex);
+      
+      const newLogs = newState.combatLog.slice(prevState.combatLog.length);
+      newLogs.forEach(entry => logMessage(entry.message));
+      
+      checkCombatEnd(newState);
+      return newState;
+    });
+  }, [logMessage, checkCombatEnd]);
   
-  const playerMove = useCallback((targetPos: Position) => {
-    controllerRef.current.playerMove(targetPos);
-    updateUIFromController();
-  }, [updateUIFromController]);
+  const playerCastSpell = useCallback((spellId: string, targetIds: string[]) => {
+    setState(prevState => {
+      if (!prevState || prevState.phase !== 'in_progress') return prevState;
+      
+      const player = Array.from(prevState.combatants.values()).find(c => c.type === 'player');
+      if (!player) return prevState;
+      
+      logMessage(`${player.name} casts ${spellId}!`);
+      
+      let newState = prevState;
+      
+      const updatedCombatants = new Map(prevState.combatants);
+      updatedCombatants.set(player.id, {
+        ...player,
+        actionUsed: true,
+      });
+      newState = { ...newState, combatants: updatedCombatants };
+      
+      checkCombatEnd(newState);
+      return newState;
+    });
+  }, [logMessage, checkCombatEnd]);
   
   const playerEndTurn = useCallback(() => {
-    controllerRef.current.playerEndTurn();
-    updateUIFromController();
-  }, [updateUIFromController]);
-  
-  const getActor = useCallback((id: string): CombatActor | undefined => {
-    return controllerRef.current.getActor(id);
-  }, []);
-  
-  const getActorsByType = useCallback((type: 'player' | 'companion' | 'enemy'): CombatActor[] => {
-    return controllerRef.current.getActorsByType(type);
-  }, []);
-  
-  const getOccupancy = useCallback((): Map<string, string> => {
-    return controllerRef.current.getOccupancy();
-  }, []);
-  
-  const cleanup = useCallback(() => {
-    controllerRef.current.cleanup();
-    setUIState({
-      isInCombat: false,
-      phase: 'idle',
-      round: 1,
-      currentActorId: null,
-      currentActorName: null,
-      currentActorType: null,
-      isPlayerTurn: false,
-      turnOrder: [],
-      combatLog: [],
-      actors: [],
-      isVictory: false,
-      isDefeat: false,
-      lastEvent: null,
-      turnProgress: 0,
+    setState(prevState => {
+      if (!prevState || prevState.phase !== 'in_progress') return prevState;
+      
+      const newState = advanceTurn(prevState);
+      const newLogs = newState.combatLog.slice(prevState.combatLog.length);
+      newLogs.forEach(entry => logMessage(entry.message));
+      
+      checkCombatEnd(newState);
+      return newState;
     });
+  }, [logMessage, checkCombatEnd]);
+  
+  const playerDash = useCallback(() => {
+    setState(prevState => {
+      if (!prevState || prevState.phase !== 'in_progress') return prevState;
+      
+      const player = Array.from(prevState.combatants.values()).find(c => c.type === 'player');
+      if (!player || player.actionUsed) return prevState;
+      
+      const updatedCombatants = new Map(prevState.combatants);
+      updatedCombatants.set(player.id, {
+        ...player,
+        speed: player.speed * 2,
+        actionUsed: true,
+      });
+      
+      logMessage(`${player.name} uses Dash! Movement doubled for this turn.`);
+      
+      return {
+        ...prevState,
+        combatants: updatedCombatants,
+      };
+    });
+  }, [logMessage]);
+  
+  const playerDodge = useCallback(() => {
+    setState(prevState => {
+      if (!prevState || prevState.phase !== 'in_progress') return prevState;
+      
+      const player = Array.from(prevState.combatants.values()).find(c => c.type === 'player');
+      if (!player || player.actionUsed) return prevState;
+      
+      const updatedCombatants = new Map(prevState.combatants);
+      updatedCombatants.set(player.id, {
+        ...player,
+        isDodging: true,
+        actionUsed: true,
+      });
+      
+      logMessage(`${player.name} takes the Dodge action! Attacks against them have disadvantage.`);
+      
+      return {
+        ...prevState,
+        combatants: updatedCombatants,
+      };
+    });
+  }, [logMessage]);
+  
+  const playerDisengage = useCallback(() => {
+    setState(prevState => {
+      if (!prevState || prevState.phase !== 'in_progress') return prevState;
+      
+      const player = Array.from(prevState.combatants.values()).find(c => c.type === 'player');
+      if (!player || player.actionUsed) return prevState;
+      
+      const updatedCombatants = new Map(prevState.combatants);
+      updatedCombatants.set(player.id, {
+        ...player,
+        usedDisengage: true,
+        actionUsed: true,
+      });
+      
+      logMessage(`${player.name} takes the Disengage action! No opportunity attacks this turn.`);
+      
+      return {
+        ...prevState,
+        combatants: updatedCombatants,
+      };
+    });
+  }, [logMessage]);
+  
+  const useItem = useCallback((itemId: string, targetId?: string) => {
+    setState(prevState => {
+      if (!prevState || prevState.phase !== 'in_progress') return prevState;
+      
+      const player = Array.from(prevState.combatants.values()).find(c => c.type === 'player');
+      if (!player) return prevState;
+      
+      logMessage(`${player.name} uses ${itemId}.`);
+      
+      if (itemId.toLowerCase().includes('potion') && itemId.toLowerCase().includes('healing')) {
+        const healingAmount = 7;
+        const target = targetId ? prevState.combatants.get(targetId) : player;
+        if (target) {
+          return applyHealing(prevState, target.id, healingAmount, itemId);
+        }
+      }
+      
+      return prevState;
+    });
+  }, [logMessage]);
+  
+  const executeAIDecision = useCallback((
+    currentState: CombatState,
+    combatant: Combatant,
+    decision: AIDecision | CompanionDecision
+  ): CombatState => {
+    let newState = currentState;
+    
+    if (decision.moveToPosition) {
+      newState = moveCombatant(newState, combatant.id, decision.moveToPosition);
+    }
+    
+    switch (decision.action) {
+      case 'attack':
+        if (decision.targetId) {
+          newState = attackTarget(newState, combatant.id, decision.targetId, 0);
+        }
+        break;
+      case 'dash':
+        const updatedCombatants = new Map(newState.combatants);
+        const currentCombatantData = updatedCombatants.get(combatant.id);
+        if (currentCombatantData) {
+          updatedCombatants.set(combatant.id, {
+            ...currentCombatantData,
+            speed: currentCombatantData.speed * 2,
+            actionUsed: true,
+          });
+          newState = { ...newState, combatants: updatedCombatants };
+        }
+        break;
+      case 'dodge':
+        const dodgeCombatants = new Map(newState.combatants);
+        const dodgingCombatant = dodgeCombatants.get(combatant.id);
+        if (dodgingCombatant) {
+          dodgeCombatants.set(combatant.id, {
+            ...dodgingCombatant,
+            isDodging: true,
+            actionUsed: true,
+          });
+          newState = { ...newState, combatants: dodgeCombatants };
+        }
+        break;
+      case 'disengage':
+        const disengageCombatants = new Map(newState.combatants);
+        const disengagingCombatant = disengageCombatants.get(combatant.id);
+        if (disengagingCombatant) {
+          disengageCombatants.set(combatant.id, {
+            ...disengagingCombatant,
+            usedDisengage: true,
+            actionUsed: true,
+          });
+          newState = { ...newState, combatants: disengageCombatants };
+        }
+        break;
+    }
+    
+    return newState;
   }, []);
+  
+  const processAITurns = useCallback(async () => {
+    if (processingAIRef.current) return;
+    processingAIRef.current = true;
+    
+    try {
+      let currentState = state;
+      
+      while (currentState && 
+             currentState.phase === 'in_progress' && 
+             !checkIsPlayerTurn(currentState)) {
+        const current = getCurrentCombatant(currentState);
+        if (!current) break;
+        
+        await new Promise(resolve => setTimeout(resolve, AI_TURN_DELAY_MS));
+        
+        let decision: AIDecision | CompanionDecision;
+        
+        if (current.type === 'enemy') {
+          decision = decideTurn(current, currentState);
+          logMessage(`${current.name}: ${decision.reasoning}`);
+        } else if (current.type === 'companion') {
+          const companionClass = getCombatantClass(current);
+          const companionLevel = getCombatantLevel(current);
+          decision = decideCompanionTurn(current, currentState, companionClass, companionLevel);
+          logMessage(`${current.name}: ${decision.reasoning}`);
+        } else {
+          break;
+        }
+        
+        currentState = executeAIDecision(currentState, current, decision);
+        
+        const newLogs = currentState.combatLog.slice(state?.combatLog.length ?? 0);
+        newLogs.forEach(entry => logMessage(entry.message));
+        
+        currentState = advanceTurn(currentState);
+        
+        checkCombatEnd(currentState);
+        
+        if (currentState.phase !== 'in_progress') {
+          setState(currentState);
+          break;
+        }
+        
+        setState(currentState);
+        
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+    } finally {
+      processingAIRef.current = false;
+    }
+  }, [state, logMessage, checkCombatEnd, executeAIDecision]);
+  
+  useEffect(() => {
+    if (state && 
+        state.phase === 'in_progress' && 
+        !checkIsPlayerTurn(state) && 
+        !processingAIRef.current) {
+      processAITurns();
+    }
+  }, [state, processAITurns]);
+  
+  const getValidMoveHexes = useCallback((): Position[] => {
+    if (!state) return [];
+    const player = Array.from(state.combatants.values()).find(c => c.type === 'player');
+    if (!player) return [];
+    return getValidMovePositions(state, player.id);
+  }, [state]);
+  
+  const getValidAttackTargets = useCallback((attackIndex: number = 0): string[] => {
+    if (!state) return [];
+    const player = Array.from(state.combatants.values()).find(c => c.type === 'player');
+    if (!player) return [];
+    return getValidTargets(state, player.id, attackIndex);
+  }, [state]);
+  
+  const getCombatant = useCallback((id: string): Combatant | undefined => {
+    return state?.combatants.get(id);
+  }, [state]);
+  
+  const getEnemies = useCallback((): Combatant[] => {
+    if (!state) return [];
+    return getCombatantsByType(state, 'enemy');
+  }, [state]);
+  
+  const getCompanions = useCallback((): Combatant[] => {
+    if (!state) return [];
+    return getCombatantsByType(state, 'companion');
+  }, [state]);
+  
+  const getPlayer = useCallback((): Combatant | undefined => {
+    if (!state) return undefined;
+    return Array.from(state.combatants.values()).find(c => c.type === 'player');
+  }, [state]);
+  
+  const endCombatAction = useCallback(() => {
+    setState(prevState => {
+      if (!prevState) return prevState;
+      const newState = endCombat(prevState, 'victory');
+      checkCombatEnd(newState);
+      return newState;
+    });
+  }, [checkCombatEnd]);
+  
+  const retreatFromCombat = useCallback(() => {
+    setState(prevState => {
+      if (!prevState) return prevState;
+      logMessage('The party retreats from combat!');
+      return endCombat(prevState, 'defeat');
+    });
+  }, [logMessage]);
+  
+  const saveCombatState = useCallback(() => {
+    if (!state) return;
+    try {
+      const serialized = serializeCombatState(state);
+      sessionStorage.setItem(COMBAT_STATE_STORAGE_KEY, serialized);
+    } catch (error) {
+      console.error('Failed to save combat state:', error);
+    }
+  }, [state]);
+  
+  const loadCombatState = useCallback((): boolean => {
+    try {
+      const saved = sessionStorage.getItem(COMBAT_STATE_STORAGE_KEY);
+      if (!saved) return false;
+      
+      const loadedState = deserializeCombatState(saved);
+      setState(loadedState);
+      return true;
+    } catch (error) {
+      console.error('Failed to load combat state:', error);
+      return false;
+    }
+  }, []);
+  
+  const clearSavedCombatState = useCallback(() => {
+    sessionStorage.removeItem(COMBAT_STATE_STORAGE_KEY);
+  }, []);
+  
+  useEffect(() => {
+    if (state && state.phase === 'in_progress') {
+      saveCombatState();
+    }
+  }, [state, saveCombatState]);
   
   return {
-    ...uiState,
-    startCombat,
+    state,
+    isInCombat,
+    isPlayerTurn: isPlayerTurnNow,
+    currentCombatant,
+    combatLog,
+    round,
+    
+    startEncounter,
+    movePlayer,
     playerAttack,
-    playerMove,
+    playerCastSpell,
     playerEndTurn,
-    getActor,
-    getActorsByType,
-    getOccupancy,
-    cleanup,
+    playerDash,
+    playerDodge,
+    playerDisengage,
+    useItem,
+    
+    processAITurns,
+    
+    getValidMoveHexes,
+    getValidAttackTargets,
+    getCombatant,
+    getEnemies,
+    getCompanions,
+    getPlayer,
+    
+    endCombat: endCombatAction,
+    retreatFromCombat,
+    
+    saveCombatState,
+    loadCombatState,
+    clearSavedCombatState,
   };
 }
+
+export default useCombatController;
+
+export {
+  useCombatController,
+  type UseCombatControllerProps,
+  type UseCombatControllerReturn,
+  type CombatState,
+  type Combatant,
+  type Position,
+  type Attack,
+  createPlayerCombatant,
+  createCompanionCombatant,
+  createCombatantFromMonster,
+};

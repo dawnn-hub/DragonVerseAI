@@ -1090,7 +1090,7 @@ export interface WeaponProfile {
 
 export interface CombatProfile {
   // Identity
-  characterId: number;
+  characterId: string;
   characterName: string;
   characterClass: string;
   characterLevel: number;
