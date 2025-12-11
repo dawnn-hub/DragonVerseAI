@@ -12,6 +12,7 @@ import type {
 import { createQuestSeed, getZoneDimensions } from './questSchema';
 import type { BiomeType, TerrainType, ObjectType, HexCell, MapZone } from './mapEngine';
 import { BIOME_DEFINITIONS, hexKey, getHexNeighbors, hexDistance } from './mapEngine';
+import { generateProceduralMap, convertToMapZone, parseQuestForMapGeneration, type GeneratedMap } from './mapGeneration';
 
 export interface ZoneLayer {
   terrain: Map<string, HexCell>;
@@ -183,33 +184,39 @@ export class QuestZoneGenerator {
     return zones;
   }
   
-  generateZone(zoneDef: ZoneDefinition): MapZone {
-    this.placedEncounterSockets = [];
-    
-    const dimensions = getZoneDimensions(zoneDef.size);
+  generateProceduralZone(zoneDef: ZoneDefinition): GeneratedMap {
     const width = this.rng.nextInt(zoneDef.dimensions.minWidth, zoneDef.dimensions.maxWidth);
     const height = this.rng.nextInt(zoneDef.dimensions.minHeight, zoneDef.dimensions.maxHeight);
     
-    const hexes = new Map<string, HexCell>();
+    const seed = createQuestSeed(this.quest.id, this.playerLevel, zoneDef.id);
     
+    const encounterDensity: 'sparse' | 'normal' | 'dense' = 
+      zoneDef.encounterSockets.length <= 1 ? 'sparse' :
+      zoneDef.encounterSockets.length >= 4 ? 'dense' : 'normal';
+    
+    const generatedMap = generateProceduralMap({
+      width,
+      height,
+      seed,
+      questTitle: zoneDef.name,
+      questDescription: zoneDef.description,
+      forceBiome: zoneDef.biome,
+      encounterDensity
+    });
+    
+    return generatedMap;
+  }
+  
+  generateZone(zoneDef: ZoneDefinition): MapZone {
+    this.placedEncounterSockets = [];
+    
+    const proceduralMap = this.generateProceduralZone(zoneDef);
+    const hexes = proceduralMap.hexes;
+    
+    const width = proceduralMap.metadata.bounds.width;
+    const height = proceduralMap.metadata.bounds.height;
     const centerQ = Math.floor(width / 2);
     const centerR = Math.floor(height / 2);
-    const maxRadius = Math.min(width, height) / 2 * 0.9;
-    
-    const shapeNoise = this.generateShapeNoise(centerQ, centerR, maxRadius);
-    
-    for (let q = 0; q < width; q++) {
-      for (let r = 0; r < height; r++) {
-        const dist = hexDistance(q, r, centerQ, centerR);
-        const noiseValue = shapeNoise.get(hexKey(q, r)) || 0;
-        const edgeThreshold = maxRadius * (0.7 + noiseValue * 0.6);
-        
-        if (dist <= edgeThreshold) {
-          const hex = this.generateHex(q, r, zoneDef, dist, maxRadius);
-          hexes.set(hexKey(q, r), hex);
-        }
-      }
-    }
     
     const entrances = this.placePortals(hexes, zoneDef, 'entrance', centerQ, centerR);
     const exits = this.placePortals(hexes, zoneDef, 'exit', centerQ, centerR);
@@ -220,13 +227,9 @@ export class QuestZoneGenerator {
     
     this.generatePaths(hexes, entrances, exits, zoneDef);
     
-    this.placeObjects(hexes, zoneDef);
-    
     this.placeEncounterSockets(hexes, zoneDef, entrances, exits);
     
     this.placeLoreNodes(hexes, zoneDef);
-    
-    const biomeDef = BIOME_DEFINITIONS[zoneDef.biome];
     
     const portals = this.buildPortalData(zoneDef, entrances, exits);
     const lightingZones = this.buildLightingZones(zoneDef, hexes, centerQ, centerR);
@@ -360,11 +363,11 @@ export class QuestZoneGenerator {
     const zones: import('@shared/mapEngine').LightingZoneData[] = [];
     
     const biomeProfile = BIOME_DEFINITIONS[zoneDef.biome];
-    const isDark = zoneDef.biome === 'dungeon' || zoneDef.biome === 'underdark';
+    const isDark = zoneDef.biome === 'dungeon' || zoneDef.biome === 'cave';
     
     if (isDark) {
       for (const [, hex] of hexes) {
-        if (hex.pointOfInterest === 'campsite' || hex.object === 'brazier') {
+        if (hex.pointOfInterest === 'camp' || hex.object === 'torch') {
           zones.push({
             center: { q: hex.q, r: hex.r },
             radius: 4,
@@ -391,17 +394,18 @@ export class QuestZoneGenerator {
   }
   
   private buildBossArenaData(
-    requirements: { minRadius: number; shape: string; clearOfObstacles: boolean; requiredFeatures?: { type: string; count: number; placement: string }[] },
+    requirements: ArenaRequirements,
     centerQ: number,
     centerR: number
   ): import('@shared/mapEngine').BossArenaData {
     const featureHexes: { q: number; r: number; type: string }[] = [];
+    const minRadius = Math.floor(requirements.minSize / 3);
     
-    if (requirements.requiredFeatures) {
-      for (const feature of requirements.requiredFeatures) {
+    if (requirements.features) {
+      for (const feature of requirements.features) {
         for (let i = 0; i < feature.count; i++) {
           const angle = (i / feature.count) * Math.PI * 2;
-          const radius = requirements.minRadius * 0.7;
+          const radius = minRadius * 0.7;
           featureHexes.push({
             q: centerQ + Math.round(Math.cos(angle) * radius),
             r: centerR + Math.round(Math.sin(angle) * radius),
@@ -413,7 +417,7 @@ export class QuestZoneGenerator {
     
     return {
       center: { q: centerQ, r: centerR },
-      radius: requirements.minRadius,
+      radius: minRadius,
       shape: requirements.shape,
       featureHexes
     };
@@ -808,7 +812,7 @@ export class QuestZoneGenerator {
           position: { q: targetQ, r: targetR },
           progressionOrder: socket.progressionOrder,
           triggerRadius: socket.triggerRadius,
-          difficulty: socket.difficulty
+          difficulty: socket.lootTier
         });
         
         this.clearAreaAroundHex(hexes, targetQ, targetR, 2);
