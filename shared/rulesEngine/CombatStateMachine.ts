@@ -6,15 +6,14 @@
  * All state changes are immutable and testable.
  */
 
-import { CONDITIONS, ConditionId, CoverType, COVER_TYPES } from '../combat';
-import { 
-  DamageTypeId, 
-  CreatureDamageProfile, 
-  DamagePacket,
-  resolveDamage,
-  PHYSICAL_DAMAGE_TYPES
-} from '../damageTypes';
-import { MonsterRegistryEntry, MonsterAttack } from '../monsterRegistry';
+import { CONDITIONS, COVER_TYPES } from '../combat';
+
+// Re-define types locally to match shared/combat.ts
+export type ConditionId = keyof typeof CONDITIONS;
+export type CoverType = keyof typeof COVER_TYPES;
+import { resolveDamage, PHYSICAL_DAMAGE_TYPES } from '../damageTypes';
+import type { DamageTypeId, CreatureDamageProfile, DamagePacket } from '../damageTypes';
+import type { MonsterRegistryEntry, MonsterAttack } from '../monsterRegistry';
 
 // ============= CORE TYPES =============
 
@@ -1432,19 +1431,10 @@ export function deserializeCombatState(json: string): CombatState {
   };
 }
 
-// ============= EXPORTS =============
+// ============= ADDITIONAL EXPORTS =============
+// Re-export from combat for convenience
+export { CONDITIONS, COVER_TYPES } from '../combat';
 
-export {
-  CONDITIONS,
-  ConditionId,
-  CoverType,
-  COVER_TYPES,
-} from '../combat';
-
-export {
-  DamageTypeId,
-  CreatureDamageProfile,
-  DamagePacket,
-  DAMAGE_TYPES,
-  PHYSICAL_DAMAGE_TYPES,
-} from '../damageTypes';
+// Re-export types from damageTypes
+export { DAMAGE_TYPES } from '../damageTypes';
+export type { DamageTypeId, CreatureDamageProfile, DamagePacket } from '../damageTypes';

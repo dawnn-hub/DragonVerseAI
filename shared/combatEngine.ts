@@ -3,8 +3,6 @@
 
 import { 
   CONDITIONS, 
-  ConditionId, 
-  DeathSaveState, 
   rollDeathSave, 
   createInitialDeathSaveState,
   checkInstantDeath,
@@ -13,25 +11,31 @@ import {
   resolveAdvantageDisadvantage,
   calculateAttackAdvantageState,
   resolveAttackRoll,
+  COVER_TYPES,
+  checkOpportunityAttack,
+} from './combat';
+import type {
+  ConditionId,
+  DeathSaveState,
   AttackContext,
   AdvantageState,
   AttackRollResult,
-  COVER_TYPES,
   CoverType,
-  checkOpportunityAttack,
 } from './combat';
 
 import {
-  DamageTypeId,
-  DamagePacket,
   resolveDamage,
   createCreatureDamageProfile,
-  CreatureDamageProfile,
   getRageResistances,
   getRageDamageBonus,
   calculateSneakAttackDamage,
   calculateDivineSmiteDamage,
   getDamageModifierMessage,
+} from './damageTypes';
+import type {
+  DamageTypeId,
+  DamagePacket,
+  CreatureDamageProfile,
 } from './damageTypes';
 
 // Combat participant (player or enemy)

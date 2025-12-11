@@ -143,6 +143,18 @@ import {
   type ClassAbilityResult
 } from "@shared/companionAI";
 import { hexDistance as companionHexDistance } from "@shared/combatAI";
+import useCombatController from "@/hooks/useCombatController";
+import { 
+  legacyEnemyToCombatant,
+  legacyCompanionToCombatant,
+  type LegacyCombatState 
+} from "@/hooks/combatStateAdapter";
+import {
+  createPlayerCombatant,
+  type Combatant,
+  type Attack as NewAttack,
+  type Position,
+} from "@shared/rulesEngine/CombatStateMachine";
 
 import tavernBg from "@assets/generated_images/cozy_medieval_tavern_interior.png";
 import eldricPortrait from "@assets/generated_images/grizzled_ranger_eldric_portrait.png";
@@ -2204,6 +2216,18 @@ export default function EchoingThreshold() {
   const [explorationSeed, setExplorationSeed] = useState<number | null>(null);
   const [gameTime, setGameTime] = useState<GameTime>(() => getGameTimeFromReal());
   
+  const combatController = useCombatController({
+    onVictory: (defeatedEnemies, totalXP) => {
+      console.log('[NEW ENGINE] Victory!', defeatedEnemies.length, 'enemies defeated,', totalXP, 'XP');
+    },
+    onDefeat: () => {
+      console.log('[NEW ENGINE] Defeat!');
+    },
+    onCombatLog: (message) => {
+      console.log('[NEW ENGINE Combat]:', message);
+    }
+  });
+  
   const [turnProgressState, setTurnProgressState] = useState<{
     isVisible: boolean;
     currentActor: { name: string; type: 'enemy' | 'companion' | 'player'; portraitUrl?: string } | null;
@@ -2503,6 +2527,54 @@ export default function EchoingThreshold() {
       return newSet;
     });
   }, [addToBestiaryMutation]);
+
+  const syncToNewEngine = useCallback((legacy: CombatState, playerChar: Character | null) => {
+    if (!legacy || !playerChar) return;
+    
+    const charAc = calculateAC(playerChar);
+    const charMaxHp = calculateMaxHP(playerChar);
+    const dexMod = getAbilityMod(playerChar.dex);
+    const strMod = getAbilityMod(playerChar.str);
+    const profBonus = getProficiencyBonus(playerChar.level);
+    
+    const playerAttacks: NewAttack[] = [{
+      name: 'Weapon Attack',
+      toHit: profBonus + Math.max(strMod, dexMod),
+      damage: '1d8+' + Math.max(strMod, dexMod),
+      damageType: 'slashing',
+      range: 5,
+      type: 'melee',
+    }];
+    
+    const playerCombatant = createPlayerCombatant({
+      id: 'player',
+      name: playerChar.name,
+      position: legacy.playerCombatPosition,
+      currentHp: legacy.playerCurrentHp,
+      maxHp: legacy.playerMaxHp,
+      ac: charAc,
+      speed: 30,
+      initiativeMod: dexMod,
+      attacks: playerAttacks,
+    });
+    
+    const enemies = legacy.enemies.map(e => legacyEnemyToCombatant(e));
+    const companions = (legacy.companions || []).map(c => legacyCompanionToCombatant(c as any));
+    
+    console.log('[NEW ENGINE] Syncing combat state:', {
+      player: playerCombatant.name,
+      enemies: enemies.length,
+      companions: companions.length,
+      origin: legacy.combatOrigin
+    });
+    
+    combatController.startEncounter(
+      playerCombatant,
+      companions,
+      enemies,
+      legacy.combatOrigin
+    );
+  }, [combatController]);
 
   // New character-based quest system
   const acceptQuestMutation = useMutation({
@@ -3554,7 +3626,7 @@ export default function EchoingThreshold() {
       }))
     );
     
-    setCombatState(createInitialCombatState(
+    const newBossCombatState = createInitialCombatState(
       [normalizedBoss],
       turnOrder,
       charCurrentHp,
@@ -3566,7 +3638,9 @@ export default function EchoingThreshold() {
         combatLog: [`BOSS BATTLE! ${boss.name} emerges!`, `"You dare challenge me in my domain?"`, ...(companionCombatants.length > 0 ? [`Your companions ready for battle!`] : [])],
         initiativeState: initiativeStateForBoss,
       }
-    ));
+    );
+    setCombatState(newBossCombatState);
+    syncToNewEngine(newBossCombatState, character);
     setGameMode("combat");
     setMovementRange(new Set());
     
@@ -3998,7 +4072,7 @@ export default function EchoingThreshold() {
       }))
     );
     
-    setCombatState(createInitialCombatState(
+    const newEncounterCombatState = createInitialCombatState(
       normalizedEnemies,
       turnOrder,
       charCurrentHp,
@@ -4011,10 +4085,9 @@ export default function EchoingThreshold() {
         combatLog: [`Combat begins! ${enemies.map(e => e.name).join(", ")} attack!`],
         initiativeState: initiativeStateForEncounter,
       }
-    ));
-    
-    // DISABLED: CombatController startup - using legacy combat system to avoid double-processing
-    // combatCtrl.startCombat(...) removed - legacy system handles all combat
+    );
+    setCombatState(newEncounterCombatState);
+    syncToNewEngine(newEncounterCombatState, character);
     
     setMovementRange(new Set());
     
@@ -6176,7 +6249,7 @@ export default function EchoingThreshold() {
                 }))
               );
               
-              setCombatState(createInitialCombatState(
+              const newTravelCombatState = createInitialCombatState(
                 enemies,
                 turnOrder,
                 charCurrentHp,
@@ -6188,7 +6261,9 @@ export default function EchoingThreshold() {
                   combatLog: [encounter.description, ...(normalizedCompanions.length > 0 ? [`Your companions ready for battle!`] : [])], 
                   initiativeState: initiativeStateForTravel 
                 }
-              ));
+              );
+              setCombatState(newTravelCombatState);
+              syncToNewEngine(newTravelCombatState, character);
               
               if (turnOrder[0].type !== "player") {
                 setTimeout(() => {

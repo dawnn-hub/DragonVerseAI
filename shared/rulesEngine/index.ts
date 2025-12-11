@@ -20,6 +20,8 @@ export {
   type CombatState,
   type CombatPhase,
   type DamagePacket,
+  type ConditionId,
+  type CoverType,
   
   // Core functions
   initCombat,
