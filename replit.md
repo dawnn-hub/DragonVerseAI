@@ -39,6 +39,12 @@ Preferred communication style: Simple, everyday language.
 -   **Character Creation**: Multi-step wizard for detailed, PHB-accurate character generation.
 -   **Solo Play Mode**: Features procedural hex map generation, fog of war, automated encounters, treasure discovery, and D&D 5e combat mechanics.
 -   **Combat System**: PHB-compliant turn-based combat with action economy, AI monster tactics, initiative tracking, movement, flanking, AoE spell templates, and attack resolution. Includes a Boss Combat System for multi-phase encounters, legendary actions, lair actions, and arena modifications.
+    -   **NEW: Single Source of Truth Architecture** (December 2025): 
+        - `shared/rulesEngine/CombatStateMachine.ts` (1,450 lines) - Pure state machine with unified Combatant type
+        - `shared/rulesEngine/CombatAI.ts` (1,121 lines) - Consolidated enemy and companion AI with role-based tactics
+        - `shared/data/` - Unified registries for equipment, spells, and monsters
+        - `client/src/hooks/useCombatController.ts` - React hook adapter bridging engine to UI
+        - Currently running in parallel with legacy system for validation
 -   **VFX Manager**: Manages combat visual effects including damage numbers, spell effects, and condition icons.
 -   **Combat Profile System**: Dynamically builds combat stats from character sheets, including weapon profiles, defense stats, and class features.
 -   **Resistance/Vulnerability/Immunity System**: Implements PHB damage modifier mechanics, including creature-type specific modifiers.
