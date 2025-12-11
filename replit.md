@@ -38,6 +38,14 @@ Preferred communication style: Simple, everyday language.
 -   **AI Dungeon Master**: OpenAI API-powered, providing context-aware responses based on D&D rules and game state.
 -   **Character Creation**: Multi-step wizard for detailed, PHB-accurate character generation.
 -   **Solo Play Mode**: Features procedural hex map generation, fog of war, automated encounters, treasure discovery, and D&D 5e combat mechanics.
+    -   **NEW: AAA-Quality Procedural Map System** (December 2025):
+        - `shared/mapGeneration/noiseEngine.ts` - Simplex noise with fractal octaves for natural terrain distribution
+        - `shared/mapGeneration/biomeClassifier.ts` - Whittaker diagram-inspired biome classification (elevation/moisture/temperature)
+        - `shared/mapGeneration/questParser.ts` - Quest text analyzer for automatic biome/feature detection
+        - `shared/mapGeneration/pathfinding.ts` - A* pathfinding with hex grid support for natural trail generation
+        - `shared/mapGeneration/placementEngine.ts` - Strategic encounter/portal/feature placement based on terrain analysis
+        - `shared/mapGeneration/terrainTransitions.ts` - Visual coherence system for BG2/Icewind Dale-style terrain flow
+        - `shared/mapGeneration/index.ts` - Main API with `generateProceduralMap()` and MapZone conversion
 -   **Combat System**: PHB-compliant turn-based combat with action economy, AI monster tactics, initiative tracking, movement, flanking, AoE spell templates, and attack resolution. Includes a Boss Combat System for multi-phase encounters, legendary actions, lair actions, and arena modifications.
     -   **NEW: Single Source of Truth Architecture** (December 2025): 
         - `shared/rulesEngine/CombatStateMachine.ts` (1,450 lines) - Pure state machine with unified Combatant type
