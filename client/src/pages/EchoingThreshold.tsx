@@ -193,32 +193,24 @@ import healingIcon from "@assets/generated_images/healing_magic_icon.png";
 import potionIcon from "@assets/generated_images/health_potion_icon.png";
 import endTurnIcon from "@assets/generated_images/end_turn_icon.png";
 
-import oakTreeClean from "@assets/generated_images/oak_tree_sprite_no_shadow_clean.png";
-import pineTreeClean from "@assets/generated_images/pine_tree_sprite_no_shadow_clean.png";
-import bushClean from "@assets/generated_images/bush_shrub_sprite_no_shadow_clean.png";
-import isometricOak from "@assets/generated_images/isometric_oak_tree_sprite_clean.png";
-import isometricPine from "@assets/generated_images/isometric_pine_tree_sprite_clean.png";
-import isometricBush from "@assets/generated_images/isometric_bush_sprite_clean.png";
+import oakCanopy from "@assets/generated_images/oak_tree_canopy_no_shadow.png";
+import pineCanopy from "@assets/generated_images/pine_tree_canopy_no_shadow.png";
+import bushSprite from "@assets/generated_images/bush_shrub_no_shadow.png";
 
 const TREE_SPRITES = [
-  oakTreeClean,
-  pineTreeClean,
-  isometricOak,
-  isometricPine,
+  oakCanopy,
+  pineCanopy,
 ];
 
 const FOREST_TREE_SPRITES = [
-  oakTreeClean,
-  isometricOak,
-  pineTreeClean,
-  isometricPine,
+  oakCanopy,
+  pineCanopy,
 ];
 
 const OUTDOOR_TREE_SPRITES = [
-  oakTreeClean,
-  pineTreeClean,
-  bushClean,
-  isometricBush,
+  oakCanopy,
+  pineCanopy,
+  bushSprite,
 ];
 
 interface QuestTemplate {
