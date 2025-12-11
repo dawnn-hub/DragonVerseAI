@@ -64,6 +64,7 @@ import { TurnProgressWheel } from "@/components/TurnProgressWheel";
 import { DiceRollFeedWithState, type DiceRoll, useDiceRollFeed } from "@/components/DiceRollFeed";
 import type { BiomeType } from "@shared/mapEngine";
 import { useQuestOrchestrator } from "@/hooks/useQuestOrchestrator";
+import { useRestMechanics } from "@/hooks/useRestMechanics";
 import { convertQuestTemplateToQuestBlock } from "@/lib/questAdapter";
 import type { QuestEvent } from "@/lib/QuestOrchestrator";
 import { BossPhaseController, type BossPhaseEvent, type ArenaModification, type BossActiveEffect } from "@/lib/BossPhaseController";
@@ -72,6 +73,7 @@ import { VFXManager } from "@/lib/VFXManager";
 import { SceneLayerManager, type ZoneType } from "@/lib/SceneLayerManager";
 import { VisualSceneComposer, type BiomeType as ComposerBiomeType } from "@/lib/VisualSceneComposer";
 import SceneRenderer from "@/components/SceneRenderer";
+import { LootDialog, DefeatDialog } from "@/components/dialogs/GameDialogs";
 import { getGameTimeFromReal, type GameTime } from "@shared/gameTime";
 import { 
   processAllEnemyTurns, 
@@ -2384,6 +2386,12 @@ export default function EchoingThreshold() {
 
   const session = data?.session;
   const character = data?.character;
+
+  const { handleShortRest, handleLongRest } = useRestMechanics({
+    character: character ?? null,
+    queryClient,
+    toast
+  });
 
   // Initialize encounteredMonsters from character data when it loads
   useEffect(() => {
@@ -6178,68 +6186,10 @@ export default function EchoingThreshold() {
             }}
             onExit={returnToInn}
             onRest={async (type) => {
-              if (!character) return;
-              
               if (type === 'long') {
-                try {
-                  const currentSpells = (character.spells as {
-                    known?: string[];
-                    prepared?: string[];
-                    cantripsKnown?: string[];
-                    slotsMax?: Record<string, number>;
-                    slotsUsed?: Record<string, number>;
-                  } | null) ?? {};
-                  
-                  // Calculate spell slots from class/level to ensure slotsMax is populated
-                  const calculatedSlots = getSpellSlots(character.class.toLowerCase(), character.level);
-                  const calculatedSlotsMax: Record<string, number> = {};
-                  for (const [level, count] of Object.entries(calculatedSlots)) {
-                    calculatedSlotsMax[level.toString()] = count;
-                  }
-                  
-                  // Use existing slotsMax if it has values, otherwise use calculated
-                  const slotsMax = (currentSpells.slotsMax && Object.keys(currentSpells.slotsMax).length > 0)
-                    ? currentSpells.slotsMax
-                    : calculatedSlotsMax;
-                  
-                  const updatedSpells = {
-                    ...currentSpells,
-                    slotsMax,
-                    slotsUsed: {}  // Reset all used slots to 0
-                  };
-                  
-                  await fetch(`/api/characters/${character.id}`, {
-                    method: 'PATCH',
-                    headers: { 'Content-Type': 'application/json' },
-                    credentials: 'include',
-                    body: JSON.stringify({ 
-                      spells: updatedSpells,
-                      currentHitPoints: calculateMaxHP(character)
-                    })
-                  });
-                  
-                  queryClient.invalidateQueries({ queryKey: ['/api/threshold', id] });
-                  
-                  const totalSlots = Object.values(slotsMax).reduce((sum, n) => sum + n, 0);
-                  toast({
-                    title: 'Long Rest Complete',
-                    description: totalSlots > 0 
-                      ? `All ${totalSlots} spell slots and HP restored. You feel fully refreshed!`
-                      : 'HP fully restored. You feel refreshed!'
-                  });
-                } catch (err) {
-                  console.error('Failed to restore spell slots:', err);
-                  toast({
-                    title: 'Long Rest Complete',
-                    description: 'You feel refreshed, but there was an issue saving.',
-                    variant: 'destructive'
-                  });
-                }
+                await handleLongRest();
               } else {
-                toast({
-                  title: 'Short Rest Complete',
-                  description: 'You catch your breath and recover some strength.'
-                });
+                await handleShortRest();
               }
             }}
             onOpenInventory={() => {
@@ -7412,71 +7362,15 @@ export default function EchoingThreshold() {
         </Dialog>
         
         {/* Loot Dialog */}
-        <Dialog open={showLootDialog} onOpenChange={setShowLootDialog}>
-          <DialogContent className="bg-gradient-to-b from-amber-950 to-stone-950 border-amber-700 max-w-md">
-            <DialogHeader>
-              <DialogTitle className="text-amber-100 text-xl flex items-center gap-2" style={{ fontFamily: "Cinzel, serif" }}>
-                <Coins className="w-5 h-5 text-yellow-400" />
-                Treasure Found!
-              </DialogTitle>
-              <DialogDescription className="text-amber-200/70">
-                You open the chest and discover the following:
-              </DialogDescription>
-            </DialogHeader>
-            
-            <div className="mt-4 space-y-2">
-              {currentLoot.map((item, idx) => (
-                <div 
-                  key={idx}
-                  className={`p-3 rounded-lg border flex items-center justify-between ${
-                    item.rarity === 'rare' ? 'bg-blue-900/30 border-blue-700/50' :
-                    item.rarity === 'uncommon' ? 'bg-green-900/30 border-green-700/50' :
-                    item.type === 'currency' ? 'bg-yellow-900/30 border-yellow-700/50' :
-                    'bg-stone-800/50 border-stone-700/50'
-                  }`}
-                >
-                  <div>
-                    <div className={`font-medium ${
-                      item.rarity === 'rare' ? 'text-blue-200' :
-                      item.rarity === 'uncommon' ? 'text-green-200' :
-                      item.type === 'currency' ? 'text-yellow-200' :
-                      'text-stone-200'
-                    }`}>
-                      {item.name}
-                    </div>
-                    {item.rarity && (
-                      <div className="text-xs text-stone-400 capitalize">{item.rarity}</div>
-                    )}
-                  </div>
-                  <div className="text-lg font-bold text-amber-300">
-                    x{item.quantity}
-                  </div>
-                </div>
-              ))}
-            </div>
-            
-            <DialogFooter className="gap-2 mt-4">
-              <Button 
-                variant="outline" 
-                className="border-stone-700 text-stone-300"
-                onClick={() => {
-                  setShowLootDialog(false);
-                  setCurrentLoot([]);
-                }}
-              >
-                Leave It
-              </Button>
-              <Button 
-                className="bg-amber-600 hover:bg-amber-500 text-white"
-                onClick={collectLoot}
-                data-testid="button-collect-loot"
-              >
-                <Coins className="w-4 h-4 mr-2" />
-                Take All
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+        <LootDialog
+          open={showLootDialog}
+          onOpenChange={(open) => {
+            setShowLootDialog(open);
+            if (!open) setCurrentLoot([]);
+          }}
+          loot={currentLoot}
+          onCollect={collectLoot}
+        />
         
         {/* Victory Rewards Dialog - Cannot be dismissed without claiming */}
         <Dialog open={!!victoryRewards} onOpenChange={() => {}}>
@@ -7751,46 +7645,17 @@ export default function EchoingThreshold() {
         </Dialog>
         
         {/* Party Defeat Dialog */}
-        <Dialog open={showDefeatDialog} onOpenChange={() => {}}>
-          <DialogContent className="bg-gradient-to-b from-red-950 to-stone-950 border-red-800 max-w-md">
-            <DialogHeader>
-              <DialogTitle className="text-red-100 text-2xl flex items-center gap-2" style={{ fontFamily: "Cinzel, serif" }}>
-                <Skull className="w-6 h-6 text-red-400" />
-                Party Defeated
-              </DialogTitle>
-              <DialogDescription className="text-red-200/70">
-                Your party has been vanquished. The darkness claims another group of adventurers...
-              </DialogDescription>
-            </DialogHeader>
-            
-            <div className="mt-4 space-y-3">
-              <div className="p-4 rounded-lg bg-red-900/30 border border-red-700/50 text-center">
-                <p className="text-red-200 text-sm">
-                  All party members have fallen in battle. You may return to the Wayward Inn to rest and try again.
-                </p>
-              </div>
-            </div>
-            
-            <DialogFooter className="gap-2 mt-4">
-              <Button 
-                className="bg-amber-700 hover:bg-amber-600 text-white w-full"
-                onClick={() => {
-                  setShowDefeatDialog(false);
-                  // Clean up combat state now that user is leaving
-                  setCombatState(null);
-                  setSelectedEnemy(null);
-                  setGameMode("inn");
-                  setMapState(null);
-                  setMovementRange(new Set());
-                }}
-                data-testid="button-return-to-inn-defeat"
-              >
-                <Home className="w-4 h-4 mr-2" />
-                Return to the Wayward Inn
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+        <DefeatDialog
+          open={showDefeatDialog}
+          onReturnToInn={() => {
+            setShowDefeatDialog(false);
+            setCombatState(null);
+            setSelectedEnemy(null);
+            setGameMode("inn");
+            setMapState(null);
+            setMovementRange(new Set());
+          }}
+        />
       </div>
     );
   }
