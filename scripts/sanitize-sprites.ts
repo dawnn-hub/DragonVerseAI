@@ -185,6 +185,16 @@ async function main() {
     'boulder_rock_sprite_no_shadow.png',
     'ruins_pillar_sprite_no_shadow.png',
     'treasure_chest_sprite_no_shadow.png',
+    // New natural isometric tiles (December 2025)
+    'natural_isometric_grass_tile.png',
+    'natural_isometric_forest_tile.png',
+    'natural_isometric_dirt_tile.png',
+    'natural_isometric_stone_tile.png',
+    'natural_isometric_water_tile.png',
+    'natural_isometric_swamp_tile.png',
+    'natural_isometric_snow_tile.png',
+    'natural_isometric_sand_tile.png',
+    'natural_isometric_cave_tile.png',
   ];
 
   let successCount = 0;

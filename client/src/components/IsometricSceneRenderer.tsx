@@ -2,15 +2,15 @@ import { useEffect, useRef, useCallback, useState } from 'react';
 import * as PIXI from 'pixi.js';
 import type { MapZone, TerrainType, ObjectType } from '@shared/mapEngine';
 
-import grassTile from '@assets/generated_images/isometric_grass_terrain_tile_clean.png';
-import forestTile from '@assets/generated_images/isometric_forest_terrain_tile_clean.png';
-import dirtTile from '@assets/generated_images/isometric_dirt_terrain_tile_clean.png';
-import stoneTile from '@assets/generated_images/isometric_stone_terrain_tile_clean.png';
-import waterTile from '@assets/generated_images/isometric_water_terrain_tile_clean.png';
-import snowTile from '@assets/generated_images/isometric_snow_terrain_tile_clean.png';
-import swampTile from '@assets/generated_images/isometric_swamp_terrain_tile_clean.png';
-import caveTile from '@assets/generated_images/isometric_cave_floor_tile_clean.png';
-import sandTile from '@assets/generated_images/isometric_sand_terrain_tile_clean.png';
+import grassTile from '@assets/generated_images/natural_isometric_grass_tile_clean.png';
+import forestTile from '@assets/generated_images/natural_isometric_forest_tile_clean.png';
+import dirtTile from '@assets/generated_images/natural_isometric_dirt_tile_clean.png';
+import stoneTile from '@assets/generated_images/natural_isometric_stone_tile_clean.png';
+import waterTile from '@assets/generated_images/natural_isometric_water_tile_clean.png';
+import snowTile from '@assets/generated_images/natural_isometric_snow_tile_clean.png';
+import swampTile from '@assets/generated_images/natural_isometric_swamp_tile_clean.png';
+import caveTile from '@assets/generated_images/natural_isometric_cave_tile_clean.png';
+import sandTile from '@assets/generated_images/natural_isometric_sand_tile_clean.png';
 
 import oakTreeSprite from '@assets/generated_images/isometric_oak_tree_sprite_clean.png';
 import pineTreeSprite from '@assets/generated_images/isometric_pine_tree_sprite_clean.png';
