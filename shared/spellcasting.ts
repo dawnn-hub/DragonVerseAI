@@ -25,6 +25,63 @@ export const CLASS_SPELLCASTING: Record<string, SpellcastingConfig> = {
   monk: { type: 'none', spellcastingAbility: 'WIS', casterType: 'none' },
 };
 
+// Normalize class name to match CLASS_SPELLCASTING keys
+// Handles subclasses like "Eldritch Knight" -> "fighter", "Arcane Trickster" -> "rogue"
+export function normalizeClassName(className: string): string {
+  if (!className) return '';
+  const lower = className.toLowerCase().trim();
+  
+  // Direct match
+  if (CLASS_SPELLCASTING[lower]) return lower;
+  
+  // Extract first word (handles "Battle Master Fighter" -> "battle")
+  const firstWord = lower.split(/\s+/)[0];
+  if (CLASS_SPELLCASTING[firstWord]) return firstWord;
+  
+  // Check if any base class is contained in the string
+  const baseClasses = Object.keys(CLASS_SPELLCASTING);
+  for (const baseClass of baseClasses) {
+    if (lower.includes(baseClass)) return baseClass;
+  }
+  
+  // Map common subclass names to their base class
+  const subclassMap: Record<string, string> = {
+    'eldritch knight': 'fighter',
+    'arcane trickster': 'rogue',
+    'way of the four elements': 'monk',
+    'way of the shadow': 'monk',
+    'battle master': 'fighter',
+    'champion': 'fighter',
+    'thief': 'rogue',
+    'assassin': 'rogue',
+    'berserker': 'barbarian',
+    'totem warrior': 'barbarian',
+    'life domain': 'cleric',
+    'light domain': 'cleric',
+    'war domain': 'cleric',
+    'circle of the land': 'druid',
+    'circle of the moon': 'druid',
+    'college of lore': 'bard',
+    'college of valor': 'bard',
+    'school of evocation': 'wizard',
+    'school of abjuration': 'wizard',
+    'draconic bloodline': 'sorcerer',
+    'wild magic': 'sorcerer',
+    'the fiend': 'warlock',
+    'the archfey': 'warlock',
+    'oath of devotion': 'paladin',
+    'oath of the ancients': 'paladin',
+    'hunter': 'ranger',
+    'beast master': 'ranger',
+  };
+  
+  for (const [subclass, baseClass] of Object.entries(subclassMap)) {
+    if (lower.includes(subclass)) return baseClass;
+  }
+  
+  return lower;
+}
+
 // Full caster spell level access by character level
 const FULL_CASTER_SPELL_LEVELS: Record<number, number> = {
   1: 1, 2: 1, 3: 2, 4: 2, 5: 3, 6: 3, 7: 4, 8: 4, 9: 5,
@@ -252,7 +309,8 @@ const CANTRIPS_KNOWN: Record<string, Record<number, number>> = {
 
 // Get spell slots for a class at a given level
 export function getSpellSlots(className: string, characterLevel: number): Record<number, number> {
-  const config = CLASS_SPELLCASTING[className.toLowerCase()];
+  const normalizedClass = normalizeClassName(className);
+  const config = CLASS_SPELLCASTING[normalizedClass];
   if (!config || config.casterType === 'none') return {};
   
   const level = Math.min(Math.max(characterLevel, 1), 20);
@@ -275,10 +333,11 @@ export function getSpellSlots(className: string, characterLevel: number): Record
 
 // Get number of cantrips known for a class at a given level
 export function getCantripsKnown(className: string, characterLevel: number): number {
-  const config = CLASS_SPELLCASTING[className.toLowerCase()];
+  const normalizedClass = normalizeClassName(className);
+  const config = CLASS_SPELLCASTING[normalizedClass];
   if (!config || config.casterType === 'none') return 0;
   
-  const cantripsTable = CANTRIPS_KNOWN[className.toLowerCase()];
+  const cantripsTable = CANTRIPS_KNOWN[normalizedClass];
   if (!cantripsTable) return 0;
   
   // Find the highest level that doesn't exceed character level

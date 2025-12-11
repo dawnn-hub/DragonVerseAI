@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import type { Character } from '@shared/schema';
-import { SPELL_EFFECTS, getSpellSlots, CLASS_SPELLCASTING } from '@shared/spellcasting';
+import { SPELL_EFFECTS, getSpellSlots, CLASS_SPELLCASTING, normalizeClassName } from '@shared/spellcasting';
 
 interface PreparedSpell {
   name: string;

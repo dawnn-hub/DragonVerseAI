@@ -6281,13 +6281,28 @@ export default function EchoingThreshold() {
                 try {
                   const currentSpells = (character.spells as {
                     known?: string[];
+                    prepared?: string[];
+                    cantripsKnown?: string[];
                     slotsMax?: Record<string, number>;
                     slotsUsed?: Record<string, number>;
                   } | null) ?? {};
                   
+                  // Calculate spell slots from class/level to ensure slotsMax is populated
+                  const calculatedSlots = getSpellSlots(character.class.toLowerCase(), character.level);
+                  const calculatedSlotsMax: Record<string, number> = {};
+                  for (const [level, count] of Object.entries(calculatedSlots)) {
+                    calculatedSlotsMax[level.toString()] = count;
+                  }
+                  
+                  // Use existing slotsMax if it has values, otherwise use calculated
+                  const slotsMax = (currentSpells.slotsMax && Object.keys(currentSpells.slotsMax).length > 0)
+                    ? currentSpells.slotsMax
+                    : calculatedSlotsMax;
+                  
                   const updatedSpells = {
                     ...currentSpells,
-                    slotsUsed: {}
+                    slotsMax,
+                    slotsUsed: {}  // Reset all used slots to 0
                   };
                   
                   await fetch(`/api/characters/${character.id}`, {
@@ -6302,9 +6317,12 @@ export default function EchoingThreshold() {
                   
                   queryClient.invalidateQueries({ queryKey: ['/api/threshold', id] });
                   
+                  const totalSlots = Object.values(slotsMax).reduce((sum, n) => sum + n, 0);
                   toast({
                     title: 'Long Rest Complete',
-                    description: 'All spell slots and HP restored. You feel fully refreshed!'
+                    description: totalSlots > 0 
+                      ? `All ${totalSlots} spell slots and HP restored. You feel fully refreshed!`
+                      : 'HP fully restored. You feel refreshed!'
                   });
                 } catch (err) {
                   console.error('Failed to restore spell slots:', err);
