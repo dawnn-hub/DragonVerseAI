@@ -14,6 +14,119 @@ import type {
 } from '@shared/rulesEngine/CombatStateMachine';
 
 import type { DamageTypeId } from '@shared/damageTypes';
+import { DAMAGE_TYPES } from '@shared/damageTypes';
+import { CONDITIONS } from '@shared/combat';
+import type { ConditionId } from '@shared/combat';
+
+/**
+ * Infers the damage type from an attack name and damage string.
+ * Uses pattern matching to identify weapon/damage types from naming conventions.
+ */
+function inferDamageType(attackName: string, damage: string): DamageTypeId {
+  const name = attackName.toLowerCase();
+  const dmg = damage.toLowerCase();
+  
+  // Slashing weapons
+  if (/sword|blade|axe|slash|claw|scimitar|glaive|halberd|scythe|sickle|greatsword|longsword|shortsword|falchion|cutlass|saber|katana/.test(name)) {
+    return 'slashing';
+  }
+  
+  // Piercing weapons
+  if (/arrow|bow|crossbow|dart|javelin|spear|pike|lance|rapier|dagger|trident|stab|pierce|sting|bite|fang|tusk|horn|needle/.test(name)) {
+    return 'piercing';
+  }
+  
+  // Bludgeoning weapons
+  if (/club|hammer|mace|staff|fist|slam|punch|maul|flail|morningstar|greatclub|warhammer|rock|boulder|crush|smash|bludgeon|pummel/.test(name)) {
+    return 'bludgeoning';
+  }
+  
+  // Fire damage
+  if (/fire|flame|burn|blaze|inferno|scorch|ember|fireball|immolat/.test(name) || /fire/.test(dmg)) {
+    return 'fire';
+  }
+  
+  // Cold damage
+  if (/frost|cold|ice|freeze|chill|winter|glacial|blizzard/.test(name) || /cold/.test(dmg)) {
+    return 'cold';
+  }
+  
+  // Lightning damage
+  if (/lightning|shock|electric|spark|bolt|storm/.test(name) || /lightning/.test(dmg)) {
+    return 'lightning';
+  }
+  
+  // Thunder damage
+  if (/thunder|sonic|boom|shatter|deafen/.test(name) || /thunder/.test(dmg)) {
+    return 'thunder';
+  }
+  
+  // Poison damage
+  if (/poison|venom|toxic|envenom|blight/.test(name) || /poison/.test(dmg)) {
+    return 'poison';
+  }
+  
+  // Necrotic damage
+  if (/necrotic|drain|death|wither|decay|rot|life.?drain|soul/.test(name) || /necrotic/.test(dmg)) {
+    return 'necrotic';
+  }
+  
+  // Radiant damage
+  if (/radiant|holy|divine|sacred|smite|light|sun|celestial/.test(name) || /radiant/.test(dmg)) {
+    return 'radiant';
+  }
+  
+  // Psychic damage
+  if (/psychic|mind|mental|psionic|telepathic|brain/.test(name) || /psychic/.test(dmg)) {
+    return 'psychic';
+  }
+  
+  // Force damage
+  if (/force|magic.?missile|eldritch.?blast|arcane/.test(name) || /force/.test(dmg)) {
+    return 'force';
+  }
+  
+  // Acid damage
+  if (/acid|corrosive|dissolve|caustic|vitriol/.test(name) || /acid/.test(dmg)) {
+    return 'acid';
+  }
+  
+  // Unarmed strikes default to bludgeoning
+  if (/unarmed|punch|kick|headbutt|slam/.test(name)) {
+    return 'bludgeoning';
+  }
+  
+  // Default: physical attacks default to slashing (most common for monsters)
+  return 'slashing';
+}
+
+/**
+ * Validates a condition ID string against known CONDITIONS.
+ * Returns a valid ConditionId or a safe fallback.
+ */
+function validateConditionId(id: string): ConditionId {
+  if (id in CONDITIONS) {
+    return id as ConditionId;
+  }
+  console.warn(`Unknown condition ID "${id}" encountered, using fallback`);
+  return 'incapacitated';
+}
+
+type AbilityType = 'strength' | 'dexterity' | 'constitution' | 'intelligence' | 'wisdom' | 'charisma';
+const VALID_ABILITIES: AbilityType[] = ['strength', 'dexterity', 'constitution', 'intelligence', 'wisdom', 'charisma'];
+
+/**
+ * Validates an ability type string.
+ * Returns a valid AbilityType or a safe fallback.
+ */
+function validateAbilityType(ability: string): AbilityType {
+  const lowerAbility = ability.toLowerCase() as AbilityType;
+  if (VALID_ABILITIES.includes(lowerAbility)) {
+    return lowerAbility;
+  }
+  console.warn(`Unknown ability type "${ability}" encountered, using fallback`);
+  return 'constitution';
+}
 
 export interface LegacyCombatEnemy {
   id: string;
@@ -106,7 +219,7 @@ function convertLegacyAttack(attack: LegacyCombatEnemy['attacks'][0]): Attack {
     name: attack.name,
     toHit: attack.toHit,
     damage: attack.damage,
-    damageType: 'slashing' as DamageTypeId,
+    damageType: inferDamageType(attack.name, attack.damage),
     range,
     type: range > 5 ? 'ranged' : 'melee',
   };
@@ -114,7 +227,7 @@ function convertLegacyAttack(attack: LegacyCombatEnemy['attacks'][0]): Attack {
 
 function convertLegacyCondition(cond: { id: string; source: string; duration: number }): ActiveCondition {
   return {
-    id: cond.id as any,
+    id: validateConditionId(cond.id),
     source: cond.source,
     duration: cond.duration,
   };
@@ -145,7 +258,7 @@ export function legacyEnemyToCombatant(enemy: LegacyCombatEnemy): Combatant {
       immunities: (enemy.damageImmunities ?? []) as DamageTypeId[],
       vulnerabilities: (enemy.damageVulnerabilities ?? []) as DamageTypeId[],
       specialResistances: [],
-      conditionImmunities: (enemy.conditionImmunities ?? []) as any[],
+      conditionImmunities: (enemy.conditionImmunities ?? []).map(validateConditionId),
     },
     movementUsed: enemy.speed - (enemy.movementRemaining ?? enemy.speed),
     actionUsed: false,
@@ -163,7 +276,7 @@ export function legacyCompanionToCombatant(companion: LegacyCombatCompanion): Co
     name: a.name,
     toHit: a.toHit,
     damage: a.damage,
-    damageType: 'slashing' as DamageTypeId,
+    damageType: inferDamageType(a.name, a.damage),
     range: a.range?.includes('Ranged') ? 120 : 5,
     type: a.range?.includes('Ranged') ? 'ranged' : 'melee',
   }));
@@ -246,11 +359,11 @@ export function legacyToNewCombatState(
     attacks: playerData.attacks,
     isActive: legacy.playerCurrentHp > 0,
     conditions: legacy.playerConditions.map(c => ({
-      id: c.id as any,
+      id: validateConditionId(c.id),
       source: c.source,
       duration: c.duration,
       saveEndOfTurn: c.saveDC && c.saveType ? {
-        ability: c.saveType as any,
+        ability: validateAbilityType(c.saveType),
         dc: c.saveDC,
       } : undefined,
     })),
