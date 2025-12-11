@@ -193,40 +193,32 @@ import healingIcon from "@assets/generated_images/healing_magic_icon.png";
 import potionIcon from "@assets/generated_images/health_potion_icon.png";
 import endTurnIcon from "@assets/generated_images/end_turn_icon.png";
 
-import ancientOakTree from "@assets/generated_images/ancient_oak_tree_sprite.png";
-import curvedBirchTree from "@assets/generated_images/curved_birch_tree_sprite.png";
-import tallElmTree from "@assets/generated_images/tall_elm_tree_sprite.png";
-import autumnOakTree from "@assets/generated_images/autumn_oak_tree_sprite.png";
-import gnarledOakTree from "@assets/generated_images/gnarled_oak_tree_sprite.png";
-import twistedRootTree from "@assets/generated_images/twisted_root_tree_sprite.png";
-import brightMapleTree from "@assets/generated_images/bright_maple_tree_sprite.png";
-import pineTree from "@assets/generated_images/pine_tree_sprite.png";
+import oakTreeClean from "@assets/generated_images/oak_tree_sprite_no_shadow_clean.png";
+import pineTreeClean from "@assets/generated_images/pine_tree_sprite_no_shadow_clean.png";
+import bushClean from "@assets/generated_images/bush_shrub_sprite_no_shadow_clean.png";
+import isometricOak from "@assets/generated_images/isometric_oak_tree_sprite_clean.png";
+import isometricPine from "@assets/generated_images/isometric_pine_tree_sprite_clean.png";
+import isometricBush from "@assets/generated_images/isometric_bush_sprite_clean.png";
 
 const TREE_SPRITES = [
-  ancientOakTree,
-  curvedBirchTree,
-  tallElmTree,
-  autumnOakTree,
-  gnarledOakTree,
-  twistedRootTree,
-  brightMapleTree,
-  pineTree,
+  oakTreeClean,
+  pineTreeClean,
+  isometricOak,
+  isometricPine,
 ];
 
 const FOREST_TREE_SPRITES = [
-  ancientOakTree,
-  curvedBirchTree,
-  tallElmTree,
-  gnarledOakTree,
-  twistedRootTree,
-  brightMapleTree,
+  oakTreeClean,
+  isometricOak,
+  pineTreeClean,
+  isometricPine,
 ];
 
 const OUTDOOR_TREE_SPRITES = [
-  autumnOakTree,
-  curvedBirchTree,
-  brightMapleTree,
-  pineTree,
+  oakTreeClean,
+  pineTreeClean,
+  bushClean,
+  isometricBush,
 ];
 
 interface QuestTemplate {
