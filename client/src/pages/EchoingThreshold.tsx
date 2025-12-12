@@ -5269,6 +5269,27 @@ export default function EchoingThreshold() {
   const attackEnemyGlobal = useCallback((enemy: CombatEnemy) => {
     if (!combatState || !character || combatState.playerActionUsed || !isPlayerTurnGlobal) return;
     
+    // Cannot attack while unconscious - check for TPK and return to inn
+    if (combatState.playerIsUnconscious || combatState.playerCurrentHp <= 0) {
+      const hasActiveCompanions = combatState.companions?.some(c => c.isActive && !c.isUnconscious);
+      if (!hasActiveCompanions) {
+        toast({
+          title: "Defeated!",
+          description: "You have fallen in battle with no allies to save you. Retreating to the inn...",
+          variant: "destructive",
+        });
+        setTimeout(() => {
+          setCombatState(null);
+          setSelectedEnemy(null);
+          setGameMode("inn");
+          setMapState(null);
+          bossPhaseControllerRef.current = null;
+          setBossPhaseState(null);
+        }, 1000);
+      }
+      return;
+    }
+    
     // RESTORED: Legacy attack system - directly calculate and apply damage
     const equipment = character.equipment as { mainHandWeapon?: string; weapon?: string } | null;
     const mainHandName = equipment?.mainHandWeapon || equipment?.weapon;
@@ -5342,6 +5363,27 @@ export default function EchoingThreshold() {
 
   const endPlayerTurnGlobal = useCallback(async () => {
     if (!combatState || !isPlayerTurnGlobal || !character) return;
+    
+    // Check for defeat: player unconscious/dead with no active companions
+    if (combatState.playerIsUnconscious || combatState.playerCurrentHp <= 0) {
+      const hasActiveCompanions = combatState.companions?.some(c => c.isActive && !c.isUnconscious);
+      if (!hasActiveCompanions) {
+        toast({
+          title: "Defeated!",
+          description: "You have fallen in battle with no allies to save you. Retreating to the inn...",
+          variant: "destructive",
+        });
+        setTimeout(() => {
+          setCombatState(null);
+          setSelectedEnemy(null);
+          setGameMode("inn");
+          setMapState(null);
+          bossPhaseControllerRef.current = null;
+          setBossPhaseState(null);
+        }, 1000);
+        return;
+      }
+    }
     
     console.log('[END TURN] Starting turn processing...');
     console.log('[END TURN] Turn order:', combatState.turnOrder);
