@@ -388,6 +388,7 @@ export function buildSpellsData(
 export type SpellEffectType = 'damage' | 'healing' | 'buff' | 'debuff' | 'utility' | 'summon' | 'control';
 export type DamageType = 'fire' | 'cold' | 'lightning' | 'thunder' | 'acid' | 'poison' | 'necrotic' | 'radiant' | 'force' | 'psychic' | 'bludgeoning' | 'piercing' | 'slashing';
 export type SaveType = 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha';
+export type TargetType = 'self' | 'ally' | 'enemy' | 'any';
 
 export interface SpellEffect {
   type: SpellEffectType;
@@ -417,6 +418,7 @@ export interface SpellEffect {
   range?: string;
   selfOnly?: boolean;
   targetType?: 'creature' | 'self' | 'area' | 'object';
+  allowedTargets?: TargetType[]; // Who can be targeted: self, ally, enemy, any
 }
 
 // Predefined spell effects for common D&D 5e spells
@@ -897,6 +899,7 @@ export const SPELL_EFFECTS: Record<string, SpellEffect> = {
     healing: { dice: 1, sides: 8, perLevel: { dice: 1, sides: 8 } },
     range: 'Touch',
     targetType: 'creature',
+    allowedTargets: ['self', 'ally'],
   },
   'healing-word': {
     type: 'healing',
@@ -905,6 +908,7 @@ export const SPELL_EFFECTS: Record<string, SpellEffect> = {
     healing: { dice: 1, sides: 4, perLevel: { dice: 1, sides: 4 } },
     range: '60 feet',
     targetType: 'creature',
+    allowedTargets: ['self', 'ally'],
   },
   'goodberry': {
     type: 'healing',
@@ -1634,4 +1638,42 @@ export function consumeSpellSlot(
     ...slotsUsed,
     [levelStr]: (slotsUsed[levelStr] || 0) + 1,
   };
+}
+
+// Get allowed targets for a spell with smart defaults
+export function getAllowedTargets(effect: SpellEffect): TargetType[] {
+  // If explicitly defined, use that
+  if (effect.allowedTargets) {
+    return effect.allowedTargets;
+  }
+  
+  // Smart defaults based on spell type
+  if (effect.selfOnly || effect.targetType === 'self') {
+    return ['self'];
+  }
+  
+  if (effect.type === 'healing') {
+    return ['self', 'ally'];
+  }
+  
+  if (effect.type === 'damage') {
+    return ['enemy'];
+  }
+  
+  if (effect.type === 'buff') {
+    return ['self', 'ally'];
+  }
+  
+  if (effect.type === 'debuff' || effect.type === 'control') {
+    return ['enemy'];
+  }
+  
+  // Default to any target
+  return ['any'];
+}
+
+// Check if a target type is valid for a spell
+export function isValidTarget(effect: SpellEffect, targetType: TargetType): boolean {
+  const allowed = getAllowedTargets(effect);
+  return allowed.includes('any') || allowed.includes(targetType);
 }
