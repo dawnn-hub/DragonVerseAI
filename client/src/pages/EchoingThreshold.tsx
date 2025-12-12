@@ -5797,13 +5797,13 @@ export default function EchoingThreshold() {
       
       // Check if targeting a companion
       if (targetCompanionId) {
-        const targetCompanion = currentCompanions.find(c => c.id === targetCompanionId);
+        const targetCompanion = partyMembers.find(c => c.id === targetCompanionId);
         if (targetCompanion) {
           const actualHealing = Math.min(totalHealing, targetCompanion.maxHp - targetCompanion.currentHp);
           const newHp = Math.min(targetCompanion.currentHp + totalHealing, targetCompanion.maxHp);
           
           // Update companion HP
-          setCurrentCompanions(prev => prev.map(c => {
+          setPartyMembers(prev => prev.map(c => {
             if (c.id === targetCompanionId) {
               return {
                 ...c,
@@ -6070,7 +6070,7 @@ export default function EchoingThreshold() {
     }
     
     return true;
-  }, [character, combatState, addDiceRoll, addActivityLog, toast, id, endCombatGlobal, getSpellcastingAbilityScore, getSpellAttackBonus, getSpellSaveDC, currentCompanions, setCurrentCompanions]);
+  }, [character, combatState, addDiceRoll, addActivityLog, toast, id, endCombatGlobal, getSpellcastingAbilityScore, getSpellAttackBonus, getSpellSaveDC, partyMembers, setPartyMembers]);
 
   const handleQuickSlotAction = useCallback((action: QuickSlotAction) => {
     if (!character) return;
