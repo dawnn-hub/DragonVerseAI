@@ -61,7 +61,9 @@ export function useRestMechanics(options: UseRestMechanicsOptions): UseRestMecha
         })
       });
 
-      queryClient.invalidateQueries({ queryKey: ['/api/threshold', character.id] });
+      // Invalidate the correct query keys to refresh character data
+      queryClient.invalidateQueries({ queryKey: ["threshold-session", character.id] });
+      queryClient.invalidateQueries({ queryKey: ["/api/characters", character.id] });
 
       const totalSlots = Object.values(slotsMax).reduce((sum, n) => sum + n, 0);
       toast({
