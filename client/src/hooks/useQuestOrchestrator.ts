@@ -32,6 +32,7 @@ export interface UseQuestOrchestratorResult {
   
   checkEncounterTrigger: (q: number, r: number) => PlannedEncounter | null;
   markEncounterComplete: (encounterId: string, success: boolean) => void;
+  triggerEncounterById: (encounterId: string) => PlannedEncounter | null;
   usePortal: (portalId: string) => MapZone | null;
   getPortalState: (portalId: string) => { isLocked: boolean; requiredItems?: string[] } | null;
 }
@@ -189,6 +190,15 @@ export function useQuestOrchestrator(
     syncState();
   }, [syncState]);
 
+  const triggerEncounterById = useCallback((encounterId: string): PlannedEncounter | null => {
+    if (!orchestratorRef.current) return null;
+    const encounter = orchestratorRef.current.triggerEncounterById(encounterId);
+    if (encounter) {
+      syncState();
+    }
+    return encounter;
+  }, [syncState]);
+
   const usePortalFn = useCallback((portalId: string): MapZone | null => {
     if (!orchestratorRef.current) return null;
     const state = orchestratorRef.current.getState();
@@ -241,6 +251,7 @@ export function useQuestOrchestrator(
     cleanup,
     checkEncounterTrigger,
     markEncounterComplete,
+    triggerEncounterById,
     usePortal: usePortalFn,
     getPortalState,
   };
