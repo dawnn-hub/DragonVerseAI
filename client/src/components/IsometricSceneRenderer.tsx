@@ -12,12 +12,12 @@ import swampTile from '@assets/generated_images/natural_isometric_swamp_tile_cle
 import caveTile from '@assets/generated_images/natural_isometric_cave_tile_clean.png';
 import sandTile from '@assets/generated_images/natural_isometric_sand_tile_clean.png';
 
-import oakTreeSprite from '@assets/generated_images/hq_isometric_oak_tree_asset.png';
-import pineTreeSprite from '@assets/generated_images/hq_isometric_pine_tree_asset.png';
-import boulderSprite from '@assets/generated_images/hq_isometric_boulder_asset.png';
+import oakTreeSprite from '@assets/generated_images/transparent_oak_tree_sprite.png';
+import pineTreeSprite from '@assets/generated_images/transparent_pine_tree_sprite.png';
+import boulderSprite from '@assets/generated_images/transparent_boulder_sprite.png';
 import chestSprite from '@assets/generated_images/isometric_treasure_chest_sprite_clean.png';
-import bushSprite from '@assets/generated_images/hq_isometric_bush_asset.png';
-import ruinsSprite from '@assets/generated_images/hq_isometric_ruins_pillar_asset.png';
+import bushSprite from '@assets/generated_images/transparent_bush_sprite.png';
+import ruinsSprite from '@assets/generated_images/transparent_ruins_pillar_sprite.png';
 
 import warriorSprite from '@assets/generated_images/isometric_warrior_character_sprite_clean.png';
 import archerSprite from '@assets/generated_images/isometric_archer_character_sprite_clean.png';
