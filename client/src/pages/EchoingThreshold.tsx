@@ -2038,7 +2038,7 @@ export default function EchoingThreshold() {
   const [showMerchantDialog, setShowMerchantDialog] = useState(false);
   const [showQuestLog, setShowQuestLog] = useState(false);
   
-  const [gameMode, setGameMode] = useState<"inn" | "exploration" | "combat">("inn");
+  const [gameMode, setGameMode] = useState<"inn" | "exploration" | "combat" | "quest_exploration">("inn");
   const [mapState, setMapState] = useState<MapState | null>(null);
   const [hoveredHex, setHoveredHex] = useState<HexCell | null>(null);
   const [movementRange, setMovementRange] = useState<Set<string>>(new Set());
@@ -3247,6 +3247,71 @@ export default function EchoingThreshold() {
               roundsCast: 0
             };
             updatedCompanionState.concentration = updatedCompanionData.concentration;
+          }
+          
+          // Handle damage spells (cantrips and leveled)
+          if (action.damage && action.targetId) {
+            const target = updatedEnemies.find(e => e.id === action.targetId);
+            if (target && target.isActive) {
+              const spellMod = Math.floor((companion.abilityScores.wis - 10) / 2);
+              const intMod = Math.floor((companion.abilityScores.int - 10) / 2);
+              const castingMod = companion.class.toLowerCase() === 'wizard' ? intMod : spellMod;
+              const spellAttackBonus = castingMod + Math.floor((companion.level - 1) / 4) + 2;
+              const spellSaveDC = 8 + spellAttackBonus;
+              
+              // Determine if this is a spell attack or save-based
+              const isSpellAttack = action.spellName === 'Firebolt' || action.spellName === 'Fire Bolt' || 
+                                   action.spellName === 'Ray of Frost' || action.spellName === 'Eldritch Blast' ||
+                                   action.spellName === 'Chill Touch' || action.spellName === 'Shocking Grasp';
+              
+              if (isSpellAttack) {
+                // Roll spell attack
+                const attackRoll = Math.floor(Math.random() * 20) + 1;
+                const totalAttack = attackRoll + spellAttackBonus;
+                const isCrit = attackRoll === 20;
+                
+                if (isCrit || (attackRoll !== 1 && totalAttack >= target.ac)) {
+                  let damage = rollDice(action.damage);
+                  if (isCrit) damage *= 2;
+                  
+                  const newHp = Math.max(0, target.currentHp - damage);
+                  updatedEnemies = updatedEnemies.map(e =>
+                    e.id === target.id ? { ...e, currentHp: newHp, isActive: newHp > 0 } : e
+                  );
+                  
+                  logs.push(isCrit
+                    ? `  └ CRITICAL! Deals ${damage} damage to ${target.name}!`
+                    : `  └ Hits ${target.name} (${totalAttack} vs AC ${target.ac}) for ${damage} damage!`);
+                  
+                  if (newHp <= 0) {
+                    logs.push(`  └ ${target.name} is defeated!`);
+                  }
+                } else {
+                  logs.push(`  └ Misses ${target.name}! (${totalAttack} vs AC ${target.ac})`);
+                }
+              } else {
+                // Save-based spell (Sacred Flame, etc.)
+                const saveRoll = Math.floor(Math.random() * 20) + 1;
+                const enemySaveMod = 0;
+                const totalSave = saveRoll + enemySaveMod;
+                
+                if (totalSave < spellSaveDC) {
+                  const damage = rollDice(action.damage);
+                  const newHp = Math.max(0, target.currentHp - damage);
+                  updatedEnemies = updatedEnemies.map(e =>
+                    e.id === target.id ? { ...e, currentHp: newHp, isActive: newHp > 0 } : e
+                  );
+                  
+                  logs.push(`  └ ${target.name} fails save (${totalSave} vs DC ${spellSaveDC})! Takes ${damage} damage!`);
+                  
+                  if (newHp <= 0) {
+                    logs.push(`  └ ${target.name} is defeated!`);
+                  }
+                } else {
+                  logs.push(`  └ ${target.name} saves! (${totalSave} vs DC ${spellSaveDC})`);
+                }
+              }
+            }
           }
           
           if (action.spellName === 'Healing Word' || action.spellName === 'Cure Wounds') {

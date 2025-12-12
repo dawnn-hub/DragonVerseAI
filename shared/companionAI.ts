@@ -477,6 +477,7 @@ export interface CompanionAction {
   targetPosition?: CombatPosition;
   spellName?: string;
   spellLevel?: number;
+  damage?: string;
   abilityName?: string;
   path?: CombatPosition[];
   movementUsed?: number;
@@ -619,6 +620,7 @@ export function planHealerTurn(
               targetPosition: nearestEnemy.position,
               spellName: cantrip,
               spellLevel: 0,
+              damage: spellData.damage,
               message: `${companion.name} casts ${cantrip} at the enemy!`
             });
           }
@@ -947,6 +949,7 @@ export function planControllerTurn(
   if (!companion.actionUsed) {
     const cantrip = companion.knownCantrips.find(c => DAMAGE_SPELLS[c]);
     if (cantrip) {
+      const spellData = DAMAGE_SPELLS[cantrip];
       const nearestEnemy = activeEnemies[0];
       actions.push({
         type: 'spell',
@@ -954,6 +957,7 @@ export function planControllerTurn(
         spellLevel: 0,
         targetId: nearestEnemy.id,
         targetPosition: nearestEnemy.position,
+        damage: spellData.damage,
         message: `${companion.name} casts ${cantrip}!`
       });
     }
