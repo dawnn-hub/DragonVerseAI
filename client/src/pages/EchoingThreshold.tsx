@@ -3318,14 +3318,19 @@ export default function EchoingThreshold() {
           if (action.spellName === 'Healing Word' || action.spellName === 'Cure Wounds') {
             const wisMod = Math.floor((companion.abilityScores.wis - 10) / 2);
             const healDice = action.spellName === 'Healing Word' ? '1d4' : '1d8';
-            const healing = rollDice(healDice) + wisMod;
+            const diceRoll = rollDice(healDice);
+            // CRITICAL: Healing is always at least 1 HP per PHB rules (minimum 1)
+            const healing = Math.max(1, diceRoll + wisMod);
             
             // Actually apply the healing to the target!
             if (action.targetId === 'player') {
               playerHealing += healing;
               logs.push(`  └ Heals you for ${healing} HP!`);
             } else if (action.targetId) {
-              // Target is a companion
+              // Target is a companion - find target name for display
+              const targetCompanion = companions.find(c => c.id === action.targetId);
+              const targetName = targetCompanion?.name || action.targetId.replace('companion-', '');
+              
               if (action.targetId === companion.id) {
                 // Self-heal
                 updatedCompanionData.currentHp = Math.min(updatedCompanionData.maxHp, updatedCompanionData.currentHp + healing);
@@ -3337,7 +3342,7 @@ export default function EchoingThreshold() {
               } else {
                 // Heal another companion
                 updatedOtherCompanions.push({ id: action.targetId, healing });
-                logs.push(`  └ Heals ${action.targetId} for ${healing} HP!`);
+                logs.push(`  └ Heals ${targetName} for ${healing} HP!`);
               }
             } else {
               logs.push(`  └ Heals for ${healing} HP!`);
@@ -6976,6 +6981,17 @@ export default function EchoingThreshold() {
             onPortalUse={handlePortalUse}
             onQuestEncounterTrigger={handleQuestEncounterTrigger}
             onLootCollect={handleLootCollect}
+            onSelectCompanion={(companionId) => {
+              // Update selectedCompanion state for healing spell targeting
+              if (companionId) {
+                // Normalize ID: SoloExploration uses "companion-" prefix, partyMembers uses raw IDs
+                const rawId = companionId.startsWith('companion-') ? companionId.slice(10) : companionId;
+                const companion = partyMembers.find(c => c.id === rawId);
+                setSelectedCompanion(companion || null);
+              } else {
+                setSelectedCompanion(null);
+              }
+            }}
           />
         </div>
         

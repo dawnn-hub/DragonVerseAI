@@ -197,6 +197,7 @@ interface SoloExplorationProps {
   onPortalUse?: (portalId: string, targetZoneId: string) => void;
   onQuestEncounterTrigger?: (encounterId: string, position: { q: number; r: number }) => void;
   onLootCollect?: (itemId: string, position: { q: number; r: number }) => void;
+  onSelectCompanion?: (companionId: string | null) => void;
 }
 
 export function SoloExploration({
@@ -238,7 +239,8 @@ export function SoloExploration({
   portalData,
   onPortalUse,
   onQuestEncounterTrigger,
-  onLootCollect
+  onLootCollect,
+  onSelectCompanion
 }: SoloExplorationProps) {
   const [zone, setZone] = useState<MapZone | null>(null);
   const [playerPosition, setPlayerPosition] = useState({ q: 0, r: 0 });
@@ -549,8 +551,22 @@ export function SoloExploration({
       if (enemy) {
         onSelectEnemy(enemy);
       }
+      // Clear companion selection when enemy is selected
+      if (onSelectCompanion) {
+        onSelectCompanion(null);
+      }
+    } else if (type === 'companion' && onSelectCompanion) {
+      // Notify parent about companion selection for healing spell targeting
+      onSelectCompanion(id);
+      // Clear enemy selection when companion is selected
+      if (onSelectEnemy) {
+        onSelectEnemy(null);
+      }
+    } else if (type === 'player' && onSelectCompanion) {
+      // Clear companion selection when player is selected (self-target)
+      onSelectCompanion(null);
     }
-  }, [combatState, onSelectEnemy]);
+  }, [combatState, onSelectEnemy, onSelectCompanion]);
   
   const handleHexClick = useCallback((q: number, r: number) => {
     if (!zone || !travelState) return;
