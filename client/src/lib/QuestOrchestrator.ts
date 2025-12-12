@@ -226,6 +226,29 @@ export class QuestOrchestrator {
     return null;
   }
   
+  triggerEncounterById(encounterId: string): PlannedEncounter | null {
+    if (this.state.isInCombat) return null;
+    
+    const encounter = this.state.encounters.find(e => e.id === encounterId);
+    if (!encounter) return null;
+    if (this.state.progress.defeatedEncounters.includes(encounterId)) return null;
+    
+    this.state.activeEncounter = encounter;
+    this.state.isInCombat = true;
+    
+    this.emitEvent({
+      type: 'encounter_triggered',
+      data: { 
+        encounterId: encounter.id,
+        difficulty: encounter.difficulty,
+        enemies: encounter.enemies.length
+      },
+      timestamp: Date.now()
+    });
+    
+    return encounter;
+  }
+  
   checkBossEncounterTrigger(playerPosition: { q: number; r: number }): PlannedBossEncounter | null {
     if (!this.state.bossEncounter || this.state.isInCombat) return null;
     if (this.state.progress.bossDefeated) return null;

@@ -178,6 +178,25 @@ interface SoloExplorationProps {
   onUseItem?: (itemName: string) => void;
   onPlayerCombatMove?: (newPos: { q: number; r: number }, movementCost: number) => void;
   onDash?: () => void;
+  questZone?: MapZone;
+  plannedEncounters?: Array<{
+    id: string;
+    hexPosition: { q: number; r: number };
+    difficulty: string;
+    monsterIds: string[];
+    triggerRadius: number;
+    triggered: boolean;
+  }>;
+  portalData?: Array<{
+    id: string;
+    type: 'entrance' | 'exit' | 'locked' | 'bidirectional';
+    position: { q: number; r: number };
+    targetZoneId?: string;
+    isLocked: boolean;
+  }>;
+  onPortalUse?: (portalId: string, targetZoneId: string) => void;
+  onQuestEncounterTrigger?: (encounterId: string, position: { q: number; r: number }) => void;
+  onLootCollect?: (itemId: string, position: { q: number; r: number }) => void;
 }
 
 export function SoloExploration({
@@ -213,7 +232,13 @@ export function SoloExploration({
   onUseAbility,
   onUseItem,
   onPlayerCombatMove,
-  onDash
+  onDash,
+  questZone,
+  plannedEncounters,
+  portalData,
+  onPortalUse,
+  onQuestEncounterTrigger,
+  onLootCollect
 }: SoloExplorationProps) {
   const [zone, setZone] = useState<MapZone | null>(null);
   const [playerPosition, setPlayerPosition] = useState({ q: 0, r: 0 });
@@ -240,6 +265,7 @@ export function SoloExploration({
   const [narrativeEntries, setNarrativeEntries] = useState<CombatLogEntry[]>([]);
   const [inventoryTab, setInventoryTab] = useState<'equipment' | 'inventory' | 'spells'>('equipment');
   const [selectedTargetId, setSelectedTargetId] = useState<string | null>(null);
+  const localTriggeredEncountersRef = useRef<Set<string>>(new Set());
   
   const addNarrativeEntry = useCallback((message: string, type: CombatLogEntry['type']) => {
     const entry: CombatLogEntry = {
@@ -254,7 +280,21 @@ export function SoloExploration({
   const stableSeedRef = useRef<number | null>(null);
   
   useEffect(() => {
-    // Use provided seed, or create one on first mount and keep it stable
+    // Reset local triggered encounters tracking when zone changes
+    localTriggeredEncountersRef.current.clear();
+    
+    // If quest zone is provided, use it directly instead of generating
+    if (questZone) {
+      setZone(questZone);
+      const entrance = questZone.entrances[0] || { q: Math.floor(questZone.width / 2), r: Math.floor(questZone.height / 2) };
+      setPlayerPosition(entrance);
+      setTravelState(createTravelState(questZone.biome as BiomeType));
+      addLog(`You enter ${questZone.name}. ${questZone.description || 'The area stretches before you.'}`, 'system');
+      addNarrativeEntry(`You enter ${questZone.name}.`, 'exploration');
+      return;
+    }
+    
+    // Fallback to legacy map generation for non-quest exploration
     if (stableSeedRef.current === null) {
       stableSeedRef.current = mapSeed ?? Date.now();
     }
@@ -269,9 +309,8 @@ export function SoloExploration({
     
     addLog(`You enter ${newZone.name}. ${newZone.description}`, 'system');
     addNarrativeEntry(`You enter ${newZone.name}.`, 'exploration');
-    // Only regenerate map if biome or mapSize TRULY changes, not on every render
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [biome, mapSize]);
+  }, [questZone, biome, mapSize]);
   
   const calculateVisibility = useCallback((pos: { q: number; r: number }) => {
     if (!zone) return new Set<string>();
@@ -611,6 +650,24 @@ export function SoloExploration({
       
       currentTravelState = updateTravelState(currentTravelState, hex);
       
+      // Check for quest-planned encounters first
+      if (plannedEncounters && onQuestEncounterTrigger) {
+        const questEnc = plannedEncounters.find(enc => 
+          !enc.triggered && 
+          !localTriggeredEncountersRef.current.has(enc.id) &&
+          hexDistance(finalPosition.q, finalPosition.r, enc.hexPosition.q, enc.hexPosition.r) <= enc.triggerRadius
+        );
+        if (questEnc) {
+          // Mark as triggered locally immediately to prevent re-triggering
+          localTriggeredEncountersRef.current.add(questEnc.id);
+          setPlayerPosition(finalPosition);
+          setTravelState(currentTravelState);
+          addLog(`Enemies ahead! You've encountered a ${questEnc.difficulty} threat!`, 'encounter');
+          onQuestEncounterTrigger(questEnc.id, finalPosition);
+          return;
+        }
+      }
+      
       const encounterResult = checkForEncounter(
         currentTravelState,
         hex,
@@ -645,7 +702,17 @@ export function SoloExploration({
     if (targetHex.pointOfInterest === 'exit') {
       addLog(`You've found an exit from this area!`, 'discovery');
     }
-  }, [zone, travelState, playerPosition, character, companions, addLog, highlightedHexes, hexMovementData, combatState, onSelectEnemy, onPlayerCombatMove, handleSelectTarget]);
+    
+    // Check for portal at destination
+    if (portalData && onPortalUse) {
+      const portal = portalData.find(p => p.position.q === q && p.position.r === r);
+      if (portal && !portal.isLocked && portal.targetZoneId) {
+        addLog(`You approach the portal to ${portal.targetZoneId}...`, 'discovery');
+        onPortalUse(portal.id, portal.targetZoneId);
+        return;
+      }
+    }
+  }, [zone, travelState, playerPosition, character, companions, addLog, highlightedHexes, hexMovementData, combatState, onSelectEnemy, onPlayerCombatMove, handleSelectTarget, plannedEncounters, onQuestEncounterTrigger, portalData, onPortalUse]);
   
   const handleEncounterResult = useCallback((result: EncounterResult, hex: HexCell) => {
     if (result.encounterType === 'event') {
@@ -753,6 +820,13 @@ export function SoloExploration({
           visibleHexes={revealedHexes}
           selectedHex={selectedHex}
           highlightedHexes={highlightedHexes}
+          portals={portalData?.map(p => ({
+            id: p.id,
+            position: p.position,
+            type: p.type,
+            targetZoneId: p.targetZoneId,
+            isLocked: p.isLocked
+          }))}
           onHexClick={handleHexClick}
           onHexHover={handleHexHover}
         />

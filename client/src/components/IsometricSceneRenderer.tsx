@@ -12,12 +12,12 @@ import swampTile from '@assets/generated_images/natural_isometric_swamp_tile_cle
 import caveTile from '@assets/generated_images/natural_isometric_cave_tile_clean.png';
 import sandTile from '@assets/generated_images/natural_isometric_sand_tile_clean.png';
 
-import oakTreeSprite from '@assets/generated_images/isometric_oak_tree_no_shadow.png';
-import pineTreeSprite from '@assets/generated_images/isometric_pine_tree_no_shadow.png';
-import boulderSprite from '@assets/generated_images/isometric_boulder_sprite_clean.png';
+import oakTreeSprite from '@assets/generated_images/hq_isometric_oak_tree_asset.png';
+import pineTreeSprite from '@assets/generated_images/hq_isometric_pine_tree_asset.png';
+import boulderSprite from '@assets/generated_images/hq_isometric_boulder_asset.png';
 import chestSprite from '@assets/generated_images/isometric_treasure_chest_sprite_clean.png';
-import bushSprite from '@assets/generated_images/isometric_bush_no_shadow.png';
-import ruinsSprite from '@assets/generated_images/isometric_ruins_pillar_sprite_clean.png';
+import bushSprite from '@assets/generated_images/hq_isometric_bush_asset.png';
+import ruinsSprite from '@assets/generated_images/hq_isometric_ruins_pillar_asset.png';
 
 import warriorSprite from '@assets/generated_images/isometric_warrior_character_sprite_clean.png';
 import archerSprite from '@assets/generated_images/isometric_archer_character_sprite_clean.png';
@@ -118,6 +118,14 @@ interface Entity {
   spriteType?: string;
 }
 
+interface PortalData {
+  id: string;
+  position: Position;
+  type: 'entrance' | 'exit' | 'locked' | 'bidirectional';
+  targetZoneId: string;
+  isLocked?: boolean;
+}
+
 interface IsometricSceneRendererProps {
   zone: MapZone;
   playerPosition: Position;
@@ -125,6 +133,7 @@ interface IsometricSceneRendererProps {
   visibleHexes: Set<string>;
   selectedHex?: Position | null;
   highlightedHexes?: Set<string>;
+  portals?: PortalData[];
   onHexClick?: (q: number, r: number) => void;
   onHexHover?: (q: number, r: number | null) => void;
 }
@@ -160,6 +169,7 @@ export function IsometricSceneRenderer({
   visibleHexes,
   selectedHex,
   highlightedHexes,
+  portals,
   onHexClick,
   onHexHover
 }: IsometricSceneRendererProps) {
@@ -364,6 +374,69 @@ export function IsometricSceneRenderer({
         fogTile.poly([x - hw, y, x, y - hh, x + hw, y, x, y + hh]);
         fogTile.fill({ color: 0x0a0a15, alpha: 0.5 });
         fogLayer.addChild(fogTile);
+      }
+    }
+
+    // Render portals
+    if (portals) {
+      for (const portal of portals) {
+        if (!visibleHexes.has(hexKey(portal.position.q, portal.position.r))) continue;
+        
+        const { x, y } = hexToIsometric(portal.position.q, portal.position.r);
+        const depthIndex = (portal.position.q + portal.position.r) * 10;
+        
+        const portalContainer = new PIXI.Container();
+        portalContainer.zIndex = depthIndex + 2;
+        
+        // Portal base glow (swirling magical energy)
+        const portalColor = portal.isLocked ? 0xef4444 : 0x8b5cf6;
+        const portalGlow = portal.isLocked ? 0xfca5a5 : 0xc4b5fd;
+        
+        // Outer glow rings
+        for (let i = 4; i > 0; i--) {
+          const ring = new PIXI.Graphics();
+          ring.circle(0, -15, 18 + i * 6);
+          ring.fill({ color: portalGlow, alpha: 0.08 - i * 0.015 });
+          portalContainer.addChild(ring);
+        }
+        
+        // Portal frame (stone archway look)
+        const frame = new PIXI.Graphics();
+        frame.rect(-16, -40, 32, 45);
+        frame.fill({ color: 0x4a4a4a, alpha: 0.9 });
+        frame.stroke({ width: 2, color: 0x6b6b6b });
+        portalContainer.addChild(frame);
+        
+        // Portal inner swirl (magical vortex)
+        const innerPortal = new PIXI.Graphics();
+        innerPortal.rect(-12, -36, 24, 37);
+        innerPortal.fill({ color: portalColor, alpha: 0.85 });
+        portalContainer.addChild(innerPortal);
+        
+        // Swirling energy core
+        const energyCore = new PIXI.Graphics();
+        energyCore.circle(0, -18, 8);
+        energyCore.fill({ color: 0xffffff, alpha: 0.6 });
+        portalContainer.addChild(energyCore);
+        
+        // Portal label
+        const portalLabel = new PIXI.Text({
+          text: portal.isLocked ? 'Locked' : portal.targetZoneId.replace(/_/g, ' ').slice(0, 12),
+          style: {
+            fontFamily: 'Arial, sans-serif',
+            fontSize: 9,
+            fontWeight: 'bold',
+            fill: portal.isLocked ? 0xfca5a5 : 0xc4b5fd,
+            stroke: { color: 0x000000, width: 2 },
+          }
+        });
+        portalLabel.anchor.set(0.5, 0.5);
+        portalLabel.y = 15;
+        portalContainer.addChild(portalLabel);
+        
+        portalContainer.x = x;
+        portalContainer.y = y;
+        objectLayer.addChild(portalContainer);
       }
     }
 

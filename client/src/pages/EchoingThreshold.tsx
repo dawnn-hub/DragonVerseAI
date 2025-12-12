@@ -62,7 +62,7 @@ import { CombatLogPanel, type CombatLogEntry } from "@/components/CombatLogPanel
 import { QuickSlotBar, type QuickSlotAction } from "@/components/QuickSlotBar";
 import { TurnProgressWheel } from "@/components/TurnProgressWheel";
 import { DiceRollFeedWithState, type DiceRoll, useDiceRollFeed } from "@/components/DiceRollFeed";
-import type { BiomeType } from "@shared/mapEngine";
+import type { BiomeType, MapZone } from "@shared/mapEngine";
 import { useQuestOrchestrator } from "@/hooks/useQuestOrchestrator";
 import { useRestMechanics } from "@/hooks/useRestMechanics";
 import { convertQuestTemplateToQuestBlock } from "@/lib/questAdapter";
@@ -2086,6 +2086,22 @@ export default function EchoingThreshold() {
   const [useNewExploration, setUseNewExploration] = useState(true);
   const [explorationBiome, setExplorationBiome] = useState<BiomeType>("forest");
   const [explorationSeed, setExplorationSeed] = useState<number | null>(null);
+  const [currentQuestZone, setCurrentQuestZone] = useState<MapZone | null>(null);
+  const [currentPlannedEncounters, setCurrentPlannedEncounters] = useState<Array<{
+    id: string;
+    hexPosition: { q: number; r: number };
+    difficulty: string;
+    monsterIds: string[];
+    triggerRadius: number;
+    triggered: boolean;
+  }>>([]);
+  const [currentPortalData, setCurrentPortalData] = useState<Array<{
+    id: string;
+    type: 'entrance' | 'exit' | 'locked' | 'bidirectional';
+    position: { q: number; r: number };
+    targetZoneId?: string;
+    isLocked: boolean;
+  }>>([]);
   const [gameTime, setGameTime] = useState<GameTime>(() => getGameTimeFromReal());
   
   const combatController = useCombatController({
@@ -2729,6 +2745,30 @@ export default function EchoingThreshold() {
       });
       return;
     }
+    
+    // Store the quest zone and encounters for SoloExploration
+    setCurrentQuestZone(orchestratorZone);
+
+    // Convert planned encounters to the format SoloExploration expects
+    const plannedEncountersForUI = orchestratorState.encounters.map(enc => ({
+      id: enc.id,
+      hexPosition: enc.hexPosition,
+      difficulty: enc.difficulty,
+      monsterIds: enc.enemies.map(e => e.monsterId),
+      triggerRadius: enc.triggerRadius || 2,
+      triggered: false
+    }));
+    setCurrentPlannedEncounters(plannedEncountersForUI);
+
+    // Convert portal data from zone
+    const portalsForUI = (orchestratorZone.portals || []).map(p => ({
+      id: p.id,
+      type: p.type as 'entrance' | 'exit' | 'locked' | 'bidirectional',
+      position: p.position,
+      targetZoneId: p.targetZoneId,
+      isLocked: p.type === 'locked' || !!p.unlockCondition
+    }));
+    setCurrentPortalData(portalsForUI);
     
     setExplorationBiome(zoneDef.biome as BiomeType);
     // Generate a new seed for this zone
@@ -5990,6 +6030,161 @@ export default function EchoingThreshold() {
     }
   }, [character, selectedEnemy, combatState, toast, addActivityLog, attackEnemyGlobal, addDiceRoll, resolveSpellCast, handleInteract]);
 
+  const handlePortalUse = useCallback((portalId: string, targetZoneId: string) => {
+    const success = questOrchestrator.transitionZone(targetZoneId);
+    if (success) {
+      const newState = questOrchestrator.state;
+      if (newState?.currentZone) {
+        setCurrentQuestZone(newState.currentZone);
+        setExplorationBiome(newState.currentZoneDef?.biome as BiomeType || 'forest');
+        
+        // Update encounters for new zone
+        const newEncounters = newState.encounters.map(enc => ({
+          id: enc.id,
+          hexPosition: enc.hexPosition,
+          difficulty: enc.difficulty,
+          monsterIds: enc.enemies.map(e => e.monsterId),
+          triggerRadius: enc.triggerRadius || 2,
+          triggered: false
+        }));
+        setCurrentPlannedEncounters(newEncounters);
+        
+        // Update portals for new zone
+        const newPortals = (newState.currentZone.portals || []).map(p => ({
+          id: p.id,
+          type: p.type as 'entrance' | 'exit' | 'locked' | 'bidirectional',
+          position: p.position,
+          targetZoneId: p.targetZoneId,
+          isLocked: p.type === 'locked' || !!p.unlockCondition
+        }));
+        setCurrentPortalData(newPortals);
+        
+        toast({
+          title: "Zone Transition",
+          description: `Entering ${newState.currentZoneDef?.name || 'new area'}...`,
+        });
+      }
+    }
+  }, [questOrchestrator, toast]);
+
+  const handleQuestEncounterTrigger = useCallback((encounterId: string, position: { q: number; r: number }) => {
+    if (!character) return;
+    
+    // Use orchestrator to trigger the encounter - this sets activeEncounter and isInCombat
+    const encounter = questOrchestrator.triggerEncounterById(encounterId);
+    if (!encounter) return;
+    
+    // Mark encounter as triggered in our local state for UI
+    setCurrentPlannedEncounters(prev => prev.map(e => 
+      e.id === encounterId ? { ...e, triggered: true } : e
+    ));
+    
+    // Spawn combat using quest encounter's planned enemies
+    const combatOrigin = position;
+    const enemies: CombatEnemy[] = encounter.enemies.map((plannedEnemy, idx) => {
+      const monsterTemplate = ENCOUNTER_MONSTERS[plannedEnemy.monsterId] || ENCOUNTER_MONSTERS.wolf;
+      
+      return createCombatEnemy(
+        {
+          ...monsterTemplate,
+          name: monsterTemplate.name,
+          maxHp: monsterTemplate.maxHp,
+          currentHp: monsterTemplate.currentHp || monsterTemplate.maxHp,
+        },
+        `quest-enemy-${encounterId}-${idx}`,
+        { q: plannedEnemy.position.q - combatOrigin.q, r: plannedEnemy.position.r - combatOrigin.r },
+        10 + idx
+      );
+    });
+    
+    // Track encountered monsters in bestiary
+    const monsterTypes = encounter.enemies.map(e => e.monsterId);
+    trackEncounteredMonsters(monsterTypes);
+    
+    // Create combat companions from party members
+    const companionCombatants: CombatCompanion[] = partyMembers.map((companion, idx) => {
+      const dexMod = Math.floor((getAbilityMod(NPC_CLASS_TEMPLATES[companion.class.toLowerCase()]?.baseStats.dex || 10)));
+      const initiative = Math.floor(Math.random() * 20) + 1 + dexMod;
+      return createCombatCompanion(
+        companion,
+        { q: combatOrigin.q + (idx % 2 === 0 ? -1 : 1), r: combatOrigin.r + (idx < 2 ? -1 : 1) },
+        initiative
+      );
+    });
+    
+    const normalizedCompanions = companionCombatants.map(c => ({
+      ...c,
+      position: {
+        q: c.position.q - combatOrigin.q,
+        r: c.position.r - combatOrigin.r,
+      },
+    }));
+    
+    const playerDexMod = Math.floor(((character?.dex || 10) - 10) / 2);
+    const playerInitiative = Math.floor(Math.random() * 20) + 1 + playerDexMod;
+    
+    const turnOrder: { id: string; type: "player" | "enemy" | "companion"; initiative: number }[] = [
+      { id: "player", type: "player" as const, initiative: playerInitiative },
+      ...enemies.map(e => ({ id: e.id, type: "enemy" as const, initiative: e.initiative })),
+      ...normalizedCompanions.map(c => ({ id: c.id, type: "companion" as const, initiative: c.initiative }))
+    ].sort((a, b) => b.initiative - a.initiative);
+    
+    const charMaxHp = calculateMaxHP(character);
+    const charCurrentHp = charMaxHp;
+    
+    const initiativeStateForQuest = createInitiativeState(
+      playerDexMod,
+      { q: 0, r: 0 },
+      charCurrentHp,
+      charMaxHp,
+      enemies.map(e => ({
+        id: e.id,
+        name: e.name,
+        dexMod: 0,
+        position: e.position,
+        currentHp: e.currentHp,
+        maxHp: e.maxHp
+      })),
+      normalizedCompanions.map(c => ({
+        id: c.id,
+        name: c.name,
+        dexMod: Math.floor((c.abilityScores.dex - 10) / 2),
+        position: c.position,
+        currentHp: c.currentHp,
+        maxHp: c.maxHp
+      }))
+    );
+    
+    const newQuestCombatState = createInitialCombatState(
+      enemies,
+      turnOrder,
+      charCurrentHp,
+      charMaxHp,
+      { q: 0, r: 0 },
+      combatOrigin,
+      { 
+        companions: normalizedCompanions,
+        combatLog: [`Quest encounter: ${encounter.difficulty} threat!`, ...(normalizedCompanions.length > 0 ? [`Your companions ready for battle!`] : [])], 
+        initiativeState: initiativeStateForQuest 
+      }
+    );
+    
+    setCombatState(newQuestCombatState);
+    syncToNewEngine(newQuestCombatState, character);
+    
+    addActivityLog(`Quest encounter triggered: ${encounter.difficulty} - ${enemies.length} enemies!`, 'combat');
+    toast({
+      title: "Quest Encounter!",
+      description: `${enemies.length} enemies from the quest's forces attack!`,
+      variant: "destructive"
+    });
+  }, [questOrchestrator, addActivityLog, character, partyMembers, toast, trackEncounteredMonsters, syncToNewEngine]);
+
+  const handleLootCollect = useCallback((itemId: string, position: { q: number; r: number }) => {
+    questOrchestrator.collectItem(itemId);
+    addActivityLog(`Collected quest item: ${itemId}`, 'discovery');
+  }, [questOrchestrator, addActivityLog]);
+
   const HEX_SIZE = 45;
 
   if (isLoading) {
@@ -6561,6 +6756,12 @@ export default function EchoingThreshold() {
               });
               toast({ title: "Dash!", description: `Gained ${speed}ft additional movement.` });
             }}
+            questZone={currentQuestZone ?? undefined}
+            plannedEncounters={currentPlannedEncounters}
+            portalData={currentPortalData}
+            onPortalUse={handlePortalUse}
+            onQuestEncounterTrigger={handleQuestEncounterTrigger}
+            onLootCollect={handleLootCollect}
           />
         </div>
         
