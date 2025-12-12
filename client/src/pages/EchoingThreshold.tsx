@@ -14,7 +14,8 @@ import type { EquipmentItem } from "@shared/schema";
 import { 
   getSpellEffect, 
   calculateSpellDamage, 
-  calculateSpellHealing, 
+  calculateSpellHealing,
+  rollSpellHealing,
   hasAvailableSpellSlot, 
   consumeSpellSlot,
   CLASS_SPELLCASTING,
@@ -5775,36 +5776,32 @@ export default function EchoingThreshold() {
     
     // HEALING SPELLS
     if (spellEffect.type === 'healing' && spellEffect.healing) {
-      const healCalc = calculateSpellHealing(spellEffect, castLevel, spellMod);
-      
-      // Roll healing dice
-      let diceTotal = 0;
-      const diceRolls: number[] = [];
-      for (let i = 0; i < healCalc.dice; i++) {
-        const roll = Math.floor(Math.random() * healCalc.sides) + 1;
-        diceRolls.push(roll);
-        diceTotal += roll;
-      }
-      const totalHealing = diceTotal + healCalc.bonus;
-      const rollBreakdown = `${healCalc.dice}d${healCalc.sides} (${diceRolls.join('+')}) + ${healCalc.bonus} = ${totalHealing}`;
+      // Roll healing with guaranteed minimum of 1 HP
+      const healResult = rollSpellHealing(spellEffect, castLevel, spellMod);
+      const totalHealing = healResult.total;
+      const rollBreakdown = healResult.breakdown;
       
       // Show dice roll animation
+      const healCalc = calculateSpellHealing(spellEffect, castLevel, spellMod);
       const dieType = healCalc.sides === 4 ? 'd4' : healCalc.sides === 6 ? 'd6' : healCalc.sides === 8 ? 'd8' : healCalc.sides === 10 ? 'd10' : 'd12';
-      addDiceRoll(dieType, diceTotal, {
-        modifier: healCalc.bonus,
+      addDiceRoll(dieType, healResult.diceRolls.reduce((a, b) => a + b, 0), {
+        modifier: healResult.bonus,
         label: `${spellName} Healing`
       });
       
       // Check if targeting a companion
-      if (targetCompanionId) {
-        const targetCompanion = partyMembers.find(c => c.id === targetCompanionId);
+      if (targetCompanionId && combatState.companions) {
+        // Find companion in combat state (IDs are prefixed with "companion-")
+        const combatCompanionId = targetCompanionId.startsWith('companion-') ? targetCompanionId : `companion-${targetCompanionId}`;
+        const targetCompanion = combatState.companions.find(c => c.id === combatCompanionId || c.id === targetCompanionId);
+        
         if (targetCompanion) {
           const actualHealing = Math.min(totalHealing, targetCompanion.maxHp - targetCompanion.currentHp);
           const newHp = Math.min(targetCompanion.currentHp + totalHealing, targetCompanion.maxHp);
           
-          // Update companion HP
-          setPartyMembers(prev => prev.map(c => {
-            if (c.id === targetCompanionId) {
+          // Update companion HP in combat state
+          const updatedCompanions = combatState.companions.map(c => {
+            if (c.id === targetCompanion.id) {
               return {
                 ...c,
                 currentHp: newHp,
@@ -5812,17 +5809,50 @@ export default function EchoingThreshold() {
               };
             }
             return c;
-          }));
+          });
           
-          combatLogs.push(`${character.name} casts ${spellName} on ${targetCompanion.name}! Healing: ${rollBreakdown}. Restored ${actualHealing} HP.`);
+          // Update combat state with healed companion
+          setCombatState({
+            ...combatState,
+            companions: updatedCompanions,
+            playerActionUsed: isBonusAction ? combatState.playerActionUsed : true,
+            playerBonusUsed: isBonusAction ? true : combatState.playerBonusUsed,
+            combatLog: [...combatState.combatLog, `${character.name} casts ${spellName} on ${targetCompanion.name}! Healing: ${rollBreakdown}. Restored ${actualHealing} HP.`],
+          });
+          
           addActivityLog(`${character.name} casts ${spellName} on ${targetCompanion.name} for ${actualHealing} HP! (${rollBreakdown})`, 'heal', { healing: actualHealing });
           
           toast({
             title: spellName,
-            description: `${targetCompanion.name} healed ${actualHealing} HP! (${diceRolls.join('+')}+${healCalc.bonus}=${totalHealing})`
+            description: `${targetCompanion.name} healed ${actualHealing} HP! (${rollBreakdown})`
           });
+          
+          // Consume spell slot and return early
+          if (castLevel > 0) {
+            const newSlotsUsed = consumeSpellSlot(slotsUsed, castLevel);
+            try {
+              await fetch(`/api/characters/${character.id}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                credentials: 'include',
+                body: JSON.stringify({ 
+                  spells: { 
+                    ...characterSpells, 
+                    slotsUsed: newSlotsUsed 
+                  } 
+                })
+              });
+              queryClient.invalidateQueries({ queryKey: ["threshold-session", id] });
+            } catch (err) {
+              console.error('Failed to update spell slots:', err);
+            }
+          }
+          return true;
         }
-      } else {
+      } 
+      
+      // Otherwise heal the player (no companion targeted or no companion found)
+      if (!targetCompanionId) {
         // Heal the player
         const maxHp = combatState.playerMaxHp;
         const actualHealing = Math.min(totalHealing, maxHp - newPlayerHp);
@@ -5833,7 +5863,7 @@ export default function EchoingThreshold() {
         
         toast({
           title: spellName,
-          description: `Healed ${actualHealing} HP! (${diceRolls.join('+')}+${healCalc.bonus}=${totalHealing})`
+          description: `Healed ${actualHealing} HP! (${rollBreakdown})`
         });
       }
     }

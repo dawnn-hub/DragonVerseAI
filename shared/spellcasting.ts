@@ -1582,6 +1582,7 @@ export function calculateSpellHealing(
   
   let dice = effect.healing.dice;
   const sides = effect.healing.sides;
+  // Spellcasting modifier is added, but can be negative for low-stat casters
   let bonus = (effect.healing.bonus || 0) + spellcastingMod;
   
   // Higher level spell slot scaling
@@ -1591,6 +1592,29 @@ export function calculateSpellHealing(
   }
   
   return { dice, sides, bonus };
+}
+
+// Roll healing and ensure minimum of 1 HP healed (per D&D convention for healing spells)
+export function rollSpellHealing(
+  effect: SpellEffect,
+  castLevel: number,
+  spellcastingMod: number
+): { total: number; diceRolls: number[]; bonus: number; breakdown: string } {
+  const calc = calculateSpellHealing(effect, castLevel, spellcastingMod);
+  
+  let diceTotal = 0;
+  const diceRolls: number[] = [];
+  for (let i = 0; i < calc.dice; i++) {
+    const roll = Math.floor(Math.random() * calc.sides) + 1;
+    diceRolls.push(roll);
+    diceTotal += roll;
+  }
+  
+  // Healing is always at least 1 HP
+  const total = Math.max(1, diceTotal + calc.bonus);
+  const breakdown = `${calc.dice}d${calc.sides} (${diceRolls.join('+')}) + ${calc.bonus} = ${total}`;
+  
+  return { total, diceRolls, bonus: calc.bonus, breakdown };
 }
 
 // Check if a spell slot is available at the given level
