@@ -5713,7 +5713,8 @@ export default function EchoingThreshold() {
     spellName: string,
     spellLevel: number,
     targetEnemy?: CombatEnemy | null,
-    isBonusAction: boolean = false
+    isBonusAction: boolean = false,
+    targetCompanionId?: string | null
   ): Promise<boolean> => {
     if (!character || !combatState) return false;
     
@@ -5785,15 +5786,7 @@ export default function EchoingThreshold() {
         diceTotal += roll;
       }
       const totalHealing = diceTotal + healCalc.bonus;
-      
-      // Apply healing
-      const maxHp = combatState.playerMaxHp;
-      const actualHealing = Math.min(totalHealing, maxHp - newPlayerHp);
-      newPlayerHp = Math.min(newPlayerHp + totalHealing, maxHp);
-      
-      // Combat log with full roll breakdown
       const rollBreakdown = `${healCalc.dice}d${healCalc.sides} (${diceRolls.join('+')}) + ${healCalc.bonus} = ${totalHealing}`;
-      combatLogs.push(`${character.name} casts ${spellName}! Healing: ${rollBreakdown}. Restored ${actualHealing} HP.`);
       
       // Show dice roll animation
       const dieType = healCalc.sides === 4 ? 'd4' : healCalc.sides === 6 ? 'd6' : healCalc.sides === 8 ? 'd8' : healCalc.sides === 10 ? 'd10' : 'd12';
@@ -5802,12 +5795,47 @@ export default function EchoingThreshold() {
         label: `${spellName} Healing`
       });
       
-      addActivityLog(`${character.name} casts ${spellName} for ${actualHealing} HP! (${rollBreakdown})`, 'heal', { healing: actualHealing });
-      
-      toast({
-        title: spellName,
-        description: `Healed ${actualHealing} HP! (${diceRolls.join('+')}+${healCalc.bonus}=${totalHealing})`
-      });
+      // Check if targeting a companion
+      if (targetCompanionId) {
+        const targetCompanion = currentCompanions.find(c => c.id === targetCompanionId);
+        if (targetCompanion) {
+          const actualHealing = Math.min(totalHealing, targetCompanion.maxHp - targetCompanion.currentHp);
+          const newHp = Math.min(targetCompanion.currentHp + totalHealing, targetCompanion.maxHp);
+          
+          // Update companion HP
+          setCurrentCompanions(prev => prev.map(c => {
+            if (c.id === targetCompanionId) {
+              return {
+                ...c,
+                currentHp: newHp,
+                isUnconscious: newHp > 0 ? false : c.isUnconscious
+              };
+            }
+            return c;
+          }));
+          
+          combatLogs.push(`${character.name} casts ${spellName} on ${targetCompanion.name}! Healing: ${rollBreakdown}. Restored ${actualHealing} HP.`);
+          addActivityLog(`${character.name} casts ${spellName} on ${targetCompanion.name} for ${actualHealing} HP! (${rollBreakdown})`, 'heal', { healing: actualHealing });
+          
+          toast({
+            title: spellName,
+            description: `${targetCompanion.name} healed ${actualHealing} HP! (${diceRolls.join('+')}+${healCalc.bonus}=${totalHealing})`
+          });
+        }
+      } else {
+        // Heal the player
+        const maxHp = combatState.playerMaxHp;
+        const actualHealing = Math.min(totalHealing, maxHp - newPlayerHp);
+        newPlayerHp = Math.min(newPlayerHp + totalHealing, maxHp);
+        
+        combatLogs.push(`${character.name} casts ${spellName}! Healing: ${rollBreakdown}. Restored ${actualHealing} HP.`);
+        addActivityLog(`${character.name} casts ${spellName} for ${actualHealing} HP! (${rollBreakdown})`, 'heal', { healing: actualHealing });
+        
+        toast({
+          title: spellName,
+          description: `Healed ${actualHealing} HP! (${diceRolls.join('+')}+${healCalc.bonus}=${totalHealing})`
+        });
+      }
     }
     // DAMAGE SPELLS
     else if (spellEffect.type === 'damage' && spellEffect.damage) {
@@ -6042,7 +6070,7 @@ export default function EchoingThreshold() {
     }
     
     return true;
-  }, [character, combatState, addDiceRoll, addActivityLog, toast, id, endCombatGlobal, getSpellcastingAbilityScore, getSpellAttackBonus, getSpellSaveDC]);
+  }, [character, combatState, addDiceRoll, addActivityLog, toast, id, endCombatGlobal, getSpellcastingAbilityScore, getSpellAttackBonus, getSpellSaveDC, currentCompanions, setCurrentCompanions]);
 
   const handleQuickSlotAction = useCallback((action: QuickSlotAction) => {
     if (!character) return;
@@ -6069,8 +6097,9 @@ export default function EchoingThreshold() {
           const isBonusAction = action.name.toLowerCase().includes('healing word') || action.name.toLowerCase().includes('misty step');
           
           if (isHealingSpell || isSelfSpell || isBuffSpell) {
-            // Healing, self-target, and buff spells don't need an enemy target
-            resolveSpellCast(action.name, action.spellLevel || 1, null, isBonusAction);
+            // Healing spells can target companions - pass selected companion ID if one is selected
+            const healTargetId = isHealingSpell && selectedCompanion ? selectedCompanion.id : null;
+            resolveSpellCast(action.name, action.spellLevel || 1, null, isBonusAction, healTargetId);
           } else if (isAreaSpell) {
             // AoE spells hit all enemies in range - no target selection needed
             resolveSpellCast(action.name, action.spellLevel || 0, null, isBonusAction);
@@ -6144,7 +6173,7 @@ export default function EchoingThreshold() {
       default:
         toast({ title: action.name, description: "Action not yet implemented." });
     }
-  }, [character, selectedEnemy, combatState, toast, addActivityLog, attackEnemyGlobal, addDiceRoll, resolveSpellCast, handleInteract]);
+  }, [character, selectedEnemy, selectedCompanion, combatState, toast, addActivityLog, attackEnemyGlobal, addDiceRoll, resolveSpellCast, handleInteract]);
 
   const handlePortalUse = useCallback((portalId: string, targetZoneId: string) => {
     // Use the hook's usePortal method which handles portal state tracking
