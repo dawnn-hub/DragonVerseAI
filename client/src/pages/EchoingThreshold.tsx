@@ -4960,6 +4960,15 @@ export default function EchoingThreshold() {
         }
       }
       
+      // Also update orchestrator for Echoing Threshold quest tracking
+      if (gameMode === 'quest_exploration') {
+        for (const item of currentLoot) {
+          if (item.type !== 'currency') {
+            questOrchestrator.collectItem(item.name);
+          }
+        }
+      }
+      
       // Force real-time refresh of character and session data AFTER quest updates
       await queryClient.invalidateQueries({ queryKey: ["threshold-session", id] });
       await queryClient.invalidateQueries({ queryKey: ["/api/characters", id] });
@@ -6031,8 +6040,9 @@ export default function EchoingThreshold() {
   }, [character, selectedEnemy, combatState, toast, addActivityLog, attackEnemyGlobal, addDiceRoll, resolveSpellCast, handleInteract]);
 
   const handlePortalUse = useCallback((portalId: string, targetZoneId: string) => {
-    const success = questOrchestrator.transitionZone(targetZoneId);
-    if (success) {
+    // Use the hook's usePortal method which handles portal state tracking
+    const newZone = questOrchestrator.usePortal(portalId);
+    if (newZone) {
       const newState = questOrchestrator.state;
       if (newState?.currentZone) {
         setCurrentQuestZone(newState.currentZone);
@@ -6049,15 +6059,53 @@ export default function EchoingThreshold() {
         }));
         setCurrentPlannedEncounters(newEncounters);
         
-        // Update portals for new zone
-        const newPortals = (newState.currentZone.portals || []).map(p => ({
-          id: p.id,
-          type: p.type as 'entrance' | 'exit' | 'locked' | 'bidirectional',
-          position: p.position,
-          targetZoneId: p.targetZoneId,
-          isLocked: p.type === 'locked' || !!p.unlockCondition
-        }));
-        setCurrentPortalData(newPortals);
+        // Update portals from MapZone.portals which has actual positions
+        const zone = newState.currentZone;
+        const portalStates = newState.portalStates || new Map();
+        if (zone.portals && zone.portals.length > 0) {
+          const newPortals = zone.portals.map(p => ({
+            id: p.id,
+            type: p.type as 'entrance' | 'exit' | 'locked' | 'bidirectional',
+            position: p.position,
+            targetZoneId: p.targetZoneId,
+            isLocked: portalStates.get(p.id) === 'locked'
+          }));
+          setCurrentPortalData(newPortals);
+        } else {
+          // Fallback: Build from entrances/exits if no explicit portals
+          const fallbackPortals: Array<{
+            id: string;
+            type: 'entrance' | 'exit' | 'locked' | 'bidirectional';
+            position: { q: number; r: number };
+            targetZoneId: string;
+            isLocked: boolean;
+          }> = [];
+          
+          if (zone.entrances) {
+            zone.entrances.forEach((e, idx) => {
+              fallbackPortals.push({
+                id: `entrance_${idx}`,
+                type: 'entrance',
+                position: { q: e.q, r: e.r },
+                targetZoneId: '',
+                isLocked: false
+              });
+            });
+          }
+          if (zone.exits) {
+            zone.exits.forEach((e, idx) => {
+              const targetZoneId = e.toZone || '';
+              fallbackPortals.push({
+                id: e.portalId || `exit_${idx}`,
+                type: 'exit',
+                position: { q: e.q, r: e.r },
+                targetZoneId,
+                isLocked: portalStates.get(e.portalId || `exit_${idx}`) === 'locked'
+              });
+            });
+          }
+          setCurrentPortalData(fallbackPortals);
+        }
         
         toast({
           title: "Zone Transition",
