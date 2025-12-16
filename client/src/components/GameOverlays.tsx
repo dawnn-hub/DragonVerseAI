@@ -146,7 +146,7 @@ export function CharacterSheetOverlay({ isOpen, onClose, character, onEquipItem,
   
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-2xl max-h-[85vh] bg-gradient-to-b from-stone-900 to-stone-950 border-2 border-amber-700/50 text-white overflow-hidden">
+      <DialogContent className="w-[95vw] max-w-2xl max-h-[85vh] bg-gradient-to-b from-stone-900 to-stone-950 border-2 border-amber-700/50 text-white overflow-hidden">
         <DialogHeader className="pb-2 border-b border-amber-700/30">
           <DialogTitle className="flex items-center gap-3 text-amber-200 font-serif text-xl">
             <div className="w-10 h-10 rounded-full bg-gradient-to-br from-amber-600 to-amber-800 border-2 border-amber-400 flex items-center justify-center">
@@ -162,7 +162,7 @@ export function CharacterSheetOverlay({ isOpen, onClose, character, onEquipItem,
         </DialogHeader>
         
         <div className="py-4 space-y-4 max-h-[60vh] overflow-y-auto">
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-3 gap-2 md:gap-4">
             <div className="bg-black/40 rounded-lg p-3 border border-red-800/50 text-center">
               <Heart className="w-6 h-6 text-red-400 mx-auto mb-1" />
               <div className="text-2xl font-bold text-red-300">{currentHp}/{maxHp}</div>
@@ -182,7 +182,7 @@ export function CharacterSheetOverlay({ isOpen, onClose, character, onEquipItem,
           
           <div className="bg-black/30 rounded-lg p-3 border border-stone-700/50">
             <h4 className="text-sm font-semibold text-amber-300 mb-3">Ability Scores</h4>
-            <div className="grid grid-cols-6 gap-2">
+            <div className="grid grid-cols-3 md:grid-cols-6 gap-2">
               {abilities.map(({ name, score }) => {
                 const mod = getAbilityMod(score);
                 return (
@@ -280,7 +280,7 @@ export function CharacterSheetOverlay({ isOpen, onClose, character, onEquipItem,
             <TabsContent value="spells" className="mt-3">
               <div className="bg-black/30 rounded-lg p-3 border border-stone-700/50">
                 {preparedSpells.length > 0 ? (
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {preparedSpells.map((spell, idx) => (
                       <div key={idx} className="flex items-center gap-2 p-2 bg-purple-900/30 rounded border border-purple-700/30">
                         <Sparkles className="w-4 h-4 text-purple-400" />
@@ -330,7 +330,7 @@ export function QuestLogOverlay({ isOpen, onClose, activeQuest, questEvents, com
   
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-xl max-h-[80vh] p-0 overflow-hidden bg-[#2a1f14] border-4 border-amber-900 rounded-lg shadow-2xl">
+      <DialogContent className="w-[95vw] max-w-xl max-h-[80vh] p-0 overflow-hidden bg-[#2a1f14] border-4 border-amber-900 rounded-lg shadow-2xl">
         <div 
           className="relative p-8"
           style={{
@@ -340,9 +340,9 @@ export function QuestLogOverlay({ isOpen, onClose, activeQuest, questEvents, com
         >
           <button
             onClick={onClose}
-            className="absolute top-2 right-2 w-8 h-8 rounded-full bg-amber-900/80 hover:bg-amber-800 flex items-center justify-center text-amber-200 z-10"
+            className="absolute top-2 right-2 w-11 h-11 min-w-[44px] min-h-[44px] rounded-full bg-amber-900/80 hover:bg-amber-800 flex items-center justify-center text-amber-200 z-10"
           >
-            <X className="w-4 h-4" />
+            <X className="w-5 h-5" />
           </button>
           
           <div className="text-center mb-6">
@@ -517,7 +517,7 @@ export function DiceRollerOverlay({ isOpen, onClose, onRoll }: DiceRollerOverlay
   
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-md bg-gradient-to-b from-stone-900 to-stone-950 border-2 border-amber-700/50 text-white">
+      <DialogContent className="w-[95vw] max-w-md bg-gradient-to-b from-stone-900 to-stone-950 border-2 border-amber-700/50 text-white">
         <DialogHeader>
           <DialogTitle className="text-center text-amber-200 font-serif text-xl flex items-center justify-center gap-2">
             <Dices className="w-6 h-6" />
