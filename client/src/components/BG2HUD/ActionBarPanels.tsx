@@ -169,7 +169,7 @@ export function SpellPanel({
   
   preparedSpells.forEach(name => {
     const details = getSpellDetails(name);
-    const level = details?.level || 1;
+    const level = details?.level ?? 1;
     if (!spellsByLevel[level]) spellsByLevel[level] = [];
     spellsByLevel[level].push({
       name,
