@@ -612,9 +612,15 @@ function placeFeatures(
     }
   }
 
-  const treasureCount = Math.floor((mapBounds.width * mapBounds.height) / 50);
+  const treasureCount = Math.min(2, Math.max(1, Math.floor((mapBounds.width * mapBounds.height) / 150)));
   for (let i = 0; i < treasureCount; i++) {
-    const hex = findBestPlacement(hexes, 'treasure', placements, mapBounds, rng);
+    const hex = findBestPlacement(hexes, 'treasure', placements, mapBounds, rng, 
+      (candidateHex, data) => {
+        if (!data.isWalkable) return false;
+        const pathToChest = findPath(placements.playerSpawn, candidateHex, hexes, { avoidWater: true });
+        return pathToChest.isValid;
+      }
+    );
     if (hex) {
       const nearbyEncounter = placements.encounters.find(
         e => hexDistance(e.hex, hex!) <= 3
