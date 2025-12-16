@@ -193,14 +193,23 @@ export function checkForEncounter(
 }
 
 function calculateEnemyCount(playerLevel: number, partySize: number, dangerLevel: number): number {
-  const baseCount = Math.max(1, Math.floor(partySize * 0.75));
-  const levelBonus = Math.floor(playerLevel / 4);
-  const dangerBonus = Math.floor(dangerLevel / 2);
+  if (playerLevel <= 2) {
+    return Math.max(1, Math.min(3, 1 + Math.floor(Math.random() * 2)));
+  }
+  
+  if (playerLevel <= 4) {
+    const base = Math.min(partySize, 3);
+    return Math.max(1, Math.min(4, base + Math.floor(Math.random() * 2) - 1));
+  }
+  
+  const baseCount = Math.max(1, Math.floor(partySize * 0.5));
+  const levelBonus = Math.floor(playerLevel / 5);
+  const dangerBonus = Math.floor(dangerLevel / 3);
   
   const total = baseCount + levelBonus + dangerBonus;
-  const variance = Math.floor(Math.random() * 3) - 1;
+  const variance = Math.floor(Math.random() * 2);
   
-  return Math.max(1, Math.min(8, total + variance));
+  return Math.max(1, Math.min(6, total + variance));
 }
 
 function findSpawnPositions(
