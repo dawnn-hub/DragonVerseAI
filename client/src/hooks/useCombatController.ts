@@ -53,7 +53,7 @@ interface UseCombatControllerReturn {
   startEncounter: (player: Combatant, companions: Combatant[], enemies: Combatant[], origin: Position) => void;
   movePlayer: (position: Position) => void;
   playerAttack: (targetId: string, attackIndex?: number) => void;
-  playerCastSpell: (spellId: string, targetIds: string[]) => void;
+  playerCastSpell: (spellId: string, targetIds: string[], spellDamage?: string, damageType?: string) => void;
   playerEndTurn: () => void;
   playerDash: () => void;
   playerDodge: () => void;
@@ -172,23 +172,66 @@ function useCombatController(props: UseCombatControllerProps = {}): UseCombatCon
     });
   }, [logMessage, checkCombatEnd]);
   
-  const playerCastSpell = useCallback((spellId: string, targetIds: string[]) => {
+  const playerCastSpell = useCallback((spellId: string, targetIds: string[], spellDamage?: string, damageType?: string) => {
     setState(prevState => {
       if (!prevState || prevState.phase !== 'in_progress') return prevState;
       
       const player = Array.from(prevState.combatants.values()).find(c => c.type === 'player');
       if (!player) return prevState;
       
-      logMessage(`${player.name} casts ${spellId}!`);
-      
       let newState = prevState;
-      
       const updatedCombatants = new Map(prevState.combatants);
+      
       updatedCombatants.set(player.id, {
         ...player,
         actionUsed: true,
       });
       newState = { ...newState, combatants: updatedCombatants };
+      
+      if (spellDamage && targetIds.length > 0) {
+        const dmgType = damageType || 'force';
+        
+        for (const targetId of targetIds) {
+          const target = updatedCombatants.get(targetId);
+          if (!target || target.currentHp <= 0) continue;
+          
+          const diceMatch = spellDamage.match(/(\d+)?d(\d+)(?:\s*([+-])\s*(\d+))?/i);
+          let damage = 0;
+          let rollStr = '';
+          
+          if (diceMatch) {
+            const count = parseInt(diceMatch[1]) || 1;
+            const sides = parseInt(diceMatch[2]);
+            const sign = diceMatch[3] === '-' ? -1 : 1;
+            const modifier = (parseInt(diceMatch[4]) || 0) * sign;
+            
+            const rolls: number[] = [];
+            for (let i = 0; i < count; i++) {
+              rolls.push(Math.floor(Math.random() * sides) + 1);
+            }
+            damage = Math.max(1, rolls.reduce((a, b) => a + b, 0) + modifier);
+            rollStr = `(${rolls.join('+')}${modifier !== 0 ? (modifier > 0 ? '+' : '') + modifier : ''})`;
+          } else {
+            damage = parseInt(spellDamage) || 0;
+          }
+          
+          const newHp = Math.max(0, target.currentHp - damage);
+          updatedCombatants.set(targetId, {
+            ...target,
+            currentHp: newHp,
+          });
+          
+          if (newHp <= 0) {
+            logMessage(`${player.name} casts ${spellId} on ${target.name} for ${damage} ${dmgType} damage ${rollStr}! ${target.name} is defeated!`);
+          } else {
+            logMessage(`${player.name} casts ${spellId} on ${target.name} for ${damage} ${dmgType} damage ${rollStr}!`);
+          }
+        }
+        
+        newState = { ...newState, combatants: updatedCombatants };
+      } else {
+        logMessage(`${player.name} casts ${spellId}!`);
+      }
       
       checkCombatEnd(newState);
       return newState;

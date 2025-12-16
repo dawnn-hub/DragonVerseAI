@@ -6615,14 +6615,19 @@ export default function EchoingThreshold() {
             onCastSpell={async (spellName, spellLevel) => {
               if (!character) return;
               
-              // Get spell effect data
               const spellEffect = getSpellEffect(spellName);
+              const castLevel = spellLevel || (spellEffect?.level ?? 0);
+              
+              if (combatState) {
+                await resolveSpellCast(spellName, castLevel, selectedEnemy, false, selectedCompanion?.id);
+                return;
+              }
+              
               const characterSpells = character.spells as {
                 slotsUsed?: Record<string, number>;
                 slotsMax?: Record<string, number>;
               } | null;
               
-              // Fallback: Calculate spell slots from class/level if not in character data
               const calculatedSlots = getSpellSlots(character.class.toLowerCase(), character.level);
               const calculatedSlotsMax: Record<string, number> = {};
               for (const [lvl, count] of Object.entries(calculatedSlots)) {
@@ -6633,7 +6638,6 @@ export default function EchoingThreshold() {
               const slotsMax = (characterSpells?.slotsMax && Object.keys(characterSpells.slotsMax).length > 0) 
                 ? characterSpells.slotsMax 
                 : calculatedSlotsMax;
-              const castLevel = spellLevel || (spellEffect?.level ?? 0);
               
               // Check spell slot availability for non-cantrips
               if (castLevel > 0) {
