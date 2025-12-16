@@ -26,7 +26,7 @@ import { SimplexNoise, generateElevationLayer, generateMoistureLayer, generateTe
 import { classifyTerrain, TerrainClassification } from './biomeClassifier';
 import { parseQuestForMapGeneration, QuestMapRequirements } from './questParser';
 import { hexKey, parseHexKey, HexData } from './pathfinding';
-import { generatePlacements, MapPlacements, PlacedEncounter, PlacedFeature, PlacedPortal } from './placementEngine';
+import { generatePlacements, validatePlacements, MapPlacements, PlacedEncounter, PlacedFeature, PlacedPortal } from './placementEngine';
 import { computeTransitions, HexVisualData } from './terrainTransitions';
 
 export interface ProceduralMapConfig {
@@ -55,19 +55,24 @@ export interface GeneratedMap {
 
 export const MAP_PRESETS: Record<string, Partial<ProceduralMapConfig>> = {
   small_encounter: {
-    width: 15,
-    height: 12,
+    width: 20,
+    height: 16,
     encounterDensity: 'sparse'
   },
   standard_exploration: {
-    width: 25,
-    height: 20,
+    width: 40,
+    height: 30,
     encounterDensity: 'normal'
   },
   large_dungeon: {
-    width: 40,
-    height: 30,
+    width: 60,
+    height: 45,
     encounterDensity: 'dense'
+  },
+  epic_quest: {
+    width: 80,
+    height: 60,
+    encounterDensity: 'normal'
   }
 };
 
@@ -299,7 +304,19 @@ export function generateProceduralMap(config: ProceduralMapConfig): GeneratedMap
   }
 
   const mapBounds = { width, height };
-  const placements = generatePlacements(hexDataMap, requirements, mapBounds, seed);
+  
+  let placements = generatePlacements(hexDataMap, requirements, mapBounds, seed);
+  let validation = validatePlacements(placements, hexDataMap);
+  
+  let regenerationAttempts = 0;
+  const maxRegenerationAttempts = 3;
+  
+  while (!validation.isValid && regenerationAttempts < maxRegenerationAttempts) {
+    regenerationAttempts++;
+    const newSeed = seed + regenerationAttempts * 12345;
+    placements = generatePlacements(hexDataMap, requirements, mapBounds, newSeed);
+    validation = validatePlacements(placements, hexDataMap);
+  }
 
   applyPlacementsToHexes(hexes, placements);
 

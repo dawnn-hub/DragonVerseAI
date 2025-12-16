@@ -334,6 +334,14 @@ function findBestPlacement(
   return selected.hex;
 }
 
+function hasGoodConnectivity(
+  hex: { q: number; r: number },
+  hexes: Map<string, HexData>
+): boolean {
+  const walkableCount = countAdjacentWalkable(hex, hexes);
+  return walkableCount >= 3;
+}
+
 function placePortals(
   hexes: Map<string, HexData>,
   placements: MapPlacements,
@@ -346,7 +354,7 @@ function placePortals(
     placements,
     mapBounds,
     rng,
-    (hex) => isEdgeHex(hex, mapBounds)
+    (hex, data) => isEdgeHex(hex, mapBounds) && hasGoodConnectivity(hex, hexes) && data.isWalkable
   );
 
   if (entranceHex) {
@@ -359,17 +367,50 @@ function placePortals(
     const entranceSide = getEdgeSide(entranceHex, mapBounds);
     const oppositeSide = getOppositeSide(entranceSide);
 
-    const exitHex = findBestPlacement(
-      hexes,
-      'portal',
-      placements,
-      mapBounds,
-      rng,
-      (hex) => {
-        const side = getEdgeSide(hex, mapBounds);
-        return side === oppositeSide || (entranceSide === 'corner' && isEdgeHex(hex, mapBounds));
+    let exitHex: { q: number; r: number } | null = null;
+    let attempts = 0;
+    const maxAttempts = 5;
+
+    while (!exitHex && attempts < maxAttempts) {
+      const candidateExit = findBestPlacement(
+        hexes,
+        'portal',
+        placements,
+        mapBounds,
+        rng,
+        (hex, data) => {
+          if (!data.isWalkable || !hasGoodConnectivity(hex, hexes)) return false;
+          const side = getEdgeSide(hex, mapBounds);
+          const isOppositeSide = side === oppositeSide || (entranceSide === 'corner' && isEdgeHex(hex, mapBounds));
+          if (!isOppositeSide) return false;
+          const distToEntrance = hexDistance(hex, entranceHex);
+          return distToEntrance >= Math.min(mapBounds.width, mapBounds.height) / 3;
+        }
+      );
+
+      if (candidateExit) {
+        const testPath = findPath(entranceHex, candidateExit, hexes, { avoidWater: true });
+        if (testPath.isValid) {
+          exitHex = candidateExit;
+        }
       }
-    );
+      attempts++;
+    }
+
+    if (!exitHex) {
+      exitHex = findBestPlacement(
+        hexes,
+        'portal',
+        placements,
+        mapBounds,
+        rng,
+        (hex, data) => {
+          if (!data.isWalkable) return false;
+          const path = findPath(entranceHex, hex, hexes, { avoidWater: true });
+          return path.isValid && hexDistance(hex, entranceHex) >= 5;
+        }
+      );
+    }
 
     if (exitHex) {
       placements.portals.push({
@@ -682,6 +723,22 @@ export function generatePlacements(
   }
 
   generateTrails(hexes, placements, mapBounds, rng);
+
+  const entrance = placements.portals.find(p => p.type === 'entrance');
+  const exit = placements.portals.find(p => p.type === 'exit');
+  if (entrance && exit) {
+    const mainPath = findPath(entrance.hex, exit.hex, hexes, { avoidWater: true });
+    if (mainPath.isValid && mainPath.hexes.length > 0) {
+      const alreadyHasMainPath = placements.trails.some(trail => 
+        trail.length > 0 && 
+        trail[0].q === mainPath.hexes[0].q && 
+        trail[0].r === mainPath.hexes[0].r
+      );
+      if (!alreadyHasMainPath) {
+        placements.trails.unshift(mainPath.hexes);
+      }
+    }
+  }
 
   placeFeatures(hexes, requirements, placements, mapBounds, rng);
 
