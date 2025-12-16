@@ -1,6 +1,14 @@
 import type { BiomeType, HexCell, MapZone } from './mapEngine';
 import { BIOME_DEFINITIONS, hexKey, hexDistance, getHexNeighbors } from './mapEngine';
 import { MONSTER_REGISTRY, convertRegistryToTravelMonster } from './monsterRegistry';
+import { 
+  selectBalancedEncounter, 
+  generateRandomBalancedEncounter,
+  getMaxCRForParty,
+  getMinCRForParty,
+  type PartyMember,
+  type EncounterDifficulty 
+} from './encounterBalancer';
 
 export interface EncounterResult {
   triggered: boolean;
@@ -46,11 +54,11 @@ const BIOME_ENCOUNTER_TABLES: Record<BiomeType, { monsters: string[]; events: st
     events: ['fairy_circle', 'hidden_shrine', 'ranger_camp'],
   },
   dense_forest: {
-    monsters: ['spider', 'bugbear', 'owlbear', 'dire_wolf', 'troll'],
+    monsters: ['spider', 'wolf', 'goblin', 'bugbear', 'owlbear', 'dire_wolf', 'troll'],
     events: ['ancient_tree', 'druid_grove', 'dark_ritual'],
   },
   mountain: {
-    monsters: ['orc', 'ogre', 'troll', 'dire_wolf'],
+    monsters: ['orc', 'goblin', 'ogre', 'troll', 'dire_wolf'],
     events: ['mountain_shrine', 'collapsed_mine', 'eagle_nest'],
   },
   cave: {
@@ -62,7 +70,7 @@ const BIOME_ENCOUNTER_TABLES: Record<BiomeType, { monsters: string[]; events: st
     events: ['treasure_room', 'trap_corridor', 'ancient_library'],
   },
   swamp: {
-    monsters: ['zombie', 'spider', 'ghoul', 'troll'],
+    monsters: ['zombie', 'spider', 'skeleton', 'ghoul', 'troll'],
     events: ['will_o_wisp', 'sunken_ruins', 'poison_flowers'],
   },
   ruins: {
@@ -78,7 +86,7 @@ const BIOME_ENCOUNTER_TABLES: Record<BiomeType, { monsters: string[]; events: st
     events: ['fishing_spot', 'river_crossing', 'water_spirit'],
   },
   village: {
-    monsters: ['bandit'],
+    monsters: ['bandit', 'goblin'],
     events: ['market_day', 'village_celebration', 'quest_giver'],
   },
   road: {
@@ -167,7 +175,8 @@ export function checkForEncounter(
     encounterTable.monsters,
     spawnPositions,
     playerLevel,
-    biomeDef.ambientDanger
+    biomeDef.ambientDanger,
+    partySize
   );
   
   const surpriseRoll = Math.random();
@@ -271,18 +280,33 @@ function spawnEnemies(
   monsterPool: string[],
   positions: { q: number; r: number }[],
   playerLevel: number,
-  dangerLevel: number
+  dangerLevel: number,
+  partySize: number = 1
 ): SpawnedEnemy[] {
   const enemies: SpawnedEnemy[] = [];
   
+  const party: PartyMember[] = Array(partySize).fill({ level: playerLevel });
+  const maxCR = getMaxCRForParty(party);
+  const minCR = getMinCRForParty(party);
+  
   const filteredPool = monsterPool.filter(id => {
-    const template = getMonsterTemplate(id);
-    return template.cr <= playerLevel + dangerLevel;
+    const monster = MONSTER_REGISTRY[id];
+    if (!monster) return false;
+    return monster.challengeRating >= minCR && monster.challengeRating <= maxCR;
   });
   
-  const usePool = filteredPool.length > 0 ? filteredPool : monsterPool;
+  let usePool = filteredPool.length > 0 ? filteredPool : monsterPool.filter(id => {
+    const monster = MONSTER_REGISTRY[id];
+    return monster && monster.challengeRating <= maxCR;
+  });
   
-  for (let i = 0; i < positions.length; i++) {
+  if (usePool.length === 0) {
+    usePool = ['goblin', 'wolf', 'bandit'].filter(id => MONSTER_REGISTRY[id]);
+  }
+  
+  const numEnemies = Math.min(positions.length, Math.max(1, Math.floor(positions.length * (0.5 + dangerLevel * 0.1))));
+  
+  for (let i = 0; i < numEnemies; i++) {
     const templateId = usePool[Math.floor(Math.random() * usePool.length)];
     const template = getMonsterTemplate(templateId);
     

@@ -19,7 +19,7 @@ const XP_THRESHOLDS_BY_LEVEL: Record<number, Record<EncounterDifficulty, number>
   14: { easy: 1250, medium: 2500, hard: 3800, deadly: 5700 },
   15: { easy: 1400, medium: 2800, hard: 4300, deadly: 6400 },
   16: { easy: 1600, medium: 3200, hard: 4800, deadly: 7200 },
-  17: { easy: 2000, medium: 3900, hard: 5900, deadly: 8800 },
+  17: { easy: 2000, medium: 4000, hard: 6000, deadly: 9000 },
   18: { easy: 2100, medium: 4200, hard: 6300, deadly: 9500 },
   19: { easy: 2400, medium: 4900, hard: 7300, deadly: 10900 },
   20: { easy: 2800, medium: 5700, hard: 8500, deadly: 12700 },
