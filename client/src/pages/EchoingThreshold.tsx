@@ -6073,7 +6073,7 @@ export default function EchoingThreshold() {
             } 
           })
         });
-        queryClient.invalidateQueries({ queryKey: ['/api/threshold', id] });
+        queryClient.invalidateQueries({ queryKey: ["threshold-session", id] });
       } catch (err) {
         console.error('Failed to update spell slots:', err);
       }
@@ -6605,7 +6605,7 @@ export default function EchoingThreshold() {
                   credentials: 'include',
                   body: JSON.stringify({ inventory: updatedInventory })
                 });
-                queryClient.invalidateQueries({ queryKey: ['/api/threshold', id] });
+                queryClient.invalidateQueries({ queryKey: ["threshold-session", id] });
               } catch (err) {
                 console.error('Failed to update equipment:', err);
               }
@@ -6760,7 +6760,7 @@ export default function EchoingThreshold() {
                       } 
                     })
                   });
-                  queryClient.invalidateQueries({ queryKey: ['/api/threshold', id] });
+                  queryClient.invalidateQueries({ queryKey: ["threshold-session", id] });
                   
                   if (remaining === 0) {
                     toast({
@@ -6839,7 +6839,7 @@ export default function EchoingThreshold() {
                       credentials: 'include',
                       body: JSON.stringify({ currentHp: newHp })
                     });
-                    queryClient.invalidateQueries({ queryKey: ['/api/threshold', id] });
+                    queryClient.invalidateQueries({ queryKey: ["threshold-session", id] });
                   } catch (err) {
                     console.error('Failed to update HP:', err);
                   }
@@ -6931,7 +6931,7 @@ export default function EchoingThreshold() {
                       credentials: 'include',
                       body: JSON.stringify({ inventory: updatedInventory })
                     });
-                    queryClient.invalidateQueries({ queryKey: ['/api/threshold', id] });
+                    queryClient.invalidateQueries({ queryKey: ["threshold-session", id] });
                     queryClient.invalidateQueries({ queryKey: [`/api/characters/${character.id}`] });
                   } catch (err) {
                     console.error('Failed to update inventory:', err);
