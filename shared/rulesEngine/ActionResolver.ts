@@ -44,6 +44,9 @@ export interface ActionResult {
 export interface InjectedRolls {
   attackRoll?: number;
   damageRolls?: number[];
+  bonusDamageRolls?: number[];
+  sneakAttackRolls?: number[];
+  smiteRolls?: number[];
   saveRoll?: number;
 }
 
@@ -198,6 +201,40 @@ function rollD20WithAdvantage(
   }
 }
 
+function rollDiceWithInjection(diceStr: string, injectedRolls?: number[], isCritical?: boolean): DiceRoll {
+  const match = diceStr.match(/(\d+)?d(\d+)(?:\s*([+-])\s*(\d+))?/i);
+  if (!match) {
+    const flat = parseInt(diceStr) || 0;
+    return { die: diceStr, count: 0, modifier: flat, result: flat, rolls: [], isCritical };
+  }
+
+  const count = parseInt(match[1]) || 1;
+  const sides = parseInt(match[2]);
+  const sign = match[3] === '-' ? -1 : 1;
+  const modifier = (parseInt(match[4]) || 0) * sign;
+  const diceCount = isCritical ? count * 2 : count;
+
+  let rolls: number[];
+  if (injectedRolls && injectedRolls.length >= diceCount) {
+    rolls = injectedRolls.slice(0, diceCount);
+  } else {
+    rolls = [];
+    for (let i = 0; i < diceCount; i++) {
+      rolls.push(rollDie(sides));
+    }
+  }
+
+  const total = rolls.reduce((a, b) => a + b, 0) + modifier;
+  return {
+    die: `${diceCount}d${sides}`,
+    count: diceCount,
+    modifier,
+    result: Math.max(isCritical ? 1 : 0, total),
+    rolls,
+    isCritical
+  };
+}
+
 export function resolveAttack(params: AttackParams): ActionResult {
   const { roll, roll1, roll2, hadAdvantage, hadDisadvantage } = rollD20WithAdvantage(
     params.advantage || false,
@@ -234,30 +271,25 @@ export function resolveAttack(params: AttackParams): ActionResult {
     };
   }
 
-  let damageRoll: DiceRoll;
-  if (isCritical) {
-    damageRoll = rollDiceCritical(params.damage);
-  } else {
-    damageRoll = rollDice(params.damage);
-  }
+  const damageRoll = rollDiceWithInjection(params.damage, params.injectedRolls?.damageRolls, isCritical);
   rolls.push(damageRoll);
 
   let totalDamage = damageRoll.result;
   
   if (params.bonusDamage) {
-    const bonusRoll = isCritical ? rollDiceCritical(params.bonusDamage) : rollDice(params.bonusDamage);
+    const bonusRoll = rollDiceWithInjection(params.bonusDamage, params.injectedRolls?.bonusDamageRolls, isCritical);
     rolls.push(bonusRoll);
     totalDamage += bonusRoll.result;
   }
 
   if (params.sneakAttackDamage) {
-    const sneakRoll = isCritical ? rollDiceCritical(params.sneakAttackDamage) : rollDice(params.sneakAttackDamage);
+    const sneakRoll = rollDiceWithInjection(params.sneakAttackDamage, params.injectedRolls?.sneakAttackRolls, isCritical);
     rolls.push(sneakRoll);
     totalDamage += sneakRoll.result;
   }
 
   if (params.divineSmiteDamage) {
-    const smiteRoll = isCritical ? rollDiceCritical(params.divineSmiteDamage) : rollDice(params.divineSmiteDamage);
+    const smiteRoll = rollDiceWithInjection(params.divineSmiteDamage, params.injectedRolls?.smiteRolls, isCritical);
     rolls.push(smiteRoll);
     totalDamage += smiteRoll.result;
   }
@@ -290,7 +322,7 @@ export function resolveSpell(params: SpellParams, targetAcMap?: Map<string, numb
     const targetInjected = injectedRolls[i];
     
     if (params.healing) {
-      const healRoll = rollDice(params.healing);
+      const healRoll = rollDiceWithInjection(params.healing, targetInjected?.damageRolls);
       const healing = Math.max(1, healRoll.result + params.abilityMod);
 
       results.push({
@@ -316,7 +348,7 @@ export function resolveSpell(params: SpellParams, targetAcMap?: Map<string, numb
       const saveTotal = saveRoll + saveMod;
       const saveMade = saveTotal >= params.spellDc;
 
-      let damageRoll = rollDice(params.damage);
+      const damageRoll = rollDiceWithInjection(params.damage, targetInjected?.damageRolls);
       let damage = damageRoll.result;
       
       if (saveMade && params.halfOnSave) {
@@ -368,7 +400,7 @@ export function resolveSpell(params: SpellParams, targetAcMap?: Map<string, numb
         continue;
       }
 
-      const damageRoll = isCritical ? rollDiceCritical(params.damage) : rollDice(params.damage);
+      const damageRoll = rollDiceWithInjection(params.damage, targetInjected?.damageRolls, isCritical);
       const damage = damageRoll.result;
 
       results.push({
@@ -451,7 +483,7 @@ export function resolveAbility(params: AbilityParams): ActionResult {
 
   switch (effect.type) {
     case 'healing': {
-      const healRoll = rollDice(effect.value);
+      const healRoll = rollDiceWithInjection(effect.value, params.injectedRolls?.damageRolls);
       const healing = Math.max(1, healRoll.result);
       return {
         success: true,
