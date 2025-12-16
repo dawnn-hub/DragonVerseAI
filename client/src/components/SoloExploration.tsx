@@ -577,6 +577,8 @@ export function SoloExploration({
     
     if (combatState) {
       const origin = combatState.combatOrigin || { q: 0, r: 0 };
+      
+      // Check for enemy on hex - unified targeting
       const enemyOnHex = combatState.enemies.find(
         e => e.position && 
              e.position.q + origin.q === q && 
@@ -589,17 +591,37 @@ export function SoloExploration({
         return;
       }
       
+      // Check for companion on hex - unified targeting for healing spells
+      const companionOnHex = combatState.companions?.find(
+        c => c.position && 
+             c.position.q + origin.q === q && 
+             c.position.r + origin.r === r && 
+             c.isActive
+      );
+      if (companionOnHex) {
+        handleSelectTarget(companionOnHex.id, 'companion');
+        addLog(`Ally selected: ${companionOnHex.name}`, 'system');
+        return;
+      }
+      
+      // Check for player on hex - self-targeting
+      const playerWorldPos = {
+        q: (combatState.playerCombatPosition?.q || 0) + origin.q,
+        r: (combatState.playerCombatPosition?.r || 0) + origin.r
+      };
+      if (playerWorldPos.q === q && playerWorldPos.r === r) {
+        handleSelectTarget('player', 'player');
+        addLog(`Self selected`, 'system');
+        return;
+      }
+      
       const isPlayerTurn = combatState.turnOrder[combatState.currentTurnIndex]?.type === 'player';
       if (!isPlayerTurn) {
         addLog(`It's not your turn to move.`, 'system');
         return;
       }
       
-      const playerWorldPos = {
-        q: (combatState.playerCombatPosition?.q || 0) + origin.q,
-        r: (combatState.playerCombatPosition?.r || 0) + origin.r
-      };
-      
+      // playerWorldPos already defined above for self-targeting check
       const movementCost = hexDistance(playerWorldPos.q, playerWorldPos.r, q, r) * 5;
       const movementRemaining = (character.speed || 30) - combatState.playerMovementUsed;
       

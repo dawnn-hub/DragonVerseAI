@@ -53,6 +53,11 @@ Preferred communication style: Simple, everyday language.
         - `shared/data/` - Unified registries for equipment, spells, and monsters
         - `client/src/hooks/useCombatController.ts` - React hook adapter bridging engine to UI
         - Currently running in parallel with legacy system for validation
+    -   **NEW: Unified Targeting System** (December 2025):
+        - `shared/targetingSystem.ts` - Single source of truth for targeting any entity type (player/companion/enemy)
+        - `shared/rulesEngine/ActionResolver.ts` - D&D 5E rules engine for attacks, spells, and abilities with proper save DC/attack bonus distinction
+        - `client/src/hooks/useUnifiedTargeting.ts` - React hook for unified targeting across portraits and map sprites
+        - Click-to-target works consistently: portraits OR map sprites → select target → execute action
 -   **VFX Manager**: Manages combat visual effects including damage numbers, spell effects, and condition icons.
 -   **Combat Profile System**: Dynamically builds combat stats from character sheets, including weapon profiles, defense stats, and class features.
 -   **Resistance/Vulnerability/Immunity System**: Implements PHB damage modifier mechanics, including creature-type specific modifiers.
