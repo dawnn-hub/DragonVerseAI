@@ -898,3 +898,112 @@ export function generateCombatLoot(
   
   return combinedResult;
 }
+
+// Chest rarity based on zone difficulty and player level
+export type ChestRarity = 'common' | 'uncommon' | 'rare';
+
+// Generate loot from a treasure chest
+export function generateChestLoot(
+  playerLevel: number,
+  rarity: ChestRarity = 'common'
+): LootResult {
+  const result: LootResult = {
+    gold: 0,
+    items: [],
+    components: [],
+    xp: 0,
+  };
+  
+  // Gold based on level and rarity (using individual treasure tables)
+  const crEquivalent = Math.min(playerLevel, 20);
+  const crBracket = getCRBracket(crEquivalent);
+  const treasureTable = INDIVIDUAL_TREASURE[crBracket];
+  const treasureRoll = treasureTable[Math.floor(Math.random() * treasureTable.length)];
+  
+  // Calculate gold from treasure roll
+  for (const [coinType, dice] of Object.entries(treasureRoll)) {
+    const amount = rollDice(dice);
+    switch (coinType) {
+      case 'copper': result.gold += Math.floor(amount / 100); break;
+      case 'silver': result.gold += Math.floor(amount / 10); break;
+      case 'electrum': result.gold += Math.floor(amount / 2); break;
+      case 'gold': result.gold += amount; break;
+      case 'platinum': result.gold += amount * 10; break;
+    }
+  }
+  
+  // Rarity multipliers for gold
+  const rarityMultipliers: Record<ChestRarity, number> = {
+    common: 1,
+    uncommon: 1.5,
+    rare: 2.5,
+  };
+  result.gold = Math.floor(result.gold * rarityMultipliers[rarity]);
+  
+  // Item drop chances based on rarity
+  const itemChances: Record<ChestRarity, { equipment: number; consumable: number; magic: number }> = {
+    common: { equipment: 0.4, consumable: 0.3, magic: 0.05 },
+    uncommon: { equipment: 0.5, consumable: 0.4, magic: 0.2 },
+    rare: { equipment: 0.7, consumable: 0.5, magic: 0.5 },
+  };
+  const chances = itemChances[rarity];
+  
+  // Roll for equipment
+  if (Math.random() < chances.equipment) {
+    const equipmentPool = HUMANOID_EQUIPMENT.filter(e => 
+      e.category === 'weapon' || e.category === 'armor'
+    );
+    const equipment = equipmentPool[Math.floor(Math.random() * equipmentPool.length)];
+    const fullItem = getFullItemForLoot(equipment.name, equipment.category);
+    result.items.push(fullItem);
+  }
+  
+  // Roll for consumables (potions)
+  if (Math.random() < chances.consumable) {
+    const potions = [
+      { name: 'Potion of Healing', value: 50, description: 'Restores 2d4+2 HP' },
+      { name: 'Antitoxin', value: 50, description: 'Advantage on saves vs poison for 1 hour' },
+    ];
+    if (playerLevel >= 5) {
+      potions.push({ name: 'Potion of Greater Healing', value: 150, description: 'Restores 4d4+4 HP' });
+    }
+    if (playerLevel >= 10) {
+      potions.push({ name: 'Potion of Superior Healing', value: 500, description: 'Restores 8d4+8 HP' });
+    }
+    const potion = potions[Math.floor(Math.random() * potions.length)];
+    result.items.push({
+      name: potion.name,
+      rarity: 'common',
+      value: potion.value,
+      description: potion.description,
+      category: 'consumable',
+    });
+  }
+  
+  // Roll for magic items
+  if (Math.random() < chances.magic) {
+    let magicRarity: ItemRarity = 'common';
+    if (rarity === 'rare' && playerLevel >= 10) {
+      magicRarity = Math.random() < 0.3 ? 'rare' : 'uncommon';
+    } else if (rarity === 'uncommon' || playerLevel >= 5) {
+      magicRarity = Math.random() < 0.5 ? 'uncommon' : 'common';
+    }
+    
+    const magicPool = MAGIC_ITEM_POOLS[magicRarity];
+    if (magicPool.length > 0) {
+      const magicItem = magicPool[Math.floor(Math.random() * magicPool.length)];
+      result.items.push({
+        name: magicItem.name,
+        rarity: magicRarity,
+        value: magicItem.value,
+        description: magicItem.description,
+        category: 'magic',
+      });
+    }
+  }
+  
+  // Small XP bonus for exploration
+  result.xp = Math.floor(10 + playerLevel * 5 * rarityMultipliers[rarity]);
+  
+  return result;
+}

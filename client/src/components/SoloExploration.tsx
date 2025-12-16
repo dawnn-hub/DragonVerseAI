@@ -40,6 +40,7 @@ import {
 } from '@shared/travelEncounters';
 import type { Character } from '@shared/schema';
 import type { QuestEvent } from '@/lib/QuestOrchestrator';
+import { generateChestLoot, type LootResult, type ChestRarity } from '@shared/lootEngine';
 
 export interface ExplorationCharacter {
   id: string;
@@ -198,6 +199,7 @@ interface SoloExplorationProps {
   onQuestEncounterTrigger?: (encounterId: string, position: { q: number; r: number }) => void;
   onLootCollect?: (itemId: string, position: { q: number; r: number }) => void;
   onSelectCompanion?: (companionId: string | null) => void;
+  onChestLoot?: (loot: LootResult, position: { q: number; r: number }) => void;
 }
 
 export function SoloExploration({
@@ -240,7 +242,8 @@ export function SoloExploration({
   onPortalUse,
   onQuestEncounterTrigger,
   onLootCollect,
-  onSelectCompanion
+  onSelectCompanion,
+  onChestLoot
 }: SoloExplorationProps) {
   const [zone, setZone] = useState<MapZone | null>(null);
   const [playerPosition, setPlayerPosition] = useState({ q: 0, r: 0 });
@@ -268,6 +271,7 @@ export function SoloExploration({
   const [inventoryTab, setInventoryTab] = useState<'equipment' | 'inventory' | 'spells'>('equipment');
   const [selectedTargetId, setSelectedTargetId] = useState<string | null>(null);
   const localTriggeredEncountersRef = useRef<Set<string>>(new Set());
+  const [lootedHexes, setLootedHexes] = useState<Set<string>>(new Set());
   
   const addNarrativeEntry = useCallback((message: string, type: CombatLogEntry['type']) => {
     const entry: CombatLogEntry = {
@@ -807,6 +811,66 @@ export function SoloExploration({
     }
   }, [addLog]);
   
+  const handleInteract = useCallback((hexPosition: { q: number; r: number }, hex: HexCell) => {
+    const key = hexKey(hexPosition.q, hexPosition.r);
+    
+    if (hex.pointOfInterest === 'treasure') {
+      if (lootedHexes.has(key)) {
+        addNarrativeEntry('This chest has already been opened.', 'exploration');
+        return;
+      }
+      
+      const chestRarity: ChestRarity = questInfo?.zoneIndex && questInfo.zoneIndex >= 2 ? 'uncommon' : 'common';
+      const loot = generateChestLoot(character.level, chestRarity);
+      
+      setLootedHexes(prev => new Set([...prev, key]));
+      
+      addNarrativeEntry(`You open the chest and find:`, 'loot');
+      if (loot.gold > 0) {
+        addNarrativeEntry(`  ${loot.gold} gold pieces`, 'loot');
+      }
+      for (const item of loot.items) {
+        addNarrativeEntry(`  ${item.name} (${item.rarity})`, 'loot');
+      }
+      for (const comp of loot.components) {
+        addNarrativeEntry(`  ${comp.name}`, 'loot');
+      }
+      if (loot.xp > 0) {
+        addNarrativeEntry(`  +${loot.xp} XP`, 'loot');
+      }
+      
+      addLog(`Opened chest: ${loot.gold}gp, ${loot.items.length} items`, 'discovery');
+      
+      onChestLoot?.(loot, hexPosition);
+    } else if (hex.pointOfInterest === 'exit') {
+      const portal = portalData?.find(p => 
+        p.position.q === hexPosition.q && p.position.r === hexPosition.r
+      );
+      
+      if (portal) {
+        if (portal.isLocked) {
+          addNarrativeEntry('This portal is locked. Complete the area objectives to unlock it.', 'exploration');
+        } else if (portal.targetZoneId) {
+          addNarrativeEntry('You step through the portal...', 'exploration');
+          addLog('Portal activated!', 'discovery');
+          onPortalUse?.(portal.id, portal.targetZoneId);
+        } else {
+          addNarrativeEntry('You have completed this area!', 'exploration');
+          addLog('Quest zone completed!', 'discovery');
+          onPortalUse?.(portal.id, 'complete');
+        }
+      } else {
+        addNarrativeEntry('An exit leading to the next area.', 'exploration');
+      }
+    } else if (hex.pointOfInterest === 'rest_point') {
+      addNarrativeEntry('You can rest here safely.', 'exploration');
+    } else if (hex.pointOfInterest === 'merchant') {
+      addNarrativeEntry('A traveling merchant offers their wares.', 'exploration');
+    } else if (hex.object && hex.object !== 'none') {
+      addNarrativeEntry(`You examine the ${hex.object}.`, 'exploration');
+    }
+  }, [lootedHexes, character.level, questInfo, addNarrativeEntry, addLog, onChestLoot, portalData, onPortalUse]);
+  
   const handleRest = useCallback((type: 'short' | 'long') => {
     setIsResting(true);
     
@@ -898,10 +962,17 @@ export function SoloExploration({
         onDash={onDash}
         onInteract={() => {
           const currentHex = zone?.hexes.get(hexKey(playerPosition.q, playerPosition.r));
-          if (currentHex?.pointOfInterest) {
-            addNarrativeEntry(`You interact with the ${currentHex.pointOfInterest}.`, 'exploration');
-          } else if (currentHex?.object && currentHex.object !== 'none') {
-            addNarrativeEntry(`You interact with the ${currentHex.object}.`, 'exploration');
+          if (currentHex?.pointOfInterest || (currentHex?.object && currentHex.object !== 'none')) {
+            handleInteract(playerPosition, currentHex);
+            return;
+          }
+          const neighbors = getHexNeighbors(playerPosition.q, playerPosition.r);
+          for (const neighbor of neighbors) {
+            const hex = zone?.hexes.get(hexKey(neighbor.q, neighbor.r));
+            if (hex?.pointOfInterest || (hex?.object && hex.object !== 'none')) {
+              handleInteract(neighbor, hex);
+              return;
+            }
           }
         }}
         fullCharacter={fullCharacter}
@@ -910,7 +981,11 @@ export function SoloExploration({
         concentrationSpell={concentrationSpell}
         nearbyInteractable={(() => {
           const currentHex = zone?.hexes.get(hexKey(playerPosition.q, playerPosition.r));
+          const currentKey = hexKey(playerPosition.q, playerPosition.r);
           if (currentHex?.pointOfInterest) {
+            if (currentHex.pointOfInterest === 'treasure' && lootedHexes.has(currentKey)) {
+              return { type: 'looted_chest', name: 'Empty Chest' };
+            }
             return { type: currentHex.pointOfInterest, name: currentHex.pointOfInterest };
           }
           if (currentHex?.object && currentHex.object !== 'none') {
@@ -919,7 +994,11 @@ export function SoloExploration({
           const neighbors = getHexNeighbors(playerPosition.q, playerPosition.r);
           for (const neighbor of neighbors) {
             const hex = zone?.hexes.get(hexKey(neighbor.q, neighbor.r));
+            const neighborKey = hexKey(neighbor.q, neighbor.r);
             if (hex?.pointOfInterest) {
+              if (hex.pointOfInterest === 'treasure' && lootedHexes.has(neighborKey)) {
+                return { type: 'looted_chest', name: 'Empty Chest' };
+              }
               return { type: hex.pointOfInterest, name: hex.pointOfInterest };
             }
             if (hex?.object && hex.object !== 'none') {
