@@ -97,7 +97,7 @@ export function BG2GameHUD({
       <div 
         className="flex-1 grid pointer-events-none min-h-0"
         style={{
-          gridTemplateColumns: '100px 1fr 260px',
+          gridTemplateColumns: 'var(--hud-left-col) 1fr var(--hud-right-col)',
         }}
       >
         <div className="pointer-events-auto relative overflow-visible">
@@ -152,7 +152,7 @@ export function BG2GameHUD({
       </div>
       
       {/* Bottom bar: Fixed at bottom, full width */}
-      <div className="h-[128px] flex-shrink-0 pointer-events-auto relative">
+      <div className="hud-bottom-h flex-shrink-0 pointer-events-auto relative">
         <BottomCommandBar
           character={{
             id: character.id,

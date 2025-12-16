@@ -67,7 +67,7 @@ export function LeftQuickColumn({
             <button
               key={action.id}
               className={`
-                relative w-full aspect-square flex items-center justify-center
+                relative w-full aspect-square flex items-center justify-center touch-target
                 transition-all duration-150 group
                 ${action.disabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer hover:scale-105'}
                 ${isHovered ? 'z-10' : 'z-0'}
@@ -92,7 +92,7 @@ export function LeftQuickColumn({
               `} />
               
               <Icon className={`
-                relative w-8 h-8 transition-colors drop-shadow-lg
+                relative w-6 h-6 lg:w-8 lg:h-8 transition-colors drop-shadow-lg
                 ${isHovered && !action.disabled ? 'text-amber-200' : 'text-amber-100/90'}
               `} />
               

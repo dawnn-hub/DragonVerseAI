@@ -1009,8 +1009,8 @@ export function SoloExploration({
         })()}
       />
       
-      {/* Minimap - positioned next to portrait column */}
-      <div className="absolute top-0 right-[260px] z-30">
+      {/* Minimap - positioned next to portrait column with responsive offset */}
+      <div className="absolute top-0 z-30" style={{ right: 'var(--hud-right-col)' }}>
         <Minimap
           zone={zone}
           playerPosition={playerPosition}

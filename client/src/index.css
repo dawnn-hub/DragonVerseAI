@@ -8,6 +8,27 @@
   --radius-md: 10px;
   --radius-lg: 16px;
   
+  /* Responsive HUD Scaling Variables */
+  --hud-scale: 1;
+  --hud-left-col: 100px;
+  --hud-right-col: 260px;
+  --hud-bottom-height: 128px;
+  --hud-portrait-size: 64px;
+  --hud-action-button: 48px;
+  --hud-action-button-lg: 56px;
+  
+  /* Responsive Typography with clamp() */
+  --text-xs-fluid: clamp(0.65rem, 0.6rem + 0.25vw, 0.75rem);
+  --text-sm-fluid: clamp(0.75rem, 0.7rem + 0.3vw, 0.875rem);
+  --text-base-fluid: clamp(0.875rem, 0.8rem + 0.35vw, 1rem);
+  --text-lg-fluid: clamp(1rem, 0.9rem + 0.4vw, 1.125rem);
+  --text-xl-fluid: clamp(1.125rem, 1rem + 0.5vw, 1.25rem);
+  --text-2xl-fluid: clamp(1.25rem, 1.1rem + 0.6vw, 1.5rem);
+  --text-3xl-fluid: clamp(1.5rem, 1.3rem + 0.8vw, 1.875rem);
+  
+  /* Touch target minimum */
+  --touch-target-min: 44px;
+  
   /* Modern Fantasy Color Palette */
   --color-background: hsl(240 15% 8%); /* Deep midnight */
   --color-foreground: hsl(40 20% 95%); /* Warm white */
@@ -310,4 +331,79 @@ input:focus, textarea:focus, select:focus {
 .selection-card.selected {
   border-color: hsl(42 95% 55% / 0.8);
   box-shadow: 0 0 20px hsl(42 95% 55% / 0.2);
+}
+
+/* ============================================
+   RESPONSIVE HUD SYSTEM
+   Breakpoints: xl (1280+), lg (1024), md (768)
+   ============================================ */
+
+/* Tablet breakpoint - scale down HUD elements */
+@media (max-width: 1279px) {
+  :root {
+    --hud-scale: 0.9;
+    --hud-left-col: 85px;
+    --hud-right-col: 220px;
+    --hud-bottom-height: 110px;
+    --hud-portrait-size: 56px;
+    --hud-action-button: 44px;
+    --hud-action-button-lg: 50px;
+  }
+}
+
+@media (max-width: 1023px) {
+  :root {
+    --hud-scale: 0.8;
+    --hud-left-col: 70px;
+    --hud-right-col: 180px;
+    --hud-bottom-height: 96px;
+    --hud-portrait-size: 48px;
+    --hud-action-button: 44px;
+    --hud-action-button-lg: 48px;
+  }
+}
+
+@media (max-width: 767px) {
+  :root {
+    --hud-scale: 0.7;
+    --hud-left-col: 56px;
+    --hud-right-col: 0px;
+    --hud-bottom-height: 80px;
+    --hud-portrait-size: 44px;
+    --hud-action-button: 44px;
+    --hud-action-button-lg: 44px;
+  }
+}
+
+/* Fluid typography utility classes */
+.text-fluid-xs { font-size: var(--text-xs-fluid); }
+.text-fluid-sm { font-size: var(--text-sm-fluid); }
+.text-fluid-base { font-size: var(--text-base-fluid); }
+.text-fluid-lg { font-size: var(--text-lg-fluid); }
+.text-fluid-xl { font-size: var(--text-xl-fluid); }
+.text-fluid-2xl { font-size: var(--text-2xl-fluid); }
+.text-fluid-3xl { font-size: var(--text-3xl-fluid); }
+
+/* Touch-friendly utility */
+.touch-target {
+  min-width: var(--touch-target-min);
+  min-height: var(--touch-target-min);
+}
+
+/* HUD dimension utilities */
+.hud-left-col { width: var(--hud-left-col); }
+.hud-right-col { width: var(--hud-right-col); }
+.hud-bottom-h { height: var(--hud-bottom-height); }
+.hud-portrait { width: var(--hud-portrait-size); height: var(--hud-portrait-size); }
+.hud-action-btn { width: var(--hud-action-button); height: var(--hud-action-button); }
+.hud-action-btn-lg { width: var(--hud-action-button-lg); height: var(--hud-action-button-lg); }
+
+/* Hide on mobile - for non-essential HUD elements */
+@media (max-width: 767px) {
+  .hide-mobile { display: none !important; }
+}
+
+/* Show only on mobile */
+@media (min-width: 768px) {
+  .show-mobile-only { display: none !important; }
 }

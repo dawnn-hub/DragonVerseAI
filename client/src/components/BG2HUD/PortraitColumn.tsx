@@ -49,8 +49,9 @@ function PortraitCard({
   const isDead = entity.currentHp <= 0;
   const isLowHp = hpPercent <= 25 && !isDead;
   
-  const height = size === 'small' ? 'h-20' : 'h-28';
-  const portraitHeight = size === 'small' ? 'h-16' : 'h-24';
+  // Responsive portrait sizes - smaller on tablets, minimum touch target
+  const height = size === 'small' ? 'h-16 lg:h-20' : 'h-20 lg:h-28';
+  const portraitHeight = size === 'small' ? 'h-14 lg:h-16' : 'h-18 lg:h-24';
   
   return (
     <button

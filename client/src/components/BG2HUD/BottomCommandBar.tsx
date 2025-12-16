@@ -87,8 +87,9 @@ function ActionButton({
   size?: 'normal' | 'large';
 }) {
   const Icon = slot.icon;
-  const sizeClass = size === 'large' ? 'w-14 h-14' : 'w-12 h-12';
-  const iconSize = size === 'large' ? 'w-7 h-7' : 'w-6 h-6';
+  // Use responsive CSS variable classes for touch-friendly sizing
+  const sizeClass = size === 'large' ? 'hud-action-btn-lg' : 'hud-action-btn touch-target';
+  const iconSize = size === 'large' ? 'w-6 h-6 lg:w-7 lg:h-7' : 'w-5 h-5 lg:w-6 lg:h-6';
   
   const typeColors = {
     attack: 'from-red-600/30 to-red-900/30',
