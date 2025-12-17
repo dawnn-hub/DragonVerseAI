@@ -213,6 +213,8 @@ export function calculateSpellAoE(
   targetPosition: Position
 ): AoEResult {
   const rangeHexes = parseRangeToHexes(spell.range || '0');
+  const range = spell.range || '';
+  const isSelf = range.toLowerCase().trim().startsWith('self');
   
   // No AoE - single target spell
   if (!spell.areaOfEffect) {
@@ -231,17 +233,25 @@ export function calculateSpellAoE(
   
   switch (type) {
     case 'sphere':
-      // Sphere centered on target point
-      affectedHexes = getHexesInRadius(targetPosition, aoeSizeHexes);
+      // Self-range spheres center on caster, otherwise on target
+      if (isSelf) {
+        affectedHexes = getHexesInRadius(casterPosition, aoeSizeHexes);
+      } else {
+        affectedHexes = getHexesInRadius(targetPosition, aoeSizeHexes);
+      }
       break;
       
     case 'cylinder':
-      // Cylinder centered on target point (same as sphere for 2D)
-      affectedHexes = getHexesInCylinder(targetPosition, aoeSizeHexes);
+      // Cylinder centered on caster (if self) or target point
+      if (isSelf) {
+        affectedHexes = getHexesInCylinder(casterPosition, aoeSizeHexes);
+      } else {
+        affectedHexes = getHexesInCylinder(targetPosition, aoeSizeHexes);
+      }
       break;
       
     case 'cone':
-      // Cone originates from caster toward target
+      // Cone always originates from caster toward target direction
       affectedHexes = getHexesInCone(casterPosition, targetPosition, aoeSizeHexes);
       break;
       
@@ -252,8 +262,12 @@ export function calculateSpellAoE(
       
     case 'cube':
     case 'square':
-      // Cube/square centered on target
-      affectedHexes = getHexesInCube(targetPosition, aoeSizeHexes);
+      // Self-range cubes center on caster (like Thunderwave), otherwise on target
+      if (isSelf) {
+        affectedHexes = getHexesInCube(casterPosition, aoeSizeHexes);
+      } else {
+        affectedHexes = getHexesInCube(targetPosition, aoeSizeHexes);
+      }
       break;
       
     default:
@@ -268,33 +282,58 @@ export function calculateSpellAoE(
   };
 }
 
+// Check if a spell has a "Self" range (including "Self (X-foot cone)" variants)
+function isSelfRange(range: string | undefined): boolean {
+  if (!range) return false;
+  return range.toLowerCase().trim().startsWith('self');
+}
+
 // Get valid target hexes for a spell (hexes within casting range)
 export function getSpellRangeHexes(
   spell: SpellRegistryEntry,
   casterPosition: Position,
   maxMapRadius: number = 20
 ): Position[] {
-  const rangeHexes = parseRangeToHexes(spell.range || '0');
+  const range = spell.range || '';
   
-  // Self-only spells
-  if (spell.selfOnly || spell.range?.toLowerCase() === 'self') {
+  // Self-only spells without directional AoE (radius around caster)
+  if (spell.selfOnly) {
+    return [casterPosition];
+  }
+  
+  // Self-range spells - these originate from the caster
+  if (isSelfRange(range)) {
+    const aoe = spell.areaOfEffect;
+    
+    // Self-centered AoE (sphere, cube, cylinder around caster) - only caster hex is valid
+    if (!aoe || aoe.type === 'sphere' || aoe.type === 'cube' || aoe.type === 'cylinder' || aoe.type === 'square') {
+      return [casterPosition];
+    }
+    
+    // Directional AoE (cone, line) - player picks direction, so show adjacent hexes as direction indicators
+    if (aoe.type === 'cone' || aoe.type === 'line') {
+      // For directional self spells, the "target" is really a direction
+      // Return hexes in the AoE range to allow picking a direction
+      const aoeSizeHexes = feetToHexes(aoe.size);
+      const directionHexes = getHexesInRadius(casterPosition, aoeSizeHexes);
+      // Exclude caster position - can't target yourself as direction
+      return directionHexes.filter(h => h.q !== casterPosition.q || h.r !== casterPosition.r);
+    }
+    
     return [casterPosition];
   }
   
   // Touch spells - adjacent hexes only
-  if (spell.range?.toLowerCase() === 'touch') {
+  if (range.toLowerCase() === 'touch') {
     return getHexNeighbors(casterPosition);
   }
   
-  // Ranged spells
+  // Ranged spells - parse the distance
+  const rangeHexes = parseRangeToHexes(range);
   const validHexes = getHexesInRadius(casterPosition, rangeHexes);
   
-  // Exclude caster position for most spells (unless it's self-targeted AoE)
-  if (!spell.areaOfEffect || spell.areaOfEffect.type !== 'sphere') {
-    return validHexes.filter(h => h.q !== casterPosition.q || h.r !== casterPosition.r);
-  }
-  
-  return validHexes;
+  // Exclude caster position for most spells
+  return validHexes.filter(h => h.q !== casterPosition.q || h.r !== casterPosition.r);
 }
 
 // Get hex neighbors (for touch spells)
