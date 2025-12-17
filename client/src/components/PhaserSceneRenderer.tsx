@@ -284,6 +284,8 @@ class IsometricMapScene extends Phaser.Scene {
     selectedHex?: Position | null;
     highlightedHexes?: Set<string>;
     portals?: PortalData[];
+    onHexClick?: (q: number, r: number) => void;
+    onHexHover?: (q: number, r: number | null) => void;
   }) {
     const zoneChanged = this.zone?.id !== data.zone?.id;
     
@@ -294,6 +296,10 @@ class IsometricMapScene extends Phaser.Scene {
     this.selectedHex = data.selectedHex;
     this.highlightedHexes = data.highlightedHexes;
     this.portals = data.portals;
+    
+    // Update callbacks to ensure they reference current props
+    if (data.onHexClick) this.onHexClick = data.onHexClick;
+    if (data.onHexHover) this.onHexHover = data.onHexHover;
     
     if (this.assetsLoaded) {
       if (zoneChanged) {
@@ -1121,9 +1127,11 @@ export function PhaserSceneRenderer({
         selectedHex,
         highlightedHexes,
         portals,
+        onHexClick,
+        onHexHover,
       });
     }
-  }, [zone, playerPosition, entities, visibleHexes, selectedHex, highlightedHexes, portals, isReady]);
+  }, [zone, playerPosition, entities, visibleHexes, selectedHex, highlightedHexes, portals, isReady, onHexClick, onHexHover]);
 
   useEffect(() => {
     updateScene();
