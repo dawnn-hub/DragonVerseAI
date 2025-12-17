@@ -50,6 +50,9 @@ app.use(helmet({
       fontSrc: ["'self'", "https://fonts.gstatic.com"],
       imgSrc: ["'self'", "data:", "blob:", "https:"],
       connectSrc: ["'self'", "wss:", "https://api.open5e.com", "https://www.dnd5eapi.co"],
+      // Note: worker-src with blob: is required for PIXI.js web workers
+      workerSrc: ["'self'", "blob:"],
+      childSrc: ["'self'", "blob:"],
       objectSrc: ["'none'"],
       frameAncestors: ["'none'"],
       baseUri: ["'self'"],
