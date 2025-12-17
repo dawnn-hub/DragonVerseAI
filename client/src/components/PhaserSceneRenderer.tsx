@@ -136,6 +136,8 @@ interface PhaserSceneRendererProps {
   portals?: PortalData[];
   onHexClick?: (q: number, r: number) => void;
   onHexHover?: (q: number, r: number | null) => void;
+  onSpellEffect?: { type: string; targetId: string; sourceId: string } | null;
+  onCombatEffect?: { type: 'attack' | 'hit' | 'miss' | 'critical'; targetId: string; damage?: number } | null;
 }
 
 const ISO_TILE_WIDTH = 128;
@@ -162,6 +164,19 @@ function isometricToHex(screenX: number, screenY: number): { q: number; r: numbe
   return { q: Math.round(q), r: Math.round(r) };
 }
 
+interface EntityGameObject {
+  container: Phaser.GameObjects.Container;
+  sprite: Phaser.GameObjects.Image | Phaser.GameObjects.Graphics;
+  hpBar?: Phaser.GameObjects.Graphics;
+  hpBarBg?: Phaser.GameObjects.Rectangle;
+  nameLabel: Phaser.GameObjects.Text;
+  selectionCircle: Phaser.GameObjects.Ellipse;
+  glowCircles?: Phaser.GameObjects.Arc[];
+  idleTween?: Phaser.Tweens.Tween;
+  lastPosition: Position;
+  lastHp?: number;
+}
+
 class IsometricMapScene extends Phaser.Scene {
   private zone!: MapZone;
   private playerPosition!: Position;
@@ -174,6 +189,15 @@ class IsometricMapScene extends Phaser.Scene {
   private onHexHover?: (q: number, r: number | null) => void;
   
   private sceneContainer!: Phaser.GameObjects.Container;
+  private terrainLayer!: Phaser.GameObjects.Container;
+  private objectLayer!: Phaser.GameObjects.Container;
+  private entityLayer!: Phaser.GameObjects.Container;
+  private effectLayer!: Phaser.GameObjects.Container;
+  private fogLayer!: Phaser.GameObjects.Container;
+  
+  private entityObjects: Map<string, EntityGameObject> = new Map();
+  private particleEmitters: Map<string, Phaser.GameObjects.Particles.ParticleEmitter> = new Map();
+  
   private isDragging = false;
   private dragStartX = 0;
   private dragStartY = 0;
@@ -182,6 +206,8 @@ class IsometricMapScene extends Phaser.Scene {
   private currentZoom = 1;
   private hasDragged = false;
   private assetsLoaded = false;
+  private terrainRendered = false;
+  private lastZoneId = '';
 
   constructor() {
     super({ key: 'IsometricMapScene' });
@@ -219,18 +245,35 @@ class IsometricMapScene extends Phaser.Scene {
     Object.entries(CHARACTER_SPRITES).forEach(([key, url]) => {
       if (url) this.load.image(`char_${key}`, url);
     });
+    this.load.image('particle', 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAGElEQVQYV2P8////fwYKAOOoAhj1MBwVAAAxYgQJxXB/JAAAAABJRU5ErkJggg==');
   }
 
   create() {
     this.assetsLoaded = true;
+    
     this.sceneContainer = this.add.container(0, 0);
+    this.terrainLayer = this.add.container(0, 0);
+    this.objectLayer = this.add.container(0, 0);
+    this.entityLayer = this.add.container(0, 0);
+    this.effectLayer = this.add.container(0, 0);
+    this.fogLayer = this.add.container(0, 0);
+    
+    this.sceneContainer.add([
+      this.terrainLayer,
+      this.objectLayer,
+      this.entityLayer,
+      this.effectLayer,
+      this.fogLayer
+    ]);
     
     this.input.on('pointerdown', this.handlePointerDown, this);
     this.input.on('pointermove', this.handlePointerMove, this);
     this.input.on('pointerup', this.handlePointerUp, this);
     this.input.on('wheel', this.handleWheel, this);
     
-    this.renderScene();
+    this.renderTerrain();
+    this.renderEntities();
+    this.updateCamera();
   }
 
   updateData(data: {
@@ -242,6 +285,8 @@ class IsometricMapScene extends Phaser.Scene {
     highlightedHexes?: Set<string>;
     portals?: PortalData[];
   }) {
+    const zoneChanged = this.zone?.id !== data.zone?.id;
+    
     this.zone = data.zone;
     this.playerPosition = data.playerPosition;
     this.entities = data.entities;
@@ -251,8 +296,345 @@ class IsometricMapScene extends Phaser.Scene {
     this.portals = data.portals;
     
     if (this.assetsLoaded) {
-      this.renderScene();
+      if (zoneChanged) {
+        this.terrainRendered = false;
+        this.renderTerrain();
+      }
+      this.renderEntities();
+      this.updateCamera();
     }
+  }
+
+  playSpellEffect(type: string, targetId: string) {
+    const entityObj = this.entityObjects.get(targetId);
+    if (!entityObj) return;
+    
+    const { x, y } = entityObj.container;
+    
+    let color: number;
+    let particleCount: number;
+    let speed: number;
+    let lifespan: number;
+    
+    switch (type) {
+      case 'fire':
+      case 'fire_bolt':
+      case 'fireball':
+        color = 0xff4400;
+        particleCount = 30;
+        speed = 100;
+        lifespan = 800;
+        this.createFireEffect(x, y - 20);
+        break;
+      case 'ice':
+      case 'ray_of_frost':
+      case 'ice_storm':
+        color = 0x66ccff;
+        particleCount = 25;
+        speed = 80;
+        lifespan = 600;
+        this.createIceEffect(x, y - 20);
+        break;
+      case 'lightning':
+      case 'shocking_grasp':
+      case 'lightning_bolt':
+        color = 0xffff00;
+        particleCount = 40;
+        speed = 200;
+        lifespan = 300;
+        this.createLightningEffect(x, y - 20);
+        break;
+      case 'heal':
+      case 'cure_wounds':
+      case 'healing_word':
+        color = 0x44ff44;
+        particleCount = 20;
+        speed = 50;
+        lifespan = 1000;
+        this.createHealEffect(x, y - 20);
+        break;
+      default:
+        color = 0xaa88ff;
+        particleCount = 15;
+        speed = 60;
+        lifespan = 500;
+        this.createMagicEffect(x, y - 20, color);
+    }
+  }
+
+  private createFireEffect(x: number, y: number) {
+    const particles = this.add.particles(x, y, 'particle', {
+      speed: { min: 50, max: 150 },
+      angle: { min: 250, max: 290 },
+      scale: { start: 1.5, end: 0 },
+      blendMode: 'ADD',
+      lifespan: 600,
+      tint: [0xff4400, 0xff8800, 0xffcc00],
+      frequency: 20,
+      quantity: 3,
+      emitting: true
+    });
+    particles.setDepth(1000);
+    this.effectLayer.add(particles);
+    
+    this.time.delayedCall(800, () => {
+      particles.stop();
+      this.time.delayedCall(600, () => particles.destroy());
+    });
+  }
+
+  private createIceEffect(x: number, y: number) {
+    const particles = this.add.particles(x, y, 'particle', {
+      speed: { min: 30, max: 80 },
+      angle: { min: 0, max: 360 },
+      scale: { start: 1, end: 0.2 },
+      alpha: { start: 1, end: 0 },
+      blendMode: 'ADD',
+      lifespan: 800,
+      tint: [0x66ccff, 0xaaddff, 0xffffff],
+      frequency: 30,
+      quantity: 2,
+      emitting: true
+    });
+    particles.setDepth(1000);
+    this.effectLayer.add(particles);
+    
+    this.time.delayedCall(600, () => {
+      particles.stop();
+      this.time.delayedCall(800, () => particles.destroy());
+    });
+  }
+
+  private createLightningEffect(x: number, y: number) {
+    const flash = this.add.rectangle(x, y, 60, 80, 0xffff88, 0.8);
+    flash.setDepth(999);
+    this.effectLayer.add(flash);
+    
+    this.tweens.add({
+      targets: flash,
+      alpha: 0,
+      scaleX: 1.5,
+      scaleY: 1.5,
+      duration: 150,
+      yoyo: true,
+      repeat: 2,
+      onComplete: () => flash.destroy()
+    });
+    
+    const particles = this.add.particles(x, y, 'particle', {
+      speed: { min: 100, max: 250 },
+      angle: { min: 0, max: 360 },
+      scale: { start: 0.8, end: 0 },
+      blendMode: 'ADD',
+      lifespan: 200,
+      tint: 0xffff00,
+      frequency: 10,
+      quantity: 5,
+      emitting: true
+    });
+    particles.setDepth(1000);
+    this.effectLayer.add(particles);
+    
+    this.time.delayedCall(400, () => {
+      particles.stop();
+      this.time.delayedCall(200, () => particles.destroy());
+    });
+  }
+
+  private createHealEffect(x: number, y: number) {
+    const particles = this.add.particles(x, y + 20, 'particle', {
+      speed: { min: 20, max: 60 },
+      angle: { min: 260, max: 280 },
+      scale: { start: 1.2, end: 0 },
+      alpha: { start: 1, end: 0 },
+      blendMode: 'ADD',
+      lifespan: 1200,
+      tint: [0x44ff44, 0x88ff88, 0xaaffaa],
+      frequency: 40,
+      quantity: 2,
+      emitting: true
+    });
+    particles.setDepth(1000);
+    this.effectLayer.add(particles);
+    
+    const glow = this.add.circle(x, y, 30, 0x44ff44, 0.3);
+    glow.setDepth(998);
+    this.effectLayer.add(glow);
+    
+    this.tweens.add({
+      targets: glow,
+      scale: 1.5,
+      alpha: 0,
+      duration: 800,
+      onComplete: () => glow.destroy()
+    });
+    
+    this.time.delayedCall(1000, () => {
+      particles.stop();
+      this.time.delayedCall(1200, () => particles.destroy());
+    });
+  }
+
+  private createMagicEffect(x: number, y: number, color: number) {
+    const particles = this.add.particles(x, y, 'particle', {
+      speed: { min: 30, max: 80 },
+      angle: { min: 0, max: 360 },
+      scale: { start: 1, end: 0 },
+      blendMode: 'ADD',
+      lifespan: 600,
+      tint: color,
+      frequency: 25,
+      quantity: 2,
+      emitting: true
+    });
+    particles.setDepth(1000);
+    this.effectLayer.add(particles);
+    
+    this.time.delayedCall(500, () => {
+      particles.stop();
+      this.time.delayedCall(600, () => particles.destroy());
+    });
+  }
+
+  playCombatEffect(type: 'attack' | 'hit' | 'miss' | 'critical', targetId: string, damage?: number) {
+    const entityObj = this.entityObjects.get(targetId);
+    if (!entityObj) return;
+    
+    const container = entityObj.container;
+    
+    switch (type) {
+      case 'attack':
+        this.tweens.add({
+          targets: container,
+          scaleX: 1.15,
+          scaleY: 0.9,
+          duration: 100,
+          yoyo: true,
+          ease: 'Power2'
+        });
+        break;
+        
+      case 'hit':
+        this.tweens.add({
+          targets: container,
+          x: container.x + Phaser.Math.Between(-8, 8),
+          duration: 50,
+          yoyo: true,
+          repeat: 3,
+          ease: 'Power1'
+        });
+        
+        const flash = this.add.rectangle(container.x, container.y - 20, 40, 50, 0xff0000, 0.6);
+        flash.setDepth(container.depth + 1);
+        this.effectLayer.add(flash);
+        this.tweens.add({
+          targets: flash,
+          alpha: 0,
+          duration: 200,
+          onComplete: () => flash.destroy()
+        });
+        
+        if (damage) {
+          this.showDamageNumber(container.x, container.y - 50, damage, false);
+        }
+        break;
+        
+      case 'critical':
+        this.tweens.add({
+          targets: container,
+          x: container.x + Phaser.Math.Between(-12, 12),
+          duration: 40,
+          yoyo: true,
+          repeat: 5,
+          ease: 'Power1'
+        });
+        
+        const critFlash = this.add.rectangle(container.x, container.y - 20, 50, 60, 0xffff00, 0.8);
+        critFlash.setDepth(container.depth + 1);
+        this.effectLayer.add(critFlash);
+        this.tweens.add({
+          targets: critFlash,
+          alpha: 0,
+          scaleX: 1.5,
+          scaleY: 1.5,
+          duration: 300,
+          onComplete: () => critFlash.destroy()
+        });
+        
+        if (damage) {
+          this.showDamageNumber(container.x, container.y - 50, damage, true);
+        }
+        break;
+        
+      case 'miss':
+        const missText = this.add.text(container.x, container.y - 40, 'MISS', {
+          fontFamily: 'Arial, sans-serif',
+          fontSize: '14px',
+          fontStyle: 'bold',
+          color: '#888888',
+          stroke: '#000000',
+          strokeThickness: 2,
+        });
+        missText.setOrigin(0.5, 0.5);
+        missText.setDepth(1000);
+        this.effectLayer.add(missText);
+        
+        this.tweens.add({
+          targets: missText,
+          y: missText.y - 30,
+          alpha: 0,
+          duration: 800,
+          ease: 'Power2',
+          onComplete: () => missText.destroy()
+        });
+        break;
+    }
+  }
+
+  private showDamageNumber(x: number, y: number, damage: number, isCritical: boolean) {
+    const text = this.add.text(x, y, `-${damage}`, {
+      fontFamily: 'Arial, sans-serif',
+      fontSize: isCritical ? '20px' : '16px',
+      fontStyle: 'bold',
+      color: isCritical ? '#ffff00' : '#ff4444',
+      stroke: '#000000',
+      strokeThickness: 3,
+    });
+    text.setOrigin(0.5, 0.5);
+    text.setDepth(1000);
+    this.effectLayer.add(text);
+    
+    if (isCritical) {
+      const critLabel = this.add.text(x, y - 18, 'CRIT!', {
+        fontFamily: 'Arial, sans-serif',
+        fontSize: '12px',
+        fontStyle: 'bold',
+        color: '#ff8800',
+        stroke: '#000000',
+        strokeThickness: 2,
+      });
+      critLabel.setOrigin(0.5, 0.5);
+      critLabel.setDepth(1000);
+      this.effectLayer.add(critLabel);
+      
+      this.tweens.add({
+        targets: critLabel,
+        y: critLabel.y - 40,
+        alpha: 0,
+        duration: 1200,
+        ease: 'Power2',
+        onComplete: () => critLabel.destroy()
+      });
+    }
+    
+    this.tweens.add({
+      targets: text,
+      y: text.y - 50,
+      alpha: 0,
+      duration: 1000,
+      ease: 'Power2',
+      onComplete: () => text.destroy()
+    });
   }
 
   private handlePointerDown(pointer: Phaser.Input.Pointer) {
@@ -273,7 +655,7 @@ class IsometricMapScene extends Phaser.Scene {
       }
       this.cameraOffsetX = pointer.x - this.dragStartX;
       this.cameraOffsetY = pointer.y - this.dragStartY;
-      this.renderScene();
+      this.updateCamera();
     } else {
       const { q, r } = this.screenToHex(pointer.x, pointer.y);
       this.onHexHover?.(q, r);
@@ -291,7 +673,7 @@ class IsometricMapScene extends Phaser.Scene {
   private handleWheel(_pointer: Phaser.Input.Pointer, _gameObjects: Phaser.GameObjects.GameObject[], _deltaX: number, deltaY: number) {
     const delta = deltaY > 0 ? -0.1 : 0.1;
     this.currentZoom = Phaser.Math.Clamp(this.currentZoom + delta, 0.5, 2.5);
-    this.renderScene();
+    this.updateCamera();
   }
 
   private screenToHex(screenX: number, screenY: number): { q: number; r: number } {
@@ -305,15 +687,19 @@ class IsometricMapScene extends Phaser.Scene {
     );
   }
 
-  private renderScene() {
-    this.sceneContainer.removeAll(true);
-    
+  private updateCamera() {
     const { x: playerIsoX, y: playerIsoY } = hexToIsometric(this.playerPosition.q, this.playerPosition.r);
     const offsetX = this.cameras.main.width / 2 - playerIsoX * this.currentZoom - this.cameraOffsetX;
     const offsetY = this.cameras.main.height / 2 - playerIsoY * this.currentZoom - this.cameraOffsetY;
     
     this.sceneContainer.setPosition(offsetX, offsetY);
     this.sceneContainer.setScale(this.currentZoom);
+  }
+
+  private renderTerrain() {
+    this.terrainLayer.removeAll(true);
+    this.objectLayer.removeAll(true);
+    this.fogLayer.removeAll(true);
 
     const sortedHexes = Array.from(this.zone.hexes.entries())
       .map(([, hex]) => hex)
@@ -334,37 +720,13 @@ class IsometricMapScene extends Phaser.Scene {
         tile.setDisplaySize(ISO_TILE_WIDTH * TILE_SCALE, ISO_TILE_HEIGHT * TILE_SCALE);
         tile.setAlpha(isVisible ? 1 : 0.5);
         tile.setDepth(depth);
-        this.sceneContainer.add(tile);
+        this.terrainLayer.add(tile);
       } else if (this.textures.exists('terrain_grass')) {
         const tile = this.add.image(x, y, 'terrain_grass');
         tile.setDisplaySize(ISO_TILE_WIDTH * TILE_SCALE, ISO_TILE_HEIGHT * TILE_SCALE);
         tile.setAlpha(isVisible ? 1 : 0.5);
         tile.setDepth(depth);
-        this.sceneContainer.add(tile);
-      }
-      
-      if (hex.object && hex.object !== 'none' && isVisible) {
-        const objKey = `object_${hex.object}`;
-        if (this.textures.exists(objKey)) {
-          const isTree = hex.object.includes('tree');
-          const objScale = isTree ? 0.12 : 0.08;
-          
-          const dq = hex.q - this.playerPosition.q;
-          const dr = hex.r - this.playerPosition.r;
-          const distToPlayer = Math.max(Math.abs(dq), Math.abs(dr), Math.abs(dq + dr));
-          
-          const obj = this.add.image(x, y - 10, objKey);
-          obj.setScale(objScale);
-          obj.setOrigin(0.5, 0.85);
-          obj.setDepth(depth + (isTree ? 8 : 5));
-          if (distToPlayer <= 3) obj.setAlpha(0.35);
-          this.sceneContainer.add(obj);
-          
-          const shadowAlpha = distToPlayer <= 3 ? 0.08 : 0.2;
-          const shadow = this.add.ellipse(x, y + 5, 10 * objScale * 16, 5 * objScale * 16, 0x000000, shadowAlpha);
-          shadow.setDepth(depth);
-          this.sceneContainer.add(shadow);
-        }
+        this.terrainLayer.add(tile);
       }
       
       if (this.selectedHex && this.selectedHex.q === hex.q && this.selectedHex.r === hex.r) {
@@ -382,7 +744,7 @@ class IsometricMapScene extends Phaser.Scene {
         graphics.strokePath();
         graphics.fillPath();
         graphics.setDepth(depth + 1);
-        this.sceneContainer.add(graphics);
+        this.terrainLayer.add(graphics);
       } else if (this.highlightedHexes && this.highlightedHexes.has(hexKey(hex.q, hex.r))) {
         const hw = ISO_TILE_WIDTH * TILE_SCALE / 2;
         const hh = ISO_TILE_HEIGHT * TILE_SCALE / 2;
@@ -398,7 +760,31 @@ class IsometricMapScene extends Phaser.Scene {
         graphics.strokePath();
         graphics.fillPath();
         graphics.setDepth(depth + 1);
-        this.sceneContainer.add(graphics);
+        this.terrainLayer.add(graphics);
+      }
+      
+      if (hex.object && hex.object !== 'none' && isVisible) {
+        const objKey = `object_${hex.object}`;
+        if (this.textures.exists(objKey)) {
+          const isTree = hex.object.includes('tree');
+          const objScale = isTree ? 0.12 : 0.08;
+          
+          const dq = hex.q - this.playerPosition.q;
+          const dr = hex.r - this.playerPosition.r;
+          const distToPlayer = Math.max(Math.abs(dq), Math.abs(dr), Math.abs(dq + dr));
+          
+          const obj = this.add.image(x, y - 10, objKey);
+          obj.setScale(objScale);
+          obj.setOrigin(0.5, 0.85);
+          obj.setDepth(depth + (isTree ? 8 : 5));
+          if (distToPlayer <= 3) obj.setAlpha(0.35);
+          this.objectLayer.add(obj);
+          
+          const shadowAlpha = distToPlayer <= 3 ? 0.08 : 0.2;
+          const shadow = this.add.ellipse(x, y + 5, 10 * objScale * 16, 5 * objScale * 16, 0x000000, shadowAlpha);
+          shadow.setDepth(depth);
+          this.objectLayer.add(shadow);
+        }
       }
       
       if (!isVisible && isRevealed) {
@@ -414,7 +800,7 @@ class IsometricMapScene extends Phaser.Scene {
         fog.closePath();
         fog.fillPath();
         fog.setDepth(depth + 100);
-        this.sceneContainer.add(fog);
+        this.fogLayer.add(fog);
       }
     }
 
@@ -431,21 +817,31 @@ class IsometricMapScene extends Phaser.Scene {
         for (let i = 4; i > 0; i--) {
           const ring = this.add.circle(x, y - 15, 18 + i * 6, portalGlow, 0.08 - i * 0.015);
           ring.setDepth(depth);
-          this.sceneContainer.add(ring);
+          this.objectLayer.add(ring);
         }
         
         const frame = this.add.rectangle(x, y - 17.5, 32, 45, 0x4a4a4a, 0.9);
         frame.setStrokeStyle(2, 0x6b6b6b);
         frame.setDepth(depth + 1);
-        this.sceneContainer.add(frame);
+        this.objectLayer.add(frame);
         
         const inner = this.add.rectangle(x, y - 17.5, 24, 37, portalColor, 0.85);
         inner.setDepth(depth + 2);
-        this.sceneContainer.add(inner);
+        this.objectLayer.add(inner);
         
         const core = this.add.circle(x, y - 18, 8, 0xffffff, 0.6);
         core.setDepth(depth + 3);
-        this.sceneContainer.add(core);
+        this.objectLayer.add(core);
+        
+        this.tweens.add({
+          targets: core,
+          scale: 1.3,
+          alpha: 0.3,
+          duration: 1000,
+          yoyo: true,
+          repeat: -1,
+          ease: 'Sine.easeInOut'
+        });
         
         const labelText = portal.isLocked ? 'Locked' : portal.targetZoneId.replace(/_/g, ' ').slice(0, 12);
         const label = this.add.text(x, y + 15, labelText, {
@@ -458,104 +854,191 @@ class IsometricMapScene extends Phaser.Scene {
         });
         label.setOrigin(0.5, 0.5);
         label.setDepth(depth + 4);
-        this.sceneContainer.add(label);
+        this.objectLayer.add(label);
+      }
+    }
+    
+    this.terrainRendered = true;
+  }
+
+  private renderEntities() {
+    const currentEntityIds = new Set(this.entities.map(e => e.id));
+    
+    for (const [id, entityObj] of this.entityObjects) {
+      if (!currentEntityIds.has(id)) {
+        entityObj.idleTween?.stop();
+        entityObj.container.destroy();
+        this.entityObjects.delete(id);
       }
     }
 
     for (const entity of this.entities) {
-      if (!this.visibleHexes.has(hexKey(entity.position.q, entity.position.r))) continue;
+      if (!this.visibleHexes.has(hexKey(entity.position.q, entity.position.r))) {
+        const existing = this.entityObjects.get(entity.id);
+        if (existing) {
+          existing.container.setVisible(false);
+        }
+        continue;
+      }
       
-      const { x, y } = hexToIsometric(entity.position.q, entity.position.r);
+      const { x: targetX, y: targetY } = hexToIsometric(entity.position.q, entity.position.r);
       const depth = (entity.position.q + entity.position.r) * 10 + 3;
       
-      if (entity.type === 'player') {
-        for (let i = 3; i > 0; i--) {
-          const glow = this.add.circle(x, y - 10, 20 + i * 8, 0x4ade80, 0.12 - i * 0.03);
-          glow.setDepth(depth - 1);
-          this.sceneContainer.add(glow);
-        }
-        const coreGlow = this.add.circle(x, y - 10, 16, 0x22c55e, 0.4);
-        coreGlow.setDepth(depth - 1);
-        this.sceneContainer.add(coreGlow);
-      }
+      let entityObj = this.entityObjects.get(entity.id);
       
-      let circleColor: number;
-      switch (entity.type) {
-        case 'player': circleColor = 0x22c55e; break;
-        case 'ally': case 'companion': circleColor = 0x3b82f6; break;
-        case 'enemy': circleColor = 0xef4444; break;
-        default: circleColor = 0xfbbf24;
-      }
-      
-      const ellipse = this.add.ellipse(x, y + 5, 36, 18, circleColor, 0.5);
-      ellipse.setStrokeStyle(2, circleColor);
-      ellipse.setDepth(depth);
-      this.sceneContainer.add(ellipse);
-      
-      const charKey = `char_${entity.spriteType || entity.type}`;
-      const fallbackKey = `char_${entity.type}`;
-      
-      if (this.textures.exists(charKey)) {
-        const sprite = this.add.image(x, y + 8, charKey);
-        sprite.setScale(0.08);
-        sprite.setOrigin(0.5, 1.0);
-        sprite.setDepth(depth + 1);
-        this.sceneContainer.add(sprite);
-      } else if (this.textures.exists(fallbackKey)) {
-        const sprite = this.add.image(x, y + 8, fallbackKey);
-        sprite.setScale(0.08);
-        sprite.setOrigin(0.5, 1.0);
-        sprite.setDepth(depth + 1);
-        this.sceneContainer.add(sprite);
+      if (!entityObj) {
+        entityObj = this.createEntityObject(entity, targetX, targetY, depth);
+        this.entityObjects.set(entity.id, entityObj);
+        this.entityLayer.add(entityObj.container);
       } else {
-        let bodyColor: number;
-        let headColor = 0xf5deb3;
-        switch (entity.type) {
-          case 'player': bodyColor = 0x3b82f6; break;
-          case 'ally': case 'companion': bodyColor = 0x22c55e; break;
-          case 'enemy': bodyColor = 0xef4444; headColor = 0x8b4513; break;
-          default: bodyColor = 0xfbbf24;
+        entityObj.container.setVisible(true);
+        
+        const lastPos = entityObj.lastPosition;
+        if (lastPos.q !== entity.position.q || lastPos.r !== entity.position.r) {
+          this.tweens.add({
+            targets: entityObj.container,
+            x: targetX,
+            y: targetY,
+            duration: 300,
+            ease: 'Power2'
+          });
+          entityObj.lastPosition = { ...entity.position };
         }
         
-        const head = this.add.circle(x, y - 22, 8, headColor);
-        head.setDepth(depth + 1);
-        this.sceneContainer.add(head);
+        entityObj.container.setDepth(depth);
         
-        const body = this.add.rectangle(x, y - 3, 20, 22, bodyColor);
-        body.setDepth(depth + 1);
-        this.sceneContainer.add(body);
-      }
-      
-      if (entity.hp !== undefined && entity.maxHp !== undefined) {
-        const hpBg = this.add.rectangle(x, y - 38.5, 44, 7, 0x1a1a1a);
-        hpBg.setStrokeStyle(1, 0x333333);
-        hpBg.setDepth(depth + 2);
-        this.sceneContainer.add(hpBg);
-        
-        const hpPercent = Math.max(0, Math.min(1, entity.hp / entity.maxHp));
-        const hpColor = hpPercent > 0.5 ? 0x22c55e : hpPercent > 0.25 ? 0xeab308 : 0xef4444;
-        const hpWidth = 40 * hpPercent;
-        
-        if (hpWidth > 0) {
-          const hpBar = this.add.rectangle(x - 20 + hpWidth / 2, y - 38.5, hpWidth, 3, hpColor);
-          hpBar.setDepth(depth + 3);
-          this.sceneContainer.add(hpBar);
+        if (entity.hp !== undefined && entity.maxHp !== undefined && entityObj.hpBar && entityObj.hpBarBg) {
+          const hpPercent = Math.max(0, Math.min(1, entity.hp / entity.maxHp));
+          const hpColor = hpPercent > 0.5 ? 0x22c55e : hpPercent > 0.25 ? 0xeab308 : 0xef4444;
+          const hpWidth = 40 * hpPercent;
+          
+          entityObj.hpBar.clear();
+          if (hpWidth > 0) {
+            entityObj.hpBar.fillStyle(hpColor, 1);
+            entityObj.hpBar.fillRoundedRect(-20, -40, hpWidth, 3, 1);
+          }
+          
+          if (entityObj.lastHp !== undefined && entity.hp < entityObj.lastHp) {
+            this.playCombatEffect('hit', entity.id, entityObj.lastHp - entity.hp);
+          }
+          entityObj.lastHp = entity.hp;
         }
       }
-      
-      const nameLabel = this.add.text(x, y - 48, entity.name, {
-        fontFamily: 'Arial, sans-serif',
-        fontSize: '11px',
-        fontStyle: 'bold',
-        color: '#ffffff',
-        stroke: '#000000',
-        strokeThickness: 3,
-        align: 'center',
-      });
-      nameLabel.setOrigin(0.5, 1);
-      nameLabel.setDepth(depth + 4);
-      this.sceneContainer.add(nameLabel);
     }
+  }
+
+  private createEntityObject(entity: Entity, x: number, y: number, depth: number): EntityGameObject {
+    const container = this.add.container(x, y);
+    container.setDepth(depth);
+    
+    let circleColor: number;
+    switch (entity.type) {
+      case 'player': circleColor = 0x22c55e; break;
+      case 'ally': case 'companion': circleColor = 0x3b82f6; break;
+      case 'enemy': circleColor = 0xef4444; break;
+      default: circleColor = 0xfbbf24;
+    }
+    
+    const glowCircles: Phaser.GameObjects.Arc[] = [];
+    if (entity.type === 'player') {
+      for (let i = 3; i > 0; i--) {
+        const glow = this.add.circle(0, -10, 20 + i * 8, 0x4ade80, 0.12 - i * 0.03);
+        container.add(glow);
+        glowCircles.push(glow);
+      }
+      const coreGlow = this.add.circle(0, -10, 16, 0x22c55e, 0.4);
+      container.add(coreGlow);
+      glowCircles.push(coreGlow);
+    }
+    
+    const selectionCircle = this.add.ellipse(0, 5, 36, 18, circleColor, 0.5);
+    selectionCircle.setStrokeStyle(2, circleColor);
+    container.add(selectionCircle);
+    
+    const charKey = `char_${entity.spriteType || entity.type}`;
+    const fallbackKey = `char_${entity.type}`;
+    
+    let sprite: Phaser.GameObjects.Image | Phaser.GameObjects.Graphics;
+    
+    if (this.textures.exists(charKey)) {
+      sprite = this.add.image(0, 8, charKey);
+      (sprite as Phaser.GameObjects.Image).setScale(0.08);
+      (sprite as Phaser.GameObjects.Image).setOrigin(0.5, 1.0);
+    } else if (this.textures.exists(fallbackKey)) {
+      sprite = this.add.image(0, 8, fallbackKey);
+      (sprite as Phaser.GameObjects.Image).setScale(0.08);
+      (sprite as Phaser.GameObjects.Image).setOrigin(0.5, 1.0);
+    } else {
+      sprite = this.add.graphics();
+      let bodyColor: number;
+      let headColor = 0xf5deb3;
+      switch (entity.type) {
+        case 'player': bodyColor = 0x3b82f6; break;
+        case 'ally': case 'companion': bodyColor = 0x22c55e; break;
+        case 'enemy': bodyColor = 0xef4444; headColor = 0x8b4513; break;
+        default: bodyColor = 0xfbbf24;
+      }
+      (sprite as Phaser.GameObjects.Graphics).fillStyle(headColor, 1);
+      (sprite as Phaser.GameObjects.Graphics).fillCircle(0, -22, 8);
+      (sprite as Phaser.GameObjects.Graphics).fillStyle(bodyColor, 1);
+      (sprite as Phaser.GameObjects.Graphics).fillRoundedRect(-10, -14, 20, 22, 4);
+    }
+    container.add(sprite);
+    
+    let hpBar: Phaser.GameObjects.Graphics | undefined;
+    let hpBarBg: Phaser.GameObjects.Rectangle | undefined;
+    
+    if (entity.hp !== undefined && entity.maxHp !== undefined) {
+      hpBarBg = this.add.rectangle(0, -38.5, 44, 7, 0x1a1a1a);
+      hpBarBg.setStrokeStyle(1, 0x333333);
+      container.add(hpBarBg);
+      
+      const hpPercent = Math.max(0, Math.min(1, entity.hp / entity.maxHp));
+      const hpColor = hpPercent > 0.5 ? 0x22c55e : hpPercent > 0.25 ? 0xeab308 : 0xef4444;
+      const hpWidth = 40 * hpPercent;
+      
+      hpBar = this.add.graphics();
+      if (hpWidth > 0) {
+        hpBar.fillStyle(hpColor, 1);
+        hpBar.fillRoundedRect(-20, -40, hpWidth, 3, 1);
+      }
+      container.add(hpBar);
+    }
+    
+    const nameLabel = this.add.text(0, -48, entity.name, {
+      fontFamily: 'Arial, sans-serif',
+      fontSize: '11px',
+      fontStyle: 'bold',
+      color: '#ffffff',
+      stroke: '#000000',
+      strokeThickness: 3,
+      align: 'center',
+    });
+    nameLabel.setOrigin(0.5, 1);
+    container.add(nameLabel);
+    
+    const idleTween = this.tweens.add({
+      targets: sprite,
+      y: sprite instanceof Phaser.GameObjects.Image ? 6 : undefined,
+      scaleY: sprite instanceof Phaser.GameObjects.Image ? 0.078 : undefined,
+      duration: 800 + Math.random() * 400,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut'
+    });
+    
+    return {
+      container,
+      sprite,
+      hpBar,
+      hpBarBg,
+      nameLabel,
+      selectionCircle,
+      glowCircles,
+      idleTween,
+      lastPosition: { ...entity.position },
+      lastHp: entity.hp
+    };
   }
 }
 
@@ -568,7 +1051,9 @@ export function PhaserSceneRenderer({
   highlightedHexes,
   portals,
   onHexClick,
-  onHexHover
+  onHexHover,
+  onSpellEffect,
+  onCombatEffect
 }: PhaserSceneRendererProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const gameRef = useRef<Phaser.Game | null>(null);
@@ -643,6 +1128,18 @@ export function PhaserSceneRenderer({
   useEffect(() => {
     updateScene();
   }, [updateScene]);
+
+  useEffect(() => {
+    if (sceneRef.current && onSpellEffect) {
+      sceneRef.current.playSpellEffect(onSpellEffect.type, onSpellEffect.targetId);
+    }
+  }, [onSpellEffect]);
+
+  useEffect(() => {
+    if (sceneRef.current && onCombatEffect) {
+      sceneRef.current.playCombatEffect(onCombatEffect.type, onCombatEffect.targetId, onCombatEffect.damage);
+    }
+  }, [onCombatEffect]);
 
   return (
     <div
