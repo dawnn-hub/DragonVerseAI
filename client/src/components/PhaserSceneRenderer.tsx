@@ -126,6 +126,12 @@ interface PortalData {
   isLocked?: boolean;
 }
 
+interface SpellTargetingProps {
+  rangeHexes?: Set<string>;
+  aoePreviewHexes?: Set<string>;
+  aoeType?: 'sphere' | 'cone' | 'line' | 'cube' | 'cylinder' | 'square' | 'single';
+}
+
 interface PhaserSceneRendererProps {
   zone: MapZone;
   playerPosition: Position;
@@ -135,6 +141,7 @@ interface PhaserSceneRendererProps {
   selectedHex?: Position | null;
   highlightedHexes?: Set<string>;
   portals?: PortalData[];
+  spellTargeting?: SpellTargetingProps;
   onHexClick?: (q: number, r: number) => void;
   onHexHover?: (q: number, r: number | null) => void;
   onSpellEffect?: { type: string; targetId: string; sourceId: string } | null;
@@ -186,7 +193,9 @@ class IsometricMapScene extends Phaser.Scene {
   private revealedHexes!: Set<string>;
   private selectedHex?: Position | null;
   private highlightedHexes?: Set<string>;
+  private spellTargeting?: SpellTargetingProps;
   private portals?: PortalData[];
+  private spellOverlayLayer!: Phaser.GameObjects.Container;
   private onHexClick?: (q: number, r: number) => void;
   private onHexHover?: (q: number, r: number | null) => void;
   
@@ -223,6 +232,7 @@ class IsometricMapScene extends Phaser.Scene {
     revealedHexes?: Set<string>;
     selectedHex?: Position | null;
     highlightedHexes?: Set<string>;
+    spellTargeting?: SpellTargetingProps;
     portals?: PortalData[];
     onHexClick?: (q: number, r: number) => void;
     onHexHover?: (q: number, r: number | null) => void;
@@ -234,6 +244,7 @@ class IsometricMapScene extends Phaser.Scene {
     this.revealedHexes = data.revealedHexes || data.visibleHexes;
     this.selectedHex = data.selectedHex;
     this.highlightedHexes = data.highlightedHexes;
+    this.spellTargeting = data.spellTargeting;
     this.portals = data.portals;
     this.onHexClick = data.onHexClick;
     this.onHexHover = data.onHexHover;
@@ -258,6 +269,7 @@ class IsometricMapScene extends Phaser.Scene {
     this.sceneContainer = this.add.container(0, 0);
     this.terrainLayer = this.add.container(0, 0);
     this.objectLayer = this.add.container(0, 0);
+    this.spellOverlayLayer = this.add.container(0, 0);
     this.entityLayer = this.add.container(0, 0);
     this.effectLayer = this.add.container(0, 0);
     this.fogLayer = this.add.container(0, 0);
@@ -265,6 +277,7 @@ class IsometricMapScene extends Phaser.Scene {
     this.sceneContainer.add([
       this.terrainLayer,
       this.objectLayer,
+      this.spellOverlayLayer,
       this.entityLayer,
       this.effectLayer,
       this.fogLayer
@@ -288,6 +301,7 @@ class IsometricMapScene extends Phaser.Scene {
     revealedHexes?: Set<string>;
     selectedHex?: Position | null;
     highlightedHexes?: Set<string>;
+    spellTargeting?: SpellTargetingProps;
     portals?: PortalData[];
     onHexClick?: (q: number, r: number) => void;
     onHexHover?: (q: number, r: number | null) => void;
@@ -303,6 +317,14 @@ class IsometricMapScene extends Phaser.Scene {
     const newRevealedKey = data.revealedHexes ? Array.from(data.revealedHexes).sort().join(',') : '';
     const revealedChanged = oldRevealedKey !== newRevealedKey;
     
+    // Check if spell targeting changed
+    const oldSpellRange = this.spellTargeting?.rangeHexes?.size || 0;
+    const newSpellRange = data.spellTargeting?.rangeHexes?.size || 0;
+    const oldAoePreview = this.spellTargeting?.aoePreviewHexes?.size || 0;
+    const newAoePreview = data.spellTargeting?.aoePreviewHexes?.size || 0;
+    const spellTargetingChanged = oldSpellRange !== newSpellRange || oldAoePreview !== newAoePreview ||
+      (this.spellTargeting?.aoeType !== data.spellTargeting?.aoeType);
+    
     this.zone = data.zone;
     this.playerPosition = data.playerPosition;
     this.entities = data.entities;
@@ -310,6 +332,7 @@ class IsometricMapScene extends Phaser.Scene {
     this.revealedHexes = data.revealedHexes || data.visibleHexes;
     this.selectedHex = data.selectedHex;
     this.highlightedHexes = data.highlightedHexes;
+    this.spellTargeting = data.spellTargeting;
     this.portals = data.portals;
     
     // Update callbacks to ensure they reference current props
@@ -322,8 +345,95 @@ class IsometricMapScene extends Phaser.Scene {
         this.terrainRendered = false;
         this.renderTerrain();
       }
+      // Always update spell overlay when targeting changes
+      if (spellTargetingChanged || this.spellTargeting) {
+        this.renderSpellOverlay();
+      }
       this.renderEntities();
       this.updateCamera();
+    }
+  }
+  
+  private renderSpellOverlay() {
+    this.spellOverlayLayer.removeAll(true);
+    
+    if (!this.spellTargeting) return;
+    
+    const { rangeHexes, aoePreviewHexes, aoeType } = this.spellTargeting;
+    const hw = ISO_TILE_WIDTH * TILE_SCALE / 2;
+    const hh = ISO_TILE_HEIGHT * TILE_SCALE / 2;
+    
+    // Render spell range hexes (purple outline for valid targets)
+    if (rangeHexes && rangeHexes.size > 0) {
+      for (const key of rangeHexes) {
+        const [q, r] = key.split(',').map(Number);
+        const { x, y } = hexToIsometric(q, r);
+        const depth = (q + r) * 10 + 1;
+        
+        // Skip if it's part of AoE preview (will be rendered separately)
+        if (aoePreviewHexes?.has(key)) continue;
+        
+        const graphics = this.add.graphics();
+        graphics.lineStyle(2, 0x9966ff, 0.6);
+        graphics.fillStyle(0x9966ff, 0.15);
+        graphics.beginPath();
+        graphics.moveTo(x - hw, y);
+        graphics.lineTo(x, y - hh);
+        graphics.lineTo(x + hw, y);
+        graphics.lineTo(x, y + hh);
+        graphics.closePath();
+        graphics.strokePath();
+        graphics.fillPath();
+        graphics.setDepth(depth);
+        this.spellOverlayLayer.add(graphics);
+      }
+    }
+    
+    // Render AoE preview hexes (colored based on AoE type)
+    if (aoePreviewHexes && aoePreviewHexes.size > 0) {
+      let aoeColor = 0xff6600; // Default orange
+      let aoeAlpha = 0.4;
+      
+      switch (aoeType) {
+        case 'sphere':
+        case 'cylinder':
+          aoeColor = 0xff4400; // Red/orange for explosion
+          break;
+        case 'cone':
+          aoeColor = 0xffaa00; // Yellow/orange for cone
+          break;
+        case 'line':
+          aoeColor = 0x00aaff; // Blue for line (lightning)
+          break;
+        case 'cube':
+        case 'square':
+          aoeColor = 0x44ff44; // Green for cube
+          break;
+        case 'single':
+          aoeColor = 0xff0000; // Red for single target
+          aoeAlpha = 0.5;
+          break;
+      }
+      
+      for (const key of aoePreviewHexes) {
+        const [q, r] = key.split(',').map(Number);
+        const { x, y } = hexToIsometric(q, r);
+        const depth = (q + r) * 10 + 2;
+        
+        const graphics = this.add.graphics();
+        graphics.lineStyle(2.5, aoeColor, 0.9);
+        graphics.fillStyle(aoeColor, aoeAlpha);
+        graphics.beginPath();
+        graphics.moveTo(x - hw, y);
+        graphics.lineTo(x, y - hh);
+        graphics.lineTo(x + hw, y);
+        graphics.lineTo(x, y + hh);
+        graphics.closePath();
+        graphics.strokePath();
+        graphics.fillPath();
+        graphics.setDepth(depth);
+        this.spellOverlayLayer.add(graphics);
+      }
     }
   }
 
@@ -1121,6 +1231,7 @@ export function PhaserSceneRenderer({
   selectedHex,
   highlightedHexes,
   portals,
+  spellTargeting,
   onHexClick,
   onHexHover,
   onSpellEffect,
@@ -1166,6 +1277,7 @@ export function PhaserSceneRenderer({
         revealedHexes,
         selectedHex,
         highlightedHexes,
+        spellTargeting,
         portals,
         onHexClick,
         onHexHover,
@@ -1193,12 +1305,13 @@ export function PhaserSceneRenderer({
         revealedHexes,
         selectedHex,
         highlightedHexes,
+        spellTargeting,
         portals,
         onHexClick,
         onHexHover,
       });
     }
-  }, [zone, playerPosition, entities, visibleHexes, revealedHexes, selectedHex, highlightedHexes, portals, isReady, onHexClick, onHexHover]);
+  }, [zone, playerPosition, entities, visibleHexes, revealedHexes, selectedHex, highlightedHexes, spellTargeting, portals, isReady, onHexClick, onHexHover]);
 
   useEffect(() => {
     updateScene();
