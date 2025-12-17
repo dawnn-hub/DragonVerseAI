@@ -378,6 +378,21 @@ export function SoloExploration({
   }, [zone, biome, character.abilities.wis, character.perception]);
   
   useEffect(() => {
+    // Validate player position is on a valid hex, otherwise find a valid one
+    if (zone) {
+      const playerKey = hexKey(playerPosition.q, playerPosition.r);
+      const playerHex = zone.hexes.get(playerKey);
+      if (!playerHex || !playerHex.isWalkable) {
+        // Player is off the map, find a valid position
+        for (const [key, hex] of zone.hexes) {
+          if (hex.isWalkable) {
+            setPlayerPosition({ q: hex.q, r: hex.r });
+            return; // Early return to re-trigger this effect with valid position
+          }
+        }
+      }
+    }
+    
     const newVisible = calculateVisibility(playerPosition);
     setVisibleHexes(newVisible);
     setRevealedHexes(prev => {
@@ -966,7 +981,8 @@ export function SoloExploration({
           zone={zone}
           playerPosition={playerPosition}
           entities={entities}
-          visibleHexes={revealedHexes}
+          visibleHexes={visibleHexes}
+          revealedHexes={revealedHexes}
           selectedHex={selectedHex}
           highlightedHexes={highlightedHexes}
           portals={portalData?.map(p => ({

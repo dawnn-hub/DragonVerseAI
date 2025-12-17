@@ -131,6 +131,7 @@ interface PhaserSceneRendererProps {
   playerPosition: Position;
   entities: Entity[];
   visibleHexes: Set<string>;
+  revealedHexes?: Set<string>;
   selectedHex?: Position | null;
   highlightedHexes?: Set<string>;
   portals?: PortalData[];
@@ -182,6 +183,7 @@ class IsometricMapScene extends Phaser.Scene {
   private playerPosition!: Position;
   private entities!: Entity[];
   private visibleHexes!: Set<string>;
+  private revealedHexes!: Set<string>;
   private selectedHex?: Position | null;
   private highlightedHexes?: Set<string>;
   private portals?: PortalData[];
@@ -218,6 +220,7 @@ class IsometricMapScene extends Phaser.Scene {
     playerPosition: Position;
     entities: Entity[];
     visibleHexes: Set<string>;
+    revealedHexes?: Set<string>;
     selectedHex?: Position | null;
     highlightedHexes?: Set<string>;
     portals?: PortalData[];
@@ -228,6 +231,7 @@ class IsometricMapScene extends Phaser.Scene {
     this.playerPosition = data.playerPosition;
     this.entities = data.entities;
     this.visibleHexes = data.visibleHexes;
+    this.revealedHexes = data.revealedHexes || data.visibleHexes;
     this.selectedHex = data.selectedHex;
     this.highlightedHexes = data.highlightedHexes;
     this.portals = data.portals;
@@ -281,6 +285,7 @@ class IsometricMapScene extends Phaser.Scene {
     playerPosition: Position;
     entities: Entity[];
     visibleHexes: Set<string>;
+    revealedHexes?: Set<string>;
     selectedHex?: Position | null;
     highlightedHexes?: Set<string>;
     portals?: PortalData[];
@@ -289,10 +294,20 @@ class IsometricMapScene extends Phaser.Scene {
   }) {
     const zoneChanged = this.zone?.id !== data.zone?.id;
     
+    // Check if visibility contents changed (not just size)
+    const oldVisibleKey = this.visibleHexes ? Array.from(this.visibleHexes).sort().join(',') : '';
+    const newVisibleKey = data.visibleHexes ? Array.from(data.visibleHexes).sort().join(',') : '';
+    const visibilityChanged = oldVisibleKey !== newVisibleKey;
+    
+    const oldRevealedKey = this.revealedHexes ? Array.from(this.revealedHexes).sort().join(',') : '';
+    const newRevealedKey = data.revealedHexes ? Array.from(data.revealedHexes).sort().join(',') : '';
+    const revealedChanged = oldRevealedKey !== newRevealedKey;
+    
     this.zone = data.zone;
     this.playerPosition = data.playerPosition;
     this.entities = data.entities;
     this.visibleHexes = data.visibleHexes;
+    this.revealedHexes = data.revealedHexes || data.visibleHexes;
     this.selectedHex = data.selectedHex;
     this.highlightedHexes = data.highlightedHexes;
     this.portals = data.portals;
@@ -302,7 +317,8 @@ class IsometricMapScene extends Phaser.Scene {
     if (data.onHexHover) this.onHexHover = data.onHexHover;
     
     if (this.assetsLoaded) {
-      if (zoneChanged) {
+      // Re-render terrain when zone changes or visibility/revealed hexes change (for fog updates)
+      if (zoneChanged || visibilityChanged || revealedChanged) {
         this.terrainRendered = false;
         this.renderTerrain();
       }
@@ -771,8 +787,9 @@ class IsometricMapScene extends Phaser.Scene {
       .sort((a, b) => (a.q + a.r) - (b.q + b.r));
 
     for (const hex of sortedHexes) {
-      const isVisible = this.visibleHexes.has(hexKey(hex.q, hex.r));
-      const isRevealed = hex.revealed || isVisible;
+      const key = hexKey(hex.q, hex.r);
+      const isVisible = this.visibleHexes.has(key);
+      const isRevealed = this.revealedHexes.has(key) || hex.revealed || isVisible;
       
       if (!isRevealed) continue;
 
@@ -1100,6 +1117,7 @@ export function PhaserSceneRenderer({
   playerPosition,
   entities,
   visibleHexes,
+  revealedHexes,
   selectedHex,
   highlightedHexes,
   portals,
@@ -1145,6 +1163,7 @@ export function PhaserSceneRenderer({
         playerPosition,
         entities,
         visibleHexes,
+        revealedHexes,
         selectedHex,
         highlightedHexes,
         portals,
@@ -1171,6 +1190,7 @@ export function PhaserSceneRenderer({
         playerPosition,
         entities,
         visibleHexes,
+        revealedHexes,
         selectedHex,
         highlightedHexes,
         portals,
@@ -1178,7 +1198,7 @@ export function PhaserSceneRenderer({
         onHexHover,
       });
     }
-  }, [zone, playerPosition, entities, visibleHexes, selectedHex, highlightedHexes, portals, isReady, onHexClick, onHexHover]);
+  }, [zone, playerPosition, entities, visibleHexes, revealedHexes, selectedHex, highlightedHexes, portals, isReady, onHexClick, onHexHover]);
 
   useEffect(() => {
     updateScene();
