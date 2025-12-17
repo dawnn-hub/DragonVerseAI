@@ -40,6 +40,7 @@ export interface SpellRegistryEntry {
   concentration?: boolean;
   duration?: number; // in rounds (-1 for permanent/until dispelled, 0 for instant)
   attackType?: 'melee' | 'ranged' | 'none';
+  autoHit?: boolean; // Spell automatically hits (e.g., Magic Missile) - no attack roll needed
   save?: SaveType;
   saveHalf?: boolean;
   damage?: SpellDamage;
@@ -428,6 +429,7 @@ const FIRST_LEVEL_SPELLS: SpellRegistryEntry[] = [
     type: 'damage',
     level: 1,
     school: 'evocation',
+    autoHit: true, // Magic Missile always hits - no attack roll needed (PHB p.257)
     damage: { dice: 3, sides: 4, bonus: 3, type: 'force', perLevel: { dice: 1, sides: 4 } },
     range: '120 feet',
     targetType: 'creature',

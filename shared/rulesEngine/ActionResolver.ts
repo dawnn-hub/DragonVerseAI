@@ -97,6 +97,8 @@ export interface SpellParams {
   concentration?: boolean;
   duration?: number;
   condition?: string;
+  autoHit?: boolean; // Spell automatically hits (e.g., Magic Missile) - no attack roll
+  attackType?: 'melee' | 'ranged' | 'none'; // Type of attack roll if needed
   injectedRolls?: InjectedRolls[];
 }
 
@@ -380,7 +382,31 @@ export function resolveSpell(params: SpellParams, targetAcMap?: Map<string, numb
       continue;
     }
 
-    if (params.damage && !params.savingThrow) {
+    // Auto-hit spells (e.g., Magic Missile) - no attack roll, always hit
+    if (params.damage && params.autoHit && !params.savingThrow) {
+      const damageRoll = rollDiceWithInjection(params.damage, targetInjected?.damageRolls);
+      const damage = damageRoll.result;
+
+      results.push({
+        success: true,
+        type: 'spell',
+        message: `${params.casterName} casts ${params.spellName}! Automatically hits for ${damage} ${params.damageType || 'magical'} damage!`,
+        damage,
+        damageType: params.damageType,
+        targetId,
+        sourceId: params.casterId,
+        rolls: [damageRoll],
+        effects: [{
+          type: 'damage',
+          targetId,
+          value: damage
+        }]
+      });
+      continue;
+    }
+
+    // Spells requiring attack rolls (melee/ranged spell attacks)
+    if (params.damage && !params.savingThrow && !params.autoHit) {
       const targetAc = targetAcMap?.get(targetId) || 10;
       const attackRoll = targetInjected?.attackRoll ?? rollDie(20);
       const isCritical = attackRoll === 20;
