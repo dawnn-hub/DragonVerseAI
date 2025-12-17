@@ -5881,8 +5881,9 @@ export default function EchoingThreshold() {
       const damageType = spellEffect.damage.type || 'magical';
       const dieType = dmgCalc.sides === 4 ? 'd4' : dmgCalc.sides === 6 ? 'd6' : dmgCalc.sides === 8 ? 'd8' : dmgCalc.sides === 10 ? 'd10' : dmgCalc.sides === 12 ? 'd12' : 'd6';
       
-      // Determine if spell attack or save-based
-      const isSpellAttack = spellEffect.targetType === 'creature' && !spellEffect.save;
+      // Determine if spell attack, save-based, or auto-hit (e.g., Magic Missile)
+      const isAutoHit = !!spellEffect.autoHit;
+      const isSpellAttack = spellEffect.targetType === 'creature' && !spellEffect.save && !isAutoHit;
       
       if (isAoESpell) {
         // ========== AoE SPELL: Hits all enemies in area ==========
@@ -5970,7 +5971,11 @@ export default function EchoingThreshold() {
         let isNatural20 = false;
         let isNatural1 = false;
         
-        if (isSpellAttack) {
+        if (isAutoHit) {
+          // Auto-hit spell (e.g., Magic Missile) - always hits, no attack roll needed
+          hitSuccess = true;
+          combatLogs.push(`${character.name} casts ${spellName} at ${targetEnemy.name}! The spell unerringly strikes its target!`);
+        } else if (isSpellAttack) {
           // Spell attack roll: d20 + proficiency + spellcasting mod vs AC
           attackRoll = Math.floor(Math.random() * 20) + 1;
           isNatural20 = attackRoll === 20;
