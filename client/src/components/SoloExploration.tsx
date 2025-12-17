@@ -9,7 +9,7 @@ import {
   Eye, 
   AlertTriangle
 } from 'lucide-react';
-import { IsometricSceneRenderer } from './IsometricSceneRenderer';
+import { PhaserSceneRenderer } from './PhaserSceneRenderer';
 import { BG2GameHUD, type DiceRoll } from './BG2HUD';
 import {
   CharacterSheetOverlay,
@@ -915,7 +915,7 @@ export function SoloExploration({
     <div className="relative w-full h-full bg-gray-900">
       {/* Full-screen map container */}
       <div className="absolute inset-0">
-        <IsometricSceneRenderer
+        <PhaserSceneRenderer
           zone={zone}
           playerPosition={playerPosition}
           entities={entities}
@@ -926,7 +926,7 @@ export function SoloExploration({
             id: p.id,
             position: p.position,
             type: p.type,
-            targetZoneId: p.targetZoneId,
+            targetZoneId: p.targetZoneId || '',
             isLocked: p.isLocked
           }))}
           onHexClick={handleHexClick}
