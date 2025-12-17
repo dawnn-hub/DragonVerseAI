@@ -368,6 +368,65 @@ class IsometricMapScene extends Phaser.Scene {
     }
   }
 
+  private createAtmosphericFog(x: number, y: number, depth: number) {
+    const hw = ISO_TILE_WIDTH * TILE_SCALE / 2;
+    const hh = ISO_TILE_HEIGHT * TILE_SCALE / 2;
+    
+    // Create multiple layered fog elements for atmospheric effect
+    
+    // Base fog layer - semi-transparent with gradient-like effect using multiple overlapping shapes
+    const baseFog = this.add.graphics();
+    baseFog.fillStyle(0x1a1a2e, 0.4);
+    baseFog.beginPath();
+    baseFog.moveTo(x - hw, y);
+    baseFog.lineTo(x, y - hh);
+    baseFog.lineTo(x + hw, y);
+    baseFog.lineTo(x, y + hh);
+    baseFog.closePath();
+    baseFog.fillPath();
+    baseFog.setDepth(depth + 100);
+    this.fogLayer.add(baseFog);
+    
+    // Add subtle inner fog layer for depth
+    const innerFog = this.add.graphics();
+    innerFog.fillStyle(0x2a2a4e, 0.25);
+    innerFog.beginPath();
+    innerFog.moveTo(x - hw * 0.7, y);
+    innerFog.lineTo(x, y - hh * 0.7);
+    innerFog.lineTo(x + hw * 0.7, y);
+    innerFog.lineTo(x, y + hh * 0.7);
+    innerFog.closePath();
+    innerFog.fillPath();
+    innerFog.setDepth(depth + 101);
+    this.fogLayer.add(innerFog);
+    
+    // Add misty wisps using circles with varying opacity
+    const wispCount = 2 + Math.floor(Math.random() * 2);
+    for (let i = 0; i < wispCount; i++) {
+      const offsetX = (Math.random() - 0.5) * hw * 0.8;
+      const offsetY = (Math.random() - 0.5) * hh * 0.6;
+      const size = 8 + Math.random() * 12;
+      const alpha = 0.08 + Math.random() * 0.12;
+      
+      const wisp = this.add.circle(x + offsetX, y + offsetY, size, 0x4a5568, alpha);
+      wisp.setDepth(depth + 102);
+      this.fogLayer.add(wisp);
+    }
+    
+    // Add subtle edge glow for softer transitions
+    const edgeGlow = this.add.graphics();
+    edgeGlow.fillStyle(0x0f0f1a, 0.15);
+    edgeGlow.beginPath();
+    edgeGlow.moveTo(x - hw * 1.1, y);
+    edgeGlow.lineTo(x, y - hh * 1.1);
+    edgeGlow.lineTo(x + hw * 1.1, y);
+    edgeGlow.lineTo(x, y + hh * 1.1);
+    edgeGlow.closePath();
+    edgeGlow.fillPath();
+    edgeGlow.setDepth(depth + 99);
+    this.fogLayer.add(edgeGlow);
+  }
+
   private createFireEffect(x: number, y: number) {
     const particles = this.add.particles(x, y, 'particle', {
       speed: { min: 50, max: 150 },
@@ -794,19 +853,7 @@ class IsometricMapScene extends Phaser.Scene {
       }
       
       if (!isVisible && isRevealed) {
-        const hw = ISO_TILE_WIDTH * TILE_SCALE / 2;
-        const hh = ISO_TILE_HEIGHT * TILE_SCALE / 2;
-        const fog = this.add.graphics();
-        fog.fillStyle(0x0a0a15, 0.5);
-        fog.beginPath();
-        fog.moveTo(x - hw, y);
-        fog.lineTo(x, y - hh);
-        fog.lineTo(x + hw, y);
-        fog.lineTo(x, y + hh);
-        fog.closePath();
-        fog.fillPath();
-        fog.setDepth(depth + 100);
-        this.fogLayer.add(fog);
+        this.createAtmosphericFog(x, y, depth);
       }
     }
 

@@ -292,7 +292,21 @@ export function SoloExploration({
     // If quest zone is provided, use it directly instead of generating
     if (questZone) {
       setZone(questZone);
-      const entrance = questZone.entrances[0] || { q: Math.floor(questZone.width / 2), r: Math.floor(questZone.height / 2) };
+      // Find a valid entrance position
+      let entrance = questZone.entrances[0] || { q: Math.floor(questZone.width / 2), r: Math.floor(questZone.height / 2) };
+      // Validate the entrance is on a walkable hex
+      const entranceHex = questZone.hexes.get(hexKey(entrance.q, entrance.r));
+      if (!entranceHex || !entranceHex.isWalkable) {
+        // Find any walkable hex near the center
+        const centerQ = Math.floor(questZone.width / 2);
+        const centerR = Math.floor(questZone.height / 2);
+        for (const [key, hex] of questZone.hexes) {
+          if (hex.isWalkable) {
+            entrance = { q: hex.q, r: hex.r };
+            break;
+          }
+        }
+      }
       setPlayerPosition(entrance);
       setTravelState(createTravelState(questZone.biome as BiomeType));
       addLog(`You enter ${questZone.name}. ${questZone.description || 'The area stretches before you.'}`, 'system');
@@ -309,7 +323,19 @@ export function SoloExploration({
     const newZone = generateMap(mapSize, mapSize, biome, seed);
     setZone(newZone);
     
-    const entrance = newZone.entrances[0] || { q: Math.floor(mapSize / 2), r: Math.floor(mapSize / 2) };
+    // Find a valid entrance position
+    let entrance = newZone.entrances[0] || { q: Math.floor(mapSize / 2), r: Math.floor(mapSize / 2) };
+    // Validate the entrance is on a walkable hex
+    const entranceHex = newZone.hexes.get(hexKey(entrance.q, entrance.r));
+    if (!entranceHex || !entranceHex.isWalkable) {
+      // Find any walkable hex near the center
+      for (const [key, hex] of newZone.hexes) {
+        if (hex.isWalkable) {
+          entrance = { q: hex.q, r: hex.r };
+          break;
+        }
+      }
+    }
     setPlayerPosition(entrance);
     setTravelState(createTravelState(biome));
     
@@ -386,17 +412,38 @@ export function SoloExploration({
       spriteType: playerSpriteType
     };
     
-    const companionEntities = companions.map((c, i) => ({
-      id: `companion-${c.id}`,
-      name: c.name,
-      position: {
-        q: playerPosition.q + (i % 2 === 0 ? 1 : -1),
-        r: playerPosition.r + (i < 2 ? 0 : 1)
-      },
-      type: 'companion' as const,
-      hp: c.currentHp,
-      maxHp: c.maxHp
-    }));
+    // Position companions on valid adjacent hexes
+    const companionEntities = companions.map((c, i) => {
+      // Try different offsets to find a valid hex for the companion
+      const offsets = [
+        { q: (i % 2 === 0 ? 1 : -1), r: (i < 2 ? 0 : 1) },
+        { q: 1, r: 0 },
+        { q: -1, r: 0 },
+        { q: 0, r: 1 },
+        { q: 0, r: -1 },
+        { q: 1, r: -1 },
+        { q: -1, r: 1 }
+      ];
+      
+      let validPosition = playerPosition; // Default to player position if no valid hex found
+      for (const offset of offsets) {
+        const testPos = { q: playerPosition.q + offset.q, r: playerPosition.r + offset.r };
+        const testHex = zone?.hexes.get(hexKey(testPos.q, testPos.r));
+        if (testHex && testHex.isWalkable) {
+          validPosition = testPos;
+          break;
+        }
+      }
+      
+      return {
+        id: `companion-${c.id}`,
+        name: c.name,
+        position: validPosition,
+        type: 'companion' as const,
+        hp: c.currentHp,
+        maxHp: c.maxHp
+      };
+    });
     
     setEntities(prev => {
       const enemyEntities = prev.filter(e => e.type === 'enemy' || e.type === 'npc');
