@@ -102,6 +102,10 @@ export class BossPhaseController {
   
   private emitEvent(event: BossPhaseEvent) {
     this.eventLog.push(event);
+    // Cap eventLog to prevent unbounded memory growth
+    if (this.eventLog.length > 100) {
+      this.eventLog = this.eventLog.slice(-100);
+    }
     for (const listener of this.eventListeners) {
       try {
         listener(event);

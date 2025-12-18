@@ -2175,6 +2175,7 @@ export default function EchoingThreshold() {
   }, []);
   
   const bossPhaseControllerRef = useRef<BossPhaseController | null>(null);
+  const bossListenerUnsubscribeRef = useRef<(() => void) | null>(null);
   const vfxManagerRef = useRef<VFXManager | null>(null);
   const sceneManagerRef = useRef<SceneLayerManager | null>(null);
   const visualComposerRef = useRef<VisualSceneComposer | null>(null);
@@ -3637,7 +3638,8 @@ export default function EchoingThreshold() {
     if (bossSpec && questOrchestrator.currentZone) {
       const controller = new BossPhaseController(bossSpec, questOrchestrator.currentZone);
       
-      controller.addEventListener((event: BossPhaseEvent) => {
+      // Store the unsubscribe function to prevent memory leaks
+      const unsubscribe = controller.addEventListener((event: BossPhaseEvent) => {
         const bossPixelPos = { x: bossSpawn.q * 60 + bossSpawn.r * 30 + 400, y: bossSpawn.r * 52 + 200 };
         
         switch (event.type) {
@@ -3838,6 +3840,7 @@ export default function EchoingThreshold() {
       });
       
       bossPhaseControllerRef.current = controller;
+      bossListenerUnsubscribeRef.current = unsubscribe;
       setBossPhaseState({
         currentPhase: bossSpec.phases[0]?.name || 'Initial',
         phaseIndex: 0,
@@ -4767,6 +4770,8 @@ export default function EchoingThreshold() {
           setSelectedEnemy(null);
           setGameMode("inn");
           setMapState(null);
+          bossListenerUnsubscribeRef.current?.();
+          bossListenerUnsubscribeRef.current = null;
           bossPhaseControllerRef.current = null;
           setBossPhaseState(null);
         }, 1000);
@@ -5201,6 +5206,8 @@ export default function EchoingThreshold() {
     setGameMode("inn");
     setMapState(null);
     setMovementRange(new Set());
+    bossListenerUnsubscribeRef.current?.();
+    bossListenerUnsubscribeRef.current = null;
     bossPhaseControllerRef.current = null;
     setBossPhaseState(null);
   };
@@ -5315,6 +5322,8 @@ export default function EchoingThreshold() {
       setShowDefeatDialog(true);
       // Don't clear combat state yet - wait for dialog dismissal
       // Just clean up boss controller
+      bossListenerUnsubscribeRef.current?.();
+      bossListenerUnsubscribeRef.current = null;
       bossPhaseControllerRef.current = null;
       setBossPhaseState(null);
       // Stay in current mode until user clicks Return to Inn
@@ -5323,6 +5332,8 @@ export default function EchoingThreshold() {
     
     setCombatState(null);
     setSelectedEnemy(null);
+    bossListenerUnsubscribeRef.current?.();
+    bossListenerUnsubscribeRef.current = null;
     bossPhaseControllerRef.current = null;
     setBossPhaseState(null);
     setGameMode("exploration");
@@ -5354,6 +5365,8 @@ export default function EchoingThreshold() {
           setSelectedEnemy(null);
           setGameMode("inn");
           setMapState(null);
+          bossListenerUnsubscribeRef.current?.();
+          bossListenerUnsubscribeRef.current = null;
           bossPhaseControllerRef.current = null;
           setBossPhaseState(null);
         }, 1000);
@@ -5449,6 +5462,8 @@ export default function EchoingThreshold() {
           setSelectedEnemy(null);
           setGameMode("inn");
           setMapState(null);
+          bossListenerUnsubscribeRef.current?.();
+          bossListenerUnsubscribeRef.current = null;
           bossPhaseControllerRef.current = null;
           setBossPhaseState(null);
         }, 1000);
@@ -8699,6 +8714,8 @@ export default function EchoingThreshold() {
         endCombatGlobal(false);
         setGameMode("inn");
         setMapState(null);
+        bossListenerUnsubscribeRef.current?.();
+        bossListenerUnsubscribeRef.current = null;
         bossPhaseControllerRef.current = null;
         setBossPhaseState(null);
       }, 1000);
@@ -8723,6 +8740,8 @@ export default function EchoingThreshold() {
       setMapState({ ...mapState, cells: updatedCells });
       setCombatState(null);
       setSelectedEnemy(null);
+      bossListenerUnsubscribeRef.current?.();
+      bossListenerUnsubscribeRef.current = null;
       bossPhaseControllerRef.current = null;
       setBossPhaseState(null);
       
@@ -8836,6 +8855,8 @@ export default function EchoingThreshold() {
         setMapState({ ...mapState, cells: updatedCells });
         calculateMovementRange(mapState.playerPosition, updatedCells);
       }
+      bossListenerUnsubscribeRef.current?.();
+      bossListenerUnsubscribeRef.current = null;
       bossPhaseControllerRef.current = null;
       setBossPhaseState(null);
       toast({
