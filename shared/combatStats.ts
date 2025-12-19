@@ -311,7 +311,15 @@ export function calculateAttackBonus(character: Character, weapon: EquipmentItem
   
   // Determine ability modifier
   let abilityMod: number;
-  const isFinesse = weapon?.properties?.toLowerCase().includes('finesse');
+  // Check both properties and description for finesse (inventory items may have it in description)
+  const weaponProps = (weapon?.properties || '').toLowerCase();
+  const weaponDesc = (weapon?.description || '').toLowerCase();
+  const weaponName = (weapon?.name || '').toLowerCase();
+  const isFinesse = weaponProps.includes('finesse') || weaponDesc.includes('finesse') ||
+    // Known finesse weapons by name
+    weaponName.includes('rapier') || weaponName.includes('dagger') || 
+    weaponName.includes('shortsword') || weaponName.includes('scimitar') ||
+    weaponName.includes('whip');
   
   if (isRanged || (isFinesse && getAbilityMod(character.dex) > getAbilityMod(character.str))) {
     abilityMod = getAbilityMod(character.dex);
@@ -323,7 +331,6 @@ export function calculateAttackBonus(character: Character, weapon: EquipmentItem
   
   // Add proficiency if proficient with weapon (PHB rules)
   const classLower = character.class.toLowerCase();
-  const weaponName = weapon?.name?.toLowerCase() || '';
   const weaponType = weapon?.weaponType?.toLowerCase() || '';
   
   // PHB class weapon proficiencies
@@ -416,7 +423,15 @@ export function calculateAttackBonus(character: Character, weapon: EquipmentItem
 
 // Calculate damage bonus for a weapon
 export function calculateDamageBonus(character: Character, weapon: EquipmentItem | null, isRanged: boolean = false): number {
-  const isFinesse = weapon?.properties?.toLowerCase().includes('finesse');
+  // Check both properties and description for finesse (inventory items may have it in description)
+  const weaponProps = (weapon?.properties || '').toLowerCase();
+  const weaponDesc = (weapon?.description || '').toLowerCase();
+  const weaponName = (weapon?.name || '').toLowerCase();
+  const isFinesse = weaponProps.includes('finesse') || weaponDesc.includes('finesse') ||
+    // Known finesse weapons by name
+    weaponName.includes('rapier') || weaponName.includes('dagger') || 
+    weaponName.includes('shortsword') || weaponName.includes('scimitar') ||
+    weaponName.includes('whip');
   
   let abilityMod: number;
   if (isRanged || (isFinesse && getAbilityMod(character.dex) > getAbilityMod(character.str))) {
