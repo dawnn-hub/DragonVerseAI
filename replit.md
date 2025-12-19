@@ -69,6 +69,15 @@ Preferred communication style: Simple, everyday language.
         - `getSpellEffect()` now checks both `SPELL_EFFECTS` (legacy) and `SPELL_REGISTRY` (comprehensive)
         - All spells from both registries are accessible throughout the application
         - Automatic conversion from `SpellRegistryEntry` to `SpellEffect` format for backwards compatibility
+    -   **NEW: Persistent Buff/Debuff System** (December 2025):
+        - `shared/data/buffRegistry.ts` - 30+ D&D 5E buff/debuff definitions with complete ConditionEffects
+        - `ActiveCondition` interface with duration tracking, source, concentration, and mechanical effects
+        - Effects include: AC modifiers, attack bonuses, damage bonuses, resistances, advantage/disadvantage, DoT, HoT, temporary HP
+        - Round-end processing in `advanceTurn()` decrements durations, applies DoT/HoT damage, and removes expired conditions
+        - `getConditionModifiers()` helper extracts combat bonuses for attack/damage calculations
+        - `getConditionIcon()` with case-insensitive lookup and keyword-based fallbacks for custom conditions
+        - Icons displayed on PortraitColumn with duration badges and buff/debuff color coding
+        - Spell-to-buff mapping via `SPELL_TO_BUFF_MAP` for automatic condition application
 -   **VFX Manager**: Manages combat visual effects including damage numbers, spell effects, and condition icons.
 -   **Combat Profile System**: Dynamically builds combat stats from character sheets, including weapon profiles, defense stats, and class features.
 -   **Resistance/Vulnerability/Immunity System**: Implements PHB damage modifier mechanics, including creature-type specific modifiers.
