@@ -959,15 +959,19 @@ class IsometricMapScene extends Phaser.Scene {
         const objKey = `object_${hex.object}`;
         if (this.textures.exists(objKey)) {
           const isTree = hex.object.includes('tree');
+          const isRock = hex.object.includes('rock') || hex.object.includes('boulder');
           const objScale = isTree ? 0.12 : 0.08;
           
           const dq = hex.q - this.playerPosition.q;
           const dr = hex.r - this.playerPosition.r;
           const distToPlayer = Math.max(Math.abs(dq), Math.abs(dr), Math.abs(dq + dr));
           
-          const obj = this.add.image(x, y - 10, objKey);
+          // Trees go slightly below grid to hide base; rocks sit on grid; other objects slightly above
+          const yOffset = isTree ? 8 : (isRock ? 2 : 0);
+          const obj = this.add.image(x, y + yOffset, objKey);
           obj.setScale(objScale);
-          obj.setOrigin(0.5, 0.85);
+          // Origin at bottom-center for proper grounding
+          obj.setOrigin(0.5, 0.95);
           obj.setDepth(depth + (isTree ? 8 : 5));
           if (distToPlayer <= 3) obj.setAlpha(0.35);
           this.objectLayer.add(obj);
@@ -1131,7 +1135,8 @@ class IsometricMapScene extends Phaser.Scene {
       glowCircles.push(coreGlow);
     }
     
-    const selectionCircle = this.add.ellipse(0, 5, 36, 18, circleColor, 0.5);
+    // Selection circle at ground level
+    const selectionCircle = this.add.ellipse(0, 8, 36, 18, circleColor, 0.5);
     selectionCircle.setStrokeStyle(2, circleColor);
     container.add(selectionCircle);
     
@@ -1140,12 +1145,13 @@ class IsometricMapScene extends Phaser.Scene {
     
     let sprite: Phaser.GameObjects.Image | Phaser.GameObjects.Graphics;
     
+    // Sprite positioned with feet at ground level (y=10, origin at bottom)
     if (this.textures.exists(charKey)) {
-      sprite = this.add.image(0, 8, charKey);
+      sprite = this.add.image(0, 10, charKey);
       (sprite as Phaser.GameObjects.Image).setScale(0.08);
       (sprite as Phaser.GameObjects.Image).setOrigin(0.5, 1.0);
     } else if (this.textures.exists(fallbackKey)) {
-      sprite = this.add.image(0, 8, fallbackKey);
+      sprite = this.add.image(0, 10, fallbackKey);
       (sprite as Phaser.GameObjects.Image).setScale(0.08);
       (sprite as Phaser.GameObjects.Image).setOrigin(0.5, 1.0);
     } else {
@@ -1199,7 +1205,7 @@ class IsometricMapScene extends Phaser.Scene {
     
     const idleTween = this.tweens.add({
       targets: sprite,
-      y: sprite instanceof Phaser.GameObjects.Image ? 6 : undefined,
+      y: sprite instanceof Phaser.GameObjects.Image ? 8 : undefined,
       scaleY: sprite instanceof Phaser.GameObjects.Image ? 0.078 : undefined,
       duration: 800 + Math.random() * 400,
       yoyo: true,
