@@ -1147,13 +1147,16 @@ class IsometricMapScene extends Phaser.Scene {
     
     let sprite: Phaser.GameObjects.Image | Phaser.GameObjects.Graphics;
     
-    // Sprite positioned with feet at selection circle (y=0 with origin at bottom)
+    // Sprite images have transparent padding at bottom - offset to compensate
+    // y=45 brings visible character feet down to the selection circle
+    const spriteYOffset = 45;
+    
     if (this.textures.exists(charKey)) {
-      sprite = this.add.image(0, 0, charKey);
+      sprite = this.add.image(0, spriteYOffset, charKey);
       (sprite as Phaser.GameObjects.Image).setScale(0.08);
       (sprite as Phaser.GameObjects.Image).setOrigin(0.5, 1.0);
     } else if (this.textures.exists(fallbackKey)) {
-      sprite = this.add.image(0, 0, fallbackKey);
+      sprite = this.add.image(0, spriteYOffset, fallbackKey);
       (sprite as Phaser.GameObjects.Image).setScale(0.08);
       (sprite as Phaser.GameObjects.Image).setOrigin(0.5, 1.0);
     } else {
@@ -1207,7 +1210,7 @@ class IsometricMapScene extends Phaser.Scene {
     
     const idleTween = this.tweens.add({
       targets: sprite,
-      y: sprite instanceof Phaser.GameObjects.Image ? -2 : undefined,
+      y: sprite instanceof Phaser.GameObjects.Image ? spriteYOffset - 2 : undefined,
       scaleY: sprite instanceof Phaser.GameObjects.Image ? 0.078 : undefined,
       duration: 800 + Math.random() * 400,
       yoyo: true,
