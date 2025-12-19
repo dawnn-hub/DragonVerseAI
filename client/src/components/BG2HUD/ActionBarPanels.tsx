@@ -16,11 +16,25 @@ import {
   CircleDot,
   ChevronRight,
   Lock,
-  AlertCircle
+  AlertCircle,
+  Swords,
+  Footprints,
+  ShieldOff,
+  HelpCircle,
+  Clock,
+  Hand,
+  GripHorizontal,
+  EyeOff
 } from 'lucide-react';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import type { Character } from '@shared/schema';
 import { SPELL_EFFECTS, getSpellSlots } from '@shared/spellcasting';
+import { 
+  getAbilitiesForCharacter, 
+  getCombatActions,
+  type ClassAbilityEntry,
+  type ActionType
+} from '@shared/data/classAbilityRegistry';
 
 interface PreparedSpell {
   name: string;
@@ -38,6 +52,8 @@ interface ClassAbility {
   usesRemaining: number;
   rechargeOn: 'short' | 'long' | 'none';
   actionType: 'action' | 'bonus' | 'reaction' | 'free';
+  registryId?: string;
+  category?: string;
 }
 
 interface ConsumableItem {
@@ -346,51 +362,80 @@ export function SpellPanel({
   );
 }
 
-const CLASS_ABILITIES: Record<string, ClassAbility[]> = {
-  fighter: [
-    { name: 'Second Wind', description: 'Regain 1d10 + level HP', usesMax: 1, usesRemaining: 1, rechargeOn: 'short', actionType: 'bonus' },
-    { name: 'Action Surge', description: 'Take an additional action', usesMax: 1, usesRemaining: 1, rechargeOn: 'short', actionType: 'free' },
-  ],
-  barbarian: [
-    { name: 'Rage', description: '+2 damage, resistance to physical, advantage on STR', usesMax: 2, usesRemaining: 2, rechargeOn: 'long', actionType: 'bonus' },
-    { name: 'Reckless Attack', description: 'Advantage on attacks, enemies have advantage on you', usesMax: -1, usesRemaining: -1, rechargeOn: 'none', actionType: 'free' },
-  ],
-  rogue: [
-    { name: 'Cunning Action', description: 'Dash, Disengage, or Hide as bonus action', usesMax: -1, usesRemaining: -1, rechargeOn: 'none', actionType: 'bonus' },
-  ],
-  paladin: [
-    { name: 'Lay on Hands', description: 'Heal from pool of 5 × level HP', usesMax: 1, usesRemaining: 1, rechargeOn: 'long', actionType: 'action' },
-    { name: 'Divine Smite', description: 'Add 2d8+ radiant damage on hit', usesMax: -1, usesRemaining: -1, rechargeOn: 'none', actionType: 'free' },
-    { name: 'Channel Divinity', description: 'Use sacred oath power', usesMax: 1, usesRemaining: 1, rechargeOn: 'short', actionType: 'action' },
-  ],
-  cleric: [
-    { name: 'Channel Divinity', description: 'Use divine power', usesMax: 1, usesRemaining: 1, rechargeOn: 'short', actionType: 'action' },
-    { name: 'Turn Undead', description: 'Undead must flee', usesMax: 1, usesRemaining: 1, rechargeOn: 'short', actionType: 'action' },
-  ],
-  monk: [
-    { name: 'Flurry of Blows', description: '2 unarmed strikes for 1 ki', usesMax: -1, usesRemaining: -1, rechargeOn: 'none', actionType: 'bonus' },
-    { name: 'Patient Defense', description: 'Dodge for 1 ki', usesMax: -1, usesRemaining: -1, rechargeOn: 'none', actionType: 'bonus' },
-    { name: 'Step of the Wind', description: 'Dash or Disengage for 1 ki', usesMax: -1, usesRemaining: -1, rechargeOn: 'none', actionType: 'bonus' },
-  ],
-  warlock: [
-    { name: 'Eldritch Invocations', description: 'Passive powers', usesMax: -1, usesRemaining: -1, rechargeOn: 'none', actionType: 'free' },
-  ],
-  wizard: [
-    { name: 'Arcane Recovery', description: 'Recover spell slots on short rest', usesMax: 1, usesRemaining: 1, rechargeOn: 'long', actionType: 'free' },
-  ],
-  sorcerer: [
-    { name: 'Font of Magic', description: 'Convert sorcery points to slots', usesMax: -1, usesRemaining: -1, rechargeOn: 'none', actionType: 'bonus' },
-  ],
-  bard: [
-    { name: 'Bardic Inspiration', description: 'Give ally a d6 bonus die', usesMax: 3, usesRemaining: 3, rechargeOn: 'long', actionType: 'bonus' },
-  ],
-  ranger: [
-    { name: 'Favored Enemy', description: 'Advantage on tracking checks', usesMax: -1, usesRemaining: -1, rechargeOn: 'none', actionType: 'free' },
-  ],
-  druid: [
-    { name: 'Wild Shape', description: 'Transform into a beast', usesMax: 2, usesRemaining: 2, rechargeOn: 'short', actionType: 'action' },
-  ],
+const ABILITY_ICONS: Record<string, React.ElementType> = {
+  'second-wind': Heart,
+  'action-surge': Zap,
+  'rage': Flame,
+  'reckless-attack': Swords,
+  'sneak-attack': Target,
+  'cunning-action': Footprints,
+  'hide': EyeOff,
+  'divine-smite': Sparkles,
+  'lay-on-hands': Heart,
+  'channel-divinity-turn-undead': Shield,
+  'wild-shape': CircleDot,
+  'bardic-inspiration': Sparkles,
+  'flurry-of-blows': Swords,
+  'patient-defense': Shield,
+  'step-of-the-wind': Wind,
+  'stunning-strike': Zap,
+  'attack': Swords,
+  'dash': Footprints,
+  'disengage': ShieldOff,
+  'dodge': Shield,
+  'hide-action': EyeOff,
+  'help': HelpCircle,
+  'ready': Clock,
+  'use-object': Hand,
+  'shove': GripHorizontal,
+  'grapple': GripHorizontal,
 };
+
+const ACTION_TYPE_COLORS: Record<ActionType, { bg: string; text: string }> = {
+  action: { bg: 'bg-red-900/40', text: 'text-red-300' },
+  bonus_action: { bg: 'bg-green-900/40', text: 'text-green-300' },
+  reaction: { bg: 'bg-blue-900/40', text: 'text-blue-300' },
+  free: { bg: 'bg-purple-900/40', text: 'text-purple-300' },
+  special: { bg: 'bg-amber-900/40', text: 'text-amber-300' },
+};
+
+function getDisplayActionType(actionType: ActionType): string {
+  switch (actionType) {
+    case 'action': return 'Action';
+    case 'bonus_action': return 'Bonus';
+    case 'reaction': return 'Reaction';
+    case 'free': return 'Free';
+    case 'special': return 'Special';
+  }
+}
+
+function convertRegistryAbilityToLocal(ability: ClassAbilityEntry): ClassAbility {
+  const restMap: Record<string, 'short' | 'long' | 'none'> = {
+    short: 'short',
+    long: 'long',
+    unlimited: 'none',
+  };
+  
+  const actionMap: Record<ActionType, 'action' | 'bonus' | 'reaction' | 'free'> = {
+    action: 'action',
+    bonus_action: 'bonus',
+    reaction: 'reaction',
+    free: 'free',
+    special: 'free',
+  };
+
+  return {
+    name: ability.name,
+    description: ability.description,
+    usesMax: ability.restType === 'unlimited' ? -1 : 1,
+    usesRemaining: ability.restType === 'unlimited' ? -1 : 1,
+    rechargeOn: restMap[ability.restType] || 'none',
+    actionType: actionMap[ability.actionType] || 'action',
+    registryId: ability.id,
+    category: ability.category,
+  };
+}
+
 
 export function AbilityPanel({ 
   isOpen, 
@@ -398,36 +443,21 @@ export function AbilityPanel({
   character, 
   onUseAbility 
 }: AbilityPanelProps) {
+  const [activeCategory, setActiveCategory] = useState<'class' | 'combat'>('class');
+  
   if (!isOpen) return null;
   
   const classKey = character.class.toLowerCase().split(' ')[0];
-  const baseAbilities = CLASS_ABILITIES[classKey] || [];
-  
-  const classFeatures = (character.classFeatures || {}) as {
-    selectedOptions?: Record<string, string>;
-    fightingStyle?: string;
-  };
-  
-  const features = (character.features || []) as Array<{
-    name: string;
-    description?: string;
-    source?: string;
-    level?: number;
-  }>;
   
   const classResources = ((character as any).classResources || {}) as Record<string, { current: number; max: number }>;
   
-  const classAbilities = baseAbilities.filter(ability => {
-    if (ability.name === 'Action Surge' && character.level < 2) return false;
-    if (ability.name === 'Second Wind' && character.level < 1) return false;
-    if (ability.name === 'Rage' && character.level < 1) return false;
-    if (ability.name === 'Flurry of Blows' && character.level < 2) return false;
-    if (ability.name === 'Ki' && character.level < 2) return false;
-    if (ability.name === 'Channel Divinity' && character.level < 2) return false;
-    if (ability.name === 'Lay on Hands' && character.level < 1) return false;
-    if (ability.name === 'Wild Shape' && character.level < 2) return false;
-    return true;
-  });
+  const registryClassAbilities = getAbilitiesForCharacter(classKey, character.level)
+    .filter(a => a.class.toLowerCase() !== 'all')
+    .map(convertRegistryAbilityToLocal);
+  
+  const combatActions = getCombatActions()
+    .filter(a => !['attack'].includes(a.id))
+    .map(convertRegistryAbilityToLocal);
   
   const resourceTracking = classResources;
 
@@ -436,7 +466,7 @@ export function AbilityPanel({
     if (resourceTracking[key]) {
       return resourceTracking[key];
     }
-    const ability = classAbilities.find(a => a.name === abilityName);
+    const ability = registryClassAbilities.find(a => a.name === abilityName);
     if (ability && ability.usesMax > 0) {
       return { current: ability.usesRemaining, max: ability.usesMax };
     }
@@ -450,10 +480,12 @@ export function AbilityPanel({
     onUseAbility(abilityName);
     onClose();
   };
+  
+  const displayedAbilities = activeCategory === 'class' ? registryClassAbilities : combatActions;
 
   return (
     <div 
-      className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 w-[350px] max-h-[400px] bg-stone-900/95 border-2 border-amber-700/60 rounded-lg shadow-2xl overflow-hidden z-50"
+      className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 w-[380px] max-h-[450px] bg-stone-900/95 border-2 border-amber-700/60 rounded-lg shadow-2xl overflow-hidden z-50"
       data-testid="ability-panel"
     >
       <div className="flex items-center justify-between px-4 py-2 bg-gradient-to-r from-amber-900/60 to-stone-900/60 border-b border-amber-700/40">
@@ -470,12 +502,43 @@ export function AbilityPanel({
         </button>
       </div>
       
-      <ScrollArea className="max-h-[340px]">
+      <div className="flex border-b border-amber-700/40">
+        <button
+          className={`flex-1 px-4 py-2 text-sm font-serif transition-colors ${
+            activeCategory === 'class' 
+              ? 'bg-amber-900/40 text-amber-200 border-b-2 border-amber-400' 
+              : 'text-stone-400 hover:text-amber-200 hover:bg-stone-800/40'
+          }`}
+          onClick={() => setActiveCategory('class')}
+          data-testid="tab-class-abilities"
+        >
+          {character.class} Features
+        </button>
+        <button
+          className={`flex-1 px-4 py-2 text-sm font-serif transition-colors ${
+            activeCategory === 'combat' 
+              ? 'bg-amber-900/40 text-amber-200 border-b-2 border-amber-400' 
+              : 'text-stone-400 hover:text-amber-200 hover:bg-stone-800/40'
+          }`}
+          onClick={() => setActiveCategory('combat')}
+          data-testid="tab-combat-actions"
+        >
+          Combat Actions
+        </button>
+      </div>
+      
+      <ScrollArea className="max-h-[360px]">
         <div className="p-2 space-y-1">
-          {classAbilities.map((ability) => {
+          {displayedAbilities.map((ability) => {
             const uses = getAbilityUses(ability.name);
             const isLimited = uses.max > 0;
             const isAvailable = !isLimited || uses.current > 0;
+            const Icon = ABILITY_ICONS[ability.registryId || ''] || Zap;
+            const actionTypeKey = ability.actionType === 'bonus' ? 'bonus_action' : 
+                                  ability.actionType === 'reaction' ? 'reaction' :
+                                  ability.actionType === 'free' ? 'free' :
+                                  ability.actionType === 'action' ? 'action' : 'special';
+            const typeColors = ACTION_TYPE_COLORS[actionTypeKey as ActionType] || ACTION_TYPE_COLORS.action;
             
             return (
               <button
@@ -489,22 +552,22 @@ export function AbilityPanel({
                 disabled={!isAvailable}
                 data-testid={`ability-${ability.name.toLowerCase().replace(/\s+/g, '-')}`}
               >
-                <div className="p-1.5 rounded bg-amber-900/40">
-                  <Zap className="w-4 h-4 text-amber-400" />
+                <div className="p-1.5 rounded bg-amber-900/40 shrink-0">
+                  <Icon className="w-4 h-4 text-amber-400" />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-amber-100 font-serif text-sm font-medium">
                       {ability.name}
                     </span>
-                    <span className={`text-[10px] px-1.5 py-0.5 rounded ${
-                      ability.actionType === 'bonus' ? 'bg-green-900/40 text-green-300' :
-                      ability.actionType === 'reaction' ? 'bg-blue-900/40 text-blue-300' :
-                      ability.actionType === 'free' ? 'bg-purple-900/40 text-purple-300' :
-                      'bg-red-900/40 text-red-300'
-                    }`}>
-                      {ability.actionType}
+                    <span className={`text-[10px] px-1.5 py-0.5 rounded ${typeColors.bg} ${typeColors.text}`}>
+                      {getDisplayActionType(actionTypeKey as ActionType)}
                     </span>
+                    {ability.category && (
+                      <span className="text-[9px] px-1 py-0.5 rounded bg-stone-800/60 text-stone-400">
+                        {ability.category}
+                      </span>
+                    )}
                   </div>
                   <p className="text-stone-400 text-xs mt-0.5 line-clamp-2">
                     {ability.description}
@@ -512,7 +575,7 @@ export function AbilityPanel({
                 </div>
                 {isLimited && (
                   <div className="flex items-center gap-1 shrink-0">
-                    {Array.from({ length: uses.max }).map((_, i) => (
+                    {Array.from({ length: Math.min(uses.max, 6) }).map((_, i) => (
                       <div 
                         key={i}
                         className={`w-2 h-2 rounded-full ${
@@ -520,15 +583,20 @@ export function AbilityPanel({
                         }`}
                       />
                     ))}
+                    {uses.max > 6 && (
+                      <span className="text-stone-400 text-xs ml-1">{uses.current}/{uses.max}</span>
+                    )}
                   </div>
                 )}
               </button>
             );
           })}
           
-          {classAbilities.length === 0 && (
+          {displayedAbilities.length === 0 && (
             <div className="text-center py-8 text-stone-500 font-serif">
-              No abilities available for {character.class}
+              {activeCategory === 'class' 
+                ? `No class abilities available for ${character.class}` 
+                : 'No combat actions available'}
             </div>
           )}
         </div>
