@@ -1,6 +1,9 @@
 // D&D 5e Spellcasting Rules Configuration
 // Used by both client and server to enforce spell preparation limits
 
+// Import SPELL_REGISTRY for comprehensive spell lookup fallback
+import { SPELL_REGISTRY, type SpellRegistryEntry } from './data/spellRegistry';
+
 export type SpellcasterType = 'prepared' | 'known' | 'none';
 
 export interface SpellcastingConfig {
@@ -415,7 +418,7 @@ export interface SpellEffect {
   };
   condition?: string; // condition name to apply
   conditionDuration?: number; // rounds
-  areaOfEffect?: { type: 'sphere' | 'cone' | 'line' | 'cube'; size: number };
+  areaOfEffect?: { type: 'sphere' | 'cone' | 'line' | 'cube' | 'cylinder' | 'square'; size: number };
   range?: string;
   selfOnly?: boolean;
   targetType?: 'creature' | 'self' | 'area' | 'object';
@@ -1539,9 +1542,48 @@ export function getCantripDamageDice(characterLevel: number): number {
 }
 
 // Get spell effect data with level scaling
+// Checks SPELL_EFFECTS first, then falls back to SPELL_REGISTRY for comprehensive coverage
 export function getSpellEffect(spellName: string): SpellEffect | null {
-  const slug = spellName.toLowerCase().replace(/[^a-z0-9]/g, '-').replace(/-+/g, '-');
-  return SPELL_EFFECTS[slug] || null;
+  const slug = spellName.toLowerCase().replace(/[^a-z0-9]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
+  
+  // Check legacy SPELL_EFFECTS first
+  if (SPELL_EFFECTS[slug]) {
+    return SPELL_EFFECTS[slug];
+  }
+  
+  // Fall back to SPELL_REGISTRY (new comprehensive system)
+  const registrySpell = SPELL_REGISTRY[slug];
+  if (registrySpell) {
+    // Convert SpellRegistryEntry to SpellEffect format for compatibility
+    const converted: SpellEffect = {
+      type: registrySpell.type,
+      level: registrySpell.level,
+      school: registrySpell.school,
+      damage: registrySpell.damage ? {
+        dice: registrySpell.damage.dice,
+        sides: registrySpell.damage.sides,
+        type: registrySpell.damage.type,
+        bonus: registrySpell.damage.bonus,
+        perLevel: registrySpell.damage.perLevel
+      } : undefined,
+      healing: registrySpell.healing,
+      attackType: registrySpell.attackType,
+      save: registrySpell.save,
+      saveHalf: registrySpell.saveHalf,
+      autoHit: registrySpell.autoHit,
+      areaOfEffect: registrySpell.areaOfEffect,
+      concentration: registrySpell.concentration,
+      duration: registrySpell.duration,
+      condition: registrySpell.condition,
+      conditionDuration: registrySpell.conditionDuration,
+      range: registrySpell.range,
+      targetType: registrySpell.targetType,
+      selfOnly: registrySpell.selfOnly,
+    };
+    return converted;
+  }
+  
+  return null;
 }
 
 // Calculate spell damage based on level cast and character level

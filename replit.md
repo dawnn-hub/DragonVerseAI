@@ -65,6 +65,10 @@ Preferred communication style: Simple, everyday language.
         - `shared/rulesEngine/ActionResolver.ts` - D&D 5E rules engine for attacks, spells, and abilities with proper save DC/attack bonus distinction
         - `client/src/hooks/useUnifiedTargeting.ts` - React hook for unified targeting across portraits and map sprites
         - Click-to-target works consistently: portraits OR map sprites → select target → execute action
+    -   **NEW: Unified Spell Registry Lookup** (December 2025):
+        - `getSpellEffect()` now checks both `SPELL_EFFECTS` (legacy) and `SPELL_REGISTRY` (comprehensive)
+        - All spells from both registries are accessible throughout the application
+        - Automatic conversion from `SpellRegistryEntry` to `SpellEffect` format for backwards compatibility
 -   **VFX Manager**: Manages combat visual effects including damage numbers, spell effects, and condition icons.
 -   **Combat Profile System**: Dynamically builds combat stats from character sheets, including weapon profiles, defense stats, and class features.
 -   **Resistance/Vulnerability/Immunity System**: Implements PHB damage modifier mechanics, including creature-type specific modifiers.
