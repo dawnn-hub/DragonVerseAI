@@ -5410,19 +5410,48 @@ export default function EchoingThreshold() {
     
     if (isCrit || (!isCritFail && totalAttack >= enemy.ac)) {
       const baseDamage = rollDice(weaponDamage.match(/\d+d\d+/)?.[0] || weaponDamage) + damageBonus;
-      const damage = isCrit ? baseDamage * 2 : baseDamage;
+      let totalDamage = isCrit ? baseDamage * 2 : baseDamage;
+      let sneakAttackText = '';
+      
+      // Check for Rogue Sneak Attack
+      const isRogue = character.class.toLowerCase() === 'rogue';
+      if (isRogue) {
+        // Sneak Attack conditions: advantage OR adjacent ally to target
+        const hasAdjacentAlly = (combatState.companions || []).some(c => {
+          if (!c.isActive || c.isUnconscious) return false;
+          const dist = Math.abs(c.position.q - enemy.position.q) + Math.abs(c.position.r - enemy.position.r);
+          return dist <= 1;
+        });
+        
+        // Can sneak attack with: flanking (advantage), adjacent ally, or if hidden
+        const canSneakAttack = hasFlanking || hasAdjacentAlly;
+        
+        // Must be using finesse or ranged weapon
+        const isFinesseOrRanged = isRanged || 
+          weaponName.includes('rapier') || weaponName.includes('dagger') || 
+          weaponName.includes('shortsword') || weaponName.includes('scimitar') ||
+          weaponDesc.includes('finesse');
+        
+        if (canSneakAttack && isFinesseOrRanged) {
+          const sneakDice = Math.ceil(character.level / 2);
+          const sneakDamage = rollDice(`${sneakDice}d6`);
+          const finalSneakDamage = isCrit ? sneakDamage * 2 : sneakDamage;
+          totalDamage += finalSneakDamage;
+          sneakAttackText = ` + ${finalSneakDamage} Sneak Attack`;
+        }
+      }
       
       updatedEnemies = combatState.enemies.map(e => {
         if (e.id === enemy.id) {
-          const newHp = Math.max(0, e.currentHp - damage);
+          const newHp = Math.max(0, e.currentHp - totalDamage);
           return { ...e, currentHp: newHp, isActive: newHp > 0 };
         }
         return e;
       });
       
       logEntry += isCrit
-        ? `CRITICAL! ${character.name} hits ${enemy.name} for ${damage} damage!`
-        : `${character.name} hits ${enemy.name} (${totalAttack} vs AC ${enemy.ac}) for ${damage} damage!`;
+        ? `CRITICAL! ${character.name} hits ${enemy.name} for ${totalDamage} damage!${sneakAttackText ? ` (includes${sneakAttackText})` : ''}`
+        : `${character.name} hits ${enemy.name} (${totalAttack} vs AC ${enemy.ac}) for ${totalDamage} damage!${sneakAttackText ? ` (includes${sneakAttackText})` : ''}`;
         
       const defeatedEnemy = updatedEnemies.find(e => e.id === enemy.id);
       if (defeatedEnemy && !defeatedEnemy.isActive) {
