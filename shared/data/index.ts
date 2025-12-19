@@ -99,3 +99,29 @@ export type {
   Condition,
   Skill,
 } from './monsterRegistry';
+
+// Class Ability Registry - All class features and combat actions
+export {
+  CLASS_ABILITY_REGISTRY,
+  getAbilityById,
+  getAbilitiesByClass,
+  getAbilitiesForCharacter,
+  getCombatActions,
+  getAbilitiesByActionType,
+  getAbilitiesByCategory,
+  getBonusActions,
+  getReactions,
+  getSneakAttackDice,
+  getRageDamageBonus,
+  getRageUses,
+  getBardicInspirationDie,
+  getLayOnHandsPool,
+  getDivineSmiteDamage,
+  getKiPoints,
+  getSorceryPoints,
+  getMartialArtsDie,
+  type ClassAbilityEntry,
+  type ActionType,
+  type RestType,
+  type AbilityCategory,
+} from './classAbilityRegistry';
