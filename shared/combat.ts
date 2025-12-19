@@ -18,6 +18,17 @@ export const CONDITIONS = {
       cannotSee: true,
     }
   },
+  hidden: {
+    name: 'Hidden',
+    description: 'You have successfully hidden. Your next attack has advantage. Taking damage, casting a spell with verbal components, or attacking ends this condition.',
+    effects: {
+      attackAdvantage: true,
+      attacksAgainstDisadvantage: true,
+      endsOnAttack: true,
+      endsOnDamage: true,
+      endsOnSpellWithVerbal: true,
+    }
+  },
   charmed: {
     name: 'Charmed',
     description: 'Cannot attack the charmer or target them with harmful abilities. Charmer has advantage on social interactions.',

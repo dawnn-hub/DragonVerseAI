@@ -47,6 +47,13 @@ Preferred communication style: Simple, everyday language.
         - `shared/mapGeneration/terrainTransitions.ts` - Visual coherence system for BG2/Icewind Dale-style terrain flow
         - `shared/mapGeneration/index.ts` - Main API with `generateProceduralMap()` and MapZone conversion
 -   **Combat System**: PHB-compliant turn-based combat with action economy, AI monster tactics, initiative tracking, movement, flanking, AoE spell templates, and attack resolution. Includes a Boss Combat System for multi-phase encounters, legendary actions, lair actions, and arena modifications.
+    -   **NEW: Advantage/Disadvantage System** (December 2025):
+        - Rolls 2d20 and takes higher/lower when advantage/disadvantage applies
+        - Multiple sources tracked and displayed in combat log (hidden, reckless attack, prone, long range, hostile within 5ft)
+        - Advantage from: hidden attacker, reckless attack (melee), attacking prone target (melee)
+        - Disadvantage from: long range, hostile creature within 5ft (ranged, excludes target), you are prone, attacking prone target (ranged)
+        - Advantage and disadvantage cancel per PHB rules
+        - Hide action works as standard action (all classes) or bonus action (Rogue Cunning Action)
     -   **NEW: Single Source of Truth Architecture** (December 2025): 
         - `shared/rulesEngine/CombatStateMachine.ts` (1,450 lines) - Pure state machine with unified Combatant type
         - `shared/rulesEngine/CombatAI.ts` (1,121 lines) - Consolidated enemy and companion AI with role-based tactics

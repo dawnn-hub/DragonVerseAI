@@ -6744,10 +6744,21 @@ Make it appropriate for the character's level and class. Be creative and atmosph
           break;
         }
         
-        case 'hide': {
-          if (activeEncounter && playerTurn?.actionUsed) {
-            res.status(400).json({ error: "You have already used your action this turn" });
-            return;
+        case 'hide':
+        case 'hide-action': {
+          // 'hide' = Rogue's Cunning Action (bonus action), 'hide-action' = standard action
+          const isHideBonusAction = normalizedAbilityId === 'hide';
+          
+          // Check appropriate action usage
+          if (activeEncounter) {
+            if (isHideBonusAction && playerTurn?.bonusActionUsed) {
+              res.status(400).json({ error: "You have already used your bonus action this turn" });
+              return;
+            }
+            if (!isHideBonusAction && playerTurn?.actionUsed) {
+              res.status(400).json({ error: "You have already used your action this turn" });
+              return;
+            }
           }
           
           const stealthRaw = rollDice(1, 20);
@@ -6757,11 +6768,16 @@ Make it appropriate for the character's level and class. Be creative and atmosph
           effectApplied = hideSuccess ? 'hidden' : null;
           if (playerTurn) {
             playerTurn.isHidden = hideSuccess;
-            playerTurn.actionUsed = true;
+            if (isHideBonusAction) {
+              playerTurn.bonusActionUsed = true;
+            } else {
+              playerTurn.actionUsed = true;
+            }
           }
+          const actionTypeText = isHideBonusAction ? '(Bonus Action)' : '';
           resultMessage = hideSuccess 
-            ? `${character.name} hides successfully! (Stealth: ${stealthCheck}) You are hidden.`
-            : `${character.name} fails to hide. (Stealth: ${stealthCheck})`;
+            ? `${character.name} hides successfully! ${actionTypeText} (Stealth: ${stealthCheck}) You are hidden.`
+            : `${character.name} fails to hide. ${actionTypeText} (Stealth: ${stealthCheck})`;
           break;
         }
         
@@ -10065,18 +10081,104 @@ Keep responses concise but immersive. Stay in character as the DM.`;
       const coverBonus = targetCover === 'half' ? 2 : targetCover === 'threeQuarters' ? 5 : 0;
       const effectiveAC = target.ac + coverBonus;
       
-      // Roll attack
+      // Roll attack with advantage/disadvantage calculations
       const attackBonus = getPlayerAttackBonus(character);
-      const attackRoll = rollDice(1, 20);
+      
+      // PHB p. 173-174: Advantage/Disadvantage from conditions
+      let hasAdvantage = false;
+      let hasDisadvantage = false;
+      let advantageSources: string[] = [];
+      let disadvantageSources: string[] = [];
+      
+      // Check if player is hidden (grants advantage on attack against unaware targets)
+      // PHB p. 177: Being hidden grants advantage as the target can't see you
+      // In combat, we grant this as long as the player successfully hid earlier
+      if (playerTurn.isHidden) {
+        hasAdvantage = true;
+        advantageSources.push('hidden');
+      }
+      
+      // Check for reckless attack (grants advantage on melee)
+      const playerConditions = combatState.playerConditions || [];
+      const recklessCondition = playerConditions.find((c: any) => c.id === 'reckless_attack');
+      if (recklessCondition && !isRanged) {
+        hasAdvantage = true;
+        advantageSources.push('reckless attack');
+      }
+      
+      // PHB p. 292: Attacking a prone target - advantage on melee, disadvantage on ranged
+      const targetConditions = target.conditions || [];
+      const targetIsProne = target.isProne || targetConditions.some((c: any) => c?.id === 'prone');
+      if (targetIsProne) {
+        if (isRanged) {
+          hasDisadvantage = true;
+          disadvantageSources.push('target prone (ranged)');
+        } else {
+          hasAdvantage = true;
+          advantageSources.push('target prone');
+        }
+      }
+      
+      // Ranged attack at long range = disadvantage (PHB p. 195)
+      const weaponNormRange = weapon.rangeNormal || 30;
+      if (isRanged && distanceInFeet > weaponNormRange) {
+        hasDisadvantage = true;
+        disadvantageSources.push('long range');
+      }
+      
+      // Ranged attack in melee (hostile creature within 5ft that isn't the target) = disadvantage (PHB p. 195)
+      // Only applies if there's an ENEMY within 5ft that is NOT the creature you're targeting
+      if (isRanged) {
+        const hasOtherEnemyNearby = monsters.some(m => {
+          if (m.currentHp <= 0) return false;
+          if (m.id === target.id) return false; // Exclude the current target
+          const dist = hexDistance(playerPos.q, playerPos.r, m.position.q, m.position.r) * 5;
+          return dist <= 5;
+        });
+        if (hasOtherEnemyNearby) {
+          hasDisadvantage = true;
+          disadvantageSources.push('hostile creature within 5 ft');
+        }
+      }
+      
+      // Prone ATTACKER = disadvantage on attacks (PHB p. 292)
+      // Note: This is different from attacking a prone target
+      if (playerConditions.find((c: any) => c.id === 'prone')) {
+        hasDisadvantage = true;
+        disadvantageSources.push('you are prone');
+      }
+      
+      // Roll with advantage/disadvantage (if both, they cancel out)
+      let attackRoll: number;
+      let roll1 = rollDice(1, 20);
+      let roll2 = rollDice(1, 20);
+      let rollMode = 'normal';
+      
+      if (hasAdvantage && !hasDisadvantage) {
+        attackRoll = Math.max(roll1, roll2);
+        rollMode = 'advantage';
+      } else if (hasDisadvantage && !hasAdvantage) {
+        attackRoll = Math.min(roll1, roll2);
+        rollMode = 'disadvantage';
+      } else {
+        attackRoll = roll1;
+        rollMode = 'normal';
+      }
+      
       const attackTotal = attackRoll + attackBonus;
 
       const isCrit = attackRoll === 20;
       const isCritMiss = attackRoll === 1;
       const isHit = isCrit || (!isCritMiss && attackTotal >= effectiveAC);
+      
+      // Clear hidden status after attacking (PHB p. 177)
+      if (playerTurn.isHidden) {
+        playerTurn.isHidden = false;
+      }
 
       const rolls: DiceRoll[] = [{
         dice: "1d20",
-        rolls: [attackRoll],
+        rolls: rollMode !== 'normal' ? [roll1, roll2] : [attackRoll],
         modifier: attackBonus,
         total: attackTotal,
         type: "attack",
@@ -10093,7 +10195,7 @@ Keep responses concise but immersive. Stay in character as the DM.`;
         let damageMod = getPlayerDamageModifier(character);
         
         // Check for rage damage bonus (only applies to melee attacks)
-        const playerConditions = combatState.playerConditions || [];
+        // playerConditions already defined above during advantage calculation
         const rageCondition = playerConditions.find((c: any) => c.id === 'rage');
         let rageBonusDamage = 0;
         if (rageCondition && !isRanged) {
@@ -10118,11 +10220,14 @@ Keep responses concise but immersive. Stay in character as the DM.`;
         // Apply damage to monster
         target.currentHp = Math.max(0, target.currentHp - damageDealt);
 
-        // Detailed attack message with weapon info and cover
+        // Detailed attack message with weapon info, cover, and advantage
         const critText = isCrit ? "CRITICAL HIT! " : "";
         const rageText = rageBonusDamage > 0 ? ` (RAGE +${rageBonusDamage})` : "";
         const coverText = coverBonus > 0 ? ` (${targetCover === 'threeQuarters' ? '3/4' : '1/2'} cover +${coverBonus})` : "";
-        const attackBreakdown = `[${attackRoll}]+${attackBonus}=${attackTotal} vs AC ${effectiveAC}${coverText}`;
+        const advText = rollMode === 'advantage' ? ` (ADV: ${advantageSources.join(', ')})` : 
+                        rollMode === 'disadvantage' ? ` (DISADV: ${disadvantageSources.join(', ')})` : '';
+        const rollDisplay = rollMode !== 'normal' ? `[${roll1},${roll2}=>${attackRoll}]` : `[${attackRoll}]`;
+        const attackBreakdown = `${rollDisplay}+${attackBonus}=${attackTotal} vs AC ${effectiveAC}${coverText}${advText}`;
         const damageBreakdown = isCrit 
           ? `[${damageResult.rolls.join('+')}]x2+${totalDamageMod}=${damageDealt} ${weapon.damageType}${rageText}`
           : `[${damageResult.rolls.join('+')}]+${totalDamageMod}=${damageDealt} ${weapon.damageType}${rageText}`;
@@ -10135,7 +10240,10 @@ Keep responses concise but immersive. Stay in character as the DM.`;
       } else {
         const missText = isCritMiss ? "CRITICAL MISS! " : "";
         const coverText = coverBonus > 0 ? ` (${targetCover === 'threeQuarters' ? '3/4' : '1/2'} cover +${coverBonus})` : "";
-        const attackBreakdown = `[${attackRoll}]+${attackBonus}=${attackTotal} vs AC ${effectiveAC}${coverText}`;
+        const advText = rollMode === 'advantage' ? ` (ADV: ${advantageSources.join(', ')})` : 
+                        rollMode === 'disadvantage' ? ` (DISADV: ${disadvantageSources.join(', ')})` : '';
+        const rollDisplay = rollMode !== 'normal' ? `[${roll1},${roll2}=>${attackRoll}]` : `[${attackRoll}]`;
+        const attackBreakdown = `${rollDisplay}+${attackBonus}=${attackTotal} vs AC ${effectiveAC}${coverText}${advText}`;
         resultMessage = `${missText}${character.name} attacks ${target.name} with ${weapon.name}. ${attackBreakdown} - MISS!`;
       }
 
