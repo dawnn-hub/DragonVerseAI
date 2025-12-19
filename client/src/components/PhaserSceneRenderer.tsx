@@ -1128,17 +1128,17 @@ class IsometricMapScene extends Phaser.Scene {
     const glowCircles: Phaser.GameObjects.Arc[] = [];
     if (entity.type === 'player') {
       for (let i = 3; i > 0; i--) {
-        const glow = this.add.circle(0, -10, 20 + i * 8, 0x4ade80, 0.12 - i * 0.03);
+        const glow = this.add.circle(0, 0, 20 + i * 8, 0x4ade80, 0.12 - i * 0.03);
         container.add(glow);
         glowCircles.push(glow);
       }
-      const coreGlow = this.add.circle(0, -10, 16, 0x22c55e, 0.4);
+      const coreGlow = this.add.circle(0, 0, 16, 0x22c55e, 0.4);
       container.add(coreGlow);
       glowCircles.push(coreGlow);
     }
     
     // Selection circle at ground level - shows which hex entity occupies
-    const selectionCircle = this.add.ellipse(0, 10, 36, 18, circleColor, 0.5);
+    const selectionCircle = this.add.ellipse(0, 0, 36, 18, circleColor, 0.5);
     selectionCircle.setStrokeStyle(2, circleColor);
     container.add(selectionCircle);
     
@@ -1147,13 +1147,13 @@ class IsometricMapScene extends Phaser.Scene {
     
     let sprite: Phaser.GameObjects.Image | Phaser.GameObjects.Graphics;
     
-    // Sprite positioned with feet firmly on the ground (y=12 puts feet at hex center)
+    // Sprite positioned with feet at selection circle (y=0 with origin at bottom)
     if (this.textures.exists(charKey)) {
-      sprite = this.add.image(0, 12, charKey);
+      sprite = this.add.image(0, 0, charKey);
       (sprite as Phaser.GameObjects.Image).setScale(0.08);
       (sprite as Phaser.GameObjects.Image).setOrigin(0.5, 1.0);
     } else if (this.textures.exists(fallbackKey)) {
-      sprite = this.add.image(0, 12, fallbackKey);
+      sprite = this.add.image(0, 0, fallbackKey);
       (sprite as Phaser.GameObjects.Image).setScale(0.08);
       (sprite as Phaser.GameObjects.Image).setOrigin(0.5, 1.0);
     } else {
@@ -1207,7 +1207,7 @@ class IsometricMapScene extends Phaser.Scene {
     
     const idleTween = this.tweens.add({
       targets: sprite,
-      y: sprite instanceof Phaser.GameObjects.Image ? 10 : undefined,
+      y: sprite instanceof Phaser.GameObjects.Image ? -2 : undefined,
       scaleY: sprite instanceof Phaser.GameObjects.Image ? 0.078 : undefined,
       duration: 800 + Math.random() * 400,
       yoyo: true,
