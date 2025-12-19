@@ -41,6 +41,7 @@ import {
 import type { Character } from '@shared/schema';
 import type { QuestEvent } from '@/lib/QuestOrchestrator';
 import { generateChestLoot, type LootResult, type ChestRarity } from '@shared/lootEngine';
+import type { ActiveCondition } from '@shared/rulesEngine/CombatStateMachine';
 
 export interface ExplorationCharacter {
   id: string;
@@ -106,6 +107,7 @@ export interface CombatEnemy {
   spriteType?: string;
   templateId?: string;
   portraitUrl?: string;
+  conditions?: ActiveCondition[];
 }
 
 interface InlineCombatCompanion {
@@ -116,6 +118,7 @@ interface InlineCombatCompanion {
   currentHp: number;
   maxHp: number;
   isActive: boolean;
+  conditions?: ActiveCondition[];
 }
 
 export interface InlineCombatState {
@@ -132,6 +135,7 @@ export interface InlineCombatState {
   roundNumber: number;
   playerCombatPosition?: { q: number; r: number };
   combatOrigin?: { q: number; r: number };
+  playerConditions?: ActiveCondition[];
 }
 
 interface QuestInfo {

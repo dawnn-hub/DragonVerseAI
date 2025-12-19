@@ -32,16 +32,45 @@ export interface Attack {
   additionalEffects?: string;
 }
 
+export type AbilityType = 'strength' | 'dexterity' | 'constitution' | 'intelligence' | 'wisdom' | 'charisma';
+
+/**
+ * Buff/Debuff effects that modify combat stats
+ * These effects are applied while the condition is active
+ */
+export interface ConditionEffects {
+  acBonus?: number;
+  attackBonus?: number;
+  damageBonus?: number;
+  savingThrowBonus?: number;
+  temporaryHp?: number;
+  damagePerRound?: { amount: string; type: DamageTypeId };
+  healingPerRound?: string;
+  advantage?: ('attack' | 'save' | 'ability')[];
+  disadvantage?: ('attack' | 'save' | 'ability')[];
+  resistances?: DamageTypeId[];
+  vulnerabilities?: DamageTypeId[];
+  immunities?: DamageTypeId[];
+  speedModifier?: number;
+  extraDamageOnHit?: { dice: string; type: DamageTypeId };
+  extraDamageTaken?: { dice: string; type: DamageTypeId };
+  concentration?: boolean;
+}
+
 export interface ActiveCondition {
-  id: ConditionId;
+  id: ConditionId | string;
+  name: string;
+  icon?: string;
   source: string;
   duration: number;
+  isDebuff?: boolean;
+  effects?: ConditionEffects;
   saveEndOfTurn?: {
-    ability: 'strength' | 'dexterity' | 'constitution' | 'intelligence' | 'wisdom' | 'charisma';
+    ability: AbilityType;
     dc: number;
   };
   saveStartOfTurn?: {
-    ability: 'strength' | 'dexterity' | 'constitution' | 'intelligence' | 'wisdom' | 'charisma';
+    ability: AbilityType;
     dc: number;
   };
 }
@@ -520,12 +549,70 @@ export function advanceTurn(state: CombatState): CombatState {
     logs.push({
       timestamp: Date.now(),
       type: 'system',
-      message: `--- Round ${newRound} Begins! ---`,
+      message: `--- End of Round ${state.round} ---`,
     });
     
-    updatedCombatants.forEach((combatant, id) => {
-      updatedCombatants.set(id, {
-        ...combatant,
+    Array.from(updatedCombatants.entries()).forEach(([combatantId, originalCombatant]) => {
+      if (!originalCombatant.isActive) {
+        updatedCombatants.set(combatantId, {
+          ...originalCombatant,
+          movementUsed: 0,
+          actionUsed: false,
+          bonusActionUsed: false,
+          reactionUsed: false,
+          hasActed: false,
+          hasMoved: false,
+        });
+        return;
+      }
+      
+      let currentHp = originalCombatant.currentHp;
+      const remainingConditions: ActiveCondition[] = [];
+      
+      for (const condition of originalCombatant.conditions) {
+        if (condition.effects?.damagePerRound && currentHp > 0) {
+          const damageRoll = parseDamage(condition.effects.damagePerRound.amount);
+          currentHp = Math.max(0, currentHp - damageRoll);
+          logs.push({
+            timestamp: Date.now(),
+            type: 'damage' as CombatLogType,
+            message: `${originalCombatant.name} takes ${damageRoll} ${condition.effects.damagePerRound.type} damage from ${condition.name}! (${currentHp}/${originalCombatant.maxHp} HP)`,
+            target: originalCombatant.name,
+            damage: [{ amount: damageRoll, type: condition.effects.damagePerRound.type }],
+          });
+        }
+        
+        if (condition.effects?.healingPerRound && currentHp > 0 && currentHp < originalCombatant.maxHp) {
+          const healingRoll = parseDamage(condition.effects.healingPerRound);
+          const actualHealing = Math.min(healingRoll, originalCombatant.maxHp - currentHp);
+          currentHp = currentHp + actualHealing;
+          logs.push({
+            timestamp: Date.now(),
+            type: 'healing' as CombatLogType,
+            message: `${originalCombatant.name} heals ${actualHealing} HP from ${condition.name}! (${currentHp}/${originalCombatant.maxHp} HP)`,
+            target: originalCombatant.name,
+          });
+        }
+        
+        const newDuration = condition.duration - 1;
+        
+        if (newDuration <= 0) {
+          logs.push({
+            timestamp: Date.now(),
+            type: 'condition' as CombatLogType,
+            message: `${condition.name} has worn off from ${originalCombatant.name}.`,
+            target: originalCombatant.name,
+          });
+        } else {
+          remainingConditions.push({ ...condition, duration: newDuration });
+        }
+      }
+      
+      updatedCombatants.set(combatantId, {
+        ...originalCombatant,
+        currentHp,
+        conditions: remainingConditions,
+        isActive: currentHp > 0,
         movementUsed: 0,
         actionUsed: false,
         bonusActionUsed: false,
@@ -533,6 +620,12 @@ export function advanceTurn(state: CombatState): CombatState {
         hasActed: false,
         hasMoved: false,
       });
+    });
+    
+    logs.push({
+      timestamp: Date.now(),
+      type: 'system',
+      message: `--- Round ${newRound} Begins! ---`,
     });
   }
   
@@ -1175,11 +1268,12 @@ export function addCondition(
     return state;
   }
   
-  if (target.damageProfile.conditionImmunities.includes(condition.id)) {
+  const conditionIdStr = condition.id as string;
+  if (target.damageProfile.conditionImmunities.includes(conditionIdStr as ConditionId)) {
     const logs = [...state.combatLog, {
       timestamp: Date.now(),
       type: 'condition' as CombatLogType,
-      message: `${target.name} is immune to ${condition.id}!`,
+      message: `${target.name} is immune to ${condition.name}!`,
       target: target.name,
     }];
     return { ...state, combatLog: logs };
@@ -1195,10 +1289,14 @@ export function addCondition(
     newConditions = [...target.conditions, condition];
   }
   
+  const displayName = condition.name || condition.id;
+  const isBuffOrDebuff = condition.isDebuff === false ? 'buffed with' : 
+                         condition.isDebuff === true ? 'afflicted with' : 'affected by';
+  
   const logs: CombatLogEntry[] = [...state.combatLog, {
     timestamp: Date.now(),
     type: 'condition' as CombatLogType,
-    message: `${target.name} is now ${condition.id}! (Source: ${condition.source})`,
+    message: `${target.name} is ${isBuffOrDebuff} ${displayName}! (${condition.duration} rounds, Source: ${condition.source})`,
     target: target.name,
   }];
   
@@ -1218,23 +1316,26 @@ export function addCondition(
 export function removeCondition(
   state: CombatState,
   targetId: string,
-  conditionId: ConditionId
+  conditionId: ConditionId | string
 ): CombatState {
   const target = state.combatants.get(targetId);
   if (!target) {
     return state;
   }
   
+  const conditionToRemove = target.conditions.find(c => c.id === conditionId);
   const newConditions = target.conditions.filter(c => c.id !== conditionId);
   
   if (newConditions.length === target.conditions.length) {
     return state;
   }
   
+  const displayName = conditionToRemove?.name || conditionId;
+  
   const logs = [...state.combatLog, {
     timestamp: Date.now(),
     type: 'condition' as CombatLogType,
-    message: `${target.name} is no longer ${conditionId}.`,
+    message: `${target.name} is no longer affected by ${displayName}.`,
     target: target.name,
   }];
   
@@ -1248,6 +1349,145 @@ export function removeCondition(
     ...state,
     combatants: updatedCombatants,
     combatLog: logs,
+  };
+}
+
+/**
+ * Process end-of-round effects for all combatants:
+ * - Decrement condition durations
+ * - Remove expired conditions
+ * - Apply damage-over-time effects
+ * - Handle regeneration effects
+ */
+export function processRoundEnd(state: CombatState): CombatState {
+  let newState = { ...state };
+  const logs: CombatLogEntry[] = [...state.combatLog];
+  const updatedCombatants = new Map(state.combatants);
+  
+  state.combatants.forEach((combatant, combatantId) => {
+    if (!combatant.isActive) return;
+    
+    const expiredConditions: ActiveCondition[] = [];
+    const remainingConditions: ActiveCondition[] = [];
+    
+    combatant.conditions.forEach(condition => {
+      if (condition.effects?.damagePerRound && combatant.currentHp > 0) {
+        const damageRoll = parseDamage(condition.effects.damagePerRound.amount);
+        logs.push({
+          timestamp: Date.now(),
+          type: 'damage' as CombatLogType,
+          message: `${combatant.name} takes ${damageRoll} ${condition.effects.damagePerRound.type} damage from ${condition.name}!`,
+          target: combatant.name,
+          damage: [{ amount: damageRoll, type: condition.effects.damagePerRound.type }],
+        });
+        combatant = { ...combatant, currentHp: Math.max(0, combatant.currentHp - damageRoll) };
+      }
+      
+      if (condition.effects?.healingPerRound && combatant.currentHp > 0 && combatant.currentHp < combatant.maxHp) {
+        const healingRoll = parseDamage(condition.effects.healingPerRound);
+        const actualHealing = Math.min(healingRoll, combatant.maxHp - combatant.currentHp);
+        logs.push({
+          timestamp: Date.now(),
+          type: 'healing' as CombatLogType,
+          message: `${combatant.name} heals ${actualHealing} HP from ${condition.name}!`,
+          target: combatant.name,
+        });
+        combatant = { ...combatant, currentHp: combatant.currentHp + actualHealing };
+      }
+      
+      const newDuration = condition.duration - 1;
+      
+      if (newDuration <= 0) {
+        expiredConditions.push(condition);
+        logs.push({
+          timestamp: Date.now(),
+          type: 'condition' as CombatLogType,
+          message: `${condition.name} has worn off from ${combatant.name}.`,
+          target: combatant.name,
+        });
+      } else {
+        remainingConditions.push({ ...condition, duration: newDuration });
+      }
+    });
+    
+    updatedCombatants.set(combatantId, {
+      ...combatant,
+      conditions: remainingConditions,
+      isActive: combatant.currentHp > 0,
+    });
+  });
+  
+  logs.push({
+    timestamp: Date.now(),
+    type: 'system' as CombatLogType,
+    message: `--- End of Round ${state.round} ---`,
+  });
+  
+  return {
+    ...newState,
+    combatants: updatedCombatants,
+    combatLog: logs,
+  };
+}
+
+/**
+ * Get total modifier from active conditions for a combatant
+ */
+export function getConditionModifiers(combatant: Combatant): {
+  acBonus: number;
+  attackBonus: number;
+  damageBonus: number;
+  savingThrowBonus: number;
+  hasAdvantageOnAttacks: boolean;
+  hasDisadvantageOnAttacks: boolean;
+  hasAdvantageOnSaves: boolean;
+  hasDisadvantageOnSaves: boolean;
+  resistances: DamageTypeId[];
+  vulnerabilities: DamageTypeId[];
+  immunities: DamageTypeId[];
+} {
+  let acBonus = 0;
+  let attackBonus = 0;
+  let damageBonus = 0;
+  let savingThrowBonus = 0;
+  let hasAdvantageOnAttacks = false;
+  let hasDisadvantageOnAttacks = false;
+  let hasAdvantageOnSaves = false;
+  let hasDisadvantageOnSaves = false;
+  const resistances: DamageTypeId[] = [];
+  const vulnerabilities: DamageTypeId[] = [];
+  const immunities: DamageTypeId[] = [];
+  
+  combatant.conditions.forEach(condition => {
+    if (!condition.effects) return;
+    
+    if (condition.effects.acBonus) acBonus += condition.effects.acBonus;
+    if (condition.effects.attackBonus) attackBonus += condition.effects.attackBonus;
+    if (condition.effects.damageBonus) damageBonus += condition.effects.damageBonus;
+    if (condition.effects.savingThrowBonus) savingThrowBonus += condition.effects.savingThrowBonus;
+    
+    if (condition.effects.advantage?.includes('attack')) hasAdvantageOnAttacks = true;
+    if (condition.effects.disadvantage?.includes('attack')) hasDisadvantageOnAttacks = true;
+    if (condition.effects.advantage?.includes('save')) hasAdvantageOnSaves = true;
+    if (condition.effects.disadvantage?.includes('save')) hasDisadvantageOnSaves = true;
+    
+    if (condition.effects.resistances) resistances.push(...condition.effects.resistances);
+    if (condition.effects.vulnerabilities) vulnerabilities.push(...condition.effects.vulnerabilities);
+    if (condition.effects.immunities) immunities.push(...condition.effects.immunities);
+  });
+  
+  return {
+    acBonus,
+    attackBonus,
+    damageBonus,
+    savingThrowBonus,
+    hasAdvantageOnAttacks,
+    hasDisadvantageOnAttacks,
+    hasAdvantageOnSaves,
+    hasDisadvantageOnSaves,
+    resistances: [...new Set(resistances)],
+    vulnerabilities: [...new Set(vulnerabilities)],
+    immunities: [...new Set(immunities)],
   };
 }
 

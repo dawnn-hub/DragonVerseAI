@@ -1,11 +1,13 @@
 import { useState } from 'react';
-import { Crown, Skull, Shield, Swords, Sparkles } from 'lucide-react';
+import { Crown, Skull, Shield, Swords } from 'lucide-react';
 import stoneTexture from '@assets/generated_images/medieval_stone_texture_tile.png';
 import portraitFrame from '@assets/generated_images/portrait_frame_overlay.png';
 import { calculateMaxHP, calculateAC } from '@shared/combatStats';
+import { getConditionIcon } from '@shared/data/buffRegistry';
 import type { Character } from '@shared/schema';
+import type { ActiveCondition } from '@shared/rulesEngine/CombatStateMachine';
 
-interface PortraitEntity {
+export interface PortraitEntity {
   id: string;
   name: string;
   currentHp: number;
@@ -17,7 +19,7 @@ interface PortraitEntity {
   isPlayer?: boolean;
   isCompanion?: boolean;
   isEnemy?: boolean;
-  conditions?: string[];
+  conditions?: ActiveCondition[];
 }
 
 interface PortraitColumnProps {
@@ -29,6 +31,74 @@ interface PortraitColumnProps {
   onSelectEntity?: (id: string, type: 'player' | 'companion' | 'enemy') => void;
   isInCombat?: boolean;
   fullCharacter?: Character | null;
+}
+
+function ConditionIconRow({ 
+  conditions, 
+  position 
+}: { 
+  conditions: ActiveCondition[]; 
+  position: 'top-right' | 'bottom-left';
+}) {
+  const buffs = conditions.filter(c => c.isDebuff === false);
+  const debuffs = conditions.filter(c => c.isDebuff !== false);
+  const displayConditions = [...buffs.slice(0, 2), ...debuffs.slice(0, 2)].slice(0, 4);
+  
+  const positionClass = position === 'top-right' 
+    ? 'top-1 right-1' 
+    : 'bottom-6 left-1';
+  
+  return (
+    <div className={`absolute ${positionClass} flex gap-0.5 flex-wrap max-w-[50px]`}>
+      {displayConditions.map((condition, i) => {
+        const icon = condition.icon || getConditionIcon(condition.id as string);
+        const isBuff = condition.isDebuff === false;
+        
+        return (
+          <div 
+            key={`${condition.id}-${i}`}
+            className={`relative group`}
+            title={`${condition.name} (${condition.duration} rounds)`}
+          >
+            <div className={`
+              w-5 h-5 rounded-full flex items-center justify-center text-[10px]
+              border shadow-lg
+              ${isBuff 
+                ? 'bg-gradient-to-br from-green-700 to-green-900 border-green-400/60' 
+                : 'bg-gradient-to-br from-red-700 to-red-900 border-red-400/60'}
+            `}>
+              {icon}
+            </div>
+            {condition.duration > 0 && condition.duration < 99 && (
+              <div className={`
+                absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full 
+                flex items-center justify-center text-[7px] font-bold
+                ${isBuff ? 'bg-green-500 text-white' : 'bg-red-500 text-white'}
+                shadow-md
+              `}>
+                {condition.duration}
+              </div>
+            )}
+            <div className="
+              absolute bottom-full left-1/2 -translate-x-1/2 mb-1
+              bg-stone-900/95 border border-amber-700/50 rounded px-1.5 py-0.5
+              text-[9px] text-amber-100 whitespace-nowrap
+              opacity-0 group-hover:opacity-100 transition-opacity
+              pointer-events-none z-50 shadow-xl
+            ">
+              {condition.name}
+              <span className="text-amber-400 ml-1">({condition.duration})</span>
+            </div>
+          </div>
+        );
+      })}
+      {conditions.length > 4 && (
+        <div className="w-5 h-5 rounded-full bg-stone-800/90 border border-stone-500/50 flex items-center justify-center text-[8px] text-stone-300 font-bold">
+          +{conditions.length - 4}
+        </div>
+      )}
+    </div>
+  );
 }
 
 function PortraitCard({
@@ -154,14 +224,12 @@ function PortraitCard({
           </div>
         )}
         
-        {entity.conditions && entity.conditions.length > 0 && (
-          <div className="absolute top-1 right-1 flex gap-0.5">
-            {entity.conditions.slice(0, 3).map((condition, i) => (
-              <div key={i} className="w-4 h-4 rounded-full bg-purple-900/80 border border-purple-500/50 flex items-center justify-center">
-                <Sparkles className="w-2.5 h-2.5 text-purple-300" />
-              </div>
-            ))}
-          </div>
+        {entity.conditions && entity.conditions.length > 0 && !isCurrentTurn && (
+          <ConditionIconRow conditions={entity.conditions} position="top-right" />
+        )}
+        
+        {entity.conditions && entity.conditions.length > 0 && isCurrentTurn && (
+          <ConditionIconRow conditions={entity.conditions} position="bottom-left" />
         )}
         
         {isDead && (

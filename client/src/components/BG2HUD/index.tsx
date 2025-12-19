@@ -123,7 +123,8 @@ export function BG2GameHUD({
               ac: character.ac,
               level: character.level,
               class: character.class,
-              portraitUrl: character.portraitUrl
+              portraitUrl: character.portraitUrl,
+              conditions: combatState?.playerConditions
             }}
             companions={companions.map(c => ({
               id: c.id,
@@ -131,7 +132,8 @@ export function BG2GameHUD({
               currentHp: c.currentHp,
               maxHp: c.maxHp,
               ac: c.ac,
-              portraitUrl: c.portraitUrl
+              portraitUrl: c.portraitUrl,
+              conditions: (c as any).conditions
             }))}
             enemies={combatState?.enemies.map(e => ({
               id: e.id,
@@ -140,7 +142,8 @@ export function BG2GameHUD({
               maxHp: e.maxHp,
               ac: e.ac,
               portraitUrl: e.portraitUrl,
-              isEnemy: true
+              isEnemy: true,
+              conditions: e.conditions
             })) || []}
             selectedId={selectedTargetId}
             currentTurnId={currentTurnId}
