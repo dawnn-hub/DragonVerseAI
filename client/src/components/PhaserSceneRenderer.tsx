@@ -960,24 +960,26 @@ class IsometricMapScene extends Phaser.Scene {
         if (this.textures.exists(objKey)) {
           const isTree = hex.object.includes('tree');
           const isRock = hex.object.includes('rock') || hex.object.includes('boulder');
+          const isBush = hex.object.includes('bush') || hex.object.includes('shrub');
           const objScale = isTree ? 0.12 : 0.08;
           
           const dq = hex.q - this.playerPosition.q;
           const dr = hex.r - this.playerPosition.r;
           const distToPlayer = Math.max(Math.abs(dq), Math.abs(dr), Math.abs(dq + dr));
           
-          // Trees go slightly below grid to hide base; rocks sit on grid; other objects slightly above
-          const yOffset = isTree ? 8 : (isRock ? 2 : 0);
+          // All objects positioned to sit on the hex center with bottom anchored
+          // Trees slightly lower to hide base, bushes and rocks grounded
+          const yOffset = isTree ? 12 : (isBush ? 8 : (isRock ? 6 : 5));
           const obj = this.add.image(x, y + yOffset, objKey);
           obj.setScale(objScale);
-          // Origin at bottom-center for proper grounding
-          obj.setOrigin(0.5, 0.95);
+          // Origin at very bottom-center for proper grounding
+          obj.setOrigin(0.5, 1.0);
           obj.setDepth(depth + (isTree ? 8 : 5));
           if (distToPlayer <= 3) obj.setAlpha(0.35);
           this.objectLayer.add(obj);
           
           const shadowAlpha = distToPlayer <= 3 ? 0.08 : 0.2;
-          const shadow = this.add.ellipse(x, y + 5, 10 * objScale * 16, 5 * objScale * 16, 0x000000, shadowAlpha);
+          const shadow = this.add.ellipse(x, y + 8, 10 * objScale * 16, 5 * objScale * 16, 0x000000, shadowAlpha);
           shadow.setDepth(depth);
           this.objectLayer.add(shadow);
         }
@@ -1135,8 +1137,8 @@ class IsometricMapScene extends Phaser.Scene {
       glowCircles.push(coreGlow);
     }
     
-    // Selection circle at ground level
-    const selectionCircle = this.add.ellipse(0, 8, 36, 18, circleColor, 0.5);
+    // Selection circle at ground level - shows which hex entity occupies
+    const selectionCircle = this.add.ellipse(0, 10, 36, 18, circleColor, 0.5);
     selectionCircle.setStrokeStyle(2, circleColor);
     container.add(selectionCircle);
     
@@ -1145,13 +1147,13 @@ class IsometricMapScene extends Phaser.Scene {
     
     let sprite: Phaser.GameObjects.Image | Phaser.GameObjects.Graphics;
     
-    // Sprite positioned with feet at ground level (y=10, origin at bottom)
+    // Sprite positioned with feet firmly on the ground (y=12 puts feet at hex center)
     if (this.textures.exists(charKey)) {
-      sprite = this.add.image(0, 10, charKey);
+      sprite = this.add.image(0, 12, charKey);
       (sprite as Phaser.GameObjects.Image).setScale(0.08);
       (sprite as Phaser.GameObjects.Image).setOrigin(0.5, 1.0);
     } else if (this.textures.exists(fallbackKey)) {
-      sprite = this.add.image(0, 10, fallbackKey);
+      sprite = this.add.image(0, 12, fallbackKey);
       (sprite as Phaser.GameObjects.Image).setScale(0.08);
       (sprite as Phaser.GameObjects.Image).setOrigin(0.5, 1.0);
     } else {
@@ -1205,7 +1207,7 @@ class IsometricMapScene extends Phaser.Scene {
     
     const idleTween = this.tweens.add({
       targets: sprite,
-      y: sprite instanceof Phaser.GameObjects.Image ? 8 : undefined,
+      y: sprite instanceof Phaser.GameObjects.Image ? 10 : undefined,
       scaleY: sprite instanceof Phaser.GameObjects.Image ? 0.078 : undefined,
       duration: 800 + Math.random() * 400,
       yoyo: true,
