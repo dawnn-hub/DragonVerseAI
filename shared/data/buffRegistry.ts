@@ -467,6 +467,42 @@ export const BUFF_REGISTRY: Record<string, BuffDefinition> = {
     effects: {},
     description: 'First time you drop to 0 HP, drop to 1 HP instead. Then spell ends.',
   },
+  blade_ward: {
+    id: 'blade_ward',
+    name: 'Blade Ward',
+    icon: '🛡️',
+    isDebuff: false,
+    defaultDuration: 1,
+    concentration: false,
+    effects: {
+      resistances: ['bludgeoning', 'piercing', 'slashing'],
+    },
+    description: 'You have resistance against bludgeoning, piercing, and slashing damage dealt by weapon attacks until the end of your next turn.',
+  },
+  true_strike: {
+    id: 'true_strike',
+    name: 'True Strike',
+    icon: '🎯',
+    isDebuff: false,
+    defaultDuration: 1,
+    concentration: true,
+    effects: {
+      attackBonus: 5,
+    },
+    description: 'On your next turn, you gain advantage on your first attack roll against the target.',
+  },
+  resistance_cantrip: {
+    id: 'resistance_cantrip',
+    name: 'Resistance',
+    icon: '✨',
+    isDebuff: false,
+    defaultDuration: 10,
+    concentration: true,
+    effects: {
+      savingThrowBonus: 4,
+    },
+    description: 'The target can add a d4 to one saving throw of its choice.',
+  },
 };
 
 /**
@@ -565,6 +601,7 @@ export function getSpellDuration(spellName: string, slotLevel: number = 1): numb
  * Maps spell names to buff IDs for automatic condition application
  */
 export const SPELL_TO_BUFF_MAP: Record<string, string> = {
+  'blade ward': 'blade_ward',
   'bless': 'bless',
   'shield of faith': 'shield_of_faith',
   'protection from evil and good': 'protection_from_evil',

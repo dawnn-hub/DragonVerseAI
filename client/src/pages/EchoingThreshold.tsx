@@ -157,6 +157,7 @@ import {
   type Attack as NewAttack,
   type Position,
 } from "@shared/rulesEngine/CombatStateMachine";
+import { createSpellCondition, SPELL_TO_BUFF_MAP } from "@shared/data/buffRegistry";
 
 import tavernBg from "@assets/generated_images/cozy_medieval_tavern_interior.png";
 import eldricPortrait from "@assets/generated_images/grizzled_ranger_eldric_portrait.png";
@@ -303,7 +304,7 @@ interface CombatEnemy {
   vulnerabilities: string[];
   conditionImmunities: string[];
   specialResistances?: string[];
-  conditions: { id: string; source: string; duration: number; saveDC?: number; saveType?: string }[];
+  conditions: { id: string; name: string; source: string; duration: number; saveDC?: number; saveType?: string }[];
   hasUsedReaction: boolean;
 }
 
@@ -318,7 +319,7 @@ interface CombatState {
   playerCurrentHp: number;
   playerMaxHp: number;
   playerTemporaryHp: number;
-  playerConditions: { id: string; source: string; duration: number; saveDC?: number; saveType?: string }[];
+  playerConditions: { id: string; name: string; source: string; duration: number; saveDC?: number; saveType?: string }[];
   playerDeathSaves: { successes: number; failures: number; stable: boolean };
   playerIsUnconscious: boolean;
   playerConcentration?: { spellName: string; spellLevel: number; roundsCast: number };
@@ -360,7 +361,7 @@ interface CombatCompanion {
   hasDodged: boolean;
   isUnconscious: boolean;
   deathSaves: { successes: number; failures: number; stable: boolean };
-  conditions: { id: string; source: string; duration: number; saveDC?: number; saveType?: string }[];
+  conditions: { id: string; name: string; source: string; duration: number; saveDC?: number; saveType?: string }[];
   concentration?: { spellName: string; spellLevel: number; roundsCast: number };
   spellSlots: Record<string, { used: number; max: number }>;
   preparedSpells: string[];
@@ -6071,6 +6072,57 @@ export default function EchoingThreshold() {
     else {
       combatLogs.push(`${character.name} casts ${spellName}!`);
       addActivityLog(`${character.name} casts ${spellName}.`, 'combat');
+      
+      // Apply buff condition if this spell has one in the registry
+      const spellCondition = createSpellCondition(spellName, character.name);
+      if (spellCondition) {
+        // Add condition to player's conditions (self-targeted buff)
+        const updatedPlayerConditions = [
+          ...combatState.playerConditions,
+          {
+            id: spellCondition.id,
+            name: spellCondition.name,
+            source: spellCondition.source,
+            duration: spellCondition.duration,
+          }
+        ];
+        
+        setCombatState(prev => prev ? {
+          ...prev,
+          playerConditions: updatedPlayerConditions,
+          playerActionUsed: isBonusAction ? prev.playerActionUsed : true,
+          playerBonusUsed: isBonusAction ? true : prev.playerBonusUsed,
+          combatLog: [...prev.combatLog, `${character.name} gains ${spellCondition.name} for ${spellCondition.duration} round(s)!`],
+        } : null);
+        
+        toast({ 
+          title: spellName, 
+          description: `${spellCondition.name} active for ${spellCondition.duration} round${spellCondition.duration > 1 ? 's' : ''}!` 
+        });
+        
+        // Consume spell slot and return early since we've updated state
+        if (castLevel > 0) {
+          const newSlotsUsed = consumeSpellSlot(slotsUsed, castLevel);
+          try {
+            await fetch(`/api/characters/${character.id}`, {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              credentials: 'include',
+              body: JSON.stringify({ 
+                spells: { 
+                  ...characterSpells, 
+                  slotsUsed: newSlotsUsed 
+                } 
+              })
+            });
+            queryClient.invalidateQueries({ queryKey: ["threshold-session", id] });
+          } catch (err) {
+            console.error('Failed to update spell slots:', err);
+          }
+        }
+        return true;
+      }
+      
       toast({ title: spellName, description: spellEffect.concentration ? 'Concentration spell active!' : 'Spell cast!' });
     }
     
