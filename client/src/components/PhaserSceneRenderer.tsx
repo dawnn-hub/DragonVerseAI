@@ -967,9 +967,8 @@ class IsometricMapScene extends Phaser.Scene {
           const dr = hex.r - this.playerPosition.r;
           const distToPlayer = Math.max(Math.abs(dq), Math.abs(dr), Math.abs(dq + dr));
           
-          // All objects positioned to sit on the hex center with bottom anchored
-          // Trees slightly lower to hide base, bushes and rocks grounded
-          const yOffset = isTree ? 12 : (isBush ? 8 : (isRock ? 6 : 5));
+          // Sprites are now trimmed - minimal offset needed for grounding
+          const yOffset = isTree ? 4 : (isBush ? 2 : (isRock ? 2 : 0));
           const obj = this.add.image(x, y + yOffset, objKey);
           obj.setScale(objScale);
           // Origin at very bottom-center for proper grounding
@@ -1147,9 +1146,8 @@ class IsometricMapScene extends Phaser.Scene {
     
     let sprite: Phaser.GameObjects.Image | Phaser.GameObjects.Graphics;
     
-    // Sprite images have transparent padding at bottom - offset to compensate
-    // y=45 brings visible character feet down to the selection circle
-    const spriteYOffset = 45;
+    // Sprites are now trimmed - small offset to anchor character feet on selection circle
+    const spriteYOffset = 8;
     
     if (this.textures.exists(charKey)) {
       sprite = this.add.image(0, spriteYOffset, charKey);
