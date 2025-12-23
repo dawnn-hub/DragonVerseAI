@@ -65,23 +65,30 @@ async function sanitizeImage(inputPath: string, outputPath: string): Promise<boo
       }
     }
 
-    if (modifiedPixels > 0) {
-      await sharp(Buffer.from(pixels), {
-        raw: {
-          width: info.width,
-          height: info.height,
-          channels: 4
-        }
-      })
-        .png()
-        .toFile(outputPath);
-
-      console.log(`  Sanitized ${path.basename(inputPath)} -> ${path.basename(outputPath)} (${modifiedPixels} pixels made transparent)`);
-      return true;
-    } else {
-      console.log(`  No checker pixels found in ${path.basename(inputPath)}`);
-      return false;
-    }
+    const sanitizedBuffer = Buffer.from(pixels);
+    
+    const sanitizedImage = sharp(sanitizedBuffer, {
+      raw: {
+        width: info.width,
+        height: info.height,
+        channels: 4
+      }
+    });
+    
+    const trimmedImage = sanitizedImage.trim({
+      background: { r: 0, g: 0, b: 0, alpha: 0 },
+      threshold: 10
+    });
+    
+    await trimmedImage.png().toFile(outputPath);
+    
+    const trimmedMeta = await sharp(outputPath).metadata();
+    const originalSize = `${info.width}x${info.height}`;
+    const trimmedSize = `${trimmedMeta.width}x${trimmedMeta.height}`;
+    
+    console.log(`  Sanitized & trimmed ${path.basename(inputPath)} -> ${path.basename(outputPath)}`);
+    console.log(`    Size: ${originalSize} -> ${trimmedSize} (${modifiedPixels} checker pixels removed)`);
+    return true;
   } catch (error) {
     console.error(`  Error processing ${path.basename(inputPath)}:`, error);
     return false;
