@@ -1226,7 +1226,8 @@ const THEME_TERRAINS: Record<string, TerrainType[]> = {
 };
 
 function generateZoneMap(theme: string, size: "small" | "medium" | "large", encounterDensity: "low" | "medium" | "high"): HexCell[] {
-  const sizeConfig = { small: 12, medium: 18, large: 25 };
+  // 4x larger maps for proper exploration (area scales with r², so ~2x radius = ~4x area)
+  const sizeConfig = { small: 24, medium: 36, large: 50 };
   const radius = sizeConfig[size];
   const terrains = THEME_TERRAINS[theme] || THEME_TERRAINS.forest;
   const encounterChance = { low: 0.1, medium: 0.2, high: 0.35 }[encounterDensity];

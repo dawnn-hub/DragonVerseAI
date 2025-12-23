@@ -967,8 +967,8 @@ class IsometricMapScene extends Phaser.Scene {
           const dr = hex.r - this.playerPosition.r;
           const distToPlayer = Math.max(Math.abs(dq), Math.abs(dr), Math.abs(dq + dr));
           
-          // Sprites are now trimmed - minimal offset needed for grounding
-          const yOffset = isTree ? 4 : (isBush ? 2 : (isRock ? 2 : 0));
+          // Sprites trimmed - rocks need larger offset to sit on ground properly
+          const yOffset = isTree ? 4 : (isBush ? 2 : (isRock ? 18 : 0));
           const obj = this.add.image(x, y + yOffset, objKey);
           obj.setScale(objScale);
           // Origin at very bottom-center for proper grounding
