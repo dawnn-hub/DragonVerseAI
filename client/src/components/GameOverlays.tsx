@@ -54,6 +54,7 @@ interface QuestInfo {
   currentZone?: string;
   zoneIndex?: number;
   totalZones?: number;
+  portalGateItem?: string;
   rewards?: {
     gold?: number;
     xp?: number;
@@ -360,14 +361,36 @@ export function QuestLogOverlay({ isOpen, onClose, activeQuest, questEvents, com
               </div>
               
               {activeQuest.currentZone && (
-                <div className="flex items-center justify-center gap-2 text-sm text-amber-800">
-                  <MapPin className="w-4 h-4" />
-                  <span>{activeQuest.currentZone}</span>
-                  {activeQuest.zoneIndex !== undefined && activeQuest.totalZones && (
-                    <Badge className="bg-amber-700 text-amber-100">
-                      Zone {activeQuest.zoneIndex + 1}/{activeQuest.totalZones}
-                    </Badge>
-                  )}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-center gap-2 text-sm text-amber-800">
+                    <MapPin className="w-4 h-4" />
+                    <span>{activeQuest.currentZone}</span>
+                    {activeQuest.zoneIndex !== undefined && activeQuest.totalZones && (
+                      <Badge className="bg-amber-700 text-amber-100">
+                        Zone {activeQuest.zoneIndex + 1}/{activeQuest.totalZones}
+                      </Badge>
+                    )}
+                  </div>
+                  <div className="bg-blue-900/20 border border-blue-700/40 rounded-lg p-3 text-center">
+                    <h4 className="text-xs font-bold text-blue-700 mb-1">CURRENT ZONE GOAL</h4>
+                    <p className="text-sm text-blue-800">
+                      {activeQuest.zoneIndex !== undefined && activeQuest.totalZones ? (
+                        activeQuest.zoneIndex === (activeQuest.totalZones || 1) - 1 ? (
+                          <span><strong>Final Zone:</strong> Complete all objectives and defeat any remaining enemies. The exit portal will take you to quest completion!</span>
+                        ) : activeQuest.portalGateItem ? (
+                          <span>
+                            <strong>Explore</strong> this area and defeat enemies. 
+                            <strong className="text-amber-600"> Find the exit portal</strong> to proceed. 
+                            <em className="block mt-1 text-amber-700">Portal requires: <strong>{activeQuest.portalGateItem}</strong> or a <strong>Mysterious Key</strong></em>
+                          </span>
+                        ) : (
+                          <span><strong>Explore</strong> this area to find encounters and treasure. <strong>Find the exit portal</strong> (look for the glowing purple portal at the edge of the map) to proceed to the next zone.</span>
+                        )
+                      ) : (
+                        <span>Explore the zone, defeat enemies, and find the exit portal to progress.</span>
+                      )}
+                    </p>
+                  </div>
                 </div>
               )}
               

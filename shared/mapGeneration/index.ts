@@ -55,23 +55,28 @@ export interface GeneratedMap {
 
 export const MAP_PRESETS: Record<string, Partial<ProceduralMapConfig>> = {
   small_encounter: {
-    width: 20,
-    height: 16,
+    width: 30,
+    height: 24,
     encounterDensity: 'sparse'
   },
   standard_exploration: {
-    width: 40,
-    height: 30,
+    width: 80,
+    height: 60,
     encounterDensity: 'normal'
   },
   large_dungeon: {
-    width: 60,
-    height: 45,
+    width: 120,
+    height: 90,
     encounterDensity: 'dense'
   },
   epic_quest: {
-    width: 80,
-    height: 60,
+    width: 150,
+    height: 120,
+    encounterDensity: 'normal'
+  },
+  massive_wilderness: {
+    width: 200,
+    height: 150,
     encounterDensity: 'normal'
   }
 };
@@ -96,9 +101,14 @@ function getDefaultRequirements(biome: BiomeType): QuestMapRequirements {
 
 function adjustRequirementsForDensity(
   requirements: QuestMapRequirements,
-  density: 'sparse' | 'normal' | 'dense'
+  density: 'sparse' | 'normal' | 'dense',
+  mapSize: { width: number; height: number }
 ): QuestMapRequirements {
-  const multiplier = density === 'sparse' ? 0.5 : density === 'dense' ? 1.5 : 1.0;
+  const baseMultiplier = density === 'sparse' ? 0.5 : density === 'dense' ? 1.5 : 1.0;
+  const mapArea = mapSize.width * mapSize.height;
+  const baseArea = 40 * 30;
+  const areaScaling = Math.sqrt(mapArea / baseArea);
+  const multiplier = baseMultiplier * areaScaling;
   
   return {
     ...requirements,
@@ -108,7 +118,7 @@ function adjustRequirementsForDensity(
     })),
     requiredFeatures: requirements.requiredFeatures.map(f => ({
       ...f,
-      count: Math.max(1, Math.round(f.count * (density === 'dense' ? 1.2 : 1)))
+      count: Math.max(1, Math.round(f.count * multiplier * (density === 'dense' ? 1.2 : 1)))
     }))
   };
 }
@@ -272,7 +282,7 @@ export function generateProceduralMap(config: ProceduralMapConfig): GeneratedMap
     requirements = { ...requirements, primaryBiome: forceBiome };
   }
 
-  requirements = adjustRequirementsForDensity(requirements, encounterDensity);
+  requirements = adjustRequirementsForDensity(requirements, encounterDensity, { width, height });
 
   const hexCoords = generateHexCoordinates(width, height);
 

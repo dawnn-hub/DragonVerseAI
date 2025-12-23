@@ -1226,14 +1226,15 @@ const THEME_TERRAINS: Record<string, TerrainType[]> = {
 };
 
 function generateZoneMap(theme: string, size: "small" | "medium" | "large", encounterDensity: "low" | "medium" | "high"): HexCell[] {
-  const sizeConfig = { small: 5, medium: 7, large: 9 };
+  const sizeConfig = { small: 12, medium: 18, large: 25 };
   const radius = sizeConfig[size];
   const terrains = THEME_TERRAINS[theme] || THEME_TERRAINS.forest;
   const encounterChance = { low: 0.1, medium: 0.2, high: 0.35 }[encounterDensity];
   
   const cells: HexCell[] = [];
   const clusterSeeds: { q: number; r: number; terrain: TerrainType }[] = [];
-  for (let i = 0; i < Math.floor(radius * 1.5); i++) {
+  const numClusters = Math.floor(radius * 2.5);
+  for (let i = 0; i < numClusters; i++) {
     clusterSeeds.push({
       q: Math.floor(Math.random() * radius * 2) - radius,
       r: Math.floor(Math.random() * radius * 2) - radius,
@@ -2197,8 +2198,8 @@ export default function EchoingThreshold() {
   if (!visualComposerRef.current) {
     visualComposerRef.current = new VisualSceneComposer({
       biome: 'forest',
-      mapWidth: 18,
-      mapHeight: 15,
+      mapWidth: 55,
+      mapHeight: 45,
       hexSize: 45,
       decorationDensity: 0.3,
     });
@@ -4881,16 +4882,64 @@ export default function EchoingThreshold() {
         e => e.q === hex.q && e.r === hex.r
       );
       
+      const inventory = (character.inventory as Array<{ id?: string; name: string; quantity?: number; type?: string }>) || [];
+      const hasMysteriousKey = inventory.some(item => 
+        item.name.toLowerCase().includes('mysterious key') || 
+        item.name.toLowerCase().includes('portal key')
+      );
+      
+      const currentZoneInfo = activeQuest?.zones[mapState.zoneIndex];
+      const portalGateItem = currentZoneInfo?.portalGateItem;
+      
       if (portalInfo && portalInfo.toZone) {
         const portalState = questOrchestrator.getPortalState(portalInfo.portalId || 'exit_portal');
         
         if (portalState && portalState.isLocked) {
+          if (hasMysteriousKey) {
+            const keyIndex = inventory.findIndex(item => 
+              item.name.toLowerCase().includes('mysterious key') || 
+              item.name.toLowerCase().includes('portal key')
+            );
+            
+            if (keyIndex >= 0) {
+              const updatedInventory = [...inventory];
+              const keyItem = updatedInventory[keyIndex];
+              if (keyItem.quantity && keyItem.quantity > 1) {
+                updatedInventory[keyIndex] = { ...keyItem, quantity: keyItem.quantity - 1 };
+              } else {
+                updatedInventory.splice(keyIndex, 1);
+              }
+              
+              fetch(`/api/characters/${character.id}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ inventory: updatedInventory })
+              }).then(() => {
+                queryClient.invalidateQueries({ queryKey: ["/api/characters", id] });
+              }).catch(err => console.error('Failed to update inventory:', err));
+              
+              addActivityLog(`${character.name} uses a Mysterious Key to unlock the portal!`, 'exploration');
+              toast({
+                title: "Portal Unlocked!",
+                description: "The Mysterious Key dissolves as the portal activates.",
+              });
+              
+              const targetZone = questOrchestrator.state?.quest?.zones.find((z: { id: string }) => z.id === portalInfo.toZone);
+              if (targetZone) {
+                setPendingZoneTransition({ zoneIndex: targetZone.order, zoneName: targetZone.name });
+                setShowPortalDialog(true);
+                setTargetedInteractable(null);
+              }
+              return;
+            }
+          }
+          
           const requiredItems = portalState.requiredItems;
           toast({
             title: "Portal Locked",
             description: requiredItems?.length 
-              ? `Required: ${requiredItems.join(', ')}`
-              : "This portal is locked.",
+              ? `Required: ${requiredItems.join(', ')} (or a Mysterious Key)`
+              : "This portal is locked. Find a Mysterious Key to open it.",
             variant: "destructive",
           });
           return;
@@ -4906,6 +4955,82 @@ export default function EchoingThreshold() {
         const nextZoneIndex = (mapState.zoneIndex + 1);
         if (nextZoneIndex < activeQuest.zones.length) {
           const nextZone = activeQuest.zones[nextZoneIndex];
+          
+          if (portalGateItem) {
+            const hasGateItem = inventory.some(item => 
+              item.name.toLowerCase().includes(portalGateItem.toLowerCase())
+            );
+            const hasKey = hasMysteriousKey;
+            
+            if (!hasGateItem && !hasKey) {
+              toast({
+                title: "Portal Locked",
+                description: `You need a ${portalGateItem} or a Mysterious Key to unlock this portal.`,
+                variant: "destructive",
+              });
+              return;
+            }
+            
+            if (hasKey && !hasGateItem) {
+              const keyIndex = inventory.findIndex(item => 
+                item.name.toLowerCase().includes('mysterious key') || 
+                item.name.toLowerCase().includes('portal key')
+              );
+              
+              if (keyIndex >= 0) {
+                const updatedInventory = [...inventory];
+                const keyItem = updatedInventory[keyIndex];
+                if (keyItem.quantity && keyItem.quantity > 1) {
+                  updatedInventory[keyIndex] = { ...keyItem, quantity: keyItem.quantity - 1 };
+                } else {
+                  updatedInventory.splice(keyIndex, 1);
+                }
+                
+                fetch(`/api/characters/${character.id}`, {
+                  method: 'PATCH',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ inventory: updatedInventory })
+                }).then(() => {
+                  queryClient.invalidateQueries({ queryKey: ["/api/characters", id] });
+                }).catch(err => console.error('Failed to update inventory:', err));
+                
+                addActivityLog(`${character.name} uses a Mysterious Key to unlock the portal!`, 'exploration');
+                toast({
+                  title: "Portal Unlocked!",
+                  description: "The Mysterious Key dissolves as the portal activates.",
+                });
+              }
+            } else if (hasGateItem) {
+              const gateItemIndex = inventory.findIndex(item => 
+                item.name.toLowerCase().includes(portalGateItem.toLowerCase())
+              );
+              
+              if (gateItemIndex >= 0) {
+                const updatedInventory = [...inventory];
+                const gateItem = updatedInventory[gateItemIndex];
+                if (gateItem.quantity && gateItem.quantity > 1) {
+                  updatedInventory[gateItemIndex] = { ...gateItem, quantity: gateItem.quantity - 1 };
+                } else {
+                  updatedInventory.splice(gateItemIndex, 1);
+                }
+                
+                fetch(`/api/characters/${character.id}`, {
+                  method: 'PATCH',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ inventory: updatedInventory })
+                }).then(() => {
+                  queryClient.invalidateQueries({ queryKey: ["/api/characters", id] });
+                }).catch(err => console.error('Failed to update inventory:', err));
+                
+                addActivityLog(`${character.name} uses the ${portalGateItem} to unlock the portal!`, 'exploration');
+                toast({
+                  title: "Portal Unlocked!",
+                  description: `The ${portalGateItem} activates the portal.`,
+                });
+              }
+            }
+          }
+          
           setPendingZoneTransition({ zoneIndex: nextZoneIndex, zoneName: nextZone.name });
           setShowPortalDialog(true);
           setTargetedInteractable(null);
@@ -10528,6 +10653,7 @@ export default function EchoingThreshold() {
           currentZone: questOrchestrator.currentZone?.name,
           zoneIndex: typeof questOrchestrator.state?.currentZone === 'number' ? questOrchestrator.state.currentZone : undefined,
           totalZones: Array.isArray(questOrchestrator.state?.allZones) ? questOrchestrator.state.allZones.length : undefined,
+          portalGateItem: mapState ? activeQuest.zones[mapState.zoneIndex]?.portalGateItem || undefined : undefined,
           rewards: activeQuest.rewards
         } : null}
         questEvents={questOrchestrator.eventLog}
