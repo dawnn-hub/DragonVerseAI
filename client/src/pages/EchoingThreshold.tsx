@@ -254,6 +254,8 @@ interface MerchantItem {
 
 type TerrainType = "grass" | "forest" | "mountain" | "water" | "swamp" | "ruins" | "cave" | "road" | "web" | "camp" | "portal";
 
+type ObjectType = "none" | "tree_oak" | "tree_pine" | "tree_dead" | "bush" | "rock_small" | "rock_large" | "boulder" | "ruins_pillar" | "shrub";
+
 interface HexCell {
   q: number;
   r: number;
@@ -265,6 +267,7 @@ interface HexCell {
   isPortal: boolean;
   encounterType?: string;
   occupiedBy?: "player" | "enemy" | "npc" | "companion";
+  object?: ObjectType;
 }
 
 interface MapState {
@@ -1225,24 +1228,51 @@ const THEME_TERRAINS: Record<string, TerrainType[]> = {
   crypt: ["cave", "ruins", "ruins", "web", "road", "cave"],
 };
 
+// Simple seeded noise for deterministic object placement
+function seededNoise(x: number, y: number, seed: number): number {
+  const n = Math.sin(x * 12.9898 + y * 78.233 + seed * 43758.5453) * 43758.5453;
+  return n - Math.floor(n);
+}
+
+// Multi-octave noise for natural-looking density fields
+function fractalNoise(q: number, r: number, seed: number, octaves: number = 3): number {
+  let value = 0;
+  let amplitude = 1;
+  let frequency = 0.1;
+  let maxValue = 0;
+  
+  for (let i = 0; i < octaves; i++) {
+    value += seededNoise(q * frequency, r * frequency, seed + i * 100) * amplitude;
+    maxValue += amplitude;
+    amplitude *= 0.5;
+    frequency *= 2;
+  }
+  
+  return value / maxValue;
+}
+
 function generateZoneMap(theme: string, size: "small" | "medium" | "large", encounterDensity: "low" | "medium" | "high"): HexCell[] {
   // 4x larger maps for proper exploration (area scales with r², so ~2x radius = ~4x area)
   const sizeConfig = { small: 24, medium: 36, large: 50 };
   const radius = sizeConfig[size];
   const terrains = THEME_TERRAINS[theme] || THEME_TERRAINS.forest;
   const encounterChance = { low: 0.1, medium: 0.2, high: 0.35 }[encounterDensity];
+  const mapSeed = Math.floor(Math.random() * 10000);
   
   const cells: HexCell[] = [];
+  const cellMap = new Map<string, HexCell>();
   const clusterSeeds: { q: number; r: number; terrain: TerrainType }[] = [];
   const numClusters = Math.floor(radius * 2.5);
+  
   for (let i = 0; i < numClusters; i++) {
     clusterSeeds.push({
-      q: Math.floor(Math.random() * radius * 2) - radius,
-      r: Math.floor(Math.random() * radius * 2) - radius,
-      terrain: terrains[Math.floor(Math.random() * terrains.length)],
+      q: Math.floor(seededNoise(i, 0, mapSeed) * radius * 2) - radius,
+      r: Math.floor(seededNoise(i, 1, mapSeed) * radius * 2) - radius,
+      terrain: terrains[Math.floor(seededNoise(i, 2, mapSeed) * terrains.length)],
     });
   }
   
+  // First pass: create all cells with terrain
   for (let q = -radius; q <= radius; q++) {
     const r1 = Math.max(-radius, -q - radius);
     const r2 = Math.min(radius, -q + radius);
@@ -1258,23 +1288,121 @@ function generateZoneMap(theme: string, size: "small" | "medium" | "large", enco
       }
       
       let terrain = nearestCluster.terrain;
-      if (Math.random() < 0.2) {
-        terrain = terrains[Math.floor(Math.random() * terrains.length)];
+      if (seededNoise(q, r, mapSeed + 100) < 0.2) {
+        terrain = terrains[Math.floor(seededNoise(q, r, mapSeed + 200) * terrains.length)];
       }
       
       const isEdge = Math.abs(q) === radius || Math.abs(r) === radius || Math.abs(-q - r) === radius;
-      const hasEncounter = !isEdge && Math.random() < encounterChance;
+      const hasEncounter = !isEdge && seededNoise(q, r, mapSeed + 300) < encounterChance;
       
-      cells.push({
+      const cell: HexCell = {
         q,
         r,
         terrain,
         revealed: q === 0 && r === 0,
         hasEncounter,
-        hasLoot: !hasEncounter && Math.random() < 0.08,
+        hasLoot: !hasEncounter && seededNoise(q, r, mapSeed + 400) < 0.08,
         isObjective: false,
         isPortal: false,
-      });
+        object: "none",
+      };
+      
+      cells.push(cell);
+      cellMap.set(`${q},${r}`, cell);
+    }
+  }
+  
+  // Second pass: BG2-style object placement using noise fields and terrain awareness
+  const treeDensity = fractalNoise(0, 0, mapSeed + 500);
+  const bushDensity = fractalNoise(0, 0, mapSeed + 600);
+  
+  for (const cell of cells) {
+    if (cell.hasEncounter || cell.hasLoot || cell.q === 0 && cell.r === 0) continue;
+    
+    const treeNoise = fractalNoise(cell.q, cell.r, mapSeed + 500);
+    const bushNoise = fractalNoise(cell.q, cell.r, mapSeed + 600);
+    const rockNoise = fractalNoise(cell.q, cell.r, mapSeed + 700);
+    const varietyNoise = seededNoise(cell.q, cell.r, mapSeed + 800);
+    
+    // Check if at terrain edge (BG2 places trees along boundaries)
+    const neighbors = [
+      { q: cell.q + 1, r: cell.r },
+      { q: cell.q - 1, r: cell.r },
+      { q: cell.q, r: cell.r + 1 },
+      { q: cell.q, r: cell.r - 1 },
+      { q: cell.q + 1, r: cell.r - 1 },
+      { q: cell.q - 1, r: cell.r + 1 },
+    ];
+    
+    let atTerrainEdge = false;
+    let nearWater = false;
+    let nearMountain = false;
+    
+    for (const n of neighbors) {
+      const neighbor = cellMap.get(`${n.q},${n.r}`);
+      if (neighbor) {
+        if (neighbor.terrain !== cell.terrain) atTerrainEdge = true;
+        if (neighbor.terrain === "water") nearWater = true;
+        if (neighbor.terrain === "mountain" || neighbor.terrain === "cave") nearMountain = true;
+      }
+    }
+    
+    // Object placement rules based on terrain and noise
+    if (cell.terrain === "forest") {
+      // Dense forest: mostly trees with some variation
+      if (treeNoise > 0.3) {
+        cell.object = varietyNoise > 0.6 ? "tree_pine" : "tree_oak";
+      } else if (bushNoise > 0.55) {
+        cell.object = varietyNoise > 0.5 ? "bush" : "shrub";
+      }
+    } else if (cell.terrain === "grass") {
+      // Grass: sparse trees at edges, occasional bushes
+      if (atTerrainEdge && treeNoise > 0.5) {
+        cell.object = varietyNoise > 0.5 ? "tree_oak" : "tree_pine";
+      } else if (treeNoise > 0.7) {
+        // Occasional lone trees in clearings
+        cell.object = varietyNoise > 0.5 ? "tree_oak" : "tree_pine";
+      } else if (bushNoise > 0.65) {
+        cell.object = varietyNoise > 0.5 ? "bush" : "shrub";
+      } else if (rockNoise > 0.8 && nearMountain) {
+        cell.object = "rock_small";
+      }
+    } else if (cell.terrain === "mountain" || cell.terrain === "cave") {
+      // Mountains/caves: rocks and boulders
+      if (rockNoise > 0.4) {
+        cell.object = varietyNoise > 0.6 ? "boulder" : "rock_large";
+      } else if (rockNoise > 0.25) {
+        cell.object = "rock_small";
+      }
+    } else if (cell.terrain === "swamp") {
+      // Swamp: dead trees, scattered bushes
+      if (treeNoise > 0.55) {
+        cell.object = "tree_dead";
+      } else if (bushNoise > 0.6) {
+        cell.object = "shrub";
+      }
+    } else if (cell.terrain === "ruins") {
+      // Ruins: pillars and rocks
+      if (rockNoise > 0.5) {
+        cell.object = varietyNoise > 0.4 ? "ruins_pillar" : "rock_large";
+      } else if (bushNoise > 0.7) {
+        // Overgrown ruins
+        cell.object = "bush";
+      }
+    } else if (cell.terrain === "road") {
+      // Roads: mostly clear, occasional rocks at edges
+      if (atTerrainEdge && rockNoise > 0.75) {
+        cell.object = "rock_small";
+      }
+    }
+    
+    // Create natural clearings - if in a low-density area, clear objects
+    const clearingNoise = fractalNoise(cell.q * 0.5, cell.r * 0.5, mapSeed + 900);
+    if (clearingNoise < 0.25 && cell.object !== "none") {
+      // 25% chance to be in a clearing zone
+      if (seededNoise(cell.q, cell.r, mapSeed + 950) > 0.3) {
+        cell.object = "none";
+      }
     }
   }
   
@@ -1283,6 +1411,16 @@ function generateZoneMap(theme: string, size: "small" | "medium" | "large", enco
     centerCell.terrain = "camp";
     centerCell.hasEncounter = false;
     centerCell.revealed = true;
+    centerCell.object = "none";
+  }
+  
+  // Clear objects around center for camp area
+  for (const cell of cells) {
+    const dist = Math.abs(cell.q) + Math.abs(cell.r) + Math.abs(-cell.q - cell.r);
+    if (dist <= 2) {
+      cell.object = "none";
+      cell.hasEncounter = false;
+    }
   }
   
   const edgeCells = cells.filter(c => {
@@ -1290,10 +1428,11 @@ function generateZoneMap(theme: string, size: "small" | "medium" | "large", enco
     return dist >= (radius - 1) * 2 && c.terrain !== "water" && c.terrain !== "mountain";
   });
   if (edgeCells.length > 0) {
-    const portalCell = edgeCells[Math.floor(Math.random() * edgeCells.length)];
+    const portalCell = edgeCells[Math.floor(seededNoise(0, 0, mapSeed + 1000) * edgeCells.length)];
     portalCell.isPortal = true;
     portalCell.terrain = "portal";
     portalCell.hasEncounter = false;
+    portalCell.object = "none";
   }
   
   return cells;
@@ -7616,36 +7755,91 @@ export default function EchoingThreshold() {
                         opacity={cell.revealed ? 1 : 0.4}
                       />
                       
-                      {cell.revealed && (cell.terrain === 'forest' || cell.terrain === 'grass') && 
+                      {cell.revealed && cell.object && cell.object !== 'none' && 
                         !cell.hasEncounter && !cell.hasLoot && !cell.isPortal && !isPlayer && (() => {
                           const seed = Math.abs((cell.q * 7919 + cell.r * 104729) % 100);
-                          if (cell.terrain === 'grass' && seed > 30) return null;
-                          if (cell.terrain === 'forest' && seed > 85) return null;
-                          const treeSize = 14 + (seed % 8);
-                          const offsetX = ((seed * 3) % 10) - 5;
-                          const offsetY = ((seed * 7) % 8) - 4;
-                          const isConifer = seed % 3 === 0;
-                          const foliageColor = isConifer ? '#1a5f2a' : (seed % 2 === 0 ? '#2d7a3d' : '#3d8b4d');
-                          const trunkColor = '#5d4037';
-                          return (
-                            <g style={{ pointerEvents: 'none' }} transform={`translate(${offsetX}, ${offsetY - 8})`}>
-                              <rect x={-1} y={treeSize * 0.6} width={2} height={treeSize * 0.4} fill={trunkColor} />
-                              {isConifer ? (
-                                <polygon 
-                                  points={`0,${-treeSize * 0.4} ${-treeSize * 0.5},${treeSize * 0.6} ${treeSize * 0.5},${treeSize * 0.6}`}
-                                  fill={foliageColor}
-                                />
-                              ) : (
-                                <ellipse 
-                                  cx={0} 
-                                  cy={0} 
-                                  rx={treeSize * 0.55} 
-                                  ry={treeSize * 0.5}
-                                  fill={foliageColor}
-                                />
-                              )}
-                            </g>
-                          );
+                          const offsetX = ((seed * 3) % 6) - 3;
+                          const offsetY = ((seed * 7) % 4) - 2;
+                          
+                          // Trees (oak, pine, dead)
+                          if (cell.object.includes('tree')) {
+                            const treeSize = 14 + (seed % 6);
+                            const isConifer = cell.object === 'tree_pine';
+                            const isDead = cell.object === 'tree_dead';
+                            const foliageColor = isDead ? '#4a3728' : (isConifer ? '#1a5f2a' : (seed % 2 === 0 ? '#2d7a3d' : '#3d8b4d'));
+                            const trunkColor = isDead ? '#3d2817' : '#5d4037';
+                            return (
+                              <g style={{ pointerEvents: 'none' }} transform={`translate(${offsetX}, ${offsetY - 8})`}>
+                                <rect x={-1} y={treeSize * 0.6} width={2} height={treeSize * 0.4} fill={trunkColor} />
+                                {isConifer ? (
+                                  <polygon 
+                                    points={`0,${-treeSize * 0.4} ${-treeSize * 0.5},${treeSize * 0.6} ${treeSize * 0.5},${treeSize * 0.6}`}
+                                    fill={foliageColor}
+                                  />
+                                ) : isDead ? (
+                                  <g>
+                                    <line x1={0} y1={-treeSize * 0.2} x2={-treeSize * 0.3} y2={-treeSize * 0.5} stroke={trunkColor} strokeWidth="2" />
+                                    <line x1={0} y1={0} x2={treeSize * 0.25} y2={-treeSize * 0.3} stroke={trunkColor} strokeWidth="2" />
+                                  </g>
+                                ) : (
+                                  <ellipse 
+                                    cx={0} 
+                                    cy={0} 
+                                    rx={treeSize * 0.55} 
+                                    ry={treeSize * 0.5}
+                                    fill={foliageColor}
+                                  />
+                                )}
+                              </g>
+                            );
+                          }
+                          
+                          // Bushes and shrubs
+                          if (cell.object === 'bush' || cell.object === 'shrub') {
+                            const bushSize = 6 + (seed % 4);
+                            const bushColor = cell.object === 'bush' ? '#2d6a3d' : '#3d7a4d';
+                            return (
+                              <g style={{ pointerEvents: 'none' }} transform={`translate(${offsetX}, ${offsetY})`}>
+                                <ellipse cx={0} cy={2} rx={bushSize} ry={bushSize * 0.6} fill={bushColor} />
+                                <ellipse cx={-2} cy={0} rx={bushSize * 0.7} ry={bushSize * 0.5} fill={bushColor} opacity="0.9" />
+                                <ellipse cx={2} cy={1} rx={bushSize * 0.6} ry={bushSize * 0.45} fill={bushColor} opacity="0.85" />
+                              </g>
+                            );
+                          }
+                          
+                          // Rocks and boulders
+                          if (cell.object.includes('rock') || cell.object === 'boulder') {
+                            const isLarge = cell.object === 'rock_large' || cell.object === 'boulder';
+                            const rockSize = isLarge ? 10 + (seed % 4) : 5 + (seed % 3);
+                            const rockColor = '#6b6b6b';
+                            const highlightColor = '#8a8a8a';
+                            return (
+                              <g style={{ pointerEvents: 'none' }} transform={`translate(${offsetX}, ${offsetY + 2})`}>
+                                <ellipse cx={0} cy={2} rx={rockSize} ry={rockSize * 0.6} fill={rockColor} />
+                                <ellipse cx={-1} cy={0} rx={rockSize * 0.7} ry={rockSize * 0.4} fill={highlightColor} opacity="0.5" />
+                                {isLarge && (
+                                  <ellipse cx={rockSize * 0.3} cy={-1} rx={rockSize * 0.3} ry={rockSize * 0.2} fill={highlightColor} opacity="0.3" />
+                                )}
+                              </g>
+                            );
+                          }
+                          
+                          // Ruins pillar
+                          if (cell.object === 'ruins_pillar') {
+                            const pillarHeight = 16 + (seed % 6);
+                            return (
+                              <g style={{ pointerEvents: 'none' }} transform={`translate(${offsetX}, ${offsetY - 6})`}>
+                                <rect x={-4} y={-pillarHeight * 0.4} width={8} height={pillarHeight} fill="#7a7a6a" />
+                                <rect x={-5} y={-pillarHeight * 0.4 - 2} width={10} height={3} fill="#8a8a7a" />
+                                <rect x={-5} y={pillarHeight * 0.5} width={10} height={3} fill="#6a6a5a" />
+                                {seed % 3 === 0 && (
+                                  <rect x={-3} y={pillarHeight * 0.1} width={6} height={pillarHeight * 0.3} fill="#6a6a5a" opacity="0.5" />
+                                )}
+                              </g>
+                            );
+                          }
+                          
+                          return null;
                         })()
                       }
                       
