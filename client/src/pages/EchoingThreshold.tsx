@@ -2941,15 +2941,21 @@ export default function EchoingThreshold() {
     orchestratorZone.hexes.forEach((hex, key) => {
       const terrainMap: Record<string, TerrainType> = {
         'grass': 'grass',
+        'forest': 'forest',
         'dirt': 'road',
         'stone': 'mountain',
         'water': 'water',
         'deep_water': 'water',
         'mud': 'swamp',
+        'swamp': 'swamp',
         'sand': 'grass',
         'snow': 'mountain',
         'cave_floor': 'cave',
-        'dungeon_floor': 'ruins'
+        'cave': 'cave',
+        'dungeon_floor': 'ruins',
+        'ruins': 'ruins',
+        'mountain': 'mountain',
+        'road': 'road'
       };
       
       // Map object types from shared mapEngine to local ObjectType
@@ -5457,15 +5463,21 @@ export default function EchoingThreshold() {
         newZone.hexes.forEach((hex, key) => {
           const terrainMap: Record<string, TerrainType> = {
             'grass': 'grass',
+            'forest': 'forest',
             'dirt': 'road',
             'stone': 'mountain',
             'water': 'water',
             'deep_water': 'water',
             'mud': 'swamp',
+            'swamp': 'swamp',
             'sand': 'grass',
             'snow': 'mountain',
             'cave_floor': 'cave',
-            'dungeon_floor': 'ruins'
+            'cave': 'cave',
+            'dungeon_floor': 'ruins',
+            'ruins': 'ruins',
+            'mountain': 'mountain',
+            'road': 'road'
           };
           
           // Map object types from shared mapEngine to local ObjectType
