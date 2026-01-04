@@ -2952,15 +2952,116 @@ export default function EchoingThreshold() {
         'dungeon_floor': 'ruins'
       };
       
+      // Map object types from shared mapEngine to local ObjectType
+      const objectMap: Record<string, ObjectType> = {
+        'tree_oak': 'tree_oak',
+        'tree_pine': 'tree_pine', 
+        'tree_dead': 'tree_dead',
+        'bush': 'bush',
+        'shrub': 'shrub',
+        'rock_small': 'rock_small',
+        'rock_large': 'rock_large',
+        'boulder': 'boulder',
+        'ruins_pillar': 'ruins_pillar',
+        'ruins_wall': 'ruins_pillar',
+        'ruins_archway': 'ruins_pillar',
+        'chest': 'none',
+        'shrine': 'ruins_pillar',
+        'altar': 'ruins_pillar',
+        'statue': 'ruins_pillar',
+        'cave_stalagmite': 'boulder',
+        'cave_crystal': 'rock_small',
+        'none': 'none',
+      };
+      
+      // Apply BG2-style object placement using noise if no object set
+      let cellObject: ObjectType = objectMap[hex.object] || 'none';
+      const cellTerrain = terrainMap[hex.terrain] || 'grass';
+      
+      if (cellObject === 'none' && hex.object !== 'chest') {
+        // Use seeded noise for consistent object placement
+        const treeNoise = fractalNoise(hex.q, hex.r, 12345);
+        const bushNoise = fractalNoise(hex.q, hex.r, 23456);
+        const rockNoise = fractalNoise(hex.q, hex.r, 34567);
+        const varietyNoise = seededNoise(hex.q, hex.r, 45678);
+        
+        // Check terrain edges
+        const neighbors = [
+          { q: hex.q + 1, r: hex.r },
+          { q: hex.q - 1, r: hex.r },
+          { q: hex.q, r: hex.r + 1 },
+          { q: hex.q, r: hex.r - 1 },
+        ];
+        let atEdge = false;
+        let nearMountain = false;
+        for (const n of neighbors) {
+          const neighborHex = orchestratorZone.hexes.get(`${n.q},${n.r}`);
+          if (neighborHex && neighborHex.terrain !== hex.terrain) atEdge = true;
+          if (neighborHex && (neighborHex.terrain === 'stone' || neighborHex.terrain === 'cave_floor')) nearMountain = true;
+        }
+        
+        // Terrain-based object placement
+        if (cellTerrain === 'forest') {
+          if (treeNoise > 0.3) {
+            cellObject = varietyNoise > 0.6 ? 'tree_pine' : 'tree_oak';
+          } else if (bushNoise > 0.55) {
+            cellObject = varietyNoise > 0.5 ? 'bush' : 'shrub';
+          }
+        } else if (cellTerrain === 'grass') {
+          if (atEdge && treeNoise > 0.5) {
+            cellObject = varietyNoise > 0.5 ? 'tree_oak' : 'tree_pine';
+          } else if (treeNoise > 0.7) {
+            cellObject = varietyNoise > 0.5 ? 'tree_oak' : 'tree_pine';
+          } else if (bushNoise > 0.65) {
+            cellObject = varietyNoise > 0.5 ? 'bush' : 'shrub';
+          } else if (rockNoise > 0.8 && nearMountain) {
+            cellObject = 'rock_small';
+          }
+        } else if (cellTerrain === 'mountain' || cellTerrain === 'cave') {
+          if (rockNoise > 0.4) {
+            cellObject = varietyNoise > 0.6 ? 'boulder' : 'rock_large';
+          } else if (rockNoise > 0.25) {
+            cellObject = 'rock_small';
+          }
+        } else if (cellTerrain === 'swamp') {
+          if (treeNoise > 0.55) {
+            cellObject = 'tree_dead';
+          } else if (bushNoise > 0.6) {
+            cellObject = 'shrub';
+          }
+        } else if (cellTerrain === 'ruins') {
+          if (rockNoise > 0.5) {
+            cellObject = varietyNoise > 0.4 ? 'ruins_pillar' : 'rock_large';
+          } else if (bushNoise > 0.7) {
+            cellObject = 'bush';
+          }
+        }
+        
+        // Natural clearings
+        const clearingNoise = fractalNoise(hex.q * 0.5, hex.r * 0.5, 56789);
+        if (clearingNoise < 0.25 && cellObject !== 'none') {
+          if (seededNoise(hex.q, hex.r, 67890) > 0.3) {
+            cellObject = 'none';
+          }
+        }
+        
+        // Clear around spawn/entrances
+        const distFromOrigin = Math.abs(hex.q) + Math.abs(hex.r) + Math.abs(-hex.q - hex.r);
+        if (distFromOrigin <= 2) {
+          cellObject = 'none';
+        }
+      }
+      
       cells.push({
         q: hex.q,
         r: hex.r,
-        terrain: terrainMap[hex.terrain] || 'grass',
+        terrain: cellTerrain,
         revealed: revealKeys.has(`${hex.q},${hex.r}`) || (hex.q === 0 && hex.r === 0),
         hasEncounter: false,
         hasLoot: hex.object === 'chest',
         isObjective: false,
-        isPortal: orchestratorZone.exits.some(e => e.q === hex.q && e.r === hex.r)
+        isPortal: orchestratorZone.exits.some(e => e.q === hex.q && e.r === hex.r),
+        object: cellObject,
       });
     });
     
@@ -5367,15 +5468,75 @@ export default function EchoingThreshold() {
             'dungeon_floor': 'ruins'
           };
           
+          // Map object types from shared mapEngine to local ObjectType
+          const objectMap: Record<string, ObjectType> = {
+            'tree_oak': 'tree_oak', 'tree_pine': 'tree_pine', 'tree_dead': 'tree_dead',
+            'bush': 'bush', 'shrub': 'shrub', 'rock_small': 'rock_small',
+            'rock_large': 'rock_large', 'boulder': 'boulder', 'ruins_pillar': 'ruins_pillar',
+            'ruins_wall': 'ruins_pillar', 'ruins_archway': 'ruins_pillar', 'chest': 'none',
+            'shrine': 'ruins_pillar', 'altar': 'ruins_pillar', 'statue': 'ruins_pillar',
+            'cave_stalagmite': 'boulder', 'cave_crystal': 'rock_small', 'none': 'none',
+          };
+          
+          let cellObject: ObjectType = objectMap[hex.object] || 'none';
+          const cellTerrain = terrainMap[hex.terrain] || 'grass';
+          
+          if (cellObject === 'none' && hex.object !== 'chest') {
+            const treeNoise = fractalNoise(hex.q, hex.r, 12345);
+            const bushNoise = fractalNoise(hex.q, hex.r, 23456);
+            const rockNoise = fractalNoise(hex.q, hex.r, 34567);
+            const varietyNoise = seededNoise(hex.q, hex.r, 45678);
+            
+            const neighbors = [
+              { q: hex.q + 1, r: hex.r }, { q: hex.q - 1, r: hex.r },
+              { q: hex.q, r: hex.r + 1 }, { q: hex.q, r: hex.r - 1 },
+            ];
+            let atEdge = false;
+            let nearMountain = false;
+            for (const n of neighbors) {
+              const neighborHex = newZone.hexes.get(`${n.q},${n.r}`);
+              if (neighborHex && neighborHex.terrain !== hex.terrain) atEdge = true;
+              if (neighborHex && (neighborHex.terrain === 'stone' || neighborHex.terrain === 'cave_floor')) nearMountain = true;
+            }
+            
+            if (cellTerrain === 'forest') {
+              if (treeNoise > 0.3) cellObject = varietyNoise > 0.6 ? 'tree_pine' : 'tree_oak';
+              else if (bushNoise > 0.55) cellObject = varietyNoise > 0.5 ? 'bush' : 'shrub';
+            } else if (cellTerrain === 'grass') {
+              if (atEdge && treeNoise > 0.5) cellObject = varietyNoise > 0.5 ? 'tree_oak' : 'tree_pine';
+              else if (treeNoise > 0.7) cellObject = varietyNoise > 0.5 ? 'tree_oak' : 'tree_pine';
+              else if (bushNoise > 0.65) cellObject = varietyNoise > 0.5 ? 'bush' : 'shrub';
+              else if (rockNoise > 0.8 && nearMountain) cellObject = 'rock_small';
+            } else if (cellTerrain === 'mountain' || cellTerrain === 'cave') {
+              if (rockNoise > 0.4) cellObject = varietyNoise > 0.6 ? 'boulder' : 'rock_large';
+              else if (rockNoise > 0.25) cellObject = 'rock_small';
+            } else if (cellTerrain === 'swamp') {
+              if (treeNoise > 0.55) cellObject = 'tree_dead';
+              else if (bushNoise > 0.6) cellObject = 'shrub';
+            } else if (cellTerrain === 'ruins') {
+              if (rockNoise > 0.5) cellObject = varietyNoise > 0.4 ? 'ruins_pillar' : 'rock_large';
+              else if (bushNoise > 0.7) cellObject = 'bush';
+            }
+            
+            const clearingNoise = fractalNoise(hex.q * 0.5, hex.r * 0.5, 56789);
+            if (clearingNoise < 0.25 && cellObject !== 'none') {
+              if (seededNoise(hex.q, hex.r, 67890) > 0.3) cellObject = 'none';
+            }
+            
+            const distFromOrigin = Math.abs(hex.q) + Math.abs(hex.r) + Math.abs(-hex.q - hex.r);
+            if (distFromOrigin <= 2) cellObject = 'none';
+          }
+          
           cells.push({
             q: hex.q,
             r: hex.r,
-            terrain: terrainMap[hex.terrain] || 'grass',
+            terrain: cellTerrain,
             revealed: revealKeys.has(`${hex.q},${hex.r}`) || (hex.q === 0 && hex.r === 0),
             hasEncounter: false,
             hasLoot: hex.object === 'chest',
             isObjective: false,
-            isPortal: newZone.exits.some(e => e.q === hex.q && e.r === hex.r)
+            isPortal: newZone.exits.some(e => e.q === hex.q && e.r === hex.r),
+            object: cellObject,
           });
         });
         
