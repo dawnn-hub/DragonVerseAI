@@ -8215,10 +8215,114 @@ export default function EchoingThreshold() {
                             );
                           }
                           
-                          // ===== GRASS DECORATIONS (added to empty cells occasionally) =====
-                          // This adds subtle variety even to "empty" forest/grass tiles
-                          
                           return null;
+                        })()
+                      }
+                      
+                      {/* ===== GRASS DECORATIONS (on "empty" grass/forest cells) ===== */}
+                      {cell.revealed && (!cell.object || cell.object === 'none') && 
+                        !cell.hasEncounter && !cell.hasLoot && !cell.isPortal && !isPlayer &&
+                        (cell.terrain === 'grass' || cell.terrain === 'forest' || cell.terrain === 'swamp') && (() => {
+                          const seed = Math.abs((cell.q * 7919 + cell.r * 104729) % 100);
+                          // Only ~40% of empty grass cells get decorations
+                          if (seed > 40) return null;
+                          
+                          const variant = seed % 12;
+                          const offsetX = ((seed * 5) % 10) - 5;
+                          const offsetY = ((seed * 11) % 8) - 4;
+                          const scale = 0.7 + (seed % 40) / 100;
+                          
+                          return (
+                            <g style={{ pointerEvents: 'none' }} transform={`translate(${offsetX}, ${offsetY}) scale(${scale})`}>
+                              {/* Variant 0-1: Wildflowers cluster */}
+                              {variant < 2 && (
+                                <>
+                                  <line x1={0} y1={3} x2={0} y2={-2} stroke="#3a7a4a" strokeWidth="0.8" />
+                                  <circle cx={0} cy={-3} r={1.5} fill="#e879f9" />
+                                  <line x1={-3} y1={4} x2={-3} y2={0} stroke="#4a8a5a" strokeWidth="0.7" />
+                                  <circle cx={-3} cy={-1} r={1.2} fill="#fbbf24" />
+                                  <line x1={3} y1={3.5} x2={3} y2={-1} stroke="#3a7a4a" strokeWidth="0.6" />
+                                  <circle cx={3} cy={-2} r={1} fill="#f472b6" />
+                                </>
+                              )}
+                              {/* Variant 2-3: Tall grass tuft */}
+                              {variant >= 2 && variant < 4 && (
+                                <>
+                                  <path d="M 0 4 Q -1 0 -2 -4" stroke="#5a9a5a" strokeWidth="1" fill="none" />
+                                  <path d="M 0 4 Q 0.5 1 1 -3" stroke="#4a8a4a" strokeWidth="1" fill="none" />
+                                  <path d="M 0 4 Q 1 0 3 -2" stroke="#6aaa6a" strokeWidth="0.8" fill="none" />
+                                  <path d="M 0 4 Q -0.5 1 -1 -2" stroke="#4a8a5a" strokeWidth="0.9" fill="none" />
+                                </>
+                              )}
+                              {/* Variant 4-5: Mushroom cluster */}
+                              {variant >= 4 && variant < 6 && (
+                                <>
+                                  <rect x={-0.5} y={0} width={1} height={3} fill="#d4c4a4" />
+                                  <ellipse cx={0} cy={-0.5} rx={2.5} ry={1.5} fill="#b91c1c" />
+                                  <circle cx={-1} cy={-0.5} r={0.5} fill="#fef3c7" />
+                                  <circle cx={0.8} cy={-0.3} r={0.4} fill="#fef3c7" />
+                                  <rect x={2.5} y={1} width={0.8} height={2} fill="#d4c4a4" />
+                                  <ellipse cx={2.9} cy={0.5} rx={1.8} ry={1.2} fill="#92400e" />
+                                </>
+                              )}
+                              {/* Variant 6-7: Small fern */}
+                              {variant >= 6 && variant < 8 && (
+                                <>
+                                  <path d="M 0 4 L 0 -1" stroke="#2a6a3a" strokeWidth="1" />
+                                  <path d="M 0 2 Q -2 1 -3 2" stroke="#3a7a4a" strokeWidth="0.8" fill="none" />
+                                  <path d="M 0 2 Q 2 1 3 2" stroke="#3a7a4a" strokeWidth="0.8" fill="none" />
+                                  <path d="M 0 0 Q -2 -1 -2.5 0" stroke="#4a8a5a" strokeWidth="0.7" fill="none" />
+                                  <path d="M 0 0 Q 2 -1 2.5 0" stroke="#4a8a5a" strokeWidth="0.7" fill="none" />
+                                  <path d="M 0 -1 Q -1 -2 -1.5 -1" stroke="#5a9a6a" strokeWidth="0.6" fill="none" />
+                                  <path d="M 0 -1 Q 1 -2 1.5 -1" stroke="#5a9a6a" strokeWidth="0.6" fill="none" />
+                                </>
+                              )}
+                              {/* Variant 8: Fallen log */}
+                              {variant === 8 && (
+                                <>
+                                  <ellipse cx={0} cy={2} rx={8} ry={2} fill="#5d4037" />
+                                  <ellipse cx={-7} cy={2} rx={2} ry={2} fill="#4a3428" />
+                                  <ellipse cx={7} cy={2} rx={2} ry={2} fill="#4a3428" />
+                                  <ellipse cx={-2} cy={1} rx={3} ry={1} fill="#6b5040" opacity="0.5" />
+                                </>
+                              )}
+                              {/* Variant 9: Clover patch */}
+                              {variant === 9 && (
+                                <>
+                                  <g transform="translate(-2, 1)">
+                                    <circle cx={-1} cy={-1} r={1} fill="#3a8a4a" />
+                                    <circle cx={1} cy={-1} r={1} fill="#3a8a4a" />
+                                    <circle cx={0} cy={0.5} r={1} fill="#4a9a5a" />
+                                  </g>
+                                  <g transform="translate(2, -1)">
+                                    <circle cx={-0.8} cy={-0.8} r={0.8} fill="#4a9a5a" />
+                                    <circle cx={0.8} cy={-0.8} r={0.8} fill="#4a9a5a" />
+                                    <circle cx={0} cy={0.4} r={0.8} fill="#5aaa6a" />
+                                  </g>
+                                </>
+                              )}
+                              {/* Variant 10: Dandelions */}
+                              {variant === 10 && (
+                                <>
+                                  <line x1={0} y1={4} x2={0} y2={-1} stroke="#4a7a4a" strokeWidth="0.8" />
+                                  <circle cx={0} cy={-2} r={2} fill="#fef3c7" opacity="0.9" />
+                                  <line x1={-4} y1={3} x2={-4} y2={0} stroke="#5a8a5a" strokeWidth="0.7" />
+                                  <circle cx={-4} cy={-1} r={1.5} fill="#fbbf24" />
+                                  <line x1={3} y1={4} x2={3} y2={1} stroke="#4a7a4a" strokeWidth="0.6" />
+                                  <circle cx={3} cy={0} r={1.8} fill="#fef3c7" opacity="0.8" />
+                                </>
+                              )}
+                              {/* Variant 11: Stone pebbles */}
+                              {variant === 11 && (
+                                <>
+                                  <ellipse cx={-2} cy={2} rx={2} ry={1.2} fill="#7a7a7a" />
+                                  <ellipse cx={1} cy={1} rx={1.5} ry={1} fill="#8a8a8a" />
+                                  <ellipse cx={3} cy={2.5} rx={1.2} ry={0.8} fill="#6a6a6a" />
+                                  <ellipse cx={-1} cy={0} rx={1} ry={0.6} fill="#9a9a9a" opacity="0.8" />
+                                </>
+                              )}
+                            </g>
+                          );
                         })()
                       }
                       
