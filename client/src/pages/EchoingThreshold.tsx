@@ -7919,86 +7919,304 @@ export default function EchoingThreshold() {
                       {cell.revealed && cell.object && cell.object !== 'none' && 
                         !cell.hasEncounter && !cell.hasLoot && !cell.isPortal && !isPlayer && (() => {
                           const seed = Math.abs((cell.q * 7919 + cell.r * 104729) % 100);
-                          const offsetX = ((seed * 3) % 6) - 3;
-                          const offsetY = ((seed * 7) % 4) - 2;
+                          const variant = seed % 12; // 12 variations per object type
+                          const offsetX = ((seed * 3) % 8) - 4;
+                          const offsetY = ((seed * 7) % 6) - 3;
+                          const scale = 0.85 + (seed % 30) / 100; // 0.85 to 1.15 scale
                           
-                          // Trees (oak, pine, dead)
+                          // ===== TREES (12 variations) =====
                           if (cell.object.includes('tree')) {
-                            const treeSize = 14 + (seed % 6);
                             const isConifer = cell.object === 'tree_pine';
                             const isDead = cell.object === 'tree_dead';
-                            const foliageColor = isDead ? '#4a3728' : (isConifer ? '#1a5f2a' : (seed % 2 === 0 ? '#2d7a3d' : '#3d8b4d'));
-                            const trunkColor = isDead ? '#3d2817' : '#5d4037';
+                            const baseSize = 12 + (seed % 8);
+                            
+                            // Tree color palettes (variety)
+                            const oakColors = ['#2d7a3d', '#3d8b4d', '#4a9a5a', '#356b3f', '#2a6632', '#428a4d', '#3d7848', '#4f9b5a', '#2e6935', '#3a8044'];
+                            const pineColors = ['#1a5f2a', '#1d6830', '#155525', '#1e7035', '#18612c', '#22753a', '#1b5c28', '#256b38', '#1f5f2e', '#2a7040'];
+                            const deadColors = ['#4a3728', '#5a4535', '#3d2d20', '#4f3a2a', '#523f30', '#483525', '#5d4838', '#4a3a2c', '#5f4a3a', '#443020'];
+                            const trunkColors = ['#5d4037', '#6b4a3f', '#4f3528', '#634840', '#574035', '#6a503f', '#5a4030', '#654538', '#523828', '#5f4535'];
+                            
+                            const foliageColor = isDead ? deadColors[variant] : (isConifer ? pineColors[variant] : oakColors[variant]);
+                            const trunkColor = trunkColors[variant];
+                            const trunkWidth = 1.5 + (variant % 3) * 0.5;
+                            
                             return (
-                              <g style={{ pointerEvents: 'none' }} transform={`translate(${offsetX}, ${offsetY - 8})`}>
-                                <rect x={-1} y={treeSize * 0.6} width={2} height={treeSize * 0.4} fill={trunkColor} />
-                                {isConifer ? (
-                                  <polygon 
-                                    points={`0,${-treeSize * 0.4} ${-treeSize * 0.5},${treeSize * 0.6} ${treeSize * 0.5},${treeSize * 0.6}`}
-                                    fill={foliageColor}
-                                  />
-                                ) : isDead ? (
-                                  <g>
-                                    <line x1={0} y1={-treeSize * 0.2} x2={-treeSize * 0.3} y2={-treeSize * 0.5} stroke={trunkColor} strokeWidth="2" />
-                                    <line x1={0} y1={0} x2={treeSize * 0.25} y2={-treeSize * 0.3} stroke={trunkColor} strokeWidth="2" />
-                                  </g>
-                                ) : (
-                                  <ellipse 
-                                    cx={0} 
-                                    cy={0} 
-                                    rx={treeSize * 0.55} 
-                                    ry={treeSize * 0.5}
-                                    fill={foliageColor}
-                                  />
+                              <g style={{ pointerEvents: 'none' }} transform={`translate(${offsetX}, ${offsetY - 8}) scale(${scale})`}>
+                                {/* Variant 0-2: Classic round oak/layered pine */}
+                                {variant < 3 && !isDead && (
+                                  <>
+                                    <rect x={-trunkWidth/2} y={baseSize * 0.5} width={trunkWidth} height={baseSize * 0.5} fill={trunkColor} />
+                                    {isConifer ? (
+                                      <g>
+                                        <polygon points={`0,${-baseSize * 0.5} ${-baseSize * 0.35},${baseSize * 0.1} ${baseSize * 0.35},${baseSize * 0.1}`} fill={foliageColor} />
+                                        <polygon points={`0,${-baseSize * 0.3} ${-baseSize * 0.45},${baseSize * 0.35} ${baseSize * 0.45},${baseSize * 0.35}`} fill={foliageColor} opacity="0.9" />
+                                        <polygon points={`0,${-baseSize * 0.1} ${-baseSize * 0.55},${baseSize * 0.55} ${baseSize * 0.55},${baseSize * 0.55}`} fill={foliageColor} opacity="0.8" />
+                                      </g>
+                                    ) : (
+                                      <ellipse cx={0} cy={0} rx={baseSize * 0.55} ry={baseSize * 0.5} fill={foliageColor} />
+                                    )}
+                                  </>
+                                )}
+                                {/* Variant 3-4: Tall skinny tree */}
+                                {variant >= 3 && variant < 5 && !isDead && (
+                                  <>
+                                    <rect x={-1} y={baseSize * 0.3} width={2} height={baseSize * 0.7} fill={trunkColor} />
+                                    {isConifer ? (
+                                      <polygon points={`0,${-baseSize * 0.7} ${-baseSize * 0.25},${baseSize * 0.35} ${baseSize * 0.25},${baseSize * 0.35}`} fill={foliageColor} />
+                                    ) : (
+                                      <ellipse cx={0} cy={-baseSize * 0.1} rx={baseSize * 0.35} ry={baseSize * 0.55} fill={foliageColor} />
+                                    )}
+                                  </>
+                                )}
+                                {/* Variant 5-6: Wide spreading tree */}
+                                {variant >= 5 && variant < 7 && !isDead && (
+                                  <>
+                                    <rect x={-1.5} y={baseSize * 0.4} width={3} height={baseSize * 0.6} fill={trunkColor} />
+                                    <ellipse cx={0} cy={baseSize * 0.1} rx={baseSize * 0.7} ry={baseSize * 0.4} fill={foliageColor} />
+                                    <ellipse cx={-baseSize * 0.25} cy={-baseSize * 0.15} rx={baseSize * 0.45} ry={baseSize * 0.35} fill={foliageColor} opacity="0.9" />
+                                    <ellipse cx={baseSize * 0.2} cy={-baseSize * 0.1} rx={baseSize * 0.4} ry={baseSize * 0.3} fill={foliageColor} opacity="0.85" />
+                                  </>
+                                )}
+                                {/* Variant 7-8: Young sapling */}
+                                {variant >= 7 && variant < 9 && !isDead && (
+                                  <>
+                                    <rect x={-0.75} y={baseSize * 0.2} width={1.5} height={baseSize * 0.8} fill={trunkColor} />
+                                    {isConifer ? (
+                                      <polygon points={`0,${-baseSize * 0.3} ${-baseSize * 0.2},${baseSize * 0.25} ${baseSize * 0.2},${baseSize * 0.25}`} fill={foliageColor} />
+                                    ) : (
+                                      <ellipse cx={0} cy={-baseSize * 0.05} rx={baseSize * 0.28} ry={baseSize * 0.28} fill={foliageColor} />
+                                    )}
+                                  </>
+                                )}
+                                {/* Variant 9-10: Gnarled ancient tree */}
+                                {variant >= 9 && variant < 11 && !isDead && (
+                                  <>
+                                    <path d={`M ${-2} ${baseSize * 0.6} Q ${-3} ${baseSize * 0.3} ${-1} ${baseSize * 0.1} L ${1} ${baseSize * 0.1} Q ${3} ${baseSize * 0.3} ${2} ${baseSize * 0.6} Z`} fill={trunkColor} />
+                                    <ellipse cx={-baseSize * 0.2} cy={-baseSize * 0.15} rx={baseSize * 0.45} ry={baseSize * 0.4} fill={foliageColor} />
+                                    <ellipse cx={baseSize * 0.25} cy={-baseSize * 0.05} rx={baseSize * 0.5} ry={baseSize * 0.35} fill={foliageColor} opacity="0.9" />
+                                    <ellipse cx={0} cy={-baseSize * 0.3} rx={baseSize * 0.35} ry={baseSize * 0.3} fill={foliageColor} opacity="0.85" />
+                                  </>
+                                )}
+                                {/* Variant 11: Autumn-tinted tree */}
+                                {variant >= 11 && !isDead && (
+                                  <>
+                                    <rect x={-1} y={baseSize * 0.5} width={2} height={baseSize * 0.5} fill={trunkColor} />
+                                    <ellipse cx={0} cy={0} rx={baseSize * 0.5} ry={baseSize * 0.45} fill="#c4a35a" />
+                                    <ellipse cx={-baseSize * 0.15} cy={-baseSize * 0.1} rx={baseSize * 0.3} ry={baseSize * 0.25} fill="#d4a04a" opacity="0.8" />
+                                  </>
+                                )}
+                                {/* Dead tree variations */}
+                                {isDead && variant < 4 && (
+                                  <>
+                                    <rect x={-1.5} y={-baseSize * 0.1} width={3} height={baseSize * 0.8} fill={trunkColor} />
+                                    <line x1={0} y1={-baseSize * 0.1} x2={-baseSize * 0.35} y2={-baseSize * 0.45} stroke={trunkColor} strokeWidth="2" />
+                                    <line x1={0} y1={baseSize * 0.1} x2={baseSize * 0.3} y2={-baseSize * 0.25} stroke={trunkColor} strokeWidth="1.5" />
+                                  </>
+                                )}
+                                {isDead && variant >= 4 && variant < 8 && (
+                                  <>
+                                    <rect x={-1} y={0} width={2} height={baseSize * 0.6} fill={trunkColor} />
+                                    <line x1={-1} y1={baseSize * 0.15} x2={-baseSize * 0.4} y2={-baseSize * 0.15} stroke={trunkColor} strokeWidth="1.5" />
+                                    <line x1={1} y1={baseSize * 0.25} x2={baseSize * 0.35} y2={baseSize * 0.05} stroke={trunkColor} strokeWidth="1.5" />
+                                    <line x1={0} y1={0} x2={baseSize * 0.15} y2={-baseSize * 0.35} stroke={trunkColor} strokeWidth="2" />
+                                  </>
+                                )}
+                                {isDead && variant >= 8 && (
+                                  <>
+                                    <path d={`M -2 ${baseSize * 0.5} L -1 0 L 0 ${-baseSize * 0.2} L 1 0 L 2 ${baseSize * 0.5} Z`} fill={trunkColor} />
+                                    <line x1={0} y1={-baseSize * 0.2} x2={-baseSize * 0.25} y2={-baseSize * 0.5} stroke={trunkColor} strokeWidth="1.5" />
+                                    <line x1={0} y1={-baseSize * 0.15} x2={baseSize * 0.2} y2={-baseSize * 0.4} stroke={trunkColor} strokeWidth="1" />
+                                  </>
                                 )}
                               </g>
                             );
                           }
                           
-                          // Bushes and shrubs
+                          // ===== BUSHES (12 variations) =====
                           if (cell.object === 'bush' || cell.object === 'shrub') {
-                            const bushSize = 6 + (seed % 4);
-                            const bushColor = cell.object === 'bush' ? '#2d6a3d' : '#3d7a4d';
+                            const baseSize = 5 + (seed % 5);
+                            const bushColors = ['#2d6a3d', '#3d7a4d', '#4a8a5a', '#2a5f35', '#356b42', '#428a52', '#3a7545', '#4f9560', '#2e6038', '#407a48', '#559a62', '#3d7040'];
+                            const bushColor = bushColors[variant];
+                            
                             return (
-                              <g style={{ pointerEvents: 'none' }} transform={`translate(${offsetX}, ${offsetY})`}>
-                                <ellipse cx={0} cy={2} rx={bushSize} ry={bushSize * 0.6} fill={bushColor} />
-                                <ellipse cx={-2} cy={0} rx={bushSize * 0.7} ry={bushSize * 0.5} fill={bushColor} opacity="0.9" />
-                                <ellipse cx={2} cy={1} rx={bushSize * 0.6} ry={bushSize * 0.45} fill={bushColor} opacity="0.85" />
+                              <g style={{ pointerEvents: 'none' }} transform={`translate(${offsetX}, ${offsetY}) scale(${scale})`}>
+                                {/* Variant 0-1: Round bush cluster */}
+                                {variant < 2 && (
+                                  <>
+                                    <ellipse cx={0} cy={2} rx={baseSize} ry={baseSize * 0.6} fill={bushColor} />
+                                    <ellipse cx={-2} cy={0} rx={baseSize * 0.7} ry={baseSize * 0.5} fill={bushColor} opacity="0.9" />
+                                    <ellipse cx={2} cy={1} rx={baseSize * 0.6} ry={baseSize * 0.45} fill={bushColor} opacity="0.85" />
+                                  </>
+                                )}
+                                {/* Variant 2-3: Flowering bush */}
+                                {variant >= 2 && variant < 4 && (
+                                  <>
+                                    <ellipse cx={0} cy={1} rx={baseSize * 0.9} ry={baseSize * 0.55} fill={bushColor} />
+                                    <circle cx={-baseSize * 0.3} cy={-baseSize * 0.1} r={1.5} fill="#e879a9" />
+                                    <circle cx={baseSize * 0.25} cy={0} r={1.2} fill="#f59bc5" />
+                                    <circle cx={0} cy={-baseSize * 0.2} r={1} fill="#fbb4d4" />
+                                    <circle cx={baseSize * 0.4} cy={baseSize * 0.15} r={0.8} fill="#e879a9" />
+                                  </>
+                                )}
+                                {/* Variant 4-5: Berry bush */}
+                                {variant >= 4 && variant < 6 && (
+                                  <>
+                                    <ellipse cx={0} cy={1} rx={baseSize * 0.85} ry={baseSize * 0.5} fill={bushColor} />
+                                    <circle cx={-baseSize * 0.25} cy={0} r={1.2} fill="#dc2626" />
+                                    <circle cx={baseSize * 0.2} cy={-baseSize * 0.1} r={1} fill="#b91c1c" />
+                                    <circle cx={0} cy={baseSize * 0.2} r={0.9} fill="#ef4444" />
+                                    <circle cx={baseSize * 0.35} cy={baseSize * 0.1} r={1.1} fill="#dc2626" />
+                                    <circle cx={-baseSize * 0.4} cy={baseSize * 0.15} r={0.8} fill="#b91c1c" />
+                                  </>
+                                )}
+                                {/* Variant 6-7: Low ground cover */}
+                                {variant >= 6 && variant < 8 && (
+                                  <>
+                                    <ellipse cx={0} cy={2} rx={baseSize * 1.1} ry={baseSize * 0.35} fill={bushColor} opacity="0.9" />
+                                    <ellipse cx={-baseSize * 0.3} cy={1} rx={baseSize * 0.5} ry={baseSize * 0.25} fill={bushColor} />
+                                    <ellipse cx={baseSize * 0.35} cy={1.5} rx={baseSize * 0.45} ry={baseSize * 0.22} fill={bushColor} opacity="0.85" />
+                                  </>
+                                )}
+                                {/* Variant 8-9: Tall hedge bush */}
+                                {variant >= 8 && variant < 10 && (
+                                  <>
+                                    <ellipse cx={0} cy={0} rx={baseSize * 0.6} ry={baseSize * 0.85} fill={bushColor} />
+                                    <ellipse cx={0} cy={-baseSize * 0.4} rx={baseSize * 0.45} ry={baseSize * 0.5} fill={bushColor} opacity="0.9" />
+                                  </>
+                                )}
+                                {/* Variant 10-11: Autumn bush */}
+                                {variant >= 10 && (
+                                  <>
+                                    <ellipse cx={0} cy={1} rx={baseSize * 0.9} ry={baseSize * 0.55} fill="#a67c52" />
+                                    <ellipse cx={-2} cy={0} rx={baseSize * 0.6} ry={baseSize * 0.4} fill="#c4883a" opacity="0.9" />
+                                    <ellipse cx={2} cy={0.5} rx={baseSize * 0.5} ry={baseSize * 0.35} fill="#b8752e" opacity="0.85" />
+                                  </>
+                                )}
                               </g>
                             );
                           }
                           
-                          // Rocks and boulders
+                          // ===== ROCKS (12 variations) =====
                           if (cell.object.includes('rock') || cell.object === 'boulder') {
                             const isLarge = cell.object === 'rock_large' || cell.object === 'boulder';
-                            const rockSize = isLarge ? 10 + (seed % 4) : 5 + (seed % 3);
-                            const rockColor = '#6b6b6b';
-                            const highlightColor = '#8a8a8a';
+                            const baseSize = isLarge ? 8 + (seed % 5) : 4 + (seed % 3);
+                            const rockColors = ['#6b6b6b', '#7a7a7a', '#5c5c5c', '#8a8a8a', '#686868', '#757575', '#636363', '#808080', '#5a5a5a', '#727272', '#6e6e6e', '#787878'];
+                            const highlightColors = ['#9a9a9a', '#a5a5a5', '#8f8f8f', '#b0b0b0', '#989898', '#a2a2a2', '#909090', '#a8a8a8', '#8a8a8a', '#9e9e9e', '#959595', '#aaaaaa'];
+                            const rockColor = rockColors[variant];
+                            const highlightColor = highlightColors[variant];
+                            
                             return (
-                              <g style={{ pointerEvents: 'none' }} transform={`translate(${offsetX}, ${offsetY + 2})`}>
-                                <ellipse cx={0} cy={2} rx={rockSize} ry={rockSize * 0.6} fill={rockColor} />
-                                <ellipse cx={-1} cy={0} rx={rockSize * 0.7} ry={rockSize * 0.4} fill={highlightColor} opacity="0.5" />
-                                {isLarge && (
-                                  <ellipse cx={rockSize * 0.3} cy={-1} rx={rockSize * 0.3} ry={rockSize * 0.2} fill={highlightColor} opacity="0.3" />
+                              <g style={{ pointerEvents: 'none' }} transform={`translate(${offsetX}, ${offsetY + 2}) scale(${scale})`}>
+                                {/* Variant 0-1: Round boulder */}
+                                {variant < 2 && (
+                                  <>
+                                    <ellipse cx={0} cy={2} rx={baseSize} ry={baseSize * 0.6} fill={rockColor} />
+                                    <ellipse cx={-1} cy={0} rx={baseSize * 0.7} ry={baseSize * 0.4} fill={highlightColor} opacity="0.4" />
+                                  </>
+                                )}
+                                {/* Variant 2-3: Flat stone */}
+                                {variant >= 2 && variant < 4 && (
+                                  <>
+                                    <ellipse cx={0} cy={2} rx={baseSize * 1.2} ry={baseSize * 0.35} fill={rockColor} />
+                                    <ellipse cx={-baseSize * 0.2} cy={1} rx={baseSize * 0.6} ry={baseSize * 0.2} fill={highlightColor} opacity="0.35" />
+                                  </>
+                                )}
+                                {/* Variant 4-5: Jagged rock */}
+                                {variant >= 4 && variant < 6 && (
+                                  <>
+                                    <polygon points={`0,${-baseSize * 0.3} ${-baseSize * 0.7},${baseSize * 0.4} ${-baseSize * 0.3},${baseSize * 0.5} ${baseSize * 0.4},${baseSize * 0.5} ${baseSize * 0.8},${baseSize * 0.3} ${baseSize * 0.5},${-baseSize * 0.1}`} fill={rockColor} />
+                                    <polygon points={`0,${-baseSize * 0.3} ${-baseSize * 0.2},${baseSize * 0.1} ${baseSize * 0.3},${baseSize * 0.1} ${baseSize * 0.5},${-baseSize * 0.1}`} fill={highlightColor} opacity="0.3" />
+                                  </>
+                                )}
+                                {/* Variant 6-7: Pebble cluster */}
+                                {variant >= 6 && variant < 8 && (
+                                  <>
+                                    <ellipse cx={-baseSize * 0.3} cy={2} rx={baseSize * 0.5} ry={baseSize * 0.35} fill={rockColor} />
+                                    <ellipse cx={baseSize * 0.25} cy={1.5} rx={baseSize * 0.45} ry={baseSize * 0.3} fill={rockColor} opacity="0.95" />
+                                    <ellipse cx={0} cy={0.5} rx={baseSize * 0.35} ry={baseSize * 0.25} fill={rockColor} opacity="0.9" />
+                                    <ellipse cx={baseSize * 0.4} cy={2.5} rx={baseSize * 0.3} ry={baseSize * 0.22} fill={highlightColor} opacity="0.4" />
+                                  </>
+                                )}
+                                {/* Variant 8-9: Mossy rock */}
+                                {variant >= 8 && variant < 10 && (
+                                  <>
+                                    <ellipse cx={0} cy={2} rx={baseSize * 0.95} ry={baseSize * 0.55} fill={rockColor} />
+                                    <ellipse cx={-baseSize * 0.2} cy={1} rx={baseSize * 0.5} ry={baseSize * 0.3} fill="#4a7a4a" opacity="0.6" />
+                                    <ellipse cx={baseSize * 0.25} cy={0.5} rx={baseSize * 0.35} ry={baseSize * 0.2} fill="#5a8a5a" opacity="0.5" />
+                                  </>
+                                )}
+                                {/* Variant 10-11: Stacked rocks */}
+                                {variant >= 10 && (
+                                  <>
+                                    <ellipse cx={0} cy={3} rx={baseSize * 1.1} ry={baseSize * 0.4} fill={rockColor} />
+                                    <ellipse cx={0} cy={1} rx={baseSize * 0.75} ry={baseSize * 0.35} fill={rockColor} opacity="0.95" />
+                                    <ellipse cx={0} cy={-0.5} rx={baseSize * 0.5} ry={baseSize * 0.25} fill={highlightColor} opacity="0.5" />
+                                  </>
                                 )}
                               </g>
                             );
                           }
                           
-                          // Ruins pillar
+                          // ===== RUINS (12 variations) =====
                           if (cell.object === 'ruins_pillar') {
-                            const pillarHeight = 16 + (seed % 6);
+                            const baseHeight = 14 + (seed % 8);
+                            const stoneColors = ['#7a7a6a', '#8a8a7a', '#6a6a5a', '#858575', '#757565', '#808070', '#6f6f5f', '#8a8a7a', '#757560', '#858570', '#7a7a65', '#8f8f7f'];
+                            const stoneColor = stoneColors[variant];
+                            
                             return (
-                              <g style={{ pointerEvents: 'none' }} transform={`translate(${offsetX}, ${offsetY - 6})`}>
-                                <rect x={-4} y={-pillarHeight * 0.4} width={8} height={pillarHeight} fill="#7a7a6a" />
-                                <rect x={-5} y={-pillarHeight * 0.4 - 2} width={10} height={3} fill="#8a8a7a" />
-                                <rect x={-5} y={pillarHeight * 0.5} width={10} height={3} fill="#6a6a5a" />
-                                {seed % 3 === 0 && (
-                                  <rect x={-3} y={pillarHeight * 0.1} width={6} height={pillarHeight * 0.3} fill="#6a6a5a" opacity="0.5" />
+                              <g style={{ pointerEvents: 'none' }} transform={`translate(${offsetX}, ${offsetY - 6}) scale(${scale})`}>
+                                {/* Variant 0-1: Intact pillar */}
+                                {variant < 2 && (
+                                  <>
+                                    <rect x={-4} y={-baseHeight * 0.4} width={8} height={baseHeight} fill={stoneColor} />
+                                    <rect x={-5} y={-baseHeight * 0.4 - 2} width={10} height={3} fill={stoneColor} />
+                                    <rect x={-5} y={baseHeight * 0.55} width={10} height={3} fill={stoneColor} opacity="0.9" />
+                                  </>
+                                )}
+                                {/* Variant 2-3: Broken pillar top */}
+                                {variant >= 2 && variant < 4 && (
+                                  <>
+                                    <polygon points={`-4,${-baseHeight * 0.2} -4,${baseHeight * 0.6} 4,${baseHeight * 0.6} 4,${-baseHeight * 0.35} 2,${-baseHeight * 0.3} 0,${-baseHeight * 0.45} -2,${-baseHeight * 0.25}`} fill={stoneColor} />
+                                    <rect x={-5} y={baseHeight * 0.55} width={10} height={3} fill={stoneColor} opacity="0.9" />
+                                  </>
+                                )}
+                                {/* Variant 4-5: Tilted pillar */}
+                                {variant >= 4 && variant < 6 && (
+                                  <>
+                                    <polygon points={`-3,${-baseHeight * 0.3} -5,${baseHeight * 0.6} 3,${baseHeight * 0.6} 5,${-baseHeight * 0.4}`} fill={stoneColor} />
+                                    <polygon points={`-3,${-baseHeight * 0.3} 0,${-baseHeight * 0.35} 5,${-baseHeight * 0.4} 2,${-baseHeight * 0.3}`} fill={stoneColor} opacity="0.7" />
+                                  </>
+                                )}
+                                {/* Variant 6-7: Crumbled wall */}
+                                {variant >= 6 && variant < 8 && (
+                                  <>
+                                    <rect x={-8} y={baseHeight * 0.2} width={16} height={baseHeight * 0.45} fill={stoneColor} />
+                                    <rect x={-6} y={-baseHeight * 0.1} width={4} height={baseHeight * 0.35} fill={stoneColor} opacity="0.9" />
+                                    <rect x={3} y={0} width={3} height={baseHeight * 0.25} fill={stoneColor} opacity="0.85" />
+                                  </>
+                                )}
+                                {/* Variant 8-9: Archway remains */}
+                                {variant >= 8 && variant < 10 && (
+                                  <>
+                                    <rect x={-6} y={-baseHeight * 0.3} width={4} height={baseHeight * 0.9} fill={stoneColor} />
+                                    <rect x={2} y={-baseHeight * 0.2} width={4} height={baseHeight * 0.8} fill={stoneColor} />
+                                    <rect x={-6} y={-baseHeight * 0.35} width={12} height={3} fill={stoneColor} opacity="0.8" />
+                                  </>
+                                )}
+                                {/* Variant 10-11: Fallen statue base */}
+                                {variant >= 10 && (
+                                  <>
+                                    <ellipse cx={0} cy={baseHeight * 0.4} rx={7} ry={4} fill={stoneColor} />
+                                    <ellipse cx={0} cy={baseHeight * 0.2} rx={5} ry={3} fill={stoneColor} opacity="0.9" />
+                                    <ellipse cx={-2} cy={0} rx={3} ry={2} fill={stoneColor} opacity="0.8" />
+                                  </>
                                 )}
                               </g>
                             );
                           }
+                          
+                          // ===== GRASS DECORATIONS (added to empty cells occasionally) =====
+                          // This adds subtle variety even to "empty" forest/grass tiles
                           
                           return null;
                         })()
