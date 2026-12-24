@@ -1,0 +1,169 @@
+import {createHash,randomUUID} from "node:crypto";
+import {QuestOrchestrator} from "../client/src/lib/QuestOrchestrator";
+import {convertQuestTemplateToQuestBlock} from "../client/src/lib/questAdapter";
+import {QUEST_TEMPLATES} from "@shared/innQuests";
+import {getAbilityMod,calculateMaxHP} from "@shared/combatStats";
+import {hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
+import {MONSTER_REGISTRY,convertRegistryToCombatEnemy} from "@shared/monsterRegistry";
+import {getScaledAbilityScores,NPC_CLASS_TEMPLATES} from "@shared/npcCompanions";
+import {active,cannotAct,createResolver,type Die,type Trace} from "@shared/rulesEngine/resolution";
+import {resolveStrike,type StrikeResult} from "@shared/rulesEngine/strike";
+import {key,route,type Battle,type Setup,type Command,type Receipt} from "@shared/rulesEngine/battle";
+import type {Character} from "@shared/schema";
+
+function requireRule(ok:unknown,message:string):asserts ok {
+  if(!ok) throw new RangeError(message);
+}
+
+// Keep a small, bounded cache of immutable generated zones. Never cache HP,
+// commands or initiative rolls. Every encounter still checks quest ownership.
+const plans=new Map<string,ReturnType<QuestOrchestrator["getState"]>>();
+export function createBattle(hero:Character,input:Setup,die:Die){
+  const template=QUEST_TEMPLATES.find(q=>q.id===input.quest);
+  requireRule(template&&Array.isArray(hero.activeQuests)&&hero.activeQuests.some(q=>q.questId===input.quest),"Quest is not active");
+  requireRule(input.levels[0]===hero.level&&input.levels.length<=input.party.length+1,"Invalid party level");
+  const planKey=JSON.stringify([template.id,input.salt,input.levels]);
+  let plan=plans.get(planKey);
+  if(!plan){
+    const quest=convertQuestTemplateToQuestBlock(template);
+    plan=new QuestOrchestrator(quest,hero.level,input.salt,input.levels).getState();
+    if(plans.size>=8) plans.delete(plans.keys().next().value!);
+    plans.set(planKey,plan);
+  }
+  const zone=plan.allZones.get(input.zone);
+  const encounter=plan.encounterCache.get(input.zone)?.encounters.find(e=>e.id===input.encounter);
+  requireRule(zone&&encounter?.enemies.length&&!input.encounter.startsWith("socket_boss_"),"Unknown encounter");
+  requireRule(hexDistance(input.origin,encounter.hexPosition)<=encounter.triggerRadius,"Encounter out of reach");
+  const terrain:Record<string,number>={};
+  const cells:Hex[]=[];
+  for(const h of zone.hexes.values()) if(h.isWalkable){
+    const p={q:h.q-input.origin.q,r:h.r-input.origin.r};
+    terrain[key(p)]=h.movementCost>=2?10:5;
+    cells.push(p);
+  }
+  requireRule(terrain["0,0"],"Invalid entry hex");
+  const occupied=new Set(["0,0"]);
+  function spawn(preferred:Hex){
+    const available=cells.filter(h=>!occupied.has(key(h)));
+    const p=available.sort((a,b)=>hexDistance(a,preferred)-hexDistance(b,preferred))[0];
+    requireRule(p,"No free cell");
+    occupied.add(key(p));
+    return p;
+  }
+  const maxHp=calculateMaxHP(hero);
+  const hp=Math.min(input.hp,maxHp);
+  const roller=createResolver(die);
+  const combatants:Battle["initiative"]["combatants"]=[];
+  function add(id:string,name:string,type:"player"|"enemy"|"companion",dex:number,position:Hex,currentHp:number,maxHp:number){
+    requireRule(!combatants.some(c=>c.id===id),"Duplicate actor");
+    const dexMod=getAbilityMod(dex);
+    const initiative=roller.roll(name+" · Initiative",20,1,dexMod).total;
+    combatants.push({id,name,type,dexMod,initiative,position,currentHp,maxHp,isActive:currentHp>0,hasActed:false,hasMoved:false});
+    return {id,position,currentHp,temporaryHp:0,conditions:[]};
+  }
+  const position={q:0,r:0};
+  add("player",hero.name,"player",hero.dex,position,hp,maxHp);
+  const monsters:Battle["monsters"]=[];
+  const enemies=encounter.enemies.map((e,i)=>{
+    const m=convertRegistryToCombatEnemy(e.monsterId);
+    requireRule(m,"Missing monster template");
+    const id="quest-enemy-"+encounter.id+"-"+i;
+    monsters.push({id,template:e.monsterId,name:m.name,maxHp:m.maxHp,ac:m.ac,resistances:m.resistances,
+      immunities:m.immunities,vulnerabilities:m.vulnerabilities});
+    return add(id,m.name,"enemy",MONSTER_REGISTRY[e.monsterId].abilityScores.dex,
+      spawn({q:e.position.q-input.origin.q,r:e.position.r-input.origin.r}),m.maxHp,m.maxHp);
+  });
+  const party=input.party.map((p,i)=>{
+    const npc=NPC_CLASS_TEMPLATES[p.class.toLowerCase()];
+    const dex=npc?getScaledAbilityScores(npc.baseStats,npc.primaryAbility,p.level).dex:10;
+    return add(p.id,p.name,"companion",dex,spawn({q:i%2?1:-1,r:i<2?-1:1}),Math.min(p.currentHp,p.maxHp),p.maxHp);
+  });
+  combatants.sort((a,b)=>b.initiative-a.initiative||b.dexMod-a.dexMod);
+  const player=combatants[0].type==="player";
+  const battle:Battle={id:randomUUID(),quest:input.quest,zone:input.zone,encounter:input.encounter,origin:input.origin,
+    mapRevision:createHash("sha256").update(JSON.stringify(terrain)).digest("hex"),rules:input.rules,revision:0,
+    phase:player?"player":"opening",round:1,position,movement:0,maxHp,slots:0,sneak:false,monsters,
+    initiative:{combatants,currentIndex:0,roundNumber:1,isPlayerTurn:player,turnPhase:"movement"},
+    frame:{hp,temp:0,raging:false,conditions:[],action:false,bonus:false,enemies,party}};
+  return {battle,terrain,events:roller.events};
+}
+
+// Mutate a transaction-local snapshot. The caller commits it and the receipt together.
+export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Character,c:Command,die:Die):Receipt{
+  const f=b.frame;
+  let events:Trace=[],strike:StrikeResult|undefined;
+  const log=(message:string)=>events.push({kind:"effect",message});
+  requireRule(b.phase!=="left"&&b.phase!=="won","Battle is closed");
+  if(c.kind==="leave"){ b.phase="left";log("Party withdrew"); }
+  else if(c.kind==="ready"||c.kind==="effects"){
+    const ready=c.kind==="ready";
+    requireRule(ready?b.phase==="others"||b.phase==="opening":b.phase==="player","Wrong turn phase");
+    const next=c.frame;
+    for(const group of ["enemies","party"] as const){
+      requireRule(next[group].length===f[group].length,"Roster changed");
+      f[group].forEach((old,i)=>{
+        const actor=next[group][i];
+        requireRule(actor.id===old.id,"Unknown actor");
+        if(group==="enemies"){
+          requireRule(actor.currentHp<=old.currentHp,"Enemy HP increased");
+          if(!ready&&actor.currentHp<old.currentHp)
+            requireRule((next.action&&!f.action)||(next.bonus&&!f.bonus),"Damage requires a new action");
+        }
+        if(!ready) requireRule(key(actor.position)===key(old.position),"Actor moved outside its turn");
+      });
+    }
+    requireRule(next.hp<=b.maxHp,"Invalid hero HP");
+    if(ready){
+      if(b.phase==="others") b.round++;
+      b.phase="player"; b.slots=0;b.sneak=false;b.movement=0;
+      next.action=false;next.bonus=false;
+    }else{
+      next.action ||= f.action;next.bonus ||= f.bonus;
+    }
+    b.frame=next;
+    log(ready?"Player turn · round "+b.round:"Updated spell and companion effects");
+  }else{
+    requireRule(b.phase==="player","Wait for your turn");
+    const foes=f.enemies.filter(e=>e.currentHp>0);
+    const allies=f.party.filter(e=>e.currentHp>0);
+    if(c.kind==="end"){
+      b.phase="others";log("Player ended turn");
+    }else{
+      const ids=active(f.conditions);
+      requireRule(f.hp>0&&!cannotAct(ids),"Cannot act");
+      if(c.kind==="move"){
+        requireRule(!["restrained","grappled","petrified"].some(id=>ids.has(id)),"Movement prevented");
+        const path=route(b.position,c.to,terrain,[...foes,...allies].map(e=>e.position),30-b.movement);
+        requireRule(path,"Blocked route or insufficient movement");
+        b.movement+=path.cost;b.position=c.to;log("Moved "+path.cost+" ft · "+path.path.map(key).join(" → "));
+      }else if(c.kind==="dash"){
+        requireRule(!f.action&&!b.slots,"Action already spent");
+        f.action=true;b.movement-=30;log("Dash · 30 ft extra movement");
+      }else{
+        requireRule(!f.action&&b.slots<4,"Action already spent");
+        const target=foes.find(e=>e.id===c.target),def=b.monsters.find(m=>m.id===c.target);
+        requireRule(target&&def,"Target is not active");
+        strike=resolveStrike(hero,{battle:b.id,round:b.round,slot:b.slots,...b.rules,
+          playerCombatPosition:b.position,playerConditions:f.conditions,playerIsRaging:f.raging,
+          allies:allies.map(a=>a.position),hostiles:foes.filter(e=>!cannotAct(active(e.conditions))).map(e=>e.position),
+          enemy:{...def,...target,specialResistances:[]}},die,b.sneak);
+        target.currentHp=strike.hp;target.temporaryHp=strike.temporaryHp;
+        f.action=strike.spent;b.sneak=strike.sneakUsed;b.slots++;
+        f.conditions=f.conditions.filter(s=>s.id!=="invisibility"&&s.id!=="true_strike");
+        events=strike.events;
+      }
+    }
+  }
+  if(b.phase!=="left"&&b.frame.enemies.every(e=>!e.currentHp)) b.phase="won";
+  b.revision++;
+  const order=b.initiative;
+  order.roundNumber=b.round;
+  order.isPlayerTurn=b.phase==="player";
+  const player=order.combatants.findIndex(a=>a.type==="player");
+  order.currentIndex=b.phase==="others"?(player+1)%order.combatants.length:player;
+  for(const a of order.combatants){
+    const actor=[...b.frame.party,...b.frame.enemies].find(e=>e.id===a.id);
+    a.position=actor?.position??b.position;a.currentHp=actor?.currentHp??b.frame.hp;a.isActive=a.currentHp>0;
+  }
+  return {revision:b.revision,position:b.position,movement:b.movement,phase:b.phase,round:b.round,events,strike};
+}

@@ -1,3 +1,4 @@
+import {registerBattles} from "./questBattles";
 import {spendSlot} from "./spellSlots";
 import {registerStrikes} from "./weaponStrikes";
 import { claimExpeditionReward } from "./expeditionRewards";
@@ -3879,6 +3880,7 @@ export async function registerRoutes(
   // Setup custom authentication
   await setupAuth(app);
   registerStrikes(app,isAuthenticated);
+  registerBattles(app,isAuthenticated);
   app.post("/api/threshold/:characterId/spend-slot",isAuthenticated,spendSlot);
   app.post("/api/threshold/:characterId/rewards", isAuthenticated, claimExpeditionReward);
   

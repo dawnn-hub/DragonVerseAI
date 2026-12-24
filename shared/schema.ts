@@ -3537,3 +3537,21 @@ export const rollInvites = pgTable("roll_invites",{
   code:text("code").notNull().unique(),
   created:timestamp("created",{withTimezone:true}).notNull().default(sql`clock_timestamp()`),
 });
+
+export const questBattles=pgTable("quest_battles",{
+  id:varchar("id").primaryKey(),
+  characterId:varchar("character_id").notNull().references(()=>characters.id,{onDelete:"cascade"}),
+  state:jsonb("state").$type<import("./rulesEngine/battle").Battle>().notNull(),
+  terrain:jsonb("terrain").$type<Record<string,number>>().notNull(),
+  created:timestamp("created",{withTimezone:true}).notNull().defaultNow(),
+},t=>[index("battle_owner").on(t.characterId,t.created)]);
+
+export const battleCommands=pgTable("battle_commands",{
+  key:text("key").primaryKey(),
+  battleId:varchar("battle_id").notNull().references(()=>questBattles.id,{onDelete:"cascade"}),
+  revision:integer("revision").notNull(),
+  fingerprint:text("fingerprint").notNull(),
+  action:text("action").notNull(),
+  result:jsonb("result").notNull(),
+  created:timestamp("created",{withTimezone:true}).notNull().defaultNow(),
+},t=>[index("battle_history").on(t.battleId,t.revision)]);

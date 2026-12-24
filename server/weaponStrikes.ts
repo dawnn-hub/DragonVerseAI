@@ -1,7 +1,7 @@
 import type {Express,RequestHandler} from "express";
 import {randomInt,randomBytes,createHash} from "node:crypto";
 import {eq,and,desc,gte,sql} from "drizzle-orm";
-import {characters,weaponStrikes as strikes,rollInvites as invites} from "@shared/schema";
+import {characters,questBattles,weaponStrikes as strikes,rollInvites as invites} from "@shared/schema";
 import {strikeInput,resolveStrike} from "@shared/rulesEngine/strike";
 import {db} from "./storage";
 
@@ -23,6 +23,8 @@ export function registerStrikes(app:Express,auth:RequestHandler){
         const [hero]=await tx.select().from(characters).where(and(eq(characters.id,characterId),
           eq(characters.userId,req.session.userId!))).for("update");
         if(!hero) throw fail(404,"Character unavailable");
+        const [managed]=await tx.select({id:questBattles.id}).from(questBattles).where(eq(questBattles.id,input.battle));
+        if(managed) throw fail(409,"Use the quest battle command endpoint");
         const find=async(slot:number)=>(await tx.select().from(strikes).where(eq(strikes.key,key(slot))))[0];
         const prior=await find(input.slot);
         if(prior){

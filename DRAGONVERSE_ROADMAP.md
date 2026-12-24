@@ -4,7 +4,11 @@ The first playable target is a two-hour adventure from the inn, solo with compan
 
 ## Current handoff
 
-The development branch is fix/dragonverse-solo-recovery. Apply the Drizzle schema on a development database before using the strike journal and watch codes. The server rolls inn weapon attacks from saved equipment. The browser still supplies encounter IDs, positioning, target defenses, conditions and round numbers. Watch codes show recent weapon results only. These are the boundaries to remove first.
+The development branch is fix/dragonverse-solo-recovery. Apply the schema with `npm run db:push` on a development database. The new quest_battles and battle_commands tables are required. Regular quest encounters reconstruct the seeded zone on the server, pin monster defenses, generate one initiative order and save turn checkpoints. The server resolves movement, Dash and weapon attacks. The owner can retrieve a snapshot and up to 100 ordered receipts with GET /api/threshold/:characterId/battles/:battleId?after=-1. Continue from the last returned revision.
+
+**Next dependency** — move the enemy and companion loop out of EchoingThreshold and replace the client-supplied ready and effects checkpoints with validated server actions. Persist a pending reaction before rolling damage. Resume it after reconnect without rerolling. The browser still supplies the expedition seed, entry location, current party and HP, spell effects and AI outcomes. The journal alone cannot resume an expedition. Special bosses, travel and legacy encounters still use the older paths. Watch codes show weapon results only.
+
+Use `node --import tsx tests/battle.mjs` for a focused reducer check. Set TEST_ORIGIN only for a disposable server with the schema applied to include the concurrent command and journal checks.
 
 ## Development order
 
@@ -12,9 +16,10 @@ The development branch is fix/dragonverse-solo-recovery. Apply the Drizzle schem
    - [x] Resolve equipped weapon strikes on the server. Deduplicate retries and publish read-only results.
    - [x] Pause standard monster hits for Shield or Uncanny Dodge and check spell-slot spending on the server. The prompt and damage still resolve in the browser.
    - [ ] Extend reactions to opportunity attacks, counterspells and other triggers. Persist pending choices and enforce each effect’s expiry on the correct turn.
-   - [ ] Next, persist a battle snapshot and ordered events. At encounter creation, resolve monster templates and participant ownership on the server. Pin the rules, map revision, initiative, conditions, resources and HP.
-   - [ ] Send only battle ID, command ID, expected revision, actor, action, target and choices. Lock the battle, reject illegal or stale commands, append events and commit state together. Return prior results for retries. Restore an interrupted turn after reconnect.
-   - [ ] Migrate movement, terrain costs, line of sight, cover, reach, opportunity attacks, forced movement, Dodge, Dash, Disengage, Help, Ready, grapples and shoves. Resolve interrupts in order with pass, timeout and disconnect policies.
+   - [x] Persist regular quest encounter snapshots, server initiative, map revision, rules, monster defenses, actor HP and ordered receipts. Validate character ownership and active quest.
+   - [x] Lock and deduplicate versioned movement, Dash, player weapon strikes and player turn ending. Use occupied hexes and weighted terrain for player movement and monster pursuit.
+   - [ ] Move expedition seed, companions and resources to the server. Enforce turn-by-turn actor ownership. Remove client outcome checkpoints and support reconnect from the inn.
+   - [ ] Extend movement to other modes, variable speeds, line of sight, cover, reach, opportunity attacks, forced movement, Dodge, Disengage, Help, Ready, grapples and shoves. Resolve interrupts in order with pass, timeout and disconnect policies.
    - [ ] Migrate companion, enemy, boss and legacy solo paths to the same turn reducer. Include death saves, stabilization, massive damage, concentration, stacking, durations, environmental hazards, legendary and lair actions. Issue rewards once from recorded victory.
    - **Exit check** — two clients agree after a move, interrupt, attack, defeat, retry and reconnect. No client can choose a die, overwrite HP or manufacture an extra turn.
 2. **Spells and recovery**

@@ -1,3 +1,6 @@
+import {BattleLink} from "@/lib/BattleLink";
+import {approach,type Frame} from "@shared/rulesEngine/battle";
+import {QUEST_TEMPLATES as innQuests,type QuestTemplate,type ZoneTemplate,type QuestObjective,type QuestReward} from "@shared/innQuests";
 import {getSpellByName} from "@shared/data/spellRegistry";
 import {nextCast,spellBudget,type CastHistory} from "@shared/rulesEngine/casting";
 import {RollSharing} from "@/components/RollSharing";
@@ -203,43 +206,6 @@ import healingIcon from "@assets/generated_images/healing_magic_icon.png";
 import potionIcon from "@assets/generated_images/health_potion_icon.png";
 import endTurnIcon from "@assets/generated_images/end_turn_icon.png";
 
-
-interface QuestTemplate {
-  id: string;
-  name: string;
-  description: string;
-  patronId: string;
-  difficulty: "starter" | "intermediate" | "advanced" | "boss";
-  zones: ZoneTemplate[];
-  objectives: QuestObjective[];
-  rewards: QuestReward;
-  bossId?: string;
-  bossImage?: string;
-  unlockRequirement?: { bossesSlain: number };
-}
-
-interface ZoneTemplate {
-  name: string;
-  theme: "forest" | "cave" | "ruins" | "mountain" | "swamp" | "crypt";
-  size: "small" | "medium" | "large";
-  encounterDensity: "low" | "medium" | "high";
-  portalGateItem?: string;
-}
-
-interface QuestObjective {
-  id: string;
-  type: "kill" | "collect" | "explore" | "escort" | "boss";
-  target: string;
-  count: number;
-  current?: number;
-}
-
-interface QuestReward {
-  gold: number;
-  xp: number;
-  items?: string[];
-  innBuff?: string;
-}
 
 interface NPC {
   id: string;
@@ -1907,174 +1873,14 @@ function moveEnemyTowardTarget(
   };
 }
 
-const QUEST_TEMPLATES: QuestTemplate[] = [
-  {
-    id: "spider-den",
-    name: "The Webbed Hollow",
-    description: "Giant spiders have infested the old mine shaft. Clear them out before they spread to the village.",
-    patronId: "eldric",
-    difficulty: "starter",
-    zones: [
-      { name: "Forest Path", theme: "forest", size: "small", encounterDensity: "low" },
-      { name: "Mine Entrance", theme: "cave", size: "medium", encounterDensity: "medium", portalGateItem: "Spider Silk" },
-      { name: "Spider Nest", theme: "cave", size: "medium", encounterDensity: "high" }
-    ],
-    objectives: [
-      { id: "kill-spiders", type: "kill", target: "Giant Spider", count: 8, current: 0 },
-      { id: "collect-silk", type: "collect", target: "Spider Silk", count: 3, current: 0 },
-      { id: "clear-nest", type: "explore", target: "Spider Nest", count: 1, current: 0 }
-    ],
-    rewards: { gold: 50, xp: 150 }
-  },
-  {
-    id: "lost-tome",
-    name: "The Scholar's Pursuit",
-    description: "An ancient tome of considerable power was lost in the ruins. Recover it before darker forces do.",
-    patronId: "lirael",
-    difficulty: "starter",
-    zones: [
-      { name: "Overgrown Road", theme: "forest", size: "small", encounterDensity: "low" },
-      { name: "Crumbling Library", theme: "ruins", size: "medium", encounterDensity: "medium" }
-    ],
-    objectives: [
-      { id: "find-tome", type: "collect", target: "Ancient Tome", count: 1, current: 0 },
-      { id: "kill-guardians", type: "kill", target: "Animated Armor", count: 4, current: 0 }
-    ],
-    rewards: { gold: 40, xp: 120, items: ["Scroll of Identify"] }
-  },
-  {
-    id: "stolen-gems",
-    name: "The Glittering Trail",
-    description: "A shipment of gems was stolen by goblins. Track them to their hideout and recover what you can.",
-    patronId: "pip",
-    difficulty: "starter",
-    zones: [
-      { name: "Rocky Hills", theme: "mountain", size: "small", encounterDensity: "low" },
-      { name: "Goblin Warren", theme: "cave", size: "medium", encounterDensity: "high" }
-    ],
-    objectives: [
-      { id: "recover-gems", type: "collect", target: "Stolen Gems", count: 5, current: 0 },
-      { id: "kill-goblins", type: "kill", target: "Goblin", count: 10, current: 0 }
-    ],
-    rewards: { gold: 75, xp: 130 }
-  },
-  {
-    id: "cave-collapse",
-    name: "The Hollow Deep",
-    description: "Strange tremors have been felt in the old dwarven tunnels. Investigate and stabilize the passages.",
-    patronId: "thrain",
-    difficulty: "starter",
-    zones: [
-      { name: "Mountain Pass", theme: "mountain", size: "small", encounterDensity: "low" },
-      { name: "Dwarven Tunnels", theme: "cave", size: "large", encounterDensity: "medium" }
-    ],
-    objectives: [
-      { id: "explore-tunnels", type: "explore", target: "Unstable Chamber", count: 3, current: 0 },
-      { id: "kill-creatures", type: "kill", target: "Cave Creature", count: 6, current: 0 }
-    ],
-    rewards: { gold: 60, xp: 140, items: ["Dwarven Mining Pick"] }
-  },
-  {
-    id: "spider-queen",
-    name: "The Echo Spider Queen",
-    description: "The source of the spider infestation has been found - a massive Echo-corrupted Spider Queen lurks in the deepest cavern.",
-    patronId: "eldric",
-    difficulty: "boss",
-    bossId: "echo-spider-queen",
-    bossImage: spiderQueenBoss,
-    unlockRequirement: { bossesSlain: 0 },
-    zones: [
-      { name: "Darkened Tunnels", theme: "cave", size: "medium", encounterDensity: "medium" },
-      { name: "Web-Choked Cavern", theme: "cave", size: "medium", encounterDensity: "high", portalGateItem: "Queen's Egg Sac" },
-      { name: "The Queen's Lair", theme: "cave", size: "large", encounterDensity: "low" }
-    ],
-    objectives: [
-      { id: "reach-lair", type: "explore", target: "Queen's Lair", count: 1, current: 0 },
-      { id: "slay-queen", type: "boss", target: "Echo Spider Queen", count: 1, current: 0 }
-    ],
-    rewards: { gold: 200, xp: 500, items: ["Spider Queen's Fang", "Cloak of Arachnida"] }
-  },
-  {
-    id: "orc-warlord",
-    name: "The Ironclad Tyrant",
-    description: "An orc warlord touched by the Echo has united the scattered tribes. End his reign before his army marches.",
-    patronId: "thrain",
-    difficulty: "boss",
-    bossId: "ironclad-warlord",
-    bossImage: orcWarlordBoss,
-    unlockRequirement: { bossesSlain: 1 },
-    zones: [
-      { name: "Scorched Foothills", theme: "mountain", size: "medium", encounterDensity: "medium" },
-      { name: "War Camp", theme: "ruins", size: "large", encounterDensity: "high", portalGateItem: "Warlord's Banner" },
-      { name: "Iron Throne", theme: "ruins", size: "medium", encounterDensity: "low" }
-    ],
-    objectives: [
-      { id: "breach-camp", type: "explore", target: "War Camp", count: 1, current: 0 },
-      { id: "slay-warlord", type: "boss", target: "Ironclad Warlord", count: 1, current: 0 }
-    ],
-    rewards: { gold: 300, xp: 750, items: ["Ironclad Greataxe", "Warlord's Helm"] }
-  },
-  {
-    id: "vampire-spawn",
-    name: "The Crimson Hunger",
-    description: "A vampire spawn has taken residence in the old crypt, creating more undead each night.",
-    patronId: "lirael",
-    difficulty: "boss",
-    bossId: "vampire-spawn",
-    bossImage: vampireSpawnBoss,
-    unlockRequirement: { bossesSlain: 2 },
-    zones: [
-      { name: "Haunted Road", theme: "swamp", size: "small", encounterDensity: "medium" },
-      { name: "Forgotten Cemetery", theme: "ruins", size: "medium", encounterDensity: "high", portalGateItem: "Crypt Key" },
-      { name: "Vampire's Sanctum", theme: "crypt", size: "medium", encounterDensity: "low" }
-    ],
-    objectives: [
-      { id: "find-sanctum", type: "explore", target: "Vampire's Sanctum", count: 1, current: 0 },
-      { id: "slay-vampire", type: "boss", target: "Vampire Spawn", count: 1, current: 0 }
-    ],
-    rewards: { gold: 350, xp: 900, items: ["Blooddrinker Blade", "Amulet of Night"] }
-  },
-  {
-    id: "storm-elemental",
-    name: "The Tempest's Heart",
-    description: "A storm elemental myrmidon has claimed the mountain peak. The eternal storm threatens all below.",
-    patronId: "pip",
-    difficulty: "boss",
-    bossId: "storm-myrmidon",
-    bossImage: stormElementalBoss,
-    unlockRequirement: { bossesSlain: 3 },
-    zones: [
-      { name: "Thunder Path", theme: "mountain", size: "medium", encounterDensity: "medium" },
-      { name: "Lightning Spire", theme: "mountain", size: "medium", encounterDensity: "high", portalGateItem: "Storm Crystal" },
-      { name: "Eye of the Storm", theme: "mountain", size: "large", encounterDensity: "low" }
-    ],
-    objectives: [
-      { id: "reach-eye", type: "explore", target: "Eye of the Storm", count: 1, current: 0 },
-      { id: "slay-elemental", type: "boss", target: "Storm Myrmidon", count: 1, current: 0 }
-    ],
-    rewards: { gold: 400, xp: 1100, items: ["Stormcaller Staff", "Boots of Lightning"] }
-  },
-  {
-    id: "threshold-overlord",
-    name: "The Echoing Threshold",
-    description: "The barrier between worlds weakens. An ancient entity stirs in the void beyond. End this threat once and for all.",
-    patronId: "grom",
-    difficulty: "boss",
-    bossId: "threshold-overlord",
-    bossImage: thresholdOverlordBoss,
-    unlockRequirement: { bossesSlain: 4 },
-    zones: [
-      { name: "The Fraying Edge", theme: "ruins", size: "large", encounterDensity: "high" },
-      { name: "The Void Breach", theme: "crypt", size: "large", encounterDensity: "high", portalGateItem: "Shard of Reality" },
-      { name: "The Threshold Nexus", theme: "ruins", size: "large", encounterDensity: "low" }
-    ],
-    objectives: [
-      { id: "reach-nexus", type: "explore", target: "The Threshold Nexus", count: 1, current: 0 },
-      { id: "slay-overlord", type: "boss", target: "Threshold Overlord", count: 1, current: 0 }
-    ],
-    rewards: { gold: 1000, xp: 5000, items: ["Crown of the Threshold", "Reality Anchor", "Overlord's Essence"] }
-  }
-];
+const bossPortraits:Record<string,string>={
+  "echo-spider-queen":spiderQueenBoss,
+  "ironclad-warlord":orcWarlordBoss,
+  "vampire-spawn":vampireSpawnBoss,
+  "storm-myrmidon":stormElementalBoss,
+  "threshold-overlord":thresholdOverlordBoss,
+};
+const QUEST_TEMPLATES=innQuests.map(q=>({...q,bossImage:q.bossId?bossPortraits[q.bossId]:undefined}));
 
 const NPCS: NPC[] = [
   {
@@ -2197,6 +2003,12 @@ function defenseFor(state?:CombatState){
     dodge:state?.playerIsDodging??false,rage:state?.playerIsRaging??false,lostFocus:false};
 }
 
+function battleFrame(s:CombatState):Frame{
+  const actor=(a:CombatEnemy|CombatCompanion)=>({id:a.id,position:a.position,currentHp:Math.max(0,a.currentHp),
+    temporaryHp:a.temporaryHp??0,conditions:a.conditions});
+  return {hp:s.playerCurrentHp,temp:s.playerTemporaryHp,conditions:s.playerConditions,raging:s.playerIsRaging,
+    action:s.playerActionUsed,bonus:s.playerBonusUsed,enemies:s.enemies.map(actor),party:(s.companions??[]).map(actor)};
+}
 export default function EchoingThreshold() {
   const { id } = useParams<{ id: string }>();
   const { toast } = useToast();
@@ -2987,6 +2799,7 @@ export default function EchoingThreshold() {
     });
   };
   
+  const expeditionPlan=useRef<{salt:string;levels:number[]}|null>(null);
   const startExploration = () => {
     if (!activeQuest) {
       toast({
@@ -2998,7 +2811,10 @@ export default function EchoingThreshold() {
     }
     
     const questBlock = convertQuestTemplateToQuestBlock(activeQuest);
-    const orchestratorInstance = questOrchestrator.initializeQuest(questBlock, character?.level || 1, `${id}_${Date.now()}`, [character?.level || 1, ...partyMembers.filter(c => (expedition.companions[`companion-${c.id}`]?.currentHp ?? c.maxHp)>0).map(c=>c.level)]);
+    const salt=crypto.randomUUID();
+    const levels=[character?.level||1,...partyMembers.filter(c=>(expedition.companions["companion-"+c.id]?.currentHp??c.maxHp)>0).map(c=>c.level||1)];
+    expeditionPlan.current={salt,levels};
+    const orchestratorInstance=questOrchestrator.initializeQuest(questBlock,levels[0],salt,levels);
     
     const orchestratorState = orchestratorInstance.getState();
     const orchestratorZone = orchestratorState.currentZone;
@@ -4587,35 +4403,42 @@ export default function EchoingThreshold() {
     let newPosition = { ...enemy.position };
     
     if (!inRange) {
-      const moveDistance = Math.min(enemy.speed, distanceFeet - 5);
-      const hexesToMove = Math.floor(moveDistance / 5);
-      
-      if (hexesToMove > 0) {
-        // Calculate direction toward target and move
-        const dx = selectedTarget.position.q - enemy.position.q;
-        const dr = selectedTarget.position.r - enemy.position.r;
-        const dist = Math.sqrt(dx*dx + dr*dr);
+      const immobile=["restrained","grappled"].some(k=>active(enemy.conditions).has(k));
+      if(!immobile&&battleRef.current&&battleLink.current?.start.battle.id===battleRef.current){
+        const occupied=[playerPos,...allEnemies.filter(e=>e.id!==enemy.id&&e.isActive).map(e=>e.position),
+          ...currentCompanions.filter(c=>c.isActive).map(c=>c.position)];
+        const step=approach(enemy.position,selectedTarget.position,combatTerrain.current,occupied,enemy.speed);
+        newPosition=step.pos;
+        if(step.cost) logs.push(enemy.name+" moves "+step.cost+" ft toward "+targetName+" "+targetingReason);
+      }else if(!immobile){
+        const moveDistance = Math.min(enemy.speed, distanceFeet - 5);
+        const hexesToMove = Math.floor(moveDistance / 5);
         
-        if (dist > 0) {
-          // Move toward target in hex coordinates
-          const moveQ = Math.round((dx / dist) * hexesToMove);
-          const moveR = Math.round((dr / dist) * hexesToMove);
-          newPosition = {
-            q: enemy.position.q + moveQ,
-            r: enemy.position.r + moveR
-          };
-          logs.push(`${enemy.name} moves ${moveDistance}ft toward ${targetName} ${targetingReason}`);
+        if (hexesToMove > 0) {
+          // Calculate direction toward target and move
+          const dx = selectedTarget.position.q - enemy.position.q;
+          const dr = selectedTarget.position.r - enemy.position.r;
+          const dist = Math.sqrt(dx*dx + dr*dr);
+          
+          if (dist > 0) {
+            // Move toward target in hex coordinates
+            const moveQ = Math.round((dx / dist) * hexesToMove);
+            const moveR = Math.round((dr / dist) * hexesToMove);
+            newPosition = {
+              q: enemy.position.q + moveQ,
+              r: enemy.position.r + moveR
+            };
+            logs.push(`${enemy.name} moves ${moveDistance}ft toward ${targetName} ${targetingReason}`);
+          }
         }
+        
       }
-      
       // Recalculate distance after movement
       const newDistanceToTarget = aiHexDistance(newPosition, selectedTarget.position);
       const newDistanceFeet = newDistanceToTarget * 5;
       
-      // Check if now in range for melee (5ft)
-      if (newDistanceFeet <= 5) {
-        inRange = true;
-      }
+      const usable=enemy.attacks.find(a=>newDistanceFeet<=(a.range?.normal??5));
+      if(usable){bestAttack=usable;inRange=true;}
     }
 
     if (inRange && bestAttack) {
@@ -4687,7 +4510,7 @@ export default function EchoingThreshold() {
       logs.push(...publish(roll.events));
 
     } else if (!inRange) {
-      logs.push(`${enemy.name} cannot reach ${targetName} (${Math.round(distanceFeet)}ft away)`);
+      logs.push(`${enemy.name} cannot reach ${targetName} (${aiHexDistance(newPosition,selectedTarget.position)*5}ft away)`);
     }
 
     return {
@@ -5430,7 +5253,17 @@ export default function EchoingThreshold() {
     });
   };
 
+  const battleLink=useRef<BattleLink|null>(null);
+  const combatTerrain=useRef<Record<string,number>>({});
+  const linkFor=(s:CombatState)=>battleLink.current?.start.battle.id===s.battle?battleLink.current:null;
+  const reportBattleError=(error:unknown)=>toast({title:"Battle update failed",description:error instanceof Error?error.message:"Connection interrupted",variant:"destructive"});
+  useEffect(()=>{
+    if(!combatState||combatState.turnOrder[combatState.currentTurnIndex]?.type!=="player") return;
+    const link=linkFor(combatState);
+    if(link) void link.run(combatState.roundNumber,battleFrame(combatState)).catch(reportBattleError);
+  },[combatState]);
   const returnToInn = () => {
+    if(combatState) void linkFor(combatState)?.run(combatState.roundNumber,battleFrame(combatState),{kind:"leave"}).catch(reportBattleError);
     if (combatState?.activeEncounterId && questOrchestrator.state) {
       questOrchestrator.markEncounterComplete(combatState.activeEncounterId, false);
     }
@@ -5455,6 +5288,8 @@ export default function EchoingThreshold() {
     
     // Use passed enemies if available (avoids stale closure), otherwise fall back to combatState
     const enemiesForLoot = finalEnemies || combatState.enemies;
+    const link=linkFor(combatState);
+    if(link&&!victory) void link.run(combatState.roundNumber,battleFrame(combatState),{kind:"leave"}).catch(reportBattleError);
     
     if (combatState.activeEncounterId && questOrchestrator.state) {
       questOrchestrator.markEncounterComplete(combatState.activeEncounterId, victory);
@@ -5636,13 +5471,20 @@ export default function EchoingThreshold() {
     setWaitingForStrike(true);
     let result:StrikeResult;
     try {
-      const response=await fetch("/api/threshold/"+character.id+"/strike",{
-        method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(request),
-        signal:AbortSignal.timeout(12000)
-      });
-      const data=await response.json();
-      if(!response.ok) throw new Error(data.message||"Attack unavailable");
-      result=data;
+      const link=linkFor(combatState);
+      if(link){
+        const receipt=await link.run(combatState.roundNumber,battleFrame(combatState),{kind:"strike",target:enemy.id});
+        if(!receipt?.strike) throw Error("The battle has ended");
+        result=receipt.strike;
+      }else{
+        const response=await fetch("/api/threshold/"+character.id+"/strike",{
+          method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(request),
+          signal:AbortSignal.timeout(12000)
+        });
+        const data=await response.json();
+        if(!response.ok) throw new Error(data.message||"Attack unavailable");
+        result=data;
+      }
     } catch(error) {
       toast({title:"Attack interrupted",description:error instanceof Error?error.message:"Retry the same attack."});
       return;
@@ -5705,6 +5547,13 @@ export default function EchoingThreshold() {
     if(resolvingTurns.current) return;
     resolvingTurns.current=true;
     try {
+    const link=linkFor(combatState);
+    if(link){
+      try{
+        const result=await link.run(combatState.roundNumber,battleFrame(combatState),{kind:"end"});
+        if(!result) return;
+      }catch(error){reportBattleError(error);return}
+    }
     const guard=defenseFor(combatState);
     console.log('[END TURN] Companions in combat:', combatState.companions?.length || 0);
     
@@ -5827,6 +5676,8 @@ export default function EchoingThreshold() {
       // Check for victory
       const livingEnemies = updatedEnemies.filter(e => e.isActive);
       if (livingEnemies.length === 0) {
+        if(link) void link.run(combatState.roundNumber+1,battleFrame({...combatState,enemies:updatedEnemies,
+          playerCurrentHp:currentPlayerHp,playerTemporaryHp:guard.temp,companions:updatedCompanions})).catch(reportBattleError);
         setCombatState(prev => prev ? { 
           ...prev, 
           enemies: updatedEnemies, playerCurrentHp:currentPlayerHp,playerTemporaryHp:guard.temp,
@@ -6284,6 +6135,20 @@ export default function EchoingThreshold() {
     }
   },[combatState,character,expedition,rules,publish,isPlayerTurnGlobal,toast]);
 
+  const moveOnServer=async(state:CombatState,link:BattleLink,to?:{q:number;r:number})=>{
+    if(resolvingTurns.current||!isPlayerTurnGlobal) return;
+    resolvingTurns.current=true;
+    try{
+      const receipt=await link.run(state.roundNumber,battleFrame(state),to?{kind:"move",to}:{kind:"dash"});
+      if(!receipt) return;
+      const lines=publish(receipt.events);
+      setCombatState(prev=>prev?.battle===state.battle?{...prev,playerCombatPosition:receipt.position,
+        playerMovementUsed:receipt.movement,playerActionUsed:prev.playerActionUsed||!to,
+        combatLog:[...prev.combatLog,...lines]}:prev);
+      for(const line of lines) addActivityLog(line,"combat");
+    }catch(error){reportBattleError(error)}
+    finally{resolvingTurns.current=false}
+  };
   const handleQuickSlotAction = useCallback((action: QuickSlotAction) => {
     if (!character) return;
     
@@ -6338,26 +6203,15 @@ export default function EchoingThreshold() {
         handleInteract();
         break;
       case 'dash':
-        if (combatState && !combatState.playerActionUsed) {
-          setCombatState({
-            ...combatState,
-            playerActionUsed: true,
-            playerMovementUsed: 0,
-            combatLog: [...combatState.combatLog, `${character.name} takes the Dash action!`],
-          });
-          addActivityLog(`${character.name} dashes, doubling movement!`, 'combat');
+        if(combatState&&isPlayerTurnGlobal&&!resolvingTurns.current&&!combatState.playerActionUsed&&!combatState.attacksUsed){
+          const link=linkFor(combatState);
+          if(link) void moveOnServer(combatState,link);
+          else setCombatState({...combatState,playerActionUsed:true,playerMovementUsed:combatState.playerMovementUsed-30,
+            combatLog:[...combatState.combatLog,character.name+" dashes."]});
         }
         break;
       case 'dodge':
-        if (combatState && !combatState.playerActionUsed) {
-          setCombatState({
-            ...combatState,
-            playerIsDodging:true,
-            playerActionUsed: true,
-            combatLog: [...combatState.combatLog, `${character.name} takes the Dodge action! Attacks against them have disadvantage.`],
-          });
-          addActivityLog(`${character.name} dodges, gaining defensive advantage!`, 'combat');
-        }
+        useCombatAbility("Dodge");
         break;
       case 'consumable':
         toast({ title: "Use Item", description: `Using ${action.name}...` });
@@ -6449,7 +6303,9 @@ export default function EchoingThreshold() {
     }
   }, [questOrchestrator, toast, activeCharacterQuest, questProgressMutation]);
 
-  const handleQuestEncounterTrigger = useCallback((encounterId: string, position: { q: number; r: number }) => {
+  const [opening,setOpening]=useState(false);
+  const [retryBattle,setRetryBattle]=useState<(()=>void)|null>(null);
+  const handleQuestEncounterTrigger = useCallback(async (encounterId: string, position: { q: number; r: number }) => {
     if (!character) return;
     
     // Use orchestrator to trigger the encounter - this sets activeEncounter and isInCombat
@@ -6475,6 +6331,49 @@ export default function EchoingThreshold() {
       occupied.add(`${cell.q},${cell.r}`);
       return {q:cell.q,r:cell.r};
     };
+    const plan=expeditionPlan.current;
+    const zoneId=questOrchestrator.latest()?.currentZoneDef.id;
+    if(plan&&activeQuest&&zoneId&&!encounterId.startsWith("socket_boss_")){
+      const team=partyMembers.map(c=>createCombatCompanion(c,{q:0,r:0},0));
+      const setup={...plan,requestId:crypto.randomUUID(),quest:activeQuest.id,zone:zoneId,encounter:encounterId,
+        origin:{q:position.q,r:position.r},hp:expedition.hp??calculateMaxHP(character),
+        rules:{edition:rules.edition,flanking:rules.flanking},
+        party:team.map(({id,name,class:cls,level,currentHp,maxHp})=>({id,name,class:cls,level,currentHp,maxHp}))};
+      const begin=async()=>{
+        setOpening(true);setRetryBattle(null);
+        try{
+          const link=await BattleLink.begin(character.id,setup);
+          if(expeditionPlan.current!==plan) return;
+          const {battle,events}=link.start;
+          const order=battle.initiative.combatants;
+          const initiative=(id:string)=>order.find(a=>a.id===id)!.initiative;
+          const enemies=battle.monsters.map((m,i)=>createCombatEnemy(ENCOUNTER_MONSTERS[m.template],m.id,
+            battle.frame.enemies[i].position,initiative(m.id)));
+          const allies=team.map((c,i)=>({...c,position:battle.frame.party[i].position,initiative:initiative(c.id)}));
+          const logs=publish(events);
+          const state=createInitialCombatState(enemies,order,battle.frame.hp,battle.maxHp,battle.position,battle.origin,{
+            companions:allies,activeEncounterId:encounter.id,initiativeState:battle.initiative,
+            combatLog:["Quest encounter · "+encounter.difficulty,...logs]});
+          state.battle=battle.id;
+          state.currentTurnIndex=0;
+          combatTerrain.current={};
+          for(const h of zone?.hexes.values()??[]) if(h.isWalkable){
+            combatTerrain.current[(h.q-position.q)+","+(h.r-position.r)]=h.movementCost>=2?10:5;
+          }
+          battleLink.current=link;
+          setCombatState(state);
+          syncToNewEngine(state,character);
+          trackEncounteredMonsters(battle.monsters.map(m=>m.template));
+          addActivityLog("Quest encounter · "+enemies.length+" enemies · "+encounter.difficulty,"combat");
+          if(battle.phase==="opening") setTimeout(()=>{
+            if(battleRef.current===battle.id) void processFirstEnemyTurns(enemies,order,battle.frame.hp,battle.origin,allies);
+          },500);
+        }catch(error){reportBattleError(error);setRetryBattle(()=>begin)}
+        finally{setOpening(false)}
+      };
+      await begin();
+      return;
+    }
     const enemies: CombatEnemy[] = encounter.enemies.map((plannedEnemy, idx) => {
       const spawn = reserve(plannedEnemy.position);
       const bossId = encounterId.startsWith("socket_boss_") ? activeQuest?.bossId : undefined;
@@ -6579,7 +6478,7 @@ export default function EchoingThreshold() {
       description: `${enemies.length} enemies from the quest's forces attack!`,
       variant: "destructive"
     });
-  }, [questOrchestrator, addActivityLog, character, partyMembers, toast, trackEncounteredMonsters, syncToNewEngine, expedition, activeQuest]);
+  }, [questOrchestrator, addActivityLog, character, partyMembers, toast, trackEncounteredMonsters, syncToNewEngine, expedition, activeQuest,rules,publish]);
 
   const handleLootCollect = useCallback((itemId: string, position: { q: number; r: number }) => {
     questOrchestrator.collectItem(itemId);
@@ -6612,6 +6511,13 @@ export default function EchoingThreshold() {
       return (
         <>
         {reactionDialog}
+        {(opening||retryBattle)&&<div className="fixed inset-0 z-[151] grid place-items-center bg-black/70 text-amber-100">
+          {retryBattle?<div className="rounded-lg p-5 bg-stone-950 border border-amber-700">
+            <p>Couldn’t open the encounter.</p>
+            <Button onClick={retryBattle}>Retry encounter</Button>
+            <Button onClick={()=>{setRetryBattle(null);returnToInn()}}>Return to inn</Button>
+          </div>:<span>Rolling initiative…</span>}
+        </div>}
         {waitingForStrike && <div role="status" className="fixed inset-0 z-[150] grid place-items-center bg-black/20 text-amber-100">Rolling attack…</div>}
         {rules.showDice && rollCard.length>0 && <div className="fixed pointer-events-none z-[75] left-1/2 -translate-x-1/2 top-[16%] w-[min(90vw,440px)] bg-stone-950/95 rounded-xl border border-amber-600 text-amber-50 p-3 shadow-xl" role="status" data-testid="roll-breakdown">
           {rollCard.slice(-8).map((event,i)=>event.kind==="roll"?
@@ -6980,7 +6886,10 @@ export default function EchoingThreshold() {
               }
             }}
             onPlayerCombatMove={(newPos, movementCost) => {
-              if (!combatState) return;
+              if (!combatState||resolvingTurns.current) return;
+              const link=linkFor(combatState);
+              if(link){void moveOnServer(combatState,link,newPos);return}
+              addActivityLog("Moved "+movementCost+" ft","combat");
               setCombatState(prev => {
                 if (!prev) return prev;
                 return {
@@ -6997,6 +6906,8 @@ export default function EchoingThreshold() {
                 toast({ title: "Cannot Dash", description: "You've already used your action this turn.", variant: "destructive" });
                 return;
               }
+              const link=linkFor(combatState);
+              if(link){void moveOnServer(combatState,link);return}
               const speed = (character as any)?.speed || 30;
               setCombatState(prev => {
                 if (!prev) return prev;

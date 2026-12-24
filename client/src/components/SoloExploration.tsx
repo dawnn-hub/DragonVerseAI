@@ -714,7 +714,6 @@ export function SoloExploration({
       
       if (onPlayerCombatMove) {
         onPlayerCombatMove(newCombatPos, movementCost);
-        addLog(`You move ${movementCost}ft.`, 'combat');
       }
       return;
     }
