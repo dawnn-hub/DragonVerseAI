@@ -642,7 +642,7 @@ export async function getAllMagicItems(): Promise<any[]> {
   
   try {
     while (nextUrl) {
-      const response = await fetch(nextUrl);
+      const response: Response = await fetch(nextUrl);
       if (response.ok) {
         const data = await response.json();
         allItems.push(...(data.results || []));
@@ -1378,7 +1378,7 @@ export async function getAllRacesDetailed(): Promise<RaceDetail[]> {
   
   try {
     while (nextUrl) {
-      const response = await fetch(nextUrl);
+      const response: Response = await fetch(nextUrl);
       if (!response.ok) break;
       
       const data = await response.json();

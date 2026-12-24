@@ -1301,6 +1301,7 @@ export type CoverType = 'none' | 'half' | 'threeQuarters' | 'full';
 
 // Terrain feature types - visual and mechanical modifiers for hex tiles
 export type TerrainFeature = 
+  | "bones" | "crystal" | "bush"
   | 'none'           // Basic terrain
   | 'rocks'          // Rocky outcrop - half cover, doesn't block vision
   | 'boulder'        // Large boulder - three-quarters cover, blocks vision
@@ -1334,6 +1335,9 @@ export interface TerrainFeatureProperties {
 }
 
 export const TERRAIN_FEATURE_REGISTRY: Record<TerrainFeature, TerrainFeatureProperties> = {
+  bones: { name: "Bones", blocksVision: false, cover: "none", walkable: true, difficultTerrain: false, emoji: "🦴", color: "#b9af98" },
+  crystal: { name: "Crystal", blocksVision: false, cover: "half", walkable: false, difficultTerrain: false, emoji: "💎", color: "#739cd3" },
+  bush: { name: "Bush", blocksVision: false, cover: "half", walkable: true, difficultTerrain: true, emoji: "🌿", color: "#426c38" },
   none: { name: 'Open Ground', blocksVision: false, cover: 'none', walkable: true, difficultTerrain: false, emoji: '', color: 'transparent' },
   rocks: { name: 'Rocky Outcrop', blocksVision: false, cover: 'half', walkable: true, difficultTerrain: false, emoji: '🪨', color: '#5a5a5a' },
   boulder: { name: 'Large Boulder', blocksVision: true, cover: 'threeQuarters', walkable: false, difficultTerrain: false, emoji: '⛰️', color: '#4a4a4a' },
@@ -1522,6 +1526,10 @@ export interface DeathSaveState {
 
 // Condition with duration tracking
 export interface ActiveCondition {
+  cantApproachSource?: boolean;
+  condition?: string; // Legacy monster condition key
+  disadvantageOn?: string[];
+  attackBonus?: number;
   id: string; // blinded, charmed, rage, etc.
   name: string;
   source: string; // What caused this condition (spell name, ability, etc.)
@@ -1611,7 +1619,7 @@ export interface DiceRoll {
   rolls: number[];
   modifier: number;
   total: number;
-  type: 'attack' | 'damage' | 'save' | 'check' | 'initiative' | 'healing';
+  type: 'attack' | 'damage' | 'save' | 'check' | "initiative" | "healing" | "modifier";
   advantage?: boolean;
   disadvantage?: boolean;
   criticalHit?: boolean;
@@ -1866,6 +1874,7 @@ export type ConditionType =
   | 'sleep'; // Magical sleep effect
 
 export interface RacialTrait {
+  speedBonus?: number;
   name: string;
   description: string;
   // Ability Score Increases (PHB racial bonuses)

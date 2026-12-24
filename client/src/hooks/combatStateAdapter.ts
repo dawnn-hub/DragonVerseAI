@@ -228,6 +228,7 @@ function convertLegacyAttack(attack: LegacyCombatEnemy['attacks'][0]): Attack {
 function convertLegacyCondition(cond: { id: string; source: string; duration: number }): ActiveCondition {
   return {
     id: validateConditionId(cond.id),
+    name: cond.id,
     source: cond.source,
     duration: cond.duration,
   };
@@ -360,6 +361,7 @@ export function legacyToNewCombatState(
     isActive: legacy.playerCurrentHp > 0,
     conditions: legacy.playerConditions.map(c => ({
       id: validateConditionId(c.id),
+      name: c.id,
       source: c.source,
       duration: c.duration,
       saveEndOfTurn: c.saveDC && c.saveType ? {

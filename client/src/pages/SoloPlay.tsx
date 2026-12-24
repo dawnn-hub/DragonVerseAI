@@ -1327,7 +1327,7 @@ function ExplorationSpellPanel({
   }
   
   // Common cantrip/spell data for tooltips when stored as strings
-  const SPELL_DATA: Record<string, { damage?: string; damageType?: string; description: string; range?: string; school?: string }> = {
+  const SPELL_DATA: Record<string, { level?: number; damage?: string; damageType?: string; description: string; range?: string; school?: string; castingTime?: string; concentration?: boolean }> = {
     'fire bolt': { damage: '1d10', damageType: 'fire', description: 'Hurl a mote of fire at a creature. On hit, target takes fire damage.', range: '120 feet', school: 'Evocation' },
     'ray of frost': { damage: '1d8', damageType: 'cold', description: 'A frigid beam strikes a creature. On hit, it takes cold damage and speed is reduced by 10 feet.', range: '60 feet', school: 'Evocation' },
     'eldritch blast': { damage: '1d10', damageType: 'force', description: 'A beam of crackling energy streaks toward a creature. On hit, target takes force damage.', range: '120 feet', school: 'Evocation' },
@@ -4960,7 +4960,7 @@ interface CombatAction {
   name: string;
   icon: string;
   actionType: 'action' | 'bonus_action' | 'reaction' | 'free' | 'movement';
-  category: 'attack' | 'spell' | 'class_feature' | 'racial' | 'standard' | 'item';
+  category: 'attack' | 'spell' | 'class_feature' | 'subclass_feature' | 'racial' | 'standard' | 'item';
   description: string;
   damage?: string;
   damageType?: string;
@@ -6756,18 +6756,8 @@ function CombatView({
           setLocalHp(result.currentHp);
         }
         
-        // Update combat state with new NPC party member data (including HP changes from damage)
-        if (result.npcPartyMembers) {
-          setCombatState((prev: any) => {
-            if (!prev) return prev; // Guard against null combat state
-            return {
-              ...prev,
-              npcPartyMembers: result.npcPartyMembers,
-              npcPositions: result.npcPositions || prev?.npcPositions || {}
-            };
-          });
-        }
-        
+        // CombatView reads encounter.combatState from the combat query.
+        // Refetch after each turn, including companion damage and movement.
         queryClient.invalidateQueries({ queryKey: ['solo-session', sessionId] });
         queryClient.invalidateQueries({ queryKey: ['combat', sessionId] });
         
@@ -7891,7 +7881,7 @@ function CombatViewWrapper({
         encounter={combatData.encounter}
         combatMap={combatData.combatMap}
         character={character}
-        currentHp={combatData.currentHp || currentHp}
+        currentHp={combatData.currentHp ?? currentHp}
         maxHp={combatData.maxHp || maxHp}
         onCombatEnd={onCombatEnd}
         onCombatEnded={handleCombatEnded}
