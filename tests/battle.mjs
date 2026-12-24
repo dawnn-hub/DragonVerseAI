@@ -234,3 +234,56 @@ console.log("Spell validation, upcasting, bonus spells, Hex, rays, saves, resour
   assert.equal(battle.deathSaves[cleric],undefined);
   console.log("Touch range and downed companion healing passed");
 }
+
+// A lone adventurer's turn must still start when everyone is down.
+function downed(){
+  const {battle,terrain}=createBattle(hero,input,()=>10);
+  battle.frame.hp=0;
+  battle.frame.conditions=[{id:"prone",name:"Prone",duration:-1,source:"fall"}];
+  const actors=battle.initiative.combatants;
+  battle.phase="others";
+  battle.initiative.currentIndex=(actors.findIndex(t=>t.id==="player")+actors.length-1)%actors.length;
+  const advance=face=>advanceBattle(battle,terrain,hero,{kind:"advance"},s=>s===20?face:1);
+  return {battle,advance,terrain};
+}
+{
+  const {battle,advance}=downed();
+  assert.equal(advance(20).phase,"player");
+  assert.equal(battle.frame.hp,1);
+  assert.equal(battle.movement,15);
+  assert.equal(battle.deathSaves.player,undefined);
+}
+{
+  const {battle,advance,terrain}=downed();
+  battle.frame.conditions.push({id:"bless",duration:10,source:"ally",name:"Bless"});
+  advance(9);
+  assert.equal(battle.deathSaves.player.successes,1);
+  for(const face of [1,1]){
+    advanceBattle(battle,terrain,hero,{kind:"end"},()=>1);
+    while(battle.phase==="others")advance(face);
+  }
+  assert.equal(battle.phase,"lost");
+  assert.equal(battle.deathSaves.player.dead,true);
+}
+{
+  const {battle,advance}=downed();
+  battle.deathSaves.player={successes:2,failures:2,stable:false,dead:false};
+  assert.equal(advance(10).phase,"lost");
+  assert.deepEqual(battle.deathSaves.player,{successes:0,failures:0,stable:true,dead:false});
+}
+{
+  const pc={...hero,wis:14,skills:{medicine:{proficient:true}}};
+  const {battle,terrain}=createBattle(pc,{...input,party:[{...ally,id:cleric,currentHp:0}]},()=>10);
+  battle.phase="player";
+  const allyState=battle.frame.party[0];
+  allyState.position={q:3,r:0};
+  const aid=()=>advanceBattle(battle,terrain,pc,{kind:"stabilize",target:cleric},()=>5);
+  assert.throws(aid,RangeError);
+  assert.equal(battle.frame.action,false);
+  allyState.position={q:1,r:0};
+  assert.equal(aid().battle.deathSaves[cleric].stable,true);
+  assert.equal(battle.frame.action,true);
+  assert.equal(allyState.currentHp,0);
+  assert.throws(aid,RangeError);
+}
+console.log("Solo saves, Bless, prone recovery, stabilization, death and Medicine passed");

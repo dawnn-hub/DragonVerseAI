@@ -178,5 +178,8 @@ export function createResolver(die:Die, rules:Rules=defaults) {
     const dc=Math.max(10,Math.floor(damage/2));
     return damage<=0||save(name+" concentration","con",bonus,rules.edition==="2024"?Math.min(30,dc):dc,list);
   }
-  return {events,attack,save,damage,concentration,roll};
+  function deathRoll(name:string,list:Status[]){
+    return check(name+" · Death save",[],active(list),[],[],true);
+  }
+  return {events,attack,save,damage,concentration,roll,deathRoll};
 }

@@ -279,7 +279,7 @@ export interface DeathSaveState {
   dead: boolean;
 }
 
-export function rollDeathSave(currentState: DeathSaveState, face?:number): {
+export function rollDeathSave(currentState: DeathSaveState, face?:number, modifier=0): {
   newState: DeathSaveState;
   roll: number;
   result: 'success' | 'failure' | 'stable' | 'revived' | 'dead' | 'double_failure';
@@ -309,7 +309,7 @@ export function rollDeathSave(currentState: DeathSaveState, face?:number): {
       result = 'double_failure';
       message = `Natural 1! Two failures. (${newState.failures}/3 failures)`;
     }
-  } else if (roll >= 10) {
+  } else if (roll + modifier >= 10) {
     // Success
     newState.successes += 1;
     if (newState.successes >= 3) {

@@ -80,3 +80,14 @@ for(const [target,required,densities] of [["Giant Spider",8,["low","medium","hig
   console.log({target,matches,required});
   assert.ok(matches>=required);
 }
+
+const {hourMs,restWindow}=await import("../shared/expedition.ts");
+assert.equal(restMember({...hurt,currentHp:0},true).currentHp,0);
+assert.equal(restMember({...hurt,spent:4},true,()=>0,"2024").spent,0);
+const night=restWindow({},true,0);
+assert.equal(night.elapsedHours,8);
+assert.equal(restWindow(night,true,0).waitMinutes,960);
+const breakTime=restWindow(night,false,0);
+assert.equal(restWindow(breakTime,true,0).waitMinutes,900);
+assert.equal(restWindow(breakTime,true,15*hourMs).waitMinutes,0);
+console.log("Rest timing, zero HP and edition-specific Hit Dice passed");

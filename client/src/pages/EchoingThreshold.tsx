@@ -11,7 +11,7 @@ import {effectiveAC,active, cannotAct, createResolver, damageType as typedDamage
 import {BUFF_REGISTRY} from "@shared/data/buffRegistry";
 import {getRacialTraits} from "@shared/schema";
 import {calculateSavingThrow as heroSave} from "@shared/combatStats";
-import { castTier, restMember } from "@shared/expedition";
+import { castTier, hitDie, hourMs, restWindow, restMember, type RestClock } from "@shared/expedition";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Link, useParams } from "wouter";
@@ -87,7 +87,7 @@ import { SceneLayerManager, type ZoneType } from "@/lib/SceneLayerManager";
 import { VisualSceneComposer, type BiomeType as ComposerBiomeType } from "@/lib/VisualSceneComposer";
 import SceneRenderer from "@/components/SceneRenderer";
 import { LootDialog, DefeatDialog } from "@/components/dialogs/GameDialogs";
-import { getGameTimeFromReal, type GameTime } from "@shared/gameTime";
+import { GAME_TIME_SCALE, getGameTimeFromReal, type GameTime } from "@shared/gameTime";
 import { 
   processAllEnemyTurns, 
   type AIEnemy, 
@@ -301,7 +301,7 @@ interface CombatState {
   playerMaxHp: number;
   playerTemporaryHp: number;
   playerConditions: { id: string; name: string; source: string; duration: number; saveDC?: number; saveType?: string }[];
-  playerDeathSaves: { successes: number; failures: number; stable: boolean };
+  playerDeathSaves: { successes: number; failures: number; stable: boolean; dead?:boolean };
   playerIsUnconscious: boolean;
   playerConcentration?: { spellName: string; spellLevel: number; roundsCast: number };
   playerHasUsedReaction: boolean;
@@ -341,7 +341,7 @@ interface CombatCompanion {
   hasDisengaged: boolean;
   hasDodged: boolean;
   isUnconscious: boolean;
-  deathSaves: { successes: number; failures: number; stable: boolean };
+  deathSaves: { successes: number; failures: number; stable: boolean; dead?:boolean };
   conditions: { id: string; name: string; source: string; duration: number; saveDC?: number; saveType?: string }[];
   concentration?: { spellName: string; spellLevel: number; roundsCast: number };
   spellSlots: Record<string, { used: number; max: number }>;
@@ -1329,8 +1329,8 @@ function applyPlayerDamage(
   return { newHp, newTempHp, damageLog, isUnconscious, massiveDamage };
 }
 
-function rollDeathSave(currentSaves: { successes: number; failures: number; stable: boolean }): { 
-  newSaves: { successes: number; failures: number; stable: boolean };
+function rollDeathSave(currentSaves: { successes: number; failures: number; stable: boolean; dead?:boolean }): { 
+  newSaves: { successes: number; failures: number; stable: boolean; dead?:boolean };
   roll: number;
   result: 'success' | 'failure' | 'critical_success' | 'critical_failure' | 'stable' | 'dead';
   message: string;
@@ -1475,10 +1475,10 @@ function rollD20WithAdvantage(
 }
 
 function rollCompanionDeathSave(
-  currentSaves: { successes: number; failures: number; stable: boolean },
+  currentSaves: { successes: number; failures: number; stable: boolean; dead?:boolean },
   companionName: string
 ): { 
-  newSaves: { successes: number; failures: number; stable: boolean };
+  newSaves: { successes: number; failures: number; stable: boolean; dead?:boolean };
   roll: number;
   result: 'success' | 'failure' | 'critical_success' | 'critical_failure' | 'stable' | 'dead';
   message: string;
@@ -2050,13 +2050,6 @@ export default function EchoingThreshold() {
     });
   }, []);
   
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setGameTime(getGameTimeFromReal());
-    }, 60000);
-    return () => clearInterval(interval);
-  }, []);
-  
   const bossPhaseControllerRef = useRef<BossPhaseController | null>(null);
   const bossListenerUnsubscribeRef = useRef<(() => void) | null>(null);
   const vfxManagerRef = useRef<VFXManager | null>(null);
@@ -2271,7 +2264,7 @@ export default function EchoingThreshold() {
   const character = data?.character;
 
   // The inn and exploration screens outlive individual combat states.
-  type Expedition = {wind?:boolean;rages?:number;lay?:number;hp?:number; spent:number; companions:Record<string,CombatCompanion>; spentByNpc:Record<string,number>};
+  type Expedition = RestClock & {wind?:boolean;rages?:number;lay?:number;hp?:number; spent:number; companions:Record<string,CombatCompanion>; spentByNpc:Record<string,number>};
   const saveKey = "threshold-party-v1:" + id;
   const [expedition, setExpedition] = useState<Expedition>(() => {
     try { const saved = sessionStorage.getItem(saveKey); if (saved) return JSON.parse(saved); } catch {}
@@ -2289,33 +2282,59 @@ export default function EchoingThreshold() {
     const next = freshCompanion(...args);
     const last = expedition.companions[next.id];
     if (!last) return next;
-    return {...next, currentHp:Math.min(last.currentHp,next.maxHp), isUnconscious:last.currentHp<=0,
+    return {...next, deathSaves:last.deathSaves, currentHp:Math.min(last.currentHp,next.maxHp), isUnconscious:last.currentHp<=0,
       isActive:last.currentHp>0, spellSlots:structuredClone(last.spellSlots), classResources:structuredClone(last.classResources)};
+  };
+  const [spendingDice,setSpendingDice]=useState(false);
+  useEffect(()=>{
+    const update=()=>setGameTime(getGameTimeFromReal(Date.now()+(expedition.elapsedHours??0)*hourMs/GAME_TIME_SCALE));
+    update();
+    const timer=setInterval(update,10000);
+    return ()=>clearInterval(timer);
+  },[expedition.elapsedHours]);
+  const checkRest=(long:boolean)=>{
+    if(combatState||opening)return "Finish the encounter first.";
+    if(expedition.hp===0)return "You need at least 1 HP. Seek aid at the inn.";
+    const wait=restWindow(expedition,long,Date.now()*GAME_TIME_SCALE).waitMinutes;
+    if(wait)return "Another long rest is available in "+Math.floor(wait/60)+"h "+wait%60+"m of game time.";
   };
   const recover = (long:boolean) => {
     if (!character || combatState) return;
-    setExpedition(old => {
-      const maxHp = calculateMaxHP(character);
-      const hero = restMember({...character, currentHp:old.hp ?? maxHp, maxHp, spent:old.spent}, long);
-      const spentByNpc = {...old.spentByNpc};
-      const companions = {...old.companions};
-      for (const npc of partyMembers) {
-        const base = freshCompanion(npc, {q:0,r:0}, 0);
-        const last = companions[base.id] ?? base;
-        const rested = restMember({...last, con:last.abilityScores.con, spent:spentByNpc[base.id] ?? 0}, long);
-        spentByNpc[base.id] = rested.spent;
-        companions[base.id] = {...(long ? base : last), currentHp:rested.currentHp,
-          spellSlots:long || npc.class.toLowerCase()==="warlock" ? base.spellSlots : last.spellSlots};
+    const {elapsedHours,lastLongEnd}=restWindow(expedition,long,Date.now()*GAME_TIME_SCALE);
+    const maxHp=calculateMaxHP(character);
+    const member={...character,currentHp:expedition.hp??maxHp,maxHp,spent:expedition.spent};
+    const hero=long?restMember(member,true,Math.random,rules.edition):member;
+    const spentByNpc={...expedition.spentByNpc},companions={...expedition.companions};
+    for(const npc of partyMembers){
+      const base=freshCompanion(npc,{q:0,r:0},0);
+      const last=companions[base.id]??base;
+      if(last.currentHp<=0)continue;
+      const rested=restMember({...last,con:last.abilityScores.con,spent:spentByNpc[base.id]??0},long,Math.random,rules.edition);
+      spentByNpc[base.id]=rested.spent;
+      const resources={...last.classResources};
+      for(const key of ["actionSurge","secondWind","channelDivinity","kiPoints","wildShapeUses","bardicInspiration"] as const){
+        if(key==="bardicInspiration"&&npc.level<5)continue;
+        const pool=resources[key];
+        if(pool)resources[key]={...pool,current:pool.max};
       }
-      return {hp:hero.currentHp,spent:hero.spent,spentByNpc,companions,lay:long?0:old.lay,rages:long?0:old.rages,wind:false};
-    });
+      companions[base.id]={...(long?base:last),currentHp:rested.currentHp,
+        classResources:long?base.classResources:resources,
+        spellSlots:long||npc.class.toLowerCase()==="warlock"?base.spellSlots:last.spellSlots};
+    }
+    setExpedition({...expedition,elapsedHours,lastLongEnd,hp:hero.currentHp,spent:hero.spent,spentByNpc,companions,
+      lay:long?0:expedition.lay,rages:long?0:rules.edition==="2024"?Math.max(0,(expedition.rages??0)-1):expedition.rages,wind:false});
+    setSpendingDice(!long&&hero.currentHp<maxHp&&hero.spent<hero.level);
   };
-
-  const { handleShortRest, handleLongRest } = useRestMechanics({
-    character: character ?? null,
-    recover, queryClient,
-    toast
-  });
+  const {handleShortRest,handleLongRest}=useRestMechanics({character:character??null,recover,checkRest,queryClient,toast});
+  const spendHitDie=()=>{
+    if(!character||combatState||!spendingDice)return;
+    const maxHp=calculateMaxHP(character);
+    const sides=hitDie(character.class),roller=createResolver(liveDie,rules);
+    const roll=roller.roll("Hit Die",sides,1,getAbilityMod(character.con));
+    const healed=restMember({...character,currentHp:expedition.hp??maxHp,maxHp,spent:expedition.spent},false,()=>(roll.kept-1)/sides);
+    setExpedition({...expedition,hp:healed.currentHp,spent:healed.spent});
+    toast({title:"Hit Die · "+roll.kept+" on d"+sides,description:"Recovered "+(healed.currentHp-(expedition.hp??maxHp))+" HP."});
+  };
 
   // Initialize encounteredMonsters from character data when it loads
   useEffect(() => {
@@ -5435,6 +5454,9 @@ export default function EchoingThreshold() {
       if(closedBattle.current===combatState.battle)return;
       closedBattle.current=combatState.battle;
       void endCombatGlobal(phase==="won",combatState.enemies);
+    }else if(phase==="player"&&!combatState.playerCurrentHp){
+      const timer=setTimeout(()=>void advanceServer({kind:"end"}),rules.showDice?1800:650);
+      return ()=>clearTimeout(timer);
     }else if(phase==="opening"||phase==="others"){
       const timer=setTimeout(()=>void advanceServer({kind:"advance"}),rules.showDice?1250:350);
       return ()=>clearTimeout(timer);
@@ -5444,6 +5466,10 @@ export default function EchoingThreshold() {
   const endPlayerTurnGlobal = useCallback(async () => {
     if (!combatState || !isPlayerTurnGlobal || !character) return;
     
+    if(linkFor(combatState)){
+      await advanceServer({kind:"end"});
+      return;
+    }
     // Check for defeat: player unconscious/dead with no active companions
     if (combatState.playerIsUnconscious || combatState.playerCurrentHp <= 0) {
       const hasActiveCompanions = combatState.companions?.some(c => c.isActive && !c.isUnconscious);
@@ -5467,10 +5493,6 @@ export default function EchoingThreshold() {
       }
     }
     
-    if(linkFor(combatState)){
-      await advanceServer({kind:"end"});
-      return;
-    }
     console.log('[END TURN] Starting turn processing...');
     console.log('[END TURN] Turn order:', combatState.turnOrder);
     console.log('[END TURN] Current turn index:', combatState.currentTurnIndex);
@@ -5745,7 +5767,7 @@ export default function EchoingThreshold() {
   }, [getSpellcastingAbilityScore]);
 
   // Comprehensive spell resolution for combat
-  const playerAction=useCallback(async(command:Extract<Command,{kind:"cast"|"ability"|"drink"}>)=>{
+  const playerAction=useCallback(async(command:Extract<Command,{kind:"cast"|"ability"|"drink"|"stabilize"}>)=>{
     if(!combatState||resolvingTurns.current)return false;
     const link=linkFor(combatState);
     if(!link)return false;
@@ -5807,7 +5829,7 @@ export default function EchoingThreshold() {
     // Determine cast level (use spell's base level if not specified or if cantrip)
     const castLevel = castTier(spellEffect.level, spellLevel, getSpellSlots(character.class, character.level));
     
-    if(combatState.battle){
+    if(combatState.serverPhase){
       const friendly=spellEffect.type==="healing"||spellEffect.type==="buff";
       const ally=targetCompanionId&&!targetCompanionId.startsWith("companion-")?"companion-"+targetCompanionId:targetCompanionId;
       const target=friendly?(spellEffect.selfOnly||spellEffect.targetType==="self"?"player":ally??"player"):
@@ -6053,7 +6075,7 @@ export default function EchoingThreshold() {
   const useCombatAbility=useCallback((name:string)=>{
     if(!character || !combatState || !isPlayerTurnGlobal || resolvingTurns.current ||
         combatState.playerCurrentHp<=0 || cannotAct(active(combatState.playerConditions))) return;
-    if(combatState.battle){
+    if(combatState.serverPhase){
       if(name==="Dodge"||name==="Rage"||name==="Lay on Hands"||name==="Second Wind")
         void playerAction({kind:"ability",name});
       else toast({title:"Ability unavailable",description:name});
@@ -6140,7 +6162,7 @@ export default function EchoingThreshold() {
           
           if (isHealingSpell || isSelfSpell || isBuffSpell) {
             // Healing spells can target companions - pass selected companion ID if one is selected
-            const healTargetId = (isHealingSpell || (combatState.battle && isBuffSpell)) && selectedCompanion ? selectedCompanion.id : null;
+            const healTargetId = (isHealingSpell || (combatState.serverPhase && isBuffSpell)) && selectedCompanion ? selectedCompanion.id : null;
             resolveSpellCast(action.name, action.spellLevel || 1, null, isBonusAction, healTargetId);
           } else if (isAreaSpell) {
             // The server uses the selected enemy as the aim point.
@@ -6179,7 +6201,7 @@ export default function EchoingThreshold() {
         useCombatAbility("Dodge");
         break;
       case 'consumable':
-        if(combatState?.battle){void playerAction({kind:"drink",name:action.name});break;}
+        if(combatState?.serverPhase){void playerAction({kind:"drink",name:action.name});break;}
         toast({ title: "Use Item", description: `Using ${action.name}...` });
         addActivityLog(`${character.name} uses ${action.name}`, 'loot');
         break;
@@ -6295,6 +6317,10 @@ export default function EchoingThreshold() {
   const handleQuestEncounterTrigger = useCallback(async (encounterId: string, position: { q: number; r: number }) => {
     if (!character) return;
     
+    if(expedition.hp===0){
+      toast({title:"You need aid at the inn before another encounter."});
+      return;
+    }
     // Use orchestrator to trigger the encounter - this sets activeEncounter and isInCombat
     const encounter = questOrchestrator.triggerEncounterById(encounterId);
     if (!encounter) return;
@@ -6325,7 +6351,8 @@ export default function EchoingThreshold() {
       const setup={...plan,resources:{lay:expedition.lay??0,rages:expedition.rages??0,wind:!!expedition.wind},checkpoint:questOrchestrator.serialize()??undefined,requestId:crypto.randomUUID(),quest:activeQuest.id,zone:zoneId,encounter:encounterId,
         origin:{q:position.q,r:position.r},hp:expedition.hp??calculateMaxHP(character),
         rules:{edition:rules.edition,flanking:rules.flanking,autoDodge:rules.autoDodge},
-        party:team.map(({id,name,class:cls,level,currentHp,maxHp,spellSlots,classResources})=>({id,name,class:cls,level,currentHp,maxHp,
+        party:team.map(({id,name,class:cls,level,currentHp,maxHp,spellSlots,classResources,deathSaves})=>({id,name,class:cls,level,currentHp,maxHp,
+          fallen:currentHp?undefined:deathSaves,
           wind:classResources.secondWind?.current===0,used:Object.fromEntries(Object.entries(spellSlots).map(([k,v])=>[k,v.used]))}))};
       const begin=async()=>{
         setOpening(true);setRetryBattle(null);
@@ -6476,6 +6503,24 @@ export default function EchoingThreshold() {
       return (
         <>
         {reactionDialog}
+        <Dialog open={spendingDice&&!combatState} onOpenChange={setSpendingDice}>
+          <DialogContent className="bg-stone-950 border-amber-800 text-amber-100 max-w-sm">
+            <DialogHeader>
+              <DialogTitle>Short rest · Hit Dice</DialogTitle>
+              <DialogDescription className="text-amber-200">
+                {expedition.hp} / {calculateMaxHP(character)} HP · {character.level-expedition.spent} dice left.
+                Each roll adds your Constitution modifier ({getAbilityMod(character.con)}).
+              </DialogDescription>
+            </DialogHeader>
+            <Button disabled={expedition.spent>=character.level||(expedition.hp??0)>=calculateMaxHP(character)}
+              onClick={spendHitDie}>Spend 1d{hitDie(character.class)}</Button>
+            <Button variant="outline" onClick={()=>setSpendingDice(false)}>Finish rest</Button>
+          </DialogContent>
+        </Dialog>
+        <DefeatDialog open={showDefeatDialog} onReturnToInn={()=>{
+          setShowDefeatDialog(false);
+          returnToInn();
+        }}/>
         {(opening||retryBattle)&&<div className="fixed inset-0 z-[151] grid place-items-center bg-black/70 text-amber-100">
           {retryBattle?<div className="rounded-lg p-5 bg-stone-950 border border-amber-700">
             <p>Couldn’t open the encounter.</p>
@@ -6496,10 +6541,26 @@ export default function EchoingThreshold() {
             <span className="text-amber-50 font-semibold">{isPlayerTurnGlobal?"Your turn":combatState.initiativeState?.combatants[combatState.currentTurnIndex]?.name}</span>
           </div>
           {combatState.playerIsUnconscious&&<p className="text-sm text-red-200 mt-1">
-            {combatState.playerDeathSaves.stable?"Stable":"Death saves · "+combatState.playerDeathSaves.successes+" successes · "+combatState.playerDeathSaves.failures+" failures"}
-            {isPlayerTurnGlobal?" · End turn to continue":""}
+            {combatState.playerDeathSaves.dead?"Dead":combatState.playerDeathSaves.stable?"Stable":"Death saves · "+combatState.playerDeathSaves.successes+" successes · "+combatState.playerDeathSaves.failures+" failures"}
+            {isPlayerTurnGlobal?" · Turn passes automatically":""}
           </p>}
         </div>}
+        {combatState?.serverPhase==="player"&&combatState.playerCurrentHp>0&&
+          combatState.companions?.some(a=>!a.currentHp)&&
+          <div className="fixed top-20 right-4 z-[73] space-y-2">
+            {combatState.companions.filter(a=>!a.currentHp).map(a=>{
+              const near=companionHexDistance(combatState.playerCombatPosition,a.position)<=1;
+              return <div key={a.id} className="rounded-md border border-amber-800 bg-stone-950 p-3 text-sm text-amber-100">
+                <strong>{a.name}</strong> · {a.deathSaves.dead?"Dead":a.deathSaves.stable?"Stable at 0 HP":
+                  a.deathSaves.successes+" saves · "+a.deathSaves.failures+" failures"}
+                {!a.deathSaves.stable&&!a.deathSaves.dead&&<Button size="sm" className="mt-2 block"
+                  disabled={!near||turnBusy||combatState.playerActionUsed||!!combatState.attacksUsed}
+                  onClick={()=>void playerAction({kind:"stabilize",target:a.id})}>
+                  {near?"Stabilize · Medicine DC 10 · Action":"Move within 5 ft to stabilize"}
+                </Button>}
+              </div>;
+            })}
+          </div>}
         {waitingForStrike && <div role="status" className="fixed inset-0 z-[150] grid place-items-center bg-black/20 text-amber-100">Rolling attack…</div>}
         {rules.showDice && rollCard.length>0 && <div className="fixed pointer-events-none z-[75] left-1/2 -translate-x-1/2 top-[16%] w-[min(90vw,440px)] bg-stone-950/95 rounded-xl border border-amber-600 text-amber-50 p-3 shadow-xl" role="status" data-testid="roll-breakdown">
           {rollCard.slice(-8).map((event,i)=>event.kind==="roll"?
@@ -6782,7 +6843,7 @@ export default function EchoingThreshold() {
             onUseAbility={useCombatAbility}
             onUseItem={async (itemName) => {
               if (!character) return;
-              if(combatState?.battle){await playerAction({kind:"drink",name:itemName});return;}
+              if(combatState?.serverPhase){await playerAction({kind:"drink",name:itemName});return;}
               
               const itemEffects: Record<string, { dice: number; sides: number; bonus: number; type: 'heal' | 'buff'; description: string }> = {
                 'Potion of Healing': { dice: 2, sides: 4, bonus: 2, type: 'heal', description: 'Restores HP' },
@@ -9949,6 +10010,14 @@ export default function EchoingThreshold() {
         </div>
 
         <div className="absolute bottom-4 right-4 flex flex-col gap-2">
+          {(expedition.hp===0||Object.values(expedition.companions).some(c=>c.currentHp===0))&&
+            <Button onClick={()=>{
+              setExpedition(old=>({...old,hp:old.hp===0?1:old.hp,
+                companions:Object.fromEntries(Object.entries(old.companions).map(([key,c])=>[key,c.currentHp?c:{
+                  ...c,currentHp:1,isActive:true,isUnconscious:false,deathSaves:{stable:false,successes:0,failures:0}
+                }]))}));
+              toast({title:"Inn rescue · house rule",description:"Fallen party members return with 1 HP. No slots or class resources restored."});
+            }}>Inn rescue · return fallen allies to 1 HP</Button>}
           <Button
             variant="outline"
             className="border-amber-700 text-amber-200 hover:bg-amber-900/50"

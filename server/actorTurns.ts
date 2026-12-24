@@ -1,10 +1,11 @@
+import {defeated,dying,stabilize} from "./firstAid";
 import {rollDeathSave,createInitialDeathSaveState} from "@shared/combat";
 import {calculateAC,calculateSavingThrow,getAbilityMod} from "@shared/combatStats";
 import {checkFlanking,hexDistance} from "@shared/combatAI";
 import {SPELL_TO_BUFF_MAP} from "@shared/data/buffRegistry";
 import {innParty} from "@shared/innParty";
 import {MONSTER_REGISTRY} from "@shared/monsterRegistry";
-import {getAttackCount} from "@shared/npcCompanions";
+import {getAttackCount,getScaledAbilityScores,NPC_CLASS_TEMPLATES} from "@shared/npcCompanions";
 import {getRacialTraits,type Character} from "@shared/schema";
 import {consumeSpellSlot,findLowestAvailableSlot,getSpellSlots} from "@shared/spellcasting";
 import {spellBudget} from "@shared/rulesEngine/casting";
@@ -27,7 +28,9 @@ function deathSave(b:Battle,id:string,r:Engine){
   const entry=saves[id]??createInitialDeathSaveState();
   if(entry.stable||entry.dead)return false;
   const name=b.initiative.combatants.find(t=>t.id===id)!.name;
-  const {newState,result}=rollDeathSave(entry,r.roll(name+" · Death save",20).kept);
+  const conditions=id==="player"?b.frame.conditions:b.frame.party.find(a=>a.id===id)!.conditions;
+  const roll=r.deathRoll(name,conditions);
+  const {newState,result}=rollDeathSave(entry,roll.kept,roll.bonus);
   if(result==="revived"){
     delete saves[id];
     effect(r,name+" regains 1 HP and wakes up");
@@ -41,9 +44,20 @@ function deathSave(b:Battle,id:string,r:Engine){
 }
 function fall(b:Battle,id:string,excess:number,max:number,r:Engine){
   const saves=b.deathSaves??={};
+  const conditions=id==="player"?b.frame.conditions:b.frame.party.find(a=>a.id===id)!.conditions;
+  if(!active(conditions).has("prone"))conditions.push({id:"prone",name:"Prone",duration:-1,source:"fall"});
   saves[id]={...createInitialDeathSaveState(),dead:excess>=max};
   const name=b.initiative.combatants.find(t=>t.id===id)!.name;
   effect(r,name+(saves[id].dead?" died from massive damage":" falls unconscious"));
+}
+// A creature knocked out falls prone. Healing restores consciousness
+// immediately but standing still costs half of its speed on its turn.
+function stand(conditions:Actor["conditions"],name:string,r:Engine){
+  const ids=active(conditions);
+  if(!ids.has("prone")||ids.has("grappled")||ids.has("restrained")||cannotAct(ids))return false;
+  for(let i=conditions.length-1;i>=0;i--)if(conditions[i].id==="prone")conditions.splice(i,1);
+  effect(r,name+" stands · half movement spent");
+  return true;
 }
 function defenses(b:Battle){
   const f=b.frame;
@@ -156,6 +170,17 @@ function companionTurn(b:Battle,map:Terrain,a:Actor,r:Engine){
       effect(r,nameOf(b,ally)+" recovers to "+ally.currentHp+" HP");
     }
   }
+  // Offer first aid when healing did not reach a downed ally. Prefer the
+  // creature with the fewest failures left before death.
+  const rescue=allies.filter(x=>!x.currentHp&&dying(b,x.id)&&distance(a,x)<=5)
+    .sort((x,y)=>(b.deathSaves?.[y.id]?.failures??0)-(b.deathSaves?.[x.id]?.failures??0))[0];
+  if(rescue){
+    const template=NPC_CLASS_TEMPLATES[cls];
+    const wis=template?getScaledAbilityScores(template.baseStats,template.primaryAbility,npc.level).wis:10;
+    stabilize(b,r,npc.name,rescue,getAbilityMod(wis),a.conditions);
+    return;
+  }
+  const speed=stand(a.conditions,npc.name,r)?15:30;
   let sneak=false;
   for(let i=0;i<getAttackCount(cls,npc.level);i++){
     const threats=f.enemies.filter(t=>t.currentHp).sort((x,y)=>distance(a,x)-distance(a,y)||x.currentHp-y.currentHp);
@@ -164,7 +189,7 @@ function companionTurn(b:Battle,map:Terrain,a:Actor,r:Engine){
     const def=b.monsters.find(m=>m.id===t.id)!;
     const monster=MONSTER_REGISTRY[def.template];
     const range=cls==="ranger"?150:cls==="wizard"?120:cls==="cleric"?60:5;
-    if(!i&&distance(a,t)>range)pursue(b,map,a,t,30,r);
+    if(!i&&distance(a,t)>range)pursue(b,map,a,t,speed,r);
     const feet=distance(a,t),close=feet<=5;
     const thrown=!close&&["fighter","rogue"].includes(cls);
     if(feet>(thrown?20:range)){effect(r,npc.name+" cannot reach "+def.name);return;}
@@ -227,7 +252,7 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     if(b.pending)return r.events;
   }
   actor.hasActed=true;
-  if(b.deathSaves?.player?.dead||(!f.hp&&!f.party.some(a=>a.currentHp))){
+  if(defeated(b)){
     b.phase="lost";effect(r,"The party has fallen.");return r.events;
   }
   if(!f.enemies.some(a=>a.currentHp)){b.phase="won";return r.events;}
@@ -245,7 +270,8 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     const focus=f.focus&&SPELL_TO_BUFF_MAP[f.focus.spellName.toLowerCase()];
     if(focus&&![...f.conditions,...[...f.enemies,...f.party].flatMap(x=>x.conditions)].some(x=>x.id===focus))delete f.focus;
     if(!f.hp&&deathSave(b,"player",r))f.hp=1;
-    if(b.deathSaves?.player?.dead)b.phase="lost";
+    if(f.hp&&stand(f.conditions,hero.name,r))b.movement=15;
+    if(defeated(b))b.phase="lost";
     else effect(r,"Round "+b.round+(f.hp?" · Your turn":" · Unconscious · End turn to continue"));
   }else b.phase="others";
   return r.events;

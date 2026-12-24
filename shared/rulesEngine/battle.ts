@@ -16,7 +16,9 @@ export const setup=z.object({
   checkpoint:z.string().max(60000).optional(),
   requestId:z.string().uuid(),quest:id,zone:id,encounter:id,salt:id,levels:z.array(level).min(1).max(12),
   origin:pos,hp,rules:z.object({edition:z.enum(["2014","2024"]),flanking:z.boolean(),autoDodge:z.boolean().default(true)}),
-  party:z.array(z.object({id,name:id,class:id,level,currentHp:hp,maxHp:hp,used:z.record(z.string(),hp).optional(),wind:z.boolean().optional()})).max(10)
+  party:z.array(z.object({id,name:id,class:id,level,currentHp:hp,maxHp:hp,
+    fallen:z.object({successes:hp.max(3),failures:hp.max(4),stable:z.boolean(),dead:z.boolean().optional()}).optional(),
+    used:z.record(z.string(),hp).optional(),wind:z.boolean().optional()})).max(10)
 }).strict();
 export type Setup=z.infer<typeof setup>;
 
@@ -34,6 +36,7 @@ export const command=z.discriminatedUnion("kind",[
   z.object({kind:z.literal("cast"),spell:id,tier:z.number().int().min(0).max(9),target:id}).strict(),
   z.object({kind:z.literal("ability"),name:z.enum(["Dodge","Rage","Second Wind","Lay on Hands"])}).strict(),
   z.object({kind:z.literal("drink"),name:id}).strict(),
+  z.object({kind:z.literal("stabilize"),target:id}).strict(),
   z.object({kind:z.literal("strike"),target:id}).strict(),
   z.object({kind:z.literal("move"),to:pos}).strict(),
   z.object({kind:z.literal("dash")}).strict(),

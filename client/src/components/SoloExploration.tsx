@@ -258,7 +258,7 @@ export function SoloExploration({
   const [selectedHex, setSelectedHex] = useState<{ q: number; r: number } | null>(null);
   const [highlightedHexes, setHighlightedHexes] = useState<Set<string>>(new Set());
   const [hexMovementData, setHexMovementData] = useState<Map<string, ReachableHex>>(new Map());
-  const [isResting, setIsResting] = useState(false);
+
   const [entities, setEntities] = useState<{
     id: string;
     name: string;
@@ -943,21 +943,8 @@ export function SoloExploration({
   }, [zone, lootedHexes, character.level, questInfo, addNarrativeEntry, addLog, onChestLoot, portalData, onPortalUse]);
   
   const handleRest = useCallback((type: 'short' | 'long') => {
-    if (combatState || isResting) return;
-    setIsResting(true);
-    
-    if (type === 'short') {
-      addLog(`You take a short rest, catching your breath...`, 'rest');
-    } else {
-      addLog(`You set up camp for a long rest...`, 'rest');
-    }
-    
-    setTimeout(() => {
-      setIsResting(false);
-      onRest?.(type);
-
-    }, type === 'short' ? 1000 : 2000);
-  }, [addLog, onRest, combatState, isResting]);
+    if(!combatState)onRest?.(type);
+  }, [onRest, combatState]);
   
   const handleHexHover = useCallback((q: number, r: number | null) => {
     if (r === null) {

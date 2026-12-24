@@ -10,7 +10,13 @@ New regular quest battles resolve enemy and inn companion turns on the server. T
 
 Regular encounters now accept cast, ability and drink commands. The server rejects client frame updates. Spell slots and potion quantities commit with the battle receipt. The server checks the saved spellbook and applies supported effects. Projectiles use a single selected target. Offensive areas affect enemies only. The selected enemy sets the center or direction. Bless and Bane fill extra targets in roster order. Secondary effects of damage spells still need individual rules.
 
-**Next dependency** — persist an expedition on the server. The browser still supplies the expedition seed, entry location, initial party resources and quest progress. The inn reload restores the encounter and its original quest checkpoint, not all exploration state. Save looted hexes, exploration visibility, and class resource history with the expedition. Move quest rewards and completion into the same transaction as victory. Special bosses, travel and legacy encounters still use the older paths. Watch codes show player weapon results only.
+**Combat first.** Ordinary solo encounters now keep initiative running at zero HP for death saves. Enemies currently prioritize conscious targets. A natural 20 returns a combatant to play, with half movement spent standing if possible. Players can spend an action to stabilize an adjacent companion. Nearby NPCs can attempt the same check. Hero death or a party with only dead or stable members ends the encounter. The inn offers an explicit rescue house rule, separate from rests.
+
+The expedition clock advances one hour for short rests and eight for long rests. Players spend Hit Dice individually, while injured companions spend one automatically if available. The clock, HP and class resources still use browser session storage. Spell slots use the character record.
+
+**Next combat work** — address opportunity attacks and Disengage, reaction timing and interrupted movement. Continue zero-HP rules for damage to unconscious targets, recovery after stabilization, and post-victory treatment. Track duration and interruptions during rests. Keep the 2024 preview separate from 2014.
+
+**Persistence dependency** — persist an expedition on the server. The browser still supplies the expedition seed, entry location, initial party resources and quest progress. The inn reload restores the encounter and its original quest checkpoint, not all exploration state. Save looted hexes, exploration visibility, and class resource history with the expedition. Move quest rewards and completion into the same transaction as victory. Special bosses, travel and legacy encounters still use the older paths. Watch codes show player weapon results only.
 
 Use `node --import tsx tests/battle.mjs` for a focused reducer check. Set TEST_ORIGIN only for a disposable server with the schema applied to include the concurrent command and journal checks.
 
@@ -32,6 +38,7 @@ Use `node --import tsx tests/battle.mjs` for a focused reducer check. Set TEST_O
 2. **Spells and recovery**
    - [x] Check prepared or known spells, slot availability, tier, target distance and turn limits in regular encounters. Resolve direct damage, healing, selected buffs and debuffs, upcasting, separate rays, shared area rolls and individual saves.
    - [ ] Validate components, class-specific spell access and pact progression against the character build. Add split targets, secondary effects, ongoing effects, summons, counterspells and dispels. Expand 2024 rules.
+   - [x] Add optional player Hit Dice, long-rest HP eligibility and timing, edition-specific Hit Die restoration and companion short-rest resource resets in regular exploration.
    - [ ] Preview and enforce the same hex templates for lines, cones, bursts, walls, elevation, allies and obstructions. Persist hit dice, class resources and short/long rest recovery.
    - **Exit check** — cast, upcast, interrupt concentration, finish combat, reload and rest. HP and slots change only for recorded reasons.
 3. **Character rules and customization**

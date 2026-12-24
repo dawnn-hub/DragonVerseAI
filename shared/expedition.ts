@@ -1,11 +1,26 @@
 import type {Character, EquipmentItem} from "./schema";
 
+export const hourMs=3600000;
+export type RestClock={elapsedHours?:number;lastLongEnd?:number};
+export function restWindow(clock:RestClock,long:boolean,worldMs:number){
+  const now=worldMs+(clock.elapsedHours??0)*hourMs;
+  const wait=long&&clock.lastLongEnd!==undefined?Math.max(0,clock.lastLongEnd+16*hourMs-now):0;
+  const duration=long?8:1;
+  return {waitMinutes:Math.ceil(wait/60000),elapsedHours:(clock.elapsedHours??0)+duration,
+    lastLongEnd:long?now+duration*hourMs:clock.lastLongEnd};
+}
+
+export function hitDie(cls:string){
+  return ({barbarian:12, fighter:10, ranger:10, paladin:10, wizard:6, sorcerer:6} as Record<string,number>)[cls.toLowerCase()] ?? 8;
+}
+
 type Member = {currentHp:number; maxHp:number; class:string; level:number; con:number; spent:number};
-export function restMember(member: Member, long: boolean, random = Math.random): Member {
+export function restMember(member: Member, long: boolean, random = Math.random, edition:"2014"|"2024"="2014"): Member {
   const {currentHp, maxHp, level, spent, con} = member;
-  if (long) return {...member, currentHp:maxHp, spent:Math.max(0, spent - Math.max(1, Math.floor(level/2)))};
+  if(currentHp<=0)return member;
+  if (long) return {...member, currentHp:maxHp, spent:edition==="2024"?0:Math.max(0, spent - Math.max(1, Math.floor(level/2)))};
   if (currentHp >= maxHp || spent >= level || currentHp <= 0) return member;
-  const die = ({barbarian:12, fighter:10, ranger:10, paladin:10, wizard:6, sorcerer:6} as Record<string,number>)[member.class.toLowerCase()] ?? 8;
+  const die = hitDie(member.class);
   const recovery = Math.max(0, 1 + Math.floor(random()*die) + Math.floor((con-10)/2));
   return {...member, currentHp: Math.min(maxHp, currentHp+recovery), spent:spent+1};
 }

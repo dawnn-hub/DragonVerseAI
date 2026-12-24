@@ -1,3 +1,4 @@
+import {tendCompanion} from "./firstAid";
 import {resolvePlayerAction} from "./playerActions";
 import {innParty} from "@shared/innParty";
 import {runActor} from "./actorTurns";
@@ -55,6 +56,7 @@ export function createBattle(hero:Character,input:Setup,die:Die){
   }
   const maxHp=calculateMaxHP(hero);
   const hp=Math.min(input.hp,maxHp);
+  requireRule(hp>0,"Get help at the inn before starting a battle");
   const roller=createResolver(die);
   const combatants:Battle["initiative"]["combatants"]=[];
   function add(id:string,name:string,type:"player"|"enemy"|"companion",dex:number,position:Hex,currentHp:number,maxHp:number){
@@ -79,9 +81,14 @@ export function createBattle(hero:Character,input:Setup,die:Die){
   const partyResources:Battle["partyResources"]={};
   const roster=innParty(hero.level);
   requireRule(input.party.length<=3,"Too many companions");
+  const deathSaves:NonNullable<Battle["deathSaves"]>={};
   const party=input.party.map((p,i)=>{
     const template=roster.find(n=>"companion-"+n.id===p.id);
     requireRule(template&&template.class===p.class&&template.level===p.level&&template.maxHp===p.maxHp,"Invalid companion");
+    if(!p.currentHp&&p.fallen){
+      const {stable,successes,failures,dead}=p.fallen;
+      deathSaves[p.id]={stable,successes,failures,dead:!!dead||failures>=3};
+    }
     partyResources[p.id]={used:p.used??{},wind:!!p.wind};
     const npc=NPC_CLASS_TEMPLATES[p.class.toLowerCase()];
     const dex=npc?getScaledAbilityScores(npc.baseStats,npc.primaryAbility,p.level).dex:10;
@@ -89,7 +96,7 @@ export function createBattle(hero:Character,input:Setup,die:Die){
   });
   combatants.sort((a,b)=>b.initiative-a.initiative||b.dexMod-a.dexMod);
   const player=combatants[0].type==="player";
-  const battle:Battle={resources:input.resources,id:randomUUID(),partyResources,salt:input.salt,levels:input.levels,quest:input.quest,zone:input.zone,encounter:input.encounter,origin:input.origin,
+  const battle:Battle={deathSaves,resources:input.resources,id:randomUUID(),partyResources,salt:input.salt,levels:input.levels,quest:input.quest,zone:input.zone,encounter:input.encounter,origin:input.origin,
     mapRevision:createHash("sha256").update(JSON.stringify(terrain)).digest("hex"),rules:input.rules,revision:0,
     phase:player?"player":"opening",round:1,position,movement:0,maxHp,slots:0,sneak:false,monsters,
     initiative:{combatants,currentIndex:0,roundNumber:1,isPlayerTurn:player,turnPhase:"movement"},
@@ -122,7 +129,11 @@ export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Charac
     }else{
       const ids=active(f.conditions);
       requireRule(f.hp>0&&!cannotAct(ids),"Cannot act");
-      if(c.kind==="cast"||c.kind==="ability"||c.kind==="drink"){
+      if(c.kind==="stabilize"){
+        const r=createResolver(die);
+        tendCompanion(b,hero,c.target,r);
+        events=r.events;
+      }else if(c.kind==="cast"||c.kind==="ability"||c.kind==="drink"){
         events=resolvePlayerAction(b,hero,c,die);
       }else if(c.kind==="move"){
         requireRule(!["restrained","grappled","petrified"].some(id=>ids.has(id)),"Movement prevented");
@@ -157,5 +168,5 @@ export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Charac
     const actor=[...b.frame.party,...b.frame.enemies].find(e=>e.id===a.id);
     a.position=actor?.position??b.position;a.currentHp=actor?.currentHp??b.frame.hp;a.isActive=a.currentHp>0;
   }
-  return {battle:["end","advance","react","cast","ability","drink"].includes(c.kind)?b:undefined,revision:b.revision,position:b.position,movement:b.movement,phase:b.phase,round:b.round,events,strike};
+  return {battle:["end","advance","react","cast","ability","drink","stabilize"].includes(c.kind)?b:undefined,revision:b.revision,position:b.position,movement:b.movement,phase:b.phase,round:b.round,events,strike};
 }
