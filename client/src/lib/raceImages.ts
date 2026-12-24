@@ -187,15 +187,5 @@ export const raceImages: Record<string, string> = {
 export function getRaceImage(raceSlug: string): string | null {
   const normalizedSlug = raceSlug.toLowerCase().replace(/\s+/g, '-');
   
-  if (raceImages[normalizedSlug]) {
-    return raceImages[normalizedSlug];
-  }
-  
-  for (const [key, img] of Object.entries(raceImages)) {
-    if (normalizedSlug.includes(key) || key.includes(normalizedSlug)) {
-      return img;
-    }
-  }
-  
-  return humanImg;
+  return Object.prototype.hasOwnProperty.call(raceImages,normalizedSlug) ? raceImages[normalizedSlug] : null;
 }

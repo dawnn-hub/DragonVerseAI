@@ -1,3 +1,4 @@
+import { startingHP } from "./characterBuild";
 import type { Character, EquipmentSlots, EquipmentItem, CharacterSpells, CharacterFeature, CharacterProficiencies, ClassFeatures } from './schema';
 import { SRD_WEAPONS } from './equipment';
 
@@ -717,13 +718,7 @@ export function calculateMaxHP(character: Character): number {
   
   const die = hitDie[classLower] || 8;
   
-  // Level 1: max hit die + CON mod
-  // Each level after: average roll + CON mod
-  const avgRoll = Math.floor(die / 2) + 1;
-  const hpAtLevel1 = die + conMod;
-  const hpFromLevels = (character.level - 1) * (avgRoll + conMod);
-  
-  return Math.max(1, hpAtLevel1 + hpFromLevels);
+  return startingHP(die, character.level, conMod, (character.backgroundDetails as {hpRolls?:number[]} | null)?.hpRolls);
 }
 
 // Calculate saving throw bonus

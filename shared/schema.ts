@@ -158,6 +158,12 @@ export const racialSpellSchema = z.object({
 });
 
 export const backgroundDetailsSchema = z.object({
+  gender: z.string().optional(),
+  alignment: z.string().optional(),
+  backstory: z.string().optional(),
+  customLineage: z.string().optional(),
+  customSubclass: z.string().optional(),
+  hpRolls: z.array(z.number().int().min(1).max(12)).max(19).optional(),
   name: z.string().optional(),
   feature: z.string().optional(),
   featureDescription: z.string().optional(),

@@ -1,3 +1,4 @@
+import { calculateMaxHP as characterHP } from "@shared/combatStats";
 import { useState, useMemo, useEffect, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useParams, useLocation, Link } from "wouter";
@@ -1183,7 +1184,7 @@ export default function CharacterSheet() {
   const profBonus = getProficiencyBonus(character?.level || 1);
   const conMod = getModifier(character?.con || 10);
   const hitDie = getHitDie(character?.class || 'fighter');
-  const maxHP = calculateMaxHP(character?.level || 1, conMod, hitDie);
+  const maxHP = character ? characterHP(character) : 1;
 
   // Spellcasting calculations
   const spellcastingInfo = character ? getSpellcastingInfo(character.class) : null;
@@ -2430,12 +2431,12 @@ export default function CharacterSheet() {
             </div>
 
             {/* Background Details Section */}
-            {character.background && (
+            {(character.background || Object.keys(character.backgroundDetails ?? {}).length > 0) && (
               <Card className="parchment-light border-2 border-teal-200">
                 <CardHeader className="pb-2">
                   <CardTitle className="font-display text-teal-800 flex items-center gap-2">
                     <BookOpen className="w-5 h-5" />
-                    Background: {character.background}
+                    Character story {character.background && ' · ' + character.background}
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
@@ -2445,6 +2446,9 @@ export default function CharacterSheet() {
                     
                     return (
                       <div className="space-y-4">
+                        {[details.customLineage, details.customSubclass, details.gender, details.alignment].filter(Boolean).join(" · ")}
+                        {details.languages?.length > 0 && <p>Languages — {details.languages.join(", ")}</p>}
+                        {details.backstory && <p className="whitespace-pre-wrap break-words">{details.backstory}</p>}
                         {/* Background Feature */}
                         {bgData && (
                           <div className="p-3 bg-teal-50 rounded-lg border border-teal-200">
