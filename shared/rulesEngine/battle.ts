@@ -32,6 +32,8 @@ export const frame=z.object({
 export type Frame=z.infer<typeof frame>;
 export const command=z.discriminatedUnion("kind",[
   z.object({kind:z.literal("advance")}).strict(),
+  z.object({kind:z.literal("opportunity"),choice:z.enum(["strike","pass"])}).strict(),
+  z.object({kind:z.literal("disengage"),bonus:z.boolean()}).strict(),
   z.object({kind:z.literal("react"),choice:z.enum(["shield","dodge","pass"])}).strict(),
   z.object({kind:z.literal("cast"),spell:id,tier:z.number().int().min(0).max(9),target:id}).strict(),
   z.object({kind:z.literal("ability"),name:z.enum(["Dodge","Rage","Second Wind","Lay on Hands"])}).strict(),
@@ -39,7 +41,8 @@ export const command=z.discriminatedUnion("kind",[
   z.object({kind:z.literal("stabilize"),target:id}).strict(),
   z.object({kind:z.literal("strike"),target:id}).strict(),
   z.object({kind:z.literal("move"),to:pos}).strict(),
-  z.object({kind:z.literal("dash")}).strict(),
+  z.object({kind:z.literal("stand")}).strict(),
+  z.object({kind:z.literal("dash"),bonus:z.boolean().optional()}).strict(),
   z.object({kind:z.literal("end")}).strict(),
   z.object({kind:z.literal("leave")}).strict(),
 ]);
@@ -47,9 +50,14 @@ export type Command=z.infer<typeof command>;
 export const envelope=z.object({commandId:z.string().uuid(),revision:z.number().int().nonnegative(),command}).strict();
 export type PendingHit={
   attacker:string;attack:string;ac:number;total:number;critical:boolean;shield:number|null;dodge:boolean;
-  dice:string;damageType:string;
+  dice:string;damageType:string;proneDC?:number;
 };
 export type Battle={
+  speed?:number;
+  disengaged?:boolean;
+  spentReactions?:string[];
+  walk?:Hex[];
+  opportunity?:{mover:string;target:string;path:Hex[];weapon:string;name:string};
   resources?:Setup["resources"];
   deathSaves?:Record<string,import("../combat").DeathSaveState>;
   pending?:PendingHit;reacted?:boolean;partyResources:Record<string,{used:Record<string,number>;wind:boolean}>;
@@ -63,7 +71,7 @@ export type Battle={
 export type Receipt={battle?:Battle;revision:number;phase:Battle["phase"];round:number;events:Trace;strike?:StrikeResult;movement:number;position:Hex};
 export type Started={battle:Battle;events:Trace;checkpoint?:string};
 export const key=(h:Hex)=>h.q+","+h.r;
-export function route(start:Hex,to:Hex,terrain:Record<string,number>,occupied:Hex[],budget:number){
+export function* reachable(start:Hex,terrain:Record<string,number>,occupied:Hex[],budget:number){
   const blocked=new Set(occupied.map(key));
   const queue=[{pos:start,cost:0,path:[] as Hex[]}];
   const costs=new Map([[key(start),0]]);
@@ -71,7 +79,7 @@ export function route(start:Hex,to:Hex,terrain:Record<string,number>,occupied:He
     queue.sort((a,b)=>b.cost-a.cost);
     const cur=queue.pop()!;
     if(cur.cost!==costs.get(key(cur.pos))) continue;
-    if(key(cur.pos)===key(to)&&cur.cost>0) return cur;
+    if(cur.cost>0)yield cur;
     for(const pos of getHexNeighbors(cur.pos.q,cur.pos.r)){
       const k=key(pos),step=terrain[k],cost=cur.cost+step;
       if(!step||blocked.has(k)||cost>budget||cost>=(costs.get(k)??Infinity)) continue;
@@ -79,17 +87,21 @@ export function route(start:Hex,to:Hex,terrain:Record<string,number>,occupied:He
       queue.push({pos,cost,path:[...cur.path,pos]});
     }
   }
+}
+export function route(start:Hex,to:Hex,terrain:Record<string,number>,occupied:Hex[],budget:number){
+  for(const cell of reachable(start,terrain,occupied,budget))if(key(cell.pos)===key(to))return cell;
   return null;
 }
 
 // Plan the entire detour before taking this turn's affordable prefix.
 export function approach(start:Hex,target:Hex,terrain:Record<string,number>,occupied:Hex[],budget:number){
   const path=route(start,target,terrain,occupied.filter(h=>key(h)!==key(target)),Infinity);
+  const steps:Hex[]=[];
   let pos=start,cost=0;
   for(const step of path?.path??[]){
     if(key(step)===key(target)||cost+terrain[key(step)]>budget) break;
     cost+=terrain[key(step)];
-    pos=step;
+    pos=step;steps.push(step);
   }
-  return {pos,cost};
+  return {pos,cost,steps};
 }

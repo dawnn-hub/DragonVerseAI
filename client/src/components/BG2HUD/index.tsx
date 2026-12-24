@@ -22,6 +22,7 @@ interface BG2GameHUDProps {
     class: string;
     currentHp: number;
     maxHp: number;
+    speed?:number;
     ac: number;
     portraitUrl?: string;
   };
@@ -171,8 +172,8 @@ export function BG2GameHUD({
           isPlayerTurn={!!isPlayerTurn}
           actionUsed={combatState?.playerActionUsed || false}
           bonusUsed={combatState?.playerBonusUsed || false}
-          movementRemaining={combatState ? ((fullCharacter as any)?.speed || 30) - (combatState.playerMovementUsed || 0) : ((fullCharacter as any)?.speed || 30)}
-          maxMovement={(fullCharacter as any)?.speed || 30}
+          movementRemaining={combatState ? (character.speed ?? 30) - (combatState.playerMovementUsed || 0) : (character.speed ?? 30)}
+          maxMovement={character.speed ?? 30}
           onAttack={handleAttack}
           onCastSpell={onCastSpell}
           onEndTurn={onEndTurn}

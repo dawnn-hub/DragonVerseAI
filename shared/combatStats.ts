@@ -760,26 +760,25 @@ export interface CharacterCombatStats {
   passivePerception: number;
 }
 
+export function walkingSpeed(character:Character,edition:"2014"|"2024"="2014"){
+  const ancestry=[character.subrace,character.race].join(" ").toLowerCase().replace(/[-_]/g," ");
+  let speed=/wood elf/.test(ancestry)?35:edition==="2014"&&/dwarf|halfling|gnome|lightfoot|stout/.test(ancestry)?25:30;
+  const cls=character.class.toLowerCase(),level=character.level;
+  if(cls==="monk"||cls==="barbarian"){
+    const armor=calculateACWithBreakdown(character);
+    if(cls==="barbarian"&&level>=5&&armor.armorType!=="heavy")speed+=10;
+    if(cls==="monk"&&level>=2&&!armor.armorType&&!armor.shieldBonus)
+      speed+=10+5*[6,10,14,18].filter(tier=>level>=tier).length;
+  }
+  return speed;
+}
+
 export function getCharacterCombatStats(character: Character): CharacterCombatStats {
   const equipment = character.equipment as EquipmentSlots | null;
   const mainWeapon = equipment?.mainHand || null;
   
-  // Race-based speed
-  const raceSpeed: Record<string, number> = {
-    elf: 30, 'high elf': 30, 'wood elf': 35, 'dark elf': 30,
-    dwarf: 25, 'hill dwarf': 25, 'mountain dwarf': 25,
-    halfling: 25, lightfoot: 25, stout: 25,
-    human: 30, variant: 30,
-    dragonborn: 30,
-    gnome: 25, 'forest gnome': 25, 'rock gnome': 25,
-    'half-elf': 30,
-    'half-orc': 30,
-    tiefling: 30,
-  };
-  
-  const race = character.race?.toLowerCase() || 'human';
-  const speed = raceSpeed[race] || 30;
-  
+  const speed = walkingSpeed(character);
+
   // Calculate passive perception
   const wisMod = getAbilityMod(character.wis);
   const profBonus = getProficiencyBonus(character.level);

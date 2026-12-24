@@ -29,15 +29,24 @@ export type StrikeResult={
   events:Trace,enemyId:string,hp:number,temporaryHp:number,sneakUsed:boolean,
   spent:boolean,remaining:number,round:number,slot:number
 };
-export function resolveStrike(character:Character,input:StrikeInput,liveDie:Die,usedSneak:boolean):StrikeResult {
+export function meleeProfile(character:Character){
+  const weapon=resolveWeapon(character);
+  const name=weapon?.name??"";
+  const tags=[name,weapon?.description,weapon?.properties,weapon?.range].join(" ").toLowerCase();
+  if(!weapon||/bow|sling|dart|ammunition|ranged/.test(tags)&&!/thrown|javelin|spear|handaxe|dagger/.test(tags))
+    return {name:"Unarmed strike",reach:5,unarmed:true};
+  return {name,reach:/\breach\b|glaive|halberd|whip|pike|lance/.test(tags)?10:5,unarmed:false};
+}
+
+export function resolveStrike(character:Character,input:StrikeInput,liveDie:Die,usedSneak:boolean,opportunity=false):StrikeResult {
     const {enemy}=input;
     const rules={...defaults,edition:input.edition,flanking:input.flanking};
-    const equippedWeapon = resolveWeapon(character);
+    const equippedWeapon = opportunity&&meleeProfile(character).unarmed?null:resolveWeapon(character);
     const weaponDesc = equippedWeapon?.description?.toLowerCase() || "";
     const weaponName = equippedWeapon?.name?.toLowerCase() || "";
-    const isRanged = weaponDesc.includes("ammunition") || weaponDesc.includes("ranged") || 
+    const isRanged = !opportunity && (weaponDesc.includes("ammunition") || weaponDesc.includes("ranged") || 
       weaponName.includes("bow") || weaponName.includes("crossbow") || weaponName.includes("dart") || 
-      weaponName.includes("sling");
+      weaponName.includes("sling"));
     
     const weaponItem = equippedWeapon;
     const weaponDamage = getWeaponDamage(weaponItem, character);
@@ -48,14 +57,14 @@ export function resolveStrike(character:Character,input:StrikeInput,liveDie:Die,
     
     const distance = companionHexDistance(playerPos, enemy.position)*5;
     const tags = [weaponDesc,weaponName,weaponItem?.properties,weaponItem?.range].join(" ").toLowerCase();
-    const thrown = distance > 5 && /thrown|javelin|dagger|handaxe|spear/.test(tags);
+    const thrown = !opportunity && distance > 5 && /thrown|javelin|dagger|handaxe|spear/.test(tags);
     const ranges = tags.match(/(\d+)\s*\/\s*(\d+)/);
     const rangeDefaults = /longbow/.test(tags) ? [150,600] : /heavy crossbow/.test(tags) ? [100,400] :
       /hand crossbow|sling/.test(tags) ? [30,120] : /javelin/.test(tags) ? [30,120] :
       thrown || /dart/.test(tags) ? [20,60] : [80,320];
     const [normal,far] = ranges ? [Number(ranges[1]),Number(ranges[2])] : rangeDefaults;
     const rangedAttack = isRanged || thrown;
-    const reach = /reach|glaive|halberd|whip|pike|lance/.test(tags) ? 10 : 5;
+    const reach = meleeProfile(character).reach;
     if (distance > (rangedAttack ? far : reach)) {
       throw new RangeError("Target out of range ("+distance+" feet)");
     }

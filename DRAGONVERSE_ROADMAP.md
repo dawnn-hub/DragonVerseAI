@@ -14,7 +14,9 @@ Regular encounters now accept cast, ability and drink commands. The server rejec
 
 The expedition clock advances one hour for short rests and eight for long rests. Players spend Hit Dice individually, while injured companions spend one automatically if available. The clock, HP and class resources still use browser session storage. Spell slots use the character record.
 
-**Next combat work** — address opportunity attacks and Disengage, reaction timing and interrupted movement. Continue zero-HP rules for damage to unconscious targets, recovery after stabilization, and post-victory treatment. Track duration and interruptions during rests. Keep the 2024 preview separate from 2014.
+Regular quest movement checks reach before crossing each hex edge. The player can strike or pass when an enemy leaves reach. Enemies and companions react automatically. A defensive prompt during player movement saves the untraveled path. The server resumes that path after Shield, Uncanny Dodge or pass. Movement stops on knockdown or loss of consciousness. Reaction availability resets on each actor’s turn. Normal Disengage and Dash use an action. Rogues of level 2 or higher can also spend their bonus action on either.
+
+**Next combat work** — add line of sight, cover, special senses, forced movement and additional reaction triggers. Current sight checks use conditions only. Differentiate voluntary movement from teleportation and forced movement before adding those commands. Continue zero-HP rules for damage to unconscious targets, recovery after stabilization, and post-victory treatment. Track duration and interruptions during rests. Keep the 2024 preview separate from 2014.
 
 **Persistence dependency** — persist an expedition on the server. The browser still supplies the expedition seed, entry location, initial party resources and quest progress. The inn reload restores the encounter and its original quest checkpoint, not all exploration state. Save looted hexes, exploration visibility, and class resource history with the expedition. Move quest rewards and completion into the same transaction as victory. Special bosses, travel and legacy encounters still use the older paths. Watch codes show player weapon results only.
 
@@ -25,14 +27,16 @@ Use `node --import tsx tests/battle.mjs` for a focused reducer check. Set TEST_O
 1. **Core combat and authority** — in progress
    - [x] Resolve equipped weapon strikes on the server. Deduplicate retries and publish read-only results.
    - [x] Pause standard monster hits for Shield or Uncanny Dodge and check spell-slot spending on the server. For regular quest encounters, persist the attack before damage and apply the choice exactly once on the server.
-   - [ ] Extend reactions to opportunity attacks, counterspells and other triggers. Persist pending choices and enforce each effect’s expiry on the correct turn.
+   - [x] Resolve opportunity attacks, Disengage, rogue Cunning Action movement, wolf Pack Tactics and bite knockdown. Resume interrupted moves from recorded state.
+   - [ ] Extend reactions to counterspells and other triggers. Persist pending choices and enforce each effect’s expiry on the correct turn.
    - [x] Persist regular quest encounter snapshots, server initiative, map revision, rules, monster defenses, actor HP and ordered receipts. Validate character ownership and active quest.
    - [x] Lock and deduplicate versioned movement, Dash, player weapon strikes and player turn ending. Use occupied hexes and weighted terrain for player movement and monster pursuit.
    - [x] Drive regular initiative on the server. Resolve enemy and companion turns, spending companion resources, concentration checks, death saves and stabilization. End the encounter on party defeat.
    - [x] Resume the latest unfinished regular encounter from the inn, including pending Shield and Uncanny Dodge choices.
    - [x] Replace regular encounter frame submissions with server commands for spells, Dodge, Rage, Second Wind, self Lay on Hands and healing potions.
    - [ ] Move expedition seed, recruitment and initial resources to the server. Reconcile older saves without recorded class resources.
-   - [ ] Extend movement to other modes, variable speeds, line of sight, cover, reach, opportunity attacks, forced movement, Disengage, Help, Ready, grapples and shoves. Resolve interrupts in order with pass, timeout and disconnect policies.
+   - [x] Share weighted pathfinding between move highlights and server movement. Apply basic ancestry speeds, monk and barbarian speed increases, crawling and standing costs.
+   - [ ] Extend movement to other modes, equipment and speed effects, line of sight, cover, multiple reach options, forced movement, Help, Ready, grapples and shoves. Resolve interrupts in order with pass, timeout and disconnect policies.
    - [ ] Migrate boss, travel and legacy solo paths to the same turn reducer. Expand special attacks, concentration, stacking, durations, environmental hazards, legendary and lair actions. Issue rewards once from recorded victory.
    - **Exit check** — two clients agree after a move, interrupt, attack, defeat, retry and reconnect. No client can choose a die, overwrite HP or manufacture an extra turn.
 2. **Spells and recovery**

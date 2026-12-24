@@ -285,7 +285,9 @@ interface CombatEnemy {
 
 interface CombatState {
   serverPhase?:Battle["phase"];
+  walkSpeed?:number;
   pendingHit?:Battle["pending"];
+  opportunity?:Battle["opportunity"];
   casts?:CastHistory;
   battle:string;
   attacksUsed?:number;
@@ -1844,7 +1846,7 @@ function applySnapshot(state:CombatState,b:Battle,lines:string[]):CombatState{
     const update=[...f.enemies,...f.party].find(x=>x.id===a.id)!;
     return {...a,...update,isActive:update.currentHp>0};
   };
-  return {...state,serverPhase:b.phase,pendingHit:b.pending,battle:b.id,turnOrder:b.initiative.combatants,
+  return {...state,serverPhase:b.phase,walkSpeed:b.speed??30,pendingHit:b.pending,opportunity:b.opportunity,playerUsedDisengage:!!b.disengaged,battle:b.id,turnOrder:b.initiative.combatants,
     currentTurnIndex:b.initiative.currentIndex,initiativeState:b.initiative,roundNumber:b.round,
     playerDeathSaves:b.deathSaves?.player??{successes:0,failures:0,stable:false},
     playerCurrentHp:f.hp,playerIsUnconscious:!f.hp,playerTemporaryHp:f.temp,playerConditions:f.conditions,
@@ -2648,7 +2650,7 @@ export default function EchoingThreshold() {
       currentHp: charCurrentHp,
       maxHp: displayMaxHp,
       ac: charAC,
-      speed: 30,
+      speed: combatState?.walkSpeed??30,
       perception: wisMod + profBonus,
       stealth: dexMod,
       proficiencyBonus: profBonus,
@@ -5423,7 +5425,7 @@ export default function EchoingThreshold() {
     }
   }, [combatState, character, isPlayerTurnGlobal, endCombatGlobal,rules,publish]);
 
-  const advanceServer=useCallback(async(command:Extract<Command,{kind:"advance"|"react"|"end"}>)=>{
+  const advanceServer=useCallback(async(command:Extract<Command,{kind:"advance"|"react"|"end"|"opportunity"}>)=>{
     if(!combatState||resolvingTurns.current)return;
     const link=linkFor(combatState);
     if(!link)return;
@@ -5767,7 +5769,7 @@ export default function EchoingThreshold() {
   }, [getSpellcastingAbilityScore]);
 
   // Comprehensive spell resolution for combat
-  const playerAction=useCallback(async(command:Extract<Command,{kind:"cast"|"ability"|"drink"|"stabilize"}>)=>{
+  const playerAction=useCallback(async(command:Extract<Command,{kind:"cast"|"ability"|"drink"|"stabilize"|"disengage"|"stand"|"dash"}>)=>{
     if(!combatState||resolvingTurns.current)return false;
     const link=linkFor(combatState);
     if(!link)return false;
@@ -6129,7 +6131,7 @@ export default function EchoingThreshold() {
       const receipt=await link.run(state.roundNumber,to?{kind:"move",to}:{kind:"dash"});
       if(!receipt) return;
       const lines=publish(receipt.events);
-      setCombatState(prev=>prev?.battle===state.battle?{...prev,playerCombatPosition:receipt.position,
+      setCombatState(prev=>prev?.battle===state.battle?receipt.battle?applySnapshot(prev,receipt.battle,lines):{...prev,playerCombatPosition:receipt.position,
         playerMovementUsed:receipt.movement,playerActionUsed:prev.playerActionUsed||!to,
         combatLog:[...prev.combatLog,...lines]}:prev);
       for(const line of lines) addActivityLog(line,"combat");
@@ -6528,7 +6530,23 @@ export default function EchoingThreshold() {
             <Button onClick={()=>{setRetryBattle(null);returnToInn()}}>Return to inn</Button>
           </div>:<span>Rolling initiative…</span>}
         </div>}
-        {turnError&&!combatState?.pendingHit&&<div className="fixed z-[151] inset-0 grid place-items-center bg-black/65">
+        {combatState?.opportunity&&!turnBusy&&
+          <dialog ref={node=>{if(node&&!node.open)node.showModal()}} aria-labelledby="opportunity-label"
+            onCancel={e=>{e.preventDefault();void advanceServer({kind:"opportunity",choice:"pass"})}}
+            className="m-auto max-w-[min(26rem,92vw)] rounded-xl border border-amber-600 bg-stone-950 text-amber-50 p-5 shadow-xl backdrop:bg-black/65">
+            <h2 id="opportunity-label" className="text-xl font-serif text-amber-300">Opportunity attack</h2>
+            <p className="my-3">{combatState.opportunity.name} is leaving your reach. You can strike before it moves.</p>
+            {turnError&&<p role="alert" className="text-red-300">{turnError}</p>}
+            <div className="grid gap-2">
+              <Button onClick={()=>void advanceServer({kind:"opportunity",choice:"strike"})}>
+                {combatState.opportunity.weapon} · Use reaction
+              </Button>
+              <Button variant="ghost" onClick={()=>void advanceServer({kind:"opportunity",choice:"pass"})}>
+                Pass · Keep reaction
+              </Button>
+            </div>
+          </dialog>}
+        {turnError&&!combatState?.pendingHit&&!combatState?.opportunity&&<div className="fixed z-[151] inset-0 grid place-items-center bg-black/65">
           <div className="bg-stone-950 text-amber-100 border border-amber-700 rounded-lg p-5">
             <p className="mb-3">{turnError}</p>
             <Button onClick={()=>{setTurnError("");if(isPlayerTurnGlobal) void endPlayerTurnGlobal()}}>Retry turn</Button>
@@ -6540,6 +6558,27 @@ export default function EchoingThreshold() {
             <span className="uppercase tracking-wider text-amber-400">Round {combatState.roundNumber}</span>
             <span className="text-amber-50 font-semibold">{isPlayerTurnGlobal?"Your turn":combatState.initiativeState?.combatants[combatState.currentTurnIndex]?.name}</span>
           </div>
+          {isPlayerTurnGlobal&&combatState.playerCurrentHp>0&&
+            <div className="mt-1 flex flex-wrap justify-center gap-1 pointer-events-auto">
+              <span className="text-xs self-center text-stone-300">{(combatState.walkSpeed??30)-combatState.playerMovementUsed} ft left</span>
+              {character.class.toLowerCase()==="rogue"&&character.level>=2&&!combatState.playerBonusUsed&&
+                <Button variant="ghost" size="sm" className="h-7 text-xs text-sky-200" disabled={turnBusy}
+                  onClick={()=>void playerAction({kind:"dash",bonus:true})}>Dash · Bonus</Button>}
+              {active(combatState.playerConditions).has("prone")&&
+                <Button variant="ghost" size="sm" className="h-7 text-xs text-rose-200"
+                  disabled={turnBusy||combatState.playerMovementUsed>Math.ceil((combatState.walkSpeed??30)/2)}
+                  onClick={()=>void playerAction({kind:"stand"})}>Stand · {Math.floor((combatState.walkSpeed??30)/2)} ft</Button>}
+              {combatState.playerUsedDisengage?<span className="text-xs text-emerald-300">Disengaged until turn ends</span>:<>
+                <Button variant="ghost" size="sm" className="h-7 text-xs text-amber-200"
+                  title="Leave enemy reach without provoking opportunity attacks this turn"
+                  disabled={turnBusy||combatState.playerActionUsed||!!combatState.attacksUsed}
+                  onClick={()=>void playerAction({kind:"disengage",bonus:false})}>Disengage · Action</Button>
+                {character.class.toLowerCase()==="rogue"&&character.level>=2&&
+                  <Button variant="ghost" size="sm" className="h-7 text-xs text-sky-200"
+                    disabled={turnBusy||combatState.playerBonusUsed}
+                    onClick={()=>void playerAction({kind:"disengage",bonus:true})}>Disengage · Bonus</Button>}
+              </>}
+            </div>}
           {combatState.playerIsUnconscious&&<p className="text-sm text-red-200 mt-1">
             {combatState.playerDeathSaves.dead?"Dead":combatState.playerDeathSaves.stable?"Stable":"Death saves · "+combatState.playerDeathSaves.successes+" successes · "+combatState.playerDeathSaves.failures+" failures"}
             {isPlayerTurnGlobal?" · Turn passes automatically":""}

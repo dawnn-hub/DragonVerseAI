@@ -287,3 +287,133 @@ function downed(){
   assert.throws(aid,RangeError);
 }
 console.log("Solo saves, Bless, prone recovery, stabilization, death and Medicine passed");
+
+// Crossing a reach boundary, not the destination, determines the interrupt.
+function lane(){
+  const pc={...hero,class:"wizard",spells:{prepared:["Shield"],slotsMax:{1:2},slotsUsed:{}}};
+  const {battle}=createBattle(pc,input,()=>10);
+  battle.phase="player";
+  battle.initiative.currentIndex=battle.initiative.combatants.findIndex(t=>t.type==="player");
+  const enemy=battle.frame.enemies[0];
+  for(const e of battle.frame.enemies)e.currentHp=0;
+  enemy.position={q:1,r:0};
+  enemy.currentHp=12;
+  battle.monsters[0].template="goblin";
+  const map={"0,0":5,"-1,0":5,"-2,0":10};
+  const act=(c,die=()=>1)=>advanceBattle(battle,map,pc,c,die);
+  return {pc,battle,enemy,map,act};
+}
+const walk={kind:"move",to:{q:-2,r:0}};
+{
+  const {pc,battle,act,map}=lane();
+  assert.equal(act(walk,()=>10).phase,"reaction");
+  assert.equal(battle.movement,0);
+  assert.deepEqual(battle.position,{q:0,r:0});
+  assert.throws(()=>act({kind:"end"}));
+  const saved=JSON.parse(JSON.stringify(battle));
+  const answer={kind:"react",choice:"shield"};
+  const reply=advanceBattle(saved,map,pc,answer,()=>assert.fail("replayed hit"));
+  assert.equal(reply.phase,"player");
+  assert.equal(saved.movement,15);
+  assert.deepEqual(saved.position,walk.to);
+  assert.equal(saved.frame.hp,21);
+  assert.equal(saved.frame.casts.slotSpell,true);
+  assert.equal(pc.spells.slotsUsed[1],1);
+  assert.equal(saved.initiative.currentIndex,battle.initiative.currentIndex);
+  assert.throws(()=>advanceBattle(saved,map,pc,answer,()=>1));
+}
+{
+  const {battle,act}=lane();
+  battle.frame.hp=1;
+  const result=act(walk,s=>s);
+  assert.equal(result.battle.frame.hp,0);
+  assert.equal(result.movement,0);
+  assert.equal(result.position.q,0);
+  assert.equal(battle.walk,undefined);
+}
+{
+  const {pc,battle,act}=lane();
+  assert.throws(()=>act({kind:"disengage",bonus:true}));
+  pc.class="rogue";
+  act({kind:"disengage",bonus:true});
+  assert.equal(battle.frame.action,false);
+  assert.equal(battle.frame.bonus,true);
+  act(walk,()=>assert.fail("Disengage provoked"));
+  assert.equal(battle.movement,15);
+  act({kind:"end"});
+  assert.ok(!battle.disengaged);
+}
+{
+  const {battle,act}=lane();
+  battle.monsters[0].template="wolf";
+  const faces=[19,1,1,1];
+  act(walk,()=>faces.shift());
+  assert.ok(battle.frame.conditions.some(s=>s.id==="prone"));
+  assert.equal(battle.movement,0);
+  act({kind:"stand"});
+  assert.equal(battle.movement,15);
+  act(walk,()=>assert.fail("second reaction"));
+  assert.equal(battle.movement,30);
+}
+{
+  const {battle,act,enemy}=lane();
+  enemy.conditions.push({id:"blinded",name:"Blinded",source:"test",duration:1});
+  act(walk,()=>assert.fail("blind attack"));
+  assert.equal(battle.movement,15);
+}
+{
+  // An intelligent melee attacker moves past the hero toward the cleric.
+  const pc={...hero,inventory:[{name:"Longsword",type:"weapon",equipped:true,damage:"1d8 slashing"}]};
+  const {battle}=createBattle(pc,{...input,party:[{...ally,id:cleric,currentHp:ally.maxHp}]},()=>10);
+  const a=battle.frame.enemies[0];
+  a.position={q:1,r:0};a.currentHp=1;
+  battle.monsters[0].template="goblin";
+  battle.frame.party[0].position={q:3,r:0};
+  battle.phase="others";
+  battle.initiative.currentIndex=battle.initiative.combatants.findIndex(t=>t.id===a.id);
+  const map={"1,0":5,"2,0":5,"3,0":5};
+  advanceBattle(battle,map,pc,{kind:"advance"},()=>assert.fail("premature attack"));
+  assert.equal(battle.phase,"reaction");
+  assert.equal(battle.opportunity.weapon,"Longsword");
+  assert.equal(a.position.q,1);
+  const saved=JSON.parse(JSON.stringify(battle));
+  const pass=advanceBattle(saved,map,pc,{kind:"opportunity",choice:"pass"},()=>1);
+  assert.equal(saved.frame.enemies[0].position.q,2);
+  assert.equal(pass.events.filter(e=>e.kind==="attack").length,1);
+  assert.ok(!saved.reacted);
+  const strike={kind:"opportunity",choice:"strike"};
+  const killed=advanceBattle(battle,map,pc,strike,s=>s);
+  assert.equal(a.currentHp,0);
+  assert.equal(a.position.q,1);
+  assert.equal(killed.events.filter(e=>e.kind==="attack").length,1);
+  assert.equal(battle.slots,0);
+  assert.throws(()=>advanceBattle(battle,map,pc,strike,()=>1));
+}
+console.log("Opportunity attacks, movement replay, Disengage, knockdown, pass and kill interrupts passed");
+{
+  const {walkingSpeed}=await import("../shared/combatStats.ts");
+  assert.equal(walkingSpeed({...hero,race:"Dwarf"}),25);
+  assert.equal(walkingSpeed({...hero,race:"Dwarf"},"2024"),30);
+  assert.equal(walkingSpeed({...hero,class:"monk",level:6,subrace:"Wood Elf"}),50);
+  assert.equal(walkingSpeed({...hero,class:"barbarian"}),40);
+  const {pc,battle,act}=lane();
+  pc.class="rogue";
+  battle.speed=25;
+  act({kind:"dash",bonus:true});
+  assert.equal(battle.movement,-25);
+  assert.equal(battle.frame.action,false);
+  assert.throws(()=>act({kind:"disengage",bonus:true}));
+  act({kind:"disengage",bonus:false});
+  assert.equal(battle.frame.action,true);
+  act(walk,()=>assert.fail("regular Disengage provoked"));
+  assert.equal(battle.movement,-10);
+}
+{
+  const {battle,act}=lane();
+  battle.frame.conditions.push({id:"prone",name:"Prone",duration:-1,source:"fall"});
+  battle.disengaged=true;
+  act(walk);
+  assert.equal(battle.movement,25);
+  assert.throws(()=>act({kind:"stand"}));
+}
+console.log("Walking speed, Cunning Action, crawling and standing costs passed");

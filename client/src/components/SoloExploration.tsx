@@ -1,3 +1,4 @@
+import {reachable,key as movementKey} from "@shared/rulesEngine/battle";
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -122,6 +123,7 @@ interface InlineCombatCompanion {
 }
 
 export interface InlineCombatState {
+  serverPhase?:string;
   enemies: CombatEnemy[];
   companions?: InlineCombatCompanion[];
   turnOrder: { id: string; type: 'player' | 'enemy' | 'companion'; initiative: number }[];
@@ -487,6 +489,22 @@ export function SoloExploration({
       if (!currentHex) return;
       
       const movementRemaining = (character.speed || 30) - combatState.playerMovementUsed;
+      if(combatState.serverPhase){
+        const ids=new Set(combatState.playerConditions?.map(c=>c.id));
+        const cells=new Set<string>();
+        if(combatState.serverPhase==="player"&&combatState.playerCurrentHp>0&&!ids.has("grappled")&&!ids.has("restrained")){
+          const blocked=[...combatState.enemies,...combatState.companions??[]].filter(a=>a.currentHp>0)
+            .map(a=>({q:a.position.q+origin.q,r:a.position.r+origin.r}));
+          const terrain:Record<string,number>={};
+          for(const h of zone.hexes.values())if(h.isWalkable)
+            terrain[movementKey(h)]=(h.movementCost>=2?10:5)+(ids.has("prone")?5:0);
+          for(const {pos} of reachable(combatWorldPos,terrain,blocked,movementRemaining))
+            cells.add(hexKey(pos.q,pos.r));
+        }
+        setHighlightedHexes(cells);
+        setHexMovementData(new Map());
+        return;
+      }
       const combatMoveRange = Math.floor(movementRemaining / 5);
       
       const movable = getMovableHexes(currentHex, zone, combatMoveRange);

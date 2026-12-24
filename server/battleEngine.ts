@@ -1,12 +1,12 @@
 import {tendCompanion} from "./firstAid";
 import {resolvePlayerAction} from "./playerActions";
 import {innParty} from "@shared/innParty";
-import {runActor} from "./actorTurns";
+import {runActor,walkHero} from "./actorTurns";
 import {createHash,randomUUID} from "node:crypto";
 import {QuestOrchestrator} from "../client/src/lib/QuestOrchestrator";
 import {convertQuestTemplateToQuestBlock} from "../client/src/lib/questAdapter";
 import {QUEST_TEMPLATES} from "@shared/innQuests";
-import {getAbilityMod,calculateMaxHP} from "@shared/combatStats";
+import {getAbilityMod,calculateMaxHP,walkingSpeed} from "@shared/combatStats";
 import {hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {MONSTER_REGISTRY,convertRegistryToCombatEnemy} from "@shared/monsterRegistry";
 import {getScaledAbilityScores,NPC_CLASS_TEMPLATES} from "@shared/npcCompanions";
@@ -96,7 +96,7 @@ export function createBattle(hero:Character,input:Setup,die:Die){
   });
   combatants.sort((a,b)=>b.initiative-a.initiative||b.dexMod-a.dexMod);
   const player=combatants[0].type==="player";
-  const battle:Battle={deathSaves,resources:input.resources,id:randomUUID(),partyResources,salt:input.salt,levels:input.levels,quest:input.quest,zone:input.zone,encounter:input.encounter,origin:input.origin,
+  const battle:Battle={speed:walkingSpeed(hero,input.rules.edition),deathSaves,resources:input.resources,id:randomUUID(),partyResources,salt:input.salt,levels:input.levels,quest:input.quest,zone:input.zone,encounter:input.encounter,origin:input.origin,
     mapRevision:createHash("sha256").update(JSON.stringify(terrain)).digest("hex"),rules:input.rules,revision:0,
     phase:player?"player":"opening",round:1,position,movement:0,maxHp,slots:0,sneak:false,monsters,
     initiative:{combatants,currentIndex:0,roundNumber:1,isPlayerTurn:player,turnPhase:"movement"},
@@ -111,10 +111,11 @@ export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Charac
   const log=(message:string)=>events.push({kind:"effect",message});
   requireRule(b.phase!=="lost"&&b.phase!=="left"&&b.phase!=="won","Battle is closed");
   if(c.kind==="leave"){ b.phase="left";log("Party withdrew"); }
-  else if(c.kind==="advance"||c.kind==="react"){
+  else if(c.kind==="advance"||c.kind==="react"||c.kind==="opportunity"){
     events=runActor(b,terrain,hero,c,die);
   }else{
     requireRule(b.phase==="player","Wait for your turn");
+    const speed=b.speed??30;
     const foes=f.enemies.filter(e=>e.currentHp>0);
     const allies=f.party.filter(e=>e.currentHp>0);
     if(c.kind==="end"){
@@ -125,6 +126,7 @@ export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Charac
         b.round++;
         for(const t of order.combatants)t.hasActed=false;
       }
+      delete b.disengaged;
       b.phase="others";log("Player ended turn");
     }else{
       const ids=active(f.conditions);
@@ -137,12 +139,35 @@ export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Charac
         events=resolvePlayerAction(b,hero,c,die);
       }else if(c.kind==="move"){
         requireRule(!["restrained","grappled","petrified"].some(id=>ids.has(id)),"Movement prevented");
-        const path=route(b.position,c.to,terrain,[...foes,...allies].map(e=>e.position),30-b.movement);
+        // Crawling adds 5 ft per hex, including on difficult ground.
+        const costs=ids.has("prone")?Object.fromEntries(Object.entries(terrain).map(([k,v])=>[k,v+5])):terrain;
+        const path=route(b.position,c.to,costs,[...foes,...allies].map(e=>e.position),speed-b.movement);
         requireRule(path,"Blocked route or insufficient movement");
-        b.movement+=path.cost;b.position=c.to;log("Moved "+path.cost+" ft · "+path.path.map(key).join(" → "));
-      }else if(c.kind==="dash"){
-        requireRule(!f.action&&!b.slots,"Action already spent");
-        f.action=true;b.movement-=30;log("Dash · 30 ft extra movement");
+        b.walk=path.path;
+        events=walkHero(b,terrain,hero,die);
+      }else if(c.kind==="disengage"||c.kind==="dash"){
+        requireRule(c.kind==="dash"||!b.disengaged,"Already disengaged");
+        if(c.bonus){
+          requireRule(hero.class.toLowerCase()==="rogue"&&hero.level>=2&&!f.bonus,"Cunning Action unavailable");
+          f.bonus=true;
+        }else{
+          requireRule(!f.action&&!b.slots,"Action already spent");
+          f.action=true;
+        }
+        const label=c.bonus?"Cunning Action · ":"";
+        if(c.kind==="dash"){
+          b.movement-=speed;
+          log(label+"Dash · "+speed+" ft extra movement");
+        }else{
+          b.disengaged=true;
+          log(label+"Disengage · movement avoids opportunity attacks this turn");
+        }
+      }else if(c.kind==="stand"){
+        requireRule(ids.has("prone")&&!ids.has("grappled")&&!ids.has("restrained")&&b.movement<=speed-Math.floor(speed/2),
+          "Cannot stand without half your speed available");
+        f.conditions=f.conditions.filter(x=>x.id!=="prone");
+        b.movement+=Math.floor(speed/2);
+        log("Stood up · "+Math.floor(speed/2)+" ft of movement spent");
       }else{
         requireRule(!f.action&&b.slots<4,"Action already spent");
         const target=foes.find(e=>e.id===c.target),def=b.monsters.find(m=>m.id===c.target);
@@ -168,5 +193,5 @@ export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Charac
     const actor=[...b.frame.party,...b.frame.enemies].find(e=>e.id===a.id);
     a.position=actor?.position??b.position;a.currentHp=actor?.currentHp??b.frame.hp;a.isActive=a.currentHp>0;
   }
-  return {battle:["end","advance","react","cast","ability","drink","stabilize"].includes(c.kind)?b:undefined,revision:b.revision,position:b.position,movement:b.movement,phase:b.phase,round:b.round,events,strike};
+  return {battle:["end","advance","react","opportunity","move","disengage","dash","stand","cast","ability","drink","stabilize"].includes(c.kind)?b:undefined,revision:b.revision,position:b.position,movement:b.movement,phase:b.phase,round:b.round,events,strike};
 }
