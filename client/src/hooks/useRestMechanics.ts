@@ -1,96 +1,36 @@
 import type { Character } from "@shared/schema";
 import type { QueryClient } from "@tanstack/react-query";
 import { getSpellSlots } from "@shared/spellcasting";
-import { calculateMaxHP } from "@shared/combatStats";
+import { useRef } from "react";
 
-interface ToastOptions {
-  title: string;
-  description?: string;
-  variant?: "default" | "destructive";
-}
-
-export interface UseRestMechanicsOptions {
+export function useRestMechanics({character, queryClient, toast, recover}: {
   character: Character | null;
   queryClient: QueryClient;
-  toast: (options: ToastOptions) => void;
-}
-
-export interface UseRestMechanicsReturn {
-  handleShortRest: () => Promise<void>;
-  handleLongRest: () => Promise<void>;
-}
-
-export function useRestMechanics(options: UseRestMechanicsOptions): UseRestMechanicsReturn {
-  const { character, queryClient, toast } = options;
-
-  const handleLongRest = async (): Promise<void> => {
-    if (!character) return;
-
+  toast: (options: {title:string;description:string;variant?:"destructive"})=>void;
+  recover: (long:boolean)=>void;
+}) {
+  const pending = useRef(false);
+  const rest = async (long: boolean) => {
+    if (!character || pending.current) return;
+    pending.current = true;
     try {
-      const currentSpells = (character.spells as {
-        known?: string[];
-        prepared?: string[];
-        cantripsKnown?: string[];
-        slotsMax?: Record<string, number>;
-        slotsUsed?: Record<string, number>;
-      } | null) ?? {};
-
-      const calculatedSlots = getSpellSlots(character.class.toLowerCase(), character.level);
-      const calculatedSlotsMax: Record<string, number> = {};
-      for (const [level, count] of Object.entries(calculatedSlots)) {
-        calculatedSlotsMax[level.toString()] = count;
+      const restoreSlots = long || character.class.toLowerCase() === "warlock";
+      if (restoreSlots) {
+        const response = await fetch(`/api/characters/${character.id}`, {
+          method:"PATCH", credentials:"include", headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({spells:{slotsMax:getSpellSlots(character.class, character.level), slotsUsed:{}}})
+        });
+        if (!response.ok) throw new Error("Could not save rest");
+        await Promise.all(["threshold-session","/api/characters"].map(key =>
+          queryClient.invalidateQueries({queryKey:[key,character.id]})));
       }
-
-      const slotsMax = (currentSpells.slotsMax && Object.keys(currentSpells.slotsMax).length > 0)
-        ? currentSpells.slotsMax
-        : calculatedSlotsMax;
-
-      const updatedSpells = {
-        ...currentSpells,
-        slotsMax,
-        slotsUsed: {}
-      };
-
-      await fetch(`/api/characters/${character.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({
-          spells: updatedSpells,
-          currentHitPoints: calculateMaxHP(character)
-        })
-      });
-
-      // Invalidate the correct query keys to refresh character data
-      queryClient.invalidateQueries({ queryKey: ["threshold-session", character.id] });
-      queryClient.invalidateQueries({ queryKey: ["/api/characters", character.id] });
-
-      const totalSlots = Object.values(slotsMax).reduce((sum, n) => sum + n, 0);
-      toast({
-        title: 'Long Rest Complete',
-        description: totalSlots > 0
-          ? `All ${totalSlots} spell slots and HP restored. You feel fully refreshed!`
-          : 'HP fully restored. You feel refreshed!'
-      });
-    } catch (err) {
-      console.error('Failed to restore spell slots:', err);
-      toast({
-        title: 'Long Rest Complete',
-        description: 'You feel refreshed, but there was an issue saving.',
-        variant: 'destructive'
-      });
-    }
+      recover(long);
+      toast({title:long ? "Long Rest Complete" : "Short Rest Complete",
+        description:long ? "HP and spell slots restored." : "Wounded party members spend one available Hit Die." +
+          (restoreSlots ? " Pact slots restored." : "")});
+    } catch {
+      toast({title:"Rest failed", description:"Could not save the party’s recovery. Try again.",variant:"destructive"});
+    } finally { pending.current=false; }
   };
-
-  const handleShortRest = async (): Promise<void> => {
-    toast({
-      title: 'Short Rest Complete',
-      description: 'You catch your breath and recover some strength.'
-    });
-  };
-
-  return {
-    handleShortRest,
-    handleLongRest
-  };
+  return {handleLongRest:()=>rest(true), handleShortRest:()=>rest(false)};
 }

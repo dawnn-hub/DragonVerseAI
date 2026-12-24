@@ -163,12 +163,14 @@ interface PlacedEncounterSocket {
 export class QuestZoneGenerator {
   private quest: QuestBlock;
   private playerLevel: number;
+  private salt?: string;
   private rng: SeededRandom;
   private placedEncounterSockets: PlacedEncounterSocket[] = [];
   
   constructor(quest: QuestBlock, playerLevel: number, salt?: string) {
     this.quest = quest;
     this.playerLevel = playerLevel;
+    this.salt = salt;
     const seed = createQuestSeed(quest.id, playerLevel, salt);
     this.rng = new SeededRandom(seed);
   }
@@ -188,7 +190,7 @@ export class QuestZoneGenerator {
     const width = this.rng.nextInt(zoneDef.dimensions.minWidth, zoneDef.dimensions.maxWidth);
     const height = this.rng.nextInt(zoneDef.dimensions.minHeight, zoneDef.dimensions.maxHeight);
     
-    const seed = createQuestSeed(this.quest.id, this.playerLevel, zoneDef.id);
+    const seed = createQuestSeed(this.quest.id, this.playerLevel, zoneDef.id + (this.salt ?? ""));
     
     const encounterDensity: 'sparse' | 'normal' | 'dense' = 
       zoneDef.encounterSockets.length <= 1 ? 'sparse' :
@@ -230,6 +232,13 @@ export class QuestZoneGenerator {
     this.placeEncounterSockets(hexes, zoneDef, entrances, exits);
     
     this.placeLoreNodes(hexes, zoneDef);
+    // Roads must be traversable in the same grid used by movement.
+    for (const h of hexes.values()) {
+      if (h.isRoad) Object.assign(h, { isWalkable: true, isWater: false, terrain: "dirt", object: "none", movementCost: 1 });
+    }
+    const start = entrances[0];
+    if (start) connectWalkableHexes(hexes, start);
+
     
     const portals = this.buildPortalData(zoneDef, entrances, exits);
     const lightingZones = this.buildLightingZones(zoneDef, hexes, centerQ, centerR);
@@ -512,7 +521,7 @@ export class QuestZoneGenerator {
     
     const relevantSpecs = zoneDef.portalLocations.filter(p => 
       type === 'entrance' ? (p.type === 'entrance' || p.type === 'bidirectional') :
-                           (p.type === 'exit' || p.type === 'locked' || p.type === 'bidirectional')
+                           (p.type === 'exit' || p.type === 'locked' || (p.type === 'bidirectional' && p.position !== 'start'))
     );
     
     for (const spec of relevantSpecs) {
@@ -561,6 +570,7 @@ export class QuestZoneGenerator {
       if (hexDistance(hex.q, hex.r, q, r) <= radius) {
         hex.object = 'none';
         hex.isWalkable = true;
+        if (hex.isWater) {hex.isWater=false; hex.terrain="dirt";}
         hex.movementCost = 1;
       }
     }
@@ -839,4 +849,47 @@ export class QuestZoneGenerator {
 export function generateQuestZones(quest: QuestBlock, playerLevel: number, salt?: string): Map<string, MapZone> {
   const generator = new QuestZoneGenerator(quest, playerLevel, salt);
   return generator.generateAllZones();
+}
+
+// Flood the map from spawn. Join isolated islands through the shortest barrier
+// found by a multi-source search, preserving all unrelated trees and water.
+export function connectWalkableHexes(hexes: Map<string, HexCell>, start: {q:number;r:number}) {
+  const root = hexKey(start.q, start.r);
+  if (!hexes.has(root)) return;
+  const connected = new Set<string>();
+  const frontier: string[] = [];
+  const flood = (key: string) => {
+    const queue = [key];
+    connected.add(key);
+    frontier.push(key);
+    for (const k of queue) {
+      const h = hexes.get(k)!;
+      for (const n of getHexNeighbors(h.q, h.r)) {
+        const id = hexKey(n.q,n.r);
+        if (!connected.has(id) && hexes.get(id)?.isWalkable) {
+          connected.add(id);
+          frontier.push(id);
+          queue.push(id);
+        }
+      }
+    }
+  };
+  flood(root);
+  const queue = frontier;
+  const parent = new Map<string,string>();
+  for (const k of queue) {
+    const h = hexes.get(k)!;
+    for (const n of getHexNeighbors(h.q,h.r)) {
+      const id = hexKey(n.q,n.r);
+      const cell = hexes.get(id);
+      if (!cell || connected.has(id) || parent.has(id)) continue;
+      parent.set(id,k);
+      if (!cell.isWalkable) { queue.push(id); continue; }
+      for (let cursor = k; !connected.has(cursor); cursor = parent.get(cursor)!) {
+        Object.assign(hexes.get(cursor)!, {isRoad:true, isWater:false, isWalkable:true, movementCost:1, terrain:"dirt", object:"none"});
+        connected.add(cursor);
+      }
+      flood(id);
+    }
+  }
 }

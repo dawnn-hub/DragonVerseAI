@@ -1,0 +1,40 @@
+import type {Character, EquipmentItem} from "./schema";
+
+type Member = {currentHp:number; maxHp:number; class:string; level:number; con:number; spent:number};
+export function restMember(member: Member, long: boolean, random = Math.random): Member {
+  const {currentHp, maxHp, level, spent, con} = member;
+  if (long) return {...member, currentHp:maxHp, spent:Math.max(0, spent - Math.max(1, Math.floor(level/2)))};
+  if (currentHp >= maxHp || spent >= level || currentHp <= 0) return member;
+  const die = ({barbarian:12, fighter:10, ranger:10, paladin:10, wizard:6, sorcerer:6} as Record<string,number>)[member.class.toLowerCase()] ?? 8;
+  const recovery = Math.max(0, 1 + Math.floor(random()*die) + Math.floor((con-10)/2));
+  return {...member, currentHp: Math.min(maxHp, currentHp+recovery), spent:spent+1};
+}
+
+export function equippedWeapon(hero: Pick<Character, "equipment"|"inventory">): EquipmentItem | null {
+  const slots = (hero.equipment ?? {}) as Record<string, unknown>;
+  const hand = slots.mainHand ?? slots.mainHandWeapon ?? slots.weapon;
+  const inventory = Array.isArray(hero.inventory) ? hero.inventory : [];
+  const ref = typeof hand === "object" && hand ? hand as EquipmentItem : undefined;
+  const match = inventory.find(i => i.id && i.id === (ref?.id ?? hand)) ??
+    inventory.find(i => i.name && i.name === (ref?.name ?? hand));
+  const item = inventory.find(i => i.equipped && /main.?hand/i.test(i.slot || i.equippedSlot || "")) ??
+    (match?.equipped !== false ? match : null) ??
+    inventory.find(i => i.equipped && (i.category === "weapon" || i.type?.toLowerCase() === "weapon" || i.damageAmount || i.damage)) ??
+    (!match ? ref : null);
+  if (!item?.name) return null;
+  const flags = item.properties?.weaponProperties ?? item.properties;
+  return {...item, damage:item.damage ?? item.properties?.damage,
+    properties: Array.isArray(flags) ? flags.join(", ") : typeof flags==="string" ? flags : ""};
+}
+
+export function rollWeaponDamage(dice:string, bonus:number, critical:boolean, roll:(dice:string)=>number) {
+  const expression = dice.match(/\d+d\d+/i)?.[0];
+  const base = expression ? roll(expression) + (critical ? roll(expression) : 0) : Number.parseInt(dice,10) || 0;
+  return Math.max(0, base + bonus);
+}
+
+export function castTier(base:number, requested:number, slots:Record<string,number>) {
+  if (base === 0) return 0;
+  const level = Math.max(base, requested || base);
+  return Object.keys(slots).map(Number).sort((a,b)=>a-b).find(l=>l>=level && slots[l]>0) ?? level;
+}

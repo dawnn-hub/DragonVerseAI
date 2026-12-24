@@ -93,8 +93,8 @@ export const inventoryItemSchema = z.object({
   isConsumable: z.boolean().optional(),
   isStackable: z.boolean().optional(),
   stackLimit: z.number().int().min(1).max(100).optional(),
-  category: z.enum(['weapon', 'armor', 'potion', 'consumable', 'crafting', 'tool', 'treasure', 'misc', 'magic-item']).optional(),
-  rarity: z.enum(['common', 'uncommon', 'rare', 'very-rare', 'legendary', 'artifact']).optional(),
+  category: z.enum(['weapon', 'armor', 'potion', 'consumable', 'crafting', 'tool', 'treasure', 'misc', 'shield', 'ring', 'wondrousItem', 'scroll', 'wand', 'rod', 'staff', 'gear', 'trinket', 'component', 'magic-item']).optional(),
+  rarity: z.enum(['common', 'uncommon', 'rare', 'very-rare', 'legendary', 'epic', 'artifact']).optional(),
   source: z.string().optional(),
   magical: z.boolean().optional(),
 }).passthrough();
@@ -109,8 +109,8 @@ export const bankItemSchema = z.object({
   description: z.string().optional(),
   isStackable: z.boolean().optional(),
   stackLimit: z.number().int().min(1).max(100).optional(),
-  category: z.enum(['weapon', 'armor', 'potion', 'consumable', 'crafting', 'tool', 'treasure', 'misc', 'magic-item']).optional(),
-  rarity: z.enum(['common', 'uncommon', 'rare', 'very-rare', 'legendary', 'artifact']).optional(),
+  category: z.enum(['weapon', 'armor', 'potion', 'consumable', 'crafting', 'tool', 'treasure', 'misc', 'shield', 'ring', 'wondrousItem', 'scroll', 'wand', 'rod', 'staff', 'gear', 'trinket', 'component', 'magic-item']).optional(),
+  rarity: z.enum(['common', 'uncommon', 'rare', 'very-rare', 'legendary', 'epic', 'artifact']).optional(),
 });
 
 export const coinsSchema = z.object({
@@ -204,7 +204,7 @@ export const spellsSchema = z.object({
 
 // Quest objective schema for tracking progress
 export const questObjectiveSchema = z.object({
-  type: z.enum(['kill', 'collect', 'boss']),
+  type: z.enum(['kill', 'collect', 'boss', 'explore', 'escort']),
   target: z.string(),
   count: z.number().int().min(1),
   current: z.number().int().min(0).default(0),

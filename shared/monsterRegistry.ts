@@ -800,6 +800,28 @@ export const MONSTER_REGISTRY: Record<string, MonsterRegistryEntry> = {
   }
 };
 
+// Original low-threat quest variants for adventurers travelling without a party.
+// Use a separate template ID so the bestiary and XP ledger retain the variant.
+export const QUEST_VARIANTS: Record<string,string> = {
+  spiderling:"spider", goblin_scout:"goblin", battered_armor:"skeleton", cave_rat:"wolf"
+};
+for (const [id, name, attack, type] of [
+  ["spiderling","Giant Spider Hatchling","Bite","beast"],
+  ["goblin_scout","Goblin Lookout","Knife","humanoid"],
+  ["battered_armor","Battered Animated Armor","Slam","construct"],
+  ["cave_rat","Cave Creature: Tunnel Rat","Bite","beast"]
+] as const) {
+  const base = MONSTER_REGISTRY[QUEST_VARIANTS[id]];
+  MONSTER_REGISTRY[id] = {
+    ...base,id,name,type, hitPoints:5, hitDice:"2d4", armorClass:12, size:"Tiny",
+    challengeRating:0.125, experiencePoints:25, specialAbilities:[],
+    abilityScores:{str:10,dex:12,con:10,int:5,wis:10,cha:5},
+    attacks:[{name:attack, damage:"1d4+1", damageType:attack==="Slam"?"bludgeoning":"piercing",
+      toHit:3, range:{type:"melee",normal:5}}],
+    lore:{...base.lore,description:name+" guards the outskirts of the quest area.", tactics:"Closes to melee range."}
+  };
+}
+
 export function getMonsterById(id: string): MonsterRegistryEntry | undefined {
   return MONSTER_REGISTRY[id];
 }
@@ -856,7 +878,7 @@ export function convertRegistryToCombatEnemy(id: string): {
     temporaryHp: 0,
     ac: monster.armorClass,
     speed: monster.speed.walk,
-    spriteType: `enemy_${id}`,
+    spriteType: `enemy_${QUEST_VARIANTS[id] ?? id}`,
     portraitUrl: `/attached_assets/generated_images/${monster.portraitPath}`,
     attacks: monster.attacks.map(a => ({
       name: a.name,

@@ -570,7 +570,7 @@ export function getWeaponDamage(weapon: EquipmentItem | null, character: Charact
       if (character.level >= 5) return '1d6';
       return '1d4';
     }
-    return '1d4'; // Standard unarmed
+    return '1'; // Unarmed damage before Strength
   }
   
   // Check for explicit damage property (from schema.ts EquipmentItem)

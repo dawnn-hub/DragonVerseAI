@@ -28,7 +28,7 @@ import {
 } from 'lucide-react';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import type { Character } from '@shared/schema';
-import { SPELL_EFFECTS, getSpellSlots } from '@shared/spellcasting';
+import { SPELL_EFFECTS, getSpellEffect, getSpellSlots } from '@shared/spellcasting';
 import { 
   getAbilitiesForCharacter, 
   getCombatActions,
@@ -116,7 +116,7 @@ function getSpellSchool(spellName: string): string {
 
 function getSpellDetails(spellName: string) {
   const slug = spellName.toLowerCase().replace(/\s+/g, '-');
-  return SPELL_EFFECTS[slug];
+  return getSpellEffect(spellName);
 }
 
 function requiresTarget(spellName: string): boolean {
@@ -133,6 +133,7 @@ export function SpellPanel({
   selectedTargetId,
   concentrationSpell
 }: SpellPanelProps) {
+  const [chosenTier, setChosenTier] = useState(0);
   const [expandedLevel, setExpandedLevel] = useState<number | null>(0);
   
   if (!isOpen) return null;
@@ -157,7 +158,7 @@ export function SpellPanel({
   };
   
   const cantrips = (spellsData?.cantripsKnown || []).map(s => extractSpellName(s));
-  const preparedSpells = spellsData?.prepared || (spellsData?.known || []).map(s => extractSpellName(s));
+  const preparedSpells = spellsData?.prepared?.length ? spellsData.prepared : (spellsData?.known || []).map(s => extractSpellName(s));
   
   // Fallback: Calculate spell slots from class/level if character.spells.slotsMax is empty
   const calculatedSlots = getSpellSlots(character.class?.toLowerCase() || '', character.level || 1);
@@ -200,9 +201,14 @@ export function SpellPanel({
     return { max: slotsMax[slotKey] || 0, used: slotsUsed[slotKey] || 0 };
   };
   
+  const availableTiers = Object.keys(slotsMax).map(Number).filter(l=>getSlotInfo(l).used < getSlotInfo(l).max).sort((a,b)=>a-b);
+  const tierFor = (level:number) => level === 0 ? 0 :
+    (chosenTier >= level && availableTiers.includes(chosenTier) ? chosenTier : availableTiers.find(l=>l>=level));
   const handleCastSpell = (spell: PreparedSpell) => {
+    const tier = tierFor(spell.level);
+    if (tier === undefined) return;
     if (spell.level > 0) {
-      const { max, used } = getSlotInfo(spell.level);
+      const { max, used } = getSlotInfo(tier);
       if (used >= max) return;
     }
     
@@ -210,7 +216,7 @@ export function SpellPanel({
       return;
     }
     
-    onCastSpell(spell.name, spell.level);
+    onCastSpell(spell.name, tier);
     onClose();
   };
   
@@ -252,6 +258,14 @@ export function SpellPanel({
         </button>
       </div>
       
+      {availableTiers.length > 0 && <label className="flex justify-between px-3 py-2 text-amber-100 text-sm">
+        Cast using
+        <select className="bg-stone-900 border border-amber-800 rounded" value={availableTiers.includes(chosenTier)?chosenTier:0}
+          onChange={e=>setChosenTier(Number(e.target.value))}>
+          <option value={0}>Lowest available slot</option>
+          {availableTiers.map(l=><option key={l} value={l}>Level {l} ({slotsMax[l]-(slotsUsed[l]||0)} left)</option>)}
+        </select>
+      </label>}
       {concentrationSpell && (
         <div className="px-4 py-2 bg-purple-900/40 border-b border-purple-700/40 flex items-center gap-2">
           <CircleDot className="w-4 h-4 text-purple-400 animate-pulse" />
@@ -313,7 +327,7 @@ export function SpellPanel({
                         const SchoolIcon = SCHOOL_ICONS[school] || Wand2;
                         const colorClass = SCHOOL_COLORS[school] || 'text-purple-400 bg-purple-900/30';
                         const needsTarget = requiresTarget(spell.name);
-                        const canCast = level === 0 || slotsRemaining > 0;
+                        const canCast = tierFor(level) !== undefined;
                         const hasValidTarget = !needsTarget || selectedTargetId;
                         const isDisabled = !canCast || (level > 0 && needsTarget && !hasValidTarget);
                         

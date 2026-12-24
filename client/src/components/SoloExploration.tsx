@@ -784,7 +784,7 @@ export function SoloExploration({
         1 + companions.length
       );
       
-      if (encounterResult.triggered) {
+      if (!questZone && encounterResult.triggered) {
         setPlayerPosition(finalPosition);
         setTravelState(currentTravelState);
         handleEncounterResult(encounterResult, hex);
@@ -820,7 +820,7 @@ export function SoloExploration({
         return;
       }
     }
-  }, [zone, travelState, playerPosition, character, companions, addLog, highlightedHexes, hexMovementData, combatState, onSelectEnemy, onPlayerCombatMove, handleSelectTarget, plannedEncounters, onQuestEncounterTrigger, portalData, onPortalUse]);
+  }, [zone, questZone, travelState, playerPosition, character, companions, addLog, highlightedHexes, hexMovementData, combatState, onSelectEnemy, onPlayerCombatMove, handleSelectTarget, plannedEncounters, onQuestEncounterTrigger, portalData, onPortalUse]);
   
   const handleEncounterResult = useCallback((result: EncounterResult, hex: HexCell) => {
     if (result.encounterType === 'event') {
@@ -878,7 +878,7 @@ export function SoloExploration({
   }, [addLog]);
   
   const handleInteract = useCallback((hexPosition: { q: number; r: number }, hex: HexCell) => {
-    const key = hexKey(hexPosition.q, hexPosition.r);
+    const key = zone?.id + ":" + hexKey(hexPosition.q, hexPosition.r);
     
     if (hex.pointOfInterest === 'treasure') {
       if (lootedHexes.has(key)) {
@@ -888,6 +888,9 @@ export function SoloExploration({
       
       const chestRarity: ChestRarity = questInfo?.zoneIndex && questInfo.zoneIndex >= 2 ? 'uncommon' : 'common';
       const loot = generateChestLoot(character.level, chestRarity);
+      if (typeof hex.metadata?.questItem === "string") {
+        loot.items.push({name:hex.metadata.questItem,rarity:"common",value:0,description:"Quest item",category:"quest"});
+      }
       
       setLootedHexes(prev => new Set([...prev, key]));
       
@@ -935,9 +938,10 @@ export function SoloExploration({
     } else if (hex.object && hex.object !== 'none') {
       addNarrativeEntry(`You examine the ${hex.object}.`, 'exploration');
     }
-  }, [lootedHexes, character.level, questInfo, addNarrativeEntry, addLog, onChestLoot, portalData, onPortalUse]);
+  }, [zone, lootedHexes, character.level, questInfo, addNarrativeEntry, addLog, onChestLoot, portalData, onPortalUse]);
   
   const handleRest = useCallback((type: 'short' | 'long') => {
+    if (combatState || isResting) return;
     setIsResting(true);
     
     if (type === 'short') {
@@ -949,9 +953,9 @@ export function SoloExploration({
     setTimeout(() => {
       setIsResting(false);
       onRest?.(type);
-      addLog(`Your rest is complete. You feel refreshed.`, 'rest');
+
     }, type === 'short' ? 1000 : 2000);
-  }, [addLog, onRest]);
+  }, [addLog, onRest, combatState, isResting]);
   
   const handleHexHover = useCallback((q: number, r: number | null) => {
     if (r === null) {
@@ -1050,7 +1054,7 @@ export function SoloExploration({
           const currentHex = zone?.hexes.get(hexKey(playerPosition.q, playerPosition.r));
           const currentKey = hexKey(playerPosition.q, playerPosition.r);
           if (currentHex?.pointOfInterest) {
-            if (currentHex.pointOfInterest === 'treasure' && lootedHexes.has(currentKey)) {
+            if (currentHex.pointOfInterest === 'treasure' && lootedHexes.has(zone?.id + ":" + currentKey)) {
               return { type: 'looted_chest', name: 'Empty Chest' };
             }
             return { type: currentHex.pointOfInterest, name: currentHex.pointOfInterest };
@@ -1063,7 +1067,7 @@ export function SoloExploration({
             const hex = zone?.hexes.get(hexKey(neighbor.q, neighbor.r));
             const neighborKey = hexKey(neighbor.q, neighbor.r);
             if (hex?.pointOfInterest) {
-              if (hex.pointOfInterest === 'treasure' && lootedHexes.has(neighborKey)) {
+              if (hex.pointOfInterest === 'treasure' && lootedHexes.has(zone?.id + ":" + neighborKey)) {
                 return { type: 'looted_chest', name: 'Empty Chest' };
               }
               return { type: hex.pointOfInterest, name: hex.pointOfInterest };

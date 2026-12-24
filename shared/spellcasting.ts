@@ -1609,6 +1609,8 @@ export function calculateSpellDamage(
   else if (effect.damage.perLevel && castLevel > effect.level) {
     const extraLevels = castLevel - effect.level;
     dice += extraLevels * effect.damage.perLevel.dice;
+    // Magic Missile grants one extra dart (1d4 + 1) per slot level.
+    if (effect === SPELL_EFFECTS["magic-missile"]) bonus += extraLevels;
   }
   
   return { dice, sides, bonus };

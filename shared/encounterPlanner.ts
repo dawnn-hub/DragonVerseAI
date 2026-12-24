@@ -1,3 +1,4 @@
+import { XP_THRESHOLDS } from "./schema";
 import type { 
   QuestBlock, 
   ZoneDefinition, 
@@ -109,7 +110,8 @@ export class EncounterPlanner {
     zone: MapZone,
     zoneDef: ZoneDefinition,
     playerLevel: number,
-    seed: number
+    seed: number,
+    private levels: number[] = [playerLevel]
   ) {
     this.quest = quest;
     this.zone = zone;
@@ -131,7 +133,12 @@ export class EncounterPlanner {
     }
     
     const entrances = this.zone.entrances;
-    const exits = this.zone.exits;
+    // Terminal zones have no onward portal. Use the far side as a planning anchor.
+    const start = entrances[0];
+    const exits = this.zone.exits.length || !start ? this.zone.exits : [
+      walkableHexes.reduce((best, h) => hexDistance(start.q,start.r,h.q,h.r) >
+        hexDistance(start.q,start.r,best.q,best.r) ? h : best)
+    ];
     
     if (entrances.length === 0 || exits.length === 0) {
       result.warnings.push('Missing entrances or exits');
@@ -175,6 +182,11 @@ export class EncounterPlanner {
         return isInProgressionRange && hasEnoughSpace && distFromExit > 3;
       });
       
+      if (!candidateHexes.length) {
+        // A short route can leave no cells in the preferred distance band.
+        candidateHexes.push(...walkableHexes.filter(h => !usedHexes.has(hexKey(h.q,h.r)) &&
+          !h.pointOfInterest && this.countWalkableNeighbors(h)>=2));
+      }
       if (candidateHexes.length === 0) {
         result.warnings.push(`Could not find suitable position for encounter: ${socket.id}`);
         continue;
@@ -190,7 +202,7 @@ export class EncounterPlanner {
       }
       
       const encounter = this.planSingleEncounter(socket, chosenHex);
-      result.encounters.push(encounter);
+      if (encounter.enemies.length) result.encounters.push(encounter);
     }
     
     if (this.zoneDef.isBossZone && this.zoneDef.bossSpec) {
@@ -212,78 +224,26 @@ export class EncounterPlanner {
     const availablePositions = this.getWalkableNeighbors(centerHex.q, centerHex.r);
     availablePositions.unshift({ q: centerHex.q, r: centerHex.r });
     
-    const validMonsters = socket.enemyPool
-      .filter(id => MONSTER_REGISTRY[id])
-      .sort((a, b) => {
-        const crA = MONSTER_REGISTRY[a]?.challengeRating || 0;
-        const crB = MONSTER_REGISTRY[b]?.challengeRating || 0;
-        return crB - crA;
-      });
-    
-    const shuffledPool = this.rng.shuffle([...validMonsters]);
-    
-    let leaderPlaced = false;
-    for (const monsterId of shuffledPool) {
-      const currentAdjustedXP = this.calculateAdjustedXP(enemies);
-      if (currentAdjustedXP >= targetXP || availablePositions.length === 0) break;
-      
-      const monster = MONSTER_REGISTRY[monsterId];
-      if (!monster) continue;
-      
-      const monsterXP = monster.experiencePoints;
-      const monsterRole = getMonsterRoleFromRegistry(monsterId);
-      
-      if (monsterRole === 'leader' && !leaderPlaced) {
-        const pos = availablePositions.shift()!;
-        enemies.push({
-          monsterId,
-          position: pos,
-          role: 'leader'
-        });
-        leaderPlaced = true;
-        continue;
-      }
-      
-      const potentialAdjustedXP = this.calculateAdjustedXP([...enemies, { monsterId, position: { q: 0, r: 0 }, role: 'minion' }]);
-      if (potentialAdjustedXP <= targetXP * 1.3 && availablePositions.length > 0) {
-        const pos = availablePositions.shift()!;
-        enemies.push({
-          monsterId,
-          position: pos,
-          role: monsterRole
-        });
-        
-        if (monsterRole !== 'minion') continue;
-        
-        while (this.calculateAdjustedXP(enemies) < targetXP && availablePositions.length > 0) {
-          const nextAdjusted = this.calculateAdjustedXP([...enemies, { monsterId, position: { q: 0, r: 0 }, role: 'minion' }]);
-          if (nextAdjusted > targetXP * 1.3) break;
-          
-          const nextPos = availablePositions.shift()!;
-          enemies.push({
-            monsterId,
-            position: nextPos,
-            role: 'minion'
-          });
-        }
-      }
+    const limit = Math.min(thresholds.hard - 1, Math.max(targetXP, thresholds.medium));
+    const fits = (id: string) => {
+      const monster = MONSTER_REGISTRY[id];
+      return monster && monster.challengeRating <= this.playerLevel &&
+        this.calculateAdjustedXP([...enemies, {monsterId: id, position: centerHex, role: "minion"}]) <= limit;
+    };
+    // Budget every addition, including leaders. Never add an over-budget fallback.
+    const themed = socket.enemyPool.filter(fits);
+    const all = Object.keys(MONSTER_REGISTRY).filter(fits);
+    const pool = themed.length && themed.some(id=>MONSTER_REGISTRY[id].experiencePoints>=targetXP/10) ? themed : all;
+    while (availablePositions.length && this.calculateAdjustedXP(enemies) < targetXP) {
+      const choices = pool.filter(fits);
+      if (!choices.length) break;
+      const substantial = choices.filter(id=>MONSTER_REGISTRY[id].experiencePoints >= targetXP/8);
+      const monsterId = !enemies.length && themed.length && socket.enemyPool.length<=2
+        ? themed[0] : this.rng.pick(substantial.length ? substantial : choices);
+      enemies.push({monsterId, position: availablePositions.shift()!, role: getMonsterRoleFromRegistry(monsterId)});
+      if (socket.id.startsWith("socket_boss_")) break;
     }
-    
-    if (enemies.length === 0 && validMonsters.length > 0) {
-      const fallbackMonster = validMonsters.find(id => {
-        const m = MONSTER_REGISTRY[id];
-        return m && m.experiencePoints <= targetXP;
-      }) || validMonsters[0];
-      
-      if (availablePositions.length > 0) {
-        enemies.push({
-          monsterId: fallbackMonster,
-          position: availablePositions.shift()!,
-          role: getMonsterRoleFromRegistry(fallbackMonster)
-        });
-      }
-    }
-    
+
     const difficulty = this.calculateDifficulty(enemies);
     
     const ambushHexes = socket.spawnPattern === 'ambush' 
@@ -533,40 +493,22 @@ export class EncounterPlanner {
   }
   
   private getEncounterMultiplier(monsterCount: number): number {
-    if (monsterCount === 1) return 1;
-    if (monsterCount === 2) return 1.5;
-    if (monsterCount <= 6) return 2;
-    if (monsterCount <= 10) return 2.5;
-    if (monsterCount <= 14) return 3;
-    return 4;
+    if (!monsterCount) return 0;
+    const tier = monsterCount === 1 ? 1 : monsterCount === 2 ? 2 : monsterCount <= 6 ? 3 :
+      monsterCount <= 10 ? 4 : monsterCount <= 14 ? 5 : 6;
+    const shift = this.levels.length < 3 ? 1 : this.levels.length >= 6 ? -1 : 0;
+    return [0.5, 1, 1.5, 2, 2.5, 3, 4, 5][tier + shift];
   }
-  
-  private getXPThresholds(level: number): { easy: number; medium: number; hard: number; deadly: number } {
-    const partySize = 4;
-    
-    const perCharacterThresholds: Record<number, { easy: number; medium: number; hard: number; deadly: number }> = {
-      1: { easy: 25, medium: 50, hard: 75, deadly: 100 },
-      2: { easy: 50, medium: 100, hard: 150, deadly: 200 },
-      3: { easy: 75, medium: 150, hard: 225, deadly: 400 },
-      4: { easy: 125, medium: 250, hard: 375, deadly: 500 },
-      5: { easy: 250, medium: 500, hard: 750, deadly: 1100 },
-      6: { easy: 300, medium: 600, hard: 900, deadly: 1400 },
-      7: { easy: 350, medium: 750, hard: 1100, deadly: 1700 },
-      8: { easy: 450, medium: 900, hard: 1400, deadly: 2100 },
-      9: { easy: 550, medium: 1100, hard: 1600, deadly: 2400 },
-      10: { easy: 600, medium: 1200, hard: 1900, deadly: 2800 },
-    };
-    
-    const baseThresholds = perCharacterThresholds[Math.min(level, 10)] || perCharacterThresholds[10];
-    
-    return {
-      easy: baseThresholds.easy * partySize,
-      medium: baseThresholds.medium * partySize,
-      hard: baseThresholds.hard * partySize,
-      deadly: baseThresholds.deadly * partySize,
-    };
+
+  private getXPThresholds(level: number) {
+    const total = { easy: 0, medium: 0, hard: 0, deadly: 0 };
+    for (const member of this.levels) {
+      const row = XP_THRESHOLDS[Math.min(20, Math.max(1, member || level))];
+      for (const key of Object.keys(total) as (keyof typeof total)[]) total[key] += row[key];
+    }
+    return total;
   }
-  
+
   private getLootRolls(tier: EncounterSocket['lootTier']): number {
     switch (tier) {
       case 'common': return 1;
@@ -584,8 +526,9 @@ export function planZoneEncounters(
   zone: MapZone,
   zoneDef: ZoneDefinition,
   playerLevel: number,
-  seed: number
+  seed: number,
+  levels: number[] = [playerLevel]
 ): EncounterPlacementResult {
-  const planner = new EncounterPlanner(quest, zone, zoneDef, playerLevel, seed);
+  const planner = new EncounterPlanner(quest, zone, zoneDef, playerLevel, seed, levels);
   return planner.planEncounters();
 }

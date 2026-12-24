@@ -10,13 +10,14 @@ import type { PlannedEncounter, PlannedBossEncounter } from '@shared/encounterPl
 
 export interface UseQuestOrchestratorResult {
   orchestrator: QuestOrchestrator | null;
+  latest: () => QuestOrchestratorState | null;
   state: QuestOrchestratorState | null;
   currentZone: MapZone | null;
   encounters: PlannedEncounter[];
   bossEncounter: PlannedBossEncounter | undefined;
   eventLog: readonly QuestEvent[];
   
-  initializeQuest: (quest: QuestBlock, playerLevel: number, salt?: string) => QuestOrchestrator;
+  initializeQuest: (quest: QuestBlock, playerLevel: number, salt?: string, levels?: number[]) => QuestOrchestrator;
   moveToHex: (q: number, r: number) => { triggered: PlannedEncounter | PlannedBossEncounter | null };
   transitionZone: (targetZoneId: string) => boolean;
   completeEncounter: (encounterId: string, success: boolean) => void;
@@ -52,12 +53,12 @@ export function useQuestOrchestrator(
     }
   }, []);
 
-  const initializeQuest = useCallback((quest: QuestBlock, playerLevel: number, salt?: string): QuestOrchestrator => {
+  const initializeQuest = useCallback((quest: QuestBlock, playerLevel: number, salt?: string, levels?: number[]): QuestOrchestrator => {
     if (eventUnsubscribeRef.current) {
       eventUnsubscribeRef.current();
     }
 
-    const orchestrator = new QuestOrchestrator(quest, playerLevel, salt);
+    const orchestrator = new QuestOrchestrator(quest, playerLevel, salt, levels);
     orchestratorRef.current = orchestrator;
 
     eventUnsubscribeRef.current = orchestrator.addEventListener((event) => {
@@ -236,6 +237,7 @@ export function useQuestOrchestrator(
     encounters: state?.encounters || [],
     bossEncounter: state?.bossEncounter,
     eventLog,
+    latest: () => orchestratorRef.current?.getState() ?? null,
     initializeQuest,
     moveToHex,
     transitionZone,

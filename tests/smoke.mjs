@@ -45,3 +45,18 @@ assert.equal(party[0].npcClass.toLowerCase(), "cleric");
 const zone = await request("trade/characters/" + hero.id + "/zone-state");
 assert.equal(zone.zone_id, "bunny-berry-hills");
 await request("trade/characters/" + hero.id + "/hexes");
+
+const inn = "threshold/" + hero.id;
+const before = await request(inn);
+await request("characters/"+hero.id+"/quests/accept", {
+  questId:"silk", name:"Spinner", objectives:[{id:"silk",type:"collect",target:"Spider Silk",count:2}]
+});
+const claim = {claimId:crypto.randomUUID(),questId:"silk",xp:15,gold:7,combat:false,
+  items:[1,2].map(n=>({id:"test-"+n,name:"Spider Silk",type:"quest",quantity:1}))};
+const results = await Promise.all([request(inn+"/rewards",claim),request(inn+"/rewards",claim)]);
+assert.equal(results.filter(r=>r.alreadyClaimed).length,1);
+const after = await request(inn);
+assert.equal(after.character.experience,before.character.experience+15);
+assert.equal(after.session.gold,before.session.gold+7);
+assert.equal(after.character.activeQuests[0].objectives[0].current,2);
+assert.equal(after.character.inventory.filter(i=>i.name==="Spider Silk").length,2);

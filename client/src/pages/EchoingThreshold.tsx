@@ -1,3 +1,4 @@
+import { equippedWeapon as resolveWeapon, rollWeaponDamage, castTier, restMember } from "@shared/expedition";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Link, useParams } from "wouter";
@@ -468,7 +469,7 @@ function copyEnemyWithDamageProfile(enemy: CombatEnemy, updates: Partial<CombatE
   };
 }
 
-function createCombatCompanion(
+function freshCompanion(
   companion: Companion,
   position: { q: number; r: number },
   initiative: number
@@ -2190,6 +2191,7 @@ export default function EchoingThreshold() {
   const [combatState, setCombatState] = useState<CombatState | null>(null);
   const [selectedEnemy, setSelectedEnemy] = useState<CombatEnemy | null>(null);
   const [victoryRewards, setVictoryRewards] = useState<{
+    claimId: string;
     xp: number;
     gold: number;
     items: { 
@@ -2512,9 +2514,50 @@ export default function EchoingThreshold() {
   const session = data?.session;
   const character = data?.character;
 
+  // The inn and exploration screens outlive individual combat states.
+  type Expedition = {hp?:number; spent:number; companions:Record<string,CombatCompanion>; spentByNpc:Record<string,number>};
+  const saveKey = "threshold-party-v1:" + id;
+  const [expedition, setExpedition] = useState<Expedition>(() => {
+    try { const saved = sessionStorage.getItem(saveKey); if (saved) return JSON.parse(saved); } catch {}
+    return {spent:0, companions:{}, spentByNpc:{}};
+  });
+  useEffect(() => {
+    try { sessionStorage.setItem(saveKey, JSON.stringify(expedition)); } catch {}
+  }, [saveKey, expedition]);
+  useEffect(() => {
+    if (!combatState) return;
+    setExpedition(old => ({...old, hp:combatState.playerCurrentHp,
+      companions:{...old.companions, ...Object.fromEntries((combatState.companions ?? []).map(c=>[c.id, structuredClone(c)]))}}));
+  }, [combatState]);
+  const createCombatCompanion = (...args:Parameters<typeof freshCompanion>) => {
+    const next = freshCompanion(...args);
+    const last = expedition.companions[next.id];
+    if (!last) return next;
+    return {...next, currentHp:Math.min(last.currentHp,next.maxHp), isUnconscious:last.currentHp<=0,
+      isActive:last.currentHp>0, spellSlots:structuredClone(last.spellSlots), classResources:structuredClone(last.classResources)};
+  };
+  const recover = (long:boolean) => {
+    if (!character || combatState) return;
+    setExpedition(old => {
+      const maxHp = calculateMaxHP(character);
+      const hero = restMember({...character, currentHp:old.hp ?? maxHp, maxHp, spent:old.spent}, long);
+      const spentByNpc = {...old.spentByNpc};
+      const companions = {...old.companions};
+      for (const npc of partyMembers) {
+        const base = freshCompanion(npc, {q:0,r:0}, 0);
+        const last = companions[base.id] ?? base;
+        const rested = restMember({...last, con:last.abilityScores.con, spent:spentByNpc[base.id] ?? 0}, long);
+        spentByNpc[base.id] = rested.spent;
+        companions[base.id] = {...(long ? base : last), currentHp:rested.currentHp,
+          spellSlots:long || npc.class.toLowerCase()==="warlock" ? base.spellSlots : last.spellSlots};
+      }
+      return {hp:hero.currentHp,spent:hero.spent,spentByNpc,companions};
+    });
+  };
+
   const { handleShortRest, handleLongRest } = useRestMechanics({
     character: character ?? null,
-    queryClient,
+    recover, queryClient,
     toast
   });
 
@@ -2818,9 +2861,7 @@ export default function EchoingThreshold() {
     const dexMod = getAbilityMod(character.dex || 10);
     const wisMod = getAbilityMod(character.wis || 10);
     
-    // Current HP: use combatState if in combat, otherwise default to max HP
-    // (session could track currentHp for persistence, but defaults to max when starting)
-    const charCurrentHp = combatState ? combatState.playerCurrentHp : charMaxHp;
+    const charCurrentHp = combatState?.playerCurrentHp ?? expedition.hp ?? charMaxHp;
     const displayMaxHp = combatState ? combatState.playerMaxHp : charMaxHp;
     
     return {
@@ -2850,13 +2891,12 @@ export default function EchoingThreshold() {
   
   const convertToExplorationCompanions = (): ExplorationCompanion[] => {
     return partyMembers.map(c => {
-      // CRITICAL: During combat, use combat companion HP; otherwise use maxHp
       // Combat companion IDs are prefixed with "companion-" (see createCombatCompanion)
       const combatCompanion = combatState?.companions?.find(cc => cc.id === `companion-${c.id}`);
       return {
         id: c.id,
         name: c.name,
-        currentHp: combatCompanion ? combatCompanion.currentHp : c.maxHp,
+        currentHp: combatCompanion?.currentHp ?? expedition.companions[`companion-${c.id}`]?.currentHp ?? c.maxHp,
         maxHp: c.maxHp,
         ac: combatCompanion ? combatCompanion.ac : c.ac,
         portraitUrl: c.portrait
@@ -2875,10 +2915,34 @@ export default function EchoingThreshold() {
     }
     
     const questBlock = convertQuestTemplateToQuestBlock(activeQuest);
-    const orchestratorInstance = questOrchestrator.initializeQuest(questBlock, character?.level || 1, `${id}_${Date.now()}`);
+    const orchestratorInstance = questOrchestrator.initializeQuest(questBlock, character?.level || 1, `${id}_${Date.now()}`, [character?.level || 1, ...partyMembers.filter(c => (expedition.companions[`companion-${c.id}`]?.currentHp ?? c.maxHp)>0).map(c=>c.level)]);
     
     const orchestratorState = orchestratorInstance.getState();
     const orchestratorZone = orchestratorState.currentZone;
+    // Ensure collection targets exist even when the random treasure roll misses.
+    for (const def of questBlock.zones) {
+      const zone = orchestratorState.allZones.get(def.id);
+      if (!zone) continue;
+      const required = new Map<string, number>();
+      for (const gate of def.progressionGates) {
+        if (gate.requirement.itemId) required.set(gate.requirement.itemId,gate.requirement.count);
+      }
+      if (!def.order) {
+        for (const obj of activeQuestWithProgress?.objectives ?? []) {
+          if (obj.type === "collect") required.set(obj.target, Math.max(required.get(obj.target) ?? 0,obj.count-(obj.current??0)));
+        }
+      }
+      const spots = [...zone.hexes.values()].filter(h=>h.isWalkable && !h.pointOfInterest && !h.isWater)
+        .sort((a,b)=>Number(b.isRoad)-Number(a.isRoad));
+      const targets = [...required].flatMap(([item,n])=>Array<string>(n).fill(item));
+      targets.forEach((item,i)=>{
+        const h=spots[Math.floor(spots.length*(i+1)/(targets.length+1))];
+        if (!h) return;
+        h.pointOfInterest="treasure";
+        h.object="none";
+        h.metadata={...h.metadata,questItem:item};
+      });
+    }
     const zoneDef = orchestratorState.currentZoneDef;
     
     if (!orchestratorZone || !zoneDef) {
@@ -3821,7 +3885,7 @@ export default function EchoingThreshold() {
     
     setMapState({ ...currentMapState, cells: updatedCells });
     const charMaxHp = calculateMaxHP(character);
-    const charCurrentHp = charMaxHp; // Start combat at full HP
+    const charCurrentHp = expedition.hp ?? charMaxHp;
     
     const combatOrigin = { ...currentMapState.playerPosition };
     
@@ -4101,7 +4165,7 @@ export default function EchoingThreshold() {
     }
     
     if (turnOrder[0].type !== "player") {
-      setTimeout(() => processFirstEnemyTurns([normalizedBoss], turnOrder, charCurrentHp, combatOrigin), 500);
+      setTimeout(() => processFirstEnemyTurns([normalizedBoss], turnOrder, charCurrentHp, combatOrigin, normalizedCompanions), 500);
     }
     
     toast({
@@ -4265,7 +4329,7 @@ export default function EchoingThreshold() {
     
     setMapState({ ...currentMapState, cells: updatedCells });
     const charMaxHp = calculateMaxHP(character);
-    const charCurrentHp = charMaxHp;
+    const charCurrentHp = expedition.hp ?? charMaxHp;
     
     const combatOrigin = { ...currentMapState.playerPosition };
     
@@ -4334,7 +4398,7 @@ export default function EchoingThreshold() {
     
     // RESTORED: Legacy processFirstEnemyTurns for when enemies go before player in initiative
     if (turnOrder[0].type !== "player") {
-      setTimeout(() => processFirstEnemyTurns(normalizedEnemies, turnOrder, charCurrentHp, combatOrigin), 500);
+      setTimeout(() => processFirstEnemyTurns(normalizedEnemies, turnOrder, charCurrentHp, combatOrigin, normalizedCompanions), 500);
     }
     
     toast({
@@ -4897,7 +4961,8 @@ export default function EchoingThreshold() {
     enemies: CombatEnemy[], 
     turnOrder: { id: string; type: "player" | "enemy" | "companion"; initiative: number }[], 
     initialHp: number,
-    combatOrigin: { q: number; r: number }
+    combatOrigin: { q: number; r: number },
+    companionCombatants: CombatCompanion[]
   ) => {
     const playerTurnIndex = turnOrder.findIndex(t => t.type === "player");
     if (playerTurnIndex < 0) {
@@ -4918,18 +4983,10 @@ export default function EchoingThreshold() {
     const playerAC = calculatePlayerAC();
     const charMaxHp = character ? calculateMaxHP(character) : initialHp;
     
-    const companionCombatants = partyMembers.map((companion) => {
-      const dexMod = Math.floor((getAbilityMod(NPC_CLASS_TEMPLATES[companion.class.toLowerCase()]?.baseStats.dex || 10)));
-      const initiative = Math.floor(Math.random() * 20) + 1 + dexMod;
-      return createCombatCompanion(
-        companion,
-        { q: 0, r: 0 },
-        initiative
-      );
-    });
 
+    const openingIds = new Set(turnOrder.slice(0,playerTurnIndex).filter(t=>t.type==="enemy").map(t=>t.id));
     const result = processIntelligentEnemyTurns(
-      enemies,
+      enemies.filter(e=>openingIds.has(e.id)),
       playerCombatPos,
       playerAC,
       initialHp,
@@ -4942,7 +4999,7 @@ export default function EchoingThreshold() {
     
     logs.push(...result.allLogs);
     
-    const updatedEnemies = result.updatedEnemies;
+    const updatedEnemies = enemies.map(e=>result.updatedEnemies.find(updated=>updated.id===e.id) ?? e);
     const newPlayerHp = result.playerNewHP;
     
     if (newPlayerHp <= 0) {
@@ -5667,6 +5724,11 @@ export default function EchoingThreshold() {
     }
     
     if (victory) {
+      if (enemiesForLoot.some(e=>e.isBoss)) questOrchestrator.defeatBoss();
+      if (activeCharacterQuest?.questId === "cave-collapse" && questOrchestrator.state?.currentZoneDef.order === 1) {
+        await questProgressMutation.mutateAsync({questId:"cave-collapse",objectiveTarget:"Unstable Chamber",amount:1})
+          .catch(()=>toast({title:"Chamber progress could not be saved",variant:"destructive"}));
+      }
       // Use enemiesForLoot instead of combatState.enemies to get current defeated enemies
       const defeatedEnemies = enemiesForLoot.filter(e => !e.isActive);
       const enemyNames: string[] = defeatedEnemies.map(e => e.name);
@@ -5678,14 +5740,13 @@ export default function EchoingThreshold() {
         });
         
         try {
-          const updatePromises = Object.entries(killCounts).map(([enemyName, count]) => 
-            questProgressMutation.mutateAsync({
+          for (const [enemyName,count] of Object.entries(killCounts)) {
+            await questProgressMutation.mutateAsync({
               questId: activeCharacterQuest.questId,
               objectiveTarget: enemyName,
               amount: count,
-            })
-          );
-          await Promise.all(updatePromises);
+            });
+          }
         } catch (err) {
           console.error('Quest progress update failed:', err);
           toast({
@@ -5736,6 +5797,7 @@ export default function EchoingThreshold() {
       });
       
       const lootItems = lootResult.items.map(item => ({
+        ...item,
         name: item.name,
         rarity: item.rarity,
         value: item.value,
@@ -5744,6 +5806,7 @@ export default function EchoingThreshold() {
       }));
       
       setVictoryRewards({
+        claimId: crypto.randomUUID(),
         xp: xpPerMember,
         gold: lootResult.gold,
         items: lootItems,
@@ -5814,18 +5877,12 @@ export default function EchoingThreshold() {
     }
     
     // RESTORED: Legacy attack system - directly calculate and apply damage
-    const equipment = character.equipment as { mainHandWeapon?: string; weapon?: string } | null;
-    const mainHandName = equipment?.mainHandWeapon || equipment?.weapon;
-    const inventory = character.inventory as Array<{ name: string; damage?: string; type?: string; equipped?: boolean; description?: string }> | null;
-    
-    const equippedWeapon = inventory?.find(i => i.name === mainHandName) || 
-      inventory?.find(i => i.type?.toLowerCase() === "weapon" && i.equipped);
-    
+    const equippedWeapon = resolveWeapon(character);
     const weaponDesc = equippedWeapon?.description?.toLowerCase() || "";
     const weaponName = equippedWeapon?.name?.toLowerCase() || "";
     const isRanged = weaponDesc.includes("ammunition") || weaponDesc.includes("ranged") || 
       weaponName.includes("bow") || weaponName.includes("crossbow") || weaponName.includes("dart") || 
-      weaponName.includes("sling") || weaponName.includes("javelin");
+      weaponName.includes("sling");
     
     const weaponItem = equippedWeapon as unknown as EquipmentItem | null;
     const attackBonus = calculateAttackBonus(character, weaponItem, isRanged);
@@ -5838,7 +5895,23 @@ export default function EchoingThreshold() {
       .map(c => ({ position: c.position, isActive: true }));
     const hasFlanking = !isRanged && checkFlankingForPlayer(playerPos, enemy.position, companionPositions, playerPos);
     
-    const attackRoll = Math.floor(Math.random() * 20) + 1;
+    const distance = companionHexDistance(playerPos, enemy.position)*5;
+    const tags = [weaponDesc,weaponName,weaponItem?.properties,weaponItem?.range].join(" ").toLowerCase();
+    const thrown = distance > 5 && /thrown|javelin|dagger|handaxe|spear/.test(tags);
+    const ranges = tags.match(/(\d+)\s*\/\s*(\d+)/);
+    const defaults = /longbow/.test(tags) ? [150,600] : /heavy crossbow/.test(tags) ? [100,400] :
+      /hand crossbow|sling/.test(tags) ? [30,120] : /javelin/.test(tags) ? [30,120] :
+      thrown || /dart/.test(tags) ? [20,60] : [80,320];
+    const [normal,far] = ranges ? [Number(ranges[1]),Number(ranges[2])] : defaults;
+    const rangedAttack = isRanged || thrown;
+    const reach = /reach|glaive|halberd|whip|pike|lance/.test(tags) ? 10 : 5;
+    if (distance > (rangedAttack ? far : reach)) {
+      toast({title:"Target out of range", description:`Target is ${distance} feet away.`});
+      return;
+    }
+    const disadvantage = rangedAttack && (distance>normal || combatState.enemies.some(e=>
+      e.isActive && e.currentHp>0 && companionHexDistance(playerPos,e.position)<=1));
+    const attackRoll = rollD20WithAdvantage(hasFlanking, disadvantage).roll;
     const totalAttack = attackRoll + attackBonus;
     const isCrit = attackRoll === 20;
     const isCritFail = attackRoll === 1;
@@ -5847,8 +5920,7 @@ export default function EchoingThreshold() {
     let updatedEnemies = combatState.enemies;
     
     if (isCrit || (!isCritFail && totalAttack >= enemy.ac)) {
-      const baseDamage = rollDice(weaponDamage.match(/\d+d\d+/)?.[0] || weaponDamage) + damageBonus;
-      let totalDamage = isCrit ? baseDamage * 2 : baseDamage;
+      let totalDamage = rollWeaponDamage(weaponDamage, damageBonus, isCrit, rollDice);
       let sneakAttackText = '';
       
       // Check for Rogue Sneak Attack
@@ -5857,12 +5929,12 @@ export default function EchoingThreshold() {
         // Sneak Attack conditions: advantage OR adjacent ally to target
         const hasAdjacentAlly = (combatState.companions || []).some(c => {
           if (!c.isActive || c.isUnconscious) return false;
-          const dist = Math.abs(c.position.q - enemy.position.q) + Math.abs(c.position.r - enemy.position.r);
+          const dist = companionHexDistance(c.position, enemy.position);
           return dist <= 1;
         });
         
         // Can sneak attack with: flanking (advantage), adjacent ally, or if hidden
-        const canSneakAttack = hasFlanking || hasAdjacentAlly;
+        const canSneakAttack = !disadvantage && (hasFlanking || hasAdjacentAlly);
         
         // Must be using finesse or ranged weapon
         const isFinesseOrRanged = isRanged || 
@@ -5873,7 +5945,7 @@ export default function EchoingThreshold() {
         if (canSneakAttack && isFinesseOrRanged) {
           const sneakDice = Math.ceil(character.level / 2);
           const sneakDamage = rollDice(`${sneakDice}d6`);
-          const finalSneakDamage = isCrit ? sneakDamage * 2 : sneakDamage;
+          const finalSneakDamage = sneakDamage + (isCrit ? rollDice(`${sneakDice}d6`) : 0);
           totalDamage += finalSneakDamage;
           sneakAttackText = ` + ${finalSneakDamage} Sneak Attack`;
         }
@@ -6205,8 +6277,9 @@ export default function EchoingThreshold() {
     isBonusAction: boolean = false,
     targetCompanionId?: string | null
   ): Promise<boolean> => {
-    if (!character || !combatState) return false;
-    
+    if (!character || !combatState || combatState.playerCurrentHp<=0 ||
+        combatState.turnOrder[combatState.currentTurnIndex]?.type !== "player") return false;
+
     // Check action economy
     if (isBonusAction) {
       if (combatState.playerBonusUsed) {
@@ -6228,7 +6301,7 @@ export default function EchoingThreshold() {
     }
     
     // Determine cast level (use spell's base level if not specified or if cantrip)
-    const castLevel = spellLevel === 0 ? 0 : Math.max(spellLevel, spellEffect.level);
+    const castLevel = castTier(spellEffect.level, spellLevel, getSpellSlots(character.class, character.level));
     
     // Check spell slot availability for non-cantrips
     const characterSpells = character.spells as { 
@@ -6753,7 +6826,12 @@ export default function EchoingThreshold() {
     // Use the hook's usePortal method which handles portal state tracking
     const newZone = questOrchestrator.usePortal(portalId);
     if (newZone) {
-      const newState = questOrchestrator.state;
+      const newState = questOrchestrator.latest();
+      if (activeCharacterQuest && newState?.currentZoneDef.name) {
+        const zoneName = newState.currentZoneDef.name;
+        if (activeCharacterQuest.objectives.some(o=>o.type==="explore" && o.target===zoneName))
+          questProgressMutation.mutate({questId:activeCharacterQuest.questId, objectiveTarget:zoneName});
+      }
       if (newState?.currentZone) {
         setCurrentQuestZone(newState.currentZone);
         setExplorationBiome(newState.currentZoneDef?.biome as BiomeType || 'forest');
@@ -6765,7 +6843,7 @@ export default function EchoingThreshold() {
           difficulty: enc.difficulty,
           monsterIds: enc.enemies.map(e => e.monsterId),
           triggerRadius: enc.triggerRadius || 2,
-          triggered: false
+          triggered: newState.progress.defeatedEncounters.includes(enc.id)
         }));
         setCurrentPlannedEncounters(newEncounters);
         
@@ -6823,7 +6901,7 @@ export default function EchoingThreshold() {
         });
       }
     }
-  }, [questOrchestrator, toast]);
+  }, [questOrchestrator, toast, activeCharacterQuest, questProgressMutation]);
 
   const handleQuestEncounterTrigger = useCallback((encounterId: string, position: { q: number; r: number }) => {
     if (!character) return;
@@ -6839,19 +6917,34 @@ export default function EchoingThreshold() {
     
     // Spawn combat using quest encounter's planned enemies
     const combatOrigin = position;
+    const zone = questOrchestrator.currentZone;
+    const occupied=new Set([`${position.q},${position.r}`]);
+    const reserve = (preferred:{q:number;r:number}) => {
+      const valid = (v:{q:number;r:number}) => {
+        const key = `${v.q},${v.r}`;
+        return !occupied.has(key) && zone?.hexes.get(key)?.isWalkable;
+      };
+      const cell = valid(preferred) ? preferred : [...(zone?.hexes.values() ?? [])].filter(valid)
+        .sort((a,b)=>companionHexDistance(a,preferred)-companionHexDistance(b,preferred))[0] ?? preferred;
+      occupied.add(`${cell.q},${cell.r}`);
+      return {q:cell.q,r:cell.r};
+    };
     const enemies: CombatEnemy[] = encounter.enemies.map((plannedEnemy, idx) => {
-      const monsterTemplate = ENCOUNTER_MONSTERS[plannedEnemy.monsterId] || ENCOUNTER_MONSTERS.wolf;
+      const spawn = reserve(plannedEnemy.position);
+      const bossId = encounterId.startsWith("socket_boss_") ? activeQuest?.bossId : undefined;
+      const monsterTemplate = (bossId && BOSS_MONSTERS[bossId]) || ENCOUNTER_MONSTERS[plannedEnemy.monsterId] || ENCOUNTER_MONSTERS.wolf;
       
       return createCombatEnemy(
         {
           ...monsterTemplate,
           name: monsterTemplate.name,
+          isBoss: !!bossId,
           maxHp: monsterTemplate.maxHp,
-          currentHp: monsterTemplate.currentHp || monsterTemplate.maxHp,
+          currentHp: monsterTemplate.maxHp,
         },
         `quest-enemy-${encounterId}-${idx}`,
-        { q: plannedEnemy.position.q - combatOrigin.q, r: plannedEnemy.position.r - combatOrigin.r },
-        10 + idx
+        { q: spawn.q - combatOrigin.q, r: spawn.r - combatOrigin.r },
+        1 + Math.floor(Math.random()*20) + getAbilityMod(MONSTER_REGISTRY[plannedEnemy.monsterId]?.abilityScores.dex ?? 10)
       );
     });
     
@@ -6865,7 +6958,7 @@ export default function EchoingThreshold() {
       const initiative = Math.floor(Math.random() * 20) + 1 + dexMod;
       return createCombatCompanion(
         companion,
-        { q: combatOrigin.q + (idx % 2 === 0 ? -1 : 1), r: combatOrigin.r + (idx < 2 ? -1 : 1) },
+        reserve({ q: combatOrigin.q + (idx % 2 === 0 ? -1 : 1), r: combatOrigin.r + (idx < 2 ? -1 : 1) }),
         initiative
       );
     });
@@ -6888,7 +6981,7 @@ export default function EchoingThreshold() {
     ].sort((a, b) => b.initiative - a.initiative);
     
     const charMaxHp = calculateMaxHP(character);
-    const charCurrentHp = charMaxHp;
+    const charCurrentHp = expedition.hp ?? charMaxHp;
     
     const initiativeStateForQuest = createInitiativeState(
       playerDexMod,
@@ -6921,13 +7014,17 @@ export default function EchoingThreshold() {
       { q: 0, r: 0 },
       combatOrigin,
       { 
-        companions: normalizedCompanions,
+        companions: normalizedCompanions, activeEncounterId: encounter.id,
         combatLog: [`Quest encounter: ${encounter.difficulty} threat!`, ...(normalizedCompanions.length > 0 ? [`Your companions ready for battle!`] : [])], 
         initiativeState: initiativeStateForQuest 
       }
     );
     
+    newQuestCombatState.currentTurnIndex = 0;
     setCombatState(newQuestCombatState);
+    if (turnOrder[0]?.type !== "player") {
+      setTimeout(() => processFirstEnemyTurns(enemies, turnOrder, charCurrentHp, combatOrigin, normalizedCompanions), 500);
+    }
     syncToNewEngine(newQuestCombatState, character);
     
     addActivityLog(`Quest encounter triggered: ${encounter.difficulty} - ${enemies.length} enemies!`, 'combat');
@@ -6936,7 +7033,7 @@ export default function EchoingThreshold() {
       description: `${enemies.length} enemies from the quest's forces attack!`,
       variant: "destructive"
     });
-  }, [questOrchestrator, addActivityLog, character, partyMembers, toast, trackEncounteredMonsters, syncToNewEngine]);
+  }, [questOrchestrator, addActivityLog, character, partyMembers, toast, trackEncounteredMonsters, syncToNewEngine, expedition, activeQuest]);
 
   const handleLootCollect = useCallback((itemId: string, position: { q: number; r: number }) => {
     questOrchestrator.collectItem(itemId);
@@ -7050,7 +7147,7 @@ export default function EchoingThreshold() {
               ].sort((a, b) => b.initiative - a.initiative);
               
               const charMaxHp = character ? calculateMaxHP(character) : 20;
-              const charCurrentHp = charMaxHp;
+              const charCurrentHp = expedition.hp ?? charMaxHp;
               
               const travelMonsterIds = encounter.enemies.map(e => 
                 (e as { templateId?: string }).templateId || 'wolf'
@@ -7098,12 +7195,13 @@ export default function EchoingThreshold() {
               
               if (turnOrder[0].type !== "player") {
                 setTimeout(() => {
-                  processFirstEnemyTurns(enemies, turnOrder, charCurrentHp, combatOrigin);
+                  processFirstEnemyTurns(enemies, turnOrder, charCurrentHp, combatOrigin, normalizedCompanions);
                 }, 500);
               }
             }}
             onExit={returnToInn}
             onRest={async (type) => {
+              if (combatState) return;
               if (type === 'long') {
                 await handleLongRest();
               } else {
@@ -7123,10 +7221,10 @@ export default function EchoingThreshold() {
               id: activeQuest.id,
               name: activeQuest.name,
               description: activeQuest.description,
-              objectives: activeQuest.objectives,
+              objectives: activeQuestWithProgress?.objectives ?? activeQuest.objectives,
               currentZone: questOrchestrator.currentZone?.name,
-              zoneIndex: (typeof questOrchestrator.state?.currentZone === 'number' ? questOrchestrator.state.currentZone : 0) + 1,
-              totalZones: Array.isArray(questOrchestrator.state?.allZones) ? questOrchestrator.state.allZones.length : 1,
+              zoneIndex: (questOrchestrator.state?.currentZoneDef.order ?? 0) + 1,
+              totalZones: questOrchestrator.state?.allZones.size ?? 1,
               rewards: activeQuest.rewards
             } : undefined}
             questEvents={questOrchestrator.eventLog}
@@ -7134,8 +7232,14 @@ export default function EchoingThreshold() {
             onEquipItem={async (itemId: string, equip: boolean) => {
               if (!character) return;
               const inventory = (character.inventory as Array<{ id?: string; name: string; equipped?: boolean }>) || [];
-              const updatedInventory = inventory.map(item => 
-                item.id === itemId ? { ...item, equipped: equip } : item
+              const selected = inventory.find(i=>i.id===itemId);
+              const isWeapon = (item:unknown) => {
+                const i = item as {type?:string;category?:string;damage?:string};
+                return i?.category==="weapon" || i?.type?.toLowerCase()==="weapon" || !!i?.damage;
+              };
+              const updatedInventory = inventory.map(item =>
+                item.id===itemId ? {...item,equipped:equip} :
+                equip && isWeapon(selected) && isWeapon(item) ? {...item,equipped:false} : item
               );
               try {
                 await fetch(`/api/characters/${character.id}`, {
@@ -7155,7 +7259,7 @@ export default function EchoingThreshold() {
               if (!character) return;
               
               const spellEffect = getSpellEffect(spellName);
-              const castLevel = spellLevel || (spellEffect?.level ?? 0);
+              const castLevel = castTier(spellEffect?.level ?? spellLevel ?? 0, spellLevel ?? 0, getSpellSlots(character.class, character.level));
               
               if (combatState) {
                 await resolveSpellCast(spellName, castLevel, selectedEnemy, false, selectedCompanion?.id);
@@ -7243,9 +7347,10 @@ export default function EchoingThreshold() {
                   
                   // Apply healing to character HP
                   const maxHp = calculateMaxHP(character);
-                  const currentHp = (character as any).currentHp || maxHp;
+                  const currentHp = expedition.hp ?? maxHp;
                   const newHp = Math.min(currentHp + totalResult, maxHp);
                   const actualHealing = newHp - currentHp;
+                  setExpedition(old=>({...old,hp:newHp}));
                   effectDescription = `${actualHealing} HP healed`;
                   
                   // Show dice roll - map to standard die types
@@ -7348,7 +7453,7 @@ export default function EchoingThreshold() {
                 if (effect.type === 'heal') {
                   // Calculate actual healing
                   const maxHp = calculateMaxHP(character);
-                  const currentHp = (character as any).currentHp || maxHp;
+                  const currentHp = combatState?.playerCurrentHp ?? expedition.hp ?? maxHp;
                   const newHp = Math.min(currentHp + totalResult, maxHp);
                   const actualHealing = newHp - currentHp;
                   
@@ -7431,7 +7536,7 @@ export default function EchoingThreshold() {
                 
                 // Calculate actual healing
                 const maxHp = calculateMaxHP(character);
-                const currentHp = (character as any).currentHp || maxHp;
+                const currentHp = combatState?.playerCurrentHp ?? expedition.hp ?? maxHp;
                 const newHp = Math.min(currentHp + totalResult, maxHp);
                 const actualHealing = newHp - currentHp;
                 
@@ -7464,12 +7569,15 @@ export default function EchoingThreshold() {
                     updatedInventory.splice(itemIndex, 1);
                   }
                   try {
-                    await fetch(`/api/characters/${character.id}`, {
+                    const saved = await fetch(`/api/characters/${character.id}`, {
                       method: 'PATCH',
                       headers: { 'Content-Type': 'application/json' },
                       credentials: 'include',
                       body: JSON.stringify({ inventory: updatedInventory })
                     });
+                    if (!saved.ok) throw new Error("Could not save potion use");
+                    if (combatState) setCombatState(prev=>prev ? {...prev,playerCurrentHp:newHp,playerActionUsed:true} : prev);
+                    else setExpedition(old=>({...old,hp:newHp}));
                     queryClient.invalidateQueries({ queryKey: ["threshold-session", id] });
                     queryClient.invalidateQueries({ queryKey: [`/api/characters/${character.id}`] });
                   } catch (err) {
@@ -7520,10 +7628,11 @@ export default function EchoingThreshold() {
             }}
             questZone={currentQuestZone ?? undefined}
             plannedEncounters={currentPlannedEncounters}
-            portalData={currentPortalData}
+            portalData={currentPortalData.map(p=>({...p, isLocked:questOrchestrator.state?.portalStates.get(p.id)==="locked"}))}
             onPortalUse={handlePortalUse}
             onQuestEncounterTrigger={handleQuestEncounterTrigger}
             onLootCollect={handleLootCollect}
+            onChestLoot={(loot) => setVictoryRewards({...loot, claimId: crypto.randomUUID(), defeatedEnemies:[]})}
             onSelectCompanion={(companionId) => {
               // Update selectedCompanion state for healing spell targeting
               if (companionId) {
@@ -7544,12 +7653,10 @@ export default function EchoingThreshold() {
             <DialogHeader>
               <DialogTitle className="text-amber-100 text-2xl flex items-center gap-2" style={{ fontFamily: "Cinzel, serif" }}>
                 <Sword className="w-6 h-6 text-yellow-400" />
-                Victory!
+                {victoryRewards?.defeatedEnemies.length ? "Victory!" : "Treasure found"}
               </DialogTitle>
               <DialogDescription className="text-amber-200/70">
-                You have defeated {victoryRewards?.defeatedEnemies.length === 1 
-                  ? victoryRewards?.defeatedEnemies[0] 
-                  : `${victoryRewards?.defeatedEnemies.length} enemies`}!
+                {victoryRewards?.defeatedEnemies.length ? "Defeated " + victoryRewards.defeatedEnemies.join(", ") : "Claim the contents of this chest."}
               </DialogDescription>
             </DialogHeader>
             
@@ -7648,22 +7755,6 @@ export default function EchoingThreshold() {
                   setIsClaimingRewards(true);
                   
                   try {
-                    const newXp = (character.experience || 0) + victoryRewards.xp;
-                    await fetch(`/api/characters/${character.id}`, {
-                      method: 'PATCH',
-                      headers: { 'Content-Type': 'application/json' },
-                      credentials: 'include',
-                      body: JSON.stringify({ experience: newXp })
-                    });
-                    
-                    const newGold = (session.gold || 0) + victoryRewards.gold;
-                    await fetch(`/api/threshold/${character.id}/update-session`, {
-                      method: 'POST',
-                      headers: { 'Content-Type': 'application/json' },
-                      credentials: 'include',
-                      body: JSON.stringify({ gold: newGold })
-                    });
-                    
                     const newItems = victoryRewards.items.map(item => ({
                       id: `loot_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
                       name: item.name,
@@ -7695,36 +7786,17 @@ export default function EchoingThreshold() {
                       description: comp.description || ''
                     }));
                     
-                    const currentInventory = (character.inventory as any[]) || [];
-                    const updatedInventory = [...currentInventory, ...newItems, ...newComponents];
-                    
-                    const inventoryRes = await fetch(`/api/characters/${character.id}`, {
-                      method: 'PATCH',
-                      headers: { 'Content-Type': 'application/json' },
-                      credentials: 'include',
-                      body: JSON.stringify({ inventory: updatedInventory })
+                    const items = [...newItems, ...newComponents];
+                    const response = await fetch(`/api/threshold/${character.id}/rewards`, {
+                      method: "POST", credentials: "include", headers: {"Content-Type":"application/json"},
+                      body: JSON.stringify({claimId:victoryRewards.claimId, xp:victoryRewards.xp,
+                        gold:victoryRewards.gold, items, questId:activeCharacterQuest?.questId,
+                        combat:victoryRewards.defeatedEnemies.length>0})
                     });
-                    if (!inventoryRes.ok) {
-                      throw new Error('Failed to save inventory');
-                    }
-                    
-                    // Update quest progress for collect objectives (silently ignore items that don't match quest objectives)
-                    if (activeCharacterQuest) {
-                      const allLoot = [...newItems, ...newComponents];
-                      const collectPromises = allLoot.map(item =>
-                        questProgressMutation.mutateAsync({
-                          questId: activeCharacterQuest.questId,
-                          objectiveTarget: item.name,
-                          amount: item.quantity || 1,
-                        }).catch(() => {
-                          // Silently ignore - item doesn't match any quest objective
-                        })
-                      );
-                      if (collectPromises.length > 0) {
-                        await Promise.allSettled(collectPromises);
-                      }
-                    }
-                    
+                    if (!response.ok) throw new Error("Reward was not saved");
+                    const {discovery} = await response.json();
+                    for (const item of items) questOrchestrator.collectItem(item.name);
+                    if (discovery) addActivityLog(`Found ${discovery.name}, crafted by ${discovery.craftedBy}.`, "discovery");
                     // Force real-time refresh AFTER quest updates
                     await queryClient.invalidateQueries({ queryKey: ["threshold-session", id] });
                     await queryClient.invalidateQueries({ queryKey: ["/api/characters", id] });
@@ -7732,7 +7804,7 @@ export default function EchoingThreshold() {
                     
                     toast({
                       title: "Rewards Claimed!",
-                      description: `+${victoryRewards.xp} XP${victoryRewards.gold > 0 ? `, +${victoryRewards.gold} gold` : ''}`,
+                      description: `${discovery ? discovery.name + " by " + discovery.craftedBy + " · " : ""}+${victoryRewards.xp} XP${victoryRewards.gold > 0 ? `, +${victoryRewards.gold} gold` : ''}`,
                     });
                     
                     setVictoryRewards(null);
@@ -8452,7 +8524,7 @@ export default function EchoingThreshold() {
               <CardContent className="space-y-3">
                 {(() => {
                   const charMaxHp = calculateMaxHP(character);
-                  const charCurrentHp = combatState ? combatState.playerCurrentHp : charMaxHp;
+                  const charCurrentHp = combatState?.playerCurrentHp ?? expedition.hp ?? charMaxHp;
                   const charAC = calculateAC(character);
                   const dexMod = getAbilityMod(character.dex || 10);
                   return (
@@ -9054,19 +9126,12 @@ export default function EchoingThreshold() {
       if (combatState.playerActionUsed || !isPlayerTurn) return;
       
       // Get equipped weapon from character inventory
-      const equipment = character.equipment as { mainHandWeapon?: string; weapon?: string } | null;
-      const mainHandName = equipment?.mainHandWeapon || equipment?.weapon;
-      const inventory = character.inventory as Array<{ name: string; damage?: string; type?: string; equipped?: boolean; description?: string }> | null;
-      
-      const equippedWeapon = inventory?.find(i => i.name === mainHandName) || 
-        inventory?.find(i => i.type?.toLowerCase() === "weapon" && i.equipped);
-      
-      // Determine if ranged attack
-      const weaponDesc = equippedWeapon?.description?.toLowerCase() || "";
+      const equippedWeapon = resolveWeapon(character);
+    const weaponDesc = equippedWeapon?.description?.toLowerCase() || "";
       const weaponName = equippedWeapon?.name?.toLowerCase() || "";
       const isRanged = weaponDesc.includes("ammunition") || weaponDesc.includes("ranged") || 
         weaponName.includes("bow") || weaponName.includes("crossbow") || weaponName.includes("dart") || 
-        weaponName.includes("sling") || weaponName.includes("javelin");
+        weaponName.includes("sling");
       
       // Use proper combat stat calculations from character sheet
       const weaponItem = equippedWeapon as unknown as EquipmentItem | null;
@@ -9090,8 +9155,7 @@ export default function EchoingThreshold() {
       const isCrit = attackRollResult.isCritical;
       
       if (isCrit || (!attackRollResult.isCriticalFail && totalAttack >= enemy.ac)) {
-        const baseDamage = rollDice(weaponDamage.match(/\d+d\d+/)?.[0] || weaponDamage) + damageBonus;
-        const damage = isCrit ? baseDamage * 2 : baseDamage;
+        const damage = rollWeaponDamage(weaponDamage, damageBonus, isCrit, rollDice);
         
         updatedEnemies = combatState.enemies.map(e => {
           if (e.id === enemy.id) {
@@ -10675,6 +10739,7 @@ export default function EchoingThreshold() {
           <Button
             variant="outline"
             className="border-amber-700 text-amber-200 hover:bg-amber-900/50"
+            onClick={handleLongRest}
             data-testid="button-rest"
           >
             <Moon className="w-4 h-4 mr-2" />
