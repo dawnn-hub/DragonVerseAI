@@ -1,3 +1,5 @@
+import {shove} from "./shove";
+import {sightMap,requirePath} from "@shared/rulesEngine/cover";
 import {tendCompanion} from "./firstAid";
 import {resolvePlayerAction} from "./playerActions";
 import {innParty} from "@shared/innParty";
@@ -96,8 +98,9 @@ export function createBattle(hero:Character,input:Setup,die:Die){
   });
   combatants.sort((a,b)=>b.initiative-a.initiative||b.dexMod-a.dexMod);
   const player=combatants[0].type==="player";
-  const battle:Battle={speed:walkingSpeed(hero,input.rules.edition),deathSaves,resources:input.resources,id:randomUUID(),partyResources,salt:input.salt,levels:input.levels,quest:input.quest,zone:input.zone,encounter:input.encounter,origin:input.origin,
-    mapRevision:createHash("sha256").update(JSON.stringify(terrain)).digest("hex"),rules:input.rules,revision:0,
+  const sight=sightMap(zone.hexes.values(),input.origin);
+  const battle:Battle={sight,speed:walkingSpeed(hero,input.rules.edition),deathSaves,resources:input.resources,id:randomUUID(),partyResources,salt:input.salt,levels:input.levels,quest:input.quest,zone:input.zone,encounter:input.encounter,origin:input.origin,
+    mapRevision:createHash("sha256").update(JSON.stringify({terrain,sight})).digest("hex"),rules:input.rules,revision:0,
     phase:player?"player":"opening",round:1,position,movement:0,maxHp,slots:0,sneak:false,monsters,
     initiative:{combatants,currentIndex:0,roundNumber:1,isPlayerTurn:player,turnPhase:"movement"},
     frame:{hp,temp:0,raging:false,conditions:[],action:false,bonus:false,enemies,party}};
@@ -131,7 +134,9 @@ export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Charac
     }else{
       const ids=active(f.conditions);
       requireRule(f.hp>0&&!cannotAct(ids),"Cannot act");
-      if(c.kind==="stabilize"){
+      if(c.kind==="shove"){
+        events=shove(b,terrain,hero,c,die);
+      }else if(c.kind==="stabilize"){
         const r=createResolver(die);
         tendCompanion(b,hero,c.target,r);
         events=r.events;
@@ -175,7 +180,7 @@ export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Charac
         strike=resolveStrike(hero,{battle:b.id,round:b.round,slot:b.slots,...b.rules,
           playerCombatPosition:b.position,playerConditions:f.conditions,playerIsRaging:f.raging,
           allies:allies.map(a=>a.position),hostiles:foes.filter(e=>!cannotAct(active(e.conditions))).map(e=>e.position),
-          enemy:{...def,...target,specialResistances:[]}},die,b.sneak);
+          enemy:{...def,...target,specialResistances:[]}},die,b.sneak,false,requirePath(b,b.position,target.position));
         target.currentHp=strike.hp;target.temporaryHp=strike.temporaryHp;
         f.action=strike.spent;b.sneak=strike.sneakUsed;b.slots++;
         f.conditions=f.conditions.filter(s=>s.id!=="invisibility"&&s.id!=="true_strike");
@@ -193,5 +198,5 @@ export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Charac
     const actor=[...b.frame.party,...b.frame.enemies].find(e=>e.id===a.id);
     a.position=actor?.position??b.position;a.currentHp=actor?.currentHp??b.frame.hp;a.isActive=a.currentHp>0;
   }
-  return {battle:["end","advance","react","opportunity","move","disengage","dash","stand","cast","ability","drink","stabilize"].includes(c.kind)?b:undefined,revision:b.revision,position:b.position,movement:b.movement,phase:b.phase,round:b.round,events,strike};
+  return {battle:["end","advance","react","opportunity","move","disengage","dash","stand","shove","cast","ability","drink","stabilize"].includes(c.kind)?b:undefined,revision:b.revision,position:b.position,movement:b.movement,phase:b.phase,round:b.round,events,strike};
 }

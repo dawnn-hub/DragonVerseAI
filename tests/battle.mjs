@@ -417,3 +417,111 @@ console.log("Opportunity attacks, movement replay, Disengage, knockdown, pass an
   assert.throws(()=>act({kind:"stand"}));
 }
 console.log("Walking speed, Cunning Action, crawling and standing costs passed");
+
+const {traceCover,sightMap,spread}=await import("../shared/rulesEngine/cover.ts");
+const center={q:0,r:0},far={q:4,r:0};
+const sight=(...rows)=>({rows,q:0,r:0});
+{
+  const map=sightMap(["none","tree_dead","tree_oak","none","none"].map((object,i)=>({
+    q:i+10,r:20,object,isWalkable:false
+  })),{q:10,r:20});
+  assert.equal(traceCover(map,center,far),5);
+  assert.equal(traceCover(map,far,center),5);
+  assert.equal(traceCover(map,center,{q:2,r:0}),2);
+  assert.equal(traceCover(map,center,{q:1,r:0}),0);
+  assert.equal(traceCover(undefined,center,far,[{q:1,r:0},{q:2,r:0}]),2);
+  assert.equal(traceCover(sight(".#",".."),center,{q:1,r:1}),2);
+  assert.equal(traceCover(sight(".#","#."),center,{q:1,r:1}),"total");
+  assert.equal(spread(sight(".#.","..."),center,15)({q:2,r:0}),true);
+  assert.equal(spread(sight(".#.",".#."),center,20)({q:2,r:0}),false);
+  const split=sight("..25#",".#...","5...2","..5..","...#.");
+  for(let i=0;i<25;i++)for(let j=0;j<25;j++){
+    const a={q:i%5,r:Math.floor(i/5)},b={q:j%5,r:Math.floor(j/5)};
+    assert.equal(traceCover(split,a,b),traceCover(split,b,a));
+  }
+}
+{
+  const {battle,cast,pc,enemy,act}=fixture();
+  battle.sight=sight(".#..");
+  const before=structuredClone(battle);
+  const noRoll=()=>assert.fail("blocked action rolled");
+  assert.throws(()=>act({kind:"strike",target:enemy.id},noRoll),/Total cover/);
+  assert.throws(()=>cast("Magic Missile",1,enemy.id,noRoll),/Total cover/);
+  assert.throws(()=>cast("Fireball",3,enemy.id,noRoll),/Total cover/);
+  assert.deepEqual(battle,before);
+  assert.deepEqual(pc.spells.slotsUsed,{});
+  battle.sight=sight(".5..");
+  const shot=act({kind:"strike",target:enemy.id},()=>1);
+  assert.ok(shot.events.some(e=>e.kind==="attack"&&e.message.includes("cover +5")));
+}
+{
+  const {battle,enemy,cast,pc}=fixture();
+  battle.sight=sight(".2..");
+  pc.spells.cantripsKnown.push("Sacred Flame");
+  enemy.conditions.push({id:"invisibility",name:"Invisible",duration:2,source:"test"});
+  assert.throws(()=>cast("Magic Missile",1),/see the target/);
+  enemy.conditions=[];
+  const spell=cast("Sacred Flame",0);
+  assert.ok(spell.events.some(e=>e.kind==="save"));
+  assert.ok(!spell.events.some(e=>e.kind==="roll"&&e.name.includes("cover")));
+}
+{
+  const {battle,enemy,cast,pc}=fixture();
+  battle.sight=sight("..5..");
+  pc.spells.prepared.push("Lightning Bolt");
+  const result=cast("Lightning Bolt",3,enemy.id);
+  assert.ok(result.events.some(e=>e.kind==="roll"&&e.name.includes("cover +5")));
+}
+{
+  const {battle,enemy,pc}=lane();
+  battle.sight=sight(".#..","....");
+  battle.phase="others";
+  battle.initiative.currentIndex=battle.initiative.combatants.findIndex(t=>t.id===enemy.id);
+  enemy.position={q:2,r:0};
+  const map={"0,0":5,"2,0":5,"1,1":5,"0,1":5,"2,1":5};
+  const result=advanceBattle(battle,map,pc,{kind:"advance"},()=>1);
+  assert.equal(enemy.position.r,1);
+  assert.ok(result.events.some(e=>e.kind==="attack"));
+}
+console.log("Symmetric cover, blocked casting, sight, spell exceptions and NPC repositioning passed");
+
+{
+  const {battle,enemy,pc,act}=lane();
+  pc.class="fighter";pc.str=16;
+  pc.inventory=[{name:"Longsword",type:"weapon",damage:"1d8 slashing",equipped:true}];
+  pc.skills={athletics:{proficient:true}};
+  const shove={kind:"shove",target:enemy.id,mode:"prone"};
+  const result=act(shove,()=>10);
+  assert.equal(result.battle.slots,1);
+  assert.equal(battle.frame.action,false);
+  assert.ok(enemy.conditions.some(c=>c.id==="prone"));
+  const hit=act({kind:"strike",target:enemy.id},()=>1);
+  assert.equal(hit.strike.spent,true);
+  assert.ok(hit.events.some(e=>e.kind==="roll"&&e.faces.length===2&&e.name.includes("prone target")));
+}
+{
+  const {battle,pc,enemy,act,map}=lane();
+  pc.class="fighter";pc.str=14;
+  const push={kind:"shove",target:enemy.id,mode:"push"};
+  assert.throws(()=>act(push),/open hex/);
+  assert.equal(battle.slots,0);
+  map["2,0"]=5;
+  act(push,()=>10);
+  assert.equal(enemy.position.q,1); // Goblin Dexterity +2 ties Strength +2
+  assert.equal(battle.slots,1);
+  enemy.conditions.push({id:"stunned",duration:1,name:"Stunned",source:"test"});
+  act(push,()=>assert.fail("incapacitated target rolled"));
+  assert.equal(enemy.position.q,2);
+  assert.equal(battle.movement,0);
+  assert.equal(battle.frame.action,true);
+  assert.equal(battle.opportunity,undefined);
+}
+{
+  const {battle,pc,enemy,act}=lane();
+  battle.rules.edition="2024";
+  const knock={kind:"shove",target:enemy.id,mode:"prone"};
+  const result=act(knock,()=>1);
+  assert.equal(result.events.filter(e=>e.kind==="save").length,1);
+  assert.ok(enemy.conditions.some(c=>c.id==="prone"));
+}
+console.log("Shove contests, blocked displacement, Extra Attack, prone advantage and preview saves passed");

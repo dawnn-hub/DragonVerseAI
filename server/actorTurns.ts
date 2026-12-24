@@ -1,3 +1,4 @@
+import {coverBetween,visible} from "@shared/rulesEngine/cover";
 import {monsterReaction,companionReactions,offerStrike,strikeLeavingEnemy} from "./opportunity";
 import {defeated,dying,stabilize} from "./firstAid";
 import {rollDeathSave,createInitialDeathSaveState} from "@shared/combat";
@@ -10,7 +11,7 @@ import {getAttackCount,getScaledAbilityScores,NPC_CLASS_TEMPLATES} from "@shared
 import {getRacialTraits,type Character} from "@shared/schema";
 import {consumeSpellSlot,findLowestAvailableSlot,getSpellSlots} from "@shared/spellcasting";
 import {spellBudget,nextCast} from "@shared/rulesEngine/casting";
-import {approach,key,type Battle,type Command,type Frame,type PendingHit} from "@shared/rulesEngine/battle";
+import {approach,reachable,key,type Battle,type Command,type Frame,type PendingHit} from "@shared/rulesEngine/battle";
 import {active,cannotAct,createResolver,damageType,defaults,tick,type Die,type Part} from "@shared/rulesEngine/resolution";
 
 type Actor=Frame["enemies"][number];
@@ -69,6 +70,23 @@ function pursuit(b:Battle,map:Terrain,a:Actor,t:Actor,speed:number){
   if(ids.has("grappled")||ids.has("restrained"))return [];
   const occupied=[heroActor(b),...b.frame.enemies,...b.frame.party].filter(x=>x.currentHp&&x.id!==a.id);
   return approach(a.position,t.position,map,occupied.map(x=>x.position),ids.has("slow")?speed/2:speed).steps;
+}
+
+// Seek the cheapest firing position before falling back to pursuit. Check
+// actual movement one step at a time so moving to fire can still provoke.
+function firingPath(b:Battle,map:Terrain,a:Actor,t:Actor,speed:number,range:number){
+  const ids=active(a.conditions);
+  if(ids.has("grappled")||ids.has("restrained"))return [];
+  const occupied=[heroActor(b),...b.frame.enemies,...b.frame.party].filter(x=>x.currentHp&&x.id!==a.id);
+  if(range>5){
+    for(const cell of reachable(a.position,map,occupied.map(x=>x.position),ids.has("slow")?speed/2:speed)){
+      if(hexDistance(cell.pos,t.position)*5<=range&&coverBetween(b,cell.pos,t.position)!=="total")return cell.path;
+    }
+  }
+  return pursuit(b,map,a,t,speed);
+}
+function blocked(b:Battle,a:Actor,t:Actor){
+  return coverBetween(b,a.position,t.position)==="total";
 }
 
 // Recheck the same edge after each interruption. The reacting monster has
@@ -170,15 +188,20 @@ function enemyTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
     }
     return;
   }
+  const speed=stand(a.conditions,m.name,r)?Math.ceil(m.speed.walk/2):m.speed.walk;
   const targets=[heroActor(b),...f.party].filter(x=>x.currentHp);
   const cost=(x:Actor)=>distance(a,x)-(m.abilityScores.int>=10&&
     (x.id==="player"?!!f.focus:profile(b,x).class==="Cleric")?10:0);
-  const target=targets.sort((x,y)=>cost(x)-cost(y)||x.currentHp-y.currentHp)[0];
+  const ranked=targets.sort((x,y)=>cost(x)-cost(y)||x.currentHp-y.currentHp);
+  const target=ranked.find(t=>!blocked(b,a,t))??ranked[0];
   if(!target)return;
   const inRange=m.attacks.some(w=>w.damage!=="0"&&distance(a,target)<=(w.reach??w.range.normal));
   const threatened=targets.some(x=>distance(a,x)<=5&&!cannotAct(active(x.conditions)));
   const closeIn=threatened&&distance(a,target)>5&&m.attacks.some(w=>w.range.type==="melee");
-  moveEnemy(b,hero,a,target,inRange&&!closeIn?[]:pursuit(b,map,a,target,m.speed.walk),r);
+  const range=Math.max(5,...m.attacks.filter(w=>w.damage!=="0").map(w=>w.range.normal));
+  const steps=closeIn?pursuit(b,map,a,target,speed):inRange&&!blocked(b,a,target)?[]:
+    firingPath(b,map,a,target,speed,range);
+  moveEnemy(b,hero,a,target,steps,r);
 }
 
 function finishEnemyAttack(b:Battle,hero:Character,a:Actor,target:Actor,r:Engine){
@@ -193,13 +216,15 @@ function finishEnemyAttack(b:Battle,hero:Character,a:Actor,target:Actor,r:Engine
 function monsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapon:MonsterAttack,r:Engine,opportunity=false){
   const f=b.frame,m=MONSTER_REGISTRY[b.monsters.find(x=>x.id===a.id)!.template];
   const targets=[heroActor(b),...f.party].filter(x=>x.currentHp);
+  const cover=coverBetween(b,a.position,target.position);
+  if(cover==="total"){effect(r,nameOf(b,target)+" has total cover");return;}
   const player=target.id==="player",close=distance(a,target)<=5;
   const ranged=!opportunity&&(weapon.range.type==="ranged"||(weapon.range.type==="thrown"&&!close));
   const advantages=ranged?[]:flank(b,a,target,f.enemies);
   if(m.specialAbilities?.some(t=>t.name==="Pack Tactics")&&f.enemies.some(x=>
     x.id!==a.id&&x.currentHp&&distance(x,target)<=5&&!cannotAct(active(x.conditions))))advantages.push("Pack Tactics");
   const proneDC=weapon.name==="Bite"?(m.id==="wolf"?11:m.id==="dire_wolf"?13:undefined):undefined;
-  const hit=r.attack({actor:m.name,target:nameOf(b,target),weapon:weapon.name,close,
+  const hit=r.attack({actor:m.name,target:nameOf(b,target),weapon:weapon.name,close,cover,
     ac:player?calculateAC(hero):profile(b,target).ac,
     mageBase:player?13+getAbilityMod(hero.dex):undefined,
     attacker:a.conditions,defender:player?defenses(b):target.conditions,
@@ -240,7 +265,7 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
   }
   if(cls==="cleric"&&tier){
     const max=(x:Actor)=>x.id==="player"?b.maxHp:profile(b,x).maxHp;
-    const ally=allies.filter(x=>!b.deathSaves?.[x.id]?.dead&&x.currentHp*2<=max(x)&&distance(a,x)<=60)
+    const ally=allies.filter(x=>!b.deathSaves?.[x.id]?.dead&&x.currentHp*2<=max(x)&&distance(a,x)<=60&&!blocked(b,a,x)&&visible(active(a.conditions),active(x.conditions)))
       .sort((x,y)=>x.currentHp/max(x)-y.currentHp/max(y))[0];
     if(ally){
       spend(tier);
@@ -266,18 +291,21 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
   let sneak=false;
   for(let i=0;i<getAttackCount(cls,npc.level);i++){
     const threats=f.enemies.filter(t=>t.currentHp).sort((x,y)=>distance(a,x)-distance(a,y)||x.currentHp-y.currentHp);
-    const t=threats[0];
+    const t=threats.find(x=>!blocked(b,a,x))??threats[0];
     if(!t)return;
     const def=b.monsters.find(m=>m.id===t.id)!;
     const monster=MONSTER_REGISTRY[def.template];
     const range=cls==="ranger"?150:cls==="wizard"?120:cls==="cleric"?60:5;
-    if(!i&&distance(a,t)>range){
-      for(const next of pursuit(b,map,a,t,speed)){
+    if(!i&&(distance(a,t)>range||blocked(b,a,t))){
+      for(const next of firingPath(b,map,a,t,speed,range)){
         if(!stepPastMonsters(b,hero,a,next,r))return;
         a.position=next;
         effect(r,npc.name+" moves to "+key(next));
       }
     }
+    const cover=coverBetween(b,a.position,t.position);
+    if(cover==="total"){effect(r,def.name+" has total cover");return;}
+    const seen=visible(active(a.conditions),active(t.conditions));
     const feet=distance(a,t),close=feet<=5;
     const thrown=!close&&["fighter","rogue"].includes(cls);
     if(feet>(thrown?20:range)){effect(r,npc.name+" cannot reach "+def.name);return;}
@@ -287,12 +315,14 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
     const parts:Part[]=[{name:weapon.name,dice:weapon.damage,magic,type:magic?(cls==="wizard"?"fire":"radiant"):damageType(weapon.name)}];
     let critical=false;
     if(cls==="cleric"){
+      if(!seen){effect(r,npc.name+" cannot see "+def.name);return;}
+      // Sacred Flame ignores partial cover.
       if(r.save(def.name,"dex",monster.savingThrows?.dex??getAbilityMod(monster.abilityScores.dex),8+weapon.toHit,t.conditions))continue;
-    }else if(cls==="wizard"&&tier&&(monster.damageImmunities.includes("fire")||t.currentHp<=9)){
+    }else if(cls==="wizard"&&tier&&seen&&(monster.damageImmunities.includes("fire")||t.currentHp<=9)){
       spend(tier);
       parts[0]={name:npc.name+" · Magic Missile",type:"force",magic:true,dice:(tier+2)+"d4+"+(tier+2)};
     }else{
-      const attack=r.attack({actor:npc.name,target:def.name,weapon:weapon.name,ac:def.ac,close,
+      const attack=r.attack({actor:npc.name,target:def.name,weapon:weapon.name,ac:def.ac,close,cover,
         mods:[{name:"Attack",value:weapon.toHit}],attacker:a.conditions,defender:t.conditions,
         advantages:ranged?[]:flank(b,a,t,allies),disadvantages:ranged&&close?["close range"]:[]});
       if(!attack.hit)continue;

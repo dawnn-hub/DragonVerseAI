@@ -38,7 +38,13 @@ export function meleeProfile(character:Character){
   return {name,reach:/\breach\b|glaive|halberd|whip|pike|lance/.test(tags)?10:5,unarmed:false};
 }
 
-export function resolveStrike(character:Character,input:StrikeInput,liveDie:Die,usedSneak:boolean,opportunity=false):StrikeResult {
+export function attacksPerAction(character:Pick<Character,"class"|"level">){
+  const cls=character.class.toLowerCase(),level=character.level;
+  if(cls==="fighter"&&level>=11)return level>=20?4:3;
+  return level>=5&&["fighter","monk","barbarian","ranger","paladin"].includes(cls)?2:1;
+}
+
+export function resolveStrike(character:Character,input:StrikeInput,liveDie:Die,usedSneak:boolean,opportunity=false,cover:0|2|5=0):StrikeResult {
     const {enemy}=input;
     const rules={...defaults,edition:input.edition,flanking:input.flanking};
     const equippedWeapon = opportunity&&meleeProfile(character).unarmed?null:resolveWeapon(character);
@@ -77,7 +83,7 @@ export function resolveStrike(character:Character,input:StrikeInput,liveDie:Die,
     const mods=weaponModifiers(character,weaponItem,isRanged);
     const champion=character.class.toLowerCase()==="fighter" && character.subclass?.toLowerCase()==="champion";
     const hit=rulesRoll.attack({
-      actor:character.name,weapon,target:enemy.name,ac:enemy.ac,mods:mods.attack,
+      actor:character.name,weapon,target:enemy.name,ac:enemy.ac,cover,mods:mods.attack,
       attacker:input.playerConditions,defender:enemy.conditions,close:distance<=5,
       advantages:rules.flanking&&hasFlanking&&!thrown?["flanking"]:[],
       disadvantages:disadvantage?[distance>normal?"long range":"hostile within 5 ft"]:[],
@@ -111,9 +117,7 @@ export function resolveStrike(character:Character,input:StrikeInput,liveDie:Die,
       if(!hp) rulesRoll.events.push({kind:"effect",message:enemy.name+" is defeated!"});
     }
     const attacksUsed=input.slot+1;
-    const martial=["fighter","monk","barbarian","ranger","paladin"].includes(character.class.toLowerCase());
-    const attacks=character.class.toLowerCase()==="fighter"&&character.level>=11?(character.level>=20?4:3):
-      martial&&character.level>=5?2:1;
+    const attacks=attacksPerAction(character);
     const spent=attacksUsed>=attacks || /loading|crossbow/.test(tags);
     if(attacksUsed>attacks || (input.slot>0 && /loading|crossbow/.test(tags))) throw new RangeError("Action spent");
     return {events:rulesRoll.events,enemyId:enemy.id,hp,temporaryHp,sneakUsed,spent,

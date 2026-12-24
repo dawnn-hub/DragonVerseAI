@@ -1,3 +1,4 @@
+import {coverBetween,requirePath,spread,visible} from "@shared/rulesEngine/cover";
 import {calculateACWithBreakdown,getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
 import {hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {BUFF_REGISTRY,SPELL_TO_BUFF_MAP} from "@shared/data/buffRegistry";
@@ -78,12 +79,21 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
   const selfRange=range.startsWith("self")||spell.selfOnly;
   const reach=selfRange&&area?area.size:selfRange?0:limit;
   requireRule(feet(b.position,target.position)<=reach,"Target out of range");
+  // Check the chosen point before any expenditure or concentration change.
+  requirePath(b,b.position,target.position);
+  const needsSight=["magic missile","healing word","mass healing word","hold person","hex","hunter's mark",
+    "sacred flame","vicious mockery","toll the dead","poison spray","acid splash","bane"].includes(name);
+  const seen=(a:Actor)=>!needsSight||visible(active(f.conditions),active(a.conditions));
+  requireRule(seen(target),"You must be able to see the target");
+  const origin=area&&!selfRange&&!friend?target.position:b.position;
+  const around=area&&name==="fireball"&&b.rules.edition==="2014"?spread(b.sight,origin,area.size):undefined;
   let targets=[target];
   if(area&&!friend){
     const center=selfRange&&area.type!=="line"&&area.type!=="cone"?b.position:target.position;
-    targets=foes.filter(a=>inArea(b.position,center,a.position,area));
+    targets=foes.filter(a=>inArea(b.position,center,a.position,area)&&
+      (coverBetween(b,origin,a.position)!=="total"||around?.(a.position)));
   }else if(["bless","bane","mass healing word","mass cure wounds"].includes(name)){
-    const others=(friend?allies:foes).filter(a=>a!==target&&feet(b.position,a.position)<=limit&&!b.deathSaves?.[a.id]?.dead&&
+    const others=(friend?allies:foes).filter(a=>a!==target&&seen(a)&&coverBetween(b,b.position,a.position)!=="total"&&feet(b.position,a.position)<=limit&&!b.deathSaves?.[a.id]?.dead&&
       (name!=="mass cure wounds"||feet(target.position,a.position)<=30));
     targets=[target,...others].slice(0,name.startsWith("mass")?6:2+tier);
   }
@@ -104,7 +114,9 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
     const info=b.initiative.combatants.find(t=>t.id===a.id)!;
     const def=b.monsters.find(m=>m.id===a.id);
     const m=def&&monster(a),save=spell.save;
-    const saved=!!(m&&save&&r.save(info.name,save,m.savingThrows?.[save]??getAbilityMod(m.abilityScores[save]),dc,a.conditions));
+    const obstruction=coverBetween(b,origin,a.position);
+    const cover=obstruction==="total"||name==="sacred flame"?0:obstruction;
+    const saved=!!(m&&save&&r.save(info.name,save,m.savingThrows?.[save]??getAbilityMod(m.abilityScores[save]),dc,a.conditions,cover));
     if(saved&&!spell.saveHalf)continue;
     if(heal){
       const gain=Math.min(amount,info.maxHp-a.currentHp);
@@ -127,7 +139,7 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
         let critical=false;
         const attack=spell.attackType==="melee"||spell.attackType==="ranged";
         if(attack){
-          const hit=r.attack({actor:hero.name,weapon:label,target:def.name,ac:def.ac,close:feet(b.position,a.position)<=5,
+          const hit=r.attack({actor:hero.name,weapon:label,target:def.name,ac:def.ac,cover,close:feet(b.position,a.position)<=5,
             mods:[{name:ability,value:mod},{name:"Proficiency",value:prof}],attacker:f.conditions,defender:a.conditions,
             disadvantages:spell.attackType==="ranged"&&threatened?["enemy within 5 ft"]:[]});
           f.conditions=f.conditions.filter(s=>s.id!=="true_strike"&&s.id!=="invisibility");

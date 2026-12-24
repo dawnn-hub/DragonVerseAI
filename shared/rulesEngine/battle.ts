@@ -39,6 +39,7 @@ export const command=z.discriminatedUnion("kind",[
   z.object({kind:z.literal("ability"),name:z.enum(["Dodge","Rage","Second Wind","Lay on Hands"])}).strict(),
   z.object({kind:z.literal("drink"),name:id}).strict(),
   z.object({kind:z.literal("stabilize"),target:id}).strict(),
+  z.object({kind:z.literal("shove"),target:id,mode:z.enum(["push","prone"])}).strict(),
   z.object({kind:z.literal("strike"),target:id}).strict(),
   z.object({kind:z.literal("move"),to:pos}).strict(),
   z.object({kind:z.literal("stand")}).strict(),
@@ -53,6 +54,7 @@ export type PendingHit={
   dice:string;damageType:string;proneDC?:number;
 };
 export type Battle={
+  sight?:import("./cover").SightMap;
   speed?:number;
   disengaged?:boolean;
   spentReactions?:string[];

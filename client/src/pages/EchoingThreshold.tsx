@@ -286,6 +286,7 @@ interface CombatEnemy {
 interface CombatState {
   serverPhase?:Battle["phase"];
   walkSpeed?:number;
+  sight?:Battle["sight"];
   pendingHit?:Battle["pending"];
   opportunity?:Battle["opportunity"];
   casts?:CastHistory;
@@ -1846,7 +1847,7 @@ function applySnapshot(state:CombatState,b:Battle,lines:string[]):CombatState{
     const update=[...f.enemies,...f.party].find(x=>x.id===a.id)!;
     return {...a,...update,isActive:update.currentHp>0};
   };
-  return {...state,serverPhase:b.phase,walkSpeed:b.speed??30,pendingHit:b.pending,opportunity:b.opportunity,playerUsedDisengage:!!b.disengaged,battle:b.id,turnOrder:b.initiative.combatants,
+  return {...state,serverPhase:b.phase,sight:b.sight,walkSpeed:b.speed??30,pendingHit:b.pending,opportunity:b.opportunity,playerUsedDisengage:!!b.disengaged,battle:b.id,turnOrder:b.initiative.combatants,
     currentTurnIndex:b.initiative.currentIndex,initiativeState:b.initiative,roundNumber:b.round,
     playerDeathSaves:b.deathSaves?.player??{successes:0,failures:0,stable:false},
     playerCurrentHp:f.hp,playerIsUnconscious:!f.hp,playerTemporaryHp:f.temp,playerConditions:f.conditions,
@@ -5769,7 +5770,7 @@ export default function EchoingThreshold() {
   }, [getSpellcastingAbilityScore]);
 
   // Comprehensive spell resolution for combat
-  const playerAction=useCallback(async(command:Extract<Command,{kind:"cast"|"ability"|"drink"|"stabilize"|"disengage"|"stand"|"dash"}>)=>{
+  const playerAction=useCallback(async(command:Extract<Command,{kind:"cast"|"ability"|"drink"|"stabilize"|"disengage"|"stand"|"dash"|"shove"}>)=>{
     if(!combatState||resolvingTurns.current)return false;
     const link=linkFor(combatState);
     if(!link)return false;
@@ -5782,6 +5783,10 @@ export default function EchoingThreshold() {
       if(resources)setExpedition(old=>({...old,...resources}));
       setCombatState(applySnapshot(combatState,receipt.battle,publish(receipt.events)));
       if(command.kind==="cast")setSelectedEnemy(null);
+      if(command.kind==="shove"){
+        const moved=receipt.battle.frame.enemies.find(a=>a.id===command.target);
+        if(moved)setSelectedEnemy(prev=>prev?.id===moved.id?{...prev,...moved}:prev);
+      }
       if(command.kind==="drink"||command.kind==="cast"&&command.tier)
         void queryClient.invalidateQueries({queryKey:["threshold-session",id]});
       return true;
@@ -6578,6 +6583,16 @@ export default function EchoingThreshold() {
                     disabled={turnBusy||combatState.playerBonusUsed}
                     onClick={()=>void playerAction({kind:"disengage",bonus:true})}>Disengage · Bonus</Button>}
               </>}
+            </div>}
+          {isPlayerTurnGlobal&&selectedEnemy&&combatState.playerCurrentHp>0&&!combatState.playerActionUsed&&
+            companionHexDistance(combatState.playerCombatPosition,selectedEnemy.position)===1&&
+            <div className="flex items-center justify-center gap-2 border-t border-amber-900 mt-1 pt-1 pointer-events-auto">
+              <span className="text-xs text-stone-300">Shove · 1 attack</span>
+              <Button variant="ghost" size="sm" className="h-7 text-xs text-amber-200" disabled={turnBusy}
+                onClick={()=>void playerAction({kind:"shove",target:selectedEnemy.id,mode:"push"})}>Push 5 ft</Button>
+              <Button variant="ghost" size="sm" className="h-7 text-xs text-amber-200"
+                disabled={turnBusy||active(selectedEnemy.conditions).has("prone")}
+                onClick={()=>void playerAction({kind:"shove",target:selectedEnemy.id,mode:"prone"})}>Knock prone</Button>
             </div>}
           {combatState.playerIsUnconscious&&<p className="text-sm text-red-200 mt-1">
             {combatState.playerDeathSaves.dead?"Dead":combatState.playerDeathSaves.stable?"Stable":"Death saves · "+combatState.playerDeathSaves.successes+" successes · "+combatState.playerDeathSaves.failures+" failures"}

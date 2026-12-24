@@ -1,3 +1,4 @@
+import {coverBetween,requirePath,visible} from "@shared/rulesEngine/cover";
 import {hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
 import {innParty} from "@shared/innParty";
@@ -12,10 +13,10 @@ type Actor=Frame["party"][number];
 type Engine=ReturnType<typeof createResolver>;
 
 function canSeeAndReact(b:Battle,a:Actor,mover:Actor){
-  if(!a.currentHp||b.spentReactions?.includes(a.id))return false;
+  if(!a.currentHp||b.spentReactions?.includes(a.id)||coverBetween(b,a.position,mover.position)==="total")return false;
   const ids=active(a.conditions),target=active(mover.conditions);
-  if(cannotAct(ids)||["no_reactions","slow","surprised","blindness","blinded"].some(id=>ids.has(id)))return false;
-  return target.has("faerie_fire")||!["invisible","invisibility","greater_invisibility","hidden"].some(id=>target.has(id));
+  if(cannotAct(ids)||["no_reactions","slow","surprised"].some(id=>ids.has(id)))return false;
+  return visible(ids,target);
 }
 
 function leaving(a:Actor,mover:Actor,next:Hex,reach:number){
@@ -48,7 +49,7 @@ export function strikeLeavingEnemy(b:Battle,hero:Character,a:Actor,r:Engine,die:
   const hit=resolveStrike(hero,{battle:b.id,round:b.round,slot:0,...b.rules,
     playerCombatPosition:b.position,playerConditions:f.conditions,playerIsRaging:f.raging,
     allies:f.party.filter(x=>x.currentHp&&!cannotAct(active(x.conditions))).map(x=>x.position),
-    hostiles:[],enemy:{...def,...a,specialResistances:[]}},die,false,true);
+    hostiles:[],enemy:{...def,...a,specialResistances:[]}},die,false,true,requirePath(b,b.position,a.position));
   b.reacted=true;
   f.conditions=f.conditions.filter(s=>s.id!=="invisibility"&&s.id!=="true_strike");
   a.currentHp=hit.hp;a.temporaryHp=hit.temporaryHp;

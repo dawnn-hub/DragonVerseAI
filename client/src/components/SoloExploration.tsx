@@ -1,5 +1,6 @@
+import {sightMap,traceCover,type SightMap,type Cover} from "@shared/rulesEngine/cover";
 import {reachable,key as movementKey} from "@shared/rulesEngine/battle";
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
@@ -124,6 +125,7 @@ interface InlineCombatCompanion {
 
 export interface InlineCombatState {
   serverPhase?:string;
+  sight?:SightMap;
   enemies: CombatEnemy[];
   companions?: InlineCombatCompanion[];
   turnOrder: { id: string; type: 'player' | 'enemy' | 'companion'; initiative: number }[];
@@ -350,6 +352,10 @@ export function SoloExploration({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [questZone, biome, mapSize]);
   
+  const zoneSight=useMemo(()=>zone?sightMap(zone.hexes.values(),{q:0,r:0}):undefined,[zone]);
+  const sight=combatState?combatState.sight:zoneSight;
+  const offsetQ=combatState?.combatOrigin?.q??0,offsetR=combatState?.combatOrigin?.r??0;
+  const inBattle=!!combatState;
   const calculateVisibility = useCallback((pos: { q: number; r: number }) => {
     if (!zone) return new Set<string>();
     
@@ -373,7 +379,8 @@ export function SoloExploration({
       const distance = hexDistance(pos.q, pos.r, hex.q, hex.r);
       const effectiveRadius = baseRadius + hexCell.visibilityModifier;
       
-      if (distance <= effectiveRadius) {
+      if (distance <= effectiveRadius && traceCover(sight,
+          {q:pos.q-offsetQ,r:pos.r-offsetR},{q:hex.q-offsetQ,r:hex.r-offsetR})!=="total") {
         visible.add(key);
         hexCell.revealed = true;
       }
@@ -381,7 +388,7 @@ export function SoloExploration({
     
     return visible;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [zone, biome, character.abilities.wis, character.perception]);
+  }, [zone, biome, character.abilities.wis, character.perception,sight,offsetQ,offsetR]);
   
   useEffect(() => {
     // Validate player position is on a valid hex, otherwise find a valid one
@@ -407,6 +414,8 @@ export function SoloExploration({
       return updated;
     });
     
+    // Combat entities use their initiative positions instead of the travel formation.
+    if(inBattle)return;
     const classToSprite: Record<string, string> = {
       fighter: 'player_warrior',
       barbarian: 'player_warrior',
@@ -471,7 +480,7 @@ export function SoloExploration({
       return [playerEntity, ...companionEntities, ...enemyEntities];
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playerPosition.q, playerPosition.r, character.currentHp, character.maxHp, character.name, companions.length]);
+  }, [playerPosition.q, playerPosition.r, character.currentHp, character.maxHp, character.name, companions.length,calculateVisibility,inBattle]);
   
   const maxMovementRange = Math.floor(character.speed / 5);
   
@@ -986,6 +995,17 @@ export function SoloExploration({
   const biomeDef = BIOME_DEFINITIONS[biome];
   const currentHex = zone.hexes.get(hexKey(playerPosition.q, playerPosition.r));
   
+  const aim=combatState?.serverPhase==="player"&&combatState.enemies.find(e=>e.id===selectedTargetId&&e.currentHp>0);
+  const at=combatState?.playerCombatPosition;
+  const preview=selectedHex&&highlightedHexes.has(hexKey(selectedHex.q,selectedHex.r))?
+    {q:selectedHex.q-offsetQ,r:selectedHex.r-offsetR}:null;
+  const bodies=combatState?[...combatState.enemies,...combatState.companions??[]].filter(a=>a.currentHp>0).map(a=>a.position):[];
+  const shot=(from:{q:number;r:number},to:{q:number;r:number})=>{
+    const cover:Cover=traceCover(sight,from,to,bodies);
+    const distance=5*hexDistance(from.q,from.r,to.q,to.r);
+    const label=cover==="total"?"Total cover · blocked":cover===5?"¾ cover · +5 AC":cover===2?"Half cover · +2 AC":"Clear";
+    return <span className={cover==="total"?"text-red-300":cover?"text-amber-300":"text-emerald-300"}>{distance} ft · {label}</span>;
+  };
   const maxMovementPoints = character.speed / 5;
   
   return (
@@ -1012,6 +1032,13 @@ export function SoloExploration({
         />
       </div>
       
+      {aim&&at&&<div className="pointer-events-none absolute z-40 left-1/2 -translate-x-1/2 rounded-lg border border-amber-700/70 bg-stone-950/95 text-stone-200 shadow-xl px-4 py-2 text-xs text-center"
+        style={{bottom:"calc(var(--hud-bottom-height) + 10px)"}} data-testid="target-cover">
+        <div><strong className="text-amber-100">{aim.name}</strong> · {shot(at,aim.position)}</div>
+        {preview?<div className="mt-1">From highlighted hex · {shot(preview,aim.position)}</div>:
+          <div className="text-stone-400 mt-1">Hover a reachable hex to preview your shot</div>}
+      </div>}
+
       {/* BG2-Style Game HUD Overlay */}
       <BG2GameHUD
         character={character}
