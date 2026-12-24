@@ -3522,3 +3522,18 @@ export function getHexesInVisionRangeWithBlocking(
   
   return visibleHexes;
 }
+
+// A strike occupies exactly one attack slot, including misses.
+export const weaponStrikes = pgTable("weapon_strikes", {
+  key:text("key").primaryKey(),
+  characterId:varchar("character_id").notNull().references(()=>characters.id,{onDelete:"cascade"}),
+  fingerprint:text("fingerprint").notNull(),
+  result:jsonb("result").$type<import("./rulesEngine/strike").StrikeResult>().notNull(),
+  created:timestamp("created",{withTimezone:true}).notNull().default(sql`clock_timestamp()`),
+},table=>[index("strike_history").on(table.characterId,table.created)]);
+
+export const rollInvites = pgTable("roll_invites",{
+  characterId:varchar("character_id").primaryKey().references(()=>characters.id,{onDelete:"cascade"}),
+  code:text("code").notNull().unique(),
+  created:timestamp("created",{withTimezone:true}).notNull().default(sql`clock_timestamp()`),
+});

@@ -1,10 +1,12 @@
+import {RollSharing} from "@/components/RollSharing";
+import type {StrikeResult} from "@shared/rulesEngine/strike";
 import {getRageUses} from "@shared/data/classAbilityRegistry";
 import {calculateACWithBreakdown} from "@shared/combatStats";
 import {effectiveAC,active, cannotAct, createResolver, damageType as typedDamage, defaults, describe, tick, type Part, type Rules, type Trace} from "@shared/rulesEngine/resolution";
 import {BUFF_REGISTRY} from "@shared/data/buffRegistry";
 import {getRacialTraits} from "@shared/schema";
-import {weaponModifiers,calculateSavingThrow as heroSave} from "@shared/combatStats";
-import { equippedWeapon as resolveWeapon, castTier, restMember } from "@shared/expedition";
+import {calculateSavingThrow as heroSave} from "@shared/combatStats";
+import { castTier, restMember } from "@shared/expedition";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Link, useParams } from "wouter";
@@ -16,7 +18,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
 import type { Character } from "@shared/schema";
-import { calculateMaxHP, calculateAC, getProficiencyBonus, getAbilityMod, calculateAttackBonus, calculateDamageBonus, getWeaponDamage, getWeaponDamageType } from "@shared/combatStats";
+import { calculateMaxHP, calculateAC, getProficiencyBonus, getAbilityMod, calculateAttackBonus, calculateDamageBonus } from "@shared/combatStats";
 import type { EquipmentItem } from "@shared/schema";
 import { 
   getSpellEffect, 
@@ -102,7 +104,6 @@ import {
   planEnemyTurn,
   executeEnemyActions,
   checkFlanking,
-  checkFlankingForPlayer
 } from "@shared/combatAI";
 import { 
   generateCombatLoot, 
@@ -319,6 +320,7 @@ interface CombatEnemy {
 }
 
 interface CombatState {
+  battle:string;
   attacksUsed?:number;
   sneakUsed?:boolean;
   enemies: CombatEnemy[];
@@ -575,6 +577,7 @@ function createInitialCombatState(
     companions: options?.companions,
     activeEncounterId: options?.activeEncounterId,
     roundNumber: 1,
+    battle:crypto.randomUUID(),
     playerCombatPosition,
     combatOrigin,
     initiativeState: options?.initiativeState || null,
@@ -5517,7 +5520,10 @@ export default function EchoingThreshold() {
     }
   }, [combatState, mapState, toast, questOrchestrator, activeCharacterQuest, questProgressMutation, id, refetch, partyMembers, calculateMovementRange]);
 
-  const attackEnemyGlobal = useCallback((enemy: CombatEnemy) => {
+  const [waitingForStrike,setWaitingForStrike]=useState(false);
+  const battleRef=useRef(combatState?.battle);
+  battleRef.current=combatState?.battle;
+  const attackEnemyGlobal = useCallback(async (enemy: CombatEnemy) => {
     if (!combatState || !character || combatState.playerActionUsed || !isPlayerTurnGlobal) return;
     if(resolvingTurns.current) return;
     enemy=combatState.enemies.find(e=>e.id===enemy.id)??enemy;
@@ -5546,86 +5552,45 @@ export default function EchoingThreshold() {
     }
     
 
-    const equippedWeapon = resolveWeapon(character);
-    const weaponDesc = equippedWeapon?.description?.toLowerCase() || "";
-    const weaponName = equippedWeapon?.name?.toLowerCase() || "";
-    const isRanged = weaponDesc.includes("ammunition") || weaponDesc.includes("ranged") || 
-      weaponName.includes("bow") || weaponName.includes("crossbow") || weaponName.includes("dart") || 
-      weaponName.includes("sling");
-    
-    const weaponItem = equippedWeapon as unknown as EquipmentItem | null;
-    const weaponDamage = getWeaponDamage(weaponItem, character);
-    
-    const playerPos = combatState.playerCombatPosition || { q: 0, r: 0 };
-    const companionPositions = (combatState.companions || [])
-      .filter(c => c.isActive && !c.isUnconscious)
-      .map(c => ({ position: c.position, isActive: true }));
-    const hasFlanking = !isRanged && checkFlankingForPlayer(playerPos, enemy.position, companionPositions, playerPos);
-    
-    const distance = companionHexDistance(playerPos, enemy.position)*5;
-    const tags = [weaponDesc,weaponName,weaponItem?.properties,weaponItem?.range].join(" ").toLowerCase();
-    const thrown = distance > 5 && /thrown|javelin|dagger|handaxe|spear/.test(tags);
-    const ranges = tags.match(/(\d+)\s*\/\s*(\d+)/);
-    const defaults = /longbow/.test(tags) ? [150,600] : /heavy crossbow/.test(tags) ? [100,400] :
-      /hand crossbow|sling/.test(tags) ? [30,120] : /javelin/.test(tags) ? [30,120] :
-      thrown || /dart/.test(tags) ? [20,60] : [80,320];
-    const [normal,far] = ranges ? [Number(ranges[1]),Number(ranges[2])] : defaults;
-    const rangedAttack = isRanged || thrown;
-    const reach = /reach|glaive|halberd|whip|pike|lance/.test(tags) ? 10 : 5;
-    if (distance > (rangedAttack ? far : reach)) {
-      toast({title:"Target out of range", description:`Target is ${distance} feet away.`});
+    if(!enemy.isActive || enemy.currentHp<=0 || cannotAct(active(combatState.playerConditions))) return;
+    const {id:enemyId,name,ac,position,currentHp,temporaryHp,conditions,resistances,
+      immunities,vulnerabilities,specialResistances}=enemy;
+    const request={
+      battle:combatState.battle,round:combatState.roundNumber,slot:combatState.attacksUsed??0,
+      edition:rules.edition,flanking:rules.flanking,
+      playerCombatPosition:combatState.playerCombatPosition,playerConditions:combatState.playerConditions,
+      playerIsRaging:combatState.playerIsRaging,
+      allies:(combatState.companions??[]).filter(c=>c.isActive&&!c.isUnconscious).map(c=>c.position),
+      hostiles:combatState.enemies.filter(e=>e.isActive&&e.currentHp>0&&!cannotAct(active(e.conditions))).map(e=>e.position),
+      enemy:{id:enemyId,name,ac,position,currentHp,temporaryHp,conditions,resistances,
+        immunities,vulnerabilities,specialResistances}
+    };
+    resolvingTurns.current=true;
+    setWaitingForStrike(true);
+    let result:StrikeResult;
+    try {
+      const response=await fetch("/api/threshold/"+character.id+"/strike",{
+        method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(request),
+        signal:AbortSignal.timeout(12000)
+      });
+      const data=await response.json();
+      if(!response.ok) throw new Error(data.message||"Attack unavailable");
+      result=data;
+    } catch(error) {
+      toast({title:"Attack interrupted",description:error instanceof Error?error.message:"Retry the same attack."});
       return;
+    } finally {
+      resolvingTurns.current=false;
+      setWaitingForStrike(false);
     }
-    const disadvantage = rangedAttack && (distance>normal || combatState.enemies.some(e=>
-      e.isActive && e.currentHp>0 && companionHexDistance(playerPos,e.position)<=1));
-    const blocked=active(combatState.playerConditions);
-    if(cannotAct(blocked)||!enemy.isActive||!combatState.enemies.some(e=>e.id===enemy.id&&e.currentHp>0)) return;
-    const rulesRoll=createResolver(liveDie,rules);
-    const weapon=weaponItem?.name||"Unarmed strike";
-    const mods=weaponModifiers(character,weaponItem,isRanged);
-    const champion=character.class.toLowerCase()==="fighter" && character.subclass?.toLowerCase()==="champion";
-    const hit=rulesRoll.attack({
-      actor:character.name,weapon,target:enemy.name,ac:enemy.ac,mods:mods.attack,
-      attacker:combatState.playerConditions,defender:enemy.conditions,close:distance<=5,
-      advantages:rules.flanking&&hasFlanking&&!thrown?["flanking"]:[],
-      disadvantages:disadvantage?[distance>normal?"long range":"hostile within 5 ft"]:[],
-      criticalAt:champion&&character.level>=3?(character.level>=15?18:19):20
-    });
-    let updatedEnemies=combatState.enemies;
-    let sneakUsed=combatState.sneakUsed;
-    if(hit.hit){
-      const type=typedDamage(weaponDamage,getWeaponDamageType(weaponItem));
-      const magic=!!(weaponItem?.magicBonus || (weaponItem as {magical?:boolean})?.magical);
-      const parts:Part[]=[{name:weapon,dice:weaponDamage,type,magic}];
-      const adjacent=companionPositions.some(c=>companionHexDistance(c.position,enemy.position)<=1);
-      if(character.class.toLowerCase()==="rogue" && !sneakUsed && hit.mode!=="low" &&
-         (hit.mode==="high"||adjacent) && (isRanged||/finesse|rapier|dagger|shortsword|scimitar|whip/.test(tags))){
-        parts.push({name:"Sneak Attack",dice:Math.ceil(character.level/2)+"d6",type,magic});
-        sneakUsed=true;
-      }
-      if((combatState.playerIsRaging||blocked.has("rage")) && mods.ability==="STR" && (!rangedAttack||rules.edition==="2024"))
-        mods.damage.push({name:"Rage",value:character.level>=16?4:character.level>=9?3:2});
-      for(const key of blocked){
-        const rider=BUFF_REGISTRY[key]?.effects.extraDamageOnHit;
-        if(rider) parts.push({...rider,magic:true,name:BUFF_REGISTRY[key].name});
-      }
-      for(const condition of enemy.conditions){
-        if(condition.source!==character.id || !["hex","hunters_mark"].includes(condition.id)) continue;
-        parts.push({name:condition.name,dice:"1d6",magic:true,type:condition.id==="hex"?"necrotic":rules.edition==="2024"?"force":type});
-      }
-      const damage=rulesRoll.damage(parts,enemy,{critical:hit.critical,flat:mods.damage});
-      const newHp=Math.max(0,enemy.currentHp-damage.hpLoss);
-      updatedEnemies=updatedEnemies.map(e=>e.id===enemy.id?{...e,currentHp:newHp,temporaryHp:damage.temporaryHp,isActive:newHp>0}:e);
-      if(enemy.isBoss) bossPhaseControllerRef.current?.updateBossHP(newHp,enemy.maxHp);
-      if(!newHp) rulesRoll.events.push({kind:"effect",message:enemy.name+" is defeated!"});
-    }
-    const attacksUsed=(combatState.attacksUsed??0)+1;
-    const martial=["fighter","monk","barbarian","ranger","paladin"].includes(character.class.toLowerCase());
-    const attacks=character.class.toLowerCase()==="fighter"&&character.level>=11?(character.level>=20?4:3):
-      martial&&character.level>=5?2:1;
-    const spent=attacksUsed>=attacks || /loading|crossbow/.test(tags);
-    const lines=publish(rulesRoll.events);
-    if(!spent) lines.push("Extra Attack · "+(attacks-attacksUsed)+" remaining");
+    if(battleRef.current!==request.battle) return;
+    const {spent,sneakUsed,hp,remaining}=result;
+    const updatedEnemies=combatState.enemies.map(e=>e.id===result.enemyId?
+      {...e,currentHp:hp,temporaryHp:result.temporaryHp,isActive:hp>0}:e);
+    if(enemy.isBoss) bossPhaseControllerRef.current?.updateBossHP(hp,enemy.maxHp);
+    const attacksUsed=result.slot+1;
+    const lines=publish(result.events);
+    if(!spent) lines.push("Extra Attack · "+remaining+" remaining");
     setCombatState({
       ...combatState,enemies:updatedEnemies,attacksUsed,sneakUsed,
       playerConditions:combatState.playerConditions.filter(c=>c.id!=="invisibility"&&c.id!=="true_strike"),
@@ -6607,6 +6572,7 @@ export default function EchoingThreshold() {
     if (useNewExploration && explorationChar) {
       return (
         <>
+        {waitingForStrike && <div role="status" className="fixed inset-0 z-[150] grid place-items-center bg-black/20 text-amber-100">Rolling attack…</div>}
         {rules.showDice && rollCard.length>0 && <div className="fixed pointer-events-none z-[75] left-1/2 -translate-x-1/2 top-[16%] w-[min(90vw,440px)] bg-stone-950/95 rounded-xl border border-amber-600 text-amber-50 p-3 shadow-xl" role="status" data-testid="roll-breakdown">
           {rollCard.slice(-8).map((event,i)=>event.kind==="roll"?
             <div className="flex items-center gap-2 py-1" key={i}>
@@ -9914,6 +9880,7 @@ export default function EchoingThreshold() {
           </div>
           <p className="text-stone-300">Saved on this device for this hero. The 2024 preview changes concentration limits, Stoneskin, Hunter’s Mark and Rage damage eligibility.</p>
         </details>
+        <RollSharing key={character.id} characterId={character.id}/>
         {activeCharacterQuest && activeQuest && (
           <div className="mx-4 mt-4 p-3 bg-amber-950/80 border border-amber-700 rounded-lg backdrop-blur-sm">
             <div className="flex items-center justify-between">
