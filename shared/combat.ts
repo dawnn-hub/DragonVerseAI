@@ -279,13 +279,14 @@ export interface DeathSaveState {
   dead: boolean;
 }
 
-export function rollDeathSave(currentState: DeathSaveState): {
+export function rollDeathSave(currentState: DeathSaveState, face?:number): {
   newState: DeathSaveState;
   roll: number;
   result: 'success' | 'failure' | 'stable' | 'revived' | 'dead' | 'double_failure';
   message: string;
 } {
-  const roll = Math.floor(Math.random() * 20) + 1;
+  const roll = face ?? (Math.floor(Math.random() * 20) + 1);
+  if(!Number.isInteger(roll)||roll<1||roll>20)throw new RangeError("Invalid death save");
   const newState = { ...currentState };
   let result: 'success' | 'failure' | 'stable' | 'revived' | 'dead' | 'double_failure';
   let message: string;

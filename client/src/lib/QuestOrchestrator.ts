@@ -603,6 +603,25 @@ export class QuestOrchestrator {
     };
   }
   
+  restoreEncounter(zoneId:string,encounterId:string,checkpoint?:string){
+    const state=this.state,def=state.quest.zones.find(z=>z.id===zoneId);
+    const zone=state.allZones.get(zoneId),cache=state.encounterCache.get(zoneId);
+    if(!def||!zone||!cache)throw Error("This zone is no longer available");
+    if(checkpoint){
+      const saved=JSON.parse(checkpoint);
+      if(saved.questId!==state.quest.id||saved.progress?.currentZone!==def.order)
+        throw Error("Quest checkpoint does not match this battle");
+      state.progress=saved.progress;
+      state.portalStates=new Map(saved.portalStates);
+    }
+    state.currentZone=zone;
+    state.currentZoneDef=def;
+    state.progress.currentZone=def.order;
+    state.encounters=cache.encounters;
+    state.bossEncounter=cache.bossEncounter;
+    if(!this.triggerEncounterById(encounterId))throw Error("Encounter already cleared");
+  }
+
   serialize(): string {
     return JSON.stringify({
       questId: this.state.quest.id,

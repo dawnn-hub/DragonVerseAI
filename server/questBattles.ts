@@ -1,6 +1,6 @@
 import type {Express,RequestHandler} from "express";
 import {randomInt,createHash} from "node:crypto";
-import {eq,and,asc,gt} from "drizzle-orm";
+import {eq,and,asc,desc,gt,sql} from "drizzle-orm";
 import {characters,questBattles as battles,battleCommands as journal,weaponStrikes} from "@shared/schema";
 import {setup,envelope} from "@shared/rulesEngine/battle";
 import {advanceBattle,createBattle} from "./battleEngine";
@@ -32,7 +32,7 @@ export function registerBattles(app:Express,auth:RequestHandler){
         if(init){
           const {battle,terrain,events}=createBattle(hero,init,die);
           await tx.insert(battles).values({id:battle.id,characterId,state:battle,terrain});
-          const result={battle,events};
+          const result={battle,events,checkpoint:init.checkpoint};
           await tx.insert(journal).values({key,battleId:battle.id,revision:0,action:"start",fingerprint,result});
           return result;
         }
@@ -42,6 +42,9 @@ export function registerBattles(app:Express,auth:RequestHandler){
         if(!row) throw fail(404,"Encounter unavailable");
         if(cmd.revision!==row.state.revision) throw fail(409,"Battle changed in another session");
         const result=advanceBattle(row.state,row.terrain,hero,cmd.command,die);
+        if(cmd.command.kind==="react"&&cmd.command.choice==="shield"){
+          await tx.update(characters).set({spells:hero.spells}).where(eq(characters.id,characterId));
+        }
         await tx.update(battles).set({state:row.state}).where(eq(battles.id,battleId));
         await tx.insert(journal).values({key,battleId,revision:result.revision,
           action:cmd.command.kind,fingerprint,result});
@@ -58,6 +61,18 @@ export function registerBattles(app:Express,auth:RequestHandler){
   };
   app.post(base,auth,handle);
   app.post(base+"/:battleId",auth,handle);
+  app.get(base,auth,async(req,res,next)=>{
+    try{
+      const quest=String(req.query.quest??"");
+      const [row]=await db.select({id:battles.id,phase:sql<string>`${battles.state}->>'phase'`,
+        round:sql<number>`(${battles.state}->>'round')::int`}).from(battles)
+        .innerJoin(characters,eq(characters.id,battles.characterId))
+        .where(and(eq(battles.characterId,req.params.characterId),eq(characters.userId,req.session.userId!),
+          sql`${battles.state}->>'quest' = ${quest}`,sql`${battles.state}->>'salt' IS NOT NULL`))
+        .orderBy(desc(battles.created)).limit(1);
+      res.set("Cache-Control","no-store").json(row&&!["lost","left","won"].includes(row.phase)?row:null);
+    }catch(e){next(e)}
+  });
   app.get(base+"/:battleId",auth,async(req,res,next)=>{
     try{
       const [row]=await db.select({state:battles.state}).from(battles)

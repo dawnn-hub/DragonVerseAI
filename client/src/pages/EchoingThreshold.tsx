@@ -1,5 +1,5 @@
 import {BattleLink} from "@/lib/BattleLink";
-import {approach,type Frame} from "@shared/rulesEngine/battle";
+import {approach,type Frame,type Battle,type Command} from "@shared/rulesEngine/battle";
 import {QUEST_TEMPLATES as innQuests,type QuestTemplate,type ZoneTemplate,type QuestObjective,type QuestReward} from "@shared/innQuests";
 import {getSpellByName} from "@shared/data/spellRegistry";
 import {nextCast,spellBudget,type CastHistory} from "@shared/rulesEngine/casting";
@@ -99,9 +99,7 @@ import {
   selectBestTarget,
   assessThreat,
 } from "@shared/combatAI";
-import {
-  PREPARED_SPELLS_BY_CLASS,
-} from "@shared/npcCompanions";
+import {innParty,type Companion} from "@shared/innParty";
 import {
   createCombatGrid,
   planEnemyTurn,
@@ -286,6 +284,8 @@ interface CombatEnemy {
 }
 
 interface CombatState {
+  serverPhase?:Battle["phase"];
+  pendingHit?:Battle["pending"];
   casts?:CastHistory;
   battle:string;
   attacksUsed?:number;
@@ -360,21 +360,6 @@ interface CombatCompanion {
     arcaneRecovery?: { usedThisDay: boolean };
   };
   extraAttacksRemaining: number;
-}
-
-interface Companion {
-  id: string;
-  name: string;
-  class: string;
-  level: number;
-  portrait: string | undefined;
-  description: string;
-  maxHp: number;
-  ac: number;
-  attacks: { name: string; damage: string; toHit: number }[];
-  abilities: string[];
-  preparedSpells: string[];
-  knownCantrips: string[];
 }
 
 type PartialCombatEnemy = Omit<CombatEnemy, "id" | "position" | "initiative" | "isActive" | "movementRemaining" | "conditions" | "hasUsedReaction" | "temporaryHp" | "specialResistances"> & {
@@ -631,159 +616,9 @@ const CR_TO_XP: Record<number, number> = {
   27: 105000, 28: 120000, 29: 135000, 30: 155000,
 };
 
-interface CompanionTemplate {
-  id: string;
-  name: string;
-  class: string;
-  portrait: string | undefined;
-  description: string;
-  baseAbilities: string[];
-}
-
-const COMPANION_TEMPLATES: CompanionTemplate[] = [
-  {
-    id: "thrain-ironforge",
-    name: "Thrain Ironforge",
-    class: "Fighter",
-    portrait: thrainPortrait,
-    description: "A stalwart dwarven warrior seeking to reclaim his family's lost honor in the depths.",
-    baseAbilities: ["Second Wind", "Action Surge", "Fighting Style: Defense"],
-  },
-  {
-    id: "lirael-whisper",
-    name: "Lirael Whisper",
-    class: "Ranger",
-    portrait: liraelPortrait,
-    description: "An elven ranger who has tracked evil into the Threshold, bow ever at the ready.",
-    baseAbilities: ["Hunter's Mark", "Favored Enemy: Undead", "Natural Explorer: Forest"],
-  },
-  {
-    id: "pip-nimblefingers",
-    name: "Pip Nimblefingers",
-    class: "Rogue",
-    portrait: pipPortrait,
-    description: "A halfling rogue with quick hands and quicker wit, drawn by tales of treasure.",
-    baseAbilities: ["Sneak Attack", "Cunning Action", "Expertise: Stealth"],
-  },
-  {
-    id: "eldric-stormweaver",
-    name: "Eldric Stormweaver",
-    class: "Wizard",
-    portrait: eldricPortrait,
-    description: "A scholarly mage researching the arcane anomalies that plague this realm.",
-    baseAbilities: ["Arcane Recovery", "Evocation Savant", "Sculpt Spells"],
-  },
-  {
-    id: "sister-solara",
-    name: "Sister Solara",
-    class: "Cleric",
-    portrait: clericPortrait,
-    description: "A devoted cleric of the sun goddess, her healing light drives back the darkness of the Threshold.",
-    baseAbilities: ["Healing Word", "Cure Wounds", "Channel Divinity: Turn Undead"],
-  },
-];
-
-function getScaledCompanions(playerLevel: number): Companion[] {
-  const profBonus = Math.floor((playerLevel - 1) / 4) + 2;
-  
-  return COMPANION_TEMPLATES.map(template => {
-    const classLower = template.class.toLowerCase();
-    let hitDie = 8;
-    let primaryMod = 3;
-    let baseAc = 14;
-    let attacks: { name: string; damage: string; toHit: number }[] = [];
-    let abilities = [...template.baseAbilities];
-    
-    switch (classLower) {
-      case 'fighter':
-        hitDie = 10;
-        primaryMod = Math.min(3 + Math.floor(playerLevel / 4), 5);
-        baseAc = 16 + Math.floor(playerLevel / 5);
-        attacks = [
-          { name: "Warhammer", damage: `1d8+${primaryMod}`, toHit: primaryMod + profBonus },
-          { name: "Handaxe", damage: `1d6+${primaryMod}`, toHit: primaryMod + profBonus }
-        ];
-        if (playerLevel >= 5) abilities.push("Extra Attack");
-        break;
-      case 'ranger':
-        hitDie = 10;
-        primaryMod = Math.min(3 + Math.floor(playerLevel / 4), 5);
-        baseAc = 14 + Math.floor(playerLevel / 5);
-        attacks = [
-          { name: "Longbow", damage: `1d8+${primaryMod}`, toHit: primaryMod + profBonus },
-          { name: "Shortsword", damage: `1d6+${primaryMod}`, toHit: primaryMod + profBonus }
-        ];
-        if (playerLevel >= 5) abilities.push("Extra Attack");
-        break;
-      case 'rogue':
-        hitDie = 8;
-        primaryMod = Math.min(3 + Math.floor(playerLevel / 4), 5);
-        baseAc = 13 + Math.floor(playerLevel / 5);
-        const sneakDice = Math.ceil(playerLevel / 2);
-        attacks = [
-          { name: "Rapier", damage: `1d8+${primaryMod}`, toHit: primaryMod + profBonus },
-          { name: "Dagger (Thrown)", damage: `1d4+${primaryMod}`, toHit: primaryMod + profBonus }
-        ];
-        abilities = abilities.map(a => a === 'Sneak Attack' ? `Sneak Attack (${sneakDice}d6)` : a);
-        break;
-      case 'wizard':
-        hitDie = 6;
-        primaryMod = Math.min(3 + Math.floor(playerLevel / 4), 5);
-        baseAc = 12 + Math.floor(playerLevel / 6);
-        const cantripDice = playerLevel >= 17 ? 4 : playerLevel >= 11 ? 3 : playerLevel >= 5 ? 2 : 1;
-        attacks = [
-          { name: "Fire Bolt", damage: `${cantripDice}d10`, toHit: primaryMod + profBonus },
-          { name: "Magic Missile", damage: `${Math.min(3 + Math.floor(playerLevel / 2), 5)}d4+${Math.min(3 + Math.floor(playerLevel / 2), 5)}`, toHit: 99 }
-        ];
-        break;
-      case 'cleric':
-        hitDie = 8;
-        primaryMod = Math.min(3 + Math.floor(playerLevel / 4), 5);
-        baseAc = 15 + Math.floor(playerLevel / 5);
-        const clericCantripDice = playerLevel >= 17 ? 4 : playerLevel >= 11 ? 3 : playerLevel >= 5 ? 2 : 1;
-        attacks = [
-          { name: "Sacred Flame", damage: `${clericCantripDice}d8`, toHit: primaryMod + profBonus },
-          { name: "Mace", damage: `1d6+${Math.floor(primaryMod / 2)}`, toHit: Math.floor(primaryMod / 2) + profBonus }
-        ];
-        break;
-    }
-    
-    const conMod = 2;
-    const maxHp = hitDie + (hitDie / 2 + 1 + conMod) * (playerLevel - 1);
-    
-    // Get spells based on class and level using shared spell table
-    let preparedSpells: string[] = [];
-    let knownCantrips: string[] = [];
-    
-    const classSpells = PREPARED_SPELLS_BY_CLASS[classLower];
-    if (classSpells) {
-      const spellLevel = Object.keys(classSpells)
-        .map(Number)
-        .filter(l => l <= playerLevel)
-        .sort((a, b) => b - a)[0] || 1;
-      
-      const spells = classSpells[spellLevel];
-      if (spells) {
-        preparedSpells = spells.spells;
-        knownCantrips = spells.cantrips;
-      }
-    }
-    
-    return {
-      id: template.id,
-      name: template.name,
-      class: template.class,
-      level: playerLevel,
-      portrait: template.portrait,
-      description: template.description,
-      maxHp: Math.floor(maxHp),
-      ac: baseAc,
-      attacks,
-      abilities,
-      preparedSpells,
-      knownCantrips,
-    };
-  });
+function getScaledCompanions(level:number){
+  const portraits=[thrainPortrait,liraelPortrait,pipPortrait,eldricPortrait,clericPortrait];
+  return innParty(level).map((c,i)=>({...c,portrait:portraits[i]}));
 }
 
 const BOSS_MONSTERS: Record<string, PartialCombatEnemy & { isBoss: true }> = {
@@ -2006,8 +1841,34 @@ function defenseFor(state?:CombatState){
 function battleFrame(s:CombatState):Frame{
   const actor=(a:CombatEnemy|CombatCompanion)=>({id:a.id,position:a.position,currentHp:Math.max(0,a.currentHp),
     temporaryHp:a.temporaryHp??0,conditions:a.conditions});
-  return {hp:s.playerCurrentHp,temp:s.playerTemporaryHp,conditions:s.playerConditions,raging:s.playerIsRaging,
+  return {dodge:s.playerIsDodging,focus:s.playerConcentration,casts:s.casts,rageTurns:s.playerRageTurnsRemaining,
+    hp:s.playerCurrentHp,temp:s.playerTemporaryHp,conditions:s.playerConditions,raging:s.playerIsRaging,
     action:s.playerActionUsed,bonus:s.playerBonusUsed,enemies:s.enemies.map(actor),party:(s.companions??[]).map(actor)};
+}
+function applySnapshot(state:CombatState,b:Battle,lines:string[]):CombatState{
+  const f=b.frame;
+  const actor=<T extends CombatEnemy|CombatCompanion>(a:T)=>{
+    const update=[...f.enemies,...f.party].find(x=>x.id===a.id)!;
+    return {...a,...update,isActive:update.currentHp>0};
+  };
+  return {...state,serverPhase:b.phase,pendingHit:b.pending,battle:b.id,turnOrder:b.initiative.combatants,
+    currentTurnIndex:b.initiative.currentIndex,initiativeState:b.initiative,roundNumber:b.round,
+    playerDeathSaves:b.deathSaves?.player??{successes:0,failures:0,stable:false},
+    playerCurrentHp:f.hp,playerIsUnconscious:!f.hp,playerTemporaryHp:f.temp,playerConditions:f.conditions,
+    playerIsRaging:f.raging,playerRageTurnsRemaining:f.rageTurns??0,playerConcentration:f.focus,casts:f.casts,
+    playerCombatPosition:b.position,playerMovementUsed:b.movement,playerIsDodging:!!f.dodge,
+    playerActionUsed:f.action,playerBonusUsed:f.bonus,playerHasUsedReaction:!!b.reacted,attacksUsed:b.slots,sneakUsed:b.sneak,
+    combatLog:[...state.combatLog,...lines],enemies:state.enemies.map(e=>actor(e)),
+    companions:state.companions?.map(c=>{
+      const updated=actor(c);
+      const resources=b.partyResources[c.id];
+      const classResources={...c.classResources};
+      if(resources.wind&&classResources.secondWind)classResources.secondWind={...classResources.secondWind,current:0};
+      const spellSlots=Object.fromEntries(Object.entries(c.spellSlots).map(([tier,slot])=>
+        [tier,{...slot,used:resources.used[tier]??0}]));
+      return {...updated,isUnconscious:!updated.currentHp,spellSlots,classResources,
+        deathSaves:b.deathSaves?.[c.id]??{successes:0,failures:0,stable:false}};
+    })};
 }
 export default function EchoingThreshold() {
   const { id } = useParams<{ id: string }>();
@@ -2024,10 +1885,16 @@ export default function EchoingThreshold() {
   const resolvingTurns=useRef(false);
   type Reaction="shield"|"dodge"|"pass";
   const pending=useRef<((choice:Reaction)=>void)|null>(null);
-  const [prompt,setPrompt]=useState<{
+  const [combatState, setCombatState] = useState<CombatState | null>(null);
+  const [localPrompt,setPrompt]=useState<{
     attacker:string;attack:string;total:number;ac:number;critical:boolean;shield:number|null;dodge:boolean;
   }|null>(null);
+
+  const [turnBusy,setTurnBusy]=useState(false);
+  const [turnError,setTurnError]=useState("");
+  const prompt=turnBusy?null:combatState?.pendingHit??localPrompt;
   const chooseReaction=(choice:Reaction)=>{
+    if(combatState?.pendingHit){void advanceServer({kind:"react",choice});return}
     const resolve=pending.current;
     pending.current=null;
     setPrompt(null);
@@ -2039,6 +1906,7 @@ export default function EchoingThreshold() {
       onCancel={e=>{e.preventDefault();chooseReaction("pass")}}
       className="m-auto max-w-[min(26rem,92vw)] rounded-xl border border-amber-600 bg-stone-950 text-amber-50 p-5 shadow-xl backdrop:bg-black/65">
       <h2 id="reaction-label" className="text-xl font-serif text-amber-300">Use your reaction?</h2>
+      {turnError&&<p role="alert" className="text-red-300">{turnError}</p>}
       <p className="my-3">{prompt.attacker} · {prompt.attack} · {prompt.total} vs AC {prompt.ac}
         {prompt.critical?" · Critical hit":" · Hit"}</p>
       <p className="text-sm text-stone-300 mb-4">Damage hasn’t been rolled. You regain your reaction at the start of your turn.</p>
@@ -2066,7 +1934,7 @@ export default function EchoingThreshold() {
   const [movementRange, setMovementRange] = useState<Set<string>>(new Set());
   const [showPortalDialog, setShowPortalDialog] = useState(false);
   const [pendingZoneTransition, setPendingZoneTransition] = useState<{ zoneIndex: number; zoneName: string } | null>(null);
-  const [combatState, setCombatState] = useState<CombatState | null>(null);
+
   const [selectedEnemy, setSelectedEnemy] = useState<CombatEnemy | null>(null);
   const [victoryRewards, setVictoryRewards] = useState<{
     claimId: string;
@@ -2800,7 +2668,26 @@ export default function EchoingThreshold() {
   };
   
   const expeditionPlan=useRef<{salt:string;levels:number[]}|null>(null);
-  const startExploration = () => {
+  const {data:unfinished}=useQuery<{id:string;phase:string;round:number}|null>({
+    queryKey:["unfinished-battle",id,activeQuest?.id],enabled:gameMode==="inn"&&!!activeQuest&&!!id,
+    queryFn:async()=>{
+      const response=await fetch("/api/threshold/"+id+"/battles?quest="+encodeURIComponent(activeQuest!.id));
+      if(!response.ok)throw Error("Failed to read active encounter");
+      return response.json();
+    },retry:false
+  });
+  const [resuming,setResuming]=useState(false);
+  const resumeQuest=async()=>{
+    if(!unfinished||!character||resuming)return;
+    setResuming(true);
+    try{
+      const link=await BattleLink.resume(character.id,unfinished.id);
+      if(link.start.battle.quest!==activeQuest?.id)throw Error("This battle belongs to another quest");
+      startExploration(link);
+    }catch(error){reportBattleError(error)}
+    finally{setResuming(false)}
+  };
+  const startExploration = (resume?:BattleLink) => {
     if (!activeQuest) {
       toast({
         title: "No Active Quest",
@@ -2811,11 +2698,13 @@ export default function EchoingThreshold() {
     }
     
     const questBlock = convertQuestTemplateToQuestBlock(activeQuest);
-    const salt=crypto.randomUUID();
-    const levels=[character?.level||1,...partyMembers.filter(c=>(expedition.companions["companion-"+c.id]?.currentHp??c.maxHp)>0).map(c=>c.level||1)];
+    const saved=resume?.start.battle;
+    const salt=saved?.salt??crypto.randomUUID();
+    const levels=saved?.levels??[character?.level||1,...partyMembers.filter(c=>(expedition.companions["companion-"+c.id]?.currentHp??c.maxHp)>0).map(c=>c.level||1)];
     expeditionPlan.current={salt,levels};
     const orchestratorInstance=questOrchestrator.initializeQuest(questBlock,levels[0],salt,levels);
     
+    if(saved)orchestratorInstance.restoreEncounter(saved.zone,saved.encounter,resume?.start.checkpoint);
     const orchestratorState = orchestratorInstance.getState();
     const orchestratorZone = orchestratorState.currentZone;
     // Ensure collection targets exist even when the random treasure roll misses.
@@ -2863,7 +2752,7 @@ export default function EchoingThreshold() {
       difficulty: enc.difficulty,
       monsterIds: enc.enemies.map(e => e.monsterId),
       triggerRadius: enc.triggerRadius || 2,
-      triggered: false
+      triggered: enc.id===saved?.encounter||orchestratorState.progress.defeatedEncounters.includes(enc.id)
     }));
     setCurrentPlannedEncounters(plannedEncountersForUI);
 
@@ -3058,7 +2947,19 @@ export default function EchoingThreshold() {
     }
     
     const entrance = orchestratorZone.entrances[0];
-    const startPos = entrance ? { q: entrance.q, r: entrance.r } : { q: 0, r: 0 };
+    const startPos = saved?saved.origin:entrance ? { q: entrance.q, r: entrance.r } : { q: 0, r: 0 };
+    if(resume&&saved&&character){
+      const roster=getScaledCompanions(saved.levels[0]);
+      const party=saved.frame.party.map(a=>{
+        const member=roster.find(c=>"companion-"+c.id===a.id);
+        if(!member)throw Error("Missing companion");
+        return member;
+      });
+      setPartyMembers(party);
+      setRules(old=>({...old,...saved.rules}));
+      const team=party.map(c=>freshCompanion(c,{q:0,r:0},0));
+      installBattle(resume,team,"Resumed encounter");
+    }
     
     setMapState({
       cells,
@@ -5279,7 +5180,7 @@ export default function EchoingThreshold() {
   };
 
   const currentTurnEntry = combatState?.turnOrder[combatState.currentTurnIndex];
-  const isPlayerTurnGlobal = currentTurnEntry?.type === "player";
+  const isPlayerTurnGlobal = currentTurnEntry?.type === "player"&&(!combatState?.serverPhase||combatState.serverPhase==="player");
 
   // MOVED: endCombatGlobal must be defined before attackEnemyGlobal and endPlayerTurnGlobal
   // Accept optional finalEnemies parameter to avoid stale closure state
@@ -5515,6 +5416,43 @@ export default function EchoingThreshold() {
     }
   }, [combatState, character, isPlayerTurnGlobal, endCombatGlobal,rules,publish]);
 
+  const advanceServer=useCallback(async(command:Extract<Command,{kind:"advance"|"react"|"end"}>)=>{
+    if(!combatState||resolvingTurns.current)return;
+    const link=linkFor(combatState);
+    if(!link)return;
+    resolvingTurns.current=true;
+    setTurnBusy(true);
+    setTurnError("");
+    try{
+      const receipt=await link.run(combatState.roundNumber,battleFrame(combatState),command);
+      if(!receipt?.battle||battleRef.current!==combatState.battle)return;
+      const next=applySnapshot(combatState,receipt.battle,publish(receipt.events));
+      setCombatState(next);
+      setSelectedEnemy(null);
+      if(command.kind==="react"&&command.choice==="shield")
+        void queryClient.invalidateQueries({queryKey:["threshold-session",id]});
+    }catch(e){
+      setTurnError(e instanceof Error?e.message:"Could not load this turn");
+    }finally{
+      resolvingTurns.current=false;
+      setTurnBusy(false);
+    }
+  },[combatState,id,publish]);
+
+  const closedBattle=useRef("");
+  useEffect(()=>{
+    if(!combatState?.serverPhase||turnBusy||turnError)return;
+    const phase=combatState.serverPhase;
+    if(phase==="won"||phase==="lost"){
+      if(closedBattle.current===combatState.battle)return;
+      closedBattle.current=combatState.battle;
+      void endCombatGlobal(phase==="won",combatState.enemies);
+    }else if(phase==="opening"||phase==="others"){
+      const timer=setTimeout(()=>void advanceServer({kind:"advance"}),rules.showDice?1250:350);
+      return ()=>clearTimeout(timer);
+    }
+  },[combatState,turnBusy,turnError]);
+
   const endPlayerTurnGlobal = useCallback(async () => {
     if (!combatState || !isPlayerTurnGlobal || !character) return;
     
@@ -5541,19 +5479,16 @@ export default function EchoingThreshold() {
       }
     }
     
+    if(linkFor(combatState)){
+      await advanceServer({kind:"end"});
+      return;
+    }
     console.log('[END TURN] Starting turn processing...');
     console.log('[END TURN] Turn order:', combatState.turnOrder);
     console.log('[END TURN] Current turn index:', combatState.currentTurnIndex);
     if(resolvingTurns.current) return;
     resolvingTurns.current=true;
     try {
-    const link=linkFor(combatState);
-    if(link){
-      try{
-        const result=await link.run(combatState.roundNumber,battleFrame(combatState),{kind:"end"});
-        if(!result) return;
-      }catch(error){reportBattleError(error);return}
-    }
     const guard=defenseFor(combatState);
     console.log('[END TURN] Companions in combat:', combatState.companions?.length || 0);
     
@@ -5676,8 +5611,6 @@ export default function EchoingThreshold() {
       // Check for victory
       const livingEnemies = updatedEnemies.filter(e => e.isActive);
       if (livingEnemies.length === 0) {
-        if(link) void link.run(combatState.roundNumber+1,battleFrame({...combatState,enemies:updatedEnemies,
-          playerCurrentHp:currentPlayerHp,playerTemporaryHp:guard.temp,companions:updatedCompanions})).catch(reportBattleError);
         setCombatState(prev => prev ? { 
           ...prev, 
           enemies: updatedEnemies, playerCurrentHp:currentPlayerHp,playerTemporaryHp:guard.temp,
@@ -5793,7 +5726,7 @@ export default function EchoingThreshold() {
       setMapState({ ...mapState, cells: updatedCells });
     }
     } finally {resolvingTurns.current=false;}
-  }, [combatState, isPlayerTurnGlobal, character, mapState, animateTurnProgressGlobal, hideTurnProgressGlobal, executeCompanionTurn, processSingleEnemyTurn, endCombatGlobal, calculatePlayerAC]);
+  }, [combatState, isPlayerTurnGlobal, character, mapState, animateTurnProgressGlobal, hideTurnProgressGlobal, executeCompanionTurn, processSingleEnemyTurn, endCombatGlobal, calculatePlayerAC,advanceServer]);
 
   // Helper: Get spellcasting ability score for this character's class
   const getSpellcastingAbilityScore = useCallback((char: Character): number => {
@@ -5906,7 +5839,7 @@ export default function EchoingThreshold() {
         const ally=combatState.companions?.find(c=>c.id===targetCompanionId||c.id==="companion-"+targetCompanionId);
         const range=spellEffect.range?.toLowerCase();
         const feet=range?.includes("touch")?5:parseInt(range??"",10);
-        if(!ally||spellEffect.selfOnly||companionHexDistance(combatState.playerCombatPosition,ally.position)*5>feet){
+        if(!ally||ally.deathSaves.failures>=3||spellEffect.selfOnly||companionHexDistance(combatState.playerCombatPosition,ally.position)*5>feet){
           toast({title:"Select a valid ally in healing range"});return false;
         }
       }
@@ -5940,6 +5873,7 @@ export default function EchoingThreshold() {
               return {
                 ...c,
                 currentHp: newHp,
+                isActive:newHp>0,deathSaves:{successes:0,failures:0,stable:false},
                 isUnconscious: newHp > 0 ? false : c.isUnconscious
               };
             }
@@ -6305,6 +6239,26 @@ export default function EchoingThreshold() {
 
   const [opening,setOpening]=useState(false);
   const [retryBattle,setRetryBattle]=useState<(()=>void)|null>(null);
+  const installBattle=(link:BattleLink,team:CombatCompanion[],label:string)=>{
+    if(!character)return;
+    const {battle,events}=link.start;
+    const order=battle.initiative.combatants;
+    const initiative=(id:string)=>order.find(a=>a.id===id)!.initiative;
+    const enemies=battle.monsters.map((m,i)=>createCombatEnemy(ENCOUNTER_MONSTERS[m.template],m.id,
+      battle.frame.enemies[i].position,initiative(m.id)));
+    const allies=team.map((c,i)=>({...c,position:battle.frame.party[i].position,initiative:initiative(c.id)}));
+    const state=createInitialCombatState(enemies,order,battle.frame.hp,battle.maxHp,battle.position,battle.origin,{
+      companions:allies,activeEncounterId:battle.encounter,initiativeState:battle.initiative,
+      combatLog:[label,...publish(events)]});
+    const live=applySnapshot(state,battle,[]);
+    battleLink.current=link;
+    setTurnError("");
+    setCombatState(live);
+    syncToNewEngine(live,character);
+    trackEncounteredMonsters(battle.monsters.map(m=>m.template));
+    addActivityLog(label+" · "+enemies.length+" enemies","combat");
+  };
+
   const handleQuestEncounterTrigger = useCallback(async (encounterId: string, position: { q: number; r: number }) => {
     if (!character) return;
     
@@ -6335,39 +6289,17 @@ export default function EchoingThreshold() {
     const zoneId=questOrchestrator.latest()?.currentZoneDef.id;
     if(plan&&activeQuest&&zoneId&&!encounterId.startsWith("socket_boss_")){
       const team=partyMembers.map(c=>createCombatCompanion(c,{q:0,r:0},0));
-      const setup={...plan,requestId:crypto.randomUUID(),quest:activeQuest.id,zone:zoneId,encounter:encounterId,
+      const setup={...plan,checkpoint:questOrchestrator.serialize()??undefined,requestId:crypto.randomUUID(),quest:activeQuest.id,zone:zoneId,encounter:encounterId,
         origin:{q:position.q,r:position.r},hp:expedition.hp??calculateMaxHP(character),
-        rules:{edition:rules.edition,flanking:rules.flanking},
-        party:team.map(({id,name,class:cls,level,currentHp,maxHp})=>({id,name,class:cls,level,currentHp,maxHp}))};
+        rules:{edition:rules.edition,flanking:rules.flanking,autoDodge:rules.autoDodge},
+        party:team.map(({id,name,class:cls,level,currentHp,maxHp,spellSlots,classResources})=>({id,name,class:cls,level,currentHp,maxHp,
+          wind:classResources.secondWind?.current===0,used:Object.fromEntries(Object.entries(spellSlots).map(([k,v])=>[k,v.used]))}))};
       const begin=async()=>{
         setOpening(true);setRetryBattle(null);
         try{
           const link=await BattleLink.begin(character.id,setup);
           if(expeditionPlan.current!==plan) return;
-          const {battle,events}=link.start;
-          const order=battle.initiative.combatants;
-          const initiative=(id:string)=>order.find(a=>a.id===id)!.initiative;
-          const enemies=battle.monsters.map((m,i)=>createCombatEnemy(ENCOUNTER_MONSTERS[m.template],m.id,
-            battle.frame.enemies[i].position,initiative(m.id)));
-          const allies=team.map((c,i)=>({...c,position:battle.frame.party[i].position,initiative:initiative(c.id)}));
-          const logs=publish(events);
-          const state=createInitialCombatState(enemies,order,battle.frame.hp,battle.maxHp,battle.position,battle.origin,{
-            companions:allies,activeEncounterId:encounter.id,initiativeState:battle.initiative,
-            combatLog:["Quest encounter · "+encounter.difficulty,...logs]});
-          state.battle=battle.id;
-          state.currentTurnIndex=0;
-          combatTerrain.current={};
-          for(const h of zone?.hexes.values()??[]) if(h.isWalkable){
-            combatTerrain.current[(h.q-position.q)+","+(h.r-position.r)]=h.movementCost>=2?10:5;
-          }
-          battleLink.current=link;
-          setCombatState(state);
-          syncToNewEngine(state,character);
-          trackEncounteredMonsters(battle.monsters.map(m=>m.template));
-          addActivityLog("Quest encounter · "+enemies.length+" enemies · "+encounter.difficulty,"combat");
-          if(battle.phase==="opening") setTimeout(()=>{
-            if(battleRef.current===battle.id) void processFirstEnemyTurns(enemies,order,battle.frame.hp,battle.origin,allies);
-          },500);
+          installBattle(link,team,"Quest encounter · "+encounter.difficulty);
         }catch(error){reportBattleError(error);setRetryBattle(()=>begin)}
         finally{setOpening(false)}
       };
@@ -6517,6 +6449,23 @@ export default function EchoingThreshold() {
             <Button onClick={retryBattle}>Retry encounter</Button>
             <Button onClick={()=>{setRetryBattle(null);returnToInn()}}>Return to inn</Button>
           </div>:<span>Rolling initiative…</span>}
+        </div>}
+        {turnError&&!combatState?.pendingHit&&<div className="fixed z-[151] inset-0 grid place-items-center bg-black/65">
+          <div className="bg-stone-950 text-amber-100 border border-amber-700 rounded-lg p-5">
+            <p className="mb-3">{turnError}</p>
+            <Button onClick={()=>{setTurnError("");if(isPlayerTurnGlobal) void endPlayerTurnGlobal()}}>Retry turn</Button>
+            <Button onClick={()=>{setTurnError("");returnToInn()}}>Leave encounter</Button>
+          </div>
+        </div>}
+        {combatState?.serverPhase&&<div className="fixed top-3 left-1/2 -translate-x-1/2 z-[72] pointer-events-none bg-stone-950/95 border border-amber-700/70 rounded-lg px-4 py-2 shadow-xl text-center" role="status">
+          <div className="flex gap-3 items-center justify-center text-xs">
+            <span className="uppercase tracking-wider text-amber-400">Round {combatState.roundNumber}</span>
+            <span className="text-amber-50 font-semibold">{isPlayerTurnGlobal?"Your turn":combatState.initiativeState?.combatants[combatState.currentTurnIndex]?.name}</span>
+          </div>
+          {combatState.playerIsUnconscious&&<p className="text-sm text-red-200 mt-1">
+            {combatState.playerDeathSaves.stable?"Stable":"Death saves · "+combatState.playerDeathSaves.successes+" successes · "+combatState.playerDeathSaves.failures+" failures"}
+            {isPlayerTurnGlobal?" · End turn to continue":""}
+          </p>}
         </div>}
         {waitingForStrike && <div role="status" className="fixed inset-0 z-[150] grid place-items-center bg-black/20 text-amber-100">Rolling attack…</div>}
         {rules.showDice && rollCard.length>0 && <div className="fixed pointer-events-none z-[75] left-1/2 -translate-x-1/2 top-[16%] w-[min(90vw,440px)] bg-stone-950/95 rounded-xl border border-amber-600 text-amber-50 p-3 shadow-xl" role="status" data-testid="roll-breakdown">
@@ -9737,6 +9686,10 @@ export default function EchoingThreshold() {
         <RollSharing key={character.id} characterId={character.id}/>
         {activeCharacterQuest && activeQuest && (
           <div className="mx-4 mt-4 p-3 bg-amber-950/80 border border-amber-700 rounded-lg backdrop-blur-sm">
+              {unfinished&&<button disabled={resuming} onClick={resumeQuest} data-testid="resume-battle"
+                className="mb-3 w-full rounded border border-amber-500 bg-amber-950 p-3 font-semibold text-amber-100 hover:bg-amber-900">
+                {resuming?"Restoring encounter…":"Resume battle · Round "+unfinished.round+(unfinished.phase==="reaction"?" · Reaction pending":"")}
+              </button>}
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <Scroll className="w-5 h-5 text-amber-400" />
@@ -9760,7 +9713,8 @@ export default function EchoingThreshold() {
                   <Button 
                     className="bg-amber-700 hover:bg-amber-600 text-white"
                     data-testid="button-embark"
-                    onClick={startExploration}
+                    disabled={resuming}
+                    onClick={()=>startExploration()}
                   >
                     <MapPin className="w-4 h-4 mr-2" />
                     Embark on Quest

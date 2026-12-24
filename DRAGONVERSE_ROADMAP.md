@@ -6,7 +6,9 @@ The first playable target is a two-hour adventure from the inn, solo with compan
 
 The development branch is fix/dragonverse-solo-recovery. Apply the schema with `npm run db:push` on a development database. The new quest_battles and battle_commands tables are required. Regular quest encounters reconstruct the seeded zone on the server, pin monster defenses, generate one initiative order and save turn checkpoints. The server resolves movement, Dash and weapon attacks. The owner can retrieve a snapshot and up to 100 ordered receipts with GET /api/threshold/:characterId/battles/:battleId?after=-1. Continue from the last returned revision.
 
-**Next dependency** — move the enemy and companion loop out of EchoingThreshold and replace the client-supplied ready and effects checkpoints with validated server actions. Persist a pending reaction before rolling damage. Resume it after reconnect without rerolling. The browser still supplies the expedition seed, entry location, current party and HP, spell effects and AI outcomes. The journal alone cannot resume an expedition. Special bosses, travel and legacy encounters still use the older paths. Watch codes show weapon results only.
+New regular quest battles resolve enemy and inn companion turns on the server. The browser requests one initiative entry at a time. The server decides whose turn it is and handles pathing, attacks, damage, concentration, defensive reactions and death saves. The old ready command is rejected. If a hit prompts a reaction, the attack roll and pending damage expression are saved before the player chooses. Shield spends a spell slot in the same database transaction as the reaction. The latest unfinished encounter for the active quest can be resumed from the inn. Older saves without the expedition seed cannot use this feature.
+
+**Next dependency** — replace the remaining effects command with validated spell and class ability commands. The browser still supplies the expedition seed, entry location, initial party resources, quest progress and player spell outcomes. The inn reload restores the encounter and its original quest checkpoint, not all exploration state. Save looted hexes, exploration visibility, and class resource history with the expedition. Move quest rewards and completion into the same transaction as victory. Special bosses, travel and legacy encounters still use the older paths. Watch codes show player weapon results only.
 
 Use `node --import tsx tests/battle.mjs` for a focused reducer check. Set TEST_ORIGIN only for a disposable server with the schema applied to include the concurrent command and journal checks.
 
@@ -14,13 +16,15 @@ Use `node --import tsx tests/battle.mjs` for a focused reducer check. Set TEST_O
 
 1. **Core combat and authority** — in progress
    - [x] Resolve equipped weapon strikes on the server. Deduplicate retries and publish read-only results.
-   - [x] Pause standard monster hits for Shield or Uncanny Dodge and check spell-slot spending on the server. The prompt and damage still resolve in the browser.
+   - [x] Pause standard monster hits for Shield or Uncanny Dodge and check spell-slot spending on the server. For regular quest encounters, persist the attack before damage and apply the choice exactly once on the server.
    - [ ] Extend reactions to opportunity attacks, counterspells and other triggers. Persist pending choices and enforce each effect’s expiry on the correct turn.
    - [x] Persist regular quest encounter snapshots, server initiative, map revision, rules, monster defenses, actor HP and ordered receipts. Validate character ownership and active quest.
    - [x] Lock and deduplicate versioned movement, Dash, player weapon strikes and player turn ending. Use occupied hexes and weighted terrain for player movement and monster pursuit.
-   - [ ] Move expedition seed, companions and resources to the server. Enforce turn-by-turn actor ownership. Remove client outcome checkpoints and support reconnect from the inn.
+   - [x] Drive regular initiative on the server. Resolve enemy and companion turns, spending companion resources, concentration checks, death saves and stabilization. End the encounter on party defeat.
+   - [x] Resume the latest unfinished regular encounter from the inn, including pending Shield and Uncanny Dodge choices.
+   - [ ] Move expedition seed, recruitment and initial resources to the server. Replace client spell and ability outcomes and validate every target and choice.
    - [ ] Extend movement to other modes, variable speeds, line of sight, cover, reach, opportunity attacks, forced movement, Dodge, Disengage, Help, Ready, grapples and shoves. Resolve interrupts in order with pass, timeout and disconnect policies.
-   - [ ] Migrate companion, enemy, boss and legacy solo paths to the same turn reducer. Include death saves, stabilization, massive damage, concentration, stacking, durations, environmental hazards, legendary and lair actions. Issue rewards once from recorded victory.
+   - [ ] Migrate boss, travel and legacy solo paths to the same turn reducer. Expand special attacks, concentration, stacking, durations, environmental hazards, legendary and lair actions. Issue rewards once from recorded victory.
    - **Exit check** — two clients agree after a move, interrupt, attack, defeat, retry and reconnect. No client can choose a die, overwrite HP or manufacture an extra turn.
 2. **Spells and recovery**
    - [ ] Validate preparation, known spells, components, spell level, pact slots, casting time and edition-specific limits. Resolve upcasting, multiple projectiles, saves, ongoing effects, summons, counterspells and dispels.

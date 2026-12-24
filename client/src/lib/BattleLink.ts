@@ -24,6 +24,8 @@ export class BattleLink {
   private tail=Promise.resolve();
   private retry?:{commandId:string;revision:number;command:Command};
   private constructor(private url:string,readonly start:Started){
+    this.revision=start.battle.revision;
+    this.round=start.battle.round;
     this.phase=start.battle.phase;
     this.lastFrame=JSON.stringify(start.battle.frame);
   }
@@ -32,12 +34,22 @@ export class BattleLink {
     const start=await post<Started>(path,setup);
     return new BattleLink(path+"/"+start.battle.id,start);
   }
+  static async resume(hero:string,id:string){
+    const path="/api/threshold/"+hero+"/battles/"+id;
+    const response=await fetch(path,{cache:"no-store",signal:AbortSignal.timeout(10000)});
+    if(!response.ok) throw Error("Encounter unavailable");
+    const {battle,history}=await response.json();
+    if(["left","won","lost"].includes(battle.phase)||!battle.salt) throw Error("This encounter has ended");
+    return new BattleLink(path,{battle,checkpoint:history[0]?.result?.checkpoint,
+      events:history.flatMap((e:{result:Started})=>e.result.events).slice(-18)});
+  }
   private async send(command:Command){
     const body=this.retry&&JSON.stringify(command)===JSON.stringify(this.retry.command)?
       this.retry:{commandId:crypto.randomUUID(),revision:this.revision,command};
     this.retry=body;
     const result=await post<Receipt>(this.url,body);
     this.retry=undefined;
+    if(result.battle)this.lastFrame=JSON.stringify(result.battle.frame);
     this.revision=result.revision;
     this.phase=result.phase;
     this.round=result.round;
@@ -47,16 +59,15 @@ export class BattleLink {
   // enemies are acting must never reopen the previous player turn.
   run(round:number,frame:Frame,command?:Command){
     const task=this.tail.then(async()=>{
-      if(this.phase==="won"||this.phase==="left") return;
-      if(command?.kind==="leave") return this.send(command);
-      const ready=this.phase==="opening"||this.phase==="others";
-      if(round!==this.round+Number(this.phase==="others")){
-        if(command) throw Error("Wait for the next turn");
+      if(["won","lost","left"].includes(this.phase)) return;
+      if(command?.kind==="leave"||command?.kind==="advance"||command?.kind==="react")return this.send(command);
+      if(this.phase!=="player"||round!==this.round){
+        if(command) throw Error("Wait for your turn");
         return;
       }
       const snapshot=JSON.stringify(frame);
-      if(ready||snapshot!==this.lastFrame){
-        await this.send({kind:ready?"ready":"effects",frame});
+      if(snapshot!==this.lastFrame){
+        await this.send({kind:"effects",frame});
         this.lastFrame=snapshot;
       }
       if(!command) return;

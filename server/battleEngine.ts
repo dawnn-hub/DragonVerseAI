@@ -1,3 +1,5 @@
+import {innParty} from "@shared/innParty";
+import {runActor} from "./actorTurns";
 import {createHash,randomUUID} from "node:crypto";
 import {QuestOrchestrator} from "../client/src/lib/QuestOrchestrator";
 import {convertQuestTemplateToQuestBlock} from "../client/src/lib/questAdapter";
@@ -73,14 +75,20 @@ export function createBattle(hero:Character,input:Setup,die:Die){
     return add(id,m.name,"enemy",MONSTER_REGISTRY[e.monsterId].abilityScores.dex,
       spawn({q:e.position.q-input.origin.q,r:e.position.r-input.origin.r}),m.maxHp,m.maxHp);
   });
+  const partyResources:Battle["partyResources"]={};
+  const roster=innParty(hero.level);
+  requireRule(input.party.length<=3,"Too many companions");
   const party=input.party.map((p,i)=>{
+    const template=roster.find(n=>"companion-"+n.id===p.id);
+    requireRule(template&&template.class===p.class&&template.level===p.level&&template.maxHp===p.maxHp,"Invalid companion");
+    partyResources[p.id]={used:p.used??{},wind:!!p.wind};
     const npc=NPC_CLASS_TEMPLATES[p.class.toLowerCase()];
     const dex=npc?getScaledAbilityScores(npc.baseStats,npc.primaryAbility,p.level).dex:10;
-    return add(p.id,p.name,"companion",dex,spawn({q:i%2?1:-1,r:i<2?-1:1}),Math.min(p.currentHp,p.maxHp),p.maxHp);
+    return add(p.id,template.name,"companion",dex,spawn({q:i%2?1:-1,r:i<2?-1:1}),Math.min(p.currentHp,p.maxHp),p.maxHp);
   });
   combatants.sort((a,b)=>b.initiative-a.initiative||b.dexMod-a.dexMod);
   const player=combatants[0].type==="player";
-  const battle:Battle={id:randomUUID(),quest:input.quest,zone:input.zone,encounter:input.encounter,origin:input.origin,
+  const battle:Battle={id:randomUUID(),partyResources,salt:input.salt,levels:input.levels,quest:input.quest,zone:input.zone,encounter:input.encounter,origin:input.origin,
     mapRevision:createHash("sha256").update(JSON.stringify(terrain)).digest("hex"),rules:input.rules,revision:0,
     phase:player?"player":"opening",round:1,position,movement:0,maxHp,slots:0,sneak:false,monsters,
     initiative:{combatants,currentIndex:0,roundNumber:1,isPlayerTurn:player,turnPhase:"movement"},
@@ -93,40 +101,47 @@ export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Charac
   const f=b.frame;
   let events:Trace=[],strike:StrikeResult|undefined;
   const log=(message:string)=>events.push({kind:"effect",message});
-  requireRule(b.phase!=="left"&&b.phase!=="won","Battle is closed");
+  requireRule(b.phase!=="lost"&&b.phase!=="left"&&b.phase!=="won","Battle is closed");
   if(c.kind==="leave"){ b.phase="left";log("Party withdrew"); }
-  else if(c.kind==="ready"||c.kind==="effects"){
-    const ready=c.kind==="ready";
-    requireRule(ready?b.phase==="others"||b.phase==="opening":b.phase==="player","Wrong turn phase");
+  else if(c.kind==="advance"||c.kind==="react"){
+    events=runActor(b,terrain,hero,c,die);
+  }else if(c.kind==="effects"){
+    requireRule(b.phase==="player","Wrong turn phase");
     const next=c.frame;
     for(const group of ["enemies","party"] as const){
       requireRule(next[group].length===f[group].length,"Roster changed");
       f[group].forEach((old,i)=>{
         const actor=next[group][i];
         requireRule(actor.id===old.id,"Unknown actor");
+        if(group==="party"&&actor.currentHp>old.currentHp){
+          requireRule(!b.deathSaves?.[actor.id]?.dead,"Cannot heal a dead companion");
+          requireRule(actor.currentHp<=b.initiative.combatants.find(t=>t.id===actor.id)!.maxHp,"Invalid companion HP");
+          if(b.deathSaves)delete b.deathSaves[actor.id];
+        }
         if(group==="enemies"){
           requireRule(actor.currentHp<=old.currentHp,"Enemy HP increased");
-          if(!ready&&actor.currentHp<old.currentHp)
+          if(actor.currentHp<old.currentHp)
             requireRule((next.action&&!f.action)||(next.bonus&&!f.bonus),"Damage requires a new action");
         }
-        if(!ready) requireRule(key(actor.position)===key(old.position),"Actor moved outside its turn");
+        requireRule(key(actor.position)===key(old.position),"Actor moved outside its turn");
       });
     }
     requireRule(next.hp<=b.maxHp,"Invalid hero HP");
-    if(ready){
-      if(b.phase==="others") b.round++;
-      b.phase="player"; b.slots=0;b.sneak=false;b.movement=0;
-      next.action=false;next.bonus=false;
-    }else{
-      next.action ||= f.action;next.bonus ||= f.bonus;
-    }
+    next.action ||= f.action;next.bonus ||= f.bonus;
     b.frame=next;
-    log(ready?"Player turn · round "+b.round:"Updated spell and companion effects");
+    log("Updated spell and ability effects");
   }else{
     requireRule(b.phase==="player","Wait for your turn");
     const foes=f.enemies.filter(e=>e.currentHp>0);
     const allies=f.party.filter(e=>e.currentHp>0);
     if(c.kind==="end"){
+      const order=b.initiative;
+      order.combatants[order.currentIndex].hasActed=true;
+      order.currentIndex=(order.currentIndex+1)%order.combatants.length;
+      if(!order.currentIndex){
+        b.round++;
+        for(const t of order.combatants)t.hasActed=false;
+      }
       b.phase="others";log("Player ended turn");
     }else{
       const ids=active(f.conditions);
@@ -159,11 +174,10 @@ export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Charac
   const order=b.initiative;
   order.roundNumber=b.round;
   order.isPlayerTurn=b.phase==="player";
-  const player=order.combatants.findIndex(a=>a.type==="player");
-  order.currentIndex=b.phase==="others"?(player+1)%order.combatants.length:player;
+
   for(const a of order.combatants){
     const actor=[...b.frame.party,...b.frame.enemies].find(e=>e.id===a.id);
     a.position=actor?.position??b.position;a.currentHp=actor?.currentHp??b.frame.hp;a.isActive=a.currentHp>0;
   }
-  return {revision:b.revision,position:b.position,movement:b.movement,phase:b.phase,round:b.round,events,strike};
+  return {battle:["end","advance","react"].includes(c.kind)?b:undefined,revision:b.revision,position:b.position,movement:b.movement,phase:b.phase,round:b.round,events,strike};
 }

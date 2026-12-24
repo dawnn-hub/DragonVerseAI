@@ -522,6 +522,9 @@ export function SoloExploration({
       r: (combatState.playerCombatPosition?.r || 0) + origin.r
     };
     
+    // Keep fog, camera and post-combat travel at the restored world hex.
+    setPlayerPosition(prev=>prev.q===combatWorldPos.q&&prev.r===combatWorldPos.r?prev:combatWorldPos);
+
     const classToSprite: Record<string, string> = {
       fighter: 'player_warrior',
       barbarian: 'player_warrior',

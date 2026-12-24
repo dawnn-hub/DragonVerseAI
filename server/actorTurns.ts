@@ -1,0 +1,252 @@
+import {rollDeathSave,createInitialDeathSaveState} from "@shared/combat";
+import {calculateAC,calculateSavingThrow,getAbilityMod} from "@shared/combatStats";
+import {checkFlanking,hexDistance} from "@shared/combatAI";
+import {SPELL_TO_BUFF_MAP} from "@shared/data/buffRegistry";
+import {innParty} from "@shared/innParty";
+import {MONSTER_REGISTRY} from "@shared/monsterRegistry";
+import {getAttackCount} from "@shared/npcCompanions";
+import {getRacialTraits,type Character} from "@shared/schema";
+import {consumeSpellSlot,findLowestAvailableSlot,getSpellSlots} from "@shared/spellcasting";
+import {spellBudget} from "@shared/rulesEngine/casting";
+import {approach,type Battle,type Command,type Frame,type PendingHit} from "@shared/rulesEngine/battle";
+import {active,cannotAct,createResolver,damageType,defaults,tick,type Die,type Part} from "@shared/rulesEngine/resolution";
+
+type Actor=Frame["enemies"][number];
+type Engine=ReturnType<typeof createResolver>;
+type Terrain=Record<string,number>;
+const distance=(a:Actor,b:Actor)=>hexDistance(a.position,b.position)*5;
+const effect=(r:Engine,message:string)=>r.events.push({kind:"effect",message});
+const tag=(id:string)=>({id,name:id,duration:1,source:"action"});
+const profile=(b:Battle,a:Actor)=>innParty(b.levels[0]).find(p=>"companion-"+p.id===a.id)!;
+const nameOf=(b:Battle,a:Actor)=>b.initiative.combatants.find(t=>t.id===a.id)!.name;
+function heroActor(b:Battle):Actor{
+  return {id:"player",position:b.position,currentHp:b.frame.hp,temporaryHp:b.frame.temp,conditions:b.frame.conditions};
+}
+function deathSave(b:Battle,id:string,r:Engine){
+  const saves=b.deathSaves??={};
+  const entry=saves[id]??createInitialDeathSaveState();
+  if(entry.stable||entry.dead)return false;
+  const name=b.initiative.combatants.find(t=>t.id===id)!.name;
+  const {newState,result}=rollDeathSave(entry,r.roll(name+" · Death save",20).kept);
+  if(result==="revived"){
+    delete saves[id];
+    effect(r,name+" regains 1 HP and wakes up");
+    return true;
+  }
+  if(newState.stable){newState.successes=0;newState.failures=0}
+  saves[id]=newState;
+  effect(r,name+(newState.dead?" died":newState.stable?" stabilized":
+    " · "+newState.successes+" successes · "+newState.failures+" failures"));
+  return false;
+}
+function fall(b:Battle,id:string,excess:number,max:number,r:Engine){
+  const saves=b.deathSaves??={};
+  saves[id]={...createInitialDeathSaveState(),dead:excess>=max};
+  const name=b.initiative.combatants.find(t=>t.id===id)!.name;
+  effect(r,name+(saves[id].dead?" died from massive damage":" falls unconscious"));
+}
+function defenses(b:Battle){
+  const f=b.frame;
+  return [...f.conditions,...(f.dodge?[tag("dodge")]:[]),...(f.raging?[tag("rage")]:[])];
+}
+function pursue(b:Battle,map:Terrain,a:Actor,t:Actor,speed:number,r:Engine){
+  const ids=active(a.conditions);
+  if(ids.has("grappled")||ids.has("restrained")) return;
+  const occupied=[heroActor(b),...b.frame.enemies,...b.frame.party].filter(x=>x.currentHp&&x.id!==a.id);
+  const step=approach(a.position,t.position,map,occupied.map(x=>x.position),ids.has("slow")?speed/2:speed);
+  a.position=step.pos;
+  if(step.cost) effect(r,nameOf(b,a)+" moves "+step.cost+" ft toward "+nameOf(b,t));
+}
+function flank(b:Battle,a:Actor,t:Actor,allies:Actor[]){
+  return b.rules.flanking&&checkFlanking(a.position,t.position,allies.filter(x=>
+    x.id!==a.id&&x.currentHp&&!cannotAct(active(x.conditions))).map(x=>({position:x.position,isActive:true})))?["flanking"]:[];
+}
+
+function hurtHero(b:Battle,hero:Character,p:PendingHit,dodge:boolean,r:Engine){
+  const f=b.frame;
+  const traits=getRacialTraits(hero.subrace||hero.race)??getRacialTraits(hero.race);
+  const conditions=defenses(b);
+  const hit=r.damage([{name:p.attack,dice:p.dice,type:p.damageType}],{
+    conditions,temporaryHp:f.temp,resistances:traits?.resistances,immunities:traits?.immunities
+  },{critical:p.critical,uncanny:dodge});
+  const prior=f.hp;
+  f.hp=Math.max(0,f.hp-hit.hpLoss);
+  f.temp=hit.temporaryHp;
+  if(f.focus&&!r.concentration(f.focus.spellName,hit.total,f.hp,calculateSavingThrow(hero,"con"),conditions)){
+    const key=SPELL_TO_BUFF_MAP[f.focus.spellName.toLowerCase()];
+    effect(r,"Concentration broken · "+f.focus.spellName);
+    f.conditions=f.conditions.filter(s=>s.id!==key);
+    for(const enemy of f.enemies) enemy.conditions=enemy.conditions.filter(s=>s.source!==hero.id||s.id!==key);
+    delete f.focus;
+  }
+  if(!f.hp){f.raging=false;fall(b,"player",hit.hpLoss-prior,b.maxHp,r)}
+}
+
+function enemyTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
+  const f=b.frame;
+  const m=MONSTER_REGISTRY[b.monsters.find(x=>x.id===a.id)!.template];
+  if(cannotAct(active(a.conditions))){
+    effect(r,m.name+" cannot act");
+    const held=a.conditions.find(c=>c.id==="hold_person");
+    if(held&&r.save(m.name,"wis",m.savingThrows?.wis??getAbilityMod(m.abilityScores.wis),held.saveDC??10,a.conditions)){
+      a.conditions=a.conditions.filter(c=>c!==held);
+    }
+    return;
+  }
+  const targets=[heroActor(b),...f.party].filter(x=>x.currentHp);
+  const cost=(x:Actor)=>distance(a,x)-(m.abilityScores.int>=10&&
+    (x.id==="player"?!!f.focus:profile(b,x).class==="Cleric")?10:0);
+  const target=targets.sort((x,y)=>cost(x)-cost(y)||x.currentHp-y.currentHp)[0];
+  if(!target)return;
+  const weapons=m.attacks.filter(w=>w.damage!=="0");
+  const pick=()=>weapons.find(w=>distance(a,target)<=(w.reach??w.range.normal));
+  if(!pick())pursue(b,map,a,target,m.speed.walk,r);
+  const weapon=pick()??weapons.find(w=>w.range.long&&distance(a,target)<=w.range.long);
+  if(!weapon){effect(r,m.name+" cannot reach "+nameOf(b,target));return;}
+  const player=target.id==="player",close=distance(a,target)<=5;
+  const ranged=weapon.range.type==="ranged"||(weapon.range.type==="thrown"&&!close);
+  const hit=r.attack({actor:m.name,target:nameOf(b,target),weapon:weapon.name,close,
+    ac:player?calculateAC(hero):profile(b,target).ac,
+    mageBase:player?13+getAbilityMod(hero.dex):undefined,
+    attacker:a.conditions,defender:player?defenses(b):target.conditions,
+    mods:[{name:"Attack",value:weapon.toHit}],advantages:ranged?[]:flank(b,a,target,f.enemies),
+    disadvantages:ranged&&targets.some(x=>distance(a,x)<=5&&!cannotAct(active(x.conditions)))?["close range"]:
+      ranged&&distance(a,target)>weapon.range.normal?["long range"]:[]});
+  if(!hit.hit)return;
+  if(!player){
+    const damage=r.damage([{name:weapon.name,dice:weapon.damage,type:weapon.damageType}],target,{critical:hit.critical});
+    const prior=target.currentHp;
+    target.currentHp=Math.max(0,target.currentHp-damage.hpLoss);
+    target.temporaryHp=damage.temporaryHp;
+    if(!target.currentHp)fall(b,target.id,damage.hpLoss-prior,profile(b,target).maxHp,r);
+    return;
+  }
+  const canDodge=!b.reacted&&hit.canDodge&&hero.class.toLowerCase()==="rogue"&&hero.level>=5;
+  const shield=!b.reacted&&hit.canShield&&!f.raging&&!active(f.conditions).has("silenced")?spellBudget(hero).shieldTier:null;
+  const pending:PendingHit={attacker:m.name,attack:weapon.name,ac:hit.ac,total:hit.total,critical:hit.critical,
+    dice:weapon.damage,damageType:weapon.damageType,shield,dodge:canDodge};
+  if(canDodge&&b.rules.autoDodge){
+    b.reacted=true;hurtHero(b,hero,pending,true,r);
+  }else if(canDodge||shield){
+    b.pending=pending;b.phase="reaction";
+  }else hurtHero(b,hero,pending,false,r);
+}
+
+function companionTurn(b:Battle,map:Terrain,a:Actor,r:Engine){
+  if(cannotAct(active(a.conditions)))return;
+  const f=b.frame,npc=profile(b,a),cls=npc.class.toLowerCase(),resource=b.partyResources[a.id];
+  const allies=[heroActor(b),...f.party];
+  const tier=findLowestAvailableSlot(resource.used,getSpellSlots(cls,npc.level),1);
+  const spend=(level:number)=>{resource.used=consumeSpellSlot(resource.used,level)};
+  if(cls==="fighter"&&!resource.wind&&a.currentHp*2<=npc.maxHp){
+    const heal=r.roll(npc.name+" · Second Wind",10,1,npc.level);
+    a.currentHp=Math.min(npc.maxHp,a.currentHp+heal.total);resource.wind=true;
+  }
+  if(cls==="cleric"&&tier){
+    const max=(x:Actor)=>x.id==="player"?b.maxHp:profile(b,x).maxHp;
+    const ally=allies.filter(x=>!b.deathSaves?.[x.id]?.dead&&x.currentHp*2<=max(x)&&distance(a,x)<=60)
+      .sort((x,y)=>x.currentHp/max(x)-y.currentHp/max(y))[0];
+    if(ally){
+      spend(tier);
+      const healing=r.roll(npc.name+" · Healing Word → "+nameOf(b,ally),4,tier*(b.rules.edition==="2024"?2:1),Math.min(5,3+Math.floor(npc.level/4)));
+      ally.currentHp=Math.min(max(ally),ally.currentHp+healing.total);
+      if(b.deathSaves)delete b.deathSaves[ally.id];
+      if(ally.id==="player") f.hp=ally.currentHp;
+      if(ally.id===a.id)a.currentHp=ally.currentHp;
+      effect(r,nameOf(b,ally)+" recovers to "+ally.currentHp+" HP");
+    }
+  }
+  let sneak=false;
+  for(let i=0;i<getAttackCount(cls,npc.level);i++){
+    const threats=f.enemies.filter(t=>t.currentHp).sort((x,y)=>distance(a,x)-distance(a,y)||x.currentHp-y.currentHp);
+    const t=threats[0];
+    if(!t)return;
+    const def=b.monsters.find(m=>m.id===t.id)!;
+    const monster=MONSTER_REGISTRY[def.template];
+    const range=cls==="ranger"?150:cls==="wizard"?120:cls==="cleric"?60:5;
+    if(!i&&distance(a,t)>range)pursue(b,map,a,t,30,r);
+    const feet=distance(a,t),close=feet<=5;
+    const thrown=!close&&["fighter","rogue"].includes(cls);
+    if(feet>(thrown?20:range)){effect(r,npc.name+" cannot reach "+def.name);return;}
+    const weapon=npc.attacks[thrown||(close&&cls==="ranger")?1:0];
+    const ranged=!close||cls==="wizard";
+    const magic=cls==="wizard"||cls==="cleric";
+    const parts:Part[]=[{name:weapon.name,dice:weapon.damage,magic,type:magic?(cls==="wizard"?"fire":"radiant"):damageType(weapon.name)}];
+    let critical=false;
+    if(cls==="cleric"){
+      if(r.save(def.name,"dex",monster.savingThrows?.dex??getAbilityMod(monster.abilityScores.dex),8+weapon.toHit,t.conditions))continue;
+    }else if(cls==="wizard"&&tier&&(monster.damageImmunities.includes("fire")||t.currentHp<=9)){
+      spend(tier);
+      parts[0]={name:npc.name+" · Magic Missile",type:"force",magic:true,dice:(tier+2)+"d4+"+(tier+2)};
+    }else{
+      const attack=r.attack({actor:npc.name,target:def.name,weapon:weapon.name,ac:def.ac,close,
+        mods:[{name:"Attack",value:weapon.toHit}],attacker:a.conditions,defender:t.conditions,
+        advantages:ranged?[]:flank(b,a,t,allies),disadvantages:ranged&&close?["close range"]:[]});
+      if(!attack.hit)continue;
+      critical=attack.critical;
+      if(cls==="rogue"&&!sneak&&attack.mode!=="low"&&(attack.mode==="high"||allies.some(x=>
+        x.id!==a.id&&x.currentHp&&distance(x,t)<=5&&!cannotAct(active(x.conditions))))){
+        parts.push({name:"Sneak Attack",dice:Math.ceil(npc.level/2)+"d6",type:parts[0].type});sneak=true;
+      }
+    }
+    const damage=r.damage(parts,{...def,...t},{critical});
+    t.currentHp=Math.max(0,t.currentHp-damage.hpLoss);t.temporaryHp=damage.temporaryHp;
+    if(!t.currentHp)effect(r,def.name+" is defeated!");
+  }
+}
+
+// One command resolves one initiative entry. A pending hit retains the cursor
+// on the attacker until the owner chooses a reaction. No second attack roll.
+export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{kind:"advance"|"react"}>,die:Die){
+  const order=b.initiative,f=b.frame,r=createResolver(die,{...defaults,...b.rules});
+  const actor=order.combatants[order.currentIndex];
+  if(c.kind==="react"){
+    const p=b.pending;
+    if(!p||b.phase!=="reaction"||b.reacted)throw new RangeError("No reaction pending");
+    if(c.choice==="shield"){
+      const {shieldTier,book,used}=spellBudget(hero);
+      if(!p.shield||shieldTier!==p.shield)throw new RangeError("Shield slot unavailable. Choose another reaction or pass.");
+      hero.spells={...book,slotsUsed:consumeSpellSlot(used,p.shield)};
+      f.conditions.push(tag("shield"));b.reacted=true;
+      r.events.push({kind:"reaction",message:"Shield · level "+p.shield+" slot · AC "+p.ac+" → "+(p.ac+5)+" · MISS"});
+    }else{
+      if(c.choice==="dodge"&&!p.dodge)throw new RangeError("Uncanny Dodge unavailable");
+      b.reacted=c.choice==="dodge";hurtHero(b,hero,p,!!b.reacted,r);
+    }
+    delete b.pending;
+    b.phase="others";
+  }else{
+    if(!["opening","others"].includes(b.phase)||actor.type==="player")throw new RangeError("Not an automatic turn");
+    effect(r,actor.name+"’s turn");
+    const a=[...f.enemies,...f.party].find(x=>x.id===actor.id);
+    if(a&&!a.currentHp&&actor.type==="companion"&&deathSave(b,a.id,r)) a.currentHp=1;
+    if(a?.currentHp){
+      if(actor.type==="enemy")enemyTurn(b,map,hero,a,r);
+      else companionTurn(b,map,a,r);
+    }
+    if(b.pending)return r.events;
+  }
+  actor.hasActed=true;
+  if(b.deathSaves?.player?.dead||(!f.hp&&!f.party.some(a=>a.currentHp))){
+    b.phase="lost";effect(r,"The party has fallen.");return r.events;
+  }
+  if(!f.enemies.some(a=>a.currentHp)){b.phase="won";return r.events;}
+  order.currentIndex=(order.currentIndex+1)%order.combatants.length;
+  if(!order.currentIndex){
+    b.round++;
+    for(const t of order.combatants)t.hasActed=false;
+  }
+  if(order.combatants[order.currentIndex].type==="player"){
+    b.phase="player";b.movement=0;b.slots=0;b.sneak=false;b.reacted=false;
+    f.action=false;f.bonus=false;f.dodge=false;delete f.casts;
+    f.conditions=tick(f.conditions);
+    for(const e of f.enemies)e.conditions=tick(e.conditions);
+    if(f.raging){f.rageTurns=Math.max(0,(f.rageTurns??1)-1);f.raging=!!f.rageTurns&&!!f.hp;}
+    const focus=f.focus&&SPELL_TO_BUFF_MAP[f.focus.spellName.toLowerCase()];
+    if(focus&&![...f.conditions,...f.enemies.flatMap(x=>x.conditions)].some(x=>x.id===focus))delete f.focus;
+    if(!f.hp&&deathSave(b,"player",r))f.hp=1;
+    if(b.deathSaves?.player?.dead)b.phase="lost";
+    else effect(r,"Round "+b.round+(f.hp?" · Your turn":" · Unconscious · End turn to continue"));
+  }else b.phase="others";
+  return r.events;
+}
