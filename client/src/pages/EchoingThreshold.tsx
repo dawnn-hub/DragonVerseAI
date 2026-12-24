@@ -1,4 +1,10 @@
-import { equippedWeapon as resolveWeapon, rollWeaponDamage, castTier, restMember } from "@shared/expedition";
+import {getRageUses} from "@shared/data/classAbilityRegistry";
+import {calculateACWithBreakdown} from "@shared/combatStats";
+import {effectiveAC,active, cannotAct, createResolver, damageType as typedDamage, defaults, describe, tick, type Part, type Rules, type Trace} from "@shared/rulesEngine/resolution";
+import {BUFF_REGISTRY} from "@shared/data/buffRegistry";
+import {getRacialTraits} from "@shared/schema";
+import {weaponModifiers,calculateSavingThrow as heroSave} from "@shared/combatStats";
+import { equippedWeapon as resolveWeapon, castTier, restMember } from "@shared/expedition";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Link, useParams } from "wouter";
@@ -313,6 +319,8 @@ interface CombatEnemy {
 }
 
 interface CombatState {
+  attacksUsed?:number;
+  sneakUsed?:boolean;
   enemies: CombatEnemy[];
   turnOrder: { id: string; type: "player" | "enemy" | "companion"; initiative: number }[];
   currentTurnIndex: number;
@@ -2172,9 +2180,32 @@ async function purchaseItem(characterId: string, itemName: string, price: number
   return res.json();
 }
 
+const liveDie=(sides:number)=>1+Math.floor(Math.random()*sides);
+const status=(id:string)=>({id,name:id,duration:1,source:"action"});
+function monsterSave(enemy:CombatEnemy,ability:string){
+  const m=MONSTER_REGISTRY[enemy.templateId??""];
+  const key=ability.toLowerCase() as keyof MonsterRegistryEntry["abilityScores"];
+  return m?.savingThrows?.[key]??getAbilityMod(m?.abilityScores[key]??10);
+}
+function defenseFor(state?:CombatState){
+  return {conditions:state?.playerConditions??[],temp:state?.playerTemporaryHp??0,
+    focus:state?.playerConcentration,reacted:state?.playerHasUsedReaction??false,
+    dodge:state?.playerIsDodging??false,rage:state?.playerIsRaging??false,lostFocus:false};
+}
+
 export default function EchoingThreshold() {
   const { id } = useParams<{ id: string }>();
   const { toast } = useToast();
+  const preferenceKey="dragonverse.rules."+id;
+  const [rules,setRules]=useState<Rules>(()=>{
+    try{return {...defaults,...JSON.parse(localStorage.getItem(preferenceKey)??"{}")}}catch{return defaults}
+  });
+  const changeRules=(patch:Partial<Rules>)=>{
+    const next={...rules,...patch};
+    setRules(next);
+    try{localStorage.setItem(preferenceKey,JSON.stringify(next))}catch{}
+  };
+  const resolvingTurns=useRef(false);
   
   const [selectedNpc, setSelectedNpc] = useState<NPC | null>(null);
   const [showQuestDialog, setShowQuestDialog] = useState(false);
@@ -2438,6 +2469,23 @@ export default function EchoingThreshold() {
   const { rolls: diceRolls, addRoll: addDiceRoll } = useDiceRollFeed();
   const lastCombatLogLengthRef = useRef(0);
   
+  // Keep each set of faces visible together even when React batches the attack and damage.
+  const [rollCard,setRollCard]=useState<Trace>([]);
+  useEffect(()=>{
+    if(!rollCard.length) return;
+    const timer=setTimeout(()=>setRollCard([]),3400);
+    return ()=>clearTimeout(timer);
+  },[rollCard]);
+  const publish=useCallback((events:Trace)=>{
+    if(rules.showDice && events.some(e=>e.kind==="roll")) setRollCard([...events]);
+    for(const e of events){
+      if(e.kind==="roll"&&rules.showDice&&[4,6,8,10,12,20].includes(e.sides)){
+        addDiceRoll(("d"+e.sides) as DiceRoll["dieType"],e.kept,{modifier:e.bonus,label:e.name});
+      }
+    }
+    return events.map(describe);
+  },[rules.showDice,addDiceRoll]);
+
   const addActivityLog = useCallback((message: string, type: CombatLogEntry['type'] = 'system', details?: CombatLogEntry['details']) => {
     setActivityLog(prev => [...prev.slice(-50), {
       id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
@@ -2515,7 +2563,7 @@ export default function EchoingThreshold() {
   const character = data?.character;
 
   // The inn and exploration screens outlive individual combat states.
-  type Expedition = {hp?:number; spent:number; companions:Record<string,CombatCompanion>; spentByNpc:Record<string,number>};
+  type Expedition = {wind?:boolean;rages?:number;lay?:number;hp?:number; spent:number; companions:Record<string,CombatCompanion>; spentByNpc:Record<string,number>};
   const saveKey = "threshold-party-v1:" + id;
   const [expedition, setExpedition] = useState<Expedition>(() => {
     try { const saved = sessionStorage.getItem(saveKey); if (saved) return JSON.parse(saved); } catch {}
@@ -2551,7 +2599,7 @@ export default function EchoingThreshold() {
         companions[base.id] = {...(long ? base : last), currentHp:rested.currentHp,
           spellSlots:long || npc.class.toLowerCase()==="warlock" ? base.spellSlots : last.spellSlots};
       }
-      return {hp:hero.currentHp,spent:hero.spent,spentByNpc,companions};
+      return {hp:hero.currentHp,spent:hero.spent,spentByNpc,companions,lay:long?0:old.lay,rages:long?0:old.rages,wind:false};
     });
   };
 
@@ -2856,7 +2904,7 @@ export default function EchoingThreshold() {
     
     // Use shared utility functions - Character Sheet is source of truth
     const charMaxHp = calculateMaxHP(character);
-    const charAC = calculateAC(character);
+    const charAC = effectiveAC(calculateAC(character),combatState?.playerConditions,13+getAbilityMod(character.dex));
     const profBonus = getProficiencyBonus(character.level);
     const dexMod = getAbilityMod(character.dex || 10);
     const wisMod = getAbilityMod(character.wis || 10);
@@ -3452,86 +3500,36 @@ export default function EchoingThreshold() {
               ];
               const hasFlanking = isMelee && checkFlanking(updatedCompanionData.position, target.position, allAllyPositions);
               
-              const hasAdvantageSource = hasFlanking || action.hasAdvantage || false;
-              const hasDisadvantageSource = (action as { hasDisadvantage?: boolean }).hasDisadvantage || false;
-              const advantageReason = hasFlanking ? 'flanking' : (action.hasAdvantage ? 'ability' : undefined);
-              const disadvantageReason = (action as { hasDisadvantage?: boolean }).hasDisadvantage ? 'ability' : undefined;
-              
-              const attackRollResult = rollD20WithAdvantage(hasAdvantageSource, hasDisadvantageSource, advantageReason, disadvantageReason);
-              
-              if (attackRollResult.logPrefix) {
-                logs.push(`${companion.name} ${attackRollResult.logPrefix}`);
-              }
-              
-              const totalAttack = attackRollResult.roll + action.attack.toHit;
-              const isCrit = attackRollResult.isCritical;
-              const hasAdvantage = hasAdvantageSource && !hasDisadvantageSource;
-              
-              if (isCrit || totalAttack >= target.ac) {
-                let damage = rollDice(action.attack.damage);
-                let sneakDamage = 0;
-                let smiteDamage = 0;
-                
-                if (companion.class.toLowerCase() === 'rogue') {
-                  const hasAdjacentAlly = partyTargets.some(p => 
-                    p.id !== companion.id && 
-                    !p.isUnconscious && 
-                    companionHexDistance(target.position, p.position) <= 1
-                  );
-                  
-                  if (canUseSneakAttack(updatedCompanionState, hasAdvantage, hasAdjacentAlly, false)) {
-                    const sneakDice = Math.ceil(companion.level / 2);
-                    sneakDamage = rollDice(`${sneakDice}d6`);
-                    updatedCompanionState.classResources['sneakAttackUsed'] = 1;
-                    logs.push(`  └ Sneak Attack adds ${sneakDamage} damage!`);
+              const roller=createResolver(liveDie,rules);
+              const hit=roller.attack({actor:companion.name,weapon:action.attack.name,target:target.name,
+                attacker:companion.conditions,defender:target.conditions,close:companionHexDistance(updatedCompanionData.position,target.position)<=1,
+                mods:[{name:"Attack",value:action.attack.toHit}],ac:target.ac,
+                advantages:hasFlanking&&rules.flanking?["flanking"]:action.hasAdvantage?["ability"]:[],
+                disadvantages:(action as {hasDisadvantage?:boolean}).hasDisadvantage?["ability"]:[]});
+              if(hit.hit){
+                const type=typedDamage(attackName);
+                const parts:Part[]=[{name:action.attack.name,type,dice:action.attack.damage}];
+                const ally=partyTargets.some(p=>p.id!==companion.id&&!p.isUnconscious&&companionHexDistance(target.position,p.position)<=1);
+                if(companion.class.toLowerCase()==="rogue"&&/bow|dagger|rapier|shortsword|scimitar|whip/.test(attackName)&&
+                  canUseSneakAttack(updatedCompanionState,hit.mode==="high",ally,hit.mode==="low")){
+                  parts.push({name:"Sneak Attack",dice:Math.ceil(companion.level/2)+"d6",type});
+                  updatedCompanionState.classResources.sneakAttackUsed=1;
+                }
+                if(isMelee&&companion.class.toLowerCase()==="paladin"&&shouldSmite(updatedCompanionState,target.currentHp/target.maxHp,hit.critical)){
+                  const smite=executeAbility(updatedCompanionState,"Divine Smite",{targetIsUndead:["undead","fiend"].includes(target.creatureType),slotLevel:1});
+                  if(smite?.result.success&&smite.result.bonusDamage){
+                    parts.push({name:"Divine Smite",type:"radiant",dice:smite.result.bonusDamage,magic:true});
+                    updatedCompanionState=smite.updatedCompanion;
+                    const slot=smite.result.resourceUsed?.name.split("_")[1];
+                    if(slot&&updatedCompanionData.spellSlots[slot]) updatedCompanionData.spellSlots[slot].used++;
                   }
                 }
-                
-                if (companion.class.toLowerCase() === 'paladin') {
-                  const targetHpPercent = target.currentHp / target.maxHp;
-                  const targetIsUndead = target.creatureType === 'undead' || target.creatureType === 'fiend';
-                  
-                  if (shouldSmite(updatedCompanionState, targetHpPercent, isCrit)) {
-                    const smiteResult = executeAbility(updatedCompanionState, 'Divine Smite', { 
-                      targetIsUndead, 
-                      slotLevel: 1 
-                    });
-                    if (smiteResult && smiteResult.result.success && smiteResult.result.bonusDamage) {
-                      const smiteDiceMatch = smiteResult.result.bonusDamage.match(/(\d+)d8/);
-                      if (smiteDiceMatch) {
-                        smiteDamage = rollDice(`${smiteDiceMatch[1]}d8`);
-                        logs.push(`  └ ${smiteResult.result.message} (+${smiteDamage})`);
-                      }
-                      updatedCompanionState = smiteResult.updatedCompanion;
-                      if (smiteResult.result.resourceUsed) {
-                        const slotLevel = smiteResult.result.resourceUsed.name.split('_')[1];
-                        if (updatedCompanionData.spellSlots[slotLevel]) {
-                          updatedCompanionData.spellSlots[slotLevel].used += 1;
-                        }
-                      }
-                    }
-                  }
-                }
-                
-                const totalDamage = (isCrit ? damage * 2 : damage) + sneakDamage + smiteDamage;
-                const newHp = Math.max(0, target.currentHp - totalDamage);
-                
-                updatedEnemies = updatedEnemies.map(e =>
-                  e.id === target.id
-                    ? { ...e, currentHp: newHp, isActive: newHp > 0 }
-                    : e
-                );
-                
-                logs.push(isCrit
-                  ? `CRITICAL! ${companion.name} hits ${target.name} for ${totalDamage}!`
-                  : `${companion.name} attacks ${target.name} for ${totalDamage}!`);
-                
-                if (newHp <= 0) {
-                  logs.push(`  └ ${target.name} is defeated!`);
-                }
-              } else {
-                logs.push(`${companion.name}'s ${action.attack.name} misses ${target.name}!`);
+                const damage=roller.damage(parts,target,{critical:hit.critical});
+                const hp=Math.max(0,target.currentHp-damage.hpLoss);
+                updatedEnemies=updatedEnemies.map(e=>e.id===target.id?{...e,currentHp:hp,temporaryHp:damage.temporaryHp,isActive:hp>0}:e);
               }
+              logs.push(...publish(roller.events));
+
             }
             if (!action.isBonus) {
               updatedCompanionData.actionUsed = true;
@@ -3579,53 +3577,20 @@ export default function EchoingThreshold() {
                                    action.spellName === 'Ray of Frost' || action.spellName === 'Eldritch Blast' ||
                                    action.spellName === 'Chill Touch' || action.spellName === 'Shocking Grasp';
               
-              if (isSpellAttack) {
-                // Roll spell attack
-                const attackRoll = Math.floor(Math.random() * 20) + 1;
-                const totalAttack = attackRoll + spellAttackBonus;
-                const isCrit = attackRoll === 20;
-                
-                if (isCrit || (attackRoll !== 1 && totalAttack >= target.ac)) {
-                  let damage = rollDice(action.damage);
-                  if (isCrit) damage *= 2;
-                  
-                  const newHp = Math.max(0, target.currentHp - damage);
-                  updatedEnemies = updatedEnemies.map(e =>
-                    e.id === target.id ? { ...e, currentHp: newHp, isActive: newHp > 0 } : e
-                  );
-                  
-                  logs.push(isCrit
-                    ? `  └ CRITICAL! Deals ${damage} damage to ${target.name}!`
-                    : `  └ Hits ${target.name} (${totalAttack} vs AC ${target.ac}) for ${damage} damage!`);
-                  
-                  if (newHp <= 0) {
-                    logs.push(`  └ ${target.name} is defeated!`);
-                  }
-                } else {
-                  logs.push(`  └ Misses ${target.name}! (${totalAttack} vs AC ${target.ac})`);
-                }
-              } else {
-                // Save-based spell (Sacred Flame, etc.)
-                const saveRoll = Math.floor(Math.random() * 20) + 1;
-                const enemySaveMod = 0;
-                const totalSave = saveRoll + enemySaveMod;
-                
-                if (totalSave < spellSaveDC) {
-                  const damage = rollDice(action.damage);
-                  const newHp = Math.max(0, target.currentHp - damage);
-                  updatedEnemies = updatedEnemies.map(e =>
-                    e.id === target.id ? { ...e, currentHp: newHp, isActive: newHp > 0 } : e
-                  );
-                  
-                  logs.push(`  └ ${target.name} fails save (${totalSave} vs DC ${spellSaveDC})! Takes ${damage} damage!`);
-                  
-                  if (newHp <= 0) {
-                    logs.push(`  └ ${target.name} is defeated!`);
-                  }
-                } else {
-                  logs.push(`  └ ${target.name} saves! (${totalSave} vs DC ${spellSaveDC})`);
-                }
+              const engine=createResolver(liveDie,rules);
+              const spell=getSpellEffect(action.spellName??"");
+              const key=spell?.save??"dex";
+              const test=isSpellAttack?engine.attack({actor:companion.name,target:target.name,weapon:action.spellName??"Spell",
+                mods:[{name:"Spell attack",value:spellAttackBonus}],ac:target.ac,attacker:companion.conditions,
+                defender:target.conditions,close:companionHexDistance(companion.position,target.position)<=1}):null;
+              const saved=!test&&!spell?.autoHit&&engine.save(target.name,key,monsterSave(target,key),spellSaveDC,target.conditions);
+              if((!test||test.hit)&&(!saved||spell?.saveHalf)){
+                const damage=engine.damage([{name:action.spellName??"Spell",dice:action.damage,magic:true,type:spell?.damage?.type??"force"}],target,
+                  {half:saved,critical:test?.critical});
+                const hp=Math.max(0,target.currentHp-damage.hpLoss);
+                updatedEnemies=updatedEnemies.map(e=>e.id===target.id?{...e,currentHp:hp,temporaryHp:damage.temporaryHp,isActive:hp>0}:e);
               }
+              logs.push(...publish(engine.events));
             }
           }
           
@@ -3754,63 +3719,7 @@ export default function EchoingThreshold() {
     };
   };
   
-  const calculatePlayerAC = (): number => {
-    if (!character) return 10;
-    const dexMod = getAbilityMod(character.dex);
-    
-    const equipment = character.equipment as { equippedArmor?: string } | undefined;
-    const equippedArmorName = equipment?.equippedArmor;
-    const inventory = character.inventory as Array<{ name: string; type?: string; description?: string; equipped?: boolean }> | undefined;
-    const equippedArmor = inventory?.find(
-      (i) => i.name === equippedArmorName || (i.type?.toLowerCase() === "armor" && i.equipped)
-    );
-    
-    let shieldBonus = 0;
-    const hasShield = inventory?.find(
-      (i) => i.name?.toLowerCase().includes("shield") && i.equipped
-    );
-    if (hasShield) shieldBonus = 2;
-    
-    if (!equippedArmor) {
-      return 10 + dexMod + shieldBonus;
-    }
-    
-    const armorName = equippedArmor.name?.toLowerCase() || "";
-    const armorDesc = equippedArmor.description?.toLowerCase() || "";
-    
-    const acMatch = armorDesc.match(/ac[:\s]*(\d+)/i);
-    const magicBonus = armorName.match(/\+(\d+)/) ? parseInt(armorName.match(/\+(\d+)/)![1]) : 0;
-    
-    if (acMatch) {
-      const baseAc = parseInt(acMatch[1]) + magicBonus;
-      
-      if (armorDesc.includes("+ dex") && !armorDesc.includes("max")) {
-        return baseAc + dexMod + shieldBonus;
-      }
-      if (armorDesc.includes("max 2") || armorDesc.includes("(max 2)")) {
-        return baseAc + Math.min(dexMod, 2) + shieldBonus;
-      }
-      
-      if (armorName.includes("padded") || armorName.includes("leather")) {
-        return baseAc + dexMod + shieldBonus;
-      }
-      if (armorName.includes("studded")) {
-        return baseAc + dexMod + shieldBonus;
-      }
-      if (armorName.includes("hide") || armorName.includes("chain shirt") || 
-          armorName.includes("scale") || armorName.includes("breastplate") || armorName.includes("half plate")) {
-        return baseAc + Math.min(dexMod, 2) + shieldBonus;
-      }
-      if (armorName.includes("ring mail") || armorName.includes("chain mail") || 
-          armorName.includes("splint") || armorName.includes("plate")) {
-        return baseAc + shieldBonus;
-      }
-      
-      return baseAc + dexMod + shieldBonus;
-    }
-    
-    return 10 + dexMod + shieldBonus;
-  };
+  const calculatePlayerAC=()=>character?calculateAC(character):10;
 
   const triggerBossEncounter = (currentMapState: MapState, bossCell: HexCell) => {
     if (!activeQuest || !character) return;
@@ -4479,232 +4388,6 @@ export default function EchoingThreshold() {
     return total + modifier;
   };
 
-  const processIntelligentEnemyTurns = (
-    enemies: CombatEnemy[],
-    playerPos: CombatPosition,
-    playerAC: number,
-    playerHp: number,
-    playerMaxHp: number,
-    playerIsUnconscious: boolean,
-    playerIsConcentrating: boolean,
-    companions: CombatCompanion[],
-    terrainBlocks?: Set<string>
-  ): {
-    updatedEnemies: CombatEnemy[];
-    updatedCompanions: CombatCompanion[];
-    playerNewHP: number;
-    allLogs: string[];
-  } => {
-    if (!enemies || enemies.length === 0) {
-      return { updatedEnemies: [], updatedCompanions: companions, playerNewHP: playerHp, allLogs: [] };
-    }
-
-    const targets = buildCombatTargets(
-      playerPos, playerHp, playerMaxHp, playerAC, 
-      playerIsUnconscious, playerIsConcentrating, companions
-    );
-
-    let currentPlayerHP = playerHp;
-    let currentCompanions = [...companions];
-    const allLogs: string[] = [];
-    const updatedEnemies: CombatEnemy[] = [...enemies];
-
-    for (let i = 0; i < enemies.length; i++) {
-      const enemy = enemies[i];
-      if (!enemy.isActive) continue;
-
-      const { int, wis } = getEnemyAbilityScores(enemy);
-      
-      const aiEnemy: AIEnemy = {
-        id: enemy.id,
-        name: enemy.name,
-        position: { ...enemy.position },
-        speed: enemy.speed || 30,
-        movementRemaining: enemy.speed || 30,
-        isActive: enemy.isActive,
-        aiType: determineAIType(enemy.name, enemy.attacks.map(a => ({
-          name: a.name,
-          damage: a.damage,
-          toHit: a.toHit,
-          range: a.range,
-        }))),
-        preferredRange: getPreferredRange(determineAIType(enemy.name, enemy.attacks.map(a => ({
-          name: a.name,
-          damage: a.damage,
-          toHit: a.toHit,
-          range: a.range,
-        })))),
-        attacks: enemy.attacks.map(a => ({
-          name: a.name,
-          damage: a.damage,
-          toHit: a.toHit,
-          range: a.range,
-        })),
-        int,
-        wis,
-      };
-
-      const currentTargets = buildCombatTargets(
-        playerPos, currentPlayerHP, playerMaxHp, playerAC,
-        currentPlayerHP <= 0, playerIsConcentrating, currentCompanions
-      );
-
-      const activeTargets = currentTargets.filter(t => !t.isUnconscious && t.currentHp > 0);
-      if (activeTargets.length === 0) {
-        allLogs.push(`All targets are down!`);
-        break;
-      }
-
-      const selectedTarget = selectBestTarget(aiEnemy, activeTargets, enemies.map(e => ({
-        ...aiEnemy,
-        id: e.id,
-        name: e.name,
-        position: e.position,
-        isActive: e.isActive,
-      })));
-
-      const assessment = assessThreat(aiEnemy, selectedTarget, activeTargets, []);
-      
-      let targetingReason = '';
-      if (int >= 12) {
-        if (selectedTarget.role === 'healer') {
-          targetingReason = `(High INT: prioritizing healer)`;
-        } else if (selectedTarget.isConcentrating) {
-          targetingReason = `(High INT: breaking concentration)`;
-        } else {
-          targetingReason = `(High INT: strategic target)`;
-        }
-      } else if (int >= 8) {
-        if (selectedTarget.currentHp < selectedTarget.maxHp * 0.5) {
-          targetingReason = `(targeting wounded)`;
-        } else {
-          targetingReason = `(closest target)`;
-        }
-      } else {
-        targetingReason = `(attacking nearest)`;
-      }
-
-      const targetName = selectedTarget.type === 'player' 
-        ? (character?.name || 'Hero')
-        : currentCompanions.find(c => c.id === selectedTarget.id)?.name || 'Ally';
-
-      const distanceToTarget = aiHexDistance(enemy.position, selectedTarget.position);
-      const distanceFeet = distanceToTarget * 5;
-
-      let bestAttack = enemy.attacks[0];
-      let inRange = false;
-      
-      for (const attack of enemy.attacks) {
-        const range = attack.range;
-        if (!range || range.type === 'melee') {
-          const meleeRange = range?.normal || 5;
-          if (distanceFeet <= meleeRange) {
-            bestAttack = attack;
-            inRange = true;
-            break;
-          }
-        } else if (range.type === 'ranged') {
-          if (distanceFeet <= range.normal) {
-            bestAttack = attack;
-            inRange = true;
-            break;
-          }
-        }
-      }
-
-      if (!inRange) {
-        const moveDistance = Math.min(enemy.speed, distanceFeet - 5);
-        allLogs.push(`${enemy.name} moves ${moveDistance}ft toward ${targetName} ${targetingReason}`);
-        
-        if (moveDistance >= distanceFeet - 5) {
-          inRange = true;
-        }
-      }
-
-      if (inRange && bestAttack) {
-        const attackRange = bestAttack.range;
-        const isMelee = !attackRange || attackRange.type === 'melee';
-        const otherEnemyPositions = enemies
-          .filter(e => e.id !== enemy.id && e.isActive)
-          .map(e => ({ position: e.position, isActive: true }));
-        const hasFlanking = isMelee && checkFlanking(enemy.position, selectedTarget.position, otherEnemyPositions);
-        const targetIsUnconscious = selectedTarget.isUnconscious;
-        
-        const hasAdvantageSource = hasFlanking || (targetIsUnconscious && isMelee);
-        const hasDisadvantageSource = false;
-        const advantageReason = hasFlanking ? 'flanking' : (targetIsUnconscious ? 'target unconscious' : undefined);
-        
-        const attackRollResult = rollD20WithAdvantage(hasAdvantageSource ?? false, hasDisadvantageSource ?? false, advantageReason, undefined);
-        
-        if (attackRollResult.logPrefix) {
-          allLogs.push(`${enemy.name} ${attackRollResult.logPrefix}`);
-        }
-        
-        const totalAttack = attackRollResult.roll + bestAttack.toHit;
-        const targetAC = selectedTarget.ac;
-        const isCrit = attackRollResult.isCritical;
-        const isHit = isCrit || (!attackRollResult.isCriticalFail && totalAttack >= targetAC);
-
-        if (isHit) {
-          const damageRoll = rollDamageLocal(bestAttack.damage);
-          const totalDamage = isCrit ? damageRoll * 2 : damageRoll;
-
-          if (selectedTarget.type === 'player') {
-            currentPlayerHP = Math.max(0, currentPlayerHP - totalDamage);
-            if (isCrit) {
-              allLogs.push(`CRITICAL! ${enemy.name} hits ${targetName} for ${totalDamage} damage! ${targetingReason}`);
-            } else {
-              allLogs.push(`${enemy.name} hits ${targetName} (${totalAttack} vs AC ${targetAC}) for ${totalDamage} damage! ${targetingReason}`);
-            }
-          } else {
-            currentCompanions = currentCompanions.map(c => {
-              if (c.id === selectedTarget.id) {
-                const damageResult = applyCompanionDamage(c, totalDamage, isCrit);
-                
-                if (isCrit) {
-                  allLogs.push(`CRITICAL! ${enemy.name} hits ${c.name} for ${totalDamage} damage!${damageResult.damageLog} ${targetingReason}`);
-                } else {
-                  allLogs.push(`${enemy.name} hits ${c.name} (${totalAttack} vs AC ${targetAC}) for ${totalDamage} damage!${damageResult.damageLog} ${targetingReason}`);
-                }
-                
-                if (damageResult.becameUnconscious) {
-                  allLogs.push(`${c.name} falls unconscious and must make death saving throws!`);
-                }
-                if (damageResult.died) {
-                  allLogs.push(`${c.name} has fallen in battle!`);
-                }
-                if (damageResult.concentrationMessage) {
-                  allLogs.push(damageResult.concentrationMessage);
-                }
-                if (damageResult.concentrationBroken && c.concentration) {
-                  allLogs.push(`${c.concentration.spellName} spell effect ends.`);
-                }
-                
-                return damageResult.updatedCompanion;
-              }
-              return c;
-            });
-          }
-        } else {
-          allLogs.push(`${enemy.name} misses ${targetName} (${totalAttack} vs AC ${targetAC}) ${targetingReason}`);
-        }
-      } else if (!inRange) {
-        allLogs.push(`${enemy.name} cannot reach ${targetName} (${Math.round(distanceFeet)}ft away)`);
-      }
-
-      updatedEnemies[i] = {
-        ...enemy,
-        movementRemaining: 0,
-      };
-    }
-
-    return {
-      updatedEnemies,
-      updatedCompanions: currentCompanions,
-      playerNewHP: Math.max(0, currentPlayerHP),
-      allLogs,
-    };
-  };
 
   const processSingleEnemyTurn = (
     enemy: CombatEnemy,
@@ -4715,7 +4398,7 @@ export default function EchoingThreshold() {
     playerIsUnconscious: boolean,
     playerIsConcentrating: boolean,
     companions: CombatCompanion[],
-    allEnemies: CombatEnemy[]
+    allEnemies: CombatEnemy[], guard=defenseFor()
   ): {
     updatedEnemy: CombatEnemy;
     updatedCompanions: CombatCompanion[];
@@ -4723,6 +4406,14 @@ export default function EchoingThreshold() {
     logs: string[];
     damageToPlayer: number;
   } => {
+    if(cannotAct(active(enemy.conditions))){
+      const held=enemy.conditions.find(c=>c.id==="hold_person");
+      const engine=createResolver(liveDie,rules);
+      const freed=held&&engine.save(enemy.name,"wis",monsterSave(enemy,"wis"),held.saveDC??10,enemy.conditions);
+      return {updatedEnemy:freed?{...enemy,conditions:enemy.conditions.filter(c=>c!==held)}:enemy,
+        updatedCompanions:companions,playerNewHP:playerHp,damageToPlayer:0,
+        logs:[enemy.name+" cannot act.",...publish(engine.events)]};
+    }
     if (!enemy.isActive) {
       return { 
         updatedEnemy: enemy, 
@@ -4882,68 +4573,49 @@ export default function EchoingThreshold() {
       const otherEnemyPositions = allEnemies
         .filter(e => e.id !== enemy.id && e.isActive)
         .map(e => ({ position: e.position, isActive: true }));
-      const hasFlanking = isMelee && checkFlanking(enemy.position, selectedTarget.position, otherEnemyPositions);
-      const targetIsUnconscious = selectedTarget.isUnconscious;
-      
-      const hasAdvantageSource = hasFlanking || (targetIsUnconscious && isMelee);
-      const hasDisadvantageSource = false;
-      const advantageReason = hasFlanking ? 'flanking' : (targetIsUnconscious ? 'target unconscious' : undefined);
-      
-      const attackRollResult = rollD20WithAdvantage(hasAdvantageSource ?? false, hasDisadvantageSource ?? false, advantageReason, undefined);
-      
-      if (attackRollResult.logPrefix) {
-        logs.push(`${enemy.name} ${attackRollResult.logPrefix}`);
-      }
-      
-      const totalAttack = attackRollResult.roll + bestAttack.toHit;
-      const targetAC = selectedTarget.ac;
-      const isCrit = attackRollResult.isCritical;
-      const isHit = isCrit || (!attackRollResult.isCriticalFail && totalAttack >= targetAC);
-
-      if (isHit) {
-        const damageRoll = rollDamageLocal(bestAttack.damage);
-        const totalDamage = isCrit ? damageRoll * 2 : damageRoll;
-
-        if (selectedTarget.type === 'player') {
-          currentPlayerHP = Math.max(0, currentPlayerHP - totalDamage);
-          damageToPlayer = totalDamage;
-          if (isCrit) {
-            logs.push(`CRITICAL! ${enemy.name} hits ${targetName} for ${totalDamage} damage! ${targetingReason}`);
-          } else {
-            logs.push(`${enemy.name} hits ${targetName} (${totalAttack} vs AC ${targetAC}) for ${totalDamage} damage! ${targetingReason}`);
+      const hasFlanking = isMelee && checkFlanking(newPosition, selectedTarget.position, otherEnemyPositions);
+      const companion=currentCompanions.find(c=>c.id===selectedTarget.id);
+      const player=selectedTarget.type==="player";
+      const conditions=player?[...guard.conditions]:[...(companion?.conditions??[])];
+      if(player?guard.dodge:companion?.hasDodged) conditions.push(status("dodge"));
+      if(player&&guard.rage) conditions.push(status("rage"));
+      const roll=createResolver(liveDie,rules);
+      const distance=aiHexDistance(newPosition,selectedTarget.position)*5;
+      const reaction=player&&character?.class.toLowerCase()==="rogue"&&character.level>=5&&!guard.reacted;
+      const hit=roll.attack({
+        actor:enemy.name,weapon:bestAttack.name,target:targetName,ac:selectedTarget.ac,close:distance<=5,
+        mageBase:player&&character?13+getAbilityMod(character.dex):undefined,
+        attacker:enemy.conditions,defender:conditions,mods:[{name:"Attack",value:bestAttack.toHit}],
+        advantages:hasFlanking&&rules.flanking?["flanking"]:[],
+        disadvantages:!isMelee&&distance<=5?["close range"]:[],
+        reaction:reaction?"uncanny_dodge":undefined
+      });
+      if(hit.hit){
+        const raw=MONSTER_REGISTRY[enemy.templateId??""]?.attacks.find(a=>a.name===bestAttack.name);
+        const traits=player&&character?getRacialTraits(character.subrace||character.race)??getRacialTraits(character.race):null;
+        const damage=roll.damage([{name:bestAttack.name,dice:bestAttack.damage,type:raw?.damageType??typedDamage(bestAttack.name)}],
+          {conditions,resistances:traits?.resistances,immunities:traits?.immunities,temporaryHp:player?guard.temp:companion?.temporaryHp},
+          {critical:hit.critical,uncanny:hit.reaction==="uncanny_dodge"});
+        if(player){
+          if(hit.reaction&&damage.total) guard.reacted=true;
+          guard.temp=damage.temporaryHp;
+          currentPlayerHP=Math.max(0,currentPlayerHP-damage.hpLoss);
+          damageToPlayer=damage.hpLoss;
+          if(character&&guard.focus&&!roll.concentration(guard.focus.spellName,damage.total,currentPlayerHP,heroSave(character,"con"),conditions)){
+            roll.events.push({kind:"effect",message:"Concentration broken · "+guard.focus.spellName});
+            guard.conditions=guard.conditions.filter(c=>c.id!==SPELL_TO_BUFF_MAP[guard.focus!.spellName.toLowerCase()]);
+            guard.focus=undefined;
+            guard.lostFocus=true;
           }
-        } else {
-          currentCompanions = currentCompanions.map(c => {
-            if (c.id === selectedTarget.id) {
-              const damageResult = applyCompanionDamage(c, totalDamage, isCrit);
-              
-              if (isCrit) {
-                logs.push(`CRITICAL! ${enemy.name} hits ${c.name} for ${totalDamage} damage!${damageResult.damageLog} ${targetingReason}`);
-              } else {
-                logs.push(`${enemy.name} hits ${c.name} (${totalAttack} vs AC ${targetAC}) for ${totalDamage} damage!${damageResult.damageLog} ${targetingReason}`);
-              }
-              
-              if (damageResult.becameUnconscious) {
-                logs.push(`${c.name} falls unconscious and must make death saving throws!`);
-              }
-              if (damageResult.died) {
-                logs.push(`${c.name} has fallen in battle!`);
-              }
-              if (damageResult.concentrationMessage) {
-                logs.push(damageResult.concentrationMessage);
-              }
-              if (damageResult.concentrationBroken && c.concentration) {
-                logs.push(`${c.concentration.spellName} spell effect ends.`);
-              }
-              
-              return damageResult.updatedCompanion;
-            }
-            return c;
-          });
+        } else if(companion) {
+          const result=applyCompanionDamage(companion,damage.total,hit.critical);
+          currentCompanions=currentCompanions.map(c=>c.id===companion.id?result.updatedCompanion:c);
+          if(result.becameUnconscious||result.died) logs.push(companion.name+(result.died?" died.":" fell unconscious."));
+          if(result.concentrationMessage) logs.push(result.concentrationMessage);
         }
-      } else {
-        logs.push(`${enemy.name} misses ${targetName} (${totalAttack} vs AC ${targetAC}) ${targetingReason}`);
       }
+      logs.push(...publish(roll.events));
+
     } else if (!inRange) {
       logs.push(`${enemy.name} cannot reach ${targetName} (${Math.round(distanceFeet)}ft away)`);
     }
@@ -4984,29 +4656,23 @@ export default function EchoingThreshold() {
     const charMaxHp = character ? calculateMaxHP(character) : initialHp;
     
 
-    const openingIds = new Set(turnOrder.slice(0,playerTurnIndex).filter(t=>t.type==="enemy").map(t=>t.id));
-    const result = processIntelligentEnemyTurns(
-      enemies.filter(e=>openingIds.has(e.id)),
-      playerCombatPos,
-      playerAC,
-      initialHp,
-      charMaxHp,
-      false,
-      !!combatState?.playerConcentration,
-      companionCombatants,
-      undefined
-    );
-    
-    logs.push(...result.allLogs);
-    
-    const updatedEnemies = enemies.map(e=>result.updatedEnemies.find(updated=>updated.id===e.id) ?? e);
-    const newPlayerHp = result.playerNewHP;
+    let updatedEnemies=[...enemies], updatedCompanions=[...companionCombatants],newPlayerHp=initialHp;
+    const guard=defenseFor();
+    for(const entry of turnOrder.slice(0,playerTurnIndex)){
+      const enemy=updatedEnemies.find(e=>e.id===entry.id);
+      if(!enemy||entry.type!=="enemy") continue;
+      const turn=processSingleEnemyTurn(enemy,playerCombatPos,playerAC,newPlayerHp,charMaxHp,newPlayerHp<=0,false,updatedCompanions,updatedEnemies,guard);
+      updatedEnemies=updatedEnemies.map(e=>e.id===enemy.id?turn.updatedEnemy:e);
+      updatedCompanions=turn.updatedCompanions;
+      newPlayerHp=turn.playerNewHP;
+      logs.push(...turn.logs);
+    }
     
     if (newPlayerHp <= 0) {
       logs.push(`${character?.name || "Hero"} falls unconscious!`);
     }
     
-    const updatedCompanions = result.updatedCompanions;
+
     
     setCombatState(prev => {
       if (!prev) return prev;
@@ -5025,6 +4691,7 @@ export default function EchoingThreshold() {
         playerActionUsed: false,
         playerBonusUsed: false,
         playerMovementUsed: 0,
+        playerIsUnconscious:newPlayerHp<=0,
         playerCurrentHp: newPlayerHp,
       };
     });
@@ -5852,6 +5519,8 @@ export default function EchoingThreshold() {
 
   const attackEnemyGlobal = useCallback((enemy: CombatEnemy) => {
     if (!combatState || !character || combatState.playerActionUsed || !isPlayerTurnGlobal) return;
+    if(resolvingTurns.current) return;
+    enemy=combatState.enemies.find(e=>e.id===enemy.id)??enemy;
     
     // Cannot attack while unconscious - check for TPK and return to inn
     if (combatState.playerIsUnconscious || combatState.playerCurrentHp <= 0) {
@@ -5876,7 +5545,7 @@ export default function EchoingThreshold() {
       return;
     }
     
-    // RESTORED: Legacy attack system - directly calculate and apply damage
+
     const equippedWeapon = resolveWeapon(character);
     const weaponDesc = equippedWeapon?.description?.toLowerCase() || "";
     const weaponName = equippedWeapon?.name?.toLowerCase() || "";
@@ -5885,8 +5554,6 @@ export default function EchoingThreshold() {
       weaponName.includes("sling");
     
     const weaponItem = equippedWeapon as unknown as EquipmentItem | null;
-    const attackBonus = calculateAttackBonus(character, weaponItem, isRanged);
-    const damageBonus = calculateDamageBonus(character, weaponItem, isRanged);
     const weaponDamage = getWeaponDamage(weaponItem, character);
     
     const playerPos = combatState.playerCombatPosition || { q: 0, r: 0 };
@@ -5911,79 +5578,68 @@ export default function EchoingThreshold() {
     }
     const disadvantage = rangedAttack && (distance>normal || combatState.enemies.some(e=>
       e.isActive && e.currentHp>0 && companionHexDistance(playerPos,e.position)<=1));
-    const attackRoll = rollD20WithAdvantage(hasFlanking, disadvantage).roll;
-    const totalAttack = attackRoll + attackBonus;
-    const isCrit = attackRoll === 20;
-    const isCritFail = attackRoll === 1;
-    
-    let logEntry = hasFlanking ? `${character.name} has advantage from flanking! ` : '';
-    let updatedEnemies = combatState.enemies;
-    
-    if (isCrit || (!isCritFail && totalAttack >= enemy.ac)) {
-      let totalDamage = rollWeaponDamage(weaponDamage, damageBonus, isCrit, rollDice);
-      let sneakAttackText = '';
-      
-      // Check for Rogue Sneak Attack
-      const isRogue = character.class.toLowerCase() === 'rogue';
-      if (isRogue) {
-        // Sneak Attack conditions: advantage OR adjacent ally to target
-        const hasAdjacentAlly = (combatState.companions || []).some(c => {
-          if (!c.isActive || c.isUnconscious) return false;
-          const dist = companionHexDistance(c.position, enemy.position);
-          return dist <= 1;
-        });
-        
-        // Can sneak attack with: flanking (advantage), adjacent ally, or if hidden
-        const canSneakAttack = !disadvantage && (hasFlanking || hasAdjacentAlly);
-        
-        // Must be using finesse or ranged weapon
-        const isFinesseOrRanged = isRanged || 
-          weaponName.includes('rapier') || weaponName.includes('dagger') || 
-          weaponName.includes('shortsword') || weaponName.includes('scimitar') ||
-          weaponDesc.includes('finesse');
-        
-        if (canSneakAttack && isFinesseOrRanged) {
-          const sneakDice = Math.ceil(character.level / 2);
-          const sneakDamage = rollDice(`${sneakDice}d6`);
-          const finalSneakDamage = sneakDamage + (isCrit ? rollDice(`${sneakDice}d6`) : 0);
-          totalDamage += finalSneakDamage;
-          sneakAttackText = ` + ${finalSneakDamage} Sneak Attack`;
-        }
-      }
-      
-      updatedEnemies = combatState.enemies.map(e => {
-        if (e.id === enemy.id) {
-          const newHp = Math.max(0, e.currentHp - totalDamage);
-          return { ...e, currentHp: newHp, isActive: newHp > 0 };
-        }
-        return e;
-      });
-      
-      logEntry += isCrit
-        ? `CRITICAL! ${character.name} hits ${enemy.name} for ${totalDamage} damage!${sneakAttackText ? ` (includes${sneakAttackText})` : ''}`
-        : `${character.name} hits ${enemy.name} (${totalAttack} vs AC ${enemy.ac}) for ${totalDamage} damage!${sneakAttackText ? ` (includes${sneakAttackText})` : ''}`;
-        
-      const defeatedEnemy = updatedEnemies.find(e => e.id === enemy.id);
-      if (defeatedEnemy && !defeatedEnemy.isActive) {
-        logEntry += ` ${enemy.name} is defeated!`;
-      }
-    } else {
-      logEntry += `${character.name} misses ${enemy.name} (${totalAttack} vs AC ${enemy.ac})`;
-    }
-    
-    setCombatState({
-      ...combatState,
-      enemies: updatedEnemies,
-      combatLog: [...combatState.combatLog, logEntry],
-      playerActionUsed: true,
+    const blocked=active(combatState.playerConditions);
+    if(cannotAct(blocked)||!enemy.isActive||!combatState.enemies.some(e=>e.id===enemy.id&&e.currentHp>0)) return;
+    const rulesRoll=createResolver(liveDie,rules);
+    const weapon=weaponItem?.name||"Unarmed strike";
+    const mods=weaponModifiers(character,weaponItem,isRanged);
+    const champion=character.class.toLowerCase()==="fighter" && character.subclass?.toLowerCase()==="champion";
+    const hit=rulesRoll.attack({
+      actor:character.name,weapon,target:enemy.name,ac:enemy.ac,mods:mods.attack,
+      attacker:combatState.playerConditions,defender:enemy.conditions,close:distance<=5,
+      advantages:rules.flanking&&hasFlanking&&!thrown?["flanking"]:[],
+      disadvantages:disadvantage?[distance>normal?"long range":"hostile within 5 ft"]:[],
+      criticalAt:champion&&character.level>=3?(character.level>=15?18:19):20
     });
+    let updatedEnemies=combatState.enemies;
+    let sneakUsed=combatState.sneakUsed;
+    if(hit.hit){
+      const type=typedDamage(weaponDamage,getWeaponDamageType(weaponItem));
+      const magic=!!(weaponItem?.magicBonus || (weaponItem as {magical?:boolean})?.magical);
+      const parts:Part[]=[{name:weapon,dice:weaponDamage,type,magic}];
+      const adjacent=companionPositions.some(c=>companionHexDistance(c.position,enemy.position)<=1);
+      if(character.class.toLowerCase()==="rogue" && !sneakUsed && hit.mode!=="low" &&
+         (hit.mode==="high"||adjacent) && (isRanged||/finesse|rapier|dagger|shortsword|scimitar|whip/.test(tags))){
+        parts.push({name:"Sneak Attack",dice:Math.ceil(character.level/2)+"d6",type,magic});
+        sneakUsed=true;
+      }
+      if((combatState.playerIsRaging||blocked.has("rage")) && mods.ability==="STR" && (!rangedAttack||rules.edition==="2024"))
+        mods.damage.push({name:"Rage",value:character.level>=16?4:character.level>=9?3:2});
+      for(const key of blocked){
+        const rider=BUFF_REGISTRY[key]?.effects.extraDamageOnHit;
+        if(rider) parts.push({...rider,magic:true,name:BUFF_REGISTRY[key].name});
+      }
+      for(const condition of enemy.conditions){
+        if(condition.source!==character.id || !["hex","hunters_mark"].includes(condition.id)) continue;
+        parts.push({name:condition.name,dice:"1d6",magic:true,type:condition.id==="hex"?"necrotic":rules.edition==="2024"?"force":type});
+      }
+      const damage=rulesRoll.damage(parts,enemy,{critical:hit.critical,flat:mods.damage});
+      const newHp=Math.max(0,enemy.currentHp-damage.hpLoss);
+      updatedEnemies=updatedEnemies.map(e=>e.id===enemy.id?{...e,currentHp:newHp,temporaryHp:damage.temporaryHp,isActive:newHp>0}:e);
+      if(enemy.isBoss) bossPhaseControllerRef.current?.updateBossHP(newHp,enemy.maxHp);
+      if(!newHp) rulesRoll.events.push({kind:"effect",message:enemy.name+" is defeated!"});
+    }
+    const attacksUsed=(combatState.attacksUsed??0)+1;
+    const martial=["fighter","monk","barbarian","ranger","paladin"].includes(character.class.toLowerCase());
+    const attacks=character.class.toLowerCase()==="fighter"&&character.level>=11?(character.level>=20?4:3):
+      martial&&character.level>=5?2:1;
+    const spent=attacksUsed>=attacks || /loading|crossbow/.test(tags);
+    const lines=publish(rulesRoll.events);
+    if(!spent) lines.push("Extra Attack · "+(attacks-attacksUsed)+" remaining");
+    setCombatState({
+      ...combatState,enemies:updatedEnemies,attacksUsed,sneakUsed,
+      playerConditions:combatState.playerConditions.filter(c=>c.id!=="invisibility"&&c.id!=="true_strike"),
+      playerConcentration:combatState.playerConcentration?.spellName.toLowerCase()==="invisibility"?undefined:combatState.playerConcentration,
+      combatLog:[...combatState.combatLog,...lines],playerActionUsed:spent
+    });
+
     setSelectedEnemy(null);
     
     const livingEnemies = updatedEnemies.filter(e => e.isActive);
     if (livingEnemies.length === 0) {
       setTimeout(() => endCombatGlobal(true, updatedEnemies), 500);
     }
-  }, [combatState, character, isPlayerTurnGlobal, endCombatGlobal]);
+  }, [combatState, character, isPlayerTurnGlobal, endCombatGlobal,rules,publish]);
 
   const endPlayerTurnGlobal = useCallback(async () => {
     if (!combatState || !isPlayerTurnGlobal || !character) return;
@@ -6014,12 +5670,16 @@ export default function EchoingThreshold() {
     console.log('[END TURN] Starting turn processing...');
     console.log('[END TURN] Turn order:', combatState.turnOrder);
     console.log('[END TURN] Current turn index:', combatState.currentTurnIndex);
+    if(resolvingTurns.current) return;
+    resolvingTurns.current=true;
+    try {
+    const guard=defenseFor(combatState);
     console.log('[END TURN] Companions in combat:', combatState.companions?.length || 0);
     
     // RESTORED: Legacy turn processing - iterate through turn order until back to player
     const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
     const logs: string[] = [];
-    logs.push('[DEBUG] Processing turns...');
+    
     let totalDamage = 0;
     let updatedEnemies = [...combatState.enemies];
     let updatedCompanions = [...(combatState.companions || [])];
@@ -6110,10 +5770,10 @@ export default function EchoingThreshold() {
             playerAc,
             currentPlayerHp,
             combatState.playerMaxHp,
-            combatState.playerIsUnconscious,
-            !!combatState.playerConcentration,
+            currentPlayerHp<=0,
+            !!guard.focus,
             updatedCompanions,
-            updatedEnemies
+            updatedEnemies,guard
           );
           
           logs.push(...enemyTurnResult.logs);
@@ -6124,6 +5784,7 @@ export default function EchoingThreshold() {
             e.id === enemy.id ? enemyTurnResult.updatedEnemy : e
           );
           updatedCompanions = enemyTurnResult.updatedCompanions;
+          if(guard.lostFocus) updatedEnemies=updatedEnemies.map(e=>({...e,conditions:e.conditions.filter(c=>c.source!==character.id)}));
           
           await delay(400);
         }
@@ -6136,7 +5797,7 @@ export default function EchoingThreshold() {
       if (livingEnemies.length === 0) {
         setCombatState(prev => prev ? { 
           ...prev, 
-          enemies: updatedEnemies, 
+          enemies: updatedEnemies, playerCurrentHp:currentPlayerHp,playerTemporaryHp:guard.temp,
           combatLog: [...prev.combatLog, ...logs], 
           companions: updatedCompanions 
         } : prev);
@@ -6184,7 +5845,11 @@ export default function EchoingThreshold() {
     hideTurnProgressGlobal();
     
     // Check for new round
-    const isNewRound = newTurnIndex === 0;
+    const isNewRound=combatState.turnOrder.length>0;
+    updatedEnemies=updatedEnemies.map(e=>({...e,conditions:tick(e.conditions)}));
+    const effects=tick(guard.conditions);
+    const focusId=guard.focus&&SPELL_TO_BUFF_MAP[guard.focus.spellName.toLowerCase()];
+    if(focusId&&![...effects,...updatedEnemies.flatMap(e=>e.conditions)].some(c=>c.id===focusId)) guard.focus=undefined;
     const newRoundNumber = isNewRound ? (combatState.roundNumber || 1) + 1 : (combatState.roundNumber || 1);
     if (isNewRound) {
       logs.push(`--- Round ${newRoundNumber} begins! ---`);
@@ -6198,6 +5863,11 @@ export default function EchoingThreshold() {
         companions: updatedCompanions,
         currentTurnIndex: newTurnIndex,
         combatLog: [...prev.combatLog, ...logs],
+        playerIsRaging:guard.rage&&currentPlayerHp>0&&prev.playerRageTurnsRemaining>1,
+        playerRageTurnsRemaining:Math.max(0,prev.playerRageTurnsRemaining-1),
+        playerIsUnconscious:currentPlayerHp<=0,playerTemporaryHp:guard.temp,playerIsDodging:false,
+        playerConditions:effects,playerConcentration:guard.focus,playerHasUsedReaction:false,
+        attacksUsed:0,sneakUsed:false,
         playerActionUsed: false,
         playerBonusUsed: false,
         playerMovementUsed: 0,
@@ -6239,6 +5909,7 @@ export default function EchoingThreshold() {
       });
       setMapState({ ...mapState, cells: updatedCells });
     }
+    } finally {resolvingTurns.current=false;}
   }, [combatState, isPlayerTurnGlobal, character, mapState, animateTurnProgressGlobal, hideTurnProgressGlobal, executeCompanionTurn, processSingleEnemyTurn, endCombatGlobal, calculatePlayerAC]);
 
   // Helper: Get spellcasting ability score for this character's class
@@ -6279,7 +5950,11 @@ export default function EchoingThreshold() {
   ): Promise<boolean> => {
     if (!character || !combatState || combatState.playerCurrentHp<=0 ||
         combatState.turnOrder[combatState.currentTurnIndex]?.type !== "player") return false;
+    if(resolvingTurns.current||cannotAct(active(combatState.playerConditions))) return false;
 
+    if(combatState.playerIsRaging) {toast({title:"Cannot cast during Rage"});return false;}
+    isBonusAction=isBonusAction||/^(healing word|misty step|hex|hunter.s mark|shield of faith|divine favor)$/i.test(spellName);
+    if(!isBonusAction&&combatState.attacksUsed) {toast({title:"Attack action in progress"});return false;}
     // Check action economy
     if (isBonusAction) {
       if (combatState.playerBonusUsed) {
@@ -6334,6 +6009,19 @@ export default function EchoingThreshold() {
     const combatLogs: string[] = [];
     let newPlayerHp = combatState.playerCurrentHp;
     let updatedEnemies = [...combatState.enemies];
+    const condition=createSpellCondition(spellName,character.name);
+    const needsFocus=spellEffect.concentration||!!(condition&&BUFF_REGISTRY[condition.id]?.concentration);
+    let focus= combatState.playerConcentration;
+    let playerConditions=combatState.playerConditions.filter(c=>c.id!=="invisibility");
+    if(needsFocus){
+      const old=focus&&SPELL_TO_BUFF_MAP[focus.spellName.toLowerCase()];
+      if(old){
+        playerConditions=playerConditions.filter(c=>c.id!==old);
+        updatedEnemies=updatedEnemies.map(e=>({...e,conditions:e.conditions.filter(c=>c.id!==old||c.source!==character.id)}));
+        combatLogs.push("Concentration ends · "+focus?.spellName);
+      }
+      focus={spellName,spellLevel:castLevel,roundsCast:0};
+    }
     
     // HEALING SPELLS
     if (spellEffect.type === 'healing' && spellEffect.healing) {
@@ -6435,236 +6123,69 @@ export default function EchoingThreshold() {
       const spellAttackBonus = getSpellAttackBonus(character);
       const spellSaveDC = getSpellSaveDC(character);
       const damageType = spellEffect.damage.type || 'magical';
-      const dieType = dmgCalc.sides === 4 ? 'd4' : dmgCalc.sides === 6 ? 'd6' : dmgCalc.sides === 8 ? 'd8' : dmgCalc.sides === 10 ? 'd10' : dmgCalc.sides === 12 ? 'd12' : 'd6';
-      
-      // Determine if spell attack, save-based, or auto-hit (e.g., Magic Missile)
-      const isAutoHit = !!spellEffect.autoHit;
-      const isSpellAttack = spellEffect.targetType === 'creature' && !spellEffect.save && !isAutoHit;
-      
-      if (isAoESpell) {
-        // ========== AoE SPELL: Hits all enemies in area ==========
-        const aliveEnemies = combatState.enemies.filter(e => e.currentHp > 0);
-        if (aliveEnemies.length === 0) {
-          toast({ title: spellName, description: "No enemies in range!", variant: "destructive" });
-          return false;
+      const engine=createResolver(liveDie,rules);
+      const origin=combatState.playerCombatPosition;
+      const anchor=targetEnemy?.position??origin;
+      const range=spellEffect.range?.toLowerCase();
+      const limit=range?.includes("touch")?5:parseInt(range??"",10);
+      const center=range?.includes("self")?origin:anchor;
+      if(Number.isFinite(limit)&&companionHexDistance(origin,center)*5>limit){
+        toast({title:"Target out of spell range",variant:"destructive"}); return false;
+      }
+      const area=spellEffect.areaOfEffect;
+      const targets=updatedEnemies.filter(e=>e.isActive&&e.currentHp>0&&(area?
+        companionHexDistance(center,e.position)*5<=area.size:e.id===targetEnemy?.id));
+      if(!targets.length){
+        toast({title:"Select a living enemy in range",variant:"destructive"});return false;
+      }
+      const formula=dmgCalc.dice+"d"+dmgCalc.sides+(dmgCalc.bonus>=0?"+":"")+dmgCalc.bonus;
+      const common=area?engine.roll(spellName,dmgCalc.sides,dmgCalc.dice,dmgCalc.bonus).total:undefined;
+      for(const target of targets){
+        let critical=false,half=false;
+        if(spellEffect.save){
+          const key=spellEffect.save;
+          const saved=engine.save(target.name,key,monsterSave(target,key),spellSaveDC,target.conditions);
+          if(saved&&!spellEffect.saveHalf) continue;
+          half=saved;
+        } else if(!spellEffect.autoHit&&!area){
+          const nearby=updatedEnemies.some(e=>e.isActive&&companionHexDistance(origin,e.position)<=1&&!cannotAct(active(e.conditions)));
+          const hit=engine.attack({actor:character.name,weapon:spellName,target:target.name,ac:target.ac,
+            attacker:combatState.playerConditions,defender:target.conditions,mods:[{name:"Spell attack",value:spellAttackBonus}],
+            close:companionHexDistance(origin,target.position)<=1,
+            disadvantages:nearby&&spellEffect.attackType!=="melee"?["close range"]:[]});
+          if(!hit.hit)continue;
+          critical=hit.critical;
         }
-        
-        // Roll damage ONCE for the spell (same damage roll for all targets per 5e rules)
-        let diceTotal = 0;
-        const diceRolls: number[] = [];
-        for (let i = 0; i < dmgCalc.dice; i++) {
-          const roll = Math.floor(Math.random() * dmgCalc.sides) + 1;
-          diceRolls.push(roll);
-          diceTotal += roll;
-        }
-        const baseDamage = diceTotal + dmgCalc.bonus;
-        const rollBreakdown = `${dmgCalc.dice}d${dmgCalc.sides} (${diceRolls.join('+')}) + ${dmgCalc.bonus} = ${baseDamage}`;
-        
-        combatLogs.push(`${character.name} casts ${spellName}! ${rollBreakdown} ${damageType} damage!`);
-        addDiceRoll(dieType, diceTotal, { modifier: dmgCalc.bonus, label: `${spellName} Damage` });
-        
-        // Roll saves for EACH enemy individually
-        const saveType = spellEffect.save || 'dex';
-        let totalDamageDealt = 0;
-        const enemyResults: string[] = [];
-        
-        for (const enemy of aliveEnemies) {
-          const saveRoll = Math.floor(Math.random() * 20) + 1;
-          const enemySaveMod = 0; // Default enemy save bonus
-          const totalSave = saveRoll + enemySaveMod;
-          const savedSuccessfully = totalSave >= spellSaveDC;
-          
-          let damageToEnemy = baseDamage;
-          let resultText = '';
-          
-          if (savedSuccessfully) {
-            if (spellEffect.saveHalf) {
-              // Save for half damage
-              damageToEnemy = Math.floor(baseDamage / 2);
-              resultText = `${enemy.name}: Save d20(${saveRoll})=${totalSave} vs DC ${spellSaveDC} - SAVED! Takes ${damageToEnemy} (half)`;
-            } else {
-              // Save for no damage
-              damageToEnemy = 0;
-              resultText = `${enemy.name}: Save d20(${saveRoll})=${totalSave} vs DC ${spellSaveDC} - SAVED! Takes 0 damage`;
-            }
-          } else {
-            // Failed save = full damage
-            resultText = `${enemy.name}: Save d20(${saveRoll})=${totalSave} vs DC ${spellSaveDC} - FAILED! Takes ${damageToEnemy} damage`;
-          }
-          
-          enemyResults.push(resultText);
-          totalDamageDealt += damageToEnemy;
-          
-          // Apply damage to this enemy
-          updatedEnemies = updatedEnemies.map(e => {
-            if (e.id === enemy.id) {
-              const newHp = Math.max(0, e.currentHp - damageToEnemy);
-              return { ...e, currentHp: newHp, isActive: newHp > 0 };
-            }
-            return e;
-          });
-        }
-        
-        // Log all enemy results
-        enemyResults.forEach(r => combatLogs.push(r));
-        
-        addActivityLog(`${character.name} casts ${spellName}! ${aliveEnemies.length} enemies hit for ${totalDamageDealt} total ${damageType} damage!`, 'damage', { damage: totalDamageDealt });
-        toast({ 
-          title: `${spellName}`, 
-          description: `Hit ${aliveEnemies.length} enemies for ${totalDamageDealt} total ${damageType} damage!` 
-        });
-        
-      } else {
-        // ========== SINGLE TARGET SPELL ==========
-        if (!targetEnemy) {
-          toast({ title: spellName, description: "Select an enemy target for this spell.", variant: "destructive" });
-          return false;
-        }
-        
-        let hitSuccess = false;
-        let damageDealt = 0;
-        let attackRoll = 0;
-        let isNatural20 = false;
-        let isNatural1 = false;
-        
-        if (isAutoHit) {
-          // Auto-hit spell (e.g., Magic Missile) - always hits, no attack roll needed
-          hitSuccess = true;
-          combatLogs.push(`${character.name} casts ${spellName} at ${targetEnemy.name}! The spell unerringly strikes its target!`);
-        } else if (isSpellAttack) {
-          // Spell attack roll: d20 + proficiency + spellcasting mod vs AC
-          attackRoll = Math.floor(Math.random() * 20) + 1;
-          isNatural20 = attackRoll === 20;
-          isNatural1 = attackRoll === 1;
-          const totalAttack = attackRoll + spellAttackBonus;
-          hitSuccess = isNatural20 || (!isNatural1 && totalAttack >= targetEnemy.ac);
-          
-          combatLogs.push(`${character.name} casts ${spellName} at ${targetEnemy.name}! Attack: d20(${attackRoll}) + ${spellAttackBonus} = ${totalAttack} vs AC ${targetEnemy.ac} - ${isNatural20 ? 'CRITICAL HIT!' : hitSuccess ? 'HIT!' : 'MISS!'}`);
-          
-          addDiceRoll('d20', attackRoll, { modifier: spellAttackBonus, label: `${spellName} Attack` });
-        } else {
-          // Save-based spell: enemy rolls save vs spell DC
-          const saveType = spellEffect.save || 'dex';
-          const enemySaveMod = 0;
-          const saveRoll = Math.floor(Math.random() * 20) + 1;
-          const totalSave = saveRoll + enemySaveMod;
-          hitSuccess = totalSave < spellSaveDC; // Failed save = full damage
-          
-          combatLogs.push(`${character.name} casts ${spellName} at ${targetEnemy.name}! ${targetEnemy.name} ${saveType} Save: d20(${saveRoll}) + ${enemySaveMod} = ${totalSave} vs DC ${spellSaveDC} - ${hitSuccess ? 'FAILED!' : 'SAVED!'}`);
-          
-          addDiceRoll('d20', saveRoll, { modifier: enemySaveMod, label: `${targetEnemy.name} ${saveType.toUpperCase()} Save` });
-        }
-        
-        // Determine if we should roll damage
-        const shouldRollDamage = hitSuccess || (!isSpellAttack && spellEffect.saveHalf && !hitSuccess);
-        
-        if (shouldRollDamage) {
-          let diceTotal = 0;
-          const diceRolls: number[] = [];
-          let diceCount = dmgCalc.dice;
-          
-          // Critical hit doubles damage dice
-          if (isNatural20) diceCount *= 2;
-          
-          for (let i = 0; i < diceCount; i++) {
-            const roll = Math.floor(Math.random() * dmgCalc.sides) + 1;
-            diceRolls.push(roll);
-            diceTotal += roll;
-          }
-          
-          damageDealt = diceTotal + dmgCalc.bonus;
-          
-          // Half damage on successful save ONLY if spell has saveHalf
-          const savedForHalf = !hitSuccess && !isSpellAttack && spellEffect.saveHalf;
-          if (savedForHalf) {
-            damageDealt = Math.floor(damageDealt / 2);
-          }
-          
-          const rollBreakdown = `${diceCount}d${dmgCalc.sides} (${diceRolls.join('+')}) + ${dmgCalc.bonus} = ${diceTotal + dmgCalc.bonus}${savedForHalf ? ' (halved)' : ''}`;
-          combatLogs.push(`${spellName} deals ${damageDealt} ${damageType} damage! ${rollBreakdown}`);
-          
-          addDiceRoll(dieType, diceTotal, { modifier: dmgCalc.bonus, label: `${spellName} Damage` });
-          
-          // Apply damage to enemy
-          updatedEnemies = updatedEnemies.map(e => {
-            if (e.id === targetEnemy.id) {
-              const newHp = Math.max(0, e.currentHp - damageDealt);
-              return { ...e, currentHp: newHp, isActive: newHp > 0 };
-            }
-            return e;
-          });
-          
-          addActivityLog(`${character.name} casts ${spellName} for ${damageDealt} ${damageType} damage!`, 'damage', { damage: damageDealt });
-          
-          const description = savedForHalf 
-            ? `Saved (half damage)! ${damageDealt} ${damageType} damage to ${targetEnemy.name}!`
-            : `Hit! ${damageDealt} ${damageType} damage to ${targetEnemy.name}!`;
-          toast({ title: spellName, description });
-        } else {
-          // Miss (spell attack) or successful save (no half damage)
-          const reason = isSpellAttack ? 'misses' : 'is resisted by';
-          addActivityLog(`${character.name}'s ${spellName} ${reason} ${targetEnemy.name}!`, 'combat');
-          toast({ title: spellName, description: isSpellAttack ? `Missed ${targetEnemy.name}!` : `${targetEnemy.name} resisted the spell!` });
-        }
+        const damage=engine.damage([{name:spellName+" → "+target.name,dice:common===undefined?formula:String(common),type:damageType,magic:true}],target,{critical,half});
+        const hp=Math.max(0,target.currentHp-damage.hpLoss);
+        updatedEnemies=updatedEnemies.map(e=>e.id===target.id?{...e,currentHp:hp,temporaryHp:damage.temporaryHp,isActive:hp>0}:e);
+      }
+      combatLogs.push(...publish(engine.events));
+    } else {
+      if(!condition){
+        toast({title:spellName,description:"This effect isn't automated yet. No slot spent."});
+        return false;
+      }
+      const def=BUFF_REGISTRY[condition.id];
+      if(def.isDebuff){
+        const target=updatedEnemies.find(e=>e.id===targetEnemy?.id&&e.isActive);
+        if(!target){toast({title:"Select an enemy first"});return false;}
+        const save=spellEffect.save;
+        const engine=createResolver(liveDie,rules);
+        const immune=condition.id==="hold_person"&&(target.creatureType!=="humanoid"||target.conditionImmunities.includes("paralyzed"));
+        if(immune) {toast({title:"Invalid target for Hold Person"});return false;}
+        if(!save||!engine.save(target.name,save,monsterSave(target,save),getSpellSaveDC(character),target.conditions)){
+          const applied={...condition,source:character.id,saveDC:getSpellSaveDC(character),saveType:save};
+          updatedEnemies=updatedEnemies.map(e=>e.id===target.id?{...e,conditions:[...e.conditions.filter(c=>c.id!==condition.id),applied]}:e);
+          combatLogs.push(target.name+" gains "+condition.name);
+        } else focus=undefined;
+        combatLogs.push(...publish(engine.events));
+      }else{
+        playerConditions=[...playerConditions.filter(c=>c.id!==condition.id),{...condition,source:character.id}];
+        combatLogs.push(character.name+" gains "+condition.name+" for "+condition.duration+" rounds");
       }
     }
-    // BUFF/CONTROL SPELLS
-    else {
-      combatLogs.push(`${character.name} casts ${spellName}!`);
-      addActivityLog(`${character.name} casts ${spellName}.`, 'combat');
-      
-      // Apply buff condition if this spell has one in the registry
-      const spellCondition = createSpellCondition(spellName, character.name);
-      if (spellCondition) {
-        // Add condition to player's conditions (self-targeted buff)
-        const updatedPlayerConditions = [
-          ...combatState.playerConditions,
-          {
-            id: spellCondition.id,
-            name: spellCondition.name,
-            source: spellCondition.source,
-            duration: spellCondition.duration,
-          }
-        ];
-        
-        setCombatState(prev => prev ? {
-          ...prev,
-          playerConditions: updatedPlayerConditions,
-          playerActionUsed: isBonusAction ? prev.playerActionUsed : true,
-          playerBonusUsed: isBonusAction ? true : prev.playerBonusUsed,
-          combatLog: [...prev.combatLog, `${character.name} gains ${spellCondition.name} for ${spellCondition.duration} round(s)!`],
-        } : null);
-        
-        toast({ 
-          title: spellName, 
-          description: `${spellCondition.name} active for ${spellCondition.duration} round${spellCondition.duration > 1 ? 's' : ''}!` 
-        });
-        
-        // Consume spell slot and return early since we've updated state
-        if (castLevel > 0) {
-          const newSlotsUsed = consumeSpellSlot(slotsUsed, castLevel);
-          try {
-            await fetch(`/api/characters/${character.id}`, {
-              method: 'PATCH',
-              headers: { 'Content-Type': 'application/json' },
-              credentials: 'include',
-              body: JSON.stringify({ 
-                spells: { 
-                  ...characterSpells, 
-                  slotsUsed: newSlotsUsed 
-                } 
-              })
-            });
-            queryClient.invalidateQueries({ queryKey: ["threshold-session", id] });
-          } catch (err) {
-            console.error('Failed to update spell slots:', err);
-          }
-        }
-        return true;
-      }
-      
-      toast({ title: spellName, description: spellEffect.concentration ? 'Concentration spell active!' : 'Spell cast!' });
-    }
+
     
     // Consume spell slot for non-cantrips
     if (castLevel > 0) {
@@ -6672,25 +6193,20 @@ export default function EchoingThreshold() {
       const remaining = (slotsMax[castLevel.toString()] || 0) - (newSlotsUsed[castLevel.toString()] || 0);
       combatLogs.push(`(Level ${castLevel} slot used. ${remaining} remaining)`);
       
-      // Persist spell slot change to character
+      resolvingTurns.current=true;
       try {
-        await fetch(`/api/characters/${character.id}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'include',
-          body: JSON.stringify({ 
-            spells: { 
-              ...characterSpells, 
-              slotsUsed: newSlotsUsed 
-            } 
-          })
+        const saved=await fetch(`/api/characters/${character.id}`,{
+          method:"PATCH",headers:{"Content-Type":"application/json"},credentials:"include",
+          body:JSON.stringify({spells:{slotsUsed:newSlotsUsed}})
         });
-        queryClient.invalidateQueries({ queryKey: ["threshold-session", id] });
-      } catch (err) {
-        console.error('Failed to update spell slots:', err);
-      }
+        if(!saved.ok) throw Error("Failed to spend spell slot");
+        await queryClient.invalidateQueries({queryKey:["threshold-session",id]});
+      } catch {
+        toast({title:"Spell slot could not be saved",variant:"destructive"});
+        return false;
+      } finally {resolvingTurns.current=false;}
     }
-    
+
     // Check for defeated enemies
     const defeatedEnemies = updatedEnemies.filter(e => e.currentHp <= 0 && combatState.enemies.find(orig => orig.id === e.id && orig.currentHp > 0));
     defeatedEnemies.forEach(e => {
@@ -6701,6 +6217,7 @@ export default function EchoingThreshold() {
     // Update combat state
     setCombatState({
       ...combatState,
+      playerConditions,playerConcentration:focus,
       enemies: updatedEnemies,
       playerCurrentHp: newPlayerHp,
       playerActionUsed: isBonusAction ? combatState.playerActionUsed : true,
@@ -6717,7 +6234,51 @@ export default function EchoingThreshold() {
     }
     
     return true;
-  }, [character, combatState, addDiceRoll, addActivityLog, toast, id, endCombatGlobal, getSpellcastingAbilityScore, getSpellAttackBonus, getSpellSaveDC, partyMembers, setPartyMembers]);
+  }, [character, combatState, addDiceRoll, addActivityLog, toast, id, endCombatGlobal, getSpellcastingAbilityScore, getSpellAttackBonus, getSpellSaveDC, partyMembers, setPartyMembers,rules,publish]);
+
+  const useCombatAbility=useCallback((name:string)=>{
+    if(!character || !combatState || !isPlayerTurnGlobal || resolvingTurns.current ||
+        combatState.playerCurrentHp<=0 || cannotAct(active(combatState.playerConditions))) return;
+    const hero=character.class.toLowerCase();
+    const free=!combatState.playerActionUsed&&!combatState.attacksUsed;
+    const reject=(description:string)=>toast({title:name,description,variant:"destructive"});
+    const apply=(changes:Partial<CombatState>,line:string)=>setCombatState(prev=>prev?{
+      ...prev,...changes,combatLog:[...prev.combatLog,line]}:prev);
+    switch(name){
+      case "Dodge":
+        if(!free) return reject("Action already spent.");
+        apply({playerActionUsed:true,playerIsDodging:true},"Dodge · visible attackers have disadvantage until your next turn.");
+        break;
+      case "Rage":
+        if(hero!=="barbarian"||combatState.playerBonusUsed||combatState.playerIsRaging) return reject("Rage unavailable.");
+        if(calculateACWithBreakdown(character).armorType==="heavy") return reject("Remove heavy armor first.");
+        if((expedition.rages??0)>=getRageUses(character.level)) return reject("Rest to recover Rage.");
+        setExpedition(old=>({...old,rages:(old.rages??0)+1}));
+        apply({playerBonusUsed:true,playerIsRaging:true,playerRageTurnsRemaining:10,playerConcentration:undefined,
+          playerConditions:combatState.playerConditions.filter(c=>!BUFF_REGISTRY[c.id]?.concentration),
+          enemies:combatState.enemies.map(e=>({...e,conditions:e.conditions.filter(c=>c.source!==character.id)}))},
+          "Rage · physical damage resistance and a bonus on qualifying Strength attacks.");
+        break;
+      case "Second Wind":
+      case "Lay on Hands":{
+        const wind=name==="Second Wind";
+        if((wind?hero!=="fighter":hero!=="paladin") || (wind?combatState.playerBonusUsed:!free))
+          return reject("Required action unavailable.");
+        if(wind&&expedition.wind) return reject("Rest to recover Second Wind.");
+        const missing=combatState.playerMaxHp-combatState.playerCurrentHp;
+        if(!missing) return reject("Already at full HP.");
+        const pool=character.level*5-(expedition.lay??0);
+        if(!wind&&pool<=0) return reject("No healing points left.");
+        const engine=createResolver(liveDie,rules);
+        const amount=Math.min(missing,wind?engine.roll(name,10,1,character.level).total:Math.min(5,pool));
+        setExpedition(old=>wind?{...old,wind:true}:{...old,lay:(old.lay??0)+amount});
+        apply({playerCurrentHp:combatState.playerCurrentHp+amount,...(wind?{playerBonusUsed:true}:{playerActionUsed:true})},
+          [...publish(engine.events),name+" restores "+amount+" HP"].join(" · "));
+        break;
+      }
+      default: toast({title:name,description:"No manual action is implemented for this ability."});
+    }
+  },[combatState,character,expedition,rules,publish,isPlayerTurnGlobal,toast]);
 
   const handleQuickSlotAction = useCallback((action: QuickSlotAction) => {
     if (!character) return;
@@ -6761,27 +6322,7 @@ export default function EchoingThreshold() {
         }
         break;
       case 'second_wind':
-        if (combatState && !combatState.playerBonusUsed) {
-          // Roll 1d10 + fighter level
-          const dieRoll = Math.floor(Math.random() * 10) + 1;
-          const healing = dieRoll + character.level;
-          const newHp = Math.min(combatState.playerMaxHp, combatState.playerCurrentHp + healing);
-          const actualHealing = newHp - combatState.playerCurrentHp;
-          
-          addDiceRoll('d10', dieRoll, {
-            modifier: character.level,
-            label: 'Second Wind'
-          });
-          
-          setCombatState({
-            ...combatState,
-            playerCurrentHp: newHp,
-            playerBonusUsed: true,
-            combatLog: [...combatState.combatLog, `${character.name} uses Second Wind! 1d10(${dieRoll}) + ${character.level} = ${healing} HP restored.`],
-          });
-          addActivityLog(`${character.name} heals ${actualHealing} HP with Second Wind! (1d10(${dieRoll})+${character.level}=${healing})`, 'heal', { healing: actualHealing });
-          toast({ title: "Second Wind", description: `Healed ${actualHealing} HP!` });
-        }
+        useCombatAbility("Second Wind");
         break;
       case 'healing_word':
         // Use proper spell resolution for Healing Word (bonus action spell)
@@ -6807,6 +6348,7 @@ export default function EchoingThreshold() {
         if (combatState && !combatState.playerActionUsed) {
           setCombatState({
             ...combatState,
+            playerIsDodging:true,
             playerActionUsed: true,
             combatLog: [...combatState.combatLog, `${character.name} takes the Dodge action! Attacks against them have disadvantage.`],
           });
@@ -6820,7 +6362,7 @@ export default function EchoingThreshold() {
       default:
         toast({ title: action.name, description: "Action not yet implemented." });
     }
-  }, [character, selectedEnemy, selectedCompanion, combatState, toast, addActivityLog, attackEnemyGlobal, addDiceRoll, resolveSpellCast, handleInteract]);
+  }, [character, selectedEnemy, selectedCompanion, combatState, toast, addActivityLog, attackEnemyGlobal, addDiceRoll, resolveSpellCast, handleInteract,useCombatAbility]);
 
   const handlePortalUse = useCallback((portalId: string, targetZoneId: string) => {
     // Use the hook's usePortal method which handles portal state tracking
@@ -7065,6 +6607,14 @@ export default function EchoingThreshold() {
     if (useNewExploration && explorationChar) {
       return (
         <>
+        {rules.showDice && rollCard.length>0 && <div className="fixed pointer-events-none z-[75] left-1/2 -translate-x-1/2 top-[16%] w-[min(90vw,440px)] bg-stone-950/95 rounded-xl border border-amber-600 text-amber-50 p-3 shadow-xl" role="status" data-testid="roll-breakdown">
+          {rollCard.slice(-8).map((event,i)=>event.kind==="roll"?
+            <div className="flex items-center gap-2 py-1" key={i}>
+              <div className="flex flex-wrap gap-1">{event.faces.slice(0,8).map((face,j)=>
+                <span key={j} className="motion-safe:animate-in motion-safe:spin-in-90 motion-safe:duration-500 grid place-items-center min-w-8 h-8 bg-amber-300 text-stone-950 font-bold rounded-md">{face}</span>)}</div>
+              <span className="flex-1 text-xs">{event.name} · {event.faces.length}d{event.sides}</span><b>{event.total}</b>
+            </div>:<p key={i} className="text-xs text-amber-200">{event.message}</p>)}
+        </div>}
         {/* Turn Progress Wheel overlay for SoloExploration combat */}
         {combatState && (
           <TurnProgressWheel
@@ -7424,89 +6974,17 @@ export default function EchoingThreshold() {
                 });
               }
             }}
-            lastDiceRoll={diceRolls.length > 0 ? {
+            lastDiceRoll={rules.showDice && diceRolls.length > 0 ? {
               diceType: parseInt(diceRolls[diceRolls.length - 1].dieType.replace('d', '')) || 20,
               result: diceRolls[diceRolls.length - 1].result,
               modifier: diceRolls[diceRolls.length - 1].modifier,
               total: diceRolls[diceRolls.length - 1].total,
               label: diceRolls[diceRolls.length - 1].label,
-              timestamp: Date.now()
+              timestamp:diceRolls[diceRolls.length-1].timestamp
             } : null}
             externalCombatLog={activityLog}
             onReturnToInn={returnToInn}
-            onUseAbility={async (abilityName) => {
-              if (!character) return;
-              
-              const abilityEffects: Record<string, { dice: number; sides: number; bonus: number; type: 'heal' | 'buff'; description: string }> = {
-                'Second Wind': { dice: 1, sides: 10, bonus: character.level, type: 'heal', description: 'Fighter regains HP' },
-                'Lay on Hands': { dice: 0, sides: 0, bonus: 5, type: 'heal', description: 'Paladin heals using divine pool' },
-              };
-              
-              const effect = abilityEffects[abilityName];
-              if (effect) {
-                let diceResult = 0;
-                for (let i = 0; i < effect.dice; i++) {
-                  diceResult += Math.floor(Math.random() * effect.sides) + 1;
-                }
-                const totalResult = diceResult + effect.bonus;
-                
-                if (effect.type === 'heal') {
-                  // Calculate actual healing
-                  const maxHp = calculateMaxHP(character);
-                  const currentHp = combatState?.playerCurrentHp ?? expedition.hp ?? maxHp;
-                  const newHp = Math.min(currentHp + totalResult, maxHp);
-                  const actualHealing = newHp - currentHp;
-                  
-                  const dieType = effect.sides === 10 ? 'd10' : effect.sides === 8 ? 'd8' : 'd6';
-                  if (effect.dice > 0) {
-                    addDiceRoll(dieType, diceResult, {
-                      modifier: effect.bonus,
-                      label: abilityName
-                    });
-                  }
-                  
-                  addActivityLog(`${character.name} uses ${abilityName} and heals ${actualHealing} HP! (${currentHp} → ${newHp})`, 'heal', {
-                    attacker: character.name,
-                    healing: actualHealing
-                  });
-                  
-                  toast({
-                    title: abilityName,
-                    description: `Healed ${actualHealing} HP!`
-                  });
-                  
-                  // Update HP via API
-                  try {
-                    await fetch(`/api/characters/${character.id}`, {
-                      method: 'PATCH',
-                      headers: { 'Content-Type': 'application/json' },
-                      credentials: 'include',
-                      body: JSON.stringify({ currentHp: newHp })
-                    });
-                    queryClient.invalidateQueries({ queryKey: ["threshold-session", id] });
-                  } catch (err) {
-                    console.error('Failed to update HP:', err);
-                  }
-                } else {
-                  addActivityLog(`${character.name} activates ${abilityName}!`, 'combat', {
-                    attacker: character.name
-                  });
-                  
-                  toast({
-                    title: abilityName,
-                    description: effect.description
-                  });
-                }
-              } else {
-                addActivityLog(`${character.name} uses ${abilityName}.`, 'combat', {
-                  attacker: character.name
-                });
-                toast({
-                  title: abilityName,
-                  description: 'Ability activated!'
-                });
-              }
-            }}
+            onUseAbility={useCombatAbility}
             onUseItem={async (itemName) => {
               if (!character) return;
               
@@ -7608,7 +7086,7 @@ export default function EchoingThreshold() {
             onDash={() => {
               if (!combatState) return;
               const isPlayerTurn = combatState.turnOrder[combatState.currentTurnIndex]?.type === 'player';
-              if (!isPlayerTurn || combatState.playerActionUsed) {
+              if (!isPlayerTurn || resolvingTurns.current || combatState.attacksUsed || combatState.playerActionUsed) {
                 toast({ title: "Cannot Dash", description: "You've already used your action this turn.", variant: "destructive" });
                 return;
               }
@@ -8525,7 +8003,7 @@ export default function EchoingThreshold() {
                 {(() => {
                   const charMaxHp = calculateMaxHP(character);
                   const charCurrentHp = combatState?.playerCurrentHp ?? expedition.hp ?? charMaxHp;
-                  const charAC = calculateAC(character);
+                  const charAC = effectiveAC(calculateAC(character),combatState?.playerConditions,13+getAbilityMod(character.dex));
                   const dexMod = getAbilityMod(character.dex || 10);
                   return (
                     <>
@@ -9122,78 +8600,7 @@ export default function EchoingThreshold() {
       }
     };
     
-    const attackEnemy = (enemy: CombatEnemy) => {
-      if (combatState.playerActionUsed || !isPlayerTurn) return;
-      
-      // Get equipped weapon from character inventory
-      const equippedWeapon = resolveWeapon(character);
-    const weaponDesc = equippedWeapon?.description?.toLowerCase() || "";
-      const weaponName = equippedWeapon?.name?.toLowerCase() || "";
-      const isRanged = weaponDesc.includes("ammunition") || weaponDesc.includes("ranged") || 
-        weaponName.includes("bow") || weaponName.includes("crossbow") || weaponName.includes("dart") || 
-        weaponName.includes("sling");
-      
-      // Use proper combat stat calculations from character sheet
-      const weaponItem = equippedWeapon as unknown as EquipmentItem | null;
-      const attackBonus = calculateAttackBonus(character, weaponItem, isRanged);
-      const damageBonus = calculateDamageBonus(character, weaponItem, isRanged);
-      const weaponDamage = getWeaponDamage(weaponItem, character);
-      
-      const playerPos = combatState.playerCombatPosition || { q: 0, r: 0 };
-      const companionPositions = (combatState.companions || [])
-        .filter(c => c.isActive && !c.isUnconscious)
-        .map(c => ({ position: c.position, isActive: true }));
-      const hasFlanking = !isRanged && checkFlankingForPlayer(playerPos, enemy.position, companionPositions, playerPos);
-      const enemyHasDodged = false;
-      
-      const attackRollResult = rollD20WithAdvantage(hasFlanking, enemyHasDodged, hasFlanking ? 'flanking' : undefined, undefined);
-      const attackRoll = attackRollResult.roll;
-      const totalAttack = attackRoll + attackBonus;
-      
-      let logEntry = attackRollResult.logPrefix ? `${character.name} ${attackRollResult.logPrefix}` : '';
-      let updatedEnemies = combatState.enemies;
-      const isCrit = attackRollResult.isCritical;
-      
-      if (isCrit || (!attackRollResult.isCriticalFail && totalAttack >= enemy.ac)) {
-        const damage = rollWeaponDamage(weaponDamage, damageBonus, isCrit, rollDice);
-        
-        updatedEnemies = combatState.enemies.map(e => {
-          if (e.id === enemy.id) {
-            const newHp = Math.max(0, e.currentHp - damage);
-            if (e.isBoss && bossPhaseControllerRef.current) {
-              bossPhaseControllerRef.current.updateBossHP(newHp, e.maxHp);
-            }
-            return { ...e, currentHp: newHp, isActive: newHp > 0 };
-          }
-          return e;
-        });
-        
-        logEntry += attackRoll === 20
-          ? `CRITICAL! ${character.name} hits ${enemy.name} for ${damage} damage!`
-          : `${character.name} hits ${enemy.name} (${totalAttack} vs AC ${enemy.ac}) for ${damage} damage!`;
-          
-        const defeatedEnemy = updatedEnemies.find(e => e.id === enemy.id);
-        if (defeatedEnemy && !defeatedEnemy.isActive) {
-          logEntry += ` ${enemy.name} is defeated!`;
-        }
-      } else {
-        logEntry += `${character.name} misses ${enemy.name} (${totalAttack} vs AC ${enemy.ac})`;
-      }
-      
-      setCombatState({
-        ...combatState,
-        enemies: updatedEnemies,
-        combatLog: [...combatState.combatLog, logEntry],
-        playerActionUsed: true,
-      });
-      setSelectedEnemy(null);
-      
-      const livingEnemies = updatedEnemies.filter(e => e.isActive);
-      if (livingEnemies.length === 0) {
-        setTimeout(() => endCombatGlobal(true, updatedEnemies), 500);
-      }
-    };
-    
+    const attackEnemy=attackEnemyGlobal;
     const animateTurnProgress = async (
       actor: { name: string; type: 'enemy' | 'companion' | 'player'; portraitUrl?: string },
       actionMessage: string,
@@ -9240,6 +8647,7 @@ export default function EchoingThreshold() {
       let updatedEnemies = [...combatState.enemies];
       let updatedCompanions = [...(combatState.companions || [])];
       let currentPlayerHp = combatState.playerCurrentHp;
+      const guard=defenseFor(combatState);
       const playerAc = calculatePlayerAC();
       const playerPos = combatState.playerCombatPosition || { q: 0, r: 0 };
       
@@ -9291,7 +8699,7 @@ export default function EchoingThreshold() {
             const otherEnemyPositions = updatedEnemies
               .filter(e => e.id !== boss.id && e.isActive)
               .map(e => ({ position: e.position, isActive: true }));
-            const hasFlanking = checkFlanking(boss.position, playerPos, otherEnemyPositions);
+            const hasFlanking = rules.flanking && checkFlanking(boss.position, playerPos, otherEnemyPositions);
             
             let attackRoll: number;
             if (hasFlanking) {
@@ -9468,7 +8876,7 @@ export default function EchoingThreshold() {
               combatState.playerIsUnconscious,
               !!combatState.playerConcentration,
               updatedCompanions,
-              updatedEnemies
+              updatedEnemies,guard
             );
             
             const attack = enemy.attacks[0];
@@ -9525,7 +8933,7 @@ export default function EchoingThreshold() {
       const damageResult = applyPlayerDamage(
         totalDamage, 
         combatState.playerCurrentHp, 
-        combatState.playerTemporaryHp, 
+        guard.temp,
         combatState.playerMaxHp
       );
       
@@ -9608,6 +9016,7 @@ export default function EchoingThreshold() {
           enemies: updatedEnemies,
           currentTurnIndex: newTurnIndex,
           combatLog: [...prev.combatLog, ...logs],
+          playerIsDodging:false,playerConditions:tick(guard.conditions),playerConcentration:guard.focus,attacksUsed:0,sneakUsed:false,
           playerActionUsed: false,
           playerBonusUsed: false,
           playerMovementUsed: 0,
@@ -9621,24 +9030,7 @@ export default function EchoingThreshold() {
         };
       });
       
-      if (totalDamage > 0 && combatState.playerConcentration) {
-        const conMod = getAbilityModifier(character.con || 10);
-        const profBonus = getProficiencyBonus(character.level);
-        const isProficientCon = (character.class || '').toLowerCase() === 'fighter' || 
-                                 (character.class || '').toLowerCase() === 'sorcerer';
-        const concentrationResult = rollConcentrationCheck(totalDamage, conMod, profBonus, isProficientCon);
-        logs.push(concentrationResult.message);
-        addActivityLog(concentrationResult.message, concentrationResult.success ? 'combat' : 'death');
-        
-        if (!concentrationResult.success) {
-          setCombatState(prev => prev ? { ...prev, playerConcentration: undefined } : null);
-          toast({
-            title: "Concentration Broken!",
-            description: `${combatState.playerConcentration.spellName} ends.`,
-            variant: "destructive"
-          });
-        }
-      }
+
       
       if (damageResult.massiveDamage) {
         addActivityLog(`MASSIVE DAMAGE! ${character.name} takes damage equal to or exceeding maximum HP - INSTANT DEATH!`, 'death');
@@ -10510,6 +9902,18 @@ export default function EchoingThreshold() {
           </div>
         </header>
 
+        <details className="mx-4 mt-2 rounded-lg border border-amber-700/60 bg-stone-950/90 text-amber-100 px-4 py-2 text-sm">
+          <summary className="cursor-pointer font-semibold">Table rules · {rules.edition} · {rules.flanking?"Flanking on":"Flanking off"}</summary>
+          <div className="flex flex-wrap gap-4 py-3 items-center">
+            <select aria-label="Rules edition" className="text-amber-100 bg-stone-900 p-2 rounded" value={rules.edition} onChange={e=>changeRules({edition:e.target.value as Rules["edition"]})}>
+              <option value="2014">2014</option><option value="2024">2024 preview</option>
+            </select>
+            {(["flanking","autoDodge","showDice"] as const).map((key,i)=>
+              <label key={key}><input type="checkbox" className="mr-2" checked={rules[key]} onChange={e=>changeRules({[key]:e.target.checked})}/>
+                {["Flanking advantage","Auto Uncanny Dodge","Show dice"][i]}</label>)}
+          </div>
+          <p className="text-stone-300">Saved on this device for this hero. The 2024 preview changes concentration limits, Stoneskin, Hunter’s Mark and Rage damage eligibility.</p>
+        </details>
         {activeCharacterQuest && activeQuest && (
           <div className="mx-4 mt-4 p-3 bg-amber-950/80 border border-amber-700 rounded-lg backdrop-blur-sm">
             <div className="flex items-center justify-between">

@@ -136,46 +136,26 @@ export function resolveDamage(
     modifier: 'normal',
   };
 
-  // Check for special resistances (nonmagical weapons)
-  if (specialResistances && PHYSICAL_DAMAGE_TYPES.includes(damage.type)) {
-    const hasNonmagicalResistance = specialResistances.some(sr => 
-      sr.includes('nonmagical') && sr.includes(damage.type)
-    );
-    if (hasNonmagicalResistance && !damage.isMagical) {
-      result.modifier = 'resistant';
-      result.modifierReason = 'Resistant to nonmagical ' + damage.type;
-    }
+  const mundane=!damage.isMagical && PHYSICAL_DAMAGE_TYPES.includes(damage.type);
+  const matches=(traits:string[])=>traits.some(raw=>{
+    const entry=raw.toLowerCase();
+    return entry===damage.type || (mundane && (entry==="nonmagical" ||
+      (entry.includes("nonmagical") && entry.includes(damage.type))));
+  });
+  const immune=matches(immunities);
+  const resistant=matches([...resistances,...(specialResistances??[])]);
+  const vulnerable=matches(vulnerabilities);
+  if(immune) return {...result,finalAmount:0,modifier:"immune",modifierReason:"Immunity"};
+  if(resistant){
+    result.finalAmount=Math.floor(result.finalAmount/2);
+    result.modifier="resistant";
+    result.modifierReason="Resistance";
   }
-
-  // Check immunity first (takes precedence)
-  if (immunities.includes(damage.type)) {
-    result.finalAmount = 0;
-    result.modifier = 'immune';
-    result.modifierReason = `Immune to ${damage.type}`;
-    return result;
+  if(vulnerable){
+    result.finalAmount*=2;
+    result.modifier=resistant?"normal":"vulnerable";
+    result.modifierReason=resistant?"Resistance then vulnerability":"Vulnerability";
   }
-
-  // Check resistance
-  if (resistances.includes(damage.type)) {
-    result.finalAmount = Math.floor(damage.amount / 2);
-    result.modifier = 'resistant';
-    result.modifierReason = `Resistant to ${damage.type}`;
-  }
-
-  // Check vulnerability (applied after resistance per PHB)
-  if (vulnerabilities.includes(damage.type)) {
-    // If both resistant and vulnerable, they cancel out (back to normal)
-    if (result.modifier === 'resistant') {
-      result.finalAmount = damage.amount;
-      result.modifier = 'normal';
-      result.modifierReason = 'Resistance and vulnerability cancel';
-    } else {
-      result.finalAmount = damage.amount * 2;
-      result.modifier = 'vulnerable';
-      result.modifierReason = `Vulnerable to ${damage.type}`;
-    }
-  }
-
   return result;
 }
 
