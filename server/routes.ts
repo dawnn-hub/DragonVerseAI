@@ -1,3 +1,4 @@
+import {spendSlot} from "./spellSlots";
 import {registerStrikes} from "./weaponStrikes";
 import { claimExpeditionReward } from "./expeditionRewards";
 import type { Express } from "express";
@@ -3878,6 +3879,7 @@ export async function registerRoutes(
   // Setup custom authentication
   await setupAuth(app);
   registerStrikes(app,isAuthenticated);
+  app.post("/api/threshold/:characterId/spend-slot",isAuthenticated,spendSlot);
   app.post("/api/threshold/:characterId/rewards", isAuthenticated, claimExpeditionReward);
   
   // Register trade skill routes (Bunny Berry Hills crafting zone)

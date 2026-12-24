@@ -75,3 +75,22 @@ for(const monster of Object.values(MONSTER_REGISTRY)) for(const attack of monste
   count++;
 }
 console.log({damageCases:total,monsterAttacks:count});
+
+import {nextCast,spellBudget} from "../shared/rulesEngine/casting.ts";
+assert.equal(fixed([18]).attack(base).canShield,true);
+assert.equal(fixed([20]).attack(base).canShield,false);
+assert.equal(fixed([18]).attack({...base,defender:conditions("shield")}).hit,false);
+assert.equal(fixed([18]).attack({...base,defender:conditions("slow")}).canDodge,false);
+assert.equal(fixed([18,19]).attack({...base,attacker:conditions("invisible")}).canDodge,false);
+const mage={class:"wizard",level:3,spells:{prepared:["Shield"],slotsUsed:{"1":4}}};
+assert.equal(spellBudget(mage).shieldTier,2);
+assert.equal(spellBudget({...mage,spells:{prepared:["Sleep"],known:["Shield"]}}).shieldTier,null);
+for(const edition of ["2014","2024"]){
+  const bonus=nextCast(edition,undefined,true,1);
+  assert.ok(nextCast(edition,bonus,false,0));
+  assert.equal(nextCast(edition,bonus,false,1),null);
+  const action=nextCast(edition,undefined,false,1);
+  assert.equal(nextCast(edition,action,true,1),null);
+  assert.equal(!!nextCast(edition,action,true,0),edition==="2024");
+}
+console.log("Reaction eligibility, Shield slots and turn spell limits passed");

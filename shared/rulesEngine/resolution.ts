@@ -101,16 +101,18 @@ export function createResolver(die:Die, rules:Rules=defaults) {
     const naturalCrit=test.kept>=(a.criticalAt??20);
     let hit=naturalCrit||(test.kept!==1&&test.total>=ac);
     let reaction:Attack["reaction"];
-    if(hit&&!cannotAct(target)&&!target.has("blinded")&&!unseen(own)){
-      if(a.reaction==="shield"&&!naturalCrit&&test.total<ac+5&&!target.has("shield")){
-        reaction="shield"; hit=false;
-        events.push({kind:"reaction",message:"Shield interrupts the hit · AC "+ac+" → "+(ac+5)});
-      } else if(a.reaction==="uncanny_dodge"&&rules.autoDodge) reaction="uncanny_dodge";
-    }
+    const canReact=hit&&!cannotAct(target)&&!target.has("no_reactions")&&!target.has("slow")&&!target.has("surprised");
+    const canShield=canReact&&!naturalCrit&&test.total<ac+5&&!target.has("shield");
+    const canDodge=canReact&&!target.has("blinded")&&!target.has("blindness")&&!unseen(own);
+    if(a.reaction==="shield"&&canShield){
+      reaction="shield"; hit=false;
+      events.push({kind:"reaction",message:"Shield interrupts the hit · AC "+ac+" → "+(ac+5)});
+    } else if(a.reaction==="uncanny_dodge"&&rules.autoDodge&&canDodge) reaction="uncanny_dodge";
     const critical=hit&&(naturalCrit||(a.close&&["paralyzed","unconscious","hold_person"].some(k=>target.has(k))));
     events.push({kind:"attack",message:title+" · "+test.total+" vs AC "+(ac+(reaction==="shield"?5:0))+
       (a.cover?" (cover +"+a.cover+")":"")+" · "+(critical?"CRITICAL":hit?"HIT":"MISS")});
-    return {hit,critical,reaction,mode:test.mode};
+    return {hit,critical,reaction,mode:test.mode,ac,total:test.total,
+      canShield:canShield&&!reaction,canDodge:canDodge&&!reaction};
   }
   function save(name:string,key:string,bonus:number,dc:number,list:Status[]=[],cover=0){
     const ids=active(list);

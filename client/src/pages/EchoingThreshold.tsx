@@ -1,3 +1,5 @@
+import {getSpellByName} from "@shared/data/spellRegistry";
+import {nextCast,spellBudget,type CastHistory} from "@shared/rulesEngine/casting";
 import {RollSharing} from "@/components/RollSharing";
 import type {StrikeResult} from "@shared/rulesEngine/strike";
 import {getRageUses} from "@shared/data/classAbilityRegistry";
@@ -25,8 +27,6 @@ import {
   calculateSpellDamage, 
   calculateSpellHealing,
   rollSpellHealing,
-  hasAvailableSpellSlot, 
-  consumeSpellSlot,
   CLASS_SPELLCASTING,
   getAbilityModifier,
   type SpellEffect 
@@ -320,6 +320,7 @@ interface CombatEnemy {
 }
 
 interface CombatState {
+  casts?:CastHistory;
   battle:string;
   attacksUsed?:number;
   sneakUsed?:boolean;
@@ -2209,6 +2210,37 @@ export default function EchoingThreshold() {
     try{localStorage.setItem(preferenceKey,JSON.stringify(next))}catch{}
   };
   const resolvingTurns=useRef(false);
+  type Reaction="shield"|"dodge"|"pass";
+  const pending=useRef<((choice:Reaction)=>void)|null>(null);
+  const [prompt,setPrompt]=useState<{
+    attacker:string;attack:string;total:number;ac:number;critical:boolean;shield:number|null;dodge:boolean;
+  }|null>(null);
+  const chooseReaction=(choice:Reaction)=>{
+    const resolve=pending.current;
+    pending.current=null;
+    setPrompt(null);
+    resolve?.(choice);
+  };
+  useEffect(()=>()=>{pending.current?.("pass");pending.current=null},[]);
+  const reactionDialog=prompt&&(
+    <dialog ref={node=>{if(node&&!node.open)node.showModal()}} aria-labelledby="reaction-label"
+      onCancel={e=>{e.preventDefault();chooseReaction("pass")}}
+      className="m-auto max-w-[min(26rem,92vw)] rounded-xl border border-amber-600 bg-stone-950 text-amber-50 p-5 shadow-xl backdrop:bg-black/65">
+      <h2 id="reaction-label" className="text-xl font-serif text-amber-300">Use your reaction?</h2>
+      <p className="my-3">{prompt.attacker} · {prompt.attack} · {prompt.total} vs AC {prompt.ac}
+        {prompt.critical?" · Critical hit":" · Hit"}</p>
+      <p className="text-sm text-stone-300 mb-4">Damage hasn’t been rolled. You regain your reaction at the start of your turn.</p>
+      <div className="grid gap-2">
+        {prompt.shield&&<button className="rounded border border-amber-600 p-3 hover:bg-amber-900" onClick={()=>chooseReaction("shield")}>
+          Shield · Spend a level {prompt.shield} slot<br/>Block this hit and gain +5 AC until your turn
+        </button>}
+        {prompt.dodge&&<button className="rounded border border-amber-600 p-3 hover:bg-amber-900" onClick={()=>chooseReaction("dodge")}>
+          Uncanny Dodge · Halve this attack’s damage
+        </button>}
+        <button className="rounded p-2 hover:bg-stone-800" onClick={()=>chooseReaction("pass")}>Take the hit · Keep reaction</button>
+      </div>
+    </dialog>
+  );
   
   const [selectedNpc, setSelectedNpc] = useState<NPC | null>(null);
   const [showQuestDialog, setShowQuestDialog] = useState(false);
@@ -4392,7 +4424,23 @@ export default function EchoingThreshold() {
   };
 
 
-  const processSingleEnemyTurn = (
+  const paySlot=useCallback(async(spell:string,tier:number,reaction=false)=>{
+    if(!tier) return true;
+    if(!character) return false;
+    const expectedUsed=spellBudget(character).used[tier]??0;
+    try{
+      const response=await fetch("/api/threshold/"+character.id+"/spend-slot",{
+        method:"POST",headers:{"Content-Type":"application/json"},signal:AbortSignal.timeout(10000),
+        body:JSON.stringify({spell,tier,expectedUsed,reaction})
+      });
+      if(response.ok) return true;
+    }catch{/* Re-read the slot count after an interrupted request. */}
+    finally{await queryClient.invalidateQueries({queryKey:["threshold-session",id]})}
+    toast({title:"Could not confirm the spell slot",description:"Check your remaining slots before retrying.",variant:"destructive"});
+    return false;
+  },[character,id,toast]);
+
+  const processSingleEnemyTurn = async (
     enemy: CombatEnemy,
     playerPos: CombatPosition,
     playerAC: number,
@@ -4402,13 +4450,13 @@ export default function EchoingThreshold() {
     playerIsConcentrating: boolean,
     companions: CombatCompanion[],
     allEnemies: CombatEnemy[], guard=defenseFor()
-  ): {
+  ): Promise<{
     updatedEnemy: CombatEnemy;
     updatedCompanions: CombatCompanion[];
     playerNewHP: number;
     logs: string[];
     damageToPlayer: number;
-  } => {
+  }> => {
     if(cannotAct(active(enemy.conditions))){
       const held=enemy.conditions.find(c=>c.id==="hold_person");
       const engine=createResolver(liveDie,rules);
@@ -4584,7 +4632,8 @@ export default function EchoingThreshold() {
       if(player&&guard.rage) conditions.push(status("rage"));
       const roll=createResolver(liveDie,rules);
       const distance=aiHexDistance(newPosition,selectedTarget.position)*5;
-      const reaction=player&&character?.class.toLowerCase()==="rogue"&&character.level>=5&&!guard.reacted;
+      const eligible=player&&currentPlayerHP>0&&!guard.reacted;
+      const reaction=eligible&&character?.class.toLowerCase()==="rogue"&&character.level>=5;
       const hit=roll.attack({
         actor:enemy.name,weapon:bestAttack.name,target:targetName,ac:selectedTarget.ac,close:distance<=5,
         mageBase:player&&character?13+getAbilityMod(character.dex):undefined,
@@ -4593,6 +4642,24 @@ export default function EchoingThreshold() {
         disadvantages:!isMelee&&distance<=5?["close range"]:[],
         reaction:reaction?"uncanny_dodge":undefined
       });
+      if(eligible&&character&&hit.hit&&!hit.reaction){
+        const shield=hit.canShield&&!guard.rage&&!active(conditions).has("silenced")?spellBudget(character).shieldTier:null;
+        const dodge=!!reaction&&hit.canDodge;
+        if(shield||dodge){
+          const choice=await new Promise<Reaction>(resolve=>{
+            pending.current=resolve;
+            setPrompt({attacker:enemy.name,attack:bestAttack.name,ac:hit.ac,total:hit.total,critical:hit.critical,shield,dodge});
+          });
+          if(choice==="shield"&&shield){
+            if(await paySlot("Shield",shield,true)){
+              guard.reacted=true;
+              guard.conditions=[...guard.conditions,status("shield")];
+              hit.hit=false;
+              roll.events.push({kind:"reaction",message:"Shield · level "+shield+" slot · AC "+hit.ac+" → "+(hit.ac+5)+" · MISS"});
+            }else roll.events.push({kind:"effect",message:"Shield unavailable · hit stands"});
+          }else if(choice==="dodge"&&dodge) hit.reaction="uncanny_dodge";
+        }
+      }
       if(hit.hit){
         const raw=MONSTER_REGISTRY[enemy.templateId??""]?.attacks.find(a=>a.name===bestAttack.name);
         const traits=player&&character?getRacialTraits(character.subrace||character.race)??getRacialTraits(character.race):null;
@@ -4600,7 +4667,7 @@ export default function EchoingThreshold() {
           {conditions,resistances:traits?.resistances,immunities:traits?.immunities,temporaryHp:player?guard.temp:companion?.temporaryHp},
           {critical:hit.critical,uncanny:hit.reaction==="uncanny_dodge"});
         if(player){
-          if(hit.reaction&&damage.total) guard.reacted=true;
+          if(hit.reaction) guard.reacted=true;
           guard.temp=damage.temporaryHp;
           currentPlayerHP=Math.max(0,currentPlayerHP-damage.hpLoss);
           damageToPlayer=damage.hpLoss;
@@ -4632,7 +4699,7 @@ export default function EchoingThreshold() {
     };
   };
 
-  const processFirstEnemyTurns = (
+  const processFirstEnemyTurns = async (
     enemies: CombatEnemy[], 
     turnOrder: { id: string; type: "player" | "enemy" | "companion"; initiative: number }[], 
     initialHp: number,
@@ -4664,7 +4731,7 @@ export default function EchoingThreshold() {
     for(const entry of turnOrder.slice(0,playerTurnIndex)){
       const enemy=updatedEnemies.find(e=>e.id===entry.id);
       if(!enemy||entry.type!=="enemy") continue;
-      const turn=processSingleEnemyTurn(enemy,playerCombatPos,playerAC,newPlayerHp,charMaxHp,newPlayerHp<=0,false,updatedCompanions,updatedEnemies,guard);
+      const turn=await processSingleEnemyTurn(enemy,playerCombatPos,playerAC,newPlayerHp,charMaxHp,newPlayerHp<=0,false,updatedCompanions,updatedEnemies,guard);
       updatedEnemies=updatedEnemies.map(e=>e.id===enemy.id?turn.updatedEnemy:e);
       updatedCompanions=turn.updatedCompanions;
       newPlayerHp=turn.playerNewHP;
@@ -4692,7 +4759,7 @@ export default function EchoingThreshold() {
         currentTurnIndex: playerTurnIndex >= 0 ? playerTurnIndex : 0,
         combatLog: [...prev.combatLog, ...logs],
         playerActionUsed: false,
-        playerBonusUsed: false,
+        playerBonusUsed: false,casts:undefined,
         playerMovementUsed: 0,
         playerIsUnconscious:newPlayerHp<=0,
         playerCurrentHp: newPlayerHp,
@@ -5729,7 +5796,7 @@ export default function EchoingThreshold() {
             800
           );
           
-          const enemyTurnResult = processSingleEnemyTurn(
+          const enemyTurnResult = await processSingleEnemyTurn(
             enemy,
             playerPos,
             playerAc,
@@ -5834,7 +5901,7 @@ export default function EchoingThreshold() {
         playerConditions:effects,playerConcentration:guard.focus,playerHasUsedReaction:false,
         attacksUsed:0,sneakUsed:false,
         playerActionUsed: false,
-        playerBonusUsed: false,
+        playerBonusUsed: false,casts:undefined,
         playerMovementUsed: 0,
         playerCurrentHp: currentPlayerHp,
         roundNumber: newRoundNumber,
@@ -5918,7 +5985,7 @@ export default function EchoingThreshold() {
     if(resolvingTurns.current||cannotAct(active(combatState.playerConditions))) return false;
 
     if(combatState.playerIsRaging) {toast({title:"Cannot cast during Rage"});return false;}
-    isBonusAction=isBonusAction||/^(healing word|misty step|hex|hunter.s mark|shield of faith|divine favor)$/i.test(spellName);
+    isBonusAction=isBonusAction||getSpellByName(spellName)?.castingTime==="bonus action"||/^(healing word|misty step|hex|hunter.s mark|shield of faith|divine favor)$/i.test(spellName);
     if(!isBonusAction&&combatState.attacksUsed) {toast({title:"Attack action in progress"});return false;}
     // Check action economy
     if (isBonusAction) {
@@ -5943,29 +6010,23 @@ export default function EchoingThreshold() {
     // Determine cast level (use spell's base level if not specified or if cantrip)
     const castLevel = castTier(spellEffect.level, spellLevel, getSpellSlots(character.class, character.level));
     
-    // Check spell slot availability for non-cantrips
-    const characterSpells = character.spells as { 
-      prepared?: string[]; known?: string[]; cantripsKnown?: string[];
-      slotsMax?: Record<string, number>; slotsUsed?: Record<string, number>;
-    } | null;
-    
-    // Fallback: If character has no spell slots data, calculate from class/level
-    const calculatedSlots = getSpellSlots(character.class.toLowerCase(), character.level);
-    const calculatedSlotsMax: Record<string, number> = {};
-    for (const [level, count] of Object.entries(calculatedSlots)) {
-      calculatedSlotsMax[level.toString()] = count;
-    }
-    
-    const slotsMax = (characterSpells?.slotsMax && Object.keys(characterSpells.slotsMax).length > 0) 
-      ? characterSpells.slotsMax 
-      : calculatedSlotsMax;
-    const slotsUsed = characterSpells?.slotsUsed || {};
-    
-    if (castLevel > 0 && !hasAvailableSpellSlot(slotsUsed, slotsMax, castLevel)) {
-      toast({ title: "No Spell Slots", description: `No level ${castLevel} slots remaining.`, variant: "destructive" });
+    if(spellName.trim().toLowerCase()==="shield"){
+      toast({title:"Shield is a reaction",description:"You’ll be prompted when Shield can block a hit."});
       return false;
     }
-    
+    const casts=nextCast(rules.edition,combatState.casts,isBonusAction,castLevel);
+    if(!casts){
+      toast({title:"Spell limit reached",description:rules.edition==="2014"?
+        "A bonus-action spell can only be paired with an action cantrip.":"Only one spell slot can be spent on your turn."});
+      return false;
+    }
+    const spend=async()=>{
+      if(!castLevel) return true;
+      resolvingTurns.current=true;
+      try{return await paySlot(spellName,castLevel)}
+      finally{resolvingTurns.current=false}
+    };
+
     // Get spellcasting modifier
     const spellAbilityScore = getSpellcastingAbilityScore(character);
     const spellMod = getAbilityMod(spellAbilityScore);
@@ -5990,6 +6051,15 @@ export default function EchoingThreshold() {
     
     // HEALING SPELLS
     if (spellEffect.type === 'healing' && spellEffect.healing) {
+      if(targetCompanionId){
+        const ally=combatState.companions?.find(c=>c.id===targetCompanionId||c.id==="companion-"+targetCompanionId);
+        const range=spellEffect.range?.toLowerCase();
+        const feet=range?.includes("touch")?5:parseInt(range??"",10);
+        if(!ally||spellEffect.selfOnly||companionHexDistance(combatState.playerCombatPosition,ally.position)*5>feet){
+          toast({title:"Select a valid ally in healing range"});return false;
+        }
+      }
+      if(!await spend()) return false;
       // Roll healing with guaranteed minimum of 1 HP
       const healResult = rollSpellHealing(spellEffect, castLevel, spellMod);
       const totalHealing = healResult.total;
@@ -6028,7 +6098,7 @@ export default function EchoingThreshold() {
           // Update combat state with healed companion
           setCombatState({
             ...combatState,
-            companions: updatedCompanions,
+            companions: updatedCompanions,casts,playerConditions,playerConcentration:focus,
             playerActionUsed: isBonusAction ? combatState.playerActionUsed : true,
             playerBonusUsed: isBonusAction ? true : combatState.playerBonusUsed,
             combatLog: [...combatState.combatLog, `${character.name} casts ${spellName} on ${targetCompanion.name}! Healing: ${rollBreakdown}. Restored ${actualHealing} HP.`],
@@ -6041,26 +6111,6 @@ export default function EchoingThreshold() {
             description: `${targetCompanion.name} healed ${actualHealing} HP! (${rollBreakdown})`
           });
           
-          // Consume spell slot and return early
-          if (castLevel > 0) {
-            const newSlotsUsed = consumeSpellSlot(slotsUsed, castLevel);
-            try {
-              await fetch(`/api/characters/${character.id}`, {
-                method: 'PATCH',
-                headers: { 'Content-Type': 'application/json' },
-                credentials: 'include',
-                body: JSON.stringify({ 
-                  spells: { 
-                    ...characterSpells, 
-                    slotsUsed: newSlotsUsed 
-                  } 
-                })
-              });
-              queryClient.invalidateQueries({ queryKey: ["threshold-session", id] });
-            } catch (err) {
-              console.error('Failed to update spell slots:', err);
-            }
-          }
           return true;
         }
       } 
@@ -6103,6 +6153,7 @@ export default function EchoingThreshold() {
       if(!targets.length){
         toast({title:"Select a living enemy in range",variant:"destructive"});return false;
       }
+      if(!await spend()) return false;
       const formula=dmgCalc.dice+"d"+dmgCalc.sides+(dmgCalc.bonus>=0?"+":"")+dmgCalc.bonus;
       const common=area?engine.roll(spellName,dmgCalc.sides,dmgCalc.dice,dmgCalc.bonus).total:undefined;
       for(const target of targets){
@@ -6139,6 +6190,11 @@ export default function EchoingThreshold() {
         const engine=createResolver(liveDie,rules);
         const immune=condition.id==="hold_person"&&(target.creatureType!=="humanoid"||target.conditionImmunities.includes("paralyzed"));
         if(immune) {toast({title:"Invalid target for Hold Person"});return false;}
+        const feet=spellEffect.range?.toLowerCase().includes("touch")?5:parseInt(spellEffect.range??"",10);
+        if(companionHexDistance(combatState.playerCombatPosition,target.position)*5>feet){
+          toast({title:"Target out of spell range"});return false;
+        }
+        if(!await spend()) return false;
         if(!save||!engine.save(target.name,save,monsterSave(target,save),getSpellSaveDC(character),target.conditions)){
           const applied={...condition,source:character.id,saveDC:getSpellSaveDC(character),saveType:save};
           updatedEnemies=updatedEnemies.map(e=>e.id===target.id?{...e,conditions:[...e.conditions.filter(c=>c.id!==condition.id),applied]}:e);
@@ -6146,31 +6202,14 @@ export default function EchoingThreshold() {
         } else focus=undefined;
         combatLogs.push(...publish(engine.events));
       }else{
+        if(!await spend()) return false;
         playerConditions=[...playerConditions.filter(c=>c.id!==condition.id),{...condition,source:character.id}];
         combatLogs.push(character.name+" gains "+condition.name+" for "+condition.duration+" rounds");
       }
     }
 
     
-    // Consume spell slot for non-cantrips
-    if (castLevel > 0) {
-      const newSlotsUsed = consumeSpellSlot(slotsUsed, castLevel);
-      const remaining = (slotsMax[castLevel.toString()] || 0) - (newSlotsUsed[castLevel.toString()] || 0);
-      combatLogs.push(`(Level ${castLevel} slot used. ${remaining} remaining)`);
-      
-      resolvingTurns.current=true;
-      try {
-        const saved=await fetch(`/api/characters/${character.id}`,{
-          method:"PATCH",headers:{"Content-Type":"application/json"},credentials:"include",
-          body:JSON.stringify({spells:{slotsUsed:newSlotsUsed}})
-        });
-        if(!saved.ok) throw Error("Failed to spend spell slot");
-        await queryClient.invalidateQueries({queryKey:["threshold-session",id]});
-      } catch {
-        toast({title:"Spell slot could not be saved",variant:"destructive"});
-        return false;
-      } finally {resolvingTurns.current=false;}
-    }
+    if(castLevel) combatLogs.push("Level "+castLevel+" slot spent.");
 
     // Check for defeated enemies
     const defeatedEnemies = updatedEnemies.filter(e => e.currentHp <= 0 && combatState.enemies.find(orig => orig.id === e.id && orig.currentHp > 0));
@@ -6182,7 +6221,7 @@ export default function EchoingThreshold() {
     // Update combat state
     setCombatState({
       ...combatState,
-      playerConditions,playerConcentration:focus,
+      casts,playerConditions,playerConcentration:focus,
       enemies: updatedEnemies,
       playerCurrentHp: newPlayerHp,
       playerActionUsed: isBonusAction ? combatState.playerActionUsed : true,
@@ -6199,7 +6238,7 @@ export default function EchoingThreshold() {
     }
     
     return true;
-  }, [character, combatState, addDiceRoll, addActivityLog, toast, id, endCombatGlobal, getSpellcastingAbilityScore, getSpellAttackBonus, getSpellSaveDC, partyMembers, setPartyMembers,rules,publish]);
+  }, [character, combatState, addDiceRoll, addActivityLog, toast, id, endCombatGlobal, getSpellcastingAbilityScore, getSpellAttackBonus, getSpellSaveDC, partyMembers, setPartyMembers,rules,publish,paySlot]);
 
   const useCombatAbility=useCallback((name:string)=>{
     if(!character || !combatState || !isPlayerTurnGlobal || resolvingTurns.current ||
@@ -6572,6 +6611,7 @@ export default function EchoingThreshold() {
     if (useNewExploration && explorationChar) {
       return (
         <>
+        {reactionDialog}
         {waitingForStrike && <div role="status" className="fixed inset-0 z-[150] grid place-items-center bg-black/20 text-amber-100">Rolling attack…</div>}
         {rules.showDice && rollCard.length>0 && <div className="fixed pointer-events-none z-[75] left-1/2 -translate-x-1/2 top-[16%] w-[min(90vw,440px)] bg-stone-950/95 rounded-xl border border-amber-600 text-amber-50 p-3 shadow-xl" role="status" data-testid="roll-breakdown">
           {rollCard.slice(-8).map((event,i)=>event.kind==="roll"?
@@ -6782,34 +6822,17 @@ export default function EchoingThreshold() {
                 return;
               }
               
-              const characterSpells = character.spells as {
-                slotsUsed?: Record<string, number>;
-                slotsMax?: Record<string, number>;
-              } | null;
-              
-              const calculatedSlots = getSpellSlots(character.class.toLowerCase(), character.level);
-              const calculatedSlotsMax: Record<string, number> = {};
-              for (const [lvl, count] of Object.entries(calculatedSlots)) {
-                calculatedSlotsMax[lvl.toString()] = count;
+              if(spellName.trim().toLowerCase()==="shield"){
+                toast({title:"Shield is available as a reaction in combat"});return;
               }
-              
-              const slotsUsed = characterSpells?.slotsUsed || {};
-              const slotsMax = (characterSpells?.slotsMax && Object.keys(characterSpells.slotsMax).length > 0) 
-                ? characterSpells.slotsMax 
-                : calculatedSlotsMax;
-              
-              // Check spell slot availability for non-cantrips
-              if (castLevel > 0) {
-                if (!hasAvailableSpellSlot(slotsUsed, slotsMax, castLevel)) {
-                  toast({
-                    title: "No Spell Slots",
-                    description: `No level ${castLevel} spell slots remaining!`,
-                    variant: "destructive"
-                  });
-                  return;
-                }
+              if(!spellEffect||spellEffect.type!=="healing"||!spellEffect.healing){
+                toast({title:"This spell needs a combat encounter",description:"No spell slot spent."});return;
               }
-              
+              if(resolvingTurns.current) return;
+              resolvingTurns.current=true;
+              try{if(!await paySlot(spellName,castLevel))return}
+              finally{resolvingTurns.current=false}
+
               // Calculate spellcasting modifier based on class
               const classToAbility: Record<string, 'int' | 'wis' | 'cha'> = {
                 wizard: 'int', artificer: 'int',
@@ -6827,118 +6850,36 @@ export default function EchoingThreshold() {
               let totalResult = 0;
               let effectDescription = '';
               
-              if (spellEffect) {
-                if (spellEffect.type === 'damage' && spellEffect.damage) {
-                  const dmg = calculateSpellDamage(spellEffect, castLevel, character.level, spellMod);
-                  diceCount = dmg.dice;
-                  diceSides = dmg.sides;
-                  // Roll the dice
-                  for (let i = 0; i < diceCount; i++) {
-                    diceResult += Math.floor(Math.random() * diceSides) + 1;
-                  }
-                  totalResult = diceResult + dmg.bonus;
-                  effectDescription = `${totalResult} ${spellEffect.damage.type} damage`;
-                  
-                  // Show dice roll - map to standard die types
-                  const dieType = diceSides === 4 ? 'd4' : diceSides === 6 ? 'd6' : diceSides === 8 ? 'd8' : diceSides === 10 ? 'd10' : diceSides === 12 ? 'd12' : 'd20';
-                  addDiceRoll(dieType, diceResult, {
-                    modifier: dmg.bonus,
-                    label: `${spellName} damage`
-                  });
-                  
-                  addActivityLog(`${character.name} casts ${spellName} for ${effectDescription}!`, 'damage', {
-                    attacker: character.name,
-                    damage: totalResult
-                  });
-                  
-                } else if (spellEffect.type === 'healing' && spellEffect.healing) {
-                  const heal = calculateSpellHealing(spellEffect, castLevel, spellMod);
-                  diceCount = heal.dice;
-                  diceSides = heal.sides;
-                  // Roll the dice
-                  for (let i = 0; i < diceCount; i++) {
-                    diceResult += Math.floor(Math.random() * diceSides) + 1;
-                  }
-                  totalResult = diceResult + heal.bonus;
-                  
-                  // Apply healing to character HP
-                  const maxHp = calculateMaxHP(character);
-                  const currentHp = expedition.hp ?? maxHp;
-                  const newHp = Math.min(currentHp + totalResult, maxHp);
-                  const actualHealing = newHp - currentHp;
-                  setExpedition(old=>({...old,hp:newHp}));
-                  effectDescription = `${actualHealing} HP healed`;
-                  
-                  // Show dice roll - map to standard die types
-                  const dieType = diceSides === 4 ? 'd4' : diceSides === 6 ? 'd6' : diceSides === 8 ? 'd8' : diceSides === 10 ? 'd10' : diceSides === 12 ? 'd12' : 'd20';
-                  addDiceRoll(dieType, diceResult, {
-                    modifier: heal.bonus,
-                    label: `${spellName} healing`
-                  });
-                  
-                  addActivityLog(`${character.name} casts ${spellName} and restores ${actualHealing} HP! (${currentHp} → ${newHp})`, 'heal', {
-                    attacker: character.name,
-                    healing: actualHealing
-                  });
-                  
-                  // Persist HP change - included with spell slot update below
-                  
-                } else {
-                  // Buff/debuff/control spells
-                  effectDescription = spellEffect.concentration ? 'Concentration' : 'Active';
-                  addActivityLog(`${character.name} casts ${spellName}. ${spellEffect.condition ? `Target is ${spellEffect.condition}.` : ''}`, 'combat', {
-                    attacker: character.name
-                  });
-                }
-              } else {
-                // Unknown spell - show generic message
-                addActivityLog(`${character.name} casts ${spellName}.`, 'combat', {
-                  attacker: character.name
-                });
+              const heal = calculateSpellHealing(spellEffect, castLevel, spellMod);
+              diceCount = heal.dice;
+              diceSides = heal.sides;
+              // Roll the dice
+              for (let i = 0; i < diceCount; i++) {
+                diceResult += Math.floor(Math.random() * diceSides) + 1;
               }
+              totalResult = diceResult + heal.bonus;
               
-              // Consume spell slot for non-cantrips
-              if (castLevel > 0) {
-                const newSlotsUsed = consumeSpellSlot(slotsUsed, castLevel);
-                const remaining = (slotsMax[castLevel.toString()] || 0) - (newSlotsUsed[castLevel.toString()] || 0);
-                
-                toast({
-                  title: `${spellName}`,
-                  description: effectDescription || 'Spell cast!',
-                });
-                
-                // Update character spell slots via API
-                try {
-                  await fetch(`/api/characters/${character.id}`, {
-                    method: 'PATCH',
-                    headers: { 'Content-Type': 'application/json' },
-                    credentials: 'include',
-                    body: JSON.stringify({ 
-                      spells: { 
-                        ...characterSpells, 
-                        slotsUsed: newSlotsUsed 
-                      } 
-                    })
-                  });
-                  queryClient.invalidateQueries({ queryKey: ["threshold-session", id] });
-                  
-                  if (remaining === 0) {
-                    toast({
-                      title: "Spell Slots Depleted",
-                      description: `No more level ${castLevel} slots remaining.`,
-                      variant: "destructive"
-                    });
-                  }
-                } catch (err) {
-                  console.error('Failed to update spell slots:', err);
-                }
-              } else {
-                // Cantrip - no slot consumed
-                toast({
-                  title: `${spellName}`,
-                  description: effectDescription || 'Cantrip cast!'
-                });
-              }
+              // Apply healing to character HP
+              const maxHp = calculateMaxHP(character);
+              const currentHp = expedition.hp ?? maxHp;
+              const newHp = Math.min(currentHp + totalResult, maxHp);
+              const actualHealing = newHp - currentHp;
+              setExpedition(old=>({...old,hp:newHp}));
+              effectDescription = `${actualHealing} HP healed`;
+              
+              // Show dice roll - map to standard die types
+              const dieType = diceSides === 4 ? 'd4' : diceSides === 6 ? 'd6' : diceSides === 8 ? 'd8' : diceSides === 10 ? 'd10' : diceSides === 12 ? 'd12' : 'd20';
+              addDiceRoll(dieType, diceResult, {
+                modifier: heal.bonus,
+                label: `${spellName} healing`
+              });
+              
+              addActivityLog(`${character.name} casts ${spellName} and restores ${actualHealing} HP! (${currentHp} → ${newHp})`, 'heal', {
+                attacker: character.name,
+                healing: actualHealing
+              });
+              
+              toast({title:spellName,description:effectDescription});
             }}
             lastDiceRoll={rules.showDice && diceRolls.length > 0 ? {
               diceType: parseInt(diceRolls[diceRolls.length - 1].dieType.replace('d', '')) || 20,
@@ -7354,6 +7295,7 @@ export default function EchoingThreshold() {
           </div>
         </header>
         
+        {reactionDialog}
         {/* Turn Progress Wheel for combat - uses legacy turnProgressState */}
         {isInCombat && (
           <TurnProgressWheel
@@ -8833,7 +8775,7 @@ export default function EchoingThreshold() {
             }
             
             // Use processSingleEnemyTurn for proper individual enemy processing
-            const enemyTurnResult = processSingleEnemyTurn(
+            const enemyTurnResult = await processSingleEnemyTurn(
               enemy,
               playerPos,
               playerAc,
@@ -8984,7 +8926,7 @@ export default function EchoingThreshold() {
           combatLog: [...prev.combatLog, ...logs],
           playerIsDodging:false,playerConditions:tick(guard.conditions),playerConcentration:guard.focus,attacksUsed:0,sneakUsed:false,
           playerActionUsed: false,
-          playerBonusUsed: false,
+          playerBonusUsed: false,casts:undefined,
           playerMovementUsed: 0,
           playerCurrentHp: deathSaveUpdates.playerCurrentHp ?? damageResult.newHp,
           playerTemporaryHp: damageResult.newTempHp,
@@ -9223,6 +9165,7 @@ export default function EchoingThreshold() {
           </div>
         </header>
         
+        {reactionDialog}
         <TurnProgressWheel
           isVisible={turnProgressState.isVisible}
           currentTurn={turnProgressState.currentActor}
@@ -9876,9 +9819,9 @@ export default function EchoingThreshold() {
             </select>
             {(["flanking","autoDodge","showDice"] as const).map((key,i)=>
               <label key={key}><input type="checkbox" className="mr-2" checked={rules[key]} onChange={e=>changeRules({[key]:e.target.checked})}/>
-                {["Flanking advantage","Auto Uncanny Dodge","Show dice"][i]}</label>)}
+                {["Flanking advantage","Auto Uncanny Dodge (off to ask)","Show dice"][i]}</label>)}
           </div>
-          <p className="text-stone-300">Saved on this device for this hero. The 2024 preview changes concentration limits, Stoneskin, Hunter’s Mark and Rage damage eligibility.</p>
+          <p className="text-stone-300">Saved on this device for this hero. The 2024 preview changes concentration limits, Stoneskin, Hunter’s Mark and Rage damage eligibility, plus the one-slot-per-turn rule.</p>
         </details>
         <RollSharing key={character.id} characterId={character.id}/>
         {activeCharacterQuest && activeQuest && (

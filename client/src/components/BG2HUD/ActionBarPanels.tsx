@@ -329,7 +329,8 @@ export function SpellPanel({
                         const needsTarget = requiresTarget(spell.name);
                         const canCast = tierFor(level) !== undefined;
                         const hasValidTarget = !needsTarget || selectedTargetId;
-                        const isDisabled = !canCast || (level > 0 && needsTarget && !hasValidTarget);
+                        const isReaction=spell.name.trim().toLowerCase()==="shield";
+                        const isDisabled = isReaction || !canCast || (level > 0 && needsTarget && !hasValidTarget);
                         
                         return (
                           <button
@@ -347,7 +348,7 @@ export function SpellPanel({
                               <SchoolIcon className="w-4 h-4" />
                             </div>
                             <span className="text-amber-100 font-serif text-sm flex-1 text-left">
-                              {formatSpellName(spell.name)}
+                              {formatSpellName(spell.name)}{isReaction?" · Reaction":""}
                             </span>
                             {spell.concentration && (
                               <span title="Concentration"><CircleDot className="w-3 h-3 text-purple-400" /></span>
