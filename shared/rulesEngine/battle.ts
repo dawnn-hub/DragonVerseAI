@@ -12,6 +12,7 @@ const level=z.number().int().min(1).max(20);
 const conditions=z.array(z.object({id,name:id,source:z.string().max(200),duration:z.number().int(),saveDC:z.number().optional(),saveType:z.string().optional()})).max(64);
 const actor=z.object({id,position:pos,currentHp:hp,temporaryHp:hp,conditions});
 export const setup=z.object({
+  resources:z.object({wind:z.boolean(),rages:hp,lay:hp}).optional(),
   checkpoint:z.string().max(60000).optional(),
   requestId:z.string().uuid(),quest:id,zone:id,encounter:id,salt:id,levels:z.array(level).min(1).max(12),
   origin:pos,hp,rules:z.object({edition:z.enum(["2014","2024"]),flanking:z.boolean(),autoDodge:z.boolean().default(true)}),
@@ -19,8 +20,6 @@ export const setup=z.object({
 }).strict();
 export type Setup=z.infer<typeof setup>;
 
-// Transitional boundary for player spells and abilities still simulated by the client.
-// Never accept hero movement, initiative, attack counts or monster defenses here.
 export const frame=z.object({
   dodge:z.boolean().optional(),rageTurns:hp.optional(),
   casts:z.object({bonusSpell:z.boolean(),slotSpell:z.boolean()}).optional(),
@@ -32,7 +31,9 @@ export type Frame=z.infer<typeof frame>;
 export const command=z.discriminatedUnion("kind",[
   z.object({kind:z.literal("advance")}).strict(),
   z.object({kind:z.literal("react"),choice:z.enum(["shield","dodge","pass"])}).strict(),
-  z.object({kind:z.literal("effects"),frame}).strict(),
+  z.object({kind:z.literal("cast"),spell:id,tier:z.number().int().min(0).max(9),target:id}).strict(),
+  z.object({kind:z.literal("ability"),name:z.enum(["Dodge","Rage","Second Wind","Lay on Hands"])}).strict(),
+  z.object({kind:z.literal("drink"),name:id}).strict(),
   z.object({kind:z.literal("strike"),target:id}).strict(),
   z.object({kind:z.literal("move"),to:pos}).strict(),
   z.object({kind:z.literal("dash")}).strict(),
@@ -46,6 +47,7 @@ export type PendingHit={
   dice:string;damageType:string;
 };
 export type Battle={
+  resources?:Setup["resources"];
   deathSaves?:Record<string,import("../combat").DeathSaveState>;
   pending?:PendingHit;reacted?:boolean;partyResources:Record<string,{used:Record<string,number>;wind:boolean}>;
   salt:string;levels:number[];

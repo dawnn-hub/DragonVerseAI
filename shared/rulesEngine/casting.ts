@@ -2,7 +2,7 @@ import {findLowestAvailableSlot,getSpellSlots} from "../spellcasting";
 import type {Character} from "../schema";
 import type {Rules} from "./resolution";
 
-type Book={known?:unknown[];prepared?:unknown[];slotsMax?:Record<string,number>;slotsUsed?:Record<string,number>};
+type Book={cantripsKnown?:unknown[];known?:unknown[];prepared?:unknown[];slotsMax?:Record<string,number>;slotsUsed?:Record<string,number>};
 export function spellBudget(hero:Pick<Character,"class"|"level"|"spells">){
   const book=(hero.spells??{}) as Book;
   const max=book.slotsMax&&Object.keys(book.slotsMax).length?book.slotsMax:getSpellSlots(hero.class,hero.level);

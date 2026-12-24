@@ -1,5 +1,5 @@
 import {BattleLink} from "@/lib/BattleLink";
-import {approach,type Frame,type Battle,type Command} from "@shared/rulesEngine/battle";
+import {approach,type Battle,type Command} from "@shared/rulesEngine/battle";
 import {QUEST_TEMPLATES as innQuests,type QuestTemplate,type ZoneTemplate,type QuestObjective,type QuestReward} from "@shared/innQuests";
 import {getSpellByName} from "@shared/data/spellRegistry";
 import {nextCast,spellBudget,type CastHistory} from "@shared/rulesEngine/casting";
@@ -1838,13 +1838,6 @@ function defenseFor(state?:CombatState){
     dodge:state?.playerIsDodging??false,rage:state?.playerIsRaging??false,lostFocus:false};
 }
 
-function battleFrame(s:CombatState):Frame{
-  const actor=(a:CombatEnemy|CombatCompanion)=>({id:a.id,position:a.position,currentHp:Math.max(0,a.currentHp),
-    temporaryHp:a.temporaryHp??0,conditions:a.conditions});
-  return {dodge:s.playerIsDodging,focus:s.playerConcentration,casts:s.casts,rageTurns:s.playerRageTurnsRemaining,
-    hp:s.playerCurrentHp,temp:s.playerTemporaryHp,conditions:s.playerConditions,raging:s.playerIsRaging,
-    action:s.playerActionUsed,bonus:s.playerBonusUsed,enemies:s.enemies.map(actor),party:(s.companions??[]).map(actor)};
-}
 function applySnapshot(state:CombatState,b:Battle,lines:string[]):CombatState{
   const f=b.frame;
   const actor=<T extends CombatEnemy|CombatCompanion>(a:T)=>{
@@ -5158,13 +5151,8 @@ export default function EchoingThreshold() {
   const combatTerrain=useRef<Record<string,number>>({});
   const linkFor=(s:CombatState)=>battleLink.current?.start.battle.id===s.battle?battleLink.current:null;
   const reportBattleError=(error:unknown)=>toast({title:"Battle update failed",description:error instanceof Error?error.message:"Connection interrupted",variant:"destructive"});
-  useEffect(()=>{
-    if(!combatState||combatState.turnOrder[combatState.currentTurnIndex]?.type!=="player") return;
-    const link=linkFor(combatState);
-    if(link) void link.run(combatState.roundNumber,battleFrame(combatState)).catch(reportBattleError);
-  },[combatState]);
   const returnToInn = () => {
-    if(combatState) void linkFor(combatState)?.run(combatState.roundNumber,battleFrame(combatState),{kind:"leave"}).catch(reportBattleError);
+    if(combatState) void linkFor(combatState)?.run(combatState.roundNumber,{kind:"leave"}).catch(reportBattleError);
     if (combatState?.activeEncounterId && questOrchestrator.state) {
       questOrchestrator.markEncounterComplete(combatState.activeEncounterId, false);
     }
@@ -5190,7 +5178,7 @@ export default function EchoingThreshold() {
     // Use passed enemies if available (avoids stale closure), otherwise fall back to combatState
     const enemiesForLoot = finalEnemies || combatState.enemies;
     const link=linkFor(combatState);
-    if(link&&!victory) void link.run(combatState.roundNumber,battleFrame(combatState),{kind:"leave"}).catch(reportBattleError);
+    if(link&&!victory) void link.run(combatState.roundNumber,{kind:"leave"}).catch(reportBattleError);
     
     if (combatState.activeEncounterId && questOrchestrator.state) {
       questOrchestrator.markEncounterComplete(combatState.activeEncounterId, victory);
@@ -5374,7 +5362,7 @@ export default function EchoingThreshold() {
     try {
       const link=linkFor(combatState);
       if(link){
-        const receipt=await link.run(combatState.roundNumber,battleFrame(combatState),{kind:"strike",target:enemy.id});
+        const receipt=await link.run(combatState.roundNumber,{kind:"strike",target:enemy.id});
         if(!receipt?.strike) throw Error("The battle has ended");
         result=receipt.strike;
       }else{
@@ -5424,7 +5412,7 @@ export default function EchoingThreshold() {
     setTurnBusy(true);
     setTurnError("");
     try{
-      const receipt=await link.run(combatState.roundNumber,battleFrame(combatState),command);
+      const receipt=await link.run(combatState.roundNumber,command);
       if(!receipt?.battle||battleRef.current!==combatState.battle)return;
       const next=applySnapshot(combatState,receipt.battle,publish(receipt.events));
       setCombatState(next);
@@ -5757,6 +5745,31 @@ export default function EchoingThreshold() {
   }, [getSpellcastingAbilityScore]);
 
   // Comprehensive spell resolution for combat
+  const playerAction=useCallback(async(command:Extract<Command,{kind:"cast"|"ability"|"drink"}>)=>{
+    if(!combatState||resolvingTurns.current)return false;
+    const link=linkFor(combatState);
+    if(!link)return false;
+    resolvingTurns.current=true;
+    setTurnBusy(true);
+    try{
+      const receipt=await link.run(combatState.roundNumber,command);
+      if(!receipt?.battle||battleRef.current!==combatState.battle)return false;
+      const resources=receipt.battle.resources;
+      if(resources)setExpedition(old=>({...old,...resources}));
+      setCombatState(applySnapshot(combatState,receipt.battle,publish(receipt.events)));
+      if(command.kind==="cast")setSelectedEnemy(null);
+      if(command.kind==="drink"||command.kind==="cast"&&command.tier)
+        void queryClient.invalidateQueries({queryKey:["threshold-session",id]});
+      return true;
+    }catch(error){
+      reportBattleError(error);
+      return false;
+    }finally{
+      resolvingTurns.current=false;
+      setTurnBusy(false);
+    }
+  },[combatState,id,publish,toast]);
+
   const resolveSpellCast = useCallback(async (
     spellName: string,
     spellLevel: number,
@@ -5794,6 +5807,18 @@ export default function EchoingThreshold() {
     // Determine cast level (use spell's base level if not specified or if cantrip)
     const castLevel = castTier(spellEffect.level, spellLevel, getSpellSlots(character.class, character.level));
     
+    if(combatState.battle){
+      const friendly=spellEffect.type==="healing"||spellEffect.type==="buff";
+      const ally=targetCompanionId&&!targetCompanionId.startsWith("companion-")?"companion-"+targetCompanionId:targetCompanionId;
+      const target=friendly?(spellEffect.selfOnly||spellEffect.targetType==="self"?"player":ally??"player"):
+        (targetEnemy??selectedEnemy)?.id;
+      if(!target){
+        toast({title:"Select an enemy",description:spellEffect.areaOfEffect?"Choose an enemy to aim the area spell.":"This spell needs a target."});
+        return false;
+      }
+      return playerAction({kind:"cast",spell:spellName,tier:castLevel,target});
+    }
+
     if(spellName.trim().toLowerCase()==="shield"){
       toast({title:"Shield is a reaction",description:"You’ll be prompted when Shield can block a hit."});
       return false;
@@ -6023,11 +6048,17 @@ export default function EchoingThreshold() {
     }
     
     return true;
-  }, [character, combatState, addDiceRoll, addActivityLog, toast, id, endCombatGlobal, getSpellcastingAbilityScore, getSpellAttackBonus, getSpellSaveDC, partyMembers, setPartyMembers,rules,publish,paySlot]);
+  }, [character, combatState, addDiceRoll, addActivityLog, toast, id, endCombatGlobal, getSpellcastingAbilityScore, getSpellAttackBonus, getSpellSaveDC, partyMembers, setPartyMembers,rules,publish,paySlot,playerAction,selectedEnemy]);
 
   const useCombatAbility=useCallback((name:string)=>{
     if(!character || !combatState || !isPlayerTurnGlobal || resolvingTurns.current ||
         combatState.playerCurrentHp<=0 || cannotAct(active(combatState.playerConditions))) return;
+    if(combatState.battle){
+      if(name==="Dodge"||name==="Rage"||name==="Lay on Hands"||name==="Second Wind")
+        void playerAction({kind:"ability",name});
+      else toast({title:"Ability unavailable",description:name});
+      return;
+    }
     const hero=character.class.toLowerCase();
     const free=!combatState.playerActionUsed&&!combatState.attacksUsed;
     const reject=(description:string)=>toast({title:name,description,variant:"destructive"});
@@ -6067,13 +6098,13 @@ export default function EchoingThreshold() {
       }
       default: toast({title:name,description:"No manual action is implemented for this ability."});
     }
-  },[combatState,character,expedition,rules,publish,isPlayerTurnGlobal,toast]);
+  },[combatState,character,expedition,rules,publish,isPlayerTurnGlobal,toast,playerAction]);
 
   const moveOnServer=async(state:CombatState,link:BattleLink,to?:{q:number;r:number})=>{
     if(resolvingTurns.current||!isPlayerTurnGlobal) return;
     resolvingTurns.current=true;
     try{
-      const receipt=await link.run(state.roundNumber,battleFrame(state),to?{kind:"move",to}:{kind:"dash"});
+      const receipt=await link.run(state.roundNumber,to?{kind:"move",to}:{kind:"dash"});
       if(!receipt) return;
       const lines=publish(receipt.events);
       setCombatState(prev=>prev?.battle===state.battle?{...prev,playerCombatPosition:receipt.position,
@@ -6103,16 +6134,16 @@ export default function EchoingThreshold() {
           const spellEffect = getSpellEffect(action.name);
           const isHealingSpell = spellEffect?.type === 'healing';
           const isSelfSpell = spellEffect?.targetType === 'self' || spellEffect?.selfOnly;
-          const isAreaSpell = !!spellEffect?.areaOfEffect; // AoE spells hit all enemies automatically
+          const isAreaSpell = !!spellEffect?.areaOfEffect;
           const isBuffSpell = spellEffect?.type === 'buff' || spellEffect?.type === 'utility';
           const isBonusAction = action.name.toLowerCase().includes('healing word') || action.name.toLowerCase().includes('misty step');
           
           if (isHealingSpell || isSelfSpell || isBuffSpell) {
             // Healing spells can target companions - pass selected companion ID if one is selected
-            const healTargetId = isHealingSpell && selectedCompanion ? selectedCompanion.id : null;
+            const healTargetId = (isHealingSpell || (combatState.battle && isBuffSpell)) && selectedCompanion ? selectedCompanion.id : null;
             resolveSpellCast(action.name, action.spellLevel || 1, null, isBonusAction, healTargetId);
           } else if (isAreaSpell) {
-            // AoE spells hit all enemies in range - no target selection needed
+            // The server uses the selected enemy as the aim point.
             resolveSpellCast(action.name, action.spellLevel || 0, null, isBonusAction);
           } else if (selectedEnemy) {
             // Single-target damage/attack spells need a target
@@ -6148,13 +6179,14 @@ export default function EchoingThreshold() {
         useCombatAbility("Dodge");
         break;
       case 'consumable':
+        if(combatState?.battle){void playerAction({kind:"drink",name:action.name});break;}
         toast({ title: "Use Item", description: `Using ${action.name}...` });
         addActivityLog(`${character.name} uses ${action.name}`, 'loot');
         break;
       default:
         toast({ title: action.name, description: "Action not yet implemented." });
     }
-  }, [character, selectedEnemy, selectedCompanion, combatState, toast, addActivityLog, attackEnemyGlobal, addDiceRoll, resolveSpellCast, handleInteract,useCombatAbility]);
+  }, [character, selectedEnemy, selectedCompanion, combatState, toast, addActivityLog, attackEnemyGlobal, addDiceRoll, resolveSpellCast, handleInteract,useCombatAbility,playerAction]);
 
   const handlePortalUse = useCallback((portalId: string, targetZoneId: string) => {
     // Use the hook's usePortal method which handles portal state tracking
@@ -6251,6 +6283,7 @@ export default function EchoingThreshold() {
       companions:allies,activeEncounterId:battle.encounter,initiativeState:battle.initiative,
       combatLog:[label,...publish(events)]});
     const live=applySnapshot(state,battle,[]);
+    if(battle.resources)setExpedition(old=>({...old,...battle.resources}));
     battleLink.current=link;
     setTurnError("");
     setCombatState(live);
@@ -6289,7 +6322,7 @@ export default function EchoingThreshold() {
     const zoneId=questOrchestrator.latest()?.currentZoneDef.id;
     if(plan&&activeQuest&&zoneId&&!encounterId.startsWith("socket_boss_")){
       const team=partyMembers.map(c=>createCombatCompanion(c,{q:0,r:0},0));
-      const setup={...plan,checkpoint:questOrchestrator.serialize()??undefined,requestId:crypto.randomUUID(),quest:activeQuest.id,zone:zoneId,encounter:encounterId,
+      const setup={...plan,resources:{lay:expedition.lay??0,rages:expedition.rages??0,wind:!!expedition.wind},checkpoint:questOrchestrator.serialize()??undefined,requestId:crypto.randomUUID(),quest:activeQuest.id,zone:zoneId,encounter:encounterId,
         origin:{q:position.q,r:position.r},hp:expedition.hp??calculateMaxHP(character),
         rules:{edition:rules.edition,flanking:rules.flanking,autoDodge:rules.autoDodge},
         party:team.map(({id,name,class:cls,level,currentHp,maxHp,spellSlots,classResources})=>({id,name,class:cls,level,currentHp,maxHp,
@@ -6749,6 +6782,7 @@ export default function EchoingThreshold() {
             onUseAbility={useCombatAbility}
             onUseItem={async (itemName) => {
               if (!character) return;
+              if(combatState?.battle){await playerAction({kind:"drink",name:itemName});return;}
               
               const itemEffects: Record<string, { dice: number; sides: number; bonus: number; type: 'heal' | 'buff'; description: string }> = {
                 'Potion of Healing': { dice: 2, sides: 4, bonus: 2, type: 'heal', description: 'Restores HP' },

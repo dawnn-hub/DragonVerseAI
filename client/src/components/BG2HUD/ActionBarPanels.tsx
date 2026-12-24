@@ -122,6 +122,7 @@ function getSpellDetails(spellName: string) {
 function requiresTarget(spellName: string): boolean {
   const details = getSpellDetails(spellName);
   if (!details) return true;
+  if (details.type === "healing" || details.type === "buff") return false;
   return details.targetType === 'creature' || details.targetType === 'area';
 }
 
@@ -276,7 +277,7 @@ export function SpellPanel({
       {!selectedTargetId && (
         <div className="px-4 py-2 bg-amber-900/40 border-b border-amber-700/40 flex items-center gap-2">
           <AlertCircle className="w-4 h-4 text-amber-400" />
-          <span className="text-amber-300 text-xs">Select a target for targeted spells</span>
+          <span className="text-amber-300 text-xs">Healing and buffs default to you. Select an enemy to aim offensive spells.</span>
         </div>
       )}
       

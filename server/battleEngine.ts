@@ -1,3 +1,4 @@
+import {resolvePlayerAction} from "./playerActions";
 import {innParty} from "@shared/innParty";
 import {runActor} from "./actorTurns";
 import {createHash,randomUUID} from "node:crypto";
@@ -88,7 +89,7 @@ export function createBattle(hero:Character,input:Setup,die:Die){
   });
   combatants.sort((a,b)=>b.initiative-a.initiative||b.dexMod-a.dexMod);
   const player=combatants[0].type==="player";
-  const battle:Battle={id:randomUUID(),partyResources,salt:input.salt,levels:input.levels,quest:input.quest,zone:input.zone,encounter:input.encounter,origin:input.origin,
+  const battle:Battle={resources:input.resources,id:randomUUID(),partyResources,salt:input.salt,levels:input.levels,quest:input.quest,zone:input.zone,encounter:input.encounter,origin:input.origin,
     mapRevision:createHash("sha256").update(JSON.stringify(terrain)).digest("hex"),rules:input.rules,revision:0,
     phase:player?"player":"opening",round:1,position,movement:0,maxHp,slots:0,sneak:false,monsters,
     initiative:{combatants,currentIndex:0,roundNumber:1,isPlayerTurn:player,turnPhase:"movement"},
@@ -105,31 +106,6 @@ export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Charac
   if(c.kind==="leave"){ b.phase="left";log("Party withdrew"); }
   else if(c.kind==="advance"||c.kind==="react"){
     events=runActor(b,terrain,hero,c,die);
-  }else if(c.kind==="effects"){
-    requireRule(b.phase==="player","Wrong turn phase");
-    const next=c.frame;
-    for(const group of ["enemies","party"] as const){
-      requireRule(next[group].length===f[group].length,"Roster changed");
-      f[group].forEach((old,i)=>{
-        const actor=next[group][i];
-        requireRule(actor.id===old.id,"Unknown actor");
-        if(group==="party"&&actor.currentHp>old.currentHp){
-          requireRule(!b.deathSaves?.[actor.id]?.dead,"Cannot heal a dead companion");
-          requireRule(actor.currentHp<=b.initiative.combatants.find(t=>t.id===actor.id)!.maxHp,"Invalid companion HP");
-          if(b.deathSaves)delete b.deathSaves[actor.id];
-        }
-        if(group==="enemies"){
-          requireRule(actor.currentHp<=old.currentHp,"Enemy HP increased");
-          if(actor.currentHp<old.currentHp)
-            requireRule((next.action&&!f.action)||(next.bonus&&!f.bonus),"Damage requires a new action");
-        }
-        requireRule(key(actor.position)===key(old.position),"Actor moved outside its turn");
-      });
-    }
-    requireRule(next.hp<=b.maxHp,"Invalid hero HP");
-    next.action ||= f.action;next.bonus ||= f.bonus;
-    b.frame=next;
-    log("Updated spell and ability effects");
   }else{
     requireRule(b.phase==="player","Wait for your turn");
     const foes=f.enemies.filter(e=>e.currentHp>0);
@@ -146,7 +122,9 @@ export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Charac
     }else{
       const ids=active(f.conditions);
       requireRule(f.hp>0&&!cannotAct(ids),"Cannot act");
-      if(c.kind==="move"){
+      if(c.kind==="cast"||c.kind==="ability"||c.kind==="drink"){
+        events=resolvePlayerAction(b,hero,c,die);
+      }else if(c.kind==="move"){
         requireRule(!["restrained","grappled","petrified"].some(id=>ids.has(id)),"Movement prevented");
         const path=route(b.position,c.to,terrain,[...foes,...allies].map(e=>e.position),30-b.movement);
         requireRule(path,"Blocked route or insufficient movement");
@@ -179,5 +157,5 @@ export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Charac
     const actor=[...b.frame.party,...b.frame.enemies].find(e=>e.id===a.id);
     a.position=actor?.position??b.position;a.currentHp=actor?.currentHp??b.frame.hp;a.isActive=a.currentHp>0;
   }
-  return {battle:["end","advance","react"].includes(c.kind)?b:undefined,revision:b.revision,position:b.position,movement:b.movement,phase:b.phase,round:b.round,events,strike};
+  return {battle:["end","advance","react","cast","ability","drink"].includes(c.kind)?b:undefined,revision:b.revision,position:b.position,movement:b.movement,phase:b.phase,round:b.round,events,strike};
 }

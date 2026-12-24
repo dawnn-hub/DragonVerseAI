@@ -1546,6 +1546,7 @@ export function getCantripDamageDice(characterLevel: number): number {
 export function getSpellEffect(spellName: string): SpellEffect | null {
   const slug = spellName.toLowerCase().replace(/[^a-z0-9]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
   
+  if (slug === 'hunter-s-mark') return SPELL_EFFECTS['hunters-mark'];
   // Check legacy SPELL_EFFECTS first
   if (SPELL_EFFECTS[slug]) {
     return SPELL_EFFECTS[slug];

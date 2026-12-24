@@ -76,7 +76,7 @@ function hurtHero(b:Battle,hero:Character,p:PendingHit,dodge:boolean,r:Engine){
     const key=SPELL_TO_BUFF_MAP[f.focus.spellName.toLowerCase()];
     effect(r,"Concentration broken · "+f.focus.spellName);
     f.conditions=f.conditions.filter(s=>s.id!==key);
-    for(const enemy of f.enemies) enemy.conditions=enemy.conditions.filter(s=>s.source!==hero.id||s.id!==key);
+    for(const enemy of [...f.enemies,...f.party]) enemy.conditions=enemy.conditions.filter(s=>s.source!==hero.id||s.id!==key);
     delete f.focus;
   }
   if(!f.hp){f.raging=false;fall(b,"player",hit.hpLoss-prior,b.maxHp,r)}
@@ -240,10 +240,10 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     b.phase="player";b.movement=0;b.slots=0;b.sneak=false;b.reacted=false;
     f.action=false;f.bonus=false;f.dodge=false;delete f.casts;
     f.conditions=tick(f.conditions);
-    for(const e of f.enemies)e.conditions=tick(e.conditions);
+    for(const e of [...f.enemies,...f.party])e.conditions=tick(e.conditions);
     if(f.raging){f.rageTurns=Math.max(0,(f.rageTurns??1)-1);f.raging=!!f.rageTurns&&!!f.hp;}
     const focus=f.focus&&SPELL_TO_BUFF_MAP[f.focus.spellName.toLowerCase()];
-    if(focus&&![...f.conditions,...f.enemies.flatMap(x=>x.conditions)].some(x=>x.id===focus))delete f.focus;
+    if(focus&&![...f.conditions,...[...f.enemies,...f.party].flatMap(x=>x.conditions)].some(x=>x.id===focus))delete f.focus;
     if(!f.hp&&deathSave(b,"player",r))f.hp=1;
     if(b.deathSaves?.player?.dead)b.phase="lost";
     else effect(r,"Round "+b.round+(f.hp?" · Your turn":" · Unconscious · End turn to continue"));

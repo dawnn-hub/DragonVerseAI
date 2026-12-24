@@ -101,6 +101,24 @@ if(process.env.TEST_ORIGIN){
   assert.equal(read.battle.revision,revision+1);
   assert.equal(read.battle.frame.enemies[0].currentHp,a.strike.hp);
   assert.equal(read.history.filter(h=>h.action==="strike").length,1);
+  const bard=await call("characters",{...hero,id:undefined,class:"bard",name:"Rill",activeQuests:undefined,
+    spells:{known:["Healing Word"],slotsMax:{1:4,2:3},slotsUsed:{}}});
+  await call("characters/"+bard.id+"/quests/accept",{questId:input.quest,name:"Spider Den",objectives:[{type:"kill",target:"Giant Spider",count:8}]});
+  const prefix="threshold/"+bard.id;
+  const opening=await call(prefix+"/battles",{...input,requestId:crypto.randomUUID(),hp:15});
+  const endpoint=prefix+"/battles/"+opening.battle.id;
+  let step=opening.battle;
+  while(step.phase!=="player"){
+    step=(await call(endpoint,{commandId:crypto.randomUUID(),revision:step.revision,command:{kind:"advance"}})).battle;
+  }
+  const cast={commandId:crypto.randomUUID(),revision:step.revision,command:{kind:"cast",spell:"Healing Word",tier:2,target:"player"}};
+  await call(endpoint,{...cast,command:{...cast.command,target:"missing"}},422);
+  const [first,duplicate]=await Promise.all([call(endpoint,cast),call(endpoint,cast)]);
+  assert.deepEqual(first,duplicate);
+  assert.equal(first.battle.frame.bonus,true);
+  assert.equal((await call(prefix)).character.spells.slotsUsed[2],1);
+  assert.equal((await call(endpoint)).history.filter(h=>h.action==="cast").length,1);
+  console.log("Concurrent spell replay with one persisted slot and receipt passed");
   console.log("Database start replay, concurrent strike, stale revision and journal passed");
 }
 
@@ -129,3 +147,90 @@ advanceBattle(reload,group.terrain,hero,{kind:"advance"},s=>s);
 assert.ok(reload.frame.party[0].currentHp>0);
 assert.equal(reload.deathSaves[cleric],undefined);
 console.log("Companion rescue, saved spell usage and death saves passed");
+
+// Clients can submit intent, never an updated frame or a damage total.
+const castHero={...wizard,int:18,spells:{cantripsKnown:[{name:"Fire Bolt"}],known:["Hold Person"],
+  prepared:["Magic Missile","Shield","Fireball","Healing Word","Bless","Hex","Scorching Ray","Cure Wounds"],
+  slotsMax:{1:4,2:3,3:2},slotsUsed:{}}};
+function fixture(){
+  const pc=structuredClone(castHero);
+  const {battle,terrain}=createBattle(pc,input,()=>12);
+  while(battle.phase!=="player")advanceBattle(battle,terrain,pc,{kind:"advance"},()=>1);
+  const f=battle.frame,enemy=f.enemies[0];
+  f.hp=5;
+  enemy.currentHp=60;
+  enemy.position={q:3,r:0};
+  const act=(cmd,die=()=>1)=>advanceBattle(battle,terrain,pc,cmd,die);
+  const cast=(spell,tier,target=enemy.id,die)=>act({kind:"cast",spell,tier,target},die);
+  return {pc,battle,f,enemy,act,cast};
+}
+{
+  const {pc,f,enemy,cast}=fixture();
+  assert.throws(()=>envelope.parse({commandId:crypto.randomUUID(),revision:0,command:{kind:"effects",frame:f}}));
+  for(const args of [["Shield",1],["Hold Person",2],["Fireball",2],["Magic Missile",4],["Magic Missile",1,"bad"],["Fire Bolt",1]])
+    assert.throws(()=>cast(...args),RangeError);
+  assert.deepEqual(pc.spells.slotsUsed,{});
+  assert.equal(f.action,false);
+  const receipt=cast("Magic Missile",3);
+  assert.equal(enemy.currentHp,50);
+  assert.equal(receipt.battle.frame.action,true);
+  assert.throws(()=>cast("Healing Word",1,"player"));
+  assert.deepEqual(pc.spells.slotsUsed,{3:1});
+}
+{
+  const {f,cast,pc}=fixture();
+  cast("Healing Word",2,"player");
+  assert.equal(f.hp,11);
+  assert.equal(f.bonus,true);
+  assert.throws(()=>cast("Magic Missile",1));
+  cast("Fire Bolt",0);
+  assert.deepEqual(pc.spells.slotsUsed,{2:1});
+}
+{
+  const {f,cast,enemy}=fixture();
+  cast("Hex",1);
+  assert.equal(f.focus.spellName,"hex");
+  cast("Fire Bolt",0,enemy.id,s=>s===20?19:1);
+  assert.equal(enemy.currentHp,57);
+}
+{
+  const {cast}=fixture();
+  const receipt=cast("Scorching Ray",3);
+  assert.equal(receipt.events.filter(e=>e.kind==="roll"&&e.sides===20).length,4);
+}
+{
+  const {cast,enemy,battle}=fixture();
+  battle.monsters[0].resistances=["fire"];
+  cast("Fireball",3,enemy.id,s=>s===20?20:2);
+  assert.equal(enemy.currentHp,56);
+}
+{
+  const {act,f,pc,battle}=fixture();
+  pc.class="fighter";
+  pc.inventory=[{name:"Potion of Healing",quantity:2}];
+  act({kind:"ability",name:"Second Wind"});
+  assert.equal(battle.resources.wind,true);
+  assert.equal(f.hp,11);
+  act({kind:"drink",name:"Potion of Healing"});
+  assert.equal(f.hp,15);
+  assert.equal(pc.inventory[0].quantity,1);
+  assert.throws(()=>act({kind:"ability",name:"Dodge"}));
+}
+console.log("Spell validation, upcasting, bonus spells, Hex, rays, saves, resources and potions passed");
+{
+  const pc=structuredClone(castHero);
+  const {battle,terrain}=createBattle(pc,{...input,party:[{...ally,id:cleric,currentHp:1}]},()=>8);
+  battle.phase="player";
+  const npc=battle.frame.party[0];
+  npc.currentHp=0;
+  battle.deathSaves={[cleric]:{failures:1,successes:0,stable:false}};
+  const heal={kind:"cast",spell:"Cure Wounds",tier:2,target:cleric};
+  npc.position={q:4,r:0};
+  assert.throws(()=>advanceBattle(battle,terrain,pc,heal,()=>1),RangeError);
+  assert.deepEqual(pc.spells.slotsUsed,{});
+  npc.position={q:1,r:0};
+  advanceBattle(battle,terrain,pc,heal,()=>1);
+  assert.equal(npc.currentHp,6);
+  assert.equal(battle.deathSaves[cleric],undefined);
+  console.log("Touch range and downed companion healing passed");
+}

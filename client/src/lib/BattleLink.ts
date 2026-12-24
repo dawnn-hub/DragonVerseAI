@@ -1,4 +1,4 @@
-import type {Battle,Command,Frame,Receipt,Setup,Started} from "@shared/rulesEngine/battle";
+import type {Battle,Command,Receipt,Setup,Started} from "@shared/rulesEngine/battle";
 
 async function post<T>(url:string,value:unknown):Promise<T>{
   const body=JSON.stringify(value);
@@ -20,14 +20,12 @@ export class BattleLink {
   private revision=0;
   private phase:Battle["phase"];
   private round=1;
-  private lastFrame:string;
   private tail=Promise.resolve();
   private retry?:{commandId:string;revision:number;command:Command};
   private constructor(private url:string,readonly start:Started){
     this.revision=start.battle.revision;
     this.round=start.battle.round;
     this.phase=start.battle.phase;
-    this.lastFrame=JSON.stringify(start.battle.frame);
   }
   static async begin(hero:string,setup:Setup){
     const path="/api/threshold/"+hero+"/battles";
@@ -49,40 +47,18 @@ export class BattleLink {
     this.retry=body;
     const result=await post<Receipt>(this.url,body);
     this.retry=undefined;
-    if(result.battle)this.lastFrame=JSON.stringify(result.battle.frame);
     this.revision=result.revision;
     this.phase=result.phase;
     this.round=result.round;
     return result;
   }
-  // Serialize background checkpoints and clicks. An interim React update while
-  // enemies are acting must never reopen the previous player turn.
-  run(round:number,frame:Frame,command?:Command){
+  // Queue intents only. The server owns the entire frame.
+  run(round:number,command:Command){
     const task=this.tail.then(async()=>{
       if(["won","lost","left"].includes(this.phase)) return;
-      if(command?.kind==="leave"||command?.kind==="advance"||command?.kind==="react")return this.send(command);
-      if(this.phase!=="player"||round!==this.round){
-        if(command) throw Error("Wait for your turn");
-        return;
-      }
-      const snapshot=JSON.stringify(frame);
-      if(snapshot!==this.lastFrame){
-        await this.send({kind:"effects",frame});
-        this.lastFrame=snapshot;
-      }
-      if(!command) return;
-      const receipt=await this.send(command);
-      if(receipt.strike){
-        const target=frame.enemies.find(e=>e.id===receipt.strike!.enemyId);
-        if(target){
-          target.currentHp=receipt.strike.hp;
-          target.temporaryHp=receipt.strike.temporaryHp;
-          frame.action=receipt.strike.spent;
-          frame.conditions=frame.conditions.filter(c=>c.id!=="invisibility"&&c.id!=="true_strike");
-          this.lastFrame=JSON.stringify(frame);
-        }
-      }
-      return receipt;
+      if(!["leave","advance","react"].includes(command.kind)&&(this.phase!=="player"||round!==this.round))
+        throw Error("Wait for your turn");
+      return this.send(command);
     });
     this.tail=task.then(()=>{},()=>{});
     return task;

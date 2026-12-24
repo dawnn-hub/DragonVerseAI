@@ -8,7 +8,9 @@ The development branch is fix/dragonverse-solo-recovery. Apply the schema with `
 
 New regular quest battles resolve enemy and inn companion turns on the server. The browser requests one initiative entry at a time. The server decides whose turn it is and handles pathing, attacks, damage, concentration, defensive reactions and death saves. The old ready command is rejected. If a hit prompts a reaction, the attack roll and pending damage expression are saved before the player chooses. Shield spends a spell slot in the same database transaction as the reaction. The latest unfinished encounter for the active quest can be resumed from the inn. Older saves without the expedition seed cannot use this feature.
 
-**Next dependency** — replace the remaining effects command with validated spell and class ability commands. The browser still supplies the expedition seed, entry location, initial party resources, quest progress and player spell outcomes. The inn reload restores the encounter and its original quest checkpoint, not all exploration state. Save looted hexes, exploration visibility, and class resource history with the expedition. Move quest rewards and completion into the same transaction as victory. Special bosses, travel and legacy encounters still use the older paths. Watch codes show player weapon results only.
+Regular encounters now accept cast, ability and drink commands. The server rejects client frame updates. Spell slots and potion quantities commit with the battle receipt. The server checks the saved spellbook and applies supported effects. Projectiles use a single selected target. Offensive areas affect enemies only. The selected enemy sets the center or direction. Bless and Bane fill extra targets in roster order. Secondary effects of damage spells still need individual rules.
+
+**Next dependency** — persist an expedition on the server. The browser still supplies the expedition seed, entry location, initial party resources and quest progress. The inn reload restores the encounter and its original quest checkpoint, not all exploration state. Save looted hexes, exploration visibility, and class resource history with the expedition. Move quest rewards and completion into the same transaction as victory. Special bosses, travel and legacy encounters still use the older paths. Watch codes show player weapon results only.
 
 Use `node --import tsx tests/battle.mjs` for a focused reducer check. Set TEST_ORIGIN only for a disposable server with the schema applied to include the concurrent command and journal checks.
 
@@ -22,12 +24,14 @@ Use `node --import tsx tests/battle.mjs` for a focused reducer check. Set TEST_O
    - [x] Lock and deduplicate versioned movement, Dash, player weapon strikes and player turn ending. Use occupied hexes and weighted terrain for player movement and monster pursuit.
    - [x] Drive regular initiative on the server. Resolve enemy and companion turns, spending companion resources, concentration checks, death saves and stabilization. End the encounter on party defeat.
    - [x] Resume the latest unfinished regular encounter from the inn, including pending Shield and Uncanny Dodge choices.
-   - [ ] Move expedition seed, recruitment and initial resources to the server. Replace client spell and ability outcomes and validate every target and choice.
-   - [ ] Extend movement to other modes, variable speeds, line of sight, cover, reach, opportunity attacks, forced movement, Dodge, Disengage, Help, Ready, grapples and shoves. Resolve interrupts in order with pass, timeout and disconnect policies.
+   - [x] Replace regular encounter frame submissions with server commands for spells, Dodge, Rage, Second Wind, self Lay on Hands and healing potions.
+   - [ ] Move expedition seed, recruitment and initial resources to the server. Reconcile older saves without recorded class resources.
+   - [ ] Extend movement to other modes, variable speeds, line of sight, cover, reach, opportunity attacks, forced movement, Disengage, Help, Ready, grapples and shoves. Resolve interrupts in order with pass, timeout and disconnect policies.
    - [ ] Migrate boss, travel and legacy solo paths to the same turn reducer. Expand special attacks, concentration, stacking, durations, environmental hazards, legendary and lair actions. Issue rewards once from recorded victory.
    - **Exit check** — two clients agree after a move, interrupt, attack, defeat, retry and reconnect. No client can choose a die, overwrite HP or manufacture an extra turn.
 2. **Spells and recovery**
-   - [ ] Validate preparation, known spells, components, spell level, pact slots, casting time and edition-specific limits. Resolve upcasting, multiple projectiles, saves, ongoing effects, summons, counterspells and dispels.
+   - [x] Check prepared or known spells, slot availability, tier, target distance and turn limits in regular encounters. Resolve direct damage, healing, selected buffs and debuffs, upcasting, separate rays, shared area rolls and individual saves.
+   - [ ] Validate components, class-specific spell access and pact progression against the character build. Add split targets, secondary effects, ongoing effects, summons, counterspells and dispels. Expand 2024 rules.
    - [ ] Preview and enforce the same hex templates for lines, cones, bursts, walls, elevation, allies and obstructions. Persist hit dice, class resources and short/long rest recovery.
    - **Exit check** — cast, upcast, interrupt concentration, finish combat, reload and rest. HP and slots change only for recorded reasons.
 3. **Character rules and customization**

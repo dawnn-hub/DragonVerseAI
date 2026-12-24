@@ -42,7 +42,9 @@ export function registerBattles(app:Express,auth:RequestHandler){
         if(!row) throw fail(404,"Encounter unavailable");
         if(cmd.revision!==row.state.revision) throw fail(409,"Battle changed in another session");
         const result=advanceBattle(row.state,row.terrain,hero,cmd.command,die);
-        if(cmd.command.kind==="react"&&cmd.command.choice==="shield"){
+        if(cmd.command.kind==="drink"){
+          await tx.update(characters).set({inventory:hero.inventory}).where(eq(characters.id,characterId));
+        }else if(cmd.command.kind==="cast"||cmd.command.kind==="react"&&cmd.command.choice==="shield"){
           await tx.update(characters).set({spells:hero.spells}).where(eq(characters.id,characterId));
         }
         await tx.update(battles).set({state:row.state}).where(eq(battles.id,battleId));
