@@ -6,9 +6,10 @@ import {active} from "./resolution";
 
 type Item=InventoryItem&{subtype?:string;costUnit?:string;costValue?:number;isFocus?:boolean;holySymbol?:boolean};
 type Options={subtle?:boolean;ignoreMaterial?:boolean;source?:string};
-type Check={reason?:string;legacyPouch?:boolean;consume?:Item};
+type Check={reason?:string;legacyPouch?:boolean;consume?:Item;diamondGp?:number;diamonds?:{item:Item;count:number}[]};
 const key=(s:unknown)=>String(s??"").toLowerCase().trim().replace(/[-_]+/g," ");
 const costs:Record<string,{name:string;match:RegExp;gp:number;consume?:boolean}>={
+  revivify:{name:"diamonds",match:/^diamonds?$/,gp:300,consume:true},
   "chromatic orb":{name:"diamond",match:/^diamond$/,gp:50},
   "stoneskin":{name:"diamond dust",match:/^diamond dust$/,gp:100,consume:true},
   "circle of death":{name:"powdered black pearl",match:/^(powdered black pearl|black pearl (dust|powder)|crushed black pearl|powder of a crushed black pearl)$/,gp:500}
@@ -35,6 +36,42 @@ function gold(item:Item){
   if(!match)return 0;
   const rate:Record<string,number>={cp:.01,sp:.1,ep:.5,gp:1,pp:10};
   return Number(match[1])*(rate[key(match[2])||"gp"]??0);
+}
+
+// Revivify accepts multiple whole diamonds. Choose the least total value
+// that pays the cost, then the fewest stones, then stable inventory order.
+// The map stores only subtotals below 300 gp, in integer copper pieces.
+// Split large stacks into binary chunks instead of iterating every gem.
+function diamondPayment(carried:Item[],cost:{gp:number;match:RegExp}):Check{
+  type Step={item:Item;count:number;total:number;stones:number;prev?:Step};
+  const limit=cost.gp*100;
+  const partial=new Map<number,Step|undefined>([[0,undefined]]);
+  let best:Step|undefined;
+  for(const item of new Set(carried)){
+    if(!cost.match.test(key(item.name).replace(/\s*\([0-9]+\s*gp\)$/,"")))continue;
+    const copper=gold(item)*100,value=Math.round(copper);
+    let remaining=item.quantity??1;
+    if(!Number.isSafeInteger(value)||value<=0||Math.abs(copper-value)>1e-6||
+      !Number.isSafeInteger(remaining)||remaining<1)continue;
+    remaining=Math.min(remaining,Math.ceil(limit/value));
+    for(let chunk=1;remaining>0;chunk*=2){
+      const count=Math.min(chunk,remaining);
+      remaining-=count;
+      for(const [sum,prev] of [...partial]){
+        const total=sum+value*count,stones=(prev?.stones??0)+count;
+        if(total>=limit){
+          if(!best||total<best.total||total===best.total&&stones<best.stones)
+            best={item,count,total,stones,prev};
+        }else if(stones<(partial.get(total)?.stones??Infinity))
+          partial.set(total,{item,count,total,stones,prev});
+      }
+    }
+  }
+  if(!best)return {reason:"Requires diamonds worth "+cost.gp+" gp"};
+  const counts=new Map<Item,number>();
+  for(let step:Step|undefined=best;step;step=step.prev)
+    counts.set(step.item,(counts.get(step.item)??0)+step.count);
+  return {diamondGp:best.total/100,diamonds:[...counts].reverse().map(([item,count])=>({item,count}))};
 }
 
 // A two-handed weapon needs both hands to attack, but can be held in one
@@ -77,6 +114,7 @@ export function checkComponents(hero:Character,b:ComponentState,spell:string,opt
   const cost=costs[name];
   if(cost){
     if(hands>=2)return {reason:"Free a hand to use "+cost.name};
+    if(name==="revivify")return diamondPayment(carried,cost);
     const item=carried.find(i=>usable(i)&&cost.match.test(key(i.name).replace(/\s*\([0-9]+\s*gp\)$/, ""))&&gold(i)>=cost.gp);
     if(!item)return {reason:"Requires "+cost.name+" worth "+cost.gp+" gp"};
     return cost.consume?{consume:item}:{};

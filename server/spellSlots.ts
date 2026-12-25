@@ -31,6 +31,9 @@ export const spendSlot:RequestHandler=async(req,res,next)=>{
   const parsed=request.safeParse(req.body);
   if(!parsed.success) return void res.status(400).json({message:"Invalid cast"});
   const {spell,tier,expectedUsed,reaction,edition}=parsed.data;
+  // A slot-only request has no casualty or time of death to validate.
+  if(edition==="2014"&&spell.toLowerCase()==="revivify")
+    return void res.status(422).json({message:"Choose a recently deceased recruit in Combat features"});
   const effect=getSpellEffect(spell);
   const shield=spell.toLowerCase()==="shield";
   if(!effect||effect.level<1||effect.level>tier||reaction!==shield)

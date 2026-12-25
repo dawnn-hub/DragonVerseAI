@@ -4,6 +4,14 @@ The first playable target is a two-hour single-player adventure from the Inn, al
 
 ## Current handoff
 
+### Inn combat, December 25, from bea7e593
+
+- [Revivify](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/spells#Revivify) appears under Combat features for a dead recruit. The Inn checks the server-recorded minute, distance, cover, class, remaining slot and free hand. Life clerics get the spell at cleric 5. The ally returns prone at 1 HP with the same spent resources. A death reported by the client alone never creates a fresh minute.
+- Ten six-second rounds are measured from the initiative position at death. Travel uses the remaining game time, including fractions of a round, and rest expires the window. Time spent deciding a command during a battle does not age it. The menu reports the value of the whole diamonds that will be consumed. The engine prefers the least value meeting 300 gp, then fewer stones. Counterspell consumes the cost and Slow completion never pays twice.
+- Spiritual Weapon placement now checks the sight map over water, like its later movement. Solid walls and out-of-map destinations remain invalid.
+- TypeScript and 598 combat tests passed with no skips. PostgreSQL innRevivalReplay seeded a massive-damage death through the server fall handler in a generated encounter. It verified withdrawal, re-entry, rejected invalid requests, duplicate cast delivery, reload, a second re-entry, one slot debit and 50 gp left from 350 gp of diamonds. Chromium at 400 × 700 used the isolated Inn feature dropdown with BattleLink and the local API to raise the recruit.
+- **Combat remains incomplete.** Revivify currently needs an active Inn battle, an eligible recruit and a living player caster. Field and AI resurrection, other creatures, Guardian of Faith, Raise Dead, independent mounts, interrupted rest, further class and monster features, reaction choices and the complete playable campaign audit remain open. No clearance for art.
+
 ### Inn combat, December 25, from 7c0017c7
 
 - In the 2014 Inn, [Spiritual Weapon](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/spells#SpiritualWeapon) moves from one damage roll to a persistent weapon. Life Domain unlocks it at cleric 3. Use Combat features to choose a slot, place the weapon and optionally attack. Later commands can move up to 20 feet and attack without casting another spell. Movement respects solid walls and force panels. Damage adds the caster modifier and scales every two slot levels. Counterspell, Shield, Dispel Magic, critical hits, normal and extended duration, separate concentration and same-map transfer have coverage. The picker uses hex coordinates. There is no map token or exploration movement yet.

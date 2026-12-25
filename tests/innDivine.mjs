@@ -358,3 +358,98 @@ test("Dual Wielder adds one AC after Mage Armor only with both melee weapons hel
   pc.equipment.offHand.name="Shield";
   assert.equal(effectiveAC(13,defenses(b,pc)),14);
 });
+
+import {stampRevival,remainingRevivalMs} from "../server/revivalClock.ts";
+import {lifeSpellSource,withLifeSpells} from "../shared/rulesEngine/lifeSpells.ts";
+import {spellSource} from "../shared/rulesEngine/casting.ts";
+import {featureOptions} from "../server/innFeatures.ts";
+import {BattleLink} from "../client/src/lib/BattleLink.ts";
+function revival(){
+  const b=fixture(),a=companion(b);
+  a.currentHp=0;
+  b.deathSaves={[a.id]:{successes:0,failures:3,dead:true,stable:false}};
+  stampRevival(b,a.id);
+  const pc={...cleric,level:8,subclass:"Life Domain",inventory:[{name:"Diamond",quantity:3,value:"100 gp"}],
+    spells:{prepared:["Bless"],slotsUsed:{},slotsMax:{1:4,2:3,3:3,4:2}}};
+  const cast={kind:"cast",spell:"Revivify",tier:3,target:a.id};
+  const options=()=>featureOptions(pc,b).filter(o=>o.id.startsWith("revive:"));
+  return {b,a,pc,cast,options};
+}
+test("Revivify is a 5th cleric level Life grant and the legacy multiclass list uses individual spell levels",()=>{
+  const {pc}=revival();
+  assert.equal(lifeSpellSource({...pc,level:4},"Revivify","2014"),undefined);
+  assert.equal(lifeSpellSource({...pc,level:5},"Revivify","2014"),"cleric");
+  assert.equal(lifeSpellSource(pc,"Revivify","2024"),undefined);
+  assert.deepEqual(withLifeSpells(pc,["Revivify"],"2014").filter(s=>s==="Revivify"),[]);
+  assert.deepEqual(withLifeSpells(pc,["Revivify"],"2024"),["Revivify"]);
+  for(const [cls,n] of [["paladin",9],["cleric",5]]){
+    const source=count=>spellSource({...pc,class:"wizard",level:5+count,subclass:null,
+      classFeatures:{classLevels:{wizard:5,[cls]:count}},spells:{prepared:["Revivify"]}},"Revivify",3,"2014");
+    assert.equal(source(n),cls);
+    assert.equal(source(n-1),undefined);
+  }
+});
+test("Revivify restores one prone recruit at 1 HP without refreshing its resources or the caster's prepared spells",()=>{
+  const {b,a,pc,cast,options}=revival();
+  b.partyResources[a.id].used["Second Wind"]=1;
+  b.spentReactions=[a.id];
+  a.conditions=[status("poisoned","foe")];
+  assert.deepEqual(options().map(o=>o.id),[3,4].map(t=>"revive:"+t+":"+a.id));
+  assert.match(options()[0].label,/60 s left · consumes 300 gp/);
+  assert.ok(options().every(o=>!o.reason&&o.cost==="Action"));
+  const copy=JSON.parse(JSON.stringify({b,pc}));
+  const log=act(b,cast,1,pc);
+  assert.deepEqual(act(copy.b,cast,1,copy.pc),log);
+  assert.equal(a.currentHp,1);
+  assert.deepEqual(a.conditions.map(c=>c.id),["poisoned","prone"]);
+  assert.equal(b.deathSaves?.[a.id],undefined);
+  assert.equal(remainingRevivalMs(b,a.id),0);
+  assert.equal(b.partyResources[a.id].used["Second Wind"],1);
+  assert.deepEqual(b.spentReactions,[a.id]);
+  assert.ok(b.initiative.combatants.find(t=>t.id===a.id).isActive);
+  assert.ok(b.frame.action);
+  assert.deepEqual(pc.spells.slotsUsed,{3:1});
+  assert.deepEqual(pc.spells.prepared,["Bless"]);
+  assert.equal(pc.inventory[0].quantity,0);
+  assert.deepEqual(options(),[]);
+});
+test("Revivify checks range, cover, death, time, materials and action economy before spending anything",()=>{
+  for(const mode of ["expired","legacy","dying","living","range","wall","poor","spent","preview","summon"]){
+    const {b,a,pc,cast,options}=revival();
+    if(mode==="expired")b.round+=10;
+    if(mode==="legacy")delete b.revivals;
+    if(mode==="dying")b.deathSaves[a.id]={successes:0,failures:2};
+    if(mode==="living")a.currentHp=1;
+    if(mode==="range")a.position={q:2,r:0};
+    if(mode==="wall"){
+      b.frame.focus={spellName:"wall of force",spellLevel:5,roundsCast:0};
+      b.spellZone={name:"wall of force",tier:5,center:{q:0,r:2},wall:{shape:"sphere",radius:5},rounds:10,dc:14,entered:[]};
+    }
+    if(mode==="poor")pc.inventory[0].quantity=2;
+    if(mode==="spent")b.frame.action=true;
+    if(mode==="preview")b.rules.edition="2024";
+    if(mode==="summon")b.summons={ids:[a.id],beast:"wolf",rounds:1};
+    assert.ok(options().every(o=>!!o.reason),mode);
+    const before=structuredClone(pc);
+    assert.throws(()=>act(b,cast,1,pc),RangeError,mode);
+    assert.deepEqual(pc,before,mode);
+    assert.equal(a.currentHp,mode==="living"?1:0);
+  }
+});
+test("the Inn shows the full value of indivisible stones and sends a normal cast retaining its recipient across retries",async t=>{
+  const {b,a,pc,options}=revival();
+  pc.inventory=[{name:"Diamond",value:"325 gp",quantity:1}];
+  const option=options().find(o=>o.id==="revive:4:"+a.id);
+  assert.match(option.label,/consumes 325 gp/);
+  const sent=[];
+  t.mock.method(globalThis,"fetch",async(_url,init)=>{
+    if(!init.body)return Response.json({battle:{...b,salt:"road"}});
+    sent.push(JSON.parse(init.body));
+    if(sent.length===1)throw Error("Connection reset");
+    return Response.json({battle:b,phase:"player",round:1,revision:1});
+  });
+  const link=await BattleLink.resume(pc.id,b.id);
+  await link.run(1,{kind:"feature",id:option.id});
+  assert.deepEqual(sent[0].command,{kind:"cast",spell:"Revivify",tier:4,target:a.id});
+  assert.deepEqual(sent[0],sent[1]);
+});

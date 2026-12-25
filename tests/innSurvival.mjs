@@ -889,3 +889,13 @@ test("the Inn Spiritual Weapon picker sends the selected center and uses the ser
   assert.equal(b.features.filter(o=>o.id==="command-weapon").length,1);
   assert.deepEqual(weaponChoices({...b,rules:{edition:"2024"}}),[]);
 });
+
+test("Spiritual Weapon can be placed above non-walkable water but never in a wall or outside the map",()=>{
+  const pc=lifeCleric(),b=fixture();
+  b.sight={q:0,r:0,rows:["...#"]};
+  const place=q=>advanceBattle(b,{"0,0":5,"1,0":5},pc,spiritualCast(2,"ground",{q,r:0}),()=>assert.fail("no attack"));
+  for(const q of [3,4])assert.throws(()=>place(q),/open space/);
+  assert.deepEqual(pc.spells.slotsUsed,{});
+  place(2);
+  assert.deepEqual(b.spiritualWeapon,spectral(2));
+});

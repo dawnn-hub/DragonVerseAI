@@ -1,3 +1,4 @@
+import {prepareRevival} from "./innRevivify";
 import {prepareSpiritualWeapon} from "./spiritualWeapon";
 import {wardDeath} from "./innDeathWardHit";
 import {lifeSpellSource} from "@shared/rulesEngine/lifeSpells";
@@ -185,7 +186,7 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
   const verbal=components?!!components.v:name!=="ice knife";
   if(!releasing)requireRule(!f.raging&&(!verbal||meta?.name==="Subtle Spell"||!active(f.conditions).has("silenced")),"Cannot cast right now");
   const supplies:ReturnType<typeof checkComponents>=releasing?{}:checkComponents(hero,b,name,{source,subtle:meta?.name==="Subtle Spell",
-    ignoreMaterial:grant==="warlock"&&name==="mage armor"||!!finishing&&name==="stoneskin"});
+    ignoreMaterial:grant==="warlock"&&name==="mage armor"||!!finishing&&(name==="stoneskin"||name==="revivify")});
   requireRule(!supplies.reason,supplies.reason??"Missing spell component");
   let bonus=time==="bonus action"||["healing word","mass healing word","hex","hunter's mark","shield of faith"].includes(name);
   if(meta?.name==="Quickened Spell"){
@@ -248,9 +249,10 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
   else requireRule(zone||summoning||aimed?c.target==="ground"&&c.center&&(slowing||!c.targets):!c.center,"Choose a valid spell target");
   const witch=name==="witch bolt"&&b.rules.edition==="2014";
   const dispelling=name==="dispel magic"&&b.rules.edition==="2014";
+  const reviving=name==="revivify"&&b.rules.edition==="2014";
   const restoring=name==="lesser restoration"&&b.rules.edition==="2014";
   requireRule(c.restore===undefined||restoring,"Affliction choices require Lesser Restoration");
-  requireRule(restoring||spare||summoning||witch||dispelling||zone||word||status||healing||damage&&damage.dice>0&&!spell.concentration&&
+  requireRule(reviving||restoring||spare||summoning||witch||dispelling||zone||word||status||healing||damage&&damage.dice>0&&!spell.concentration&&
     (spell.save||spell.attackType==="ranged"||spell.attackType==="melee"||name==="magic missile"),"This spell needs additional rules. No slot spent.");
   // A War Caster reaction targets only the provoking creature. Multi-ray
   // spells use the same target for every ray. Areas and splash are excluded.
@@ -289,6 +291,10 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
     if(!finishing&&supplies.consume){
       supplies.consume.quantity=(supplies.consume.quantity??1)-1;
       log("Consumed "+supplies.consume.name);
+    }
+    if(!finishing&&supplies.diamonds)for(const {item,count} of supplies.diamonds){
+      item.quantity=(item.quantity??1)-count;
+      log("Consumed "+count+" × "+item.name);
     }
     const perceptible=meta?.name!=="Subtle Spell"||!!components?.m||name==="ice knife"||witch;
     if(!finishing&&c.counterTier!==undefined){
@@ -357,6 +363,15 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
     requireRule(!hold&&c.center,"Choose a visible space for Conjure Animals");
     const spaces=summonSpaces(b,terrain,c.center,tier,limit,c.beast);
     if(!payAndCounter())conjure(b,hero,r,spaces,tier,meta?.name==="Extended Spell"?1200:600,c.beast);
+    revealCast();
+    return r.events;
+  }
+  if(reviving){
+    requireRule(!hold&&!c.targets&&!c.center,"Revivify needs one fallen recruit");
+    // Check time of death, identity, range and cover on this revision.
+    // A delayed completion rechecks eligibility without another debit.
+    const restore=prepareRevival(b,c,limit);
+    if(!payAndCounter())log(restore());
     revealCast();
     return r.events;
   }

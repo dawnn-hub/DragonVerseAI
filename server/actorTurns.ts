@@ -1,4 +1,5 @@
 import {goblinHide} from "./goblinHide";
+import {stampRevival} from "./revivalClock";
 import {wardLoss} from "./innDeathWardHit";
 import {dualDefense} from "./twoWeapon";
 import {wearsPeriapt} from "./innWoundClosure";
@@ -90,6 +91,7 @@ export function deathSave(b:Battle,id:string,r:Engine,hero:Character){
   }
   if(newState.stable){newState.successes=0;newState.failures=0}
   saves[id]=newState;
+  if(newState.dead)stampRevival(b,id);
   effect(r,name+(newState.dead?" died":newState.stable?" stabilized":
     " · "+newState.successes+" successes · "+newState.failures+" failures"));
   return false;
@@ -105,10 +107,12 @@ export function fall(b:Battle,id:string,excess:number,max:number,r:Engine,alread
     const prior=dying(b,id)&&saves[id]||createInitialDeathSaveState();
     const failures=prior.failures+(critical?2:1);
     saves[id]={...prior,stable:false,failures,dead:failures>=3||excess>=max};
+    if(saves[id].dead)stampRevival(b,id);
     effect(r,b.initiative.combatants.find(t=>t.id===id)!.name+(saves[id].dead?" dies":" · "+failures+" failed death saves"));
     return;
   }
   saves[id]={...createInitialDeathSaveState(),dead:excess>=max};
+  if(saves[id].dead)stampRevival(b,id);
   const name=b.initiative.combatants.find(t=>t.id===id)!.name;
   effect(r,name+(saves[id].dead?" died from massive damage":" falls unconscious"));
 }

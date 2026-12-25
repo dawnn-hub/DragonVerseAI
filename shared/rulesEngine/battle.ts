@@ -144,6 +144,7 @@ export type Battle={
   smite?:{target:string;parts:import("./resolution").Part[];options:Omit<import("./resolution").DamageOptions,"onDamage">;
     choices:{tier:number;dice:string}[]};
   stepSources?:{label:string;tier:number;item?:string}[];
+  revivals?:Record<string,{round:number;turn?:string;remainingMs:number}>;
   deathSaves?:Record<string,import("../combat").DeathSaveState>;
   clawTurns?:Record<string,number>;
   regeneration?:Record<string,"pending"|"blocked">;

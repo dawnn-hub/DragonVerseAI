@@ -2,6 +2,7 @@ import type {Character, EquipmentItem} from "./schema";
 
 export const hourMs=3600000;
 export type AllyVitals={
+  revival?:{savedAt:number;until:number};
   hp:number;spent:number;used:Record<string,number>;wind:boolean;
   fallen?:import("./combat").DeathSaveState;wakeHours?:number;
 };

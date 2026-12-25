@@ -1,3 +1,4 @@
+import {finishRevivalClock,leaveRevival} from "./revivalClock";
 import {getSpellSlots} from "@shared/spellcasting";
 import {innParty} from "@shared/innParty";
 import {getScaledAbilityScores,NPC_CLASS_TEMPLATES} from "@shared/npcCompanions";
@@ -78,12 +79,17 @@ export function finishSaves(b:Battle,hero:Character,die:Die,events:Trace){
   if(!needsAid())return;
   const r=createResolver(die),order=b.initiative.combatants,index=b.initiative.currentIndex+1;
   const roster=innParty(hero.level);
+  // Run post-combat saves against a private initiative cursor. Ordinary
+  // HP and saves still belong to the encounter. No other turn effects run.
+  const settled={...b,deathSaves:b.deathSaves??={},initiative:{...b.initiative}};
   // Five saves suffice to reach three successes or failures.
   for(let step=0;step<order.length*5&&needsAid();step++){
-    const turn=order[(index+step)%order.length],a=actors.find(x=>x.id===turn.id);
+    settled.round=b.round+Math.floor((index+step)/order.length);
+    settled.initiative.currentIndex=(index+step)%order.length;
+    const turn=order[settled.initiative.currentIndex],a=actors.find(x=>x.id===turn.id);
     if(!a)continue;
     if(!a.currentHp){
-      if(deathSave(b,a.id,r,hero)){
+      if(deathSave(settled,a.id,r,hero)){
         a.currentHp=1;
         if(a===pc)b.frame.hp=1;
       }
@@ -97,6 +103,7 @@ export function finishSaves(b:Battle,hero:Character,die:Die,events:Trace){
       getAbilityMod(hero.wis)+getProficiencyBonus(hero.level)*(skill?.expertise?2:skill?.proficient?1:0);
     stabilize(b,r,turn.name,needsAid()!,bonus,a,hero.id);
   }
+  finishRevivalClock(b,settled);
   if(dead(b,"player")&&b.phase==="won")b.phase="lost";
   events.push(...r.events);
 }
@@ -104,7 +111,7 @@ export function finishSaves(b:Battle,hero:Character,die:Die,events:Trace){
 // Persist only real recruits. The same rows survive dismissal and rehiring,
 // while summons and temporary forms never enter the rest ledger.
 export function recordParty(b:Battle,prior:InnVitals|null|undefined,die:Die,events:Trace,priorFalls?:Set<object>,
-  initialParty?:Setup["party"]){
+  initialParty?:Setup["party"],now?:number){
   const allies:Allies={...prior?.allies};
   const closed=["won","left","lost"].includes(b.phase);
   const r=createResolver(die);
@@ -132,7 +139,8 @@ export function recordParty(b:Battle,prior:InnVitals|null|undefined,die:Die,even
     const imported=npc&&!old?initialParty?.find(p=>p.id===a.id)?.spentDice:undefined;
     const spent=old?.spent??(npc&&imported!==undefined&&Number.isInteger(imported)&&imported>0?
       Math.min(npc.level,imported):0);
-    allies[a.id]={hp,spent,...budget,
+    const revival=closed?leaveRevival(b,a.id,now):undefined;
+    allies[a.id]={hp,spent,...budget,...(revival?{revival}:{}),
       fallen:hp?undefined:b.deathSaves?.[a.id],wakeHours:timer(a.id,hp,old?.wakeHours)};
   }
   const wakeHours=timer("player",b.frame.hp);
@@ -141,6 +149,7 @@ export function recordParty(b:Battle,prior:InnVitals|null|undefined,die:Die,even
 }
 
 function wake(member:AllyVitals,hours:number){
+  if(hours>=1)delete member.revival;
   if(member.hp||member.fallen?.dead||!member.fallen?.stable||!member.wakeHours)return;
   member.wakeHours-=hours;
   if(member.wakeHours>0)return;

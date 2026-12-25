@@ -350,3 +350,92 @@ test("BattleLink imports only valid session Hit Dice and freezes them for retrie
   await BattleLink.begin(hero.id,preview);
   assert.deepEqual(requests.at(-1),JSON.parse(JSON.stringify(preview)));
 });
+
+import {clearRevival,enterRevivals,remainingRevivalMs,stampRevival} from "../server/revivalClock.ts";
+import {deathSave} from "../server/actorTurns.ts";
+
+test("each verified companion death has ten complete rounds from the triggering initiative slot",()=>{
+  for(const cause of ["damage","save","critical"]){
+    const b=setup(fighter),f=id(fighter),r=createResolver(()=>1);
+    b.initiative.currentIndex=2;
+    b.deathSaves[f].failures=1;
+    if(cause==="damage")fall(b,f,fighter.maxHp,fighter.maxHp,r);
+    else if(cause==="save")deathSave(b,f,r,hero);
+    else fall(b,f,1,fighter.maxHp,r,true,true);
+    assert.equal(remainingRevivalMs(b,f),60000);
+    const resumed=structuredClone(b);
+    resumed.round+=10;
+    resumed.initiative.currentIndex=0;
+    assert.equal(remainingRevivalMs(resumed,f),6000);
+    resumed.initiative.currentIndex=2;
+    assert.equal(remainingRevivalMs(resumed,f),0);
+    // A duplicate death report and an extra combat command cannot reset it.
+    stampRevival(resumed,f);
+    fall(resumed,f,fighter.maxHp,fighter.maxHp,r,true);
+    assert.equal(remainingRevivalMs(resumed,f),0);
+    clearRevival(b,f);
+    assert.equal(remainingRevivalMs(b,f),0);
+  }
+});
+
+test("withdrawal and repeated re-entry preserve the exact fraction of a Revivify minute on the dead recruit",()=>{
+  const b=setup(fighter),f=id(fighter),r=createResolver(noDie);
+  fall(b,f,fighter.maxHp,fighter.maxHp,r);
+  b.phase="left";
+  b.round+=4;
+  const saved=recordParty(b,null,noDie,[],undefined,undefined,50000);
+  assert.deepEqual(saved.allies[f].revival,{savedAt:50000,until:86000});
+  const second=setup(wizard,fighter);
+  second.deathSaves[f]={...dead};
+  enterRevivals(second,structuredClone(saved.allies),50679);
+  assert.equal(remainingRevivalMs(second,f),35321);
+  assert.equal(remainingRevivalMs(second,id(wizard)),0);
+  second.round+=5;
+  second.phase="won";
+  const next=recordParty(second,saved,noDie,[],undefined,undefined,1234567);
+  assert.deepEqual(next.allies[f].revival,{savedAt:1234567,until:1239888});
+  for(const [time,remaining] of [[1234566,0],[1239887,1],[1239888,0]]){
+    const last=setup(fighter);
+    last.deathSaves[f]={...dead};
+    enterRevivals(last,next.allies,time);
+    assert.equal(remainingRevivalMs(last,f),remaining);
+  }
+  restAllies(hero,next,false,"2014",noDie);
+  assert.ok(!next.allies[f].revival);
+  assert.ok(next.allies[f].fallen.dead);
+});
+
+test("post-fight saves age existing deaths while a newly fatal save starts its own clock",()=>{
+  const b=setup(fighter,wizard),f=id(fighter),w=id(wizard);
+  fall(b,f,100,fighter.maxHp,createResolver(noDie));
+  b.phase="left";
+  finishSaves(b,hero,()=>2,[]);
+  assert.equal(b.initiative.currentIndex,0);
+  assert.equal(b.round,1);
+  assert.equal(remainingRevivalMs(b,f),48000);
+  assert.equal(remainingRevivalMs(b,w),60000);
+});
+
+test("old saves, untrusted death imports, summoned actors and living recruits cannot create a revival clock",()=>{
+  const f=id(fighter),timer={savedAt:100,until:60100};
+  for(const [name,record] of Object.entries({
+    old:{},future:{revival:{savedAt:101,until:60500}},oversize:{revival:{...timer,until:60101}},
+    living:{hp:1,revival:timer},stable:{fallen:stable,revival:timer},missing:{fallen:undefined,revival:timer}
+  })){
+    const b=setup(fighter);
+    b.deathSaves[f]={...dead};
+    enterRevivals(b,{[f]:{hp:0,fallen:dead,...record}},100);
+    assert.equal(remainingRevivalMs(b,f),0,name);
+  }
+  for(const flag of ["preview","summon","healthy","alive"]){
+    const b=setup(fighter);
+    b.deathSaves[f]={...dead};
+    if(flag==="preview")b.rules.edition="2024";
+    if(flag==="summon")b.summons={ids:[f]};
+    if(flag==="healthy")b.frame.party[0].currentHp=1;
+    if(flag==="alive")b.deathSaves[f]={...dying};
+    stampRevival(b,f);
+    assert.equal(remainingRevivalMs(b,f),0);
+    assert.ok(!b.revivals);
+  }
+});

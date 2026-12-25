@@ -2,7 +2,8 @@ import {restorationCast} from "./innRestoration";
 import {secondWeapon,secondaryOptions} from "./twoWeapon";
 import {enterZone,leaveZone} from "./zoneTravel";
 import {enterWeapon,leaveWeapon} from "./spiritualTravel";
-import type {TravelPack,TravelZone,TravelWeapon} from "@shared/expedition";
+import {enterRevivals} from "./revivalClock";
+import type {InnVitals,TravelPack,TravelZone,TravelWeapon} from "@shared/expedition";
 import {enterSummons,leaveSummons} from "./summonTravel";
 import {enterFocus,syncMageArmor} from "./innOngoing";
 import {dispelTargets} from "./dispel";
@@ -74,7 +75,7 @@ export function entryComponent(costs:Record<string,number>){
 // commands or initiative rolls. Every encounter still checks quest ownership.
 const plans=new Map<string,ReturnType<QuestOrchestrator["getState"]>>();
 // Only server code may supply the clock and the expedition transfer.
-type Travel={now:number;weaponEffect?:TravelWeapon;pack?:TravelPack;zoneEffect?:TravelZone};
+type Travel={now:number;allies?:InnVitals["allies"];weaponEffect?:TravelWeapon;pack?:TravelPack;zoneEffect?:TravelZone};
 export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["frame"]["conditions"]=[],travel?:Travel){
   const sheet=resolveCharacter(hero);
   hero=sheet.hero;
@@ -210,6 +211,7 @@ export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["
     for(const c of ongoing)if(battle.frame.conditions.includes(c)||battle.frame.party.some(a=>a.conditions.includes(c)))
       roller.events.push({kind:"effect",message:c.name+" continues · "+c.duration+" rounds remaining"});
   }
+  if(travel)enterRevivals(battle,travel.allies,travel.now);
   syncSight(battle,hero);
   if(travel?.weaponEffect)enterWeapon(battle,travel.weaponEffect,travel.now,roller.events);
   if(travel?.zoneEffect&&!travel.pack&&!ongoing.some(c=>c.id==="guidance"))
@@ -425,7 +427,10 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
         tendCompanion(b,hero,c.target,r);
         events=r.events;
       }else if(c.kind==="cast"||c.kind==="ability"||c.kind==="lay"||c.kind==="drink"){
-        if(c.kind==="cast"&&c.center)requireRule(terrain[key(c.center)],"Choose an open hex");
+        // Floating weapons use the sight map, including water and other
+        // non-walkable spaces. Their spell handler still checks walls and range.
+        if(c.kind==="cast"&&c.center&&!(b.rules.edition==="2014"&&/^spiritual[-_ ]+weapon$/i.test(c.spell.trim())))
+          requireRule(terrain[key(c.center)],"Choose an open hex");
         events=resolvePlayerAction(b,c.kind==="drink"?raw:hero,c,die,terrain);
       }else if(c.kind==="step"){
         const prior=b.position;

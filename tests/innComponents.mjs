@@ -115,3 +115,82 @@ for(const name of ["Diamond Ring","Diamond Dust","Diamond Sword"]){
   assert.deepEqual(pc.spells.slotsUsed,{});
 }
 console.log("Field healing, Shield, War Caster, component costs and item charge identity passed");
+
+{
+  const gem=(value,quantity=1)=>({name:"Diamond",quantity,value});
+  const payment=(...inventory)=>checkComponents({...cleric,inventory},b,"Revivify");
+  for(const missing of [[],[gem("299.99 gp")],[gem(150),gem(149)],[gem(300,0)],[gem(200,1.5)],
+    [gem(-400)],[gem("0.009 gp",40000)],["Diamond Dust","Diamond Ring","Component Pouch","Holy Symbol"]
+      .map(name=>({name,value:500,quantity:2}))]){
+    const before=structuredClone(missing);
+    assert.match(payment(...missing).reason,/diamonds worth 300 gp/);
+    assert.deepEqual(missing,before);
+  }
+  const jewels=[gem(310),gem(160),gem(100,4),gem(75,4),gem(200)];
+  const first=payment(...jewels);
+  assert.equal(first.diamondGp,300);
+  assert.equal(payment(gem(500),gem(160,2),gem(395)).diamondGp,320);
+  assert.equal(payment(gem("299.99 gp"),gem("1 cp")).diamondGp,300);
+  assert.deepEqual(first.diamonds,[{item:jewels[2],count:1},{item:jewels[4],count:1}]);
+  assert.deepEqual(payment(...jewels),first);
+  assert.deepEqual(jewels.map(i=>i.quantity),[1,1,4,4,1]);
+  const cp=gem("1 cp",1000000);
+  assert.deepEqual(payment(cp).diamonds,[{item:cp,count:30000}]);
+  const piece=gem(150);
+  assert.match(payment(piece,piece).reason,/300 gp/);
+  const mixed=[{name:"Diamonds",costValue:20,costUnit:"pp",quantity:1},gem("500 sp",2)];
+  assert.deepEqual(payment(...mixed).diamonds,[{item:mixed[0],count:1},{item:mixed[1],count:2}]);
+  const full={...caster,inventory:[blade,{...shield,holySymbol:true},gem(500)]};
+  assert.match(componentFailure(full,b,"Revivify",{subtle:true}),/Free a hand/);
+  assert.deepEqual(checkComponents(cleric,{...b,rules:{edition:"2024"}},"Revivify"),{});
+}
+
+import {stampRevival} from "../server/revivalClock.ts";
+import {innParty} from "../shared/innParty.ts";
+{
+  const target="companion-"+innParty(7)[0].id;
+  const revive={kind:"cast",spell:"Revivify",tier:3,target};
+  for(const mode of ["normal","counter","slow","invalid"]){
+    const pc={...cleric,wis:16,con:12,spells:{prepared:["Revivify"],slotsMax:{3:1},slotsUsed:{}},
+      inventory:[{name:"Diamond",value:"200 gp",quantity:1},{name:"Diamond",value:"50 gp",quantity:2}]};
+    const state={id:"revive",rules:{edition:"2014",autoDodge:false,flanking:false},levels:[7],
+      round:1,phase:"player",revision:0,position:{q:0,r:0},movement:0,maxHp:30,slots:0,
+      deathSaves:{[target]:{dead:true,stable:false,successes:0,failures:3}},partyResources:{[target]:{used:{}}},
+      monsters:[{id:"e",template:mode==="counter"?"mage":"goblin",name:"Enemy",ac:13,maxHp:30}],
+      frame:{hp:30,temp:0,action:false,bonus:false,
+        conditions:mode==="slow"?[{id:"slow",source:"e",duration:10,name:"Slow"}]:[],
+        party:[{id:target,position:{q:0,r:1},currentHp:0,temporaryHp:0,conditions:[]}],
+        enemies:[{id:"e",position:{q:1,r:0},currentHp:30,temporaryHp:0,conditions:[]}]},
+      initiative:{currentIndex:0,combatants:[{id:"player",type:"player"},{id:target,type:"companion"},{id:"e",type:"enemy"}]}};
+    const act=command=>advanceBattle(state,{"0,0":5,"1,0":5,"0,1":5},pc,command,s=>s);
+    if(mode==="invalid"){
+      assert.throws(()=>act(revive),RangeError);
+      assert.deepEqual(pc.inventory.map(i=>i.quantity),[1,2]);
+      assert.deepEqual(pc.spells.slotsUsed,{});
+      continue;
+    }
+    stampRevival(state,target);
+    const start=act(revive);
+    assert.deepEqual(pc.inventory.map(i=>i.quantity),[0,0]);
+    assert.deepEqual(pc.spells.slotsUsed,{3:1});
+    if(mode==="counter"){
+      assert.ok(start.events.some(e=>e.message.includes("Counterspell")));
+      assert.equal(state.frame.party[0].currentHp,0);
+      assert.ok(state.deathSaves[target].dead);
+      continue;
+    }
+    if(mode==="slow"){
+      assert.ok(state.delayedCast);
+      assert.equal(state.frame.party[0].currentHp,0);
+      state.round++;
+      state.frame.action=false;
+      delete state.frame.casts;
+      const done=act({kind:"completeCast"});
+      assert.ok(!done.events.some(e=>e.message.includes("Consumed")));
+      assert.deepEqual(pc.inventory.map(i=>i.quantity),[0,0]);
+      assert.deepEqual(pc.spells.slotsUsed,{3:1});
+    }
+    assert.equal(state.frame.party[0].currentHp,1);
+  }
+}
+console.log("Revivify pays whole diamonds once across multiple stacks, Counterspell and Slow, after target validation");

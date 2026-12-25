@@ -98,6 +98,8 @@ export class BattleLink {
           if(!selected)return;
           return this.send(selected);
         }
+        const revival=/^revive:([3-9]):(companion-[a-z0-9-]+)$/.exec(command.id);
+        if(revival)return this.send({kind:"cast",spell:"Revivify",tier:Number(revival[1]),target:revival[2]});
         const ward=/^ward:(beacon|death):([3-9])$/.exec(command.id);
         if(ward)command={kind:"cast",spell:ward[1]==="death"?"Death Ward":"Beacon of Hope",
           tier:Number(ward[2]),target:"player"};

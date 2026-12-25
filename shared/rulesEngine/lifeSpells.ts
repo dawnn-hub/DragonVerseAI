@@ -14,6 +14,7 @@ const domain=[
   {name:"Lesser Restoration",at:3},
   {name:"Spiritual Weapon",at:3,picker:true},
   {name:"Beacon of Hope",at:5,picker:true},
+  {name:"Revivify",at:5,picker:true},
   {name:"Death Ward",at:7,picker:true},
   {name:"Mass Cure Wounds",at:9}
 ];
