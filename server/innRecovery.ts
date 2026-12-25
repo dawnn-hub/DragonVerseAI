@@ -56,6 +56,7 @@ export function registerInnRecovery(app:Express,auth:RequestHandler){
     if(!parsed.success)return void res.status(400).json({message:"Invalid recovery action"});
     const characterId=String(req.params.characterId);
     const input=parsed.data;
+    const receivedWorldMs=Date.now()*GAME_TIME_SCALE;
     try{
       const result=await db.transaction(async tx=>{
         const [hero]=await tx.select().from(characters).where(and(eq(characters.id,characterId),
@@ -73,8 +74,11 @@ export function registerInnRecovery(app:Express,auth:RequestHandler){
         }
         if(input.action.kind==="cast")await lookupSpellClasses(tx,hero,input.action.spell);
         const worldMs=Date.now()*GAME_TIME_SCALE;
+        // Time-sensitive field casts use the server's receipt time so a
+        // character lock or spell catalog lookup cannot consume the window.
+        const actionWorldMs=input.action.kind==="cast"&&input.action.target?receivedWorldMs:worldMs;
         const receipt=care(hero,currentVitals(hero,saved?.vitals,input),input,sides=>randomInt(1,sides+1),
-          gameMs(saved?.clock,worldMs));
+          gameMs(saved?.clock,actionWorldMs));
         let clock=saved?.clock??{};
         if(input.action.kind==="wait"){
           const hours=saved!.vitals!.wakeHours!;

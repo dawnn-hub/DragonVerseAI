@@ -75,6 +75,7 @@ const listHints:Record<string,string[]>={
   "guardian of faith":["cleric"],
   "spiritual weapon":["cleric"],"beacon of hope":["cleric"],"death ward":["cleric","paladin"],
   "protection from poison":["artificer","cleric","druid","paladin","ranger"],
+  "false life":["artificer","wizard","sorcerer"],
   bless:["cleric","paladin"],"shield of faith":["cleric","paladin"],"guiding bolt":["cleric"]
 };
 

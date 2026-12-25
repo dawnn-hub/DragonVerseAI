@@ -123,7 +123,11 @@ export function checkComponents(hero:Character,b:ComponentState,spell:string,opt
   }
   if(heldFocus||wornSymbol)return {};
   if(hands>=2)return {reason:"Free a hand to access spell components"};
-  const supply=(i:Item)=>key(i.name)==="component pouch"||focus(i)||key(i.name)===key(material);
+  const supply=(i:Item)=>{
+    const item=key(i.name);
+    return item==="component pouch"||focus(i)||item===key(material)||
+      name==="false life"&&["alcohol","distilled spirits"].includes(item);
+  };
   if(carried.some(i=>usable(i)&&supply(i)))return {};
   // Older characters had no casting-supply field. Only ordinary materials
   // receive this compatibility allowance. Empty recorded pouches stay empty.

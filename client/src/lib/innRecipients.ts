@@ -40,9 +40,10 @@ export function activePoisons(b:Battle,target:string){
 // Run inside the Inn command queue. Cancellation sends no request and
 // retries reuse the confirmed IDs even if the roster is subsequently sorted.
 export async function chooseRecipients(b:Battle,c:Cast):Promise<Cast|undefined>{
-  if(typeof document!=="undefined"&&b.rules.edition==="2014"&&b.frame.temp>0&&
-     c.keepTemp===undefined&&c.spell.toLowerCase().trim().replace(/[-_]/g," ")==="armor of agathys")
-    return chooseTemporaryHP(b.frame.temp,c);
+  const spell=c.spell.toLowerCase().trim().replace(/[-_]/g," ");
+  if(typeof document!=="undefined"&&b.rules.edition==="2014"&&b.frame.temp>0&&c.keepTemp===undefined&&
+    (spell==="armor of agathys"||spell==="false life"))
+    return chooseTemporaryHP(b.frame.temp,c,spell);
   const options=recipientOptions(b,c);
   if(!options||typeof document==="undefined")return c;
   const {max,range,recipients,single}=options;
@@ -121,13 +122,16 @@ export async function chooseRecipients(b:Battle,c:Cast):Promise<Cast|undefined>{
 
 // Accepting a new pool replaces its predecessor. Keeping the previous
 // points still spends the cast, so provide a separate no-cost exit.
-function chooseTemporaryHP(current:number,c:Cast):Promise<Cast|undefined>{
+function chooseTemporaryHP(current:number,c:Cast,spell:"armor of agathys"|"false life"):Promise<Cast|undefined>{
   const dialog=document.createElement("dialog");
   dialog.className="m-auto w-[min(25rem,92vw)] rounded-xl border border-amber-700 bg-stone-950 p-5 text-amber-50 backdrop:bg-black/70";
-  dialog.setAttribute("aria-label","Armor of Agathys");
+  const frost=spell==="armor of agathys";
+  dialog.setAttribute("aria-label",frost?"Armor of Agathys":"False Life");
   const text=document.createElement("p");
-  text.textContent="You have "+current+" temporary HP. Only the new "+5*c.tier+
-    " points grant this cast’s cold damage. Both casting options spend a spell slot.";
+  const bonus=4+5*(c.tier-1);
+  text.textContent="You have "+current+" temporary HP. "+(frost?"Only the new "+5*c.tier+
+    " points grant this cast’s cold damage.":"False Life rolls 1d4 + "+bonus+".")+
+    " Both casting options spend a spell slot.";
   dialog.append(text);
   for(const [value,label] of [["replace","Cast and replace"],["keep","Cast and keep existing HP"],["cancel","Cancel"]]){
     const button=document.createElement("button");

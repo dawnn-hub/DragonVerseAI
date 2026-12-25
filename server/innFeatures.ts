@@ -12,7 +12,7 @@ import {dualDefense,secondaryOptions} from "./twoWeapon";
 import {nextCast} from "@shared/rulesEngine/casting";
 import type {Character} from "@shared/schema";
 import {slowLimit,playerSlowed,type Battle,type FeatureOption,type Command} from "@shared/rulesEngine/battle";
-import type {createResolver} from "@shared/rulesEngine/resolution";
+import {active,type createResolver} from "@shared/rulesEngine/resolution";
 import {divineOptions,divineFeature} from "./divineFeatures";
 import {primalOptions,primalFeature} from "./primalFeatures";
 import {arcaneOptions,arcaneFeature} from "./arcaneFeatures";
@@ -28,6 +28,8 @@ export function featureOptions(hero:Character,b:Battle,terrain?:Record<string,nu
   if(b.phase!=="player"||b.smite||!b.frame.hp)return [];
   const choices:FeatureOption[]=providers.flatMap(([,options])=>options(hero,b));
   choices.unshift(...douseOptions(b),...protectionChoices(hero,b));
+  if(b.rules.edition==="2014"&&!b.mount?.riding&&!active(b.frame.conditions).has("prone"))
+    choices.push({id:"drop-prone",label:"Drop prone",cost:"Free"});
   const web=webEscapeOption(b);
   if(web)choices.unshift(web);
   choices.push(...revivalOptions(hero,b),...wardOptions(hero,b),...spiritualOptions(hero,b,terrain),...restorationOptions(hero,b),...secondaryOptions(hero,b));
@@ -47,6 +49,9 @@ export function featureOptions(hero:Character,b:Battle,terrain?:Record<string,nu
   if(b.rules.edition==="2014"&&frost?.spellLevel&&b.frame.temp)
     choices.push({id:"agathys-info",label:"Armor of Agathys",cost:"Free",
       reason:b.frame.temp+" temporary HP · "+(5*frost.spellLevel)+" cold per melee hit"});
+  if(b.rules.edition==="2014"&&b.frame.temp&&b.frame.conditions.some(c=>
+    c.id==="false_life"&&c.source===hero.id&&c.duration>0))
+    choices.push({id:"false-life-info",label:"False Life",cost:"Free",reason:b.frame.temp+" temporary HP"});
   const images=b.frame.conditions.find(c=>c.id==="mirror_image"&&c.source===hero.id&&c.duration>0)?.images;
   if(b.rules.edition==="2014"&&images)
     choices.push({id:"dismiss-images",cost:"Action",label:`Dismiss Mirror Image (${images} duplicate${images===1?"":"s"})`});
@@ -70,6 +75,11 @@ export function runFeature(hero:Character,b:Battle,id:string,r:ReturnType<typeof
   allocation?:Extract<Command,{kind:"feature"}>["allocation"]){
   // Rebuild from the locked sheet. Never trust labels, targets or costs in a saved menu.
   const option=featureOptions(hero,b,terrain).find(item=>item.id===id);
+  if(id==="drop-prone"&&option&&!option.reason){
+    b.frame.conditions.push({id:"prone",name:"Prone",duration:-1,source:"voluntary"});
+    r.events.push({kind:"effect",message:"Dropped prone · no movement spent"});
+    return;
+  }
   if(id.startsWith("protect:")&&option&&!option.reason){
     const choice=id.slice("protect:".length);
     if(choice==="off")delete b.protect;

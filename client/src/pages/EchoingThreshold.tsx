@@ -5,6 +5,7 @@ import {ReadyMenu,ZoneAim} from "@/components/InnSpellTiming";
 import {InnLayOnHands} from "@/components/InnLayOnHands";
 import {InnFeatureChoices} from "@/components/InnFeatureChoices";
 import {songDie,sing} from "@shared/rulesEngine/songOfRest";
+import {lifeSpellSource} from "@shared/rulesEngine/lifeSpells";
 import {ageClock,type InnVitals} from "@shared/expedition";
 
 import {resolveCharacter} from "@shared/rulesEngine/character";
@@ -15,7 +16,7 @@ import {BattleLink} from "@/lib/BattleLink";
 import {approach,currentSpeed,dragCost,type Battle,type Command} from "@shared/rulesEngine/battle";
 import {QUEST_TEMPLATES as innQuests,type QuestTemplate,type ZoneTemplate,type QuestObjective,type QuestReward} from "@shared/innQuests";
 import {getSpellByName} from "@shared/data/spellRegistry";
-import {innGroundAim,nextCast,spellBudget,projectileCount,type CastHistory} from "@shared/rulesEngine/casting";
+import {innGroundAim,nextCast,spellBudget,spellSource,projectileCount,type CastHistory} from "@shared/rulesEngine/casting";
 import {RollSharing} from "@/components/RollSharing";
 import type {StrikeResult} from "@shared/rulesEngine/strike";
 import {getRageUses} from "@shared/data/classAbilityRegistry";
@@ -309,6 +310,7 @@ interface CombatState {
   stepSources?:Battle["stepSources"];
   serverPhase?:Battle["phase"];
   walkSpeed?:number;
+  moveOptions?:Battle["moveOptions"];
   ready?:Battle["ready"];
   dispelTargets?:Battle["dispelTargets"];
   counter?:Battle["counter"];
@@ -1507,7 +1509,7 @@ function applySnapshot(state:CombatState,b:Battle,lines:string[]):CombatState{
     const update=[...f.enemies,...f.party].find(x=>x.id===a.id)!;
     return {...a,...update,isActive:update.currentHp>0};
   };
-  return {...state,battleEdition:b.rules.edition,smite:b.smite,stepSources:b.stepSources,foePhase:b.boss,choices:b.choices,features:b.features,wild:b.wild,playerMaxHp:b.maxHp,cunning:b.cunning,usedResources:b.resources,victory:b.victory,serverPhase:b.phase,sight:spellLight(b),walkSpeed:currentSpeed(b),ready:b.ready,counter:b.counter,dispelTargets:b.dispelTargets,guardTiers:b.guardTiers,spellZone:b.spellZone,quickenedSpell:b.effects?.["arcane:metamagic"]===1,distantSpell:b.effects?.["arcane:metamagic"]===2,iceStorms:b.iceStorms,slowCasts:b.slowCasts,readyOptions:b.readyOptions,grip:b.grip,dragExtra:dragCost(b),summons:b.summons,mount:b.mount,mounts:b.mounts,pendingHit:b.pending,opportunity:b.opportunity,playerUsedDisengage:!!b.disengaged,battle:b.id,turnOrder:b.initiative.combatants,
+  return {...state,battleEdition:b.rules.edition,smite:b.smite,stepSources:b.stepSources,foePhase:b.boss,choices:b.choices,features:b.features,wild:b.wild,playerMaxHp:b.maxHp,cunning:b.cunning,usedResources:b.resources,victory:b.victory,serverPhase:b.phase,sight:spellLight(b),walkSpeed:currentSpeed(b),moveOptions:b.moveOptions,ready:b.ready,counter:b.counter,dispelTargets:b.dispelTargets,guardTiers:b.guardTiers,spellZone:b.spellZone,quickenedSpell:b.effects?.["arcane:metamagic"]===1,distantSpell:b.effects?.["arcane:metamagic"]===2,iceStorms:b.iceStorms,slowCasts:b.slowCasts,readyOptions:b.readyOptions,grip:b.grip,dragExtra:dragCost(b),summons:b.summons,mount:b.mount,mounts:b.mounts,pendingHit:b.pending,opportunity:b.opportunity,playerUsedDisengage:!!b.disengaged,battle:b.id,turnOrder:b.initiative.combatants,
     currentTurnIndex:b.initiative.currentIndex,initiativeState:b.initiative,roundNumber:b.round,
     playerDeathSaves:b.deathSaves?.player??{successes:0,failures:0,stable:false},
     playerCurrentHp:f.hp,playerIsUnconscious:!f.hp,playerTemporaryHp:f.temp,playerConditions:f.conditions,
@@ -1998,7 +2000,7 @@ export default function EchoingThreshold() {
   },[expedition.elapsedHours]);
   const expeditionResources={features:expedition.features,ki:expedition.ki,relentless:expedition.relentless,freeSmite:expedition.freeSmite,spentItems:expedition.spentItems,winds:expedition.winds,surges:expedition.surges,endurance:expedition.endurance,lay:expedition.lay??0,rages:expedition.rages??0,wind:!!expedition.wind};
   const {data:ledger,refetch:refreshLedger}=useQuery<{resources:Battle["resources"];vitals?:InnVitals;clock:RestClock;active:string|null}>({
-    queryKey:["inn-recovery",id],enabled:!!id&&gameMode==="inn",staleTime:0,refetchOnMount:"always",
+    queryKey:["inn-recovery",id],enabled:!!id&&!combatState&&(gameMode==="inn"||gameMode==="exploration"),staleTime:0,refetchOnMount:"always",
     queryFn:async()=>{
       const response=await fetch("/api/threshold/"+id+"/recovery",{cache:"no-store"});
       if(!response.ok)throw Error("Could not retrieve Inn resources");
@@ -2067,7 +2069,8 @@ export default function EchoingThreshold() {
   };
   const {handleShortRest,handleLongRest}=useRestMechanics({character:character??null,edition:rules.edition,resources:expeditionResources,hp:expedition.hp,spent:expedition.spent,recover,checkRest,queryClient,toast});
   const carePending=useRef(false);
-  const fieldCare=async(action:{kind:"wait"}|{kind:"rescue"}|{kind:"die";sides:number;rest:string;expected:number}|{kind:"cast";spell:string;tier:number}|{kind:"drink";name:string})=>{
+  const [fieldReviving,setFieldReviving]=useState(false);
+  const fieldCare=async(action:{kind:"wait"}|{kind:"rescue"}|{kind:"die";sides:number;rest:string;expected:number}|{kind:"cast";spell:string;tier:number;target?:string}|{kind:"drink";name:string})=>{
     if(!character||combatState||carePending.current)return false;
     carePending.current=true;
     try{
@@ -2081,7 +2084,10 @@ export default function EchoingThreshold() {
       setSong(vitals.song??0);
       const lines=publish(result.events);
       for(const line of lines)addActivityLog(line,"heal");
-      if(action.kind!=="rescue")toast({title:"Recovery",description:vitals.hp+" / "+calculateMaxHP(character)+" HP · "+vitals.spent+" Hit Dice spent"});
+      if(action.kind==="cast"&&action.target){
+        toast({title:"Revivify",description:lines.find(line=>line.includes("returns to life"))??"The recruit returns with 1 HP."});
+        void refreshLedger();
+      }else if(action.kind!=="rescue")toast({title:"Recovery",description:vitals.hp+" / "+calculateMaxHP(character)+" HP · "+vitals.spent+" Hit Dice spent"});
       if(action.kind==="cast"||action.kind==="drink")
         void queryClient.invalidateQueries({queryKey:["threshold-session",id]});
       return true;
@@ -2090,6 +2096,30 @@ export default function EchoingThreshold() {
       return false;
     }finally{carePending.current=false}
   };
+  function fieldRevivalControls(){
+    if(!character||combatState||opening||ledger?.active||rules.edition!=="2014"||!ledger?.vitals?.hp)return null;
+    const {max,used,book}=spellBudget(character,"2014");
+    const listed=(book.prepared?.length?book.prepared:book.known)?.some(entry=>
+      (typeof entry==="string"?entry:(entry as {name?:string})?.name)?.trim().toLowerCase()==="revivify");
+    if(!lifeSpellSource(character,"Revivify","2014")&&
+      !(listed&&spellSource(character,"Revivify",3,"2014")))return null;
+    const tier=Array.from({length:7},(_,i)=>i+3).find(t=>(max[t]??0)>(used[t]??0));
+    if(!tier)return null;
+    const now=Date.now()*GAME_TIME_SCALE+(ledger.clock?.elapsedHours??0)*hourMs;
+    const fallen=getScaledCompanions(character.level).filter(npc=>{
+      const member=ledger.vitals?.allies?.["companion-"+npc.id];
+      return member?.hp===0&&member.fallen?.dead&&member.revival&&member.revival.until>now;
+    });
+    if(!fallen.length)return null;
+    return <section aria-label="Field Revivify" className="grid gap-1">
+      {fallen.map(npc=><Button key={npc.id} size="sm" disabled={fieldReviving}
+        onClick={async()=>{
+          setFieldReviving(true);
+          try{await fieldCare({kind:"cast",spell:"Revivify",tier,target:"companion-"+npc.id});}
+          finally{setFieldReviving(false);}
+        }}>Revivify {npc.name} · Level {tier} · 300 gp in diamonds</Button>)}
+    </section>;
+  }
   const spendHitDie=(sides:number)=>{
     if(!character||combatState||!spendingDice||!expedition.rest)return;
     void fieldCare({kind:"die",sides,rest:expedition.rest,expected:expedition.spent});
@@ -4929,8 +4959,7 @@ export default function EchoingThreshold() {
   const combatTerrain=useRef<Record<string,number>>({});
   const linkFor=(s:CombatState)=>battleLink.current?.start.battle.id===s.battle?battleLink.current:null;
   const reportBattleError=(error:unknown)=>toast({title:"Battle update failed",description:error instanceof Error?error.message:"Connection interrupted",variant:"destructive"});
-  const returnToInn = () => {
-    if(combatState) void linkFor(combatState)?.run(combatState.roundNumber,{kind:"leave"}).catch(reportBattleError);
+  const finishReturnToInn=()=>{
     if (combatState?.activeEncounterId && questOrchestrator.state) {
       questOrchestrator.markEncounterComplete(combatState.activeEncounterId, false);
     }
@@ -4944,6 +4973,34 @@ export default function EchoingThreshold() {
     bossPhaseControllerRef.current = null;
     setBossPhaseState(null);
   };
+
+  const returnToInn=()=>{
+    if(combatState)void linkFor(combatState)?.run(combatState.roundNumber,{kind:"leave"}).catch(reportBattleError);
+    finishReturnToInn();
+  };
+
+  async function withdrawWithRevivify(target:string,tier:number){
+    if(!combatState||resolvingTurns.current)return;
+    const link=linkFor(combatState);
+    if(!link)return;
+    resolvingTurns.current=true;
+    setTurnBusy(true);
+    try{
+      const result=await link.run(combatState.roundNumber,{kind:"leave",revive:{target,tier}});
+      if(result?.phase!=="left")return;
+      const lines=publish(result.events);
+      for(const line of lines)addActivityLog(line,"heal");
+      toast({title:"Revivify",description:lines.find(line=>line.includes("returns to life"))});
+      finishReturnToInn();
+      void refreshLedger();
+      void queryClient.invalidateQueries({queryKey:["threshold-session",id]});
+    }catch(error){
+      reportBattleError(error);
+    }finally{
+      resolvingTurns.current=false;
+      setTurnBusy(false);
+    }
+  }
 
   const currentTurnEntry = combatState?.turnOrder[combatState.currentTurnIndex];
   const isPlayerTurnGlobal = currentTurnEntry?.type === "player"&&(!combatState?.serverPhase||combatState.serverPhase==="player");
@@ -6242,6 +6299,7 @@ export default function EchoingThreshold() {
       return (
         <>
         {reactionDialog}
+        <div className="fixed top-20 right-4 z-[80]">{fieldRevivalControls()}</div>
         {recoverySlots&&<Dialog open onOpenChange={open=>{if(!open)setRecoverySlots(null)}}>
           <DialogContent className="bg-stone-950 border-amber-800 text-amber-100">
             <DialogHeader><DialogTitle>Short rest · Arcane Recovery</DialogTitle>
@@ -6499,7 +6557,8 @@ export default function EchoingThreshold() {
                   onClick={()=>void playerAction({kind:"escape"})}>Escape grapple · Action</Button>}
               {!active(combatState.playerConditions).has("grappled")&&!active(combatState.playerConditions).has("restrained")&&active(combatState.playerConditions).has("prone")&&
                 <Button variant="ghost" size="sm" className="h-7 text-xs text-rose-200"
-                  disabled={turnBusy||combatState.playerMovementUsed>Math.ceil((combatState.walkSpeed??30)/2)}
+                  disabled={turnBusy||combatState.battleEdition==="2014"&&(!combatState.walkSpeed||!!combatState.mount?.riding)||
+                    combatState.playerMovementUsed>Math.ceil((combatState.walkSpeed??30)/2)}
                   onClick={()=>void playerAction({kind:"stand"})}>Stand · {Math.floor((combatState.walkSpeed??30)/2)} ft</Button>}
               {combatState.battleEdition==="2014"&&!combatState.playerActionUsed&&!combatState.attacksUsed&&!combatState.playerHasUsedReaction&&
                 <label className="text-xs text-sky-200">Ready weapon
@@ -6630,6 +6689,11 @@ export default function EchoingThreshold() {
             {combatState.companions.filter(a=>!a.currentHp).map(a=>{
               const blocked=combatState.spellZone&&crossesWall(combatState.spellZone,combatState.playerCombatPosition,a.position);
               const near=!blocked&&companionHexDistance(combatState.playerCombatPosition,a.position)<=1;
+              const fieldRevival=a.deathSaves.dead&&combatState.features?.find(option=>{
+                const [group,tier,target]=option.id.split(":");
+                return group==="revive"&&target===a.id&&Number(tier)>=3&&
+                  (!option.reason||/^Move within |^Total cover$|^Action spent$|^Bonus action spent$/.test(option.reason));
+              });
               return <div key={a.id} className="rounded-md border border-amber-800 bg-stone-950 p-3 text-sm text-amber-100">
                 <strong>{a.name}</strong> · {a.deathSaves.dead?"Dead":a.deathSaves.stable?"Stable at 0 HP":
                   a.deathSaves.successes+" saves · "+a.deathSaves.failures+" failures"}
@@ -6637,6 +6701,11 @@ export default function EchoingThreshold() {
                   disabled={!near||turnBusy||combatState.playerActionUsed||!!combatState.attacksUsed}
                   onClick={()=>void playerAction({kind:"stabilize",target:a.id})}>
                   {near?"Stabilize · Medicine DC 10 · Action":blocked?"Wall blocks stabilization":"Move within 5 ft to stabilize"}
+                </Button>}
+                {fieldRevival&&<Button size="sm" className="mt-2 block" disabled={turnBusy}
+                  title="Bring the recruit back to the Inn and immediately cast Revivify, spending a spell slot and diamonds."
+                  onClick={()=>void withdrawWithRevivify(a.id,Number(fieldRevival.id.split(":")[1]))}>
+                  Withdraw and cast Revivify
                 </Button>}
               </div>;
             })}
@@ -10065,6 +10134,7 @@ export default function EchoingThreshold() {
         </div>
 
         <div className="absolute bottom-4 right-4 flex flex-col gap-2">
+          {fieldRevivalControls()}
           {expedition.hp===0&&!!expedition.wakeHours&&<Button disabled={!!ledger?.active}
             onClick={()=>void fieldCare({kind:"wait"})}>Stable · Wait {expedition.wakeHours} h to wake with 1 HP</Button>}
           {(expedition.hp===0||Object.values(expedition.companions).some(c=>c.currentHp===0))&&

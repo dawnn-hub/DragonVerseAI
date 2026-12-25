@@ -29,6 +29,10 @@ export function sightMap(cells:Iterable<Pick<HexCell,"q"|"r"|"object"|"isWalkabl
 function tile(map:SightMap|undefined,q:number,r:number){
   return map?.rows[r-map.r]?.[q-map.q];
 }
+
+export function solidBarrier(map:SightMap|undefined,position:Hex){
+  return tile(map,position.q,position.r)==="#";
+}
 function round(q:number,r:number){
   const s=-q-r;
   let x=Math.round(q),y=Math.round(r);
@@ -141,6 +145,11 @@ export function coverBetween(b:Battle,from:Hex,to:Hex){
 }
 
 export function terrainCover(b:Battle,from:Hex,to:Hex){
+  // A 2014 Wraith can occupy a solid object. The normal ray skips its
+  // endpoints, so check those explicitly when the object encloses it.
+  if(b.rules?.edition==="2014"&&(solidBarrier(b.sight,from)||solidBarrier(b.sight,to))&&
+    b.frame.enemies.some(a=>a.currentHp>0&&b.monsters?.some(m=>m.id===a.id&&m.template==="wraith")&&
+      solidBarrier(b.sight,a.position)&&(same(a.position,from)||same(a.position,to))))return "total";
   const bodies=[...b.frame.party,...b.frame.enemies].filter(a=>a.currentHp>0).map(a=>a.position);
   if(b.frame.hp)bodies.push(b.position);
   return traceCover(b.sight,from,to,bodies);

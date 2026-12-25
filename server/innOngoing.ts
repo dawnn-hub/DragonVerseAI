@@ -13,7 +13,7 @@ import {MONSTER_REGISTRY} from "@shared/innMonsters";
 const names={
   death_ward:"Death Ward",protection_from_poison:"Protection from Poison",beacon_of_hope:"Beacon of Hope",
   guidance:"Guidance",resistance_cantrip:"Resistance",
-  armor_of_agathys:"Armor of Agathys",mage_armor:"Mage Armor",see_invisibility:"See Invisibility",mirror_image:"Mirror Image",
+  armor_of_agathys:"Armor of Agathys",false_life:"False Life",mage_armor:"Mage Armor",see_invisibility:"See Invisibility",mirror_image:"Mirror Image",
   blur:"Blur",greater_invisibility:"Greater Invisibility",invisibility:"Invisibility",
   stoneskin:"Stoneskin",shield_of_faith:"Shield of Faith",bless:"Bless"
 } satisfies Record<OngoingSpell["id"],string>;
@@ -31,9 +31,10 @@ function survives(c:{id:string;images?:number}){
 }
 // Only the temporary HP from the original cast may travel. Never grant a
 // fresh pool from the spell tier or attach a depleted effect to other HP.
-function validArmor(tier?:number,temp?:number):temp is number{
+const temporaryPool=(id:string)=>id==="armor_of_agathys"||id==="false_life";
+function validPool(id:string,tier?:number,temp?:number):temp is number{
   return tier!==undefined&&Number.isInteger(tier)&&tier>=1&&tier<=9&&
-    temp!==undefined&&Number.isInteger(temp)&&temp>=1&&temp<=5*tier;
+    temp!==undefined&&Number.isInteger(temp)&&temp>=1&&temp<=5*tier+(id==="false_life"?3:0);
 }
 const recruits=new Set(innParty(1).map(a=>"companion-"+a.id));
 type TravelStatus=Status & {targets?:string[];temp?:number};
@@ -68,9 +69,9 @@ function wardRecipient(b:Battle,hero:Character,id:string){
   return mountedOptions(hero,{rules:b.rules,resources}).some(item=>mountWardKey(item.id)===id);
 }
 
-// Protection from Poison lasts an hour, or two with Extended Spell.
-// Its neutralization happens on the cast only. Travel only carries the ward.
-function validProtection(c:Status){
+// False Life and Protection from Poison last an hour, or two with
+// Extended Spell. Travel carries only the remaining duration and pool.
+function validHourStatus(c:Status){
   const elapsed=c.elapsedMs??0;
   return Number.isInteger(c.duration)&&c.duration>0&&c.duration<=1200&&
     Number.isInteger(elapsed)&&elapsed>=0&&elapsed<roundMs;
@@ -81,11 +82,11 @@ export function leaveEffects(b:Battle,hero:Character,now:number,prior?:InnVitals
   const f=b.frame,saved:OngoingSpell[]=[];
   for(const c of f.conditions){
     if(c.source!==hero.id||!known(c.id)||needsFocus(c.id)||!survives(c)||!(c.duration>0))continue;
-    if(c.id==="protection_from_poison"&&(!validProtection(c)||!validTargets(c.id,c.spellLevel??0)))continue;
+    if(c.id==="protection_from_poison"&&(!validHourStatus(c)||!validTargets(c.id,c.spellLevel??0)))continue;
     const entry:OngoingSpell={id:c.id,spellLevel:c.spellLevel,until:now+timeLeft(c)};
     if(c.id==="mirror_image")entry.images=c.images;
-    if(c.id==="armor_of_agathys"){
-      if(!validArmor(c.spellLevel,f.temp))continue;
+    if(temporaryPool(c.id)){
+      if(!validPool(c.id,c.spellLevel,f.temp)||c.id==="false_life"&&!validHourStatus(c))continue;
       entry.temp=f.temp;
     }
     saved.push(entry);
@@ -96,7 +97,7 @@ export function leaveEffects(b:Battle,hero:Character,now:number,prior?:InnVitals
     if(!recruits.has(a.id)&&!mounts.includes(a)||b.deathSaves?.[a.id]?.dead)continue;
     for(const c of a.conditions){
       if(!ward(c.id)||c.source!==hero.id||!(c.duration>0)||!validTargets(c.id,c.spellLevel??0,[a.id]))continue;
-      if(c.id==="protection_from_poison"&&!validProtection(c))continue;
+      if(c.id==="protection_from_poison"&&!validHourStatus(c))continue;
       saved.push({id:c.id,spellLevel:c.spellLevel,until:now+timeLeft(c),targets:[a.id]});
     }
   }
@@ -133,16 +134,16 @@ export function leaveEffects(b:Battle,hero:Character,now:number,prior?:InnVitals
 function savedEffects(prior:InnVitals|null|undefined,now:number){
   const live=(prior?.ongoing??[]).filter(c=>known(c.id)&&Number.isFinite(c.until)&&c.until>now&&survives(c)&&
     validTargets(c.id,c.spellLevel??0,c.targets)&&
-    (c.id!=="protection_from_poison"||Number.isSafeInteger(c.until-now)&&c.until-now<=2*hourMs)&&
-    (c.id!=="armor_of_agathys"||validArmor(c.spellLevel,c.temp)));
+    (c.id!=="protection_from_poison"&&c.id!=="false_life"||Number.isSafeInteger(c.until-now)&&c.until-now<=2*hourMs)&&
+    (!temporaryPool(c.id)||validPool(c.id,c.spellLevel,c.temp)));
   // Never infer concentration from an orphan condition or choose arbitrarily
   // between two contradictory saved spells. Old non-focus records still work.
   const single=live.filter(c=>c.focus===true&&needsFocus(c.id)).length===1;
-  const singleArmor=live.filter(c=>c.id==="armor_of_agathys").length===1;
+  const singlePool=live.filter(c=>temporaryPool(c.id)).length===1;
   const uniqueWard=(entry:OngoingSpell)=>!ward(entry.id)||
     live.filter(c=>c.id===entry.id&&c.targets?.[0]===entry.targets?.[0]).length===1;
   return live.filter(uniqueWard).filter(c=>needsFocus(c.id)?single&&c.focus===true&&!!prior&&prior.hp>0&&
-    validTier(c.id,c.spellLevel):!c.focus&&(c.id!=="armor_of_agathys"||singleArmor));
+    validTier(c.id,c.spellLevel):!c.focus&&(!temporaryPool(c.id)||singlePool));
 }
 
 export function carryEffects(v:InnVitals,prior:InnVitals|null|undefined,hero:Character,now:number){
@@ -167,7 +168,7 @@ export function revealInField(v:InnVitals){
 export function enterEffects(hero:Character,prior:InnVitals|null|undefined,now:number):TravelStatus[]{
   return savedEffects(prior,now).map(c=>({
     id:c.id,name:names[c.id],source:hero.id,spellLevel:c.spellLevel,...combatTimer(c.until-now),
-    ...(c.id==="armor_of_agathys"?{temp:c.temp}:{}),
+    ...(temporaryPool(c.id)?{temp:c.temp}:{}),
     ...(c.targets?{targets:[...c.targets]}:{}),...(c.id==="mirror_image"?{images:c.images}:{})
   }));
 }
@@ -180,10 +181,10 @@ export function enterFocus(b:Battle,hero:Character,ongoing:TravelStatus[]){
     wardRecipient(b,hero,target);
   for(const c of ongoing){
     if(!f.conditions.includes(c))continue;
-    if(c.id==="armor_of_agathys"){
+    if(temporaryPool(c.id)){
       const temp=c.temp;
       delete c.temp;
-      if(b.rules.edition==="2014"&&f.temp===0&&c.source===hero.id&&c.duration>0&&validArmor(c.spellLevel,temp))
+      if(b.rules.edition==="2014"&&f.temp===0&&c.source===hero.id&&c.duration>0&&validPool(c.id,c.spellLevel,temp))
         f.temp=temp;
       else f.conditions=f.conditions.filter(s=>s!==c);
       continue;
@@ -191,7 +192,7 @@ export function enterFocus(b:Battle,hero:Character,ongoing:TravelStatus[]){
     if(ward(c.id)){
       const recipient=c.targets?.[0]??"player";
       const valid=b.rules.edition==="2014"&&c.source===hero.id&&c.duration>0&&
-        (c.id!=="protection_from_poison"||validProtection(c))&&validTargets(c.id,c.spellLevel??0,c.targets)&&!b.deathSaves?.[recipient]?.dead;
+        (c.id!=="protection_from_poison"||validHourStatus(c))&&validTargets(c.id,c.spellLevel??0,c.targets)&&!b.deathSaves?.[recipient]?.dead;
       delete c.targets;
       if(!valid||recipient!=="player")f.conditions=f.conditions.filter(s=>s!==c);
       if(valid&&available(recipient))applyMountWard(b,recipient,c);

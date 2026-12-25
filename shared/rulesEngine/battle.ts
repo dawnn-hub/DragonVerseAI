@@ -74,7 +74,9 @@ export const command=z.discriminatedUnion("kind",[
   z.object({kind:z.literal("mountAction"),action:z.enum(["dash","disengage","dodge"])}).strict(),
   z.object({kind:z.literal("dash"),bonus:z.boolean().optional()}).strict(),
   z.object({kind:z.literal("end")}).strict(),
-  z.object({kind:z.literal("leave")}).strict(),
+  z.object({kind:z.literal("leave"),revive:z.object({
+    target:id,tier:z.number().int().min(3).max(9)
+  }).strict().optional()}).strict(),
 ]);
 export type Command=z.infer<typeof command>;
 export const envelope=z.object({commandId:z.string().uuid(),revision:z.number().int().nonnegative(),command}).strict();
@@ -136,13 +138,15 @@ export type Battle={
   disengaged?:boolean;
   spentReactions?:string[];
   walk?:Hex[];
+  moveOptions?:Record<string,number>;
+  walkEntry?:Hex;
   ready?:{trigger?:"afterAttack"|"allyEntry"|"allyHit";weapon:string;reach:number;ranged?:boolean;spell?:string;tier?:number;source?:string};
   readyOptions?:{spell:string;tier:number;range:number;hitOnly?:boolean}[];
   spellZone?:{elapsedMs?:number;wall?:ForceWall;boundMount?:boolean;name:string;center:Hex;tier:number;dc:number;rounds:number;entered:string[];turn?:string;target?:string;reach?:number;burning?:Record<string,{round:number;index:number;elapsedMs?:number}>;burned?:string[];unaware?:string[];exempt?:string[];damageType?:string};
   guardTiers?:number[];
   dispelTargets?:{id:string;name:string;spells:string[]}[];
   counter?:{cube?:Hex;targets?:string[];target?:string;targetName?:string;center?:Hex;caster:string;name:string;spell:string;tier:number;tiers:number[];shield?:number};
-  opportunity?:{sentinel?:boolean;healing?:"allyEntry"|"allyHit";movementSpent?:number;afterAttack?:boolean;spells?:{spell:string;tier:number}[];readied?:boolean;ranged?:boolean;mover:string;target:string;path:Hex[];weapon:string;name:string};
+  opportunity?:{sentinel?:boolean;healing?:"allyEntry"|"allyHit";movementSpent?:number;transitEntry?:Hex;afterAttack?:boolean;spells?:{spell:string;tier:number}[];readied?:boolean;ranged?:boolean;mover:string;target:string;path:Hex[];weapon:string;name:string};
   resources?:Setup["resources"];
   surged?:boolean;
   attacked?:boolean;
@@ -210,7 +214,7 @@ export function dragCost(b:Battle){
 export type Receipt={battle?:Battle;revision:number;phase:Battle["phase"];round:number;events:Trace;strike?:StrikeResult;movement:number;position:Hex};
 export type Started={battle:Battle;events:Trace;checkpoint?:string};
 export const key=(h:Hex)=>h.q+","+h.r;
-export function* reachable(start:Hex,terrain:Record<string,number>,occupied:Hex[],budget:number,blockedEdge?:(from:Hex,to:Hex)=>boolean){
+export function* reachable(start:Hex,terrain:Record<string,number>,occupied:Hex[],budget:number,blockedEdge?:(from:Hex,to:Hex)=>boolean,transit?:ReadonlySet<string>){
   const blocked=new Set(occupied.map(key));
   const queue=[{pos:start,cost:0,path:[] as Hex[]}];
   const costs=new Map([[key(start),0]]);
@@ -218,7 +222,7 @@ export function* reachable(start:Hex,terrain:Record<string,number>,occupied:Hex[
     queue.sort((a,b)=>b.cost-a.cost);
     const cur=queue.pop()!;
     if(cur.cost!==costs.get(key(cur.pos))) continue;
-    if(cur.cost>0)yield cur;
+    if(cur.cost>0&&!transit?.has(key(cur.pos)))yield cur;
     for(const pos of getHexNeighbors(cur.pos.q,cur.pos.r)){
       const k=key(pos),step=terrain[k],cost=cur.cost+step;
       if(!step||blocked.has(k)||cost>budget||cost>=(costs.get(k)??Infinity)||blockedEdge?.(cur.pos,pos)) continue;

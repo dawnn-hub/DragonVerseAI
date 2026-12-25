@@ -281,11 +281,14 @@ function downed(){
   return {battle,advance,terrain};
 }
 {
-  const {battle,advance}=downed();
+  const {battle,advance,terrain}=downed();
   assert.equal(advance(20).phase,"player");
   assert.equal(battle.frame.hp,1);
-  assert.equal(battle.movement,15);
+  assert.equal(battle.movement,0);
+  assert.ok(battle.frame.conditions.some(c=>c.id==="prone"));
   assert.equal(battle.deathSaves.player,undefined);
+  advanceBattle(battle,terrain,hero,{kind:"stand"},()=>assert.fail("Standing rolled"));
+  assert.equal(battle.movement,15);
 }
 {
   const {battle,advance,terrain}=downed();
@@ -881,3 +884,95 @@ for(const race of ["human","high elf"]){
   assert.ok(enemy.currentHp<12);
 }
 console.log("Ghoul claws, immunity, repeat saves, blocked hits and one-use Parry passed");
+
+// The server's map highlights use the same weighted destinations as Move.
+{
+  const {playerMoveOptions}=await import("../server/innMovement.ts");
+  const {pc,battle,act}=lane();
+  battle.rules={...battle.rules,edition:"2014"};
+  const road={"0,0":5,"-1,0":5,"-2,0":10};
+  battle.speed=20;
+  battle.movement=0;
+  battle.frame.conditions=[{id:"prone",name:"Prone",duration:-1,source:"test"}];
+  assert.deepEqual(playerMoveOptions(battle,road,pc.id),{"-1,0":10});
+  assert.throws(()=>act(walk),/insufficient movement/);
+  battle.frame.conditions=[];
+  battle.speed=30;
+  assert.deepEqual(playerMoveOptions(battle,road,pc.id),{"-1,0":5,"-2,0":15});
+  battle.iceStorms=[{center:{q:-2,r:0},caster:"player",round:1}];
+  assert.deepEqual(playerMoveOptions(battle,road,pc.id),{"-1,0":10,"-2,0":20});
+  delete battle.iceStorms;
+  battle.mount={name:"Horse",hp:10,position:{q:-1,r:0},riding:false};
+  assert.deepEqual(playerMoveOptions(battle,road,pc.id),{"-2,0":20});
+  delete battle.mount;
+  assert.equal(act(walk,()=>10).phase,"reaction");
+  assert.deepEqual(battle.moveOptions,{});
+  const saved=JSON.parse(JSON.stringify(battle));
+  advanceBattle(saved,road,pc,{kind:"react",choice:"shield"},()=>assert.fail("Attack rerolled"));
+  assert.deepEqual(saved.position,walk.to);
+  assert.equal(saved.movement,15);
+  assert.deepEqual(saved.moveOptions,{"-1,0":5,"0,0":10});
+  battle.frame.enemies[0].position={q:2,r:0};
+  battle.frame.conditions=[{id:"frightened",name:"Frightened",duration:-1,source:battle.frame.enemies[0].id}];
+  battle.phase="player";
+  const fork={"0,0":5,"-1,0":5,"1,0":5};
+  assert.deepEqual(playerMoveOptions(battle,fork,pc.id),{"-1,0":5});
+}
+
+for(const choice of ["shield","pass"]){
+  const {pc,battle,enemy,act}=lane();
+  battle.rules={...battle.rules,edition:"2014"};
+  battle.monsters[0].template="wolf";
+  enemy.position={q:0,r:-1};
+  const occupied={q:-1,r:0},start={q:0,r:0};
+  battle.frame.party.push({id:"companion-thrain-ironforge",position:occupied,currentHp:20,conditions:[],temporaryHp:0});
+  assert.throws(()=>act({kind:"move",to:occupied}),/Blocked route/);
+  assert.equal(act(walk,()=>10).phase,"reaction");
+  assert.deepEqual(battle.position,occupied);
+  assert.deepEqual(battle.walkEntry,start);
+  assert.equal(battle.movement,10);
+  const saved=JSON.parse(JSON.stringify(battle));
+  const road={"0,0":5,"-1,0":5,"-2,0":10};
+  advanceBattle(saved,road,pc,{kind:"react",choice},n=>{
+    assert.equal(choice,"pass","Shield rerolled the attack");
+    return 1;
+  });
+  assert.equal(saved.walkEntry,undefined);
+  assert.deepEqual(saved.frame.party[0].position,occupied);
+  if(choice==="pass"){
+    assert.ok(saved.frame.conditions.some(c=>c.id==="prone"));
+    assert.deepEqual(saved.position,start);
+    assert.equal(saved.movement,10);
+  }else{
+    assert.deepEqual(saved.position,walk.to);
+    assert.equal(saved.movement,20);
+  }
+}
+
+{
+  const {pc,battle,enemy,map,act}=lane();
+  battle.rules={...battle.rules,edition:"2014"};
+  battle.speed=30;
+  battle.frame.action=true;
+  battle.frame.bonus=true;
+  enemy.conditions.push({id:"stunned",name:"Stunned",duration:-1,source:"test"});
+  const drop={kind:"feature",id:"drop-prone"};
+  act(drop,()=>assert.fail("Dropping prone rolled"));
+  assert.equal(battle.movement,0);
+  assert.equal(battle.frame.action,true);
+  assert.equal(battle.frame.bonus,true);
+  assert.throws(()=>act(drop));
+  act({kind:"end"});
+  for(let i=0;battle.phase==="others"&&i<10;i++)act({kind:"advance"});
+  assert.equal(battle.phase,"player");
+  assert.equal(battle.movement,0);
+  assert.ok(battle.frame.conditions.some(c=>c.id==="prone"));
+  assert.equal(battle.moveOptions["-1,0"],10);
+  const saved=JSON.parse(JSON.stringify(battle));
+  advanceBattle(saved,map,pc,{kind:"stand"},()=>assert.fail("Standing rolled"));
+  assert.equal(saved.movement,15);
+  assert.ok(!saved.frame.conditions.some(c=>c.id==="prone"));
+  battle.rules.edition="2024";
+  battle.frame.conditions=[];
+  assert.throws(()=>act(drop));
+}

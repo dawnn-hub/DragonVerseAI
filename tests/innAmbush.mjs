@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {advanceBattle} from "../server/battleEngine.ts";
 import {INN_BOSSES} from "../shared/innBosses.ts";
+import {coverBetween} from "../shared/rulesEngine/cover.ts";
 const map={"0,0":5,"1,0":5,"2,0":5,"3,0":5,"0,1":5,"1,1":5};
 const hero={id:"pc",name:"Hero",race:"human",level:8,class:"fighter",str:14,dex:12,con:12,int:10,wis:10,cha:10};
 const act=(b,kind,face=1,pc=hero)=>advanceBattle(b,map,pc,typeof kind==="string"?{kind}:kind,n=>Math.min(n,face)).events;
@@ -91,6 +92,108 @@ test("the generated socket determines surprise before initiative, with no player
 });
 
 const road=Object.fromEntries(Array.from({length:23},(_,i)=>[i+",0",5]));
+function wraithLane({row="....#..",enemyQ=6,blocker=false,pc=hero}={}){
+  const b=fixture("wraith"),a=b.frame.enemies[0];
+  b.monsters[0].name="Wraith";
+  b.initiative.combatants[1].name="Wraith";
+  a.position.q=enemyQ;
+  b.sight={q:0,r:0,rows:[row]};
+  const terrain=Object.fromEntries([...row].flatMap((cell,q)=>cell==="."?[[q+",0",5]]:[]));
+  if(blocker){
+    b.frame.enemies.push({id:"screen",position:{q:3,r:0},conditions:[],currentHp:20,temporaryHp:0});
+    b.monsters.push({id:"screen",template:"goblin",name:"Goblin",maxHp:20,ac:15,resistances:[],immunities:[],vulnerabilities:[]});
+    b.initiative.combatants.push({id:"screen",type:"enemy",name:"Goblin",initiative:9,isActive:true});
+  }
+  const run=(kind,die=()=>1)=>advanceBattle(b,terrain,pc,typeof kind==="string"?{kind}:kind,die).events;
+  return {b,a,terrain,run};
+}
+test("A Wraith phases through a solid object and occupied hex, paying difficult terrain across a saved Ready prompt",()=>{
+  const pc=archer(),{b,a,terrain,run}=wraithLane({blocker:true,pc});
+  run({kind:"ready",range:10});
+  run("end");
+  const events=run("advance");
+  assert.deepEqual(events.filter(e=>e.message?.includes("Wraith moves")).map(e=>e.message.split(" ").at(-1)),
+    ["5,0","4,0","3,0","2,0"]);
+  assert.equal(b.opportunity?.movementSpent,30);
+  const saved=structuredClone(b),pass={kind:"opportunity",choice:"pass"};
+  const resumed=run(pass);
+  assert.deepEqual(advanceBattle(saved,terrain,pc,pass,()=>1).events,resumed);
+  assert.deepEqual(saved,b);
+  assert.equal(a.position.q,1);
+  assert.ok(resumed.some(e=>e.name?.includes("Life Drain")));
+  assert.ok(![...events,...resumed].some(e=>e.name?.includes("inside an object")));
+});
+test("A Wraith cannot phase through Wall of Force or use the legacy trait in the 2024 preview",()=>{
+  for(const mode of ["force","preview"]){
+    const {b,a,run}=wraithLane({row:"..#...."});
+    run("end");
+    if(mode==="force"){
+      b.frame.focus={spellName:"wall of force",spellLevel:5,roundsCast:1};
+      b.spellZone={name:"wall of force",center:b.position,tier:5,rounds:20,dc:15,entered:[],wall:{shape:"sphere",radius:5}};
+    }else b.rules.edition="2024";
+    const events=run("advance");
+    assert.equal(a.position.q,6,mode);
+    assert.ok(!events.some(e=>e.name?.includes("Life Drain")),mode);
+  }
+});
+test("A slowed Wraith stops before a creature if it cannot afford to leave that creature's hex",()=>{
+  const {a,run}=wraithLane({row:".........",enemyQ:8,blocker:true});
+  a.conditions.push({id:"slow",name:"Slow",source:hero.id,duration:3});
+  run("end");
+  const events=run("advance");
+  assert.equal(a.position.q,4);
+  assert.ok(!events.some(e=>e.message==="Wraith moves to 3,0"));
+  assert.ok(!events.some(e=>e.name?.includes("Life Drain")));
+});
+test("A Wraith ending inside a solid object is under total cover and takes one d10 force at turn end",()=>{
+  const {b,a,run}=wraithLane({row:".#.",enemyQ:1});
+  assert.equal(coverBetween(b,b.position,a.position),"total");
+  assert.equal(coverBetween(b,a.position,b.position),"total");
+  assert.throws(()=>run({kind:"strike",target:a.id}),/cover/i);
+  a.conditions.push({id:"stunned",name:"Stunned",source:hero.id,duration:3});
+  run("end");
+  const dice=[];
+  const events=run("advance",sides=>{dice.push(sides);return 7;});
+  assert.deepEqual(dice,[10]);
+  assert.equal(a.currentHp,43);
+  assert.ok(events.some(e=>e.name?.includes("inside an object")));
+  assert.ok(!events.some(e=>e.name?.includes("Life Drain")));
+});
+test("A Wraith starts within a wall and emerges into a clear melee hex",()=>{
+  const {b,a,terrain}=wraithLane({row:".#.",enemyQ:1});
+  terrain["0,1"]=5;
+  b.sight.rows.push(".  ");
+  advanceBattle(b,terrain,hero,{kind:"end"},()=>1);
+  const events=advanceBattle(b,terrain,hero,{kind:"advance"},()=>1).events;
+  assert.deepEqual(a.position,{q:0,r:1});
+  assert.ok(events.some(e=>e.name?.includes("Life Drain")));
+  assert.ok(!events.some(e=>e.name?.includes("inside an object")));
+});
+test("Sentinel stops a Wraith leaving a shared hex after reload without replaying movement",()=>{
+  const pc={...hero,classFeatures:{feats:["Sentinel"]}};
+  for(const strike of [true,false]){
+    const {b,a,terrain,run}=wraithLane({row:"....",blocker:true,pc});
+    a.position={q:0,r:1};
+    terrain["0,1"]=5;
+    b.frame.enemies[1].position={q:1,r:0};
+    a.conditions.push({id:"turned",name:"Turned",source:"turn-undead",duration:6});
+    run("end");
+    const opening=run("advance");
+    assert.equal(opening.filter(e=>e.message?.startsWith("Wraith moves")).length,1);
+    assert.deepEqual(a.position,{q:1,r:0});
+    assert.equal(b.opportunity?.movementSpent,10);
+    assert.deepEqual(b.opportunity?.transitEntry,{q:0,r:1});
+    const saved=structuredClone(b),command={kind:"opportunity",choice:strike?"strike":"pass"};
+    const face=sides=>Math.min(13,sides);
+    const events=run(command,face);
+    assert.deepEqual(advanceBattle(saved,terrain,pc,command,face).events,events);
+    assert.deepEqual(saved,b);
+    assert.deepEqual(a.position,strike?{q:0,r:1}:{q:3,r:0});
+    assert.equal(events.some(e=>e.message?.includes("placed at 0,1")),strike);
+    assert.ok(!events.some(e=>e.message==="Wraith moves to 1,0"));
+    assert.equal(b.opportunity,undefined);
+  }
+});
 function skirmish(type,q,hp,pc=hero){
   const b=fixture(type),a=b.frame.enemies[0];
   Object.assign(b.monsters[0],{name:type==="orc"?"Orc":"Goblin",maxHp:type==="orc"?15:7});

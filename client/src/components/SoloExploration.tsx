@@ -1,6 +1,6 @@
 import {INN_BOSSES} from "@shared/innBosses";
 import {inArea} from "@shared/rulesEngine/area";
-import {obscuredArea,obscureRadius,forceCells,crossesWall,litOrInRange,playerSeesTarget,sightMap,traceCover,type SightMap,type Cover} from "@shared/rulesEngine/cover";
+import {obscuredArea,obscureRadius,forceCells,crossesWall,litOrInRange,playerSeesTarget,sightMap,solidBarrier,traceCover,type SightMap,type Cover} from "@shared/rulesEngine/cover";
 import {reachable,key as movementKey} from "@shared/rulesEngine/battle";
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { Button } from '@/components/ui/button';
@@ -130,6 +130,7 @@ export interface InlineCombatState {
   serverPhase?:string;
   battleEdition?:"2014"|"2024";
   dragExtra?:number;
+  moveOptions?:Record<string,number>;
   sight?:SightMap;
   enemies: CombatEnemy[];
   companions?: InlineCombatCompanion[];
@@ -503,6 +504,15 @@ export function SoloExploration({
       if (!currentHex) return;
       
       const movementRemaining = (character.speed || 30) - combatState.playerMovementUsed;
+      if(combatState.moveOptions){
+        const highlights=Object.keys(combatState.moveOptions).map(key=>{
+          const [q,r]=key.split(",").map(Number);
+          return hexKey(q+origin.q,r+origin.r);
+        });
+        setHighlightedHexes(new Set(highlights));
+        setHexMovementData(new Map());
+        return;
+      }
       if(combatState.serverPhase){
         const ids=new Set(combatState.playerConditions?.map(c=>c.id));
         const cells=new Set<string>();
@@ -735,6 +745,17 @@ export function SoloExploration({
         return;
       }
       
+      if(combatState.moveOptions){
+        const destination={q:q-origin.q,r:r-origin.r};
+        const cost=combatState.moveOptions[movementKey(destination)];
+        if(cost===undefined){
+          addLog("That hex is outside your available movement.", "system");
+          return;
+        }
+        onPlayerCombatMove?.(destination,cost);
+        return;
+      }
+
       // playerWorldPos already defined above for self-targeting check
       const movementCost = hexDistance(playerWorldPos.q, playerWorldPos.r, q, r) * 5;
       const movementRemaining = (character.speed || 30) - combatState.playerMovementUsed;
@@ -1052,7 +1073,8 @@ export function SoloExploration({
     {q:selectedHex.q-offsetQ,r:selectedHex.r-offsetR}:null;
   const bodies=combatState?[...combatState.enemies,...combatState.companions??[]].filter(a=>a.currentHp>0).map(a=>a.position):[];
   const shot=(from:{q:number;r:number},to:{q:number;r:number})=>{
-    const cover:Cover=hazard&&crossesWall(hazard,from,to)?"total":traceCover(sight,from,to,bodies);
+    const enclosed=aim&&combatState?.battleEdition==="2014"&&aim.templateId==="wraith"&&solidBarrier(sight,to);
+    const cover:Cover=enclosed||hazard&&crossesWall(hazard,from,to)?"total":traceCover(sight,from,to,bodies);
     const distance=5*hexDistance(from.q,from.r,to.q,to.r);
     const dark=aim&&combatState?.battleEdition==="2014"
       ?!playerSeesTarget(sight,from,to,combatState.playerConditions,aim.conditions)

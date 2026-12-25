@@ -1,3 +1,4 @@
+import {playerMoveOptions, playerRoutes, returnFromSharedHex} from "./innMovement";
 import {pruneProtection} from "./protectionChoices";
 import {pruneWebbing} from "./spiderWeb";
 import {attackWeb} from "./webAttack";
@@ -21,7 +22,7 @@ import {mountedOptions,mountedCommand,mountedAllowed,mountedCheck} from "./mount
 import {guardTiers} from "./counterspell";
 import {warOptions,readySpell,readyOptions,cancelReadiedSpell} from "./readiedSpell";
 import {mageShield} from "./counterspell";
-import {cleanupZone,escapeZone,spikeTerrain,checkWitchBolt,moveZone,zoneEnter,zoneStart} from "./spellZones";
+import {cleanupZone,escapeZone,checkWitchBolt,moveZone,zoneEnter,zoneStart} from "./spellZones";
 import {completeCast,hasInvocation,stopFocus} from "./battleSpells";
 import {determineSurprise} from "./ambush";
 import {spendAmmunition} from "./ammunition";
@@ -34,13 +35,13 @@ import {declareAttack,abilityChoices} from "@shared/rulesEngine/abilities";
 import {finishSaves,partyBudget} from "./partyRecovery";
 import {defeated} from "./firstAid";
 import {getRacialTraits,RACE_DARKVISION} from "@shared/schema";
-import {approachesFear,syncSight,syncCourage,attackVision,observer,threatens} from "./battleVision";
+import {syncSight,syncCourage,attackVision,observer,threatens} from "./battleVision";
 import {weaponHit,finishHit} from "./divineSmite";
 import {guidedTotal} from "./guidance";
 import {expireFocus,playerCanReady,rangedTrigger,reactionWeapon,reveal} from "./opportunity";
 import {specialAttack} from "./shove";
 import {checkGrip,release,needsBothHands,escapeGrip} from "./grapple";
-import {sightMap,requirePath,crossesForce} from "@shared/rulesEngine/cover";
+import {sightMap,requirePath} from "@shared/rulesEngine/cover";
 import {tendCompanion} from "./firstAid";
 import {resolvePlayerAction} from "./playerActions";
 import {innParty} from "@shared/innParty";
@@ -55,7 +56,7 @@ import {MONSTER_REGISTRY} from "@shared/innMonsters";
 import {getScaledAbilityScores,NPC_CLASS_TEMPLATES} from "@shared/npcCompanions";
 import {active,cannotAct,createResolver,defaults,type Die,type Trace} from "@shared/rulesEngine/resolution";
 import {resolveStrike,type StrikeResult} from "@shared/rulesEngine/strike";
-import {playerSlowed,slowLimit,stillFighting,currentSpeed,mobileDash,charmedBy,dragCost,key,route,type Battle,type Setup,type Command,type Receipt} from "@shared/rulesEngine/battle";
+import {playerSlowed,slowLimit,stillFighting,currentSpeed,charmedBy,key,type Battle,type Setup,type Command,type Receipt} from "@shared/rulesEngine/battle";
 import type {Character} from "@shared/schema";
 
 function requireRule(ok:unknown,message:string):asserts ok {
@@ -271,7 +272,9 @@ export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["
   battle.readyOptions=readyOptions(hero,battle);
   battle.stepSources=stepSources(hero,battle);
   syncMaximums(battle);
-  battle.features=innMenu(hero,battle,guardianTerrain(battle,terrain));
+  const openTerrain=guardianTerrain(battle,terrain);
+  if(battle.rules.edition==="2014")battle.moveOptions=playerMoveOptions(battle,openTerrain,hero.id);
+  battle.features=innMenu(hero,battle,openTerrain);
   battle.choices=abilityChoices(hero,battle);battle.cunning=bonusMovement(sheet,battle);
   return {battle,terrain,events:roller.events};
 }
@@ -353,7 +356,13 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
     const r=createResolver(die,{...defaults,...b.rules});
     finishHit(hero,b,c.tier,r);
     events=r.events;
-  }else if(c.kind==="leave"){ delete b.smite;b.phase="left";log("Party withdrew"); }
+  }else if(c.kind==="leave"){
+    delete b.smite;
+    returnFromSharedHex(b);
+    delete b.walk;
+    b.phase="left";
+    log("Party withdrew");
+  }
   else if(c.kind==="release"){
     requireRule(b.grip,"No active hold");
     release(b,events,"released voluntarily");
@@ -485,20 +494,16 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
         events.push(...r.events);
       }else if(c.kind==="move"){
         requireRule(!["restrained","grappled","petrified"].some(id=>ids.has(id)),"Movement prevented");
-        // Crawling adds 5 ft per hex, including on difficult ground.
-        const extra=(ids.has("prone")?5:0)+dragCost(b);
-        const ground=spikeTerrain(b,terrain);
-        const mobile=mobileDash(b);
-        const costs=extra||mobile?Object.fromEntries(Object.entries(ground).map(([k,v])=>[k,v?(mobile?5:v)+extra:0])):ground;
-        const occupied=[...f.enemies.filter(e=>stillFighting(b,e)),...allies].map(e=>e.position);
-        if((b.mount?.hp||b.mount?.stable)&&!b.mount.riding)occupied.push(b.mount.position);
-        const walker=observer(b);
-        const afraid=b.rules.edition==="2014"&&ids.has("frightened");
-        requireRule(!afraid||!approachesFear(b,walker,b.position,c.to,hero.id),"Frightened · cannot approach the source of fear");
-        const path=route(b.position,c.to,costs,occupied,speed-b.movement,
-          (from,to)=>crossesForce(b,from,to)||afraid&&approachesFear(b,walker,from,to,hero.id));
+        const {cells,blockedByFear}=playerRoutes(b,terrain,hero.id);
+        requireRule(!blockedByFear(b.position,c.to),"Frightened · cannot approach the source of fear");
+        const destination=key(c.to);
+        let path:Battle["walk"];
+        for(const cell of cells)if(key(cell.pos)===destination){
+          path=cell.path;
+          break;
+        }
         requireRule(path,"Blocked route or insufficient movement");
-        b.walk=path.path;
+        b.walk=path;
         events=walkHero(b,terrain,hero,die);
       }else if(c.kind==="disengage"||c.kind==="dash"){
         requireRule(c.kind!=="dash"||!ids.has("grappled")&&!ids.has("restrained"),"Speed is zero");
@@ -520,7 +525,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
           log(label+"Disengage · movement avoids opportunity attacks this turn");
         }
       }else if(c.kind==="stand"){
-        requireRule(ids.has("prone")&&!ids.has("grappled")&&!ids.has("restrained")&&b.movement<=speed-Math.floor(speed/2),
+        requireRule((b.rules.edition!=="2014"||speed>0&&!b.mount?.riding)&&ids.has("prone")&&!ids.has("grappled")&&!ids.has("restrained")&&b.movement<=speed-Math.floor(speed/2),
           "Cannot stand without half your speed available");
         f.conditions=f.conditions.filter(x=>x.id!=="prone");
         b.movement+=Math.floor(speed/2);
@@ -560,9 +565,9 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
   if(b.effects?.hidden||b.effects?.camouflage){
     if(from!==key(b.position))afterScoutMovement(b);
     if(c.kind==="opportunity"&&c.choice==="cast"||["cast","completeCast","readySpell","strike","step","grapple","shove"].includes(c.kind)||
-      c.kind==="feature"&&/^(cut-web:|primal:(bite|flurry)|arcane:(tome|arcanum|armor))/.test(c.id))breakHiding(b);
+      c.kind==="feature"&&/^(cut-web:|primal:(bite|flurry)|arcane:(tome|arcanum|armor|vigor))/.test(c.id))breakHiding(b);
     else if(b.effects.camouflage&&c.kind!=="end"&&c.kind!=="advance"&&
-      !(c.kind==="feature"&&(c.id.startsWith("protect:")||["scout:hide","scout:quick","scout:camouflage"].includes(c.id))))delete b.effects.camouflage;
+      !(c.kind==="feature"&&(c.id.startsWith("protect:")||["scout:hide","scout:quick","scout:camouflage","drop-prone"].includes(c.id))))delete b.effects.camouflage;
   }
   if(b.mount&&!b.walk){
     const r=createResolver(die,{...defaults,...b.rules});
@@ -629,7 +634,9 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
   raw.spells=hero.spells;
   b.stepSources=stepSources(hero,b);
   syncMaximums(b);
-  b.features=innMenu(hero,b,guardianTerrain(b,baseTerrain));
+  const openTerrain=guardianTerrain(b,baseTerrain);
+  if(b.rules.edition==="2014")b.moveOptions=playerMoveOptions(b,openTerrain,hero.id);
+  b.features=innMenu(hero,b,openTerrain);
   b.choices=abilityChoices(hero,b);b.cunning=bonusMovement(sheet,b);
   b.revision++;
   const order=b.initiative;

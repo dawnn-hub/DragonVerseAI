@@ -86,6 +86,7 @@ export const wearsMetal=(type?:string)=>type?.split(",").some(s=>metalArmor.has(
 // The shared catalog also serves legacy games. Never mutate a catalog entry
 // when applying the rules selected for a particular encounter.
 function battleEffect(name:string,edition:Battle["rules"]["edition"]):SpellEffect|null{
+  if(name==="false life"&&edition!=="2014")return null;
   if(name==="protection from poison")return edition==="2014"?
     {type:"buff",school:"abjuration",level:2,range:"Touch",targetType:"creature",condition:"protection_from_poison",duration:600}:null;
   if(edition==="2014"&&name==="guardian of faith")return {type:"summon",school:"conjuration",level:4,
@@ -207,11 +208,12 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
     if(meta.name==="Extended Spell")requireRule((spell.duration??0)>=10,"Extended Spell needs a duration of at least a minute");
   }
   const components=spellComponents(name);
+  const materialFree=grant==="warlock"&&(name==="mage armor"||name==="false life");
   // Missing metadata defaults to verbal, except known nonverbal legacy spells.
   const verbal=components?!!components.v:name!=="ice knife";
   if(!releasing)requireRule(!f.raging&&(!verbal||meta?.name==="Subtle Spell"||!active(f.conditions).has("silenced")),"Cannot cast right now");
   const supplies:ReturnType<typeof checkComponents>=releasing?{}:checkComponents(hero,b,name,{source,subtle:meta?.name==="Subtle Spell",
-    ignoreMaterial:grant==="warlock"&&name==="mage armor"||!!finishing&&(name==="stoneskin"||name==="revivify")});
+    ignoreMaterial:materialFree||!!finishing&&(name==="stoneskin"||name==="revivify")});
   requireRule(!supplies.reason,supplies.reason??"Missing spell component");
   let bonus=time==="bonus action"||["healing word","mass healing word","hex","hunter's mark","shield of faith"].includes(name);
   if(meta?.name==="Quickened Spell"){
@@ -248,11 +250,13 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
   const slowing=name==="slow"&&b.rules.edition==="2014";
   const mirror=name==="mirror image"&&b.rules.edition==="2014";
   const agathys=name==="armor of agathys"&&b.rules.edition==="2014";
-  requireRule(c.keepTemp===undefined||agathys,"Temporary HP choice requires Armor of Agathys");
+  const falseLife=name==="false life";
+  const wardHP=agathys||falseLife;
+  requireRule(c.keepTemp===undefined||wardHP,"This spell does not grant a temporary HP choice");
   const beacon=b.rules.edition==="2014"&&name==="beacon of hope";
   const antidote=b.rules.edition==="2014"&&name==="protection from poison";
   const support=beacon||b.rules.edition==="2014"&&(name==="guidance"||name==="resistance");
-  const status=support||antidote||agathys||mirror||slowing||holdLabel||statusSpells.has(name)?SPELL_TO_BUFF_MAP[name]:undefined;
+  const status=support||antidote||wardHP||mirror||slowing||holdLabel||statusSpells.has(name)?SPELL_TO_BUFF_MAP[name]:undefined;
   const healing=spell.type==="healing"&&spell.healing&&spell.healing.dice>0&&!spell.concentration;
   const word=grant&&(name==="power word kill"||name==="power word stun");
   const zone=isZone(name,b.rules.edition);
@@ -324,7 +328,7 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
       item.quantity=(item.quantity??1)-count;
       log("Consumed "+count+" × "+item.name);
     }
-    const perceptible=meta?.name!=="Subtle Spell"||!!components?.m||name==="ice knife"||witch;
+    const perceptible=meta?.name!=="Subtle Spell"||!materialFree&&!!components?.m||name==="ice knife"||witch;
     if(!finishing&&c.counterTier!==undefined){
       requireRule(!hold&&!grant&&!bonus&&b.rules.edition==="2014","Cannot protect this cast with Counterspell");
       const remaining=spellBudget(hero,b.rules.edition);
@@ -658,15 +662,18 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
         if(b.effects)delete b.effects.markRecast;
       }
       if(meta?.name==="Extended Spell")duration=Math.min(duration*2,14400);
-      if(agathys&&c.keepTemp&&f.temp){
-        log("Armor of Agathys · kept the existing temporary HP instead");
-        continue;
-      }
-      if(agathys){
-        // A successful cast grants a fresh pool. Only those points can
-        // retaliate. Neither an upcast nor a recast adds to the old pool.
-        f.temp=5*tier;
-        log("Armor of Agathys · "+f.temp+" temporary HP");
+      if(wardHP){
+        const label=agathys?"Armor of Agathys":"False Life";
+        const points=agathys?5*tier:r.roll(label,4,1,4+5*(tier-1)).total;
+        if(c.keepTemp&&f.temp){
+          log(label+" · kept the existing temporary HP");
+          continue;
+        }
+        // Only the selected pool supplies temporary HP. In particular,
+        // replacing Armor of Agathys removes its cold retaliation.
+        f.temp=points;
+        a.conditions=a.conditions.filter(s=>s.id!=="armor_of_agathys"&&s.id!=="false_life");
+        log(label+" · "+points+" temporary HP");
       }
       a.conditions=a.conditions.filter(s=>s.id!==status);
       a.conditions.push({id:status,name,...(mirror?{images:3}:{}),source:hero.id,spellLevel:tier,duration,saveDC:dc,saveType:save});

@@ -1,3 +1,4 @@
+import {allyTransit, occupiedMovementCost, returnFromSharedHex} from "./innMovement";
 import {protectAlly} from "./protection";
 import {goblinShot} from "./goblinHide";
 import {webHit,webbed} from "./spiderWeb";
@@ -26,7 +27,7 @@ import {monsterDamage,regenerate,pruneEnemyFocus} from "./monsterDamage";
 import {release,tryEscape,grabProneHero} from "./grapple";
 import {offerRebuke,rebuke} from "./rebuke";
 import {mountedStep,mountedCheck,mountedStart,mountActor,mountId,mountedEnd,mountedHeal,mountedHit,mountedAC,mountedRedirect,mountedSave,mountedPush,mountedVenom} from "./mounted";
-import {crossesForce,coverBetween} from "@shared/rulesEngine/cover";
+import {crossesForce,coverBetween,solidBarrier} from "@shared/rulesEngine/cover";
 import {walkSpeed} from "./enemySpeed";
 import {warCaster,cancelReadiedSpell,releaseSpell,healOnEntry} from "./readiedSpell";
 import {finishSlowedCast,mageShield,expireMageShield,enemyCast,enemyCounter,escapeMage,resolveCounter} from "./counterspell";
@@ -38,7 +39,7 @@ import {duelistBonus,playerCanReact,expireFocus,reveal,onEntry,afterAttack,offer
 import {dead,defeated,dying,stabilize,consumeHelp} from "./firstAid";
 import {rollDeathSave,createInitialDeathSaveState} from "@shared/combat";
 import {calculateAC,calculateACWithBreakdown,untrainedArmor,calculateSavingThrow,getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
-import {checkFlanking,hexDistance} from "@shared/combatAI";
+import {checkFlanking,getHexNeighbors,hexDistance} from "@shared/combatAI";
 import {SPELL_TO_BUFF_MAP} from "@shared/data/buffRegistry";
 import {innParty} from "@shared/innParty";
 import {MONSTER_REGISTRY,type MonsterAttack} from "@shared/innMonsters";
@@ -198,10 +199,10 @@ export function defenses(b:Battle,hero:Character){
 function pursuit(b:Battle,map:Terrain,a:Actor,t:Actor,speed:number,heroId:string){
   const ids=active(a.conditions);
   if(ids.has("grappled")||ids.has("restrained"))return [];
-  const occupied=[...partyTargets(b),...b.frame.enemies].filter(x=>stillFighting(b,x)&&x.id!==a.id);
+  const occupied=incorporeal(b,a)?[]:enemyObstacles(b,a);
   // approach plans through the target's own hex, then drops that last
   // step. A fear source may bar entry, but not a legal adjacent attack.
-  return approach(a.position,t.position,map,occupied.map(x=>x.position),ids.has("slow")?speed/2:speed,
+  return approach(a.position,t.position,map,occupied,ids.has("slow")?speed/2:speed,
     (from,to)=>crossesForce(b,from,to)||b.rules.edition==="2014"&&key(to)!==key(t.position)&&
       approachesFear(b,a,from,to,heroId)).steps;
 }
@@ -211,14 +212,20 @@ function pursuit(b:Battle,map:Terrain,a:Actor,t:Actor,speed:number,heroId:string
 function firingPath(b:Battle,map:Terrain,a:Actor,t:Actor,speed:number,range:number,heroId:string){
   const ids=active(a.conditions);
   if(ids.has("grappled")||ids.has("restrained"))return [];
-  const occupied=[...partyTargets(b),...b.frame.enemies].filter(x=>stillFighting(b,x)&&x.id!==a.id);
-  if(range>5){
-    for(const cell of reachable(a.position,map,occupied.map(x=>x.position),ids.has("slow")?speed/2:speed,
-      (from,to)=>crossesForce(b,from,to)||b.rules.edition==="2014"&&approachesFear(b,a,from,to,heroId))){
+  const occupied=enemyObstacles(b,a),phase=incorporeal(b,a);
+  let exit:Actor["position"][]|undefined;
+  if(range>5||phase){
+    const transit=phase?new Set(occupied.map(key)):undefined;
+    const enclosed=phase&&solidBarrier(b.sight,a.position);
+    for(const cell of reachable(a.position,map,phase?[]:occupied,ids.has("slow")?speed/2:speed,
+      (from,to)=>crossesForce(b,from,to)||b.rules.edition==="2014"&&approachesFear(b,a,from,to,heroId),transit)){
+      if(phase&&solidBarrier(b.sight,cell.pos))continue;
+      if(enclosed&&!exit)exit=cell.path;
       if(hexDistance(cell.pos,t.position)*5<=range&&coverBetween(b,cell.pos,t.position)!=="total")return cell.path;
     }
   }
-  return pursuit(b,map,a,t,speed,heroId);
+  const advance=pursuit(b,map,a,t,speed,heroId);
+  return advance.length?advance:exit??[];
 }
 function blocked(b:Battle,a:Actor,t:Actor){
   return coverBetween(b,a.position,t.position)==="total";
@@ -257,13 +264,15 @@ export function walkHero(b:Battle,map:Terrain,hero:Character,die:Die){
   const r=createResolver(die,{...defaults,...b.rules});
   while(b.walk?.length&&b.frame.hp&&!active(b.frame.conditions).has("restrained")&&!cannotAct(active(b.frame.conditions))){
     const next=b.walk[0];
+    if(b.rules.edition==="2014"&&active(b.frame.conditions).has("grappled"))break;
     if(crossesForce(b,b.position,next))break;
     if(fearsApproach(b,heroActor(b),next)){
       effect(r,"Frightened · cannot approach the source of fear");break;
     }
     if(!stepPastMonsters(b,hero,heroActor(b),next,r))break;
     const landing=b.rules.edition==="2014"&&b.effects?.dismountLanding;
-    const step=mobileDash(b)?5:spikeCost(b,next,map[key(next)]);
+    const transiting=allyTransit(b).has(key(next));
+    const step=mobileDash(b)?5:occupiedMovementCost(spikeCost(b,next,map[key(next)]),transiting);
     const cost=landing?Math.max(0,step-5):step+(active(b.frame.conditions).has("prone")?5:0)+dragCost(b);
     // Move the captive only after every reaction on this edge has resolved.
     // Its displacement is forced and cannot provoke another attack.
@@ -276,6 +285,8 @@ export function walkHero(b:Battle,map:Terrain,hero:Character,die:Die){
     }
     b.movement+=cost;
     const prior=b.position;
+    if(transiting)b.walkEntry??={...prior};
+    else delete b.walkEntry;
     b.position=next;
     mountedStep(b);
     zoneEnter(b,hero,r,"player",prior);
@@ -291,6 +302,14 @@ export function walkHero(b:Battle,map:Terrain,hero:Character,die:Die){
     }else effect(r,"Moved "+cost+" ft · "+key(next));
   }
   if(!b.pending){
+    // When a reaction or hazard stops the move while sharing an ally's
+    // hex, return to the last open hex. The rolls and distance already
+    // spent still count. This forced placement doesn't trigger entry.
+    const returned=returnFromSharedHex(b);
+    if(returned){
+      afterScoutMovement(b);
+      effect(r,"Movement stopped in an ally's space · placed at "+key(returned));
+    }
     delete b.walk;
     delete b.effects?.dismountLanding;
     b.phase=defeated(b)?"lost":"player";
@@ -299,18 +318,65 @@ export function walkHero(b:Battle,map:Terrain,hero:Character,die:Die){
   return r.events;
 }
 
-// Wraiths have no walking speed. Use their flight allowance on the Inn's
-// existing legal paths, including the unwalked part of a paused route.
+function incorporeal(b:Battle,a:Actor){
+  return b.rules.edition==="2014"&&b.monsters.some(m=>m.id===a.id&&m.template==="wraith");
+}
+
+function enemyObstacles(b:Battle,a:Actor){
+  return [...partyTargets(b),...b.frame.enemies].filter(x=>x.id!==a.id&&stillFighting(b,x)).map(x=>x.position);
+}
+
+function enemyTerrain(b:Battle,map:Terrain,a:Actor){
+  if(incorporeal(b,a)){
+    map={...map};
+    const sight=b.sight;
+    // The server's sight rows identify solid objects. An absent ground
+    // cost by itself may be water, a map boundary, or another obstruction.
+    sight?.rows.forEach((row,r)=>{
+      for(let q=row.indexOf("#");q>=0;q=row.indexOf("#",q+1)){
+        const id=key({q:sight.q+q,r:sight.r+r});
+        map[id]=Math.max(10,map[id]??0);
+      }
+    });
+    for(const p of enemyObstacles(b,a)){
+      const id=key(p);
+      if(map[id])map[id]=Math.max(10,map[id]);
+    }
+  }
+  return spikeTerrain(b,map,a.id);
+}
+
+// Wraiths have no walking speed. Their existing 60-foot flight allowance
+// also pays for movement through creatures and solid objects.
 function enemySpeed(b:Battle,a:Actor,m:typeof MONSTER_REGISTRY[string]){
   return walkSpeed(b,a,b.rules.edition==="2014"&&m.id==="wraith"?m.speed.fly??0:m.speed.walk);
 }
 
 // Carry distance already paid (including standing and difficult ground)
 // across an interrupt. A speed reduction affects any Dash as well.
-function moveEnemy(b:Battle,hero:Character,a:Actor,t:Actor,path:Actor["position"][],r:Engine,map:Terrain,spent:number,passed=false,knownCost=true){
+function moveEnemy(b:Battle,hero:Character,a:Actor,t:Actor,path:Actor["position"][],r:Engine,map:Terrain,spent:number,passed=false,knownCost=true,transitEntry?:Actor["position"]){
   const ids=active(a.conditions);
-  if(!a.currentHp||cannotAct(ids))return;
   const legacy=b.rules.edition==="2014";
+  const phase=incorporeal(b,a);
+  function finishTransit(){
+    if(!phase||!transitEntry||!a.currentHp)return;
+    const occupied=new Set(enemyObstacles(b,a).map(key));
+    if(!occupied.has(key(a.position)))return;
+    // A reaction ended movement inside a creature. Return to the last
+    // free hex without replaying any steps, effects or movement costs.
+    const spot=[transitEntry,...getHexNeighbors(a.position.q,a.position.r)]
+      .find(pos=>map[key(pos)]&&!occupied.has(key(pos))&&!crossesForce(b,a.position,pos));
+    if(!spot)return;
+    a.position=spot;
+    effect(r,"Wraith · movement stopped in an occupied hex · placed at "+key(spot));
+  }
+  function saveProgress(){
+    if(legacy&&b.opportunity){
+      b.opportunity.movementSpent=spent;
+      if(phase&&transitEntry)b.opportunity.transitEntry=transitEntry;
+    }
+  }
+  if(!a.currentHp||cannotAct(ids))return finishTransit();
   const m=MONSTER_REGISTRY[b.monsters.find(x=>x.id===a.id)!.template];
   const speed=enemySpeed(b,a,m)/(ids.has("slow")?2:1);
   // The bonus choice is recorded once before departure. Recompute the
@@ -319,6 +385,21 @@ function moveEnemy(b:Battle,hero:Character,a:Actor,t:Actor,path:Actor["position"
   const escaped=legacy&&m.id==="goblin"&&b.effects?.nimbleEscape;
   const mayProvoke=!escaped||resolveCharacter(hero).feats.has("sentinel");
   const budget=speed*(b.effects?.fleeing||aggressive?2:1);
+  if(phase){
+    // Going through a creature is legal. Choose an unoccupied endpoint
+    // even when the saved path finishes early after a speed reduction.
+    const occupied=new Set(enemyObstacles(b,a).map(key));
+    let lastClear=0,remaining=budget-spent,from=a.position;
+    for(let i=0;i<path.length;i++){
+      const id=key(path[i]),cost=map[id];
+      if(!cost||remaining<cost||crossesForce(b,from,path[i])||
+        !b.effects?.fleeing&&approachesFear(b,a,from,path[i],hero.id))break;
+      remaining-=cost;
+      from=path[i];
+      if(!occupied.has(id))lastClear=i+1;
+    }
+    path=path.slice(0,lastClear);
+  }
   // An opportunity bite interrupts the departure, not the attack action.
   // A saved Wild Shape reaction has already resolved before we get here.
   // Old saves lack distance paid. Don't invent a movement allowance for
@@ -337,22 +418,26 @@ function moveEnemy(b:Battle,hero:Character,a:Actor,t:Actor,path:Actor["position"
     if(legacy&&(!cost||!upright()||spent+cost>budget||ids.has("grappled")))break;
     if(active(a.conditions).has("restrained")||crossesForce(b,a.position,path[i])||
       b.rules.edition==="2014"&&!b.effects?.fleeing&&approachesFear(b,a,a.position,path[i],hero.id))break;
-    if(b.effects?.fleeing&&!active(a.conditions).has("turned"))return;
+    if(b.effects?.fleeing&&!active(a.conditions).has("turned"))return finishTransit();
     if(aggressive&&spent+cost>speed&&(!sees(b,a,t)||
       hexDistance(path[i],t.position)>=hexDistance(a.position,t.position)))break;
     if(mayProvoke&&!(passed&&i===0)&&offerStrike(b,hero,heroActor(b),a,path.slice(i),t.id,r)){
-      if(b.rules.edition==="2014"&&b.opportunity)b.opportunity.movementSpent=spent;
+      saveProgress();
       return;
     }
     if(!escaped)companionReactions(b,a,path[i],heroActor(b),r,hero);
-    if(!a.currentHp||cannotAct(active(a.conditions))||b.effects?.fleeing&&!active(a.conditions).has("turned"))return;
+    if(!a.currentHp||cannotAct(active(a.conditions))||b.effects?.fleeing&&!active(a.conditions).has("turned"))return finishTransit();
     // A mount or summoned wolf may have knocked this creature down again.
     if(legacy&&(!upright()||spent+cost>budget))break;
     const prior=a.position;
     spent+=cost??5;
+    if(phase){
+      const shared=enemyObstacles(b,a).some(p=>key(p)===key(path[i]));
+      transitEntry=shared?(transitEntry??prior):undefined;
+    }
     a.position=path[i];
     zoneEnter(b,hero,r,a.id,prior);
-    if(!a.currentHp||cannotAct(active(a.conditions)))return;
+    if(!a.currentHp||cannotAct(active(a.conditions)))return finishTransit();
     if(b.effects?.hidden&&coverBetween(b,a.position,b.position)!==5&&
       sees(b,a,{...heroActor(b),conditions:b.frame.conditions.filter(c=>c.id!=="hidden")})){
       breakHiding(b);
@@ -360,10 +445,11 @@ function moveEnemy(b:Battle,hero:Character,a:Actor,t:Actor,path:Actor["position"
     }
     effect(r,nameOf(b,a)+" moves to "+key(a.position));
     if(onEntry(b,hero,heroActor(b),a,prior,path.slice(i+1),t.id,r)){
-      if(b.rules.edition==="2014"&&b.opportunity)b.opportunity.movementSpent=spent;
+      saveProgress();
       return;
     }
   }
+  finishTransit();
   if(!b.effects?.fleeing){
     if(!path.length)upright();
     // A shortened route can leave a melee-only attacker stranded beside
@@ -452,6 +538,8 @@ export function hurtHero(b:Battle,hero:Character,p:PendingHit,dodge:boolean,r:En
     }
   }
   f.temp=hit.temporaryHp;
+  if(!f.temp&&b.rules.edition==="2014")
+    f.conditions=f.conditions.filter(c=>c.id!=="false_life"||c.source!==hero.id);
   // A later reduction cannot retroactively turn this into massive damage.
   const impactMax=b.maxHp;
   if(p.attack==="Life Drain"&&p.attackerId&&hpLoss-prior<impactMax)
@@ -520,7 +608,7 @@ function rechargeWeb(b:Battle,a:Actor,r:Engine){
 }
 
 function enemyTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
-  map=spikeTerrain(b,map,a.id);
+  map=enemyTerrain(b,map,a);
   const f=b.frame;
   const m=MONSTER_REGISTRY[b.monsters.find(x=>x.id===a.id)!.template];
   if(cannotAct(active(a.conditions))){
@@ -535,13 +623,16 @@ function enemyTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
   const speed=standing?Math.ceil(walk/2):walk;
   const spent=(walk-speed)/(active(a.conditions).has("slow")?2:1);
   if(active(a.conditions).has("turned")){
-    const occupied=[...partyTargets(b),...f.enemies].filter(x=>x.id!==a.id&&x.currentHp).map(x=>x.position);
+    const phase=incorporeal(b,a);
+    const occupied=phase?enemyObstacles(b,a):
+      [...partyTargets(b),...f.enemies].filter(x=>x.id!==a.id&&x.currentHp).map(x=>x.position);
     const away=(p:Actor["position"])=>hexDistance(p,b.position);
     const ids=active(a.conditions);
     const budget=ids.has("restrained")||ids.has("grappled")?0:(speed+walk)/(ids.has("slow")?2:1);
     let best=away(a.position),path:Actor["position"][]=[];
-    for(const cell of reachable(a.position,map,occupied,budget,(from,to)=>crossesForce(b,from,to))){
-      if(away(cell.pos)<=best||cell.path.some((p,i)=>away(p)<away(i?cell.path[i-1]:a.position)))continue;
+    for(const cell of reachable(a.position,map,phase?[]:occupied,budget,(from,to)=>crossesForce(b,from,to))){
+      if(away(cell.pos)<=best||phase&&occupied.some(p=>key(p)===key(cell.pos))||
+        cell.path.some((p,i)=>away(p)<away(i?cell.path[i-1]:a.position)))continue;
       best=away(cell.pos);path=cell.path;
     }
     if(!path.length){
@@ -1200,11 +1291,11 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
       continueAttacks(b,hero,r);
     }
     else if(a.currentHp){
-      const terrain=spikeTerrain(b,map,a.id),spent=choice.movementSpent??0;
+      const terrain=enemyTerrain(b,map,a),spent=choice.movementSpent??0;
       // A Sentinel hit cancels this departure and prevents standing, but
       // leaves an action for any legal attack from the interrupted hex.
       const t=partyTargets(b).find(x=>x.id===choice.target)??heroActor(b);
-      moveEnemy(b,hero,a,t,stopped?[]:choice.path,r,terrain,spent,!choice.readied,!stopped&&choice.movementSpent!==undefined);
+      moveEnemy(b,hero,a,t,stopped?[]:choice.path,r,terrain,spent,!choice.readied,!stopped&&choice.movementSpent!==undefined,choice.transitEntry);
     }
     if(b.pending||b.opportunity||b.counter)return r.events;
   }else if(c.kind==="react"){
@@ -1306,6 +1397,9 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     delete b.effects?.nimbleEscape;
     if(actor.type==="enemy"){
       const a=f.enemies.find(x=>x.id===actor.id);
+      if(a?.currentHp&&incorporeal(b,a)&&solidBarrier(b.sight,a.position)){
+        monsterDamage(b,a)(r,[{name:"Incorporeal Movement · inside an object",type:"force",dice:"1d10"}],{});
+      }
       const slow=a?.conditions.find(c=>c.id==="slow"&&c.source===hero.id&&c.duration!==0&&c.saveDC);
       if(b.rules.edition==="2014"&&slow&&a?.currentHp){
         const m=MONSTER_REGISTRY[b.monsters.find(x=>x.id===a.id)!.template];
@@ -1400,13 +1494,14 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
       delete b.spiritualWeapon;
       effect(r,"Spiritual Weapon expires");
     }
-    const ward=agathys(b,hero);
+    const ward=agathys(b,hero)??(b.rules.edition==="2014"&&f.temp>0?
+      f.conditions.find(c=>c.id==="false_life"&&c.source===hero.id&&c.duration>0):undefined);
     if(b.rules.edition==="2014")f.conditions=f.conditions.filter(c=>!shockStatus(c));
     f.conditions=tickRound(b,f.conditions);
     for(const a of b.mountWards??[])a.conditions=tickRound(b,a.conditions);
     if(ward?.duration===1){
       f.temp=0;
-      effect(r,"Armor of Agathys expires · remaining temporary HP lost");
+      effect(r,(ward.id==="false_life"?"False Life":"Armor of Agathys")+" expires · remaining temporary HP lost");
     }
     mountedStart(b,hero,r);
     burnStart(b,hero,mountId,r);
@@ -1433,7 +1528,7 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
       }
     }
     if(!f.hp&&deathSave(b,"player",r,hero))f.hp=1;
-    if(f.hp&&!active(f.conditions).has("surprised")&&stand(f.conditions,hero.name,r))b.movement=Math.floor(currentSpeed(b)/2);
+    if(b.rules.edition!=="2014"&&f.hp&&!active(f.conditions).has("surprised")&&stand(f.conditions,hero.name,r))b.movement=Math.floor(currentSpeed(b)/2);
     if(defeated(b))b.phase="lost";
     else effect(r,"Round "+b.round+(f.hp?" · Your turn":" · Unconscious · End turn to continue"));
   }else b.phase="others";

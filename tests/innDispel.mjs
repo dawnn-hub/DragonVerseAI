@@ -413,3 +413,172 @@ test("Slow preserves the chosen poison across reload and delays random selection
     assert.equal(saved.frame.action,true);
   }
 });
+
+import {hurtHero} from "../server/actorTurns.ts";
+import {enterEffects,enterFocus,leaveEffects} from "../server/innOngoing.ts";
+
+const falseLife=(tier=1,keepTemp)=>({kind:"cast",spell:"False Life",target:"player",tier,...(keepTemp===undefined?{}:{keepTemp})});
+function necromancer(){
+  const pc=mage();
+  pc.spells.prepared.push("False Life");
+  pc.spells.slotsMax[1]=4;
+  return pc;
+}
+function freeAction(b){
+  b.frame.action=false;
+  delete b.frame.casts;
+}
+test("False Life rolls the selected slot's pool, preserves focus and removes the prior ward only when replaced",()=>{
+  const b=fixture("goblin"),pc=necromancer(),f=b.frame;
+  f.hp=129;
+  f.temp=5;
+  f.focus={spellName:"blur",spellLevel:2,roundsCast:0};
+  f.conditions=[spell("blur",2,"pc"),spell("armor_of_agathys",1,"pc")];
+  const keep=act(b,falseLife(1,true),3,pc).find(e=>e.kind==="roll");
+  assert.deepEqual(keep.faces,[3]);
+  assert.equal(keep.total,7);
+  assert.equal(f.temp,5);
+  assert.ok(f.conditions.some(c=>c.id==="armor_of_agathys"));
+  freeAction(b);
+  const replace=act(b,falseLife(4,false),4,pc).find(e=>e.kind==="roll");
+  assert.deepEqual(replace.faces,[4]);
+  assert.equal(replace.total,23);
+  assert.equal(f.temp,23);
+  assert.equal(f.hp,129);
+  assert.equal(f.focus.spellName,"blur");
+  assert.equal(f.action,true);
+  assert.deepEqual(pc.spells.slotsUsed,{1:1,4:1});
+  assert.deepEqual(f.conditions.map(c=>c.id),["blur","false_life"]);
+  assert.equal(f.conditions[1].duration,600);
+  assert.ok(b.dispelTargets[0].spells.includes("false life (level 4)"));
+  assert.match(b.features.find(o=>o.id==="false-life-info").reason,/23 temporary HP/);
+  dispel(b,pc,"player",3,"wizard",createResolver(()=>1));
+  assert.equal(f.temp,23);
+  dispel(b,pc,"player",4,"wizard",createResolver(()=>{throw new Error("automatic dispel")}));
+  assert.equal(f.temp,0);
+  assert.deepEqual(f.conditions,[]);
+});
+
+test("False Life runs ordinary components, readiness, action, Counterspell and Slow checks before rolling",()=>{
+  for(const issue of ["preview","unprepared","occupied hands","empty pouch","out of slots","target","silence","spent action"]){
+    const b=fixture("goblin"),pc=necromancer(),c=falseLife();
+    if(issue==="preview")b.rules.edition="2024";
+    if(issue==="unprepared")pc.spells.prepared=["Dispel Magic"];
+    if(issue==="occupied hands")pc.inventory=["mainHand","offHand"].map((equippedSlot,i)=>({
+      id:"sword"+i,name:"Longsword",type:"weapon",equipped:true,equippedSlot
+    }));
+    if(issue==="empty pouch")pc.inventory=[{id:"pouch",name:"Component Pouch",quantity:0}];
+    if(issue==="out of slots")pc.spells.slotsUsed={1:4};
+    if(issue==="target")c.target="e";
+    if(issue==="silence")b.frame.conditions=[status("silenced")];
+    if(issue==="spent action")b.frame.action=true;
+    const prior=pc.spells.slotsUsed;
+    assert.throws(()=>act(b,c,2,pc),RangeError,issue);
+    assert.deepEqual(pc.spells.slotsUsed,prior,issue);
+    assert.equal(b.frame.temp,0,issue);
+  }
+  const ward=spell("armor_of_agathys",1,"pc");
+  const b=fixture("mage"),pc=necromancer();
+  b.frame.temp=3;
+  b.frame.conditions=[ward];
+  const counter=act(b,falseLife(),4,pc);
+  assert.ok(counter.some(e=>e.message?.includes("ounterspell")));
+  assert.equal(counter.some(e=>e.kind==="roll"&&e.sides===4),false);
+  assert.equal(b.frame.temp,3);
+  assert.equal(pc.spells.slotsUsed[1],1);
+  const delayed=fixture("goblin"),caster=necromancer();
+  delayed.frame.conditions=[status("slow","e")];
+  const events=act(delayed,falseLife(1),20,caster);
+  assert.equal(events.filter(e=>e.kind==="roll"&&e.sides===4).length,0);
+  assert.equal(delayed.frame.temp,0);
+  assert.equal(delayed.delayedCast.command.spell,"False Life");
+  assert.equal(caster.spells.slotsUsed[1],1);
+  delayed.round++;
+  freeAction(delayed);
+  act(delayed,{kind:"completeCast"},4,caster);
+  assert.equal(delayed.frame.temp,8);
+  assert.equal(caster.spells.slotsUsed[1],1);
+});
+
+test("False Life can use carried distilled spirits as a nonconsumed component",()=>{
+  const b=fixture("goblin"),pc=necromancer();
+  pc.inventory=[{id:"pouch",name:"Component Pouch",quantity:0},
+    {id:"spirits",name:"Distilled Spirits",quantity:1}];
+  act(b,falseLife(),2,pc);
+  assert.equal(b.frame.temp,6);
+  assert.equal(pc.inventory[1].quantity,1);
+});
+
+test("Fiendish Vigor requires an eligible sheet and casts at will as an action with no material or slot cost",()=>{
+  for(const mode of ["legal","low level","no invocation","preview","silenced"]){
+    const b=fixture("goblin"),pc={...hero,class:"warlock",level:mode==="low level"?1:2,
+      classFeatures:{invocations:mode==="no invocation"?[]:["Fiendish Vigor"]},
+      spells:{known:[],slotsMax:{1:2},slotsUsed:{1:2}},
+      inventory:[{id:"pouch",name:"Component Pouch",quantity:0}]};
+    if(mode==="preview")b.rules.edition="2024";
+    if(mode==="silenced")b.frame.conditions=[status("silenced")];
+    const invoke={kind:"feature",id:"arcane:vigor"};
+    if(mode!=="legal"){
+      assert.throws(()=>act(b,invoke,4,pc),RangeError,mode);
+      assert.equal(b.frame.temp,0);
+      continue;
+    }
+    act(b,invoke,4,pc);
+    assert.equal(b.frame.temp,8);
+    assert.equal(b.frame.action,true);
+    assert.equal(b.frame.conditions[0].spellLevel,1);
+    freeAction(b);
+    act(b,{...invoke,id:"arcane:vigor:keep"},1,pc);
+    assert.equal(b.frame.temp,8);
+    assert.deepEqual(pc.spells.slotsUsed,{1:2});
+  }
+});
+
+test("False Life spends down on damage, survives travel at its remaining value and expires without healing",()=>{
+  const b=fixture("goblin"),pc=necromancer();
+  act(b,falseLife(1),4,pc);
+  const hit=dice=>hurtHero(b,pc,{attacker:"Test",attack:"Hit",dice,damageType:"bludgeoning",
+    critical:false,ac:0,total:0},false,createResolver(()=>1));
+  hit("1d4+3");
+  assert.equal(b.frame.temp,4);
+  assert.equal(b.frame.hp,150);
+  const ledger={hp:150,spent:0,ongoing:leaveEffects(b,pc,0)};
+  const entry={id:"false_life",spellLevel:1,temp:4,until:3600000};
+  assert.deepEqual(ledger.ongoing,[entry]);
+  const reloaded=fixture("goblin");
+  const effects=enterEffects(pc,structuredClone(ledger),2450);
+  reloaded.frame.conditions.push(...effects);
+  enterFocus(reloaded,pc,effects);
+  assert.equal(reloaded.frame.temp,4);
+  assert.equal(reloaded.frame.conditions[0].elapsedMs,2450);
+  assert.deepEqual(leaveEffects(reloaded,pc,2450),[entry]);
+  assert.deepEqual(enterEffects(pc,ledger,3600000),[]);
+  for(const invalid of [{...entry,temp:9},{...entry,until:7200001}]){
+    assert.deepEqual(enterEffects(pc,{...ledger,ongoing:[invalid]},0),[]);
+  }
+  assert.deepEqual(enterEffects(pc,{...ledger,ongoing:[entry,{...entry,id:"armor_of_agathys"}]},0),[]);
+  hit("1d4+4");
+  assert.equal(b.frame.temp,0);
+  assert.equal(b.frame.hp,149);
+  assert.equal(b.frame.conditions.some(c=>c.id==="false_life"),false);
+  assert.deepEqual(leaveEffects(b,pc,0),[]);
+});
+
+test("False Life expires once on the caster clock while Armor of Agathys replaces it cleanly",()=>{
+  const b=fixture("goblin"),pc=iceCaster();
+  b.frame.temp=7;
+  b.frame.conditions=[{...spell("false_life",1,"pc"),duration:1}];
+  const foe=b.frame.enemies[0];
+  foe.conditions=[{...status("stunned"),duration:2}];
+  act(b,{kind:"end"},1,pc);
+  const events=act(b,{kind:"advance"},1,pc);
+  assert.equal(b.frame.temp,0);
+  assert.equal(b.frame.conditions.some(c=>c.id==="false_life"),false);
+  assert.equal(events.filter(e=>e.message?.includes("False Life expires")).length,1);
+
+  b.frame.temp=7;
+  b.frame.conditions=[spell("false_life",1,"pc")];
+  act(b,ice(),1,pc);
+  assert.equal(b.frame.temp,15);
+  assert.deepEqual(b.frame.conditions.map(c=>c.id),["armor_of_agathys"]);
+});
