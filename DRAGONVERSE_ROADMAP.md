@@ -4,6 +4,13 @@ The first playable target is a two-hour single-player adventure from the Inn, al
 
 ## Current handoff
 
+### Inn combat, December 25, after d39491d
+
+- [Halfling Lucky](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/races#HalflingTraits) reads the current character sheet in 2014 Inn combat. The Inn automatically replaces one natural 1 on a supported hero attack or opening initiative. It then applies [advantage or disadvantage](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/using-ability-scores#AdvantageandDisadvantage) to the resulting faces. The replacement and its result are in the saved roll trace.
+- [Greater Restoration](https://www.dndbeyond.com/spells/2129-greater-restoration) can remove one Life Drain effect applied during the current encounter to the conscious hero or a conscious recruit. Combat features shows the separate effects and their maximum-HP reductions. The server checks the caster's eligible 2014 class and individual spell access, the slot, touch range, cover and consumed diamond dust worth at least 100 gp. Removing one effect restores maximum HP without healing current HP. The remaining maximum-HP reduction persists at encounter settlement.
+- All 831 combat tests passed with zero skips. TypeScript and the production build passed. All 95 focused attack, ambush, divine and damage checks passed. Disposable PostgreSQL verified a single slot and diamond-dust payment and persisted maximum-HP recovery across duplicate requests and reload. Production Chromium verified choosing Greater Restoration from Combat features, restoring only maximum HP, and resuming the result after reload. Additional production Chromium verification confirmed a field Freedom of Movement cast, free cancellation of combat targeting, a recruit cast and reload.
+- **Combat remains incomplete.** Lucky still needs broader saving throws and ability checks. Greater Restoration still needs other restorative effects, field and downed targets, and individually recorded Life Drain applications across earlier encounters. Independent mount provocation and surprise, interrupted rests, broader spell and summon coverage, deeper reactions and the full playable Inn campaign audit remain open. The forest pass is still gated.
+
 ### Inn combat, December 25, after bd655bf
 
 - The 2014 Inn saves the selected recruits on the server, initializes their HP and resources from the roster, and retains recorded injuries and spending on dismissal and rehire. A new departure gets its seed and active party levels from the server. Generated battles recheck the roster revision, accepted quest, seed and levels before allocating initiative. Recruitment and expedition registration are safe to retry. Saved battles resume through their existing encounter record.

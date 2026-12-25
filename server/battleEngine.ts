@@ -162,7 +162,8 @@ export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["
     const mode=poisoned?(type==="player"&&sheet.initiativeAdvantage?"sum":"low"):baseMode;
     const label=mode==="high"?" · advantage":mode==="low"?" · disadvantage":"";
     const penalty=type==="companion"?raised(id):0;
-    const initiative=roller.roll(name+" · Initiative"+label+(penalty?" · Raise Dead −"+penalty:""),20,mode==="sum"?1:2,dexMod+bonus-penalty,mode).total;
+    const initiative=roller.roll(name+" · Initiative"+label+(penalty?" · Raise Dead −"+penalty:""),
+      20,mode==="sum"?1:2,dexMod+bonus-penalty,mode,input.rules.edition==="2014"&&type==="player"&&sheet.halflingLucky).total;
     combatants.push({id,name,type,dexMod,initiative,position,currentHp,maxHp,isActive:currentHp>0,hasActed:false,hasMoved:false});
     const conditions:Battle["frame"]["conditions"]=[];
     if(penalty)conditions.push({id:"raise_dead",name:"Raise Dead · −"+penalty,duration:-1,

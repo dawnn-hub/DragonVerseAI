@@ -532,3 +532,58 @@ test("a second Guardian cannot overlap the first and status retains each footpri
   assert.match(info[0].reason,/20\/60/);
   assert.match(info[1].reason,/0\/60/);
 });
+
+import {lifeDrain} from "../server/lifeDrain.ts";
+import {recordDrain} from "../server/drainLedger.ts";
+
+function restorationFixture(){
+  const b=fixture("wight");
+  b.levels=[9];
+  b.maxHp=141;
+  b.frame.hp=45;
+  b.drain={player:9};
+  b.initiative.combatants[0].maxHp=141;
+  const caster={...hero,class:"cleric",level:9,wis:18,spells:{prepared:["Greater Restoration"],slotsUsed:{}},
+    inventory:[{name:"Diamond dust",value:"50 gp",quantity:2},{name:"Diamond",value:"100 gp",quantity:1}]};
+  return {b,caster};
+}
+
+test("Greater Restoration removes one selected Life Drain, consumes diamond dust, and leaves current HP unchanged",()=>{
+  const {b,caster}=restorationFixture(),r=createResolver(()=>1);
+  lifeDrain(b,caster,"player","e",6,r);
+  lifeDrain(b,caster,"player","e",4,r);
+  assert.equal(b.maxHp,131);
+  const selected={kind:"feature",id:"restore:greater:5:1:player"};
+  const saved=JSON.parse(JSON.stringify(b));
+  const loaded=structuredClone(caster);
+  const original=advanceBattle(b,map,caster,selected,()=>assert.fail("No restoration roll"));
+  const replay=advanceBattle(saved,map,loaded,selected,()=>assert.fail("No restoration roll"));
+  assert.deepEqual(JSON.parse(JSON.stringify(original)),JSON.parse(JSON.stringify(replay)));
+  assert.equal(b.maxHp,135);
+  assert.equal(b.frame.hp,45);
+  assert.equal(b.frame.action,true);
+  assert.equal(b.drain.player,15);
+  assert.deepEqual(recordDrain(b,{drain:{player:19}}),{player:15});
+  assert.deepEqual(b.drainApplications.player,[{id:"0:0",amount:6}]);
+  assert.equal(caster.inventory[0].quantity,0);
+  assert.equal(caster.inventory[1].quantity,1);
+  assert.deepEqual(caster.spells.slotsUsed,{5:1});
+});
+
+test("Greater Restoration checks its target, old saves, edition, prepared spell, and exact dust before spending",()=>{
+  const cast={kind:"cast",spell:"Greater Restoration",tier:5,target:"player"};
+  for(const invalid of ["legacy","wrong material","unprepared","preview","unknown effect"]){
+    const {b,caster}=restorationFixture();
+    lifeDrain(b,caster,"player","e",4,createResolver(()=>1));
+    if(invalid==="legacy")delete b.drainApplications;
+    if(invalid==="wrong material")caster.inventory.shift();
+    if(invalid==="unprepared")caster.spells.prepared=[];
+    if(invalid==="preview")b.rules.edition="2024";
+    const command=invalid==="unknown effect"?{...cast,restore:{id:"life_drain",name:"Life Drain",source:"0:99"}}:cast;
+    const before=structuredClone(caster.inventory);
+    assert.throws(()=>act(b,command,1,caster));
+    assert.deepEqual(caster.inventory,before);
+    assert.deepEqual(caster.spells.slotsUsed,{});
+    assert.equal(b.frame.action,false);
+  }
+});

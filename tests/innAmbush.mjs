@@ -1067,3 +1067,26 @@ test("dwarven recruit and summoned beast use their own venom defenses and casual
     assert.equal(ally.conditions.some(c=>c.id==="paralyzed"),!spirit);
   }
 });
+
+test("Halfling Lucky uses the hero's initiative die once without changing other actors or the preview",()=>{
+  const template=QUEST_TEMPLATES[0],salt="ambush-check";
+  const state=new QuestOrchestrator(convertQuestTemplateToQuestBlock(template),1,salt,[1]).getState();
+  const pack=[...state.encounterCache].flatMap(([zone,cache])=>cache.encounters
+    .filter(enc=>enc.socket.spawnPattern==="pack").map(enc=>({zone,enc})))[0];
+  assert.ok(pack);
+  const pc={...hero,race:"Lightfoot Halfling",level:1,activeQuests:[{questId:template.id}]};
+  const setup={quest:template.id,zone:pack.zone,salt,levels:[1],hp:10,encounter:pack.enc.id,origin:pack.enc.hexPosition,party:[]};
+  for(const edition of ["2014","2024"]){
+    const dice=edition==="2014"?[1,12]:[1];
+    const input={...setup,rules:{edition,flanking:false,autoDodge:false}};
+    const {battle,events}=createBattle(pc,input,()=>dice.shift()??1);
+    const heroRoll=events.find(event=>event.kind==="roll"&&event.name.startsWith("Hero · Initiative"));
+    assert.deepEqual(heroRoll.faces,edition==="2014"?[12]:[1]);
+    assert.equal(heroRoll.reroll?.to,edition==="2014"?12:undefined);
+    assert.equal(battle.initiative.combatants.find(actor=>actor.id==="player").initiative,heroRoll.total);
+    for(const foe of events.filter(event=>event.kind==="roll"&&event.name.includes("Initiative")&&event!==heroRoll)){
+      assert.deepEqual(foe.faces,[1]);
+      assert.equal(foe.reroll,undefined);
+    }
+  }
+});

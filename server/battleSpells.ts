@@ -9,7 +9,7 @@ import {prepareSpiritualWeapon} from "./spiritualWeapon";
 import {wardDeath} from "./innDeathWardHit";
 import {lifeSpellSource} from "@shared/rulesEngine/lifeSpells";
 import {lifeLevel,restorativeRoll} from "./lifeDomain";
-import {prepareRestoration} from "./innRestoration";
+import {greaterRestorationSource,prepareGreaterRestoration,prepareRestoration} from "./innRestoration";
 import {mountActor,mountedHeal,mountId,mountWardKey,applyMountWard} from "./mounted";
 import {expireFocus} from "./opportunity";
 import {charmedBy,playerSlowed,slowLimit} from "@shared/rulesEngine/battle";
@@ -92,6 +92,7 @@ export const wearsMetal=(type?:string)=>type?.split(",").some(s=>metalArmor.has(
 // when applying the rules selected for a particular encounter.
 function battleEffect(name:string,edition:Battle["rules"]["edition"]):SpellEffect|null{
   if(name==="heroism")return edition==="2014"?innHeroism:null;
+  if(edition==="2014"&&name==="greater restoration")return {type:"healing",school:"abjuration",level:5,range:"Touch",targetType:"creature"};
   if(name==="darkvision")return edition==="2014"?innDarkvision:null;
   if(name==="freedom of movement")return edition==="2014"?innFreedom:null;
   if(name==="false life"&&edition!=="2014")return null;
@@ -202,6 +203,7 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
   // Wisdom, even if the primary class can learn a spell of the same name.
   const domain=lifeSpellSource(hero,name,b.rules.edition);
   const source=finishing?finishing.source:releasing?b.ready?.source:grant?"warlock":
+    name==="greater restoration"&&b.rules.edition==="2014"?greaterRestorationSource(hero):
     name==="darkvision"?darkvisionSource(hero):
     name==="freedom of movement"?freedomSource(hero):
     domain&&!listed?domain:spellSource(hero,name,spell.level,b.rules.edition)??domain;
@@ -223,7 +225,7 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
   const verbal=components?!!components.v:name!=="ice knife";
   if(!releasing)requireRule(!f.raging&&(!verbal||meta?.name==="Subtle Spell"||!active(f.conditions).has("silenced")),"Cannot cast right now");
   const supplies:ReturnType<typeof checkComponents>=releasing?{}:checkComponents(hero,b,name,{source,subtle:meta?.name==="Subtle Spell",
-    ignoreMaterial:materialFree||!!finishing&&(name==="stoneskin"||name==="revivify")});
+    ignoreMaterial:materialFree||!!finishing&&["stoneskin","revivify","greater restoration"].includes(name)});
   requireRule(!supplies.reason,supplies.reason??"Missing spell component");
   let bonus=time==="bonus action"||["healing word","mass healing word","hex","hunter's mark","shield of faith"].includes(name);
   if(meta?.name==="Quickened Spell"){
@@ -296,8 +298,9 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
   const dispelling=name==="dispel magic"&&b.rules.edition==="2014";
   const reviving=name==="revivify"&&b.rules.edition==="2014";
   const restoring=name==="lesser restoration"&&b.rules.edition==="2014";
-  requireRule(c.restore===undefined||restoring||antidote,"Affliction choices require Lesser Restoration or Protection from Poison");
-  requireRule(guardian||reviving||restoring||spare||summoning||witch||dispelling||zone||word||status||healing||damage&&damage.dice>0&&!spell.concentration&&
+  const greaterRestoring=name==="greater restoration"&&b.rules.edition==="2014";
+  requireRule(c.restore===undefined||restoring||greaterRestoring||antidote,"Affliction choices require a supported spell");
+  requireRule(guardian||reviving||restoring||greaterRestoring||spare||summoning||witch||dispelling||zone||word||status||healing||damage&&damage.dice>0&&!spell.concentration&&
     (spell.save||spell.attackType==="ranged"||spell.attackType==="melee"||name==="magic missile"),"This spell needs additional rules. No slot spent.");
   // A War Caster reaction targets only the provoking creature. Multi-ray
   // spells use the same target for every ray. Areas and splash are excluded.
@@ -427,9 +430,9 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
     revealCast();
     return r.events;
   }
-  if(restoring){
-    requireRule(!hold&&!c.targets&&!c.center,"Lesser Restoration needs one creature");
-    const remedy=prepareRestoration(b,c,limit);
+  if(restoring||greaterRestoring){
+    requireRule(!hold&&!c.targets&&!c.center,"Restoration needs one creature");
+    const remedy=greaterRestoring?prepareGreaterRestoration(b,c,limit):prepareRestoration(b,c,limit);
     c={...c,restore:remedy.restore};
     if(!payAndCounter())log(remedy.apply());
     revealCast();

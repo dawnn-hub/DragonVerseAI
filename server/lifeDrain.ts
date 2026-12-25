@@ -50,7 +50,12 @@ export function lifeDrain(b:Battle,hero:Character,id:string,attacker:string,amou
   const fatal=!next||!original;
   if(fatal&&wardDeath(b,a,r,"Life Drain"))return;
   const ledger=b.drain??={};
-  ledger[id]=(ledger[id]??0)+Math.min(amount,player&&b.wild?b.wild.maxHp:cap);
+  const applied=Math.min(amount,player&&b.wild?b.wild.maxHp:cap);
+  ledger[id]=(ledger[id]??0)+applied;
+  if(!spirit&&applied>0){
+    const applications=(b.drainApplications??={})[id]??=[];
+    applications.push({id:b.revision+":"+applications.length,amount:applied});
+  }
   if(entry)entry.maxHp=original;
   if(player){
     b.maxHp=next;

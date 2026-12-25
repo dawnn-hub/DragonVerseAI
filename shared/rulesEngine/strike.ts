@@ -122,6 +122,7 @@ export function resolveStrike(character:Character,input:StrikeInput,liveDie:Die,
         ...(rules.flanking&&hasFlanking&&!thrown?["flanking"]:[]),
         ...(vision?.reckless&&mods.ability==="STR"&&(rules.edition==="2024"||!opportunity&&!rangedAttack)?["Reckless Attack"]:[])],
       disadvantages:penalties,
+      halflingLucky:legacy&&!!vision&&sheet.halflingLucky,
       criticalAt:sheet.criticalAt
     });
     let hp=enemy.currentHp,temporaryHp=enemy.temporaryHp;

@@ -106,6 +106,7 @@ export type Battle={
   webbing?:Record<string,{source:string;hp:number}>;
   webSpent?:string[];
   drain?:Record<string,number>;
+  drainApplications?:Record<string,{id:string;amount:number}[]>;
   guardians?:{id:string;cells:Hex[];tier:number;dc:number;rounds:number;elapsedMs?:number;dealt:number;turn?:string;entered?:string[]}[];
   spiritualWeapon?:{position:Hex;tier:number;source:string;rounds:number;elapsedMs?:number};
   delayedCast?:{command:Extract<Command,{kind:"cast"}>;round:number;source:string;metamagic?:number;grant?:"warlock"};

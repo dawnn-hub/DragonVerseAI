@@ -137,3 +137,55 @@ test("a hidden fear source still prevents approach without consuming any movemen
   advanceBattle(b,floor,pc,{kind:"move",to:{q:1,r:1}},noDice);
   assert.equal(b.movement,10);
 });
+
+test("2014 Halfling Lucky replaces exactly one natural 1 before choosing the attack face",()=>{
+  const attack={actor:"Mara",target:"Foe",weapon:"Dagger",ac:12,mods:[],close:true,halflingLucky:true};
+  for(const [advantages,disadvantages,dice,faces,kept,index,critical] of [
+    [[],[],[1,17],[17],17,0,false],
+    [["Advantage"],[],[1,14,20],[20,14],20,0,true],
+    [[],["Disadvantage"],[6,1,18],[6,18],6,1,false],
+    [["Advantage"],["Disadvantage"],[1,17],[17],17,0,false],
+    [[],["Disadvantage"],[1,1,11],[11,1],1,0,false],
+    [[],[],[1,1],[1],1,0,false]
+  ]){
+    const engine=createResolver(()=>dice.shift());
+    const result=engine.attack({...attack,advantages,disadvantages});
+    const roll=engine.events.find(event=>event.kind==="roll");
+    assert.deepEqual(dice,[]);
+    assert.deepEqual(roll.faces,faces);
+    assert.equal(roll.kept,kept);
+    assert.equal(result.critical,critical);
+    assert.deepEqual(roll.reroll,{source:"Halfling Lucky",index,from:1,to:faces[index]});
+    assert.match(roll.name,/Halfling Lucky/);
+  }
+  const preview=createResolver(()=>1,{edition:"2024"});
+  assert.equal(preview.attack(attack).hit,false);
+  assert.equal(preview.events[0].reroll,undefined);
+});
+
+test("Inn weapon and spell attacks read Halfling Lucky from the current character sheet",()=>{
+  function weapon(race,edition="2014",eligible=true){
+    const b=JSON.parse(JSON.stringify(afraid()));
+    b.frame.conditions=[];
+    b.rules.edition=edition;
+    const supplied=eligible?[1,17,3]:[1];
+    const hit=advanceBattle(b,floor,armed("Dagger",{race}),{kind:"strike",target:"near"},()=>supplied.shift());
+    const roll=hit.events.find(event=>event.kind==="roll"&&event.sides===20);
+    assert.deepEqual(supplied,[],race+" "+edition);
+    assert.equal(hit.strike.hit,eligible);
+    assert.equal(Boolean(roll.reroll),eligible);
+  }
+  for(const race of ["Halfling","lightfoot_halfling","Halfling (Stout)","Ghostwise Halfling","Mark of Healing Halfling"])
+    weapon(race);
+  weapon("human","2014",false);
+  weapon("lightfoot-halfling","2024",false);
+
+  const b=afraid();
+  b.frame.conditions=[];
+  const dice=[1,17,4,4];
+  const pc=armed(null,{race:"stout-halfling",class:"wizard",int:18,spells:{cantripsKnown:["Shocking Grasp"]}});
+  const receipt=advanceBattle(b,floor,pc,{kind:"cast",spell:"Shocking Grasp",tier:0,target:"near"},()=>dice.shift());
+  assert.deepEqual(dice,[]);
+  assert.equal(receipt.events.find(event=>event.kind==="roll"&&event.sides===20).reroll?.to,17);
+  assert.equal(b.frame.enemies[0].currentHp,22);
+});

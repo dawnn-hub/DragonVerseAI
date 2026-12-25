@@ -13,6 +13,7 @@ const costs:Record<string,{name:string;match:RegExp;gp:number;consume?:boolean}>
   "raise dead":{name:"a diamond",match:/^diamonds?$/,gp:500,consume:true},
   "chromatic orb":{name:"diamond",match:/^diamond$/,gp:50},
   "stoneskin":{name:"diamond dust",match:/^diamond dust$/,gp:100,consume:true},
+  "greater restoration":{name:"diamond dust",match:/^diamond dust$/,gp:100,consume:true},
   "circle of death":{name:"powdered black pearl",match:/^(powdered black pearl|black pearl (dust|powder)|crushed black pearl|powder of a crushed black pearl)$/,gp:500}
 };
 const extras:Record<string,{v?:boolean;s?:boolean;m?:string}>={
@@ -48,7 +49,7 @@ function gold(item:Item){
 // that pays the cost, then the fewest stones, then stable inventory order.
 // The map stores only subtotals below 300 gp, in integer copper pieces.
 // Split large stacks into binary chunks instead of iterating every gem.
-function diamondPayment(carried:Item[],cost:{gp:number;match:RegExp}):Check{
+function diamondPayment(carried:Item[],cost:{name:string;gp:number;match:RegExp}):Check{
   type Step={item:Item;count:number;total:number;stones:number;prev?:Step};
   const limit=cost.gp*100;
   const partial=new Map<number,Step|undefined>([[0,undefined]]);
@@ -73,7 +74,7 @@ function diamondPayment(carried:Item[],cost:{gp:number;match:RegExp}):Check{
       }
     }
   }
-  if(!best)return {reason:"Requires diamonds worth "+cost.gp+" gp"};
+  if(!best)return {reason:"Requires "+cost.name+" worth "+cost.gp+" gp"};
   const counts=new Map<Item,number>();
   for(let step:Step|undefined=best;step;step=step.prev)
     counts.set(step.item,(counts.get(step.item)??0)+step.count);
@@ -120,7 +121,7 @@ export function checkComponents(hero:Character,b:ComponentState,spell:string,opt
   const cost=costs[name];
   if(cost){
     if(hands>=2)return {reason:"Free a hand to use "+cost.name};
-    if(name==="revivify")return diamondPayment(carried,cost);
+    if(name==="revivify"||name==="greater restoration")return diamondPayment(carried,cost);
     const sufficient=(i:Item)=>usable(i)&&cost.match.test(key(i.name).replace(/\s*\([0-9]+\s*gp\)$/, ""))&&gold(i)>=cost.gp;
     const item=name==="raise dead"?carried.filter(i=>Number.isSafeInteger(i.quantity??1)&&sufficient(i))
       .sort((a,b)=>gold(a)-gold(b))[0]:carried.find(sufficient);

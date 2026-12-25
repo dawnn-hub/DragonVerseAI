@@ -211,9 +211,11 @@ export function attackVision(b:Battle,from:Actor,to:Actor,heroId?:string){
 
 export function heroAttackVision(b:Battle,hero:Character,from:Actor,to:Actor,melee=false){
   const vision=attackVision(b,from,to,hero.id);
+  const sheet=resolveCharacter(hero);
   const mountedCombatant=melee&&b.rules.edition==="2014"&&vision.smaller&&
-    !cannotAct(active(from.conditions))&&resolveCharacter(hero).feats.has("mounted combatant");
-  return {...vision,mountedCombatant,sunlightSensitivity:heroSunlightSensitivity(b,hero,to.position)};
+    !cannotAct(active(from.conditions))&&sheet.feats.has("mounted combatant");
+  return {...vision,mountedCombatant,halflingLucky:from.id==="player"&&sheet.halflingLucky,
+    sunlightSensitivity:heroSunlightSensitivity(b,hero,to.position)};
 }
 
 export function threatens(b:Battle,enemy:Frame["enemies"][number],target:Actor){
