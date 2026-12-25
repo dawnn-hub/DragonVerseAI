@@ -140,3 +140,14 @@ choose(lord,110,"Summon Echo");
 choose(lord,50);
 assert.deepEqual(exercised,new Set(Object.values(INN_BOSSES).flatMap(b=>b.legendaryAttacks.map(w=>w.name))));
 console.log("All "+exercised.size+" legendary choices, companion attacks and point limits passed");
+for(const edition of ["2014","2024"]){
+  for(const blind of [false,true]){
+    const b=fixture("storm-myrmidon");b.rules.edition=edition;b.round=2;
+    if(blind)b.frame.conditions.push({id:"blinded",source:"test",duration:2,name:"Blinded"});
+    const events=act(b,"end",10,{...hero,class:"barbarian"});
+    const save=events.find(e=>e.name?.includes("Sera save")&&e.name.includes("DEX"));
+    assert.ok(save);
+    assert.equal(save.faces.length,!blind||edition==="2024"?2:1);
+  }
+}
+console.log("Danger Sense visibility and edition rules passed");

@@ -42,12 +42,12 @@ for(const t of templates){
 console.log("All five Inn bosses, arena triggers, saved turns and isolation from random encounters passed");
 if(process.env.TEST_ORIGIN){
   let cookie="";
-  async function api(path,body){
+  async function api(path,body,status=200){
     const response=await fetch(process.env.TEST_ORIGIN+"/api/"+path,{method:body?"POST":"GET",
       headers:{cookie,"Content-Type":"application/json","X-Forwarded-Proto":"https"},body:JSON.stringify(body)});
     cookie=response.headers.get("set-cookie")?.split(";")[0]??cookie;
     const data=await response.json();
-    assert.equal(response.status,200,JSON.stringify(data).slice(0,180));
+    assert.equal(response.status,status,JSON.stringify(data).slice(0,180));
     return data;
   }
   await api("auth/register",{email:crypto.randomUUID()+"@example.org",password:crypto.randomUUID()});
@@ -60,7 +60,10 @@ if(process.env.TEST_ORIGIN){
   await api("characters/"+hero.id+"/quests/progress",{questId:t.id,objectiveTarget:"Giant Spider"});
   const before=await api(base);
   assert.equal(before.character.activeQuests[0].objectives.find(o=>o.type==="boss").current,0);
+  input.resources={wind:true,winds:2,ki:3,relentless:1,rages:2,lay:5,spentItems:["boots"]};
   let {battle}=await api(base+"/battles",input);
+  const rest={requestId:crypto.randomUUID(),long:false,edition:"2014"};
+  await api(base+"/rest",rest,409);
   assert.equal(battle.sight.dark.playerRange,60);
   const path=base+"/battles/"+battle.id;
   for(let i=0;i<50&&battle.phase!=="won";i++){
@@ -80,4 +83,34 @@ if(process.env.TEST_ORIGIN){
   assert.equal(after.character.inventory.length,1+battle.victory.items.length+battle.victory.components.length);
   assert.deepEqual((await api(path)).battle.victory,battle.victory);
   console.log("Concurrent winning commands awarded XP, gold, items, boss credit and unlock once");
+
+  const stale={...input,requestId:crypto.randomUUID(),resources:{wind:false,rages:0,lay:0}};
+  const next=(await api(base+"/battles",stale)).battle;
+  assert.equal(next.resources.lay,5);
+  assert.equal(next.resources.ki,3);
+  await api(base+"/battles/"+next.id,{commandId:crypto.randomUUID(),revision:next.revision,command:{kind:"leave"}});
+  const [first,retry]=await Promise.all([api(base+"/rest",rest),api(base+"/rest",rest)]);
+  assert.deepEqual(first,retry);
+  assert.equal(first.clock.elapsedHours,1);
+  assert.equal(first.resources.ki,0);
+  assert.equal(first.resources.relentless,0);
+  assert.equal(first.resources.rages,2);
+  assert.deepEqual(first.resources.spentItems,["boots"]);
+  const long={...rest,long:true,requestId:crypto.randomUUID()};
+  const rested=await api(base+"/rest",long);
+  assert.equal(rested.resources.lay,0);
+  assert.equal(rested.clock.elapsedHours,9);
+  await api(base+"/rest",{...long,requestId:crypto.randomUUID()},409);
+  for(const cls of ["warlock","wizard"]){
+    const caster=await api("characters",{name:"Vera",level:3,class:cls,race:"elf",
+      spells:{known:["Shield"],slotsUsed:{"1":1}}});
+    const route="threshold/"+caster.id;
+    await api(route+"/rest",rest);
+    const spells=(await api(route)).character.spells;
+    assert.deepEqual(spells.known,["Shield"]);
+    assert.deepEqual(spells.slotsUsed,cls==="warlock"?{}:{"1":1});
+    await api(route+"/rest",long);
+    assert.deepEqual((await api(route)).character.spells.slotsUsed,{});
+  }
+  console.log("Inn carryover, duplicate rest, cooldown, spell retention and recovery passed");
 }

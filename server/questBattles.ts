@@ -1,8 +1,9 @@
+import {registerInnRecovery} from "./innRecovery";
 import {settleVictory} from "./innVictory";
 import type {Express,RequestHandler} from "express";
 import {randomInt,createHash} from "node:crypto";
 import {eq,and,asc,desc,gt,sql} from "drizzle-orm";
-import {characters,questBattles as battles,battleCommands as journal,weaponStrikes} from "@shared/schema";
+import {innRecovery,characters,questBattles as battles,battleCommands as journal,weaponStrikes} from "@shared/schema";
 import {setup,envelope} from "@shared/rulesEngine/battle";
 import {advanceBattle,createBattle} from "./battleEngine";
 import {db} from "./storage";
@@ -12,6 +13,7 @@ const die=(sides:number)=>randomInt(1,sides+1);
 const hash=(value:unknown)=>createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
 export function registerBattles(app:Express,auth:RequestHandler){
+  registerInnRecovery(app,auth);
   const base="/api/threshold/:characterId/battles";
   const handle:RequestHandler=async(req,res,next)=>{
     const characterId=String(req.params.characterId);
@@ -30,9 +32,15 @@ export function registerBattles(app:Express,auth:RequestHandler){
           if(cached.fingerprint!==fingerprint) throw fail(409,"Command ID reused with different data");
           return cached.result;
         }
+        const [ledger]=await tx.select().from(innRecovery).where(eq(innRecovery.characterId,characterId));
         if(init){
+          if(ledger?.activeBattle)throw fail(409,"Resume the current encounter first.");
+          init.resources=ledger?.resources??init.resources??{wind:false,rages:0,lay:0};
           const {battle,terrain,events}=createBattle(hero,init,die);
           await tx.insert(battles).values({id:battle.id,characterId,state:battle,terrain});
+          const update={resources:init.resources,activeBattle:battle.id};
+          await tx.insert(innRecovery).values({characterId,...update})
+            .onConflictDoUpdate({target:innRecovery.characterId,set:update});
           const result={battle,events,checkpoint:init.checkpoint};
           await tx.insert(journal).values({key,battleId:battle.id,revision:0,action:"start",fingerprint,result});
           return result;
@@ -41,6 +49,7 @@ export function registerBattles(app:Express,auth:RequestHandler){
         const [row]=await tx.select().from(battles).where(and(eq(battles.id,battleId),
           eq(battles.characterId,characterId))).for("update");
         if(!row) throw fail(404,"Encounter unavailable");
+        if(ledger&&ledger.activeBattle!==battleId)throw fail(409,"Encounter superseded");
         if(cmd.revision!==row.state.revision) throw fail(409,"Battle changed in another session");
         const result=advanceBattle(row.state,row.terrain,hero,cmd.command,die);
         if(cmd.command.kind==="drink"){
@@ -52,6 +61,10 @@ export function registerBattles(app:Express,auth:RequestHandler){
           await tx.update(characters).set({spells:hero.spells}).where(eq(characters.id,characterId));
         }
         if(result.phase==="won")await settleVictory(tx,hero,row.state);
+        const update={resources:row.state.resources??{wind:false,rages:0,lay:0},
+          activeBattle:["left","lost","won"].includes(result.phase)?null:battleId};
+        await tx.insert(innRecovery).values({characterId,...update})
+          .onConflictDoUpdate({target:innRecovery.characterId,set:update});
         await tx.update(battles).set({state:row.state}).where(eq(battles.id,battleId));
         await tx.insert(journal).values({key,battleId,revision:result.revision,
           action:cmd.command.kind,fingerprint,result});

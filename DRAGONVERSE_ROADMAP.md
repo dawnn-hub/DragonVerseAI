@@ -4,11 +4,13 @@ The first playable target is a two-hour single-player adventure from the Inn, al
 
 ## Current handoff
 
-The Inn reads a fresh character projection per command. See shared/rulesEngine/character.ts for equipment normalization, class levels and ancestry. Saved ability scores remain unchanged when an item sets a higher score. The server and the Inn action buttons use shared/rulesEngine/abilities.ts. Combat saves store action usage, HP and conditions separately from permanent traits. The expedition still carries rest resources in browser session storage between battles.
+The Inn reads a fresh character projection per command. See shared/rulesEngine/character.ts for equipment normalization, class levels and ancestry. Saved ability scores remain unchanged when an item sets a higher score. The server and the Inn action buttons use shared/rulesEngine/abilities.ts. Combat saves store action usage, HP and conditions separately from permanent traits. Inn battles and rests now share a per-character server record. Run `npm run db:push` to add the inn_recovery table before deploying. The first request can import existing session counters. Later encounters use saved hero ability usage. HP, Hit Dice and companion recovery between encounters still depend on the browser session.
 
 The creator and character sheet share combat calculations with the Inn. The creator exposes four fighting styles where eligible and five optional feat selections with their implemented effects. A Paladin can choose Divine Smite after a qualifying Attack action hit. The pending hit survives reload and the eventual damage packet resolves once, including critical dice. Opportunity attacks do not yet offer Smite.
 
-Run `node --import tsx tests/innCoverage.mjs` for the local catalog audit. It tests 598 level-one class and race combinations and samples 29 subclasses across six levels. There are 20 of 53 registry entries with at least one mapped Inn behavior. The remaining 33 entries need implementation or verification. A passing projection proves that basic stats resolve. It does not certify feature completeness.
+Run `node --import tsx tests/innCoverage.mjs` for the local catalog audit. It tests 598 level-one class and race combinations and samples 29 subclasses across six levels. There are 26 of 53 registry entries with at least one mapped Inn behavior. The remaining 27 entries need implementation or verification. A passing projection proves that basic stats resolve. It does not certify feature completeness.
+The Inn includes Reckless Attack, Danger Sense, Relentless Rage, Patient Defense, Step of the Wind and 2014 Stillness of Mind. Step of the Wind covers movement on the current map. Jumping and carrying remain open.
+
 
  The character sheet previews attacks, saves and critical range. The optional homebrew Wayfarer's Boots demonstrate how an equipped, attuned item grants speed, initiative advantage and a once-per-long-rest Misty Step. The same teleport supports prepared Misty Step with a spell slot.
 
@@ -36,7 +38,7 @@ Regular encounters now accept cast, ability and drink commands. The server rejec
 
 **Combat first.** Ordinary solo encounters now keep initiative running at zero HP for death saves. Enemies currently prioritize conscious targets. A natural 20 returns a combatant to play, with half movement spent standing if possible. Players can spend an action to stabilize an adjacent companion. Nearby NPCs can attempt the same check. Hero death or a party with only dead or stable members ends the encounter. The inn offers an explicit rescue house rule, separate from rests.
 
-The expedition clock advances one hour for short rests and eight for long rests. Players spend Hit Dice individually, while injured companions spend one automatically if available. The clock, HP and class resources still use browser session storage. Spell slots use the character record.
+The expedition clock advances one hour for short rests and eight for long rests. Players spend Hit Dice individually, while injured companions spend one automatically if available. The server stores the rest clock and hero ability counters. The browser handles HP and Hit Dice between fights. Spell slots use the character record.
 
 Regular quest movement checks reach before crossing each hex edge. The player can strike or pass when an enemy leaves reach. Enemies and companions react automatically. A defensive prompt during player movement saves the untraveled path. The server resumes that path after Shield, Uncanny Dodge or pass. Movement stops on knockdown or loss of consciousness. Reaction availability resets on each actor’s turn. Normal Disengage and Dash use an action. Rogues of level 2 or higher can also spend their bonus action on either.
 

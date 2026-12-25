@@ -1,6 +1,6 @@
 import {mistyStep,stepSources} from "./mistyStep";
 import {resolveCharacter} from "@shared/rulesEngine/character";
-import {abilityChoices} from "@shared/rulesEngine/abilities";
+import {declareAttack,abilityChoices} from "@shared/rulesEngine/abilities";
 import {defeated} from "./firstAid";
 import {getRacialTraits,RACE_DARKVISION} from "@shared/schema";
 import {attackVision,observer,threatens} from "./battleVision";
@@ -135,7 +135,7 @@ export function createBattle(hero:Character,input:Setup,die:Die){
   controller?.beforeTurn();
   controller?.phases();
   battle.stepSources=stepSources(hero,battle);
-  battle.choices=abilityChoices(hero,battle);battle.cunning=sheet.cunning;
+  battle.choices=abilityChoices(hero,battle);battle.cunning=bonusMovement(sheet,battle);
   return {battle,terrain,events:roller.events};
 }
 
@@ -168,6 +168,7 @@ export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Charac
       requireRule(f.hp>0&&!cannotAct(ids),"Cannot act");
       if(c.kind==="shove"||c.kind==="grapple"){
         events=specialAttack(b,terrain,hero,c,die);
+        if(b.rules.edition==="2014")declareAttack(b,events);
       }else if(c.kind==="escape"){
         const r=createResolver(die,{...defaults,...b.rules});
         escapeGrip(b,hero,r);
@@ -208,13 +209,13 @@ export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Charac
         requireRule(c.kind!=="dash"||!ids.has("grappled")&&!ids.has("restrained"),"Speed is zero");
         requireRule(c.kind==="dash"||!b.disengaged,"Already disengaged");
         if(c.bonus){
-          requireRule(sheet.cunning&&!f.bonus,"Cunning Action unavailable");
+          requireRule(bonusMovement(sheet,b)&&!f.bonus,"Bonus movement unavailable");
           f.bonus=true;
         }else{
           requireRule(!f.action&&!b.slots,"Action already spent");
           f.action=true;
         }
-        const label=c.bonus?"Cunning Action · ":"";
+        const label=c.bonus?(sheet.cunning?"Cunning Action":c.kind==="dash"?"Step of the Wind":"Patient Defense")+" · ":"";
         if(c.kind==="dash"){
           b.dashes=(b.dashes??0)+1;
           b.movement-=speed;
@@ -237,12 +238,13 @@ export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Charac
         strike=resolveStrike(hero,{battle:b.id,round:b.round,slot:b.slots,...b.rules,
           playerCombatPosition:b.position,playerConditions:f.conditions,playerIsRaging:f.raging,
           allies:allies.map(a=>a.position),hostiles:foes.filter(e=>threatens(b,e,observer(b))).map(e=>e.position),
-          enemy:{...def,...target,specialResistances:[]}},die,b.sneak,false,requirePath(b,b.position,target.position),weaponHit(hero,b,target),attackVision(b,observer(b),target));
+          enemy:{...def,...target,specialResistances:[]}},die,b.sneak,false,requirePath(b,b.position,target.position),weaponHit(hero,b,target),{...attackVision(b,observer(b),target),reckless:!!b.reckless});
+        declareAttack(b,events);
         target.currentHp=strike.hp;target.temporaryHp=strike.temporaryHp;
         f.action=strike.spent;b.sneak=strike.sneakUsed;b.slots++;
         f.conditions=f.conditions.filter(s=>s.id!=="invisibility"&&s.id!=="true_strike");
         if(f.focus?.spellName.toLowerCase()==="invisibility")delete f.focus;
-        events=strike.events;
+        events.push(...strike.events);
       }
     }
   }
@@ -257,7 +259,7 @@ export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Charac
   if(b.reacted||!f.hp||cannotAct(active(f.conditions))||["won","lost","left"].includes(b.phase))delete b.ready;
   raw.spells=hero.spells;
   b.stepSources=stepSources(hero,b);
-  b.choices=abilityChoices(hero,b);b.cunning=sheet.cunning;
+  b.choices=abilityChoices(hero,b);b.cunning=bonusMovement(sheet,b);
   b.revision++;
   const order=b.initiative;
   order.roundNumber=b.round;
@@ -268,4 +270,8 @@ export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Charac
     a.position=actor?.position??b.position;a.currentHp=actor?.currentHp??b.frame.hp;a.isActive=a.currentHp>0;
   }
   return {battle:b,revision:b.revision,position:b.position,movement:b.movement,phase:b.phase,round:b.round,events,strike};
+}
+
+function bonusMovement(sheet:ReturnType<typeof resolveCharacter>,battle:Battle){
+  return sheet.cunning||(battle.rules.edition==="2024"&&sheet.levels.monk>=2);
 }

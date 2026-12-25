@@ -1,4 +1,4 @@
-import {recoverAbilities} from "@shared/rulesEngine/abilities";
+
 import {resolveCharacter} from "@shared/rulesEngine/character";
 import {MONSTER_REGISTRY as innBestiary} from "@shared/innMonsters";
 import {INN_BOSSES} from "@shared/innBosses";
@@ -1907,7 +1907,7 @@ export default function EchoingThreshold() {
   const character = data?.character;
 
   // The inn and exploration screens outlive individual combat states.
-  type Expedition = RestClock & {freeSmite?:boolean;spentItems?:string[];winds?:number;surges?:number;endurance?:boolean;wind?:boolean;rages?:number;lay?:number;hp?:number; spent:number; companions:Record<string,CombatCompanion>; spentByNpc:Record<string,number>};
+  type Expedition = RestClock & {ki?:number;relentless?:number;freeSmite?:boolean;spentItems?:string[];winds?:number;surges?:number;endurance?:boolean;wind?:boolean;rages?:number;lay?:number;hp?:number; spent:number; companions:Record<string,CombatCompanion>; spentByNpc:Record<string,number>};
   const saveKey = "threshold-party-v1:" + id;
   const [expedition, setExpedition] = useState<Expedition>(() => {
     try { const saved = sessionStorage.getItem(saveKey); if (saved) return JSON.parse(saved); } catch {}
@@ -1935,15 +1935,28 @@ export default function EchoingThreshold() {
     const timer=setInterval(update,10000);
     return ()=>clearInterval(timer);
   },[expedition.elapsedHours]);
+  const expeditionResources={ki:expedition.ki,relentless:expedition.relentless,freeSmite:expedition.freeSmite,spentItems:expedition.spentItems,winds:expedition.winds,surges:expedition.surges,endurance:expedition.endurance,lay:expedition.lay??0,rages:expedition.rages??0,wind:!!expedition.wind};
+  const {data:ledger,refetch:refreshLedger}=useQuery<{resources:Battle["resources"];clock:RestClock;active:string|null}>({
+    queryKey:["inn-recovery",id],enabled:!!id&&gameMode==="inn",staleTime:0,refetchOnMount:"always",
+    queryFn:async()=>{
+      const response=await fetch("/api/threshold/"+id+"/recovery",{cache:"no-store"});
+      if(!response.ok)throw Error("Could not retrieve Inn resources");
+      return response.json();
+    }
+  });
+  useEffect(()=>{
+    if(ledger?.resources&&!combatState&&gameMode==="inn")
+      setExpedition(old=>({...old,...ledger.resources,...ledger.clock}));
+  },[ledger]);
   const checkRest=(long:boolean)=>{
     if(combatState||opening)return "Finish the encounter first.";
     if(expedition.hp===0)return "You need at least 1 HP. Seek aid at the inn.";
     const wait=restWindow(expedition,long,Date.now()*GAME_TIME_SCALE).waitMinutes;
     if(wait)return "Another long rest is available in "+Math.floor(wait/60)+"h "+wait%60+"m of game time.";
   };
-  const recover = (long:boolean) => {
+  const recover = (long:boolean,result:{clock:RestClock;resources:NonNullable<Battle["resources"]>}) => {
     if (!character || combatState) return;
-    const {elapsedHours,lastLongEnd}=restWindow(expedition,long,Date.now()*GAME_TIME_SCALE);
+    const {elapsedHours,lastLongEnd}=result.clock;
     const maxHp=calculateMaxHP(character);
     const member={...resolveCharacter(character).hero,currentHp:expedition.hp??maxHp,maxHp,spent:expedition.spent};
     const hero=long?restMember(member,true,Math.random,rules.edition):member;
@@ -1965,10 +1978,11 @@ export default function EchoingThreshold() {
         spellSlots:long||npc.class.toLowerCase()==="warlock"?base.spellSlots:last.spellSlots};
     }
     setExpedition({...expedition,elapsedHours,lastLongEnd,hp:hero.currentHp,spent:hero.spent,spentByNpc,companions,
-      ...recoverAbilities(expedition,long,rules.edition)});
+      ...result.resources});
+    void refreshLedger();
     setSpendingDice(!long&&hero.currentHp<maxHp&&hero.spent<hero.level);
   };
-  const {handleShortRest,handleLongRest}=useRestMechanics({character:character??null,recover,checkRest,queryClient,toast});
+  const {handleShortRest,handleLongRest}=useRestMechanics({character:character??null,edition:rules.edition,resources:expeditionResources,recover,checkRest,queryClient,toast});
   const spendHitDie=()=>{
     if(!character||combatState||!spendingDice)return;
     const maxHp=calculateMaxHP(character);
@@ -5758,8 +5772,9 @@ export default function EchoingThreshold() {
     if(!character || !combatState || !isPlayerTurnGlobal || resolvingTurns.current ||
         combatState.playerCurrentHp<=0 || cannotAct(active(combatState.playerConditions))) return;
     if(combatState.serverPhase){
-      if(name==="Action Surge"||name==="Dodge"||name==="Rage"||name==="Lay on Hands"||name==="Second Wind")
-        void playerAction({kind:"ability",name});
+      const choice=combatState.choices?.find(option=>option.name===name);
+      if(choice&&!choice.reason)
+        void playerAction({kind:"ability",name:choice.name});
       else toast({title:"Ability unavailable",description:name});
       return;
     }
@@ -6025,7 +6040,7 @@ export default function EchoingThreshold() {
       return;
     }
     const team=partyMembers.map(c=>createCombatCompanion(c,{q:0,r:0},0));
-    const setup={...plan,resources:{freeSmite:expedition.freeSmite,spentItems:expedition.spentItems,winds:expedition.winds,surges:expedition.surges,endurance:expedition.endurance,lay:expedition.lay??0,rages:expedition.rages??0,wind:!!expedition.wind},checkpoint:questOrchestrator.serialize()??undefined,requestId:crypto.randomUUID(),quest:activeQuest.id,zone:zoneId,encounter:encounterId,
+    const setup={...plan,resources:expeditionResources,checkpoint:questOrchestrator.serialize()??undefined,requestId:crypto.randomUUID(),quest:activeQuest.id,zone:zoneId,encounter:encounterId,
       origin:{q:position.q,r:position.r},hp:expedition.hp??calculateMaxHP(character),
       rules:{edition:rules.edition,flanking:rules.flanking,autoDodge:rules.autoDodge},
       party:team.map(({id,name,class:cls,level,currentHp,maxHp,spellSlots,classResources,deathSaves})=>({id,name,class:cls,level,currentHp,maxHp,
@@ -9515,6 +9530,21 @@ export default function EchoingThreshold() {
           <p className="text-stone-300">Saved on this device for this hero. The 2024 preview changes concentration limits, Stoneskin, Hunter’s Mark and Rage damage eligibility, plus the one-slot-per-turn rule.</p>
         </details>
         <RollSharing key={character.id} characterId={character.id}/>
+        {ledger?.active&&<button disabled={resuming} className="m-4 rounded border border-amber-700 px-3 py-2 text-amber-100"
+          onClick={async()=>{
+            if(!confirm("Withdraw from your saved fight? Spent abilities and spell slots stay spent."))return;
+            setResuming(true);
+            try{
+              const link=await BattleLink.resume(character.id,ledger.active!);
+              await link.run(link.start.battle.round,{kind:"leave"});
+              setExpedition(old=>({...old,hp:link.start.battle.frame.hp}));
+            }catch(error){reportBattleError(error)}
+            finally{
+              void refreshLedger();
+              void queryClient.invalidateQueries({queryKey:["unfinished-battle",id]});
+              setResuming(false);
+            }
+          }}>Withdraw from saved battle</button>}
         {activeCharacterQuest && activeQuest && (
           <div className="mx-4 mt-4 p-3 bg-amber-950/80 border border-amber-700 rounded-lg backdrop-blur-sm">
               {unfinished&&<button disabled={resuming} onClick={resumeQuest} data-testid="resume-battle"

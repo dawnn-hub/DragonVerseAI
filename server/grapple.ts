@@ -1,3 +1,4 @@
+import {dangerSense} from "@shared/rulesEngine/abilities";
 import {hexDistance} from "@shared/combatAI";
 import {getAbilityMod,getProficiencyBonus,calculateSavingThrow} from "@shared/combatStats";
 import {equippedWeapon} from "@shared/expedition";
@@ -153,7 +154,7 @@ export function grabProneHero(b:Battle,hero:Character,a:Actor,r:Engine){
     const s=calculateSavingThrow(hero,"str"),d=calculateSavingThrow(hero,"dex");
     const strength=s>=d||ids.has("restrained")||f.raging;
     success=!r.save(hero.name,strength?"str":"dex",strength?s:d,dc,f.raging?
-      [...f.conditions,{id:"rage",name:"Rage",duration:1,source:hero.id}]:f.conditions);
+      [...f.conditions,{id:"rage",name:"Rage",duration:1,source:hero.id}]:f.conditions,0,strength?undefined:dangerSense(hero,b,true));
   }else success=cannotAct(ids)||abilityCheck(r,m.name+" · Athletics",m.skills?.athletics??str,active(a.conditions))>defendGrip(b,hero,r);
   if(success)f.conditions.push({id:"grappled",name:"Grappled",source:a.id,duration:-1,saveDC:dc});
   r.events.push({kind:"effect",message:success?m.name+" grapples "+hero.name:hero.name+" avoids the grapple"});

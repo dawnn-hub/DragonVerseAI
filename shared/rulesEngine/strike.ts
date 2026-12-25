@@ -44,7 +44,7 @@ export const attacksPerAction=attackCount;
 
 export function resolveStrike(character:Character,input:StrikeInput,liveDie:Die,usedSneak:boolean,opportunity=false,cover:0|2|5=0,
   applyDamage?:(r:ReturnType<typeof createResolver>,parts:Part[],options:DamageOptions,melee?:boolean)=>{hp:number;temporaryHp:number},
-  vision?:{attackerSees:boolean;defenderSees:boolean;parry?:()=>void}):StrikeResult {
+  vision?:{reckless?:boolean;attackerSees:boolean;defenderSees:boolean;parry?:()=>void}):StrikeResult {
     const sheet=resolveCharacter(character);
   character=sheet.hero;
   const {enemy}=input;
@@ -88,7 +88,8 @@ export function resolveStrike(character:Character,input:StrikeInput,liveDie:Die,
     const hit=rulesRoll.attack({
       ...vision,parry:rangedAttack?undefined:vision?.parry,actor:character.name,weapon,target:enemy.name,ac:enemy.ac,cover:sharpshooter?0:cover,mods:mods.attack,
       attacker:input.playerConditions,defender:enemy.conditions,close:distance<=5,
-      advantages:rules.flanking&&hasFlanking&&!thrown?["flanking"]:[],
+      advantages:[...(rules.flanking&&hasFlanking&&!thrown?["flanking"]:[]),
+        ...(vision?.reckless&&mods.ability==="STR"&&(rules.edition==="2024"||!opportunity&&!rangedAttack)?["Reckless Attack"]:[])],
       disadvantages:[...grapplePenalty(input.edition,input.playerConditions,enemy.id),...(disadvantage?[distance>normal?"long range":"hostile within 5 ft"]:[])],
       criticalAt:sheet.criticalAt
     });

@@ -1,3 +1,4 @@
+import {dangerSense} from "@shared/rulesEngine/abilities";
 import {resolveCharacter} from "@shared/rulesEngine/character";
 import {bossTurn,currentPhase,expireBossEffects,legendaryHit} from "./innBossTurns";
 import {claws,endClaws} from "./ghoul";
@@ -202,6 +203,14 @@ function hurtHero(b:Battle,hero:Character,p:PendingHit,dodge:boolean,r:Engine,ha
     b.resources={wind:false,rages:0,lay:0,...b.resources,endurance:true};
     effect(r,"Relentless Endurance · 1 HP remaining");
   }
+  if(prior&&!f.hp&&hit.hpLoss-prior<b.maxHp&&f.raging&&traits.levels.barbarian>=11){
+    const used=b.resources?.relentless??0;
+    b.resources={wind:false,rages:0,lay:0,...b.resources,relentless:used+1};
+    if(r.save(hero.name+" · Relentless Rage","con",calculateSavingThrow(hero,"con"),10+5*used,conditions)){
+      f.hp=b.rules.edition==="2024"?Math.min(b.maxHp,2*traits.levels.barbarian):1;
+      effect(r,"Relentless Rage · "+f.hp+" HP remaining");
+    }
+  }
   f.temp=hit.temporaryHp;
   legendaryHit(b,heroActor(b),p.attack,prior-f.hp,r);
   if(f.focus&&!r.concentration(f.focus.spellName,hit.total,f.hp,calculateSavingThrow(hero,"con"),conditions)){
@@ -307,6 +316,7 @@ function monsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapon:Monst
   const player=target.id==="player",close=distance(a,target)<=5;
   const ranged=!opportunity&&(weapon.range.type==="ranged"||(weapon.range.type==="thrown"&&!close));
   const advantages=ranged?[]:flank(b,a,target,f.enemies);
+  if(player&&b.reckless==="active")advantages.push("Reckless Attack");
   if(m.specialAbilities?.some(t=>t.name==="Pack Tactics")&&f.enemies.some(x=>
     x.id!==a.id&&x.currentHp&&distance(x,target)<=5&&!cannotAct(active(x.conditions))))advantages.push("Pack Tactics");
   const ghoulClaws=m.id==="ghoul"&&weapon.name==="Claws";
@@ -443,7 +453,9 @@ export function encounterBoss(b:Battle,map:Terrain,hero:Character,r:Engine){
         effect(r,hero.name+" · immune to "+condition);
         return true;
       }
-      const advantage=condition&&traits?.savingThrowAdvantage?.includes(condition)?hero.race+" · "+condition:undefined;
+      const boss=b.frame.enemies.find(a=>a.id===b.boss?.id);
+      const danger=t.id==="player"&&stat==="dex"?dangerSense(hero,b,!!boss&&sees(b,t,boss)):undefined;
+      const advantage=condition&&traits?.savingThrowAdvantage?.includes(condition)?hero.race+" · "+condition:danger;
       let bonus=calculateSavingThrow(hero,stat);
       if(t.id!=="player"){
         const npc=profile(b,t),cls=NPC_CLASS_TEMPLATES[npc.class.toLowerCase()];
@@ -561,7 +573,7 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
   boss?.beforeTurn();
   if(defeated(b)){b.phase="lost";return r.events;}
   if(order.combatants[order.currentIndex].type==="player"){
-    b.phase="player";b.movement=0;b.dashes=0;b.slots=0;delete b.surged;b.sneak=false;b.reacted=false;
+    b.phase="player";b.movement=0;b.dashes=0;b.slots=0;delete b.surged;delete b.attacked;delete b.reckless;b.sneak=false;b.reacted=false;
     f.action=f.conditions.some(c=>c.source==="inn-boss:Charm Gaze");
     if(f.action)effect(r,"Charm Gaze · action lost, movement and bonus action available");
     f.bonus=false;f.dodge=false;delete f.casts;

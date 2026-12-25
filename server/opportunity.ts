@@ -71,7 +71,7 @@ export function strikeLeavingEnemy(b:Battle,hero:Character,a:Actor,r:Engine,die:
   const hit=resolveStrike(attacker,{battle:b.id,round:b.round,slot:0,...b.rules,
     playerCombatPosition:b.position,playerConditions:f.conditions,playerIsRaging:f.raging,
     allies:f.party.filter(x=>x.currentHp&&!cannotAct(active(x.conditions))).map(x=>x.position),
-    hostiles:[],enemy:{...def,...a,specialResistances:[]}},die,false,true,requirePath(b,b.position,a.position),monsterDamage(b,a),attackVision(b,observer(b),a));
+    hostiles:[],enemy:{...def,...a,specialResistances:[]}},die,false,true,requirePath(b,b.position,a.position),monsterDamage(b,a),{...attackVision(b,observer(b),a),reckless:b.reckless==="active"});
   b.reacted=true;
   f.conditions=f.conditions.filter(s=>s.id!=="invisibility"&&s.id!=="true_strike");
   a.currentHp=hit.hp;a.temporaryHp=hit.temporaryHp;

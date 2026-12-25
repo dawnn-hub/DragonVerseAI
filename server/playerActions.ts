@@ -1,7 +1,7 @@
 import {abilityChoices} from "@shared/rulesEngine/abilities";
 import {resolveCharacter} from "@shared/rulesEngine/character";
 import {createResolver,defaults,type Die} from "@shared/rulesEngine/resolution";
-import type {Battle,Command} from "@shared/rulesEngine/battle";
+import {currentSpeed,type Battle,type Command} from "@shared/rulesEngine/battle";
 import type {Character} from "@shared/schema";
 import {castSpell,stopFocus} from "./battleSpells";
 
@@ -21,6 +21,11 @@ export function resolvePlayerAction(b:Battle,hero:Character,c:Action,die:Die){
   if(c.kind==="ability"&&(!choice||choice.reason))throw new RangeError(c.name+" unavailable"+(choice?.reason?" · "+choice.reason:""));
   const bonus=c.kind==="drink"?b.rules.edition==="2024":choice?.cost==="Bonus";
   const resources=b.resources??{wind:false,rages:0,lay:0};
+  if(c.kind==="ability"&&c.name==="Reckless Attack"){
+    b.reckless="armed";
+    log("Reckless Attack · begins on your first attack");
+    return r.events;
+  }
   if(c.kind==="ability"&&c.name==="Action Surge"){
     b.resources={...resources,surges:(resources.surges??0)+1};
     b.surged=true;f.action=false;b.slots=0;
@@ -42,6 +47,27 @@ export function resolvePlayerAction(b:Battle,hero:Character,c:Action,die:Die){
   }else if(c.name==="Dodge"){
     f.dodge=true;
     log("Dodge until the start of your next turn");
+  }else if(c.name==="Stillness of Mind"){
+    const i=f.conditions.findIndex(s=>s.duration!==0&&["charmed","frightened"].includes(s.id.toLowerCase()));
+    log("Stillness of Mind · ended "+f.conditions.splice(i,1)[0].name);
+  }else if(c.name==="Patient Defense"||c.name==="Step of the Wind"||c.name==="Step of the Wind (Disengage)"){
+    const modern=b.rules.edition==="2024";
+    resources.ki=(resources.ki??0)+1;
+    if(modern||c.name==="Step of the Wind (Disengage)")b.disengaged=true;
+    if(c.name==="Patient Defense"){
+      f.dodge=true;
+      if(modern&&levels.monk>=10){
+        const sides=levels.monk>=17?12:levels.monk>=11?10:8;
+        f.temp=Math.max(f.temp,r.roll("Heightened Focus",sides,2,0).total);
+        log("Heightened Focus · "+f.temp+" temporary HP");
+      }
+      log("Patient Defense · Dodge"+(modern?" and Disengage":""));
+    }else if(c.name==="Step of the Wind"){
+      const speed=currentSpeed(b);
+      b.dashes=(b.dashes??0)+1;
+      b.movement-=speed;
+      log("Step of the Wind · "+speed+" ft extra movement"+(modern?" and Disengage":""));
+    }else log("Step of the Wind · Disengage");
   }else if(c.name==="Rage"){
     stopFocus(b,hero.id);
     f.raging=true;f.rageTurns=10;resources.rages++;
@@ -50,7 +76,7 @@ export function resolvePlayerAction(b:Battle,hero:Character,c:Action,die:Die){
     healing=r.roll(c.name,10,1,levels.fighter).total;
     if(b.rules.edition==="2024")resources.winds=(resources.winds??Number(!!resources.wind))+1;
     resources.wind=true;
-  }else{
+  }else if(c.name==="Lay on Hands"){
     healing=Math.min(missing,5,levels.paladin*5-resources.lay);
     resources.lay+=healing;
   }

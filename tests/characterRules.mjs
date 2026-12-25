@@ -119,15 +119,66 @@ console.log("Divine Smite critical dice, undead, pass, slot use, 2024 bonus acti
 {
   const {recoverAbilities}=await import("../shared/rulesEngine/abilities.ts");
   const {attunementLimit}=await import("../shared/rulesEngine/character.ts");
-  const used={surges:1,wind:true,winds:2,rages:3,lay:4,freeSmite:true,spentItems:["boots"],endurance:true};
+  const used={ki:2,relentless:3,surges:1,wind:true,winds:2,rages:3,lay:4,freeSmite:true,spentItems:["boots"],endurance:true};
   const short=recoverAbilities(used,false,"2024");
-  assert.deepEqual(short,{...used,surges:0,winds:1,rages:2});
+  assert.deepEqual(short,{...used,ki:0,relentless:0,surges:0,winds:1,rages:2});
   assert.equal(recoverAbilities(used,false,"2014").winds,0);
   assert.equal(recoverAbilities(used,false,"2014").rages,3);
-  assert.deepEqual(recoverAbilities(used,true,"2024"),{surges:0,wind:false,winds:0,rages:0,lay:0,freeSmite:false,spentItems:[],endurance:false});
+  assert.deepEqual(recoverAbilities(used,true,"2024"),{ki:0,relentless:0,surges:0,wind:false,winds:0,rages:0,lay:0,freeSmite:false,spentItems:[],endurance:false});
   assert.equal(attunementLimit({class:"artificer",level:18}),6);
   assert.equal(getCharacterCombatStats({...base,str:10}).speed,25);
   assert.equal(resolveCharacter({...base,race:"yuan-ti-pureblood"}).immunities.includes("poison"),true);
   assert.equal(stepSources({...base,race:"gith",subrace:"githyanki",inventory:[]},battle()).length,1);
 }
 console.log("Rest resources, heavy armor, Artificer attunement and ancestry passed");
+for(const edition of ["2014","2024"]){
+  const hero={...base,race:"human",class:"barbarian",level:11,inventory:[sword],equipment:{}};
+  const b=battle();b.rules.edition=edition;
+  const strike={kind:"strike",target:"e"};
+  const d20=receipt=>receipt.events.find(e=>e.sides===20);
+  act(hero,b,ability("Reckless Attack"));
+  assert.equal(b.frame.action,false);
+  assert.equal(b.frame.bonus,false);
+  assert.equal(d20(act(hero,b,strike)).faces.length,2);
+  assert.equal(d20(act(hero,b,strike)).faces.length,2);
+  act(hero,b,{kind:"end"});
+  assert.equal(d20(act(hero,b,{kind:"advance"})).faces.length,2);
+  assert.equal(b.reckless,undefined);
+  assert.equal(d20(act(hero,b,strike)).faces.length,1);
+  assert.throws(()=>act(hero,b,ability("Reckless Attack")),/first attack/);
+  const low=battle();low.rules.edition=edition;
+  act(hero,low,ability("Rage"));
+  for(const dc of [10,15]){
+    low.frame.hp=1;
+    act(hero,low,{kind:"end"});
+    const result=act(hero,low,{kind:"advance"},n=>Math.min(n,18));
+    assert.ok(result.events.some(e=>e.message?.includes("Relentless Rage")&&e.message.includes("DC "+dc)));
+    assert.equal(low.frame.hp,edition==="2014"?1:22);
+  }
+  assert.equal(low.resources.relentless,2);
+  const monk={...hero,class:"monk"};
+  const m=battle();m.rules.edition=edition;
+  act(monk,m,ability("Patient Defense"));
+  assert.equal(m.frame.temp,edition==="2014"?0:6);
+  assert.equal(m.frame.dodge,true);
+  assert.equal(!!m.disengaged,edition==="2024");
+  assert.throws(()=>act(monk,m,ability("Step of the Wind")),/spent/);
+  assert.equal(m.resources.ki,1);
+  const step=battle();step.rules.edition=edition;step.speed=45;
+  act(monk,step,ability("Step of the Wind"));
+  assert.equal(step.movement,-45);
+  assert.equal(!!step.disengaged,edition==="2024");
+  const empty=battle();empty.rules.edition=edition;empty.resources={ki:11,wind:false,lay:0,rages:0};
+  assert.throws(()=>act(monk,empty,ability("Step of the Wind")),/Rest/);
+  if(edition==="2024"){
+    act(monk,empty,{kind:"dash",bonus:true});
+    assert.equal(empty.movement,-30);
+    assert.equal(empty.resources.ki,11);
+  }else{
+    empty.frame.conditions=["frightened","charmed"].map(id=>({id,name:id,duration:2,source:"boss"}));
+    act(monk,empty,ability("Stillness of Mind"));
+    assert.equal(empty.frame.conditions.length,1);
+    assert.equal(empty.frame.action,true);
+  }
+}
+console.log("Barbarian attack exposure and escalating saves, Monk bonus actions, resources and condition removal passed");

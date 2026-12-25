@@ -3569,3 +3569,13 @@ export const battleCommands=pgTable("battle_commands",{
   result:jsonb("result").notNull(),
   created:timestamp("created",{withTimezone:true}).notNull().defaultNow(),
 },t=>[index("battle_history").on(t.battleId,t.revision)]);
+
+// Inn-only resource ledger. A character row lock serializes rests with battle commands.
+export const innRecovery=pgTable("inn_recovery",{
+  characterId:varchar("character_id").primaryKey().references(()=>characters.id,{onDelete:"cascade"}),
+  resources:jsonb("resources").$type<NonNullable<import("./rulesEngine/battle").Battle["resources"]>>().notNull(),
+  clock:jsonb("clock").$type<import("./expedition").RestClock>().notNull().default({}),
+  lastRequest:varchar("last_request"),
+  lastLong:boolean("last_long"),
+  activeBattle:varchar("active_battle"),
+});

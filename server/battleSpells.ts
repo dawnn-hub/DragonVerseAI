@@ -1,3 +1,4 @@
+import {declareAttack} from "@shared/rulesEngine/abilities";
 import {resolveCharacter} from "@shared/rulesEngine/character";
 import {attackVision,sees,threatens} from "./battleVision";
 import {monsterDamage} from "./monsterDamage";
@@ -158,6 +159,7 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
       const attack=spell.attackType==="melee"||spell.attackType==="ranged";
       if(attack){
         const vision=attackVision(b,self,a);
+        declareAttack(b,r.events);
         const hit=r.attack({...vision,parry:spell.attackType==="melee"?vision.parry:undefined,actor:hero.name,weapon:label,target:def.name,ac:def.ac,cover,close:feet(b.position,a.position)<=5,
           mods:[{name:ability,value:mod},{name:"Proficiency",value:prof},{name:"Equipment",value:gear.spellAttackBonus}],attacker:f.conditions,defender:a.conditions,
           disadvantages:[...grapplePenalty(b.rules.edition,f.conditions,a.id),...(spell.attackType==="ranged"&&threatened?["enemy within 5 ft"]:[])]});
