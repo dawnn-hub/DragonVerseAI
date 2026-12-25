@@ -3575,6 +3575,7 @@ export const innRecovery=pgTable("inn_recovery",{
   characterId:varchar("character_id").primaryKey().references(()=>characters.id,{onDelete:"cascade"}),
   resources:jsonb("resources").$type<NonNullable<import("./rulesEngine/battle").Battle["resources"]>>().notNull(),
   clock:jsonb("clock").$type<import("./expedition").RestClock>().notNull().default({}),
+  vitals:jsonb("vitals").$type<import("./expedition").InnVitals>(),
   lastRequest:varchar("last_request"),
   lastLong:boolean("last_long"),
   activeBattle:varchar("active_battle"),

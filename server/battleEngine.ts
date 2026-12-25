@@ -1,3 +1,7 @@
+import {spendAmmunition} from "./ammunition";
+import {featureOptions,runFeature} from "./innFeatures";
+import {primalAllowed,primalAfterStrike,primalCleanup} from "./primalFeatures";
+import {afterScoutMovement,breakHiding} from "./scoutFeatures";
 import {mistyStep,stepSources} from "./mistyStep";
 import {resolveCharacter} from "@shared/rulesEngine/character";
 import {declareAttack,abilityChoices} from "@shared/rulesEngine/abilities";
@@ -143,7 +147,9 @@ export function createBattle(hero:Character,input:Setup,die:Die){
       .map(h=>({q:h.q-input.origin.q,r:h.r-input.origin.r,radius:4}));
     sight.dark={playerRange,lights};
   }
-  const battle:Battle={sight,speed:walkingSpeed(hero,input.rules.edition),deathSaves,resources:structuredClone(input.resources),id:randomUUID(),partyResources,salt:input.salt,levels:input.levels,quest:input.quest,zone:input.zone,encounter:input.encounter,origin:input.origin,
+  const nearbyTypes=[...new Set(plan.encounterCache.get(input.zone)?.encounters
+    .flatMap(enc=>enc.enemies.map(e=>MONSTER_REGISTRY[e.monsterId]?.type)).filter(Boolean))];
+  const battle:Battle={biome:zone.biome,nearbyTypes,sight,speed:walkingSpeed(hero,input.rules.edition),deathSaves,resources:structuredClone(input.resources),id:randomUUID(),partyResources,salt:input.salt,levels:input.levels,quest:input.quest,zone:input.zone,encounter:input.encounter,origin:input.origin,
     mapRevision:createHash("sha256").update(JSON.stringify({terrain,sight})).digest("hex"),rules:input.rules,revision:0,
     phase:player?"player":"opening",round:1,position,movement:0,maxHp,slots:0,sneak:false,monsters,
     initiative:{combatants,currentIndex:0,roundNumber:1,isPlayerTurn:player,turnPhase:"movement"},
@@ -152,6 +158,7 @@ export function createBattle(hero:Character,input:Setup,die:Die){
   controller?.beforeTurn();
   controller?.phases();
   battle.stepSources=stepSources(hero,battle);
+  battle.features=featureOptions(hero,battle);
   battle.choices=abilityChoices(hero,battle);battle.cunning=bonusMovement(sheet,battle);
   return {battle,terrain,events:roller.events};
 }
@@ -179,7 +186,7 @@ export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Charac
   try{
     const receipt=applyCommand(b,terrain,sheetState,c,die);
     hero.spells=sheetState.spells;
-    if(c.kind==="drink")hero.inventory=sheetState.inventory;
+    if(c.kind==="drink"||c.kind==="strike")hero.inventory=sheetState.inventory;
     return receipt;
   }catch(error){
     restoreFrame(b,before);
@@ -195,6 +202,8 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
   const log=(message:string)=>events.push({kind:"effect",message});
   requireRule(b.phase!=="lost"&&b.phase!=="left"&&b.phase!=="won","Battle is closed");
   requireRule(!b.smite||c.kind==="smite"||c.kind==="leave","Resolve Divine Smite first");
+  primalAllowed(b,hero,c);
+  const from=key(b.position);
   if(c.kind==="smite"){
     const r=createResolver(die,{...defaults,...b.rules});
     finishHit(hero,b,c.tier,r);
@@ -213,7 +222,11 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
     {
       const ids=active(f.conditions);
       requireRule(f.hp>0&&!cannotAct(ids),"Cannot act");
-      if(c.kind==="shove"||c.kind==="grapple"){
+      if(c.kind==="feature"){
+        const r=createResolver(die,{...defaults,...b.rules});
+        runFeature(hero,b,c.id,r);
+        events=r.events;
+      }else if(c.kind==="shove"||c.kind==="grapple"){
         events=specialAttack(b,terrain,hero,c,die);
         if(b.rules.edition==="2014")declareAttack(b,events);
       }else if(c.kind==="escape"){
@@ -288,11 +301,20 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
           enemy:{...def,...target,specialResistances:[]}},die,b.sneak,false,requirePath(b,b.position,target.position),weaponHit(hero,b,target),{...attackVision(b,observer(b),target),reckless:!!b.reckless});
         declareAttack(b,events);
         target.currentHp=strike.hp;target.temporaryHp=strike.temporaryHp;
+        primalAfterStrike(b,hero,target.id,strike.hit);
         f.action=strike.spent;b.sneak=strike.sneakUsed;b.slots++;
         reveal(b,f,hero.id);
         events.push(...strike.events);
+        spendAmmunition(raw,b,target.id,events);
       }
     }
+  }
+  if(b.effects?.hidden||b.effects?.camouflage){
+    if(from!==key(b.position))afterScoutMovement(b);
+    if(["cast","strike","step","grapple","shove"].includes(c.kind)||
+      c.kind==="feature"&&/^(primal:(bite|flurry)|arcane:(tome|arcanum|armor))/.test(c.id))breakHiding(b);
+    else if(b.effects.camouflage&&c.kind!=="end"&&c.kind!=="advance"&&
+      !(c.kind==="feature"&&["scout:hide","scout:quick","scout:camouflage"].includes(c.id)))delete b.effects.camouflage;
   }
   if(b.phase!=="left"&&b.phase!=="reaction"){
     const r=createResolver(die,{...defaults,...b.rules});
@@ -300,11 +322,13 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
     events.push(...r.events);
     if(defeated(b))b.phase="lost";
   }
-  if(b.phase!=="left"&&!b.frame.enemies.some(e=>stillFighting(b,e))) b.phase="won";
+  if(b.phase!=="left"&&b.phase!=="lost"&&!b.frame.enemies.some(e=>stillFighting(b,e))) b.phase="won";
+  if(["won","lost","left"].includes(b.phase))primalCleanup(b,events);
   checkGrip(b,events);
   if(b.reacted||!f.hp||cannotAct(active(f.conditions))||["won","lost","left"].includes(b.phase))delete b.ready;
   raw.spells=hero.spells;
   b.stepSources=stepSources(hero,b);
+  b.features=featureOptions(hero,b);
   b.choices=abilityChoices(hero,b);b.cunning=bonusMovement(sheet,b);
   b.revision++;
   const order=b.initiative;

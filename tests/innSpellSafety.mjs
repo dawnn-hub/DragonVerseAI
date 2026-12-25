@@ -61,6 +61,9 @@ for(const reason of ["cover","invisible","range","type"]){
   if(reason==="invisible")two.conditions.push({id:"invisibility",duration:10,source:"enemy"});
   if(reason==="range")two.position.q=-13;
   if(reason==="type")b.monsters[1].template="wolf";
+  const before=structuredClone(b);
+  assert.throws(()=>cast("Hold Person",3,"one",noRoll,["one","two"]),RangeError);
+  assert.deepEqual(b,before);
   const events=cast("Hold Person",3);
   assert.equal(rolls(events,20).length,1,reason);
   assert.equal(one.conditions[0].id,"hold_person");
@@ -102,5 +105,45 @@ for(const reason of ["cover","invisible","range","type"]){
   const {cast}=setup("2024");
   assert.throws(()=>cast("Chill Touch",0,"one",noRoll),/range/);
   assert.ok(cast("Poison Spray",0).some(e=>e.kind==="attack"));
+}
+{
+  const {cast,b,hero,f,two}=setup("2024");
+  f.focus={spellName:"bless",spellLevel:1,roundsCast:0};
+  f.conditions=[{id:"bless",name:"Bless",source:hero.id,duration:8}];
+  const before=structuredClone({b,hero});
+  for(const list of [[],null,"one",["two"],["one","one"],["one","ally"],["one","absent"],["one","two","three"]]){
+    assert.throws(()=>cast("Hold Person",3,"one",noRoll,list),RangeError);
+    assert.deepEqual({b,hero},before);
+  }
+  assert.throws(()=>cast("Hold Person",2,"one",noRoll,["one","two"]),RangeError);
+  const events=cast("Hold Person",3,"one",()=>1,["one"]);
+  assert.equal(rolls(events,20).length,1);
+  assert.equal(two.conditions.length,0);
+  assert.deepEqual(hero.spells.slotsUsed,{3:1});
+}
+for(const edition of ["2014","2024"]){
+  const {cast,b,f,one,two}=setup(edition);
+  // Both secondaries are 20 ft from the first but 40 ft from each other.
+  one.position={q:0,r:1};two.position={q:-4,r:1};
+  const three={...structuredClone(two),id:"three",position:{q:4,r:1}};
+  f.enemies.push(three);
+  b.monsters.push({...b.monsters[0],id:"three"});
+  b.initiative.combatants.push({id:"three",name:"three",maxHp:100});
+  const all=["one","three","two"];
+  if(edition==="2014")assert.throws(()=>cast("Hold Person",4,"one",noRoll,all),/30 feet/);
+  const events=cast("Hold Person",4,"one",()=>1,edition==="2014"?all.slice(0,2):all);
+  assert.deepEqual(rolls(events,20).map(e=>e.name.split(" ")[0]),edition==="2014"?["one","three"]:all);
+}
+{
+  const {cast,b,hero,two}=setup();
+  const before=structuredClone({b,hero});
+  for(const list of [null,[],["one","one"],["two","one","two"],["one",,"two"],["one","two","ally"]]){
+    assert.throws(()=>cast("Scorching Ray",2,"one",noRoll,list),RangeError);
+    assert.deepEqual({b,hero},before);
+  }
+  two.currentHp=0;
+  assert.throws(()=>cast("Scorching Ray",2,"one",noRoll,["one","one","two"]),RangeError);
+  assert.throws(()=>cast("Fire Bolt",0,"one",noRoll,["one"]),RangeError);
+  assert.equal(rolls(cast("Scorching Ray",2,"one",()=>1,["one","one","one"]),20).length,3);
 }
 console.log("Inn spell validation, edition-specific healing, saves, area effects and concentration passed");

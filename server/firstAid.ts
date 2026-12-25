@@ -8,15 +8,21 @@ import {active,type createResolver} from "@shared/rulesEngine/resolution";
 type Engine=ReturnType<typeof createResolver>;
 type Actor=Frame["party"][number];
 
+export function dead(b:Battle,id:string){
+  const state=b.deathSaves?.[id];
+  return !!state?.dead||(state?.failures??0)>=3;
+}
+
 export function dying(b:Battle,id:string){
   const state=b.deathSaves?.[id];
-  return !state?.dead&&!state?.stable;
+  const hp=id==="player"?b.frame.hp:b.frame.party.find(a=>a.id===id)?.currentHp;
+  return hp===0&&!dead(b,id)&&!state?.stable&&(state?.successes??0)<3;
 }
 
 // No conscious targets does not imply defeat. A natural 20 can return a
 // combatant to initiative. Stop only when nobody can still get back up.
 export function defeated(b:Battle){
-  return !!b.deathSaves?.player?.dead||(!b.frame.hp&&!dying(b,"player")&&
+  return dead(b,"player")||(!b.frame.hp&&!dying(b,"player")&&
     b.frame.party.every(a=>!a.currentHp&&!dying(b,a.id)));
 }
 

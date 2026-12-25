@@ -4,18 +4,20 @@ import {getScaledAbilityScores,NPC_CLASS_TEMPLATES} from "@shared/npcCompanions"
 import type {Battle} from "@shared/rulesEngine/battle";
 import type {createResolver} from "@shared/rulesEngine/resolution";
 import type {Character} from "@shared/schema";
+import {partySave} from "./divineFeatures";
+import {wildSave} from "./primalFeatures";
 import {stopFocus} from "./battleSpells";
 
 type Engine=ReturnType<typeof createResolver>;
 const source="Ghoul claws";
 
 function check(b:Battle,hero:Character,id:string,r:Engine){
-  if(id==="player")return r.save(hero.name,"con",calculateSavingThrow(hero,"con"),10,b.frame.conditions);
+  if(id==="player")return partySave(b,hero,r,id,hero.name,"con",wildSave(b,"con")??calculateSavingThrow(hero,"con"),10,b.frame.conditions);
   const npc=innParty(b.levels[0]).find(p=>"companion-"+p.id===id)!;
   const t=NPC_CLASS_TEMPLATES[npc.class.toLowerCase()];
   const stats=getScaledAbilityScores(t.baseStats,t.primaryAbility,npc.level);
   const bonus=getAbilityMod(stats.con)+(t.savingThrows.includes("con")?getProficiencyBonus(npc.level):0);
-  return r.save(npc.name,"con",bonus,10,b.frame.party.find(p=>p.id===id)!.conditions);
+  return partySave(b,hero,r,id,npc.name,"con",bonus,10,b.frame.party.find(p=>p.id===id)!.conditions);
 }
 
 function victim(b:Battle,id:string){

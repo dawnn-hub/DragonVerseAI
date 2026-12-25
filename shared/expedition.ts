@@ -1,7 +1,17 @@
 import type {Character, EquipmentItem} from "./schema";
 
 export const hourMs=3600000;
-export type RestClock={elapsedHours?:number;lastLongEnd?:number};
+export type InnVitals={hp:number;spent:number;rest?:string;song?:number};
+export type RestClock={elapsedHours?:number;lastLongEnd?:number;ageWorldMs?:number;biologicalHours?:number};
+
+// Keep elapsed game time and biological aging separate. A level change must
+// never recalculate all the years already recorded in the expedition ledger.
+export function ageClock(clock:RestClock,druidLevel:number,worldMs:number,durationHours=0){
+  const ageWorldMs=Math.max(clock.ageWorldMs??worldMs,worldMs);
+  const elapsed=(ageWorldMs-(clock.ageWorldMs??worldMs))/hourMs+durationHours;
+  const biologicalHours=(clock.biologicalHours??clock.elapsedHours??0)+elapsed/(druidLevel>=18?10:1);
+  return {ageWorldMs,biologicalHours};
+}
 export function restWindow(clock:RestClock,long:boolean,worldMs:number){
   const now=worldMs+(clock.elapsedHours??0)*hourMs;
   const wait=long&&clock.lastLongEnd!==undefined?Math.max(0,clock.lastLongEnd+16*hourMs-now):0;

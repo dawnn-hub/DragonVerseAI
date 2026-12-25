@@ -56,10 +56,18 @@ export function abilityChoices(hero:Character,b:Battle):Choice[]{
 }
 
 // Only rest clears these counters. Battle completion leaves them intact.
-export function recoverAbilities(used:Partial<NonNullable<Battle["resources"]>>,long:boolean,edition:"2014"|"2024"):NonNullable<Battle["resources"]>{
+export function recoverAbilities(used:Partial<NonNullable<Battle["resources"]>>,long:boolean,edition:"2014"|"2024",bardLevel=0):NonNullable<Battle["resources"]>{
+  const features={...used.features};
+  for(const key of ["channelDivinity","wildShape"])delete features[key];
+  if(long||bardLevel>=5)delete features.bardicInspiration;
+  if(long){
+    for(const key of ["indomitable","cleansingTouch","divineSense"])delete features[key];
+    if(features.divineIntervention>1)features.divineIntervention--;
+    else delete features.divineIntervention;
+  }
   const winds=long||edition==="2014"?0:Math.max(0,(used.winds??Number(!!used.wind))-1);
   return {
-    ki:0,relentless:0,surges:0,wind:winds>0,winds,
+    ...(used.features?{features}:{}),ki:0,relentless:0,surges:0,wind:winds>0,winds,
     rages:long?0:Math.max(0,(used.rages??0)-(edition==="2024"?1:0)),
     lay:long?0:used.lay??0,
     spentItems:long?[]:used.spentItems??[],

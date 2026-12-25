@@ -9,7 +9,7 @@
     "build": "node --import tsx script/build.ts",
     "start": "NODE_ENV=production node dist/index.cjs",
     "check": "tsc",
-    "test:combat": "node --import tsx --test --test-concurrency=2 tests/characterBuild.mjs tests/characterRules.mjs tests/innCoverage.mjs tests/resolution.mjs tests/innDamageSafety.mjs tests/innInterrupts.mjs tests/innSpellSafety.mjs tests/innCommandSafety.mjs tests/innBossTurns.mjs tests/battle.mjs tests/expedition.mjs",
+    "test:combat": "node --import tsx --test --test-concurrency=2 tests/characterBuild.mjs tests/characterRules.mjs tests/innCoverage.mjs tests/resolution.mjs tests/innDamageSafety.mjs tests/innInterrupts.mjs tests/innSpellSafety.mjs tests/innCommandSafety.mjs tests/innArcane.mjs tests/innDivine.mjs tests/innPrimal.mjs tests/innSurvival.mjs tests/innAmmunition.mjs tests/innScouting.mjs tests/innBossTurns.mjs tests/battle.mjs tests/expedition.mjs",
     "db:push": "drizzle-kit push"
   },
   "dependencies": {

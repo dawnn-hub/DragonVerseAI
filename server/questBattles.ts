@@ -41,9 +41,10 @@ export function registerBattles(app:Express,auth:RequestHandler){
               salt:init.salt,encounter:init.encounter})}::jsonb`)).limit(1);
           if(cleared)throw fail(409,"This encounter was already cleared on this expedition.");
           init.resources=ledger?.resources??init.resources??{wind:false,rages:0,lay:0};
+          if(ledger?.vitals)init.hp=ledger.vitals.hp;
           const {battle,terrain,events}=createBattle(hero,init,die);
           await tx.insert(battles).values({id:battle.id,characterId,state:battle,terrain});
-          const update={resources:init.resources,activeBattle:battle.id,lastRequest:null,lastLong:null};
+          const update={resources:init.resources,vitals:{hp:battle.frame.hp,spent:ledger?.vitals?.spent??Math.min(hero.level,init.spentDice??0)},activeBattle:battle.id,lastRequest:null,lastLong:null};
           await tx.insert(innRecovery).values({characterId,...update})
             .onConflictDoUpdate({target:innRecovery.characterId,set:update});
           const result={battle,events,checkpoint:init.checkpoint};
@@ -58,7 +59,7 @@ export function registerBattles(app:Express,auth:RequestHandler){
         if(cmd.revision!==row.state.revision) throw fail(409,"Battle changed in another session");
         const bookBefore=JSON.stringify(hero.spells);
         const result=advanceBattle(row.state,row.terrain,hero,cmd.command,die);
-        if(cmd.command.kind==="drink"){
+        if(cmd.command.kind==="drink"||cmd.command.kind==="strike"){
           await tx.update(characters).set({inventory:hero.inventory}).where(eq(characters.id,characterId));
         }
         // Persist any change to the spellbook, including reaction and item paths.
@@ -67,6 +68,7 @@ export function registerBattles(app:Express,auth:RequestHandler){
         }
         if(result.phase==="won")await settleVictory(tx,hero,row.state);
         const update={resources:row.state.resources??{wind:false,rages:0,lay:0},
+          vitals:{hp:row.state.wild?.hp??row.state.frame.hp,spent:ledger?.vitals?.spent??0},
           activeBattle:["left","lost","won"].includes(result.phase)?null:battleId};
         await tx.insert(innRecovery).values({characterId,...update})
           .onConflictDoUpdate({target:innRecovery.characterId,set:update});

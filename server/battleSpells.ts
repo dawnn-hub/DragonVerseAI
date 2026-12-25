@@ -12,7 +12,7 @@ import {MONSTER_REGISTRY} from "@shared/innMonsters";
 import {nextCast,spellBudget,projectileCount} from "@shared/rulesEngine/casting";
 import {active,type createResolver} from "@shared/rulesEngine/resolution";
 import type {Battle,Command,Frame} from "@shared/rulesEngine/battle";
-import type {Character} from "@shared/schema";
+import type {Character,ClassFeatures} from "@shared/schema";
 import {calculateSpellDamage,calculateSpellHealing,consumeSpellSlot,getSpellEffect,getSpellcastingInfo,type SpellEffect} from "@shared/spellcasting";
 
 type Actor=Frame["enemies"][number];
@@ -74,35 +74,79 @@ function inArea(origin:Hex,aim:Hex,p:Hex,area:NonNullable<SpellEffect["areaOfEff
   return along>0&&along<=size+1e-6&&across<=(type==="cone"?along/2:2.5)+1e-6;
 }
 
-export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:ReturnType<typeof createResolver>){
+// Indices are persisted for this turn. Append future options after these.
+export const metamagic=[
+  {name:"Quickened Spell",cost:2},{name:"Distant Spell",cost:1},
+  {name:"Extended Spell",cost:1},{name:"Subtle Spell",cost:1}
+];
+function hasChoice(hero:Character,key:"invocations"|"metamagic",name:string,limit:number){
+  const selected=(hero.classFeatures as ClassFeatures|null)?.[key];
+  return Array.isArray(selected)&&selected.slice(0,limit).some(value=>typeof value==="string"&&normalize(value)===normalize(name));
+}
+export function hasMetamagic(hero:Character,name:string){
+  const level=resolveCharacter(hero).levels.sorcerer;
+  return level>=3&&hasChoice(hero,"metamagic",name,2+Number(level>=10)+Number(level>=17));
+}
+export function hasInvocation(hero:Character,name:string){
+  const level=resolveCharacter(hero).levels.warlock;
+  return level>=2&&hasChoice(hero,"invocations",name,2+[5,7,9,12,15,18].filter(n=>level>=n).length);
+}
+const arcanum:Record<string,SpellEffect>={
+  "circle of death":{type:"damage",level:6,school:"necromancy",save:"con",saveHalf:true,
+    damage:{dice:8,sides:6,type:"necrotic"},areaOfEffect:{type:"sphere",size:60},range:"150 feet"},
+  "finger of death":{type:"damage",level:7,school:"necromancy",save:"con",saveHalf:true,
+    damage:{dice:7,sides:8,bonus:30,type:"necrotic"},range:"60 feet"},
+  "power word stun":{type:"control",level:8,school:"enchantment",range:"60 feet"},
+  "power word kill":{type:"control",level:9,school:"enchantment",range:"60 feet"}
+};
+
+export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:ReturnType<typeof createResolver>,grant?:"warlock"){
   const f=b.frame,{tier}=c,{book,max,used}=spellBudget(hero);
   const log=(message:string)=>r.events.push({kind:"effect",message});
   const key=normalize(c.spell),name=key==="hunters mark"?"hunter's mark":key;
-  const spell=battleEffect(name,b.rules.edition),time=getSpellByName(name)?.castingTime;
+  const spell=grant&&tier>=6?arcanum[name]:battleEffect(name,b.rules.edition),time=getSpellByName(name)?.castingTime;
   requireRule(spell&&name!=="shield"&&(!time||["action","1 action","bonus action"].includes(time)),"Spell unavailable as a turn action");
   const ready=spell.level?(book.prepared?.length?book.prepared:book.known):[...book.cantripsKnown??[],...book.known??[]];
-  requireRule(ready?.some(entry=>{
+  requireRule(grant||ready?.some(entry=>{
     const s=typeof entry==="string"?entry:(entry as {name?:string})?.name;
     return typeof s==="string"&&normalize(s)===key;
   }),"Spell is not known or prepared");
-  requireRule(spell.level?tier>=spell.level&&(max[tier]??0)>(used[tier]??0):tier===0,"Invalid or exhausted spell slot");
-  requireRule(!f.raging&&!active(f.conditions).has("silenced"),"Cannot cast right now");
-  const bonus=time==="bonus action"||["healing word","mass healing word","hex","hunter's mark","shield of faith"].includes(name);
+  requireRule(grant?tier===spell.level:spell.level?tier>=spell.level&&(max[tier]??0)>(used[tier]??0):tier===0,"Invalid or exhausted spell slot");
+  const meta=metamagic[(b.effects?.["arcane:metamagic"]??0)-1];
+  const spent=b.resources?.features?.["arcane:spent"]??0;
+  if(meta){
+    const level=resolveCharacter(hero).levels.sorcerer??0;
+    requireRule(b.rules.edition==="2014"&&spent+meta.cost<=level&&hasMetamagic(hero,meta.name),
+      "Metamagic unavailable");
+    if(meta.name==="Extended Spell")requireRule((spell.duration??0)>=10,"Extended Spell needs a duration of at least a minute");
+  }
+  requireRule(!f.raging&&(meta?.name==="Subtle Spell"||!active(f.conditions).has("silenced")),"Cannot cast right now");
+  let bonus=time==="bonus action"||["healing word","mass healing word","hex","hunter's mark","shield of faith"].includes(name);
+  if(meta?.name==="Quickened Spell"){
+    requireRule(!bonus,"Only action spells can be quickened");
+    bonus=true;
+  }
   requireRule(bonus||!b.surged||b.rules.edition!=="2024","Action Surge cannot grant a Magic action");
   const history=nextCast(b.rules.edition,f.casts,bonus,tier);
   requireRule(history&&!(bonus?f.bonus:f.action||b.slots),"Casting limit reached this turn");
 
-  const ability=getSpellcastingInfo(hero.class)?.spellcastingAbility??"INT";
+  const ability=grant?"CHA":getSpellcastingInfo(hero.class)?.spellcastingAbility??"INT";
   const mod=getAbilityMod(hero[ability.toLowerCase() as "int"|"wis"|"cha"]??10);
   const gear=resolveCharacter(hero).stats;
   const prof=getProficiencyBonus(hero.level),dc=8+mod+prof+gear.spellSaveDCBonus;
   const range=spell.range?.toLowerCase()??"";
-  const limit=range.includes("touch")?5:parseInt(range)||0;
+  const beam=name==="eldritch blast"&&b.rules.edition==="2014";
+  let limit=beam&&hasInvocation(hero,"Eldritch Spear")?300:range.includes("touch")?5:parseInt(range)||0;
+  if(meta?.name==="Distant Spell"){
+    requireRule(limit>=5&&!spell.selfOnly&&spell.targetType!=="self","Distant Spell needs touch or a range of at least 5 feet");
+    limit=range.includes("touch")?30:limit*2;
+  }
   const area=spell.areaOfEffect,friend=spell.type==="healing"||spell.type==="buff";
   const damage=spell.type==="damage"&&spell.damage;
   const status=statusSpells.has(name)?SPELL_TO_BUFF_MAP[name]:undefined;
   const healing=spell.type==="healing"&&spell.healing&&spell.healing.dice>0&&!spell.concentration;
-  requireRule(status||healing||damage&&damage.dice>0&&!spell.concentration&&
+  const word=grant&&(name==="power word kill"||name==="power word stun");
+  requireRule(word||status||healing||damage&&damage.dice>0&&!spell.concentration&&
     (spell.save||spell.attackType==="ranged"||spell.attackType==="melee"||name==="magic missile"),"This spell needs additional rules. No slot spent.");
   const self={id:"player",position:b.position,currentHp:f.hp,temporaryHp:f.temp,conditions:f.conditions};
   const allies=[self,...f.party],foes=f.enemies.filter(a=>a.currentHp>0);
@@ -117,7 +161,7 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
   requireRule(feet(b.position,target.position)<=reach,"Target out of range");
   // Check the chosen point before any expenditure or concentration change.
   requirePath(b,b.position,target.position);
-  const needsSight=["magic missile","healing word","mass healing word","hold person","hex","hunter's mark",
+  const needsSight=word||["magic missile","healing word","mass healing word","hold person","hex","hunter's mark",
     "sacred flame","vicious mockery","toll the dead","bane"].includes(name)||
     (b.rules.edition==="2014"&&["poison spray","acid splash"].includes(name));
   const seen=(a:Actor)=>!needsSight||sees(b,self,a);
@@ -126,12 +170,19 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
   const around=area&&name==="fireball"&&b.rules.edition==="2014"?spread(b.sight,origin,area.size):undefined;
   let targets=[target];
   const projectiles=projectileCount(name,tier,hero.level);
-  if(c.targets)requireRule(projectiles&&c.targets.length===projectiles&&c.targets[0]===c.target,
-    "Assign exactly one target per projectile");
+  if(c.targets!==undefined){
+    requireRule(Array.isArray(c.targets)&&c.targets.length>0&&c.targets[0]===c.target,
+      "Select the primary target first");
+    if(name==="hold person"){
+      requireRule(c.targets.length<=tier-1&&new Set(c.targets).size===c.targets.length,
+        "Choose distinct humanoids within the Hold Person target limit");
+    }else requireRule(projectiles>0&&c.targets.length===projectiles,
+      "Assign exactly one target per projectile");
+  }
   if(projectiles){
-    targets=(c.targets??Array<string>(projectiles).fill(c.target)).map(id=>{
+    targets=Array.from(c.targets??Array<string>(projectiles).fill(c.target),id=>{
       const foe=foes.find(a=>a.id===id);
-      requireRule(foe&&seen(foe)&&feet(b.position,foe.position)<=reach,"Invalid projectile target");
+      requireRule(foe&&!b.deathSaves?.[foe.id]?.dead&&feet(b.position,foe.position)<=reach&&seen(foe),"Invalid projectile target");
       requirePath(b,b.position,foe.position);
       return foe;
     });
@@ -145,18 +196,36 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
     targets=[target,...others].slice(0,name.startsWith("mass")?6:2+tier);
   }
   requireRule(targets.length,"No targets in the area");
-  const monster=(a:Actor)=>MONSTER_REGISTRY[b.monsters.find(m=>m.id===a.id)!.template];
+  const monster=(a:Actor)=>{
+    const def=b.monsters.find(m=>m.id===a.id);
+    requireRule(def&&MONSTER_REGISTRY[def.template],"Unknown enemy target");
+    return MONSTER_REGISTRY[def.template];
+  };
   if(name==="hold person"){
     requireRule(monster(target).type==="humanoid","Hold Person requires a humanoid");
-    for(const foe of foes){
+    // Existing clients omit the list and fill eligible targets in roster order.
+    // An explicit list is exact, even when it deliberately leaves capacity unused.
+    const extra=c.targets?Array.from(c.targets.slice(1),id=>foes.find(a=>a.id===id)):foes.filter(a=>a!==target);
+    for(const foe of extra){
       if(targets.length>=tier-1)break;
-      if(foe===target||monster(foe).type!=="humanoid"||feet(b.position,foe.position)>reach||!seen(foe))continue;
-      if(b.rules.edition==="2014"&&targets.some(other=>feet(foe.position,other.position)>30))continue;
+      if(!foe||b.deathSaves?.[foe.id]?.dead||monster(foe).type!=="humanoid"||
+          feet(b.position,foe.position)>reach||!seen(foe)){
+        requireRule(!c.targets,"Choose living, visible humanoids in range for Hold Person");
+        continue;
+      }
+      if(b.rules.edition==="2014"&&targets.some(other=>feet(foe.position,other.position)>30)){
+        requireRule(!c.targets,"Hold Person targets must be within 30 feet of each other");
+        continue;
+      }
       targets.push(foe);
     }
   }
+  for(const a of targets){
+    requireRule(b.initiative.combatants.some(t=>t.id===a.id),"Target missing from initiative");
+    if(!friend)monster(a);
+  }
 
-  log(hero.name+" casts "+name+(tier?" · slot "+tier:" · cantrip"));
+  log(hero.name+" casts "+name+(grant&&tier?" · no slot":tier?" · slot "+tier:" · cantrip"));
   if(spell.concentration)stopFocus(b,hero.id);
   self.conditions=f.conditions;
   const heal=spell.healing&&calculateSpellHealing(spell,tier,mod);
@@ -173,7 +242,22 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
     const cover=obstruction==="total"||name==="sacred flame"?0:obstruction;
     const saved=!!(m&&save&&r.save(info.name,save,m.savingThrows?.[save]??getAbilityMod(m.abilityScores[save]),dc,a.conditions,cover));
     if(saved&&!spell.saveHalf)continue;
-    if(heal){
+    if(word&&m){
+      if(name==="power word kill"){
+        if(a.currentHp>100)log(info.name+" · above 100 HP, no effect");
+        else{
+          a.currentHp=0;
+          if(b.regeneration)delete b.regeneration[a.id];
+          log(info.name+" · slain");
+        }
+      }else if(a.currentHp>150||m.conditionImmunities.includes("stunned")){
+        log(info.name+" · unaffected");
+      }else{
+        a.conditions=a.conditions.filter(s=>s.name!==name);
+        a.conditions.push({id:"stunned",name,source:hero.id,duration:-1,saveType:"con",saveDC:dc});
+        log(info.name+" · stunned");
+      }
+    }else if(heal){
       const gain=Math.min(amount,info.maxHp-a.currentHp);
       a.currentHp+=gain;
       if(gain&&b.deathSaves)delete b.deathSaves[a.id];
@@ -182,7 +266,8 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
       if(m&&m.conditionImmunities.some(id=>id===spell.condition||id===status)){
         log(info.name+" is immune to "+name);continue;
       }
-      const duration=spell.conditionDuration??spell.duration??BUFF_REGISTRY[status].defaultDuration;
+      let duration=spell.conditionDuration??spell.duration??BUFF_REGISTRY[status].defaultDuration;
+      if(meta?.name==="Extended Spell")duration=Math.min(duration*2,14400);
       a.conditions=a.conditions.filter(s=>s.id!==status);
       a.conditions.push({id:status,name,source:hero.id,duration,saveDC:dc,saveType:save});
       log(info.name+" · "+name+" for "+duration+" rounds");
@@ -211,7 +296,8 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
       const parts=[{name:label,dice:expression,type:String(damage.type),magic:true}];
       if(attack&&a.conditions.some(s=>s.id==="hex"&&s.source===hero.id))
         parts.push({name:"Hex",dice:"1d6",type:"necrotic",magic:true});
-      monsterDamage(b,a)(r,parts,{critical,half:saved});
+      const flat=beam&&hasInvocation(hero,"Agonizing Blast")?[{name:"Agonizing Blast",value:getAbilityMod(hero.cha??10)}]:undefined;
+      monsterDamage(b,a)(r,parts,{critical,half:saved,flat});
       log(def.name+" · "+a.currentHp+" HP remaining");
     }
   }
@@ -228,6 +314,13 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
   }
   f.casts=history;
   if(bonus)f.bonus=true;else f.action=true;
-  if(tier)hero.spells={...book,slotsUsed:consumeSpellSlot(used,tier)};
+  if(meta){
+    const resources=b.resources??{wind:false,lay:0,rages:0};
+    resources.features={...resources.features,"arcane:spent":spent+meta.cost};
+    b.resources=resources;
+    delete b.effects!["arcane:metamagic"];
+    log(meta.name+" · "+meta.cost+" SP");
+  }
+  if(tier&&!grant)hero.spells={...book,slotsUsed:consumeSpellSlot(used,tier)};
   return r.events;
 }

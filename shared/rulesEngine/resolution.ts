@@ -48,7 +48,7 @@ export function effectiveAC(base:number,list:Status[]=[],mageBase=base){
 export type Attack={
   actor:string;target:string;weapon:string;ac:number;mods:Modifier[];
   attacker?:Status[];defender?:Status[];close:boolean;advantages?:string[];disadvantages?:string[];
-  parry?:()=>void;attackerSees?:boolean;defenderSees?:boolean;
+  inspire?:(needed:number)=>number;parry?:()=>void;attackerSees?:boolean;defenderSees?:boolean;
   mageBase?:number;cover?:0|2|5;criticalAt?:number;reaction?:"shield"|"uncanny_dodge";
 };
 export type DamageOptions={greatWeapon?:boolean;savage?:number;brutal?:number;onDamage?:(type:string)=>void;critical?:boolean;half?:boolean;uncanny?:boolean;flat?:Modifier[]};
@@ -103,6 +103,7 @@ export function createResolver(die:Die, rules:Rules=defaults) {
     const test=check(title,a.mods,own,good,bad);
     const ac=effectiveAC(a.ac,a.defender,a.mageBase)+(a.cover??0);
     const naturalCrit=test.kept>=(a.criticalAt??20);
+    if(!naturalCrit&&test.kept!==1&&test.total<ac&&a.inspire)test.total+=a.inspire(ac-test.total);
     let hit=naturalCrit||(test.kept!==1&&test.total>=ac);
     let reaction:Attack["reaction"];
     const canReact=hit&&!cannotAct(target)&&!target.has("no_reactions")&&!target.has("slow")&&!target.has("surprised");
@@ -123,7 +124,7 @@ export function createResolver(die:Die, rules:Rules=defaults) {
     return {hit,critical,reaction,mode:test.mode,ac,total:test.total,
       canShield:canShield&&!reaction&&!parried,canDodge:canDodge&&!reaction&&!parried};
   }
-  function save(name:string,key:string,bonus:number,dc:number,list:Status[]=[],cover=0,advantage?:string){
+  function save(name:string,key:string,bonus:number,dc:number,list:Status[]=[],cover=0,advantage?:string,inspire?:(needed:number)=>number){
     const ids=active(list);
     if(["str","dex"].includes(key)&&["unconscious","paralyzed","hold_person","stunned","petrified"].some(k=>ids.has(k))){
       events.push({kind:"save",message:name+" · "+key+" save automatically fails"});
@@ -138,6 +139,7 @@ export function createResolver(die:Die, rules:Rules=defaults) {
     }
     if(key==="str"&&ids.has("rage")) good.push("rage");
     const test=check(name+" save",[{name:key.toUpperCase(),value:bonus},{name:"cover",value:key==="dex"?cover:0}],ids,good,bad,true);
+    if(inspire&&test.total<dc)test.total+=inspire(dc-test.total);
     const passed=test.total>=dc;
     events.push({kind:"save",message:name+" · "+test.total+" vs DC "+dc+" · "+(passed?"saved":"failed")});
     return passed;

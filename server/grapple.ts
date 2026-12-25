@@ -1,3 +1,5 @@
+import {partySave} from "./divineFeatures";
+import {wildSave} from "./primalFeatures";
 import {dangerSense} from "@shared/rulesEngine/abilities";
 import {hexDistance} from "@shared/combatAI";
 import {getAbilityMod,getProficiencyBonus,calculateSavingThrow} from "@shared/combatStats";
@@ -151,9 +153,9 @@ export function grabProneHero(b:Battle,hero:Character,a:Actor,r:Engine){
   const str=getAbilityMod(m.abilityScores.str),dc=8+2+str;
   let success:boolean;
   if(b.rules.edition==="2024"){
-    const s=calculateSavingThrow(hero,"str"),d=calculateSavingThrow(hero,"dex");
+    const s=wildSave(b,"str")??calculateSavingThrow(hero,"str"),d=wildSave(b,"dex")??calculateSavingThrow(hero,"dex");
     const strength=s>=d||ids.has("restrained")||f.raging;
-    success=!r.save(hero.name,strength?"str":"dex",strength?s:d,dc,f.raging?
+    success=!partySave(b,hero,r,"player",hero.name,strength?"str":"dex",strength?s:d,dc,f.raging?
       [...f.conditions,{id:"rage",name:"Rage",duration:1,source:hero.id}]:f.conditions,0,strength?undefined:dangerSense(hero,b,true));
   }else success=cannotAct(ids)||abilityCheck(r,m.name+" · Athletics",m.skills?.athletics??str,active(a.conditions))>defendGrip(b,hero,r);
   if(success)f.conditions.push({id:"grappled",name:"Grappled",source:a.id,duration:-1,saveDC:dc});

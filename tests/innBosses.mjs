@@ -92,10 +92,14 @@ if(process.env.TEST_ORIGIN){
 
   await api(base+"/battles",{...input,requestId:crypto.randomUUID()},409);
   assert.equal((await api(base)).character.experience,after.character.experience);
-  const stale={...second,resources:{wind:false,rages:0,lay:0}};
+  const stale={...second,hp:1,resources:{wind:false,rages:0,lay:0}};
   const next=(await api(base+"/battles",stale)).battle;
+  assert.equal(next.frame.hp,battle.frame.hp);
   assert.equal(next.resources.lay,5);
   assert.equal(next.resources.ki,3);
+  const forged={commandId:crypto.randomUUID(),revision:next.revision,command:{kind:"feature",id:"primal:wolf"}};
+  await api(base+"/battles/"+next.id,forged,422);
+  assert.equal((await api(base+"/battles/"+next.id+"?resume=1")).battle.revision,next.revision);
   await api(base+"/battles/"+next.id,{commandId:crypto.randomUUID(),revision:next.revision,command:{kind:"leave"}});
   const [first,retry]=await Promise.all([api(base+"/rest",rest),api(base+"/rest",rest)]);
   assert.deepEqual(first,retry);
@@ -120,10 +124,42 @@ if(process.env.TEST_ORIGIN){
     const spells=(await api(route)).character.spells;
     assert.deepEqual(spells.known,["Shield"]);
     assert.deepEqual(spells.slotsUsed,cls==="warlock"?{}:{"1":1});
+    if(cls==="wizard"){
+      const recover={...rest,requestId:crypto.randomUUID(),arcaneRecovery:[1]};
+      await api(route+"/rest",{...recover,arcaneRecovery:[1,1]},422);
+      assert.equal((await api(route+"/recovery")).clock.elapsedHours,1);
+      await api(route+"/rest",recover);
+      assert.equal((await api(route)).character.spells.slotsUsed[1],0);
+      await api(route+"/rest",{...recover,requestId:crypto.randomUUID()},422);
+    }
     await api(route+"/rest",long);
     const recovered=(await api(route)).character.spells;
     assert.deepEqual(recovered.slotsUsed,{});
     assert.deepEqual(recovered.slotsMax,{"1":3,"2":1});
   }
+  const singer=await api("characters",{name:"Lyra",class:"bard",race:"elf",level:10,con:16,cha:18,
+    inventory:[{name:"Potion of Healing",quantity:2,type:"potion"}],
+    spells:{known:["Cure Wounds"],slotsMax:{"1":4},slotsUsed:{}}});
+  const route="threshold/"+singer.id;
+  const firstRest=await api(route+"/rest",{...rest,hp:1,spent:2});
+  assert.equal(firstRest.vitals.hp,1);
+  assert.equal(firstRest.vitals.song,8);
+  const die={edition:"2014",requestId:crypto.randomUUID(),action:{kind:"die",rest:rest.requestId,expected:2}};
+  const rolled=await api(route+"/care",die);
+  assert.equal(rolled.vitals.spent,3);
+  assert.equal(rolled.events.filter(e=>e.kind==="roll").length,2);
+  assert.deepEqual((await api(route+"/care",die)).vitals,rolled.vitals);
+  await api(route+"/care",{...die,requestId:crypto.randomUUID()},422);
+  const potion={...die,requestId:crypto.randomUUID(),action:{kind:"drink",name:"Potion of Healing"}};
+  await Promise.all([api(route+"/care",potion),api(route+"/care",potion)]);
+  assert.equal((await api(route)).character.inventory[0].quantity,1);
+  const healing={...die,requestId:crypto.randomUUID(),action:{kind:"cast",spell:"Cure Wounds",tier:1}};
+  const healed=await api(route+"/care",healing);
+  assert.equal((await api(route)).character.spells.slotsUsed[1],1);
+  assert.deepEqual((await api(route+"/recovery")).vitals,healed.vitals);
+  const finished=await api(route+"/rest",{...long,hp:0,spent:9});
+  assert.equal(finished.vitals.spent,0);
+  assert.ok(finished.vitals.hp>healed.vitals.hp);
+  console.log("Persisted HP, hit dice, Song of Rest, retry-safe potions and field spell slots passed");
   console.log("Inn carryover, duplicate rest, cooldown, spell retention and recovery passed");
 }

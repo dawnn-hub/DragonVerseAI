@@ -12,7 +12,8 @@ const level=z.number().int().min(1).max(20);
 const conditions=z.array(z.object({id,name:id,source:z.string().max(200),duration:z.number().int(),saveDC:z.number().optional(),saveType:z.string().optional()})).max(64);
 const actor=z.object({id,position:pos,currentHp:hp,temporaryHp:hp,conditions});
 export const setup=z.object({
-  resources:z.object({wind:z.boolean(),ki:hp.optional(),relentless:hp.optional(),winds:hp.optional(),surges:hp.optional(),endurance:z.boolean().optional(),freeSmite:z.boolean().optional(),spentItems:z.array(id).max(100).optional(),rages:hp,lay:hp}).optional(),
+  resources:z.object({features:z.record(z.string().regex(/^[a-zA-Z0-9:_ -]{1,80}$/),hp).optional(),wind:z.boolean(),ki:hp.optional(),relentless:hp.optional(),winds:hp.optional(),surges:hp.optional(),endurance:z.boolean().optional(),freeSmite:z.boolean().optional(),spentItems:z.array(id).max(100).optional(),rages:hp,lay:hp}).optional(),
+  spentDice:z.number().int().min(0).max(20).optional(),
   checkpoint:z.string().max(60000).optional(),
   requestId:z.string().uuid(),quest:id,zone:id,encounter:id,salt:id,levels:z.array(level).min(1).max(12),
   origin:pos,hp,rules:z.object({edition:z.enum(["2014","2024"]),flanking:z.boolean(),autoDodge:z.boolean().default(true)}),
@@ -31,6 +32,7 @@ export const frame=z.object({
 }).strict();
 export type Frame=z.infer<typeof frame>;
 export const command=z.discriminatedUnion("kind",[
+  z.object({kind:z.literal("feature"),id:z.string().min(1).max(512)}).strict(),
   z.object({kind:z.literal("advance")}).strict(),
   z.object({kind:z.literal("opportunity"),choice:z.enum(["strike","pass"])}).strict(),
   z.object({kind:z.literal("disengage"),bonus:z.boolean()}).strict(),
@@ -60,7 +62,14 @@ export type PendingHit={
   attacker:string;attack:string;ac:number;total:number;critical:boolean;shield:number|null;dodge:boolean;
   dice:string;damageType:string;proneDC?:number;ghoulClaws?:boolean;
 };
+export type FeatureOption={id:string;label:string;cost:"Action"|"Bonus"|"Free";reason?:string};
 export type Battle={
+  features?:FeatureOption[];
+  effects?:Record<string,number>;
+  wild?:import("../../server/primalFeatures").WildForm;
+  stunTarget?:string;
+  biome?:string;
+  nearbyTypes?:string[];
   boss?:{
     id:string;template:string;phase:number;points:number;lastLair:Record<string,number>;
     lastAction?:string;interrupt?:boolean;warning?:string;warCry?:boolean;

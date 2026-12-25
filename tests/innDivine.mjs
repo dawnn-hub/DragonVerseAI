@@ -1,0 +1,201 @@
+// node --import tsx tests/innDivine.mjs
+import assert from "node:assert/strict";
+import test from "node:test";
+import {advanceBattle} from "../server/battleEngine.ts";
+import {INN_BOSSES} from "../shared/innBosses.ts";
+import {innParty} from "../shared/innParty.ts";
+const map={"0,0":5,"1,0":5,"2,0":5,"3,0":5,"0,1":5,"1,1":5};
+const hero={id:"pc",name:"Hero",race:"human",level:8,class:"fighter",str:14,dex:12,con:12,int:10,wis:10,cha:10};
+const status=(id,source="pc")=>({id,name:id,source,duration:5});
+const act=(b,kind,face=1,pc=hero)=>advanceBattle(b,map,pc,typeof kind==="string"?{kind}:kind,n=>Math.min(n,face)).events;
+function fixture(template="goblin"){
+  const def=INN_BOSSES[template]??{name:"Goblin",ac:12,maxHp:50,resistances:[],immunities:[],vulnerabilities:[]};
+  const enemy={id:"e",position:{q:1,r:0},conditions:[],currentHp:def.maxHp,temporaryHp:0};
+  return {id:"battle",revision:0,round:1,phase:"player",rules:{edition:"2014",autoDodge:false,flanking:false},
+    levels:[8],position:{q:0,r:0},movement:0,slots:0,maxHp:150,monsters:[{id:"e",template,...def}],
+    frame:{hp:150,temp:0,action:false,bonus:false,conditions:[],party:[],enemies:[enemy]},partyResources:{},
+    initiative:{currentIndex:0,combatants:[{id:"player",type:"player",name:hero.name,initiative:22,isActive:true},
+      {id:"e",type:"enemy",name:def.name,initiative:10,isActive:true}]}};
+}
+function companion(b){
+  const npc=innParty(8).find(c=>c.class.toLowerCase()==="fighter"),id="companion-"+npc.id;
+  const actor={id,position:{q:0,r:1},conditions:[],temporaryHp:0,currentHp:npc.maxHp};
+  b.frame.party.push(actor);
+  b.partyResources[id]={used:{}};
+  b.initiative.combatants.splice(1,0,{id,type:"companion",initiative:21,isActive:true,name:npc.name});
+  return actor;
+}
+import {createResolver} from "../shared/rulesEngine/resolution.ts";
+import {partySave} from "../server/divineFeatures.ts";
+import {monsterDamage} from "../server/monsterDamage.ts";
+const feature=id=>({kind:"feature",id:"divine:"+id});
+const cleric={...hero,class:"cleric",level:4,wis:16};
+const bard={...hero,class:"bard",cha:18};
+const paladin={...hero,class:"paladin",level:14,cha:16};
+test("Turn Undead limits targets and blocks reactions, fleeing instead of attacking until damaged",()=>{
+  assert.throws(()=>act(fixture(),feature("channelDivinity"),1,cleric));
+  const b=fixture("zombie"),target=b.frame.enemies[0];
+  act(b,feature("channelDivinity"),1,cleric);
+  assert.equal(b.resources.features.channelDivinity,1);
+  assert.ok(target.conditions.some(c=>c.id==="no_reactions"));
+  act(b,"end",1,cleric);
+  const flee=act(b,"advance",1,cleric);
+  assert.equal(b.phase,"reaction");
+  assert.ok(flee.some(e=>e.message?.includes("flees")));
+  const resumed=act(b,{kind:"opportunity",choice:"pass"},1,cleric);
+  assert.ok(target.position.q>1);
+  assert.equal(resumed.some(e=>e.kind==="attack"),false);
+  assert.throws(()=>act(b,feature("channelDivinity"),1,cleric),/Rest/);
+  monsterDamage(b,target)(createResolver(()=>1),[{name:"test",type:"radiant",dice:"1"}],{});
+  assert.deepEqual(target.conditions,[]);
+});
+test("Destroy Undead bypasses Undead Fortitude, but only after failed Wisdom saves",()=>{
+  for(const face of [1,20]){
+    const b=fixture("zombie");
+    const events=act(b,feature("channelDivinity"),face,{...cleric,level:5});
+    assert.equal(b.phase==="won",face===1);
+    assert.equal(events.filter(e=>e.kind==="roll").length,1);
+  }
+});
+test("Indomitable arms freely, consumes on failure and rerolls only once",()=>{
+  const pc={...hero,level:9},b=fixture();
+  act(b,feature("indomitable"),1,pc);
+  assert.equal(b.frame.action,false);
+  const attempts=[18,2,19,2],r=createResolver(()=>attempts.shift());
+  const save=()=>partySave(b,pc,r,"player","Hero","dex",0,15,[]);
+  assert.equal(save(),true);assert.equal(b.resources.features.indomitable,undefined);
+  assert.equal(save(),true);assert.equal(b.resources.features.indomitable,1);
+  assert.equal(save(),false);
+  assert.throws(()=>act(b,feature("indomitable"),1,pc),/Rest/);
+});
+test("Divine Sense reports creature type and location, Cleansing Touch removes one spell",()=>{
+  const b=fixture("zombie");
+  const events=act(b,feature("divineSense"),1,paladin);
+  assert.ok(events.some(e=>e.message?.includes("undead at 1,0")));
+  const c=fixture(),ally=companion(c);
+  ally.conditions.push(status("bane","foe"),status("prone"));
+  act(c,feature("cleansingTouch:"+ally.id+":0"),1,paladin);
+  assert.deepEqual(ally.conditions.map(s=>s.id),["prone"]);
+  assert.equal(c.resources.features.cleansingTouch,1);
+});
+test("Aura of Protection obeys radius, class level and consciousness",()=>{
+  const b=fixture(),ally=companion(b),r=createResolver(()=>7);
+  const save=pc=>partySave(b,pc,r,ally.id,"Ally","wis",0,10,[]);
+  assert.equal(save(paladin),true);
+  ally.position={q:3,r:0};
+  assert.equal(save(paladin),false);
+  assert.equal(save({...paladin,level:18}),true);
+  b.frame.hp=0;
+  assert.equal(save({...paladin,level:18}),false);
+});
+test("Divine Intervention automates Mass Heal and records failure or the longer recovery",()=>{
+  for(const [level,face,healed] of [[10,11,false],[10,10,true],[20,99,true]]){
+    const b=fixture();b.frame.hp=7;
+    act(b,feature("divineIntervention"),face,{...cleric,level});
+    assert.equal(b.frame.hp,healed?150:7);
+    assert.equal(b.resources.features.divineIntervention,healed?7:1);
+  }
+});
+test("Bardic Inspiration on an ally helps one near miss, never a natural one",()=>{
+  const b=fixture(),ally=companion(b);
+  act(b,feature("bardicInspiration:"+ally.id),1,bard);
+  assert.equal(b.frame.bonus,true);
+  act(b,"end",1,bard);
+  const events=act(b,"advance",3,bard);
+  assert.equal(events.filter(e=>e.name?.includes("Bardic Inspiration")).length,1);
+  assert.equal(ally.conditions.length,0);
+  assert.equal(b.resources.features.bardicInspiration,1);
+});
+test("Countercharm ends at end of next turn, helps against fear while audible",()=>{
+  const b=fixture();
+  act(b,feature("countercharm"),1,bard);
+  act(b,"end",1,bard);act(b,"advance",1,bard);
+  const r=createResolver(()=>9);
+  const save=()=>partySave(b,bard,r,"player","Bard","wis",0,10,b.frame.conditions,0,undefined,"frightened");
+  save();
+  act(b,"end",1,bard);
+  save();
+  assert.deepEqual(r.events.filter(e=>e.sides===20).map(e=>e.faces.length),[2,1]);
+});
+test("Bardic Inspiration survives a natural one and cannot be granted twice to the same ally",()=>{
+  const b=fixture(),ally=companion(b);
+  const inspire=feature("bardicInspiration:"+ally.id);
+  act(b,inspire,1,bard);
+  act(b,"end",1,bard);
+  act(b,"advance",1,bard);
+  act(b,"advance",1,bard);
+  assert.ok(ally.conditions.some(c=>c.id==="bardic_inspiration"));
+  assert.throws(()=>act(b,inspire,1,bard),/Already inspired/);
+  const r=createResolver(()=>6);
+  assert.ok(partySave(b,bard,r,ally.id,"Ally","con",0,11,ally.conditions));
+  assert.ok(!ally.conditions.some(c=>c.id==="bardic_inspiration"));
+});
+test("an opportunity hit ends fleeing without granting a second action or movement",()=>{
+  const b=fixture("zombie");
+  act(b,feature("channelDivinity"),1,cleric);
+  act(b,"end",1,cleric);
+  act(b,"advance",1,cleric);
+  const events=act(b,{kind:"opportunity",choice:"strike"},20,cleric);
+  assert.equal(events.filter(e=>e.kind==="attack").length,1);
+  assert.equal(b.frame.enemies[0].position.q,1);
+  assert.equal(b.frame.enemies[0].conditions.length,0);
+  assert.equal(b.phase,"player");
+});
+test("Power Word Stun repeats the Constitution save at each affected enemy turn end",()=>{
+  const b=fixture();
+  b.frame.enemies[0].conditions.push({...status("stunned"),name:"power word stun",duration:-1,saveDC:14});
+  act(b,"end");
+  assert.equal(act(b,"advance",1).some(e=>e.kind==="attack"),false);
+  assert.equal(b.frame.enemies[0].conditions.length,1);
+  act(b,"end");
+  assert.equal(act(b,"advance",20).some(e=>e.kind==="attack"),false);
+  assert.equal(b.frame.enemies[0].conditions.length,0);
+});
+function hiddenLane(){
+  const b=fixture("zombie");
+  b.frame.enemies[0].position.q=3;
+  b.sight={q:0,r:0,rows:[".5..","...."]};
+  b.effects={hidden:18};
+  b.frame.conditions.push({...status("hidden"),duration:-1});
+  return b;
+}
+test("crossing exposed hexes breaks hiding before the next opportunity attack",()=>{
+  const b=hiddenLane();
+  b.frame.enemies[0].position.q=2;
+  const lane={"0,0":5,"1,0":5,"2,-1":5,"2,-2":5,"2,0":5};
+  const events=advanceBattle(b,lane,hero,{kind:"move",to:{q:2,r:-2}},()=>1).events;
+  assert.ok(events.some(e=>e.message?.includes("Opportunity attack")));
+  assert.equal(b.effects.hidden,undefined);
+  assert.equal(b.movement,15);
+});
+test("an enemy flanking cover to reach an ally reveals the hidden player",()=>{
+  const b=hiddenLane();
+  const ally=companion(b);
+  ally.conditions.push(status("stunned"));
+  act(b,"end");act(b,"advance");act(b,"advance");
+  assert.equal(b.effects.hidden,undefined);
+});
+test("a saved defensive prompt cannot spend a reaction while incapacitated or down",()=>{
+  for(const down of [true,false]){
+    const b=fixture(),rogue={...hero,class:"rogue"};
+    act(b,"end",1,rogue);
+    act(b,"advance",16,rogue);
+    assert.ok(b.pending?.dodge);
+    if(down)b.frame.hp=0;
+    else b.frame.conditions.push(status("paralyzed"));
+    const prior=structuredClone(b);
+    assert.throws(()=>act(b,{kind:"react",choice:"dodge"},1,rogue));
+    assert.deepEqual(b,prior);
+    act(b,{kind:"react",choice:"pass"},1,rogue);
+    assert.equal(b.pending,undefined);
+  }
+});
+test("resuming a readied response never moves or attacks with an incapacitated enemy",()=>{
+  const b=fixture("zombie"),enemy=b.frame.enemies[0];
+  b.phase="reaction";b.initiative.currentIndex=1;
+  enemy.position.q=2;enemy.conditions.push(status("stunned"));
+  b.opportunity={readied:true,mover:"e",name:"Zombie",path:[{q:1,r:0}],target:"player",weapon:"Unarmed strike"};
+  const events=act(b,{kind:"opportunity",choice:"pass"});
+  assert.equal(enemy.position.q,2);
+  assert.ok(!events.some(e=>e.kind==="attack"));
+});

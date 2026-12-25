@@ -1,14 +1,15 @@
 import type { Character } from "@shared/schema";
 import type { QueryClient } from "@tanstack/react-query";
 import type {Battle} from "@shared/rulesEngine/battle";
-import type {RestClock} from "@shared/expedition";
-type Recovery={clock:RestClock;resources:NonNullable<Battle["resources"]>};
+import type {RestClock,InnVitals} from "@shared/expedition";
+type Recovery={vitals:InnVitals;clock:RestClock;resources:NonNullable<Battle["resources"]>};
 import { useRef } from "react";
 
-export function useRestMechanics({character, queryClient, toast, edition, resources, recover, checkRest}: {
+export function useRestMechanics({character, queryClient, toast, edition, resources, hp, spent, recover, checkRest}: {
   character: Character | null;
   queryClient: QueryClient;
   toast: (options: {title:string;description:string;variant?:"destructive"})=>void;
+  hp?:number;spent:number;
   edition:"2014"|"2024";
   resources:Recovery["resources"];
   recover: (long:boolean,result:Recovery)=>void;
@@ -16,7 +17,7 @@ export function useRestMechanics({character, queryClient, toast, edition, resour
 }) {
   const pending = useRef(false);
   const retry=useRef<{id:string;long:boolean;body:string}|null>(null);
-  const rest = async (long: boolean) => {
+  const rest = async (long: boolean,arcaneRecovery:number[]=[]) => {
     if (!character || pending.current) return;
     const reason=checkRest(long);
     if(reason){
@@ -25,9 +26,9 @@ export function useRestMechanics({character, queryClient, toast, edition, resour
     }
     pending.current = true;
     try {
-      const restoreSlots = long || character.class.toLowerCase() === "warlock";
+      const restoreSlots = long || arcaneRecovery.length>0 || character.class.toLowerCase() === "warlock";
       if(retry.current?.id!==character.id||retry.current.long!==long){
-        retry.current={id:character.id,long,body:JSON.stringify({requestId:crypto.randomUUID(),long,edition,resources})};
+        retry.current={id:character.id,long,body:JSON.stringify({requestId:crypto.randomUUID(),long,edition,resources,hp,spent,arcaneRecovery})};
       }
       const response=await fetch(`/api/threshold/${character.id}/rest`,{
         method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},
@@ -44,10 +45,10 @@ export function useRestMechanics({character, queryClient, toast, edition, resour
         queryClient.invalidateQueries({queryKey:[key,character.id]})));
       toast({title:long ? "Long Rest Complete" : "Short Rest Complete",
         description:long ? "Eight hours pass. Eligible party members recover HP and spell slots." : "One hour passes. Choose how many Hit Dice to spend." +
-          (restoreSlots ? " Pact slots restored." : "")});
+          (arcaneRecovery.length?" Arcane Recovery restored the selected slots.":restoreSlots ? " Pact slots restored." : "")});
     } catch {
       toast({title:"Rest failed", description:"Could not save the party’s recovery. Try again.",variant:"destructive"});
     } finally { pending.current=false; }
   };
-  return {handleLongRest:()=>rest(true), handleShortRest:()=>rest(false)};
+  return {handleLongRest:()=>rest(true), handleShortRest:(tiers?:number[])=>rest(false,tiers)};
 }

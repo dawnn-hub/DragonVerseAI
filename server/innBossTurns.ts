@@ -52,7 +52,7 @@ export function bossTurn(b:Battle,map:Record<string,number>,r:Engine,h:Hooks){
   const state=b.boss,a=b.frame.enemies.find(x=>x.id===id)!;
   const log=(message:string)=>r.events.push({kind:"effect",message});
   const canAct=()=>a.currentHp>0&&!cannotAct(active(a.conditions));
-  const group=()=>h.targets().filter(t=>t.currentHp>0&&coverBetween(b,a.position,t.position)!=="total");
+  const group=(fallen=false)=>h.targets().filter(t=>(t.currentHp>0||fallen&&!b.deathSaves?.[t.id]?.dead)&&coverBetween(b,a.position,t.position)!=="total");
   const occupied=()=>[...h.targets(),...b.frame.enemies].map(x=>x.position);
   function free(t:Actor){
     const taken=new Set(occupied().map(key));
@@ -78,7 +78,7 @@ export function bossTurn(b:Battle,map:Record<string,number>,r:Engine,h:Hooks){
     if(!canAct()||b.round-(state.lastLair[name]??-Infinity)<action.cooldown)return;
     state.lastLair[name]=b.round;
     log("Lair · "+name+" · "+e.saveType+" DC "+e.saveDC);
-    let targets=group().filter(t=>distance(a,t)<=e.areaSize);
+    let targets=group(!!e.damageDice).filter(t=>distance(a,t)<=e.areaSize);
     if(e.areaShape==="line"&&targets.length){
       // Aim through the nearest creature. A hex-wide ray uses axial coordinates.
       const p=a.position,q=targets.sort((x,y)=>distance(a,x)-distance(a,y))[0].position;
@@ -146,7 +146,7 @@ export function bossTurn(b:Battle,map:Record<string,number>,r:Engine,h:Hooks){
   }
   function legendary(){
     if(!canAct()||!state.points)return;
-    const targets=group().filter(t=>sees(b,a,t)).sort((x,y)=>distance(a,x)-distance(a,y)||x.currentHp-y.currentHp);
+    const targets=group().filter(t=>(t.id!=="player"||!b.effects?.hidden)&&sees(b,a,t)).sort((x,y)=>distance(a,x)-distance(a,y)||x.currentHp-y.currentHp);
     const t=targets[0];
     if(!t)return;
     const range=distance(a,t),near=targets.filter(x=>distance(a,x)<=5);
@@ -189,7 +189,7 @@ export function bossTurn(b:Battle,map:Record<string,number>,r:Engine,h:Hooks){
       }
       case "storm-myrmidon":
         add("Thunderclap",phase>=3&&range<=15,()=>{
-          for(const x of group().filter(x=>distance(a,x)<=15))
+          for(const x of group(true).filter(x=>distance(a,x)<=15))
             h.damage(x,"Thunderclap","3d6+4","thunder",save(x,"con",15));
         });
         add("Gust of Wind",range<=30&&free(t).some(p=>5*hexDistance(a.position,p)>range),()=>{

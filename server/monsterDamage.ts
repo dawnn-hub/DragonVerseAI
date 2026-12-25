@@ -14,6 +14,10 @@ export function monsterDamage(b:Battle,a:Actor){
   return (r:Engine,parts:Part[],options:DamageOptions)=>{
     const types=new Set<string>();
     const hit=r.damage(parts,{...def,...a},{...options,onDamage:type=>types.add(type)});
+    if(hit.total>0&&a.conditions.some(s=>s.source==="turn-undead")){
+      a.conditions=a.conditions.filter(s=>s.source!=="turn-undead");
+      r.events.push({kind:"effect",message:def.name+" · damage ends Turn Undead"});
+    }
     const log=(message:string)=>r.events.push({kind:"effect",message:def.name+" · "+message});
     let hp=Math.max(0,a.currentHp-hit.hpLoss);
     if(m.id==="zombie"&&a.currentHp&&!hp&&!options.critical&&!types.has("radiant")){

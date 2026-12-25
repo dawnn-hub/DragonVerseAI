@@ -28,7 +28,7 @@ export const strikeInput=z.object({
 }).strict();
 export type StrikeInput=z.infer<typeof strikeInput>;
 export type StrikeResult={
-  events:Trace,enemyId:string,hp:number,temporaryHp:number,sneakUsed:boolean,
+  hit:boolean,events:Trace,enemyId:string,hp:number,temporaryHp:number,sneakUsed:boolean,
   spent:boolean,remaining:number,round:number,slot:number
 };
 export function meleeProfile(character:Character){
@@ -136,6 +136,6 @@ export function resolveStrike(character:Character,input:StrikeInput,liveDie:Die,
         if(!hp) rulesRoll.events.push({kind:"effect",message:enemy.name+" is defeated!"});
       }
     }
-    return {events:rulesRoll.events,enemyId:enemy.id,hp,temporaryHp,sneakUsed,spent,
+    return {hit:hit.hit,events:rulesRoll.events,enemyId:enemy.id,hp,temporaryHp,sneakUsed,spent,
       remaining:spent?0:attacks-attacksUsed,round:input.round,slot:input.slot};
 }

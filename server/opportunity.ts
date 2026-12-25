@@ -1,3 +1,6 @@
+import {inspiration} from "./divineFeatures";
+import {wildBite} from "./primalFeatures";
+import {breakHiding} from "./scoutFeatures";
 import {SPELL_TO_BUFF_MAP} from "@shared/data/buffRegistry";
 import {attackVision,observer,sees} from "./battleVision";
 import {monsterDamage} from "./monsterDamage";
@@ -32,6 +35,11 @@ export function reveal(b:Battle,actor:Actor|Frame,source:string,attack=true){
   expireFocus(b,source);
 }
 
+export function playerCanReact(b:Battle){
+  const ids=active(b.frame.conditions);
+  return b.frame.hp>0&&!b.reacted&&!cannotAct(ids)&&!["no_reactions","slow","surprised"].some(id=>ids.has(id));
+}
+
 function canSeeAndReact(b:Battle,a:Actor,mover:Actor){
   if(!a.currentHp||b.spentReactions?.includes(a.id)||coverBetween(b,a.position,mover.position)==="total")return false;
   const ids=active(a.conditions);
@@ -51,6 +59,7 @@ export function monsterReaction(b:Battle,a:Actor,mover:Actor,next:Hex){
 }
 
 export function reactionWeapon(b:Battle,hero:Character){
+  if(b.wild)return {name:"Bite",reach:5,unarmed:false};
   return meleeProfile(b.grip&&needsBothHands(hero)?{...hero,equipment:{},inventory:[]}:hero);
 }
 
@@ -80,6 +89,15 @@ export function offerStrike(b:Battle,hero:Character,player:Actor,mover:Actor,pat
 
 export function strikeLeavingEnemy(b:Battle,hero:Character,a:Actor,r:Engine,die:Parameters<typeof resolveStrike>[2]){
   const f=b.frame,def=b.monsters.find(x=>x.id===a.id)!;
+  const player={...observer(b),currentHp:f.hp,temporaryHp:f.temp};
+  if(!playerCanReact(b)||!canSeeAndReact(b,player,a)||hexDistance(player.position,a.position)*5>reactionWeapon(b,hero).reach)
+    throw new RangeError("Reaction or target unavailable");
+  if(b.wild){
+    if(b.reacted||b.opportunity?.weapon!=="Bite"||!f.hp||!a.currentHp)throw new RangeError("Wild Shape reaction unavailable");
+    wildBite(hero,b,a.id,r);
+    b.reacted=true;
+    return;
+  }
   const attacker=b.grip&&needsBothHands(hero)?{...hero,equipment:{},inventory:[]}:hero;
   if(b.reacted||!f.hp||!a.currentHp||meleeProfile(attacker).name!==b.opportunity?.weapon)
     throw new RangeError("Reaction or weapon unavailable");
@@ -89,7 +107,7 @@ export function strikeLeavingEnemy(b:Battle,hero:Character,a:Actor,r:Engine,die:
     allies:f.party.filter(x=>x.currentHp&&!cannotAct(active(x.conditions))).map(x=>x.position),
     hostiles:[],enemy:{...def,...a,specialResistances:[]}},die,false,true,requirePath(b,b.position,a.position),monsterDamage(b,a),{...attackVision(b,observer(b),a),reckless:b.reckless==="active"});
   b.reacted=true;
-  reveal(b,f,hero.id);
+  reveal(b,f,hero.id);breakHiding(b);
   a.currentHp=hit.hp;a.temporaryHp=hit.temporaryHp;
   r.events.push({kind:"reaction",message:(b.opportunity?.readied?"Readied attack":"Opportunity attack")+" · "+hero.name},...hit.events);
 }
@@ -108,7 +126,7 @@ export function companionReactions(b:Battle,mover:Actor,next:Hex,player:Actor,r:
     (b.spentReactions??=[]).push(a.id);
     r.events.push({kind:"reaction",message:npc.name+" · Opportunity attack"});
     const attack=r.attack({...attackVision(b,a,mover),actor:npc.name,target:def.name,weapon:weapon.name,ac:def.ac,close:true,
-      mods:[{name:"Attack",value:weapon.toHit}],advantages:consumeHelp(b,a.id,mover.id),attacker:a.conditions,defender:mover.conditions});
+      mods:[{name:"Attack",value:weapon.toHit}],advantages:consumeHelp(b,a.id,mover.id),inspire:inspiration(b,a,r),attacker:a.conditions,defender:mover.conditions});
     reveal(b,a,source);
     if(!attack.hit)continue;
     const type=damageType(weapon.name);

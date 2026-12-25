@@ -4,26 +4,63 @@ import {z} from "zod";
 import {characters,innRecovery,innRestRequests} from "@shared/schema";
 import {setup} from "@shared/rulesEngine/battle";
 import {recoverAbilities} from "@shared/rulesEngine/abilities";
-import {restWindow} from "@shared/expedition";
+import {ageClock,restWindow} from "@shared/expedition";
 import {GAME_TIME_SCALE} from "@shared/gameTime";
-import {spellBudget} from "@shared/rulesEngine/casting";
-import {createHash} from "node:crypto";
+import {arcaneRest} from "./arcaneFeatures";
+import {classLevels} from "@shared/rulesEngine/character";
+import {baseline,care,careRequest,currentVitals,restVitals} from "./innVitals";
+import {createHash,randomInt} from "node:crypto";
 import {db} from "./storage";
 
-const request=z.object({
+const request=baseline.extend({
   requestId:z.string().uuid(),long:z.boolean(),edition:z.enum(["2014","2024"]),
+  arcaneRecovery:z.array(z.number().int().min(1).max(5)).max(10).optional(),
   resources:setup.shape.resources
 });
 
 export function registerInnRecovery(app:Express,auth:RequestHandler){
   app.get("/api/threshold/:characterId/recovery",auth,async(req,res,next)=>{
     try{
-      const [row]=await db.select({resources:innRecovery.resources,clock:innRecovery.clock,active:innRecovery.activeBattle})
+      const [row]=await db.select({resources:innRecovery.resources,clock:innRecovery.clock,vitals:innRecovery.vitals,active:innRecovery.activeBattle})
         .from(characters).leftJoin(innRecovery,eq(innRecovery.characterId,characters.id))
         .where(and(eq(characters.id,String(req.params.characterId)),eq(characters.userId,req.session.userId!)));
       if(!row)return void res.sendStatus(404);
       res.set("Cache-Control","no-store").json(row);
     }catch(e){next(e)}
+  });
+  app.post("/api/threshold/:characterId/care",auth,async(req,res,next)=>{
+    const parsed=careRequest.safeParse(req.body);
+    if(!parsed.success)return void res.status(400).json({message:"Invalid recovery action"});
+    const characterId=String(req.params.characterId);
+    const input=parsed.data;
+    try{
+      const result=await db.transaction(async tx=>{
+        const [hero]=await tx.select().from(characters).where(and(eq(characters.id,characterId),
+          eq(characters.userId,req.session.userId!))).for("update");
+        if(!hero)return {status:404,message:"Character unavailable"};
+        const [saved]=await tx.select().from(innRecovery).where(eq(innRecovery.characterId,characterId));
+        if(saved?.activeBattle)return {status:409,message:"Finish the encounter first."};
+        const key=JSON.stringify([characterId,"care",input.requestId]);
+        const fingerprint=createHash("sha256").update(JSON.stringify(input)).digest("hex");
+        const [prior]=await tx.select().from(innRestRequests).where(eq(innRestRequests.key,key));
+        if(prior){
+          if(prior.fingerprint!==fingerprint)return {status:409,message:"Recovery request changed"};
+          return {status:200,vitals:saved?.vitals,events:[]};
+        }
+        const receipt=care(hero,currentVitals(hero,saved?.vitals,input),input,sides=>randomInt(1,sides+1));
+        const update={vitals:receipt.vitals,lastRequest:null,lastLong:null};
+        await tx.insert(innRestRequests).values({key,characterId,fingerprint});
+        await tx.insert(innRecovery).values({characterId,resources:{wind:false,lay:0,rages:0},...update})
+          .onConflictDoUpdate({target:innRecovery.characterId,set:update});
+        if(input.action.kind==="drink"||input.action.kind==="cast")
+          await tx.update(characters).set(input.action.kind==="drink"?{inventory:hero.inventory}:{spells:hero.spells}).where(eq(characters.id,characterId));
+        return {status:200,...receipt};
+      });
+      res.status(result.status).json(result);
+    }catch(error){
+      if(error instanceof RangeError)return void res.status(422).json({message:error.message});
+      next(error);
+    }
   });
   app.post("/api/threshold/:characterId/rest",auth,async(req,res,next)=>{
     const parsed=request.safeParse(req.body);
@@ -44,21 +81,28 @@ export function registerInnRecovery(app:Express,auth:RequestHandler){
         if(previous&&saved?.lastRequest!==requestId)return {status:409,message:"Rest already superseded"};
         if(saved?.lastRequest===requestId){
           if(saved.lastLong!==long)return {status:409,message:"Rest request changed"};
-          return {status:200,resources:saved.resources,clock:saved.clock};
+          return {status:200,resources:saved.resources,clock:saved.clock,vitals:saved.vitals};
         }
         const {waitMinutes,...clock}=restWindow(saved?.clock??{},long,Date.now()*GAME_TIME_SCALE);
+        Object.assign(clock,ageClock(saved?.clock??{},classLevels(hero).druid??0,Date.now()*GAME_TIME_SCALE,long?8:1));
         if(waitMinutes)return {status:409,message:"Wait "+waitMinutes+" more game minutes before a long rest."};
-        const recovered=recoverAbilities(saved?.resources??resources??{},long,edition);
+        const recovered=recoverAbilities(saved?.resources??resources??{},long,edition,classLevels(hero).bard);
+        const current=currentVitals(hero,saved?.vitals,parsed.data);
+        if(!current.hp)return {status:422,message:"Seek aid at the Inn before resting."};
+        const vitals=restVitals(hero,current,long,edition,requestId);
+        const before=JSON.stringify(hero.spells);
+        try{arcaneRest(hero,recovered,long,parsed.data.arcaneRecovery)}
+        catch(error){
+          if(error instanceof RangeError)return {status:422,message:error.message};
+          throw error;
+        }
         await tx.insert(innRestRequests).values({key,characterId,fingerprint});
-        const update={resources:recovered,clock,lastRequest:requestId,lastLong:long};
+        const update={resources:recovered,vitals,clock,lastRequest:requestId,lastLong:long};
         await tx.insert(innRecovery).values({characterId,...update})
           .onConflictDoUpdate({target:innRecovery.characterId,set:update});
-        if(long||hero.class.toLowerCase()==="warlock"){
-          const {book,max}=spellBudget(hero);
-          const spells={...book,slotsMax:max,slotsUsed:{}};
-          await tx.update(characters).set({spells}).where(eq(characters.id,characterId));
-        }
-        return {status:200,resources:recovered,clock};
+        if(JSON.stringify(hero.spells)!==before)
+          await tx.update(characters).set({spells:hero.spells}).where(eq(characters.id,characterId));
+        return {status:200,resources:recovered,vitals,clock};
       });
       res.status(result.status).json(result);
     }catch(e){next(e)}
