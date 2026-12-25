@@ -1,3 +1,4 @@
+import {expireFocus} from "./opportunity";
 import {charmedBy,playerSlowed,slowLimit} from "@shared/rulesEngine/battle";
 import {conjure,summonSpaces} from "./summons";
 import {cleanupZone} from "./zoneRestraints";
@@ -237,6 +238,13 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
     "Invalid War Caster reaction");
   // Resolve perception and counterspells once, at casting time. A later
   // release spends only a reaction and never consumes another component.
+  // A countered, delayed or otherwise early-returning spell still ends
+  // ordinary Invisibility on the caster. Retain other linked recipients.
+  function revealCast(){
+    f.conditions=f.conditions.filter(s=>s.id!=="invisibility");
+    if(b.rules.edition==="2014"&&f.focus?.spellName.toLowerCase()==="invisibility")
+      expireFocus(b,hero.id);
+  }
   function payAndCounter(){
     if(finishing)log(hero.name+" completes "+name+" · Slow");
     else log(hero.name+(reacting?" casts with War Caster ":hold?" readies ":" casts ")+name+(grant&&tier?" · no slot":tier?" · slot "+tier:" · cantrip"));
@@ -267,7 +275,7 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
         "Choose a separate unused slot for Counterspell");
     }
     if(!finishing&&slowed&&!bonus&&r.roll("Slow · "+name+" delayed on 11+",20).total>=11){
-      f.conditions=f.conditions.filter(s=>s.id!=="invisibility");
+      revealCast();
       // Ready expires before next turn starts. A delayed spell cannot be
       // held in time for that trigger or turn into an ordinary targeted cast.
       if(hold?.phase==="prepare"){
@@ -280,7 +288,7 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
       return true;
     }
     if(perceptible&&enemyCounter(b,hero,name,tier,r,c.counterTier)){
-      f.conditions=f.conditions.filter(s=>s.id!=="invisibility");
+      revealCast();
       return true;
     }
     return false;
@@ -312,21 +320,21 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
       stopFocus(b,hero.id);
       log("Disintegrate destroys Wall of Force");
     }
-    f.conditions=f.conditions.filter(s=>s.id!=="invisibility");
+    revealCast();
     return r.events;
   }
   if(summoning){
     requireRule(!hold&&c.center,"Choose a visible space for Conjure Animals");
     const spaces=summonSpaces(b,terrain,c.center,tier,limit,c.beast);
     if(!payAndCounter())conjure(b,hero,r,spaces,tier,meta?.name==="Extended Spell"?1200:600,c.beast);
-    f.conditions=f.conditions.filter(s=>s.id!=="invisibility");
+    revealCast();
     return r.events;
   }
   if(dispelling){
     requireRule(!hold&&!c.targets&&!c.center,"Dispel Magic needs one target");
     validateDispel(b,hero,c.target,limit);
     if(!payAndCounter())dispel(b,hero,c.target,tier,source,r);
-    f.conditions=f.conditions.filter(s=>s.id!=="invisibility");
+    revealCast();
     return r.events;
   }
   if(hold?.phase==="prepare"){
@@ -336,7 +344,7 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
       "Choose a single-target action spell and a trigger within range");
     if(hold.preview){hold.preview(limit);return r.events;}
     if(!payAndCounter()){
-      f.conditions=f.conditions.filter(s=>s.id!=="invisibility");
+      revealCast();
       f.focus={spellName:"Readied spell",spellLevel:tier,roundsCast:0};
       b.ready={weapon:name,spell:name,source,tier,reach:hold.range};
       log("Holding "+name+" · concentration · trigger within "+hold.range+" ft");
@@ -351,7 +359,7 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
     if(name==="create bonfire")requireRule(sees(b,{id:"player",position:b.position,conditions:f.conditions},
       {id:"center",position:center,conditions:[]}),"You must see the ground");
     if(!payAndCounter()){
-      f.conditions=f.conditions.filter(s=>s.id!=="invisibility");
+      revealCast();
       f.focus={spellName:name,spellLevel:tier,roundsCast:0};
       castZone(b,hero,r,name,tier,dc,center,(spell.duration??10)*(meta?.name==="Extended Spell"?2:1),c.wall);
     }

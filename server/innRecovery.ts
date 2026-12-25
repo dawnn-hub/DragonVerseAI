@@ -60,6 +60,11 @@ export function registerInnRecovery(app:Express,auth:RequestHandler){
             ...ageClock(clock,classLevels(hero).druid??0,Date.now()*GAME_TIME_SCALE,hours)};
         }
         carryEffects(receipt.vitals,saved?.vitals,hero,gameMs(clock,Date.now()*GAME_TIME_SCALE));
+        // A successful field spell ends ordinary Invisibility, even outside initiative.
+        if(input.action.kind==="cast"&&receipt.vitals.ongoing?.some(c=>c.id==="invisibility")){
+          receipt.vitals.ongoing=receipt.vitals.ongoing.filter(c=>c.id!=="invisibility");
+          receipt.events.push({kind:"effect",message:"Invisibility ends · spell cast"});
+        }
         const update={vitals:receipt.vitals,clock,lastRequest:null,lastLong:null};
         await tx.insert(innRestRequests).values({key,characterId,fingerprint});
         await tx.insert(innRecovery).values({characterId,resources:{wind:false,lay:0,rages:0},...update})

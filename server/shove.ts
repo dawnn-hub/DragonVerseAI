@@ -1,4 +1,5 @@
 import {crossesForce} from "@shared/rulesEngine/cover";
+import {reveal} from "./opportunity";
 import {zoneEnter} from "./spellZones";
 import {hexDistance} from "@shared/combatAI";
 import {contest,freeHand,hold,smallHero} from "./grapple";
@@ -33,6 +34,9 @@ export function specialAttack(b:Battle,map:Record<string,number>,hero:Character,
   const r=createResolver(die,{...defaults,...b.rules});
   const log=(message:string)=>r.events.push({kind:"effect",message});
   const {success,dc}=contest(b,hero,m,a,r,grapple?"Grapple":"Shove");
+  // Both are attacks, even on a failed contest. They make no attack roll,
+  // and the other targets of an upcast Invisibility keep their benefit.
+  if(legacy)reveal(b,f,hero.id,false);
   if(!success)log(def.name+" resists the "+c.kind);
   else if(grapple){
     hold(b,hero,m,a,dc);
@@ -48,8 +52,10 @@ export function specialAttack(b:Battle,map:Record<string,number>,hero:Character,
     a.conditions.push({id:"prone",duration:-1,name:"Prone",source:hero.id});
     log(def.name+" falls prone");
   }
-  f.conditions=f.conditions.filter(x=>x.id!=="invisibility");
-  if(f.focus?.spellName.toLowerCase()==="invisibility")delete f.focus;
+  if(!legacy){
+    f.conditions=f.conditions.filter(x=>x.id!=="invisibility");
+    if(f.focus?.spellName.toLowerCase()==="invisibility")delete f.focus;
+  }
   if(legacy&&!b.slots)b.loadingShot=false;
   f.action=++b.slots>=limit;
   if(!f.action)log("Extra Attack · "+(limit-b.slots)+" remaining");

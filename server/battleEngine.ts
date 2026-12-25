@@ -1,4 +1,4 @@
-import {syncMageArmor} from "./innOngoing";
+import {enterFocus,syncMageArmor} from "./innOngoing";
 import {dispelTargets} from "./dispel";
 import {projectMonsterDefenses,pruneEnemyFocus} from "./monsterDamage";
 import {cleanupSummons,summonOrder} from "./summons";
@@ -181,6 +181,7 @@ export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["
   }
   if(input.rules.edition==="2014"&&ongoing.length){
     battle.frame.conditions.push(...ongoing);
+    enterFocus(battle,hero,ongoing);
     syncMageArmor(battle,hero,roller.events);
     for(const c of ongoing)if(battle.frame.conditions.includes(c))
       roller.events.push({kind:"effect",message:c.name+" continues · "+c.duration+" rounds remaining"});

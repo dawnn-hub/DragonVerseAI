@@ -5,8 +5,12 @@ export type AllyVitals={
   hp:number;spent:number;used:Record<string,number>;wind:boolean;
   fallen?:import("./combat").DeathSaveState;wakeHours?:number;
 };
+export type OngoingSpell={
+  id:"mage_armor"|"see_invisibility"|"mirror_image"|"blur"|"greater_invisibility"|"invisibility"|"stoneskin"|"shield_of_faith"|"bless";
+  until:number;spellLevel?:number;images?:number;focus?:true;
+};
 export type InnVitals={
-  ongoing?:{id:"mage_armor"|"see_invisibility"|"mirror_image";until:number;spellLevel?:number;images?:number}[];
+  ongoing?:OngoingSpell[];
   allies?:Record<string,AllyVitals>;wakeHours?:number;hp:number;spent:number;spentByDie?:Record<string,number>;rest?:string;song?:number};
 export type RestClock={restRolls?:import("./rulesEngine/resolution").Trace;mountRolls?:import("./rulesEngine/resolution").Trace;elapsedHours?:number;lastLongEnd?:number;ageWorldMs?:number;biologicalHours?:number};
 

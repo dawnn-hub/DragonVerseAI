@@ -181,7 +181,7 @@ for(const [from,to,oldTier,newTier] of [[2,3,1,2],[4,5,2,3],[6,7,3,4],[8,9,4,5]]
 }
 console.log("Pact expenditure follows class level across tier changes, preserving ordinary slots on short rests");
 
-import {carryEffects,gameMs,enterEffects,leaveEffects,syncMageArmor} from "../server/innOngoing.ts";
+import {carryEffects,gameMs,enterEffects,enterFocus,leaveEffects,syncMageArmor} from "../server/innOngoing.ts";
 import {featureOptions,runFeature} from "../server/innFeatures.ts";
 import {createResolver} from "../shared/rulesEngine/resolution.ts";
 {
@@ -257,4 +257,67 @@ import {createResolver} from "../shared/rulesEngine/resolution.ts";
   assert.deepEqual(leave({...image,duration:0}),[]);
   assert.deepEqual(leaveEffects({rules:{edition:"2024"},frame:{conditions:[image]}},bard,now),[]);
   console.log("Mirror Image preserves surviving duplicates across encounters and expires at one minute or depletion.");
+}
+
+import {stopFocus} from "../server/battleSpells.ts";
+{
+  const now=gameMs({elapsedHours:2},12000);
+  const spell=(id,duration=10,spellLevel=4)=>({id,name:id.replaceAll("_"," "),source:bard.id,duration,spellLevel});
+  const focus=c=>({spellName:c.name,spellLevel:c.spellLevel,roundsCast:0});
+  const battle=(conditions=[],extra={})=>({rules:{edition:"2014"},frame:{
+    hp:10,party:[],enemies:[],conditions,...extra
+  }});
+  const save=b=>({hp:b.frame.hp,spent:0,ongoing:leaveEffects(b,bard,now)});
+  function resume(saved,extra={},edition="2014"){
+    const b=battle([],extra),ongoing=enterEffects(bard,JSON.parse(JSON.stringify(saved)),now+6000);
+    b.rules.edition=edition;
+    b.frame.conditions.push(...ongoing);
+    enterFocus(b,bard,ongoing);
+    return b;
+  }
+  const shield=spell("shield_of_faith",100),mirror={...spell("mirror_image"),images:2};
+  for(const [id,time] of [["blur",10],["greater_invisibility",10],["invisibility",600],
+    ["stoneskin",600],["shield_of_faith",100],["bless",10]]){
+    const c=spell(id,time),b=battle([c,mirror],{focus:focus(c)});
+    const ledger=save(b);
+    assert.deepEqual(ledger.ongoing[0],{id,until:now+6000*time,spellLevel:4,focus:true});
+    assert.equal(enterEffects(bard,ledger,now+6000*time).length,0);
+    const loaded=resume(ledger);
+    assert.deepEqual(loaded.frame.focus,focus(c));
+    assert.equal(loaded.frame.conditions[0].duration,time-1);
+    assert.equal(loaded.frame.conditions[1].images,2);
+    stopFocus(loaded,bard.id);
+    assert.equal(loaded.frame.focus,undefined);
+    assert.deepEqual(save(loaded).ongoing.map(c=>c.id),["mirror_image"]);
+  }
+  const bless=spell("bless"),active=focus(bless);
+  for(const extra of [
+    {},{focus:focus(shield)},{focus:active,hp:0},{focus:active,raging:true},
+    {focus:active,party:[{conditions:[bless]}]},{focus:active,enemies:[{conditions:[bless]}]},
+    {focus:{...active,spellLevel:2}}
+  ])assert.deepEqual(save(battle([bless],extra)).ongoing,[]);
+  assert.deepEqual(save(battle([{...bless,source:"ally"}],{focus:active})).ongoing,[]);
+  const stunned=spell("stunned");
+  assert.deepEqual(save(battle([stunned,bless],{focus:active})).ongoing,[]);
+  const self=save(battle([bless,shield],{focus:focus(shield)}));
+  assert.deepEqual(self.ongoing.map(e=>e.id),["shield_of_faith"]);
+  const old={...self.ongoing[0]};
+  delete old.focus;
+  assert.deepEqual(resume({...self,ongoing:[old]}).frame.conditions,[]);
+  assert.deepEqual(resume({...self,ongoing:[...self.ongoing,{...old,id:"bless",focus:true}]}).frame.conditions,[]);
+  assert.deepEqual(resume({...self,hp:0}).frame.conditions,[]);
+  assert.deepEqual(resume(self,{},"2024").frame.conditions,[]);
+  assert.deepEqual(resume(self,{hp:0}).frame.conditions,[]);
+  assert.deepEqual(resume(self,{conditions:[stunned]}).frame.conditions,[stunned]);
+  assert.deepEqual(resume(self,{focus:active}).frame.focus,active);
+  assert.deepEqual(resume(self,{focus:active}).frame.conditions,[]);
+  const short={hp:10,spent:0},extended=spell("stoneskin",1200);
+  const longCast=save(battle([extended],{focus:focus(extended)}));
+  carryEffects(short,longCast,bard,now+3600000);
+  assert.equal(enterEffects(bard,short,now+3600000)[0].duration,600);
+  carryEffects(short,longCast,bard,now+7200000);
+  assert.equal(short.ongoing,undefined);
+  carryEffects(short,{...longCast,hp:0},bard,now);
+  assert.equal(short.ongoing,undefined);
+  console.log("One living caster carries one explicit self focus across travel, expiry, rest and dismissal.");
 }

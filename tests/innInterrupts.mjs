@@ -324,3 +324,61 @@ test("dismissing duplicates requires an available action and the 2024 preview ge
   assert.deepEqual(preview.pc.spells.slotsUsed,{});
   assert.equal(duplicates(preview.b),undefined);
 });
+
+test("grapples and shoves end ordinary Invisibility only for the attacking target even on a tie",()=>{
+  for(const cmd of [{kind:"grapple",target:"e"},{kind:"shove",target:"e",mode:"prone"}]){
+    for(const [self,shared] of [[true,true],[true,false],[false,true]]){
+      const b=fixture(),f=b.frame,ally=companion(b);
+      f.focus={...focus("Invisibility"),spellLevel:3};
+      if(self)f.conditions.push(status("invisibility"));
+      if(shared)ally.conditions.push(status("invisibility"));
+      const events=act(b,cmd);
+      assert.ok(events.some(e=>e.message?.includes("resists")));
+      assert.equal(f.conditions.some(c=>c.id==="invisibility"),false);
+      assert.equal(ally.conditions.some(c=>c.id==="invisibility"),shared);
+      assert.equal(!!f.focus,shared);
+    }
+  }
+});
+
+test("Greater Invisibility survives a special melee attack, and an invalid attack never reveals its user",()=>{
+  for(const id of ["greater_invisibility","invisibility"]){
+    const b=fixture(),f=b.frame;
+    f.focus=focus(id.replace("_"," "));f.conditions.push(status(id));
+    if(id==="invisibility")assert.throws(()=>act(b,{kind:"grapple",target:"absent"}),/within 5 ft/);
+    else act(b,{kind:"grapple",target:"e"});
+    assert.ok(f.focus);
+    assert.ok(f.conditions.some(c=>c.id===id));
+  }
+});
+
+test("Counterspell after reload reveals a hidden caster only for ordinary Invisibility",()=>{
+  for(const id of ["invisibility","greater_invisibility"]){
+    const b=fixture("mage"),pc={...hero,class:"wizard",spells:{prepared:["Counterspell"],slotsMax:{3:1},slotsUsed:{}}};
+    b.round=3;
+    b.frame.focus=focus(id.replace("_"," "));b.frame.conditions.push(status(id));
+    act(b,"end",1,pc);
+    act(b,"advance",1,pc);
+    assert.equal(b.counter?.spell,"Mage Armor");
+    const saved=JSON.parse(JSON.stringify(b));
+    act(saved,{kind:"counter",tier:3},1,pc);
+    assert.equal(pc.spells.slotsUsed[3],1);
+    assert.equal(saved.frame.conditions.some(c=>c.id===id),id==="greater_invisibility");
+    assert.equal(!!saved.frame.focus,id==="greater_invisibility");
+    assert.equal(saved.frame.enemies[0].conditions.some(c=>c.id==="mage_armor"),false);
+  }
+});
+
+test("Slow delaying a cast ends ordinary Invisibility immediately, preserving other targets",()=>{
+  for(const shared of [true,false]){
+    const b=fixture(),f=b.frame,pc={...hero,class:"wizard",spells:{prepared:["Magic Missile"],slotsMax:{1:1},slotsUsed:{}}};
+    f.focus={...focus("invisibility"),spellLevel:3};
+    f.conditions.push(status("invisibility"),status("slow","e"));
+    if(shared)companion(b).conditions.push(status("invisibility"));
+    act(b,{kind:"cast",spell:"Magic Missile",tier:1,target:"e"},11,pc);
+    assert.ok(b.delayedCast);
+    assert.equal(pc.spells.slotsUsed[1],1);
+    assert.equal(f.conditions.some(c=>c.id==="invisibility"),false);
+    assert.equal(!!f.focus,shared);
+  }
+});
