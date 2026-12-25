@@ -3,7 +3,7 @@ import type {HexCell,ObjectType} from "../mapEngine";
 import type {Battle} from "./battle";
 
 export type Cover=0|2|5|"total";
-export type SightMap={q:number;r:number;rows:string[]};
+export type SightMap={q:number;r:number;rows:string[];dark?:{playerRange:number;lights:(Hex&{radius:number})[]}};
 const barriers=new Set<ObjectType>(["boulder","ruins_wall","tent","shipwreck"]);
 const thick=new Set<ObjectType>(["tree_oak","tree_pine","rock_large","ruins_pillar","cave_stalagmite","statue","wagon"]);
 const low=new Set<ObjectType>(["tree_dead","rock_small","barrel","crate","well","altar","chest","cave_crystal"]);
@@ -98,4 +98,11 @@ export function spread(map:SightMap|undefined,center:Hex,feet:number){
 export function visible(observer:Set<string>,target:Set<string>){
   if(observer.has("blinded")||observer.has("blindness")||target.has("hidden"))return false;
   return target.has("faerie_fire")||!["invisible","invisibility","greater_invisibility"].some(k=>target.has(k));
+}
+
+// Darkness is evaluated at the target. A combatant in shadow can see
+// someone in torchlight even when the reverse is not true.
+export function litOrInRange(map:SightMap|undefined,from:Hex,to:Hex,range=map?.dark?.playerRange??0){
+  return !map?.dark||hexDistance(from,to)*5<=range||map.dark.lights.some(light=>
+    hexDistance(light,to)<=light.radius&&traceCover(map,light,to)!=="total");
 }

@@ -35,11 +35,14 @@ export const command=z.discriminatedUnion("kind",[
   z.object({kind:z.literal("opportunity"),choice:z.enum(["strike","pass"])}).strict(),
   z.object({kind:z.literal("disengage"),bonus:z.boolean()}).strict(),
   z.object({kind:z.literal("react"),choice:z.enum(["shield","dodge","pass"])}).strict(),
-  z.object({kind:z.literal("cast"),spell:id,tier:z.number().int().min(0).max(9),target:id}).strict(),
+  z.object({kind:z.literal("cast"),spell:id,tier:z.number().int().min(0).max(9),target:id,targets:z.array(id).min(1).max(11).optional()}).strict(),
   z.object({kind:z.literal("ability"),name:z.enum(["Dodge","Rage","Second Wind","Lay on Hands"])}).strict(),
   z.object({kind:z.literal("drink"),name:id}).strict(),
   z.object({kind:z.literal("stabilize"),target:id}).strict(),
   z.object({kind:z.literal("grapple"),target:id}).strict(),
+  z.object({kind:z.literal("ready")}).strict(),
+  z.object({kind:z.literal("help"),target:id,ally:id}).strict(),
+  z.object({kind:z.literal("escape")}).strict(),
   z.object({kind:z.literal("release")}).strict(),
   z.object({kind:z.literal("shove"),target:id,mode:z.enum(["push","prone"])}).strict(),
   z.object({kind:z.literal("strike"),target:id}).strict(),
@@ -63,9 +66,13 @@ export type Battle={
   disengaged?:boolean;
   spentReactions?:string[];
   walk?:Hex[];
-  opportunity?:{mover:string;target:string;path:Hex[];weapon:string;name:string};
+  ready?:{weapon:string;reach:number};
+  opportunity?:{readied?:boolean;mover:string;target:string;path:Hex[];weapon:string;name:string};
   resources?:Setup["resources"];
   deathSaves?:Record<string,import("../combat").DeathSaveState>;
+  regeneration?:Record<string,"pending"|"blocked">;
+  sequence?:{actor:string;target:string;weapons:string[]};
+  help?:{target:string;ally:string};
   pending?:PendingHit;reacted?:boolean;partyResources:Record<string,{used:Record<string,number>;wind:boolean}>;
   salt:string;levels:number[];
 
@@ -119,4 +126,8 @@ export function approach(start:Hex,target:Hex,terrain:Record<string,number>,occu
     pos=step;steps.push(step);
   }
   return {pos,cost,steps};
+}
+
+export function stillFighting(b:Battle,a:Frame["enemies"][number]){
+  return a.currentHp>0||b.regeneration?.[a.id]==="pending";
 }

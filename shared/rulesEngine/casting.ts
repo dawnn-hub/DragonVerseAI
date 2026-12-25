@@ -22,3 +22,13 @@ export function nextCast(edition:Rules["edition"],prior:CastHistory|undefined,bo
   if(edition==="2024" && prior?.slotSpell&&slot) return null;
   return {bonusSpell:bonus||!!prior?.bonusSpell,slotSpell:slot||!!prior?.slotSpell};
 }
+
+// Only spells with independently assigned projectiles accept a target list.
+export function projectileCount(spell:string,tier:number,level:number){
+  switch(spell.trim().toLowerCase().replace(/[-_ ]+/g," ")){
+    case "magic missile":return tier+2;
+    case "scorching ray":return tier+1;
+    case "eldritch blast":return 1+Number(level>=5)+Number(level>=11)+Number(level>=17);
+    default:return 0;
+  }
+}

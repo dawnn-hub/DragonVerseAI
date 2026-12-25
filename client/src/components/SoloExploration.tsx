@@ -1,4 +1,4 @@
-import {sightMap,traceCover,type SightMap,type Cover} from "@shared/rulesEngine/cover";
+import {litOrInRange,sightMap,traceCover,type SightMap,type Cover} from "@shared/rulesEngine/cover";
 import {reachable,key as movementKey} from "@shared/rulesEngine/battle";
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { Button } from '@/components/ui/button';
@@ -1004,8 +1004,9 @@ export function SoloExploration({
   const shot=(from:{q:number;r:number},to:{q:number;r:number})=>{
     const cover:Cover=traceCover(sight,from,to,bodies);
     const distance=5*hexDistance(from.q,from.r,to.q,to.r);
-    const label=cover==="total"?"Total cover · blocked":cover===5?"¾ cover · +5 AC":cover===2?"Half cover · +2 AC":"Clear";
-    return <span className={cover==="total"?"text-red-300":cover?"text-amber-300":"text-emerald-300"}>{distance} ft · {label}</span>;
+    const dark=!litOrInRange(sight,from,to);
+    const label=cover==="total"?"Total cover · blocked":cover===5?"¾ cover · +5 AC":cover===2?"Half cover · +2 AC":dark?"Open path":"Clear";
+    return <span className={cover==="total"||dark?"text-red-300":cover?"text-amber-300":"text-emerald-300"}>{distance} ft · {label}{dark&&cover!=="total"?" · Unseen in darkness":""}</span>;
   };
   const maxMovementPoints = character.speed / 5;
   

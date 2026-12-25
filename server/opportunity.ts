@@ -1,5 +1,8 @@
+import {attackVision,observer,sees} from "./battleVision";
+import {monsterDamage} from "./monsterDamage";
+import {consumeHelp} from "./firstAid";
 import {needsBothHands} from "./grapple";
-import {coverBetween,requirePath,visible} from "@shared/rulesEngine/cover";
+import {coverBetween,requirePath} from "@shared/rulesEngine/cover";
 import {hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
 import {innParty} from "@shared/innParty";
@@ -15,9 +18,9 @@ type Engine=ReturnType<typeof createResolver>;
 
 function canSeeAndReact(b:Battle,a:Actor,mover:Actor){
   if(!a.currentHp||b.spentReactions?.includes(a.id)||coverBetween(b,a.position,mover.position)==="total")return false;
-  const ids=active(a.conditions),target=active(mover.conditions);
+  const ids=active(a.conditions);
   if(cannotAct(ids)||["no_reactions","slow","surprised"].some(id=>ids.has(id)))return false;
-  return visible(ids,target);
+  return sees(b,a,mover);
 }
 
 function leaving(a:Actor,mover:Actor,next:Hex,reach:number){
@@ -31,9 +34,26 @@ export function monsterReaction(b:Battle,a:Actor,mover:Actor,next:Hex){
     leaving(a,mover,next,w.reach??(w.range.type==="melee"?w.range.normal:5)));
 }
 
+export function reactionWeapon(b:Battle,hero:Character){
+  return meleeProfile(b.grip&&needsBothHands(hero)?{...hero,equipment:{},inventory:[]}:hero);
+}
+
+export function onEntry(b:Battle,hero:Character,player:Actor,mover:Actor,prior:Hex,path:Hex[],target:string,r:Engine){
+  const ready=b.ready;
+  if(!ready||b.reacted||hexDistance(player.position,prior)*5<=ready.reach||
+    hexDistance(player.position,mover.position)*5>ready.reach||!canSeeAndReact(b,player,mover))return false;
+  const weapon=reactionWeapon(b,hero);
+  if(weapon.name!==ready.weapon||weapon.reach!==ready.reach)return false;
+  const name=b.monsters.find(x=>x.id===mover.id)!.name;
+  b.opportunity={readied:true,mover:mover.id,name,path,target,weapon:weapon.name};
+  b.phase="reaction";
+  r.events.push({kind:"reaction",message:name+" entered your reach"});
+  return true;
+}
+
 export function offerStrike(b:Battle,hero:Character,player:Actor,mover:Actor,path:Hex[],target:string,r:Engine){
   if(b.reacted||!canSeeAndReact(b,player,mover))return false;
-  const weapon=meleeProfile(b.grip&&needsBothHands(hero)?{...hero,equipment:{},inventory:[]}:hero);
+  const weapon=reactionWeapon(b,hero);
   if(!leaving(player,mover,path[0],weapon.reach))return false;
   const name=b.monsters.find(x=>x.id===mover.id)!.name;
   b.opportunity={mover:mover.id,name,path,target,weapon:weapon.name};
@@ -51,11 +71,11 @@ export function strikeLeavingEnemy(b:Battle,hero:Character,a:Actor,r:Engine,die:
   const hit=resolveStrike(attacker,{battle:b.id,round:b.round,slot:0,...b.rules,
     playerCombatPosition:b.position,playerConditions:f.conditions,playerIsRaging:f.raging,
     allies:f.party.filter(x=>x.currentHp&&!cannotAct(active(x.conditions))).map(x=>x.position),
-    hostiles:[],enemy:{...def,...a,specialResistances:[]}},die,false,true,requirePath(b,b.position,a.position));
+    hostiles:[],enemy:{...def,...a,specialResistances:[]}},die,false,true,requirePath(b,b.position,a.position),monsterDamage(b,a),attackVision(b,observer(b),a));
   b.reacted=true;
   f.conditions=f.conditions.filter(s=>s.id!=="invisibility"&&s.id!=="true_strike");
   a.currentHp=hit.hp;a.temporaryHp=hit.temporaryHp;
-  r.events.push({kind:"reaction",message:"Opportunity attack · "+hero.name},...hit.events);
+  r.events.push({kind:"reaction",message:(b.opportunity?.readied?"Readied attack":"Opportunity attack")+" · "+hero.name},...hit.events);
 }
 
 export function companionReactions(b:Battle,mover:Actor,next:Hex,player:Actor,r:Engine){
@@ -71,8 +91,8 @@ export function companionReactions(b:Battle,mover:Actor,next:Hex,player:Actor,r:
     }
     (b.spentReactions??=[]).push(a.id);
     r.events.push({kind:"reaction",message:npc.name+" · Opportunity attack"});
-    const attack=r.attack({actor:npc.name,target:def.name,weapon:weapon.name,ac:def.ac,close:true,
-      mods:[{name:"Attack",value:weapon.toHit}],attacker:a.conditions,defender:mover.conditions});
+    const attack=r.attack({...attackVision(b,a,mover),actor:npc.name,target:def.name,weapon:weapon.name,ac:def.ac,close:true,
+      mods:[{name:"Attack",value:weapon.toHit}],advantages:consumeHelp(b,a.id,mover.id),attacker:a.conditions,defender:mover.conditions});
     a.conditions=a.conditions.filter(s=>s.id!=="invisibility"&&s.id!=="true_strike");
     if(!attack.hit)continue;
     const type=damageType(weapon.name);
@@ -80,9 +100,6 @@ export function companionReactions(b:Battle,mover:Actor,next:Hex,player:Actor,r:
     if(cls==="rogue"&&attack.mode!=="low"&&(attack.mode==="high"||[player,...b.frame.party].some(x=>
       x.id!==a.id&&x.currentHp&&!cannotAct(active(x.conditions))&&hexDistance(x.position,mover.position)<=1)))
       parts.push({name:"Sneak Attack",type,dice:Math.ceil(npc.level/2)+"d6"});
-    const result=r.damage(parts,{...def,...mover},{critical:attack.critical});
-    mover.currentHp=Math.max(0,mover.currentHp-result.hpLoss);
-    mover.temporaryHp=result.temporaryHp;
-    if(!mover.currentHp)r.events.push({kind:"effect",message:def.name+" is defeated!"});
+    monsterDamage(b,mover)(r,parts,{critical:attack.critical});
   }
 }

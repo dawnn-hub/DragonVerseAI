@@ -1,10 +1,13 @@
-import {coverBetween,requirePath,spread,visible} from "@shared/rulesEngine/cover";
+import {attackVision,sees,threatens} from "./battleVision";
+import {monsterDamage} from "./monsterDamage";
+import {grapplePenalty} from "@shared/rulesEngine/resolution";
+import {coverBetween,requirePath,spread} from "@shared/rulesEngine/cover";
 import {calculateACWithBreakdown,getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
 import {hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {BUFF_REGISTRY,SPELL_TO_BUFF_MAP} from "@shared/data/buffRegistry";
 import {getSpellByName} from "@shared/data/spellRegistry";
 import {MONSTER_REGISTRY} from "@shared/monsterRegistry";
-import {nextCast,spellBudget} from "@shared/rulesEngine/casting";
+import {nextCast,spellBudget,projectileCount} from "@shared/rulesEngine/casting";
 import {active,cannotAct,type createResolver} from "@shared/rulesEngine/resolution";
 import type {Battle,Command,Frame} from "@shared/rulesEngine/battle";
 import type {Character} from "@shared/schema";
@@ -83,12 +86,22 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
   requirePath(b,b.position,target.position);
   const needsSight=["magic missile","healing word","mass healing word","hold person","hex","hunter's mark",
     "sacred flame","vicious mockery","toll the dead","poison spray","acid splash","bane"].includes(name);
-  const seen=(a:Actor)=>!needsSight||visible(active(f.conditions),active(a.conditions));
+  const seen=(a:Actor)=>!needsSight||sees(b,self,a);
   requireRule(seen(target),"You must be able to see the target");
   const origin=area&&!selfRange&&!friend?target.position:b.position;
   const around=area&&name==="fireball"&&b.rules.edition==="2014"?spread(b.sight,origin,area.size):undefined;
   let targets=[target];
-  if(area&&!friend){
+  const projectiles=projectileCount(name,tier,hero.level);
+  if(c.targets)requireRule(projectiles&&c.targets.length===projectiles&&c.targets[0]===c.target,
+    "Assign exactly one target per projectile");
+  if(projectiles){
+    targets=(c.targets??Array<string>(projectiles).fill(c.target)).map(id=>{
+      const foe=foes.find(a=>a.id===id);
+      requireRule(foe&&seen(foe)&&feet(b.position,foe.position)<=reach,"Invalid projectile target");
+      requirePath(b,b.position,foe.position);
+      return foe;
+    });
+  }else if(area&&!friend){
     const center=selfRange&&area.type!=="line"&&area.type!=="cone"?b.position:target.position;
     targets=foes.filter(a=>inArea(b.position,center,a.position,area)&&
       (coverBetween(b,origin,a.position)!=="total"||around?.(a.position)));
@@ -109,8 +122,8 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
   const dice=damage&&calculateSpellDamage(spell,tier,hero.level,mod);
   const shared=area&&dice?r.roll(name,dice.sides,dice.dice,dice.bonus).total:undefined;
   let applied=false;
-  const threatened=foes.some(a=>feet(b.position,a.position)<=5&&!cannotAct(active(a.conditions))&&!active(a.conditions).has("blinded"));
-  for(const a of targets){
+  const threatened=foes.some(a=>threatens(b,a,self));
+  for(const [index,a] of targets.entries()){
     const info=b.initiative.combatants.find(t=>t.id===a.id)!;
     const def=b.monsters.find(m=>m.id===a.id);
     const m=def&&monster(a),save=spell.save;
@@ -133,28 +146,27 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
       log(info.name+" · "+name+" for "+duration+" rounds");
       applied=true;
     }else if(dice&&damage&&def){
-      const count=name==="eldritch blast"?dice.dice:name==="scorching ray"?tier+1:name==="magic missile"?tier+2:1;
-      for(let i=0;i<count;i++){
-        const label=count===1?name:name+" "+(i+1);
-        let critical=false;
-        const attack=spell.attackType==="melee"||spell.attackType==="ranged";
-        if(attack){
-          const hit=r.attack({actor:hero.name,weapon:label,target:def.name,ac:def.ac,cover,close:feet(b.position,a.position)<=5,
-            mods:[{name:ability,value:mod},{name:"Proficiency",value:prof}],attacker:f.conditions,defender:a.conditions,
-            disadvantages:spell.attackType==="ranged"&&threatened?["enemy within 5 ft"]:[]});
-          f.conditions=f.conditions.filter(s=>s.id!=="true_strike"&&s.id!=="invisibility");
-          if(!hit.hit)continue;
-          critical=hit.critical;
-        }
-        const expression=name==="magic missile"?"1d4+1":name==="scorching ray"?"2d6":name==="eldritch blast"?"1d10":
-          shared!==undefined?String(shared):dice.dice+"d"+dice.sides+(dice.bonus>=0?"+":"")+dice.bonus;
-        const parts=[{name:label,dice:expression,type:String(damage.type),magic:true}];
-        if(attack&&a.conditions.some(s=>s.id==="hex"&&s.source===hero.id))
-          parts.push({name:"Hex",dice:"1d6",type:"necrotic",magic:true});
-        const result=r.damage(parts,{...def,...a},{critical,half:saved});
-        a.currentHp=Math.max(0,a.currentHp-result.hpLoss);
-        a.temporaryHp=result.temporaryHp;
+      const label=projectiles?name+" "+(index+1):name;
+      if(name==="magic missile"&&active(a.conditions).has("shield")){
+        log(info.name+" · Shield blocks "+label);
+        continue;
       }
+      let critical=false;
+      const attack=spell.attackType==="melee"||spell.attackType==="ranged";
+      if(attack){
+        const hit=r.attack({...attackVision(b,self,a),actor:hero.name,weapon:label,target:def.name,ac:def.ac,cover,close:feet(b.position,a.position)<=5,
+          mods:[{name:ability,value:mod},{name:"Proficiency",value:prof}],attacker:f.conditions,defender:a.conditions,
+          disadvantages:[...grapplePenalty(b.rules.edition,f.conditions,a.id),...(spell.attackType==="ranged"&&threatened?["enemy within 5 ft"]:[])]});
+        f.conditions=f.conditions.filter(s=>s.id!=="true_strike"&&s.id!=="invisibility");
+        if(!hit.hit)continue;
+        critical=hit.critical;
+      }
+      const expression=name==="magic missile"?"1d4+1":name==="scorching ray"?"2d6":name==="eldritch blast"?"1d10":
+        shared!==undefined?String(shared):dice.dice+"d"+dice.sides+(dice.bonus>=0?"+":"")+dice.bonus;
+      const parts=[{name:label,dice:expression,type:String(damage.type),magic:true}];
+      if(attack&&a.conditions.some(s=>s.id==="hex"&&s.source===hero.id))
+        parts.push({name:"Hex",dice:"1d6",type:"necrotic",magic:true});
+      monsterDamage(b,a)(r,parts,{critical,half:saved});
       log(def.name+" · "+a.currentHp+" HP remaining");
     }
   }

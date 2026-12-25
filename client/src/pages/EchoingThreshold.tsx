@@ -2,7 +2,7 @@ import {BattleLink} from "@/lib/BattleLink";
 import {approach,currentSpeed,dragCost,type Battle,type Command} from "@shared/rulesEngine/battle";
 import {QUEST_TEMPLATES as innQuests,type QuestTemplate,type ZoneTemplate,type QuestObjective,type QuestReward} from "@shared/innQuests";
 import {getSpellByName} from "@shared/data/spellRegistry";
-import {nextCast,spellBudget,type CastHistory} from "@shared/rulesEngine/casting";
+import {nextCast,spellBudget,projectileCount,type CastHistory} from "@shared/rulesEngine/casting";
 import {RollSharing} from "@/components/RollSharing";
 import type {StrikeResult} from "@shared/rulesEngine/strike";
 import {getRageUses} from "@shared/data/classAbilityRegistry";
@@ -286,6 +286,7 @@ interface CombatEnemy {
 interface CombatState {
   serverPhase?:Battle["phase"];
   walkSpeed?:number;
+  ready?:Battle["ready"];
   grip?:Battle["grip"];
   dragExtra?:number;
   sight?:Battle["sight"];
@@ -1849,7 +1850,7 @@ function applySnapshot(state:CombatState,b:Battle,lines:string[]):CombatState{
     const update=[...f.enemies,...f.party].find(x=>x.id===a.id)!;
     return {...a,...update,isActive:update.currentHp>0};
   };
-  return {...state,serverPhase:b.phase,sight:b.sight,walkSpeed:currentSpeed(b),grip:b.grip,dragExtra:dragCost(b),pendingHit:b.pending,opportunity:b.opportunity,playerUsedDisengage:!!b.disengaged,battle:b.id,turnOrder:b.initiative.combatants,
+  return {...state,serverPhase:b.phase,sight:b.sight,walkSpeed:currentSpeed(b),ready:b.ready,grip:b.grip,dragExtra:dragCost(b),pendingHit:b.pending,opportunity:b.opportunity,playerUsedDisengage:!!b.disengaged,battle:b.id,turnOrder:b.initiative.combatants,
     currentTurnIndex:b.initiative.currentIndex,initiativeState:b.initiative,roundNumber:b.round,
     playerDeathSaves:b.deathSaves?.player??{successes:0,failures:0,stable:false},
     playerCurrentHp:f.hp,playerIsUnconscious:!f.hp,playerTemporaryHp:f.temp,playerConditions:f.conditions,
@@ -1888,6 +1889,7 @@ export default function EchoingThreshold() {
     attacker:string;attack:string;total:number;ac:number;critical:boolean;shield:number|null;dodge:boolean;
   }|null>(null);
 
+  const [volley,setVolley]=useState<{battle:string;round:number;spell:string;tier:number;targets:string[]}|null>(null);
   const [turnBusy,setTurnBusy]=useState(false);
   const [turnError,setTurnError]=useState("");
   const prompt=turnBusy?null:combatState?.pendingHit??localPrompt;
@@ -5780,7 +5782,7 @@ export default function EchoingThreshold() {
   }, [getSpellcastingAbilityScore]);
 
   // Comprehensive spell resolution for combat
-  const playerAction=useCallback(async(command:Extract<Command,{kind:"cast"|"ability"|"drink"|"stabilize"|"disengage"|"stand"|"dash"|"shove"|"grapple"|"release"}>)=>{
+  const playerAction=useCallback(async(command:Extract<Command,{kind:"cast"|"ability"|"drink"|"stabilize"|"disengage"|"stand"|"dash"|"shove"|"grapple"|"release"|"escape"|"help"|"ready"}>)=>{
     if(!combatState||resolvingTurns.current)return false;
     const link=linkFor(combatState);
     if(!link)return false;
@@ -5853,6 +5855,12 @@ export default function EchoingThreshold() {
         (targetEnemy??selectedEnemy)?.id;
       if(!target){
         toast({title:"Select an enemy",description:spellEffect.areaOfEffect?"Choose an enemy to aim the area spell.":"This spell needs a target."});
+        return false;
+      }
+      const count=projectileCount(spellName,castLevel,character.level);
+      if(count>1&&combatState.battle&&combatState.enemies.filter(e=>e.currentHp>0).length>1){
+        setVolley({battle:combatState.battle,round:combatState.roundNumber,spell:spellName,tier:castLevel,
+          targets:Array<string>(count).fill(target)});
         return false;
       }
       return playerAction({kind:"cast",spell:spellName,tier:castLevel,target});
@@ -6549,12 +6557,34 @@ export default function EchoingThreshold() {
             <Button onClick={()=>{setRetryBattle(null);returnToInn()}}>Return to inn</Button>
           </div>:<span>Rolling initiative…</span>}
         </div>}
+        {volley&&combatState&&volley.battle===combatState.battle&&volley.round===combatState.roundNumber&&combatState.serverPhase==="player"&&
+          <Dialog open onOpenChange={open=>{if(!open&&!turnBusy)setVolley(null)}}>
+            <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto border-amber-800 bg-stone-950 text-amber-100">
+              <DialogHeader>
+                <DialogTitle>{volley.spell} · {volley.tier?"Level "+volley.tier:"Cantrip"}</DialogTitle>
+                <DialogDescription className="text-stone-300">Focus fire or split the attack. Choose a target for each projectile.</DialogDescription>
+              </DialogHeader>
+              {volley.targets.map((id,i)=>
+                <label key={i} className="flex items-center gap-3">
+                  <span className="text-amber-400 w-6">{i+1}</span>
+                  <select className="min-w-0 flex-1 rounded bg-stone-900 p-2 text-sm" value={id} disabled={turnBusy}
+                    onChange={event=>setVolley({...volley,targets:volley.targets.map((x,j)=>i===j?event.target.value:x)})}>
+                    {combatState.enemies.filter(e=>e.currentHp>0).map((e,j)=>
+                      <option key={e.id} value={e.id}>{j+1}. {e.name} · {e.currentHp} HP · {5*companionHexDistance(combatState.playerCombatPosition,e.position)} ft</option>)}
+                  </select>
+                </label>)}
+              <Button disabled={turnBusy} onClick={async()=>{
+                if(await playerAction({kind:"cast",spell:volley.spell,tier:volley.tier,target:volley.targets[0],targets:volley.targets}))setVolley(null);
+              }}>Cast {volley.spell}</Button>
+              <Button variant="ghost" disabled={turnBusy} onClick={()=>setVolley(null)}>Cancel</Button>
+            </DialogContent>
+          </Dialog>}
         {combatState?.opportunity&&!turnBusy&&
           <dialog ref={node=>{if(node&&!node.open)node.showModal()}} aria-labelledby="opportunity-label"
             onCancel={e=>{e.preventDefault();void advanceServer({kind:"opportunity",choice:"pass"})}}
             className="m-auto max-w-[min(26rem,92vw)] rounded-xl border border-amber-600 bg-stone-950 text-amber-50 p-5 shadow-xl backdrop:bg-black/65">
-            <h2 id="opportunity-label" className="text-xl font-serif text-amber-300">Opportunity attack</h2>
-            <p className="my-3">{combatState.opportunity.name} is leaving your reach. You can strike before it moves.</p>
+            <h2 id="opportunity-label" className="text-xl font-serif text-amber-300">{combatState.opportunity.readied?"Readied attack":"Opportunity attack"}</h2>
+            <p className="my-3">{combatState.opportunity.name} {combatState.opportunity.readied?"entered your reach. Strike now or keep your reaction.":"is leaving your reach. You can strike before it moves."}</p>
             {turnError&&<p role="alert" className="text-red-300">{turnError}</p>}
             <div className="grid gap-2">
               <Button onClick={()=>void advanceServer({kind:"opportunity",choice:"strike"})}>
@@ -6579,14 +6609,22 @@ export default function EchoingThreshold() {
           </div>
           {isPlayerTurnGlobal&&combatState.playerCurrentHp>0&&
             <div className="mt-1 flex flex-wrap justify-center gap-1 pointer-events-auto">
-              <span className="text-xs self-center text-stone-300">{Math.max(0,(combatState.walkSpeed??30)-combatState.playerMovementUsed)} ft left</span>
+              <span className="text-xs self-center text-stone-300">{active(combatState.playerConditions).has("grappled")?0:Math.max(0,(combatState.walkSpeed??30)-combatState.playerMovementUsed)} ft left</span>
               {character.class.toLowerCase()==="rogue"&&character.level>=2&&!combatState.playerBonusUsed&&
                 <Button variant="ghost" size="sm" className="h-7 text-xs text-sky-200" disabled={turnBusy}
                   onClick={()=>void playerAction({kind:"dash",bonus:true})}>Dash · Bonus</Button>}
-              {active(combatState.playerConditions).has("prone")&&
+              {active(combatState.playerConditions).has("grappled")&&
+                <Button variant="outline" size="sm" className="h-7 text-xs text-amber-200"
+                  disabled={turnBusy||combatState.playerActionUsed||!!combatState.attacksUsed}
+                  onClick={()=>void playerAction({kind:"escape"})}>Escape grapple · Action</Button>}
+              {!active(combatState.playerConditions).has("grappled")&&active(combatState.playerConditions).has("prone")&&
                 <Button variant="ghost" size="sm" className="h-7 text-xs text-rose-200"
                   disabled={turnBusy||combatState.playerMovementUsed>Math.ceil((combatState.walkSpeed??30)/2)}
                   onClick={()=>void playerAction({kind:"stand"})}>Stand · {Math.floor((combatState.walkSpeed??30)/2)} ft</Button>}
+              {!combatState.playerActionUsed&&!combatState.attacksUsed&&!combatState.playerHasUsedReaction&&
+                <Button variant="ghost" size="sm" className="h-7 text-xs text-sky-200" disabled={turnBusy}
+                  title="Use an action now. React with one melee attack when a visible enemy enters your reach before your next turn."
+                  onClick={()=>void playerAction({kind:"ready"})}>Ready melee · Action</Button>}
               {combatState.playerUsedDisengage?<span className="text-xs text-emerald-300">Disengaged until turn ends</span>:<>
                 <Button variant="ghost" size="sm" className="h-7 text-xs text-amber-200"
                   title="Leave enemy reach without provoking opportunity attacks this turn"
@@ -6598,10 +6636,12 @@ export default function EchoingThreshold() {
                     onClick={()=>void playerAction({kind:"disengage",bonus:true})}>Disengage · Bonus</Button>}
               </>}
             </div>}
+          {combatState.sight?.dark&&<p className="text-xs text-slate-300">Darkness · {combatState.sight.dark.playerRange?"Darkvision "+combatState.sight.dark.playerRange+" ft":"Light required for sight"}</p>}
+          {combatState.ready&&<p className="text-xs text-sky-200">Ready · {combatState.ready.weapon} when an enemy enters {combatState.ready.reach} ft</p>}
           {combatState.grip&&<div className="flex flex-wrap items-center justify-center gap-2 text-xs text-amber-100 mt-1">
             <span>Holding {combatState.enemies.find(a=>a.id===combatState.grip?.target)?.name} · {combatState.grip.light?"Full speed":
               combatState.dragExtra?"+5 ft per hex":"Half speed"}</span>
-            {isPlayerTurnGlobal&&<Button variant="outline" size="sm" className="h-7 text-xs pointer-events-auto"
+            {combatState.serverPhase!=="reaction"&&<Button variant="outline" size="sm" className="h-7 text-xs pointer-events-auto"
               disabled={turnBusy} onClick={()=>void playerAction({kind:"release"})}>Release · Free</Button>}
           </div>}
           {isPlayerTurnGlobal&&selectedEnemy&&combatState.playerCurrentHp>0&&!combatState.playerActionUsed&&
@@ -6616,6 +6656,11 @@ export default function EchoingThreshold() {
               <Button variant="ghost" size="sm" className="h-7 text-xs text-amber-200"
                 disabled={turnBusy||active(selectedEnemy.conditions).has("prone")}
                 onClick={()=>void playerAction({kind:"shove",target:selectedEnemy.id,mode:"prone"})}>Knock prone</Button>
+              {!combatState.attacksUsed&&combatState.companions?.filter(c=>c.currentHp>0).map(c=>
+                <Button key={c.id} variant="ghost" size="sm" className="h-7 text-xs text-sky-200"
+                  title="Spend your action to grant advantage on this ally’s first attack roll against this foe before your next turn."
+                  disabled={turnBusy} onClick={()=>void playerAction({kind:"help",target:selectedEnemy.id,ally:c.id})}>
+                  Help {c.name} · Action</Button>)}
             </div>}
           {combatState.playerIsUnconscious&&<p className="text-sm text-red-200 mt-1">
             {combatState.playerDeathSaves.dead?"Dead":combatState.playerDeathSaves.stable?"Stable":"Death saves · "+combatState.playerDeathSaves.successes+" successes · "+combatState.playerDeathSaves.failures+" failures"}

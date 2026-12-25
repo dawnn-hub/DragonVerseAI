@@ -643,3 +643,166 @@ for(const edition of ["2014","2024"]){
   assert.equal(attack.kept,edition==="2024"?1:4);
 }
 console.log("Grapple, escape, prone, forced separation, drag costs, interrupts and reload passed");
+
+function enemyAction(template){
+  const state=lane(),{battle,enemy,act}=state;
+  battle.monsters[0].template=template;
+  const turn=die=>{
+    battle.phase="others";
+    battle.initiative.currentIndex=battle.initiative.combatants.findIndex(t=>t.id===enemy.id);
+    return act({kind:"advance"},die);
+  };
+  return {...state,turn};
+}
+for(const [template,count] of [["bandit_captain",3],["owlbear",2],["troll",3]]){
+  const {battle,turn,pc,map}=enemyAction(template);
+  const first=turn(()=>10);
+  assert.equal(first.phase,"reaction");
+  assert.equal(battle.sequence.weapons.length,count-1);
+  const saved=structuredClone(battle);
+  const resumed=advanceBattle(saved,map,pc,{kind:"react",choice:"shield"},()=>10);
+  assert.equal(resumed.events.filter(e=>e.kind==="attack").length,count-1);
+  assert.equal(saved.frame.hp,21);
+  assert.equal(pc.spells.slotsUsed[1],1);
+  assert.ok(!saved.sequence&&!saved.pending);
+}
+{
+  const {battle,turn,act}=enemyAction("bandit_captain");
+  turn(()=>10);
+  const next=act({kind:"react",choice:"pass"},s=>s===20?10:1);
+  assert.equal(next.phase,"reaction");
+  assert.equal(battle.frame.hp,17);
+  assert.deepEqual(battle.sequence.weapons,["Dagger"]);
+  act({kind:"react",choice:"shield"},()=>1);
+  assert.equal(battle.frame.hp,17);
+}
+{
+  const {battle,turn,pc}=enemyAction("troll");
+  battle.frame.hp=1;
+  pc.spells={};
+  const result=turn(s=>s===20?15:1);
+  assert.equal(result.phase,"lost");
+  assert.equal(battle.deathSaves.player.failures,4);
+  assert.equal(battle.deathSaves.player.dead,true);
+}
+{
+  const {pc,enemy,act,turn,battle,map}=enemyAction("zombie");
+  pc.inventory=[{name:"Longsword",type:"weapon",equipped:true,damage:"1d8 slashing"}];
+  enemy.position={q:3,r:0};enemy.currentHp=1;
+  Object.assign(map,{"1,0":5,"2,0":5,"3,0":5});
+  act({kind:"ready"});
+  assert.throws(()=>act({kind:"ready"}));
+  turn(()=>1);
+  assert.ok(battle.opportunity?.readied);
+  assert.equal(enemy.position.q,1);
+  const reload=structuredClone(battle);
+  const attack=advanceBattle(reload,map,pc,{kind:"opportunity",choice:"strike"},s=>s);
+  assert.equal(attack.phase,"won");
+  assert.ok(!reload.ready);
+  const pass=act({kind:"opportunity",choice:"pass"},()=>1);
+  assert.equal(pass.events.filter(e=>e.kind==="attack").length,1);
+  assert.ok(!battle.opportunity);
+}
+for(const edition of ["2014","2024"]){
+  const {enemy,act,turn,battle}=enemyAction("zombie");
+  battle.rules.edition=edition;
+  battle.frame.enemies.push({...structuredClone(enemy),position:{q:0,r:1},id:"backup"});
+  battle.frame.conditions.push({id:"prone",name:"Prone",duration:-1,source:"test"});
+  const dice=edition==="2014"?[20,1]:[1];
+  turn(()=>dice.shift()??1);
+  battle.phase="player";
+  assert.ok(battle.frame.conditions.some(c=>c.id==="grappled"));
+  assert.throws(()=>act({kind:"stand"}));
+  assert.throws(()=>act(walk));
+  const escape=[20,1];
+  act({kind:"escape"},()=>escape.shift());
+  assert.equal(battle.frame.action,true);
+  assert.ok(!battle.frame.conditions.some(c=>c.id==="grappled"));
+  act({kind:"stand"});
+}
+console.log("Multiattack, reaction chains, damage at zero, readied attacks and enemy grapples passed");
+{
+  const {battle,enemy,act,pc}=enemyAction("zombie");
+  pc.inventory=[{name:"Longsword",type:"weapon",equipped:true,damage:"1d8 slashing"}];
+  enemy.currentHp=1;
+  const dice=[16,3,18];
+  const save=act({kind:"strike",target:enemy.id},()=>dice.shift());
+  assert.equal(save.strike.hp,1);
+  assert.ok(save.events.some(e=>e.name?.includes("Undead Fortitude")));
+  battle.frame.action=false;battle.slots=0;
+  const crit=act({kind:"strike",target:enemy.id},s=>s);
+  assert.equal(crit.phase,"won");
+  assert.ok(!crit.events.some(e=>e.name?.includes("Undead Fortitude")));
+}
+{
+  const {battle,pc,act,enemy,turn}=enemyAction("troll");
+  pc.inventory=[{name:"Longsword",type:"weapon",equipped:true,damage:"1d8 slashing"}];
+  enemy.currentHp=1;battle.monsters[0].maxHp=84;
+  const down=act({kind:"strike",target:enemy.id},s=>s);
+  assert.equal(down.strike.hp,0);
+  assert.equal(down.phase,"player");
+  assert.equal(battle.regeneration[enemy.id],"pending");
+  turn(()=>1);
+  assert.equal(enemy.currentHp,10);
+  battle.phase="player";battle.frame.action=false;battle.slots=0;
+  pc.int=18;pc.spells={cantripsKnown:["Fire Bolt"]};
+  const burn=act({kind:"cast",spell:"Fire Bolt",tier:0,target:enemy.id},s=>s);
+  assert.equal(burn.phase,"won");
+  assert.equal(battle.regeneration[enemy.id],"blocked");
+}
+{
+  const fighter=innParty(5).find(c=>c.class==="Fighter");
+  const id="companion-"+fighter.id;
+  const {battle,terrain}=createBattle(hero,{...input,party:[{...fighter,id,currentHp:fighter.maxHp}]},()=>10);
+  const enemy=battle.frame.enemies[0];
+  battle.phase="player";
+  enemy.position={q:1,r:0};enemy.currentHp=100;
+  battle.frame.party[0].position={q:1,r:-1};
+  for(const e of battle.frame.enemies.slice(1))e.currentHp=0;
+  const help={kind:"help",ally:id,target:enemy.id};
+  const act=c=>advanceBattle(battle,terrain,hero,c,()=>1);
+  act(help);
+  assert.throws(()=>act(help));
+  battle.phase="others";
+  battle.initiative.currentIndex=battle.initiative.combatants.findIndex(a=>a.id===id);
+  const result=act({kind:"advance"});
+  const attacks=result.events.filter(e=>e.kind==="roll"&&e.sides===20);
+  assert.deepEqual(attacks.map(e=>e.faces.length),[2,1]);
+  assert.ok(!battle.help);
+}
+console.log("Undead Fortitude, troll regeneration and suppression, and single-use Help passed");
+{
+  const {battle,enemy,act,pc,f}=fixture();
+  const other={...structuredClone(enemy),id:"second",position:{q:0,r:3}};
+  f.enemies.push(other);
+  battle.monsters.push({...battle.monsters[0],id:other.id});
+  battle.initiative.combatants.push({...battle.initiative.combatants.find(x=>x.id===enemy.id),id:other.id});
+  const cmd={kind:"cast",spell:"Magic Missile",tier:1,target:enemy.id,targets:[enemy.id,other.id,enemy.id]};
+  assert.throws(()=>act({...cmd,targets:[enemy.id]}));
+  assert.throws(()=>act({...cmd,targets:[enemy.id,other.id,"missing"]}));
+  other.position.r=40;
+  assert.throws(()=>act(cmd));
+  assert.equal(f.action,false);
+  assert.deepEqual(pc.spells.slotsUsed,{});
+  other.position.r=3;
+  act(cmd);
+  assert.deepEqual([enemy.currentHp,other.currentHp],[56,58]);
+  assert.deepEqual(pc.spells.slotsUsed,{1:1});
+}
+{
+  const {battle,pc,cast,enemy}=fixture();
+  battle.sight={q:0,r:0,rows:["....."],dark:{playerRange:10,lights:[]}};
+  assert.throws(()=>cast("Magic Missile",1),/see/);
+  assert.deepEqual(pc.spells.slotsUsed,{});
+  battle.sight.dark.lights=[{q:4,r:0,radius:1}];
+  cast("Magic Missile",1);
+  assert.equal(enemy.currentHp,54);
+}
+{
+  const {battle,enemy,turn}=enemyAction("spider");
+  battle.frame.conditions.push({id:"invisibility",name:"Invisible",duration:-1,source:"test"});
+  enemy.conditions.push({id:"blinded",name:"Blind",duration:-1,source:"test"});
+  const result=turn(()=>1);
+  assert.equal(result.events.find(e=>e.kind==="roll").faces.length,1);
+}
+console.log("Split projectiles, invalid target rollback, light and blindsight passed");

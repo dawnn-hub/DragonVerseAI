@@ -41,3 +41,10 @@ export function tendCompanion(b:Battle,hero:Character,id:string,r:Engine){
   stabilize(b,r,hero.name,target,bonus,b.frame.conditions);
   b.frame.action=true;
 }
+
+// Help applies only to the designated ally's first attack roll, hit or miss.
+export function consumeHelp(b:Battle,ally:string,target:string){
+  if(b.help?.ally!==ally||b.help.target!==target)return [];
+  delete b.help;
+  return ["Help"];
+}

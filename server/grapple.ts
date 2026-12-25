@@ -1,5 +1,5 @@
 import {hexDistance} from "@shared/combatAI";
-import {getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
+import {getAbilityMod,getProficiencyBonus,calculateSavingThrow} from "@shared/combatStats";
 import {equippedWeapon} from "@shared/expedition";
 import {MONSTER_REGISTRY,type MonsterRegistryEntry} from "@shared/monsterRegistry";
 import {currentSpeed,type Battle,type Frame} from "@shared/rulesEngine/battle";
@@ -95,6 +95,15 @@ export function release(b:Battle,events:Trace,reason:string){
 }
 
 export function checkGrip(b:Battle,events:Trace){
+  b.frame.conditions=b.frame.conditions.filter(c=>{
+    if(c.id!=="grappled")return true;
+    const source=b.frame.enemies.find(a=>a.id===c.source);
+    if(!source)return true;
+    if(source.currentHp&&!cannotAct(active(source.conditions))&&hexDistance(b.position,source.position)<=1&&
+      !["won","left","lost"].includes(b.phase))return true;
+    events.push({kind:"effect",message:"The enemy releases you"});
+    return false;
+  });
   if(!b.grip)return;
   const a=b.frame.enemies.find(x=>x.id===b.grip!.target);
   if(!b.frame.hp||cannotAct(active(b.frame.conditions)))release(b,events,"grappler incapacitated");
@@ -118,4 +127,50 @@ export function tryEscape(b:Battle,hero:Character,a:Actor,r:Engine){
   if(escaped)release(b,r.events,def.name+" escaped");
   else r.events.push({kind:"effect",message:def.name+" remains grappled"});
   return true;
+}
+
+function defendGrip(b:Battle,hero:Character,r:Engine){
+  const skills=(hero.skills??{}) as Record<string,{proficient?:boolean;expertise?:boolean}>;
+  const score=(name:string,stat:number)=>{
+    const skill=skills[name.toLowerCase()]??skills[name];
+    return getAbilityMod(stat)+getProficiencyBonus(hero.level)*(skill?.expertise?2:skill?.proficient?1:0);
+  };
+  const str=score("Athletics",hero.str),dex=score("Acrobatics",hero.dex);
+  if(str>=dex||b.frame.raging&&str+3>=dex)return athletics(b,hero,r);
+  return abilityCheck(r,hero.name+" · Acrobatics",dex,active(b.frame.conditions));
+}
+
+// A zombie can use its free hand to pin a prone adventurer for nearby
+// allies. It spends the whole action and cannot grab as an opportunity attack.
+export function grabProneHero(b:Battle,hero:Character,a:Actor,r:Engine){
+  const f=b.frame,ids=active(f.conditions);
+  if(!f.hp||!ids.has("prone")||ids.has("grappled")||hexDistance(b.position,a.position)!==1)return false;
+  const m=MONSTER_REGISTRY[b.monsters.find(x=>x.id===a.id)!.template];
+  if(m.id!=="zombie"||!f.enemies.some(x=>x.id!==a.id&&x.currentHp&&hexDistance(x.position,b.position)<=2))return false;
+  const str=getAbilityMod(m.abilityScores.str),dc=8+2+str;
+  let success:boolean;
+  if(b.rules.edition==="2024"){
+    const s=calculateSavingThrow(hero,"str"),d=calculateSavingThrow(hero,"dex");
+    const strength=s>=d||ids.has("restrained")||f.raging;
+    success=!r.save(hero.name,strength?"str":"dex",strength?s:d,dc,f.raging?
+      [...f.conditions,{id:"rage",name:"Rage",duration:1,source:hero.id}]:f.conditions);
+  }else success=cannotAct(ids)||abilityCheck(r,m.name+" · Athletics",m.skills?.athletics??str,active(a.conditions))>defendGrip(b,hero,r);
+  if(success)f.conditions.push({id:"grappled",name:"Grappled",source:a.id,duration:-1,saveDC:dc});
+  r.events.push({kind:"effect",message:success?m.name+" grapples "+hero.name:hero.name+" avoids the grapple"});
+  return true;
+}
+
+export function escapeGrip(b:Battle,hero:Character,r:Engine){
+  const f=b.frame,hold=f.conditions.find(c=>c.id==="grappled");
+  const a=f.enemies.find(x=>x.id===hold?.source&&x.currentHp);
+  if(!hold||!a)throw new RangeError("No enemy hold to escape");
+  if(f.action||b.slots)throw new RangeError("Action already spent");
+  const m=MONSTER_REGISTRY[b.monsters.find(x=>x.id===a.id)!.template];
+  const result=defendGrip(b,hero,r);
+  const preview=b.rules.edition==="2024";
+  const target=preview?hold.saveDC!:abilityCheck(r,m.name+" · Athletics",m.skills?.athletics??getAbilityMod(m.abilityScores.str),active(a.conditions));
+  const free=preview?result>=target:result>target;
+  if(free)f.conditions=f.conditions.filter(c=>c!==hold);
+  f.action=true;
+  r.events.push({kind:"effect",message:"Escape · "+result+" vs "+target+(free?" · free":" · still grappled")});
 }

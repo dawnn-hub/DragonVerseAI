@@ -48,9 +48,10 @@ export function effectiveAC(base:number,list:Status[]=[],mageBase=base){
 export type Attack={
   actor:string;target:string;weapon:string;ac:number;mods:Modifier[];
   attacker?:Status[];defender?:Status[];close:boolean;advantages?:string[];disadvantages?:string[];
+  attackerSees?:boolean;defenderSees?:boolean;
   mageBase?:number;cover?:0|2|5;criticalAt?:number;reaction?:"shield"|"uncanny_dodge";
 };
-export type DamageOptions={critical?:boolean;half?:boolean;uncanny?:boolean;flat?:Modifier[]};
+export type DamageOptions={onDamage?:(type:string)=>void;critical?:boolean;half?:boolean;uncanny?:boolean;flat?:Modifier[]};
 export function createResolver(die:Die, rules:Rules=defaults) {
   const events:Trace=[];
   function roll(name:string,sides:number,count=1,bonus=0,mode:"high"|"low"|"sum"="sum"){
@@ -87,13 +88,15 @@ export function createResolver(die:Die, rules:Rules=defaults) {
     const own=active(a.attacker), target=active(a.defender);
     const good=[...(a.advantages??[])],bad=[...(a.disadvantages??[])];
     const unseen=(s:Set<string>)=>!s.has("faerie_fire")&&["invisible","invisibility","greater_invisibility"].some(k=>s.has(k));
-    if(unseen(own)) good.push("unseen attacker");
-    if(unseen(target)) bad.push("unseen target");
-    for(const key of ["blinded","blindness","prone","restrained","poisoned","frightened"]) if(own.has(key)) bad.push(key);
-    for(const key of ["blinded","blindness","restrained","stunned","paralyzed","hold_person","petrified","unconscious","faerie_fire"]) if(target.has(key)) good.push(key);
+    const attackerSees=a.attackerSees??(!own.has("blinded")&&!own.has("blindness")&&!unseen(target));
+    const defenderSees=a.defenderSees??(!target.has("blinded")&&!target.has("blindness")&&!unseen(own));
+    if(!defenderSees)good.push("unseen attacker");
+    if(!attackerSees)bad.push("unseen target");
+    for(const key of ["prone","restrained","poisoned","frightened"]) if(own.has(key)) bad.push(key);
+    for(const key of ["restrained","stunned","paralyzed","hold_person","petrified","unconscious","faerie_fire"]) if(target.has(key)) good.push(key);
     if(target.has("prone")) (a.close?good:bad).push("prone target");
     if(target.has("blur")) bad.push("blur");
-    if(target.has("dodge")&&!cannotAct(target)&&!unseen(own)&&!target.has("restrained")&&!target.has("grappled")) bad.push("dodge");
+    if(target.has("dodge")&&!cannotAct(target)&&defenderSees&&!target.has("restrained")&&!target.has("grappled")) bad.push("dodge");
     if(own.has("true_strike")) good.push("true strike");
     const title=a.actor+" · "+a.weapon+" → "+a.target;
     const test=check(title,a.mods,own,good,bad);
@@ -103,7 +106,7 @@ export function createResolver(die:Die, rules:Rules=defaults) {
     let reaction:Attack["reaction"];
     const canReact=hit&&!cannotAct(target)&&!target.has("no_reactions")&&!target.has("slow")&&!target.has("surprised");
     const canShield=canReact&&!naturalCrit&&test.total<ac+5&&!target.has("shield");
-    const canDodge=canReact&&!target.has("blinded")&&!target.has("blindness")&&!unseen(own);
+    const canDodge=canReact&&defenderSees;
     if(a.reaction==="shield"&&canShield){
       reaction="shield"; hit=false;
       events.push({kind:"reaction",message:"Shield interrupts the hit · AC "+ac+" → "+(ac+5)});
@@ -166,6 +169,7 @@ export function createResolver(die:Die, rules:Rules=defaults) {
         events.push({kind:"reaction",message:"Uncanny Dodge halves "+packet.type+" to "+packet.amount});
       }
       const result=resolveDamage({...packet,source:"combat"},resistances as DamageTypeId[],immunities as DamageTypeId[],vulnerabilities as DamageTypeId[],defense.specialResistances);
+      if(result.finalAmount>0)options.onDamage?.(packet.type);
       total+=result.finalAmount;
       events.push({kind:"damage",message:packet.type+" "+packet.amount+(options.half?" after save":"")+" · "+(result.modifierReason??"normal")+" → "+result.finalAmount});
     }
@@ -182,4 +186,8 @@ export function createResolver(die:Die, rules:Rules=defaults) {
     return check(name+" · Death save",[],active(list),[],[],true);
   }
   return {events,attack,save,damage,concentration,roll,deathRoll};
+}
+
+export function grapplePenalty(edition:Rules["edition"],conditions:Status[],target:string){
+  return edition==="2024"&&conditions.some(c=>c.id==="grappled"&&c.duration!==0&&c.source!==target)?["grappled"]:[];
 }

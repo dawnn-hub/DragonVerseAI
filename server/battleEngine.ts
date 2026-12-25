@@ -1,5 +1,9 @@
+import {getRacialTraits} from "@shared/schema";
+import {attackVision,observer,threatens} from "./battleVision";
+import {monsterDamage} from "./monsterDamage";
+import {reactionWeapon} from "./opportunity";
 import {specialAttack} from "./shove";
-import {checkGrip,release,needsBothHands} from "./grapple";
+import {checkGrip,release,needsBothHands,escapeGrip} from "./grapple";
 import {sightMap,requirePath} from "@shared/rulesEngine/cover";
 import {tendCompanion} from "./firstAid";
 import {resolvePlayerAction} from "./playerActions";
@@ -13,9 +17,9 @@ import {getAbilityMod,calculateMaxHP,walkingSpeed} from "@shared/combatStats";
 import {hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {MONSTER_REGISTRY,convertRegistryToCombatEnemy} from "@shared/monsterRegistry";
 import {getScaledAbilityScores,NPC_CLASS_TEMPLATES} from "@shared/npcCompanions";
-import {active,cannotAct,createResolver,type Die,type Trace} from "@shared/rulesEngine/resolution";
+import {active,cannotAct,createResolver,defaults,type Die,type Trace} from "@shared/rulesEngine/resolution";
 import {resolveStrike,type StrikeResult} from "@shared/rulesEngine/strike";
-import {currentSpeed,dragCost,key,route,type Battle,type Setup,type Command,type Receipt} from "@shared/rulesEngine/battle";
+import {stillFighting,currentSpeed,dragCost,key,route,type Battle,type Setup,type Command,type Receipt} from "@shared/rulesEngine/battle";
 import type {Character} from "@shared/schema";
 
 function requireRule(ok:unknown,message:string):asserts ok {
@@ -100,6 +104,12 @@ export function createBattle(hero:Character,input:Setup,die:Die){
   combatants.sort((a,b)=>b.initiative-a.initiative||b.dexMod-a.dexMod);
   const player=combatants[0].type==="player";
   const sight=sightMap(zone.hexes.values(),input.origin);
+  if(zone.biome==="cave"||zone.biome==="dungeon"){
+    const traits=getRacialTraits(hero.subrace||hero.race)??getRacialTraits(hero.race);
+    const lights=[...zone.hexes.values()].filter(h=>h.object==="torch"||h.pointOfInterest==="camp")
+      .map(h=>({q:h.q-input.origin.q,r:h.r-input.origin.r,radius:4}));
+    sight.dark={playerRange:traits?.darkvision??0,lights};
+  }
   const battle:Battle={sight,speed:walkingSpeed(hero,input.rules.edition),deathSaves,resources:input.resources,id:randomUUID(),partyResources,salt:input.salt,levels:input.levels,quest:input.quest,zone:input.zone,encounter:input.encounter,origin:input.origin,
     mapRevision:createHash("sha256").update(JSON.stringify({terrain,sight})).digest("hex"),rules:input.rules,revision:0,
     phase:player?"player":"opening",round:1,position,movement:0,maxHp,slots:0,sneak:false,monsters,
@@ -115,17 +125,17 @@ export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Charac
   const log=(message:string)=>events.push({kind:"effect",message});
   requireRule(b.phase!=="lost"&&b.phase!=="left"&&b.phase!=="won","Battle is closed");
   if(c.kind==="leave"){ b.phase="left";log("Party withdrew"); }
-  else if(c.kind==="advance"||c.kind==="react"||c.kind==="opportunity"){
+  else if(c.kind==="release"){
+    requireRule(b.grip,"No active hold");
+    release(b,events,"released voluntarily");
+  }else if(c.kind==="advance"||c.kind==="react"||c.kind==="opportunity"){
     events=runActor(b,terrain,hero,c,die);
   }else{
     requireRule(b.phase==="player","Wait for your turn");
     const speed=currentSpeed(b);
     const foes=f.enemies.filter(e=>e.currentHp>0);
     const allies=f.party.filter(e=>e.currentHp>0);
-    if(c.kind==="release"){
-      requireRule(b.grip,"No active hold");
-      release(b,events,"released voluntarily");
-    }else if(c.kind==="end"){
+    if(c.kind==="end"){
       const order=b.initiative;
       order.combatants[order.currentIndex].hasActed=true;
       order.currentIndex=(order.currentIndex+1)%order.combatants.length;
@@ -140,6 +150,25 @@ export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Charac
       requireRule(f.hp>0&&!cannotAct(ids),"Cannot act");
       if(c.kind==="shove"||c.kind==="grapple"){
         events=specialAttack(b,terrain,hero,c,die);
+      }else if(c.kind==="escape"){
+        const r=createResolver(die,{...defaults,...b.rules});
+        escapeGrip(b,hero,r);
+        events=r.events;
+      }else if(c.kind==="ready"){
+        requireRule(!f.action&&!b.slots&&!b.reacted,"Action or reaction already spent");
+        const {name,reach}=reactionWeapon(b,hero);
+        b.ready={weapon:name,reach};
+        f.action=true;
+        log("Ready · "+name+" when a visible enemy enters "+reach+" ft reach");
+      }else if(c.kind==="help"){
+        requireRule(!f.action&&!b.slots,"Action already spent");
+        const target=foes.find(a=>a.id===c.target);
+        const ally=allies.find(a=>a.id===c.ally);
+        requireRule(target&&ally&&hexDistance(target.position,b.position)===1,"Choose an adjacent foe and a conscious ally");
+        requirePath(b,b.position,target.position);
+        b.help={ally:ally.id,target:target.id};
+        f.action=true;
+        log("Help · "+b.initiative.combatants.find(t=>t.id===ally.id)!.name+" has advantage on the first attack against "+b.monsters.find(m=>m.id===target.id)!.name);
       }else if(c.kind==="stabilize"){
         const r=createResolver(die);
         tendCompanion(b,hero,c.target,r);
@@ -151,11 +180,12 @@ export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Charac
         // Crawling adds 5 ft per hex, including on difficult ground.
         const extra=(ids.has("prone")?5:0)+dragCost(b);
         const costs=extra?Object.fromEntries(Object.entries(terrain).map(([k,v])=>[k,v+extra])):terrain;
-        const path=route(b.position,c.to,costs,[...foes,...allies].map(e=>e.position),speed-b.movement);
+        const path=route(b.position,c.to,costs,[...f.enemies.filter(e=>stillFighting(b,e)),...allies].map(e=>e.position),speed-b.movement);
         requireRule(path,"Blocked route or insufficient movement");
         b.walk=path.path;
         events=walkHero(b,terrain,hero,die);
       }else if(c.kind==="disengage"||c.kind==="dash"){
+        requireRule(c.kind!=="dash"||!ids.has("grappled")&&!ids.has("restrained"),"Speed is zero");
         requireRule(c.kind==="dash"||!b.disengaged,"Already disengaged");
         if(c.bonus){
           requireRule(hero.class.toLowerCase()==="rogue"&&hero.level>=2&&!f.bonus,"Cunning Action unavailable");
@@ -186,8 +216,8 @@ export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Charac
         requireRule(!b.grip||!needsBothHands(hero),"Release the grapple before using this weapon");
         strike=resolveStrike(hero,{battle:b.id,round:b.round,slot:b.slots,...b.rules,
           playerCombatPosition:b.position,playerConditions:f.conditions,playerIsRaging:f.raging,
-          allies:allies.map(a=>a.position),hostiles:foes.filter(e=>!cannotAct(active(e.conditions))).map(e=>e.position),
-          enemy:{...def,...target,specialResistances:[]}},die,b.sneak,false,requirePath(b,b.position,target.position));
+          allies:allies.map(a=>a.position),hostiles:foes.filter(e=>threatens(b,e,observer(b))).map(e=>e.position),
+          enemy:{...def,...target,specialResistances:[]}},die,b.sneak,false,requirePath(b,b.position,target.position),monsterDamage(b,target),attackVision(b,observer(b),target));
         target.currentHp=strike.hp;target.temporaryHp=strike.temporaryHp;
         f.action=strike.spent;b.sneak=strike.sneakUsed;b.slots++;
         f.conditions=f.conditions.filter(s=>s.id!=="invisibility"&&s.id!=="true_strike");
@@ -196,8 +226,9 @@ export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Charac
       }
     }
   }
-  if(b.phase!=="left"&&b.frame.enemies.every(e=>!e.currentHp)) b.phase="won";
+  if(b.phase!=="left"&&!b.frame.enemies.some(e=>stillFighting(b,e))) b.phase="won";
   checkGrip(b,events);
+  if(b.reacted||!f.hp||cannotAct(active(f.conditions))||["won","lost","left"].includes(b.phase))delete b.ready;
   b.revision++;
   const order=b.initiative;
   order.roundNumber=b.round;

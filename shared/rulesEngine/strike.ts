@@ -1,3 +1,4 @@
+import {grapplePenalty,type DamageOptions} from "./resolution";
 import {z} from "zod";
 import type {Character} from "../schema";
 import {equippedWeapon as resolveWeapon} from "../expedition";
@@ -44,7 +45,9 @@ export function attacksPerAction(character:Pick<Character,"class"|"level">){
   return level>=5&&["fighter","monk","barbarian","ranger","paladin"].includes(cls)?2:1;
 }
 
-export function resolveStrike(character:Character,input:StrikeInput,liveDie:Die,usedSneak:boolean,opportunity=false,cover:0|2|5=0):StrikeResult {
+export function resolveStrike(character:Character,input:StrikeInput,liveDie:Die,usedSneak:boolean,opportunity=false,cover:0|2|5=0,
+  applyDamage?:(r:ReturnType<typeof createResolver>,parts:Part[],options:DamageOptions)=>{hp:number;temporaryHp:number},
+  vision?:{attackerSees:boolean;defenderSees:boolean}):StrikeResult {
     const {enemy}=input;
     const rules={...defaults,edition:input.edition,flanking:input.flanking};
     const equippedWeapon = opportunity&&meleeProfile(character).unarmed?null:resolveWeapon(character);
@@ -83,10 +86,10 @@ export function resolveStrike(character:Character,input:StrikeInput,liveDie:Die,
     const mods=weaponModifiers(character,weaponItem,isRanged);
     const champion=character.class.toLowerCase()==="fighter" && character.subclass?.toLowerCase()==="champion";
     const hit=rulesRoll.attack({
-      actor:character.name,weapon,target:enemy.name,ac:enemy.ac,cover,mods:mods.attack,
+      ...vision,actor:character.name,weapon,target:enemy.name,ac:enemy.ac,cover,mods:mods.attack,
       attacker:input.playerConditions,defender:enemy.conditions,close:distance<=5,
       advantages:rules.flanking&&hasFlanking&&!thrown?["flanking"]:[],
-      disadvantages:disadvantage?[distance>normal?"long range":"hostile within 5 ft"]:[],
+      disadvantages:[...grapplePenalty(input.edition,input.playerConditions,enemy.id),...(disadvantage?[distance>normal?"long range":"hostile within 5 ft"]:[])],
       criticalAt:champion&&character.level>=3?(character.level>=15?18:19):20
     });
     let hp=enemy.currentHp,temporaryHp=enemy.temporaryHp;
@@ -111,10 +114,15 @@ export function resolveStrike(character:Character,input:StrikeInput,liveDie:Die,
         if(condition.source!==character.id || !["hex","hunters_mark"].includes(condition.id)) continue;
         parts.push({name:condition.name,dice:"1d6",magic:true,type:condition.id==="hex"?"necrotic":rules.edition==="2024"?"force":type});
       }
-      const damage=rulesRoll.damage(parts,enemy,{critical:hit.critical,flat:mods.damage});
-      hp=Math.max(0,enemy.currentHp-damage.hpLoss);
-      temporaryHp=damage.temporaryHp;
-      if(!hp) rulesRoll.events.push({kind:"effect",message:enemy.name+" is defeated!"});
+      const options={critical:hit.critical,flat:mods.damage};
+      if(applyDamage){
+        ({hp,temporaryHp}=applyDamage(rulesRoll,parts,options));
+      }else{
+        const damage=rulesRoll.damage(parts,enemy,options);
+        hp=Math.max(0,enemy.currentHp-damage.hpLoss);
+        temporaryHp=damage.temporaryHp;
+        if(!hp) rulesRoll.events.push({kind:"effect",message:enemy.name+" is defeated!"});
+      }
     }
     const attacksUsed=input.slot+1;
     const attacks=attacksPerAction(character);
