@@ -1,3 +1,4 @@
+import {wardLoss} from "./innDeathWardHit";
 import {dualDefense} from "./twoWeapon";
 import {wearsPeriapt} from "./innWoundClosure";
 import {mobileDash,charmedBy} from "@shared/rulesEngine/battle";
@@ -23,7 +24,7 @@ import {finishSlowedCast,mageShield,expireMageShield,enemyCast,enemyCounter,esca
 import {companionDefense,expireCompanionShield} from "./companionReactions";
 import {cleanupZone,escapeZone,spikeTerrain,spikeCost,zonePath,zoneStart,zoneEnd,zoneEnter} from "./spellZones";
 import {componentFailure} from "@shared/rulesEngine/components";
-import {duelistBonus,playerCanReact,expireFocus,reveal,onEntry,afterAttack,monsterReaction,companionReactions,offerStrike,strikeLeavingEnemy} from "./opportunity";
+import {duelistBonus,playerCanReact,expireFocus,reveal,onEntry,afterAttack,offerSentinel,monsterReaction,companionReactions,offerStrike,strikeLeavingEnemy} from "./opportunity";
 import {dead,defeated,dying,stabilize,consumeHelp} from "./firstAid";
 import {rollDeathSave,createInitialDeathSaveState} from "@shared/combat";
 import {calculateAC,calculateACWithBreakdown,untrainedArmor,calculateSavingThrow,getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
@@ -394,7 +395,9 @@ export function hurtHero(b:Battle,hero:Character,p:PendingHit,dodge:boolean,r:En
     conditions,temporaryHp:f.temp,resistances:traits?.resistances,immunities:traits?.immunities
   },{critical:p.critical,uncanny:dodge,half,reduce:block?.reduce});
   if(hit.total>0&&b.rules.edition==="2014"&&traits.levels.barbarian)(b.effects??={}).rageDamage=1;
-  const hpLoss=wildDamage(b,hit.hpLoss,r);
+  // Replacing the drop to zero also prevents Wild Shape reversion and
+  // avoids charging Relentless Endurance or triggering Relentless Rage.
+  const hpLoss=wildDamage(b,wardLoss(b,heroActor(b),r,hit.hpLoss),r);
   const prior=f.hp;
   f.hp=Math.max(0,f.hp-hpLoss);
   if(prior&&!f.hp&&hpLoss-prior<b.maxHp&&traits.halfOrc&&!b.resources?.endurance&&b.rules.edition==="2014"){
@@ -620,14 +623,23 @@ function mirrorTarget(b:Battle,hero:Character,r:Engine,vision:ReturnType<typeof 
 }
 
 export function monsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapon:MonsterAttack,r:Engine,opportunity=false){
-  const f=b.frame,m=MONSTER_REGISTRY[b.monsters.find(x=>x.id===a.id)!.template];
   if(target.id===mountId&&mountedRedirect(b,hero)){
     target=heroActor(b);
     effect(r,"Mounted Combatant · attack redirected to rider");
   }
-  const targets=partyTargets(b).filter(x=>x.currentHp);
   const cover=coverBetween(b,a.position,target.position);
   if(cover==="total"){effect(r,nameOf(b,target)+" has total cover");return;}
+  resolveMonsterAttack(b,hero,a,target,weapon,r,opportunity,cover);
+  // Spell attacks are outside the normal weapon sequence. Preserve the
+  // distinction for readied weapon triggers and never revive a spent action.
+  if(!opportunity&&!b.sequence&&(weapon.name==="Fire Bolt"||weapon.name==="Shocking Grasp"))
+    offerSentinel(b,hero,a,target.id,r);
+}
+
+function resolveMonsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapon:MonsterAttack,r:Engine,
+  opportunity:boolean,cover:0|2|5){
+  const f=b.frame,m=MONSTER_REGISTRY[b.monsters.find(x=>x.id===a.id)!.template];
+  const targets=partyTargets(b).filter(x=>x.currentHp);
   const player=target.id==="player",close=distance(a,target)<=5;
   const ranged=!opportunity&&(weapon.range.type==="ranged"||(weapon.range.type==="thrown"&&!close));
   const vision=attackVision(b,a,target,hero.id);
@@ -672,10 +684,10 @@ export function monsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapo
     if(shock)shockHit(target,a.id,nameOf(b,target),r);
     const damage=r.damage([{name:weapon.name,dice:weapon.damage,type:weapon.damageType}],target,{critical:hit.critical,uncanny:defense==="dodge"});
     const prior=target.currentHp;
-    target.currentHp=Math.max(0,target.currentHp-damage.hpLoss);
+    target.currentHp=Math.max(0,prior-wardLoss(b,target,r,damage.hpLoss));
     target.temporaryHp=damage.temporaryHp;
     legendaryHit(b,target,weapon.name,prior-target.currentHp,r);
-    if(ghoulClaws&&damage.hpLoss-prior<profile(b,target).maxHp)claws(b,hero,target.id,r);
+    if(ghoulClaws&&(target.currentHp||damage.hpLoss-prior<profile(b,target).maxHp))claws(b,hero,target.id,r);
     if(target.currentHp&&proneDC)knockdown(b,hero,target,proneDC,r);
     if(!target.currentHp)fall(b,target.id,damage.hpLoss-prior,profile(b,target).maxHp,r,!prior,hit.critical);
     return;
@@ -730,8 +742,8 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine,comp
   const spend=(level:number)=>{resource.used=consumeSpellSlot(resource.used,level)};
   const slowed=b.rules.edition==="2014"&&active(a.conditions).has("slow");
   if(!resume&&cls==="fighter"&&!resource.wind&&a.currentHp*2<=npc.maxHp){
-    const heal=r.roll(npc.name+" · Second Wind",10,1,npc.level);
-    a.currentHp=Math.min(npc.maxHp,a.currentHp+heal.total);resource.wind=true;
+    const heal=r.healing(npc.name+" · Second Wind",10,1,npc.level,a.conditions);
+    a.currentHp=Math.min(npc.maxHp,a.currentHp+heal);resource.wind=true;
     if(slowed)return;
   }
   if(!resume&&cls==="cleric"&&tier&&!(b.rules.edition==="2014"&&active(a.conditions).has("silenced"))){
@@ -743,8 +755,9 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine,comp
       const stopped=enemyCounter(b,hero,"Healing Word",tier,r,undefined,a);
       reveal(b,a,hero.id,false);
       if(!stopped){
-        const healing=r.roll(npc.name+" · Healing Word → "+nameOf(b,ally),4,tier*(b.rules.edition==="2024"?2:1),Math.min(5,3+Math.floor(npc.level/4)));
-        ally.currentHp=Math.min(max(ally),ally.currentHp+healing.total);
+        const healing=r.healing(npc.name+" · Healing Word → "+nameOf(b,ally),4,tier*(b.rules.edition==="2024"?2:1),
+          Math.min(5,3+Math.floor(npc.level/4)),ally.conditions);
+        ally.currentHp=Math.min(max(ally),ally.currentHp+healing);
         if(b.deathSaves)delete b.deathSaves[ally.id];
         if(ally.id==="player") f.hp=ally.currentHp;
         if(ally.id===a.id)a.currentHp=ally.currentHp;
@@ -921,7 +934,7 @@ export function encounterBoss(b:Battle,map:Terrain,hero:Character,r:Engine){
           shield:null,dodge:false},false,r,half);
       }else{
         const hit=r.damage([{name,dice,type}],t,{half}),prior=t.currentHp;
-        t.currentHp=Math.max(0,prior-hit.hpLoss);
+        t.currentHp=Math.max(0,prior-wardLoss(b,t,r,hit.hpLoss));
         t.temporaryHp=hit.temporaryHp;
         if(!t.currentHp)fall(b,t.id,hit.hpLoss-prior,profile(b,t).maxHp,r,!prior);
       }
@@ -991,7 +1004,7 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
   }else if(c.kind==="counter"){
     if(!b.counter||b.phase!=="reaction"||actor.id!==b.counter.caster)throw new RangeError("No spell pending");
     resolveCounter(b,hero,c.tier,r,c.shield);
-    if(b.pending||b.counter)return r.events;
+    if(b.pending||b.counter||b.opportunity)return r.events;
   }else if(c.kind==="opportunity"){
     const choice=b.opportunity;
     if(!choice||b.phase!=="reaction"||actor.id!==choice.mover||b.reacted)
@@ -1000,6 +1013,8 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     const t=partyTargets(b).find(x=>x.id===choice.target)??heroActor(b);
     if(c.choice!=="cast"&&(c.spell!==undefined||c.tier!==undefined))throw new RangeError("Unexpected opportunity spell");
     let stopped=false;
+    if(choice.sentinel&&(c.choice==="cast"||choice.readied||!choice.afterAttack||choice.target==="player"))
+      throw new RangeError("Sentinel allows only a melee attack or pass");
     if(choice.healing){
       if(c.choice==="cast"||b.rules.edition!=="2014")throw new RangeError("Invalid healing reaction");
       if(c.choice==="strike"){
@@ -1014,7 +1029,7 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
       if(choice.readied&&b.ready?.spell)releaseSpell(hero,b,a.id,r);
       else{
         const hit=strikeLeavingEnemy(b,hero,a,r,die);
-        if(hit&&!choice.readied&&b.rules.edition==="2014"&&resolveCharacter(hero).feats.has("sentinel")){
+        if(hit&&!choice.readied&&!choice.sentinel&&b.rules.edition==="2014"&&resolveCharacter(hero).feats.has("sentinel")){
           stopped=true;
           effect(r,"Sentinel · "+choice.name+" has zero speed for the rest of this turn");
         }
@@ -1027,7 +1042,12 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     if(choice.healing==="allyEntry"){
       const ally=f.party.find(x=>x.id===choice.mover);
       if(ally?.currentHp)companionTurn(b,map,hero,ally,r,undefined,choice);
-    }else if(choice.afterAttack)continueAttacks(b,hero,r);
+    }else if(choice.afterAttack){
+      // A prepared response has priority. Declining it still allows
+      // Sentinel on the same attack before Multiattack resumes.
+      if(c.choice==="pass"&&choice.readied&&offerSentinel(b,hero,a,choice.target,r))return r.events;
+      continueAttacks(b,hero,r);
+    }
     else if(a.currentHp){
       const terrain=spikeTerrain(b,map,a.id),spent=choice.movementSpent??0;
       // A Sentinel hit cancels this departure and prevents standing, but

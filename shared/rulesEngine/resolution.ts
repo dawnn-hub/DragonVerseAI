@@ -164,6 +164,7 @@ export function createResolver(die:Die, rules:Rules=defaults) {
     }
     const good:string[]=[],bad:string[]=[];
     if(advantage)good.push(advantage);
+    if(rules.edition==="2014"&&key==="wis"&&ids.has("beacon_of_hope"))good.push("Beacon of Hope");
     if((key==="str"||key==="dex")&&ids.has("armor_penalty"))bad.push("untrained armor");
     if(key==="dex"){
       if(ids.has("restrained")) bad.push("restrained");
@@ -247,9 +248,20 @@ export function createResolver(die:Die, rules:Rules=defaults) {
     return damage<=0||save(name+" concentration","con",bonus,rules.edition==="2024"?Math.min(30,dc):dc,list);
   }
   function deathRoll(name:string,list:Status[]){
-    return check(name+" · Death save",[],active(list),[],[],true);
+    const ids=active(list);
+    const advantage=rules.edition==="2014"&&ids.has("beacon_of_hope")?["Beacon of Hope"]:[];
+    return check(name+" · Death save",[],ids,advantage,[],true);
   }
-  return {events,attack,save,damage,concentration,roll,deathRoll,resistance};
+  function hasBeacon(list:Status[]){
+    return rules.edition==="2014"&&active(list).has("beacon_of_hope");
+  }
+  function healing(name:string,sides:number,count:number,bonus:number,list:Status[]){
+    if(!hasBeacon(list))return Math.max(0,roll(name,sides,count,bonus).total);
+    const total=Math.max(0,sides*count+bonus);
+    events.push({kind:"effect",message:"Beacon of Hope · "+name+" · "+total+" HP"});
+    return total;
+  }
+  return {events,attack,save,damage,concentration,roll,deathRoll,resistance,hasBeacon,healing};
 }
 
 export function grapplePenalty(edition:Rules["edition"],conditions:Status[],target:string){

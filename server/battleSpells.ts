@@ -1,3 +1,4 @@
+import {wardDeath} from "./innDeathWardHit";
 import {lifeSpellSource} from "@shared/rulesEngine/lifeSpells";
 import {lifeLevel,restorativeRoll} from "./lifeDomain";
 import {prepareRestoration} from "./innRestoration";
@@ -34,7 +35,7 @@ import {calculateSpellDamage,calculateSpellHealing,getSpellEffect,getSpellcastin
 type Actor=Frame["enemies"][number];
 const feet=(a:Hex,b:Hex)=>5*hexDistance(a,b);
 const normalize=(s:string)=>s.trim().toLowerCase().replace(/[’']/g,"").replace(/[-_ ]+/g," ");
-const statusSpells=new Set(["see invisibility","bless","bane","faerie fire","hex","hunter's mark",
+const statusSpells=new Set(["death ward","see invisibility","bless","bane","faerie fire","hex","hunter's mark",
   "shield of faith","mage armor","blur","invisibility","greater invisibility","true strike","stoneskin"]);
 function requireRule(ok:unknown,message:string):asserts ok{
   if(!ok)throw new RangeError(message);
@@ -61,6 +62,8 @@ export const wearsMetal=(type?:string)=>type?.split(",").some(s=>metalArmor.has(
 // The shared catalog also serves legacy games. Never mutate a catalog entry
 // when applying the rules selected for a particular encounter.
 function battleEffect(name:string,edition:Battle["rules"]["edition"]):SpellEffect|null{
+  if(edition==="2014"&&name==="death ward")return {type:"buff",school:"abjuration",level:4,range:"Touch",targetType:"creature",condition:"death_ward",duration:4800};
+  if(edition==="2014"&&name==="beacon of hope")return {type:"buff",school:"abjuration",level:3,range:"30 feet",targetType:"creature",condition:"beacon_of_hope",duration:10,concentration:true};
   const spell=getSpellEffect(name);
   if(!spell||edition!=="2014"&&(name==="disintegrate"||name==="see invisibility"))return null;
   if(name==="sword burst")return {...spell,areaOfEffect:{type:"sphere",size:5}};
@@ -218,7 +221,8 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
   const mirror=name==="mirror image"&&b.rules.edition==="2014";
   const agathys=name==="armor of agathys"&&b.rules.edition==="2014";
   requireRule(c.keepTemp===undefined||agathys,"Temporary HP choice requires Armor of Agathys");
-  const support=b.rules.edition==="2014"&&(name==="guidance"||name==="resistance");
+  const beacon=b.rules.edition==="2014"&&name==="beacon of hope";
+  const support=beacon||b.rules.edition==="2014"&&(name==="guidance"||name==="resistance");
   const status=support||agathys||mirror||slowing||holdLabel||statusSpells.has(name)?SPELL_TO_BUFF_MAP[name]:undefined;
   const healing=spell.type==="healing"&&spell.healing&&spell.healing.dice>0&&!spell.concentration;
   const word=grant&&(name==="power word kill"||name==="power word stun");
@@ -417,7 +421,7 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
   let targets=[target];
   const projectiles=projectileCount(name,tier,hero.level);
   const recipients=b.rules.edition==="2014"&&friend?
-    (name==="bless"?tier+2:name==="invisibility"?tier-1:0):0;
+    (beacon?allies.length:name==="bless"?tier+2:name==="invisibility"?tier-1:0):0;
   if(c.targets!==undefined&&!slowing){
     requireRule(Array.isArray(c.targets)&&c.targets.length>0&&c.targets[0]===c.target,
       "Select the primary target first");
@@ -511,7 +515,7 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
   self.conditions=f.conditions;
   const heal=spell.healing&&calculateSpellHealing(spell,tier,mod);
   const life=heal?lifeLevel(hero,b):0;
-  const amount=heal?restorativeRoll(r,name,heal,tier,life):0;
+  const amount=heal&&restorativeRoll(r,name,heal,tier,life);
   let healedAnother=false;
   const dice=damage&&calculateSpellDamage(spell,tier,hero.level,mod);
   if(dice&&name==="toll the dead"&&target.currentHp>=b.monsters.find(m=>m.id===target.id)!.maxHp)dice.sides=8;
@@ -558,7 +562,7 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
     if(word&&m){
       if(name==="power word kill"){
         if(a.currentHp>100)log(info.name+" · above 100 HP, no effect");
-        else{
+        else if(!wardDeath(b,a,r,"Power Word Kill")){
           a.currentHp=0;
           if(b.regeneration)delete b.regeneration[a.id];
           log(info.name+" · slain");
@@ -570,8 +574,8 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
         a.conditions.push({id:"stunned",name,source:hero.id,spellLevel:tier,duration:-1,saveType:"con",saveDC:dc});
         log(info.name+" · stunned");
       }
-    }else if(heal){
-      const gain=Math.min(amount,info.maxHp-a.currentHp);
+    }else if(amount){
+      const gain=Math.min(amount(a.conditions),Math.max(0,info.maxHp-a.currentHp));
       a.currentHp+=gain;
       if(gain>0&&a!==self)healedAnother=true;
       if(gain&&b.deathSaves)delete b.deathSaves[a.id];

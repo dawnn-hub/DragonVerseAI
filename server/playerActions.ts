@@ -42,7 +42,7 @@ export function resolvePlayerAction(b:Battle,hero:Character,c:Action,die:Die,ter
     const items=hero.inventory as Array<{name:string;quantity?:number;isConsumable?:boolean}>;
     const item=Array.isArray(items)&&items.find(i=>i.name?.toLowerCase()===name&&i.isConsumable!==false&&(i.quantity??1)>0);
     if(!item||!formula||!missing)throw new RangeError("No matching healing potion or already at full HP");
-    healing=r.roll(c.name,4,formula[0],formula[1]).total;
+    healing=r.healing(c.name,4,formula[0],formula[1],f.conditions);
     if((item.quantity??1)>1)item.quantity=item.quantity!-1;
     else items.splice(items.indexOf(item),1);
   }else if(c.kind==="lay"||c.name==="Lay on Hands"){
@@ -104,7 +104,7 @@ export function resolvePlayerAction(b:Battle,hero:Character,c:Action,die:Die,ter
     f.raging=true;f.rageTurns=b.rules.edition==="2024"?100:10;resources.rages++;
     log("Rage · physical resistance and Strength attack damage bonus");
   }else if(c.name==="Second Wind"){
-    healing=r.roll(c.name,10,1,levels.fighter).total;
+    healing=r.healing(c.name,10,1,levels.fighter,f.conditions);
     if(b.rules.edition==="2024")resources.winds=(resources.winds??Number(!!resources.wind))+1;
     resources.wind=true;
   }

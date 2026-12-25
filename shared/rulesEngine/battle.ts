@@ -129,7 +129,7 @@ export type Battle={
   guardTiers?:number[];
   dispelTargets?:{id:string;name:string;spells:string[]}[];
   counter?:{cube?:Hex;targets?:string[];target?:string;targetName?:string;center?:Hex;caster:string;name:string;spell:string;tier:number;tiers:number[];shield?:number};
-  opportunity?:{healing?:"allyEntry"|"allyHit";movementSpent?:number;afterAttack?:boolean;spells?:{spell:string;tier:number}[];readied?:boolean;ranged?:boolean;mover:string;target:string;path:Hex[];weapon:string;name:string};
+  opportunity?:{sentinel?:boolean;healing?:"allyEntry"|"allyHit";movementSpent?:number;afterAttack?:boolean;spells?:{spell:string;tier:number}[];readied?:boolean;ranged?:boolean;mover:string;target:string;path:Hex[];weapon:string;name:string};
   resources?:Setup["resources"];
   surged?:boolean;
   attacked?:boolean;

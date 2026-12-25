@@ -1,6 +1,6 @@
 import {projectile} from "@shared/rulesEngine/projectiles";
 import {summonName,summonStrike} from "./summons";
-import {controlledWeapon,mountActor} from "./mounted";
+import {controlledWeapon,mountActor,mountedRedirect,mountId} from "./mounted";
 import {mageShield} from "./counterspell";
 import {canRelease} from "./readiedSpell";
 import {inspiration} from "./divineFeatures";
@@ -116,6 +116,45 @@ export function onEntry(b:Battle,hero:Character,player:Actor,mover:Actor,prior:H
 // A single weapon attack can be the declared trigger even during Multiattack.
 // Keep the remaining attacks on the battle rather than queuing a movement path.
 export function afterAttack(b:Battle,hero:Character,player:Actor,r:Engine,priorHp?:number){
+  if(readyAfterAttack(b,hero,player,r,priorHp))return true;
+  const seq=b.sequence;
+  if(!seq||seq.target==="player")return false;
+  const attacker=b.frame.enemies.find(a=>a.id===seq.actor);
+  return !!attacker&&offerSentinel(b,hero,attacker,seq.target,r);
+}
+
+// PHB 2014 p.169 and Sage Advice Compendium p.10. Sentinel's third
+// benefit follows the attack, hit or miss. It is never an opportunity
+// attack, even though the same reaction dialog handles the choice.
+function canRetaliate(b:Battle,hero:Character,a:Actor){
+  if(b.rules.edition!=="2014"||!a.currentHp||!playerCanReact(b)||b.spentReactions?.includes("player")||
+    b.initiative.combatants[b.initiative.currentIndex]?.id!==a.id||charmedBy(b,b.frame,a.id)||
+    hexDistance(b.position,a.position)>1||coverBetween(b,b.position,a.position)==="total"||
+    !resolveCharacter(hero).feats.has("sentinel"))return false;
+  // Unlike opportunity attacks, Sentinel has no sight requirement.
+  // Adjacent audible attacks can be located but still suffer unseen penalties.
+  if(sees(b,observer(b),a))return true;
+  const ids=active(a.conditions),own=active(b.frame.conditions);
+  return !ids.has("hidden")&&!ids.has("silenced")&&!own.has("deafened")&&!own.has("silenced");
+}
+export function offerSentinel(b:Battle,hero:Character,a:Actor,target:string,r:Engine){
+  if(target==="player"||b.pending||b.opportunity||!canRetaliate(b,hero,a))return false;
+  if(target===mountId){
+    if(!b.mount||mountedRedirect(b,hero))return false;
+  }else{
+    if(!b.frame.party.some(t=>t.id===target))return false;
+    const recruit=innParty(hero.level).find(p=>"companion-"+p.id===target);
+    if(recruit?.abilities.some(label=>label.toLowerCase()==="sentinel"))return false;
+  }
+  const name=b.monsters.find(m=>m.id===a.id)!.name;
+  const weapon=reactionWeapon(b,hero);
+  b.opportunity={sentinel:true,afterAttack:true,mover:a.id,name,path:[],target,weapon:"Sentinel · "+weapon.name};
+  b.phase="reaction";
+  r.events.push({kind:"reaction",message:"Sentinel · "+name+" attacked another target · retaliate or pass"});
+  return true;
+}
+
+function readyAfterAttack(b:Battle,hero:Character,player:Actor,r:Engine,priorHp?:number){
   const seq=b.sequence;
   if(b.rules.edition!=="2014"||!b.ready||!seq||b.pending||
     b.initiative.combatants[b.initiative.currentIndex].id!==seq.actor)return false;
@@ -179,16 +218,19 @@ export function strikeLeavingEnemy(b:Battle,hero:Character,a:Actor,r:Engine,die:
   const player={...observer(b),currentHp:f.hp,temporaryHp:f.temp};
   const ranged=!!(b.opportunity?.readied&&b.opportunity.ranged&&b.ready?.ranged);
   const weapon=ranged?rangedTrigger(b,hero,b.ready!.reach):reactionWeapon(b,hero);
-  if(!playerCanReact(b)||!canSeeAndReact(b,player,a)||hexDistance(player.position,a.position)*5>weapon.reach)
+  const sentinel=b.opportunity?.sentinel;
+  const expected=sentinel?"Sentinel · "+weapon.name:weapon.name;
+  if(!playerCanReact(b)||(sentinel?!canRetaliate(b,hero,a):!canSeeAndReact(b,player,a))||
+    hexDistance(player.position,a.position)*5>weapon.reach)
     throw new RangeError("Reaction or target unavailable");
   if(b.wild){
-    if(b.reacted||b.opportunity?.weapon!=="Bite"||!f.hp||!a.currentHp)throw new RangeError("Wild Shape reaction unavailable");
+    if(b.reacted||b.opportunity?.weapon!==expected||!f.hp||!a.currentHp)throw new RangeError("Wild Shape reaction unavailable");
     const hit=wildBite(hero,b,a.id,r);
     b.reacted=true;
     return !!hit;
   }
   const attacker=b.grip&&needsBothHands(hero)?{...hero,equipment:{},inventory:[]}:hero;
-  if(b.reacted||!f.hp||!a.currentHp||weapon.name!==b.opportunity?.weapon)
+  if(b.reacted||!f.hp||!a.currentHp||expected!==b.opportunity?.weapon)
     throw new RangeError("Reaction or weapon unavailable");
   // A different creature's turn has its own Sneak Attack allowance.
   const hit=resolveStrike(attacker,{battle:b.id,round:b.round,slot:0,...b.rules,
@@ -199,7 +241,7 @@ export function strikeLeavingEnemy(b:Battle,hero:Character,a:Actor,r:Engine,die:
   b.reacted=true;
   reveal(b,f,hero.id);breakHiding(b);
   a.currentHp=hit.hp;a.temporaryHp=hit.temporaryHp;
-  r.events.push({kind:"reaction",message:(b.opportunity?.readied?"Readied attack":"Opportunity attack")+" · "+hero.name},...hit.events);
+  r.events.push({kind:"reaction",message:(sentinel?"Sentinel retaliation":b.opportunity?.readied?"Readied attack":"Opportunity attack")+" · "+hero.name},...hit.events);
   return hit.hit;
 }
 

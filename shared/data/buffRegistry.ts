@@ -46,6 +46,17 @@ export function createBuffCondition(
 export const BUFF_REGISTRY: Record<string, BuffDefinition> = {
   // ============= BUFF SPELLS =============
   
+  beacon_of_hope: {
+    id: 'beacon_of_hope',
+    name: 'Beacon of Hope',
+    icon: '☀️',
+    isDebuff: false,
+    defaultDuration: 10,
+    concentration: true,
+    effects: {},
+    description: 'Advantage on Wisdom and death saves. Healing restores the maximum possible HP.',
+  },
+
   bless: {
     id: 'bless',
     name: 'Bless',
@@ -760,6 +771,7 @@ export const SPELL_TO_BUFF_MAP: Record<string, string> = {
   
   // 1st Level
   'bless': 'bless',
+  'beacon of hope': 'beacon_of_hope',
   'shield of faith': 'shield_of_faith',
   'protection from evil and good': 'protection_from_evil',
   'heroism': 'heroism',

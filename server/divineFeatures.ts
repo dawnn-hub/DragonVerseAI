@@ -1,3 +1,4 @@
+import {wardDeath} from "./innDeathWardHit";
 import {lifeLevel,preserveOption,restoreLife} from "./lifeDomain";
 import {dying} from "./firstAid";
 import {spellBudget} from "@shared/rulesEngine/casting";
@@ -154,6 +155,7 @@ export function divineFeature(hero:Character,b:Battle,id:string,r:Engine,
       if(r.save(m.name,"wis",m.savingThrows?.wis??getAbilityMod(m.abilityScores.wis),dc,a.conditions,0,
         m.specialAbilities?.some(x=>x.name==="Turn Resistance")?"Turn Resistance":undefined))continue;
       if(m.challengeRating<=cr){
+        if(wardDeath(b,a,r,"Destroy Undead"))continue;
         a.currentHp=0;
         log(r,"Destroy Undead · "+m.name+" destroyed");
       }else{

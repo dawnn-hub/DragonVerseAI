@@ -1,3 +1,4 @@
+import {wardLoss} from "./innDeathWardHit";
 import {crossesForce} from "@shared/rulesEngine/cover";
 import {mountedArea,mountActor,mountId} from "./mounted";
 import {summonSave} from "./summons";
@@ -104,7 +105,7 @@ export function friendlyArea(b:Battle,hero:Character,r:ReturnType<typeof createR
         ac:0,total:0,shield:null,dodge:false},false,r,half);
     }else{
       const hit=r.damage(parts??[{name,dice,type,magic:true}],a,{half}),prior=a.currentHp;
-      a.currentHp=Math.max(0,prior-hit.hpLoss);
+      a.currentHp=Math.max(0,prior-wardLoss(b,a,r,hit.hpLoss));
       a.temporaryHp=hit.temporaryHp;
       if(!a.currentHp)fall(b,a.id,hit.hpLoss-prior,max,r,!prior);
     }

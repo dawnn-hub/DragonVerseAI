@@ -608,3 +608,29 @@ import {deathSave,fall} from "../server/actorTurns.ts";
   }
 }
 console.log("Periapt stabilizes a dying wearer before the save, never prevents death from later damage.");
+
+{
+  // Field care must use the same selected recipients and actual game clock
+  // as a fresh battle, even when the party list has been reordered.
+  const beacon={id:"beacon_of_hope",spellLevel:3,focus:true,until:60000};
+  const drink=(targets,now,edition="2014")=>care(
+    {...bard,inventory:[{name:"Potion of Healing",quantity:1}]},
+    {hp:1,spent:0,ongoing:[{...beacon,targets}]},
+    {edition,action:{kind:"drink",name:"Potion of Healing"}},()=>1,now).vitals.hp;
+  assert.equal(drink(undefined,59999),11);
+  assert.equal(drink(["player"],60000),5);
+  assert.equal(drink(["player"],0,"2024"),5);
+  const ally="companion-"+(await import("../shared/innParty.ts")).innParty(5)[0].id;
+  assert.equal(drink([ally],59999),5);
+  assert.equal(drink([ally,"player"],59999),11);
+  const ward={id:"death_ward",spellLevel:4,until:9000};
+  const other={...ward,targets:[ally]};
+  const restore=(...ongoing)=>enterEffects(bard,{hp:1,spent:0,ongoing},1000);
+  assert.deepEqual(restore(other,other,{...ward,spellLevel:3},{...ward,targets:["player"]}),[]);
+  const conditions=restore(ward,other);
+  const b={frame:{conditions,party:[]},rules:{edition:"2014"}};
+  enterFocus(b,bard,conditions);
+  assert.equal(b.frame.conditions.length,1);
+  assert.equal(b.frame.conditions[0].elapsedMs,4000);
+  assert.deepEqual(leaveEffects(b,bard,1000),[ward]);
+}

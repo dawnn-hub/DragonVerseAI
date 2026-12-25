@@ -1,3 +1,4 @@
+import {wardLoss} from "./innDeathWardHit";
 import type {Character} from "@shared/schema";
 import {hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {getSpellEffect} from "@shared/spellcasting";
@@ -242,7 +243,7 @@ export function applyEnemySpell(b:Battle,hero:Character,a:Actor,plan:Plan,r:Engi
     if(target){
       const prior=target.currentHp;
       const hit=r.damage([{name:attack,dice:String(damage),type:"force",magic:true}],target);
-      target.currentHp=Math.max(0,prior-hit.hpLoss);
+      target.currentHp=Math.max(0,prior-wardLoss(b,target,r,hit.hpLoss));
       target.temporaryHp=hit.temporaryHp;
       legendaryHit(b,target,attack,prior-target.currentHp,r);
       if(!target.currentHp)fall(b,target.id,hit.hpLoss-prior,profile(b,target).maxHp,r,!prior);

@@ -380,10 +380,13 @@ import {lifeSpellSource,withLifeSpells} from "../shared/rulesEngine/lifeSpells.t
 import {readyOptions} from "../server/readiedSpell.ts";
 test("Life Domain adds only implemented 2014 spells at cleric thresholds without editing the prepared list",()=>{
   const prepared=["Guiding Bolt","cure-wounds","Cure Wounds"];
-  for(const [level,count] of [[1,2],[2,2],[3,3],[8,3],[9,4],[20,4]]){
+  for(const [level,count] of [[1,2],[2,2],[3,3],[4,3],[5,3],[6,3],[7,3],[8,3],[9,4],[20,4]]){
     const pc=lifeCleric(level);
     const book=withLifeSpells(pc,prepared,"2014");
     assert.deepEqual(book,["Guiding Bolt","Cure Wounds","Bless","Lesser Restoration","Mass Cure Wounds"].slice(0,count+1));
+    assert.deepEqual(withLifeSpells(pc,[...prepared,"Beacon of Hope","Death Ward"],"2014"),book);
+    assert.equal(lifeSpellSource(pc,"Beacon of Hope","2014"),level>=5?"cleric":undefined);
+    assert.equal(lifeSpellSource(pc,"Death Ward","2014"),level>=7?"cleric":undefined);
     assert.equal(lifeSpellSource(pc,"MASS_CURE_WOUNDS","2014"),level>=9?"cleric":undefined);
     assert.deepEqual(withLifeSpells(pc,prepared,"2024"),prepared);
     assert.deepEqual(withLifeSpells({...pc,subclass:"Light Domain"},prepared,"2014"),prepared);
@@ -437,5 +440,252 @@ test("domain access is re-evaluated after a sheet change and cannot grant free s
       assert.equal(b.frame.action,false);
     }
     assert.deepEqual(pc.spells.prepared,[]);
+  }
+});
+
+import {monsterAttack} from "../server/actorTurns.ts";
+import {applyEnemySpell} from "../server/enemySpells.ts";
+import {friendlyArea} from "../server/areaDamage.ts";
+import {getSpellEffect} from "../shared/spellcasting.ts";
+const deathWard=()=>({id:"death_ward",name:"Death Ward",duration:4800,source:hero.id,spellLevel:4});
+const warded=a=>active(a.conditions).has("death_ward");
+const deal=(b,amount,pc=hero,r=createResolver(()=>1))=>{
+  hurtHero(b,pc,{attack:"Blast",dice:String(amount),damageType:"force",critical:false},false,r);
+  return r.events;
+};
+
+test("Death Ward waits for actual HP loss, then prevents massive damage before either Relentless feature",()=>{
+  const pc={...hero,class:"barbarian",level:11,race:"half-orc"};
+  const b=fixture(),f=b.frame;
+  f.hp=4;f.raging=true;f.temp=10;
+  f.conditions.push(deathWard());
+  deal(b,8,pc);
+  assert.deepEqual([f.hp,f.temp,warded(f)],[4,2,true]);
+  deal(b,5,pc);
+  assert.deepEqual([f.hp,f.temp,warded(f)],[1,0,true]);
+  const saved=JSON.parse(JSON.stringify(b));
+  const events=deal(saved,250,pc,createResolver(()=>assert.fail("No Relentless Rage save")));
+  assert.equal(events.filter(e=>e.message?.includes("Death Ward")).length,1);
+  assert.equal(saved.frame.hp,1);
+  assert.ok(!warded(saved.frame));
+  assert.ok(saved.frame.raging);
+  assert.ok(!saved.resources?.endurance&&!saved.resources?.relentless);
+  assert.ok(!saved.deathSaves?.player);
+  deal(saved,1,pc);
+  assert.ok(saved.resources.endurance);
+  assert.equal(saved.frame.hp,1);
+  deal(saved,1,pc);
+  assert.equal(saved.resources.relentless,1);
+});
+test("A warded beast stays in Wild Shape at one HP but concentration uses the full damage taken",()=>{
+  const b=fixture(),f=b.frame;
+  b.wild={hp:34,maxHp:40,form:"wolf",saves:{con:1},speed:30};
+  b.maxHp=11;f.hp=5;
+  f.conditions.push(deathWard());
+  f.focus={spellName:"blur",spellLevel:2,roundsCast:1};
+  deal(b,40,hero,createResolver(()=>12));
+  assert.equal(f.hp,1);
+  assert.equal(b.wild.hp,34);
+  assert.ok(!warded(f));
+  assert.equal(f.focus,undefined);
+  deal(b,3);
+  assert.equal(f.hp,32);
+  assert.equal(b.wild,undefined);
+});
+test("Death Ward does not spend on a blocked hit, existing zero, or legacy or expired status",()=>{
+  const {b}=interrupted(20);
+  b.pending.shield=1;b.pending.total=12;b.pending.ac=11;
+  b.frame.conditions.push(deathWard());
+  delete b.sequence;
+  const wizard={...hero,class:"wizard",spells:{prepared:["Shield"],slotsMax:{1:1},slotsUsed:{}}};
+  act(b,{kind:"react",choice:"shield"},1,wizard);
+  assert.equal(b.frame.hp,2);
+  assert.ok(warded(b.frame));
+  for(const mode of ["zero","expired","missingTier","preview"]){
+    const fresh=fixture(),ward=deathWard();
+    if(mode==="preview")fresh.rules.edition="2024";
+    if(mode==="expired")ward.duration=0;
+    if(mode==="missingTier")delete ward.spellLevel;
+    fresh.frame.hp=mode==="zero"?0:4;
+    fresh.frame.conditions.push(ward);
+    const events=deal(fresh,5);
+    assert.equal(fresh.frame.hp,0);
+    assert.equal(fresh.deathSaves.player.failures,mode==="zero"?1:0);
+    assert.ok(!events.some(e=>e.message?.includes("Death Ward")));
+  }
+});
+test("Shared area and lair damage resolve separate Death Wards for hero and recruit",()=>{
+  for(const lair of [false,true]){
+    const b=fixture(lair?"storm-myrmidon":"goblin"),a=companion(b);
+    b.frame.hp=a.currentHp=1;
+    b.frame.conditions.push(deathWard());
+    a.conditions.push(deathWard());
+    if(lair){
+      b.round=2;
+      b.initiative.combatants[1].initiative=15;
+      a.position={q:-1,r:0};
+      act(b,"end",2);
+    }else friendlyArea(b,hero,createResolver(()=>1),getSpellEffect("Fireball"),34,20,"Fireball",b.position,()=>true);
+    assert.deepEqual([b.frame.hp,a.currentHp],[1,1]);
+    assert.ok(!warded(a)&&!warded(b.frame));
+    assert.ok(!b.deathSaves?.player&&!b.deathSaves?.[a.id]);
+  }
+});
+test("Death Ward on a recruit survives absorption and stops exactly one lethal dart",()=>{
+  const b=fixture(),a=companion(b),r=createResolver(()=>1);
+  a.currentHp=2;a.temporaryHp=2;a.conditions.push(deathWard());
+  applyEnemySpell(b,hero,b.frame.enemies[0],{spell:"Magic Missile",tier:1,target:a.id},r);
+  assert.equal(a.temporaryHp,0);
+  assert.equal(a.currentHp,0);
+  assert.ok(!warded(a));
+  assert.deepEqual(b.deathSaves[a.id],fallen());
+  assert.equal(r.events.filter(e=>e.message?.includes("Death Ward")).length,1);
+});
+test("A recruit surviving an otherwise lethal ghoul hit is still subject to the claws",()=>{
+  const b=fixture("ghoul"),a=companion(b);
+  a.currentHp=1;a.conditions.push(deathWard());
+  monsterAttack(b,hero,b.frame.enemies[0],a,{name:"Claws",toHit:20,range:{type:"melee",normal:5},
+    damage:"200",damageType:"slashing"},createResolver(()=>2));
+  assert.equal(a.currentHp,1);
+  assert.ok(!warded(a));
+  assert.ok(active(a.conditions).has("paralyzed"));
+});
+test("Death Ward negates a lethal Power Word Kill without changing HP and leaves a harmless word alone",()=>{
+  for(const hp of [100,101]){
+    const b=fixture(),foe=b.frame.enemies[0];
+    foe.currentHp=hp;
+    foe.conditions.push(deathWard());
+    const pc={...hero,class:"warlock",level:17,inventory:[],spells:{slotsUsed:{}},
+      classFeatures:{selectedOptions:{mysticArcanum9:"Power Word Kill"}}};
+    act(b,{kind:"feature",id:"arcane:arcanum:9:0"},1,pc);
+    assert.equal(foe.currentHp,hp);
+    assert.equal(warded(foe),hp>100);
+    assert.ok(b.frame.action);
+    assert.equal(b.resources.features["arcane:arcanum:9"],1);
+  }
+});
+test("A ward shields an undead target from a lethal channel but never refunds the cleric's use",()=>{
+  const b=fixture("zombie"),enemy=b.frame.enemies[0];
+  const pc={...hero,class:"cleric",wis:18};
+  enemy.conditions.push(deathWard());
+  const events=act(b,{kind:"feature",id:"divine:channelDivinity"},1,pc);
+  assert.equal(enemy.currentHp,50);
+  assert.ok(!warded(enemy));
+  assert.ok(events.some(e=>e.message?.includes("Destroy Undead negated")));
+  assert.equal(b.resources.features.channelDivinity,1);
+});
+
+const beacon=()=>({id:"beacon_of_hope",name:"Beacon of Hope",duration:10,spellLevel:3,source:hero.id});
+const light=(...targets)=>({kind:"cast",spell:"Beacon of Hope",tier:3,target:targets[0],targets});
+test("Beacon of Hope links only selected allies, costs one slot and ends on concentration loss after reload",()=>{
+  const {b,a}=patient(),pc=lifeCleric(5);
+  const before=structuredClone(pc.spells.prepared);
+  act(b,light(a.id),1,pc);
+  assert.equal(b.frame.focus.spellName,"beacon of hope");
+  assert.equal(b.frame.focus.spellLevel,3);
+  assert.equal(b.frame.action,true);
+  assert.ok(active(a.conditions).has("beacon_of_hope"));
+  assert.ok(!active(b.frame.conditions).has("beacon_of_hope"));
+  assert.equal(a.conditions.find(c=>c.id==="beacon_of_hope").duration,10);
+  assert.deepEqual(pc.spells.slotsUsed,{3:1});
+  assert.deepEqual(pc.spells.prepared,before);
+  const serialized=JSON.parse(JSON.stringify(b));
+  for(const state of [b,serialized]){
+    const r=createResolver(()=>1);
+    hurtHero(state,pc,{attack:"Arrow",dice:"4",damageType:"piercing",critical:false},false,r);
+    assert.equal(state.frame.hp,6);
+    assert.ok(r.events.some(e=>e.kind==="roll"&&e.sides===20));
+    assert.equal(state.frame.focus,undefined);
+    assert.ok(!active(state.frame.party[0].conditions).has("beacon_of_hope"));
+  }
+});
+test("Beacon of Hope rechecks every recipient before payment and honors manual dismissal",()=>{
+  const {b,a}=patient(),pc=lifeCleric(5);
+  for(const cmd of [light("player",a.id,a.id),light("player","bogus"),light("player","e")])
+    assert.throws(()=>act(b,cmd,1,pc));
+  a.position={q:7,r:0};
+  assert.throws(()=>act(b,light("player",a.id),1,pc));
+  a.position={q:6,r:0};
+  assert.deepEqual(pc.spells.slotsUsed,{});
+  assert.equal(b.frame.action,false);
+  act(b,light("player",a.id),1,pc);
+  assert.ok([b.frame,a].every(x=>active(x.conditions).has("beacon_of_hope")));
+  act(b,"dropFocus",1,pc);
+  assert.ok([b.frame,a].every(x=>!active(x.conditions).has("beacon_of_hope")));
+  assert.deepEqual(pc.spells.slotsUsed,{3:1});
+  const preview=fixture();
+  preview.rules.edition="2024";
+  assert.throws(()=>act(preview,light("player"),1,{...pc,spells:{prepared:["Beacon of Hope"],slotsMax:{3:1}}}));
+});
+test("Beacon grants exactly one advantage on Wisdom and death saves, including natural 20 revival",()=>{
+  const list=[beacon(),beacon()];
+  const die=[2,17,2,1,20];
+  const r=createResolver(()=>die.shift());
+  assert.equal(r.save("Fear","wis",0,15,list),true);
+  const both=createResolver(()=>2);
+  both.save("Fear","wis",0,15,list,0,"Brave");
+  assert.deepEqual(both.events.find(e=>e.kind==="roll").faces,[2,2]);
+  assert.equal(r.save("Poison","con",0,15,list),false);
+  const {b,a}=patient();
+  a.conditions=list;
+  assert.equal(deathSave(b,a.id,r,hero),true);
+  assert.equal(b.deathSaves[a.id],undefined);
+  assert.deepEqual(die,[]);
+  for(const [edition,duration] of [["2024",10],["2014",0]]){
+    const fresh=createResolver(()=>1,{edition});
+    assert.equal(fresh.deathRoll("Fallen",[{...beacon(),duration}]).faces.length,1);
+    fresh.save("Fear","wis",0,15,[{...beacon(),duration}]);
+    assert.equal(fresh.events.filter(e=>e.kind==="roll").at(-1).faces.length,1);
+  }
+});
+test("a mixed mass spell maximizes only Beacon recipients without leaking or rerolling the shared result",()=>{
+  const {b,a}=patient(),pc=lifeCleric(8);
+  a.conditions=[beacon()];
+  const ally=companion(b);
+  const turn=b.initiative.combatants[1];
+  turn.maxHp=ally.currentHp;
+  turn.id=ally.id="third";
+  ally.currentHp=1;
+  const events=act(b,{...cure(a.id,3),spell:"Mass Healing Word"},1,pc);
+  assert.equal(a.currentHp,4+3+5);
+  assert.equal(ally.currentHp,1+1+3+5);
+  assert.equal(b.frame.hp,10+1+3+5+5);
+  assert.equal(events.filter(e=>e.kind==="roll"&&e.sides===4).length,1);
+});
+test("Beacon maximizes a single cure, potion or Second Wind without rolling dice or refunding a resource",()=>{
+  for(const kind of ["spell","potion","wind"]){
+    const {b}=patient(),pc=kind==="spell"?lifeCleric(8):{...hero,inventory:[{name:"Potion of Healing",quantity:2}]};
+    b.frame.conditions.push(beacon());
+    const cmd=kind==="spell"?cure("player"):kind==="potion"?{kind:"drink",name:"Potion of Healing"}:{kind:"ability",name:"Second Wind"};
+    advanceBattle(b,map,pc,cmd,()=>assert.fail("a maximized heal should not consume RNG"));
+    assert.equal(b.frame.hp,10+(kind==="spell"?16+3+4:kind==="potion"?10:18));
+    if(kind==="spell")assert.deepEqual(pc.spells.slotsUsed,{2:1});
+    else if(kind==="potion")assert.equal(pc.inventory[0].quantity,1);
+    else assert.ok(b.resources.wind&&b.frame.bonus);
+  }
+});
+
+test("companion Healing Word and Second Wind use the recipient's active Beacon once",()=>{
+  for(const cls of ["cleric","fighter"]){
+    const b=fixture(),a=companion(b);
+    const npc=innParty(8).find(p=>p.class.toLowerCase()===cls);
+    const turn=b.initiative.combatants[1];
+    turn.id=a.id="companion-"+npc.id;
+    turn.name=npc.name;turn.maxHp=npc.maxHp;
+    b.partyResources={[a.id]:{used:{}}};
+    const target=cls==="cleric"?b.frame:a;
+    if(cls==="cleric"){b.frame.hp=1;a.currentHp=npc.maxHp;}
+    else a.currentHp=1;
+    target.conditions.push(beacon());
+    act(b,"end");
+    const events=act(b,"advance",1);
+    assert.ok(events.some(e=>e.message?.includes("Beacon of Hope")));
+    if(cls==="cleric"){
+      assert.equal(b.frame.hp,1+4+5);
+      assert.equal(b.partyResources[a.id].used[1],1);
+    }else{
+      assert.equal(a.currentHp,1+10+8);
+      assert.equal(b.partyResources[a.id].wind,true);
+    }
   }
 });

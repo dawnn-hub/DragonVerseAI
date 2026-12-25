@@ -10,12 +10,13 @@ import {MONSTER_REGISTRY} from "@shared/innMonsters";
 // Keep one spell record per cast. Recruits use their stable Inn identity,
 // never their party index, a summoned actor or a previous map coordinate.
 const names={
+  death_ward:"Death Ward",beacon_of_hope:"Beacon of Hope",
   guidance:"Guidance",resistance_cantrip:"Resistance",
   armor_of_agathys:"Armor of Agathys",mage_armor:"Mage Armor",see_invisibility:"See Invisibility",mirror_image:"Mirror Image",
   blur:"Blur",greater_invisibility:"Greater Invisibility",invisibility:"Invisibility",
   stoneskin:"Stoneskin",shield_of_faith:"Shield of Faith",bless:"Bless"
 } satisfies Record<OngoingSpell["id"],string>;
-const focusLevels={guidance:0,resistance_cantrip:0,blur:2,greater_invisibility:4,invisibility:2,stoneskin:4,shield_of_faith:1,bless:1};
+const focusLevels={beacon_of_hope:3,guidance:0,resistance_cantrip:0,blur:2,greater_invisibility:4,invisibility:2,stoneskin:4,shield_of_faith:1,bless:1};
 const needsFocus=(id:string):id is keyof typeof focusLevels=>Object.hasOwn(focusLevels,id);
 const validTier=(id:keyof typeof focusLevels,tier?:number)=>tier!==undefined&&
   Number.isInteger(tier)&&(focusLevels[id]===0?tier===0:tier>=focusLevels[id]&&tier<=9);
@@ -36,8 +37,10 @@ function validArmor(tier?:number,temp?:number):temp is number{
 const recruits=new Set(innParty(1).map(a=>"companion-"+a.id));
 type TravelStatus=Status & {targets?:string[];temp?:number};
 function validTargets(id:Id,tier:number,targets?:string[]){
+  if(id==="death_ward")return Number.isInteger(tier)&&tier>=4&&tier<=9&&
+    (targets===undefined||Array.isArray(targets)&&targets.length===1&&recruits.has(targets[0]));
   if(targets===undefined)return true; // Legacy self-only effect.
-  const limit=id==="bless"?tier+2:id==="invisibility"?tier-1:1;
+  const limit=id==="beacon_of_hope"?4:id==="bless"?tier+2:id==="invisibility"?tier-1:1;
   return needsFocus(id)&&id!=="blur"&&Array.isArray(targets)&&targets.length>0&&
     targets.length<=Math.min(limit,4)&&new Set(targets).size===targets.length&&
     targets.every(t=>t==="player"||recruits.has(t));
@@ -64,6 +67,12 @@ export function leaveEffects(b:Battle,hero:Character,now:number):OngoingSpell[]{
       entry.temp=f.temp;
     }
     saved.push(entry);
+  }
+  for(const a of f.party??[]){
+    if(!recruits.has(a.id)||b.deathSaves?.[a.id]?.dead)continue;
+    const ward=a.conditions.find(c=>c.id==="death_ward"&&c.source===hero.id&&c.duration>0);
+    if(ward&&validTargets("death_ward",ward.spellLevel??0,[a.id]))
+      saved.push({id:"death_ward",spellLevel:ward.spellLevel,until:now+timeLeft(ward),targets:[a.id]});
   }
   if(!f.focus||!canFocus(f))return saved;
   const name=f.focus.spellName.toLowerCase(),tier=f.focus.spellLevel;
@@ -96,7 +105,9 @@ function savedEffects(prior:InnVitals|null|undefined,now:number){
   // between two contradictory saved spells. Old non-focus records still work.
   const single=live.filter(c=>c.focus===true&&needsFocus(c.id)).length===1;
   const singleArmor=live.filter(c=>c.id==="armor_of_agathys").length===1;
-  return live.filter(c=>needsFocus(c.id)?single&&c.focus===true&&!!prior&&prior.hp>0&&
+  const uniqueWard=(entry:OngoingSpell)=>entry.id!=="death_ward"||
+    live.filter(c=>c.id==="death_ward"&&c.targets?.[0]===entry.targets?.[0]).length===1;
+  return live.filter(uniqueWard).filter(c=>needsFocus(c.id)?single&&c.focus===true&&!!prior&&prior.hp>0&&
     validTier(c.id,c.spellLevel):!c.focus&&(c.id!=="armor_of_agathys"||singleArmor));
 }
 
@@ -139,6 +150,15 @@ export function enterFocus(b:Battle,hero:Character,ongoing:TravelStatus[]){
       if(b.rules.edition==="2014"&&f.temp===0&&c.source===hero.id&&c.duration>0&&validArmor(c.spellLevel,temp))
         f.temp=temp;
       else f.conditions=f.conditions.filter(s=>s!==c);
+      continue;
+    }
+    if(c.id==="death_ward"){
+      const recipient=c.targets?.[0]??"player";
+      const valid=b.rules.edition==="2014"&&c.source===hero.id&&c.duration>0&&
+        validTargets(c.id,c.spellLevel??0,c.targets)&&!b.deathSaves?.[recipient]?.dead;
+      delete c.targets;
+      if(!valid||recipient!=="player")f.conditions=f.conditions.filter(s=>s!==c);
+      if(valid&&recipient!=="player")f.party.find(a=>a.id===recipient)?.conditions.push(c);
       continue;
     }
     if(!needsFocus(c.id))continue;

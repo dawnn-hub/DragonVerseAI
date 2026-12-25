@@ -4,7 +4,7 @@ import {hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {resolveCharacter} from "@shared/rulesEngine/character";
 import {coverBetween} from "@shared/rulesEngine/cover";
 import type {Battle,Command,FeatureOption} from "@shared/rulesEngine/battle";
-import type {createResolver} from "@shared/rulesEngine/resolution";
+import type {createResolver,Status} from "@shared/rulesEngine/resolution";
 import {dead} from "./firstAid";
 
 type Engine=ReturnType<typeof createResolver>;
@@ -24,9 +24,15 @@ export function restorativeRoll(r:Engine,name:string,heal:{dice:number;sides:num
   if(life>=17){
     const total=Math.max(0,heal.dice*heal.sides+bonus);
     r.events.push({kind:"effect",message:"Supreme Healing · "+name+" · "+total+" HP"});
-    return total;
+    return (_conditions:Status[])=>total;
   }
-  return Math.max(0,r.roll(name,heal.sides,heal.dice,bonus).total);
+  // Mass healing keeps one shared roll for ordinary recipients. Those
+  // under Beacon get the maximum even if the caster isn't protected.
+  let shared:number|undefined;
+  return (conditions:Status[])=>{
+    if(r.hasBeacon(conditions))return r.healing(name,heal.sides,heal.dice,bonus,conditions);
+    return shared??=Math.max(0,r.roll(name,heal.sides,heal.dice,bonus).total);
+  };
 }
 
 // Use the active loadout for an emblem or worn symbol. A carried symbol

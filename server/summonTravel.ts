@@ -41,39 +41,49 @@ function canConcentrate(b:Battle){
 // Map bindings, local actor IDs, Dodge, surprise and monster concentration
 // must not attach to new creatures in the next encounter. Ghoul paralysis
 // has its own turn-end clock and still allows a save after travel.
-function portable(list:Frame["conditions"],elapsed:number){
-  return list.flatMap(c=>{
+function portable(list:Frame["conditions"],elapsed:number,offsetMs:number,caster?:string):Frame["conditions"]{
+  const single=list.filter(c=>c.id==="death_ward").length===1;
+  return list.flatMap<Frame["conditions"][number]>(c=>{
+    if(c.id==="death_ward"){
+      if(!single||!caster||c.source!==caster||!Number.isInteger(c.spellLevel)||c.spellLevel!<4||c.spellLevel!>9)return [];
+      // The ward can start mid-pack-round. On withdrawal, express its clock
+      // relative to the pack's savedAt. On re-entry subtract the full age.
+      const before=c.duration*roundMs-(c.elapsedMs??0),left=before-offsetMs;
+      if(!Number.isInteger(left)||left<=0||before<=0||Math.min(left,before)>9600*roundMs)return [];
+      const duration=Math.ceil(left/roundMs),elapsedMs=duration*roundMs-left;
+      return [{id:c.id,name:"Death Ward",source:caster,spellLevel:c.spellLevel,duration,...(elapsedMs?{elapsedMs}:{})}];
+    }
     if(c.id==="prone"&&c.duration===-1)return [{id:c.id,name:c.name,source:"Travel",duration:-1}];
     if(!["blinded","deafened","poisoned","stunned","silenced"].includes(c.id)||
       c.duration<=elapsed||c.duration>1200||c.spellLevel!==undefined)return [];
     return [{id:c.id,name:c.name,source:"Travel",duration:c.duration-elapsed}];
   });
 }
-export function leaveSummons(b:Battle,now:number):TravelPack|undefined{
+export function leaveSummons(b:Battle,now:number,caster?:string):TravelPack|undefined{
   const pack=b.summons,f=b.frame;
   if(!pack||!canConcentrate(b)||f.focus?.spellName.toLowerCase()!==spell||
     !Number.isInteger(pack.rounds)||pack.rounds<=0)return;
   // A target-specific order never follows a reused enemy ID to another map.
   const directive=(d?:string)=>d==="defend"?"defend" as const:"auto" as const;
+  const elapsedMs=pack.elapsedMs??0;
+  if(!Number.isInteger(elapsedMs)||elapsedMs<0||elapsedMs>=roundMs)return;
   const members=pack.ids.flatMap(id=>{
     const a=f.party.find(p=>p.id===id);
     if(!a||a.currentHp<=0)return [];
     const heard=pack.orders?.[id];
     const clawTurns=a.conditions.some(c=>c.id==="paralyzed"&&c.source==="Ghoul claws")?b.clawTurns?.[id]:undefined;
-    return [{id,currentHp:a.currentHp,temporaryHp:a.temporaryHp,conditions:portable(a.conditions,0),
+    return [{id,currentHp:a.currentHp,temporaryHp:a.temporaryHp,conditions:portable(a.conditions,0,-elapsedMs,caster),
       ...(clawTurns?{clawTurns}:{}),...(heard?{order:directive(heard.order)}:{})}];
   });
   // Anchor at the start of the partial round. Alternating withdrawal and
   // re-entry must never renew the last fraction of a round.
-  const elapsedMs=pack.elapsedMs??0;
-  if(!Number.isInteger(elapsedMs)||elapsedMs<0||elapsedMs>=roundMs)return;
   const savedAt=now-elapsedMs;
   return validPack({beast:pack.beast,mighty:pack.mighty,tier:f.focus.spellLevel,members,
     savedAt,until:savedAt+pack.rounds*roundMs,order:directive(pack.order)},now);
 }
 
 export function enterSummons(b:Battle,terrain:Record<string,number>,saved:TravelPack|undefined,now:number,
-  r:ReturnType<typeof createResolver>,stealth?:readonly number[]){
+  r:ReturnType<typeof createResolver>,stealth?:readonly number[],caster?:string){
   if(!saved||!canConcentrate(b)||b.frame.focus||b.summons)return;
   const p=validPack(saved,now);
   if(!p||b.frame.party.length+p.members.length>42||p.members.some(m=>b.initiative.combatants.some(t=>t.id===m.id)))return;
@@ -93,7 +103,7 @@ export function enterSummons(b:Battle,terrain:Record<string,number>,saved:Travel
   const form=summonForm(p.beast,p.mighty);
   const orders:NonNullable<NonNullable<Battle["summons"]>["orders"]>={};
   const members=p.members.map((m,i)=>{
-    const conditions=portable(m.conditions,elapsed);
+    const conditions=portable(m.conditions,elapsed,now-p.savedAt,caster);
     if(m.clawTurns&&m.clawTurns>elapsed){
       (b.clawTurns??={})[m.id]=m.clawTurns-elapsed;
       conditions.push({id:"paralyzed",name:"Paralyzed",source:"Ghoul claws",duration:-1});

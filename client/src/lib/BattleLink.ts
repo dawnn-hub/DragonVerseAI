@@ -67,6 +67,11 @@ export class BattleLink {
         if(!selected)return;
         return this.send(selected);
       }
+      if(command.kind==="feature"&&this.current.rules.edition==="2014"){
+        const ward=/^ward:(beacon|death):([3-9])$/.exec(command.id);
+        if(ward)command={kind:"cast",spell:ward[1]==="death"?"Death Ward":"Beacon of Hope",
+          tier:Number(ward[2]),target:"player"};
+      }
       if(command.kind==="cast"){
         const selected=await chooseRecipients(this.current,command);
         if(!selected)return;

@@ -174,3 +174,113 @@ test("Sentinel ignores Nimble Escape and only a hit stops departure, even when d
     assert.ok(!saved.effects?.nimbleEscape);
   }
 });
+
+function protect(template="bandit_captain"){
+  const pc={...hero,classFeatures:{feats:["Sentinel","War Caster"]},spells:{cantripsKnown:["Fire Bolt"]}};
+  const {b,a,run}=skirmish(template,1,30,pc);
+  b.monsters[0].name=template;
+  const id="companion-thrain-ironforge";
+  const ally={id,currentHp:50,position:{q:2,r:0},temporaryHp:0,conditions:[]};
+  b.frame.party.push(ally);
+  b.initiative.combatants.push({id,type:"companion",name:"Thrain",initiative:4,isActive:true});
+  b.partyResources[id]={used:{}};
+  return {pc,b,a,ally,run};
+}
+const retaliate={kind:"opportunity",choice:"strike"},passAttack={kind:"opportunity",choice:"pass"};
+const attacksIn=events=>events.filter(e=>e.kind==="attack");
+test("Sentinel follows each resolved attack even on a miss, permits pass, and resumes only unrolled swings after reload",()=>{
+  const {pc,b,run,ally}=protect();
+  run("end");
+  const first=run("advance",1);
+  assert.equal(attacksIn(first).length,1);
+  assert.equal(ally.currentHp,50);
+  assert.ok(b.opportunity.sentinel&&b.opportunity.afterAttack&&!b.opportunity.readied);
+  assert.equal(b.opportunity.target,ally.id);
+  assert.match(b.opportunity.weapon,/Sentinel/);
+  assert.ok(!b.opportunity.spells);
+  assert.throws(()=>run({kind:"opportunity",choice:"cast",spell:"Fire Bolt",tier:0}),/Sentinel/);
+  const second=run(passAttack,15);
+  assert.equal(attacksIn(second).length,1);
+  assert.ok(ally.currentHp<50&&b.opportunity.sentinel&&!b.reacted);
+  assert.deepEqual(b.sequence.weapons,["Dagger"]);
+  const saved=JSON.parse(JSON.stringify(b));
+  const last=run(retaliate,13);
+  assert.deepEqual(advanceBattle(saved,road,pc,retaliate,s=>Math.min(s,13)).events,last);
+  assert.equal(attacksIn(last).length,2);
+  assert.match(attacksIn(last)[1].message,/Dagger/);
+  assert.ok(last.some(e=>e.message?.includes("Sentinel retaliation")));
+  assert.ok(!last.some(e=>e.message?.includes("zero speed")));
+  assert.ok(!b.sequence&&!b.opportunity&&b.reacted);
+  assert.throws(()=>run(retaliate));
+});
+test("Sentinel can kill a multiattacker after the first hit without rolling back ally damage",()=>{
+  const {b,a,run,ally}=protect();
+  a.currentHp=1;
+  run("end");run("advance",16);
+  const hp=ally.currentHp;
+  assert.ok(hp<50);
+  assert.equal(attacksIn(run(retaliate,16)).length,1);
+  assert.equal(a.currentHp,0);
+  assert.equal(ally.currentHp,hp);
+  assert.ok(!b.sequence&&!b.opportunity);
+  assert.equal(b.phase,"won");
+});
+test("a passed readied attack can yield to Sentinel on the same trigger without rerolling that attack",()=>{
+  const {b,run}=protect();
+  run({kind:"ready",trigger:"afterAttack"});run("end");run("advance");
+  assert.ok(b.opportunity.readied&&!b.opportunity.sentinel);
+  assert.equal(attacksIn(run(passAttack)).length,0);
+  assert.ok(b.opportunity.sentinel&&!b.opportunity.readied&&b.ready);
+  run(retaliate);
+  assert.ok(!b.ready&&!b.opportunity&&b.reacted);
+});
+test("Sentinel rechecks the sheet and adjacency, blocks denial conditions, and only watches attacks against others",()=>{
+  for(const mode of ["absent","spent","no_reactions","slow","charmed","distance","self","preview","stale","staleRange"]){
+    const {b,pc,a,run,ally}=protect("goblin");
+    if(mode==="absent")pc.classFeatures.feats=[];
+    if(mode==="self")ally.currentHp=200;
+    if(mode==="distance"){a.position.q=2;ally.position.q=3}
+    if(mode==="preview")b.rules.edition="2024";
+    run("end");
+    if(mode==="spent")b.reacted=true;
+    if(["no_reactions","slow","charmed"].includes(mode))b.frame.conditions.push({id:mode,name:mode,source:"e",duration:1});
+    run("advance",1);
+    if(mode.startsWith("stale")){
+      assert.ok(b.opportunity.sentinel);
+      if(mode==="stale")pc.classFeatures.feats=[];
+      else b.position.q=-1;
+      assert.throws(()=>run(retaliate),/unavailable/);
+      run(passAttack);
+    }
+    assert.ok(!b.opportunity,mode);
+  }
+});
+test("Sentinel can retaliate for a mount, but not after redirecting the attack to the rider",()=>{
+  for(const guard of [true,false]){
+    const pc={...hero,classFeatures:{feats:["Sentinel","Mounted Combatant"]},inventory:[{id:"horse",name:"Riding Horse",quantity:1}]};
+    const {b,run}=skirmish("goblin",1,7,pc);
+    run({kind:"mount",id:"horse"});
+    if(!guard)run({kind:"mountGuard",enabled:false});
+    run("end");run("advance");
+    assert.equal(!!b.opportunity?.sentinel,!guard);
+  }
+});
+test("adjacent Mage spell attack permits Sentinel after a passed Counterspell, but missiles do not",()=>{
+  for(const missile of [false,true]){
+    const {b,pc,run}=protect("mage");
+    b.effects=Object.fromEntries([missile?0:4,3,3,3,1].map((n,i)=>["mage:e:"+(i+1),n]));
+    pc.class="wizard";
+    pc.spells={prepared:["Counterspell"],slotsMax:{3:1},slotsUsed:{}};
+    b.frame.conditions.push({id:"invisibility",name:"Invisibility",source:"other",duration:10});
+    run("end");run("advance",1);
+    assert.equal(b.counter?.spell,missile?"Magic Missile":"Fire Bolt");
+    run({kind:"counter",tier:null},1);
+    assert.equal(!!b.opportunity?.sentinel,!missile);
+    if(!missile){
+      assert.equal(b.initiative.currentIndex,1);
+      run(retaliate,1);
+      assert.ok(!b.opportunity&&b.reacted);
+    }
+    assert.equal(b.initiative.currentIndex,2);
+  }
+});

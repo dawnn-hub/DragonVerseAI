@@ -1,3 +1,4 @@
+import {enterEffects} from "./innOngoing";
 import {wearsPeriapt} from "./innWoundClosure";
 import {waitForRecovery} from "./partyRecovery";
 import {z} from "zod";
@@ -46,7 +47,7 @@ export function restVitals(hero:Character,prior:InnVitals,long:boolean,edition:"
   return {hp:next.currentHp,spent:next.spent,...dieLedger(pools),...(prior.allies?{allies:prior.allies}:{})};
 }
 
-export function care(hero:Character,v:InnVitals,input:z.infer<typeof careRequest>,die:Die):{vitals:InnVitals;events:Trace}{
+export function care(hero:Character,v:InnVitals,input:z.infer<typeof careRequest>,die:Die,now?:number):{vitals:InnVitals;events:Trace}{
   const {action,edition}=input;
   if(action.kind==="wait")return {vitals:waitForRecovery(v),events:[]};
   if(action.kind==="rescue"){
@@ -88,10 +89,12 @@ export function care(hero:Character,v:InnVitals,input:z.infer<typeof careRequest
   }
   if(action.kind==="cast"&&getSpellEffect(action.spell)?.type!=="healing")throw new RangeError("Choose a healing spell");
   // A self-only frame lets field healing use the combat spell and potion checks.
+  const beacon=edition==="2014"&&now!==undefined?enterEffects(hero,v,now).find(c=>
+    c.id==="beacon_of_hope"&&(!c.targets||c.targets.includes("player"))):undefined;
   const position={q:0,r:0};
   const b:Battle={id:"field",salt:"",levels:[hero.level],quest:"",zone:"",encounter:"",origin:position,mapRevision:"",
     rules:{edition,flanking:false,autoDodge:false},phase:"player",revision:0,round:1,monsters:[],movement:0,slots:0,sneak:false,
-    position,maxHp,partyResources:{},frame:{hp:v.hp,temp:0,raging:false,conditions:[],party:[],enemies:[],action:false,bonus:false},
+    position,maxHp,partyResources:{},frame:{hp:v.hp,temp:0,raging:false,conditions:beacon?[beacon]:[],party:[],enemies:[],action:false,bonus:false},
     initiative:{currentIndex:0,roundNumber:1,isPlayerTurn:true,turnPhase:"movement",combatants:[
       {id:"player",name:hero.name,type:"player",maxHp,currentHp:v.hp,position,initiative:0,dexMod:0,isActive:true,hasActed:false,hasMoved:false}]}};
   const caster=action.kind==="drink"?hero:sheet.hero;

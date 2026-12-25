@@ -213,7 +213,7 @@ export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["
   if(travel?.zoneEffect&&!travel.pack&&!ongoing.some(c=>c.id==="guidance"))
     enterZone(battle,hero.id,travel.zoneEffect,travel.now,roller);
   if(input.rules.edition==="2014"&&travel?.pack)
-    enterSummons(battle,terrain,travel.pack,travel.now,roller,ambushStealth);
+    enterSummons(battle,terrain,travel.pack,travel.now,roller,ambushStealth,hero.id);
   syncCourage(battle,hero);
   const controller=encounterBoss(battle,terrain,hero,roller);
   controller?.beforeTurn();
@@ -547,7 +547,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
     ((!priorAction&&f.action)||b.slots>priorSlots));
   if(b.rules.edition==="2014"&&["guidance","resistance"].includes(f.focus?.spellName.toLowerCase()??""))
     expireFocus(b,hero.id);
-  if(closed&&travel)travel.pack=leaveSummons(b,travel.now);
+  if(closed&&travel)travel.pack=leaveSummons(b,travel.now,hero.id);
   cleanupSummons(b,events,closed,false,undefined,closed&&!!travel?.pack);
   for(const a of f.enemies)pruneEnemyFocus(a,events,false,b);
   if(closed)finishSaves(b,hero,die,events);

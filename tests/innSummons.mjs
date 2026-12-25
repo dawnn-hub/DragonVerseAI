@@ -943,3 +943,54 @@ for(const [beast,base,hp,mighty,dc,weapon,loss] of [
     assert.match(attacks[0].message,new RegExp(weapon+" →"));
   });
 }
+
+import {monsterAttack} from "../server/actorTurns.ts";
+test("A spirit keeps its own Death Ward clock across withdrawals, then consumes it on one lethal hit",()=>{
+  const {pc,b,map,cast}=setup();
+  cast();
+  b.summons.elapsedMs=2500;
+  const [a,d]=b.frame.party;
+  const ward={id:"death_ward",name:"Death Ward",source:pc.id,duration:2,elapsedMs:777,spellLevel:5};
+  d.conditions.push(ward);
+  const travel={now:4000};
+  advanceBattle(b,map,pc,{kind:"leave"},()=>10,travel);
+  const resume=(saved,now,caster=pc.id)=>{
+    const n=setup();
+    enterSummons(n.b,n.map,JSON.parse(JSON.stringify(saved)),now,createResolver(()=>1),undefined,caster);
+    return n.b;
+  };
+  const first=resume(travel.pack,8300);
+  assert.deepEqual(first.frame.party[1].conditions,[{...ward,elapsedMs:5077}]);
+  const saved=leaveSummons(first,8300,pc.id);
+  const expiry=4000+12000-777;
+  const next=resume(saved,expiry-1);
+  const [other,protectedWolf]=next.frame.party;
+  assert.deepEqual([other.id,other.conditions],[a.id,[]]);
+  assert.equal(protectedWolf.id,d.id);
+  assert.deepEqual(protectedWolf.conditions,[{...ward,duration:1,elapsedMs:5999}]);
+  assert.deepEqual(resume(saved,expiry).frame.party[1].conditions,[]);
+  assert.deepEqual(resume(saved,8300,"other").frame.party[1].conditions,[]);
+  const r=createResolver(()=>2);
+  monsterAttack(next,pc,next.frame.enemies[0],protectedWolf,{name:"Club",toHit:20,range:{type:"melee",normal:5},
+    damage:"200",damageType:"bludgeoning"},r);
+  assert.equal(protectedWolf.currentHp,1);
+  assert.equal(r.events.filter(e=>e.message?.includes("Death Ward")).length,1);
+  const after=resume(leaveSummons(next,expiry-1,pc.id),expiry-1);
+  assert.deepEqual(after.frame.party[1].conditions,[]);
+  assert.equal(after.frame.party[1].currentHp,1);
+});
+test("Invalid or duplicate Death Wards cannot ride with a pack",()=>{
+  const {pc,b,cast}=setup();
+  cast();
+  const ward={id:"death_ward",name:"Death Ward",source:pc.id,duration:4800,spellLevel:4};
+  for(const conditions of [[ward,ward],[{...ward,source:"e"}],[{...ward,spellLevel:3}],[{...ward,duration:-1}],
+      [{...ward,duration:9601}],[{...ward,duration:0}]]){
+    b.frame.party[0].conditions=conditions;
+    assert.deepEqual(leaveSummons(b,0,pc.id).members[0].conditions,[]);
+    const saved=leaveSummons(b,0,pc.id);
+    saved.members[0].conditions=conditions;
+    const n=setup();
+    enterSummons(n.b,n.map,saved,0,createResolver(()=>1),undefined,pc.id);
+    assert.deepEqual(n.b.frame.party[0].conditions,[]);
+  }
+});

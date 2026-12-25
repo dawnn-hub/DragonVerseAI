@@ -1,3 +1,4 @@
+import {wardLoss} from "./innDeathWardHit";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
 import {getAbilityMod} from "@shared/combatStats";
 import type {Battle,Frame} from "@shared/rulesEngine/battle";
@@ -60,7 +61,7 @@ export function monsterDamage(b:Battle,a:Actor,disintegrates=false){
       r.events.push({kind:"effect",message:def.name+" · damage ends Turn Undead"});
     }
     const log=(message:string)=>r.events.push({kind:"effect",message:def.name+" · "+message});
-    let hp=Math.max(0,a.currentHp-hit.hpLoss);
+    let hp=Math.max(0,a.currentHp-wardLoss(b,a,r,hit.hpLoss));
     if(m.id==="zombie"&&a.currentHp&&!hp&&!options.critical&&!types.has("radiant")){
       const con=m.savingThrows?.con??getAbilityMod(m.abilityScores.con);
       if(r.save(def.name+" · Undead Fortitude","con",con,5+hit.total,a.conditions)){

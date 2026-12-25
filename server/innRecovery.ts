@@ -64,8 +64,9 @@ export function registerInnRecovery(app:Express,auth:RequestHandler){
           return {status:200,vitals:saved.vitals,clock:saved.clock,events:saved.clock.careRolls??[]};
         }
         if(input.action.kind==="cast")await lookupSpellClasses(tx,hero,input.action.spell);
-        const receipt=care(hero,currentVitals(hero,saved?.vitals,input),input,sides=>randomInt(1,sides+1));
         const worldMs=Date.now()*GAME_TIME_SCALE;
+        const receipt=care(hero,currentVitals(hero,saved?.vitals,input),input,sides=>randomInt(1,sides+1),
+          gameMs(saved?.clock,worldMs));
         let clock=saved?.clock??{};
         if(input.action.kind==="wait"){
           const hours=saved!.vitals!.wakeHours!;
