@@ -1,6 +1,7 @@
 import {hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {calculateSavingThrow} from "@shared/combatStats";
 import type {Battle,Command,MountOption} from "@shared/rulesEngine/battle";
+import {crossesForce} from "@shared/rulesEngine/cover";
 import {resolveCharacter} from "@shared/rulesEngine/character";
 import {active,cannotAct,type Trace,type createResolver} from "@shared/rulesEngine/resolution";
 import type {Character} from "@shared/schema";
@@ -43,7 +44,13 @@ export function mountedOptions(hero:Character,b:Battle):MountOption[]{
 }
 export function mountedAllowed(b:Battle,c:Command){
   if(!b.mount?.riding)return;
-  if(c.kind==="dash"||c.kind==="disengage")throw new RangeError("Use your mount's action for movement");
+  if(b.spellZone?.boundMount&&(c.kind==="move"||c.kind==="mountAction"&&c.action==="dash"))
+    throw new RangeError("Mount restrained · dismount or end concentration");
+  // Rider movement bonuses never increase the distance a controlled
+  // mount can travel. The mount must spend its own movement action.
+  if(c.kind==="dash"||c.kind==="disengage"||c.kind==="ability"&&
+    (c.name==="Step of the Wind"||c.name==="Step of the Wind (Disengage)"))
+    throw new RangeError("Use your mount's action for movement");
   if(c.kind==="grapple"||c.kind==="feature"&&["primal:wolf","primal:dire_wolf"].includes(c.id))
     throw new RangeError("Dismount first");
 }
@@ -82,7 +89,7 @@ export function mountedCommand(hero:Character,b:Battle,c:Extract<Command,{kind:"
     throw new RangeError("Cannot mount or dismount right now");
   if(c.kind==="mount"){
     const option=mountedOptions(hero,b).find(x=>x.id===c.id);
-    if(!option||m&&(m.riding||m.id!==c.id||!m.hp||hexDistance(m.position,b.position)>1))
+    if(!option||m&&(m.riding||m.id!==c.id||!m.hp||hexDistance(m.position,b.position)>1||crossesForce(b,m.position,b.position)||b.spellZone?.boundMount&&hexDistance(m.position,b.position)>0))
       throw new RangeError("Select a trained mount within 5 feet");
     if(b.movement+cost>speed)throw new RangeError("Insufficient movement to mount");
     b.mount={...option,riding:true,position:{...b.position},personal:b.movement+cost,movement:m?.movement??0,changed:true};
@@ -112,13 +119,23 @@ export function mountedCheck(b:Battle,hero:Character,r:Engine){
   r.events.push({kind:safe?"reaction":"effect",message:safe?"Dismounted safely":"Fell from "+m.name+" · prone"});
 }
 
+// A controlled mount rolls its own saves even when it shares the rider’s
+// square. It cannot Dodge out of a restraint when its speed is zero.
+export function mountedSave(b:Battle,r:Engine,stat:string,dc:number,cover:number){
+  const m=b.mount!;
+  const beast=beasts.find(t=>t.name===m.name)!;
+  const mod=beast.mods[["str","dex","con","int","wis","cha"].indexOf(stat)];
+  const restrained=b.spellZone?.boundMount;
+  const conditions=restrained?[{id:"restrained",source:"inn-zone",duration:-1,name:"Restrained"}]:[];
+  return r.save(m.name,stat,mod,dc,conditions,cover,
+    stat==="dex"&&!restrained&&m.action==="dodge"?"Dodge":undefined);
+}
+
 export function mountedArea(b:Battle,hero:Character,r:Engine,spell:SpellEffect,amount:number,dc:number,cover:number){
   const m=b.mount;
   if(!m?.hp||!spell.damage)return;
-  const beast=beasts.find(t=>t.name===m.name)!;
   const stat=spell.save;
-  const saved=stat&&r.save(m.name,stat,beast.mods[["str","dex","con","int","wis","cha"].indexOf(stat)],dc,[],cover,
-    stat==="dex"&&m.action==="dodge"?"Dodge":undefined);
+  const saved=stat&&mountedSave(b,r,stat,dc,cover);
   const evasion=m.riding&&stat==="dex"&&spell.saveHalf&&resolveCharacter(hero).feats.has("mounted combatant");
   if(saved&&(evasion||!spell.saveHalf))return;
   const hit=r.damage([{name:m.name,dice:String(amount),type:String(spell.damage.type),magic:true}],{},{half:!!(saved||evasion)});

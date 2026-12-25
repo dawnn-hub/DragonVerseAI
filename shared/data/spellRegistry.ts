@@ -810,6 +810,12 @@ const FIRST_LEVEL_SPELLS: SpellRegistryEntry[] = [
 // ============= 2ND LEVEL SPELLS =============
 const SECOND_LEVEL_SPELLS: SpellRegistryEntry[] = [
   {
+    id:"see-invisibility",name:"See Invisibility",type:"buff",level:2,school:"divination",
+    duration:600,range:"Self",selfOnly:true,targetType:"self",
+    components:{v:true,s:true,m:"talc and powdered silver"},
+    description:"See invisible creatures and objects for one hour, without concentration."
+  },
+  {
     id:"flaming-sphere",name:"Flaming Sphere",type:"damage",level:2,school:"conjuration",
     concentration:true,duration:10,save:"dex",saveHalf:true,damage:{dice:2,sides:6,type:"fire",perLevel:{dice:1,sides:6}},
     areaOfEffect:{type:"sphere",size:5},range:"60 feet",targetType:"area",components:{v:true,s:true,m:"tallow, brimstone and powdered iron"},
@@ -1422,6 +1428,16 @@ const FIFTH_LEVEL_SPELLS: SpellRegistryEntry[] = [
   },
 ];
 
+const SIXTH_LEVEL_SPELLS: SpellRegistryEntry[] = [
+  {
+    id:"disintegrate",name:"Disintegrate",type:"damage",level:6,school:"transmutation",
+    range:"60 feet",targetType:"creature",save:"dex",saveHalf:false,
+    damage:{dice:10,sides:6,bonus:40,type:"force",perLevel:{dice:3,sides:6}},
+    components:{v:true,s:true,m:"a lodestone and dust"},
+    description:"A visible creature risks force damage and turns to dust at zero HP. Can destroy a visible Wall of Force."
+  },
+];
+
 // ============= CONSOLIDATED SPELL REGISTRY =============
 const allSpells = [
   ...CANTRIPS,
@@ -1430,6 +1446,7 @@ const allSpells = [
   ...THIRD_LEVEL_SPELLS,
   ...FOURTH_LEVEL_SPELLS,
   ...FIFTH_LEVEL_SPELLS,
+  ...SIXTH_LEVEL_SPELLS,
 ];
 
 export const SPELL_REGISTRY: Record<string, SpellRegistryEntry> = {};

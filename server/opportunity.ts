@@ -138,7 +138,7 @@ export function companionReactions(b:Battle,mover:Actor,next:Hex,player:Actor,r:
     if(!mover.currentHp||!canSeeAndReact(b,a,mover)||!leaving(a,mover,next,5))continue;
     if(b.summons?.ids.includes(a.id)){
       (b.spentReactions??=[]).push(a.id);
-      r.events.push({kind:"reaction",message:"Dire Wolf · Opportunity attack"});
+      r.events.push({kind:"reaction",message:(b.summons?.beast==="wolf"?"Wolf":"Dire Wolf")+" · Opportunity attack"});
       summonBite(b,hero,a,mover,r);
       continue;
     }

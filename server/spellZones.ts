@@ -12,6 +12,7 @@ import {active,type createResolver,type Trace} from "@shared/rulesEngine/resolut
 import type {Character} from "@shared/schema";
 import {getSpellEffect} from "@shared/spellcasting";
 import {friendlyArea} from "./areaDamage";
+import {mountedArea,mountedSave} from "./mounted";
 import {dead} from "./firstAid";
 import {monsterDamage} from "./monsterDamage";
 
@@ -37,7 +38,9 @@ function current(b:Battle){
   if(z.name===guardians)z.center={...b.position};
   return z;
 }
+const mountId="inn-mount";
 function position(b:Battle,id:string){
+  if(id===mountId)return b.mount?.hp?b.mount.position:undefined;
   return id==="player"?b.position:b.frame.party.find(a=>a.id===id)?.position??
     b.frame.enemies.find(a=>a.id===id)?.position;
 }
@@ -138,7 +141,9 @@ function damage(b:Battle,hero:Character,r:Engine,z:Zone,id:string,end=false){
     1+Number(hero.level>=5)+Number(hero.level>=11)+Number(hero.level>=17);
   const label=z.name===hadar?z.name+" · "+type:z.name;
   const amount=r.roll(label,spell.damage.sides,count,0).total;
-  if(enemy){
+  if(id===mountId){
+    mountedArea(b,hero,r,{...spell,save:stat,damage:{...spell.damage,type}},amount,z.dc,cover);
+  }else if(enemy){
     const def=b.monsters.find(m=>m.id===id)!;
     const m=MONSTER_REGISTRY[def.template];
     const saved=!!stat&&r.save(def.name,stat,m.savingThrows?.[stat]??getAbilityMod(m.abilityScores[stat]),z.dc,enemy.conditions,cover);
@@ -202,6 +207,7 @@ export function castZone(b:Battle,hero:Character,r:Engine,name:string,tier:numbe
   if(name===guardians){
     z.center={...b.position};
     z.exempt=b.frame.party.filter(a=>sees(b,observer(b),a)).map(a=>a.id);
+    if(b.mount?.hp&&sees(b,observer(b),{id:mountId,position:b.mount.position,conditions:[]}))z.exempt.push(mountId);
     const alignment=(hero.backgroundDetails as {alignment?:string}|null)?.alignment??"";
     z.damageType=/evil|^[lcn]e$/i.test(alignment.trim())?"necrotic":"radiant";
     log(r,"Spirit Guardians · "+z.damageType+" · "+z.exempt.length+" companions protected");
@@ -211,12 +217,26 @@ export function castZone(b:Battle,hero:Character,r:Engine,name:string,tier:numbe
   b.spellZone=z;
   log(r,name+" · "+key(center)+" · "+rounds+" rounds");
   if(name==="entangle"){
+    bindMount(b,r,z);
     for(const a of [...b.frame.enemies,...b.frame.party,observer(b)])restrain(b,hero,r,a.id);
   }
   if(name===lightning)bolt(b,hero,r,z,center);
   if(name===bonfire){
-    for(const id of [...b.frame.enemies,...b.frame.party].map(a=>a.id).concat("player"))
+    for(const id of [...b.frame.enemies,...b.frame.party].map(a=>a.id).concat(mountId,"player"))
       damage(b,hero,r,z,id);
+  }
+}
+
+// Mount restraints belong to the zone. Losing concentration clears them
+// without consuming the rider’s action or changing their own conditions.
+function bindMount(b:Battle,r:Engine,z:Zone){
+  const m=b.mount;
+  if(!m?.hp||!footprint(z,m.position))return;
+  const cover=coverBetween(b,z.center,m.position);
+  if(cover==="total")return;
+  if(!mountedSave(b,r,z.name==="web"?"dex":"str",z.dc,cover)){
+    z.boundMount=true;
+    log(r,m.name+" restrained by "+z.name);
   }
 }
 
@@ -237,6 +257,13 @@ export function zoneStart(b:Battle,hero:Character,r:Engine,id:string){
   }
   if(z.name==="web"){
     expireWebFire(b,z);
+    if(id==="player"&&b.mount?.hp){
+      const p=b.mount.position;
+      if(!footprint(z,p))delete z.boundMount;
+      if(z.burning?.[key(p)])mountedArea(b,hero,r,{...getSpellEffect("Web")!,save:undefined,
+        damage:{dice:2,sides:4,type:"fire"}},r.roll("Burning Web",4,2).total,z.dc,0);
+      bindMount(b,r,z);
+    }
     const p=position(b,id);
     if(p&&z.burning?.[key(p)]&&!dead(b,id)){
       const amount=r.roll("Burning Web",4,2).total;
@@ -251,12 +278,24 @@ export function zoneStart(b:Battle,hero:Character,r:Engine,id:string){
   }
   if(z.name===wall||z.name==="entangle"||z.name===spikes)return;
   if(z.name===witch){checkWitchBolt(b,r.events);return;}
-  if(z.name!==bonfire&&z.name!==sphere&&z.name!==lightning)damage(b,hero,r,z,id);
+  if(z.name!==bonfire&&z.name!==sphere&&z.name!==lightning){
+    if(id==="player")damage(b,hero,r,z,mountId);
+    damage(b,hero,r,z,id);
+  }
 }
 
 export function zoneEnter(b:Battle,hero:Character,r:Engine,id:string,prior:Hex,teleported=false){
   const z=current(b),p=position(b,id);
   if(z?.name===wall)return;
+  // A normal riding step moves both creatures. Teleporting the rider
+  // leaves the mount behind. Do not let a queued path cross the remaining
+  // hexes after the mount falls or becomes restrained on this edge.
+  if(z&&id==="player"&&!teleported&&b.mount?.riding&&b.mount.hp&&key(b.mount.position)===key(b.position)){
+    if(z.name==="web"){
+      if(z.turn===b.round+":player"&&!footprint(z,prior))bindMount(b,r,z);
+    }else if(!binding(z.name))zoneEnter(b,hero,r,mountId,prior);
+    if(!b.mount.hp||z.boundMount)b.walk?.splice(1);
+  }
   if(z&&binding(z.name))return restrain(b,hero,r,id,prior);
   if(z?.name===witch){checkWitchBolt(b,r.events);return;}
   if(!z||z.name===sphere||z.name===lightning||z.name===hadar||!p||z.entered.includes(id))return;
@@ -280,6 +319,7 @@ export function zoneEnd(b:Battle,hero:Character,r:Engine,id:string){
   const z=current(b);
   if(!z||(z.name!==bonfire&&z.name!==sphere&&z.name!==hadar)||z.entered.includes("end:"+id))return;
   z.entered.push("end:"+id);
+  if(id==="player")damage(b,hero,r,z,mountId,true);
   damage(b,hero,r,z,id,true);
 }
 
@@ -287,6 +327,7 @@ function occupants(b:Battle){
   const occupied=new Map<string,string>();
   for(const a of b.frame.enemies)if(a.currentHp>0)occupied.set(key(a.position),a.id);
   for(const a of b.frame.party)if(!dead(b,a.id))occupied.set(key(a.position),a.id);
+  if(b.mount?.hp)occupied.set(key(b.mount.position),mountId);
   if(!dead(b,"player"))occupied.set(key(b.position),"player");
   return occupied;
 }

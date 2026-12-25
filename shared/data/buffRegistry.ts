@@ -537,6 +537,11 @@ export const BUFF_REGISTRY: Record<string, BuffDefinition> = {
     },
     description: '+5 bonus to AC until the start of your next turn, including against the triggering attack.',
   },
+  see_invisibility: {
+    id:"see_invisibility",name:"See Invisibility",icon:"👁",isDebuff:false,
+    defaultDuration:600,concentration:false,effects:{},
+    description:"Invisible targets can be seen when otherwise visible."
+  },
   invisibility: {
     id: 'invisibility',
     name: 'Invisibility',
@@ -779,6 +784,7 @@ export const SPELL_TO_BUFF_MAP: Record<string, string> = {
   'protection from poison': 'protection_from_poison',
   'mirror image': 'mirror_image',
   'blur': 'blur',
+  'see invisibility': 'see_invisibility',
   'invisibility': 'invisibility',
   'pass without trace': 'pass_without_trace',
   'enlarge/reduce': 'enlarge',

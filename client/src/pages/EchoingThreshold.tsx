@@ -318,6 +318,7 @@ interface CombatState {
   grip?:Battle["grip"];
   dragExtra?:number;
   sight?:Battle["sight"];
+  summons?:Battle["summons"];
   mount?:Battle["mount"];
   mounts?:Battle["mounts"];
   pendingHit?:Battle["pending"];
@@ -1500,7 +1501,7 @@ function applySnapshot(state:CombatState,b:Battle,lines:string[]):CombatState{
     const update=[...f.enemies,...f.party].find(x=>x.id===a.id)!;
     return {...a,...update,isActive:update.currentHp>0};
   };
-  return {...state,battleEdition:b.rules.edition,smite:b.smite,stepSources:b.stepSources,foePhase:b.boss,choices:b.choices,features:b.features,wild:b.wild,playerMaxHp:b.maxHp,cunning:b.cunning,usedResources:b.resources,victory:b.victory,serverPhase:b.phase,sight:spellLight(b),walkSpeed:currentSpeed(b),ready:b.ready,counter:b.counter,dispelTargets:b.dispelTargets,guardTiers:b.guardTiers,spellZone:b.spellZone,readyOptions:b.readyOptions,grip:b.grip,dragExtra:dragCost(b),mount:b.mount,mounts:b.mounts,pendingHit:b.pending,opportunity:b.opportunity,playerUsedDisengage:!!b.disengaged,battle:b.id,turnOrder:b.initiative.combatants,
+  return {...state,battleEdition:b.rules.edition,smite:b.smite,stepSources:b.stepSources,foePhase:b.boss,choices:b.choices,features:b.features,wild:b.wild,playerMaxHp:b.maxHp,cunning:b.cunning,usedResources:b.resources,victory:b.victory,serverPhase:b.phase,sight:spellLight(b),walkSpeed:currentSpeed(b),ready:b.ready,counter:b.counter,dispelTargets:b.dispelTargets,guardTiers:b.guardTiers,spellZone:b.spellZone,readyOptions:b.readyOptions,grip:b.grip,dragExtra:dragCost(b),summons:b.summons,mount:b.mount,mounts:b.mounts,pendingHit:b.pending,opportunity:b.opportunity,playerUsedDisengage:!!b.disengaged,battle:b.id,turnOrder:b.initiative.combatants,
     currentTurnIndex:b.initiative.currentIndex,initiativeState:b.initiative,roundNumber:b.round,
     playerDeathSaves:b.deathSaves?.player??{successes:0,failures:0,stable:false},
     playerCurrentHp:f.hp,playerIsUnconscious:!f.hp,playerTemporaryHp:f.temp,playerConditions:f.conditions,
@@ -1570,12 +1571,15 @@ export default function EchoingThreshold() {
       className="m-auto max-w-[min(26rem,92vw)] rounded-xl border border-amber-600 bg-stone-950 text-amber-50 p-5 shadow-xl backdrop:bg-black/65">
       <h2 id="reaction-label" className="text-xl font-serif text-amber-300">Use your reaction?</h2>
       {turnError&&<p role="alert" className="text-red-300">{turnError}</p>}
-      <p className="my-3">{prompt.attacker} · {prompt.attack} · {prompt.total} vs AC {prompt.ac}
-        {prompt.critical?" · Critical hit":" · Hit"}</p>
+      <p className="my-3">{prompt.attacker} · {prompt.attack}{prompt.ac>0&&<> · {prompt.total} vs AC {prompt.ac}
+        {prompt.critical?" · Critical hit":" · Hit"}</>}</p>
       <p className="text-sm text-stone-300 mb-4">{combatState?.pendingHit?.rebuke?"Damage has been applied.":"Damage hasn’t been rolled."} You regain your reaction at the start of your turn.</p>
       <div className="grid gap-2">
+        {combatState?.pendingHit?.innateRebuke&&<Button onClick={()=>void advanceServer({kind:"react",choice:"rebuke",tier:2,innate:true})}>
+          Infernal Legacy · 3d10 fire · Once per long rest
+        </Button>}
         {combatState?.pendingHit?.rebuke?.map(tier=><Button key={tier} onClick={()=>void advanceServer({kind:"react",choice:"rebuke",tier})}>
-          Hellish Rebuke · Level {tier} · {tier+1}d10 fire
+          Hellish Rebuke · Slot {tier} · {tier+1}d10 fire
         </Button>)}
         {prompt.shield&&<button className="rounded border border-amber-600 p-3 hover:bg-amber-900" onClick={()=>chooseReaction("shield")}>
           Shield · Spend a level {prompt.shield} slot<br/>Block this hit and gain +5 AC until your turn
@@ -5506,12 +5510,13 @@ export default function EchoingThreshold() {
   // Comprehensive spell resolution for combat
   const [protect,protectWith]=useState(0);
   useEffect(()=>protectWith(0),[combatState?.battle,combatState?.roundNumber,combatState?.serverPhase]);
+  const [rayTier,setRayTier]=useState<number>();
   const [dispelTier,setDispelTier]=useState<number>();
   const [zoneAim,aimZone]=useState<{spell:string;tier:number;moving:boolean}>();
-  useEffect(()=>{aimZone(undefined);setDispelTier(undefined)},[combatState?.battle,combatState?.roundNumber,combatState?.serverPhase]);
+  useEffect(()=>{aimZone(undefined);setRayTier(undefined);setDispelTier(undefined)},[combatState?.battle,combatState?.roundNumber,combatState?.serverPhase]);
   const [step,setStep]=useState<{tier:number;item?:string;label:string}>();
   useEffect(()=>setStep(undefined),[combatState?.battle,combatState?.roundNumber,combatState?.serverPhase]);
-  const playerAction=useCallback(async(command:Extract<Command,{kind:"feature"|"smite"|"step"|"cast"|"ability"|"lay"|"drink"|"stabilize"|"disengage"|"stand"|"dash"|"shove"|"grapple"|"release"|"escape"|"escapeZone"|"mount"|"mountAction"|"dismount"|"help"|"ready"|"readySpell"|"moveZone"|"dropFocus"}>)=>{
+  const playerAction=useCallback(async(command:Extract<Command,{kind:"feature"|"smite"|"step"|"cast"|"ability"|"lay"|"drink"|"stabilize"|"disengage"|"stand"|"dash"|"shove"|"grapple"|"release"|"escape"|"escapeZone"|"mount"|"mountAction"|"summonOrder"|"dismount"|"help"|"ready"|"readySpell"|"moveZone"|"dropFocus"}>)=>{
     if(!combatState||resolvingTurns.current)return false;
     const link=linkFor(combatState);
     if(!link)return false;
@@ -5574,7 +5579,7 @@ export default function EchoingThreshold() {
       }
     }
     
-    if(combatState.serverPhase&&/^(shield|counterspell)$/i.test(spellName)){
+    if(combatState.serverPhase&&/^(shield|counterspell|hellish rebuke)$/i.test(spellName.replace(/[-_]/g," "))){
       toast({title:"Reaction spell",description:"You’ll be prompted when an eligible attack or spell occurs."});
       return false;
     }
@@ -5595,6 +5600,10 @@ export default function EchoingThreshold() {
     
     if(combatState.serverPhase){
       const slug=spellName.toLowerCase().replace(/[-_]/g," ");
+      if(combatState.battleEdition==="2014"&&slug==="disintegrate"&&combatState.spellZone?.name==="wall of force"){
+        setRayTier(castLevel);
+        return false;
+      }
       if(combatState.battleEdition==="2014"&&slug==="dispel magic"){
         if(!combatState.dispelTargets?.length)toast({title:"No ongoing spell to dispel",description:"No slot spent."});
         else setDispelTier(castLevel);
@@ -6272,6 +6281,17 @@ export default function EchoingThreshold() {
               <Button variant="ghost" disabled={turnBusy} onClick={()=>setVolley(null)}>Cancel</Button>
             </DialogContent>
           </Dialog>}
+        {rayTier&&combatState&&isPlayerTurnGlobal&&<Dialog open onOpenChange={open=>{if(!open)setRayTier(undefined)}}>
+          <DialogContent className="max-h-[80vh] overflow-y-auto">
+            <DialogTitle>Disintegrate · Level {rayTier}</DialogTitle>
+            <DialogDescription>Choose a visible target within 60 feet. Seeing the force sphere requires See Invisibility or a special sense.</DialogDescription>
+            {[{id:"active-spell-zone",name:"Destroy Wall of Force"},...combatState.enemies.filter(e=>e.currentHp>0)].map(t=>
+              <Button key={t.id} variant="outline" disabled={turnBusy}
+                onClick={async()=>{if(await playerAction({kind:"cast",spell:"Disintegrate",tier:rayTier,target:t.id}))setRayTier(undefined)}}>
+                {t.name}
+              </Button>)}
+          </DialogContent>
+        </Dialog>}
         {dispelTier&&combatState&&isPlayerTurnGlobal&&<Dialog open onOpenChange={open=>{if(!open)setDispelTier(undefined)}}>
           <DialogContent className="max-h-[85vh] overflow-y-auto">
             <DialogTitle>Dispel Magic · Level {dispelTier}</DialogTitle>
@@ -6282,16 +6302,16 @@ export default function EchoingThreshold() {
             </Button>)}
           </DialogContent>
         </Dialog>}
-        {zoneAim&&combatState&&isPlayerTurnGlobal&&<ZoneAim spell={zoneAim.spell} moving={zoneAim.moving}
+        {zoneAim&&combatState&&isPlayerTurnGlobal&&<ZoneAim tier={zoneAim.tier} spell={zoneAim.spell} moving={zoneAim.moving}
           origin={zoneAim.moving&&combatState.spellZone?combatState.spellZone.center:combatState.playerCombatPosition}
           initial={selectedEnemy?.position??combatState.spellZone?.center??combatState.playerCombatPosition}
           sight={combatState.sight} busy={turnBusy} focus={combatState.playerConcentration?.spellName}
           tokens={[{name:"You",position:combatState.playerCombatPosition,friendly:true},
             ...(combatState.companions??[]).map(t=>({name:t.name,position:t.position,friendly:true})),
             ...combatState.enemies.filter(t=>t.currentHp).map(t=>({name:t.name,position:t.position,friendly:false}))]}
-          close={()=>aimZone(undefined)} submit={async center=>{
+          close={()=>aimZone(undefined)} submit={async (center,beast)=>{
             if(await playerAction(zoneAim.moving?{kind:"moveZone",to:center}:
-              {kind:"cast",spell:zoneAim.spell,tier:zoneAim.tier,target:"ground",center}))aimZone(undefined);
+              {kind:"cast",spell:zoneAim.spell,tier:zoneAim.tier,target:"ground",center,...(beast?{beast}:{})}))aimZone(undefined);
           }}/>}
         {combatState?.counter&&!turnBusy&&
           <dialog ref={node=>{if(node&&!node.open)node.showModal()}} aria-labelledby="incoming-spell"
@@ -6391,8 +6411,19 @@ export default function EchoingThreshold() {
           {isPlayerTurnGlobal&&combatState.playerCurrentHp>0&&!cannotAct(active(combatState.playerConditions))&&
             <div className="mt-1 flex flex-wrap justify-center gap-1 pointer-events-auto">
               <span className="text-xs self-center text-stone-300">{active(combatState.playerConditions).has("restrained")||active(combatState.playerConditions).has("grappled")?0:Math.max(0,(combatState.walkSpeed??30)-combatState.playerMovementUsed)} ft left</span>
+              {combatState.summons&&<div className="flex items-center flex-wrap gap-1 text-xs">
+                <span>{combatState.summons.beast==="wolf"?"Wolves":"Dire wolves"} · {combatState.summons.ids.length} · Orders are free and reveal hiding</span>
+                {(["auto","defend","focus"] as const).map(order=><Button size="sm" key={order}
+                  variant={(combatState.summons?.order??"auto")===order?"default":"outline"}
+                  disabled={turnBusy||order==="focus"&&!selectedEnemy?.currentHp}
+                  onClick={()=>void playerAction(order==="focus"?{kind:"summonOrder",order,target:selectedEnemy!.id}:{kind:"summonOrder",order})}>
+                  {order==="focus"?"Focus "+(selectedEnemy?.name??"selected enemy"):order==="defend"?"Hold and Dodge":"Attack nearest"}
+                </Button>)}
+                {combatState.summons.target&&<span>Ordered target · {combatState.enemies.find(e=>e.id===combatState.summons?.target)?.name}</span>}
+              </div>}
               {combatState.mount?.riding?<div className="flex gap-1 items-center text-xs">
                 {combatState.mount.name} · {combatState.mount.hp} HP
+                {combatState.spellZone?.boundMount&&<span>Restrained · Dismount or end concentration</span>}
                 {(["dash","disengage","dodge"] as const).map(action=><Button key={action} size="sm" variant="outline"
                   disabled={turnBusy||!!combatState.mount?.action} onClick={()=>void playerAction({kind:"mountAction",action})}>Mount · {action}</Button>)}
                 <Button size="sm" disabled={turnBusy||combatState.mount.changed} onClick={()=>void playerAction({kind:"dismount"})}>Dismount</Button>

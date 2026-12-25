@@ -42,15 +42,17 @@ Verification for this batch includes tests/innRestraints.mjs, tests/innRest.mjs,
 
 ### Force barriers, allies and reactive damage
 
-Wall of Force uses the 10-foot sphere option. Creatures occupy whole hexes on either side. The barrier blocks physical paths and line of effect while remaining transparent. Misty Step can reach a visible destination across it and Dispel Magic cannot remove it. Panels, domes, vertical positioning and Disintegrate are still open.
+Wall of Force uses the 10-foot sphere option. Whole hexes sit on either side. The sphere blocks physical paths and line of effect while remaining transparent. Misty Step can cross it and Dispel Magic cannot remove it. Disintegrate can target a visible creature or a visible surface of the sphere within range. See Invisibility can reveal the sphere without replacing concentration. Panels, domes, vertical positioning, Ethereal visibility, object targets and carried-item destruction remain open.
 
-Conjure Animals uses the CR 1 group option. The Inn supplies two dire wolves at level 3 and two more per two slot levels. The group rolls initiative and pursues foes automatically. This first implementation uses one hex per wolf and ends at encounter close. Manual commands, additional beast choices, other summoning spells and persistence between encounters are open.
+Conjure Animals offers two CR 1 dire wolves or eight CR ¼ wolves at level 3. Levels 5, 7 and 9 multiply the group by two, three and four. Each wolf occupies a single hex. Casting requires enough visible unoccupied spaces. Wolves share initiative and accept free verbal orders to attack the nearest foe, focus a visible enemy or hold and Dodge. Giving orders breaks hiding. A wolf that cannot hear keeps its prior order. The group ends at encounter close. CR ½ and CR 2 options, other summoning spells, larger footprints and persistence across encounters remain open.
 
-Controlled mounts come from carried inventory. Movement, Dash, Disengage, Dodge, lance handling, falling, direct area damage and injury recovery are supported. The rider shares a hex with the mount. Independent initiative, targeting the mount separately, barding, forced mount movement and ongoing terrain hazards for mounts are open.
+Controlled mounts come from carried inventory and share the rider’s hex and initiative. Mounts use their own saves and injury records for supported immediate and ongoing hazards. Web and Entangle can restrain a mount separately. Rider Step of the Wind cannot double a mount’s Dash. Independent turns, separate enemy targeting, barding, forced mount movement and independent escape actions remain open.
 
-Hellish Rebuke is a separate choice after a damaging monster weapon hit, including when the player passes on Shield. A saved reaction cannot repeat damage. Spell and environmental damage triggers, innate ancestry casts and more interrupt chains remain open.
+Hellish Rebuke can follow damage from visible weapon attackers and the Mage’s Magic Missile, Fireball or Cone of Cold. A simultaneous volley has a single post-damage prompt. The 2014 Tiefling’s Infernal Legacy provides a level 2 cast from character level 3, with its own long-rest use. A character who knows the spell can choose a slot instead. Other creature-sourced damage triggers and longer interrupt chains remain open.
 
-Regression entries include tests/innWall.mjs, tests/innSummons.mjs, tests/innMounted.mjs and tests/innRebuke.mjs. The targeting dialog and existing disposable database replay checks ran separately. End-to-end campaign play and the combat audit are still incomplete.
+### Partial combat audit, December 25
+
+All 197 checks in `npm run test:combat` passed, and `npm run check` passed. The disposable PostgreSQL replay in tests/innSpellReplay.mjs exercised concurrent answers to an innate reaction and restored a focused eight-wolf pack after a duplicate cast. Both tests check that the relevant resource is debited once. The multiclass spell catalog transaction also passed. A Chromium component check exercised occupied-hex rejection and both pack choices at spell level 5. These checks do not cover a full campaign or guarantee builder database entries for each new spell. Keep the art gate closed.
 
 Open combat work includes manual decisions during reactive spell chains, broader enemy spellbooks, generalized Ready triggers, other ongoing spells, source-specific visibility, additional component data and remaining subclass and monster mechanics. The revised rules remain a preview. No catalog count certifies full rules coverage.
 

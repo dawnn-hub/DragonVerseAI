@@ -44,9 +44,9 @@ export function abilityChoices(hero:Character,b:Battle):Choice[]{
     const exhausted=left<=0?"Rest to recover "+(modern?"Focus":"Ki"):undefined;
     const pinned=ids.has("grappled")||ids.has("restrained");
     offer("Patient Defense","Bonus",exhausted,left);
-    offer("Step of the Wind","Bonus",exhausted||(pinned?"Speed is zero":undefined),left);
+    if(!b.mount?.riding)offer("Step of the Wind","Bonus",exhausted||(pinned?"Speed is zero":undefined),left);
     if(!modern){
-      offer("Step of the Wind (Disengage)","Bonus",exhausted||(b.disengaged?"Already disengaged":undefined),left);
+      if(!b.mount?.riding)offer("Step of the Wind (Disengage)","Bonus",exhausted||(b.disengaged?"Already disengaged":undefined),left);
       if(monk>=7&&(ids.has("charmed")||ids.has("frightened")))offer("Stillness of Mind","Action");
     }
   }
@@ -66,6 +66,7 @@ export function recoverAbilities(used:Partial<NonNullable<Battle["resources"]>>,
   for(const key of ["channelDivinity","wildShape"])delete features[key];
   if(long||bardLevel>=5)delete features.bardicInspiration;
   if(long){
+    delete features.infernalLegacy;
     for(const key of Object.keys(features))if(key.startsWith("mount:damage:"))delete features[key];
     for(const key of ["indomitable","cleansingTouch","divineSense"])delete features[key];
     if(features.divineIntervention>1)features.divineIntervention--;

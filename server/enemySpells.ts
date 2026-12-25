@@ -88,7 +88,7 @@ export function applyEnemySpell(b:Battle,hero:Character,a:Actor,plan:Plan,r:Engi
     const origin=fireball?center:a.position;
     const contains=fireball?(p:Hex)=>hexDistance(p,center)<=4:coneFootprint(a,center);
     friendlyArea(b,hero,r,area,damage,14,spell,origin,contains,
-      fireball?spread(b.sight,center,20,b):undefined,undefined,undefined,"Mage");
+      fireball?spread(b.sight,center,20,b):undefined,undefined,undefined,"Mage",a.id);
     return;
   }
   if(spell!=="Magic Missile")throw new RangeError("Invalid pending enemy spell");
@@ -110,7 +110,8 @@ export function applyEnemySpell(b:Battle,hero:Character,a:Actor,plan:Plan,r:Engi
       if(!target.currentHp)fall(b,target.id,hit.hpLoss-prior,profile(b,target).maxHp,r,!prior);
       continue;
     }
-    hurtHero(b,hero,{attacker:"Mage",attack,ac:0,total:0,critical:false,
+    // All darts land simultaneously. Offer a single response after the volley.
+    hurtHero(b,hero,{attackerId:i===tier+2?a.id:undefined,attacker:"Mage",attack,ac:0,total:0,critical:false,
       shield:null,dodge:false,dice:String(damage),damageType:"force"},false,r);
   }
 }

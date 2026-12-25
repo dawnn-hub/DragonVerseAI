@@ -24,7 +24,7 @@ import {wildSave} from "./primalFeatures";
 // injury can break concentration or suppress an aura for later targets.
 export function friendlyArea(b:Battle,hero:Character,r:ReturnType<typeof createResolver>,
   spell:SpellEffect,shared:number,dc:number,name:string,origin:Hex,
-  contains:(p:Hex)=>boolean,around?:(p:Hex)=>boolean,pushed?:Set<string>,onlyId?:string,enemyCaster?:string){
+  contains:(p:Hex)=>boolean,around?:(p:Hex)=>boolean,pushed?:Set<string>,onlyId?:string,enemyCaster?:string,attackerId?:string){
   if(b.rules.edition!=="2014"||!spell.damage||!spell.areaOfEffect||
     ["word of radiance","acid splash"].includes(name))return;
   const f=b.frame,stat=spell.save,type=String(spell.damage.type),dice=String(Math.max(0,shared));
@@ -75,7 +75,7 @@ export function friendlyArea(b:Battle,hero:Character,r:ReturnType<typeof createR
   }
   for(const {a,label,half,max} of hits){
     if(a.id==="player"){
-      hurtHero(b,hero,{attacker:enemyCaster??hero.name,attack:name,dice,damageType:type,critical:false,
+      hurtHero(b,hero,{attackerId,attacker:enemyCaster??hero.name,attack:name,dice,damageType:type,critical:false,
         ac:0,total:0,shield:null,dodge:false},false,r,half);
     }else{
       const hit=r.damage([{name,dice,type,magic:true}],a,{half}),prior=a.currentHp;

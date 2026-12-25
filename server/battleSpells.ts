@@ -10,10 +10,10 @@ import {checkComponents,spellComponents} from "@shared/rulesEngine/components";
 import {friendlyArea,thunderwavePush} from "./areaDamage";
 import {declareAttack} from "@shared/rulesEngine/abilities";
 import {resolveCharacter} from "@shared/rulesEngine/character";
-import {attackVision,sees,threatens} from "./battleVision";
+import {attackVision,sees,threatens,observer} from "./battleVision";
 import {monsterDamage} from "./monsterDamage";
 import {grapplePenalty} from "@shared/rulesEngine/resolution";
-import {coverBetween,requirePath,spread} from "@shared/rulesEngine/cover";
+import {coverBetween,requirePath,spread,terrainCover} from "@shared/rulesEngine/cover";
 import {untrainedArmor,calculateACWithBreakdown,getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
 import {hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {BUFF_REGISTRY,SPELL_TO_BUFF_MAP} from "@shared/data/buffRegistry";
@@ -28,7 +28,7 @@ import {calculateSpellDamage,calculateSpellHealing,getSpellEffect,getSpellcastin
 type Actor=Frame["enemies"][number];
 const feet=(a:Hex,b:Hex)=>5*hexDistance(a,b);
 const normalize=(s:string)=>s.trim().toLowerCase().replace(/[’']/g,"").replace(/[-_ ]+/g," ");
-const statusSpells=new Set(["bless","bane","faerie fire","hex","hunter's mark",
+const statusSpells=new Set(["see invisibility","bless","bane","faerie fire","hex","hunter's mark",
   "shield of faith","mage armor","blur","invisibility","greater invisibility","true strike","stoneskin"]);
 function requireRule(ok:unknown,message:string):asserts ok{
   if(!ok)throw new RangeError(message);
@@ -51,7 +51,7 @@ export function stopFocus(b:Battle,source:string){
 // when applying the rules selected for a particular encounter.
 function battleEffect(name:string,edition:Battle["rules"]["edition"]):SpellEffect|null{
   const spell=getSpellEffect(name);
-  if(!spell)return null;
+  if(!spell||edition!=="2014"&&(name==="disintegrate"||name==="see invisibility"))return null;
   if(name==="sword burst")return {...spell,areaOfEffect:{type:"sphere",size:5}};
   if(name==="primal savagery")return {...spell,range:"Touch"};
   if(edition==="2014")return spell;
@@ -170,6 +170,7 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
   const word=grant&&(name==="power word kill"||name==="power word stun");
   const zone=isZone(name,b.rules.edition);
   const summoning=name==="conjure animals"&&b.rules.edition==="2014";
+  requireRule(c.beast===undefined||summoning,"Beast choice requires Conjure Animals");
   const aura=zone&&name==="spirit guardians";
   if(aura)requireRule(c.target==="player"&&!c.center&&!c.targets,"Spirit Guardians surrounds the caster");
   else requireRule(zone||summoning?c.target==="ground"&&c.center&&!c.targets:!c.center,"Choose a ground point only for persistent areas");
@@ -210,10 +211,39 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
     }
     return false;
   }
+  if(name==="disintegrate"&&c.target==="active-spell-zone"){
+    const z=b.spellZone;
+    requireRule(!hold&&!c.targets&&z?.name==="wall of force"&&z.rounds>0&&f.focus?.spellName===z.name,
+      "Choose an active Wall of Force");
+    const own=active(f.conditions);
+    // The wall is transparent and invisible. Check a surface cell, not the
+    // center or an occupant behind the wall. Terrain still blocks the ray.
+    let reachable=false;
+    for(let dq=-2;dq<=2&&!reachable;dq++)for(let dr=-2;dr<=2;dr++){
+      const p={q:z.center.q+dq,r:z.center.r+dr},distance=feet(b.position,p);
+      if(feet(z.center,p)!==10||distance>limit||terrainCover(b,b.position,p)==="total")continue;
+      if(b.sight){
+        const tile=b.sight.rows[p.r-b.sight.r]?.[p.q-b.sight.q];
+        if(!tile||tile==="#")continue;
+      }
+      if(gear.blindsight>0&&distance<=gear.blindsight||
+        (own.has("see_invisibility")||own.has("truesight"))&&sees(b,observer(b),{id:"wall",position:p,conditions:[]})){
+        reachable=true;
+        break;
+      }
+    }
+    requireRule(reachable,"Disintegrate needs a visible wall surface in range. Try See Invisibility.");
+    if(!payAndCounter()){
+      stopFocus(b,hero.id);
+      log("Disintegrate destroys Wall of Force");
+    }
+    f.conditions=f.conditions.filter(s=>s.id!=="invisibility");
+    return r.events;
+  }
   if(summoning){
     requireRule(!hold&&c.center,"Choose a visible space for Conjure Animals");
-    const spaces=summonSpaces(b,terrain,c.center,tier,limit);
-    if(!payAndCounter())conjure(b,r,spaces,tier,meta?.name==="Extended Spell"?1200:600);
+    const spaces=summonSpaces(b,terrain,c.center,tier,limit,c.beast);
+    if(!payAndCounter())conjure(b,r,spaces,tier,meta?.name==="Extended Spell"?1200:600,c.beast);
     f.conditions=f.conditions.filter(s=>s.id!=="invisibility");
     return r.events;
   }
@@ -265,7 +295,7 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
   requireRule(feet(b.position,target.position)<=reach,"Target out of range");
   // Check the chosen point before any expenditure or concentration change.
   requirePath(b,b.position,target.position);
-  const needsSight=word||!!holdLabel||["magic missile","healing word","mass healing word","hex","hunter's mark",
+  const needsSight=name==="disintegrate"||word||!!holdLabel||["magic missile","healing word","mass healing word","hex","hunter's mark",
     "sacred flame","vicious mockery","toll the dead","bane","blight","finger of death"].includes(name)||
     (b.rules.edition==="2014"&&["poison spray","acid splash"].includes(name));
   const seen=(a:Actor)=>!needsSight||sees(b,self,a);
@@ -430,7 +460,13 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
       if(attack&&b.rules.edition==="2024"&&a.conditions.some(s=>s.id==="hunters_mark"&&s.source===hero.id&&s.duration!==0))
         parts.push({name:"Hunter's Mark",dice:"1d6",type:"force",magic:true});
       const flat=beam&&hasInvocation(hero,"Agonizing Blast")?[{name:"Agonizing Blast",value:getAbilityMod(hero.cha??10)}]:undefined;
-      monsterDamage(b,a)(r,parts,{critical,half:saved,flat});
+      monsterDamage(b,a,name==="disintegrate")(r,parts,{critical,half:saved,flat});
+      if(name==="disintegrate"&&!a.currentHp){
+        // A survival feature can leave a target standing. Only decide
+        // disintegration after reductions, temporary HP and survival rolls.
+        if(b.regeneration)delete b.regeneration[a.id];
+        log(def.name+" · disintegrated to dust");
+      }
       if(witch&&a.currentHp){
         applied=true;
         b.spellZone={name,tier,dc,target:a.id,reach:limit,center:{...a.position},entered:[],

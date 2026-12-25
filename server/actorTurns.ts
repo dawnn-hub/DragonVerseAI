@@ -649,6 +649,7 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
   }else if(c.kind==="counter"){
     if(!b.counter||b.phase!=="reaction"||actor.id!==b.counter.caster)throw new RangeError("No spell pending");
     resolveCounter(b,hero,c.tier,r,c.shield);
+    if(b.pending)return r.events;
   }else if(c.kind==="opportunity"){
     const choice=b.opportunity;
     if(!choice||b.phase!=="reaction"||actor.id!==choice.mover||b.reacted)
@@ -671,10 +672,10 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     const p=b.pending,wasProne=active(f.conditions).has("prone");
     if(!p||b.phase!=="reaction"||b.reacted)throw new RangeError("No reaction pending");
     if(c.choice!=="pass"&&!playerCanReact(b))throw new RangeError("Cannot react while incapacitated or unconscious");
-    if(c.choice!=="rebuke"&&c.tier!==undefined)throw new RangeError("Unexpected reaction tier");
+    if(c.choice!=="rebuke"&&(c.tier!==undefined||c.innate!==undefined))throw new RangeError("Unexpected reaction tier");
     delete b.pending;
     if(p.rebuke){
-      if(c.choice==="rebuke")rebuke(b,hero,p,c.tier,r);
+      if(c.choice==="rebuke")rebuke(b,hero,p,c.tier,r,c.innate);
       else if(c.choice!=="pass")throw new RangeError("Damage already resolved");
     }else if(c.choice==="rebuke")throw new RangeError("No Hellish Rebuke pending");
     else if(c.choice==="shield"){

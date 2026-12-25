@@ -28,7 +28,7 @@ export const frame=z.object({
   casts:z.object({bonusSpell:z.boolean(),slotSpell:z.boolean()}).optional(),
   focus:z.object({spellName:id,spellLevel:hp,roundsCast:hp}).optional(),
   hp,temp:hp,conditions,raging:z.boolean(),action:z.boolean(),bonus:z.boolean(),
-  enemies:z.array(actor).max(80),party:z.array(actor).max(18)
+  enemies:z.array(actor).max(80),party:z.array(actor).max(42)
 }).strict();
 export type Frame=z.infer<typeof frame>;
 export const command=z.discriminatedUnion("kind",[
@@ -36,12 +36,13 @@ export const command=z.discriminatedUnion("kind",[
   z.object({kind:z.literal("advance")}).strict(),
   z.object({kind:z.literal("opportunity"),choice:z.enum(["strike","pass"])}).strict(),
   z.object({kind:z.literal("disengage"),bonus:z.boolean()}).strict(),
-  z.object({kind:z.literal("react"),choice:z.enum(["shield","dodge","pass","rebuke"]),tier:z.number().int().min(1).max(9).optional()}).strict(),
+  z.object({kind:z.literal("summonOrder"),order:z.enum(["auto","focus","defend"]),target:id.optional()}).strict(),
+  z.object({kind:z.literal("react"),innate:z.boolean().optional(),choice:z.enum(["shield","dodge","pass","rebuke"]),tier:z.number().int().min(1).max(9).optional()}).strict(),
   z.object({kind:z.literal("counter"),tier:z.number().int().min(3).max(9).nullable(),shield:z.boolean().optional()}).strict(),
   z.object({kind:z.literal("readySpell"),spell:id,tier:z.number().int().min(0).max(9),range:z.number().int().min(5).max(600).multipleOf(5)}).strict(),
   z.object({kind:z.literal("moveZone"),to:pos}).strict(),
   z.object({kind:z.literal("dropFocus")}).strict(),
-  z.object({kind:z.literal("cast"),spell:id,counterTier:z.number().int().min(3).max(9).optional(),center:pos.optional(),tier:z.number().int().min(0).max(9),target:id,targets:z.array(id).min(1).max(11).optional()}).strict(),
+  z.object({kind:z.literal("cast"),spell:id,beast:z.enum(["dire_wolf","wolf"]).optional(),counterTier:z.number().int().min(3).max(9).optional(),center:pos.optional(),tier:z.number().int().min(0).max(9),target:id,targets:z.array(id).min(1).max(11).optional()}).strict(),
   z.object({kind:z.literal("lay"),target:id,amount:hp.max(100),remedies:z.array(z.number().int().min(0).max(63)).max(20)}).strict(),
   z.object({kind:z.literal("ability"),name:z.enum(["Dodge","Rage","End Rage","Extend Rage","Second Wind","Lay on Hands","Action Surge","Reckless Attack","Patient Defense","Step of the Wind","Step of the Wind (Disengage)","Stillness of Mind"])}).strict(),
   z.object({kind:z.literal("drink"),name:id}).strict(),
@@ -68,14 +69,15 @@ export const command=z.discriminatedUnion("kind",[
 export type Command=z.infer<typeof command>;
 export const envelope=z.object({commandId:z.string().uuid(),revision:z.number().int().nonnegative(),command}).strict();
 export type PendingHit={
-  attackerId?:string;rebuke?:number[];
+  attackerId?:string;rebuke?:number[];innateRebuke?:boolean;
   attacker:string;attack:string;ac:number;total:number;critical:boolean;shield:number|null;dodge:boolean;
   dice:string;damageType:string;proneDC?:number;ghoulClaws?:boolean;
 };
 export type FeatureOption={id:string;label:string;cost:"Action"|"Bonus"|"Free";reason?:string};
 export type MountOption={id:string;name:string;speed:number;hp:number;maxHp:number;large:boolean};
 export type Battle={
-  summons?:{ids:string[];rounds:number;beast:string};
+  summons?:{ids:string[];rounds:number;beast:string;order?:"auto"|"focus"|"defend";target?:string;
+    orders?:Record<string,{order:"auto"|"focus"|"defend";target?:string}>};
   mounts?:MountOption[];
   mount?:MountOption&{riding:boolean;position:Hex;personal:number;movement:number;action?:"dash"|"disengage"|"dodge";changed?:boolean};
 
@@ -103,7 +105,7 @@ export type Battle={
   walk?:Hex[];
   ready?:{weapon:string;reach:number;ranged?:boolean;spell?:string;tier?:number;source?:string};
   readyOptions?:{spell:string;tier:number;range:number}[];
-  spellZone?:{name:string;center:Hex;tier:number;dc:number;rounds:number;entered:string[];turn?:string;target?:string;reach?:number;burning?:Record<string,{round:number;index:number}>;burned?:string[];unaware?:string[];exempt?:string[];damageType?:string};
+  spellZone?:{boundMount?:boolean;name:string;center:Hex;tier:number;dc:number;rounds:number;entered:string[];turn?:string;target?:string;reach?:number;burning?:Record<string,{round:number;index:number}>;burned?:string[];unaware?:string[];exempt?:string[];damageType?:string};
   guardTiers?:number[];
   dispelTargets?:{id:string;name:string;spells:string[]}[];
   counter?:{target?:string;targetName?:string;center?:Hex;caster:string;name:string;spell:string;tier:number;tiers:number[];shield?:number};
@@ -131,7 +133,7 @@ export type Battle={
   monsters:{id:string;template:string;summoned?:boolean;xp?:number;name:string;maxHp:number;ac:number;resistances:string[];immunities:string[];vulnerabilities:string[]}[];
 };
 export function currentSpeed(b:Battle){
-  if(b.mount?.riding)return b.mount.speed;
+  if(b.mount?.riding)return b.spellZone?.boundMount?0:b.mount.speed;
   const speed=b.speed??30;
   return b.grip&&!b.grip.light&&b.rules.edition==="2014"?Math.floor(speed/2):speed;
 }

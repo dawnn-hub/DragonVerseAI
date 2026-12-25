@@ -97,3 +97,135 @@ for(const face of [1,20]){
   assert.equal(b.frame.conditions.length,face===20?0:1);
 }
 console.log("2014 mounts, personal movement, lance, controlled actions, falling and area saves passed");
+
+import {castZone,zoneStart,zoneEnd,zoneEnter,validateZoneTarget} from "../server/spellZones.ts";
+import {stopFocus} from "../server/battleSpells.ts";
+import {igniteWeb} from "../server/zoneRestraints.ts";
+function hazard(name,center,die=()=>1){
+  const {pc,b,run}=setup();
+  run(mount);
+  const r=createResolver(die);
+  b.frame.focus={spellName:name,spellLevel:2,roundsCast:0};
+  castZone(b,pc,r,name,2,13,at(center),10);
+  return {pc,b,run,r};
+}
+{
+  const {b,pc,run}=hazard("spike growth",5);
+  // With 8 damage per step a 13 HP mount falls on the second hex.
+  run({kind:"move",to:at(4)},20);
+  assert.equal(b.mount.hp,0);
+  assert.equal(b.position.q,2);
+  assert.equal(b.mount.riding,false);
+  assert.equal(b.reacted,true);
+  assert.deepEqual(mountedOptions(pc,b),[]);
+}
+{
+  const {b,pc,r}=hazard("cloud of daggers",1);
+  b.position=at(1); b.mount.position=at(1);
+  zoneEnter(b,pc,r,"player",at(0));
+  assert.equal(b.mount.hp,9);
+  zoneEnter(b,pc,r,"player",at(0));
+  assert.equal(b.mount.hp,9);
+}
+{
+  const {b,pc,r,run}=hazard("moonbeam",0);
+  assert.equal(b.mount.hp,13);
+  mountedStart(b);run({kind:"dismount"});b.position=at(6);
+  b.round++;
+  zoneStart(b,pc,r,"player");zoneStart(b,pc,r,"player");
+  assert.equal(b.mount.hp,11);
+  assert.equal(b.frame.hp,50);
+  assert.throws(()=>validateZoneTarget(b,"flaming sphere",at(0)),/unoccupied/);
+}
+{
+  const {b,pc,r,run}=hazard("flaming sphere",1);
+  run(order("dodge"));
+  zoneEnd(b,pc,r,"player");zoneEnd(b,pc,r,"player");
+  assert.equal(b.mount.hp,11);
+  assert.ok(r.events.some(e=>e.kind==="roll"&&e.sides===20&&e.faces.length===2));
+}
+{
+  const {b,pc,r}=hazard("spirit guardians",0);
+  b.round++;
+  zoneStart(b,pc,r,"player");
+  assert.equal(b.mount.hp,13);
+}
+{
+  const {b,pc,r,run}=hazard("web",3);
+  run({kind:"move",to:at(4)},1);
+  assert.equal(b.position.q,1);
+  assert.equal(b.spellZone.boundMount,true);
+  assert.throws(()=>run(order("dash")),/restrained/);
+  igniteWeb(b,p=>p.q===1,r);
+  b.initiative.currentIndex=1;
+  b.round++;
+  b.initiative.currentIndex=0;
+  zoneStart(b,pc,r,"player");
+  assert.equal(b.spellZone?.boundMount,undefined);
+}
+{
+  const faces=[1,20];
+  const {b,pc,run}=hazard("entangle",0,()=>faces.shift());
+  assert.ok(b.spellZone.boundMount);
+  assert.equal(b.frame.conditions.length,0);
+  assert.throws(()=>run({kind:"move",to:at(1)}),/restrained/);
+  stopFocus(b,pc.id);
+  run({kind:"move",to:at(1)});
+  assert.equal(b.mount.position.q,1);
+}
+console.log("Mount exposure, movement interruption, zone restraints and per-turn saves passed");
+{
+  // The mount is trapped but its rider can still spend personal movement
+  // to get off, leave the hazard, and preserve the rider's action.
+  const {pc,b,run}=hazard("entangle",0,(()=>{const faces=[1,20];return ()=>faces.shift()})());
+  assert.equal(currentSpeed(b),0);
+  mountedStart(b);
+  run({kind:"dismount"});
+  assert.equal(currentSpeed(b),30);
+  assert.equal(b.movement,15);
+  assert.equal(b.frame.action,false);
+  run({kind:"move",to:at(1)});
+  assert.equal(b.mount.position.q,0);
+  mountedStart(b);b.movement=0;
+  assert.throws(()=>run(mount),/within/);
+  stopFocus(b,pc.id);
+  run(mount);
+  assert.equal(currentSpeed(b),60);
+}
+{
+  const {b,pc,r}=hazard("web",0);
+  igniteWeb(b,()=>true,r);
+  // Fire ignited later in the round persists through the next rider turn.
+  b.spellZone.burning["0,0"].index=1;
+  b.round++;
+  zoneStart(b,pc,r,"player");
+  assert.equal(b.mount.hp,11);
+}
+{
+  const {pc,b,run,r}=hazard("hunger of hadar",0,s=>s===20?20:1);
+  mountedStart(b);run({kind:"dismount"});b.position=at(8);
+  b.round++;
+  zoneStart(b,pc,r,"player");
+  assert.equal(b.mount.hp,11);
+  zoneEnd(b,pc,r,"player");
+  assert.equal(b.mount.hp,11);
+}
+console.log("Immobilized mounts, dismount, remount and ongoing fire/cold saves passed");
+{
+  const {pc,b,run}=setup();
+  pc.class="monk";
+  run(mount);
+  run(order("dash"));
+  assert.equal(b.movement,-60);
+  for(const name of ["Step of the Wind","Step of the Wind (Disengage)"]){
+    assert.throws(()=>run({kind:"ability",name}),/mount/i);
+    assert.equal(b.movement,-60);
+    assert.equal(b.frame.bonus,false);
+    assert.equal(b.resources?.ki??0,0);
+  }
+  run({kind:"ability",name:"Patient Defense"});
+  assert.equal(b.frame.dodge,true);
+  assert.equal(b.resources.ki,1);
+  assert.equal(b.mount.action,"dash");
+}
+console.log("Rider ki cannot pay for an extra mount action");

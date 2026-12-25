@@ -123,7 +123,7 @@ export function spread(map:SightMap|undefined,center:Hex,feet:number,b?:ForceSta
 
 export function visible(observer:Set<string>,target:Set<string>){
   if(observer.has("blinded")||observer.has("blindness")||target.has("hidden"))return false;
-  return target.has("faerie_fire")||!["invisible","invisibility","greater_invisibility"].some(k=>target.has(k));
+  return observer.has("see_invisibility")||observer.has("truesight")||target.has("faerie_fire")||!["invisible","invisibility","greater_invisibility"].some(k=>target.has(k));
 }
 
 // Treat the void as an opaque footprint, never as physical cover. Ordinary

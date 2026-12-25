@@ -122,7 +122,7 @@ function getSpellDetails(spellName: string) {
 function requiresTarget(spellName: string): boolean {
   const details = getSpellDetails(spellName);
   if (!details) return true;
-  if (["wall of force","conjure animals","entangle","web","hunger of hadar","spike growth","call lightning","spirit guardians","dispel magic","moonbeam","cloud of daggers","create bonfire","flaming sphere"].includes(spellName.toLowerCase().replace(/[-_]/g," "))) return false;
+  if (["disintegrate","wall of force","conjure animals","entangle","web","hunger of hadar","spike growth","call lightning","spirit guardians","dispel magic","moonbeam","cloud of daggers","create bonfire","flaming sphere"].includes(spellName.toLowerCase().replace(/[-_]/g," "))) return false;
   if (details.type === "healing" || details.type === "buff") return false;
   return details.targetType === 'creature' || details.targetType === 'area';
 }
@@ -331,7 +331,7 @@ export function SpellPanel({
                         const needsTarget = requiresTarget(spell.name);
                         const canCast = tierFor(level) !== undefined;
                         const hasValidTarget = !needsTarget || selectedTargetId;
-                        const isReaction=spell.name.trim().toLowerCase()==="shield";
+                        const isReaction=/^(shield|counterspell|hellish rebuke)$/i.test(spell.name.trim().replace(/[-_]/g," "));
                         const isDisabled = isReaction || !canCast || (level > 0 && needsTarget && !hasValidTarget);
                         
                         return (
@@ -355,7 +355,7 @@ export function SpellPanel({
                             {spell.concentration && (
                               <span title="Concentration"><CircleDot className="w-3 h-3 text-purple-400" /></span>
                             )}
-                            {needsTarget && !selectedTargetId && level > 0 && (
+                            {!isReaction && needsTarget && !selectedTargetId && level > 0 && (
                               <span title="Requires target"><Target className="w-3 h-3 text-amber-400" /></span>
                             )}
                             {!canCast && <span title="No slots"><Lock className="w-3 h-3 text-red-400" /></span>}

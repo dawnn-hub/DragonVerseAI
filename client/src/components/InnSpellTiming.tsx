@@ -38,9 +38,11 @@ export function ReadyMenu({options,busy,submit,focus}:{options:Ready[];busy:bool
 }
 
 type Token={name:string;position:Hex;friendly:boolean};
-export function ZoneAim({origin,initial,tokens,spell,moving,close,submit,busy,focus,sight}:{
-  origin:Hex;initial:Hex;tokens:Token[];spell:string;moving:boolean;close:()=>void;submit:(to:Hex)=>void;
+export function ZoneAim({origin,initial,tokens,spell,moving,close,submit,busy,focus,sight,tier=3}:{
+  origin:Hex;initial:Hex;tokens:Token[];spell:string;moving:boolean;close:()=>void;tier?:number;submit:(to:Hex,beast?:"dire_wolf"|"wolf")=>void;
   busy:boolean;focus?:string;sight?:Battle["sight"]}){
+  const [beast,chooseBeast]=useState<"dire_wolf"|"wolf">("dire_wolf");
+  const groups=Math.floor((tier-1)/2);
   const wall=spell.toLowerCase()==="wall of force",summon=spell.toLowerCase()==="conjure animals";
   const square=["entangle","web"].includes(spell.toLowerCase());
   const wide=["spike growth","hunger of hadar"].includes(spell.toLowerCase());
@@ -56,8 +58,14 @@ export function ZoneAim({origin,initial,tokens,spell,moving,close,submit,busy,fo
   const legal=hexDistance(origin,center)<=range;
   return <Dialog open onOpenChange={open=>{if(!open)close()}}><DialogContent className="max-h-[95vh] overflow-y-auto">
     <DialogTitle className="capitalize">{bolt?"Aim ":moving?"Move ":"Place "}{spell}</DialogTitle>
-    <DialogDescription>Choose a hex within {range*5} ft of {moving?bolt?"the storm center":sphere?"the sphere":"the beam":"you"}. {summon?"Choose an empty hex. Dire wolves appear in nearby free spaces.":wall?"The transparent sphere blocks attacks and movement across its edge.":"Amber hexes show the affected area."}
+    <DialogDescription>Choose a hex within {range*5} ft of {moving?bolt?"the storm center":sphere?"the sphere":"the beam":"you"}. {summon?"Choose an empty hex. The pack appears in visible free spaces nearby.":wall?"The transparent sphere blocks attacks and movement across its edge.":"Amber hexes show the affected area."}
       {moving?bolt?" Calling a bolt takes an action.":sphere?" Choose a creature to ram or an empty hex to move. Costs a bonus action.":" Moving the beam takes an action.":focus?" Replaces "+focus+".":" Requires concentration."}</DialogDescription>
+    {summon&&<fieldset className="flex flex-wrap gap-2"><legend>Choose a pack</legend>
+      {(["dire_wolf","wolf"] as const).map(id=><Button key={id} type="button" disabled={busy}
+        variant={beast===id?"default":"outline"} aria-pressed={beast===id} onClick={()=>chooseBeast(id)}>
+        {id==="wolf"?groups*8+" wolves · CR ¼":groups*2+" dire wolves · CR 1"}
+      </Button>)}
+    </fieldset>}
     <div className="relative w-[min(75vw,42vh,380px)] aspect-square mx-auto">
       {Array.from({length:121},(_,i)=>{
         const q=i%11-5,r=Math.floor(i/11)-5,to={q:view.q+q,r:view.r+r};
@@ -82,6 +90,6 @@ export function ZoneAim({origin,initial,tokens,spell,moving,close,submit,busy,fo
     </div>
     <p className="text-sm">{hexDistance(origin,center)*5} ft · {near.map(t=>t.name).join(", ")||"Empty area"}</p>
     {near.some(t=>t.friendly)&&<p className="text-amber-500">Your party is inside the area.</p>}
-    <Button disabled={busy||!legal} onClick={()=>submit(center)}>{moving?bolt?"Call another bolt":sphere?"Move or ram":"Move beam":"Cast "+spell}</Button>
+    <Button disabled={busy||!legal||summon&&near.length>0} onClick={()=>submit(center,summon?beast:undefined)}>{moving?bolt?"Call another bolt":sphere?"Move or ram":"Move beam":"Cast "+spell}</Button>
   </DialogContent></Dialog>;
 }

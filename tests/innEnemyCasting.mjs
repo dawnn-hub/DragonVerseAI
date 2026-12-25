@@ -401,3 +401,27 @@ test("Triton cold resistance stacks with a successful Constitution save and temp
   assert.equal(b.frame.hp,45);
   assert.equal(b.frame.temp,0);
 });
+
+test("a visible fireball caster can be rebuked after a pass, but not after spending Counterspell",()=>{
+  for(const counter of [null,3]){
+    const {b,pc,run}=setup();
+    pc.race="tiefling";
+    run();
+    assert.equal(b.counter.spell,"Fireball");
+    run({kind:"counter",tier:counter});
+    if(counter){
+      assert.equal(b.pending,undefined);
+      assert.equal(b.frame.hp,50);
+    }else{
+      assert.equal(b.pending.innateRebuke,true);
+      assert.equal(b.phase,"reaction");
+      assert.equal(b.pending.attackerId,"mage-id");
+      const hp=b.frame.hp;
+      assert.ok(hp<50);
+      run({kind:"react",choice:"pass"});
+      assert.equal(b.frame.hp,hp);
+      assert.equal(b.pending,undefined);
+    }
+    assert.equal(b.phase,"player");
+  }
+});

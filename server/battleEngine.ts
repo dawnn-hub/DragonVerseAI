@@ -1,6 +1,6 @@
 import {dispelTargets} from "./dispel";
 import {pruneEnemyFocus} from "./monsterDamage";
-import {cleanupSummons} from "./summons";
+import {cleanupSummons,summonOrder} from "./summons";
 import {mountedOptions,mountedCommand,mountedAllowed,mountedCheck} from "./mounted";
 import {guardTiers} from "./counterspell";
 import {readySpell,readyOptions,cancelReadiedSpell} from "./readiedSpell";
@@ -251,7 +251,9 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
         requireRule(sheet.levels.barbarian>=7&&c.kind==="ability"&&c.name==="Rage","Surprised until end of turn");
         f.conditions=f.conditions.filter(s=>s.id.toLowerCase()!=="surprised");
       }
-      if(c.kind==="mount"||c.kind==="dismount"||c.kind==="mountAction"){
+      if(c.kind==="summonOrder"){
+        summonOrder(b,c,events);
+      }else if(c.kind==="mount"||c.kind==="dismount"||c.kind==="mountAction"){
         mountedCommand(raw,b,c,events);
       }else if(c.kind==="feature"){
         const r=createResolver(die,{...defaults,...b.rules});

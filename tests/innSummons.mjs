@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {advanceBattle} from "../server/battleEngine.ts";
+import {frame,command} from "../shared/rulesEngine/battle.ts";
 import {cleanupSummons} from "../server/summons.ts";
 
 function setup(){
@@ -109,4 +110,119 @@ test("Conjured beasts do not survive withdrawal or consume regular companion ent
   assert.deepEqual(b.frame.party,[ally]);
   assert.equal(b.initiative.combatants.length,3);
   assert.equal(b.summons,undefined);
+});
+
+const order=(order,target)=>({kind:"summonOrder",order,...(target?{target}:{})});
+function addEnemy(b,q){
+  b.frame.enemies.push({...b.frame.enemies[0],id:"second",position:{q,r:0},conditions:[]});
+  b.monsters.push({...b.monsters[0],name:"Second ogre",id:"second"});
+  b.initiative.combatants.push({...b.initiative.combatants[1],id:"second",name:"Second ogre",initiative:3});
+}
+test("A free focus command survives reload and takes precedence over a closer enemy",()=>{
+  const {b,cast,run,pc}=setup();
+  addEnemy(b,7);
+  cast();
+  const before=structuredClone(pc.spells);
+  b.frame.action=false;
+  run(order("focus","second"),()=>assert.fail("no roll to issue a verbal command"));
+  assert.equal(b.frame.action,false);
+  assert.equal(b.frame.bonus,false);
+  assert.equal(b.reacted,undefined);
+  assert.deepEqual(pc.spells,before);
+  Object.assign(b,JSON.parse(JSON.stringify(b)));
+  run("end");
+  run("advance",n=>n===20?7:1);
+  assert.equal(b.frame.enemies[0].currentHp,90);
+  assert.equal(b.frame.enemies[1].currentHp,85);
+  b.frame.enemies[1].currentHp=0;
+  cleanupSummons(b,[]);
+  assert.equal(b.summons.order,"auto");
+  assert.equal(b.summons.target,undefined);
+  run("advance",n=>n===20?7:1);
+  assert.equal(b.frame.enemies[0].currentHp,85);
+});
+test("Dodge orders protect each wolf until its next turn, even if the caster changes orders",()=>{
+  const {b,cast,run}=setup();
+  cast();
+  const before=b.frame.party.map(a=>a.position);
+  run(order("defend"));
+  run("end");
+  const dodge=()=>b.frame.party.map(a=>a.conditions.some(c=>c.id==="dodge"));
+  run("advance");
+  run("advance");
+  assert.deepEqual(b.frame.party.map(a=>a.position),before);
+  assert.equal(b.frame.enemies[0].currentHp,90);
+  assert.deepEqual(dodge(),[true,true]);
+  run("advance",()=>1);
+  assert.equal(b.phase,"player");
+  run(order("auto"));
+  assert.deepEqual(dodge(),[true,true]);
+  run("end");
+  run("advance");
+  assert.deepEqual(dodge(),[false,true]);
+});
+test("Orders require active summons and speech, need a valid focus, and break hiding",()=>{
+  const {b,cast,run}=setup();
+  assert.throws(()=>run(order("defend")),/No summoned/);
+  cast();
+  assert.throws(()=>run(order("focus","ally")),/visible living/);
+  assert.throws(()=>run(order("defend","e")),/focus order/);
+  b.frame.conditions.push({id:"silenced",name:"Silence",source:"test",duration:2});
+  assert.throws(()=>run(order("defend")),/verbal/);
+  b.frame.conditions=[{id:"hidden",name:"Hidden",source:"pc",duration:-1}];
+  b.effects={hidden:20};
+  run(order("defend"));
+  assert.equal(b.effects.hidden,undefined);
+  assert.equal(b.frame.conditions.some(c=>c.id==="hidden"),false);
+  assert.equal(b.frame.action,true);
+  run("end");
+  assert.throws(()=>run(order("auto")),/Wait for your turn/);
+});
+test("A deafened wolf keeps its earlier order until it hears a replacement",()=>{
+  const {b,cast,run}=setup();
+  cast();
+  b.frame.party[0].conditions.push({id:"deafened",name:"Deafened",duration:1,source:"test"});
+  run(order("defend"));
+  assert.equal(b.summons.orders[b.frame.party[0].id].order,"auto");
+  run("end");
+  run("advance",n=>n===20?7:1);
+  assert.equal(b.frame.enemies[0].currentHp,85);
+  run("advance");
+  assert.equal(b.frame.enemies[0].currentHp,85);
+  assert.ok(b.frame.party[1].conditions.some(c=>c.id==="dodge"));
+  run("advance",()=>1);
+  run(order("defend"));
+  assert.equal(b.summons.orders,undefined);
+});
+
+const wolves=tier=>command.parse({kind:"cast",spell:"Conjure Animals",beast:"wolf",tier,target:"ground",center:{q:3,r:0}});
+test("CR 1/4 option uses the wolf profile and full pack across all slot tiers",()=>{
+  for(const [tier,count] of [[3,8],[4,8],[5,16],[6,16],[7,24],[8,24],[9,32]]){
+    const {b,run,pc}=setup();
+    const events=run(wolves(tier));
+    assert.equal(b.summons.beast,"wolf");
+    assert.equal(b.summons.ids.length,count);
+    assert.equal(b.frame.party.length,count);
+    assert.ok(b.frame.party.every(a=>a.currentHp===11));
+    assert.equal(b.initiative.combatants[1].name,"Wolf 1");
+    assert.equal(events.filter(e=>e.kind==="roll").length,1);
+    assert.equal(frame.parse({...b.frame,raging:false}).party.length,count);
+    assert.deepEqual(pc.spells.slotsUsed,{[tier]:1});
+  }
+});
+test("Ordinary wolf Bite uses 2d4+2 and DC 11, not the dire wolf stats",()=>{
+  const {b,run}=setup();
+  run(wolves(3));
+  run("end");
+  run("advance",n=>n===20?7:1);
+  assert.equal(b.frame.enemies[0].currentHp,86);
+  assert.deepEqual(b.frame.enemies[0].conditions,[]);
+});
+test("Unsupported beasts or too little space for all eight wolves leave the cast unspent",()=>{
+  const {b,pc,map,run}=setup();
+  assert.throws(()=>command.parse({...wolves(3),beast:"ogre"}));
+  for(const k of Object.keys(map))if(!["0,0","1,0","2,0","3,0"].includes(k))delete map[k];
+  assert.throws(()=>run(wolves(3)),/8 visible open spaces/);
+  assert.equal(b.frame.action,false);
+  assert.deepEqual(pc.spells.slotsUsed,{});
 });

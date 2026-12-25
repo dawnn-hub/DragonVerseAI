@@ -17,7 +17,7 @@ export function pruneEnemyFocus(a:Actor,events:Trace,failed=false){
 
 // The attack, spell or reaction owns its dice stream. Resolve survival
 // before the caller can declare a kill, end combat or issue a receipt.
-export function monsterDamage(b:Battle,a:Actor){
+export function monsterDamage(b:Battle,a:Actor,disintegrates=false){
   const def=b.monsters.find(x=>x.id===a.id)!;
   const m=MONSTER_REGISTRY[def.template];
   return (r:Engine,parts:Part[],options:DamageOptions)=>{
@@ -36,7 +36,7 @@ export function monsterDamage(b:Battle,a:Actor){
         log("Undead Fortitude · survives at 1 HP");
       }
     }
-    if(m.id==="troll"){
+    if(m.id==="troll"&&!(disintegrates&&!hp)){
       const state=b.regeneration??={};
       if(types.has("fire")||types.has("acid")){
         state[a.id]="blocked";

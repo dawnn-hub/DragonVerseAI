@@ -54,6 +54,7 @@ const arcane=["wizard","sorcerer","fighter","rogue"];
 const listHints:Record<string,string[]>={
   "hellish rebuke":["warlock"],
   entangle:["druid"],web:["artificer","sorcerer","wizard"],
+  disintegrate:["wizard","sorcerer"],"see invisibility":["artificer","bard","sorcerer","wizard"],
   "wall of force":["wizard"],"conjure animals":["druid","ranger"],
   "hunger of hadar":["warlock"],"spike growth":["druid","ranger"],
   "witch bolt":[...arcane,"warlock"],"spirit guardians":["cleric"],"call lightning":["druid"],

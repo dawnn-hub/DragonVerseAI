@@ -66,3 +66,58 @@ test("declining a pre-damage defense can open one post-damage response",()=>{
   assert.equal(b.frame.hp,145);
   assert.equal(b.frame.enemies[0].currentHp,31);
 });
+
+import {recoverAbilities} from "../shared/rulesEngine/abilities.ts";
+import {command} from "../shared/rulesEngine/battle.ts";
+test("Infernal Legacy starts at character level three and returns only on a long rest",()=>{
+  const pc={...hero,race:"Tiefling",level:3,inventory:[],cha:16};
+  const b=setup().b;
+  act(b,"advance",14,pc);
+  assert.equal(b.pending?.innateRebuke,true);
+  assert.deepEqual(b.pending.rebuke,[]);
+  const choice=command.parse({kind:"react",choice:"rebuke",tier:2,innate:true});
+  assert.throws(()=>act(b,{...choice,innate:false},2,pc),/unavailable/);
+  assert.throws(()=>act(b,{...choice,tier:3},2,pc),/unavailable/);
+  act(b,choice,2,pc);
+  assert.equal(b.frame.enemies[0].currentHp,34);
+  assert.equal(b.resources.features.infernalLegacy,1);
+  assert.equal(pc.spells,undefined);
+  for(const [level,long,expected] of [[3,false,false],[2,true,false],[3,true,true]]){
+    const next=setup().b;
+    next.resources=recoverAbilities(b.resources,long,"2014");
+    act(next,"advance",14,{...pc,level});
+    assert.equal(!!next.pending?.innateRebuke,expected);
+  }
+});
+test("a tiefling with class slots may choose which resource powers the reaction",()=>{
+  const {b,pc}=setup();
+  pc.race="tiefling";
+  act(b,"advance",14,pc);
+  assert.equal(b.pending.innateRebuke,true);
+  assert.deepEqual(b.pending.rebuke,[2]);
+  act(b,{kind:"react",choice:"rebuke",tier:2},2,pc);
+  assert.equal(pc.spells.slotsUsed[2],1);
+  assert.ok(!b.resources?.features?.infernalLegacy);
+});
+test("passing Shield against Magic Missile gives one prompt after the complete volley",()=>{
+  const {b,pc}=setup();
+  b.monsters[0].template="mage";
+  pc.spells.known.push("Shield");
+  act(b,"advance",2,pc);
+  assert.equal(b.counter?.spell,"Magic Missile");
+  act(b,{kind:"counter",tier:null},2,pc);
+  assert.equal(b.frame.hp,141);
+  assert.equal(b.phase,"reaction");
+  assert.equal(b.initiative.currentIndex,1);
+  assert.deepEqual(b.pending?.rebuke,[2]);
+  const save=structuredClone(b);
+  act(save,{kind:"react",choice:"pass"},2,pc);
+  assert.equal(save.frame.hp,141);
+  assert.equal(save.phase,"player");
+  assert.equal(save.pending,undefined);
+  const events=act(b,{kind:"react",choice:"rebuke",tier:2},2,pc);
+  assert.ok(events.some(e=>e.message?.includes("interrupted")));
+  assert.equal(pc.spells.slotsUsed[2],1);
+  assert.equal(b.frame.hp,141);
+  assert.equal(b.frame.enemies[0].currentHp,40);
+});
