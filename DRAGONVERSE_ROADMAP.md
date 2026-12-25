@@ -4,6 +4,14 @@ The first playable target is a two-hour single-player adventure from the Inn, al
 
 ## Current handoff
 
+### Inn combat, December 25, from 6335c3b5
+
+- The 2014 [Conjure Animals](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/spells#ConjureAnimals) pack travels under the original spell. Surviving IDs, wounds, temporary HP, form, Mighty Summoner, general orders and selected conditions persist. Enemy-specific orders clear. New fights place the pack on reachable unoccupied cells, check ambush detection and roll group initiative once. Without room the encounter request fails before payment. Travel ages paralysis without simulating intermediate saving throws. Exploration positioning, other forms and nonwalking movement remain open.
+- [Bless and upcast Invisibility](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/spells) have a recipient picker with explicit target lists, cover, range and tier checks. The caster's concentration now follows stable companion IDs. Missing recipients lose their effects on entry. Reordered parties never inherit another recruit's buffs. Field healing reveals the caster alone. Repeated withdrawals preserve partial rounds for summons and continuing spells.
+- First entry validates the 2014 recruit template, identity, level, HP limits, death state, slot usage and Second Wind. Later entries use the server ledger. Initial recruitment and bounded pre-ledger expenditures still originate in the client.
+- TypeScript and 428 combat checks passed without skips. PostgreSQL battle, innTravelReplay and innRecipientReplay passed. The pack test seeds a wound to verify HP on re-entry, plus defend orders, duplicate requests, dismissal and short rest expiry. The recipient test reorders three recruits and resumes a two-target Bless. Chromium tested the bundled BattleLink picker at 400 × 700 against disposable PostgreSQL, including cancellation, selection limit and companion-only submission. This was a component integration test, not a complete Inn playthrough.
+- **Combat remains incomplete.** Open issues include nested reactions, interrupted movement and rests, independent mounts, persistent areas, more spell and class mechanics, initial recruitment authority and end-to-end campaign verification.
+
 ### Inn combat, December 25, from 97350c3f
 
 - The 2014 Inn saves [concentration](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/spellcasting#Concentration) with Blur, Invisibility, Greater Invisibility, Shield of Faith, Stoneskin and Bless when the caster is the sole remaining recipient. Restoration checks the original tier, source, remaining time, consciousness and exclusivity. Old saves without explicit focus cannot restore a concentration buff. A spell still affecting other creatures needs stable recipient IDs before it can cross maps.

@@ -93,7 +93,7 @@ console.log("2014 Song of Rest after zero healing and multiclass Pact slot refre
 
 import {restMounts,mountedOptions} from "../server/mounted.ts";
 import {recoverAbilities} from "../shared/rulesEngine/abilities.ts";
-import {setup} from "../shared/rulesEngine/battle.ts";
+import {setup,frame} from "../shared/rulesEngine/battle.ts";
 {
   const id="x".repeat(80),damage="mount:damage:"+id,dice="mount:dice:"+id;
   const rider={...bard,class:"fighter",inventory:[{id,name:"Warhorse"},{id:"lost",name:"Camel"}]};
@@ -181,9 +181,9 @@ for(const [from,to,oldTier,newTier] of [[2,3,1,2],[4,5,2,3],[6,7,3,4],[8,9,4,5]]
 }
 console.log("Pact expenditure follows class level across tier changes, preserving ordinary slots on short rests");
 
-import {carryEffects,gameMs,enterEffects,enterFocus,leaveEffects,syncMageArmor} from "../server/innOngoing.ts";
+import {revealInField,carryEffects,gameMs,enterEffects,enterFocus,leaveEffects,syncMageArmor} from "../server/innOngoing.ts";
 import {featureOptions,runFeature} from "../server/innFeatures.ts";
-import {createResolver} from "../shared/rulesEngine/resolution.ts";
+import {createResolver,tick} from "../shared/rulesEngine/resolution.ts";
 {
   const pc={...bard,dex:14,str:10,wis:10,int:12,cha:16,class:"fighter",inventory:[
     {name:"Shield",type:"armor",equipped:true,slot:"offHand",magicBonus:1}
@@ -259,7 +259,7 @@ import {createResolver} from "../shared/rulesEngine/resolution.ts";
   console.log("Mirror Image preserves surviving duplicates across encounters and expires at one minute or depletion.");
 }
 
-import {stopFocus} from "../server/battleSpells.ts";
+import {castSpell,stopFocus} from "../server/battleSpells.ts";
 {
   const now=gameMs({elapsedHours:2},12000);
   const spell=(id,duration=10,spellLevel=4)=>({id,name:id.replaceAll("_"," "),source:bard.id,duration,spellLevel});
@@ -320,4 +320,103 @@ import {stopFocus} from "../server/battleSpells.ts";
   carryEffects(short,{...longCast,hp:0},bard,now);
   assert.equal(short.ongoing,undefined);
   console.log("One living caster carries one explicit self focus across travel, expiry, rest and dismissal.");
+}
+
+{
+  const pip="companion-pip-nimblefingers",thrain="companion-thrain-ironforge",lirael="companion-lirael-whisper";
+  const hero={...bard,wis:18,class:"cleric",
+    spells:{prepared:["Bless","Shield of Faith"],slotsMax:{1:4},slotsUsed:{}}};
+  function encounter(...ids){
+    const party=ids.map((id,i)=>({id,currentHp:20,temporaryHp:0,conditions:[],position:{q:i+1,r:0}}));
+    return {rules:{edition:"2014"},phase:"player",round:1,slots:0,position:{q:0,r:0},monsters:[],
+      frame:{hp:20,temp:0,action:false,bonus:false,conditions:[],party,enemies:[]},
+      initiative:{combatants:[...ids,"player"].map(id=>({id,name:id,maxHp:20}))}};
+  }
+  const cast=(b,spell,target)=>castSpell(b,hero,{kind:"cast",spell,target,tier:1},createResolver(()=>10));
+  const save=b=>({hp:20,spent:0,ongoing:leaveEffects(b,hero,0)});
+  function restore(saved,...ids){
+    const battle=encounter(...ids);
+    const effects=enterEffects(hero,JSON.parse(JSON.stringify(saved)),6000);
+    battle.frame.conditions.push(...effects);
+    enterFocus(battle,hero,effects);
+    return battle;
+  }
+  const b=encounter(thrain,pip,lirael);
+  cast(b,"Bless","player");
+  const saved=save(b);
+  assert.deepEqual(saved.ongoing,[{id:"bless",focus:true,spellLevel:1,until:60000,targets:["player",thrain,pip]}]);
+  const reloaded=restore(saved,pip,lirael,thrain);
+  const f=reloaded.frame;
+  assert.equal(f.focus.spellName,"bless");
+  assert.deepEqual(f.party.map(a=>a.conditions.length),[1,0,1]);
+  assert.equal(f.conditions[0].duration,9);
+  assert.equal(f.party[0].conditions[0].duration,9);
+  assert.notEqual(f.conditions[0],f.party[0].conditions[0]);
+  assert.equal(f.conditions[0].targets,undefined);
+  // No recipient substitution on changed roster. No revival of a dispelled effect.
+  f.party[0].conditions=[];
+  const next=restore(save(reloaded),thrain,pip);
+  assert.deepEqual(next.frame.party.map(a=>a.conditions.length),[1,0]);
+  stopFocus(next,hero.id);
+  assert.deepEqual(save(next).ongoing,[]);
+  assert.deepEqual(next.frame.party[0].conditions,[]);
+  const protection=encounter(pip);
+  cast(protection,"Shield of Faith",pip);
+  const ally=save(protection);
+  assert.deepEqual(ally.ongoing[0].targets,[pip]);
+  const shielded=restore(ally,lirael,pip);
+  assert.deepEqual(shielded.frame.conditions,[]);
+  assert.equal(shielded.frame.party[1].conditions[0].id,"shield_of_faith");
+  assert.equal(shielded.frame.focus.spellName,"shield of faith");
+  assert.equal(restore(ally,thrain).frame.focus,undefined);
+  assert.deepEqual(hero.spells.slotsUsed,{1:2});
+
+  const group={...saved,ongoing:[{id:"invisibility",focus:true,spellLevel:3,until:3600000,targets:["player",thrain]}]};
+  const travel={hp:20,spent:0};
+  carryEffects(travel,group,hero,6000);
+  assert.equal(revealInField(travel),true);
+  assert.equal(revealInField(travel),false);
+  assert.deepEqual(group.ongoing[0].targets,["player",thrain]);
+  assert.deepEqual(travel.ongoing[0].targets,[thrain]);
+  const hidden=restore(travel,pip,thrain);
+  assert.equal(hidden.frame.focus.spellLevel,3);
+  assert.deepEqual(hidden.frame.conditions,[]);
+  assert.equal(hidden.frame.party[1].conditions[0].id,"invisibility");
+  for(const targets of [[],null,thrain,[thrain,thrain],["summon-1"],["companion-fake"],[pip,thrain,"player"]]){
+    const bad={...group,ongoing:[{...group.ongoing[0],targets}]};
+    assert.deepEqual(enterEffects(hero,bad,0),[]);
+  }
+  console.log("Recruited spell recipients survive reordering, slot debits, dispels and field casting by stable ID.");
+}
+
+{
+  const ally="companion-pip-nimblefingers";
+  const ledger={hp:15,spent:0,ongoing:[
+    {id:"bless",spellLevel:1,focus:true,targets:["player",ally],until:60000},
+    {id:"mirror_image",images:2,spellLevel:2,until:60000},
+    {id:"mage_armor",spellLevel:1,until:28800000}
+  ]};
+  function enter(now){
+    const effects=enterEffects(bard,ledger,now);
+    const b={rules:{edition:"2014"},frame:{hp:15,temp:0,conditions:[...effects],raging:false,
+      action:false,bonus:false,enemies:[],party:[{id:ally,currentHp:10,temporaryHp:0,position:{q:1,r:0},conditions:[]}]}};
+    enterFocus(b,bard,effects);
+    b.frame=frame.parse(JSON.parse(JSON.stringify(b.frame)));
+    return b;
+  }
+  const initial=structuredClone(ledger.ongoing);
+  for(const now of [0,1,1099,5999,6000,6120,10100,22000,30000,38000,39000]){
+    const battle=enter(now);
+    assert.equal(battle.frame.party[0].conditions[0].elapsedMs??0,now%6000);
+    ledger.ongoing=leaveEffects(battle,bard,now);
+    assert.deepEqual(ledger.ongoing,initial);
+  }
+  const fighting=enter(40001);
+  for(const actor of [fighting.frame,...fighting.frame.party])actor.conditions=tick(actor.conditions);
+  ledger.ongoing=leaveEffects(fighting,bard,40001);
+  assert.deepEqual(ledger.ongoing.map(c=>c.until),[54000,54000,28794000]);
+  assert.equal(enter(53999).frame.conditions[0].elapsedMs,5999);
+  assert.deepEqual(enter(54000).frame.conditions.map(c=>c.id),["mage_armor"]);
+  assert.deepEqual(enter(28794000).frame.conditions,[]);
+  console.log("Repeated exits preserve partial rounds for self and group effects. One battle round costs exactly six seconds.");
 }

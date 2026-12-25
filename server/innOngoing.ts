@@ -4,10 +4,11 @@ import type {Battle} from "@shared/rulesEngine/battle";
 import {active,cannotAct,type Status,type Trace} from "@shared/rulesEngine/resolution";
 import {calculateACWithBreakdown,getAbilityMod} from "@shared/combatStats";
 import {resolveCharacter} from "@shared/rulesEngine/character";
+import {innParty} from "@shared/innParty";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
 
-// Only spells maintained solely on the hero cross this boundary. Targets,
-// zones, encounter IDs and derived AC never enter the ledger.
+// Keep one spell record per cast. Recruits use their stable Inn identity,
+// never their party index, a summoned actor or a previous map coordinate.
 const names={
   mage_armor:"Mage Armor",see_invisibility:"See Invisibility",mirror_image:"Mirror Image",
   blur:"Blur",greater_invisibility:"Greater Invisibility",invisibility:"Invisibility",
@@ -25,31 +26,59 @@ const known=(id:string):id is Id=>Object.hasOwn(names,id);
 function survives(c:{id:string;images?:number}){
   return c.id!=="mirror_image"||c.images===1||c.images===2||c.images===3;
 }
+const recruits=new Set(innParty(1).map(a=>"companion-"+a.id));
+type TravelStatus=Status & {targets?:string[]};
+function validTargets(id:Id,tier:number,targets?:string[]){
+  if(targets===undefined)return true; // Legacy self-only effect.
+  const limit=id==="bless"?tier+2:id==="invisibility"?tier-1:1;
+  return needsFocus(id)&&id!=="blur"&&Array.isArray(targets)&&targets.length>0&&
+    targets.length<=Math.min(limit,4)&&new Set(targets).size===targets.length&&
+    targets.every(t=>t==="player"||recruits.has(t));
+}
 const roundMs=6000;
+// Show the current partial round, but never refund its elapsed time on exit.
+// Older battle records have only whole rounds.
+function combatTimer(ms:number){
+  const duration=Math.ceil(ms/roundMs),elapsedMs=duration*roundMs-ms;
+  return elapsedMs?{duration,elapsedMs}:{duration};
+}
+const timeLeft=(c:Status)=>c.duration*roundMs-(c.elapsedMs??0);
 export const gameMs=(clock:RestClock|undefined|null,worldMs:number)=>worldMs+(clock?.elapsedHours??0)*hourMs;
 
 export function leaveEffects(b:Battle,hero:Character,now:number):OngoingSpell[]{
   if(b.rules.edition!=="2014")return [];
   const f=b.frame,saved:OngoingSpell[]=[];
   for(const c of f.conditions){
-    if(c.source!==hero.id||!known(c.id)||!survives(c)||!(c.duration>0))continue;
-    const entry:OngoingSpell={id:c.id,spellLevel:c.spellLevel,until:now+c.duration*roundMs};
+    if(c.source!==hero.id||!known(c.id)||needsFocus(c.id)||!survives(c)||!(c.duration>0))continue;
+    const entry:OngoingSpell={id:c.id,spellLevel:c.spellLevel,until:now+timeLeft(c)};
     if(c.id==="mirror_image")entry.images=c.images;
-    if(needsFocus(c.id)){
-      if(!f.focus||!canFocus(f)||f.focus.spellName.toLowerCase()!==names[c.id].toLowerCase()||
-        !validTier(c.id,c.spellLevel)||f.focus.spellLevel!==c.spellLevel||saved.some(s=>s.focus))continue;
-      // Never convert a group spell into a self spell when leaving the map.
-      if([...f.party,...f.enemies].some(a=>a.conditions.some(s=>
-        s.source===hero.id&&s.id===c.id&&s.duration!==0)))continue;
-      entry.focus=true;
-    }
     saved.push(entry);
   }
+  if(!f.focus||!canFocus(f))return saved;
+  const id=f.focus.spellName.toLowerCase().replaceAll(" ","_"),tier=f.focus.spellLevel;
+  if(!needsFocus(id)||!validTier(id,tier))return saved;
+  const linked=(c:Status)=>c.source===hero.id&&c.id===id&&c.duration!==0;
+  if(f.enemies.some(a=>a.conditions.some(linked)))return saved;
+  const targets:string[]=[];
+  let remaining=Infinity;
+  for(const a of [{id:"player",conditions:f.conditions},...f.party]){
+    if(b.deathSaves?.[a.id]?.dead)continue;
+    for(const c of a.conditions.filter(linked)){
+      if(c.spellLevel!==tier||!Number.isInteger(c.duration)||c.duration<1)return saved;
+      targets.push(a.id);
+      remaining=Math.min(remaining,timeLeft(c));
+    }
+  }
+  if(!targets.length)return saved;
+  const group=targets.length===1&&targets[0]==="player"?undefined:targets;
+  if(validTargets(id,tier,group))saved.unshift({id,spellLevel:tier,until:now+remaining,
+    focus:true,...(group?{targets:group}:{})});
   return saved;
 }
 
 function savedEffects(prior:InnVitals|null|undefined,now:number){
-  const live=(prior?.ongoing??[]).filter(c=>known(c.id)&&Number.isFinite(c.until)&&c.until>now&&survives(c));
+  const live=(prior?.ongoing??[]).filter(c=>known(c.id)&&Number.isFinite(c.until)&&c.until>now&&survives(c)&&
+    validTargets(c.id,c.spellLevel??0,c.targets));
   // Never infer concentration from an orphan condition or choose arbitrarily
   // between two contradictory saved spells. Old non-focus records still work.
   const single=live.filter(c=>c.focus===true&&needsFocus(c.id)).length===1;
@@ -64,24 +93,46 @@ export function carryEffects(v:InnVitals,prior:InnVitals|null|undefined,hero:Cha
   else delete v.ongoing;
 }
 
-export function enterEffects(hero:Character,prior:InnVitals|null|undefined,now:number):Status[]{
+// A field cast ends ordinary Invisibility on the caster alone. Replace
+// records instead of mutating them, as retries can still share the old rows.
+export function revealInField(v:InnVitals){
+  if(!v.ongoing?.some(c=>c.id==="invisibility"&&(!c.targets||c.targets.includes("player"))))return false;
+  v.ongoing=v.ongoing.flatMap(c=>{
+    if(c.id!=="invisibility")return [c];
+    const targets=c.targets?.filter(id=>id!=="player");
+    return targets?.length?[{...c,targets}]:[];
+  });
+  return true;
+}
+
+export function enterEffects(hero:Character,prior:InnVitals|null|undefined,now:number):TravelStatus[]{
   return savedEffects(prior,now).map(c=>({
-    id:c.id,name:names[c.id],source:hero.id,spellLevel:c.spellLevel,duration:Math.ceil((c.until-now)/roundMs),
-    ...(c.id==="mirror_image"?{images:c.images}:{})
+    id:c.id,name:names[c.id],source:hero.id,spellLevel:c.spellLevel,...combatTimer(c.until-now),
+    ...(c.targets?{targets:[...c.targets]}:{}),...(c.id==="mirror_image"?{images:c.images}:{})
   }));
 }
 
 // Called after appending the validated ledger entries, before initiative
 // effects. Remaining rounds live on the status, not the zone action counter.
-export function enterFocus(b:Battle,hero:Character,ongoing:Status[]){
+export function enterFocus(b:Battle,hero:Character,ongoing:TravelStatus[]){
   const f=b.frame;
   for(const c of ongoing){
     if(!needsFocus(c.id)||!f.conditions.includes(c))continue;
-    if(b.rules.edition!=="2014"||f.focus||!canFocus(f)||c.source!==hero.id||
-      c.duration<=0||!validTier(c.id,c.spellLevel)){
-      f.conditions=f.conditions.filter(s=>s!==c);
-      continue;
+    const targets=c.targets;
+    delete c.targets;
+    const valid=b.rules.edition==="2014"&&!f.focus&&canFocus(f)&&c.source===hero.id&&
+      c.duration>0&&validTier(c.id,c.spellLevel)&&validTargets(c.id,c.spellLevel!,targets);
+    // The casting range does not restrict an existing spell. A missing
+    // recruit is never replaced with a different companion or the hero.
+    let applied=valid&&(!targets||targets.includes("player"));
+    if(!applied)f.conditions=f.conditions.filter(s=>s!==c);
+    if(!valid)continue;
+    for(const a of f.party){
+      if(!targets?.includes(a.id)||b.deathSaves?.[a.id]?.dead)continue;
+      a.conditions.push(applied?{...c}:c);
+      applied=true;
     }
+    if(!applied)continue;
     f.focus={spellName:names[c.id].toLowerCase(),spellLevel:c.spellLevel!,roundsCast:0};
   }
 }

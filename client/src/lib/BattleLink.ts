@@ -1,3 +1,4 @@
+import {chooseRecipients} from "./innRecipients";
 import type {Battle,Command,Receipt,Setup,Started} from "@shared/rulesEngine/battle";
 
 async function post<T>(url:string,value:unknown,timeout=10000):Promise<T>{
@@ -17,12 +18,14 @@ async function post<T>(url:string,value:unknown,timeout=10000):Promise<T>{
   }
 }
 export class BattleLink {
+  private current:Battle;
   private revision=0;
   private phase:Battle["phase"];
   private round=1;
   private tail=Promise.resolve();
   private retry?:{commandId:string;revision:number;command:Command};
   private constructor(private url:string,readonly start:Started){
+    this.current=start.battle;
     this.revision=start.battle.revision;
     this.round=start.battle.round;
     this.phase=start.battle.phase;
@@ -46,6 +49,7 @@ export class BattleLink {
     this.retry=body;
     const result=await post<Receipt>(this.url,body);
     this.retry=undefined;
+    if(result.battle)this.current=result.battle;
     this.revision=result.revision;
     this.phase=result.phase;
     this.round=result.round;
@@ -57,6 +61,11 @@ export class BattleLink {
       if(["won","lost","left"].includes(this.phase)) return;
       if(!["leave","advance","react","counter","dropFocus","opportunity","release"].includes(command.kind)&&(this.phase!=="player"||round!==this.round))
         throw Error("Wait for your turn");
+      if(command.kind==="cast"){
+        const selected=await chooseRecipients(this.current,command);
+        if(!selected)return;
+        return this.send(selected);
+      }
       return this.send(command);
     });
     this.tail=task.then(()=>{},()=>{});

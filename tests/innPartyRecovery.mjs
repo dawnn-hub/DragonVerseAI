@@ -214,3 +214,69 @@ test("recruits carry only legal class costs and server records override stale fi
   assert.equal(mage.currentHp,7);
   assert.deepEqual(partyBudget(wizard,mage,"2014"),{used:{1:1},wind:false});
 });
+
+function recruit(npc,patch={}){
+  return {...npc,id:id(npc),currentHp:npc.maxHp,used:{},wind:false,...patch};
+}
+function entry(...party){
+  return {rules:{edition:"2014"},levels:[hero.level,...party.map(n=>n.level)],party};
+}
+
+test("first Inn entry validates the plan against the sheet and imports only roster resources",()=>{
+  const mage=recruit(wizard,{name:"Fake",currentHp:9999,fallen:dead,wind:true,used:{1:100,3:2,9:1}});
+  const guard=recruit(fighter,{currentHp:3,used:{1:3},wind:true});
+  const input=entry(mage,guard);
+  restoreParty(input,null,hero.level);
+  assert.equal(mage.name,wizard.name);
+  assert.equal(mage.currentHp,wizard.maxHp);
+  assert.equal(mage.fallen,undefined);
+  assert.deepEqual(mage.used,{1:4,3:2});
+  assert.equal(mage.wind,false);
+  assert.equal(guard.currentHp,3);
+  assert.deepEqual(guard.used,{});
+  assert.equal(guard.wind,true);
+  for(const patch of [{levels:[8,2]},{levels:[8,8,8]},{levels:[6,6]}])
+    assert.throws(()=>restoreParty({...entry(mage),...patch},null,hero.level),/Invalid party level/);
+  for(const patch of [{id:"summon-1"},{class:"Fighter"},{level:20},{maxHp:9999}])
+    assert.throws(()=>restoreParty({...entry(mage),party:[{...mage,...patch}]},null,hero.level),/Invalid companion/);
+  assert.throws(()=>restoreParty(entry(mage,mage),null,hero.level),/Invalid companion/);
+  const preview=entry(recruit(wizard,{used:{9:1},wind:true}));
+  preview.rules.edition="2024";
+  const before=structuredClone(preview);
+  restoreParty(preview,null,hero.level);
+  assert.deepEqual(preview,before);
+});
+
+test("legacy downed recruits resolve death before stability and clear spent death saves once stable",()=>{
+  const party=entry(recruit(wizard,{currentHp:0,fallen:{...dying,successes:3,failures:2}}),
+    recruit(fighter,{currentHp:0,fallen:{...stable,failures:3}}));
+  restoreParty(party,null,hero.level);
+  assert.deepEqual(party.party[0].fallen,stable);
+  assert.deepEqual(party.party[1].fallen,dead);
+});
+
+test("rehire ignores refreshed client resources and a saved non-recruit cannot enter the ledger",()=>{
+  const b=setup(fighter,wizard);
+  b.frame.party[1].currentHp=2;
+  b.partyResources[id(wizard)]={used:{2:2,9:9},wind:true};
+  b.partyResources[id(fighter)]={used:{1:1},wind:true};
+  b.deathSaves[id(fighter)]={...dead};
+  b.frame.party.push({id:"summon-orphan",currentHp:10});
+  b.partyResources["summon-orphan"]={used:{},wind:true};
+  const prior={hp:10,spent:0,allies:{[id(fighter)]:{hp:1,spent:2,used:{},wind:true}}};
+  const vitals=recordParty(b,prior,noDie,[]);
+  assert.equal(vitals.allies["summon-orphan"],undefined);
+  assert.equal(vitals.allies[id(fighter)].spent,2);
+  const absent=recordParty(setup(),vitals,noDie,[]);
+  const next=entry(recruit(fighter),recruit(wizard));
+  next.levels=[hero.level,hero.level]; // the fallen fighter did not count on departure
+  restoreParty(next,JSON.parse(JSON.stringify(absent)),hero.level);
+  const [guard,mage]=next.party;
+  assert.equal(guard.currentHp,0);
+  assert.deepEqual(guard.fallen,dead);
+  assert.equal(guard.wind,true);
+  assert.deepEqual(guard.used,{});
+  assert.equal(mage.currentHp,2);
+  assert.equal(mage.wind,false);
+  assert.deepEqual(mage.used,{2:2});
+});

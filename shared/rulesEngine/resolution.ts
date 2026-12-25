@@ -4,7 +4,7 @@ import { DAMAGE_TYPES, resolveDamage, type DamageTypeId } from "../damageTypes";
 export type Die = (sides:number)=>number;
 export type Rules = {edition:"2014"|"2024"; flanking:boolean; autoDodge:boolean; showDice:boolean};
 export const defaults:Rules={edition:"2014",flanking:true,autoDodge:true,showDice:true};
-export type Status={spellLevel?:number;mageArmorAC?:number;images?:number;id:string;name:string;source:string;duration:number};
+export type Status={spellLevel?:number;mageArmorAC?:number;elapsedMs?:number;images?:number;id:string;name:string;source:string;duration:number};
 export type Defense={
   resistances?:string[];immunities?:string[];vulnerabilities?:string[];specialResistances?:string[];
   conditions?:Status[]; temporaryHp?:number;

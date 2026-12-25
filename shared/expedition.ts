@@ -7,9 +7,15 @@ export type AllyVitals={
 };
 export type OngoingSpell={
   id:"mage_armor"|"see_invisibility"|"mirror_image"|"blur"|"greater_invisibility"|"invisibility"|"stoneskin"|"shield_of_faith"|"bless";
-  until:number;spellLevel?:number;images?:number;focus?:true;
+  until:number;spellLevel?:number;images?:number;focus?:true;targets?:string[];
+};
+export type TravelPack={
+  beast:string;mighty?:boolean;tier:number;until:number;savedAt:number;order:"auto"|"defend";
+  members:{id:string;currentHp:number;temporaryHp:number;order?:"auto"|"defend";clawTurns?:number;
+    conditions:import("./rulesEngine/battle").Frame["conditions"]}[];
 };
 export type InnVitals={
+  pack?:TravelPack;
   ongoing?:OngoingSpell[];
   allies?:Record<string,AllyVitals>;wakeHours?:number;hp:number;spent:number;spentByDie?:Record<string,number>;rest?:string;song?:number};
 export type RestClock={restRolls?:import("./rulesEngine/resolution").Trace;mountRolls?:import("./rulesEngine/resolution").Trace;elapsedHours?:number;lastLongEnd?:number;ageWorldMs?:number;biologicalHours?:number};

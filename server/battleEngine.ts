@@ -1,3 +1,5 @@
+import type {TravelPack} from "@shared/expedition";
+import {enterSummons,leaveSummons} from "./summonTravel";
 import {enterFocus,syncMageArmor} from "./innOngoing";
 import {dispelTargets} from "./dispel";
 import {projectMonsterDefenses,pruneEnemyFocus} from "./monsterDamage";
@@ -66,7 +68,9 @@ export function entryComponent(costs:Record<string,number>){
 // Keep a small, bounded cache of immutable generated zones. Never cache HP,
 // commands or initiative rolls. Every encounter still checks quest ownership.
 const plans=new Map<string,ReturnType<QuestOrchestrator["getState"]>>();
-export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["frame"]["conditions"]=[]){
+// Only server code may supply the clock and the expedition transfer.
+type Travel={now:number;pack?:TravelPack};
+export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["frame"]["conditions"]=[],travel?:Travel){
   const sheet=resolveCharacter(hero);
   hero=sheet.hero;
   const template=QUEST_TEMPLATES.find(q=>q.id===input.quest);
@@ -109,8 +113,9 @@ export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["
   const hp=Math.min(input.hp,maxHp);
   requireRule(hp>0,"Get help at the inn before starting a battle");
   const roller=createResolver(die);
+  let ambushStealth:number|undefined;
   const surprised=encounter.socket.spawnPattern==="ambush"?
-    determineSurprise(hero,input,encounter.enemies,roller):new Set<string>();
+    determineSurprise(hero,input,encounter.enemies,roller,n=>{ambushStealth=n}):new Set<string>();
   const combatants:Battle["initiative"]["combatants"]=[];
   function add(id:string,name:string,type:"player"|"enemy"|"companion",dex:number,position:Hex,currentHp:number,maxHp:number){
     requireRule(!combatants.some(c=>c.id===id),"Duplicate actor");
@@ -183,9 +188,11 @@ export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["
     battle.frame.conditions.push(...ongoing);
     enterFocus(battle,hero,ongoing);
     syncMageArmor(battle,hero,roller.events);
-    for(const c of ongoing)if(battle.frame.conditions.includes(c))
+    for(const c of ongoing)if(battle.frame.conditions.includes(c)||battle.frame.party.some(a=>a.conditions.includes(c)))
       roller.events.push({kind:"effect",message:c.name+" continues · "+c.duration+" rounds remaining"});
   }
+  if(input.rules.edition==="2014"&&travel?.pack)
+    enterSummons(battle,terrain,travel.pack,travel.now,roller,ambushStealth);
   syncSight(battle,hero);
   syncCourage(battle,hero);
   const controller=encounterBoss(battle,terrain,hero,roller);
@@ -218,11 +225,11 @@ function restoreFrame(target:object,source:object){
 
 // In-memory simulations need the same rollback guarantee as database callers.
 // Keep successful object identities for consumers holding actor references.
-export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Character,c:Command,die:Die):Receipt{
+export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Character,c:Command,die:Die,travel?:Travel):Receipt{
   const before=structuredClone(b);
   const sheetState={...hero,spells:structuredClone(hero.spells),inventory:structuredClone(hero.inventory)};
   try{
-    const receipt=applyCommand(b,terrain,sheetState,c,die);
+    const receipt=applyCommand(b,terrain,sheetState,c,die,travel);
     hero.spells=sheetState.spells;
     hero.inventory=sheetState.inventory;
     return receipt;
@@ -232,7 +239,7 @@ export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Charac
   }
 }
 
-function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Command,die:Die):Receipt{
+function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Command,die:Die,travel?:Travel):Receipt{
   // Route the combat feature menu through the same server-only completion
   // checks. A browser cannot submit a new spell, tier, target or price.
   if(c.kind==="feature"&&c.id==="finish-cast")c={kind:"completeCast"};
@@ -482,7 +489,8 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
   cleanupZone(b);
   checkWitchBolt(b,events,playerTurn&&priorLink===b.spellZone&&c.kind!=="moveZone"&&
     ((!priorAction&&f.action)||b.slots>priorSlots));
-  cleanupSummons(b,events,closed);
+  if(closed&&travel)travel.pack=leaveSummons(b,travel.now);
+  cleanupSummons(b,events,closed,false,undefined,closed&&!!travel?.pack);
   for(const a of f.enemies)pruneEnemyFocus(a,events,false,b);
   if(closed)finishSaves(b,hero,die,events);
   if(gearEvents.length)events.unshift(...gearEvents);

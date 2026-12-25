@@ -9,13 +9,14 @@ import type {Setup} from "@shared/rulesEngine/battle";
 // Only the encounter planner can declare an ambush. A single noticed enemy
 // warns that observer, without automatically alerting the entire party.
 export function determineSurprise(hero:Character,input:Pick<Setup,"party"|"rules">,
-  enemies:{monsterId:string}[],r:ReturnType<typeof createResolver>){
+  enemies:{monsterId:string}[],r:ReturnType<typeof createResolver>,onStealth?:(lowest:number)=>void){
   const surprised=new Set<string>();
   const modern=input.rules.edition==="2024";
   const rolls=enemies.map(e=>{
     const m=MONSTER_REGISTRY[e.monsterId];
     return r.roll(m.name+" · Ambush Stealth",20,1,m.skills?.stealth??getAbilityMod(m.abilityScores.dex)).total;
   });
+  if(rolls.length)onStealth?.(Math.min(...rolls));
   function check(id:string,name:string,passive:number,alert=false){
     const missed=!alert&&rolls.length>0&&rolls.every(n=>n>passive&&(!modern||n>=15));
     if(missed)surprised.add(id);

@@ -390,16 +390,29 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
   const around=area&&name==="fireball"&&b.rules.edition==="2014"?spread(b.sight,origin,area.size,b):undefined;
   let targets=[target];
   const projectiles=projectileCount(name,tier,hero.level);
+  const recipients=b.rules.edition==="2014"&&friend?
+    (name==="bless"?tier+2:name==="invisibility"?tier-1:0):0;
   if(c.targets!==undefined&&!slowing){
     requireRule(Array.isArray(c.targets)&&c.targets.length>0&&c.targets[0]===c.target,
       "Select the primary target first");
-    if(holdLabel){
+    if(recipients){
+      requireRule(c.targets.length<=recipients&&new Set(c.targets).size===c.targets.length,
+        "Choose distinct allies within the spell's target limit");
+    }else if(holdLabel){
       requireRule(c.targets.length<=holdCount&&new Set(c.targets).size===c.targets.length,
         "Choose distinct targets within the "+holdLabel+" target limit");
     }else requireRule(projectiles>0&&c.targets.length===projectiles,
       "Assign exactly one target per projectile");
   }
-  if(slowing&&area){
+  if(recipients&&c.targets){
+    targets=c.targets.map(id=>{
+      const ally=allies.find(a=>a.id===id);
+      requireRule(ally&&!b.deathSaves?.[id]?.dead&&!b.summons?.ids.includes(id)&&
+        feet(b.position,ally.position)<=reach,"Choose allies in range who remain after concentration changes");
+      requirePath(b,b.position,ally.position);
+      return ally;
+    });
+  }else if(slowing&&area){
     const ids=c.targets??[c.target];
     requireRule(ids.length>0&&ids.length<=6&&new Set(ids).size===ids.length,"Choose one to six distinct enemies");
     targets=ids.map(id=>{

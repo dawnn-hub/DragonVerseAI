@@ -1,4 +1,4 @@
-import {gameMs,carryEffects} from "./innOngoing";
+import {gameMs,carryEffects,revealInField} from "./innOngoing";
 import {lookupSpellClasses} from "./spellSlots";
 import type {Express,RequestHandler} from "express";
 import {and,eq} from "drizzle-orm";
@@ -6,7 +6,7 @@ import {z} from "zod";
 import {characters,innRecovery,innRestRequests} from "@shared/schema";
 import {setup} from "@shared/rulesEngine/battle";
 import {recoverAbilities} from "@shared/rulesEngine/abilities";
-import {ageClock,restWindow} from "@shared/expedition";
+import {ageClock,restWindow,type InnVitals} from "@shared/expedition";
 import {GAME_TIME_SCALE} from "@shared/gameTime";
 import {restAllies} from "./partyRecovery";
 import {restMounts} from "./mounted";
@@ -15,6 +15,14 @@ import {classLevels} from "@shared/rulesEngine/character";
 import {baseline,care,careRequest,currentVitals,restVitals} from "./innVitals";
 import {createHash,randomInt} from "node:crypto";
 import {db} from "./storage";
+
+function carryTravel(v:InnVitals,prior:InnVitals|null|undefined,hero:Parameters<typeof carryEffects>[2],now:number){
+  carryEffects(v,prior,hero,now);
+  // Care can replace the whole vitals record. Never restart a spell clock.
+  const pack=prior?.pack;
+  if(pack&&prior.hp>0&&v.hp>0&&pack.until>now&&!v.ongoing?.some(c=>c.focus))v.pack=pack;
+  else delete v.pack;
+}
 
 const request=baseline.extend({
   requestId:z.string().uuid(),long:z.boolean(),edition:z.enum(["2014","2024"]),
@@ -59,10 +67,9 @@ export function registerInnRecovery(app:Express,auth:RequestHandler){
           clock={...clock,elapsedHours:(clock.elapsedHours??0)+hours,
             ...ageClock(clock,classLevels(hero).druid??0,Date.now()*GAME_TIME_SCALE,hours)};
         }
-        carryEffects(receipt.vitals,saved?.vitals,hero,gameMs(clock,Date.now()*GAME_TIME_SCALE));
+        carryTravel(receipt.vitals,saved?.vitals,hero,gameMs(clock,Date.now()*GAME_TIME_SCALE));
         // A successful field spell ends ordinary Invisibility, even outside initiative.
-        if(input.action.kind==="cast"&&receipt.vitals.ongoing?.some(c=>c.id==="invisibility")){
-          receipt.vitals.ongoing=receipt.vitals.ongoing.filter(c=>c.id!=="invisibility");
+        if(input.action.kind==="cast"&&revealInField(receipt.vitals)){
           receipt.events.push({kind:"effect",message:"Invisibility ends · spell cast"});
         }
         const update={vitals:receipt.vitals,clock,lastRequest:null,lastLong:null};
@@ -107,7 +114,7 @@ export function registerInnRecovery(app:Express,auth:RequestHandler){
         const current=currentVitals(hero,saved?.vitals,parsed.data);
         if(!current.hp)return {status:422,message:"Seek aid at the Inn before resting."};
         const vitals=restVitals(hero,current,long,edition,requestId);
-        carryEffects(vitals,saved?.vitals,hero,gameMs(clock,Date.now()*GAME_TIME_SCALE));
+        carryTravel(vitals,saved?.vitals,hero,gameMs(clock,Date.now()*GAME_TIME_SCALE));
         const before=JSON.stringify(hero.spells);
         try{arcaneRest(hero,recovered,long,parsed.data.arcaneRecovery,edition)}
         catch(error){

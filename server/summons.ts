@@ -69,19 +69,9 @@ export function conjure(b:Battle,hero:Character,r:Engine,spaces:Hex[],tier:numbe
     (hero.class.toLowerCase()==="druid"?hero.subclass:"");
   const mighty=b.rules.edition==="2014"&&classLevels(hero).druid>=6&&
     /^(circle of the )?shepherd$/i.test((subclass??"").trim().replace(/[-_]+/g," "));
-  const m=summonForm(beast,mighty),dexMod=getAbilityMod(m.abilityScores.dex);
-  const initiative=r.roll(packName(m,spaces.length)+" · group initiative",20,1,dexMod).total;
-  const order=b.initiative,acting=order.combatants[order.currentIndex];
-  const ids=spaces.map((_,i)=>"summon-"+b.revision+"-"+i);
-  const entries=spaces.map((position,i)=>{
-    const id=ids[i];
-    b.frame.party.push({id,position,currentHp:m.hitPoints,temporaryHp:0,conditions:[]});
-    return {id,name:m.name+" "+(i+1),type:"companion" as const,initiative,dexMod,position,
-      currentHp:m.hitPoints,maxHp:m.hitPoints,isActive:true,hasActed:false,hasMoved:false};
-  });
-  const next=order.combatants.findIndex(c=>c.initiative<initiative);
-  order.combatants.splice(next<0?order.combatants.length:next,0,...entries);
-  order.currentIndex=order.combatants.indexOf(acting);
+  const m=summonForm(beast,mighty);
+  const members=spaces.map((position,i)=>({id:"summon-"+b.revision+"-"+i,position,currentHp:m.hitPoints,temporaryHp:0,conditions:[]}));
+  const ids=joinPack(b,r,members,beast,mighty);
   // Choosing the Inn's pack also issues its initial attack order, unless
   // the caster cannot speak. A spirit without an order defends itself.
   const orderGiven=!b.wild&&!active(b.frame.conditions).has("silenced");
@@ -89,6 +79,29 @@ export function conjure(b:Battle,hero:Character,r:Engine,spaces:Hex[],tier:numbe
   b.frame.focus={spellName:spell,spellLevel:tier,roundsCast:0};
   if(mighty)log(r.events,"Mighty Summoner · "+m.hitPoints+" HP each · magical natural attacks");
   log(r.events,"Conjure Animals · "+ids.length+" fey "+packName(m,spaces.length)+" · "+(orderGiven?"attack the nearest foe":"defend"));
+}
+
+// A new fight rerolls the surviving pack as a group. Casting in an existing
+// fight must instead preserve the initiative cursor of the current actor.
+export function joinPack(b:Battle,r:Engine,members:Actor[],beast:Beast,mighty:boolean,opening=false){
+  const m=summonForm(beast,mighty),dexMod=getAbilityMod(m.abilityScores.dex);
+  const initiative=r.roll(packName(m,members.length)+" · group initiative",20,1,dexMod).total;
+  const order=b.initiative,acting=order.combatants[order.currentIndex];
+  const entries=members.map(({id,position,currentHp})=>{
+    const number=Number(id.split("-").at(-1))+1;
+    return {id,name:m.name+" "+number,type:"companion" as const,initiative,dexMod,position,
+      currentHp,maxHp:m.hitPoints,isActive:true,hasActed:false,hasMoved:false};
+  });
+  b.frame.party.push(...members);
+  const next=order.combatants.findIndex(c=>c.initiative<initiative||
+    opening&&c.initiative===initiative&&c.dexMod<dexMod);
+  order.combatants.splice(next<0?order.combatants.length:next,0,...entries);
+  if(opening){
+    order.currentIndex=0;
+    order.isPlayerTurn=order.combatants[0].type==="player";
+    b.phase=order.isPlayerTurn?"player":"opening";
+  }else order.currentIndex=order.combatants.indexOf(acting);
+  return members.map(a=>a.id);
 }
 
 type Directive={order:"auto"|"focus"|"defend";target?:string};
@@ -119,7 +132,7 @@ export function summonOrder(b:Battle,c:Extract<Command,{kind:"summonOrder"}>,eve
   log(events,packName(form(b),pack.ids.length)+" · "+label+" · "+heard+"/"+pack.ids.length+" heard the order");
 }
 
-export function cleanupSummons(b:Battle,events:Trace,closed=false,keepActing=false,dismiss?:string){
+export function cleanupSummons(b:Battle,events:Trace,closed=false,keepActing=false,dismiss?:string,travelling=false){
   const pack=b.summons;
   if(!pack)return;
   const order=b.initiative,acting=order.combatants[order.currentIndex];
@@ -135,6 +148,7 @@ export function cleanupSummons(b:Battle,events:Trace,closed=false,keepActing=fal
   const gone=new Set(pack.ids.filter(id=>(!retainActive||acting?.id!==id)&&
     (expired||id===dismiss||!b.frame.party.some(p=>p.id===id&&p.currentHp))));
   if(!gone.size)return;
+  const moving=travelling?[...gone].filter(id=>b.frame.party.some(a=>a.id===id&&a.currentHp>0)).length:0;
   pack.ids=pack.ids.filter(id=>!gone.has(id));
   b.frame.party=b.frame.party.filter(p=>!gone.has(p.id));
   b.spentReactions=b.spentReactions?.filter(id=>!gone.has(id));
@@ -148,7 +162,8 @@ export function cleanupSummons(b:Battle,events:Trace,closed=false,keepActing=fal
   const next=order.combatants.slice(order.currentIndex).find(t=>!gone.has(t.id));
   order.combatants=order.combatants.filter(t=>!gone.has(t.id));
   order.currentIndex=next?order.combatants.indexOf(next):0;
-  log(events,"Conjure Animals · "+gone.size+" spirits vanish");
+  if(moving)log(events,"Conjure Animals · "+moving+" spirits travel with the party");
+  if(gone.size>moving)log(events,"Conjure Animals · "+(gone.size-moving)+" spirits vanish");
   if(!pack.ids.length){
     delete b.summons;
     if(b.frame.focus?.spellName.toLowerCase()===spell)delete b.frame.focus;

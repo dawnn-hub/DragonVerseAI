@@ -12,21 +12,47 @@ import {dead,dying,stabilize} from "./firstAid";
 
 type Allies=NonNullable<InnVitals["allies"]>;
 
-export function restoreParty(input:Setup,prior?:InnVitals|null){
+// Imported pre-ledger saves can still have the three successes that stabilized
+// someone. Death takes precedence if a contradictory stable flag was stored.
+function normalizeFall(fall:Setup["party"][number]["fallen"]){
+  if(!fall)return;
+  if(fall.dead||fall.failures>=3)return {...fall,stable:false,dead:true};
+  if(fall.stable||fall.successes>=3)return {successes:0,failures:0,stable:true,dead:false};
+  return {...fall,dead:false};
+}
+
+export function restoreParty(input:Setup,prior:InnVitals|null|undefined,heroLevel:number){
+  const classic=input.rules?.edition==="2014";
+  const roster=classic?innParty(heroLevel):[];
+  // The expedition's original level count can include recruits who have
+  // fallen since departure. All Inn recruits scale with the locked sheet.
+  if(classic&&(!input.levels.length||input.levels.length>input.party.length+1||
+    input.levels.some(level=>level!==heroLevel)))throw new RangeError("Invalid party level");
+  const seen=new Set<string>();
   for(const p of input.party){
     const record=prior?.allies?.[p.id];
-    if(!record)continue;
-    p.currentHp=Math.min(p.maxHp,record.hp);
-    p.fallen=record.hp?undefined:record.fallen;
-    p.used={...record.used};
-    p.wind=record.wind;
+    if(record){
+      p.currentHp=Math.min(p.maxHp,record.hp);
+      p.fallen=record.hp?undefined:record.fallen;
+      p.used={...record.used};
+      p.wind=record.wind;
+    }
+    if(!classic)continue;
+    const npc=roster.find(n=>"companion-"+n.id===p.id);
+    if(!npc||seen.has(p.id)||npc.class!==p.class||npc.level!==p.level||npc.maxHp!==p.maxHp)
+      throw new RangeError("Invalid companion");
+    seen.add(p.id);
+    p.name=npc.name;
+    p.currentHp=Math.min(p.currentHp,npc.maxHp);
+    p.fallen=p.currentHp?undefined:normalizeFall(p.fallen);
+    Object.assign(p,partyBudget(npc,p,"2014"));
   }
 }
 
 // Older expeditions may report costs before the first server checkpoint.
 // Keep valid expenditures, never import a new tier or a different class's power.
 // restoreParty replaces stale client costs before this normalization.
-export function partyBudget(npc:{class:string;level:number},p:Setup["party"][number],edition:Setup["rules"]["edition"]){
+export function partyBudget(npc:{class:string;level:number},p:Pick<Setup["party"][number],"used"|"wind">,edition:Setup["rules"]["edition"]){
   if(edition!=="2014")return {used:{...p.used},wind:!!p.wind};
   const used:Record<string,number>={};
   for(const [tier,max] of Object.entries(getSpellSlots(npc.class.toLowerCase(),npc.level))){
@@ -91,12 +117,17 @@ export function recordParty(b:Battle,prior:InnVitals|null|undefined,die:Die,even
       return r.roll(name+" · hours to regain 1 HP",4).total;
     }
   }
+  const roster=b.rules.edition==="2014"?innParty(b.levels[0]):undefined;
   for(const a of b.frame.party){
     const resource=b.partyResources[a.id];
     if(!resource||b.summons?.ids.includes(a.id))continue;
+    const npc=roster?.find(n=>"companion-"+n.id===a.id);
+    if(roster&&!npc)continue;
     const old=allies[a.id];
-    allies[a.id]={hp:a.currentHp,spent:old?.spent??0,wind:resource.wind,used:{...resource.used},
-      fallen:a.currentHp?undefined:b.deathSaves?.[a.id],wakeHours:timer(a.id,a.currentHp,old?.wakeHours)};
+    const hp=npc?Math.min(a.currentHp,npc.maxHp):a.currentHp;
+    const budget=npc?partyBudget(npc,resource,"2014"):{used:{...resource.used},wind:resource.wind};
+    allies[a.id]={hp,spent:old?.spent??0,...budget,
+      fallen:hp?undefined:b.deathSaves?.[a.id],wakeHours:timer(a.id,hp,old?.wakeHours)};
   }
   const wakeHours=timer("player",b.frame.hp);
   events.push(...r.events);

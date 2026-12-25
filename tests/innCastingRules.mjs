@@ -404,3 +404,77 @@ test("Vicious Mockery keeps preview damage dice and leaves the next attack unaff
   assert.deepEqual(events.find(e=>e.sides===6).faces,[1,1]);
   assert.equal(hasRider(a,"vicious_mockery"),false);
 });
+
+function friendlySpell(spell,tier,edition="2014"){
+  const {hero,b,ally,f}=example(edition);
+  if(spell==="Bless")Object.assign(hero,{class:"cleric",wis:18});
+  hero.spells.prepared=[spell];
+  for(const [id,q,r] of [["second",1,0],["third",0,1]]){
+    f.party.push({...ally,id,conditions:[],position:{q,r}});
+    b.initiative.combatants.push({id,name:id,maxHp:100});
+  }
+  const cast=(targets,target=targets?.[0]??"player")=>castSpell(b,hero,
+    {kind:"cast",spell,tier,target,targets},createResolver(()=>10));
+  const recipients=()=>[{id:"player",conditions:f.conditions},...f.party].filter(a=>
+    a.conditions.some(c=>c.id===spell.toLowerCase()&&c.source===hero.id&&c.spellLevel===tier)).map(a=>a.id);
+  return {hero,b,f,cast,recipients};
+}
+
+test("2014 Bless and Invisibility respect exact recipients, tier limits and one concentration cost",()=>{
+  for(const [spell,tier,targets] of [
+    ["Bless",1,["third","ally"]],["Bless",1,["player","third","ally"]],
+    ["Bless",2,["second","third","ally","player"]],
+    ["Invisibility",2,["second"]],["Invisibility",3,["third","player"]],
+    ["Invisibility",4,["third","ally","second"]]
+  ]){
+    const {hero,f,cast,recipients}=friendlySpell(spell,tier);
+    cast(targets);
+    assert.deepEqual(recipients().sort(),[...targets].sort());
+    assert.deepEqual(f.focus,{spellName:spell.toLowerCase(),spellLevel:tier,roundsCast:0});
+    assert.deepEqual(hero.spells.slotsUsed,{[tier]:1});
+    assert.equal(f.action,true);
+  }
+});
+
+test("illegal secondary allies leave the prior focus, slot and action intact",()=>{
+  function invalid(spell,tier,targets,edit=()=>{},primary="player"){
+    const {hero,b,f,cast}=friendlySpell(spell,tier);
+    f.focus={spellName:"shield of faith",spellLevel:1,roundsCast:0};
+    f.conditions.push({id:"shield_of_faith",name:"Shield of Faith",source:hero.id,duration:60,spellLevel:1});
+    edit(b,f.party[1]);
+    const before=structuredClone({b,hero});
+    assert.throws(()=>cast(targets,primary),RangeError);
+    assert.deepEqual({b,hero},before);
+  }
+  invalid("Invisibility",2,["player","second"]);
+  invalid("Bless",1,["player","ally","second","third"]);
+  for(const [spell,tier] of [["Bless",1],["Invisibility",3]]){
+    for(const targets of [[],["second","player"],["player","player"],["player","a"],["player","absent"]])
+      invalid(spell,tier,targets);
+    invalid(spell,tier,["player","second"],(b,a)=>{a.currentHp=0;b.deathSaves={second:{dead:true}}});
+    invalid(spell,tier,["player","second"],b=>{
+      b.frame.focus={spellName:"conjure animals",spellLevel:3,roundsCast:0};
+      b.summons={ids:["second"]};
+    });
+    invalid(spell,tier,["player","second"],(_,a)=>{a.position.q=spell==="Bless"?7:2});
+  }
+  invalid("Invisibility",3,["player","second"],b=>{
+    b.frame.focus={spellName:"wall of force",spellLevel:5,roundsCast:0};
+    b.spellZone={name:"wall of force",rounds:10,center:{q:-2,r:0}};
+  });
+  invalid("Bless",1,["player","second"],(b,a)=>{
+    a.position.q=2;
+    b.sight={q:-1,r:0,rows:["..#."]};
+  });
+});
+
+test("legacy targeting remains available and 2024 preview rejects the 2014 recipient list",()=>{
+  for(const spell of ["Bless","Invisibility"]){
+    for(const edition of ["2014","2024"]){
+      const {cast,recipients}=friendlySpell(spell,3,edition);
+      if(edition==="2024")assert.throws(()=>cast(["player","second"]),RangeError);
+      cast();
+      assert.deepEqual(recipients(),spell==="Bless"?["player","ally","second","third"]:["player"]);
+    }
+  }
+});

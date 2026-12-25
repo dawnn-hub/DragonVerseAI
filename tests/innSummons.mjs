@@ -1,3 +1,4 @@
+import {enterSummons,leaveSummons} from "../server/summonTravel.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {advanceBattle} from "../server/battleEngine.ts";
@@ -103,7 +104,7 @@ test("An enemy hit breaking concentration removes the pack before its next initi
   assert.equal(b.initiative.combatants.length,2);
   assert.equal(b.phase,"player");
 });
-test("Conjured beasts do not survive withdrawal or consume regular companion entries",()=>{
+test("Withdrawal clears the battle roster without touching permanent companions",()=>{
   const {b,cast,run}=setup();
   const ally={id:"companion-thrain-ironforge",position:{q:-1,r:0},currentHp:40,temporaryHp:0,conditions:[]};
   b.frame.party.push(ally);
@@ -661,4 +662,145 @@ test("a visible fear source cancels Keen Smell but an invisible one does not",()
     assert.equal(events.some(e=>e.message?.includes("Keen Smell")),!visible);
     assert.equal(events.some(e=>e.kind==="attack"),!visible);
   }
+});
+
+test("A wounded pack travels with one initiative roll, keeps its numbers and never replaces a fallen wolf",()=>{
+  const {pc,b,map,cast}=setup();
+  pc.subclass="Circle of the Shepherd";
+  cast(5);
+  b.frame.party[0].currentHp=0;
+  b.frame.party[1].currentHp=2;
+  b.frame.party[1].temporaryHp=7;
+  b.summons.order="focus";b.summons.target="e";
+  b.summons.orders={[b.summons.ids[1]]:{order:"defend"}};
+  const ids=b.summons.ids.slice(1),travel={now:1000};
+  const end=advanceBattle(b,map,pc,{kind:"leave"},()=>10,travel);
+  assert.ok(end.events.some(e=>e.message?.includes("3 spirits travel")));
+  assert.equal(b.summons,undefined);
+  assert.equal(travel.pack.members.length,3);
+  assert.equal(travel.pack.order,"auto");
+  assert.ok(!JSON.stringify(travel.pack).includes('"target"'));
+  const restore=()=>{
+    const next=setup(),r=createResolver(()=>20);
+    enterSummons(next.b,next.map,JSON.parse(JSON.stringify(travel.pack)),13000,r);
+    const pack=next.b.summons;
+    assert.deepEqual(pack.ids,ids);
+    assert.equal(pack.rounds,598);
+    assert.equal(pack.mighty,true);
+    assert.equal(pack.orders[ids[0]].order,"defend");
+    assert.equal(pack.order,"auto");
+    assert.equal(r.events.filter(e=>e.kind==="roll").length,1);
+    assert.equal(next.b.frame.focus.spellLevel,5);
+    assert.equal(next.b.frame.party[0].currentHp,2);
+    assert.equal(next.b.frame.party[0].temporaryHp,7);
+    assert.equal(next.b.initiative.combatants[0].currentHp,2);
+    assert.equal(next.b.initiative.combatants[0].name,"Dire Wolf 2");
+    assert.equal(next.b.initiative.combatants[0].maxHp,summonForm("dire_wolf",true).hitPoints);
+    assert.equal(next.b.initiative.currentIndex,0);
+    assert.equal(next.b.initiative.isPlayerTurn,false);
+    assert.equal(next.b.phase,"opening");
+    assert.deepEqual(next.pc.spells.slotsUsed,{});
+    assert.ok(!next.b.frame.action);
+    frame.parse({...next.b.frame,raging:false});
+    // Entering twice cannot duplicate the group or consume another roll.
+    enterSummons(next.b,next.map,travel.pack,13000,r);
+    assert.equal(r.events.filter(e=>e.kind==="roll").length,1);
+    assert.equal(next.b.frame.party.length,3);
+    return next.b;
+  };
+  assert.deepEqual(restore(),restore());
+  assert.deepEqual(pc.spells.slotsUsed,{5:1});
+});
+
+test("Returning spirits walk in on open connected hexes and roll nothing if the group cannot fit",()=>{
+  const {b,cast}=setup();
+  cast();
+  const saved=leaveSummons(b,0);
+  const next=setup(),r=createResolver(()=>1);
+  next.b.frame.party.push({id:"companion-a",position:{q:1,r:0}});
+  next.b.frame.enemies[0].position={q:-1,r:0};
+  const terrain={"0,0":5,"-1,0":5,"-2,0":5,"1,0":5,"2,0":5,"0,5":5};
+  const before=structuredClone(next.b);
+  assert.throws(()=>enterSummons(next.b,terrain,saved,0,r),/room for the pack/);
+  assert.deepEqual(next.b,before);
+  assert.equal(r.events.length,0);
+  terrain["3,0"]=5;
+  enterSummons(next.b,terrain,saved,0,r);
+  assert.deepEqual(next.b.frame.party.slice(1).map(a=>a.position),[{q:2,r:0},{q:3,r:0}]);
+  assert.equal(next.b.phase,"player");
+  assert.equal(next.b.initiative.isPlayerTurn,true);
+  assert.equal(next.b.initiative.combatants[0].id,"player");
+});
+
+test("Travel ages timed conditions, preserves ghoul saves and clears local bindings before a new ambush",()=>{
+  const {b,cast}=setup();
+  cast();
+  const [a,d]=b.frame.party;
+  const c=(id,duration=-1)=>({id,name:id,duration,source:"old-encounter"});
+  a.conditions=[c("prone"),c("poisoned",4),c("blinded",2),c("slow",10),c("dodge"),c("grappled"),c("surprised"),
+    {...c("paralyzed"),source:"Ghoul claws"}];
+  b.clawTurns={[a.id]:6};
+  const saved=leaveSummons(b,0);
+  assert.ok(!JSON.stringify(saved).includes("old-encounter"));
+  const n=setup();
+  enterSummons(n.b,n.map,saved,12000,createResolver(()=>1),summonForm("dire_wolf").passivePerception);
+  const [first,second]=n.b.frame.party;
+  assert.deepEqual(first.conditions.map(x=>x.id),["prone","poisoned","paralyzed","surprised"]);
+  assert.equal(first.conditions[1].duration,2);
+  assert.equal(n.b.clawTurns[a.id],4);
+  assert.equal(second.id,d.id);
+  assert.deepEqual(second.conditions,[]);
+  const late=setup();
+  enterSummons(late.b,late.map,saved,36000,createResolver(()=>1));
+  assert.equal(late.b.clawTurns,undefined);
+  assert.deepEqual(late.b.frame.party[0].conditions.map(x=>x.id),["prone"]);
+});
+
+test("Pack transfer rejects expired, corrupted, over-budget, competing and preview saves",()=>{
+  const {b,cast}=setup();
+  cast();
+  const saved=leaveSummons(b,0);
+  assert.equal(saved.until,3600000);
+  for(const patch of [{beast:"dragon"},{tier:2},{tier:10},{tier:4.5},{members:[]},{until:7200001},
+      {members:[saved.members[0],saved.members[0]]},{members:[{...saved.members[0],id:"summon-0-2"}]},
+      {members:[{...saved.members[0],currentHp:99}]},{members:[{...saved.members[0],currentHp:0}]},
+      {members:[{...saved.members[0],conditions:null}]}]){
+    const n=setup();
+    enterSummons(n.b,n.map,{...saved,...patch},0,createResolver(()=>assert.fail("unexpected roll")));
+    assert.equal(n.b.summons,undefined);
+  }
+  for(const mutate of [n=>n.rules.edition="2024",n=>n.frame.hp=0,n=>n.frame.raging=true,
+    n=>n.frame.conditions.push({id:"stunned",duration:1}),n=>n.frame.focus={spellName:"blur",spellLevel:2}]){
+    const n=setup();
+    mutate(n.b);
+    enterSummons(n.b,n.map,saved,0,createResolver(()=>assert.fail("unexpected roll")));
+    assert.equal(n.b.summons,undefined);
+    const old=structuredClone(b);
+    mutate(old);
+    assert.equal(leaveSummons(old,0),undefined);
+  }
+  const n=setup();
+  enterSummons(n.b,n.map,saved,saved.until,createResolver(()=>assert.fail("unexpected roll")));
+  assert.equal(n.b.summons,undefined);
+  enterSummons(n.b,n.map,saved,saved.until-1,createResolver(()=>1));
+  assert.equal(n.b.summons.rounds,1);
+  n.run("dropFocus");
+  assert.equal(leaveSummons(n.b,0),undefined);
+});
+
+test("Repeated withdrawals cannot extend the final fraction of a summon round",()=>{
+  const {b,cast}=setup();
+  cast();
+  let saved=leaveSummons(b,0);
+  const expiry=saved.until;
+  for(let now=expiry-10000;now<expiry;now+=999){
+    const n=setup();
+    enterSummons(n.b,n.map,saved,now,createResolver(()=>1));
+    assert.equal(n.b.summons.rounds,Math.ceil((expiry-now)/6000));
+    saved=leaveSummons(n.b,now);
+    assert.equal(saved.until,expiry);
+  }
+  const n=setup();
+  enterSummons(n.b,n.map,saved,expiry,createResolver(()=>assert.fail("expired")));
+  assert.equal(n.b.summons,undefined);
 });
