@@ -49,9 +49,9 @@ export type Attack={
   actor:string;target:string;weapon:string;ac:number;mods:Modifier[];
   attacker?:Status[];defender?:Status[];close:boolean;advantages?:string[];disadvantages?:string[];
   inspire?:(needed:number)=>number;parry?:()=>void;castShield?:()=>boolean;attackerSees?:boolean;defenderSees?:boolean;
-  mageBase?:number;cover?:0|2|5;criticalAt?:number;reaction?:"shield"|"uncanny_dodge";
+  mageBase?:number;cover?:0|2|5;criticalAt?:number;reaction?:"shield"|"uncanny_dodge";ignoresBlur?:boolean;
 };
-export type DamageOptions={greatWeapon?:boolean;savage?:number;brutal?:number;onDamage?:(type:string)=>void;critical?:boolean;half?:boolean;uncanny?:boolean;flat?:Modifier[]};
+export type DamageOptions={reduce?:(amount:number)=>number;greatWeapon?:boolean;savage?:number;brutal?:number;onDamage?:(type:string)=>void;critical?:boolean;half?:boolean;uncanny?:boolean;flat?:Modifier[]};
 export function createResolver(die:Die, rules:Rules=defaults) {
   const events:Trace=[];
   function roll(name:string,sides:number,count=1,bonus=0,mode:"high"|"low"|"sum"="sum"){
@@ -96,7 +96,7 @@ export function createResolver(die:Die, rules:Rules=defaults) {
     for(const key of ["restrained","stunned","paralyzed","hold_person","petrified","unconscious"]) if(target.has(key)) good.push(key);
     if(target.has("faerie_fire")&&attackerSees) good.push("faerie fire");
     if(target.has("prone")) (a.close?good:bad).push("prone target");
-    if(target.has("blur")&&attackerSees) bad.push("blur");
+    if(target.has("blur")&&attackerSees&&!a.ignoresBlur) bad.push("blur");
     if(target.has("dodge")&&!cannotAct(target)&&defenderSees&&!target.has("restrained")&&!target.has("grappled")) bad.push("dodge");
     if(own.has("true_strike")) good.push("true strike");
     const title=a.actor+" · "+a.weapon+" → "+a.target;
@@ -202,6 +202,7 @@ export function createResolver(die:Die, rules:Rules=defaults) {
     let total=0;
     for(const packet of groups.values()){
       packet.amount=Math.max(0,packet.amount);
+      if(options.reduce)packet.amount=options.reduce(packet.amount);
       if(options.half) packet.amount=Math.floor(packet.amount/2);
       if(options.uncanny&&packet.amount>0){
         packet.amount=Math.floor(packet.amount/2);

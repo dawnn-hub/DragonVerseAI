@@ -158,7 +158,8 @@ function defendGrip(b:Battle,hero:Character,r:Engine){
 // allies. It spends the whole action and cannot grab as an opportunity attack.
 export function grabProneHero(b:Battle,hero:Character,a:Actor,r:Engine){
   const f=b.frame,ids=active(f.conditions);
-  if(!f.hp||!ids.has("prone")||ids.has("grappled")||hexDistance(b.position,a.position)!==1)return false;
+  if(!f.hp||!ids.has("prone")||ids.has("grappled")||hexDistance(b.position,a.position)!==1||
+    crossesForce(b,b.position,a.position))return false;
   const m=MONSTER_REGISTRY[b.monsters.find(x=>x.id===a.id)!.template];
   if(m.id!=="zombie"||!f.enemies.some(x=>x.id!==a.id&&x.currentHp&&hexDistance(x.position,b.position)<=2))return false;
   const str=getAbilityMod(m.abilityScores.str),dc=8+2+str;

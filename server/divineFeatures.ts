@@ -91,7 +91,9 @@ export function divineFeature(hero:Character,b:Battle,id:string,r:Engine){
     for(const a of allies(b)){
       if(!adjacent(b,a,60)||!sees(b,observer(b),a)||b.deathSaves?.[a.id]?.dead)continue;
       const ally=f.party.find(x=>x.id===a.id);
-      const max=ally?party.find(p=>"companion-"+p.id===ally.id)!.maxHp:b.maxHp;
+      // Summoned fey have a combat maximum but no entry in the Inn's hireling roster.
+      const max=ally?b.initiative.combatants.find(t=>t.id===ally.id)?.maxHp??
+        party.find(p=>"companion-"+p.id===ally.id)!.maxHp:b.maxHp;
       const gain=Math.min(pool,Math.max(0,max-(ally?ally.currentHp:f.hp)));
       if(ally)ally.currentHp+=gain;else f.hp+=gain;
       if(gain&&b.deathSaves)delete b.deathSaves[a.id];

@@ -151,3 +151,25 @@ for(const edition of ["2014","2024"]){
   }
 }
 console.log("Danger Sense visibility and edition rules passed");
+
+// Crossing difficult ground costs movement. Actual travel triggers spike
+// damage per edge, while the Overlord's teleport traverses no ground.
+for(const template of [vamp,lord]){
+  const b=fixture(template,template===vamp?90:110);
+  const boss=b.frame.enemies[0];
+  boss.position.q=4;
+  b.frame.focus={spellName:"spike growth",spellLevel:2,roundsCast:0};
+  b.spellZone={name:"spike growth",center:{q:2,r:0},tier:2,dc:14,rounds:10,entered:[]};
+  if(template===lord)b.boss={id:"boss",template,phase:3,points:3,lastLair:{},lastAction:"Summon Echo"};
+  const events=act(b,"end");
+  if(template===vamp){
+    assert.equal(b.boss.lastAction,"Move");
+    assert.equal(boss.position.q,3);
+    assert.equal(boss.currentHp,89); // Inn boss template resists piercing, including magical spikes.
+  }else{
+    assert.equal(b.boss.lastAction,"Warp Reality");
+    assert.notDeepEqual(boss.position,{q:4,r:0});
+    assert.equal(boss.currentHp,110);
+  }
+}
+console.log("Legendary movement pays terrain costs and Warp Reality skips Spike Growth travel damage");

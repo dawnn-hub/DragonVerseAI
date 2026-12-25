@@ -1,3 +1,4 @@
+import {deflectMissile,missileOptions} from "./deflect";
 import {summonProfile,summonTurn,cleanupSummons,tickSummons,summonSave} from "./summons";
 import {partySave,aura,inspiration} from "./divineFeatures";
 import {wildAC,wildDamage,wildSave,primalEndTurn} from "./primalFeatures";
@@ -11,14 +12,14 @@ import {attackVision,sees,threatens} from "./battleVision";
 import {monsterDamage,regenerate} from "./monsterDamage";
 import {release,tryEscape,grabProneHero} from "./grapple";
 import {offerRebuke,rebuke} from "./rebuke";
-import {mountedStep,mountedStart} from "./mounted";
+import {mountedStep,mountedStart,mountActor,mountId,mountedEnd,mountedHit,mountedAC,mountedRedirect,mountedSave,mountedPush} from "./mounted";
 import {crossesForce,coverBetween} from "@shared/rulesEngine/cover";
-import {cancelReadiedSpell,releaseSpell,healOnEntry} from "./readiedSpell";
+import {warCaster,cancelReadiedSpell,releaseSpell,healOnEntry} from "./readiedSpell";
 import {mageShield,expireMageShield,enemyCast,resolveCounter} from "./counterspell";
 import {companionDefense,expireCompanionShield} from "./companionReactions";
 import {cleanupZone,escapeZone,spikeTerrain,spikeCost,zonePath,zoneStart,zoneEnd,zoneEnter} from "./spellZones";
 import {componentFailure} from "@shared/rulesEngine/components";
-import {playerCanReact,expireFocus,reveal,onEntry,monsterReaction,companionReactions,offerStrike,strikeLeavingEnemy} from "./opportunity";
+import {duelistBonus,playerCanReact,expireFocus,reveal,onEntry,monsterReaction,companionReactions,offerStrike,strikeLeavingEnemy} from "./opportunity";
 import {dead,defeated,dying,stabilize,consumeHelp} from "./firstAid";
 import {rollDeathSave,createInitialDeathSaveState} from "@shared/combat";
 import {calculateAC,untrainedArmor,calculateSavingThrow,getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
@@ -40,9 +41,13 @@ const distance=(a:Actor,b:Actor)=>hexDistance(a.position,b.position)*5;
 const effect=(r:Engine,message:string)=>r.events.push({kind:"effect",message});
 const tag=(id:string)=>({id,name:id,duration:1,source:"action"});
 export const profile=(b:Battle,a:Actor)=>summonProfile(b,a)??innParty(b.levels[0]).find(p=>"companion-"+p.id===a.id)!;
-const nameOf=(b:Battle,a:Actor)=>b.initiative.combatants.find(t=>t.id===a.id)!.name;
+const nameOf=(b:Battle,a:Actor)=>a.id===mountId?b.mount!.name:b.initiative.combatants.find(t=>t.id===a.id)!.name;
 function heroActor(b:Battle):Actor{
   return {id:"player",position:b.position,currentHp:b.frame.hp,temporaryHp:b.frame.temp,conditions:b.frame.conditions};
+}
+function partyTargets(b:Battle){
+  const mount=mountActor(b);
+  return [heroActor(b),...b.frame.party,...(mount?[mount]:[])];
 }
 function deathSave(b:Battle,id:string,r:Engine,hero:Character){
   const saves=b.deathSaves??={};
@@ -151,7 +156,7 @@ function pursuit(b:Battle,map:Terrain,a:Actor,t:Actor,speed:number){
   const ids=active(a.conditions);
   if(ids.has("grappled")||ids.has("restrained"))return [];
   const occupied=[heroActor(b),...b.frame.enemies,...b.frame.party].filter(x=>stillFighting(b,x)&&x.id!==a.id);
-  return approach(a.position,t.position,map,occupied.map(x=>x.position),ids.has("slow")?speed/2:speed).steps;
+  return approach(a.position,t.position,map,occupied.map(x=>x.position),ids.has("slow")?speed/2:speed,(from,to)=>crossesForce(b,from,to)).steps;
 }
 
 // Seek the cheapest firing position before falling back to pursuit. Check
@@ -161,7 +166,7 @@ function firingPath(b:Battle,map:Terrain,a:Actor,t:Actor,speed:number,range:numb
   if(ids.has("grappled")||ids.has("restrained"))return [];
   const occupied=[heroActor(b),...b.frame.enemies,...b.frame.party].filter(x=>stillFighting(b,x)&&x.id!==a.id);
   if(range>5){
-    for(const cell of reachable(a.position,map,occupied.map(x=>x.position),ids.has("slow")?speed/2:speed)){
+    for(const cell of reachable(a.position,map,occupied.map(x=>x.position),ids.has("slow")?speed/2:speed,(from,to)=>crossesForce(b,from,to))){
       if(hexDistance(cell.pos,t.position)*5<=range&&coverBetween(b,cell.pos,t.position)!=="total")return cell.path;
     }
   }
@@ -179,11 +184,16 @@ function stepPastMonsters(b:Battle,hero:Character,mover:Actor,next:Actor["positi
   for(const actor of b.initiative.combatants){
     const enemy=b.frame.enemies.find(x=>x.id===actor.id);
     if(!enemy||mover.id==="player"&&b.grip?.target===enemy.id)continue;
-    const weapon=monsterReaction(b,enemy,mover,next);
+    // The mount provokes, even when the rider is invisible. The attacker
+    // may choose either target, preferring the easier visible victim.
+    const mount=mover.id==="player"?mountActor(b):undefined;
+    const weapon=monsterReaction(b,enemy,mount??mover,next);
     if(!weapon)continue;
     (b.spentReactions??=[]).push(enemy.id);
     effect(r,nameOf(b,enemy)+" · Opportunity attack");
-    monsterAttack(b,hero,enemy,mover,weapon,r,true);
+    const victim=mount&&(mount.currentHp<mover.currentHp||!sees(b,enemy,mover))?mount:mover;
+    monsterAttack(b,hero,enemy,victim,weapon,r,true);
+    if(mount&&(!b.mount?.riding||b.mount.paralysis))return false;
     if(cannotAct(active(mover.id==="player"?b.frame.conditions:mover.conditions)))return false;
     if(!crawling&&active(mover.id==="player"?b.frame.conditions:mover.conditions).has("prone"))return false;
     if(b.pending||!(mover.id==="player"?b.frame.hp:mover.currentHp))return false;
@@ -278,13 +288,14 @@ function knockdown(b:Battle,hero:Character,target:Actor,dc:number,r:Engine){
   effect(r,nameOf(b,target)+" is knocked prone");
 }
 
-export function hurtHero(b:Battle,hero:Character,p:PendingHit,dodge:boolean,r:Engine,half=false){
+export function hurtHero(b:Battle,hero:Character,p:PendingHit,dodge:boolean,r:Engine,half=false,missile?:"deflect"|"return"){
+  const block=missile&&deflectMissile(b,hero,p,r,missile==="return");
   const f=b.frame;
   const traits=resolveCharacter(hero);
   const conditions=defenses(b,hero);
   const hit=r.damage([{name:p.attack,dice:p.dice,type:p.damageType}],{
     conditions,temporaryHp:f.temp,resistances:traits?.resistances,immunities:traits?.immunities
-  },{critical:p.critical,uncanny:dodge,half});
+  },{critical:p.critical,uncanny:dodge,half,reduce:block?.reduce});
   if(hit.total>0&&b.rules.edition==="2014"&&traits.levels.barbarian)(b.effects??={}).rageDamage=1;
   const hpLoss=wildDamage(b,hit.hpLoss,r);
   const prior=f.hp;
@@ -310,7 +321,8 @@ export function hurtHero(b:Battle,hero:Character,p:PendingHit,dodge:boolean,r:En
   legendaryHit(b,heroActor(b),p.attack,prior-f.hp,r);
   const dc=Math.max(10,Math.floor(hit.total/2));
   if(f.focus&&(!f.hp||cannotAct(active(conditions))||hit.total>0&&!partySave(b,hero,r,"player",f.focus.spellName+" concentration","con",
-    wildSave(b,"con")??calculateSavingThrow(hero,"con"),b.rules.edition==="2024"?Math.min(30,dc):dc,conditions))){
+    wildSave(b,"con")??calculateSavingThrow(hero,"con"),b.rules.edition==="2024"?Math.min(30,dc):dc,conditions,0,
+    b.rules.edition==="2014"&&traits.feats.has("war caster")?"War Caster":undefined))){
     const key=SPELL_TO_BUFF_MAP[f.focus.spellName.toLowerCase()];
     effect(r,"Concentration broken · "+f.focus.spellName);
     f.conditions=f.conditions.filter(s=>s.source!==hero.id||s.id!==key);
@@ -327,6 +339,7 @@ export function hurtHero(b:Battle,hero:Character,p:PendingHit,dodge:boolean,r:En
     fall(b,"player",hpLoss-prior,b.maxHp,r,!prior,p.critical);
     release(b,r.events,"grappler incapacitated");
   }
+  block?.finish();
   if(hit.total>0&&p.attackerId)offerRebuke(b,hero,p);
 }
 
@@ -349,7 +362,7 @@ function enemyTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
     const ids=active(a.conditions);
     const budget=ids.has("restrained")||ids.has("grappled")?0:(speed+m.speed.walk)/(ids.has("slow")?2:1);
     let best=away(a.position),path:Actor["position"][]=[];
-    for(const cell of reachable(a.position,map,occupied,budget)){
+    for(const cell of reachable(a.position,map,occupied,budget,(from,to)=>crossesForce(b,from,to))){
       if(away(cell.pos)<=best||cell.path.some((p,i)=>away(p)<away(i?cell.path[i-1]:a.position)))continue;
       best=away(cell.pos);path=cell.path;
     }
@@ -364,13 +377,14 @@ function enemyTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
     return;
   }
   if(enemyCast(b,hero,a,r))return;
-  const targets=[heroActor(b),...f.party].filter(x=>x.currentHp&&(x.id!=="player"||!b.effects?.hidden));
+  const targets=partyTargets(b).filter(x=>x.currentHp&&(x.id!=="player"||!b.effects?.hidden));
   if(f.hp&&!targets.length&&b.effects?.hidden){detectHidden(b,a.id,r);return;}
+  const healer=(x:Actor)=>x.id!=="player"&&x.id!==mountId&&profile(b,x).class==="Cleric";
   const cost=(x:Actor)=>distance(a,x)-(m.abilityScores.int>=10&&
-    (x.id==="player"?!!f.focus:profile(b,x).class==="Cleric")?10:0);
+    (x.id==="player"?!!f.focus:healer(x))?10:0);
   const priority=currentPhase(b,a.id)?.behaviorModifiers.targetPriority;
   const rank=(x:Actor)=>priority==="lowest_hp"?x.currentHp:
-    priority==="healers"&&x.id!=="player"&&profile(b,x).class==="Cleric"?-100:cost(x);
+    priority==="healers"&&healer(x)?-100:cost(x);
   const ranked=targets.sort((x,y)=>rank(x)-rank(y)||x.currentHp-y.currentHp);
   const holding=!b.effects?.hidden&&f.conditions.some(c=>c.id==="grappled"&&c.source===a.id);
   const target=holding&&f.hp?heroActor(b):ranked.find(t=>!blocked(b,a,t))??ranked[0];
@@ -413,7 +427,7 @@ function continueAttacks(b:Battle,hero:Character,r:Engine){
     const weapon=m.attacks.find(w=>w.name===name);
     if(!weapon)continue;
     const reach=weapon.reach??weapon.range.long??weapon.range.normal;
-    const choices=[heroActor(b),...b.frame.party].filter(t=>(t.id!=="player"||!b.effects?.hidden)&&!dead(b,t.id)&&
+    const choices=partyTargets(b).filter(t=>(t.id!=="player"||!b.effects?.hidden)&&!dead(b,t.id)&&
       distance(a,t)<=reach&&!blocked(b,a,t));
     const original=choices.find(t=>t.id===seq.target);
     // Prefer a standing threat. Only continue on a fallen target when
@@ -430,7 +444,11 @@ function continueAttacks(b:Battle,hero:Character,r:Engine){
 
 function monsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapon:MonsterAttack,r:Engine,opportunity=false){
   const f=b.frame,m=MONSTER_REGISTRY[b.monsters.find(x=>x.id===a.id)!.template];
-  const targets=[heroActor(b),...f.party].filter(x=>x.currentHp);
+  if(target.id===mountId&&mountedRedirect(b,hero)){
+    target=heroActor(b);
+    effect(r,"Mounted Combatant · attack redirected to rider");
+  }
+  const targets=partyTargets(b).filter(x=>x.currentHp);
   const cover=coverBetween(b,a.position,target.position);
   if(cover==="total"){effect(r,nameOf(b,target)+" has total cover");return;}
   const player=target.id==="player",close=distance(a,target)<=5;
@@ -446,13 +464,18 @@ function monsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapon:Monst
   if(ranged&&targets.some(x=>threatens(b,x,a)))disadvantages.push("close range");
   if(ranged&&distance(a,target)>weapon.range.normal)disadvantages.push("long range");
   const hit=r.attack({...attackVision(b,a,target),actor:m.name,target:nameOf(b,target),weapon:weapon.name,close,cover,
-    ac:player?(wildAC(b)??calculateAC(hero,b.rules.edition)):profile(b,target).ac,
+    ac:player?(wildAC(b)??calculateAC(hero,b.rules.edition)):target.id===mountId?mountedAC(b):profile(b,target).ac,
     mageBase:player?13+getAbilityMod(hero.dex):undefined,
     attacker:a.conditions,defender:[...(player?defenses(b,hero):target.conditions),...(!target.currentHp?[tag("unconscious")]:[])],
     mods:[{name:"Attack",value:weapon.toHit},...(b.boss?.warCry?[{name:"War Cry",value:2}]:[])],advantages,
     disadvantages});
   a.conditions=a.conditions.filter(s=>s.id!=="invisibility"&&s.id!=="true_strike");
   if(!hit.hit)return;
+  if(target.id===mountId){
+    const damage=r.damage([{name:weapon.name,dice:weapon.damage,type:weapon.damageType}],target,{critical:hit.critical});
+    mountedHit(b,hero,r,damage.hpLoss,proneDC,ghoulClaws);
+    return;
+  }
   if(!player){
     const defense=companionDefense(b,hero,r,target,hit);
     if(defense==="shield")return;
@@ -466,13 +489,15 @@ function monsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapon:Monst
     if(!target.currentHp)fall(b,target.id,damage.hpLoss-prior,profile(b,target).maxHp,r,!prior,hit.critical);
     return;
   }
+  const duelist=!ranged?duelistBonus(b,hero,hit):undefined;
   const canDodge=!b.reacted&&hit.canDodge&&resolveCharacter(hero).uncanny;
   const shield=!b.wild&&!componentFailure(hero,b,"shield")&&!untrainedArmor(hero,b.rules.edition)&&(!b.walk||nextCast(b.rules.edition,f.casts,false,1))&&!b.reacted&&hit.canShield&&!f.raging&&!active(f.conditions).has("silenced")?spellBudget(hero,b.rules.edition).shieldTier:null;
   const pending:PendingHit={attackerId:a.id,attacker:m.name,attack:weapon.name,ac:hit.ac,total:hit.total,critical:hit.critical,
-    dice:weapon.damage,damageType:weapon.damageType,shield,dodge:canDodge,proneDC,ghoulClaws};
-  if(canDodge&&b.rules.autoDodge){
+    dice:weapon.damage,damageType:weapon.damageType,shield,duelist,dodge:canDodge,proneDC,ghoulClaws};
+  if(ranged)Object.assign(pending,missileOptions(b,hero,pending));
+  if(canDodge&&b.rules.autoDodge&&!duelist&&!pending.deflect){
     b.reacted=true;hurtHero(b,hero,pending,true,r);
-  }else if(canDodge||shield){
+  }else if(canDodge||shield||duelist||pending.deflect){
     b.pending=pending;b.phase="reaction";
   }else hurtHero(b,hero,pending,false,r);
 }
@@ -508,7 +533,7 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
   }
   // Offer first aid when healing did not reach a downed ally. Prefer the
   // creature with the fewest failures left before death.
-  const rescue=allies.filter(x=>!x.currentHp&&dying(b,x.id)&&distance(a,x)<=5)
+  const rescue=allies.filter(x=>!x.currentHp&&dying(b,x.id)&&distance(a,x)<=5&&!blocked(b,a,x))
     .sort((x,y)=>(b.deathSaves?.[y.id]?.failures??0)-(b.deathSaves?.[x.id]?.failures??0))[0];
   if(rescue){
     const template=NPC_CLASS_TEMPLATES[cls];
@@ -579,7 +604,11 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
 export function encounterBoss(b:Battle,map:Terrain,hero:Character,r:Engine){
   return bossTurn(b,map,r,{
     targets:()=>[heroActor(b),...b.frame.party],
-    entered:(id,prior)=>zoneEnter(b,hero,r,id,prior),
+    gustMount:path=>{
+      if(!mountedSave(b,r,"str",15,0))mountedPush(b,hero,r,path,(id,prior)=>zoneEnter(b,hero,r,id,prior));
+    },
+    movementTerrain:id=>spikeTerrain(b,map,id),
+    entered:(id,prior,teleported)=>zoneEnter(b,hero,r,id,prior,teleported),
     attack:(a,t,w)=>monsterAttack(b,hero,a,t,w,r),
     save:(t,stat,dc,cover,condition)=>{
       const traits=t.id==="player"?(getRacialTraits(hero.subrace||hero.race)??getRacialTraits(hero.race)):null;
@@ -655,8 +684,10 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     if(!choice||b.phase!=="reaction"||actor.id!==choice.mover||b.reacted)
       throw new RangeError("No opportunity attack pending");
     const a=f.enemies.find(x=>x.id===choice.mover)!;
-    const t=[heroActor(b),...f.party].find(x=>x.id===choice.target)!;
-    if(c.choice==="strike"){
+    const t=partyTargets(b).find(x=>x.id===choice.target)??heroActor(b);
+    if(c.choice!=="cast"&&(c.spell!==undefined||c.tier!==undefined))throw new RangeError("Unexpected opportunity spell");
+    if(c.choice==="cast")warCaster(hero,b,c.spell,c.tier,r);
+    else if(c.choice==="strike"){
       if(choice.readied&&b.ready?.spell)releaseSpell(hero,b,a.id,r);
       else{
         strikeLeavingEnemy(b,hero,a,r,die);
@@ -678,7 +709,12 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
       if(c.choice==="rebuke")rebuke(b,hero,p,c.tier,r,c.innate);
       else if(c.choice!=="pass")throw new RangeError("Damage already resolved");
     }else if(c.choice==="rebuke")throw new RangeError("No Hellish Rebuke pending");
-    else if(c.choice==="shield"){
+    else if(c.choice==="deflect"||c.choice==="return")hurtHero(b,hero,p,false,r,false,c.choice);
+    else if(c.choice==="duelist"){
+      if(!p.duelist||duelistBonus(b,hero,p)!==p.duelist)throw new RangeError("Defensive Duelist unavailable");
+      b.reacted=true;
+      r.events.push({kind:"reaction",message:"Defensive Duelist · AC "+p.ac+" → "+(p.ac+p.duelist)+" for one attack · MISS"});
+    }else if(c.choice==="shield"){
       const {shieldTier}=spellBudget(hero,b.rules.edition);
       if(b.wild||componentFailure(hero,b,"shield")||untrainedArmor(hero,b.rules.edition)||f.raging||active(f.conditions).has("silenced")||!p.shield||shieldTier!==p.shield)throw new RangeError("Shield slot unavailable. Choose another reaction or pass.");
       if(b.walk){
@@ -739,6 +775,7 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
   loseDefenses(b,hero,r);
   if(!resumed){
     zoneEnd(b,hero,r,actor.id);
+    if(actor.type==="player")mountedEnd(b,r);
     if(b.effects?.fleeing)delete b.effects.fleeing;
     if(actor.type==="enemy"){
       const a=f.enemies.find(x=>x.id===actor.id);

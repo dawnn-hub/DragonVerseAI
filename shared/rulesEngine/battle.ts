@@ -1,3 +1,4 @@
+import {beasts} from "./conjure";
 import {z} from "zod";
 import {getHexNeighbors,type CombatPosition as Hex} from "../combatAI";
 import type {InitiativeState} from "../initiativeManager";
@@ -7,12 +8,17 @@ import type {Trace} from "./resolution";
 const id=z.string().min(1).max(200);
 const coord=z.number().int().min(-4096).max(4096);
 const pos=z.object({q:coord,r:coord}).strict();
+const forceWall=z.discriminatedUnion("shape",[
+  z.object({shape:z.enum(["sphere","dome"]),radius:z.union([z.literal(5),z.literal(10)])}).strict(),
+  z.object({shape:z.literal("panels"),direction:z.number().int().min(0).max(5),count:z.number().int().min(1).max(10)}).strict()
+]);
+export type ForceWall=z.infer<typeof forceWall>;
 const hp=z.number().int().min(0).max(100000);
 const level=z.number().int().min(1).max(20);
 const conditions=z.array(z.object({id,name:id,spellLevel:z.number().int().min(0).max(9).optional(),mageArmorAC:hp.optional(),source:z.string().max(200),duration:z.number().int(),saveDC:z.number().optional(),saveType:z.string().optional()})).max(64);
 const actor=z.object({id,position:pos,currentHp:hp,temporaryHp:hp,conditions});
 export const setup=z.object({
-  resources:z.object({features:z.record(z.string().regex(/^[a-zA-Z0-9:_ -]{1,80}$/),hp).optional(),wind:z.boolean(),ki:hp.optional(),relentless:hp.optional(),winds:hp.optional(),surges:hp.optional(),endurance:z.boolean().optional(),freeSmite:z.boolean().optional(),spentItems:z.array(id).max(100).optional(),rages:hp,lay:hp}).optional(),
+  resources:z.object({features:z.record(z.string().regex(/^(?:mount:(?:damage|fallen|dice):)?[a-zA-Z0-9:_ -]{1,80}$/),hp).optional(),wind:z.boolean(),ki:hp.optional(),relentless:hp.optional(),winds:hp.optional(),surges:hp.optional(),endurance:z.boolean().optional(),freeSmite:z.boolean().optional(),spentItems:z.array(id).max(100).optional(),rages:hp,lay:hp}).optional(),
   spentDice:z.number().int().min(0).max(20).optional(),
   checkpoint:z.string().max(60000).optional(),
   requestId:z.string().uuid(),quest:id,zone:id,encounter:id,salt:id,levels:z.array(level).min(1).max(12),
@@ -34,15 +40,15 @@ export type Frame=z.infer<typeof frame>;
 export const command=z.discriminatedUnion("kind",[
   z.object({kind:z.literal("feature"),id:z.string().min(1).max(512)}).strict(),
   z.object({kind:z.literal("advance")}).strict(),
-  z.object({kind:z.literal("opportunity"),choice:z.enum(["strike","pass"])}).strict(),
+  z.object({kind:z.literal("opportunity"),choice:z.enum(["strike","pass","cast"]),spell:id.optional(),tier:z.number().int().min(0).max(9).optional()}).strict(),
   z.object({kind:z.literal("disengage"),bonus:z.boolean()}).strict(),
   z.object({kind:z.literal("summonOrder"),order:z.enum(["auto","focus","defend"]),target:id.optional()}).strict(),
-  z.object({kind:z.literal("react"),innate:z.boolean().optional(),choice:z.enum(["shield","dodge","pass","rebuke"]),tier:z.number().int().min(1).max(9).optional()}).strict(),
+  z.object({kind:z.literal("react"),innate:z.boolean().optional(),choice:z.enum(["shield","dodge","pass","rebuke","duelist","deflect","return"]),tier:z.number().int().min(1).max(9).optional()}).strict(),
   z.object({kind:z.literal("counter"),tier:z.number().int().min(3).max(9).nullable(),shield:z.boolean().optional()}).strict(),
   z.object({kind:z.literal("readySpell"),spell:id,tier:z.number().int().min(0).max(9),range:z.number().int().min(5).max(600).multipleOf(5)}).strict(),
   z.object({kind:z.literal("moveZone"),to:pos}).strict(),
   z.object({kind:z.literal("dropFocus")}).strict(),
-  z.object({kind:z.literal("cast"),spell:id,beast:z.enum(["dire_wolf","wolf"]).optional(),counterTier:z.number().int().min(3).max(9).optional(),center:pos.optional(),tier:z.number().int().min(0).max(9),target:id,targets:z.array(id).min(1).max(11).optional()}).strict(),
+  z.object({kind:z.literal("cast"),spell:id,wall:forceWall.optional(),beast:z.enum(beasts).optional(),counterTier:z.number().int().min(3).max(9).optional(),center:pos.optional(),tier:z.number().int().min(0).max(9),target:id,targets:z.array(id).min(1).max(11).optional()}).strict(),
   z.object({kind:z.literal("lay"),target:id,amount:hp.max(100),remedies:z.array(z.number().int().min(0).max(63)).max(20)}).strict(),
   z.object({kind:z.literal("ability"),name:z.enum(["Dodge","Rage","End Rage","Extend Rage","Second Wind","Lay on Hands","Action Surge","Reckless Attack","Patient Defense","Step of the Wind","Step of the Wind (Disengage)","Stillness of Mind"])}).strict(),
   z.object({kind:z.literal("drink"),name:id}).strict(),
@@ -61,6 +67,7 @@ export const command=z.discriminatedUnion("kind",[
   z.object({kind:z.literal("stand")}).strict(),
   z.object({kind:z.literal("mount"),id}).strict(),
   z.object({kind:z.literal("dismount")}).strict(),
+  z.object({kind:z.literal("mountGuard"),enabled:z.boolean()}).strict(),
   z.object({kind:z.literal("mountAction"),action:z.enum(["dash","disengage","dodge"])}).strict(),
   z.object({kind:z.literal("dash"),bonus:z.boolean().optional()}).strict(),
   z.object({kind:z.literal("end")}).strict(),
@@ -69,17 +76,17 @@ export const command=z.discriminatedUnion("kind",[
 export type Command=z.infer<typeof command>;
 export const envelope=z.object({commandId:z.string().uuid(),revision:z.number().int().nonnegative(),command}).strict();
 export type PendingHit={
-  attackerId?:string;rebuke?:number[];innateRebuke?:boolean;
+  attackerId?:string;duelist?:number;deflect?:boolean;returnMissile?:boolean;rebuke?:number[];innateRebuke?:boolean;
   attacker:string;attack:string;ac:number;total:number;critical:boolean;shield:number|null;dodge:boolean;
   dice:string;damageType:string;proneDC?:number;ghoulClaws?:boolean;
 };
 export type FeatureOption={id:string;label:string;cost:"Action"|"Bonus"|"Free";reason?:string};
-export type MountOption={id:string;name:string;speed:number;hp:number;maxHp:number;large:boolean};
+export type MountOption={untrainedBarding?:boolean;ac?:number;barding?:string;guard?:boolean;id:string;name:string;speed:number;hp:number;maxHp:number;large:boolean};
 export type Battle={
-  summons?:{ids:string[];rounds:number;beast:string;order?:"auto"|"focus"|"defend";target?:string;
+  summons?:{ids:string[];rounds:number;beast:string;mighty?:boolean;order?:"auto"|"focus"|"defend";target?:string;
     orders?:Record<string,{order:"auto"|"focus"|"defend";target?:string}>};
   mounts?:MountOption[];
-  mount?:MountOption&{riding:boolean;position:Hex;personal:number;movement:number;action?:"dash"|"disengage"|"dodge";changed?:boolean};
+  mount?:MountOption&{riding:boolean;position:Hex;personal:number;movement:number;action?:"dash"|"disengage"|"dodge";changed?:boolean;prone?:boolean;paralysis?:number};
 
   features?:FeatureOption[];
   effects?:Record<string,number>;
@@ -105,11 +112,11 @@ export type Battle={
   walk?:Hex[];
   ready?:{weapon:string;reach:number;ranged?:boolean;spell?:string;tier?:number;source?:string};
   readyOptions?:{spell:string;tier:number;range:number}[];
-  spellZone?:{boundMount?:boolean;name:string;center:Hex;tier:number;dc:number;rounds:number;entered:string[];turn?:string;target?:string;reach?:number;burning?:Record<string,{round:number;index:number}>;burned?:string[];unaware?:string[];exempt?:string[];damageType?:string};
+  spellZone?:{wall?:ForceWall;boundMount?:boolean;name:string;center:Hex;tier:number;dc:number;rounds:number;entered:string[];turn?:string;target?:string;reach?:number;burning?:Record<string,{round:number;index:number}>;burned?:string[];unaware?:string[];exempt?:string[];damageType?:string};
   guardTiers?:number[];
   dispelTargets?:{id:string;name:string;spells:string[]}[];
   counter?:{target?:string;targetName?:string;center?:Hex;caster:string;name:string;spell:string;tier:number;tiers:number[];shield?:number};
-  opportunity?:{readied?:boolean;ranged?:boolean;mover:string;target:string;path:Hex[];weapon:string;name:string};
+  opportunity?:{spells?:{spell:string;tier:number}[];readied?:boolean;ranged?:boolean;mover:string;target:string;path:Hex[];weapon:string;name:string};
   resources?:Setup["resources"];
   surged?:boolean;
   attacked?:boolean;
@@ -133,7 +140,7 @@ export type Battle={
   monsters:{id:string;template:string;summoned?:boolean;xp?:number;name:string;maxHp:number;ac:number;resistances:string[];immunities:string[];vulnerabilities:string[]}[];
 };
 export function currentSpeed(b:Battle){
-  if(b.mount?.riding)return b.spellZone?.boundMount?0:b.mount.speed;
+  if(b.mount?.riding)return b.mount.paralysis||b.spellZone?.boundMount?0:b.mount.speed;
   const speed=b.speed??30;
   return b.grip&&!b.grip.light&&b.rules.edition==="2014"?Math.floor(speed/2):speed;
 }
@@ -145,7 +152,7 @@ export function dragCost(b:Battle){
 export type Receipt={battle?:Battle;revision:number;phase:Battle["phase"];round:number;events:Trace;strike?:StrikeResult;movement:number;position:Hex};
 export type Started={battle:Battle;events:Trace;checkpoint?:string};
 export const key=(h:Hex)=>h.q+","+h.r;
-export function* reachable(start:Hex,terrain:Record<string,number>,occupied:Hex[],budget:number){
+export function* reachable(start:Hex,terrain:Record<string,number>,occupied:Hex[],budget:number,blockedEdge?:(from:Hex,to:Hex)=>boolean){
   const blocked=new Set(occupied.map(key));
   const queue=[{pos:start,cost:0,path:[] as Hex[]}];
   const costs=new Map([[key(start),0]]);
@@ -156,20 +163,20 @@ export function* reachable(start:Hex,terrain:Record<string,number>,occupied:Hex[
     if(cur.cost>0)yield cur;
     for(const pos of getHexNeighbors(cur.pos.q,cur.pos.r)){
       const k=key(pos),step=terrain[k],cost=cur.cost+step;
-      if(!step||blocked.has(k)||cost>budget||cost>=(costs.get(k)??Infinity)) continue;
+      if(!step||blocked.has(k)||cost>budget||cost>=(costs.get(k)??Infinity)||blockedEdge?.(cur.pos,pos)) continue;
       costs.set(k,cost);
       queue.push({pos,cost,path:[...cur.path,pos]});
     }
   }
 }
-export function route(start:Hex,to:Hex,terrain:Record<string,number>,occupied:Hex[],budget:number){
-  for(const cell of reachable(start,terrain,occupied,budget))if(key(cell.pos)===key(to))return cell;
+export function route(start:Hex,to:Hex,terrain:Record<string,number>,occupied:Hex[],budget:number,blockedEdge?:(from:Hex,to:Hex)=>boolean){
+  for(const cell of reachable(start,terrain,occupied,budget,blockedEdge))if(key(cell.pos)===key(to))return cell;
   return null;
 }
 
 // Plan the entire detour before taking this turn's affordable prefix.
-export function approach(start:Hex,target:Hex,terrain:Record<string,number>,occupied:Hex[],budget:number){
-  const path=route(start,target,terrain,occupied.filter(h=>key(h)!==key(target)),Infinity);
+export function approach(start:Hex,target:Hex,terrain:Record<string,number>,occupied:Hex[],budget:number,blockedEdge?:(from:Hex,to:Hex)=>boolean){
+  const path=route(start,target,terrain,occupied.filter(h=>key(h)!==key(target)),Infinity,blockedEdge);
   const steps:Hex[]=[];
   let pos=start,cost=0;
   for(const step of path?.path??[]){

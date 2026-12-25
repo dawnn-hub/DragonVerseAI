@@ -3,7 +3,7 @@ import {pruneEnemyFocus} from "./monsterDamage";
 import {cleanupSummons,summonOrder} from "./summons";
 import {mountedOptions,mountedCommand,mountedAllowed,mountedCheck} from "./mounted";
 import {guardTiers} from "./counterspell";
-import {readySpell,readyOptions,cancelReadiedSpell} from "./readiedSpell";
+import {warOptions,readySpell,readyOptions,cancelReadiedSpell} from "./readiedSpell";
 import {mageShield} from "./counterspell";
 import {cleanupZone,escapeZone,spikeTerrain,checkWitchBolt,moveZone,zoneEnter} from "./spellZones";
 import {stopFocus} from "./battleSpells";
@@ -22,7 +22,7 @@ import {weaponHit,finishHit} from "./divineSmite";
 import {rangedTrigger,reactionWeapon,reveal} from "./opportunity";
 import {specialAttack} from "./shove";
 import {checkGrip,release,needsBothHands,escapeGrip} from "./grapple";
-import {sightMap,requirePath} from "@shared/rulesEngine/cover";
+import {sightMap,requirePath,crossesForce} from "@shared/rulesEngine/cover";
 import {tendCompanion} from "./firstAid";
 import {resolvePlayerAction} from "./playerActions";
 import {innParty} from "@shared/innParty";
@@ -152,6 +152,7 @@ export function createBattle(hero:Character,input:Setup,die:Die){
   combatants.sort((a,b)=>b.initiative-a.initiative||b.dexMod-a.dexMod);
   const player=combatants[0].type==="player";
   const sight=sightMap(zone.hexes.values(),input.origin);
+  if(input.rules.edition==="2014"&&sheet.stats.blindsight>0)sight.playerBlindsight=sheet.stats.blindsight;
   if(zone.biome==="cave"||zone.biome==="dungeon"){
     const darkvision=(name:string)=>getRacialTraits(name)?.darkvision??
       RACE_DARKVISION[name.trim().toLowerCase().replace(/[ _]+/g,"-")];
@@ -253,7 +254,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
       }
       if(c.kind==="summonOrder"){
         summonOrder(b,c,events);
-      }else if(c.kind==="mount"||c.kind==="dismount"||c.kind==="mountAction"){
+      }else if(c.kind==="mount"||c.kind==="dismount"||c.kind==="mountGuard"||c.kind==="mountAction"){
         mountedCommand(raw,b,c,events);
       }else if(c.kind==="feature"){
         const r=createResolver(die,{...defaults,...b.rules});
@@ -315,7 +316,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
         const extra=(ids.has("prone")?5:0)+dragCost(b);
         const ground=spikeTerrain(b,terrain);
         const costs=extra?Object.fromEntries(Object.entries(ground).map(([k,v])=>[k,v+extra])):ground;
-        const path=route(b.position,c.to,costs,[...f.enemies.filter(e=>stillFighting(b,e)),...allies].map(e=>e.position),speed-b.movement);
+        const path=route(b.position,c.to,costs,[...f.enemies.filter(e=>stillFighting(b,e)),...allies].map(e=>e.position),speed-b.movement,(from,to)=>crossesForce(b,from,to));
         requireRule(path,"Blocked route or insufficient movement");
         b.walk=path.path;
         events=walkHero(b,terrain,hero,die);
@@ -365,7 +366,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
   }
   if(b.effects?.hidden||b.effects?.camouflage){
     if(from!==key(b.position))afterScoutMovement(b);
-    if(["cast","readySpell","strike","step","grapple","shove"].includes(c.kind)||
+    if(c.kind==="opportunity"&&c.choice==="cast"||["cast","readySpell","strike","step","grapple","shove"].includes(c.kind)||
       c.kind==="feature"&&/^(primal:(bite|flurry)|arcane:(tome|arcanum|armor))/.test(c.id))breakHiding(b);
     else if(b.effects.camouflage&&c.kind!=="end"&&c.kind!=="advance"&&
       !(c.kind==="feature"&&["scout:hide","scout:quick","scout:camouflage"].includes(c.id)))delete b.effects.camouflage;
@@ -400,6 +401,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
   b.dispelTargets=dispelTargets(b,hero);
   b.guardTiers=guardTiers(b,hero);
   b.readyOptions=readyOptions(hero,b);
+  if(b.opportunity)b.opportunity.spells=warOptions(hero,b);
   raw.spells=hero.spells;
   b.stepSources=stepSources(hero,b);
   b.features=featureOptions(hero,b);

@@ -13,7 +13,7 @@ import {resolveCharacter} from "@shared/rulesEngine/character";
 import {attackVision,sees,threatens,observer} from "./battleVision";
 import {monsterDamage} from "./monsterDamage";
 import {grapplePenalty} from "@shared/rulesEngine/resolution";
-import {coverBetween,requirePath,spread,terrainCover} from "@shared/rulesEngine/cover";
+import {coverBetween,forceCells,requirePath,spread,terrainCover} from "@shared/rulesEngine/cover";
 import {untrainedArmor,calculateACWithBreakdown,getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
 import {hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {BUFF_REGISTRY,SPELL_TO_BUFF_MAP} from "@shared/data/buffRegistry";
@@ -21,7 +21,7 @@ import {getSpellByName} from "@shared/data/spellRegistry";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
 import {nextCast,consumeBudget,spellSource,spellBudget,projectileCount} from "@shared/rulesEngine/casting";
 import {active,type createResolver} from "@shared/rulesEngine/resolution";
-import type {Battle,Command,Frame} from "@shared/rulesEngine/battle";
+import {command,type Battle,type Command,type Frame} from "@shared/rulesEngine/battle";
 import type {Character,ClassFeatures} from "@shared/schema";
 import {calculateSpellDamage,calculateSpellHealing,getSpellEffect,getSpellcastingInfo,type SpellEffect} from "@shared/spellcasting";
 
@@ -104,10 +104,10 @@ const arcanum:Record<string,SpellEffect>={
   "power word kill":{type:"control",level:9,school:"enchantment",range:"60 feet"}
 };
 
-type Hold={phase:"prepare";range:number;preview?:(limit:number)=>void}|{phase:"release"};
+type Hold={phase:"prepare";range:number;preview?:(limit:number)=>void}|{phase:"release"}|{phase:"warCaster";preview?:()=>void};
 // Internal modes only. Client commands cannot bypass the normal casting costs.
 export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:ReturnType<typeof createResolver>,grant?:"warlock",terrain?:Record<string,number>,hold?:Hold){
-  const releasing=hold?.phase==="release";
+  const releasing=hold?.phase==="release",reacting=hold?.phase==="warCaster";
   const f=b.frame,{tier}=c,{book,max,used}=spellBudget(hero,b.rules.edition);
   const log=(message:string)=>r.events.push({kind:"effect",message});
   const armor=!b.wild&&untrainedArmor(hero,b.rules.edition);
@@ -125,7 +125,7 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
     return typeof s==="string"&&normalize(s)===key;
   }),"Spell is not known or prepared");
   if(!releasing)requireRule(grant?tier===spell.level:spell.level?tier>=spell.level&&(max[tier]??0)>(used[tier]??0):tier===0,"Invalid or exhausted spell slot");
-  const meta=releasing?undefined:metamagic[(b.effects?.["arcane:metamagic"]??0)-1];
+  const meta=releasing||reacting?undefined:metamagic[(b.effects?.["arcane:metamagic"]??0)-1];
   const spent=b.resources?.features?.["arcane:spent"]??0;
   if(meta){
     const level=resolveCharacter(hero).levels.sorcerer??0;
@@ -147,7 +147,7 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
   }
   requireRule(bonus||!b.surged||b.rules.edition!=="2024","Action Surge cannot grant a Magic action");
   const history=nextCast(b.rules.edition,f.casts,bonus,tier);
-  if(!releasing)requireRule(history&&!(bonus?f.bonus:f.action||b.slots),"Casting limit reached this turn");
+  if(!releasing&&!reacting)requireRule(history&&!(bonus?f.bonus:f.action||b.slots),"Casting limit reached this turn");
 
   const ability=getSpellcastingInfo(source)?.spellcastingAbility??"INT";
   const mod=getAbilityMod(hero[ability.toLowerCase() as "int"|"wis"|"cha"]??10);
@@ -169,6 +169,8 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
   const healing=spell.type==="healing"&&spell.healing&&spell.healing.dice>0&&!spell.concentration;
   const word=grant&&(name==="power word kill"||name==="power word stun");
   const zone=isZone(name,b.rules.edition);
+  if(c.wall!==undefined)requireRule(name==="wall of force"&&zone&&command.safeParse(c).success,
+    "Choose a valid Wall of Force shape");
   const summoning=name==="conjure animals"&&b.rules.edition==="2014";
   requireRule(c.beast===undefined||summoning,"Beast choice requires Conjure Animals");
   const aura=zone&&name==="spirit guardians";
@@ -178,14 +180,24 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
   const dispelling=name==="dispel magic"&&b.rules.edition==="2014";
   requireRule(summoning||witch||dispelling||zone||word||status||healing||damage&&damage.dice>0&&!spell.concentration&&
     (spell.save||spell.attackType==="ranged"||spell.attackType==="melee"||name==="magic missile"),"This spell needs additional rules. No slot spent.");
+  // A War Caster reaction targets only the provoking creature. Multi-ray
+  // spells use the same target for every ray. Areas and splash are excluded.
+  if(reacting)requireRule(b.rules.edition==="2014"&&!grant&&!bonus&&!zone&&!area&&!friend&&
+    (damage||holdLabel)&&!["ice knife","green flame blade","hellish rebuke"].includes(name)&&
+    !c.center&&!c.counterTier&&b.opportunity?.mover===c.target&&!b.opportunity.readied&&
+    b.phase==="reaction"&&!b.reacted&&resolveCharacter(hero).feats.has("war caster"),
+    "Invalid War Caster reaction");
   // Resolve perception and counterspells once, at casting time. A later
   // release spends only a reaction and never consumes another component.
   function payAndCounter(){
-    log(hero.name+(hold?" readies ":" casts ")+name+(grant&&tier?" · no slot":tier?" · slot "+tier:" · cantrip"));
+    log(hero.name+(reacting?" casts with War Caster ":hold?" readies ":" casts ")+name+(grant&&tier?" · no slot":tier?" · slot "+tier:" · cantrip"));
     if(supplies.legacyPouch)log("Legacy sheet · starter component pouch assumed");
-    if(hold||spell!.concentration||zone)stopFocus(b,hero.id);
-    f.casts=history!;
-    if(bonus)f.bonus=true;else f.action=true;
+    if(hold?.phase==="prepare"||spell!.concentration||zone)stopFocus(b,hero.id);
+    if(reacting)b.reacted=true;
+    else{
+      f.casts=history!;
+      if(bonus)f.bonus=true;else f.action=true;
+    }
     if(meta){
       const resources=b.resources??{wind:false,lay:0,rages:0};
       resources.features={...resources.features,"arcane:spent":spent+meta.cost};
@@ -219,9 +231,10 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
     // The wall is transparent and invisible. Check a surface cell, not the
     // center or an occupant behind the wall. Terrain still blocks the ray.
     let reachable=false;
-    for(let dq=-2;dq<=2&&!reachable;dq++)for(let dr=-2;dr<=2;dr++){
-      const p={q:z.center.q+dq,r:z.center.r+dr},distance=feet(b.position,p);
-      if(feet(z.center,p)!==10||distance>limit||terrainCover(b,b.position,p)==="total")continue;
+    for(const p of forceCells(z.center,z.wall)){
+      if(z.wall?.shape!=="panels"&&feet(z.center,p)!==(z.wall?.radius??10))continue;
+      const distance=feet(b.position,p);
+      if(distance>limit||terrainCover(b,b.position,p)==="total")continue;
       if(b.sight){
         const tile=b.sight.rows[p.r-b.sight.r]?.[p.q-b.sight.q];
         if(!tile||tile==="#")continue;
@@ -243,7 +256,7 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
   if(summoning){
     requireRule(!hold&&c.center,"Choose a visible space for Conjure Animals");
     const spaces=summonSpaces(b,terrain,c.center,tier,limit,c.beast);
-    if(!payAndCounter())conjure(b,r,spaces,tier,meta?.name==="Extended Spell"?1200:600,c.beast);
+    if(!payAndCounter())conjure(b,hero,r,spaces,tier,meta?.name==="Extended Spell"?1200:600,c.beast);
     f.conditions=f.conditions.filter(s=>s.id!=="invisibility");
     return r.events;
   }
@@ -278,7 +291,7 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
     if(!payAndCounter()){
       f.conditions=f.conditions.filter(s=>s.id!=="invisibility");
       f.focus={spellName:name,spellLevel:tier,roundsCast:0};
-      castZone(b,hero,r,name,tier,dc,center,(spell.duration??10)*(meta?.name==="Extended Spell"?2:1));
+      castZone(b,hero,r,name,tier,dc,center,(spell.duration??10)*(meta?.name==="Extended Spell"?2:1),c.wall);
     }
     return r.events;
   }
@@ -366,6 +379,7 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
     if(!friend)monster(a);
   }
 
+  if(reacting&&hold.preview){hold.preview();return r.events;}
   if(releasing){
     log(hero.name+" releases "+name);
     stopFocus(b,hero.id);
@@ -442,11 +456,11 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
       const attack=spell.attackType==="melee"||spell.attackType==="ranged";
       if(attack){
         const vision=attackVision(b,self,a);
-        if(!releasing)declareAttack(b,r.events);
+        if(!releasing&&!reacting)declareAttack(b,r.events);
         const hit=r.attack({...vision,castShield:()=>mageShield(b,hero,a,r,releasing?undefined:c.counterTier),parry:spell.attackType==="melee"?vision.parry:undefined,actor:hero.name,weapon:label,target:def.name,ac:def.ac,cover,close:feet(b.position,a.position)<=5,
           mods:[{name:ability,value:mod},{name:"Proficiency",value:prof},{name:"Equipment",value:gear.spellAttackBonus}],attacker:f.conditions,defender:a.conditions,
           disadvantages:[...grapplePenalty(b.rules.edition,f.conditions,a.id),...(spell.attackType==="ranged"&&threatened?["enemy within 5 ft"]:[])]});
-        if(releasing)breakHiding(b);
+        if(releasing||reacting)breakHiding(b);
         f.conditions=f.conditions.filter(s=>s.id!=="true_strike"&&s.id!=="invisibility");
         self.conditions=f.conditions;
         if(!hit.hit)continue;

@@ -175,3 +175,36 @@ test("untrained leather affects physical contests, escape and stealth without st
     assert.equal(conceal.find(e=>e.sides===20).faces.length,2);
   }
 });
+
+const duelist={...hero,dex:16,classFeatures:{feats:["Defensive Duelist"]},
+  inventory:[{name:"Rapier",type:"weapon",equipped:true}]};
+test("2014 Defensive Duelist blocks a narrow melee hit once without rolling damage or leaving an AC buff",()=>{
+  const b=fixture();
+  act(b,"end",1,duelist);
+  const rolled=act(b,"advance",10,duelist);
+  assert.equal(b.pending?.duelist,3);
+  assert.equal(rolled.filter(e=>e.kind==="attack").length,1);
+  const before=structuredClone(b);
+  assert.throws(()=>act(b,{kind:"react",choice:"duelist"},1,{...duelist,inventory:[]}));
+  assert.deepEqual(b,before);
+  const events=act(b,{kind:"react",choice:"duelist"},1,duelist);
+  assert.equal(events.some(e=>e.kind==="reaction"&&e.message.includes("Defensive Duelist")),true);
+  assert.equal(events.some(e=>e.kind==="attack"),false);
+  assert.equal(b.frame.hp,150);
+  assert.deepEqual(b.frame.conditions,[]);
+  assert.throws(()=>act(b,{kind:"react",choice:"duelist"},1,duelist));
+});
+test("Defensive Duelist checks weapon training, equipment, attack mode, final AC, feat and edition",()=>{
+  for(const [pc,roll,q,edition] of [
+    [duelist,12,1],[duelist,20,1],[duelist,10,3],[duelist,10,1,"2024"],
+    [{...duelist,classFeatures:{}},10,1],[{...duelist,class:"wizard"},10,1],
+    [{...duelist,inventory:[{name:"Longsword",type:"weapon",equipped:true}]},10,1]
+  ]){
+    const b=fixture();
+    b.frame.enemies[0].position.q=q;
+    b.rules.edition=edition??"2014";
+    act(b,"end",1,pc);
+    act(b,"advance",roll,pc);
+    assert.equal(b.pending?.duelist,undefined,JSON.stringify([pc,roll,q,edition]));
+  }
+});

@@ -1,6 +1,6 @@
 import {INN_BOSSES} from "@shared/innBosses";
 import {inArea} from "@shared/rulesEngine/area";
-import {litOrInRange,sightMap,traceCover,type SightMap,type Cover} from "@shared/rulesEngine/cover";
+import {forceCells,crossesWall,litOrInRange,sightMap,traceCover,type SightMap,type Cover} from "@shared/rulesEngine/cover";
 import {reachable,key as movementKey} from "@shared/rulesEngine/battle";
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { Button } from '@/components/ui/button';
@@ -512,15 +512,15 @@ export function SoloExploration({
           const area=combatState.spellZone;
           for(const h of zone.hexes.values())if(h.isWalkable){
             const p={q:h.q-origin.q,r:h.r-origin.r};
-            if(area?.name==="wall of force"&&
-              (hexDistance(p.q,p.r,area.center.q,area.center.r)<=2)!==(hexDistance(combatWorldPos.q-origin.q,combatWorldPos.r-origin.r,area.center.q,area.center.r)<=2))continue;
             const difficult=area&&!area.burned?.includes(movementKey(p))&&(["web","entangle"].includes(area.name)?
               inArea(area.center,area.center,p,{type:"square",size:20}):
               ["hunger of hadar","spike growth"].includes(area.name)&&hexDistance(p.q,p.r,area.center.q,area.center.r)<=4)
               &&traceCover(combatState.sight,area.center,p)!=="total";
             terrain[movementKey(h)]=(difficult||h.movementCost>=2?10:5)+(ids.has("prone")?5:0)+(combatState.dragExtra??0);
           }
-          for(const {pos} of reachable(combatWorldPos,terrain,blocked,movementRemaining))
+          for(const {pos} of reachable(combatWorldPos,terrain,blocked,movementRemaining,
+            area?.name==="wall of force"?(a,b)=>crossesWall(area,
+              {q:a.q-origin.q,r:a.r-origin.r},{q:b.q-origin.q,r:b.r-origin.r}):undefined))
             cells.add(hexKey(pos.q,pos.r));
         }
         setHighlightedHexes(cells);
@@ -1031,7 +1031,9 @@ export function SoloExploration({
       for(let dq=-3;dq<=3;dq++)for(let dr=-3;dr<=3;dr++)
         if(!hazard.burned?.includes(movementKey({q:hazard.center.q+dq,r:hazard.center.r+dr}))&&inArea({q,r},{q,r},{q:q+dq,r:r+dr},{type:"square",size:20}))
           footprint.add(hexKey(q+dq,r+dr));
-    const radius=hazard.name==="wall of force"?2:hazard.name==="spirit guardians"?3:["spike growth","hunger of hadar"].includes(hazard.name)?4:0;
+    if(hazard.name==="wall of force")
+      for(const cell of forceCells(hazard.center,hazard.wall))footprint.add(hexKey(cell.q+offsetQ,cell.r+offsetR));
+    const radius=hazard.name==="spirit guardians"?3:["spike growth","hunger of hadar"].includes(hazard.name)?4:0;
     if(radius)for(let dq=-radius;dq<=radius;dq++)for(let dr=-radius;dr<=radius;dr++)
       if(hexDistance(0,0,dq,dr)<=radius)footprint.add(hexKey(q+dq,r+dr));
     if(hazard.name==="moonbeam"||hazard.name==="flaming sphere")
@@ -1043,7 +1045,7 @@ export function SoloExploration({
     {q:selectedHex.q-offsetQ,r:selectedHex.r-offsetR}:null;
   const bodies=combatState?[...combatState.enemies,...combatState.companions??[]].filter(a=>a.currentHp>0).map(a=>a.position):[];
   const shot=(from:{q:number;r:number},to:{q:number;r:number})=>{
-    const cover:Cover=traceCover(sight,from,to,bodies);
+    const cover:Cover=hazard&&crossesWall(hazard,from,to)?"total":traceCover(sight,from,to,bodies);
     const distance=5*hexDistance(from.q,from.r,to.q,to.r);
     const dark=!litOrInRange(sight,from,to);
     const label=cover==="total"?"Total cover · blocked":cover===5?"¾ cover · +5 AC":cover===2?"Half cover · +2 AC":dark?"Open path":"Clear";

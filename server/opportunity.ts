@@ -1,4 +1,4 @@
-import {summonBite} from "./summons";
+import {summonName,summonStrike} from "./summons";
 import {mageShield} from "./counterspell";
 import {canRelease} from "./readiedSpell";
 import {inspiration} from "./divineFeatures";
@@ -6,7 +6,7 @@ import {wildBite} from "./primalFeatures";
 import {breakHiding} from "./scoutFeatures";
 import {SPELL_TO_BUFF_MAP} from "@shared/data/buffRegistry";
 import {resolveCharacter} from "@shared/rulesEngine/character";
-import {weaponProfile} from "@shared/combatStats";
+import {weaponModifiers,weaponProfile} from "@shared/combatStats";
 import {attackVision,observer,sees,threatens} from "./battleVision";
 import {monsterDamage} from "./monsterDamage";
 import {consumeHelp} from "./firstAid";
@@ -65,6 +65,19 @@ export function monsterReaction(b:Battle,a:Actor,mover:Actor,next:Hex){
   const m=MONSTER_REGISTRY[b.monsters.find(x=>x.id===a.id)!.template];
   return m.attacks.find(w=>w.range.type!=="ranged"&&w.damage!=="0"&&
     leaving(a,mover,next,w.reach??(w.range.type==="melee"?w.range.normal:5)));
+}
+
+// 2014 PHB p. 165. Offer this single-attack AC increase only if it
+// changes the hit, using the same proficiency calculation as a strike.
+export function duelistBonus(b:Battle,hero:Character,hit:{total:number;ac:number;critical:boolean}){
+  if(b.rules.edition!=="2014"||b.wild||hit.critical||!playerCanReact(b))return;
+  const sheet=resolveCharacter(hero),bonus=getProficiencyBonus(hero.level);
+  if(!sheet.feats.has("defensive duelist")||sheet.hero.dex<13||hit.total>=hit.ac+bonus)return;
+  const gear=sheet.hero.inventory as Character["inventory"];
+  const wielded=[sheet.weapon,...(Array.isArray(gear)?gear:[]).filter(i=>
+    i.equipped&&/off.?hand/i.test(i.equippedSlot??i.slot??"")&&!b.grip)];
+  if(wielded.some(w=>w&&/finesse|rapier|dagger|shortsword|scimitar|whip|dart/.test(weaponProfile(w).tags)&&
+    weaponModifiers(sheet.hero,w).attack.some(m=>m.name==="Proficiency"&&m.value===bonus)))return bonus;
 }
 
 export function reactionWeapon(b:Battle,hero:Character){
@@ -138,8 +151,8 @@ export function companionReactions(b:Battle,mover:Actor,next:Hex,player:Actor,r:
     if(!mover.currentHp||!canSeeAndReact(b,a,mover)||!leaving(a,mover,next,5))continue;
     if(b.summons?.ids.includes(a.id)){
       (b.spentReactions??=[]).push(a.id);
-      r.events.push({kind:"reaction",message:(b.summons?.beast==="wolf"?"Wolf":"Dire Wolf")+" · Opportunity attack"});
-      summonBite(b,hero,a,mover,r);
+      r.events.push({kind:"reaction",message:summonName(b,a.id)+" · Opportunity attack"});
+      summonStrike(b,hero,a,mover,r);
       continue;
     }
     const npc=innParty(b.levels[0]).find(n=>"companion-"+n.id===a.id)!;

@@ -5,7 +5,7 @@ import {coverBetween,crossesForce} from "@shared/rulesEngine/cover";
 import {getHexNeighbors,hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {getAbilityMod} from "@shared/combatStats";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
-import {key,type Battle} from "@shared/rulesEngine/battle";
+import {key,type Battle,type ForceWall} from "@shared/rulesEngine/battle";
 import {innParty} from "@shared/innParty";
 import {NPC_CLASS_TEMPLATES,getScaledAbilityScores} from "@shared/npcCompanions";
 import {active,type createResolver,type Trace} from "@shared/rulesEngine/resolution";
@@ -72,12 +72,13 @@ export function spikeTerrain(b:Battle,map:Record<string,number>,id="player"){
   const z=current(b);
   if(z?.name===wall){
     const start=position(b,id);
-    if(!start)return map;
-    const inside=hexDistance(start,z.center)<=2;
+    if(!start||z.wall?.shape==="panels")return map;
+    const radius=(z.wall?.radius??10)/5;
+    const inside=hexDistance(start,z.center)<=radius;
     const accessible:Record<string,number>={};
     for(const [k,cost] of Object.entries(map)){
       const [q,r]=k.split(",").map(Number);
-      if((hexDistance({q,r},z.center)<=2)===inside)accessible[k]=cost;
+      if((hexDistance({q,r},z.center)<=radius)===inside)accessible[k]=cost;
     }
     return accessible;
   }
@@ -201,9 +202,14 @@ function hiddenSpikes(b:Battle,r:Engine,z:Zone){
 
 // 2014 Sage Advice: placing or moving an area over a creature isn't entry.
 // Create Bonfire has a separate immediate save on creation.
-export function castZone(b:Battle,hero:Character,r:Engine,name:string,tier:number,dc:number,center:Hex,rounds:number){
+export function castZone(b:Battle,hero:Character,r:Engine,name:string,tier:number,dc:number,center:Hex,rounds:number,shape?:ForceWall){
   if(!isZone(name,b.rules.edition))throw new RangeError("Unsupported persistent spell");
   const z:Zone={name,tier,dc,center:{...center},rounds,entered:[],turn:b.round+":player"};
+  if(name===wall&&shape){
+    z.wall={...shape};
+    log(r,shape.shape==="panels"?"Wall of Force · "+shape.count*10+" ft wall · "+["E","SE","SW","W","NW","NE"][shape.direction]:
+      "Wall of Force · "+shape.shape+" · "+shape.radius+" ft radius");
+  }
   if(name===guardians){
     z.center={...b.position};
     z.exempt=b.frame.party.filter(a=>sees(b,observer(b),a)).map(a=>a.id);

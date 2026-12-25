@@ -3,6 +3,7 @@ import {hexDistance} from "@shared/combatAI";
 import {getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
 import type {Character} from "@shared/schema";
 import type {Battle,Frame} from "@shared/rulesEngine/battle";
+import {crossesForce} from "@shared/rulesEngine/cover";
 import {active,type createResolver} from "@shared/rulesEngine/resolution";
 
 type Engine=ReturnType<typeof createResolver>;
@@ -38,7 +39,8 @@ export function stabilize(b:Battle,r:Engine,actor:string,target:Actor,bonus:numb
 
 export function tendCompanion(b:Battle,hero:Character,id:string,r:Engine){
   const target=b.frame.party.find(x=>x.id===id);
-  if(!target||target.currentHp||!dying(b,id)||hexDistance(b.position,target.position)>1)
+  if(!target||target.currentHp||!dying(b,id)||hexDistance(b.position,target.position)>1||
+    crossesForce(b,b.position,target.position))
     throw new RangeError("Choose a dying companion within 5 feet");
   if(b.frame.action||b.slots)throw new RangeError("Action already spent");
   const skills=(hero.skills??{}) as Record<string,{proficient?:boolean;expertise?:boolean}>;

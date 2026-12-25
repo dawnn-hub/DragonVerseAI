@@ -11,7 +11,9 @@ type Actor=Frame["enemies"][number];
 type Engine=ReturnType<typeof createResolver>;
 type Hooks={
   targets:()=>Actor[];
-  entered?:(id:string,prior:Actor["position"])=>void;
+  gustMount?:(path:Actor["position"][])=>void;
+  movementTerrain?:(id:string)=>Record<string,number>;
+  entered?:(id:string,prior:Actor["position"],teleported:boolean)=>void;
   attack:(boss:Actor,target:Actor,weapon:MonsterAttack)=>void;
   save:(target:Actor,stat:string,dc:number,cover:number,condition?:string)=>boolean;
   damage:(target:Actor,name:string,dice:string,type:string,half:boolean)=>void;
@@ -62,17 +64,17 @@ export function bossTurn(b:Battle,map:Record<string,number>,r:Engine,h:Hooks){
     const taken=new Set(occupied().map(key));
     return getHexNeighbors(t.position.q,t.position.r).filter(p=>map[key(p)]&&!taken.has(key(p))&&!crossesForce(b,t.position,p));
   }
-  function shift(t:Actor,p:Actor["position"]){
+  function shift(t:Actor,p:Actor["position"],teleported=false){
     const prior=t.position;
     t.position=p;
     if(t.id==="player")b.position=p;
-    h.entered?.(t.id,prior);
+    h.entered?.(t.id,prior,teleported);
   }
   function warp(t:Actor){
     const cells=free(t);
     if(!cells.length)return;
     const pos=cells.length===1?cells[0]:cells[r.roll("Rift destination",cells.length).total-1];
-    shift(t,pos);
+    shift(t,pos,true);
     log("Rift · "+b.initiative.combatants.find(x=>x.id===t.id)!.name+" moved to "+key(pos));
   }
   function save(t:Actor,stat:string,dc:number,condition?:string){
@@ -188,8 +190,13 @@ export function bossTurn(b:Battle,map:Record<string,number>,r:Engine,h:Hooks){
         });
         if(phase>=2)attack("Life Drain","necrotic",5,true);
         if(range>5&&!active(a.conditions).has("restrained")&&!active(a.conditions).has("grappled")){
-          const path=approach(a.position,t.position,map,occupied(),15);
-          add("Move",!!path.cost&&!path.steps.some((p,i)=>crossesForce(b,i?path.steps[i-1]:a.position,p)),()=>shift(a,path.pos));
+          const path=approach(a.position,t.position,h.movementTerrain?.(id)??map,occupied(),15,(from,to)=>crossesForce(b,from,to));
+          add("Move",!!path.cost,()=>{
+            for(const cell of path.steps){
+              if(!canAct()||active(a.conditions).has("restrained")||crossesForce(b,a.position,cell))break;
+              shift(a,cell);
+            }
+          });
         }
         break;
       }
@@ -199,6 +206,20 @@ export function bossTurn(b:Battle,map:Record<string,number>,r:Engine,h:Hooks){
             h.damage(x,"Thunderclap","3d6+4","thunder",save(x,"con",15));
         });
         add("Gust of Wind",range<=30&&free(t).some(p=>5*hexDistance(a.position,p)>range),()=>{
+          // Try to unseat the rider when the mount is the more vulnerable
+          // target. This saving throw does not trigger attack redirection.
+          if(t.id==="player"&&b.mount?.riding&&b.mount.hp<t.currentHp&&h.gustMount){
+            const path:Actor["position"][]=[];
+            const cursor={...t};
+            for(let i=0;i<2;i++){
+              const cell=free(cursor).find(p=>5*hexDistance(a.position,p)>distance(a,cursor));
+              if(!cell)break;
+              path.push(cell);
+              cursor.position=cell;
+            }
+            h.gustMount(path);
+            return;
+          }
           if(save(t,"str",15))return;
           for(let i=0;i<2;i++){
             const cell=free(t).find(p=>5*hexDistance(a.position,p)>distance(a,t));

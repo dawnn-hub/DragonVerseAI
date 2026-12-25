@@ -36,7 +36,7 @@ function options(b:Battle,hero:Character,p:PendingHit){
 export function offerRebuke(b:Battle,hero:Character,p:PendingHit){
   const o=options(b,hero,p);
   if(!o)return;
-  b.pending={...p,shield:null,dodge:false,rebuke:o.tiers,innateRebuke:o.innate};
+  b.pending={...p,shield:null,dodge:false,duelist:undefined,deflect:undefined,returnMissile:undefined,rebuke:o.tiers,innateRebuke:o.innate};
   b.phase="reaction";
 }
 export function rebuke(b:Battle,hero:Character,p:PendingHit,tier:number|undefined,r:ReturnType<typeof createResolver>,innate=false){

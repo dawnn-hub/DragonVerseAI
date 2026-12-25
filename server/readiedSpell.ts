@@ -8,15 +8,21 @@ import type {Character} from "@shared/schema";
 import {getSpellEffect} from "@shared/spellcasting";
 import {castSpell} from "./battleSpells";
 import {observer,sees} from "./battleVision";
-import {playerCanReact} from "./opportunity";
+import {resolveCharacter} from "@shared/rulesEngine/character";
+import {coverBetween} from "@shared/rulesEngine/cover";
+import {playerCanReact,reactionWeapon} from "./opportunity";
 
 type Engine=ReturnType<typeof createResolver>;
 const available=(b:Battle)=>b.rules.edition==="2014"&&b.phase==="player"&&
   playerCanReact(b)&&!b.frame.action&&!b.slots&&!b.ready&&!b.wild&&!b.effects?.["arcane:metamagic"];
 
 export function readyOptions(hero:Character,b:Battle){
+  if(!available(b))return [];
+  return spellOptions(hero,b);
+}
+
+function spellOptions(hero:Character,b:Battle,mover?:string){
   const options:{spell:string;tier:number;range:number}[]=[];
-  if(!available(b))return options;
   const {book,max,used}=spellBudget(hero,"2014");
   const names=new Set<string>();
   for(const entry of [...book.prepared??[],...book.known??[],...book.cantripsKnown??[]]){
@@ -32,7 +38,11 @@ export function readyOptions(hero:Character,b:Battle){
     if(!tiers.length)continue;
     // Validate once per spell, using the same path as the actual cast.
     try{
-      castSpell(b,hero,{kind:"cast",spell,tier:tiers[0],target:""},r,undefined,undefined,{
+      if(mover){
+        warSpell(hero,b,mover,spell,tiers[0],r,()=>{
+          for(const tier of tiers)options.push({spell,tier,range:0});
+        });
+      }else castSpell(b,hero,{kind:"cast",spell,tier:tiers[0],target:""},r,undefined,undefined,{
         phase:"prepare",range:5,preview:range=>{
           for(const tier of tiers)options.push({spell,tier,range});
         }
@@ -40,6 +50,33 @@ export function readyOptions(hero:Character,b:Battle){
     }catch(e){if(!(e instanceof RangeError))throw e;}
   }
   return options;
+}
+
+function warTarget(hero:Character,b:Battle){
+  const p=b.opportunity;
+  if(!p||p.readied||b.phase!=="reaction"||b.rules.edition!=="2014"||b.wild||
+    !playerCanReact(b)||!resolveCharacter(hero).feats.has("war caster"))return;
+  const a=b.frame.enemies.find(x=>x.id===p.mover),reach=reactionWeapon(b,hero).reach;
+  if(a?.currentHp&&p.path[0]&&hexDistance(a.position,b.position)*5<=reach&&
+    hexDistance(p.path[0],b.position)*5>reach&&coverBetween(b,b.position,a.position)!=="total"&&
+    sees(b,observer(b),a))return a.id;
+}
+
+export function warOptions(hero:Character,b:Battle){
+  const target=warTarget(hero,b);
+  if(target)return spellOptions(hero,b,target).map(({spell,tier})=>({spell,tier}));
+}
+
+function warSpell(hero:Character,b:Battle,target:string,spell:string,tier:number,r:Engine,preview?:()=>void){
+  const targets=spell==="hold person"||spell==="hold monster"?[target]:undefined;
+  castSpell(b,hero,{kind:"cast",spell,tier,target,targets},r,undefined,undefined,{phase:"warCaster",preview});
+}
+
+export function warCaster(hero:Character,b:Battle,spell:string|undefined,tier:number|undefined,r:Engine){
+  const target=warTarget(hero,b);
+  if(!target||!spell||tier===undefined||!b.opportunity?.spells?.some(s=>s.spell===spell&&s.tier===tier))
+    throw new RangeError("War Caster spell unavailable");
+  warSpell(hero,b,target,spell,tier,r);
 }
 
 export function readySpell(hero:Character,b:Battle,spell:string,tier:number,range:number,r:Engine){

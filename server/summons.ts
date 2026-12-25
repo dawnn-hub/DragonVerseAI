@@ -1,10 +1,12 @@
-import {hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
+import {getHexNeighbors,hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {getAbilityMod} from "@shared/combatStats";
+import {beasts,packSize,summonForm,type Beast} from "@shared/rulesEngine/conjure";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
 import type {Companion} from "@shared/innParty";
-import type {Character} from "@shared/schema";
-import {key,reachable,type Battle,type Command,type Frame} from "@shared/rulesEngine/battle";
-import {coverBetween,requirePath} from "@shared/rulesEngine/cover";
+import {classLevels} from "@shared/rulesEngine/classLevels";
+import type {Character,ClassFeatures} from "@shared/schema";
+import {key,reachable,stillFighting,type Battle,type Command,type Frame} from "@shared/rulesEngine/battle";
+import {coverBetween,crossesForce,requirePath} from "@shared/rulesEngine/cover";
 import {active,cannotAct,type createResolver,type Trace} from "@shared/rulesEngine/resolution";
 import {attackVision,observer,sees} from "./battleVision";
 import {mageShield} from "./counterspell";
@@ -17,49 +19,53 @@ import {breakHiding} from "./scoutFeatures";
 type Actor=Frame["party"][number];
 type Engine=ReturnType<typeof createResolver>;
 const spell="conjure animals";
-type Beast="wolf"|"dire_wolf";
-const wolf=(b:Battle)=>MONSTER_REGISTRY[b.summons?.beast==="wolf"?"wolf":"dire_wolf"];
-const packName=(beast:string)=>beast==="wolf"?"Wolves":"Dire Wolves";
+const form=(b:Battle)=>summonForm(b.summons?.beast,b.summons?.mighty);
+const packName=(m:ReturnType<typeof summonForm>,count:number)=>count===1?m.name:m.plural;
 const log=(events:Trace,message:string)=>events.push({kind:"effect",message});
-const name=(b:Battle,id:string)=>b.initiative.combatants.find(t=>t.id===id)?.name??wolf(b).name;
+export const summonName=(b:Battle,id:string)=>b.initiative.combatants.find(t=>t.id===id)?.name??form(b).name;
 
 export function summonProfile(b:Battle,a:Actor):Companion|undefined{
   if(!b.summons?.ids.includes(a.id))return;
-  const m=wolf(b);
-  return {id:a.id,name:name(b,a.id),class:"Beast",level:1,portrait:undefined,description:"Conjured fey",
-    maxHp:m.hitPoints,ac:m.armorClass,attacks:m.attacks,abilities:["Pack Tactics"],preparedSpells:[],knownCantrips:[]};
+  const m=form(b);
+  return {id:a.id,name:summonName(b,a.id),class:"Beast",level:1,portrait:undefined,description:"Conjured fey",
+    maxHp:m.hitPoints,ac:m.armorClass,attacks:m.attacks,abilities:m.knockdown?["Pack Tactics"]:["Multiattack"],preparedSpells:[],knownCantrips:[]};
 }
 export function summonSave(b:Battle,a:Actor,stat:string){
   if(!b.summons?.ids.includes(a.id))return;
-  const scores=wolf(b).abilityScores;
+  const scores=form(b).abilityScores;
   return getAbilityMod(scores[stat as keyof typeof scores]??10);
 }
 
-// The Inn DM supplies CR 1 dire wolves or CR 1/4 wolves. Pick the nearest legal
-// spaces to the selected hex before charging any resources.
+// Pick the nearest legal spaces to the selected hex before charging any resources.
 export function summonSpaces(b:Battle,terrain:Record<string,number>|undefined,center:Hex,tier:number,range:number,beast:Beast="dire_wolf"){
-  if(beast!=="wolf"&&beast!=="dire_wolf")throw new RangeError("Unknown summon option");
+  if(!beasts.includes(beast))throw new RangeError("Unknown summon option");
   if(!terrain)throw new RangeError("A battle map is required to conjure animals");
   const occupied=new Set([key(b.position),...[...b.frame.enemies,...b.frame.party].map(a=>key(a.position))]);
   const open=(p:Hex)=>terrain[key(p)]>0&&!occupied.has(key(p))&&5*hexDistance(b.position,p)<=range&&
     coverBetween(b,b.position,p)!=="total"&&sees(b,observer(b),{id:"space",position:p,conditions:[]});
   if(!open(center))throw new RangeError("Choose a visible unoccupied hex in range");
-  const count=(beast==="wolf"?8:2)*Math.floor((tier-1)/2);
+  const count=packSize(beast,tier);
   const cells:Hex[]=[];
   const n=Math.floor(range/5);
   for(let q=b.position.q-n;q<=b.position.q+n;q++)for(let r=b.position.r-n;r<=b.position.r+n;r++)
     if(open({q,r}))cells.push({q,r});
   cells.sort((x,y)=>hexDistance(center,x)-hexDistance(center,y));
-  if(cells.length<count)throw new RangeError("Need "+count+" visible open spaces for "+packName(beast));
+  if(cells.length<count)throw new RangeError("Need "+count+" visible open spaces for "+packName(summonForm(beast),count));
   const selected=cells.slice(0,count);
   for(const p of selected)requirePath(b,b.position,p);
   return selected;
 }
 
-export function conjure(b:Battle,r:Engine,spaces:Hex[],tier:number,rounds:number,beast:Beast="dire_wolf"){
+export function conjure(b:Battle,hero:Character,r:Engine,spaces:Hex[],tier:number,rounds:number,beast:Beast="dire_wolf"){
   cleanupSummons(b,r.events);
-  const m=MONSTER_REGISTRY[beast],dexMod=getAbilityMod(m.abilityScores.dex);
-  const initiative=r.roll(packName(beast)+" · group initiative",20,1,dexMod).total;
+  // Circle of the Shepherd (2014). Capture the caster's feature at creation.
+  // Ordinary conjured creatures still deal nonmagical natural weapon damage.
+  const subclass=(hero.classFeatures as ClassFeatures|null)?.subclasses?.druid??
+    (hero.class.toLowerCase()==="druid"?hero.subclass:"");
+  const mighty=b.rules.edition==="2014"&&classLevels(hero).druid>=6&&
+    /^(circle of the )?shepherd$/i.test((subclass??"").trim().replace(/[-_]+/g," "));
+  const m=summonForm(beast,mighty),dexMod=getAbilityMod(m.abilityScores.dex);
+  const initiative=r.roll(packName(m,spaces.length)+" · group initiative",20,1,dexMod).total;
   const order=b.initiative,acting=order.combatants[order.currentIndex];
   const ids=spaces.map((_,i)=>"summon-"+b.revision+"-"+i);
   const entries=spaces.map((position,i)=>{
@@ -74,9 +80,10 @@ export function conjure(b:Battle,r:Engine,spaces:Hex[],tier:number,rounds:number
   // Choosing the Inn's pack also issues its initial attack order, unless
   // the caster cannot speak. A spirit without an order defends itself.
   const orderGiven=!b.wild&&!active(b.frame.conditions).has("silenced");
-  b.summons={ids,rounds,beast,order:orderGiven?"auto":"defend"};
+  b.summons={ids,rounds,beast,...(mighty?{mighty:true}:{}),order:orderGiven?"auto":"defend"};
   b.frame.focus={spellName:spell,spellLevel:tier,roundsCast:0};
-  log(r.events,"Conjure Animals · "+ids.length+" fey "+packName(beast)+" · "+(orderGiven?"attack the nearest foe":"defend"));
+  if(mighty)log(r.events,"Mighty Summoner · "+m.hitPoints+" HP each · magical natural attacks");
+  log(r.events,"Conjure Animals · "+ids.length+" fey "+packName(m,spaces.length)+" · "+(orderGiven?"attack the nearest foe":"defend"));
 }
 
 type Directive={order:"auto"|"focus"|"defend";target?:string};
@@ -104,10 +111,10 @@ export function summonOrder(b:Battle,c:Extract<Command,{kind:"summonOrder"}>,eve
   pack.order=c.order;pack.target=c.target;
   pack.orders=Object.keys(orders).length?orders:undefined;
   breakHiding(b);
-  log(events,packName(pack.beast)+" · "+label+" · "+heard+"/"+pack.ids.length+" heard the order");
+  log(events,packName(form(b),pack.ids.length)+" · "+label+" · "+heard+"/"+pack.ids.length+" heard the order");
 }
 
-export function cleanupSummons(b:Battle,events:Trace,closed=false,keepActing=false){
+export function cleanupSummons(b:Battle,events:Trace,closed=false,keepActing=false,dismiss?:string){
   const pack=b.summons;
   if(!pack)return;
   const order=b.initiative,acting=order.combatants[order.currentIndex];
@@ -121,12 +128,15 @@ export function cleanupSummons(b:Battle,events:Trace,closed=false,keepActing=fal
   const expired=closed||pack.rounds<=0||b.frame.focus?.spellName.toLowerCase()!==spell||!b.frame.hp||cannotAct(active(b.frame.conditions));
   const retainActive=keepActing||(!closed&&b.phase==="reaction"&&!!b.boss?.interrupt);
   const gone=new Set(pack.ids.filter(id=>(!retainActive||acting?.id!==id)&&
-    (expired||!b.frame.party.some(p=>p.id===id&&p.currentHp))));
+    (expired||id===dismiss||!b.frame.party.some(p=>p.id===id&&p.currentHp))));
   if(!gone.size)return;
   pack.ids=pack.ids.filter(id=>!gone.has(id));
   b.frame.party=b.frame.party.filter(p=>!gone.has(p.id));
   b.spentReactions=b.spentReactions?.filter(id=>!gone.has(id));
   for(const id of gone){
+    if(b.help?.ally===id)delete b.help;
+    delete b.effects?.["inspire:"+id];
+    delete b.clawTurns?.[id];
     delete b.deathSaves?.[id];
     delete pack.orders?.[id];
   }
@@ -146,34 +156,37 @@ export function tickSummons(b:Battle,r:Engine){
   cleanupSummons(b,r.events);
 }
 
-export function summonBite(b:Battle,hero:Character,a:Actor,t:Actor,r:Engine){
-  const m=wolf(b),bite=m.attacks[0],def=b.monsters.find(x=>x.id===t.id)!;
-  const pack=[...b.frame.party,{...observer(b),currentHp:b.frame.hp}].some(x=>x.id!==a.id&&x.currentHp>0&&
+// A reaction allows only a single melee attack. Bears prefer Claws to Bite.
+export function summonStrike(b:Battle,hero:Character,a:Actor,t:Actor,r:Engine,weapon=form(b).attacks.at(-1)!){
+  const m=form(b),def=b.monsters.find(x=>x.id===t.id)!;
+  const pack=m.knockdown&&[...b.frame.party,{...observer(b),currentHp:b.frame.hp}].some(x=>x.id!==a.id&&x.currentHp>0&&
     !cannotAct(active(x.conditions))&&hexDistance(x.position,t.position)===1);
   const hit=r.attack({...attackVision(b,a,t),castShield:()=>mageShield(b,hero,t,r),
-    actor:name(b,a.id),weapon:bite.name,target:def.name,ac:def.ac,close:true,
-    mods:[{name:"Attack",value:bite.toHit}],attacker:a.conditions,defender:t.conditions,
+    actor:summonName(b,a.id),weapon:weapon.name,target:def.name,ac:def.ac,close:true,
+    mods:[{name:"Attack",value:weapon.toHit}],attacker:a.conditions,defender:t.conditions,
     advantages:[...(pack?["Pack Tactics"]:[]),...consumeHelp(b,a.id,t.id)],inspire:inspiration(b,a,r)});
   a.conditions=a.conditions.filter(c=>c.id!=="invisibility");
   if(!hit.hit)return;
-  monsterDamage(b,t)(r,[{name:bite.name,dice:bite.damage,type:bite.damageType}],{critical:hit.critical});
+  monsterDamage(b,t)(r,[{name:weapon.name,dice:weapon.damage,type:weapon.damageType,magic:b.summons?.mighty}],{critical:hit.critical});
+  if(!m.knockdown)return;
   const foe=MONSTER_REGISTRY[def.template];
   if(t.currentHp&&!foe.conditionImmunities.includes("prone")&&!active(t.conditions).has("prone")&&
-    !r.save(def.name+" · Bite","str",foe.savingThrows?.str??getAbilityMod(foe.abilityScores.str),m.id==="wolf"?11:13,t.conditions)){
+    !r.save(def.name+" · Bite","str",foe.savingThrows?.str??getAbilityMod(foe.abilityScores.str),m.knockdown,t.conditions)){
     t.conditions.push({id:"prone",name:"Prone",source:a.id,duration:-1});
     log(r.events,def.name+" knocked prone");
   }
 }
 
 export function summonTurn(b:Battle,map:Record<string,number>,hero:Character,a:Actor,r:Engine,canMove:(p:Hex)=>boolean){
-  // The caster's turn ticks ordinary timed effects. A wolf's Dodge lasts
-  // until the start of that wolf's own turn, even across a changed order.
+  // The caster's turn ticks ordinary timed effects. A spirit's Dodge lasts
+  // until the start of its own turn, even across a changed order.
   a.conditions=a.conditions.filter(c=>c.id!=="dodge"||c.source!=="pack-order");
   const ids=active(a.conditions);
   if(cannotAct(ids)||!a.currentHp)return;
   const immobile=ids.has("restrained")||ids.has("grappled");
-  let speed=immobile?0:wolf(b).speed.walk;
+  let speed=immobile?0:form(b).speed.walk;
   if(ids.has("slow"))speed/=2;
+  const dash=speed;
   if(speed&&ids.has("prone")){
     a.conditions=a.conditions.filter(c=>c.id!=="prone");
     speed/=2;
@@ -184,28 +197,48 @@ export function summonTurn(b:Battle,map:Record<string,number>,hero:Character,a:A
   if(order?.order==="defend"||!targets.length){
     if(!immobile){
       a.conditions.push({id:"dodge",name:"Dodge",source:"pack-order",duration:-1});
-      log(r.events,name(b,a.id)+" holds position and Dodges");
+      log(r.events,summonName(b,a.id)+" holds position and Dodges");
     }
     return;
   }
-  const occupied=[b.position,...[...b.frame.party,...b.frame.enemies].filter(t=>t.id!==a.id).map(t=>t.position)];
-  const distance=(p:Hex)=>Math.min(...targets.map(e=>hexDistance(e.position,p)));
-  let best=distance(a.position),steps:Hex[]=[];
-  if(best>1&&!ids.has("frightened"))for(const cell of reachable(a.position,spikeTerrain(b,map,a.id),occupied,speed)){
-    const d=distance(cell.pos);
-    if(d>=best)continue;
-    best=d;steps=cell.path;
-    if(best===1)break;
+  // Seek an actual striking position, not merely a closer hex. The cheapest
+  // route can start by moving away from the target or take several turns.
+  const terrain=spikeTerrain(b,map,a.id);
+  const occupied=[b.position,...[...b.frame.party,...b.frame.enemies]
+    .filter(t=>t.id!==a.id&&stillFighting(b,t)).map(t=>t.position)];
+  const blocked=new Set(occupied.map(key));
+  const goals=new Set<string>();
+  for(const t of targets)for(const p of getHexNeighbors(t.position.q,t.position.r)){
+    const k=key(p);
+    if(terrain[k]&&!blocked.has(k)&&coverBetween(b,p,t.position)!=="total"&&sees(b,{...a,position:p},t))goals.add(k);
   }
-  for(const step of steps){
-    if(!canMove(step))return;
-    const prior=a.position;
-    a.position=step;
-    zoneEnter(b,hero,r,a.id,prior);
-    if(!a.currentHp||cannotAct(active(a.conditions)))return;
-    if(active(a.conditions).has("restrained"))break;
+  if(speed&&goals.size&&!goals.has(key(a.position))&&!ids.has("frightened")){
+    for(const cell of reachable(a.position,terrain,occupied,Infinity,(from,to)=>crossesForce(b,from,to))){
+      if(!goals.has(key(cell.pos)))continue;
+      const dashing=cell.cost>speed;
+      if(dashing){
+        speed+=dash;
+        log(r.events,summonName(b,a.id)+" uses Dash");
+      }
+      for(const step of cell.path){
+        if(terrain[key(step)]>speed)break;
+        if(!canMove(step))return;
+        speed-=terrain[key(step)];
+        const prior=a.position;
+        a.position=step;
+        zoneEnter(b,hero,r,a.id,prior);
+        if(!a.currentHp||cannotAct(active(a.conditions)))return;
+        if(active(a.conditions).has("restrained"))break;
+      }
+      log(r.events,summonName(b,a.id)+" moves to "+key(a.position));
+      if(dashing)return;
+      break;
+    }
   }
-  if(steps.length)log(r.events,name(b,a.id)+" moves to "+key(a.position));
-  const t=targets.find(e=>hexDistance(e.position,a.position)===1&&sees(b,a,e)&&coverBetween(b,a.position,e.position)!=="total");
-  if(t)summonBite(b,hero,a,t,r);
+  const attacks=form(b).attacks;
+  for(const weapon of active(a.conditions).has("slow")?attacks.slice(-1):attacks){
+    const t=targets.find(e=>e.currentHp>0&&hexDistance(e.position,a.position)===1&&sees(b,a,e)&&coverBetween(b,a.position,e.position)!=="total");
+    if(!t)break;
+    summonStrike(b,hero,a,t,r,weapon);
+  }
 }

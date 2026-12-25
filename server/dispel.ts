@@ -1,3 +1,4 @@
+import {cleanupSummons} from "./summons";
 import {cleanupZone} from "./spellZones";
 import {reveal} from "./opportunity";
 import {getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
@@ -34,13 +35,22 @@ function targets(b:Battle,hero:Character){
       const tier=spellLevel(b,hero,condition);
       return tier===undefined?[]:[{condition,tier,name:condition.name}];
     })
-  })).filter(t=>t.effects.length);
+  }));
+  // A sustained conjuration is a spell effect on each individual spirit,
+  // even when its condition list is empty. Use the original upcast level.
+  const pack=b.summons;
+  if(pack&&pack.rounds>0&&f.focus?.spellName.toLowerCase()==="conjure animals"){
+    for(const entry of entries)if(pack.ids.includes(entry.id)){
+      const name="Conjure Animals";
+      entry.effects.push({name,tier:f.focus.spellLevel,condition:{id:"summoned-fey",name,source:hero.id,duration:pack.rounds}});
+    }
+  }
   const z=b.spellZone;
   if(z&&z.name!=="wall of force"&&z.rounds>0&&f.focus?.spellName===z.name)entries.push({
     id:zoneId,name:"Spell area",position:z.center,
     effects:[{tier:z.tier,name:z.name,condition:{id:z.name,name:z.name,source:hero.id,duration:z.rounds}}]
   });
-  return entries;
+  return entries.filter(t=>t.effects.length);
 }
 
 export function dispelTargets(b:Battle,hero:Character){
@@ -72,6 +82,7 @@ export function dispel(b:Battle,hero:Character,id:string,tier:number,source:stri
     r.events.push({kind:"effect",message:target.name+" · "+e.name+(success?" dispelled":" resisted Dispel Magic")});
     if(!success)continue;
     if(id===zoneId){delete b.spellZone;delete f.focus;cleanupZone(b);}
+    else if(e.condition.id==="summoned-fey")cleanupSummons(b,r.events,false,false,id);
     else if(actor){
       actor.conditions=actor.conditions.filter(c=>c!==e.condition);
       if(f.focus&&e.condition.source===hero.id&&SPELL_TO_BUFF_MAP[normalize(f.focus.spellName)]===e.condition.id&&

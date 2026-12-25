@@ -3,7 +3,9 @@ import {useState} from "react";
 import {Dialog,DialogContent,DialogTitle,DialogDescription} from "@/components/ui/dialog";
 import {Button} from "@/components/ui/button";
 import {hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
-import type {Battle,Command} from "@shared/rulesEngine/battle";
+import {forceCells} from "@shared/rulesEngine/cover";
+import {beasts,packSize,type Beast} from "@shared/rulesEngine/conjure";
+import type {Battle,Command,ForceWall} from "@shared/rulesEngine/battle";
 
 type Ready=NonNullable<Battle["readyOptions"]>[number];
 export function ReadyMenu({options,busy,submit,focus}:{options:Ready[];busy:boolean;focus?:string;
@@ -39,10 +41,10 @@ export function ReadyMenu({options,busy,submit,focus}:{options:Ready[];busy:bool
 
 type Token={name:string;position:Hex;friendly:boolean};
 export function ZoneAim({origin,initial,tokens,spell,moving,close,submit,busy,focus,sight,tier=3}:{
-  origin:Hex;initial:Hex;tokens:Token[];spell:string;moving:boolean;close:()=>void;tier?:number;submit:(to:Hex,beast?:"dire_wolf"|"wolf")=>void;
+  origin:Hex;initial:Hex;tokens:Token[];spell:string;moving:boolean;close:()=>void;tier?:number;submit:(to:Hex,beast?:Beast,wall?:ForceWall)=>void;
   busy:boolean;focus?:string;sight?:Battle["sight"]}){
-  const [beast,chooseBeast]=useState<"dire_wolf"|"wolf">("dire_wolf");
-  const groups=Math.floor((tier-1)/2);
+  const [beast,chooseBeast]=useState<Beast>("dire_wolf");
+  const [shape,setShape]=useState<ForceWall>({shape:"sphere",radius:10});
   const wall=spell.toLowerCase()==="wall of force",summon=spell.toLowerCase()==="conjure animals";
   const square=["entangle","web"].includes(spell.toLowerCase());
   const wide=["spike growth","hunger of hadar"].includes(spell.toLowerCase());
@@ -52,19 +54,37 @@ export function ZoneAim({origin,initial,tokens,spell,moving,close,submit,busy,fo
   const range=wall?24:spell.toLowerCase()==="entangle"?18:wide?30:sphere&&moving?6:moon&&!moving?24:12;
   const [center,choose]=useState(hexDistance(origin,initial)<=range?initial:origin);
   const [view,pan]=useState(center);
-  const includesHex=(p:Hex)=>square?inArea(origin,center,p,{type:"square",size:20}):
-    hexDistance(p,center)<=(wall?2:wide?4:moon||sphere||bolt?1:0);
+  const cells=wall?forceCells(center,shape):[];
+  const includesHex=(p:Hex)=>wall?cells.some(h=>!hexDistance(h,p)):square?inArea(origin,center,p,{type:"square",size:20}):
+    hexDistance(p,center)<=(wide?4:moon||sphere||bolt?1:0);
   const near=tokens.filter(t=>includesHex(t.position));
   const legal=hexDistance(origin,center)<=range;
   return <Dialog open onOpenChange={open=>{if(!open)close()}}><DialogContent className="max-h-[95vh] overflow-y-auto">
     <DialogTitle className="capitalize">{bolt?"Aim ":moving?"Move ":"Place "}{spell}</DialogTitle>
-    <DialogDescription>Choose a hex within {range*5} ft of {moving?bolt?"the storm center":sphere?"the sphere":"the beam":"you"}. {summon?"Choose an empty hex. The pack appears in visible free spaces nearby.":wall?"The transparent sphere blocks attacks and movement across its edge.":"Amber hexes show the affected area."}
+    <DialogDescription>Choose a hex within {range*5} ft of {moving?bolt?"the storm center":sphere?"the sphere":"the beam":"you"}. {summon?"Choose an empty hex. The pack appears in visible free spaces nearby.":wall?"The invisible wall blocks attacks and movement. Panels run along the right edge of highlighted hexes in the selected direction.":"Amber hexes show the affected area."}
       {moving?bolt?" Calling a bolt takes an action.":sphere?" Choose a creature to ram or an empty hex to move. Costs a bonus action.":" Moving the beam takes an action.":focus?" Replaces "+focus+".":" Requires concentration."}</DialogDescription>
     {summon&&<fieldset className="flex flex-wrap gap-2"><legend>Choose a pack</legend>
-      {(["dire_wolf","wolf"] as const).map(id=><Button key={id} type="button" disabled={busy}
+      {beasts.map(id=><Button key={id} type="button" disabled={busy}
         variant={beast===id?"default":"outline"} aria-pressed={beast===id} onClick={()=>chooseBeast(id)}>
-        {id==="wolf"?groups*8+" wolves · CR ¼":groups*2+" dire wolves · CR 1"}
+        {packSize(id,tier)} {id==="wolf"?"wolves · CR ¼":id==="dire_wolf"?"dire wolves · CR 1":
+          id==="black_bear"?"black bears · CR ½":packSize(id,tier)===1?"polar bear · CR 2":"polar bears · CR 2"}
       </Button>)}
+    </fieldset>}
+    {wall&&<fieldset disabled={busy} className="flex gap-3 flex-wrap items-center text-sm"><legend>Wall shape</legend>
+      {(["sphere","dome","panels"] as const).map(form=><Button size="sm" key={form}
+        aria-pressed={form===shape.shape} variant={form===shape.shape?"default":"outline"}
+        onClick={()=>setShape(form==="panels"?{shape:form,count:1,direction:0}:{shape:form,radius:10})}>{form}</Button>)}
+      {shape.shape==="panels"?<>
+        <label>Direction <select className="bg-background" value={shape.direction} onChange={e=>setShape({...shape,direction:Number(e.target.value)})}>
+          {["E","SE","SW","W","NW","NE"].map((label,i)=><option key={label} value={i}>{label}</option>)}
+        </select></label>
+        <label>Panels <select className="bg-background" value={shape.count} onChange={e=>setShape({...shape,count:Number(e.target.value)})}>
+          {Array.from({length:10},(_,i)=><option key={i} value={i+1}>{i+1} · {(i+1)*10} ft</option>)}
+        </select></label>
+        <Button size="sm" variant="outline" onClick={()=>pan(cells[cells.length-1])}>View far end</Button>
+      </>:<label>Radius <select className="bg-background" value={shape.radius} onChange={e=>setShape({...shape,radius:e.target.value==="5"?5:10})}>
+        <option value={5}>5 ft</option><option value={10}>10 ft</option>
+      </select></label>}
     </fieldset>}
     <div className="relative w-[min(75vw,42vh,380px)] aspect-square mx-auto">
       {Array.from({length:121},(_,i)=>{
@@ -89,7 +109,7 @@ export function ZoneAim({origin,initial,tokens,spell,moving,close,submit,busy,fo
       <Button variant="outline" size="sm" onClick={()=>{pan(origin);choose(origin)}}>Reset view</Button>
     </div>
     <p className="text-sm">{hexDistance(origin,center)*5} ft · {near.map(t=>t.name).join(", ")||"Empty area"}</p>
-    {near.some(t=>t.friendly)&&<p className="text-amber-500">Your party is inside the area.</p>}
-    <Button disabled={busy||!legal||summon&&near.length>0} onClick={()=>submit(center,summon?beast:undefined)}>{moving?bolt?"Call another bolt":sphere?"Move or ram":"Move beam":"Cast "+spell}</Button>
+    {(!wall||shape.shape!=="panels")&&near.some(t=>t.friendly)&&<p className="text-amber-500">Your party is inside the area.</p>}
+    <Button disabled={busy||!legal||summon&&near.length>0} onClick={()=>submit(center,summon?beast:undefined,wall?shape:undefined)}>{moving?bolt?"Call another bolt":sphere?"Move or ram":"Move beam":"Cast "+spell}</Button>
   </DialogContent></Dialog>;
 }

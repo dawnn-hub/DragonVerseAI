@@ -59,6 +59,11 @@ export function registerBattles(app:Express,auth:RequestHandler){
         if(ledger&&ledger.activeBattle!==battleId)throw fail(409,"Encounter superseded");
         if(cmd.revision!==row.state.revision) throw fail(409,"Battle changed in another session");
         if(cmd.command.kind==="cast"||cmd.command.kind==="readySpell")await lookupSpellClasses(tx,hero,cmd.command.spell);
+        if(cmd.command.kind==="opportunity"&&cmd.command.choice==="cast"&&cmd.command.spell)
+          await lookupSpellClasses(tx,hero,cmd.command.spell);
+        if(cmd.command.kind==="react"&&cmd.command.choice==="rebuke"&&!cmd.command.innate)
+          await lookupSpellClasses(tx,hero,"Hellish Rebuke");
+        if(cmd.command.kind==="react"&&cmd.command.choice==="shield")await lookupSpellClasses(tx,hero,"Shield");
         if(cmd.command.kind==="step"&&!cmd.command.item)await lookupSpellClasses(tx,hero,"Misty Step");
         if(cmd.command.kind==="counter")await lookupSpellClasses(tx,hero,cmd.command.shield?"Shield":"Counterspell");
         const bookBefore=JSON.stringify(hero.spells),itemsBefore=JSON.stringify(hero.inventory);

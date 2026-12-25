@@ -229,3 +229,157 @@ console.log("Immobilized mounts, dismount, remount and ongoing fire/cold saves p
   assert.equal(b.mount.action,"dash");
 }
 console.log("Rider ki cannot pay for an extra mount action");
+
+import {mountedSave} from "../server/mounted.ts";
+import {calculateAC} from "../shared/combatStats.ts";
+
+const redirect=enabled=>({kind:"mountGuard",enabled});
+function ridden(template="goblin",feat=false){
+  const state=setup(),{b,pc,run}=state;
+  b.position=at(1);
+  b.monsters[0].template=template;
+  b.frame.enemies[0].position=at(0);
+  if(feat)pc.classFeatures={feats:["Mounted Combatant"]};
+  run(mount);
+  return state;
+}
+for(const feat of [false,true]){
+  const {b,run}=ridden("goblin",feat);
+  if(!feat)assert.throws(()=>run(redirect(true)),/Mounted Combatant/);
+  run({kind:"end"});
+  const {events}=run({kind:"advance"},10);
+  assert.equal(b.mount.hp,feat?13:5);
+  assert.equal(b.frame.hp,feat?42:50);
+  assert.equal(b.reacted,false);
+  assert.equal(events.some(e=>e.message?.includes("redirected")),feat);
+  assert.equal(b.frame.party.length,0);
+  if(!feat)assert.equal(b.resources.features["mount:damage:horse"],8);
+}
+{
+  const {b,run}=ridden("goblin",true);
+  run(redirect(false));
+  run(order("dodge"));
+  const {events}=run({kind:"move",to:at(3)},10);
+  assert.equal(b.mount.hp,5);
+  assert.equal(b.frame.hp,50);
+  assert.deepEqual(b.spentReactions,["e"]);
+  assert.equal(events.find(e=>e.kind==="roll"&&e.sides===20).faces.length,2);
+  assert.equal(b.mount.action,"dodge");
+  assert.equal(b.frame.action,false);
+  assert.equal(b.reacted,undefined);
+}
+{
+  const {b,run}=ridden("goblin");
+  b.frame.conditions.push({id:"invisibility",name:"Invisible",source:"spell",duration:3});
+  run({kind:"move",to:at(4)},20);
+  assert.equal(b.mount.hp,0);
+  assert.equal(b.mount.riding,false);
+  assert.equal(b.reacted,true);
+  assert.equal(b.position.q,1);
+  assert.equal(b.movement,15);
+  assert.equal(b.frame.hp,50);
+  assert.equal(b.resources.features["mount:fallen:horse"],1);
+}
+{
+  const {b,pc,run}=setup();
+  pc.inventory.push({id:"plate",type:"armor",name:"Plate Barding",equipped:true,mountId:"horse",baseAC:18});
+  assert.equal(calculateAC(pc),11);
+  run(mount);
+  assert.equal(b.mount.ac,18);
+  assert.equal(b.mount.untrainedBarding,true);
+  const r=createResolver(()=>6);
+  mountedSave(b,r,"dex",10,0);
+  assert.equal(r.events.find(e=>e.kind==="roll").faces.length,2);
+  b.frame.enemies[0].position=at(1);
+  run({kind:"end"});run({kind:"advance"},12);
+  assert.equal(b.mount.hp,13);
+  pc.race="gnome";pc.inventory.push({id:"hound",name:"Mastiff"});
+  pc.inventory.at(-2).mountId="hound";
+  assert.equal(mountedOptions(pc,b).find(m=>m.id==="hound").speed,30);
+  assert.equal(mountedOptions(pc,b).find(m=>m.id==="horse").ac,10);
+}
+console.log("Mount attacks, visible triggers, interrupted travel, rider redirection and barding passed");
+for(const template of ["wolf","ghoul"]){
+  const {b,pc,run}=ridden(template);
+  run({kind:"end"});
+  const faces=[10,1,1,1];
+  advanceBattle(b,terrain,pc,{kind:"advance"},()=>faces.shift()??1);
+  assert.equal(b.mount.hp,9);
+  assert.equal(b.frame.hp,50);
+  if(template==="wolf"){
+    assert.equal(b.mount.riding,false);
+    assert.equal(b.frame.conditions.some(c=>c.id==="prone"),false);
+    assert.equal(b.mount.movement,30);
+    run(mount);
+    assert.equal(b.movement,30);
+  }else{
+    assert.equal(b.mount.paralysis,10);
+    assert.equal(currentSpeed(b),0);
+    assert.throws(()=>run(order("dash")),/paralyzed/);
+    run({kind:"end"},20);
+    assert.equal(b.mount.paralysis,undefined);
+  }
+}
+{
+  // A downed mount cannot absorb the remaining attacks in Multiattack.
+  const {b,run}=ridden("bandit_captain");
+  run({kind:"end"});
+  run({kind:"advance"},10);
+  assert.equal(b.mount.hp,0);
+  assert.equal(b.mount.riding,false);
+  assert.equal(b.frame.hp,43);
+  assert.equal(b.sequence,undefined);
+}
+console.log("Wolf knockdown, ghoul paralysis, and Multiattack after losing a mount passed");
+import {INN_BOSSES} from "../shared/innBosses.ts";
+for(const [strength,dexterity] of [[20,1],[1,1],[1,20]]){
+  const {b,pc,run}=setup();
+  const template="storm-myrmidon",def=INN_BOSSES[template];
+  b.position=at(1);
+  b.frame.enemies[0].position=at(0);
+  b.frame.enemies[0].currentHp=def.maxHp;
+  b.monsters=[{id:"e",template,...def}];
+  pc.classFeatures={feats:["Mounted Combatant"]};
+  run(mount);
+  const faces=[strength,dexterity];
+  const events=advanceBattle(b,terrain,pc,{kind:"end"},()=>faces.shift()??1).events;
+  assert.equal(b.boss.lastAction,"Gust of Wind");
+  assert.equal(b.mount.position.q,strength===20?1:3);
+  assert.equal(b.mount.riding,strength===20||dexterity===20);
+  assert.equal(b.position.q,dexterity===20?3:1);
+  assert.equal(b.frame.conditions.some(c=>c.id==="prone"),!b.mount.riding);
+  assert.equal(events.filter(e=>e.name?.includes("Stay mounted")).length,strength===20?0:1);
+  assert.equal(b.spentReactions?.length??0,0);
+  assert.equal(b.mount.movement,0);
+}
+console.log("Forced mount movement, single rider save and prone fall without opportunity attacks passed");
+import {setup as setupSchema} from "../shared/rulesEngine/battle.ts";
+{
+  const {b,pc,run}=ridden("goblin",true);
+  pc.class="wizard";
+  pc.spells={prepared:["Shield"],slotsMax:{1:1},slotsUsed:{}};
+  run({kind:"move",to:at(4)},10);
+  assert.equal(b.phase,"reaction");
+  assert.equal(b.pending.shield,1);
+  assert.equal(b.position.q,1);
+  const loaded=JSON.parse(JSON.stringify(b));
+  const choice={kind:"react",choice:"shield"};
+  advanceBattle(loaded,terrain,pc,choice,()=>assert.fail("Spent opportunity must not be rolled twice"));
+  assert.equal(loaded.mount.hp,13);
+  assert.equal(loaded.frame.hp,50);
+  assert.equal(loaded.mount.position.q,4);
+  assert.equal(loaded.mount.guard,true);
+  assert.equal(pc.spells.slotsUsed[1],1);
+  assert.throws(()=>advanceBattle(loaded,terrain,pc,choice,()=>1));
+}
+{
+  const {b,pc,run}=setup(),id="a".repeat(80);
+  pc.inventory[0].id=id;
+  run({kind:"mount",id});
+  b.frame.enemies[0].position=at(1);
+  run({kind:"end"});run({kind:"advance"},10);
+  const resources=setupSchema.shape.resources.parse(JSON.parse(JSON.stringify(b.resources)));
+  assert.equal(mountedOptions(pc,{...b,resources})[0].hp,5);
+  assert.throws(()=>setupSchema.shape.resources.parse({...resources,features:{[id+"x"]:1}}));
+}
+console.log("Redirected Shield pause/resume and full-length mount injury persistence passed");

@@ -34,6 +34,8 @@ export function loadout(hero:Pick<Character,"inventory"|"equipment">){
   const slots:Record<string,any>={},items:Record<string,any>[]=[];
   const seen=new Set<unknown>();
   function include(item:Record<string,any>,slot?:string){
+    // Animal armor never grants its AC or modifiers to the rider.
+    if(/\bbarding$/i.test(String(item.name).trim()))return;
     const id=item.visibleId??item.id??item;
     if(seen.has(id)||item.equipped===false||item.quantity===0)return;
     seen.add(id);

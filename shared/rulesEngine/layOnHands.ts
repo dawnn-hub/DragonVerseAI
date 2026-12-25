@@ -1,6 +1,7 @@
 import {hexDistance} from "../combatAI";
 import type {Character} from "../schema";
 import type {Battle} from "./battle";
+import {crossesForce} from "./cover";
 
 export function layTargets(hero:Character,b:Battle,level:number){
   const modern=b.rules.edition==="2024";
@@ -10,7 +11,7 @@ export function layTargets(hero:Character,b:Battle,level:number){
     for(const id of ["blinded","charmed","deafened","frightened","paralyzed","stunned"])cures.add(id);
   const self={id:"player",position:b.position,currentHp:b.frame.hp,conditions:b.frame.conditions};
   return [self,...b.frame.party].flatMap(a=>{
-    if(b.deathSaves?.[a.id]?.dead||hexDistance(b.position,a.position)>1)return [];
+    if(b.deathSaves?.[a.id]?.dead||hexDistance(b.position,a.position)>1||crossesForce(b,b.position,a.position))return [];
     if(a===self&&!modern&&/^(undead|construct)$/i.test(hero.race))return [];
     const info=b.initiative.combatants.find(c=>c.id===a.id);
     const missing=Math.max(0,(a===self?b.maxHp:info?.maxHp??a.currentHp)-a.currentHp);

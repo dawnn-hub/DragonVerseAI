@@ -107,3 +107,86 @@ test("Hadar blocks both directions and the preview without becoming physical cov
   assert.equal(sees(b,pc,enemy),true);
   assert.equal(litOrInRange(spellLight(b),pc.position,enemy.position),true);
 });
+
+import {attackVision} from "../server/battleVision.ts";
+import {crossesVoid} from "../shared/rulesEngine/cover.ts";
+const effect=id=>({id,name:id,duration:5,source:"test"});
+
+test("darkvision cannot pierce the void and a torch inside cannot light the far shore",()=>{
+  const {b,enemy,hero,cast}=setup();
+  b.sight={q:0,r:0,rows:["................"],dark:{playerRange:0,lights:[{...at(9),radius:4}]}};
+  cast();
+  b.position=at(12);
+  enemy.position=at(10);
+  assert.equal(sees(b,enemy,observer(b)),true);
+  assert.equal(sees(b,observer(b),enemy),false);
+  assert.equal(litOrInRange(spellLight(b),b.position,enemy.position),false);
+  enemy.position=at(9);
+  assert.equal(sees(b,enemy,observer(b)),false);
+  stopFocus(b,hero.id);
+  assert.equal(sees(b,observer(b),enemy),true);
+  // An exact corner tangent never enters the affected footprint.
+  for(const [a,c] of [[{q:-5,r:4},{q:-4,r:5}],[{q:-4,r:5},{q:-5,r:4}]]){
+    assert.equal(crossesVoid(at(0),a,c),false);
+    assert.equal(crossesVoid(at(0),a,a.r===4?{q:-3,r:5}:{q:-5,r:3}),true);
+  }
+});
+
+test("monster blindsight is range-limited, independent of gear and blocked by solid cover",()=>{
+  const {b,enemy,f,cast}=setup();
+  b.monsters[0].template="spider";
+  b.sight={q:0,r:0,rows:["................"],playerBlindsight:20,dark:{playerRange:0,lights:[]}};
+  cast();
+  enemy.conditions.push(effect("blinded"));
+  f.conditions.push(effect("invisibility"));
+  const pc=observer(b);
+  enemy.position=at(2);
+  assert.ok(sees(b,enemy,pc));
+  enemy.position=at(3);
+  assert.equal(sees(b,enemy,pc),false);
+  assert.ok(sees(b,pc,enemy));
+  assert.ok(litOrInRange(spellLight(b),pc.position,enemy.position));
+  assert.equal(litOrInRange(spellLight(b),enemy.position,pc.position,60),false);
+  enemy.position=at(2);
+  b.sight.rows=[".#.............."];
+  assert.equal(sees(b,enemy,pc),false);
+  assert.equal(sees(b,pc,enemy),false);
+});
+
+test("Blur exempts attackers using blindsight or truesight within range, not darkvision or See Invisibility",()=>{
+  const {b,f,enemy}=setup();
+  f.conditions.push(effect("blur"));
+  const pc=observer(b);
+  const mode=()=>engine().attack({...attackVision(b,enemy,pc),actor:"foe",target:"pc",weapon:"shot",ac:10,
+    attacker:enemy.conditions,defender:f.conditions,mods:[],close:false}).mode;
+  b.monsters[0].template="spider";
+  enemy.position=at(2);
+  assert.equal(mode(),"sum");
+  enemy.position=at(3);
+  assert.equal(mode(),"low");
+  enemy.conditions=[effect("see_invisibility")];
+  assert.equal(mode(),"low");
+  enemy.conditions=[effect("truesight")];
+  assert.equal(mode(),"sum");
+  b.rules.edition="2024";
+  assert.equal(mode(),"low");
+});
+
+test("2014 wolf forms temporarily suppress racial and equipment senses in both preview and play",()=>{
+  const {b,enemy}=setup();
+  b.sight={q:0,r:0,rows:["................"],playerBlindsight:10,dark:{playerRange:60,lights:[]}};
+  const pc=observer(b);
+  const sight=JSON.stringify(b.sight);
+  for(const form of ["wolf","dire_wolf"]){
+    b.wild={form};
+    for(const q of [2,4]){
+      enemy.position=at(q);
+      assert.equal(sees(b,pc,enemy),false);
+      assert.equal(litOrInRange(spellLight(b),pc.position,enemy.position),false);
+    }
+    delete b.wild;
+    assert.ok(sees(b,pc,enemy));
+    assert.ok(litOrInRange(spellLight(b),pc.position,enemy.position));
+    assert.equal(JSON.stringify(b.sight),sight);
+  }
+});

@@ -1,9 +1,9 @@
 import {getHexNeighbors,hexDistance,type CombatPosition as Hex} from "../combatAI";
 import type {HexCell,ObjectType} from "../mapEngine";
-import type {Battle} from "./battle";
+import type {Battle,ForceWall} from "./battle";
 
 export type Cover=0|2|5|"total";
-export type SightMap={q:number;r:number;rows:string[];voidCenter?:Hex;dark?:{playerRange:number;lights:(Hex&{radius:number})[]}};
+export type SightMap={q:number;r:number;rows:string[];voidCenter?:Hex;playerBlindsight?:number;dark?:{playerRange:number;lights:(Hex&{radius:number})[]}};
 const barriers=new Set<ObjectType>(["boulder","ruins_wall","tent","shipwreck"]);
 const thick=new Set<ObjectType>(["tree_oak","tree_pine","rock_large","ruins_pillar","cave_stalagmite","statue","wagon"]);
 const low=new Set<ObjectType>(["tree_dead","rock_small","barrel","crate","well","altar","chest","cave_crystal"]);
@@ -67,22 +67,64 @@ export function traceCover(map:SightMap|undefined,from:Hex,to:Hex,bodies:Hex[]=[
   return clear===2||Math.max(...sides)===9?2:0;
 }
 
-// A 10-foot sphere occupies the center and two hex rings. The force
-// surface lies between cells, so occupants never straddle the wall.
+// 2014 Wall of Force. The ground grid models a dome and sphere with
+// identical footprints. Existing saves without a shape use a 10 ft sphere.
 type ForceState=Pick<Battle,"spellZone"|"frame">;
+const axes:Hex[]=[{q:1,r:0},{q:0,r:1},{q:-1,r:1},{q:-1,r:0},{q:0,r:-1},{q:1,r:-1}];
+
+// For panels these are the cells bordering the wall on its selected side.
+// They remain walkable. Only edges across the intervening surface are blocked.
+export function forceCells(center:Hex,wall?:ForceWall):Hex[]{
+  if(wall?.shape==="panels"){
+    const d=axes[wall.direction];
+    return Array.from({length:2*wall.count},(_,i)=>({q:center.q+d.q*i,r:center.r+d.r*i}));
+  }
+  const radius=(wall?.radius??10)/5,cells:Hex[]=[];
+  for(let q=-radius;q<=radius;q++)for(let r=-radius;r<=radius;r++){
+    const p={q:center.q+q,r:center.r+r};
+    if(hexDistance(p,center)<=radius)cells.push(p);
+  }
+  return cells;
+}
+
+// Project to a local basis parallel to the panels and normal to them.
+// Doubled integer coordinates put the surface between adjacent rows,
+// clockwise from the chosen row. No creature straddles that surface.
+// The intersection test is symmetric even for exact endpoint hits.
+function crossesPanels(center:Hex,d:Hex,count:number,from:Hex,to:Hex){
+  const normal=(p:Hex)=>2*(d.q*(p.r-center.r)-d.r*(p.q-center.q))-1;
+  const a=normal(from),b=normal(to);
+  if((a<0)===(b<0))return false;
+  const along=(p:Hex)=>(2*d.q+d.r)*(p.q-center.q)+(d.q+2*d.r)*(p.r-center.r);
+  const span=Math.abs(a)+Math.abs(b);
+  const hit=along(from)*Math.abs(b)+along(to)*Math.abs(a);
+  return hit>=-span&&hit<=(4*count-1)*span;
+}
+
 export function crossesForce(b:ForceState,from:Hex,to:Hex){
   const z=b.spellZone;
-  if(z?.name!=="wall of force"||z.rounds<=0||b.frame.focus?.spellName!==z.name)return false;
-  const inner=hexDistance(z.center,from)<=2;
-  if(inner!==(hexDistance(z.center,to)<=2))return true;
+  return !!z&&b.frame.focus?.spellName===z.name&&crossesWall(z,from,to);
+}
+
+export function crossesWall(z:NonNullable<Battle["spellZone"]>,from:Hex,to:Hex){
+  if(z.name!=="wall of force"||z.rounds<=0)return false;
+  if(z.wall?.shape==="panels")return crossesPanels(z.center,axes[z.wall.direction],z.wall.count,from,to);
+  const radius=(z.wall?.radius??10)/5;
+  const inner=hexDistance(z.center,from)<=radius;
+  if(inner!==(hexDistance(z.center,to)<=radius))return true;
   if(inner||hexDistance(from,to)<=1)return false;
-  // Two outside endpoints can still shoot through the enclosure. Clip
-  // the segment to the three pairs of parallel axial boundary planes.
-  const q=from.q-z.center.q,r=from.r-z.center.r,dq=to.q-from.q,dr=to.r-from.r;
+  return intersectsFootprint(z.center,radius,from,to);
+}
+
+// Clip the segment to three pairs of parallel axial boundary planes.
+// Sampling once per hex can miss a shallow crossing or change with direction.
+function intersectsFootprint(center:Hex,radius:number,from:Hex,to:Hex){
+  const boundary=radius+0.5;
+  const q=from.q-center.q,r=from.r-center.r,dq=to.q-from.q,dr=to.r-from.r;
   let lo=0,hi=1;
   for(const [start,delta] of [[q,dq],[r,dr],[q+r,dq+dr]]){
-    if(!delta){if(Math.abs(start)>2.5)return false;continue;}
-    const a=(-2.5-start)/delta,c=(2.5-start)/delta;
+    if(!delta){if(Math.abs(start)>boundary)return false;continue;}
+    const a=(-boundary-start)/delta,c=(boundary-start)/delta;
     lo=Math.max(lo,Math.min(a,c));hi=Math.min(hi,Math.max(a,c));
   }
   return lo<hi;
@@ -129,27 +171,28 @@ export function visible(observer:Set<string>,target:Set<string>){
 // Treat the void as an opaque footprint, never as physical cover. Ordinary
 // darkvision and nearby light cannot reveal a creature across it.
 export function crossesVoid(center:Hex,from:Hex,to:Hex){
-  const steps=hexDistance(from,to);
-  if(hexDistance(center,from)<=4||hexDistance(center,to)<=4)return true;
-  for(let i=1;i<steps;i++){
-    const h=round(from.q+(to.q-from.q)*i/steps,from.r+(to.r-from.r)*i/steps);
-    if(hexDistance(center,h)<=4)return true;
-  }
-  return false;
+  return intersectsFootprint(center,4,from,to);
 }
 
 // Darkness is evaluated at the target. A combatant in shadow can see
 // someone in torchlight even when the reverse is not true.
-export function litOrInRange(map:SightMap|undefined,from:Hex,to:Hex,range=map?.dark?.playerRange??0){
+export function litOrInRange(map:SightMap|undefined,from:Hex,to:Hex,range?:number){
+  // Only the player preview omits the range. Monster checks must never
+  // inherit a character's equipment or racial senses.
+  if(range===undefined&&map?.playerBlindsight&&hexDistance(from,to)*5<=map.playerBlindsight)return true;
   if(map?.voidCenter&&crossesVoid(map.voidCenter,from,to))return false;
-  return !map?.dark||hexDistance(from,to)*5<=range||map.dark.lights.some(light=>
-    hexDistance(light,to)<=light.radius&&traceCover(map,light,to)!=="total");
+  return !map?.dark||hexDistance(from,to)*5<=(range??map.dark.playerRange)||map.dark.lights.some(light=>
+    hexDistance(light,to)<=light.radius&&(!map.voidCenter||!crossesVoid(map.voidCenter,light,to))&&
+    traceCover(map,light,to)!=="total");
 }
 
 // Derive dynamic light for both the Inn sight preview and server decisions.
 // Never mutate the terrain snapshot or leave light behind when a spell moves.
-export function spellLight(b:Pick<Battle,"sight"|"spellZone"|"frame">):SightMap|undefined{
-  const map=b.sight,z=b.spellZone;
+export function spellLight(b:Pick<Battle,"sight"|"spellZone"|"frame"|"wild">):SightMap|undefined{
+  // The two supported 2014 wolf forms lack special senses. Equipment
+  // melds while transformed. Preserve the real map for reversion.
+  const map=b.wild&&b.sight?{...b.sight,playerBlindsight:0,
+    dark:b.sight.dark&&{...b.sight.dark,playerRange:0}}:b.sight,z=b.spellZone;
   if(!z||z.rounds<=0||b.frame.focus?.spellName!==z.name)return map;
   if(z.name==="hunger of hadar"&&map)return {...map,voidCenter:z.center};
   if(!map?.dark)return map;

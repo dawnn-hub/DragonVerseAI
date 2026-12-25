@@ -104,4 +104,55 @@ try{
   assert.equal(packReload.battle.frame.party.length,8);
   assert.deepEqual((await api("threshold/"+druid.id)).character.spells.slotsUsed,{3:1});
   console.log("Replayed a wolf pack cast and restored the focused order with one slot spent.");
+  const sentinel=await api("characters",{name:"Finch",level:10,class:"wizard",race:"human",int:18});
+  await db.update(characters).set({spells:{prepared:["Magic Missile","Wall of Force"],slotsMax:{1:2,5:2},slotsUsed:{}},
+    classFeatures:{feats:["War Caster","Mounted Combatant"]},
+    inventory:[{id:"charger",name:"Warhorse",quantity:1}],equipment:{}}).where(eq(characters.id,sentinel.id));
+  const sentry="threshold/"+sentinel.id;
+  const fleeing={...structuredClone(state),id:crypto.randomUUID(),levels:[10]};
+  Object.assign(fleeing.monsters[0],{name:"Zombie",template:"zombie"});
+  fleeing.frame.enemies[0].position.q=1;
+  fleeing.frame.enemies[0].conditions=["turned","no_reactions"].map(id=>({id,name:"Turn Undead",source:"turn-undead",duration:10}));
+  fleeing.frame.action=true;
+  const fleePath=sentry+"/battles/"+fleeing.id;
+  await db.insert(questBattles).values({id:fleeing.id,characterId:sentinel.id,state:fleeing,terrain});
+  const offered=await api(fleePath,send(0,{kind:"advance"}));
+  const reactionReload=await api(fleePath+"?resume=1");
+  assert.deepEqual(reactionReload.battle.opportunity,offered.battle.opportunity);
+  assert.ok(reactionReload.battle.opportunity.spells.some(s=>s.spell==="magic missile"&&s.tier===1));
+  const missile=send(1,{kind:"opportunity",choice:"cast",spell:"magic missile",tier:1});
+  const [hit,again]=await Promise.all([api(fleePath,missile),api(fleePath,missile)]);
+  assert.deepEqual(hit,again);
+  assert.equal(hit.battle.frame.enemies[0].position.q,1);
+  assert.ok(hit.battle.frame.enemies[0].currentHp<40);
+  assert.equal(hit.battle.phase,"player");
+  const mount=await api(fleePath,send(2,{kind:"mount",id:"charger"}));
+  assert.equal(mount.battle.mount.guard,true);
+  await api(fleePath,send(3,{kind:"mountGuard",enabled:false}));
+  const wall={shape:"panels",count:3,direction:0};
+  const panel=send(4,{kind:"cast",spell:"Wall of Force",tier:5,target:"ground",center:{q:2,r:0},wall});
+  const [placed,retried]=await Promise.all([api(fleePath,panel),api(fleePath,panel)]);
+  assert.deepEqual(placed,retried);
+  const protectedRide=await api(fleePath+"?resume=1");
+  assert.deepEqual(protectedRide.battle.spellZone.wall,wall);
+  assert.equal(protectedRide.battle.mount.guard,false);
+  assert.deepEqual((await api(sentry)).character.spells.slotsUsed,{1:1,5:1});
+  console.log("Reloaded War Caster, mount redirection and force panels with one debit per duplicate spell request.");
+  const rider=await api("characters",{name:"Aster",level:5,class:"fighter",race:"human"});
+  await db.update(characters).set({inventory:[{id:"horse",name:"Warhorse",quantity:1}],equipment:{}})
+    .where(eq(characters.id,rider.id));
+  const rest="threshold/"+rider.id+"/rest";
+  const short={edition:"2014",requestId:crypto.randomUUID(),long:false,
+    resources:{features:{"mount:damage:horse":15},lay:0,rages:0,wind:false}};
+  const [rested,repeated]=await Promise.all([api(rest,short),api(rest,short)]);
+  assert.deepEqual(repeated,rested);
+  assert.equal(rested.events.filter(x=>x.kind==="roll").length,1);
+  assert.equal(rested.resources.features["mount:dice:horse"],1);
+  assert.equal(rested.clock.elapsedHours,1);
+  const overnight=await api(rest,{edition:"2014",requestId:crypto.randomUUID(),long:true});
+  assert.equal(overnight.resources.features?.["mount:damage:horse"],undefined);
+  assert.equal(overnight.resources.features?.["mount:dice:horse"]??0,0);
+  assert.deepEqual(overnight.events,[]);
+  await api(rest,short,409);
+  console.log("Mount rest retries return identical dice, spend one hour, and cannot overwrite a later long rest.");
 }finally{await db.$client.end()}

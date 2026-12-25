@@ -192,3 +192,65 @@ test("hiding after preparing an attack spell ends as soon as the readied attack 
   assert.equal(b.effects.hidden,undefined);
   assert.ok(!b.frame.conditions.some(s=>s.id==="hidden"));
 });
+
+import {hurtHero} from "../server/actorTurns.ts";
+import {command} from "../shared/rulesEngine/battle.ts";
+function fleeingCaster(){
+  const b=fixture("zombie"),pc={...caster(),classFeatures:{feats:["War Caster"]}};
+  b.frame.enemies[0].conditions.push(status("turned","turn-undead"),status("no_reactions","turn-undead"));
+  b.frame.action=true;b.frame.bonus=true;
+  b.frame.casts={bonusSpell:true,slotSpell:true};
+  b.frame.focus={spellName:"moonbeam",spellLevel:2,roundsCast:0};
+  act(b,"end",1,pc);
+  act(b,"advance",1,pc);
+  return {b,pc};
+}
+const reaction=command.parse({kind:"opportunity",choice:"cast",spell:"magic missile",tier:1});
+test("War Caster uses a reaction on departure, even after a bonus spell, and all missiles target the mover",()=>{
+  const {b,pc}=fleeingCaster();
+  assert.ok(b.opportunity.spells.some(s=>s.spell==="fire bolt"));
+  assert.deepEqual(b.opportunity.spells.filter(s=>s.spell==="magic missile").map(s=>s.tier),[1,2,3]);
+  assert.ok(!b.opportunity.spells.some(s=>["healing word","fireball","shield"].includes(s.spell)));
+  assert.deepEqual(pc.spells.slotsUsed,{});
+  const copy=structuredClone({b,pc});
+  const events=act(b,reaction,1,pc);
+  assert.equal(b.frame.enemies[0].currentHp,44);
+  assert.equal(b.frame.enemies[0].position.q,1);
+  assert.equal(b.frame.focus.spellName,"moonbeam");
+  assert.equal(pc.spells.slotsUsed[1],1);
+  assert.deepEqual(act(copy.b,reaction,1,copy.pc),events);
+  assert.deepEqual(copy.b,b);
+  assert.throws(()=>act(b,reaction,1,pc));
+  assert.equal(pc.spells.slotsUsed[1],1);
+});
+test("War Caster rejects forged area targets, stale feat, lost slot, other edition and readied triggers",()=>{
+  for(const alter of [
+    (b,pc)=>{pc.classFeatures.feats=[]},
+    (b,pc)=>{pc.spells.slotsUsed={1:99}},
+    b=>{b.rules.edition="2024"},
+    b=>{b.opportunity.readied=true},
+    b=>{b.frame.conditions.push(status("silenced"))},
+    b=>{b.opportunity.path[0]={q:1,r:0}}
+  ]){
+    const {b,pc}=fleeingCaster();
+    assert.throws(()=>act(b,{...reaction,spell:"fireball",tier:3},1,pc));
+    alter(b,pc);
+    const before=structuredClone({b,pc});
+    assert.throws(()=>act(b,reaction,1,pc));
+    assert.deepEqual({b,pc},before);
+    act(b,{kind:"opportunity",choice:"pass"},1,pc);
+  }
+});
+test("2014 War Caster gives advantage on concentration after damage, including damage absorbed by temporary HP",()=>{
+  for(const feat of [false,true]){
+    const b=fixture(),pc={...caster(),classFeatures:{feats:feat?["War Caster"]:[]}};
+    b.frame.focus={spellName:"moonbeam",spellLevel:2,roundsCast:1};
+    b.frame.temp=8;
+    let next=0;
+    const r=createResolver(()=>++next===1?1:19);
+    hurtHero(b,pc,{attack:"Hit",dice:"4",damageType:"force",critical:false},false,r);
+    assert.equal(!!b.frame.focus,feat);
+    assert.equal(b.frame.temp,4);
+    assert.equal(next,feat?2:1);
+  }
+});

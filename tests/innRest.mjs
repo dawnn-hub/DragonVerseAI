@@ -90,3 +90,50 @@ for(const records of ["both","book","journal"]){
   assert.deepEqual(mixed.spells.slotsMax,{1:4,2:3,3:2});
 }
 console.log("2014 Song of Rest after zero healing and multiclass Pact slot refresh and Flexible Casting recovery passed");
+
+import {restMounts,mountedOptions} from "../server/mounted.ts";
+import {recoverAbilities} from "../shared/rulesEngine/abilities.ts";
+import {setup} from "../shared/rulesEngine/battle.ts";
+{
+  const id="x".repeat(80),damage="mount:damage:"+id,dice="mount:dice:"+id;
+  const rider={...bard,class:"fighter",inventory:[{id,name:"Warhorse"},{id:"lost",name:"Camel"}]};
+  const before={features:{[damage]:14,"mount:fallen:lost":1,"mount:damage:lost":15,"mount:dice:lost":1}};
+  let saved=before;
+  const rest=(long,face=1)=>{
+    const ledger=recoverAbilities(saved,long,"2014");
+    const events=restMounts(rider,ledger,long,"2014",()=>face);
+    saved=setup.shape.resources.parse(JSON.parse(JSON.stringify(ledger)));
+    return events;
+  };
+  for(let i=1;i<=3;i++){
+    const events=rest(false);
+    assert.equal(events[0].sides,10);
+    assert.equal(saved.features[dice],i);
+    assert.equal(saved.features[damage],14-i*2);
+  }
+  assert.equal(before.features[damage],14);
+  assert.deepEqual(rest(false),[]);
+  assert.equal(saved.features[damage],8);
+  assert.deepEqual(rest(true),[]);
+  assert.equal(saved.features[dice],2);
+  assert.equal(saved.features[damage],undefined);
+  assert.equal(saved.features["mount:fallen:lost"],1);
+  assert.equal(saved.features["mount:dice:lost"],1);
+  assert.deepEqual(mountedOptions(rider,{rules:{edition:"2014"},resources:saved}).map(m=>m.hp),[19]);
+  assert.deepEqual(rest(false),[]);
+  rest(true);rest(true);
+  assert.equal(saved.features[dice],undefined);
+}
+{
+  const rider={...bard,race:"gnome",inventory:[{id:"m",name:"Mastiff"},{id:"c",name:"Camel"}]};
+  const used={features:{"mount:damage:m":4,"mount:damage:c":12}};
+  assert.deepEqual(restMounts(rider,used,false,"2024",()=>assert.fail("preview")),[]);
+  const events=restMounts(rider,used,false,"2014",()=>1);
+  assert.deepEqual(events.filter(e=>e.kind==="roll").map(e=>e.sides),[8,6,10,6]);
+  assert.equal(used.features["mount:damage:m"],1);
+  assert.equal(used.features["mount:damage:c"],8);
+  const next=restMounts(rider,used,false,"2014",s=>s);
+  assert.deepEqual(next.filter(e=>e.kind==="roll").map(e=>e.sides),[10,6]);
+  assert.equal(used.features["mount:damage:c"],undefined);
+}
+console.log("Injured mounts spend individual Hit Dice, benefit from Song of Rest and never revive from a rest");

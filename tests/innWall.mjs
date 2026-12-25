@@ -125,3 +125,158 @@ test("companion Counterspell does not spend a reaction or slot through the wall"
   b.frame.party[0].position=at(2);
   assert.ok(companionCounter(b,hero,r,enemy,"Fireball",3));
 });
+
+import {command,route} from "../shared/rulesEngine/battle.ts";
+import {crossesWall,forceCells} from "../shared/rulesEngine/cover.ts";
+
+const panels=(direction,count=1)=>({shape:"panels",direction,count});
+test("sphere and dome use the chosen radius and preserve the old sphere default",()=>{
+  for(const shape of ["dome","sphere"]){
+    const {act,b,terrain}=setup();
+    act({...wall,wall:{shape,radius:5}});
+    assert.equal(forceCells(wall.center,b.spellZone.wall).length,7);
+    assert.equal(forceCells(wall.center).length,19);
+    assert.ok(!crossesForce(b,at(0),at(1)));
+    assert.ok(crossesForce(b,at(1),at(2)));
+    assert.equal(spikeTerrain(b,terrain)["1,0"],5);
+    assert.equal(spikeTerrain(b,terrain)["2,0"],undefined);
+    assert.equal(coverBetween(b,at(1),at(5)),"total");
+    assert.notEqual(coverBetween(b,at(0),at(0,2)),"total");
+  }
+});
+
+test("all six straight panel directions block only crossing rays and preserve vision",()=>{
+  const directions=[at(1),at(0,1),at(-1,1),at(-1),at(0,-1),at(1,-1)];
+  for(const [i,d] of directions.entries()){
+    const {act,b,enemy}=setup(),center=at(0);
+    const normal=directions[(i+1)%6];
+    const aim=panels(i,10);
+    act({...wall,center,wall:aim});
+    const replay=JSON.parse(JSON.stringify(b));
+    assert.deepEqual(replay.spellZone.wall,aim);
+    const cells=forceCells(center,aim);
+    assert.equal(cells.length,20);
+    for(const [j,p] of cells.entries()){
+      assert.deepEqual(p,at(d.q*j+0,d.r*j+0));
+      const opposite=at(p.q+normal.q,p.r+normal.r);
+      assert.ok(crossesForce(replay,p,opposite));
+      assert.ok(crossesWall(replay.spellZone,opposite,p));
+      assert.ok(!crossesForce(replay,center,p));
+    }
+    const beyond=at(20*d.q,20*d.r);
+    assert.ok(!crossesForce(replay,beyond,at(beyond.q+normal.q,beyond.r+normal.r)));
+    enemy.position=normal;
+    assert.ok(sees(b,observer(b),enemy));
+    assert.equal(coverBetween(b,center,normal),"total");
+    assert.equal(spread(undefined,center,5,b)(normal),false);
+    assert.equal(spread(undefined,center,15,b)(normal),true);
+    act("dropFocus");
+    assert.ok(!crossesForce(b,center,normal));
+  }
+});
+
+test("routing can go around a panel endpoint but cannot walk through the panel",()=>{
+  const {act,b,terrain,enemy}=setup();
+  enemy.position=at(7);
+  const goal=at(0,1);
+  Object.assign(terrain,{"0,1":5,"-1,0":5,"-1,1":5});
+  act({...wall,center:at(0),wall:panels(0)});
+  const blocked=(p,q)=>crossesForce(b,p,q);
+  assert.equal(route(b.position,goal,terrain,[],5,blocked),null);
+  assert.equal(route(b.position,goal,terrain,[],15,blocked).cost,15);
+  b.movement=25;
+  assert.throws(()=>act({kind:"move",to:goal}),/Blocked/);
+  b.movement=0;
+  act({kind:"move",to:goal});
+  assert.deepEqual(b.position,goal);
+  assert.equal(b.movement,15);
+});
+
+test("invalid panel counts, directions and radii reject before spending a slot",()=>{
+  const {act,hero,b}=setup();
+  for(const bad of [panels(-1),panels(6),panels(1,0),panels(1,11),panels(1,2.5),{shape:"sphere",radius:15},{shape:"dome",radius:0}]){
+    assert.equal(command.safeParse({...wall,wall:bad}).success,false);
+    assert.throws(()=>act({...wall,wall:bad}));
+    assert.deepEqual(hero.spells.slotsUsed,{});
+    assert.equal(b.frame.action,false);
+  }
+  assert.throws(()=>act({kind:"cast",spell:"Fireball",tier:3,target:"e",wall:panels(0)}));
+});
+
+test("Disintegrate can reach the near end of a long panel array",()=>{
+  const {b,f,act,hero}=setup();
+  hero.level=11;
+  hero.spells.prepared.push("Disintegrate");
+  hero.spells.slotsMax[6]=1;
+  act({...wall,center:at(22),wall:panels(3,8)});
+  f.action=false;
+  f.conditions.push({id:"see_invisibility",name:"See Invisibility",source:hero.id,duration:10});
+  act({kind:"cast",spell:"Disintegrate",tier:6,target:"active-spell-zone"});
+  assert.equal(b.spellZone,undefined);
+  assert.equal(f.focus,undefined);
+  assert.equal(hero.spells.slotsUsed[6],1);
+});
+
+test("a melee monster circles the short edge before striking, and cannot attack through a sealed panel",()=>{
+  for(const gap of [true,false]){
+    const {act,b,terrain,enemy}=setup();
+    b.monsters[0].template="zombie";
+    enemy.position=at(0,1);
+    terrain["0,1"]=5;
+    if(gap)Object.assign(terrain,{"-1,0":5,"-1,1":5});
+    act({...wall,center:at(0),wall:panels(0)});
+    act("end");
+    const events=act("advance");
+    assert.deepEqual(enemy.position,gap?at(-1,0):at(0,1));
+    assert.equal(events.some(e=>e.kind==="attack"),gap);
+  }
+});
+
+import {grabProneHero} from "../server/grapple.ts";
+
+test("a zombie cannot pin a prone hero through an intervening force panel",()=>{
+  const {b,f,hero,act,enemy}=setup();
+  b.monsters[0].template="zombie";
+  enemy.position=at(0,1);
+  f.enemies.push({...enemy,id:"e2",position:at(1)});
+  f.conditions.push({id:"prone",name:"Prone",source:"fall",duration:-1});
+  act({...wall,center:at(0),wall:panels(0)});
+  const r=createResolver(()=>1);
+  assert.equal(grabProneHero(b,hero,enemy,r),false);
+  assert.deepEqual(r.events,[]);
+  act("dropFocus");
+  assert.ok(grabProneHero(b,hero,enemy,r));
+});
+
+import {innParty} from "../shared/innParty.ts";
+import {layTargets} from "../shared/rulesEngine/layOnHands.ts";
+
+test("touch healing and both directions of first aid respect the wall despite clear sight",()=>{
+  for(const blocked of [true,false]){
+    const {b,f,hero,act}=setup();
+    const add=(cls,position,currentHp)=>{
+      const ally=innParty(10).find(a=>a.class===cls),id="companion-"+ally.id;
+      const state={id,position,currentHp,conditions:[],temporaryHp:0};
+      f.party.push(state);
+      b.initiative.combatants.push({id,type:"companion",name:ally.name,maxHp:ally.maxHp,isActive:true,initiative:4});
+      b.partyResources[id]={used:{}};
+      return state;
+    };
+    const helper=add("Fighter",at(-1,1),30),injured=add("Cleric",at(0,1),0);
+    act({...wall,center:at(0),wall:panels(0)});
+    if(!blocked)act("dropFocus");
+    f.action=false;
+    assert.ok(sees(b,observer(b),injured));
+    assert.equal(layTargets(hero,b,5).some(a=>a.id===injured.id),!blocked);
+    const aid=()=>act({kind:"stabilize",target:injured.id});
+    if(blocked)assert.throws(aid,/dying companion/);
+    else aid();
+    assert.equal(f.action,!blocked);
+    helper.position=at(0);
+    b.position=at(-1);
+    b.phase="others";
+    b.initiative.currentIndex=2;
+    const actions=act("advance");
+    assert.equal(actions.some(e=>e.name?.includes("Medicine")),!blocked);
+  }
+});

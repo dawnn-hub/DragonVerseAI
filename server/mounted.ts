@@ -1,9 +1,10 @@
 import {hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {calculateSavingThrow} from "@shared/combatStats";
-import type {Battle,Command,MountOption} from "@shared/rulesEngine/battle";
+import type {Battle,Command,Frame,MountOption} from "@shared/rulesEngine/battle";
 import {crossesForce} from "@shared/rulesEngine/cover";
 import {resolveCharacter} from "@shared/rulesEngine/character";
-import {active,cannotAct,type Trace,type createResolver} from "@shared/rulesEngine/resolution";
+import {sing,songDie} from "@shared/rulesEngine/songOfRest";
+import {active,cannotAct,type Trace,createResolver,type Die} from "@shared/rulesEngine/resolution";
 import type {Character} from "@shared/schema";
 import type {SpellEffect} from "@shared/spellcasting";
 import {partySave} from "./divineFeatures";
@@ -11,23 +12,46 @@ import {smallHero} from "./grapple";
 import {playerCanReact} from "./opportunity";
 
 type Engine=ReturnType<typeof createResolver>;
-type Beast={name:string;speed:number;hp:number;large:boolean;mods:number[]};
+type Beast={dice:number;name:string;speed:number;hp:number;large:boolean;mods:number[]};
 const beasts:Beast[]=[
-  {name:"Riding Horse",speed:60,hp:13,large:true,mods:[3,0,1,-4,0,-2]},
-  {name:"Warhorse",speed:60,hp:19,large:true,mods:[4,1,1,-4,1,-2]},
-  {name:"Draft Horse",speed:40,hp:19,large:true,mods:[4,0,1,-4,0,-2]},
-  {name:"Camel",speed:50,hp:15,large:true,mods:[3,-1,2,-4,-1,-3]},
-  {name:"Pony",speed:40,hp:11,large:false,mods:[2,0,1,-4,0,-2]},
-  {name:"Mastiff",speed:40,hp:5,large:false,mods:[1,2,1,-4,1,-2]},
-  {name:"Mule",speed:40,hp:11,large:false,mods:[2,0,1,-4,0,-3]}
+  {dice:2,name:"Riding Horse",speed:60,hp:13,large:true,mods:[3,0,1,-4,0,-2]},
+  {dice:3,name:"Warhorse",speed:60,hp:19,large:true,mods:[4,1,1,-4,1,-2]},
+  {dice:3,name:"Draft Horse",speed:40,hp:19,large:true,mods:[4,0,1,-4,0,-2]},
+  {dice:2,name:"Camel",speed:50,hp:15,large:true,mods:[3,-1,2,-4,-1,-3]},
+  {dice:2,name:"Pony",speed:40,hp:11,large:false,mods:[2,0,1,-4,0,-2]},
+  {dice:1,name:"Mastiff",speed:40,hp:5,large:false,mods:[1,2,1,-4,1,-2]},
+  {dice:2,name:"Mule",speed:40,hp:11,large:false,mods:[2,0,1,-4,0,-3]}
 ];
 const label=(s:string)=>s.trim().toLowerCase().replace(/[-_, ]+/g," ");
 const alias:Record<string,string>={"horse riding":"riding horse","horse draft":"draft horse","war horse":"warhorse",donkey:"mule","donkey or mule":"mule"};
 const injury=(id:string)=>"mount:damage:"+id;
-export function mountedOptions(hero:Character,b:Battle):MountOption[]{
+// 2014 equipment table, [base AC, max Dexterity contribution, minimum Strength].
+// All seven trained mounts have Dex +2 or less.
+const barding:Record<string,[number,number,number]>={
+  padded:[11,2,0],leather:[11,2,0],"studded leather":[12,2,0],
+  hide:[12,2,0],"chain shirt":[13,2,0],"scale mail":[14,2,0],breastplate:[14,2,0],"half plate":[15,2,0],
+  "ring mail":[14,0,0],"chain mail":[16,0,13],splint:[17,0,15],plate:[18,0,15]
+};
+function defenses(beast:Beast,id:string,trained:unknown,inventory:Record<string,any>[]){
+  const dex=beast.mods[1];
+  for(const item of inventory){
+    if(!item||item.equipped===false||(!item.equipped&&!item.equippedSlot)||(item.quantity??1)<=0||
+      item.mountId!=null&&String(item.mountId)!==id)continue;
+    const match=label(String(item.name)).match(/^(.+?)(?: armor)? barding$/);
+    if(!match||!Object.hasOwn(barding,match[1]))continue;
+    const [base,cap,min]=barding[match[1]];
+    // The mastiff's STR 13 and pony's STR 15 round down in their modifiers.
+    const str=10+beast.mods[0]*2+Number(beast.name==="Mastiff"||beast.name==="Pony");
+    return {ac:base+(cap?Math.min(cap,dex):0),speed:beast.speed-(str<min?10:0),
+      barding:String(item.name),untrainedBarding:!(trained??(beast.name==="Warhorse"))};
+  }
+  return {ac:10+dex,speed:beast.speed};
+}
+export function mountedOptions(hero:Character,b:{rules:Pick<Battle["rules"],"edition">;resources?:Battle["resources"]}):MountOption[]{
   if(b.rules.edition!=="2014")return [];
   const options:MountOption[]=[];
-  const carried=resolveCharacter(hero).carried;
+  const sheet=resolveCharacter(hero),carried=sheet.carried;
+  const guard=sheet.feats.has("mounted combatant")?true:undefined;
   if(!Array.isArray(carried))return options;
   for(const item of carried){
     if(typeof item?.name!=="string"||(item.quantity??1)<=0)continue;
@@ -38,12 +62,45 @@ export function mountedOptions(hero:Character,b:Battle):MountOption[]{
     if(!id||options.some(m=>m.id===id))continue;
     const hp=beast.hp-(b.resources?.features?.[injury(id)]??0);
     if(hp>0&&!b.resources?.features?.["mount:fallen:"+id])
-      options.push({id,name:beast.name,hp,maxHp:beast.hp,large:beast.large,speed:beast.speed});
+      options.push({id,name:beast.name,hp,maxHp:beast.hp,large:beast.large,guard,
+        ...defenses(beast,id,(item as any).bardingProficient,carried)});
   }
   return options;
 }
+// Living mounts spend one Hit Die per short rest, just like Inn companions.
+// Use the 2014 stat block's own Hit Dice, never the rider's level or pool.
+// The enclosing rest transaction owns replay protection and commits both
+// ledgers together. recoverAbilities has already cleared long-rest injury.
+export function restMounts(hero:Character,resources:NonNullable<Battle["resources"]>,
+  long:boolean,edition:Battle["rules"]["edition"],die:Die):Trace{
+  const journal=resources.features;
+  if(edition!=="2014"||!journal||!Object.keys(journal).some(k=>k.startsWith("mount:")))return [];
+  const r=createResolver(die);
+  const song=songDie(resolveCharacter(hero).levels.bard??0,edition);
+  for(const m of mountedOptions(hero,{rules:{edition},resources})){
+    const beast=beasts.find(t=>t.name===m.name)!;
+    const key="mount:dice:"+m.id,spent=journal[key]??0;
+    if(long){
+      const remaining=spent-Math.max(1,Math.floor(beast.dice/2));
+      if(remaining>0)journal[key]=remaining;
+      else delete journal[key];
+      continue;
+    }
+    if(m.hp>=m.maxHp||spent>=beast.dice)continue;
+    const hit=r.roll(m.name+" · Hit Die",m.large?10:8,1,beast.mods[2]);
+    const next=sing(spent,{spent:spent+1,currentHp:Math.min(m.maxHp,m.hp+Math.max(0,hit.total)),maxHp:m.maxHp},
+      song,n=>r.roll(m.name+" · Song of Rest",n).kept,m.hp);
+    journal[key]=next.spent;
+    if(next.currentHp===m.maxHp)delete journal[injury(m.id)];
+    else journal[injury(m.id)]=m.maxHp-next.currentHp;
+    r.events.push({kind:"effect",message:m.name+" regained "+(next.currentHp-m.hp)+" HP ("+next.currentHp+"/"+m.maxHp+")."});
+  }
+  return r.events;
+}
+
 export function mountedAllowed(b:Battle,c:Command){
   if(!b.mount?.riding)return;
+  if(b.mount.paralysis&&(c.kind==="move"||c.kind==="mountAction"))throw new RangeError("Mount paralyzed");
   if(b.spellZone?.boundMount&&(c.kind==="move"||c.kind==="mountAction"&&c.action==="dash"))
     throw new RangeError("Mount restrained · dismount or end concentration");
   // Rider movement bonuses never increase the distance a controlled
@@ -58,6 +115,10 @@ export function mountedStart(b:Battle){
   const m=b.mount;
   if(!m)return;
   m.movement=m.personal=0;
+  if(m.prone&&m.hp&&!m.paralysis&&!b.spellZone?.boundMount){
+    m.movement=m.speed/2;
+    delete m.prone;
+  }
   delete m.action;
   delete m.changed;
 }
@@ -72,10 +133,17 @@ function leave(b:Battle){
   m.movement=b.movement;
   b.movement=m.personal;
 }
-export function mountedCommand(hero:Character,b:Battle,c:Extract<Command,{kind:"mount"|"dismount"|"mountAction"}>,events:Trace){
+export function mountedCommand(hero:Character,b:Battle,c:Extract<Command,{kind:"mount"|"dismount"|"mountAction"|"mountGuard"}>,events:Trace){
   const m=b.mount,ids=active(b.frame.conditions);
   if(b.rules.edition!=="2014"||b.wild||!b.frame.hp||cannotAct(ids))throw new RangeError("Mount unavailable");
   const log=(message:string)=>events.push({kind:"effect",message});
+  if(c.kind==="mountGuard"){
+    if(!m?.riding||!resolveCharacter(hero).feats.has("mounted combatant"))
+      throw new RangeError("Mounted Combatant required");
+    m.guard=c.enabled;
+    log("Mounted Combatant · "+(c.enabled?"redirect attacks to rider":"allow attacks on mount"));
+    return;
+  }
   if(c.kind==="mountAction"){
     if(!m?.riding||!m.hp||m.action)throw new RangeError("Mount action unavailable");
     m.action=c.action;
@@ -89,10 +157,10 @@ export function mountedCommand(hero:Character,b:Battle,c:Extract<Command,{kind:"
     throw new RangeError("Cannot mount or dismount right now");
   if(c.kind==="mount"){
     const option=mountedOptions(hero,b).find(x=>x.id===c.id);
-    if(!option||m&&(m.riding||m.id!==c.id||!m.hp||hexDistance(m.position,b.position)>1||crossesForce(b,m.position,b.position)||b.spellZone?.boundMount&&hexDistance(m.position,b.position)>0))
+    if(!option||m&&(m.riding||m.prone||m.paralysis||m.id!==c.id||!m.hp||hexDistance(m.position,b.position)>1||crossesForce(b,m.position,b.position)||b.spellZone?.boundMount&&hexDistance(m.position,b.position)>0))
       throw new RangeError("Select a trained mount within 5 feet");
     if(b.movement+cost>speed)throw new RangeError("Insufficient movement to mount");
-    b.mount={...option,riding:true,position:{...b.position},personal:b.movement+cost,movement:m?.movement??0,changed:true};
+    b.mount={...option,guard:option.guard&&(m?.guard??true),riding:true,position:{...b.position},personal:b.movement+cost,movement:m?.movement??0,changed:true};
     b.movement=b.mount.movement;
     log("Mounted "+option.name+" · "+cost+" ft of rider movement spent");
   }else{
@@ -107,13 +175,13 @@ export function mountedCheck(b:Battle,hero:Character,r:Engine){
   if(!m?.riding)return;
   const f=b.frame,ids=active(f.conditions);
   if(hexDistance(m.position,b.position)>0){leave(b);return}
-  if(m.hp&&f.hp&&!ids.has("prone"))return;
-  if(m.hp&&f.hp&&partySave(b,hero,r,"player","Stay mounted","dex",calculateSavingThrow(hero,"dex"),10,f.conditions)){
+  if(m.hp&&!m.prone&&f.hp&&!ids.has("prone"))return;
+  if(m.hp&&!m.prone&&f.hp&&partySave(b,hero,r,"player","Stay mounted","dex",calculateSavingThrow(hero,"dex"),10,f.conditions)){
     f.conditions=f.conditions.filter(c=>c.id!=="prone");
     return;
   }
   leave(b);
-  const safe=!m.hp&&playerCanReact(b)&&!ids.has("prone");
+  const safe=(!m.hp||m.prone)&&playerCanReact(b)&&!ids.has("prone");
   if(safe)b.reacted=true;
   else if(!ids.has("prone"))f.conditions.push({id:"prone",name:"Prone",source:"fall",duration:-1});
   r.events.push({kind:safe?"reaction":"effect",message:safe?"Dismounted safely":"Fell from "+m.name+" · prone"});
@@ -121,14 +189,12 @@ export function mountedCheck(b:Battle,hero:Character,r:Engine){
 
 // A controlled mount rolls its own saves even when it shares the rider’s
 // square. It cannot Dodge out of a restraint when its speed is zero.
-export function mountedSave(b:Battle,r:Engine,stat:string,dc:number,cover:number){
+export function mountedSave(b:Battle,r:Engine,stat:string,dc:number,cover:number,knockdown=false){
   const m=b.mount!;
   const beast=beasts.find(t=>t.name===m.name)!;
   const mod=beast.mods[["str","dex","con","int","wis","cha"].indexOf(stat)];
-  const restrained=b.spellZone?.boundMount;
-  const conditions=restrained?[{id:"restrained",source:"inn-zone",duration:-1,name:"Restrained"}]:[];
-  return r.save(m.name,stat,mod,dc,conditions,cover,
-    stat==="dex"&&!restrained&&m.action==="dodge"?"Dodge":undefined);
+  const sureFooted=m.name==="Mule"&&stat==="str"&&knockdown;
+  return r.save(m.name,stat,mod,dc,mountConditions(b),cover,sureFooted?"Sure-Footed":undefined);
 }
 
 export function mountedArea(b:Battle,hero:Character,r:Engine,spell:SpellEffect,amount:number,dc:number,cover:number){
@@ -136,14 +202,89 @@ export function mountedArea(b:Battle,hero:Character,r:Engine,spell:SpellEffect,a
   if(!m?.hp||!spell.damage)return;
   const stat=spell.save;
   const saved=stat&&mountedSave(b,r,stat,dc,cover);
-  const evasion=m.riding&&stat==="dex"&&spell.saveHalf&&resolveCharacter(hero).feats.has("mounted combatant");
+  const evasion=m.riding&&b.frame.hp>0&&!cannotAct(active(b.frame.conditions))&&stat==="dex"&&spell.saveHalf&&resolveCharacter(hero).feats.has("mounted combatant");
   if(saved&&(evasion||!spell.saveHalf))return;
   const hit=r.damage([{name:m.name,dice:String(amount),type:String(spell.damage.type),magic:true}],{},{half:!!(saved||evasion)});
-  m.hp=Math.max(0,m.hp-hit.hpLoss);
+  mountedDamage(b,hero,r,hit.hpLoss);
+}
+function mountedDamage(b:Battle,hero:Character,r:Engine,amount:number){
+  const m=b.mount!;
+  m.hp=Math.max(0,m.hp-amount);
   const resources=b.resources??={wind:false,rages:0,lay:0};
   const ledger=resources.features??={};
   ledger[injury(m.id)]=m.maxHp-m.hp;
   if(!m.hp)ledger["mount:fallen:"+m.id]=1;
   b.mounts=mountedOptions(hero,b);
   r.events.push({kind:"effect",message:m.name+" · "+m.hp+" HP remaining"});
+}
+
+export const mountId="inn-mount";
+function mountConditions(b:Battle){
+  const m=b.mount!,conditions:Frame["conditions"]=[];
+  const add=(id:string)=>conditions.push({id,name:id,source:mountId,duration:-1});
+  if(b.spellZone?.boundMount)add("restrained");
+  if(m.action==="dodge")add("dodge");
+  if(m.untrainedBarding)add("armor_penalty");
+  if(m.paralysis)add("paralyzed");
+  if(m.prone)add("prone");
+  return conditions;
+}
+// A mount shares initiative and space with its rider but never occupies a
+// companion slot or counts toward the party's survival.
+export function mountActor(b:Battle):Frame["party"][number]|undefined{
+  const m=b.mount;
+  if(!m?.hp||!m.riding)return;
+  return {id:mountId,position:m.position,currentHp:m.hp,temporaryHp:0,conditions:mountConditions(b)};
+}
+export function mountedAC(b:Battle){
+  const m=b.mount!;
+  return m.ac??10+(beasts.find(t=>t.name===m.name)?.mods[1]??0);
+}
+export function mountedRedirect(b:Battle,hero:Character){
+  return b.mount?.riding&&b.mount.guard!==false&&b.frame.hp>0&&!cannotAct(active(b.frame.conditions))&&
+    resolveCharacter(hero).feats.has("mounted combatant");
+}
+export function mountedHit(b:Battle,hero:Character,r:Engine,loss:number,proneDC?:number,claws=false){
+  const m=b.mount!;
+  mountedDamage(b,hero,r,loss);
+  if(m.hp&&proneDC&&!mountedSave(b,r,"str",proneDC,0,true)){
+    m.prone=true;
+    r.events.push({kind:"effect",message:m.name+" knocked prone"});
+  }
+  if(m.hp&&claws&&!mountedSave(b,r,"con",10,0)){
+    m.paralysis=10;
+    r.events.push({kind:"effect",message:m.name+" paralyzed by ghoul claws"});
+  }
+  mountedCheck(b,hero,r);
+}
+export function mountedEnd(b:Battle,r:Engine){
+  const m=b.mount;
+  if(!m?.hp||!m.paralysis)return;
+  if(--m.paralysis>0&&!mountedSave(b,r,"con",10,0))return;
+  delete m.paralysis;
+  r.events.push({kind:"effect",message:m.name+" · paralysis ends"});
+}
+
+// Resolve one involuntary displacement, even if the route spans several
+// hexes. The mount moves first. A rider who falls stays in the vacated
+// adjacent space. No movement budget or reaction is spent on either step.
+export function mountedPush(b:Battle,hero:Character,r:Engine,path:Hex[],
+  entered:(id:string,prior:Hex)=>void){
+  const m=b.mount;
+  if(!m?.riding||!path.length)return;
+  for(const [i,p] of path.entries()){
+    if(!m.hp)break;
+    const prior=m.position;
+    m.position={...p};
+    if(!i&&!partySave(b,hero,r,"player","Stay mounted","dex",calculateSavingThrow(hero,"dex"),10,b.frame.conditions)){
+      leave(b);
+      if(!active(b.frame.conditions).has("prone"))
+        b.frame.conditions.push({id:"prone",name:"Prone",source:"fall",duration:-1});
+      r.events.push({kind:"effect",message:"Forced movement · fell from "+m.name+" · prone"});
+    }
+    if(m.riding)b.position={...p};
+    entered(m.riding?"player":mountId,prior);
+    r.events.push({kind:"effect",message:m.name+" pushed to "+p.q+","+p.r});
+    mountedCheck(b,hero,r);
+  }
 }
