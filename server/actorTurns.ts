@@ -1,4 +1,4 @@
-import {allyTransit, occupiedMovementCost, returnFromSharedHex} from "./innMovement";
+import {movementOccupancy, occupiedMovementCost, returnFromSharedHex} from "./innMovement";
 import {protectAlly} from "./protection";
 import {goblinShot} from "./goblinHide";
 import {webHit,webbed} from "./spiderWeb";
@@ -260,6 +260,24 @@ function stepPastMonsters(b:Battle,hero:Character,mover:Actor,next:Actor["positi
 function fearsApproach(b:Battle,a:Actor,next:Actor["position"]){
   return approachesFear(b,a,a.position,next);
 }
+function walkEdge(b:Battle,map:Terrain,hero:Character,next:Actor["position"]){
+  const landing=b.rules.edition==="2014"&&b.effects?.dismountLanding;
+  const square=key(next),ground=map[square];
+  const {transit,blocked}=movementOccupancy(b,hero);
+  const transiting=transit.has(square),mobile=mobileDash(b);
+  const surcharge=(active(b.frame.conditions).has("prone")?5:0)+dragCost(b);
+  const price=(cost:number)=>mobile?5:occupiedMovementCost(cost,transiting);
+  const step=price(spikeCost(b,next,ground));
+  if(b.rules.edition==="2014"&&!b.mount?.riding&&!landing){
+    // A saved reaction can change speed, size or occupancy. Check the
+    // remaining distance without revealing undiscovered Spike Growth.
+    const unnoticed=b.spellZone?.name==="spike growth"&&b.spellZone.unaware?.includes("player");
+    const planned=unnoticed?price(spikeTerrain(b,map)[square]):step;
+    if(!ground||blocked.has(square)||transiting&&b.walk?.length===1||
+      planned+surcharge>currentSpeed(b)-b.movement)return;
+  }
+  return {transiting,landing,cost:landing?Math.max(0,step-5):step+surcharge};
+}
 export function walkHero(b:Battle,map:Terrain,hero:Character,die:Die){
   const r=createResolver(die,{...defaults,...b.rules});
   while(b.walk?.length&&b.frame.hp&&!active(b.frame.conditions).has("restrained")&&!cannotAct(active(b.frame.conditions))){
@@ -269,11 +287,12 @@ export function walkHero(b:Battle,map:Terrain,hero:Character,die:Die){
     if(fearsApproach(b,heroActor(b),next)){
       effect(r,"Frightened · cannot approach the source of fear");break;
     }
+    if(!walkEdge(b,map,hero,next))break;
     if(!stepPastMonsters(b,hero,heroActor(b),next,r))break;
-    const landing=b.rules.edition==="2014"&&b.effects?.dismountLanding;
-    const transiting=allyTransit(b).has(key(next));
-    const step=mobileDash(b)?5:occupiedMovementCost(spikeCost(b,next,map[key(next)]),transiting);
-    const cost=landing?Math.max(0,step-5):step+(active(b.frame.conditions).has("prone")?5:0)+dragCost(b);
+    // Immediate damage can end Wild Shape or a spell without a prompt.
+    const edge=walkEdge(b,map,hero,next);
+    if(!edge)break;
+    const {transiting,landing,cost}=edge;
     // Move the captive only after every reaction on this edge has resolved.
     // Its displacement is forced and cannot provoke another attack.
     if(b.grip){
@@ -302,13 +321,13 @@ export function walkHero(b:Battle,map:Terrain,hero:Character,die:Die){
     }else effect(r,"Moved "+cost+" ft · "+key(next));
   }
   if(!b.pending){
-    // When a reaction or hazard stops the move while sharing an ally's
+    // When a reaction or hazard stops the move while sharing a creature's
     // hex, return to the last open hex. The rolls and distance already
     // spent still count. This forced placement doesn't trigger entry.
-    const returned=returnFromSharedHex(b);
+    const returned=returnFromSharedHex(b,map);
     if(returned){
       afterScoutMovement(b);
-      effect(r,"Movement stopped in an ally's space · placed at "+key(returned));
+      effect(r,"Movement stopped in an occupied space · placed at "+key(returned));
     }
     delete b.walk;
     delete b.effects?.dismountLanding;

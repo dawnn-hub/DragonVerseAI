@@ -142,13 +142,14 @@ export function registerBattles(app:Express,auth:RequestHandler){
   });
   app.get(base+"/:battleId",auth,async(req,res,next)=>{
     try{
-      const [row]=await db.select({state:battles.state,terrain:battles.terrain}).from(battles)
+      const [row]=await db.select({state:battles.state,terrain:battles.terrain,race:characters.race}).from(battles)
         .innerJoin(characters,eq(characters.id,battles.characterId))
         .where(and(eq(battles.id,req.params.battleId),eq(battles.characterId,req.params.characterId),
           eq(characters.userId,req.session.userId!)));
       if(!row) throw fail(404,"Encounter unavailable");
-      if(row.state.rules.edition==="2014"&&row.state.moveOptions===undefined)
-        row.state.moveOptions=playerMoveOptions(row.state,guardianTerrain(row.state,row.terrain),req.params.characterId);
+      if(row.state.rules.edition==="2014")
+        row.state.moveOptions=playerMoveOptions(row.state,guardianTerrain(row.state,row.terrain),
+          {id:req.params.characterId,race:row.race});
       const since=Number(req.query.after??-1);
       if(!Number.isSafeInteger(since)) throw fail(400,"Invalid revision");
       if(req.query.resume==="1"){

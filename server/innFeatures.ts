@@ -12,7 +12,7 @@ import {dualDefense,secondaryOptions} from "./twoWeapon";
 import {nextCast} from "@shared/rulesEngine/casting";
 import type {Character} from "@shared/schema";
 import {slowLimit,playerSlowed,type Battle,type FeatureOption,type Command} from "@shared/rulesEngine/battle";
-import {active,type createResolver} from "@shared/rulesEngine/resolution";
+import {active,cannotAct,type createResolver} from "@shared/rulesEngine/resolution";
 import {divineOptions,divineFeature} from "./divineFeatures";
 import {primalOptions,primalFeature} from "./primalFeatures";
 import {arcaneOptions,arcaneFeature} from "./arcaneFeatures";
@@ -28,7 +28,8 @@ export function featureOptions(hero:Character,b:Battle,terrain?:Record<string,nu
   if(b.phase!=="player"||b.smite||!b.frame.hp)return [];
   const choices:FeatureOption[]=providers.flatMap(([,options])=>options(hero,b));
   choices.unshift(...douseOptions(b),...protectionChoices(hero,b));
-  if(b.rules.edition==="2014"&&!b.mount?.riding&&!active(b.frame.conditions).has("prone"))
+  const conditions=active(b.frame.conditions);
+  if(b.rules.edition==="2014"&&!b.mount?.riding&&!cannotAct(conditions)&&!conditions.has("prone"))
     choices.push({id:"drop-prone",label:"Drop prone",cost:"Free"});
   const web=webEscapeOption(b);
   if(web)choices.unshift(web);

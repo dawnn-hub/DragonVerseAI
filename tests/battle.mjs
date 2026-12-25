@@ -886,24 +886,24 @@ for(const race of ["human","high elf"]){
 console.log("Ghoul claws, immunity, repeat saves, blocked hits and one-use Parry passed");
 
 // The server's map highlights use the same weighted destinations as Move.
+const {playerMoveOptions}=await import("../server/innMovement.ts");
 {
-  const {playerMoveOptions}=await import("../server/innMovement.ts");
   const {pc,battle,act}=lane();
   battle.rules={...battle.rules,edition:"2014"};
   const road={"0,0":5,"-1,0":5,"-2,0":10};
   battle.speed=20;
   battle.movement=0;
   battle.frame.conditions=[{id:"prone",name:"Prone",duration:-1,source:"test"}];
-  assert.deepEqual(playerMoveOptions(battle,road,pc.id),{"-1,0":10});
+  assert.deepEqual(playerMoveOptions(battle,road,pc),{"-1,0":10});
   assert.throws(()=>act(walk),/insufficient movement/);
   battle.frame.conditions=[];
   battle.speed=30;
-  assert.deepEqual(playerMoveOptions(battle,road,pc.id),{"-1,0":5,"-2,0":15});
+  assert.deepEqual(playerMoveOptions(battle,road,pc),{"-1,0":5,"-2,0":15});
   battle.iceStorms=[{center:{q:-2,r:0},caster:"player",round:1}];
-  assert.deepEqual(playerMoveOptions(battle,road,pc.id),{"-1,0":10,"-2,0":20});
+  assert.deepEqual(playerMoveOptions(battle,road,pc),{"-1,0":10,"-2,0":20});
   delete battle.iceStorms;
   battle.mount={name:"Horse",hp:10,position:{q:-1,r:0},riding:false};
-  assert.deepEqual(playerMoveOptions(battle,road,pc.id),{"-2,0":20});
+  assert.deepEqual(playerMoveOptions(battle,road,pc),{"-2,0":20});
   delete battle.mount;
   assert.equal(act(walk,()=>10).phase,"reaction");
   assert.deepEqual(battle.moveOptions,{});
@@ -916,16 +916,25 @@ console.log("Ghoul claws, immunity, repeat saves, blocked hits and one-use Parry
   battle.frame.conditions=[{id:"frightened",name:"Frightened",duration:-1,source:battle.frame.enemies[0].id}];
   battle.phase="player";
   const fork={"0,0":5,"-1,0":5,"1,0":5};
-  assert.deepEqual(playerMoveOptions(battle,fork,pc.id),{"-1,0":5});
+  assert.deepEqual(playerMoveOptions(battle,fork,pc),{"-1,0":5});
 }
 
-for(const choice of ["shield","pass"]){
+for(const occupant of ["ally","enemy"])for(const choice of ["shield","pass"]){
   const {pc,battle,enemy,act}=lane();
   battle.rules={...battle.rules,edition:"2014"};
   battle.monsters[0].template="wolf";
   enemy.position={q:0,r:-1};
   const occupied={q:-1,r:0},start={q:0,r:0};
-  battle.frame.party.push({id:"companion-thrain-ironforge",position:occupied,currentHp:20,conditions:[],temporaryHp:0});
+  const holder={id:occupant==="ally"?"companion-thrain-ironforge":"blocker",position:occupied,
+    currentHp:20,conditions:[],temporaryHp:0};
+  if(occupant==="ally")battle.frame.party.push(holder);
+  else{
+    pc.race="Lightfoot Halfling";
+    battle.frame.enemies.push(holder);
+    battle.monsters.push({id:holder.id,template:"skeleton",name:"Skeleton",maxHp:20,ac:13,
+      resistances:[],immunities:["poison"],vulnerabilities:["bludgeoning"]});
+    battle.initiative.combatants.push({id:holder.id,type:"enemy",name:"Skeleton",initiative:5,isActive:true});
+  }
   assert.throws(()=>act({kind:"move",to:occupied}),/Blocked route/);
   assert.equal(act(walk,()=>10).phase,"reaction");
   assert.deepEqual(battle.position,occupied);
@@ -938,7 +947,7 @@ for(const choice of ["shield","pass"]){
     return 1;
   });
   assert.equal(saved.walkEntry,undefined);
-  assert.deepEqual(saved.frame.party[0].position,occupied);
+  assert.deepEqual([...saved.frame.party,...saved.frame.enemies].find(actor=>actor.id===holder.id).position,occupied);
   if(choice==="pass"){
     assert.ok(saved.frame.conditions.some(c=>c.id==="prone"));
     assert.deepEqual(saved.position,start);
@@ -946,6 +955,85 @@ for(const choice of ["shield","pass"]){
   }else{
     assert.deepEqual(saved.position,walk.to);
     assert.equal(saved.movement,20);
+  }
+}
+
+{
+  // The footprint is one hex per token. The authoritative combat size
+  // permits passing through a hostile token and never ending on it.
+  for(const [race,template,canCross] of [
+    ["human","spiderling",true],["human","wolf",false],["human","ogre",false],
+    ["human","threshold-overlord",true],["gnome","ogre",true],["gnome","skeleton",false],
+    ["goblin","skeleton",false],["Stout Halfling","skeleton",true],
+    ["Lightfoot Halfling","goblin",false],["Halfling","spiderling",false],
+  ]){
+    const {pc,battle,enemy,map,act}=lane();
+    battle.rules={...battle.rules,edition:"2014"};
+    pc.race=race;
+    battle.monsters[0].template=template;
+    enemy.position={q:-1,r:0};
+    enemy.conditions=[{id:"stunned",name:"Stunned",duration:-1,source:"test"}];
+    const destinations=playerMoveOptions(battle,map,pc);
+    assert.deepEqual(destinations,canCross?{"-2,0":20}:{},race+" vs "+template);
+    assert.throws(()=>act({kind:"move",to:enemy.position}),/Blocked route/);
+    if(canCross){
+      act(walk,()=>assert.fail("A hit rolled while both steps were in enemy reach"));
+      assert.equal(battle.movement,20);
+      assert.deepEqual(battle.position,walk.to);
+    }else assert.throws(()=>act(walk),/Blocked route/);
+  }
+}
+
+{
+  const {pc,battle,enemy,map,act}=lane();
+  pc.race="halfling";
+  enemy.position={q:-1,r:0};
+  battle.monsters[0].template="skeleton";
+  battle.rules.edition="2024";
+  assert.deepEqual(playerMoveOptions(battle,map,pc),{});
+  assert.throws(()=>act(walk),/Blocked route/);
+  battle.rules.edition="2014";
+  battle.wild={form:"dire_wolf",hp:37,maxHp:21,speed:50};
+  assert.deepEqual(playerMoveOptions(battle,map,pc),{});
+  battle.monsters[0].template="goblin";
+  assert.deepEqual(playerMoveOptions(battle,map,pc),{"-2,0":20});
+  delete battle.wild;
+  battle.mount={id:"horse",hp:12,riding:true,position:battle.position,speed:60};
+  battle.monsters[0].template="skeleton";
+  assert.deepEqual(playerMoveOptions(battle,map,pc),{});
+}
+
+{
+  const {pc,battle,enemy,map,act}=lane();
+  battle.rules.edition="2014";
+  pc.race="halfling";
+  const holder={id:"blocker",position:{q:-1,r:0},currentHp:20,conditions:[],temporaryHp:0};
+  battle.frame.enemies.push(holder);
+  battle.monsters.push({id:holder.id,template:"skeleton",name:"Skeleton",maxHp:20,ac:13,
+    resistances:[],immunities:["poison"],vulnerabilities:["bludgeoning"]});
+  battle.initiative.combatants.push({id:holder.id,type:"enemy",name:"Skeleton",initiative:5,isActive:true});
+  assert.equal(act(walk,()=>10).phase,"reaction");
+  assert.deepEqual(battle.position,{q:0,r:0});
+  assert.equal(battle.movement,0);
+  const saved=JSON.parse(JSON.stringify(battle));
+  pc.race="human";
+  advanceBattle(saved,map,pc,{kind:"react",choice:"shield"},()=>assert.fail("Paused attack rerolled"));
+  assert.deepEqual(saved.position,{q:0,r:0});
+  assert.equal(saved.movement,0);
+  assert.deepEqual(saved.moveOptions,{});
+  assert.deepEqual(enemy.position,{q:1,r:0});
+}
+
+{
+  for(const injury of ["stable","venom","paralysis","web","spell"]){
+    const {pc,battle,map}=lane();
+    battle.rules.edition="2014";
+    battle.mount={id:"horse",hp:12,riding:true,position:battle.position,speed:60};
+    battle.movement=-60; // Dash was committed before the condition applied.
+    if(injury==="web")battle.webbing={"inn-mount":{hp:3,source:"spider"}};
+    else if(injury==="spell")battle.spellZone={name:"web",center:battle.position,rounds:2,boundMount:true};
+    else battle.mount[injury]=true;
+    assert.deepEqual(playerMoveOptions(battle,map,pc),{},injury);
   }
 }
 

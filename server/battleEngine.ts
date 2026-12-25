@@ -273,7 +273,7 @@ export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["
   battle.stepSources=stepSources(hero,battle);
   syncMaximums(battle);
   const openTerrain=guardianTerrain(battle,terrain);
-  if(battle.rules.edition==="2014")battle.moveOptions=playerMoveOptions(battle,openTerrain,hero.id);
+  if(battle.rules.edition==="2014")battle.moveOptions=playerMoveOptions(battle,openTerrain,hero);
   battle.features=innMenu(hero,battle,openTerrain);
   battle.choices=abilityChoices(hero,battle);battle.cunning=bonusMovement(sheet,battle);
   return {battle,terrain,events:roller.events};
@@ -358,7 +358,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
     events=r.events;
   }else if(c.kind==="leave"){
     delete b.smite;
-    returnFromSharedHex(b);
+    returnFromSharedHex(b,terrain);
     delete b.walk;
     b.phase="left";
     log("Party withdrew");
@@ -494,7 +494,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
         events.push(...r.events);
       }else if(c.kind==="move"){
         requireRule(!["restrained","grappled","petrified"].some(id=>ids.has(id)),"Movement prevented");
-        const {cells,blockedByFear}=playerRoutes(b,terrain,hero.id);
+        const {cells,blockedByFear}=playerRoutes(b,terrain,hero);
         requireRule(!blockedByFear(b.position,c.to),"Frightened · cannot approach the source of fear");
         const destination=key(c.to);
         let path:Battle["walk"];
@@ -635,7 +635,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
   b.stepSources=stepSources(hero,b);
   syncMaximums(b);
   const openTerrain=guardianTerrain(b,baseTerrain);
-  if(b.rules.edition==="2014")b.moveOptions=playerMoveOptions(b,openTerrain,hero.id);
+  if(b.rules.edition==="2014")b.moveOptions=playerMoveOptions(b,openTerrain,hero);
   b.features=innMenu(hero,b,openTerrain);
   b.choices=abilityChoices(hero,b);b.cunning=bonusMovement(sheet,b);
   b.revision++;
