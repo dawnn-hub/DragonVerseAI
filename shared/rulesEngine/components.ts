@@ -16,9 +16,17 @@ const costs:Record<string,{name:string;match:RegExp;gp:number;consume?:boolean}>
 const extras:Record<string,{v?:boolean;s?:boolean;m?:string}>={
   "circle of death":{v:true,s:true,m:"powdered black pearl"},
   "finger of death":{v:true,s:true},"power word stun":{v:true},"power word kill":{v:true},
+  "lightning lure":{v:true},"infestation":{v:true,s:true,m:"living flea"},
   "witch bolt":{v:true,s:true,m:"twig from a tree struck by lightning"},
   "ice knife":{s:true,m:"water"},"hunter's mark":{v:true}
 };
+
+// Keep counterspell visibility and hand/material checks on the same
+// component list, including legacy cantrips absent from the registry.
+export function spellComponents(spell:string){
+  const name=key(spell);
+  return extras[name]??getSpellByName(name)?.components??{v:true,s:true};
+}
 
 function gold(item:Item){
   const price=String(item.value??(item.costValue!=null?item.costValue+" "+(item.costUnit??"gp"):""));
@@ -34,7 +42,7 @@ function gold(item:Item){
 type ComponentState={rules:Pick<Battle["rules"],"edition">;frame:Pick<Battle["frame"],"conditions">;grip?:Battle["grip"]};
 export function checkComponents(hero:Character,b:ComponentState,spell:string,options:Options={}):Check{
   if(b.rules.edition!=="2014")return {};
-  const name=key(spell),components=extras[name]??getSpellByName(name)?.components??{v:true,s:true};
+  const name=key(spell),components=spellComponents(name);
   if(components.v&&!options.subtle&&active(b.frame.conditions).has("silenced"))
     return {reason:"Cannot provide a verbal component while silenced"};
   const sheet=resolveCharacter(hero),material=options.ignoreMaterial?undefined:components.m;

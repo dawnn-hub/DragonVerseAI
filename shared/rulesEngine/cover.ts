@@ -3,7 +3,7 @@ import type {HexCell,ObjectType} from "../mapEngine";
 import type {Battle} from "./battle";
 
 export type Cover=0|2|5|"total";
-export type SightMap={q:number;r:number;rows:string[];dark?:{playerRange:number;lights:(Hex&{radius:number})[]}};
+export type SightMap={q:number;r:number;rows:string[];voidCenter?:Hex;dark?:{playerRange:number;lights:(Hex&{radius:number})[]}};
 const barriers=new Set<ObjectType>(["boulder","ruins_wall","tent","shipwreck"]);
 const thick=new Set<ObjectType>(["tree_oak","tree_pine","rock_large","ruins_pillar","cave_stalagmite","statue","wagon"]);
 const low=new Set<ObjectType>(["tree_dead","rock_small","barrel","crate","well","altar","chest","cave_crystal"]);
@@ -100,9 +100,22 @@ export function visible(observer:Set<string>,target:Set<string>){
   return target.has("faerie_fire")||!["invisible","invisibility","greater_invisibility"].some(k=>target.has(k));
 }
 
+// Treat the void as an opaque footprint, never as physical cover. Ordinary
+// darkvision and nearby light cannot reveal a creature across it.
+export function crossesVoid(center:Hex,from:Hex,to:Hex){
+  const steps=hexDistance(from,to);
+  if(hexDistance(center,from)<=4||hexDistance(center,to)<=4)return true;
+  for(let i=1;i<steps;i++){
+    const h=round(from.q+(to.q-from.q)*i/steps,from.r+(to.r-from.r)*i/steps);
+    if(hexDistance(center,h)<=4)return true;
+  }
+  return false;
+}
+
 // Darkness is evaluated at the target. A combatant in shadow can see
 // someone in torchlight even when the reverse is not true.
 export function litOrInRange(map:SightMap|undefined,from:Hex,to:Hex,range=map?.dark?.playerRange??0){
+  if(map?.voidCenter&&crossesVoid(map.voidCenter,from,to))return false;
   return !map?.dark||hexDistance(from,to)*5<=range||map.dark.lights.some(light=>
     hexDistance(light,to)<=light.radius&&traceCover(map,light,to)!=="total");
 }
@@ -111,7 +124,9 @@ export function litOrInRange(map:SightMap|undefined,from:Hex,to:Hex,range=map?.d
 // Never mutate the terrain snapshot or leave light behind when a spell moves.
 export function spellLight(b:Pick<Battle,"sight"|"spellZone"|"frame">):SightMap|undefined{
   const map=b.sight,z=b.spellZone;
-  if(!map?.dark||!z||z.rounds<=0||b.frame.focus?.spellName!==z.name)return map;
+  if(!z||z.rounds<=0||b.frame.focus?.spellName!==z.name)return map;
+  if(z.name==="hunger of hadar"&&map)return {...map,voidCenter:z.center};
+  if(!map?.dark)return map;
   // Both bright and dim light allow sight. This check is for visibility only.
   const radius=z.name==="flaming sphere"?8:z.name==="moonbeam"?1:0;
   if(!radius)return map;

@@ -4,7 +4,7 @@ import {breakHiding} from "./scoutFeatures";
 import {dead} from "./firstAid";
 import {castZone,isZone,validateZoneTarget} from "./spellZones";
 import {inArea} from "@shared/rulesEngine/area";
-import {checkComponents} from "@shared/rulesEngine/components";
+import {checkComponents,spellComponents} from "@shared/rulesEngine/components";
 import {friendlyArea,thunderwavePush} from "./areaDamage";
 import {declareAttack} from "@shared/rulesEngine/abilities";
 import {resolveCharacter} from "@shared/rulesEngine/character";
@@ -130,7 +130,7 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
       "Metamagic unavailable");
     if(meta.name==="Extended Spell")requireRule((spell.duration??0)>=10,"Extended Spell needs a duration of at least a minute");
   }
-  const components=getSpellByName(name)?.components;
+  const components=spellComponents(name);
   // Missing metadata defaults to verbal, except known nonverbal legacy spells.
   const verbal=components?!!components.v:name!=="ice knife";
   if(!releasing)requireRule(!f.raging&&(!verbal||meta?.name==="Subtle Spell"||!active(f.conditions).has("silenced")),"Cannot cast right now");
@@ -393,7 +393,7 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
       applied=true;
     }else if(dice&&damage&&def){
       const label=projectiles?name+" "+(index+1):name;
-      if(name==="magic missile"&&(active(a.conditions).has("shield")||mageShield(b,hero,a,r))){
+      if(name==="magic missile"&&(active(a.conditions).has("shield")||mageShield(b,hero,a,r,releasing?undefined:c.counterTier))){
         log(info.name+" · Shield blocks "+label);
         continue;
       }
@@ -402,7 +402,7 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
       if(attack){
         const vision=attackVision(b,self,a);
         if(!releasing)declareAttack(b,r.events);
-        const hit=r.attack({...vision,castShield:()=>mageShield(b,hero,a,r),parry:spell.attackType==="melee"?vision.parry:undefined,actor:hero.name,weapon:label,target:def.name,ac:def.ac,cover,close:feet(b.position,a.position)<=5,
+        const hit=r.attack({...vision,castShield:()=>mageShield(b,hero,a,r,releasing?undefined:c.counterTier),parry:spell.attackType==="melee"?vision.parry:undefined,actor:hero.name,weapon:label,target:def.name,ac:def.ac,cover,close:feet(b.position,a.position)<=5,
           mods:[{name:ability,value:mod},{name:"Proficiency",value:prof},{name:"Equipment",value:gear.spellAttackBonus}],attacker:f.conditions,defender:a.conditions,
           disadvantages:[...grapplePenalty(b.rules.edition,f.conditions,a.id),...(spell.attackType==="ranged"&&threatened?["enemy within 5 ft"]:[])]});
         if(releasing)breakHiding(b);

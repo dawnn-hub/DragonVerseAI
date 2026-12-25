@@ -122,7 +122,7 @@ function getSpellDetails(spellName: string) {
 function requiresTarget(spellName: string): boolean {
   const details = getSpellDetails(spellName);
   if (!details) return true;
-  if (["spike growth","call lightning","spirit guardians","dispel magic","moonbeam","cloud of daggers","create bonfire","flaming sphere"].includes(spellName.toLowerCase().replace(/[-_]/g," "))) return false;
+  if (["hunger of hadar","spike growth","call lightning","spirit guardians","dispel magic","moonbeam","cloud of daggers","create bonfire","flaming sphere"].includes(spellName.toLowerCase().replace(/[-_]/g," "))) return false;
   if (details.type === "healing" || details.type === "buff") return false;
   return details.targetType === 'creature' || details.targetType === 'area';
 }

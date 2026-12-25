@@ -28,7 +28,11 @@ Spirit Guardians follows its caster and protects visible companions automaticall
 
 Mages can use Mage Armor, Greater Invisibility, Shield, Counterspell, Magic Missile and Fireball. The single-player AI limits Fireball to one attempt after the opening round against a healthy group. The Mage can switch missiles to a companion when the hero is unavailable or protected. Eldric can automatically use Shield or Counterspell and Pip can use Uncanny Dodge. These reactions compete for the same reaction budget as opportunity attacks.
 
-Open combat work includes manual player interruption of reactive Mage Shield, broader enemy spellbooks, generalized Ready triggers, other ongoing spells including Web, Entangle, Hunger of Hadar and Wall of Force, source-specific visibility, mounted combat, summons, additional component data and remaining subclass and monster mechanics. The revised rules remain a preview. No catalog count certifies full rules coverage.
+Hunger of Hadar uses a 20-foot radius on the ground grid, difficult terrain, automatic cold damage at turn start and a Dexterity save against acid at turn end. The Inn treats the void as opaque to ordinary vision and darkvision, including sight across the area. Blindsight works within its range. The void does not provide physical cover. The map uses one hex per creature and does not model partial immersion of large bodies.
+
+The player can protect an action spell against Mage Shield as well as Counterspell using the preselected guard slot. The first eligible interruption uses the reaction. Lightning Lure and Infestation now share the same component data for hand checks and spell perception.
+
+Open combat work includes manual decisions during reactive spell chains, broader enemy spellbooks, generalized Ready triggers, other ongoing spells including Web, Entangle and Wall of Force, source-specific visibility, mounted combat, summons, additional component data and remaining subclass and monster mechanics. The revised rules remain a preview. No catalog count certifies full rules coverage.
 
 Combat remains the priority. Run `npm run test:combat` for deterministic command, damage, spell, reaction, class, recovery and boss checks. Run `npm run check` separately. On a disposable PostgreSQL server, point TEST_ORIGIN at the test application and run `node --import tsx tests/weaponStrikes.mjs` and `node --import tsx tests/innBosses.mjs` to exercise the HTTP transactions. These tests create accounts and characters.
 

@@ -1017,7 +1017,7 @@ export function SoloExploration({
   if(hazard&&hazard.name!=="call lightning"&&hazard.name!=="witch bolt"){
     const q=offsetQ+hazard.center.q,r=offsetR+hazard.center.r;
     footprint.add(hexKey(q,r));
-    const radius=hazard.name==="spirit guardians"?3:hazard.name==="spike growth"?4:0;
+    const radius=hazard.name==="spirit guardians"?3:["spike growth","hunger of hadar"].includes(hazard.name)?4:0;
     if(radius)for(let dq=-radius;dq<=radius;dq++)for(let dr=-radius;dr<=radius;dr++)
       if(hexDistance(0,0,dq,dr)<=radius)footprint.add(hexKey(q+dq,r+dr));
     if(hazard.name==="moonbeam"||hazard.name==="flaming sphere")

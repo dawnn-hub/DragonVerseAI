@@ -1,6 +1,6 @@
 // node --import tsx tests/innComponents.mjs
 import assert from "node:assert/strict";
-import {componentFailure,checkComponents} from "../shared/rulesEngine/components.ts";
+import {componentFailure,checkComponents,spellComponents} from "../shared/rulesEngine/components.ts";
 import {resolveCharacter} from "../shared/rulesEngine/character.ts";
 import {castSpell} from "../server/battleSpells.ts";
 import {mistyStep,stepSources} from "../server/mistyStep.ts";
@@ -29,6 +29,20 @@ const wizard={...cleric,class:"wizard",int:18,inventory:[],spells:{
 assert.equal(checkComponents(wizard,b,"mage armor").legacyPouch,true);
 const pouch={name:"Component Pouch",type:"gear",quantity:0};
 assert.match(check("mage armor",{...wizard,inventory:[pouch]}),/pouch/);
+{
+  const full={...wizard,inventory:[blade,shield]};
+  const silenced={...b,frame:{conditions:[{id:"silenced",duration:1}]}};
+  assert.equal(check("Lightning Lure",full),undefined);
+  assert.match(componentFailure(full,silenced,"lightning-lure"),/verbal/);
+  assert.equal(componentFailure(full,silenced,"lightning lure",{subtle:true}),undefined);
+  const empty={...wizard,inventory:[pouch]};
+  assert.match(check("Infestation",empty),/living flea/);
+  assert.match(componentFailure(empty,silenced,"Infestation",{subtle:true}),/living flea/);
+  assert.equal(check("Infestation",{...wizard,inventory:[pouch,{name:"Living Flea",quantity:1}]}),undefined);
+  assert.equal(spellComponents("Infestation").m,"living flea");
+  assert.equal(spellComponents("Ice Knife").v,undefined);
+  assert.equal(spellComponents("Counterspell").s,true);
+}
 assert.match(check("mage armor",{...wizard,inventory:[{name:"Holy Symbol",type:"focus"}]}),/pouch/);
 assert.equal(check("mage armor",{...wizard,inventory:[{name:"Arcane Focus (Crystal)",quantity:1}]}),undefined);
 assert.match(check("chromatic orb",{...wizard,inventory:[{name:"Diamond",value:"49 gp",quantity:2}]}),/50 gp/);

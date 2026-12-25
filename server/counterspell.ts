@@ -28,7 +28,7 @@ function spend(b:Battle,a:Actor,tier:number){
 
 // Shield has verbal and somatic components and no sight requirement. The
 // caller supplies the trigger: a blockable hit or a Magic Missile target.
-export function mageShield(b:Battle,hero:Character,a:Actor,r:Engine){
+export function mageShield(b:Battle,hero:Character,a:Actor,r:Engine,counterTier?:number){
   if(b.rules.edition!=="2014"||!mage(b,a)||!a.currentHp||b.spentReactions?.includes(a.id))return false;
   const ids=active(a.conditions);
   if(cannotAct(ids)||ids.has("silenced")||ids.has("surprised")||ids.has("slow")||
@@ -37,7 +37,7 @@ export function mageShield(b:Battle,hero:Character,a:Actor,r:Engine){
   if(!tier)return false;
   spend(b,a,tier);
   (b.spentReactions??=[]).push(a.id);
-  const interrupted=companionCounter(b,hero,r,a,"Shield",tier);
+  const interrupted=guardReaction(b,hero,r,a,"Shield",tier,counterTier);
   reveal(b,a,hero.id,false);
   if(interrupted)return false;
   a.conditions.push({id:"shield",name:"Shield",duration:-1,source:a.id,spellLevel:tier});
@@ -63,9 +63,46 @@ function interrupt(r:Engine,caster:string,tier:number,target:string,level:number
 // reaction on that same turn in the 2014 rules.
 export function guardTiers(b:Battle,hero:Character){
   if(b.phase!=="player"||b.rules.edition!=="2014"||b.frame.casts?.bonusSpell)return [];
-  const a=b.frame.enemies.find(a=>mage(b,a)&&a.currentHp&&!b.spentReactions?.includes(a.id)&&
-    remaining(b,a,3)>0&&within(b,a,60)&&sees(b,a,observer(b)));
-  return a?choices(b,hero,a).tiers:[];
+  for(const a of b.frame.enemies){
+    if(!mage(b,a)||!a.currentHp||b.spentReactions?.includes(a.id))continue;
+    const ids=active(a.conditions);
+    if(cannotAct(ids)||ids.has("surprised")||ids.has("slow")||ids.has("no_reactions"))continue;
+    const counter=remaining(b,a,3)>0&&sees(b,a,observer(b));
+    const shield=!ids.has("silenced")&&!ids.has("shield")&&[1,2,3,4,5].some(t=>remaining(b,a,t)>0);
+    if(counter||shield){
+      const tiers=choices(b,hero,a).tiers;
+      if(tiers.length)return tiers;
+    }
+  }
+  return [];
+}
+
+function counterModifier(hero:Character){
+  const source=spellSource(hero,"counterspell",3,"2014")!;
+  const ability=getSpellcastingInfo(source)?.spellcastingAbility??"INT";
+  const levels=classLevels(hero),prof=getProficiencyBonus(hero.level);
+  const sub=(hero.classFeatures as ClassFeatures|null)?.subclasses?.wizard??hero.subclass;
+  const abjurer=levels.wizard>=10&&/^(school of )?abjuration$/i.test(sub??"");
+  return getAbilityMod(hero[ability.toLowerCase() as "int"|"wis"|"cha"]??10)+
+    (abjurer?prof:levels.bard>=2?Math.floor(prof/2):0);
+}
+
+// Guarding a player cast is an opt-in reaction, not a reserved slot. A
+// companion may still respond if the player declined or failed the check.
+function guardReaction(b:Battle,hero:Character,r:Engine,a:Actor,spell:string,tier:number,counterTier?:number){
+  if(counterTier&&b.phase==="player"&&!b.frame.casts?.bonusSpell&&choices(b,hero,a).tiers.includes(counterTier)){
+    hero.spells=consumeBudget(hero,counterTier,"2014");
+    b.reacted=true;
+    b.frame.casts={slotSpell:true,bonusSpell:false};
+    reveal(b,b.frame,hero.id,false);
+    breakHiding(b);
+    if(counterTier>=tier){
+      r.events.push({kind:"reaction",message:hero.name+" · Counterspell level "+counterTier+" stops the Mage’s "+spell});
+      return true;
+    }
+    if(interrupt(r,hero.name,counterTier,spell,tier,counterModifier(hero),active(b.frame.conditions)))return true;
+  }
+  return companionCounter(b,hero,r,a,spell,tier);
 }
 
 export function enemyCounter(b:Battle,hero:Character,name:string,tier:number,r:Engine,counterTier?:number){
@@ -77,17 +114,7 @@ export function enemyCounter(b:Battle,hero:Character,name:string,tier:number,r:E
       !within(b,a,60)||!sees(b,a,observer(b)))continue;
     spend(b,a,3);
     (b.spentReactions??=[]).push(a.id);
-    if(counterTier&&!b.frame.casts?.bonusSpell&&choices(b,hero,a).tiers.includes(counterTier)){
-      hero.spells=consumeBudget(hero,counterTier,"2014");
-      b.reacted=true;
-      b.frame.casts={slotSpell:true,bonusSpell:false};
-      reveal(b,a,hero.id,false);
-      reveal(b,b.frame,hero.id,false);
-      breakHiding(b);
-      r.events.push({kind:"reaction",message:hero.name+" · Counterspell level "+counterTier+" stops the Mage’s Counterspell"});
-      continue;
-    }
-    const interrupted=companionCounter(b,hero,r,a,"Counterspell",3);
+    const interrupted=guardReaction(b,hero,r,a,"Counterspell",3,counterTier);
     reveal(b,a,hero.id,false);
     if(interrupted)continue;
     if(interrupt(r,"Mage",3,name,tier,3,ids))return true;
@@ -156,14 +183,7 @@ export function resolveCounter(b:Battle,hero:Character,tier:number|null,r:Engine
       r.events.push({kind:"reaction",message:"Shield · level "+p.shield+" slot · all darts blocked"});
       return;
     }
-    const source=spellSource(hero,"counterspell",3,"2014")!;
-    const ability=getSpellcastingInfo(source)?.spellcastingAbility??"INT";
-    const levels=classLevels(hero),prof=getProficiencyBonus(hero.level);
-    const sub=(hero.classFeatures as ClassFeatures|null)?.subclasses?.wizard??hero.subclass;
-    const abjurer=levels.wizard>=10&&/^(school of )?abjuration$/i.test(sub??"");
-    const mod=getAbilityMod(hero[ability.toLowerCase() as "int"|"wis"|"cha"]??10)+
-      (abjurer?prof:levels.bard>=2?Math.floor(prof/2):0);
-    if(interrupt(r,hero.name,tier!,p.spell,p.tier,mod,active(b.frame.conditions))){
+    if(interrupt(r,hero.name,tier!,p.spell,p.tier,counterModifier(hero),active(b.frame.conditions))){
       reveal(b,a,hero.id,false);
       return;
     }

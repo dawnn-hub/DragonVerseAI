@@ -1,6 +1,6 @@
 import {hexDistance} from "@shared/combatAI";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
-import {coverBetween,visible,litOrInRange,spellLight} from "@shared/rulesEngine/cover";
+import {crossesVoid,coverBetween,visible,litOrInRange,spellLight} from "@shared/rulesEngine/cover";
 import {active,cannotAct} from "@shared/rulesEngine/resolution";
 import type {Battle,Frame} from "@shared/rulesEngine/battle";
 
@@ -19,6 +19,9 @@ export function sees(b:Battle,from:Actor,to:Actor){
   if(own.has("unconscious"))return false;
   if(senses?.blindsight&&distance<=senses.blindsight)return true;
   if(own.has("blinded")||own.has("blindness"))return false;
+  const zone=b.spellZone;
+  if(zone?.name==="hunger of hadar"&&zone.rounds>0&&b.frame.focus?.spellName===zone.name&&
+    crossesVoid(zone.center,from.position,to.position))return false;
   if(senses?.truesight&&distance<=senses.truesight)return true;
   if(!visible(own,target))return false;
   const dark=b.sight?.dark;

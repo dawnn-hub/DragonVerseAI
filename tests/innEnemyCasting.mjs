@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import {advanceBattle} from "../server/battleEngine.ts";
 import {monsterDamage} from "../server/monsterDamage.ts";
 import {planEnemySpell} from "../server/enemySpells.ts";
-import {enemyCast,enemyCounter,mageShield} from "../server/counterspell.ts";
+import {enemyCast,enemyCounter,mageShield,guardTiers} from "../server/counterspell.ts";
 import {createResolver} from "../shared/rulesEngine/resolution.ts";
 import {sees,observer} from "../server/battleVision.ts";
 
@@ -272,4 +272,50 @@ test("A companion can interrupt Mage Shield, without refunding the Mage's slot o
   assert.deepEqual(b.spentReactions,[mage.id,ally.id]);
   assert.equal(b.effects["mage:mage-id:1"],1);
   assert.equal(mage.conditions.length,0);
+});
+
+function guardFixture(){
+  const f=againstMage();
+  f.mage.position.q=12;
+  f.b.effects={"mage:mage-id:3":3};
+  return f;
+}
+
+test("The player's selected guard interrupts Shield once across all darts",()=>{
+  const {b,pc,mage,run}=guardFixture();
+  assert.deepEqual(guardTiers(b,pc),[3,4]);
+  const events=run({kind:"cast",spell:"Magic Missile",tier:1,target:mage.id,counterTier:3});
+  assert.equal(mage.currentHp,34);
+  assert.equal(mage.conditions.length,0);
+  assert.deepEqual(pc.spells.slotsUsed,{1:1,3:1});
+  assert.deepEqual(b.spentReactions,[mage.id]);
+  assert.equal(b.reacted,true);
+  assert.equal(b.effects["mage:mage-id:1"],1);
+  assert.equal(events.filter(e=>e.message?.includes("stops the Mage’s Shield")).length,1);
+});
+
+test("An upcast Shield requires a Counterspell check even on an otherwise successful spell attack",()=>{
+  for(const check of [9,10]){
+    const {b,pc,mage,run}=guardFixture();
+    Object.assign(b.effects,{"mage:mage-id:1":4,"mage:mage-id:2":3});
+    const dice=[6,check];
+    run({kind:"cast",spell:"Fire Bolt",tier:0,target:mage.id,counterTier:3},n=>n===20?dice.shift():1);
+    assert.equal(dice.length,0);
+    assert.equal(mage.currentHp,check===9?40:38);
+    assert.equal(b.effects["mage:mage-id:4"],1);
+    assert.deepEqual(pc.spells.slotsUsed,{3:1});
+    assert.equal(b.reacted,true);
+    assert.equal(b.frame.casts.slotSpell,true);
+  }
+});
+
+test("Guard cannot reach an out-of-range Shield and costs nothing for an unshieldable hit",()=>{
+  for(const [q,face] of [[13,6],[12,20]]){
+    const {b,pc,mage,run}=guardFixture();
+    mage.position.q=q;
+    run({kind:"cast",spell:"Fire Bolt",tier:0,target:mage.id,counterTier:3},n=>n===20?face:1);
+    assert.deepEqual(pc.spells.slotsUsed,{});
+    assert.equal(!!b.reacted,false);
+    assert.equal(mage.currentHp,q===13?40:36);
+  }
 });

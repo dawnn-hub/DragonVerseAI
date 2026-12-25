@@ -16,12 +16,13 @@ import {monsterDamage} from "./monsterDamage";
 type Engine=ReturnType<typeof createResolver>;
 type Zone=NonNullable<Battle["spellZone"]>;
 const bonfire="create bonfire",moon="moonbeam",daggers="cloud of daggers",sphere="flaming sphere";
-const spikes="spike growth";
+const spikes="spike growth",hadar="hunger of hadar";
+const difficult=(z:Zone)=>z.name===spikes||z.name===hadar;
 const witch="witch bolt";
 const guardians="spirit guardians",lightning="call lightning";
 const log=(r:Engine,message:string)=>r.events.push({kind:"effect",message});
-export const isZone=(name:string,edition:string)=>edition==="2014"&&[moon,daggers,bonfire,sphere,guardians,lightning,spikes].includes(name);
-const inside=(z:Zone,p:Hex)=>hexDistance(z.center,p)<=(z.name===spikes?4:z.name===guardians?3:z.name===moon||z.name===sphere?1:0);
+export const isZone=(name:string,edition:string)=>edition==="2014"&&[moon,daggers,bonfire,sphere,guardians,lightning,spikes,hadar].includes(name);
+const inside=(z:Zone,p:Hex)=>hexDistance(z.center,p)<=(difficult(z)?4:z.name===guardians?3:z.name===moon||z.name===sphere?1:0);
 function current(b:Battle){
   const z=b.spellZone;
   if(!z)return;
@@ -58,11 +59,11 @@ export function checkWitchBolt(b:Battle,events:Trace,otherAction=false){
 // generated encounter map immutable and leave blocked cells unchanged.
 export function spikeCost(b:Battle,to:Hex,base:number){
   const z=current(b);
-  return base&&z?.name===spikes&&inside(z,to)&&coverBetween(b,z.center,to)!=="total"?Math.max(base,10):base;
+  return base&&z&&difficult(z)&&inside(z,to)&&coverBetween(b,z.center,to)!=="total"?Math.max(base,10):base;
 }
 export function spikeTerrain(b:Battle,map:Record<string,number>,id="player"){
   const z=current(b);
-  if(z?.name!==spikes||z.unaware?.includes(id))return map;
+  if(!z||!difficult(z)||z.unaware?.includes(id))return map;
   const costs={...map};
   for(let q=z.center.q-4;q<=z.center.q+4;q++)for(let r=z.center.r-4;r<=z.center.r+4;r++){
     const to={q,r},k=key(to);
@@ -80,7 +81,7 @@ function protectedFromAura(b:Battle,z:Zone,id:string,p:Hex){
 export function zonePath(b:Battle,id:string,path:Hex[],map:Record<string,number>,budget:number){
   const z=current(b);
   let prior=position(b,id),spent=0;
-  if(z?.name===spikes){
+  if(z&&difficult(z)){
     for(let i=0;i<path.length;i++){
       spent+=spikeCost(b,path[i],map[key(path[i])]??5);
       if(spent>budget)return path.slice(0,i);
@@ -97,7 +98,7 @@ export function zonePath(b:Battle,id:string,path:Hex[],map:Record<string,number>
   return path;
 }
 
-function damage(b:Battle,hero:Character,r:Engine,z:Zone,id:string){
+function damage(b:Battle,hero:Character,r:Engine,z:Zone,id:string,end=false){
   const p=position(b,id);
   if(!p||!inside(z,p)||dead(b,id))return;
   if(z.name===guardians&&protectedFromAura(b,z,id,p))return;
@@ -105,19 +106,25 @@ function damage(b:Battle,hero:Character,r:Engine,z:Zone,id:string){
   if(enemy&&!enemy.currentHp)return;
   const spell=getSpellEffect(z.name);
   if(!spell?.damage)return;
-  const type=z.name===guardians&&z.damageType==="necrotic"?"necrotic":spell.damage.type;
-  const count=z.name===spikes?2:z.name===moon||z.name===sphere||z.name===guardians?z.tier:z.name===daggers?2*z.tier:
+  // In 2014 Hadar has two independent effects. Neither scales by slot.
+  // The cold is automatic and only the end-of-turn acid allows a save.
+  const cover=z.name===hadar?coverBetween(b,z.center,p):0;
+  if(cover==="total")return;
+  const stat=z.name===hadar&&!end?undefined:spell.save;
+  const type=z.name===hadar&&end?"acid":z.name===guardians&&z.damageType==="necrotic"?"necrotic":spell.damage.type;
+  const count=z.name===spikes||z.name===hadar?2:z.name===moon||z.name===sphere||z.name===guardians?z.tier:z.name===daggers?2*z.tier:
     1+Number(hero.level>=5)+Number(hero.level>=11)+Number(hero.level>=17);
-  const amount=r.roll(z.name,spell.damage.sides,count,0).total;
+  const label=z.name===hadar?z.name+" · "+type:z.name;
+  const amount=r.roll(label,spell.damage.sides,count,0).total;
   if(enemy){
     const def=b.monsters.find(m=>m.id===id)!;
-    const m=MONSTER_REGISTRY[def.template],stat=spell.save;
-    const saved=!!stat&&r.save(def.name,stat,m.savingThrows?.[stat]??getAbilityMod(m.abilityScores[stat]),z.dc,enemy.conditions);
+    const m=MONSTER_REGISTRY[def.template];
+    const saved=!!stat&&r.save(def.name,stat,m.savingThrows?.[stat]??getAbilityMod(m.abilityScores[stat]),z.dc,enemy.conditions,cover);
     if(saved&&!spell.saveHalf)return;
     monsterDamage(b,enemy)(r,[{name:z.name,type,dice:String(amount),magic:true}],{half:saved});
     log(r,def.name+" · "+z.name+" · "+enemy.currentHp+" HP remaining");
   }else{
-    friendlyArea(b,hero,r,{...spell,damage:{...spell.damage,type},areaOfEffect:spell.areaOfEffect??{type:"cube",size:5}},
+    friendlyArea(b,hero,r,{...spell,save:stat,damage:{...spell.damage,type},areaOfEffect:spell.areaOfEffect??{type:"cube",size:5}},
       amount,z.dc,z.name,z.center,()=>true,undefined,undefined,id);
     current(b); // Concentration can break on the caster's own damage.
   }
@@ -210,7 +217,7 @@ export function zoneStart(b:Battle,hero:Character,r:Engine,id:string){
 export function zoneEnter(b:Battle,hero:Character,r:Engine,id:string,prior:Hex,teleported=false){
   const z=current(b),p=position(b,id);
   if(z?.name===witch){checkWitchBolt(b,r.events);return;}
-  if(!z||z.name===sphere||z.name===lightning||!p||z.entered.includes(id))return;
+  if(!z||z.name===sphere||z.name===lightning||z.name===hadar||!p||z.entered.includes(id))return;
   if(z.name===spikes){
     // Every edge of normal or forced travel is resolved separately. A
     // teleport covers no ground and merely standing here is harmless.
@@ -229,9 +236,9 @@ export function zoneEnter(b:Battle,hero:Character,r:Engine,id:string,prior:Hex,t
 
 export function zoneEnd(b:Battle,hero:Character,r:Engine,id:string){
   const z=current(b);
-  if(!z||(z.name!==bonfire&&z.name!==sphere)||z.entered.includes("end:"+id))return;
+  if(!z||(z.name!==bonfire&&z.name!==sphere&&z.name!==hadar)||z.entered.includes("end:"+id))return;
   z.entered.push("end:"+id);
-  damage(b,hero,r,z,id);
+  damage(b,hero,r,z,id,true);
 }
 
 function occupants(b:Battle){

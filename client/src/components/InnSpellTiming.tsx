@@ -40,14 +40,14 @@ type Token={name:string;position:Hex;friendly:boolean};
 export function ZoneAim({origin,initial,tokens,spell,moving,close,submit,busy,focus,sight}:{
   origin:Hex;initial:Hex;tokens:Token[];spell:string;moving:boolean;close:()=>void;submit:(to:Hex)=>void;
   busy:boolean;focus?:string;sight?:Battle["sight"]}){
-  const spikes=spell.toLowerCase()==="spike growth";
+  const wide=["spike growth","hunger of hadar"].includes(spell.toLowerCase());
   const bolt=spell.toLowerCase()==="call lightning";
   const moon=spell.toLowerCase()==="moonbeam";
   const sphere=spell.toLowerCase()==="flaming sphere";
-  const range=spikes?30:sphere&&moving?6:moon&&!moving?24:12;
+  const range=wide?30:sphere&&moving?6:moon&&!moving?24:12;
   const [center,choose]=useState(hexDistance(origin,initial)<=range?initial:origin);
   const [view,pan]=useState(center);
-  const near=tokens.filter(t=>hexDistance(t.position,center)<=(spikes?4:moon||sphere||bolt?1:0));
+  const near=tokens.filter(t=>hexDistance(t.position,center)<=(wide?4:moon||sphere||bolt?1:0));
   const legal=hexDistance(origin,center)<=range;
   return <Dialog open onOpenChange={open=>{if(!open)close()}}><DialogContent className="max-h-[95vh] overflow-y-auto">
     <DialogTitle className="capitalize">{bolt?"Aim ":moving?"Move ":"Place "}{spell}</DialogTitle>
@@ -58,7 +58,7 @@ export function ZoneAim({origin,initial,tokens,spell,moving,close,submit,busy,fo
         const q=i%11-5,r=Math.floor(i/11)-5,to={q:view.q+q,r:view.r+r};
         if(Math.abs(q+r)>5)return null;
         const token=tokens.find(t=>hexDistance(t.position,to)===0);
-        const affected=hexDistance(center,to)<=(spikes?4:moon||sphere||bolt?1:0);
+        const affected=hexDistance(center,to)<=(wide?4:moon||sphere||bolt?1:0);
         const label=token?.name??(moving&&!hexDistance(origin,to)?bolt?"Storm":sphere?"Orb":"Beam":"");
         const tile=sight?.rows[to.r-sight.r]?.[to.q-sight.q];
         const disabled=hexDistance(origin,to)>range||tile==="#"||!!sight&&!tile;

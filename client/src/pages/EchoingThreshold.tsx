@@ -5589,7 +5589,7 @@ export default function EchoingThreshold() {
       }
       if(combatState.battleEdition==="2014"&&slug==="spirit guardians")
         return playerAction({kind:"cast",spell:slug,tier:castLevel,target:"player"});
-      if(combatState.battleEdition==="2014"&&["spike growth","call lightning","moonbeam","cloud of daggers","create bonfire","flaming sphere"].includes(slug)){
+      if(combatState.battleEdition==="2014"&&["hunger of hadar","spike growth","call lightning","moonbeam","cloud of daggers","create bonfire","flaming sphere"].includes(slug)){
         aimZone({spell:slug,tier:castLevel,moving:false});
         return false;
       }
@@ -6407,7 +6407,7 @@ export default function EchoingThreshold() {
                   <option value={0}>Off</option>
                   {combatState.guardTiers.map(t=><option key={t} value={t}>Counterspell · Level {t}</option>)}
                 </select>
-                {!!protect&&<span className="block">Uses your reaction and a separate slot only if the Mage counters.</span>}
+                {!!protect&&<span className="block">Uses your reaction and a separate slot against an eligible Mage Counterspell or Shield.</span>}
               </label>}
               {!!combatState.readyOptions?.length&&<ReadyMenu options={combatState.readyOptions} busy={turnBusy}
                 focus={combatState.playerConcentration?.spellName} submit={playerAction}/>}
