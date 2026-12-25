@@ -516,3 +516,139 @@ test("an interrupted Fire Elemental attack only rolls its remaining Touch on res
   assert.equal(saved.frame.hp,118); // 7 + 15 Touch damage, one 10-point burn at turn start
   assert.ok(!saved.pending&&!saved.sequence);
 });
+
+import {webbed} from "../server/spiderWeb.ts";
+function spinner(q=6,pc=hero){
+  const {a,b,run}=skirmish("spider",q,26,pc);
+  Object.assign(b.monsters[0],{name:"Giant Spider",ac:14,maxHp:26});
+  b.initiative.combatants[1].name="Giant Spider";
+  return {a,b,run,turn:(face=12)=>{run("end");return run("advance",face);}};
+}
+test("Giant Spider uses a non-damaging ranged Web at 30/60 feet, including while slowed",()=>{
+  for(const q of [2,6,7,12]){
+    const {a,b,turn}=spinner(q);
+    a.conditions.push({id:"slow",name:"Slow",duration:3,source:"pc"});
+    b.frame.temp=8;
+    b.frame.focus={spellName:"Fog Cloud",spellLevel:1,roundsCast:0};
+    const log=turn(20);
+    assert.equal(a.position.q,q);
+    assert.equal(attacksIn(log).length,1);
+    const [roll]=log.filter(e=>e.kind==="roll");
+    assert.match(roll.name,/Web.*Attack \+5/);
+    assert.equal(roll.faces.length,q>6?2:1);
+    assert.equal(log.filter(e=>e.kind==="roll").length,1);
+    assert.deepEqual(b.webSpent,["e"]);
+    assert.deepEqual(b.webbing.player,{source:"e",hp:5});
+    assert.equal(b.frame.hp,150);
+    assert.equal(b.frame.temp,8);
+    assert.equal(b.frame.focus.spellName,"Fog Cloud");
+    assert.equal(b.frame.conditions.filter(c=>c.id==="restrained").length,1);
+  }
+});
+test("Web respects cover, range and sight. Adjacent spiders bite and hatchlings and preview keep their melee routine",()=>{
+  for(const mode of ["half","wall","invisible","far","adjacent","preview","hatchling"]){
+    const {a,b,turn}=spinner(mode==="far"?20:mode==="adjacent"?1:4);
+    if(mode==="half")b.sight={q:0,r:0,rows:["..2.."]};
+    if(mode==="wall")b.sight={q:0,r:0,rows:["..#.."]};
+    if(mode==="invisible")b.frame.conditions.push({id:"invisibility",source:"pc",duration:4});
+    if(mode==="wall"||mode==="invisible")a.conditions.push({id:"restrained",source:"pc",duration:4});
+    if(mode==="preview")b.rules.edition="2024";
+    if(mode==="hatchling")b.monsters[0].template="spiderling";
+    const log=turn(7);
+    if(mode==="half"){
+      assert.match(attacksIn(log)[0].message,/Web.*cover \+2.*MISS/);
+      assert.deepEqual(b.webSpent,["e"]);
+    }else assert.equal(b.webSpent,undefined,mode);
+    assert.equal(webbed(b,"player"),false,mode);
+    if(["preview","hatchling","adjacent"].includes(mode))assert.match(attacksIn(log)[0].message,/Bite/);
+  }
+});
+test("a missed Web recharges only on 5 or 6 at the next spider turn and never spends a second action",()=>{
+  for(const face of [4,5,6]){
+    const {a,b,turn}=spinner(12);
+    turn(1);
+    assert.deepEqual(b.webSpent,["e"]);
+    const log=turn(face);
+    const dice=log.filter(e=>e.kind==="roll");
+    assert.match(dice[0].name,/Web recharge/);
+    assert.equal(dice[0].sides,6);
+    assert.equal(dice.filter(e=>e.sides===6).length,1);
+    assert.equal(attacksIn(log).length,face===4?0:1);
+    assert.equal(a.position.q,face===4?6:12);
+    assert.deepEqual(b.webSpent,["e"]);
+  }
+  const {a,b,turn}=spinner(5);
+  turn();
+  const log=turn(6);
+  assert.equal(b.webSpent,undefined);
+  assert.equal(a.position.q,1);
+  assert.match(attacksIn(log)[0].message,/Bite/);
+  assert.ok(webbed(b,"player"));
+});
+test("Web spends its recharge before a Shield prompt, with no Deflect or Dodge and no reroll on reload",()=>{
+  for(const choice of ["pass","shield"]){
+    const pc={...hero,class:"rogue",spells:{prepared:["Shield"],slotsMax:{1:1},slotsUsed:{}}};
+    const {b,turn,run}=spinner(4,pc);
+    turn(8);
+    assert.equal(b.pending.attack,"Web");
+    assert.ok(b.pending.shield&&!b.pending.dodge&&!b.pending.deflect);
+    assert.deepEqual(b.webSpent,["e"]);
+    assert.equal(webbed(b,"player"),false);
+    assert.throws(()=>run({kind:"react",choice:"dodge"}));
+    assert.throws(()=>run({kind:"react",choice:"deflect"}));
+    const saved=JSON.parse(JSON.stringify({b,pc}));
+    const cmd={kind:"react",choice};
+    const log=run(cmd);
+    assert.deepEqual(advanceBattle(saved.b,road,saved.pc,cmd,()=>assert.fail("No rerolls")).events,log);
+    assert.deepEqual(b.webSpent,["e"]);
+    assert.equal(b.phase,"player");
+    assert.equal(webbed(b,"player"),choice==="pass");
+    assert.equal(b.frame.hp,150);
+    assert.equal(pc.spells.slotsUsed[1]??0,choice==="shield"?1:0);
+  }
+  const monk=spinner(4,{...hero,class:"monk"});
+  monk.turn(14);
+  assert.ok(!monk.b.pending&&webbed(monk.b,"player"));
+});
+test("a Web shot triggers readied weapon responses after resolution, including a miss",()=>{
+  const {b,run}=spinner(5,archer());
+  run({kind:"ready",range:30,trigger:"afterAttack"});
+  run("end");
+  run("advance",1);
+  assert.ok(b.opportunity?.readied);
+  assert.deepEqual(b.sequence.weapons,[]);
+  const log=run({kind:"opportunity",choice:"pass"});
+  assert.equal(log.filter(e=>e.kind==="roll").length,0);
+  assert.deepEqual(b.webSpent,["e"]);
+  assert.ok(!b.sequence&&b.phase==="player");
+});
+import {innParty} from "../shared/innParty.ts";
+test("recruit Shield can stop Web but a rogue preserves Uncanny Dodge on this harmless hit",()=>{
+  for(const cls of ["Wizard","Rogue"]){
+    const {b,turn}=spinner(6);
+    const npc=innParty(8).find(n=>n.class===cls);
+    const id="companion-"+npc.id;
+    const ally={id,position:{q:2,r:0},conditions:[],currentHp:npc.maxHp,temporaryHp:2};
+    b.frame.party.push(ally);
+    b.initiative.combatants.push({id,name:npc.name,type:"companion",initiative:1,isActive:true,maxHp:npc.maxHp});
+    b.partyResources[id]={wind:false,used:{}};
+    turn(npc.ac-5);
+    assert.deepEqual(b.webSpent,["e"]);
+    assert.equal(!!b.spentReactions?.includes(id),cls==="Wizard");
+    assert.equal(webbed(b,id),cls==="Rogue");
+    assert.equal(ally.currentHp,npc.maxHp);
+    assert.equal(ally.temporaryHp,2);
+  }
+});
+test("a spent, stunned spider rolls recharge once on its own turn without restoring its neighbor's Web",()=>{
+  const {b,a,turn}=spinner();
+  a.conditions.push({id:"stunned",name:"Stunned",source:"pc",duration:3});
+  b.frame.enemies.push({...a,id:"other",position:{q:8,r:0},conditions:[]});
+  b.monsters.push({...b.monsters[0],id:"other"});
+  b.initiative.combatants.push({...b.initiative.combatants[1],id:"other"});
+  b.webSpent=["e","other"];
+  const log=turn(5);
+  assert.equal(log.filter(e=>e.kind==="roll"&&e.sides===6).length,1);
+  assert.equal(attacksIn(log).length,0);
+  assert.deepEqual(b.webSpent,["other"]);
+});

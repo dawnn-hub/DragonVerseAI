@@ -93,6 +93,8 @@ export type MountOption={untrainedBarding?:boolean;ac?:number;barding?:string;gu
 export type Battle={
   // Fire Elemental ignition belongs to each victim, not to the attacker.
   burning?:string[];
+  webbing?:Record<string,{source:string;hp:number}>;
+  webSpent?:string[];
   drain?:Record<string,number>;
   guardians?:{id:string;cells:Hex[];tier:number;dc:number;rounds:number;elapsedMs?:number;dealt:number;turn?:string;entered?:string[]}[];
   spiritualWeapon?:{position:Hex;tier:number;source:string;rounds:number;elapsedMs?:number};
@@ -192,7 +194,8 @@ export function riderSpeed(b:Battle){
 }
 
 export function currentSpeed(b:Battle){
-  if(b.mount?.riding)return b.mount.paralysis||b.spellZone?.boundMount?0:b.mount.speed;
+  if(b.mount?.riding)return b.mount.paralysis||b.spellZone?.boundMount||
+    b.rules.edition==="2014"&&(b.webbing?.["inn-mount"]?.hp??0)>0?0:b.mount.speed;
   const speed=riderSpeed(b);
   return b.grip&&!b.grip.light&&b.rules.edition==="2014"?Math.floor(speed/2):speed;
 }

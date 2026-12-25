@@ -1,4 +1,4 @@
-import {expireWebFire,binding,cleanupZone,footprint,restrain} from "./zoneRestraints";
+import {expireWebFire,binding,cleanupZone,footprint,restrain,webWalker} from "./zoneRestraints";
 export {escapeZone,cleanupZone} from "./zoneRestraints";
 import {observer,sees,visibleFear} from "./battleVision";
 import {coverBetween,crossesForce,obscureRadius} from "@shared/rulesEngine/cover";
@@ -65,10 +65,11 @@ export function checkWitchBolt(b:Battle,events:Trace,otherAction=false){
 
 // Difficult terrain from multiple sources does not stack. Keep the
 // generated encounter map immutable and leave blocked cells unchanged.
-export function spikeCost(b:Battle,to:Hex,base:number){
+export function spikeCost(b:Battle,to:Hex,base:number,id="player"){
   if(base&&b.iceStorms?.some(s=>hexDistance(s.center,to)<=4&&coverBetween(b,s.center,to)!=="total"))
     return Math.max(base,10);
   const z=current(b);
+  if(z?.name==="web"&&webWalker(b,id))return base;
   return base&&z&&difficult(z)&&inside(z,to)&&coverBetween(b,z.center,to)!=="total"?Math.max(base,10):base;
 }
 export function spikeTerrain(b:Battle,map:Record<string,number>,id="player"){
@@ -96,7 +97,7 @@ export function spikeTerrain(b:Battle,map:Record<string,number>,id="player"){
     }
     return accessible;
   }
-  if(!z||!difficult(z)||z.unaware?.includes(id))return map;
+  if(!z||!difficult(z)||z.unaware?.includes(id)||z.name==="web"&&webWalker(b,id))return map;
   const costs={...map};
   for(let q=z.center.q-4;q<=z.center.q+4;q++)for(let r=z.center.r-4;r<=z.center.r+4;r++){
     const to={q,r},k=key(to);
@@ -123,7 +124,7 @@ export function zonePath(b:Battle,id:string,path:Hex[],map:Record<string,number>
   }
   if(z&&difficult(z)){
     for(let i=0;i<path.length;i++){
-      spent+=spikeCost(b,path[i],map[key(path[i])]??5);
+      spent+=spikeCost(b,path[i],map[key(path[i])]??5,id);
       if(spent>budget)return path.slice(0,i);
     }
     return path;

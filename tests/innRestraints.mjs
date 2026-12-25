@@ -416,3 +416,88 @@ test("Invalid restoration targets, components and preview fail before payment",(
     assert.deepEqual(s.hero.spells.slotsUsed,{});
   }
 });
+
+import {webWalker,webSense} from "../server/zoneRestraints.ts";
+import {zonePath,spikeCost} from "../server/spellZones.ts";
+import {attackVision,observer} from "../server/battleVision.ts";
+
+function spiderSpell(spell="Web"){
+  const s=setup(spell);
+  Object.assign(s.b.monsters[0],{template:"spider",name:"Giant Spider"});
+  s.cast();
+  return s;
+}
+test("Web Walker skips saves and releases only stale spell webbing on reload, entry and turn start",()=>{
+  const {b,hero}=spiderSpell(),loaded=JSON.parse(JSON.stringify(b));
+  const a=loaded.frame.enemies[0],net={id:"restrained",name:"Net",source:"trap",duration:3};
+  a.conditions=[net,{id:"restrained",source:"inn-zone",name:"web",duration:-1}];
+  const r=createResolver(()=>assert.fail("No Web save or escape check"));
+  zoneStart(loaded,hero,r,a.id);
+  assert.ok(r.events.some(e=>e.message?.includes("Web Walker")));
+  assert.deepEqual(a.conditions,[net]);
+  assert.equal(escapeZone(loaded,hero,r,a.id),false);
+  zoneEnter(loaded,hero,r,a.id,at(4));
+  assert.deepEqual(a.conditions,[net]);
+  assert.equal(webWalker(loaded,"player"),false);
+  loaded.rules.edition="2024";
+  assert.equal(webWalker(loaded,a.id),false);
+});
+test("Web Walker preserves ordinary movement cost for route planning and final budget but respects hail and Entangle",()=>{
+  const {b,terrain,enemy}=spiderSpell(),path=[at(2),at(1)];
+  assert.equal(spikeTerrain(b,terrain,enemy.id)["2,0"],5);
+  assert.equal(spikeTerrain(b,terrain,"player")["2,0"],10);
+  assert.equal(spikeCost(b,at(2),15,enemy.id),15);
+  assert.deepEqual(zonePath(b,enemy.id,path,terrain,10),path);
+  assert.deepEqual(zonePath(b,"player",path,terrain,10),path.slice(0,1));
+  b.iceStorms=[{center:at(2),rounds:1}];
+  assert.equal(spikeTerrain(b,terrain,enemy.id)["2,0"],10);
+  assert.deepEqual(zonePath(b,enemy.id,path,terrain,10),path.slice(0,1));
+  assert.equal(terrain["2,0"],5);
+  const vines=spiderSpell("Entangle");
+  assert.ok(bound(vines.enemy));
+  assert.equal(spikeTerrain(vines.b,terrain,vines.enemy.id)["2,0"],10);
+  assert.equal(webSense(vines.b,vines.enemy.id),false);
+});
+test("burning Web still damages the spider, with no Dexterity save or restraint",()=>{
+  const {b,hero,enemy}=spiderSpell(),r=engine(2);
+  b.spellZone.burning={"3,0":{round:b.round,index:0}};
+  zoneStart(b,hero,r,enemy.id);
+  assert.equal(enemy.currentHp,46);
+  assert.ok(!bound(enemy));
+  assert.deepEqual(r.events.filter(e=>e.kind==="roll").map(e=>e.sides),[4]);
+});
+test("Web Sense needs continuous webbing, not a burned gap, obstruction or an expired effect",()=>{
+  const {b,enemy}=spiderSpell();
+  b.sight={q:0,r:0,rows:["...."]};
+  assert.ok(webSense(b,enemy.id));
+  b.spellZone.burned=["1,0"];
+  assert.equal(webSense(b,enemy.id),false);
+  b.sight.rows.push("...."); // The web still connects around the hole.
+  assert.ok(webSense(b,enemy.id));
+  b.spellZone.burned.push("3,0");
+  assert.equal(webSense(b,enemy.id),false);
+  b.spellZone.burned=[];
+  b.sight.rows=["..#."];
+  assert.equal(webSense(b,enemy.id),false);
+  b.sight.rows=["...."];
+  b.rules.edition="2024";
+  assert.equal(webSense(b,enemy.id),false);
+  b.rules.edition="2014";
+  b.monsters[0].template="goblin";
+  assert.equal(webSense(b,enemy.id),false);
+  b.monsters[0].template="spider";
+  delete b.frame.focus;
+  assert.equal(webSense(b,enemy.id),false);
+});
+test("a spider can attack a hidden target located through Web without granting sight or revealing the hero to others",()=>{
+  const {b,enemy,act}=spiderSpell();
+  enemy.position=at(1);
+  b.frame.conditions.push({id:"hidden",name:"Hidden",duration:-1,source:"pc"});
+  b.effects={hidden:30};
+  assert.equal(attackVision(b,enemy,observer(b)).attackerSees,false);
+  act("end");
+  const events=act("advance");
+  assert.ok(events.some(e=>e.message?.includes("Web Sense")));
+  assert.ok(events.some(e=>e.kind==="roll"&&e.sides===20&&e.faces.length===2&&e.name.includes("Bite")));
+  assert.equal(b.effects.hidden,30);
+});

@@ -14,6 +14,7 @@ import {expireFocus,playerCanReact} from "./opportunity";
 import {defenses as riderDefenses} from "./actorTurns";
 import {spikeCost} from "./spellZones";
 import {approachesFear,observer,sees} from "./battleVision";
+import {webbed} from "./spiderWeb";
 import {dangerSense} from "@shared/rulesEngine/abilities";
 
 type Engine=ReturnType<typeof createResolver>;
@@ -107,11 +108,12 @@ export function restMounts(hero:Character,resources:NonNullable<Battle["resource
   return r.events;
 }
 
+const mountBound=(b:Battle)=>b.spellZone?.boundMount||webbed(b,mountId);
 export function mountedAllowed(b:Battle,c:Command){
   if(!b.mount?.riding)return;
   if(b.mount.paralysis&&(c.kind==="move"||c.kind==="mountAction"))throw new RangeError("Mount paralyzed");
-  if(b.spellZone?.boundMount&&(c.kind==="move"||c.kind==="mountAction"&&c.action==="dash"))
-    throw new RangeError("Mount restrained · dismount or end concentration");
+  if(mountBound(b)&&(c.kind==="move"||c.kind==="mountAction"&&c.action==="dash"))
+    throw new RangeError(webbed(b,mountId)?"Mount restrained · break the spider webbing":"Mount restrained · dismount or end concentration");
   // Rider movement bonuses never increase the distance a controlled
   // mount can travel. The mount must spend its own movement action.
   if(c.kind==="dash"||c.kind==="disengage"||c.kind==="ability"&&
@@ -126,7 +128,7 @@ export function mountedStart(b:Battle){
   if(b.rules.edition==="2014"&&b.spentReactions?.includes(mountId))
     b.spentReactions=b.spentReactions.filter(id=>id!==mountId);
   m.movement=m.personal=0;
-  if(m.prone&&m.hp&&!m.paralysis&&!b.spellZone?.boundMount){
+  if(m.prone&&m.hp&&!m.paralysis&&!mountBound(b)){
     m.movement=m.speed/2;
     delete m.prone;
   }
@@ -195,7 +197,7 @@ export function mountedCommand(hero:Character,b:Battle,c:Extract<Command,{kind:"
     m.action=c.action;
     if(c.action==="dash"){b.movement-=m.speed;m.movement=b.movement}
     log(m.name+" · "+c.action);
-    if(b.spellZone?.boundMount)loseMountDodge(b,events);
+    if(mountBound(b))loseMountDodge(b,events);
     return;
   }
   if(m?.changed)throw new RangeError("Mount or dismount only once on your turn");
@@ -204,7 +206,7 @@ export function mountedCommand(hero:Character,b:Battle,c:Extract<Command,{kind:"
     throw new RangeError("Cannot mount or dismount right now");
   if(c.kind==="mount"){
     const option=mountedOptions(hero,b).find(x=>x.id===c.id);
-    if(!option||m&&(m.riding||m.prone||m.paralysis||m.id!==c.id||!m.hp||hexDistance(m.position,b.position)>1||crossesForce(b,m.position,b.position)||b.spellZone?.boundMount&&hexDistance(m.position,b.position)>0))
+    if(!option||m&&(m.riding||m.prone||m.paralysis||m.id!==c.id||!m.hp||hexDistance(m.position,b.position)>1||crossesForce(b,m.position,b.position)||mountBound(b)&&hexDistance(m.position,b.position)>0))
       throw new RangeError("Select a trained mount within 5 feet");
     if(b.movement+cost>speed)throw new RangeError("Insufficient movement to mount");
     b.mount={...option,guard:option.guard&&(m?.guard??true),riding:true,position:{...b.position},personal:b.movement+cost,movement:m?.movement??0,changed:true};
@@ -360,7 +362,7 @@ export function controlledWeapon(b:Battle){
 function mountConditions(b:Battle){
   const m=b.mount!,conditions:Frame["conditions"]=[...mountWardEntry(b)?.conditions??[]];
   const add=(id:string)=>conditions.push({id,name:id,source:mountId,duration:-1});
-  if(b.spellZone?.boundMount)add("restrained");
+  if(mountBound(b))add("restrained");
   if(m.action==="dodge"&&!m.dodgeLost)add("dodge");
   if(m.untrainedBarding)add("armor_penalty");
   if(m.paralysis)add("paralyzed");

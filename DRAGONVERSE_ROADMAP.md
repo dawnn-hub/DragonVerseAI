@@ -4,6 +4,14 @@ The first playable target is a two-hour single-player adventure from the Inn, al
 
 ## Current handoff
 
+### Inn combat, December 25, from a0f9a89d
+
+- [Giant Spider](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/monster-stat-blocks-g#GiantSpider) Web uses a ranged weapon attack at 30/60 feet. The spider spends it even on a miss or a Shield block. Each spider rolls its own [recharge](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/monsters#LimitedUsage) at turn start. Web Walker ignores the Web spell's movement penalties. Web Sense locates a hidden hero on connected unburned strands without conferring sight.
+- Combat features offers a DC 12 Strength action and sheet weapon attacks against the webbing. Rescuers can target the strands around another party member, summon or mount. The AC 10 object tracks 5 HP, fire vulnerability and immunities separately from creature HP. Attack limits, Loading, Slow and ammunition still apply. Allies can try to burst restraints. A trapped mount loses Dodge and movement. Webbing survives the spider and is cleared when the encounter closes, an Inn simplification. These additions are for 2014.
+- TypeScript and all 670 combat tests passed with zero skips. Disposable PostgreSQL innWebReplay verified turn resolution, resume, rejected movement, concurrent object attacks, a single arrow and attack spent, unchanged creature HP and stale rejection. battle, innSpellReplay and innDrainReplay passed. Chromium at 400 × 700 used the isolated Inn combat dropdown and BattleLink against that server to attack the webbing.
+- Full Inn page at 1440 × 900 resumed a generated quest with seeded webbing, attempted the Strength escape and retained the spent action on reload and second resume. The first fixture had stale options. Rebuilding them with innMenu fixed the fixture. Vite could not load missing local tavern and other image imports. The browser test kept their URLs and omitted image responses. This is a functional test only.
+- **Combat remains incomplete.** Still open are Giant Spider Bite venom and ceiling traversal, attacks on webbing with spells or Wild Shape, additional class and monster mechanics, movement modes, passive damage reactions, summons, independent mounts, spell and field recovery, interrupted rest, server expedition authority and the campaign audit. Art remains deferred.
+
 ### Inn combat, December 25, from 50db64d2
 
 - [2014 Wights and Wraiths](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/monster-stat-blocks-w#Wight) use Life Drain with DC 13 or 14 Constitution respectively. Wights replace one sword attack, never a bow shot. Wraiths use flying speed on legal paths. A successful defense avoids the hit or reduces its damage before the save. The reduction uses damage taken, including damage to temporary HP, and does not inflict a second hit. Zero maximum kills. A remaining Death Ward can prevent this separate lethal effect.

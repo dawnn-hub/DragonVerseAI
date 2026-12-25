@@ -1,18 +1,16 @@
-import {guidedTotal} from "./guidance";
+import {restraintStats,strengthEscape} from "./webEscape";
 import {getAbilityMod,calculateSavingThrow,getProficiencyBonus} from "@shared/combatStats";
-import type {CombatPosition as Hex} from "@shared/combatAI";
-import {MONSTER_REGISTRY} from "@shared/innMonsters";
-import {NPC_CLASS_TEMPLATES,getScaledAbilityScores} from "@shared/npcCompanions";
+import {getHexNeighbors,type CombatPosition as Hex} from "@shared/combatAI";
 import {dangerSense} from "@shared/rulesEngine/abilities";
 import {inArea} from "@shared/rulesEngine/area";
 import {key,type Battle} from "@shared/rulesEngine/battle";
 import {resolveCharacter} from "@shared/rulesEngine/character";
 import {coverBetween} from "@shared/rulesEngine/cover";
-import {active,cannotAct,type createResolver,type Status} from "@shared/rulesEngine/resolution";
+import {type createResolver,type Status} from "@shared/rulesEngine/resolution";
 import type {Character} from "@shared/schema";
-import {defenses,profile} from "./actorTurns";
-import {observer,sees,visibleFear} from "./battleVision";
-import {partySave,inspiration} from "./divineFeatures";
+import {defenses} from "./actorTurns";
+import {observer,sees} from "./battleVision";
+import {partySave} from "./divineFeatures";
 import {dead} from "./firstAid";
 import {wildSave} from "./primalFeatures";
 
@@ -22,6 +20,37 @@ const marked=(s:Status)=>s.id==="restrained"&&s.source==="inn-zone";
 export const binding=(name:string)=>name==="web"||name==="entangle";
 export const footprint=(z:Zone,p:Hex)=>!z.burned?.includes(key(p))&&inArea(z.center,z.center,p,{type:"cube",size:20});
 const inWeb=(b:Battle,z:Zone,p:Hex)=>footprint(z,p)&&coverBetween(b,z.center,p)!=="total";
+// The Inn registry uses "spider" for the Giant Spider. Check its actual
+// template, never the actor's display name or a different spider-like boss.
+export function webWalker(b:Battle,id:string){
+  return b.rules.edition==="2014"&&id!=="player"&&b.monsters.some(m=>m.id===id&&m.template==="spider");
+}
+
+// Web Sense locates a hidden creature. It gives neither sight nor a reveal
+// for other enemies. Recheck connectivity after movement or a cell burning
+// away. A separate strand from a ranged Web attack is not this spell.
+export function webSense(b:Battle,id:string){
+  const z=bindings(b);
+  if(z?.name!=="web"||!webWalker(b,id))return false;
+  const spider=b.frame.enemies.find(a=>a.id===id&&a.currentHp>0);
+  const touches=(p:Hex)=>{
+    const map=b.sight,cell=map?.rows[p.r-map.r]?.[p.q-map.q];
+    return (!map||!!cell&&cell!=="#")&&inWeb(b,z,p);
+  };
+  if(!spider||!touches(spider.position)||!touches(b.position))return false;
+  const queue=[spider.position],seen=new Set([key(spider.position)]),target=key(b.position);
+  for(const cell of queue){
+    if(key(cell)===target)return true;
+    for(const p of getHexNeighbors(cell.q,cell.r)){
+      const k=key(p);
+      if(seen.has(k))continue;
+      seen.add(k);
+      if(touches(p))queue.push(p);
+    }
+  }
+  return false;
+}
+
 export function igniteWeb(b:Battle,contains:(p:Hex)=>boolean,r:Engine){
   const z=bindings(b);
   if(z?.name!=="web")return;
@@ -63,19 +92,9 @@ export function cleanupZone(b:Battle){
   for(const a of [b.frame,...b.frame.enemies,...b.frame.party]){
     if(!a.conditions.some(marked))continue;
     const p="position" in a?a.position:b.position;
-    if(!z||z.name==="web"&&!inWeb(b,z,p))a.conditions=a.conditions.filter(s=>!marked(s));
+    if(!z||z.name==="web"&&(!inWeb(b,z,p)||"id" in a&&webWalker(b,a.id)))
+      a.conditions=a.conditions.filter(s=>!marked(s));
   }
-}
-
-function actorStats(b:Battle,hero:Character,id:string){
-  const def=b.monsters.find(m=>m.id===id);
-  const monster=def&&MONSTER_REGISTRY[def.template];
-  const ally=b.frame.party.find(a=>a.id===id);
-  const npc=ally&&b.levels?profile(b,ally):undefined;
-  const cls=npc&&NPC_CLASS_TEMPLATES[npc.class.toLowerCase()];
-  const scores=monster?.abilityScores??(npc&&cls?getScaledAbilityScores(cls.baseStats,cls.primaryAbility,npc.level):
-    b.wild&&id==="player"?MONSTER_REGISTRY[b.wild.form].abilityScores:hero);
-  return {monster,ally,npc,cls,scores,label:def?.name??npc?.name??(id==="player"?hero.name:id)};
 }
 
 export function restrain(b:Battle,hero:Character,r:Engine,id:string,prior?:Hex){
@@ -89,7 +108,13 @@ export function restrain(b:Battle,hero:Character,r:Engine,id:string,prior?:Hex){
     if(z.turn!==b.round+":"+id||inWeb(b,z,prior))return;
   }
   if(!inWeb(b,z,p))return;
-  const {monster,npc,cls,scores,label}=actorStats(b,hero,id);
+  if(z.name==="web"&&webWalker(b,id)){
+    // Clear a stale spell restraint loaded from a pre-Web Walker save.
+    if(a.conditions.some(marked))a.conditions=a.conditions.filter(s=>!marked(s));
+    if("currentHp" in a&&a.currentHp)r.events.push({kind:"effect",message:"Giant Spider · Web Walker ignores the webbing"});
+    return;
+  }
+  const {monster,npc,cls,scores,label}=restraintStats(b,hero,id);
   const hp="currentHp" in a?a.currentHp:b.frame.hp;
   if(monster&&!hp)return;
   if(monster?.conditionImmunities.includes("restrained")||pc&&resolveCharacter(hero).conditionImmunities.includes("restrained")){
@@ -118,25 +143,7 @@ export function restrain(b:Battle,hero:Character,r:Engine,id:string,prior?:Hex){
 // A true result means the action was spent, even if the check failed.
 export function escapeZone(b:Battle,hero:Character,r:Engine,id:string){
   cleanupZone(b);
-  const z=bindings(b),a=holder(b,id),pc=id==="player";
-  if(!z||!a||!a.conditions.some(marked)||!("currentHp" in a?a.currentHp:b.frame.hp))return false;
-  if(pc&&(b.frame.action||b.slots))return false;
-  const ids=active(pc?defenses(b,hero):a.conditions);
-  if(cannotAct(ids)||ids.has("surprised"))return false;
-  const {scores,label,ally}=actorStats(b,hero,id);
-  const levels=pc?resolveCharacter(hero).levels:undefined;
-  const half=levels&&(levels.bard>=2||levels.fighter>=7&&/champion/i.test(hero.subclass??""))?
-    (levels.fighter>=7&&/champion/i.test(hero.subclass??"")?Math.ceil:Math.floor)(getProficiencyBonus(hero.level)/2):0;
-  const mod=getAbilityMod(scores.str??10)+half;
-  const from="currentHp" in a?a:observer(b);
-  const high=ids.has("rage"),low=ids.has("poisoned")||visibleFear(b,from,hero.id)||ids.has("armor_penalty");
-  if(pc)b.frame.action=true;
-  const roll=r.roll(label+" · Strength to escape "+z.name+" DC "+z.dc,20,high===low?1:2,mod,high===low?"sum":high?"high":"low");
-  let total=roll.total;
-  if(levels&&levels.barbarian>=18)total=Math.max(total,scores.str??10);
-  total=guidedTotal(b,r,hero.id,id,"Strength to escape "+z.name,total,z.dc);
-  if(ally&&total<z.dc)total+=inspiration(b,ally,r)(z.dc-total);
-  if(total>=z.dc)a.conditions=a.conditions.filter(s=>!marked(s));
-  r.events.push({kind:"effect",message:label+(total>=z.dc?" escapes ":" remains restrained by ")+z.name});
-  return true;
+  const z=bindings(b),a=holder(b,id);
+  if(!z||!a||!a.conditions.some(marked))return false;
+  return strengthEscape(b,hero,r,id,z.name,z.dc,()=>{a.conditions=a.conditions.filter(s=>!marked(s))});
 }

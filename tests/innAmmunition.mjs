@@ -120,3 +120,82 @@ for(const sequence of [[attack,shove],[shove,attack]]){
   assert.equal(b.frame.action,true);
 }
 console.log("Inn Loading applies per action across shoves, reloads and Action Surge");
+
+import test from "node:test";
+import {webHit,webbed} from "../server/spiderWeb.ts";
+import {innMenu} from "../server/innFeatures.ts";
+import {createResolver} from "../shared/rulesEngine/resolution.ts";
+
+function trapped(arm,id="player"){
+  const b=battle(5),h=hero(arm,ammo("Arrows",2));
+  if(id==="inn-mount")b.mount={id:"horse",name:"Warhorse",hp:19,maxHp:19,position:{q:3,r:0},riding:false,speed:60};
+  webHit(b,id,"spider",createResolver(()=>assert.fail()));
+  const cmd={kind:"feature",id:"cut-web:"+id};
+  const cut=(face=14,damage=3)=>advanceBattle(b,{},h,cmd,n=>n===20?face:Math.min(n,damage));
+  return {b,h,cut};
+}
+
+test("a restrained fighter cuts webbing with Extra Attack, not a free hit or a new action",()=>{
+  const {b,h,cut}=trapped("Longsword");
+  assert.ok(innMenu(h,b,{}).some(x=>x.id==="cut-web:player"&&!x.reason));
+  assert.equal(cut(1).events.find(e=>e.sides===20).faces.length,2);
+  assert.equal(b.slots,1);
+  assert.ok(webbed(b,"player")&&!b.frame.action);
+  b.frame.conditions.push({name:"Entangle",id:"restrained",duration:-1,source:"other"});
+  cut();
+  assert.equal(b.slots,2);
+  assert.ok(!webbed(b,"player")&&b.frame.action);
+  assert.deepEqual(b.frame.conditions.map(c=>c.source),["other"]);
+  assert.equal(b.frame.hp,30);
+  assert.throws(()=>cut(),/No webbing/);
+});
+test("misses spend ammunition and thrown weapons against parked mount webbing, never mount HP",()=>{
+  const {b,h,cut}=trapped("Longbow","inn-mount");
+  cut(1);
+  assert.equal(h.inventory[1].quantity,1);
+  assert.equal(b.webbing["inn-mount"].hp,5);
+  const saved=JSON.parse(JSON.stringify({b,h}));
+  const shot=cut();
+  assert.equal(h.inventory[1].quantity,0);
+  assert.equal(b.mount.hp,19);
+  assert.ok(!b.webbing);
+  const replay=advanceBattle(saved.b,{},saved.h,{kind:"feature",id:"cut-web:inn-mount"},n=>n===20?14:Math.min(n,3));
+  assert.deepEqual(replay.events,shot.events);
+  const thrown=trapped("Javelin","inn-mount");
+  thrown.cut(1);
+  assert.equal(thrown.b.effects["thrown:Javelin"],1);
+  assert.throws(()=>thrown.cut(),/already thrown/);
+  assert.equal(thrown.b.slots,1);
+});
+test("webbing uses object immunities, fire vulnerability, persistent HP and cannot award Sneak Attack",()=>{
+  const {b,h,cut}=trapped("Club");
+  cut();
+  assert.equal(b.webbing.player.hp,5);
+  h.inventory[0]={...weapon("Dagger"),damage:"1d4 piercing + 1d4 fire"};
+  cut(15,1);
+  assert.equal(b.webbing,undefined);
+  const partial=trapped("Dagger");
+  partial.h.str=partial.h.dex=10;
+  partial.cut(15,1);
+  assert.equal(partial.b.webbing.player.hp,4);
+  const rogue=trapped("Longbow","inn-mount");
+  rogue.h.class="rogue";
+  rogue.b.frame.conditions.push({id:"true_strike",source:"pc",duration:1});
+  const result=rogue.cut();
+  assert.ok(!rogue.b.sneak&&!result.events.some(e=>e.name==="Sneak Attack"));
+});
+test("web attack validation precedes damage, consumes Slow allowance and rejects blocked targets",()=>{
+  const {b,h,cut}=trapped("Longbow","inn-mount");
+  b.sight={q:0,r:0,rows:[".#...."]};
+  assert.throws(()=>cut(),/Total cover/);
+  assert.equal(h.inventory[1].quantity,2);
+  b.sight.rows=["......"];
+  b.frame.conditions.push({id:"slow",duration:2,source:"Mage"});
+  b.frame.bonus=true;
+  assert.throws(()=>cut(),/Slow/);
+  b.frame.bonus=false;
+  cut(1);
+  assert.ok(b.frame.action&&b.attacked);
+  assert.throws(()=>cut(),/spent|Slow/);
+  assert.equal(h.inventory[1].quantity,1);
+});

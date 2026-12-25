@@ -45,7 +45,7 @@ export const attacksPerAction=attackCount;
 
 export function resolveStrike(character:Character,input:StrikeInput,liveDie:Die,usedSneak:boolean,opportunity=false,cover:0|2|5=0,
   applyDamage?:(r:ReturnType<typeof createResolver>,parts:Part[],options:DamageOptions,melee?:boolean)=>{hp:number;temporaryHp:number},
-  vision?:{secondary?:NonNullable<ReturnType<typeof resolveWeapon>>;fearVisible?:boolean;loadingShot?:boolean;mounted?:boolean;smaller?:boolean;mageShield?:(r:ReturnType<typeof createResolver>)=>boolean;reckless?:boolean;attackerSees:boolean;defenderSees:boolean;parry?:()=>void}):StrikeResult {
+  vision?:{objectTarget?:boolean;secondary?:NonNullable<ReturnType<typeof resolveWeapon>>;fearVisible?:boolean;loadingShot?:boolean;mounted?:boolean;smaller?:boolean;mageShield?:(r:ReturnType<typeof createResolver>)=>boolean;reckless?:boolean;attackerSees:boolean;defenderSees:boolean;parry?:()=>void}):StrikeResult {
     const sheet=resolveCharacter(character);
   character=sheet.hero;
   const {enemy}=input;
@@ -137,17 +137,19 @@ export function resolveStrike(character:Character,input:StrikeInput,liveDie:Die,
         !!(item.magicBonus||item.magical||item.isMagic||/\bmagical\b/i.test(item.properties??""));
       const parts:Part[]=[{name:weapon,dice:base,type,magic}];
       for(const dice of riders)parts.push({name:weapon+" rider",dice,type:typedDamage(dice,type),magic});
-      if(sheet.levels.paladin>=11&&!rangedAttack&&(weaponItem||rules.edition==="2024"))
+      if(!vision?.objectTarget&&sheet.levels.paladin>=11&&!rangedAttack&&(weaponItem||rules.edition==="2024"))
         parts.push({name:rules.edition==="2024"?"Radiant Strikes":"Improved Divine Smite",dice:"1d8",type:"radiant",magic:true});
       const adjacent=companionPositions.some(c=>companionHexDistance(c.position,enemy.position)<=1);
-      if(sheet.sneakDice && !sneakUsed && hit.mode!=="low" &&
+      if(!vision?.objectTarget && sheet.sneakDice && !sneakUsed && hit.mode!=="low" &&
          (hit.mode==="high"||adjacent) && (isRanged||/finesse|rapier|dagger|shortsword|scimitar|whip/.test(tags))){
         parts.push({name:"Sneak Attack",dice:sheet.sneakDice+"d6",type,magic});
         sneakUsed=true;
       }
       if((input.playerIsRaging||blocked.has("rage")) && mods.ability==="STR" && (!rangedAttack||rules.edition==="2024"))
         mods.damage.push({name:"Rage",value:sheet.levels.barbarian>=16?4:sheet.levels.barbarian>=9?3:2});
-      for(const key of blocked){
+      // The Inn can target destructible webbing. Creature-only riders
+      // do not attach to an object. Weapon damage riders still apply.
+      if(!vision?.objectTarget)for(const key of blocked){
         const rider=BUFF_REGISTRY[key]?.effects.extraDamageOnHit;
         if(rider) parts.push({...rider,magic:true,name:BUFF_REGISTRY[key].name});
       }

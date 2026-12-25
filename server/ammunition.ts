@@ -10,7 +10,7 @@ import {count,projectile,type Item} from "@shared/rulesEngine/projectiles";
 
 // Called on the working copy after attack resolution. A miss also spends a
 // projectile. The battle transaction rolls back the roll and inventory together.
-export function spendAmmunition(hero:Character,b:Battle,targetId:string,events:Trace):void{
+export function spendAmmunition(hero:Character,b:Battle,targetId:string,events:Trace,objectPosition?:Battle["position"]):void{
   const sheet=resolveCharacter(hero),weapon=sheet.weapon as (NonNullable<typeof sheet.weapon>&Item)|null;
   if(!weapon)return;
   const profile=weaponProfile(weapon);
@@ -18,9 +18,9 @@ export function spendAmmunition(hero:Character,b:Battle,targetId:string,events:T
   const items:Item[]=Array.isArray(hero.inventory)?hero.inventory:[];
   const log=(message:string)=>events.push({kind:"effect",message});
   if(profile.thrown){
-    const target=b.frame.enemies.find(a=>a.id===targetId);
-    if(!target)throw new RangeError("Missing thrown weapon target");
-    if(!profile.ranged&&hexDistance(b.position,target.position)*5<=meleeProfile(sheet.hero).reach)return;
+    const position=objectPosition??b.frame.enemies.find(a=>a.id===targetId)?.position;
+    if(!position)throw new RangeError("Missing thrown weapon target");
+    if(!profile.ranged&&hexDistance(b.position,position)*5<=meleeProfile(sheet.hero).reach)return;
     if((!weapon.requiresAttunement||weapon.attuned)&&(weapon.returning||/\breturning\b/i.test(weapon.properties??""))){
       log(weapon.name+" returns to your hand");
       return;

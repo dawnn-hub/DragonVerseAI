@@ -1411,3 +1411,101 @@ test("Death Ward saves a mount from the hit but a subsequent zero maximum still 
   assert.equal(r.events.filter(e=>e.kind==="reaction").length,1);
   assert.equal(mountedOptions(pc,{...b,resources:recoverAbilities(b.resources,true,"2014")}).length,0);
 });
+
+import {webHit,webbed,clearWeb} from "../server/spiderWeb.ts";
+const burst={kind:"feature",id:"escape-spider-web"};
+const webActor=(b,id)=>webHit(b,id,"e",createResolver(()=>assert.fail()));
+test("Giant Spider webbing uses DC 12 Strength, spends the action even on failure and preserves spell restraint",()=>{
+  for(const face of [8,9]){
+    const {pc,b,run}=setup();
+    pc.skills={athletics:{expertise:true,proficient:true}};
+    webActor(b,"player");
+    b.frame.conditions.push({id:"restrained",name:"Other restraint",duration:-1,source:"another"});
+    assert.ok(innMenu(pc,b,terrain).some(o=>o.id===burst.id&&o.cost==="Action"&&!o.reason));
+    const replay=JSON.parse(JSON.stringify(b));
+    const result=run(burst,face);
+    assert.deepEqual(result,advanceBattle(replay,terrain,pc,burst,()=>face));
+    assert.equal(result.events.filter(e=>e.kind==="roll").length,1);
+    assert.equal(webbed(b,"player"),face===8);
+    assert.equal(b.frame.action,true);
+    assert.ok(!b.frame.bonus&&!b.reacted);
+    assert.ok(b.frame.conditions.some(c=>c.source==="another"));
+    assert.throws(()=>run(burst));
+  }
+});
+test("Burst spider webbing honors Slow, spent attacks, surprise and incapacitation, without affecting preview",()=>{
+  for(const block of ["slow","attack","surprised","paralyzed","preview","stale"]){
+    const {pc,b,run}=setup();
+    webActor(b,"player");
+    if(block==="preview")b.rules.edition="2024";
+    else if(block==="stale")clearWeb(b,"player");
+    else if(block==="attack")b.slots=1;
+    else{
+      b.frame.conditions.push({id:block,duration:2,source:"e",name:block});
+      if(block==="slow")b.frame.bonus=true;
+    }
+    const before=structuredClone(b);
+    assert.throws(()=>run(burst,20),undefined,block);
+    assert.deepEqual(b,before);
+  }
+});
+test("web escape uses Guidance on a near miss, Rage cancels poison and an expert athlete gets no skill bonus",()=>{
+  const {pc,b,run}=setup();
+  webActor(b,"player");
+  b.frame.conditions.push({id:"poisoned",name:"Poisoned",source:"e",duration:1},
+    {id:"guidance",name:"Guidance",source:"ally",duration:2});
+  b.frame.raging=true;
+  const rolls=run(burst,8).events.filter(e=>e.kind==="roll");
+  assert.deepEqual(rolls.map(e=>e.faces),[[8],[4]]);
+  assert.ok(!b.frame.conditions.some(c=>c.id==="guidance"));
+  assert.ok(!webbed(b,"player"));
+});
+test("a webbed controlled mount loses Dodge, speed and Dash until all restraints end, while its rider can dismount",()=>{
+  const {pc,b,run}=setup();
+  run(mount);
+  run(order("dodge"));
+  webActor(b,mountId);
+  assert.equal(currentSpeed(b),0);
+  assert.ok(b.mount.dodgeLost);
+  assert.ok(mountActor(b).conditions.some(c=>c.id==="restrained"));
+  assert.ok(!innMenu(pc,b,terrain).some(o=>o.id===burst.id));
+  assert.throws(()=>run(burst));
+  mountedStart(b);
+  assert.throws(()=>run(order("dash")),/restrained/);
+  assert.throws(()=>run({kind:"move",to:at(1)}),/restrained/);
+  run(order("dodge"));
+  assert.ok(b.mount.dodgeLost);
+  run({kind:"dismount"});
+  assert.equal(currentSpeed(b),30);
+  assert.ok(webbed(b,mountId));
+  mountedStart(b);
+  run(mount);
+  assert.equal(currentSpeed(b),0);
+  b.spellZone={name:"entangle",center:at(0),boundMount:true,rounds:3,tier:1,entered:[]};
+  clearWeb(b,mountId);
+  assert.equal(currentSpeed(b),0);
+  delete b.spellZone;
+  assert.equal(currentSpeed(b),60);
+});
+test("a companion spends its action bursting spider webbing and cannot also attack",()=>{
+  const {b,healer,run}=ridingWithSolara();
+  webActor(b,healer.id);
+  const {events}=run({kind:"advance"},20);
+  assert.ok(!webbed(b,healer.id));
+  assert.ok(events.some(e=>e.name?.includes("Strength to escape spider webbing")));
+  assert.ok(!events.some(e=>e.kind==="attack"||e.name?.includes("Sacred Flame")));
+});
+test("a conjured polar bear uses its own Strength to break webbing without attacking",()=>{
+  const {pc,b,run}=setup();
+  b.initiative.combatants[0].initiative=18;
+  b.initiative.combatants[1].initiative=5;
+  Object.assign(pc,{class:"druid",str:8,wis:18,spells:{prepared:["Conjure Animals"],slotsMax:{3:2},slotsUsed:{}}});
+  run({kind:"cast",spell:"Conjure Animals",tier:3,beast:"polar_bear",center:at(1),target:"ground"},10);
+  const id=b.summons.ids[0];
+  webActor(b,id);
+  run({kind:"end"});
+  const {events}=run({kind:"advance"},7);
+  assert.ok(!webbed(b,id));
+  assert.ok(events.some(e=>e.name?.includes("Strength to escape spider webbing")));
+  assert.ok(!events.some(e=>e.kind==="attack"));
+});

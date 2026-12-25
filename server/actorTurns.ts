@@ -1,6 +1,8 @@
 import {goblinHide} from "./goblinHide";
+import {webHit,webbed} from "./spiderWeb";
 import {lifeDrain} from "./lifeDrain";
 import {stampRevival} from "./revivalClock";
+import {escapeSpider} from "./webEscape";
 import {companionDouse} from "./douse";
 import {burnStart,fireFormContact,ignite,pruneBurning} from "./fireForm";
 import {wardLoss} from "./innDeathWardHit";
@@ -27,6 +29,7 @@ import {walkSpeed} from "./enemySpeed";
 import {warCaster,cancelReadiedSpell,releaseSpell,healOnEntry} from "./readiedSpell";
 import {finishSlowedCast,mageShield,expireMageShield,enemyCast,enemyCounter,escapeMage,resolveCounter} from "./counterspell";
 import {companionDefense,expireCompanionShield} from "./companionReactions";
+import {webSense} from "./zoneRestraints";
 import {cleanupZone,escapeZone,spikeTerrain,spikeCost,zonePath,zoneStart,zoneEnd,zoneEnter} from "./spellZones";
 import {componentFailure} from "@shared/rulesEngine/components";
 import {duelistBonus,playerCanReact,expireFocus,reveal,onEntry,afterAttack,offerSentinel,monsterReaction,companionReactions,offerStrike,strikeLeavingEnemy} from "./opportunity";
@@ -362,10 +365,10 @@ function moveEnemy(b:Battle,hero:Character,a:Actor,t:Actor,path:Actor["position"
   if(!b.effects?.fleeing){
     if(!path.length)upright();
     // A shortened route can leave a melee-only attacker stranded beside
-    // a different threat. Choose only a reachable, visible replacement.
+    // a different threat. A sensed location also permits an unseen attack.
     if(legacy&&!m.attacks.some(w=>w.damage!=="0"&&distance(a,t)<=(w.reach??w.range.long??w.range.normal))){
       t=partyTargets(b).find(x=>x.currentHp&&distance(a,x)<=5&&
-        (x.id!=="player"||!b.effects?.hidden)&&!blocked(b,a,x)&&sees(b,a,x))??t;
+        !blocked(b,a,x)&&((x.id!=="player"||!b.effects?.hidden)&&sees(b,a,x)||x.id==="player"&&webSense(b,a.id)))??t;
     }
     finishEnemyAttack(b,hero,a,t,r);
   }
@@ -493,6 +496,25 @@ export function hurtHero(b:Battle,hero:Character,p:PendingHit,dodge:boolean,r:En
   if(hit.total>0&&p.attackerId)offerRebuke(b,hero,p);
 }
 
+// Giant Spider Web is a ranged weapon, independent of the Web spell.
+// Prefer Bite in melee and conserve a loaded shot against bound prey.
+function spiderShot(b:Battle,a:Actor,t:Actor,m:typeof MONSTER_REGISTRY[string]){
+  if(m.id!=="spider"||b.rules.edition!=="2014"||b.webSpent?.includes(a.id)||!t.currentHp)return;
+  const web=m.attacks.find(w=>w.name==="Web");
+  const feet=distance(a,t);
+  if(web&&feet>5&&feet<=(web.range.long??web.range.normal)&&!webbed(b,t.id)&&
+    !active(t.conditions).has("restrained")&&!blocked(b,a,t)&&sees(b,a,t))return web;
+}
+
+function rechargeWeb(b:Battle,a:Actor,r:Engine){
+  if(b.rules.edition!=="2014"||!a.currentHp||!b.webSpent?.includes(a.id)||
+    !b.monsters.some(m=>m.id===a.id&&m.template==="spider"))return;
+  if(r.roll(nameOf(b,a)+" · Web recharge (5–6)",6).kept<5)return;
+  b.webSpent=b.webSpent.filter(id=>id!==a.id);
+  if(!b.webSpent.length)delete b.webSpent;
+  effect(r,nameOf(b,a)+" · Web recharged");
+}
+
 function enemyTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
   map=spikeTerrain(b,map,a.id);
   const f=b.frame;
@@ -529,7 +551,9 @@ function enemyTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
     return;
   }
   if(enemyCast(b,hero,a,r))return;
-  const targets=partyTargets(b).filter(x=>x.currentHp&&(x.id!=="player"||!b.effects?.hidden));
+  const sensed=!!b.effects?.hidden&&webSense(b,a.id);
+  if(sensed)effect(r,m.name+" · Web Sense locates the hidden adventurer");
+  const targets=partyTargets(b).filter(x=>x.currentHp&&(x.id!=="player"||!b.effects?.hidden||sensed));
   if(f.hp&&!targets.length&&b.effects?.hidden){detectHidden(b,a.id,r);return;}
   const healer=(x:Actor)=>x.id!=="player"&&x.id!==mountId&&profile(b,x).class==="Cleric";
   const cost=(x:Actor)=>distance(a,x)-(m.abilityScores.int>=10&&
@@ -541,6 +565,10 @@ function enemyTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
   const holding=!b.effects?.hidden&&f.conditions.some(c=>c.id==="grappled"&&c.source===a.id);
   const target=holding&&f.hp?heroActor(b):ranked.find(t=>!blocked(b,a,t))??ranked[0];
   if(!target)return;
+  if(m.id==="spider"&&distance(a,target)>5){
+    const prey=ranked.find(t=>spiderShot(b,a,t,m));
+    if(prey)return finishEnemyAttack(b,hero,a,prey,r);
+  }
   const inRange=m.attacks.some(w=>w.damage!=="0"&&distance(a,target)<=(w.reach??w.range.normal));
   const threatened=targets.some(x=>threatens(b,x,a));
   const conditions=active(a.conditions);
@@ -603,7 +631,7 @@ function finishEnemyAttack(b:Battle,hero:Character,a:Actor,target:Actor,r:Engine
   const weapons=m.attacks.filter(w=>w.damage!=="0");
   if(phase)weapons.sort((x,y)=>Number(phase.abilities.includes(y.name))-Number(phase.abilities.includes(x.name)));
   if(m.id==="ghoul"&&!active(target.conditions).has("paralyzed"))weapons.reverse();
-  const weapon=weapons.find(w=>distance(a,target)<=(w.reach??w.range.normal))??
+  const weapon=spiderShot(b,a,target,m)??weapons.find(w=>distance(a,target)<=(w.reach??w.range.normal))??
     weapons.find(w=>w.range.long&&distance(a,target)<=w.range.long);
   if(!weapon){effect(r,m.name+" cannot reach "+nameOf(b,target));return;}
   // Keep only unrolled attacks. A reaction receipt records the triggering
@@ -629,7 +657,7 @@ function continueAttacks(b:Battle,hero:Character,r:Engine){
     const weapon=m.attacks.find(w=>w.name===name);
     if(!weapon)continue;
     const reach=weapon.reach??weapon.range.long??weapon.range.normal;
-    const choices=partyTargets(b).filter(t=>(t.id!=="player"||!b.effects?.hidden)&&!dead(b,t.id)&&
+    const choices=partyTargets(b).filter(t=>(t.id!=="player"||!b.effects?.hidden||webSense(b,a.id))&&!dead(b,t.id)&&
       distance(a,t)<=reach&&!blocked(b,a,t));
     const original=choices.find(t=>t.id===seq.target);
     // Prefer a standing threat. Only continue on a fallen target when
@@ -684,6 +712,13 @@ export function monsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapo
 function resolveMonsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapon:MonsterAttack,r:Engine,
   opportunity:boolean,cover:0|2|5){
   const f=b.frame,m=MONSTER_REGISTRY[b.monsters.find(x=>x.id===a.id)!.template];
+  const web=m.id==="spider"&&weapon.name==="Web";
+  if(web){
+    if(opportunity||b.rules.edition!=="2014"||b.webSpent?.includes(a.id)||
+      distance(a,target)>(weapon.range.long??weapon.range.normal))return;
+    // Commit before the roll. A miss, duplicate or Shield still uses Web.
+    (b.webSpent??=[]).push(a.id);
+  }
   const targets=partyTargets(b).filter(x=>x.currentHp);
   const player=target.id==="player",close=distance(a,target)<=5;
   const ranged=!opportunity&&(weapon.range.type==="ranged"||(weapon.range.type==="thrown"&&!close));
@@ -733,6 +768,7 @@ function resolveMonsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapo
   }
   const touch=m.id==="fire_elemental"&&weapon.name==="Touch";
   if(target.id===mountId){
+    if(web)return webHit(b,target.id,a.id,r);
     if(touch)ignite(b,target.id,r);
     const damage=r.damage(parts,target,{critical:hit.critical});
     mountedHit(b,hero,r,damage.hpLoss,proneDC,ghoulClaws);
@@ -740,8 +776,9 @@ function resolveMonsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapo
     return;
   }
   if(!player){
-    const defense=companionDefense(b,hero,r,target,hit);
+    const defense=companionDefense(b,hero,r,target,web?{...hit,canDodge:false}:hit);
     if(defense==="shield")return;
+    if(web)return webHit(b,target.id,a.id,r);
     if(touch)ignite(b,target.id,r);
     if(shock)shockHit(target,a.id,nameOf(b,target),r);
     const damage=r.damage(parts,target,{critical:hit.critical,uncanny:defense==="dodge"});
@@ -756,19 +793,20 @@ function resolveMonsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapo
     return;
   }
   const duelist=!ranged?duelistBonus(b,hero,hit):undefined;
-  const canDodge=!b.reacted&&hit.canDodge&&resolveCharacter(hero).uncanny;
+  const canDodge=!web&&!b.reacted&&hit.canDodge&&resolveCharacter(hero).uncanny;
   const shield=!b.wild&&!componentFailure(hero,b,"shield")&&!untrainedArmor(hero,b.rules.edition)&&(!b.walk||nextCast(b.rules.edition,f.casts,false,1))&&!b.reacted&&hit.canShield&&!f.raging&&!active(f.conditions).has("silenced")?spellBudget(hero,b.rules.edition).shieldTier:null;
   const pending:PendingHit={attackerId:a.id,attacker:m.name,attack:weapon.name,ac:hit.ac,total:hit.total,critical:hit.critical,
     dice:weapon.damage,damageType:weapon.damageType,shield,duelist,dodge:canDodge,proneDC,ghoulClaws,
     ...(parts.length>1?{parts}:{}),
     ...(b.rules.edition==="2014"?{melee:!ranged}:{})};
-  if(ranged)Object.assign(pending,missileOptions(b,hero,pending));
+  if(ranged&&!web)Object.assign(pending,missileOptions(b,hero,pending));
   // A deliberately readied action reserves the player's choice of reaction.
   if(canDodge&&b.rules.autoDodge&&!duelist&&!pending.deflect&&!(b.rules.edition==="2014"&&b.ready)){
     b.reacted=true;hurtHero(b,hero,pending,true,r);
   }else if(canDodge||shield||duelist||pending.deflect){
     b.pending=pending;b.phase="reaction";
-  }else hurtHero(b,hero,pending,false,r);
+  }else if(web)webHit(b,"player",a.id,r);
+  else hurtHero(b,hero,pending,false,r);
 }
 
 type CompanionCast=NonNullable<Battle["companionCasts"]>[string];
@@ -1183,7 +1221,10 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
       r.events.push({kind:"reaction",message:"Shield · level "+p.shield+" slot · AC "+p.ac+" → "+(p.ac+5)+" · MISS"});
     }else{
       if(c.choice==="dodge"&&!p.dodge)throw new RangeError("Uncanny Dodge unavailable");
-      b.reacted=c.choice==="dodge";hurtHero(b,hero,p,!!b.reacted,r);
+      b.reacted=c.choice==="dodge";
+      if(p.attack==="Web"&&p.attackerId&&b.monsters.some(m=>m.id===p.attackerId&&m.template==="spider"))
+        webHit(b,"player",p.attackerId,r);
+      else hurtHero(b,hero,p,!!b.reacted,r);
     }
     if(b.pending){
       if(b.walk&&!wasProne&&active(f.conditions).has("prone"))b.walk=[];
@@ -1210,6 +1251,7 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     }
     if(a&&actor.type==="enemy"){
       expireMageShield(a);
+      rechargeWeb(b,a,r);
       if(b.rules.edition==="2014")a.conditions=a.conditions.filter(c=>
         !(c.id==="no_reactions"&&c.name==="Shocking Grasp"&&c.source===hero.id));
       // A cornered undead creature's Dodge expires on its own turn, even
@@ -1230,7 +1272,8 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
       const completing=actor.type==="enemy"?finishSlowedCast(b,hero,a,r):finishCompanionCast(b,map,hero,a,r);
       if(surprised)effect(r,actor.name+" is surprised · no movement or actions");
       else if(!completing&&a.currentHp&&!(actor.type==="enemy"&&escapeMage(b,hero,a,map,r))&&
-        (cannotAct(active(a.conditions))||!escapeZone(b,hero,r,a.id))){
+        (cannotAct(active(a.conditions))||!escapeZone(b,hero,r,a.id)&&
+          (actor.type!=="companion"||!escapeSpider(b,hero,r,a.id)))){
         if(actor.type==="enemy")enemyTurn(b,map,hero,a,r);
         else if(b.summons?.ids.includes(a.id))summonTurn(b,map,hero,a,r,next=>stepPastMonsters(b,hero,a,next,r));
         else companionTurn(b,map,hero,a,r);

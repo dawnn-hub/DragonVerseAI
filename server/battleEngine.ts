@@ -1,3 +1,5 @@
+import {pruneWebbing} from "./spiderWeb";
+import {attackWeb} from "./webAttack";
 import {reducedMaximum,syncMaximums} from "./drainLedger";
 import {fireFormHero,pruneBurning} from "./fireForm";
 import {restorationCast} from "./innRestoration";
@@ -397,6 +399,8 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
         summonOrder(b,c,events);
       }else if(c.kind==="mount"||c.kind==="dismount"||c.kind==="mountGuard"||c.kind==="mountAction"){
         mountedCommand(raw,b,c,events);
+      }else if(c.kind==="feature"&&c.id.startsWith("cut-web:")){
+        events=attackWeb(b,hero,raw,c.id.slice("cut-web:".length),die);
       }else if(c.kind==="feature"){
         const r=createResolver(die,{...defaults,...b.rules});
         runFeature(hero,b,c.id,r,terrain,c.allocation);
@@ -545,7 +549,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
   if(b.effects?.hidden||b.effects?.camouflage){
     if(from!==key(b.position))afterScoutMovement(b);
     if(c.kind==="opportunity"&&c.choice==="cast"||["cast","completeCast","readySpell","strike","step","grapple","shove"].includes(c.kind)||
-      c.kind==="feature"&&/^(primal:(bite|flurry)|arcane:(tome|arcanum|armor))/.test(c.id))breakHiding(b);
+      c.kind==="feature"&&/^(cut-web:|primal:(bite|flurry)|arcane:(tome|arcanum|armor))/.test(c.id))breakHiding(b);
     else if(b.effects.camouflage&&c.kind!=="end"&&c.kind!=="advance"&&
       !(c.kind==="feature"&&["scout:hide","scout:quick","scout:camouflage"].includes(c.id)))delete b.effects.camouflage;
   }
@@ -600,6 +604,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
   if(closed&&travel)travel.pack=leaveSummons(b,travel.now,hero.id);
   cleanupSummons(b,events,closed,false,undefined,closed&&!!travel?.pack);
   pruneBurning(b);
+  pruneWebbing(b,closed);
   for(const a of f.enemies)pruneEnemyFocus(a,events,false,b);
   if(closed)finishSaves(b,hero,die,events);
   if(gearEvents.length)events.unshift(...gearEvents);
