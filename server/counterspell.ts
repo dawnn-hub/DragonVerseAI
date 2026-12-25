@@ -116,22 +116,24 @@ function guardReaction(b:Battle,hero:Character,r:Engine,a:Actor,spell:string,tie
   return companionCounter(b,hero,r,a,spell,tier);
 }
 
+// An Inn Mage carries one dagger, leaving a hand for Counterspell's
+// somatic component. No verbal component is required, even in Silence.
+function mageCounter(b:Battle,hero:Character,r:Engine,a:Actor,caster:ReturnType<typeof observer>,
+  name:string,tier:number,counterTier?:number){
+  if(b.rules.edition!=="2014"||!mage(b,a)||!a.currentHp||stepped(b,a)||b.spentReactions?.includes(a.id))return false;
+  const counter=counterSlot(b,a,tier);
+  if(!counter)return false;
+  const ids=active(a.conditions);
+  if(blockedReaction(b,ids)||!within(b,a,60,caster.position)||!sees(b,a,caster))return false;
+  spend(b,a,counter);
+  (b.spentReactions??=[]).push(a.id);
+  const interrupted=guardReaction(b,hero,r,a,"Counterspell",counter,counterTier);
+  reveal(b,a,hero.id,false);
+  return !interrupted&&interrupt(r,"Mage",counter,name,tier,3,ids.has("poisoned")||visibleFear(b,a,hero.id));
+}
+
 export function enemyCounter(b:Battle,hero:Character,name:string,tier:number,r:Engine,counterTier?:number,caster=observer(b)){
-  if(b.rules.edition!=="2014")return false;
-  for(const a of b.frame.enemies){
-    if(!mage(b,a)||!a.currentHp||stepped(b,a)||b.spentReactions?.includes(a.id))continue;
-    const counter=counterSlot(b,a,tier);
-    if(!counter)continue;
-    const ids=active(a.conditions);
-    if(blockedReaction(b,ids)||!within(b,a,60,caster.position)||!sees(b,a,caster))continue;
-    spend(b,a,counter);
-    (b.spentReactions??=[]).push(a.id);
-    const interrupted=guardReaction(b,hero,r,a,"Counterspell",counter,counterTier);
-    reveal(b,a,hero.id,false);
-    if(interrupted)continue;
-    if(interrupt(r,"Mage",counter,name,tier,3,ids.has("poisoned")||visibleFear(b,a,hero.id)))return true;
-  }
-  return false;
+  return b.frame.enemies.some(a=>mageCounter(b,hero,r,a,caster,name,tier,counterTier));
 }
 
 function choices(b:Battle,hero:Character,a:Actor){
@@ -258,8 +260,18 @@ export function resolveCounter(b:Battle,hero:Character,tier:number|null,r:Engine
   if(shield||tier!==null){
     hero.spells=consumeBudget(hero,shield?p.shield!:tier!,b.rules.edition);
     b.reacted=true;
+    // 2014 permits a reaction while casting on one's own turn. Inn AI
+    // conserves this defense for protective spells at half health or less.
+    // Check sight before the player's reaction ends ordinary Invisibility.
+    const protect=tier!==null&&(p.spell==="Mage Armor"||p.spell==="Greater Invisibility")&&
+      2*a.currentHp<=b.monsters.find(m=>m.id===a.id)!.maxHp&&
+      mageCounter(b,hero,r,a,observer(b),"Counterspell",tier);
     reveal(b,b.frame,hero.id,false);
     breakHiding(b);
+    if(protect){
+      finishCast(b,hero,a,p,r);
+      return;
+    }
     if(shield){
       b.frame.conditions.push({id:"shield",name:"Shield",source:hero.id,duration:1,spellLevel:p.shield});
       reveal(b,a,hero.id,false);

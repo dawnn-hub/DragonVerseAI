@@ -6,8 +6,8 @@ export type AllyVitals={
   fallen?:import("./combat").DeathSaveState;wakeHours?:number;
 };
 export type OngoingSpell={
-  id:"mage_armor"|"see_invisibility"|"mirror_image"|"blur"|"greater_invisibility"|"invisibility"|"stoneskin"|"shield_of_faith"|"bless";
-  until:number;spellLevel?:number;images?:number;focus?:true;targets?:string[];
+  id:"armor_of_agathys"|"mage_armor"|"see_invisibility"|"mirror_image"|"blur"|"greater_invisibility"|"invisibility"|"stoneskin"|"shield_of_faith"|"bless";
+  until:number;spellLevel?:number;images?:number;temp?:number;focus?:true;targets?:string[];
 };
 export type TravelPack={
   beast:string;mighty?:boolean;tier:number;until:number;savedAt:number;order:"auto"|"defend";

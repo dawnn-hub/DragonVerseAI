@@ -25,6 +25,9 @@ export function recipientOptions(b:Battle,c:Cast){
 // Run inside the Inn command queue. Cancellation sends no request and
 // retries reuse the confirmed IDs even if the roster is subsequently sorted.
 export async function chooseRecipients(b:Battle,c:Cast):Promise<Cast|undefined>{
+  if(typeof document!=="undefined"&&b.rules.edition==="2014"&&b.frame.temp>0&&
+     c.keepTemp===undefined&&c.spell.toLowerCase().trim().replace(/[-_]/g," ")==="armor of agathys")
+    return chooseTemporaryHP(b.frame.temp,c);
   const options=recipientOptions(b,c);
   if(!options||typeof document==="undefined")return c;
   const {max,range,recipients}=options;
@@ -71,6 +74,34 @@ export async function chooseRecipients(b:Battle,c:Cast):Promise<Cast|undefined>{
       dialog.remove();
       const targets=selection();
       resolve(dialog.returnValue==="cast"&&targets.length?{...c,target:targets[0],targets}:undefined);
+    };
+    document.body.append(dialog);
+    dialog.showModal();
+  });
+}
+
+// Accepting a new pool replaces its predecessor. Keeping the previous
+// points still spends the cast, so provide a separate no-cost exit.
+function chooseTemporaryHP(current:number,c:Cast):Promise<Cast|undefined>{
+  const dialog=document.createElement("dialog");
+  dialog.className="m-auto w-[min(25rem,92vw)] rounded-xl border border-amber-700 bg-stone-950 p-5 text-amber-50 backdrop:bg-black/70";
+  dialog.setAttribute("aria-label","Armor of Agathys");
+  const text=document.createElement("p");
+  text.textContent="You have "+current+" temporary HP. Only the new "+5*c.tier+
+    " points grant this cast’s cold damage. Both casting options spend a spell slot.";
+  dialog.append(text);
+  for(const [value,label] of [["replace","Cast and replace"],["keep","Cast and keep existing HP"],["cancel","Cancel"]]){
+    const button=document.createElement("button");
+    button.className="mt-3 block w-full rounded border border-amber-700 p-2";
+    button.textContent=label;
+    button.onclick=()=>dialog.close(value);
+    dialog.append(button);
+  }
+  return new Promise(resolve=>{
+    dialog.onclose=()=>{
+      dialog.remove();
+      const choice=dialog.returnValue;
+      resolve(choice==="keep"||choice==="replace"?{...c,keepTemp:choice==="keep"}:undefined);
     };
     document.body.append(dialog);
     dialog.showModal();

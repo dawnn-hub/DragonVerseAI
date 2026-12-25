@@ -300,7 +300,14 @@ export function summonTurn(b:Battle,map:Record<string,number>,hero:Character,a:A
         }
         for(const step of cell.path){
           if(terrain[key(step)]>speed)break;
-          if(!canMove(step))return;
+          if(!canMove(step)){
+            // Knockdown stops the route. Preserve the unused attack if
+            // another legal target is already within reach.
+            const now=active(a.conditions);
+            if(b.rules.edition!=="2014"||!a.currentHp||cannotAct(now)||!now.has("prone"))return;
+            speed=0;
+            break;
+          }
           speed-=terrain[key(step)];
           const prior=a.position;
           a.position=step;

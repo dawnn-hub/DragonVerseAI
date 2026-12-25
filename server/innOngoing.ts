@@ -10,7 +10,7 @@ import {MONSTER_REGISTRY} from "@shared/innMonsters";
 // Keep one spell record per cast. Recruits use their stable Inn identity,
 // never their party index, a summoned actor or a previous map coordinate.
 const names={
-  mage_armor:"Mage Armor",see_invisibility:"See Invisibility",mirror_image:"Mirror Image",
+  armor_of_agathys:"Armor of Agathys",mage_armor:"Mage Armor",see_invisibility:"See Invisibility",mirror_image:"Mirror Image",
   blur:"Blur",greater_invisibility:"Greater Invisibility",invisibility:"Invisibility",
   stoneskin:"Stoneskin",shield_of_faith:"Shield of Faith",bless:"Bless"
 } satisfies Record<OngoingSpell["id"],string>;
@@ -26,8 +26,14 @@ const known=(id:string):id is Id=>Object.hasOwn(names,id);
 function survives(c:{id:string;images?:number}){
   return c.id!=="mirror_image"||c.images===1||c.images===2||c.images===3;
 }
+// Only the temporary HP from the original cast may travel. Never grant a
+// fresh pool from the spell tier or attach a depleted effect to other HP.
+function validArmor(tier?:number,temp?:number):temp is number{
+  return tier!==undefined&&Number.isInteger(tier)&&tier>=1&&tier<=9&&
+    temp!==undefined&&Number.isInteger(temp)&&temp>=1&&temp<=5*tier;
+}
 const recruits=new Set(innParty(1).map(a=>"companion-"+a.id));
-type TravelStatus=Status & {targets?:string[]};
+type TravelStatus=Status & {targets?:string[];temp?:number};
 function validTargets(id:Id,tier:number,targets?:string[]){
   if(targets===undefined)return true; // Legacy self-only effect.
   const limit=id==="bless"?tier+2:id==="invisibility"?tier-1:1;
@@ -52,6 +58,10 @@ export function leaveEffects(b:Battle,hero:Character,now:number):OngoingSpell[]{
     if(c.source!==hero.id||!known(c.id)||needsFocus(c.id)||!survives(c)||!(c.duration>0))continue;
     const entry:OngoingSpell={id:c.id,spellLevel:c.spellLevel,until:now+timeLeft(c)};
     if(c.id==="mirror_image")entry.images=c.images;
+    if(c.id==="armor_of_agathys"){
+      if(!validArmor(c.spellLevel,f.temp))continue;
+      entry.temp=f.temp;
+    }
     saved.push(entry);
   }
   if(!f.focus||!canFocus(f))return saved;
@@ -78,12 +88,14 @@ export function leaveEffects(b:Battle,hero:Character,now:number):OngoingSpell[]{
 
 function savedEffects(prior:InnVitals|null|undefined,now:number){
   const live=(prior?.ongoing??[]).filter(c=>known(c.id)&&Number.isFinite(c.until)&&c.until>now&&survives(c)&&
-    validTargets(c.id,c.spellLevel??0,c.targets));
+    validTargets(c.id,c.spellLevel??0,c.targets)&&
+    (c.id!=="armor_of_agathys"||validArmor(c.spellLevel,c.temp)));
   // Never infer concentration from an orphan condition or choose arbitrarily
   // between two contradictory saved spells. Old non-focus records still work.
   const single=live.filter(c=>c.focus===true&&needsFocus(c.id)).length===1;
+  const singleArmor=live.filter(c=>c.id==="armor_of_agathys").length===1;
   return live.filter(c=>needsFocus(c.id)?single&&c.focus===true&&!!prior&&prior.hp>0&&
-    validTier(c.id,c.spellLevel):!c.focus);
+    validTier(c.id,c.spellLevel):!c.focus&&(c.id!=="armor_of_agathys"||singleArmor));
 }
 
 export function carryEffects(v:InnVitals,prior:InnVitals|null|undefined,hero:Character,now:number){
@@ -108,6 +120,7 @@ export function revealInField(v:InnVitals){
 export function enterEffects(hero:Character,prior:InnVitals|null|undefined,now:number):TravelStatus[]{
   return savedEffects(prior,now).map(c=>({
     id:c.id,name:names[c.id],source:hero.id,spellLevel:c.spellLevel,...combatTimer(c.until-now),
+    ...(c.id==="armor_of_agathys"?{temp:c.temp}:{}),
     ...(c.targets?{targets:[...c.targets]}:{}),...(c.id==="mirror_image"?{images:c.images}:{})
   }));
 }
@@ -117,7 +130,16 @@ export function enterEffects(hero:Character,prior:InnVitals|null|undefined,now:n
 export function enterFocus(b:Battle,hero:Character,ongoing:TravelStatus[]){
   const f=b.frame;
   for(const c of ongoing){
-    if(!needsFocus(c.id)||!f.conditions.includes(c))continue;
+    if(!f.conditions.includes(c))continue;
+    if(c.id==="armor_of_agathys"){
+      const temp=c.temp;
+      delete c.temp;
+      if(b.rules.edition==="2014"&&f.temp===0&&c.source===hero.id&&c.duration>0&&validArmor(c.spellLevel,temp))
+        f.temp=temp;
+      else f.conditions=f.conditions.filter(s=>s!==c);
+      continue;
+    }
+    if(!needsFocus(c.id))continue;
     const targets=c.targets;
     delete c.targets;
     const valid=b.rules.edition==="2014"&&!f.focus&&canFocus(f)&&c.source===hero.id&&

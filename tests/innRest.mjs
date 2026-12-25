@@ -420,3 +420,55 @@ import {castSpell,stopFocus} from "../server/battleSpells.ts";
   assert.deepEqual(enter(28794000).frame.conditions,[]);
   console.log("Repeated exits preserve partial rounds for self and group effects. One battle round costs exactly six seconds.");
 }
+
+{
+  const armor={id:"armor_of_agathys",name:"Armor of Agathys",spellLevel:3,duration:600,source:bard.id};
+  const blur={id:"blur",name:"Blur",spellLevel:2,duration:10,source:bard.id};
+  const fresh=(temp=0)=>({rules:{edition:"2014"},frame:{hp:15,temp,conditions:[],raging:false,
+    action:false,bonus:false,enemies:[],party:[]}});
+  const restore=(ledger,now,temp=0,edition="2014")=>{
+    const b=fresh(temp),effects=enterEffects(bard,JSON.parse(JSON.stringify(ledger)),now);
+    b.rules.edition=edition;
+    b.frame.conditions.push(...effects);
+    enterFocus(b,bard,effects);
+    b.frame=frame.parse(JSON.parse(JSON.stringify(b.frame)));
+    return b;
+  };
+  const b=fresh(9);
+  b.frame.conditions.push(armor,blur);
+  b.frame.focus={spellName:"blur",spellLevel:2,roundsCast:0};
+  const ledger={hp:b.frame.hp,spent:0,ongoing:leaveEffects(b,bard,0)};
+  const saved=ledger.ongoing.find(c=>c.id===armor.id);
+  assert.deepEqual(saved,{id:armor.id,spellLevel:3,until:3600000,temp:9});
+  const loaded=restore(ledger,2450);
+  assert.equal(loaded.frame.focus.spellName,"blur");
+  assert.equal(loaded.frame.temp,9);
+  assert.deepEqual(loaded.frame.conditions.find(c=>c.id===armor.id),{...armor,elapsedMs:2450});
+  loaded.frame.temp=2;
+  const after={hp:15,spent:0,ongoing:leaveEffects(loaded,bard,2450)};
+  assert.equal(saved.temp,9);
+  assert.equal(restore(after,3599999).frame.temp,2);
+  assert.equal(restore(after,3600000).frame.temp,0);
+  assert.equal(restore(after,1,0,"2024").frame.temp,0);
+  const occupied=restore(after,1,4);
+  assert.equal(occupied.frame.temp,4);
+  assert.ok(!occupied.frame.conditions.some(c=>c.id===armor.id));
+  const rested={hp:20,spent:0};
+  carryEffects(rested,after,bard,3600000);
+  assert.equal(rested.ongoing,undefined);
+  for(const temp of [0,-1,16,2.5,"1",null,undefined]){
+    const test=fresh(0);
+    test.frame.temp=temp;
+    test.frame.conditions.push(armor);
+    assert.deepEqual(leaveEffects(test,bard,0),[]);
+    assert.deepEqual(enterEffects(bard,{ongoing:[{...saved,temp}]},0),[]);
+  }
+  for(const spellLevel of [0,1,10,2.5,undefined]){
+    assert.deepEqual(enterEffects(bard,{ongoing:[{...saved,spellLevel}]},0),[]);
+  }
+  assert.deepEqual(enterEffects(bard,{ongoing:[saved,saved]},0),[]);
+  const other=fresh(3);
+  other.frame.conditions.push({...armor,source:"other"});
+  assert.deepEqual(leaveEffects(other,bard,0),[]);
+  console.log("Armor of Agathys travels with only its remaining temporary HP, independently of concentration.");
+}

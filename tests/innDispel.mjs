@@ -148,3 +148,64 @@ test("Guiding Bolt lights just its target and Dispel uses the slot. Both Chill T
   assert.deepEqual(dispelTargets(b,pc)[0].spells,["Chill Touch (level 0)"]);
   assert.equal(light(),"dark");
 });
+
+const ice=(tier=3)=>({kind:"cast",spell:"Armor of Agathys",target:"player",tier});
+function iceCaster(){
+  const pc=mage();
+  pc.spells.prepared.push("Armor of Agathys");
+  return pc;
+}
+test("2014 Armor of Agathys preserves concentration, replaces temporary HP and clears on Dispel Magic",()=>{
+  const b=fixture("goblin"),pc=iceCaster(),f=b.frame;
+  f.focus={spellName:"blur",spellLevel:2,roundsCast:0};
+  f.conditions=[spell("blur",2,"pc")];
+  act(b,ice(),12,pc);
+  assert.equal(f.hp,150);
+  assert.equal(f.temp,15);
+  assert.equal(f.focus.spellName,"blur");
+  assert.equal(f.conditions.find(c=>c.id==="armor_of_agathys").duration,600);
+  assert.match(b.features.find(x=>x.id==="agathys-info").reason,/15 temporary HP · 15 cold/);
+  f.action=false;delete f.casts;
+  f.temp=4;
+  act(b,ice(4),12,pc);
+  assert.equal(f.temp,20);
+  assert.equal(f.conditions.filter(c=>c.id==="armor_of_agathys").length,1);
+  f.action=false;delete f.casts;
+  act(b,cast("player"),1,pc);
+  assert.equal(f.temp,20);
+  assert.equal(f.focus,undefined);
+  assert.ok(f.conditions.some(c=>c.id==="armor_of_agathys"));
+  const r=createResolver(()=>20);
+  dispel(b,pc,"player",4,"wizard",r);
+  assert.equal(f.temp,0);
+  assert.equal(f.conditions.length,0);
+});
+test("an invalid or countered Armor of Agathys cannot grant temporary HP or refresh the old pool",()=>{
+  for(const edition of ["2014","2024"]){
+    const b=fixture(),pc=iceCaster();
+    b.rules.edition=edition;
+    assert.throws(()=>act(b,edition==="2014"?{...ice(),target:"e"}:ice(),10,pc),RangeError);
+    assert.deepEqual(pc.spells.slotsUsed,{});
+    assert.equal(b.frame.temp,0);
+  }
+  const b=fixture(),pc=iceCaster();
+  b.frame.temp=3;
+  b.frame.conditions=[spell("armor_of_agathys",2,"pc")];
+  act(b,ice(),10,pc);
+  assert.equal(b.frame.temp,3);
+  assert.equal(b.frame.conditions[0].duration,5);
+  assert.equal(pc.spells.slotsUsed[3],1);
+});
+test("keeping existing temporary HP spends the cast without attaching a new retaliation effect",()=>{
+  const b=fixture("goblin"),pc=iceCaster();
+  b.frame.temp=9;
+  act(b,{...ice(),keepTemp:true},10,pc);
+  assert.equal(b.frame.temp,9);
+  assert.equal(b.frame.action,true);
+  assert.equal(pc.spells.slotsUsed[3],1);
+  assert.ok(!b.frame.conditions.some(c=>c.id==="armor_of_agathys"));
+  b.frame.action=false;delete b.frame.casts;
+  act(b,{...ice(4),keepTemp:false},10,pc);
+  assert.equal(b.frame.temp,20);
+  assert.equal(b.frame.conditions.find(c=>c.id==="armor_of_agathys").spellLevel,4);
+});

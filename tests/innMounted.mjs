@@ -726,3 +726,56 @@ test("passing a reloaded rider prompt permits the mastiff's bite and a failed sa
     assert.equal(events.filter(e=>e.message?.includes("Mastiff · Opportunity attack")).length,1);
   }
 });
+
+test("Storm Myrmidon forces a mount Strength save then one independent rider Dexterity save with visible Danger Sense",()=>{
+  for(const block of ["none","hidden","deafened","blinded","level"]){
+    const {b,pc,run}=setup();
+    const template="storm-myrmidon",def=INN_BOSSES[template];
+    pc.class="barbarian";
+    if(block==="level")pc.level=1;
+    b.position=at(1);
+    const boss=b.frame.enemies[0];
+    boss.position=at(0);boss.currentHp=def.maxHp;
+    b.monsters=[{id:"e",template,...def}];
+    run(mount);
+    if(block==="hidden")boss.conditions.push({id:"hidden",source:"e",duration:-1});
+    if(block==="deafened"||block==="blinded")b.frame.conditions.push({id:block,source:"e",duration:-1});
+    const saved=JSON.parse(JSON.stringify(b));
+    const push=state=>{
+      const faces=[1,1,20];
+      return advanceBattle(state,terrain,pc,{kind:"end"},()=>faces.shift()??1).events;
+    };
+    const events=push(b);
+    assert.deepEqual(events,push(saved));
+    const strength=events.find(e=>e.name?.includes("Riding Horse save"));
+    assert.deepEqual(strength.faces,[1]);
+    assert.match(strength.name,/STR/);
+    const saves=events.filter(e=>e.name?.includes("Stay mounted"));
+    assert.equal(saves.length,1);
+    assert.match(saves[0].name,/DEX/);
+    assert.equal(saves[0].name.includes("Danger Sense"),block==="none",block);
+    assert.deepEqual(saves[0].faces,block==="none"?[1,20]:[1]);
+    assert.equal(b.mount.riding,block==="none");
+  }
+});
+
+test("Dodge and untrained armor modify the rider's unseating save, independent of mount Dodge",()=>{
+  for(const mode of ["rider","mount","armor","both"]){
+    const {b,pc,run}=setup();
+    pc.class="wizard";
+    if(mode==="armor"||mode==="both")pc.inventory.push({name:"Plate",type:"armor",armorType:"heavy",equipped:true});
+    run(mount);
+    if(mode==="rider"||mode==="both")run({kind:"ability",name:"Dodge"});
+    if(mode==="mount")run(order("dodge"));
+    b.frame.conditions.push({id:"prone",name:"Prone",duration:-1,source:"e"});
+    const faces=mode==="armor"?[20,1]:[1,20];
+    const r=createResolver(()=>faces.shift());
+    mountedCheck(b,pc,r);
+    const save=r.events.find(e=>e.name?.includes("Stay mounted"));
+    assert.equal(save.faces.length,mode==="mount"||mode==="both"?1:2);
+    assert.equal(save.name.includes("dodge"),mode==="rider"||mode==="both");
+    assert.equal(save.name.includes("untrained armor"),mode==="armor"||mode==="both");
+    assert.equal(b.mount.riding,mode==="rider");
+    assert.equal(b.frame.conditions.some(c=>c.id==="prone"),!b.mount.riding);
+  }
+});

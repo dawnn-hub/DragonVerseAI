@@ -512,3 +512,242 @@ test("a miss or a preview cast never creates the 2014 Chill Touch riders",()=>{
     assert.equal(b.frame.enemies[0].conditions.some(c=>c.id.startsWith("chill_")),false);
   }
 });
+
+function interruptedDeparture(kind,spent,conditions=[]){
+  const b=fixture(),foe=b.frame.enemies[0],pc={...hero};
+  const terrain=Object.fromEntries(Array.from({length:9},(_,q)=>[q+",0",q===2?10:5]));
+  foe.conditions=conditions.map(s=>status(s));
+  b.phase="reaction";b.initiative.currentIndex=1;
+  b.opportunity={mover:"e",name:"Goblin",path:Array.from({length:5},(_,i)=>({q:i+2,r:0})),
+    movementSpent:spent,target:"player",weapon:kind==="wolf"?"Bite":"Unarmed strike"};
+  if(kind==="wolf"){
+    pc.class="druid";
+    b.wild={form:"wolf",hp:90,maxHp:90,speed:30,saves:{}};
+  }else if(kind==="mount"){
+    pc.race="gnome";pc.inventory=[{id:"dog",name:"Mastiff",quantity:1}];
+    b.mount={id:"dog",name:"Mastiff",riding:true,hp:5,maxHp:5,position:b.position,speed:40};
+  }else{
+    const id="summon-0-0",position={q:1,r:-1};
+    b.frame.party.push({id,position,currentHp:11,temporaryHp:0,conditions:[]});
+    b.summons={ids:[id],beast:"wolf",rounds:30,order:"defend"};
+    b.frame.focus={spellName:"conjure animals",spellLevel:3,roundsCast:0};
+    b.initiative.combatants.push({id,name:"Wolf 1",type:"companion",initiative:1,isActive:true});
+  }
+  const run=state=>{
+    const faces=kind==="summon"?[18,18,1]:[18,1];
+    return advanceBattle(state,terrain,pc,{kind:"opportunity",choice:kind==="wolf"?"strike":"pass"},
+      sides=>sides===20?faces.shift()??1:1).events;
+  };
+  return {b,foe,run};
+}
+test("Mastiff, Wild Shape and summoned wolf interrupts charge standing before departure, including after reload",()=>{
+  for(const source of ["mount","wolf","summon"]){
+    const {b,foe,run}=interruptedDeparture(source,0);
+    const snapshot=JSON.parse(JSON.stringify(b));
+    const events=run(b);
+    assert.deepEqual(events,run(snapshot));
+    assert.equal(events.filter(e=>e.message?.includes("stands · half movement spent")).length,1,source);
+    assert.equal(foe.position.q,3,source); // speed 30, stand 15, difficult ground 10, ordinary 5
+    assert.ok(!foe.conditions.some(c=>c.id==="prone"));
+    assert.equal(events.filter(e=>e.kind==="attack"&&e.message.includes("Bite → Goblin")).length,1);
+  }
+});
+test("A reaction knockdown never refunds spent speed or grants a free stand after Slow or Ray of Frost",()=>{
+  for(const [spent,statuses,q,prone] of [
+    [5,[],2,false],[15,[],1,false],[20,[],1,true],[undefined,[],1,true],
+    [0,["ray_of_frost"],2,false],[0,["slow"],1,false],[15,["ray_of_frost"],1,true]
+  ]){
+    const {b,foe,run}=interruptedDeparture("wolf",spent,statuses);
+    const events=run(b);
+    assert.equal(foe.position.q,q);
+    assert.equal(foe.conditions.some(c=>c.id==="prone"),prone);
+    assert.ok(events.some(e=>e.kind==="attack"&&e.message.startsWith("Goblin · ")));
+  }
+});
+
+test("A wolf bite on departure stops a companion's route but does not remove their ranged attacks",()=>{
+  const b=fixture("wolf");
+  b.monsters[0].name="Wolf";
+  b.frame.enemies[0].position={q:0,r:1};
+  b.frame.enemies.push({id:"other",position:{q:3,r:0},currentHp:20,temporaryHp:0,conditions:[]});
+  b.monsters.push({...b.monsters[0],id:"other",name:"Goblin",template:"goblin"});
+  const id="companion-thrain-ironforge";
+  b.frame.party.push({id,position:{q:1,r:0},conditions:[status("charmed","e")],currentHp:50,temporaryHp:0});
+  b.partyResources[id]={used:{},wind:true};
+  b.initiative.combatants.push({id,name:"Thrain",type:"companion",isActive:true,initiative:1});
+  b.phase="others";b.initiative.currentIndex=2;
+  const faces=[20,1];
+  const events=advanceBattle(b,{"0,0":5,"0,1":5,"1,0":5,"2,0":5,"3,0":5},hero,{kind:"advance"},sides=>sides===20?faces.shift()??1:1).events;
+  assert.equal(b.frame.party[0].position.q,1);
+  assert.ok(b.frame.party[0].conditions.some(c=>c.id==="prone"));
+  assert.equal(events.filter(e=>e.kind==="attack"&&e.message.includes("Handaxe → Goblin")).length,2);
+  assert.ok(!events.some(e=>e.kind==="attack"&&e.message.includes("→ Wolf")));
+});
+
+test("A tripped summon stops before leaving and can still Dodge against its attacker's next swing",()=>{
+  const b=fixture("wolf");
+  b.monsters[0].name="Wolf";
+  b.frame.enemies[0].position={q:0,r:1};
+  b.frame.enemies.push({id:"other",position:{q:3,r:0},currentHp:20,temporaryHp:0,conditions:[]});
+  b.monsters.push({...b.monsters[0],id:"other",name:"Goblin",template:"goblin"});
+  const id="summon-0-0";
+  b.frame.party.push({id,position:{q:1,r:0},conditions:[],currentHp:37,temporaryHp:0});
+  b.summons={ids:[id],beast:"dire_wolf",rounds:30,order:"focus",target:"other"};
+  b.frame.focus={spellName:"conjure animals",spellLevel:3,roundsCast:0};
+  b.initiative.combatants.push({id,name:"Dire Wolf 1",type:"companion",isActive:true,initiative:1});
+  b.phase="others";b.initiative.currentIndex=2;
+  const faces=[20,1];
+  const events=advanceBattle(b,{"0,0":5,"0,1":5,"1,0":5,"2,0":5,"3,0":5},hero,{kind:"advance"},sides=>sides===20?faces.shift()??1:1).events;
+  assert.equal(b.frame.party[0].position.q,1);
+  assert.deepEqual(b.frame.party[0].conditions.map(c=>c.id),["prone","dodge"]);
+  assert.equal(events.filter(e=>e.kind==="attack").length,1);
+});
+
+test("A resumed Bite supplies the rider's Danger Sense with the actual visible attacker",()=>{
+  for(const source of ["visible","hidden","legacy"]){
+    const b=fixture("wolf");
+    const pc={...barb,race:"gnome",inventory:[{name:"Mastiff",quantity:1,id:"dog"}]};
+    b.mount={id:"dog",name:"Mastiff",riding:true,hp:5,maxHp:5,position:b.position,speed:40};
+    b.phase="reaction";b.initiative.currentIndex=1;
+    if(source==="hidden")b.frame.enemies[0].conditions.push(status("hidden","e"));
+    b.pending={attacker:"Wolf",attack:"Bite",attackerId:source==="legacy"?undefined:"e",ac:10,total:14,
+      critical:false,dice:"1",damageType:"piercing",proneDC:11,dodge:false,shield:null};
+    const saved=JSON.parse(JSON.stringify(b));
+    const run=state=>{
+      const faces=[1,1,20];
+      return advanceBattle(state,map,pc,{kind:"react",choice:"pass"},s=>s===20?faces.shift()??1:1).events;
+    };
+    const events=run(b);
+    assert.deepEqual(events,run(saved));
+    const saves=events.filter(e=>e.name?.includes("Stay mounted"));
+    assert.equal(saves.length,1);
+    assert.deepEqual(saves[0].faces,source==="visible"?[1,20]:[1]);
+    assert.equal(b.mount.riding,source==="visible");
+  }
+});
+
+import {hurtHero} from "../server/actorTurns.ts";
+function iceWard(b,tier=3,temp=5*tier,duration=600){
+  b.frame.temp=temp;
+  b.frame.conditions.push({id:"armor_of_agathys",name:"Armor of Agathys",source:hero.id,spellLevel:tier,duration});
+  return b;
+}
+const iceHits=events=>events.filter(e=>e.message?.startsWith("Armor of Agathys →")).length;
+function iceAttack(b,{dice="3",type="melee",face=18,pc=hero,opportunity=false,target=heroActor(b),reach=5}={}){
+  const r=createResolver(()=>face),a=b.frame.enemies[0];
+  monsterAttack(b,pc,a,target,{name:"Test",damage:dice,toHit:0,damageType:"slashing",range:{type,normal:reach}},r,opportunity);
+  return r.events;
+}
+
+test("Armor of Agathys answers every melee hit including the one that consumes the final point, without spending a reaction",()=>{
+  for(const [type,loss] of [["normal",15],["resistances",7],["immunities",0],["vulnerabilities",30]]){
+    const b=iceWard(fixture(),3,4),a=b.frame.enemies[0];
+    a.currentHp=90;
+    a.position={q:2,r:0};
+    if(type!=="normal")b.monsters[0][type]=["cold"];
+    b.reacted=true;
+    for(let i=1;i<=3;i++){
+      const events=iceAttack(b,{reach:10,face:20});
+      assert.equal(iceHits(events),Number(i<=2));
+      assert.equal(a.currentHp,90-Math.min(i,2)*loss);
+      assert.equal(b.frame.temp,Math.max(0,4-i*3));
+      assert.equal(b.frame.hp,150-Math.max(0,i*3-4));
+      assert.equal(b.frame.conditions.some(c=>c.id==="armor_of_agathys"),i===1);
+      assert.equal(b.pending,undefined);
+    }
+  }
+  const b=iceWard(fixture());
+  assert.equal(iceHits(iceAttack(b,{dice:"0",opportunity:true})),1);
+  assert.equal(b.frame.temp,15);
+  assert.ok(!b.reacted);
+});
+
+test("Armor of Agathys ignores misses, ranged and thrown hits, duplicates, saves and unrelated temporary HP",()=>{
+  for(const mode of ["miss","bow","thrown","duplicate","save","unrelated","preview"]){
+    const b=iceWard(fixture(),1);
+    if(mode==="preview")b.rules.edition="2024";
+    if(mode==="duplicate")b.frame.conditions.push({...status("mirror_image"),images:3});
+    if(mode==="thrown")b.frame.enemies[0].position={q:2,r:0};
+    if(mode==="unrelated")b.frame.conditions=[];
+    const r=createResolver(()=>1);
+    if(mode==="save")hurtHero(b,hero,{attackerId:"e",attacker:"Mage",attack:"Fireball",dice:"5",damageType:"fire",critical:false},false,r);
+    else r.events.push(...iceAttack(b,{type:mode==="bow"?"ranged":mode==="thrown"?"thrown":"melee",face:mode==="miss"?1:18,dice:"5"}));
+    assert.equal(iceHits(r.events),0,mode);
+    assert.equal(b.frame.enemies[0].currentHp,50);
+    assert.equal(b.frame.temp,["miss","duplicate"].includes(mode)?5:0);
+    if(["bow","thrown","save"].includes(mode))assert.ok(!b.frame.conditions.some(c=>c.id==="armor_of_agathys"));
+  }
+});
+
+test("Shield cancels retaliation and replayed passes apply Armor of Agathys exactly once",()=>{
+  const pc={...hero,class:"wizard",spells:{prepared:["Shield"],slotsMax:{1:3},slotsUsed:{}}};
+  for(const choice of ["shield","pass"]){
+    const b=iceWard(fixture(),2);
+    b.phase="others";b.initiative.currentIndex=1;
+    assert.equal(iceHits(iceAttack(b,{pc,face:12})),0);
+    assert.equal(b.pending.melee,true);
+    const saved=JSON.parse(JSON.stringify(b)),copy=structuredClone(pc);
+    const events=act(b,{kind:"react",choice},1,pc);
+    assert.deepEqual(events,act(saved,{kind:"react",choice},1,copy));
+    assert.equal(iceHits(events),Number(choice==="pass"));
+    assert.equal(b.frame.temp,choice==="pass"?7:10);
+    assert.equal(b.frame.enemies[0].currentHp,choice==="pass"?40:50);
+  }
+});
+
+test("A lethal counter-hit stops Multiattack and never prompts Hellish Rebuke against the corpse",()=>{
+  const b=iceWard(fixture("bandit_captain"),3);
+  b.frame.enemies[0].currentHp=8;
+  b.phase="others";b.initiative.currentIndex=1;
+  const pc={...hero,class:"warlock",spells:{known:["Hellish Rebuke"],slotsMax:{4:2},slotsUsed:{}}};
+  const events=act(b,"advance",17,pc);
+  assert.equal(events.filter(e=>e.kind==="attack").length,1);
+  assert.equal(iceHits(events),1);
+  assert.equal(b.phase,"won");
+  assert.equal(b.sequence,undefined);
+  assert.equal(b.pending,undefined);
+});
+
+test("Armor of Agathys reacts only to melee hits redirected to the rider, and expires on the caster clock",()=>{
+  for(const redirected of [false,true]){
+    const b=iceWard(fixture(),1),pc={...hero,classFeatures:{feats:redirected?["Mounted Combatant"]:[]}};
+    b.mount={id:"dog",name:"Mastiff",riding:true,hp:5,maxHp:5,position:b.position,speed:40};
+    const events=iceAttack(b,{target:{id:"inn-mount",position:b.position,currentHp:5,conditions:[]},pc,opportunity:true});
+    assert.equal(iceHits(events),Number(redirected));
+    assert.equal(b.mount.hp,redirected?5:2);
+    assert.equal(b.frame.temp,redirected?2:5);
+  }
+  const b=iceWard(fixture(),1,2,1);
+  act(b,"end");
+  const events=act(b,"advance",1);
+  assert.ok(events.some(e=>e.message?.startsWith("Armor of Agathys expires")));
+  assert.equal(b.frame.temp,0);
+  assert.equal(iceHits(iceAttack(b)),0);
+});
+
+test("Armor of Agathys resolves an interrupted legendary melee attack once, independent of Uncanny Dodge",()=>{
+  const b=iceWard(fixture("vampire-spawn"),2),pc={...hero,class:"rogue"};
+  b.frame.enemies[0].currentHp=45;
+  const prompt=act(b,"end",16,pc);
+  assert.equal(iceHits(prompt),0);
+  assert.equal(b.pending.attack,"Life Drain");
+  assert.equal(b.pending.melee,true);
+  const saved=JSON.parse(JSON.stringify(b));
+  const events=act(b,{kind:"react",choice:"dodge"},2,pc);
+  assert.deepEqual(events,act(saved,{kind:"react",choice:"dodge"},2,pc));
+  assert.equal(iceHits(events),1);
+  assert.equal(b.frame.hp,150);
+  assert.ok(b.frame.temp>0&&b.frame.temp<10);
+  assert.ok(b.frame.enemies[0].currentHp<45);
+});
+
+test("Walking out of reach can kill a melee attacker with Armor of Agathys without replaying the edge",()=>{
+  const b=iceWard(fixture(),1);
+  b.frame.enemies[0].currentHp=1;
+  const events=advanceBattle(b,{...map,"-1,0":5},hero,{kind:"move",to:{q:-1,r:0}},n=>Math.min(17,n)).events;
+  assert.equal(iceHits(events),1);
+  assert.equal(b.phase,"won");
+  assert.equal(b.frame.enemies[0].currentHp,0);
+  assert.equal(b.movement,5);
+  assert.equal(b.position.q,-1);
+});

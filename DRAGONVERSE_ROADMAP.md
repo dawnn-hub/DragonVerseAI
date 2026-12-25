@@ -4,6 +4,14 @@ The first playable target is a two-hour single-player adventure from the Inn, al
 
 ## Current handoff
 
+### Inn combat, December 25, from c99483bf
+
+- Added [Armor of Agathys](https://media.wizards.com/2015/downloads/dnd/PrincesApocalypse_AdvSupplementv1.0_PrinterFriendly.pdf#page=40) for 2014 player casts. A confirmed melee hit triggers cold damage at the original tier even when the last point is lost. An attack stopped by Shield or diverted to Mirror Image does not. Reactions, lethal retaliation, immunity, resistance, vulnerability, concentration checks, expiry and Dispel Magic are covered. The Inn offers a [temporary HP choice](https://media.wizards.com/2020/dnd/downloads/SA-Compendium.pdf#page=16), shows the remaining pool in Combat features and carries it between encounters. Old pending hits without attack type do not infer melee.
+- A wounded Mage at half HP or below may use its reaction to [counter the player's Counterspell](https://media.wizards.com/2015/downloads/dnd/SA_Compendium_1.02.pdf#page=5) while casting Mage Armor or Greater Invisibility. Eldric can intervene. The health threshold and choice of spells are Inn tactics. Full manual reaction ordering is open.
+- Enemy AI accounts for the [standing cost](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/combat#BeingProne) if knocked down mid-route and checks remaining attack options. Old prompts missing distance and movement in Spirit Guardians conservatively stop prone creatures. Crawling remains open. Forced movement and Bite resolve the rider's separate save with Dodge, armor and visible Danger Sense sources.
+- TypeScript and 450 combat checks passed with zero skips. PostgreSQL innFrostReplay exercised a level 5 Warlock, simultaneous retries, 15 temporary HP, a seeded partial pool of 6 on re-entry, reload, expiry and Pact recovery. Chromium exercised the bundled Inn command picker against PostgreSQL at 400 × 700. Cancel, keep 6 and replace with 15 all passed.
+- **Combat remains incomplete.** Continue recovery replay, interruption timing, spell coverage, manual reaction chains, terrain persistence, independent mounts, additional classes and monsters and a full campaign audit before art.
+
 ### Inn combat, December 25, from 6335c3b5
 
 - The 2014 [Conjure Animals](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/spells#ConjureAnimals) pack travels under the original spell. Surviving IDs, wounds, temporary HP, form, Mighty Summoner, general orders and selected conditions persist. Enemy-specific orders clear. New fights place the pack on reachable unoccupied cells, check ambush detection and roll group initiative once. Without room the encounter request fails before payment. Travel ages paralysis without simulating intermediate saving throws. Exploration positioning, other forms and nonwalking movement remain open.

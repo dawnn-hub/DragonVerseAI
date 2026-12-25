@@ -217,3 +217,85 @@ test("player and Mage Counterspell check sight of the fear source independently 
     assert.equal(m.effects["mage:e:3"],1);
   }
 });
+
+function woundedMage(round=3){
+  const pc=wizard(),initial={...fixture(),round};
+  initial.frame.enemies[0].currentHp=20;
+  const b=open(initial,pc),mage=b.frame.enemies[0];
+  assert.equal(b.counter.spell,round===3?"Mage Armor":"Greater Invisibility");
+  return {pc,b,mage};
+}
+
+test("a wounded Mage can counter a Counterspell on its own protective spell after reload",()=>{
+  for(const round of [3,4]){
+    const {pc,b,mage}=woundedMage(round);
+    const events=act(b,{kind:"counter",tier:3},1,pc);
+    assert.ok(mage.conditions.some(c=>c.id===(round===3?"mage_armor":"greater_invisibility")));
+    assert.equal(b.effects["mage:e:"+ (round===3?1:4)],1);
+    assert.equal(b.effects["mage:e:3"],1);
+    assert.deepEqual(b.spentReactions,["e"]);
+    assert.deepEqual(pc.spells.slotsUsed,{3:1});
+    assert.equal(events.some(e=>e.kind==="roll"),false);
+    assert.ok(events.some(e=>e.message?.includes("Counterspell interrupted")));
+    assert.throws(()=>act(b,{kind:"counter",tier:3},1,pc));
+    assert.deepEqual(pc.spells.slotsUsed,{3:1});
+  }
+});
+
+test("the defending Mage rolls against the reaction's tier, never the original spell",()=>{
+  for(const face of [10,11]){
+    const {pc,b,mage}=woundedMage();
+    const events=act(b,{kind:"counter",tier:4},face,pc);
+    assert.equal(events.filter(e=>e.name?.includes("Counterspell check DC 14")).length,1);
+    assert.equal(mage.conditions.some(c=>c.id==="mage_armor"),face===11);
+    assert.equal(b.effects["mage:e:3"],1);
+    assert.deepEqual(pc.spells.slotsUsed,{4:1});
+    assert.deepEqual(b.spentReactions,["e"]);
+  }
+});
+
+test("a protective counter respects sight before revealing, reaction denials, and tactical conservation",()=>{
+  for(const reason of ["invisibility","blinded","no_reactions","slow","spent","healthy","stepped","empty"]){
+    const {pc,b,mage}=woundedMage();
+    if(reason==="invisibility")b.frame.conditions.push(status(reason));
+    else if(reason==="spent")b.spentReactions=["e"];
+    else if(reason==="healthy")mage.currentHp=21;
+    else if(reason==="stepped")b.effects["mage:e:step"]=b.round;
+    else if(reason==="empty")Object.assign(b.effects,{"mage:e:3":3,"mage:e:4":3,"mage:e:5":1});
+    else mage.conditions.push(status(reason));
+    act(b,{kind:"counter",tier:3},1,pc);
+    assert.ok(!mage.conditions.some(c=>c.id==="mage_armor"),reason);
+    assert.ok(!b.frame.conditions.some(c=>c.id==="invisibility"));
+    assert.equal(b.effects["mage:e:3"],reason==="empty"?3:undefined,reason);
+    assert.deepEqual(pc.spells.slotsUsed,{3:1});
+  }
+});
+
+test("Counterspell rechecks somatic hands on resume and Eldric can counter the Mage's response",()=>{
+  const {pc,b,mage}=woundedMage();
+  pc.inventory=["mainHand","offHand"].map((equippedSlot,i)=>({name:"Dagger",id:"knife"+i,
+    type:"weapon",quantity:1,equipped:true,equippedSlot}));
+  assert.throws(()=>act(b,{kind:"counter",tier:3},1,pc),/unavailable/);
+  assert.equal(b.counter.spell,"Mage Armor");
+  assert.deepEqual(pc.spells.slotsUsed,{});
+  pc.classFeatures={feats:["War Caster"]};
+  const id="companion-eldric-stormweaver";
+  b.frame.party.push({id,position:{q:0,r:1},currentHp:25,temporaryHp:0,conditions:[]});
+  b.partyResources[id]={used:{}};
+  b.levels.push(8);
+  const events=act(b,{kind:"counter",tier:3},1,pc);
+  assert.ok(!mage.conditions.some(c=>c.id==="mage_armor"));
+  assert.equal(b.effects["mage:e:3"],1);
+  assert.deepEqual(pc.spells.slotsUsed,{3:1});
+  assert.deepEqual(b.partyResources[id].used,{3:1});
+  assert.deepEqual(b.spentReactions,["e",id]);
+  assert.ok(events.some(e=>e.message?.includes("Eldric")&&e.message.includes("Counterspell interrupted")));
+});
+
+test("the 2024 preview does not accept a saved 2014 protective counter",()=>{
+  const {pc,b}=woundedMage();
+  b.rules.edition="2024";
+  assert.throws(()=>act(b,{kind:"counter",tier:3},1,pc),/unavailable/);
+  assert.deepEqual(pc.spells.slotsUsed,{});
+  assert.equal(b.effects["mage:e:3"],undefined);
+});

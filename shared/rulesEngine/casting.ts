@@ -96,7 +96,8 @@ export function spellSource(hero:Sheet,name:string,baseLevel:number,edition:Edit
   const candidates=source?[source]:[primary,...Object.keys(byClass)];
   const data=hero[catalog];
   const classes=data?.spell===key(name)?data.classes:undefined;
-  const preferred=classes??(edition==="2014"&&["chill touch","mirror image"].includes(key(name))?[...arcane,"warlock"]:
+  const preferred=classes??(edition==="2014"&&key(name)==="armor of agathys"?["warlock"]:
+    edition==="2014"&&["chill touch","mirror image"].includes(key(name))?[...arcane,"warlock"]:
     Object.hasOwn(listHints,key(name))?listHints[key(name)]:[]);
   const matching=candidates.filter(cls=>Object.hasOwn(byClass,cls)&&
     (preferred.includes(cls)||(["fighter","rogue"].includes(cls)&&preferred.includes("wizard"))));

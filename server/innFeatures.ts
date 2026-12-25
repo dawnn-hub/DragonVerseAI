@@ -17,6 +17,10 @@ export function featureOptions(hero:Character,b:Battle):FeatureOption[]{
   const choices:FeatureOption[]=providers.flatMap(([,options])=>options(hero,b));
   if(b.rules.edition==="2014"&&b.frame.conditions.some(c=>c.id==="mage_armor"&&c.source===hero.id&&c.duration>0))
     choices.push({id:"dismiss-armor",cost:"Action",label:"Dismiss Mage Armor"});
+  const frost=b.frame.conditions.find(c=>c.id==="armor_of_agathys"&&c.source===hero.id&&c.duration>0);
+  if(b.rules.edition==="2014"&&frost?.spellLevel&&b.frame.temp)
+    choices.push({id:"agathys-info",label:"Armor of Agathys",cost:"Free",
+      reason:b.frame.temp+" temporary HP · "+(5*frost.spellLevel)+" cold per melee hit"});
   const images=b.frame.conditions.find(c=>c.id==="mirror_image"&&c.source===hero.id&&c.duration>0)?.images;
   if(b.rules.edition==="2014"&&images)
     choices.push({id:"dismiss-images",cost:"Action",label:`Dismiss Mirror Image (${images} duplicate${images===1?"":"s"})`});

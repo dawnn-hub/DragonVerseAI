@@ -206,7 +206,9 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
   const holdCount=1+tier-spell.level;
   const slowing=name==="slow"&&b.rules.edition==="2014";
   const mirror=name==="mirror image"&&b.rules.edition==="2014";
-  const status=mirror||slowing||holdLabel||statusSpells.has(name)?SPELL_TO_BUFF_MAP[name]:undefined;
+  const agathys=name==="armor of agathys"&&b.rules.edition==="2014";
+  requireRule(c.keepTemp===undefined||agathys,"Temporary HP choice requires Armor of Agathys");
+  const status=agathys||mirror||slowing||holdLabel||statusSpells.has(name)?SPELL_TO_BUFF_MAP[name]:undefined;
   const healing=spell.type==="healing"&&spell.healing&&spell.healing.dice>0&&!spell.concentration;
   const word=grant&&(name==="power word kill"||name==="power word stun");
   const zone=isZone(name,b.rules.edition);
@@ -553,6 +555,16 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
         if(b.effects)delete b.effects.markRecast;
       }
       if(meta?.name==="Extended Spell")duration=Math.min(duration*2,14400);
+      if(agathys&&c.keepTemp&&f.temp){
+        log("Armor of Agathys · kept the existing temporary HP instead");
+        continue;
+      }
+      if(agathys){
+        // A successful cast grants a fresh pool. Only those points can
+        // retaliate. Neither an upcast nor a recast adds to the old pool.
+        f.temp=5*tier;
+        log("Armor of Agathys · "+f.temp+" temporary HP");
+      }
       a.conditions=a.conditions.filter(s=>s.id!==status);
       a.conditions.push({id:status,name,...(mirror?{images:3}:{}),source:hero.id,spellLevel:tier,duration,saveDC:dc,saveType:save});
       log(info.name+" · "+name+" for "+duration+" rounds");

@@ -97,6 +97,8 @@ export function dispel(b:Battle,hero:Character,id:string,tier:number,source:stri
     if(id===zoneId){delete b.spellZone;delete f.focus;cleanupZone(b);}
     else if(e.condition.id==="summoned-fey")cleanupSummons(b,r.events,false,false,id);
     else if(actor){
+      if(id==="player"&&e.condition.id==="armor_of_agathys"&&e.condition.source===hero.id)
+        f.temp=0;
       actor.conditions=actor.conditions.filter(c=>c!==e.condition&&
         !(e.condition.id==="chill_touch"&&c.id==="chill_undead"&&c.source===e.condition.source));
       if(e.condition.id==="slow"&&e.condition.source!==hero.id){

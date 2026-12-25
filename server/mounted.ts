@@ -10,6 +10,9 @@ import type {SpellEffect} from "@shared/spellcasting";
 import {aura,partySave} from "./divineFeatures";
 import {smallHero} from "./grapple";
 import {playerCanReact} from "./opportunity";
+import {defenses as riderDefenses} from "./actorTurns";
+import {observer,sees} from "./battleVision";
+import {dangerSense} from "@shared/rulesEngine/abilities";
 
 type Engine=ReturnType<typeof createResolver>;
 type Beast={dice:number;name:string;speed:number;hp:number;large:boolean;mods:number[]};
@@ -182,13 +185,21 @@ export function mountedCommand(hero:Character,b:Battle,c:Extract<Command,{kind:"
     log("Dismounted · "+cost+" ft of rider movement spent");
   }
 }
+// Keep the rider's DC 10 Dexterity save separate from the beast's save
+// against the original effect. The rider's Dodge and armor apply only here.
+function stayMounted(b:Battle,hero:Character,r:Engine,source?:string){
+  const actor=b.frame.enemies.find(a=>a.id===source);
+  const advantage=dangerSense(hero,b,!!actor&&sees(b,observer(b),actor));
+  return partySave(b,hero,r,"player","Stay mounted","dex",calculateSavingThrow(hero,"dex"),10,
+    riderDefenses(b,hero),0,advantage);
+}
 export function mountedCheck(b:Battle,hero:Character,r:Engine){
   const m=b.mount;
   if(!m?.riding)return;
   const f=b.frame,ids=active(f.conditions);
   if(hexDistance(m.position,b.position)>0){leave(b);return}
   if(m.hp&&!m.prone&&f.hp&&!ids.has("prone"))return;
-  if(m.hp&&!m.prone&&f.hp&&partySave(b,hero,r,"player","Stay mounted","dex",calculateSavingThrow(hero,"dex"),10,f.conditions)){
+  if(m.hp&&!m.prone&&f.hp&&stayMounted(b,hero,r,f.conditions.find(c=>c.id==="prone"&&c.duration!==0)?.source)){
     f.conditions=f.conditions.filter(c=>c.id!=="prone");
     return;
   }
@@ -308,7 +319,7 @@ export function mountedPush(b:Battle,hero:Character,r:Engine,path:Hex[],
     if(!m.hp)break;
     const prior=m.position;
     m.position={...p};
-    if(!i&&!partySave(b,hero,r,"player","Stay mounted","dex",calculateSavingThrow(hero,"dex"),10,b.frame.conditions)){
+    if(!i&&!stayMounted(b,hero,r,b.boss?.id)){
       leave(b);
       if(!active(b.frame.conditions).has("prone"))
         b.frame.conditions.push({id:"prone",name:"Prone",source:"fall",duration:-1});
