@@ -139,3 +139,110 @@ for(const edition of ["2014","2024"]){
   assert.deepEqual(hero.spells.slotsUsed,{});
 }
 console.log("Inn casting rules, component checks, concentration, mark transfers and spell dice passed");
+
+import test from "node:test";
+import {completeCast} from "../server/battleSpells.ts";
+
+function slowedCaster(edition="2014"){
+  const fixture=example(edition);
+  const {hero,b,f}=fixture;
+  b.round=2;
+  hero.name="Rin";
+  f.conditions.push({id:"slow",name:"Slow",source:"z",duration:6});
+  hero.spells.prepared.push("Scorching Ray","Magic Missile","Stoneskin");
+  const begin=(spell,tier,target="a",face=11)=>castSpell(b,hero,{kind:"cast",spell,tier,target},createResolver(n=>n===20?face:1));
+  const next=()=>{
+    fixture.turn();
+    b.round++;
+    delete b.attacked;
+  };
+  return {...fixture,begin,next};
+}
+test("2014 Slow delays a spell on 11, spends the last slot once and survives both reload and the end of Slow",()=>{
+  const {hero,b,f,a,begin,next}=slowedCaster();
+  begin("Blight",4);
+  assert.equal(f.action,true);
+  assert.equal(a.currentHp,100);
+  assert.equal(b.delayedCast.command.spell,"Blight");
+  assert.deepEqual(hero.spells.slotsUsed,{4:1});
+  assert.throws(()=>completeCast(b,hero,createResolver(()=>1)),/due/);
+  next();
+  f.conditions=[];
+  const copy=JSON.parse(JSON.stringify({b,hero}));
+  const finish=(state,pc)=>completeCast(state,pc,createResolver(()=>1));
+  assert.deepEqual(finish(b,hero),finish(copy.b,copy.hero));
+  assert.equal(f.action,true);
+  assert.equal(a.currentHp,92);
+  assert.equal(b.delayedCast,undefined);
+  assert.deepEqual(hero.spells.slotsUsed,{4:1});
+  assert.throws(()=>finish(b,hero),/due/);
+});
+test("2014 Slow rolls only for a valid action spell, caps rays, preserves darts and excludes Quickened Spell and preview",()=>{
+  for(const [spell,tier,loss] of [["Magic Missile",1,6],["Scorching Ray",2,2]]){
+    const {begin,b,a}=slowedCaster();
+    const events=begin(spell,tier,"a",10);
+    assert.equal(events.filter(e=>e.name?.startsWith("Slow ·")).length,1);
+    assert.equal(a.currentHp,100-loss);
+    assert.equal(b.delayedCast,undefined);
+  }
+  const {b,f,hero,begin,feature}=slowedCaster();
+  assert.throws(()=>castSpell(b,hero,{kind:"cast",tier:4,target:"missing",spell:"Blight"},
+    createResolver(()=>assert.fail("invalid cast rolled a die"))),/valid/);
+  assert.deepEqual(hero.spells.slotsUsed,{});
+  feature("meta:1");
+  begin("Fire Bolt",0);
+  assert.equal(f.bonus,true);
+  assert.equal(b.delayedCast,undefined);
+  assert.throws(()=>begin("Fire Bolt",0),/Slow/);
+  const preview=slowedCaster("2024");
+  preview.begin("Blight",4);
+  assert.ok(preview.a.currentHp<100);
+  assert.equal(preview.b.delayedCast,undefined);
+});
+test("a delayed Stoneskin commits the dust, breaks old concentration and grants no buff until completion",()=>{
+  const {hero,b,f,begin,next}=slowedCaster();
+  hero.inventory=[{name:"Diamond Dust",type:"component",value:"100 gp",quantity:1}];
+  f.focus={spellName:"blur",spellLevel:2,roundsCast:0};
+  f.conditions.push({id:"blur",source:"pc",duration:2});
+  begin("Stoneskin",4,"player");
+  assert.equal(hero.inventory[0].quantity,0);
+  assert.equal(f.focus,undefined);
+  assert.deepEqual(f.conditions.map(s=>s.id),["slow"]);
+  next();
+  completeCast(b,hero,createResolver(()=>assert.fail("second delay roll")));
+  assert.equal(f.focus.spellName,"stoneskin");
+  assert.equal(hero.inventory[0].quantity,0);
+  assert.deepEqual(hero.spells.slotsUsed,{4:1});
+});
+test("only completion offers the Mage a counter and a delayed Subtle Spell keeps its metamagic",()=>{
+  for(const subtle of [false,true]){
+    const {hero,b,f,a,feature,begin,next}=slowedCaster();
+    b.monsters[1].template="mage";
+    if(subtle)feature("meta:4");
+    begin("Magic Missile",1);
+    assert.equal(b.spentReactions,undefined);
+    next();
+    if(subtle)f.conditions.push({id:"silenced",duration:2});
+    completeCast(b,hero,createResolver(()=>1));
+    assert.equal(a.currentHp,subtle?94:100);
+    assert.equal(b.effects?.["mage:z:3"],subtle?undefined:1);
+    if(subtle)assert.equal(b.resources.features["arcane:spent"],1);
+    assert.deepEqual(hero.spells.slotsUsed,{1:1});
+  }
+});
+test("a delayed cast rechecks sight and range and cannot be retried after a wasted action",()=>{
+  for(const change of ["hidden","moved","silenced"]){
+    const {hero,b,f,a,begin,next}=slowedCaster();
+    begin("Magic Missile",1);
+    next();
+    if(change==="moved")a.position.q=80;
+    if(change==="hidden")a.conditions.push({id:"invisibility",duration:2});
+    if(change==="silenced")f.conditions.push({id:"silenced",duration:2});
+    const events=completeCast(b,hero,createResolver(()=>assert.fail("wasted cast rolled a die")));
+    assert.ok(events.some(e=>e.message.includes("wasted")));
+    assert.equal(a.currentHp,100);
+    assert.equal(f.action,true);
+    assert.equal(b.delayedCast,undefined);
+    assert.deepEqual(hero.spells.slotsUsed,{1:1});
+  }
+});

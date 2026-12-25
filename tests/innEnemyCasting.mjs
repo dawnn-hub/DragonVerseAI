@@ -899,3 +899,86 @@ test("2014 Spike Growth discovery, Search and Recall only take fear disadvantage
     assert.equal(r.events.find(e=>e.name?.includes("Recall")).faces.length,unseen?1:2);
   }
 });
+
+import {applyMageSlow} from "../server/enemySpells.ts";
+
+test("Mage Slow uses independent Wisdom saves in declared order and links only failed targets",()=>{
+  const {b,pc,mage,ally}=setup();
+  const wolf={...ally,id:"summon-wolf",conditions:[],position:{q:0,r:1}};
+  b.summons={ids:[wolf.id],rounds:10,beast:"wolf"};
+  b.frame.party.push(wolf);
+  b.initiative.combatants.push({id:wolf.id,type:"companion",name:"Wolf",isActive:true});
+  const faces=[20,1,1],r=createResolver(n=>{assert.equal(n,20);return faces.shift()});
+  applyMageSlow(b,pc,mage,r,4,[ally.id,"player",ally.id,wolf.id,mage.id]);
+  assert.equal(faces.length,0);
+  assert.equal(ally.conditions.length,0);
+  const applied=[{id:"slow",name:"Slow",source:mage.id,saveDC:14,saveType:"wis",spellLevel:4,duration:-1}];
+  assert.deepEqual(wolf.conditions,applied);
+  assert.deepEqual(b.frame.conditions,applied);
+  assert.equal(mage.conditions.length,0);
+  assert.equal(r.events.filter(e=>e.sides===20).length,3);
+  // A second caster can independently sustain the spell. Mechanical
+  // penalties use a single active id. Neither link replaces its sibling.
+  applyMageSlow(b,pc,{...mage,id:"other"},createResolver(()=>1),3,["player"]);
+  assert.deepEqual(b.frame.conditions.map(c=>c.source),[mage.id,"other"]);
+});
+test("Gnome Cunning protects against the immediate and repeat Slow save after reload",()=>{
+  const {b,pc,mage,run}=setup();
+  pc.race="gnome";
+  b.phase="player";b.initiative.currentIndex=0;
+  mage.conditions.push({id:"mage_slow",name:"Slow",spellLevel:3,duration:10,source:mage.id});
+  const r=createResolver(()=>1);
+  applyMageSlow(b,pc,mage,r,3,["player"]);
+  assert.deepEqual(r.events.find(e=>e.sides===20).faces,[1,1]);
+  assert.equal(b.frame.conditions[0].id,"slow");
+  const next=JSON.parse(JSON.stringify(b));
+  const faces=[1,20];
+  const result=advanceBattle(next,{},pc,{kind:"end"},()=>faces.shift());
+  assert.deepEqual(result.events.find(e=>e.sides===20).faces,[1,20]);
+  assert.equal(next.frame.conditions.some(c=>c.id==="slow"),false);
+});
+test("Mage Slow expiration follows the Mage initiative, never an earlier player tick",()=>{
+  const {b,pc,mage,ally,run}=setup();
+  const tag=(id,duration)=>({id,name:id,duration,source:mage.id});
+  mage.conditions.push({...tag("mage_slow",1),spellLevel:3},tag("surprised",1));
+  applyMageSlow(b,pc,mage,createResolver(()=>1),3,["player",ally.id]);
+  run();
+  assert.ok(!b.frame.conditions.some(c=>c.id==="slow"));
+  assert.ok(!ally.conditions.some(c=>c.id==="slow"));
+  assert.ok(!mage.conditions.some(c=>c.id==="mage_slow"));
+});
+
+test("2014 Mage substitutes Slow for an unsafe opening-round follow-up, pausing for one counter before saves",()=>{
+  for(const counter of [true,false]){
+    const {b,pc,mage,ally,run,plan}=setup();
+    b.effects={"mage:mage-id:slowPrepared":1};
+    b.frame.hp=21;
+    assert.equal(plan(),"Slow");
+    run();
+    assert.equal(b.counter.spell,"Slow");
+    assert.deepEqual(b.counter.targets,["player",ally.id]);
+    assert.equal(b.effects["mage:mage-id:3"],1);
+    assert.equal(b.frame.conditions.length,0);
+    const resumed=JSON.parse(JSON.stringify(b)),map={"0,0":5,"1,0":5,"7,0":5};
+    const reply={kind:"counter",tier:counter?3:null};
+    const events=advanceBattle(resumed,map,pc,reply,()=>1).events;
+    assert.equal(resumed.frame.conditions.some(s=>s.id==="slow"),!counter);
+    assert.equal(resumed.frame.party[0].conditions.some(s=>s.id==="slow"),!counter);
+    assert.equal(resumed.frame.enemies[0].conditions.some(s=>s.id==="mage_slow"),!counter);
+    assert.equal(events.filter(e=>e.sides===20).length,counter?0:2);
+    assert.equal(resumed.effects["mage:mage-id:3"],1);
+    assert.equal(pc.spells.slotsUsed[3]??0,counter?1:0);
+  }
+});
+test("Mage respects shared slot exhaustion, total cover, eligible targets, preview and previously saved preparations",()=>{
+  const {b,mage,ally,plan}=setup();
+  b.frame.hp=22;
+  assert.notEqual(plan(),"Slow");
+  b.effects={"mage:mage-id:slowPrepared":1};
+  assert.notEqual(planEnemySpell(b,mage,t=>t!==3)?.spell,"Slow");
+  b.rules.edition="2024";assert.notEqual(plan(),"Slow");
+  b.rules.edition="2014";ally.position.q=-5;
+  assert.deepEqual(planEnemySpell(b,mage,()=>true).targets,["player"]);
+  b.sight={q:0,r:0,rows:["...#...."]};
+  assert.notEqual(plan(),"Slow");
+});

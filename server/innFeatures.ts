@@ -1,5 +1,6 @@
+import {nextCast} from "@shared/rulesEngine/casting";
 import type {Character} from "@shared/schema";
-import type {Battle,FeatureOption} from "@shared/rulesEngine/battle";
+import {slowLimit,playerSlowed,type Battle,type FeatureOption} from "@shared/rulesEngine/battle";
 import type {createResolver} from "@shared/rulesEngine/resolution";
 import {divineOptions,divineFeature} from "./divineFeatures";
 import {primalOptions,primalFeature} from "./primalFeatures";
@@ -13,10 +14,20 @@ const providers=[
 
 export function featureOptions(hero:Character,b:Battle):FeatureOption[]{
   if(b.phase!=="player"||b.smite||!b.frame.hp)return [];
-  return providers.flatMap(([,options])=>options(hero,b)).map(option=>{
+  const choices:FeatureOption[]=providers.flatMap(([,options])=>options(hero,b));
+  const delayed=b.delayedCast;
+  if(delayed&&b.rules.edition==="2014"){
+    choices.unshift({id:"finish-cast",label:"Finish "+delayed.command.spell,cost:"Action",
+      reason:delayed.round===b.round?"Next turn":
+        !nextCast("2014",b.frame.casts,false,delayed.command.tier)?"Casting limit reached this turn":undefined});
+  }
+  if(playerSlowed(b))choices.push({id:"slow-info",cost:"Free",label:"Slow",
+    reason:"Half speed on foot, −2 AC and Dexterity saves, no reactions, one action or bonus action, one attack"});
+  return choices.map(option=>{
     const reason=option.reason??(b.wild&&/^(divine:channelDivinity|scout:camouflage)/.test(option.id)?"Revert Wild Shape":option.cost==="Bonus"&&b.frame.bonus?"Bonus action spent":
       option.cost==="Action"&&(b.frame.action||b.slots)?"Action spent":undefined);
-    return {...option,reason};
+    const attackBlocked=playerSlowed(b)&&b.attacked&&/^primal:(bite|flurry):/.test(option.id);
+    return {...option,reason:reason??slowLimit(b,option.cost)??(attackBlocked?"Slow · one attack per turn":undefined)};
   });
 }
 

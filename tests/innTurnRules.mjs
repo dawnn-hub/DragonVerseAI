@@ -270,7 +270,7 @@ test("a parked mount blocks a shove before rolls and a slowed shove spends the e
   b.frame.conditions.push(status("slow"));
   act(b,{kind:"shove",mode:"prone",target:"e"});
   assert.equal(b.frame.action,true);
-  assert.throws(()=>act(b,{kind:"strike",target:"e"}),/spent/);
+  assert.throws(()=>act(b,{kind:"strike",target:"e"}),/Slow · one attack per turn/);
 });
 
 test("2014 fear blocks pursuit of a visible or unseen source, including a saved character id",()=>{
@@ -343,4 +343,97 @@ test("resuming a readied prompt checks fear before a queued step and rechecks we
   assert.ok(!events.some(e=>e.kind==="attack"));
   assert.equal(b.opportunity,undefined);
   assert.equal(b.phase,"player");
+});
+
+const slowedByMage=()=>({...status("slow","e"),saveDC:14,saveType:"wis"});
+test("Slow repeats the hero's Wisdom save on turn end before restoring reaction availability",()=>{
+  for(const [face,react,spent] of [[13,false,false],[14,true,false],[20,false,true]]){
+    const b=fixture();
+    b.frame.conditions.push(slowedByMage());
+    b.reacted=spent;
+    assert.equal(playerCanReact(b),false);
+    const events=act(b,"end",face);
+    assert.equal(events.filter(e=>e.kind==="roll"&&e.name.includes("Slow")).length,1);
+    assert.equal(playerCanReact(b),react);
+    assert.equal(b.frame.conditions.some(c=>c.id==="slow"),face===13);
+  }
+});
+test("a pending spell survives the first end turn and a successful Slow save but expires if unfinished next turn",()=>{
+  const b=fixture();
+  b.frame.conditions=[slowedByMage()];
+  b.delayedCast={round:b.round,source:"wizard",command:{kind:"cast",spell:"Fire Bolt",tier:0,target:"e"}};
+  b.frame.action=true;
+  act(b,"end",20);
+  assert.equal(b.frame.conditions.some(c=>c.id==="slow"),false);
+  const loaded=JSON.parse(JSON.stringify(b));
+  act(loaded,"advance");
+  assert.equal(loaded.delayedCast.command.spell,"Fire Bolt");
+  loaded.frame.conditions.push(status("stunned","e"));
+  const events=act(loaded,"end");
+  assert.equal(loaded.delayedCast,undefined);
+  assert.equal(events.filter(e=>e.message?.includes("Fire Bolt")&&e.message.includes("wasted")).length,1);
+});
+function slowedCompanion(cls,missile=false){
+  const b=fixture(),npc=innParty(8).find(ally=>ally.class===cls),id="companion-"+npc.id;
+  const ally={id,position:{q:0,r:1},currentHp:npc.maxHp,temporaryHp:0,conditions:[slowedByMage()]};
+  b.frame.enemies[0].position.q=2;
+  if(missile)b.frame.enemies[0].currentHp=9;
+  b.frame.party.push(ally);
+  b.partyResources[id]={used:{}};
+  b.initiative.combatants.splice(1,0,{id,type:"companion",initiative:21,isActive:true,name:npc.name});
+  act(b,"end");
+  return {b,ally,id};
+}
+test("companion spells delay on 11+ and remain committed after a successful save and reload",()=>{
+  for(const [cls,spell,tier] of [["Wizard","Fire Bolt",0],["Cleric","Sacred Flame",0],["Wizard","Magic Missile",1]]){
+    const {b,ally,id}=slowedCompanion(cls,tier);
+    const before=b.frame.enemies[0].currentHp;
+    const delayed=act(b,"advance",11);
+    assert.equal(b.companionCasts[id].spell,spell);
+    assert.equal(ally.conditions.some(c=>c.id==="slow"),false);
+    assert.equal(delayed.filter(e=>e.kind==="roll"&&e.sides===20).length,2);
+    assert.equal(b.frame.enemies[0].currentHp,before);
+    assert.deepEqual(b.partyResources[id].used,tier?{1:1}:{});
+    const loaded=JSON.parse(JSON.stringify(b));
+    act(loaded,"advance");
+    act(loaded,"end");
+    // A delayed missile remains a missile even when the target heals.
+    loaded.frame.enemies[0].currentHp=45;
+    const result=act(loaded,"advance",cls==="Wizard"?17:1);
+    assert.ok(result.some(e=>e.message?.includes("completes "+spell)));
+    assert.ok(loaded.frame.enemies[0].currentHp<45);
+    assert.deepEqual(loaded.partyResources[id].used,tier?{1:1}:{});
+    assert.equal(loaded.companionCasts,undefined);
+  }
+});
+test("a delayed companion spell is wasted if its caster is silenced or target is no longer valid",()=>{
+  for(const failure of ["silenced","stunned","range","invisibility"]){
+    const {b,id,ally}=slowedCompanion("Wizard",true);
+    act(b,"advance",11);
+    act(b,"advance");
+    act(b,"end");
+    const enemy=b.frame.enemies[0];
+    if(failure==="range")enemy.position.q=30;
+    else if(failure==="invisibility")enemy.conditions.push(status(failure,"e"));
+    else ally.conditions.push(status(failure,"e"));
+    const events=act(b,"advance",20);
+    assert.ok(events.some(e=>e.message?.includes("spell wasted")),failure);
+    assert.equal(enemy.currentHp,9);
+    assert.equal(b.companionCasts,undefined);
+    assert.deepEqual(b.partyResources[id].used,{1:1});
+  }
+});
+test("Slow leaves Healing Word immediate and 10 on a delayed-cast roll still casts a spell now",()=>{
+  const {b,id}=slowedCompanion("Cleric");
+  b.frame.hp=1;
+  const events=act(b,"advance",20);
+  assert.equal(b.companionCasts,undefined);
+  assert.deepEqual(b.partyResources[id].used,{1:1});
+  assert.ok(b.frame.hp>1);
+  assert.equal(events.some(e=>e.name?.includes("delayed on")),false);
+  assert.equal(b.frame.enemies[0].currentHp,50);
+  const {b:mage}=slowedCompanion("Wizard",true);
+  act(mage,"advance",10);
+  assert.equal(mage.companionCasts,undefined);
+  assert.equal(mage.frame.enemies[0].currentHp,0);
 });

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import {featureOptions} from "../server/innFeatures.ts";
 import {advanceBattle} from "../server/battleEngine.ts";
 import {INN_BOSSES} from "../shared/innBosses.ts";
 import {innParty} from "../shared/innParty.ts";
@@ -91,4 +92,150 @@ test("initiative applies only one proficiency fraction and keeps Champion editio
   assert.equal(initiativeRules({...hero,class:"bard"}).bonus,1);
   assert.equal(initiativeRules({...hero,class:"bard"},"2024").bonus,0);
   assert.equal(initiativeRules({...champion,level:9,classFeatures:{classLevels:{fighter:7,bard:2}}}).bonus,2);
+});
+
+import {currentSpeed} from "../shared/rulesEngine/battle.ts";
+import {abilityChoices} from "../shared/rulesEngine/abilities.ts";
+function slowedTurn(){
+  const b=fixture();
+  b.frame.conditions.push(status("slow","e"));
+  b.speed=30;
+  b.frame.hp=100;
+  return b;
+}
+const ability=name=>({kind:"ability",name});
+function rejectUnused(b,c,pc=hero){
+  const before=structuredClone(b);
+  assert.throws(()=>advanceBattle(b,map,pc,c,()=>assert.fail("rejected command rolled dice")),RangeError);
+  assert.deepEqual(b,before);
+}
+test("2014 Slow blocks bonus after action, action after bonus and Action Surge without spending the blocked resources",()=>{
+  for(const bonusFirst of [true,false]){
+    const b=slowedTurn();
+    const [first,second]=bonusFirst?["Second Wind","Dodge"]:["Dodge","Second Wind"];
+    act(b,ability(first));
+    const restored=JSON.parse(JSON.stringify(b));
+    for(const name of [second,"Action Surge"]){
+      assert.match(abilityChoices(hero,restored).find(c=>c.name===name).reason,/Slow/);
+      rejectUnused(restored,ability(name));
+    }
+    if(bonusFirst)for(const command of [{kind:"strike",target:"e"},{kind:"shove",mode:"prone",target:"e"},{kind:"dash",bonus:false}]){
+      rejectUnused(restored,command);
+    }
+    restored.frame.conditions=[];
+    act(restored,ability(second));
+    assert.equal(restored.frame.action,true);
+    assert.equal(restored.frame.bonus,true);
+    assert.equal(restored.frame.dodge,true);
+    assert.equal(restored.resources.surges,undefined);
+  }
+});
+test("2014 Slow permits only one monk attack and no follow-up Flurry or Cunning Action after attacking",()=>{
+  for(const cls of ["monk","rogue"]){
+    const b=slowedTurn(),pc={...hero,class:cls};
+    const strike={kind:"strike",target:"e"};
+    act(b,strike,1,pc);
+    assert.equal(b.frame.action,true);
+    assert.equal(b.attacked,true);
+    rejectUnused(b,strike,pc);
+    if(cls==="monk"){
+      rejectUnused(b,{kind:"feature",id:"primal:flurry:e"},pc);
+      rejectUnused(b,ability("Patient Defense"),pc);
+    }else rejectUnused(b,{kind:"dash",bonus:true},pc);
+    assert.equal(b.frame.bonus,false);
+    assert.equal(b.resources?.ki??0,0);
+  }
+});
+test("2014 Slow halves walking and Dash distance, including the remaining budget after a reload",()=>{
+  const b=slowedTurn(),pc={...hero,class:"rogue"};
+  const path=Object.fromEntries(Array.from({length:10},(_,q)=>[q+",0",5]));
+  b.frame.enemies[0].position.q=9;
+  const go=(state,q)=>advanceBattle(state,path,pc,{kind:"move",to:{q,r:0}},()=>assert.fail("unexpected roll"));
+  assert.equal(currentSpeed(b),15);
+  assert.throws(()=>go(b,4),/movement/);
+  go(b,3);
+  const restored=JSON.parse(JSON.stringify(b));
+  act(restored,{kind:"dash",bonus:true},1,pc);
+  assert.equal(restored.frame.bonus,true);
+  rejectUnused(restored,ability("Dodge"),pc);
+  go(restored,6);
+  assert.throws(()=>go(restored,7),/movement/);
+  assert.equal(restored.movement,15);
+});
+test("a slowed rider pays half their own reduced speed, while the controlled mount retains movement and its action",()=>{
+  const pc={...hero,inventory:[{name:"Riding Horse",id:"horse",quantity:1}]};
+  const b=slowedTurn();
+  act(b,{kind:"mount",id:"horse"},1,pc);
+  assert.equal(b.mount.personal,7);
+  assert.equal(currentSpeed(b),60);
+  act(b,ability("Dodge"),1,pc);
+  act(b,{kind:"mountAction",action:"dash"},1,pc);
+  assert.equal(b.movement,-60);
+  assert.equal(b.mount.action,"dash");
+  rejectUnused(b,ability("Second Wind"),pc);
+  b.mount.changed=false;b.mount.personal=0;
+  act(b,{kind:"dismount"},1,pc);
+  assert.equal(currentSpeed(b),15);
+  assert.equal(b.movement,7);
+});
+test("the preview and expired Slow retain speed, action, bonus and Action Surge",()=>{
+  for(const modern of [true,false]){
+    const b=slowedTurn();
+    if(modern)b.rules.edition="2024";
+    else b.frame.conditions[0].duration=0;
+    assert.equal(currentSpeed(b),30);
+    act(b,ability("Dodge"));
+    act(b,ability("Second Wind"));
+    act(b,ability("Action Surge"));
+    assert.equal(b.frame.action,false);
+    assert.equal(b.frame.bonus,true);
+    assert.equal(b.resources.surges,1);
+  }
+});
+test("a delayed upcast spends the last slot once, finishes after reload, or is forfeited by another action",()=>{
+  const pc={...hero,class:"wizard",spells:{prepared:["Magic Missile"],slotsMax:{4:1},slotsUsed:{}}};
+  const b=slowedTurn(),finish=command.parse({kind:"feature",id:"finish-cast"});
+  act(b,{kind:"cast",spell:"Magic Missile",tier:4,target:"e"},11,pc);
+  assert.equal(b.frame.enemies[0].currentHp,50);
+  assert.deepEqual(pc.spells.slotsUsed,{4:1});
+  assert.equal(b.delayedCast.command.tier,4);
+  rejectUnused(b,finish,pc);
+  act(b,"end",1,pc);
+  act(b,"advance",1,pc);
+  assert.equal(b.phase,"player");
+  assert.equal(b.round,2);
+  const conflicted=structuredClone(b);
+  conflicted.frame.conditions=[];
+  conflicted.frame.bonus=true;
+  conflicted.frame.casts={bonusSpell:true,slotSpell:true};
+  assert.match(featureOptions(pc,conflicted).find(o=>o.id==="finish-cast").reason,/Casting limit/);
+  rejectUnused(conflicted,finish,pc);
+  act(conflicted,ability("Dodge"),1,pc);
+  assert.equal(conflicted.frame.dodge,true);
+  for(const choice of [finish,ability("Dodge"),{kind:"end"}]){
+    const {battle,hero}=JSON.parse(JSON.stringify({battle:b,hero:pc}));
+    act(battle,choice,1,hero);
+    assert.equal(battle.delayedCast,undefined);
+    assert.deepEqual(hero.spells.slotsUsed,{4:1});
+    assert.equal(battle.frame.enemies[0].currentHp,choice===finish?38:50);
+    rejectUnused(battle,finish,hero);
+  }
+});
+
+test("after shaking Slow a fighter wizard may finish the paid spell with Action Surge",()=>{
+  const pc={...hero,class:"wizard",classFeatures:{classLevels:{wizard:6,fighter:2}},
+    spells:{prepared:["Magic Missile"],slotsMax:{3:1},slotsUsed:{}}};
+  const b=slowedTurn();
+  act(b,{kind:"cast",spell:"Magic Missile",tier:3,target:"e"},11,pc);
+  b.frame.conditions=[];
+  act(b,"end",1,pc);
+  act(b,"advance",1,pc);
+  act(b,ability("Dodge"),1,pc);
+  assert.equal(b.delayedCast.command.tier,3);
+  act(b,ability("Action Surge"),1,pc);
+  act(b,{kind:"feature",id:"finish-cast"},1,pc);
+  assert.equal(b.frame.enemies[0].currentHp,40);
+  assert.equal(b.delayedCast,undefined);
+  assert.equal(b.resources.surges,1);
+  assert.deepEqual(pc.spells.slotsUsed,{3:1});
 });

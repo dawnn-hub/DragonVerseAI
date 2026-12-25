@@ -4,12 +4,12 @@ import {getAbilityMod} from "@shared/combatStats";
 import {innParty,type Companion} from "@shared/innParty";
 import {getScaledAbilityScores,NPC_CLASS_TEMPLATES} from "@shared/npcCompanions";
 import type {Battle,Frame} from "@shared/rulesEngine/battle";
-import {active,cannotAct,type createResolver} from "@shared/rulesEngine/resolution";
+import {active,type createResolver} from "@shared/rulesEngine/resolution";
 import type {Character} from "@shared/schema";
 import {consumeSpellSlot,findLowestAvailableSlot,getSpellSlots} from "@shared/spellcasting";
 import {sees,visibleFear} from "./battleVision";
 import {inspiration} from "./divineFeatures";
-import {reveal} from "./opportunity";
+import {blockedReaction,reveal} from "./opportunity";
 
 type Actor=Frame["party"][number];
 type Engine=ReturnType<typeof createResolver>;
@@ -18,7 +18,7 @@ type Hit=Pick<ReturnType<Engine["attack"]>,"hit"|"canShield"|"canDodge">;
 function available(b:Battle,a:Actor){
   if(b.rules.edition!=="2014"||!a.currentHp||b.spentReactions?.includes(a.id)||!b.levels?.[0])return;
   const ids=active(a.conditions);
-  if(cannotAct(ids)||ids.has("surprised")||ids.has("slow")||ids.has("no_reactions"))return;
+  if(blockedReaction(b,ids))return;
   return innParty(b.levels[0]).find(n=>"companion-"+n.id===a.id);
 }
 

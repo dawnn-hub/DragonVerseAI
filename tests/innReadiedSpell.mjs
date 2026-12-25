@@ -230,6 +230,8 @@ test("War Caster rejects forged area targets, stale feat, lost slot, other editi
     b=>{b.rules.edition="2024"},
     b=>{b.opportunity.readied=true},
     b=>{b.frame.conditions.push(status("silenced"))},
+    b=>{b.frame.conditions.push(status("slow"))},
+    b=>{b.frame.conditions.push(status("charmed","e"))},
     b=>{b.opportunity.path[0]={q:1,r:0}}
   ]){
     const {b,pc}=fleeingCaster();
@@ -458,4 +460,44 @@ test("empty ammunition blocks Ready and stale shots cannot stall a turn after re
   assert.ok(events.some(e=>e.message?.includes("Readied shot lost")));
   assert.equal(resumed.phase,"player");
   assert.equal(resumed.ready,undefined);
+});
+
+test("Inn Ready requires an available reaction for both weapons and spells, before any action or slot is spent",()=>{
+  for(const id of ["slow","no_reactions"]){
+    for(const choice of [{kind:"ready"},ready()]){
+      const b=fixture(),pc=caster();
+      b.frame.conditions.push(status(id));
+      const before=structuredClone({b,pc});
+      assert.deepEqual(readyOptions(pc,b),[]);
+      assert.throws(()=>advanceBattle(b,map,pc,choice,()=>assert.fail("unexpected die")));
+      assert.deepEqual({b,pc},before);
+      b.frame.conditions[0].duration=0;
+      act(b,choice,1,pc);
+      assert.ok(b.ready);
+      assert.equal(b.frame.action,true);
+    }
+  }
+});
+
+test("new Slow or charm suppresses an already prepared hostile spell until the restriction ends",()=>{
+  for(const id of ["slow","charmed"]){
+    const b=fixture("zombie"),pc=caster();
+    b.frame.enemies[0].position.q=3;
+    act(b,ready(),1,pc);
+    act(b,"end",1,pc);
+    act(b,"advance",1,pc);
+    assert.ok(b.opportunity.readied);
+    const restored=JSON.parse(JSON.stringify(b));
+    restored.frame.conditions.push(status(id,"e"));
+    const before=structuredClone(restored);
+    assert.equal(canRelease(restored,"e"),false);
+    assert.throws(()=>act(restored,answered,1,pc),/release unavailable/);
+    assert.deepEqual(restored,before);
+    assert.deepEqual(pc.spells.slotsUsed,{1:1});
+    restored.frame.conditions.pop();
+    assert.ok(canRelease(restored,"e"));
+    act(restored,answered,1,pc);
+    assert.equal(restored.frame.enemies[0].currentHp,44);
+    assert.deepEqual(pc.spells.slotsUsed,{1:1});
+  }
 });

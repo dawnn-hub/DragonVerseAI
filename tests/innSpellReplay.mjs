@@ -245,4 +245,29 @@ try{
     assert.equal((await api(boltBase)).character.inventory[1].quantity,2);
     console.log("Loading survived retries and reload, permitted a shove, and reset on one Action Surge.");
   }
+  {
+    // Start from a saved paid spell after the target passed its end-turn
+    // save. The server owns the original command, dice and resource debit.
+    const caster=await api("characters",{name:"Arden",level:8,class:"wizard",race:"human",int:18});
+    await db.update(characters).set({equipment:{},inventory:[],spells:{
+      prepared:["Magic Missile"],slotsMax:{4:1},slotsUsed:{4:1}}}).where(eq(characters.id,caster.id));
+    const delayed={...structuredClone(state),id:crypto.randomUUID(),phase:"player",round:2,
+      delayedCast:{command:{kind:"cast",spell:"Magic Missile",tier:4,target:"e"},round:1,source:"wizard"}};
+    delayed.initiative.combatants.reverse();
+    Object.assign(delayed.monsters[0],{name:"Ogre",template:"ogre"});
+    await db.insert(questBattles).values({id:delayed.id,characterId:caster.id,state:delayed,terrain});
+    const root="threshold/"+caster.id,endpoint=root+"/battles/"+delayed.id;
+    assert.deepEqual((await api(endpoint+"?resume=1")).battle.delayedCast,delayed.delayedCast);
+    const finish=send(0,{kind:"feature",id:"finish-cast"});
+    const [first,replay]=await Promise.all([api(endpoint,finish),api(endpoint,finish)]);
+    assert.deepEqual(first,replay);
+    const result=(await api(endpoint+"?resume=1")).battle;
+    assert.equal(result.delayedCast,undefined);
+    assert.equal(result.frame.action,true);
+    const roll=first.events.find(e=>e.sides===4);
+    assert.equal(result.frame.enemies[0].currentHp,40-6*(roll.faces[0]+1));
+    await api(endpoint,send(1,{kind:"completeCast"}),422);
+    assert.deepEqual((await api(root)).character.spells.slotsUsed,{4:1});
+    console.log("Concurrent completion of a saved Slow cast resolved six darts once without another slot.");
+  }
 }finally{await db.$client.end()}

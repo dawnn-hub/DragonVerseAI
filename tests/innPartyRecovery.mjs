@@ -4,7 +4,7 @@ import test from "node:test";
 import {advanceBattle} from "../server/battleEngine.ts";
 import {fall} from "../server/actorTurns.ts";
 import {createResolver} from "../shared/rulesEngine/resolution.ts";
-import {finishSaves,recordParty,restoreParty,restAllies,waitForRecovery} from "../server/partyRecovery.ts";
+import {partyBudget,finishSaves,recordParty,restoreParty,restAllies,waitForRecovery} from "../server/partyRecovery.ts";
 import {care,restVitals} from "../server/innVitals.ts";
 import {innParty} from "../shared/innParty.ts";
 
@@ -201,4 +201,16 @@ test("Song of Rest adds one die per recovering companion and preserves the hero'
   assert.equal(v.song,6);
   assert.equal(v.allies[id(fighter)].spent,1);
   assert.equal(v.allies[id(wizard)].spent,1);
+});
+
+test("recruits carry only legal class costs and server records override stale first-entry costs",()=>{
+  const mage={id:id(wizard),maxHp:wizard.maxHp,currentHp:1,used:{1:99,2:1,9:2,unknown:5},wind:true};
+  const guard={...mage,id:id(fighter),maxHp:fighter.maxHp};
+  assert.deepEqual(partyBudget(wizard,mage,"2014"),{used:{1:4,2:1},wind:false});
+  assert.deepEqual(partyBudget(fighter,guard,"2014"),{used:{},wind:true});
+  assert.deepEqual(partyBudget(wizard,mage,"2024"),{used:mage.used,wind:true});
+  const saved={allies:{[mage.id]:{hp:7,used:{1:1},wind:false}}};
+  restoreParty({party:[mage]},saved);
+  assert.equal(mage.currentHp,7);
+  assert.deepEqual(partyBudget(wizard,mage,"2014"),{used:{1:1},wind:false});
 });

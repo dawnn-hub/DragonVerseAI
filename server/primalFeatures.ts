@@ -85,7 +85,7 @@ function canCastInForm(hero:Character,name:string){
 export function primalAllowed(b:Battle,hero:Character,c:Command){
   if(b.wild){
     if(c.kind==="strike"||c.kind==="drink"||c.kind==="grapple"||c.kind==="step"||
-      (c.kind==="cast"&&!canCastInForm(hero,c.spell))||(c.kind==="react"&&c.choice==="shield")||
+      (c.kind==="cast"&&!canCastInForm(hero,c.spell))||(c.kind==="completeCast"&&b.delayedCast&&!canCastInForm(hero,b.delayedCast.command.spell))||(c.kind==="react"&&c.choice==="shield")||
       (c.kind==="feature"&&/^(arcane:(armor|tome|arcanum)|divine:channelDivinity|scout:camouflage)/.test(c.id)))
       throw new RangeError("Revert Wild Shape before using this action");
   }

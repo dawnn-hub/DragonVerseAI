@@ -2,7 +2,7 @@ import {layTargets} from "./layOnHands";
 import {getRageUses} from "../data/classAbilityRegistry";
 import {calculateACWithBreakdown} from "../combatStats";
 import type {Character} from "../schema";
-import type {Battle,Command} from "./battle";
+import {playerSlowed,slowLimit,type Battle,type Command} from "./battle";
 import {active,cannotAct} from "./resolution";
 import {resolveCharacter} from "./character";
 
@@ -17,7 +17,7 @@ export function abilityChoices(hero:Character,b:Battle):Choice[]{
   function offer(name:Ability,cost:Choice["cost"],reason?:string,remaining?:number){
     const blocked=cost==="Bonus"?f.bonus?"Bonus action spent":undefined:
       cost==="Action"&&(f.action||b.slots)?"Action spent":undefined;
-    choices.push({name,cost,reason:reason||blocked,remaining:remaining==null||!Number.isFinite(remaining)?undefined:Math.max(0,remaining)});
+    choices.push({name,cost,reason:reason||blocked||slowLimit(b,cost),remaining:remaining==null||!Number.isFinite(remaining)?undefined:Math.max(0,remaining)});
   }
   offer("Dodge","Action");
   if(fighter){
@@ -26,7 +26,7 @@ export function abilityChoices(hero:Character,b:Battle):Choice[]{
     offer("Second Wind","Bonus",left<=0?"Rest to recover Second Wind":!missing?"Full HP":undefined,left);
     if(sheet.surgeUses){
       const available=sheet.surgeUses-(used?.surges??0);
-      offer("Action Surge","Free",b.surged?"Already surged this turn":available<=0?"Rest to recover Action Surge":
+      offer("Action Surge","Free",playerSlowed(b)?"Slow · no additional action":b.surged?"Already surged this turn":available<=0?"Rest to recover Action Surge":
         !f.action&&(modern||!b.loadingShot)?"Finish your action first":undefined,available);
     }
   }

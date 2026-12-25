@@ -48,6 +48,7 @@ export const command=z.discriminatedUnion("kind",[
   z.object({kind:z.literal("readySpell"),trigger:z.literal("afterAttack").optional(),spell:id,tier:z.number().int().min(0).max(9),range:z.number().int().min(5).max(600).multipleOf(5)}).strict(),
   z.object({kind:z.literal("moveZone"),to:pos}).strict(),
   z.object({kind:z.literal("dropFocus")}).strict(),
+  z.object({kind:z.literal("completeCast")}).strict(),
   z.object({kind:z.literal("cast"),spell:id,flameBonus:z.enum(["fire","radiant"]).optional(),wall:forceWall.optional(),beast:z.enum(beasts).optional(),counterTier:z.number().int().min(3).max(9).optional(),center:pos.optional(),tier:z.number().int().min(0).max(9),target:id,targets:z.array(id).min(1).max(11).optional()}).strict(),
   z.object({kind:z.literal("lay"),target:id,amount:hp.max(100),remedies:z.array(z.number().int().min(0).max(63)).max(20)}).strict(),
   z.object({kind:z.literal("ability"),name:z.enum(["Dodge","Rage","End Rage","Extend Rage","Second Wind","Lay on Hands","Action Surge","Reckless Attack","Patient Defense","Step of the Wind","Step of the Wind (Disengage)","Stillness of Mind"])}).strict(),
@@ -84,7 +85,9 @@ export type PendingHit={
 export type FeatureOption={id:string;label:string;cost:"Action"|"Bonus"|"Free";reason?:string};
 export type MountOption={untrainedBarding?:boolean;ac?:number;barding?:string;guard?:boolean;id:string;name:string;speed:number;hp:number;maxHp:number;large:boolean};
 export type Battle={
-  slowCasts?:Record<string,{spell:string;tier:number;center?:Hex;target?:string;targetName?:string;round:number}>;
+  delayedCast?:{command:Extract<Command,{kind:"cast"}>;round:number;source:string;metamagic?:number;grant?:"warlock"};
+  companionCasts?:Record<string,{spell:string;tier:number;target:string;round:number}>;
+  slowCasts?:Record<string,{targets?:string[];spell:string;tier:number;center?:Hex;target?:string;targetName?:string;round:number}>;
   iceStorms?:{caster:string;center:Hex;round:number}[];
   summons?:{ids:string[];rounds:number;beast:string;mighty?:boolean;order?:"auto"|"focus"|"defend";target?:string;
     orders?:Record<string,{order:"auto"|"focus"|"defend";target?:string}>};
@@ -120,7 +123,7 @@ export type Battle={
   spellZone?:{wall?:ForceWall;boundMount?:boolean;name:string;center:Hex;tier:number;dc:number;rounds:number;entered:string[];turn?:string;target?:string;reach?:number;burning?:Record<string,{round:number;index:number}>;burned?:string[];unaware?:string[];exempt?:string[];damageType?:string};
   guardTiers?:number[];
   dispelTargets?:{id:string;name:string;spells:string[]}[];
-  counter?:{target?:string;targetName?:string;center?:Hex;caster:string;name:string;spell:string;tier:number;tiers:number[];shield?:number};
+  counter?:{cube?:Hex;targets?:string[];target?:string;targetName?:string;center?:Hex;caster:string;name:string;spell:string;tier:number;tiers:number[];shield?:number};
   opportunity?:{afterAttack?:boolean;spells?:{spell:string;tier:number}[];readied?:boolean;ranged?:boolean;mover:string;target:string;path:Hex[];weapon:string;name:string};
   resources?:Setup["resources"];
   surged?:boolean;
@@ -155,9 +158,25 @@ export function mobileDash(b:Battle){
   return b.rules.edition==="2014"&&!!b.mobileTargets&&!!b.dashes&&!b.mount?.riding;
 }
 
+export function playerSlowed(b:Battle){
+  return b.rules.edition==="2014"&&b.frame.conditions.some(c=>c.duration!==0&&c.id.toLowerCase()==="slow");
+}
+
+// Distinguish a blocked choice from an actual expenditure. This lets a
+// condition ending mid-turn restore choices without refunding anything.
+export function slowLimit(b:Battle,cost:"Action"|"Bonus"|"Free"){
+  if(cost==="Free"||!playerSlowed(b))return;
+  if(cost==="Action"?b.frame.bonus:b.frame.action||b.slots)
+    return "Slow · choose an action or a bonus action this turn";
+}
+
+export function riderSpeed(b:Battle){
+  return playerSlowed(b)?Math.floor((b.speed??30)/2):b.speed??30;
+}
+
 export function currentSpeed(b:Battle){
   if(b.mount?.riding)return b.mount.paralysis||b.spellZone?.boundMount?0:b.mount.speed;
-  const speed=b.speed??30;
+  const speed=riderSpeed(b);
   return b.grip&&!b.grip.light&&b.rules.edition==="2014"?Math.floor(speed/2):speed;
 }
 

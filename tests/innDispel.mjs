@@ -70,3 +70,59 @@ test("countered Dispel Magic spends the slot and leaves Mage Armor active",()=>{
   assert.equal(pc.spells.slotsUsed[3],1);
   assert.equal(b.frame.enemies[0].conditions[0].id,"mage_armor");
 });
+
+import {monsterDamage,pruneEnemyFocus} from "../server/monsterDamage.ts";
+import {dispel,dispelTargets} from "../server/dispel.ts";
+import {createResolver} from "../shared/rulesEngine/resolution.ts";
+
+function slowGroup(){
+  const b=fixture(),caster=b.frame.enemies[0];
+  const effect={...spell("slow",3),name:"Slow",duration:-1,saveDC:14};
+  caster.conditions=[{...spell("mage_slow",3),name:"Slow",duration:10}];
+  b.frame.conditions.push({...effect});
+  b.frame.party.push({id:"ally",position:{q:0,r:1},currentHp:25,temporaryHp:0,conditions:[{...effect}]});
+  return b;
+}
+test("Mage Slow is dispellable per recipient, not via its concentration marker",()=>{
+  const b=slowGroup(),pc=mage(),r=createResolver(()=>assert.fail("unneeded roll"));
+  const list=()=>dispelTargets(b,pc).map(t=>t.id);
+  assert.deepEqual(list(),["player","ally"]);
+  dispel(b,pc,"e",3,"wizard",r);
+  dispel(b,pc,"ally",3,"wizard",r);
+  assert.deepEqual(list(),["player"]);
+  assert.equal(b.frame.enemies[0].conditions[0].id,"mage_slow");
+  const resumed=JSON.parse(JSON.stringify(b));
+  dispel(resumed,pc,"player",3,"wizard",r);
+  assert.deepEqual(resumed.frame.enemies[0].conditions,[]);
+  assert.deepEqual(dispelTargets(resumed,pc),[]);
+});
+test("Mage Slow concentration uses actual damage, includes temporary HP, and preserves unrelated effects",()=>{
+  for(const [damage,face,broken] of [[0,1,false],[4,20,false],[4,1,true],[30,11,true],[50,20,true]]){
+    const b=slowGroup(),caster=b.frame.enemies[0];
+    caster.temporaryHp=5;
+    const other={...spell("slow",3,"other"),duration:-1},legacy=spell("slow",3,"e"),hostile=spell("slow",3,"pc");
+    b.frame.conditions.push(other,legacy);
+    caster.conditions.push(hostile);
+    const r=createResolver(()=>face);
+    monsterDamage(b,caster)(r,[{name:"Impact",dice:String(damage),type:"force"}],{});
+    assert.equal(r.events.filter(e=>e.sides===20).length,damage>0&&damage<45?1:0);
+    assert.equal(caster.conditions.some(c=>c.id==="mage_slow"),!broken);
+    assert.equal(b.frame.party[0].conditions.length,broken?0:1);
+    assert.equal(b.frame.conditions.length,broken?2:3);
+    assert.deepEqual(b.frame.conditions.slice(-2),[other,legacy]);
+    assert.ok(caster.conditions.includes(hostile));
+  }
+});
+test("incapacity immediately releases everyone, but one successful Slow save leaves the others affected",()=>{
+  const b=slowGroup(),caster=b.frame.enemies[0],events=[];
+  b.frame.conditions=[];
+  pruneEnemyFocus(caster,events,false,b);
+  assert.equal(events.length,0);
+  assert.equal(b.frame.party[0].conditions.length,1);
+  caster.conditions.push(status("incapacitated"));
+  pruneEnemyFocus(caster,events,false,b);
+  assert.deepEqual(b.frame.party[0].conditions,[]);
+  assert.equal(events.length,1);
+  pruneEnemyFocus(caster,events,false,b);
+  assert.equal(events.length,1);
+});

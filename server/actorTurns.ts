@@ -10,7 +10,7 @@ import {bossTurn,currentPhase,expireBossEffects,legendaryHit} from "./innBossTur
 import {stopFocus} from "./battleSpells";
 import {claws,endClaws} from "./ghoul";
 import {approachesFear,attackVision,sees,threatens} from "./battleVision";
-import {monsterDamage,regenerate} from "./monsterDamage";
+import {monsterDamage,regenerate,pruneEnemyFocus} from "./monsterDamage";
 import {release,tryEscape,grabProneHero} from "./grapple";
 import {offerRebuke,rebuke} from "./rebuke";
 import {mountedStep,mountedStart,mountActor,mountId,mountedEnd,mountedHit,mountedAC,mountedRedirect,mountedSave,mountedPush} from "./mounted";
@@ -512,7 +512,29 @@ export function monsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapo
   }else hurtHero(b,hero,pending,false,r);
 }
 
-function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
+type CompanionCast=NonNullable<Battle["companionCasts"]>[string];
+
+// As with a delayed Mage spell, retain the chosen target and the slot
+// committed at the first action. Never retarget, retry the d20 or spend twice.
+function finishCompanionCast(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
+  const plan=b.companionCasts?.[a.id];
+  if(!plan||b.rules.edition!=="2014")return false;
+  delete b.companionCasts![a.id];
+  if(!Object.keys(b.companionCasts!).length)delete b.companionCasts;
+  const ids=active(a.conditions),t=b.frame.enemies.find(x=>x.id===plan.target);
+  const range=plan.spell==="Sacred Flame"?60:120;
+  if(plan.round+1!==b.round||!a.currentHp||cannotAct(ids)||ids.has("surprised")||ids.has("silenced")||
+    !t?.currentHp||charmedBy(b,a,t.id)||a.conditions.some(c=>c.source==="inn-boss:Charm Gaze")||
+    distance(a,t)>range||blocked(b,a,t)||plan.spell!=="Fire Bolt"&&!sees(b,a,t)){
+    effect(r,"Slow · "+nameOf(b,a)+" cannot complete "+plan.spell+" · spell wasted");
+    return true;
+  }
+  effect(r,"Slow · "+nameOf(b,a)+" completes "+plan.spell);
+  companionTurn(b,map,hero,a,r,plan);
+  return true;
+}
+
+function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine,completing?:CompanionCast){
   map=spikeTerrain(b,map,a.id);
   if(cannotAct(active(a.conditions)))return;
   if(a.conditions.some(c=>c.source==="inn-boss:Charm Gaze")){
@@ -520,7 +542,7 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
   }
   const f=b.frame,npc=profile(b,a),cls=npc.class.toLowerCase(),resource=b.partyResources[a.id];
   const allies=[heroActor(b),...f.party];
-  const tier=findLowestAvailableSlot(resource.used,getSpellSlots(cls,npc.level),1);
+  const tier=completing?.tier??findLowestAvailableSlot(resource.used,getSpellSlots(cls,npc.level),1);
   const spend=(level:number)=>{resource.used=consumeSpellSlot(resource.used,level)};
   const slowed=b.rules.edition==="2014"&&active(a.conditions).has("slow");
   if(cls==="fighter"&&!resource.wind&&a.currentHp*2<=npc.maxHp){
@@ -528,7 +550,7 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
     a.currentHp=Math.min(npc.maxHp,a.currentHp+heal.total);resource.wind=true;
     if(slowed)return;
   }
-  if(cls==="cleric"&&tier){
+  if(cls==="cleric"&&tier&&!(b.rules.edition==="2014"&&active(a.conditions).has("silenced"))){
     const max=(x:Actor)=>x.id==="player"?b.maxHp:profile(b,x).maxHp;
     const ally=allies.filter(x=>!dead(b,x.id)&&x.currentHp*2<=max(x)&&distance(a,x)<=60&&!blocked(b,a,x)&&sees(b,a,x))
       .sort((x,y)=>x.currentHp/max(x)-y.currentHp/max(y))[0];
@@ -546,7 +568,7 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
   }
   // Offer first aid when healing did not reach a downed ally. Prefer the
   // creature with the fewest failures left before death.
-  const rescue=allies.filter(x=>!x.currentHp&&dying(b,x.id)&&distance(a,x)<=5&&!blocked(b,a,x))
+  const rescue=!completing&&allies.filter(x=>!x.currentHp&&dying(b,x.id)&&distance(a,x)<=5&&!blocked(b,a,x))
     .sort((x,y)=>(b.deathSaves?.[y.id]?.failures??0)-(b.deathSaves?.[x.id]?.failures??0))[0];
   if(rescue){
     const template=NPC_CLASS_TEMPLATES[cls];
@@ -559,7 +581,7 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
   const attacks=slowed?1:getAttackCount(cls,npc.level);
   for(let i=0;i<attacks;i++){
     const threats=f.enemies.filter(t=>t.currentHp&&!charmedBy(b,a,t.id)).sort((x,y)=>distance(a,x)-distance(a,y)||x.currentHp-y.currentHp);
-    const t=threats.find(x=>!blocked(b,a,x))??threats[0];
+    const t=completing?threats.find(x=>x.id===completing.target):threats.find(x=>!blocked(b,a,x))??threats[0];
     if(!t)return;
     const def=b.monsters.find(m=>m.id===t.id)!;
     const monster=MONSTER_REGISTRY[def.template];
@@ -586,6 +608,22 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
     const weapon=npc.attacks[thrown||(close&&cls==="ranger")?1:0];
     const ranged=!close||cls==="wizard";
     const magic=cls==="wizard"||cls==="cleric";
+    const missile=cls==="wizard"&&tier&&seen&&(completing?completing.spell==="Magic Missile":monster.damageImmunities.includes("fire")||t.currentHp<=9);
+    if(magic&&b.rules.edition==="2014"&&active(a.conditions).has("silenced")){
+      effect(r,npc.name+" cannot cast while silenced");return;
+    }
+    if(!completing){
+      if(missile&&tier)spend(tier);
+      if(slowed&&magic&&(cls!=="cleric"||seen)){
+        const spell=missile?"Magic Missile":weapon.name;
+        if(r.roll("Slow · "+spell+" delayed on 11+",20).total>=11){
+          (b.companionCasts??={})[a.id]={spell,tier:missile&&tier?tier:0,target:t.id,round:b.round};
+          reveal(b,a,hero.id,false);
+          effect(r,"Slow · "+npc.name+" must spend the next action to complete "+spell);
+          return;
+        }
+      }
+    }
     const parts:Part[]=[{name:weapon.name,dice:weapon.damage,magic,type:magic?(cls==="wizard"?"fire":"radiant"):damageType(weapon.name)}];
     let critical=false;
     if(cls==="cleric"){
@@ -593,8 +631,7 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
       reveal(b,a,hero.id,false);
       // Sacred Flame ignores partial cover.
       if(r.save(def.name,"dex",monster.savingThrows?.dex??getAbilityMod(monster.abilityScores.dex),8+weapon.toHit,t.conditions))continue;
-    }else if(cls==="wizard"&&tier&&seen&&(monster.damageImmunities.includes("fire")||t.currentHp<=9)){
-      spend(tier);
+    }else if(missile&&tier){
       reveal(b,a,hero.id,false);
       if(active(t.conditions).has("shield")||mageShield(b,hero,t,r))continue;
       if(b.rules.edition==="2014"){
@@ -675,6 +712,39 @@ export function encounterBoss(b:Battle,map:Terrain,hero:Character,r:Engine){
   });
 }
 
+// The initial and end-of-turn saves use exactly the same character,
+// Wild Shape, NPC or summoned beast modifiers.
+export function partySlowSave(b:Battle,hero:Character,r:Engine,a:Actor,dc:number){
+  const id=a.id;
+  let bonus=wildSave(b,"wis")??calculateSavingThrow(hero,"wis");
+  if(id!=="player"){
+    const summoned=summonSave(b,a,"wis");
+    if(summoned!==undefined)bonus=summoned;
+    else{
+      const npc=profile(b,a),template=NPC_CLASS_TEMPLATES[npc.class.toLowerCase()];
+      const scores=getScaledAbilityScores(template.baseStats,template.primaryAbility,npc.level);
+      bonus=getAbilityMod(scores.wis)+(template.savingThrows.includes("wis")?getProficiencyBonus(npc.level):0);
+    }
+  }
+  const cunning=id==="player"&&(getRacialTraits(hero.race)?.gnomeCunning||
+    hero.subrace&&getRacialTraits(hero.subrace)?.gnomeCunning);
+  return partySave(b,hero,r,id,nameOf(b,a)+" · Slow","wis",bonus,dc,a.conditions,0,cunning?"Gnome Cunning":undefined);
+}
+
+// Repeat Slow's Wisdom save on the affected creature's own turn, before
+// legendary actions. This can reopen reactions but never refunds one.
+function endPartySlow(b:Battle,hero:Character,r:Engine,id:string){
+  if(b.rules.edition!=="2014"||dead(b,id))return;
+  const a=id==="player"?heroActor(b):b.frame.party.find(x=>x.id===id);
+  if(!a||(!a.currentHp&&b.summons?.ids.includes(id)))return;
+  const actor=id==="player"?b.frame:a;
+  for(const slow of a.conditions){
+    if(slow.id!=="slow"||slow.duration===0||!slow.saveDC||!partySlowSave(b,hero,r,a,slow.saveDC))continue;
+    actor.conditions=actor.conditions.filter(c=>c!==slow);
+    effect(r,"Slow ends for "+nameOf(b,a));
+  }
+}
+
 // One command resolves one initiative entry. A pending hit retains the cursor
 // on the attacker until the owner chooses a reaction. No second attack roll.
 export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{kind:"counter"|"advance"|"react"|"opportunity"|"end"}>,die:Die){
@@ -685,6 +755,10 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
   if(c.kind==="end"){
     if(actor.type!=="player"||b.phase!=="player")throw new RangeError("Wait for your turn");
     loseDefenses(b,hero,r);
+    if(b.rules.edition==="2014"&&b.delayedCast&&b.delayedCast.round<b.round){
+      effect(r,"Slow · "+b.delayedCast.command.spell+" left unfinished · spell wasted");
+      delete b.delayedCast;
+    }
     finishRageTurn(b,hero,r);
     endClaws(b,hero,"player",r);
     endSurprise(f);
@@ -780,6 +854,9 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
       // A cornered undead creature's Dodge expires on its own turn, even
       // when damage broke Turn Undead between initiative entries.
       a.conditions=a.conditions.filter(c=>c.source!=="cornered-undead");
+      // Slow durations count caster turns. Remove its links before tick discards the marker.
+      if(b.rules.edition==="2014"&&a.conditions.some(c=>c.id==="mage_slow"&&c.duration===1&&c.source===a.id))
+        pruneEnemyFocus(a,r.events,true,b);
       const selfSpell=(s:Actor["conditions"][number])=>s.source===a.id&&s.spellLevel!==undefined;
       a.conditions=[...a.conditions.filter(c=>!selfSpell(c)),...tick(a.conditions.filter(selfSpell))];
       regenerate(b,a,r);
@@ -788,7 +865,7 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     if(a&&!a.currentHp&&actor.type==="companion"&&!b.summons?.ids.includes(a.id)&&deathSave(b,a.id,r,hero)) a.currentHp=1;
     if(a){
       const surprised=b.rules.edition==="2014"&&active(a.conditions).has("surprised");
-      const completing=actor.type==="enemy"&&finishSlowedCast(b,hero,a,r);
+      const completing=actor.type==="enemy"?finishSlowedCast(b,hero,a,r):finishCompanionCast(b,map,hero,a,r);
       if(surprised)effect(r,actor.name+" is surprised · no movement or actions");
       else if(!completing&&a.currentHp&&!(actor.type==="enemy"&&escapeMage(b,hero,a,map,r))&&
         (cannotAct(active(a.conditions))||!escapeZone(b,hero,r,a.id))){
@@ -830,6 +907,7 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
           a.conditions=a.conditions.filter(c=>c!==stun);
       }
     }
+    if(actor.type!=="enemy")endPartySlow(b,hero,r,actor.id);
     if(actor.type==="companion"&&!dead(b,actor.id))endClaws(b,hero,actor.id,r);
     const ending=actor.type==="player"?heroActor(b):f.party.find(x=>x.id===actor.id);
     if(ending)expireBossEffects(ending);

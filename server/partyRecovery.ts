@@ -1,3 +1,4 @@
+import {getSpellSlots} from "@shared/spellcasting";
 import {innParty} from "@shared/innParty";
 import {getScaledAbilityScores,NPC_CLASS_TEMPLATES} from "@shared/npcCompanions";
 import {getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
@@ -20,6 +21,19 @@ export function restoreParty(input:Setup,prior?:InnVitals|null){
     p.used={...record.used};
     p.wind=record.wind;
   }
+}
+
+// Older expeditions may report costs before the first server checkpoint.
+// Keep valid expenditures, never import a new tier or a different class's power.
+// restoreParty replaces stale client costs before this normalization.
+export function partyBudget(npc:{class:string;level:number},p:Setup["party"][number],edition:Setup["rules"]["edition"]){
+  if(edition!=="2014")return {used:{...p.used},wind:!!p.wind};
+  const used:Record<string,number>={};
+  for(const [tier,max] of Object.entries(getSpellSlots(npc.class.toLowerCase(),npc.level))){
+    const spent=p.used?.[tier]??0;
+    if(spent>0)used[tier]=Math.min(max,spent);
+  }
+  return {used,wind:npc.class==="Fighter"&&!!p.wind};
 }
 
 function stats(cls:string,level:number){

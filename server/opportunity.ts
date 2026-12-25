@@ -41,7 +41,9 @@ export function reveal(b:Battle,actor:Actor|Frame,source:string,attack=true){
   expireFocus(b,source);
 }
 
-function blockedReaction(b:Battle,ids:Set<string>){
+// Recheck denials at the point of use, including when a pending prompt
+// is resumed. They suppress a reaction without spending that reaction.
+export function blockedReaction(b:Battle,ids:Set<string>){
   return cannotAct(ids)||ids.has("no_reactions")||ids.has("slow")||b.rules.edition==="2014"&&ids.has("surprised");
 }
 

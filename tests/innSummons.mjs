@@ -518,3 +518,14 @@ test("a beast may attack an adjacent audible foe it cannot see, but cannot react
     assert.equal(spirit.position.q,3);
   }
 });
+
+test("releasing the last slowed spirit also releases the Mage's concentration this command",()=>{
+  const {b,cast,run}=setup();
+  cast();
+  b.frame.enemies[0].conditions.push({id:"mage_slow",name:"Slow",source:"e",duration:9,spellLevel:3});
+  b.frame.party[0].conditions.push({id:"slow",name:"Slow",source:"e",duration:-1,spellLevel:3});
+  const events=run("dropFocus");
+  assert.equal(b.frame.party.length,0);
+  assert.deepEqual(b.frame.enemies[0].conditions,[]);
+  assert.ok(events.some(e=>e.message?.includes("no remaining targets")));
+});

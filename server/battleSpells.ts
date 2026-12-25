@@ -1,4 +1,4 @@
-import {charmedBy} from "@shared/rulesEngine/battle";
+import {charmedBy,playerSlowed,slowLimit} from "@shared/rulesEngine/battle";
 import {conjure,summonSpaces} from "./summons";
 import {cleanupZone} from "./zoneRestraints";
 import {validateDispel,dispel} from "./dispel";
@@ -21,7 +21,7 @@ import {BUFF_REGISTRY,SPELL_TO_BUFF_MAP} from "@shared/data/buffRegistry";
 import {getSpellByName} from "@shared/data/spellRegistry";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
 import {nextCast,consumeBudget,spellSource,spellBudget,projectileCount} from "@shared/rulesEngine/casting";
-import {active,type createResolver} from "@shared/rulesEngine/resolution";
+import {active,cannotAct,type createResolver} from "@shared/rulesEngine/resolution";
 import {command,type Battle,type Command,type Frame} from "@shared/rulesEngine/battle";
 import type {Character,ClassFeatures} from "@shared/schema";
 import {calculateSpellDamage,calculateSpellHealing,getSpellEffect,getSpellcastingInfo,type SpellEffect} from "@shared/spellcasting";
@@ -108,6 +108,31 @@ const arcanum:Record<string,SpellEffect>={
 type Hold={phase:"prepare";range:number;preview?:(limit:number)=>void}|{phase:"release"}|{phase:"warCaster";preview?:()=>void};
 // Internal modes only. Client commands cannot bypass the normal casting costs.
 export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:ReturnType<typeof createResolver>,grant?:"warlock",terrain?:Record<string,number>,hold?:Hold){
+  return resolveCast(b,hero,c,r,grant,terrain,hold);
+}
+
+// Slow delays the effect of a one-action spell. Like the Mage, the player
+// commits its cost on the first action and offers one interrupt at completion.
+// The second command has no client-editable target, spell, source or tier.
+export function completeCast(b:Battle,hero:Character,r:ReturnType<typeof createResolver>,terrain?:Record<string,number>){
+  const pending=b.delayedCast,f=b.frame,ids=active(f.conditions);
+  requireRule(pending&&b.rules.edition==="2014"&&b.phase==="player"&&pending.round+1===b.round,"No delayed spell due");
+  requireRule(f.hp>0&&!cannotAct(ids)&&!f.action&&!b.slots&&!slowLimit(b,"Action"),"Cannot spend an action to finish casting");
+  requireRule(nextCast("2014",f.casts,false,pending.command.tier),"Casting limit reached this turn");
+  delete b.delayedCast;
+  try{
+    return resolveCast(b,hero,pending.command,r,pending.grant,terrain,undefined,pending);
+  }catch(error){
+    // Target, cover or casting requirements can change before the next
+    // turn. Consume this attempt, but never swallow a resolution error.
+    if(!(error instanceof RangeError)||f.action)throw error;
+    f.action=true;
+    r.events.push({kind:"effect",message:"Slow · "+pending.command.spell+" wasted · "+error.message});
+    return r.events;
+  }
+}
+
+function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:ReturnType<typeof createResolver>,grant?:"warlock",terrain?:Record<string,number>,hold?:Hold,finishing?:Battle["delayedCast"]){
   const releasing=hold?.phase==="release",reacting=hold?.phase==="warCaster";
   const f=b.frame,{tier}=c,{book,max,used}=spellBudget(hero,b.rules.edition);
   const log=(message:string)=>r.events.push({kind:"effect",message});
@@ -118,17 +143,18 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
     f.focus.spellLevel===tier&&!b.reacted&&!c.center&&!grant,"No matching held spell");
   const spell=grant&&tier>=6?arcanum[name]:battleEffect(name,b.rules.edition),time=getSpellByName(name)?.castingTime;
   requireRule(spell&&name!=="shield"&&(!time||["action","1 action","bonus action"].includes(time)),"Spell unavailable as a turn action");
-  const source=releasing?b.ready?.source:grant?"warlock":spellSource(hero,name,spell.level,b.rules.edition);
+  const source=finishing?finishing.source:releasing?b.ready?.source:grant?"warlock":spellSource(hero,name,spell.level,b.rules.edition);
   requireRule(source,"Spell unavailable at these class levels");
   const ready=spell.level?(book.prepared?.length?book.prepared:book.known):[...book.cantripsKnown??[],...book.known??[]];
   requireRule(releasing||grant||ready?.some(entry=>{
     const s=typeof entry==="string"?entry:(entry as {name?:string})?.name;
     return typeof s==="string"&&normalize(s)===key;
   }),"Spell is not known or prepared");
-  if(!releasing)requireRule(grant?tier===spell.level:spell.level?tier>=spell.level&&(max[tier]??0)>(used[tier]??0):tier===0,"Invalid or exhausted spell slot");
-  const meta=releasing||reacting?undefined:metamagic[(b.effects?.["arcane:metamagic"]??0)-1];
+  if(!releasing&&!finishing)requireRule(grant?tier===spell.level:spell.level?tier>=spell.level&&(max[tier]??0)>(used[tier]??0):tier===0,"Invalid or exhausted spell slot");
+  const selected=finishing?finishing.metamagic:b.effects?.["arcane:metamagic"];
+  const meta=releasing||reacting?undefined:metamagic[(selected??0)-1];
   const spent=b.resources?.features?.["arcane:spent"]??0;
-  if(meta){
+  if(meta&&!finishing){
     const level=resolveCharacter(hero).levels.sorcerer??0;
     requireRule(b.rules.edition==="2014"&&spent+meta.cost<=level&&hasMetamagic(hero,meta.name),
       "Metamagic unavailable");
@@ -139,7 +165,7 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
   const verbal=components?!!components.v:name!=="ice knife";
   if(!releasing)requireRule(!f.raging&&(!verbal||meta?.name==="Subtle Spell"||!active(f.conditions).has("silenced")),"Cannot cast right now");
   const supplies:ReturnType<typeof checkComponents>=releasing?{}:checkComponents(hero,b,name,{source,subtle:meta?.name==="Subtle Spell",
-    ignoreMaterial:grant==="warlock"&&name==="mage armor"});
+    ignoreMaterial:grant==="warlock"&&name==="mage armor"||!!finishing&&name==="stoneskin"});
   requireRule(!supplies.reason,supplies.reason??"Missing spell component");
   let bonus=time==="bonus action"||["healing word","mass healing word","hex","hunter's mark","shield of faith"].includes(name);
   if(meta?.name==="Quickened Spell"){
@@ -147,6 +173,13 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
     bonus=true;
   }
   requireRule(bonus||!b.surged||b.rules.edition!=="2024","Action Surge cannot grant a Magic action");
+  const slowed=!reacting&&!releasing&&playerSlowed(b);
+  if(slowed){
+    requireRule(!hold,"Slow prevents readying a reaction");
+    const blocked=slowLimit(b,bonus?"Bonus":"Action");
+    if(blocked)throw new RangeError(blocked);
+    if(spell.attackType==="melee"||spell.attackType==="ranged")requireRule(!b.attacked,"Slow allows one attack per turn");
+  }
   const history=nextCast(b.rules.edition,f.casts,bonus,tier);
   if(!releasing&&!reacting)requireRule(history&&!(bonus?f.bonus:f.action||b.slots),"Casting limit reached this turn");
 
@@ -200,32 +233,40 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
   // Resolve perception and counterspells once, at casting time. A later
   // release spends only a reaction and never consumes another component.
   function payAndCounter(){
-    log(hero.name+(reacting?" casts with War Caster ":hold?" readies ":" casts ")+name+(grant&&tier?" · no slot":tier?" · slot "+tier:" · cantrip"));
-    if(supplies.legacyPouch)log("Legacy sheet · starter component pouch assumed");
+    if(finishing)log(hero.name+" completes "+name+" · Slow");
+    else log(hero.name+(reacting?" casts with War Caster ":hold?" readies ":" casts ")+name+(grant&&tier?" · no slot":tier?" · slot "+tier:" · cantrip"));
+    if(!finishing&&supplies.legacyPouch)log("Legacy sheet · starter component pouch assumed");
     if(hold?.phase==="prepare"||spell!.concentration||zone)stopFocus(b,hero.id);
     if(reacting)b.reacted=true;
     else{
       f.casts=history!;
       if(bonus)f.bonus=true;else f.action=true;
     }
-    if(meta){
+    if(!finishing&&meta){
       const resources=b.resources??{wind:false,lay:0,rages:0};
       resources.features={...resources.features,"arcane:spent":spent+meta.cost};
       b.resources=resources;
       delete b.effects!["arcane:metamagic"];
       log(meta.name+" · "+meta.cost+" SP");
     }
-    if(tier&&!grant)hero.spells=consumeBudget(hero,tier,b.rules.edition);
-    if(supplies.consume){
+    if(!finishing&&tier&&!grant)hero.spells=consumeBudget(hero,tier,b.rules.edition);
+    if(!finishing&&supplies.consume){
       supplies.consume.quantity=(supplies.consume.quantity??1)-1;
       log("Consumed "+supplies.consume.name);
     }
     const perceptible=meta?.name!=="Subtle Spell"||!!components?.m||name==="ice knife"||witch;
-    if(c.counterTier!==undefined){
+    if(!finishing&&c.counterTier!==undefined){
       requireRule(!hold&&!grant&&!bonus&&b.rules.edition==="2014","Cannot protect this cast with Counterspell");
       const remaining=spellBudget(hero,b.rules.edition);
       requireRule(!b.reacted&&(remaining.max[c.counterTier]??0)>(remaining.used[c.counterTier]??0),
         "Choose a separate unused slot for Counterspell");
+    }
+    if(!finishing&&slowed&&!bonus&&r.roll("Slow · "+name+" delayed on 11+",20).total>=11){
+      b.delayedCast={command:structuredClone(c),round:b.round,source:source!,
+        ...(grant?{grant}:{}),...(selected?{metamagic:selected}:{})};
+      f.conditions=f.conditions.filter(s=>s.id!=="invisibility");
+      log("Slow · use your next turn’s action to complete "+name+" or lose the spell");
+      return true;
     }
     if(perceptible&&enemyCounter(b,hero,name,tier,r,c.counterTier)){
       f.conditions=f.conditions.filter(s=>s.id!=="invisibility");
@@ -405,6 +446,10 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
     log(hero.name+" releases "+name);
     stopFocus(b,hero.id);
   }else if(payAndCounter())return r.events;
+  if(slowed&&targets.length>1&&(spell.attackType==="melee"||spell.attackType==="ranged")){
+    targets=targets.slice(0,1);
+    log("Slow · one spell attack this turn");
+  }
   self.conditions=f.conditions;
   const heal=spell.healing&&calculateSpellHealing(spell,tier,mod);
   const amount=heal?Math.max(0,r.roll(name,heal.sides,heal.dice,heal.bonus).total):0;

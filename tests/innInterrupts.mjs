@@ -112,3 +112,39 @@ test("striking from Invisibility preserves concentration for other affected targ
     assert.equal(!!b.frame.focus,shared);
   }
 });
+
+import {missileOptions,deflectMissile} from "../server/deflect.ts";
+import {createResolver} from "../shared/rulesEngine/resolution.ts";
+test("a monk may deflect a charmer's missile but cannot return the attack, and Slow stops both",()=>{
+  const b=fixture(),pc={...hero,class:"monk"};
+  const p={attackerId:"e",attack:"Shortbow",deflect:true,returnMissile:true};
+  b.frame.enemies[0].position.q=3;
+  assert.deepEqual(missileOptions(b,pc,p),{deflect:true,returnMissile:true});
+  for(const id of ["charmed","slow"]){
+    const copy=structuredClone(b);
+    copy.frame.conditions.push(status(id,"e"));
+    assert.deepEqual(missileOptions(copy,pc,p),id==="slow"?{}:{deflect:true,returnMissile:false});
+    const before=structuredClone(copy);
+    assert.throws(()=>deflectMissile(copy,pc,p,createResolver(()=>1),true),/unavailable/);
+    assert.deepEqual(copy,before);
+  }
+});
+
+test("a pending Magic Missile cannot spend a slowed player's reaction after reload but a pass still resolves damage",()=>{
+  const b=fixture("mage"),pc={...hero,class:"wizard",spells:{prepared:["Shield","Counterspell"],slotsMax:{1:1,3:1},slotsUsed:{}}};
+  act(b,"end",1,pc);
+  act(b,"advance",1,pc);
+  assert.equal(b.counter.spell,"Magic Missile");
+  const saved=JSON.parse(JSON.stringify(b));
+  saved.frame.conditions.push(status("slow","e"));
+  const before=structuredClone(saved);
+  for(const cmd of [{kind:"counter",tier:null,shield:true},{kind:"counter",tier:3}]){
+    assert.throws(()=>act(saved,cmd,1,pc),/unavailable/);
+    assert.deepEqual(saved,before);
+    assert.deepEqual(pc.spells.slotsUsed,{});
+  }
+  act(saved,{kind:"counter",tier:null},1,pc);
+  assert.equal(saved.frame.hp,144);
+  assert.equal(saved.effects["mage:e:1"],1);
+  assert.equal(saved.counter,undefined);
+});

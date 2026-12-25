@@ -6,7 +6,7 @@ import {guardTiers} from "./counterspell";
 import {warOptions,readySpell,readyOptions,cancelReadiedSpell} from "./readiedSpell";
 import {mageShield} from "./counterspell";
 import {cleanupZone,escapeZone,spikeTerrain,checkWitchBolt,moveZone,zoneEnter} from "./spellZones";
-import {hasInvocation,stopFocus} from "./battleSpells";
+import {completeCast,hasInvocation,stopFocus} from "./battleSpells";
 import {determineSurprise} from "./ambush";
 import {spendAmmunition} from "./ammunition";
 import {featureOptions,runFeature} from "./innFeatures";
@@ -15,12 +15,12 @@ import {afterScoutMovement,breakHiding} from "./scoutFeatures";
 import {mistyStep,stepSources} from "./mistyStep";
 import {resolveCharacter} from "@shared/rulesEngine/character";
 import {declareAttack,abilityChoices} from "@shared/rulesEngine/abilities";
-import {finishSaves} from "./partyRecovery";
+import {finishSaves,partyBudget} from "./partyRecovery";
 import {defeated} from "./firstAid";
 import {getRacialTraits,RACE_DARKVISION} from "@shared/schema";
 import {approachesFear,syncSight,syncCourage,attackVision,observer,threatens} from "./battleVision";
 import {weaponHit,finishHit} from "./divineSmite";
-import {rangedTrigger,reactionWeapon,reveal} from "./opportunity";
+import {playerCanReact,rangedTrigger,reactionWeapon,reveal} from "./opportunity";
 import {specialAttack} from "./shove";
 import {checkGrip,release,needsBothHands,escapeGrip} from "./grapple";
 import {sightMap,requirePath,crossesForce} from "@shared/rulesEngine/cover";
@@ -38,7 +38,7 @@ import {MONSTER_REGISTRY} from "@shared/innMonsters";
 import {getScaledAbilityScores,NPC_CLASS_TEMPLATES} from "@shared/npcCompanions";
 import {active,cannotAct,createResolver,defaults,type Die,type Trace} from "@shared/rulesEngine/resolution";
 import {resolveStrike,type StrikeResult} from "@shared/rulesEngine/strike";
-import {stillFighting,currentSpeed,mobileDash,charmedBy,dragCost,key,route,type Battle,type Setup,type Command,type Receipt} from "@shared/rulesEngine/battle";
+import {playerSlowed,slowLimit,stillFighting,currentSpeed,mobileDash,charmedBy,dragCost,key,route,type Battle,type Setup,type Command,type Receipt} from "@shared/rulesEngine/battle";
 import type {Character} from "@shared/schema";
 
 function requireRule(ok:unknown,message:string):asserts ok {
@@ -146,7 +146,7 @@ export function createBattle(hero:Character,input:Setup,die:Die){
       const {stable,successes,failures,dead}=p.fallen;
       deathSaves[p.id]={stable,successes,failures,dead:!!dead||failures>=3};
     }
-    partyResources[p.id]={used:{...p.used},wind:!!p.wind};
+    partyResources[p.id]=partyBudget(template,p,input.rules.edition);
     const npc=NPC_CLASS_TEMPLATES[p.class.toLowerCase()];
     const dex=npc?getScaledAbilityScores(npc.baseStats,npc.primaryAbility,p.level).dex:10;
     const ally=add(p.id,template.name,"companion",dex,spawn({q:i%2?1:-1,r:i<2?-1:1}),Math.min(p.currentHp,p.maxHp),p.maxHp);
@@ -173,6 +173,11 @@ export function createBattle(hero:Character,input:Setup,die:Die){
     phase:player?"player":"opening",round:1,position,movement:0,maxHp,slots:0,sneak:false,monsters,
     initiative:{combatants,currentIndex:0,roundNumber:1,isPlayerTurn:player,turnPhase:"movement"},
     frame:{hp,temp:0,raging:false,conditions:pc.conditions,action:false,bonus:false,enemies,party}};
+  // New Inn Mages prepare Slow in place of Fly. Older saves keep
+  // their original spell selection when resumed mid-fight.
+  if(input.rules.edition==="2014")for(const m of monsters){
+    if(m.template==="mage")(battle.effects??={})["mage:"+m.id+":slowPrepared"]=1;
+  }
   syncSight(battle,hero);
   syncCourage(battle,hero);
   const controller=encounterBoss(battle,terrain,hero,roller);
@@ -220,6 +225,9 @@ export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Charac
 }
 
 function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Command,die:Die):Receipt{
+  // Route the combat feature menu through the same server-only completion
+  // checks. A browser cannot submit a new spell, tier, target or price.
+  if(c.kind==="feature"&&c.id==="finish-cast")c={kind:"completeCast"};
   const raw=hero,sheet=resolveCharacter(raw);
   hero=sheet.hero;
   syncSight(b,hero);
@@ -227,6 +235,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
   const f=b.frame;
   if(b.rules.edition==="2014"&&sheet.feats.has("mobile")&&b.phase==="player")b.mobileTargets??=[];
   else if(!sheet.feats.has("mobile")||b.rules.edition!=="2014")delete b.mobileTargets;
+  const pendingCast=b.delayedCast;
   const playerTurn=b.phase==="player",priorLink=b.spellZone,priorAction=f.action,priorSlots=b.slots;
   let events:Trace=[],strike:StrikeResult|undefined;
   const log=(message:string)=>events.push({kind:"effect",message});
@@ -265,7 +274,33 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
         requireRule(sheet.levels.barbarian>=7&&c.kind==="ability"&&c.name==="Rage","Surprised until end of turn");
         f.conditions=f.conditions.filter(s=>s.id.toLowerCase()!=="surprised");
       }
-      if(c.kind==="summonOrder"){
+      // Ability, feature and spell menus validate their own cost. Check
+      // direct commands before rolling, spending resources or moving.
+      if(playerSlowed(b)){
+        switch(c.kind){
+          case "strike":case "shove":case "grapple":
+            requireRule(!b.attacked,"Slow · one attack per turn");
+            break;
+        }
+        let blocked:string|undefined;
+        switch(c.kind){
+          case "step":blocked=slowLimit(b,"Bonus");break;
+          case "disengage":case "dash":blocked=slowLimit(b,c.bonus?"Bonus":"Action");break;
+          case "moveZone":blocked=slowLimit(b,b.spellZone?.name==="flaming sphere"?"Bonus":"Action");break;
+          case "completeCast":case "strike":case "shove":case "grapple":case "escape":case "escapeZone":
+          case "ready":case "readySpell":case "help":case "drink":case "stabilize":case "lay":
+            blocked=slowLimit(b,"Action");break;
+        }
+        if(blocked)throw new RangeError(blocked);
+      }
+      if(c.kind==="completeCast"){
+        requireRule(b.rules.edition==="2014"&&b.delayedCast&&b.round===b.delayedCast.round+1,
+          "No delayed spell to finish this turn");
+        requireRule(!f.action&&!b.slots,"Action already spent");
+        const r=createResolver(die,{...defaults,...b.rules});
+        completeCast(b,hero,r,terrain);
+        events=r.events;
+      }else if(c.kind==="summonOrder"){
         summonOrder(b,c,events);
       }else if(c.kind==="mount"||c.kind==="dismount"||c.kind==="mountGuard"||c.kind==="mountAction"){
         mountedCommand(raw,b,c,events);
@@ -303,7 +338,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
         events=r.events;
       }else if(c.kind==="ready"){
         requireRule(!b.ready,"Already holding a readied action");
-        requireRule(!f.action&&!b.slots&&!b.reacted,"Action or reaction already spent");
+        requireRule(!f.action&&!b.slots&&playerCanReact(b),"Action or reaction already spent or unavailable");
         const {name,reach}=c.range?rangedTrigger(b,hero,c.range):reactionWeapon(b,hero);
         requireRule(!c.trigger||b.rules.edition==="2014","This trigger requires 2014 rules");
         b.ready={weapon:name,reach,...(c.trigger?{trigger:c.trigger}:{}),...(c.range?{ranged:true}:{})};
@@ -396,7 +431,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
   }
   if(b.effects?.hidden||b.effects?.camouflage){
     if(from!==key(b.position))afterScoutMovement(b);
-    if(c.kind==="opportunity"&&c.choice==="cast"||["cast","readySpell","strike","step","grapple","shove"].includes(c.kind)||
+    if(c.kind==="opportunity"&&c.choice==="cast"||["cast","completeCast","readySpell","strike","step","grapple","shove"].includes(c.kind)||
       c.kind==="feature"&&/^(primal:(bite|flurry)|arcane:(tome|arcanum|armor))/.test(c.id))breakHiding(b);
     else if(b.effects.camouflage&&c.kind!=="end"&&c.kind!=="advance"&&
       !(c.kind==="feature"&&["scout:hide","scout:quick","scout:camouflage"].includes(c.id)))delete b.effects.camouflage;
@@ -416,6 +451,18 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
   if(["won","lost","left"].includes(b.phase))primalCleanup(b,events);
   checkGrip(b,events);
   const closed=["won","lost","left"].includes(b.phase);
+  if(closed){
+    delete b.delayedCast;
+    delete b.companionCasts;
+    delete b.slowCasts;
+  }
+  else if(playerTurn&&pendingCast&&b.round>pendingCast.round&&c.kind!=="completeCast"&&
+    ((!priorAction&&f.action)||b.slots>priorSlots)&&c.kind!=="end"&&
+    // A successful save can leave a fighter with a second action available.
+    (playerSlowed(b)||b.surged||sheet.surgeUses<=(b.resources?.surges??0))){
+    if(b.delayedCast===pendingCast)delete b.delayedCast;
+    log("Slow · another action taken, "+pendingCast.command.spell+" wasted");
+  }
   if(b.ready?.spell&&f.focus?.spellName!=="Readied spell")delete b.ready;
   if(b.reacted||!f.hp||cannotAct(active(f.conditions))||closed){
     if(b.ready?.spell)cancelReadiedSpell(b);
@@ -423,10 +470,10 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
   }
   if(b.spellZone&&(closed||f.focus?.spellName.toLowerCase()!==b.spellZone.name.toLowerCase()))delete b.spellZone;
   cleanupZone(b);
-  for(const a of f.enemies)pruneEnemyFocus(a,events);
   checkWitchBolt(b,events,playerTurn&&priorLink===b.spellZone&&c.kind!=="moveZone"&&
     ((!priorAction&&f.action)||b.slots>priorSlots));
   cleanupSummons(b,events,closed);
+  for(const a of f.enemies)pruneEnemyFocus(a,events,false,b);
   if(closed)finishSaves(b,hero,die,events);
   b.mounts=mountedOptions(raw,b);
   b.dispelTargets=dispelTargets(b,hero);

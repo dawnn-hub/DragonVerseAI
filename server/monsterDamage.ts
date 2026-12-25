@@ -6,13 +6,26 @@ import {active,cannotAct,type createResolver,type DamageOptions,type Part,type T
 type Engine=ReturnType<typeof createResolver>;
 type Actor=Frame["enemies"][number];
 
-// The Mage currently concentrates only on its own Greater Invisibility.
-const mageFocus=(a:Actor)=>a.conditions.find(c=>c.source===a.id&&c.id==="greater_invisibility"&&c.duration!==0);
-export function pruneEnemyFocus(a:Actor,events:Trace,failed=false){
+// Only self-owned markers represent the Mage's concentration. A hostile
+// Slow on the Mage is another caster's effect, even if it has the same name.
+const mageFocus=(a:Actor)=>a.conditions.find(c=>c.source===a.id&&c.duration!==0&&
+  (c.id==="greater_invisibility"||c.id==="mage_slow"));
+
+export function pruneEnemyFocus(a:Actor,events:Trace,failed=false,b?:Battle){
   const focus=mageFocus(a);
-  if(!focus||!failed&&a.currentHp&&!cannotAct(active(a.conditions)))return;
+  if(!focus)return;
+  const broken=failed||!a.currentHp||cannotAct(active(a.conditions));
+  if(focus.id==="mage_slow"&&b){
+    // Recipients keep a non-ticking duration. Only the Mage's own marker
+    // counts down. Legacy timed conditions must keep their original clock.
+    const linked=(c:Actor["conditions"][number])=>c.id==="slow"&&c.source===a.id&&
+      c.duration===-1&&c.spellLevel===focus.spellLevel;
+    const targets=[b.frame,...b.frame.party];
+    if(!broken&&targets.some(t=>t.conditions.some(linked)))return;
+    for(const t of targets)if(t.conditions.some(linked))t.conditions=t.conditions.filter(c=>!linked(c));
+  }else if(!broken)return;
   a.conditions=a.conditions.filter(s=>s!==focus);
-  events.push({kind:"effect",message:"Mage · concentration broken · "+focus.name});
+  events.push({kind:"effect",message:"Mage · "+(broken?"concentration broken":"no remaining targets")+" · "+focus.name});
 }
 
 // The legacy templates also serve other modes. Normalize only their
@@ -73,7 +86,7 @@ export function monsterDamage(b:Battle,a:Actor,disintegrates=false){
       const failed=!!hp&&!cannotAct(active(a.conditions))&&hit.total>0&&
         !r.save(def.name+" · concentration","con",m.savingThrows?.con??getAbilityMod(m.abilityScores.con),
           b.rules.edition==="2024"?Math.min(30,dc):dc,a.conditions);
-      pruneEnemyFocus(a,r.events,failed);
+      pruneEnemyFocus(a,r.events,failed,b);
     }
     return {hp,temporaryHp:a.temporaryHp};
   };

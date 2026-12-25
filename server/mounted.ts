@@ -1,6 +1,6 @@
 import {hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {calculateSavingThrow} from "@shared/combatStats";
-import type {Battle,Command,Frame,MountOption} from "@shared/rulesEngine/battle";
+import {riderSpeed,type Battle,type Command,type Frame,type MountOption} from "@shared/rulesEngine/battle";
 import {crossesForce} from "@shared/rulesEngine/cover";
 import {resolveCharacter} from "@shared/rulesEngine/character";
 import {sing,songDie} from "@shared/rulesEngine/songOfRest";
@@ -152,7 +152,7 @@ export function mountedCommand(hero:Character,b:Battle,c:Extract<Command,{kind:"
     return;
   }
   if(m?.changed)throw new RangeError("Mount or dismount only once on your turn");
-  const speed=b.speed??30,cost=Math.floor(speed/2);
+  const speed=riderSpeed(b),cost=Math.floor(speed/2);
   if(!speed||ids.has("grappled")||ids.has("restrained")||b.grip||ids.has("prone"))
     throw new RangeError("Cannot mount or dismount right now");
   if(c.kind==="mount"){

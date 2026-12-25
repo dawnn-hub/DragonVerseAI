@@ -1,6 +1,6 @@
 import {hexDistance} from "@shared/combatAI";
 import {getAbilityMod,getProficiencyBonus,martialArtsDie,untrainedArmor} from "@shared/combatStats";
-import type {Battle,PendingHit} from "@shared/rulesEngine/battle";
+import {charmedBy,type Battle,type PendingHit} from "@shared/rulesEngine/battle";
 import {resolveCharacter} from "@shared/rulesEngine/character";
 import {coverBetween} from "@shared/rulesEngine/cover";
 import {active,cannotAct,type createResolver,type Part} from "@shared/rulesEngine/resolution";
@@ -27,7 +27,7 @@ export function missileOptions(b:Battle,hero:Character,p:PendingHit){
     /main.?hand|off.?hand/i.test(i.equippedSlot??i.slot??"")||i.category==="weapon"||i.category==="shield"||
     i.type==="weapon"||i.type==="shield"||!!i.damage||/\bshield\b/i.test(i.name)).length;
   // An ogre's oversized javelin cannot be caught in one hand.
-  const canReturn=hands<2&&monk>(b.resources?.ki??0)&&shooter?.currentHp&&def&&
+  const canReturn=hands<2&&monk>(b.resources?.ki??0)&&shooter?.currentHp&&def&&!charmedBy(b,b.frame,shooter.id)&&
     !(def.template==="ogre"&&p.attack==="Javelin")&&hexDistance(b.position,shooter.position)<=12&&
     coverBetween(b,b.position,shooter.position)!=="total";
   return {deflect:true,returnMissile:!!canReturn};

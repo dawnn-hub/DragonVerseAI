@@ -1,3 +1,4 @@
+import {pruneEnemyFocus} from "./monsterDamage";
 import {mountId} from "./mounted";
 import {crossesForce} from "@shared/rulesEngine/cover";
 import type {Character,ClassFeatures} from "@shared/schema";
@@ -10,7 +11,7 @@ import {getSpellcastingInfo} from "@shared/spellcasting";
 import {getAbilityMod,getProficiencyBonus,untrainedArmor} from "@shared/combatStats";
 import {hexDistance} from "@shared/combatAI";
 import {observer,sees,visibleFear} from "./battleVision";
-import {playerCanReact,reveal} from "./opportunity";
+import {blockedReaction,playerCanReact,reveal} from "./opportunity";
 import {breakHiding} from "./scoutFeatures";
 import {companionCounter,preferMissileShield} from "./companionReactions";
 import {applyEnemySpell,escapeDestination,planEnemySpell,stillLegal} from "./enemySpells";
@@ -43,8 +44,7 @@ function spend(b:Battle,a:Actor,tier:number){
 export function mageShield(b:Battle,hero:Character,a:Actor,r:Engine,counterTier?:number){
   if(b.rules.edition!=="2014"||!mage(b,a)||!a.currentHp||stepped(b,a)||b.spentReactions?.includes(a.id))return false;
   const ids=active(a.conditions);
-  if(cannotAct(ids)||ids.has("silenced")||ids.has("surprised")||ids.has("slow")||
-    ids.has("no_reactions")||ids.has("shield"))return false;
+  if(blockedReaction(b,ids)||ids.has("silenced")||ids.has("shield"))return false;
   const tier=[1,2,3,4,5].find(t=>remaining(b,a,t)>0);
   if(!tier)return false;
   spend(b,a,tier);
@@ -77,7 +77,7 @@ export function guardTiers(b:Battle,hero:Character){
   for(const a of b.frame.enemies){
     if(!mage(b,a)||!a.currentHp||b.spentReactions?.includes(a.id))continue;
     const ids=active(a.conditions);
-    if(cannotAct(ids)||ids.has("surprised")||ids.has("slow")||ids.has("no_reactions"))continue;
+    if(blockedReaction(b,ids))continue;
     const counter=counterSlot(b,a,3)&&within(b,a,60)&&sees(b,a,observer(b));
     const shield=!ids.has("silenced")&&!ids.has("shield")&&[1,2,3,4,5].some(t=>remaining(b,a,t)>0);
     if(counter||shield){
@@ -123,8 +123,7 @@ export function enemyCounter(b:Battle,hero:Character,name:string,tier:number,r:E
     const counter=counterSlot(b,a,tier);
     if(!counter)continue;
     const ids=active(a.conditions);
-    if(cannotAct(ids)||ids.has("no_reactions")||ids.has("slow")||ids.has("surprised")||
-      !within(b,a,60)||!sees(b,a,observer(b)))continue;
+    if(blockedReaction(b,ids)||!within(b,a,60)||!sees(b,a,observer(b)))continue;
     spend(b,a,counter);
     (b.spentReactions??=[]).push(a.id);
     const interrupted=guardReaction(b,hero,r,a,"Counterspell",counter,counterTier);
@@ -157,7 +156,7 @@ function finishCast(b:Battle,hero:Character,a:Actor,p:NonNullable<Battle["counte
   const targetHP=p.target===mountId?b.mount?.hp:ally?.currentHp??b.frame.hp;
   const stopped=!blocked&&(p.tier>0||(targetHP??0)<=20)&&companionCounter(b,hero,r,a,p.spell,p.tier);
   if(stopped||p.spell!=="Fire Bolt")reveal(b,a,hero.id,false);
-  if(!stopped)applyEnemySpell(b,hero,a,p,r);
+  if(!stopped)applyEnemySpell(b,hero,a,p.cube?{...p,center:p.cube}:p,r);
   if(p.spell==="Misty Step")afterStep(b,hero,a,r);
 }
 
@@ -194,6 +193,7 @@ export function enemyCast(b:Battle,hero:Character,a:Actor,r:Engine){
 type Plan=NonNullable<ReturnType<typeof planEnemySpell>>;
 const blast=(plan:Plan)=>["Fireball","Ice Storm","Cone of Cold"].includes(plan.spell);
 function declareCast(b:Battle,hero:Character,a:Actor,plan:Plan,r:Engine){
+  if(plan.spell==="Slow"||plan.spell==="Greater Invisibility")pruneEnemyFocus(a,r.events,true,b);
   if(plan.tier)spend(b,a,plan.tier);
   if(plan.spell==="Fireball")(b.effects??={})["mage:"+a.id+":fireball"]=1;
   if(plan.spell==="Ice Storm")(b.effects??={})["mage:"+a.id+":iceStorm"]=1;
@@ -229,7 +229,15 @@ function promptCast(b:Battle,hero:Character,a:Actor,plan:Plan,r:Engine){
   if(blast(plan))(b.effects??={})["mage:"+a.id+":lastBlast"]=b.round;
   const {tiers,shield}=choices(b,hero,a);
   const missile=plan.spell==="Magic Missile"&&!plan.target;
-  const pending={caster:a.id,name:"Mage",...plan,tiers,shield:missile?shield:undefined};
+  const pending:NonNullable<Battle["counter"]>={caster:a.id,name:"Mage",...plan,tiers,shield:missile?shield:undefined};
+  // The generic counter prompt describes centers as bursts. Slow instead
+  // names its selected creatures and keeps its locked cube in a separate field.
+  if(plan.spell==="Slow"&&plan.center&&plan.targets){
+    pending.cube=plan.center;
+    delete pending.center;
+    const names=plan.targets.map(id=>b.initiative.combatants.find(t=>t.id===id)?.name??id);
+    pending.targetName=names.join(", ")+" · 40 ft cube at "+plan.center.q+", "+plan.center.r;
+  }
   r.events.push({kind:"effect",message:"Mage casts "+plan.spell+(plan.targetName?" at "+plan.targetName:"")+(plan.tier?" · level "+plan.tier:" · cantrip")});
   if((tiers.length||pending.shield)&&!(missile&&active(b.frame.conditions).has("shield"))){
     b.counter=pending;

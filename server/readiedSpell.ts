@@ -1,7 +1,7 @@
 import {dead} from "./firstAid";
 import {hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
-import type {Battle} from "@shared/rulesEngine/battle";
+import {charmedBy,type Battle} from "@shared/rulesEngine/battle";
 import {spellBudget} from "@shared/rulesEngine/casting";
 import {createResolver} from "@shared/rulesEngine/resolution";
 import type {Character} from "@shared/schema";
@@ -57,7 +57,7 @@ function warTarget(hero:Character,b:Battle){
   if(!p||p.readied||b.phase!=="reaction"||b.rules.edition!=="2014"||b.wild||
     !playerCanReact(b)||!resolveCharacter(hero).feats.has("war caster"))return;
   const a=b.frame.enemies.find(x=>x.id===p.mover),reach=reactionWeapon(b,hero).reach;
-  if(a?.currentHp&&p.path[0]&&hexDistance(a.position,b.position)*5<=reach&&
+  if(a?.currentHp&&!charmedBy(b,b.frame,a.id)&&p.path[0]&&hexDistance(a.position,b.position)*5<=reach&&
     hexDistance(p.path[0],b.position)*5>reach&&coverBetween(b,b.position,a.position)!=="total"&&
     sees(b,observer(b),a))return a.id;
 }
@@ -93,11 +93,12 @@ export function canRelease(b:Battle,targetId:string){
   if(ready.spell==="cure wounds"){
     const ally=b.frame.party.find(a=>a.id===targetId);
     return !!ally&&ally.currentHp<info.maxHp&&hexDistance(b.position,ally.position)*5<=ready.reach&&
-      sees(b,observer(b),ally);
+      coverBetween(b,b.position,ally.position)!=="total"&&sees(b,observer(b),ally);
   }
   const foe=b.frame.enemies.find(a=>a.id===targetId);
   const m=b.monsters.find(a=>a.id===targetId);
-  if(!foe?.currentHp||!m||!MONSTER_REGISTRY[m.template])return false;
+  if(!foe?.currentHp||!m||!MONSTER_REGISTRY[m.template]||charmedBy(b,b.frame,foe.id)||
+    coverBetween(b,b.position,foe.position)==="total")return false;
   if(ready.spell==="hold monster"&&MONSTER_REGISTRY[m.template].type==="undead")return false;
   if(ready.spell==="hold person"&&MONSTER_REGISTRY[m.template].type!=="humanoid")return false;
   return hexDistance(b.position,foe.position)*5<=ready.reach&&sees(b,observer(b),foe);

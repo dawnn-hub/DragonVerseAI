@@ -1,3 +1,4 @@
+import {pruneEnemyFocus} from "./monsterDamage";
 import {observer,visibleFear} from "./battleVision";
 import {cleanupSummons} from "./summons";
 import {cleanupZone} from "./spellZones";
@@ -18,6 +19,8 @@ const normalize=(s:string)=>s.toLowerCase().replace(/[-_]/g," ");
 function spellLevel(b:Battle,hero:Character,c:Status){
   // Instantaneous spells can leave lasting injuries or conditions. Those
   // consequences (including Power Word Stun) are not ongoing spells.
+  // Concentration bookkeeping is not a spell affecting the caster.
+  if(c.id==="mage_slow")return;
   if(!c.name||!c.duration||SPELL_TO_BUFF_MAP[normalize(c.name)]!==c.id)return;
   if(c.spellLevel!==undefined)return c.spellLevel;
   // A pre-migration save can still identify a spell cast by this hero.
@@ -86,6 +89,10 @@ export function dispel(b:Battle,hero:Character,id:string,tier:number,source:stri
     else if(e.condition.id==="summoned-fey")cleanupSummons(b,r.events,false,false,id);
     else if(actor){
       actor.conditions=actor.conditions.filter(c=>c!==e.condition);
+      if(e.condition.id==="slow"&&e.condition.source!==hero.id){
+        const caster=f.enemies.find(a=>a.id===e.condition.source);
+        if(caster)pruneEnemyFocus(caster,r.events,false,b);
+      }
       if(f.focus&&e.condition.source===hero.id&&SPELL_TO_BUFF_MAP[normalize(f.focus.spellName)]===e.condition.id&&
         ![f,...f.party,...f.enemies].some(a=>a.conditions.some(c=>c.duration!==0&&c.id===e.condition.id&&c.source===hero.id)))
         delete f.focus;

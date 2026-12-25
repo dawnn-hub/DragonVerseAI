@@ -11,13 +11,13 @@ import {active,type createResolver} from "@shared/rulesEngine/resolution";
 import {observer,sees,approachesFear} from "./battleVision";
 import {friendlyArea,iceStormDamage} from "./areaDamage";
 import {mountActor,mountId,mountedHit} from "./mounted";
-import {fall,heroActor,hurtHero,monsterAttack,profile} from "./actorTurns";
+import {fall,heroActor,hurtHero,monsterAttack,partySlowSave,profile} from "./actorTurns";
 import {companionMissileShield} from "./companionReactions";
 import {legendaryHit} from "./innBossTurns";
 
 type Actor=Frame["enemies"][number];
 type Engine=ReturnType<typeof createResolver>;
-type Plan={spell:string;tier:number;center?:Hex;target?:string;targetName?:string};
+type Plan={targets?:string[];spell:string;tier:number;center?:Hex;target?:string;targetName?:string};
 
 // Inn AI policy, not a damage cap. Avoid an opening volley, friendly fire,
 // aiming at downed adventurers or repeating a blast after a counter.
@@ -81,6 +81,18 @@ export function escapeDestination(b:Battle,a:Actor,map:Record<string,number>,her
   return dest;
 }
 
+// Pick visible creatures in stable party order. A delayed cast may lose
+// targets as they leave the original cube, but never picks replacements.
+function slowTargets(b:Battle,a:Actor,center:Hex,chosen?:string[]){
+  if(hexDistance(a.position,center)>24||coverBetween(b,a.position,center)==="total")return [];
+  const cube=getSpellEffect("Slow")!.areaOfEffect!;
+  return [heroActor(b),...b.frame.party].filter(t=>t.currentHp>0&&
+    (!chosen||chosen.includes(t.id))&&!active(t.conditions).has("slow")&&
+    !(t.id==="player"&&b.effects?.hidden)&&sees(b,a,t)&&
+    inArea(a.position,center,t.position,cube)&&coverBetween(b,center,t.position)!=="total")
+    .slice(0,6).map(t=>t.id);
+}
+
 // The target and center are locked when a slowed cast starts. A Mage
 // abandons an unsafe blast rather than redirecting it onto a new target.
 export function stillLegal(b:Battle,a:Actor,plan:Plan){
@@ -92,6 +104,7 @@ export function stillLegal(b:Battle,a:Actor,plan:Plan){
       coverBetween(b,a.position,t.position)!=="total"&&sees(b,a,t);
   }
   if(!center)return false;
+  if(spell==="Slow")return !!plan.targets?.length&&slowTargets(b,a,center,plan.targets).length>0;
   const cone=spell==="Cone of Cold",fire=spell==="Fireball";
   if(!cone&&(hexDistance(a.position,center)>(fire?30:60)||coverBetween(b,a.position,center)==="total"))return false;
   const around=fire?spread(b.sight,center,20,b):undefined;
@@ -104,10 +117,18 @@ export function planEnemySpell(b:Battle,a:Actor,available:(tier:number)=>boolean
   const ids=active(a.conditions);
   if(b.rules.edition==="2014"){
     if(b.round===3&&available(1)&&!ids.has("mage_armor"))return {spell:"Mage Armor",tier:1};
-    if(b.round===4&&available(4)&&!ids.has("greater_invisibility")&&!ids.has("faerie_fire"))
+    if(b.round===4&&available(4)&&!ids.has("mage_slow")&&!ids.has("greater_invisibility")&&!ids.has("faerie_fire"))
       return {spell:"Greater Invisibility",tier:4};
   }
   const seesHero=!b.effects?.hidden&&b.frame.hp>0&&coverBetween(b,a.position,b.position)!=="total"&&sees(b,a,observer(b));
+  // Prefer one control attempt to an unsafe Fireball. Never open with
+  // control, never target an unseen hero, and keep one shared tier-3 pool.
+  if(seesHero&&b.rules.edition==="2014"&&b.round===2&&available(3)&&
+    b.effects?.["mage:"+a.id+":slowPrepared"]&&!ids.has("greater_invisibility")&&!ids.has("mage_slow")&&
+    !blastSafe(b,a,"fireball")){
+    const targets=slowTargets(b,a,b.position);
+    if(targets.length)return {spell:"Slow",tier:3,center:{...b.position},targets};
+  }
   const lastBlast=b.effects?.["mage:"+a.id+":lastBlast"]??0;
   if(seesHero&&b.rules.edition==="2014"&&b.round>lastBlast+1){
     if(available(5)&&coldSafe(b,a))return {spell:"Cone of Cold",tier:5,center:{...b.position}};
@@ -139,6 +160,15 @@ export function planEnemySpell(b:Battle,a:Actor,available:(tier:number)=>boolean
 // and never selects a new target when a saved encounter is resumed.
 export function applyEnemySpell(b:Battle,hero:Character,a:Actor,plan:Plan,r:Engine){
   const {tier,spell,center}=plan;
+  if(spell==="Slow"&&center&&plan.targets&&b.rules.edition==="2014"){
+    const targets=slowTargets(b,a,center,plan.targets);
+    applyMageSlow(b,hero,a,r,tier,targets);
+    if([b.frame,...b.frame.party].some(t=>t.conditions.some(c=>c.id==="slow"&&c.source===a.id&&c.duration===-1))){
+      a.conditions.push({id:"mage_slow",name:"Slow",source:a.id,spellLevel:tier,duration:10});
+      r.events.push({kind:"effect",message:"Mage · concentrating on Slow"});
+    }
+    return;
+  }
   if(spell==="Misty Step"&&center&&b.rules.edition==="2014"){
     const prior=a.position;
     a.position={...center};
@@ -208,5 +238,21 @@ export function applyEnemySpell(b:Battle,hero:Character,a:Actor,plan:Plan,r:Engi
     // All darts land simultaneously. Offer a single response after the volley.
     hurtHero(b,hero,{attackerId:i===tier+2?a.id:undefined,attacker:"Mage",attack,ac:0,total:0,critical:false,
       shield:null,dodge:false,dice:String(damage),damageType:"force"},false,r);
+  }
+}
+
+// Plan selection already fixed the cube and creatures. Each party member
+// saves separately. Same-name penalties use one active id, but the sources
+// stay distinct so a dispel or concentration loss removes only its own Slow.
+export function applyMageSlow(b:Battle,hero:Character,a:Actor,r:Engine,tier:number,targets:string[]){
+  if(b.rules.edition!=="2014")return;
+  for(const id of new Set(targets.slice(0,6))){
+    const target=id==="player"?heroActor(b):b.frame.party.find(x=>x.id===id);
+    if(!target?.currentHp||partySlowSave(b,hero,r,target,14))continue;
+    const holder=id==="player"?b.frame:target;
+    holder.conditions=holder.conditions.filter(c=>c.id!=="slow"||c.source!==a.id);
+    holder.conditions.push({id:"slow",name:"Slow",spellLevel:tier,source:a.id,duration:-1,saveDC:14,saveType:"wis"});
+    const label=b.initiative.combatants.find(x=>x.id===id)?.name??id;
+    r.events.push({kind:"effect",message:"Mage · Slow affects "+label});
   }
 }
