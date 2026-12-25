@@ -89,6 +89,7 @@ function raiseDead(hero:Character,v:InnVitals,action:CareCast,edition:"2014"|"20
   const raised={...member,hp:1,revivalPenalty:4};
   delete raised.fallen;
   delete raised.wakeHours;
+  delete raised.wakeAt;
   delete raised.revival;
   delete raised.corpse;
   const vitals:InnVitals={...v,allies:{...v.allies,[target]:raised}};
@@ -142,7 +143,7 @@ export function care(hero:Character,v:InnVitals,input:z.infer<typeof careRequest
     for(const [id,member] of Object.entries(vitals.allies??{}))if(!member.hp){
       const npc=roster.find(n=>"companion-"+n.id===id);
       if(npc)rescue(id,npc.name,npc.maxHp);
-      member.hp=1;delete member.fallen;delete member.wakeHours;
+      member.hp=1;delete member.fallen;delete member.wakeHours;delete member.wakeAt;
       if(edition==="2014"){
         delete member.revival;
         delete member.corpse;
@@ -151,7 +152,7 @@ export function care(hero:Character,v:InnVitals,input:z.infer<typeof careRequest
     return {vitals,events};
   }
   if(!maxHp)throw new RangeError("Seek aid at the Inn.");
-  if(action.kind==="wait")return {vitals:waitForRecovery(v),events:[]};
+  if(action.kind==="wait")return {vitals:waitForRecovery(v,edition==="2014"?now:undefined),events:[]};
   if(!v.hp||!reviving&&!raising&&!antitoxin&&!fieldEffect&&v.hp>=maxHp)throw new RangeError(v.hp?"Already at full health":"Seek aid at the Inn.");
   if(edition==="2014"&&(action.kind==="cast"||action.kind==="drink")&&
      activeVenom(v.venom?.player,now??0)&&venomParalyzes(hero))
@@ -224,6 +225,7 @@ export function care(hero:Character,v:InnVitals,input:z.infer<typeof careRequest
     delete revived.corpse;
     delete revived.fallen;
     delete revived.wakeHours;
+    delete revived.wakeAt;
     hero.spells=sheet.hero.spells;
     return {vitals:{...v,allies:{...v.allies,[target]:revived}},events};
   }

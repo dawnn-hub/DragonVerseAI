@@ -75,10 +75,11 @@ test("A single 8d6 roll feeds separate DC 14 saves with half damage and Evasion"
   ally.id="companion-pip-nimblefingers";
   b.initiative.combatants[1].id=ally.id;
   run();
-  const saves=[1,13];
+  const saves=[1,1,13];
   const events=run({kind:"counter",tier:null},n=>n===20?saves.shift():3);
   assert.deepEqual(events.filter(e=>e.sides===6).map(e=>e.faces.length),[8]);
   assert.equal(ally.currentHp,28);
+  assert.ok(events.some(e=>e.reroll?.source==="Halfling Lucky"&&e.reroll?.to===1));
   assert.equal(b.frame.hp,38);
   assert.equal(saves.length,0);
 });
@@ -372,10 +373,11 @@ test("A cone rolls 8d8 once and uses CON saves with no Evasion or partial-cover 
   b.initiative.combatants[1].id=ally.id;
   b.sight={q:0,r:0,rows:["...5...."]};
   run();
-  const saves=[1,13]; // The hero's +1 CON reaches DC 14.
+  const saves=[1,1,13]; // The hero's +1 CON reaches DC 14.
   const events=run({kind:"counter",tier:null},n=>n===20?saves.shift():3);
   assert.deepEqual(events.filter(e=>e.sides===8).map(e=>e.faces.length),[8]);
   assert.equal(ally.currentHp,16);
+  assert.ok(events.some(e=>e.reroll?.source==="Halfling Lucky"&&e.reroll?.to===1));
   assert.equal(b.frame.hp,38);
   assert.equal(events.filter(e=>e.sides===20).length,2);
   assert.ok(events.filter(e=>e.sides===20).every(e=>!e.name.includes("cover")));

@@ -1,3 +1,4 @@
+import {companionReactions} from "../server/opportunity.ts";
 // node --import tsx tests/innCompanionReactions.mjs
 import assert from "node:assert/strict";
 import {enemyCounter} from "../server/counterspell.ts";
@@ -380,5 +381,30 @@ test("a single Nimble Escape check can hide an archer from a recruit while their
     assert.match(rolls[1].name,/unseen attacker/);
     assert.equal(r.events.some(useProtection),trained);
     assert.equal(rolls[1].faces.length,trained?1:2);
+  }
+});
+
+test("2014 Pip uses Lucky on his own turn and opportunity attack after reload",()=>{
+  for(const opportunity of [false,true])for(const edition of ["2014","2024"]){
+    const {b,hero,a,enemy}=setup(rogue);
+    b.rules.edition=edition;
+    b.initiative.currentIndex=2;
+    const run=loaded=>{
+      const target=loaded.frame.enemies[0],legacy=edition==="2014";
+      const dice=legacy?[1,16]:[1];
+      const die=sides=>sides===20?dice.shift():3;
+      const r=createResolver(die,{edition});
+      const terrain={"0,0":5,"1,0":5,"2,0":5,"3,0":5};
+      if(opportunity)companionReactions(loaded,target,{q:4,r:0},heroActor(loaded),r,hero);
+      else r.events.push(...runActor(loaded,terrain,hero,{kind:"advance"},die));
+      const attack=r.events.find(e=>e.kind==="roll"&&e.sides===20&&e.name.startsWith("Pip"));
+      assert.equal(attack.kept,legacy?16:1);
+      assert.equal(attack.reroll?.to,legacy?16:undefined);
+      assert.equal(target.currentHp<enemy.currentHp,legacy);
+      assert.deepEqual(dice,[]);
+      if(opportunity)assert.deepEqual(loaded.spentReactions,[a.id]);
+      return r.events;
+    };
+    assert.deepEqual(run(JSON.parse(JSON.stringify(b))),run(structuredClone(b)));
   }
 });

@@ -12,7 +12,7 @@ import {recoverAbilities} from "@shared/rulesEngine/abilities";
 import {ageClock,canTrance,restWindow,type InnExpedition,type InnVitals,type RestClock} from "@shared/expedition";
 import {GAME_TIME_SCALE} from "@shared/gameTime";
 import {QUEST_TEMPLATES} from "@shared/innQuests";
-import {recruitVitals,restAllies,waitThroughTrance} from "./partyRecovery";
+import {advanceRecruitTime,recruitVitals,restAllies,waitThroughTrance} from "./partyRecovery";
 import {restMounts} from "./mounted";
 import {arcaneRest} from "./arcaneFeatures";
 import {classLevels} from "@shared/rulesEngine/character";
@@ -80,12 +80,14 @@ export function registerInnRecovery(app:Express,auth:RequestHandler){
         if(!saved.vitals.hp)return {status:422,message:"Seek aid at the Inn before embarking."};
         if(!QUEST_TEMPLATES.some(template=>template.id===quest)||!Array.isArray(hero.activeQuests)||!hero.activeQuests.some(entry=>entry.questId===quest))
           return {status:422,message:"Quest is not active"};
-        const levels=[hero.level,...saved.clock.roster.ids.flatMap(id=>saved.vitals?.allies?.["companion-"+id]?.hp?
+        const vitals=saved.vitals;
+        advanceRecruitTime(hero.level,vitals,0,gameMs(saved.clock,Date.now()*GAME_TIME_SCALE));
+        const levels=[hero.level,...saved.clock.roster.ids.flatMap(id=>vitals.allies?.["companion-"+id]?.hp?
           [hero.level]:[])];
         const expedition:InnExpedition={requestId,quest,salt:randomUUID(),levels,rosterRevision};
         const clock={...saved.clock,expedition};
         await tx.insert(innRestRequests).values({key,characterId,fingerprint});
-        await tx.update(innRecovery).set({clock,lastRequest:null,lastLong:null}).where(eq(innRecovery.characterId,characterId));
+        await tx.update(innRecovery).set({clock,vitals,lastRequest:null,lastLong:null}).where(eq(innRecovery.characterId,characterId));
         return {status:200,expedition};
       });
       res.status(result.status).json(result);
@@ -106,10 +108,13 @@ export function registerInnRecovery(app:Express,auth:RequestHandler){
         const roster=saved?.clock.roster;
         // A repeated choice may return the current snapshot, without an
         // extra revision or resetting anyone's HP, dice or spell slots.
-        if(roster&&roster.ids.length===ids.length&&ids.every((id,i)=>id===roster.ids[i]))
+        if(roster&&roster.ids.length===ids.length&&ids.every((id,i)=>id===roster.ids[i])){
+          if(saved.vitals)advanceRecruitTime(hero.level,saved.vitals,0,gameMs(saved.clock,Date.now()*GAME_TIME_SCALE));
           return {status:200,resources:saved.resources,vitals:saved.vitals,clock:saved.clock,active:null};
+        }
         if((roster?.revision??0)!==expected)return {status:409,message:"The Inn roster changed. Review the current recruits."};
         const vitals=recruitVitals(hero.level,currentVitals(hero,saved?.vitals,{edition:"2014"}),ids);
+        advanceRecruitTime(hero.level,vitals,0,gameMs(saved?.clock,Date.now()*GAME_TIME_SCALE));
         const resources=saved?.resources??{wind:false,lay:0,rages:0};
         const clock={...saved?.clock,roster:{revision:expected+1,ids}};
         const update={resources,vitals,clock,lastRequest:null,lastLong:null};
@@ -125,11 +130,17 @@ export function registerInnRecovery(app:Express,auth:RequestHandler){
   });
   app.get("/api/threshold/:characterId/recovery",auth,async(req,res,next)=>{
     try{
-      const [row]=await db.select({resources:innRecovery.resources,clock:innRecovery.clock,vitals:innRecovery.vitals,active:innRecovery.activeBattle})
+      const [row]=await db.select({
+        resources:innRecovery.resources,clock:innRecovery.clock,vitals:innRecovery.vitals,active:innRecovery.activeBattle,
+        level:characters.level
+      })
         .from(characters).leftJoin(innRecovery,eq(innRecovery.characterId,characters.id))
         .where(and(eq(characters.id,String(req.params.characterId)),eq(characters.userId,req.session.userId!)));
       if(!row)return void res.sendStatus(404);
-      res.set("Cache-Control","no-store").json(row);
+      const {level,...recovery}=row;
+      if(req.query.edition!=="2024"&&!recovery.active&&recovery.vitals)
+        advanceRecruitTime(level,recovery.vitals,0,gameMs(recovery.clock,Date.now()*GAME_TIME_SCALE));
+      res.set("Cache-Control","no-store").json(recovery);
     }catch(e){next(e)}
   });
   app.post("/api/threshold/:characterId/care",auth,async(req,res,next)=>{
@@ -158,8 +169,10 @@ export function registerInnRecovery(app:Express,auth:RequestHandler){
         // Time-sensitive field casts use the server's receipt time so a
         // character lock or spell catalog lookup cannot consume the window.
         const actionWorldMs=input.action.kind==="cast"&&input.action.target?receivedWorldMs:worldMs;
-        const receipt=care(hero,currentVitals(hero,saved?.vitals,input),input,sides=>randomInt(1,sides+1),
-          gameMs(saved?.clock,actionWorldMs));
+        const current=currentVitals(hero,saved?.vitals,input),at=gameMs(saved?.clock,actionWorldMs);
+        const awakened=input.edition==="2014"?advanceRecruitTime(hero.level,current,0,at):[];
+        const receipt=care(hero,current,input,sides=>randomInt(1,sides+1),at);
+        receipt.events.unshift(...awakened);
         let clock=saved?.clock??{};
         if(input.action.kind==="wait"){
           const hours=saved!.vitals!.wakeHours!;
@@ -170,6 +183,8 @@ export function registerInnRecovery(app:Express,auth:RequestHandler){
           clock={...clock,elapsedHours:(clock.elapsedHours??0)+receipt.elapsedHours,
             ...ageClock(clock,classLevels(hero).druid??0,worldMs,receipt.elapsedHours)};
         }
+        if(input.edition==="2014"&&receipt.elapsedHours)
+          receipt.events.push(...advanceRecruitTime(hero.level,receipt.vitals,receipt.elapsedHours,gameMs(clock,worldMs)));
         // Long casting and timed item use can replace travel effects.
         // Age the updated effects rather than copying the previous ones.
         carryTravel(receipt.vitals,receipt.elapsedHours||receipt.updatedTravel?receipt.vitals:saved?.vitals,hero,gameMs(clock,worldMs));
@@ -227,6 +242,7 @@ export function registerInnRecovery(app:Express,auth:RequestHandler){
         const recovered=recoverAbilities(saved?.resources??resources??{},long,edition,classLevels(hero).bard,trance);
         const current=currentVitals(hero,saved?.vitals,parsed.data);
         if(!current.hp)return {status:422,message:"Seek aid at the Inn before resting."};
+        const awakened=edition==="2014"?advanceRecruitTime(hero.level,current,0,gameMs(previousClock,worldMs)):[];
         const vitals=restVitals(hero,current,long,edition,requestId);
         carryTravel(vitals,saved?.vitals,hero,gameMs(clock,worldMs));
         const before=JSON.stringify(hero.spells);
@@ -238,9 +254,10 @@ export function registerInnRecovery(app:Express,auth:RequestHandler){
         const die=(sides:number)=>randomInt(1,sides+1);
         const skip=carryMountRecovery(vitals,saved?.vitals,hero,recovered,gameMs(clock,worldMs),
           edition,saved?.resources,gameMs(saved?.clock,worldMs));
-        const events=trance?
-          [{kind:"effect" as const,message:"Trance · 4 hours · hero completes a long rest"},...waitThroughTrance(hero,vitals)]:
-          [...restMounts(hero,recovered,long,edition,die,skip),...restAllies(hero,vitals,long,edition,die)];
+        const ends=gameMs(clock,worldMs);
+        const events=[...awakened,...(trance?
+          [{kind:"effect" as const,message:"Trance · 4 hours · hero completes a long rest"},...waitThroughTrance(hero,vitals,ends)]:
+          [...restMounts(hero,recovered,long,edition,die,skip),...restAllies(hero,vitals,long,edition,die,ends)])];
         // A concurrent retry must display the same dice as the committed
         // request. restWindow creates a fresh clock for the next rest.
         if(events.length)Object.assign(clock,{restRolls:events});

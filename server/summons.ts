@@ -6,7 +6,7 @@ import {MONSTER_REGISTRY} from "@shared/innMonsters";
 import type {Companion} from "@shared/innParty";
 import {classLevels} from "@shared/rulesEngine/classLevels";
 import type {Character,ClassFeatures} from "@shared/schema";
-import {charmedBy,key,reachable,stillFighting,type Battle,type Command,type Frame} from "@shared/rulesEngine/battle";
+import {charmedBy,freedomMoving,key,reachable,stillFighting,type Battle,type Command,type Frame} from "@shared/rulesEngine/battle";
 import {coverBetween,crossesForce,requirePath} from "@shared/rulesEngine/cover";
 import {active,cannotAct,type createResolver,type Trace} from "@shared/rulesEngine/resolution";
 import {approachesFear,attackVision,observer,sees,visibleFear} from "./battleVision";
@@ -18,6 +18,7 @@ import {inspiration} from "./divineFeatures";
 import {breakHiding} from "./scoutFeatures";
 import {nearbySenses} from "./keenSenses";
 import {mountActor} from "./mounted";
+import {freeCompanionMovement} from "./innFreedom";
 
 type Actor=Frame["party"][number];
 type Engine=ReturnType<typeof createResolver>;
@@ -223,15 +224,17 @@ export function summonTurn(b:Battle,map:Record<string,number>,hero:Character,a:A
   // The caster's turn ticks ordinary timed effects. A spirit's Dodge lasts
   // until the start of its own turn, even across a changed order.
   a.conditions=a.conditions.filter(c=>c.id!=="dodge"||c.source!=="pack-order");
+  if(cannotAct(active(a.conditions))||!a.currentHp)return;
+  const freedom=freedomMoving(b,a.id);
+  const baseSpeed=form(b).speed.walk;
+  const remaining=freedom?freeCompanionMovement(b,a.id,baseSpeed,r.events):baseSpeed;
   const ids=active(a.conditions);
-  if(cannotAct(ids)||!a.currentHp)return;
   const immobile=ids.has("restrained")||ids.has("grappled");
-  let speed=immobile?0:form(b).speed.walk;
-  if(ids.has("slow"))speed/=2;
-  const dash=speed;
+  const dash=immobile?0:ids.has("slow")&&!freedom?Math.floor(baseSpeed/2):baseSpeed;
+  let speed=Math.max(0,dash-(baseSpeed-remaining));
   if(speed&&ids.has("prone")){
     a.conditions=a.conditions.filter(c=>c.id!=="prone");
-    speed/=2;
+    speed=Math.max(0,speed-Math.floor(dash/2));
   }
   const order=b.summons?.orders?.[a.id]??b.summons;
   const defend=()=>{

@@ -15,7 +15,7 @@ export function recipientOptions(b:Battle,c:Cast){
   const darkvision=isDarkvision(name),freedom=isFreedomOfMovement(name),consent=heroic||darkvision||freedom;
   const ward=name==="death ward"||protection,beacon=name==="beacon of hope";
   const cure=name==="cure wounds"||name==="healing word";
-  const mount=(b.mount?.hp||b.mount?.stable)&&(ward||beacon||darkvision||cure&&b.mount.hp<b.mount.maxHp)?b.mount:undefined;
+  const mount=(b.mount?.hp||b.mount?.stable)&&(ward||beacon||darkvision||freedom||cure&&b.mount.hp<b.mount.maxHp)?b.mount:undefined;
   if(!mount&&!protection&&!consent&&(cure||!b.frame.party.length))return;
   const single=ward||cure||darkvision||freedom||heroic&&c.tier===1;
   const max=single?1:beacon?1+Number(!!mount)+b.frame.party.filter(a=>!b.summons?.ids.includes(a.id)).length:heroic?c.tier:name==="bless"?c.tier+2:name==="invisibility"?c.tier-1:0;
@@ -26,7 +26,7 @@ export function recipientOptions(b:Battle,c:Cast){
   const recipients=[{id:"player",label:"You",reason:""},...allies.map(a=>{
     const feet=hexDistance(b.position,a.position)*5;
     const label=a.id==="inn-mount"?mount!.name+(mount!.stable?" · stable at 0 HP":mount!.venom?" · paralyzed":""):b.initiative.combatants.find(t=>t.id===a.id)?.name??a.id;
-    const reason=b.deathSaves?.[a.id]?.dead?"Dead":freedom&&b.summons?.ids.includes(a.id)?"Choose a recruit":
+    const reason=b.deathSaves?.[a.id]?.dead?"Dead":
       (!single||heroic)&&b.summons?.ids.includes(a.id)?"Summon will disappear":
       consent&&!willingHeroism(a)?"Cannot consent":
       feet>range?"Out of range":coverBetween(b,b.position,a.position)==="total"?"Total cover":"";

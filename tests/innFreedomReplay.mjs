@@ -23,16 +23,17 @@ async function request(path,body,status=200){
 
 try{
   await request("auth/register",{email:uuid()+"@example.org",password:uuid()});
-  const {id}=await request("characters",{name:"Bea",level:8,class:"cleric",race:"human",wis:18,con:14,dex:16});
+  const {id}=await request("characters",{name:"Bea",level:9,class:"cleric",race:"human",wis:18,con:14,dex:16});
   await db.update(characters).set({spells:{prepared:["Freedom of Movement"],slotsUsed:{}},classFeatures:{feats:["Alert"]},
+    inventory:[{id:"horse",name:"Riding Horse",quantity:1}],
     equipment:{ring1:{name:"Fixture ring",initiativeBonus:30}}}).where(eq(characters.id,id));
   const root="threshold/"+id,path=root+"/battles";
-  const quest=QUEST_TEMPLATES[0],plan=new QuestOrchestrator(convertQuestTemplateToQuestBlock(quest),8,"road",[8]).getState();
+  const quest=QUEST_TEMPLATES[0],plan=new QuestOrchestrator(convertQuestTemplateToQuestBlock(quest),9,"road",[9]).getState();
   const enc=plan.encounters[0];
   await request("characters/"+id+"/quests/accept",{questId:quest.id,name:quest.name,
     objectives:[{type:"kill",target:"Giant Spider",count:8}]});
   const begin=async()=> (await request(path,{quest:quest.id,zone:plan.currentZoneDef.id,encounter:enc.id,salt:"road",
-    origin:enc.hexPosition,levels:[8],hp:30,rules:{edition:"2014",flanking:false},party:[],requestId:uuid()})).battle;
+    origin:enc.hexPosition,levels:[9],hp:30,rules:{edition:"2014",flanking:false},party:[],requestId:uuid()})).battle;
   const resume=async b=> (await request(path+"/"+b.id+"?resume=1")).battle;
   const submit=async(b,command)=>{
     const payload={revision:b.revision,commandId:uuid(),command};
@@ -79,5 +80,27 @@ try{
   assert.equal(rest.clock.elapsedHours,1);
   assert.ok(!rest.vitals.ongoing?.some(c=>c.id==="freedom_of_movement"));
   assert.deepEqual((await request(root)).character.spells.slotsUsed,{4:2});
-  console.log("Freedom of Movement replayed its field and combat casts once each, preserved movement and travel, and expired after one-hour rest.");
+  b=await begin();
+  b.position={q:0,r:0};
+  for(const [i,foe] of b.frame.enemies.entries())foe.position={q:4,r:2+i};
+  await db.update(questBattles).set({state:b,terrain}).where(eq(questBattles.id,b.id));
+  b=await resume(b);
+  b=await submit(b,{kind:"mount",id:"horse"});
+  assert.equal(b.moveOptions["3,0"],30);
+  b=await submit(b,{kind:"cast",spell:"Freedom of Movement",tier:5,target:"inn-mount"});
+  assert.equal((await resume(b)).moveOptions["3,0"],15);
+  assert.equal(b.mountWards[0].id,"mount:horse");
+  b=await submit(b,{kind:"move",to:{q:3,r:0}});
+  assert.equal(b.mount.movement,15);
+  assert.deepEqual(b.mount.position,{q:3,r:0});
+  await submit(b,{kind:"leave"});
+  const ward=(await request(root+"/recovery")).vitals.ongoing.find(c=>c.id==="freedom_of_movement");
+  assert.deepEqual(ward.targets,["mount:horse"]);
+  assert.equal(ward.spellLevel,5);
+  b=await begin();
+  assert.equal(b.mount,undefined);
+  b=await submit(b,{kind:"mount",id:"horse"});
+  assert.equal(b.mountWards[0].conditions[0].spellLevel,5);
+  assert.deepEqual((await request(root)).character.spells.slotsUsed,{4:2,5:1});
+  console.log("Freedom of Movement replayed field and combat casts, restored mounted movement and kept the same animal’s timer across reload and re-entry.");
 }finally{await db.$client.end()}

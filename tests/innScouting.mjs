@@ -102,6 +102,22 @@ import {attackVision,observer,searchSense,sees,seesInvisible,syncSight} from "..
 import {companionReactions} from "../server/opportunity.ts";
 import {illumination,playerSeesTarget,spellLight} from "../shared/rulesEngine/cover.ts";
 
+test("an Inn hide check applies 2014 Halfling Lucky before Guidance",()=>{
+  for(const edition of ["2014","2024"]){
+    const {b,hero}=scenario("rogue",2);
+    b.rules.edition=edition;
+    b.frame.conditions.push({id:"guidance",name:"Guidance",source:"ally",duration:3});
+    hero.race="Halfling";
+    hero.dex=10;
+    const dice=edition==="2014"?[1,14]:[1];
+    const {events}=advanceBattle(b,{"0,0":5,"0,1":5},hero,{kind:"feature",id:"scout:hide"},()=>dice.shift());
+    assert.equal(events.find(e=>e.sides===20).reroll?.to,edition==="2014"?14:undefined);
+    assert.equal(b.effects.hidden,edition==="2014"?16:undefined);
+    assert.ok(b.frame.conditions.some(c=>c.id==="guidance"));
+    assert.deepEqual(dice,[]);
+  }
+});
+
 const torch={q:5,r:0,radius:8,bright:4};
 function searchScenario(template,lights=[],edition="2014"){
   const {b,hero,act}=scenario("rogue",2);

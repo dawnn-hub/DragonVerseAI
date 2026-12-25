@@ -1,3 +1,4 @@
+import {innHalflingLucky} from "./innHalflingLucky";
 import {endHeroismPools,startHeroism} from "./innHeroism";
 import {freeCompanionMovement} from "./innFreedom";
 import {sunlightSensitivity} from "./innSunlight";
@@ -14,7 +15,7 @@ import {burnStart,fireFormContact,fireFormStep,hasFireForm,ignite,pruneBurning} 
 import {wardLoss} from "./innDeathWardHit";
 import {dualDefense} from "./twoWeapon";
 import {wearsPeriapt} from "./innWoundClosure";
-import {mobileDash,charmedBy,freedomMoving} from "@shared/rulesEngine/battle";
+import {mobileDash,charmedBy,freedomMoving,playerMoveActor} from "@shared/rulesEngine/battle";
 import {deflectMissile,missileOptions,returnCaughtMissile} from "./deflect";
 import {summonProfile,summonTurn,cleanupSummons,tickSummons,summonSave} from "./summons";
 import {partySave,aura,inspiration} from "./divineFeatures";
@@ -86,7 +87,7 @@ export function deathSave(b:Battle,id:string,r:Engine,hero:Character){
   }
   const name=b.initiative.combatants.find(t=>t.id===id)!.name;
   const conditions=id==="player"?b.frame.conditions:b.frame.party.find(a=>a.id===id)!.conditions;
-  const roll=r.deathRoll(name,conditions);
+  const roll=r.deathRoll(name,conditions,innHalflingLucky(b,id,hero));
   let bonus=roll.bonus+aura(b,hero,id,r);
   if(id==="player"){
     const universal=resolveCharacter(hero).stats.savingThrowBonus;
@@ -239,20 +240,30 @@ function blocked(b:Battle,a:Actor,t:Actor){
 // already spent its reaction, so no hit or movement cost is replayed.
 function stepPastMonsters(b:Battle,hero:Character,mover:Actor,next:Actor["position"],r:Engine){
   if(mover.id==="player"&&(b.mount?.riding?b.mount.action==="disengage":b.disengaged))return true;
+  const independent=mover.id===mountId;
   const crawling=active(mover.conditions).has("prone");
   for(const actor of b.initiative.combatants){
     const enemy=b.frame.enemies.find(x=>x.id===actor.id);
     if(!enemy||mover.id==="player"&&b.grip?.target===enemy.id)continue;
     // The mount provokes, even when the rider is invisible. The attacker
     // may choose either target, preferring the easier visible victim.
-    const mount=mover.id==="player"&&b.mount?.riding?mountActor(b):undefined;
+    const mount=independent||mover.id==="player"&&b.mount?.riding?mountActor(b):undefined;
     if(!mount&&mover.id==="player"&&b.mobileTargets?.includes(enemy.id))continue;
     const weapon=monsterReaction(b,enemy,mount??mover,next);
     if(!weapon)continue;
     (b.spentReactions??=[]).push(enemy.id);
     effect(r,nameOf(b,enemy)+" · Opportunity attack");
-    const victim=mount&&(mount.currentHp<mover.currentHp||!sees(b,enemy,mover))?mount:mover;
+    const rider=mount&&b.mount?.riding?heroActor(b):undefined;
+    const victim=mount&&rider&&rider.currentHp&&mount.currentHp>=rider.currentHp&&
+      !charmedBy(b,enemy,"player")&&!charmedBy(b,enemy,hero.id)&&sees(b,enemy,rider)?rider:mount??mover;
     monsterAttack(b,hero,enemy,victim,weapon,r,true);
+    if(independent){
+      if(!b.pending)mountedCheck(b,hero,r);
+      const current=mountActor(b);
+      if(b.pending||!current||cannotAct(active(current.conditions))||
+        active(current.conditions).has("prone"))return false;
+      continue;
+    }
     if(mount&&(!b.mount?.riding||b.mount.paralysis))return false;
     if(cannotAct(active(mover.id==="player"?b.frame.conditions:mover.conditions)))return false;
     if(!crawling&&active(mover.id==="player"?b.frame.conditions:mover.conditions).has("prone"))return false;
@@ -268,16 +279,17 @@ function walkEdge(b:Battle,map:Terrain,hero:Character,next:Actor["position"]){
   const landing=b.rules.edition==="2014"&&b.effects?.dismountLanding;
   const square=key(next),ground=map[square];
   const {transit,blocked}=movementOccupancy(b,hero);
-  const transiting=transit.has(square),mobile=mobileDash(b)||freedomMoving(b);
+  const mover=playerMoveActor(b);
+  const transiting=transit.has(square),mobile=mobileDash(b)||freedomMoving(b,mover);
   const surcharge=(active(b.frame.conditions).has("prone")?5:0)+dragCost(b);
   const price=(cost:number)=>mobile?5:occupiedMovementCost(cost,transiting);
-  const step=price(spikeCost(b,next,ground));
+  const step=price(spikeCost(b,next,ground,mover));
   if(b.rules.edition==="2014"&&!landing){
     if(b.mount?.riding&&(!b.mount.hp||b.mount.stable||b.mount.prone||currentSpeed(b)<=0))return;
     // A saved reaction can change speed, size or occupancy. Check the
     // remaining distance without revealing undiscovered Spike Growth.
     const unnoticed=b.spellZone?.name==="spike growth"&&b.spellZone.unaware?.includes("player");
-    const planned=unnoticed?price(spikeTerrain(b,map)[square]):step;
+    const planned=unnoticed?price(spikeTerrain(b,map,mover)[square]):step;
     if(!ground||blocked.has(square)||transiting&&b.walk?.length===1||
       planned+surcharge>currentSpeed(b)-b.movement)return;
   }
@@ -1096,7 +1108,7 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine,comp
   if(rescue){
     const template=NPC_CLASS_TEMPLATES[cls];
     const wis=template?getScaledAbilityScores(template.baseStats,template.primaryAbility,npc.level).wis:10;
-    stabilize(b,r,npc.name,rescue,getAbilityMod(wis),a,hero.id);
+    stabilize(b,r,npc.name,rescue,getAbilityMod(wis),a,hero);
     return;
   }
   let speed=resume?0:freeCompanionMovement(b,a.id,30,r.events);
@@ -1434,8 +1446,13 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
       return r.events;
     }
     b.phase="others";
-    if(afterAttack(b,hero,heroActor(b),r))return r.events;
-    continueAttacks(b,hero,r);
+    if(b.mountWalk&&actor.id===mountId&&b.mount?.independent){
+      mountedCheck(b,hero,r);
+      independentMountTurn(b,map,hero,r,(mount,next)=>stepPastMonsters(b,hero,mount,next,r));
+    }else{
+      if(afterAttack(b,hero,heroActor(b),r))return r.events;
+      continueAttacks(b,hero,r);
+    }
     if(b.pending||b.opportunity)return r.events;
   }else{
     if(!["opening","others"].includes(b.phase)||actor.type==="player")throw new RangeError("Not an automatic turn");
@@ -1470,7 +1487,7 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
       mountedStart(b,hero,r,true);
       burnStart(b,hero,mountId,r);
       zoneStart(b,hero,r,mountId);
-      independentMountTurn(b,map,hero,r);
+      independentMountTurn(b,map,hero,r,(mount,next)=>stepPastMonsters(b,hero,mount,next,r));
     }
     if(a)zoneStart(b,hero,r,actor.id);
     if(a&&!a.currentHp&&actor.type==="companion"&&!b.summons?.ids.includes(a.id)&&deathSave(b,a.id,r,hero)) a.currentHp=1;

@@ -1,3 +1,4 @@
+import {pipId} from "./innHalflingLucky";
 import {startHeroism} from "./innHeroism";
 import {playerMoveOptions, playerRoutes, returnFromSharedHex} from "./innMovement";
 import {pruneProtection} from "./protectionChoices";
@@ -162,8 +163,9 @@ export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["
     const mode=poisoned?(type==="player"&&sheet.initiativeAdvantage?"sum":"low"):baseMode;
     const label=mode==="high"?" · advantage":mode==="low"?" · disadvantage":"";
     const penalty=type==="companion"?raised(id):0;
+    const lucky=input.rules.edition==="2014"&&(type==="player"?sheet.halflingLucky:type==="companion"&&id===pipId);
     const initiative=roller.roll(name+" · Initiative"+label+(penalty?" · Raise Dead −"+penalty:""),
-      20,mode==="sum"?1:2,dexMod+bonus-penalty,mode,input.rules.edition==="2014"&&type==="player"&&sheet.halflingLucky).total;
+      20,mode==="sum"?1:2,dexMod+bonus-penalty,mode,lucky).total;
     combatants.push({id,name,type,dexMod,initiative,position,currentHp,maxHp,isActive:currentHp>0,hasActed:false,hasMoved:false});
     const conditions:Battle["frame"]["conditions"]=[];
     if(penalty)conditions.push({id:"raise_dead",name:"Raise Dead · −"+penalty,duration:-1,
@@ -622,6 +624,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
   checkGrip(b,events);
   const closed=["won","lost","left"].includes(b.phase);
   if(closed){
+    delete b.mountWalk;
     delete b.delayedCast;
     delete b.companionCasts;
     delete b.slowCasts;

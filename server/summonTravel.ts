@@ -44,16 +44,16 @@ function canConcentrate(b:Battle){
 // has its own turn-end clock and still allows a save after travel.
 function portable(list:Frame["conditions"],elapsed:number,offsetMs:number,caster?:string):Frame["conditions"]{
   return list.flatMap<Frame["conditions"][number]>(c=>{
-    if(c.id==="death_ward"||c.id==="protection_from_poison"||c.id==="darkvision"){
-      const poison=c.id==="protection_from_poison",tier=c.spellLevel;
-      if(c.id!=="darkvision"&&list.filter(s=>s.id===c.id).length!==1||!caster||c.source!==caster||tier===undefined||
-         !Number.isInteger(tier)||tier<(c.id==="death_ward"?4:2)||tier>9)return [];
+    if(c.id==="death_ward"||c.id==="protection_from_poison"||c.id==="darkvision"||c.id==="freedom_of_movement"){
+      const poison=c.id==="protection_from_poison",freedom=c.id==="freedom_of_movement",tier=c.spellLevel;
+      if((poison||c.id==="death_ward")&&list.filter(s=>s.id===c.id).length!==1||!caster||c.source!==caster||tier===undefined||
+         !Number.isInteger(tier)||tier<(c.id==="death_ward"||freedom?4:2)||tier>9)return [];
       // The ward can start mid-pack-round. On withdrawal, express its clock
       // relative to the pack's savedAt. On re-entry subtract the full age.
       const before=c.duration*roundMs-(c.elapsedMs??0),left=before-offsetMs;
-      if(!Number.isInteger(left)||left<=0||before<=0||Math.min(left,before)>(poison?1200:9600)*roundMs)return [];
+      if(!Number.isInteger(left)||left<=0||before<=0||Math.min(left,before)>(poison||freedom?1200:9600)*roundMs)return [];
       const duration=Math.ceil(left/roundMs),elapsedMs=duration*roundMs-left;
-      const name=poison?"Protection from Poison":c.id==="death_ward"?"Death Ward":"Darkvision";
+      const name=poison?"Protection from Poison":c.id==="death_ward"?"Death Ward":freedom?"Freedom of Movement":"Darkvision";
       return [{id:c.id,name,source:caster,spellLevel:c.spellLevel,duration,...(elapsedMs?{elapsedMs}:{})}];
     }
     if(c.id==="prone"&&c.duration===-1)return [{id:c.id,name:c.name,source:"Travel",duration:-1}];

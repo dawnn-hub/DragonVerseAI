@@ -1068,25 +1068,32 @@ test("dwarven recruit and summoned beast use their own venom defenses and casual
   }
 });
 
-test("Halfling Lucky uses the hero's initiative die once without changing other actors or the preview",()=>{
-  const template=QUEST_TEMPLATES[0],salt="ambush-check";
-  const state=new QuestOrchestrator(convertQuestTemplateToQuestBlock(template),1,salt,[1]).getState();
+test("Halfling Lucky uses the hero's and Pip's initiative die once and leaves other actors alone",()=>{
+  const template=QUEST_TEMPLATES[0],salt="ambush-check",levels=[1,1,1];
+  const state=new QuestOrchestrator(convertQuestTemplateToQuestBlock(template),1,salt,levels).getState();
   const pack=[...state.encounterCache].flatMap(([zone,cache])=>cache.encounters
     .filter(enc=>enc.socket.spawnPattern==="pack").map(enc=>({zone,enc})))[0];
   assert.ok(pack);
   const pc={...hero,race:"Lightfoot Halfling",level:1,activeQuests:[{questId:template.id}]};
-  const setup={quest:template.id,zone:pack.zone,salt,levels:[1],hp:10,encounter:pack.enc.id,origin:pack.enc.hexPosition,party:[]};
+  const party=innParty(1).filter(npc=>["Rogue","Fighter"].includes(npc.class))
+    .map(npc=>({...npc,id:"companion-"+npc.id,currentHp:npc.maxHp}));
+  const setup={quest:template.id,zone:pack.zone,salt,levels,hp:10,encounter:pack.enc.id,origin:pack.enc.hexPosition,party};
   for(const edition of ["2014","2024"]){
-    const dice=edition==="2014"?[1,12]:[1];
+    const legacy=edition==="2014";
+    const dice=[1,...(legacy?[12]:[]),...Array(pack.enc.enemies.length+2).fill(1),...(legacy?[19]:[])];
     const input={...setup,rules:{edition,flanking:false,autoDodge:false}};
-    const {battle,events}=createBattle(pc,input,()=>dice.shift()??1);
-    const heroRoll=events.find(event=>event.kind==="roll"&&event.name.startsWith("Hero · Initiative"));
-    assert.deepEqual(heroRoll.faces,edition==="2014"?[12]:[1]);
-    assert.equal(heroRoll.reroll?.to,edition==="2014"?12:undefined);
-    assert.equal(battle.initiative.combatants.find(actor=>actor.id==="player").initiative,heroRoll.total);
-    for(const foe of events.filter(event=>event.kind==="roll"&&event.name.includes("Initiative")&&event!==heroRoll)){
-      assert.deepEqual(foe.faces,[1]);
-      assert.equal(foe.reroll,undefined);
+    const {battle,events}=createBattle(pc,input,()=>dice.shift());
+    assert.deepEqual(dice,[]);
+    const rolls=events.filter(event=>event.kind==="roll"&&event.name.includes("Initiative"));
+    for(const [prefix,id,reroll] of [["Hero","player",12],["Pip","companion-pip-nimblefingers",19]]){
+      const roll=rolls.find(e=>e.name.startsWith(prefix));
+      assert.deepEqual(roll.faces,legacy?[reroll]:[1]);
+      assert.equal(roll.reroll?.to,legacy?reroll:undefined);
+      assert.equal(battle.initiative.combatants.find(actor=>actor.id===id).initiative,roll.total);
+    }
+    for(const other of rolls.filter(event=>!event.name.startsWith("Hero")&&!event.name.startsWith("Pip"))){
+      assert.deepEqual(other.faces,[1]);
+      assert.equal(other.reroll,undefined);
     }
   }
 });

@@ -210,11 +210,11 @@ test("keeping existing temporary HP spends the cast without attaching a new reta
   assert.equal(b.frame.conditions.find(c=>c.id==="armor_of_agathys").spellLevel,4);
 });
 
-test("Lucky replaces one die per 2014 Dispel check and keeps both raw rolls on the trace",()=>{
+test("Lucky replaces one die per 2014 Dispel check and records the original face",()=>{
   for(const [conditions,faces,success] of [
     [[],[1,10],true],[[],[1,1],false],[["poisoned"],[1,9,20],false],
     [["poisoned"],[1,10,18],true],[["poisoned"],[1,1,20],false],
-    [["foresight"],[9,1,10],true],[["foresight"],[15,1],true],
+    [["foresight"],[9,1,10],true],[["foresight"],[15,1,3],true],
     [["poisoned","foresight"],[1,10],true]
   ]){
     const b=fixture("goblin"),pc={...mage(),race:"Lightfoot Halfling"},target=b.frame.enemies[0];
@@ -223,8 +223,13 @@ test("Lucky replaces one die per 2014 Dispel check and keeps both raw rolls on t
     const queue=[...faces],r=createResolver(()=>queue.shift());
     dispel(b,pc,"e",3,"wizard",r);
     assert.equal(!target.conditions.length,success);
-    assert.deepEqual(r.events.filter(e=>e.kind==="roll").flatMap(e=>e.faces),faces);
-    assert.equal(r.events.filter(e=>e.name?.includes("Lucky")).length<=1,true);
+    const [check]=r.events.filter(e=>e.kind==="roll");
+    assert.deepEqual(queue,[]);
+    assert.equal(check.reroll.from,1);
+    assert.equal(check.reroll.to,faces.at(-1));
+    const initial=[...check.faces];
+    initial[check.reroll.index]=check.reroll.from;
+    assert.deepEqual(initial,faces.slice(0,-1));
   }
 });
 

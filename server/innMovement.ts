@@ -1,4 +1,4 @@
-import {currentSpeed, dragCost, freedomMoving, key, mobileDash, reachable, stillFighting, type Battle} from "@shared/rulesEngine/battle";
+import {currentSpeed, dragCost, freedomMoving, key, mobileDash, playerMoveActor, reachable, stillFighting, type Battle} from "@shared/rulesEngine/battle";
 import {crossesForce} from "@shared/rulesEngine/cover";
 import {active, cannotAct} from "@shared/rulesEngine/resolution";
 import {getHexNeighbors} from "@shared/combatAI";
@@ -83,9 +83,10 @@ export function occupiedMovementCost(ground: number, occupied: boolean) {
 export function playerRoutes(battle: Battle, terrain: Record<string, number>, hero: Walker) {
   const ids = active(battle.frame.conditions);
   const extra = (ids.has("prone") ? 5 : 0) + dragCost(battle);
-  const mobile = mobileDash(battle) || freedomMoving(battle);
+  const mover = playerMoveActor(battle);
+  const mobile = mobileDash(battle) || freedomMoving(battle,mover);
   const {transit, blocked} = movementOccupancy(battle,hero);
-  const ground = spikeTerrain(battle, terrain);
+  const ground = spikeTerrain(battle, terrain, mover);
   const costs = extra || mobile || transit.size
     ? Object.fromEntries(Object.entries(ground).map(([hex, cost]) => [
         hex, cost ? (mobile ? 5 : occupiedMovementCost(cost, transit.has(hex))) + extra : 0,

@@ -44,7 +44,7 @@ const ward=(id:string):id is "death_ward"|"protection_from_poison"=>id==="death_
 const individual=(id:Id)=>ward(id)||id==="darkvision"||id==="freedom_of_movement";
 function validTargets(id:Id,tier:number,targets?:string[]){
   if(individual(id))return Number.isInteger(tier)&&tier>=(id==="death_ward"||id==="freedom_of_movement"?4:2)&&tier<=9&&
-    (targets===undefined||Array.isArray(targets)&&targets.length===1&&(recruits.has(targets[0])||id!=="freedom_of_movement"&&mountTarget(targets[0])));
+    (targets===undefined||Array.isArray(targets)&&targets.length===1&&(recruits.has(targets[0])||mountTarget(targets[0])));
   if(targets===undefined)return true; // Legacy self-only effect.
   const limit=id==="beacon_of_hope"?5:id==="bless"?tier+2:id==="invisibility"?tier-1:id==="heroism"?tier:1;
   return needsFocus(id)&&id!=="blur"&&Array.isArray(targets)&&targets.length>0&&

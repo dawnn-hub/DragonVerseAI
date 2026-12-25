@@ -474,7 +474,7 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
     return r.events;
   }
   const self={id:"player",position:b.position,currentHp:f.hp,temporaryHp:f.temp,conditions:f.conditions};
-  const mount=(!hold||releasing)&&(beacon||antidote||nightSight||name==="death ward"||healing)?mountActor(b,true):undefined;
+  const mount=(!hold||releasing)&&(beacon||antidote||nightSight||freedom||name==="death ward"||healing)?mountActor(b,true):undefined;
   const allies=[self,...f.party,...(mount?[mount]:[])],foes=f.enemies.filter(a=>a.currentHp>0);
   const target=aimed&&c.center?{...self,id:"ground",position:c.center,conditions:[]}:
     (friend?allies:foes).find(a=>a.id===c.target);
@@ -486,9 +486,7 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
   if(support)requireRule(!b.summons?.ids.includes(target.id),"Changing concentration releases this summon");
   if(heroic)requireRule(willingHeroism(target)&&!b.summons?.ids.includes(target.id),
     "Heroism needs a willing, conscious companion or yourself");
-  if(nightSight)requireRule(willingHeroism(target),"Darkvision needs a willing, conscious creature");
-  if(freedom)requireRule(willingHeroism(target)&&!b.summons?.ids.includes(target.id),
-    "Freedom of Movement needs a willing, conscious companion or yourself");
+  if(nightSight||freedom)requireRule(willingHeroism(target),"Choose a willing, conscious creature");
   if(name==="mage armor"){
     requireRule(target===self&&!calculateACWithBreakdown(hero).armorType,"Mage Armor requires an unarmored caster");
   }

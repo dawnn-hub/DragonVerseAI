@@ -9,7 +9,7 @@ import {recordDrain} from "./drainLedger";
 import {gameMs,enterEffects,leaveEffects} from "./innOngoing";
 import {GAME_TIME_SCALE} from "@shared/gameTime";
 import {lookupSpellClasses} from "./spellSlots";
-import {recordParty,restoreParty} from "./partyRecovery";
+import {advanceRecruitTime,recordParty,restoreParty} from "./partyRecovery";
 import {registerInnRecovery} from "./innRecovery";
 import {settleVictory} from "./innVictory";
 import type {Express,RequestHandler} from "express";
@@ -53,7 +53,10 @@ export function registerBattles(app:Express,auth:RequestHandler){
               salt:init.salt,encounter:init.encounter})}::jsonb`)).limit(1);
           if(cleared)throw fail(409,"This encounter was already cleared on this expedition.");
           init.resources=ledger?.resources??init.resources??{wind:false,rages:0,lay:0};
-          if(ledger?.vitals)init.hp=ledger.vitals.hp;
+          const now=gameMs(ledger?.clock,Date.now()*GAME_TIME_SCALE);
+          const priorVitals=ledger?.vitals;
+          const awakened=init.rules.edition==="2014"&&priorVitals?advanceRecruitTime(hero.level,priorVitals,0,now):[];
+          if(priorVitals)init.hp=priorVitals.hp;
           restoreParty(init,ledger?.vitals,hero.level,ledger?.clock.roster);
           if(init.rules.edition==="2014"&&ledger?.clock.roster){
             const planned=ledger.clock.expedition;
@@ -61,8 +64,8 @@ export function registerBattles(app:Express,auth:RequestHandler){
               planned.levels.length!==init.levels.length||planned.levels.some((level,i)=>level!==init.levels[i]))
               throw fail(409,"The expedition changed. Return to the Inn and embark again.");
           }
-          const now=gameMs(ledger?.clock,Date.now()*GAME_TIME_SCALE);
           const {battle,terrain,events}=createBattle(hero,init,die,enterEffects(hero,ledger?.vitals,now),{now,mountRecovery:ledger?.vitals?.mountRecovery,venom:ledger?.vitals?.venom,drain:ledger?.vitals?.drain,allies:ledger?.vitals?.allies,guardianEffects:ledger?.vitals?.guardianEffects,weaponEffect:ledger?.vitals?.weaponEffect,pack:ledger?.vitals?.pack,zoneEffect:ledger?.vitals?.zoneEffect});
+          events.unshift(...awakened);
           await tx.insert(battles).values({id:battle.id,characterId,state:battle,terrain});
           const update={resources:battle.resources??init.resources,vitals:{
             mountRecovery:recordMountRecovery(battle,ledger?.vitals,now),venom:recordVenom(battle,ledger?.vitals,now),drain:recordDrain(battle,ledger?.vitals),ongoing:ledger?.vitals?.ongoing,guardianEffects:init.rules.edition==="2024"?ledger?.vitals?.guardianEffects:undefined,weaponEffect:init.rules.edition==="2024"?ledger?.vitals?.weaponEffect:undefined,zoneEffect:init.rules.edition==="2024"?ledger?.vitals?.zoneEffect:undefined,pack:init.rules.edition==="2024"?ledger?.vitals?.pack:undefined,...recordParty(battle,ledger?.vitals,die,events,undefined,init.party,now),spentByDie:ledger?.vitals?.spentByDie,hp:battle.frame.hp,spent:ledger?.vitals?.spent??Math.min(hero.level,init.spentDice??0)},activeBattle:battle.phase==="lost"?null:battle.id,lastRequest:null,lastLong:null};

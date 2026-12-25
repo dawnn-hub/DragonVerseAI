@@ -1,3 +1,4 @@
+import {innHalflingLucky} from "./innHalflingLucky";
 import {expireWebFire,binding,cleanupZone,footprint,restrain,webWalker} from "./zoneRestraints";
 export {escapeZone,cleanupZone} from "./zoneRestraints";
 import {observer,sees,visibleFear} from "./battleVision";
@@ -12,7 +13,7 @@ import {active,revivalPenalty,type createResolver,type Trace} from "@shared/rule
 import type {Character} from "@shared/schema";
 import {getSpellEffect} from "@shared/spellcasting";
 import {friendlyArea} from "./areaDamage";
-import {loseMountDodge,mountedArea,mountedSave} from "./mounted";
+import {loseMountDodge,mountBound,mountedArea,mountedSave} from "./mounted";
 import {dead} from "./firstAid";
 import {guardianStep} from "./guardianDamage";
 import {monsterDamage} from "./monsterDamage";
@@ -103,7 +104,7 @@ export function spikeTerrain(b:Battle,map:Record<string,number>,id="player"){
   const costs={...map};
   for(let q=z.center.q-4;q<=z.center.q+4;q++)for(let r=z.center.r-4;r<=z.center.r+4;r++){
     const to={q,r},k=key(to);
-    if(map[k])costs[k]=spikeCost(b,to,map[k]);
+    if(map[k])costs[k]=spikeCost(b,to,map[k],id);
   }
   return costs;
 }
@@ -213,7 +214,7 @@ export function hiddenSpikes(b:Battle,r:Engine,z:Zone,heroId:string,witnesses?:s
     const fear=visibleFear(b,a,heroId),low=ids.has("poisoned")||fear;
     const penalty=b.rules.edition==="2014"?revivalPenalty(a.conditions):0;
     const check=r.roll(label+" · spot Spike Growth DC "+z.dc+(fear?" · frightened":"")+
-      (penalty?" · Raise Dead −"+penalty:""),20,low?2:1,bonus-penalty,low?"low":"sum");
+      (penalty?" · Raise Dead −"+penalty:""),20,low?2:1,bonus-penalty,low?"low":"sum",innHalflingLucky(b,a.id));
     if(check.total<z.dc)concealed.push(a.id);
     log(r,label+(check.total>=z.dc?" spotted the spikes":" did not recognize the hazard"));
   }
@@ -259,7 +260,7 @@ export function castZone(b:Battle,hero:Character,r:Engine,name:string,tier:numbe
 // without consuming the rider’s action or changing their own conditions.
 function bindMount(b:Battle,hero:Character,r:Engine,z:Zone){
   const m=b.mount;
-  if(!m?.hp||!footprint(z,m.position))return;
+  if(!m?.hp||!footprint(z,m.position)||freedomMoving(b,mountId))return;
   const cover=coverBetween(b,z.center,m.position);
   if(cover==="total")return;
   if(!mountedSave(b,hero,r,z.name==="web"?"dex":"str",z.dc,cover)){
@@ -327,7 +328,8 @@ export function zoneEnter(b:Battle,hero:Character,r:Engine,id:string,prior:Hex,t
     if(z.name==="web"){
       if(z.turn===b.round+":"+(b.mount.independent?mountId:"player")&&!footprint(z,prior))bindMount(b,hero,r,z);
     }else if(!binding(z.name))zoneEnter(b,hero,r,mountId,prior);
-    if(!b.mount.hp||z.boundMount)b.walk?.splice(1);
+    if(z.name==="web"&&!footprint(z,b.mount.position))delete z.boundMount;
+    if(!b.mount.hp||mountBound(b))b.walk?.splice(1);
   }
   if(z?.name==="web"&&id===mountId&&b.mount?.independent&&z.turn===b.round+":"+mountId&&!footprint(z,prior))
     return bindMount(b,hero,r,z);

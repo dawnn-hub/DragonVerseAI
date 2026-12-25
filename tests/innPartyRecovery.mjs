@@ -4,7 +4,7 @@ import test from "node:test";
 import {advanceBattle} from "../server/battleEngine.ts";
 import {fall} from "../server/actorTurns.ts";
 import {createResolver} from "../shared/rulesEngine/resolution.ts";
-import {partyBudget,finishSaves,recordParty,recruitVitals,restoreParty,restAllies,waitForRecovery,waitThroughTrance} from "../server/partyRecovery.ts";
+import {advanceRecruitTime,partyBudget,finishSaves,recordParty,recruitVitals,restoreParty,restAllies,waitForRecovery,waitThroughTrance} from "../server/partyRecovery.ts";
 import {care,restVitals} from "../server/innVitals.ts";
 import {innParty} from "../shared/innParty.ts";
 
@@ -153,6 +153,50 @@ test("stable survivors independently regain 1 HP after 1d4 hours, without resurr
   assert.equal(next.allies[id(wizard)].hp,0);
   restAllies(hero,next,true,"2014",noDie);
   assert.equal(next.allies[id(wizard)].hp,0);
+});
+
+test("a recruit's saved wake deadline survives re-entry and damage replaces it",()=>{
+  const b=setup(fighter,wizard),f=id(fighter),w=id(wizard),now=8*hourMs;
+  b.phase="left";
+  b.deathSaves={[f]:{...stable},[w]:dead};
+  b.partyResources[f].wind=true;
+  const events=[];
+  const v={hp:16,spent:1,...recordParty(b,null,()=>3,events,undefined,undefined,now)};
+  assert.deepEqual(rolls(events).map(roll=>roll.kept),[3]);
+  assert.equal(v.allies[f].wakeAt,now+3*hourMs);
+  assert.equal(v.allies[w].wakeAt,undefined);
+
+  const saved=JSON.parse(JSON.stringify(v));
+  const earlier=now+3*hourMs-1;
+  assert.deepEqual(advanceRecruitTime(hero.level,saved,0,earlier),[]);
+  assert.equal(saved.allies[f].hp,0);
+  const stillStable=new Set(Object.values(b.deathSaves));
+  assert.equal(recordParty(b,saved,noDie,[],stillStable,undefined,earlier).allies[f].wakeAt,now+3*hourMs);
+
+  const wakes=advanceRecruitTime(hero.level,saved,0,earlier+1);
+  assert.deepEqual(wakes,[{kind:"effect",message:fighter.name+" wakes with 1 HP."}]);
+  assert.deepEqual(saved.allies[f],{hp:1,spent:0,used:{},wind:true});
+  assert.equal(saved.allies[w].hp,0);
+  assert.deepEqual(advanceRecruitTime(hero.level,saved,0,earlier+1),[]);
+
+  fall(b,f,1,fighter.maxHp,createResolver(noDie),false);
+  b.deathSaves[f]={...stable};
+  const replacement=recordParty(b,v,()=>1,[],stillStable,undefined,earlier);
+  assert.equal(replacement.allies[f].wakeAt,earlier+hourMs);
+});
+
+test("only a recruit who wakes before a 2014 long rest gets its benefits",()=>{
+  const f=id(fighter),w=id(wizard),start=10*hourMs;
+  const v={hp:16,spent:0,drain:{[f]:5,[w]:3},allies:{
+    [f]:{hp:0,spent:5,used:{},wind:true,fallen:stable,wakeHours:1,wakeAt:start},
+    [w]:{hp:0,spent:4,used:{2:1},wind:false,fallen:stable,wakeHours:3,wakeAt:start+3*hourMs}
+  }};
+  assert.equal(advanceRecruitTime(hero.level,v,0,start).length,1);
+  const receipt=restAllies(hero,v,true,"2014",noDie,start+8*hourMs);
+  assert.deepEqual(v.allies[f],{hp:fighter.maxHp,spent:1,used:{},wind:false});
+  assert.deepEqual(v.allies[w],{hp:1,spent:4,used:{2:1},wind:false});
+  assert.deepEqual(v.drain,{[w]:3});
+  assert.ok(receipt.some(event=>event.message===wizard.name+" wakes with 1 HP."));
 });
 
 test("short and long rests recover only eligible companion resources, including capped 2014 Hit Dice",()=>{
@@ -629,7 +673,7 @@ test("Raise Dead penalizes attack, saving throw, death save and Medicine, then r
   const b=setup(fighter,wizard),ally=b.frame.party[0],target=b.frame.party[1];
   ally.currentHp=1;
   ally.conditions.push(penalty);
-  stabilize(b,createResolver(()=>12),fighter.name,target,0,ally,hero.id);
+  stabilize(b,createResolver(()=>12),fighter.name,target,0,ally,hero);
   assert.equal(b.deathSaves[target.id].stable,false);
   const ledger=recordParty(b,null,noDie,[]);
   assert.equal(ledger.allies[ally.id].revivalPenalty,4);

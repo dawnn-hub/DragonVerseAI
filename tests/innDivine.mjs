@@ -272,6 +272,26 @@ test("Brave and Fey Ancestry grant only the matching 2014 saves to heroes and In
   assert.equal(roll("Elf","charmed").faces.length,1);
 });
 
+test("2014 Halfling Lucky applies to the saving actor and respects armor, immunity and auto-failure",()=>{
+  const run=(edition,race,recruit,stat,advantage,statuses,dice,expected)=>{
+    const b=fixture(),ally=recruit&&companion(b);
+    b.rules.edition=edition;
+    if(ally)ally.id="companion-"+recruit;
+    const queue=[...dice],r=createResolver(()=>queue.shift(),{edition});
+    const save=partySave(b,{...hero,race},r,ally?ally.id:"player","Target",stat,0,12,statuses.map(s=>status(s)),0,advantage);
+    assert.equal(save,expected);
+    assert.deepEqual(queue,[]);
+    return r.events.find(e=>e.sides===20);
+  };
+  const low=run("2014","Halfling",null,"dex",undefined,["armor_penalty"],[1,12,16],true);
+  assert.equal(low.kept,12);
+  assert.deepEqual(low.reroll,{source:"Halfling Lucky",index:0,from:1,to:16});
+  assert.equal(run("2014","Human","pip-nimblefingers","wis","Brave",[],[13,1,19],true).kept,19);
+  assert.ok(!run("2014","Halfling","thrain-ironforge","wis",undefined,[],[1],false).reroll);
+  assert.ok(!run("2024","Halfling",null,"wis",undefined,[],[1],false).reroll);
+  assert.equal(run("2014","Halfling",null,"dex",undefined,["restrained","paralyzed"],[],false),undefined);
+});
+
 const primary={kind:"strike",target:"e"};
 const secondary={kind:"feature",id:"offhand:e"};
 function armed(features={},main="Shortsword",off="Dagger"){

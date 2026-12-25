@@ -1,3 +1,4 @@
+import {innHalflingLucky} from "./innHalflingLucky";
 import {nearbySenses} from "./keenSenses";
 import {sunlightSensitivity} from "./innSunlight";
 import {guidedTotal} from "./guidance";
@@ -139,7 +140,8 @@ export function scoutFeature(hero:Character,b:Battle,id:string,r:Roller){
     const dis=active(b.frame.conditions).has("poisoned")||fear;
     const dc=10+Math.ceil(m.challengeRating/2);
     const roll=r.roll("Recall · "+name+(favored?" · Favored Enemy":"")+(expert?" · Natural Explorer":"")+(fear?" · frightened":""),
-      20,favored===dis?1:2,getAbilityMod(hero.int)+skill(hero,name,expert),favored===dis?"sum":favored?"high":"low");
+      20,favored===dis?1:2,getAbilityMod(hero.int)+skill(hero,name,expert),favored===dis?"sum":favored?"high":"low",
+      innHalflingLucky(b,"player",hero));
     effects["studied:"+target]=1;
     const list=(values:string[])=>values.join(", ")||"none";
     const total=guidedTotal(b,r,hero.id,"player","Recall · "+name,roll.total,dc);
@@ -162,7 +164,8 @@ export function scoutFeature(hero:Character,b:Battle,id:string,r:Roller){
   const dis=penalty||ids.has("poisoned")||visibleFear(b,observer(b),hero.id)||/padded|scale mail|half plate|ring mail|chain mail|splint|^plate/i.test(armor);
   const bonus=(effects.camouflage??0)>=10?10:0;
   const dc=Math.max(legacy(b)?1:15,...foes(b).map(a=>search(b,a,hero.id)?.passive??0));
-  const result=r.roll("Hide · Stealth"+(penalty?" · untrained armor":""),20,dis?2:1,getAbilityMod(hero.dex)+skill(hero,"stealth")+bonus,dis?"low":"sum");
+  const result=r.roll("Hide · Stealth"+(penalty?" · untrained armor":""),20,dis?2:1,
+    getAbilityMod(hero.dex)+skill(hero,"stealth")+bonus,dis?"low":"sum",innHalflingLucky(b,"player",hero));
   const total=guidedTotal(b,r,hero.id,"player","Stealth",result.total,dc);
   const score=" · Stealth "+total+(legacy(b)?"":" vs "+dc);
   if(total<dc){log("Detected"+score);return;}

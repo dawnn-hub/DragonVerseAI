@@ -151,6 +151,7 @@ export type Battle={
   moveOptions?:Record<string,number>;
   walkEntry?:Hex;
   walkMountId?:string;
+  mountWalk?:{path:Hex[];track:Hex[]};
   ready?:{trigger?:"afterAttack"|"allyEntry"|"allyHit";weapon:string;reach:number;ranged?:boolean;spell?:string;tier?:number;source?:string};
   readyOptions?:{spell:string;tier:number;range:number;hitOnly?:boolean}[];
   spellZone?:{elapsedMs?:number;wall?:ForceWall;boundMount?:boolean;name:string;center:Hex;tier:number;dc:number;rounds:number;entered:string[];turn?:string;target?:string;reach?:number;burning?:Record<string,{round:number;index:number;elapsedMs?:number}>;burned?:string[];unaware?:string[];exempt?:string[];damageType?:string};
@@ -210,7 +211,15 @@ export function slowLimit(b:Battle,cost:"Action"|"Bonus"|"Free"){
 export function freedomMoving(b:Battle,id="player"){
   if(b.rules.edition!=="2014")return false;
   if(id==="player")return !b.mount?.riding&&freedomProtected(b.frame.conditions);
+  if(id==="inn-mount"){
+    const mount=b.mount;
+    return !!mount?.hp&&freedomProtected(b.mountWards?.find(a=>a.id==="mount:"+mount.id)?.conditions);
+  }
   return freedomProtected(b.frame.party.find(a=>a.id===id)?.conditions);
+}
+
+export function playerMoveActor(b:Battle){
+  return b.mount?.riding?"inn-mount":"player";
 }
 
 export function riderSpeed(b:Battle){
@@ -218,7 +227,8 @@ export function riderSpeed(b:Battle){
 }
 
 export function currentSpeed(b:Battle){
-  if(b.mount?.riding)return b.mount.independent||b.mount.venom||b.mount.paralysis||b.spellZone?.boundMount||
+  if(b.mount?.riding)return b.mount.independent||b.mount.venom||b.mount.paralysis||
+    b.spellZone?.boundMount&&!freedomMoving(b,"inn-mount")||
     b.rules.edition==="2014"&&(b.webbing?.["inn-mount"]?.hp??0)>0?0:b.mount.speed;
   const speed=riderSpeed(b);
   return b.grip&&!b.grip.light&&b.rules.edition==="2014"?Math.floor(speed/2):speed;

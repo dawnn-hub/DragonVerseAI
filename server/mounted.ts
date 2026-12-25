@@ -1,6 +1,7 @@
 import {getHexNeighbors,hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {calculateSavingThrow} from "@shared/combatStats";
-import {key,riderSpeed,stillFighting,type Battle,type Command,type FeatureOption,type Frame,type MountOption} from "@shared/rulesEngine/battle";
+import {freedomMoving,key,riderSpeed,stillFighting,type Battle,type Command,type FeatureOption,type Frame,type MountOption} from "@shared/rulesEngine/battle";
+import {freedomProtected} from "@shared/rulesEngine/innFreedom";
 import {crossesForce} from "@shared/rulesEngine/cover";
 import {resolveCharacter} from "@shared/rulesEngine/character";
 import {sing,songDie} from "@shared/rulesEngine/songOfRest";
@@ -110,7 +111,7 @@ export function restMounts(hero:Character,resources:NonNullable<Battle["resource
   return r.events;
 }
 
-const mountBound=(b:Battle)=>b.spellZone?.boundMount||webbed(b,mountId);
+export const mountBound=(b:Battle)=>webbed(b,mountId)||b.spellZone?.boundMount&&!freedomMoving(b,mountId);
 export function mountedAllowed(b:Battle,c:Command){
   if(!b.mount?.riding)return;
   if(b.mount.independent&&(c.kind==="move"||c.kind==="mountAction"))
@@ -203,7 +204,7 @@ export function dismountLandings(b:Battle,hero:Character,terrain?:Record<string,
     if(!base||occupied.has(hex)||crossesForce(b,m.position,to)||
       approachesFear(b,observer(b),m.position,to,hero.id))continue;
     // Once off the mount, an existing Mobile Dash again benefits the rider.
-    const extra=b.mobileTargets&&b.dashes?0:Math.max(0,spikeCost(b,to,base)-5);
+    const extra=b.mobileTargets&&b.dashes||freedomProtected(b.frame.conditions)?0:Math.max(0,spikeCost(b,to,base)-5);
     const total=half+extra;
     if(m.personal+total>speed)continue;
     options.push({id:"mount:land:"+hex,cost:"Free",label:"Dismount at "+hex+" · "+total+" ft of movement"});
@@ -372,7 +373,7 @@ export function applyMountWard(b:Battle,id:string,condition:Frame["conditions"][
   const entries=b.mountWards??=[];
   let a=entries.find(a=>a.id===id);
   if(!a)entries.push(a={id,conditions:[]});
-  if(condition.id!=="darkvision")a.conditions=a.conditions.filter(c=>c.id!==condition.id);
+  if(condition.id!=="darkvision"&&condition.id!=="freedom_of_movement")a.conditions=a.conditions.filter(c=>c.id!==condition.id);
   a.conditions.push(condition);
 }
 export function mountedHeal(b:Battle,hero:Character,hp:number){

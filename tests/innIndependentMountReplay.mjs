@@ -1,5 +1,6 @@
 // Run against an isolated TEST_ORIGIN and its disposable DATABASE_URL.
 import assert from "node:assert/strict";
+import {advanceBattle} from "../server/battleEngine.ts";
 import {db} from "../server/storage.ts";
 import {characters,questBattles} from "../shared/schema.ts";
 import {eq} from "drizzle-orm";
@@ -22,9 +23,10 @@ async function api(path,body,status=200){
 
 try{
   await api("auth/register",{email:uuid()+"@example.org",password:uuid()});
-  const {id}=await api("characters",{name:"Tess",level:5,class:"fighter",race:"human",con:20,dex:16});
-  await db.update(characters).set({classFeatures:{feats:["Alert"]},
+  const {id}=await api("characters",{name:"Tess",level:5,class:"wizard",race:"human",con:20,dex:16});
+  await db.update(characters).set({classFeatures:{feats:["Alert","Mounted Combatant"]},
     inventory:[{id:"horse",name:"Riding Horse",quantity:1}],
+    spells:{prepared:["Shield"],slotsUsed:{}},
     equipment:{ring1:{name:"Initiative fixture",initiativeBonus:30}}}).where(eq(characters.id,id));
 
   const quest=QUEST_TEMPLATES[0],salt="mount-initiative";
@@ -77,7 +79,47 @@ try{
   assert.equal(turn.events.filter(e=>e.kind==="roll"&&e.sides===20&&e.name.includes("Hooves")).length,1);
   assert.equal(saved.frame.enemies[0].currentHp,turn.battle.frame.enemies[0].currentHp);
   assert.equal(saved.initiative.combatants[saved.initiative.currentIndex].id,enemyId);
-  console.log("Independent mount initiative and the carrying turn replayed exactly once after reload.");
+
+  // Prepare the next turn with a real opportunity hit against the rider.
+  // Fix the die at the attack phase so production randomness can't hide
+  // the Shield prompt. The resumed movement and duplicate command use
+  // the production endpoint, including its live slot check and roll log.
+  saved.position=saved.mount.position=at(1);
+  saved.phase="others";
+  delete saved.spentReactions;
+  saved.initiative.currentIndex=saved.initiative.combatants.findIndex(a=>a.id==="inn-mount");
+  const watcher=saved.frame.enemies[0];
+  watcher.currentHp=40;
+  watcher.position=at(0);
+  watcher.conditions=[{id:"invisibility",name:"Invisibility",duration:-1}];
+  const prey="prey";
+  saved.frame.enemies.push({id:prey,position:at(5),currentHp:40,temporaryHp:0,conditions:[]});
+  saved.monsters.push({...saved.monsters[0],id:prey,name:"Distant Goblin"});
+  saved.initiative.combatants.push({...saved.initiative.combatants.find(a=>a.id===enemyId),
+    id:prey,name:"Distant Goblin",initiative:-1});
+  const [caster]=await db.select().from(characters).where(eq(characters.id,id));
+  advanceBattle(saved,terrain,caster,{kind:"advance"},s=>s===20?10:1);
+  assert.equal(saved.phase,"reaction");
+  assert.equal(saved.pending.shield,1);
+  assert.deepEqual(saved.mountWalk.path,[at(2),at(3),at(4)]);
+  assert.deepEqual(saved.spentReactions,[enemyId]);
+  await db.update(questBattles).set({state:saved}).where(eq(questBattles.id,saved.id));
+
+  const pending=await resume();
+  const shield=await submit(pending,{kind:"react",choice:"shield"});
+  const final=await resume();
+  assert.equal(shield.events.filter(e=>e.name?.includes("Scimitar")).length,0);
+  assert.equal(shield.events.filter(e=>e.kind==="roll"&&e.sides===20&&e.name.includes("Hooves")).length,1);
+  assert.equal(shield.events.filter(e=>e.message?.includes("Shield · level 1 slot")).length,1);
+  assert.equal(final.frame.hp,pending.frame.hp);
+  assert.equal(final.mount.hp,pending.mount.hp);
+  assert.deepEqual(final.position,at(4));
+  assert.equal(final.mount.movement,15);
+  assert.equal(final.movement,15);
+  assert.equal(final.mountWalk,undefined);
+  assert.deepEqual(final.spentReactions,[enemyId]);
+  assert.deepEqual((await api(root)).character.spells.slotsUsed,{1:1});
+  console.log("Independent mount initiative, carrying and Shield interruption replayed exactly once after reload.");
 }finally{
   await db.$client.end();
 }

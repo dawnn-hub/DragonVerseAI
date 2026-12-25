@@ -207,7 +207,7 @@ export function createResolver(die:Die, rules:Rules=defaults) {
     }
     return 0;
   }
-  function save(name:string,key:string,bonus:number,dc:number,list:Status[]=[],cover=0,advantage?:string,inspire?:(needed:number)=>number){
+  function save(name:string,key:string,bonus:number,dc:number,list:Status[]=[],cover=0,advantage?:string,inspire?:(needed:number)=>number,halflingLucky=false){
     const ids=active(list);
     if(["str","dex"].includes(key)&&["unconscious","paralyzed","hold_person","stunned","petrified"].some(k=>ids.has(k))){
       events.push({kind:"save",message:name+" · "+key+" save automatically fails"});
@@ -225,7 +225,7 @@ export function createResolver(die:Die, rules:Rules=defaults) {
     if(key==="str"&&ids.has("rage")) good.push("rage");
     const mods=[{name:key.toUpperCase(),value:bonus},{name:"cover",value:key==="dex"?cover:0}];
     if(rules.edition==="2014"&&key==="dex"&&ids.has("slow"))mods.push({name:"Slow",value:-2});
-    const test=check(name+" save",revivalMods(mods,list),ids,good,bad,true);
+    const test=check(name+" save",revivalMods(mods,list),ids,good,bad,true,halflingLucky);
     test.total+=resistance(list,dc-test.total);
     if(inspire&&test.total<dc)test.total+=inspire(dc-test.total);
     const passed=test.total>=dc;
@@ -298,10 +298,10 @@ export function createResolver(die:Die, rules:Rules=defaults) {
     const dc=Math.max(10,Math.floor(damage/2));
     return damage<=0||save(name+" concentration","con",bonus,rules.edition==="2024"?Math.min(30,dc):dc,list);
   }
-  function deathRoll(name:string,list:Status[]){
+  function deathRoll(name:string,list:Status[],halflingLucky=false){
     const ids=active(list);
     const advantage=rules.edition==="2014"&&ids.has("beacon_of_hope")?["Beacon of Hope"]:[];
-    return check(name+" · Death save",revivalMods([],list),ids,advantage,[],true);
+    return check(name+" · Death save",revivalMods([],list),ids,advantage,[],true,halflingLucky);
   }
   function hasBeacon(list:Status[]){
     return rules.edition==="2014"&&active(list).has("beacon_of_hope");

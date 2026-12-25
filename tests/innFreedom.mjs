@@ -6,6 +6,11 @@ import {dispel,dispelTargets} from "../server/dispel.ts";
 import {carryEffects,enterEffects,enterFocus,leaveEffects} from "../server/innOngoing.ts";
 import {featureOptions} from "../server/innFeatures.ts";
 import {playerMoveOptions} from "../server/innMovement.ts";
+import {mountActor} from "../server/mounted.ts";
+import {spendMountFreedom} from "../server/innFreedom.ts";
+import {castZone} from "../server/spellZones.ts";
+import {enterSummons,leaveSummons} from "../server/summonTravel.ts";
+import {summonTurn} from "../server/summons.ts";
 import {restrain} from "../server/zoneRestraints.ts";
 import {hourMs} from "../shared/expedition.ts";
 import {currentSpeed} from "../shared/rulesEngine/battle.ts";
@@ -177,4 +182,118 @@ test("a protected recruit pays movement for physical webbing and still takes its
   assert.ok(receipt.events.some(e=>e.message?.includes("escapes spider webbing")));
   assert.ok(receipt.events.some(e=>e.kind==="roll"&&e.name.includes("Warhammer")));
   assert.ok(!receipt.events.some(e=>e.name?.includes("break webbing")));
+});
+
+test("Freedom on the mount governs carrying costs and suppresses magical restraint, with independent ward timers",()=>{
+  const {b,hero,run}=setup();
+  hero.level=9;
+  hero.inventory.push({id:"horse",name:"Riding Horse",quantity:1});
+  run({kind:"mount",id:"horse"});
+  assert.equal(playerMoveOptions(b,terrain,hero)["3,0"],30);
+  // Use the real cast after the mount has already failed against Entangle.
+  b.frame.focus={spellName:"entangle",spellLevel:1,roundsCast:0};
+  b.spellZone={name:"entangle",tier:1,dc:15,rounds:10,center:b.position,entered:[],boundMount:true};
+  assert.equal(currentSpeed(b),0);
+  assert.equal(recipientOptions(b,cast()).recipients.find(a=>a.id==="inn-mount").reason,"");
+  run(cast("inn-mount"));
+  assert.deepEqual(hero.spells.slotsUsed,{4:1});
+  assert.equal(b.frame.focus.spellName,"entangle");
+  assert.equal(currentSpeed(b),60);
+  assert.ok(!active(mountActor(b).conditions).has("restrained"));
+  assert.equal(playerMoveOptions(b,terrain,hero)["3,0"],15);
+  run({kind:"move",to:at(3)});
+  assert.equal(b.mount.movement,15);
+  assert.deepEqual(b.mount.position,at(3));
+  assert.equal(active(b.frame.conditions).has("freedom_of_movement"),false);
+
+  // A later non-concentration copy does not replace the first timer.
+  b.frame.action=false;
+  b.mountWards[0].conditions[0].duration=12;
+  run(cast("inn-mount",5));
+  const now=100000;
+  const ongoing=leaveEffects(b,hero,now);
+  assert.deepEqual(ongoing,[
+    {id:"freedom_of_movement",spellLevel:4,until:now+72000,targets:["mount:horse"]},
+    {id:"freedom_of_movement",spellLevel:5,until:now+hourMs,targets:["mount:horse"]},
+  ]);
+  b.mountWards=[];
+  const arriving=enterEffects(hero,{hp:b.frame.hp,spent:0,ongoing},now+72001);
+  b.frame.conditions=arriving;
+  enterFocus(b,hero,arriving);
+  assert.deepEqual(dispelTargets(b,hero).find(a=>a.id==="inn-mount").spells,["Freedom of Movement (level 5)"]);
+  assert.equal(b.frame.conditions.length,0);
+});
+
+test("The mounted spell skips new magical bindings, but freeing physical webbing spends mount movement",()=>{
+  const {b,hero,run}=setup();
+  hero.inventory.push({id:"horse",name:"Riding Horse",quantity:1});
+  run({kind:"mount",id:"horse"});
+  run(cast("inn-mount"));
+  const r=createResolver(sides=>sides);
+  b.frame.focus={spellName:"entangle",spellLevel:1,roundsCast:0};
+  castZone(b,hero,r,"entangle",1,15,at(1),10);
+  assert.equal(b.spellZone.boundMount,undefined);
+  assert.ok(!r.events.some(e=>e.name?.includes("Riding Horse")));
+  b.webbing={"inn-mount":{source:"g",hp:5}};
+  b.mount.movement=b.movement=56;
+  assert.ok(featureOptions(hero,b).find(f=>f.id==="freedom:mount-web").reason);
+  assert.throws(()=>run({kind:"feature",id:"freedom:mount-web"}),/movement/i);
+  assert.ok(b.webbing["inn-mount"]);
+  b.mount.movement=b.movement=55;
+  assert.equal(currentSpeed(b),0);
+  run({kind:"feature",id:"freedom:mount-web"});
+  assert.equal(b.webbing,undefined);
+  assert.equal(b.movement,60);
+  assert.equal(b.mount.movement,60);
+  assert.equal(b.mount.personal,15);
+  assert.equal(b.frame.action,true);
+});
+
+test("An independent mount can pay its own movement to escape without spending its rider's movement",()=>{
+  const {b,hero,run}=setup();
+  hero.inventory.push({id:"horse",name:"Riding Horse",quantity:1});
+  run({kind:"mount",id:"horse",independent:true},()=>12);
+  run(cast("inn-mount"));
+  b.webbing={"inn-mount":{source:"g",hp:5}};
+  assert.equal(featureOptions(hero,b).find(f=>f.id==="freedom:mount-web"),undefined);
+  const events=[];
+  assert.equal(spendMountFreedom(b,events),true);
+  assert.equal(spendMountFreedom(b,events),false);
+  assert.equal(b.movement,15);
+  assert.equal(b.mount.movement,5);
+  assert.equal(events.length,1);
+});
+
+test("A summoned spirit receives atomically recorded Freedom, retains it across travel, and escapes a physical restraint",()=>{
+  const {b,hero,ally,enemy,run}=setup();
+  const spirit=b.initiative.combatants[1];
+  ally.id=spirit.id="summon-0-0";
+  ally.currentHp=11;
+  b.summons={ids:[ally.id],beast:"wolf",rounds:150,elapsedMs:2000,order:"auto"};
+  b.frame.focus={spellName:"conjure animals",spellLevel:3,roundsCast:0};
+  assert.equal(recipientOptions(b,cast()).recipients.find(a=>a.id===ally.id).reason,"");
+  run(cast(ally.id));
+  assert.equal(b.frame.focus.spellName,"conjure animals");
+  assert.deepEqual(hero.spells.slotsUsed,{4:1});
+
+  const start=400000;
+  const pack=leaveSummons(b,start,hero.id);
+  assert.equal(pack.members[0].conditions[0].duration,601);
+  b.frame.party=[];
+  b.initiative.combatants.splice(1,1);
+  delete b.summons;
+  delete b.frame.focus;
+  const r=createResolver(sides=>Math.min(12,sides));
+  enterSummons(b,terrain,pack,start+4000,r,undefined,hero.id);
+  const returned=b.frame.party[0];
+  assert.equal(returned.id,ally.id);
+  assert.deepEqual(returned.conditions,[{...freedom(),elapsedMs:4000}]);
+  returned.conditions.push(status("restrained","Spider webbing","inn-spider-web"));
+  b.webbing={[returned.id]:{source:enemy.id,hp:5}};
+  enemy.position=at(7);
+  const before=enemy.currentHp;
+  summonTurn(b,terrain,hero,returned,r,()=>true);
+  assert.equal(b.webbing,undefined);
+  assert.ok(r.events.some(e=>e.message?.includes("escapes spider webbing")));
+  assert.ok(enemy.currentHp<before,"the difficult-terrain route leaves room for an attack");
 });

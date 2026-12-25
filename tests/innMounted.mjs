@@ -2088,3 +2088,91 @@ test("remounting an established independent mount spends rider movement and keep
   assert.deepEqual(b.position,at(1));
   assert.equal(b.initiative.combatants.filter(a=>a.id==="inn-mount").length,1);
 });
+
+function independentDeparture({mountHp=13,shield=false,mountedCombatant=false}={}){
+  const {pc,b,run}=setup();
+  if(mountedCombatant)pc.classFeatures={feats:["Mounted Combatant"]};
+  if(shield){
+    pc.class="wizard";
+    pc.spells={prepared:["Shield"],slotsMax:{1:1},slotsUsed:{}};
+  }
+  b.position=at(1);
+  const [watcher]=b.frame.enemies;
+  watcher.position=at(0);
+  watcher.conditions=[{id:"invisibility",name:"Invisibility",duration:-1}];
+  b.frame.enemies.push({id:"prey",position:at(5),conditions:[],currentHp:60,temporaryHp:0});
+  b.monsters.push({...b.monsters[0],id:"prey",name:"Distant Goblin"});
+  b.initiative.combatants[0].initiative=22;
+  b.initiative.combatants[1].initiative=8;
+  b.initiative.combatants.push({id:"prey",name:"Distant Goblin",type:"enemy",initiative:6,isActive:true});
+  run({...mount,independent:true},12);
+  b.mount.hp=mountHp;
+  run({kind:"end"});
+  return {pc,b};
+}
+
+test("an independent mount can provoke and take the opportunity hit before its edge",()=>{
+  for(const falls of [false,true]){
+    const {pc,b}=independentDeparture({mountHp:falls?4:13});
+    const {events}=advanceBattle(b,terrain,pc,{kind:"advance"},s=>s===20?10:Math.min(s,6));
+    assert.equal(events.filter(e=>e.message?.includes("Opportunity attack")).length,1);
+    assert.equal(b.mount.hp,falls?0:5);
+    assert.equal(b.frame.hp,50);
+    assert.equal(b.mount.riding,!falls);
+    assert.deepEqual(b.spentReactions,["e"]);
+    assert.deepEqual(b.position,at(falls?1:4));
+    assert.deepEqual(b.mount.position,b.position);
+    assert.equal(b.mount.movement,falls?0:15);
+    assert.equal(events.some(e=>e.name?.includes("Hooves")),!falls);
+    assert.equal(b.resources.features["mount:damage:horse"],falls?13:8);
+    assert.equal(b.resources.features["mount:fallen:horse"],falls?1:undefined);
+    assert.ok(!b.mountWalk);
+  }
+});
+
+test("an enemy can choose a weaker visible rider but cannot provoke from the rider alone",()=>{
+  for(const invisibleMount of [false,true]){
+    const {pc,b}=independentDeparture();
+    b.frame.hp=10;
+    if(invisibleMount)b.mountWards=[{id:"mount:horse",conditions:[
+      {id:"invisibility",name:"Invisibility",duration:-1,source:pc.id},
+    ]}];
+    const {events}=advanceBattle(b,terrain,pc,{kind:"advance"},s=>s===20?10:2);
+    assert.equal(events.filter(e=>e.message?.includes("Opportunity attack")).length,invisibleMount?0:1);
+    assert.equal(b.frame.hp,invisibleMount?10:6);
+    assert.equal(b.mount.hp,13);
+    assert.deepEqual(b.mount.position,at(4));
+    assert.deepEqual(b.spentReactions??[],invisibleMount?[]:["e"]);
+  }
+});
+
+test("Mounted Combatant redirects an independent departure hit, then Shield resumes exactly once after reload",()=>{
+  const {pc,b}=independentDeparture({shield:true,mountedCombatant:true});
+  const {events}=advanceBattle(b,terrain,pc,{kind:"advance"},s=>s===20?10:1);
+  assert.equal(b.phase,"reaction");
+  assert.equal(b.pending.shield,1);
+  assert.equal(b.pending.attackerId,"e");
+  assert.equal(b.initiative.combatants[b.initiative.currentIndex].id,"inn-mount");
+  assert.equal(b.mount.movement,0);
+  assert.equal(b.frame.hp,50);
+  assert.equal(b.mount.hp,13);
+  assert.deepEqual(b.mountWalk.path,[at(2),at(3),at(4)]);
+  assert.deepEqual(b.position,at(1));
+  assert.deepEqual(b.spentReactions,["e"]);
+  assert.ok(events.some(e=>e.message?.includes("redirected to rider")));
+  const restored=JSON.parse(JSON.stringify(b)),restoredPc=structuredClone(pc);
+  const resolve=(state,character)=>advanceBattle(state,terrain,character,{kind:"react",choice:"shield"},()=>{
+    assert.equal(state.mount.position.q,4,"the opportunity attack rerolled before the mount moved");
+    return 1;
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(resolve(restored,restoredPc))),JSON.parse(JSON.stringify(resolve(b,pc))));
+  assert.equal(restored.phase,"others");
+  assert.deepEqual(restored.position,at(4));
+  assert.deepEqual(restored.mount.position,at(4));
+  assert.equal(restored.mount.movement,15);
+  assert.equal(restored.movement,15);
+  assert.equal(restored.frame.hp,50);
+  assert.equal(restoredPc.spells.slotsUsed[1],1);
+  assert.equal(restored.initiative.combatants[restored.initiative.currentIndex].id,"e");
+  assert.ok(!restored.mountWalk);
+});

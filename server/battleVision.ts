@@ -1,3 +1,4 @@
+import {innHalflingLucky,pipId} from "./innHalflingLucky";
 import {heroSunlightSensitivity} from "./innSunlight";
 import {hexDistance} from "@shared/combatAI";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
@@ -204,9 +205,9 @@ export function attackVision(b:Battle,from:Actor,to:Actor,heroId?:string){
   // Neither feature supplies sight for targeting, parrying or reactions.
   const expert=b.rules?.edition==="2014"&&b.levels?.[0]>=18;
   const feralSenses=from.id==="player"?b.feralSenses:expert&&from.id==="companion-lirael-whisper";
-  const elusive=to.id==="player"?b.elusive:expert&&to.id==="companion-pip-nimblefingers";
+  const elusive=to.id==="player"?b.elusive:expert&&to.id===pipId;
   return {feralSenses,elusive,mounted:!!mount,smaller,fearVisible:visibleFear(b,from,heroId),attackerSees:sees(b,from,to,senses),defenderSees:sees(b,to,from),parry,
-    ignoresBlur:b.rules?.edition==="2014"&&(senses.blindsight||senses.trueSight)};
+    halflingLucky:innHalflingLucky(b,from.id),ignoresBlur:b.rules?.edition==="2014"&&(senses.blindsight||senses.trueSight)};
 }
 
 export function heroAttackVision(b:Battle,hero:Character,from:Actor,to:Actor,melee=false){
@@ -214,7 +215,7 @@ export function heroAttackVision(b:Battle,hero:Character,from:Actor,to:Actor,mel
   const sheet=resolveCharacter(hero);
   const mountedCombatant=melee&&b.rules.edition==="2014"&&vision.smaller&&
     !cannotAct(active(from.conditions))&&sheet.feats.has("mounted combatant");
-  return {...vision,mountedCombatant,halflingLucky:from.id==="player"&&sheet.halflingLucky,
+  return {...vision,mountedCombatant,halflingLucky:innHalflingLucky(b,from.id,hero),
     sunlightSensitivity:heroSunlightSensitivity(b,hero,to.position)};
 }
 

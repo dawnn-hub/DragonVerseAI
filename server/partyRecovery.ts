@@ -4,7 +4,7 @@ import {getSpellSlots} from "@shared/spellcasting";
 import {innParty} from "@shared/innParty";
 import {getScaledAbilityScores,NPC_CLASS_TEMPLATES} from "@shared/npcCompanions";
 import {getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
-import {corpseDeadline,hitDie,restMember,type AllyVitals,type InnRoster,type InnVitals} from "@shared/expedition";
+import {corpseDeadline,hitDie,hourMs,restMember,type AllyVitals,type InnRoster,type InnVitals} from "@shared/expedition";
 import {active,cannotAct,createResolver,revivalPenalty,validRevivalPenalty,type Die,type Trace} from "@shared/rulesEngine/resolution";
 import {sing} from "@shared/rulesEngine/songOfRest";
 import type {Battle,Setup} from "@shared/rulesEngine/battle";
@@ -144,7 +144,7 @@ export function finishSaves(b:Battle,hero:Character,die:Die,events:Trace){
     const skill=skills?.medicine??skills?.Medicine;
     const bonus=npc?getAbilityMod(stats(npc.class,npc.level).wis):
       getAbilityMod(hero.wis)+getProficiencyBonus(hero.level)*(skill?.expertise?2:skill?.proficient?1:0);
-    stabilize(b,r,turn.name,needsAid()!,bonus,a,hero.id);
+    stabilize(b,r,turn.name,needsAid()!,bonus,a,hero);
   }
   finishRevivalClock(b,settled);
   if(dead(b,"player")&&b.phase==="won")b.phase="lost";
@@ -186,16 +186,20 @@ export function recordParty(b:Battle,prior:InnVitals|null|undefined,die:Die,even
     const revival=closed&&classic?leaveRevival(b,a.id,now):!classic&&!hp?old?.revival:undefined;
     const corpse=closed&&classic?leaveCorpse(b,a.id,now):!classic&&!hp?old?.corpse:undefined;
     const penalty=classic?revivalPenalty(a.conditions):validRevivalPenalty(old?.revivalPenalty);
+    const fall=b.deathSaves?.[a.id];
+    const wakeHours=timer(a.id,hp,old?.wakeHours);
+    const stableDeadline=old?.wakeAt&&(!priorFalls||fall&&priorFalls.has(fall))?old.wakeAt:undefined;
+    const wakeAt=wakeHours?(stableDeadline??(classic&&now!==undefined?now+wakeHours*hourMs:undefined)):undefined;
     allies[a.id]={hp,spent,...budget,...(revival?{revival}:{}),...(corpse?{corpse}:{}),
       ...(penalty?{revivalPenalty:penalty}:{}),
-      fallen:hp?undefined:b.deathSaves?.[a.id],wakeHours:timer(a.id,hp,old?.wakeHours)};
+      fallen:hp?undefined:fall,wakeHours,...(wakeAt?{wakeAt}:{})};
   }
   const wakeHours=timer("player",b.frame.hp);
   events.push(...r.events);
   return {allies,wakeHours};
 }
 
-function wake(member:AllyVitals,hours:number){
+function wake(member:AllyVitals,hours:number,now?:number){
   if(hours>=1){
     // Upgrade a trusted legacy minute before resting clears it. An old
     // death without a clock never gets a fresh ten-day window.
@@ -207,35 +211,53 @@ function wake(member:AllyVitals,hours:number){
     delete member.revival;
   }
   if(member.hp||member.fallen?.dead||!member.fallen?.stable||!member.wakeHours)return;
-  member.wakeHours-=hours;
-  if(member.wakeHours>0)return;
+  if(member.wakeAt!==undefined&&now!==undefined){
+    if(member.wakeAt>now)return;
+  }else{
+    member.wakeHours-=hours;
+    if(member.wakeHours>0){
+      if(now!==undefined)member.wakeAt=now+member.wakeHours*hourMs;
+      return;
+    }
+  }
   member.hp=1;
   delete member.wakeHours;
+  delete member.wakeAt;
   delete member.fallen;
 }
 
-// Trance advances time for the expedition. Only the hero takes this rest.
-export function waitThroughTrance(hero:Character,v:InnVitals){
+// Advancing the clock is separate from completing a rest. A stabilized
+// recruit who wakes during a rest still lacks that rest's eligibility.
+export function advanceRecruitTime(heroLevel:number,v:InnVitals,hours:number,now?:number){
   const events:Trace=[];
   if(!v.allies)return events;
   v.allies={...v.allies};
-  const names=new Map(innParty(hero.level).map(npc=>["companion-"+npc.id,npc.name]));
-  for(const [id,old] of Object.entries(v.allies)){
-    const ally={...old};
-    wake(ally,4);
-    v.allies[id]=ally;
-    if(!old.hp&&ally.hp)events.push({kind:"effect",message:(names.get(id)??"A stabilized recruit")+" wakes with 1 HP."});
+  for(const npc of innParty(heroLevel)){
+    const id="companion-"+npc.id;
+    const old=v.allies[id];
+    if(!old||!drainedMaximum(npc.maxHp,id,v.drain))continue;
+    // Only absolute wake deadlines can age through unscheduled game time.
+    if(!hours&&(!old.wakeAt||now===undefined||old.wakeAt>now))continue;
+    const member={...old};
+    wake(member,hours,now);
+    v.allies[id]=member;
+    if(!old.hp&&member.hp)events.push({kind:"effect",message:npc.name+" wakes with 1 HP."});
   }
   return events;
 }
 
-export function waitForRecovery(v:InnVitals){
+// Trance advances time for the expedition. Only the hero takes this rest.
+export function waitThroughTrance(hero:Character,v:InnVitals,now?:number){
+  return advanceRecruitTime(hero.level,v,4,now);
+}
+
+export function waitForRecovery(v:InnVitals,now?:number){
   if(v.hp||!v.wakeHours)throw new RangeError("No stable hero awaiting recovery");
-  for(const ally of Object.values(v.allies??{}))wake(ally,v.wakeHours);
+  for(const ally of Object.values(v.allies??{}))wake(ally,v.wakeHours,now!==undefined?now+v.wakeHours*hourMs:undefined);
   return {...v,hp:1,wakeHours:undefined};
 }
 
-export function restAllies(hero:Character,v:InnVitals,long:boolean,edition:"2014"|"2024",die:Die){
+export function restAllies(hero:Character,v:InnVitals,long:boolean,edition:"2014"|"2024",die:Die,now?:number){
   const r=createResolver(die);
   for(const npc of innParty(hero.level)){
     const id="companion-"+npc.id,member=v.allies?.[id];
@@ -244,7 +266,7 @@ export function restAllies(hero:Character,v:InnVitals,long:boolean,edition:"2014
     member.hp=Math.min(member.hp,cap);
     if(!cap)continue;
     if(!member.hp){
-      wake(member,long?8:1);
+      wake(member,long?8:1,edition==="2014"?now:undefined);
       if(member.hp)r.events.push({kind:"effect",message:npc.name+" wakes with 1 HP."});
       continue;
     }

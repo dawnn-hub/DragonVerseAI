@@ -1,3 +1,4 @@
+import {innHalflingLucky,pipId} from "./innHalflingLucky";
 import {loseHeroismPool} from "./innHeroism";
 import {wardDeath} from "./innDeathWardHit";
 import {lifeLevel,preserveOption,restoreLife} from "./lifeDomain";
@@ -216,7 +217,7 @@ export function partySave(b:Battle,hero:Character,r:Engine,id:string,label:strin
       if(condition==="frightened"&&traits.some(t=>t&&t.braveHalfling))advantage="Brave";
       if(condition==="charmed"&&traits.some(t=>t&&t.feyAncestry))advantage="Fey Ancestry";
     }
-    if(ally&&id==="companion-pip-nimblefingers"&&condition==="frightened")advantage="Brave";
+    if(ally&&id===pipId&&condition==="frightened")advantage="Brave";
     if(ally&&id==="companion-lirael-whisper"&&condition==="charmed")advantage="Fey Ancestry";
     if(stat==="wis"){
       // The base save already includes equipment, primary class and sheet
@@ -224,7 +225,7 @@ export function partySave(b:Battle,hero:Character,r:Engine,id:string,label:strin
       const trained=(hero.proficiencies as CharacterProficiencies|null)?.savingThrows?.includes("wis")||
         ["cleric","druid","paladin","warlock","wizard"].includes(hero.class.toLowerCase());
       const level=id==="player"&&!trained&&resolveCharacter(hero).levels.rogue>=15?hero.level:
-        ally&&id==="companion-pip-nimblefingers"?b.levels?.[0]:0;
+        ally&&id===pipId?b.levels?.[0]:0;
       if(level>=15){
         bonus+=getProficiencyBonus(level);
         label+=" · Slippery Mind";
@@ -232,10 +233,11 @@ export function partySave(b:Battle,hero:Character,r:Engine,id:string,label:strin
     }
   }
   const total=bonus+aura(b,hero,id,r);
-  if(r.save(label,stat,total,dc,list,cover,advantage,ally?inspiration(b,ally,r):undefined))return true;
+  const lucky=innHalflingLucky(b,id,hero);
+  if(r.save(label,stat,total,dc,list,cover,advantage,ally?inspiration(b,ally,r):undefined,lucky))return true;
   const fighter=resolveCharacter(hero).levels.fighter;
   if(id!=="player"||!b.effects?.indomitable||!(fighter>=9)||spent(b,"indomitable")>=1+Number(fighter>=13)+Number(fighter>=17))return false;
   if(["str","dex"].includes(stat)&&["unconscious","paralyzed","hold_person","stunned","petrified"].some(k=>active(list).has(k)))return false;
   spend(b,"indomitable");delete b.effects.indomitable;
-  return r.save(label+" · Indomitable",stat,total+(b.rules.edition==="2024"?fighter:0),dc,list,cover,advantage);
+  return r.save(label+" · Indomitable",stat,total+(b.rules.edition==="2024"?fighter:0),dc,list,cover,advantage,undefined,lucky);
 }

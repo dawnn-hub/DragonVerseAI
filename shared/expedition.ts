@@ -8,7 +8,7 @@ export type AllyVitals={
   corpse?:RevivalWindow;
   revivalPenalty?:number;
   hp:number;spent:number;used:Record<string,number>;wind:boolean;
-  fallen?:import("./combat").DeathSaveState;wakeHours?:number;
+  fallen?:import("./combat").DeathSaveState;wakeHours?:number;wakeAt?:number;
 };
 // Return the ten-day deadline from recorded game time. Older records
 // with a trusted one-minute clock still give an exact time of death.

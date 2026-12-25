@@ -2020,7 +2020,7 @@ export default function EchoingThreshold() {
   const {data:ledger,refetch:refreshLedger}=useQuery<{resources:Battle["resources"];vitals?:InnVitals;clock:RestClock;active:string|null}>({
     queryKey:["inn-recovery",id],enabled:!!id&&!combatState&&(gameMode==="inn"||gameMode==="exploration"),staleTime:0,refetchOnMount:"always",
     queryFn:async()=>{
-      const response=await fetch("/api/threshold/"+id+"/recovery",{cache:"no-store"});
+      const response=await fetch("/api/threshold/"+id+"/recovery"+(rules.edition==="2024"?"?edition=2024":""),{cache:"no-store"});
       if(!response.ok)throw Error("Could not retrieve Inn resources");
       return response.json();
     }

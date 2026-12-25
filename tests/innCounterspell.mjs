@@ -307,7 +307,9 @@ test("2014 Counterspell applies Halfling Lucky then Guidance only to a check the
     b.frame.focus={spellName:"Guidance",spellLevel:0,roundsCast:0};
     const dice=[1,face],events=advanceBattle(b,map,pc,{kind:"counter",tier:3},
       sides=>sides===20?(dice.shift()??20):guide??1).events;
-    assert.deepEqual(events.filter(e=>e.sides===20&&/Counterspell check|Halfling Lucky/.test(e.name)).map(e=>e.faces),[[1],[face]]);
+    const check=events.find(e=>e.sides===20&&e.name.includes("Counterspell check"));
+    assert.deepEqual(check.faces,[face]);
+    assert.deepEqual(check.reroll,{source:"Halfling Lucky",index:0,from:1,to:face});
     assert.equal(events.some(e=>e.name?.startsWith("Guidance · ")),!!guide);
     assert.equal(b.frame.hp===150,interrupted);
     assert.equal(!!b.frame.focus,!guide);

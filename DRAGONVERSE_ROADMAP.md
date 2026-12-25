@@ -4,6 +4,15 @@ The first playable target is a two-hour single-player adventure from the Inn, al
 
 ## Current handoff
 
+### Inn combat, December 25, after 10a48de
+
+- An independent mount plans around opportunity attacks when it can reach an equally useful position. It can take a provoking route if that gets it closer. The 2014 opponent chooses a legal rider or mount target, and Mounted Combatant can redirect. A rider's reaction prompt saves the original path and completed steps, then resumes that edge without rerolling the attack or restarting Trampling Charge. See the [2014 mounted combat rules](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/combat#ControllingaMount).
+- [Freedom of Movement](https://www.dndbeyond.com/spells/2116-freedom-of-movement) can cover a conscious horse or summoned spirit. The mount's ward governs the pair's mounted terrain cost. The protected creature can spend five feet of its own movement to escape physical webbing, and magical restraint does not stop it while protected. The spell's own tier and remaining duration survive travel with the same animal or continuing spirit.
+- [Halfling Lucky](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/races#HalflingTraits) also covers standard and concentration saves, death saves, Athletics, Acrobatics, Medicine, Web escape, scouting and abjuration checks where those Inn actions roll. Pip gets the same ancestry benefit in the Inn, including initiative and weapon attacks. The free replacement is automatic and the saved roll retains both values.
+- A stabilized 2014 recruit regains 1 HP when their saved game-time deadline passes. The original d4 wake roll commits with the battle receipt. Field casts and rest advance recovery using the same clock. Only a recruit awake when the rest starts is eligible to recover rest resources. See the [2014 rules for stabilizing a creature](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/combat#StabilizingaCreature).
+- All 847 combat checks passed with zero skips, and TypeScript and the production build passed. Disposable PostgreSQL verified mounted Shield retries, Freedom of Movement travel, Lucky and character sheet updates, retreat and stable recovery, Trance, roster and generated encounter continuity, and Greater Restoration replay.
+- **Combat remains incomplete.** Open work includes pre-battle mounting and surprise, underwater rules and additional field spell targets, actual mid-rest interruptions, broader spell and summon mechanics, deeper reaction chains, and the complete playable Inn campaign audit. The forest pass remains gated.
+
 ### Inn combat, December 25, after d39491d
 
 - [Halfling Lucky](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/races#HalflingTraits) reads the current character sheet in 2014 Inn combat. The Inn automatically replaces one natural 1 on a supported hero attack or opening initiative. It then applies [advantage or disadvantage](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/using-ability-scores#AdvantageandDisadvantage) to the resulting faces. The replacement and its result are in the saved roll trace.
