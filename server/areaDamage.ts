@@ -1,3 +1,6 @@
+import {crossesForce} from "@shared/rulesEngine/cover";
+import {mountedArea} from "./mounted";
+import {summonSave} from "./summons";
 import {igniteWeb} from "./zoneRestraints";
 import {zoneEnter} from "./spellZones";
 import {getHexNeighbors,hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
@@ -45,6 +48,7 @@ export function friendlyArea(b:Battle,hero:Character,r:ReturnType<typeof createR
     if(stat){
       let bonus=0;
       if(player)bonus=wildSave(b,stat)??calculateSavingThrow(hero,stat);
+      else if(b.summons?.ids.includes(a.id))bonus=summonSave(b,a,stat)!;
       else if(npc){
         const cls=NPC_CLASS_TEMPLATES[npc.class.toLowerCase()];
         const stats=getScaledAbilityScores(cls.baseStats,cls.primaryAbility,npc.level);
@@ -64,6 +68,11 @@ export function friendlyArea(b:Battle,hero:Character,r:ReturnType<typeof createR
     hits.push({a,label,half:saved||!!evasion,max:npc?.maxHp??entry?.maxHp??Infinity});
   }
 
+  const mount=b.mount;
+  if(!onlyId&&mount?.hp&&contains(mount.position)){
+    const cover=coverBetween(b,origin,mount.position);
+    if(cover!=="total"||around?.(mount.position))mountedArea(b,hero,r,spell,shared,dc,cover==="total"?0:cover);
+  }
   for(const {a,label,half,max} of hits){
     if(a.id==="player"){
       hurtHero(b,hero,{attacker:enemyCaster??hero.name,attack:name,dice,damageType:type,critical:false,
@@ -106,7 +115,7 @@ export function thunderwavePush(b:Battle,terrain:Record<string,number>,pushed:Se
       };
       const next=getHexNeighbors(a.position.q,a.position.r)
         .filter(p=>hexDistance(origin,p)===d+i).sort((u,v)=>error(u)-error(v))[0];
-      if(!next||!terrain[key(next)]||occupied.has(key(next)))break;
+      if(!next||!terrain[key(next)]||occupied.has(key(next))||crossesForce(b,a.position,next))break;
       occupied.delete(key(a.position));
       const prior=a.position;
       a.position=next;

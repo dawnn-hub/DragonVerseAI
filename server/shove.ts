@@ -1,3 +1,4 @@
+import {crossesForce} from "@shared/rulesEngine/cover";
 import {zoneEnter} from "./spellZones";
 import {hexDistance} from "@shared/combatAI";
 import {contest,freeHand,hold,smallHero} from "./grapple";
@@ -13,6 +14,7 @@ export function specialAttack(b:Battle,map:Record<string,number>,hero:Character,
   const a=f.enemies.find(e=>e.id===c.target&&e.currentHp>0);
   const def=b.monsters.find(e=>e.id===c.target);
   if(!a||!def||hexDistance(a.position,b.position)!==1)throw new RangeError("Select an enemy within 5 ft");
+  if(crossesForce(b,b.position,a.position))throw new RangeError("Wall of Force blocks the target");
   const m=MONSTER_REGISTRY[def.template],ids=active(a.conditions);
   const grapple=c.kind==="grapple";
   if(["Huge","Gargantuan"].includes(m.size)||smallHero(hero)&&m.size==="Large")throw new RangeError("Target is too large");
@@ -22,7 +24,7 @@ export function specialAttack(b:Battle,map:Record<string,number>,hero:Character,
     if(!freeHand(hero))throw new RangeError("Free a hand to grapple");
     if(ids.has("grappled")||m.conditionImmunities.includes("grappled"))throw new RangeError("Target cannot be grappled");
   }else if(c.mode==="push"){
-    if(!map[key(dest)]||[...f.party,...f.enemies].some(x=>x.currentHp&&key(x.position)===key(dest)))
+    if(!map[key(dest)]||crossesForce(b,a.position,dest)||[...f.party,...f.enemies].some(x=>x.currentHp&&key(x.position)===key(dest)))
       throw new RangeError("No open hex directly behind the target");
   }else if(ids.has("prone")||m.conditionImmunities.includes("prone")){
     throw new RangeError("Target is already prone or immune");

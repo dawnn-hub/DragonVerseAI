@@ -36,7 +36,7 @@ function targets(b:Battle,hero:Character){
     })
   })).filter(t=>t.effects.length);
   const z=b.spellZone;
-  if(z&&z.rounds>0&&f.focus?.spellName===z.name)entries.push({
+  if(z&&z.name!=="wall of force"&&z.rounds>0&&f.focus?.spellName===z.name)entries.push({
     id:zoneId,name:"Spell area",position:z.center,
     effects:[{tier:z.tier,name:z.name,condition:{id:z.name,name:z.name,source:hero.id,duration:z.rounds}}]
   });

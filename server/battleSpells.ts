@@ -1,3 +1,4 @@
+import {conjure,summonSpaces} from "./summons";
 import {cleanupZone} from "./zoneRestraints";
 import {validateDispel,dispel} from "./dispel";
 import {mageShield,enemyCounter} from "./counterspell";
@@ -168,12 +169,13 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
   const healing=spell.type==="healing"&&spell.healing&&spell.healing.dice>0&&!spell.concentration;
   const word=grant&&(name==="power word kill"||name==="power word stun");
   const zone=isZone(name,b.rules.edition);
+  const summoning=name==="conjure animals"&&b.rules.edition==="2014";
   const aura=zone&&name==="spirit guardians";
   if(aura)requireRule(c.target==="player"&&!c.center&&!c.targets,"Spirit Guardians surrounds the caster");
-  else requireRule(zone?c.target==="ground"&&c.center&&!c.targets:!c.center,"Choose a ground point only for persistent areas");
+  else requireRule(zone||summoning?c.target==="ground"&&c.center&&!c.targets:!c.center,"Choose a ground point only for persistent areas");
   const witch=name==="witch bolt"&&b.rules.edition==="2014";
   const dispelling=name==="dispel magic"&&b.rules.edition==="2014";
-  requireRule(witch||dispelling||zone||word||status||healing||damage&&damage.dice>0&&!spell.concentration&&
+  requireRule(summoning||witch||dispelling||zone||word||status||healing||damage&&damage.dice>0&&!spell.concentration&&
     (spell.save||spell.attackType==="ranged"||spell.attackType==="melee"||name==="magic missile"),"This spell needs additional rules. No slot spent.");
   // Resolve perception and counterspells once, at casting time. A later
   // release spends only a reaction and never consumes another component.
@@ -207,6 +209,13 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
       return true;
     }
     return false;
+  }
+  if(summoning){
+    requireRule(!hold&&c.center,"Choose a visible space for Conjure Animals");
+    const spaces=summonSpaces(b,terrain,c.center,tier,limit);
+    if(!payAndCounter())conjure(b,r,spaces,tier,meta?.name==="Extended Spell"?1200:600);
+    f.conditions=f.conditions.filter(s=>s.id!=="invisibility");
+    return r.events;
   }
   if(dispelling){
     requireRule(!hold&&!c.targets&&!c.center,"Dispel Magic needs one target");
@@ -264,7 +273,7 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
   const origin=area&&!selfRange&&!friend?target.position:b.position;
   if(name==="mass cure wounds"&&b.rules.edition==="2024")
     requireRule(sees(b,self,{id:"center",position:target.position,conditions:[]}),"You must see the center of the healing area");
-  const around=area&&name==="fireball"&&b.rules.edition==="2014"?spread(b.sight,origin,area.size):undefined;
+  const around=area&&name==="fireball"&&b.rules.edition==="2014"?spread(b.sight,origin,area.size,b):undefined;
   let targets=[target];
   const projectiles=projectileCount(name,tier,hero.level);
   if(c.targets!==undefined){
@@ -311,7 +320,7 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
     for(const foe of extra){
       if(targets.length>=holdCount)break;
       if(!foe||b.deathSaves?.[foe.id]?.dead||!eligible(foe)||
-          feet(b.position,foe.position)>reach||!seen(foe)){
+          feet(b.position,foe.position)>reach||!seen(foe)||coverBetween(b,b.position,foe.position)==="total"){
         requireRule(!c.targets,"Choose eligible, visible targets in range for "+holdLabel);
         continue;
       }

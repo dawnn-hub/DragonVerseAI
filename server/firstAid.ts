@@ -23,7 +23,7 @@ export function dying(b:Battle,id:string){
 // combatant to initiative. Stop only when nobody can still get back up.
 export function defeated(b:Battle){
   return dead(b,"player")||(!b.frame.hp&&!dying(b,"player")&&
-    b.frame.party.every(a=>!a.currentHp&&!dying(b,a.id)));
+    b.frame.party.every(a=>b.summons?.ids.includes(a.id)||!a.currentHp&&!dying(b,a.id)));
 }
 
 export function stabilize(b:Battle,r:Engine,actor:string,target:Actor,bonus:number,conditions:Frame["conditions"]){

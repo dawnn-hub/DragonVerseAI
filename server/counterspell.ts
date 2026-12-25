@@ -1,3 +1,4 @@
+import {crossesForce} from "@shared/rulesEngine/cover";
 import type {Character,ClassFeatures} from "@shared/schema";
 import type {Battle,Frame} from "@shared/rulesEngine/battle";
 import {active,cannotAct,type createResolver} from "@shared/rulesEngine/resolution";
@@ -16,7 +17,7 @@ import {applyEnemySpell,planEnemySpell} from "./enemySpells";
 type Actor=Frame["enemies"][number];
 type Engine=ReturnType<typeof createResolver>;
 const mage=(b:Battle,a:Actor)=>b.monsters.some(m=>m.id===a.id&&m.template==="mage");
-const within=(b:Battle,a:Actor,feet:number)=>hexDistance(a.position,b.position)*5<=feet;
+const within=(b:Battle,a:Actor,feet:number)=>hexDistance(a.position,b.position)*5<=feet&&!crossesForce(b,a.position,b.position);
 // Per-actor expenditure is part of the persisted battle. Counterspell and
 // Fireball draw from the same three third-level slots.
 const slot=(a:Actor,tier:number)=>"mage:"+a.id+":"+tier;
@@ -67,7 +68,7 @@ export function guardTiers(b:Battle,hero:Character){
     if(!mage(b,a)||!a.currentHp||b.spentReactions?.includes(a.id))continue;
     const ids=active(a.conditions);
     if(cannotAct(ids)||ids.has("surprised")||ids.has("slow")||ids.has("no_reactions"))continue;
-    const counter=remaining(b,a,3)>0&&sees(b,a,observer(b));
+    const counter=remaining(b,a,3)>0&&within(b,a,60)&&sees(b,a,observer(b));
     const shield=!ids.has("silenced")&&!ids.has("shield")&&[1,2,3,4,5].some(t=>remaining(b,a,t)>0);
     if(counter||shield){
       const tiers=choices(b,hero,a).tiers;

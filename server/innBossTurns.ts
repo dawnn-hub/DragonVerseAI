@@ -4,7 +4,7 @@ import {MONSTER_REGISTRY,type MonsterAttack} from "@shared/innMonsters";
 import {getHexNeighbors,hexDistance} from "@shared/combatAI";
 import {approach,key,type Battle,type Frame} from "@shared/rulesEngine/battle";
 import {active,cannotAct,type createResolver} from "@shared/rulesEngine/resolution";
-import {coverBetween} from "@shared/rulesEngine/cover";
+import {crossesForce,coverBetween} from "@shared/rulesEngine/cover";
 import {sees} from "./battleVision";
 
 type Actor=Frame["enemies"][number];
@@ -60,7 +60,7 @@ export function bossTurn(b:Battle,map:Record<string,number>,r:Engine,h:Hooks){
   const occupied=()=>[...h.targets(),...b.frame.enemies].map(x=>x.position);
   function free(t:Actor){
     const taken=new Set(occupied().map(key));
-    return getHexNeighbors(t.position.q,t.position.r).filter(p=>map[key(p)]&&!taken.has(key(p)));
+    return getHexNeighbors(t.position.q,t.position.r).filter(p=>map[key(p)]&&!taken.has(key(p))&&!crossesForce(b,t.position,p));
   }
   function shift(t:Actor,p:Actor["position"]){
     const prior=t.position;
@@ -189,7 +189,7 @@ export function bossTurn(b:Battle,map:Record<string,number>,r:Engine,h:Hooks){
         if(phase>=2)attack("Life Drain","necrotic",5,true);
         if(range>5&&!active(a.conditions).has("restrained")&&!active(a.conditions).has("grappled")){
           const path=approach(a.position,t.position,map,occupied(),15);
-          add("Move",!!path.cost,()=>shift(a,path.pos));
+          add("Move",!!path.cost&&!path.steps.some((p,i)=>crossesForce(b,i?path.steps[i-1]:a.position,p)),()=>shift(a,path.pos));
         }
         break;
       }

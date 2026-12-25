@@ -512,6 +512,8 @@ export function SoloExploration({
           const area=combatState.spellZone;
           for(const h of zone.hexes.values())if(h.isWalkable){
             const p={q:h.q-origin.q,r:h.r-origin.r};
+            if(area?.name==="wall of force"&&
+              (hexDistance(p.q,p.r,area.center.q,area.center.r)<=2)!==(hexDistance(combatWorldPos.q-origin.q,combatWorldPos.r-origin.r,area.center.q,area.center.r)<=2))continue;
             const difficult=area&&!area.burned?.includes(movementKey(p))&&(["web","entangle"].includes(area.name)?
               inArea(area.center,area.center,p,{type:"square",size:20}):
               ["hunger of hadar","spike growth"].includes(area.name)&&hexDistance(p.q,p.r,area.center.q,area.center.r)<=4)
@@ -1029,7 +1031,7 @@ export function SoloExploration({
       for(let dq=-3;dq<=3;dq++)for(let dr=-3;dr<=3;dr++)
         if(!hazard.burned?.includes(movementKey({q:hazard.center.q+dq,r:hazard.center.r+dr}))&&inArea({q,r},{q,r},{q:q+dq,r:r+dr},{type:"square",size:20}))
           footprint.add(hexKey(q+dq,r+dr));
-    const radius=hazard.name==="spirit guardians"?3:["spike growth","hunger of hadar"].includes(hazard.name)?4:0;
+    const radius=hazard.name==="wall of force"?2:hazard.name==="spirit guardians"?3:["spike growth","hunger of hadar"].includes(hazard.name)?4:0;
     if(radius)for(let dq=-radius;dq<=radius;dq++)for(let dr=-radius;dr<=radius;dr++)
       if(hexDistance(0,0,dq,dr)<=radius)footprint.add(hexKey(q+dq,r+dr));
     if(hazard.name==="moonbeam"||hazard.name==="flaming sphere")

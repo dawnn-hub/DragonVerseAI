@@ -19,7 +19,7 @@ type Plan={spell:string;tier:number;center?:Hex;target?:string;targetName?:strin
 // aiming at downed adventurers or repeating a blast after a counter.
 function fireballSafe(b:Battle,a:Actor){
   if(b.round<=1||b.effects?.["mage:"+a.id+":fireball"]||hexDistance(a.position,b.position)>30)return false;
-  const around=spread(b.sight,b.position,20);
+  const around=spread(b.sight,b.position,20,b);
   const exposed=(p:Hex)=>hexDistance(p,b.position)<=4&&
     (coverBetween(b,b.position,p)!=="total"||around(p));
   if(b.frame.enemies.some(e=>e.currentHp&&exposed(e.position)))return false;
@@ -51,7 +51,7 @@ export function planEnemySpell(b:Battle,a:Actor,available:(tier:number)=>boolean
     if(b.round===4&&available(4)&&!ids.has("greater_invisibility")&&!ids.has("faerie_fire"))
       return {spell:"Greater Invisibility",tier:4};
   }
-  const seesHero=!b.effects?.hidden&&b.frame.hp>0&&sees(b,a,observer(b));
+  const seesHero=!b.effects?.hidden&&b.frame.hp>0&&coverBetween(b,a.position,b.position)!=="total"&&sees(b,a,observer(b));
   const lastBlast=b.effects?.["mage:"+a.id+":lastBlast"]??0;
   if(seesHero&&b.rules.edition==="2014"&&b.round>lastBlast+1){
     if(available(5)&&coldSafe(b,a))return {spell:"Cone of Cold",tier:5,center:{...b.position}};
@@ -66,7 +66,7 @@ export function planEnemySpell(b:Battle,a:Actor,available:(tier:number)=>boolean
   if(player&&!active(b.frame.conditions).has("shield"))return missile;
   const distance=(p:Actor)=>hexDistance(p.position,a.position);
   const ally=b.frame.party.filter(p=>p.currentHp>0&&distance(p)<=24&&
-    !active(p.conditions).has("shield")&&sees(b,a,p)).sort((x,y)=>distance(x)-distance(y))[0];
+    !active(p.conditions).has("shield")&&coverBetween(b,a.position,p.position)!=="total"&&sees(b,a,p)).sort((x,y)=>distance(x)-distance(y))[0];
   if(ally)return {...missile,target:ally.id,targetName:b.initiative.combatants.find(t=>t.id===ally.id)?.name??ally.id};
   if(player)return missile;
 }
@@ -88,7 +88,7 @@ export function applyEnemySpell(b:Battle,hero:Character,a:Actor,plan:Plan,r:Engi
     const origin=fireball?center:a.position;
     const contains=fireball?(p:Hex)=>hexDistance(p,center)<=4:coneFootprint(a,center);
     friendlyArea(b,hero,r,area,damage,14,spell,origin,contains,
-      fireball?spread(b.sight,center,20):undefined,undefined,undefined,"Mage");
+      fireball?spread(b.sight,center,20,b):undefined,undefined,undefined,"Mage");
     return;
   }
   if(spell!=="Magic Missile")throw new RangeError("Invalid pending enemy spell");

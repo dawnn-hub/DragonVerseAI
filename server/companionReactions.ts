@@ -1,3 +1,4 @@
+import {crossesForce} from "@shared/rulesEngine/cover";
 import {hexDistance} from "@shared/combatAI";
 import {getAbilityMod} from "@shared/combatStats";
 import {innParty,type Companion} from "@shared/innParty";
@@ -86,7 +87,7 @@ export function companionCounter(b:Battle,hero:Character,r:Engine,caster:Actor,s
   if(b.rules.edition!=="2014")return false;
   for(const a of b.frame.party){
     const npc=available(b,a);
-    if(!npc||!npc.preparedSpells.includes("Counterspell")||hexDistance(a.position,caster.position)>12||!sees(b,a,caster))continue;
+    if(!npc||!npc.preparedSpells.includes("Counterspell")||hexDistance(a.position,caster.position)>12||crossesForce(b,a.position,caster.position)||!sees(b,a,caster))continue;
     // The 2014 spell has a somatic component only, so silence is no bar.
     const tier=cast(b,hero,a,npc,"Counterspell",incoming);
     if(!tier)continue;

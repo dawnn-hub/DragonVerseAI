@@ -40,7 +40,19 @@ Short rests now reconcile secondary Pact Magic expenditure. Song of Rest require
 
 Verification for this batch includes tests/innRestraints.mjs, tests/innRest.mjs, tests/innEnemyCasting.mjs and tests/innScouting.mjs. The disposable PostgreSQL replay in tests/innSpellReplay.mjs verified a concurrent escape retry and a persisted action on reload. This is a partial combat audit. The full campaign playthrough, complete spell and feature coverage, and art gate remain open.
 
-Open combat work includes manual decisions during reactive spell chains, broader enemy spellbooks, generalized Ready triggers, other ongoing spells including Wall of Force, source-specific visibility, mounted combat, summons, additional component data and remaining subclass and monster mechanics. The revised rules remain a preview. No catalog count certifies full rules coverage.
+### Force barriers, allies and reactive damage
+
+Wall of Force uses the 10-foot sphere option. Creatures occupy whole hexes on either side. The barrier blocks physical paths and line of effect while remaining transparent. Misty Step can reach a visible destination across it and Dispel Magic cannot remove it. Panels, domes, vertical positioning and Disintegrate are still open.
+
+Conjure Animals uses the CR 1 group option. The Inn supplies two dire wolves at level 3 and two more per two slot levels. The group rolls initiative and pursues foes automatically. This first implementation uses one hex per wolf and ends at encounter close. Manual commands, additional beast choices, other summoning spells and persistence between encounters are open.
+
+Controlled mounts come from carried inventory. Movement, Dash, Disengage, Dodge, lance handling, falling, direct area damage and injury recovery are supported. The rider shares a hex with the mount. Independent initiative, targeting the mount separately, barding, forced mount movement and ongoing terrain hazards for mounts are open.
+
+Hellish Rebuke is a separate choice after a damaging monster weapon hit, including when the player passes on Shield. A saved reaction cannot repeat damage. Spell and environmental damage triggers, innate ancestry casts and more interrupt chains remain open.
+
+Regression entries include tests/innWall.mjs, tests/innSummons.mjs, tests/innMounted.mjs and tests/innRebuke.mjs. The targeting dialog and existing disposable database replay checks ran separately. End-to-end campaign play and the combat audit are still incomplete.
+
+Open combat work includes manual decisions during reactive spell chains, broader enemy spellbooks, generalized Ready triggers, other ongoing spells, source-specific visibility, additional component data and remaining subclass and monster mechanics. The revised rules remain a preview. No catalog count certifies full rules coverage.
 
 Combat remains the priority. Run `npm run test:combat` for deterministic command, damage, spell, reaction, class, recovery and boss checks. Run `npm run check` separately. On a disposable PostgreSQL server, point TEST_ORIGIN at the test application and run `node --import tsx tests/weaponStrikes.mjs` and `node --import tsx tests/innBosses.mjs` to exercise the HTTP transactions. These tests create accounts and characters.
 

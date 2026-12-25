@@ -1,7 +1,7 @@
 import {expireWebFire,binding,cleanupZone,footprint,restrain} from "./zoneRestraints";
 export {escapeZone,cleanupZone} from "./zoneRestraints";
 import {observer,sees} from "./battleVision";
-import {coverBetween} from "@shared/rulesEngine/cover";
+import {coverBetween,crossesForce} from "@shared/rulesEngine/cover";
 import {getHexNeighbors,hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {getAbilityMod} from "@shared/combatStats";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
@@ -20,10 +20,11 @@ type Zone=NonNullable<Battle["spellZone"]>;
 const bonfire="create bonfire",moon="moonbeam",daggers="cloud of daggers",sphere="flaming sphere";
 const spikes="spike growth",hadar="hunger of hadar";
 const difficult=(z:Zone)=>z.name===spikes||z.name===hadar||binding(z.name);
+const wall="wall of force";
 const witch="witch bolt";
 const guardians="spirit guardians",lightning="call lightning";
 const log=(r:Engine,message:string)=>r.events.push({kind:"effect",message});
-export const isZone=(name:string,edition:string)=>edition==="2014"&&[moon,daggers,bonfire,sphere,guardians,lightning,spikes,hadar,"entangle","web"].includes(name);
+export const isZone=(name:string,edition:string)=>edition==="2014"&&[wall,moon,daggers,bonfire,sphere,guardians,lightning,spikes,hadar,"entangle","web"].includes(name);
 const inside=(z:Zone,p:Hex)=>binding(z.name)?footprint(z,p):hexDistance(z.center,p)<=(difficult(z)?4:z.name===guardians?3:z.name===moon||z.name===sphere?1:0);
 function current(b:Battle){
   const z=b.spellZone;
@@ -66,6 +67,17 @@ export function spikeCost(b:Battle,to:Hex,base:number){
 }
 export function spikeTerrain(b:Battle,map:Record<string,number>,id="player"){
   const z=current(b);
+  if(z?.name===wall){
+    const start=position(b,id);
+    if(!start)return map;
+    const inside=hexDistance(start,z.center)<=2;
+    const accessible:Record<string,number>={};
+    for(const [k,cost] of Object.entries(map)){
+      const [q,r]=k.split(",").map(Number);
+      if((hexDistance({q,r},z.center)<=2)===inside)accessible[k]=cost;
+    }
+    return accessible;
+  }
   if(!z||!difficult(z)||z.unaware?.includes(id))return map;
   const costs={...map};
   for(let q=z.center.q-4;q<=z.center.q+4;q++)for(let r=z.center.r-4;r<=z.center.r+4;r++){
@@ -84,6 +96,13 @@ function protectedFromAura(b:Battle,z:Zone,id:string,p:Hex){
 export function zonePath(b:Battle,id:string,path:Hex[],map:Record<string,number>,budget:number){
   const z=current(b);
   let prior=position(b,id),spent=0;
+  if(z?.name===wall&&prior){
+    for(let i=0;i<path.length;i++){
+      if(crossesForce(b,prior,path[i]))return path.slice(0,i);
+      prior=path[i];
+    }
+    return path;
+  }
   if(z&&difficult(z)){
     for(let i=0;i<path.length;i++){
       spent+=spikeCost(b,path[i],map[key(path[i])]??5);
@@ -230,13 +249,14 @@ export function zoneStart(b:Battle,hero:Character,r:Engine,id:string){
     }
     return restrain(b,hero,r,id);
   }
-  if(z.name==="entangle"||z.name===spikes)return;
+  if(z.name===wall||z.name==="entangle"||z.name===spikes)return;
   if(z.name===witch){checkWitchBolt(b,r.events);return;}
   if(z.name!==bonfire&&z.name!==sphere&&z.name!==lightning)damage(b,hero,r,z,id);
 }
 
 export function zoneEnter(b:Battle,hero:Character,r:Engine,id:string,prior:Hex,teleported=false){
   const z=current(b),p=position(b,id);
+  if(z?.name===wall)return;
   if(z&&binding(z.name))return restrain(b,hero,r,id,prior);
   if(z?.name===witch){checkWitchBolt(b,r.events);return;}
   if(!z||z.name===sphere||z.name===lightning||z.name===hadar||!p||z.entered.includes(id))return;

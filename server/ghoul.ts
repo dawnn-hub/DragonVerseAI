@@ -1,3 +1,4 @@
+import {summonSave} from "./summons";
 import {calculateSavingThrow,getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
 import {innParty} from "@shared/innParty";
 import {getScaledAbilityScores,NPC_CLASS_TEMPLATES} from "@shared/npcCompanions";
@@ -14,6 +15,10 @@ const source="Ghoul claws";
 
 function check(b:Battle,hero:Character,id:string,r:Engine){
   if(id==="player")return partySave(b,hero,r,id,hero.name,"con",wildSave(b,"con")??calculateSavingThrow(hero,"con"),10,b.frame.conditions);
+  if(b.summons?.ids.includes(id)){
+    const wolf=b.frame.party.find(p=>p.id===id)!;
+    return partySave(b,hero,r,id,"Dire Wolf","con",summonSave(b,wolf,"con")!,10,wolf.conditions);
+  }
   const npc=innParty(b.levels[0]).find(p=>"companion-"+p.id===id)!;
   const t=NPC_CLASS_TEMPLATES[npc.class.toLowerCase()];
   const stats=getScaledAbilityScores(t.baseStats,t.primaryAbility,npc.level);

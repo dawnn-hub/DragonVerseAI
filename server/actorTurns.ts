@@ -1,3 +1,4 @@
+import {summonProfile,summonTurn,cleanupSummons,tickSummons,summonSave} from "./summons";
 import {partySave,aura,inspiration} from "./divineFeatures";
 import {wildAC,wildDamage,wildSave,primalEndTurn} from "./primalFeatures";
 import {afterScoutMovement,breakHiding,detectHidden} from "./scoutFeatures";
@@ -9,7 +10,9 @@ import {claws,endClaws} from "./ghoul";
 import {attackVision,sees,threatens} from "./battleVision";
 import {monsterDamage,regenerate} from "./monsterDamage";
 import {release,tryEscape,grabProneHero} from "./grapple";
-import {coverBetween} from "@shared/rulesEngine/cover";
+import {offerRebuke,rebuke} from "./rebuke";
+import {mountedStep,mountedStart} from "./mounted";
+import {crossesForce,coverBetween} from "@shared/rulesEngine/cover";
 import {cancelReadiedSpell,releaseSpell,healOnEntry} from "./readiedSpell";
 import {mageShield,expireMageShield,enemyCast,resolveCounter} from "./counterspell";
 import {companionDefense,expireCompanionShield} from "./companionReactions";
@@ -36,7 +39,7 @@ type Terrain=Record<string,number>;
 const distance=(a:Actor,b:Actor)=>hexDistance(a.position,b.position)*5;
 const effect=(r:Engine,message:string)=>r.events.push({kind:"effect",message});
 const tag=(id:string)=>({id,name:id,duration:1,source:"action"});
-export const profile=(b:Battle,a:Actor)=>innParty(b.levels[0]).find(p=>"companion-"+p.id===a.id)!;
+export const profile=(b:Battle,a:Actor)=>summonProfile(b,a)??innParty(b.levels[0]).find(p=>"companion-"+p.id===a.id)!;
 const nameOf=(b:Battle,a:Actor)=>b.initiative.combatants.find(t=>t.id===a.id)!.name;
 function heroActor(b:Battle):Actor{
   return {id:"player",position:b.position,currentHp:b.frame.hp,temporaryHp:b.frame.temp,conditions:b.frame.conditions};
@@ -71,6 +74,7 @@ function deathSave(b:Battle,id:string,r:Engine,hero:Character){
   return false;
 }
 export function fall(b:Battle,id:string,excess:number,max:number,r:Engine,alreadyDown=false,critical=false){
+  if(b.summons?.ids.includes(id))return;
   if(dead(b,id)||alreadyDown&&excess<=0)return;
   const saves=b.deathSaves??={};
   const conditions=id==="player"?b.frame.conditions:b.frame.party.find(a=>a.id===id)!.conditions;
@@ -170,7 +174,7 @@ function blocked(b:Battle,a:Actor,t:Actor){
 // Recheck the same edge after each interruption. The reacting monster has
 // already spent its reaction, so no hit or movement cost is replayed.
 function stepPastMonsters(b:Battle,hero:Character,mover:Actor,next:Actor["position"],r:Engine){
-  if(mover.id==="player"&&b.disengaged)return true;
+  if(mover.id==="player"&&(b.mount?.riding?b.mount.action==="disengage":b.disengaged))return true;
   const crawling=active(mover.conditions).has("prone");
   for(const actor of b.initiative.combatants){
     const enemy=b.frame.enemies.find(x=>x.id===actor.id);
@@ -196,6 +200,7 @@ export function walkHero(b:Battle,map:Terrain,hero:Character,die:Die){
   const r=createResolver(die,{...defaults,...b.rules});
   while(b.walk?.length&&b.frame.hp&&!active(b.frame.conditions).has("restrained")&&!cannotAct(active(b.frame.conditions))){
     const next=b.walk[0];
+    if(crossesForce(b,b.position,next))break;
     if(fearsApproach(b,heroActor(b),next)){
       effect(r,"War Drums prevent moving closer to the Warlord");break;
     }
@@ -213,6 +218,7 @@ export function walkHero(b:Battle,map:Terrain,hero:Character,die:Die){
     b.movement+=cost;
     const prior=b.position;
     b.position=next;
+    mountedStep(b);
     zoneEnter(b,hero,r,"player",prior);
     // Exposure along an edge matters before another step can provoke.
     if(b.effects?.hidden){
@@ -233,7 +239,7 @@ export function walkHero(b:Battle,map:Terrain,hero:Character,die:Die){
 function moveEnemy(b:Battle,hero:Character,a:Actor,t:Actor,path:Actor["position"][],r:Engine,passed=false){
   if(!a.currentHp||cannotAct(active(a.conditions)))return;
   for(let i=0;i<path.length;i++){
-    if(active(a.conditions).has("restrained"))break;
+    if(active(a.conditions).has("restrained")||crossesForce(b,a.position,path[i]))break;
     if(b.effects?.fleeing&&!active(a.conditions).has("turned"))return;
     if(!(passed&&i===0)&&offerStrike(b,hero,heroActor(b),a,path.slice(i),t.id,r))return;
     companionReactions(b,a,path[i],heroActor(b),r,hero);
@@ -261,7 +267,8 @@ function knockdown(b:Battle,hero:Character,target:Actor,dc:number,r:Engine){
   if(active(target.conditions).has("prone"))return;
   const player=target.id==="player";
   let bonus=wildSave(b,"str")??calculateSavingThrow(hero,"str");
-  if(!player){
+  if(b.summons?.ids.includes(target.id))bonus=summonSave(b,target,"str")!;
+  else if(!player){
     const npc=profile(b,target),t=NPC_CLASS_TEMPLATES[npc.class.toLowerCase()];
     const stats=getScaledAbilityScores(t.baseStats,t.primaryAbility,npc.level);
     bonus=getAbilityMod(stats.str)+(t.savingThrows.includes("str")?getProficiencyBonus(npc.level):0);
@@ -320,6 +327,7 @@ export function hurtHero(b:Battle,hero:Character,p:PendingHit,dodge:boolean,r:En
     fall(b,"player",hpLoss-prior,b.maxHp,r,!prior,p.critical);
     release(b,r.events,"grappler incapacitated");
   }
+  if(hit.total>0&&p.attackerId)offerRebuke(b,hero,p);
 }
 
 function enemyTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
@@ -460,7 +468,7 @@ function monsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapon:Monst
   }
   const canDodge=!b.reacted&&hit.canDodge&&resolveCharacter(hero).uncanny;
   const shield=!b.wild&&!componentFailure(hero,b,"shield")&&!untrainedArmor(hero,b.rules.edition)&&(!b.walk||nextCast(b.rules.edition,f.casts,false,1))&&!b.reacted&&hit.canShield&&!f.raging&&!active(f.conditions).has("silenced")?spellBudget(hero,b.rules.edition).shieldTier:null;
-  const pending:PendingHit={attacker:m.name,attack:weapon.name,ac:hit.ac,total:hit.total,critical:hit.critical,
+  const pending:PendingHit={attackerId:a.id,attacker:m.name,attack:weapon.name,ac:hit.ac,total:hit.total,critical:hit.critical,
     dice:weapon.damage,damageType:weapon.damageType,shield,dodge:canDodge,proneDC,ghoulClaws};
   if(canDodge&&b.rules.autoDodge){
     b.reacted=true;hurtHero(b,hero,pending,true,r);
@@ -583,7 +591,8 @@ export function encounterBoss(b:Battle,map:Terrain,hero:Character,r:Engine){
       const danger=t.id==="player"&&stat==="dex"?dangerSense(hero,b,!!boss&&sees(b,t,boss)):undefined;
       const advantage=condition&&traits?.savingThrowAdvantage?.includes(condition)?hero.race+" · "+condition:danger;
       let bonus=wildSave(b,stat)??calculateSavingThrow(hero,stat);
-      if(t.id!=="player"){
+      if(b.summons?.ids.includes(t.id))bonus=summonSave(b,t,stat)!;
+      else if(t.id!=="player"){
         const npc=profile(b,t),cls=NPC_CLASS_TEMPLATES[npc.class.toLowerCase()];
         const stats=getScaledAbilityScores(cls.baseStats,cls.primaryAbility,npc.level);
         const key=stat as keyof typeof stats;
@@ -662,7 +671,13 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     const p=b.pending,wasProne=active(f.conditions).has("prone");
     if(!p||b.phase!=="reaction"||b.reacted)throw new RangeError("No reaction pending");
     if(c.choice!=="pass"&&!playerCanReact(b))throw new RangeError("Cannot react while incapacitated or unconscious");
-    if(c.choice==="shield"){
+    if(c.choice!=="rebuke"&&c.tier!==undefined)throw new RangeError("Unexpected reaction tier");
+    delete b.pending;
+    if(p.rebuke){
+      if(c.choice==="rebuke")rebuke(b,hero,p,c.tier,r);
+      else if(c.choice!=="pass")throw new RangeError("Damage already resolved");
+    }else if(c.choice==="rebuke")throw new RangeError("No Hellish Rebuke pending");
+    else if(c.choice==="shield"){
       const {shieldTier}=spellBudget(hero,b.rules.edition);
       if(b.wild||componentFailure(hero,b,"shield")||untrainedArmor(hero,b.rules.edition)||f.raging||active(f.conditions).has("silenced")||!p.shield||shieldTier!==p.shield)throw new RangeError("Shield slot unavailable. Choose another reaction or pass.");
       if(b.walk){
@@ -678,7 +693,10 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
       if(c.choice==="dodge"&&!p.dodge)throw new RangeError("Uncanny Dodge unavailable");
       b.reacted=c.choice==="dodge";hurtHero(b,hero,p,!!b.reacted,r);
     }
-    delete b.pending;
+    if(b.pending){
+      if(b.walk&&!wasProne&&active(f.conditions).has("prone"))b.walk=[];
+      return r.events;
+    }
     if(b.walk){
       if(!wasProne&&active(f.conditions).has("prone"))b.walk=[];
       r.events.push(...walkHero(b,map,hero,die));
@@ -704,12 +722,13 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
       regenerate(b,a,r);
     }
     if(a)zoneStart(b,hero,r,actor.id);
-    if(a&&!a.currentHp&&actor.type==="companion"&&deathSave(b,a.id,r,hero)) a.currentHp=1;
+    if(a&&!a.currentHp&&actor.type==="companion"&&!b.summons?.ids.includes(a.id)&&deathSave(b,a.id,r,hero)) a.currentHp=1;
     if(a){
       const surprised=b.rules.edition==="2014"&&active(a.conditions).has("surprised");
       if(surprised)effect(r,actor.name+" is surprised · no movement or actions");
       else if(a.currentHp&&(cannotAct(active(a.conditions))||!escapeZone(b,hero,r,a.id))){
         if(actor.type==="enemy")enemyTurn(b,map,hero,a,r);
+        else if(b.summons?.ids.includes(a.id))summonTurn(b,map,hero,a,r,next=>stepPastMonsters(b,hero,a,next,r));
         else companionTurn(b,map,hero,a,r);
       }
       endSurprise(a);
@@ -744,6 +763,7 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     if(actor.id!==b.boss?.id&&actor.isActive&&!defeated(b)&&!f.enemies.some(e=>e.id===b.boss?.id&&active(e.conditions).has("turned")))boss?.legendary();
     if(b.pending)return r.events;
   }else if(b.boss)delete b.boss.interrupt;
+  cleanupSummons(b,r.events,false,true);
   actor.hasActed=true;
   if(defeated(b)){
     b.phase="lost";effect(r,"The party has fallen.");return r.events;
@@ -768,7 +788,9 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     f.bonus=false;f.dodge=false;delete f.casts;
     if(b.ready?.spell)cancelReadiedSpell(b);
     delete b.help;delete b.ready;
+    tickSummons(b,r);
     f.conditions=tickRound(b,f.conditions);
+    mountedStart(b);
     zoneStart(b,hero,r,"player");
     if(f.hp&&resolveCharacter(hero).feats.has("alert"))endSurprise(f);
     for(const e of [...f.enemies,...f.party]){

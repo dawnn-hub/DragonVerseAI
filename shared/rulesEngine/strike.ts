@@ -44,7 +44,7 @@ export const attacksPerAction=attackCount;
 
 export function resolveStrike(character:Character,input:StrikeInput,liveDie:Die,usedSneak:boolean,opportunity=false,cover:0|2|5=0,
   applyDamage?:(r:ReturnType<typeof createResolver>,parts:Part[],options:DamageOptions,melee?:boolean)=>{hp:number;temporaryHp:number},
-  vision?:{mageShield?:(r:ReturnType<typeof createResolver>)=>boolean;reckless?:boolean;attackerSees:boolean;defenderSees:boolean;parry?:()=>void}):StrikeResult {
+  vision?:{mounted?:boolean;smaller?:boolean;mageShield?:(r:ReturnType<typeof createResolver>)=>boolean;reckless?:boolean;attackerSees:boolean;defenderSees:boolean;parry?:()=>void}):StrikeResult {
     const sheet=resolveCharacter(character);
   character=sheet.hero;
   const {enemy}=input;
@@ -52,11 +52,11 @@ export function resolveStrike(character:Character,input:StrikeInput,liveDie:Die,
     const weaponItem = opportunity&&meleeProfile(character).unarmed?null:sheet.weapon;
     const {tags,ranged:isRanged,thrown:throwable,normal,far,baseName,heavy,twoHanded,ammunition}=weaponProfile(weaponItem);
     const legacy=input.edition==="2014",lance=legacy&&baseName==="lance";
-    // Inn heroes are currently on foot. Loading a hand crossbow also requires
+    // A lance requires two hands on foot. Loading a hand crossbow requires
     // the second hand, even when a feat removes its attack-count restriction.
     const offHand=sheet.hero.equipment.offHand||sheet.hero.inventory.some(i=>/off.?hand/i.test(i.equippedSlot??"")||
       i.category==="shield"||i.type==="shield"||/\bshield\b/i.test(i.name));
-    if(legacy&&offHand&&(twoHanded||ammunition||lance))
+    if(legacy&&offHand&&(lance?!vision?.mounted:twoHanded||ammunition))
       throw new RangeError("Free your other hand before attacking with "+weaponItem?.name);
     // Reject exhausted attacks before consuming dice or mutating a live target.
     const attacksUsed=input.slot+1;
@@ -99,7 +99,8 @@ export function resolveStrike(character:Character,input:StrikeInput,liveDie:Die,
     const hit=rulesRoll.attack({
       ...vision,castShield:()=>vision?.mageShield?.(rulesRoll)??false,parry:rangedAttack?undefined:vision?.parry,actor:character.name,weapon,target:enemy.name,ac:enemy.ac,cover:sharpshooter?0:cover,mods:mods.attack,
       attacker:input.playerConditions,defender:enemy.conditions,close:distance<=5,
-      advantages:[...(rules.flanking&&hasFlanking&&!thrown?["flanking"]:[]),
+      advantages:[...(legacy&&vision?.mounted&&vision.smaller&&!rangedAttack&&sheet.feats.has("mounted combatant")?["Mounted Combatant"]:[]),
+        ...(rules.flanking&&hasFlanking&&!thrown?["flanking"]:[]),
         ...(vision?.reckless&&mods.ability==="STR"&&(rules.edition==="2024"||!opportunity&&!rangedAttack)?["Reckless Attack"]:[])],
       disadvantages:penalties,
       criticalAt:sheet.criticalAt

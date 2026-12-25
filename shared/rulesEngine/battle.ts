@@ -28,7 +28,7 @@ export const frame=z.object({
   casts:z.object({bonusSpell:z.boolean(),slotSpell:z.boolean()}).optional(),
   focus:z.object({spellName:id,spellLevel:hp,roundsCast:hp}).optional(),
   hp,temp:hp,conditions,raging:z.boolean(),action:z.boolean(),bonus:z.boolean(),
-  enemies:z.array(actor).max(80),party:z.array(actor).max(10)
+  enemies:z.array(actor).max(80),party:z.array(actor).max(18)
 }).strict();
 export type Frame=z.infer<typeof frame>;
 export const command=z.discriminatedUnion("kind",[
@@ -36,7 +36,7 @@ export const command=z.discriminatedUnion("kind",[
   z.object({kind:z.literal("advance")}).strict(),
   z.object({kind:z.literal("opportunity"),choice:z.enum(["strike","pass"])}).strict(),
   z.object({kind:z.literal("disengage"),bonus:z.boolean()}).strict(),
-  z.object({kind:z.literal("react"),choice:z.enum(["shield","dodge","pass"])}).strict(),
+  z.object({kind:z.literal("react"),choice:z.enum(["shield","dodge","pass","rebuke"]),tier:z.number().int().min(1).max(9).optional()}).strict(),
   z.object({kind:z.literal("counter"),tier:z.number().int().min(3).max(9).nullable(),shield:z.boolean().optional()}).strict(),
   z.object({kind:z.literal("readySpell"),spell:id,tier:z.number().int().min(0).max(9),range:z.number().int().min(5).max(600).multipleOf(5)}).strict(),
   z.object({kind:z.literal("moveZone"),to:pos}).strict(),
@@ -58,6 +58,9 @@ export const command=z.discriminatedUnion("kind",[
   z.object({kind:z.literal("move"),to:pos}).strict(),
   z.object({kind:z.literal("escapeZone")}).strict(),
   z.object({kind:z.literal("stand")}).strict(),
+  z.object({kind:z.literal("mount"),id}).strict(),
+  z.object({kind:z.literal("dismount")}).strict(),
+  z.object({kind:z.literal("mountAction"),action:z.enum(["dash","disengage","dodge"])}).strict(),
   z.object({kind:z.literal("dash"),bonus:z.boolean().optional()}).strict(),
   z.object({kind:z.literal("end")}).strict(),
   z.object({kind:z.literal("leave")}).strict(),
@@ -65,11 +68,17 @@ export const command=z.discriminatedUnion("kind",[
 export type Command=z.infer<typeof command>;
 export const envelope=z.object({commandId:z.string().uuid(),revision:z.number().int().nonnegative(),command}).strict();
 export type PendingHit={
+  attackerId?:string;rebuke?:number[];
   attacker:string;attack:string;ac:number;total:number;critical:boolean;shield:number|null;dodge:boolean;
   dice:string;damageType:string;proneDC?:number;ghoulClaws?:boolean;
 };
 export type FeatureOption={id:string;label:string;cost:"Action"|"Bonus"|"Free";reason?:string};
+export type MountOption={id:string;name:string;speed:number;hp:number;maxHp:number;large:boolean};
 export type Battle={
+  summons?:{ids:string[];rounds:number;beast:string};
+  mounts?:MountOption[];
+  mount?:MountOption&{riding:boolean;position:Hex;personal:number;movement:number;action?:"dash"|"disengage"|"dodge";changed?:boolean};
+
   features?:FeatureOption[];
   effects?:Record<string,number>;
   wild?:import("../../server/primalFeatures").WildForm;
@@ -122,6 +131,7 @@ export type Battle={
   monsters:{id:string;template:string;summoned?:boolean;xp?:number;name:string;maxHp:number;ac:number;resistances:string[];immunities:string[];vulnerabilities:string[]}[];
 };
 export function currentSpeed(b:Battle){
+  if(b.mount?.riding)return b.mount.speed;
   const speed=b.speed??30;
   return b.grip&&!b.grip.light&&b.rules.edition==="2014"?Math.floor(speed/2):speed;
 }

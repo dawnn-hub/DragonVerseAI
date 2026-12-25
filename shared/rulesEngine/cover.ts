@@ -67,7 +67,33 @@ export function traceCover(map:SightMap|undefined,from:Hex,to:Hex,bodies:Hex[]=[
   return clear===2||Math.max(...sides)===9?2:0;
 }
 
+// A 10-foot sphere occupies the center and two hex rings. The force
+// surface lies between cells, so occupants never straddle the wall.
+type ForceState=Pick<Battle,"spellZone"|"frame">;
+export function crossesForce(b:ForceState,from:Hex,to:Hex){
+  const z=b.spellZone;
+  if(z?.name!=="wall of force"||z.rounds<=0||b.frame.focus?.spellName!==z.name)return false;
+  const inner=hexDistance(z.center,from)<=2;
+  if(inner!==(hexDistance(z.center,to)<=2))return true;
+  if(inner||hexDistance(from,to)<=1)return false;
+  // Two outside endpoints can still shoot through the enclosure. Clip
+  // the segment to the three pairs of parallel axial boundary planes.
+  const q=from.q-z.center.q,r=from.r-z.center.r,dq=to.q-from.q,dr=to.r-from.r;
+  let lo=0,hi=1;
+  for(const [start,delta] of [[q,dq],[r,dr],[q+r,dq+dr]]){
+    if(!delta){if(Math.abs(start)>2.5)return false;continue;}
+    const a=(-2.5-start)/delta,c=(2.5-start)/delta;
+    lo=Math.max(lo,Math.min(a,c));hi=Math.min(hi,Math.max(a,c));
+  }
+  return lo<hi;
+}
+
 export function coverBetween(b:Battle,from:Hex,to:Hex){
+  if(crossesForce(b,from,to))return "total";
+  return terrainCover(b,from,to);
+}
+
+export function terrainCover(b:Battle,from:Hex,to:Hex){
   const bodies=[...b.frame.party,...b.frame.enemies].filter(a=>a.currentHp>0).map(a=>a.position);
   if(b.frame.hp)bodies.push(b.position);
   return traceCover(b.sight,from,to,bodies);
@@ -81,14 +107,14 @@ export function requirePath(b:Battle,from:Hex,to:Hex){
 
 // Spells that wrap around corners can reach a tile via an open path within
 // the radius. A solid wall with no short path around it still protects.
-export function spread(map:SightMap|undefined,center:Hex,feet:number){
+export function spread(map:SightMap|undefined,center:Hex,feet:number,b?:ForceState){
   const queue=[{...center,d:0}],seen=new Set([center.q+","+center.r]);
   for(let i=0;i<queue.length;i++){
     const p=queue[i];
     if(p.d+5>feet)continue;
     for(const h of getHexNeighbors(p.q,p.r)){
       const key=h.q+","+h.r,cell=tile(map,h.q,h.r);
-      if(seen.has(key)||cell==="#"||map&&!cell)continue;
+      if(seen.has(key)||cell==="#"||map&&!cell||b&&crossesForce(b,p,h))continue;
       seen.add(key);queue.push({...h,d:p.d+5});
     }
   }

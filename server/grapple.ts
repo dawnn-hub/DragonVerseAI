@@ -1,3 +1,4 @@
+import {crossesForce} from "@shared/rulesEngine/cover";
 import {partySave} from "./divineFeatures";
 import {wildSave} from "./primalFeatures";
 import {dangerSense} from "@shared/rulesEngine/abilities";
@@ -112,7 +113,7 @@ export function checkGrip(b:Battle,events:Trace){
     if(c.id!=="grappled")return true;
     const source=b.frame.enemies.find(a=>a.id===c.source);
     if(!source)return true;
-    if(source.currentHp&&!cannotAct(active(source.conditions))&&hexDistance(b.position,source.position)<=1&&
+    if(source.currentHp&&!cannotAct(active(source.conditions))&&hexDistance(b.position,source.position)<=1&&!crossesForce(b,b.position,source.position)&&
       !["won","left","lost"].includes(b.phase))return true;
     events.push({kind:"effect",message:"The enemy releases you"});
     return false;
@@ -121,7 +122,7 @@ export function checkGrip(b:Battle,events:Trace){
   const a=b.frame.enemies.find(x=>x.id===b.grip!.target);
   if(!b.frame.hp||cannotAct(active(b.frame.conditions)))release(b,events,"grappler incapacitated");
   else if(!a?.currentHp||!active(a.conditions).has("grappled"))release(b,events,"target no longer held");
-  else if(hexDistance(a.position,b.position)>1)release(b,events,"out of reach");
+  else if(hexDistance(a.position,b.position)>1||crossesForce(b,a.position,b.position))release(b,events,"out of reach");
   else if(["won","left","lost"].includes(b.phase))release(b,events,"encounter ended");
 }
 

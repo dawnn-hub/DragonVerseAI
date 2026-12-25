@@ -1,3 +1,4 @@
+import {summonBite} from "./summons";
 import {mageShield} from "./counterspell";
 import {canRelease} from "./readiedSpell";
 import {inspiration} from "./divineFeatures";
@@ -135,6 +136,12 @@ export function companionReactions(b:Battle,mover:Actor,next:Hex,player:Actor,r:
   const source=hero.id;
   for(const a of b.frame.party){
     if(!mover.currentHp||!canSeeAndReact(b,a,mover)||!leaving(a,mover,next,5))continue;
+    if(b.summons?.ids.includes(a.id)){
+      (b.spentReactions??=[]).push(a.id);
+      r.events.push({kind:"reaction",message:"Dire Wolf · Opportunity attack"});
+      summonBite(b,hero,a,mover,r);
+      continue;
+    }
     const npc=innParty(b.levels[0]).find(n=>"companion-"+n.id===a.id)!;
     const cls=npc.class.toLowerCase(),def=b.monsters.find(x=>x.id===mover.id)!;
     let weapon=npc.attacks[cls==="cleric"||cls==="ranger"?1:0];

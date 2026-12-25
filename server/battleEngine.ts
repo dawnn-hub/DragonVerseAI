@@ -1,5 +1,7 @@
 import {dispelTargets} from "./dispel";
 import {pruneEnemyFocus} from "./monsterDamage";
+import {cleanupSummons} from "./summons";
+import {mountedOptions,mountedCommand,mountedAllowed,mountedCheck} from "./mounted";
 import {guardTiers} from "./counterspell";
 import {readySpell,readyOptions,cancelReadiedSpell} from "./readiedSpell";
 import {mageShield} from "./counterspell";
@@ -169,6 +171,7 @@ export function createBattle(hero:Character,input:Setup,die:Die){
   controller?.beforeTurn();
   controller?.phases();
   battle.dispelTargets=dispelTargets(battle,hero);
+  battle.mounts=mountedOptions(hero,battle);
   battle.guardTiers=guardTiers(battle,hero);
   battle.readyOptions=readyOptions(hero,battle);
   battle.stepSources=stepSources(hero,battle);
@@ -237,6 +240,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
     if(shot)spendAmmunition(raw,b,shot,events);
   }else{
     requireRule(b.phase==="player","Wait for your turn");
+    mountedAllowed(b,c);
     const speed=currentSpeed(b);
     const foes=f.enemies.filter(e=>e.currentHp>0);
     const allies=f.party.filter(e=>e.currentHp>0);
@@ -247,7 +251,9 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
         requireRule(sheet.levels.barbarian>=7&&c.kind==="ability"&&c.name==="Rage","Surprised until end of turn");
         f.conditions=f.conditions.filter(s=>s.id.toLowerCase()!=="surprised");
       }
-      if(c.kind==="feature"){
+      if(c.kind==="mount"||c.kind==="dismount"||c.kind==="mountAction"){
+        mountedCommand(raw,b,c,events);
+      }else if(c.kind==="feature"){
         const r=createResolver(die,{...defaults,...b.rules});
         runFeature(hero,b,c.id,r);
         events=r.events;
@@ -362,6 +368,11 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
     else if(b.effects.camouflage&&c.kind!=="end"&&c.kind!=="advance"&&
       !(c.kind==="feature"&&["scout:hide","scout:quick","scout:camouflage"].includes(c.id)))delete b.effects.camouflage;
   }
+  if(b.mount&&!b.walk){
+    const r=createResolver(die,{...defaults,...b.rules});
+    mountedCheck(b,hero,r);
+    events.push(...r.events);
+  }
   if(b.phase!=="left"&&b.phase!=="reaction"){
     const r=createResolver(die,{...defaults,...b.rules});
     encounterBoss(b,terrain,hero,r)?.phases();
@@ -382,6 +393,8 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
   for(const a of f.enemies)pruneEnemyFocus(a,events);
   checkWitchBolt(b,events,playerTurn&&priorLink===b.spellZone&&c.kind!=="moveZone"&&
     ((!priorAction&&f.action)||b.slots>priorSlots));
+  cleanupSummons(b,events,closed);
+  b.mounts=mountedOptions(raw,b);
   b.dispelTargets=dispelTargets(b,hero);
   b.guardTiers=guardTiers(b,hero);
   b.readyOptions=readyOptions(hero,b);
