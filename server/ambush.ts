@@ -6,6 +6,19 @@ import type {Character} from "@shared/schema";
 import {getScaledAbilityScores,NPC_CLASS_TEMPLATES} from "@shared/npcCompanions";
 import type {Setup} from "@shared/rulesEngine/battle";
 
+// Keep the same trained Perception, expertise and Observant bonuses for
+// ambushes at initiative and a new attempt to hide during the encounter.
+export function heroPassive(hero:Character,modern:boolean,sheet=resolveCharacter(hero)){
+  const skill=(hero.skills as Record<string,{proficient?:boolean;expertise?:boolean}>)?.perception;
+  const bonus=getProficiencyBonus(hero.level)*(skill?.expertise?2:skill?.proficient?1:0);
+  return 10+getAbilityMod(sheet.hero.wis)+bonus+(!modern&&sheet.feats.has("observant")?5:0);
+}
+export function recruitPassive(p:{class:string;level:number}){
+  const npc=NPC_CLASS_TEMPLATES[p.class.toLowerCase()];
+  const wis=npc?getScaledAbilityScores(npc.baseStats,npc.primaryAbility,p.level).wis:10;
+  return 10+getAbilityMod(wis);
+}
+
 // Only the encounter planner can declare an ambush. A single noticed enemy
 // warns that observer, without automatically alerting the entire party.
 export function determineSurprise(hero:Character,input:Pick<Setup,"party"|"rules">,
@@ -26,15 +39,10 @@ export function determineSurprise(hero:Character,input:Pick<Setup,"party"|"rules
       (alert?" · Alert":missed?" · surprised":" · spotted the ambush")});
   }
   const sheet=resolveCharacter(hero);
-  const skill=(hero.skills as Record<string,{proficient?:boolean;expertise?:boolean}>)?.perception;
-  const bonus=getProficiencyBonus(hero.level)*(skill?.expertise?2:skill?.proficient?1:0);
-  check("player",hero.name,10+getAbilityMod(sheet.hero.wis)+bonus+
-    (!modern&&sheet.feats.has("observant")?5:0),!modern&&sheet.feats.has("alert"));
+  check("player",hero.name,heroPassive(hero,modern,sheet),!modern&&sheet.feats.has("alert"));
   for(const p of input.party){
     if(!p.currentHp)continue;
-    const npc=NPC_CLASS_TEMPLATES[p.class.toLowerCase()];
-    const wis=npc?getScaledAbilityScores(npc.baseStats,npc.primaryAbility,p.level).wis:10;
-    check(p.id,p.name,10+getAbilityMod(wis));
+    check(p.id,p.name,recruitPassive(p));
   }
   return surprised;
 }

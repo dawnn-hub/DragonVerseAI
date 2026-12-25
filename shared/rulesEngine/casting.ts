@@ -71,7 +71,7 @@ const listHints:Record<string,string[]>={
   "misty step":[...arcane,"warlock"],"eldritch blast":["warlock"],hex:["warlock"],
   "hunter's mark":["ranger"],"hunters mark":["ranger"],"sacred flame":["cleric"],
   "healing word":["bard","cleric","druid"],"cure wounds":["cleric","druid","bard","ranger","paladin","artificer"],
-  "beacon of hope":["cleric"],"death ward":["cleric","paladin"],
+  "spiritual weapon":["cleric"],"beacon of hope":["cleric"],"death ward":["cleric","paladin"],
   bless:["cleric","paladin"],"shield of faith":["cleric","paladin"],"guiding bolt":["cleric"]
 };
 

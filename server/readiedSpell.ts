@@ -1,4 +1,5 @@
 import {withLifeSpells} from "@shared/rulesEngine/lifeSpells";
+import {mountActor,mountId} from "./mounted";
 import {dead} from "./firstAid";
 import {hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
@@ -19,7 +20,12 @@ const available=(b:Battle)=>b.rules.edition==="2014"&&b.phase==="player"&&
 
 export function readyOptions(hero:Character,b:Battle){
   if(!available(b))return [];
-  return spellOptions(hero,b);
+  const options=spellOptions(hero,b);
+  // A controlled mount moves with the rider, so it cannot independently
+  // enter reach. Solo riders may instead trigger on its actual loss of HP.
+  if(mountActor(b)&&!b.frame.party.some(a=>!dead(b,a.id)))
+    return options.map(o=>o.spell==="cure wounds"?{...o,hitOnly:true}:o);
+  return options;
 }
 
 function spellOptions(hero:Character,b:Battle,mover?:string){
@@ -81,7 +87,10 @@ export function warCaster(hero:Character,b:Battle,spell:string|undefined,tier:nu
   warSpell(hero,b,target,spell,tier,r);
 }
 
-export function readySpell(hero:Character,b:Battle,spell:string,tier:number,range:number,r:Engine){
+export function readySpell(hero:Character,b:Battle,spell:string,tier:number,range:number,r:Engine,
+  trigger?:Extract<import("@shared/rulesEngine/battle").Command,{kind:"readySpell"}>["trigger"]){
+  if(trigger!=="allyHit"&&/^cure[-_ ]+wounds$/i.test(spell.trim())&&
+    !b.frame.party.some(a=>!dead(b,a.id))&&mountActor(b))throw new RangeError("Ready healing for a mount after an attack");
   if(!available(b))throw new RangeError("Cannot ready a spell right now");
   castSpell(b,hero,{kind:"cast",spell,tier,target:""},r,undefined,undefined,{phase:"prepare",range});
 }
@@ -90,6 +99,12 @@ export function canRelease(b:Battle,targetId:string){
   const ready=b.ready;
   if(!ready?.spell||!ready.source||ready.tier===undefined||b.rules.edition!=="2014"||
     b.frame.focus?.spellName!=="Readied spell"||b.frame.focus.spellLevel!==ready.tier||!playerCanReact(b))return false;
+  if(targetId===mountId){
+    const mount=mountActor(b);
+    return !!mount&&ready.spell==="cure wounds"&&ready.trigger==="allyHit"&&
+      mount.currentHp<b.mount!.maxHp&&hexDistance(b.position,mount.position)*5<=ready.reach&&
+      coverBetween(b,b.position,mount.position)!=="total"&&sees(b,observer(b),mount);
+  }
   const info=b.initiative.combatants.find(a=>a.id===targetId);
   if(!info||dead(b,targetId))return false;
   if(ready.spell==="cure wounds"){

@@ -9,7 +9,8 @@ import type {Character} from "@shared/schema";
 import type {SpellEffect} from "@shared/spellcasting";
 import {aura,partySave} from "./divineFeatures";
 import {smallHero} from "./grapple";
-import {playerCanReact} from "./opportunity";
+import {wardLoss} from "./innDeathWardHit";
+import {expireFocus,playerCanReact} from "./opportunity";
 import {defenses as riderDefenses} from "./actorTurns";
 import {spikeCost} from "./spellZones";
 import {approachesFear,observer,sees} from "./battleVision";
@@ -274,14 +275,43 @@ export function mountedArea(b:Battle,hero:Character,r:Engine,spell:SpellEffect,a
   mountedDamage(b,hero,r,hit.hpLoss);
   return saved;
 }
-function mountedDamage(b:Battle,hero:Character,r:Engine,amount:number){
+function syncMountHP(b:Battle,hero:Character){
   const m=b.mount!;
-  m.hp=Math.max(0,m.hp-amount);
   const resources=b.resources??={wind:false,rages:0,lay:0};
   const ledger=resources.features??={};
   ledger[injury(m.id)]=m.maxHp-m.hp;
   if(!m.hp)ledger["mount:fallen:"+m.id]=1;
   b.mounts=mountedOptions(hero,b);
+}
+
+export const mountWardKey=(id:string)=>"mount:"+id;
+export function mountWardEntry(b:Battle){
+  const m=b.mount;
+  return m&&b.mountWards?.find(a=>a.id===mountWardKey(m.id));
+}
+export function applyMountWard(b:Battle,id:string,condition:Frame["conditions"][number]){
+  const entries=b.mountWards??=[];
+  let a=entries.find(a=>a.id===id);
+  if(!a)entries.push(a={id,conditions:[]});
+  a.conditions=a.conditions.filter(c=>c.id!==condition.id);
+  a.conditions.push(condition);
+}
+export function mountedHeal(b:Battle,hero:Character,hp:number){
+  const m=b.mount!;
+  m.hp=Math.min(m.maxHp,hp);
+  syncMountHP(b,hero);
+}
+function mountedDamage(b:Battle,hero:Character,r:Engine,amount:number){
+  const m=b.mount!,wards=mountWardEntry(b);
+  // Defensive projections also include Dodge, barding, etc. Consume only
+  // the actual ward on the stable inventory animal, never a temporary copy.
+  if(wards&&m.hp)amount=wardLoss(b,{...mountActor(b)!,conditions:wards.conditions},r,amount);
+  m.hp=Math.max(0,m.hp-amount);
+  if(!m.hp&&wards){
+    wards.conditions=[];
+    expireFocus(b,hero.id);
+  }
+  syncMountHP(b,hero);
   r.events.push({kind:"effect",message:m.name+" · "+m.hp+" HP remaining"});
 }
 
@@ -303,7 +333,7 @@ export function controlledWeapon(b:Battle){
   if(m?.riding&&Object.hasOwn(attacks,m.name))return attacks[m.name];
 }
 function mountConditions(b:Battle){
-  const m=b.mount!,conditions:Frame["conditions"]=[];
+  const m=b.mount!,conditions:Frame["conditions"]=[...mountWardEntry(b)?.conditions??[]];
   const add=(id:string)=>conditions.push({id,name:id,source:mountId,duration:-1});
   if(b.spellZone?.boundMount)add("restrained");
   if(m.action==="dodge"&&!m.dodgeLost)add("dodge");

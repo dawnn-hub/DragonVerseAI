@@ -19,6 +19,9 @@ import {db} from "./storage";
 function carryTravel(v:InnVitals,prior:InnVitals|null|undefined,hero:Parameters<typeof carryEffects>[2],now:number){
   carryEffects(v,prior,hero,now);
   // Care can replace the whole vitals record. Never restart a spell clock.
+  const weapon=prior?.weaponEffect;
+  if(weapon&&weapon.until>now)v.weaponEffect=weapon;
+  else delete v.weaponEffect;
   const pack=prior?.pack;
   if(pack&&prior.hp>0&&v.hp>0&&pack.until>now&&!v.ongoing?.some(c=>c.focus))v.pack=pack;
   else delete v.pack;

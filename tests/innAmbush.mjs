@@ -284,3 +284,101 @@ test("adjacent Mage spell attack permits Sentinel after a passed Counterspell, b
     assert.equal(b.initiative.currentIndex,2);
   }
 });
+
+function coveredArcher({pc=hero,condition,cover="5",edition="2014",face=10,dark=false,disengaged=false}={}){
+  const {b,a,run}=skirmish("goblin",3,7,pc);
+  b.rules.edition=edition;
+  b.sight={q:0,r:0,rows:["."+cover+".."],...(dark?{dark:{playerRange:0,lights:[]}}:{})};
+  if(condition)a.conditions.push({id:condition,name:condition,source:hero.id,duration:3});
+  run("end");
+  if(disengaged)b.effects={...b.effects,nimbleEscape:1};
+  const log=run("advance",face);
+  const stealth=log.find(e=>e.name?.includes("Stealth"));
+  const shot=log.find(e=>e.name?.includes("Shortbow"));
+  return {b,a,run,stealth,shot,log};
+}
+test("a covered goblin uses Nimble Escape against the actual hero's passive Perception before shooting",()=>{
+  const trained={...hero,wis:18,skills:{perception:{expertise:true}}};
+  const observant={...hero,classFeatures:{feats:["Observant"]}};
+  for(const [pc,face,success] of [[hero,3,false],[hero,4,false],[hero,5,true],[trained,14,false],
+    [trained,15,true],[observant,9,false],[observant,10,true]]){
+    const {stealth,shot,log,a}=coveredArcher({pc,face});
+    assert.equal(stealth.bonus,6);
+    assert.ok(log.indexOf(stealth)<log.indexOf(shot));
+    assert.equal(shot.faces.length,success?2:1);
+    assert.equal(shot.name.includes("unseen attacker"),success);
+    assert.match(attacksIn(log)[0].message,/cover \+5/);
+    assert.ok(!a.conditions.some(c=>c.id==="hidden"));
+  }
+});
+test("clear sight, half cover, blindsight, Slow, outline, a previous Disengage and preview suppress the Hide attempt",()=>{
+  for(const args of [{cover:"."},{cover:"2"},{condition:"slow"},{condition:"faerie_fire"},
+    {pc:{...hero,inventory:[{name:"Mask",equipped:true,modifiers:{blindsight:15}}]}},
+    {edition:"2024"},{disengaged:true}]){
+    const {stealth,shot}=coveredArcher(args);
+    assert.equal(stealth,undefined,JSON.stringify(args));
+    assert.ok(shot&&!shot.name.includes("unseen attacker"));
+  }
+});
+test("Goblin Stealth rolls once at disadvantage from poison, dim sight reduces passive Perception, and an attuned robe helps",()=>{
+  const poisoned=coveredArcher({condition:"poisoned"});
+  assert.equal(poisoned.stealth.faces.length,2);
+  assert.match(poisoned.shot.name,/cancelled/);
+  const dim=coveredArcher({pc:{...hero,race:"elf"},dark:true,face:1});
+  assert.match(dim.shot.name,/unseen attacker/);
+  assert.ok(dim.log.some(e=>e.message?.includes("passive Perception 5 ")));
+  const robe={name:"Robe of Eyes",equipped:true,requiresAttunement:true};
+  for(const attuned of [false,true]){
+    const {shot}=coveredArcher({pc:{...hero,inventory:[{...robe,attuned}]},face:7});
+    assert.equal(shot.faces.length,attuned?1:2);
+  }
+});
+test("2014 Alert removes unseen advantage without granting sight, Uncanny Dodge or immunity to other advantages",()=>{
+  const pc={...hero,class:"rogue",classFeatures:{feats:["Alert"]}};
+  const {shot,b}=coveredArcher({pc,face:16});
+  assert.equal(shot.faces.length,1);
+  assert.ok(!b.pending?.dodge);
+  const invisible=coveredArcher({pc,condition:"invisibility"});
+  assert.equal(invisible.shot.faces.length,1);
+  const {b:restrained,run}=skirmish("goblin",3,7,pc);
+  restrained.frame.conditions.push({id:"restrained",name:"Restrained",duration:3,source:"rope"});
+  restrained.frame.enemies[0].conditions.push({id:"invisibility",name:"Invisible",duration:3,source:"ring"});
+  run("end");
+  const hit=run("advance",16).find(e=>e.name?.includes("Shortbow"));
+  assert.match(hit.name,/advantage \(restrained\)/);
+  assert.doesNotMatch(hit.name,/unseen attacker/);
+  assert.ok(!restrained.pending?.dodge);
+});
+test("a wounded archer can move behind a tree for Hide, without borrowing movement or stepping through a force barrier",()=>{
+  const terrain={"0,0":5,"2,2":5,"2,1":5};
+  for(const mode of ["normal","hurt","wall","expensive","grappled"]){
+    const {b,a}=skirmish("goblin",2,mode==="normal"?7:3);
+    a.position.r=2;
+    b.sight={q:0,r:0,rows:[".5..","....","...."]};
+    if(mode==="grappled")a.conditions.push({id:"grappled",name:"Grappled",source:"other",duration:3});
+    if(mode==="wall"){
+      b.frame.focus={spellName:"wall of force",spellLevel:5,roundsCast:0};
+      b.spellZone={name:"wall of force",tier:5,center:{q:3,r:0},wall:{shape:"sphere",radius:5},rounds:10,dc:14,entered:[]};
+    }
+    const ground=mode==="expensive"?{...terrain,"2,1":35}:terrain;
+    const run=kind=>advanceBattle(b,ground,hero,{kind},()=>5).events;
+    run("end");
+    const log=run("advance");
+    assert.equal(a.position.r,mode==="hurt"?1:2,mode);
+    assert.equal(log.some(e=>e.name?.includes("Stealth")),mode==="hurt",mode);
+    assert.equal(log.filter(e=>e.name?.includes("Shortbow")).length,1,mode);
+  }
+});
+test("a pending Shield response sees the exposed shooter and never replays Hide, shot or action",()=>{
+  const pc={...hero,class:"wizard",spells:{prepared:["Shield"],slotsMax:{1:1},slotsUsed:{}}};
+  const {b,a,log}=coveredArcher({pc,face:13});
+  assert.ok(log.some(e=>e.name?.includes("unseen attacker")));
+  assert.equal(b.phase,"reaction");
+  assert.ok(!a.conditions.some(c=>c.id==="hidden"));
+  const copy=JSON.parse(JSON.stringify(b));
+  const events=advanceBattle(copy,road,pc,{kind:"react",choice:"shield"},()=>assert.fail("should not reroll")).events;
+  assert.equal(copy.frame.hp,150);
+  assert.deepEqual(pc.spells.slotsUsed,{1:1});
+  assert.equal(attacksIn(events).length,0);
+  assert.equal(copy.round,2);
+});

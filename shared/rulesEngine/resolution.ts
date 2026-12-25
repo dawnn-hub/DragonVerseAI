@@ -99,7 +99,9 @@ export function createResolver(die:Die, rules:Rules=defaults) {
     const unseen=(s:Set<string>)=>!s.has("faerie_fire")&&["invisible","invisibility","greater_invisibility"].some(k=>s.has(k));
     const attackerSees=a.attackerSees??(!own.has("blinded")&&!own.has("blindness")&&!unseen(target));
     const defenderSees=a.defenderSees??(!target.has("blinded")&&!target.has("blindness")&&!unseen(own));
-    if(!defenderSees)good.push("unseen attacker");
+    // Alert removes only the unseen attacker's advantage. It never grants
+    // the sight needed for Dodge, Uncanny Dodge or a parry.
+    if(!defenderSees&&!(rules.edition==="2014"&&target.has("alert")))good.push("unseen attacker");
     const feral=!attackerSees&&rules.edition==="2014"&&a.feralSenses;
     if(!attackerSees&&!feral)bad.push("unseen target");
     for(const key of ["prone","restrained","poisoned","frightened","disoriented"]) if(own.has(key)) bad.push(key);

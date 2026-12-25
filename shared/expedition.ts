@@ -21,7 +21,11 @@ export type TravelZone={
   exempt?:string[];damageType?:"radiant"|"necrotic";aware?:string[];
   webCells?:{q:number;r:number;burnUntil?:number}[];
 };
+export type TravelWeapon=Pick<TravelZone,"tier"|"savedAt"|"until"|"quest"|"zone"|"salt"|"levels">&{
+  position:{q:number;r:number};source:string
+};
 export type InnVitals={
+  weaponEffect?:TravelWeapon;
   zoneEffect?:TravelZone;
   pack?:TravelPack;
   ongoing?:OngoingSpell[];

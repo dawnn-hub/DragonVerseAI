@@ -31,7 +31,7 @@ type Engine=ReturnType<typeof createResolver>;
 // next player turn would force unnecessary saves during the same interrupt.
 export function expireFocus(b:Battle,source:string){
   const f=b.frame,id=f.focus&&SPELL_TO_BUFF_MAP[f.focus.spellName.toLowerCase()];
-  if(id&&![f,...f.party,...f.enemies].some(a=>a.conditions.some(c=>c.id===id&&c.source===source&&c.duration!==0)))
+  if(id&&![f,...f.party,...f.enemies,...b.mountWards??[]].some(a=>a.conditions.some(c=>c.id===id&&c.source===source&&c.duration!==0)))
     delete f.focus;
 }
 
@@ -164,9 +164,9 @@ function readyAfterAttack(b:Battle,hero:Character,player:Actor,r:Engine,priorHp?
     // The caster must perceive the triggering attack. Only the recipient
     // needs to be in touch range. A miss or a hit absorbed by temp HP
     // does not satisfy the declared loss-of-HP trigger.
-    const ally=b.frame.party.find(a=>a.id===seq.target);
+    const ally=seq.target===mountId?mountActor(b):b.frame.party.find(a=>a.id===seq.target);
     if(!ally||priorHp===undefined||ally.currentHp>=priorHp||!canRelease(b,ally.id)||!sees(b,player,attacker))return false;
-    const info=b.initiative.combatants.find(a=>a.id===ally.id)!;
+    const info=ally.id===mountId?b.mount!:b.initiative.combatants.find(a=>a.id===ally.id)!;
     const name=b.monsters.find(m=>m.id===attacker.id)!.name;
     b.opportunity={readied:true,healing:"allyHit",afterAttack:true,mover:attacker.id,name,path:[],target:ally.id,
       weapon:"Heal "+info.name+" · "+ally.currentHp+"/"+info.maxHp+" HP"};

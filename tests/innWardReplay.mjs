@@ -46,7 +46,11 @@ try{
     return one.battle;
   };
 
+  party[0].spentDice=2;
   const first=await begin();
+  const spent=async()=> (await api(root+"/recovery")).vitals.allies[party[0].id].spent;
+  assert.equal(await spent(),2);
+  party[0].spentDice=0;
   assert.equal(first.phase,"player");
   const patient=first.frame.party.find(a=>hexDistance(first.position,a.position)===1);
   assert.ok(patient,"The ward needs a recruit in touch range");
@@ -90,6 +94,7 @@ try{
   setup.party=[party[2],party[0],party[1]];
   const second=await begin();
   effects(second,true,false);
+  assert.equal(await spent(),2,"A stale companion cannot regain Hit Dice by re-entering combat");
   await costs({4:1});
   option(second,"ward:beacon:3");
   const castBeacon={kind:"cast",spell:"Beacon of Hope",tier:3,target:"player",targets:["player",target]};
@@ -118,11 +123,36 @@ try{
   await submit(renewed,{kind:"leave"});
   const overnight=await rest(true);
   assert.deepEqual(overnight.ongoing??[],[]);
+  party[0].spentDice=2;
   const fresh=await begin();
+  assert.equal(await spent(),0,"Long-rest recovery survives a stale client");
   effects(fresh,false,false);
   option(fresh,"ward:death:4");
   option(fresh,"ward:beacon:3");
   await costs({});
-  await submit(fresh,{kind:"leave"});
+  option(fresh,"ward:weapon:4");
+  const placed=await submit(fresh,{kind:"cast",spell:"Spiritual Weapon",tier:4,target:"ground",center:fresh.position});
+  assert.deepEqual(placed.spiritualWeapon,{tier:4,source:"cleric",rounds:10,position:fresh.position});
+  assert.ok(placed.frame.bonus&&!placed.frame.action&&!placed.frame.focus);
+  assert.deepEqual((await api(path+"/"+placed.id+"?resume=1")).battle.spiritualWeapon,placed.spiritualWeapon);
+  await submit(placed,{kind:"leave"});
+  const carried=await begin();
+  assert.deepEqual(carried.spiritualWeapon.position,placed.spiritualWeapon.position);
+  const menu=carried.features.find(f=>f.id==="command-weapon");
+  assert.ok(menu&&!menu.reason&&menu.weaponChoices.length);
+  const move=menu.weaponChoices.find(id=>/^spiritual:-?\d+,-?\d+$/.test(id));
+  assert.ok(move);
+  const moved=await submit(carried,{kind:"feature",id:move});
+  assert.ok(moved.frame.bonus&&!moved.frame.casts);
+  assert.notDeepEqual(moved.spiritualWeapon.position,placed.spiritualWeapon.position);
+  assert.equal(moved.spiritualWeapon.rounds,carried.spiritualWeapon.rounds);
+  assert.deepEqual((await api(path+"/"+moved.id+"?resume=1")).battle.spiritualWeapon,moved.spiritualWeapon);
+  await costs({4:1});
+  await submit(moved,{kind:"leave"});
+  const after=await rest(false);
+  assert.ok(!after.weaponEffect);
+  await costs({4:1});
+  assert.deepEqual((await api(root)).character.spells.prepared,["Healing Word"]);
+  console.log("Spiritual Weapon placement, independent movement, retries, re-entry, slot debit and short-rest expiry passed.");
   console.log("Life domain wards followed chosen allies, replayed each slot once and expired across short and long rests.");
 }finally{await db.$client.end()}

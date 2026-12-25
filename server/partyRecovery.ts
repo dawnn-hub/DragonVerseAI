@@ -103,7 +103,8 @@ export function finishSaves(b:Battle,hero:Character,die:Die,events:Trace){
 
 // Persist only real recruits. The same rows survive dismissal and rehiring,
 // while summons and temporary forms never enter the rest ledger.
-export function recordParty(b:Battle,prior:InnVitals|null|undefined,die:Die,events:Trace,priorFalls?:Set<object>){
+export function recordParty(b:Battle,prior:InnVitals|null|undefined,die:Die,events:Trace,priorFalls?:Set<object>,
+  initialParty?:Setup["party"]){
   const allies:Allies={...prior?.allies};
   const closed=["won","left","lost"].includes(b.phase);
   const r=createResolver(die);
@@ -126,7 +127,12 @@ export function recordParty(b:Battle,prior:InnVitals|null|undefined,die:Die,even
     const old=allies[a.id];
     const hp=npc?Math.min(a.currentHp,npc.maxHp):a.currentHp;
     const budget=npc?partyBudget(npc,resource,"2014"):{used:{...resource.used},wind:resource.wind};
-    allies[a.id]={hp,spent:old?.spent??0,...budget,
+    // A first import can account for spent Hit Dice, but can never
+    // refresh a ledger entry, even one whose recorded cost is zero.
+    const imported=npc&&!old?initialParty?.find(p=>p.id===a.id)?.spentDice:undefined;
+    const spent=old?.spent??(npc&&imported!==undefined&&Number.isInteger(imported)&&imported>0?
+      Math.min(npc.level,imported):0);
+    allies[a.id]={hp,spent,...budget,
       fallen:hp?undefined:b.deathSaves?.[a.id],wakeHours:timer(a.id,hp,old?.wakeHours)};
   }
   const wakeHours=timer("player",b.frame.hp);

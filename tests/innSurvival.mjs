@@ -195,7 +195,7 @@ test("Resistance on a projected save expires before damage can demand another co
   assert.equal(createResolver(()=>9).save("Hero","con",0,10,defenses(b,hero)),false);
 });
 
-import {featureOptions} from "../server/innFeatures.ts";
+import {featureOptions,innMenu} from "../server/innFeatures.ts";
 function rescue(){
   const b=fixture(),a=companion(b);
   a.currentHp=0;
@@ -384,7 +384,8 @@ test("Life Domain adds only implemented 2014 spells at cleric thresholds without
     const pc=lifeCleric(level);
     const book=withLifeSpells(pc,prepared,"2014");
     assert.deepEqual(book,["Guiding Bolt","Cure Wounds","Bless","Lesser Restoration","Mass Cure Wounds"].slice(0,count+1));
-    assert.deepEqual(withLifeSpells(pc,[...prepared,"Beacon of Hope","Death Ward"],"2014"),book);
+    assert.deepEqual(withLifeSpells(pc,[...prepared,"Spiritual Weapon","Beacon of Hope","Death Ward"],"2014"),book);
+    assert.equal(lifeSpellSource(pc,"Spiritual Weapon","2014"),level>=3?"cleric":undefined);
     assert.equal(lifeSpellSource(pc,"Beacon of Hope","2014"),level>=5?"cleric":undefined);
     assert.equal(lifeSpellSource(pc,"Death Ward","2014"),level>=7?"cleric":undefined);
     assert.equal(lifeSpellSource(pc,"MASS_CURE_WOUNDS","2014"),level>=9?"cleric":undefined);
@@ -688,4 +689,203 @@ test("companion Healing Word and Second Wind use the recipient's active Beacon o
       assert.equal(b.partyResources[a.id].wind,true);
     }
   }
+});
+
+const spiritualCast=(tier=2,target="e",center)=>({kind:"cast",spell:"Spiritual Weapon",tier,target,...(center?{center}:{})});
+const spectral=(q,tier=2)=>({tier,position:{q,r:0},source:"cleric",rounds:10});
+const commandWeapon=(q,attack=true)=>({kind:"feature",id:"spiritual:"+q+",0"+(attack?":e":"")});
+test("Spiritual Weapon uses Wisdom, one bonus action and one slot without displacing concentration",()=>{
+  const b=fixture(),pc=lifeCleric();
+  b.frame.focus={spellName:"hex",spellLevel:1,roundsCast:1};
+  b.frame.enemies[0].conditions=[{id:"hex",source:pc.id,duration:9,name:"Hex"}];
+  const events=act(b,spiritualCast(),6,pc);
+  assert.ok(events.some(e=>e.kind==="attack"&&e.message.includes("12 vs AC 12")));
+  assert.equal(b.frame.enemies[0].currentHp,50-6-3-6);
+  assert.equal(b.frame.focus.spellName,"hex");
+  assert.deepEqual(b.spiritualWeapon,spectral(1));
+  assert.ok(b.attacked&&b.frame.bonus&&!b.frame.action);
+  assert.deepEqual(pc.spells.slotsUsed,{2:1});
+  assert.throws(()=>act(b,commandWeapon(1),6,pc));
+  assert.throws(()=>act(b,cure("player"),6,pc));
+  assert.deepEqual(pc.spells.slotsUsed,{2:1});
+});
+test("Spiritual Weapon doubles only damage dice on a crit and gains a die every two tiers",()=>{
+  for(const tier of [2,3,4,5,6,7,8,9]){
+    const b=fixture(),pc=lifeCleric(20);
+    pc.spells.slotsMax={[tier]:1};
+    b.monsters[0].resistances=["force"];
+    act(b,spiritualCast(tier),20,pc);
+    assert.equal(b.frame.enemies[0].currentHp,50-Math.floor((16*Math.floor(tier/2)+3)/2));
+    assert.equal(b.spiritualWeapon.tier,tier);
+    assert.deepEqual(pc.spells.slotsUsed,{[tier]:1});
+  }
+});
+test("Spiritual Weapon centers obey casting range and path, then use their own 5 ft attack reach",()=>{
+  const b=fixture(),pc=lifeCleric();
+  const row=Object.fromEntries(Array.from({length:14},(_,q)=>[q+",0",5]));
+  b.frame.enemies[0].position={q:13,r:0};
+  const cast=(q,target="e")=>advanceBattle(b,row,pc,spiritualCast(2,target,{q,r:0}),s=>Math.min(10,s));
+  assert.throws(()=>cast(13));
+  assert.throws(()=>cast(11));
+  assert.throws(()=>cast(12,"missing"));
+  b.sight={q:0,r:0,rows:[".#............"]};
+  assert.throws(()=>cast(12),/cover/);
+  assert.deepEqual(pc.spells.slotsUsed,{});
+  assert.ok(!b.frame.bonus&&!b.spiritualWeapon);
+  b.sight.rows=[".............."];
+  cast(12);
+  assert.equal(b.frame.enemies[0].currentHp,39);
+  assert.deepEqual(b.spiritualWeapon,spectral(12));
+});
+test("Spiritual Weapon placement can omit the attack and recasting replaces the previous weapon",()=>{
+  const b=fixture(),pc=lifeCleric();
+  b.spiritualWeapon=spectral(3);
+  const receipt=advanceBattle(b,map,pc,spiritualCast(2,"ground",{q:2,r:0}),()=>assert.fail("no initial attack"));
+  assert.ok(!receipt.events.some(e=>e.kind==="attack"));
+  assert.deepEqual(b.spiritualWeapon,spectral(2));
+  assert.ok(!b.attacked&&b.frame.bonus);
+});
+test("Spiritual Weapon activation is replayable even while silenced and never debits another slot",()=>{
+  const b=fixture(),pc=lifeCleric();
+  b.frame.enemies[0].position={q:3,r:0};
+  b.frame.conditions=[{id:"silenced",name:"Silenced",duration:2,source:"e"}];
+  b.frame.action=true;
+  b.spiritualWeapon=spectral(1);
+  const selected=commandWeapon(2);
+  assert.ok(featureOptions(pc,b,map).some(o=>o.id===selected.id&&o.cost==="Bonus"&&!o.reason));
+  const repeat=JSON.parse(JSON.stringify(b));
+  const events=act(b,selected,10,pc);
+  assert.deepEqual(act(repeat,selected,10,pc),events);
+  assert.deepEqual(b.spiritualWeapon,spectral(2));
+  assert.ok(b.frame.bonus&&b.attacked&&!b.frame.casts);
+  assert.equal(b.frame.enemies[0].currentHp,39);
+  assert.deepEqual(pc.spells.slotsUsed,{});
+  assert.throws(()=>act(b,selected,10,pc));
+});
+test("Spiritual Weapon floats up to 20 feet without spending hero movement or making a mandatory attack",()=>{
+  const b=fixture(),pc=lifeCleric();
+  const row={"0,0":5,"1,0":5,"2,0":10,"3,0":10,"4,0":10,"5,0":5};
+  b.spiritualWeapon=spectral(0);
+  assert.throws(()=>advanceBattle(b,row,pc,commandWeapon(5,false),()=>1));
+  assert.throws(()=>advanceBattle(b,row,pc,commandWeapon(4),()=>1));
+  advanceBattle(b,row,pc,commandWeapon(4,false),()=>assert.fail("move only"));
+  assert.deepEqual(b.spiritualWeapon,spectral(4));
+  assert.equal(b.movement,0);
+  assert.ok(!b.attacked&&b.frame.bonus);
+});
+test("Spiritual Weapon rechecks movement, attack path, Slow, charm, expiry and preview before spending",()=>{
+  for(const reason of ["force","wall","charmed","slow","expired","preview"]){
+    const b=fixture(),pc=lifeCleric();
+    b.spiritualWeapon=spectral(1);
+    b.frame.enemies[0].position={q:2,r:0};
+    if(reason==="force"){
+      b.frame.focus={spellName:"wall of force",spellLevel:5,roundsCast:1};
+      b.spellZone={name:"wall of force",tier:5,dc:16,rounds:99,center:b.position,wall:{shape:"sphere",radius:5},entered:[]};
+    }
+    if(reason==="wall")b.sight={q:0,r:0,rows:["..#."]};
+    if(reason==="expired")b.spiritualWeapon.rounds=0;
+    if(reason==="preview")b.rules.edition="2024";
+    if(reason==="slow"||reason==="charmed")b.frame.conditions=[{id:reason,name:reason,duration:1,source:"e"}];
+    if(reason==="slow")b.attacked=true;
+    assert.throws(()=>act(b,commandWeapon(reason==="wall"?3:1),10,pc),RangeError,reason);
+    if(reason==="force")assert.throws(()=>act(b,commandWeapon(2),10,pc));
+    assert.equal(b.frame.enemies[0].currentHp,50);
+    assert.ok(!b.frame.bonus);
+  }
+});
+test("Spiritual Weapon recast can be countered, while an existing weapon triggers only Shield",()=>{
+  const pc=lifeCleric(),b=fixture("mage");
+  b.spiritualWeapon=spectral(0);
+  const events=act(b,spiritualCast(),10,pc);
+  assert.ok(events.some(e=>e.message.includes("Counterspell")));
+  assert.equal(b.spiritualWeapon,undefined);
+  assert.equal(b.effects["mage:e:3"],1);
+  assert.deepEqual(pc.spells.slotsUsed,{2:1});
+  assert.equal(b.frame.enemies[0].currentHp,50);
+  const resumed=fixture("mage");
+  resumed.spiritualWeapon=spectral(0);
+  act(resumed,commandWeapon(1),6,pc);
+  assert.equal(resumed.effects["mage:e:1"],1);
+  assert.equal(resumed.effects["mage:e:3"],undefined);
+  assert.equal(resumed.frame.enemies[0].currentHp,50);
+  assert.ok(resumed.frame.bonus&&resumed.attacked);
+});
+test("Spiritual Weapon expires on the caster's clock, never on merely reloading or issuing a command",()=>{
+  const pc=lifeCleric(),b=fixture();
+  b.spiritualWeapon={...spectral(0),rounds:1};
+  act(b,commandWeapon(0),1,pc);
+  assert.equal(b.spiritualWeapon.rounds,1);
+  act(b,"end",1,pc);
+  assert.equal(b.spiritualWeapon.rounds,1);
+  const resumed=structuredClone(b);
+  const events=act(resumed,"advance",1,pc);
+  assert.equal(resumed.spiritualWeapon,undefined);
+  assert.ok(events.some(e=>e.message==="Spiritual Weapon expires"));
+  assert.ok(!resumed.features.some(o=>o.id==="command-weapon"||o.id.startsWith("spiritual:")));
+});
+test("Spiritual Weapon measures visibility and prone from the caster while origin and attack range remain separate",()=>{
+  const pc=lifeCleric(),b=fixture();
+  b.spiritualWeapon=spectral(3);
+  b.frame.enemies[0].position={q:3,r:0};
+  b.frame.enemies[0].conditions.push({id:"prone",name:"Prone",duration:-1,source:"shove"});
+  let d20=0;
+  advanceBattle(b,map,pc,commandWeapon(3),s=>s===20?(++d20===1?19:1):1);
+  assert.equal(d20,2);
+  assert.equal(b.frame.enemies[0].currentHp,50);
+});
+
+import {leaveWeapon,enterWeapon} from "../server/spiritualTravel.ts";
+test("Spiritual Weapon survives only on its original map without refreshing fractional rounds or following the party",()=>{
+  const area={quest:"road",zone:"forest",salt:"seed",levels:[8],origin:{q:5,r:1}};
+  const b={...fixture(),...area,spiritualWeapon:{...spectral(3,6),elapsedMs:4200}};
+  const saved=JSON.parse(JSON.stringify(leaveWeapon(b,24000)));
+  assert.equal(saved.until,79800);
+  assert.deepEqual(saved.position,{q:8,r:1});
+  const resume={...fixture(),...area,origin:{q:7,r:1}};
+  enterWeapon(resume,saved,28000,[]);
+  assert.deepEqual(resume.spiritualWeapon,{...spectral(1,6),rounds:9,elapsedMs:2200});
+  assert.equal(leaveWeapon(resume,28000).until,saved.until);
+  for(const changed of [{zone:"ruins"},{salt:"other"},{levels:[7]},{quest:"cave"},{rules:{edition:"2024"}}]){
+    const next={...fixture(),...area,...changed};
+    enterWeapon(next,saved,28000,[]);
+    assert.equal(next.spiritualWeapon,undefined);
+  }
+  for(const invalid of [{tier:1},{until:28000},{until:999000},{position:null},{source:""}]){
+    const next={...fixture(),...area};
+    enterWeapon(next,{...saved,...invalid},28000,[]);
+    assert.equal(next.spiritualWeapon,undefined);
+  }
+});
+test("Dispel Magic checks Spiritual Weapon against its original slot tier and leaves an unrelated focus intact",()=>{
+  for(const [tier,face,resisted] of [[3,1,true],[3,17,false],[4,1,false]]){
+    const pc=lifeCleric(),b=fixture();
+    pc.spells={prepared:["Dispel Magic"],slotsMax:{[tier]:1},slotsUsed:{}};
+    b.spiritualWeapon=spectral(2,4);
+    b.frame.focus={spellName:"bless",spellLevel:1,roundsCast:0};
+    b.frame.conditions.push({id:"bless",name:"Bless",duration:9,source:pc.id});
+    const events=act(b,{kind:"cast",spell:"Dispel Magic",tier,target:"active-spiritual-weapon"},face,pc);
+    assert.equal(!!b.spiritualWeapon,resisted);
+    assert.equal(b.frame.focus.spellName,"bless");
+    assert.equal(events.some(e=>e.kind==="roll"&&e.sides===20),tier<4);
+    assert.deepEqual(pc.spells.slotsUsed,{[tier]:1});
+  }
+});
+import {weaponChoices} from "../client/src/lib/innWeaponPicker.ts";
+test("the Inn Spiritual Weapon picker sends the selected center and uses the server's saved move and attack options",()=>{
+  const pc=lifeCleric(),b=fixture();
+  b.sight={q:0,r:0,rows:["...."]};
+  const spell=weaponChoices(b,2).find(o=>o.destination==="2,0"&&o.command.target==="e");
+  assert.deepEqual(spell.command,spiritualCast(2,"e",{q:2,r:0}));
+  act(b,spell.command,1,pc);
+  assert.deepEqual(weaponChoices(b),[]);
+  b.frame.bonus=false;
+  b.attacked=false;
+  b.features=innMenu(pc,b,map);
+  const pick=weaponChoices(JSON.parse(JSON.stringify(b)));
+  assert.ok(pick.some(o=>o.command.id==="spiritual:2,0:e"));
+  assert.ok(pick.some(o=>o.command.id==="spiritual:3,0"));
+  assert.ok(!pick.some(o=>o.command.id==="spiritual:3,0:e"));
+  assert.ok(!b.features.some(o=>o.id.startsWith("spiritual:")));
+  assert.equal(b.features.filter(o=>o.id==="command-weapon").length,1);
+  assert.deepEqual(weaponChoices({...b,rules:{edition:"2024"}}),[]);
 });

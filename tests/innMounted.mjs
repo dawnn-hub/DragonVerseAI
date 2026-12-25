@@ -947,3 +947,160 @@ test("a dismount leaving enemy reach can pause for Shield and resume on the same
   advanceBattle(loaded,terrain,pc,{kind:"move",to:at(3)},()=>assert.fail());
   assert.equal(loaded.movement,20);
 });
+
+import {mountActor,mountId} from "../server/mounted.ts";
+import {enterEffects,enterFocus,leaveEffects} from "../server/innOngoing.ts";
+import {recipientOptions} from "../client/src/lib/innRecipients.ts";
+import {dispelTargets} from "../server/dispel.ts";
+function mountedCleric(){
+  const {pc,b,run}=setup();
+  Object.assign(pc,{class:"cleric",wis:16,level:8,
+    spells:{prepared:["Beacon of Hope","Death Ward","Healing Word","Cure Wounds","Dispel Magic"],slotsUsed:{}}});
+  b.levels=[8];
+  run(mount);
+  return {pc,b,run};
+}
+const onHorse=(spell,tier)=>({kind:"cast",spell,tier,target:mountId});
+const beaconHorse=onHorse("Beacon of Hope",3),wardHorse=onHorse("Death Ward",4);
+const nextCastTurn=b=>{b.frame.action=b.frame.bonus=false;delete b.frame.casts};
+test("mount-only Beacon grants Wisdom advantage and maximizes real healing in the injury ledger",()=>{
+  const {pc,b,run}=mountedCleric();
+  assert.equal(recipientOptions(b,beaconHorse).max,2);
+  assert.equal(recipientOptions(b,wardHorse).recipients.at(-1).label,"Riding Horse · 0 ft");
+  mountedHit(b,pc,createResolver(()=>1),12);
+  run(beaconHorse);
+  assert.equal(b.frame.focus.spellName,"beacon of hope");
+  assert.deepEqual(b.frame.conditions,[]);
+  const r=createResolver(()=>1);
+  mountedSave(b,pc,r,"wis",14,0);
+  assert.equal(r.events.find(x=>x.kind==="roll").faces.length,2);
+  nextCastTurn(b);
+  const cure=onHorse("Cure Wounds",1);
+  assert.ok(recipientOptions(b,cure).single);
+  run(cure,1);
+  assert.equal(b.mount.hp,12);
+  assert.equal(b.resources.features["mount:damage:horse"],1);
+  assert.equal(b.mounts[0].hp,12);
+  assert.deepEqual(pc.spells.slotsUsed,{1:1,3:1});
+  assert.equal(b.frame.focus.spellName,"beacon of hope");
+  run({kind:"dropFocus"});
+  assert.ok(!mountActor(b).conditions.some(c=>c.id==="beacon_of_hope"));
+});
+test("a mounted ward survives remount and travel, prevents one lethal area hit and never protects the rider",()=>{
+  const {pc,b,run}=mountedCleric();
+  run(wardHorse);
+  nextCastTurn(b);
+  run({...beaconHorse,target:"player",targets:["player",mountId]});
+  assert.equal(b.frame.conditions.length,1);
+  assert.equal(b.frame.conditions[0].id,"beacon_of_hope");
+  mountedStart(b);
+  run({kind:"dismount"});
+  mountedStart(b);
+  run(mount);
+  assert.equal(mountActor(b).conditions.length,2);
+  const ledger=leaveEffects(b,pc,100);
+  assert.deepEqual(ledger.map(c=>c.targets),[["player","mount:horse"],["mount:horse"]]);
+  const restored=mountedCleric().b;
+  const ongoing=enterEffects(pc,{hp:50,spent:0,ongoing:structuredClone(ledger)},101);
+  restored.frame.conditions.push(...ongoing);
+  enterFocus(restored,pc,ongoing);
+  assert.equal(mountActor(restored).conditions.length,2);
+  assert.equal(restored.frame.conditions.length,1);
+  assert.deepEqual(leaveEffects(restored,pc,101),ledger);
+  const loaded=structuredClone(restored);
+  mountedArea(loaded,pc,createResolver(()=>1),getSpellEffect("Fireball"),40,18,0);
+  assert.equal(loaded.mount.hp,1);
+  assert.equal(loaded.resources.features["mount:damage:horse"],12);
+  assert.equal(loaded.frame.hp,50);
+  assert.ok(!leaveEffects(loaded,pc,101).some(c=>c.id==="death_ward"));
+  mountedHit(loaded,pc,createResolver(()=>1),1);
+  assert.equal(loaded.mount.hp,0);
+  assert.equal(loaded.frame.focus.spellName,"beacon of hope");
+  assert.deepEqual(leaveEffects(loaded,pc,101)[0].targets,undefined);
+  assert.ok(!recipientOptions(loaded,beaconHorse));
+});
+test("mount spells check distance, current edition, survival, and the exact inventory ID before attaching",()=>{
+  const {pc,b,run}=mountedCleric();
+  mountedStart(b);
+  run({kind:"dismount"});
+  b.position=at(2);
+  assert.equal(recipientOptions(b,wardHorse).recipients.at(-1).reason,"Out of range");
+  assert.throws(()=>run(wardHorse),/range/);
+  assert.deepEqual(pc.spells.slotsUsed,{});
+  run(beaconHorse);
+  const saved=leaveEffects(b,pc,0);
+  const next=mountedCleric();
+  const ongoing=enterEffects(pc,{hp:50,spent:0,ongoing:saved},100);
+  next.pc.inventory[0].id="another";
+  next.b.frame.conditions.push(...ongoing);
+  enterFocus(next.b,next.pc,ongoing);
+  assert.ok(!next.b.frame.focus);
+  assert.deepEqual(next.b.frame.conditions,[]);
+  mountedHit(b,pc,createResolver(()=>1),13);
+  assert.ok(!b.frame.focus);
+  assert.equal(leaveEffects(b,pc,0).length,0);
+  const preview=mountedCleric();
+  preview.b.rules.edition="2024";
+  assert.ok(!recipientOptions(preview.b,wardHorse));
+  assert.throws(()=>preview.run(wardHorse));
+});
+test("Dispel Magic on the rider leaves the horse's Beacon active until it too is dispelled",()=>{
+  const {pc,b,run}=mountedCleric();
+  run({...beaconHorse,target:"player",targets:["player",mountId]});
+  assert.ok(dispelTargets(b,pc).some(t=>t.id===mountId&&t.name==="Riding Horse"));
+  nextCastTurn(b);
+  run({...onHorse("Dispel Magic",3),target:"player"});
+  assert.equal(b.frame.conditions.length,0);
+  assert.equal(b.frame.focus.spellName,"beacon of hope");
+  nextCastTurn(b);
+  run(onHorse("Dispel Magic",3));
+  assert.ok(!b.frame.focus);
+  assert.equal(dispelTargets(b,pc).length,0);
+});
+import {hurtHero} from "../server/actorTurns.ts";
+test("mount-only Beacon expires on the caster's turn and cannot survive a failed concentration save",()=>{
+  for(const damage of [false,true]){
+    const {pc,b,run}=mountedCleric();
+    run(wardHorse);
+    nextCastTurn(b);
+    run(beaconHorse);
+    if(damage){
+      hurtHero(b,pc,{attack:"Claw",damageType:"slashing",dice:"1",critical:false},false,createResolver(()=>1));
+    }else{
+      b.mountWards[0].conditions.find(c=>c.id==="beacon_of_hope").duration=1;
+      run({kind:"end"});
+      run({kind:"advance"});
+      assert.equal(b.phase,"player");
+    }
+    assert.ok(!b.frame.focus);
+    assert.deepEqual(b.mountWards[0].conditions.map(c=>[c.id,c.duration]),[["death_ward",damage?4800:4799]]);
+  }
+});
+
+import {readyOptions as mountedReadyOptions} from "../server/readiedSpell.ts";
+test("a solo rider may ready Cure Wounds for mount HP loss and resume the paused attack exactly once",()=>{
+  for(const choice of ["pass","strike"]){
+    const {pc,b,run}=mountedCleric();
+    b.frame.enemies[0].position=at(1);
+    b.monsters[0].template="zombie";
+    const ready={kind:"readySpell",spell:"Cure Wounds",tier:1,range:5};
+    assert.ok(mountedReadyOptions(pc,b).some(s=>s.spell==="cure wounds"&&s.hitOnly));
+    assert.throws(()=>run({...ready,trigger:"allyEntry"}),/mount/);
+    assert.deepEqual(pc.spells.slotsUsed,{});
+    run({...ready,trigger:"allyHit"});
+    run({kind:"end"});
+    run({kind:"advance"},10);
+    assert.equal(b.mount.hp,6);
+    assert.equal(b.opportunity?.healing,"allyHit");
+    assert.equal(b.opportunity.target,mountId);
+    const loaded=structuredClone(b),sheet=structuredClone(pc);
+    const answer={kind:"opportunity",choice};
+    assert.deepEqual(run(answer),advanceBattle(loaded,terrain,sheet,answer,()=>1));
+    assert.equal(b.mount.hp,choice==="pass"?6:10);
+    assert.equal(b.resources.features["mount:damage:horse"],13-b.mount.hp);
+    assert.equal(b.frame.hp,50);
+    assert.deepEqual(pc.spells.slotsUsed,{1:1});
+    assert.ok(!b.opportunity);
+    assert.throws(()=>run(answer));
+  }
+});

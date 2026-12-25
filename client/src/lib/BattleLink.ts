@@ -1,3 +1,4 @@
+import {pickWeapon} from "./innWeaponPicker";
 import {divideLife} from "./innPreserveLife";
 import {chooseRecipients} from "./innRecipients";
 import type {Battle,Command,Receipt,Setup,Started} from "@shared/rulesEngine/battle";
@@ -18,6 +19,29 @@ async function post<T>(url:string,value:unknown,timeout=10000):Promise<T>{
     return data;
   }
 }
+// Before the Inn ledger, companion Hit Dice were stored separately from
+// their combat stats. Freeze the import for a retry of the same setup.
+const pendingStarts=new WeakMap<Setup,{hero:string;input:Setup}>();
+function initialParty(hero:string,setup:Setup):Setup{
+  if(setup.rules.edition!=="2014"||!setup.party.length)return setup;
+  const prior=pendingStarts.get(setup);
+  if(prior?.hero===hero&&prior.input.requestId===setup.requestId)return prior.input;
+  let input=setup;
+  try{
+    const saved=JSON.parse(sessionStorage.getItem("threshold-party-v1:"+hero)??"null");
+    const spent=saved?.spentByNpc;
+    if(spent&&typeof spent==="object"&&!Array.isArray(spent)){
+      input={...setup,party:setup.party.map(p=>{
+        const count=spent[p.id];
+        return p.spentDice===undefined&&Number.isSafeInteger(count)&&count>0?
+          {...p,spentDice:Math.min(p.level,count)}:p;
+      })};
+    }
+  }catch{ /* Missing, unavailable or malformed legacy storage. */ }
+  pendingStarts.set(setup,{hero,input});
+  return input;
+}
+
 export class BattleLink {
   private current:Battle;
   private revision=0;
@@ -33,7 +57,7 @@ export class BattleLink {
   }
   static async begin(hero:string,setup:Setup){
     const path="/api/threshold/"+hero+"/battles";
-    const start=await post<Started>(path,setup,45000);
+    const start=await post<Started>(path,initialParty(hero,setup),45000);
     return new BattleLink(path+"/"+start.battle.id,start);
   }
   static async resume(hero:string,id:string){
@@ -68,6 +92,12 @@ export class BattleLink {
         return this.send(selected);
       }
       if(command.kind==="feature"&&this.current.rules.edition==="2014"){
+        const cast=/^ward:weapon:([2-9])$/.exec(command.id);
+        if(cast||command.id==="command-weapon"){
+          const selected=await pickWeapon(this.current,cast?Number(cast[1]):undefined);
+          if(!selected)return;
+          return this.send(selected);
+        }
         const ward=/^ward:(beacon|death):([3-9])$/.exec(command.id);
         if(ward)command={kind:"cast",spell:ward[1]==="death"?"Death Ward":"Beacon of Hope",
           tier:Number(ward[2]),target:"player"};

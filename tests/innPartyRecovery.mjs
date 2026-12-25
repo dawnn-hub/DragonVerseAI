@@ -280,3 +280,73 @@ test("rehire ignores refreshed client resources and a saved non-recruit cannot e
   assert.equal(mage.wind,false);
   assert.deepEqual(mage.used,{2:2});
 });
+
+import {BattleLink} from "../client/src/lib/BattleLink.ts";
+import {setup as parseStart} from "../shared/rulesEngine/battle.ts";
+
+test("a 2014 recruit imports spent Hit Dice once by identity and never overwrites saved balances",()=>{
+  const b=setup(fighter,wizard),f=id(fighter),w=id(wizard);
+  b.frame.party[0].currentHp=4;
+  b.frame.party[1].currentHp=6;
+  const first=entry(recruit(wizard,{spentDice:2}),recruit(fighter,{spentDice:20}));
+  restoreParty(first,null,hero.level);
+  const record=(prior,input)=>recordParty(b,prior,noDie,[],undefined,input.party);
+  const imported=record(undefined,first);
+  assert.equal(imported.allies[f].spent,hero.level);
+  assert.equal(imported.allies[w].spent,2);
+  const vitals={hp:10,spent:0,...structuredClone(imported)};
+  restAllies(hero,vitals,false,"2014",()=>1);
+  assert.equal(vitals.allies[f].hp,4);
+  assert.equal(vitals.allies[w].spent,3);
+  vitals.allies[f].spent=0;
+  const rehire=entry(recruit(fighter,{spentDice:6}),recruit(wizard,{spentDice:0}));
+  const second=record(vitals,rehire);
+  assert.equal(second.allies[f].spent,0);
+  assert.equal(second.allies[w].spent,3);
+  b.rules.edition="2024";
+  assert.equal(record(null,first).allies[w].spent,0);
+});
+
+test("BattleLink imports only valid session Hit Dice and freezes them for retries without mutating the setup",async t=>{
+  const original=Object.getOwnPropertyDescriptor(globalThis,"sessionStorage");
+  t.after(()=>{
+    if(original)Object.defineProperty(globalThis,"sessionStorage",original);
+    else delete globalThis.sessionStorage;
+  });
+  const f=id(fighter),w=id(wizard),saved=count=>JSON.stringify({spentByNpc:{[f]:count,[w]:2,"companion-stranger":1}});
+  let data=saved(99);
+  Object.defineProperty(globalThis,"sessionStorage",{configurable:true,value:{getItem(key){
+    assert.equal(key,"threshold-party-v1:"+hero.id);
+    return data;
+  }}});
+  const requests=[];
+  t.mock.method(globalThis,"fetch",async(_url,init)=>{
+    requests.push(JSON.parse(init.body));
+    return Response.json({battle:{id:"start",revision:0,phase:"player",round:1}});
+  });
+  const opening=()=>({...entry(recruit(fighter),recruit(wizard)),requestId:crypto.randomUUID(),quest:"quest",
+    zone:"zone",encounter:"fight",salt:"seed",origin:{q:0,r:0},hp:10,rules:{edition:"2014",flanking:false}});
+  const first=opening();
+  await BattleLink.begin(hero.id,first);
+  assert.ok(first.party.every(p=>p.spentDice===undefined));
+  const sent=parseStart.parse(requests[0]);
+  assert.deepEqual(sent.party.map(p=>p.spentDice),[hero.level,2]);
+  data=saved(1);
+  await BattleLink.begin(hero.id,first);
+  assert.deepEqual(requests[1],requests[0]);
+  for(const malformed of [null,"{",saved(-1),saved(0.5),saved("3"),saved(true),saved({})]){
+    data=malformed;
+    await BattleLink.begin(hero.id,opening());
+    assert.equal(requests.at(-1).party[0].spentDice,undefined);
+  }
+  for(const spentDice of [-1,0.5,21,"3"]){
+    const bad=structuredClone(sent);
+    bad.party[0].spentDice=spentDice;
+    assert.equal(parseStart.safeParse(bad).success,false);
+  }
+  data=saved(3);
+  const preview=opening();
+  preview.rules.edition="2024";
+  await BattleLink.begin(hero.id,preview);
+  assert.deepEqual(requests.at(-1),JSON.parse(JSON.stringify(preview)));
+});

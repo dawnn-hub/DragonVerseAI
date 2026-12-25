@@ -145,7 +145,7 @@ export function divineFeature(hero:Character,b:Battle,id:string,r:Engine,
     const a=allies(b).find(x=>x.id===target)!;
     const [spell]=a.conditions.splice(Number(index),1);
     if(f.focus&&SPELL_TO_BUFF_MAP[f.focus.spellName.toLowerCase()]===spell.id&&
-       ![...allies(b),...f.enemies].some(x=>x.conditions.some(c=>c.id===spell.id&&c.source===hero.id)))delete f.focus;
+       ![...allies(b),...f.enemies,...b.mountWards??[]].some(x=>x.conditions.some(c=>c.id===spell.id&&c.source===hero.id)))delete f.focus;
     log(r,"Cleansing Touch · ended "+spell.name+" on "+name(b,a.id));
   }else if(key==="channelDivinity"){
     const dc=8+getProficiencyBonus(pc.level)+getAbilityMod(pc.wis);

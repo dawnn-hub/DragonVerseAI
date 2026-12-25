@@ -1,3 +1,4 @@
+import {goblinHide} from "./goblinHide";
 import {wardLoss} from "./innDeathWardHit";
 import {dualDefense} from "./twoWeapon";
 import {wearsPeriapt} from "./innWoundClosure";
@@ -164,7 +165,8 @@ export function defenses(b:Battle,hero:Character){
   const sheet=resolveCharacter(hero);
   const alert=b.rules.edition==="2024"||f.hp>0&&sheet.feats.has("alert");
   const conditions=alert?f.conditions.filter(c=>c.id!=="surprised"):f.conditions;
-  return [...conditions,...(dualDefense(hero,b)?[tag("dual_wielder")]:[]),...(!b.wild&&untrainedArmor(hero,b.rules.edition)?[tag("armor_penalty")]:[]),
+  return [...conditions,...(b.rules.edition==="2014"&&sheet.feats.has("alert")?[tag("alert")]:[]),
+    ...(dualDefense(hero,b)?[tag("dual_wielder")]:[]),...(!b.wild&&untrainedArmor(hero,b.rules.edition)?[tag("armor_penalty")]:[]),
     ...(f.dodge&&currentSpeed(b)>0?[tag("dodge")]:[]),...(f.raging?[tag("rage")]:[])];
 }
 function pursuit(b:Battle,map:Terrain,a:Actor,t:Actor,speed:number,heroId:string){
@@ -439,7 +441,7 @@ export function hurtHero(b:Battle,hero:Character,p:PendingHit,dodge:boolean,r:En
     const key=SPELL_TO_BUFF_MAP[f.focus.spellName.toLowerCase()];
     effect(r,"Concentration broken · "+f.focus.spellName);
     f.conditions=f.conditions.filter(s=>s.source!==hero.id||s.id!==key);
-    for(const enemy of [...f.enemies,...f.party]) enemy.conditions=enemy.conditions.filter(s=>s.source!==hero.id||s.id!==key);
+    for(const enemy of [...f.enemies,...f.party,...b.mountWards??[]]) enemy.conditions=enemy.conditions.filter(s=>s.source!==hero.id||s.id!==key);
     delete f.focus;
     cleanupZone(b);
   }
@@ -528,21 +530,26 @@ function enemyTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
       return;
     }
   }
-  if(bonus&&m.id==="goblin"&&threatened&&a.currentHp*2<=m.hitPoints&&sees(b,a,target)){
-    // A badly wounded archer tries to put at least one clear hex between
-    // itself and every visible threat, retaining its action for the bow.
+  // Wounded archers leave melee with Disengage. If already clear,
+  // use ordinary movement to find cover, saving the bonus for Hide.
+  if(bonus&&m.id==="goblin"&&a.currentHp*2<=m.hitPoints&&sees(b,a,target)&&
+    (threatened||b.sight?.rows.some(row=>row.includes("5"))&&coverBetween(b,a.position,target.position)!==5)){
     const occupied=[...partyTargets(b),...f.enemies].filter(x=>stillFighting(b,x)&&x.id!==a.id).map(x=>x.position);
     const known=targets.filter(x=>sees(b,a,x));
+    const nearFoe=(p:Actor["position"])=>known.some(x=>hexDistance(x.position,p)<=1);
     const range=m.attacks.find(w=>w.range.type==="ranged")!.range.normal;
     for(const cell of reachable(a.position,map,occupied,speed,(from,to)=>
-      crossesForce(b,from,to)||approachesFear(b,a,from,to,hero.id))){
+      crossesForce(b,from,to)||approachesFear(b,a,from,to,hero.id)||!threatened&&nearFoe(to))){
       const pos=cell.pos;
-      if(known.some(x=>hexDistance(x.position,pos)<=1)||hexDistance(pos,target.position)*5>range||
-        !sees(b,{...a,position:pos},target)||coverBetween(b,pos,target.position)==="total")continue;
+      if(nearFoe(pos)||hexDistance(pos,target.position)*5>range||!sees(b,{...a,position:pos},target))continue;
+      const cover=coverBetween(b,pos,target.position);
+      if(cover==="total"||!threatened&&cover!==5)continue;
       const path=zonePath(b,a.id,cell.path,map,speed);
       if(path.length!==cell.path.length)continue;
-      (b.effects??={}).nimbleEscape=1;
-      effect(r,m.name+" · Nimble Escape · bonus action Disengage");
+      if(threatened){
+        (b.effects??={}).nimbleEscape=1;
+        effect(r,m.name+" · Nimble Escape · bonus action Disengage");
+      }
       moveEnemy(b,hero,a,target,path,r,map,spent);
       return;
     }
@@ -643,6 +650,11 @@ function resolveMonsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapo
   const player=target.id==="player",close=distance(a,target)<=5;
   const ranged=!opportunity&&(weapon.range.type==="ranged"||(weapon.range.type==="thrown"&&!close));
   const vision=attackVision(b,a,target,hero.id);
+  // Hide is a bonus action on this goblin's own turn. The shot reveals
+  // it before any delayed damage or reaction, even when the shot misses.
+  if(!opportunity&&m.id==="goblin"&&b.sequence?.actor===a.id&&weapon.name==="Shortbow"&&
+    cover===5&&vision.attackerSees&&vision.defenderSees&&goblinHide(b,hero,a,target,r))
+    vision.defenderSees=false;
   const image=player?mirrorTarget(b,hero,r,vision):undefined;
   const advantages=ranged?[]:flank(b,a,target,f.enemies);
   const shock=b.rules.edition==="2014"&&weapon.name==="Shocking Grasp";
@@ -1226,9 +1238,14 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     if(b.ready?.spell)cancelReadiedSpell(b);
     delete b.help;delete b.ready;
     tickSummons(b,r);
+    if(b.rules.edition==="2014"&&b.spiritualWeapon&&--b.spiritualWeapon.rounds<=0){
+      delete b.spiritualWeapon;
+      effect(r,"Spiritual Weapon expires");
+    }
     const ward=agathys(b,hero);
     if(b.rules.edition==="2014")f.conditions=f.conditions.filter(c=>!shockStatus(c));
     f.conditions=tickRound(b,f.conditions);
+    for(const a of b.mountWards??[])a.conditions=tickRound(b,a.conditions);
     if(ward?.duration===1){
       f.temp=0;
       effect(r,"Armor of Agathys expires · remaining temporary HP lost");

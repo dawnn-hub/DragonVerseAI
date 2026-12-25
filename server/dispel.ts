@@ -1,3 +1,4 @@
+import {mountActor,mountId,mountWardEntry} from "./mounted";
 import {pruneEnemyFocus} from "./monsterDamage";
 import {abjurationCheck} from "./abjurationCheck";
 import {cleanupSummons} from "./summons";
@@ -12,7 +13,7 @@ import type {Battle} from "@shared/rulesEngine/battle";
 import type {Character} from "@shared/schema";
 
 type Engine=ReturnType<typeof createResolver>;
-const zoneId="active-spell-zone";
+const zoneId="active-spell-zone",weaponId="active-spiritual-weapon";
 const normalize=(s:string)=>s.toLowerCase().replace(/[-_]/g," ");
 function spellLevel(b:Battle,hero:Character,c:Status){
   // Instantaneous spells can leave lasting injuries or conditions. Those
@@ -31,8 +32,10 @@ function spellLevel(b:Battle,hero:Character,c:Status){
 function targets(b:Battle,hero:Character){
   const f=b.frame;
   const actors=[{id:"player",position:b.position,conditions:f.conditions},...f.party,...f.enemies];
+  const mount=mountActor(b);
+  if(mount)actors.push(mount);
   const entries=actors.filter(a=>!b.deathSaves?.[a.id]?.dead).map(a=>({
-    id:a.id,name:b.initiative.combatants.find(t=>t.id===a.id)?.name??(a.id==="player"?hero.name:a.id),
+    id:a.id,name:a.id===mountId?b.mount!.name:b.initiative.combatants.find(t=>t.id===a.id)?.name??(a.id==="player"?hero.name:a.id),
     position:a.position,effects:a.conditions.flatMap(condition=>{
       // One Chill Touch can have two expiry boundaries, but it is one
       // ongoing spell. Mockery, Ray of Frost and Shocking Grasp are instant.
@@ -56,6 +59,12 @@ function targets(b:Battle,hero:Character){
       entry.effects.push({name,tier:f.focus.spellLevel,condition:{id:"summoned-fey",name,source:hero.id,duration:pack.rounds}});
     }
   }
+  const weapon=b.spiritualWeapon;
+  if(weapon&&weapon.rounds>0)entries.push({
+    id:weaponId,name:"Spectral weapon",position:weapon.position,
+    effects:[{name:"Spiritual Weapon",tier:weapon.tier,condition:{
+      id:weaponId,name:"Spiritual Weapon",source:hero.id,duration:weapon.rounds}}]
+  });
   const z=b.spellZone;
   if(z&&z.name!=="wall of force"&&z.rounds>0&&f.focus?.spellName===z.name)entries.push({
     id:zoneId,name:"Spell area",position:z.center,
@@ -80,14 +89,15 @@ export function dispel(b:Battle,hero:Character,id:string,tier:number,source:stri
   const target=targets(b,hero).find(t=>t.id===id);
   if(!target)return;
   const f=b.frame;
-  const actor=id==="player"?f:[...f.party,...f.enemies].find(a=>a.id===id);
+  const actor=id==="player"?f:id===mountId?mountWardEntry(b):[...f.party,...f.enemies].find(a=>a.id===id);
   for(const e of target.effects){
     const dc=10+e.tier;
     if(e.condition.id==="guidance"&&!actor?.conditions.includes(e.condition))continue;
     const success=tier>=e.tier||abjurationCheck(b,hero,r,source,"Dispel Magic · "+e.name+" · DC "+dc,dc);
     r.events.push({kind:"effect",message:target.name+" · "+e.name+(success?" dispelled":" resisted Dispel Magic")});
     if(!success)continue;
-    if(id===zoneId){delete b.spellZone;delete f.focus;cleanupZone(b);}
+    if(id===weaponId)delete b.spiritualWeapon;
+    else if(id===zoneId){delete b.spellZone;delete f.focus;cleanupZone(b);}
     else if(e.condition.id==="summoned-fey")cleanupSummons(b,r.events,false,false,id);
     else if(actor){
       if(id==="player"&&e.condition.id==="armor_of_agathys"&&e.condition.source===hero.id)
@@ -99,7 +109,7 @@ export function dispel(b:Battle,hero:Character,id:string,tier:number,source:stri
         if(caster)pruneEnemyFocus(caster,r.events,false,b);
       }
       if(f.focus&&e.condition.source===hero.id&&SPELL_TO_BUFF_MAP[normalize(f.focus.spellName)]===e.condition.id&&
-        ![f,...f.party,...f.enemies].some(a=>a.conditions.some(c=>c.duration!==0&&c.id===e.condition.id&&c.source===hero.id)))
+        ![f,...f.party,...f.enemies,...b.mountWards??[]].some(a=>a.conditions.some(c=>c.duration!==0&&c.id===e.condition.id&&c.source===hero.id)))
         delete f.focus;
     }
   }

@@ -4,6 +4,7 @@ import type {Battle} from "@shared/rulesEngine/battle";
 import {active,cannotAct,type Status,type Trace} from "@shared/rulesEngine/resolution";
 import {calculateACWithBreakdown,getAbilityMod} from "@shared/combatStats";
 import {resolveCharacter} from "@shared/rulesEngine/character";
+import {applyMountWard,mountWardKey,mountedOptions} from "./mounted";
 import {innParty} from "@shared/innParty";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
 
@@ -36,14 +37,16 @@ function validArmor(tier?:number,temp?:number):temp is number{
 }
 const recruits=new Set(innParty(1).map(a=>"companion-"+a.id));
 type TravelStatus=Status & {targets?:string[];temp?:number};
+const mountTarget=(id:string)=>typeof id==="string"&&/^mount:[a-zA-Z0-9:_ -]{1,80}$/.test(id);
 function validTargets(id:Id,tier:number,targets?:string[]){
   if(id==="death_ward")return Number.isInteger(tier)&&tier>=4&&tier<=9&&
-    (targets===undefined||Array.isArray(targets)&&targets.length===1&&recruits.has(targets[0]));
+    (targets===undefined||Array.isArray(targets)&&targets.length===1&&(recruits.has(targets[0])||mountTarget(targets[0])));
   if(targets===undefined)return true; // Legacy self-only effect.
-  const limit=id==="beacon_of_hope"?4:id==="bless"?tier+2:id==="invisibility"?tier-1:1;
+  const limit=id==="beacon_of_hope"?5:id==="bless"?tier+2:id==="invisibility"?tier-1:1;
   return needsFocus(id)&&id!=="blur"&&Array.isArray(targets)&&targets.length>0&&
-    targets.length<=Math.min(limit,4)&&new Set(targets).size===targets.length&&
-    targets.every(t=>t==="player"||recruits.has(t));
+    targets.length<=Math.min(limit,id==="beacon_of_hope"?5:4)&&new Set(targets).size===targets.length&&
+    targets.filter(mountTarget).length<=1&&
+    targets.every(t=>t==="player"||recruits.has(t)||id==="beacon_of_hope"&&mountTarget(t));
 }
 const roundMs=6000;
 // Show the current partial round, but never refund its elapsed time on exit.
@@ -68,8 +71,10 @@ export function leaveEffects(b:Battle,hero:Character,now:number):OngoingSpell[]{
     }
     saved.push(entry);
   }
-  for(const a of f.party??[]){
-    if(!recruits.has(a.id)||b.deathSaves?.[a.id]?.dead)continue;
+  const mounts=b.mountWards?.filter(a=>a.conditions.length&&
+    mountedOptions(hero,b).some(m=>mountWardKey(m.id)===a.id))??[];
+  for(const a of [...f.party??[],...mounts]){
+    if(!recruits.has(a.id)&&!mounts.includes(a)||b.deathSaves?.[a.id]?.dead)continue;
     const ward=a.conditions.find(c=>c.id==="death_ward"&&c.source===hero.id&&c.duration>0);
     if(ward&&validTargets("death_ward",ward.spellLevel??0,[a.id]))
       saved.push({id:"death_ward",spellLevel:ward.spellLevel,until:now+timeLeft(ward),targets:[a.id]});
@@ -82,7 +87,7 @@ export function leaveEffects(b:Battle,hero:Character,now:number):OngoingSpell[]{
   if(f.enemies.some(a=>a.conditions.some(linked)))return saved;
   const targets:string[]=[];
   let remaining=Infinity;
-  for(const a of [{id:"player",conditions:f.conditions},...f.party]){
+  for(const a of [{id:"player",conditions:f.conditions},...f.party,...mounts]){
     if(b.deathSaves?.[a.id]?.dead)continue;
     for(const c of a.conditions.filter(linked)){
       if(c.spellLevel!==tier||!Number.isInteger(c.duration)||c.duration<1)return saved;
@@ -142,6 +147,8 @@ export function enterEffects(hero:Character,prior:InnVitals|null|undefined,now:n
 // effects. Remaining rounds live on the status, not the zone action counter.
 export function enterFocus(b:Battle,hero:Character,ongoing:TravelStatus[]){
   const f=b.frame;
+  const available=(target:string)=>mountTarget(target)&&
+    mountedOptions(hero,b).some(m=>mountWardKey(m.id)===target);
   for(const c of ongoing){
     if(!f.conditions.includes(c))continue;
     if(c.id==="armor_of_agathys"){
@@ -158,7 +165,8 @@ export function enterFocus(b:Battle,hero:Character,ongoing:TravelStatus[]){
         validTargets(c.id,c.spellLevel??0,c.targets)&&!b.deathSaves?.[recipient]?.dead;
       delete c.targets;
       if(!valid||recipient!=="player")f.conditions=f.conditions.filter(s=>s!==c);
-      if(valid&&recipient!=="player")f.party.find(a=>a.id===recipient)?.conditions.push(c);
+      if(valid&&available(recipient))applyMountWard(b,recipient,c);
+      else if(valid&&recipient!=="player")f.party.find(a=>a.id===recipient)?.conditions.push(c);
       continue;
     }
     if(!needsFocus(c.id))continue;
@@ -174,6 +182,11 @@ export function enterFocus(b:Battle,hero:Character,ongoing:TravelStatus[]){
     for(const a of f.party){
       if(!targets?.includes(a.id)||b.deathSaves?.[a.id]?.dead)continue;
       a.conditions.push(applied?{...c}:c);
+      applied=true;
+    }
+    const mount=targets?.find(available);
+    if(mount&&c.id==="beacon_of_hope"){
+      applyMountWard(b,mount,applied?{...c}:c);
       applied=true;
     }
     if(!applied)continue;

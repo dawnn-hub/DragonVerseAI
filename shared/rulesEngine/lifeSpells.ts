@@ -12,6 +12,7 @@ const domain=[
   {name:"Bless",at:1},
   {name:"Cure Wounds",at:1},
   {name:"Lesser Restoration",at:3},
+  {name:"Spiritual Weapon",at:3,picker:true},
   {name:"Beacon of Hope",at:5,picker:true},
   {name:"Death Ward",at:7,picker:true},
   {name:"Mass Cure Wounds",at:9}
@@ -33,10 +34,10 @@ export function lifeSpellSource(hero:Character,name:string,edition:Edition){
 // Return a new list for the Inn spell panel and Ready. Never insert the
 // automatic spells into a book used by slot spending or daily preparation.
 export function withLifeSpells(hero:Character,names:readonly string[],edition:Edition){
-  // The Inn ward picker handles target selection and tier choice. These
+  // Inn feature pickers handle target selection and tier choice. These
   // spells have no general spell-panel action or single-target Ready mode.
   if(edition==="2014")names=names.filter(name=>typeof name!=="string"||
-    !["beacon of hope","death ward"].includes(key(name)));
+    !domain.some(spell=>spell.picker&&key(spell.name)===key(name)));
   const level=lifeClericLevel(hero,edition);
   if(!level)return [...names];
   const visible=new Map<string,string>();

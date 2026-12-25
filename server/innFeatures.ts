@@ -1,3 +1,4 @@
+import {spiritualOptions,runSpiritual} from "./spiritualWeapon";
 import {wardOptions} from "./innWards";
 import {restorationOptions} from "./innRestoration";
 import {divineStrikeOption} from "./divineStrike";
@@ -20,7 +21,7 @@ const providers=[
 export function featureOptions(hero:Character,b:Battle,terrain?:Record<string,number>):FeatureOption[]{
   if(b.phase!=="player"||b.smite||!b.frame.hp)return [];
   const choices:FeatureOption[]=providers.flatMap(([,options])=>options(hero,b));
-  choices.push(...wardOptions(hero,b),...restorationOptions(hero,b),...secondaryOptions(hero,b));
+  choices.push(...wardOptions(hero,b),...spiritualOptions(hero,b,terrain),...restorationOptions(hero,b),...secondaryOptions(hero,b));
   if(dualDefense(hero,b))choices.push({id:"dual-info",label:"Dual Wielder",cost:"Free",reason:"+1 AC while both weapons are held"});
   const strike=divineStrikeOption(hero,b);
   if(strike)choices.push(strike);
@@ -55,6 +56,10 @@ export function runFeature(hero:Character,b:Battle,id:string,r:ReturnType<typeof
   allocation?:Extract<Command,{kind:"feature"}>["allocation"]){
   // Rebuild from the locked sheet. Never trust labels, targets or costs in a saved menu.
   const option=featureOptions(hero,b,terrain).find(item=>item.id===id);
+  if(id.startsWith("spiritual:")&&option&&!option.reason){
+    runSpiritual(hero,b,id,r,terrain);
+    return;
+  }
   if((id==="life:hold"||id==="life:arm")&&option&&!option.reason){
     if(id==="life:hold")(b.effects??={}).holdStrike=1;
     else delete b.effects?.holdStrike;
@@ -86,4 +91,14 @@ export function runFeature(hero:Character,b:Battle,id:string,r:ReturnType<typeof
   provider[2](hero,b,id,r,allocation);
   if(option.cost==="Bonus")b.frame.bonus=true;
   if(option.cost==="Action")b.frame.action=true;
+}
+
+// Keep the Inn menu compact. The picker expands this one entry into the
+// same validated commands used by runFeature on the locked battle revision.
+export function innMenu(hero:Character,b:Battle,terrain:Record<string,number>):FeatureOption[]{
+  const entries=featureOptions(hero,b,terrain);
+  const weapon=entries.filter(o=>o.id.startsWith("spiritual:")&&!o.reason);
+  if(!weapon.length)return entries;
+  return [{id:"command-weapon",label:"Command Spiritual Weapon",cost:"Bonus",weaponChoices:weapon.map(o=>o.id)},
+    ...entries.filter(o=>!o.id.startsWith("spiritual:"))];
 }

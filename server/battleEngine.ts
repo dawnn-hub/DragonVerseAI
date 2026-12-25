@@ -1,7 +1,8 @@
 import {restorationCast} from "./innRestoration";
 import {secondWeapon,secondaryOptions} from "./twoWeapon";
 import {enterZone,leaveZone} from "./zoneTravel";
-import type {TravelPack,TravelZone} from "@shared/expedition";
+import {enterWeapon,leaveWeapon} from "./spiritualTravel";
+import type {TravelPack,TravelZone,TravelWeapon} from "@shared/expedition";
 import {enterSummons,leaveSummons} from "./summonTravel";
 import {enterFocus,syncMageArmor} from "./innOngoing";
 import {dispelTargets} from "./dispel";
@@ -15,7 +16,7 @@ import {cleanupZone,escapeZone,spikeTerrain,checkWitchBolt,moveZone,zoneEnter,zo
 import {completeCast,hasInvocation,stopFocus} from "./battleSpells";
 import {determineSurprise} from "./ambush";
 import {spendAmmunition} from "./ammunition";
-import {featureOptions,runFeature} from "./innFeatures";
+import {innMenu,runFeature} from "./innFeatures";
 import {primalAllowed,primalAfterStrike,primalCleanup} from "./primalFeatures";
 import {afterScoutMovement,breakHiding} from "./scoutFeatures";
 import {mistyStep,stepSources} from "./mistyStep";
@@ -73,7 +74,7 @@ export function entryComponent(costs:Record<string,number>){
 // commands or initiative rolls. Every encounter still checks quest ownership.
 const plans=new Map<string,ReturnType<QuestOrchestrator["getState"]>>();
 // Only server code may supply the clock and the expedition transfer.
-type Travel={now:number;pack?:TravelPack;zoneEffect?:TravelZone};
+type Travel={now:number;weaponEffect?:TravelWeapon;pack?:TravelPack;zoneEffect?:TravelZone};
 export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["frame"]["conditions"]=[],travel?:Travel){
   const sheet=resolveCharacter(hero);
   hero=sheet.hero;
@@ -210,6 +211,7 @@ export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["
       roller.events.push({kind:"effect",message:c.name+" continues · "+c.duration+" rounds remaining"});
   }
   syncSight(battle,hero);
+  if(travel?.weaponEffect)enterWeapon(battle,travel.weaponEffect,travel.now,roller.events);
   if(travel?.zoneEffect&&!travel.pack&&!ongoing.some(c=>c.id==="guidance"))
     enterZone(battle,hero.id,travel.zoneEffect,travel.now,roller);
   if(input.rules.edition==="2014"&&travel?.pack)
@@ -235,7 +237,7 @@ export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["
   battle.guardTiers=guardTiers(battle,hero);
   battle.readyOptions=readyOptions(hero,battle);
   battle.stepSources=stepSources(hero,battle);
-  battle.features=featureOptions(hero,battle,terrain);
+  battle.features=innMenu(hero,battle,terrain);
   battle.choices=abilityChoices(hero,battle);battle.cunning=bonusMovement(sheet,battle);
   return {battle,terrain,events:roller.events};
 }
@@ -388,11 +390,11 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
           requireRule(!c.trigger||b.rules.edition==="2014"&&
             (healing?c.trigger==="allyEntry"||c.trigger==="allyHit":c.trigger==="afterAttack"),
             "Choose a 2014 spell matching this trigger");
-          readySpell(hero,b,c.spell,c.tier,c.range,r);
+          readySpell(hero,b,c.spell,c.tier,c.range,r,c.trigger);
           if(c.trigger&&b.ready){
             b.ready.trigger=c.trigger;
             r.events.push({kind:"effect",message:c.trigger==="allyEntry"?"Ready · when a wounded companion enters reach":
-              c.trigger==="allyHit"?"Ready · when a visible enemy wounds a companion in reach on its turn":
+              c.trigger==="allyHit"?"Ready · when a visible enemy wounds an ally or mount in reach on its turn":
               "Ready · after a visible enemy makes a weapon attack on its turn"});
           }
         }
@@ -540,6 +542,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
     if(b.ready?.spell)cancelReadiedSpell(b);
     delete b.ready;
   }
+  if(closed&&travel)travel.weaponEffect=leaveWeapon(b,travel.now);
   if(closed&&travel)travel.zoneEffect=leaveZone(b,travel.now);
   if(b.spellZone&&(closed||f.focus?.spellName.toLowerCase()!==b.spellZone.name.toLowerCase()))delete b.spellZone;
   cleanupZone(b);
@@ -560,7 +563,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
   if(b.opportunity)b.opportunity.spells=warOptions(hero,b);
   raw.spells=hero.spells;
   b.stepSources=stepSources(hero,b);
-  b.features=featureOptions(hero,b,terrain);
+  b.features=innMenu(hero,b,terrain);
   b.choices=abilityChoices(hero,b);b.cunning=bonusMovement(sheet,b);
   b.revision++;
   const order=b.initiative;

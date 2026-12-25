@@ -1,7 +1,9 @@
+import {prepareSpiritualWeapon} from "./spiritualWeapon";
 import {wardDeath} from "./innDeathWardHit";
 import {lifeSpellSource} from "@shared/rulesEngine/lifeSpells";
 import {lifeLevel,restorativeRoll} from "./lifeDomain";
 import {prepareRestoration} from "./innRestoration";
+import {mountActor,mountedHeal,mountWardKey,applyMountWard} from "./mounted";
 import {expireFocus} from "./opportunity";
 import {charmedBy,playerSlowed,slowLimit} from "@shared/rulesEngine/battle";
 import {conjure,summonSpaces} from "./summons";
@@ -50,7 +52,7 @@ export function stopFocus(b:Battle,source:string){
   const id=SPELL_TO_BUFF_MAP[f.focus.spellName.toLowerCase()];
   const keep=(s:Frame["conditions"][number])=>s.id!==id||s.source!==source;
   f.conditions=f.conditions.filter(keep);
-  for(const a of [...f.enemies,...f.party])a.conditions=a.conditions.filter(keep);
+  for(const a of [...f.enemies,...f.party,...b.mountWards??[]])a.conditions=a.conditions.filter(keep);
   delete f.focus;
 }
 
@@ -195,7 +197,7 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
   if(slowed){
     const blocked=slowLimit(b,bonus?"Bonus":"Action");
     if(blocked)throw new RangeError(blocked);
-    if(!hold&&(spell.attackType==="melee"||spell.attackType==="ranged"))requireRule(!b.attacked,"Slow allows one attack per turn");
+    if(!hold&&!(name==="spiritual weapon"&&c.target==="ground")&&(spell.attackType==="melee"||spell.attackType==="ranged"))requireRule(!b.attacked,"Slow allows one attack per turn");
   }
   const history=nextCast(b.rules.edition,f.casts,bonus,tier);
   if(!releasing&&!reacting)requireRule(history&&!(bonus?f.bonus:f.action||b.slots),"Casting limit reached this turn");
@@ -239,8 +241,10 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
     const tile=b.sight.rows[c.center.r-b.sight.r]?.[c.center.q-b.sight.q];
     requireRule(tile&&tile!=="#","Choose a point on the battlefield");
   }
+  const spiritual=name==="spiritual weapon"&&b.rules.edition==="2014";
   const aura=zone&&name==="spirit guardians";
   if(aura)requireRule(c.target==="player"&&!c.center&&!c.targets,"Spirit Guardians surrounds the caster");
+  else if(spiritual)requireRule(!hold&&!c.targets,"Spiritual Weapon requires a single location or target");
   else requireRule(zone||summoning||aimed?c.target==="ground"&&c.center&&(slowing||!c.targets):!c.center,"Choose a valid spell target");
   const witch=name==="witch bolt"&&b.rules.edition==="2014";
   const dispelling=name==="dispel magic"&&b.rules.edition==="2014";
@@ -312,6 +316,14 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
     }
     return false;
   }
+  if(spiritual){
+    const place=prepareSpiritualWeapon(hero,b,c,terrain,limit,source,meta?.name==="Extended Spell"?20:10);
+    // Casting again ends the previous weapon even if the new spell is countered.
+    delete b.spiritualWeapon;
+    if(!payAndCounter())place(r);
+    revealCast();
+    return r.events;
+  }
   if(name==="disintegrate"&&c.target==="active-spell-zone"){
     const z=b.spellZone;
     requireRule(!hold&&!c.targets&&z?.name==="wall of force"&&z.rounds>0&&f.focus?.spellName===z.name,
@@ -365,7 +377,7 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
   }
   if(hold?.phase==="prepare"){
     requireRule(b.rules.edition==="2014"&&!meta&&!grant&&!bonus&&!area&&!zone&&
-      (friend?name==="cure wounds"&&healing&&f.party.some(a=>!dead(b,a.id)):damage||holdLabel)&&!spell.selfOnly&&spell.targetType!=="self"&&
+      (friend?name==="cure wounds"&&healing&&(f.party.some(a=>!dead(b,a.id))||!!mountActor(b)):damage||holdLabel)&&!spell.selfOnly&&spell.targetType!=="self"&&
       Number.isInteger(hold.range)&&hold.range>=5&&hold.range%5===0&&hold.range<=limit,
       "Choose a single-target action spell and a trigger within range");
     if(hold.preview){hold.preview(limit);return r.events;}
@@ -392,7 +404,8 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
     return r.events;
   }
   const self={id:"player",position:b.position,currentHp:f.hp,temporaryHp:f.temp,conditions:f.conditions};
-  const allies=[self,...f.party],foes=f.enemies.filter(a=>a.currentHp>0);
+  const mount=(!hold||releasing)&&(beacon||name==="death ward"||spell.healing)?mountActor(b):undefined;
+  const allies=[self,...f.party,...(mount?[mount]:[])],foes=f.enemies.filter(a=>a.currentHp>0);
   const target=aimed&&c.center?{...self,id:"ground",position:c.center,conditions:[]}:
     (friend?allies:foes).find(a=>a.id===c.target);
   requireRule(target&&!b.deathSaves?.[target.id]?.dead,"Select a valid "+(friend?"ally":"enemy"));
@@ -499,7 +512,7 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
     }
   }
   for(const a of targets){
-    requireRule(b.initiative.combatants.some(t=>t.id===a.id),"Target missing from initiative");
+    requireRule(a===mount||b.initiative.combatants.some(t=>t.id===a.id),"Target missing from initiative");
     if(!friend)monster(a);
   }
 
@@ -530,7 +543,7 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
   let missile:number|undefined;
   const threatened=foes.some(a=>threatens(b,a,self));
   for(const [index,a] of targets.entries()){
-    const info=b.initiative.combatants.find(t=>t.id===a.id)!;
+    const info=a===mount?b.mount!:b.initiative.combatants.find(t=>t.id===a.id)!;
     const def=b.monsters.find(m=>m.id===a.id);
     const m=def&&monster(a),save=spell.save;
     const obstruction=coverBetween(b,origin,a.position);
@@ -577,6 +590,7 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
     }else if(amount){
       const gain=Math.min(amount(a.conditions),Math.max(0,info.maxHp-a.currentHp));
       a.currentHp+=gain;
+      if(a===mount&&gain)mountedHeal(b,hero,a.currentHp);
       if(gain>0&&a!==self)healedAnother=true;
       if(gain&&b.deathSaves)delete b.deathSaves[a.id];
       log(info.name+" recovers "+gain+" HP");
@@ -603,6 +617,7 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
       }
       a.conditions=a.conditions.filter(s=>s.id!==status);
       a.conditions.push({id:status,name,...(mirror?{images:3}:{}),source:hero.id,spellLevel:tier,duration,saveDC:dc,saveType:save});
+      if(a===mount)applyMountWard(b,mountWardKey(b.mount!.id),a.conditions[a.conditions.length-1]);
       log(info.name+" · "+name+" for "+duration+" rounds");
       applied=true;
     }else if(dice&&damage&&def){
@@ -707,7 +722,7 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
   if(f.focus){
     const id=SPELL_TO_BUFF_MAP[f.focus.spellName.toLowerCase()];
     const affected=(a:Pick<Actor,"conditions">)=>a.conditions.some(s=>s.id===id&&s.source===hero.id);
-    if(id&&!affected(f)&&!f.party.some(affected)&&!f.enemies.some(affected))delete f.focus;
+    if(id&&!affected(f)&&!f.party.some(affected)&&!f.enemies.some(affected)&&!b.mountWards?.some(affected))delete f.focus;
   }
   return r.events;
 }
