@@ -20,7 +20,9 @@ New regular battles save the zone's obstruction map with initiative. The server 
 
 Shove spends one attack and offers a push to an open hex or a knockdown. The 2014 rules use contested checks. The 2024 preview uses a saving throw. Shove size limits currently infer Small or Medium from ancestry. Forced displacement never triggers opportunity attacks.
 
-**Next combat work** — implement grapples, escape, dragging, special senses, lighting, elevation and additional reactions. Add per-character size choices and movement traits. Extend sight requirements across spell metadata and revisit conditions, invisibility and corner effects by edition. Continue zero-HP rules for damage to unconscious targets, recovery after stabilization, and post-victory treatment. Track duration and interruptions during rests. Keep the 2024 preview separate from 2014.
+Regular quest combat supports one player-initiated grapple at 5 ft. It uses a free hand and one attack. Release is free on the player's turn. Dragging moves the captive into the last vacated hex after reactions resolve. The 2014 profile halves speed while dragging and uses contested checks. The 2024 preview charges extra movement and uses a save to resist and a check to escape. The server tracks the hold across reloads and ends it on separation, incapacitation of the grappler or defeat of the target. Prone, wounded or ranged enemies prioritize escape.
+
+**Next combat work** — implement monster-initiated grapples, multiple holds, release outside the player's turn, special senses, lighting, elevation and additional reactions. Add per-character size choices and movement traits. Extend sight requirements across spell metadata and revisit conditions, invisibility and corner effects by edition. Continue zero-HP rules for damage to unconscious targets, recovery after stabilization, and post-victory treatment. Track duration and interruptions during rests. Keep the 2024 preview separate from 2014.
 
 **Persistence dependency** — persist an expedition on the server. The browser still supplies the expedition seed, entry location, initial party resources and quest progress. The inn reload restores the encounter and its original quest checkpoint, not all exploration state. Save looted hexes, exploration visibility, and class resource history with the expedition. Move quest rewards and completion into the same transaction as victory. Special bosses, travel and legacy encounters still use the older paths. Watch codes show player weapon results only.
 
@@ -41,7 +43,7 @@ Use `node --import tsx tests/battle.mjs` for a focused reducer check. Set TEST_O
    - [ ] Move expedition seed, recruitment and initial resources to the server. Reconcile older saves without recorded class resources.
    - [x] Share weighted pathfinding between move highlights and server movement. Apply basic ancestry speeds, monk and barbarian speed increases, crawling and standing costs.
    - [x] Resolve terrain and intervening creature cover for standard attacks and spells. Share previews with players. Resolve Shove and monster standing costs.
-   - [ ] Extend movement to other modes, equipment and speed effects, multiple reach options, further forced movement, Help, Ready and grapples. Resolve interrupts in order with pass, timeout and disconnect policies.
+   - [ ] Extend movement to other modes, equipment and speed effects, multiple reach options, further forced movement, Help, Ready and monster grapples. Resolve interrupts in order with pass, timeout and disconnect policies.
    - [ ] Migrate boss, travel and legacy solo paths to the same turn reducer. Expand special attacks, concentration, stacking, durations, environmental hazards, legendary and lair actions. Issue rewards once from recorded victory.
    - **Exit check** — two clients agree after a move, interrupt, attack, defeat, retry and reconnect. No client can choose a die, overwrite HP or manufacture an extra turn.
 2. **Spells and recovery**

@@ -525,3 +525,121 @@ console.log("Symmetric cover, blocked casting, sight, spell exceptions and NPC r
   assert.ok(enemy.conditions.some(c=>c.id==="prone"));
 }
 console.log("Shove contests, blocked displacement, Extra Attack, prone advantage and preview saves passed");
+
+function wrestler(edition="2014"){
+  const state=lane(),{pc,battle,enemy,act}=state;
+  pc.class="fighter";pc.str=18;pc.skills={athletics:{proficient:true}};
+  battle.rules.edition=edition;
+  const grab={kind:"grapple",target:enemy.id};
+  const takeHold=()=>act(grab,()=>5);
+  const foeTurn=die=>{
+    battle.phase="others";
+    battle.initiative.currentIndex=battle.initiative.combatants.findIndex(t=>t.id===enemy.id);
+    return act({kind:"advance"},die);
+  };
+  return {...state,grab,takeHold,foeTurn};
+}
+{
+  const {pc,battle,enemy,act,takeHold}=wrestler();
+  pc.equipment={offHand:{name:"Shield"}};
+  assert.throws(takeHold,/hand/);
+  assert.equal(battle.slots,0);
+  pc.equipment={};
+  battle.monsters[0].template="wraith";
+  assert.throws(takeHold,/cannot be grappled/);
+  battle.monsters[0].template="goblin";
+  takeHold();
+  assert.equal(battle.slots,1);
+  assert.equal(battle.frame.action,false);
+  assert.throws(()=>act({kind:"strike",target:enemy.id}),/Release/);
+  assert.throws(takeHold,/current hold/);
+  act(walk,()=>assert.fail("captive should not react to its own drag"));
+  assert.equal(battle.movement,15);
+  assert.equal(enemy.position.q,-1);
+  assert.equal(battle.position.q,-2);
+  assert.throws(()=>act({kind:"move",to:center}),/movement/);
+  act({kind:"release"});
+  assert.ok(!battle.grip);
+  assert.ok(!enemy.conditions.some(s=>s.id==="grappled"));
+  assert.equal(battle.slots,1);
+  assert.equal(act({kind:"strike",target:enemy.id}).strike.spent,true);
+}
+{
+  const {enemy,battle,act,takeHold,foeTurn}=wrestler();
+  takeHold();
+  act({kind:"shove",mode:"prone",target:enemy.id},()=>8);
+  assert.equal(battle.frame.action,true);
+  const tie=[10,5];
+  foeTurn(()=>tie.shift());
+  assert.ok(battle.grip);
+  assert.ok(enemy.conditions.some(s=>s.id==="prone"));
+  const win=[19,1];
+  foeTurn(()=>win.shift());
+  assert.ok(!battle.grip);
+  assert.equal(enemy.conditions.length,0);
+}
+{
+  const {enemy,battle,act,takeHold,foeTurn}=wrestler("2024");
+  takeHold();
+  assert.equal(battle.grip.dc,15);
+  act(walk);
+  assert.equal(battle.movement,25);
+  assert.equal(enemy.position.q,-1);
+  foeTurn(()=>13);
+  assert.ok(!battle.grip);
+}
+{
+  const {battle,enemy,map,act,takeHold}=wrestler();
+  takeHold();
+  map["2,0"]=5;
+  act({kind:"shove",mode:"push",target:enemy.id},()=>8);
+  assert.ok(!battle.grip);
+  assert.equal(enemy.position.q,2);
+  assert.ok(!enemy.conditions.some(s=>s.id==="grappled"));
+}
+{
+  const {pc,battle,enemy,map,act,takeHold}=wrestler();
+  takeHold();
+  // A second attacker interrupts the drag. Both positions must remain
+  // unchanged until the saved choice is resolved.
+  const other={...structuredClone(enemy),id:"guard",conditions:[],position:{q:0,r:1}};
+  battle.frame.enemies.push(other);
+  battle.monsters.push({...battle.monsters[0],id:"guard"});
+  battle.initiative.combatants.push({...battle.initiative.combatants.find(x=>x.id===enemy.id),id:"guard"});
+  act(walk,()=>10);
+  assert.equal(battle.phase,"reaction");
+  assert.equal(enemy.position.q,1);
+  assert.equal(battle.position.q,0);
+  const saved=JSON.parse(JSON.stringify(battle));
+  advanceBattle(saved,map,pc,{kind:"react",choice:"shield"},()=>assert.fail("reroll"));
+  assert.equal(saved.frame.enemies[0].position.q,-1);
+  assert.equal(saved.position.q,-2);
+  assert.equal(saved.grip.target,enemy.id);
+  assert.equal(saved.movement,15);
+  battle.frame.hp=1;
+  act({kind:"react",choice:"pass"},()=>1);
+  assert.equal(battle.frame.hp,0);
+  assert.equal(battle.position.q,0);
+  assert.equal(enemy.position.q,1);
+  assert.ok(!battle.grip);
+}
+// A healthy captain can still swing at the adjacent cleric while held.
+// The 2024 penalty applies even to a melee attack against that ally.
+for(const edition of ["2014","2024"]){
+  const {battle,enemy,takeHold,foeTurn}=wrestler(edition);
+  battle.monsters[0].template="bandit_captain";
+  battle.monsters[0].maxHp=enemy.currentHp=65;
+  battle.frame.party=[{...structuredClone(allies.frame.party[0]),position:{q:2,r:0}}];
+  battle.initiative.combatants.push(structuredClone(allies.initiative.combatants.find(t=>t.id===cleric)));
+  battle.frame.party[0].currentHp=ally.maxHp;
+  takeHold();
+  const dice=[4,1];
+  const result=foeTurn(()=>dice.shift()??1);
+  assert.ok(battle.grip);
+  assert.equal(enemy.position.q,1);
+  assert.ok(result.events.some(e=>e.kind==="attack"&&e.message.includes("Scimitar")));
+  const attack=result.events.find(e=>e.kind==="roll");
+  assert.ok(attack.name.includes(ally.name),attack.name);
+  assert.equal(attack.kept,edition==="2024"?1:4);
+}
+console.log("Grapple, escape, prone, forced separation, drag costs, interrupts and reload passed");

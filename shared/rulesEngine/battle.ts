@@ -39,6 +39,8 @@ export const command=z.discriminatedUnion("kind",[
   z.object({kind:z.literal("ability"),name:z.enum(["Dodge","Rage","Second Wind","Lay on Hands"])}).strict(),
   z.object({kind:z.literal("drink"),name:id}).strict(),
   z.object({kind:z.literal("stabilize"),target:id}).strict(),
+  z.object({kind:z.literal("grapple"),target:id}).strict(),
+  z.object({kind:z.literal("release")}).strict(),
   z.object({kind:z.literal("shove"),target:id,mode:z.enum(["push","prone"])}).strict(),
   z.object({kind:z.literal("strike"),target:id}).strict(),
   z.object({kind:z.literal("move"),to:pos}).strict(),
@@ -56,6 +58,8 @@ export type PendingHit={
 export type Battle={
   sight?:import("./cover").SightMap;
   speed?:number;
+  dashes?:number;
+  grip?:{target:string;source:string;dc:number;light:boolean};
   disengaged?:boolean;
   spentReactions?:string[];
   walk?:Hex[];
@@ -70,6 +74,15 @@ export type Battle={
   position:Hex;movement:number;slots:number;sneak:boolean;maxHp:number;frame:Frame;
   monsters:{id:string;template:string;name:string;maxHp:number;ac:number;resistances:string[];immunities:string[];vulnerabilities:string[]}[];
 };
+export function currentSpeed(b:Battle){
+  const speed=b.speed??30;
+  return b.grip&&!b.grip.light&&b.rules.edition==="2014"?Math.floor(speed/2):speed;
+}
+
+export function dragCost(b:Battle){
+  return b.grip&&!b.grip.light&&b.rules.edition==="2024"?5:0;
+}
+
 export type Receipt={battle?:Battle;revision:number;phase:Battle["phase"];round:number;events:Trace;strike?:StrikeResult;movement:number;position:Hex};
 export type Started={battle:Battle;events:Trace;checkpoint?:string};
 export const key=(h:Hex)=>h.q+","+h.r;

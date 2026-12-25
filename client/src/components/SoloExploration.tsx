@@ -125,6 +125,7 @@ interface InlineCombatCompanion {
 
 export interface InlineCombatState {
   serverPhase?:string;
+  dragExtra?:number;
   sight?:SightMap;
   enemies: CombatEnemy[];
   companions?: InlineCombatCompanion[];
@@ -506,7 +507,7 @@ export function SoloExploration({
             .map(a=>({q:a.position.q+origin.q,r:a.position.r+origin.r}));
           const terrain:Record<string,number>={};
           for(const h of zone.hexes.values())if(h.isWalkable)
-            terrain[movementKey(h)]=(h.movementCost>=2?10:5)+(ids.has("prone")?5:0);
+            terrain[movementKey(h)]=(h.movementCost>=2?10:5)+(ids.has("prone")?5:0)+(combatState.dragExtra??0);
           for(const {pos} of reachable(combatWorldPos,terrain,blocked,movementRemaining))
             cells.add(hexKey(pos.q,pos.r));
         }

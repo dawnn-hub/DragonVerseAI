@@ -1,3 +1,4 @@
+import {needsBothHands} from "./grapple";
 import {coverBetween,requirePath,visible} from "@shared/rulesEngine/cover";
 import {hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
@@ -32,7 +33,7 @@ export function monsterReaction(b:Battle,a:Actor,mover:Actor,next:Hex){
 
 export function offerStrike(b:Battle,hero:Character,player:Actor,mover:Actor,path:Hex[],target:string,r:Engine){
   if(b.reacted||!canSeeAndReact(b,player,mover))return false;
-  const weapon=meleeProfile(hero);
+  const weapon=meleeProfile(b.grip&&needsBothHands(hero)?{...hero,equipment:{},inventory:[]}:hero);
   if(!leaving(player,mover,path[0],weapon.reach))return false;
   const name=b.monsters.find(x=>x.id===mover.id)!.name;
   b.opportunity={mover:mover.id,name,path,target,weapon:weapon.name};
@@ -43,10 +44,11 @@ export function offerStrike(b:Battle,hero:Character,player:Actor,mover:Actor,pat
 
 export function strikeLeavingEnemy(b:Battle,hero:Character,a:Actor,r:Engine,die:Parameters<typeof resolveStrike>[2]){
   const f=b.frame,def=b.monsters.find(x=>x.id===a.id)!;
-  if(b.reacted||!f.hp||!a.currentHp||meleeProfile(hero).name!==b.opportunity?.weapon)
+  const attacker=b.grip&&needsBothHands(hero)?{...hero,equipment:{},inventory:[]}:hero;
+  if(b.reacted||!f.hp||!a.currentHp||meleeProfile(attacker).name!==b.opportunity?.weapon)
     throw new RangeError("Reaction or weapon unavailable");
   // A different creature's turn has its own Sneak Attack allowance.
-  const hit=resolveStrike(hero,{battle:b.id,round:b.round,slot:0,...b.rules,
+  const hit=resolveStrike(attacker,{battle:b.id,round:b.round,slot:0,...b.rules,
     playerCombatPosition:b.position,playerConditions:f.conditions,playerIsRaging:f.raging,
     allies:f.party.filter(x=>x.currentHp&&!cannotAct(active(x.conditions))).map(x=>x.position),
     hostiles:[],enemy:{...def,...a,specialResistances:[]}},die,false,true,requirePath(b,b.position,a.position));

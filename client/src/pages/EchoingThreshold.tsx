@@ -1,5 +1,5 @@
 import {BattleLink} from "@/lib/BattleLink";
-import {approach,type Battle,type Command} from "@shared/rulesEngine/battle";
+import {approach,currentSpeed,dragCost,type Battle,type Command} from "@shared/rulesEngine/battle";
 import {QUEST_TEMPLATES as innQuests,type QuestTemplate,type ZoneTemplate,type QuestObjective,type QuestReward} from "@shared/innQuests";
 import {getSpellByName} from "@shared/data/spellRegistry";
 import {nextCast,spellBudget,type CastHistory} from "@shared/rulesEngine/casting";
@@ -286,6 +286,8 @@ interface CombatEnemy {
 interface CombatState {
   serverPhase?:Battle["phase"];
   walkSpeed?:number;
+  grip?:Battle["grip"];
+  dragExtra?:number;
   sight?:Battle["sight"];
   pendingHit?:Battle["pending"];
   opportunity?:Battle["opportunity"];
@@ -1847,7 +1849,7 @@ function applySnapshot(state:CombatState,b:Battle,lines:string[]):CombatState{
     const update=[...f.enemies,...f.party].find(x=>x.id===a.id)!;
     return {...a,...update,isActive:update.currentHp>0};
   };
-  return {...state,serverPhase:b.phase,sight:b.sight,walkSpeed:b.speed??30,pendingHit:b.pending,opportunity:b.opportunity,playerUsedDisengage:!!b.disengaged,battle:b.id,turnOrder:b.initiative.combatants,
+  return {...state,serverPhase:b.phase,sight:b.sight,walkSpeed:currentSpeed(b),grip:b.grip,dragExtra:dragCost(b),pendingHit:b.pending,opportunity:b.opportunity,playerUsedDisengage:!!b.disengaged,battle:b.id,turnOrder:b.initiative.combatants,
     currentTurnIndex:b.initiative.currentIndex,initiativeState:b.initiative,roundNumber:b.round,
     playerDeathSaves:b.deathSaves?.player??{successes:0,failures:0,stable:false},
     playerCurrentHp:f.hp,playerIsUnconscious:!f.hp,playerTemporaryHp:f.temp,playerConditions:f.conditions,
@@ -5386,6 +5388,14 @@ export default function EchoingThreshold() {
       if(link){
         const receipt=await link.run(combatState.roundNumber,{kind:"strike",target:enemy.id});
         if(!receipt?.strike) throw Error("The battle has ended");
+        if(receipt.battle){
+          if(battleRef.current!==combatState.battle)return;
+          const lines=publish(receipt.events);
+          if(!receipt.strike.spent)lines.push("Extra Attack · "+receipt.strike.remaining+" remaining");
+          setCombatState(applySnapshot(combatState,receipt.battle,lines));
+          setSelectedEnemy(null);
+          return;
+        }
         result=receipt.strike;
       }else{
         const response=await fetch("/api/threshold/"+character.id+"/strike",{
@@ -5770,7 +5780,7 @@ export default function EchoingThreshold() {
   }, [getSpellcastingAbilityScore]);
 
   // Comprehensive spell resolution for combat
-  const playerAction=useCallback(async(command:Extract<Command,{kind:"cast"|"ability"|"drink"|"stabilize"|"disengage"|"stand"|"dash"|"shove"}>)=>{
+  const playerAction=useCallback(async(command:Extract<Command,{kind:"cast"|"ability"|"drink"|"stabilize"|"disengage"|"stand"|"dash"|"shove"|"grapple"|"release"}>)=>{
     if(!combatState||resolvingTurns.current)return false;
     const link=linkFor(combatState);
     if(!link)return false;
@@ -5783,7 +5793,7 @@ export default function EchoingThreshold() {
       if(resources)setExpedition(old=>({...old,...resources}));
       setCombatState(applySnapshot(combatState,receipt.battle,publish(receipt.events)));
       if(command.kind==="cast")setSelectedEnemy(null);
-      if(command.kind==="shove"){
+      if(command.kind==="shove"||command.kind==="grapple"){
         const moved=receipt.battle.frame.enemies.find(a=>a.id===command.target);
         if(moved)setSelectedEnemy(prev=>prev?.id===moved.id?{...prev,...moved}:prev);
       }
@@ -6139,6 +6149,10 @@ export default function EchoingThreshold() {
       setCombatState(prev=>prev?.battle===state.battle?receipt.battle?applySnapshot(prev,receipt.battle,lines):{...prev,playerCombatPosition:receipt.position,
         playerMovementUsed:receipt.movement,playerActionUsed:prev.playerActionUsed||!to,
         combatLog:[...prev.combatLog,...lines]}:prev);
+      if(receipt.battle)setSelectedEnemy(prev=>{
+        const updated=receipt.battle?.frame.enemies.find(a=>a.id===prev?.id);
+        return prev&&updated?{...prev,...updated}:prev;
+      });
       for(const line of lines) addActivityLog(line,"combat");
     }catch(error){reportBattleError(error)}
     finally{resolvingTurns.current=false}
@@ -6565,7 +6579,7 @@ export default function EchoingThreshold() {
           </div>
           {isPlayerTurnGlobal&&combatState.playerCurrentHp>0&&
             <div className="mt-1 flex flex-wrap justify-center gap-1 pointer-events-auto">
-              <span className="text-xs self-center text-stone-300">{(combatState.walkSpeed??30)-combatState.playerMovementUsed} ft left</span>
+              <span className="text-xs self-center text-stone-300">{Math.max(0,(combatState.walkSpeed??30)-combatState.playerMovementUsed)} ft left</span>
               {character.class.toLowerCase()==="rogue"&&character.level>=2&&!combatState.playerBonusUsed&&
                 <Button variant="ghost" size="sm" className="h-7 text-xs text-sky-200" disabled={turnBusy}
                   onClick={()=>void playerAction({kind:"dash",bonus:true})}>Dash · Bonus</Button>}
@@ -6584,10 +6598,19 @@ export default function EchoingThreshold() {
                     onClick={()=>void playerAction({kind:"disengage",bonus:true})}>Disengage · Bonus</Button>}
               </>}
             </div>}
+          {combatState.grip&&<div className="flex flex-wrap items-center justify-center gap-2 text-xs text-amber-100 mt-1">
+            <span>Holding {combatState.enemies.find(a=>a.id===combatState.grip?.target)?.name} · {combatState.grip.light?"Full speed":
+              combatState.dragExtra?"+5 ft per hex":"Half speed"}</span>
+            {isPlayerTurnGlobal&&<Button variant="outline" size="sm" className="h-7 text-xs pointer-events-auto"
+              disabled={turnBusy} onClick={()=>void playerAction({kind:"release"})}>Release · Free</Button>}
+          </div>}
           {isPlayerTurnGlobal&&selectedEnemy&&combatState.playerCurrentHp>0&&!combatState.playerActionUsed&&
             companionHexDistance(combatState.playerCombatPosition,selectedEnemy.position)===1&&
-            <div className="flex items-center justify-center gap-2 border-t border-amber-900 mt-1 pt-1 pointer-events-auto">
-              <span className="text-xs text-stone-300">Shove · 1 attack</span>
+            <div className="flex flex-wrap items-center justify-center gap-1 border-t border-amber-900 mt-1 pt-1 pointer-events-auto">
+              <span className="text-xs text-stone-300">1 attack</span>
+              {!combatState.grip&&<Button variant="ghost" size="sm" className="h-7 text-xs text-amber-200"
+                title="Requires a free hand. Move to drag the target behind you." disabled={turnBusy}
+                onClick={()=>void playerAction({kind:"grapple",target:selectedEnemy.id})}>Grapple</Button>}
               <Button variant="ghost" size="sm" className="h-7 text-xs text-amber-200" disabled={turnBusy}
                 onClick={()=>void playerAction({kind:"shove",target:selectedEnemy.id,mode:"push"})}>Push 5 ft</Button>
               <Button variant="ghost" size="sm" className="h-7 text-xs text-amber-200"
