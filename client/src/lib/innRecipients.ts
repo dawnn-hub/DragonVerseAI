@@ -1,5 +1,6 @@
 import {isHeroism,willingHeroism} from "@shared/rulesEngine/innHeroism";
 import {isDarkvision} from "@shared/rulesEngine/innDarkvision";
+import {isFreedomOfMovement} from "@shared/rulesEngine/innFreedom";
 import type {Battle,Command} from "@shared/rulesEngine/battle";
 import {hexDistance} from "@shared/combatAI";
 import {coverBetween} from "@shared/rulesEngine/cover";
@@ -11,12 +12,12 @@ export function recipientOptions(b:Battle,c:Cast){
   if(b.rules.edition!=="2014"||c.targets)return;
   const name=c.spell.toLowerCase().trim();
   const protection=name==="protection from poison",heroic=isHeroism(name);
-  const darkvision=isDarkvision(name),consent=heroic||darkvision;
+  const darkvision=isDarkvision(name),freedom=isFreedomOfMovement(name),consent=heroic||darkvision||freedom;
   const ward=name==="death ward"||protection,beacon=name==="beacon of hope";
   const cure=name==="cure wounds"||name==="healing word";
   const mount=(b.mount?.hp||b.mount?.stable)&&(ward||beacon||darkvision||cure&&b.mount.hp<b.mount.maxHp)?b.mount:undefined;
   if(!mount&&!protection&&!consent&&(cure||!b.frame.party.length))return;
-  const single=ward||cure||darkvision||heroic&&c.tier===1;
+  const single=ward||cure||darkvision||freedom||heroic&&c.tier===1;
   const max=single?1:beacon?1+Number(!!mount)+b.frame.party.filter(a=>!b.summons?.ids.includes(a.id)).length:heroic?c.tier:name==="bless"?c.tier+2:name==="invisibility"?c.tier-1:0;
   if(max<2&&!single&&!beacon)return;
   const distant=b.effects?.["arcane:metamagic"]===2;
@@ -25,7 +26,8 @@ export function recipientOptions(b:Battle,c:Cast){
   const recipients=[{id:"player",label:"You",reason:""},...allies.map(a=>{
     const feet=hexDistance(b.position,a.position)*5;
     const label=a.id==="inn-mount"?mount!.name+(mount!.stable?" · stable at 0 HP":mount!.venom?" · paralyzed":""):b.initiative.combatants.find(t=>t.id===a.id)?.name??a.id;
-    const reason=b.deathSaves?.[a.id]?.dead?"Dead":(!single||heroic)&&b.summons?.ids.includes(a.id)?"Summon will disappear":
+    const reason=b.deathSaves?.[a.id]?.dead?"Dead":freedom&&b.summons?.ids.includes(a.id)?"Choose a recruit":
+      (!single||heroic)&&b.summons?.ids.includes(a.id)?"Summon will disappear":
       consent&&!willingHeroism(a)?"Cannot consent":
       feet>range?"Out of range":coverBetween(b,b.position,a.position)==="total"?"Total cover":"";
     return {id:a.id,label:label+" · "+feet+" ft",reason};
@@ -62,7 +64,7 @@ export async function chooseRecipients(b:Battle,c:Cast):Promise<Cast|undefined>{
   note.textContent="Choose up to "+max+" within "+range+" ft."+
     ((!single||isHeroism(spell))&&b.frame.focus?" This ends "+b.frame.focus.spellName+".":"");
   if(isHeroism(spell))note.textContent+=" Recruits accept this spell while conscious. Temporary HP refresh at the start of each recipient’s turn.";
-  if(isDarkvision(spell))note.textContent="Choose one willing, conscious creature within "+range+" ft.";
+  if(isDarkvision(spell)||isFreedomOfMovement(spell))note.textContent="Choose one willing, conscious creature within "+range+" ft.";
   dialog.append(title,note);
   const boxes=recipients.map(({id,label,reason})=>{
     const row=document.createElement("label");

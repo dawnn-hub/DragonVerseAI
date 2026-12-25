@@ -6,6 +6,7 @@ import {inArea} from "@shared/rulesEngine/area";
 import {key,type Battle} from "@shared/rulesEngine/battle";
 import {resolveCharacter} from "@shared/rulesEngine/character";
 import {coverBetween} from "@shared/rulesEngine/cover";
+import {freedomProtected} from "@shared/rulesEngine/innFreedom";
 import {type createResolver,type Status} from "@shared/rulesEngine/resolution";
 import type {Character} from "@shared/schema";
 import {defenses} from "./actorTurns";
@@ -108,6 +109,7 @@ export function restrain(b:Battle,hero:Character,r:Engine,id:string,prior?:Hex){
     if(z.turn!==b.round+":"+id||inWeb(b,z,prior))return;
   }
   if(!inWeb(b,z,p))return;
+  if(b.rules.edition==="2014"&&freedomProtected(a.conditions))return;
   if(z.name==="web"&&webWalker(b,id)){
     // Clear a stale spell restraint loaded from a pre-Web Walker save.
     if(a.conditions.some(marked))a.conditions=a.conditions.filter(s=>!marked(s));
@@ -144,6 +146,6 @@ export function restrain(b:Battle,hero:Character,r:Engine,id:string,prior?:Hex){
 export function escapeZone(b:Battle,hero:Character,r:Engine,id:string){
   cleanupZone(b);
   const z=bindings(b),a=holder(b,id);
-  if(!z||!a||!a.conditions.some(marked))return false;
+  if(!z||!a||!a.conditions.some(marked)||b.rules.edition==="2014"&&freedomProtected(a.conditions))return false;
   return strengthEscape(b,hero,r,id,z.name,z.dc,()=>{a.conditions=a.conditions.filter(s=>!marked(s))});
 }

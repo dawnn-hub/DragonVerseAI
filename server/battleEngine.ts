@@ -19,7 +19,7 @@ import {enterFocus,syncMageArmor} from "./innOngoing";
 import {dispelTargets} from "./dispel";
 import {projectMonsterDefenses,pruneEnemyFocus} from "./monsterDamage";
 import {cleanupSummons,summonOrder} from "./summons";
-import {mountedOptions,mountedCommand,mountedAllowed,mountedCheck} from "./mounted";
+import {mountedOptions,mountedCommand,mountedAllowed,mountedCheck,mountId} from "./mounted";
 import {guardTiers} from "./counterspell";
 import {warOptions,readySpell,readyOptions,cancelReadiedSpell} from "./readiedSpell";
 import {mageShield} from "./counterspell";
@@ -443,7 +443,11 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
       }else if(c.kind==="summonOrder"){
         summonOrder(b,c,events);
       }else if(c.kind==="mount"||c.kind==="dismount"||c.kind==="mountGuard"||c.kind==="mountAction"){
-        mountedCommand(raw,b,c,events);
+        const r=createResolver(die,{...defaults,...b.rules});
+        const prior=b.position;
+        mountedCommand(raw,b,c,r);
+        if(c.kind==="mount"&&hexDistance(prior,b.position)>0)zoneEnter(b,hero,r,"player",prior,false,false);
+        events=r.events;
       }else if(c.kind==="feature"&&c.id.startsWith("cut-web:")){
         events=attackWeb(b,hero,raw,c.id.slice("cut-web:".length),die);
       }else if(c.kind==="feature"){
@@ -669,6 +673,13 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
   order.isPlayerTurn=b.phase==="player";
 
   for(const a of order.combatants){
+    if(a.id===mountId&&b.mount?.independent){
+      a.position=b.mount.position;
+      a.currentHp=b.mount.hp;
+      a.maxHp=b.mount.maxHp;
+      a.isActive=a.currentHp>0;
+      continue;
+    }
     const actor=[...b.frame.party,...b.frame.enemies].find(e=>e.id===a.id);
     a.position=actor?.position??b.position;a.currentHp=actor?.currentHp??b.frame.hp;a.isActive=a.currentHp>0;
   }

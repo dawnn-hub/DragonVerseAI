@@ -2,7 +2,7 @@ import {fireFormHero} from "./fireForm";
 import {projectile} from "@shared/rulesEngine/projectiles";
 import {fireFormAlly} from "./actorTurns";
 import {summonName,summonStrike} from "./summons";
-import {controlledWeapon,mountActor,mountedRedirect,mountId} from "./mounted";
+import {mountWeapon,mountActor,mountedRedirect,mountId} from "./mounted";
 import {mageShield} from "./counterspell";
 import {canRelease} from "./readiedSpell";
 import {inspiration} from "./divineFeatures";
@@ -282,27 +282,31 @@ export function companionReactions(b:Battle,mover:Actor,next:Hex,player:Actor,r:
     monsterDamage(b,mover)(r,parts,{critical:attack.critical});
     fireFormAlly(b,hero,a,mover,r);
   }
-  // A controlled mount's action is limited, but its reaction belongs
-  // to the mount. Resolve it last, before the departing creature moves.
+  // The mount owns its reaction. Resolve it last, before the
+  // departing creature moves.
   if(!mover.currentHp)return;
-  const a=mountActor(b),weapon=controlledWeapon(b);
-  if(!a||!weapon||!leaving(a,mover,next,5)||!canSeeAndReact(b,a,mover))return;
-  const def=b.monsters.find(x=>x.id===mover.id)!;
-  const name=b.mount!.name;
+  const a=mountActor(b);
+  if(!a||!mountWeapon(b)||!leaving(a,mover,next,5)||!canSeeAndReact(b,a,mover))return;
   (b.spentReactions??=[]).push(a.id);
-  r.events.push({kind:"reaction",message:name+" · Opportunity attack"});
+  r.events.push({kind:"reaction",message:b.mount!.name+" · Opportunity attack"});
+  mountStrike(b,hero,a,mover,r);
+}
+
+export function mountStrike(b:Battle,hero:Character,a:Actor,mover:Actor,r:Engine,cover:0|2|5=0){
+  const def=b.monsters.find(x=>x.id===mover.id)!,weapon=mountWeapon(b)!;
   const attack=r.attack({...attackVision(b,a,mover),castShield:()=>mageShield(b,hero,mover,r),
-    actor:name,target:def.name,weapon:weapon.name,ac:def.ac,close:true,
+    actor:b.mount!.name,target:def.name,weapon:weapon.name,ac:def.ac,close:true,cover,
     mods:[{name:"Attack",value:weapon.toHit}],attacker:a.conditions,defender:mover.conditions,
     disadvantages:b.mount!.untrainedBarding?["untrained barding"]:[]});
-  if(!attack.hit)return;
+  if(!attack.hit)return false;
   monsterDamage(b,mover)(r,[{name:weapon.name,type:weapon.type,dice:weapon.dice}],{critical:attack.critical});
   fireFormAlly(b,hero,a,mover,r);
-  if(!weapon.proneDC||!mover.currentHp||active(mover.conditions).has("prone"))return;
+  if(!weapon.proneDC||!mover.currentHp||active(mover.conditions).has("prone"))return true;
   const foe=MONSTER_REGISTRY[def.template];
   if(!foe.conditionImmunities.includes("prone")&&
     !r.save(def.name+" · Bite","str",foe.savingThrows?.str??getAbilityMod(foe.abilityScores.str),weapon.proneDC,mover.conditions)){
     mover.conditions.push({id:"prone",name:"Prone",source:a.id,duration:-1});
     r.events.push({kind:"effect",message:def.name+" knocked prone"});
   }
+  return true;
 }

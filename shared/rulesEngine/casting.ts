@@ -75,6 +75,7 @@ const listHints:Record<string,string[]>={
   "guardian of faith":["cleric"],
   "spiritual weapon":["cleric"],"beacon of hope":["cleric"],"death ward":["cleric","paladin"],
   "protection from poison":["artificer","cleric","druid","paladin","ranger"],
+  "freedom of movement":["artificer","bard","cleric","druid","ranger"],
   darkvision:["artificer","druid","ranger","sorcerer","wizard"],
   "false life":["artificer","wizard","sorcerer"],heroism:["bard","paladin"],
   bless:["cleric","paladin"],"shield of faith":["cleric","paladin"],"guiding bolt":["cleric"]
@@ -112,6 +113,17 @@ export function spellSource(hero:Sheet,name:string,baseLevel:number,edition:Edit
   const eligible=source?candidates:classes||matching.length?matching:candidates;
   return eligible.find(cls=>Object.hasOwn(byClass,cls)&&
     Math.max(...Object.keys(byClass[cls]).map(Number))>=baseLevel);
+}
+
+const freedomClasses=new Set(["artificer","bard","cleric","druid","ranger"]);
+export function freedomSource(hero:Character){
+  const {byClass}=classSpellSlots(hero,"2014");
+  const source=spellSource(hero,"Freedom of Movement",4,"2014");
+  if(!source||!Object.keys(byClass[source]??{}).some(tier=>Number(tier)>=4))return;
+  if(freedomClasses.has(source))return source;
+  const oath=(hero.classFeatures as ClassFeatures|null)?.subclasses?.paladin??
+    (key(hero.class)==="paladin"?hero.subclass:undefined);
+  if(source==="paladin"&&/(?:^|[-_ ])devotion$/i.test(oath??""))return source;
 }
 
 const darkvisionClasses=new Set(["artificer","druid","ranger","rogue","fighter","sorcerer","wizard"]);

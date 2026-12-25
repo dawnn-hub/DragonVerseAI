@@ -1,4 +1,5 @@
 import {endHeroismPools,startHeroism} from "./innHeroism";
+import {freeCompanionMovement} from "./innFreedom";
 import {sunlightSensitivity} from "./innSunlight";
 import {movementOccupancy, occupiedMovementCost, returnFromSharedHex} from "./innMovement";
 import {protectAlly} from "./protection";
@@ -13,8 +14,8 @@ import {burnStart,fireFormContact,fireFormStep,hasFireForm,ignite,pruneBurning} 
 import {wardLoss} from "./innDeathWardHit";
 import {dualDefense} from "./twoWeapon";
 import {wearsPeriapt} from "./innWoundClosure";
-import {mobileDash,charmedBy} from "@shared/rulesEngine/battle";
-import {deflectMissile,missileOptions} from "./deflect";
+import {mobileDash,charmedBy,freedomMoving} from "@shared/rulesEngine/battle";
+import {deflectMissile,missileOptions,returnCaughtMissile} from "./deflect";
 import {summonProfile,summonTurn,cleanupSummons,tickSummons,summonSave} from "./summons";
 import {partySave,aura,inspiration} from "./divineFeatures";
 import {wildAC,wildDamage,wildSave,primalEndTurn} from "./primalFeatures";
@@ -28,6 +29,7 @@ import {approachesFear,attackVision,sees,threatens} from "./battleVision";
 import {monsterDamage,regenerate,pruneEnemyFocus} from "./monsterDamage";
 import {release,tryEscape,grabProneHero} from "./grapple";
 import {offerRebuke,rebuke} from "./rebuke";
+import {independentMountTurn} from "./independentMount";
 import {mountedStep,mountedCheck,mountedStart,mountActor,mountId,mountedEnd,mountedHeal,mountedHit,mountedAC,mountedRedirect,mountedSave,mountedPush,mountedVenom} from "./mounted";
 import {crossesForce,coverBetween,openWater,solidBarrier,waterHexes} from "@shared/rulesEngine/cover";
 import {walkSpeed} from "./enemySpeed";
@@ -204,7 +206,7 @@ function pursuit(b:Battle,map:Terrain,a:Actor,t:Actor,speed:number,heroId:string
   const occupied=incorporeal(b,a)?[]:enemyObstacles(b,a);
   // approach plans through the target's own hex, then drops that last
   // step. A fear source may bar entry, but not a legal adjacent attack.
-  return approach(a.position,t.position,map,occupied,ids.has("slow")?speed/2:speed,
+  return approach(a.position,t.position,map,occupied,ids.has("slow")&&!freedomMoving(b,a.id)?speed/2:speed,
     (from,to)=>crossesForce(b,from,to)||b.rules.edition==="2014"&&key(to)!==key(t.position)&&
       approachesFear(b,a,from,to,heroId)).steps;
 }
@@ -219,7 +221,7 @@ function firingPath(b:Battle,map:Terrain,a:Actor,t:Actor,speed:number,range:numb
   if(range>5||phase){
     const transit=phase?new Set(occupied.map(key)):undefined;
     const enclosed=phase&&solidBarrier(b.sight,a.position);
-    for(const cell of reachable(a.position,map,phase?[]:occupied,ids.has("slow")?speed/2:speed,
+    for(const cell of reachable(a.position,map,phase?[]:occupied,ids.has("slow")&&!freedomMoving(b,a.id)?speed/2:speed,
       (from,to)=>crossesForce(b,from,to)||b.rules.edition==="2014"&&approachesFear(b,a,from,to,heroId),transit)){
       if(phase&&solidBarrier(b.sight,cell.pos))continue;
       if(enclosed&&!exit)exit=cell.path;
@@ -266,7 +268,7 @@ function walkEdge(b:Battle,map:Terrain,hero:Character,next:Actor["position"]){
   const landing=b.rules.edition==="2014"&&b.effects?.dismountLanding;
   const square=key(next),ground=map[square];
   const {transit,blocked}=movementOccupancy(b,hero);
-  const transiting=transit.has(square),mobile=mobileDash(b);
+  const transiting=transit.has(square),mobile=mobileDash(b)||freedomMoving(b);
   const surcharge=(active(b.frame.conditions).has("prone")?5:0)+dragCost(b);
   const price=(cost:number)=>mobile?5:occupiedMovementCost(cost,transiting);
   const step=price(spikeCost(b,next,ground));
@@ -1097,7 +1099,8 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine,comp
     stabilize(b,r,npc.name,rescue,getAbilityMod(wis),a,hero.id);
     return;
   }
-  const speed=resume?0:stand(a.conditions,npc.name,r)?15:30;
+  let speed=resume?0:freeCompanionMovement(b,a.id,30,r.events);
+  if(!resume&&stand(a.conditions,npc.name,r))speed-=15;
   let sneak=false;
   const attacks=slowed?1:getAttackCount(cls,npc.level);
   for(let i=0;i<attacks;i++){
@@ -1115,7 +1118,7 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine,comp
     const useMace=cleric&&(silenced||monster.damageImmunities.includes("radiant"));
     const range=cls==="ranger"?150:cls==="wizard"?120:cls==="cleric"&&!useMace?60:5;
     if(!i&&(resume||distance(a,t)>range||blocked(b,a,t))){
-      const path=resume?.path??zonePath(b,a.id,firingPath(b,map,a,t,speed,range,hero.id),map,active(a.conditions).has("slow")?speed/2:speed);
+      const path=resume?.path??zonePath(b,a.id,firingPath(b,map,a,t,speed,range,hero.id),map,slowed&&!freedomMoving(b,a.id)?speed/2:speed);
       for(const [index,next] of path.entries()){
         if(resume&&active(a.conditions).has("restrained"))break;
         if(approachesFear(b,a,a.position,next,hero.id))break;
@@ -1384,12 +1387,16 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     if(b.pending||b.opportunity||b.counter)return r.events;
   }else if(c.kind==="react"){
     const p=b.pending,wasProne=active(f.conditions).has("prone");
-    if(!p||b.phase!=="reaction"||b.reacted)throw new RangeError("No reaction pending");
-    if(c.choice!=="pass"&&!playerCanReact(b))throw new RangeError("Cannot react while incapacitated or unconscious");
+    if(!p||b.phase!=="reaction"||!!b.reacted!==!!p.caughtMissile)throw new RangeError("No reaction pending");
+    if(!p.caughtMissile&&c.choice!=="pass"&&!playerCanReact(b))throw new RangeError("Cannot react while incapacitated or unconscious");
     if(c.choice!=="rebuke"&&(c.tier!==undefined||c.innate!==undefined))throw new RangeError("Unexpected reaction tier");
     if(c.choice!=="return"&&c.target!==undefined)throw new RangeError("Unexpected reaction target");
     delete b.pending;
-    if(p.rebuke){
+    if(p.caughtMissile){
+      if(c.choice==="return")returnCaughtMissile(b,hero,p,r,c.target);
+      else if(c.choice==="pass")effect(r,"Caught missile not returned");
+      else throw new RangeError("Choose a return target or pass");
+    }else if(p.rebuke){
       if(c.choice==="rebuke")rebuke(b,hero,p,c.tier,r,c.innate);
       else if(c.choice!=="pass")throw new RangeError("Damage already resolved");
     }else if(c.choice==="rebuke")throw new RangeError("No Hellish Rebuke pending");
@@ -1459,6 +1466,12 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
       startHeroism(b,actor.id,r.events);
       burnStart(b,hero,actor.id,r);
     }
+    if(actor.id===mountId&&b.mount?.independent){
+      mountedStart(b,hero,r,true);
+      burnStart(b,hero,mountId,r);
+      zoneStart(b,hero,r,mountId);
+      independentMountTurn(b,map,hero,r);
+    }
     if(a)zoneStart(b,hero,r,actor.id);
     if(a&&!a.currentHp&&actor.type==="companion"&&!b.summons?.ids.includes(a.id)&&deathSave(b,a.id,r,hero)) a.currentHp=1;
     if(a){
@@ -1467,7 +1480,7 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
       if(surprised)effect(r,actor.name+" is surprised · no movement or actions");
       else if(!completing&&a.currentHp&&!(actor.type==="enemy"&&escapeMage(b,hero,a,map,r))&&
         (cannotAct(active(a.conditions))||!escapeZone(b,hero,r,a.id)&&
-          (actor.type!=="companion"||!escapeSpider(b,hero,r,a.id)))){
+          (actor.type!=="companion"||freedomMoving(b,a.id)||!escapeSpider(b,hero,r,a.id)))){
         if(actor.type==="enemy")enemyTurn(b,map,hero,a,r);
         else if(b.summons?.ids.includes(a.id))summonTurn(b,map,hero,a,r,next=>stepPastMonsters(b,hero,a,next,r));
         else companionTurn(b,map,hero,a,r);
@@ -1479,7 +1492,7 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
   loseDefenses(b,hero,r);
   if(!resumed){
     zoneEnd(b,hero,r,actor.id);
-    if(actor.type==="player")mountedEnd(b,hero,r);
+    if(b.mount?.independent?actor.id===mountId:actor.type==="player")mountedEnd(b,hero,r);
     if(b.effects?.fleeing)delete b.effects.fleeing;
     delete b.effects?.aggressive;
     delete b.effects?.nimbleEscape;
@@ -1594,7 +1607,7 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     }
     startHeroism(b,"player",r.events);
     mountedStart(b,hero,r);
-    burnStart(b,hero,mountId,r);
+    if(!b.mount?.independent)burnStart(b,hero,mountId,r);
     burnStart(b,hero,"player",r);
     zoneStart(b,hero,r,"player");
     if(f.hp&&resolveCharacter(hero).feats.has("alert"))endSurprise(f);

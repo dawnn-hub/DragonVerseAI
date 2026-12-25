@@ -97,6 +97,17 @@ export const BUFF_REGISTRY: Record<string, BuffDefinition> = {
     description: 'Aberrations, celestials, elementals, fey, fiends, and undead have disadvantage on attacks against you.',
   },
   
+  freedom_of_movement: {
+    id: 'freedom_of_movement',
+    name: 'Freedom of Movement',
+    icon: '↗',
+    isDebuff: false,
+    defaultDuration: 600,
+    concentration: false,
+    effects: {},
+    description: 'Ignore difficult terrain and magical speed reductions, paralysis and restraints.',
+  },
+
   darkvision: {
     id: 'darkvision',
     name: 'Darkvision',
@@ -808,6 +819,7 @@ export const SPELL_TO_BUFF_MAP: Record<string, string> = {
   'mirror image': 'mirror_image',
   'blur': 'blur',
   'darkvision': 'darkvision',
+  'freedom of movement': 'freedom_of_movement',
   'see invisibility': 'see_invisibility',
   'invisibility': 'invisibility',
   'pass without trace': 'pass_without_trace',

@@ -42,17 +42,30 @@ try{
   const saved=await resume();
   assert.deepEqual(saved.pending.returnTargets,[{id:"scout",name:"Scout",feet:15,position:{q:0,r:3}}]);
 
-  const request=target=>({revision:saved.revision,commandId:uuid(),command:{kind:"react",choice:"return",target}});
+  const catchCommand={revision:saved.revision,commandId:uuid(),command:{kind:"react",choice:"deflect"}};
+  const [caught,catchRetry]=await Promise.all([api(url,catchCommand),api(url,catchCommand)]);
+  assert.deepEqual(caught,catchRetry);
+  assert.equal(caught.events.filter(event=>event.name?.includes("Deflect Missiles")).length,1);
+  assert.equal(caught.events.filter(event=>event.name?.includes("Returned")).length,0);
+  assert.equal(caught.battle.frame.hp,70);
+  assert.equal(caught.battle.resources?.ki??0,0);
+  assert.equal(caught.battle.pending.caughtMissile,true);
+  assert.equal(caught.battle.reacted,true);
+  assert.deepEqual(await resume(),caught.battle);
+
+  const request=target=>({revision:caught.battle.revision,commandId:uuid(),command:{kind:"react",choice:"return",target}});
   await api(url,request("archer"),422);
-  assert.deepEqual(await resume(),saved);
+  assert.deepEqual(await resume(),caught.battle);
   const choice=request("scout");
   const [first,retry]=await Promise.all([api(url,choice),api(url,choice)]);
   assert.deepEqual(first,retry);
-  assert.equal(first.events.filter(event=>event.name?.includes("Deflect Missiles")).length,1);
+  assert.equal(first.events.filter(event=>event.name?.includes("Deflect Missiles")).length,0);
   assert.equal(first.events.filter(event=>event.name?.includes("Returned Shortbow missile")&&event.sides===20).length,1);
   assert.equal(first.battle.resources.ki,1);
   assert.equal(first.battle.frame.hp,70);
   assert.equal(first.battle.frame.enemies.find(enemy=>enemy.id==="archer").currentHp,50);
   assert.deepEqual(await resume(),first.battle);
-  console.log("Alternate missile target survives reload; invalid shooter return is atomic and concurrent retries spend one ki.");
+  assert.deepEqual(await api(url,catchCommand),caught);
+  assert.deepEqual(await resume(),first.battle);
+  console.log("A successful catch and alternate return survive separate reloads and concurrent retries, with one damage reduction and one ki debit.");
 }finally{await db.$client.end();}

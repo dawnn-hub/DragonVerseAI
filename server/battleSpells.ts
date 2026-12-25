@@ -1,6 +1,7 @@
 import {endHeroismPools,loseHeroismPool} from "./innHeroism";
 import {innHeroism,willingHeroism} from "@shared/rulesEngine/innHeroism";
 import {innDarkvision} from "@shared/rulesEngine/innDarkvision";
+import {innFreedom} from "@shared/rulesEngine/innFreedom";
 import {fireFormHero} from "./fireForm";
 import {prepareGuardian} from "./guardianCast";
 import {prepareRevival} from "./innRevivify";
@@ -34,7 +35,7 @@ import {hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {BUFF_REGISTRY,SPELL_TO_BUFF_MAP} from "@shared/data/buffRegistry";
 import {getSpellByName} from "@shared/data/spellRegistry";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
-import {nextCast,consumeBudget,darkvisionSource,spellSource,spellBudget,projectileCount} from "@shared/rulesEngine/casting";
+import {nextCast,consumeBudget,darkvisionSource,freedomSource,spellSource,spellBudget,projectileCount} from "@shared/rulesEngine/casting";
 import {active,cannotAct,type createResolver} from "@shared/rulesEngine/resolution";
 import {command,type Battle,type Command,type Frame} from "@shared/rulesEngine/battle";
 import type {Character,ClassFeatures} from "@shared/schema";
@@ -92,6 +93,7 @@ export const wearsMetal=(type?:string)=>type?.split(",").some(s=>metalArmor.has(
 function battleEffect(name:string,edition:Battle["rules"]["edition"]):SpellEffect|null{
   if(name==="heroism")return edition==="2014"?innHeroism:null;
   if(name==="darkvision")return edition==="2014"?innDarkvision:null;
+  if(name==="freedom of movement")return edition==="2014"?innFreedom:null;
   if(name==="false life"&&edition!=="2014")return null;
   if(name==="protection from poison")return edition==="2014"?
     {type:"buff",school:"abjuration",level:2,range:"Touch",targetType:"creature",condition:"protection_from_poison",duration:600}:null;
@@ -201,6 +203,7 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
   const domain=lifeSpellSource(hero,name,b.rules.edition);
   const source=finishing?finishing.source:releasing?b.ready?.source:grant?"warlock":
     name==="darkvision"?darkvisionSource(hero):
+    name==="freedom of movement"?freedomSource(hero):
     domain&&!listed?domain:spellSource(hero,name,spell.level,b.rules.edition)??domain;
   requireRule(source,"Spell unavailable at these class levels");
   requireRule(releasing||grant||listed||domain,"Spell is not known or prepared");
@@ -263,9 +266,10 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
   const beacon=b.rules.edition==="2014"&&name==="beacon of hope";
   const heroic=b.rules.edition==="2014"&&name==="heroism";
   const nightSight=name==="darkvision";
+  const freedom=name==="freedom of movement";
   const antidote=b.rules.edition==="2014"&&name==="protection from poison";
   const support=beacon||b.rules.edition==="2014"&&(name==="guidance"||name==="resistance");
-  const status=heroic||nightSight||support||antidote||wardHP||mirror||slowing||holdLabel||statusSpells.has(name)?SPELL_TO_BUFF_MAP[name]:undefined;
+  const status=heroic||nightSight||freedom||support||antidote||wardHP||mirror||slowing||holdLabel||statusSpells.has(name)?SPELL_TO_BUFF_MAP[name]:undefined;
   const healing=spell.type==="healing"&&spell.healing&&spell.healing.dice>0&&!spell.concentration;
   const word=grant&&(name==="power word kill"||name==="power word stun");
   const zone=isZone(name,b.rules.edition);
@@ -480,6 +484,8 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
   if(heroic)requireRule(willingHeroism(target)&&!b.summons?.ids.includes(target.id),
     "Heroism needs a willing, conscious companion or yourself");
   if(nightSight)requireRule(willingHeroism(target),"Darkvision needs a willing, conscious creature");
+  if(freedom)requireRule(willingHeroism(target)&&!b.summons?.ids.includes(target.id),
+    "Freedom of Movement needs a willing, conscious companion or yourself");
   if(name==="mage armor"){
     requireRule(target===self&&!calculateACWithBreakdown(hero).armorType,"Mage Armor requires an unarmored caster");
   }
@@ -690,10 +696,10 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
         a.conditions=a.conditions.filter(s=>s.id!=="armor_of_agathys"&&s.id!=="false_life");
         log(label+" · "+points+" temporary HP");
       }
-      if(!nightSight)a.conditions=a.conditions.filter(s=>s.id!==status);
+      if(!nightSight&&!freedom)a.conditions=a.conditions.filter(s=>s.id!==status);
       a.conditions.push({id:status,name,...(mirror?{images:3}:{}),...(heroic?{heroismPoints:Math.max(0,mod)}:{}),source:hero.id,spellLevel:tier,duration,...(!heroic?{saveDC:dc,saveType:save}:{})});
       if(a===mount)applyMountWard(b,mountWardKey(b.mount!.id),a.conditions[a.conditions.length-1]);
-      log(info.name+" · "+name+" for "+(nightSight?duration/600+" hours":duration+" rounds"));
+      log(info.name+" · "+name+" for "+(nightSight||freedom?duration/600+" hours":duration+" rounds"));
       applied=true;
     }else if(dice&&damage&&def){
       const label=projectiles?name+" "+(index+1):name;

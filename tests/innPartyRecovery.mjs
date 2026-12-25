@@ -4,7 +4,7 @@ import test from "node:test";
 import {advanceBattle} from "../server/battleEngine.ts";
 import {fall} from "../server/actorTurns.ts";
 import {createResolver} from "../shared/rulesEngine/resolution.ts";
-import {partyBudget,finishSaves,recordParty,restoreParty,restAllies,waitForRecovery,waitThroughTrance} from "../server/partyRecovery.ts";
+import {partyBudget,finishSaves,recordParty,recruitVitals,restoreParty,restAllies,waitForRecovery,waitThroughTrance} from "../server/partyRecovery.ts";
 import {care,restVitals} from "../server/innVitals.ts";
 import {innParty} from "../shared/innParty.ts";
 
@@ -655,4 +655,28 @@ test("a hero's Trance lets a stable recruit wake without restoring other party r
   assert.equal(v.drain[id(fighter)],3);
   assert.equal(before.allies[id(wizard)].hp,0);
   assert.equal(events[0].message,wizard.name+" wakes with 1 HP.");
+});
+
+test("recorded 2014 recruitment overrides the first client profile and retains previously saved injury",()=>{
+  const injured={hp:4,spent:3,used:{2:1},wind:false};
+  const saved=recruitVitals(hero.level,{hp:23,spent:1,allies:{[id(wizard)]:injured}},[wizard.id,fighter.id]);
+  assert.deepEqual(saved.allies[id(wizard)],injured);
+  assert.deepEqual(saved.allies[id(fighter)],{hp:fighter.maxHp,spent:0,used:{},wind:false});
+  const bad=recruit(wizard,{name:"Unknown",class:"Fighter",level:20,maxHp:1,currentHp:1,spentDice:16,wind:true});
+  const data=entry(bad,recruit(fighter,{currentHp:0,fallen:dead}));
+  data.levels=[hero.level,wizard.level,fighter.level];
+  const roster={revision:1,ids:[wizard.id,fighter.id]};
+  restoreParty(data,saved,hero.level,roster);
+  assert.equal(data.party[0].name,wizard.name);
+  assert.equal(data.party[0].level,wizard.level);
+  assert.equal(data.party[0].class,wizard.class);
+  assert.equal(data.party[0].currentHp,4);
+  assert.deepEqual(data.party[0].used,{2:1});
+  assert.equal(data.party[0].spentDice,undefined);
+  assert.equal(data.party[1].currentHp,fighter.maxHp);
+  assert.equal(data.party[1].fallen,undefined);
+  assert.throws(()=>restoreParty(entry(recruit(fighter)),saved,hero.level,roster),/Inn roster/);
+  const preview={...entry(recruit(fighter)),rules:{edition:"2024"}};
+  restoreParty(preview,saved,hero.level,roster);
+  assert.deepEqual(preview.party.map(npc=>npc.id),[id(fighter)]);
 });

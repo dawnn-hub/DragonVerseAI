@@ -10,7 +10,7 @@ import type {SpellEffect} from "@shared/spellcasting";
 import {aura,partySave} from "./divineFeatures";
 import {smallHero} from "./grapple";
 import {wardLoss} from "./innDeathWardHit";
-import {expireFocus,playerCanReact} from "./opportunity";
+import {expireFocus,monsterReaction,playerCanReact} from "./opportunity";
 import {defenses as riderDefenses} from "./actorTurns";
 import {spikeCost} from "./spellZones";
 import {approachesFear,observer,sees} from "./battleVision";
@@ -113,6 +113,8 @@ export function restMounts(hero:Character,resources:NonNullable<Battle["resource
 const mountBound=(b:Battle)=>b.spellZone?.boundMount||webbed(b,mountId);
 export function mountedAllowed(b:Battle,c:Command){
   if(!b.mount?.riding)return;
+  if(b.mount.independent&&(c.kind==="move"||c.kind==="mountAction"))
+    throw new RangeError("The independent mount moves and acts on its own turn");
   if((b.mount.paralysis||b.mount.venom||b.mount.stable)&&(c.kind==="move"||c.kind==="mountAction"))throw new RangeError("Mount paralyzed");
   if(mountBound(b)&&(c.kind==="move"||c.kind==="mountAction"&&c.action==="dash"))
     throw new RangeError(webbed(b,mountId)?"Mount restrained · break the spider webbing":"Mount restrained · dismount or end concentration");
@@ -136,9 +138,14 @@ function clearVenom(m:NonNullable<Battle["mount"]>){
 
 // Poison expires after an hour, even if the victim is still unconscious.
 // A round advances both clocks by 6 s without losing carried fractions.
-export function mountedStart(b:Battle,hero?:Character,r?:Engine){
+export function mountedStart(b:Battle,hero?:Character,r?:Engine,independent=false){
   const m=b.mount;
   if(!m)return;
+  if(!independent){
+    m.personal=0;
+    delete m.changed;
+  }
+  if(!!m.independent!==independent)return;
   if(b.rules.edition==="2014"&&b.spentReactions?.includes(mountId))
     b.spentReactions=b.spentReactions.filter(id=>id!==mountId);
   if(b.rules.edition==="2014"){
@@ -154,14 +161,13 @@ export function mountedStart(b:Battle,hero?:Character,r?:Engine){
       r?.events.push({kind:"effect",message:m.name+" · wakes at 1 HP"});
     }
   }
-  m.movement=m.personal=0;
+  m.movement=0;
   if(m.prone&&m.hp&&!m.paralysis&&!m.venom&&!mountBound(b)){
     m.movement=m.speed/2;
     delete m.prone;
   }
   delete m.action;
   delete m.dodgeLost;
-  delete m.changed;
 }
 // 2014 Dodge ends on incapacitation or zero speed. Keep the action spent
 // even if the condition ends before the start of the mount's next turn.
@@ -173,7 +179,10 @@ export function loseMountDodge(b:Battle,events:Trace){
 }
 export function mountedStep(b:Battle){
   const m=b.mount;
-  if(m?.riding){m.position={...b.position};m.movement=b.movement}
+  if(m?.riding){
+    m.position={...b.position};
+    if(!m.independent)m.movement=b.movement;
+  }
 }
 // The Inn uses a single hex for a mounted pair. A voluntary dismount can
 // place the rider one hex away, paying half the rider's speed instead of
@@ -205,10 +214,24 @@ function leave(b:Battle){
   const m=b.mount!;
   m.riding=false;
   m.changed=true;
-  m.movement=b.movement;
+  if(!m.independent)m.movement=b.movement;
   b.movement=m.personal;
 }
-export function mountedCommand(hero:Character,b:Battle,c:Extract<Command,{kind:"mount"|"dismount"|"mountAction"|"mountGuard"}>,events:Trace){
+function addMountTurn(b:Battle,r:Engine){
+  const m=b.mount!,order=b.initiative;
+  const dexMod=beasts.find(beast=>beast.name===m.name)!.mods[1];
+  const initiative=r.roll(m.name+" · Initiative",20,1,dexMod).total;
+  const current=order.combatants[order.currentIndex];
+  const turn={id:mountId,type:"companion" as const,name:m.name,initiative,dexMod,
+    position:m.position,isActive:true,hasActed:false,hasMoved:false,currentHp:m.hp,maxHp:m.maxHp};
+  order.combatants.push(turn);
+  order.combatants.sort((a,b)=>b.initiative-a.initiative||b.dexMod-a.dexMod);
+  order.currentIndex=order.combatants.indexOf(current);
+  turn.hasActed=order.combatants.indexOf(turn)<order.currentIndex;
+}
+
+export function mountedCommand(hero:Character,b:Battle,c:Extract<Command,{kind:"mount"|"dismount"|"mountAction"|"mountGuard"}>,r:Engine){
+  const events=r.events;
   const m=b.mount,ids=active(b.frame.conditions);
   if(b.rules.edition!=="2014"||b.wild||!b.frame.hp||cannotAct(ids))throw new RangeError("Mount unavailable");
   const log=(message:string)=>events.push({kind:"effect",message});
@@ -220,7 +243,7 @@ export function mountedCommand(hero:Character,b:Battle,c:Extract<Command,{kind:"
     return;
   }
   if(c.kind==="mountAction"){
-    if(!m?.riding||!m.hp||m.action||m.venom||m.paralysis||m.stable)throw new RangeError("Mount action unavailable");
+    if(!m?.riding||m.independent||!m.hp||m.action||m.venom||m.paralysis||m.stable)throw new RangeError("Mount action unavailable");
     m.action=c.action;
     if(c.action==="dash"){b.movement-=m.speed;m.movement=b.movement}
     log(m.name+" · "+c.action);
@@ -235,10 +258,21 @@ export function mountedCommand(hero:Character,b:Battle,c:Extract<Command,{kind:"
     const option=mountedOptions(hero,b).find(x=>x.id===c.id);
     if(!option||m&&(m.riding||m.prone||m.paralysis||m.venom||m.stable||m.id!==c.id||!m.hp||hexDistance(m.position,b.position)>1||crossesForce(b,m.position,b.position)||mountBound(b)&&hexDistance(m.position,b.position)>0))
       throw new RangeError("Select a trained mount within 5 feet");
+    if(c.independent&&m&&!m.independent)throw new RangeError("Mount mode is set on first deployment");
     if(b.movement+cost>speed)throw new RangeError("Insufficient movement to mount");
-    b.mount={...option,guard:option.guard&&(m?.guard??true),riding:true,position:{...b.position},personal:b.movement+cost,movement:m?.movement??0,changed:true};
-    b.movement=b.mount.movement;
-    log("Mounted "+option.name+" · "+cost+" ft of rider movement spent");
+    if(m?.independent&&hexDistance(m.position,b.position)>0){
+      const rider={...observer(b),currentHp:b.frame.hp,temporaryHp:b.frame.temp};
+      if(b.frame.enemies.some(enemy=>monsterReaction(b,enemy,rider,m.position)))
+        throw new RangeError("Choose a mounting position that avoids opportunity attacks");
+      b.position={...m.position};
+    }
+    const independent=m?.independent||c.independent;
+    b.mount={...(independent?m:undefined),...option,guard:option.guard&&(m?.guard??true),
+      ...(independent?{independent:true}:{}),riding:true,position:{...b.position},
+      personal:b.movement+cost,movement:m?.movement??0,changed:true};
+    b.movement=independent?b.mount.personal:b.mount.movement;
+    log("Mounted "+option.name+(independent?" independently":"")+" · "+cost+" ft of rider movement spent");
+    if(independent&&!m)addMountTurn(b,r);
   }else{
     if(!m?.riding||m.personal+cost>speed)throw new RangeError("Cannot dismount");
     m.personal+=cost;
@@ -403,9 +437,9 @@ const attacks:Record<string,{name:string;type:string;toHit:number;dice:string;pr
   Mastiff:{name:"Bite",type:"piercing",toHit:3,dice:"1d6+1",proneDC:11},
   Camel:{name:"Bite",type:"bludgeoning",toHit:5,dice:"1d4"}
 };
-export function controlledWeapon(b:Battle){
+export function mountWeapon(b:Battle){
   const m=b.mount;
-  if(m?.riding&&Object.hasOwn(attacks,m.name))return attacks[m.name];
+  if(m&&(m.riding||m.independent)&&Object.hasOwn(attacks,m.name))return attacks[m.name];
 }
 function mountConditions(b:Battle){
   const m=b.mount!,conditions:Frame["conditions"]=[...mountWardEntry(b)?.conditions??[]];

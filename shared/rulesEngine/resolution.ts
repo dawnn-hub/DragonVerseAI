@@ -1,4 +1,5 @@
 import type {HeroismPoolChoice} from "./innHeroism";
+import {freedomProtected,magicalBinding} from "./innFreedom";
 import { BUFF_REGISTRY } from "../data/buffRegistry";
 import { DAMAGE_TYPES, resolveDamage, type DamageTypeId } from "../damageTypes";
 
@@ -32,7 +33,8 @@ export function heroismProtected(list:Status[]){
   return list.some(c=>c.id==="heroism"&&c.duration>0&&Number.isSafeInteger(c.heroismPoints)&&c.heroismPoints!>=0);
 }
 export function active(list:Status[]=[]){
-  const effects=new Set(list.filter(c=>c.duration!==0).map(statusKey));
+  const freedom=freedomProtected(list);
+  const effects=new Set(list.filter(c=>c.duration!==0&&(!freedom||!magicalBinding(c))).map(statusKey));
   // Existing fear remains on its original clock while Heroism suppresses it.
   if(effects.has("frightened")&&heroismProtected(list))effects.delete("frightened");
   return effects;

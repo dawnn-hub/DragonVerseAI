@@ -1,4 +1,5 @@
 import {beasts} from "./conjure";
+import {freedomProtected} from "./innFreedom";
 import {z} from "zod";
 import {getHexNeighbors,type CombatPosition as Hex} from "../combatAI";
 import type {InitiativeState} from "../initiativeManager";
@@ -72,7 +73,7 @@ export const command=z.discriminatedUnion("kind",[
   z.object({kind:z.literal("move"),to:pos}).strict(),
   z.object({kind:z.literal("escapeZone")}).strict(),
   z.object({kind:z.literal("stand")}).strict(),
-  z.object({kind:z.literal("mount"),id}).strict(),
+  z.object({kind:z.literal("mount"),id,independent:z.literal(true).optional()}).strict(),
   z.object({kind:z.literal("dismount")}).strict(),
   z.object({kind:z.literal("mountGuard"),enabled:z.boolean()}).strict(),
   z.object({kind:z.literal("mountAction"),action:z.enum(["dash","disengage","dodge"])}).strict(),
@@ -89,6 +90,7 @@ export type PendingHit={
   parts?:import("./resolution").Part[];
   attackerId?:string;duelist?:number;deflect?:boolean;returnMissile?:boolean;rebuke?:number[];innateRebuke?:boolean;
   returnTargets?:{id:string;name:string;feet:number;position:Hex}[];
+  caughtMissile?:true;
   attacker:string;attack:string;ac:number;total:number;critical:boolean;shield:number|null;dodge:boolean;
   dice:string;damageType:string;proneDC?:number;ghoulClaws?:boolean;
 };
@@ -115,7 +117,7 @@ export type Battle={
   mounts?:MountOption[];
   // Stable inventory identity survives dismounts and later encounters.
   mountWards?:{id:string;conditions:Frame["conditions"]}[];
-  mount?:MountOption&{riding:boolean;position:Hex;personal:number;movement:number;action?:"dash"|"disengage"|"dodge";dodgeLost?:boolean;changed?:boolean;prone?:boolean;paralysis?:number;
+  mount?:MountOption&{independent?:true;riding:boolean;position:Hex;personal:number;movement:number;action?:"dash"|"disengage"|"dodge"|"attack";dodgeLost?:boolean;changed?:boolean;prone?:boolean;paralysis?:number;
     stable?:boolean;venom?:number;venomElapsedMs?:number;wakeRounds?:number;wakeElapsedMs?:number};
 
   features?:FeatureOption[];
@@ -204,12 +206,18 @@ export function slowLimit(b:Battle,cost:"Action"|"Bonus"|"Free"){
     return "Slow · choose an action or a bonus action this turn";
 }
 
+export function freedomMoving(b:Battle,id="player"){
+  if(b.rules.edition!=="2014")return false;
+  if(id==="player")return !b.mount?.riding&&freedomProtected(b.frame.conditions);
+  return freedomProtected(b.frame.party.find(a=>a.id===id)?.conditions);
+}
+
 export function riderSpeed(b:Battle){
-  return playerSlowed(b)?Math.floor((b.speed??30)/2):b.speed??30;
+  return playerSlowed(b)&&!freedomProtected(b.frame.conditions)?Math.floor((b.speed??30)/2):b.speed??30;
 }
 
 export function currentSpeed(b:Battle){
-  if(b.mount?.riding)return b.mount.venom||b.mount.paralysis||b.spellZone?.boundMount||
+  if(b.mount?.riding)return b.mount.independent||b.mount.venom||b.mount.paralysis||b.spellZone?.boundMount||
     b.rules.edition==="2014"&&(b.webbing?.["inn-mount"]?.hp??0)>0?0:b.mount.speed;
   const speed=riderSpeed(b);
   return b.grip&&!b.grip.light&&b.rules.edition==="2014"?Math.floor(speed/2):speed;

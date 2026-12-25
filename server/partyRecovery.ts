@@ -4,7 +4,7 @@ import {getSpellSlots} from "@shared/spellcasting";
 import {innParty} from "@shared/innParty";
 import {getScaledAbilityScores,NPC_CLASS_TEMPLATES} from "@shared/npcCompanions";
 import {getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
-import {corpseDeadline,hitDie,restMember,type AllyVitals,type InnVitals} from "@shared/expedition";
+import {corpseDeadline,hitDie,restMember,type AllyVitals,type InnRoster,type InnVitals} from "@shared/expedition";
 import {active,cannotAct,createResolver,revivalPenalty,validRevivalPenalty,type Die,type Trace} from "@shared/rulesEngine/resolution";
 import {sing} from "@shared/rulesEngine/songOfRest";
 import type {Battle,Setup} from "@shared/rulesEngine/battle";
@@ -33,8 +33,35 @@ export function clearDrain(v:InnVitals,id:string){
   if(!Object.keys(v.drain).length)delete v.drain;
 }
 
-export function restoreParty(input:Setup,prior:InnVitals|null|undefined,heroLevel:number){
+export function recruitVitals(heroLevel:number,vitals:InnVitals,ids:string[]):InnVitals{
+  const roster=innParty(heroLevel);
+  const allies={...vitals.allies};
+  for(const id of ids){
+    const npc=roster.find(candidate=>candidate.id===id);
+    if(!npc)throw new RangeError("Unknown Inn recruit");
+    const key="companion-"+id;
+    allies[key]??={hp:npc.maxHp,spent:0,used:{},wind:false};
+  }
+  return {...vitals,allies};
+}
+
+// A roster recorded by the Inn supplies membership, names, maximums and
+// initial resources. The encounter's original level list still drives its map.
+function recordedParty(input:Setup,roster:InnRoster,heroLevel:number){
+  if(input.party.length!==roster.ids.length||roster.ids.some((id,i)=>input.party[i]?.id!=="companion-"+id))
+    throw new RangeError("Refresh the Inn roster before starting another fight");
+  const available=innParty(heroLevel);
+  return roster.ids.map(id=>{
+    const npc=available.find(n=>n.id===id);
+    if(!npc)throw new RangeError("Unknown Inn recruit");
+    return {id:"companion-"+id,name:npc.name,class:npc.class,level:npc.level,
+      maxHp:npc.maxHp,currentHp:npc.maxHp,used:{},wind:false};
+  });
+}
+
+export function restoreParty(input:Setup,prior:InnVitals|null|undefined,heroLevel:number,recorded?:InnRoster){
   const classic=input.rules?.edition==="2014";
+  if(classic&&recorded)input.party=recordedParty(input,recorded,heroLevel);
   const roster=classic?innParty(heroLevel):[];
   // The expedition's original level count can include recruits who have
   // fallen since departure. All Inn recruits scale with the locked sheet.

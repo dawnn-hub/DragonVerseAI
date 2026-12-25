@@ -1,5 +1,6 @@
 import {availableAntitoxin} from "@shared/rulesEngine/innAntitoxin";
 import {isDarkvision} from "@shared/rulesEngine/innDarkvision";
+import {freedomProtected,isFreedomOfMovement} from "@shared/rulesEngine/innFreedom";
 import {innSpellEffect} from "@shared/rulesEngine/innSpellEffects";
 import {weaponProfile} from "@shared/combatStats";
 import {inArea} from "@shared/rulesEngine/area";
@@ -19,7 +20,7 @@ import {BattleLink} from "@/lib/BattleLink";
 import {approach,currentSpeed,dragCost,type Battle,type Command} from "@shared/rulesEngine/battle";
 import {QUEST_TEMPLATES as innQuests,type QuestTemplate,type ZoneTemplate,type QuestObjective,type QuestReward} from "@shared/innQuests";
 import {getSpellByName} from "@shared/data/spellRegistry";
-import {innGroundAim,nextCast,darkvisionSource,spellBudget,spellSource,projectileCount,type CastHistory} from "@shared/rulesEngine/casting";
+import {innGroundAim,nextCast,darkvisionSource,freedomSource,spellBudget,spellSource,projectileCount,type CastHistory} from "@shared/rulesEngine/casting";
 import {RollSharing} from "@/components/RollSharing";
 import type {StrikeResult} from "@shared/rulesEngine/strike";
 import {getRageUses} from "@shared/data/classAbilityRegistry";
@@ -1568,6 +1569,7 @@ export default function EchoingThreshold() {
   const [turnBusy,setTurnBusy]=useState(false);
   const [turnError,setTurnError]=useState("");
   const prompt=turnBusy?null:combatState?.pendingHit??localPrompt;
+  const caughtMissile=combatState?.pendingHit?.caughtMissile;
   const chooseReaction=(choice:Reaction)=>{
     if(combatState?.pendingHit){void advanceServer({kind:"react",choice});return}
     const resolve=pending.current;
@@ -1580,11 +1582,12 @@ export default function EchoingThreshold() {
     <dialog ref={node=>{if(node&&!node.open)node.showModal()}} aria-labelledby="reaction-label"
       onCancel={e=>{e.preventDefault();chooseReaction("pass")}}
       className="m-auto max-w-[min(26rem,92vw)] rounded-xl border border-amber-600 bg-stone-950 text-amber-50 p-5 shadow-xl backdrop:bg-black/65">
-      <h2 id="reaction-label" className="text-xl font-serif text-amber-300">Use your reaction?</h2>
+      <h2 id="reaction-label" className="text-xl font-serif text-amber-300">{caughtMissile?"Return the caught missile?":"Use your reaction?"}</h2>
       {turnError&&<p role="alert" className="text-red-300">{turnError}</p>}
       <p className="my-3">{prompt.attacker} · {prompt.attack}{prompt.ac>0&&<> · {prompt.total} vs AC {prompt.ac}
         {prompt.critical?" · Critical hit":" · Hit"}</>}</p>
-      <p className="text-sm text-stone-300 mb-4">{combatState?.pendingHit?.rebuke?"Damage has been applied.":"Damage hasn’t been rolled."} You regain your reaction at the start of your turn.</p>
+      <p className="text-sm text-stone-300 mb-4">{caughtMissile?"You took no damage. Return the missile for 1 ki as part of the same reaction.":
+        (combatState?.pendingHit?.rebuke?"Damage has been applied.":"Damage hasn’t been rolled.")+" You regain your reaction at the start of your turn."}</p>
       <div className="grid gap-2">
         {combatState?.pendingHit?.duelist&&<Button onClick={()=>void advanceServer({kind:"react",choice:"duelist"})}>
           Defensive Duelist · +{combatState.pendingHit.duelist} AC against this hit
@@ -1592,9 +1595,9 @@ export default function EchoingThreshold() {
         {combatState?.pendingHit?.deflect&&<Button onClick={()=>void advanceServer({kind:"react",choice:"deflect"})}>
           Deflect Missiles · Reduce damage
         </Button>}
-        {!!combatState?.pendingHit?.returnTargets?.length&&<label className="grid gap-1 text-sm">
-          Deflect and return · 1 ki only if caught
-          <select aria-label="Deflect and return target" value="" className="rounded border border-amber-700 bg-stone-900 p-2"
+        {caughtMissile&&!!combatState?.pendingHit?.returnTargets?.length&&<label className="grid gap-1 text-sm">
+          Return missile target
+          <select value="" className="rounded border border-amber-700 bg-stone-900 p-2"
             onChange={e=>{if(e.target.value)void advanceServer({kind:"react",choice:"return",target:e.target.value})}}>
             <option value="">Choose an enemy</option>
             {combatState.pendingHit.returnTargets.map(target=><option key={target.id} value={target.id}>
@@ -1602,9 +1605,6 @@ export default function EchoingThreshold() {
             </option>)}
           </select>
         </label>}
-        {combatState?.pendingHit?.returnMissile&&!combatState.pendingHit.returnTargets?.length&&<Button onClick={()=>void advanceServer({kind:"react",choice:"return"})}>
-          Deflect and return to attacker · 1 ki only if caught
-        </Button>}
         {combatState?.pendingHit?.innateRebuke&&<Button onClick={()=>void advanceServer({kind:"react",choice:"rebuke",tier:2,innate:true})}>
           Infernal Legacy · 3d10 fire · Once per long rest
         </Button>}
@@ -1617,7 +1617,7 @@ export default function EchoingThreshold() {
         {prompt.dodge&&<button className="rounded border border-amber-600 p-3 hover:bg-amber-900" onClick={()=>chooseReaction("dodge")}>
           Uncanny Dodge · Halve this attack’s damage
         </button>}
-        <button className="rounded p-2 hover:bg-stone-800" onClick={()=>chooseReaction("pass")}>{combatState?.pendingHit?.rebuke?"Pass · Keep reaction":"Take the hit · Keep reaction"}</button>
+        <button className="rounded p-2 hover:bg-stone-800" onClick={()=>chooseReaction("pass")}>{caughtMissile?"Continue without returning":combatState?.pendingHit?.rebuke?"Pass · Keep reaction":"Take the hit · Keep reaction"}</button>
       </div>
     </dialog>
   );
@@ -1673,6 +1673,8 @@ export default function EchoingThreshold() {
   const [showLootDialog, setShowLootDialog] = useState(false);
   const [currentLoot, setCurrentLoot] = useState<Array<{ name: string; type: string; quantity: number; rarity?: string }>>([]);
   const [partyMembers, setPartyMembers] = useState<Companion[]>([]);
+  const rosterPending=useRef(false);
+  const [rosterSaving,setRosterSaving]=useState(false);
   const [showCompanionDialog, setShowCompanionDialog] = useState(false);
   const [selectedCompanion, setSelectedCompanion] = useState<Companion | null>(null);
   const [useNewExploration, setUseNewExploration] = useState(true);
@@ -2027,6 +2029,42 @@ export default function EchoingThreshold() {
     if(ledger?.resources&&!combatState&&gameMode==="inn")
       setExpedition(old=>({...old,...ledger.resources,...ledger.clock,...ledger.vitals,...restoreAllies(old,ledger.vitals),rest:ledger.vitals?.rest}));
   },[ledger,character?.level]);
+  useEffect(()=>{
+    const roster=ledger?.clock?.roster;
+    if(character&&roster&&rules.edition==="2014"&&gameMode==="inn"){
+      const options=getScaledCompanions(character.level);
+      const saved=roster.ids.flatMap(id=>options.filter(npc=>npc.id===id));
+      setPartyMembers(saved);
+    }
+  },[ledger?.clock?.roster,character?.level,rules.edition,gameMode]);
+
+  async function saveInnRecruits(next:Companion[]){
+    if(rules.edition!=="2014"){
+      setPartyMembers(next);
+      return true;
+    }
+    if(!id||rosterPending.current||!ledger||ledger.active)return false;
+    rosterPending.current=true;
+    setRosterSaving(true);
+    try{
+      const response=await fetch("/api/threshold/"+id+"/recruits",{
+        method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({expected:ledger.clock?.roster?.revision??0,ids:next.map(npc=>npc.id)})
+      });
+      const result=await response.json();
+      if(!response.ok)throw Error(result.message??"Could not save the Inn roster.");
+      queryClient.setQueryData(["inn-recovery",id],result);
+      return true;
+    }catch(error){
+      toast({title:"Recruitment unavailable",description:error instanceof Error?error.message:"The Inn roster could not be saved.",variant:"destructive"});
+      void refreshLedger();
+      return false;
+    }finally{
+      rosterPending.current=false;
+      setRosterSaving(false);
+    }
+  }
+
   function restoreAllies(old:Expedition,vitals?:InnVitals){
     const companions={...old.companions},spentByNpc={...old.spentByNpc};
     if(character&&vitals?.allies){
@@ -2108,6 +2146,8 @@ export default function EchoingThreshold() {
         void refreshLedger();
       }else if(action.kind==="cast"&&isDarkvision(action.spell)){
         toast({title:"Darkvision",description:"See up to 60 feet in ordinary darkness for 8 hours."});
+      }else if(action.kind==="cast"&&isFreedomOfMovement(action.spell)){
+        toast({title:"Freedom of Movement",description:"Ignore difficult terrain and magical movement restrictions for 1 hour."});
       }else if(action.kind!=="rescue")toast({title:"Recovery",description:vitals.hp+" / "+calculateMaxHP(character)+" HP · "+vitals.spent+" Hit Dice spent"});
       if(action.kind==="cast"||action.kind==="drink")
         void queryClient.invalidateQueries({queryKey:["threshold-session",id]});
@@ -2125,18 +2165,22 @@ export default function EchoingThreshold() {
       Drink Antitoxin · 1 hour
     </Button>;
   }
-  function fieldDarkvisionButton(){
+  function fieldWardButtons(){
     if(!character||combatState||opening||ledger?.active||rules.edition!=="2014"||
-      !darkvisionSource(character)||(ledger?.vitals?.hp??expedition.hp)===0)return null;
+      (ledger?.vitals?.hp??expedition.hp)===0)return null;
     const {max,used,book}=spellBudget(character,"2014");
-    const listed=(book.prepared?.length?book.prepared:book.known)?.some(entry=>
-      isDarkvision((typeof entry==="string"?entry:(entry as {name?:string})?.name)??""));
-    if(!listed)return null;
-    const tier=Array.from({length:8},(_,i)=>i+2).find(t=>(max[t]??0)>(used[t]??0));
-    if(!tier)return null;
-    return <Button size="sm" variant="outline" onClick={()=>void fieldCare({kind:"cast",spell:"Darkvision",tier})}>
-      Cast Darkvision · 8 hours
-    </Button>;
+    const prepared=book.prepared?.length?book.prepared:book.known;
+    return [
+      {name:"Darkvision",base:2,time:"8 hours",source:darkvisionSource,match:isDarkvision},
+      {name:"Freedom of Movement",base:4,time:"1 hour",source:freedomSource,match:isFreedomOfMovement},
+    ].map(({name,base,time,source,match})=>{
+      if(!source(character)||!prepared?.some(entry=>match((typeof entry==="string"?entry:(entry as {name?:string})?.name)??"")))return null;
+      const tier=Array.from({length:10-base},(_,i)=>i+base).find(t=>(max[t]??0)>(used[t]??0));
+      if(!tier)return null;
+      return <Button key={name} size="sm" variant="outline" onClick={()=>void fieldCare({kind:"cast",spell:name,tier})}>
+        Cast {name} · {time}
+      </Button>;
+    });
   }
   function fieldRevivalControls(){
     if(!character||combatState||opening||ledger?.active||rules.edition!=="2014"||!ledger?.vitals?.hp)return null;
@@ -2528,6 +2572,36 @@ export default function EchoingThreshold() {
     },retry:false
   });
   const [resuming,setResuming]=useState(false);
+  const embarkFromInn=async()=>{
+    if(resuming||!activeQuest||!character)return;
+    if(rules.edition!=="2014"){
+      startExploration();
+      return;
+    }
+    setResuming(true);
+    try{
+      if(!ledger?.clock?.roster&&!await saveInnRecruits(partyMembers))return;
+      const recovery=queryClient.getQueryData<{clock?:RestClock}>(["inn-recovery",id]);
+      const roster=recovery?.clock?.roster;
+      if(!roster)throw Error("The Inn roster could not be loaded.");
+      const body=JSON.stringify({requestId:crypto.randomUUID(),quest:activeQuest.id,rosterRevision:roster.revision});
+      const send=()=>fetch("/api/threshold/"+id+"/expeditions",{
+        method:"POST",headers:{"Content-Type":"application/json"},body,signal:AbortSignal.timeout(15000)
+      });
+      const response=await send().catch(()=>send());
+      const data=await response.json();
+      if(!response.ok)throw Error(data.message??"Could not prepare the expedition.");
+      const options=getScaledCompanions(character.level);
+      setPartyMembers(roster.ids.flatMap(id=>options.filter(npc=>npc.id===id)));
+      startExploration(undefined,data.expedition);
+    }catch(error){
+      reportBattleError(error);
+      void refreshLedger();
+    }finally{
+      setResuming(false);
+    }
+  };
+
   const resumeQuest=async()=>{
     if(!unfinished||!character||resuming)return;
     setResuming(true);
@@ -2538,7 +2612,7 @@ export default function EchoingThreshold() {
     }catch(error){reportBattleError(error)}
     finally{setResuming(false)}
   };
-  const startExploration = (resume?:BattleLink) => {
+  const startExploration = (resume?:BattleLink,planned?:{salt:string;levels:number[]}) => {
     if (!activeQuest) {
       toast({
         title: "No Active Quest",
@@ -2550,8 +2624,8 @@ export default function EchoingThreshold() {
     
     const questBlock = convertQuestTemplateToQuestBlock(activeQuest);
     const saved=resume?.start.battle;
-    const salt=saved?.salt??crypto.randomUUID();
-    const levels=saved?.levels??[character?.level||1,...partyMembers.filter(c=>(expedition.companions["companion-"+c.id]?.currentHp??c.maxHp)>0).map(c=>c.level||1)];
+    const salt=saved?.salt??planned?.salt??crypto.randomUUID();
+    const levels=saved?.levels??planned?.levels??[character?.level||1,...partyMembers.filter(c=>(expedition.companions["companion-"+c.id]?.currentHp??c.maxHp)>0).map(c=>c.level||1)];
     expeditionPlan.current={salt,levels};
     const orchestratorInstance=questOrchestrator.initializeQuest(questBlock,levels[0],salt,levels);
     
@@ -6351,7 +6425,7 @@ export default function EchoingThreshold() {
       return (
         <>
         {reactionDialog}
-        <div className="fixed top-20 right-4 z-[80]">{fieldAntitoxinButton()}{fieldDarkvisionButton()}{fieldRevivalControls()}</div>
+        <div className="fixed top-20 right-4 z-[80]">{fieldAntitoxinButton()}{fieldWardButtons()}{fieldRevivalControls()}</div>
         {restChoice&&<Dialog open onOpenChange={setRestChoice}>
           <DialogContent className="bg-stone-950 border-amber-800 text-amber-100 max-w-sm">
             <DialogHeader>
@@ -6600,14 +6674,23 @@ export default function EchoingThreshold() {
                   Redirect attacks to me · {combatState.mount.guard?"On":"Off"}
                 </Button>}
                 {combatState.spellZone?.boundMount&&<span>Restrained · Dismount or end concentration</span>}
-                {(["dash","disengage","dodge"] as const).map(action=><Button key={action} size="sm" variant="outline"
+                {combatState.mount.independent&&<span>Independent · moves and acts on its own initiative</span>}
+                {!combatState.mount.independent&&(["dash","disengage","dodge"] as const).map(action=><Button key={action} size="sm" variant="outline"
                   disabled={turnBusy||!!combatState.mount?.paralysis||!!combatState.mount?.action} onClick={()=>void playerAction({kind:"mountAction",action})}>Mount · {action}</Button>)}
                 <Button size="sm" disabled={turnBusy||combatState.mount.changed} onClick={()=>void playerAction({kind:"dismount"})}>Dismount</Button>
               </div>:combatState.mounts?.filter(m=>!combatState.mount||combatState.mount.id===m.id).map(m=>
-                <Button key={m.id} size="sm" disabled={turnBusy||combatState.mount?.changed} onClick={()=>void playerAction({kind:"mount",id:m.id})}>
-                  Mount {m.name} · {m.speed} ft
-                </Button>)}
-              {combatState.playerConditions?.some(s=>s.id==="restrained"&&s.source==="inn-zone")&&
+                <div className="flex flex-wrap gap-1" key={m.id}>
+                  <Button size="sm" disabled={turnBusy||combatState.mount?.changed||
+                    !!combatState.mount?.independent&&aiHexDistance(combatState.mount.position,combatState.playerCombatPosition??{q:0,r:0})>1}
+                    onClick={()=>void playerAction({kind:"mount",id:m.id})}>
+                    Mount {m.name} · {m.speed} ft
+                  </Button>
+                  {!combatState.mount&&<Button size="sm" variant="outline" disabled={turnBusy}
+                    onClick={()=>void playerAction({kind:"mount",id:m.id,independent:true})}>
+                    Mount {m.name} independently
+                  </Button>}
+                </div>)}
+              {combatState.playerConditions?.some(s=>s.id==="restrained"&&s.source==="inn-zone")&&!freedomProtected(combatState.playerConditions)&&
                 <Button variant="outline" size="sm" disabled={turnBusy||combatState.playerActionUsed||!!combatState.attacksUsed}
                   onClick={()=>void playerAction({kind:"escapeZone"})}>Escape {combatState.spellZone?.name} · STR check · Action</Button>}
               {!combatState.mount?.riding&&combatState.cunning&&!combatState.playerBonusUsed&&!active(combatState.playerConditions).has("restrained")&&!active(combatState.playerConditions).has("grappled")&&
@@ -9999,8 +10082,8 @@ export default function EchoingThreshold() {
                   <Button 
                     className="bg-amber-700 hover:bg-amber-600 text-white"
                     data-testid="button-embark"
-                    disabled={resuming}
-                    onClick={()=>startExploration()}
+                    disabled={resuming||rules.edition==="2014"&&(!ledger||rosterSaving||!!ledger.active)}
+                    onClick={embarkFromInn}
                   >
                     <MapPin className="w-4 h-4 mr-2" />
                     Embark on Quest
@@ -10043,6 +10126,7 @@ export default function EchoingThreshold() {
                 size="sm"
                 className="border-blue-600 text-blue-300 hover:bg-blue-900/50"
                 onClick={() => setShowCompanionDialog(true)}
+                disabled={rules.edition==="2014"&&(!ledger||rosterSaving||!!ledger.active)}
                 data-testid="button-recruit"
               >
                 <Plus className="w-4 h-4 mr-1" />
@@ -10069,7 +10153,8 @@ export default function EchoingThreshold() {
               <div 
                 key={companion.id} 
                 className="flex items-center gap-2 p-2 bg-blue-900/40 rounded-lg border border-blue-700 group cursor-pointer hover:border-red-500"
-                onClick={() => setPartyMembers(partyMembers.filter(c => c.id !== companion.id))}
+                aria-disabled={rosterSaving||rules.edition==="2014"&&!!ledger?.active}
+                onClick={() => void saveInnRecruits(partyMembers.filter(c => c.id !== companion.id))}
               >
                 <div className="w-10 h-10 rounded-full overflow-hidden border-2 border-blue-500">
                   <img src={companion.portrait} alt={companion.name} className="w-full h-full object-cover" />
@@ -10202,7 +10287,7 @@ export default function EchoingThreshold() {
 
         <div className="absolute bottom-4 right-4 flex flex-col gap-2">
           {fieldAntitoxinButton()}
-          {fieldDarkvisionButton()}
+          {fieldWardButtons()}
           {fieldRevivalControls()}
           {expedition.hp===0&&!!expedition.wakeHours&&<Button disabled={!!ledger?.active}
             onClick={()=>void fieldCare({kind:"wait"})}>Stable · Wait {expedition.wakeHours} h to wake with 1 HP</Button>}
@@ -10531,9 +10616,9 @@ export default function EchoingThreshold() {
                   className={`bg-stone-900/60 border-stone-700 ${isRecruited ? 'border-blue-500 bg-blue-900/30' : partyFull ? 'opacity-50' : 'hover:border-blue-500 cursor-pointer'}`}
                   onClick={() => {
                     if (isRecruited) {
-                      setPartyMembers(partyMembers.filter(c => c.id !== companion.id));
+                      void saveInnRecruits(partyMembers.filter(c => c.id !== companion.id));
                     } else if (!partyFull) {
-                      setPartyMembers([...partyMembers, companion]);
+                      void saveInnRecruits([...partyMembers, companion]);
                     }
                   }}
                 >

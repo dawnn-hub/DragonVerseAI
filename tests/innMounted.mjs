@@ -1971,3 +1971,120 @@ test("the rider's Spiritual Weapon and Flurry of Blows get the melee benefit",()
   const unarmed=monk.run({kind:"feature",id:"primal:flurry:e"},12);
   assert.equal(unarmed.events.find(event=>event.kind==="roll"&&event.sides===20)?.faces.length,2);
 });
+
+test("2014 independent mount keeps its own initiative, position and attacks through reload",()=>{
+  const {pc,b,run}=setup();
+  b.initiative.combatants[0].initiative=22;
+  b.initiative.combatants[1].initiative=8;
+  b.frame.enemies[0].position=at(5);
+  const added=run({...mount,independent:true},12);
+  assert.equal(b.mount.independent,true);
+  assert.deepEqual(b.moveOptions,{});
+  assert.equal(b.movement,15);
+  assert.equal(b.mount.movement,0);
+  assert.equal(added.events.filter(e=>e.name==="Riding Horse · Initiative").length,1);
+  assert.deepEqual(b.initiative.combatants.map(a=>a.id),["player","inn-mount","e"]);
+  assert.throws(()=>run({kind:"move",to:at(1)}),/independent mount/i);
+  assert.throws(()=>run(order("dodge")),/independent mount/i);
+  b.spentReactions=["inn-mount"];
+  run({kind:"end"});
+  assert.equal(b.initiative.combatants[b.initiative.currentIndex].id,"inn-mount");
+  assert.deepEqual(b.spentReactions,["inn-mount"]);
+  const restored=JSON.parse(JSON.stringify(b));
+  const advance=state=>advanceBattle(state,terrain,pc,{kind:"advance"},s=>s===20?12:2);
+  assert.deepEqual(JSON.parse(JSON.stringify(advance(restored))),JSON.parse(JSON.stringify(advance(b))));
+  assert.equal(restored.mount.movement,20);
+  assert.equal(restored.movement,15);
+  assert.deepEqual(restored.position,at(4));
+  assert.deepEqual(restored.mount.position,at(4));
+  assert.equal(restored.mount.action,"attack");
+  assert.equal(restored.frame.enemies[0].currentHp,53);
+  assert.deepEqual(restored.spentReactions,[]);
+  assert.equal(restored.initiative.combatants[restored.initiative.currentIndex].id,"e");
+});
+
+test("a faster independent creature waits until next round and keeps its place upon dismount",()=>{
+  const {b,run}=setup();
+  b.initiative.combatants[0].initiative=15;
+  b.initiative.combatants[1].initiative=8;
+  b.frame.enemies[0].conditions=[{id:"stunned",duration:-1,name:"Stunned"}];
+  run({...mount,independent:true},20);
+  assert.deepEqual(b.initiative.combatants.map(a=>a.id),["inn-mount","player","e"]);
+  assert.equal(b.initiative.currentIndex,1);
+  assert.equal(b.initiative.combatants[0].hasActed,true);
+  run({kind:"end"});
+  assert.equal(b.initiative.combatants[b.initiative.currentIndex].id,"e");
+  run({kind:"advance"},10);
+  assert.equal(b.round,2);
+  assert.equal(b.initiative.combatants[b.initiative.currentIndex].id,"inn-mount");
+  run({kind:"advance"},10);
+  assert.equal(b.initiative.combatants[b.initiative.currentIndex].id,"player");
+  run({kind:"dismount"});
+  assert.equal(b.mount.riding,false);
+  assert.equal(b.movement,15);
+  const parked={...b.mount.position};
+  assert.equal(b.initiative.combatants[0].position.q,parked.q);
+  run({kind:"end"});
+  run({kind:"advance"},10);
+  run({kind:"advance"},10);
+  assert.equal(b.mount.riding,false);
+  assert.notDeepEqual(b.mount.position,parked);
+  assert.equal(b.initiative.combatants.filter(a=>a.id==="inn-mount").length,1);
+});
+
+test("independent mount turn owns exposure to persistent damage while carrying its rider",()=>{
+  const {b,run}=setup();
+  b.initiative.combatants[0].initiative=22;
+  b.initiative.combatants[1].initiative=8;
+  b.frame.enemies[0].position=at(4);
+  b.frame.enemies[0].conditions=[{id:"stunned",duration:-1,name:"Stunned"}];
+  run({...mount,independent:true},18);
+  b.frame.focus={spellName:"cloud of daggers",spellLevel:2,roundsCast:0};
+  b.spellZone={name:"cloud of daggers",center:at(0),tier:2,dc:12,rounds:10,entered:[],turn:"1:player"};
+  run({kind:"end"});
+  const turn=run({kind:"advance"},1);
+  assert.equal(turn.events.filter(e=>e.name==="cloud of daggers").length,1);
+  assert.equal(b.mount.hp,9);
+  assert.equal(b.frame.hp,50);
+  assert.deepEqual(b.position,at(3));
+});
+
+test("an independent warhorse charges on a straight 20-foot approach and spends its own bonus action",()=>{
+  for(const [distance,charge] of [[4,false],[5,true]]){
+    const {pc,b,run}=setup();
+    pc.inventory.push({id:"warhorse",name:"Warhorse"});
+    b.initiative.combatants[0].initiative=22;
+    b.initiative.combatants[1].initiative=8;
+    b.frame.enemies[0].position=at(distance);
+    run({kind:"mount",id:"warhorse",independent:true},12);
+    run({kind:"end"});
+    const faces=charge?[13,2,2,1,13,13,2,2]:[13,2,2];
+    const events=advanceBattle(b,terrain,pc,{kind:"advance"},()=>faces.shift()??1).events;
+    assert.equal(faces.length,0);
+    assert.equal(b.mount.movement,(distance-1)*5);
+    assert.equal(b.frame.enemies[0].currentHp,charge?44:52);
+    assert.equal(b.frame.enemies[0].conditions.some(c=>c.id==="prone"),charge);
+    assert.equal(events.some(e=>e.message?.includes("bonus Hooves")),charge);
+    assert.equal(b.frame.bonus,false);
+  }
+});
+
+test("remounting an established independent mount spends rider movement and keeps its action",()=>{
+  const {b,run}=setup();
+  run({...mount,independent:true},12);
+  b.mount.riding=false;
+  b.mount.changed=false;
+  b.mount.position=at(1);
+  b.mount.movement=25;
+  b.mount.action="dodge";
+  b.movement=5;
+  const receipt=run(mount,12);
+  assert.equal(receipt.events.some(e=>e.name?.endsWith("Initiative")),false);
+  assert.equal(b.mount.independent,true);
+  assert.equal(b.mount.riding,true);
+  assert.equal(b.mount.action,"dodge");
+  assert.equal(b.mount.movement,25);
+  assert.equal(b.movement,20);
+  assert.deepEqual(b.position,at(1));
+  assert.equal(b.initiative.combatants.filter(a=>a.id==="inn-mount").length,1);
+});

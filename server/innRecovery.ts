@@ -9,14 +9,15 @@ import {z} from "zod";
 import {characters,innRecovery,innRestRequests} from "@shared/schema";
 import {setup} from "@shared/rulesEngine/battle";
 import {recoverAbilities} from "@shared/rulesEngine/abilities";
-import {ageClock,canTrance,restWindow,type InnVitals} from "@shared/expedition";
+import {ageClock,canTrance,restWindow,type InnExpedition,type InnVitals,type RestClock} from "@shared/expedition";
 import {GAME_TIME_SCALE} from "@shared/gameTime";
-import {restAllies,waitThroughTrance} from "./partyRecovery";
+import {QUEST_TEMPLATES} from "@shared/innQuests";
+import {recruitVitals,restAllies,waitThroughTrance} from "./partyRecovery";
 import {restMounts} from "./mounted";
 import {arcaneRest} from "./arcaneFeatures";
 import {classLevels} from "@shared/rulesEngine/character";
 import {baseline,care,careRequest,currentVitals,restVitals} from "./innVitals";
-import {createHash,randomInt} from "node:crypto";
+import {createHash,randomInt,randomUUID} from "node:crypto";
 import {db} from "./storage";
 
 function carryTravel(v:InnVitals,prior:InnVitals|null|undefined,hero:Parameters<typeof carryEffects>[2],now:number){
@@ -42,7 +43,86 @@ const request=baseline.extend({
   resources:setup.shape.resources
 });
 
+const rosterRequest=z.object({
+  expected:z.number().int().nonnegative(),
+  ids:z.array(z.string().min(1).max(100)).max(3)
+    .refine(ids=>new Set(ids).size===ids.length)
+}).strict();
+
+const expeditionRequest=z.object({
+  requestId:z.string().uuid(),quest:z.string().min(1).max(100),
+  rosterRevision:z.number().int().positive()
+}).strict();
+
 export function registerInnRecovery(app:Express,auth:RequestHandler){
+  app.post("/api/threshold/:characterId/expeditions",auth,async(req,res,next)=>{
+    const parsed=expeditionRequest.safeParse(req.body);
+    if(!parsed.success)return void res.status(400).json({message:"Invalid Inn expedition"});
+    const characterId=String(req.params.characterId);
+    const {requestId,quest,rosterRevision}=parsed.data;
+    try{
+      const result=await db.transaction(async tx=>{
+        const [hero]=await tx.select().from(characters).where(and(eq(characters.id,characterId),
+          eq(characters.userId,req.session.userId!))).for("update");
+        if(!hero)return {status:404,message:"Character unavailable"};
+        const [saved]=await tx.select().from(innRecovery).where(eq(innRecovery.characterId,characterId));
+        const key=JSON.stringify([characterId,"expedition",requestId]);
+        const fingerprint=createHash("sha256").update(JSON.stringify(parsed.data)).digest("hex");
+        const [prior]=await tx.select().from(innRestRequests).where(eq(innRestRequests.key,key));
+        if(prior){
+          if(prior.fingerprint!==fingerprint)return {status:409,message:"Expedition request changed"};
+          if(saved?.clock.expedition?.requestId!==requestId)return {status:409,message:"Expedition already superseded"};
+          return {status:200,expedition:saved.clock.expedition};
+        }
+        if(!saved?.vitals||saved.clock.roster?.revision!==rosterRevision)
+          return {status:409,message:"The Inn roster changed. Review the current recruits."};
+        if(saved.activeBattle)return {status:409,message:"Resume the current encounter first."};
+        if(!saved.vitals.hp)return {status:422,message:"Seek aid at the Inn before embarking."};
+        if(!QUEST_TEMPLATES.some(template=>template.id===quest)||!Array.isArray(hero.activeQuests)||!hero.activeQuests.some(entry=>entry.questId===quest))
+          return {status:422,message:"Quest is not active"};
+        const levels=[hero.level,...saved.clock.roster.ids.flatMap(id=>saved.vitals?.allies?.["companion-"+id]?.hp?
+          [hero.level]:[])];
+        const expedition:InnExpedition={requestId,quest,salt:randomUUID(),levels,rosterRevision};
+        const clock={...saved.clock,expedition};
+        await tx.insert(innRestRequests).values({key,characterId,fingerprint});
+        await tx.update(innRecovery).set({clock,lastRequest:null,lastLong:null}).where(eq(innRecovery.characterId,characterId));
+        return {status:200,expedition};
+      });
+      res.status(result.status).json(result);
+    }catch(error){next(error)}
+  });
+  app.post("/api/threshold/:characterId/recruits",auth,async(req,res,next)=>{
+    const parsed=rosterRequest.safeParse(req.body);
+    if(!parsed.success)return void res.status(400).json({message:"Invalid Inn roster"});
+    const characterId=String(req.params.characterId);
+    const {expected,ids}=parsed.data;
+    try{
+      const result=await db.transaction(async tx=>{
+        const [hero]=await tx.select().from(characters).where(and(eq(characters.id,characterId),
+          eq(characters.userId,req.session.userId!))).for("update");
+        if(!hero)return {status:404,message:"Character unavailable"};
+        const [saved]=await tx.select().from(innRecovery).where(eq(innRecovery.characterId,characterId));
+        if(saved?.activeBattle)return {status:409,message:"Finish the encounter before changing recruits."};
+        const roster=saved?.clock.roster;
+        // A repeated choice may return the current snapshot, without an
+        // extra revision or resetting anyone's HP, dice or spell slots.
+        if(roster&&roster.ids.length===ids.length&&ids.every((id,i)=>id===roster.ids[i]))
+          return {status:200,resources:saved.resources,vitals:saved.vitals,clock:saved.clock,active:null};
+        if((roster?.revision??0)!==expected)return {status:409,message:"The Inn roster changed. Review the current recruits."};
+        const vitals=recruitVitals(hero.level,currentVitals(hero,saved?.vitals,{edition:"2014"}),ids);
+        const resources=saved?.resources??{wind:false,lay:0,rages:0};
+        const clock={...saved?.clock,roster:{revision:expected+1,ids}};
+        const update={resources,vitals,clock,lastRequest:null,lastLong:null};
+        await tx.insert(innRecovery).values({characterId,...update})
+          .onConflictDoUpdate({target:innRecovery.characterId,set:update});
+        return {status:200,resources,vitals,clock,active:null};
+      });
+      res.status(result.status).json(result);
+    }catch(error){
+      if(error instanceof RangeError)return void res.status(422).json({message:error.message});
+      next(error);
+    }
+  });
   app.get("/api/threshold/:characterId/recovery",auth,async(req,res,next)=>{
     try{
       const [row]=await db.select({resources:innRecovery.resources,clock:innRecovery.clock,vitals:innRecovery.vitals,active:innRecovery.activeBattle})
@@ -140,8 +220,9 @@ export function registerInnRecovery(app:Express,auth:RequestHandler){
         if(trance&&(!long||!canTrance(hero,edition)))return {status:422,message:"Trance requires an eligible 2014 character taking a long rest."};
         const worldMs=Date.now()*GAME_TIME_SCALE;
         const previousClock=saved?.clock??{};
-        const {waitMinutes,...clock}=restWindow(previousClock,long,worldMs,trance);
-        Object.assign(clock,ageClock(previousClock,classLevels(hero).druid??0,worldMs,clock.elapsedHours-(previousClock.elapsedHours??0)));
+        const {waitMinutes,...window}=restWindow(previousClock,long,worldMs,trance);
+        const clock:RestClock={...window,roster:previousClock.roster,expedition:previousClock.expedition};
+        Object.assign(clock,ageClock(previousClock,classLevels(hero).druid??0,worldMs,window.elapsedHours-(previousClock.elapsedHours??0)));
         if(waitMinutes)return {status:409,message:"Wait "+waitMinutes+" more game minutes before a long rest."};
         const recovered=recoverAbilities(saved?.resources??resources??{},long,edition,classLevels(hero).bard,trance);
         const current=currentVitals(hero,saved?.vitals,parsed.data);

@@ -22,7 +22,7 @@ export function corpseDeadline(member:AllyVitals|undefined,now:number){
 }
 
 export type OngoingSpell={
-  id:"antitoxin"|"guidance"|"resistance_cantrip"|"armor_of_agathys"|"false_life"|"mage_armor"|"see_invisibility"|"mirror_image"|"blur"|"greater_invisibility"|"invisibility"|"stoneskin"|"shield_of_faith"|"bless"|"beacon_of_hope"|"death_ward"|"protection_from_poison"|"heroism"|"darkvision";
+  id:"antitoxin"|"guidance"|"resistance_cantrip"|"armor_of_agathys"|"false_life"|"mage_armor"|"see_invisibility"|"mirror_image"|"blur"|"greater_invisibility"|"invisibility"|"stoneskin"|"shield_of_faith"|"bless"|"beacon_of_hope"|"death_ward"|"protection_from_poison"|"heroism"|"darkvision"|"freedom_of_movement";
   until:number;spellLevel?:number;images?:number;temp?:number;focus?:true;targets?:string[];
   heroism?:{points:number;pools?:Record<string,number>;choice?:import("./rulesEngine/innHeroism").HeroismPoolChoice};
 };
@@ -56,7 +56,9 @@ export type InnVitals={
   pack?:TravelPack;
   ongoing?:OngoingSpell[];
   allies?:Record<string,AllyVitals>;wakeHours?:number;hp:number;spent:number;spentByDie?:Record<string,number>;rest?:string;song?:number};
-export type RestClock={careRolls?:import("./rulesEngine/resolution").Trace;restRolls?:import("./rulesEngine/resolution").Trace;mountRolls?:import("./rulesEngine/resolution").Trace;elapsedHours?:number;lastLongEnd?:number;ageWorldMs?:number;biologicalHours?:number};
+export type InnRoster={revision:number;ids:string[]};
+export type InnExpedition={requestId:string;quest:string;salt:string;levels:number[];rosterRevision:number};
+export type RestClock={roster?:InnRoster;expedition?:InnExpedition;careRolls?:import("./rulesEngine/resolution").Trace;restRolls?:import("./rulesEngine/resolution").Trace;mountRolls?:import("./rulesEngine/resolution").Trace;elapsedHours?:number;lastLongEnd?:number;ageWorldMs?:number;biologicalHours?:number};
 
 // Keep elapsed game time and biological aging separate. A level change must
 // never recalculate all the years already recorded in the expedition ledger.

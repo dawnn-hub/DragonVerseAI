@@ -54,7 +54,13 @@ export function registerBattles(app:Express,auth:RequestHandler){
           if(cleared)throw fail(409,"This encounter was already cleared on this expedition.");
           init.resources=ledger?.resources??init.resources??{wind:false,rages:0,lay:0};
           if(ledger?.vitals)init.hp=ledger.vitals.hp;
-          restoreParty(init,ledger?.vitals,hero.level);
+          restoreParty(init,ledger?.vitals,hero.level,ledger?.clock.roster);
+          if(init.rules.edition==="2014"&&ledger?.clock.roster){
+            const planned=ledger.clock.expedition;
+            if(!planned||planned.quest!==init.quest||planned.salt!==init.salt||planned.rosterRevision!==ledger.clock.roster.revision||
+              planned.levels.length!==init.levels.length||planned.levels.some((level,i)=>level!==init.levels[i]))
+              throw fail(409,"The expedition changed. Return to the Inn and embark again.");
+          }
           const now=gameMs(ledger?.clock,Date.now()*GAME_TIME_SCALE);
           const {battle,terrain,events}=createBattle(hero,init,die,enterEffects(hero,ledger?.vitals,now),{now,mountRecovery:ledger?.vitals?.mountRecovery,venom:ledger?.vitals?.venom,drain:ledger?.vitals?.drain,allies:ledger?.vitals?.allies,guardianEffects:ledger?.vitals?.guardianEffects,weaponEffect:ledger?.vitals?.weaponEffect,pack:ledger?.vitals?.pack,zoneEffect:ledger?.vitals?.zoneEffect});
           await tx.insert(battles).values({id:battle.id,characterId,state:battle,terrain});
