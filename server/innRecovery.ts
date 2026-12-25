@@ -1,4 +1,5 @@
 import {carryGuardians} from "./guardianTravel";
+import {carryMountRecovery} from "./mountRecovery";
 import {carryVenom} from "./venomLedger";
 import {gameMs,carryEffects,revealInField} from "./innOngoing";
 import {lookupSpellClasses} from "./spellSlots";
@@ -88,9 +89,11 @@ export function registerInnRecovery(app:Express,auth:RequestHandler){
         // Store the latest trace only. A lost response can replay the dice,
         // including Song of Rest, without charging a second die or slot.
         clock={...clock,careRolls:receipt.events};
-        const update={vitals:receipt.vitals,clock,lastRequest:key,lastLong:null};
+        const resources=saved?.resources??{wind:false,lay:0,rages:0};
+        carryMountRecovery(receipt.vitals,saved?.vitals,hero,resources,gameMs(clock,worldMs),input.edition);
+        const update={resources,vitals:receipt.vitals,clock,lastRequest:key,lastLong:null};
         await tx.insert(innRestRequests).values({key,characterId,fingerprint});
-        await tx.insert(innRecovery).values({characterId,resources:{wind:false,lay:0,rages:0},...update})
+        await tx.insert(innRecovery).values({characterId,...update})
           .onConflictDoUpdate({target:innRecovery.characterId,set:update});
         if(input.action.kind==="drink"||input.action.kind==="cast")
           await tx.update(characters).set(input.action.kind==="drink"?{inventory:hero.inventory}:{spells:hero.spells,inventory:hero.inventory}).where(eq(characters.id,characterId));
@@ -139,7 +142,9 @@ export function registerInnRecovery(app:Express,auth:RequestHandler){
           throw error;
         }
         const die=(sides:number)=>randomInt(1,sides+1);
-        const events=[...restMounts(hero,recovered,long,edition,die),...restAllies(hero,vitals,long,edition,die)];
+        const skip=carryMountRecovery(vitals,saved?.vitals,hero,recovered,gameMs(clock,worldMs),
+          edition,saved?.resources,gameMs(saved?.clock,worldMs));
+        const events=[...restMounts(hero,recovered,long,edition,die,skip),...restAllies(hero,vitals,long,edition,die)];
         // A concurrent retry must display the same dice as the committed
         // request. restWindow creates a fresh clock for the next rest.
         if(events.length)Object.assign(clock,{restRolls:events});

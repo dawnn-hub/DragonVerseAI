@@ -8,6 +8,7 @@ import {enterZone,leaveZone} from "./zoneTravel";
 import {enterGuardians,leaveGuardians,guardianTerrain} from "./guardianTravel";
 import {enterWeapon,leaveWeapon} from "./spiritualTravel";
 import {enterRevivals} from "./revivalClock";
+import {enterMountRecovery} from "./mountRecovery";
 import {enterVenom,venomPoisons,activeVenom} from "./venomLedger";
 import type {InnVitals,TravelPack,TravelZone,TravelWeapon} from "@shared/expedition";
 import {enterSummons,leaveSummons} from "./summonTravel";
@@ -81,9 +82,9 @@ export function entryComponent(costs:Record<string,number>){
 // commands or initiative rolls. Every encounter still checks quest ownership.
 const plans=new Map<string,ReturnType<QuestOrchestrator["getState"]>>();
 // Only server code may supply the clock and the expedition transfer.
-type Travel={now:number;venom?:InnVitals["venom"];drain?:InnVitals["drain"];guardianEffects?:InnVitals["guardianEffects"];allies?:InnVitals["allies"];weaponEffect?:TravelWeapon;pack?:TravelPack;zoneEffect?:TravelZone};
+type Travel={now:number;mountRecovery?:InnVitals["mountRecovery"];venom?:InnVitals["venom"];drain?:InnVitals["drain"];guardianEffects?:InnVitals["guardianEffects"];allies?:InnVitals["allies"];weaponEffect?:TravelWeapon;pack?:TravelPack;zoneEffect?:TravelZone};
 export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["frame"]["conditions"]=[],travel?:Travel){
-  const sheet=resolveCharacter(hero);
+  const rawHero=hero,sheet=resolveCharacter(hero);
   hero=sheet.hero;
   const template=QUEST_TEMPLATES.find(q=>q.id===input.quest);
   requireRule(template&&Array.isArray(hero.activeQuests)&&hero.activeQuests.some(q=>q.questId===input.quest),"Quest is not active");
@@ -218,6 +219,8 @@ export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["
     effects["mage:"+m.id+":slowPrepared"]=1;
     effects["mage:"+m.id+":shockPrepared"]=1;
   }
+  if(input.rules.edition==="2014"&&travel?.mountRecovery)
+    enterMountRecovery(battle,rawHero,travel.mountRecovery,travel.now,roller.events);
   if(input.rules.edition==="2014"&&ongoing.length){
     battle.frame.conditions.push(...ongoing);
     enterFocus(battle,hero,ongoing);
@@ -262,7 +265,7 @@ export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["
   }
   controller?.phases();
   battle.dispelTargets=dispelTargets(battle,hero);
-  battle.mounts=mountedOptions(hero,battle);
+  battle.mounts=mountedOptions(rawHero,battle);
   battle.guardTiers=guardTiers(battle,hero);
   battle.readyOptions=readyOptions(hero,battle);
   battle.stepSources=stepSources(hero,battle);
@@ -487,7 +490,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
         const mobile=mobileDash(b);
         const costs=extra||mobile?Object.fromEntries(Object.entries(ground).map(([k,v])=>[k,v?(mobile?5:v)+extra:0])):ground;
         const occupied=[...f.enemies.filter(e=>stillFighting(b,e)),...allies].map(e=>e.position);
-        if(b.mount?.hp&&!b.mount.riding)occupied.push(b.mount.position);
+        if((b.mount?.hp||b.mount?.stable)&&!b.mount.riding)occupied.push(b.mount.position);
         const walker=observer(b);
         const afraid=b.rules.edition==="2014"&&ids.has("frightened");
         requireRule(!afraid||!approachesFear(b,walker,b.position,c.to,hero.id),"Frightened · cannot approach the source of fear");

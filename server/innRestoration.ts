@@ -24,7 +24,7 @@ const eligible=(c:Status,conditions:Status[])=>c.duration!==0&&curable.has(c.id)
 const identity=({id,name,source}:Status)=>({id,name,source});
 
 function recipients(b:Battle){
-  const mount=mountActor(b);
+  const mount=mountActor(b,true);
   return [{id:"player",position:b.position,conditions:b.frame.conditions},...b.frame.party,...(mount?[mount]:[])]
     .filter(a=>!dead(b,a.id));
 }
@@ -86,7 +86,14 @@ export function prepareRestoration(b:Battle,c:Cast,range:number){
     choices.length===1?choices[0]:undefined;
   if(!condition)throw new RangeError("Choose one eligible affliction under Combat features");
   return {restore:identity(condition),apply(){
-    if(a.id===mountId)delete b.mount!.paralysis;
+    if(a.id===mountId){
+      // Curing venom ends its linked paralysis but neither heals the
+      // mount nor cancels a separate Ghoul Claws effect or wake timer.
+      if(poisoned(condition)){
+        delete b.mount!.venom;
+        delete b.mount!.venomElapsedMs;
+      }else if(condition.id==="paralyzed")delete b.mount!.paralysis;
+    }
     else{
       const holder=a.id==="player"?b.frame:a;
       holder.conditions=holder.conditions.filter(s=>s!==condition&&!(poisoned(condition)&&linked(s)));

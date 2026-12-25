@@ -54,7 +54,7 @@ function defenses(beast:Beast,id:string,trained:unknown,inventory:Record<string,
   }
   return {ac:10+dex,speed:beast.speed};
 }
-export function mountedOptions(hero:Character,b:{rules:Pick<Battle["rules"],"edition">;resources?:Battle["resources"]}):MountOption[]{
+export function mountedOptions(hero:Character,b:{rules:Pick<Battle["rules"],"edition">;resources?:Battle["resources"];mount?:Battle["mount"]}):MountOption[]{
   if(b.rules.edition!=="2014")return [];
   const options:MountOption[]=[];
   const sheet=resolveCharacter(hero),carried=sheet.carried;
@@ -67,6 +67,7 @@ export function mountedOptions(hero:Character,b:{rules:Pick<Battle["rules"],"edi
     if(!beast||(!beast.large&&!smallHero(hero)))continue;
     const id=String(item.visibleId??item.id??label(beast.name)).replace(/[^A-Za-z0-9:_ -]/g,"_").slice(0,80);
     if(!id||options.some(m=>m.id===id))continue;
+    if(b.mount?.id===id&&(b.mount.stable||b.mount.venom))continue;
     const lost=b.resources?.features?.[drain(id)]??0;
     if(!Number.isInteger(lost)||lost<0)continue;
     const maxHp=beast.hp-lost;
@@ -82,12 +83,13 @@ export function mountedOptions(hero:Character,b:{rules:Pick<Battle["rules"],"edi
 // The enclosing rest transaction owns replay protection and commits both
 // ledgers together. recoverAbilities has already cleared long-rest injury.
 export function restMounts(hero:Character,resources:NonNullable<Battle["resources"]>,
-  long:boolean,edition:Battle["rules"]["edition"],die:Die):Trace{
+  long:boolean,edition:Battle["rules"]["edition"],die:Die,skip?:Set<string>):Trace{
   const journal=resources.features;
   if(edition!=="2014"||!journal||!Object.keys(journal).some(k=>k.startsWith("mount:")))return [];
   const r=createResolver(die);
   const song=songDie(resolveCharacter(hero).levels.bard??0,edition);
   for(const m of mountedOptions(hero,{rules:{edition},resources})){
+    if(skip?.has(m.id))continue;
     const beast=beasts.find(t=>t.name===m.name)!;
     const key="mount:dice:"+m.id,spent=journal[key]??0;
     if(long){
@@ -111,7 +113,7 @@ export function restMounts(hero:Character,resources:NonNullable<Battle["resource
 const mountBound=(b:Battle)=>b.spellZone?.boundMount||webbed(b,mountId);
 export function mountedAllowed(b:Battle,c:Command){
   if(!b.mount?.riding)return;
-  if(b.mount.paralysis&&(c.kind==="move"||c.kind==="mountAction"))throw new RangeError("Mount paralyzed");
+  if((b.mount.paralysis||b.mount.venom||b.mount.stable)&&(c.kind==="move"||c.kind==="mountAction"))throw new RangeError("Mount paralyzed");
   if(mountBound(b)&&(c.kind==="move"||c.kind==="mountAction"&&c.action==="dash"))
     throw new RangeError(webbed(b,mountId)?"Mount restrained · break the spider webbing":"Mount restrained · dismount or end concentration");
   // Rider movement bonuses never increase the distance a controlled
@@ -122,13 +124,38 @@ export function mountedAllowed(b:Battle,c:Command){
   if(c.kind==="grapple"||c.kind==="feature"&&["primal:wolf","primal:dire_wolf"].includes(c.id))
     throw new RangeError("Dismount first");
 }
-export function mountedStart(b:Battle){
+function clearWake(m:NonNullable<Battle["mount"]>){
+  delete m.stable;
+  delete m.wakeRounds;
+  delete m.wakeElapsedMs;
+}
+function clearVenom(m:NonNullable<Battle["mount"]>){
+  delete m.venom;
+  delete m.venomElapsedMs;
+}
+
+// Poison expires after an hour, even if the victim is still unconscious.
+// A round advances both clocks by 6 s without losing carried fractions.
+export function mountedStart(b:Battle,hero?:Character,r?:Engine){
   const m=b.mount;
   if(!m)return;
   if(b.rules.edition==="2014"&&b.spentReactions?.includes(mountId))
     b.spentReactions=b.spentReactions.filter(id=>id!==mountId);
+  if(b.rules.edition==="2014"){
+    if(m.venom&&--m.venom<=0){
+      clearVenom(m);
+      r?.events.push({kind:"effect",message:m.name+" · Giant Spider venom ends"});
+      if(hero)b.mounts=mountedOptions(hero,b);
+    }
+    if(m.stable&&m.wakeRounds&&--m.wakeRounds<=0){
+      clearWake(m);
+      m.hp=1;
+      syncMountHP(b,hero);
+      r?.events.push({kind:"effect",message:m.name+" · wakes at 1 HP"});
+    }
+  }
   m.movement=m.personal=0;
-  if(m.prone&&m.hp&&!m.paralysis&&!mountBound(b)){
+  if(m.prone&&m.hp&&!m.paralysis&&!m.venom&&!mountBound(b)){
     m.movement=m.speed/2;
     delete m.prone;
   }
@@ -193,7 +220,7 @@ export function mountedCommand(hero:Character,b:Battle,c:Extract<Command,{kind:"
     return;
   }
   if(c.kind==="mountAction"){
-    if(!m?.riding||!m.hp||m.action)throw new RangeError("Mount action unavailable");
+    if(!m?.riding||!m.hp||m.action||m.venom||m.paralysis||m.stable)throw new RangeError("Mount action unavailable");
     m.action=c.action;
     if(c.action==="dash"){b.movement-=m.speed;m.movement=b.movement}
     log(m.name+" · "+c.action);
@@ -206,7 +233,7 @@ export function mountedCommand(hero:Character,b:Battle,c:Extract<Command,{kind:"
     throw new RangeError("Cannot mount or dismount right now");
   if(c.kind==="mount"){
     const option=mountedOptions(hero,b).find(x=>x.id===c.id);
-    if(!option||m&&(m.riding||m.prone||m.paralysis||m.id!==c.id||!m.hp||hexDistance(m.position,b.position)>1||crossesForce(b,m.position,b.position)||mountBound(b)&&hexDistance(m.position,b.position)>0))
+    if(!option||m&&(m.riding||m.prone||m.paralysis||m.venom||m.stable||m.id!==c.id||!m.hp||hexDistance(m.position,b.position)>1||crossesForce(b,m.position,b.position)||mountBound(b)&&hexDistance(m.position,b.position)>0))
       throw new RangeError("Select a trained mount within 5 feet");
     if(b.movement+cost>speed)throw new RangeError("Insufficient movement to mount");
     b.mount={...option,guard:option.guard&&(m?.guard??true),riding:true,position:{...b.position},personal:b.movement+cost,movement:m?.movement??0,changed:true};
@@ -272,7 +299,7 @@ export function mountedSave(b:Battle,hero:Character,r:Engine,stat:string,dc:numb
 
 export function mountedArea(b:Battle,hero:Character,r:Engine,spell:SpellEffect,amount:number,dc:number,cover:number,parts?:Part[]){
   const m=b.mount;
-  if(!m?.hp||!spell.damage)return;
+  if(!m||!m.hp&&!m.stable||!spell.damage)return;
   const stat=spell.save;
   const saved=stat&&mountedSave(b,hero,r,stat,dc,cover);
   const evasion=m.riding&&b.frame.hp>0&&!cannotAct(active(b.frame.conditions))&&stat==="dex"&&spell.saveHalf&&resolveCharacter(hero).feats.has("mounted combatant");
@@ -281,20 +308,22 @@ export function mountedArea(b:Battle,hero:Character,r:Engine,spell:SpellEffect,a
   mountedDamage(b,hero,r,hit.hpLoss);
   return saved;
 }
-function syncMountHP(b:Battle,hero:Character){
+function syncMountHP(b:Battle,hero:Character|undefined){
   const m=b.mount!;
   const resources=b.resources??={wind:false,rages:0,lay:0};
   const ledger=resources.features??={};
   ledger[injury(m.id)]=m.maxHp-m.hp;
-  if(!m.hp){
+  if(!m.hp&&!m.stable){
+    clearVenom(m);
+    clearWake(m);
     ledger["mount:fallen:"+m.id]=1;
     const wards=mountWardEntry(b);
     if(wards){
       wards.conditions=[];
-      expireFocus(b,hero.id);
+      if(hero)expireFocus(b,hero.id);
     }
   }
-  b.mounts=mountedOptions(hero,b);
+  if(hero)b.mounts=mountedOptions(hero,b);
 }
 
 export const mountWardKey=(id:string)=>"mount:"+id;
@@ -311,15 +340,31 @@ export function applyMountWard(b:Battle,id:string,condition:Frame["conditions"][
 }
 export function mountedHeal(b:Battle,hero:Character,hp:number){
   const m=b.mount!;
+  if(!m.hp&&!m.stable)return;
   m.hp=Math.min(m.maxHp,hp);
+  if(m.hp>0)clearWake(m);
   syncMountHP(b,hero);
 }
-function mountedDamage(b:Battle,hero:Character,r:Engine,amount:number){
+function mountedDamage(b:Battle,hero:Character,r:Engine,amount:number,venom=false){
   const m=b.mount!,wards=mountWardEntry(b);
   // Defensive projections also include Dodge, barding, etc. Consume only
   // the actual ward on the stable inventory animal, never a temporary copy.
   if(wards&&m.hp)amount=wardLoss(b,{...mountActor(b)!,conditions:wards.conditions},r,amount);
-  m.hp=Math.max(0,m.hp-amount);
+  const before=m.hp;
+  m.hp=Math.max(0,before-amount);
+  if(m.stable&&amount>0)clearWake(m);
+  // Only poison that actually drops the mount grants stability. The
+  // piercing packet, a spent ward and instant death are distinct cases.
+  if(venom&&before&&!m.hp&&amount-before<m.maxHp){
+    const hours=r.roll(m.name+" · stable recovery in hours",4).kept;
+    m.stable=m.prone=true;
+    m.venom=600;
+    m.wakeRounds=hours*600;
+    delete m.venomElapsedMs;
+    delete m.wakeElapsedMs;
+    loseMountDodge(b,r.events);
+    r.events.push({kind:"effect",message:m.name+" · stable at 0 HP · poisoned and paralyzed for 1 hour"});
+  }
   syncMountHP(b,hero);
   r.events.push({kind:"effect",message:m.name+" · "+m.hp+" HP remaining"});
 }
@@ -366,14 +411,17 @@ function mountConditions(b:Battle){
   if(m.action==="dodge"&&!m.dodgeLost)add("dodge");
   if(m.untrainedBarding)add("armor_penalty");
   if(m.paralysis)add("paralyzed");
+  if(m.stable&&!m.hp)add("unconscious");
+  if(m.venom)for(const id of ["poisoned","paralyzed"])
+    conditions.push({id,name:id==="poisoned"?"Poisoned":"Paralyzed",source:"inn-spider-venom",duration:m.venom});
   if(m.prone)add("prone");
   return conditions;
 }
 // A dismounted beast stays at its own position and remains a target.
 // It never occupies a companion slot or counts toward party survival.
-export function mountActor(b:Battle):Frame["party"][number]|undefined{
+export function mountActor(b:Battle,allowStable=false):Frame["party"][number]|undefined{
   const m=b.mount;
-  if(!m?.hp||b.rules.edition!=="2014")return;
+  if(!m||b.rules.edition!=="2014"||!m.hp&&!(allowStable&&m.stable))return;
   return {id:mountId,position:m.position,currentHp:m.hp,temporaryHp:0,conditions:mountConditions(b)};
 }
 export function mountedAC(b:Battle){
@@ -406,14 +454,13 @@ export function mountedVenom(b:Battle,hero:Character,r:Engine){
   if(!a)return;
   const half=mountedSave(b,hero,r,"con",11,0);
   const hit=r.damage([{name:"Giant Spider venom",type:"poison",dice:"2d8"}],a,{half});
-  mountedHit(b,hero,r,hit.hpLoss);
-  if(!b.mount!.hp)r.events.push({kind:"effect",message:b.mount!.name+
-    " · fallen at 0 HP · the Inn does not yet support stable, poisoned mounts"});
+  mountedDamage(b,hero,r,hit.hpLoss,true);
+  mountedCheck(b,hero,r);
 }
 
 export function mountedEnd(b:Battle,hero:Character,r:Engine){
   const m=b.mount;
-  if(!m?.hp||!m.paralysis)return;
+  if(!m||!m.hp&&!m.stable||!m.paralysis)return;
   // Includes saved turns from before the Dodge marker was recorded.
   loseMountDodge(b,r.events);
   if(--m.paralysis>0&&!mountedSave(b,hero,r,"con",10,0))return;

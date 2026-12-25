@@ -875,10 +875,9 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine,comp
     if(slowed)return;
   }
   if(!resume&&cls==="cleric"&&tier&&!(b.rules.edition==="2014"&&active(a.conditions).has("silenced"))){
-    // Save the slot for wounded party members first. Help a living ridden
-    // mount only when no eligible party member needs Healing Word. A mount
-    // has a separate injury ledger, never a recruited companion's profile.
-    const mount=b.mount?.riding?mountActor(b):undefined;
+    // Prioritize party members. Rescue a stable venom victim even after
+    // the fall dismounted its rider. Leave healthy parked mounts alone.
+    const mount=b.mount?.riding||b.mount?.stable?mountActor(b,true):undefined;
     const max=(x:Actor)=>x.id==="player"?b.maxHp:x.id===mountId?b.mount!.maxHp:profile(b,x).maxHp;
     const canHeal=(x:Actor)=>!dead(b,x.id)&&x.currentHp*2<=max(x)&&distance(a,x)<=60&&
       !blocked(b,a,x)&&sees(b,a,x);
@@ -1399,7 +1398,7 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
       f.temp=0;
       effect(r,"Armor of Agathys expires · remaining temporary HP lost");
     }
-    mountedStart(b);
+    mountedStart(b,hero,r);
     burnStart(b,hero,mountId,r);
     burnStart(b,hero,"player",r);
     zoneStart(b,hero,r,"player");

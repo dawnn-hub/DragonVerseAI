@@ -32,8 +32,10 @@ function spellLevel(b:Battle,hero:Character,c:Status){
 function targets(b:Battle,hero:Character){
   const f=b.frame;
   const actors=[{id:"player",position:b.position,conditions:f.conditions},...f.party,...f.enemies];
-  const mount=mountActor(b);
-  if(mount)actors.push(mount);
+  // A stable mount still carries its wards. Inspect only the stored
+  // spells, never the projected venom, paralysis or unconsciousness.
+  const mount=mountActor(b,true);
+  if(mount)actors.push({...mount,conditions:mountWardEntry(b)?.conditions??[]});
   const entries=actors.filter(a=>!b.deathSaves?.[a.id]?.dead).map(a=>({
     id:a.id,name:a.id===mountId?b.mount!.name:b.initiative.combatants.find(t=>t.id===a.id)?.name??(a.id==="player"?hero.name:a.id),
     position:a.position,effects:a.conditions.flatMap(condition=>{

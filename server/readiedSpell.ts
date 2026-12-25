@@ -100,7 +100,9 @@ export function canRelease(b:Battle,targetId:string){
   if(!ready?.spell||!ready.source||ready.tier===undefined||b.rules.edition!=="2014"||
     b.frame.focus?.spellName!=="Readied spell"||b.frame.focus.spellLevel!==ready.tier||!playerCanReact(b))return false;
   if(targetId===mountId){
-    const mount=mountActor(b);
+    // A hit can leave a venom victim alive at zero HP. Allow that
+    // release without offering a new HP-loss trigger for a downed mount.
+    const mount=mountActor(b,true);
     return !!mount&&ready.spell==="cure wounds"&&ready.trigger==="allyHit"&&
       mount.currentHp<b.mount!.maxHp&&hexDistance(b.position,mount.position)*5<=ready.reach&&
       coverBetween(b,b.position,mount.position)!=="total"&&sees(b,observer(b),mount);

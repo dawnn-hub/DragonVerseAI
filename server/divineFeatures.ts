@@ -93,7 +93,7 @@ export function divineFeature(hero:Character,b:Battle,id:string,r:Engine,
   const [,key,target,index]=id.split(":"),f=b.frame;
   const {levels:{cleric,bard},hero:pc}=resolveCharacter(hero);
   if(option.preserveLife){
-    restoreLife(b,r,option.preserveLife,allocation);
+    restoreLife(hero,b,r,option.preserveLife,allocation);
     spend(b,"channelDivinity");
     return;
   }

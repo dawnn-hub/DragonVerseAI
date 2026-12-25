@@ -1,3 +1,4 @@
+import {mountedHeal,mountId} from "./mounted";
 import {abilityChoices} from "@shared/rulesEngine/abilities";
 import {resolveCharacter} from "@shared/rulesEngine/character";
 import {createResolver,defaults,type Die} from "@shared/rulesEngine/resolution";
@@ -56,20 +57,32 @@ export function resolvePlayerAction(b:Battle,hero:Character,c:Action,die:Die,ter
     if(!cost||cost>choice!.remaining!||amount>target.missing||(!plan.modern&&amount&&indices.size)||
        cures.length!==indices.size||c.kind==="lay"&&indices.size!==c.remedies.length)
       throw new RangeError("Invalid Lay on Hands allocation");
-    const ally=f.party.find(a=>a.id===target.id);
-    if(ally)ally.currentHp+=amount;
-    else f.hp+=amount;
-    if(amount&&b.deathSaves)delete b.deathSaves[target.id];
-    const actor=ally??f;
-    const venom=!plan.modern&&actor.conditions.some((s,i)=>
-      indices.has(i)&&s.id==="poisoned"&&s.source==="inn-spider-venom");
-    actor.conditions=actor.conditions.filter((s,i)=>{
-      if(venom&&s.id==="paralyzed"&&s.source==="inn-spider-venom")return false;
-      if(!indices.has(i))return true;
-      if(s.source==="Ghoul claws"&&b.clawTurns)delete b.clawTurns[target.id];
-      log("Lay on Hands · "+target.name+" recovered from "+s.name);
-      return false;
-    });
+    if(target.id===mountId&&b.mount){
+      if(cures.length){
+        delete b.mount.venom;
+        delete b.mount.venomElapsedMs;
+        log("Lay on Hands · "+target.name+" recovered from spider venom and paralysis");
+      }
+      if(amount){
+        b.resources=resources;
+        mountedHeal(b,hero,b.mount.hp+amount);
+      }
+    }else{
+      const ally=f.party.find(a=>a.id===target.id);
+      if(ally)ally.currentHp+=amount;
+      else f.hp+=amount;
+      if(amount&&b.deathSaves)delete b.deathSaves[target.id];
+      const actor=ally??f;
+      const venom=!plan.modern&&actor.conditions.some((s,i)=>
+        indices.has(i)&&s.id==="poisoned"&&s.source==="inn-spider-venom");
+      actor.conditions=actor.conditions.filter((s,i)=>{
+        if(venom&&s.id==="paralyzed"&&s.source==="inn-spider-venom")return false;
+        if(!indices.has(i))return true;
+        if(s.source==="Ghoul claws"&&b.clawTurns)delete b.clawTurns[target.id];
+        log("Lay on Hands · "+target.name+" recovered from "+s.name);
+        return false;
+      });
+    }
     resources.lay+=cost;
     if(amount)log("Lay on Hands restores "+amount+" HP to "+target.name);
   }else if(c.name==="Dodge"){

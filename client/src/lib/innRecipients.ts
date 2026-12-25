@@ -10,7 +10,7 @@ export function recipientOptions(b:Battle,c:Cast){
   const name=c.spell.toLowerCase().trim();
   const ward=name==="death ward",beacon=name==="beacon of hope";
   const cure=name==="cure wounds"||name==="healing word";
-  const mount=b.mount?.hp&&(ward||beacon||cure&&b.mount.hp<b.mount.maxHp)?b.mount:undefined;
+  const mount=(b.mount?.hp||b.mount?.stable)&&(ward||beacon||cure&&b.mount.hp<b.mount.maxHp)?b.mount:undefined;
   if(!mount&&(cure||!b.frame.party.length))return;
   const single=ward||cure;
   const max=single?1:beacon?1+Number(!!mount)+b.frame.party.filter(a=>!b.summons?.ids.includes(a.id)).length:name==="bless"?c.tier+2:name==="invisibility"?c.tier-1:0;
@@ -20,7 +20,7 @@ export function recipientOptions(b:Battle,c:Cast){
   const allies=[...b.frame.party,...(mount?[{id:"inn-mount",position:mount.position}]:[])];
   const recipients=[{id:"player",label:"You",reason:""},...allies.map(a=>{
     const feet=hexDistance(b.position,a.position)*5;
-    const label=a.id==="inn-mount"?mount!.name:b.initiative.combatants.find(t=>t.id===a.id)?.name??a.id;
+    const label=a.id==="inn-mount"?mount!.name+(mount!.stable?" · stable at 0 HP":mount!.venom?" · paralyzed":""):b.initiative.combatants.find(t=>t.id===a.id)?.name??a.id;
     const reason=b.deathSaves?.[a.id]?.dead?"Dead":!single&&b.summons?.ids.includes(a.id)?"Summon will disappear":
       feet>range?"Out of range":coverBetween(b,b.position,a.position)==="total"?"Total cover":"";
     return {id:a.id,label:label+" · "+feet+" ft",reason};

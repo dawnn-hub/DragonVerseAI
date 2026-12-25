@@ -166,7 +166,7 @@ function readyAfterAttack(b:Battle,hero:Character,player:Actor,r:Engine,priorHp?
     // The caster must perceive the triggering attack. Only the recipient
     // needs to be in touch range. A miss or a hit absorbed by temp HP
     // does not satisfy the declared loss-of-HP trigger.
-    const ally=seq.target===mountId?mountActor(b):b.frame.party.find(a=>a.id===seq.target);
+    const ally=seq.target===mountId?mountActor(b,true):b.frame.party.find(a=>a.id===seq.target);
     if(!ally||priorHp===undefined||ally.currentHp>=priorHp||!canRelease(b,ally.id)||!sees(b,player,attacker))return false;
     const info=ally.id===mountId?b.mount!:b.initiative.combatants.find(a=>a.id===ally.id)!;
     const name=b.monsters.find(m=>m.id===attacker.id)!.name;

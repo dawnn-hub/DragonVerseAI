@@ -93,7 +93,7 @@ export function friendlyArea(b:Battle,hero:Character,r:ReturnType<typeof createR
   }
 
   const mount=b.mount;
-  if(!onlyId&&mount?.hp&&contains(mount.position)){
+  if(!onlyId&&(mount?.hp||mount?.stable)&&contains(mount.position)){
     const cover=coverBetween(b,origin,mount.position);
     if(cover!=="total"||around?.(mount.position)){
       const saved=mountedArea(b,hero,r,spell,shared,dc,cover==="total"?0:cover,parts);
@@ -125,7 +125,7 @@ export function thunderwavePush(b:Battle,terrain:Record<string,number>,pushed:Se
   const origin=b.position;
   const actors=[...b.frame.enemies.filter(a=>a.currentHp>0),...b.frame.party.filter(a=>!dead(b,a.id))];
   // Even a mount that saved can prevent a nearer target from moving.
-  const beast=mountActor(b);
+  const beast=mountActor(b,true);
   if(beast&&!b.mount!.riding)actors.push(beast);
   const occupied=new Set([key(origin),...actors.map(a=>key(a.position))]);
   const targets=actors.filter(a=>pushed.has(a.id)).sort((a,c)=>

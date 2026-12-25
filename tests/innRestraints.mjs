@@ -501,3 +501,163 @@ test("a spider can attack a hidden target located through Web without granting s
   assert.ok(events.some(e=>e.kind==="roll"&&e.sides===20&&e.faces.length===2&&e.name.includes("Bite")));
   assert.equal(b.effects.hidden,30);
 });
+
+import {mountActor,mountId} from "../server/mounted.ts";
+import {innParty} from "../shared/innParty.ts";
+import {readyOptions} from "../server/readiedSpell.ts";
+function venomMount(){
+  const s=setup("Cure Wounds");
+  const {b,hero}=s;
+  Object.assign(hero,{class:"cleric",level:8,inventory:[{id:"horse",name:"Riding Horse",quantity:1}],
+    spells:{prepared:["Healing Word","Mass Healing Word","Cure Wounds","Lesser Restoration","Death Ward","Beacon of Hope"],
+      slotsMax:{1:4,2:3,3:3,4:2},slotsUsed:{}}});
+  b.levels=[8];
+  b.frame.party=[];
+  b.initiative.combatants.pop();
+  b.partyResources={};
+  b.mount={id:"horse",name:"Riding Horse",maxHp:13,hp:0,speed:60,large:true,position:at(1),
+    riding:false,movement:0,personal:0,prone:true,stable:true,wakeRounds:900,wakeElapsedMs:3000,venom:300,venomElapsedMs:500};
+  b.resources={wind:false,rages:0,lay:0,features:{"mount:damage:horse":13}};
+  const heal=(spell="Cure Wounds",tier=1)=>({kind:"cast",spell,tier,target:mountId});
+  const cures=()=>featureOptions(hero,b).filter(o=>o.id.startsWith("restore:2:")&&o.id.endsWith(":"+mountId));
+  return {...s,heal,cures};
+}
+test("stable mounts receive direct and mass healing without waking on their old timer or losing venom",()=>{
+  for(const [spell,tier,target] of [["Cure Wounds",1,mountId],["Healing Word",1,mountId],["Mass Healing Word",3,"player"]]){
+    const {b,hero,act,heal,cures,terrain}=venomMount();
+    const c=command.parse({...heal(spell,tier),target});
+    const saved=JSON.parse(JSON.stringify({b,hero}));
+    assert.deepEqual(act(c),advanceBattle(saved.b,terrain,saved.hero,c,()=>1).events);
+    assert.ok(b.mount.hp>0);
+    assert.equal(b.resources.features["mount:damage:horse"],13-b.mount.hp);
+    assert.equal(b.mount.stable,undefined);
+    assert.equal(b.mount.wakeRounds,undefined);
+    assert.equal(b.mount.wakeElapsedMs,undefined);
+    assert.equal(b.mount.venom,300);
+    assert.equal(b.mount.venomElapsedMs,500);
+    assert.ok(mountActor(b).conditions.some(c=>c.id==="paralyzed"));
+    assert.equal(b.mounts.length,0);
+    assert.equal(cures().length,1);
+    assert.deepEqual(hero.spells.slotsUsed,{[tier]:1});
+  }
+});
+test("Lesser Restoration on a stable mount can cure either spider venom or Ghoul Claws, preserving the other and its wake timer",()=>{
+  for(const poison of [true,false]){
+    const {b,hero,act,cures,terrain}=venomMount();
+    b.mount.paralysis=7;
+    const menu=cures();
+    assert.equal(menu.length,2);
+    const selected=menu.find(o=>o.label.includes("Spider venom")===poison);
+    assert.ok(selected&&!selected.reason);
+    const c=command.parse({kind:"feature",id:selected.id});
+    const saved=JSON.parse(JSON.stringify({b,hero}));
+    assert.deepEqual(act(c),advanceBattle(saved.b,terrain,saved.hero,c,()=>assert.fail()).events);
+    assert.equal(b.mount.hp,0);
+    assert.equal(b.mount.stable,true);
+    assert.equal(b.mount.wakeRounds,900);
+    assert.equal(b.mount.wakeElapsedMs,3000);
+    assert.equal(b.mount.venom,poison?undefined:300);
+    assert.equal(b.mount.venomElapsedMs,poison?undefined:500);
+    assert.equal(b.mount.paralysis,poison?7:undefined);
+    assert.equal(cures().length,1);
+    assert.equal(b.frame.action,true);
+    assert.deepEqual(hero.spells.slotsUsed,{2:1});
+  }
+});
+test("stable mounts can receive Death Ward or Beacon before healing",()=>{
+  for(const [spell,tier,key] of [["Death Ward",4,"death_ward"],["Beacon of Hope",3,"beacon_of_hope"]]){
+    const {b,act,heal}=venomMount();
+    act(heal(spell,tier));
+    assert.ok(mountActor(b,true).conditions.some(c=>c.id===key));
+    assert.equal(b.mount.hp,0);
+    assert.equal(b.mount.venom,300);
+    assert.equal(b.mount.stable,true);
+  }
+});
+test("zero HP is not enough to authorize mount healing. Require stability, 2014, range and clear path",()=>{
+  for(const block of ["fallen","preview","range","cover"]){
+    const {b,hero,act,heal,cures}=venomMount();
+    if(block==="fallen")delete b.mount.stable;
+    if(block==="preview")b.rules.edition="2024";
+    if(block==="range")b.mount.position=at(2);
+    if(block==="cover"){
+      b.mount.position=at(2);
+      b.sight={q:0,r:0,rows:[".#.."]};
+    }
+    assert.ok(cures().every(o=>o.reason));
+    assert.throws(()=>act(heal(block==="cover"?"Healing Word":"Cure Wounds")));
+    assert.throws(()=>act(heal("Lesser Restoration",2)));
+    assert.deepEqual(hero.spells.slotsUsed,{});
+    assert.equal(b.mount.hp,0);
+    assert.equal(b.mount.venom,300);
+  }
+});
+test("a readied Cure Wounds releases after Spider Bite drops a mount to stable zero, exactly once",()=>{
+  const {b,hero,act,terrain}=venomMount();
+  const ready=command.parse({kind:"readySpell",range:5,spell:"Cure Wounds",tier:1,trigger:"allyHit"});
+  assert.ok(!readyOptions(hero,b).some(o=>o.spell==="cure wounds"));
+  assert.throws(()=>act(ready));
+  for(const key of ["stable","prone","wakeRounds","wakeElapsedMs","venom","venomElapsedMs"])delete b.mount[key];
+  b.mount.hp=13;
+  b.resources.features["mount:damage:horse"]=0;
+  b.frame.enemies[0].position=at(2);
+  b.monsters[0].template="spider";
+  act(ready);
+  act("end");
+  act("advance",14);
+  assert.equal(b.mount.hp,0);
+  assert.equal(b.mount.stable,true);
+  assert.equal(b.opportunity?.target,mountId);
+  const saved=JSON.parse(JSON.stringify({b,hero}));
+  const release={kind:"opportunity",choice:"strike"};
+  assert.deepEqual(act(release),advanceBattle(saved.b,terrain,saved.hero,release,()=>1).events);
+  assert.equal(b.mount.hp,4);
+  assert.equal(b.mount.stable,undefined);
+  assert.equal(b.mount.venom,599);
+  assert.deepEqual(hero.spells.slotsUsed,{1:1});
+  assert.throws(()=>act(release));
+});
+test("Solara can rescue a stable venom victim after the rider falls, with party members still taking priority",()=>{
+  for(const wounded of [true,false]){
+    const {b,act,hero}=venomMount();
+    const npc=innParty(hero.level).find(n=>n.class==="Cleric");
+    const id="companion-"+npc.id;
+    b.frame.party.push({id,currentHp:npc.maxHp,temporaryHp:0,conditions:[],position:at(2)});
+    b.partyResources[id]={wind:false,used:{}};
+    b.initiative.combatants.splice(1,0,{id,name:npc.name,type:"companion",isActive:true,maxHp:npc.maxHp});
+    if(wounded)b.frame.hp=10;
+    act("end");
+    const events=act("advance");
+    assert.equal(events.filter(e=>e.name?.includes("Healing Word")).length,1);
+    assert.equal(b.mount.hp>0,!wounded);
+    assert.equal(b.mount.venom,300);
+    assert.equal(!!b.mount.stable,wounded);
+    assert.deepEqual(b.partyResources[id].used,{1:1});
+    assert.deepEqual(hero.spells.slotsUsed,{});
+  }
+});
+
+import {dispelTargets} from "../server/dispel.ts";
+test("Dispel Magic removes a stable mount's ward without curing venom, waking it or resetting its recovery",()=>{
+  const {b,hero,enemy,act,heal}=venomMount();
+  hero.spells.prepared.push("Dispel Magic");
+  enemy.conditions.push(affliction("stunned"));
+  const dispel=heal("Dispel Magic",3);
+  assert.throws(()=>act(dispel),/ongoing spell/);
+  assert.deepEqual(hero.spells.slotsUsed,{});
+  act(heal("Beacon of Hope",3));
+  act("end");
+  act("advance");
+  const entry=dispelTargets(b,hero).find(t=>t.id===mountId);
+  assert.equal(entry.spells.length,1);
+  assert.match(entry.spells[0],/beacon of hope/i);
+  const before=structuredClone(b.mount);
+  act(dispel);
+  assert.deepEqual(b.mount,before);
+  assert.equal(b.mount.stable,true);
+  assert.equal(b.mount.venom,299);
+  assert.equal(b.mount.wakeRounds,899);
+  assert.equal(b.frame.focus,undefined);
+  assert.equal(dispelTargets(b,hero).some(t=>t.id===mountId),false);
+  assert.deepEqual(hero.spells.slotsUsed,{3:2});
+});

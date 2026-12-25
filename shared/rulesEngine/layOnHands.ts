@@ -10,7 +10,7 @@ export function layTargets(hero:Character,b:Battle,level:number){
   if(modern&&level>=14)
     for(const id of ["blinded","charmed","deafened","frightened","paralyzed","stunned"])cures.add(id);
   const self={id:"player",position:b.position,currentHp:b.frame.hp,conditions:b.frame.conditions};
-  return [self,...b.frame.party].flatMap(a=>{
+  const targets=[self,...b.frame.party].flatMap(a=>{
     if(b.deathSaves?.[a.id]?.dead||hexDistance(b.position,a.position)>1||crossesForce(b,b.position,a.position))return [];
     if(a===self&&!modern&&/^(undead|construct)$/i.test(hero.race))return [];
     const info=b.initiative.combatants.find(c=>c.id===a.id);
@@ -19,4 +19,13 @@ export function layTargets(hero:Character,b:Battle,level:number){
       [{index,name:c.name,source:c.source}]:[]);
     return missing||remedies.length?[{id:a.id,name:info?.name??a.id,missing,remedies}]:[];
   });
+  const m=b.mount;
+  if(!modern&&m&&(m.hp||m.stable)&&hexDistance(b.position,m.position)<=1&&!crossesForce(b,b.position,m.position)){
+    const missing=Math.max(0,m.maxHp-m.hp);
+    // The mount's statuses are projected by the server. Its single curable
+    // poison uses a stable index, independent of Dodge and equipment.
+    const remedies=m.venom?[{index:0,name:"Spider venom and paralysis",source:"Giant Spider"}]:[];
+    if(missing||remedies.length)targets.push({id:"inn-mount",name:m.name,missing,remedies});
+  }
+  return targets;
 }

@@ -58,6 +58,15 @@ function combatTimer(ms:number){
 const timeLeft=(c:Status)=>c.duration*roundMs-(c.elapsedMs??0);
 export const gameMs=(clock:RestClock|undefined|null,worldMs:number)=>worldMs+(clock?.elapsedHours??0)*hourMs;
 
+function wardRecipient(b:Battle,hero:Character,id:string){
+  const m=b.mount;
+  // A living animal can retain a ward when it cannot be ridden. Still
+  // recheck the item against the sheet, including any fallen marker.
+  const resources=m?.stable?{wind:false,rages:0,lay:0,...b.resources,
+    features:{...b.resources?.features,["mount:damage:"+m.id]:0}}:b.resources;
+  return mountedOptions(hero,{rules:b.rules,resources}).some(item=>mountWardKey(item.id)===id);
+}
+
 export function leaveEffects(b:Battle,hero:Character,now:number):OngoingSpell[]{
   if(b.rules.edition!=="2014")return [];
   const f=b.frame,saved:OngoingSpell[]=[];
@@ -72,7 +81,7 @@ export function leaveEffects(b:Battle,hero:Character,now:number):OngoingSpell[]{
     saved.push(entry);
   }
   const mounts=b.mountWards?.filter(a=>a.conditions.length&&
-    mountedOptions(hero,b).some(m=>mountWardKey(m.id)===a.id))??[];
+    wardRecipient(b,hero,a.id))??[];
   for(const a of [...f.party??[],...mounts]){
     if(!recruits.has(a.id)&&!mounts.includes(a)||b.deathSaves?.[a.id]?.dead)continue;
     const ward=a.conditions.find(c=>c.id==="death_ward"&&c.source===hero.id&&c.duration>0);
@@ -148,7 +157,7 @@ export function enterEffects(hero:Character,prior:InnVitals|null|undefined,now:n
 export function enterFocus(b:Battle,hero:Character,ongoing:TravelStatus[]){
   const f=b.frame;
   const available=(target:string)=>mountTarget(target)&&
-    mountedOptions(hero,b).some(m=>mountWardKey(m.id)===target);
+    wardRecipient(b,hero,target);
   for(const c of ongoing){
     if(!f.conditions.includes(c))continue;
     if(c.id==="armor_of_agathys"){

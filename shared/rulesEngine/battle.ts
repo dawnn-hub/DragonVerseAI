@@ -107,7 +107,8 @@ export type Battle={
   mounts?:MountOption[];
   // Stable inventory identity survives dismounts and later encounters.
   mountWards?:{id:string;conditions:Frame["conditions"]}[];
-  mount?:MountOption&{riding:boolean;position:Hex;personal:number;movement:number;action?:"dash"|"disengage"|"dodge";dodgeLost?:boolean;changed?:boolean;prone?:boolean;paralysis?:number};
+  mount?:MountOption&{riding:boolean;position:Hex;personal:number;movement:number;action?:"dash"|"disengage"|"dodge";dodgeLost?:boolean;changed?:boolean;prone?:boolean;paralysis?:number;
+    stable?:boolean;venom?:number;venomElapsedMs?:number;wakeRounds?:number;wakeElapsedMs?:number};
 
   features?:FeatureOption[];
   effects?:Record<string,number>;
@@ -194,7 +195,7 @@ export function riderSpeed(b:Battle){
 }
 
 export function currentSpeed(b:Battle){
-  if(b.mount?.riding)return b.mount.paralysis||b.spellZone?.boundMount||
+  if(b.mount?.riding)return b.mount.venom||b.mount.paralysis||b.spellZone?.boundMount||
     b.rules.edition==="2014"&&(b.webbing?.["inn-mount"]?.hp??0)>0?0:b.mount.speed;
   const speed=riderSpeed(b);
   return b.grip&&!b.grip.light&&b.rules.edition==="2014"?Math.floor(speed/2):speed;

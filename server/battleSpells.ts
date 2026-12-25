@@ -432,7 +432,7 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
     return r.events;
   }
   const self={id:"player",position:b.position,currentHp:f.hp,temporaryHp:f.temp,conditions:f.conditions};
-  const mount=(!hold||releasing)&&(beacon||name==="death ward"||spell.healing)?mountActor(b):undefined;
+  const mount=(!hold||releasing)&&(beacon||name==="death ward"||healing)?mountActor(b,true):undefined;
   const allies=[self,...f.party,...(mount?[mount]:[])],foes=f.enemies.filter(a=>a.currentHp>0);
   const target=aimed&&c.center?{...self,id:"ground",position:c.center,conditions:[]}:
     (friend?allies:foes).find(a=>a.id===c.target);

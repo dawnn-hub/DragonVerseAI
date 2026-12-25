@@ -33,6 +33,11 @@ export function featureOptions(hero:Character,b:Battle,terrain?:Record<string,nu
   if(dualDefense(hero,b))choices.push({id:"dual-info",label:"Dual Wielder",cost:"Free",reason:"+1 AC while both weapons are held"});
   const strike=divineStrikeOption(hero,b);
   if(strike)choices.push(strike);
+  const m=b.mount;
+  if(b.rules.edition==="2014"&&m&&(m.stable||m.venom))choices.unshift({
+    id:"mount-status",cost:"Free",label:m.name+" · "+m.hp+"/"+m.maxHp+" HP"+(m.stable?" · stable":""),
+    reason:m.venom?"Spider venom · paralyzed for "+m.venom+" rounds":"Unconscious · needs healing"
+  });
   const fall=mountFallChoice(b);
   if(fall)choices.push(fall,...dismountLandings(b,hero,terrain));
   if(b.rules.edition==="2014"&&b.frame.conditions.some(c=>c.id==="mage_armor"&&c.source===hero.id&&c.duration>0))

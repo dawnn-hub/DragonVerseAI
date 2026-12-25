@@ -5,6 +5,7 @@ import {resolveCharacter} from "@shared/rulesEngine/character";
 import {coverBetween} from "@shared/rulesEngine/cover";
 import type {Battle,Command,FeatureOption} from "@shared/rulesEngine/battle";
 import type {createResolver,Status} from "@shared/rulesEngine/resolution";
+import {mountedHeal} from "./mounted";
 import {dead} from "./firstAid";
 
 type Engine=ReturnType<typeof createResolver>;
@@ -59,7 +60,7 @@ export function preserveOption(hero:Character,b:Battle,level:number,uses:number)
     if(!info||dead(b,a.id)||!a.currentHp&&b.summons?.ids.includes(a.id))continue;
     add(a.id,info.name,a.currentHp,info.maxHp,a.position);
   }
-  if(b.mount?.hp)add("inn-mount",b.mount.name,b.mount.hp,b.mount.maxHp,b.mount.position);
+  if(b.mount?.hp||b.mount?.stable)add("inn-mount",b.mount.name,b.mount.hp,b.mount.maxHp,b.mount.position);
   const pool=5*level;
   return {id:"divine:preserveLife",label:"Preserve Life · "+pool+" HP ("+Math.max(0,uses)+")",cost:"Action",
     reason:uses<1?"Rest required":b.wild?"Revert Wild Shape":!canPresent(hero,b)?"Present a holy symbol":
@@ -69,7 +70,7 @@ export function preserveOption(hero:Character,b:Battle,level:number,uses:number)
 
 // Rebuilt by divineOptions under the character lock. Validate the entire
 // split before updating HP or the shared Channel Divinity counter.
-export function restoreLife(b:Battle,r:Engine,choice:Choice,allocation:Allocation){
+export function restoreLife(hero:Character,b:Battle,r:Engine,choice:Choice,allocation:Allocation){
   if(!allocation?.length)throw new RangeError("Choose how to divide Preserve Life");
   const ids=new Set<string>();
   let remaining=choice.pool;
@@ -84,8 +85,7 @@ export function restoreLife(b:Battle,r:Engine,choice:Choice,allocation:Allocatio
     const entry=choice.recipients.find(a=>a.id===target)!;
     if(target==="player")b.frame.hp+=amount;
     else if(target==="inn-mount"&&b.mount){
-      b.mount.hp+=amount;
-      b.resources!.features!["mount:damage:"+b.mount.id]=b.mount.maxHp-b.mount.hp;
+      mountedHeal(b,hero,b.mount.hp+amount);
     }else b.frame.party.find(a=>a.id===target)!.currentHp+=amount;
     if(b.deathSaves)delete b.deathSaves[target];
     r.events.push({kind:"effect",message:"Preserve Life · "+entry.name+" regains "+amount+" HP"});

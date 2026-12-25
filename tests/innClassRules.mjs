@@ -259,3 +259,59 @@ test("spider venom blocks self care while paralyzed, not rescue or care after ex
   assert.equal(care(pc,{...v,hp:0},{edition:"2014",action:{kind:"rescue"}},()=>1,799).vitals.hp,1);
   assert.ok(care(pc,v,input,()=>1,800).vitals.hp>14);
 });
+
+import {recipientOptions} from "../client/src/lib/innRecipients.ts";
+function stableHorse(){
+  const b=fixture();
+  b.mount={id:"mare",name:"Riding Horse",hp:0,maxHp:13,stable:true,prone:true,venom:550,
+    venomElapsedMs:2400,wakeRounds:750,wakeElapsedMs:2400,riding:false,position:{q:0,r:1},
+    large:true,personal:0,movement:0,speed:60};
+  b.resources={wind:false,rages:0,lay:0,features:{"mount:damage:mare":13}};
+  return b;
+}
+const horse={id:"mare",name:"Riding Horse",quantity:1};
+test("Lay on Hands distinguishes the stable horse from its rider and spends points on healing OR one cure",()=>{
+  const b=stableHorse(),pc={...paladin,inventory:[horse]};
+  for(const invalid of [lay("inn-mount",2,[0]),lay("inn-mount",0,[1]),lay("inn-mount",14)]){
+    const before=structuredClone(b);
+    assert.throws(()=>act(b,invalid,1,pc));
+    assert.deepEqual(b,before);
+  }
+  const healed=structuredClone(b);
+  act(healed,lay("inn-mount",4),1,pc);
+  assert.equal(healed.mount.hp,4);
+  assert.equal(healed.resources.features["mount:damage:mare"],9);
+  assert.equal(healed.mount.venom,550);
+  assert.equal(healed.mount.wakeRounds,undefined);
+  assert.equal(healed.frame.hp,150);
+  act(b,lay("inn-mount",0,[0]),1,pc);
+  assert.equal(b.resources.lay,5);
+  assert.equal(b.mount.hp,0);
+  assert.equal(b.mount.venom,undefined);
+  assert.equal(b.mount.wakeRounds,750);
+  assert.equal(b.mount.stable,true);
+  assert.equal(b.frame.action,true);
+  assert.throws(()=>act(b,lay("inn-mount",1),1,pc));
+});
+test("mount healing UI respects range, fallen mounts and preview mode",()=>{
+  const b=stableHorse();
+  const pick=()=>recipientOptions(b,{kind:"cast",spell:"Cure Wounds",tier:1,target:"player"});
+  assert.match(pick().recipients.at(-1).label,/stable at 0 HP/);
+  b.mount.position={q:2,r:0};
+  assert.equal(pick().recipients.at(-1).reason,"Out of range");
+  assert.throws(()=>act(b,lay("inn-mount",2),1,paladin));
+  b.rules.edition="2024";
+  assert.equal(pick(),undefined);
+  b.rules.edition="2014";delete b.mount.stable;
+  assert.equal(pick(),undefined);
+});
+test("Preserve Life can wake a horse without dispelling its paralysis or exceeding half HP",()=>{
+  const b=stableHorse(),pc={...hero,class:"cleric",subclass:"Life Domain",inventory:[horse,{name:"Holy Symbol"}]};
+  const spend=amount=>act(b,{kind:"feature",id:"divine:preserveLife",allocation:[{target:"inn-mount",amount}]},1,pc);
+  assert.throws(()=>spend(7));
+  spend(6);
+  assert.equal(b.mount.hp,6);
+  assert.equal(b.mount.stable,undefined);
+  assert.equal(b.mount.venom,550);
+  assert.equal(b.resources.features["mount:damage:mare"],7);
+});

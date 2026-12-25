@@ -1596,3 +1596,123 @@ test("restoration links both spider conditions on the hero and a summoned beast,
   prepareRestoration(b,cast,5).apply();
   assert.deepEqual(b.frame.conditions,[]);
 });
+
+function spiderKO(b,pc,hours=3){
+  const faces=[1,6,7,hours],r=createResolver(()=>faces.shift());
+  mountedVenom(b,pc,r);
+  assert.deepEqual(faces,[]);
+  return r.events;
+}
+test("poison-only mount knockouts are stable, leave wards intact, roll recovery once and dismount once",()=>{
+  const {pc,b,run}=mountedCleric();
+  run(beaconHorse);
+  const replay=JSON.parse(JSON.stringify(b));
+  const events=spiderKO(b,pc);
+  assert.deepEqual(spiderKO(replay,pc),events);
+  assert.deepEqual(replay.mount,JSON.parse(JSON.stringify(b.mount)));
+  assert.deepEqual(events.filter(e=>e.kind==="roll").map(e=>e.faces),[[1],[6,7],[3]]);
+  assert.equal(events.filter(e=>e.kind==="reaction").length,1);
+  assert.equal(b.mount.riding,false);
+  assert.equal(b.mount.stable,true);
+  assert.equal(b.mount.hp,0);
+  assert.equal(b.mount.venom,600);
+  assert.equal(b.mount.wakeRounds,1800);
+  assert.equal(b.resources.features["mount:damage:horse"],13);
+  assert.equal(b.resources.features["mount:fallen:horse"],undefined);
+  assert.equal(mountActor(b),undefined);
+  assert.equal(mountedOptions(pc,b).length,0);
+  const a=mountActor(b,true);
+  assert.equal(a.currentHp,0);
+  assert.deepEqual(a.conditions.map(c=>c.id).sort(),["beacon_of_hope","paralyzed","poisoned","prone","unconscious"]);
+  assert.equal(b.frame.focus.spellName,"beacon of hope");
+  assert.equal(b.frame.hp,50);
+  assert.throws(()=>run(order("dash")));
+  mountedStart(b,pc);
+  assert.throws(()=>run(mount));
+});
+test("healing a stable mount clears only the wake clock, then venom expires and standing costs half speed",()=>{
+  const {pc,b,run}=mountedCleric();
+  spiderKO(b,pc);
+  b.mount.venomElapsedMs=1200;
+  b.mount.wakeElapsedMs=2300;
+  mountedHeal(b,pc,5);
+  assert.equal(b.mount.hp,5);
+  assert.equal(b.resources.features["mount:damage:horse"],8);
+  assert.ok(!b.mount.stable&&!b.mount.wakeRounds&&!b.mount.wakeElapsedMs);
+  assert.ok(!mountActor(b).conditions.some(c=>c.id==="unconscious"));
+  assert.deepEqual(mountActor(b).conditions.filter(c=>c.source==="inn-spider-venom").map(c=>c.id),["poisoned","paralyzed"]);
+  for(let i=1;i<600;i++)mountedStart(b,pc);
+  assert.equal(b.mount.venom,1);
+  assert.equal(b.mount.venomElapsedMs,1200);
+  assert.equal(b.mount.prone,true);
+  assert.equal(mountedOptions(pc,b).length,0);
+  assert.throws(()=>run(mount));
+  const r=createResolver(()=>assert.fail());
+  mountedStart(b,pc,r);
+  assert.ok(!b.mount.venom&&!b.mount.venomElapsedMs&&!b.mount.prone);
+  assert.equal(b.mount.movement,b.mount.speed/2);
+  assert.ok(r.events.some(e=>e.message?.includes("venom ends")));
+  run(mount);
+  assert.equal(b.mount.hp,5);
+  assert.equal(b.mount.riding,true);
+});
+test("a stable mount wakes after the original d4 hours, independently of venom expiry",()=>{
+  for(const hours of [1,4]){
+    const {pc,b}=mountedCleric();
+    spiderKO(b,pc,hours);
+    b.mount.wakeElapsedMs=300;
+    const r=createResolver(()=>assert.fail());
+    for(let i=1;i<600*hours;i++)mountedStart(b,pc,r);
+    assert.equal(b.mount.hp,0);
+    assert.equal(b.mount.wakeRounds,1);
+    assert.equal(b.mount.wakeElapsedMs,300);
+    assert.equal(!!b.mount.venom,hours===1);
+    mountedStart(b,pc,r);
+    assert.equal(b.mount.hp,1);
+    assert.equal(b.resources.features["mount:damage:horse"],12);
+    assert.equal(b.mounts[0].hp,1);
+    assert.ok(!b.mount.stable&&!b.mount.wakeElapsedMs&&!b.mount.wakeRounds&&!b.mount.venom);
+    mountedStart(b,pc,r);
+    assert.equal(r.events.filter(e=>e.message?.includes("wakes")).length,1);
+  }
+});
+test("further damage ends stable mount recovery, but zero damage leaves it and its wards intact",()=>{
+  const {pc,b,run}=mountedCleric();
+  run(beaconHorse);
+  spiderKO(b,pc);
+  const r=createResolver(()=>assert.fail());
+  mountedHit(b,pc,r,0);
+  assert.equal(b.mount.stable,true);
+  assert.equal(b.frame.focus.spellName,"beacon of hope");
+  mountedArea(b,pc,r,getSpellEffect("Fireball"),1,14,0);
+  assert.equal(b.resources.features["mount:fallen:horse"],1);
+  assert.ok(!b.mount.stable&&!b.mount.wakeRounds&&!b.mount.venom);
+  assert.ok(!mountActor(b,true)&&!b.frame.focus);
+  mountedHeal(b,pc,8);
+  assert.equal(b.mount.hp,0);
+});
+test("massive venom damage kills at the exact maximum and a lethal piercing hit rolls no venom",()=>{
+  for(const damage of [13,14]){
+    const {pc,b}=mountedCleric();
+    mountedHit(b,pc,createResolver(()=>assert.fail()),12);
+    const faces=damage===13?[1,6,7,1]:[1,7,7];
+    mountedVenom(b,pc,createResolver(()=>faces.shift()));
+    assert.equal(!!b.mount.stable,damage===13);
+    assert.equal(!!b.resources.features["mount:fallen:horse"],damage===14);
+  }
+  const {pc,b}=mountedCleric();
+  mountedHit(b,pc,createResolver(()=>assert.fail()),13);
+  mountedVenom(b,pc,createResolver(()=>assert.fail()));
+  assert.ok(!b.mount.stable&&!b.mount.venom);
+});
+test("a zero-HP mount excluded at rest start spends and reclaims no Hit Dice on waking",()=>{
+  const {pc,b}=mountedCleric();
+  spiderKO(b,pc,1);
+  mountedHeal(b,pc,1);
+  b.resources.features["mount:dice:horse"]=1;
+  for(const long of [false,true]){
+    restMounts(pc,b.resources,long,"2014",()=>assert.fail(),new Set(["horse"]));
+    assert.equal(b.resources.features["mount:dice:horse"],1);
+    assert.equal(b.resources.features["mount:damage:horse"],12);
+  }
+});
