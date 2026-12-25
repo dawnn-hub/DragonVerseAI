@@ -144,6 +144,7 @@ function derive(raw:Character){
       stepItems.push({id:"ancestry:"+trait.name,name:trait.name});
   }
   const result={hero,carried:raw.inventory,stats,weapon,levels,feats,style,halfOrc,champion,
+    sunlightSensitivity:ancestry[1]?.sunlightSensitivity??ancestry[0]?.sunlightSensitivity??false,
     initiativeAdvantage:initiativeAdvantage||levels.barbarian>=7,stepItems,attacks:attackCount(raw),
     criticalAt:champion&&fighter>=3?(fighter>=15?18:19):20,
     sneakDice:Math.ceil(rogue/2),cunning:rogue>=2,uncanny:rogue>=5,

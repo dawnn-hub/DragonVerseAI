@@ -1,3 +1,4 @@
+import {heroSunlightSensitivity} from "./innSunlight";
 import {heroPassive,recruitPassive} from "./ambush";
 import {searchSense,visibleFear} from "./battleVision";
 import {nearbySenses} from "./keenSenses";
@@ -40,7 +41,8 @@ function detectionDC(b:Battle,hero:Character,a:Actor,target:Actor){
   // All these beast forms can use smell. A visual bonus (Robe of
   // Eyes) still suffers dim light. Hearing and smell do not.
   const keen=keenHearing!==undefined&&nearbySenses(b,target,a,keenHearing).keen;
-  const penalty=victim.has("poisoned")||visibleFear(b,target,hero.id)||sense==="dim"&&!keen;
+  const daylight=target.id==="player"&&heroSunlightSensitivity(b,hero,a.position);
+  const penalty=victim.has("poisoned")||visibleFear(b,target,hero.id)||!keen&&(sense==="dim"||daylight);
   return base+(visualAdvantage||keen?5:0)-(penalty?5:0);
 }
 

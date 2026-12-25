@@ -12,7 +12,7 @@ import {declareAttack} from "@shared/rulesEngine/abilities";
 import {coverBetween,requirePath} from "@shared/rulesEngine/cover";
 import {active,cannotAct,grapplePenalty,type Trace,type createResolver} from "@shared/rulesEngine/resolution";
 import {meleeProfile} from "@shared/rulesEngine/strike";
-import {attackVision,observer} from "./battleVision";
+import {heroAttackVision,observer} from "./battleVision";
 import {monsterDamage} from "./monsterDamage";
 import {reveal} from "./opportunity";
 import {breakHiding} from "./scoutFeatures";
@@ -171,7 +171,7 @@ function strike(hero:Character,b:Battle,id:string,r:Engine,bite:boolean){
   const modifier=getAbilityMod(dex?hero.dex:hero.str);
   const pack=b.frame.party.some(a=>a.currentHp&&!cannotAct(active(a.conditions))&&hexDistance(a.position,target.position)<=1);
   const name=weapon?.name??"Flurry of Blows";
-  const hit=r.attack({...attackVision(b,observer(b),target),actor:hero.name,weapon:name,target:def.name,
+  const hit=r.attack({...heroAttackVision(b,hero,observer(b),target),actor:hero.name,weapon:name,target:def.name,
     ac:def.ac,cover,close:true,attacker:b.frame.conditions,defender:target.conditions,
     advantages:bite&&pack?["Pack Tactics"]:[],
     disadvantages:penalties,

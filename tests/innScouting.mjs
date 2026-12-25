@@ -559,3 +559,80 @@ test("shared hexes in 2014 still need light or a sense for both sight and Percep
   b.sight.dark.playerRange=0;
   assert.equal(sees(b,observer(b),other),true);
 });
+
+import {heroSunlightSensitivity} from "../server/innSunlight.ts";
+
+function sunlitHero(cls="fighter"){
+  const scene=scenario(cls,5);
+  const {b,hero}=scene;
+  hero.race="elf";
+  hero.subrace="dark-elf";
+  hero.inventory=[{type:"weapon",name:"Longsword",damage:"1d8 slashing",equipped:true}];
+  b.dayClockAtStart=12*3600000;
+  b.sight={q:-6,r:0,rows:[".".repeat(16)]};
+  b.frame.enemies[0].position.q=1;
+  return scene;
+}
+
+test("2014 character sheets apply Sunlight Sensitivity only when the attacker or target is sunlit",()=>{
+  const {b,hero}=sunlitHero(),target=b.frame.enemies[0].position;
+  assert.equal(heroSunlightSensitivity(b,hero,target),true);
+  b.frame.focus={spellName:"darkness"};
+  for(const [center,expected] of [[-3,true],[4,true],[0,false]]){
+    b.spellZone={name:"darkness",center:{q:center,r:0},tier:2,rounds:2};
+    assert.equal(heroSunlightSensitivity(b,hero,target),expected);
+  }
+  delete b.spellZone;
+  b.dayClockAtStart=23*3600000;
+  assert.equal(heroSunlightSensitivity(b,hero,target),false);
+  b.dayClockAtStart=12*3600000;
+  hero.race="drow";
+  hero.subrace="purified";
+  assert.equal(heroSunlightSensitivity(b,hero,target),false);
+  hero.race="kobold";
+  delete hero.subrace;
+  assert.equal(heroSunlightSensitivity(b,hero,target),true);
+  b.wild={form:"wolf"};
+  assert.equal(heroSunlightSensitivity(b,hero,target),false);
+  delete b.wild;
+  b.rules.edition="2024";
+  assert.equal(heroSunlightSensitivity(b,hero,target),false);
+  delete b.dayClockAtStart;
+  b.rules.edition="2014";
+  assert.equal(heroSunlightSensitivity(b,hero,target),false);
+});
+
+test("Sunlight Sensitivity reaches weapon, readied weapon, opportunity, and spell-attack rolls",()=>{
+  for(const mode of ["weapon","ready","opportunity","spell","cancelled"]){
+    const {b,hero,act}=sunlitHero(mode==="spell"?"wizard":"fighter");
+    let receipt;
+    if(mode==="spell"){
+      hero.spells={cantripsKnown:["Fire Bolt"]};
+      b.frame.enemies[0].position.q=3;
+      receipt=act({kind:"cast",spell:"Fire Bolt",tier:0,target:"g"});
+    }else if(mode==="ready"||mode==="opportunity"){
+      b.phase="reaction"; b.initiative.currentIndex=1;
+      b.opportunity={mover:"g",target:"player",path:[],name:"Goblin",weapon:"Longsword",movementSpent:0};
+      if(mode==="ready"){
+        b.opportunity.readied=true;
+        b.ready={weapon:"Longsword",reach:5};
+      }
+      receipt=act({kind:"opportunity",choice:"strike"});
+    }else{
+      if(mode==="cancelled")b.frame.enemies[0].conditions.push({id:"faerie_fire",duration:2});
+      receipt=act({kind:"strike",target:"g"});
+    }
+    const roll=receipt.events.find(e=>e.kind==="roll"&&e.sides===20&&e.name?.startsWith("Mira"));
+    assert.equal(roll.faces.length,mode==="cancelled"?1:2,mode);
+    assert.ok(roll.name.includes("Sunlight Sensitivity"),mode);
+  }
+});
+
+test("goblin Hide uses the hero's sight-based passive Perception in direct sunlight",()=>{
+  const {b,hero}=sunlitHero(),archer=b.frame.enemies[0];
+  archer.position.q=2;
+  const target={...observer(b),currentHp:b.frame.hp};
+  assert.equal(goblinHide(b,hero,archer,target,createResolver(()=>4)),true);
+  b.dayClockAtStart=23*3600000;
+  assert.equal(goblinHide(b,hero,archer,target,createResolver(()=>4)),false);
+});

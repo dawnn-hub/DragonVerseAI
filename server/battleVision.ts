@@ -1,3 +1,4 @@
+import {heroSunlightSensitivity} from "./innSunlight";
 import {hexDistance} from "@shared/combatAI";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
 import {summonForm} from "@shared/rulesEngine/conjure";
@@ -200,6 +201,10 @@ export function attackVision(b:Battle,from:Actor,to:Actor,heroId?:string){
   const elusive=to.id==="player"?b.elusive:expert&&to.id==="companion-pip-nimblefingers";
   return {feralSenses,elusive,mounted:!!mount,smaller,fearVisible:visibleFear(b,from,heroId),attackerSees:sees(b,from,to,senses),defenderSees:sees(b,to,from),parry,
     ignoresBlur:b.rules?.edition==="2014"&&(senses.blindsight||senses.trueSight)};
+}
+
+export function heroAttackVision(b:Battle,hero:Character,from:Actor,to:Actor){
+  return {...attackVision(b,from,to,hero.id),sunlightSensitivity:heroSunlightSensitivity(b,hero,to.position)};
 }
 
 export function threatens(b:Battle,enemy:Frame["enemies"][number],target:Actor){

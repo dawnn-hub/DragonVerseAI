@@ -1,3 +1,4 @@
+import {heroSunlightSensitivity} from "./innSunlight";
 import {hexDistance} from "@shared/combatAI";
 import {weaponProfile} from "@shared/combatStats";
 import {declareAttack} from "@shared/rulesEngine/abilities";
@@ -51,7 +52,7 @@ export function attackWeb(b:Battle,hero:Character,raw:Character,id:string,die:Di
     playerCombatPosition:b.position,playerConditions:f.conditions,playerIsRaging:f.raging,allies:[],
     hostiles:f.enemies.filter(a=>threatens(b,a,pc)).map(a=>a.position),enemy},
     die,b.sneak,false,requirePath(b,b.position,position),undefined,{
-      objectTarget:true,attackerSees:sees(b,pc,enemy),defenderSees:true,fearVisible:visibleFear(b,pc,hero.id),
+      objectTarget:true,sunlightSensitivity:heroSunlightSensitivity(b,hero,position),attackerSees:sees(b,pc,enemy),defenderSees:true,fearVisible:visibleFear(b,pc,hero.id),
       mounted:!!b.mount?.riding,loadingShot:b.loadingShot??(b.slots>0),reckless:!!b.reckless});
   const events=result.events;
   declareAttack(b,events);

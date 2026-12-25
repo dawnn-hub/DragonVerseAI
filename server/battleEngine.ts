@@ -36,7 +36,7 @@ import {declareAttack,abilityChoices} from "@shared/rulesEngine/abilities";
 import {finishSaves,partyBudget} from "./partyRecovery";
 import {defeated} from "./firstAid";
 import {getRacialTraits,RACE_DARKVISION} from "@shared/schema";
-import {syncSight,syncCourage,attackVision,observer,threatens} from "./battleVision";
+import {syncSight,syncCourage,heroAttackVision,observer,threatens} from "./battleVision";
 import {weaponHit,finishHit} from "./divineSmite";
 import {guidedTotal} from "./guidance";
 import {expireFocus,playerCanReady,rangedTrigger,reactionWeapon,reveal} from "./opportunity";
@@ -555,7 +555,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
         strike=resolveStrike(hero,{battle:b.id,round:b.round,slot:secondary?0:b.slots,...b.rules,
           playerCombatPosition:b.position,playerConditions:f.conditions,playerIsRaging:f.raging,
           allies:allies.filter(a=>!cannotAct(active(a.conditions))).map(a=>a.position),hostiles:foes.filter(e=>threatens(b,e,observer(b))).map(e=>e.position),
-          enemy:{...def,...target,specialResistances:[]}},die,b.sneak,false,requirePath(b,b.position,target.position),weaponHit(hero,b,target),{secondary,...attackVision(b,observer(b),target),loadingShot:b.loadingShot??(b.slots>0),mageShield:r=>mageShield(b,hero,target,r),reckless:!!b.reckless});
+          enemy:{...def,...target,specialResistances:[]}},die,b.sneak,false,requirePath(b,b.position,target.position),weaponHit(hero,b,target),{secondary,...heroAttackVision(b,hero,observer(b),target),loadingShot:b.loadingShot??(b.slots>0),mageShield:r=>mageShield(b,hero,target,r),reckless:!!b.reckless});
         declareAttack(b,events,strike.melee?target.id:undefined);
         target.currentHp=strike.hp;target.temporaryHp=strike.temporaryHp;
         primalAfterStrike(b,hero,target.id,strike.hit);

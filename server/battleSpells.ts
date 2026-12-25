@@ -24,7 +24,7 @@ import {checkComponents,spellComponents} from "@shared/rulesEngine/components";
 import {friendlyArea,flameStrikeDamage,iceStormDamage,thunderwavePush} from "./areaDamage";
 import {declareAttack} from "@shared/rulesEngine/abilities";
 import {resolveCharacter} from "@shared/rulesEngine/character";
-import {attackVision,sees,seesInvisible,threatens,observer} from "./battleVision";
+import {heroAttackVision,sees,seesInvisible,threatens,observer} from "./battleVision";
 import {monsterDamage} from "./monsterDamage";
 import {grapplePenalty} from "@shared/rulesEngine/resolution";
 import {coverBetween,forceCells,requirePath,spread,terrainCover} from "@shared/rulesEngine/cover";
@@ -699,7 +699,7 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
       let critical=false;
       const attack=spell.attackType==="melee"||spell.attackType==="ranged";
       if(attack){
-        const vision=attackVision(b,self,a);
+        const vision=heroAttackVision(b,hero,self,a);
         const shock=b.rules.edition==="2014"&&name==="shocking grasp";
         if(!releasing&&!reacting)declareAttack(b,r.events,spell.attackType==="melee"?a.id:undefined);
         const hit=r.attack({...vision,castShield:()=>mageShield(b,hero,a,r,releasing?undefined:c.counterTier),parry:spell.attackType==="melee"?vision.parry:undefined,actor:hero.name,weapon:label,target:def.name,ac:def.ac,cover,close:feet(b.position,a.position)<=5,

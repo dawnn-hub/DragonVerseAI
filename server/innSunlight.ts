@@ -1,6 +1,8 @@
 import type {Battle} from "@shared/rulesEngine/battle";
+import {resolveCharacter} from "@shared/rulesEngine/character";
 import {crossesVoid,obscuredArea,solidBarrier} from "@shared/rulesEngine/cover";
-import type {MonsterRegistryEntry} from "@shared/innMonsters";
+import {MONSTER_REGISTRY,type MonsterRegistryEntry} from "@shared/innMonsters";
+import type {Character} from "@shared/schema";
 
 const HOUR_MS=3600000;
 const DAY_MS=24*HOUR_MS;
@@ -28,4 +30,13 @@ export function directSunlight(battle:Battle,position:Battle["position"]){
 
 export function sunlightSensitivity(battle:Battle,monster:MonsterRegistryEntry|undefined,position:Battle["position"]){
   return !!monster?.specialAbilities?.some(trait=>trait.name==="Sunlight Sensitivity")&&directSunlight(battle,position);
+}
+
+export function heroSunlightSensitivity(battle:Battle,hero:Character,target:Battle["position"]){
+  if(battle.rules.edition!=="2014")return false;
+  // Wild Shape uses the beast's eyes. Any sensitivity on the form's own
+  // stat block uses the monster wording, which only checks its own space.
+  if(battle.wild)return sunlightSensitivity(battle,MONSTER_REGISTRY[battle.wild.form],battle.position);
+  return resolveCharacter(hero).sunlightSensitivity&&
+    (directSunlight(battle,battle.position)||directSunlight(battle,target));
 }

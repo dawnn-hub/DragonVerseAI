@@ -5,7 +5,7 @@ import {resolveCharacter} from "@shared/rulesEngine/character";
 import {coverBetween} from "@shared/rulesEngine/cover";
 import {active,cannotAct,type createResolver,type Part} from "@shared/rulesEngine/resolution";
 import type {Character} from "@shared/schema";
-import {attackVision,observer,threatens} from "./battleVision";
+import {heroAttackVision,observer,threatens} from "./battleVision";
 import {mageShield} from "./counterspell";
 import {playerCanReact,reveal} from "./opportunity";
 import {monsterDamage} from "./monsterDamage";
@@ -74,7 +74,7 @@ export function deflectMissile(b:Battle,hero:Character,p:PendingHit,r:Engine,ret
         penalties.push("hostile within 5 ft");
       if(untrainedArmor(hero,"2014"))penalties.push("untrained armor");
       const name="Returned "+p.attack+" missile";
-      const hit=r.attack({...attackVision(b,pc,t),parry:undefined,castShield:()=>mageShield(b,hero,t,r),
+      const hit=r.attack({...heroAttackVision(b,hero,pc,t),parry:undefined,castShield:()=>mageShield(b,hero,t,r),
         actor:hero.name,target:def.name,weapon:name,ac:def.ac,cover:sharp?0:cover,close:distance<=5,
         attacker:b.frame.conditions,defender:t.conditions,disadvantages:penalties,criticalAt:sheet.criticalAt,
         mods:[ability,{name:"Proficiency",value:getProficiencyBonus(hero.level)},{name:"Equipment",value:sheet.stats.rangedAttackBonus}]});

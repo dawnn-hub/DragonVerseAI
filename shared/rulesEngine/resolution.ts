@@ -82,7 +82,7 @@ export function effectiveAC(base:number,list:Status[]=[],mageBase=base){
 export type Attack={
   actor:string;target:string;weapon:string;ac:number;mods:Modifier[];
   attacker?:Status[];defender?:Status[];close:boolean;advantages?:string[];disadvantages?:string[];
-  feralSenses?:boolean;elusive?:boolean;
+  feralSenses?:boolean;elusive?:boolean;sunlightSensitivity?:boolean;
   inspire?:(needed:number)=>number;parry?:()=>void;castShield?:()=>boolean;attackerSees?:boolean;defenderSees?:boolean;fearVisible?:boolean;
   mageBase?:number;cover?:0|2|5;criticalAt?:number;reaction?:"shield"|"uncanny_dodge";ignoresBlur?:boolean;
 };
@@ -127,6 +127,7 @@ export function createResolver(die:Die, rules:Rules=defaults) {
     const own=active(a.attacker), target=active(a.defender);
     if(rules.edition==="2014"&&a.fearVisible===false)own.delete("frightened");
     const good=[...(a.advantages??[])],bad=[...(a.disadvantages??[])];
+    if(rules.edition==="2014"&&a.sunlightSensitivity)bad.push("Sunlight Sensitivity");
     const unseen=(s:Set<string>)=>!s.has("faerie_fire")&&["invisible","invisibility","greater_invisibility"].some(k=>s.has(k));
     const attackerSees=a.attackerSees??(!own.has("blinded")&&!own.has("blindness")&&!unseen(target));
     const defenderSees=a.defenderSees??(!target.has("blinded")&&!target.has("blindness")&&!unseen(own));

@@ -4,6 +4,12 @@ The first playable target is a two-hour single-player adventure from the Inn, al
 
 ## Current handoff
 
+### Inn combat, December 25, after 03a14ce
+
+- The 2014 Inn reads Sunlight Sensitivity from the current ancestry on the character sheet. It applies attack disadvantage when either the hero or target is in direct sunlight. Normal strikes, readied and opportunity strikes, spells, Spiritual Weapon, Martial Arts, returned missiles and attacks against webbing use the same rule. Goblin Hide applies the modifier to sight-based passive Perception. Wild Shape consults the beast's senses. The Purified Drow custom ancestry retains its exception. The 2024 preview skips this rule. See the [official Drow player rules](https://media.wizards.com/2015/downloads/dnd/DrowRogue_1.pdf) and [Wild Shape](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/classes#WildShape).
+- All 778 combat tests passed with zero skips. TypeScript and the production build passed. Disposable PostgreSQL ran `tests/innSunlightReplay.mjs` against the production server and verified a live ancestry edit on a resumed battle, the saved daylight clock and exactly one persisted disadvantage roll across concurrent retries.
+- **Combat remains incomplete.** Initial ambushes still need per-target sight and hearing checks. Daylight applies to authored outdoor maps by clock and does not simulate moving shadows or weather. Independent mounts, deeper interruption chains, revival and rest interruptions, additional spell and summon coverage, and the full playable Inn campaign audit are still open. The class and ancestry coverage test verifies 598 character projections and 53 registry entries with at least some automation, which does not establish full behavior for those entries. See the previous handoff and the combat audit below for narrower gaps.
+
 ### Inn combat, December 25, after c889910
 
 - [2014 Raise Dead](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/spells#RaiseDead) is available in field care for a recorded dead recruit held by the expedition. The server checks eligibility at the end of an uninterrupted hour. It charges a level-5 or higher slot and one qualifying diamond worth at least 500 gp and restores 1 HP. The hour advances effects and ends previous concentration without crediting a rest. The recruit's −4 attack, save and check penalty persists and falls by one on each qualifying long rest. The Inn assumes intact, willing recruited bodies. Corpse retrieval, imprisoned souls, interruption during the hour and additional domain and subclass grants remain open.

@@ -11,7 +11,7 @@ import {breakHiding} from "./scoutFeatures";
 import {SPELL_TO_BUFF_MAP} from "@shared/data/buffRegistry";
 import {resolveCharacter} from "@shared/rulesEngine/character";
 import {weaponModifiers,weaponProfile} from "@shared/combatStats";
-import {attackVision,observer,sees,threatens} from "./battleVision";
+import {attackVision,heroAttackVision,observer,sees,threatens} from "./battleVision";
 import {monsterDamage} from "./monsterDamage";
 import {consumeHelp} from "./firstAid";
 import {needsBothHands} from "./grapple";
@@ -239,7 +239,7 @@ export function strikeLeavingEnemy(b:Battle,hero:Character,a:Actor,r:Engine,die:
     playerCombatPosition:b.position,playerConditions:f.conditions,playerIsRaging:f.raging,
     allies:f.party.filter(x=>x.currentHp&&!cannotAct(active(x.conditions))).map(x=>x.position),
     hostiles:f.enemies.filter(e=>e.currentHp&&threatens(b,e,player)).map(e=>e.position),
-    enemy:{...def,...a,specialResistances:[]}},die,false,!ranged,requirePath(b,b.position,a.position),monsterDamage(b,a),{...attackVision(b,observer(b),a),mageShield:resolver=>mageShield(b,hero,a,resolver),reckless:b.reckless==="active"});
+    enemy:{...def,...a,specialResistances:[]}},die,false,!ranged,requirePath(b,b.position,a.position),monsterDamage(b,a),{...heroAttackVision(b,hero,observer(b),a),mageShield:resolver=>mageShield(b,hero,a,resolver),reckless:b.reckless==="active"});
   b.reacted=true;
   reveal(b,f,hero.id);breakHiding(b);
   a.currentHp=hit.hp;a.temporaryHp=hit.temporaryHp;
