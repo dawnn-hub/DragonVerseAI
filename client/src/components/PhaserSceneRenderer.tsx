@@ -12,8 +12,8 @@ import swampTile from '@assets/generated_images/natural_isometric_swamp_tile_cle
 import caveTile from '@assets/generated_images/natural_isometric_cave_tile_clean.png';
 import sandTile from '@assets/generated_images/natural_isometric_sand_tile_clean.png';
 
-import oakTreeSprite from '@assets/generated_images/oak_tree_sprite_no_shadow_clean.png';
-import pineTreeSprite from '@assets/generated_images/pine_tree_sprite_no_shadow_clean.png';
+import treeSheet from '../assets/living-table-trees.png';
+import {modelOpacity,treeModel} from '../lib/livingTable';
 import boulderSprite from '@assets/generated_images/boulder_rock_sprite_no_shadow_clean.png';
 import chestSprite from '@assets/generated_images/treasure_chest_sprite_no_shadow_clean.png';
 import bushSprite from '@assets/generated_images/bush_shrub_sprite_no_shadow_clean.png';
@@ -53,9 +53,6 @@ const TERRAIN_TILES: Partial<Record<TerrainType, string>> = {
 };
 
 const OBJECT_SPRITES: Partial<Record<ObjectType, string>> = {
-  tree_oak: oakTreeSprite,
-  tree_pine: pineTreeSprite,
-  tree_dead: pineTreeSprite,
   bush: bushSprite,
   rock_small: boulderSprite,
   rock_large: boulderSprite,
@@ -179,7 +176,7 @@ interface EntityGameObject {
   hpBarBg?: Phaser.GameObjects.Rectangle;
   nameLabel: Phaser.GameObjects.Text;
   selectionCircle: Phaser.GameObjects.Ellipse;
-  glowCircles?: Phaser.GameObjects.Arc[];
+
   idleTween?: Phaser.Tweens.Tween;
   lastPosition: Position;
   lastHp?: number;
@@ -201,6 +198,8 @@ class IsometricMapScene extends Phaser.Scene {
   
   private sceneContainer!: Phaser.GameObjects.Container;
   private terrainLayer!: Phaser.GameObjects.Container;
+  private scenery:{model:Phaser.GameObjects.Image;width:number}[]=[];
+  private shadowLayer!: Phaser.GameObjects.Container;
   private objectLayer!: Phaser.GameObjects.Container;
   private entityLayer!: Phaser.GameObjects.Container;
   private effectLayer!: Phaser.GameObjects.Container;
@@ -251,6 +250,10 @@ class IsometricMapScene extends Phaser.Scene {
   }
 
   preload() {
+    // React supplies the zone on restart after Phaser's initial ready event.
+    if(!this.zone)return;
+    this.load.image('woodland',forestTile);
+    this.load.spritesheet('table-trees',treeSheet,{frameWidth:627,frameHeight:627});
     Object.entries(TERRAIN_TILES).forEach(([key, url]) => {
       if (url) this.load.image(`terrain_${key}`, url);
     });
@@ -260,14 +263,20 @@ class IsometricMapScene extends Phaser.Scene {
     Object.entries(CHARACTER_SPRITES).forEach(([key, url]) => {
       if (url) this.load.image(`char_${key}`, url);
     });
-    this.load.image('particle', 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAGElEQVQYV2P8////fwYKAOOoAhj1MBwVAAAxYgQJxXB/JAAAAABJRU5ErkJggg==');
   }
 
   create() {
+    if(!this.zone)return;
+    if(!this.textures.exists('particle')){
+      const dot=this.make.graphics({x:0,y:0},false);
+      dot.fillStyle(0xffffff).fillCircle(4,4,4).generateTexture('particle',8,8);
+      dot.destroy();
+    }
     this.assetsLoaded = true;
     
     this.sceneContainer = this.add.container(0, 0);
     this.terrainLayer = this.add.container(0, 0);
+    this.shadowLayer = this.add.container(0, 0);
     this.objectLayer = this.add.container(0, 0);
     this.spellOverlayLayer = this.add.container(0, 0);
     this.entityLayer = this.add.container(0, 0);
@@ -276,6 +285,7 @@ class IsometricMapScene extends Phaser.Scene {
     
     this.sceneContainer.add([
       this.terrainLayer,
+      this.shadowLayer,
       this.objectLayer,
       this.spellOverlayLayer,
       this.entityLayer,
@@ -888,11 +898,24 @@ class IsometricMapScene extends Phaser.Scene {
     this.sceneContainer.setScale(this.currentZoom);
   }
 
+  private clearPartyView(){
+    const party=this.entities.filter(e=>e.type==='ally'||e.type==='companion')
+      .filter(e=>this.visibleHexes.has(hexKey(e.position.q,e.position.r)))
+      .map(e=>hexToIsometric(e.position.q,e.position.r));
+    party.push(hexToIsometric(this.playerPosition.q,this.playerPosition.r));
+    for(const {model,width} of this.scenery){
+      const opacity=modelOpacity(model.x,model.y-5,width,model.displayHeight,party);
+      if(model.alpha!==opacity)model.setAlpha(opacity);
+    }
+  }
+
   private renderTerrain() {
     this.terrainLayer.removeAll(true);
+    this.shadowLayer.removeAll(true);
     this.objectLayer.removeAll(true);
     this.fogLayer.removeAll(true);
 
+    this.scenery=[];
     const sortedHexes = Array.from(this.zone.hexes.entries())
       .map(([, hex]) => hex)
       .sort((a, b) => (a.q + a.r) - (b.q + b.r));
@@ -907,10 +930,14 @@ class IsometricMapScene extends Phaser.Scene {
       const { x, y } = hexToIsometric(hex.q, hex.r);
       const depth = (hex.q + hex.r) * 10;
       
-      const terrainKey = `terrain_${hex.terrain}`;
+      const terrainKey = hex.terrain==="grass"&&hex.object.startsWith("tree_") ? "woodland" : `terrain_${hex.terrain}`;
       if (this.textures.exists(terrainKey)) {
         const tile = this.add.image(x, y, terrainKey);
         tile.setDisplaySize(ISO_TILE_WIDTH * TILE_SCALE, ISO_TILE_HEIGHT * TILE_SCALE);
+        if(hex.terrain==="grass"){
+          const variation=treeModel("ground",hex.q,hex.r);
+          tile.setFlipX(variation.flip).setTint([0xc5b9a3,0xd4c6a6,0xc0b89f,0xd2bc9c][variation.height%4]);
+        }
         tile.setAlpha(isVisible ? 1 : 0.5);
         tile.setDepth(depth);
         this.terrainLayer.add(tile);
@@ -957,31 +984,29 @@ class IsometricMapScene extends Phaser.Scene {
       }
       
       if ((hex.object !== "none" || hex.pointOfInterest === "treasure") && isVisible) {
-        const objKey = hex.pointOfInterest === "treasure" ? "object_chest" : `object_${hex.object}`;
+        const treasure=hex.pointOfInterest==='treasure';
+        const tree=!treasure&&hex.object.startsWith('tree_')?treeModel(hex.object,hex.q,hex.r):null;
+        const objKey=treasure?'object_chest':tree?'table-trees':`object_${hex.object}`;
         if (this.textures.exists(objKey)) {
-          const isTree = hex.object.includes('tree');
-          const isRock = hex.object.includes('rock') || hex.object.includes('boulder');
-          const isBush = hex.object.includes('bush') || hex.object.includes('shrub');
-          const objScale = isTree ? 0.12 : 0.08;
-          
-          const dq = hex.q - this.playerPosition.q;
-          const dr = hex.r - this.playerPosition.r;
-          const distToPlayer = Math.max(Math.abs(dq), Math.abs(dr), Math.abs(dq + dr));
-          
-          // Sprites trimmed - rocks need larger offset to sit on ground properly
-          const yOffset = isTree ? 4 : (isRock || isBush ? 5 : 3);
-          const obj = this.add.image(x, y + yOffset, objKey);
-          obj.setScale(objScale);
-          // Origin at very bottom-center for proper grounding
-          obj.setOrigin(0.5, 1.0);
-          obj.setDepth(depth + (isTree ? 8 : 5));
-          if (distToPlayer <= 3) obj.setAlpha(0.35);
-
-          
-          const shadowAlpha = distToPlayer <= 3 ? 0.08 : 0.2;
-          const shadow = this.add.ellipse(x, y + yOffset - 2, Math.min(38,obj.displayWidth*0.6), Math.min(15,obj.displayWidth*0.22), 0x000000, shadowAlpha);
-          shadow.setDepth(depth);
-          this.objectLayer.add(shadow);
+          const obj=this.add.image(x,y+5,objKey,tree?.frame).setOrigin(.5,.98);
+          if(tree){
+            obj.setScale(tree.height/obj.height).setFlipX(tree.flip).setTint(tree.tint);
+          }else obj.setScale(.08);
+          obj.setDepth(depth+5);
+          const width=obj.displayWidth*(tree?.frame===1 ? .56 : 1);
+          if(!treasure)this.scenery.push({model:obj,width});
+          // Draw low shadows after all terrain and below all standing models.
+          // The projected silhouette shares the roots, frame and facing of the tree.
+          if(tree){
+            const cast=this.add.image(x,y,objKey,tree.frame).setOrigin(.5,.98)
+              .setFlipX(tree.flip).setScale(obj.scaleX*.66,obj.scaleY*.32)
+              .setRotation(2.09).setTintFill(0x192017).setAlpha(.20);
+            this.shadowLayer.add(cast);
+          }
+          const foot=Math.min(32,width*(tree?.frame===1 ? .60 : tree ? .38 : .54));
+          for(const [size,alpha] of [[1.32,.10],[1,.18],[.68,.24]]){
+            this.shadowLayer.add(this.add.ellipse(x,y+1,foot*size,foot*.33*size,0x211b13,alpha));
+          }
           this.objectLayer.add(obj);
         }
       }
@@ -1049,6 +1074,7 @@ class IsometricMapScene extends Phaser.Scene {
   }
 
   private renderEntities() {
+    this.clearPartyView();
     const currentEntityIds = new Set(this.entities.map(e => e.id));
     
     for (const [id, entityObj] of this.entityObjects) {
@@ -1102,7 +1128,7 @@ class IsometricMapScene extends Phaser.Scene {
           entityObj.hpBar.clear();
           if (hpWidth > 0) {
             entityObj.hpBar.fillStyle(hpColor, 1);
-            entityObj.hpBar.fillRoundedRect(-20, -40, hpWidth, 3, 1);
+            entityObj.hpBar.fillRoundedRect(-20, -60, hpWidth, 3, 1);
           }
           
           if (entityObj.lastHp !== undefined && entity.hp < entityObj.lastHp) {
@@ -1118,29 +1144,13 @@ class IsometricMapScene extends Phaser.Scene {
     const container = this.add.container(x, y);
     container.setDepth(depth);
     
-    let circleColor: number;
-    switch (entity.type) {
-      case 'player': circleColor = 0x22c55e; break;
-      case 'ally': case 'companion': circleColor = 0x3b82f6; break;
-      case 'enemy': circleColor = 0xef4444; break;
-      default: circleColor = 0xfbbf24;
-    }
-    
-    const glowCircles: Phaser.GameObjects.Arc[] = [];
-    if (entity.type === 'player') {
-      for (let i = 3; i > 0; i--) {
-        const glow = this.add.circle(0, 0, 20 + i * 8, 0x4ade80, 0.12 - i * 0.03);
-        container.add(glow);
-        glowCircles.push(glow);
-      }
-      const coreGlow = this.add.circle(0, 0, 16, 0x22c55e, 0.4);
-      container.add(coreGlow);
-      glowCircles.push(coreGlow);
-    }
-    
-    // Selection circle at ground level - shows which hex entity occupies
-    const selectionCircle = this.add.ellipse(0, 0, 36, 18, circleColor, 0.5);
-    selectionCircle.setStrokeStyle(2, circleColor);
+    const circleColor=entity.type==='player'?0xffd47b:entity.type==='enemy'?0xd95c49:
+      entity.type==='npc'?0xc8b694:0x82b9cf;
+    // Low bevel and a narrow enamel rim keep team colors readable on busy terrain.
+    container.add(this.add.ellipse(1,3,39,19,0x171009,.38));
+    container.add(this.add.ellipse(0,2,36,18,0x372819));
+    const selectionCircle=this.add.ellipse(0,0,36,18,0x514538,.95);
+    selectionCircle.setStrokeStyle(entity.type==='player'?2:1.5,circleColor);
     container.add(selectionCircle);
     
     const charKey = `char_${entity.spriteType || entity.type}`;
@@ -1153,11 +1163,11 @@ class IsometricMapScene extends Phaser.Scene {
     
     if (this.textures.exists(charKey)) {
       sprite = this.add.image(0, spriteYOffset, charKey);
-      (sprite as Phaser.GameObjects.Image).setScale(0.08);
+      sprite.setScale(54/sprite.height);
       (sprite as Phaser.GameObjects.Image).setOrigin(0.5, 1.0);
     } else if (this.textures.exists(fallbackKey)) {
       sprite = this.add.image(0, spriteYOffset, fallbackKey);
-      (sprite as Phaser.GameObjects.Image).setScale(0.08);
+      sprite.setScale(54/sprite.height);
       (sprite as Phaser.GameObjects.Image).setOrigin(0.5, 1.0);
     } else {
       sprite = this.add.graphics();
@@ -1180,7 +1190,7 @@ class IsometricMapScene extends Phaser.Scene {
     let hpBarBg: Phaser.GameObjects.Rectangle | undefined;
     
     if (entity.hp !== undefined && entity.maxHp !== undefined) {
-      hpBarBg = this.add.rectangle(0, -38.5, 44, 7, 0x1a1a1a);
+      hpBarBg = this.add.rectangle(0, -58.5, 44, 7, 0x1a1a1a);
       hpBarBg.setStrokeStyle(1, 0x333333);
       container.add(hpBarBg);
       
@@ -1191,12 +1201,12 @@ class IsometricMapScene extends Phaser.Scene {
       hpBar = this.add.graphics();
       if (hpWidth > 0) {
         hpBar.fillStyle(hpColor, 1);
-        hpBar.fillRoundedRect(-20, -40, hpWidth, 3, 1);
+        hpBar.fillRoundedRect(-20, -60, hpWidth, 3, 1);
       }
       container.add(hpBar);
     }
     
-    const nameLabel = this.add.text(0, -48, entity.name, {
+    const nameLabel = this.add.text(0, hpBar ? -64 : -54, entity.name, {
       fontFamily: 'Arial, sans-serif',
       fontSize: '11px',
       fontStyle: 'bold',
@@ -1224,7 +1234,7 @@ class IsometricMapScene extends Phaser.Scene {
       hpBarBg,
       nameLabel,
       selectionCircle,
-      glowCircles,
+
       idleTween,
       lastPosition: { ...entity.position },
       lastHp: entity.hp
