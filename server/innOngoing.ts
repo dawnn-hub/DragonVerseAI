@@ -11,7 +11,7 @@ import {MONSTER_REGISTRY} from "@shared/innMonsters";
 // Keep one spell record per cast. Recruits use their stable Inn identity,
 // never their party index, a summoned actor or a previous map coordinate.
 const names={
-  death_ward:"Death Ward",beacon_of_hope:"Beacon of Hope",
+  death_ward:"Death Ward",protection_from_poison:"Protection from Poison",beacon_of_hope:"Beacon of Hope",
   guidance:"Guidance",resistance_cantrip:"Resistance",
   armor_of_agathys:"Armor of Agathys",mage_armor:"Mage Armor",see_invisibility:"See Invisibility",mirror_image:"Mirror Image",
   blur:"Blur",greater_invisibility:"Greater Invisibility",invisibility:"Invisibility",
@@ -38,8 +38,9 @@ function validArmor(tier?:number,temp?:number):temp is number{
 const recruits=new Set(innParty(1).map(a=>"companion-"+a.id));
 type TravelStatus=Status & {targets?:string[];temp?:number};
 const mountTarget=(id:string)=>typeof id==="string"&&/^mount:[a-zA-Z0-9:_ -]{1,80}$/.test(id);
+const ward=(id:string):id is "death_ward"|"protection_from_poison"=>id==="death_ward"||id==="protection_from_poison";
 function validTargets(id:Id,tier:number,targets?:string[]){
-  if(id==="death_ward")return Number.isInteger(tier)&&tier>=4&&tier<=9&&
+  if(ward(id))return Number.isInteger(tier)&&tier>=(id==="death_ward"?4:2)&&tier<=9&&
     (targets===undefined||Array.isArray(targets)&&targets.length===1&&(recruits.has(targets[0])||mountTarget(targets[0])));
   if(targets===undefined)return true; // Legacy self-only effect.
   const limit=id==="beacon_of_hope"?5:id==="bless"?tier+2:id==="invisibility"?tier-1:1;
@@ -67,11 +68,20 @@ function wardRecipient(b:Battle,hero:Character,id:string){
   return mountedOptions(hero,{rules:b.rules,resources}).some(item=>mountWardKey(item.id)===id);
 }
 
-export function leaveEffects(b:Battle,hero:Character,now:number):OngoingSpell[]{
+// Protection from Poison lasts an hour, or two with Extended Spell.
+// Its neutralization happens on the cast only. Travel only carries the ward.
+function validProtection(c:Status){
+  const elapsed=c.elapsedMs??0;
+  return Number.isInteger(c.duration)&&c.duration>0&&c.duration<=1200&&
+    Number.isInteger(elapsed)&&elapsed>=0&&elapsed<roundMs;
+}
+
+export function leaveEffects(b:Battle,hero:Character,now:number,prior?:InnVitals|null):OngoingSpell[]{
   if(b.rules.edition!=="2014")return [];
   const f=b.frame,saved:OngoingSpell[]=[];
   for(const c of f.conditions){
     if(c.source!==hero.id||!known(c.id)||needsFocus(c.id)||!survives(c)||!(c.duration>0))continue;
+    if(c.id==="protection_from_poison"&&(!validProtection(c)||!validTargets(c.id,c.spellLevel??0)))continue;
     const entry:OngoingSpell={id:c.id,spellLevel:c.spellLevel,until:now+timeLeft(c)};
     if(c.id==="mirror_image")entry.images=c.images;
     if(c.id==="armor_of_agathys"){
@@ -84,9 +94,18 @@ export function leaveEffects(b:Battle,hero:Character,now:number):OngoingSpell[]{
     wardRecipient(b,hero,a.id))??[];
   for(const a of [...f.party??[],...mounts]){
     if(!recruits.has(a.id)&&!mounts.includes(a)||b.deathSaves?.[a.id]?.dead)continue;
-    const ward=a.conditions.find(c=>c.id==="death_ward"&&c.source===hero.id&&c.duration>0);
-    if(ward&&validTargets("death_ward",ward.spellLevel??0,[a.id]))
-      saved.push({id:"death_ward",spellLevel:ward.spellLevel,until:now+timeLeft(ward),targets:[a.id]});
+    for(const c of a.conditions){
+      if(!ward(c.id)||c.source!==hero.id||!(c.duration>0)||!validTargets(c.id,c.spellLevel??0,[a.id]))continue;
+      if(c.id==="protection_from_poison"&&!validProtection(c))continue;
+      saved.push({id:c.id,spellLevel:c.spellLevel,until:now+timeLeft(c),targets:[a.id]});
+    }
+  }
+  // A dismissed recruit's clock continues in world time. A present one
+  // can lose the spell in combat, so never reapply its old ledger entry.
+  if(prior?.ongoing)for(const c of savedEffects(prior,now)){
+    const target=c.targets?.[0];
+    if(c.id==="protection_from_poison"&&target&&recruits.has(target)&&
+      !f.party.some(a=>a.id===target)&&!prior.allies?.[target]?.fallen?.dead)saved.push(c);
   }
   if(!f.focus||!canFocus(f))return saved;
   const name=f.focus.spellName.toLowerCase(),tier=f.focus.spellLevel;
@@ -114,13 +133,14 @@ export function leaveEffects(b:Battle,hero:Character,now:number):OngoingSpell[]{
 function savedEffects(prior:InnVitals|null|undefined,now:number){
   const live=(prior?.ongoing??[]).filter(c=>known(c.id)&&Number.isFinite(c.until)&&c.until>now&&survives(c)&&
     validTargets(c.id,c.spellLevel??0,c.targets)&&
+    (c.id!=="protection_from_poison"||Number.isSafeInteger(c.until-now)&&c.until-now<=2*hourMs)&&
     (c.id!=="armor_of_agathys"||validArmor(c.spellLevel,c.temp)));
   // Never infer concentration from an orphan condition or choose arbitrarily
   // between two contradictory saved spells. Old non-focus records still work.
   const single=live.filter(c=>c.focus===true&&needsFocus(c.id)).length===1;
   const singleArmor=live.filter(c=>c.id==="armor_of_agathys").length===1;
-  const uniqueWard=(entry:OngoingSpell)=>entry.id!=="death_ward"||
-    live.filter(c=>c.id==="death_ward"&&c.targets?.[0]===entry.targets?.[0]).length===1;
+  const uniqueWard=(entry:OngoingSpell)=>!ward(entry.id)||
+    live.filter(c=>c.id===entry.id&&c.targets?.[0]===entry.targets?.[0]).length===1;
   return live.filter(uniqueWard).filter(c=>needsFocus(c.id)?single&&c.focus===true&&!!prior&&prior.hp>0&&
     validTier(c.id,c.spellLevel):!c.focus&&(c.id!=="armor_of_agathys"||singleArmor));
 }
@@ -168,10 +188,10 @@ export function enterFocus(b:Battle,hero:Character,ongoing:TravelStatus[]){
       else f.conditions=f.conditions.filter(s=>s!==c);
       continue;
     }
-    if(c.id==="death_ward"){
+    if(ward(c.id)){
       const recipient=c.targets?.[0]??"player";
       const valid=b.rules.edition==="2014"&&c.source===hero.id&&c.duration>0&&
-        validTargets(c.id,c.spellLevel??0,c.targets)&&!b.deathSaves?.[recipient]?.dead;
+        (c.id!=="protection_from_poison"||validProtection(c))&&validTargets(c.id,c.spellLevel??0,c.targets)&&!b.deathSaves?.[recipient]?.dead;
       delete c.targets;
       if(!valid||recipient!=="player")f.conditions=f.conditions.filter(s=>s!==c);
       if(valid&&available(recipient))applyMountWard(b,recipient,c);

@@ -11,7 +11,7 @@ import {dangerSense} from "@shared/rulesEngine/abilities";
 import {key,type Battle} from "@shared/rulesEngine/battle";
 import {resolveCharacter} from "@shared/rulesEngine/character";
 import {coverBetween} from "@shared/rulesEngine/cover";
-import type {createResolver,Part} from "@shared/rulesEngine/resolution";
+import {poisonSaveAdvantage,type createResolver,type Part} from "@shared/rulesEngine/resolution";
 import type {Character} from "@shared/schema";
 import type {SpellEffect} from "@shared/spellcasting";
 import {defenses,fall,hurtHero,profile} from "./actorTurns";
@@ -81,7 +81,7 @@ export function friendlyArea(b:Battle,hero:Character,r:ReturnType<typeof createR
       const danger=player&&stat==="dex"?dangerSense(hero,b,sees(b,self,{id:"origin",conditions:[],position:origin})):undefined;
       saved=partySave(b,hero,r,a.id,label,stat,bonus,dc,a.currentHp?conditions:
         [...conditions,{id:"unconscious",name:"Unconscious",duration:1,source:"fall"}],
-        cover==="total"?0:cover,danger);
+        cover==="total"?0:cover,poisonSaveAdvantage(b.rules,conditions,spell.condition)??danger);
     }
     if(!saved)pushed?.add(a.id);
     const levels=player?resolveCharacter(hero).levels:npc?{[npc.class.toLowerCase()]:npc.level}:{};

@@ -1716,3 +1716,78 @@ test("a zero-HP mount excluded at rest start spends and reclaims no Hit Dice on 
     assert.equal(b.resources.features["mount:damage:horse"],12);
   }
 });
+
+import {applyMountWard,mountWardKey} from "../server/mounted.ts";
+const poisonWard=()=>({id:"protection_from_poison",source:"pc",name:"Protection from Poison",duration:600,spellLevel:2});
+test("Protection from Poison gives only the protected mount advantage against venom and resists after the save",()=>{
+  const {b,pc,run}=mountedCleric();
+  pc.spells.prepared.push("Protection from Poison");
+  run(onHorse("Protection from Poison",2));
+  assert.deepEqual(pc.spells.slotsUsed,{2:1});
+  assert.ok(mountActor(b).conditions.some(c=>c.id==="protection_from_poison"&&c.duration===600));
+  const replay=JSON.parse(JSON.stringify(b));
+  function check(state){
+    const faces=[1,10,8,7,8];
+    const r=createResolver(()=>faces.shift(),state.rules);
+    mountedVenom(state,pc,r);
+    // A DC 11 Constitution save unrelated to poison still rolls one d20.
+    mountedSave(state,pc,r,"con",11,0);
+    const tests=r.events.filter(e=>e.sides===20);
+    assert.deepEqual(tests.map(e=>e.faces),[[1,10],[8]]);
+    assert.match(tests[0].name,/Protection from Poison/);
+    assert.doesNotMatch(tests[1].name,/Protection from Poison/);
+    assert.equal(state.mount.hp,10); // 15 -> 7 from save -> 3 from resistance
+    assert.equal(state.resources.features["mount:damage:horse"],3);
+    assert.equal(state.frame.hp,50);
+    return r.events;
+  }
+  assert.deepEqual(check(b),check(replay));
+});
+test("poison resistance alone never gives advantage against a poison damage area, and a save against poisoning does",()=>{
+  for(const condition of [undefined,"poisoned"]){
+    const {b,pc,run}=setup();
+    run(mount);
+    b.frame.conditions.push(poisonWard());
+    applyMountWard(b,mountWardKey(b.mount.id),poisonWard());
+    const spell={...getSpellEffect("Fireball"),save:"con",damage:{type:"poison",dice:2,sides:8},condition};
+    const r=createResolver(()=>1,b.rules);
+    friendlyArea(b,pc,r,spell,9,11,"test poison",at(1),()=>true);
+    assert.deepEqual(r.events.filter(e=>e.sides===20).map(e=>e.faces.length),condition?[2,2]:[1,1]);
+    assert.equal(b.frame.hp,46);
+    assert.equal(b.mount.hp,9);
+  }
+});
+test("Protection from Poison follows hero, recruit and summoned beast saves, never doubling resistance or advantage",()=>{
+  const {b,pc,run}=setup();
+  Object.assign(pc,{class:"druid",race:"dwarf",wis:18,spells:{prepared:["Conjure Animals"],slotsMax:{3:2},slotsUsed:{}}});
+  run({kind:"cast",spell:"Conjure Animals",tier:3,beast:"polar_bear",center:at(1),target:"ground"},10);
+  const npc=innParty(pc.level).find(n=>n.class==="Cleric"),id="companion-"+npc.id;
+  const recruit={id,currentHp:npc.maxHp,temporaryHp:0,position:at(2),conditions:[]};
+  b.frame.party.push(recruit);
+  b.initiative.combatants.push({...recruit,name:npc.name,type:"companion",maxHp:npc.maxHp,isActive:true});
+  for(const a of [...b.frame.party,b.frame]){
+    a.conditions.push(poisonWard());
+    const before=a.currentHp??a.hp;
+    const r=createResolver(n=>n===20?1:8,b.rules);
+    spiderVenom(b,pc,a.id??"player",r);
+    assert.equal((a.currentHp??a.hp),before-8);
+    assert.equal(r.events.find(e=>e.sides===20).faces.length,2);
+    assert.match(r.events.find(e=>e.sides===20).name,/Protection from Poison/);
+    assert.equal(r.events.filter(e=>e.name?.includes("concentration")).every(e=>e.faces.length===1),true);
+  }
+});
+test("poisonous attacks use the recipient's own live ward without adding any saves",()=>{
+  for(const duration of [0,600]){
+    const {b,pc,run}=setup();
+    run(mount);
+    applyMountWard(b,mountWardKey(b.mount.id),{...poisonWard(),duration});
+    b.monsters[0].template="echo-spider-queen";
+    b.frame.enemies[0].position=at(3);
+    const r=createResolver(n=>n===20?12:4,b.rules);
+    monsterAttack(b,pc,b.frame.enemies[0],mountActor(b),{name:"Poisonous Spit",toHit:6,damage:"2d6+3",
+      damageType:"poison",range:{type:"ranged",normal:30}},r);
+    assert.equal(b.mount.hp,duration?8:2);
+    assert.ok(!r.events.some(e=>e.kind==="save"));
+    assert.equal(r.events.find(e=>e.sides===20).faces.length,1);
+  }
+});

@@ -8,10 +8,11 @@ type Cast=Extract<Command,{kind:"cast"}>;
 export function recipientOptions(b:Battle,c:Cast){
   if(b.rules.edition!=="2014"||c.targets)return;
   const name=c.spell.toLowerCase().trim();
-  const ward=name==="death ward",beacon=name==="beacon of hope";
+  const protection=name==="protection from poison";
+  const ward=name==="death ward"||protection,beacon=name==="beacon of hope";
   const cure=name==="cure wounds"||name==="healing word";
   const mount=(b.mount?.hp||b.mount?.stable)&&(ward||beacon||cure&&b.mount.hp<b.mount.maxHp)?b.mount:undefined;
-  if(!mount&&(cure||!b.frame.party.length))return;
+  if(!mount&&!protection&&(cure||!b.frame.party.length))return;
   const single=ward||cure;
   const max=single?1:beacon?1+Number(!!mount)+b.frame.party.filter(a=>!b.summons?.ids.includes(a.id)).length:name==="bless"?c.tier+2:name==="invisibility"?c.tier-1:0;
   if(max<2&&!single&&!beacon)return;
@@ -26,6 +27,14 @@ export function recipientOptions(b:Battle,c:Cast){
     return {id:a.id,label:label+" · "+feet+" ft",reason};
   })];
   return {max,range,recipients,single};
+}
+
+// Send a stable condition identity. A delayed spell must not remove a
+// different poison just because the target's conditions changed order.
+export function activePoisons(b:Battle,target:string){
+  const holder=target==="player"?b.frame:b.frame.party.find(a=>a.id===target);
+  return (holder?.conditions??[]).filter(c=>c.id==="poisoned"&&c.duration!==0)
+    .map(({id,name,source})=>({id,name,source}));
 }
 
 // Run inside the Inn command queue. Cancellation sends no request and
@@ -60,6 +69,16 @@ export async function chooseRecipients(b:Battle,c:Cast):Promise<Cast|undefined>{
     dialog.append(row);
     return box;
   });
+  const protection=c.spell.trim().toLowerCase()==="protection from poison";
+  const poison=document.createElement("select");
+  poison.setAttribute("aria-label","Poison to neutralize");
+  poison.className="w-full p-2 bg-stone-900 text-amber-50 rounded";
+  if(protection){
+    note.textContent="Choose one creature within "+range+" ft. Neutralize one poison and protect the target for an hour.";
+    dialog.append(poison);
+  }
+  let previousTarget:string|undefined;
+  let choices:ReturnType<typeof activePoisons>=[];
   const cancel=document.createElement("button"),cast=document.createElement("button");
   cancel.className="mt-4 mr-3 border border-stone-600 rounded px-3 py-2";
   cancel.textContent="Cancel";
@@ -67,7 +86,18 @@ export async function chooseRecipients(b:Battle,c:Cast):Promise<Cast|undefined>{
   dialog.append(cancel,cast);
   const selection=()=>boxes.filter(box=>box.checked).map(box=>box.value);
   const refresh=()=>{
-    const count=selection().length;
+    const targets=selection(),count=targets.length;
+    if(protection&&previousTarget!==targets[0]){
+      previousTarget=targets[0];
+      choices=previousTarget?activePoisons(b,previousTarget):[];
+      poison.hidden=choices.length<2;
+      poison.replaceChildren(new Option("Neutralize one at random",""));
+      choices.forEach((effect,i)=>{
+        const label=effect.source==="inn-spider-venom"?"Giant Spider venom and paralysis":
+          effect.name+" · "+effect.source;
+        poison.add(new Option(label,String(i)));
+      });
+    }
     boxes.forEach((box,i)=>box.disabled=!!recipients[i].reason||!single&&!box.checked&&count>=max);
     cast.disabled=!count;
     cast.textContent="Cast · "+count+" selected";
@@ -80,7 +110,9 @@ export async function chooseRecipients(b:Battle,c:Cast):Promise<Cast|undefined>{
     dialog.onclose=()=>{
       dialog.remove();
       const targets=selection();
-      resolve(dialog.returnValue==="cast"&&targets.length?{...c,target:targets[0],...(single?{}:{targets})}:undefined);
+      const restore=protection&&poison.value!==""?choices[Number(poison.value)]:undefined;
+      resolve(dialog.returnValue==="cast"&&targets.length?
+        {...c,target:targets[0],...(single?{}:{targets}),...(restore?{restore}:{})}:undefined);
     };
     document.body.append(dialog);
     dialog.showModal();

@@ -4,7 +4,7 @@ import {key,riderSpeed,stillFighting,type Battle,type Command,type FeatureOption
 import {crossesForce} from "@shared/rulesEngine/cover";
 import {resolveCharacter} from "@shared/rulesEngine/character";
 import {sing,songDie} from "@shared/rulesEngine/songOfRest";
-import {active,cannotAct,type Part,type Trace,createResolver,type Die} from "@shared/rulesEngine/resolution";
+import {active,cannotAct,poisonSaveAdvantage,type Part,type Trace,createResolver,type Die} from "@shared/rulesEngine/resolution";
 import type {Character} from "@shared/schema";
 import type {SpellEffect} from "@shared/spellcasting";
 import {aura,partySave} from "./divineFeatures";
@@ -289,22 +289,25 @@ export function mountedCheck(b:Battle,hero:Character,r:Engine){
 
 // A controlled mount rolls its own saves even when it shares the rider’s
 // square. It cannot Dodge out of a restraint when its speed is zero.
-export function mountedSave(b:Battle,hero:Character,r:Engine,stat:string,dc:number,cover:number,knockdown=false){
+export function mountedSave(b:Battle,hero:Character,r:Engine,stat:string,dc:number,cover:number,knockdown=false,condition?:string){
   const m=b.mount!;
   const beast=beasts.find(t=>t.name===m.name)!;
   const mod=beast.mods[["str","dex","con","int","wis","cha"].indexOf(stat)];
   const sureFooted=m.name==="Mule"&&(stat==="str"||stat==="dex")&&knockdown;
-  return r.save(m.name,stat,mod+aura(b,hero,m,r),dc,mountConditions(b),cover,sureFooted?"Sure-Footed":undefined);
+  const conditions=mountConditions(b);
+  return r.save(m.name,stat,mod+aura(b,hero,m,r),dc,conditions,cover,
+    sureFooted?"Sure-Footed":poisonSaveAdvantage(b.rules,conditions,condition));
 }
 
 export function mountedArea(b:Battle,hero:Character,r:Engine,spell:SpellEffect,amount:number,dc:number,cover:number,parts?:Part[]){
   const m=b.mount;
   if(!m||!m.hp&&!m.stable||!spell.damage)return;
   const stat=spell.save;
-  const saved=stat&&mountedSave(b,hero,r,stat,dc,cover);
+  const saved=stat&&mountedSave(b,hero,r,stat,dc,cover,false,spell.condition);
   const evasion=m.riding&&b.frame.hp>0&&!cannotAct(active(b.frame.conditions))&&stat==="dex"&&spell.saveHalf&&resolveCharacter(hero).feats.has("mounted combatant");
   if(saved&&(evasion||!spell.saveHalf))return true;
-  const hit=r.damage(parts??[{name:m.name,dice:String(amount),type:String(spell.damage.type),magic:true}],{},{half:!!(saved||evasion)});
+  const hit=r.damage(parts??[{name:m.name,dice:String(amount),type:String(spell.damage.type),magic:true}],
+    {conditions:mountConditions(b)},{half:!!(saved||evasion)});
   mountedDamage(b,hero,r,hit.hpLoss);
   return saved;
 }
@@ -452,7 +455,7 @@ export function mountedHit(b:Battle,hero:Character,r:Engine,loss:number,proneDC?
 export function mountedVenom(b:Battle,hero:Character,r:Engine){
   const a=mountActor(b);
   if(!a)return;
-  const half=mountedSave(b,hero,r,"con",11,0);
+  const half=mountedSave(b,hero,r,"con",11,0,false,"poisoned");
   const hit=r.damage([{name:"Giant Spider venom",type:"poison",dice:"2d8"}],a,{half});
   mountedDamage(b,hero,r,hit.hpLoss,true);
   mountedCheck(b,hero,r);

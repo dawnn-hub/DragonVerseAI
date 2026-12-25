@@ -303,3 +303,98 @@ test("Fireball and Shatter can aim at empty ground without affecting the old tar
     assert.equal(f.focus,undefined);
   }
 });
+
+import {enterEffects,enterFocus,leaveEffects,carryEffects} from "../server/innOngoing.ts";
+import {care,restVitals} from "../server/innVitals.ts";
+import {hourMs} from "../shared/expedition.ts";
+const protection="protection_from_poison";
+const poisonWard=(duration=600)=>({id:protection,name:"Protection from Poison",spellLevel:2,source:"pc",duration});
+const horse={id:"horse",name:"Riding Horse"};
+const mountedWard="mount:horse";
+function restoreWard({b,hero},saved,now){
+  const effects=enterEffects(hero,JSON.parse(JSON.stringify(saved)),now);
+  b.frame.conditions.push(...effects);
+  enterFocus(b,hero,effects);
+}
+test("separate poison wards and Death Ward follow the hero, recruit and inventory mount across a partial round",()=>{
+  const {b,hero,f,ally}=setup();
+  hero.inventory=[horse];
+  f.conditions.push(poisonWard(),{id:"bless",name:"Bless",source:"pc",spellLevel:1,duration:5});
+  f.focus={spellName:"bless",spellLevel:1,roundsCast:0};
+  ally.conditions=[poisonWard(1200)];
+  b.mountWards=[{id:mountedWard,conditions:[poisonWard(41),
+    {id:"death_ward",name:"Death Ward",source:"pc",spellLevel:4,duration:550}]}];
+  const saved={hp:20,spent:0,ongoing:leaveEffects(b,hero,100)};
+  assert.equal(saved.ongoing.length,5);
+  const next=setup();
+  next.hero.inventory=[horse];
+  // Returning to combat must not rerun the immediate cure from the cast.
+  next.ally.conditions.push({id:"poisoned",name:"Poisoned",source:"later",duration:4});
+  restoreWard(next,saved,6101);
+  assert.equal(next.f.focus.spellName,"bless");
+  assert.equal(next.f.conditions.find(c=>c.id===protection).duration,599);
+  assert.deepEqual(next.ally.conditions.map(c=>c.id),["poisoned",protection]);
+  assert.equal(next.ally.conditions[1].duration,1199);
+  assert.equal(next.ally.conditions[1].elapsedMs,1);
+  assert.deepEqual(next.b.mountWards[0].conditions.map(c=>[c.id,c.duration]),[[protection,40],["death_ward",549]]);
+  assert.deepEqual(leaveEffects(next.b,next.hero,6101),saved.ongoing);
+});
+test("field care and rests age poison protection without renewing the original or extended cast",()=>{
+  const {hero,b,f,ally}=setup();
+  hero.inventory=[{name:"Healing Potion",quantity:1}];
+  f.conditions=[poisonWard()];
+  ally.conditions=[poisonWard(1200)];
+  const saved={hp:1,spent:0,ongoing:leaveEffects(b,hero,0)};
+  const healed=care(hero,saved,{edition:"2014",action:{kind:"drink",name:"Healing Potion"}},()=>1,100).vitals;
+  carryEffects(healed,saved,hero,100);
+  assert.deepEqual(healed.ongoing,saved.ongoing);
+  const short=restVitals(hero,healed,false,"2014","camp");
+  carryEffects(short,healed,hero,hourMs);
+  assert.deepEqual(short.ongoing,[{id:protection,spellLevel:2,until:2*hourMs,targets:[ally.id]}]);
+  const long=restVitals(hero,short,true,"2014","night");
+  carryEffects(long,short,hero,9*hourMs);
+  assert.equal(long.ongoing,undefined);
+});
+test("dismissal preserves a living recruit's exact clock without giving it to a replacement or undoing a dispel",()=>{
+  const {b,hero,ally}=setup();
+  ally.conditions=[poisonWard()];
+  const prior={hp:20,spent:0,ongoing:leaveEffects(b,hero,0)};
+  const away=setup();
+  away.ally.id="companion-lirael-whisper";
+  restoreWard(away,prior,5000);
+  assert.deepEqual(away.f.conditions,[]);
+  assert.deepEqual(away.ally.conditions,[]);
+  const saved={...prior,ongoing:leaveEffects(away.b,away.hero,10000,prior)};
+  assert.deepEqual(saved.ongoing,prior.ongoing);
+  const back=setup();
+  restoreWard(back,saved,hourMs-1);
+  assert.equal(back.ally.conditions[0].duration,1);
+  assert.equal(back.ally.conditions[0].elapsedMs,5999);
+  back.ally.conditions=[];
+  assert.deepEqual(leaveEffects(back.b,back.hero,hourMs-1,saved),[]);
+  assert.deepEqual(leaveEffects(away.b,away.hero,hourMs,prior),[]);
+  assert.deepEqual(leaveEffects(away.b,away.hero,10000,{...prior,allies:{[ally.id]:{fallen:{dead:true}}}}),[]);
+});
+test("poison protection rejects forged durations, duplicates, stale identities, and preview entry",()=>{
+  const {hero,b,f,ally}=setup();
+  const valid={id:protection,spellLevel:2,until:hourMs};
+  const recruit={...valid,targets:[ally.id]};
+  const invalid=[{spellLevel:1},{spellLevel:10},{focus:true},{until:2*hourMs+1},{until:0},
+    {targets:["player"]},{targets:["summon-1-0"]},{targets:[ally.id,mountedWard]}];
+  assert.deepEqual(enterEffects(hero,{ongoing:invalid.map(p=>({...valid,...p}))},0),[]);
+  assert.deepEqual(enterEffects(hero,{ongoing:[valid,valid,recruit]},0),[{...poisonWard(),targets:[ally.id]}]);
+  const saved={hp:10,spent:0,ongoing:[valid,recruit,{...valid,targets:[mountedWard]}]};
+  b.rules.edition="2024";
+  restoreWard({b,hero},saved,0);
+  assert.deepEqual(f.conditions,[]);
+  assert.deepEqual(ally.conditions,[]);
+  assert.deepEqual(leaveEffects(b,hero,0,saved),[]);
+  b.rules.edition="2014";
+  b.deathSaves={[ally.id]:{dead:true}};
+  hero.inventory=[{...horse,id:"different"}];
+  restoreWard({b,hero},saved,0);
+  assert.equal(b.mountWards,undefined);
+  assert.deepEqual(ally.conditions,[]);
+  f.conditions=[poisonWard(1201),{...poisonWard(),elapsedMs:6000},{...poisonWard(),source:"enemy"}];
+  assert.deepEqual(leaveEffects(b,hero,0,saved),[]);
+});

@@ -4,7 +4,7 @@ import {createInitialDeathSaveState} from "@shared/combat";
 import {getRacialTraits,type Character} from "@shared/schema";
 import type {Battle,Frame} from "@shared/rulesEngine/battle";
 import {resolveCharacter} from "@shared/rulesEngine/character";
-import {active,type createResolver} from "@shared/rulesEngine/resolution";
+import {poisonSaveAdvantage,type createResolver} from "@shared/rulesEngine/resolution";
 import {defenses,fall,heroActor,hurtHero,profile} from "./actorTurns";
 import {partySave} from "./divineFeatures";
 import {dead} from "./firstAid";
@@ -44,8 +44,7 @@ export function spiderVenom(b:Battle,hero:Character,id:string,r:Engine){
   const dwarf=id==="companion-thrain-ironforge";
   const resilient=dwarf||player&&[hero.race,hero.subrace].some(race=>
     race&&getRacialTraits(race)?.savingThrowAdvantage?.includes("poisoned"));
-  const advantage=active(conditions).has("protection_from_poison")?"Protection from Poison":
-    resilient?"Poison resilience":undefined;
+  const advantage=poisonSaveAdvantage(b.rules,conditions,"poisoned")??(resilient?"Poison resilience":undefined);
   const saved=partySave(b,hero,r,id,name+" · "+label,"con",conSave(b,hero,a),11,conditions,0,advantage);
   const prior=a.currentHp;
   if(player){

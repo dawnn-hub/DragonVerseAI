@@ -41,3 +41,12 @@ export const INN_MAGE:MonsterRegistryEntry={
     tactics:"Fires Magic Missile or Fire Bolt and interrupts spellcasters.",weaknesses:"Break line of sight or cast Shield."}
 };
 MONSTER_REGISTRY.mage=INN_MAGE;
+
+// Only the Inn bestiary presents the 2014 combat engine's attack details.
+MONSTER_REGISTRY.spider={...ordinary.spider,attacks:ordinary.spider.attacks.map(attack=>{
+  if(attack.name==="Bite")return {...attack,additionalEffects:
+    "2014 · DC 11 Constitution save for half of 2d8 poison damage. If the poison drops you to 0 HP, you stabilize. Its poison and paralysis last an hour, even after healing."};
+  if(attack.name==="Web")return {...attack,additionalEffects:
+    "2014 · Recharge 5–6. A hit restrains you. Use an action for a DC 12 Strength check or attack the strands (AC 10, 5 HP). Fire deals double damage. Bludgeoning, poison and psychic damage have no effect."};
+  return attack;
+})};

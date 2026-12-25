@@ -276,3 +276,140 @@ test("Guardian of Faith and Spiritual Weapon expire separately on their caster's
   assert.ok(!b.guardians?.length);
   assert.equal(b.spiritualWeapon.rounds,2);
 });
+
+import {command} from "../shared/rulesEngine/battle.ts";
+import {mountActor,mountId} from "../server/mounted.ts";
+const protection="Protection from Poison",protectionId="protection_from_poison";
+const protect=(target="player",tier=2,restore)=>command.parse({kind:"cast",spell:protection,target,tier,restore});
+const venom="inn-spider-venom";
+const toxin=source=>({...status("poisoned",source),name:"Poisoned"});
+const toxinId=source=>({id:"poisoned",name:"Poisoned",source});
+const protector=()=>({...hero,class:"cleric",wis:16,inventory:[],
+  spells:{prepared:[protection,"Dispel Magic"],slotsMax:{1:2,2:2,3:2,4:2},slotsUsed:{}}});
+function poisonedAlly(b,id="companion-thrain-ironforge"){
+  const ally={id,currentHp:22,temporaryHp:0,position:{q:0,r:1},
+    conditions:[toxin("food"),toxin(venom),status("paralyzed",venom),status("paralyzed","Ghoul claws")]};
+  b.frame.party.push(ally);
+  b.initiative.combatants.push({id,name:"Ally",type:"companion",initiative:4,isActive:true,maxHp:34});
+  b.partyResources[id]={wind:false,used:{}};
+  return ally;
+}
+test("Protection from Poison chooses one toxin, removes only its linked paralysis, keeps concentration and dispels at the actual tier",()=>{
+  const b=fixture("goblin"),pc=protector(),ally=poisonedAlly(b);
+  b.frame.focus={spellName:"Bless",spellLevel:1,roundsCast:0};
+  b.frame.conditions=[spell("bless",1,"pc")];
+  advanceBattle(b,map,pc,protect(ally.id,4,toxinId(venom)),()=>assert.fail("explicit toxin"));
+  assert.deepEqual(ally.conditions.map(c=>c.source),["food","Ghoul claws","pc"]);
+  assert.deepEqual(ally.conditions.map(c=>c.id),["poisoned","paralyzed",protectionId]);
+  assert.equal(ally.conditions.at(-1).duration,600);
+  assert.equal(ally.currentHp,22);
+  assert.equal(b.frame.focus.spellName,"Bless");
+  assert.equal(b.frame.action,true);
+  assert.deepEqual(pc.spells.slotsUsed,{4:1});
+  assert.deepEqual(dispelTargets(b,pc).find(t=>t.id===ally.id).spells,["protection from poison (level 4)"]);
+  b.frame.action=false;delete b.frame.casts;
+  act(b,cast(ally.id,3),1,pc);
+  assert.ok(ally.conditions.some(c=>c.id===protectionId));
+  b.frame.action=false;delete b.frame.casts;
+  act(b,cast(ally.id,4),1,pc);
+  assert.deepEqual(ally.conditions.map(c=>c.source),["food","Ghoul claws"]);
+});
+test("unselected toxins use a single replayable roll after counters, with no roll for one or zero",()=>{
+  for(const n of [0,1,3]){
+    const b=fixture("goblin"),pc=protector();
+    b.frame.conditions=["food","needle","mist"].slice(0,n).map(toxin);
+    const copy=JSON.parse(JSON.stringify({b,pc}));
+    const events=act(b,protect(),2,pc);
+    assert.deepEqual(act(copy.b,protect(),2,copy.pc),events);
+    assert.deepEqual(events.filter(e=>e.kind==="roll").map(e=>e.sides),n===3?[3]:[]);
+    assert.deepEqual(b.frame.conditions.map(c=>c.source),n===3?["food","mist","pc"]:["pc"]);
+    assert.equal(b.frame.conditions.at(-1).id,protectionId);
+  }
+  const b=fixture(),pc=protector(),ally=poisonedAlly(b);
+  const events=advanceBattle(b,map,pc,protect(ally.id),()=>assert.fail("countered before choice")).events;
+  assert.ok(events.some(e=>e.message?.includes("interrupted")));
+  assert.deepEqual(ally.conditions.map(c=>c.source),["food",venom,venom,"Ghoul claws"]);
+  assert.deepEqual(pc.spells.slotsUsed,{2:1});
+});
+test("Protection from Poison checks components, level, recipient and poison identity before spending any resources",()=>{
+  for(const mode of ["tier","preview","unprepared","spent","silence","hands","classes","range","stale","wrong","dead"]){
+    const b=fixture("goblin"),pc=protector(),ally=poisonedAlly(b);
+    const c=protect(ally.id,mode==="tier"?1:2,toxinId(venom));
+    if(mode==="preview")b.rules.edition="2024";
+    if(mode==="unprepared")pc.spells.prepared=[];
+    if(mode==="spent")pc.spells.slotsUsed={2:2};
+    if(mode==="silence")b.frame.conditions.push(status("silenced","trap"));
+    if(mode==="hands")pc.inventory=["Mace","Shield"].map(name=>({name,type:"weapon",equipped:true}));
+    if(mode==="classes")pc.classFeatures={classLevels:{cleric:1,wizard:7}};
+    if(mode==="range")ally.position={q:2,r:0};
+    if(mode==="stale")ally.conditions[1].duration=0;
+    if(mode==="wrong")c.restore={id:"paralyzed",name:"paralyzed",source:venom};
+    if(mode==="dead")b.deathSaves={[ally.id]:{dead:true}};
+    const prior=structuredClone(pc.spells.slotsUsed);
+    assert.throws(()=>act(b,c,1,pc),RangeError,mode);
+    assert.equal(b.frame.action,false,mode);
+    assert.deepEqual(pc.spells.slotsUsed,prior,mode);
+  }
+});
+test("Protection from Poison respects Distant, Extended, Quickened and Subtle Spell on a multiclass sheet",()=>{
+  for(const [index,name] of ["Quickened Spell","Distant Spell","Extended Spell","Subtle Spell"].entries()){
+    const b=fixture(index===3?"mage":"goblin"),pc=protector(),ally=poisonedAlly(b);
+    pc.classFeatures={classLevels:{cleric:3,sorcerer:5},metamagic:[name]};
+    b.effects={"arcane:metamagic":index+1};
+    if(index===1)ally.position={q:6,r:0};
+    if(index===3)b.frame.conditions.push(status("silenced","foe"));
+    act(b,protect(ally.id,2,toxinId("food")),1,pc);
+    assert.equal(ally.conditions.at(-1).duration,index===2?1200:600);
+    assert.equal(ally.conditions.at(-1).id,protectionId);
+    assert.equal(b.frame.bonus,index===0);
+    assert.equal(b.frame.action,index!==0);
+    assert.equal(b.resources.features["arcane:spent"],index===0?2:1);
+  }
+});
+test("Protection from Poison can ward a surviving spirit without ending its summoning spell",()=>{
+  const b=fixture("goblin"),pc=protector(),ally=poisonedAlly(b,"summon-1-0");
+  b.frame.focus={spellName:"Conjure Animals",spellLevel:3,roundsCast:0};
+  b.summons={ids:[ally.id],rounds:20,beast:"dire_wolf",order:"auto"};
+  act(b,protect(ally.id,2,toxinId("food")),1,pc);
+  assert.deepEqual(b.summons.ids,[ally.id]);
+  assert.equal(b.frame.focus.spellName,"Conjure Animals");
+  assert.deepEqual(ally.conditions.map(c=>c.source),[venom,venom,"Ghoul claws","pc"]);
+});
+test("Protection from Poison on a stable mount keeps Ghoul Claws and wake timing. Dispel cannot restore its venom",()=>{
+  const b=fixture("goblin"),pc=protector();
+  b.mount={id:"horse",name:"Riding Horse",maxHp:13,hp:0,riding:false,position:{q:0,r:1},venom:10,venomElapsedMs:55,
+    stable:true,wakeRounds:600,wakeElapsedMs:700,paralysis:4};
+  act(b,protect(mountId,2,toxinId(venom)),1,pc);
+  assert.equal(b.mount.venom,undefined);
+  assert.equal(b.mount.venomElapsedMs,undefined);
+  assert.ok(mountActor(b,true).conditions.some(c=>c.id===protectionId));
+  b.frame.action=false;delete b.frame.casts;
+  act(b,cast(mountId),1,pc);
+  assert.ok(!mountActor(b,true).conditions.some(c=>c.id===protectionId));
+  assert.equal(b.mount.venom,undefined);
+  assert.equal(b.mount.paralysis,4);
+  assert.equal(b.mount.stable,true);
+  assert.equal(b.mount.wakeRounds,600);
+  assert.equal(b.mount.wakeElapsedMs,700);
+});
+test("Slow preserves the chosen poison across reload and delays random selection until resolution",()=>{
+  for(const option of ["chosen","stale","random"]){
+    const b=fixture("goblin"),pc=protector(),ally=poisonedAlly(b);
+    b.frame.conditions.push(status("slow","foe"));
+    const start=act(b,protect(ally.id,2,option==="random"?undefined:toxinId(venom)),11,pc);
+    assert.deepEqual(start.filter(e=>e.kind==="roll").map(e=>e.sides),[20]);
+    const saved=JSON.parse(JSON.stringify(b)),a=saved.frame.party[0];
+    saved.round++;
+    saved.frame.action=false;
+    delete saved.frame.casts;
+    saved.frame.conditions=[];
+    if(option==="stale")a.conditions[1].source="other";
+    a.conditions.unshift(toxin("new"));
+    const finish=act(saved,"completeCast",1,pc);
+    assert.deepEqual(finish.filter(e=>e.kind==="roll").map(e=>e.sides),option==="random"?[3]:[]);
+    assert.deepEqual(a.conditions.map(c=>c.source),option==="random"?["food",venom,venom,"Ghoul claws","pc"]:
+      option==="chosen"?["new","food","Ghoul claws","pc"]:["new","food","other",venom,"Ghoul claws"]);
+    assert.deepEqual(pc.spells.slotsUsed,{2:1});
+    assert.equal(saved.frame.action,true);
+  }
+});

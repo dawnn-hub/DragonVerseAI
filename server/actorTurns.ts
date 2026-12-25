@@ -46,7 +46,7 @@ import {getRacialTraits,type Character} from "@shared/schema";
 import {consumeSpellSlot,findLowestAvailableSlot,getSpellSlots} from "@shared/spellcasting";
 import {consumeBudget,spellBudget,nextCast} from "@shared/rulesEngine/casting";
 import {stillFighting,currentSpeed,dragCost,approach,reachable,key,type Battle,type Command,type Frame,type PendingHit} from "@shared/rulesEngine/battle";
-import {active,cannotAct,createResolver,damageType,defaults,tick,type Die,type Part} from "@shared/rulesEngine/resolution";
+import {active,cannotAct,createResolver,damageType,defaults,poisonSaveAdvantage,tick,type Die,type Part} from "@shared/rulesEngine/resolution";
 
 type Actor=Frame["enemies"][number];
 type Engine=ReturnType<typeof createResolver>;
@@ -1045,7 +1045,8 @@ export function encounterBoss(b:Battle,map:Terrain,hero:Character,r:Engine){
       }
       const boss=b.frame.enemies.find(a=>a.id===b.boss?.id);
       const danger=t.id==="player"&&stat==="dex"?dangerSense(hero,b,!!boss&&sees(b,t,boss)):undefined;
-      const advantage=condition&&traits?.savingThrowAdvantage?.includes(condition)?hero.race+" · "+condition:danger;
+      const advantage=poisonSaveAdvantage(b.rules,t.conditions,condition)??
+        (condition&&traits?.savingThrowAdvantage?.includes(condition)?hero.race+" · "+condition:danger);
       let bonus=wildSave(b,stat)??calculateSavingThrow(hero,stat);
       if(b.summons?.ids.includes(t.id))bonus=summonSave(b,t,stat)!;
       else if(t.id!=="player"){

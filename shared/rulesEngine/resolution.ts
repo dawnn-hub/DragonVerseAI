@@ -30,6 +30,14 @@ const statusKey=(c:Status)=>c.id.toLowerCase().replace(/[ -]/g,"_");
 export function active(list:Status[]=[]){
   return new Set(list.filter(c=>c.duration!==0).map(statusKey));
 }
+// 2014 Protection from Poison is not advantage on all saves or even
+// every Constitution save. The effect must threaten the poisoned condition.
+// Poison damage resistance is independent and handled by damage().
+export function poisonSaveAdvantage(rules:Pick<Rules,"edition">,list:Status[],condition?:string){
+  if(rules.edition==="2014"&&condition==="poisoned"&&active(list).has("protection_from_poison"))
+    return "Protection from Poison";
+}
+
 function spendAttackEffect(list:Status[]=[],key:string){
   // Defense and reaction views copy the array but share the status objects.
   // All overlapping instances applied to this one roll expire together.

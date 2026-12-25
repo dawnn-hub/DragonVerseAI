@@ -6,7 +6,7 @@ import {wardDeath} from "./innDeathWardHit";
 import {lifeSpellSource} from "@shared/rulesEngine/lifeSpells";
 import {lifeLevel,restorativeRoll} from "./lifeDomain";
 import {prepareRestoration} from "./innRestoration";
-import {mountActor,mountedHeal,mountWardKey,applyMountWard} from "./mounted";
+import {mountActor,mountedHeal,mountId,mountWardKey,applyMountWard} from "./mounted";
 import {expireFocus} from "./opportunity";
 import {charmedBy,playerSlowed,slowLimit} from "@shared/rulesEngine/battle";
 import {conjure,summonSpaces} from "./summons";
@@ -46,6 +46,25 @@ function requireRule(ok:unknown,message:string):asserts ok{
   if(!ok)throw new RangeError(message);
 }
 
+// Check a known poison before payment. If the choice is random, roll
+// only after the spell resolves, never on a countered or delayed attempt.
+function prepareNeutralization(b:Battle,target:Actor,choice:Extract<Command,{kind:"cast"}>["restore"]){
+  const poisons=target.conditions.filter(s=>s.id==="poisoned"&&s.duration!==0);
+  const chosen=choice&&poisons.find(s=>s.id===choice.id&&s.name===choice.name&&s.source===choice.source);
+  requireRule(!choice||chosen,"Choose an active poison on the target");
+  return (r:ReturnType<typeof createResolver>)=>{
+    if(!poisons.length)return;
+    const poison=chosen??poisons[poisons.length===1?0:r.roll("Protection from Poison · random poison",poisons.length).kept-1];
+    const spider=poison.source==="inn-spider-venom";
+    if(target.id===mountId&&spider){
+      delete b.mount!.venom;
+      delete b.mount!.venomElapsedMs;
+    }
+    target.conditions=target.conditions.filter(c=>c!==poison&&!(spider&&c.source===poison.source&&c.id==="paralyzed"));
+    r.events.push({kind:"effect",message:"Protection from Poison · "+(spider?"Giant Spider venom":poison.name)+" neutralized"});
+  };
+}
+
 export function stopFocus(b:Battle,source:string){
   const f=b.frame;
   delete b.spellZone;
@@ -67,6 +86,8 @@ export const wearsMetal=(type?:string)=>type?.split(",").some(s=>metalArmor.has(
 // The shared catalog also serves legacy games. Never mutate a catalog entry
 // when applying the rules selected for a particular encounter.
 function battleEffect(name:string,edition:Battle["rules"]["edition"]):SpellEffect|null{
+  if(name==="protection from poison")return edition==="2014"?
+    {type:"buff",school:"abjuration",level:2,range:"Touch",targetType:"creature",condition:"protection_from_poison",duration:600}:null;
   if(edition==="2014"&&name==="guardian of faith")return {type:"summon",school:"conjuration",level:4,
     range:"30 feet",targetType:"area",duration:4800};
   if(edition==="2014"&&name==="death ward")return {type:"buff",school:"abjuration",level:4,range:"Touch",targetType:"creature",condition:"death_ward",duration:4800};
@@ -229,8 +250,9 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
   const agathys=name==="armor of agathys"&&b.rules.edition==="2014";
   requireRule(c.keepTemp===undefined||agathys,"Temporary HP choice requires Armor of Agathys");
   const beacon=b.rules.edition==="2014"&&name==="beacon of hope";
+  const antidote=b.rules.edition==="2014"&&name==="protection from poison";
   const support=beacon||b.rules.edition==="2014"&&(name==="guidance"||name==="resistance");
-  const status=support||agathys||mirror||slowing||holdLabel||statusSpells.has(name)?SPELL_TO_BUFF_MAP[name]:undefined;
+  const status=support||antidote||agathys||mirror||slowing||holdLabel||statusSpells.has(name)?SPELL_TO_BUFF_MAP[name]:undefined;
   const healing=spell.type==="healing"&&spell.healing&&spell.healing.dice>0&&!spell.concentration;
   const word=grant&&(name==="power word kill"||name==="power word stun");
   const zone=isZone(name,b.rules.edition);
@@ -257,7 +279,7 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
   const dispelling=name==="dispel magic"&&b.rules.edition==="2014";
   const reviving=name==="revivify"&&b.rules.edition==="2014";
   const restoring=name==="lesser restoration"&&b.rules.edition==="2014";
-  requireRule(c.restore===undefined||restoring,"Affliction choices require Lesser Restoration");
+  requireRule(c.restore===undefined||restoring||antidote,"Affliction choices require Lesser Restoration or Protection from Poison");
   requireRule(guardian||reviving||restoring||spare||summoning||witch||dispelling||zone||word||status||healing||damage&&damage.dice>0&&!spell.concentration&&
     (spell.save||spell.attackType==="ranged"||spell.attackType==="melee"||name==="magic missile"),"This spell needs additional rules. No slot spent.");
   // A War Caster reaction targets only the provoking creature. Multi-ray
@@ -432,11 +454,12 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
     return r.events;
   }
   const self={id:"player",position:b.position,currentHp:f.hp,temporaryHp:f.temp,conditions:f.conditions};
-  const mount=(!hold||releasing)&&(beacon||name==="death ward"||healing)?mountActor(b,true):undefined;
+  const mount=(!hold||releasing)&&(beacon||antidote||name==="death ward"||healing)?mountActor(b,true):undefined;
   const allies=[self,...f.party,...(mount?[mount]:[])],foes=f.enemies.filter(a=>a.currentHp>0);
   const target=aimed&&c.center?{...self,id:"ground",position:c.center,conditions:[]}:
     (friend?allies:foes).find(a=>a.id===c.target);
   requireRule(target&&!b.deathSaves?.[target.id]?.dead,"Select a valid "+(friend?"ally":"enemy"));
+  if(antidote)requireRule(!dead(b,target.id)&&(!b.summons?.ids.includes(target.id)||target.currentHp>0),"Choose a living creature");
   // Inn recruits are living humanoids. Summons disappear at zero HP.
   if(spare)requireRule(target!==self&&!b.summons?.ids.includes(target.id)&&dying(b,target.id),
     "Choose a dying companion");
@@ -544,6 +567,7 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
     if(!friend)monster(a);
   }
 
+  const neutralize=antidote?prepareNeutralization(b,target,c.restore):undefined;
   if(reacting&&hold.preview){hold.preview();return r.events;}
   if(releasing){
     log(hero.name+" releases "+name);
@@ -554,6 +578,7 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
     log("Slow · one spell attack this turn");
   }
   self.conditions=f.conditions;
+  neutralize?.(r);
   const heal=spell.healing&&calculateSpellHealing(spell,tier,mod);
   const life=heal?lifeLevel(hero,b):0;
   const amount=heal&&restorativeRoll(r,name,heal,tier,life);

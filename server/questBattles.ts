@@ -93,7 +93,7 @@ export function registerBattles(app:Express,auth:RequestHandler){
         if(result.phase==="won")await settleVictory(tx,hero,row.state);
         const closed=["left","lost","won"].includes(result.phase);
         const ongoing=closed&&row.state.rules.edition==="2014"?
-          leaveEffects(row.state,hero,travel.now):ledger?.vitals?.ongoing;
+          leaveEffects(row.state,hero,travel.now,ledger?.vitals):ledger?.vitals?.ongoing;
         const update={resources:row.state.resources??{wind:false,rages:0,lay:0},
           vitals:{mountRecovery:recordMountRecovery(row.state,ledger?.vitals,travel.now),venom:recordVenom(row.state,ledger?.vitals,travel.now),drain:recordDrain(row.state,ledger?.vitals),ongoing,guardianEffects:row.state.rules.edition==="2014"?travel.guardianEffects:ledger?.vitals?.guardianEffects,weaponEffect:row.state.rules.edition==="2014"?travel.weaponEffect:ledger?.vitals?.weaponEffect,zoneEffect:row.state.rules.edition==="2014"?travel.zoneEffect:ledger?.vitals?.zoneEffect,pack:row.state.rules.edition==="2014"?travel.pack:ledger?.vitals?.pack,...recordParty(row.state,ledger?.vitals,die,result.events,priorFalls,undefined,travel.now),spentByDie:ledger?.vitals?.spentByDie,hp:row.state.wild?.hp??row.state.frame.hp,spent:ledger?.vitals?.spent??0},
           activeBattle:closed?null:battleId};

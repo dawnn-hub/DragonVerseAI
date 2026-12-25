@@ -16,6 +16,7 @@ const costs:Record<string,{name:string;match:RegExp;gp:number;consume?:boolean}>
 };
 const extras:Record<string,{v?:boolean;s?:boolean;m?:string}>={
   "guardian of faith":{v:true},
+  "protection from poison":{v:true,s:true},
   "circle of death":{v:true,s:true,m:"powdered black pearl"},
   "finger of death":{v:true,s:true},"power word stun":{v:true},"power word kill":{v:true},
   "darkness":{v:true,m:"bat fur and pitch or coal"},"fog cloud":{v:true,s:true},

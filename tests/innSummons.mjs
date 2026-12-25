@@ -1087,3 +1087,26 @@ test("travel rejects invalid Life Drain and HP beyond the spirit's reduced maxim
     assert.ok(!next.b.summons&&!next.b.drain);
   }
 });
+
+test("a summoned animal's poison protection and Death Ward have independent clocks across maps",()=>{
+  const {pc,b,cast}=setup();
+  cast();
+  b.summons.elapsedMs=2300;
+  const protection={id:"protection_from_poison",name:"Protection from Poison",source:pc.id,duration:3,elapsedMs:100,spellLevel:2};
+  const ward={id:"death_ward",name:"Death Ward",source:pc.id,duration:6,elapsedMs:100,spellLevel:5};
+  b.frame.party[0].conditions.push(protection,ward);
+  const saved=leaveSummons(b,4000,pc.id);
+  function loadAt(now){
+    const n=setup();
+    enterSummons(n.b,n.map,structuredClone(saved),now,createResolver(()=>1),undefined,pc.id);
+    assert.equal(n.b.frame.party[1].conditions.length,0);
+    return n.b.frame.party[0].conditions;
+  }
+  assert.deepEqual(loadAt(8000),[{...protection,elapsedMs:4100},{...ward,elapsedMs:4100}]);
+  const {elapsedMs,...wholeWard}=ward;
+  assert.deepEqual(loadAt(21900),[{...wholeWard,duration:3}]);
+  for(const invalid of [[protection,protection],[{...protection,spellLevel:1}],[{...protection,source:"enemy"}],[{...protection,duration:1201}]]){
+    b.frame.party[0].conditions=invalid;
+    assert.deepEqual(leaveSummons(b,4000,pc.id).members[0].conditions,[]);
+  }
+});

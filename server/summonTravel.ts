@@ -43,16 +43,17 @@ function canConcentrate(b:Battle){
 // must not attach to new creatures in the next encounter. Ghoul paralysis
 // has its own turn-end clock and still allows a save after travel.
 function portable(list:Frame["conditions"],elapsed:number,offsetMs:number,caster?:string):Frame["conditions"]{
-  const single=list.filter(c=>c.id==="death_ward").length===1;
   return list.flatMap<Frame["conditions"][number]>(c=>{
-    if(c.id==="death_ward"){
-      if(!single||!caster||c.source!==caster||!Number.isInteger(c.spellLevel)||c.spellLevel!<4||c.spellLevel!>9)return [];
+    if(c.id==="death_ward"||c.id==="protection_from_poison"){
+      const poison=c.id==="protection_from_poison",tier=c.spellLevel;
+      if(list.filter(s=>s.id===c.id).length!==1||!caster||c.source!==caster||tier===undefined||
+         !Number.isInteger(tier)||tier<(poison?2:4)||tier>9)return [];
       // The ward can start mid-pack-round. On withdrawal, express its clock
       // relative to the pack's savedAt. On re-entry subtract the full age.
       const before=c.duration*roundMs-(c.elapsedMs??0),left=before-offsetMs;
-      if(!Number.isInteger(left)||left<=0||before<=0||Math.min(left,before)>9600*roundMs)return [];
+      if(!Number.isInteger(left)||left<=0||before<=0||Math.min(left,before)>(poison?1200:9600)*roundMs)return [];
       const duration=Math.ceil(left/roundMs),elapsedMs=duration*roundMs-left;
-      return [{id:c.id,name:"Death Ward",source:caster,spellLevel:c.spellLevel,duration,...(elapsedMs?{elapsedMs}:{})}];
+      return [{id:c.id,name:poison?"Protection from Poison":"Death Ward",source:caster,spellLevel:c.spellLevel,duration,...(elapsedMs?{elapsedMs}:{})}];
     }
     if(c.id==="prone"&&c.duration===-1)return [{id:c.id,name:c.name,source:"Travel",duration:-1}];
     if(!["blinded","deafened","poisoned","stunned","silenced"].includes(c.id)||

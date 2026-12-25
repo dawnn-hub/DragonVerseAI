@@ -4,6 +4,13 @@ The first playable target is a two-hour single-player adventure from the Inn, al
 
 ## Current handoff
 
+### Inn combat, December 25, from 32eccd40
+
+- [2014 Protection from Poison](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/spells#ProtectionfromPoison) uses a prepared or otherwise authorized spell, a level 2 or higher slot and touch range. Combat features opens a target picker. Choose one known poison or let the engine roll if several are present. The immediate cure removes only that poison and its associated spider paralysis. It does not heal or require concentration.
+- The hour of protection grants poison damage resistance and advantage on saves against being poisoned. Other Constitution saves are unchanged. Counterspell, Slow, components, Distant Spell, Extended Spell and Dispel Magic use the normal casting paths. Travel preserves time separately for the hero, recruits, mount and summoned animals. Returning to combat does not repeat the initial cure. The Inn bestiary now explains Giant Spider Bite and Web without changing the original monster catalog.
+- TypeScript and all 724 combat checks in the suite run passed with zero skips. The focused Dispel Magic rerun passed 24 tests including an additional Slow interruption case. Disposable PostgreSQL innPoisonReplay checked stale selection, concurrent receipt replay, single slot debit, dismissal, rehire, travel and short-rest expiry. innWardReplay and innSummonReplay passed. Chromium at 1440 × 900 resumed the Inn, selected one of two poisons, canceled, cast, then verified the chosen cure, unrelated poison, slot and action after reload. Local missing image responses were excluded as in the prior check.
+- **Combat remains incomplete.** Continue Protection fighting style, additional spell and reaction timing, field resurrection, monster and summon actions, rest interruptions, independent mounts, expedition authority and full campaign play. The poison picker currently offers friendly targets. The audit has no art clearance.
+
 ### Inn combat, December 25, from 7a3c0712
 
 - [2014 Giant Spider Bite](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/monster-stat-blocks-g#GiantSpider) now leaves a mount stable at zero when venom knocks it out. A piercing knockout or massive damage still uses the normal fallen path. The rider can spend a reaction to dismount safely. A single [1d4-hour recovery roll](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/combat#StabilizingaCreature) sets when the animal wakes with 1 HP. Venom lasts an hour independently. Later damage at zero uses the Inn's fallen-mount rule.
