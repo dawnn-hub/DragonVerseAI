@@ -1,3 +1,4 @@
+import {wearsPeriapt} from "./innWoundClosure";
 import {mobileDash,charmedBy} from "@shared/rulesEngine/battle";
 import {deflectMissile,missileOptions} from "./deflect";
 import {summonProfile,summonTurn,cleanupSummons,tickSummons,summonSave} from "./summons";
@@ -55,6 +56,11 @@ export function deathSave(b:Battle,id:string,r:Engine,hero:Character){
   const saves=b.deathSaves??={};
   const entry=saves[id]??createInitialDeathSaveState();
   if(!dying(b,id))return false;
+  if(id==="player"&&b.rules.edition==="2014"&&!b.wild&&wearsPeriapt(hero)){
+    saves[id]={...createInitialDeathSaveState(),stable:true};
+    effect(r,"Periapt of Wound Closure · "+hero.name+" is stable at 0 HP");
+    return false;
+  }
   const name=b.initiative.combatants.find(t=>t.id===id)!.name;
   const conditions=id==="player"?b.frame.conditions:b.frame.party.find(a=>a.id===id)!.conditions;
   const roll=r.deathRoll(name,conditions);

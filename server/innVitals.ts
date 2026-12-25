@@ -1,3 +1,4 @@
+import {wearsPeriapt} from "./innWoundClosure";
 import {waitForRecovery} from "./partyRecovery";
 import {z} from "zod";
 import type {Character} from "@shared/schema";
@@ -63,8 +64,23 @@ export function care(hero:Character,v:InnVitals,input:z.infer<typeof careRequest
     if(!pool)throw new RangeError("Hit Die unavailable for this class");
     pool.spent++;
     const r=createResolver(die),sides=pool.sides;
-    const roll=r.roll("Hit Die",sides,1,getAbilityMod(sheet.hero.con));
-    const next=sing(v.spent,{spent:v.spent+1,currentHp:Math.min(maxHp,v.hp+Math.max(0,roll.total)),maxHp},
+    const con=getAbilityMod(sheet.hero.con);
+    const roll=r.roll("Hit Die",sides,1,con);
+    // Durable sets a minimum on the recovery total. The Inn doubles
+    // that adjusted amount, not the separate Song of Rest die.
+    let amount=Math.max(0,roll.total);
+    if(edition==="2014"){
+      const minimum=Math.max(2,2*con);
+      if(sheet.feats.has("durable")&&amount<minimum){
+        amount=minimum;
+        r.events.push({kind:"effect",message:"Durable · minimum recovery "+amount+" HP"});
+      }
+      if(amount&&wearsPeriapt(sheet.hero)){
+        amount*=2;
+        r.events.push({kind:"effect",message:"Periapt of Wound Closure · doubled Hit Die recovery to "+amount+" HP"});
+      }
+    }
+    const next=sing(v.spent,{spent:v.spent+1,currentHp:Math.min(maxHp,v.hp+amount),maxHp},
       v.song??0,n=>r.roll("Song of Rest",n).kept,v.hp);
     // A zero-healing die is still spent. Keep the song for the first
     // successful recovery during this same rest, even across a reload.

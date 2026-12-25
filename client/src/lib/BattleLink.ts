@@ -1,3 +1,4 @@
+import {divideLife} from "./innPreserveLife";
 import {chooseRecipients} from "./innRecipients";
 import type {Battle,Command,Receipt,Setup,Started} from "@shared/rulesEngine/battle";
 
@@ -61,6 +62,11 @@ export class BattleLink {
       if(["won","lost","left"].includes(this.phase)) return;
       if(!["leave","advance","react","counter","dropFocus","opportunity","release"].includes(command.kind)&&(this.phase!=="player"||round!==this.round))
         throw Error("Wait for your turn");
+      if(command.kind==="feature"&&command.id==="divine:preserveLife"){
+        const selected=await divideLife(this.current,command);
+        if(!selected)return;
+        return this.send(selected);
+      }
       if(command.kind==="cast"){
         const selected=await chooseRecipients(this.current,command);
         if(!selected)return;

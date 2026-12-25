@@ -19,6 +19,7 @@ export type TravelZone={
   quest:string;zone:string;salt:string;levels:number[];center:{q:number;r:number};
   wall?:import("./rulesEngine/battle").ForceWall;
   exempt?:string[];damageType?:"radiant"|"necrotic";aware?:string[];
+  webCells?:{q:number;r:number;burnUntil?:number}[];
 };
 export type InnVitals={
   zoneEffect?:TravelZone;

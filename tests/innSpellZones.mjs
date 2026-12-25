@@ -317,3 +317,52 @@ test("Spike Growth preserves witnesses but new arrivals must notice already disg
   assert.deepEqual(s.b.spellZone.unaware,["enemy"]);
   assert.equal(r.events.filter(e=>e.kind==="roll").length,1);
 });
+
+test("A carried area at the hero's feet resolves on the correct boundary once, without recasting or losing a round",()=>{
+  for(const [name,tier,start,end] of [
+    ["cloud of daggers",2,12,0],["moonbeam",2,3,0],["flaming sphere",2,0,3],
+    ["create bonfire",0,0,0],["hunger of hadar",3,6,0]
+  ]){
+    const {b,f}=road(),s=road(),r=rolls(20);
+    f.focus={spellName:name,spellLevel:tier,roundsCast:1};
+    b.spellZone={name,tier,dc:15,center:at(0),rounds:10,entered:["player"]};
+    enterZone(s.b,s.hero.id,leaveZone(b,0),3000,r);
+    assert.equal(s.f.hp,50);
+    zoneStart(s.b,s.hero,r,"player",true);
+    zoneStart(s.b,s.hero,r,"player",true);
+    assert.equal(s.f.hp,50-start,name);
+    assert.equal(s.b.spellZone.rounds,10);
+    zoneEnd(s.b,s.hero,r,"player");
+    zoneEnd(s.b,s.hero,r,"player");
+    assert.equal(s.f.hp,50-start-end,name);
+    assert.equal(leaveZone(s.b,3000).until,60000);
+  }
+});
+test("Cloud of Daggers can break its own concentration on opening damage",()=>{
+  const {b,install}=road(),s=road(),r=rolls();
+  install("cloud of daggers",2,0,10);
+  enterZone(s.b,"pc",leaveZone(b,0),1,r);
+  zoneStart(s.b,s.hero,r,"player",true);
+  assert.equal(s.f.hp,38);
+  assert.ok(!s.b.spellZone&&!s.f.focus);
+});
+test("Web holes and a burning cell move with the map, fire ages independently and holes do not restrain",()=>{
+  const {b,install}=road(),s=road(),r=rolls(20);
+  install("web",2,1,600);
+  b.spellZone.burning={"1,0":{round:1,index:0}};
+  b.spellZone.burned=["2,0"];
+  s.b.origin=at(12,9);
+  enterZone(s.b,"pc",leaveZone(b,1000),4300,r);
+  assert.deepEqual(s.b.spellZone.burned,["1,0"]);
+  assert.equal(s.b.spellZone.burning["0,0"].elapsedMs,3300);
+  zoneStart(s.b,s.hero,r,"player",true);
+  assert.equal(s.f.hp,44);
+  const last=road();
+  last.b.origin=at(12,9);
+  enterZone(last.b,"pc",leaveZone(s.b,4300),7000,rolls());
+  assert.deepEqual(last.b.spellZone.burned.sort(),["0,0","1,0"]);
+  assert.ok(!last.b.spellZone.burning);
+  zoneStart(last.b,last.hero,rolls(),"player",true);
+  assert.equal(last.f.hp,50);
+  assert.deepEqual(last.f.conditions,[]);
+});

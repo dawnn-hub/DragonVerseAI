@@ -232,3 +232,146 @@ test("Spare the Dying rejects stale or forged targets, silence, range, spent act
     assert.deepEqual(s.b,before);
   }
 });
+
+import {care} from "../server/innVitals.ts";
+import {command} from "../shared/rulesEngine/battle.ts";
+import {recoverAbilities} from "../shared/rulesEngine/abilities.ts";
+const lifeCleric=(level=8)=>({...hero,class:"cleric",subclass:"Life Domain",level,wis:16,
+  spells:{prepared:["Cure Wounds","Mass Healing Word"],slotsUsed:{},slotsMax:{1:2,2:3,3:1}},
+  inventory:[{name:"Holy Symbol",quantity:1}]});
+function patient(){
+  const b=fixture(),a=companion(b);
+  b.frame.hp=10;
+  b.initiative.combatants[0].maxHp=b.maxHp;
+  b.initiative.combatants[1].maxHp=a.currentHp;
+  a.currentHp=0;
+  b.deathSaves={[a.id]:fallen(0,2)};
+  return {b,a};
+}
+const cure=(target,tier=2)=>({kind:"cast",spell:"Cure Wounds",tier,target});
+test("Life Domain uses actual cleric levels, spent tier and a single Blessed Healer recovery per cast",()=>{
+  for(const level of [1,6,17]){
+    const {a,b}=patient(),pc=lifeCleric(level);
+    const tier=level===1?1:2;
+    const events=advanceBattle(b,map,pc,cure(a.id,tier),()=>level===17?assert.fail("Supreme Healing cannot roll"):1).events;
+    assert.equal(a.currentHp,(level===17?8:1)*tier+3+2+tier);
+    assert.equal(b.frame.hp,level<6?10:14);
+    assert.equal(!!b.deathSaves[a.id],false);
+    assert.equal(pc.spells.slotsUsed[tier],1);
+    assert.equal(events.filter(e=>e.message?.includes("Supreme Healing")).length,Number(level===17));
+  }
+  const {a,b}=patient(),pc=lifeCleric();
+  const second=companion(b);
+  second.id="second";
+  const info=b.initiative.combatants[1];
+  info.id=second.id;info.maxHp=second.currentHp;
+  second.currentHp=1;
+  const events=act(b,{...cure(a.id,3),spell:"Mass Healing Word"},1,pc);
+  assert.equal(a.currentHp,9);
+  assert.equal(second.currentHp,10);
+  assert.equal(b.frame.hp,10+9+5);
+  assert.equal(events.filter(e=>e.message?.includes("Blessed Healer")).length,1);
+});
+test("a Life cleric dip improves field healing without borrowing total level or granting 2024 benefits",()=>{
+  for(const [cls,edition,expected] of [["life","2014",7],["light","2014",4],["life","2024",5]]){
+    const pc={...lifeCleric(17),class:"wizard",subclass:"abjuration",
+      classFeatures:{classLevels:{wizard:16,cleric:1},subclasses:{cleric:cls}}};
+    const {vitals}=care(pc,{hp:2,spent:0},{action:{kind:"cast",spell:"Cure Wounds",tier:1},edition},()=>1);
+    assert.equal(vitals.hp,2+expected);
+    assert.equal(pc.spells.slotsUsed[1],1);
+  }
+});
+const distribute=(...pairs)=>command.parse({kind:"feature",id:"divine:preserveLife",
+  allocation:pairs.map(([target,amount])=>({target,amount}))});
+test("Preserve Life splits one 2014 Channel Divinity, clears death saves, survives reload and resets on a short rest",()=>{
+  const {b,a}=patient(),pc=lifeCleric(2);
+  const option=()=>featureOptions(pc,b).find(o=>o.id==="divine:preserveLife");
+  assert.equal(option().preserveLife.pool,10);
+  assert.equal(option().reason,undefined);
+  const cmd=distribute(["player",7],[a.id,3]),copy=structuredClone(b);
+  const events=act(b,cmd,1,pc);
+  assert.deepEqual(act(copy,cmd,1,pc),events);
+  assert.equal(b.frame.hp,17);
+  assert.equal(a.currentHp,3);
+  assert.equal(b.frame.action,true);
+  assert.equal(b.resources.features.channelDivinity,1);
+  assert.deepEqual(pc.spells.slotsUsed,{});
+  assert.ok(!b.deathSaves[a.id]);
+  b.frame.action=false;
+  assert.match(option().reason,/Rest/);
+  assert.throws(()=>act(b,cmd,1,pc),/Rest/);
+  b.resources=recoverAbilities(b.resources,false,"2014");
+  assert.equal(option().reason,undefined);
+});
+test("Preserve Life rejects stale or oversized allocations, missing symbols, dead allies and unsupported sheets atomically",()=>{
+  for(const scenario of ["total","duplicate","half","range","dead","empty","hands","other","preview","spent","invalid"]){
+    const {b,a}=patient(),pc=lifeCleric(2);
+    let cmd=distribute(["player",2],[a.id,2]);
+    if(scenario==="total")cmd=distribute([a.id,6],["player",5]);
+    if(scenario==="duplicate")cmd=distribute([a.id,2],[a.id,2]);
+    if(scenario==="half"){b.maxHp=23;b.frame.hp=10;}
+    if(scenario==="range")a.position={q:7,r:0};
+    if(scenario==="dead")b.deathSaves[a.id]=fallen(0,3);
+    if(scenario==="empty")pc.inventory[0].quantity=0;
+    if(scenario==="hands")pc.equipment={mainHand:{name:"Mace",type:"weapon"},offHand:{name:"Shield",type:"shield"}};
+    if(scenario==="other")pc.subclass="Light Domain";
+    if(scenario==="preview")b.rules.edition="2024";
+    if(scenario==="spent")b.frame.action=true;
+    if(scenario==="invalid")cmd.id="divine:channelDivinity";
+    const before=structuredClone(b);
+    assert.throws(()=>act(b,cmd,1,pc),RangeError,scenario);
+    assert.deepEqual(b,before);
+  }
+});
+
+test("Preserve Life shares Turn Undead uses at cleric 2, 6 and 18 and refreshes after either rest",()=>{
+  for(const [level,limit] of [[2,1],[6,2],[18,3]]){
+    const {b}=patient(),pc=lifeCleric(level);
+    b.monsters[0].template="zombie";
+    const options=()=>featureOptions(pc,b);
+    const turn="divine:channelDivinity",preserve="divine:preserveLife";
+    const command=distribute(["player",1]);
+    act(b,{kind:"feature",id:turn},20,pc);
+    for(let i=1;i<limit;i++){
+      b.frame.action=false;
+      act(b,command,1,pc);
+    }
+    b.frame.action=false;
+    assert.equal(b.resources.features.channelDivinity,limit);
+    for(const id of [turn,preserve])assert.match(options().find(o=>o.id===id).reason,/Rest/);
+    const used=structuredClone(b.resources);
+    for(const long of [true,false]){
+      b.resources=recoverAbilities(used,long,"2014");
+      assert.equal(b.resources.features.channelDivinity,undefined);
+      for(const id of [turn,preserve])assert.equal(options().find(o=>o.id===id).reason,undefined);
+    }
+  }
+});
+test("2014 field healing upcasts Supreme Healing without rolling or granting Blessed Healer for self",()=>{
+  const pc=lifeCleric(17);
+  const receipt=care(pc,{hp:1,spent:0},{edition:"2014",action:{kind:"cast",spell:"Cure Wounds",tier:3}},
+    ()=>assert.fail("No die for maximum healing"));
+  assert.equal(receipt.vitals.hp,1+24+3+5);
+  assert.deepEqual(pc.spells.slotsUsed,{3:1});
+  assert.ok(!receipt.events.some(e=>e.message?.includes("Blessed Healer")));
+});
+test("a held Cure Wounds applies Life Domain only on release, including after a saved interrupt",()=>{
+  const {b,a}=patient(),pc=lifeCleric(8);
+  a.currentHp=1;
+  delete b.deathSaves;
+  a.position={q:1,r:0};
+  b.frame.enemies[0].position={q:2,r:0};
+  b.initiative.combatants.push(b.initiative.combatants.splice(1,1)[0]);
+  act(b,{kind:"readySpell",trigger:"allyHit",spell:"Cure Wounds",tier:2,range:5},1,pc);
+  assert.equal(b.frame.hp,10);
+  assert.equal(a.currentHp,1);
+  b.effects={hidden:20};
+  act(b,"end",1,pc);
+  act(b,"advance",19,pc);
+  assert.equal(b.opportunity?.healing,"allyHit");
+  const copy=JSON.parse(JSON.stringify(b));
+  act(copy,{kind:"opportunity",choice:"strike"},1,pc);
+  assert.equal(copy.frame.party[0].currentHp,2+3+4);
+  assert.equal(copy.frame.hp,14);
+  assert.deepEqual(pc.spells.slotsUsed,{2:1});
+});

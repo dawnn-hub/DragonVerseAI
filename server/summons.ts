@@ -33,7 +33,7 @@ export function summonProfile(b:Battle,a:Actor):Companion|undefined{
   if(!b.summons?.ids.includes(a.id))return;
   const m=form(b);
   return {id:a.id,name:summonName(b,a.id),class:"Beast",level:1,portrait:undefined,description:"Conjured fey",
-    maxHp:m.hitPoints,ac:m.armorClass,attacks:m.attacks,abilities:[m.knockdown?"Pack Tactics":"Multiattack",m.keen],preparedSpells:[],knownCantrips:[]};
+    maxHp:m.hitPoints,ac:m.armorClass,attacks:m.attacks,abilities:[m.pounce?"Pounce":m.knockdown?"Pack Tactics":"Multiattack",m.keen],preparedSpells:[],knownCantrips:[]};
 }
 export function summonSave(b:Battle,a:Actor,stat:string){
   if(!b.summons?.ids.includes(a.id))return;
@@ -177,7 +177,10 @@ export function tickSummons(b:Battle,r:Engine){
 }
 
 // A reaction allows only a single melee attack. Bears prefer Claws to Bite.
-export function summonStrike(b:Battle,hero:Character,a:Actor,t:Actor,r:Engine,weapon=form(b).attacks.at(-1)!){
+function primary(m:ReturnType<typeof summonForm>){
+  return m.pounce?m.attacks.find(w=>w.name===m.pounce!.primary)!:m.attacks.at(-1)!;
+}
+export function summonStrike(b:Battle,hero:Character,a:Actor,t:Actor,r:Engine,weapon=primary(form(b)),pouncing=false){
   const m=form(b),def=b.monsters.find(x=>x.id===t.id)!;
   const pack=m.knockdown&&[...allies(b),{...observer(b),currentHp:b.frame.hp}].some(x=>x.id!==a.id&&x.currentHp>0&&
     !cannotAct(active(x.conditions))&&hexDistance(x.position,t.position)===1);
@@ -188,12 +191,17 @@ export function summonStrike(b:Battle,hero:Character,a:Actor,t:Actor,r:Engine,we
   a.conditions=a.conditions.filter(c=>c.id!=="invisibility");
   if(!hit.hit)return;
   monsterDamage(b,t)(r,[{name:weapon.name,dice:weapon.damage,type:weapon.damageType,magic:b.summons?.mighty}],{critical:hit.critical});
-  if(!m.knockdown)return;
+  const dc=pouncing?m.pounce?.dc:m.knockdown;
+  if(!dc||!t.currentHp)return;
   const foe=MONSTER_REGISTRY[def.template];
-  if(t.currentHp&&!foe.conditionImmunities.includes("prone")&&!active(t.conditions).has("prone")&&
-    !r.save(def.name+" · Bite","str",foe.savingThrows?.str??getAbilityMod(foe.abilityScores.str),m.knockdown,t.conditions)){
+  if(!foe.conditionImmunities.includes("prone")&&!active(t.conditions).has("prone")&&
+    !r.save(def.name+(pouncing?" · Pounce":" · Bite"),"str",foe.savingThrows?.str??getAbilityMod(foe.abilityScores.str),dc,t.conditions)){
     t.conditions.push({id:"prone",name:"Prone",source:a.id,duration:-1});
     log(r.events,def.name+" knocked prone");
+  }
+  if(pouncing&&active(t.conditions).has("prone")&&!active(a.conditions).has("slow")){
+    log(r.events,summonName(b,a.id)+" · Pounce · bonus action Bite");
+    summonStrike(b,hero,a,t,r,m.attacks.find(w=>w.name==="Bite")!);
   }
 }
 
@@ -265,7 +273,11 @@ export function summonTurn(b:Battle,map:Record<string,number>,hero:Character,a:A
   // Moving Between Attacks (2014). One movement pool for the entire
   // Multiattack. After the first strike there is no action left for Dash.
   const attacks=m.attacks;
-  const sequence=ids.has("slow")?attacks.slice(-1):attacks;
+  const sequence=m.pounce||ids.has("slow")?[primary(m)]:attacks;
+  // Pounce requires four completed consecutive hexes on the same axis
+  // toward the target this turn. Never count Dash, difficult-ground cost,
+  // a planned path, or the distance from a previous turn.
+  let dq=0,dr=0,straight=0;
   for(const [index,weapon] of sequence.entries()){
     const focus=order?.order==="focus"&&b.frame.enemies.find(e=>e.id===order.target&&e.currentHp);
     const targets=b.frame.enemies.filter(e=>e.currentHp>0&&(!focus||e===focus)&&!charmedBy(b,a,e.id));
@@ -318,6 +330,11 @@ export function summonTurn(b:Battle,map:Record<string,number>,hero:Character,a:A
           }
           speed-=terrain[key(step)];
           const prior=a.position;
+          if(m.pounce){
+            const q=step.q-prior.q,r=step.r-prior.r;
+            straight=dq===q&&dr===r?straight+1:1;
+            dq=q;dr=r;
+          }
           a.position=step;
           zoneEnter(b,hero,r,a.id,prior);
           if(!a.currentHp||cannotAct(active(a.conditions)))return;
@@ -333,6 +350,8 @@ export function summonTurn(b:Battle,map:Record<string,number>,hero:Character,a:A
       if(!index)defend();
       return;
     }
-    summonStrike(b,hero,a,t,r,weapon);
+    const pouncing=b.rules.edition==="2014"&&!!m.pounce&&straight>=4&&!active(a.conditions).has("prone")&&
+      t.position.q===a.position.q+dq&&t.position.r===a.position.r+dr;
+    summonStrike(b,hero,a,t,r,pouncing?attacks.find(w=>w.name==="Claw")!:weapon,pouncing);
   }
 }

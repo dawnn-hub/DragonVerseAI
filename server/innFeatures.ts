@@ -1,6 +1,6 @@
 import {nextCast} from "@shared/rulesEngine/casting";
 import type {Character} from "@shared/schema";
-import {slowLimit,playerSlowed,type Battle,type FeatureOption} from "@shared/rulesEngine/battle";
+import {slowLimit,playerSlowed,type Battle,type FeatureOption,type Command} from "@shared/rulesEngine/battle";
 import type {createResolver} from "@shared/rulesEngine/resolution";
 import {divineOptions,divineFeature} from "./divineFeatures";
 import {primalOptions,primalFeature} from "./primalFeatures";
@@ -43,7 +43,8 @@ export function featureOptions(hero:Character,b:Battle,terrain?:Record<string,nu
   });
 }
 
-export function runFeature(hero:Character,b:Battle,id:string,r:ReturnType<typeof createResolver>,terrain?:Record<string,number>){
+export function runFeature(hero:Character,b:Battle,id:string,r:ReturnType<typeof createResolver>,terrain?:Record<string,number>,
+  allocation?:Extract<Command,{kind:"feature"}>["allocation"]){
   // Rebuild from the locked sheet. Never trust labels, targets or costs in a saved menu.
   const option=featureOptions(hero,b,terrain).find(item=>item.id===id);
   if(id.startsWith("mount:")&&option&&!option.reason){
@@ -68,7 +69,7 @@ export function runFeature(hero:Character,b:Battle,id:string,r:ReturnType<typeof
   b.resources??={wind:false,lay:0,rages:0};
   b.resources.features??={};
   b.effects??={};
-  provider[2](hero,b,id,r);
+  provider[2](hero,b,id,r,allocation);
   if(option.cost==="Bonus")b.frame.bonus=true;
   if(option.cost==="Action")b.frame.action=true;
 }

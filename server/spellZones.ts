@@ -263,12 +263,14 @@ function bindMount(b:Battle,hero:Character,r:Engine,z:Zone){
   }
 }
 
-export function zoneStart(b:Battle,hero:Character,r:Engine,id:string){
+export function zoneStart(b:Battle,hero:Character,r:Engine,id:string,opening=false){
   const z=current(b),turn=b.round+":"+id;
   if(!z||z.turn===turn)return;
   z.turn=turn;
   z.entered=[];
-  if(id==="player"){
+  // An opening turn inside a returning hazard has not spent a new round.
+  // Travel has already charged elapsed time, including any partial round.
+  if(id==="player"&&!opening){
     b.frame.focus!.roundsCast++;
     if(--z.rounds<=0){
       log(r,z.name+" · concentration expires");

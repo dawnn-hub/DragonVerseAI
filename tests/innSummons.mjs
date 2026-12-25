@@ -857,3 +857,89 @@ test("The server forwards the original ambush rolls in enemy order without rerol
   assert.equal(packAmbush("brown_bear",[1,4],checks).surprised,true);
   assert.equal(packAmbush("brown_bear",[4,1],checks).surprised,false);
 });
+
+function hunt(beast,steps=4){
+  const game=setup();
+  const {b,run}=game;
+  run(summon(beast));
+  const a=b.frame.party[0],t=b.frame.enemies[0];
+  a.position={q:3,r:0};
+  t.position={q:4+steps,r:0};
+  if(b.frame.party[1])b.frame.party[1].position={q:2,r:2};
+  run("end");
+  return {...game,a,t};
+}
+for(const [beast,base,hp,mighty,dc,weapon,loss] of [
+  ["tiger",2,37,47,13,"Bite",8],
+  ["saber_toothed_tiger",1,52,66,14,"Claw",13]
+]){
+  test(beast+" uses its 2014 stat block, pack size, senses, Mighty Summoner and travel ledger",()=>{
+    const {b,run,pc}=setup();
+    const m=summonForm(beast);
+    assert.equal(m.darkvision,base===2?60:undefined);
+    assert.equal(m.hitPoints,hp);
+    assert.equal(m.pounce.dc,dc);
+    assert.equal(m.armorClass,12);
+    assert.equal(m.speed.walk,40);
+    pc.subclass="Circle of the Shepherd";
+    run(summon(beast,9));
+    assert.equal(b.frame.party.length,4*base);
+    const [a]=b.frame.party;
+    assert.deepEqual(summonProfile(b,a).abilities,["Pounce","Keen Smell"]);
+    assert.equal(a.currentHp,mighty);
+    a.currentHp--;
+    const saved=JSON.parse(JSON.stringify(leaveSummons(b,1000)));
+    const next=setup();
+    enterSummons(next.b,next.map,saved,1010,createResolver(()=>10));
+    assert.equal(next.b.summons.beast,beast);
+    assert.equal(next.b.frame.party[0].currentHp,mighty-1);
+    assert.equal(next.b.initiative.combatants.find(c=>c.id===a.id).maxHp,mighty);
+    assert.equal(next.b.frame.party.length,4*base);
+  });
+  test(beast+" Pounce requires a straight 20 ft approach and a hit, grants a bonus Bite against a prone victim and replays",()=>{
+    const {b,map,pc,run,t}=hunt(beast);
+    const loaded=JSON.parse(JSON.stringify(b));
+    const dice=()=>{
+      const faces=[10,1,10,10];
+      return n=>n===20?faces.shift():1;
+    };
+    const events=run("advance",dice());
+    assert.deepEqual(advanceBattle(loaded,map,pc,{kind:"advance"},dice()).events,events);
+    assert.deepEqual(JSON.parse(JSON.stringify(loaded)),JSON.parse(JSON.stringify(b)));
+    assert.equal(t.currentHp,90-loss);
+    assert.ok(t.conditions.some(c=>c.id==="prone"));
+    const attacks=events.filter(e=>e.kind==="attack");
+    assert.equal(attacks.length,2);
+    assert.match(attacks[0].message,/Claw → Ogre/);
+    assert.match(attacks[1].message,/Bite → Ogre/);
+    assert.ok(events.some(e=>e.message?.includes("bonus action Bite")));
+    assert.ok(events.some(e=>e.kind==="save"&&e.message.includes("DC "+dc)));
+    assert.ok(events.some(e=>e.kind==="roll"&&e.name.includes("Bite")&&e.faces.length===2));
+  });
+  test(beast+" allows no free attack after a miss, successful save, Slow, short or bent approach, Dash or lethal claw",()=>{
+    for(const mode of ["miss","save","slow","short","bent","dash","kill","adjacent"]){
+      const {a,t,map,run}=hunt(beast,mode==="short"?3:mode==="adjacent"?0:mode==="dash"?9:4);
+      if(mode==="short")map["4,0"]=10;
+      if(mode==="bent")delete map["5,0"];
+      if(mode==="slow")a.conditions.push({id:"slow",name:"Slow",source:"e",duration:2});
+      if(mode==="kill")t.currentHp=1;
+      const faces=[mode==="miss"?1:10,mode==="save"?20:1];
+      const events=run("advance",n=>n===20?faces.shift()??10:1);
+      const attacks=events.filter(e=>e.kind==="attack");
+      assert.equal(attacks.length,mode==="dash"?0:1,mode);
+      if(["short","bent","adjacent"].includes(mode))assert.match(attacks[0].message,new RegExp(weapon+" →"),mode);
+      assert.equal(t.conditions.some(c=>c.id==="prone"),mode==="slow",mode);
+      assert.equal(events.some(e=>e.kind==="save"&&e.message.includes("Pounce")),mode==="slow"||mode==="save",mode);
+    }
+  });
+  test(beast+" makes just one melee attack on a reaction, even against a prone creature",()=>{
+    const {b,pc,a,t}=hunt(beast,0);
+    t.conditions.push({id:"prone",name:"Prone",source:"player",duration:-1});
+    const r=createResolver(n=>Math.min(10,n));
+    companionReactions(b,t,{q:5,r:0},{id:"player",position:b.position},r,pc);
+    assert.deepEqual(b.spentReactions,[a.id]);
+    const attacks=r.events.filter(e=>e.kind==="attack");
+    assert.equal(attacks.length,1);
+    assert.match(attacks[0].message,new RegExp(weapon+" →"));
+  });
+}

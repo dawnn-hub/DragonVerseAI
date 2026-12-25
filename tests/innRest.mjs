@@ -543,3 +543,68 @@ console.log("2014 Pact recovery respects custom grants and invalid Arcane Recove
     assert.match(messages.at(-1).description,/Arcane Recovery/);
   }finally{globalThis.fetch=original}
 }
+
+// The 2014 minimum applies to the total, and a second pendant never
+// doubles it again. Roll records keep the actual die and modifier.
+const pendant={id:"pendant",name:"Periapt of Wound Closure",equipped:true,attuned:true};
+{
+  const roll=(pc,face,edition="2014",song=0,hp=1)=>care(pc,{hp,spent:0,rest:"camp",song},
+    {edition,action:{kind:"die",rest:"camp",expected:0}},s=>s===6?2:face);
+  const sturdy={...bard,con:16,classFeatures:{feats:["Durable"]}};
+  assert.equal(roll(sturdy,1).vitals.hp,7);
+  assert.equal(roll(sturdy,8).vitals.hp,12);
+  assert.equal(roll({...sturdy,con:8},1).vitals.hp,3);
+  const wearer={...sturdy,inventory:[pendant,{...pendant,id:"other"}]};
+  const combined=roll(wearer,1,"2014",6);
+  assert.equal(combined.vitals.hp,1+2*6+2);
+  assert.equal(combined.vitals.spent,1);
+  assert.equal(combined.vitals.song,0);
+  assert.deepEqual(combined.events.filter(e=>e.kind==="roll").map(e=>e.total),[4,2]);
+  assert.equal(roll(wearer,8).vitals.hp,1+2*(8+3));
+  assert.equal(roll(wearer,1,"2024").vitals.hp,5);
+  const max=restVitals(wearer,{hp:1,spent:0},true,"2014","night").hp;
+  assert.equal(roll(wearer,8,"2014",6,max-1).vitals.hp,max);
+  for(const invalid of [{equipped:false},{attuned:false},{quantity:0},{name:"Periapt of Health"}]){
+    const pc={...sturdy,inventory:[{...pendant,...invalid}],equipment:{neck:pendant}};
+    assert.equal(roll(pc,1).vitals.hp,7);
+  }
+  const multiclass={...wearer,classFeatures:{classLevels:{bard:3,fighter:2}}};
+  const spend=care(multiclass,{hp:1,rest:"camp",spent:2,spentByDie:{8:1,10:1}},
+    {edition:"2014",action:{kind:"die",sides:10,rest:"camp",expected:2}},()=>2);
+  assert.equal(spend.vitals.hp,11);
+  assert.deepEqual(spend.vitals.spentByDie,{8:1,10:2});
+}
+console.log("Durable and attuned Periapt recovery apply once to the chosen Hit Die, excluding Song of Rest.");
+
+import {deathSave,fall} from "../server/actorTurns.ts";
+{
+  const pc={...bard,inventory:[pendant]};
+  const initial={rules:{edition:"2014"},frame:{hp:0,party:[],conditions:[]},
+    deathSaves:{player:{successes:1,failures:2,stable:false,dead:false}},
+    initiative:{combatants:[{id:"player",name:pc.name}]}};
+  const state=structuredClone(initial);
+  const r=createResolver(()=>assert.fail("Wearer is stable before the death save"));
+  assert.equal(deathSave(state,"player",r,pc),false);
+  assert.equal(state.frame.hp,0);
+  assert.deepEqual(state.deathSaves.player,{successes:0,failures:0,stable:true,dead:false});
+  assert.match(r.events[0].message,/Periapt/);
+  fall(state,"player",4,20,r,true);
+  assert.equal(state.deathSaves.player.failures,1);
+  assert.ok(!state.deathSaves.player.stable);
+  const reloaded=JSON.parse(JSON.stringify(state));
+  deathSave(reloaded,"player",r,pc);
+  assert.ok(reloaded.deathSaves.player.stable);
+  fall(reloaded,"player",20,20,r,true);
+  deathSave(reloaded,"player",r,pc);
+  assert.ok(reloaded.deathSaves.player.dead);
+  for(const reason of ["unattuned","preview"]){
+    const replay=structuredClone(initial),hero=structuredClone(pc);
+    if(reason==="unattuned")hero.inventory[0].attuned=false;
+    else replay.rules.edition="2024";
+    const resolver=createResolver(()=>1,replay.rules);
+    deathSave(replay,"player",resolver,hero);
+    assert.ok(replay.deathSaves.player.dead);
+    assert.equal(resolver.events.filter(e=>e.kind==="roll").length,1);
+  }
+}
+console.log("Periapt stabilizes a dying wearer before the save, never prevents death from later damage.");

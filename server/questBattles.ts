@@ -50,7 +50,7 @@ export function registerBattles(app:Express,auth:RequestHandler){
           const now=gameMs(ledger?.clock,Date.now()*GAME_TIME_SCALE);
           const {battle,terrain,events}=createBattle(hero,init,die,enterEffects(hero,ledger?.vitals,now),{now,pack:ledger?.vitals?.pack,zoneEffect:ledger?.vitals?.zoneEffect});
           await tx.insert(battles).values({id:battle.id,characterId,state:battle,terrain});
-          const update={resources:init.resources,vitals:{ongoing:ledger?.vitals?.ongoing,zoneEffect:init.rules.edition==="2024"?ledger?.vitals?.zoneEffect:undefined,pack:init.rules.edition==="2024"?ledger?.vitals?.pack:undefined,...recordParty(battle,ledger?.vitals,die,events),spentByDie:ledger?.vitals?.spentByDie,hp:battle.frame.hp,spent:ledger?.vitals?.spent??Math.min(hero.level,init.spentDice??0)},activeBattle:battle.id,lastRequest:null,lastLong:null};
+          const update={resources:init.resources,vitals:{ongoing:ledger?.vitals?.ongoing,zoneEffect:init.rules.edition==="2024"?ledger?.vitals?.zoneEffect:undefined,pack:init.rules.edition==="2024"?ledger?.vitals?.pack:undefined,...recordParty(battle,ledger?.vitals,die,events),spentByDie:ledger?.vitals?.spentByDie,hp:battle.frame.hp,spent:ledger?.vitals?.spent??Math.min(hero.level,init.spentDice??0)},activeBattle:battle.phase==="lost"?null:battle.id,lastRequest:null,lastLong:null};
           await tx.insert(innRecovery).values({characterId,...update})
             .onConflictDoUpdate({target:innRecovery.characterId,set:update});
           const result={battle,events,checkpoint:init.checkpoint};

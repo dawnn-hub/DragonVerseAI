@@ -9,7 +9,7 @@ import {mountedOptions,mountedCommand,mountedAllowed,mountedCheck} from "./mount
 import {guardTiers} from "./counterspell";
 import {warOptions,readySpell,readyOptions,cancelReadiedSpell} from "./readiedSpell";
 import {mageShield} from "./counterspell";
-import {cleanupZone,escapeZone,spikeTerrain,checkWitchBolt,moveZone,zoneEnter} from "./spellZones";
+import {cleanupZone,escapeZone,spikeTerrain,checkWitchBolt,moveZone,zoneEnter,zoneStart} from "./spellZones";
 import {completeCast,hasInvocation,stopFocus} from "./battleSpells";
 import {determineSurprise} from "./ambush";
 import {spendAmmunition} from "./ammunition";
@@ -215,6 +215,18 @@ export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["
   syncCourage(battle,hero);
   const controller=encounterBoss(battle,terrain,hero,roller);
   controller?.beforeTurn();
+  // Automatic actors run zoneStart in runActor. When the hero wins
+  // initiative, the first client command otherwise skips this boundary.
+  if(battle.phase==="player"&&battle.spellZone){
+    zoneStart(battle,hero,roller,"player",true);
+    const turn=combatants.find(t=>t.type==="player")!;
+    turn.currentHp=battle.frame.hp;
+    turn.isActive=turn.currentHp>0;
+    if(defeated(battle)){
+      battle.phase="lost";
+      battle.initiative.isPlayerTurn=false;
+    }
+  }
   controller?.phases();
   battle.dispelTargets=dispelTargets(battle,hero);
   battle.mounts=mountedOptions(hero,battle);
@@ -260,6 +272,7 @@ export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Charac
 function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Command,die:Die,travel?:Travel):Receipt{
   // Route the combat feature menu through the same server-only completion
   // checks. A browser cannot submit a new spell, tier, target or price.
+  if(c.kind==="feature"&&c.allocation&&c.id!=="divine:preserveLife")throw new RangeError("Unexpected healing allocation");
   if(c.kind==="feature"&&c.id==="finish-cast")c={kind:"completeCast"};
   if(b.rules.edition==="2014"&&c.kind==="feature"&&c.id.startsWith("divine:spare:"))
     c={kind:"cast",spell:"Spare the Dying",tier:0,target:c.id.slice("divine:spare:".length)};
@@ -343,7 +356,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
         mountedCommand(raw,b,c,events);
       }else if(c.kind==="feature"){
         const r=createResolver(die,{...defaults,...b.rules});
-        runFeature(hero,b,c.id,r,terrain);
+        runFeature(hero,b,c.id,r,terrain,c.allocation);
         if(b.effects?.dismountLanding&&b.walk)r.events.push(...walkHero(b,terrain,hero,die));
         events=r.events;
       }else if(c.kind==="shove"||c.kind==="grapple"){

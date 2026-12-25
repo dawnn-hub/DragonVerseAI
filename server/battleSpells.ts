@@ -1,3 +1,4 @@
+import {lifeLevel,restorativeRoll} from "./lifeDomain";
 import {expireFocus} from "./opportunity";
 import {charmedBy,playerSlowed,slowLimit} from "@shared/rulesEngine/battle";
 import {conjure,summonSpaces} from "./summons";
@@ -492,7 +493,9 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
   }
   self.conditions=f.conditions;
   const heal=spell.healing&&calculateSpellHealing(spell,tier,mod);
-  const amount=heal?Math.max(0,r.roll(name,heal.sides,heal.dice,heal.bonus).total):0;
+  const life=heal?lifeLevel(hero,b):0;
+  const amount=heal?restorativeRoll(r,name,heal,tier,life):0;
+  let healedAnother=false;
   const dice=damage&&calculateSpellDamage(spell,tier,hero.level,mod);
   if(dice&&name==="toll the dead"&&target.currentHp>=b.monsters.find(m=>m.id===target.id)!.maxHp)dice.sides=8;
   const pushed=name==="thunderwave"&&b.rules.edition==="2014"?new Set<string>():undefined;
@@ -553,6 +556,7 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
     }else if(heal){
       const gain=Math.min(amount,info.maxHp-a.currentHp);
       a.currentHp+=gain;
+      if(gain>0&&a!==self)healedAnother=true;
       if(gain&&b.deathSaves)delete b.deathSaves[a.id];
       log(info.name+" recovers "+gain+" HP");
     }else if(status){
@@ -660,6 +664,12 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
       }
       log(def.name+" · "+a.currentHp+" HP remaining");
     }
+  }
+  // Blessed Healer applies once to the cast even if several allies recover.
+  if(healedAnother&&tier>0&&life>=6){
+    const gain=Math.min(2+tier,Math.max(0,b.maxHp-self.currentHp));
+    self.currentHp+=gain;
+    if(gain)log("Blessed Healer · "+hero.name+" regains "+gain+" HP");
   }
   f.hp=self.currentHp;
   if(friend)f.conditions=self.conditions;

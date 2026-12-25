@@ -22,7 +22,7 @@ try{
   const {id}=await api("characters",{name:"Fern",level:10,class:"wizard",race:"human",int:18,dex:18,con:20});
   // Force first initiative in this fixture. A random enemy hit could correctly
   // break concentration before travel and obscure a replay bug.
-  await db.update(characters).set({spells:{prepared:["Wall of Force","Fog Cloud"],slotsMax:{1:4,5:2},slotsUsed:{}},
+  await db.update(characters).set({spells:{prepared:["Wall of Force","Fog Cloud","Cloud of Daggers"],slotsMax:{1:4,2:3,5:2},slotsUsed:{}},
     classFeatures:{feats:["Alert"]},inventory:[],equipment:{ring1:{name:"Test ring",initiativeBonus:30}}}).where(eq(characters.id,id));
   const plan=new QuestOrchestrator(convertQuestTemplateToQuestBlock(QUEST_TEMPLATES[0]),10,"road",[10]).getState();
   const enc=plan.encounters[0],root="threshold/"+id,path=root+"/battles";
@@ -68,7 +68,21 @@ try{
   const rest={requestId:uuid(),edition:"2014",long:false};
   assert.deepEqual(await api(root+"/rest",rest),await api(root+"/rest",rest));
   assert.ok(!(await recovery()).zoneEffect);
-  assert.ok(!(await begin()).battle.spellZone);
+  const rested=(await begin()).battle;
+  assert.ok(!rested.spellZone);
   assert.deepEqual(await slots(),{1:1,5:1});
-  console.log("Wall shape, dismissal, slot and fog expiry survived replay, re-entry and rest.");
+  const blade=await submit(rested,{kind:"cast",spell:"Cloud of Daggers",tier:2,target:"ground",center:{q:0,r:0}});
+  assert.equal(blade.frame.hp,rested.frame.hp);
+  await submit(blade,{kind:"leave"});
+  // begin() retries the opening command and compares the entire receipt.
+  const {battle:wounded,events:log}=await begin();
+  const damage=log.filter(e=>e.kind==="roll"&&e.name==="cloud of daggers");
+  assert.equal(damage.length,1);
+  assert.equal(wounded.frame.hp,rested.frame.hp-damage[0].total);
+  assert.equal(wounded.initiative.combatants.find(c=>c.type==="player").currentHp,wounded.frame.hp);
+  const resumed=(await api(path+"/"+wounded.id+"?resume=1")).battle;
+  assert.deepEqual(resumed.frame,wounded.frame);
+  assert.equal((await recovery()).hp,wounded.frame.hp);
+  assert.deepEqual(await slots(),{1:1,2:1,5:1});
+  console.log("Wall geometry, fog expiry and opening Cloud of Daggers damage persisted once across re-entry and retry.");
 }finally{await db.$client.end()}

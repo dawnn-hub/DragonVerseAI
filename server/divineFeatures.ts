@@ -1,9 +1,10 @@
+import {lifeLevel,preserveOption,restoreLife} from "./lifeDomain";
 import {dying} from "./firstAid";
 import {spellBudget} from "@shared/rulesEngine/casting";
 import {componentFailure} from "@shared/rulesEngine/components";
 import {getRacialTraits,type Character,type CharacterProficiencies} from "@shared/schema";
 import {resolveCharacter} from "@shared/rulesEngine/character";
-import type {Battle,FeatureOption,Frame} from "@shared/rulesEngine/battle";
+import type {Battle,FeatureOption,Frame,Command} from "@shared/rulesEngine/battle";
 import {active,cannotAct,type createResolver,type Status} from "@shared/rulesEngine/resolution";
 import {coverBetween} from "@shared/rulesEngine/cover";
 import {hexDistance} from "@shared/combatAI";
@@ -73,6 +74,7 @@ export function divineOptions(hero:Character,b:Battle):FeatureOption[]{
   if(legacy&&cleric>=2){
     add("channelDivinity","Turn Undead","Action",1+Number(cleric>=6)+Number(cleric>=18),
       active(b.frame.conditions).has("silenced")?"Silenced":!turnTargets(b).length?"No undead in range":undefined);
+    if(lifeLevel(hero,b))result.push(preserveOption(hero,b,cleric,1+Number(cleric>=6)+Number(cleric>=18)-spent(b,"channelDivinity")));
     if(cleric>=10)add("divineIntervention","Divine Intervention · Mass Heal","Action",1);
   }
   if(bard){
@@ -83,11 +85,17 @@ export function divineOptions(hero:Character,b:Battle):FeatureOption[]{
   return result;
 }
 
-export function divineFeature(hero:Character,b:Battle,id:string,r:Engine){
+export function divineFeature(hero:Character,b:Battle,id:string,r:Engine,
+  allocation?:Extract<Command,{kind:"feature"}>["allocation"]){
   const option=divineOptions(hero,b).find(o=>o.id===id);
   if(!option||option.reason)throw new RangeError("Divine or bard feature unavailable");
   const [,key,target,index]=id.split(":"),f=b.frame;
   const {levels:{cleric,bard},hero:pc}=resolveCharacter(hero);
+  if(option.preserveLife){
+    restoreLife(b,r,option.preserveLife,allocation);
+    spend(b,"channelDivinity");
+    return;
+  }
   if(key==="indomitable"){
     const e=b.effects??={};
     e.indomitable=e.indomitable?0:1;

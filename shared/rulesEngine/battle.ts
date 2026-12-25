@@ -38,7 +38,8 @@ export const frame=z.object({
 }).strict();
 export type Frame=z.infer<typeof frame>;
 export const command=z.discriminatedUnion("kind",[
-  z.object({kind:z.literal("feature"),id:z.string().min(1).max(512)}).strict(),
+  z.object({kind:z.literal("feature"),id:z.string().min(1).max(512),
+    allocation:z.array(z.object({target:id,amount:z.number().int().min(1).max(100)}).strict()).min(1).max(44).optional()}).strict(),
   z.object({kind:z.literal("advance")}).strict(),
   z.object({kind:z.literal("opportunity"),choice:z.enum(["strike","pass","cast"]),spell:id.optional(),tier:z.number().int().min(0).max(9).optional()}).strict(),
   z.object({kind:z.literal("disengage"),bonus:z.boolean()}).strict(),
@@ -83,7 +84,8 @@ export type PendingHit={
   attacker:string;attack:string;ac:number;total:number;critical:boolean;shield:number|null;dodge:boolean;
   dice:string;damageType:string;proneDC?:number;ghoulClaws?:boolean;
 };
-export type FeatureOption={id:string;label:string;cost:"Action"|"Bonus"|"Free";reason?:string};
+export type FeatureOption={id:string;label:string;cost:"Action"|"Bonus"|"Free";reason?:string;
+  preserveLife?:{pool:number;recipients:{id:string;name:string;hp:number;cap:number}[]}};
 export type MountOption={untrainedBarding?:boolean;ac?:number;barding?:string;guard?:boolean;id:string;name:string;speed:number;hp:number;maxHp:number;large:boolean};
 export type Battle={
   delayedCast?:{command:Extract<Command,{kind:"cast"}>;round:number;source:string;metamagic?:number;grant?:"warlock"};
@@ -123,7 +125,7 @@ export type Battle={
   walk?:Hex[];
   ready?:{trigger?:"afterAttack"|"allyEntry"|"allyHit";weapon:string;reach:number;ranged?:boolean;spell?:string;tier?:number;source?:string};
   readyOptions?:{spell:string;tier:number;range:number}[];
-  spellZone?:{elapsedMs?:number;wall?:ForceWall;boundMount?:boolean;name:string;center:Hex;tier:number;dc:number;rounds:number;entered:string[];turn?:string;target?:string;reach?:number;burning?:Record<string,{round:number;index:number}>;burned?:string[];unaware?:string[];exempt?:string[];damageType?:string};
+  spellZone?:{elapsedMs?:number;wall?:ForceWall;boundMount?:boolean;name:string;center:Hex;tier:number;dc:number;rounds:number;entered:string[];turn?:string;target?:string;reach?:number;burning?:Record<string,{round:number;index:number;elapsedMs?:number}>;burned?:string[];unaware?:string[];exempt?:string[];damageType?:string};
   guardTiers?:number[];
   dispelTargets?:{id:string;name:string;spells:string[]}[];
   counter?:{cube?:Hex;targets?:string[];target?:string;targetName?:string;center?:Hex;caster:string;name:string;spell:string;tier:number;tiers:number[];shield?:number};

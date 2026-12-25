@@ -1,7 +1,7 @@
 import {MONSTER_REGISTRY,type MonsterRegistryEntry} from "../monsterRegistry";
 
 // The Inn DM offers these 2014 stat blocks at each Conjure Animals tier.
-export const beasts=["polar_bear","dire_wolf","black_bear","wolf","brown_bear","giant_badger"] as const;
+export const beasts=["polar_bear","dire_wolf","black_bear","wolf","brown_bear","giant_badger","tiger","saber_toothed_tiger"] as const;
 export type Beast=typeof beasts[number];
 const baseCount={"2":1,"1":2,"1/2":4,"1/4":8};
 export function packSize(beast:Beast,tier:number){
@@ -14,6 +14,7 @@ export function summonLabel(beast:Beast,tier:number){
 
 type Profile=Pick<MonsterRegistryEntry,"name"|"hitDice"|"hitPoints"|"armorClass"|"speed"|"abilityScores"|"attacks">&{
   passivePerception:number;keen:"Keen Smell"|"Keen Hearing and Smell";
+  pounce?:{dc:number;primary:"Claw"|"Bite"};
   cr:keyof typeof baseCount;darkvision?:number;knockdown?:number;plural:string;portraitPath?:string;
 };
 // Basic Rules (2014), monster stat blocks. Keep summoned stat blocks
@@ -24,6 +25,26 @@ const forms:Record<Beast,Profile>={
     keen:"Keen Hearing and Smell",cr:"1/4",knockdown:11,plural:"Wolves"},
   dire_wolf:{...MONSTER_REGISTRY.dire_wolf,passivePerception:MONSTER_REGISTRY.dire_wolf.senses.passivePerception,
     keen:"Keen Hearing and Smell",cr:"1",knockdown:13,plural:"Dire Wolves"},
+  tiger:{
+    passivePerception:13,keen:"Keen Smell",darkvision:60,pounce:{dc:13,primary:"Bite"},
+    cr:"1",name:"Tiger",plural:"Tigers",armorClass:12,hitPoints:37,hitDice:"5d10+10",speed:{walk:40},
+    abilityScores:{str:17,dex:15,con:14,int:3,wis:12,cha:8},
+    attacks:[
+      {name:"Bite",toHit:5,damage:"1d10+3",damageType:"piercing",range:melee},
+      {name:"Claw",toHit:5,damage:"1d8+3",damageType:"slashing",range:melee}
+    ]
+  },
+  // The 2014 saber-toothed tiger has a printed +5 on both damage rolls
+  // and no darkvision. Neither is derived from the ordinary tiger.
+  saber_toothed_tiger:{
+    passivePerception:13,keen:"Keen Smell",pounce:{dc:14,primary:"Claw"},
+    cr:"2",name:"Saber-Toothed Tiger",plural:"Saber-Toothed Tigers",armorClass:12,hitPoints:52,hitDice:"7d10+14",speed:{walk:40},
+    abilityScores:{str:18,dex:14,con:15,int:3,wis:12,cha:8},
+    attacks:[
+      {name:"Bite",toHit:6,damage:"1d10+5",damageType:"piercing",range:melee},
+      {name:"Claw",toHit:6,damage:"2d6+5",damageType:"slashing",range:melee}
+    ]
+  },
   giant_badger:{
     passivePerception:11,keen:"Keen Smell",
     cr:"1/4",name:"Giant Badger",plural:"Giant Badgers",armorClass:10,hitPoints:13,hitDice:"2d8+4",
