@@ -1,3 +1,4 @@
+import {QUEST_TEMPLATES as innQuests} from "@shared/innQuests";
 import {registerBattles} from "./questBattles";
 import {spendSlot} from "./spellSlots";
 import {registerStrikes} from "./weaponStrikes";
@@ -5030,7 +5031,8 @@ export async function registerRoutes(
         return;
       }
       
-      const updatedSession = await storage.updateThresholdSession(existingSession.id, req.body);
+      const {bossesSlain:ignored,...changes}=req.body;
+      const updatedSession = await storage.updateThresholdSession(existingSession.id, changes);
       res.json({ session: updatedSession });
     } catch (error) {
       console.error("Threshold update error:", error);
@@ -5161,7 +5163,9 @@ export async function registerRoutes(
       let updated = false;
       const targetLower: string = objectiveTarget.toLowerCase().trim();
       
+      const inn=innQuests.some(t=>t.id===questId);
       for (const obj of quest.objectives) {
+        if(inn&&(obj.type==="boss"||obj.type==="kill"))continue;
         const questTargetLower: string = obj.target.toLowerCase().trim();
         // Exact match
         if (questTargetLower === targetLower) {
@@ -5413,59 +5417,9 @@ export async function registerRoutes(
     }
   });
 
-  // Record boss kill (for meta-progression)
-  app.post("/api/threshold/:characterId/boss-killed", isAuthenticated, async (req: any, res) => {
-    try {
-      const userId = req.session.userId;
-      const { characterId } = req.params;
-      const { bossId, questId, rewards } = req.body;
-      
-      const character = await storage.getCharacter(characterId);
-      if (!character) {
-        res.status(404).json({ error: "Character not found" });
-        return;
-      }
-      
-      if (character.userId !== userId) {
-        res.status(403).json({ error: "Access denied" });
-        return;
-      }
-      
-      const session = await storage.getOrCreateThresholdSession(characterId);
-      
-      const bossesSlain = (session.bossesSlain as string[]) || [];
-      if (!bossesSlain.includes(bossId)) {
-        bossesSlain.push(bossId);
-      }
-      
-      const completedQuests = (session.completedQuests as string[]) || [];
-      if (questId && !completedQuests.includes(questId)) {
-        completedQuests.push(questId);
-      }
-      
-      // Clear active quest and add rewards
-      const newGold = session.gold + (rewards?.gold || 0);
-      
-      const updatedSession = await storage.updateThresholdSession(session.id, {
-        bossesSlain,
-        completedQuests,
-        gold: newGold,
-        activeQuestId: null,
-        currentZoneIndex: 0,
-        currentMapData: null,
-        playerPosition: null,
-      });
-      
-      // Add XP to character if provided
-      if (rewards?.xp) {
-        await storage.addExperience(characterId, rewards.xp);
-      }
-      
-      res.json({ session: updatedSession, bossSlain: bossId });
-    } catch (error) {
-      console.error("Boss killed error:", error);
-      res.status(500).json({ error: "Failed to record boss kill" });
-    }
+  // Only a committed Inn victory can record a boss defeat.
+  app.post("/api/threshold/:characterId/boss-killed",isAuthenticated,(_req,res)=>{
+    res.status(410).json({message:"Boss progress is recorded by the encounter."});
   });
 
   // Game Session Routes

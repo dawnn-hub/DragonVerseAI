@@ -1,5 +1,5 @@
 import {hexDistance} from "@shared/combatAI";
-import {MONSTER_REGISTRY} from "@shared/monsterRegistry";
+import {MONSTER_REGISTRY} from "@shared/innMonsters";
 import {coverBetween,visible,litOrInRange} from "@shared/rulesEngine/cover";
 import {active,cannotAct} from "@shared/rulesEngine/resolution";
 import type {Battle,Frame} from "@shared/rulesEngine/battle";

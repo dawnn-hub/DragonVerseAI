@@ -6,7 +6,7 @@ import {calculateACWithBreakdown,getAbilityMod,getProficiencyBonus} from "@share
 import {hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {BUFF_REGISTRY,SPELL_TO_BUFF_MAP} from "@shared/data/buffRegistry";
 import {getSpellByName} from "@shared/data/spellRegistry";
-import {MONSTER_REGISTRY} from "@shared/monsterRegistry";
+import {MONSTER_REGISTRY} from "@shared/innMonsters";
 import {nextCast,spellBudget,projectileCount} from "@shared/rulesEngine/casting";
 import {active,cannotAct,type createResolver} from "@shared/rulesEngine/resolution";
 import type {Battle,Command,Frame} from "@shared/rulesEngine/battle";

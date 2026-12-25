@@ -1,11 +1,11 @@
 import type {Battle,Command,Receipt,Setup,Started} from "@shared/rulesEngine/battle";
 
-async function post<T>(url:string,value:unknown):Promise<T>{
+async function post<T>(url:string,value:unknown,timeout=10000):Promise<T>{
   const body=JSON.stringify(value);
   for(let n=0;;n++){
     let response:Response;
     try{
-      response=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body,signal:AbortSignal.timeout(10000)});
+      response=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body,signal:AbortSignal.timeout(timeout)});
     }catch{
       if(!n) continue;
       throw Error("Connection interrupted. Retry the same action.");
@@ -29,7 +29,7 @@ export class BattleLink {
   }
   static async begin(hero:string,setup:Setup){
     const path="/api/threshold/"+hero+"/battles";
-    const start=await post<Started>(path,setup);
+    const start=await post<Started>(path,setup,45000);
     return new BattleLink(path+"/"+start.battle.id,start);
   }
   static async resume(hero:string,id:string){
@@ -56,7 +56,7 @@ export class BattleLink {
   run(round:number,command:Command){
     const task=this.tail.then(async()=>{
       if(["won","lost","left"].includes(this.phase)) return;
-      if(!["leave","advance","react","opportunity"].includes(command.kind)&&(this.phase!=="player"||round!==this.round))
+      if(!["leave","advance","react","opportunity","release"].includes(command.kind)&&(this.phase!=="player"||round!==this.round))
         throw Error("Wait for your turn");
       return this.send(command);
     });

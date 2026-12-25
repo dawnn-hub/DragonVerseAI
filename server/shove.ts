@@ -1,6 +1,6 @@
 import {hexDistance} from "@shared/combatAI";
 import {contest,freeHand,hold,smallHero} from "./grapple";
-import {MONSTER_REGISTRY} from "@shared/monsterRegistry";
+import {MONSTER_REGISTRY} from "@shared/innMonsters";
 import {key,type Battle,type Command} from "@shared/rulesEngine/battle";
 import {active,createResolver,defaults,type Die} from "@shared/rulesEngine/resolution";
 import {attacksPerAction} from "@shared/rulesEngine/strike";

@@ -10,7 +10,7 @@ import {calculateAC,calculateSavingThrow,getAbilityMod,getProficiencyBonus} from
 import {checkFlanking,hexDistance} from "@shared/combatAI";
 import {SPELL_TO_BUFF_MAP} from "@shared/data/buffRegistry";
 import {innParty} from "@shared/innParty";
-import {MONSTER_REGISTRY,type MonsterAttack} from "@shared/monsterRegistry";
+import {MONSTER_REGISTRY,type MonsterAttack} from "@shared/innMonsters";
 import {getAttackCount,getScaledAbilityScores,NPC_CLASS_TEMPLATES} from "@shared/npcCompanions";
 import {getRacialTraits,type Character} from "@shared/schema";
 import {consumeSpellSlot,findLowestAvailableSlot,getSpellSlots} from "@shared/spellcasting";

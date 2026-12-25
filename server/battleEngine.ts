@@ -1,5 +1,5 @@
 import {endClaws} from "./ghoul";
-import {getRacialTraits} from "@shared/schema";
+import {getRacialTraits,RACE_DARKVISION} from "@shared/schema";
 import {attackVision,observer,threatens} from "./battleVision";
 import {monsterDamage} from "./monsterDamage";
 import {reactionWeapon} from "./opportunity";
@@ -16,7 +16,7 @@ import {convertQuestTemplateToQuestBlock} from "../client/src/lib/questAdapter";
 import {QUEST_TEMPLATES} from "@shared/innQuests";
 import {getAbilityMod,calculateMaxHP,walkingSpeed} from "@shared/combatStats";
 import {hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
-import {MONSTER_REGISTRY,convertRegistryToCombatEnemy} from "@shared/monsterRegistry";
+import {MONSTER_REGISTRY} from "@shared/innMonsters";
 import {getScaledAbilityScores,NPC_CLASS_TEMPLATES} from "@shared/npcCompanions";
 import {active,cannotAct,createResolver,defaults,type Die,type Trace} from "@shared/rulesEngine/resolution";
 import {resolveStrike,type StrikeResult} from "@shared/rulesEngine/strike";
@@ -44,7 +44,12 @@ export function createBattle(hero:Character,input:Setup,die:Die){
   }
   const zone=plan.allZones.get(input.zone);
   const encounter=plan.encounterCache.get(input.zone)?.encounters.find(e=>e.id===input.encounter);
-  requireRule(zone&&encounter?.enemies.length&&!input.encounter.startsWith("socket_boss_"),"Unknown encounter");
+  requireRule(zone&&encounter?.enemies.length,"Unknown encounter");
+  if(input.encounter.startsWith("socket_boss_")){
+    const arena=plan.encounterCache.get(input.zone)?.bossEncounter;
+    requireRule(template.bossId&&arena?.bossSpec.monsterId===template.bossId&&
+      encounter.enemies.length===1&&encounter.enemies[0].monsterId===template.bossId,"Invalid boss encounter");
+  }
   requireRule(hexDistance(input.origin,encounter.hexPosition)<=encounter.triggerRadius,"Encounter out of reach");
   const terrain:Record<string,number>={};
   const cells:Hex[]=[];
@@ -78,13 +83,13 @@ export function createBattle(hero:Character,input:Setup,die:Die){
   add("player",hero.name,"player",hero.dex,position,hp,maxHp);
   const monsters:Battle["monsters"]=[];
   const enemies=encounter.enemies.map((e,i)=>{
-    const m=convertRegistryToCombatEnemy(e.monsterId);
+    const m=MONSTER_REGISTRY[e.monsterId];
     requireRule(m,"Missing monster template");
     const id="quest-enemy-"+encounter.id+"-"+i;
-    monsters.push({id,template:e.monsterId,name:m.name,maxHp:m.maxHp,ac:m.ac,resistances:m.resistances,
-      immunities:m.immunities,vulnerabilities:m.vulnerabilities});
+    monsters.push({id,template:e.monsterId,name:m.name,maxHp:m.hitPoints,ac:m.armorClass,resistances:m.damageResistances,xp:m.experiencePoints,
+      immunities:m.damageImmunities,vulnerabilities:m.damageVulnerabilities});
     return add(id,m.name,"enemy",MONSTER_REGISTRY[e.monsterId].abilityScores.dex,
-      spawn({q:e.position.q-input.origin.q,r:e.position.r-input.origin.r}),m.maxHp,m.maxHp);
+      spawn({q:e.position.q-input.origin.q,r:e.position.r-input.origin.r}),m.hitPoints,m.hitPoints);
   });
   const partyResources:Battle["partyResources"]={};
   const roster=innParty(hero.level);
@@ -106,10 +111,12 @@ export function createBattle(hero:Character,input:Setup,die:Die){
   const player=combatants[0].type==="player";
   const sight=sightMap(zone.hexes.values(),input.origin);
   if(zone.biome==="cave"||zone.biome==="dungeon"){
-    const traits=getRacialTraits(hero.subrace||hero.race)??getRacialTraits(hero.race);
+    const darkvision=(name:string)=>getRacialTraits(name)?.darkvision??
+      RACE_DARKVISION[name.trim().toLowerCase().replace(/[ _]+/g,"-")];
+    const playerRange=(hero.subrace?darkvision(hero.subrace):undefined)??darkvision(hero.race)??0;
     const lights=[...zone.hexes.values()].filter(h=>h.object==="torch"||h.pointOfInterest==="camp")
       .map(h=>({q:h.q-input.origin.q,r:h.r-input.origin.r,radius:4}));
-    sight.dark={playerRange:traits?.darkvision??0,lights};
+    sight.dark={playerRange,lights};
   }
   const battle:Battle={sight,speed:walkingSpeed(hero,input.rules.edition),deathSaves,resources:input.resources,id:randomUUID(),partyResources,salt:input.salt,levels:input.levels,quest:input.quest,zone:input.zone,encounter:input.encounter,origin:input.origin,
     mapRevision:createHash("sha256").update(JSON.stringify({terrain,sight})).digest("hex"),rules:input.rules,revision:0,

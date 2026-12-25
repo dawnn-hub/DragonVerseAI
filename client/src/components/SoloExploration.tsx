@@ -1,3 +1,4 @@
+import {INN_BOSSES} from "@shared/innBosses";
 import {litOrInRange,sightMap,traceCover,type SightMap,type Cover} from "@shared/rulesEngine/cover";
 import {reachable,key as movementKey} from "@shared/rulesEngine/battle";
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
@@ -974,6 +975,20 @@ export function SoloExploration({
     if(!combatState)onRest?.(type);
   }, [onRest, combatState]);
   
+  // Follow the existing movement handler so travel costs and encounter
+  // triggers still run on every traversed hex. Never teleport to a boss.
+  const lair=plannedEncounters?.find(e=>!e.triggered&&e.id.startsWith("socket_boss_"));
+  const approachLair=useMemo(()=>{
+    if(!lair||!zone||combatState||zone!==questZone)return;
+    const terrain:Record<string,number>={};
+    for(const h of zone.hexes.values())if(h.isWalkable)terrain[hexKey(h.q,h.r)]=Math.max(1,h.movementCost);
+    for(const cell of reachable(playerPosition,terrain,[],Infinity)){
+      if(hexDistance(cell.pos.q,cell.pos.r,lair.hexPosition.q,lair.hexPosition.r)>lair.triggerRadius)continue;
+      const next=cell.path.slice().reverse().find(h=>hexMovementData.has(hexKey(h.q,h.r)));
+      if(next)return {next,steps:cell.path.length,engage:next===cell.pos};
+    }
+  },[lair,zone,questZone,combatState,playerPosition,hexMovementData]);
+
   const handleHexHover = useCallback((q: number, r: number | null) => {
     if (r === null) {
       setSelectedHex(null);
@@ -1034,6 +1049,13 @@ export function SoloExploration({
         />
       </div>
       
+      {lair&&approachLair&&<button type="button" data-testid="approach-inn-boss"
+        className="absolute z-40 top-3 left-1/2 -translate-x-1/2 rounded-lg border border-amber-700 bg-stone-950/95 px-4 py-2 text-sm text-amber-100 shadow-xl hover:border-amber-300 focus-visible:outline-amber-300"
+        onClick={()=>handleHexClick(approachLair.next.q,approachLair.next.r)}>
+        <span className="block font-serif font-semibold">{INN_BOSSES[lair.monsterIds[0]]?.name??"Boss lair"}</span>
+        <span className="text-xs text-amber-300">{approachLair.engage?"Enter combat":"Approach lair"} · {approachLair.steps} hexes away</span>
+      </button>}
+
       {aim&&at&&<div className="pointer-events-none absolute z-40 left-1/2 -translate-x-1/2 rounded-lg border border-amber-700/70 bg-stone-950/95 text-stone-200 shadow-xl px-4 py-2 text-xs text-center"
         style={{bottom:"calc(var(--hud-bottom-height) + 10px)"}} data-testid="target-cover">
         <div><strong className="text-amber-100">{aim.name}</strong> · {shot(at,aim.position)}</div>

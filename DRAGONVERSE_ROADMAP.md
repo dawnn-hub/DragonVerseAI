@@ -1,8 +1,14 @@
 # DragonVerseAI development plan
 
-The first playable target is a two-hour adventure from the inn, solo with companions or with friends. One character record supplies creation, equipment, combat, rest, trade and campaign progress. Keep Bunny Berry Hills available independently. Start with the 2014 rules. Keep the 2024 preview and optional variants explicit and store the selected rules with each encounter.
+The first playable target is a two-hour single-player adventure from the Inn, alone or with recruited NPCs. Defer multiplayer until the solo game works end to end. One character record supplies creation, equipment, combat, rest, trade and campaign progress. Keep Bunny Berry Hills available independently. Start with the 2014 rules. Keep the 2024 preview and optional variants explicit and store the selected rules with each encounter.
 
 ## Current handoff
+
+The active Inn quest map now uses the same server commands and saved initiative for ordinary encounters and all five named bosses. The final zone places the actual boss outside the random encounter budget. Approach lair follows a walkable route using the current travel allowance. The final step is labeled Enter combat. The boss retains its original HP, AC, CR, attacks and resistances. Supplemental ability scores, sizes, senses and damage types live in shared/innMonsters.ts. Legendary actions, lair effects and phase behaviors still need server implementations.
+
+A winning command now rolls and credits Inn loot, XP, gold, collection and combat objectives and boss unlocks in the command transaction. Repeated requests with the same ID return the original result. The victory dialog acknowledges an already saved reward. Quest turn-in and chest claims are separate. Bunny Berry Hills keeps its own combat and crafting. The Inn continues to copy eligible sold crafts with maker attribution.
+
+Run `node --import tsx tests/innBosses.mjs` to check placement and combat for every boss. Set TEST_ORIGIN to a disposable server to also verify a concurrent victory and a single award.
 
 The development branch is fix/dragonverse-solo-recovery. Apply the schema with `npm run db:push` on a development database. The new quest_battles and battle_commands tables are required. Regular quest encounters reconstruct the seeded zone on the server, pin monster defenses, generate one initiative order and save turn checkpoints. The server resolves movement, Dash and weapon attacks. The owner can retrieve a snapshot and up to 100 ordered receipts with GET /api/threshold/:characterId/battles/:battleId?after=-1. Continue from the last returned revision.
 
@@ -30,7 +36,7 @@ Dungeon and cave encounters use torch and camp light, racial darkvision and mons
 
 **Next combat work** — extend monster grapples, multiple holds, Ready triggers, special senses, elevation and additional reactions. Add per-character size choices and movement traits. Extend sight requirements across spell metadata and revisit conditions, invisibility and corner effects by edition. Continue zero-HP rules for recovery after stabilization and post-victory treatment. Track duration and interruptions during rests. Keep the 2024 preview separate from 2014.
 
-**Persistence dependency** — persist an expedition on the server. The browser still supplies the expedition seed, entry location, initial party resources and quest progress. The inn reload restores the encounter and its original quest checkpoint, not all exploration state. Save looted hexes, exploration visibility, and class resource history with the expedition. Move quest rewards and completion into the same transaction as victory. Special bosses, travel and legacy encounters still use the older paths. Watch codes show player weapon results only.
+**Persistence dependency** — persist an expedition on the server. The browser still supplies the expedition seed, entry location, initial party resources and quest progress. The inn reload restores the encounter and its original quest checkpoint, not all exploration state. Save looted hexes, exploration visibility, and class resource history with the expedition. Persist quest turn-in and exploration rewards against authoritative expedition progress. Non-quest travel and legacy encounters still use the older paths. Watch codes show player weapon results only.
 
 Use `node --import tsx tests/battle.mjs` for a focused reducer check. Set TEST_ORIGIN only for a disposable server with the schema applied to include the concurrent command and journal checks.
 
@@ -52,7 +58,8 @@ Use `node --import tsx tests/battle.mjs` for a focused reducer check. Set TEST_O
    - [x] Add targeted Help, readied melee entry reactions, zombie grapples, escape and interrupted monster multiattacks. Apply death save failures for follow-up attacks at zero HP.
    - [x] Resolve monster darkvision and blindsight, cave and dungeon light and attacks against unseen targets.
    - [ ] Extend movement to other modes, equipment and speed effects, multiple reach options, further forced movement, additional Ready triggers and other monster grapples. Resolve interrupts in order with pass, timeout and disconnect policies.
-   - [ ] Migrate boss, travel and legacy solo paths to the same turn reducer. Expand special attacks, concentration, stacking, durations, environmental hazards, legendary and lair actions. Issue rewards once from recorded victory.
+   - [x] Resolve all five Inn boss fights on the server and settle each recorded victory once.
+   - [ ] Migrate non-quest travel and legacy solo paths. Expand special attacks, concentration, stacking, durations, environmental hazards, legendary and lair actions.
    - **Exit check** — two clients agree after a move, interrupt, attack, defeat, retry and reconnect. No client can choose a die, overwrite HP or manufacture an extra turn.
 2. **Spells and recovery**
    - [x] Check prepared or known spells, slot availability, tier, target distance and turn limits in regular encounters. Resolve direct damage, healing, selected buffs and debuffs, upcasting, separate rays, shared area rolls and individual saves.

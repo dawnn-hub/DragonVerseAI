@@ -1,3 +1,5 @@
+import {MONSTER_REGISTRY as innBestiary} from "@shared/innMonsters";
+import {INN_BOSSES} from "@shared/innBosses";
 import {BattleLink} from "@/lib/BattleLink";
 import {approach,currentSpeed,dragCost,type Battle,type Command} from "@shared/rulesEngine/battle";
 import {QUEST_TEMPLATES as innQuests,type QuestTemplate,type ZoneTemplate,type QuestObjective,type QuestReward} from "@shared/innQuests";
@@ -287,6 +289,7 @@ interface CombatState {
   serverPhase?:Battle["phase"];
   walkSpeed?:number;
   ready?:Battle["ready"];
+  victory?:Battle["victory"];
   grip?:Battle["grip"];
   dragExtra?:number;
   sight?:Battle["sight"];
@@ -627,150 +630,7 @@ function getScaledCompanions(level:number){
   return innParty(level).map((c,i)=>({...c,portrait:portraits[i]}));
 }
 
-const BOSS_MONSTERS: Record<string, PartialCombatEnemy & { isBoss: true }> = {
-  "echo-spider-queen": {
-    name: "Echo Spider Queen",
-    maxHp: 85,
-    currentHp: 85,
-    ac: 16,
-    speed: 30,
-    attacks: [
-      { name: "Venomous Bite", damage: "2d10+4", toHit: 7, range: { type: 'melee', normal: 5 } },
-      { name: "Web Blast", damage: "2d8+4", toHit: 6, range: { type: 'ranged', normal: 30, long: 60 } },
-    ],
-    cr: 5,
-    isBoss: true,
-    legendaryActions: 3,
-    legendaryActionsRemaining: 3,
-    legendaryAttacks: [
-      { name: "Spawn Spiderling", damage: "0", toHit: 0, cost: 1, description: "Summons a Giant Spider nearby" },
-      { name: "Poisonous Spit", damage: "2d6+3", toHit: 6, cost: 1, description: "Ranged poison attack" },
-      { name: "Web Trap", damage: "1d8+4", toHit: 5, cost: 2, description: "Restrains and damages the target" },
-    ],
-    phase: 1,
-    phaseThresholds: [50],
-    image: spiderQueenBoss,
-    creatureType: 'monstrosity',
-    resistances: [],
-    immunities: ['poison'],
-    vulnerabilities: [],
-    conditionImmunities: ['poisoned'],
-  },
-  "ironclad-warlord": {
-    name: "Ironclad Warlord",
-    maxHp: 120,
-    currentHp: 120,
-    ac: 18,
-    speed: 30,
-    attacks: [
-      { name: "Greataxe Cleave", damage: "2d12+5", toHit: 8, range: { type: 'melee', normal: 5 } },
-      { name: "Shield Bash", damage: "1d8+5", toHit: 7, range: { type: 'melee', normal: 5 } },
-    ],
-    cr: 6,
-    isBoss: true,
-    legendaryActions: 3,
-    legendaryActionsRemaining: 3,
-    legendaryAttacks: [
-      { name: "War Cry", damage: "0", toHit: 0, cost: 1, description: "Allies gain +2 to hit until next turn" },
-      { name: "Brutal Strike", damage: "2d8+5", toHit: 8, cost: 1, description: "A devastating blow" },
-      { name: "Whirlwind Attack", damage: "3d6+5", toHit: 7, cost: 2, description: "Attacks all adjacent enemies" },
-    ],
-    phase: 1,
-    phaseThresholds: [50],
-    image: orcWarlordBoss,
-    creatureType: 'humanoid',
-    resistances: [],
-    immunities: [],
-    vulnerabilities: [],
-    conditionImmunities: ['frightened'],
-  },
-  "vampire-spawn": {
-    name: "Vampire Spawn",
-    maxHp: 95,
-    currentHp: 95,
-    ac: 15,
-    speed: 30,
-    attacks: [
-      { name: "Claws", damage: "2d8+3", toHit: 6, range: { type: 'melee', normal: 5 } },
-      { name: "Bite", damage: "2d6+3", toHit: 6, range: { type: 'melee', normal: 5 } },
-    ],
-    cr: 5,
-    isBoss: true,
-    legendaryActions: 3,
-    legendaryActionsRemaining: 3,
-    legendaryAttacks: [
-      { name: "Move", damage: "0", toHit: 0, cost: 1, description: "Moves up to half speed without provoking" },
-      { name: "Life Drain", damage: "2d6+3", toHit: 6, cost: 2, description: "Drains life, healing the vampire" },
-      { name: "Charm Gaze", damage: "0", toHit: 0, cost: 2, description: "Target must save or lose next action" },
-    ],
-    phase: 1,
-    phaseThresholds: [50, 25],
-    image: vampireSpawnBoss,
-    creatureType: 'undead',
-    resistances: ['necrotic', 'bludgeoning', 'piercing', 'slashing'],
-    immunities: ['poison'],
-    vulnerabilities: ['radiant'],
-    conditionImmunities: ['poisoned'],
-  },
-  "storm-myrmidon": {
-    name: "Storm Myrmidon",
-    maxHp: 140,
-    currentHp: 140,
-    ac: 17,
-    speed: 30,
-    attacks: [
-      { name: "Thunder Slam", damage: "3d8+4", toHit: 7, range: { type: 'melee', normal: 10 } },
-      { name: "Lightning Strike", damage: "2d10+4", toHit: 8, range: { type: 'ranged', normal: 60, long: 120 } },
-    ],
-    cr: 7,
-    isBoss: true,
-    legendaryActions: 3,
-    legendaryActionsRemaining: 3,
-    legendaryAttacks: [
-      { name: "Static Shock", damage: "1d8+4", toHit: 7, cost: 1, description: "Lightning chains to nearby foes" },
-      { name: "Gust of Wind", damage: "0", toHit: 0, cost: 1, description: "Pushes target back 2 hexes" },
-      { name: "Thunderclap", damage: "3d6+4", toHit: 6, cost: 3, description: "Massive AoE thunder damage" },
-    ],
-    phase: 1,
-    phaseThresholds: [66, 33],
-    image: stormElementalBoss,
-    creatureType: 'elemental',
-    resistances: ['bludgeoning', 'piercing', 'slashing'],
-    immunities: ['lightning', 'poison'],
-    vulnerabilities: [],
-    conditionImmunities: ['exhaustion', 'grappled', 'paralyzed', 'petrified', 'poisoned', 'prone', 'restrained', 'unconscious'],
-  },
-  "threshold-overlord": {
-    name: "Threshold Overlord",
-    maxHp: 250,
-    currentHp: 250,
-    ac: 19,
-    speed: 40,
-    attacks: [
-      { name: "Void Tendril", damage: "3d10+6", toHit: 10, range: { type: 'reach', normal: 10 } },
-      { name: "Reality Tear", damage: "4d8+6", toHit: 9, range: { type: 'ranged', normal: 60, long: 120 } },
-      { name: "Psychic Scream", damage: "3d6+6", toHit: 8, range: { type: 'ranged', normal: 30, long: 60 } },
-    ],
-    cr: 15,
-    isBoss: true,
-    legendaryActions: 4,
-    legendaryActionsRemaining: 4,
-    legendaryAttacks: [
-      { name: "Eldritch Blast", damage: "2d10+6", toHit: 9, cost: 1, description: "Beam of void energy" },
-      { name: "Summon Echo", damage: "0", toHit: 0, cost: 2, description: "Summons a shadow duplicate of a party member" },
-      { name: "Warp Reality", damage: "0", toHit: 0, cost: 2, description: "Teleports and disorients all nearby" },
-      { name: "Consume Essence", damage: "4d6+6", toHit: 10, cost: 3, description: "Life drain that heals the Overlord" },
-    ],
-    phase: 1,
-    phaseThresholds: [75, 50, 25],
-    image: thresholdOverlordBoss,
-    creatureType: 'aberration',
-    resistances: ['psychic'],
-    immunities: ['necrotic', 'poison'],
-    vulnerabilities: ['radiant'],
-    conditionImmunities: ['charmed', 'frightened', 'paralyzed', 'poisoned'],
-  },
-};
+
 
 const BOSS_SPECS: Record<string, BossSpec> = {
   "echo-spider-queen": {
@@ -1721,6 +1581,10 @@ const bossPortraits:Record<string,string>={
   "storm-myrmidon":stormElementalBoss,
   "threshold-overlord":thresholdOverlordBoss,
 };
+const BOSS_MONSTERS: Record<string, PartialCombatEnemy & { isBoss: true }> =
+  Object.fromEntries(Object.entries(INN_BOSSES).map(([id,boss])=>[id,{
+    ...boss,templateId:id,image:bossPortraits[id],portraitUrl:bossPortraits[id],skipCreatureTypeDefaults:true
+  }]));
 const QUEST_TEMPLATES=innQuests.map(q=>({...q,bossImage:q.bossId?bossPortraits[q.bossId]:undefined}));
 
 const NPCS: NPC[] = [
@@ -1850,7 +1714,7 @@ function applySnapshot(state:CombatState,b:Battle,lines:string[]):CombatState{
     const update=[...f.enemies,...f.party].find(x=>x.id===a.id)!;
     return {...a,...update,isActive:update.currentHp>0};
   };
-  return {...state,serverPhase:b.phase,sight:b.sight,walkSpeed:currentSpeed(b),ready:b.ready,grip:b.grip,dragExtra:dragCost(b),pendingHit:b.pending,opportunity:b.opportunity,playerUsedDisengage:!!b.disengaged,battle:b.id,turnOrder:b.initiative.combatants,
+  return {...state,victory:b.victory,serverPhase:b.phase,sight:b.sight,walkSpeed:currentSpeed(b),ready:b.ready,grip:b.grip,dragExtra:dragCost(b),pendingHit:b.pending,opportunity:b.opportunity,playerUsedDisengage:!!b.disengaged,battle:b.id,turnOrder:b.initiative.combatants,
     currentTurnIndex:b.initiative.currentIndex,initiativeState:b.initiative,roundNumber:b.round,
     playerDeathSaves:b.deathSaves?.player??{successes:0,failures:0,stable:false},
     playerCurrentHp:f.hp,playerIsUnconscious:!f.hp,playerTemporaryHp:f.temp,playerConditions:f.conditions,
@@ -1937,6 +1801,7 @@ export default function EchoingThreshold() {
 
   const [selectedEnemy, setSelectedEnemy] = useState<CombatEnemy | null>(null);
   const [victoryRewards, setVictoryRewards] = useState<{
+    credited?:boolean;
     claimId: string;
     xp: number;
     gold: number;
@@ -5212,100 +5077,110 @@ export default function EchoingThreshold() {
     
     if (victory) {
       if (enemiesForLoot.some(e=>e.isBoss)) questOrchestrator.defeatBoss();
-      if (activeCharacterQuest?.questId === "cave-collapse" && questOrchestrator.state?.currentZoneDef.order === 1) {
-        await questProgressMutation.mutateAsync({questId:"cave-collapse",objectiveTarget:"Unstable Chamber",amount:1})
-          .catch(()=>toast({title:"Chamber progress could not be saved",variant:"destructive"}));
-      }
-      // Use enemiesForLoot instead of combatState.enemies to get current defeated enemies
-      const defeatedEnemies = enemiesForLoot.filter(e => !e.isActive);
-      const enemyNames: string[] = defeatedEnemies.map(e => e.name);
-      
-      if (activeCharacterQuest && enemyNames.length > 0) {
-        const killCounts: Record<string, number> = {};
-        enemyNames.forEach(name => {
-          killCounts[name] = (killCounts[name] || 0) + 1;
-        });
-        
-        try {
-          for (const [enemyName,count] of Object.entries(killCounts)) {
-            await questProgressMutation.mutateAsync({
-              questId: activeCharacterQuest.questId,
-              objectiveTarget: enemyName,
-              amount: count,
+      if (combatState.victory) {
+        const reward=combatState.victory;
+        for(const item of [...reward.items,...reward.components])questOrchestrator.collectItem(item.name);
+        setVictoryRewards({...reward,credited:true});
+        await Promise.allSettled([
+          queryClient.invalidateQueries({queryKey:["threshold-session",id]}),
+          queryClient.invalidateQueries({queryKey:["/api/characters",id]}),refetch()
+        ]);
+      }else{
+        if (activeCharacterQuest?.questId === "cave-collapse" && questOrchestrator.state?.currentZoneDef.order === 1) {
+          await questProgressMutation.mutateAsync({questId:"cave-collapse",objectiveTarget:"Unstable Chamber",amount:1})
+            .catch(()=>toast({title:"Chamber progress could not be saved",variant:"destructive"}));
+        }
+        // Use enemiesForLoot instead of combatState.enemies to get current defeated enemies
+        const defeatedEnemies = enemiesForLoot.filter(e => !e.isActive);
+        const enemyNames: string[] = defeatedEnemies.map(e => e.name);
+
+        if (activeCharacterQuest && enemyNames.length > 0) {
+          const killCounts: Record<string, number> = {};
+          enemyNames.forEach(name => {
+            killCounts[name] = (killCounts[name] || 0) + 1;
+          });
+
+          try {
+            for (const [enemyName,count] of Object.entries(killCounts)) {
+              await questProgressMutation.mutateAsync({
+                questId: activeCharacterQuest.questId,
+                objectiveTarget: enemyName,
+                amount: count,
+              });
+            }
+          } catch (err) {
+            console.error('Quest progress update failed:', err);
+            toast({
+              title: "Quest Progress Error",
+              description: "Some kill progress may not have saved.",
+              variant: "destructive"
             });
           }
-        } catch (err) {
-          console.error('Quest progress update failed:', err);
-          toast({
-            title: "Quest Progress Error",
-            description: "Some kill progress may not have saved.",
-            variant: "destructive"
-          });
         }
-      }
-      
-      try {
-        await queryClient.invalidateQueries({ queryKey: ["threshold-session", id] });
-        await queryClient.invalidateQueries({ queryKey: ["/api/characters", id] });
-        await refetch();
-      } catch (err) {
-        console.error('Data refresh failed:', err);
-      }
-      
-      const monsterXpBreakdown: { name: string; xp: number }[] = [];
-      const lootResult = generateCombatLoot(
-        defeatedEnemies.map(e => {
+
+        try {
+          await queryClient.invalidateQueries({ queryKey: ["threshold-session", id] });
+          await queryClient.invalidateQueries({ queryKey: ["/api/characters", id] });
+          await refetch();
+        } catch (err) {
+          console.error('Data refresh failed:', err);
+        }
+
+        const monsterXpBreakdown: { name: string; xp: number }[] = [];
+        const lootResult = generateCombatLoot(
+          defeatedEnemies.map(e => {
+            const templateId = e.templateId || e.name.toLowerCase().replace(/\s+/g, '_');
+            const registryEntry = MONSTER_REGISTRY[templateId];
+            const xp = registryEntry?.experiencePoints ?? 0;
+            monsterXpBreakdown.push({ name: e.name, xp });
+            console.log(`[XP] ${e.name} (templateId: ${templateId}) → CR ${e.cr}, Registry XP: ${xp}`);
+            return {
+              name: e.name,
+              cr: e.cr,
+              isBoss: e.isBoss,
+              xp: xp
+            };
+          })
+        );
+
+        const totalXp = lootResult.xp;
+        const partySize = 1 + partyMembers.length;
+        const xpPerMember = Math.floor(totalXp / partySize);
+
+        console.log(`[XP Summary] Total: ${totalXp} XP | Party Size: ${partySize} | Per Member: ${xpPerMember} XP`);
+        monsterXpBreakdown.forEach(m => console.log(`  - ${m.name}: ${m.xp} XP`));
+
+        defeatedEnemies.forEach(e => {
+          const creatureType = getCreatureType(e.name);
           const templateId = e.templateId || e.name.toLowerCase().replace(/\s+/g, '_');
           const registryEntry = MONSTER_REGISTRY[templateId];
-          const xp = registryEntry?.experiencePoints || 0;
-          monsterXpBreakdown.push({ name: e.name, xp });
-          console.log(`[XP] ${e.name} (templateId: ${templateId}) → CR ${e.cr}, Registry XP: ${xp}`);
-          return {
-            name: e.name,
-            cr: e.cr,
-            isBoss: e.isBoss,
-            xp: xp
-          };
-        })
-      );
-      
-      const totalXp = lootResult.xp;
-      const partySize = 1 + partyMembers.length;
-      const xpPerMember = Math.floor(totalXp / partySize);
-      
-      console.log(`[XP Summary] Total: ${totalXp} XP | Party Size: ${partySize} | Per Member: ${xpPerMember} XP`);
-      monsterXpBreakdown.forEach(m => console.log(`  - ${m.name}: ${m.xp} XP`));
-      
-      defeatedEnemies.forEach(e => {
-        const creatureType = getCreatureType(e.name);
-        const templateId = e.templateId || e.name.toLowerCase().replace(/\s+/g, '_');
-        const registryEntry = MONSTER_REGISTRY[templateId];
-        console.log(`[Loot] ${e.name} is a ${creatureType} (CR ${e.cr}, Registry XP: ${registryEntry?.experiencePoints || 'N/A'})`);
-      });
-      
-      const lootItems = lootResult.items.map(item => ({
-        ...item,
-        name: item.name,
-        rarity: item.rarity,
-        value: item.value,
-        description: item.description,
-        category: item.category
-      }));
-      
-      setVictoryRewards({
-        claimId: crypto.randomUUID(),
-        xp: xpPerMember,
-        gold: lootResult.gold,
-        items: lootItems,
-        components: lootResult.components,
-        defeatedEnemies: enemyNames,
-        xpBreakdown: {
-          totalXp,
-          partySize,
-          xpPerMember,
-          monsterXp: monsterXpBreakdown,
-        },
-      });
+          console.log(`[Loot] ${e.name} is a ${creatureType} (CR ${e.cr}, Registry XP: ${registryEntry?.experiencePoints || 'N/A'})`);
+        });
+
+        const lootItems = lootResult.items.map(item => ({
+          ...item,
+          name: item.name,
+          rarity: item.rarity,
+          value: item.value,
+          description: item.description,
+          category: item.category
+        }));
+
+        setVictoryRewards({
+          claimId: crypto.randomUUID(),
+          xp: xpPerMember,
+          gold: lootResult.gold,
+          items: lootItems,
+          components: lootResult.components,
+          defeatedEnemies: enemyNames,
+          xpBreakdown: {
+            totalXp,
+            partySize,
+            xpPerMember,
+            monsterXp: monsterXpBreakdown,
+          },
+        });
+      }
     } else {
       // Show defeat dialog - keep combat state for proper rendering
       setShowDefeatDialog(true);
@@ -6246,8 +6121,9 @@ export default function EchoingThreshold() {
       const newState = questOrchestrator.latest();
       if (activeCharacterQuest && newState?.currentZoneDef.name) {
         const zoneName = newState.currentZoneDef.name;
-        if (activeCharacterQuest.objectives.some(o=>o.type==="explore" && o.target===zoneName))
-          questProgressMutation.mutate({questId:activeCharacterQuest.questId, objectiveTarget:zoneName});
+        const zoneObjective=activeCharacterQuest.objectives.find(o=>o.type==="explore"&&
+          o.target.replace(/^The /i,"")===zoneName.replace(/^The /i,""));
+        if(zoneObjective)questProgressMutation.mutate({questId:activeCharacterQuest.questId,objectiveTarget:zoneObjective.target});
       }
       if (newState?.currentZone) {
         setCurrentQuestZone(newState.currentZone);
@@ -6327,7 +6203,7 @@ export default function EchoingThreshold() {
     const {battle,events}=link.start;
     const order=battle.initiative.combatants;
     const initiative=(id:string)=>order.find(a=>a.id===id)!.initiative;
-    const enemies=battle.monsters.map((m,i)=>createCombatEnemy(ENCOUNTER_MONSTERS[m.template],m.id,
+    const enemies=battle.monsters.map((m,i)=>createCombatEnemy(BOSS_MONSTERS[m.template]??ENCOUNTER_MONSTERS[m.template],m.id,
       battle.frame.enemies[i].position,initiative(m.id)));
     const allies=team.map((c,i)=>({...c,position:battle.frame.party[i].position,initiative:initiative(c.id)}));
     const state=createInitialCombatState(enemies,order,battle.frame.hp,battle.maxHp,battle.position,battle.origin,{
@@ -6359,146 +6235,31 @@ export default function EchoingThreshold() {
       e.id === encounterId ? { ...e, triggered: true } : e
     ));
     
-    // Spawn combat using quest encounter's planned enemies
-    const combatOrigin = position;
-    const zone = questOrchestrator.currentZone;
-    const occupied=new Set([`${position.q},${position.r}`]);
-    const reserve = (preferred:{q:number;r:number}) => {
-      const valid = (v:{q:number;r:number}) => {
-        const key = `${v.q},${v.r}`;
-        return !occupied.has(key) && zone?.hexes.get(key)?.isWalkable;
-      };
-      const cell = valid(preferred) ? preferred : [...(zone?.hexes.values() ?? [])].filter(valid)
-        .sort((a,b)=>companionHexDistance(a,preferred)-companionHexDistance(b,preferred))[0] ?? preferred;
-      occupied.add(`${cell.q},${cell.r}`);
-      return {q:cell.q,r:cell.r};
-    };
     const plan=expeditionPlan.current;
     const zoneId=questOrchestrator.latest()?.currentZoneDef.id;
-    if(plan&&activeQuest&&zoneId&&!encounterId.startsWith("socket_boss_")){
-      const team=partyMembers.map(c=>createCombatCompanion(c,{q:0,r:0},0));
-      const setup={...plan,resources:{lay:expedition.lay??0,rages:expedition.rages??0,wind:!!expedition.wind},checkpoint:questOrchestrator.serialize()??undefined,requestId:crypto.randomUUID(),quest:activeQuest.id,zone:zoneId,encounter:encounterId,
-        origin:{q:position.q,r:position.r},hp:expedition.hp??calculateMaxHP(character),
-        rules:{edition:rules.edition,flanking:rules.flanking,autoDodge:rules.autoDodge},
-        party:team.map(({id,name,class:cls,level,currentHp,maxHp,spellSlots,classResources,deathSaves})=>({id,name,class:cls,level,currentHp,maxHp,
-          fallen:currentHp?undefined:deathSaves,
-          wind:classResources.secondWind?.current===0,used:Object.fromEntries(Object.entries(spellSlots).map(([k,v])=>[k,v.used]))}))};
-      const begin=async()=>{
-        setOpening(true);setRetryBattle(null);
-        try{
-          const link=await BattleLink.begin(character.id,setup);
-          if(expeditionPlan.current!==plan) return;
-          installBattle(link,team,"Quest encounter · "+encounter.difficulty);
-        }catch(error){reportBattleError(error);setRetryBattle(()=>begin)}
-        finally{setOpening(false)}
-      };
-      await begin();
+    if(!plan||!activeQuest||!zoneId){
+      questOrchestrator.markEncounterComplete(encounterId,false);
+      toast({title:"Quest unavailable",description:"Return to the Inn to restore the expedition.",variant:"destructive"});
       return;
     }
-    const enemies: CombatEnemy[] = encounter.enemies.map((plannedEnemy, idx) => {
-      const spawn = reserve(plannedEnemy.position);
-      const bossId = encounterId.startsWith("socket_boss_") ? activeQuest?.bossId : undefined;
-      const monsterTemplate = (bossId && BOSS_MONSTERS[bossId]) || ENCOUNTER_MONSTERS[plannedEnemy.monsterId] || ENCOUNTER_MONSTERS.wolf;
-      
-      return createCombatEnemy(
-        {
-          ...monsterTemplate,
-          name: monsterTemplate.name,
-          isBoss: !!bossId,
-          maxHp: monsterTemplate.maxHp,
-          currentHp: monsterTemplate.maxHp,
-        },
-        `quest-enemy-${encounterId}-${idx}`,
-        { q: spawn.q - combatOrigin.q, r: spawn.r - combatOrigin.r },
-        1 + Math.floor(Math.random()*20) + getAbilityMod(MONSTER_REGISTRY[plannedEnemy.monsterId]?.abilityScores.dex ?? 10)
-      );
-    });
-    
-    // Track encountered monsters in bestiary
-    const monsterTypes = encounter.enemies.map(e => e.monsterId);
-    trackEncounteredMonsters(monsterTypes);
-    
-    // Create combat companions from party members
-    const companionCombatants: CombatCompanion[] = partyMembers.map((companion, idx) => {
-      const dexMod = Math.floor((getAbilityMod(NPC_CLASS_TEMPLATES[companion.class.toLowerCase()]?.baseStats.dex || 10)));
-      const initiative = Math.floor(Math.random() * 20) + 1 + dexMod;
-      return createCombatCompanion(
-        companion,
-        reserve({ q: combatOrigin.q + (idx % 2 === 0 ? -1 : 1), r: combatOrigin.r + (idx < 2 ? -1 : 1) }),
-        initiative
-      );
-    });
-    
-    const normalizedCompanions = companionCombatants.map(c => ({
-      ...c,
-      position: {
-        q: c.position.q - combatOrigin.q,
-        r: c.position.r - combatOrigin.r,
-      },
-    }));
-    
-    const playerDexMod = Math.floor(((character?.dex || 10) - 10) / 2);
-    const playerInitiative = Math.floor(Math.random() * 20) + 1 + playerDexMod;
-    
-    const turnOrder: { id: string; type: "player" | "enemy" | "companion"; initiative: number }[] = [
-      { id: "player", type: "player" as const, initiative: playerInitiative },
-      ...enemies.map(e => ({ id: e.id, type: "enemy" as const, initiative: e.initiative })),
-      ...normalizedCompanions.map(c => ({ id: c.id, type: "companion" as const, initiative: c.initiative }))
-    ].sort((a, b) => b.initiative - a.initiative);
-    
-    const charMaxHp = calculateMaxHP(character);
-    const charCurrentHp = expedition.hp ?? charMaxHp;
-    
-    const initiativeStateForQuest = createInitiativeState(
-      playerDexMod,
-      { q: 0, r: 0 },
-      charCurrentHp,
-      charMaxHp,
-      enemies.map(e => ({
-        id: e.id,
-        name: e.name,
-        dexMod: 0,
-        position: e.position,
-        currentHp: e.currentHp,
-        maxHp: e.maxHp
-      })),
-      normalizedCompanions.map(c => ({
-        id: c.id,
-        name: c.name,
-        dexMod: Math.floor((c.abilityScores.dex - 10) / 2),
-        position: c.position,
-        currentHp: c.currentHp,
-        maxHp: c.maxHp
-      }))
-    );
-    
-    const newQuestCombatState = createInitialCombatState(
-      enemies,
-      turnOrder,
-      charCurrentHp,
-      charMaxHp,
-      { q: 0, r: 0 },
-      combatOrigin,
-      { 
-        companions: normalizedCompanions, activeEncounterId: encounter.id,
-        combatLog: [`Quest encounter: ${encounter.difficulty} threat!`, ...(normalizedCompanions.length > 0 ? [`Your companions ready for battle!`] : [])], 
-        initiativeState: initiativeStateForQuest 
-      }
-    );
-    
-    newQuestCombatState.currentTurnIndex = 0;
-    setCombatState(newQuestCombatState);
-    if (turnOrder[0]?.type !== "player") {
-      setTimeout(() => processFirstEnemyTurns(enemies, turnOrder, charCurrentHp, combatOrigin, normalizedCompanions), 500);
-    }
-    syncToNewEngine(newQuestCombatState, character);
-    
-    addActivityLog(`Quest encounter triggered: ${encounter.difficulty} - ${enemies.length} enemies!`, 'combat');
-    toast({
-      title: "Quest Encounter!",
-      description: `${enemies.length} enemies from the quest's forces attack!`,
-      variant: "destructive"
-    });
+    const team=partyMembers.map(c=>createCombatCompanion(c,{q:0,r:0},0));
+    const setup={...plan,resources:{lay:expedition.lay??0,rages:expedition.rages??0,wind:!!expedition.wind},checkpoint:questOrchestrator.serialize()??undefined,requestId:crypto.randomUUID(),quest:activeQuest.id,zone:zoneId,encounter:encounterId,
+      origin:{q:position.q,r:position.r},hp:expedition.hp??calculateMaxHP(character),
+      rules:{edition:rules.edition,flanking:rules.flanking,autoDodge:rules.autoDodge},
+      party:team.map(({id,name,class:cls,level,currentHp,maxHp,spellSlots,classResources,deathSaves})=>({id,name,class:cls,level,currentHp,maxHp,
+        fallen:currentHp?undefined:deathSaves,
+        wind:classResources.secondWind?.current===0,used:Object.fromEntries(Object.entries(spellSlots).map(([k,v])=>[k,v.used]))}))};
+    const begin=async()=>{
+      setOpening(true);setRetryBattle(null);
+      try{
+        const link=await BattleLink.begin(character.id,setup);
+        if(expeditionPlan.current!==plan) return;
+        const boss=link.start.battle.monsters.find(m=>INN_BOSSES[m.template]);
+        installBattle(link,team,boss?"Boss battle · "+boss.name:"Quest encounter · "+encounter.difficulty);
+      }catch(error){reportBattleError(error);setRetryBattle(()=>begin)}
+      finally{setOpening(false)}
+    };
+    await begin();
   }, [questOrchestrator, addActivityLog, character, partyMembers, toast, trackEncounteredMonsters, syncToNewEngine, expedition, activeQuest,rules,publish]);
 
   const handleLootCollect = useCallback((itemId: string, position: { q: number; r: number }) => {
@@ -6638,6 +6399,13 @@ export default function EchoingThreshold() {
                     onClick={()=>void playerAction({kind:"disengage",bonus:true})}>Disengage · Bonus</Button>}
               </>}
             </div>}
+          {combatState.enemies.filter(e=>e.isBoss&&e.currentHp>0).map(e=>
+            <div key={e.id} className="flex items-center justify-center gap-2 text-sm text-amber-100 mt-1">
+              {e.image&&<img src={e.image} alt="" className="w-9 h-9 object-cover rounded-full border border-amber-700"/>}
+              <div><div>{e.name} · {e.currentHp} / {e.maxHp} HP</div>
+                <progress aria-label={e.name+" hit points"} className="block h-1.5 w-full accent-red-600" max={e.maxHp} value={e.currentHp}/>
+              </div>
+            </div>)}
           {combatState.sight?.dark&&<p className="text-xs text-slate-300">Darkness · {combatState.sight.dark.playerRange?"Darkvision "+combatState.sight.dark.playerRange+" ft":"Light required for sight"}</p>}
           {combatState.ready&&<p className="text-xs text-sky-200">Ready · {combatState.ready.weapon} when an enemy enters {combatState.ready.reach} ft</p>}
           {combatState.grip&&<div className="flex flex-wrap items-center justify-center gap-2 text-xs text-amber-100 mt-1">
@@ -7215,6 +6983,7 @@ export default function EchoingThreshold() {
                 className="w-full bg-amber-600 hover:bg-amber-500 text-white disabled:opacity-50 disabled:cursor-not-allowed"
                 disabled={isClaimingRewards}
                 onClick={async () => {
+                  if(victoryRewards?.credited){setVictoryRewards(null);return;}
                   if (!victoryRewards || !character || !session || isClaimingRewards) return;
                   setIsClaimingRewards(true);
                   
@@ -7289,7 +7058,7 @@ export default function EchoingThreshold() {
                 data-testid="button-claim-rewards"
               >
                 <Coins className="w-4 h-4 mr-2" />
-                {isClaimingRewards ? "Claiming..." : "Claim Rewards"}
+                {victoryRewards?.credited?"Rewards saved · Continue":isClaimingRewards ? "Claiming..." : "Claim Rewards"}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -8378,6 +8147,7 @@ export default function EchoingThreshold() {
                 className="w-full bg-amber-600 hover:bg-amber-500 text-white font-medium disabled:opacity-50 disabled:cursor-not-allowed"
                 disabled={isClaimingRewards}
                 onClick={async () => {
+                  if(victoryRewards?.credited){setVictoryRewards(null);return;}
                   if (!victoryRewards || !character || !session || isClaimingRewards) return;
                   setIsClaimingRewards(true);
                   
@@ -8498,7 +8268,7 @@ export default function EchoingThreshold() {
                 data-testid="button-claim-rewards"
               >
                 <Coins className="w-4 h-4 mr-2" />
-                {isClaimingRewards ? "Claiming..." : "Claim Rewards"}
+                {victoryRewards?.credited?"Rewards saved · Continue":isClaimingRewards ? "Claiming..." : "Claim Rewards"}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -10537,7 +10307,7 @@ export default function EchoingThreshold() {
               ) : (
                 <div className="space-y-1">
                   {[...encounteredMonsters].sort().map(monsterId => {
-                    const monster = ENCOUNTER_MONSTERS[monsterId];
+                    const monster = BOSS_MONSTERS[monsterId]??ENCOUNTER_MONSTERS[monsterId];
                     if (!monster) return null;
                     return (
                       <button
@@ -10574,17 +10344,16 @@ export default function EchoingThreshold() {
             
             {/* Monster Details */}
             <div className="w-2/3 overflow-y-auto pl-2">
-              {selectedMonsterEntry && MONSTER_REGISTRY[selectedMonsterEntry] ? (
+              {selectedMonsterEntry && innBestiary[selectedMonsterEntry] ? (
                 (() => {
-                  const registry = MONSTER_REGISTRY[selectedMonsterEntry];
-                  const monster = ENCOUNTER_MONSTERS[selectedMonsterEntry];
+                  const registry = innBestiary[selectedMonsterEntry];
                   return (
                     <div className="space-y-4">
                       {/* Header with Portrait */}
                       <div className="flex gap-4 border-b border-red-800 pb-3">
                         <div className="w-20 h-20 rounded-lg overflow-hidden border-2 border-red-700 bg-stone-900 flex-shrink-0">
                           <img 
-                            src={`/attached_assets/generated_images/${registry.portraitPath}`} 
+                            src={bossPortraits[selectedMonsterEntry]??`/attached_assets/generated_images/${registry.portraitPath}`} 
                             alt={registry.name}
                             className="w-full h-full object-cover"
                             onError={(e) => {

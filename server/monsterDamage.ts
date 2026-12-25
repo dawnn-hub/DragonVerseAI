@@ -1,4 +1,4 @@
-import {MONSTER_REGISTRY} from "@shared/monsterRegistry";
+import {MONSTER_REGISTRY} from "@shared/innMonsters";
 import {getAbilityMod} from "@shared/combatStats";
 import type {Battle,Frame} from "@shared/rulesEngine/battle";
 import type {createResolver,DamageOptions,Part} from "@shared/rulesEngine/resolution";

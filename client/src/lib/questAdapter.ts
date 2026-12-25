@@ -1,3 +1,4 @@
+import {INN_BOSSES} from "@shared/innBosses";
 import type { 
   QuestBlock, 
   ZoneDefinition, 
@@ -335,9 +336,9 @@ function createBossSpec(bossId: string): BossSpec {
   ];
 
   return {
-    monsterId: config.monsterId!,
-    name: config.name!,
-    cr: config.cr!,
+    monsterId: bossId,
+    name: INN_BOSSES[bossId]?.name??config.name!,
+    cr: INN_BOSSES[bossId]?.cr??config.cr!,
     phases,
     lairActions,
     legendaryActions,

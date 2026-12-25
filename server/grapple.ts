@@ -1,7 +1,7 @@
 import {hexDistance} from "@shared/combatAI";
 import {getAbilityMod,getProficiencyBonus,calculateSavingThrow} from "@shared/combatStats";
 import {equippedWeapon} from "@shared/expedition";
-import {MONSTER_REGISTRY,type MonsterRegistryEntry} from "@shared/monsterRegistry";
+import {MONSTER_REGISTRY,type MonsterRegistryEntry} from "@shared/innMonsters";
 import {currentSpeed,type Battle,type Frame} from "@shared/rulesEngine/battle";
 import {active,cannotAct,type createResolver,type Trace} from "@shared/rulesEngine/resolution";
 import type {Character,EquipmentSlots} from "@shared/schema";

@@ -1,0 +1,28 @@
+import {INN_BOSSES} from "@shared/innBosses";
+import {MONSTER_REGISTRY as ordinary,type MonsterRegistryEntry,type DamageType,type CreatureSize} from "@shared/monsterRegistry";
+export type {MonsterRegistryEntry,MonsterAttack} from "@shared/monsterRegistry";
+
+// Encounter-only stats for the Inn's original bosses. The shared display
+// templates supply HP, defenses, attacks and CR. No global registry mutation.
+const stats:Record<string,[CreatureSize,number[],DamageType[]]>={
+  "echo-spider-queen":["Large",[18,16,16,10,14,12],["piercing","bludgeoning"]],
+  "ironclad-warlord":["Medium",[20,12,18,12,14,16],["slashing","bludgeoning"]],
+  "vampire-spawn":["Medium",[16,16,16,12,12,14],["slashing","piercing"]],
+  "storm-myrmidon":["Large",[18,18,16,10,14,12],["thunder","lightning"]],
+  "threshold-overlord":["Huge",[22,16,20,20,18,20],["necrotic","force","psychic"]]
+};
+const xp:Record<number,number>={5:1800,6:2300,7:2900,15:13000};
+export const MONSTER_REGISTRY:Record<string,MonsterRegistryEntry>={...ordinary};
+for(const [id,b] of Object.entries(INN_BOSSES)){
+  const [size,[str,dex,con,int,wis,cha],types]=stats[id];
+  MONSTER_REGISTRY[id]={
+    id,name:b.name,type:b.creatureType,size,alignment:"unaligned",armorClass:b.ac,hitPoints:b.maxHp,
+    hitDice:String(b.maxHp),speed:{walk:b.speed},abilityScores:{str,dex,con,int,wis,cha},
+    damageResistances:b.resistances,damageImmunities:b.immunities,damageVulnerabilities:b.vulnerabilities,
+    conditionImmunities:b.conditionImmunities,challengeRating:b.cr,experiencePoints:xp[b.cr],
+    senses:{darkvision:60,passivePerception:10+Math.floor((wis-10)/2),blindsight:id==="echo-spider-queen"?10:undefined},
+    attacks:b.attacks.map((w,i)=>({...w,damageType:types[i],reach:w.range.type==="melee"?w.range.normal:undefined})),
+    legendaryActionCount:b.legendaryActions,languages:[],spritePath:"",portraitPath:"",
+    lore:{description:b.name,habitat:"",behavior:"",tactics:"",weaknesses:""}
+  };
+}

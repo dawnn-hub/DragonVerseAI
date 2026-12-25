@@ -6,7 +6,7 @@ import {coverBetween,requirePath} from "@shared/rulesEngine/cover";
 import {hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
 import {innParty} from "@shared/innParty";
-import {MONSTER_REGISTRY} from "@shared/monsterRegistry";
+import {MONSTER_REGISTRY} from "@shared/innMonsters";
 import {getScaledAbilityScores,NPC_CLASS_TEMPLATES} from "@shared/npcCompanions";
 import type {Battle,Frame} from "@shared/rulesEngine/battle";
 import {active,cannotAct,damageType,type createResolver,type Part} from "@shared/rulesEngine/resolution";

@@ -165,6 +165,23 @@ export class EncounterPlanner {
       }
     }
     
+    // A mandatory named encounter has its own arena. It must not depend
+    // on a random minion fitting the ordinary party XP budget.
+    const bossSocket=sortedSockets.find(s=>s.id.startsWith("socket_boss_"));
+    if(bossSocket&&this.zoneDef.isBossZone&&this.zoneDef.bossSpec){
+      const spec=this.zoneDef.bossSpec;
+      const candidates=walkableHexes.filter(h=>!usedHexes.has(hexKey(h.q,h.r))&&!h.pointOfInterest&&
+        hexDistance(start.q,start.r,h.q,h.r)>bossSocket.triggerRadius+1);
+      candidates.sort((a,b)=>hexDistance(start.q,start.r,b.q,b.r)-hexDistance(start.q,start.r,a.q,a.r));
+      const arena=this.planBossEncounter(spec,candidates.length?candidates:walkableHexes,usedHexes);
+      result.bossEncounter=arena;
+      result.encounters.push({id:bossSocket.id,socket:bossSocket,hexPosition:arena.arenaCenter,
+        triggerRadius:bossSocket.triggerRadius,difficulty:"deadly",ambushHexes:[],
+        enemies:[{monsterId:spec.monsterId,position:arena.bossSpawnHex,role:"leader"}],
+        lootRolls:this.getLootRolls(bossSocket.lootTier)});
+      return result;
+    }
+
     for (const socket of sortedSockets) {
       const progressPercent = socket.progressionOrder / (sortedSockets.length + 1);
       const targetDistance = mainPathLength * progressPercent;
@@ -241,7 +258,7 @@ export class EncounterPlanner {
       const monsterId = !enemies.length && themed.length && socket.enemyPool.length<=2
         ? themed[0] : this.rng.pick(substantial.length ? substantial : choices);
       enemies.push({monsterId, position: availablePositions.shift()!, role: getMonsterRoleFromRegistry(monsterId)});
-      if (socket.id.startsWith("socket_boss_")) break;
+
     }
 
     const difficulty = this.calculateDifficulty(enemies);

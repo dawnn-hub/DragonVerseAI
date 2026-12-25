@@ -1,3 +1,4 @@
+import {settleVictory} from "./innVictory";
 import type {Express,RequestHandler} from "express";
 import {randomInt,createHash} from "node:crypto";
 import {eq,and,asc,desc,gt,sql} from "drizzle-orm";
@@ -47,6 +48,7 @@ export function registerBattles(app:Express,auth:RequestHandler){
         }else if(cmd.command.kind==="cast"||cmd.command.kind==="react"&&cmd.command.choice==="shield"){
           await tx.update(characters).set({spells:hero.spells}).where(eq(characters.id,characterId));
         }
+        if(result.phase==="won")await settleVictory(tx,hero,row.state);
         await tx.update(battles).set({state:row.state}).where(eq(battles.id,battleId));
         await tx.insert(journal).values({key,battleId,revision:result.revision,
           action:cmd.command.kind,fingerprint,result});
