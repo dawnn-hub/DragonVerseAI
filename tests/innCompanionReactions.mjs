@@ -237,3 +237,148 @@ test("Eldric's Counterspell uses his own Guidance before deciding whether Inspir
     assert.deepEqual(saved.partyResources[a.id].used,{3:1});
   }
 });
+
+import {encounterBoss,heroActor,monsterAttack} from "../server/actorTurns.ts";
+import {applyEnemySpell} from "../server/enemySpells.ts";
+import {playerCanReact} from "../server/opportunity.ts";
+const blade={name:"Scimitar",toHit:4,range:{type:"melee",normal:5},damage:"1d6+2",damageType:"slashing"};
+const useProtection=e=>e.kind==="reaction"&&e.message.includes("Protection");
+function guard(template="goblin"){
+  const state=setup(rogue,5,template);
+  const {hero,b,a,enemy}=state;
+  hero.classFeatures={fightingStyle:"Protection"};
+  hero.inventory=[{id:"shield",name:"Shield",equipped:true,slot:"offHand",type:"shield"}];
+  a.position.q=1;
+  enemy.position.q=2;
+  b.protect=a.id;
+  return state;
+}
+test("Protection spends the shared reaction before the first die, even on a miss, and survives reload as a policy",()=>{
+  const {hero,b}=guard(),saved=JSON.parse(JSON.stringify(b));
+  function attacks(state){
+    const target=state.frame.party[0],enemy=state.frame.enemies[0];
+    const faces=[20,1,1],r=createResolver(s=>{
+      assert.equal(s,20);
+      assert.equal(state.reacted,true);
+      assert.equal(playerCanReact(state),false);
+      assert.ok(useProtection(r.events[0]));
+      return faces.shift();
+    });
+    for(let i=0;i<2;i++)monsterAttack(state,hero,enemy,target,blade,r);
+    assert.deepEqual(r.events.filter(e=>e.kind==="roll").map(e=>e.faces),[[20,1],[1]]);
+    assert.equal(r.events.find(e=>e.kind==="roll").kept,1);
+    assert.equal(r.events.filter(useProtection).length,1);
+    assert.equal(target.currentHp,30);
+    assert.equal(state.protect,target.id);
+    return r.events;
+  }
+  assert.deepEqual(attacks(saved),attacks(b));
+  assert.deepEqual(saved,b);
+});
+test("Protection shares the normal advantage rules and leaves the ally's own Uncanny Dodge available",()=>{
+  for(const cause of ["prone","dodge","none"]){
+    const {hero,b,a,enemy}=guard();
+    b.protect="any";
+    if(cause!=="none")a.conditions.push(status(cause));
+    const r=createResolver(s=>s===20?18:6);
+    monsterAttack(b,hero,enemy,a,blade,r);
+    const roll=r.events.find(e=>e.kind==="roll");
+    assert.match(roll.name,/Protection/);
+    assert.equal(roll.name.includes("cancelled"),cause==="prone");
+    assert.equal(roll.faces.length,cause==="prone"?1:2);
+    assert.equal(b.reacted,true);
+    assert.ok(b.spentReactions.includes(a.id));
+    assert.equal(a.currentHp,26);
+  }
+});
+test("Protection rechecks the policy, shield, distance, sight of attacker and reaction permission on the actual attack",()=>{
+  for(const reason of ["off","other","self","no shield","other style","far","hidden","invisibility","blinded","slow",
+    "unconscious","no_reactions","surprised","stunned","spent","wild","preview","force"]){
+    const {hero,b,a,enemy}=guard();
+    if(reason==="off")delete b.protect;
+    if(reason==="other")b.protect=wizard;
+    if(reason==="self")b.protect="any";
+    if(reason==="no shield")hero.inventory=[];
+    if(reason==="other style")hero.classFeatures.fightingStyle="Dueling";
+    if(reason==="far")b.position.q=-1;
+    if(["hidden","invisibility"].includes(reason))enemy.conditions.push(status(reason));
+    if(["slow","blinded","unconscious","no_reactions","surprised","stunned"].includes(reason))
+      b.frame.conditions.push(status(reason));
+    if(reason==="spent")b.reacted=true;
+    if(reason==="wild")b.wild={form:"wolf"};
+    if(reason==="preview")b.rules.edition="2024";
+    if(reason==="force"){
+      b.frame.focus={spellName:"wall of force",spellLevel:5,roundsCast:0};
+      b.spellZone={name:"wall of force",rounds:9,center:{q:-1,r:0},wall:{shape:"sphere",radius:5}};
+    }
+    const prior=b.reacted,r=createResolver(()=>1);
+    if(reason==="self"){enemy.position={q:0,r:1};}
+    monsterAttack(b,hero,enemy,reason==="self"?heroActor(b):a,blade,r);
+    assert.ok(r.events.some(e=>e.kind==="roll"),reason);
+    assert.equal(r.events.some(useProtection),false,reason);
+    assert.equal(b.reacted,prior,reason);
+  }
+});
+test("Protection needs sight of the attacker, not the ally, and total cover cancels the attack before spending",()=>{
+  const {b,hero,a,enemy}=guard("mage");
+  a.conditions.push(status("invisibility"));
+  enemy.position.q=3;
+  b.sight={q:0,r:0,rows:["..#."]};
+  const r=createResolver(()=>1);
+  const attack=()=>applyEnemySpell(b,hero,enemy,{spell:"Fire Bolt",tier:0,target:a.id},r);
+  attack();
+  assert.equal(r.events.filter(e=>e.kind==="roll").length,0);
+  assert.ok(!b.reacted);
+  b.sight.rows=["...."];
+  attack();
+  assert.ok(r.events.some(useProtection));
+  assert.match(r.events.find(e=>e.kind==="roll").name,/Fire Bolt.*Protection/);
+});
+test("Protection applies to attack spells only. It can preempt the Sentinel reaction to a missed attack",()=>{
+  for(const spell of ["Fire Bolt","Shocking Grasp","Magic Missile","Fireball"]){
+    const {b,hero,a,enemy}=guard("mage");
+    hero.class="paladin";
+    hero.classFeatures.feats=["Sentinel"];
+    const r=createResolver(()=>1);
+    if(spell==="Fire Bolt")enemy.position.q=4;
+    if(spell==="Shocking Grasp")enemy.position={q:0,r:1};
+    const tier=spell==="Magic Missile"?1:spell==="Fireball"?3:0;
+    const plan={spell,tier,target:a.id,center:a.position};
+    if(spell==="Shocking Grasp"){
+      const off=structuredClone(b);
+      delete off.protect;
+      applyEnemySpell(off,hero,off.frame.enemies[0],plan,createResolver(()=>1));
+      assert.equal(off.opportunity.sentinel,true);
+    }
+    applyEnemySpell(b,hero,enemy,plan,r);
+    assert.equal(r.events.some(useProtection),tier===0,spell);
+    assert.equal(!!b.reacted,tier===0,spell);
+    assert.equal(b.opportunity,undefined);
+  }
+});
+test("Protection imposes disadvantage on the first matching legendary attack",()=>{
+  const {b,hero,enemy}=guard("echo-spider-queen");
+  enemy.position.q=4;
+  const r=createResolver(()=>1);
+  encounterBoss(b,{},hero,r).legendary();
+  assert.equal(b.boss.lastAction,"Web Trap");
+  assert.equal(b.reacted,true);
+  assert.match(r.events.find(e=>e.kind==="roll").name,/Web Trap.*Protection/);
+});
+test("a single Nimble Escape check can hide an archer from a recruit while their protector still sees the attack",()=>{
+  for(const trained of [false,true]){
+    const {hero,b,enemy,a}=guard();
+    if(trained)Object.assign(hero,{wis:18,skills:{perception:{expertise:true}}});
+    enemy.position.q=4;
+    b.sight={q:0,r:0,rows:["..5.."]};
+    b.sequence={actor:enemy.id};
+    const dice=[12,1,1],r=createResolver(()=>dice.shift());
+    monsterAttack(b,hero,enemy,a,{...blade,name:"Shortbow",range:{type:"ranged",normal:80}},r);
+    const rolls=r.events.filter(e=>e.kind==="roll");
+    assert.equal(rolls.length,2);
+    assert.match(rolls[0].name,/Stealth/);
+    assert.match(rolls[1].name,/unseen attacker/);
+    assert.equal(r.events.some(useProtection),trained);
+    assert.equal(rolls[1].faces.length,trained?1:2);
+  }
+});

@@ -1,4 +1,5 @@
-import {goblinHide} from "./goblinHide";
+import {protectAlly} from "./protection";
+import {goblinShot} from "./goblinHide";
 import {webHit,webbed} from "./spiderWeb";
 import {spiderVenom} from "./spiderBite";
 import {lifeDrain} from "./lifeDrain";
@@ -728,9 +729,15 @@ function resolveMonsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapo
   const vision=attackVision(b,a,target,hero.id);
   // Hide is a bonus action on this goblin's own turn. The shot reveals
   // it before any delayed damage or reaction, even when the shot misses.
+  let guardUnaware=false;
   if(!opportunity&&m.id==="goblin"&&b.sequence?.actor===a.id&&weapon.name==="Shortbow"&&
-    cover===5&&vision.attackerSees&&vision.defenderSees&&goblinHide(b,hero,a,target,r))
-    vision.defenderSees=false;
+    cover===5&&vision.attackerSees&&vision.defenderSees){
+    const watching=!player&&(b.protect==="any"||b.protect===target.id)&&
+      coverBetween(b,a.position,b.position)===5;
+    const shot=goblinShot(b,hero,a,target,r,watching?heroActor(b):undefined);
+    if(shot?.hidden)vision.defenderSees=false;
+    guardUnaware=!!shot?.evadesGuard;
+  }
   const image=player?mirrorTarget(b,hero,r,vision):undefined;
   const advantages=ranged?[]:flank(b,a,target,f.enemies);
   const shock=b.rules.edition==="2014"&&weapon.name==="Shocking Grasp";
@@ -751,8 +758,10 @@ function resolveMonsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapo
     s.id==="chill_undead"&&s.duration!==0&&s.source===hero.id))disadvantages.push("Chill Touch");
   if(ranged&&targets.some(x=>threatens(b,x,a)))disadvantages.push("close range");
   if(ranged&&distance(a,target)>weapon.range.normal)disadvantages.push("long range");
+  const recipient=image?"Mirror Image":nameOf(b,target);
+  if(!guardUnaware&&protectAlly(b,hero,a,target,recipient,r))disadvantages.push("Protection");
   const hit=r.attack({...(image?{fearVisible:vision.fearVisible,attackerSees:true,defenderSees:true}:vision),
-    actor:m.name,target:image?"Mirror Image":nameOf(b,target),weapon:weapon.name,close,cover,
+    actor:m.name,target:recipient,weapon:weapon.name,close,cover,
     ac:image?image.ac:player?(wildAC(b)??calculateAC(hero,b.rules.edition)):target.id===mountId?mountedAC(b):profile(b,target).ac,
     mageBase:player&&!image&&(!b.wild||b.rules.edition!=="2014")?13+getAbilityMod(hero.dex):undefined,
     attacker:a.conditions,defender:image?[]:[...(player?defenses(b,hero):target.conditions),...(!target.currentHp?[tag("unconscious")]:[])],

@@ -1,3 +1,4 @@
+import {protectionChoices} from "./protectionChoices";
 import {escapeSpider,webEscapeOption} from "./webEscape";
 import {douseAction,douseOptions} from "./douse";
 import {webAttackOptions} from "./webAttack";
@@ -26,7 +27,7 @@ const providers=[
 export function featureOptions(hero:Character,b:Battle,terrain?:Record<string,number>):FeatureOption[]{
   if(b.phase!=="player"||b.smite||!b.frame.hp)return [];
   const choices:FeatureOption[]=providers.flatMap(([,options])=>options(hero,b));
-  choices.unshift(...douseOptions(b));
+  choices.unshift(...douseOptions(b),...protectionChoices(hero,b));
   const web=webEscapeOption(b);
   if(web)choices.unshift(web);
   choices.push(...revivalOptions(hero,b),...wardOptions(hero,b),...spiritualOptions(hero,b,terrain),...restorationOptions(hero,b),...secondaryOptions(hero,b));
@@ -69,6 +70,13 @@ export function runFeature(hero:Character,b:Battle,id:string,r:ReturnType<typeof
   allocation?:Extract<Command,{kind:"feature"}>["allocation"]){
   // Rebuild from the locked sheet. Never trust labels, targets or costs in a saved menu.
   const option=featureOptions(hero,b,terrain).find(item=>item.id===id);
+  if(id.startsWith("protect:")&&option&&!option.reason){
+    const choice=id.slice("protect:".length);
+    if(choice==="off")delete b.protect;
+    else b.protect=choice;
+    r.events.push({kind:"effect",message:option.label});
+    return;
+  }
   if(id==="escape-spider-web"&&option&&!option.reason){
     if(!escapeSpider(b,hero,r,"player"))throw new RangeError("Cannot escape spider webbing");
     return;

@@ -1110,3 +1110,50 @@ test("a summoned animal's poison protection and Death Ward have independent cloc
     assert.deepEqual(leaveSummons(b,4000,pc.id).members[0].conditions,[]);
   }
 });
+
+const protectSpirit=id=>({kind:"feature",id:"protect:"+id});
+function shieldSummoner(){
+  const state=setup(),{b,pc,cast}=state;
+  pc.inventory.push({id:"shield",name:"Wooden Shield",type:"shield",equipped:true,slot:"offHand"});
+  pc.classFeatures={classLevels:{druid:16,fighter:1},fightingStyle:"Protection"};
+  cast(3,1);
+  b.frame.party[1].position={q:0,r:1};
+  return state;
+}
+test("a multiclass shield user protects one specified spirit against a distant attack after reload",()=>{
+  const {b,pc,run}=shieldSummoner();
+  const [one,two]=b.summons.ids;
+  assert.ok(b.features.some(o=>o.id==="protect:"+one&&!o.reason));
+  run(protectSpirit(one));
+  const loaded=JSON.parse(JSON.stringify(b));
+  function strike(state){
+    const r=createResolver(()=>1,state.rules);
+    const attack=id=>monsterAttack(state,pc,state.frame.enemies[0],state.frame.party.find(a=>a.id===id),
+      MONSTER_REGISTRY.ogre.attacks.find(w=>w.name==="Javelin"),r);
+    attack(two);
+    assert.ok(!state.reacted);
+    attack(one);
+    assert.equal(state.reacted,true);
+    attack(one);
+    assert.deepEqual(r.events.filter(e=>e.sides===20).map(e=>e.faces.length),[1,2,1]);
+    assert.equal(r.events.filter(e=>e.kind==="reaction"&&e.message.includes("Protection")).length,1);
+    assert.equal(state.frame.focus.spellName,"conjure animals");
+    assert.ok(!state.spentReactions?.includes(one));
+    return r.events;
+  }
+  assert.deepEqual(strike(loaded),strike(b));
+});
+test("a named spirit's Protection policy expires when concentration ends and never jumps to a later pack",()=>{
+  const {b,run,cast}=shieldSummoner();
+  const first=b.summons.ids[0];
+  run(protectSpirit(first));
+  assert.equal(b.protect,first);
+  run("dropFocus");
+  assert.equal(b.protect,undefined);
+  assert.throws(()=>run(protectSpirit(first)));
+  run("end");
+  run("advance",()=>1);
+  cast(3,1);
+  assert.ok(!b.summons.ids.includes(first));
+  assert.equal(b.protect,undefined);
+});

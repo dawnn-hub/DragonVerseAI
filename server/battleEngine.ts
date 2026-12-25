@@ -1,3 +1,4 @@
+import {pruneProtection} from "./protectionChoices";
 import {pruneWebbing} from "./spiderWeb";
 import {attackWeb} from "./webAttack";
 import {reducedMaximum,syncMaximums} from "./drainLedger";
@@ -561,7 +562,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
     if(c.kind==="opportunity"&&c.choice==="cast"||["cast","completeCast","readySpell","strike","step","grapple","shove"].includes(c.kind)||
       c.kind==="feature"&&/^(cut-web:|primal:(bite|flurry)|arcane:(tome|arcanum|armor))/.test(c.id))breakHiding(b);
     else if(b.effects.camouflage&&c.kind!=="end"&&c.kind!=="advance"&&
-      !(c.kind==="feature"&&["scout:hide","scout:quick","scout:camouflage"].includes(c.id)))delete b.effects.camouflage;
+      !(c.kind==="feature"&&(c.id.startsWith("protect:")||["scout:hide","scout:quick","scout:camouflage"].includes(c.id))))delete b.effects.camouflage;
   }
   if(b.mount&&!b.walk){
     const r=createResolver(die,{...defaults,...b.rules});
@@ -615,6 +616,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
   cleanupSummons(b,events,closed,false,undefined,closed&&!!travel?.pack);
   pruneBurning(b);
   pruneWebbing(b,closed);
+  pruneProtection(b,closed);
   for(const a of f.enemies)pruneEnemyFocus(a,events,false,b);
   if(closed)finishSaves(b,hero,die,events);
   if(gearEvents.length)events.unshift(...gearEvents);

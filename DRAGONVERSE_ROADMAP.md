@@ -4,6 +4,13 @@ The first playable target is a two-hour single-player adventure from the Inn, al
 
 ## Current handoff
 
+### Inn combat, December 25, from 5ff0d88b
+
+- The [2014 Fighter](https://www.dndbeyond.com/classes/10-fighter) and [Paladin](https://www.dndbeyond.com/classes/4-paladin) can select Protection at Fighter 1 or Paladin 2. The sheet also offers the existing Two-Weapon Fighting style to eligible fighters and rangers. Protection requires a wielded shield and uses the current sheet on each attack. Combat features lets the player opt in, switch between any ally and a named recruit, spirit or mount, or switch off. This free choice lasts for the encounter and survives reload. The 2024 preview does not offer the reaction.
+- The first eligible attack against another creature within 5 feet spends the shared reaction before the attack roll, even on a miss. Protection imposes disadvantage, with normal cancellation. Mounted redirection resolves first. The protector must see the attacker. A covered goblin's [Stealth check](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/using-ability-scores#Hiding) is compared separately with the protector's passive Perception and the target's. Saving throws and automatic damage bypass the reaction.
+- TypeScript and 737 combat checks passed with zero skips. Disposable PostgreSQL innProtectionReplay verified duplicate choices, invalid self, cancellation and an actual attack in a staged formation. Concurrent copies returned identical rolls, one reaction and matching HP on reload. innSpellReplay also passed. Chromium at 1440 × 900 resumed a generated Inn fight, selected automatic Protection, reloaded and confirmed the choice and unspent action. As before, this functional check omitted missing local images. The last visibility and cleanup changes ran through the combat suite and PostgreSQL.
+- **Combat remains incomplete.** Protection uses advance consent on the player's turn. Individual prompts before each attack and multiple concurrent fighting styles remain open. Continue field revival and Raise Dead, conditional spell and reaction choices, occupied-space movement, independent mounts, monster and summon abilities, interrupted rests, expedition authority and the end-to-end campaign audit. No art clearance.
+
 ### Inn combat, December 25, from 32eccd40
 
 - [2014 Protection from Poison](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/spells#ProtectionfromPoison) uses a prepared or otherwise authorized spell, a level 2 or higher slot and touch range. Combat features opens a target picker. Choose one known poison or let the engine roll if several are present. The immediate cure removes only that poison and its associated spider paralysis. It does not heal or require concentration.

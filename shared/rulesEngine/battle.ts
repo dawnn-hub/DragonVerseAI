@@ -159,6 +159,8 @@ export type Battle={
   regeneration?:Record<string,"pending"|"blocked">;
   sequence?:{actor:string;target:string;weapons:string[]};
   help?:{target:string;ally:string};
+  // Opt-in Protection style reaction. An actor id or "any" for this encounter.
+  protect?:string;
   pending?:PendingHit;reacted?:boolean;partyResources:Record<string,{used:Record<string,number>;wind:boolean}>;
   salt:string;levels:number[];
 

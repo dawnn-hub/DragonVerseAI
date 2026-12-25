@@ -20,9 +20,9 @@ export function attunementLimit(hero:LevelSource){
 
 export function fightingStyles(cls:string,level:number){
   switch(key(cls)){
-    case "fighter":return ["Archery","Defense","Dueling","Great Weapon Fighting"];
-    case "paladin":return level>=2?["Defense","Dueling","Great Weapon Fighting"]:[];
-    case "ranger":return level>=2?["Archery","Defense","Dueling"]:[];
+    case "fighter":return level>=1?["Archery","Defense","Dueling","Great Weapon Fighting","Protection","Two-Weapon Fighting"]:[];
+    case "paladin":return level>=2?["Defense","Dueling","Great Weapon Fighting","Protection"]:[];
+    case "ranger":return level>=2?["Archery","Defense","Dueling","Two-Weapon Fighting"]:[];
     default:return [];
   }
 }
@@ -158,4 +158,21 @@ function derive(raw:Character){
 }
 export function resolveCharacter(hero:Character):ReturnType<typeof derive>{
   return (hero as Character&{[resolved]?:ReturnType<typeof derive>})[resolved]??derive(hero);
+}
+
+// 2014 Protection requires a wielded shield. Read the projected loadout so
+// a stale equipment slot cannot override an explicitly unequipped item.
+export function hasProtection(hero:Character):boolean{
+  const sheet=resolveCharacter(hero);
+  if(sheet.style!=="protection"||!(sheet.levels.fighter>=1||sheet.levels.paladin>=2))return false;
+  return sheet.hero.inventory.some(item=>{
+    const slot=key(item.equippedSlot).replaceAll(" ","");
+    if(slot&&!/^(?:(?:main|off)hand(?:weapon)?|(?:equipped)?shield)$/.test(slot))return false;
+    if((item.quantity??1)<=0)return false;
+    if([item.category,item.type,item.armorType,item.subtype].some(kind=>key(kind)==="shield"))return true;
+    // Old armor records sometimes carry only the item's display name.
+    // Shield of Faith, rings and scrolls do not count as physical shields.
+    return ["","armor","gear","magic","magic item"].includes(key(item.category))&&
+      /^(?:\+[1-3] )?(?:wooden |steel )?shield(?:,? \+[1-3])?$/.test(key(item.name));
+  });
 }

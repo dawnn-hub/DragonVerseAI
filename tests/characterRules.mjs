@@ -1,6 +1,6 @@
 // node --import tsx tests/characterRules.mjs
 import assert from "node:assert/strict";
-import {resolveCharacter,attackCount} from "../shared/rulesEngine/character.ts";
+import {resolveCharacter,attackCount,fightingStyles,hasProtection} from "../shared/rulesEngine/character.ts";
 import {abilityChoices} from "../shared/rulesEngine/abilities.ts";
 import {getCharacterCombatStats,calculateAC,calculateSavingThrow} from "../shared/combatStats.ts";
 import {advanceBattle} from "../server/battleEngine.ts";
@@ -183,3 +183,43 @@ for(const edition of ["2014","2024"]){
   }
 }
 console.log("Barbarian attack exposure and escalating saves, Monk bonus actions, resources and condition removal passed");
+
+{
+  const styles=(cls,level)=>fightingStyles(cls,level).filter(s=>s==="Protection"||s==="Two-Weapon Fighting");
+  assert.deepEqual(styles("Fighter",1),["Protection","Two-Weapon Fighting"]);
+  assert.deepEqual(styles("Paladin",1),[]);
+  assert.deepEqual(styles("paladin",2),["Protection"]);
+  assert.deepEqual(styles("Ranger",1),[]);
+  assert.deepEqual(styles("ranger",2),["Two-Weapon Fighting"]);
+  assert.deepEqual(styles("Cleric",12),[]);
+  const shield={id:"ward",name:"Shield",type:"shield",equipped:true};
+  const defender={...base,level:1,inventory:[shield],equipment:{},classFeatures:{fightingStyle:"Protection"}};
+  const wielding=(patch={})=>hasProtection({...defender,...patch});
+  assert.ok(wielding());
+  assert.ok(hasProtection(resolveCharacter(defender).hero));
+  assert.ok(!wielding({class:"paladin"}));
+  assert.ok(wielding({class:"paladin",level:2}));
+  assert.ok(!wielding({class:"ranger",level:7}));
+  for(const [classLevels,eligible] of [[{bard:7,fighter:1},true],[{bard:6,paladin:2},true],
+    [{bard:7,paladin:1},false],[{bard:3,ranger:5},false]]){
+    assert.equal(wielding({class:"bard",level:8,classFeatures:{classLevels,fightingStyle:" protection "}}),eligible);
+  }
+  assert.ok(!wielding({classFeatures:{fightingStyle:"Defense"}}));
+  assert.ok(!wielding({classFeatures:{feats:["Protection"]}}));
+  assert.ok(wielding({inventory:[],equipment:{offHand:{name:"Shield"}}}));
+  assert.ok(wielding({inventory:[{name:"Shield",type:"armor"}],equipment:{equippedShield:"Shield"}}));
+  assert.ok(wielding({inventory:[{name:"Ward",armorType:"shield",equippedSlot:"offHand"}]}));
+  assert.ok(wielding({inventory:[{name:"Shield +1",type:"armor",equipped:true}]}));
+  assert.ok(wielding({inventory:[],equipment:{offHand:{name:"+2 Shield"}}}));
+  for(const item of [{...shield,equipped:false},{...shield,quantity:0}]){
+    assert.ok(!wielding({inventory:[item],equipment:{offHand:{...shield}}}));
+  }
+  assert.ok(!wielding({inventory:[{name:"Shield",category:"shield"}]}));
+  for(const name of ["Shield of Faith","Shield Guardian","Ring of Mind Shielding","Scroll of Shield",
+    "Shield Barding","Arrow Shield Charm","Shield Breaker","Shield Spell"]){
+    assert.ok(!wielding({inventory:[{name,equipped:true}]}),name);
+  }
+  assert.ok(!wielding({inventory:[{name:"Shield",type:"scroll",equipped:true}]}));
+  assert.ok(!wielding({inventory:[{...shield,equippedSlot:"back"}]}));
+}
+console.log("2014 Protection and Two-Weapon Fighting style eligibility, live shields and legacy slots passed");

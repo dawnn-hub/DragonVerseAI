@@ -1791,3 +1791,88 @@ test("poisonous attacks use the recipient's own live ward without adding any sav
     assert.equal(r.events.find(e=>e.sides===20).faces.length,1);
   }
 });
+
+const protectMount=id=>({kind:"feature",id:"protect:"+id});
+function shieldRider(feat=false){
+  const state=setup(),{b,pc,run}=state;
+  b.position=at(1);
+  b.frame.enemies[0].position=at(0);
+  pc.inventory.push({id:"guard",name:"Shield",type:"shield",slot:"offHand",equipped:true});
+  pc.classFeatures={fightingStyle:"Protection",feats:feat?["Mounted Combatant"]:[]};
+  run(mount);
+  return state;
+}
+test("Protection on a mount spends the rider's reaction before an opportunity roll, even on a miss, and replays",()=>{
+  const {pc,b,run}=shieldRider();
+  assert.ok(b.features.some(o=>o.id==="protect:"+mountId&&o.cost==="Free"&&!o.reason));
+  run(protectMount(mountId));
+  assert.equal(b.protect,mountId);
+  assert.ok(!b.reacted&&!b.frame.action&&!b.frame.bonus);
+  const replay=JSON.parse(JSON.stringify(b));
+  function ride(state){
+    const faces=[20,1];
+    const {events}=advanceBattle(state,terrain,pc,{kind:"move",to:at(3)},n=>{
+      assert.equal(state.reacted,true);
+      assert.equal(n,20);
+      return faces.shift();
+    });
+    assert.deepEqual(faces,[]);
+    assert.ok(events.some(e=>e.kind==="reaction"&&e.message.includes("Protection")));
+    assert.ok(events.some(e=>e.kind==="attack"&&e.message.includes("MISS")));
+    assert.equal(state.mount.hp,13);
+    assert.deepEqual(state.mount.position,at(3));
+    assert.deepEqual(state.spentReactions,["e"]);
+    return events;
+  }
+  assert.deepEqual(ride(b),ride(replay));
+  run({kind:"end"});
+  const {events}=run({kind:"advance"},1);
+  assert.ok(!events.some(e=>e.kind==="reaction"&&e.message.includes("Protection")));
+  assert.equal(b.phase,"player");
+  assert.equal(b.reacted,false);
+  assert.equal(b.protect,mountId);
+  run(protectMount("off"));
+  assert.equal(b.protect,undefined);
+});
+test("Mounted Combatant redirects before Protection. A rider cannot protect their own redirected attack",()=>{
+  const {pc,b,run}=shieldRider(true);
+  run(protectMount("any"));
+  const r=createResolver(()=>1,b.rules);
+  const attack=()=>monsterAttack(b,pc,b.frame.enemies[0],mountActor(b),MONSTER_REGISTRY.goblin.attacks[0],r);
+  attack();
+  assert.ok(r.events.some(e=>e.message?.includes("redirected")));
+  assert.ok(!b.reacted);
+  run(redirect(false));
+  attack();
+  attack();
+  assert.deepEqual(r.events.filter(e=>e.sides===20).map(e=>e.faces.length),[1,2,1]);
+  assert.equal(r.events.filter(e=>e.kind==="reaction"&&e.message.includes("Protection")).length,1);
+});
+test("a spent Protection reaction leaves no safe dismount and the policy expires when the mount falls",()=>{
+  const {b,run}=shieldRider();
+  run(protectMount(mountId));
+  const {events}=run({kind:"move",to:at(3)},20);
+  assert.ok(b.reacted&&!b.mount.riding&&!b.mount.hp);
+  assert.ok(b.frame.conditions.some(c=>c.id==="prone"));
+  assert.ok(!events.some(e=>e.message==="Dismounted safely"));
+  assert.equal(b.protect,undefined);
+  assert.throws(()=>run(protectMount(mountId)));
+});
+test("Protection does not affect saving throws and checks a parked mount's distance on each attack",()=>{
+  const {pc,b,run}=shieldRider();
+  run(protectMount(mountId));
+  mountedStart(b);
+  run({kind:"dismount"});
+  const r=createResolver(()=>1,b.rules);
+  mountedArea(b,pc,r,getSpellEffect("Fireball"),1,15,0);
+  assert.equal(r.events[0].faces.length,1);
+  assert.ok(!b.reacted);
+  const attack=()=>monsterAttack(b,pc,b.frame.enemies[0],mountActor(b),MONSTER_REGISTRY.goblin.attacks[0],r);
+  b.position=at(3);
+  attack();
+  assert.ok(!b.reacted);
+  b.position=at(2);
+  attack();
+  assert.equal(b.reacted,true);
+  assert.deepEqual(r.events.filter(e=>e.sides===20).map(e=>e.faces.length),[1,1,2]);
+});
