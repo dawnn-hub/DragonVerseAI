@@ -4,6 +4,14 @@ The first playable target is a two-hour single-player adventure from the Inn, al
 
 ## Current handoff
 
+### Inn combat, December 25, from 67c6d9dd
+
+- [Guardian of Faith](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/spells#GuardianofFaith) is a 2014 Inn action and a Life Domain grant at cleric 7. Combat features lists the legal placements, active coordinates, time left and damage dealt. The Inn represents a Large space with a triangle of three neighboring hexes. All three must be visible and free. The selected anchor must be in range. The individual effects have separate IDs, durations, casting tiers and save DCs. Dispel Magic can target any reachable part.
+- Hostile movement within 10 feet triggers a Dexterity save for 20 or 10 radiant damage. Forced movement counts. Starting there, teleporting and repeated steps on the same turn do not trigger it. Simultaneous overlapping effects use the highest DC and newest tie. The last hit resolves before removal at 60 or more damage, after resistance and immunity.
+- The server reserves the original cells before spawning actors on the same map. Care and rest keep the remaining time and damage. A change of map or an impossible placement on re-entry ends the guardian with a log entry. The Inn uses coordinate controls. Exploration collision, a visible map token and matching client movement highlights remain open.
+- TypeScript and 608 combat tests passed with no skips. PostgreSQL innWardReplay verified duplicate placement, reload, short-rest aging, spawn exclusion and retention on a rejected second long rest. innZoneReplay and innRevivalReplay also passed. Chromium at 400 × 700 verified cancellation, selection and a successful cast through the isolated Inn dropdown and BattleLink, followed by re-entry and long-rest expiry.
+- **Combat remains incomplete.** Continue Raise Dead, field resurrection, caster and reaction coverage, independent mounts, interrupted rest, other class and monster abilities, server-owned expedition setup and the full campaign audit. The art gate remains closed.
+
 ### Inn combat, December 25, from bea7e593
 
 - [Revivify](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/spells#Revivify) appears under Combat features for a dead recruit. The Inn checks the server-recorded minute, distance, cover, class, remaining slot and free hand. Life clerics get the spell at cleric 5. The ally returns prone at 1 HP with the same spent resources. A death reported by the client alone never creates a fresh minute.

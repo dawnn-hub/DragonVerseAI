@@ -1,3 +1,4 @@
+import {prepareGuardian} from "./guardianCast";
 import {prepareRevival} from "./innRevivify";
 import {prepareSpiritualWeapon} from "./spiritualWeapon";
 import {wardDeath} from "./innDeathWardHit";
@@ -65,6 +66,8 @@ export const wearsMetal=(type?:string)=>type?.split(",").some(s=>metalArmor.has(
 // The shared catalog also serves legacy games. Never mutate a catalog entry
 // when applying the rules selected for a particular encounter.
 function battleEffect(name:string,edition:Battle["rules"]["edition"]):SpellEffect|null{
+  if(edition==="2014"&&name==="guardian of faith")return {type:"summon",school:"conjuration",level:4,
+    range:"30 feet",targetType:"area",duration:4800};
   if(edition==="2014"&&name==="death ward")return {type:"buff",school:"abjuration",level:4,range:"Touch",targetType:"creature",condition:"death_ward",duration:4800};
   if(edition==="2014"&&name==="beacon of hope")return {type:"buff",school:"abjuration",level:3,range:"30 feet",targetType:"creature",condition:"beacon_of_hope",duration:10,concentration:true};
   const spell=getSpellEffect(name);
@@ -230,6 +233,8 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
   const healing=spell.type==="healing"&&spell.healing&&spell.healing.dice>0&&!spell.concentration;
   const word=grant&&(name==="power word kill"||name==="power word stun");
   const zone=isZone(name,b.rules.edition);
+  const guardian=b.rules.edition==="2014"&&name==="guardian of faith";
+  requireRule(c.guardianDirection===undefined||guardian,"Only Guardian of Faith can choose a footprint");
   if(c.wall!==undefined)requireRule(name==="wall of force"&&zone&&command.safeParse(c).success,
     "Choose a valid Wall of Force shape");
   const summoning=name==="conjure animals"&&b.rules.edition==="2014";
@@ -246,13 +251,13 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
   const aura=zone&&name==="spirit guardians";
   if(aura)requireRule(c.target==="player"&&!c.center&&!c.targets,"Spirit Guardians surrounds the caster");
   else if(spiritual)requireRule(!hold&&!c.targets,"Spiritual Weapon requires a single location or target");
-  else requireRule(zone||summoning||aimed?c.target==="ground"&&c.center&&(slowing||!c.targets):!c.center,"Choose a valid spell target");
+  else requireRule(zone||guardian||summoning||aimed?c.target==="ground"&&c.center&&(slowing||!c.targets):!c.center,"Choose a valid spell target");
   const witch=name==="witch bolt"&&b.rules.edition==="2014";
   const dispelling=name==="dispel magic"&&b.rules.edition==="2014";
   const reviving=name==="revivify"&&b.rules.edition==="2014";
   const restoring=name==="lesser restoration"&&b.rules.edition==="2014";
   requireRule(c.restore===undefined||restoring,"Affliction choices require Lesser Restoration");
-  requireRule(reviving||restoring||spare||summoning||witch||dispelling||zone||word||status||healing||damage&&damage.dice>0&&!spell.concentration&&
+  requireRule(guardian||reviving||restoring||spare||summoning||witch||dispelling||zone||word||status||healing||damage&&damage.dice>0&&!spell.concentration&&
     (spell.save||spell.attackType==="ranged"||spell.attackType==="melee"||name==="magic missile"),"This spell needs additional rules. No slot spent.");
   // A War Caster reaction targets only the provoking creature. Multi-ray
   // spells use the same target for every ray. Areas and splash are excluded.
@@ -321,6 +326,13 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
       return true;
     }
     return false;
+  }
+  if(guardian){
+    requireRule(!hold&&c.center&&c.guardianDirection!==undefined,"Choose a space for the guardian");
+    const place=prepareGuardian(b,c,terrain,limit,dc,meta?.name==="Extended Spell"?9600:4800);
+    if(!payAndCounter())log(place());
+    revealCast();
+    return r.events;
   }
   if(spiritual){
     const place=prepareSpiritualWeapon(hero,b,c,terrain,limit,source,meta?.name==="Extended Spell"?20:10);

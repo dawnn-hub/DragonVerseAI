@@ -14,7 +14,7 @@ export function wardOptions(hero:Character,b:Battle):FeatureOption[]{
   const known=book.prepared?.length?book.prepared:book.known;
   const meta=b.effects?.["arcane:metamagic"];
   const options:FeatureOption[]=[];
-  for(const [key,spell,base] of [["weapon","Spiritual Weapon",2],["beacon","Beacon of Hope",3],["death","Death Ward",4]] as const){
+  for(const [key,spell,base] of [["weapon","Spiritual Weapon",2],["beacon","Beacon of Hope",3],["death","Death Ward",4],["guardian","Guardian of Faith",4]] as const){
     const cost=key==="weapon"||meta===1?"Bonus":"Action";
     const domain=lifeSpellSource(hero,spell,"2014");
     const listed=known?.some(entry=>{

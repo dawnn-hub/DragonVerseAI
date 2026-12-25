@@ -154,5 +154,40 @@ try{
   await costs({4:1});
   assert.deepEqual((await api(root)).character.spells.prepared,["Healing Word"]);
   console.log("Spiritual Weapon placement, independent movement, retries, re-entry, slot debit and short-rest expiry passed.");
+  const ready=await begin();
+  option(ready,"ward:guardian:4");
+  const [q,r,mask]=ready.features.find(o=>o.guardianChoices?.length).guardianChoices[0];
+  const guardianDirection=[0,1,2,3,4,5].find(i=>mask&(1<<i));
+  const castGuardian={kind:"cast",spell:"Guardian of Faith",target:"ground",tier:4,center:{q,r},guardianDirection};
+  const guarded=await submit(ready,castGuardian);
+  const [guardian]=guarded.guardians;
+  assert.equal(guardian.cells.length,3);
+  assert.equal(guardian.dealt,0);
+  assert.equal(guardian.rounds,4800);
+  assert.equal(guardian.tier,4);
+  assert.ok(guarded.frame.action&&!guarded.frame.focus);
+  assert.deepEqual((await api(path+"/"+guarded.id+"?resume=1")).battle.guardians,[guardian]);
+  await submit(guarded,{kind:"leave"});
+  const camp=await rest(false);
+  assert.equal(camp.guardianEffects.length,1);
+  const returned=await begin();
+  const [same]=returned.guardians;
+  assert.equal(same.id,guardian.id);
+  assert.deepEqual(same.cells,guardian.cells);
+  assert.ok(same.rounds<=4200&&same.rounds>0);
+  assert.equal(same.dealt,0);
+  assert.equal(same.dc,guardian.dc);
+  assert.ok(returned.dispelTargets.some(t=>t.id===same.id));
+  for(const t of returned.initiative.combatants)assert.ok(!same.cells.some(p=>hexDistance(p,t.position)===0));
+  await costs({4:2});
+  await submit(returned,{kind:"leave"});
+  // This party already finished a long rest earlier today. A rejected
+  // second long rest must not discard the guardian or replenish slots.
+  const denied=await api(root+"/rest",{requestId:uuid(),edition:"2014",long:true},409);
+  assert.match(denied.message,/before a long rest/);
+  const saved=(await api(root+"/recovery")).vitals;
+  assert.equal(saved.guardianEffects[0].id,guardian.id);
+  await costs({4:2});
+  console.log("Guardian of Faith retained its footprint, duration, identity and slot cost through rest and re-entry.");
   console.log("Life domain wards followed chosen allies, replayed each slot once and expired across short and long rests.");
 }finally{await db.$client.end()}

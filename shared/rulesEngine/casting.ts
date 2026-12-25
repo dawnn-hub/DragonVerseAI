@@ -72,6 +72,7 @@ const listHints:Record<string,string[]>={
   "hunter's mark":["ranger"],"hunters mark":["ranger"],"sacred flame":["cleric"],
   "healing word":["bard","cleric","druid"],"cure wounds":["cleric","druid","bard","ranger","paladin","artificer"],
   revivify:["cleric","paladin"],
+  "guardian of faith":["cleric"],
   "spiritual weapon":["cleric"],"beacon of hope":["cleric"],"death ward":["cleric","paladin"],
   bless:["cleric","paladin"],"shield of faith":["cleric","paladin"],"guiding bolt":["cleric"]
 };

@@ -25,7 +25,11 @@ export type TravelZone={
 export type TravelWeapon=Pick<TravelZone,"tier"|"savedAt"|"until"|"quest"|"zone"|"salt"|"levels">&{
   position:{q:number;r:number};source:string
 };
+export type TravelGuardian=Pick<TravelZone,"tier"|"dc"|"savedAt"|"until"|"quest"|"zone"|"salt"|"levels">&{
+  id:string;cells:{q:number;r:number}[];dealt:number
+};
 export type InnVitals={
+  guardianEffects?:TravelGuardian[];
   weaponEffect?:TravelWeapon;
   zoneEffect?:TravelZone;
   pack?:TravelPack;

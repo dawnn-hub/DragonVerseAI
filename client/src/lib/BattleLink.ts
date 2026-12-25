@@ -1,3 +1,4 @@
+import {pickGuardian} from "./innGuardianPicker";
 import {pickWeapon} from "./innWeaponPicker";
 import {divideLife} from "./innPreserveLife";
 import {chooseRecipients} from "./innRecipients";
@@ -92,6 +93,12 @@ export class BattleLink {
         return this.send(selected);
       }
       if(command.kind==="feature"&&this.current.rules.edition==="2014"){
+        const guardian=/^ward:guardian:([4-9])$/.exec(command.id);
+        if(guardian){
+          const selected=await pickGuardian(this.current,Number(guardian[1]));
+          if(!selected)return;
+          return this.send(selected);
+        }
         const cast=/^ward:weapon:([2-9])$/.exec(command.id);
         if(cast||command.id==="command-weapon"){
           const selected=await pickWeapon(this.current,cast?Number(cast[1]):undefined);

@@ -1,5 +1,6 @@
 import {spiritualOptions,runSpiritual} from "./spiritualWeapon";
 import {revivalOptions} from "./innRevivify";
+import {guardianMenu} from "./guardianCast";
 import {wardOptions} from "./innWards";
 import {restorationOptions} from "./innRestoration";
 import {divineStrikeOption} from "./divineStrike";
@@ -98,6 +99,7 @@ export function runFeature(hero:Character,b:Battle,id:string,r:ReturnType<typeof
 // same validated commands used by runFeature on the locked battle revision.
 export function innMenu(hero:Character,b:Battle,terrain:Record<string,number>):FeatureOption[]{
   const entries=featureOptions(hero,b,terrain);
+  guardianMenu(b,terrain,entries);
   const weapon=entries.filter(o=>o.id.startsWith("spiritual:")&&!o.reason);
   if(!weapon.length)return entries;
   return [{id:"command-weapon",label:"Command Spiritual Weapon",cost:"Bonus",weaponChoices:weapon.map(o=>o.id)},

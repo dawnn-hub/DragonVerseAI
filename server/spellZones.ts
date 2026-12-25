@@ -14,6 +14,7 @@ import {getSpellEffect} from "@shared/spellcasting";
 import {friendlyArea} from "./areaDamage";
 import {loseMountDodge,mountedArea,mountedSave} from "./mounted";
 import {dead} from "./firstAid";
+import {guardianStep} from "./guardianDamage";
 import {monsterDamage} from "./monsterDamage";
 
 type Engine=ReturnType<typeof createResolver>;
@@ -311,6 +312,7 @@ export function zoneStart(b:Battle,hero:Character,r:Engine,id:string,opening=fal
 
 export function zoneEnter(b:Battle,hero:Character,r:Engine,id:string,prior:Hex,teleported=false){
   const z=current(b),p=position(b,id);
+  if(!teleported)guardianStep(b,r,id,prior);
   if(z&&(z.name===wall||obscureRadius(z.name,z.tier)))return;
   // A normal riding step moves both creatures. Teleporting the rider
   // leaves the mount behind. Do not let a queued path cross the remaining

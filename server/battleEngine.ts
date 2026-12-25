@@ -1,6 +1,7 @@
 import {restorationCast} from "./innRestoration";
 import {secondWeapon,secondaryOptions} from "./twoWeapon";
 import {enterZone,leaveZone} from "./zoneTravel";
+import {enterGuardians,leaveGuardians,guardianTerrain} from "./guardianTravel";
 import {enterWeapon,leaveWeapon} from "./spiritualTravel";
 import {enterRevivals} from "./revivalClock";
 import type {InnVitals,TravelPack,TravelZone,TravelWeapon} from "@shared/expedition";
@@ -75,7 +76,7 @@ export function entryComponent(costs:Record<string,number>){
 // commands or initiative rolls. Every encounter still checks quest ownership.
 const plans=new Map<string,ReturnType<QuestOrchestrator["getState"]>>();
 // Only server code may supply the clock and the expedition transfer.
-type Travel={now:number;allies?:InnVitals["allies"];weaponEffect?:TravelWeapon;pack?:TravelPack;zoneEffect?:TravelZone};
+type Travel={now:number;guardianEffects?:InnVitals["guardianEffects"];allies?:InnVitals["allies"];weaponEffect?:TravelWeapon;pack?:TravelPack;zoneEffect?:TravelZone};
 export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["frame"]["conditions"]=[],travel?:Travel){
   const sheet=resolveCharacter(hero);
   hero=sheet.hero;
@@ -107,9 +108,12 @@ export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["
     cells.push(p);
   }
   const terrain=entryComponent(costs);
+  const roller=createResolver(die);
+  const {guardians,ground}=enterGuardians(input,travel?.guardianEffects,travel?.now??0,terrain,
+    1+input.party.length+encounter.enemies.length+(travel?.pack?.members?.length??0),entryComponent,roller.events);
   const occupied=new Set(["0,0"]);
   function spawn(preferred:Hex){
-    const available=cells.filter(h=>terrain[key(h)]&&!occupied.has(key(h)));
+    const available=cells.filter(h=>ground[key(h)]&&!occupied.has(key(h)));
     const p=available.sort((a,b)=>hexDistance(a,preferred)-hexDistance(b,preferred))[0];
     requireRule(p,"No free cell");
     occupied.add(key(p));
@@ -118,7 +122,6 @@ export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["
   const maxHp=calculateMaxHP(hero);
   const hp=Math.min(input.hp,maxHp);
   requireRule(hp>0,"Get help at the inn before starting a battle");
-  const roller=createResolver(die);
   let ambushStealth:readonly number[]|undefined;
   const surprised=encounter.socket.spawnPattern==="ambush"?
     determineSurprise(hero,input,encounter.enemies,roller,checks=>{ambushStealth=checks}):new Set<string>();
@@ -211,15 +214,16 @@ export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["
     for(const c of ongoing)if(battle.frame.conditions.includes(c)||battle.frame.party.some(a=>a.conditions.includes(c)))
       roller.events.push({kind:"effect",message:c.name+" continues · "+c.duration+" rounds remaining"});
   }
+  if(guardians.length)battle.guardians=guardians;
   if(travel)enterRevivals(battle,travel.allies,travel.now);
   syncSight(battle,hero);
   if(travel?.weaponEffect)enterWeapon(battle,travel.weaponEffect,travel.now,roller.events);
   if(travel?.zoneEffect&&!travel.pack&&!ongoing.some(c=>c.id==="guidance"))
     enterZone(battle,hero.id,travel.zoneEffect,travel.now,roller);
   if(input.rules.edition==="2014"&&travel?.pack)
-    enterSummons(battle,terrain,travel.pack,travel.now,roller,ambushStealth,hero.id);
+    enterSummons(battle,ground,travel.pack,travel.now,roller,ambushStealth,hero.id);
   syncCourage(battle,hero);
-  const controller=encounterBoss(battle,terrain,hero,roller);
+  const controller=encounterBoss(battle,ground,hero,roller);
   controller?.beforeTurn();
   // Automatic actors run zoneStart in runActor. When the hero wins
   // initiative, the first client command otherwise skips this boundary.
@@ -239,7 +243,7 @@ export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["
   battle.guardTiers=guardTiers(battle,hero);
   battle.readyOptions=readyOptions(hero,battle);
   battle.stepSources=stepSources(hero,battle);
-  battle.features=innMenu(hero,battle,terrain);
+  battle.features=innMenu(hero,battle,guardianTerrain(battle,terrain));
   battle.choices=abilityChoices(hero,battle);battle.cunning=bonusMovement(sheet,battle);
   return {battle,terrain,events:roller.events};
 }
@@ -276,6 +280,8 @@ export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Charac
 }
 
 function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Command,die:Die,travel?:Travel):Receipt{
+  const baseTerrain=terrain;
+  terrain=guardianTerrain(b,baseTerrain);
   // Route the combat feature menu through the same server-only completion
   // checks. A browser cannot submit a new spell, tier, target or price.
   if(c.kind==="feature"&&c.allocation&&c.id!=="divine:preserveLife")throw new RangeError("Unexpected healing allocation");
@@ -547,6 +553,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
     if(b.ready?.spell)cancelReadiedSpell(b);
     delete b.ready;
   }
+  if(closed&&travel)travel.guardianEffects=leaveGuardians(b,travel.now);
   if(closed&&travel)travel.weaponEffect=leaveWeapon(b,travel.now);
   if(closed&&travel)travel.zoneEffect=leaveZone(b,travel.now);
   if(b.spellZone&&(closed||f.focus?.spellName.toLowerCase()!==b.spellZone.name.toLowerCase()))delete b.spellZone;
@@ -568,7 +575,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
   if(b.opportunity)b.opportunity.spells=warOptions(hero,b);
   raw.spells=hero.spells;
   b.stepSources=stepSources(hero,b);
-  b.features=innMenu(hero,b,terrain);
+  b.features=innMenu(hero,b,guardianTerrain(b,baseTerrain));
   b.choices=abilityChoices(hero,b);b.cunning=bonusMovement(sheet,b);
   b.revision++;
   const order=b.initiative;

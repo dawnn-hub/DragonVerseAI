@@ -7,7 +7,7 @@ import {reveal} from "./opportunity";
 import {hexDistance} from "@shared/combatAI";
 import {SPELL_TO_BUFF_MAP} from "@shared/data/buffRegistry";
 import {getSpellEffect} from "@shared/spellcasting";
-import {requirePath} from "@shared/rulesEngine/cover";
+import {coverBetween,requirePath} from "@shared/rulesEngine/cover";
 import type {createResolver,Status} from "@shared/rulesEngine/resolution";
 import type {Battle} from "@shared/rulesEngine/battle";
 import type {Character} from "@shared/schema";
@@ -59,6 +59,16 @@ function targets(b:Battle,hero:Character){
       entry.effects.push({name,tier:f.focus.spellLevel,condition:{id:"summoned-fey",name,source:hero.id,duration:pack.rounds}});
     }
   }
+  for(const g of b.guardians??[]){
+    if(g.rounds<=0||g.dealt>=60||!g.cells.length)continue;
+    const anchor=g.cells[0];
+    // Any reachable part of the Large effect is a legal target.
+    const position=g.cells.filter(p=>coverBetween(b,b.position,p)!=="total")
+      .sort((a,c)=>hexDistance(b.position,a)-hexDistance(b.position,c))[0]??anchor;
+    entries.push({id:g.id,name:"Guardian at "+anchor.q+","+anchor.r,position,
+      effects:[{name:"Guardian of Faith",tier:g.tier,condition:{
+        id:g.id,name:"Guardian of Faith",source:hero.id,duration:g.rounds}}]});
+  }
   const weapon=b.spiritualWeapon;
   if(weapon&&weapon.rounds>0)entries.push({
     id:weaponId,name:"Spectral weapon",position:weapon.position,
@@ -96,7 +106,11 @@ export function dispel(b:Battle,hero:Character,id:string,tier:number,source:stri
     const success=tier>=e.tier||abjurationCheck(b,hero,r,source,"Dispel Magic · "+e.name+" · DC "+dc,dc);
     r.events.push({kind:"effect",message:target.name+" · "+e.name+(success?" dispelled":" resisted Dispel Magic")});
     if(!success)continue;
-    if(id===weaponId)delete b.spiritualWeapon;
+    if(b.guardians?.some(g=>g.id===id)){
+      b.guardians=b.guardians.filter(g=>g.id!==id);
+      if(!b.guardians.length)delete b.guardians;
+    }
+    else if(id===weaponId)delete b.spiritualWeapon;
     else if(id===zoneId){delete b.spellZone;delete f.focus;cleanupZone(b);}
     else if(e.condition.id==="summoned-fey")cleanupSummons(b,r.events,false,false,id);
     else if(actor){

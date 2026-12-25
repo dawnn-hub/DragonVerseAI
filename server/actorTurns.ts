@@ -1242,6 +1242,14 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     if(b.ready?.spell)cancelReadiedSpell(b);
     delete b.help;delete b.ready;
     tickSummons(b,r);
+    if(b.rules.edition==="2014"&&b.guardians){
+      b.guardians=b.guardians.filter(g=>{
+        if(--g.rounds>0)return true;
+        effect(r,"Guardian of Faith expires at "+key(g.cells[0]));
+        return false;
+      });
+      if(!b.guardians.length)delete b.guardians;
+    }
     if(b.rules.edition==="2014"&&b.spiritualWeapon&&--b.spiritualWeapon.rounds<=0){
       delete b.spiritualWeapon;
       effect(r,"Spiritual Weapon expires");

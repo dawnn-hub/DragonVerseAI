@@ -634,3 +634,78 @@ console.log("Periapt stabilizes a dying wearer before the save, never prevents d
   assert.equal(b.frame.conditions[0].elapsedMs,4000);
   assert.deepEqual(leaveEffects(b,bard,1000),[ward]);
 }
+
+import {advanceBattle,entryComponent} from "../server/battleEngine.ts";
+import {carryGuardians,enterGuardians,guardianTerrain,leaveGuardians} from "../server/guardianTravel.ts";
+{
+  const map={quest:"q",zone:"cave",salt:"dark",levels:[8],origin:{q:10,r:3},rules:{edition:"2014"}};
+  const guardian=(q,id,rounds,dealt)=>({id:"guardian-prev-"+id,cells:[{q,r:0},{q:q+1,r:0},{q,r:1}],
+    rounds,dealt,tier:4+id,dc:15+id,turn:"1:foe",entered:["foe"]});
+  const b={...map,guardians:[guardian(2,0,4800,10),guardian(5,1,9600,55)]};
+  const ground={};
+  for(let q=-1;q<9;q++)for(let r=-1;r<=2;r++)ground[q+","+r]=5;
+  const saved=leaveGuardians(b,1000);
+  assert.equal(saved.length,2);
+  const next={...map,origin:{q:11,r:3}};
+  const restore=(time,site=next,list=saved,events=[])=>enterGuardians(site,list,time,ground,5,entryComponent,events);
+  const restored=restore(1333);
+  assert.equal(restored.guardians.length,2);
+  const [first,second]=restored.guardians;
+  assert.deepEqual(first.cells,[{q:1,r:0},{q:2,r:0},{q:1,r:1}]);
+  assert.equal(first.entered,undefined);
+  assert.equal(first.turn,undefined);
+  assert.equal(first.dealt,10);
+  assert.equal(second.dealt,55);
+  assert.equal(second.dc,16);
+  assert.equal(second.elapsedMs,333);
+  assert.deepEqual(leaveGuardians({...next,guardians:restored.guardians},1333),saved);
+  for(const g of restored.guardians)for(const {q,r} of g.cells){
+    assert.equal(restored.ground[q+","+r],undefined);
+    assert.equal(ground[q+","+r],5);
+  }
+  const previous={hp:0,spent:0,guardianEffects:saved};
+  const cared={hp:1,spent:0};
+  carryGuardians(cared,previous,2025);
+  assert.deepEqual(cared.guardianEffects,saved);
+  const rested={hp:10,spent:0};
+  carryGuardians(rested,cared,gameMs({elapsedHours:8},1000));
+  assert.deepEqual(rested.guardianEffects,[saved[1]]);
+  carryGuardians(rested,rested,gameMs({elapsedHours:16},1000));
+  assert.equal(rested.guardianEffects,undefined);
+  assert.equal(restore(1333,{...map,levels:[9]}).guardians.length,0);
+  assert.equal(restore(1333,{...map,rules:{edition:"2024"}}).guardians.length,0);
+  assert.equal(restore(1333,{...map,salt:"different"}).guardians.length,0);
+  const trace=[];
+  const conflict=restore(1333,{...map,origin:{q:12,r:3}},saved,trace);
+  assert.equal(conflict.guardians.length,1);
+  assert.ok(trace.some(e=>e.message.includes("no room")));
+  for(const patch of [{dealt:60},{dealt:-1},{tier:3},{dc:0},{cells:[{q:0,r:0}]},
+    {cells:[{q:1,r:0},{q:2,r:0},{q:3,r:0}]},{until:1e12},{savedAt:2000}]){
+    assert.equal(restore(1333,next,[{...saved[0],...patch}]).guardians.length,0);
+  }
+  assert.equal(restore(1333,next,[saved[0],structuredClone(saved[0])]).guardians.length,0);
+  const enclosed={"0,0":5,"1,0":5,"2,0":5,"1,1":5,"3,0":5};
+  assert.equal(enterGuardians(next,saved,1333,enclosed,2,entryComponent,[]).guardians.length,0);
+
+  const pc={...bard,level:8,class:"cleric",wis:18,str:10,dex:10};
+  const battle={...next,id:"camp",revision:0,round:1,phase:"player",position:{q:0,r:0},
+    movement:0,slots:0,maxHp:30,guardians:[first],partyResources:{},
+    frame:{hp:30,temp:0,action:false,bonus:false,conditions:[],party:[],
+      enemies:[{id:"e",position:{q:3,r:0},conditions:[],currentHp:7,temporaryHp:0}]},
+    monsters:[{id:"e",name:"Goblin",template:"goblin",ac:12,maxHp:7,resistances:[],immunities:[],vulnerabilities:[]}],
+    initiative:{currentIndex:0,combatants:[{id:"player",name:"Lyra",type:"player",isActive:true},
+      {id:"e",name:"Goblin",type:"enemy",isActive:true}]}};
+  const noRoll=()=>assert.fail("movement rolled");
+  const move={kind:"move",to:{q:1,r:0}};
+  assert.throws(()=>advanceBattle(battle,enclosed,pc,move,noRoll),/Blocked/);
+  assert.equal(enclosed["1,0"],5);
+  assert.equal(battle.movement,0);
+  battle.spiritualWeapon={position:{q:0,r:0},tier:2,rounds:5,source:"cleric"};
+  advanceBattle(battle,enclosed,pc,{kind:"feature",id:"spiritual:2,0"},noRoll);
+  assert.deepEqual(battle.spiritualWeapon.position,{q:2,r:0});
+  delete battle.guardians;
+  assert.equal(guardianTerrain(battle,enclosed)["1,0"],5);
+  advanceBattle(battle,enclosed,pc,move,noRoll);
+  assert.equal(battle.position.q,1);
+}
+console.log("Guardian footprints, fixed damage budgets, fractional duration, travel, care, rest and blocked movement passed");

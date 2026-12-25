@@ -453,3 +453,82 @@ test("the Inn shows the full value of indivisible stones and sends a normal cast
   assert.deepEqual(sent[0].command,{kind:"cast",spell:"Revivify",tier:4,target:a.id});
   assert.deepEqual(sent[0],sent[1]);
 });
+
+import {innMenu} from "../server/innFeatures.ts";
+import {guardianChoices} from "../client/src/lib/innGuardianPicker.ts";
+import {command} from "../shared/rulesEngine/battle.ts";
+function guardianBattle(){
+  const b=fixture();
+  const pc={...cleric,level:9,subclass:"Life Domain",spells:{prepared:["Bless"],slotsUsed:{},slotsMax:{4:3,5:1}}};
+  const terrain={...map,"3,-1":5,"4,0":5,"5,0":5,"5,1":5,"6,0":5,"7,0":5,"7,-1":5,"8,0":5};
+  const cast={kind:"cast",spell:"Guardian of Faith",target:"ground",tier:4,center:{q:2,r:0},guardianDirection:0};
+  const menu=()=>b.features=innMenu(pc,b,terrain);
+  const invoke=(c=cast)=>advanceBattle(b,terrain,pc,c,()=>assert.fail("placement must never roll damage"));
+  return {b,pc,terrain,cast,menu,invoke};
+}
+test("Guardian of Faith is a cleric 7 grant with a shared legal-placement picker for all usable slots",()=>{
+  const {b,pc,menu,cast,invoke}=guardianBattle();
+  assert.equal(lifeSpellSource({...pc,level:6},"Guardian of Faith","2014"),undefined);
+  assert.equal(lifeSpellSource({...pc,level:7},"Guardian of Faith","2014"),"cleric");
+  assert.equal(lifeSpellSource(pc,"Guardian of Faith","2024"),undefined);
+  assert.ok(!withLifeSpells(pc,["Guardian of Faith"],"2014").includes("Guardian of Faith"));
+  const choices=menu().filter(o=>o.id.startsWith("ward:guardian:"));
+  assert.deepEqual(choices.map(o=>o.id),["ward:guardian:4","ward:guardian:5"]);
+  assert.equal(choices.filter(o=>o.guardianChoices).length,1);
+  for(const tier of [4,5]){
+    const sites=guardianChoices(JSON.parse(JSON.stringify(b)),tier);
+    assert.ok(sites.some(s=>s.center.q===6&&s.distance===30));
+    assert.ok(sites.every(s=>s.distance<=30));
+    const chosen=sites.find(s=>s.center.q===2&&s.center.r===0).directions.find(d=>d.command.guardianDirection===0);
+    assert.deepEqual(command.parse(chosen.command),{...cast,tier});
+    assert.equal(chosen.label,"3,0 and 3,-1");
+  }
+  assert.deepEqual(guardianChoices(b,6),[]);
+  b.frame.focus={spellName:"bless",spellLevel:1,roundsCast:0};
+  b.frame.conditions=[{...status("bless"),spellLevel:1}];
+  const copy=JSON.parse(JSON.stringify({b,pc}));
+  const receipt=invoke();
+  assert.deepEqual(advanceBattle(copy.b,guardianBattle().terrain,copy.pc,cast,()=>1).events,receipt.events);
+  assert.deepEqual(copy.b.guardians,b.guardians);
+  assert.equal(b.frame.focus.spellName,"bless");
+  assert.deepEqual(b.guardians,[{id:"guardian-battle-0",tier:4,dc:15,rounds:4800,dealt:0,
+    cells:[{q:2,r:0},{q:3,r:0},{q:3,r:-1}]}]);
+  assert.deepEqual(pc.spells.slotsUsed,{4:1});
+  assert.ok(b.frame.action&&!b.frame.bonus);
+  assert.equal(b.frame.enemies[0].currentHp,50);
+});
+test("Guardian placement validates all cells and the current sight line before spending a slot",()=>{
+  for(const mode of ["sight","occupied","mount","dying","blocked","wall","range","silence","direction","targets","preview"]){
+    const {b,pc,terrain,cast,invoke}=guardianBattle();
+    if(mode==="sight")b.frame.conditions.push(status("blinded","foe"));
+    if(mode==="occupied")b.frame.enemies[0].position={q:3,r:-1};
+    if(mode==="mount")b.mount={hp:4,position:{q:3,r:0}};
+    if(mode==="dying")Object.assign(companion(b),{currentHp:0,position:{q:3,r:0}});
+    if(mode==="blocked")delete terrain["3,-1"];
+    if(mode==="wall")b.sight={q:0,r:0,rows:[".#........"]};
+    if(mode==="range"){cast.center={q:7,r:0};cast.guardianDirection=2;}
+    if(mode==="silence")b.frame.conditions.push(status("silenced","foe"));
+    if(mode==="direction")cast.guardianDirection=6;
+    if(mode==="targets")cast.targets=["e"];
+    if(mode==="preview")b.rules.edition="2024";
+    assert.throws(()=>invoke(),RangeError,mode);
+    assert.deepEqual(pc.spells.slotsUsed,{},mode);
+    assert.ok(!b.guardians&&!b.frame.action,mode);
+  }
+});
+test("a second Guardian cannot overlap the first and status retains each footprint and damage budget without slots",()=>{
+  const {b,pc,menu,invoke,cast}=guardianBattle();
+  invoke();
+  b.guardians[0].dealt=20;
+  b.frame.action=false;
+  assert.throws(()=>invoke(),/open/);
+  assert.deepEqual(pc.spells.slotsUsed,{4:1});
+  invoke({...cast,center:{q:6,r:0},guardianDirection:0});
+  assert.deepEqual(b.guardians.map(g=>g.id),["guardian-battle-0","guardian-battle-1"]);
+  pc.spells.slotsUsed={4:3,5:1};
+  const info=menu().filter(o=>o.id.startsWith("guardian-info:"));
+  assert.equal(info.length,2);
+  assert.match(info[0].label,/2,0 \/ 3,0 \/ 3,-1/);
+  assert.match(info[0].reason,/20\/60/);
+  assert.match(info[1].reason,/0\/60/);
+});

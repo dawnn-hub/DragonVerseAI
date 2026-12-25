@@ -249,3 +249,30 @@ test("Dispel uses the spell's class ability and Improved Abjuration replaces Jac
     assert.equal(b.frame.enemies[0].conditions.length,wizard===9?1:0);
   }
 });
+
+test("Dispel Magic checks the guardian's original tier from the nearest reachable edge and leaves other effects alone",()=>{
+  for(const [tier,face,removed] of [[3,1,false],[3,19,true],[4,1,true]]){
+    const b=fixture("goblin"),pc=mage();
+    b.frame.focus={spellName:"bless",spellLevel:1,roundsCast:1};
+    b.frame.conditions=[spell("bless",1,"pc")];
+    b.guardians=[25,5].map((q,i)=>({id:"guardian-battle-"+i,tier:4,rounds:100,dc:15,dealt:20,
+      cells:[{q,r:0},{q:q-1,r:0},{q:q-1,r:1}]}));
+    const events=act(b,cast("guardian-battle-0",tier),face,pc);
+    assert.equal(b.guardians.length,removed?1:2);
+    assert.equal(b.guardians.at(-1).id,"guardian-battle-1");
+    assert.equal(b.guardians.at(-1).dealt,20);
+    assert.equal(b.frame.focus.spellName,"bless");
+    assert.equal(events.some(e=>e.kind==="roll"&&e.sides===20),tier<4);
+  }
+});
+
+test("Guardian of Faith and Spiritual Weapon expire separately on their caster's initiative",()=>{
+  const b=fixture("goblin");
+  b.guardians=[{id:"guardian-battle-0",tier:4,rounds:1,dc:15,dealt:0,cells:[{q:7,r:0},{q:8,r:0},{q:8,r:-1}]}];
+  b.spiritualWeapon={position:{q:1,r:0},source:"cleric",tier:2,rounds:3};
+  act(b,"end");
+  for(let i=0;i<6&&b.phase!=="player";i++)act(b,b.phase==="reaction"?{kind:"react",choice:"pass"}:"advance");
+  assert.equal(b.phase,"player");
+  assert.ok(!b.guardians?.length);
+  assert.equal(b.spiritualWeapon.rounds,2);
+});

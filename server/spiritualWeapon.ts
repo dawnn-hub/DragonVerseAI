@@ -23,7 +23,9 @@ const label="Spiritual Weapon";
 // The weapon floats. Bodies, ground hazards and difficult terrain do not
 // impede it. Sight maps include non-walkable water and solid wall tiles.
 function open(b:Battle,p:Hex,terrain:Terrain){
-  if(!b.sight)return !terrain||!!terrain[key(p)];
+  // Sightless legacy boards infer open air from movement terrain. A
+  // Guardian of Faith occupies the floor without walling off this path.
+  if(!b.sight)return !terrain||!!terrain[key(p)]||!!b.guardians?.some(g=>g.cells.some(cell=>key(p)===key(cell)));
   const tile=b.sight.rows[p.r-b.sight.r]?.[p.q-b.sight.q];
   return !!tile&&tile!=="#";
 }

@@ -1,3 +1,4 @@
+import {carryGuardians} from "./guardianTravel";
 import {gameMs,carryEffects,revealInField} from "./innOngoing";
 import {lookupSpellClasses} from "./spellSlots";
 import type {Express,RequestHandler} from "express";
@@ -18,6 +19,7 @@ import {db} from "./storage";
 
 function carryTravel(v:InnVitals,prior:InnVitals|null|undefined,hero:Parameters<typeof carryEffects>[2],now:number){
   carryEffects(v,prior,hero,now);
+  carryGuardians(v,prior,now);
   // Care can replace the whole vitals record. Never restart a spell clock.
   const weapon=prior?.weaponEffect;
   if(weapon&&weapon.until>now)v.weaponEffect=weapon;

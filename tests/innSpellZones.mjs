@@ -366,3 +366,126 @@ test("Web holes and a burning cell move with the map, fire ages independently an
   assert.equal(last.f.hp,50);
   assert.deepEqual(last.f.conditions,[]);
 });
+
+function sacredWatch(){
+  const scene=setup();
+  scene.b.initiative.currentIndex=0;
+  scene.ally.position=at(8);
+  const g={id:"watch-1",cells:[at(6),at(5),at(5,1)],dc:15,tier:4,rounds:4800,dealt:0};
+  scene.b.guardians=[g];
+  return {...scene,g};
+}
+test("Guardian of Faith triggers from any occupied hex on movement inside its reach, once per creature on each active turn",()=>{
+  const {b,hero,enemy,ally,g}=sacredWatch();
+  const fail=createResolver(()=>assert.fail("no movement trigger"));
+  zoneStart(b,hero,fail,enemy.id);
+  zoneEnd(b,hero,fail,enemy.id);
+  zoneEnter(b,hero,fail,enemy.id,at(3));
+  zoneEnter(b,hero,fail,enemy.id,at(2),true);
+  zoneEnter(b,hero,fail,ally.id,at(9));
+  assert.equal(g.dealt,0);
+  zoneEnter(b,hero,rolls(),enemy.id,at(4));
+  assert.equal(enemy.currentHp,30);
+  assert.equal(g.dealt,20);
+  const copy=JSON.parse(JSON.stringify(b));
+  const moved=copy.frame.enemies[0];
+  moved.position=at(4);
+  zoneEnter(copy,hero,fail,moved.id,at(3));
+  const another={...moved,id:"second",position:at(5,-1)};
+  copy.frame.enemies.push(another);
+  copy.monsters.push({...copy.monsters[0],id:another.id});
+  zoneEnter(copy,hero,rolls(20),another.id,at(4,-1));
+  assert.equal(another.currentHp,20);
+  copy.initiative.currentIndex=1;
+  moved.position=at(3);
+  zoneEnter(copy,hero,rolls(20),moved.id,at(4));
+  assert.equal(moved.currentHp,20);
+  assert.equal(copy.guardians[0].dealt,40);
+});
+test("Guardian of Faith resolves forced movement beside a concentration hazard and never on a preview step",()=>{
+  for(const mode of ["shove","thunderwave","preview"]){
+    const {b,hero,enemy,g,terrain,install}=sacredWatch();
+    enemy.position=at(2);
+    if(mode==="shove"){
+      b.position=at(1);
+      const faces=[20,1,1];
+      specialAttack(b,terrain,hero,{kind:"shove",mode:"push",target:enemy.id},()=>faces.shift());
+      assert.deepEqual(enemy.position,at(3));
+      assert.equal(enemy.currentHp,30);
+    }else if(mode==="thunderwave"){
+      install("spike growth",2,3);
+      thunderwavePush(b,terrain,new Set([enemy.id]),rolls(),hero);
+      assert.deepEqual(enemy.position,at(4));
+      assert.equal(enemy.currentHp,50-20-12);
+      assert.equal(g.dealt,20);
+      assert.equal(b.frame.focus.spellName,"spike growth");
+    }else{
+      b.rules.edition="2024";
+      enemy.position=at(3);
+      zoneEnter(b,hero,rolls(),enemy.id,at(2));
+      assert.equal(g.dealt,0);
+      assert.equal(enemy.currentHp,50);
+    }
+  }
+});
+test("Guardian of Faith counts post-save and post-mitigation radiant damage before temporary HP, even on its last hit",()=>{
+  const {b,hero,enemy,g}=sacredWatch();
+  const def=b.monsters[0];
+  const step=face=>{
+    b.round++;
+    const r=rolls(face);
+    zoneEnter(b,hero,r,enemy.id,at(2));
+    return r.events;
+  };
+  enemy.temporaryHp=25;
+  def.immunities=["radiant"];
+  step(1);
+  assert.equal(g.dealt,0);
+  def.immunities=[];
+  def.resistances=["radiant"];
+  step(20);
+  assert.equal(g.dealt,5);
+  assert.equal(enemy.temporaryHp,20);
+  step(1);
+  assert.equal(g.dealt,15);
+  def.resistances=[];
+  def.vulnerabilities=["radiant"];
+  step(1);
+  assert.equal(g.dealt,55);
+  assert.equal(enemy.currentHp,20);
+  def.vulnerabilities=[];
+  const events=step(20);
+  assert.equal(g.dealt,65);
+  assert.equal(enemy.currentHp,10);
+  assert.ok(!b.guardians);
+  assert.ok(events.some(e=>e.message?.includes("vanishes")));
+  assert.deepEqual(step(1),[]);
+});
+test("Guardian of Faith respects total cover and uses the actual monster save with the clearest applicable cover",()=>{
+  for(const [tile,expected] of [["#",0],["2",10],[".",20]]){
+    const {b,hero,g,enemy}=sacredWatch();
+    b.monsters[0].template="bandit_captain";
+    b.sight={q:0,r:0,rows:["...."+tile+"....."]};
+    zoneEnter(b,hero,rolls(8),enemy.id,at(2)); // 8 + 5 Dex + cover against 15
+    assert.equal(g.dealt,expected,tile);
+  }
+  const {b,hero,enemy,g}=sacredWatch();
+  b.frame.focus={spellName:"wall of force",spellLevel:5,roundsCast:1};
+  b.spellZone={name:"wall of force",center:at(5),wall:{shape:"sphere",radius:5},rounds:90};
+  zoneEnter(b,hero,rolls(),enemy.id,at(2));
+  assert.equal(g.dealt,0);
+});
+test("overlapping Guardians of Faith apply only the strongest DC, favor the newest on a tie and preserve spent triggers",()=>{
+  for(const newest of [true,false]){
+    const {b,hero,g,enemy}=sacredWatch();
+    const second={...g,id:"watch-2",dc:newest?15:14,cells:[at(4,1),at(3,1),at(3,2)]};
+    b.guardians.push(second);
+    const r=rolls(1);
+    zoneEnter(b,hero,r,enemy.id,at(2));
+    enemy.position=at(4);
+    zoneEnter(b,hero,r,enemy.id,at(3));
+    assert.equal(enemy.currentHp,30);
+    assert.deepEqual([g.dealt,second.dealt],newest?[0,20]:[20,0]);
+    assert.equal(r.events.filter(e=>e.kind==="save").length,1);
+  }
+});

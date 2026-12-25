@@ -89,7 +89,7 @@ export function monsterDamage(b:Battle,a:Actor,disintegrates=false){
           b.rules.edition==="2024"?Math.min(30,dc):dc,a.conditions);
       pruneEnemyFocus(a,r.events,failed,b);
     }
-    return {hp,temporaryHp:a.temporaryHp};
+    return {hp,temporaryHp:a.temporaryHp,total:hit.total};
   };
 }
 

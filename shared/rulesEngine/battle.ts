@@ -51,7 +51,7 @@ export const command=z.discriminatedUnion("kind",[
   z.object({kind:z.literal("moveZone"),to:pos}).strict(),
   z.object({kind:z.literal("dropFocus")}).strict(),
   z.object({kind:z.literal("completeCast")}).strict(),
-  z.object({kind:z.literal("cast"),spell:id,restore:z.object({id,name:id,source:z.string().max(200)}).strict().optional(),keepTemp:z.boolean().optional(),flameBonus:z.enum(["fire","radiant"]).optional(),wall:forceWall.optional(),beast:z.enum(beasts).optional(),counterTier:z.number().int().min(3).max(9).optional(),center:pos.optional(),tier:z.number().int().min(0).max(9),target:id,targets:z.array(id).min(1).max(11).optional()}).strict(),
+  z.object({kind:z.literal("cast"),spell:id,guardianDirection:z.number().int().min(0).max(5).optional(),restore:z.object({id,name:id,source:z.string().max(200)}).strict().optional(),keepTemp:z.boolean().optional(),flameBonus:z.enum(["fire","radiant"]).optional(),wall:forceWall.optional(),beast:z.enum(beasts).optional(),counterTier:z.number().int().min(3).max(9).optional(),center:pos.optional(),tier:z.number().int().min(0).max(9),target:id,targets:z.array(id).min(1).max(11).optional()}).strict(),
   z.object({kind:z.literal("lay"),target:id,amount:hp.max(100),remedies:z.array(z.number().int().min(0).max(63)).max(20)}).strict(),
   z.object({kind:z.literal("ability"),name:z.enum(["Dodge","Rage","End Rage","Extend Rage","Second Wind","Lay on Hands","Action Surge","Reckless Attack","Patient Defense","Step of the Wind","Step of the Wind (Disengage)","Stillness of Mind"])}).strict(),
   z.object({kind:z.literal("drink"),name:id}).strict(),
@@ -86,10 +86,12 @@ export type PendingHit={
   dice:string;damageType:string;proneDC?:number;ghoulClaws?:boolean;
 };
 export type FeatureOption={id:string;label:string;cost:"Action"|"Bonus"|"Free";reason?:string;
+  guardianChoices?:[number,number,number][];
   weaponChoices?:string[];
   preserveLife?:{pool:number;recipients:{id:string;name:string;hp:number;cap:number}[]}};
 export type MountOption={untrainedBarding?:boolean;ac?:number;barding?:string;guard?:boolean;id:string;name:string;speed:number;hp:number;maxHp:number;large:boolean};
 export type Battle={
+  guardians?:{id:string;cells:Hex[];tier:number;dc:number;rounds:number;elapsedMs?:number;dealt:number;turn?:string;entered?:string[]}[];
   spiritualWeapon?:{position:Hex;tier:number;source:string;rounds:number;elapsedMs?:number};
   delayedCast?:{command:Extract<Command,{kind:"cast"}>;round:number;source:string;metamagic?:number;grant?:"warlock"};
   companionCasts?:Record<string,{spell:string;tier:number;target:string;round:number}>;
