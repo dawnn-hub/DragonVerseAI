@@ -5,7 +5,7 @@ import {MONSTER_REGISTRY} from "@shared/innMonsters";
 import type {Companion} from "@shared/innParty";
 import {classLevels} from "@shared/rulesEngine/classLevels";
 import type {Character,ClassFeatures} from "@shared/schema";
-import {key,reachable,stillFighting,type Battle,type Command,type Frame} from "@shared/rulesEngine/battle";
+import {charmedBy,key,reachable,stillFighting,type Battle,type Command,type Frame} from "@shared/rulesEngine/battle";
 import {coverBetween,crossesForce,requirePath} from "@shared/rulesEngine/cover";
 import {active,cannotAct,type createResolver,type Trace} from "@shared/rulesEngine/resolution";
 import {attackVision,observer,sees} from "./battleVision";
@@ -15,6 +15,7 @@ import {spikeTerrain,zoneEnter} from "./spellZones";
 import {consumeHelp} from "./firstAid";
 import {inspiration} from "./divineFeatures";
 import {breakHiding} from "./scoutFeatures";
+import {mountActor} from "./mounted";
 
 type Actor=Frame["party"][number];
 type Engine=ReturnType<typeof createResolver>;
@@ -22,6 +23,14 @@ const spell="conjure animals";
 const form=(b:Battle)=>summonForm(b.summons?.beast,b.summons?.mighty);
 const packName=(m:ReturnType<typeof summonForm>,count:number)=>count===1?m.name:m.plural;
 const log=(events:Trace,message:string)=>events.push({kind:"effect",message});
+function allies(b:Battle){
+  const mount=mountActor(b);
+  return mount?[...b.frame.party,mount]:b.frame.party;
+}
+function fearSource(b:Battle,source:string){
+  const id=source==="inn-boss:War Drums"?b.boss?.id:source;
+  return b.frame.enemies.find(e=>e.id===id&&e.currentHp>0);
+}
 export const summonName=(b:Battle,id:string)=>b.initiative.combatants.find(t=>t.id===id)?.name??form(b).name;
 
 export function summonProfile(b:Battle,a:Actor):Companion|undefined{
@@ -40,7 +49,7 @@ export function summonSave(b:Battle,a:Actor,stat:string){
 export function summonSpaces(b:Battle,terrain:Record<string,number>|undefined,center:Hex,tier:number,range:number,beast:Beast="dire_wolf"){
   if(!beasts.includes(beast))throw new RangeError("Unknown summon option");
   if(!terrain)throw new RangeError("A battle map is required to conjure animals");
-  const occupied=new Set([key(b.position),...[...b.frame.enemies,...b.frame.party].map(a=>key(a.position))]);
+  const occupied=new Set([key(b.position),...[...b.frame.enemies,...allies(b)].map(a=>key(a.position))]);
   const open=(p:Hex)=>terrain[key(p)]>0&&!occupied.has(key(p))&&5*hexDistance(b.position,p)<=range&&
     coverBetween(b,b.position,p)!=="total"&&sees(b,observer(b),{id:"space",position:p,conditions:[]});
   if(!open(center))throw new RangeError("Choose a visible unoccupied hex in range");
@@ -159,11 +168,18 @@ export function tickSummons(b:Battle,r:Engine){
 // A reaction allows only a single melee attack. Bears prefer Claws to Bite.
 export function summonStrike(b:Battle,hero:Character,a:Actor,t:Actor,r:Engine,weapon=form(b).attacks.at(-1)!){
   const m=form(b),def=b.monsters.find(x=>x.id===t.id)!;
-  const pack=m.knockdown&&[...b.frame.party,{...observer(b),currentHp:b.frame.hp}].some(x=>x.id!==a.id&&x.currentHp>0&&
+  const pack=m.knockdown&&[...allies(b),{...observer(b),currentHp:b.frame.hp}].some(x=>x.id!==a.id&&x.currentHp>0&&
     !cannotAct(active(x.conditions))&&hexDistance(x.position,t.position)===1);
+  // Fear penalizes attacks only while its source is visible. Keep the
+  // actual condition for movement restrictions and subsequent attacks.
+  const attacker=a.conditions.filter(c=>{
+    if(c.id!=="frightened")return true;
+    const source=fearSource(b,c.source);
+    return !source||sees(b,a,source);
+  });
   const hit=r.attack({...attackVision(b,a,t),castShield:()=>mageShield(b,hero,t,r),
     actor:summonName(b,a.id),weapon:weapon.name,target:def.name,ac:def.ac,close:true,
-    mods:[{name:"Attack",value:weapon.toHit}],attacker:a.conditions,defender:t.conditions,
+    mods:[{name:"Attack",value:weapon.toHit}],attacker,defender:t.conditions,
     advantages:[...(pack?["Pack Tactics"]:[]),...consumeHelp(b,a.id,t.id)],inspire:inspiration(b,a,r)});
   a.conditions=a.conditions.filter(c=>c.id!=="invisibility");
   if(!hit.hit)return;
@@ -193,18 +209,18 @@ export function summonTurn(b:Battle,map:Record<string,number>,hero:Character,a:A
   }
   const order=b.summons?.orders?.[a.id]??b.summons;
   const focus=order?.order==="focus"&&b.frame.enemies.find(e=>e.id===order.target&&e.currentHp);
-  const targets=b.frame.enemies.filter(e=>e.currentHp>0&&(!focus||e===focus)&&sees(b,a,e));
-  if(order?.order==="defend"||!targets.length){
+  const targets=b.frame.enemies.filter(e=>e.currentHp>0&&(!focus||e===focus)&&!charmedBy(b,a,e.id)&&sees(b,a,e));
+  const defend=()=>{
     if(!immobile){
       a.conditions.push({id:"dodge",name:"Dodge",source:"pack-order",duration:-1});
       log(r.events,summonName(b,a.id)+" holds position and Dodges");
     }
-    return;
-  }
+  };
+  if(order?.order==="defend"||!targets.length)return defend();
   // Seek an actual striking position, not merely a closer hex. The cheapest
   // route can start by moving away from the target or take several turns.
   const terrain=spikeTerrain(b,map,a.id);
-  const occupied=[b.position,...[...b.frame.party,...b.frame.enemies]
+  const occupied=[b.position,...[...allies(b),...b.frame.enemies]
     .filter(t=>t.id!==a.id&&stillFighting(b,t)).map(t=>t.position)];
   const blocked=new Set(occupied.map(key));
   const goals=new Set<string>();
@@ -212,8 +228,13 @@ export function summonTurn(b:Battle,map:Record<string,number>,hero:Character,a:A
     const k=key(p);
     if(terrain[k]&&!blocked.has(k)&&coverBetween(b,p,t.position)!=="total"&&sees(b,{...a,position:p},t))goals.add(k);
   }
-  if(speed&&goals.size&&!goals.has(key(a.position))&&!ids.has("frightened")){
-    for(const cell of reachable(a.position,terrain,occupied,Infinity,(from,to)=>crossesForce(b,from,to))){
+  if(speed&&goals.size&&!goals.has(key(a.position))){
+    // Frightened creatures may still move laterally or away. Evaluate every
+    // edge of the detour, even when the source is out of sight.
+    const fears=a.conditions.filter(c=>c.id==="frightened"&&c.duration!==0).map(c=>fearSource(b,c.source));
+    const blockedEdge=(from:Hex,to:Hex)=>crossesForce(b,from,to)||
+      fears.some(source=>!source||hexDistance(source.position,to)<hexDistance(source.position,from));
+    for(const cell of reachable(a.position,terrain,occupied,Infinity,blockedEdge)){
       if(!goals.has(key(cell.pos)))continue;
       const dashing=cell.cost>speed;
       if(dashing){
@@ -235,6 +256,7 @@ export function summonTurn(b:Battle,map:Record<string,number>,hero:Character,a:A
       break;
     }
   }
+  if(!goals.has(key(a.position)))return defend();
   const attacks=form(b).attacks;
   for(const weapon of active(a.conditions).has("slow")?attacks.slice(-1):attacks){
     const t=targets.find(e=>e.currentHp>0&&hexDistance(e.position,a.position)===1&&sees(b,a,e)&&coverBetween(b,a.position,e.position)!=="total");

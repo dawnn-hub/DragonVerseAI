@@ -60,7 +60,7 @@ export const innAutomation:Record<string,string>={
 export const featChoices=[
   {name:"Tough",effect:"+2 maximum HP per level"},
   {name:"Alert",effect:"Initiative bonus"},
-  {name:"Mobile",effect:"+10 ft walking speed in 2014 rules"},
+  {name:"Mobile",effect:"2014 · +10 ft speed, Dash ignores difficult terrain, melee attacks prevent that foe’s opportunity attacks this turn"},
   {name:"Sharpshooter",effect:"Ignore cover bonuses and long-range disadvantage with ranged weapons"},
   {name:"Crossbow Expert",effect:"Ignore crossbow loading and close-range disadvantage on ranged weapon attacks"}
 ];

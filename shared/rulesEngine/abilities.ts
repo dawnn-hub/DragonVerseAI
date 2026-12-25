@@ -84,7 +84,12 @@ export function recoverAbilities(used:Partial<NonNullable<Battle["resources"]>>,
 }
 
 // Declaring without attacking never opens the hero to incoming advantage.
-export function declareAttack(b:Battle,events:import("./resolution").Trace){
+export function declareAttack(b:Battle,events:import("./resolution").Trace,meleeTarget?:string){
+  if(meleeTarget&&b.mobileTargets&&!b.mobileTargets.includes(meleeTarget)){
+    b.mobileTargets.push(meleeTarget);
+    const name=b.monsters.find(m=>m.id===meleeTarget)?.name??"Target";
+    events.push({kind:"effect",message:"Mobile · "+name+" cannot make an opportunity attack against you this turn"});
+  }
   b.attacked=true;
   if(b.reckless!=="armed")return;
   b.reckless="active";

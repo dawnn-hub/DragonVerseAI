@@ -208,3 +208,55 @@ test("Defensive Duelist checks weapon training, equipment, attack mode, final AC
     assert.equal(b.pending?.duelist,undefined,JSON.stringify([pc,roll,q,edition]));
   }
 });
+
+const mobile={...hero,classFeatures:{feats:["Mobile"]}};
+test("Mobile protects against the attacked creature on a melee miss, including after reload",()=>{
+  const b=fixture();
+  b.initiative.combatants.push({...b.initiative.combatants[1],id:"other"});
+  b.frame.enemies.push({...b.frame.enemies[0],id:"other",position:{q:1,r:-1}});
+  b.monsters.push({...b.monsters[0],id:"other"});
+  act(b,{kind:"strike",target:"e"},1,mobile);
+  const resumed=JSON.parse(JSON.stringify(b));
+  assert.deepEqual(resumed.mobileTargets,["e"]);
+  const terrain={...map,"-1,0":5,"1,-1":5};
+  advanceBattle(resumed,terrain,mobile,{kind:"move",to:{q:-1,r:0}},()=>1);
+  assert.deepEqual(resumed.spentReactions,["other"]);
+  act(resumed,"end",1,mobile);
+  assert.equal(resumed.mobileTargets,undefined);
+});
+test("Mobile does not protect ranged attacks in melee or grant a 2024 exemption",()=>{
+  for(const edition of ["2014","2024"]){
+    const b=fixture();
+    b.rules.edition=edition;
+    const pc=edition==="2014"?{...mobile,inventory:[{name:"Longbow",equipped:true,type:"weapon"}]}:mobile;
+    act(b,{kind:"strike",target:"e"},1,pc);
+    assert.ok(!b.mobileTargets?.includes("e"));
+    advanceBattle(b,{...map,"-1,0":5},pc,{kind:"move",to:{q:-1,r:0}},()=>1);
+    assert.deepEqual(b.spentReactions,["e"]);
+  }
+});
+test("Mobile Dash ignores difficult ground on the route and on each step, but crawling still costs extra",()=>{
+  for(const [edition,prone,cost] of [["2014",false,5],["2014",true,10],["2024",false,10]]){
+    const b=fixture();
+    b.rules.edition=edition;
+    b.frame.enemies[0].position.q=3;
+    if(prone)b.frame.conditions.push(status("prone"));
+    act(b,"dash",1,mobile);
+    const start=b.movement;
+    advanceBattle(b,{"0,0":5,"1,0":10},mobile,{kind:"move",to:{q:1,r:0}},()=>1);
+    assert.equal(b.movement-start,cost);
+  }
+});
+
+test("a known charm source blocks strikes and special attacks without losing the action",()=>{
+  const b=fixture();
+  b.frame.conditions.push(status("charmed","e"));
+  for(const kind of ["strike","grapple","shove"]){
+    assert.throws(()=>act(b,{kind,target:"e"}),/charming you/);
+    assert.equal(b.slots,0);
+    assert.equal(b.frame.action,false);
+  }
+  b.frame.conditions[0].duration=0;
+  act(b,{kind:"strike",target:"e"});
+  assert.equal(b.slots,1);
+});

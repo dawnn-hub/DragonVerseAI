@@ -3,7 +3,7 @@ import {getAbilityMod,getProficiencyBonus,untrainedArmor} from "@shared/combatSt
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
 import {getSpellcastingInfo} from "@shared/spellcasting";
 import {getRacialInnateSpells,type Character} from "@shared/schema";
-import type {Battle,PendingHit} from "@shared/rulesEngine/battle";
+import {charmedBy,type Battle,type PendingHit} from "@shared/rulesEngine/battle";
 import {resolveCharacter} from "@shared/rulesEngine/character";
 import {consumeBudget,nextCast,spellBudget,spellSource} from "@shared/rulesEngine/casting";
 import {componentFailure} from "@shared/rulesEngine/components";
@@ -17,7 +17,7 @@ import {monsterDamage} from "./monsterDamage";
 
 const spell="hellish rebuke";
 function options(b:Battle,hero:Character,p:PendingHit){
-  if(!p.attackerId||b.rules.edition!=="2014"||!playerCanReact(b)||b.wild||b.frame.raging)return;
+  if(!p.attackerId||charmedBy(b,b.frame,p.attackerId)||b.rules.edition!=="2014"||!playerCanReact(b)||b.wild||b.frame.raging)return;
   const {book,max,used}=spellBudget(hero,"2014");
   const list=book.prepared?.length?book.prepared:book.known??[];
   const innate=!b.resources?.features?.infernalLegacy&&

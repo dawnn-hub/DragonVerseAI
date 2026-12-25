@@ -1,3 +1,4 @@
+import {charmedBy} from "@shared/rulesEngine/battle";
 import {conjure,summonSpaces} from "./summons";
 import {cleanupZone} from "./zoneRestraints";
 import {validateDispel,dispel} from "./dispel";
@@ -348,6 +349,7 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
     targets=[target,...others].slice(0,name.startsWith("mass")?6:2+tier);
   }
   requireRule(targets.length,"No targets in the area");
+  if(!friend&&!area)requireRule(!targets.some(t=>charmedBy(b,f,t.id)),"Cannot target the creature charming you");
   const monster=(a:Actor)=>{
     const def=b.monsters.find(m=>m.id===a.id);
     requireRule(def&&MONSTER_REGISTRY[def.template],"Unknown enemy target");
@@ -456,7 +458,7 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
       const attack=spell.attackType==="melee"||spell.attackType==="ranged";
       if(attack){
         const vision=attackVision(b,self,a);
-        if(!releasing&&!reacting)declareAttack(b,r.events);
+        if(!releasing&&!reacting)declareAttack(b,r.events,spell.attackType==="melee"?a.id:undefined);
         const hit=r.attack({...vision,castShield:()=>mageShield(b,hero,a,r,releasing?undefined:c.counterTier),parry:spell.attackType==="melee"?vision.parry:undefined,actor:hero.name,weapon:label,target:def.name,ac:def.ac,cover,close:feet(b.position,a.position)<=5,
           mods:[{name:ability,value:mod},{name:"Proficiency",value:prof},{name:"Equipment",value:gear.spellAttackBonus}],attacker:f.conditions,defender:a.conditions,
           disadvantages:[...grapplePenalty(b.rules.edition,f.conditions,a.id),...(spell.attackType==="ranged"&&threatened?["enemy within 5 ft"]:[])]});

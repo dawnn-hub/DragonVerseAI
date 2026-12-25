@@ -174,7 +174,7 @@ function strike(hero:Character,b:Battle,id:string,r:Engine,bite:boolean){
       {name:dex?"DEX":"STR",value:modifier},{name:"Proficiency",value:getProficiencyBonus(hero.level)},
       {name:"Equipment",value:sheet.stats.meleeAttackBonus}
     ]});
-  declareAttack(b,r.events);
+  declareAttack(b,r.events,id);
   reveal(b,b.frame,hero.id);
   breakHiding(b);
   if(!hit.hit)return;

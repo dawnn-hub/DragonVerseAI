@@ -193,7 +193,7 @@ export function mountedSave(b:Battle,r:Engine,stat:string,dc:number,cover:number
   const m=b.mount!;
   const beast=beasts.find(t=>t.name===m.name)!;
   const mod=beast.mods[["str","dex","con","int","wis","cha"].indexOf(stat)];
-  const sureFooted=m.name==="Mule"&&stat==="str"&&knockdown;
+  const sureFooted=m.name==="Mule"&&(stat==="str"||stat==="dex")&&knockdown;
   return r.save(m.name,stat,mod,dc,mountConditions(b),cover,sureFooted?"Sure-Footed":undefined);
 }
 
@@ -229,11 +229,11 @@ function mountConditions(b:Battle){
   if(m.prone)add("prone");
   return conditions;
 }
-// A mount shares initiative and space with its rider but never occupies a
-// companion slot or counts toward the party's survival.
+// A dismounted beast stays at its own position and remains a target.
+// It never occupies a companion slot or counts toward party survival.
 export function mountActor(b:Battle):Frame["party"][number]|undefined{
   const m=b.mount;
-  if(!m?.hp||!m.riding)return;
+  if(!m?.hp||b.rules.edition!=="2014")return;
   return {id:mountId,position:m.position,currentHp:m.hp,temporaryHp:0,conditions:mountConditions(b)};
 }
 export function mountedAC(b:Battle){

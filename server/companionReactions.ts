@@ -8,6 +8,7 @@ import {active,cannotAct,type createResolver} from "@shared/rulesEngine/resoluti
 import type {Character} from "@shared/schema";
 import {consumeSpellSlot,findLowestAvailableSlot,getSpellSlots} from "@shared/spellcasting";
 import {sees} from "./battleVision";
+import {inspiration} from "./divineFeatures";
 import {reveal} from "./opportunity";
 
 type Actor=Frame["party"][number];
@@ -98,7 +99,8 @@ export function companionCounter(b:Battle,hero:Character,r:Engine,caster:Actor,s
       const mod=getAbilityMod(stats[cls.primaryAbility]);
       const ids=active(a.conditions),low=ids.has("poisoned")||ids.has("frightened");
       const dc=10+incoming;
-      success=r.roll(npc.name+" · Counterspell check DC "+dc,20,low?2:1,mod,low?"low":"sum").total>=dc;
+      const check=r.roll(npc.name+" · Counterspell check DC "+dc,20,low?2:1,mod,low?"low":"sum").total;
+      success=check+inspiration(b,a,r)(dc-check)>=dc;
     }
     r.events.push({kind:"reaction",message:npc.name+" · Counterspell (level "+tier+") · "+spell+
       (success?" interrupted":" continues")});

@@ -106,6 +106,7 @@ export type Battle={
   sight?:import("./cover").SightMap;
   speed?:number;
   dashes?:number;
+  mobileTargets?:string[];
   grip?:{target:string;source:string;dc:number;light:boolean};
   disengaged?:boolean;
   spentReactions?:string[];
@@ -139,6 +140,17 @@ export type Battle={
   position:Hex;movement:number;slots:number;sneak:boolean;maxHp:number;frame:Frame;
   monsters:{id:string;template:string;summoned?:boolean;xp?:number;name:string;maxHp:number;ac:number;resistances:string[];immunities:string[];vulnerabilities:string[]}[];
 };
+// 2014 Charmed prevents hostile targeting of the source, including on
+// reactions. The Inn vampire also takes the next action with its Gaze.
+export function charmedBy(b:Battle,actor:Pick<Frame,"conditions">,target:string){
+  return b.rules.edition==="2014"&&actor.conditions.some(c=>c.id==="charmed"&&c.duration!==0&&
+    (c.source===target||c.source==="inn-boss:Charm Gaze"&&target===b.boss?.id));
+}
+
+export function mobileDash(b:Battle){
+  return b.rules.edition==="2014"&&!!b.mobileTargets&&!!b.dashes&&!b.mount?.riding;
+}
+
 export function currentSpeed(b:Battle){
   if(b.mount?.riding)return b.mount.paralysis||b.spellZone?.boundMount?0:b.mount.speed;
   const speed=b.speed??30;

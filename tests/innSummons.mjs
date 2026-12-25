@@ -408,3 +408,69 @@ test("A normal wolf's bite is mundane and cannot knock a wraith prone",()=>{
   assert.equal(events.some(e=>e.kind==="save"),false);
   assert.deepEqual(b.frame.enemies[0].conditions,[]);
 });
+
+const horse=(q,r=0)=>({id:"horse",name:"Riding Horse",hp:13,maxHp:13,large:true,speed:60,
+  position:{q,r},riding:false,movement:0,personal:0});
+
+test("Summon placement and attack destinations exclude the dismounted horse",()=>{
+  const {b,run,pc}=setup();
+  b.mount=horse(3);
+  assert.throws(()=>run(bear("polar_bear")),/unoccupied/);
+  assert.deepEqual(pc.spells.slotsUsed,{});
+  run({...bear("polar_bear"),center:{q:2,r:0}});
+  run("end");
+  const events=run("advance");
+  assert.notDeepEqual(b.frame.party[0].position,b.mount.position);
+  assert.equal(events.filter(e=>e.kind==="attack").length,2);
+});
+
+test("Only a conscious, capable mount enables Pack Tactics on a wolf's opportunity attack",()=>{
+  for(const paralysis of [0,1]){
+    const {pc,b,cast}=setup();
+    cast();
+    b.mount={...horse(4,-1),paralysis};
+    b.frame.party[1].position={q:1,r:0};
+    const r=createResolver(()=>1,b.rules);
+    companionReactions(b,b.frame.enemies[0],{q:5,r:0},{id:"player",position:b.position},r,pc);
+    assert.equal(r.events.some(e=>e.name?.includes("Pack Tactics")),!paralysis);
+    assert.deepEqual(b.spentReactions,[b.frame.party[0].id]);
+  }
+});
+
+test("Frightened spirits can pursue away from the source, or Dodge when only approaching it would work",()=>{
+  for(const source of ["near","behind","hidden"]){
+    const {pc,b,run}=setup();
+    run({...bear("polar_bear"),center:{q:1,r:0}});
+    const spirit=b.frame.party[0];
+    if(source!=="near"){
+      b.frame.enemies.push({...b.frame.enemies[0],id:"fear",position:{q:-2,r:0},
+        conditions:source==="hidden"?[{id:"invisibility",name:"Invisible",source:"test",duration:-1}]:[]});
+      b.monsters.push({...b.monsters[0],id:"fear"});
+    }
+    spirit.conditions.push({id:"frightened",name:"Frightened",source:source==="near"?"e":"fear",duration:2});
+    run(order("focus","e"));
+    run("end");
+    const events=run("advance");
+    assert.equal(spirit.conditions.some(c=>c.id==="frightened"),true);
+    assert.equal(spirit.conditions.some(c=>c.id==="dodge"),source==="near");
+    assert.equal(events.filter(e=>e.kind==="attack").length,source==="near"?0:2);
+    assert.equal(events.some(e=>e.name?.includes("frightened")),source==="behind");
+  }
+});
+
+test("a charmed bear cannot react to the charmer, and retains its reaction for other foes",()=>{
+  const {b,pc,run}=setup();
+  run(bear("polar_bear"));
+  const r=createResolver(n=>n===20?10:1,b.rules);
+  const target=b.frame.enemies[0],a=b.frame.party[0];
+  a.conditions.push({id:"charmed",name:"Charm Gaze",source:"inn-boss:Charm Gaze",duration:-1});
+  b.boss={id:target.id};
+  const move=()=>companionReactions(b,target,{q:5,r:0},{id:"player",position:b.position},r,pc);
+  move();
+  assert.equal(target.currentHp,90);
+  assert.ok(!b.spentReactions?.length);
+  b.boss.id="other";
+  move();
+  assert.deepEqual(b.spentReactions,[a.id]);
+  assert.equal(target.currentHp,83);
+});

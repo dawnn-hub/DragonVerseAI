@@ -1,3 +1,4 @@
+import {mobileDash,charmedBy} from "@shared/rulesEngine/battle";
 import {deflectMissile,missileOptions} from "./deflect";
 import {summonProfile,summonTurn,cleanupSummons,tickSummons,summonSave} from "./summons";
 import {partySave,aura,inspiration} from "./divineFeatures";
@@ -155,7 +156,7 @@ export function defenses(b:Battle,hero:Character){
 function pursuit(b:Battle,map:Terrain,a:Actor,t:Actor,speed:number){
   const ids=active(a.conditions);
   if(ids.has("grappled")||ids.has("restrained"))return [];
-  const occupied=[heroActor(b),...b.frame.enemies,...b.frame.party].filter(x=>stillFighting(b,x)&&x.id!==a.id);
+  const occupied=[...partyTargets(b),...b.frame.enemies].filter(x=>stillFighting(b,x)&&x.id!==a.id);
   return approach(a.position,t.position,map,occupied.map(x=>x.position),ids.has("slow")?speed/2:speed,(from,to)=>crossesForce(b,from,to)).steps;
 }
 
@@ -164,7 +165,7 @@ function pursuit(b:Battle,map:Terrain,a:Actor,t:Actor,speed:number){
 function firingPath(b:Battle,map:Terrain,a:Actor,t:Actor,speed:number,range:number){
   const ids=active(a.conditions);
   if(ids.has("grappled")||ids.has("restrained"))return [];
-  const occupied=[heroActor(b),...b.frame.enemies,...b.frame.party].filter(x=>stillFighting(b,x)&&x.id!==a.id);
+  const occupied=[...partyTargets(b),...b.frame.enemies].filter(x=>stillFighting(b,x)&&x.id!==a.id);
   if(range>5){
     for(const cell of reachable(a.position,map,occupied.map(x=>x.position),ids.has("slow")?speed/2:speed,(from,to)=>crossesForce(b,from,to))){
       if(hexDistance(cell.pos,t.position)*5<=range&&coverBetween(b,cell.pos,t.position)!=="total")return cell.path;
@@ -186,7 +187,8 @@ function stepPastMonsters(b:Battle,hero:Character,mover:Actor,next:Actor["positi
     if(!enemy||mover.id==="player"&&b.grip?.target===enemy.id)continue;
     // The mount provokes, even when the rider is invisible. The attacker
     // may choose either target, preferring the easier visible victim.
-    const mount=mover.id==="player"?mountActor(b):undefined;
+    const mount=mover.id==="player"&&b.mount?.riding?mountActor(b):undefined;
+    if(!mount&&mover.id==="player"&&b.mobileTargets?.includes(enemy.id))continue;
     const weapon=monsterReaction(b,enemy,mount??mover,next);
     if(!weapon)continue;
     (b.spentReactions??=[]).push(enemy.id);
@@ -215,7 +217,7 @@ export function walkHero(b:Battle,map:Terrain,hero:Character,die:Die){
       effect(r,"War Drums prevent moving closer to the Warlord");break;
     }
     if(!stepPastMonsters(b,hero,heroActor(b),next,r))break;
-    const cost=spikeCost(b,next,map[key(next)])+(active(b.frame.conditions).has("prone")?5:0)+dragCost(b);
+    const cost=(mobileDash(b)?5:spikeCost(b,next,map[key(next)]))+(active(b.frame.conditions).has("prone")?5:0)+dragCost(b);
     // Move the captive only after every reaction on this edge has resolved.
     // Its displacement is forced and cannot provoke another attack.
     if(b.grip){
@@ -357,7 +359,7 @@ function enemyTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
   }
   const speed=stand(a.conditions,m.name,r)?Math.ceil(m.speed.walk/2):m.speed.walk;
   if(active(a.conditions).has("turned")){
-    const occupied=[heroActor(b),...f.party,...f.enemies].filter(x=>x.id!==a.id&&x.currentHp).map(x=>x.position);
+    const occupied=[...partyTargets(b),...f.enemies].filter(x=>x.id!==a.id&&x.currentHp).map(x=>x.position);
     const away=(p:Actor["position"])=>hexDistance(p,b.position);
     const ids=active(a.conditions);
     const budget=ids.has("restrained")||ids.has("grappled")?0:(speed+m.speed.walk)/(ids.has("slow")?2:1);
@@ -551,7 +553,7 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
   let sneak=false;
   const attacks=slowed?1:getAttackCount(cls,npc.level);
   for(let i=0;i<attacks;i++){
-    const threats=f.enemies.filter(t=>t.currentHp).sort((x,y)=>distance(a,x)-distance(a,y)||x.currentHp-y.currentHp);
+    const threats=f.enemies.filter(t=>t.currentHp&&!charmedBy(b,a,t.id)).sort((x,y)=>distance(a,x)-distance(a,y)||x.currentHp-y.currentHp);
     const t=threats.find(x=>!blocked(b,a,x))??threats[0];
     if(!t)return;
     const def=b.monsters.find(m=>m.id===t.id)!;
@@ -680,6 +682,7 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
       f.conditions=f.conditions.filter(c=>c.id!=="countercharm");
       delete b.effects.countercharm;
     }
+    delete b.mobileTargets;
     delete b.disengaged;
     b.phase="others";effect(r,"Player ended turn");
   }else if(c.kind==="counter"){
@@ -832,7 +835,7 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
   boss?.beforeTurn();
   if(defeated(b)){b.phase="lost";return r.events;}
   if(order.combatants[order.currentIndex].type==="player"){
-    b.phase="player";b.movement=0;b.dashes=0;b.slots=0;delete b.surged;delete b.attacked;delete b.reckless;b.sneak=false;b.reacted=false;
+    delete b.mobileTargets;b.phase="player";b.movement=0;b.dashes=0;b.slots=0;delete b.surged;delete b.attacked;delete b.reckless;b.sneak=false;b.reacted=false;
     f.action=f.conditions.some(c=>c.source==="inn-boss:Charm Gaze");
     if(f.action)effect(r,"Charm Gaze · action lost, movement and bonus action available");
     f.bonus=false;f.dodge=false;delete f.casts;

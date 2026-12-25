@@ -18,7 +18,7 @@ import {getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
 import {innParty} from "@shared/innParty";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
 import {getScaledAbilityScores,NPC_CLASS_TEMPLATES} from "@shared/npcCompanions";
-import type {Battle,Frame} from "@shared/rulesEngine/battle";
+import {charmedBy,type Battle,type Frame} from "@shared/rulesEngine/battle";
 import {active,cannotAct,damageType,type createResolver,type Part} from "@shared/rulesEngine/resolution";
 import {meleeProfile,resolveStrike} from "@shared/rulesEngine/strike";
 import type {Character} from "@shared/schema";
@@ -51,7 +51,7 @@ export function playerCanReact(b:Battle){
 }
 
 function canSeeAndReact(b:Battle,a:Actor,mover:Actor){
-  if(!a.currentHp||b.spentReactions?.includes(a.id)||coverBetween(b,a.position,mover.position)==="total")return false;
+  if(!a.currentHp||charmedBy(b,a,mover.id)||b.spentReactions?.includes(a.id)||coverBetween(b,a.position,mover.position)==="total")return false;
   const ids=active(a.conditions);
   if(blockedReaction(b,ids))return false;
   return sees(b,a,mover);

@@ -25,6 +25,30 @@ function setup(round=2){
   return {b,pc,mage,ally,run,plan};
 }
 
+test("Eldric spends Bardic Inspiration only for a recoverable Counterspell check, even on a failed rescue",()=>{
+  for(const [face,bonus,stopped] of [[7,3,true],[7,2,false],[10,null,true],[1,null,false]]){
+    const {b,pc,mage,ally}=setup(4);
+    pc.class="bard";
+    pc.level=5;
+    pc.spells.prepared=[];
+    b.levels=[5,5];
+    ally.id="companion-eldric-stormweaver";
+    b.initiative.combatants[1]={...b.initiative.combatants[1],id:ally.id,name:"Eldric"};
+    b.partyResources={[ally.id]:{used:{}}};
+    const key="inspire:"+ally.id;
+    b.effects={[key]:8};
+    ally.conditions.push({id:"bardic_inspiration",name:"Bardic Inspiration d8",duration:100,source:pc.id});
+    const r=createResolver(sides=>sides===20?face:bonus??assert.fail("Unexpected inspiration die"));
+    assert.equal(enemyCast(b,pc,mage,r),true);
+    assert.equal(mage.conditions.some(c=>c.id==="greater_invisibility"),!stopped);
+    assert.deepEqual(r.events.filter(e=>e.kind==="roll").map(e=>e.sides),bonus?[20,8]:[20]);
+    assert.deepEqual(b.partyResources[ally.id].used,{3:1});
+    assert.deepEqual(b.spentReactions,[ally.id]);
+    assert.equal(b.effects[key],bonus?undefined:8);
+    assert.equal(ally.conditions.some(c=>c.id==="bardic_inspiration"),!bonus);
+  }
+});
+
 test("A serialized Fireball waits for a counter and consumes exactly one shared Mage slot",()=>{
   const {b,pc,mage,ally,run}=setup();
   run();

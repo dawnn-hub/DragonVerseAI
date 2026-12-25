@@ -38,7 +38,7 @@ import {MONSTER_REGISTRY} from "@shared/innMonsters";
 import {getScaledAbilityScores,NPC_CLASS_TEMPLATES} from "@shared/npcCompanions";
 import {active,cannotAct,createResolver,defaults,type Die,type Trace} from "@shared/rulesEngine/resolution";
 import {resolveStrike,type StrikeResult} from "@shared/rulesEngine/strike";
-import {stillFighting,currentSpeed,dragCost,key,route,type Battle,type Setup,type Command,type Receipt} from "@shared/rulesEngine/battle";
+import {stillFighting,currentSpeed,mobileDash,charmedBy,dragCost,key,route,type Battle,type Setup,type Command,type Receipt} from "@shared/rulesEngine/battle";
 import type {Character} from "@shared/schema";
 
 function requireRule(ok:unknown,message:string):asserts ok {
@@ -221,6 +221,8 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
   const raw=hero,sheet=resolveCharacter(raw);
   hero=sheet.hero;
   const f=b.frame;
+  if(b.rules.edition==="2014"&&sheet.feats.has("mobile")&&b.phase==="player")b.mobileTargets??=[];
+  else if(!sheet.feats.has("mobile")||b.rules.edition!=="2014")delete b.mobileTargets;
   const playerTurn=b.phase==="player",priorLink=b.spellZone,priorAction=f.action,priorSlots=b.slots;
   let events:Trace=[],strike:StrikeResult|undefined;
   const log=(message:string)=>events.push({kind:"effect",message});
@@ -248,6 +250,8 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
     requireRule(b.phase==="player","Wait for your turn");
     mountedAllowed(b,c);
     const speed=currentSpeed(b);
+    if(c.kind==="strike"||c.kind==="grapple"||c.kind==="shove")
+      requireRule(!charmedBy(b,f,c.target),"Cannot attack the creature charming you");
     const foes=f.enemies.filter(e=>e.currentHp>0);
     const allies=f.party.filter(e=>e.currentHp>0);
     {
@@ -267,7 +271,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
         events=r.events;
       }else if(c.kind==="shove"||c.kind==="grapple"){
         events=specialAttack(b,terrain,hero,c,die);
-        if(b.rules.edition==="2014")declareAttack(b,events);
+        if(b.rules.edition==="2014")declareAttack(b,events,c.target);
         else (b.effects??={}).rageExtend=1;
       }else if(c.kind==="escapeZone"){
         const r=createResolver(die,{...defaults,...b.rules});
@@ -329,8 +333,11 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
         // Crawling adds 5 ft per hex, including on difficult ground.
         const extra=(ids.has("prone")?5:0)+dragCost(b);
         const ground=spikeTerrain(b,terrain);
-        const costs=extra?Object.fromEntries(Object.entries(ground).map(([k,v])=>[k,v+extra])):ground;
-        const path=route(b.position,c.to,costs,[...f.enemies.filter(e=>stillFighting(b,e)),...allies].map(e=>e.position),speed-b.movement,(from,to)=>crossesForce(b,from,to));
+        const mobile=mobileDash(b);
+        const costs=extra||mobile?Object.fromEntries(Object.entries(ground).map(([k,v])=>[k,v?(mobile?5:v)+extra:0])):ground;
+        const occupied=[...f.enemies.filter(e=>stillFighting(b,e)),...allies].map(e=>e.position);
+        if(b.mount?.hp&&!b.mount.riding)occupied.push(b.mount.position);
+        const path=route(b.position,c.to,costs,occupied,speed-b.movement,(from,to)=>crossesForce(b,from,to));
         requireRule(path,"Blocked route or insufficient movement");
         b.walk=path.path;
         events=walkHero(b,terrain,hero,die);
@@ -368,7 +375,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
           playerCombatPosition:b.position,playerConditions:f.conditions,playerIsRaging:f.raging,
           allies:allies.filter(a=>!cannotAct(active(a.conditions))).map(a=>a.position),hostiles:foes.filter(e=>threatens(b,e,observer(b))).map(e=>e.position),
           enemy:{...def,...target,specialResistances:[]}},die,b.sneak,false,requirePath(b,b.position,target.position),weaponHit(hero,b,target),{...attackVision(b,observer(b),target),mageShield:r=>mageShield(b,hero,target,r),reckless:!!b.reckless});
-        declareAttack(b,events);
+        declareAttack(b,events,strike.melee?target.id:undefined);
         target.currentHp=strike.hp;target.temporaryHp=strike.temporaryHp;
         primalAfterStrike(b,hero,target.id,strike.hit);
         f.action=strike.spent;b.sneak=strike.sneakUsed;b.slots++;

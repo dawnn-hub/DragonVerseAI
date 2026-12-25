@@ -383,3 +383,72 @@ import {setup as setupSchema} from "../shared/rulesEngine/battle.ts";
   assert.throws(()=>setupSchema.shape.resources.parse({...resources,features:{[id+"x"]:1}}));
 }
 console.log("Redirected Shield pause/resume and full-length mount injury persistence passed");
+{
+  // Mounted Combatant stops protecting the mount upon dismounting. A
+  // rider leaving melee provokes alone, while the parked mount remains
+  // a target for the goblin's own turn after a reload.
+  const {pc,b,run}=ridden("goblin",true);
+  mountedStart(b);
+  run({kind:"dismount"});
+  run({kind:"move",to:at(4)},10);
+  assert.deepEqual(b.spentReactions,["e"]);
+  assert.equal(b.frame.hp,42);
+  assert.equal(b.mount.hp,13);
+  assert.deepEqual(b.mount.position,at(1));
+  run({kind:"end"});
+  const loaded=JSON.parse(JSON.stringify(b));
+  const {events}=advanceBattle(loaded,terrain,pc,{kind:"advance"},s=>Math.min(10,s));
+  assert.equal(loaded.mount.hp,5);
+  assert.equal(loaded.frame.hp,42);
+  assert.equal(loaded.resources.features["mount:damage:horse"],8);
+  assert.equal(events.some(e=>e.message?.includes("redirected")),false);
+}
+{
+  const {pc,b,run}=setup();
+  pc.race="gnome";
+  pc.inventory.push({id:"donkey",name:"Donkey or Mule"});
+  run({kind:"mount",id:"donkey"});
+  for(const [stat,knockdown,count] of [["dex",true,2],["str",true,2],["con",true,1],["dex",false,1]]){
+    const r=createResolver(()=>10);
+    mountedSave(b,r,stat,12,0,knockdown);
+    assert.equal(r.events.find(e=>e.kind==="roll").faces.length,count);
+  }
+}
+console.log("Dismounted movement and targeting, and Mule Sure-Footed saves passed");
+import {planEnemySpell,applyEnemySpell} from "../server/enemySpells.ts";
+{
+  const {pc,b,run}=ridden("mage",true);
+  mountedStart(b);
+  run({kind:"dismount"});
+  b.frame.conditions.push({id:"invisibility",name:"Invisible",source:"spell",duration:3});
+  run({kind:"move",to:at(4)},10);
+  assert.equal(b.spentReactions?.length??0,0);
+  const mage=b.frame.enemies[0];
+  const plan=planEnemySpell(b,mage,tier=>tier===1);
+  assert.equal(plan.spell,"Magic Missile");
+  assert.equal(plan.targetName,"Riding Horse");
+  applyEnemySpell(b,pc,mage,plan,createResolver(()=>2));
+  assert.equal(b.mount.hp,4);
+  assert.equal(b.frame.hp,50);
+  const fire=planEnemySpell(b,mage,()=>false);
+  assert.equal(fire.spell,"Fire Bolt");
+  applyEnemySpell(b,pc,mage,fire,createResolver(s=>Math.min(s,10)));
+  assert.equal(b.mount.hp,0);
+  assert.equal(b.reacted??false,false);
+  assert.equal(planEnemySpell(b,mage,()=>true),undefined);
+}
+console.log("Mages can target a dismounted beast even when its former rider is invisible");
+
+{
+  const {b,run}=setup();
+  run(mount);
+  delete b.mount.changed;
+  b.mount.personal=0;
+  run({kind:"dismount"});
+  run({kind:"move",to:at(1)});
+  assert.throws(()=>run({kind:"move",to:at(0)}),/Blocked route/);
+  b.mount.hp=0;
+  run({kind:"move",to:at(0)});
+  assert.deepEqual(b.position,at(0));
+}
+console.log("A parked living mount occupies its hex after the rider walks away");
