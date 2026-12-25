@@ -6,18 +6,18 @@ import {divineOptions,divineFeature} from "./divineFeatures";
 import {primalOptions,primalFeature} from "./primalFeatures";
 import {arcaneOptions,arcaneFeature} from "./arcaneFeatures";
 import {scoutOptions,scoutFeature} from "./scoutFeatures";
-import {mountFallChoice,chooseMountFall} from "./mounted";
+import {mountFallChoice,chooseMountFall,dismountLandings,mountedCommand} from "./mounted";
 
 const providers=[
   ["arcane:",arcaneOptions,arcaneFeature],["divine:",divineOptions,divineFeature],
   ["primal:",primalOptions,primalFeature],["scout:",scoutOptions,scoutFeature]
 ] as const;
 
-export function featureOptions(hero:Character,b:Battle):FeatureOption[]{
+export function featureOptions(hero:Character,b:Battle,terrain?:Record<string,number>):FeatureOption[]{
   if(b.phase!=="player"||b.smite||!b.frame.hp)return [];
   const choices:FeatureOption[]=providers.flatMap(([,options])=>options(hero,b));
   const fall=mountFallChoice(b);
-  if(fall)choices.push(fall);
+  if(fall)choices.push(fall,...dismountLandings(b,hero,terrain));
   if(b.rules.edition==="2014"&&b.frame.conditions.some(c=>c.id==="mage_armor"&&c.source===hero.id&&c.duration>0))
     choices.push({id:"dismiss-armor",cost:"Action",label:"Dismiss Mage Armor"});
   const frost=b.frame.conditions.find(c=>c.id==="armor_of_agathys"&&c.source===hero.id&&c.duration>0);
@@ -43,11 +43,17 @@ export function featureOptions(hero:Character,b:Battle):FeatureOption[]{
   });
 }
 
-export function runFeature(hero:Character,b:Battle,id:string,r:ReturnType<typeof createResolver>){
+export function runFeature(hero:Character,b:Battle,id:string,r:ReturnType<typeof createResolver>,terrain?:Record<string,number>){
   // Rebuild from the locked sheet. Never trust labels, targets or costs in a saved menu.
-  const option=featureOptions(hero,b).find(item=>item.id===id);
+  const option=featureOptions(hero,b,terrain).find(item=>item.id===id);
   if(id.startsWith("mount:")&&option&&!option.reason){
-    chooseMountFall(b,id,r.events);
+    if(id.startsWith("mount:land:")){
+      const [q,s]=id.slice("mount:land:".length).split(",").map(Number);
+      mountedCommand(hero,b,{kind:"dismount"},r.events);
+      // The pending edge and paid movement survive reaction pauses.
+      b.walk=[{q,r:s}];
+      (b.effects??={}).dismountLanding=1;
+    }else chooseMountFall(b,id,r.events);
     return;
   }
   if((id==="dismiss-armor"||id==="dismiss-images")&&option&&!option.reason){

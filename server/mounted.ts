@@ -1,6 +1,6 @@
-import {hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
+import {getHexNeighbors,hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {calculateSavingThrow} from "@shared/combatStats";
-import {riderSpeed,type Battle,type Command,type FeatureOption,type Frame,type MountOption} from "@shared/rulesEngine/battle";
+import {key,riderSpeed,stillFighting,type Battle,type Command,type FeatureOption,type Frame,type MountOption} from "@shared/rulesEngine/battle";
 import {crossesForce} from "@shared/rulesEngine/cover";
 import {resolveCharacter} from "@shared/rulesEngine/character";
 import {sing,songDie} from "@shared/rulesEngine/songOfRest";
@@ -11,7 +11,8 @@ import {aura,partySave} from "./divineFeatures";
 import {smallHero} from "./grapple";
 import {playerCanReact} from "./opportunity";
 import {defenses as riderDefenses} from "./actorTurns";
-import {observer,sees} from "./battleVision";
+import {spikeCost} from "./spellZones";
+import {approachesFear,observer,sees} from "./battleVision";
 import {dangerSense} from "@shared/rulesEngine/abilities";
 
 type Engine=ReturnType<typeof createResolver>;
@@ -139,6 +140,32 @@ export function loseMountDodge(b:Battle,events:Trace){
 export function mountedStep(b:Battle){
   const m=b.mount;
   if(m?.riding){m.position={...b.position};m.movement=b.movement}
+}
+// The Inn uses a single hex for a mounted pair. A voluntary dismount can
+// place the rider one hex away, paying half the rider's speed instead of
+// also charging a 5 ft walk. Difficult ground still adds its surcharge.
+// Require the server's current terrain. Never use a destination from a
+// previously rendered menu without regenerating the legal choices.
+export function dismountLandings(b:Battle,hero:Character,terrain?:Record<string,number>):FeatureOption[]{
+  const m=b.mount;
+  if(!terrain||b.rules.edition!=="2014"||!m?.riding||!m.hp||m.changed||b.wild||b.grip||
+    !b.frame.hp||hexDistance(m.position,b.position)!==0)return [];
+  const ids=active(b.frame.conditions),speed=riderSpeed(b),half=Math.floor(speed/2);
+  if(!speed||cannotAct(ids)||ids.has("grappled")||ids.has("restrained")||ids.has("prone"))return [];
+  const occupied=new Set([...b.frame.party.filter(a=>a.currentHp>0||!b.deathSaves?.[a.id]?.dead),
+    ...b.frame.enemies.filter(a=>stillFighting(b,a))].map(a=>key(a.position)));
+  const options:FeatureOption[]=[];
+  for(const to of getHexNeighbors(m.position.q,m.position.r)){
+    const hex=key(to),base=terrain[hex];
+    if(!base||occupied.has(hex)||crossesForce(b,m.position,to)||
+      approachesFear(b,observer(b),m.position,to,hero.id))continue;
+    // Once off the mount, an existing Mobile Dash again benefits the rider.
+    const extra=b.mobileTargets&&b.dashes?0:Math.max(0,spikeCost(b,to,base)-5);
+    const total=half+extra;
+    if(m.personal+total>speed)continue;
+    options.push({id:"mount:land:"+hex,cost:"Free",label:"Dismount at "+hex+" · "+total+" ft of movement"});
+  }
+  return options;
 }
 function leave(b:Battle){
   const m=b.mount!;

@@ -7,7 +7,7 @@ import {afterScoutMovement,breakHiding,detectHidden} from "./scoutFeatures";
 import {dangerSense} from "@shared/rulesEngine/abilities";
 import {resolveCharacter} from "@shared/rulesEngine/character";
 import {bossTurn,currentPhase,expireBossEffects,legendaryHit} from "./innBossTurns";
-import {stopFocus} from "./battleSpells";
+import {stopFocus,wearsMetal} from "./battleSpells";
 import {claws,endClaws} from "./ghoul";
 import {approachesFear,attackVision,sees,threatens} from "./battleVision";
 import {monsterDamage,regenerate,pruneEnemyFocus} from "./monsterDamage";
@@ -24,7 +24,7 @@ import {componentFailure} from "@shared/rulesEngine/components";
 import {duelistBonus,playerCanReact,expireFocus,reveal,onEntry,afterAttack,monsterReaction,companionReactions,offerStrike,strikeLeavingEnemy} from "./opportunity";
 import {dead,defeated,dying,stabilize,consumeHelp} from "./firstAid";
 import {rollDeathSave,createInitialDeathSaveState} from "@shared/combat";
-import {calculateAC,untrainedArmor,calculateSavingThrow,getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
+import {calculateAC,calculateACWithBreakdown,untrainedArmor,calculateSavingThrow,getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
 import {checkFlanking,hexDistance} from "@shared/combatAI";
 import {SPELL_TO_BUFF_MAP} from "@shared/data/buffRegistry";
 import {innParty} from "@shared/innParty";
@@ -226,7 +226,9 @@ export function walkHero(b:Battle,map:Terrain,hero:Character,die:Die){
       effect(r,"Frightened · cannot approach the source of fear");break;
     }
     if(!stepPastMonsters(b,hero,heroActor(b),next,r))break;
-    const cost=(mobileDash(b)?5:spikeCost(b,next,map[key(next)]))+(active(b.frame.conditions).has("prone")?5:0)+dragCost(b);
+    const landing=b.rules.edition==="2014"&&b.effects?.dismountLanding;
+    const step=mobileDash(b)?5:spikeCost(b,next,map[key(next)]);
+    const cost=landing?Math.max(0,step-5):step+(active(b.frame.conditions).has("prone")?5:0)+dragCost(b);
     // Move the captive only after every reaction on this edge has resolved.
     // Its displacement is forced and cannot provoke another attack.
     if(b.grip){
@@ -247,10 +249,14 @@ export function walkHero(b:Battle,map:Terrain,hero:Character,die:Die){
       if(!b.effects.hidden)effect(r,"Left hiding · exposed during movement");
     }
     b.walk.shift();
-    effect(r,"Moved "+cost+" ft · "+key(next));
+    if(landing){
+      delete b.effects?.dismountLanding;
+      effect(r,"Landed at "+key(next)+(cost?" · difficult terrain +"+cost+" ft":""));
+    }else effect(r,"Moved "+cost+" ft · "+key(next));
   }
   if(!b.pending){
     delete b.walk;
+    delete b.effects?.dismountLanding;
     b.phase=defeated(b)?"lost":"player";
     if(!b.frame.hp)effect(r,"Movement stopped · unconscious");
   }
@@ -351,12 +357,23 @@ function agathys(b:Battle,hero:Character){
     Number.isInteger(c.spellLevel)&&c.spellLevel!>=1&&c.spellLevel!<=9);
 }
 
+// A hit applies the denial even if no lightning damage gets through.
+// It expires on that creature's turn, independently of the hero's clock.
+const shockStatus=(c:Actor["conditions"][number])=>c.id==="no_reactions"&&c.name==="Shocking Grasp";
+function shockHit(holder:Pick<Actor,"conditions">,source:string,label:string,r:Engine){
+  holder.conditions=holder.conditions.filter(c=>!shockStatus(c)||c.source!==source);
+  holder.conditions.push({id:"no_reactions",name:"Shocking Grasp",source,duration:-1});
+  effect(r,"Shocking Grasp · "+label+" cannot react until its next turn");
+}
+
 export function hurtHero(b:Battle,hero:Character,p:PendingHit,dodge:boolean,r:Engine,half=false,missile?:"deflect"|"return"){
   // Snapshot before absorption. The melee hit that removes the last
   // temporary HP still triggers the spell, even for a critical hit.
   const ward=agathys(b,hero);
   const block=missile&&deflectMissile(b,hero,p,r,missile==="return");
   const f=b.frame;
+  if(b.rules.edition==="2014"&&p.melee&&p.attack==="Shocking Grasp"&&p.attackerId)
+    shockHit(f,p.attackerId,hero.name,r);
   const traits=resolveCharacter(hero);
   const conditions=defenses(b,hero);
   const hit=r.damage(p.parts??[{name:p.attack,dice:p.dice,type:p.damageType}],{
@@ -517,9 +534,10 @@ function continueAttacks(b:Battle,hero:Character,r:Engine){
     const target=original?.currentHp?original:choices.find(t=>t.currentHp)??original;
     if(!target)continue;
     seq.target=target.id;
+    const priorHp=target.currentHp;
     monsterAttack(b,hero,a,target,weapon,r);
     // Resolve defenses, damage and concentration before a readied response.
-    if(b.pending||afterAttack(b,hero,heroActor(b),r))return;
+    if(b.pending||afterAttack(b,hero,heroActor(b),r,priorHp))return;
     if(b.deathSaves?.player?.dead)break;
   }
   delete b.sequence;
@@ -560,6 +578,13 @@ export function monsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapo
   const vision=attackVision(b,a,target,hero.id);
   const image=player?mirrorTarget(b,hero,r,vision):undefined;
   const advantages=ranged?[]:flank(b,a,target,f.enemies);
+  const shock=b.rules.edition==="2014"&&weapon.name==="Shocking Grasp";
+  // Only the equipped armor on the sheet can grant this advantage.
+  // Recruit AC alone cannot identify the material of a suit of armor.
+  if(shock&&player&&!image&&!b.wild){
+    const armor=calculateACWithBreakdown(hero,"2014").armorName?.replace(/^\+\d+\s+|\s+\+\d+$/g,"");
+    if(wearsMetal(armor))advantages.push("Metal armor");
+  }
   if(player&&!image&&b.reckless==="active")advantages.push("Reckless Attack");
   if(m.specialAbilities?.some(t=>t.name==="Pack Tactics")&&f.enemies.some(x=>
     x.id!==a.id&&x.currentHp&&distance(x,target)<=5&&!cannotAct(active(x.conditions))))advantages.push("Pack Tactics");
@@ -589,6 +614,7 @@ export function monsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapo
   if(!player){
     const defense=companionDefense(b,hero,r,target,hit);
     if(defense==="shield")return;
+    if(shock)shockHit(target,a.id,nameOf(b,target),r);
     const damage=r.damage([{name:weapon.name,dice:weapon.damage,type:weapon.damageType}],target,{critical:hit.critical,uncanny:defense==="dodge"});
     const prior=target.currentHp;
     target.currentHp=Math.max(0,target.currentHp-damage.hpLoss);
@@ -636,7 +662,8 @@ function finishCompanionCast(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engin
   return true;
 }
 
-function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine,completing?:CompanionCast){
+function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine,completing?:CompanionCast,
+  resume?:Pick<NonNullable<Battle["opportunity"]>,"target"|"path">){
   map=spikeTerrain(b,map,a.id);
   if(cannotAct(active(a.conditions)))return;
   if(a.conditions.some(c=>c.source==="inn-boss:Charm Gaze")){
@@ -647,12 +674,12 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine,comp
   const tier=completing?.tier??findLowestAvailableSlot(resource.used,getSpellSlots(cls,npc.level),1);
   const spend=(level:number)=>{resource.used=consumeSpellSlot(resource.used,level)};
   const slowed=b.rules.edition==="2014"&&active(a.conditions).has("slow");
-  if(cls==="fighter"&&!resource.wind&&a.currentHp*2<=npc.maxHp){
+  if(!resume&&cls==="fighter"&&!resource.wind&&a.currentHp*2<=npc.maxHp){
     const heal=r.roll(npc.name+" · Second Wind",10,1,npc.level);
     a.currentHp=Math.min(npc.maxHp,a.currentHp+heal.total);resource.wind=true;
     if(slowed)return;
   }
-  if(cls==="cleric"&&tier&&!(b.rules.edition==="2014"&&active(a.conditions).has("silenced"))){
+  if(!resume&&cls==="cleric"&&tier&&!(b.rules.edition==="2014"&&active(a.conditions).has("silenced"))){
     const max=(x:Actor)=>x.id==="player"?b.maxHp:profile(b,x).maxHp;
     const ally=allies.filter(x=>!dead(b,x.id)&&x.currentHp*2<=max(x)&&distance(a,x)<=60&&!blocked(b,a,x)&&sees(b,a,x))
       .sort((x,y)=>x.currentHp/max(x)-y.currentHp/max(y))[0];
@@ -673,7 +700,7 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine,comp
   }
   // Offer first aid when healing did not reach a downed ally. Prefer the
   // creature with the fewest failures left before death.
-  const rescue=!completing&&allies.filter(x=>!x.currentHp&&dying(b,x.id)&&distance(a,x)<=5&&!blocked(b,a,x))
+  const rescue=!resume&&!completing&&allies.filter(x=>!x.currentHp&&dying(b,x.id)&&distance(a,x)<=5&&!blocked(b,a,x))
     .sort((x,y)=>(b.deathSaves?.[y.id]?.failures??0)-(b.deathSaves?.[x.id]?.failures??0))[0];
   if(rescue){
     const template=NPC_CLASS_TEMPLATES[cls];
@@ -681,7 +708,7 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine,comp
     stabilize(b,r,npc.name,rescue,getAbilityMod(wis),a,hero.id);
     return;
   }
-  const speed=stand(a.conditions,npc.name,r)?15:30;
+  const speed=resume?0:stand(a.conditions,npc.name,r)?15:30;
   let sneak=false;
   const attacks=slowed?1:getAttackCount(cls,npc.level);
   for(let i=0;i<attacks;i++){
@@ -692,14 +719,16 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine,comp
     const silenced=cleric&&active(a.conditions).has("silenced");
     const candidates=cleric?threats.filter(x=>!active(x.conditions).has("hidden")):threats;
     const visible=cleric&&!silenced&&candidates.find(x=>distance(a,x)<=60&&!blocked(b,a,x)&&sees(b,a,x));
-    const t=completing?threats.find(x=>x.id===completing.target):visible||candidates.find(x=>!blocked(b,a,x))||candidates[0];
+    const t=resume&&!i?threats.find(x=>x.id===resume.target):completing?threats.find(x=>x.id===completing.target):visible||candidates.find(x=>!blocked(b,a,x))||candidates[0];
     if(!t)return;
     const def=b.monsters.find(m=>m.id===t.id)!;
     const monster=MONSTER_REGISTRY[def.template];
     const useMace=cleric&&(silenced||monster.damageImmunities.includes("radiant"));
     const range=cls==="ranger"?150:cls==="wizard"?120:cls==="cleric"&&!useMace?60:5;
-    if(!i&&(distance(a,t)>range||blocked(b,a,t))){
-      for(const next of zonePath(b,a.id,firingPath(b,map,a,t,speed,range,hero.id),map,active(a.conditions).has("slow")?speed/2:speed)){
+    if(!i&&(resume||distance(a,t)>range||blocked(b,a,t))){
+      const path=resume?.path??zonePath(b,a.id,firingPath(b,map,a,t,speed,range,hero.id),map,active(a.conditions).has("slow")?speed/2:speed);
+      for(const [index,next] of path.entries()){
+        if(resume&&active(a.conditions).has("restrained"))break;
         if(approachesFear(b,a,a.position,next,hero.id))break;
         if(!stepPastMonsters(b,hero,a,next,r)){
           const now=active(a.conditions);
@@ -709,8 +738,8 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine,comp
         const prior=a.position;
         a.position=next;
         zoneEnter(b,hero,r,a.id,prior);
-        healOnEntry(hero,b,a.id,prior,r);
-        if(!a.currentHp||cannotAct(active(a.conditions)))return;
+        const paused=b.ready?.spell==="cure wounds"&&healOnEntry(hero,b,a.id,prior,r,{path:path.slice(index+1),target:t.id});
+        if(paused||!a.currentHp||cannotAct(active(a.conditions)))return;
         effect(r,npc.name+" moves to "+key(next));
         if(active(a.conditions).has("restrained"))break;
       }
@@ -915,7 +944,14 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     const a=f.enemies.find(x=>x.id===choice.mover)!;
     const t=partyTargets(b).find(x=>x.id===choice.target)??heroActor(b);
     if(c.choice!=="cast"&&(c.spell!==undefined||c.tier!==undefined))throw new RangeError("Unexpected opportunity spell");
-    if(c.choice==="cast")warCaster(hero,b,c.spell,c.tier,r);
+    if(choice.healing){
+      if(c.choice==="cast"||b.rules.edition!=="2014")throw new RangeError("Invalid healing reaction");
+      if(c.choice==="strike"){
+        if(!choice.readied||b.ready?.spell!=="cure wounds"||b.ready.trigger!==choice.healing)
+          throw new RangeError("Readied healing expired");
+        releaseSpell(hero,b,choice.healing==="allyEntry"?choice.mover:choice.target,r);
+      }else effect(r,"Passed · reaction available");
+    }else if(c.choice==="cast")warCaster(hero,b,c.spell,c.tier,r);
     else if(c.choice==="strike"){
       if(choice.readied&&(!b.ready||!!choice.afterAttack!==(b.ready.trigger==="afterAttack")))
         throw new RangeError("Readied action expired");
@@ -928,7 +964,10 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     else effect(r,"Passed · reaction available");
     delete b.opportunity;
     b.phase="others";
-    if(choice.afterAttack)continueAttacks(b,hero,r);
+    if(choice.healing==="allyEntry"){
+      const ally=f.party.find(x=>x.id===choice.mover);
+      if(ally?.currentHp)companionTurn(b,map,hero,ally,r,undefined,choice);
+    }else if(choice.afterAttack)continueAttacks(b,hero,r);
     else if(a.currentHp){
       const terrain=spikeTerrain(b,map,a.id),spent=choice.movementSpent??0;
       moveEnemy(b,hero,a,t,choice.path,r,terrain,spent,!choice.readied,choice.movementSpent!==undefined);
@@ -984,7 +1023,10 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     if(f.hp&&(b.rules.edition==="2024"||resolveCharacter(hero).feats.has("alert")))endSurprise(f);
     b.spentReactions=b.spentReactions?.filter(id=>id!==actor.id);
     const a=[...f.enemies,...f.party].find(x=>x.id===actor.id);
-    if(a&&actor.type==="companion")expireCompanionShield(a);
+    if(a&&actor.type==="companion"){
+      expireCompanionShield(a);
+      if(b.rules.edition==="2014")a.conditions=a.conditions.filter(c=>!shockStatus(c));
+    }
     if(a&&actor.type==="enemy"){
       expireMageShield(a);
       if(b.rules.edition==="2014")a.conditions=a.conditions.filter(c=>
@@ -1101,6 +1143,7 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     delete b.help;delete b.ready;
     tickSummons(b,r);
     const ward=agathys(b,hero);
+    if(b.rules.edition==="2014")f.conditions=f.conditions.filter(c=>!shockStatus(c));
     f.conditions=tickRound(b,f.conditions);
     if(ward?.duration===1){
       f.temp=0;

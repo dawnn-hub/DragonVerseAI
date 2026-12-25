@@ -195,10 +195,11 @@ function bolt(b:Battle,hero:Character,r:Engine,z:Zone,to:Hex){
 
 // NPCs who did not see the transformation get a Perception check before
 // planning their route. The caster knows where they created the hazard.
-function hiddenSpikes(b:Battle,r:Engine,z:Zone,heroId:string){
+export function hiddenSpikes(b:Battle,r:Engine,z:Zone,heroId:string,witnesses?:string[]){
   const concealed:string[]=[];
   for(const a of [...b.frame.enemies,...b.frame.party]){
-    if(!a.currentHp||sees(b,a,{id:"ground",position:z.center,conditions:[]}))continue;
+    // Seeing the ground later doesn't mean the creature saw the casting.
+    if(!a.currentHp||(witnesses?witnesses.includes(a.id):sees(b,a,{id:"ground",position:z.center,conditions:[]})))continue;
     const def=b.monsters.find(m=>m.id===a.id),monster=def&&MONSTER_REGISTRY[def.template];
     const npc=!monster&&b.levels?innParty(b.levels[0]).find(n=>"companion-"+n.id===a.id):undefined;
     const cls=npc&&NPC_CLASS_TEMPLATES[npc.class.toLowerCase()];

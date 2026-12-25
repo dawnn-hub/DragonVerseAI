@@ -48,9 +48,9 @@ export function registerBattles(app:Express,auth:RequestHandler){
           if(ledger?.vitals)init.hp=ledger.vitals.hp;
           restoreParty(init,ledger?.vitals,hero.level);
           const now=gameMs(ledger?.clock,Date.now()*GAME_TIME_SCALE);
-          const {battle,terrain,events}=createBattle(hero,init,die,enterEffects(hero,ledger?.vitals,now),{now,pack:ledger?.vitals?.pack});
+          const {battle,terrain,events}=createBattle(hero,init,die,enterEffects(hero,ledger?.vitals,now),{now,pack:ledger?.vitals?.pack,zoneEffect:ledger?.vitals?.zoneEffect});
           await tx.insert(battles).values({id:battle.id,characterId,state:battle,terrain});
-          const update={resources:init.resources,vitals:{ongoing:ledger?.vitals?.ongoing,pack:init.rules.edition==="2024"?ledger?.vitals?.pack:undefined,...recordParty(battle,ledger?.vitals,die,events),spentByDie:ledger?.vitals?.spentByDie,hp:battle.frame.hp,spent:ledger?.vitals?.spent??Math.min(hero.level,init.spentDice??0)},activeBattle:battle.id,lastRequest:null,lastLong:null};
+          const update={resources:init.resources,vitals:{ongoing:ledger?.vitals?.ongoing,zoneEffect:init.rules.edition==="2024"?ledger?.vitals?.zoneEffect:undefined,pack:init.rules.edition==="2024"?ledger?.vitals?.pack:undefined,...recordParty(battle,ledger?.vitals,die,events),spentByDie:ledger?.vitals?.spentByDie,hp:battle.frame.hp,spent:ledger?.vitals?.spent??Math.min(hero.level,init.spentDice??0)},activeBattle:battle.id,lastRequest:null,lastLong:null};
           await tx.insert(innRecovery).values({characterId,...update})
             .onConflictDoUpdate({target:innRecovery.characterId,set:update});
           const result={battle,events,checkpoint:init.checkpoint};
@@ -75,7 +75,7 @@ export function registerBattles(app:Express,auth:RequestHandler){
         if(cmd.command.kind==="counter")await lookupSpellClasses(tx,hero,cmd.command.shield?"Shield":"Counterspell");
         const bookBefore=JSON.stringify(hero.spells),itemsBefore=JSON.stringify(hero.inventory);
         const priorFalls=new Set<object>(Object.values(row.state.deathSaves??{}));
-        const travel={now:gameMs(ledger?.clock,Date.now()*GAME_TIME_SCALE),pack:ledger?.vitals?.pack};
+        const travel={now:gameMs(ledger?.clock,Date.now()*GAME_TIME_SCALE),pack:ledger?.vitals?.pack,zoneEffect:ledger?.vitals?.zoneEffect};
         const result=advanceBattle(row.state,row.terrain,hero,cmd.command,die,travel);
         if(JSON.stringify(hero.inventory)!==itemsBefore){
           await tx.update(characters).set({inventory:hero.inventory}).where(eq(characters.id,characterId));
@@ -89,7 +89,7 @@ export function registerBattles(app:Express,auth:RequestHandler){
         const ongoing=closed&&row.state.rules.edition==="2014"?
           leaveEffects(row.state,hero,travel.now):ledger?.vitals?.ongoing;
         const update={resources:row.state.resources??{wind:false,rages:0,lay:0},
-          vitals:{ongoing,pack:row.state.rules.edition==="2014"?travel.pack:ledger?.vitals?.pack,...recordParty(row.state,ledger?.vitals,die,result.events,priorFalls),spentByDie:ledger?.vitals?.spentByDie,hp:row.state.wild?.hp??row.state.frame.hp,spent:ledger?.vitals?.spent??0},
+          vitals:{ongoing,zoneEffect:row.state.rules.edition==="2014"?travel.zoneEffect:ledger?.vitals?.zoneEffect,pack:row.state.rules.edition==="2014"?travel.pack:ledger?.vitals?.pack,...recordParty(row.state,ledger?.vitals,die,result.events,priorFalls),spentByDie:ledger?.vitals?.spentByDie,hp:row.state.wild?.hp??row.state.frame.hp,spent:ledger?.vitals?.spent??0},
           activeBattle:closed?null:battleId};
         await tx.insert(innRecovery).values({characterId,...update})
           .onConflictDoUpdate({target:innRecovery.characterId,set:update});

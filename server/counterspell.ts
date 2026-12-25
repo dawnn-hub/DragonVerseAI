@@ -151,7 +151,7 @@ function finishCast(b:Battle,hero:Character,a:Actor,p:NonNullable<Battle["counte
   // risk. Shield and Uncanny Dodge remain available after a successful hit.
   const targetHP=p.target===mountId?b.mount?.hp:ally?.currentHp??b.frame.hp;
   const stopped=!blocked&&(p.tier>0||(targetHP??0)<=20)&&companionCounter(b,hero,r,a,p.spell,p.tier);
-  if(stopped||p.spell!=="Fire Bolt")reveal(b,a,hero.id,false);
+  if(stopped||p.spell!=="Fire Bolt"&&p.spell!=="Shocking Grasp")reveal(b,a,hero.id,false);
   if(!stopped)applyEnemySpell(b,hero,a,p.cube?{...p,center:p.cube}:p,r);
   if(p.spell==="Misty Step")afterStep(b,hero,a,r);
 }
@@ -173,8 +173,8 @@ function afterStep(b:Battle,hero:Character,a:Actor,r:Engine){
   if(!a.currentHp||cannotAct(active(a.conditions)))return;
   // Only a one-action cantrip is legal here. Visibility and counter range
   // are evaluated anew at the final position, including a failed escape.
-  const bolt=planEnemySpell(b,a,()=>false);
-  if(bolt?.spell==="Fire Bolt")declareCast(b,hero,a,bolt,r);
+  const cantrip=planEnemySpell(b,a,()=>false);
+  if(cantrip?.tier===0)declareCast(b,hero,a,cantrip,r);
 }
 
 export function enemyCast(b:Battle,hero:Character,a:Actor,r:Engine){

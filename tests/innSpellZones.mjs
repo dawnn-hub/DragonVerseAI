@@ -229,3 +229,91 @@ import {sees,observer} from "../server/battleVision.ts";
   assert.equal(spellLight(b),b.sight);
   assert.deepEqual(b.sight.dark.lights,[]);
 }
+
+import test from "node:test";
+import {leaveZone,enterZone} from "../server/zoneTravel.ts";
+import {crossesForce} from "../shared/rulesEngine/cover.ts";
+import {spikeCost} from "../server/spellZones.ts";
+function road(){
+  const s=setup();
+  Object.assign(s.b,{origin:at(11,9),quest:"road",salt:"seed",zone:"woods"});
+  return s;
+}
+test("Wall of Force stays on its world edges when a returning fight has a new origin",()=>{
+  const {b,install}=road();
+  install("wall of force",5,3,100);
+  b.spellZone.wall={shape:"panels",direction:0,count:3};
+  const saved=leaveZone(b,1000),next=road().b;
+  next.origin=at(12,8);
+  enterZone(next,"pc",saved,5500,rolls());
+  assert.deepEqual(next.spellZone.center,at(2,1));
+  assert.ok(crossesForce(next,at(2,1),at(2,2)));
+  assert.equal(next.spellZone.elapsedMs,4500);
+  assert.equal(leaveZone(next,5500).until,saved.until);
+  const later=road().b;
+  enterZone(later,"pc",leaveZone(next,5500),7500,rolls());
+  assert.equal(later.spellZone.rounds,99);
+  assert.equal(later.spellZone.elapsedMs,500);
+  assert.equal(leaveZone(later,7500).until,saved.until);
+});
+test("Fixed areas never transfer to another map, invalid saves, preview or a second concentration",()=>{
+  const {b,install}=road();
+  install("fog cloud",3,3,600);
+  const saved=leaveZone(b,0);
+  for(const change of [x=>x.zone="elsewhere",x=>x.levels=[4],x=>x.quest="other",x=>x.salt="other",
+    x=>x.frame.hp=0,x=>x.rules.edition="2024",x=>x.frame.focus={spellName:"bless"}]){
+    const next=road().b;
+    change(next);
+    enterZone(next,"pc",saved,1,rolls());
+    assert.equal(next.spellZone,undefined);
+  }
+  for(const bad of [{tier:0},{until:0},{until:12345},{until:99999*6000},{wall:{shape:"panels",direction:0,count:100}}]){
+    const next=road().b;
+    enterZone(next,"pc",{...saved,...bad},1,rolls());
+    assert.ok(!next.spellZone&&!next.frame.focus);
+  }
+  delete b.frame.focus;
+  assert.equal(leaveZone(b,0),undefined);
+});
+test("Spirit Guardians travels with its caster and keeps original protection and damage type",()=>{
+  const {b,install,ally}=road();
+  install("spirit guardians",3,0,100);
+  b.spellZone.exempt=[ally.id,"inn-mount"];
+  b.spellZone.damageType="necrotic";
+  const s=road(),r=rolls();
+  s.b.zone="other";
+  s.b.position=at(4);
+  s.f.party.unshift({...s.ally,id:"companion-new"});
+  enterZone(s.b,"pc",leaveZone(b,0),6000,r);
+  assert.deepEqual(s.b.spellZone.center,at(4));
+  assert.deepEqual(s.b.spellZone.exempt,[ally.id]);
+  assert.equal(s.b.spellZone.damageType,"necrotic");
+  assert.equal(s.enemy.currentHp,50);
+  zoneStart(s.b,s.hero,r,s.enemy.id);
+  zoneStart(s.b,s.hero,r,s.enemy.id);
+  assert.equal(s.enemy.currentHp,41);
+  zoneStart(s.b,s.hero,r,ally.id);
+  assert.equal(s.ally.currentHp,50);
+});
+test("Entering prior terrain never repeats Entangle or Call Lightning's casting effects",()=>{
+  for(const [name,tier,rounds] of [["entangle",1,10],["call lightning",3,100],["darkness",2,100],["fog cloud",1,600]]){
+    const {b,f}=road(),s=road(),r=rolls();
+    f.focus={spellName:name,spellLevel:tier,roundsCast:1};
+    b.spellZone={name,tier,center:at(3),dc:15,rounds,entered:["enemy"]};
+    enterZone(s.b,"pc",leaveZone(b,0),6000,r);
+    assert.equal(s.b.spellZone.rounds,rounds-1);
+    assert.deepEqual(s.b.spellZone.entered,[]);
+    assert.ok(!r.events.some(e=>e.kind==="roll"));
+    assert.equal(s.enemy.currentHp,50);
+    if(name==="entangle")assert.equal(spikeCost(s.b,at(3),5),10);
+  }
+});
+test("Spike Growth preserves witnesses but new arrivals must notice already disguised terrain",()=>{
+  const {b,install,ally}=road(),s=road(),r=rolls();
+  install("spike growth",2,2,100);
+  const saved=leaveZone(b,0);
+  assert.deepEqual(saved.aware,[ally.id]);
+  enterZone(s.b,"pc",saved,6000,r);
+  assert.deepEqual(s.b.spellZone.unaware,["enemy"]);
+  assert.equal(r.events.filter(e=>e.kind==="roll").length,1);
+});

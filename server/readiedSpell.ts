@@ -112,12 +112,25 @@ export function releaseSpell(hero:Character,b:Battle,targetId:string,r:Engine){
   b.reacted=true;
 }
 
-// This trigger is explicitly chosen when readying Cure Wounds. It fires
-// automatically once on a visible, wounded companion crossing into reach.
-export function healOnEntry(hero:Character,b:Battle,allyId:string,prior:Hex,r:Engine){
-  if(b.ready?.spell!=="cure wounds"||hexDistance(b.position,prior)*5<=b.ready.reach||
-    !canRelease(b,allyId))return;
-  releaseSpell(hero,b,allyId,r);
+// For an entry pause, keep the exact unwalked path and original attack
+// target. A response must never restart the ally's turn or buy new movement.
+// The original command without a trigger retains automatic healing.
+export function healOnEntry(hero:Character,b:Battle,allyId:string,prior:Hex,r:Engine,remaining?:{path:Hex[];target:string}){
+  if(b.ready?.spell!=="cure wounds"||b.ready.trigger==="allyHit"||hexDistance(b.position,prior)*5<=b.ready.reach||
+    !canRelease(b,allyId))return false;
+  if(!b.ready.trigger){
+    releaseSpell(hero,b,allyId,r);
+    return false;
+  }
+  if(b.ready.trigger!=="allyEntry"||!remaining)return false;
+  const info=b.initiative.combatants[b.initiative.currentIndex];
+  if(info.id!==allyId||info.type!=="companion")return false;
+  const ally=b.frame.party.find(a=>a.id===allyId)!;
+  b.opportunity={...remaining,readied:true,healing:"allyEntry",mover:allyId,name:info.name,
+    weapon:"Cure Wounds · "+ally.currentHp+"/"+info.maxHp+" HP"};
+  b.phase="reaction";
+  r.events.push({kind:"reaction",message:info.name+" entered reach · release Cure Wounds or pass"});
+  return true;
 }
 
 export function cancelReadiedSpell(b:Battle){

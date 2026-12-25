@@ -8,7 +8,7 @@ import type {Trace} from "./resolution";
 const id=z.string().min(1).max(200);
 const coord=z.number().int().min(-4096).max(4096);
 const pos=z.object({q:coord,r:coord}).strict();
-const forceWall=z.discriminatedUnion("shape",[
+export const forceWall=z.discriminatedUnion("shape",[
   z.object({shape:z.enum(["sphere","dome"]),radius:z.union([z.literal(5),z.literal(10)])}).strict(),
   z.object({shape:z.literal("panels"),direction:z.number().int().min(0).max(5),count:z.number().int().min(1).max(10)}).strict()
 ]);
@@ -45,7 +45,7 @@ export const command=z.discriminatedUnion("kind",[
   z.object({kind:z.literal("summonOrder"),order:z.enum(["auto","focus","defend"]),target:id.optional()}).strict(),
   z.object({kind:z.literal("react"),innate:z.boolean().optional(),choice:z.enum(["shield","dodge","pass","rebuke","duelist","deflect","return"]),tier:z.number().int().min(1).max(9).optional()}).strict(),
   z.object({kind:z.literal("counter"),tier:z.number().int().min(3).max(9).nullable(),shield:z.boolean().optional()}).strict(),
-  z.object({kind:z.literal("readySpell"),trigger:z.literal("afterAttack").optional(),spell:id,tier:z.number().int().min(0).max(9),range:z.number().int().min(5).max(600).multipleOf(5)}).strict(),
+  z.object({kind:z.literal("readySpell"),trigger:z.enum(["afterAttack","allyEntry","allyHit"]).optional(),spell:id,tier:z.number().int().min(0).max(9),range:z.number().int().min(5).max(600).multipleOf(5)}).strict(),
   z.object({kind:z.literal("moveZone"),to:pos}).strict(),
   z.object({kind:z.literal("dropFocus")}).strict(),
   z.object({kind:z.literal("completeCast")}).strict(),
@@ -121,13 +121,13 @@ export type Battle={
   disengaged?:boolean;
   spentReactions?:string[];
   walk?:Hex[];
-  ready?:{trigger?:"afterAttack";weapon:string;reach:number;ranged?:boolean;spell?:string;tier?:number;source?:string};
+  ready?:{trigger?:"afterAttack"|"allyEntry"|"allyHit";weapon:string;reach:number;ranged?:boolean;spell?:string;tier?:number;source?:string};
   readyOptions?:{spell:string;tier:number;range:number}[];
-  spellZone?:{wall?:ForceWall;boundMount?:boolean;name:string;center:Hex;tier:number;dc:number;rounds:number;entered:string[];turn?:string;target?:string;reach?:number;burning?:Record<string,{round:number;index:number}>;burned?:string[];unaware?:string[];exempt?:string[];damageType?:string};
+  spellZone?:{elapsedMs?:number;wall?:ForceWall;boundMount?:boolean;name:string;center:Hex;tier:number;dc:number;rounds:number;entered:string[];turn?:string;target?:string;reach?:number;burning?:Record<string,{round:number;index:number}>;burned?:string[];unaware?:string[];exempt?:string[];damageType?:string};
   guardTiers?:number[];
   dispelTargets?:{id:string;name:string;spells:string[]}[];
   counter?:{cube?:Hex;targets?:string[];target?:string;targetName?:string;center?:Hex;caster:string;name:string;spell:string;tier:number;tiers:number[];shield?:number};
-  opportunity?:{movementSpent?:number;afterAttack?:boolean;spells?:{spell:string;tier:number}[];readied?:boolean;ranged?:boolean;mover:string;target:string;path:Hex[];weapon:string;name:string};
+  opportunity?:{healing?:"allyEntry"|"allyHit";movementSpent?:number;afterAttack?:boolean;spells?:{spell:string;tier:number}[];readied?:boolean;ranged?:boolean;mover:string;target:string;path:Hex[];weapon:string;name:string};
   resources?:Setup["resources"];
   surged?:boolean;
   attacked?:boolean;

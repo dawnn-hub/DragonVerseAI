@@ -13,16 +13,21 @@ export function ReadyMenu({options,busy,submit,focus}:{options:Ready[];busy:bool
   const [index,pick]=useState(0);
   const [range,setRange]=useState(10);
   const [afterAttack,arm]=useState(false);
+  const [healing,chooseHealing]=useState<"allyEntry"|"allyHit"|"auto">("allyEntry");
   const [open,toggle]=useState(false);
   const option=options[index]??options[0];
   if(!option)return null;
-  const attack=afterAttack&&option.spell!=="cure wounds";
+  const cure=option.spell==="cure wounds";
+  const attack=afterAttack&&!cure;
+  const trigger=cure?(healing==="auto"?undefined:healing):attack?"afterAttack":undefined;
   const distance=Math.min(option.range,range);
   return <>
     <Button size="sm" variant="outline" disabled={busy} onClick={()=>toggle(true)}>Ready spell · Action</Button>
     <Dialog open={open} onOpenChange={toggle}><DialogContent>
       <DialogTitle>Ready a spell</DialogTitle>
-      <DialogDescription>{option.spell==="cure wounds"?"Automatically spend your reaction on the first wounded ally entering reach.":attack?"React after a visible enemy makes a weapon attack on its turn within range.":"Cast now and use your reaction when a visible enemy enters the chosen range."}
+      <DialogDescription>{cure?(healing==="auto"?"Automatically heal the first visible wounded companion entering reach.":
+        healing==="allyHit"?"Choose whether to heal a companion within reach after a visible enemy's weapon attack costs them HP on its turn.":
+        "Choose whether to heal a visible wounded companion entering reach. Passing keeps your spell and reaction."):attack?"React after a visible enemy makes a weapon attack on its turn within range.":"Cast now and use your reaction when a visible enemy enters the chosen range."}
         The spell expires at the start of your next turn. Losing concentration wastes the spell and its slot.</DialogDescription>
       {focus&&<p className="text-amber-500">This ends concentration on {focus}.</p>}
       <label>Spell and slot
@@ -30,7 +35,13 @@ export function ReadyMenu({options,busy,submit,focus}:{options:Ready[];busy:bool
           {options.map((s,i)=><option key={i} value={i}>{s.spell} · {s.tier?"Level "+s.tier:"Cantrip"}</option>)}
         </select>
       </label>
-      {option.spell!=="cure wounds"&&<label>Trigger
+      {cure?<label>Healing trigger
+        <select className="block bg-background border rounded w-full p-2" value={healing} onChange={e=>chooseHealing(e.target.value as typeof healing)}>
+          <option value="allyEntry">Ask when an ally enters reach</option>
+          <option value="allyHit">Ask when an ally loses HP to an attack</option>
+          <option value="auto">Auto-heal on entry</option>
+        </select>
+      </label>:<label>Trigger
         <select className="block bg-background border rounded w-full p-2" value={attack?"attack":"entry"} onChange={e=>arm(e.target.value==="attack")}>
           <option value="entry">Enemy enters range</option>
           <option value="attack">After enemy weapon attack</option>
@@ -41,8 +52,8 @@ export function ReadyMenu({options,busy,submit,focus}:{options:Ready[];busy:bool
           value={distance} onChange={e=>setRange(Number(e.target.value))}/>
       </label>
       <Button disabled={busy||distance<5||distance%5!==0} onClick={()=>{
-        toggle(false);submit({kind:"readySpell",spell:option.spell,tier:option.tier,range:distance,...(attack?{trigger:"afterAttack" as const}:{})});
-      }}>{option.spell==="cure wounds"?"Ready automatic healing":"Ready "+option.spell}</Button>
+        toggle(false);submit({kind:"readySpell",spell:option.spell,tier:option.tier,range:distance,...(trigger?{trigger}:{})});
+      }}>{cure?(healing==="auto"?"Ready automatic healing":"Ready Cure Wounds"):"Ready "+option.spell}</Button>
     </DialogContent></Dialog>
   </>;
 }

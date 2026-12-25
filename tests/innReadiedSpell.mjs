@@ -614,3 +614,115 @@ test("Shocking Grasp advantage requires explicit metal armor, not leather or a s
     }
   }finally{delete MONSTER_REGISTRY[id];}
 });
+
+const readyHealing=trigger=>command.parse({...ready("Cure Wounds"),trigger});
+test("2014 manual Cure Wounds pauses on entry and resumes the companion once, including after reload",()=>{
+  for(const choice of [answered,ignored]){
+    const {b,pc,ally,max}=medic();
+    act(b,readyHealing("allyEntry"),1,pc);
+    act(b,"end",1,pc);
+    assert.equal(countAttacks(act(b,"advance",1,pc)),0);
+    assert.equal(b.phase,"reaction");
+    assert.equal(b.opportunity.healing,"allyEntry");
+    assert.equal(b.opportunity.mover,ally.id);
+    assert.equal(ally.currentHp,max-10);
+    assert.equal(pc.spells.slotsUsed[1],1);
+    assert.throws(()=>act(b,reaction,1,pc));
+    const copy=JSON.parse(JSON.stringify({b,pc}));
+    const events=act(b,choice,1,pc);
+    assert.equal(countAttacks(events),2);
+    assert.equal(ally.currentHp,choice===answered?max-6:max-10);
+    assert.equal(b.phase,"others");
+    assert.equal(!!b.reacted,choice===answered);
+    assert.equal(!!b.ready,choice===ignored);
+    assert.equal(!!b.frame.focus,choice===ignored);
+    assert.deepEqual(pc.spells.slotsUsed,{1:1});
+    assert.deepEqual(act(copy.b,choice,1,copy.pc),events);
+    assert.deepEqual(JSON.parse(JSON.stringify(copy.b)),JSON.parse(JSON.stringify(b)));
+    assert.throws(()=>act(b,choice,1,pc));
+  }
+});
+function woundedAlly(template="zombie",trigger="allyHit"){
+  const {pc,b,ally,max}=medic();
+  b.monsters[0].template=template;
+  b.frame.enemies[0].position={q:2,r:0};
+  ally.position={q:1,r:0};
+  b.initiative.combatants.push(b.initiative.combatants.splice(1,1)[0]);
+  act(b,readyHealing(trigger),1,pc);
+  b.effects={hidden:20};
+  b.frame.conditions.push(status("hidden"));
+  act(b,"end",1,pc);
+  return {pc,b,ally,max};
+}
+test("healing an ally dropped by a visible attacker costs the pre-paid slot once and stops death saves",()=>{
+  const {b,pc,ally}=woundedAlly();
+  ally.currentHp=1;
+  assert.equal(countAttacks(act(b,"advance",19,pc)),1);
+  assert.equal(ally.currentHp,0);
+  assert.equal(b.opportunity?.healing,"allyHit");
+  assert.equal(b.opportunity.target,ally.id);
+  assert.equal(b.opportunity.mover,"e");
+  assert.equal(b.phase,"reaction");
+  const copy=JSON.parse(JSON.stringify({b,pc}));
+  const result=act(b,answered,1,pc);
+  assert.equal(countAttacks(result),0);
+  assert.equal(ally.currentHp,4);
+  assert.ok(!b.deathSaves?.[ally.id]&&!b.sequence&&!b.ready&&!b.frame.focus);
+  assert.ok(b.reacted);
+  assert.deepEqual(pc.spells.slotsUsed,{1:1});
+  assert.deepEqual(act(copy.b,answered,1,copy.pc),result);
+});
+test("passing the first healing trigger preserves the spell through the next swing, never repeating damage",()=>{
+  const {b,pc,ally}=woundedAlly("bandit_captain");
+  assert.equal(countAttacks(act(b,"advance",19,pc)),1);
+  assert.equal(b.opportunity?.healing,"allyHit");
+  const first=ally.currentHp;
+  assert.equal(countAttacks(act(b,ignored,19,pc)),1);
+  assert.equal(b.opportunity?.healing,"allyHit");
+  assert.equal(b.sequence.weapons.length,1);
+  assert.ok(ally.currentHp<first&&b.frame.focus&&!b.reacted);
+  const second=ally.currentHp;
+  assert.equal(countAttacks(act(b,answered,1,pc)),1);
+  assert.equal(ally.currentHp,second+4);
+  assert.ok(!b.ready&&!b.opportunity&&!b.sequence);
+});
+test("the HP loss trigger ignores misses, temporary HP, unseen attacks, denied reactions and unrelated triggers",()=>{
+  for(const flag of ["miss","temp","blind","hidden","denied","entry"]){
+    const {b,pc,ally}=woundedAlly("zombie",flag==="entry"?"allyEntry":"allyHit");
+    if(flag==="temp")ally.temporaryHp=100;
+    if(flag==="blind")b.frame.conditions.push(status("blinded"));
+    if(flag==="hidden")b.frame.enemies[0].conditions.push(status("greater_invisibility","e"));
+    if(flag==="denied")b.frame.conditions.push(status("no_reactions"));
+    act(b,"advance",flag==="miss"?1:19,pc);
+    assert.equal(b.opportunity,undefined,flag);
+    assert.ok(!b.reacted&&b.ready,flag);
+  }
+  for(const trigger of ["allyEntry","allyHit"]){
+    const {b,pc}=medic();
+    assert.throws(()=>act(b,{...ready(),trigger},1,pc));
+    b.rules.edition="2024";
+    assert.throws(()=>act(b,readyHealing(trigger),1,pc));
+    assert.deepEqual(pc.spells.slotsUsed,{});
+  }
+});
+
+test("entry pause saves only the unused companion path and cannot renew speed or Second Wind",()=>{
+  const {b,pc,ally}=medic();
+  const terrain={...map,"-1,1":5,"-2,1":5,"-3,1":5,"-4,1":5,"-5,1":5};
+  b.frame.enemies[0].position={q:-5,r:1};
+  ally.currentHp=1;
+  act(b,readyHealing("allyEntry"),1,pc);
+  act(b,"end",1,pc);
+  const run=(state,command)=>advanceBattle(state,terrain,pc,command,()=>1).events;
+  const first=run(b,{kind:"advance"});
+  assert.equal(first.filter(e=>e.name?.includes("Second Wind")).length,1);
+  assert.ok(b.opportunity.path.length>0);
+  const copy=JSON.parse(JSON.stringify(b));
+  const last=b.opportunity.path.at(-1);
+  const events=run(copy,ignored);
+  assert.equal(events.filter(e=>e.name?.includes("Second Wind")).length,0);
+  assert.deepEqual(copy.frame.party[0].position,last);
+  assert.equal(copy.frame.party[0].currentHp,ally.currentHp);
+  assert.ok(copy.ready&&!copy.reacted);
+  assert.deepEqual(pc.spells.slotsUsed,{1:1});
+});

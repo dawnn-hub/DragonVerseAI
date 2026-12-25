@@ -14,7 +14,14 @@ export type TravelPack={
   members:{id:string;currentHp:number;temporaryHp:number;order?:"auto"|"defend";clawTurns?:number;
     conditions:import("./rulesEngine/battle").Frame["conditions"]}[];
 };
+export type TravelZone={
+  name:string;tier:number;dc:number;savedAt:number;until:number;
+  quest:string;zone:string;salt:string;levels:number[];center:{q:number;r:number};
+  wall?:import("./rulesEngine/battle").ForceWall;
+  exempt?:string[];damageType?:"radiant"|"necrotic";aware?:string[];
+};
 export type InnVitals={
+  zoneEffect?:TravelZone;
   pack?:TravelPack;
   ongoing?:OngoingSpell[];
   allies?:Record<string,AllyVitals>;wakeHours?:number;hp:number;spent:number;spentByDie?:Record<string,number>;rest?:string;song?:number};

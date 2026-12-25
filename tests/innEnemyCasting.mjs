@@ -1119,3 +1119,107 @@ test("Eldric avoids wasting a fresh missile against Shield but cannot switch a d
     assert.deepEqual(b.partyResources[ally.id].used,reason==="shield"?{}:{1:1});
   }
 });
+
+function touchMage(){
+  const f=setup(1),{b,mage,ally}=f;
+  mage.position.q=1;
+  ally.position.q=7;
+  b.effects={["mage:"+mage.id+":shockPrepared"]:1};
+  return f;
+}
+const shockedByMage=a=>a.conditions.some(c=>c.id==="no_reactions"&&c.name==="Shocking Grasp");
+test("New 2014 Mages use a touch cantrip only in reach, without changing existing encounters or preview",()=>{
+  const {b,mage,ally,plan}=touchMage();
+  assert.equal(plan(),"Shocking Grasp");
+  mage.position.q=2;
+  assert.equal(plan(),"Magic Missile");
+  mage.position.q=1;
+  b.rules.edition="2024";
+  assert.equal(plan(),"Magic Missile");
+  b.rules.edition="2014";
+  b.effects.hidden=1;
+  assert.equal(plan(),"Magic Missile");
+  assert.equal(planEnemySpell(b,mage,()=>true).target,ally.id);
+  b.effects={};
+  assert.equal(plan(),"Magic Missile");
+});
+test("Shocking Grasp can be countered before the attack or deflected by Shield before its rider",()=>{
+  for(const reaction of ["counter","shield","miss"]){
+    const {b,pc,run}=touchMage();
+    run();
+    assert.equal(b.counter.spell,"Shocking Grasp");
+    assert.equal(b.counter.tier,0);
+    assert.equal(b.counter.shield,undefined);
+    b.counter=JSON.parse(JSON.stringify(b.counter));
+    const events=run({kind:"counter",tier:reaction==="counter"?3:null},()=>reaction==="miss"?1:6);
+    if(reaction==="shield"){
+      assert.equal(b.pending.melee,true);
+      assert.equal(b.pending.shield,1);
+      assert.ok(!shockedByMage(b.frame));
+      b.pending=JSON.parse(JSON.stringify(b.pending));
+      events.push(...run({kind:"react",choice:"shield"},()=>assert.fail("no new attack or damage")));
+    }
+    assert.equal(events.some(e=>e.message?.includes("cannot react")),false);
+    assert.equal(b.frame.hp,50);
+    assert.deepEqual(pc.spells.slotsUsed,reaction==="counter"?{3:1}:reaction==="shield"?{1:1}:{});
+    assert.equal(b.effects["mage:mage-id:0"],undefined);
+  }
+});
+test("Mage touch uses a ninth-level cantrip, prevents Rebuke and ends at the hero's turn",()=>{
+  for(const face of [16,20]){
+    const {pc,b,run}=touchMage();
+    pc.race="tiefling";
+    // Keep the next combatant between the hit and the hero's turn.
+    b.initiative.combatants.push(b.initiative.combatants.splice(1,1)[0]);
+    b.initiative.currentIndex=1;
+    run();
+    const events=run({kind:"counter",tier:null},s=>s===20?face:2);
+    assert.equal(events.find(e=>e.sides===8).faces.length,face===20?4:2);
+    assert.equal(b.frame.hp,face===20?42:46);
+    assert.ok(shockedByMage(b.frame));
+    assert.equal(b.pending,undefined);
+    assert.equal(b.reacted,undefined);
+    assert.equal(b.phase,"others");
+    run();
+    assert.equal(b.phase,"player");
+    assert.ok(!shockedByMage(b.frame));
+  }
+});
+test("Mage touch advantage uses equipped metal, never armor sitting in the inventory",()=>{
+  for(const [name,equipped,expected] of [["Chain Mail +1",true,2],["Studded Leather",true,1],["Plate",false,1]]){
+    const {pc,b,mage}=touchMage();
+    const item={name,type:"armor",equipped};
+    pc.inventory=[item];
+    pc.equipment=equipped?{chest:item}:{};
+    pc.spells.prepared=[];
+    const r=createResolver(()=>1);
+    enemyCast(b,pc,mage,r);
+    assert.equal(r.events.find(e=>e.sides===20).faces.length,expected,name);
+  }
+});
+test("Shock on a recruit survives a player turn and expires only on the recruit's turn",()=>{
+  const {pc,b,ally,run}=touchMage();
+  ally.position={q:1,r:-1};
+  b.effects.hidden=1;
+  pc.spells.prepared=[];
+  run({kind:"advance"},s=>s===20?18:3);
+  assert.equal(ally.currentHp,34);
+  assert.ok(shockedByMage(ally));
+  assert.equal(b.phase,"player");
+  run({kind:"end"});
+  run();
+  assert.ok(!shockedByMage(ally));
+});
+test("A delayed Mage touch cannot hit beyond five feet or retarget",()=>{
+  const {b,mage,run}=slowMage();
+  mage.position.q=1;
+  b.effects={["mage:"+mage.id+":shockPrepared"]:1};
+  run({kind:"advance"},()=>11);
+  assert.equal(b.slowCasts[mage.id].spell,"Shocking Grasp");
+  run({kind:"end"});
+  b.position.q=-1;
+  const events=run();
+  assert.equal(b.counter,undefined);
+  assert.ok(events.some(e=>e.message?.includes("cannot complete Shocking Grasp")));
+  assert.equal(b.frame.hp,50);
+});

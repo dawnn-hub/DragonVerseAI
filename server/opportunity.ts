@@ -109,18 +109,33 @@ export function rangedTrigger(b:Battle,hero:Character,reach:number){
 
 export function onEntry(b:Battle,hero:Character,player:Actor,mover:Actor,prior:Hex,path:Hex[],target:string,r:Engine){
   const ready=b.ready;
-  if(!ready||ready.trigger==="afterAttack"||hexDistance(player.position,prior)*5<=ready.reach)return false;
+  if(!ready||ready.trigger||hexDistance(player.position,prior)*5<=ready.reach)return false;
   return offerReady(b,hero,player,mover,path,target,r);
 }
 
 // A single weapon attack can be the declared trigger even during Multiattack.
 // Keep the remaining attacks on the battle rather than queuing a movement path.
-export function afterAttack(b:Battle,hero:Character,player:Actor,r:Engine){
+export function afterAttack(b:Battle,hero:Character,player:Actor,r:Engine,priorHp?:number){
   const seq=b.sequence;
-  if(b.rules.edition!=="2014"||b.ready?.trigger!=="afterAttack"||!seq||b.pending||
+  if(b.rules.edition!=="2014"||!b.ready||!seq||b.pending||
     b.initiative.combatants[b.initiative.currentIndex].id!==seq.actor)return false;
   const attacker=b.frame.enemies.find(a=>a.id===seq.actor);
-  return !!attacker?.currentHp&&offerReady(b,hero,player,attacker,[],seq.target,r);
+  if(!attacker?.currentHp)return false;
+  if(b.ready.trigger==="allyHit"&&b.ready.spell==="cure wounds"){
+    // The caster must perceive the triggering attack. Only the recipient
+    // needs to be in touch range. A miss or a hit absorbed by temp HP
+    // does not satisfy the declared loss-of-HP trigger.
+    const ally=b.frame.party.find(a=>a.id===seq.target);
+    if(!ally||priorHp===undefined||ally.currentHp>=priorHp||!canRelease(b,ally.id)||!sees(b,player,attacker))return false;
+    const info=b.initiative.combatants.find(a=>a.id===ally.id)!;
+    const name=b.monsters.find(m=>m.id===attacker.id)!.name;
+    b.opportunity={readied:true,healing:"allyHit",afterAttack:true,mover:attacker.id,name,path:[],target:ally.id,
+      weapon:"Heal "+info.name+" · "+ally.currentHp+"/"+info.maxHp+" HP"};
+    b.phase="reaction";
+    r.events.push({kind:"reaction",message:info.name+" lost HP · release Cure Wounds or pass"});
+    return true;
+  }
+  return b.ready.trigger==="afterAttack"&&offerReady(b,hero,player,attacker,[],seq.target,r);
 }
 
 function offerReady(b:Battle,hero:Character,player:Actor,mover:Actor,path:Hex[],target:string,r:Engine){

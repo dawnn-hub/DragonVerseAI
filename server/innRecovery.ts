@@ -22,6 +22,9 @@ function carryTravel(v:InnVitals,prior:InnVitals|null|undefined,hero:Parameters<
   const pack=prior?.pack;
   if(pack&&prior.hp>0&&v.hp>0&&pack.until>now&&!v.ongoing?.some(c=>c.focus))v.pack=pack;
   else delete v.pack;
+  const area=prior?.zoneEffect;
+  if(area&&prior.hp>0&&v.hp>0&&area.until>now&&!v.pack&&!v.ongoing?.some(c=>c.focus))v.zoneEffect=area;
+  else delete v.zoneEffect;
 }
 
 const request=baseline.extend({

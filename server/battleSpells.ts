@@ -53,7 +53,7 @@ export function stopFocus(b:Battle,source:string){
 // Only explicit armor metadata qualifies. AC, a shield, and a creature's
 // name don't establish that the target wears metal armor.
 const metalArmor=new Set(["chain shirt","scale mail","breastplate","half plate","ring mail","chain mail","splint","plate","metal"]);
-const wearsMetal=(type?:string)=>type?.split(",").some(s=>metalArmor.has(s.trim().toLowerCase().replace(/ armor$/,"")));
+export const wearsMetal=(type?:string)=>type?.split(",").some(s=>metalArmor.has(s.trim().toLowerCase().replace(/ armor$/,"")));
 
 // The shared catalog also serves legacy games. Never mutate a catalog entry
 // when applying the rules selected for a particular encounter.

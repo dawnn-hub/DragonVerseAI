@@ -859,3 +859,91 @@ test("a reserved reaction can release a held spell after the mount falls, with o
     assert.ok(!b.ready&&!b.frame.focus&&!b.opportunity);
   }
 });
+
+const land=(q,r=0)=>({kind:"feature",id:"mount:land:"+q+","+r});
+const landingChoices=b=>b.features.filter(o=>o.id.startsWith("mount:land:"));
+test("voluntary dismount options pay rider movement, leave the horse in place and survive reload",()=>{
+  const {b,pc,run}=setup();
+  run(mount);
+  assert.deepEqual(landingChoices(b),[]);
+  assert.throws(()=>run(land(1)),/unavailable/);
+  mountedStart(b);
+  run({kind:"move",to:at(4)});
+  assert.deepEqual(landingChoices(b).map(o=>o.id),[land(5).id,land(3).id]);
+  const loaded=JSON.parse(JSON.stringify(b));
+  const dismount=land(3);
+  const {events}=run(dismount);
+  assert.deepEqual(advanceBattle(loaded,terrain,pc,dismount,()=>assert.fail()).events,events);
+  assert.deepEqual(b.position,at(3));
+  assert.deepEqual(b.initiative.combatants[0].position,at(3));
+  assert.deepEqual(b.mount.position,at(4));
+  assert.equal(b.mount.movement,20);
+  assert.equal(b.mount.riding,false);
+  assert.equal(b.movement,15);
+  assert.ok(!b.frame.action&&!b.frame.bonus&&!b.reacted&&!b.walk);
+  assert.deepEqual(landingChoices(b),[]);
+  assert.throws(()=>run(mount),/once/);
+  assert.throws(()=>run(land(2)),/unavailable/);
+  assert.throws(()=>run({kind:"move",to:at(4)}),/Blocked/);
+  run({kind:"move",to:at(0)});
+  assert.equal(b.movement,30);
+});
+test("dismount checks current terrain, occupants, force barriers, fear and available movement before charging",()=>{
+  for(const block of ["range","terrain","cost","ally","dying","enemy","regeneration","wall","fear","restrained","preview"]){
+    const {b,pc,run}=setup();
+    run(mount);
+    mountedStart(b);
+    run(order("dash"));
+    assert.ok(landingChoices(b).some(o=>o.id===land(1).id));
+    const map={...terrain};
+    if(block==="terrain")delete map["1,0"];
+    if(block==="cost"){map["1,0"]=10;b.mount.personal=11}
+    if(block==="ally"||block==="dying")b.frame.party.push({id:"ally",position:at(1),conditions:[],currentHp:block==="ally"?5:0});
+    if(block==="enemy"||block==="regeneration")b.frame.enemies[0].position=at(1);
+    if(block==="regeneration"){b.frame.enemies[0].currentHp=0;b.regeneration={e:"pending"}}
+    if(block==="wall"){
+      b.frame.focus={spellName:"wall of force",spellLevel:5,roundsCast:0};
+      b.spellZone={center:at(3),name:"wall of force",rounds:3,tier:5,entered:[]};
+    }
+    if(block==="restrained"||block==="fear")b.frame.conditions.push({id:block==="fear"?"frightened":"restrained",name:block,source:"e",duration:1});
+    if(block==="preview")b.rules.edition="2024";
+    const before=structuredClone(b);
+    assert.throws(()=>advanceBattle(b,map,pc,land(block==="range"?2:1),()=>assert.fail()),/unavailable/,block);
+    assert.deepEqual(b,before,block);
+  }
+});
+test("dismounting into Spike Growth pays difficult terrain once and exposes the rider alone",()=>{
+  const {b,run}=hazard("spike growth",5);
+  mountedStart(b);
+  run(order("dodge"));
+  assert.match(landingChoices(b)[0].label,/20 ft/);
+  run(land(1),1);
+  assert.deepEqual(b.position,at(1));
+  assert.equal(b.frame.hp,48);
+  assert.equal(b.mount.hp,13);
+  assert.equal(b.movement,20);
+});
+test("a dismount leaving enemy reach can pause for Shield and resume on the same edge without double movement",()=>{
+  const {pc,b,run}=ridden();
+  mountedStart(b);
+  pc.class="wizard";
+  pc.spells={prepared:["Shield"],slotsMax:{1:1},slotsUsed:{}};
+  run(order("disengage")); // Protection for the horse does not extend to a rider stepping away.
+  run(land(2),10);
+  assert.equal(b.phase,"reaction");
+  assert.deepEqual(b.spentReactions,["e"]);
+  assert.deepEqual(b.position,at(1));
+  assert.equal(b.mount.riding,false);
+  assert.equal(b.movement,15);
+  const loaded=JSON.parse(JSON.stringify(b));
+  advanceBattle(loaded,terrain,pc,{kind:"react",choice:"shield"},()=>assert.fail("opportunity rerolled"));
+  assert.equal(loaded.phase,"player");
+  assert.deepEqual(loaded.position,at(2));
+  assert.deepEqual(loaded.mount.position,at(1));
+  assert.equal(loaded.frame.hp,50);
+  assert.equal(loaded.movement,15);
+  assert.equal(pc.spells.slotsUsed[1],1);
+  assert.ok(!loaded.walk&&!loaded.effects?.dismountLanding);
+  advanceBattle(loaded,terrain,pc,{kind:"move",to:at(3)},()=>assert.fail());
+  assert.equal(loaded.movement,20);
+});

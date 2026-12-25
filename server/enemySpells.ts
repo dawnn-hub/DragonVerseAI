@@ -98,9 +98,11 @@ function slowTargets(b:Battle,a:Actor,center:Hex,chosen?:string[]){
 export function stillLegal(b:Battle,a:Actor,plan:Plan){
   const {spell,center}=plan;
   if(spell==="Mage Armor"||spell==="Greater Invisibility")return true;
-  if(spell==="Magic Missile"||spell==="Fire Bolt"){
+  const shock=spell==="Shocking Grasp";
+  if(shock&&(b.rules.edition!=="2014"||!b.effects?.["mage:"+a.id+":shockPrepared"]||plan.tier!==0))return false;
+  if(spell==="Magic Missile"||spell==="Fire Bolt"||shock){
     const t=plan.target===mountId?mountActor(b):plan.target?b.frame.party.find(p=>p.id===plan.target):heroActor(b);
-    return !!t?.currentHp&&!(t.id==="player"&&b.effects?.hidden)&&hexDistance(a.position,t.position)<=24&&
+    return !!t?.currentHp&&!(t.id==="player"&&b.effects?.hidden)&&hexDistance(a.position,t.position)<=(shock?1:24)&&
       coverBetween(b,a.position,t.position)!=="total"&&sees(b,a,t);
   }
   if(!center)return false;
@@ -147,10 +149,15 @@ export function planEnemySpell(b:Battle,a:Actor,available:(tier:number)=>boolean
     coverBetween(b,a.position,p.position)!=="total"&&sees(b,a,p)).sort((x,y)=>distance(x)-distance(y));
   const candidates=player?[heroActor(b),...allies]:allies;
   const exposed=candidates.find(t=>!active(t.conditions).has("shield"));
-  const target=exposed??candidates[0];
+  // Inn tactic: disrupt a nearby opponent before using ranged attacks.
+  // Shield still raises AC against a touch attack, but cannot negate it
+  // automatically the way it negates Magic Missile.
+  const touch=b.effects?.["mage:"+a.id+":shockPrepared"]&&
+    candidates.find(t=>t.id!==mountId&&distance(t)<=1&&!active(t.conditions).has("no_reactions"));
+  const target=touch||exposed||candidates[0];
   if(!target)return;
   const missile=tier!==undefined&&!!exposed&&(tier<4||b.round===2);
-  const attack=missile?{spell:"Magic Missile",tier}:{spell:"Fire Bolt",tier:0};
+  const attack=touch?{spell:"Shocking Grasp",tier:0}:missile?{spell:"Magic Missile",tier}:{spell:"Fire Bolt",tier:0};
   if(target.id==="player")return attack;
   const targetName=target.id===mountId?b.mount!.name:b.initiative.combatants.find(t=>t.id===target.id)?.name;
   return {...attack,target:target.id,targetName:targetName??target.id};
@@ -203,6 +210,12 @@ export function applyEnemySpell(b:Battle,hero:Character,a:Actor,plan:Plan,r:Engi
   }
   const target=plan.target===mountId?mountActor(b):plan.target?b.frame.party.find(p=>p.id===plan.target):undefined;
   if(plan.target&&!target)throw new RangeError("Missing enemy spell target");
+  if(spell==="Shocking Grasp"&&tier===0&&b.rules.edition==="2014"){
+    monsterAttack(b,hero,a,target??heroActor(b),{
+      name:spell,toHit:6,range:{type:"melee",normal:5},reach:5,damage:"2d8",damageType:"lightning"
+    },r);
+    return;
+  }
   if(spell==="Fire Bolt"&&tier===0&&b.rules.edition==="2014"){
     // The 2014 Mage is a ninth-level caster. Reuse the attack pipeline
     // for cover, adjacent threats, natural 20s and post-hit reactions.
