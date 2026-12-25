@@ -1,3 +1,4 @@
+import { pool } from "./database";
 import session from "express-session";
 import type { Express, RequestHandler } from "express";
 import connectPg from "connect-pg-simple";
@@ -35,9 +36,9 @@ export function getSession() {
   
   const pgStore = connectPg(session);
   const sessionStore = new pgStore({
-    conString: process.env.DATABASE_URL,
+    pool,
     createTableIfMissing: false,
-    ttl: SESSION_TTL,
+    ttl: SESSION_TTL / 1000,
     tableName: "sessions",
   });
   return session({

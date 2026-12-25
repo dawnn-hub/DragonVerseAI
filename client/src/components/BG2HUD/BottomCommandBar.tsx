@@ -219,7 +219,7 @@ function DiceDisplay({ diceRoll }: { diceRoll: DiceRoll | null | undefined }) {
   
   return (
     <div className={`
-      flex flex-col items-center justify-center h-full gap-0.5
+      w-full min-w-0 flex flex-col items-center justify-center h-full gap-0.5
       ${isNat20 ? 'animate-pulse' : ''}
     `}>
       <DiceIcon sides={diceRoll.diceType} size={36} />
@@ -439,7 +439,7 @@ export function BottomCommandBar({
       
       <div className="absolute right-[360px] top-2 bottom-2 w-[2px] bg-gradient-to-b from-amber-800/50 via-amber-600/30 to-amber-800/50" />
       
-      <div className="relative w-20 h-full flex flex-col items-center justify-center p-1 border-r border-amber-900/30">
+      <div className="relative w-20 h-full overflow-hidden pointer-events-none flex flex-col items-center justify-center p-1 border-r border-amber-900/30">
         <DiceDisplay diceRoll={lastDiceRoll} />
       </div>
       

@@ -1,5 +1,5 @@
 import type { Express, Request, Response, NextFunction } from "express";
-import { neon } from "@neondatabase/serverless";
+import { sql } from "./database";
 import { storage } from "./storage";
 import { BUNNY_BERRY_HILLS, BUNNY_BERRY_REGIONS, getRegionForHex, isCampHex } from "@shared/tradeZones";
 import { CRAFTING_PROFESSIONS, getProfessionBySlug, getRankForXp, getXpToNextRank, getAbilityModifier, generateCraftedItemName, getRecipeBySlug, checkRankUp, getRecipesForProfession, PROFESSION_RANKS } from "@shared/craftingProfessions";
@@ -7,7 +7,6 @@ import { CRAFTING_MATERIALS, getMaterialBySlug, getMaterialsForRegion, rollRando
 import { GRINK_THE_HAGGLER, VENDOR_ITEM_POOL, generateVendorInventory, calculateHaggleResult, getRandomGrinkQuote, calculateCraftedItemSellPrice, getGrinkCraftedItemReaction, calculateCraftedItemBuyPrice } from "@shared/tradeVendors";
 import { QUEST_TEMPLATES, getQuestBySlug, getQuestsForLevel, rollRandomQuest, generateGatherQuest, generateExploreQuest, type GeneratedQuestData, type MaterialRarity } from "@shared/tradeQuests";
 
-const sql = neon(process.env.DATABASE_URL!);
 
 interface AuthenticatedRequest extends Request {
   user?: { id: string };
@@ -20,7 +19,25 @@ function isAuthenticated(req: AuthenticatedRequest, res: Response, next: NextFun
   return res.status(401).json({ error: "Unauthorized" });
 }
 
-export function registerTradeSkillRoutes(app: Express, authMiddleware: typeof isAuthenticated) {
+export function registerTradeSkillRoutes(app: Express, authenticate: typeof isAuthenticated) {
+  // Fresh databases have the schema but no parent row for character_zone_state.
+  // Seed once after authentication and retry on the next request if it fails.
+  let zoneReady: Promise<unknown> | undefined;
+  const authMiddleware = (req: AuthenticatedRequest, res: Response, next: NextFunction) =>
+    authenticate(req, res, (error?: unknown) => {
+      if (error) return next(error);
+      const zone = BUNNY_BERRY_HILLS;
+      zoneReady ??= sql`
+        INSERT INTO trade_zones (id, name, description, grid_size, camp_hex_q, camp_hex_r)
+        VALUES ('bunny-berry-hills', ${zone.name}, ${zone.description}, ${zone.gridSize}, ${zone.campHexQ}, ${zone.campHexR})
+        ON CONFLICT (id) DO NOTHING
+      `;
+      zoneReady.then(() => next(), err => {
+        zoneReady = undefined;
+        next(err);
+      });
+    });
+
 
   app.get("/api/trade/zones/:zoneSlug", authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
     try {

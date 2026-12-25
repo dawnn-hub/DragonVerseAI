@@ -1,0 +1,50 @@
+import {createInitialDeathSaveState} from "@shared/combat";
+import {hexDistance} from "@shared/combatAI";
+import {getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
+import type {Character} from "@shared/schema";
+import type {Battle,Frame} from "@shared/rulesEngine/battle";
+import {active,type createResolver} from "@shared/rulesEngine/resolution";
+
+type Engine=ReturnType<typeof createResolver>;
+type Actor=Frame["party"][number];
+
+export function dying(b:Battle,id:string){
+  const state=b.deathSaves?.[id];
+  return !state?.dead&&!state?.stable;
+}
+
+// No conscious targets does not imply defeat. A natural 20 can return a
+// combatant to initiative. Stop only when nobody can still get back up.
+export function defeated(b:Battle){
+  return !!b.deathSaves?.player?.dead||(!b.frame.hp&&!dying(b,"player")&&
+    b.frame.party.every(a=>!a.currentHp&&!dying(b,a.id)));
+}
+
+export function stabilize(b:Battle,r:Engine,actor:string,target:Actor,bonus:number,conditions:Frame["conditions"]){
+  const name=b.initiative.combatants.find(a=>a.id===target.id)!.name;
+  const ids=active(conditions);
+  const disadvantage=["poisoned","frightened"].some(key=>ids.has(key));
+  const result=r.roll(actor+" · Medicine → "+name,20,disadvantage?2:1,bonus,disadvantage?"low":"sum");
+  const success=result.total>=10;
+  r.events.push({kind:"effect",message:result.total+" vs DC 10 · "+name+(success?" is stable at 0 HP":" is still dying")});
+  if(success)(b.deathSaves??={})[target.id]={...createInitialDeathSaveState(),stable:true};
+}
+
+export function tendCompanion(b:Battle,hero:Character,id:string,r:Engine){
+  const target=b.frame.party.find(x=>x.id===id);
+  if(!target||target.currentHp||!dying(b,id)||hexDistance(b.position,target.position)>1)
+    throw new RangeError("Choose a dying companion within 5 feet");
+  if(b.frame.action||b.slots)throw new RangeError("Action already spent");
+  const skills=(hero.skills??{}) as Record<string,{proficient?:boolean;expertise?:boolean}>;
+  const medicine=skills.medicine??skills.Medicine;
+  const bonus=getAbilityMod(hero.wis)+(medicine?.expertise?2:medicine?.proficient?1:0)*getProficiencyBonus(hero.level);
+  stabilize(b,r,hero.name,target,bonus,b.frame.conditions);
+  b.frame.action=true;
+}
+
+// Help applies only to the designated ally's first attack roll, hit or miss.
+export function consumeHelp(b:Battle,ally:string,target:string){
+  if(b.help?.ally!==ally||b.help.target!==target)return [];
+  delete b.help;
+  return ["Help"];
+}

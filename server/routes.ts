@@ -1,3 +1,8 @@
+import {QUEST_TEMPLATES as innQuests} from "@shared/innQuests";
+import {registerBattles} from "./questBattles";
+import {spendSlot} from "./spellSlots";
+import {registerStrikes} from "./weaponStrikes";
+import { claimExpeditionReward } from "./expeditionRewards";
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import fs from "fs";
@@ -100,7 +105,8 @@ import {
   type SpellEffect
 } from "@shared/spellcasting";
 import { ZodError } from "zod";
-import OpenAI from "openai";
+import type OpenAI from "openai";
+import { getOpenAI } from "./ai";
 import {
   getSpells,
   getSpellByName,
@@ -126,10 +132,6 @@ import {
   getBackgroundDetailed
 } from "./dndApi";
 
-const openai = new OpenAI({
-  apiKey: process.env.AI_INTEGRATIONS_OPENAI_API_KEY,
-  baseURL: process.env.AI_INTEGRATIONS_OPENAI_BASE_URL,
-});
 
 const MAX_CHARACTERS_PER_USER = 5;
 
@@ -1410,7 +1412,7 @@ RULES:
 Respond with ONLY a JSON array of monster IDs. Example: ["orc", "orc", "hobgoblin"]`;
 
   try {
-    const completion = await openai.chat.completions.create({
+    const completion = await getOpenAI().chat.completions.create({
       model: "gpt-4o-mini",
       messages: [{ role: "user", content: prompt }],
       temperature: 0.7,
@@ -1758,15 +1760,6 @@ function rollDamage(damageStr: string): { rolls: number[], modifier: number, tot
   return { rolls, modifier, total };
 }
 
-// Calculate hex distance (for movement and range)
-function hexDistance(a: { q: number, r: number }, b: { q: number, r: number }): number {
-  return Math.max(
-    Math.abs(a.q - b.q),
-    Math.abs(a.r - b.r),
-    Math.abs((a.q + a.r) - (b.q + b.r))
-  );
-}
-
 // Convert hex distance to feet (5 ft per hex)
 const HEX_SIZE_FEET = 5;
 
@@ -1886,7 +1879,7 @@ Respond with ONLY this JSON (no other text):
 }`;
 
   try {
-    const completion = await openai.chat.completions.create({
+    const completion = await getOpenAI().chat.completions.create({
       model: "gpt-4o-mini",
       messages: [{ role: "user", content: prompt }],
       max_tokens: 300,
@@ -3887,6 +3880,10 @@ export async function registerRoutes(
   
   // Setup custom authentication
   await setupAuth(app);
+  registerStrikes(app,isAuthenticated);
+  registerBattles(app,isAuthenticated);
+  app.post("/api/threshold/:characterId/spend-slot",isAuthenticated,spendSlot);
+  app.post("/api/threshold/:characterId/rewards", isAuthenticated, claimExpeditionReward);
   
   // Register trade skill routes (Bunny Berry Hills crafting zone)
   registerTradeSkillRoutes(app, isAuthenticated);
@@ -3993,27 +3990,22 @@ export async function registerRoutes(
         return;
       }
 
-      // Validate spell preparation limits if preparedSpells is being updated
-      if (parseResult.data.preparedSpells !== undefined) {
+      // Auto-save sends only prepared spells. Preserve known spells and slot usage.
+      const priorSpells = (character.spells ?? {}) as Record<string, unknown>;
+      if (parseResult.data.spells?.prepared !== undefined &&
+          JSON.stringify(parseResult.data.spells.prepared) !== JSON.stringify(priorSpells.prepared)) {
         const { getSpellcastingInfo, getMaxSpellLevel, getMaxPreparedSpells } = await import("@shared/spellcasting");
         
         const charClass = (character.class || '').toLowerCase();
         const spellcastingInfo = getSpellcastingInfo(charClass);
         
         if (spellcastingInfo) {
-          // Extract ability scores from character stats
-          const stats = character.stats || {};
-          const abilityScores = {
-            int: stats.intelligence || 10,
-            wis: stats.wisdom || 10,
-            cha: stats.charisma || 10
-          };
-          
+          const abilityScores = { int: character.int, wis: character.wis, cha: character.cha };
           const maxSpellLevel = getMaxSpellLevel(charClass, character.level);
           const maxPreparedSpells = getMaxPreparedSpells(charClass, character.level, abilityScores);
           
           // Dedupe spell names to prevent inflation attacks
-          const spellNames = [...new Set(parseResult.data.preparedSpells as string[])];
+          const spellNames = [...new Set(parseResult.data.spells.prepared as string[])];
           
           // Fetch the spells from database to validate levels and class
           const spells = await storage.getSpellsByNamesWithClasses(spellNames);
@@ -4064,11 +4056,13 @@ export async function registerRoutes(
           }
           
           // Replace with validated, deduped spell list
-          parseResult.data.preparedSpells = spellNames;
+          parseResult.data.spells.prepared = spellNames;
         }
       }
 
-      const updatedCharacter = await storage.updateCharacter(req.params.id, userId, parseResult.data);
+      const patch = parseResult.data;
+      const updatedCharacter = await storage.updateCharacter(req.params.id, userId,
+        patch.spells ? { ...patch, spells: { ...priorSpells, ...patch.spells } } : patch);
       if (!updatedCharacter) {
         res.status(500).json({ error: "Failed to update character" });
         return;
@@ -4631,7 +4625,7 @@ export async function registerRoutes(
 
       // Using gpt-image-1 model with Replit's AI Integrations
       // the newest OpenAI image model is "gpt-image-1". do not change this unless explicitly requested by the user
-      const response = await openai.images.generate({
+      const response = await getOpenAI().images.generate({
         model: "gpt-image-1",
         prompt,
         size: "1024x1024",
@@ -5037,7 +5031,8 @@ export async function registerRoutes(
         return;
       }
       
-      const updatedSession = await storage.updateThresholdSession(existingSession.id, req.body);
+      const {bossesSlain:ignored,...changes}=req.body;
+      const updatedSession = await storage.updateThresholdSession(existingSession.id, changes);
       res.json({ session: updatedSession });
     } catch (error) {
       console.error("Threshold update error:", error);
@@ -5166,10 +5161,12 @@ export async function registerRoutes(
       // Update the objective progress with fuzzy matching
       const quest = activeQuests[questIndex];
       let updated = false;
-      const targetLower = objectiveTarget.toLowerCase().trim();
+      const targetLower: string = objectiveTarget.toLowerCase().trim();
       
+      const inn=innQuests.some(t=>t.id===questId);
       for (const obj of quest.objectives) {
-        const questTargetLower = obj.target.toLowerCase().trim();
+        if(inn&&(obj.type==="boss"||obj.type==="kill"))continue;
+        const questTargetLower: string = obj.target.toLowerCase().trim();
         // Exact match
         if (questTargetLower === targetLower) {
           obj.current = Math.min((obj.current || 0) + amount, obj.count);
@@ -5420,59 +5417,9 @@ export async function registerRoutes(
     }
   });
 
-  // Record boss kill (for meta-progression)
-  app.post("/api/threshold/:characterId/boss-killed", isAuthenticated, async (req: any, res) => {
-    try {
-      const userId = req.session.userId;
-      const { characterId } = req.params;
-      const { bossId, questId, rewards } = req.body;
-      
-      const character = await storage.getCharacter(characterId);
-      if (!character) {
-        res.status(404).json({ error: "Character not found" });
-        return;
-      }
-      
-      if (character.userId !== userId) {
-        res.status(403).json({ error: "Access denied" });
-        return;
-      }
-      
-      const session = await storage.getOrCreateThresholdSession(characterId);
-      
-      const bossesSlain = (session.bossesSlain as string[]) || [];
-      if (!bossesSlain.includes(bossId)) {
-        bossesSlain.push(bossId);
-      }
-      
-      const completedQuests = (session.completedQuests as string[]) || [];
-      if (questId && !completedQuests.includes(questId)) {
-        completedQuests.push(questId);
-      }
-      
-      // Clear active quest and add rewards
-      const newGold = session.gold + (rewards?.gold || 0);
-      
-      const updatedSession = await storage.updateThresholdSession(session.id, {
-        bossesSlain,
-        completedQuests,
-        gold: newGold,
-        activeQuestId: null,
-        currentZoneIndex: 0,
-        currentMapData: null,
-        playerPosition: null,
-      });
-      
-      // Add XP to character if provided
-      if (rewards?.xp) {
-        await storage.addExperience(characterId, rewards.xp);
-      }
-      
-      res.json({ session: updatedSession, bossSlain: bossId });
-    } catch (error) {
-      console.error("Boss killed error:", error);
-      res.status(500).json({ error: "Failed to record boss kill" });
-    }
+  // Only a committed Inn victory can record a boss defeat.
+  app.post("/api/threshold/:characterId/boss-killed",isAuthenticated,(_req,res)=>{
+    res.status(410).json({message:"Boss progress is recorded by the encounter."});
   });
 
   // Game Session Routes
@@ -5785,7 +5732,7 @@ export async function registerRoutes(
       if (magical !== false) {
         try {
           const magicItems = await getMagicItems({ limit: 500 });
-          const convertedMagicItems = magicItems.map((mi: any) => {
+          const convertedMagicItems = magicItems.map((mi: any): import("@shared/equipment").EquipmentItem => {
             const bonuses = parseBonusesFromDescription(mi.desc || '');
             const validSlots = determineValidSlots({ 
               category: mi.type?.toLowerCase().includes('armor') ? 'armor' :
@@ -6016,20 +5963,23 @@ Return a JSON object with:
 
 Make it appropriate for the character's level and class. Be creative and atmospheric.`;
 
-      const completion = await openai.chat.completions.create({
-        model: "gpt-4o-mini",
-        messages: [
-          { role: "system", content: "You are a creative D&D adventure designer. Always respond with valid JSON only, no markdown." },
-          { role: "user", content: campaignPrompt }
-        ],
-        temperature: 0.9,
-        max_tokens: 500,
-      });
-
-      let campaignData;
+      let campaignData: Record<string, string>;
       try {
+        const completion = await getOpenAI().chat.completions.create({
+          model: "gpt-4o-mini",
+          messages: [
+            { role: "system", content: "You are a creative D&D adventure designer. Always respond with valid JSON only, no markdown." },
+            { role: "user", content: campaignPrompt }
+          ],
+          temperature: 0.9,
+          max_tokens: 500,
+        });
         const responseText = completion.choices[0]?.message?.content || "{}";
         campaignData = JSON.parse(responseText.replace(/```json\n?|\n?```/g, ''));
+        if (!["campaignName", "campaignDescription", "startingLocation", "mainObjective", "mapTheme"]
+          .every(key => typeof campaignData?.[key] === "string" && campaignData[key].trim())) {
+          throw new Error("Incomplete campaign");
+        }
       } catch {
         campaignData = {
           campaignName: "The Forgotten Depths",
@@ -6067,8 +6017,7 @@ Make it appropriate for the character's level and class. Be creative and atmosph
       // Update character with reset spell slots and full HP
       const resetSpells = { ...charSpells, slotsMax, slotsUsed };
       await storage.updateCharacter(character.id, userId, { 
-        spells: resetSpells,
-        currentHp: maxHp // Also reset HP to max for new game
+        spells: resetSpells
       });
 
       // Create the solo session
@@ -6868,7 +6817,7 @@ Make it appropriate for the character's level and class. Be creative and atmosph
             const saveResults: string[] = [];
             for (const monster of monsters) {
               if (monster.currentHp > 0) {
-                const monsterWisMod = Math.floor(((monster.stats?.wis || 10) - 10) / 2);
+                const monsterWisMod = Math.floor(((monster.wis ?? 10) - 10) / 2);
                 const wisSaveRoll = rollDice(1, 20);
                 const wisSave = wisSaveRoll + monsterWisMod;
                 
@@ -6887,7 +6836,7 @@ Make it appropriate for the character's level and class. Be creative and atmosph
                     source: 'Intimidating Presence',
                     duration: 10, // 1 minute = 10 rounds
                     saveDC: intimidateDC, // Save DC for repeat saves
-                    saveAbility: 'WIS',
+                    saveAbility: 'wis',
                     disadvantageOn: ['attack_rolls', 'ability_checks'], // PHB frightened effects
                     cantApproachSource: true
                   });
@@ -6914,14 +6863,14 @@ Make it appropriate for the character's level and class. Be creative and atmosph
           // PHB: Teleport up to 60ft from dim light/darkness to another dim light/darkness space
           // Handle teleportation to target position if provided
           if (targetPosition) {
-            const map = await storage.getSoloMapBySessionId(session.id);
+            const map = session.currentMapId ? await storage.getSoloMap(session.currentMapId) : undefined;
             if (!map) {
               resultMessage = `${character.name} cannot find shadows to step through!`;
               break;
             }
             
             // Calculate distance (60ft = ~12 hexes at 5ft per hex)
-            const currentPos = combatState?.playerPosition || map.playerPosition;
+            const currentPos = (activeEncounter?.playerPosition ?? map.playerPosition) as HexPosition;
             if (currentPos) {
               const hexDistance = Math.max(
                 Math.abs(targetPosition.q - currentPos.q),
@@ -6951,7 +6900,7 @@ Make it appropriate for the character's level and class. Be creative and atmosph
             
             // In combat at night or in dungeons, we assume dim light is available
             const isNightOrDungeon = map.environment === 'dungeon' || map.environment === 'cave' || 
-                                     map.environment === 'night' || map.biome === 'cave';
+                                     map.environment === 'night';
             
             if (!isDimLightDest && !isNightOrDungeon && !activeEncounter) {
               // Only warn in exploration, combat is more lenient
@@ -6959,16 +6908,12 @@ Make it appropriate for the character's level and class. Be creative and atmosph
               break;
             }
             
-            // Update player position on map (exploration mode)
-            await storage.updateSoloMap(map.id, { playerPosition: targetPosition });
-            
-            // Also update combat position if in encounter
-            if (activeEncounter && combatState) {
-              // Update player's combat position in combatState
-              combatState.playerPosition = targetPosition;
-              await storage.updateSoloEncounter(activeEncounter.id, { combatState });
+            if (activeEncounter) {
+              await storage.updateSoloEncounter(activeEncounter.id, { playerPosition: targetPosition });
+            } else {
+              await storage.updateSoloMap(map.id, { playerPosition: targetPosition });
             }
-            
+
             resultMessage = `${character.name} vanishes into the shadows and reappears at a new location! (Advantage on next melee attack this turn)`;
           } else {
             resultMessage = `${character.name} prepares to step through the shadows! Select a destination within 60ft in dim light or darkness. (Advantage on next melee attack)`;
@@ -7363,9 +7308,11 @@ Make it appropriate for the character's level and class. Be creative and atmosph
                           combatState.monsterConditions[target.id] = combatState.monsterConditions[target.id] || [];
                           // Remove existing condition of same type
                           combatState.monsterConditions[target.id] = combatState.monsterConditions[target.id].filter(
-                            (c: any) => c.condition !== spellEffect.condition
+                            (c: any) => (c.id ?? c.condition) !== spellEffect.condition
                           );
                           combatState.monsterConditions[target.id].push({
+                            id: spellEffect.condition,
+                            name: spellEffect.condition,
                             condition: spellEffect.condition,
                             duration: conditionDuration,
                             source: spellName
@@ -7471,9 +7418,11 @@ Make it appropriate for the character's level and class. Be creative and atmosph
                       combatState.monsterConditions = combatState.monsterConditions || {};
                       combatState.monsterConditions[target.id] = combatState.monsterConditions[target.id] || [];
                       combatState.monsterConditions[target.id] = combatState.monsterConditions[target.id].filter(
-                        (c: any) => c.condition !== spellEffect.condition
+                        (c: any) => (c.id ?? c.condition) !== spellEffect.condition
                       );
                       combatState.monsterConditions[target.id].push({
+                        id: spellEffect.condition,
+                        name: spellEffect.condition,
                         condition: spellEffect.condition,
                         duration: conditionDuration,
                         source: spellName
@@ -7539,9 +7488,11 @@ Make it appropriate for the character's level and class. Be creative and atmosph
                         combatState.monsterConditions = combatState.monsterConditions || {};
                         combatState.monsterConditions[target.id] = combatState.monsterConditions[target.id] || [];
                         combatState.monsterConditions[target.id] = combatState.monsterConditions[target.id].filter(
-                          (c: any) => c.condition !== spellEffect.condition
+                          (c: any) => (c.id ?? c.condition) !== spellEffect.condition
                         );
                         combatState.monsterConditions[target.id].push({
+                          id: spellEffect.condition,
+                          name: spellEffect.condition,
                           condition: spellEffect.condition,
                           duration: conditionDuration,
                           source: spellName
@@ -7865,7 +7816,7 @@ Make it appropriate for the character's level and class. Be creative and atmosph
       const encounterRoll = rollDice(1, 100);
       if (encounterRoll <= 25) {
         // Get the current map for this session
-        const maps = await storage.getSoloMaps(session.id);
+        const maps = await storage.getSoloMapsBySessionId(session.id);
         const currentMap = maps.find(m => m.id === session.currentMapId) || maps[0];
         
         if (currentMap) {
@@ -7953,32 +7904,18 @@ Make it appropriate for the character's level and class. Be creative and atmosph
       const currentResources = (session.classResources as ClassResources) || {};
       const refreshedResources = { ...currentResources };
       
-      // Reset short rest abilities based on class
-      const shortRestAbilities: Record<string, string[]> = {
-        'fighter': ['second-wind', 'action-surge'],
-        'monk': ['ki'],
-        'warlock': ['spell_slots'],
-        'bard': ['bardic-inspiration'],
-        'cleric': ['channel-divinity'],
-        'druid': ['wild-shape']
-      };
-      
-      const classAbilities = shortRestAbilities[character.class.toLowerCase()] || [];
-      for (const ability of classAbilities) {
-        if (refreshedResources[ability] !== undefined) {
-          // Reset to max uses
-          const maxByLevel: Record<string, number> = {
-            'second-wind': 1,
-            'action-surge': character.level >= 17 ? 2 : 1,
-            'ki': character.level,
-            'bardic-inspiration': Math.max(1, Math.floor((character.cha - 10) / 2)),
-            'channel-divinity': character.level >= 18 ? 3 : character.level >= 6 ? 2 : 1,
-            'wild-shape': 2
-          };
-          refreshedResources[ability] = maxByLevel[ability] || 1;
+      // Resources use the same shape as session creation and ability consumption.
+      const defaults = initializeClassResources(character.class.toLowerCase(), character.level, Math.floor((character.cha - 10) / 2));
+      const classAbilities: string[] = [];
+      for (const key of ["secondWind", "actionSurge", "kiPoints", "channelDivinity", "wildShapeUses", "bardicInspiration"] as const) {
+        if (key === "bardicInspiration" && character.level < 5) continue;
+        const resource = defaults[key];
+        if (resource) {
+          refreshedResources[key] = resource;
+          classAbilities.push(key);
         }
       }
-      
+
       // Update session
       await storage.updateSoloSession(session.id, userId, {
         currentHp: newHp,
@@ -7988,7 +7925,7 @@ Make it appropriate for the character's level and class. Be creative and atmosph
       });
       
       // Also heal NPC party members during short rest
-      const partyMembersSR = await storage.getSoloPartyMembers(session.id);
+      const partyMembersSR = await storage.getPartyMembersBySessionId(session.id);
       const partyHealedSR: string[] = [];
       
       for (const member of partyMembersSR) {
@@ -8054,7 +7991,7 @@ Make it appropriate for the character's level and class. Be creative and atmosph
           memberClassResources.bardicInspiration.current = memberClassResources.bardicInspiration.max;
         }
         
-        await storage.updateSoloPartyMember(member.id, {
+        await storage.updatePartyMember(member.id, {
           currentHp: newMemberHp,
           hitDiceRemaining: memberHitDiceRemaining,
           spellSlots: memberSpellSlots,
@@ -8132,7 +8069,7 @@ Make it appropriate for the character's level and class. Be creative and atmosph
       const encounterRoll = rollDice(1, 100);
       if (encounterRoll <= 15) {
         // Get the current map for this session
-        const maps = await storage.getSoloMaps(session.id);
+        const maps = await storage.getSoloMapsBySessionId(session.id);
         const currentMap = maps.find(m => m.id === session.currentMapId) || maps[0];
         
         if (currentMap) {
@@ -8196,51 +8133,9 @@ Make it appropriate for the character's level and class. Be creative and atmosph
       const newHitDice = Math.min(maxHitDice, currentHitDice + hitDiceToRegain);
       
       // Reset ALL class resources and spell slots
-      const fullResources: ClassResources = {};
       const classLower = character.class.toLowerCase();
-      
-      // Set all class-specific resources to max
-      switch (classLower) {
-        case 'fighter':
-          fullResources['second-wind'] = 1;
-          fullResources['action-surge'] = character.level >= 17 ? 2 : character.level >= 2 ? 1 : 0;
-          if (character.level >= 9) fullResources['indomitable'] = character.level >= 17 ? 3 : character.level >= 13 ? 2 : 1;
-          break;
-        case 'barbarian':
-          fullResources['rage'] = Math.min(2 + Math.floor((character.level - 1) / 4), character.level >= 20 ? 999 : 6);
-          break;
-        case 'monk':
-          fullResources['ki'] = character.level;
-          break;
-        case 'paladin':
-          fullResources['lay-on-hands'] = character.level * 5;
-          fullResources['divine-sense'] = 1 + Math.floor((character.cha - 10) / 2);
-          if (character.level >= 3) fullResources['channel-divinity'] = character.level >= 18 ? 3 : character.level >= 6 ? 2 : 1;
-          break;
-        case 'cleric':
-          fullResources['channel-divinity'] = character.level >= 18 ? 3 : character.level >= 6 ? 2 : character.level >= 2 ? 1 : 0;
-          break;
-        case 'druid':
-          fullResources['wild-shape'] = 2;
-          break;
-        case 'bard':
-          fullResources['bardic-inspiration'] = Math.max(1, Math.floor((character.cha - 10) / 2));
-          break;
-        case 'rogue':
-          fullResources['sneak-attack'] = 999; // Unlimited uses
-          break;
-        case 'sorcerer':
-          fullResources['sorcery-points'] = character.level;
-          break;
-        case 'warlock':
-          // Warlock spell slots reset on short rest, but other features here
-          fullResources['eldritch-invocations'] = 999;
-          break;
-        case 'wizard':
-          fullResources['arcane-recovery'] = 1;
-          break;
-      }
-      
+      const fullResources = initializeClassResources(classLower, character.level, Math.floor((character.cha - 10) / 2));
+
       // Reset spell slots for spellcasters
       const spellSlotsByLevel: Record<string, Record<number, { max: number; used: number }>> = {
         'wizard': { 1: { max: 2, used: 0 }, 2: { max: 0, used: 0 } },
@@ -8305,7 +8200,7 @@ Make it appropriate for the character's level and class. Be creative and atmosph
       });
       
       // Also heal NPC party members during long rest
-      const partyMembersLR = await storage.getSoloPartyMembers(session.id);
+      const partyMembersLR = await storage.getPartyMembersBySessionId(session.id);
       const partyHealedLR: string[] = [];
       
       for (const member of partyMembersLR) {
@@ -8334,7 +8229,7 @@ Make it appropriate for the character's level and class. Be creative and atmosph
           memberClassResources.layOnHandsPool = member.level * 5;
         }
         
-        await storage.updateSoloPartyMember(member.id, {
+        await storage.updatePartyMember(member.id, {
           currentHp: memberMaxHp,
           hitDiceRemaining: newMemberHitDice,
           spellSlots: memberSpellSlots,
@@ -8872,7 +8767,8 @@ Make it appropriate for the character's level and class. Be creative and atmosph
       const npcLevel = level || character?.level || 1;
       
       const npcData = generateNPCCompanion(npcClass, npcLevel, session.id);
-      const newMember = await storage.createPartyMember(npcData);
+      const { insertSoloPartyMemberSchema } = await import("@shared/schema");
+      const newMember = await storage.createPartyMember(insertSoloPartyMemberSchema.parse(npcData));
 
       // Log the recruitment
       await storage.createSoloLog({
@@ -9061,7 +8957,7 @@ If the player wants to TRAVEL to a new location (like a city, dungeon, forest, e
 Keep responses concise but immersive. Stay in character as the DM.`;
 
       // Call OpenAI
-      const completion = await openai.chat.completions.create({
+      const completion = await getOpenAI().chat.completions.create({
         model: "gpt-4o",
         messages: [
           { role: "system", content: systemPrompt },
@@ -10108,7 +10004,7 @@ Keep responses concise but immersive. Stay in character as the DM.`;
       
       // PHB p. 292: Attacking a prone target - advantage on melee, disadvantage on ranged
       const targetConditions = target.conditions || [];
-      const targetIsProne = target.isProne || targetConditions.some((c: any) => c?.id === 'prone');
+      const targetIsProne = target.conditions?.includes('prone') || targetConditions.some((c: any) => (c?.id ?? c?.condition) === 'prone');
       if (targetIsProne) {
         if (isRanged) {
           hasDisadvantage = true;
@@ -10132,7 +10028,7 @@ Keep responses concise but immersive. Stay in character as the DM.`;
         const hasOtherEnemyNearby = monsters.some(m => {
           if (m.currentHp <= 0) return false;
           if (m.id === target.id) return false; // Exclude the current target
-          const dist = hexDistance(playerPos.q, playerPos.r, m.position.q, m.position.r) * 5;
+          const dist = hexDistance(playerPos, m.position) * 5;
           return dist <= 5;
         });
         if (hasOtherEnemyNearby) {
@@ -10289,7 +10185,7 @@ Keep responses concise but immersive. Stay in character as the DM.`;
         const goldEarned = treasureLoot?.coins?.gold || 0;
         const silverEarned = treasureLoot?.coins?.silver || 0;
         const copperEarned = treasureLoot?.coins?.copper || 0;
-        const magicItemsFound = treasureLoot?.items || [];
+        const magicItemsFound: Array<{ name: string; type: string; rarity: string; weight?: number; value?: number; description?: string }> = treasureLoot?.items || [];
         
         // Actually add the loot to character's inventory
         const currentCoins = (character.coins as { cp: number; sp: number; ep: number; gp: number; pp: number }) || { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 };
@@ -11922,7 +11818,7 @@ Keep responses concise but immersive. Stay in character as the DM.`;
       const hitDieType = getHitDieType(character.class);
       const conMod = getAbilityMod(character.con);
       let currentHp = session.currentHp || 0;
-      const maxHp = session.maxHp || character.hitPoints;
+      const maxHp = session.maxHp ?? session.currentHp ?? 1;
       let hitDiceRemaining = session.hitDiceRemaining ?? character.level;
       const hitDiceMax = character.level;
       let classResources = (session.classResources as ClassResources) || {};
@@ -12145,7 +12041,7 @@ Keep responses concise but immersive. Stay in character as the DM.`;
       });
 
       // Also heal NPC party members during rest
-      const partyMembers = await storage.getSoloPartyMembers(sessionId);
+      const partyMembers = await storage.getPartyMembersBySessionId(sessionId);
       const partyMembersHealed: string[] = [];
       
       for (const member of partyMembers) {
@@ -12258,7 +12154,7 @@ Keep responses concise but immersive. Stay in character as the DM.`;
         }
         
         // Update the party member
-        await storage.updateSoloPartyMember(member.id, {
+        await storage.updatePartyMember(member.id, {
           currentHp: newMemberHp,
           hitDiceRemaining: memberHitDiceRemaining,
           spellSlots: memberSpellSlots,
@@ -12347,7 +12243,7 @@ ${rulesContext ? `\n[RELEVANT D&D 5e RULES]${rulesContext}` : ''}`;
         { role: "user", content: message }
       ];
 
-      const completion = await openai.chat.completions.create({
+      const completion = await getOpenAI().chat.completions.create({
         model: "gpt-4o-mini",
         messages,
         temperature: 0.8,

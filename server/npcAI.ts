@@ -1,11 +1,7 @@
 import type { SoloPartyMember, MonsterInstance, NPCRole, NPCEquipmentItem } from "@shared/schema";
 import { hexDistance, getHexNeighbors, type HexPosition } from "@shared/combat";
-import OpenAI from "openai";
+import { getOpenAI } from "./ai";
 
-const openai = new OpenAI({
-  apiKey: process.env.AI_INTEGRATIONS_OPENAI_API_KEY,
-  baseURL: process.env.AI_INTEGRATIONS_OPENAI_BASE_URL,
-});
 
 export interface NPCCombatState {
   id: string;
@@ -544,7 +540,7 @@ Based on your role as a ${npc.role}, what is the best tactical action? Consider:
 
 Respond with JSON: {"actionType": "attack|spell|heal|move|dodge", "targetId": "enemy_id or player", "spellName": "spell name if casting", "reasoning": "brief explanation"}`;
 
-    const completion = await openai.chat.completions.create({
+    const completion = await getOpenAI().chat.completions.create({
       model: "gpt-4o-mini",
       messages: [{ role: "user", content: prompt }],
       response_format: { type: "json_object" },

@@ -1,3 +1,7 @@
+import { getAbilitiesForCharacter } from "@shared/data/classAbilityRegistry";
+import "./builder.css";
+import { abilities, ancestryScores, resolveBuild, startingHP, type Ability, type Scores } from "@shared/characterBuild";
+import { XP_FOR_LEVEL } from "@shared/leveling";
 import { useState, createContext, useContext, ReactNode, useEffect } from "react";
 import { useLocation } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -31,6 +35,7 @@ import {
   getAllRacesDetailed, 
   getAllClassesDetailed, 
   getAllBackgrounds,
+  getSpellsByClass,
   getSpells,
   type RaceDetail,
   type ClassDetail,
@@ -43,16 +48,14 @@ import {
   getSpellcastingInfo,
   getCantripsKnown,
   getMaxPreparedSpells,
+  getMaxSpellLevel,
   CLASS_SPELLCASTING
 } from "@shared/spellcasting";
-import { 
-  getRacialAbilityScoreBonuses, 
-  getRacialAbilityScoreDescription 
-} from "@shared/schema";
+
 
 interface CharacterDraft {
   name: string;
-  gender: 'male' | 'female' | '';
+  gender: string;
   level: number;
   alignment: string;
   race: RaceDetail | null;
@@ -340,11 +343,11 @@ function getAvailableWeapons(
   }
   
   // Specific class weapon mentions
-  const classSpecificWeapons = ["rapier", "shortsword", "longsword", "hand crossbow", "scimitar"];
+  const classSpecificWeapons = [...SIMPLE_WEAPONS,...MARTIAL_WEAPONS].map(w=>w.name.toLowerCase());
   for (const weapon of classSpecificWeapons) {
-    if (classProf.includes(weapon)) {
+    if (classProf.split(",").some(p=>p.trim().replace(/^and /,"").replace(/s$/,"")===weapon)) {
       const found = [...SIMPLE_WEAPONS, ...MARTIAL_WEAPONS].find(
-        w => w.name.toLowerCase() === weapon || w.name.toLowerCase().includes(weapon)
+        w => w.name.toLowerCase() === weapon
       );
       if (found) weaponSet.add(found.name);
     }
@@ -407,8 +410,8 @@ function getAvailableArmor(
   const armorTypes = new Set<string>(["none"]); // Always include "No Armor"
   
   // Add class armor proficiencies
-  if (classProf.includes('light')) armorTypes.add('light');
-  if (classProf.includes('medium')) armorTypes.add('medium');
+  if (classProf.includes('light') || classProf.includes('all armor')) armorTypes.add('light');
+  if (classProf.includes('medium') || classProf.includes('all armor')) armorTypes.add('medium');
   if (classProf.includes('heavy') || classProf.includes('all armor')) armorTypes.add('heavy');
   
   // Add racial armor proficiencies
@@ -607,13 +610,13 @@ const CLASS_ICONS: Record<string, LucideIcon> = {
 };
 
 const STEPS = [
-  { id: 'name', label: 'Name', icon: User },
+  { id: 'name', label: 'Identity', icon: User },
   { id: 'race', label: 'Race', icon: Users },
   { id: 'class', label: 'Class', icon: Sword },
   { id: 'background', label: 'Background', icon: BookOpen },
   { id: 'abilities', label: 'Abilities', icon: Dices },
   { id: 'skills', label: 'Skills', icon: Target },
-  { id: 'misc', label: 'Misc', icon: ScrollText },
+  { id: 'misc', label: 'Gear & lore', icon: ScrollText },
   { id: 'review', label: 'Review', icon: CheckCircle2 },
 ];
 
@@ -776,6 +779,7 @@ const DND_SKILLS: SkillInfo[] = [
 
 // Class skill options (from PHB)
 const CLASS_SKILL_OPTIONS: Record<string, { choose: number; from: string[] }> = {
+  artificer: { choose: 2, from: ['arcana','history','investigation','medicine','nature','perception','sleightOfHand'] },
   barbarian: { choose: 2, from: ['animalHandling', 'athletics', 'intimidation', 'nature', 'perception', 'survival'] },
   bard: { choose: 3, from: ['acrobatics', 'animalHandling', 'arcana', 'athletics', 'deception', 'history', 'insight', 'intimidation', 'investigation', 'medicine', 'nature', 'perception', 'performance', 'persuasion', 'religion', 'sleightOfHand', 'stealth', 'survival'] },
   cleric: { choose: 2, from: ['history', 'insight', 'medicine', 'persuasion', 'religion'] },
@@ -850,6 +854,7 @@ const ABILITY_NAMES: Record<string, string> = {
 };
 
 const CLASS_PRIMARY_ABILITIES: Record<string, string[]> = {
+  artificer: ["int","con"],
   barbarian: ["str", "con"],
   bard: ["cha", "dex"],
   cleric: ["wis", "str"],
@@ -880,12 +885,7 @@ const initialDraft: CharacterDraft = {
   selectedGear: "",
   hasShield: false,
   background: null,
-  str: 10,
-  dex: 10,
-  con: 10,
-  int: 10,
-  wis: 10,
-  cha: 10,
+  str: 15, dex: 14, con: 13, int: 12, wis: 10, cha: 8,
   abilityMethod: 'standard',
   selectedLanguages: [],
   hpRolls: [],
@@ -922,7 +922,19 @@ const generateHpRolls = (hitDie: number, numLevels: number): number[] => {
 export default function CharacterCreator() {
   const [step, setStep] = useState(0);
   const [draft, setDraft] = useState<CharacterDraft>(initialDraft);
-  const [standardArrayAssignments, setStandardArrayAssignments] = useState<Record<string, number>>({});
+  const [filter,setFilter] = useState("");
+  const [customBonuses,setCustomBonuses] = useState<Scores|null>(null);
+  const [story,setStory] = useState({personalityTraits:"", ideals:"", bonds:"", flaws:"", backstory:"", customLineage:"", customSubclass:""});
+  const [furthest,setFurthest] = useState(0);
+  const [spellFilter,setSpellFilter] = useState("");
+  const ancestry = ancestryScores(draft.race,draft.subrace);
+  const bonuses = customBonuses ?? ancestry;
+  const {scores,sources} = resolveBuild(draft,bonuses);
+  const getRacialBonus = (key:Ability)=>bonuses[key];
+  const matches = (entry:{name:string;slug:string;subraces?:{name:string}[];archetypes?:{name:string}[];skill_proficiencies?:string}) =>
+    [entry.name,entry.slug,entry.skill_proficiencies,...(entry.subraces??entry.archetypes??[]).map(x=>x.name)]
+      .join(" ").toLowerCase().includes(filter.trim().toLowerCase());
+  useEffect(()=>{setFilter("");setFurthest(n=>Math.max(n,step));},[step]);
   const [, setLocation] = useLocation();
   const { toast } = useToast();
   const { isAuthenticated, isLoading: authLoading } = useAuth();
@@ -967,98 +979,28 @@ export default function CharacterCreator() {
   const hasCantrips = isFullCaster || isPactCaster || classSlug === 'artificer';
   const isSpellcaster = isFullCaster || isPactCaster || isHalfCaster;
   
-  const getMaxSpellLevelForFullCaster = (level: number): number => {
-    if (level >= 17) return 9;
-    if (level >= 15) return 8;
-    if (level >= 13) return 7;
-    if (level >= 11) return 6;
-    if (level >= 9) return 5;
-    if (level >= 7) return 4;
-    if (level >= 5) return 3;
-    if (level >= 3) return 2;
-    return 1;
-  };
-  
-  const getMaxSpellLevelForPactCaster = (level: number): number => {
-    if (level >= 9) return 5;
-    if (level >= 7) return 4;
-    if (level >= 5) return 3;
-    if (level >= 3) return 2;
-    return 1;
-  };
-  
-  const getMaxSpellLevelForHalfCaster = (level: number): number => {
-    if (classSlug === 'artificer') {
-      if (level < 1) return 0;
-      if (level >= 17) return 5;
-      if (level >= 13) return 4;
-      if (level >= 9) return 3;
-      if (level >= 5) return 2;
-      return 1;
+  const [review,setReview] = useState("Summary");
+  const maxSpellLevel = getMaxSpellLevel(classSlug,draft.level);
+  const classAbilities = getAbilitiesForCharacter(classSlug,draft.level).filter(a=>
+    a.class.toLowerCase()===classSlug && (!a.subclass || a.subclass.toLowerCase()===draft.selectedSubclass?.name.toLowerCase()));
+  const {data:classSpells=[],isLoading:loadingSpells,refetch:reloadSpells} = useQuery({
+    queryKey:["builder-spells",classSlug,draft.level],
+    enabled:isSpellcaster,
+    queryFn:async()=>{
+      const local=await getSpellsByClass(classSlug).catch(()=>[]);
+      const pool=local.length ? local : await getSpells("",1000);
+      const found=new Map<string,DndSpell>();
+      for(const spell of pool) {
+        const raw=spell as DndSpell & {dnd_class?:string;level_int?:number};
+        const classes=Array.isArray(raw.classes)?raw.classes:[raw.dnd_class || raw.classes || ""];
+        const labels=classes.flatMap(c=>String(typeof c==="string"?c:c.name).toLowerCase().split(","));
+        if(!local.length && !labels.some(label=>label.trim().replace(/\s+spells?$/,"")===classSlug)) continue;
+        const level=raw.level_int ?? (/cantrip/i.test(String(spell.level))?0:parseInt(String(spell.level),10));
+        if(!Number.isInteger(level)||level<0||level>maxSpellLevel||(!level&&!hasCantrips)) continue;
+        found.set(spell.name.toLowerCase(),{...spell,level,desc:spell.desc??""});
+      }
+      return [...found.values()].sort((a,b)=>Number(a.level)-Number(b.level)||a.name.localeCompare(b.name));
     }
-    if (level < 2) return 0;
-    if (level >= 17) return 5;
-    if (level >= 13) return 4;
-    if (level >= 9) return 3;
-    if (level >= 5) return 2;
-    return 1;
-  };
-  
-  const draftLevel = draft.level || 1;
-  
-  const { data: classSpells = [] } = useQuery({
-    queryKey: ['class-spells', draft.dndClass?.slug, draftLevel],
-    queryFn: async () => {
-      if (!draft.dndClass) return [];
-      const allSpells = await getSpells('', 1000);
-      const className = draft.dndClass.name.toLowerCase();
-      const classSlug = draft.dndClass.slug.toLowerCase();
-      
-      const classNamePatterns = [
-        className,
-        classSlug,
-        `${className} spells`,
-        `${classSlug} spells`,
-      ];
-      
-      return allSpells.filter((spell: DndSpell) => {
-        const spellClasses = spell.classes || [];
-        const matchesClass = spellClasses.some((c: string | { name: string }) => {
-          const classStr = (typeof c === 'string' ? c : c.name).toLowerCase().trim();
-          const normalizedClass = classStr.replace(/\s+spells?$/i, '');
-          return normalizedClass.includes(className) || 
-                 normalizedClass.includes(classSlug) ||
-                 className.includes(normalizedClass) ||
-                 classSlug.includes(normalizedClass);
-        });
-        
-        if (!matchesClass) return false;
-        
-        const spellLevel = typeof spell.level === 'string' ? 
-          (spell.level.toLowerCase() === 'cantrip' ? 0 : parseInt(spell.level) || 0) : 
-          spell.level;
-        
-        if (halfCasterClasses.includes(classSlug)) {
-          const hasCantripsForClass = classSlug === 'artificer';
-          if (spellLevel === 0 && !hasCantripsForClass) return false;
-          if (spellLevel === 0) return true;
-          const maxLevel = getMaxSpellLevelForHalfCaster(draftLevel);
-          return maxLevel > 0 && spellLevel <= maxLevel;
-        }
-        
-        if (pactCasterClasses.includes(classSlug)) {
-          if (spellLevel === 0) return true;
-          const maxLevel = getMaxSpellLevelForPactCaster(draftLevel);
-          return spellLevel <= maxLevel;
-        }
-        
-        if (spellLevel === 0) return true;
-        
-        const maxLevel = getMaxSpellLevelForFullCaster(draftLevel);
-        return spellLevel <= maxLevel;
-      });
-    },
-    enabled: !!draft.dndClass && isSpellcaster,
   });
 
   const createCharacterMutation = useMutation({
@@ -1093,8 +1035,41 @@ export default function CharacterCreator() {
   });
 
   const updateDraft = (updates: Partial<CharacterDraft>) => {
-    setDraft(prev => ({ ...prev, ...updates }));
+    const newRace = updates.race && draft.race?.slug !== updates.race.slug;
+    const newClass = updates.dndClass && draft.dndClass?.slug !== updates.dndClass.slug;
+    const newBackground = "background" in updates && updates.background?.slug !== draft.background?.slug;
+    const newAncestry = newRace || ("subrace" in updates && draft.subrace !== updates.subrace);
+    if (newAncestry) {
+      setCustomBonuses(null);
+      setStory(s=>({...s,customLineage:""}));
+    }
+    if (newClass) setReview("Summary");
+    if (newClass) setStory(s=>({...s,customSubclass:""}));
+    if (newClass || updates.level) setSpellFilter("");
+    setDraft(prev => {
+      const next={...prev,...updates};
+      if (newClass || (updates.level && updates.level<prev.level)) {
+        next.selectedCantrips=[];
+        next.selectedSpells=[];
+      }
+      if(newClass) { next.subclassChoice=""; next.skills={}; }
+      if(newBackground || newAncestry || newClass) next.selectedLanguages=[];
+      if(newAncestry && next.dndClass) {
+        if (!getAvailableWeapons(next.dndClass.prof_weapons,next.race,next.subrace).some(w=>w.name===next.selectedWeapon)) next.selectedWeapon="";
+        if (!getAvailableArmor(next.dndClass.prof_armor,next.race,next.subrace).some(a=>a.name===next.selectedArmor)) next.selectedArmor="";
+        if (!canUseShield(next.dndClass.prof_armor,next.race,next.subrace)) next.hasShield=false;
+      }
+      return next;
+    });
   };
+  const backgroundIds = BACKGROUND_SKILLS[draft.background?.slug??""] ??
+    DND_SKILLS.filter(s=>draft.background?.skill_proficiencies?.toLowerCase().includes(s.name.toLowerCase())).map(s=>s.id);
+  const trained = DND_SKILLS.filter(s=>backgroundIds.includes(s.id)||draft.skills[s.id]?.proficient);
+  const languageText = [draft.race?.languages,draft.background?.languages].join(" ").toLowerCase();
+  const allLangs = Array.from(new Set([
+    ...ALL_LANGUAGES.filter(l=>languageText.split(/[^a-z'-]+/).includes(l.toLowerCase())),
+    ...draft.selectedLanguages, ...(classSlug==="druid"?["Druidic"]:classSlug==="rogue"?["Thieves' Cant"]:[])
+  ]));
 
   // Generate unique ID for inventory items
   const generateItemId = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
@@ -1107,7 +1082,7 @@ export default function CharacterCreator() {
       category: item.category || "other",
       weight: item.weight || 0,
       quantity: item.quantity || 1,
-      equipped: false,
+      equipped: item.equipped ?? false,
       attuned: false,
       isFocus: item.isFocus || false,
       requiresAttunement: item.requiresAttunement || false,
@@ -1322,14 +1297,7 @@ export default function CharacterCreator() {
 
   // Get effective stats after magic item modifiers
   const getEffectiveStats = () => {
-    let stats = {
-      str: draft.str,
-      dex: draft.dex,
-      con: draft.con,
-      int: draft.int,
-      wis: draft.wis,
-      cha: draft.cha
-    };
+    let stats = {...scores};
     
     // Apply stat modifiers from attuned items
     draft.inventory
@@ -1422,39 +1390,22 @@ export default function CharacterCreator() {
       .reduce((total, [_, val]) => total + (POINT_BUY_COSTS[val] || 0), 0);
   };
 
-  // Check if increasing an ability score would exceed the point budget
-  const canIncreaseAbility = (ability: string) => {
-    const currentVal = draft[ability as keyof CharacterDraft] as number;
-    if (currentVal >= 18) return false; // Max score
-    
-    const currentTotal = getPointBuyTotal();
-    const currentCost = POINT_BUY_COSTS[currentVal] || 0;
-    const newCost = POINT_BUY_COSTS[currentVal + 1] || 0;
-    const costDifference = newCost - currentCost;
-    
-    return (currentTotal + costDifference) <= POINT_BUY_BUDGET;
-  };
 
-  // Get remaining points available
   const getPointsRemaining = () => {
     return POINT_BUY_BUDGET - getPointBuyTotal();
   };
 
-  const assignStandardArray = (ability: string, value: number) => {
-    const newAssignments = { ...standardArrayAssignments };
-    Object.keys(newAssignments).forEach(key => {
-      if (newAssignments[key] === value) delete newAssignments[key];
-    });
-    newAssignments[ability] = value;
-    setStandardArrayAssignments(newAssignments);
-    
-    const stats = { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 };
-    Object.entries(newAssignments).forEach(([key, val]) => {
-      stats[key as keyof typeof stats] = val;
-    });
-    updateDraft(stats);
+  const assignStandardArray = (key: Ability, value: number) => {
+    const other = abilities.find(a=>draft[a]===value);
+    if(other) updateDraft({[key]:value,[other]:draft[key]});
   };
-
+  const useMethod = (abilityMethod:CharacterDraft["abilityMethod"])=>{
+    if(abilityMethod===draft.abilityMethod) return;
+    const primary=CLASS_PRIMARY_ABILITIES[classSlug]??[];
+    const order=Array.from(new Set([...primary,...abilities]));
+    const values=Object.fromEntries(order.map((a,i)=>[a,abilityMethod==="standard"?STANDARD_ARRAY[i]:8]));
+    updateDraft({abilityMethod,...(abilityMethod==="manual"?{}:values)});
+  };
   const handleSave = () => {
     if (!draft.name || !draft.race || !draft.dndClass) {
       toast({ title: "Incomplete", description: "Please complete all required steps.", variant: "destructive" });
@@ -1492,7 +1443,7 @@ export default function CharacterCreator() {
           quantity: 1,
           equipped: true,
           damage: weaponData.damage,
-          description: weaponData.properties,
+          description: weaponData.properties, properties: weaponData.properties, slot:"mainHand",
         };
         startingInventory.push(weaponItem);
         equipment.mainHandWeapon = weaponItem.name;
@@ -1522,7 +1473,7 @@ export default function CharacterCreator() {
       const shieldItem = {
         id: `shield_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
         name: 'Shield',
-        type: 'armor',
+        type: "shield",
         weight: SHIELD_WEIGHT,
         quantity: 1,
         equipped: true,
@@ -1562,10 +1513,10 @@ export default function CharacterCreator() {
     }> = [];
     
     // Parse racial traits from race description
-    if (draft.race && draft.race.traits) {
-      const traitLines = draft.race.traits.split(/\n\n+|\*\*\*/).filter(Boolean);
+    if (draft.race) {
+      const traitLines = (draft.race.traits || "").split(/\n\n+|\*\*\*/).filter(Boolean);
       for (const trait of traitLines) {
-        const match = trait.match(/^\*?\*?([^*.]+?)\*?\*?[.:]?\s*([\s\S]+)$/);
+        const match = trait.match(/^\*?\*?([^*.:]{2,49})\*?\*?[.:]\s*([\s\S]+)$/);
         if (match) {
           const traitName = match[1].trim().replace(/^\*+|\*+$/g, '').trim();
           const traitDesc = match[2].trim();
@@ -1582,8 +1533,8 @@ export default function CharacterCreator() {
       }
       
       // Also add common racial traits based on race name
-      const raceName = draft.race.name.toLowerCase();
-      const subraceStr = draft.subrace || '';
+      
+      
       
       // Add known racial features based on race
       const knownRacialFeatures: Record<string, Array<{ name: string; desc: string; passive: boolean }>> = {
@@ -1632,7 +1583,7 @@ export default function CharacterCreator() {
       
       // Add known racial features if race found
       for (const [raceKey, raceFeatures] of Object.entries(knownRacialFeatures)) {
-        if (raceName.includes(raceKey) || raceKey.includes(raceName)) {
+        if (draft.race.slug === raceKey) {
           for (const feat of raceFeatures) {
             if (!features.some(f => f.name.toLowerCase() === feat.name.toLowerCase())) {
               features.push({
@@ -1724,7 +1675,7 @@ export default function CharacterCreator() {
       
       // Add class features
       for (const [classKey, classFeatList] of Object.entries(classFeatures)) {
-        if (className.includes(classKey)) {
+        if (draft.dndClass.slug === classKey) {
           for (const feat of classFeatList) {
             if (feat.level <= characterLevel) {
               features.push({
@@ -1768,6 +1719,12 @@ export default function CharacterCreator() {
       }
     }
     
+    for (const ability of classAbilities) {
+      if (!features.some(f=>f.name.toLowerCase()===ability.name.toLowerCase())) {
+        features.push({id:ability.id,name:ability.name,description:ability.description,
+          source:"class",level:ability.level,actionType:ability.actionType,isPassive:false,combatAction:true});
+      }
+    }
     // Add background feature
     if (draft.background && draft.background.feature) {
       features.push({
@@ -1781,7 +1738,7 @@ export default function CharacterCreator() {
     
     // Build skills object with background skills included
     const backgroundSlug = draft.background?.slug?.toLowerCase() || '';
-    const backgroundSkills = BACKGROUND_SKILLS[backgroundSlug] || [];
+    const backgroundSkills = backgroundIds;
     const finalSkills: Record<string, { proficient: boolean; expertise: boolean }> = {};
     
     // Add all skills from draft
@@ -1816,38 +1773,30 @@ export default function CharacterCreator() {
       );
     }
     
-    // Build ability score breakdown for transparency
-    const raceName = draft.subrace || draft.race.slug || draft.race.name;
-    const racialBonuses = getRacialAbilityScoreBonuses(raceName);
-    
-    // Calculate base scores (current value - racial bonus)
-    // Note: At character creation, abilities include racial bonuses
-    const abilityBreakdown = {
-      str: { base: draft.str - (racialBonuses.str || 0), racial: racialBonuses.str || 0, asi: 0, magic: 0, other: 0 },
-      dex: { base: draft.dex - (racialBonuses.dex || 0), racial: racialBonuses.dex || 0, asi: 0, magic: 0, other: 0 },
-      con: { base: draft.con - (racialBonuses.con || 0), racial: racialBonuses.con || 0, asi: 0, magic: 0, other: 0 },
-      int: { base: draft.int - (racialBonuses.int || 0), racial: racialBonuses.int || 0, asi: 0, magic: 0, other: 0 },
-      wis: { base: draft.wis - (racialBonuses.wis || 0), racial: racialBonuses.wis || 0, asi: 0, magic: 0, other: 0 },
-      cha: { base: draft.cha - (racialBonuses.cha || 0), racial: racialBonuses.cha || 0, asi: 0, magic: 0, other: 0 },
-      legacyImport: false,
-      lastUpdated: new Date().toISOString(),
+    const abilityBreakdown = {...sources,legacyImport:false,lastUpdated:new Date().toISOString()};
+    const split = (value?:string) => (value??"").split(",").map(v=>v.trim()).filter(v=>v && v.toLowerCase()!=="none");
+    const tools = [...split(draft.dndClass.prof_tools),...split(draft.background?.tool_proficiencies)];
+    const list = (value:string)=>value.trim()?[value.trim()]:[];
+    const backgroundDetails = {
+      ...story, gender:draft.gender, alignment:draft.alignment, hpRolls:draft.hpRolls,
+      name:draft.background?.name,feature:draft.background?.feature,featureDescription:draft.background?.feature_desc,
+      skillProficiencies:backgroundIds,toolProficiencies:split(draft.background?.tool_proficiencies),languages:allLangs,
+      personalityTraits:list(story.personalityTraits), ideals:list(story.ideals), bonds:list(story.bonds), flaws:list(story.flaws)
     };
-    
     createCharacterMutation.mutate({
-      name: draft.name,
+      name:draft.name.trim(), level:draft.level, experience:XP_FOR_LEVEL[draft.level],
+      backgroundDetails,
+      classFeatures:{selectedOptions:{specialization:draft.subclassChoice}},
+      proficiencies:{armor:split(draft.dndClass.prof_armor),weapons:split(draft.dndClass.prof_weapons),
+        tools,languages:allLangs,savingThrows:split(draft.dndClass.prof_saving_throws).map(s=>s.slice(0,3).toLowerCase())},
       race: draft.race.slug,
       subrace: draft.subrace || null,
       draconicAncestry: draft.draconicAncestry || null,
       class: draft.dndClass.slug,
       subclass: draft.selectedSubclass?.slug || null,
-      str: draft.str,
-      dex: draft.dex,
-      con: draft.con,
-      int: draft.int,
-      wis: draft.wis,
-      cha: draft.cha,
+      ...scores,
       userId: null,
-      inventory: startingInventory,
+      inventory:[...startingInventory,...draft.inventory.map(item=>({...item,type:item.category,category:item.category==="magic"?"magic-item":item.category==="focus"?"gear":item.category}))],
       equipment: equipment,
       coins: draft.coins,
       features: features,
@@ -1858,108 +1807,41 @@ export default function CharacterCreator() {
     });
   };
 
-  const canProceed = () => {
-    switch (STEPS[step].id) {
-      case 'name': return draft.name.length >= 2;
-      case 'race': return draft.race !== null;
-      case 'class': return draft.dndClass !== null;
-      case 'background': return true;
-      case 'abilities': return true;
-      case 'skills': {
-        const classSlug = draft.dndClass?.slug?.toLowerCase() || '';
-        const classOptions = CLASS_SKILL_OPTIONS[classSlug];
-        const requiredClassSkills = classOptions?.choose || 0;
-        
-        const backgroundSlug = draft.background?.slug?.toLowerCase() || '';
-        const backgroundSkills = BACKGROUND_SKILLS[backgroundSlug] || [];
-        
-        const selectedClassSkills = Object.entries(draft.skills)
-          .filter(([skillId, skill]) => skill.proficient && !backgroundSkills.includes(skillId))
-          .length;
-        
-        return selectedClassSkills >= requiredClassSkills;
-      }
-      case 'review': return true;
-      default: return true;
-    }
-  };
+  const required = CLASS_SKILL_OPTIONS[classSlug]?.choose ?? 0;
+  const remaining = required - trained.filter(s=>!backgroundIds.includes(s.id)).length;
+  const problems = [
+    draft.name.trim().length<2 ? "Enter at least two characters" : "",
+    !draft.race ? "Choose a race" : draft.race.slug==="dragonborn" && !draft.draconicAncestry ? "Choose dragon ancestry" : "",
+    !draft.dndClass ? "Choose a class" : "",
+    "",
+    abilities.some(k=>scores[k]>20 || scores[k]<1) ? "Keep scores between 1 and 20" :
+      draft.abilityMethod==="pointbuy" && getPointsRemaining()<0 ? "Reduce point costs" : "",
+    remaining>0 ? "Choose "+remaining+" more skill"+(remaining===1?"":"s") : ""
+  ];
+  const firstIssue=problems.findIndex(Boolean);
+  const reachable=firstIssue<0 ? STEPS.length-1 : firstIssue;
+  const canProceed=()=>step<reachable;
 
   return (
-    <div className="min-h-screen flex bg-background">
-      {/* Sidebar Navigation */}
-      <div className="w-72 glass-dark border-r border-primary/20 p-6 flex flex-col">
-        {/* Header with Home Button */}
-        <div className="flex items-center justify-between mb-8">
-          <h2 className="font-display text-2xl gradient-text text-glow-subtle">Character Builder</h2>
-          <Link href="/">
-            <Button variant="ghost" size="icon" className="hover:bg-primary/10 hover:text-primary" data-testid="button-home">
-              <Home className="w-5 h-5" />
-            </Button>
-          </Link>
+    <div className="builder flex h-[100dvh] flex-col bg-background">
+      <header className="border-b border-primary/25 px-3 py-2 sm:px-5">
+        <div className="mx-auto flex max-w-7xl items-center gap-3">
+          <Link href="/" aria-label="Home" data-testid="button-home"><Home className="w-5 text-primary"/></Link>
+          <h2 className="font-display text-primary hidden sm:block">Character Builder</h2>
+          <div className="ml-auto truncate text-sm">{[draft.name || "Unnamed hero",draft.race?.name,draft.dndClass?.name].filter(Boolean).join(" · ")}</div>
+          <Badge className="shrink-0">Level {draft.level}</Badge>
         </div>
-        <nav className="space-y-2 flex-1">
-          {STEPS.map((s, idx) => {
-            const Icon = s.icon;
-            const isActive = idx === step;
-            const isCompleted = idx < step;
-            const isAccessible = idx <= step;
-            
-            return (
-              <button
-                key={s.id}
-                onClick={() => isAccessible && setStep(idx)}
-                disabled={!isAccessible}
-                data-testid={`nav-${s.id}`}
-                className={`
-                  w-full flex items-center gap-4 px-4 py-3 rounded-xl text-left transition-all duration-300
-                  ${isActive ? 'bg-gradient-to-r from-primary/20 to-primary/5 border border-primary/40 glow-gold-sm' : ''}
-                  ${isCompleted ? 'text-primary hover:bg-primary/10' : ''}
-                  ${!isAccessible ? 'text-muted-foreground/40 cursor-not-allowed' : 'cursor-pointer hover:bg-white/5'}
-                `}
-              >
-                <div className={`w-8 h-8 rounded-lg flex items-center justify-center text-xs font-bold transition-all
-                  ${isActive ? 'bg-primary text-primary-foreground glow-gold-sm' : ''}
-                  ${isCompleted ? 'bg-primary/20 text-primary border border-primary/30' : ''}
-                  ${!isActive && !isCompleted ? 'bg-muted/50 text-muted-foreground' : ''}
-                `}>
-                  {isCompleted ? <CheckCircle2 className="w-4 h-4" /> : <Icon className="w-4 h-4" />}
-                </div>
-                <div className="flex flex-col">
-                  <span className={`font-serif font-medium ${isActive ? 'text-primary' : ''}`}>{s.label}</span>
-                  <span className="text-xs text-muted-foreground/60">Step {idx + 1}</span>
-                </div>
-              </button>
-            );
-          })}
+        <nav aria-label="Character builder" className="grid grid-cols-4 sm:grid-cols-8 gap-1 max-w-7xl mx-auto mt-2">
+          {STEPS.map(({id,label,icon:Icon},i)=>
+            <button key={id} data-testid={"nav-"+id} onClick={()=>setStep(i)}
+              aria-current={step===i?"step":undefined} disabled={i>Math.min(reachable,Math.max(furthest,step+1))}
+              className={"rounded py-2 flex items-center justify-center gap-1 text-xs md:text-sm disabled:opacity-50 "+(step===i?"bg-primary text-primary-foreground font-bold":"hover:bg-primary/10")}>
+              <Icon className="hidden lg:block w-4 h-4"/>{label}
+            </button>)}
         </nav>
-
-        {/* Character Preview Card */}
-        <div className="mt-auto pt-6 border-t border-primary/10">
-          <div className="bg-gradient-to-br from-primary/10 to-transparent rounded-xl p-4 border border-primary/20">
-            <div className="flex items-center gap-2 mb-3">
-              <Sparkles className="w-4 h-4 text-primary" />
-              <h3 className="text-sm font-bold text-primary">Character Preview</h3>
-            </div>
-            <div className="space-y-2">
-              <p className="font-display text-lg text-glow-subtle">{draft.name || "Unnamed Hero"}</p>
-              <div className="flex flex-wrap gap-2">
-                {draft.race && <Badge variant="outline" className="border-primary/30 text-primary">{draft.race.name}</Badge>}
-                {draft.dndClass && <Badge variant="outline" className="border-accent/30 text-accent">{draft.dndClass.name}</Badge>}
-              </div>
-              {draft.background && (
-                <p className="text-xs text-muted-foreground flex items-center gap-1">
-                  <BookOpen className="w-3 h-3" />
-                  {draft.background.name}
-                </p>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Main Content */}
-      <div className="flex-1 flex flex-col overflow-hidden">
-        <div className="flex-1 overflow-auto p-8">
+      </header>
+      <div className="flex-1 min-h-0 flex flex-col">
+        <div key={step} className="builder-body w-full max-w-7xl mx-auto flex-1 min-h-0 overflow-auto p-3 sm:p-5">
           {/* Step 1: Name - Matching Race/Class parchment-light style */}
           {STEPS[step].id === 'name' && (
             <div className="max-w-2xl mx-auto space-y-6 animate-in fade-in">
@@ -1969,7 +1851,7 @@ export default function CharacterCreator() {
               </div>
               
               <Card className="parchment-light rounded-xl overflow-hidden">
-                <CardContent className="p-8 space-y-8">
+                <CardContent className="p-5 space-y-4">
                   {/* Character Name */}
                   <div>
                     <Label htmlFor="name" className="text-lg font-bold text-amber-900 block mb-4">Character Name</Label>
@@ -1983,61 +1865,22 @@ export default function CharacterCreator() {
                     />
                   </div>
                   
-                  {/* Gender Selection */}
-                  <div>
-                    <Label className="text-lg font-bold text-amber-900 block mb-4">Gender</Label>
-                    <div className="flex gap-4 justify-center">
-                      <div
-                        data-testid="gender-male"
-                        onClick={() => updateDraft({ gender: 'male' })}
-                        className={`flex-1 max-w-[200px] p-6 rounded-xl border-2 cursor-pointer transition-all text-center
-                          ${draft.gender === 'male' 
-                            ? 'border-amber-600 bg-amber-100 ring-2 ring-amber-500/30' 
-                            : 'border-amber-300 hover:border-amber-500 bg-amber-50/50'
-                          }`}
-                      >
-                        <div className={`w-16 h-16 mx-auto mb-3 rounded-full flex items-center justify-center ${
-                          draft.gender === 'male' ? 'bg-blue-200' : 'bg-blue-100'
-                        }`}>
-                          <User className={`w-8 h-8 ${draft.gender === 'male' ? 'text-blue-700' : 'text-blue-500'}`} />
-                        </div>
-                        <span className={`font-bold text-lg ${draft.gender === 'male' ? 'text-amber-900' : 'text-amber-700'}`}>
-                          Male
-                        </span>
-                      </div>
-                      <div
-                        data-testid="gender-female"
-                        onClick={() => updateDraft({ gender: 'female' })}
-                        className={`flex-1 max-w-[200px] p-6 rounded-xl border-2 cursor-pointer transition-all text-center
-                          ${draft.gender === 'female' 
-                            ? 'border-amber-600 bg-amber-100 ring-2 ring-amber-500/30' 
-                            : 'border-amber-300 hover:border-amber-500 bg-amber-50/50'
-                          }`}
-                      >
-                        <div className={`w-16 h-16 mx-auto mb-3 rounded-full flex items-center justify-center ${
-                          draft.gender === 'female' ? 'bg-pink-200' : 'bg-pink-100'
-                        }`}>
-                          <User className={`w-8 h-8 ${draft.gender === 'female' ? 'text-pink-700' : 'text-pink-500'}`} />
-                        </div>
-                        <span className={`font-bold text-lg ${draft.gender === 'female' ? 'text-amber-900' : 'text-amber-700'}`}>
-                          Female
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                  
+                  <label className="block text-amber-900 font-bold">Gender (optional)
+                    <Input className="mt-2 bg-amber-50 text-amber-950" maxLength={60} value={draft.gender} onChange={e=>updateDraft({gender:e.target.value})}/>
+                  </label>
                   {/* Starting Level and Alignment Row */}
                   <div className="grid grid-cols-2 gap-6">
                     {/* Starting Level */}
                     <div>
-                      <Label className="text-lg font-bold text-amber-900 block mb-4">Starting Level</Label>
+                      <Label className="text-lg font-bold text-amber-900 block mb-2">Starting Level</Label>
                       <Select
                         value={String(draft.level || 1)}
                         onValueChange={(value) => {
                           const newLevel = parseInt(value);
+                          if(newLevel===draft.level) return;
                           const hitDieMatch = draft.dndClass?.hit_dice?.match(/d(\d+)/);
                           const hitDie = hitDieMatch ? parseInt(hitDieMatch[1]) : 8;
-                          const newRolls = newLevel > 1 ? generateHpRolls(hitDie, newLevel - 1) : [];
+                          const newRolls = [...draft.hpRolls.slice(0,newLevel-1), ...generateHpRolls(hitDie,Math.max(0,newLevel-1-draft.hpRolls.length))];
                           updateDraft({ level: newLevel, hpRolls: newRolls });
                         }}
                       >
@@ -2115,15 +1958,17 @@ export default function CharacterCreator() {
                 <p className="text-muted-foreground">Your ancestry shapes your abilities and traits.</p>
               </div>
               
-              <div className="flex-1 flex gap-6 min-h-0">
+              <div className="builder-columns">
                 {/* Race List */}
-                <div className="w-96 flex-shrink-0">
-                  <ScrollArea className="h-[calc(100vh-280px)]">
+                <div className="picker">
+                  <input type="search" aria-label="Search races" placeholder="Search races…" className="w-full rounded-lg bg-muted border border-primary/30 px-3 py-2 mb-2" value={filter} onChange={e=>setFilter(e.target.value)}/>
+                  <div className="results">
+                    {!loadingRaces && !races.some(matches) && <p role="status">No matches. Try another name.</p>}
                     {loadingRaces ? (
                       <div className="text-center py-8 text-muted-foreground">Loading races...</div>
                     ) : (
                       <div className="space-y-3 pr-4">
-                        {races.map((race) => {
+                        {races.filter(matches).map((race) => {
                           // Use the short description from the API
                           const shortDesc = race.shortDesc || race.desc?.slice(0, 100) || 'Select to view details';
                           
@@ -2131,14 +1976,15 @@ export default function CharacterCreator() {
                             <Card
                               key={race.slug}
                               data-testid={`race-${race.slug}`}
-                              onClick={() => updateDraft({ race, subrace: "", draconicAncestry: "" })}
+                              onClick={() => draft.race?.slug!==race.slug && updateDraft({ race, subrace: "", draconicAncestry: "" })}
+                              role="button" tabIndex={0} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();e.currentTarget.click()}}}
                               className={`selection-card p-4 cursor-pointer rounded-xl
                                 ${draft.race?.slug === race.slug ? 'selected ring-2 ring-primary' : ''}
                               `}
                             >
                               <div className="flex gap-4 items-start">
                                 <div className="w-20 h-20 rounded-xl bg-gradient-to-br from-primary/20 to-primary/5 border border-primary/30 flex items-center justify-center overflow-hidden shrink-0 shadow-md">
-                                  <img src={getRaceImage(race.slug)!} alt={race.name} className="w-full h-full object-cover" />
+                                  {getRaceImage(race.slug)?<img src={getRaceImage(race.slug)!} alt="" className="w-full h-full object-cover" />:<Users/>}
                                 </div>
                                 <div className="flex-1 min-w-0">
                                   <div className="flex items-center justify-between gap-2 mb-2">
@@ -2155,15 +2001,19 @@ export default function CharacterCreator() {
                         })}
                       </div>
                     )}
-                  </ScrollArea>
+                  </div>
                 </div>
 
                 {/* Race Details */}
                 <div className="flex-1 min-w-0">
                   {draft.race ? (
-                    <ScrollArea className="h-[calc(100vh-280px)]">
+                    <ScrollArea key={draft.race.slug} className="details">
                       <Card className="parchment-light rounded-xl">
-                        <CardContent className="p-6 space-y-6">
+                        <CardContent className="p-6 space-y-6"><details className="px-4 py-2 bg-amber-100 text-amber-950 text-sm">
+                          <summary className="cursor-pointer font-bold">Custom lineage name</summary>
+                          <p className="my-2">Use the selected rules and give your lineage a personal name.</p>
+                          <Input aria-label="Lineage name" maxLength={80} className="bg-amber-50" value={story.customLineage} onChange={e=>setStory({...story,customLineage:e.target.value})}/>
+                        </details>
                           <div className="flex gap-6">
                             <div className="w-32 h-32 rounded-xl bg-gradient-to-br from-amber-100 to-amber-50 border-2 border-primary/30 flex items-center justify-center overflow-hidden shrink-0 shadow-lg">
                               {getRaceImage(draft.race.slug) ? (
@@ -2324,15 +2174,17 @@ export default function CharacterCreator() {
                 <p className="text-muted-foreground">Your class defines your abilities and role in combat.</p>
               </div>
               
-              <div className="flex-1 flex gap-6 min-h-0">
+              <div className="builder-columns">
                 {/* Class List */}
-                <div className="w-96 flex-shrink-0">
-                  <ScrollArea className="h-[calc(100vh-280px)]">
+                <div className="picker">
+                  <input type="search" aria-label="Search classes" placeholder="Search classes…" className="w-full rounded-lg bg-muted border border-primary/30 px-3 py-2 mb-2" value={filter} onChange={e=>setFilter(e.target.value)}/>
+                  <div className="results">
+                    {!loadingClasses && !classes.some(matches) && <p role="status">No matches. Try another name.</p>}
                     {loadingClasses ? (
                       <div className="text-center py-8 text-muted-foreground">Loading classes...</div>
                     ) : (
                       <div className="space-y-3 pr-4">
-                        {classes.map((cls) => {
+                        {classes.filter(matches).map((cls) => {
                           // Use the short description from the API
                           const shortDesc = cls.shortDesc || cls.desc?.slice(0, 100) || 'Select to view details';
                           // Get the custom icon for this class
@@ -2343,11 +2195,13 @@ export default function CharacterCreator() {
                               key={cls.slug}
                               data-testid={`class-${cls.slug}`}
                               onClick={() => {
+                                if (cls.slug===draft.dndClass?.slug) return;
                                 const hitDieMatch = cls.hit_dice?.match(/d(\d+)/);
                                 const hitDie = hitDieMatch ? parseInt(hitDieMatch[1]) : 8;
                                 const newRolls = (draft.level || 1) > 1 ? generateHpRolls(hitDie, (draft.level || 1) - 1) : [];
                                 updateDraft({ dndClass: cls, selectedSubclass: null, selectedWeapon: "", selectedArmor: "", selectedGear: "", hasShield: false, hpRolls: newRolls });
                               }}
+                              role="button" tabIndex={0} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();e.currentTarget.click()}}}
                               className={`selection-card p-4 cursor-pointer rounded-xl
                                 ${draft.dndClass?.slug === cls.slug ? 'selected ring-2 ring-accent' : ''}
                               `}
@@ -2372,15 +2226,19 @@ export default function CharacterCreator() {
                         })}
                       </div>
                     )}
-                  </ScrollArea>
+                  </div>
                 </div>
 
                 {/* Class Details - Polished Design */}
                 <div className="flex-1 min-w-0">
                   {draft.dndClass ? (
-                    <ScrollArea className="h-[calc(100vh-280px)]">
+                    <ScrollArea key={draft.dndClass.slug} className="details">
                       <Card className="parchment-light rounded-xl overflow-hidden">
-                        <CardContent className="p-0">
+                        <CardContent className="p-0"><details className="px-4 py-2 bg-amber-100 text-amber-950 text-sm">
+                          <summary className="cursor-pointer font-bold">Custom subclass name</summary>
+                          <p className="my-2">Use the selected rules and give your subclass a personal name.</p>
+                          <Input aria-label="Subclass name" maxLength={80} className="bg-amber-50" value={story.customSubclass} onChange={e=>setStory({...story,customSubclass:e.target.value})}/>
+                        </details>
                           {/* Class Header - Hero Style */}
                           <div className="bg-gradient-to-br from-amber-100 via-amber-50 to-orange-50 p-6 border-b border-amber-200">
                             <div className="flex gap-5">
@@ -2401,7 +2259,7 @@ export default function CharacterCreator() {
                                     {draft.dndClass.hit_dice}
                                   </Badge>
                                 </div>
-                                <p className="text-sm leading-relaxed mt-3 text-amber-800">{draft.dndClass.desc}</p>
+                                <p className="text-sm leading-relaxed mt-3 text-amber-800">{draft.dndClass.shortDesc}</p>
                               </div>
                             </div>
                           </div>
@@ -2802,20 +2660,23 @@ export default function CharacterCreator() {
                 <p className="text-muted-foreground">Your background describes your life before becoming an adventurer.</p>
               </div>
               
-              <div className="flex-1 flex gap-6 min-h-0">
+              <div className="builder-columns">
                 {/* Background List - Matches Class List Style */}
-                <div className="w-96 flex-shrink-0">
-                  <ScrollArea className="h-[calc(100vh-280px)]">
+                <div className="picker">
+                  <input type="search" aria-label="Search backgrounds" placeholder="Search backgrounds…" className="w-full rounded-lg bg-muted border border-primary/30 px-3 py-2 mb-2" value={filter} onChange={e=>setFilter(e.target.value)}/>
+                  <div className="results">
+                    {!loadingBackgrounds && !backgrounds.some(matches) && <p role="status">No matches. Try another name.</p>}
                     {loadingBackgrounds ? (
                       <div className="text-center py-8 text-muted-foreground">Loading backgrounds...</div>
                     ) : (
                       <div className="space-y-3 pr-4">
-                        {backgrounds.map((bg) => (
+                        {backgrounds.filter(matches).map((bg) => (
                           <Card
                             key={bg.slug}
                             data-testid={`background-${bg.slug}`}
                             onClick={() => updateDraft({ background: bg })}
-                            className={`selection-card p-4 cursor-pointer rounded-xl
+                            role="button" tabIndex={0} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();e.currentTarget.click()}}}
+                              className={`selection-card p-4 cursor-pointer rounded-xl
                               ${draft.background?.slug === bg.slug ? 'selected ring-2 ring-accent' : ''}
                             `}
                           >
@@ -2834,13 +2695,13 @@ export default function CharacterCreator() {
                         ))}
                       </div>
                     )}
-                  </ScrollArea>
+                  </div>
                 </div>
 
                 {/* Background Details - Matches Class Details Style */}
                 <div className="flex-1 min-w-0">
                   {draft.background ? (
-                    <ScrollArea className="h-[calc(100vh-280px)]">
+                    <ScrollArea key={draft.background.slug} className="details">
                       <Card className="parchment-light rounded-xl overflow-hidden">
                         <CardContent className="p-0">
                           {/* Background Header - Hero Style (matches Class) */}
@@ -2937,506 +2798,42 @@ export default function CharacterCreator() {
             </div>
           )}
 
-          {/* Step 5: Abilities */}
-          {STEPS[step].id === 'abilities' && (
-            <div className="h-full flex flex-col animate-in fade-in">
-              <div className="text-center mb-6">
-                <h1 className="text-3xl font-display text-primary mb-2">Ability Scores</h1>
-                <p className="text-muted-foreground">Determine your character's fundamental attributes.</p>
+          {STEPS[step].id==="abilities" && (
+            <section className="max-w-3xl mx-auto space-y-4">
+              <h1 className="text-2xl font-display text-primary text-center">Ability scores</h1>
+              <div className="grid grid-cols-3 gap-2">
+                {(["standard","pointbuy","manual"] as const).map((method,i)=>
+                  <Button key={method} className="px-1" variant={draft.abilityMethod===method?"default":"outline"}
+                    onClick={()=>useMethod(method)}>{["Standard array","Point buy","Manual"][i]}</Button>)}
               </div>
-              
-              <div className="flex-1 flex gap-6 min-h-0">
-                {/* Left Sidebar - Class & Background Context */}
-                <div className="w-80 flex-shrink-0">
-                  <ScrollArea className="h-[calc(100vh-280px)]">
-                    <div className="space-y-4 pr-4">
-                      {/* Class Info Card */}
-                      {draft.dndClass && (
-                        <Card className="selection-card p-4 rounded-xl">
-                          <div className="flex items-center gap-3 mb-3">
-                            {(() => {
-                              const ClassIcon = CLASS_ICONS[draft.dndClass.slug.toLowerCase()] || Sword;
-                              return (
-                                <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-accent/20 to-accent/5 border border-accent/30 flex items-center justify-center">
-                                  <ClassIcon className="w-6 h-6 text-accent" />
-                                </div>
-                              );
-                            })()}
-                            <div>
-                              <h3 className="font-serif font-bold text-foreground">{draft.dndClass.name}</h3>
-                              <p className="text-xs text-muted-foreground">Your Class</p>
-                            </div>
-                          </div>
-                          
-                          <div className="space-y-3">
-                            {/* Primary Abilities */}
-                            <div className="p-2 bg-amber-100/50 rounded-lg border border-amber-200/50">
-                              <div className="flex items-center gap-2 mb-1">
-                                <Target className="w-3.5 h-3.5 text-amber-700" />
-                                <span className="text-xs font-bold text-amber-800 uppercase">Primary Abilities</span>
-                              </div>
-                              <div className="flex gap-1.5 flex-wrap">
-                                {(CLASS_PRIMARY_ABILITIES[draft.dndClass.slug.toLowerCase()] || ['str', 'con']).map((ab) => (
-                                  <Badge key={ab} className="bg-amber-600 text-white text-xs px-2 py-0.5">
-                                    {ab.toUpperCase()}
-                                  </Badge>
-                                ))}
-                              </div>
-                            </div>
-                            
-                            {/* Saving Throws */}
-                            <div className="p-2 bg-purple-100/50 rounded-lg border border-purple-200/50">
-                              <div className="flex items-center gap-2 mb-1">
-                                <Shield className="w-3.5 h-3.5 text-purple-700" />
-                                <span className="text-xs font-bold text-purple-800 uppercase">Saving Throws</span>
-                              </div>
-                              <p className="text-sm text-purple-900">{draft.dndClass.prof_saving_throws}</p>
-                            </div>
-                            
-                            {/* Spellcasting */}
-                            {draft.dndClass.spellcasting_ability && (
-                              <div className="p-2 bg-indigo-100/50 rounded-lg border border-indigo-200/50">
-                                <div className="flex items-center gap-2 mb-1">
-                                  <Wand2 className="w-3.5 h-3.5 text-indigo-700" />
-                                  <span className="text-xs font-bold text-indigo-800 uppercase">Spellcasting</span>
-                                </div>
-                                <p className="text-sm text-indigo-900">{draft.dndClass.spellcasting_ability}</p>
-                              </div>
-                            )}
-                            
-                            {/* Hit Points */}
-                            <div className="p-2 bg-red-100/50 rounded-lg border border-red-200/50">
-                              <div className="flex items-center gap-2 mb-1">
-                                <Heart className="w-3.5 h-3.5 text-red-700" />
-                                <span className="text-xs font-bold text-red-800 uppercase">Hit Points</span>
-                              </div>
-                              <p className="text-sm text-red-900">{draft.dndClass.hp_at_1st_level}</p>
-                            </div>
-                          </div>
-                        </Card>
-                      )}
-                      
-                      {/* Background Info Card */}
-                      {draft.background && (
-                        <Card className="selection-card p-4 rounded-xl">
-                          <div className="flex items-center gap-3 mb-3">
-                            <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-accent/20 to-accent/5 border border-accent/30 flex items-center justify-center">
-                              <BookOpen className="w-6 h-6 text-accent" />
-                            </div>
-                            <div>
-                              <h3 className="font-serif font-bold text-foreground">{draft.background.name}</h3>
-                              <p className="text-xs text-muted-foreground">Your Background</p>
-                            </div>
-                          </div>
-                          
-                          <div className="p-2 bg-blue-100/50 rounded-lg border border-blue-200/50">
-                            <div className="flex items-center gap-2 mb-1">
-                              <Sparkles className="w-3.5 h-3.5 text-blue-700" />
-                              <span className="text-xs font-bold text-blue-800 uppercase">Skill Proficiencies</span>
-                            </div>
-                            <p className="text-sm text-blue-900">{draft.background.skill_proficiencies}</p>
-                          </div>
-                        </Card>
-                      )}
-                      
-                      {/* Race Bonuses Card */}
-                      {draft.race && (() => {
-                        // Parse racial ability bonuses - try API data first, then fallback to local helpers
-                        const racialBonuses: Record<string, number> = {};
-                        const flexibleBonuses: { amount: number; count: number }[] = [];
-                        
-                        // Try to get bonuses from local helper functions first (for extended race data)
-                        const localBonuses = getRacialAbilityScoreBonuses(draft.race.slug || draft.race.name);
-                        const hasLocalData = Object.values(localBonuses).some(v => v > 0);
-                        
-                        if (hasLocalData) {
-                          // Use local data from RACIAL_TRAITS
-                          Object.assign(racialBonuses, localBonuses);
-                          // Check if local data indicates flexible bonuses
-                          const localDesc = getRacialAbilityScoreDescription(draft.race.slug || draft.race.name);
-                          if (localDesc.toLowerCase().includes('choose') || localDesc.toLowerCase().includes('any')) {
-                            // Parse flexible from description
-                            const twoMatch = localDesc.match(/two|2/i);
-                            flexibleBonuses.push({ amount: 1, count: twoMatch ? 2 : 1 });
-                          }
-                        } else if (draft.race.asi) {
-                          // Fallback to API data parsing
-                          draft.race.asi.forEach(asi => {
-                            asi.attributes.forEach(attr => {
-                              const attrLower = attr.toLowerCase();
-                              // Check for flexible bonuses (choose any ability)
-                              if (attrLower.includes('any') || attrLower.includes('choose') || attrLower.includes('other')) {
-                                // Try to detect count from attribute text
-                                const twoMatch = attrLower.match(/two|2/);
-                                const count = twoMatch ? 2 : 1;
-                                flexibleBonuses.push({ amount: asi.value, count });
-                              } else if (attrLower.includes('strength') || attrLower === 'str') {
-                                racialBonuses.str = (racialBonuses.str || 0) + asi.value;
-                              } else if (attrLower.includes('dexterity') || attrLower === 'dex') {
-                                racialBonuses.dex = (racialBonuses.dex || 0) + asi.value;
-                              } else if (attrLower.includes('constitution') || attrLower === 'con') {
-                                racialBonuses.con = (racialBonuses.con || 0) + asi.value;
-                              } else if (attrLower.includes('intelligence') || attrLower === 'int') {
-                                racialBonuses.int = (racialBonuses.int || 0) + asi.value;
-                              } else if (attrLower.includes('wisdom') || attrLower === 'wis') {
-                                racialBonuses.wis = (racialBonuses.wis || 0) + asi.value;
-                              } else if (attrLower.includes('charisma') || attrLower === 'cha') {
-                                racialBonuses.cha = (racialBonuses.cha || 0) + asi.value;
-                              }
-                            });
-                          });
-                        }
-                        
-                        const hasFlexible = flexibleBonuses.length > 0;
-                        
-                        return (
-                          <Card className="selection-card p-4 rounded-xl">
-                            <div className="flex items-center gap-3 mb-3">
-                              <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-accent/20 to-accent/5 border border-accent/30 flex items-center justify-center overflow-hidden">
-                                {getRaceImage(draft.race.slug) ? (
-                                  <img 
-                                    src={getRaceImage(draft.race.slug) || undefined} 
-                                    alt={draft.race.name}
-                                    className="w-full h-full object-cover"
-                                  />
-                                ) : (
-                                  <Users className="w-6 h-6 text-accent" />
-                                )}
-                              </div>
-                              <div>
-                                <h3 className="font-serif font-bold text-foreground">{draft.race.name}</h3>
-                                <p className="text-xs text-muted-foreground">Your Race</p>
-                              </div>
-                            </div>
-                            
-                            <div className="p-2 bg-emerald-100/50 rounded-lg border border-emerald-200/50 space-y-2">
-                              <div className="flex items-center gap-2">
-                                <Dices className="w-3.5 h-3.5 text-emerald-700" />
-                                <span className="text-xs font-bold text-emerald-800 uppercase">Ability Bonuses</span>
-                              </div>
-                              
-                              {/* Detailed breakdown grid */}
-                              <div className="grid grid-cols-3 gap-1">
-                                {['str', 'dex', 'con', 'int', 'wis', 'cha'].map((ability) => {
-                                  const bonus = racialBonuses[ability] || 0;
-                                  return (
-                                    <div 
-                                      key={ability} 
-                                      className={`text-center p-1.5 rounded ${
-                                        bonus > 0 
-                                          ? 'bg-emerald-200/60 border border-emerald-300' 
-                                          : 'bg-gray-100/50 border border-gray-200/50'
-                                      }`}
-                                    >
-                                      <div className="text-[10px] font-bold text-emerald-800 uppercase">{ability}</div>
-                                      <div className={`text-sm font-bold ${
-                                        bonus > 0 ? 'text-emerald-700' : 'text-gray-400'
-                                      }`}>
-                                        {bonus > 0 ? `+${bonus}` : '-'}
-                                      </div>
-                                    </div>
-                                  );
-                                })}
-                              </div>
-                              
-                              {/* Flexible bonuses indicator */}
-                              {hasFlexible && (
-                                <div className="p-2 bg-purple-100/60 rounded border border-purple-200">
-                                  <div className="text-xs font-bold text-purple-800">Flexible Bonuses:</div>
-                                  {flexibleBonuses.map((fb, i) => (
-                                    <div key={i} className="text-xs text-purple-700">
-                                      +{fb.amount} to {fb.count === 1 ? 'one ability' : `${fb.count} abilities`} of your choice
-                                    </div>
-                                  ))}
-                                </div>
-                              )}
-                              
-                              {/* Original description */}
-                              <p className="text-xs text-emerald-800 italic mt-1">{draft.race.asi_desc}</p>
-                            </div>
-                          </Card>
-                        );
-                      })()}
-                      
-                      {/* Quick Reference */}
-                      <Card className="selection-card p-4 rounded-xl">
-                        <h4 className="font-serif font-bold text-foreground mb-3 flex items-center gap-2">
-                          <Scroll className="w-4 h-4 text-accent" />
-                          Modifier Reference
-                        </h4>
-                        <div className="grid grid-cols-2 gap-1 text-xs">
-                          <div className="flex justify-between px-2 py-1 bg-muted/30 rounded">
-                            <span>8-9</span><span className="text-red-600">-1</span>
-                          </div>
-                          <div className="flex justify-between px-2 py-1 bg-muted/30 rounded">
-                            <span>10-11</span><span className="text-muted-foreground">+0</span>
-                          </div>
-                          <div className="flex justify-between px-2 py-1 bg-muted/30 rounded">
-                            <span>12-13</span><span className="text-green-600">+1</span>
-                          </div>
-                          <div className="flex justify-between px-2 py-1 bg-muted/30 rounded">
-                            <span>14-15</span><span className="text-green-600">+2</span>
-                          </div>
-                          <div className="flex justify-between px-2 py-1 bg-muted/30 rounded">
-                            <span>16-17</span><span className="text-green-600">+3</span>
-                          </div>
-                          <div className="flex justify-between px-2 py-1 bg-muted/30 rounded">
-                            <span>18-19</span><span className="text-green-600">+4</span>
-                          </div>
-                        </div>
-                      </Card>
-                    </div>
-                  </ScrollArea>
+              <p className="text-sm text-center">{draft.abilityMethod==="standard"?"Choose a score to swap it with another ability.":draft.abilityMethod==="pointbuy"?getPointsRemaining()+" of 27 points left · Base scores 8–15":"Enter rolled or custom base scores. Ancestry is added separately."}</p>
+              <Card className="parchment-light text-amber-950 p-3 sm:p-5">
+                <div className="flex items-center justify-between gap-3 mb-3">
+                  <strong>{draft.race?.subraces.find(s=>s.slug===draft.subrace)?.name ?? draft.race?.name}</strong>
+                  <button className="text-sm underline" onClick={()=>setCustomBonuses(customBonuses?null:{...bonuses})}>
+                    {customBonuses?"Restore ancestry defaults":"Customize bonuses"}
+                  </button>
                 </div>
-                
-                {/* Main Content - Ability Score Assignment */}
-                <div className="flex-1 min-w-0">
-                  <ScrollArea className="h-[calc(100vh-280px)]">
-                    <Card className="parchment-light rounded-xl overflow-hidden">
-                      <CardContent className="p-0">
-                        {/* Hero Header - Matches Class Page Style */}
-                        <div className="bg-gradient-to-br from-amber-100 via-amber-50 to-orange-50 p-6 border-b border-amber-200">
-                          <div className="flex gap-5">
-                            <div className="w-24 h-24 rounded-2xl bg-gradient-to-br from-amber-200 to-amber-100 border-2 border-amber-300 flex items-center justify-center shadow-lg shrink-0">
-                              <Dices className="w-12 h-12 text-amber-700" />
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <div className="flex items-start justify-between gap-3">
-                                <div>
-                                  <h2 className="text-2xl font-display text-amber-900">Ability Scores</h2>
-                                  <p className="text-xs text-amber-600 mt-0.5">Character Attributes</p>
-                                </div>
-                                {draft.abilityMethod === 'pointbuy' && (
-                                  <Badge className={`${getPointsRemaining() >= 0 ? 'bg-amber-700' : 'bg-red-600'} text-white border-0 px-3 py-1 text-sm font-bold shrink-0`}>
-                                    {getPointsRemaining()} pts remaining
-                                  </Badge>
-                                )}
-                              </div>
-                              <p className="text-sm leading-relaxed mt-3 text-amber-800">
-                                Your ability scores define your character's physical and mental attributes. Higher scores provide better modifiers for skills and combat.
-                              </p>
-                            </div>
-                          </div>
-                        </div>
-                        
-                        <div className="p-6 space-y-5">
-                          {/* Method Selection - Matches Class Proficiencies Style */}
-                          <div className="space-y-3">
-                            <h3 className="text-sm font-bold text-amber-900 uppercase tracking-wide flex items-center gap-2">
-                              <div className="w-1.5 h-4 bg-amber-600 rounded-full"></div>
-                              Generation Method
-                            </h3>
-                            <Tabs value={draft.abilityMethod} onValueChange={(v) => updateDraft({ abilityMethod: v as any })}>
-                              <TabsList className="grid w-full grid-cols-3 bg-amber-100/50 border border-amber-200">
-                                <TabsTrigger value="standard" data-testid="method-standard" className="data-[state=active]:bg-amber-600 data-[state=active]:text-white text-amber-800">Standard Array</TabsTrigger>
-                                <TabsTrigger value="pointbuy" data-testid="method-pointbuy" className="data-[state=active]:bg-amber-600 data-[state=active]:text-white text-amber-800">Point Buy</TabsTrigger>
-                                <TabsTrigger value="manual" data-testid="method-manual" className="data-[state=active]:bg-amber-600 data-[state=active]:text-white text-amber-800">Manual Entry</TabsTrigger>
-                              </TabsList>
-                            </Tabs>
-                            <div className="flex items-start gap-3 p-3 bg-amber-50/80 rounded-lg border border-amber-200/50">
-                              <Scroll className="w-4 h-4 text-amber-700 mt-0.5 shrink-0" />
-                              <div className="min-w-0">
-                                <span className="text-xs font-semibold text-amber-700 uppercase">Method Rules</span>
-                                {draft.abilityMethod === 'standard' && (
-                                  <p className="text-sm text-amber-900">Assign each value from the standard array (15, 14, 13, 12, 10, 8) to an ability. Each value can only be used once.</p>
-                                )}
-                                {draft.abilityMethod === 'pointbuy' && (
-                                  <p className="text-sm text-amber-900">Spend 27 points to build your scores. Standard range is 8-15. Scores below 8 refund points (down to 1). Scores above 15 cost extra (up to 18). The + button is disabled when you can't afford an increase.</p>
-                                )}
-                                {draft.abilityMethod === 'manual' && (
-                                  <p className="text-sm text-amber-900">Enter ability scores manually. Useful for rolled stats or custom values (range: 3-20).</p>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                          
-                          {/* Core Stats Grid - Matches Class Hit Points/Saving Throws Style */}
-                          <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-                            {['str', 'dex', 'con', 'int', 'wis', 'cha'].map((ability) => {
-                              const val = draft[ability as keyof CharacterDraft] as number;
-                              const mod = Math.floor((val - 10) / 2);
-                              const isPrimary = draft.dndClass && (CLASS_PRIMARY_ABILITIES[draft.dndClass.slug.toLowerCase()] || []).includes(ability);
-                              const isSavingThrow = draft.dndClass?.prof_saving_throws?.toLowerCase().includes(ABILITY_NAMES[ability].toLowerCase());
-                              
-                              // Color based on ability type
-                              const colorClass = isPrimary 
-                                ? 'from-amber-50 to-yellow-50 border-amber-300' 
-                                : isSavingThrow 
-                                  ? 'from-purple-50 to-amber-50 border-purple-200/50'
-                                  : 'from-amber-50/50 to-orange-50/30 border-amber-200/50';
-                              
-                              return (
-                                <div 
-                                  key={ability} 
-                                  className={`p-3 bg-gradient-to-br ${colorClass} rounded-xl border`}
-                                >
-                                  {/* Ability Header */}
-                                  <div className="flex items-center justify-between mb-2">
-                                    <div className="flex items-center gap-2">
-                                      {isPrimary ? (
-                                        <Target className="w-4 h-4 text-amber-600" />
-                                      ) : isSavingThrow ? (
-                                        <Shield className="w-4 h-4 text-purple-600" />
-                                      ) : (
-                                        <Dices className="w-4 h-4 text-amber-600" />
-                                      )}
-                                      <div>
-                                        <span className="text-xs font-bold text-amber-800 uppercase tracking-wide">{ABILITY_NAMES[ability]}</span>
-                                      </div>
-                                    </div>
-                                    <div className="flex gap-1">
-                                      {isPrimary && (
-                                        <span className="text-[10px] font-bold text-amber-600 bg-amber-100 px-1.5 py-0.5 rounded">PRIMARY</span>
-                                      )}
-                                      {isSavingThrow && (
-                                        <span className="text-[10px] font-bold text-purple-600 bg-purple-100 px-1.5 py-0.5 rounded">SAVE</span>
-                                      )}
-                                    </div>
-                                  </div>
-                                  
-                                  {/* Score Display & Controls */}
-                                  <div className="flex items-center justify-center gap-2 mb-2">
-                                    {draft.abilityMethod === 'standard' ? (
-                                      <div className="flex gap-1 flex-wrap justify-center">
-                                        {STANDARD_ARRAY.map((arrVal) => {
-                                          const isUsed = Object.values(standardArrayAssignments).includes(arrVal) && 
-                                                         standardArrayAssignments[ability] !== arrVal;
-                                          const isSelected = standardArrayAssignments[ability] === arrVal;
-                                          return (
-                                            <Button
-                                              key={arrVal}
-                                              variant={isSelected ? "default" : "outline"}
-                                              size="sm"
-                                              disabled={isUsed}
-                                              onClick={() => assignStandardArray(ability, arrVal)}
-                                              className={`w-8 h-8 p-0 text-xs ${isUsed ? 'opacity-30' : ''} ${isSelected ? 'bg-amber-600 hover:bg-amber-700 border-amber-600' : 'border-amber-300 text-amber-800'}`}
-                                            >
-                                              {arrVal}
-                                            </Button>
-                                          );
-                                        })}
-                                      </div>
-                                    ) : (
-                                      <>
-                                        <Button
-                                          variant="outline"
-                                          size="icon"
-                                          disabled={draft.abilityMethod === 'pointbuy' ? val <= 1 : val <= 3}
-                                          onClick={() => updateDraft({ [ability]: val - 1 })}
-                                          className="h-8 w-8 border-amber-300 text-amber-800"
-                                        >-</Button>
-                                        <div className={`w-14 h-14 rounded-xl bg-gradient-to-br border-2 flex flex-col items-center justify-center shadow-inner ${
-                                          val < 8 ? 'from-red-100 to-red-50 border-red-300' : 
-                                          val > 15 ? 'from-green-100 to-green-50 border-green-300' : 
-                                          'from-amber-100 to-amber-50 border-amber-300'
-                                        }`}>
-                                          <span className={`font-display text-xl ${val < 8 ? 'text-red-900' : val > 15 ? 'text-green-900' : 'text-amber-900'}`}>{val}</span>
-                                        </div>
-                                        <Button
-                                          variant="outline"
-                                          size="icon"
-                                          disabled={draft.abilityMethod === 'pointbuy' ? !canIncreaseAbility(ability) : val >= 20}
-                                          onClick={() => updateDraft({ [ability]: val + 1 })}
-                                          className="h-8 w-8 border-amber-300 text-amber-800"
-                                        >+</Button>
-                                      </>
-                                    )}
-                                  </div>
-                                  
-                                  {/* Modifier Display */}
-                                  <div className="text-center">
-                                    <p className={`text-sm font-bold ${
-                                      mod > 0 ? 'text-green-700' :
-                                      mod < 0 ? 'text-red-600' :
-                                      'text-amber-700'
-                                    }`}>
-                                      Modifier: {mod >= 0 ? `+${mod}` : mod}
-                                    </p>
-                                    {draft.abilityMethod === 'pointbuy' && (
-                                      <p className={`text-xs ${(POINT_BUY_COSTS[val] || 0) < 0 ? 'text-green-600' : 'text-amber-600'}`}>
-                                        {(POINT_BUY_COSTS[val] || 0) < 0 ? `Refund: ${Math.abs(POINT_BUY_COSTS[val])} pts` : `Cost: ${POINT_BUY_COSTS[val] || 0} pts`}
-                                      </p>
-                                    )}
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
-                          
-                          {/* Summary Section with Full Breakdown */}
-                          {(() => {
-                            // Calculate racial bonuses for summary
-                            const getRacialBonusForSummary = (ability: string): number => {
-                              if (!draft.race?.asi) return 0;
-                              let bonus = 0;
-                              const abilityLower = ability.toLowerCase();
-                              const abilityMap: Record<string, string[]> = {
-                                'str': ['strength', 'str'],
-                                'dex': ['dexterity', 'dex'],
-                                'con': ['constitution', 'con'],
-                                'int': ['intelligence', 'int'],
-                                'wis': ['wisdom', 'wis'],
-                                'cha': ['charisma', 'cha']
-                              };
-                              const validNames = abilityMap[abilityLower] || [];
-                              draft.race.asi.forEach(asi => {
-                                asi.attributes.forEach(attr => {
-                                  const attrLower = attr.toLowerCase();
-                                  if (validNames.some(name => attrLower.includes(name))) {
-                                    bonus += asi.value;
-                                  }
-                                });
-                              });
-                              return bonus;
-                            };
-                            
-                            return (
-                              <div className="space-y-3">
-                                <h3 className="text-sm font-bold text-amber-900 uppercase tracking-wide flex items-center gap-2">
-                                  <div className="w-1.5 h-4 bg-amber-600 rounded-full"></div>
-                                  Final Scores (Base + Racial Bonus)
-                                </h3>
-                                <div className="grid grid-cols-6 gap-2">
-                                  {['str', 'dex', 'con', 'int', 'wis', 'cha'].map((ability) => {
-                                    const baseVal = draft[ability as keyof CharacterDraft] as number;
-                                    const racialBonus = getRacialBonusForSummary(ability);
-                                    const finalVal = baseVal + racialBonus;
-                                    const mod = Math.floor((finalVal - 10) / 2);
-                                    
-                                    return (
-                                      <div key={ability} className="text-center p-2 bg-amber-50/80 rounded-lg border border-amber-200/50">
-                                        <div className="text-xs font-bold text-amber-700 uppercase">{ability}</div>
-                                        
-                                        {/* Show breakdown: base + racial = final */}
-                                        {racialBonus > 0 ? (
-                                          <>
-                                            <div className="text-[10px] text-amber-600">
-                                              {baseVal} <span className="text-emerald-600">+{racialBonus}</span>
-                                            </div>
-                                            <div className="text-lg font-display text-amber-900">{finalVal}</div>
-                                          </>
-                                        ) : (
-                                          <div className="text-lg font-display text-amber-900">{finalVal}</div>
-                                        )}
-                                        
-                                        <div className={`text-sm font-bold ${mod >= 0 ? 'text-green-600' : 'text-red-600'}`}>
-                                          {mod >= 0 ? `+${mod}` : mod}
-                                        </div>
-                                      </div>
-                                    );
-                                  })}
-                                </div>
-                              </div>
-                            );
-                          })()}
-                        </div>
-                      </CardContent>
-                    </Card>
-                  </ScrollArea>
-                </div>
-              </div>
-            </div>
+                {ancestry.flexibleBonuses.map((b,i)=><p className="text-sm mb-2" key={i}>Choose +{b.amount} for {b.count} additional abilities using Customize bonuses.</p>)}
+                {customBonuses && <p className="text-sm mb-2">Custom bonuses replace the defaults. You can use house rules here.</p>}
+                <div className="score-row text-xs font-bold">{["Ability","Base","Bonus","Total","Mod"].map(label=><span key={label}>{label}</span>)}</div>
+                {abilities.map(key=>{
+                  const options = draft.abilityMethod==="standard"?STANDARD_ARRAY:Array.from({length:draft.abilityMethod==="manual"?20:8},(_,i)=>i+(draft.abilityMethod==="manual"?1:8));
+                  return <div key={key} className="score-row border-t border-amber-900/20">
+                    <strong><span className="sm:hidden uppercase">{key}</span><span className="hidden sm:inline">{ABILITY_NAMES[key]}</span></strong>
+                    <select aria-label={ABILITY_NAMES[key]+" base"} value={draft[key]} onChange={e=>draft.abilityMethod==="standard"?assignStandardArray(key,+e.target.value):updateDraft({[key]:+e.target.value})}>
+                      {options.map(n=><option key={n} disabled={draft.abilityMethod==="pointbuy" && POINT_BUY_COSTS[n]-POINT_BUY_COSTS[draft[key]]>getPointsRemaining()}>{n}</option>)}
+                    </select>
+                    {customBonuses?<select aria-label={ABILITY_NAMES[key]+" bonus"} value={bonuses[key]} onChange={e=>setCustomBonuses({...customBonuses,[key]:+e.target.value})}>
+                      {[-2,-1,0,1,2,3,4,5].map(n=><option key={n}>{n}</option>)}
+                    </select>:<span>{bonuses[key]>0?"+":""}{bonuses[key]}</span>}
+                    <strong className="text-lg">{scores[key]}</strong><span>{getMod(scores[key])}</span>
+                  </div>;
+                })}
+              </Card>
+            </section>
           )}
+
 
           {/* Step 6: Skills */}
           {STEPS[step].id === 'skills' && (() => {
@@ -3446,7 +2843,7 @@ export default function CharacterCreator() {
             const classSkillsToChoose = classOptions?.choose || 0;
             
             const backgroundSlug = draft.background?.slug?.toLowerCase() || '';
-            const backgroundSkills = BACKGROUND_SKILLS[backgroundSlug] || [];
+            const backgroundSkills = backgroundIds;
             
             const selectedClassSkills = Object.entries(draft.skills)
               .filter(([skillId, skill]) => skill.proficient && !backgroundSkills.includes(skillId))
@@ -3475,7 +2872,7 @@ export default function CharacterCreator() {
             };
             
             const getAbilityMod = (ability: string) => {
-              const score = draft[ability as keyof CharacterDraft] as number || 10;
+              const score = scores[ability as Ability];
               return Math.floor((score - 10) / 2);
             };
             
@@ -3543,7 +2940,7 @@ export default function CharacterCreator() {
                       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                         {Object.entries(groupedSkills).map(([ability, skills]) => {
                           const { name: abilityName, color } = abilityLabels[ability];
-                          const abilityScore = draft[ability as keyof CharacterDraft] as number || 10;
+                          const abilityScore = scores[ability as Ability];
                           const abilityMod = Math.floor((abilityScore - 10) / 2);
                           
                           return (
@@ -3756,10 +3153,10 @@ export default function CharacterCreator() {
                 <p className="text-muted-foreground">Choose your languages and review your starting equipment.</p>
               </div>
 
-              <div className="flex-1 flex gap-6 min-h-0">
+              <div className="builder-columns">
                 {/* Left Panel - Language Selection */}
-                <div className="w-96 flex-shrink-0">
-                  <ScrollArea className="h-[calc(100vh-280px)]">
+                <div className="picker">
+                  <ScrollArea className="details">
                     <div className="space-y-4 pr-4">
                       {/* Language Slots Header */}
                       {totalChoices > 0 && (
@@ -3972,7 +3369,7 @@ export default function CharacterCreator() {
 
                 {/* Right Panel - Inventory Review */}
                 <div className="flex-1 min-w-0">
-                  <ScrollArea className="h-[calc(100vh-280px)]">
+                  <ScrollArea className="details">
                     <Card className="parchment h-full">
                       <CardContent className="p-6">
                         <h2 className="text-xl font-display text-amber-900 mb-4 flex items-center gap-2">
@@ -4111,31 +3508,7 @@ export default function CharacterCreator() {
 
           {/* Step 7: Review - Official D&D 5e Character Sheet with Dark Glass Styling */}
           {STEPS[step].id === 'review' && (() => {
-            // Calculate racial ability bonuses from the asi array
-            const getRacialBonus = (ability: string): number => {
-              if (!draft.race?.asi) return 0;
-              let bonus = 0;
-              const abilityLower = ability.toLowerCase();
-              const abilityMap: Record<string, string[]> = {
-                'str': ['strength', 'str'],
-                'dex': ['dexterity', 'dex'],
-                'con': ['constitution', 'con'],
-                'int': ['intelligence', 'int'],
-                'wis': ['wisdom', 'wis'],
-                'cha': ['charisma', 'cha']
-              };
-              const validNames = abilityMap[abilityLower] || [];
-              draft.race.asi.forEach(asi => {
-                asi.attributes.forEach(attr => {
-                  const attrLower = attr.toLowerCase();
-                  if (validNames.some(name => attrLower.includes(name))) {
-                    bonus += asi.value;
-                  }
-                });
-              });
-              return bonus;
-            };
-            
+
             // Calculate final ability scores with racial bonuses
             const finalStr = draft.str + getRacialBonus('str');
             const finalDex = draft.dex + getRacialBonus('dex');
@@ -4162,18 +3535,7 @@ export default function CharacterCreator() {
             const level1HP = hitDieValue + conMod;
             
             // Calculate total HP for levels > 1 using stored rolls
-            const calculateTotalHP = () => {
-              if (characterLevel === 1) return Math.max(1, level1HP);
-              // Level 1 gets max, subsequent levels use the stored rolls + CON mod each (min 1 per level per PHB)
-              let totalHP = Math.max(1, level1HP);
-              const rolls = draft.hpRolls || [];
-              for (let i = 0; i < characterLevel - 1; i++) {
-                const roll = rolls[i] || Math.ceil(hitDieValue / 2) + 1; // Use average if no roll stored
-                totalHP += Math.max(1, roll + conMod); // Minimum 1 HP per level
-              }
-              return totalHP;
-            };
-            const maxHP = calculateTotalHP();
+            const maxHP = startingHP(hitDieValue,characterLevel,conMod,draft.hpRolls);
             
             // Hit Dice display (e.g., "5d10" for level 5 Fighter)
             const dieType = hitDieMatch ? `d${hitDieMatch[1]}` : 'd8';
@@ -4230,30 +3592,10 @@ export default function CharacterCreator() {
             const speed = Math.max(0, baseSpeed - armorStrPenalty);
             const initiative = dexMod;
             
-            // Check if proficient in Perception (will be calculated after skills are defined)
-            const classSkillsTextPrecheck = (draft.dndClass?.prof_skills || '').toLowerCase();
-            const bgSkillsTextPrecheck = (draft.background?.skill_proficiencies || '').toLowerCase();
-            const allSkillsPrecheck = classSkillsTextPrecheck + ' ' + bgSkillsTextPrecheck;
-            const isPerceptionProficient = allSkillsPrecheck.includes('perception');
+            const isPerceptionProficient = trained.some(s=>s.id==="perception");
             const passivePerception = 10 + wisMod + (isPerceptionProficient ? profBonus : 0);
             
-            // Parse languages
-            const parseKnownLanguages = () => {
-              const langs: string[] = [];
-              if (draft.race?.languages) {
-                ALL_LANGUAGES.forEach(lang => {
-                  if (draft.race?.languages?.toLowerCase().includes(lang.toLowerCase()) && !langs.includes(lang)) {
-                    langs.push(lang);
-                  }
-                });
-              }
-              return langs;
-            };
-            const knownLangs = parseKnownLanguages();
-            const classLangs: string[] = [];
-            if (draft.dndClass?.name.toLowerCase() === 'druid') classLangs.push('Druidic');
-            if (draft.dndClass?.name.toLowerCase() === 'rogue') classLangs.push("Thieves' Cant");
-            const allLangs = Array.from(new Set([...knownLangs, ...classLangs, ...draft.selectedLanguages]));
+
             
             const savingThrows = draft.dndClass?.prof_saving_throws || '';
             
@@ -4472,19 +3814,23 @@ export default function CharacterCreator() {
             const armorProfs = draft.dndClass?.prof_armor || 'None';
             const toolProfs = draft.dndClass?.prof_tools || draft.background?.tool_proficiencies || 'None';
             
-            const classSkillsText = (draft.dndClass?.prof_skills || '').toLowerCase();
-            const bgSkillsText = (draft.background?.skill_proficiencies || '').toLowerCase();
-            const allSkillsText = classSkillsText + ' ' + bgSkillsText;
+
             
             const cleanMarkdown = (text: string) => {
               return text.replace(/###\s*/g, '').replace(/\*\*\*/g, '').replace(/\*\*/g, '').replace(/\*/g, '').replace(/__/g, '').replace(/_/g, ' ').trim();
             };
             
             return (
-            <div className="h-full flex animate-in fade-in gap-4">
+            <div className="flex flex-col h-full gap-3">
+              <div className="flex gap-1 flex-wrap justify-center">
+                {["Summary","Features",...(isSpellcaster?["Spells"]:[]),"Inventory","Story"].map(tab=>
+                  <button key={tab} aria-pressed={review===tab} onClick={()=>{setReview(tab);document.querySelector(".builder-body")?.scrollTo(0,0)}}
+                    className={"text-sm rounded-md px-2 py-1.5 "+(review===tab?"text-primary-foreground bg-primary":"border border-primary/30")}>{tab}</button>)}
+              </div>
+            <div className={"builder-columns review "+(review==="Summary"?"":"focused")}>
               {/* Left Sidebar - Character Summary */}
-              <div className="w-80 flex-shrink-0">
-                <ScrollArea className="h-[calc(100vh-200px)]">
+              <div className="picker">
+                <ScrollArea className="details">
                   <div className="space-y-3 pr-2">
                     {/* Character Identity Card */}
                     <Card className="parchment-light border-amber-300">
@@ -4493,7 +3839,7 @@ export default function CharacterCreator() {
                           <h2 className="text-2xl font-display text-amber-900">{draft.name || 'Unnamed Hero'}</h2>
                           <p className="text-amber-700 text-sm">
                             {draft.gender && `${draft.gender.charAt(0).toUpperCase() + draft.gender.slice(1)} `}
-                            {draft.race?.name} {draft.dndClass?.name}
+                            {story.customLineage || draft.race?.subraces.find(r=>r.slug===draft.subrace)?.name || draft.race?.name} {draft.dndClass?.name} {story.customSubclass}
                           </p>
                           {draft.background && (
                             <Badge className="mt-1 bg-amber-200 text-amber-800 border-amber-400 text-xs">
@@ -4671,8 +4017,9 @@ export default function CharacterCreator() {
               
               {/* Main Content Area */}
               <div className="flex-1 min-w-0">
-                <ScrollArea className="h-[calc(100vh-200px)]">
+                <ScrollArea key={review} className="details">
                   <div className="space-y-4 pr-2">
+                    {review==="Summary" && <>
                     {/* Skills Section - Expanded with descriptions */}
                     <Card className="parchment-light border-amber-300">
                       <CardContent className="p-4">
@@ -4683,7 +4030,7 @@ export default function CharacterCreator() {
                         </h3>
                         <div className="space-y-1">
                           {SKILLS.map((skill) => {
-                            const isProficient = allSkillsText.includes(skill.name.toLowerCase());
+                            const isProficient = trained.some(s=>s.name===skill.name);
                             const total = skill.mod + (isProficient ? profBonus : 0);
                             return (
                               <Tooltip key={skill.name}>
@@ -4965,6 +4312,8 @@ export default function CharacterCreator() {
                       </CardContent>
                     </Card>
                     
+                    </>}
+                    {review==="Features" && <>
                     {/* Features & Traits */}
                     <Card className="parchment-light border-amber-300">
                       <CardContent className="p-4">
@@ -4986,7 +4335,7 @@ export default function CharacterCreator() {
                                     <p><span className="text-amber-900 font-medium">Vision:</span> {draft.race.vision.split('.')[0]}</p>
                                   )}
                                   {draft.race.asi_desc && (
-                                    <p><span className="text-green-700 font-medium">Ability Scores:</span> {cleanMarkdown(draft.race.asi_desc)}</p>
+                                    <p><span className="text-green-700 font-medium">Ability Scores:</span> {abilities.filter(k=>bonuses[k]).map(k=>k.toUpperCase()+" "+(bonuses[k]>0?"+":"")+bonuses[k]).join(", ") || "None"}</p>
                                   )}
                                   {draft.race.traits && (
                                     <details className="mt-2">
@@ -5048,87 +4397,11 @@ export default function CharacterCreator() {
                                     return null;
                                   })()}
                                   
-                                  {/* Parsed Class Abilities with Details */}
-                                  {draft.dndClass.desc && (() => {
-                                    const parseClassAbilities = (desc: string) => {
-                                      const abilities: Array<{
-                                        name: string;
-                                        description: string;
-                                        actionType?: string;
-                                        uses?: string;
-                                      }> = [];
-                                      
-                                      const sections = desc.split(/\n###\s+|\n##\s+|\n\*\*([^*]+)\*\*\n/).filter(s => s.trim());
-                                      
-                                      for (const section of sections) {
-                                        const lines = section.split('\n');
-                                        const title = lines[0]?.trim().replace(/^\*\*|\*\*$/g, '');
-                                        if (!title || title.length < 3 || title.length > 50) continue;
-                                        
-                                        const body = lines.slice(1).join('\n').trim();
-                                        if (!body || body.length < 20) continue;
-                                        
-                                        let actionType: string | undefined;
-                                        const lowerBody = body.toLowerCase();
-                                        if (/\bbonus action\b/.test(lowerBody)) actionType = 'Bonus Action';
-                                        else if (/\bas a reaction\b/.test(lowerBody)) actionType = 'Reaction';
-                                        else if (/\bas an action\b|\buse your action\b|\byour action to\b/.test(lowerBody)) actionType = 'Action';
-                                        
-                                        let uses: string | undefined;
-                                        if (/once (per|before a).*long rest/i.test(body)) uses = '1/Long Rest';
-                                        else if (/once (per|before a).*short( or long)? rest/i.test(body)) uses = '1/Short Rest';
-                                        else if (/number of times equal to your (\w+) modifier/i.test(body)) {
-                                          const modMatch = body.match(/number of times equal to your (\w+) modifier/i);
-                                          uses = modMatch ? `${modMatch[1].substring(0, 3).toUpperCase()} mod/Rest` : 'Mod/Rest';
-                                        }
-                                        else if (/\bat will\b/i.test(body)) uses = 'At Will';
-                                        
-                                        abilities.push({
-                                          name: title,
-                                          description: cleanMarkdown(body),
-                                          actionType,
-                                          uses
-                                        });
-                                      }
-                                      
-                                      return abilities.slice(0, 12);
-                                    };
-                                    
-                                    const abilities = parseClassAbilities(draft.dndClass.desc);
-                                    
-                                    if (abilities.length === 0) return null;
-                                    
-                                    return (
-                                      <div className="mt-3 pt-2 border-t border-blue-200">
-                                        <div className="font-medium text-blue-800 mb-2">Class Abilities</div>
-                                        <div className="space-y-2 max-h-80 overflow-y-auto">
-                                          {abilities.map((ability, idx) => (
-                                            <details key={idx} className="bg-blue-100 rounded-lg border border-blue-200" data-testid={`ability-${ability.name.toLowerCase().replace(/\s+/g, '-')}`}>
-                                              <summary className="p-2 cursor-pointer hover:bg-blue-200/50 flex items-center justify-between">
-                                                <span className="font-medium text-blue-900">{ability.name}</span>
-                                                <div className="flex items-center gap-1.5">
-                                                  {ability.actionType && (
-                                                    <Badge className={`text-[10px] px-1.5 ${
-                                                      ability.actionType === 'Action' ? 'bg-red-200 text-red-800' :
-                                                      ability.actionType === 'Bonus Action' ? 'bg-orange-200 text-orange-800' :
-                                                      'bg-cyan-200 text-cyan-800'
-                                                    }`}>{ability.actionType}</Badge>
-                                                  )}
-                                                  {ability.uses && (
-                                                    <Badge className="bg-green-200 text-green-800 text-[10px] px-1.5">{ability.uses}</Badge>
-                                                  )}
-                                                </div>
-                                              </summary>
-                                              <div className="p-2 border-t border-blue-200 bg-blue-50 text-xs text-amber-700 whitespace-pre-wrap max-h-40 overflow-y-auto">
-                                                {ability.description}
-                                              </div>
-                                            </details>
-                                          ))}
-                                        </div>
-                                      </div>
-                                    );
-                                  })()}
-                                  
+                                  {classAbilities.map(ability=>
+                                    <details key={ability.id} className="bg-blue-100 rounded p-2">
+                                      <summary className="cursor-pointer text-blue-900">{ability.name} · Level {ability.level}</summary>
+                                      <p className="mt-1">{ability.description}</p>
+                                    </details>)}
                                   {/* Accumulated features from all levels */}
                                   {draft.dndClass.parsedTable && draft.dndClass.parsedTable.headers.length > 0 && characterLevel > 1 && (() => {
                                     const featureIdx = draft.dndClass.parsedTable.headers.findIndex(h => h.toLowerCase().includes('feature'));
@@ -5222,7 +4495,12 @@ export default function CharacterCreator() {
                       </CardContent>
                     </Card>
                     
+                    </>}
+                    {review==="Spells" && <>
                     {/* Spells & Cantrips Section - For Spellcasting Classes */}
+                    {!classSpells.length && <div className="p-5 border border-primary/30 rounded-lg">
+                      {loadingSpells?"Loading spells…":!maxSpellLevel && !hasCantrips?"Spellcasting unlocks at a later level.":<>No spells available for this class. <Button onClick={()=>reloadSpells()}>Retry</Button></>}
+                    </div>}
                     {isSpellcaster && classSpells.length > 0 && (
                       <Card className="parchment-light border-amber-300">
                         <CardContent className="p-4">
@@ -5283,17 +4561,17 @@ export default function CharacterCreator() {
                             )}
                             {isFullCaster && (
                               <div className="mt-2 pt-2 border-t border-indigo-200 text-xs text-indigo-500 text-center">
-                                Max spell level at current level: {getMaxSpellLevelForFullCaster(characterLevel)}
+                                Max spell level at current level: {maxSpellLevel}
                               </div>
                             )}
                             {isPactCaster && (
                               <div className="mt-2 pt-2 border-t border-indigo-200 text-xs text-indigo-500 text-center">
-                                Max spell level: {getMaxSpellLevelForPactCaster(characterLevel)} (Pact Magic - max 5th level)
+                                Max spell level: {maxSpellLevel} (Pact Magic - max 5th level)
                               </div>
                             )}
                             {isHalfCaster && (classSlug === 'artificer' || characterLevel >= 2) && (
                               <div className="mt-2 pt-2 border-t border-indigo-200 text-xs text-indigo-500 text-center">
-                                Max spell level at current level: {getMaxSpellLevelForHalfCaster(characterLevel)} (Half-caster progression)
+                                Max spell level at current level: {maxSpellLevel} (Half-caster progression)
                               </div>
                             )}
                           </div>
@@ -5314,7 +4592,7 @@ export default function CharacterCreator() {
                                   </Badge>
                                 </div>
                                 <div className="space-y-2 max-h-80 overflow-y-auto">
-                                  {cantrips.slice(0, 30).map((spell: DndSpell, idx: number) => {
+                                  {cantrips.map((spell: DndSpell, idx: number) => {
                                     const spellId = spell.name;
                                     const isSelected = draft.selectedCantrips.includes(spellId);
                                     const canSelect = isSelected || selectedCount < maxCantrips;
@@ -5340,7 +4618,7 @@ export default function CharacterCreator() {
                                             disabled={!canSelect && !isSelected}
                                             className="border-amber-400 data-[state=checked]:bg-green-600" 
                                           />
-                                          <span className="font-medium text-amber-900 flex-1">{spell.name}</span>
+                                          <span className="font-medium text-amber-900 flex-1">{spell.name} {Number(spell.level)>0 && "· Lv "+spell.level}</span>
                                           <div className="flex items-center gap-2 text-xs">
                                             {damage && <Badge className="bg-red-200 text-red-800 text-[10px] px-1">{damage}</Badge>}
                                             <span className="text-amber-600">{spell.school}</span>
@@ -5373,8 +4651,8 @@ export default function CharacterCreator() {
                           
                           {/* Level 1 Spells */}
                           {(() => {
-                            const level1Spells = classSpells.filter((s: DndSpell) => s.level === 1 || s.level === '1');
-                            if (level1Spells.length === 0) return null;
+                            const leveledSpells = classSpells.filter((s: DndSpell) => Number(s.level)>0);
+                            if (leveledSpells.length === 0) return null;
                             const maxSpells = getMaxPreparedSpells(classSlug, characterLevel, {
                               int: finalInt,
                               wis: finalWis,
@@ -5385,13 +4663,14 @@ export default function CharacterCreator() {
                               <div>
                                 <div className="flex items-center gap-2 mb-2">
                                   <Sparkles className="w-4 h-4 text-blue-600" />
-                                  <span className="font-bold text-amber-800">Select 1st Level Spells</span>
+                                  <span className="font-bold text-amber-800">Select spells</span>
                                   <Badge className={`text-xs ${selectedCount >= maxSpells ? 'bg-green-200 text-green-800' : 'bg-blue-200 text-blue-800'}`}>
                                     {selectedCount}/{maxSpells} selected
                                   </Badge>
                                 </div>
+                                <Input type="search" aria-label="Search spells" placeholder="Search spells…" value={spellFilter} onChange={e=>setSpellFilter(e.target.value)} className="mb-2 bg-white text-amber-950"/>
                                 <div className="space-y-2 max-h-80 overflow-y-auto">
-                                  {level1Spells.slice(0, 30).map((spell: DndSpell, idx: number) => {
+                                  {leveledSpells.filter(spell=>spell.name.toLowerCase().includes(spellFilter.toLowerCase())).map((spell: DndSpell, idx: number) => {
                                     const spellId = spell.name;
                                     const isSelected = draft.selectedSpells.includes(spellId);
                                     const canSelect = isSelected || selectedCount < maxSpells;
@@ -5402,7 +4681,7 @@ export default function CharacterCreator() {
                                     const healing = healMatch ? healMatch[1] : null;
                                     
                                     return (
-                                      <div key={idx} className={`bg-blue-50 rounded-lg border ${isSelected ? 'border-green-400 bg-green-50' : 'border-blue-200'}`} data-testid={`spell-level1-${spell.slug || spell.name.toLowerCase().replace(/\s+/g, '-')}`}>
+                                      <div key={idx} className={`bg-blue-50 rounded-lg border ${isSelected ? 'border-green-400 bg-green-50' : 'border-blue-200'}`} data-testid={`spell-level${spell.level}-${spell.slug || spell.name.toLowerCase().replace(/\s+/g, '-')}`}>
                                         <div 
                                           className={`p-2 flex items-center gap-3 ${canSelect ? 'cursor-pointer hover:bg-blue-100' : 'opacity-50'}`}
                                           onClick={() => {
@@ -5419,7 +4698,7 @@ export default function CharacterCreator() {
                                             disabled={!canSelect && !isSelected}
                                             className="border-blue-400 data-[state=checked]:bg-green-600" 
                                           />
-                                          <span className="font-medium text-amber-900 flex-1">{spell.name}</span>
+                                          <span className="font-medium text-amber-900 flex-1">{spell.name} {Number(spell.level)>0 && "· Lv "+spell.level}</span>
                                           <div className="flex items-center gap-2 text-xs">
                                             {damage && <Badge className="bg-red-200 text-red-800 text-[10px] px-1">{damage}</Badge>}
                                             {healing && <Badge className="bg-green-200 text-green-800 text-[10px] px-1">Heal: {healing}</Badge>}
@@ -5463,6 +4742,8 @@ export default function CharacterCreator() {
                       </Card>
                     )}
                     
+                    </>}
+                    {review==="Inventory" && <>
                     {/* Equipment & Inventory Section */}
                     <Card className="parchment-light border-amber-300">
                       <CardContent className="p-4">
@@ -5894,6 +5175,8 @@ export default function CharacterCreator() {
                       </CardContent>
                     </Card>
                     
+                    </>}
+                    {review==="Story" && <>
                     {/* Personality */}
                     <Card className="parchment-light border-amber-300">
                       <CardContent className="p-4">
@@ -5901,19 +5184,13 @@ export default function CharacterCreator() {
                           Personality
                         </h3>
                         <div className="grid grid-cols-2 gap-4">
-                          {[
-                            { name: 'Personality Traits', placeholder: 'Choose from background options...' },
-                            { name: 'Ideals', placeholder: 'Choose from background options...' },
-                            { name: 'Bonds', placeholder: 'Choose from background options...' },
-                            { name: 'Flaws', placeholder: 'Choose from background options...' },
-                          ].map((field) => (
-                            <div key={field.name} className="space-y-1">
-                              <div className="text-xs text-amber-800 font-bold uppercase">{field.name}</div>
-                              <div className="bg-amber-50 rounded-lg p-2 border border-dashed border-amber-400 min-h-[60px]">
-                                <span className="text-amber-600 text-sm italic">{field.placeholder}</span>
-                              </div>
-                            </div>
-                          ))}
+                          {(["personalityTraits","ideals","bonds","flaws","backstory"] as const).map(key=>
+                            <label key={key} className={"text-amber-900 capitalize "+(key==="backstory"?"col-span-2":"")}>
+                              {key==="personalityTraits"?"Personality traits":key}
+                              <textarea aria-label={key} className="block w-full rounded border border-amber-400 p-2 bg-amber-50 text-sm"
+                                rows={key==="backstory"?4:2} maxLength={4000} value={story[key]}
+                                onChange={e=>setStory({...story,[key]:e.target.value})}/>
+                            </label>)}
                         </div>
                         {draft.background?.suggested_characteristics && (
                           <div className="mt-4 pt-3 border-t border-amber-300">
@@ -5925,42 +5202,17 @@ export default function CharacterCreator() {
                       </CardContent>
                     </Card>
                     
-                    {/* Death Saves */}
-                    <Card className="parchment-light border-amber-300">
-                      <CardContent className="p-4">
-                        <h3 className="text-sm font-bold text-amber-800 uppercase tracking-wide mb-3 border-b border-amber-300 pb-2">
-                          Death Saves
-                        </h3>
-                        <div className="flex justify-center gap-8">
-                          <div className="text-center">
-                            <div className="text-green-700 text-sm font-bold mb-2">Successes</div>
-                            <div className="flex gap-2">
-                              {[1,2,3].map(i => (
-                                <div key={i} className="w-6 h-6 rounded-full border-2 border-green-500 bg-amber-50"></div>
-                              ))}
-                            </div>
-                          </div>
-                          <div className="text-center">
-                            <div className="text-red-700 text-sm font-bold mb-2">Failures</div>
-                            <div className="flex gap-2">
-                              {[1,2,3].map(i => (
-                                <div key={i} className="w-6 h-6 rounded-full border-2 border-red-500 bg-amber-50"></div>
-                              ))}
-                            </div>
-                          </div>
-                        </div>
-                      </CardContent>
-                    </Card>
+                    </>}
                   </div>
                 </ScrollArea>
               </div>
-            </div>
+            </div></div>
             );
           })()}
         </div>
 
         {/* Footer Navigation */}
-        <div className="p-4 border-t border-[#8B4513]/20 bg-background/80 backdrop-blur flex justify-between">
+        <div className="p-2 sm:px-5 border-t border-primary/25 flex items-center gap-3 justify-between">
           <Button 
             variant="outline" 
             onClick={() => setStep(s => Math.max(0, s - 1))}
@@ -5970,6 +5222,7 @@ export default function CharacterCreator() {
             <ChevronLeft className="w-4 h-4 mr-2" /> Back
           </Button>
           
+          <span role="status" className="text-xs sm:text-sm text-center text-primary">{problems[step] || ("Step "+(step+1)+" of "+STEPS.length)}</span>
           {step < STEPS.length - 1 ? (
             <Button 
               onClick={() => setStep(s => Math.min(STEPS.length - 1, s + 1))}
@@ -5981,7 +5234,7 @@ export default function CharacterCreator() {
           ) : (
             <Button 
               onClick={handleSave}
-              disabled={createCharacterMutation.isPending || !draft.name || !draft.race || !draft.dndClass}
+              disabled={createCharacterMutation.isPending || firstIssue!==-1}
               className="bg-green-700 hover:bg-green-800"
               data-testid="button-create-character"
             >

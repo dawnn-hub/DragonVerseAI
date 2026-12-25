@@ -1,0 +1,108 @@
+import {getHexNeighbors,hexDistance,type CombatPosition as Hex} from "../combatAI";
+import type {HexCell,ObjectType} from "../mapEngine";
+import type {Battle} from "./battle";
+
+export type Cover=0|2|5|"total";
+export type SightMap={q:number;r:number;rows:string[];dark?:{playerRange:number;lights:(Hex&{radius:number})[]}};
+const barriers=new Set<ObjectType>(["boulder","ruins_wall","tent","shipwreck"]);
+const thick=new Set<ObjectType>(["tree_oak","tree_pine","rock_large","ruins_pillar","cave_stalagmite","statue","wagon"]);
+const low=new Set<ObjectType>(["tree_dead","rock_small","barrel","crate","well","altar","chest","cave_crystal"]);
+
+// Store one character per tile. Water can block walking without blocking sight.
+// Coordinates in the snapshot are relative to the encounter's origin.
+export function sightMap(cells:Iterable<Pick<HexCell,"q"|"r"|"object"|"isWalkable">>,origin:Hex):SightMap{
+  const tiles=Array.from(cells);
+  let q=Infinity,r=Infinity,right=-Infinity,bottom=-Infinity;
+  for(const h of tiles){
+    q=Math.min(q,h.q);r=Math.min(r,h.r);right=Math.max(right,h.q);bottom=Math.max(bottom,h.r);
+  }
+  if(!tiles.length)return {q:0,r:0,rows:[]};
+  const rows=Array.from({length:bottom-r+1},()=>Array<string>(right-q+1).fill("."));
+  for(const h of tiles){
+    const o=h.object;
+    rows[h.r-r][h.q-q]=barriers.has(o)||o==="door"&&!h.isWalkable?"#":thick.has(o)?"5":low.has(o)?"2":".";
+  }
+  return {q:q-origin.q,r:r-origin.r,rows:rows.map(row=>row.join(""))};
+}
+
+function tile(map:SightMap|undefined,q:number,r:number){
+  return map?.rows[r-map.r]?.[q-map.q];
+}
+function round(q:number,r:number){
+  const s=-q-r;
+  let x=Math.round(q),y=Math.round(r);
+  const dx=Math.abs(x-q),dy=Math.abs(y-r),dz=Math.abs(Math.round(s)-s);
+  if(dx>dy&&dx>dz)x=-y-Math.round(s);
+  else if(dy>dz)y=-x-Math.round(s);
+  return {q:x,r:y};
+}
+const same=(a:Hex,b:Hex)=>a.q===b.q&&a.r===b.r;
+
+// A hex boundary lies on a line where two cube coordinates differ by
+// an integer. Sample every open interval to include even short crossings.
+// For a ray lying exactly along an edge, evaluate both sides consistently.
+export function traceCover(map:SightMap|undefined,from:Hex,to:Hex,bodies:Hex[]=[]):Cover{
+  if(hexDistance(from,to)<=1)return 0;
+  const dq=to.q-from.q,dr=to.r-from.r;
+  const cuts=new Set([0,1]);
+  for(const n of [dq-dr,2*dq+dr,dq+2*dr].map(Math.abs))
+    for(let i=1;i<n;i++)cuts.add(i/n);
+  const times=[...cuts].sort((a,b)=>a-b);
+  const sides=[0,0];
+  for(let i=1;i<times.length;i++){
+    const t=(times[i-1]+times[i])/2;
+    for(let side=0;side<2;side++){
+      if(sides[side]===9)continue;
+      const e=side?1e-7:-1e-7;
+      const h=round(from.q+dq*t+e,from.r+dr*t+2*e);
+      if(same(h,from)||same(h,to))continue;
+      const cell=tile(map,h.q,h.r);
+      const rating=cell==="#"?9:cell==="5"?5:cell==="2"||bodies.some(p=>same(h,p))?2:0;
+      sides[side]=Math.max(sides[side],rating);
+    }
+  }
+  const clear=Math.min(...sides);
+  if(clear===9)return "total";
+  if(clear===5)return 5;
+  return clear===2||Math.max(...sides)===9?2:0;
+}
+
+export function coverBetween(b:Battle,from:Hex,to:Hex){
+  const bodies=[...b.frame.party,...b.frame.enemies].filter(a=>a.currentHp>0).map(a=>a.position);
+  if(b.frame.hp)bodies.push(b.position);
+  return traceCover(b.sight,from,to,bodies);
+}
+
+export function requirePath(b:Battle,from:Hex,to:Hex){
+  const cover=coverBetween(b,from,to);
+  if(cover==="total")throw new RangeError("Total cover blocks the target. Move to a clear angle.");
+  return cover;
+}
+
+// Spells that wrap around corners can reach a tile via an open path within
+// the radius. A solid wall with no short path around it still protects.
+export function spread(map:SightMap|undefined,center:Hex,feet:number){
+  const queue=[{...center,d:0}],seen=new Set([center.q+","+center.r]);
+  for(let i=0;i<queue.length;i++){
+    const p=queue[i];
+    if(p.d+5>feet)continue;
+    for(const h of getHexNeighbors(p.q,p.r)){
+      const key=h.q+","+h.r,cell=tile(map,h.q,h.r);
+      if(seen.has(key)||cell==="#"||map&&!cell)continue;
+      seen.add(key);queue.push({...h,d:p.d+5});
+    }
+  }
+  return (h:Hex)=>seen.has(h.q+","+h.r);
+}
+
+export function visible(observer:Set<string>,target:Set<string>){
+  if(observer.has("blinded")||observer.has("blindness")||target.has("hidden"))return false;
+  return target.has("faerie_fire")||!["invisible","invisibility","greater_invisibility"].some(k=>target.has(k));
+}
+
+// Darkness is evaluated at the target. A combatant in shadow can see
+// someone in torchlight even when the reverse is not true.
+export function litOrInRange(map:SightMap|undefined,from:Hex,to:Hex,range=map?.dark?.playerRange??0){
+  return !map?.dark||hexDistance(from,to)*5<=range||map.dark.lights.some(light=>
+    hexDistance(light,to)<=light.radius&&traceCover(map,light,to)!=="total");
+}

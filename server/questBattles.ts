@@ -1,0 +1,95 @@
+import {settleVictory} from "./innVictory";
+import type {Express,RequestHandler} from "express";
+import {randomInt,createHash} from "node:crypto";
+import {eq,and,asc,desc,gt,sql} from "drizzle-orm";
+import {characters,questBattles as battles,battleCommands as journal,weaponStrikes} from "@shared/schema";
+import {setup,envelope} from "@shared/rulesEngine/battle";
+import {advanceBattle,createBattle} from "./battleEngine";
+import {db} from "./storage";
+
+const fail=(status:number,message:string)=>Object.assign(new Error(message),{status});
+const die=(sides:number)=>randomInt(1,sides+1);
+const hash=(value:unknown)=>createHash("sha256").update(JSON.stringify(value)).digest("hex");
+
+export function registerBattles(app:Express,auth:RequestHandler){
+  const base="/api/threshold/:characterId/battles";
+  const handle:RequestHandler=async(req,res,next)=>{
+    const characterId=String(req.params.characterId);
+    const battleId=req.params.battleId?String(req.params.battleId):null;
+    try{
+      const init=battleId?null:setup.parse(req.body);
+      const cmd=battleId?envelope.parse(req.body):null;
+      const key=JSON.stringify([characterId,battleId,init?.requestId??cmd!.commandId]);
+      const fingerprint=hash(init??cmd);
+      const reply=await db.transaction(async tx=>{
+        const [hero]=await tx.select().from(characters).where(and(eq(characters.id,characterId),
+          eq(characters.userId,req.session.userId!))).for("update");
+        if(!hero) throw fail(404,"Character unavailable");
+        const [cached]=await tx.select().from(journal).where(eq(journal.key,key));
+        if(cached){
+          if(cached.fingerprint!==fingerprint) throw fail(409,"Command ID reused with different data");
+          return cached.result;
+        }
+        if(init){
+          const {battle,terrain,events}=createBattle(hero,init,die);
+          await tx.insert(battles).values({id:battle.id,characterId,state:battle,terrain});
+          const result={battle,events,checkpoint:init.checkpoint};
+          await tx.insert(journal).values({key,battleId:battle.id,revision:0,action:"start",fingerprint,result});
+          return result;
+        }
+        if(!cmd||!battleId) throw fail(400,"Missing command");
+        const [row]=await tx.select().from(battles).where(and(eq(battles.id,battleId),
+          eq(battles.characterId,characterId))).for("update");
+        if(!row) throw fail(404,"Encounter unavailable");
+        if(cmd.revision!==row.state.revision) throw fail(409,"Battle changed in another session");
+        const result=advanceBattle(row.state,row.terrain,hero,cmd.command,die);
+        if(cmd.command.kind==="drink"){
+          await tx.update(characters).set({inventory:hero.inventory}).where(eq(characters.id,characterId));
+        }else if(cmd.command.kind==="cast"||cmd.command.kind==="react"&&cmd.command.choice==="shield"){
+          await tx.update(characters).set({spells:hero.spells}).where(eq(characters.id,characterId));
+        }
+        if(result.phase==="won")await settleVictory(tx,hero,row.state);
+        await tx.update(battles).set({state:row.state}).where(eq(battles.id,battleId));
+        await tx.insert(journal).values({key,battleId,revision:result.revision,
+          action:cmd.command.kind,fingerprint,result});
+        if(result.strike) await tx.insert(weaponStrikes).values({
+          key:JSON.stringify([characterId,battleId,result.round,result.strike.slot]),characterId,fingerprint,result:result.strike
+        });
+        return result;
+      });
+      res.json(reply);
+    }catch(error){
+      if(error instanceof Error&&error.name==="ZodError") return void res.status(400).json({message:"Invalid battle command"});
+      next(error instanceof RangeError?fail(422,error.message):error);
+    }
+  };
+  app.post(base,auth,handle);
+  app.post(base+"/:battleId",auth,handle);
+  app.get(base,auth,async(req,res,next)=>{
+    try{
+      const quest=String(req.query.quest??"");
+      const [row]=await db.select({id:battles.id,phase:sql<string>`${battles.state}->>'phase'`,
+        round:sql<number>`(${battles.state}->>'round')::int`}).from(battles)
+        .innerJoin(characters,eq(characters.id,battles.characterId))
+        .where(and(eq(battles.characterId,req.params.characterId),eq(characters.userId,req.session.userId!),
+          sql`${battles.state}->>'quest' = ${quest}`,sql`${battles.state}->>'salt' IS NOT NULL`))
+        .orderBy(desc(battles.created)).limit(1);
+      res.set("Cache-Control","no-store").json(row&&!["lost","left","won"].includes(row.phase)?row:null);
+    }catch(e){next(e)}
+  });
+  app.get(base+"/:battleId",auth,async(req,res,next)=>{
+    try{
+      const [row]=await db.select({state:battles.state}).from(battles)
+        .innerJoin(characters,eq(characters.id,battles.characterId))
+        .where(and(eq(battles.id,req.params.battleId),eq(battles.characterId,req.params.characterId),
+          eq(characters.userId,req.session.userId!)));
+      if(!row) throw fail(404,"Encounter unavailable");
+      const since=Number(req.query.after??-1);
+      if(!Number.isSafeInteger(since)) throw fail(400,"Invalid revision");
+      const history=await db.select({revision:journal.revision,action:journal.action,result:journal.result})
+        .from(journal).where(and(eq(journal.battleId,row.state.id),gt(journal.revision,since)))
+        .orderBy(asc(journal.revision)).limit(100);
+      res.set("Cache-Control","no-store").json({battle:row.state,history:history.filter(e=>e.revision<=row.state.revision)});
+    }catch(e){next(e)}
+  });
+}

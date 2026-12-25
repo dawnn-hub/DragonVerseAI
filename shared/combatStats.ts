@@ -1,3 +1,4 @@
+import { startingHP } from "./characterBuild";
 import type { Character, EquipmentSlots, EquipmentItem, CharacterSpells, CharacterFeature, CharacterProficiencies, ClassFeatures } from './schema';
 import { SRD_WEAPONS } from './equipment';
 
@@ -94,7 +95,7 @@ export function calculateACWithBreakdown(character: Character): ACBreakdown {
     const itemCategory = (item.category || '').toLowerCase();
     const itemSubtype = (item.subtype || '').toLowerCase();
     
-    if (!armor && (itemCategory === 'armor' || itemType === 'armor' || 
+    if (!armor && !itemName.includes('shield') && (itemCategory === 'armor' || itemType === 'armor' || 
         itemSubtype.includes('armor') || 
         itemName.includes('leather') || itemName.includes('chain') || 
         itemName.includes('plate') || itemName.includes('mail') ||
@@ -305,14 +306,14 @@ export function calculateAC(character: Character): number {
 }
 
 // Calculate attack bonus for a weapon
-export function calculateAttackBonus(character: Character, weapon: EquipmentItem | null, isRanged: boolean = false): number {
+export function weaponModifiers(character: Character, weapon: EquipmentItem | null, isRanged=false) {
   const proficiencyBonus = getProficiencyBonus(character.level);
   const proficiencies = character.proficiencies as CharacterProficiencies | null;
   
   // Determine ability modifier
   let abilityMod: number;
   // Check both properties and description for finesse (inventory items may have it in description)
-  const weaponProps = (weapon?.properties || '').toLowerCase();
+  const weaponProps = String(weapon?.properties || '').toLowerCase();
   const weaponDesc = (weapon?.description || '').toLowerCase();
   const weaponName = (weapon?.name || '').toLowerCase();
   const isFinesse = weaponProps.includes('finesse') || weaponDesc.includes('finesse') ||
@@ -327,7 +328,7 @@ export function calculateAttackBonus(character: Character, weapon: EquipmentItem
     abilityMod = getAbilityMod(character.str);
   }
   
-  let attackBonus = abilityMod;
+  const ability = isRanged || (isFinesse && character.dex>character.str) ? "DEX" : "STR";
   
   // Add proficiency if proficient with weapon (PHB rules)
   const classLower = character.class.toLowerCase();
@@ -344,7 +345,8 @@ export function calculateAttackBonus(character: Character, weapon: EquipmentItem
     bard: { simple: true, martial: false, specific: ['hand crossbow', 'longsword', 'rapier', 'shortsword'] },
     monk: { simple: true, martial: false, specific: ['shortsword'] },
     druid: { simple: false, martial: false, specific: ['club', 'dagger', 'dart', 'javelin', 'mace', 'quarterstaff', 'scimitar', 'sickle', 'sling', 'spear'] },
-    warlock: { simple: false, martial: false, specific: ['dagger', 'dart', 'sling', 'quarterstaff', 'light crossbow'] },
+    warlock: { simple:true,martial:false,specific:[] },
+    artificer:{ simple:true,martial:false,specific:[] },
     sorcerer: { simple: false, martial: false, specific: ['dagger', 'dart', 'sling', 'quarterstaff', 'light crossbow'] },
     wizard: { simple: false, martial: false, specific: ['dagger', 'dart', 'sling', 'quarterstaff', 'light crossbow'] },
   };
@@ -406,48 +408,24 @@ export function calculateAttackBonus(character: Character, weapon: EquipmentItem
     isProficient = true;
   }
   
-  if (isProficient === true) {
-    attackBonus += proficiencyBonus;
-  }
-  
-  // Add magic bonus from weapon
-  if (weapon?.magicBonus) {
-    attackBonus += weapon.magicBonus;
-  }
-  if (weapon?.attackBonus) {
-    attackBonus += weapon.attackBonus;
-  }
-  
-  return attackBonus;
+  const base=[{name:ability,value:abilityMod},{name:"Enchantment",value:weapon?.magicBonus??0}];
+  const style=(character.classFeatures as ClassFeatures|null)?.fightingStyle?.toLowerCase();
+  const attack=[...base,{name:"Proficiency",value:isProficient?proficiencyBonus:0},
+    {name:"Weapon",value:weapon?.attackBonus??0},
+    {name:"Archery",value:isRanged&&style==="archery"?2:0}];
+  const damage=[...base];
+  if(weapon && style==="dueling" && !isRanged && !/two.handed/.test(weaponProps+" "+weaponDesc)
+    && !(character.inventory as EquipmentItem[]|null)?.some(i=>i.equipped && i.category==="weapon" && i.name!==weapon.name))
+    damage.push({name:"Dueling",value:2});
+  return {attack,damage,ability};
 }
 
-// Calculate damage bonus for a weapon
-export function calculateDamageBonus(character: Character, weapon: EquipmentItem | null, isRanged: boolean = false): number {
-  // Check both properties and description for finesse (inventory items may have it in description)
-  const weaponProps = (weapon?.properties || '').toLowerCase();
-  const weaponDesc = (weapon?.description || '').toLowerCase();
-  const weaponName = (weapon?.name || '').toLowerCase();
-  const isFinesse = weaponProps.includes('finesse') || weaponDesc.includes('finesse') ||
-    // Known finesse weapons by name
-    weaponName.includes('rapier') || weaponName.includes('dagger') || 
-    weaponName.includes('shortsword') || weaponName.includes('scimitar') ||
-    weaponName.includes('whip');
-  
-  let abilityMod: number;
-  if (isRanged || (isFinesse && getAbilityMod(character.dex) > getAbilityMod(character.str))) {
-    abilityMod = getAbilityMod(character.dex);
-  } else {
-    abilityMod = getAbilityMod(character.str);
-  }
-  
-  let damageBonus = abilityMod;
-  
-  // Add magic bonus
-  if (weapon?.magicBonus) {
-    damageBonus += weapon.magicBonus;
-  }
-  
-  return damageBonus;
+export function calculateAttackBonus(character: Character, weapon: EquipmentItem | null, isRanged=false) {
+  return weaponModifiers(character,weapon,isRanged).attack.reduce((n,m)=>n+m.value,0);
+}
+
+export function calculateDamageBonus(character: Character, weapon: EquipmentItem | null, isRanged=false) {
+  return weaponModifiers(character,weapon,isRanged).damage.reduce((n,m)=>n+m.value,0);
 }
 
 // Build a weapon lookup table from SRD_WEAPONS for faster access
@@ -570,7 +548,7 @@ export function getWeaponDamage(weapon: EquipmentItem | null, character: Charact
       if (character.level >= 5) return '1d6';
       return '1d4';
     }
-    return '1d4'; // Standard unarmed
+    return '1'; // Unarmed damage before Strength
   }
   
   // Check for explicit damage property (from schema.ts EquipmentItem)
@@ -717,13 +695,7 @@ export function calculateMaxHP(character: Character): number {
   
   const die = hitDie[classLower] || 8;
   
-  // Level 1: max hit die + CON mod
-  // Each level after: average roll + CON mod
-  const avgRoll = Math.floor(die / 2) + 1;
-  const hpAtLevel1 = die + conMod;
-  const hpFromLevels = (character.level - 1) * (avgRoll + conMod);
-  
-  return Math.max(1, hpAtLevel1 + hpFromLevels);
+  return startingHP(die, character.level, conMod, (character.backgroundDetails as {hpRolls?:number[]} | null)?.hpRolls);
 }
 
 // Calculate saving throw bonus
@@ -788,26 +760,25 @@ export interface CharacterCombatStats {
   passivePerception: number;
 }
 
+export function walkingSpeed(character:Character,edition:"2014"|"2024"="2014"){
+  const ancestry=[character.subrace,character.race].join(" ").toLowerCase().replace(/[-_]/g," ");
+  let speed=/wood elf/.test(ancestry)?35:edition==="2014"&&/dwarf|halfling|gnome|lightfoot|stout/.test(ancestry)?25:30;
+  const cls=character.class.toLowerCase(),level=character.level;
+  if(cls==="monk"||cls==="barbarian"){
+    const armor=calculateACWithBreakdown(character);
+    if(cls==="barbarian"&&level>=5&&armor.armorType!=="heavy")speed+=10;
+    if(cls==="monk"&&level>=2&&!armor.armorType&&!armor.shieldBonus)
+      speed+=10+5*[6,10,14,18].filter(tier=>level>=tier).length;
+  }
+  return speed;
+}
+
 export function getCharacterCombatStats(character: Character): CharacterCombatStats {
   const equipment = character.equipment as EquipmentSlots | null;
   const mainWeapon = equipment?.mainHand || null;
   
-  // Race-based speed
-  const raceSpeed: Record<string, number> = {
-    elf: 30, 'high elf': 30, 'wood elf': 35, 'dark elf': 30,
-    dwarf: 25, 'hill dwarf': 25, 'mountain dwarf': 25,
-    halfling: 25, lightfoot: 25, stout: 25,
-    human: 30, variant: 30,
-    dragonborn: 30,
-    gnome: 25, 'forest gnome': 25, 'rock gnome': 25,
-    'half-elf': 30,
-    'half-orc': 30,
-    tiefling: 30,
-  };
-  
-  const race = character.race?.toLowerCase() || 'human';
-  const speed = raceSpeed[race] || 30;
-  
+  const speed = walkingSpeed(character);
+
   // Calculate passive perception
   const wisMod = getAbilityMod(character.wis);
   const profBonus = getProficiencyBonus(character.level);

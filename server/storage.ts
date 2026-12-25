@@ -41,12 +41,11 @@ import {
   questBoard,
   thresholdSessions
 } from "@shared/schema";
-import { neon } from "@neondatabase/serverless";
-import { drizzle } from "drizzle-orm/neon-http";
+import { pool } from "./database";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { eq, desc, and, gte, or, ne } from "drizzle-orm";
 
-const sql = neon(process.env.DATABASE_URL!);
-const db = drizzle(sql);
+const db = drizzle(pool);
 
 export interface IStorage {
   // Users

@@ -1,3 +1,4 @@
+import {INN_BOSSES} from "@shared/innBosses";
 import type { 
   QuestBlock, 
   ZoneDefinition, 
@@ -335,9 +336,9 @@ function createBossSpec(bossId: string): BossSpec {
   ];
 
   return {
-    monsterId: config.monsterId!,
-    name: config.name!,
-    cr: config.cr!,
+    monsterId: bossId,
+    name: INN_BOSSES[bossId]?.name??config.name!,
+    cr: INN_BOSSES[bossId]?.cr??config.cr!,
     phases,
     lairActions,
     legendaryActions,
@@ -364,6 +365,20 @@ export function convertQuestTemplateToQuestBlock(template: QuestTemplate): Quest
     const nextZoneId = idx < template.zones.length - 1 ? `${template.id}_zone_${idx + 1}` : null;
     const prevZoneId = idx > 0 ? `${template.id}_zone_${idx - 1}` : null;
     const isBossZone = template.bossId && idx === template.zones.length - 1;
+    const sockets = createEncounterSockets(idx, zone.encounterDensity, !!isBossZone);
+    const hunt = template.objectives.find(o=>o.type==="kill");
+    const prey = ({
+      "Giant Spider":["spider","spiderling"],"Goblin":["goblin","goblin_scout"],
+      "Animated Armor":["battered_armor"],"Cave Creature":["cave_rat"]
+    } as Record<string,string[]>)[hunt?.target ?? ""];
+    if (hunt && prey && !isBossZone) {
+      // Even when only one enemy fits each encounter, the hunt must be finishable.
+      const minimum = Math.ceil(hunt.count/template.zones.length);
+      while (sockets.length<minimum) {
+        sockets.push({...sockets[0],id:`socket_${idx}_${sockets.length}`,progressionOrder:sockets.length});
+      }
+      for (const socket of sockets) socket.enemyPool=prey;
+    }
     
     return {
       id: zoneId,
@@ -382,7 +397,7 @@ export function convertQuestTemplateToQuestBlock(template: QuestTemplate): Quest
       objectDensity: ENCOUNTER_DENSITY_VALUES[zone.encounterDensity],
       objectOverrides: {},
       visualKit: createVisualKit(zone.theme),
-      encounterSockets: createEncounterSockets(idx, zone.encounterDensity, !!isBossZone),
+      encounterSockets: sockets,
       progressionGates: createProgressionGates(idx, nextZoneId, zone.portalGateItem),
       portalLocations: createPortalSpecs(idx, template.zones.length, zoneId, nextZoneId, prevZoneId),
       loreNodes: [],

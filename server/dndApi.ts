@@ -1,3 +1,6 @@
+import { BACKGROUNDS } from "../shared/backgrounds";
+import { RACIAL_TRAITS, RACE_DARKVISION, getRacialAbilityScoreDescription } from "../shared/schema";
+import { CLASS_HIT_DICE } from "../shared/leveling";
 const OPEN5E_BASE = "https://api.open5e.com/v1";
 const DND5E_BASE = "https://www.dnd5eapi.co/api";
 
@@ -59,7 +62,7 @@ function parseMarkdownTable(tableStr: string | null | undefined): { headers: str
 function cleanRaceDetail(race: RaceDetail): RaceDetail {
   // Get short description from our mapping, or create a truncated version
   const shortDesc = RACE_SHORT_DESCRIPTIONS[race.slug.toLowerCase()] || 
-    stripMarkdown(race.desc).slice(0, 115).replace(/\s+\S*$/, '') + (race.desc.length > 115 ? '' : '');
+    stripMarkdown(race.desc).slice(0, 115).replace(/\s+\S*$/, '');
   
   return {
     ...race,
@@ -392,7 +395,7 @@ export async function getSpells(search?: string, limit = 50): Promise<Spell[]> {
   const url = `${OPEN5E_BASE}/spells/?limit=${limit}${searchParam}`;
   
   try {
-    const response = await fetch(url);
+    const response = await fetch(url,{signal:AbortSignal.timeout(6000)});
     if (response.ok) {
       const data = await response.json();
       return data.results || [];
@@ -642,7 +645,7 @@ export async function getAllMagicItems(): Promise<any[]> {
   
   try {
     while (nextUrl) {
-      const response = await fetch(nextUrl);
+      const response: Response = await fetch(nextUrl);
       if (response.ok) {
         const data = await response.json();
         allItems.push(...(data.results || []));
@@ -1372,13 +1375,84 @@ const EXTENDED_RACES: RaceDetail[] = [
   }
 ];
 
+// Keep the builder usable without an external rules service. Merge on exact slugs
+// so similarly named lineages and classes never inherit each other's details.
+function catalog<T extends {slug:string;name:string}>(local:T[], remote:T[]):T[] {
+  const bySlug = new Map<string,T>();
+  for (const entry of [...local,...remote]) {
+    if(!entry?.slug || !entry.name) continue;
+    const slug=entry.slug.trim().toLowerCase();
+    const fields=Object.entries(entry).filter(([,v])=>v!=null && v!=="" && (!Array.isArray(v)||v.length));
+    bySlug.set(slug,{...entry,...bySlug.get(slug),...Object.fromEntries(fields),slug});
+  }
+  return Array.from(bySlug.values()).sort((a,b)=>a.name.localeCompare(b.name));
+}
+
+const baseRaces:Record<string,[number,string,string[]]> = {
+  human:[30,"Common and one other language",["variant-human"]],
+  dwarf:[25,"Common and Dwarvish",["hill-dwarf","mountain-dwarf","duergar"]],
+  elf:[30,"Common and Elvish",["high-elf","wood-elf","drow"]],
+  halfling:[25,"Common and Halfling",["lightfoot-halfling","stout-halfling"]],
+  gnome:[25,"Common and Gnomish",["forest-gnome","rock-gnome","deep-gnome"]],
+  "half-elf":[30,"Common, Elvish and one other language",[]],
+  "half-orc":[30,"Common and Orc",[]],
+  tiefling:[30,"Common and Infernal",[]],
+  dragonborn:[30,"Common and Draconic",[]],
+};
+const localRaces:RaceDetail[]=Object.entries(baseRaces).map(([slug,[walk,languages,variants]])=>{
+  const t=RACIAL_TRAITS[slug];
+  const size=["gnome","halfling"].includes(slug)?"Small":"Medium";
+  return {slug,name:t.name,desc:t.description,asi_desc:getRacialAbilityScoreDescription(slug),
+    asi:[],age:"",alignment:"",size,size_raw:size,speed:{walk},speed_desc:walk+" feet",languages,
+    vision:RACE_DARKVISION[slug] ? "Darkvision "+RACE_DARKVISION[slug]+" ft" : "Normal",
+    traits:[t.resistances?.length && "Resistance. "+t.resistances.join(", "),t.weaponProficiencies?.length && "Weapon training. "+t.weaponProficiencies.join(", "),t.savingThrowAdvantage?.length && "Saving throw advantage. "+t.savingThrowAdvantage.join(", ")].filter(Boolean).join("\n\n"),
+    subraces:variants.map(key=>({slug:key,name:RACIAL_TRAITS[key].name,desc:RACIAL_TRAITS[key].description})),
+    document__title:"DragonVerse"};
+});
+
+const martial="Simple and martial weapons";
+const heavy="All armor and shields";
+const medium="Light armor, medium armor and shields";
+const arcane="Daggers, darts, slings, quarterstaffs, light crossbows";
+const classDefaults:Record<string,[string,string,string,string,string,string]> = {
+  barbarian:[medium,martial,"Strength, Constitution","","Berserker","Rage and reckless attacks"],
+  bard:["Light armor","Simple weapons, hand crossbows, longswords, rapiers, shortswords","Dexterity, Charisma","Charisma","College of Lore","Inspiration and expertise"],
+  cleric:[medium,"Simple weapons","Wisdom, Charisma","Wisdom","Life Domain","Healing and divine magic"],
+  druid:[medium,"Clubs, daggers, darts, javelins, maces, quarterstaffs, scimitars, sickles, slings, spears","Intelligence, Wisdom","Wisdom","Circle of the Land","Wild Shape and nature magic"],
+  fighter:[heavy,martial,"Strength, Constitution","","Champion","Fighting Style and Second Wind"],
+  monk:["None","Simple weapons, shortswords","Strength, Dexterity","","Way of the Open Hand","Martial arts and mobility"],
+  paladin:[heavy,martial,"Wisdom, Charisma","Charisma","Oath of Devotion","Lay on Hands and Divine Smite"],
+  ranger:[medium,martial,"Strength, Dexterity","Wisdom","Hunter","Tracking and wilderness survival"],
+  rogue:["Light armor","Simple weapons, hand crossbows, longswords, rapiers, shortswords","Dexterity, Intelligence","","Thief","Sneak Attack and expertise"],
+  sorcerer:["None",arcane,"Constitution, Charisma","Charisma","Draconic Bloodline","Innate magic and Metamagic"],
+  warlock:["Light armor","Simple weapons","Wisdom, Charisma","Charisma","The Fiend","Pact Magic and invocations"],
+  wizard:["None",arcane,"Intelligence, Wisdom","Intelligence","School of Evocation","Spellbook and Arcane Recovery"],
+  artificer:[medium,"Simple weapons","Constitution, Intelligence","Intelligence","Alchemist","Magical tinkering and infusions"],
+};
+const localClasses:ClassDetail[]=Object.entries(classDefaults).map(([slug,[prof_armor,prof_weapons,prof_saving_throws,spellcasting_ability,path,focus]])=>{
+  const die=CLASS_HIT_DICE[slug]??8;
+  return {slug,name:slug[0].toUpperCase()+slug.slice(1),desc:focus,hit_dice:"1d"+die,
+    hp_at_1st_level:die+" + CON modifier",hp_at_higher_levels:"1d"+die+" + CON modifier",
+    prof_armor,prof_weapons,prof_saving_throws,prof_tools:"",prof_skills:"Choose on the Skills step",
+    equipment:"",table:"",spellcasting_ability,subtypes_name:"Subclass",
+    archetypes:[{name:path,slug:path.toLowerCase().replaceAll(" ","-"),desc:"You can record your own specialization in the builder."}],
+    document__title:"DragonVerse"};
+});
+const localBackgrounds=BACKGROUNDS.map(b=>({
+  slug:b.id,name:b.name,desc:b.description,skill_proficiencies:b.skillProficiencies.join(", "),
+  tool_proficiencies:b.toolProficiencies.join(", "),languages:b.languages ? b.languages+" languages of your choice" : "",
+  equipment:b.equipment.join(", "),feature:b.feature,feature_desc:b.featureDescription,
+  suggested_characteristics:b.personalityTraits.join("\n"),document__title:"DragonVerse"
+}));
+
 export async function getAllRacesDetailed(): Promise<RaceDetail[]> {
   const allRaces: RaceDetail[] = [];
   let nextUrl: string | null = `${OPEN5E_BASE}/races/?limit=50`;
   
+  const signal=AbortSignal.timeout(4500);
   try {
     while (nextUrl) {
-      const response = await fetch(nextUrl);
+      const response: Response = await fetch(nextUrl,{signal});
       if (!response.ok) break;
       
       const data = await response.json();
@@ -1396,21 +1470,9 @@ export async function getAllRacesDetailed(): Promise<RaceDetail[]> {
     console.error("Failed to fetch races from Open5e:", e);
   }
   
-  // Merge with extended races, avoiding duplicates
-  const existingSlugs = new Set(allRaces.map(r => r.slug.toLowerCase()));
-  for (const extRace of EXTENDED_RACES) {
-    if (!existingSlugs.has(extRace.slug.toLowerCase())) {
-      allRaces.push(extRace);
-    }
-  }
-  
-  // Sort alphabetically by name
-  allRaces.sort((a, b) => a.name.localeCompare(b.name));
-  
-  console.log(`Total races available: ${allRaces.length} (${allRaces.length - EXTENDED_RACES.length} from API + ${EXTENDED_RACES.length} extended)`);
-  
-  // Clean markdown from all race text fields
-  return allRaces.map(cleanRaceDetail);
+  return catalog([...localRaces,...EXTENDED_RACES],allRaces).map(r=>cleanRaceDetail({
+    ...r,subraces:catalog(localRaces.find(base=>base.slug===r.slug)?.subraces??[],r.subraces??[])
+  }));
 }
 
 export async function getRaceDetailed(slug: string): Promise<RaceDetail | null> {
@@ -1428,16 +1490,16 @@ export async function getRaceDetailed(slug: string): Promise<RaceDetail | null> 
 
 export async function getAllClassesDetailed(): Promise<ClassDetail[]> {
   try {
-    const response = await fetch(`${OPEN5E_BASE}/classes/?limit=20`);
+    const response = await fetch(`${OPEN5E_BASE}/classes/?limit=20`,{signal:AbortSignal.timeout(4500)});
     if (response.ok) {
       const data = await response.json();
       // Clean markdown from all class text fields
-      return (data.results || []).map(cleanClassDetail);
+      return catalog(localClasses,data.results || []).map(cleanClassDetail);
     }
   } catch (e) {
     console.error("Failed to fetch classes:", e);
   }
-  return [];
+  return localClasses.map(cleanClassDetail);
 }
 
 export async function getClassDetailed(slug: string): Promise<ClassDetail | null> {
@@ -1455,16 +1517,16 @@ export async function getClassDetailed(slug: string): Promise<ClassDetail | null
 
 export async function getAllBackgrounds(): Promise<BackgroundDetail[]> {
   try {
-    const response = await fetch(`${OPEN5E_BASE}/backgrounds/?limit=50`);
+    const response = await fetch(`${OPEN5E_BASE}/backgrounds/?limit=50`,{signal:AbortSignal.timeout(4500)});
     if (response.ok) {
       const data = await response.json();
       // Clean markdown from all background text fields
-      return (data.results || []).map(cleanBackgroundDetail);
+      return catalog(localBackgrounds,data.results || []).map(cleanBackgroundDetail);
     }
   } catch (e) {
     console.error("Failed to fetch backgrounds:", e);
   }
-  return [];
+  return localBackgrounds.map(cleanBackgroundDetail);
 }
 
 export async function getBackgroundDetailed(slug: string): Promise<BackgroundDetail | null> {

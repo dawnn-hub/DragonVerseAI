@@ -333,6 +333,7 @@ class IsometricMapScene extends Phaser.Scene {
     this.selectedHex = data.selectedHex;
     this.highlightedHexes = data.highlightedHexes;
     this.spellTargeting = data.spellTargeting;
+    const portalsChanged = this.portals?.some((p, i) => p.isLocked !== data.portals?.[i]?.isLocked) || this.portals?.length !== data.portals?.length;
     this.portals = data.portals;
     
     // Update callbacks to ensure they reference current props
@@ -341,7 +342,7 @@ class IsometricMapScene extends Phaser.Scene {
     
     if (this.assetsLoaded) {
       // Re-render terrain when zone changes or visibility/revealed hexes change (for fog updates)
-      if (zoneChanged || visibilityChanged || revealedChanged) {
+      if (zoneChanged || visibilityChanged || revealedChanged || portalsChanged) {
         this.terrainRendered = false;
         this.renderTerrain();
       }
@@ -955,8 +956,8 @@ class IsometricMapScene extends Phaser.Scene {
         this.terrainLayer.add(graphics);
       }
       
-      if (hex.object && hex.object !== 'none' && isVisible) {
-        const objKey = `object_${hex.object}`;
+      if ((hex.object !== "none" || hex.pointOfInterest === "treasure") && isVisible) {
+        const objKey = hex.pointOfInterest === "treasure" ? "object_chest" : `object_${hex.object}`;
         if (this.textures.exists(objKey)) {
           const isTree = hex.object.includes('tree');
           const isRock = hex.object.includes('rock') || hex.object.includes('boulder');
@@ -968,19 +969,20 @@ class IsometricMapScene extends Phaser.Scene {
           const distToPlayer = Math.max(Math.abs(dq), Math.abs(dr), Math.abs(dq + dr));
           
           // Sprites trimmed - rocks need larger offset to sit on ground properly
-          const yOffset = isTree ? 4 : (isBush ? 2 : (isRock ? 18 : 0));
+          const yOffset = isTree ? 4 : (isRock || isBush ? 5 : 3);
           const obj = this.add.image(x, y + yOffset, objKey);
           obj.setScale(objScale);
           // Origin at very bottom-center for proper grounding
           obj.setOrigin(0.5, 1.0);
           obj.setDepth(depth + (isTree ? 8 : 5));
           if (distToPlayer <= 3) obj.setAlpha(0.35);
-          this.objectLayer.add(obj);
+
           
           const shadowAlpha = distToPlayer <= 3 ? 0.08 : 0.2;
-          const shadow = this.add.ellipse(x, y + 8, 10 * objScale * 16, 5 * objScale * 16, 0x000000, shadowAlpha);
+          const shadow = this.add.ellipse(x, y + yOffset - 2, Math.min(38,obj.displayWidth*0.6), Math.min(15,obj.displayWidth*0.22), 0x000000, shadowAlpha);
           shadow.setDepth(depth);
           this.objectLayer.add(shadow);
+          this.objectLayer.add(obj);
         }
       }
       
@@ -1147,7 +1149,7 @@ class IsometricMapScene extends Phaser.Scene {
     let sprite: Phaser.GameObjects.Image | Phaser.GameObjects.Graphics;
     
     // Sprites are now trimmed - small offset to anchor character feet on selection circle
-    const spriteYOffset = 8;
+    const spriteYOffset = 3;
     
     if (this.textures.exists(charKey)) {
       sprite = this.add.image(0, spriteYOffset, charKey);
@@ -1206,15 +1208,14 @@ class IsometricMapScene extends Phaser.Scene {
     nameLabel.setOrigin(0.5, 1);
     container.add(nameLabel);
     
-    const idleTween = this.tweens.add({
+    const idleTween = sprite instanceof Phaser.GameObjects.Image ? this.tweens.add({
       targets: sprite,
-      y: sprite instanceof Phaser.GameObjects.Image ? spriteYOffset - 2 : undefined,
-      scaleY: sprite instanceof Phaser.GameObjects.Image ? 0.078 : undefined,
+      scaleY: sprite.scaleY * 0.98,
       duration: 800 + Math.random() * 400,
       yoyo: true,
       repeat: -1,
       ease: 'Sine.easeInOut'
-    });
+    }) : undefined;
     
     return {
       container,

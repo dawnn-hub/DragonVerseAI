@@ -48,7 +48,7 @@ export class QuestOrchestrator {
   private eventListeners: QuestEventListener[] = [];
   private eventLog: QuestEvent[] = [];
   
-  constructor(quest: QuestBlock, playerLevel: number, salt?: string) {
+  constructor(quest: QuestBlock, playerLevel: number, salt?: string, levels: number[] = [playerLevel]) {
     this.playerLevel = playerLevel;
     this.seed = createQuestSeed(quest.id, playerLevel, salt);
     
@@ -100,7 +100,7 @@ export class QuestOrchestrator {
       const zone = allZones.get(zoneDef.id);
       if (zone) {
         const result = planZoneEncounters(
-          quest, zone, zoneDef, playerLevel, this.seed + zoneDef.order
+          quest, zone, zoneDef, playerLevel, this.seed + zoneDef.order, levels
         );
         encounterCache.set(zoneDef.id, {
           encounters: result.encounters,
@@ -124,6 +124,7 @@ export class QuestOrchestrator {
       encounterCache
     };
     
+    this.checkGateProgress();
     this.emitEvent({
       type: 'zone_enter',
       data: { zoneId: firstZoneDef.id, zoneName: firstZoneDef.name },
@@ -283,6 +284,11 @@ export class QuestOrchestrator {
       this.state.progress.totalDeaths++;
     }
     
+    if (!success || this.state.progress.defeatedEncounters.includes(encounterId)) {
+      this.state.isInCombat = false;
+      this.state.activeEncounter = undefined;
+      return;
+    }
     this.state.progress.defeatedEncounters.push(encounterId);
     this.state.isInCombat = false;
     this.state.activeEncounter = undefined;
@@ -375,13 +381,15 @@ export class QuestOrchestrator {
       
       switch (gate.type) {
         case 'kill':
-          if (gate.requirement.targetId === this.state.bossEncounter?.bossSpec.monsterId) {
+          if (gate.requirement.targetId && gate.requirement.targetId === this.state.bossEncounter?.bossSpec.monsterId) {
             gateComplete = this.state.progress.bossDefeated;
           } else {
-            const defeatedCount = this.state.progress.defeatedEncounters.filter(
-              id => id.includes(gate.requirement.targetId || '')
-            ).length;
-            gateComplete = defeatedCount >= gate.requirement.count;
+            const local = this.state.encounterCache.get(this.state.currentZoneDef.id)?.encounters ?? [];
+            const cleared = local.filter(e => this.state.progress.defeatedEncounters.includes(e.id));
+            const target = gate.requirement.targetId;
+            gateComplete = target
+              ? cleared.flatMap(e => e.enemies).filter(e => e.monsterId === target).length >= gate.requirement.count
+              : cleared.length >= Math.min(local.length, gate.requirement.count);
           }
           break;
           
@@ -429,6 +437,8 @@ export class QuestOrchestrator {
       return false;
     }
     
+    const route = this.state.currentZoneDef.portalLocations.find(p => p.targetZoneId === targetZoneId);
+    if (!route || this.state.portalStates.get(route.id) !== "unlocked") return false;
     const targetZoneDef = this.state.quest.zones.find(z => z.id === targetZoneId);
     if (!targetZoneDef) {
       console.error(`Zone not found: ${targetZoneId}`);
@@ -484,6 +494,7 @@ export class QuestOrchestrator {
       this.state.bossEncounter = undefined;
     }
     
+    this.checkGateProgress();
     this.emitEvent({
       type: 'zone_enter',
       data: { 
@@ -592,6 +603,25 @@ export class QuestOrchestrator {
     };
   }
   
+  restoreEncounter(zoneId:string,encounterId:string,checkpoint?:string){
+    const state=this.state,def=state.quest.zones.find(z=>z.id===zoneId);
+    const zone=state.allZones.get(zoneId),cache=state.encounterCache.get(zoneId);
+    if(!def||!zone||!cache)throw Error("This zone is no longer available");
+    if(checkpoint){
+      const saved=JSON.parse(checkpoint);
+      if(saved.questId!==state.quest.id||saved.progress?.currentZone!==def.order)
+        throw Error("Quest checkpoint does not match this battle");
+      state.progress=saved.progress;
+      state.portalStates=new Map(saved.portalStates);
+    }
+    state.currentZone=zone;
+    state.currentZoneDef=def;
+    state.progress.currentZone=def.order;
+    state.encounters=cache.encounters;
+    state.bossEncounter=cache.bossEncounter;
+    if(!this.triggerEncounterById(encounterId))throw Error("Encounter already cleared");
+  }
+
   serialize(): string {
     return JSON.stringify({
       questId: this.state.quest.id,
@@ -616,7 +646,9 @@ export class QuestOrchestrator {
       if (parsed.progress.currentZone > 0) {
         const targetZoneDef = quest.zones[parsed.progress.currentZone];
         if (targetZoneDef) {
-          orchestrator.transitionToZone(targetZoneDef.id);
+          for (const zone of quest.zones.slice(1,parsed.progress.currentZone+1)) {
+            if (!orchestrator.transitionToZone(zone.id)) return null;
+          }
         }
       }
       

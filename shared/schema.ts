@@ -93,8 +93,8 @@ export const inventoryItemSchema = z.object({
   isConsumable: z.boolean().optional(),
   isStackable: z.boolean().optional(),
   stackLimit: z.number().int().min(1).max(100).optional(),
-  category: z.enum(['weapon', 'armor', 'potion', 'consumable', 'crafting', 'tool', 'treasure', 'misc', 'magic-item']).optional(),
-  rarity: z.enum(['common', 'uncommon', 'rare', 'very-rare', 'legendary', 'artifact']).optional(),
+  category: z.enum(['weapon', 'armor', 'potion', 'consumable', 'crafting', 'tool', 'treasure', 'misc', 'shield', 'ring', 'wondrousItem', 'scroll', 'wand', 'rod', 'staff', 'gear', 'trinket', 'component', 'magic-item']).optional(),
+  rarity: z.enum(['common', 'uncommon', 'rare', 'very-rare', 'legendary', 'epic', 'artifact']).optional(),
   source: z.string().optional(),
   magical: z.boolean().optional(),
 }).passthrough();
@@ -109,8 +109,8 @@ export const bankItemSchema = z.object({
   description: z.string().optional(),
   isStackable: z.boolean().optional(),
   stackLimit: z.number().int().min(1).max(100).optional(),
-  category: z.enum(['weapon', 'armor', 'potion', 'consumable', 'crafting', 'tool', 'treasure', 'misc', 'magic-item']).optional(),
-  rarity: z.enum(['common', 'uncommon', 'rare', 'very-rare', 'legendary', 'artifact']).optional(),
+  category: z.enum(['weapon', 'armor', 'potion', 'consumable', 'crafting', 'tool', 'treasure', 'misc', 'shield', 'ring', 'wondrousItem', 'scroll', 'wand', 'rod', 'staff', 'gear', 'trinket', 'component', 'magic-item']).optional(),
+  rarity: z.enum(['common', 'uncommon', 'rare', 'very-rare', 'legendary', 'epic', 'artifact']).optional(),
 });
 
 export const coinsSchema = z.object({
@@ -158,6 +158,12 @@ export const racialSpellSchema = z.object({
 });
 
 export const backgroundDetailsSchema = z.object({
+  gender: z.string().optional(),
+  alignment: z.string().optional(),
+  backstory: z.string().optional(),
+  customLineage: z.string().optional(),
+  customSubclass: z.string().optional(),
+  hpRolls: z.array(z.number().int().min(1).max(12)).max(19).optional(),
   name: z.string().optional(),
   feature: z.string().optional(),
   featureDescription: z.string().optional(),
@@ -204,7 +210,7 @@ export const spellsSchema = z.object({
 
 // Quest objective schema for tracking progress
 export const questObjectiveSchema = z.object({
-  type: z.enum(['kill', 'collect', 'boss']),
+  type: z.enum(['kill', 'collect', 'boss', 'explore', 'escort']),
   target: z.string(),
   count: z.number().int().min(1),
   current: z.number().int().min(0).default(0),
@@ -1301,6 +1307,7 @@ export type CoverType = 'none' | 'half' | 'threeQuarters' | 'full';
 
 // Terrain feature types - visual and mechanical modifiers for hex tiles
 export type TerrainFeature = 
+  | "bones" | "crystal" | "bush"
   | 'none'           // Basic terrain
   | 'rocks'          // Rocky outcrop - half cover, doesn't block vision
   | 'boulder'        // Large boulder - three-quarters cover, blocks vision
@@ -1334,6 +1341,9 @@ export interface TerrainFeatureProperties {
 }
 
 export const TERRAIN_FEATURE_REGISTRY: Record<TerrainFeature, TerrainFeatureProperties> = {
+  bones: { name: "Bones", blocksVision: false, cover: "none", walkable: true, difficultTerrain: false, emoji: "🦴", color: "#b9af98" },
+  crystal: { name: "Crystal", blocksVision: false, cover: "half", walkable: false, difficultTerrain: false, emoji: "💎", color: "#739cd3" },
+  bush: { name: "Bush", blocksVision: false, cover: "half", walkable: true, difficultTerrain: true, emoji: "🌿", color: "#426c38" },
   none: { name: 'Open Ground', blocksVision: false, cover: 'none', walkable: true, difficultTerrain: false, emoji: '', color: 'transparent' },
   rocks: { name: 'Rocky Outcrop', blocksVision: false, cover: 'half', walkable: true, difficultTerrain: false, emoji: '🪨', color: '#5a5a5a' },
   boulder: { name: 'Large Boulder', blocksVision: true, cover: 'threeQuarters', walkable: false, difficultTerrain: false, emoji: '⛰️', color: '#4a4a4a' },
@@ -1522,6 +1532,10 @@ export interface DeathSaveState {
 
 // Condition with duration tracking
 export interface ActiveCondition {
+  cantApproachSource?: boolean;
+  condition?: string; // Legacy monster condition key
+  disadvantageOn?: string[];
+  attackBonus?: number;
   id: string; // blinded, charmed, rage, etc.
   name: string;
   source: string; // What caused this condition (spell name, ability, etc.)
@@ -1611,7 +1625,7 @@ export interface DiceRoll {
   rolls: number[];
   modifier: number;
   total: number;
-  type: 'attack' | 'damage' | 'save' | 'check' | 'initiative' | 'healing';
+  type: 'attack' | 'damage' | 'save' | 'check' | "initiative" | "healing" | "modifier";
   advantage?: boolean;
   disadvantage?: boolean;
   criticalHit?: boolean;
@@ -1866,6 +1880,7 @@ export type ConditionType =
   | 'sleep'; // Magical sleep effect
 
 export interface RacialTrait {
+  speedBonus?: number;
   name: string;
   description: string;
   // Ability Score Increases (PHB racial bonuses)
@@ -3507,3 +3522,36 @@ export function getHexesInVisionRangeWithBlocking(
   
   return visibleHexes;
 }
+
+// A strike occupies exactly one attack slot, including misses.
+export const weaponStrikes = pgTable("weapon_strikes", {
+  key:text("key").primaryKey(),
+  characterId:varchar("character_id").notNull().references(()=>characters.id,{onDelete:"cascade"}),
+  fingerprint:text("fingerprint").notNull(),
+  result:jsonb("result").$type<import("./rulesEngine/strike").StrikeResult>().notNull(),
+  created:timestamp("created",{withTimezone:true}).notNull().default(sql`clock_timestamp()`),
+},table=>[index("strike_history").on(table.characterId,table.created)]);
+
+export const rollInvites = pgTable("roll_invites",{
+  characterId:varchar("character_id").primaryKey().references(()=>characters.id,{onDelete:"cascade"}),
+  code:text("code").notNull().unique(),
+  created:timestamp("created",{withTimezone:true}).notNull().default(sql`clock_timestamp()`),
+});
+
+export const questBattles=pgTable("quest_battles",{
+  id:varchar("id").primaryKey(),
+  characterId:varchar("character_id").notNull().references(()=>characters.id,{onDelete:"cascade"}),
+  state:jsonb("state").$type<import("./rulesEngine/battle").Battle>().notNull(),
+  terrain:jsonb("terrain").$type<Record<string,number>>().notNull(),
+  created:timestamp("created",{withTimezone:true}).notNull().defaultNow(),
+},t=>[index("battle_owner").on(t.characterId,t.created)]);
+
+export const battleCommands=pgTable("battle_commands",{
+  key:text("key").primaryKey(),
+  battleId:varchar("battle_id").notNull().references(()=>questBattles.id,{onDelete:"cascade"}),
+  revision:integer("revision").notNull(),
+  fingerprint:text("fingerprint").notNull(),
+  action:text("action").notNull(),
+  result:jsonb("result").notNull(),
+  created:timestamp("created",{withTimezone:true}).notNull().defaultNow(),
+},t=>[index("battle_history").on(t.battleId,t.revision)]);

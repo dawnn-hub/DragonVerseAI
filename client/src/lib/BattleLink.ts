@@ -1,0 +1,66 @@
+import type {Battle,Command,Receipt,Setup,Started} from "@shared/rulesEngine/battle";
+
+async function post<T>(url:string,value:unknown,timeout=10000):Promise<T>{
+  const body=JSON.stringify(value);
+  for(let n=0;;n++){
+    let response:Response;
+    try{
+      response=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body,signal:AbortSignal.timeout(timeout)});
+    }catch{
+      if(!n) continue;
+      throw Error("Connection interrupted. Retry the same action.");
+    }
+    if(response.status>=500&&!n) continue;
+    const data=await response.json();
+    if(!response.ok) throw Error(data.message??"Could not save the battle");
+    return data;
+  }
+}
+export class BattleLink {
+  private revision=0;
+  private phase:Battle["phase"];
+  private round=1;
+  private tail=Promise.resolve();
+  private retry?:{commandId:string;revision:number;command:Command};
+  private constructor(private url:string,readonly start:Started){
+    this.revision=start.battle.revision;
+    this.round=start.battle.round;
+    this.phase=start.battle.phase;
+  }
+  static async begin(hero:string,setup:Setup){
+    const path="/api/threshold/"+hero+"/battles";
+    const start=await post<Started>(path,setup,45000);
+    return new BattleLink(path+"/"+start.battle.id,start);
+  }
+  static async resume(hero:string,id:string){
+    const path="/api/threshold/"+hero+"/battles/"+id;
+    const response=await fetch(path,{cache:"no-store",signal:AbortSignal.timeout(10000)});
+    if(!response.ok) throw Error("Encounter unavailable");
+    const {battle,history}=await response.json();
+    if(["left","won","lost"].includes(battle.phase)||!battle.salt) throw Error("This encounter has ended");
+    return new BattleLink(path,{battle,checkpoint:history[0]?.result?.checkpoint,
+      events:history.flatMap((e:{result:Started})=>e.result.events).slice(-18)});
+  }
+  private async send(command:Command){
+    const body=this.retry&&JSON.stringify(command)===JSON.stringify(this.retry.command)?
+      this.retry:{commandId:crypto.randomUUID(),revision:this.revision,command};
+    this.retry=body;
+    const result=await post<Receipt>(this.url,body);
+    this.retry=undefined;
+    this.revision=result.revision;
+    this.phase=result.phase;
+    this.round=result.round;
+    return result;
+  }
+  // Queue intents only. The server owns the entire frame.
+  run(round:number,command:Command){
+    const task=this.tail.then(async()=>{
+      if(["won","lost","left"].includes(this.phase)) return;
+      if(!["leave","advance","react","opportunity","release"].includes(command.kind)&&(this.phase!=="player"||round!==this.round))
+        throw Error("Wait for your turn");
+      return this.send(command);
+    });
+    this.tail=task.then(()=>{},()=>{});
+    return task;
+  }
+}

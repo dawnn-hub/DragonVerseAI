@@ -1,4 +1,7 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import {INN_BOSSES} from "@shared/innBosses";
+import {litOrInRange,sightMap,traceCover,type SightMap,type Cover} from "@shared/rulesEngine/cover";
+import {reachable,key as movementKey} from "@shared/rulesEngine/battle";
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
@@ -122,6 +125,9 @@ interface InlineCombatCompanion {
 }
 
 export interface InlineCombatState {
+  serverPhase?:string;
+  dragExtra?:number;
+  sight?:SightMap;
   enemies: CombatEnemy[];
   companions?: InlineCombatCompanion[];
   turnOrder: { id: string; type: 'player' | 'enemy' | 'companion'; initiative: number }[];
@@ -258,7 +264,7 @@ export function SoloExploration({
   const [selectedHex, setSelectedHex] = useState<{ q: number; r: number } | null>(null);
   const [highlightedHexes, setHighlightedHexes] = useState<Set<string>>(new Set());
   const [hexMovementData, setHexMovementData] = useState<Map<string, ReachableHex>>(new Map());
-  const [isResting, setIsResting] = useState(false);
+
   const [entities, setEntities] = useState<{
     id: string;
     name: string;
@@ -348,6 +354,10 @@ export function SoloExploration({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [questZone, biome, mapSize]);
   
+  const zoneSight=useMemo(()=>zone?sightMap(zone.hexes.values(),{q:0,r:0}):undefined,[zone]);
+  const sight=combatState?combatState.sight:zoneSight;
+  const offsetQ=combatState?.combatOrigin?.q??0,offsetR=combatState?.combatOrigin?.r??0;
+  const inBattle=!!combatState;
   const calculateVisibility = useCallback((pos: { q: number; r: number }) => {
     if (!zone) return new Set<string>();
     
@@ -371,7 +381,8 @@ export function SoloExploration({
       const distance = hexDistance(pos.q, pos.r, hex.q, hex.r);
       const effectiveRadius = baseRadius + hexCell.visibilityModifier;
       
-      if (distance <= effectiveRadius) {
+      if (distance <= effectiveRadius && traceCover(sight,
+          {q:pos.q-offsetQ,r:pos.r-offsetR},{q:hex.q-offsetQ,r:hex.r-offsetR})!=="total") {
         visible.add(key);
         hexCell.revealed = true;
       }
@@ -379,7 +390,7 @@ export function SoloExploration({
     
     return visible;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [zone, biome, character.abilities.wis, character.perception]);
+  }, [zone, biome, character.abilities.wis, character.perception,sight,offsetQ,offsetR]);
   
   useEffect(() => {
     // Validate player position is on a valid hex, otherwise find a valid one
@@ -405,6 +416,8 @@ export function SoloExploration({
       return updated;
     });
     
+    // Combat entities use their initiative positions instead of the travel formation.
+    if(inBattle)return;
     const classToSprite: Record<string, string> = {
       fighter: 'player_warrior',
       barbarian: 'player_warrior',
@@ -469,7 +482,7 @@ export function SoloExploration({
       return [playerEntity, ...companionEntities, ...enemyEntities];
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playerPosition.q, playerPosition.r, character.currentHp, character.maxHp, character.name, companions.length]);
+  }, [playerPosition.q, playerPosition.r, character.currentHp, character.maxHp, character.name, companions.length,calculateVisibility,inBattle]);
   
   const maxMovementRange = Math.floor(character.speed / 5);
   
@@ -487,6 +500,22 @@ export function SoloExploration({
       if (!currentHex) return;
       
       const movementRemaining = (character.speed || 30) - combatState.playerMovementUsed;
+      if(combatState.serverPhase){
+        const ids=new Set(combatState.playerConditions?.map(c=>c.id));
+        const cells=new Set<string>();
+        if(combatState.serverPhase==="player"&&combatState.playerCurrentHp>0&&!ids.has("grappled")&&!ids.has("restrained")){
+          const blocked=[...combatState.enemies,...combatState.companions??[]].filter(a=>a.currentHp>0)
+            .map(a=>({q:a.position.q+origin.q,r:a.position.r+origin.r}));
+          const terrain:Record<string,number>={};
+          for(const h of zone.hexes.values())if(h.isWalkable)
+            terrain[movementKey(h)]=(h.movementCost>=2?10:5)+(ids.has("prone")?5:0)+(combatState.dragExtra??0);
+          for(const {pos} of reachable(combatWorldPos,terrain,blocked,movementRemaining))
+            cells.add(hexKey(pos.q,pos.r));
+        }
+        setHighlightedHexes(cells);
+        setHexMovementData(new Map());
+        return;
+      }
       const combatMoveRange = Math.floor(movementRemaining / 5);
       
       const movable = getMovableHexes(currentHex, zone, combatMoveRange);
@@ -522,6 +551,9 @@ export function SoloExploration({
       r: (combatState.playerCombatPosition?.r || 0) + origin.r
     };
     
+    // Keep fog, camera and post-combat travel at the restored world hex.
+    setPlayerPosition(prev=>prev.q===combatWorldPos.q&&prev.r===combatWorldPos.r?prev:combatWorldPos);
+
     const classToSprite: Record<string, string> = {
       fighter: 'player_warrior',
       barbarian: 'player_warrior',
@@ -714,7 +746,6 @@ export function SoloExploration({
       
       if (onPlayerCombatMove) {
         onPlayerCombatMove(newCombatPos, movementCost);
-        addLog(`You move ${movementCost}ft.`, 'combat');
       }
       return;
     }
@@ -784,7 +815,7 @@ export function SoloExploration({
         1 + companions.length
       );
       
-      if (encounterResult.triggered) {
+      if (!questZone && encounterResult.triggered) {
         setPlayerPosition(finalPosition);
         setTravelState(currentTravelState);
         handleEncounterResult(encounterResult, hex);
@@ -820,7 +851,7 @@ export function SoloExploration({
         return;
       }
     }
-  }, [zone, travelState, playerPosition, character, companions, addLog, highlightedHexes, hexMovementData, combatState, onSelectEnemy, onPlayerCombatMove, handleSelectTarget, plannedEncounters, onQuestEncounterTrigger, portalData, onPortalUse]);
+  }, [zone, questZone, travelState, playerPosition, character, companions, addLog, highlightedHexes, hexMovementData, combatState, onSelectEnemy, onPlayerCombatMove, handleSelectTarget, plannedEncounters, onQuestEncounterTrigger, portalData, onPortalUse]);
   
   const handleEncounterResult = useCallback((result: EncounterResult, hex: HexCell) => {
     if (result.encounterType === 'event') {
@@ -878,7 +909,7 @@ export function SoloExploration({
   }, [addLog]);
   
   const handleInteract = useCallback((hexPosition: { q: number; r: number }, hex: HexCell) => {
-    const key = hexKey(hexPosition.q, hexPosition.r);
+    const key = zone?.id + ":" + hexKey(hexPosition.q, hexPosition.r);
     
     if (hex.pointOfInterest === 'treasure') {
       if (lootedHexes.has(key)) {
@@ -888,6 +919,9 @@ export function SoloExploration({
       
       const chestRarity: ChestRarity = questInfo?.zoneIndex && questInfo.zoneIndex >= 2 ? 'uncommon' : 'common';
       const loot = generateChestLoot(character.level, chestRarity);
+      if (typeof hex.metadata?.questItem === "string") {
+        loot.items.push({name:hex.metadata.questItem,rarity:"common",value:0,description:"Quest item",category:"quest"});
+      }
       
       setLootedHexes(prev => new Set([...prev, key]));
       
@@ -935,24 +969,26 @@ export function SoloExploration({
     } else if (hex.object && hex.object !== 'none') {
       addNarrativeEntry(`You examine the ${hex.object}.`, 'exploration');
     }
-  }, [lootedHexes, character.level, questInfo, addNarrativeEntry, addLog, onChestLoot, portalData, onPortalUse]);
+  }, [zone, lootedHexes, character.level, questInfo, addNarrativeEntry, addLog, onChestLoot, portalData, onPortalUse]);
   
   const handleRest = useCallback((type: 'short' | 'long') => {
-    setIsResting(true);
-    
-    if (type === 'short') {
-      addLog(`You take a short rest, catching your breath...`, 'rest');
-    } else {
-      addLog(`You set up camp for a long rest...`, 'rest');
-    }
-    
-    setTimeout(() => {
-      setIsResting(false);
-      onRest?.(type);
-      addLog(`Your rest is complete. You feel refreshed.`, 'rest');
-    }, type === 'short' ? 1000 : 2000);
-  }, [addLog, onRest]);
+    if(!combatState)onRest?.(type);
+  }, [onRest, combatState]);
   
+  // Follow the existing movement handler so travel costs and encounter
+  // triggers still run on every traversed hex. Never teleport to a boss.
+  const lair=plannedEncounters?.find(e=>!e.triggered&&e.id.startsWith("socket_boss_"));
+  const approachLair=useMemo(()=>{
+    if(!lair||!zone||combatState||zone!==questZone)return;
+    const terrain:Record<string,number>={};
+    for(const h of zone.hexes.values())if(h.isWalkable)terrain[hexKey(h.q,h.r)]=Math.max(1,h.movementCost);
+    for(const cell of reachable(playerPosition,terrain,[],Infinity)){
+      if(hexDistance(cell.pos.q,cell.pos.r,lair.hexPosition.q,lair.hexPosition.r)>lair.triggerRadius)continue;
+      const next=cell.path.slice().reverse().find(h=>hexMovementData.has(hexKey(h.q,h.r)));
+      if(next)return {next,steps:cell.path.length,engage:next===cell.pos};
+    }
+  },[lair,zone,questZone,combatState,playerPosition,hexMovementData]);
+
   const handleHexHover = useCallback((q: number, r: number | null) => {
     if (r === null) {
       setSelectedHex(null);
@@ -975,6 +1011,18 @@ export function SoloExploration({
   const biomeDef = BIOME_DEFINITIONS[biome];
   const currentHex = zone.hexes.get(hexKey(playerPosition.q, playerPosition.r));
   
+  const aim=combatState?.serverPhase==="player"&&combatState.enemies.find(e=>e.id===selectedTargetId&&e.currentHp>0);
+  const at=combatState?.playerCombatPosition;
+  const preview=selectedHex&&highlightedHexes.has(hexKey(selectedHex.q,selectedHex.r))?
+    {q:selectedHex.q-offsetQ,r:selectedHex.r-offsetR}:null;
+  const bodies=combatState?[...combatState.enemies,...combatState.companions??[]].filter(a=>a.currentHp>0).map(a=>a.position):[];
+  const shot=(from:{q:number;r:number},to:{q:number;r:number})=>{
+    const cover:Cover=traceCover(sight,from,to,bodies);
+    const distance=5*hexDistance(from.q,from.r,to.q,to.r);
+    const dark=!litOrInRange(sight,from,to);
+    const label=cover==="total"?"Total cover · blocked":cover===5?"¾ cover · +5 AC":cover===2?"Half cover · +2 AC":dark?"Open path":"Clear";
+    return <span className={cover==="total"||dark?"text-red-300":cover?"text-amber-300":"text-emerald-300"}>{distance} ft · {label}{dark&&cover!=="total"?" · Unseen in darkness":""}</span>;
+  };
   const maxMovementPoints = character.speed / 5;
   
   return (
@@ -1001,6 +1049,20 @@ export function SoloExploration({
         />
       </div>
       
+      {lair&&approachLair&&<button type="button" data-testid="approach-inn-boss"
+        className="absolute z-40 top-3 left-1/2 -translate-x-1/2 rounded-lg border border-amber-700 bg-stone-950/95 px-4 py-2 text-sm text-amber-100 shadow-xl hover:border-amber-300 focus-visible:outline-amber-300"
+        onClick={()=>handleHexClick(approachLair.next.q,approachLair.next.r)}>
+        <span className="block font-serif font-semibold">{INN_BOSSES[lair.monsterIds[0]]?.name??"Boss lair"}</span>
+        <span className="text-xs text-amber-300">{approachLair.engage?"Enter combat":"Approach lair"} · {approachLair.steps} hexes away</span>
+      </button>}
+
+      {aim&&at&&<div className="pointer-events-none absolute z-40 left-1/2 -translate-x-1/2 rounded-lg border border-amber-700/70 bg-stone-950/95 text-stone-200 shadow-xl px-4 py-2 text-xs text-center"
+        style={{bottom:"calc(var(--hud-bottom-height) + 10px)"}} data-testid="target-cover">
+        <div><strong className="text-amber-100">{aim.name}</strong> · {shot(at,aim.position)}</div>
+        {preview?<div className="mt-1">From highlighted hex · {shot(preview,aim.position)}</div>:
+          <div className="text-stone-400 mt-1">Hover a reachable hex to preview your shot</div>}
+      </div>}
+
       {/* BG2-Style Game HUD Overlay */}
       <BG2GameHUD
         character={character}
@@ -1050,7 +1112,7 @@ export function SoloExploration({
           const currentHex = zone?.hexes.get(hexKey(playerPosition.q, playerPosition.r));
           const currentKey = hexKey(playerPosition.q, playerPosition.r);
           if (currentHex?.pointOfInterest) {
-            if (currentHex.pointOfInterest === 'treasure' && lootedHexes.has(currentKey)) {
+            if (currentHex.pointOfInterest === 'treasure' && lootedHexes.has(zone?.id + ":" + currentKey)) {
               return { type: 'looted_chest', name: 'Empty Chest' };
             }
             return { type: currentHex.pointOfInterest, name: currentHex.pointOfInterest };
@@ -1063,7 +1125,7 @@ export function SoloExploration({
             const hex = zone?.hexes.get(hexKey(neighbor.q, neighbor.r));
             const neighborKey = hexKey(neighbor.q, neighbor.r);
             if (hex?.pointOfInterest) {
-              if (hex.pointOfInterest === 'treasure' && lootedHexes.has(neighborKey)) {
+              if (hex.pointOfInterest === 'treasure' && lootedHexes.has(zone?.id + ":" + neighborKey)) {
                 return { type: 'looted_chest', name: 'Empty Chest' };
               }
               return { type: hex.pointOfInterest, name: hex.pointOfInterest };

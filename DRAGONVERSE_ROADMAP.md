@@ -1,0 +1,90 @@
+# DragonVerseAI development plan
+
+The first playable target is a two-hour single-player adventure from the Inn, alone or with recruited NPCs. Defer multiplayer until the solo game works end to end. One character record supplies creation, equipment, combat, rest, trade and campaign progress. Keep Bunny Berry Hills available independently. Start with the 2014 rules. Keep the 2024 preview and optional variants explicit and store the selected rules with each encounter.
+
+## Current handoff
+
+The active Inn quest map now uses the same server commands and saved initiative for ordinary encounters and all five named bosses. The final zone places the actual boss outside the random encounter budget. Approach lair follows a walkable route using the current travel allowance. The final step is labeled Enter combat. The boss retains its original HP, AC, CR, attacks and resistances. Supplemental ability scores, sizes, senses and damage types live in shared/innMonsters.ts. Legendary actions, lair effects and phase behaviors still need server implementations.
+
+A winning command now rolls and credits Inn loot, XP, gold, collection and combat objectives and boss unlocks in the command transaction. Repeated requests with the same ID return the original result. The victory dialog acknowledges an already saved reward. Quest turn-in and chest claims are separate. Bunny Berry Hills keeps its own combat and crafting. The Inn continues to copy eligible sold crafts with maker attribution.
+
+Run `node --import tsx tests/innBosses.mjs` to check placement and combat for every boss. Set TEST_ORIGIN to a disposable server to also verify a concurrent victory and a single award.
+
+The development branch is fix/dragonverse-solo-recovery. Apply the schema with `npm run db:push` on a development database. The new quest_battles and battle_commands tables are required. Regular quest encounters reconstruct the seeded zone on the server, pin monster defenses, generate one initiative order and save turn checkpoints. The server resolves movement, Dash and weapon attacks. The owner can retrieve a snapshot and up to 100 ordered receipts with GET /api/threshold/:characterId/battles/:battleId?after=-1. Continue from the last returned revision.
+
+New regular quest battles resolve enemy and inn companion turns on the server. The browser requests one initiative entry at a time. The server decides whose turn it is and handles pathing, attacks, damage, concentration, defensive reactions and death saves. The old ready command is rejected. If a hit prompts a reaction, the attack roll and pending damage expression are saved before the player chooses. Shield spends a spell slot in the same database transaction as the reaction. The latest unfinished encounter for the active quest can be resumed from the inn. Older saves without the expedition seed cannot use this feature.
+
+Regular encounters now accept cast, ability and drink commands. The server rejects client frame updates. Spell slots and potion quantities commit with the battle receipt. The server checks the saved spellbook and applies supported effects. Magic Missile, Scorching Ray and Eldritch Blast accept one assignment per projectile. The server validates the full list before spending resources. Offensive areas affect enemies only. The selected enemy sets the center or direction. Bless and Bane fill extra targets in roster order. Secondary effects of damage spells still need individual rules.
+
+**Combat first.** Ordinary solo encounters now keep initiative running at zero HP for death saves. Enemies currently prioritize conscious targets. A natural 20 returns a combatant to play, with half movement spent standing if possible. Players can spend an action to stabilize an adjacent companion. Nearby NPCs can attempt the same check. Hero death or a party with only dead or stable members ends the encounter. The inn offers an explicit rescue house rule, separate from rests.
+
+The expedition clock advances one hour for short rests and eight for long rests. Players spend Hit Dice individually, while injured companions spend one automatically if available. The clock, HP and class resources still use browser session storage. Spell slots use the character record.
+
+Regular quest movement checks reach before crossing each hex edge. The player can strike or pass when an enemy leaves reach. Enemies and companions react automatically. A defensive prompt during player movement saves the untraveled path. The server resumes that path after Shield, Uncanny Dodge or pass. Movement stops on knockdown or loss of consciousness. Reaction availability resets on each actor’s turn. Normal Disengage and Dash use an action. Rogues of level 2 or higher can also spend their bonus action on either.
+
+New regular battles save the zone's obstruction map with initiative. The server and target preview trace between hex centers, excluding the endpoints. Intervening creatures and low objects grant half cover. Large trunks and pillars grant three-quarters. Solid walls and boulders block direct targeting. Rays along one solid edge grant half cover when the other side is open. Older snapshots lack terrain cover. NPCs can reposition for a shot. Spell areas measure cover from their origin. The 2014 Fireball uses a bounded flood around corners.
+
+Shove spends one attack and offers a push to an open hex or a knockdown. The 2014 rules use contested checks. The 2024 preview uses a saving throw. Shove size limits currently infer Small or Medium from ancestry. Forced displacement never triggers opportunity attacks.
+
+Regular quest combat supports one player-initiated grapple at 5 ft. It uses a free hand and one attack. Release is free, including between other initiative entries. Dragging moves the captive into the last vacated hex after reactions resolve. The 2014 profile halves speed while dragging and uses contested checks. The 2024 preview charges extra movement and uses a save to resist and a check to escape. The server tracks the hold across reloads and ends it on separation, incapacitation of the grappler or defeat of the target. Prone, wounded or ranged enemies prioritize escape.
+
+Regular battles now support Help for a chosen companion's first attack roll and Ready for a single melee attack when a visible enemy moves into reach. The entry step resolves before the prompt. Pass keeps the reaction. A zombie with nearby support can grapple a prone player. Escape uses the player's action.
+
+Bandit captains, trolls and owlbears use attack sequences that survive interruptions. A captain can spend its reaction on Parry if it can see the melee attacker and the AC bonus would prevent the hit. Ghouls prefer claws against mobile targets. Paralysis interrupts concentration and prompts a Constitution save at the end of each affected turn. The player ancestry check covers elves and explicit undead. Companions lack ancestry metadata. Follow-up attacks favor conscious targets in reach, then continue against the original target. Hits at zero HP cause death save failures, with critical hits counting twice. Zombie Undead Fortitude and troll Regeneration apply through weapon, reaction, companion and spell damage. Fire or acid suppresses the next regeneration. A downed troll awaiting regeneration keeps the encounter open. Targeting an already downed troll with a new attack remains outstanding.
+
+Dungeon and cave encounters use torch and camp light, racial darkvision and monster senses. Companions currently have ordinary vision. Darkness affects sight-dependent targeting, attack rolls and reactions. Locations are still known on the board. Equipment light, magical darkness, stealth and individual companion senses remain open.
+
+**Next combat work** — extend monster grapples, multiple holds, Ready triggers, special senses, elevation and additional reactions. Add per-character size choices and movement traits. Extend sight requirements across spell metadata and revisit conditions, invisibility and corner effects by edition. Continue zero-HP rules for recovery after stabilization and post-victory treatment. Track duration and interruptions during rests. Keep the 2024 preview separate from 2014.
+
+**Persistence dependency** — persist an expedition on the server. The browser still supplies the expedition seed, entry location, initial party resources and quest progress. The inn reload restores the encounter and its original quest checkpoint, not all exploration state. Save looted hexes, exploration visibility, and class resource history with the expedition. Persist quest turn-in and exploration rewards against authoritative expedition progress. Non-quest travel and legacy encounters still use the older paths. Watch codes show player weapon results only.
+
+Use `node --import tsx tests/battle.mjs` for a focused reducer check. Set TEST_ORIGIN only for a disposable server with the schema applied to include the concurrent command and journal checks.
+
+## Development order
+
+1. **Core combat and authority** — in progress
+   - [x] Resolve equipped weapon strikes on the server. Deduplicate retries and publish read-only results.
+   - [x] Pause standard monster hits for Shield or Uncanny Dodge and check spell-slot spending on the server. For regular quest encounters, persist the attack before damage and apply the choice exactly once on the server.
+   - [x] Resolve opportunity attacks, Disengage, rogue Cunning Action movement, wolf Pack Tactics and bite knockdown. Resume interrupted moves from recorded state.
+   - [ ] Extend reactions to counterspells and other triggers. Persist pending choices and enforce each effect’s expiry on the correct turn.
+   - [x] Persist regular quest encounter snapshots, server initiative, map revision, rules, monster defenses, actor HP and ordered receipts. Validate character ownership and active quest.
+   - [x] Lock and deduplicate versioned movement, Dash, player weapon strikes and player turn ending. Use occupied hexes and weighted terrain for player movement and monster pursuit.
+   - [x] Drive regular initiative on the server. Resolve enemy and companion turns, spending companion resources, concentration checks, death saves and stabilization. End the encounter on party defeat.
+   - [x] Resume the latest unfinished regular encounter from the inn, including pending Shield and Uncanny Dodge choices.
+   - [x] Replace regular encounter frame submissions with server commands for spells, Dodge, Rage, Second Wind, self Lay on Hands and healing potions.
+   - [ ] Move expedition seed, recruitment and initial resources to the server. Reconcile older saves without recorded class resources.
+   - [x] Share weighted pathfinding between move highlights and server movement. Apply basic ancestry speeds, monk and barbarian speed increases, crawling and standing costs.
+   - [x] Resolve terrain and intervening creature cover for standard attacks and spells. Share previews with players. Resolve Shove and monster standing costs.
+   - [x] Add targeted Help, readied melee entry reactions, zombie grapples, escape and interrupted monster multiattacks. Apply death save failures for follow-up attacks at zero HP.
+   - [x] Resolve monster darkvision and blindsight, cave and dungeon light and attacks against unseen targets.
+   - [ ] Extend movement to other modes, equipment and speed effects, multiple reach options, further forced movement, additional Ready triggers and other monster grapples. Resolve interrupts in order with pass, timeout and disconnect policies.
+   - [x] Resolve all five Inn boss fights on the server and settle each recorded victory once.
+   - [ ] Migrate non-quest travel and legacy solo paths. Expand special attacks, concentration, stacking, durations, environmental hazards, legendary and lair actions.
+   - **Exit check** — two clients agree after a move, interrupt, attack, defeat, retry and reconnect. No client can choose a die, overwrite HP or manufacture an extra turn.
+2. **Spells and recovery**
+   - [x] Check prepared or known spells, slot availability, tier, target distance and turn limits in regular encounters. Resolve direct damage, healing, selected buffs and debuffs, upcasting, separate rays, shared area rolls and individual saves.
+   - [ ] Validate components, class-specific spell access and pact progression against the character build. Add secondary effects, ongoing effects, summons, counterspells and dispels. Expand 2024 rules.
+   - [x] Add optional player Hit Dice, long-rest HP eligibility and timing, edition-specific Hit Die restoration and companion short-rest resource resets in regular exploration.
+   - [ ] Preview and enforce the same hex templates for lines, cones, bursts, walls, elevation, allies and obstructions. Persist hit dice, class resources and short/long rest recovery.
+   - **Exit check** — cast, upcast, interrupt concentration, finish combat, reload and rest. HP and slots change only for recorded reasons.
+3. **Character rules and customization**
+   - [ ] Track supported mechanics by edition, class, subclass, ancestry, background, feat, level and item. Implement proficiencies, fighting styles, sneak attack, smites, rage, metamagic, wild shape and multiclass progression through shared rule hooks.
+   - [ ] Keep the builder readable with filters, compact comparisons, a persistent summary and editable custom choices. Preview derived stats from the same calculations used in play. Mark unsupported mechanics for DM review.
+   - **Exit check** — creation, equipment swaps, leveling, respec and reload produce matching sheets and combat modifiers.
+4. **Encounters and NPCs**
+   - [ ] Use edition-specific encounter budgets, actual party size, action economy, remaining resources and burst damage risk. Require reachable starts, objectives and exits. Give enemies roles, morale and tactics. Give companions priorities for rescue, healing, focus fire and conserving resources.
+   - **Exit check** — run seeded parties across level bands and party sizes. Record wipe rate, opening knockouts, turns, resources spent and stalled battles. Save outliers for replay before tuning.
+5. **Cooperative parties and human DMs**
+   - [ ] Add inn party codes and passwords, invitations, ownership, spectators, host migration, reconnect and private information. Stream ordered dice faces, modifiers, prompts and outcomes. Add DM encounter editing, optional rules, initiative changes and logged overrides.
+   - **Exit check** — two players and a DM finish a quest together after a disconnect, with no duplicated loot or leaked secrets.
+6. **AI Dungeon Master**
+   - [ ] Ground narration and answers in visible facts, character history, rules and quest state. Convert improvised actions into proposed checks with consequences. Validate changes through the same commands as a human DM. Add human takeover, cost limits and offline fallback narration.
+   - **Exit check** — an improvised solution advances a quest once, respects hidden information and survives resume without an AI service.
+7. **Exploration, crafting and release**
+   - [ ] Preserve the hex tabletop. Align sprite feet, shadows and depth. Connect trails, treasure, portals and return paths. Persist collection counts, named loot, quest hand-ins and inn recovery.
+   - [ ] Preserve Bunny Berry Hills as a low-risk trade zone. Balance modest XP, uncommon materials and skill growth. Validate equippable recipes, sale prices and maker attribution across accounts. Prevent item duplication and protect private account data.
+   - **Exit check** — a second account discovers and equips a signed craft. Complete an inn-to-inn adventure on a large map. Check free account onboarding, asset loading, saves and rollback before release.
+
+## Working discipline
+
+Prioritize implementation. Run type checks and narrow deterministic examples for changed rules. Reserve broad simulations and multiplayer browser runs for phase exits. Keep a fixture for each confirmed regression. Update this checklist and record the next dependency after each change. Maintain a separate list of unsupported interactions and allow DM rulings for open-ended actions.

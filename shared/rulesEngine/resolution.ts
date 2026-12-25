@@ -1,0 +1,198 @@
+import { BUFF_REGISTRY } from "../data/buffRegistry";
+import { DAMAGE_TYPES, resolveDamage, type DamageTypeId } from "../damageTypes";
+
+export type Die = (sides:number)=>number;
+export type Rules = {edition:"2014"|"2024"; flanking:boolean; autoDodge:boolean; showDice:boolean};
+export const defaults:Rules={edition:"2014",flanking:true,autoDodge:true,showDice:true};
+export type Status={id:string;name:string;source:string;duration:number};
+export type Defense={
+  resistances?:string[];immunities?:string[];vulnerabilities?:string[];specialResistances?:string[];
+  conditions?:Status[]; temporaryHp?:number;
+};
+export type Part={name:string;dice:string;type:string;magic?:boolean};
+export type Modifier={name:string;value:number};
+type Roll={kind:"roll";name:string;sides:number;faces:number[];kept:number;bonus:number;total:number};
+type Event=Roll|{kind:"attack"|"reaction"|"damage"|"save"|"absorb"|"effect";message:string};
+export type Trace=Event[];
+export function describe(e:Event) {
+  if(e.kind!=="roll") return e.message;
+  return e.name+" d"+e.sides+" ["+e.faces.join(", ")+"]"+(e.faces.length>1&&e.sides===20?" → "+e.kept:"")+
+    (e.bonus?" "+signed(e.bonus):"")+" = "+e.total;
+}
+function signed(n:number){return n<0?String(n):"+"+n}
+export function damageType(label:string, fallback="bludgeoning") {
+  const value=label.toLowerCase();
+  return DAMAGE_TYPES.find(t=>value.includes(t)) ??
+    (/bow|arrow|bite|spear|dagger|rapier|pierc|shortsword|javelin|dart|pike|lance/.test(value)?"piercing":
+    /axe|sword|claw|scimitar|glaive|halberd|whip/.test(value)?"slashing":fallback);
+}
+export function active(list:Status[]=[]){
+  return new Set(list.filter(c=>c.duration!==0).map(c=>c.id.toLowerCase().replace(/[ -]/g,"_")));
+}
+export function cannotAct(ids:Set<string>){
+  return ["unconscious","incapacitated","stunned","paralyzed","petrified","hold_person"].some(key=>ids.has(key));
+}
+export function tick(list:Status[]){
+  return list.filter(c=>c.duration!==1&&c.duration!==0).map(c=>c.duration>0?{...c,duration:c.duration-1}:c);
+}
+export function extraAC(list:Status[]=[]){
+  let n=0;
+  for(const key of active(list)) if(["shield","shield_of_faith","haste","slow"].includes(key)) n+=BUFF_REGISTRY[key]?.effects.acBonus??0;
+  return n;
+}
+export function effectiveAC(base:number,list:Status[]=[],mageBase=base){
+  const ids=active(list);
+  const total=(ids.has("mage_armor")?Math.max(base,mageBase):base)+extraAC(list);
+  return ids.has("barkskin")?Math.max(16,total):total;
+}
+export type Attack={
+  actor:string;target:string;weapon:string;ac:number;mods:Modifier[];
+  attacker?:Status[];defender?:Status[];close:boolean;advantages?:string[];disadvantages?:string[];
+  parry?:()=>void;attackerSees?:boolean;defenderSees?:boolean;
+  mageBase?:number;cover?:0|2|5;criticalAt?:number;reaction?:"shield"|"uncanny_dodge";
+};
+export type DamageOptions={onDamage?:(type:string)=>void;critical?:boolean;half?:boolean;uncanny?:boolean;flat?:Modifier[]};
+export function createResolver(die:Die, rules:Rules=defaults) {
+  const events:Trace=[];
+  function roll(name:string,sides:number,count=1,bonus=0,mode:"high"|"low"|"sum"="sum"){
+    if(!Number.isInteger(count)||count<1||count>200||!Number.isInteger(sides)||sides<2||sides>1000) throw Error("Invalid dice");
+    const faces=Array.from({length:count},()=>{
+      const n=die(sides);
+      if(!Number.isInteger(n)||n<1||n>sides) throw Error("Invalid die face");
+      return n;
+    });
+    const kept=mode==="high"?Math.max(...faces):mode==="low"?Math.min(...faces):faces.reduce((a,b)=>a+b,0);
+    const event:Roll={kind:"roll",name,sides,faces,kept,bonus,total:kept+bonus};
+    events.push(event);
+    return event;
+  }
+  function check(name:string,mods:Modifier[],ids:Set<string>,advantages:string[],disadvantages:string[],save=false){
+    const adv=advantages.length>0, dis=disadvantages.length>0;
+    const mode=adv===dis?"sum":adv?"high":"low";
+    const parts=[...mods];
+    for(const key of ids){
+      const buff=BUFF_REGISTRY[key];
+      if(key==="bless"||key==="bane"){
+        parts.push({name:buff.name,value:(key==="bane"?-1:1)*roll(buff.name,4).kept});
+      } else {
+        const bonus=save?buff?.effects.savingThrowBonus:buff?.effects.attackBonus;
+        if(bonus && key!=="true_strike") parts.push({name:buff.name,value:bonus});
+      }
+    }
+    const why=[adv?"advantage ("+advantages.join(", ")+")":"",dis?"disadvantage ("+disadvantages.join(", ")+")":"",adv&&dis?"cancelled":""].filter(Boolean);
+    const components=parts.filter(p=>p.value).map(p=>p.name+" "+signed(p.value));
+    const result=roll([name,...why,...components].join(" · "),20,mode==="sum"?1:2,parts.reduce((n,p)=>n+p.value,0),mode);
+    return {...result,mode};
+  }
+  function attack(a:Attack){
+    const own=active(a.attacker), target=active(a.defender);
+    const good=[...(a.advantages??[])],bad=[...(a.disadvantages??[])];
+    const unseen=(s:Set<string>)=>!s.has("faerie_fire")&&["invisible","invisibility","greater_invisibility"].some(k=>s.has(k));
+    const attackerSees=a.attackerSees??(!own.has("blinded")&&!own.has("blindness")&&!unseen(target));
+    const defenderSees=a.defenderSees??(!target.has("blinded")&&!target.has("blindness")&&!unseen(own));
+    if(!defenderSees)good.push("unseen attacker");
+    if(!attackerSees)bad.push("unseen target");
+    for(const key of ["prone","restrained","poisoned","frightened"]) if(own.has(key)) bad.push(key);
+    for(const key of ["restrained","stunned","paralyzed","hold_person","petrified","unconscious","faerie_fire"]) if(target.has(key)) good.push(key);
+    if(target.has("prone")) (a.close?good:bad).push("prone target");
+    if(target.has("blur")) bad.push("blur");
+    if(target.has("dodge")&&!cannotAct(target)&&defenderSees&&!target.has("restrained")&&!target.has("grappled")) bad.push("dodge");
+    if(own.has("true_strike")) good.push("true strike");
+    const title=a.actor+" · "+a.weapon+" → "+a.target;
+    const test=check(title,a.mods,own,good,bad);
+    const ac=effectiveAC(a.ac,a.defender,a.mageBase)+(a.cover??0);
+    const naturalCrit=test.kept>=(a.criticalAt??20);
+    let hit=naturalCrit||(test.kept!==1&&test.total>=ac);
+    let reaction:Attack["reaction"];
+    const canReact=hit&&!cannotAct(target)&&!target.has("no_reactions")&&!target.has("slow")&&!target.has("surprised");
+    const canShield=canReact&&!naturalCrit&&test.total<ac+5&&!target.has("shield");
+    const canDodge=canReact&&defenderSees;
+    const parried=!!a.parry&&canReact&&defenderSees&&!naturalCrit&&test.total<ac+2;
+    if(parried){
+      a.parry!();
+      hit=false;
+      events.push({kind:"reaction",message:a.target+" · Parry raises AC to "+(ac+2)});
+    }else if(a.reaction==="shield"&&canShield){
+      reaction="shield"; hit=false;
+      events.push({kind:"reaction",message:"Shield interrupts the hit · AC "+ac+" → "+(ac+5)});
+    } else if(a.reaction==="uncanny_dodge"&&rules.autoDodge&&canDodge) reaction="uncanny_dodge";
+    const critical=hit&&(naturalCrit||(a.close&&["paralyzed","unconscious","hold_person"].some(k=>target.has(k))));
+    events.push({kind:"attack",message:title+" · "+test.total+" vs AC "+(ac+(parried?2:reaction==="shield"?5:0))+
+      (a.cover?" (cover +"+a.cover+")":"")+" · "+(critical?"CRITICAL":hit?"HIT":"MISS")});
+    return {hit,critical,reaction,mode:test.mode,ac,total:test.total,
+      canShield:canShield&&!reaction&&!parried,canDodge:canDodge&&!reaction&&!parried};
+  }
+  function save(name:string,key:string,bonus:number,dc:number,list:Status[]=[],cover=0){
+    const ids=active(list);
+    if(["str","dex"].includes(key)&&["unconscious","paralyzed","hold_person","stunned","petrified"].some(k=>ids.has(k))){
+      events.push({kind:"save",message:name+" · "+key+" save automatically fails"});
+      return false;
+    }
+    const good:string[]=[],bad:string[]=[];
+    if(key==="dex"){
+      if(ids.has("restrained")) bad.push("restrained");
+      if(ids.has("haste")) good.push("haste");
+      if(ids.has("dodge")&&!cannotAct(ids)&&!ids.has("restrained")&&!ids.has("grappled")) good.push("dodge");
+    }
+    if(key==="str"&&ids.has("rage")) good.push("rage");
+    const test=check(name+" save",[{name:key.toUpperCase(),value:bonus},{name:"cover",value:key==="dex"?cover:0}],ids,good,bad,true);
+    const passed=test.total>=dc;
+    events.push({kind:"save",message:name+" · "+test.total+" vs DC "+dc+" · "+(passed?"saved":"failed")});
+    return passed;
+  }
+  function damage(parts:Part[],defense:Defense,options:DamageOptions={}){
+    const ids=active(defense.conditions);
+    const resistances=[...(defense.resistances??[])],immunities=[...(defense.immunities??[])],vulnerabilities=[...(defense.vulnerabilities??[])];
+    for(const id of ids){
+      const effects=BUFF_REGISTRY[id]?.effects;
+      if(id==="stoneskin"&&rules.edition==="2014") resistances.push("nonmagical");
+      else resistances.push(...(effects?.resistances??[]));
+      immunities.push(...(effects?.immunities??[]));
+      vulnerabilities.push(...(effects?.vulnerabilities??[]));
+    }
+    if(ids.has("petrified")) resistances.push(...DAMAGE_TYPES);
+    const groups=new Map<string,{type:DamageTypeId;amount:number;isMagical:boolean}>();
+    parts.forEach((p,i)=>{
+      const type=damageType(p.type) as DamageTypeId;
+      const key=type+(p.magic?" magic":"");
+      const packet=groups.get(key)??{type,amount:0,isMagical:!!p.magic};
+      const parsed=p.dice.trim().match(/^(?:(\d*)d(\d+)|([+-]?\d+))(?:\s*([+-])\s*(\d+))?/i);
+      if(!parsed) throw Error("Unsupported damage expression "+p.dice);
+      const flat=i===0?(options.flat??[]).filter(m=>m.value):[];
+      const bonus=Number(parsed[3]??0)+(parsed[4]==="-"?-1:1)*Number(parsed[5]??0)+flat.reduce((n,m)=>n+m.value,0);
+      const name=[p.name,...flat.map(m=>m.name+" "+signed(m.value))].join(" · ");
+      if(parsed[2]) packet.amount+=roll(name,+parsed[2],Number(parsed[1]||1)*(options.critical?2:1),bonus).total;
+      else { packet.amount+=bonus; events.push({kind:"effect",message:name+" = "+bonus}); }
+      groups.set(key,packet);
+    });
+    let total=0;
+    for(const packet of groups.values()){
+      packet.amount=Math.max(0,packet.amount);
+      if(options.half) packet.amount=Math.floor(packet.amount/2);
+      if(options.uncanny&&packet.amount>0){
+        packet.amount=Math.floor(packet.amount/2);
+        events.push({kind:"reaction",message:"Uncanny Dodge halves "+packet.type+" to "+packet.amount});
+      }
+      const result=resolveDamage({...packet,source:"combat"},resistances as DamageTypeId[],immunities as DamageTypeId[],vulnerabilities as DamageTypeId[],defense.specialResistances);
+      if(result.finalAmount>0)options.onDamage?.(packet.type);
+      total+=result.finalAmount;
+      events.push({kind:"damage",message:packet.type+" "+packet.amount+(options.half?" after save":"")+" · "+(result.modifierReason??"normal")+" → "+result.finalAmount});
+    }
+    const temp=defense.temporaryHp??0, absorbed=Math.min(temp,total);
+    events.push({kind:"absorb",message:total+" damage · "+absorbed+" absorbed · "+(total-absorbed)+" HP lost"});
+    return {total,hpLoss:total-absorbed,temporaryHp:temp-absorbed};
+  }
+  function concentration(name:string,damage:number,hp:number,bonus:number,list:Status[]){
+    if(hp<=0||cannotAct(active(list))) return false;
+    const dc=Math.max(10,Math.floor(damage/2));
+    return damage<=0||save(name+" concentration","con",bonus,rules.edition==="2024"?Math.min(30,dc):dc,list);
+  }
+  function deathRoll(name:string,list:Status[]){
+    return check(name+" · Death save",[],active(list),[],[],true);
+  }
+  return {events,attack,save,damage,concentration,roll,deathRoll};
+}
+
+export function grapplePenalty(edition:Rules["edition"],conditions:Status[],target:string){
+  return edition==="2024"&&conditions.some(c=>c.id==="grappled"&&c.duration!==0&&c.source!==target)?["grappled"]:[];
+}
