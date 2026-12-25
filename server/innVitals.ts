@@ -154,6 +154,13 @@ export function care(hero:Character,v:InnVitals,input:z.infer<typeof careRequest
   if(edition==="2014"&&(action.kind==="cast"||action.kind==="drink")&&
      activeVenom(v.venom?.player,now??0)&&venomParalyzes(hero))
     throw new RangeError("Paralyzed by spider venom. Rest before taking an action.");
+  // Hit Dice and Song of Rest are resolved at the end of the short
+  // rest. Casting outside that rest closes its remaining choices.
+  if(edition==="2014"&&action.kind==="cast"&&v.rest){
+    v={...v};
+    delete v.rest;
+    delete v.song;
+  }
   if(raising&&action.kind==="cast")return raiseDead(hero,v,action,edition,now);
   if(action.kind==="die"){
     if(v.rest!==action.rest||v.spent!==action.expected||v.spent>=hero.level)throw new RangeError("Hit Die unavailable for this rest");

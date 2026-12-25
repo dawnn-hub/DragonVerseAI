@@ -2100,6 +2100,7 @@ export default function EchoingThreshold() {
       const vitals:InnVitals=result.vitals;
       setExpedition(old=>({...old,...vitals,...result.clock,...restoreAllies(old,vitals),rest:vitals.rest}));
       setSong(vitals.song??0);
+      if(!vitals.rest)setSpendingDice(false);
       const lines=publish(result.events);
       for(const line of lines)addActivityLog(line,"heal");
       if(action.kind==="cast"&&action.target){

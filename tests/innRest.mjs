@@ -741,8 +741,9 @@ console.log("Guardian footprints, fixed damage budgets, fractional duration, tra
   const hero=fresh();
   const result=care(hero,vitals,input,noDie,now);
   assert.equal(result.vitals.hp,vitals.hp);
-  assert.equal(result.vitals.rest,vitals.rest);
-  assert.equal(result.vitals.song,vitals.song);
+  assert.equal(result.vitals.rest,undefined);
+  assert.equal(result.vitals.song,undefined);
+  assert.equal(vitals.rest,"camp");
   assert.equal(result.vitals.spent,1);
   assert.deepEqual(result.vitals.allies[target],{hp:1,spent:2,used:{1:1},wind:true});
   assert.deepEqual(result.vitals.allies.other,dead);

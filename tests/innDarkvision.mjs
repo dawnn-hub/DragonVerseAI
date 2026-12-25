@@ -229,3 +229,20 @@ test("Field Darkvision is available at full health, pays once, and preserves unr
   assert.deepEqual(refresh.ongoing,[{id:"darkvision",spellLevel:2,until:now+8*hourMs}]);
   assert.throws(()=>care(hero,prior,{...input,edition:"2024"},noRoll,now),/2014/);
 });
+
+test("successful field casting closes the short-rest dice and song, but invalid casts do not",()=>{
+  const {hero}=setup();
+  const now=5*hourMs;
+  const camp={hp:1,spent:0,rest:"camp",song:6};
+  const input={edition:"2014",action:{kind:"cast",spell:"Darkvision",tier:2}};
+  const spend={edition:"2014",action:{kind:"die",sides:6,rest:"camp",expected:0}};
+  assert.throws(()=>care(hero,camp,{...input,action:{...input.action,tier:1}},noRoll,now),/spell slot/i);
+  assert.deepEqual(hero.spells.slotsUsed,{});
+  assert.equal(care(hero,camp,spend,()=>3,now).vitals.spent,1);
+  const receipt=care(hero,camp,input,noRoll,now);
+  assert.equal(receipt.vitals.rest,undefined);
+  assert.equal(receipt.vitals.song,undefined);
+  assert.equal(receipt.vitals.spent,0);
+  assert.throws(()=>care(hero,receipt.vitals,spend,noRoll,now),/Hit Die unavailable/);
+  assert.equal(camp.rest,"camp");
+});

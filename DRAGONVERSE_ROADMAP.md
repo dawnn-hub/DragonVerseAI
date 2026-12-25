@@ -4,6 +4,12 @@ The first playable target is a two-hour single-player adventure from the Inn, al
 
 ## Current handoff
 
+### Inn combat, December 25, after 524475f
+
+- The 2014 Inn closes the completed [short rest](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/adventuring#ShortRest)'s remaining Hit Die and Song of Rest choices when the hero casts a field spell. The action invalidates the old rest choice atomically with casting. An invalid spell leaves recovery choices intact. The Inn closes the Hit Dice controls when the saved receipt ends the choice.
+- The 41 focused spell and recovery tests passed with zero skips, along with TypeScript and the production build. Disposable PostgreSQL rejected the old rest ID after a successful field cast and preserved the new spell and slot on replay. The recovery replay also confirmed that ordinary short rests still accept multiple Hit Dice and apply Song of Rest once.
+- **Combat remains incomplete.** This closes an old recovery choice after a field cast. Mid-rest encounter interruptions, independent mounts, additional spells and summon profiles, deeper reaction chains and the full playable Inn campaign audit remain open. The forest pass is still gated.
+
 ### Inn combat, December 25, after 1964cad
 
 - [2014 Deflect Missiles](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/classes#DeflectMissiles) can return a caught projectile to a visible alternate enemy within its 20/60-foot range, even when the shooter is beyond 60 feet. The saved reaction lists eligible targets and rechecks range, cover and current targeting restrictions on release. The Inn asks for the target before rolling damage reduction. The one-ki cost applies only on a successful catch and legal return. Long-range disadvantage still applies. Older pending prompts can still return to the shooter.

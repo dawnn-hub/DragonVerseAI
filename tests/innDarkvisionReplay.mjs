@@ -6,6 +6,7 @@ import {characters,questBattles} from "../shared/schema.ts";
 import {innParty} from "../shared/innParty.ts";
 import {hexDistance} from "../shared/combatAI.ts";
 import {GAME_TIME_SCALE} from "../shared/gameTime.ts";
+import {hourMs} from "../shared/expedition.ts";
 import {spellLight} from "../shared/rulesEngine/cover.ts";
 import {QUEST_TEMPLATES} from "../shared/innQuests.ts";
 import {QuestOrchestrator} from "../client/src/lib/QuestOrchestrator.ts";
@@ -31,9 +32,15 @@ try{
   await db.update(characters).set({spells:{prepared:["Darkvision"],slotsUsed:{}},classFeatures:{feats:["Alert"]},
     equipment:{ring1:{name:"Initiative Test",initiativeBonus:30}}}).where(eq(characters.id,id));
   const root="threshold/"+id,path=root+"/battles",edition="2014";
+  const restId=uuid();
+  await request(root+"/rest",{requestId:restId,edition,long:false,hp:10});
   const field={requestId:uuid(),edition,action:{kind:"cast",spell:"Darkvision",tier:2}};
   const [fieldCast,fieldRetry]=await Promise.all([request(root+"/care",field),request(root+"/care",field)]);
   assert.deepEqual(fieldCast,fieldRetry);
+  assert.equal(fieldCast.vitals.rest,undefined);
+  assert.equal(fieldCast.vitals.spent,0);
+  await request(root+"/care",{requestId:uuid(),edition,action:{kind:"die",sides:6,rest:restId,expected:0}},422);
+  assert.deepEqual((await request(root+"/recovery")).vitals,fieldCast.vitals);
   assert.deepEqual((await request(root)).character.spells.slotsUsed,{2:1});
   const effect=vitals=>vitals.ongoing.filter(s=>s.id==="darkvision");
   assert.equal(effect(fieldCast.vitals).length,1);
@@ -54,7 +61,7 @@ try{
     return first.battle;
   };
 
-  const when=()=>Date.now()*GAME_TIME_SCALE;
+  const when=()=>Date.now()*GAME_TIME_SCALE+fieldCast.clock.elapsedHours*hourMs;
   const remaining=s=>s.duration*6000-(s.elapsedMs??0);
   const entryStarted=when();
   const first=await begin();
