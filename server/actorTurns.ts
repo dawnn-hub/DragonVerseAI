@@ -686,11 +686,18 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine,comp
   const attacks=slowed?1:getAttackCount(cls,npc.level);
   for(let i=0;i<attacks;i++){
     const threats=f.enemies.filter(t=>t.currentHp&&!charmedBy(b,a,t.id)).sort((x,y)=>distance(a,x)-distance(a,y)||x.currentHp-y.currentHp);
-    const t=completing?threats.find(x=>x.id===completing.target):threats.find(x=>!blocked(b,a,x))??threats[0];
+    // The cleric can pursue a located enemy with her equipped mace when
+    // she cannot cast. She cannot infer the hex of a hidden creature.
+    const cleric=cls==="cleric"&&!completing&&b.rules.edition==="2014";
+    const silenced=cleric&&active(a.conditions).has("silenced");
+    const candidates=cleric?threats.filter(x=>!active(x.conditions).has("hidden")):threats;
+    const visible=cleric&&!silenced&&candidates.find(x=>distance(a,x)<=60&&!blocked(b,a,x)&&sees(b,a,x));
+    const t=completing?threats.find(x=>x.id===completing.target):visible||candidates.find(x=>!blocked(b,a,x))||candidates[0];
     if(!t)return;
     const def=b.monsters.find(m=>m.id===t.id)!;
     const monster=MONSTER_REGISTRY[def.template];
-    const range=cls==="ranger"?150:cls==="wizard"?120:cls==="cleric"?60:5;
+    const useMace=cleric&&(silenced||monster.damageImmunities.includes("radiant"));
+    const range=cls==="ranger"?150:cls==="wizard"?120:cls==="cleric"&&!useMace?60:5;
     if(!i&&(distance(a,t)>range||blocked(b,a,t))){
       for(const next of zonePath(b,a.id,firingPath(b,map,a,t,speed,range,hero.id),map,active(a.conditions).has("slow")?speed/2:speed)){
         if(approachesFear(b,a,a.position,next,hero.id))break;
@@ -714,10 +721,15 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine,comp
     const feet=distance(a,t),close=feet<=5;
     const thrown=!close&&["fighter","rogue"].includes(cls);
     if(feet>(thrown?20:range)){effect(r,npc.name+" cannot reach "+def.name);return;}
-    const weapon=npc.attacks[thrown||(close&&cls==="ranger")?1:0];
+    const mace=cleric&&close&&(useMace||!seen);
+    const weapon=npc.attacks[thrown||mace||(close&&cls==="ranger")?1:0];
     const ranged=!close||cls==="wizard";
-    const magic=cls==="wizard"||cls==="cleric";
-    const missile=cls==="wizard"&&tier&&seen&&(completing?completing.spell==="Magic Missile":monster.damageImmunities.includes("fire")||t.currentHp<=9);
+    const magic=cls==="wizard"||cls==="cleric"&&!mace;
+    // Existing Shield prevents every dart. Never change a spell already
+    // committed under Slow, even if the target gained Shield meanwhile.
+    const missile=cls==="wizard"&&tier&&seen&&(completing?completing.spell==="Magic Missile":
+      (b.rules.edition!=="2014"||!active(t.conditions).has("shield"))&&
+      (monster.damageImmunities.includes("fire")||t.currentHp<=9));
     if(magic&&b.rules.edition==="2014"&&active(a.conditions).has("silenced")){
       effect(r,npc.name+" cannot cast while silenced");return;
     }
@@ -747,7 +759,7 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine,comp
     }
     const parts:Part[]=[{name:weapon.name,dice:weapon.damage,magic,type:magic?(cls==="wizard"?"fire":"radiant"):damageType(weapon.name)}];
     let critical=false;
-    if(cls==="cleric"){
+    if(cls==="cleric"&&!mace){
       if(!seen){effect(r,npc.name+" cannot see "+def.name);return;}
       reveal(b,a,hero.id,false);
       // Sacred Flame ignores partial cover.

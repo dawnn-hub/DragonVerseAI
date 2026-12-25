@@ -779,3 +779,83 @@ test("Dodge and untrained armor modify the rider's unseating save, independent o
     assert.equal(b.frame.conditions.some(c=>c.id==="prone"),!b.mount.riding);
   }
 });
+const reserveFall={kind:"feature",id:"mount:reserve"};
+const autoLand={kind:"feature",id:"mount:auto-land"};
+test("declining a falling mount's dismount reaction preserves Ready through a wolf attack and reload",()=>{
+  const {b,pc,run}=ridden("wolf");
+  assert.equal(b.features.find(o=>o.id===reserveFall.id).cost,"Free");
+  run({kind:"ready",trigger:"afterAttack"});
+  run(reserveFall);
+  assert.ok(b.frame.action&&!b.frame.bonus&&!b.reacted&&b.ready);
+  assert.ok(b.features.some(o=>o.id===autoLand.id));
+  assert.throws(()=>run(reserveFall),/unavailable/);
+  run({kind:"end"});
+  const replay=JSON.parse(JSON.stringify(b));
+  function attack(state){
+    const faces=[10,1,1,1];
+    const {events}=advanceBattle(state,terrain,pc,{kind:"advance"},()=>faces.shift()??1);
+    assert.equal(state.mount.riding,false);
+    assert.ok(state.frame.conditions.some(c=>c.id==="prone"));
+    assert.ok(!state.reacted&&state.ready&&state.opportunity?.afterAttack);
+    assert.ok(!events.some(e=>e.message==="Dismounted safely"));
+    return events;
+  }
+  assert.deepEqual(attack(b),attack(replay));
+  const loaded=JSON.parse(JSON.stringify(b));
+  const answer={kind:"opportunity",choice:"strike"};
+  const {events}=run(answer,14);
+  assert.ok(events.some(e=>e.message?.startsWith("Readied attack")));
+  assert.deepEqual(advanceBattle(loaded,terrain,pc,answer,s=>Math.min(s,14)).events,events);
+  assert.ok(!b.ready&&!b.opportunity);
+  assert.deepEqual(JSON.parse(JSON.stringify(b)),JSON.parse(JSON.stringify(loaded)));
+});
+test("restoring automatic dismount only spends an available reaction once",()=>{
+  for(const blocker of ["none","spent","slow","no_reactions","incapacitated","surprised"]){
+    const {b,pc,run}=ridden("wolf");
+    run(reserveFall);
+    run(autoLand);
+    assert.ok(!b.effects?.reserveOnFall&&!b.reacted&&!b.frame.action&&!b.frame.bonus);
+    if(blocker==="spent")b.reacted=true;
+    else if(blocker!=="none")b.frame.conditions.push({id:blocker,name:blocker,source:"e",duration:1});
+    const r=createResolver(()=>1);
+    mountedHit(b,pc,r,1,12);
+    mountedCheck(b,pc,r);
+    assert.equal(b.mount.riding,false);
+    assert.equal(!!b.reacted,blocker==="none"||blocker==="spent");
+    assert.equal(r.events.filter(e=>e.message==="Dismounted safely").length,blocker==="none"?1:0);
+    assert.equal(b.frame.conditions.filter(c=>c.id==="prone").length,blocker==="none"?0:1);
+  }
+});
+test("only a mounted 2014 rider can set a falling mount preference",()=>{
+  const {b,run}=setup();
+  assert.throws(()=>run(reserveFall),/unavailable/);
+  run(mount);
+  b.rules.edition="2024";
+  assert.throws(()=>run(reserveFall),/unavailable/);
+  b.rules.edition="2014";
+  run(reserveFall);
+  mountedStart(b);
+  run({kind:"dismount"});
+  assert.ok(!b.features.some(o=>o.id.startsWith("mount:")));
+  assert.throws(()=>run(autoLand),/unavailable/);
+});
+test("a reserved reaction can release a held spell after the mount falls, with one slot paid either way",()=>{
+  for(const reserved of [false,true]){
+    const {b,pc,run}=ridden("wolf");
+    Object.assign(pc,{class:"wizard",int:16,spells:{known:["Magic Missile"],slotsMax:{1:1},slotsUsed:{}}});
+    if(reserved)run(reserveFall);
+    run({kind:"readySpell",spell:"Magic Missile",tier:1,range:5,trigger:"afterAttack"});
+    run({kind:"end"});
+    const faces=[10,1,1,1];
+    const {events}=advanceBattle(b,terrain,pc,{kind:"advance"},()=>faces.shift()??1);
+    assert.equal(events.some(e=>e.message==="Dismounted safely"),!reserved);
+    assert.equal(!!b.opportunity?.afterAttack,reserved);
+    if(reserved){
+      assert.equal(b.frame.focus.spellName,"Readied spell");
+      run({kind:"opportunity",choice:"strike"});
+    }
+    assert.equal(b.frame.enemies[0].currentHp,reserved?54:60);
+    assert.equal(pc.spells.slotsUsed[1],1);
+    assert.ok(!b.ready&&!b.frame.focus&&!b.opportunity);
+  }
+});

@@ -5,7 +5,8 @@ import {cleanupZone} from "./zoneRestraints";
 import {validateDispel,dispel} from "./dispel";
 import {mageShield,enemyCounter} from "./counterspell";
 import {breakHiding} from "./scoutFeatures";
-import {dead} from "./firstAid";
+import {dead,dying} from "./firstAid";
+import {createInitialDeathSaveState} from "@shared/combat";
 import {castZone,isZone,validateZoneTarget} from "./spellZones";
 import {inArea} from "@shared/rulesEngine/area";
 import {checkComponents,spellComponents} from "@shared/rulesEngine/components";
@@ -199,7 +200,8 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
     requireRule(limit>=5&&!spell.selfOnly&&spell.targetType!=="self","Distant Spell needs touch or a range of at least 5 feet");
     limit=range.includes("touch")?30:limit*2;
   }
-  const area=spell.areaOfEffect,friend=spell.type==="healing"||spell.type==="buff";
+  const spare=b.rules.edition==="2014"&&name==="spare the dying";
+  const area=spell.areaOfEffect,friend=spare||spell.type==="healing"||spell.type==="buff";
   const damage=spell.type==="damage"&&spell.damage;
   const holdLabel=name==="hold person"?"Hold Person":
     name==="hold monster"&&b.rules.edition==="2014"?"Hold Monster":undefined;
@@ -230,7 +232,7 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
   else requireRule(zone||summoning||aimed?c.target==="ground"&&c.center&&(slowing||!c.targets):!c.center,"Choose a valid spell target");
   const witch=name==="witch bolt"&&b.rules.edition==="2014";
   const dispelling=name==="dispel magic"&&b.rules.edition==="2014";
-  requireRule(summoning||witch||dispelling||zone||word||status||healing||damage&&damage.dice>0&&!spell.concentration&&
+  requireRule(spare||summoning||witch||dispelling||zone||word||status||healing||damage&&damage.dice>0&&!spell.concentration&&
     (spell.save||spell.attackType==="ranged"||spell.attackType==="melee"||name==="magic missile"),"This spell needs additional rules. No slot spent.");
   // A War Caster reaction targets only the provoking creature. Multi-ray
   // spells use the same target for every ray. Areas and splash are excluded.
@@ -372,6 +374,9 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
   const target=aimed&&c.center?{...self,id:"ground",position:c.center,conditions:[]}:
     (friend?allies:foes).find(a=>a.id===c.target);
   requireRule(target&&!b.deathSaves?.[target.id]?.dead,"Select a valid "+(friend?"ally":"enemy"));
+  // Inn recruits are living humanoids. Summons disappear at zero HP.
+  if(spare)requireRule(target!==self&&!b.summons?.ids.includes(target.id)&&dying(b,target.id),
+    "Choose a dying companion");
   if(support)requireRule(!b.summons?.ids.includes(target.id),"Changing concentration releases this summon");
   if(name==="mage armor"){
     requireRule(target===self&&!calculateACWithBreakdown(hero).armorType,"Mage Armor requires an unarmored caster");
@@ -525,6 +530,11 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
     const saved=!!(m&&save&&!(plant&&b.rules.edition==="2024")&&r.save(info.name,save,m.savingThrows?.[save]??getAbilityMod(m.abilityScores[save]),dc,a.conditions,cover));
     if(!saved)pushed?.add(a.id);
     if(saved&&!spell.saveHalf)continue;
+    if(spare){
+      (b.deathSaves??={})[a.id]={...createInitialDeathSaveState(),stable:true};
+      log("Spare the Dying · "+info.name+" is stable at 0 HP");
+      continue;
+    }
     if(word&&m){
       if(name==="power word kill"){
         if(a.currentHp>100)log(info.name+" · above 100 HP, no effect");

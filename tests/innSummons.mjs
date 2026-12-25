@@ -1,3 +1,4 @@
+import {determineSurprise} from "../server/ambush.ts";
 import {enterSummons,leaveSummons} from "../server/summonTravel.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -743,7 +744,7 @@ test("Travel ages timed conditions, preserves ghoul saves and clears local bindi
   const saved=leaveSummons(b,0);
   assert.ok(!JSON.stringify(saved).includes("old-encounter"));
   const n=setup();
-  enterSummons(n.b,n.map,saved,12000,createResolver(()=>1),summonForm("dire_wolf").passivePerception);
+  enterSummons(n.b,n.map,saved,12000,createResolver(()=>1),[summonForm("dire_wolf").passivePerception]);
   const [first,second]=n.b.frame.party;
   assert.deepEqual(first.conditions.map(x=>x.id),["prone","poisoned","paralyzed","surprised"]);
   assert.equal(first.conditions[1].duration,2);
@@ -803,4 +804,56 @@ test("Repeated withdrawals cannot extend the final fraction of a summon round",(
   const n=setup();
   enterSummons(n.b,n.map,saved,expiry,createResolver(()=>assert.fail("expired")));
   assert.equal(n.b.summons,undefined);
+});
+
+function packAmbush(beast,distances,rolls,{actor=[],foe=[],wall=false,dark=false}={}){
+  const {b}=setup(),r=createResolver(()=>10);
+  const conditions=ids=>ids.map(id=>({id,name:id,duration:3,source:"test"}));
+  const saved={beast,tier:3,savedAt:1000,until:61000,order:"auto",
+    members:[{id:"summon-3-0",currentHp:5,temporaryHp:0,conditions:conditions(actor)}]};
+  const first=b.frame.enemies[0];
+  b.frame.enemies=distances.map((d,i)=>({...first,id:"e"+i,position:{q:1+d,r:0},conditions:conditions(foe)}));
+  b.sight={q:0,r:0,rows:[wall?"..#.......":".........."],...(dark?{dark:{playerRange:120,lights:[]}}:{})};
+  enterSummons(b,{"0,0":5,"1,0":5},saved,1000,r,rolls);
+  assert.equal(r.events.filter(e=>e.kind==="roll").length,1);
+  assert.equal(b.frame.conditions.length,0);
+  assert.deepEqual(b.frame.enemies[0].conditions,conditions(foe));
+  return {surprised:b.frame.party[0].conditions.some(c=>c.id==="surprised"),
+    report:r.events.find(e=>e.message?.includes("noticed the ambush"))?.message};
+}
+
+test("Returning animals compare each ambusher separately and never gain party-wide sight",()=>{
+  // Farther creature is less stealthy. It cannot trigger the nearby one's advantage.
+  const missed=packAmbush("brown_bear",[1,4],[19,14]);
+  assert.equal(missed.surprised,true);
+  assert.equal(missed.report,undefined);
+  const noticed=packAmbush("brown_bear",[1,4],[18,14],{actor:["deafened","blinded"],foe:["silenced","invisibility"]});
+  assert.equal(noticed.surprised,false);
+  assert.match(noticed.report,/Keen Smell · passive Perception 18/);
+  assert.equal(packAmbush("giant_badger",[1],[16]).surprised,false);
+  assert.equal(packAmbush("giant_badger",[1],[17]).surprised,true);
+  assert.equal(packAmbush("black_bear",[1],[13],{actor:["poisoned"]}).surprised,false);
+  assert.equal(packAmbush("black_bear",[1],[14],{actor:["poisoned"]}).surprised,true);
+});
+
+test("Returning wolves can hear an ambush at 10 feet, with no bonus to sight-only checks",()=>{
+  assert.match(packAmbush("dire_wolf",[2],[18]).report,/Keen Hearing · passive Perception 18/);
+  for(const effect of [{actor:["deafened"]},{actor:["silenced"]},{foe:["silenced"]},{wall:true}])
+    assert.equal(packAmbush("wolf",[2],[14],effect).surprised,true);
+  assert.equal(packAmbush("polar_bear",[2],[14]).surprised,true);
+  assert.equal(packAmbush("wolf",[3],[14]).surprised,true);
+  assert.equal(packAmbush("wolf",[2],[1],{actor:["deafened","blinded"]}).surprised,true);
+  // A deafened badger uses its own darkvision, with disadvantage in darkness.
+  assert.equal(packAmbush("giant_badger",[3],[6],{actor:["deafened"],dark:true}).surprised,false);
+  assert.equal(packAmbush("giant_badger",[3],[7],{actor:["deafened"],dark:true}).surprised,true);
+});
+
+test("The server forwards the original ambush rolls in enemy order without rerolling for the pack",()=>{
+  const {pc,b}=setup(),faces=[13,8],r=createResolver(()=>faces.shift());
+  let checks;
+  determineSurprise(pc,{rules:b.rules,party:[]},[{monsterId:"goblin"},{monsterId:"goblin"}],r,v=>{checks=v});
+  assert.equal(r.events.filter(e=>e.kind==="roll").length,2);
+  assert.deepEqual(checks,[19,14]);
+  assert.equal(packAmbush("brown_bear",[1,4],checks).surprised,true);
+  assert.equal(packAmbush("brown_bear",[4,1],checks).surprised,false);
 });

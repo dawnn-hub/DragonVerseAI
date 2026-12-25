@@ -197,6 +197,18 @@ export function summonStrike(b:Battle,hero:Character,a:Actor,t:Actor,r:Engine,we
   }
 }
 
+// Inn ruling shared by ambush and combat. A nearby scent or sound can
+// qualify for Perception advantage, never line of sight or blindsight.
+export function summonSenses(b:Battle,a:Actor,t:Actor){
+  const own=active(a.conditions),target=active(t.conditions);
+  const audible=!own.has("deafened")&&!own.has("silenced")&&!target.has("silenced");
+  const distance=hexDistance(a.position,t.position);
+  const near=distance<=2&&coverBetween(b,a.position,t.position)!=="total";
+  const keen=b.rules.edition!=="2014"||!near?undefined:distance===1?"Keen Smell":
+    audible&&form(b).keen==="Keen Hearing and Smell"?"Keen Hearing":undefined;
+  return {audible,keen,adjacent:near&&distance===1};
+}
+
 export function summonTurn(b:Battle,map:Record<string,number>,hero:Character,a:Actor,r:Engine,canMove:(p:Hex)=>boolean){
   // The caster's turn ticks ordinary timed effects. A spirit's Dodge lasts
   // until the start of its own turn, even across a changed order.
@@ -226,17 +238,13 @@ export function summonTurn(b:Battle,map:Record<string,number>,hero:Character,a:A
   // These senses never supply sight for attack rolls or reactions.
   const m=form(b);
   const locate=(t:Actor)=>{
-    const distance=hexDistance(a.position,t.position);
-    if(distance>2||coverBetween(b,a.position,t.position)==="total")return;
-    const own=active(a.conditions),target=active(t.conditions);
-    if(target.has("hidden"))return;
-    const audible=!own.has("deafened")&&!own.has("silenced")&&!target.has("silenced");
-    if(distance===1&&audible)return "sound";
-    if(b.rules.edition!=="2014")return;
-    if(distance===2&&(!audible||m.keen!=="Keen Hearing and Smell"))return;
-    const penalty=own.has("poisoned")||visibleFear(b,a,hero.id);
+    if(active(t.conditions).has("hidden"))return;
+    const {audible,keen,adjacent}=summonSenses(b,a,t);
+    if(adjacent&&audible)return "sound";
+    if(!keen)return;
+    const penalty=active(a.conditions).has("poisoned")||visibleFear(b,a,hero.id);
     const passive=m.passivePerception+(penalty?0:5);
-    if(passive>=15)return (distance===1?"Keen Smell":"Keen Hearing")+" · passive Perception "+passive;
+    if(passive>=15)return keen+" · passive Perception "+passive;
   };
   const detected=new Set<string>();
   function report(t:Actor,sense:string){

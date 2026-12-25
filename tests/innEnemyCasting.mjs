@@ -1064,3 +1064,58 @@ test("a Mage conserves Counterspell against ordinary cantrips but interrupts a l
     assert.equal(mage.currentHp,hp===5?5:38);
   }
 });
+
+test("Solara uses her mace as an attack when silence or lost sight prevents Sacred Flame",()=>{
+  for(const reason of ["silenced","invisible","blinded","preview","hidden"]){
+    const {b,mage,ally,run}=companionCaster();
+    mage.position.q=2;
+    if(reason==="preview")b.rules.edition="2024";
+    const blind=reason==="invisible"||reason==="preview";
+    const id=blind?"invisibility":reason;
+    (blind||reason==="hidden"?mage:ally).conditions.push({id,name:id,duration:5,source:"other"});
+    const events=run({kind:"advance"},n=>n===20?17:2);
+    const attack=events.find(e=>e.sides===20&&e.name.includes("Mace"));
+    if(reason==="preview"||reason==="hidden"){
+      assert.equal(attack,undefined);
+      assert.equal(mage.currentHp,40);
+    }else{
+      assert.equal(attack.faces.length,reason==="silenced"?1:2);
+      assert.equal(mage.currentHp,36);
+      assert.ok(!events.some(e=>e.sides===8));
+    }
+    assert.deepEqual(b.partyResources[ally.id].used,{});
+  }
+});
+
+test("a silenced cleric approaches within reach, respecting her speed and total cover",()=>{
+  for(const reason of ["reachable","slow","wall"]){
+    const {b,pc,mage,ally}=companionCaster();
+    ally.conditions.push({id:"silenced",name:"Silence",duration:5,source:"other"});
+    if(reason==="slow")ally.conditions.push({id:"slow",name:"Slow",duration:2,source:"other"});
+    if(reason==="wall")b.sight={q:0,r:0,rows:["....#..."]};
+    const map=Object.fromEntries(Array.from({length:8},(_,q)=>[q+",0",5]));
+    if(reason==="wall")delete map["4,0"];
+    const {events}=advanceBattle(b,map,pc,{kind:"advance"},n=>n===20?17:2);
+    assert.equal(events.some(e=>e.sides===20&&e.name.includes("Mace")),reason==="reachable");
+    assert.equal(mage.currentHp,reason==="reachable"?36:40);
+    assert.ok(ally.position.q<=(reason==="slow"?4:6));
+  }
+});
+
+test("Eldric avoids wasting a fresh missile against Shield but cannot switch a delayed cast",()=>{
+  for(const reason of ["shield","delayed","preview"]){
+    const {b,ally,mage,run}=companionCaster(true);
+    if(reason==="preview")b.rules.edition="2024";
+    mage.currentHp=9;
+    mage.conditions.push({id:"shield",name:"Shield",source:mage.id,duration:-1,spellLevel:1});
+    b.spentReactions=[mage.id];
+    if(reason==="delayed"){
+      b.companionCasts={[ally.id]:{spell:"Magic Missile",target:mage.id,tier:1,round:b.round-1}};
+      b.partyResources[ally.id].used={1:1};
+    }
+    const events=run({kind:"advance"},n=>n===20?17:2);
+    assert.equal(events.some(e=>e.sides===20&&e.name.includes("Fire Bolt")),reason==="shield");
+    assert.equal(mage.currentHp,reason==="shield"?5:9);
+    assert.deepEqual(b.partyResources[ally.id].used,reason==="shield"?{}:{1:1});
+  }
+});

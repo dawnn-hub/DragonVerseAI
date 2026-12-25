@@ -194,3 +194,41 @@ test("Resistance on a projected save expires before damage can demand another co
   assert.deepEqual(r.events.filter(e=>e.kind==="roll").map(e=>e.sides),[20,4]);
   assert.equal(createResolver(()=>9).save("Hero","con",0,10,defenses(b,hero)),false);
 });
+
+import {featureOptions} from "../server/innFeatures.ts";
+function rescue(){
+  const b=fixture(),a=companion(b);
+  a.currentHp=0;
+  a.conditions.push({id:"prone",source:"fall",duration:-1});
+  b.deathSaves={[a.id]:fallen(1,2)};
+  const pc={...hero,class:"cleric",spells:{cantripsKnown:[{name:"Spare the Dying"}],slotsUsed:{}}};
+  const c={kind:"feature",id:"divine:spare:"+a.id};
+  return {b,a,pc,c};
+}
+test("Spare the Dying menu uses the sheet, spends an action and stabilizes without a Medicine roll or healing",()=>{
+  const {b,a,pc,c}=rescue();
+  const menu=featureOptions(pc,b).find(o=>o.id===c.id);
+  assert.equal(menu.cost,"Action");
+  assert.equal(menu.reason,undefined);
+  const {events}=advanceBattle(b,map,pc,c,()=>assert.fail("unnecessary roll"));
+  assert.ok(events.some(e=>e.message?.includes("stable at 0 HP")));
+  assert.deepEqual(b.deathSaves[a.id],fallen(0,0,true));
+  assert.equal(a.currentHp,0);
+  assert.ok(a.conditions.some(e=>e.id==="prone"));
+  assert.equal(b.frame.action,true);
+  assert.deepEqual(pc.spells.slotsUsed,{});
+  assert.ok(!b.features.some(o=>o.id===c.id));
+});
+test("Spare the Dying rejects stale or forged targets, silence, range, spent actions and preview without cost",()=>{
+  for(const change of [
+    ({a})=>a.currentHp=1,({a})=>a.position={q:3,r:0},({b,a})=>b.deathSaves[a.id]=fallen(0,3),
+    ({pc})=>pc.spells.cantripsKnown=[],({b})=>b.frame.action=true,({b})=>b.rules.edition="2024",
+    ({b})=>b.frame.conditions.push({id:"silenced",source:"enemy",duration:2}),({c})=>c.id+="stale"
+  ]){
+    const s=rescue();
+    change(s);
+    const before=structuredClone(s.b);
+    assert.throws(()=>act(s.b,s.c,1,s.pc),RangeError);
+    assert.deepEqual(s.b,before);
+  }
+});

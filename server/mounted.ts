@@ -1,6 +1,6 @@
 import {hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {calculateSavingThrow} from "@shared/combatStats";
-import {riderSpeed,type Battle,type Command,type Frame,type MountOption} from "@shared/rulesEngine/battle";
+import {riderSpeed,type Battle,type Command,type FeatureOption,type Frame,type MountOption} from "@shared/rulesEngine/battle";
 import {crossesForce} from "@shared/rulesEngine/cover";
 import {resolveCharacter} from "@shared/rulesEngine/character";
 import {sing,songDie} from "@shared/rulesEngine/songOfRest";
@@ -193,6 +193,22 @@ function stayMounted(b:Battle,hero:Character,r:Engine,source?:string){
   return partySave(b,hero,r,"player","Stay mounted","dex",calculateSavingThrow(hero,"dex"),10,
     riderDefenses(b,hero),0,advantage);
 }
+// PHB 2014, Mounted Combat. The reaction when the mount falls is optional.
+// Set the choice in advance so a fall mid-attack doesn't need another prompt.
+// Keep it on this battle only, including if the rider mounts again.
+export function mountFallChoice(b:Battle):FeatureOption|undefined{
+  if(b.rules.edition!=="2014"||!b.mount?.riding||!b.mount.hp||b.wild)return;
+  return b.effects?.reserveOnFall
+    ?{id:"mount:auto-land",cost:"Free",label:"Mount falls · use reaction to land on feet if able"}
+    :{id:"mount:reserve",cost:"Free",label:"Mount falls · keep reaction and land prone"};
+}
+export function chooseMountFall(b:Battle,id:string,events:Trace){
+  if(id==="mount:reserve")(b.effects??={}).reserveOnFall=1;
+  else delete b.effects?.reserveOnFall;
+  events.push({kind:"effect",message:b.effects?.reserveOnFall
+    ?"If your mount falls, land prone and keep your reaction"
+    :"If your mount falls, use your reaction to land on your feet if able"});
+}
 export function mountedCheck(b:Battle,hero:Character,r:Engine){
   const m=b.mount;
   if(!m?.riding)return;
@@ -204,7 +220,7 @@ export function mountedCheck(b:Battle,hero:Character,r:Engine){
     return;
   }
   leave(b);
-  const safe=(!m.hp||m.prone)&&playerCanReact(b)&&!ids.has("prone");
+  const safe=(!m.hp||m.prone)&&!b.effects?.reserveOnFall&&playerCanReact(b)&&!ids.has("prone");
   if(safe)b.reacted=true;
   else if(!ids.has("prone"))f.conditions.push({id:"prone",name:"Prone",source:"fall",duration:-1});
   r.events.push({kind:safe?"reaction":"effect",message:safe?"Dismounted safely":"Fell from "+m.name+" · prone"});

@@ -97,6 +97,7 @@ export function spellSource(hero:Sheet,name:string,baseLevel:number,edition:Edit
   const data=hero[catalog];
   const classes=data?.spell===key(name)?data.classes:undefined;
   const preferred=classes??(edition==="2014"&&["resistance","guidance"].includes(key(name))?["cleric","druid","artificer"]:
+    edition==="2014"&&key(name)==="spare the dying"?["cleric","artificer"]:
     edition==="2014"&&key(name)==="armor of agathys"?["warlock"]:
     edition==="2014"&&["chill touch","mirror image"].includes(key(name))?[...arcane,"warlock"]:
     Object.hasOwn(listHints,key(name))?listHints[key(name)]:[]);

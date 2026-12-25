@@ -114,9 +114,9 @@ export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["
   const hp=Math.min(input.hp,maxHp);
   requireRule(hp>0,"Get help at the inn before starting a battle");
   const roller=createResolver(die);
-  let ambushStealth:number|undefined;
+  let ambushStealth:readonly number[]|undefined;
   const surprised=encounter.socket.spawnPattern==="ambush"?
-    determineSurprise(hero,input,encounter.enemies,roller,n=>{ambushStealth=n}):new Set<string>();
+    determineSurprise(hero,input,encounter.enemies,roller,checks=>{ambushStealth=checks}):new Set<string>();
   const combatants:Battle["initiative"]["combatants"]=[];
   function add(id:string,name:string,type:"player"|"enemy"|"companion",dex:number,position:Hex,currentHp:number,maxHp:number){
     requireRule(!combatants.some(c=>c.id===id),"Duplicate actor");
@@ -203,9 +203,9 @@ export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["
     for(const c of ongoing)if(battle.frame.conditions.includes(c)||battle.frame.party.some(a=>a.conditions.includes(c)))
       roller.events.push({kind:"effect",message:c.name+" continues · "+c.duration+" rounds remaining"});
   }
+  syncSight(battle,hero);
   if(input.rules.edition==="2014"&&travel?.pack)
     enterSummons(battle,terrain,travel.pack,travel.now,roller,ambushStealth);
-  syncSight(battle,hero);
   syncCourage(battle,hero);
   const controller=encounterBoss(battle,terrain,hero,roller);
   controller?.beforeTurn();
@@ -255,6 +255,8 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
   // Route the combat feature menu through the same server-only completion
   // checks. A browser cannot submit a new spell, tier, target or price.
   if(c.kind==="feature"&&c.id==="finish-cast")c={kind:"completeCast"};
+  if(b.rules.edition==="2014"&&c.kind==="feature"&&c.id.startsWith("divine:spare:"))
+    c={kind:"cast",spell:"Spare the Dying",tier:0,target:c.id.slice("divine:spare:".length)};
   const raw=hero,sheet=resolveCharacter(raw);
   hero=sheet.hero;
   syncSight(b,hero);

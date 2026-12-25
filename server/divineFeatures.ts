@@ -1,3 +1,6 @@
+import {dying} from "./firstAid";
+import {spellBudget} from "@shared/rulesEngine/casting";
+import {componentFailure} from "@shared/rulesEngine/components";
 import {getRacialTraits,type Character,type CharacterProficiencies} from "@shared/schema";
 import {resolveCharacter} from "@shared/rulesEngine/character";
 import type {Battle,FeatureOption,Frame} from "@shared/rulesEngine/battle";
@@ -40,6 +43,22 @@ export function divineOptions(hero:Character,b:Battle):FeatureOption[]{
   function add(id:string,label:string,cost:FeatureOption["cost"],limit?:number,reason?:string){
     const left=limit==null?null:Math.max(0,limit-spent(b,id.split(":")[0]));
     result.push({id:"divine:"+id,label:label+(left==null?"":" ("+left+")"),cost,reason:left===0?"Rest required":reason});
+  }
+  // Fallen allies aren't selectable through the usual enemy spell picker.
+  // This shortcut is still an ordinary cast, including Slow and Counterspell.
+  if(legacy&&hero.spells&&b.frame.party.some(a=>dying(b,a.id))){
+    const {book}=spellBudget(hero,"2014"),meta=b.effects?.["arcane:metamagic"];
+    const knows=[...book.cantripsKnown??[],...book.known??[]].some(entry=>{
+      const label=typeof entry==="string"?entry:(entry as {name?:string})?.name;
+      return typeof label==="string"&&/^spare[-_ ]+the[-_ ]+dying$/i.test(label.trim());
+    });
+    if(knows)for(const a of b.frame.party){
+      if(!dying(b,a.id)||b.summons?.ids.includes(a.id))continue;
+      const range=meta===2?30:5;
+      const reason=feet(b,a)>range?"Move within "+range+" ft":!adjacent(b,a,range)?"Total cover":
+        componentFailure(hero,b,"spare the dying",{subtle:meta===4});
+      add("spare:"+a.id,"Spare the Dying · "+name(b,a.id),meta===1?"Bonus":"Action",undefined,reason);
+    }
   }
   if(fighter>=9)add("indomitable",b.effects?.indomitable?"Cancel Indomitable":"Indomitable · next failed save","Free",1+Number(fighter>=13)+Number(fighter>=17));
   if(legacy&&paladin){

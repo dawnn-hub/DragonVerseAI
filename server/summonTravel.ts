@@ -3,7 +3,8 @@ import type {TravelPack} from "@shared/expedition";
 import {frame,key,reachable,type Battle,type Frame} from "@shared/rulesEngine/battle";
 import {beasts,packSize,summonForm} from "@shared/rulesEngine/conjure";
 import {active,cannotAct,type createResolver} from "@shared/rulesEngine/resolution";
-import {joinPack} from "./summons";
+import {joinPack,summonName,summonSenses} from "./summons";
+import {searchSense} from "./battleVision";
 
 const spell="conjure animals";
 const roundMs=6000;
@@ -72,7 +73,7 @@ export function leaveSummons(b:Battle,now:number):TravelPack|undefined{
 }
 
 export function enterSummons(b:Battle,terrain:Record<string,number>,saved:TravelPack|undefined,now:number,
-  r:ReturnType<typeof createResolver>,minStealth?:number){
+  r:ReturnType<typeof createResolver>,stealth?:readonly number[]){
   if(!saved||!canConcentrate(b)||b.frame.focus||b.summons)return;
   const p=validPack(saved,now);
   if(!p||b.frame.party.length+p.members.length>42||p.members.some(m=>b.initiative.combatants.some(t=>t.id===m.id)))return;
@@ -97,14 +98,30 @@ export function enterSummons(b:Battle,terrain:Record<string,number>,saved:Travel
       (b.clawTurns??={})[m.id]=m.clawTurns-elapsed;
       conditions.push({id:"paralyzed",name:"Paralyzed",source:"Ghoul claws",duration:-1});
     }
-    if(minStealth!==undefined&&minStealth>form.passivePerception-(active(conditions).has("poisoned")?5:0))
-      conditions.push({id:"surprised",name:"Surprised",duration:1,source:"Ambush"});
     if(m.order&&m.order!==p.order)orders[m.id]={order:m.order};
     return {id:m.id,position:spaces[i],currentHp:m.currentHp,temporaryHp:m.temporaryHp,conditions};
   });
   const ids=joinPack(b,r,members,p.beast,!!p.mighty,true);
   b.summons={ids,beast:p.beast,rounds,elapsedMs,order:p.order,...(p.mighty?{mighty:true}:{}),
     ...(Object.keys(orders).length?{orders}:{})};
+  // The 2014 ambush uses each enemy's original Stealth. Compare only
+  // applicable senses. Poison cancels advantage, dim light matters only
+  // for a visual check, and noticing a threat does not reveal it to allies.
+  if(stealth?.length)for(const a of members){
+    const poisoned=active(a.conditions).has("poisoned");
+    const noticed=b.frame.enemies.some((t,i)=>{
+      const {audible,keen}=summonSenses(b,a,t);
+      const sense=keen||audible?"clear":searchSense(b,a,t);
+      if(sense==="unseen")return false;
+      const penalty=poisoned||sense==="dim";
+      const passive=form.passivePerception+(keen?5:0)-(penalty?5:0);
+      if(!(stealth[i]<=passive))return false;
+      if(keen)r.events.push({kind:"effect",message:summonName(b,a.id)+" · "+keen+
+        " · passive Perception "+passive+" · noticed the ambush"});
+      return true;
+    });
+    if(!noticed)a.conditions.push({id:"surprised",name:"Surprised",duration:1,source:"Ambush"});
+  }
   b.frame.focus={spellName:spell,spellLevel:p.tier,roundsCast:0};
   r.events.push({kind:"effect",message:"Conjure Animals continues · "+ids.length+" spirits · "+rounds+" rounds remaining"});
 }

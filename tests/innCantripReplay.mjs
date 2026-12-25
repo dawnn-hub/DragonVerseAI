@@ -23,7 +23,7 @@ try{
   const {id}=await api("characters",{name:"Rhea",level:5,class:"cleric",race:"human",int:18,dex:18,con:20});
   // Force first initiative in this fixture. A random enemy hit could correctly
   // break concentration before dismissal and obscure a replay bug.
-  await db.update(characters).set({spells:{cantripsKnown:["Guidance","Resistance"],slotsMax:{1:4,2:3,3:2},slotsUsed:{}},
+  await db.update(characters).set({spells:{cantripsKnown:["Guidance","Resistance","Spare the Dying"],slotsMax:{1:4,2:3,3:2},slotsUsed:{}},
     classFeatures:{feats:["Alert"]},inventory:[],equipment:{ring1:{name:"Test ring",initiativeBonus:30}}}).where(eq(characters.id,id));
   const plan=new QuestOrchestrator(convertQuestTemplateToQuestBlock(QUEST_TEMPLATES[0]),5,"road",[5]).getState();
   const enc=plan.encounters[0],root="threshold/"+id,path=root+"/battles";
@@ -53,7 +53,22 @@ try{
     assert.equal(result.frame.conditions.find(c=>c.id===status).duration,10);
     return result;
   };
-  const guided=await cast(await begin(),"Guidance","guidance");
+  const patient=party[1];
+  patient.currentHp=0;
+  patient.fallen={successes:1,failures:2,stable:false};
+  const first=await begin();
+  const choice=first.features.find(o=>o.id==="divine:spare:"+patient.id);
+  assert.ok(choice&&!choice.reason,JSON.stringify({choice,party:first.frame.party.map(a=>[a.id,a.position])}));
+  const rescued=await submit(first,{kind:"feature",id:choice.id});
+  const stable={successes:0,failures:0,stable:true,dead:false};
+  assert.deepEqual(rescued.deathSaves[patient.id],stable);
+  assert.equal(rescued.frame.party.find(a=>a.id===patient.id).currentHp,0);
+  assert.equal(rescued.frame.action,true);
+  await submit(rescued,{kind:"leave"});
+  const again=await begin();
+  assert.deepEqual(again.deathSaves[patient.id],stable);
+  assert.ok(!again.features.some(o=>o.id===choice.id));
+  const guided=await cast(again,"Guidance","guidance");
   await submit(guided,{kind:"leave"});
   const next=await begin();
   assert.ok(!next.frame.focus);
@@ -70,5 +85,5 @@ try{
   const dropped=await submit(warded,{kind:"dropFocus"});
   assert.ok(!dropped.frame.conditions.some(c=>c.id==="resistance_cantrip"));
   assert.deepEqual((await api(root)).character.spells.slotsUsed,{});
-  console.log("Cantrip focus, initiative, retry, reload and dismissal preserved zero slot costs.");
+  console.log("Stabilization, cantrip focus, initiative, retry, reload and dismissal preserved zero slot costs.");
 }finally{await db.$client.end()}
