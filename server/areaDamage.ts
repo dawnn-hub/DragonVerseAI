@@ -1,7 +1,7 @@
 import {crossesForce} from "@shared/rulesEngine/cover";
-import {mountedArea} from "./mounted";
+import {mountedArea,mountActor,mountId} from "./mounted";
 import {summonSave} from "./summons";
-import {igniteWeb} from "./zoneRestraints";
+import {footprint,igniteWeb} from "./zoneRestraints";
 import {zoneEnter} from "./spellZones";
 import {getHexNeighbors,hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {getAbilityMod,getProficiencyBonus,calculateSavingThrow} from "@shared/combatStats";
@@ -10,7 +10,7 @@ import {dangerSense} from "@shared/rulesEngine/abilities";
 import {key,type Battle} from "@shared/rulesEngine/battle";
 import {resolveCharacter} from "@shared/rulesEngine/character";
 import {coverBetween} from "@shared/rulesEngine/cover";
-import type {createResolver} from "@shared/rulesEngine/resolution";
+import type {createResolver,Part} from "@shared/rulesEngine/resolution";
 import type {Character} from "@shared/schema";
 import type {SpellEffect} from "@shared/spellcasting";
 import {defenses,fall,hurtHero,profile} from "./actorTurns";
@@ -19,16 +19,38 @@ import {partySave} from "./divineFeatures";
 import {dead} from "./firstAid";
 import {wildSave} from "./primalFeatures";
 
+// The 2014 hail impact and cold are one simultaneous hit. Keep their
+// damage types separate for defenses but share the save and concentration check.
+export function iceStormDamage(r:ReturnType<typeof createResolver>,tier:number){
+  const impact=r.roll("Ice Storm · bludgeoning",8,2+tier-4).total;
+  const cold=r.roll("Ice Storm · cold",6,4).total;
+  const parts:Part[]=[
+    {name:"Ice Storm · bludgeoning",dice:String(impact),type:"bludgeoning",magic:true},
+    {name:"Ice Storm · cold",dice:String(cold),type:"cold",magic:true}
+  ];
+  return {parts,total:impact+cold};
+}
+
+export function flameStrikeDamage(r:ReturnType<typeof createResolver>,tier:number,bonus:"fire"|"radiant"="fire"){
+  const fire=r.roll("Flame Strike · fire",6,4+(bonus==="fire"?tier-5:0)).total;
+  const radiant=r.roll("Flame Strike · radiant",6,4+(bonus==="radiant"?tier-5:0)).total;
+  const parts:Part[]=[
+    {name:"Flame Strike · fire",dice:String(fire),type:"fire",magic:true},
+    {name:"Flame Strike · radiant",dice:String(radiant),type:"radiant",magic:true}
+  ];
+  return {parts,total:fire+radiant};
+}
+
 // 2014 Basic Rules, Damage Rolls and Areas of Effect. Use the same footprint
 // and single damage roll as the hostile targets. Resolve every save before
 // injury can break concentration or suppress an aura for later targets.
 export function friendlyArea(b:Battle,hero:Character,r:ReturnType<typeof createResolver>,
   spell:SpellEffect,shared:number,dc:number,name:string,origin:Hex,
-  contains:(p:Hex)=>boolean,around?:(p:Hex)=>boolean,pushed?:Set<string>,onlyId?:string,enemyCaster?:string,attackerId?:string){
+  contains:(p:Hex)=>boolean,around?:(p:Hex)=>boolean,pushed?:Set<string>,onlyId?:string,enemyCaster?:string,attackerId?:string,parts?:Part[]){
   if(b.rules.edition!=="2014"||!spell.damage||!spell.areaOfEffect||
     ["word of radiance","acid splash"].includes(name))return;
   const f=b.frame,stat=spell.save,type=String(spell.damage.type),dice=String(Math.max(0,shared));
-  if(type==="fire"&&!onlyId)
+  if((type==="fire"||parts?.some(p=>p.type==="fire"))&&!onlyId)
     igniteWeb(b,p=>contains(p)&&(coverBetween(b,origin,p)!=="total"||!!around?.(p)),r);
   const self={id:"player",position:b.position,currentHp:f.hp,temporaryHp:f.temp,conditions:f.conditions};
   const selfRange=spell.selfOnly||spell.range?.toLowerCase().startsWith("self");
@@ -71,14 +93,17 @@ export function friendlyArea(b:Battle,hero:Character,r:ReturnType<typeof createR
   const mount=b.mount;
   if(!onlyId&&mount?.hp&&contains(mount.position)){
     const cover=coverBetween(b,origin,mount.position);
-    if(cover!=="total"||around?.(mount.position))mountedArea(b,hero,r,spell,shared,dc,cover==="total"?0:cover);
+    if(cover!=="total"||around?.(mount.position)){
+      const saved=mountedArea(b,hero,r,spell,shared,dc,cover==="total"?0:cover,parts);
+      if(saved===false&&!mount.riding&&mount.hp)pushed?.add(mountId);
+    }
   }
   for(const {a,label,half,max} of hits){
     if(a.id==="player"){
-      hurtHero(b,hero,{attackerId,attacker:enemyCaster??hero.name,attack:name,dice,damageType:type,critical:false,
+      hurtHero(b,hero,{attackerId,attacker:enemyCaster??hero.name,attack:name,dice,damageType:type,critical:false,parts,
         ac:0,total:0,shield:null,dodge:false},false,r,half);
     }else{
-      const hit=r.damage([{name,dice,type,magic:true}],a,{half}),prior=a.currentHp;
+      const hit=r.damage(parts??[{name,dice,type,magic:true}],a,{half}),prior=a.currentHp;
       a.currentHp=Math.max(0,prior-hit.hpLoss);
       a.temporaryHp=hit.temporaryHp;
       if(!a.currentHp)fall(b,a.id,hit.hpLoss-prior,max,r,!prior);
@@ -97,6 +122,9 @@ export function thunderwavePush(b:Battle,terrain:Record<string,number>,pushed:Se
   if(b.rules.edition!=="2014")return;
   const origin=b.position;
   const actors=[...b.frame.enemies.filter(a=>a.currentHp>0),...b.frame.party.filter(a=>!dead(b,a.id))];
+  // Even a mount that saved can prevent a nearer target from moving.
+  const beast=mountActor(b);
+  if(beast&&!b.mount!.riding)actors.push(beast);
   const occupied=new Set([key(origin),...actors.map(a=>key(a.position))]);
   const targets=actors.filter(a=>pushed.has(a.id)).sort((a,c)=>
     hexDistance(c.position,origin)-hexDistance(a.position,origin)||(a.id<c.id?-1:a.id>c.id?1:0));
@@ -121,9 +149,16 @@ export function thunderwavePush(b:Battle,terrain:Record<string,number>,pushed:Se
       a.position=next;
       occupied.add(key(next));
       moved+=5;
+      if(a===beast){
+        // The mount actor is a projection. Zone damage reads the saved mount.
+        b.mount!.position=next;
+        const zone=b.spellZone;
+        if(zone?.name==="web"&&!footprint(zone,next))delete zone.boundMount;
+      }
       zoneEnter(b,hero,r,a.id,prior);
+      if(a===beast&&!b.mount!.hp)break;
     }
-    const label=b.initiative.combatants.find(t=>t.id===a.id)?.name??a.id;
+    const label=a===beast?b.mount!.name:b.initiative.combatants.find(t=>t.id===a.id)?.name??a.id;
     r.events.push({kind:"effect",message:label+" · Thunderwave · "+(moved?"pushed "+moved+" ft to "+key(a.position):"push blocked")});
   }
 }

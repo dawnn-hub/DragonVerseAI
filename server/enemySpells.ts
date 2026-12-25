@@ -9,7 +9,7 @@ import {footprint} from "./zoneRestraints";
 import {key,type Battle,type Frame} from "@shared/rulesEngine/battle";
 import {active,type createResolver} from "@shared/rulesEngine/resolution";
 import {observer,sees} from "./battleVision";
-import {friendlyArea} from "./areaDamage";
+import {friendlyArea,iceStormDamage} from "./areaDamage";
 import {mountActor,mountId,mountedHit} from "./mounted";
 import {fall,heroActor,hurtHero,monsterAttack,profile} from "./actorTurns";
 import {companionMissileShield} from "./companionReactions";
@@ -21,11 +21,12 @@ type Plan={spell:string;tier:number;center?:Hex;target?:string;targetName?:strin
 
 // Inn AI policy, not a damage cap. Avoid an opening volley, friendly fire,
 // aiming at downed adventurers or repeating a blast after a counter.
-function fireballSafe(b:Battle,a:Actor){
-  if(b.round<=1||b.effects?.["mage:"+a.id+":fireball"]||hexDistance(a.position,b.position)>30)return false;
-  const around=spread(b.sight,b.position,20,b);
+function blastSafe(b:Battle,a:Actor,spell:"fireball"|"iceStorm"){
+  if(b.round<=1||b.effects?.["mage:"+a.id+":"+spell]||
+    hexDistance(a.position,b.position)>(spell==="fireball"?30:60))return false;
+  const around=spell==="fireball"?spread(b.sight,b.position,20,b):undefined;
   const exposed=(p:Hex)=>hexDistance(p,b.position)<=4&&
-    (coverBetween(b,b.position,p)!=="total"||around(p));
+    (coverBetween(b,b.position,p)!=="total"||!!around?.(p));
   if(b.frame.enemies.some(e=>e.currentHp&&exposed(e.position)))return false;
   const allies=b.frame.party.filter(p=>exposed(p.position));
   if(b.frame.hp<=28||allies.some(p=>p.currentHp<=28))return false;
@@ -58,20 +59,44 @@ export function escapeDestination(b:Battle,a:Actor,map:Record<string,number>):He
   if(!caught&&!webbed)return;
   const taken=[b.position,...b.frame.enemies.map(t=>t.position),...b.frame.party.map(t=>t.position)];
   if(b.mount?.hp)taken.push(b.mount.position);
-  const threats=[b.position,...b.frame.party.filter(t=>t.currentHp).map(t=>t.position)];
-  let best=1,dest:Hex|undefined;
+  // Escape toward a square with a viable follow-up before optimizing
+  // distance. Don't let the Mage locate a hidden player by scoring hexes.
+  const threats=[...(!b.effects?.hidden&&b.frame.hp?[heroActor(b)]:[]),...b.frame.party.filter(t=>t.currentHp)];
+  let best=1,hasShot=false,dest:Hex|undefined;
   for(let dq=-6;dq<=6;dq++)for(let dr=-6;dr<=6;dr++){
     const p={q:a.position.q+dq,r:a.position.r+dr};
     if(hexDistance(p,a.position)>6||!map[key(p)]||taken.some(t=>key(t)===key(p)))continue;
-    const distance=Math.min(...threats.map(t=>hexDistance(t,p)));
-    if(distance<=best||!sees(b,a,{id:"destination",conditions:[],position:p}))continue;
+    const distance=threats.length?Math.min(...threats.map(t=>hexDistance(t.position,p))):hexDistance(a.position,p);
+    if(distance<=1||!sees(b,a,{id:"destination",conditions:[],position:p}))continue;
     if(z&&(["web","entangle"].includes(z.name)&&footprint(z,p)||
       ["moonbeam","flaming sphere"].includes(z.name)&&hexDistance(z.center,p)<=1||
       ["cloud of daggers","create bonfire"].includes(z.name)&&key(z.center)===key(p)||
       z.name==="spirit guardians"&&hexDistance(b.position,p)<=3))continue;
-    best=distance;dest=p;
+    const shot=threats.some(t=>hexDistance(t.position,p)<=24&&coverBetween(b,p,t.position)!=="total"&&
+      sees(b,{...a,position:p},t));
+    if(hasShot&&!shot||hasShot===shot&&distance<=best)continue;
+    hasShot=shot;best=distance;dest=p;
   }
   return dest;
+}
+
+// The target and center are locked when a slowed cast starts. A Mage
+// abandons an unsafe blast rather than redirecting it onto a new target.
+export function stillLegal(b:Battle,a:Actor,plan:Plan){
+  const {spell,center}=plan;
+  if(spell==="Mage Armor"||spell==="Greater Invisibility")return true;
+  if(spell==="Magic Missile"||spell==="Fire Bolt"){
+    const t=plan.target===mountId?mountActor(b):plan.target?b.frame.party.find(p=>p.id===plan.target):heroActor(b);
+    return !!t?.currentHp&&!(t.id==="player"&&b.effects?.hidden)&&hexDistance(a.position,t.position)<=24&&
+      coverBetween(b,a.position,t.position)!=="total"&&sees(b,a,t);
+  }
+  if(!center)return false;
+  const cone=spell==="Cone of Cold",fire=spell==="Fireball";
+  if(!cone&&(hexDistance(a.position,center)>(fire?30:60)||coverBetween(b,a.position,center)==="total"))return false;
+  const around=fire?spread(b.sight,center,20,b):undefined;
+  const contains=cone?coneFootprint(a,center):(p:Hex)=>hexDistance(p,center)<=4;
+  return !b.frame.enemies.some(t=>t.currentHp&&contains(t.position)&&
+    (coverBetween(b,cone?a.position:center,t.position)!=="total"||around?.(t.position)));
 }
 
 export function planEnemySpell(b:Battle,a:Actor,available:(tier:number)=>boolean):Plan|undefined{
@@ -85,7 +110,8 @@ export function planEnemySpell(b:Battle,a:Actor,available:(tier:number)=>boolean
   const lastBlast=b.effects?.["mage:"+a.id+":lastBlast"]??0;
   if(seesHero&&b.rules.edition==="2014"&&b.round>lastBlast+1){
     if(available(5)&&coldSafe(b,a))return {spell:"Cone of Cold",tier:5,center:{...b.position}};
-    if(available(3)&&fireballSafe(b,a))return {spell:"Fireball",tier:3,center:{...b.position}};
+    if(available(3)&&blastSafe(b,a,"fireball"))return {spell:"Fireball",tier:3,center:{...b.position}};
+    if(available(4)&&blastSafe(b,a,"iceStorm"))return {spell:"Ice Storm",tier:4,center:{...b.position}};
   }
 
   const tier=(b.round===2?[4,1,2]:[1,2,4]).find(available);
@@ -125,6 +151,14 @@ export function applyEnemySpell(b:Battle,hero:Character,a:Actor,plan:Plan,r:Engi
     a.conditions=a.conditions.filter(c=>c.id!==id);
     a.conditions.push({id,name:spell,source:a.id,duration:armor?4800:10,spellLevel:tier,...(armor?{mageArmorAC:15}:{})});
     r.events.push({kind:"effect",message:"Mage · "+spell+(armor?" · AC 15":" · concentrating")});
+    return;
+  }
+  if(spell==="Ice Storm"&&center&&b.rules.edition==="2014"){
+    const {total,parts}=iceStormDamage(r,tier);
+    (b.iceStorms??=[]).push({caster:a.id,center:{...center},round:b.round});
+    r.events.push({kind:"effect",message:"Ice Storm · difficult terrain within 20 ft of "+key(center)+" until the end of the Mage’s next turn"});
+    friendlyArea(b,hero,r,getSpellEffect(spell)!,total,14,spell,center,p=>hexDistance(p,center)<=4,
+      undefined,undefined,undefined,"Mage",a.id,parts);
     return;
   }
   if((spell==="Fireball"||spell==="Cone of Cold")&&center){

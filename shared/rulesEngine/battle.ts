@@ -48,7 +48,7 @@ export const command=z.discriminatedUnion("kind",[
   z.object({kind:z.literal("readySpell"),trigger:z.literal("afterAttack").optional(),spell:id,tier:z.number().int().min(0).max(9),range:z.number().int().min(5).max(600).multipleOf(5)}).strict(),
   z.object({kind:z.literal("moveZone"),to:pos}).strict(),
   z.object({kind:z.literal("dropFocus")}).strict(),
-  z.object({kind:z.literal("cast"),spell:id,wall:forceWall.optional(),beast:z.enum(beasts).optional(),counterTier:z.number().int().min(3).max(9).optional(),center:pos.optional(),tier:z.number().int().min(0).max(9),target:id,targets:z.array(id).min(1).max(11).optional()}).strict(),
+  z.object({kind:z.literal("cast"),spell:id,flameBonus:z.enum(["fire","radiant"]).optional(),wall:forceWall.optional(),beast:z.enum(beasts).optional(),counterTier:z.number().int().min(3).max(9).optional(),center:pos.optional(),tier:z.number().int().min(0).max(9),target:id,targets:z.array(id).min(1).max(11).optional()}).strict(),
   z.object({kind:z.literal("lay"),target:id,amount:hp.max(100),remedies:z.array(z.number().int().min(0).max(63)).max(20)}).strict(),
   z.object({kind:z.literal("ability"),name:z.enum(["Dodge","Rage","End Rage","Extend Rage","Second Wind","Lay on Hands","Action Surge","Reckless Attack","Patient Defense","Step of the Wind","Step of the Wind (Disengage)","Stillness of Mind"])}).strict(),
   z.object({kind:z.literal("drink"),name:id}).strict(),
@@ -76,6 +76,7 @@ export const command=z.discriminatedUnion("kind",[
 export type Command=z.infer<typeof command>;
 export const envelope=z.object({commandId:z.string().uuid(),revision:z.number().int().nonnegative(),command}).strict();
 export type PendingHit={
+  parts?:import("./resolution").Part[];
   attackerId?:string;duelist?:number;deflect?:boolean;returnMissile?:boolean;rebuke?:number[];innateRebuke?:boolean;
   attacker:string;attack:string;ac:number;total:number;critical:boolean;shield:number|null;dodge:boolean;
   dice:string;damageType:string;proneDC?:number;ghoulClaws?:boolean;
@@ -83,6 +84,8 @@ export type PendingHit={
 export type FeatureOption={id:string;label:string;cost:"Action"|"Bonus"|"Free";reason?:string};
 export type MountOption={untrainedBarding?:boolean;ac?:number;barding?:string;guard?:boolean;id:string;name:string;speed:number;hp:number;maxHp:number;large:boolean};
 export type Battle={
+  slowCasts?:Record<string,{spell:string;tier:number;center?:Hex;target?:string;targetName?:string;round:number}>;
+  iceStorms?:{caster:string;center:Hex;round:number}[];
   summons?:{ids:string[];rounds:number;beast:string;mighty?:boolean;order?:"auto"|"focus"|"defend";target?:string;
     orders?:Record<string,{order:"auto"|"focus"|"defend";target?:string}>};
   mounts?:MountOption[];

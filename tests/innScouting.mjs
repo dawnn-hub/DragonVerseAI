@@ -96,3 +96,85 @@ console.log("Hide, Vanish, stealth, camouflage, awareness, favored checks, rest 
   b.spellZone.burned=["0,0"];
   assert.equal(detectHidden(b,"g",createResolver(()=>18)),true);
 }
+
+import test from "node:test";
+import {attackVision,observer,sees,syncSight} from "../server/battleVision.ts";
+import {illumination,spellLight} from "../shared/rulesEngine/cover.ts";
+
+const torch={q:5,r:0,radius:8,bright:4};
+function searchScenario(template,lights=[],edition="2014"){
+  const {b,hero,act}=scenario("rogue",2);
+  b.monsters[0].template=template;
+  b.sight.dark={playerRange:0,lights};
+  b.sight.rows=[".5.........."];
+  b.rules.edition=edition;
+  const foe=b.frame.enemies[0];
+  function search(faces=[18,2],dc=10){
+    b.effects={hidden:dc};
+    b.frame.conditions=[{id:"hidden",source:"mira",duration:-1,name:"Hidden"}];
+    const r=createResolver(()=>faces.shift());
+    const found=detectHidden(b,foe.id,r);
+    return {found,roll:r.events.find(e=>e.kind==="roll")};
+  }
+  return {b,hero,act,foe,search};
+}
+test("dim visual checks reduce passive Perception by five and disadvantage Search, never attacks",()=>{
+  for(const [template,lights,penalty] of [
+    ["bandit",[torch],true],["bandit",[{...torch,q:4}],false],
+    ["goblin",[],true],["goblin",[torch],false]
+  ]){
+    const {b,act,foe,search}=searchScenario(template,lights);
+    assert.ok(attackVision(b,foe,observer(b)).attackerSees);
+    act("hide",1); // +6 Dexterity and proficiency, total 7
+    assert.equal(!!b.effects.hidden,penalty);
+    const {roll,found}=search();
+    assert.equal(roll.faces.length,penalty?2:1);
+    assert.equal(found,!penalty);
+  }
+});
+test("overlapping light takes the brightest unobstructed source and respects the exact radius",()=>{
+  const {b,hero}=searchScenario("bandit",[torch]);
+  const at=q=>illumination(spellLight(b),{q,r:0});
+  assert.equal(at(0),"dim");
+  b.sight.dark.lights.push({q:2,r:0,bright:2,radius:4});
+  assert.equal(at(0),"bright");
+  b.sight.rows=[".#.........."];
+  assert.equal(at(0),"dark");
+  hero.inventory=[{name:"Torch",equipped:true},{name:"Lamp",equipped:true}];
+  syncSight(b,hero);
+  b.sight.rows=["............"];
+  b.sight.dark.lights=[];
+  assert.deepEqual([at(0),at(4),at(5),at(9),at(10)],["bright","bright","dim","dim","dark"]);
+});
+test("poison, Web and dim light do not stack, and darkvision never negates Web",()=>{
+  const {b,foe,search}=searchScenario("goblin");
+  b.frame.focus={spellName:"web"};
+  b.spellZone={name:"web",tier:2,center:b.position,entered:[],rounds:10,dc:13};
+  foe.conditions.push({id:"poisoned",duration:3});
+  const {roll}=search();
+  assert.equal(roll.faces.length,2);
+  assert.match(roll.name,/Web.*dim light.*poisoned/);
+  foe.conditions=[];
+  b.sight.dark.lights=[torch];
+  assert.equal(search().roll.faces.length,2);
+});
+test("a blind search can locate by sound without granting sight, or fails when hearing is lost",()=>{
+  const {b,foe,search}=searchScenario("bandit");
+  assert.ok(search().found);
+  assert.equal(sees(b,foe,observer(b)),false);
+  foe.conditions.push({id:"deafened",duration:1});
+  assert.deepEqual(search([]),{found:false,roll:undefined});
+  b.monsters[0].template="wolf";
+  assert.ok(search([1,14]).found); // keen smell
+});
+test("blindsight can locate a hidden creature but does not skip discovery, ties keep hiding",()=>{
+  const {b,foe,search}=searchScenario("spider");
+  foe.position.q=2;
+  const {roll,found}=search([10]);
+  assert.equal(roll.faces.length,1);
+  assert.equal(found,false);
+  assert.equal(sees(b,foe,observer(b)),false);
+  assert.ok(search([11]).found);
+  assert.ok(sees(b,foe,observer(b)));
+  assert.equal(searchScenario("bandit",[torch],"2024").search([10]).found,true);
+});

@@ -15,7 +15,7 @@ import {BattleLink} from "@/lib/BattleLink";
 import {approach,currentSpeed,dragCost,type Battle,type Command} from "@shared/rulesEngine/battle";
 import {QUEST_TEMPLATES as innQuests,type QuestTemplate,type ZoneTemplate,type QuestObjective,type QuestReward} from "@shared/innQuests";
 import {getSpellByName} from "@shared/data/spellRegistry";
-import {nextCast,spellBudget,projectileCount,type CastHistory} from "@shared/rulesEngine/casting";
+import {innGroundAim,nextCast,spellBudget,projectileCount,type CastHistory} from "@shared/rulesEngine/casting";
 import {RollSharing} from "@/components/RollSharing";
 import type {StrikeResult} from "@shared/rulesEngine/strike";
 import {getRageUses} from "@shared/data/classAbilityRegistry";
@@ -314,6 +314,10 @@ interface CombatState {
   counter?:Battle["counter"];
   guardTiers?:Battle["guardTiers"];
   spellZone?:Battle["spellZone"];
+  distantSpell?:boolean;
+  quickenedSpell?:boolean;
+  iceStorms?:Battle["iceStorms"];
+  slowCasts?:Battle["slowCasts"];
   readyOptions?:Battle["readyOptions"];
   victory?:Battle["victory"];
   grip?:Battle["grip"];
@@ -1502,7 +1506,7 @@ function applySnapshot(state:CombatState,b:Battle,lines:string[]):CombatState{
     const update=[...f.enemies,...f.party].find(x=>x.id===a.id)!;
     return {...a,...update,isActive:update.currentHp>0};
   };
-  return {...state,battleEdition:b.rules.edition,smite:b.smite,stepSources:b.stepSources,foePhase:b.boss,choices:b.choices,features:b.features,wild:b.wild,playerMaxHp:b.maxHp,cunning:b.cunning,usedResources:b.resources,victory:b.victory,serverPhase:b.phase,sight:spellLight(b),walkSpeed:currentSpeed(b),ready:b.ready,counter:b.counter,dispelTargets:b.dispelTargets,guardTiers:b.guardTiers,spellZone:b.spellZone,readyOptions:b.readyOptions,grip:b.grip,dragExtra:dragCost(b),summons:b.summons,mount:b.mount,mounts:b.mounts,pendingHit:b.pending,opportunity:b.opportunity,playerUsedDisengage:!!b.disengaged,battle:b.id,turnOrder:b.initiative.combatants,
+  return {...state,battleEdition:b.rules.edition,smite:b.smite,stepSources:b.stepSources,foePhase:b.boss,choices:b.choices,features:b.features,wild:b.wild,playerMaxHp:b.maxHp,cunning:b.cunning,usedResources:b.resources,victory:b.victory,serverPhase:b.phase,sight:spellLight(b),walkSpeed:currentSpeed(b),ready:b.ready,counter:b.counter,dispelTargets:b.dispelTargets,guardTiers:b.guardTiers,spellZone:b.spellZone,quickenedSpell:b.effects?.["arcane:metamagic"]===1,distantSpell:b.effects?.["arcane:metamagic"]===2,iceStorms:b.iceStorms,slowCasts:b.slowCasts,readyOptions:b.readyOptions,grip:b.grip,dragExtra:dragCost(b),summons:b.summons,mount:b.mount,mounts:b.mounts,pendingHit:b.pending,opportunity:b.opportunity,playerUsedDisengage:!!b.disengaged,battle:b.id,turnOrder:b.initiative.combatants,
     currentTurnIndex:b.initiative.currentIndex,initiativeState:b.initiative,roundNumber:b.round,
     playerDeathSaves:b.deathSaves?.player??{successes:0,failures:0,stable:false},
     playerCurrentHp:f.hp,playerIsUnconscious:!f.hp,playerTemporaryHp:f.temp,playerConditions:f.conditions,
@@ -5595,7 +5599,7 @@ export default function EchoingThreshold() {
     if(resolvingTurns.current||cannotAct(active(combatState.playerConditions))) return false;
 
     if(combatState.playerIsRaging) {toast({title:"Cannot cast during Rage"});return false;}
-    isBonusAction=isBonusAction||getSpellByName(spellName)?.castingTime==="bonus action"||/^(healing word|misty step|hex|hunter.s mark|shield of faith|divine favor)$/i.test(spellName);
+    isBonusAction=isBonusAction||!!combatState.quickenedSpell||getSpellByName(spellName)?.castingTime==="bonus action"||/^(healing word|misty step|hex|hunter.s mark|shield of faith|divine favor)$/i.test(spellName);
     if(!isBonusAction&&combatState.attacksUsed) {toast({title:"Attack action in progress"});return false;}
     // Check action economy
     if (isBonusAction) {
@@ -5642,7 +5646,7 @@ export default function EchoingThreshold() {
       }
       if(combatState.battleEdition==="2014"&&slug==="spirit guardians")
         return playerAction({kind:"cast",spell:slug,tier:castLevel,target:"player"});
-      if(combatState.battleEdition==="2014"&&["fog cloud","darkness","wall of force","conjure animals","entangle","web","hunger of hadar","spike growth","call lightning","moonbeam","cloud of daggers","create bonfire","flaming sphere"].includes(slug)){
+      if(combatState.battleEdition==="2014"&&innGroundAim(slug)){
         aimZone({spell:slug,tier:castLevel,moving:false});
         return false;
       }
@@ -6336,13 +6340,14 @@ export default function EchoingThreshold() {
         {zoneAim&&combatState&&isPlayerTurnGlobal&&<ZoneAim tier={zoneAim.tier} spell={zoneAim.spell} moving={zoneAim.moving}
           origin={zoneAim.moving&&combatState.spellZone?combatState.spellZone.center:combatState.playerCombatPosition}
           initial={selectedEnemy?.position??combatState.spellZone?.center??combatState.playerCombatPosition}
-          sight={combatState.sight} busy={turnBusy} focus={combatState.playerConcentration?.spellName}
+          activeZone={combatState.spellZone} distant={combatState.distantSpell} sight={combatState.sight} busy={turnBusy} focus={combatState.playerConcentration?.spellName}
           tokens={[{name:"You",position:combatState.playerCombatPosition,friendly:true},
+            ...(combatState.mount?.hp?[{name:combatState.mount.name,position:combatState.mount.position,friendly:true}]:[]),
             ...(combatState.companions??[]).map(t=>({name:t.name,position:t.position,friendly:true})),
-            ...combatState.enemies.filter(t=>t.currentHp).map(t=>({name:t.name,position:t.position,friendly:false}))]}
-          close={()=>aimZone(undefined)} submit={async (center,beast,wall)=>{
+            ...combatState.enemies.filter(t=>t.currentHp).map(t=>({id:t.id,name:t.name,position:t.position,friendly:false}))]}
+          close={()=>aimZone(undefined)} submit={async (center,beast,wall,flameBonus,targets)=>{
             if(await playerAction(zoneAim.moving?{kind:"moveZone",to:center}:
-              {kind:"cast",spell:zoneAim.spell,tier:zoneAim.tier,target:"ground",center,...(beast?{beast}:{}),...(wall?{wall}:{})}))aimZone(undefined);
+              {kind:"cast",spell:zoneAim.spell,tier:zoneAim.tier,target:"ground",center,...(targets?{targets}:{}),...(flameBonus?{flameBonus}:{}),...(beast?{beast}:{}),...(wall?{wall}:{})}))aimZone(undefined);
           }}/>}
         {combatState?.counter&&!turnBusy&&
           <dialog ref={node=>{if(node&&!node.open)node.showModal()}} aria-labelledby="incoming-spell"
@@ -6577,6 +6582,12 @@ export default function EchoingThreshold() {
             </div>)}
           {combatState.sight?.dark&&<p className="text-xs text-slate-300">Darkness · {combatState.sight.dark.playerRange?"Darkvision "+combatState.sight.dark.playerRange+" ft":"Light required for sight"}</p>}
           {combatState.spellZone&&<p className="text-xs text-amber-200 capitalize">{combatState.spellZone.name} · Hex {combatState.spellZone.center.q}, {combatState.spellZone.center.r} · {combatState.spellZone.rounds} rounds left</p>}
+          {combatState.iceStorms?.map(({center,caster},i)=><p key={i} className="text-xs text-sky-200">
+            Ice Storm · difficult terrain within 20 ft of ({center.q}, {center.r}) through {caster==="player"?"your":"the Mage’s"} next turn
+          </p>)}
+          {Object.entries(combatState.slowCasts??{}).map(([id,plan])=><p key={id} className="text-xs text-sky-200">
+            Slow · Mage must spend its next action to finish {plan.spell}
+          </p>)}
           {combatState.ready&&<p className="text-xs text-sky-200">Ready · {combatState.ready.weapon} {combatState.ready.trigger?"after an enemy weapon attack within":combatState.ready.spell==="cure wounds"?"when a wounded ally enters":"when an enemy enters"} {combatState.ready.reach} ft</p>}
           {combatState.grip&&<div className="flex flex-wrap items-center justify-center gap-2 text-xs text-amber-100 mt-1">
             <span>Holding {combatState.enemies.find(a=>a.id===combatState.grip?.target)?.name} · {combatState.grip.light?"Full speed":

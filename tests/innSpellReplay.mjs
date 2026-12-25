@@ -202,4 +202,22 @@ try{
   assert.deepEqual((await api(bow)).character.inventory.slice(1).map(i=>i.quantity),[4,0]);
   assert.equal((await api(bowDuelPath+"?resume=1")).battle.revision,4);
   console.log("A reloaded after-attack response spent the selected projectile once across concurrent requests.");
+  const stormHero=await api("characters",{name:"Storm",level:9,class:"wizard",race:"human",int:18});
+  await db.update(characters).set({equipment:{},inventory:[],
+    spells:{prepared:["Ice Storm"],slotsMax:{4:2,5:1},slotsUsed:{}}}).where(eq(characters.id,stormHero.id));
+  const stormBattle={...structuredClone(state),phase:"player",id:crypto.randomUUID(),levels:[9]};
+  stormBattle.initiative.combatants.reverse();
+  Object.assign(stormBattle.monsters[0],{name:"Ogre",template:"ogre",maxHp:100});
+  Object.assign(stormBattle.frame.enemies[0],{currentHp:100,position:{q:8,r:0}});
+  await db.insert(questBattles).values({id:stormBattle.id,characterId:stormHero.id,state:stormBattle,terrain});
+  const stormBase="threshold/"+stormHero.id,stormPath=stormBase+"/battles/"+stormBattle.id;
+  const hail=send(0,{kind:"cast",spell:"Ice Storm",target:"ground",tier:5,center:{q:5,r:0}});
+  const [castHail,repeatHail]=await Promise.all([api(stormPath,hail),api(stormPath,hail)]);
+  assert.deepEqual(castHail,repeatHail);
+  assert.deepEqual(castHail.events.filter(e=>e.kind==="roll"&&[6,8].includes(e.sides)).map(e=>e.faces.length),[3,4]);
+  assert.equal((await api(stormBase)).character.spells.slotsUsed[5],1);
+  assert.deepEqual((await api(stormPath+"?resume=1")).battle.iceStorms,[{center:hail.command.center,caster:"player",round:1}]);
+  const stepInHail=await api(stormPath,send(1,{kind:"move",to:{q:1,r:0}}));
+  assert.equal(stepInHail.battle.movement,10);
+  console.log("Upcast Ice Storm replayed one slot, two typed rolls and restored hail terrain on reload.");
 }finally{await db.$client.end()}

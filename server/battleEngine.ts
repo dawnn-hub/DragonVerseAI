@@ -18,7 +18,7 @@ import {declareAttack,abilityChoices} from "@shared/rulesEngine/abilities";
 import {finishSaves} from "./partyRecovery";
 import {defeated} from "./firstAid";
 import {getRacialTraits,RACE_DARKVISION} from "@shared/schema";
-import {attackVision,observer,threatens} from "./battleVision";
+import {syncSight,attackVision,observer,threatens} from "./battleVision";
 import {weaponHit,finishHit} from "./divineSmite";
 import {rangedTrigger,reactionWeapon,reveal} from "./opportunity";
 import {specialAttack} from "./shove";
@@ -163,7 +163,7 @@ export function createBattle(hero:Character,input:Setup,die:Die){
       RACE_DARKVISION[name.trim().toLowerCase().replace(/[ _]+/g,"-")];
     const playerRange=Math.max(sheet.stats.darkvision,(hero.subrace?darkvision(hero.subrace):undefined)??darkvision(hero.race)??0);
     const lights=[...zone.hexes.values()].filter(h=>h.object==="torch"||h.pointOfInterest==="camp")
-      .map(h=>({q:h.q-input.origin.q,r:h.r-input.origin.r,radius:4}));
+      .map(h=>({q:h.q-input.origin.q,r:h.r-input.origin.r,bright:4,radius:input.rules.edition==="2014"&&h.object==="torch"?8:4}));
     sight.dark={playerRange,lights};
   }
   const nearbyTypes=[...new Set(plan.encounterCache.get(input.zone)?.encounters
@@ -173,6 +173,7 @@ export function createBattle(hero:Character,input:Setup,die:Die){
     phase:player?"player":"opening",round:1,position,movement:0,maxHp,slots:0,sneak:false,monsters,
     initiative:{combatants,currentIndex:0,roundNumber:1,isPlayerTurn:player,turnPhase:"movement"},
     frame:{hp,temp:0,raging:false,conditions:pc.conditions,action:false,bonus:false,enemies,party}};
+  syncSight(battle,hero);
   const controller=encounterBoss(battle,terrain,hero,roller);
   controller?.beforeTurn();
   controller?.phases();
@@ -220,6 +221,7 @@ export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Charac
 function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Command,die:Die):Receipt{
   const raw=hero,sheet=resolveCharacter(raw);
   hero=sheet.hero;
+  syncSight(b,hero);
   const f=b.frame;
   if(b.rules.edition==="2014"&&sheet.feats.has("mobile")&&b.phase==="player")b.mobileTargets??=[];
   else if(!sheet.feats.has("mobile")||b.rules.edition!=="2014")delete b.mobileTargets;

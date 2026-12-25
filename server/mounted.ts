@@ -4,10 +4,10 @@ import type {Battle,Command,Frame,MountOption} from "@shared/rulesEngine/battle"
 import {crossesForce} from "@shared/rulesEngine/cover";
 import {resolveCharacter} from "@shared/rulesEngine/character";
 import {sing,songDie} from "@shared/rulesEngine/songOfRest";
-import {active,cannotAct,type Trace,createResolver,type Die} from "@shared/rulesEngine/resolution";
+import {active,cannotAct,type Part,type Trace,createResolver,type Die} from "@shared/rulesEngine/resolution";
 import type {Character} from "@shared/schema";
 import type {SpellEffect} from "@shared/spellcasting";
-import {partySave} from "./divineFeatures";
+import {aura,partySave} from "./divineFeatures";
 import {smallHero} from "./grapple";
 import {playerCanReact} from "./opportunity";
 
@@ -189,23 +189,24 @@ export function mountedCheck(b:Battle,hero:Character,r:Engine){
 
 // A controlled mount rolls its own saves even when it shares the rider’s
 // square. It cannot Dodge out of a restraint when its speed is zero.
-export function mountedSave(b:Battle,r:Engine,stat:string,dc:number,cover:number,knockdown=false){
+export function mountedSave(b:Battle,hero:Character,r:Engine,stat:string,dc:number,cover:number,knockdown=false){
   const m=b.mount!;
   const beast=beasts.find(t=>t.name===m.name)!;
   const mod=beast.mods[["str","dex","con","int","wis","cha"].indexOf(stat)];
   const sureFooted=m.name==="Mule"&&(stat==="str"||stat==="dex")&&knockdown;
-  return r.save(m.name,stat,mod,dc,mountConditions(b),cover,sureFooted?"Sure-Footed":undefined);
+  return r.save(m.name,stat,mod+aura(b,hero,m,r),dc,mountConditions(b),cover,sureFooted?"Sure-Footed":undefined);
 }
 
-export function mountedArea(b:Battle,hero:Character,r:Engine,spell:SpellEffect,amount:number,dc:number,cover:number){
+export function mountedArea(b:Battle,hero:Character,r:Engine,spell:SpellEffect,amount:number,dc:number,cover:number,parts?:Part[]){
   const m=b.mount;
   if(!m?.hp||!spell.damage)return;
   const stat=spell.save;
-  const saved=stat&&mountedSave(b,r,stat,dc,cover);
+  const saved=stat&&mountedSave(b,hero,r,stat,dc,cover);
   const evasion=m.riding&&b.frame.hp>0&&!cannotAct(active(b.frame.conditions))&&stat==="dex"&&spell.saveHalf&&resolveCharacter(hero).feats.has("mounted combatant");
-  if(saved&&(evasion||!spell.saveHalf))return;
-  const hit=r.damage([{name:m.name,dice:String(amount),type:String(spell.damage.type),magic:true}],{},{half:!!(saved||evasion)});
+  if(saved&&(evasion||!spell.saveHalf))return true;
+  const hit=r.damage(parts??[{name:m.name,dice:String(amount),type:String(spell.damage.type),magic:true}],{},{half:!!(saved||evasion)});
   mountedDamage(b,hero,r,hit.hpLoss);
+  return saved;
 }
 function mountedDamage(b:Battle,hero:Character,r:Engine,amount:number){
   const m=b.mount!;
@@ -247,20 +248,20 @@ export function mountedRedirect(b:Battle,hero:Character){
 export function mountedHit(b:Battle,hero:Character,r:Engine,loss:number,proneDC?:number,claws=false){
   const m=b.mount!;
   mountedDamage(b,hero,r,loss);
-  if(m.hp&&proneDC&&!mountedSave(b,r,"str",proneDC,0,true)){
+  if(m.hp&&proneDC&&!mountedSave(b,hero,r,"str",proneDC,0,true)){
     m.prone=true;
     r.events.push({kind:"effect",message:m.name+" knocked prone"});
   }
-  if(m.hp&&claws&&!mountedSave(b,r,"con",10,0)){
+  if(m.hp&&claws&&!mountedSave(b,hero,r,"con",10,0)){
     m.paralysis=10;
     r.events.push({kind:"effect",message:m.name+" paralyzed by ghoul claws"});
   }
   mountedCheck(b,hero,r);
 }
-export function mountedEnd(b:Battle,r:Engine){
+export function mountedEnd(b:Battle,hero:Character,r:Engine){
   const m=b.mount;
   if(!m?.hp||!m.paralysis)return;
-  if(--m.paralysis>0&&!mountedSave(b,r,"con",10,0))return;
+  if(--m.paralysis>0&&!mountedSave(b,hero,r,"con",10,0))return;
   delete m.paralysis;
   r.events.push({kind:"effect",message:m.name+" · paralysis ends"});
 }

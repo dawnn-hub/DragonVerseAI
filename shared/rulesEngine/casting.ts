@@ -17,6 +17,9 @@ type Slots=Record<number,number>;
 type Book={cantripsKnown?:unknown[];known?:unknown[];prepared?:unknown[];slotsMax?:Record<string,number>;
   slotsUsed?:Record<string,number>;pactUsed?:number;bonusSlots?:Slots};
 const key=(x:unknown)=>String(x??"").trim().toLowerCase().replace(/[-_ ]+/g," ");
+// The Inn aiming dialog selects its own center and any creature choices.
+const groundSpells=new Set(["slow","ice storm","flame strike","shatter","fireball","fog cloud","darkness","wall of force","conjure animals","entangle","web","hunger of hadar","spike growth","call lightning","moonbeam","cloud of daggers","create bonfire","flaming sphere"]);
+export const innGroundAim=(name:string)=>groundSpells.has(key(name));
 const full=new Set(["wizard","cleric","bard","sorcerer","druid"]);
 const fullSlots=(level:number):Slots=>level>0?{...getSpellSlots("wizard",level)}:{};
 

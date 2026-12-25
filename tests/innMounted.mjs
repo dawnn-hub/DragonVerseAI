@@ -230,7 +230,7 @@ console.log("Immobilized mounts, dismount, remount and ongoing fire/cold saves p
 }
 console.log("Rider ki cannot pay for an extra mount action");
 
-import {mountedSave} from "../server/mounted.ts";
+import {mountedSave,mountedArea,mountedEnd,mountedHit} from "../server/mounted.ts";
 import {calculateAC} from "../shared/combatStats.ts";
 
 const redirect=enabled=>({kind:"mountGuard",enabled});
@@ -288,7 +288,7 @@ for(const feat of [false,true]){
   assert.equal(b.mount.ac,18);
   assert.equal(b.mount.untrainedBarding,true);
   const r=createResolver(()=>6);
-  mountedSave(b,r,"dex",10,0);
+  mountedSave(b,pc,r,"dex",10,0);
   assert.equal(r.events.find(e=>e.kind==="roll").faces.length,2);
   b.frame.enemies[0].position=at(1);
   run({kind:"end"});run({kind:"advance"},12);
@@ -410,7 +410,7 @@ console.log("Redirected Shield pause/resume and full-length mount injury persist
   run({kind:"mount",id:"donkey"});
   for(const [stat,knockdown,count] of [["dex",true,2],["str",true,2],["con",true,1],["dex",false,1]]){
     const r=createResolver(()=>10);
-    mountedSave(b,r,stat,12,0,knockdown);
+    mountedSave(b,pc,r,stat,12,0,knockdown);
     assert.equal(r.events.find(e=>e.kind==="roll").faces.length,count);
   }
 }
@@ -452,3 +452,140 @@ console.log("Mages can target a dismounted beast even when its former rider is i
   assert.deepEqual(b.position,at(0));
 }
 console.log("A parked living mount occupies its hex after the rider walks away");
+
+// A mount's save must use the paladin's current sheet and the beast's own
+// position. Dismounting alone does not remove Aura of Protection.
+{
+  const {pc,b,run}=setup();
+  Object.assign(pc,{class:"paladin",level:6,cha:16});
+  run(mount);
+  const save=(sheet=pc,face=7)=>{
+    const r=createResolver(()=>face);
+    return mountedSave(b,sheet,r,"dex",10,0);
+  };
+  assert.equal(save(),true);
+  assert.equal(save({...pc,cha:8},9),true);
+  assert.equal(save({...pc,level:5}),false);
+  assert.equal(save({...pc,classFeatures:{classLevels:{paladin:5,fighter:1}}}),false);
+  b.frame.conditions=[{id:"unconscious",name:"Unconscious",source:"test",duration:1}];
+  assert.equal(save(),false);
+  b.frame.conditions=[];
+  b.frame.hp=0;
+  assert.equal(save(),false);
+  b.frame.hp=50;
+  mountedStart(b);
+  run({kind:"dismount"});
+  run({kind:"move",to:at(2)});
+  assert.equal(save(),true);
+  b.sight={q:0,r:0,rows:[".#."]};
+  assert.equal(save(),false);
+  delete b.sight;
+  run({kind:"move",to:at(3)});
+  assert.equal(save(),false);
+  assert.equal(save({...pc,level:18}),true);
+  b.position=at(6);
+  assert.equal(save({...pc,level:18}),true);
+  b.position=at(7);
+  assert.equal(save({...pc,level:18}),false);
+}
+{
+  const {pc,b,run}=setup();
+  Object.assign(pc,{class:"paladin",level:6,cha:16});
+  run(mount);
+  // A 7 becomes 13 on the horse's Strength save and avoids Entangle.
+  const r=createResolver(()=>7);
+  b.frame.focus={spellName:"entangle",spellLevel:1,roundsCast:0};
+  castZone(b,pc,r,"entangle",1,13,at(0),10);
+  assert.ok(!b.spellZone.boundMount);
+  assert.ok(r.events.some(e=>e.message==="Aura of Protection · Riding Horse +3"));
+  mountedHit(b,pc,r,1,13,true);
+  assert.ok(!b.mount.prone&&!b.mount.paralysis);
+  mountedHit(b,pc,createResolver(()=>1),1,undefined,true);
+  assert.equal(b.mount.paralysis,10);
+  const loaded=JSON.parse(JSON.stringify(b));
+  mountedEnd(loaded,pc,createResolver(()=>6));
+  assert.equal(loaded.mount.paralysis,undefined);
+  assert.equal(loaded.mount.hp,11);
+}
+{
+  const {pc,b,run}=setup();
+  Object.assign(pc,{class:"paladin",level:6,cha:16});
+  run(mount);
+  const r=createResolver(()=>7);
+  const parts=[{name:"Hail",type:"bludgeoning",dice:"4",magic:true},{name:"Ice",type:"cold",dice:"6",magic:true}];
+  mountedArea(b,pc,r,getSpellEffect("Fireball"),10,10,0,parts);
+  assert.equal(b.mount.hp,8);
+  assert.equal(b.resources.features["mount:damage:horse"],5);
+  assert.equal(r.events.filter(e=>e.kind==="roll").length,1);
+  assert.deepEqual(r.events.filter(e=>e.kind==="damage").map(e=>e.message.split(" ")[0]),["bludgeoning","cold"]);
+}
+console.log("Mount aura range, consciousness, zone saves, repeat paralysis saves and mixed damage passed");
+
+// The parked horse and the goblin behind it share one Thunderwave roll,
+// but save independently. Resolve the horse first, regardless of initiative.
+function parkedBlast(){
+  const {b,pc,run}=setup();
+  Object.assign(pc,{class:"wizard",int:18,wis:10,cha:10,
+    spells:{prepared:["Thunderwave"],slotsMax:{1:4},slotsUsed:{}}});
+  b.position=at(2);
+  run(mount);
+  mountedStart(b);
+  run({kind:"dismount"});
+  run({kind:"move",to:at(0)});
+  b.frame.enemies[0].position=at(1);
+  const cast=(enemy,horse,map=terrain)=>{
+    const saves=[enemy,horse];
+    return advanceBattle(b,map,pc,{kind:"cast",spell:"Thunderwave",tier:1,target:"e"},
+      s=>s===20?saves.shift()??1:2).events;
+  };
+  return {b,pc,cast};
+}
+for(const [enemy,horse,far,near] of [[1,1,4,3],[1,20,2,1],[20,1,4,1]]){
+  const {b,pc,cast}=parkedBlast();
+  const movement=b.movement;
+  const events=cast(enemy,horse);
+  assert.deepEqual(b.mount.position,at(far));
+  assert.deepEqual(b.frame.enemies[0].position,at(near));
+  assert.equal(b.resources.features["mount:damage:horse"],horse===20?2:4);
+  assert.equal(b.movement,movement);
+  assert.equal(b.spentReactions?.length??0,0);
+  assert.equal(pc.spells.slotsUsed[1],1);
+  assert.equal(events.filter(e=>e.kind==="roll"&&e.sides===20).length,2);
+  assert.equal(events.filter(e=>e.kind==="roll"&&e.sides===8).length,1);
+  assert.equal(events.some(e=>e.message?.includes("Riding Horse · Thunderwave · pushed 10 ft")),horse===1);
+}
+{
+  const {b,cast}=parkedBlast();
+  cast(1,1,{"1,0":5,"2,0":5,"3,0":5});
+  assert.deepEqual(b.mount.position,at(3));
+  assert.deepEqual(b.frame.enemies[0].position,at(2));
+}
+{
+  const {b,pc,cast}=parkedBlast();
+  b.frame.focus={spellName:"wall of force",spellLevel:5,roundsCast:0};
+  castZone(b,pc,createResolver(()=>1),"wall of force",5,13,at(5),10);
+  cast(1,1);
+  assert.deepEqual(b.mount.position,at(2));
+  assert.deepEqual(b.frame.enemies[0].position,at(1));
+}
+for(const hp of [13,8]){
+  const {b,pc,cast}=parkedBlast();
+  b.mount.hp=hp;
+  b.frame.focus={spellName:"spike growth",spellLevel:2,roundsCast:0};
+  castZone(b,pc,createResolver(()=>1),"spike growth",2,13,at(7),10);
+  const events=cast(20,1);
+  assert.equal(events.filter(e=>e.kind==="roll"&&e.sides===4).length,hp===13?2:1);
+  assert.deepEqual(b.mount.position,at(hp===13?4:3));
+  assert.equal(b.mount.hp,hp===13?1:0);
+  assert.equal(b.resources.features["mount:damage:horse"],13-b.mount.hp);
+}
+console.log("Thunderwave moves parked mounts on failed saves, respects walls and resolves hazards per step");
+{
+  const {b,pc,cast}=parkedBlast();
+  b.frame.focus={spellName:"web",spellLevel:2,roundsCast:0};
+  castZone(b,pc,createResolver(()=>1),"web",2,13,at(1),10);
+  b.spellZone.boundMount=true;
+  cast(20,1);
+  assert.deepEqual(b.mount.position,at(4));
+  assert.equal(b.spellZone.boundMount,undefined);
+}

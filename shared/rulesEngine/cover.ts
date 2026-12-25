@@ -4,7 +4,7 @@ import type {Battle,ForceWall} from "./battle";
 
 export type Cover=0|2|5|"total";
 type Obscurity={center:Hex;name:string;tier:number};
-export type SightMap={obscurity?:Obscurity;devilsSight?:boolean;playerTruesight?:boolean;q:number;r:number;rows:string[];voidCenter?:Hex;playerBlindsight?:number;dark?:{playerRange:number;lights:(Hex&{radius:number})[]}};
+export type SightMap={carriedLight?:number;carriedBright?:number;obscurity?:Obscurity;devilsSight?:boolean;playerTruesight?:boolean;q:number;r:number;rows:string[];voidCenter?:Hex;playerBlindsight?:number;dark?:{playerRange:number;lights:(Hex&{radius:number;bright?:number})[]}};
 const barriers=new Set<ObjectType>(["boulder","ruins_wall","tent","shipwreck"]);
 const thick=new Set<ObjectType>(["tree_oak","tree_pine","rock_large","ruins_pillar","cave_stalagmite","statue","wagon"]);
 const low=new Set<ObjectType>(["tree_dead","rock_small","barrel","crate","well","altar","chest","cave_crystal"]);
@@ -74,7 +74,7 @@ function rayCover(map:SightMap|undefined,from:Hex,to:Hex,bodies:Hex[],obscured?:
 
 // 2014 Wall of Force. The ground grid models a dome and sphere with
 // identical footprints. Existing saves without a shape use a 10 ft sphere.
-type ForceState=Pick<Battle,"spellZone"|"frame">;
+type ForceState=Pick<Battle,"spellZone">&{frame:{focus?:{spellName:string}}};
 const axes:Hex[]=[{q:1,r:0},{q:0,r:1},{q:-1,r:1},{q:-1,r:0},{q:0,r:-1},{q:1,r:-1}];
 
 // For panels these are the cells bordering the wall on its selected side.
@@ -208,6 +208,22 @@ export function obscures(map:SightMap|undefined,z:Obscurity,from:Hex,to:Hex){
   return area(from)||area(to)||rayCover(map,from,to,[],area)==="total";
 }
 
+// Distinguish the bright core from the dim fringe for Perception. Older
+// maps have just one radius and retain their previous illumination.
+export function illumination(map:SightMap|undefined,to:Hex):"bright"|"dim"|"dark"{
+  if(!map?.dark)return "bright";
+  let dim=false;
+  for(const light of map.dark.lights){
+    const distance=hexDistance(light,to);
+    if(distance>light.radius||map.voidCenter&&crossesVoid(map.voidCenter,light,to)||
+      map.obscurity&&obscures(map,map.obscurity,light,to)||traceCover(map,light,to)==="total")continue;
+    const bright=light.bright??light.radius;
+    if(bright>0&&distance<=bright)return "bright";
+    dim=true;
+  }
+  return dim?"dim":"dark";
+}
+
 // Darkness is evaluated at the target. A combatant in shadow can see
 // someone in torchlight even when the reverse is not true.
 export function litOrInRange(map:SightMap|undefined,from:Hex,to:Hex,range?:number){
@@ -218,19 +234,34 @@ export function litOrInRange(map:SightMap|undefined,from:Hex,to:Hex,range?:numbe
   const pierce=range===undefined&&(map?.playerTruesight||map?.devilsSight&&hexDistance(from,to)<=24);
   if(map?.obscurity&&(!pierce||map.obscurity.name!=="darkness")&&obscures(map,map.obscurity,from,to))return false;
   if(pierce)return true;
-  return !map?.dark||hexDistance(from,to)*5<=(range??map.dark.playerRange)||map.dark.lights.some(light=>
-    hexDistance(light,to)<=light.radius&&(!map.voidCenter||!crossesVoid(map.voidCenter,light,to))&&
-    (!map.obscurity||!obscures(map,map.obscurity,light,to))&&traceCover(map,light,to)!=="total");
+  return !map?.dark||hexDistance(from,to)*5<=(range??map.dark.playerRange)||illumination(map,to)!=="dark";
 }
 
 // Derive dynamic light for both the Inn sight preview and server decisions.
 // Never mutate the terrain snapshot or leave light behind when a spell moves.
-export function spellLight(b:Pick<Battle,"sight"|"spellZone"|"frame"|"wild">):SightMap|undefined{
+export function spellLight(b:Pick<Battle,"sight"|"spellZone"|"frame"|"wild"|"rules"|"position"|"monsters">):SightMap|undefined{
   // The two supported 2014 wolf forms lack special senses. Equipment
   // melds while transformed. Preserve the real map for reversion.
   const base=b.wild&&b.sight?{...b.sight,playerBlindsight:0,
     dark:b.sight.dark&&{...b.sight.dark,playerRange:0}}:b.sight,z=b.spellZone;
-  const map=base&&b.frame.conditions?.some(s=>s.duration!==0&&s.id==="truesight")?{...base,playerTruesight:true}:base;
+  let map=base&&b.frame.conditions?.some(s=>s.duration!==0&&s.id==="truesight")?{...base,playerTruesight:true}:base;
+  if(!map)return;
+  if(map.dark&&b.rules?.edition==="2014"){
+    // Rebuild from live positions for each visibility query. Copies contain
+    // only coordinates and radius, never condition or inventory references.
+    const sources:(Hex&{radius:number;bright:number})[]=[];
+    const add=(p:Hex,radius:number,bright=0)=>sources.push({q:p.q,r:p.r,radius,bright});
+    if(!b.wild&&map.carriedLight)add(b.position,map.carriedLight,map.carriedBright??map.carriedLight);
+    const outlined=(effects:Battle["frame"]["conditions"])=>effects.some(c=>c.id==="faerie_fire"&&c.duration!==0);
+    if(outlined(b.frame.conditions))add(b.position,2);
+    for(const a of b.frame.party)if(outlined(a.conditions))add(a.position,2);
+    const elementals=new Set(b.monsters.filter(m=>m.template==="fire_elemental").map(m=>m.id));
+    for(const a of b.frame.enemies){
+      if(a.currentHp>0&&elementals.has(a.id))add(a.position,12,6);
+      else if(outlined(a.conditions))add(a.position,2);
+    }
+    if(sources.length)map={...map,dark:{...map.dark,lights:[...map.dark.lights,...sources]}};
+  }
   if(!z||z.rounds<=0||b.frame.focus?.spellName!==z.name)return map;
   if(obscureRadius(z.name,z.tier)&&map)return {...map,obscurity:{name:z.name,center:z.center,tier:z.tier}};
   if(z.name==="hunger of hadar"&&map)return {...map,voidCenter:z.center};
@@ -238,5 +269,5 @@ export function spellLight(b:Pick<Battle,"sight"|"spellZone"|"frame"|"wild">):Si
   // Both bright and dim light allow sight. This check is for visibility only.
   const radius=z.name==="flaming sphere"?8:z.name==="moonbeam"?1:0;
   if(!radius)return map;
-  return {...map,dark:{...map.dark,lights:[...map.dark.lights,{...z.center,radius}]}};
+  return {...map,dark:{...map.dark,lights:[...map.dark.lights,{...z.center,radius,bright:z.name==="flaming sphere"?4:0}]}};
 }

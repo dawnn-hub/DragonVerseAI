@@ -185,3 +185,121 @@ test("Inn movement validates and charges the same spike costs and rolls separate
   assert.ok(b.spellZone);
   assert.equal(events.filter(e=>e.kind==="roll"&&e.sides===4).length,3);
 });
+
+const ice={kind:"cast",spell:"Ice Storm",tier:4,target:"ground",center:at(3)};
+test("Ice Storm splits physical and cold damage once, preserves resistance and spends only one slot",()=>{
+  const {b,hero,f,ally,enemy,cast,terrain}=setup("wizard");
+  hero.spells.prepared=["Ice Storm"];
+  b.monsters[0].immunities=["cold"];
+  b.monsters[0].resistances=["nonmagical"];
+  const events=cast(ice);
+  assert.deepEqual(events.filter(e=>e.kind==="roll"&&e.sides!==20).map(e=>[e.sides,e.faces.length]),[[8,2],[6,4]]);
+  assert.equal(f.hp,32);
+  assert.equal(ally.currentHp,32);
+  assert.equal(enemy.currentHp,44);
+  assert.deepEqual(hero.spells.slotsUsed,{4:1});
+  assert.equal(f.focus,undefined);
+  assert.equal(spikeTerrain(b,terrain)["7,0"],10);
+  assert.equal(spikeTerrain(b,terrain)["8,0"],5);
+  assert.equal(terrain["7,0"],5);
+});
+
+test("empty ground accepts upcast Ice Storm, blocks invalid centers and keeps prior concentration",()=>{
+  const {b,hero,cast,f,terrain}=setup("wizard");
+  hero.level=9;hero.spells.prepared=["Ice Storm"];hero.spells.slotsMax[5]=1;
+  f.focus={spellName:"web",spellLevel:2,roundsCast:0};
+  b.spellZone={name:"web",center:at(1),rounds:6,entered:[]};
+  assert.throws(()=>cast({...ice,center:at(61)}),/range/);
+  assert.throws(()=>cast({...ice,flameBonus:"fire"}),/Flame Strike/);
+  b.sight={q:0,r:0,rows:["..........#.........."]};
+  assert.throws(()=>cast({...ice,center:at(10)}),/battlefield/);
+  assert.deepEqual(hero.spells.slotsUsed,{});
+  delete b.sight;
+  const events=cast({...ice,tier:5,center:at(12)});
+  assert.equal(events.find(e=>e.sides===8).faces.length,3);
+  assert.equal(f.focus.spellName,"web");
+  assert.equal(spikeTerrain(b,terrain)["12,0"],10);
+  assert.equal(spikeTerrain(b,terrain)["1,0"],10);
+  stopFocus(b,hero.id);
+  assert.equal(spikeTerrain(b,terrain)["12,0"],10);
+});
+
+test("Ice Storm survives reload and ends after its caster's next turn, not another caster's",()=>{
+  const {b,hero,terrain,enemy}=setup("wizard");
+  hero.spells.prepared=["Ice Storm"];
+  b.frame.party=[];
+  enemy.position=at(9);
+  b.initiative={currentIndex:0,combatants:[{id:"player",type:"player",name:"Ava",isActive:true},{id:"enemy",type:"enemy",name:"Goblin",isActive:true}]};
+  Object.assign(b,{phase:"player",movement:0,revision:0,partyResources:{}});
+  const act=(state,c)=>advanceBattle(state,terrain,hero,typeof c==="string"?{kind:c}:c,()=>1);
+  act(b,{...ice,center:at(5)});
+  const saved=JSON.parse(JSON.stringify(b));
+  act(saved,"end");
+  assert.equal(saved.iceStorms.length,1);
+  act(saved,"advance");
+  assert.equal(saved.phase,"player");
+  assert.equal(saved.iceStorms.length,1);
+  act(saved,{kind:"move",to:at(1)});
+  assert.equal(saved.movement,10);
+  saved.iceStorms.push({caster:"enemy",round:1,center:at(12)});
+  act(saved,"end");
+  assert.equal(saved.iceStorms.length,1);
+  assert.equal(saved.iceStorms[0].caster,"enemy");
+  act(saved,"advance");
+  assert.equal(saved.iceStorms,undefined);
+});
+
+for(const bonus of ["fire","radiant"]){
+  test("Flame Strike directs upcast dice to "+bonus+" while sharing the result with allies",()=>{
+    const {b,hero,cast,enemy,ally}=setup();
+    hero.level=11;hero.spells.prepared=["Flame Strike"];hero.spells.slotsMax[6]=1;
+    b.monsters[0].immunities=["fire"];
+    const events=cast({...ice,spell:"Flame Strike",tier:6,flameBonus:bonus});
+    assert.deepEqual(events.filter(e=>e.sides===6).map(e=>e.faces.length),bonus==="fire"?[5,4]:[4,5]);
+    assert.equal(ally.currentHp,23);
+    assert.equal(enemy.currentHp,bonus==="fire"?38:35);
+    assert.equal(b.frame.hp,50);
+    assert.equal(b.iceStorms,undefined);
+  });
+}
+
+test("Slow saves individually, only affects chosen targets, and ends when the last save succeeds",()=>{
+  const {b,hero,enemy,terrain}=setup("wizard");
+  b.frame.party=[];
+  hero.spells.prepared=["Slow"];
+  b.initiative={currentIndex:0,combatants:[{id:"player",type:"player",name:"Ava",isActive:true},{id:"enemy",type:"enemy",name:"Goblin",isActive:true}]};
+  Object.assign(b,{phase:"player",revision:0,partyResources:{},movement:0});
+  for(let i=1;i<=7;i++){
+    const id="foe"+i;
+    b.frame.enemies.push({...enemy,id,position:at(2,i===7?8:i-3)});
+    b.monsters.push({...b.monsters[0],id});
+    b.initiative.combatants.push({id,type:"enemy",name:"Goblin",isActive:true});
+  }
+  const slow={kind:"cast",spell:"Slow",tier:3,target:"ground",center:at(3)};
+  const act=(cmd,die=()=>1)=>advanceBattle(b,terrain,hero,cmd,die);
+  for(const targets of [[],["foe1","foe1"],["foe7"],["bad"],["enemy","foe1","foe2","foe3","foe4","foe5","foe6"]])
+    assert.throws(()=>act({...slow,targets}),RangeError);
+  assert.deepEqual(hero.spells.slotsUsed,{});
+  let i=0;
+  act({...slow,targets:["enemy","foe1","foe2","foe3","foe4","foe5"]},()=>++i===1?1:20);
+  assert.equal(i,6);
+  assert.equal(b.frame.focus.spellName,"slow");
+  assert.deepEqual(b.frame.enemies.filter(e=>e.conditions.some(c=>c.id==="slow")).map(e=>e.id),["enemy"]);
+  assert.deepEqual(hero.spells.slotsUsed,{3:1});
+  act({kind:"end"});
+  act({kind:"advance"},s=>s===20?20:1);
+  assert.equal(b.frame.enemies[0].conditions.some(c=>c.id==="slow"),false);
+  assert.equal(b.frame.focus,undefined);
+});
+
+test("Fireball and Shatter can aim at empty ground without affecting the old target selection",()=>{
+  for(const [spell,tier] of [["Fireball",3],["Shatter",2]]){
+    const {hero,cast,enemy,ally,f}=setup("wizard");
+    hero.spells.prepared=[spell];hero.spells.slotsMax[2]=1;
+    cast({kind:"cast",spell,tier,target:"ground",center:at(spell==="Fireball"?7:5)});
+    assert.equal(enemy.currentHp,spell==="Fireball"?26:41);
+    assert.equal(ally.currentHp,50);
+    assert.equal(f.hp,50);
+    assert.equal(f.focus,undefined);
+  }
+});

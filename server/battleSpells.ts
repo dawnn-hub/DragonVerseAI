@@ -8,7 +8,7 @@ import {dead} from "./firstAid";
 import {castZone,isZone,validateZoneTarget} from "./spellZones";
 import {inArea} from "@shared/rulesEngine/area";
 import {checkComponents,spellComponents} from "@shared/rulesEngine/components";
-import {friendlyArea,thunderwavePush} from "./areaDamage";
+import {friendlyArea,flameStrikeDamage,iceStormDamage,thunderwavePush} from "./areaDamage";
 import {declareAttack} from "@shared/rulesEngine/abilities";
 import {resolveCharacter} from "@shared/rulesEngine/character";
 import {attackVision,sees,threatens,observer} from "./battleVision";
@@ -166,7 +166,8 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
   const holdLabel=name==="hold person"?"Hold Person":
     name==="hold monster"&&b.rules.edition==="2014"?"Hold Monster":undefined;
   const holdCount=1+tier-spell.level;
-  const status=holdLabel||statusSpells.has(name)?SPELL_TO_BUFF_MAP[name]:undefined;
+  const slowing=name==="slow"&&b.rules.edition==="2014";
+  const status=slowing||holdLabel||statusSpells.has(name)?SPELL_TO_BUFF_MAP[name]:undefined;
   const healing=spell.type==="healing"&&spell.healing&&spell.healing.dice>0&&!spell.concentration;
   const word=grant&&(name==="power word kill"||name==="power word stun");
   const zone=isZone(name,b.rules.edition);
@@ -174,9 +175,17 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
     "Choose a valid Wall of Force shape");
   const summoning=name==="conjure animals"&&b.rules.edition==="2014";
   requireRule(c.beast===undefined||summoning,"Beast choice requires Conjure Animals");
+  const hail=name==="ice storm"&&b.rules.edition==="2014";
+  const flame=name==="flame strike"&&b.rules.edition==="2014";
+  requireRule(c.flameBonus===undefined||flame&&tier>5&&["fire","radiant"].includes(c.flameBonus),"Only an upcast Flame Strike can assign extra dice");
+  const aimed=b.rules.edition==="2014"&&c.target==="ground"&&(slowing||hail||flame||name==="fireball"||name==="shatter");
+  if(aimed&&c.center&&b.sight){
+    const tile=b.sight.rows[c.center.r-b.sight.r]?.[c.center.q-b.sight.q];
+    requireRule(tile&&tile!=="#","Choose a point on the battlefield");
+  }
   const aura=zone&&name==="spirit guardians";
   if(aura)requireRule(c.target==="player"&&!c.center&&!c.targets,"Spirit Guardians surrounds the caster");
-  else requireRule(zone||summoning?c.target==="ground"&&c.center&&!c.targets:!c.center,"Choose a ground point only for persistent areas");
+  else requireRule(zone||summoning||aimed?c.target==="ground"&&c.center&&(slowing||!c.targets):!c.center,"Choose a valid spell target");
   const witch=name==="witch bolt"&&b.rules.edition==="2014";
   const dispelling=name==="dispel magic"&&b.rules.edition==="2014";
   requireRule(summoning||witch||dispelling||zone||word||status||healing||damage&&damage.dice>0&&!spell.concentration&&
@@ -298,7 +307,8 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
   }
   const self={id:"player",position:b.position,currentHp:f.hp,temporaryHp:f.temp,conditions:f.conditions};
   const allies=[self,...f.party],foes=f.enemies.filter(a=>a.currentHp>0);
-  const target=(friend?allies:foes).find(a=>a.id===c.target);
+  const target=aimed&&c.center?{...self,id:"ground",position:c.center,conditions:[]}:
+    (friend?allies:foes).find(a=>a.id===c.target);
   requireRule(target&&!b.deathSaves?.[target.id]?.dead,"Select a valid "+(friend?"ally":"enemy"));
   if(name==="mage armor"){
     requireRule(target===self&&!calculateACWithBreakdown(hero).armorType,"Mage Armor requires an unarmored caster");
@@ -320,7 +330,7 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
   const around=area&&name==="fireball"&&b.rules.edition==="2014"?spread(b.sight,origin,area.size,b):undefined;
   let targets=[target];
   const projectiles=projectileCount(name,tier,hero.level);
-  if(c.targets!==undefined){
+  if(c.targets!==undefined&&!slowing){
     requireRule(Array.isArray(c.targets)&&c.targets.length>0&&c.targets[0]===c.target,
       "Select the primary target first");
     if(holdLabel){
@@ -329,7 +339,16 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
     }else requireRule(projectiles>0&&c.targets.length===projectiles,
       "Assign exactly one target per projectile");
   }
-  if(projectiles){
+  if(slowing&&area){
+    const ids=c.targets??[c.target];
+    requireRule(ids.length>0&&ids.length<=6&&new Set(ids).size===ids.length,"Choose one to six distinct enemies");
+    targets=ids.map(id=>{
+      const foe=foes.find(a=>a.id===id);
+      requireRule(foe&&!charmedBy(b,f,id)&&inArea(b.position,origin,foe.position,area)&&
+        coverBetween(b,origin,foe.position)!=="total","Choose enemies inside the Slow cube");
+      return foe;
+    });
+  }else if(projectiles){
     targets=Array.from(c.targets??Array<string>(projectiles).fill(c.target),id=>{
       const foe=foes.find(a=>a.id===id);
       requireRule(foe&&!b.deathSaves?.[foe.id]?.dead&&feet(b.position,foe.position)<=reach&&seen(foe),"Invalid projectile target");
@@ -348,7 +367,7 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
       feet(center,a.position)<=radius&&!b.deathSaves?.[a.id]?.dead);
     targets=[target,...others].slice(0,name.startsWith("mass")?6:2+tier);
   }
-  requireRule(targets.length,"No targets in the area");
+  requireRule(aimed||targets.length,"No targets in the area");
   if(!friend&&!area)requireRule(!targets.some(t=>charmedBy(b,f,t.id)),"Cannot target the creature charming you");
   const monster=(a:Actor)=>{
     const def=b.monsters.find(m=>m.id===a.id);
@@ -392,8 +411,14 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
   const dice=damage&&calculateSpellDamage(spell,tier,hero.level,mod);
   if(dice&&name==="toll the dead"&&target.currentHp>=b.monsters.find(m=>m.id===target.id)!.maxHp)dice.sides=8;
   const pushed=name==="thunderwave"&&b.rules.edition==="2014"?new Set<string>():undefined;
-  const shared=area&&dice?r.roll(name,dice.sides,dice.dice,dice.bonus).total:undefined;
+  const mixed=hail?iceStormDamage(r,tier):flame?flameStrikeDamage(r,tier,c.flameBonus):undefined;
+  if(hail){
+    (b.iceStorms??=[]).push({caster:"player",center:{...origin},round:b.round});
+    log("Ice Storm · difficult terrain within 20 ft of "+origin.q+", "+origin.r+" until your next turn ends");
+  }
+  const shared=mixed?.total??(area&&dice?r.roll(name,dice.sides,dice.dice,dice.bonus).total:undefined);
   let applied=false;
+  let missile:number|undefined;
   const threatened=foes.some(a=>threatens(b,a,self));
   for(const [index,a] of targets.entries()){
     const info=b.initiative.combatants.find(t=>t.id===a.id)!;
@@ -468,7 +493,8 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
         if(!hit.hit)continue;
         critical=hit.critical;
       }
-      const expression=plant&&b.rules.edition==="2014"?String(dice.dice*dice.sides+dice.bonus):name==="magic missile"?"1d4+1":name==="scorching ray"?"2d6":name==="eldritch blast"?"1d10":
+      const expression=plant&&b.rules.edition==="2014"?String(dice.dice*dice.sides+dice.bonus):name==="magic missile"?
+        b.rules.edition==="2014"?String(missile??=r.roll("Magic Missile · force per dart",4,1,1).total):"1d4+1":name==="scorching ray"?"2d6":name==="eldritch blast"?"1d10":
         shared!==undefined?String(shared):dice.dice+"d"+dice.sides+(dice.bonus>=0?"+":"")+dice.bonus;
       const parts=[{name:label,dice:expression,type:String(damage.type),magic:true}];
       if(attack&&a.conditions.some(s=>s.id==="hex"&&s.source===hero.id))
@@ -476,7 +502,7 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
       if(attack&&b.rules.edition==="2024"&&a.conditions.some(s=>s.id==="hunters_mark"&&s.source===hero.id&&s.duration!==0))
         parts.push({name:"Hunter's Mark",dice:"1d6",type:"force",magic:true});
       const flat=beam&&hasInvocation(hero,"Agonizing Blast")?[{name:"Agonizing Blast",value:getAbilityMod(hero.cha??10)}]:undefined;
-      monsterDamage(b,a,name==="disintegrate")(r,parts,{critical,half:saved,flat});
+      monsterDamage(b,a,name==="disintegrate")(r,mixed?.parts??parts,{critical,half:saved,flat});
       if(name==="disintegrate"&&!a.currentHp){
         // A survival feature can leave a target standing. Only decide
         // disintegration after reductions, temporary HP and survival rolls.
@@ -497,7 +523,7 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
   if(b.rules.edition==="2014"&&area&&damage&&shared!==undefined){
     const center=selfRange&&area.type==="cube"&&b.rules.edition==="2014"?{...target.position,fromFace:true}:
       selfRange&&area.type!=="line"&&area.type!=="cone"?b.position:target.position;
-    friendlyArea(b,hero,r,spell,shared,dc,name,origin,p=>inArea(b.position,center,p,area),around,pushed);
+    friendlyArea(b,hero,r,spell,shared,dc,name,origin,p=>inArea(b.position,center,p,area),around,pushed,undefined,undefined,undefined,mixed?.parts);
     if(pushed&&terrain)thunderwavePush(b,terrain,pushed,r,hero);
   }
   f.conditions=f.conditions.filter(s=>s.id!=="invisibility"||name==="invisibility");

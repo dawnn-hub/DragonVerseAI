@@ -57,7 +57,11 @@ for(const [tier,targets] of [[5,["zombie"]],[6,["wolf","zombie"]],[6,["wolf","wo
 for(const reason of ["far","dark","invisible","cover"]){
   const {cast,b,foes:[wolf]}=setup();
   if(reason==="far")wolf.position.q=19;
-  if(reason==="dark")b.sight={q:0,r:0,rows:["........."],dark:{playerRange:5,lights:[]}};
+  if(reason==="dark"){
+    // Place the wolf just beyond the Fire Elemental's 60-foot light.
+    b.frame.enemies.find(a=>a.id==="fire_elemental").position.q=wolf.position.q+13;
+    b.sight={q:0,r:0,rows:[".".repeat(18)],dark:{playerRange:5,lights:[]}};
+  }
   if(reason==="invisible")wolf.conditions.push({id:"invisibility",duration:4,source:wolf.id});
   if(reason==="cover")b.sight={q:0,r:0,rows:["..#......"]};
   assert.throws(()=>cast(5,["wolf"],noDie),RangeError);

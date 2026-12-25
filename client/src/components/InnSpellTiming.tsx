@@ -3,7 +3,7 @@ import {useState} from "react";
 import {Dialog,DialogContent,DialogTitle,DialogDescription} from "@/components/ui/dialog";
 import {Button} from "@/components/ui/button";
 import {hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
-import {forceCells,obscuredArea,obscureRadius} from "@shared/rulesEngine/cover";
+import {forceCells,obscuredArea,obscureRadius,spread,traceCover,crossesWall} from "@shared/rulesEngine/cover";
 import {beasts,packSize,type Beast} from "@shared/rulesEngine/conjure";
 import type {Battle,Command,ForceWall} from "@shared/rulesEngine/battle";
 
@@ -47,32 +47,56 @@ export function ReadyMenu({options,busy,submit,focus}:{options:Ready[];busy:bool
   </>;
 }
 
-type Token={name:string;position:Hex;friendly:boolean};
-export function ZoneAim({origin,initial,tokens,spell,moving,close,submit,busy,focus,sight,tier=3}:{
-  origin:Hex;initial:Hex;tokens:Token[];spell:string;moving:boolean;close:()=>void;tier?:number;submit:(to:Hex,beast?:Beast,wall?:ForceWall)=>void;
-  busy:boolean;focus?:string;sight?:Battle["sight"]}){
+type Token={id?:string;name:string;position:Hex;friendly:boolean};
+export function ZoneAim({origin,initial,tokens,spell,moving,close,submit,busy,focus,sight,tier=3,activeZone,distant}:{
+  origin:Hex;initial:Hex;tokens:Token[];spell:string;moving:boolean;close:()=>void;tier?:number;submit:(to:Hex,beast?:Beast,wall?:ForceWall,flameBonus?:"fire"|"radiant",targets?:string[])=>void;
+  busy:boolean;focus?:string;sight?:Battle["sight"];activeZone?:Battle["spellZone"];distant?:boolean}){
   const [beast,chooseBeast]=useState<Beast>("dire_wolf");
   const [shape,setShape]=useState<ForceWall>({shape:"sphere",radius:10});
   const wall=spell.toLowerCase()==="wall of force",summon=spell.toLowerCase()==="conjure animals";
   const square=["entangle","web"].includes(spell.toLowerCase());
+  const name=spell.toLowerCase(),hail=name==="ice storm",flame=name==="flame strike";
+  const slow=name==="slow";
+  const [selected,pick]=useState<string[]>([]);
+  const [bonus,chooseBonus]=useState<"fire"|"radiant">("fire");
+  const blast=hail||flame||name==="shatter"||name==="fireball";
   const wide=["spike growth","hunger of hadar"].includes(spell.toLowerCase());
   const bolt=spell.toLowerCase()==="call lightning";
   const moon=spell.toLowerCase()==="moonbeam";
   const sphere=spell.toLowerCase()==="flaming sphere";
-  const range=wall||spell.toLowerCase()==="fog cloud"?24:spell.toLowerCase()==="entangle"?18:wide?30:sphere&&moving?6:moon&&!moving?24:12;
+  const baseRange=slow?24:hail?60:name==="fireball"?30:wall||spell.toLowerCase()==="fog cloud"?24:spell.toLowerCase()==="entangle"?18:wide?30:sphere&&moving?6:moon&&!moving?24:12;
+  const range=distant&&!moving?baseRange*2:baseRange;
   const [center,choose]=useState(hexDistance(origin,initial)<=range?initial:origin);
   const [view,pan]=useState(center);
   const cells=wall?forceCells(center,shape):[];
   const radius=obscureRadius(spell.toLowerCase(),tier);
   const obscured=obscuredArea(sight,center,spell.toLowerCase(),tier);
-  const includesHex=(p:Hex)=>radius?obscured(p):wall?cells.some(h=>!hexDistance(h,p)):square?inArea(origin,center,p,{type:"square",size:20}):
+  const barrier=activeZone?.name==="wall of force"?activeZone:undefined;
+  const open=(from:Hex,to:Hex)=>traceCover(sight,from,to)!=="total"&&(!barrier||!crossesWall(barrier,from,to));
+  const splash=name==="fireball"?spread(sight,center,20,barrier?{spellZone:barrier,frame:{focus:{spellName:barrier.name}}}:undefined):undefined;
+  const includesHex=(p:Hex)=>slow?inArea(origin,center,p,{type:"cube",size:40})&&open(center,p):blast?hexDistance(p,center)<=(flame||name==="shatter"?2:4)&&
+    (open(center,p)||!!splash?.(p)):radius?obscured(p):wall?cells.some(h=>!hexDistance(h,p)):square?inArea(origin,center,p,{type:"square",size:20}):
     hexDistance(p,center)<=(wide?4:moon||sphere||bolt?1:0);
   const near=tokens.filter(t=>includesHex(t.position));
-  const legal=hexDistance(origin,center)<=range;
+  const eligible=near.filter((t):t is Token&{id:string}=>!t.friendly&&!!t.id);
+  const choices=eligible.filter(t=>selected.includes(t.id)).map(t=>t.id);
+  const tile=sight?.rows[center.r-sight.r]?.[center.q-sight.q];
+  const legal=hexDistance(origin,center)<=range&&(!(blast||slow)||(!sight||!!tile&&tile!=="#")&&open(origin,center));
   return <Dialog open onOpenChange={open=>{if(!open)close()}}><DialogContent className="max-h-[95vh] overflow-y-auto">
     <DialogTitle className="capitalize">{bolt?"Aim ":moving?"Move ":"Place "}{spell}</DialogTitle>
     <DialogDescription>Choose a hex within {range*5} ft of {moving?bolt?"the storm center":sphere?"the sphere":"the beam":"you"}. {summon?"Choose an empty hex. The pack appears in visible free spaces nearby.":radius?"Obscures sight within "+radius*5+" ft and spreads around corners.":wall?"The invisible wall blocks attacks and movement. Panels run along the right edge of highlighted hexes in the selected direction.":"Amber hexes show the affected area."}
-      {moving?bolt?" Calling a bolt takes an action.":sphere?" Choose a creature to ram or an empty hex to move. Costs a bonus action.":" Moving the beam takes an action.":focus?" Replaces "+focus+".":" Requires concentration."}</DialogDescription>
+      {hail?" Dexterity save for half of "+(tier-2)+"d8 bludgeoning and 4d6 cold. Difficult terrain lasts through the end of your next turn. No concentration.":flame?" Dexterity save for half of "+(4+(bonus==="fire"?tier-5:0))+"d6 fire and "+(4+(bonus==="radiant"?tier-5:0))+"d6 radiant.":blast?" No concentration.":moving?bolt?" Calling a bolt takes an action.":sphere?" Choose a creature to ram or an empty hex to move. Costs a bonus action.":" Moving the beam takes an action.":focus?" Replaces "+focus+".":" Requires concentration."}</DialogDescription>
+    {slow&&<fieldset><legend>Choose up to six enemies in the 40 ft cube ({choices.length}/6)</legend>
+      {eligible.map(t=><label key={t.id} className="block">
+        <input type="checkbox" checked={choices.includes(t.id)} disabled={choices.length>=6&&!choices.includes(t.id)}
+          onChange={e=>pick(e.target.checked?[...choices,t.id]:choices.filter(id=>id!==t.id))}/>
+        {" "+t.name+" ("+t.position.q+", "+t.position.r+")"}</label>)}
+      {!eligible.length&&<p>Choose a center near an enemy.</p>}
+    </fieldset>}
+    {flame&&tier>5&&<label>Extra damage dice
+      <select aria-label="Extra damage dice" value={bonus} onChange={e=>chooseBonus(e.target.value==="radiant"?"radiant":"fire")}>
+        <option value="fire">Fire</option><option value="radiant">Radiant</option>
+      </select></label>}
     {summon&&<fieldset className="flex flex-wrap gap-2"><legend>Choose a pack</legend>
       {beasts.map(id=><Button key={id} type="button" disabled={busy}
         variant={beast===id?"default":"outline"} aria-pressed={beast===id} onClick={()=>chooseBeast(id)}>
@@ -118,8 +142,9 @@ export function ZoneAim({origin,initial,tokens,spell,moving,close,submit,busy,fo
       <Button variant="outline" size="sm" onClick={()=>pan(center)}>Center on selection</Button>
       <Button variant="outline" size="sm" onClick={()=>{pan(origin);choose(origin)}}>Reset view</Button>
     </div>
+    {(blast||slow)&&!legal&&<p role="alert">Choose a center in range with a clear path.</p>}
     <p className="text-sm">{hexDistance(origin,center)*5} ft · {near.map(t=>t.name).join(", ")||"Empty area"}</p>
-    {(!wall||shape.shape!=="panels")&&near.some(t=>t.friendly)&&<p className="text-amber-500">Your party is inside the area.</p>}
-    <Button disabled={busy||!legal||summon&&near.length>0} onClick={()=>submit(center,summon?beast:undefined,wall?shape:undefined)}>{moving?bolt?"Call another bolt":sphere?"Move or ram":"Move beam":"Cast "+spell}</Button>
+    {(!wall||shape.shape!=="panels")&&!slow&&near.some(t=>t.friendly)&&<p className="text-amber-500">Your party is inside the area.</p>}
+    <Button disabled={busy||!legal||slow&&!choices.length||summon&&near.length>0} onClick={()=>submit(center,summon?beast:undefined,wall?shape:undefined,flame&&tier>5?bonus:undefined,slow?choices:undefined)}>{moving?bolt?"Call another bolt":sphere?"Move or ram":"Move beam":"Cast "+spell}</Button>
   </DialogContent></Dialog>;
 }

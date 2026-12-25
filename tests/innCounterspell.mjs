@@ -177,3 +177,22 @@ test("protecting a spell needs a second slot and spends nothing extra without an
   assert.deepEqual(pc.spells.slotsUsed,{1:1});
   assert.ok(!b.reacted);
 });
+
+import {guardTiers} from "../server/counterspell.ts";
+test("Quickened Spell rules out a same-turn Counterspell guard before spending slots",()=>{
+  const pc=wizard(),b=fixture();
+  assert.deepEqual(guardTiers(b,pc),[3,4]);
+  b.effects={"arcane:metamagic":1};
+  assert.deepEqual(guardTiers(b,pc),[]);
+  assert.deepEqual(pc.spells.slotsUsed,{});
+});
+
+test("the same d4 applies to every dart of a split 2014 Magic Missile volley",()=>{
+  const pc=wizard(),b=fixture("goblin");
+  b.monsters.push({...b.monsters[0],id:"other"});
+  b.frame.enemies.push({...b.frame.enemies[0],id:"other",position:{q:2,r:0}});
+  b.initiative.combatants.push({...b.initiative.combatants[1],id:"other"});
+  const events=act(b,{kind:"cast",spell:"Magic Missile",tier:1,target:"e",targets:["e","other","e"]},3,pc);
+  assert.deepEqual(events.filter(e=>e.sides===4).map(e=>e.faces),[[3]]);
+  assert.deepEqual(b.frame.enemies.map(a=>a.currentHp),[32,36]);
+});

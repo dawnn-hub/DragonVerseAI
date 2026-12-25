@@ -16,7 +16,7 @@ import {offerRebuke,rebuke} from "./rebuke";
 import {mountedStep,mountedStart,mountActor,mountId,mountedEnd,mountedHit,mountedAC,mountedRedirect,mountedSave,mountedPush} from "./mounted";
 import {crossesForce,coverBetween} from "@shared/rulesEngine/cover";
 import {warCaster,cancelReadiedSpell,releaseSpell,healOnEntry} from "./readiedSpell";
-import {mageShield,expireMageShield,enemyCast,escapeMage,resolveCounter} from "./counterspell";
+import {finishSlowedCast,mageShield,expireMageShield,enemyCast,escapeMage,resolveCounter} from "./counterspell";
 import {companionDefense,expireCompanionShield} from "./companionReactions";
 import {cleanupZone,escapeZone,spikeTerrain,spikeCost,zonePath,zoneStart,zoneEnd,zoneEnter} from "./spellZones";
 import {componentFailure} from "@shared/rulesEngine/components";
@@ -295,7 +295,7 @@ export function hurtHero(b:Battle,hero:Character,p:PendingHit,dodge:boolean,r:En
   const f=b.frame;
   const traits=resolveCharacter(hero);
   const conditions=defenses(b,hero);
-  const hit=r.damage([{name:p.attack,dice:p.dice,type:p.damageType}],{
+  const hit=r.damage(p.parts??[{name:p.attack,dice:p.dice,type:p.damageType}],{
     conditions,temporaryHp:f.temp,resistances:traits?.resistances,immunities:traits?.immunities
   },{critical:p.critical,uncanny:dodge,half,reduce:block?.reduce});
   if(hit.total>0&&b.rules.edition==="2014"&&traits.levels.barbarian)(b.effects??={}).rageDamage=1;
@@ -592,6 +592,12 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
       spend(tier);
       reveal(b,a,hero.id,false);
       if(active(t.conditions).has("shield")||mageShield(b,hero,t,r))continue;
+      if(b.rules.edition==="2014"){
+        const dart=r.roll(npc.name+" · Magic Missile · force per dart",4,1,1).total;
+        for(let i=1;i<=tier+2;i++)
+          monsterDamage(b,t)(r,[{name:"Magic Missile · dart "+i,type:"force",magic:true,dice:String(dart)}],{});
+        continue;
+      }
       parts[0]={name:npc.name+" · Magic Missile",type:"force",magic:true,dice:(tier+2)+"d4+"+(tier+2)};
     }else{
       const vision=attackVision(b,a,t);
@@ -614,7 +620,7 @@ export function encounterBoss(b:Battle,map:Terrain,hero:Character,r:Engine){
   return bossTurn(b,map,r,{
     targets:()=>[heroActor(b),...b.frame.party],
     gustMount:path=>{
-      if(!mountedSave(b,r,"str",15,0))mountedPush(b,hero,r,path,(id,prior)=>zoneEnter(b,hero,r,id,prior));
+      if(!mountedSave(b,hero,r,"str",15,0))mountedPush(b,hero,r,path,(id,prior)=>zoneEnter(b,hero,r,id,prior));
     },
     movementTerrain:id=>spikeTerrain(b,map,id),
     entered:(id,prior,teleported)=>zoneEnter(b,hero,r,id,prior,teleported),
@@ -776,8 +782,9 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     if(a&&!a.currentHp&&actor.type==="companion"&&!b.summons?.ids.includes(a.id)&&deathSave(b,a.id,r,hero)) a.currentHp=1;
     if(a){
       const surprised=b.rules.edition==="2014"&&active(a.conditions).has("surprised");
+      const completing=actor.type==="enemy"&&finishSlowedCast(b,hero,a,r);
       if(surprised)effect(r,actor.name+" is surprised · no movement or actions");
-      else if(a.currentHp&&!(actor.type==="enemy"&&escapeMage(b,hero,a,map,r))&&
+      else if(!completing&&a.currentHp&&!(actor.type==="enemy"&&escapeMage(b,hero,a,map,r))&&
         (cannotAct(active(a.conditions))||!escapeZone(b,hero,r,a.id))){
         if(actor.type==="enemy")enemyTurn(b,map,hero,a,r);
         else if(b.summons?.ids.includes(a.id))summonTurn(b,map,hero,a,r,next=>stepPastMonsters(b,hero,a,next,r));
@@ -790,10 +797,18 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
   loseDefenses(b,hero,r);
   if(!resumed){
     zoneEnd(b,hero,r,actor.id);
-    if(actor.type==="player")mountedEnd(b,r);
+    if(actor.type==="player")mountedEnd(b,hero,r);
     if(b.effects?.fleeing)delete b.effects.fleeing;
     if(actor.type==="enemy"){
       const a=f.enemies.find(x=>x.id===actor.id);
+      const slow=a?.conditions.find(c=>c.id==="slow"&&c.source===hero.id&&c.duration!==0&&c.saveDC);
+      if(b.rules.edition==="2014"&&slow&&a?.currentHp){
+        const m=MONSTER_REGISTRY[b.monsters.find(x=>x.id===a.id)!.template];
+        if(r.save(m.name+" · Slow","wis",m.savingThrows?.wis??getAbilityMod(m.abilityScores.wis),slow.saveDC!,a.conditions)){
+          a.conditions=a.conditions.filter(c=>c!==slow);
+          expireFocus(b,hero.id);
+        }
+      }
       const held=a?.conditions.find(c=>c.id==="hold_person");
       if(a?.currentHp&&held){
         const m=MONSTER_REGISTRY[b.monsters.find(x=>x.id===a.id)!.template];
@@ -817,6 +832,14 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     if(b.pending)return r.events;
   }else if(b.boss)delete b.boss.interrupt;
   cleanupSummons(b,r.events,false,true);
+  // Hail lasts through the caster's following turn even if incapacitated.
+  if(b.iceStorms){
+    const left=b.iceStorms.filter(s=>s.round>=b.round||
+      s.caster!==actor.id&&order.combatants.some(t=>t.id===s.caster));
+    if(left.length<b.iceStorms.length)effect(r,"Ice Storm · hail melts");
+    if(left.length)b.iceStorms=left;
+    else delete b.iceStorms;
+  }
   actor.hasActed=true;
   if(defeated(b)){
     b.phase="lost";effect(r,"The party has fallen.");return r.events;

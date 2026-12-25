@@ -65,11 +65,24 @@ export function checkWitchBolt(b:Battle,events:Trace,otherAction=false){
 // Difficult terrain from multiple sources does not stack. Keep the
 // generated encounter map immutable and leave blocked cells unchanged.
 export function spikeCost(b:Battle,to:Hex,base:number){
+  if(base&&b.iceStorms?.some(s=>hexDistance(s.center,to)<=4&&coverBetween(b,s.center,to)!=="total"))
+    return Math.max(base,10);
   const z=current(b);
   return base&&z&&difficult(z)&&inside(z,to)&&coverBetween(b,z.center,to)!=="total"?Math.max(base,10):base;
 }
 export function spikeTerrain(b:Battle,map:Record<string,number>,id="player"){
   const z=current(b);
+  // Hail is independent of concentration. Overlay it even when the mover
+  // hasn't recognized Spike Growth, without exposing the hidden spikes.
+  if(b.iceStorms?.length){
+    map={...map};
+    for(const {center} of b.iceStorms){
+      for(let q=center.q-4;q<=center.q+4;q++)for(let r=center.r-4;r<=center.r+4;r++){
+        const p={q,r},k=key(p);
+        if(map[k]&&hexDistance(p,center)<=4&&coverBetween(b,center,p)!=="total")map[k]=Math.max(10,map[k]);
+      }
+    }
+  }
   if(z?.name===wall){
     const start=position(b,id);
     if(!start||z.wall?.shape==="panels")return map;
@@ -225,7 +238,7 @@ export function castZone(b:Battle,hero:Character,r:Engine,name:string,tier:numbe
   b.spellZone=z;
   log(r,name+" · "+key(center)+" · "+rounds+" rounds");
   if(name==="entangle"){
-    bindMount(b,r,z);
+    bindMount(b,hero,r,z);
     for(const a of [...b.frame.enemies,...b.frame.party,observer(b)])restrain(b,hero,r,a.id);
   }
   if(name===lightning)bolt(b,hero,r,z,center);
@@ -237,12 +250,12 @@ export function castZone(b:Battle,hero:Character,r:Engine,name:string,tier:numbe
 
 // Mount restraints belong to the zone. Losing concentration clears them
 // without consuming the rider’s action or changing their own conditions.
-function bindMount(b:Battle,r:Engine,z:Zone){
+function bindMount(b:Battle,hero:Character,r:Engine,z:Zone){
   const m=b.mount;
   if(!m?.hp||!footprint(z,m.position))return;
   const cover=coverBetween(b,z.center,m.position);
   if(cover==="total")return;
-  if(!mountedSave(b,r,z.name==="web"?"dex":"str",z.dc,cover)){
+  if(!mountedSave(b,hero,r,z.name==="web"?"dex":"str",z.dc,cover)){
     z.boundMount=true;
     log(r,m.name+" restrained by "+z.name);
   }
@@ -270,7 +283,7 @@ export function zoneStart(b:Battle,hero:Character,r:Engine,id:string){
       if(!footprint(z,p))delete z.boundMount;
       if(z.burning?.[key(p)])mountedArea(b,hero,r,{...getSpellEffect("Web")!,save:undefined,
         damage:{dice:2,sides:4,type:"fire"}},r.roll("Burning Web",4,2).total,z.dc,0);
-      bindMount(b,r,z);
+      bindMount(b,hero,r,z);
     }
     const p=position(b,id);
     if(p&&z.burning?.[key(p)]&&!dead(b,id)){
@@ -300,7 +313,7 @@ export function zoneEnter(b:Battle,hero:Character,r:Engine,id:string,prior:Hex,t
   // hexes after the mount falls or becomes restrained on this edge.
   if(z&&id==="player"&&!teleported&&b.mount?.riding&&b.mount.hp&&key(b.mount.position)===key(b.position)){
     if(z.name==="web"){
-      if(z.turn===b.round+":player"&&!footprint(z,prior))bindMount(b,r,z);
+      if(z.turn===b.round+":player"&&!footprint(z,prior))bindMount(b,hero,r,z);
     }else if(!binding(z.name))zoneEnter(b,hero,r,mountId,prior);
     if(!b.mount.hp||z.boundMount)b.walk?.splice(1);
   }

@@ -13,7 +13,7 @@ import {observer,sees} from "./battleVision";
 import {playerCanReact,reveal} from "./opportunity";
 import {breakHiding} from "./scoutFeatures";
 import {companionCounter,preferMissileShield} from "./companionReactions";
-import {applyEnemySpell,escapeDestination,planEnemySpell} from "./enemySpells";
+import {applyEnemySpell,escapeDestination,planEnemySpell,stillLegal} from "./enemySpells";
 
 type Actor=Frame["enemies"][number];
 type Engine=ReturnType<typeof createResolver>;
@@ -74,7 +74,7 @@ function interrupt(r:Engine,caster:string,tier:number,target:string,level:number
 // The player opts in for one cast. A bonus-action spell precludes this
 // reaction on that same turn in the 2014 rules.
 export function guardTiers(b:Battle,hero:Character){
-  if(b.phase!=="player"||b.rules.edition!=="2014"||b.frame.casts?.bonusSpell)return [];
+  if(b.phase!=="player"||b.rules.edition!=="2014"||b.frame.casts?.bonusSpell||b.effects?.["arcane:metamagic"]===1)return [];
   for(const a of b.frame.enemies){
     if(!mage(b,a)||!a.currentHp||b.spentReactions?.includes(a.id))continue;
     const ids=active(a.conditions);
@@ -192,10 +192,42 @@ export function enemyCast(b:Battle,hero:Character,a:Actor,r:Engine){
   return declareCast(b,hero,a,plan,r);
 }
 
-function declareCast(b:Battle,hero:Character,a:Actor,plan:NonNullable<ReturnType<typeof planEnemySpell>>,r:Engine){
+type Plan=NonNullable<ReturnType<typeof planEnemySpell>>;
+const blast=(plan:Plan)=>["Fireball","Ice Storm","Cone of Cold"].includes(plan.spell);
+function declareCast(b:Battle,hero:Character,a:Actor,plan:Plan,r:Engine){
   if(plan.tier)spend(b,a,plan.tier);
-  if(plan.spell==="Fireball"||plan.spell==="Cone of Cold")(b.effects??={})["mage:"+a.id+":lastBlast"]=b.round;
   if(plan.spell==="Fireball")(b.effects??={})["mage:"+a.id+":fireball"]=1;
+  if(plan.spell==="Ice Storm")(b.effects??={})["mage:"+a.id+":iceStorm"]=1;
+  if(b.rules.edition==="2014"&&plan.spell!=="Misty Step"&&active(a.conditions).has("slow")&&
+    r.roll("Slow · "+plan.spell+" delayed on 11+",20).total>=11){
+    (b.slowCasts??={})[a.id]={...plan,round:b.round};
+    reveal(b,a,hero.id,false);
+    r.events.push({kind:"effect",message:"Slow · Mage must spend its next action to complete "+plan.spell});
+    return true;
+  }
+  return promptCast(b,hero,a,plan,r);
+}
+
+// The slot was paid at the first action. Slow ending early doesn't
+// retroactively remove the need to spend the next action. The Inn offers
+// one interrupt window at completion using current visibility and range.
+export function finishSlowedCast(b:Battle,hero:Character,a:Actor,r:Engine){
+  const delayed=b.slowCasts?.[a.id];
+  if(!delayed)return false;
+  const {round,...plan}=delayed;
+  delete b.slowCasts![a.id];
+  if(!Object.keys(b.slowCasts!).length)delete b.slowCasts;
+  const ids=active(a.conditions);
+  if(round+1!==b.round||!mage(b,a)||!a.currentHp||cannotAct(ids)||ids.has("silenced")||
+    ids.has("charmed")||ids.has("turned")||ids.has("surprised")||!stillLegal(b,a,plan)){
+    r.events.push({kind:"effect",message:"Slow · Mage cannot complete "+plan.spell+" · spell wasted"});
+    return true;
+  }
+  return promptCast(b,hero,a,plan,r);
+}
+
+function promptCast(b:Battle,hero:Character,a:Actor,plan:Plan,r:Engine){
+  if(blast(plan))(b.effects??={})["mage:"+a.id+":lastBlast"]=b.round;
   const {tiers,shield}=choices(b,hero,a);
   const missile=plan.spell==="Magic Missile"&&!plan.target;
   const pending={caster:a.id,name:"Mage",...plan,tiers,shield:missile?shield:undefined};

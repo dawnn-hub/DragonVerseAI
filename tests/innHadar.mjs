@@ -306,3 +306,124 @@ test("2014 obscuring spells validate components, class spell slots, range and ed
     assert.equal(hero.spells.slotsUsed[tier],1);
   }
 });
+
+import {syncSight} from "../server/battleVision.ts";
+function unlit(){
+  const ctx=setup();
+  ctx.b.sight={q:0,r:0,rows:[".".repeat(40)],dark:{playerRange:0,lights:[]}};
+  return ctx;
+}
+
+test("2014 equipped light reaches the dim edge, moves with the bearer and never alters static lights",()=>{
+  for(const [name,radius,bright,hoodLowered] of [["Torch",8,4],["Candle",2,1],["Lamp",9,3],["Lantern, hooded",12,6],["Hooded Lantern",1,0,true]]){
+    const {b,hero,enemy}=unlit();
+    hero.inventory=[{id:"light",name,quantity:1,hoodLowered}];
+    hero.equipment={offHand:"light"};
+    syncSight(b,hero);
+    enemy.position=at(radius);
+    assert.ok(sees(b,observer(b),enemy));
+    enemy.position=at(radius+1);
+    assert.equal(sees(b,observer(b),enemy),false);
+    const moved=JSON.parse(JSON.stringify(b));
+    moved.position=at(1);
+    assert.ok(sees(moved,observer(moved),enemy));
+    assert.ok(litOrInRange(spellLight(moved),moved.position,enemy.position));
+    assert.deepEqual(spellLight(moved).dark.lights,[{q:1,r:0,radius,bright}]);
+    moved.wild={form:"wolf"};
+    assert.equal(sees(moved,observer(moved),enemy),false);
+    delete moved.wild;
+    assert.ok(sees(moved,observer(moved),enemy));
+    assert.deepEqual(moved.sight.dark.lights,[]);
+    hero.equipment={};
+    syncSight(moved,hero);
+    assert.equal(sees(moved,observer(moved),enemy),false);
+  }
+});
+
+test("unlit, exhausted, unequipped or melded equipment cannot create phantom light",()=>{
+  const {b,hero,enemy}=unlit();
+  hero.inventory=[{name:"Torch"},{name:"Candle",equipped:true,quantity:0},
+    {name:"Lamp",equipped:true,fuel:0},{name:"Torch",equipped:true,lit:false}];
+  syncSight(b,hero);
+  assert.equal(b.sight.carriedLight,undefined);
+  hero.inventory[0].equipped=true;
+  b.rules.edition="2024";
+  syncSight(b,hero);
+  assert.equal(sees(b,observer(b),enemy),false);
+});
+
+test("a living Fire Elemental or a creature outlined by Faerie Fire lights nearby targets",()=>{
+  const {b,ally,enemy}=unlit();
+  enemy.position=at(4);
+  ally.position=at(16);
+  b.monsters[0].template="fire_elemental";
+  assert.ok(sees(b,observer(b),ally));
+  ally.position=at(17);
+  assert.equal(sees(b,observer(b),ally),false);
+  enemy.currentHp=0;
+  assert.equal(sees(b,observer(b),enemy),false);
+  b.monsters[0].template="goblin";
+  enemy.currentHp=20;
+  enemy.conditions=[effect("invisibility"),effect("faerie_fire")];
+  ally.position=at(6);
+  assert.ok(sees(b,observer(b),enemy));
+  assert.ok(sees(b,observer(b),ally));
+  ally.position=at(7);
+  assert.equal(sees(b,observer(b),ally),false);
+  enemy.conditions[1].duration=0;
+  assert.equal(sees(b,observer(b),enemy),false);
+  assert.equal(spellLight(b),b.sight);
+});
+
+test("equipped lights respect opaque terrain, magical darkness and invisibility",()=>{
+  const {b,hero,enemy}=unlit();
+  hero.inventory=[{name:"Torch",equipped:true}];
+  syncSight(b,hero);
+  b.sight.rows=["..#......"];
+  assert.equal(sees(b,observer(b),enemy),false);
+  b.sight.rows=["........."];
+  enemy.conditions=[effect("invisibility")];
+  assert.equal(sees(b,observer(b),enemy),false);
+  enemy.conditions=[];
+  b.frame.focus={spellName:"darkness"};
+  b.spellZone={name:"darkness",center:at(3),rounds:20,tier:2};
+  assert.equal(sees(b,observer(b),enemy),false);
+  assert.equal(litOrInRange(spellLight(b),b.position,enemy.position),false);
+});
+
+test("Thrain and Lirael have their own 60-foot darkvision, without lending it to Pip",()=>{
+  const {b,enemy,ally}=unlit();
+  for(const id of ["companion-thrain-ironforge","companion-lirael-whisper","companion-pip-nimblefingers"]){
+    ally.id=id;
+    enemy.position=at(18);
+    assert.equal(sees(b,ally,enemy),!id.includes("pip"));
+    enemy.position=at(19);
+    assert.equal(sees(b,ally,enemy),false);
+    b.rules.edition="2024";
+    enemy.position=at(18);
+    assert.equal(sees(b,ally,enemy),false);
+    b.rules.edition="2014";
+  }
+});
+
+import {advanceBattle} from "../server/battleEngine.ts";
+test("a sight-dependent action checks the sheet before charging and never trusts stale carried light",()=>{
+  const {b,hero,terrain,enemy}=unlit();
+  Object.assign(b,{phase:"player",id:"cave",revision:0,partyResources:{},movement:0});
+  b.frame.party=[];
+  b.initiative={currentIndex:0,combatants:[{id:"player",type:"player",name:hero.name,isActive:true},
+    {id:"enemy",type:"enemy",name:"Goblin",isActive:true}]};
+  hero.class="wizard";
+  hero.spells={prepared:["Magic Missile"],slotsMax:{1:1},slotsUsed:{}};
+  hero.inventory=[{name:"Torch",quantity:1}];
+  const cast=()=>advanceBattle(b,terrain,hero,{kind:"cast",spell:"Magic Missile",tier:1,target:enemy.id},()=>1);
+  b.sight.carriedLight=8;
+  assert.throws(cast,/see/);
+  assert.deepEqual(hero.spells.slotsUsed,{});
+  assert.equal(b.revision,0);
+  hero.inventory[0].equipped=true;
+  cast();
+  assert.deepEqual(hero.spells.slotsUsed,{1:1});
+  assert.equal(b.frame.enemies[0].currentHp,44);
+  assert.equal(b.sight.carriedLight,8);
+});

@@ -681,3 +681,168 @@ test("Mage Counterspell needs current sight but only somatic components, and Shi
   assert.equal(enemyCounter(g.b,g.pc,"Spell",4,r),true);
   assert.equal(g.b.effects["mage:mage-id:4"],1);
 });
+
+function iceFixture(){
+  const f=setup(2);
+  f.b.effects={"mage:mage-id:3":3};
+  return f;
+}
+
+test("Ice Storm waits through reload, allows Counterspell but never Shield, and spends one fourth-level slot",()=>{
+  for(const [tier,face,stopped] of [[4,null,true],[3,10,true],[3,9,false]]){
+    const {b,pc,run}=iceFixture();
+    run();
+    assert.equal(b.counter.spell,"Ice Storm");
+    assert.equal(b.counter.tier,4);
+    assert.deepEqual(b.counter.center,b.position);
+    assert.equal(b.counter.shield,undefined);
+    assert.equal(b.iceStorms,undefined);
+    assert.equal(b.frame.hp,50);
+    assert.throws(()=>run({kind:"counter",tier:null,shield:true}),/unavailable/);
+    b.counter=JSON.parse(JSON.stringify(b.counter));
+    const events=run({kind:"counter",tier},s=>s===20?face??assert.fail("automatic counter"):2);
+    assert.equal(events.some(e=>e.name?.includes("Counterspell check DC 14")),tier===3);
+    assert.equal(b.frame.hp,stopped?50:38);
+    assert.equal(b.effects["mage:mage-id:4"],1);
+    assert.equal(b.effects["mage:mage-id:lastBlast"],2);
+    assert.deepEqual(pc.spells.slotsUsed,{[tier]:1});
+    assert.deepEqual(b.iceStorms,stopped?undefined:[{caster:"mage-id",center:{q:0,r:0},round:2}]);
+    assert.equal(b.phase,"player");
+  }
+});
+
+test("Ice Storm rolls two damage pools once, saves once per creature and checks concentration once on combined loss",()=>{
+  const {b,pc,ally,run}=iceFixture();
+  pc.race="triton";
+  b.frame.temp=3;
+  b.frame.focus={spellName:"Stoneskin",spellLevel:4,roundsCast:0};
+  b.frame.conditions.push({id:"stoneskin",name:"Stoneskin",source:pc.id,duration:10});
+  ally.id="companion-pip-nimblefingers";
+  b.initiative.combatants[1].id=ally.id;
+  run();
+  const saves=[20,1,20]; // Evasion, failed DEX, successful CON
+  const events=run({kind:"counter",tier:null},s=>s===20?saves.shift():s);
+  assert.deepEqual(events.filter(e=>e.sides===8||e.sides===6).map(e=>[e.sides,e.faces.length]),[[8,2],[6,4]]);
+  assert.equal(ally.currentHp,40);
+  assert.equal(saves.length,0);
+  assert.equal(b.frame.temp,0);
+  assert.equal(b.frame.hp,25); // 16 magical impact + 24/2 cold - 3 temp
+  assert.equal(events.filter(e=>e.kind==="save"&&/concentration.*DC 14/.test(e.message)).length,1);
+});
+
+test("Ice Storm takes Dexterity cover from the impact, leaves protected targets alone and halves a successful save",()=>{
+  const {b,ally,run}=iceFixture();
+  ally.position.q=-2;
+  b.sight={q:-4,r:0,rows:[".#.5........"]};
+  const protectedAlly={...ally,id:"protected",currentHp:1,position:{q:-4,r:0}};
+  b.frame.party.push(protectedAlly);
+  run();
+  const events=run({kind:"counter",tier:null},s=>s===20?20:2);
+  assert.equal(protectedAlly.currentHp,1);
+  assert.equal(ally.currentHp,34);
+  assert.equal(b.frame.hp,44);
+  assert.ok(events.some(e=>e.sides===20&&e.name.includes("cover +5")));
+});
+
+test("Ice Storm respects 300 ft, avoids bystanders and never chains into an immediate second blast",()=>{
+  for(const change of [
+    ({b})=>b.round=1,
+    ({b})=>b.frame.party=[],
+    ({ally})=>ally.currentHp=28,
+    ({mage})=>mage.position.q=61,
+    ({mage})=>mage.position.q=4,
+    ({b})=>b.effects["mage:mage-id:lastBlast"]=1,
+    ({b})=>b.effects["mage:mage-id:iceStorm"]=1,
+    ({b})=>b.sight={q:0,r:0,rows:["...#...."]},
+    ({b})=>b.rules.edition="2024"
+  ]){
+    const f=iceFixture();
+    change(f);
+    assert.notEqual(f.plan(),"Ice Storm");
+  }
+  const f=iceFixture();
+  f.mage.position.q=60;
+  assert.equal(f.plan(),"Ice Storm");
+});
+
+test("A visible storm offers only one Rebuke after both damage types and cannot repeat after reload",()=>{
+  const {b,pc,run}=iceFixture();
+  pc.race="tiefling";
+  run();
+  run({kind:"counter",tier:null},()=>2);
+  assert.equal(b.frame.hp,38);
+  assert.equal(b.pending.innateRebuke,true);
+  assert.equal(b.iceStorms.length,1);
+  const restored=JSON.parse(JSON.stringify(b));
+  advanceBattle(restored,{"0,0":5,"1,0":5,"7,0":5},pc,{kind:"react",choice:"pass"},
+    ()=>assert.fail("No additional damage or saving throws after the storm"));
+  assert.equal(restored.frame.hp,38);
+  assert.equal(restored.iceStorms.length,1);
+  assert.equal(restored.phase,"player");
+  assert.equal(restored.pending,undefined);
+});
+
+function slowMage(){
+  const f=setup(1);
+  f.mage.conditions.push({id:"slow",name:"Slow",duration:5,source:f.pc.id});
+  f.b.frame.party=[];
+  f.b.initiative.combatants.splice(1,1);
+  f.b.initiative.currentIndex=1;
+  return f;
+}
+
+test("Slow preserves the 10/11 boundary and a delayed Mage spell uses both turns and only one slot",()=>{
+  const prompt=slowMage();
+  prompt.run({kind:"advance"},()=>10);
+  assert.equal(prompt.b.counter.spell,"Magic Missile");
+  assert.equal(prompt.b.slowCasts,undefined);
+  for(const choice of [{tier:3},{tier:null,shield:true},{tier:null}]){
+    const {b,mage,run,pc}=slowMage();
+    run({kind:"advance"},()=>11);
+    assert.equal(b.slowCasts[mage.id].spell,"Magic Missile");
+    assert.equal(b.effects["mage:mage-id:1"],1);
+    assert.equal(b.counter,undefined);
+    assert.equal(b.phase,"player");
+    assert.equal(b.frame.hp,50);
+    // Losing Slow doesn't remove the next action requirement.
+    mage.conditions=[];
+    run({kind:"end"});
+    const saved=JSON.parse(JSON.stringify(b));
+    const act=(c)=>advanceBattle(saved,{"0,0":5,"7,0":5},pc,c,()=>2);
+    act({kind:"advance"});
+    assert.equal(saved.counter.spell,"Magic Missile");
+    assert.equal(saved.slowCasts,undefined);
+    assert.equal(saved.effects["mage:mage-id:1"],1);
+    act({kind:"counter",...choice});
+    assert.equal(saved.frame.hp,choice.tier||choice.shield?50:41);
+    assert.equal(saved.phase,"player");
+    assert.equal(saved.effects["mage:mage-id:1"],1);
+    assert.equal(saved.effects["mage:mage-id:4"],undefined);
+  }
+});
+
+test("Wasted Slow spells cannot retarget, spend another slot or attack after losing a legal completion",()=>{
+  for(const id of ["silenced","stunned","blinded","out-of-range"]){
+    const {b,mage,run}=slowMage();
+    run({kind:"advance"},()=>11);
+    run({kind:"end"});
+    if(id==="out-of-range")b.position={q:35,r:0};
+    else mage.conditions=[{id,name:id,duration:5,source:"pc"}];
+    const events=run();
+    assert.ok(events.some(e=>e.message?.includes("spell wasted")),id);
+    assert.equal(b.counter,undefined);
+    assert.equal(b.slowCasts,undefined);
+    assert.equal(b.phase,"player");
+    assert.equal(b.frame.hp,50);
+    assert.equal(b.effects["mage:mage-id:1"],1);
+  }
+});
+
+test("Misty Step favors a visible destination with a legal follow-up over an isolated hex across a force barrier",()=>{
+  const {b,pc}=boundMage();
+  b.frame.focus={spellName:"wall of force",spellLevel:5,roundsCast:1};
+  b.spellZone={name:"wall of force",tier:5,center:{q:7,r:0},rounds:100,dc:14,entered:[],wall:{shape:"sphere",radius:5}};
+  advanceBattle(b,{"0,0":5,"1,0":5,"4,0":5,"7,0":5},pc,{kind:"advance"},()=>1);
+  assert.equal(b.counter.spell,"Misty Step");
+  assert.deepEqual(b.counter.center,{q:4,r:0});
+});

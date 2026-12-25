@@ -163,3 +163,13 @@ for(const level of [1,5]){
   assert.equal(active(a.conditions).has("shield"),true);
 }
 console.log("Inn companion Shield, Uncanny Dodge, Counterspell, visibility, resource persistence and turn timing passed");
+{
+  const {b,enemy,run,resource}=setup();
+  enemy.currentHp=9;
+  b.initiative.currentIndex=b.initiative.combatants.findIndex(t=>t.id===wizard);
+  const events=run("advance");
+  assert.deepEqual(events.filter(e=>e.sides===4).map(e=>e.faces),[[3]]);
+  assert.deepEqual(resource.used,{1:1});
+  assert.equal(enemy.currentHp,0);
+  console.log("A companion Magic Missile spends one slot and shares the damage roll across darts");
+}

@@ -1,3 +1,4 @@
+import {innGroundAim} from "@shared/rulesEngine/casting";
 import { useState } from 'react';
 import { 
   Wand2, 
@@ -121,9 +122,9 @@ function getSpellDetails(spellName: string) {
 }
 
 function requiresTarget(spellName: string,innAreas=false): boolean {
+  if(innAreas&&innGroundAim(spellName))return false;
   const details = getSpellDetails(spellName);
   if (!details) return true;
-  if (innAreas&&["fog cloud","darkness"].includes(spellName.toLowerCase().replace(/[-_]/g," "))) return false;
   if (["disintegrate","wall of force","conjure animals","entangle","web","hunger of hadar","spike growth","call lightning","spirit guardians","dispel magic","moonbeam","cloud of daggers","create bonfire","flaming sphere"].includes(spellName.toLowerCase().replace(/[-_]/g," "))) return false;
   if (details.type === "healing" || details.type === "buff") return false;
   return details.targetType === 'creature' || details.targetType === 'area';
@@ -163,7 +164,7 @@ export function SpellPanel({
   };
   
   const cantrips = (spellsData?.cantripsKnown || []).map(s => extractSpellName(s));
-  const preparedSpells = spellsData?.prepared?.length ? spellsData.prepared : (spellsData?.known || []).map(s => extractSpellName(s));
+  const preparedSpells = spellsData?.prepared?.length ? spellsData.prepared.map(extractSpellName) : (spellsData?.known || []).map(s => extractSpellName(s));
   
   // Fallback: Calculate spell slots from class/level if character.spells.slotsMax is empty
   const calculatedSlots = getSpellSlots(character.class?.toLowerCase() || '', character.level || 1);

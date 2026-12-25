@@ -148,15 +148,18 @@ export function inspiration(b:Battle,a:Actor,r:Engine){
   };
 }
 
-export function aura(b:Battle,hero:Character,id:string,r:Engine){
+// A living mount is a friendly creature even when the paladin has dismounted.
+// Its current position, not the rider's, determines aura range and cover.
+export function aura(b:Battle,hero:Character,target:string|NonNullable<Battle["mount"]>,r:Engine){
   const {levels:{paladin},hero:pc}=resolveCharacter(hero);
   if(!(paladin>=6)||!b.frame.hp)return 0;
   const ids=active(b.frame.conditions);
   if(ids.has("unconscious")||b.rules.edition==="2024"&&cannotAct(ids))return 0;
-  const a=id==="player"?observer(b):b.frame.party.find(x=>x.id===id);
+  const a=typeof target!=="string"?target:target==="player"?observer(b):b.frame.party.find(x=>x.id===target);
   if(!a||!adjacent(b,a,paladin>=18?30:10))return 0;
   const bonus=Math.max(1,getAbilityMod(pc.cha));
-  log(r,"Aura of Protection · "+name(b,id)+" +"+bonus);
+  const label=typeof target==="string"?name(b,target):target.name;
+  log(r,"Aura of Protection · "+label+" +"+bonus);
   return bonus;
 }
 

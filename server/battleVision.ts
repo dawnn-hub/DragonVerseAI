@@ -1,13 +1,49 @@
 import {hexDistance} from "@shared/combatAI";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
-import {obscures,crossesVoid,terrainCover,crossesForce,visible,litOrInRange,spellLight} from "@shared/rulesEngine/cover";
+import {illumination,obscures,crossesVoid,terrainCover,crossesForce,visible,litOrInRange,spellLight} from "@shared/rulesEngine/cover";
 import {active,cannotAct} from "@shared/rulesEngine/resolution";
+import type {Character} from "@shared/schema";
+import {resolveCharacter} from "@shared/rulesEngine/character";
 import type {Battle,Frame} from "@shared/rulesEngine/battle";
 
 type Actor=Pick<Frame["enemies"][number],"id"|"position"|"conditions">;
 export function observer(b:Battle){
   return {id:"player",position:b.position,conditions:b.frame.conditions};
 }
+
+// Inn convention for saves without explicit ignition or fuel metadata:
+// a light equipped for use is already burning. Never light a backpack.
+export function syncSight(b:Battle,hero:Character){
+  if(b.rules.edition!=="2014"||!b.sight?.dark)return;
+  let radius=0,bright=0;
+  // Multiple carried sources can have different winners in each band.
+  function add(core:number,outer:number){
+    bright=Math.max(core,bright);
+    radius=Math.max(outer,radius);
+  }
+  for(const item of resolveCharacter(hero).hero.inventory){
+    if(item.lit===false||item.fuel===0||item.requiresAttunement&&!item.attuned)continue;
+    switch(String(item.name).trim().toLowerCase()){
+      case "torch":add(4,8);break;
+      case "candle":add(1,2);break;
+      case "oil lamp":case "lamp":add(3,9);break;
+      case "lantern, hooded":case "hooded lantern":
+        if(item.hoodLowered)add(0,1);else add(6,12);
+        break;
+    }
+  }
+  if(radius){
+    b.sight.carriedLight=radius;
+    b.sight.carriedBright=bright;
+  }else{
+    delete b.sight.carriedLight;
+    delete b.sight.carriedBright;
+  }
+}
+
+// These two ancestries are explicit in the saved Inn roster descriptions.
+// Do not infer senses for the rest of the roster or for summoned beasts.
+const darkvisionAllies=new Set(["companion-thrain-ironforge","companion-lirael-whisper"]);
 
 function perception(b:Battle,from:Actor,to:Actor){
   const player=from.id==="player";
@@ -19,7 +55,8 @@ function perception(b:Battle,from:Actor,to:Actor){
     devilsSight:player&&b.rules?.edition==="2014"&&!!b.sight?.devilsSight&&distance<=120,
     blindsight:!!blindsight&&distance<=blindsight,
     trueSight:!!senses?.truesight&&distance<=senses.truesight||b.rules?.edition==="2014"&&active(from.conditions).has("truesight"),
-    darkvision:senses?.darkvision??(player&&!b.wild?b.sight?.dark?.playerRange??0:0)
+    darkvision:senses?.darkvision??(player&&!b.wild?b.sight?.dark?.playerRange??0:
+      b.rules?.edition==="2014"&&darkvisionAllies.has(from.id)?60:0)
   };
 }
 
@@ -27,7 +64,7 @@ export function sees(b:Battle,from:Actor,to:Actor,senses=perception(b,from,to)){
   if(from.id===to.id)return true;
   if(terrainCover(b,from.position,to.position)==="total")return false;
   const own=active(from.conditions),target=active(to.conditions);
-  if(own.has("unconscious"))return false;
+  if(own.has("unconscious")||b.rules?.edition==="2014"&&target.has("hidden"))return false;
   if(senses.blindsight)return true;
   if(own.has("blinded")||own.has("blindness"))return false;
   const zone=b.spellZone;
@@ -39,6 +76,18 @@ export function sees(b:Battle,from:Actor,to:Actor,senses=perception(b,from,to)){
   if(senses.trueSight)return true;
   if(!visible(own,target))return false;
   return senses.devilsSight||!b.sight?.dark||litOrInRange(spellLight(b),from.position,to.position,senses.darkvision);
+}
+
+// A search tests discovery, so callers strip only the hidden marker.
+// Darkness outside a creature's senses never becomes a visual search.
+export function searchSense(b:Battle,from:Actor,to:Actor){
+  const senses=perception(b,from,to);
+  if(!sees(b,from,to,senses))return "unseen";
+  if(senses.blindsight)return "blindsight";
+  if(senses.trueSight||senses.devilsSight||!b.sight?.dark)return "clear";
+  const light=illumination(spellLight(b),to.position);
+  const darkvision=senses.darkvision>=hexDistance(from.position,to.position)*5;
+  return light==="dark"||light==="dim"&&!darkvision?"dim":"clear";
 }
 
 export function attackVision(b:Battle,from:Actor,to:Actor){
