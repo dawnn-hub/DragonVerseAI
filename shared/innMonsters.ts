@@ -26,3 +26,18 @@ for(const [id,b] of Object.entries(INN_BOSSES)){
     lore:{description:b.name,habitat:"",behavior:"",tactics:"",weaknesses:""}
   };
 }
+
+// 2014 Basic Rules, Mage. This encounter starts without pre-cast Mage Armor.
+export const INN_MAGE:MonsterRegistryEntry={
+  id:"mage",name:"Mage",size:"Medium",type:"humanoid",alignment:"any alignment",
+  armorClass:12,hitPoints:40,hitDice:"9d8",speed:{walk:30},
+  abilityScores:{str:9,dex:14,con:11,int:17,wis:12,cha:11},savingThrows:{int:6,wis:4},
+  skills:{arcana:6,history:6},damageResistances:[],damageImmunities:[],damageVulnerabilities:[],
+  conditionImmunities:[],senses:{passivePerception:11},languages:["Common","Draconic","Elvish","Dwarvish"],
+  challengeRating:6,experiencePoints:2300,
+  attacks:[{name:"Dagger",damage:"1d4+2",damageType:"piercing",toHit:5,range:{type:"melee",normal:5},reach:5}],
+  spritePath:ordinary.bandit.spritePath,portraitPath:ordinary.bandit.portraitPath,
+  lore:{description:"An arcane duelist.",habitat:"Ruins",behavior:"Keeps enemies in sight.",
+    tactics:"Fires Magic Missile and interrupts spellcasters.",weaknesses:"Break line of sight or cast Shield."}
+};
+MONSTER_REGISTRY.mage=INN_MAGE;

@@ -7,7 +7,9 @@ import type {
 } from './questSchema';
 import type { HexCell, MapZone } from './mapEngine';
 import { hexKey, hexDistance, getHexNeighbors } from './mapEngine';
-import { MONSTER_REGISTRY, type MonsterRegistryEntry } from './monsterRegistry';
+import { MONSTER_REGISTRY as ordinary, type MonsterRegistryEntry } from './monsterRegistry';
+import { INN_MAGE } from './innMonsters';
+const MONSTER_REGISTRY:Record<string,MonsterRegistryEntry>={...ordinary,mage:INN_MAGE};
 import { resolveMonsterPool, getEncounterMonstersForZone } from './questMonsterResolver';
 
 export interface PlannedEncounter {
@@ -244,11 +246,13 @@ export class EncounterPlanner {
     const limit = Math.min(thresholds.hard - 1, Math.max(targetXP, thresholds.medium));
     const fits = (id: string) => {
       const monster = MONSTER_REGISTRY[id];
+      if(id==="mage"&&(this.playerLevel<8||enemies.some(e=>e.monsterId==="mage")))return false;
       return monster && monster.challengeRating <= this.playerLevel &&
         this.calculateAdjustedXP([...enemies, {monsterId: id, position: centerHex, role: "minion"}]) <= limit;
     };
     // Budget every addition, including leaders. Never add an over-budget fallback.
     const themed = socket.enemyPool.filter(fits);
+    if(socket.enemyPool.length>2&&themed.some(id=>MONSTER_REGISTRY[id].type==="humanoid")&&fits("mage")&&!themed.includes("mage"))themed.push("mage");
     const all = Object.keys(MONSTER_REGISTRY).filter(fits);
     const pool = themed.length && themed.some(id=>MONSTER_REGISTRY[id].experiencePoints>=targetXP/10) ? themed : all;
     while (availablePositions.length && this.calculateAdjustedXP(enemies) < targetXP) {

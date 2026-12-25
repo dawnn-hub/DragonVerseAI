@@ -10,6 +10,9 @@ import {attackVision,sees,threatens} from "./battleVision";
 import {monsterDamage,regenerate} from "./monsterDamage";
 import {release,tryEscape,grabProneHero} from "./grapple";
 import {coverBetween} from "@shared/rulesEngine/cover";
+import {cancelReadiedSpell,releaseSpell,healOnEntry} from "./readiedSpell";
+import {enemyCast,resolveCounter} from "./counterspell";
+import {zoneStart,zoneEnd,zoneEnter} from "./spellZones";
 import {componentFailure} from "@shared/rulesEngine/components";
 import {playerCanReact,expireFocus,reveal,onEntry,monsterReaction,companionReactions,offerStrike,strikeLeavingEnemy} from "./opportunity";
 import {dead,defeated,dying,stabilize,consumeHelp} from "./firstAid";
@@ -201,11 +204,15 @@ export function walkHero(b:Battle,map:Terrain,hero:Character,die:Die){
     // Its displacement is forced and cannot provoke another attack.
     if(b.grip){
       const captive=b.frame.enemies.find(x=>x.id===b.grip!.target)!;
+      const old=captive.position;
       captive.position=b.position;
+      zoneEnter(b,hero,r,captive.id,old);
       effect(r,nameOf(b,captive)+" dragged to "+key(b.position));
     }
     b.movement+=cost;
+    const prior=b.position;
     b.position=next;
+    zoneEnter(b,hero,r,"player",prior);
     // Exposure along an edge matters before another step can provoke.
     if(b.effects?.hidden){
       afterScoutMovement(b);
@@ -231,6 +238,8 @@ function moveEnemy(b:Battle,hero:Character,a:Actor,t:Actor,path:Actor["position"
     if(!a.currentHp||cannotAct(active(a.conditions))||b.effects?.fleeing&&!active(a.conditions).has("turned"))return;
     const prior=a.position;
     a.position=path[i];
+    zoneEnter(b,hero,r,a.id,prior);
+    if(!a.currentHp||cannotAct(active(a.conditions)))return;
     if(b.effects?.hidden&&coverBetween(b,a.position,b.position)!==5&&
       sees(b,a,{...heroActor(b),conditions:b.frame.conditions.filter(c=>c.id!=="hidden")})){
       breakHiding(b);
@@ -347,6 +356,7 @@ function enemyTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
     }
     return;
   }
+  if(enemyCast(b,hero,a,r))return;
   const targets=[heroActor(b),...f.party].filter(x=>x.currentHp&&(x.id!=="player"||!b.effects?.hidden));
   if(f.hp&&!targets.length&&b.effects?.hidden){detectHidden(b,a.id,r);return;}
   const cost=(x:Actor)=>distance(a,x)-(m.abilityScores.int>=10&&
@@ -509,7 +519,11 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
       for(const next of firingPath(b,map,a,t,speed,range)){
         if(fearsApproach(b,a,next))break;
         if(!stepPastMonsters(b,hero,a,next,r))return;
+        const prior=a.position;
         a.position=next;
+        zoneEnter(b,hero,r,a.id,prior);
+        healOnEntry(hero,b,a.id,prior,r);
+        if(!a.currentHp||cannotAct(active(a.conditions)))return;
         effect(r,npc.name+" moves to "+key(next));
       }
     }
@@ -553,6 +567,7 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
 export function encounterBoss(b:Battle,map:Terrain,hero:Character,r:Engine){
   return bossTurn(b,map,r,{
     targets:()=>[heroActor(b),...b.frame.party],
+    entered:(id,prior)=>zoneEnter(b,hero,r,id,prior),
     attack:(a,t,w)=>monsterAttack(b,hero,a,t,w,r),
     save:(t,stat,dc,cover,condition)=>{
       const traits=t.id==="player"?(getRacialTraits(hero.subrace||hero.race)??getRacialTraits(hero.race)):null;
@@ -599,7 +614,7 @@ export function encounterBoss(b:Battle,map:Terrain,hero:Character,r:Engine){
 
 // One command resolves one initiative entry. A pending hit retains the cursor
 // on the attacker until the owner chooses a reaction. No second attack roll.
-export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{kind:"advance"|"react"|"opportunity"|"end"}>,die:Die){
+export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{kind:"counter"|"advance"|"react"|"opportunity"|"end"}>,die:Die){
   const order=b.initiative,f=b.frame,r=createResolver(die,{...defaults,...b.rules});
   const actor=order.combatants[order.currentIndex];
   const boss=encounterBoss(b,map,hero,r);
@@ -618,6 +633,9 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     }
     delete b.disengaged;
     b.phase="others";effect(r,"Player ended turn");
+  }else if(c.kind==="counter"){
+    if(!b.counter||b.phase!=="reaction"||actor.id!==b.counter.caster)throw new RangeError("No spell pending");
+    resolveCounter(b,hero,c.tier,r,c.shield);
   }else if(c.kind==="opportunity"){
     const choice=b.opportunity;
     if(!choice||b.phase!=="reaction"||actor.id!==choice.mover||b.reacted)
@@ -625,14 +643,17 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     const a=f.enemies.find(x=>x.id===choice.mover)!;
     const t=[heroActor(b),...f.party].find(x=>x.id===choice.target)!;
     if(c.choice==="strike"){
-      strikeLeavingEnemy(b,hero,a,r,die);
-      if(b.rules.edition==="2014"&&resolveCharacter(hero).levels.barbarian)(b.effects??={}).rageAttack=1;
+      if(choice.readied&&b.ready?.spell)releaseSpell(hero,b,a.id,r);
+      else{
+        strikeLeavingEnemy(b,hero,a,r,die);
+        if(b.rules.edition==="2014"&&resolveCharacter(hero).levels.barbarian)(b.effects??={}).rageAttack=1;
+      }
     }
     else effect(r,"Passed · reaction available");
     delete b.opportunity;
     b.phase="others";
     if(a.currentHp)moveEnemy(b,hero,a,t,choice.path,r,!choice.readied);
-    if(b.pending||b.opportunity)return r.events;
+    if(b.pending||b.opportunity||b.counter)return r.events;
   }else if(c.kind==="react"){
     const p=b.pending,wasProne=active(f.conditions).has("prone");
     if(!p||b.phase!=="reaction"||b.reacted)throw new RangeError("No reaction pending");
@@ -674,6 +695,7 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
       a.conditions=a.conditions.filter(c=>c.source!=="cornered-undead");
       regenerate(b,a,r);
     }
+    if(a)zoneStart(b,hero,r,actor.id);
     if(a&&!a.currentHp&&actor.type==="companion"&&deathSave(b,a.id,r,hero)) a.currentHp=1;
     if(a){
       const surprised=b.rules.edition==="2014"&&active(a.conditions).has("surprised");
@@ -684,10 +706,11 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
       }
       endSurprise(a);
     }
-    if(b.pending||b.opportunity)return r.events;
+    if(b.pending||b.opportunity||b.counter)return r.events;
   }
   loseDefenses(b,hero,r);
   if(!resumed){
+    zoneEnd(b,hero,r,actor.id);
     if(b.effects?.fleeing)delete b.effects.fleeing;
     if(actor.type==="enemy"){
       const a=f.enemies.find(x=>x.id===actor.id);
@@ -727,8 +750,10 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     f.action=f.conditions.some(c=>c.source==="inn-boss:Charm Gaze");
     if(f.action)effect(r,"Charm Gaze · action lost, movement and bonus action available");
     f.bonus=false;f.dodge=false;delete f.casts;
+    if(b.ready?.spell)cancelReadiedSpell(b);
     delete b.help;delete b.ready;
     f.conditions=tickRound(b,f.conditions);
+    zoneStart(b,hero,r,"player");
     if(f.hp&&resolveCharacter(hero).feats.has("alert"))endSurprise(f);
     for(const e of [...f.enemies,...f.party])e.conditions=tickRound(b,e.conditions);
     if(f.raging){f.rageTurns=Math.max(0,(f.rageTurns??1)-1);f.raging=!!f.rageTurns&&!!f.hp;}

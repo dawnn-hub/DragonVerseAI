@@ -37,7 +37,11 @@ export const command=z.discriminatedUnion("kind",[
   z.object({kind:z.literal("opportunity"),choice:z.enum(["strike","pass"])}).strict(),
   z.object({kind:z.literal("disengage"),bonus:z.boolean()}).strict(),
   z.object({kind:z.literal("react"),choice:z.enum(["shield","dodge","pass"])}).strict(),
-  z.object({kind:z.literal("cast"),spell:id,tier:z.number().int().min(0).max(9),target:id,targets:z.array(id).min(1).max(11).optional()}).strict(),
+  z.object({kind:z.literal("counter"),tier:z.number().int().min(3).max(9).nullable(),shield:z.boolean().optional()}).strict(),
+  z.object({kind:z.literal("readySpell"),spell:id,tier:z.number().int().min(0).max(9),range:z.number().int().min(5).max(600).multipleOf(5)}).strict(),
+  z.object({kind:z.literal("moveZone"),to:pos}).strict(),
+  z.object({kind:z.literal("dropFocus")}).strict(),
+  z.object({kind:z.literal("cast"),spell:id,counterTier:z.number().int().min(3).max(9).optional(),center:pos.optional(),tier:z.number().int().min(0).max(9),target:id,targets:z.array(id).min(1).max(11).optional()}).strict(),
   z.object({kind:z.literal("lay"),target:id,amount:hp.max(100),remedies:z.array(z.number().int().min(0).max(63)).max(20)}).strict(),
   z.object({kind:z.literal("ability"),name:z.enum(["Dodge","Rage","End Rage","Extend Rage","Second Wind","Lay on Hands","Action Surge","Reckless Attack","Patient Defense","Step of the Wind","Step of the Wind (Disengage)","Stillness of Mind"])}).strict(),
   z.object({kind:z.literal("drink"),name:id}).strict(),
@@ -87,7 +91,11 @@ export type Battle={
   disengaged?:boolean;
   spentReactions?:string[];
   walk?:Hex[];
-  ready?:{weapon:string;reach:number;ranged?:boolean};
+  ready?:{weapon:string;reach:number;ranged?:boolean;spell?:string;tier?:number;source?:string};
+  readyOptions?:{spell:string;tier:number;range:number}[];
+  spellZone?:{name:string;center:Hex;tier:number;dc:number;rounds:number;entered:string[];turn?:string};
+  guardTiers?:number[];
+  counter?:{caster:string;name:string;spell:string;tier:number;tiers:number[];shield?:number};
   opportunity?:{readied?:boolean;ranged?:boolean;mover:string;target:string;path:Hex[];weapon:string;name:string};
   resources?:Setup["resources"];
   surged?:boolean;

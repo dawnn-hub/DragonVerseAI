@@ -1,0 +1,179 @@
+// node --import tsx tests/innCounterspell.mjs
+import assert from "node:assert/strict";
+import test from "node:test";
+import {advanceBattle} from "../server/battleEngine.ts";
+const map={"0,0":5,"1,0":5,"2,0":5,"3,0":5,"0,1":5,"1,1":5};
+const hero={id:"pc",name:"Hero",race:"human",level:8,class:"fighter",str:14,dex:12,con:12,int:10,wis:10,cha:10};
+const status=(id,source="pc")=>({id,name:id,source,duration:5});
+const act=(b,kind,face=1,pc=hero)=>advanceBattle(b,map,pc,typeof kind==="string"?{kind}:kind,n=>Math.min(n,face)).events;
+function fixture(template="mage"){
+  const def={name:"Mage",ac:12,maxHp:40,resistances:[],immunities:[],vulnerabilities:[]};
+  const enemy={id:"e",position:{q:1,r:0},conditions:[],currentHp:def.maxHp,temporaryHp:0};
+  return {id:"battle",revision:0,round:1,phase:"player",rules:{edition:"2014",autoDodge:false,flanking:false},
+    levels:[8],position:{q:0,r:0},movement:0,slots:0,maxHp:150,monsters:[{id:"e",template,...def}],
+    frame:{hp:150,temp:0,action:false,bonus:false,conditions:[],party:[],enemies:[enemy]},partyResources:{},
+    initiative:{currentIndex:0,combatants:[{id:"player",type:"player",name:hero.name,initiative:22,isActive:true},
+      {id:"e",type:"enemy",name:def.name,initiative:10,isActive:true}]}};
+}
+const wizard=()=>({...hero,class:"wizard",int:18,inventory:[],spells:{
+  prepared:["Counterspell","Shield","Magic Missile"],slotsMax:{1:2,3:2,4:1},slotsUsed:{}}});
+function open(b,pc){
+  act(b,"end",1,pc);
+  act(b,"advance",1,pc);
+  return JSON.parse(JSON.stringify(b));
+}
+test("Counterspell persists across reload, rejects forged choices and spends exactly once",()=>{
+  const pc=wizard(),b=open(fixture(),pc);
+  assert.deepEqual(b.counter.tiers,[3,4]);
+  assert.equal(b.counter.shield,1);
+  for(const choice of [{tier:5},{tier:3,shield:true}]){
+    assert.throws(()=>act(b,{kind:"counter",...choice},1,pc),/unavailable/);
+    assert.deepEqual(pc.spells.slotsUsed,{});
+  }
+  const events=act(b,{kind:"counter",tier:3},1,pc);
+  assert.equal(events.some(e=>e.kind==="roll"),false);
+  assert.equal(b.frame.hp,150);
+  assert.equal(b.effects["mage:e:1"],1);
+  assert.deepEqual(pc.spells.slotsUsed,{3:1});
+  assert.throws(()=>act(b,{kind:"counter",tier:3},1,pc));
+});
+test("Shield blocks the entire volley, pass takes damage and saves the reaction",()=>{
+  for(const shield of [true,false]){
+    const pc=wizard(),b=open(fixture(),pc);
+    act(b,{kind:"counter",tier:null,shield},1,pc);
+    assert.equal(b.frame.hp,shield?150:144);
+    assert.deepEqual(pc.spells.slotsUsed,shield?{1:1}:{});
+    assert.equal(b.phase,"player");
+  }
+});
+test("A lower tier checks the spellcasting ability against DC 14, same tier automatically counters",()=>{
+  for(const [tier,face,hp] of [[3,9,120],[3,10,150],[4,1,150]]){
+    const pc=wizard(),b=open({...fixture(),round:2},pc);
+    const events=act(b,{kind:"counter",tier},face,pc);
+    assert.equal(events.filter(e=>e.sides===20).length,tier===3?1:0);
+    assert.equal(b.frame.hp,hp);
+    assert.deepEqual(pc.spells.slotsUsed,{[tier]:1});
+  }
+});
+test("Shield remains available beyond 60 ft, while blinded or using 2024 rules",()=>{
+  for(const setup of [b=>b.frame.enemies[0].position.q=13,b=>b.frame.conditions.push(status("blinded")),b=>b.rules.edition="2024"]){
+    const b=fixture();setup(b);
+    const p=open(b,wizard()).counter;
+    assert.deepEqual(p.tiers,[]);
+    assert.equal(p.shield,1);
+  }
+});
+test("Silence blocks Shield but not the somatic-only Counterspell",()=>{
+  const b=fixture();b.frame.conditions.push(status("silenced"));
+  const p=open(b,wizard()).counter;
+  assert.deepEqual(p.tiers,[3,4]);
+  assert.equal(p.shield,undefined);
+});
+test("A mage interrupting a player spell spends its reaction and leaves the player's costs spent",()=>{
+  const pc=wizard(),b=fixture();
+  act(b,{kind:"cast",tier:1,spell:"Magic Missile",target:"e"},1,pc);
+  assert.equal(b.frame.enemies[0].currentHp,40);
+  assert.deepEqual(b.spentReactions,["e"]);
+  assert.equal(b.effects["mage:e:3"],1);
+  assert.deepEqual(pc.spells.slotsUsed,{1:1});
+  assert.equal(b.frame.action,true);
+});
+
+import {EncounterPlanner} from "../shared/encounterPlanner.ts";
+import {INN_MAGE} from "../shared/innMonsters.ts";
+import {convertRegistryToCombatEnemy} from "../shared/monsterRegistry.ts";
+test("Mage encounters respect level, XP budget and one caster per encounter",()=>{
+  const plan=(levels,seed)=>{
+    const p=new EncounterPlanner({},{hexes:new Map()}, {},levels[0],seed,levels);
+    return p.planSingleEncounter({enemyPool:["goblin","wolf","skeleton","spider"]},{q:0,r:0});
+  };
+  for(const levels of [[7,7,7,7],[8],[8,8,8,8]]){
+    let found=false;
+    for(let seed=1;seed<=30;seed++){
+      const encounter=plan(levels,seed);
+      const mages=encounter.enemies.filter(e=>e.monsterId==="mage");
+      assert.ok(mages.length<=1);
+      assert.notEqual(encounter.difficulty,"deadly");
+      found ||= !!mages.length;
+    }
+    assert.equal(found,levels.length===4&&levels[0]===8);
+  }
+  assert.equal(convertRegistryToCombatEnemy("mage",INN_MAGE).name,"Mage");
+});
+
+const step=(tier,item)=>({kind:"step",to:{q:2,r:0},tier,item});
+function teleporter(){
+  const pc=wizard();
+  pc.spells.prepared.push("Misty Step");
+  pc.spells.slotsMax[2]=2;
+  return pc;
+}
+test("Countering Misty Step checks the original hex, spends once and prevents arrival",()=>{
+  const pc=teleporter(),b=fixture();
+  b.frame.enemies[0].position.q=-12;
+  act(b,step(2),1,pc);
+  assert.deepEqual(b.position,{q:0,r:0});
+  assert.equal(b.frame.bonus,true);
+  assert.equal(b.frame.casts.bonusSpell,true);
+  assert.deepEqual(b.spentReactions,["e"]);
+  assert.throws(()=>act(b,step(2),1,pc));
+  assert.deepEqual(pc.spells.slotsUsed,{2:1});
+  assert.equal(b.effects["mage:e:3"],1);
+});
+test("Upcast teleport goes through on a failed check, without charging another slot",()=>{
+  for(const face of [10,11]){
+    const pc=teleporter(),b=fixture();
+    const events=act(b,step(4),face,pc);
+    assert.equal(b.position.q,face===10?2:0);
+    assert.equal(events.filter(e=>e.sides===20).length,1);
+    assert.deepEqual(pc.spells.slotsUsed,{4:1});
+    assert.equal(b.effects["mage:e:3"],1);
+  }
+});
+test("A silent item or Githyanki teleport spends only its own use",()=>{
+  for(const item of ["boots","ancestry:Githyanki"]){
+    const pc=teleporter(),b=fixture();
+    b.frame.conditions.push(status("silenced"));
+    if(item==="boots")pc.inventory.push({name:"Boots",id:item,quantity:1,equipped:true,
+      modifiers:{grantedSpell:{name:"Misty Step",recharge:"long"}}});
+    else pc.race="Githyanki";
+    assert.throws(()=>act(b,step(2),1,pc));
+    act(b,step(0,item),1,pc);
+    assert.equal(b.position.q,2);
+    assert.deepEqual(b.resources.spentItems,[item]);
+    assert.deepEqual(pc.spells.slotsUsed,{});
+    assert.equal(b.spentReactions,undefined);
+  }
+});
+test("A Subtle Misty Step spends one point, one slot and bypasses countering",()=>{
+  const pc=teleporter(),b=fixture();
+  pc.class="sorcerer";pc.classFeatures={metamagic:["Subtle Spell"]};
+  b.effects={"arcane:metamagic":4};
+  b.frame.conditions.push(status("silenced"));
+  act(b,step(2),1,pc);
+  assert.equal(b.position.q,2);
+  assert.equal(b.resources.features["arcane:spent"],1);
+  assert.deepEqual(pc.spells.slotsUsed,{2:1});
+  assert.equal(b.spentReactions,undefined);
+});
+test("an explicitly protected cast can counter the Mage's Counterspell on the same turn",()=>{
+  const b=fixture(),pc=wizard();
+  const events=act(b,{kind:"cast",spell:"Magic Missile",tier:1,target:"e",counterTier:3},1,pc);
+  assert.equal(b.frame.enemies[0].currentHp,34);
+  assert.equal(b.reacted,true);
+  assert.deepEqual(b.spentReactions,["e"]);
+  assert.deepEqual(pc.spells.slotsUsed,{1:1,3:1});
+  assert.ok(events.some(e=>e.message?.includes("stops the Mage")));
+});
+test("protecting a spell needs a second slot and spends nothing extra without an interrupt",()=>{
+  const b=fixture(),pc=wizard();
+  pc.spells.slotsMax[3]=1;
+  const request={kind:"cast",spell:"Magic Missile",tier:3,target:"e",counterTier:3};
+  assert.throws(()=>act(b,request,1,pc),/separate unused slot/);
+  assert.deepEqual(pc.spells.slotsUsed,{});
+  assert.equal(b.frame.action,false);
+  b.spentReactions=["e"];
+  act(b,{...request,tier:1},1,pc);
+  assert.deepEqual(pc.spells.slotsUsed,{1:1});
+  assert.ok(!b.reacted);
+});

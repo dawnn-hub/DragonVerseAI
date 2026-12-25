@@ -1,3 +1,7 @@
+import {guardTiers} from "./counterspell";
+import {readySpell,readyOptions,cancelReadiedSpell} from "./readiedSpell";
+import {moveZone,zoneEnter} from "./spellZones";
+import {stopFocus} from "./battleSpells";
 import {determineSurprise} from "./ambush";
 import {spendAmmunition} from "./ammunition";
 import {featureOptions,runFeature} from "./innFeatures";
@@ -161,6 +165,8 @@ export function createBattle(hero:Character,input:Setup,die:Die){
   const controller=encounterBoss(battle,terrain,hero,roller);
   controller?.beforeTurn();
   controller?.phases();
+  battle.guardTiers=guardTiers(battle,hero);
+  battle.readyOptions=readyOptions(hero,battle);
   battle.stepSources=stepSources(hero,battle);
   battle.features=featureOptions(hero,battle);
   battle.choices=abilityChoices(hero,battle);battle.cunning=bonusMovement(sheet,battle);
@@ -216,7 +222,11 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
   else if(c.kind==="release"){
     requireRule(b.grip,"No active hold");
     release(b,events,"released voluntarily");
-  }else if(c.kind==="advance"||c.kind==="react"||c.kind==="opportunity"||c.kind==="end"){
+  }else if(c.kind==="dropFocus"){
+    requireRule(f.focus,"No active concentration");
+    log("Concentration ended · "+f.focus.spellName);
+    stopFocus(b,hero.id);
+  }else if(c.kind==="counter"||c.kind==="advance"||c.kind==="react"||c.kind==="opportunity"||c.kind==="end"){
     const shot=c.kind==="opportunity"&&c.choice==="strike"&&b.opportunity?.ranged?b.opportunity.mover:undefined;
     events=runActor(b,terrain,hero,c,die);
     if(shot)spendAmmunition(raw,b,shot,events);
@@ -244,7 +254,16 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
         const r=createResolver(die,{...defaults,...b.rules});
         escapeGrip(b,hero,r);
         events=r.events;
+      }else if(c.kind==="readySpell"||c.kind==="moveZone"){
+        const r=createResolver(die,{...defaults,...b.rules});
+        if(c.kind==="readySpell")readySpell(hero,b,c.spell,c.tier,c.range,r);
+        else{
+          requireRule(terrain[key(c.to)],"Choose an open hex");
+          moveZone(b,hero,r,c.to,terrain);
+        }
+        events=r.events;
       }else if(c.kind==="ready"){
+        requireRule(!b.ready,"Already holding a readied action");
         requireRule(!f.action&&!b.slots&&!b.reacted,"Action or reaction already spent");
         const {name,reach}=c.range?rangedTrigger(b,hero,c.range):reactionWeapon(b,hero);
         b.ready={weapon:name,reach,...(c.range?{ranged:true}:{})};
@@ -264,9 +283,15 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
         tendCompanion(b,hero,c.target,r);
         events=r.events;
       }else if(c.kind==="cast"||c.kind==="ability"||c.kind==="lay"||c.kind==="drink"){
+        if(c.kind==="cast"&&c.center)requireRule(terrain[key(c.center)],"Choose an open hex");
         events=resolvePlayerAction(b,c.kind==="drink"?raw:hero,c,die,terrain);
       }else if(c.kind==="step"){
-        log(mistyStep(hero,b,terrain,c));
+        const prior=b.position;
+        const r=createResolver(die,{...defaults,...b.rules});
+        const result=mistyStep(hero,b,terrain,c,r);
+        r.events.push({kind:"effect",message:result});
+        if(b.position!==prior)zoneEnter(b,hero,r,"player",prior);
+        events.push(...r.events);
       }else if(c.kind==="move"){
         requireRule(!["restrained","grappled","petrified"].some(id=>ids.has(id)),"Movement prevented");
         // Crawling adds 5 ft per hex, including on difficult ground.
@@ -322,7 +347,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
   }
   if(b.effects?.hidden||b.effects?.camouflage){
     if(from!==key(b.position))afterScoutMovement(b);
-    if(["cast","strike","step","grapple","shove"].includes(c.kind)||
+    if(["cast","readySpell","strike","step","grapple","shove"].includes(c.kind)||
       c.kind==="feature"&&/^(primal:(bite|flurry)|arcane:(tome|arcanum|armor))/.test(c.id))breakHiding(b);
     else if(b.effects.camouflage&&c.kind!=="end"&&c.kind!=="advance"&&
       !(c.kind==="feature"&&["scout:hide","scout:quick","scout:camouflage"].includes(c.id)))delete b.effects.camouflage;
@@ -336,7 +361,15 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
   if(b.phase!=="left"&&b.phase!=="lost"&&!b.frame.enemies.some(e=>stillFighting(b,e))) b.phase="won";
   if(["won","lost","left"].includes(b.phase))primalCleanup(b,events);
   checkGrip(b,events);
-  if(b.reacted||!f.hp||cannotAct(active(f.conditions))||["won","lost","left"].includes(b.phase))delete b.ready;
+  const closed=["won","lost","left"].includes(b.phase);
+  if(b.ready?.spell&&f.focus?.spellName!=="Readied spell")delete b.ready;
+  if(b.reacted||!f.hp||cannotAct(active(f.conditions))||closed){
+    if(b.ready?.spell)cancelReadiedSpell(b);
+    delete b.ready;
+  }
+  if(b.spellZone&&(closed||f.focus?.spellName.toLowerCase()!==b.spellZone.name.toLowerCase()))delete b.spellZone;
+  b.guardTiers=guardTiers(b,hero);
+  b.readyOptions=readyOptions(hero,b);
   raw.spells=hero.spells;
   b.stepSources=stepSources(hero,b);
   b.features=featureOptions(hero,b);

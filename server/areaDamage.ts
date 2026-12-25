@@ -1,3 +1,4 @@
+import {zoneEnter} from "./spellZones";
 import {getHexNeighbors,hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {getAbilityMod,getProficiencyBonus,calculateSavingThrow} from "@shared/combatStats";
 import {NPC_CLASS_TEMPLATES,getScaledAbilityScores} from "@shared/npcCompanions";
@@ -19,7 +20,7 @@ import {wildSave} from "./primalFeatures";
 // injury can break concentration or suppress an aura for later targets.
 export function friendlyArea(b:Battle,hero:Character,r:ReturnType<typeof createResolver>,
   spell:SpellEffect,shared:number,dc:number,name:string,origin:Hex,
-  contains:(p:Hex)=>boolean,around?:(p:Hex)=>boolean,pushed?:Set<string>){
+  contains:(p:Hex)=>boolean,around?:(p:Hex)=>boolean,pushed?:Set<string>,onlyId?:string){
   if(b.rules.edition!=="2014"||!spell.damage||!spell.areaOfEffect||
     ["word of radiance","acid splash","spirit guardians"].includes(name))return;
   const f=b.frame,stat=spell.save,type=String(spell.damage.type),dice=String(Math.max(0,shared));
@@ -28,6 +29,7 @@ export function friendlyArea(b:Battle,hero:Character,r:ReturnType<typeof createR
   const hits=[];
 
   for(const a of [...f.party,self]){
+    if(onlyId&&a.id!==onlyId)continue;
     const player=a.id==="player";
     if((player&&selfRange)||dead(b,a.id)||!contains(a.position))continue;
     const cover=coverBetween(b,origin,a.position);
@@ -76,7 +78,7 @@ export function friendlyArea(b:Battle,hero:Character,r:ReturnType<typeof createR
 // Apply the blast only after every target has saved. Move the outside row
 // first so a nearer creature can enter a hex vacated by a farther one.
 // This is forced movement, with no movement cost or opportunity attacks.
-export function thunderwavePush(b:Battle,terrain:Record<string,number>,pushed:Set<string>,r:ReturnType<typeof createResolver>){
+export function thunderwavePush(b:Battle,terrain:Record<string,number>,pushed:Set<string>,r:ReturnType<typeof createResolver>,hero:Character){
   if(b.rules.edition!=="2014")return;
   const origin=b.position;
   const actors=[...b.frame.enemies.filter(a=>a.currentHp>0),...b.frame.party.filter(a=>!dead(b,a.id))];
@@ -100,9 +102,11 @@ export function thunderwavePush(b:Battle,terrain:Record<string,number>,pushed:Se
         .filter(p=>hexDistance(origin,p)===d+i).sort((u,v)=>error(u)-error(v))[0];
       if(!next||!terrain[key(next)]||occupied.has(key(next)))break;
       occupied.delete(key(a.position));
+      const prior=a.position;
       a.position=next;
       occupied.add(key(next));
       moved+=5;
+      zoneEnter(b,hero,r,a.id,prior);
     }
     const label=b.initiative.combatants.find(t=>t.id===a.id)?.name??a.id;
     r.events.push({kind:"effect",message:label+" · Thunderwave · "+(moved?"pushed "+moved+" ft to "+key(a.position):"push blocked")});

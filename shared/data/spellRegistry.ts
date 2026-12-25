@@ -63,6 +63,12 @@ function slugify(name: string): string {
 // ============= CANTRIPS (LEVEL 0) =============
 const CANTRIPS: SpellRegistryEntry[] = [
   {
+    id:"create-bonfire",name:"Create Bonfire",type:"damage",level:0,school:"conjuration",
+    concentration:true,duration:10,save:"dex",damage:{dice:1,sides:8,type:"fire"},
+    areaOfEffect:{type:"cube",size:5},range:"60 feet",targetType:"area",components:{v:true,s:true},
+    description:"Place a bonfire on a visible hex. Creatures save against fire damage on creation, entry and turn end."
+  },
+  {
     id: 'fire-bolt',
     name: 'Fire Bolt',
     type: 'damage',
@@ -803,6 +809,18 @@ const FIRST_LEVEL_SPELLS: SpellRegistryEntry[] = [
 
 // ============= 2ND LEVEL SPELLS =============
 const SECOND_LEVEL_SPELLS: SpellRegistryEntry[] = [
+  {
+    id:"flaming-sphere",name:"Flaming Sphere",type:"damage",level:2,school:"conjuration",
+    concentration:true,duration:10,save:"dex",saveHalf:true,damage:{dice:2,sides:6,type:"fire",perLevel:{dice:1,sides:6}},
+    areaOfEffect:{type:"sphere",size:5},range:"60 feet",targetType:"area",components:{v:true,s:true,m:"tallow, brimstone and powdered iron"},
+    description:"Summon a burning sphere in an empty hex. Use a bonus action to roll it up to 30 feet and ram a creature."
+  },
+  {
+    id:"cloud-of-daggers",name:"Cloud of Daggers",type:"damage",level:2,school:"conjuration",
+    concentration:true,duration:10,damage:{dice:4,sides:4,type:"slashing",perLevel:{dice:2,sides:4}},
+    areaOfEffect:{type:"cube",size:5},range:"60 feet",targetType:"area",components:{v:true,s:true,m:"a sliver of glass"},
+    description:"Fill one hex with blades. Creatures take slashing damage when entering or starting a turn there."
+  },
   {
     id: 'scorching-ray',
     name: 'Scorching Ray',

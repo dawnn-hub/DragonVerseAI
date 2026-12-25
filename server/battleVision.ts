@@ -1,6 +1,6 @@
 import {hexDistance} from "@shared/combatAI";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
-import {coverBetween,visible,litOrInRange} from "@shared/rulesEngine/cover";
+import {coverBetween,visible,litOrInRange,spellLight} from "@shared/rulesEngine/cover";
 import {active,cannotAct} from "@shared/rulesEngine/resolution";
 import type {Battle,Frame} from "@shared/rulesEngine/battle";
 
@@ -25,7 +25,7 @@ export function sees(b:Battle,from:Actor,to:Actor){
   if(!dark)return true;
   const range=senses?.darkvision??(from.id==="player"?dark.playerRange:0);
   if(distance<=range)return true;
-  return litOrInRange(b.sight,from.position,to.position,range);
+  return litOrInRange(spellLight(b),from.position,to.position,range);
 }
 
 export function attackVision(b:Battle,from:Actor,to:Actor){

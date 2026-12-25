@@ -125,6 +125,7 @@ interface InlineCombatCompanion {
 }
 
 export interface InlineCombatState {
+  spellZone?:import("@shared/rulesEngine/battle").Battle["spellZone"];
   serverPhase?:string;
   dragExtra?:number;
   sight?:SightMap;
@@ -1011,6 +1012,14 @@ export function SoloExploration({
   const biomeDef = BIOME_DEFINITIONS[biome];
   const currentHex = zone.hexes.get(hexKey(playerPosition.q, playerPosition.r));
   
+  const hazard=combatState?.spellZone;
+  const footprint=new Set<string>();
+  if(hazard){
+    const q=offsetQ+hazard.center.q,r=offsetR+hazard.center.r;
+    footprint.add(hexKey(q,r));
+    if(hazard.name==="moonbeam"||hazard.name==="flaming sphere")
+      for(const cell of getHexNeighbors(q,r))footprint.add(hexKey(cell.q,cell.r));
+  }
   const aim=combatState?.serverPhase==="player"&&combatState.enemies.find(e=>e.id===selectedTargetId&&e.currentHp>0);
   const at=combatState?.playerCombatPosition;
   const preview=selectedHex&&highlightedHexes.has(hexKey(selectedHex.q,selectedHex.r))?
@@ -1037,6 +1046,7 @@ export function SoloExploration({
           revealedHexes={revealedHexes}
           selectedHex={selectedHex}
           highlightedHexes={highlightedHexes}
+          spellTargeting={hazard?{aoePreviewHexes:footprint,aoeType:footprint.size>1?"sphere":"cube"}:undefined}
           portals={portalData?.map(p => ({
             id: p.id,
             position: p.position,

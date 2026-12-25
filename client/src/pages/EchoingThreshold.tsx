@@ -1,5 +1,7 @@
 import {weaponProfile} from "@shared/combatStats";
 import {inArea} from "@shared/rulesEngine/area";
+import {spellLight} from "@shared/rulesEngine/cover";
+import {ReadyMenu,ZoneAim} from "@/components/InnSpellTiming";
 import {InnLayOnHands} from "@/components/InnLayOnHands";
 import {InnFeatureChoices} from "@/components/InnFeatureChoices";
 import {songDie,sing} from "@shared/rulesEngine/songOfRest";
@@ -307,6 +309,10 @@ interface CombatState {
   serverPhase?:Battle["phase"];
   walkSpeed?:number;
   ready?:Battle["ready"];
+  counter?:Battle["counter"];
+  guardTiers?:Battle["guardTiers"];
+  spellZone?:Battle["spellZone"];
+  readyOptions?:Battle["readyOptions"];
   victory?:Battle["victory"];
   grip?:Battle["grip"];
   dragExtra?:number;
@@ -604,6 +610,7 @@ function buildEncounterMonstersFromRegistry(): Record<string, Omit<CombatEnemy, 
     }
   }
   
+  result.mage=convertRegistryToCombatEnemy("mage",innBestiary.mage);
   return result;
 }
 
@@ -1474,7 +1481,7 @@ async function purchaseItem(characterId: string, itemName: string, price: number
 const liveDie=(sides:number)=>1+Math.floor(Math.random()*sides);
 const status=(id:string)=>({id,name:id,duration:1,source:"action"});
 function monsterSave(enemy:CombatEnemy,ability:string){
-  const m=MONSTER_REGISTRY[enemy.templateId??""];
+  const m=innBestiary[enemy.templateId??""];
   const key=ability.toLowerCase() as keyof MonsterRegistryEntry["abilityScores"];
   return m?.savingThrows?.[key]??getAbilityMod(m?.abilityScores[key]??10);
 }
@@ -1490,7 +1497,7 @@ function applySnapshot(state:CombatState,b:Battle,lines:string[]):CombatState{
     const update=[...f.enemies,...f.party].find(x=>x.id===a.id)!;
     return {...a,...update,isActive:update.currentHp>0};
   };
-  return {...state,battleEdition:b.rules.edition,smite:b.smite,stepSources:b.stepSources,foePhase:b.boss,choices:b.choices,features:b.features,wild:b.wild,playerMaxHp:b.maxHp,cunning:b.cunning,usedResources:b.resources,victory:b.victory,serverPhase:b.phase,sight:b.sight,walkSpeed:currentSpeed(b),ready:b.ready,grip:b.grip,dragExtra:dragCost(b),pendingHit:b.pending,opportunity:b.opportunity,playerUsedDisengage:!!b.disengaged,battle:b.id,turnOrder:b.initiative.combatants,
+  return {...state,battleEdition:b.rules.edition,smite:b.smite,stepSources:b.stepSources,foePhase:b.boss,choices:b.choices,features:b.features,wild:b.wild,playerMaxHp:b.maxHp,cunning:b.cunning,usedResources:b.resources,victory:b.victory,serverPhase:b.phase,sight:spellLight(b),walkSpeed:currentSpeed(b),ready:b.ready,counter:b.counter,guardTiers:b.guardTiers,spellZone:b.spellZone,readyOptions:b.readyOptions,grip:b.grip,dragExtra:dragCost(b),pendingHit:b.pending,opportunity:b.opportunity,playerUsedDisengage:!!b.disengaged,battle:b.id,turnOrder:b.initiative.combatants,
     currentTurnIndex:b.initiative.currentIndex,initiativeState:b.initiative,roundNumber:b.round,
     playerDeathSaves:b.deathSaves?.player??{successes:0,failures:0,stable:false},
     playerCurrentHp:f.hp,playerIsUnconscious:!f.hp,playerTemporaryHp:f.temp,playerConditions:f.conditions,
@@ -3825,7 +3832,7 @@ export default function EchoingThreshold() {
 
   const getEnemyAbilityScores = (enemy: CombatEnemy): { int: number; wis: number } => {
     const templateId = enemy.templateId || enemy.name.toLowerCase().replace(/\s+/g, '_');
-    const registryEntry = MONSTER_REGISTRY[templateId];
+    const registryEntry = innBestiary[templateId];
     if (registryEntry) {
       return {
         int: registryEntry.abilityScores.int,
@@ -4095,7 +4102,7 @@ export default function EchoingThreshold() {
         }
       }
       if(hit.hit){
-        const raw=MONSTER_REGISTRY[enemy.templateId??""]?.attacks.find(a=>a.name===bestAttack.name);
+        const raw=innBestiary[enemy.templateId??""]?.attacks.find(a=>a.name===bestAttack.name);
         const traits=player&&character?getRacialTraits(character.subrace||character.race)??getRacialTraits(character.race):null;
         const damage=roll.damage([{name:bestAttack.name,dice:bestAttack.damage,type:raw?.damageType??typedDamage(bestAttack.name)}],
           {conditions,resistances:traits?.resistances,immunities:traits?.immunities,temporaryHp:player?guard.temp:companion?.temporaryHp},
@@ -4956,7 +4963,7 @@ export default function EchoingThreshold() {
         const lootResult = generateCombatLoot(
           defeatedEnemies.map(e => {
             const templateId = e.templateId || e.name.toLowerCase().replace(/\s+/g, '_');
-            const registryEntry = MONSTER_REGISTRY[templateId];
+            const registryEntry = innBestiary[templateId];
             const xp = registryEntry?.experiencePoints ?? 0;
             monsterXpBreakdown.push({ name: e.name, xp });
             console.log(`[XP] ${e.name} (templateId: ${templateId}) → CR ${e.cr}, Registry XP: ${xp}`);
@@ -4979,7 +4986,7 @@ export default function EchoingThreshold() {
         defeatedEnemies.forEach(e => {
           const creatureType = getCreatureType(e.name);
           const templateId = e.templateId || e.name.toLowerCase().replace(/\s+/g, '_');
-          const registryEntry = MONSTER_REGISTRY[templateId];
+          const registryEntry = innBestiary[templateId];
           console.log(`[Loot] ${e.name} is a ${creatureType} (CR ${e.cr}, Registry XP: ${registryEntry?.experiencePoints || 'N/A'})`);
         });
 
@@ -5139,7 +5146,7 @@ export default function EchoingThreshold() {
     }
   }, [combatState, character, isPlayerTurnGlobal, endCombatGlobal,rules,publish]);
 
-  const advanceServer=useCallback(async(command:Extract<Command,{kind:"advance"|"react"|"end"|"opportunity"}>)=>{
+  const advanceServer=useCallback(async(command:Extract<Command,{kind:"advance"|"react"|"end"|"opportunity"|"counter"}>)=>{
     if(!combatState||resolvingTurns.current)return;
     const link=linkFor(combatState);
     if(!link)return;
@@ -5152,7 +5159,7 @@ export default function EchoingThreshold() {
       const next=applySnapshot(combatState,receipt.battle,publish(receipt.events));
       setCombatState(next);
       setSelectedEnemy(null);
-      if(command.kind==="react"&&command.choice==="shield"||command.kind==="opportunity"&&command.choice==="strike")
+      if(command.kind==="counter"||command.kind==="react"&&command.choice==="shield"||command.kind==="opportunity"&&command.choice==="strike")
         void queryClient.invalidateQueries({queryKey:["threshold-session",id]});
     }catch(e){
       setTurnError(e instanceof Error?e.message:"Could not load this turn");
@@ -5483,17 +5490,24 @@ export default function EchoingThreshold() {
   }, [getSpellcastingAbilityScore]);
 
   // Comprehensive spell resolution for combat
+  const [protect,protectWith]=useState(0);
+  useEffect(()=>protectWith(0),[combatState?.battle,combatState?.roundNumber,combatState?.serverPhase]);
+  const [zoneAim,aimZone]=useState<{spell:string;tier:number;moving:boolean}>();
+  useEffect(()=>aimZone(undefined),[combatState?.battle,combatState?.roundNumber,combatState?.serverPhase]);
   const [step,setStep]=useState<{tier:number;item?:string;label:string}>();
   useEffect(()=>setStep(undefined),[combatState?.battle,combatState?.roundNumber,combatState?.serverPhase]);
-  const playerAction=useCallback(async(command:Extract<Command,{kind:"feature"|"smite"|"step"|"cast"|"ability"|"lay"|"drink"|"stabilize"|"disengage"|"stand"|"dash"|"shove"|"grapple"|"release"|"escape"|"help"|"ready"}>)=>{
+  const playerAction=useCallback(async(command:Extract<Command,{kind:"feature"|"smite"|"step"|"cast"|"ability"|"lay"|"drink"|"stabilize"|"disengage"|"stand"|"dash"|"shove"|"grapple"|"release"|"escape"|"help"|"ready"|"readySpell"|"moveZone"|"dropFocus"}>)=>{
     if(!combatState||resolvingTurns.current)return false;
     const link=linkFor(combatState);
     if(!link)return false;
     resolvingTurns.current=true;
     setTurnBusy(true);
     try{
-      const receipt=await link.run(combatState.roundNumber,command);
+      const payload=command.kind==="cast"&&protect&&combatState.guardTiers?.includes(protect)?
+        {...command,counterTier:protect}:command;
+      const receipt=await link.run(combatState.roundNumber,payload);
       if(!receipt?.battle||battleRef.current!==combatState.battle)return false;
+      if(command.kind==="cast")protectWith(0);
       const resources=receipt.battle.resources;
       if(resources)setExpedition(old=>({...old,...resources}));
       setCombatState(applySnapshot(combatState,receipt.battle,publish(receipt.events)));
@@ -5506,7 +5520,7 @@ export default function EchoingThreshold() {
         const moved=receipt.battle.frame.enemies.find(a=>a.id===command.target);
         if(moved)setSelectedEnemy(prev=>prev?.id===moved.id?{...prev,...moved}:prev);
       }
-      if(command.kind==="feature"||command.kind==="drink"||command.kind==="cast"||command.kind==="smite"&&command.tier)
+      if(command.kind==="readySpell"||command.kind==="feature"||command.kind==="drink"||command.kind==="cast"||command.kind==="smite"&&command.tier)
         void queryClient.invalidateQueries({queryKey:["threshold-session",id]});
       return true;
     }catch(error){
@@ -5516,7 +5530,7 @@ export default function EchoingThreshold() {
       resolvingTurns.current=false;
       setTurnBusy(false);
     }
-  },[combatState,id,publish,toast]);
+  },[combatState,id,publish,toast,protect]);
 
   const resolveSpellCast = useCallback(async (
     spellName: string,
@@ -5545,6 +5559,10 @@ export default function EchoingThreshold() {
       }
     }
     
+    if(combatState.serverPhase&&/^(shield|counterspell)$/i.test(spellName)){
+      toast({title:"Reaction spell",description:"You’ll be prompted when an eligible attack or spell occurs."});
+      return false;
+    }
     if(combatState.serverPhase&&spellName.toLowerCase()==="misty step"){
       const source=combatState.stepSources?.find(s=>!s.item&&(!spellLevel||s.tier===spellLevel));
       if(source)setStep(source);else toast({title:"No available Misty Step slot"});
@@ -5561,6 +5579,11 @@ export default function EchoingThreshold() {
     const castLevel = castTier(spellEffect.level, spellLevel, spellBudget(character,rules.edition).max);
     
     if(combatState.serverPhase){
+      const slug=spellName.toLowerCase().replace(/[-_]/g," ");
+      if(combatState.battleEdition==="2014"&&["moonbeam","cloud of daggers","create bonfire","flaming sphere"].includes(slug)){
+        aimZone({spell:slug,tier:castLevel,moving:false});
+        return false;
+      }
       const friendly=spellEffect.type==="healing"||spellEffect.type==="buff";
       const ally=targetCompanionId&&!targetCompanionId.startsWith("companion-")?"companion-"+targetCompanionId:targetCompanionId;
       const target=friendly?(spellEffect.selfOnly||spellEffect.targetType==="self"?"player":ally??"player"):
@@ -6227,11 +6250,39 @@ export default function EchoingThreshold() {
               <Button variant="ghost" disabled={turnBusy} onClick={()=>setVolley(null)}>Cancel</Button>
             </DialogContent>
           </Dialog>}
+        {zoneAim&&combatState&&isPlayerTurnGlobal&&<ZoneAim spell={zoneAim.spell} moving={zoneAim.moving}
+          origin={zoneAim.moving&&combatState.spellZone?combatState.spellZone.center:combatState.playerCombatPosition}
+          initial={selectedEnemy?.position??combatState.spellZone?.center??combatState.playerCombatPosition}
+          sight={combatState.sight} busy={turnBusy} focus={combatState.playerConcentration?.spellName}
+          tokens={[{name:"You",position:combatState.playerCombatPosition,friendly:true},
+            ...(combatState.companions??[]).map(t=>({name:t.name,position:t.position,friendly:true})),
+            ...combatState.enemies.filter(t=>t.currentHp).map(t=>({name:t.name,position:t.position,friendly:false}))]}
+          close={()=>aimZone(undefined)} submit={async center=>{
+            if(await playerAction(zoneAim.moving?{kind:"moveZone",to:center}:
+              {kind:"cast",spell:zoneAim.spell,tier:zoneAim.tier,target:"ground",center}))aimZone(undefined);
+          }}/>}
+        {combatState?.counter&&!turnBusy&&
+          <dialog ref={node=>{if(node&&!node.open)node.showModal()}} aria-labelledby="incoming-spell"
+            onCancel={e=>{e.preventDefault();void advanceServer({kind:"counter",tier:null})}}
+            className="m-auto max-w-[min(27rem,92vw)] rounded-xl border border-amber-600 bg-stone-950 text-amber-50 p-5 shadow-xl backdrop:bg-black/65">
+            <h2 id="incoming-spell" className="text-xl font-serif text-amber-300">{combatState.counter.name} casts {combatState.counter.spell}</h2>
+            <p className="my-3">Level {combatState.counter.tier} · Choose one reaction or let the spell resolve.</p>
+            {turnError&&<p role="alert" className="text-red-300">{turnError}</p>}
+            <div className="grid gap-2">
+              {combatState.counter.tiers.map(tier=><Button key={tier} onClick={()=>void advanceServer({kind:"counter",tier})}>
+                Counterspell · Level {tier} · {tier>=combatState.counter!.tier?"Automatic":"DC "+(10+combatState.counter!.tier)}
+              </Button>)}
+              {combatState.counter.shield&&<Button onClick={()=>void advanceServer({kind:"counter",tier:null,shield:true})}>
+                Shield · Level {combatState.counter.shield} · Block all darts
+              </Button>}
+              <Button variant="ghost" onClick={()=>void advanceServer({kind:"counter",tier:null})}>Pass · Keep reaction</Button>
+            </div>
+          </dialog>}
         {combatState?.opportunity&&!turnBusy&&
           <dialog ref={node=>{if(node&&!node.open)node.showModal()}} aria-labelledby="opportunity-label"
             onCancel={e=>{e.preventDefault();void advanceServer({kind:"opportunity",choice:"pass"})}}
             className="m-auto max-w-[min(26rem,92vw)] rounded-xl border border-amber-600 bg-stone-950 text-amber-50 p-5 shadow-xl backdrop:bg-black/65">
-            <h2 id="opportunity-label" className="text-xl font-serif text-amber-300">{combatState.opportunity.readied?"Readied attack":"Opportunity attack"}</h2>
+            <h2 id="opportunity-label" className="text-xl font-serif text-amber-300">{combatState.ready?.spell&&combatState.opportunity.readied?"Release "+combatState.ready.spell:combatState.opportunity.readied?"Readied attack":"Opportunity attack"}</h2>
             <p className="my-3">{combatState.opportunity.name} {combatState.opportunity.readied?"entered your chosen range. Strike now or keep your reaction.":"is leaving your reach. You can strike before it moves."}</p>
             {turnError&&<p role="alert" className="text-red-300">{turnError}</p>}
             <div className="grid gap-2">
@@ -6243,7 +6294,7 @@ export default function EchoingThreshold() {
               </Button>
             </div>
           </dialog>}
-        {turnError&&!combatState?.pendingHit&&!combatState?.opportunity&&<div className="fixed z-[151] inset-0 grid place-items-center bg-black/65">
+        {turnError&&!combatState?.pendingHit&&!combatState?.counter&&!combatState?.opportunity&&<div className="fixed z-[151] inset-0 grid place-items-center bg-black/65">
           <div className="bg-stone-950 text-amber-100 border border-amber-700 rounded-lg p-5">
             <p className="mb-3">{turnError}</p>
             <Button onClick={()=>{setTurnError("");if(isPlayerTurnGlobal) void endPlayerTurnGlobal()}}>Retry turn</Button>
@@ -6330,6 +6381,24 @@ export default function EchoingThreshold() {
                   <Button size="sm" variant="ghost" disabled={turnBusy||triggerFeet<5||triggerFeet%5!==0||triggerFeet>weaponProfile(resolveCharacter(character).weapon).far}
                     onClick={()=>void playerAction({kind:"ready",range:triggerFeet})}>Ready shot · Action</Button>
                 </label>}
+              {!!combatState.guardTiers?.length&&<label className="text-xs text-sky-100">
+                Protect next action spell
+                <select className="bg-sky-950 ml-1" value={protect} disabled={turnBusy} onChange={e=>protectWith(Number(e.target.value))}>
+                  <option value={0}>Off</option>
+                  {combatState.guardTiers.map(t=><option key={t} value={t}>Counterspell · Level {t}</option>)}
+                </select>
+                {!!protect&&<span className="block">Uses your reaction and a separate slot only if the Mage counters.</span>}
+              </label>}
+              {!!combatState.readyOptions?.length&&<ReadyMenu options={combatState.readyOptions} busy={turnBusy}
+                focus={combatState.playerConcentration?.spellName} submit={playerAction}/>}
+              {combatState.playerConcentration&&<Button size="sm" variant="ghost" disabled={turnBusy}
+                onClick={()=>void playerAction({kind:"dropFocus"})}>End concentration · {combatState.playerConcentration.spellName}</Button>}
+              {combatState.spellZone?.name==="flaming sphere"&&
+                <Button size="sm" variant="outline" disabled={turnBusy||combatState.playerBonusUsed}
+                  onClick={()=>aimZone({spell:"flaming sphere",tier:combatState.spellZone!.tier,moving:true})}>Move or ram · Bonus</Button>}
+              {combatState.spellZone?.name==="moonbeam"&&!!combatState.playerConcentration?.roundsCast&&
+                <Button size="sm" variant="outline" disabled={turnBusy||combatState.playerActionUsed||!!combatState.attacksUsed}
+                  onClick={()=>aimZone({spell:"moonbeam",tier:combatState.spellZone!.tier,moving:true})}>Move Moonbeam · Action</Button>}
               {combatState.playerUsedDisengage?<span className="text-xs text-emerald-300">Disengaged until turn ends</span>:<>
                 <Button variant="ghost" size="sm" className="h-7 text-xs text-amber-200"
                   title="Leave enemy reach without provoking opportunity attacks this turn"
@@ -6373,7 +6442,8 @@ export default function EchoingThreshold() {
               </div>
             </div>)}
           {combatState.sight?.dark&&<p className="text-xs text-slate-300">Darkness · {combatState.sight.dark.playerRange?"Darkvision "+combatState.sight.dark.playerRange+" ft":"Light required for sight"}</p>}
-          {combatState.ready&&<p className="text-xs text-sky-200">Ready · {combatState.ready.weapon} when an enemy enters {combatState.ready.reach} ft</p>}
+          {combatState.spellZone&&<p className="text-xs text-amber-200 capitalize">{combatState.spellZone.name} · Hex {combatState.spellZone.center.q}, {combatState.spellZone.center.r} · {combatState.spellZone.rounds} rounds left</p>}
+          {combatState.ready&&<p className="text-xs text-sky-200">Ready · {combatState.ready.weapon} when {combatState.ready.spell==="cure wounds"?"a wounded ally":"an enemy"} enters {combatState.ready.reach} ft</p>}
           {combatState.grip&&<div className="flex flex-wrap items-center justify-center gap-2 text-xs text-amber-100 mt-1">
             <span>Holding {combatState.enemies.find(a=>a.id===combatState.grip?.target)?.name} · {combatState.grip.light?"Full speed":
               combatState.dragExtra?"+5 ft per hex":"Half speed"}</span>

@@ -1,3 +1,4 @@
+import {canRelease} from "./readiedSpell";
 import {inspiration} from "./divineFeatures";
 import {wildBite} from "./primalFeatures";
 import {breakHiding} from "./scoutFeatures";
@@ -80,8 +81,9 @@ export function onEntry(b:Battle,hero:Character,player:Actor,mover:Actor,prior:H
   const ready=b.ready;
   if(!ready||b.reacted||hexDistance(player.position,prior)*5<=ready.reach||
     hexDistance(player.position,mover.position)*5>ready.reach||!canSeeAndReact(b,player,mover))return false;
-  const weapon=ready.ranged?rangedTrigger(b,hero,ready.reach):reactionWeapon(b,hero);
-  if(weapon.name!==ready.weapon||weapon.reach!==ready.reach)return false;
+  if(ready.spell&&!canRelease(b,mover.id))return false;
+  const weapon=ready.spell?{name:ready.spell,reach:ready.reach}:ready.ranged?rangedTrigger(b,hero,ready.reach):reactionWeapon(b,hero);
+  if(!ready.spell&&(weapon.name!==ready.weapon||weapon.reach!==ready.reach))return false;
   const name=b.monsters.find(x=>x.id===mover.id)!.name;
   b.opportunity={readied:true,...(ready.ranged?{ranged:true}:{}),mover:mover.id,name,path,target,weapon:weapon.name};
   b.phase="reaction";

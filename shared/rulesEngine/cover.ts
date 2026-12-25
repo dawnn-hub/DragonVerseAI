@@ -106,3 +106,14 @@ export function litOrInRange(map:SightMap|undefined,from:Hex,to:Hex,range=map?.d
   return !map?.dark||hexDistance(from,to)*5<=range||map.dark.lights.some(light=>
     hexDistance(light,to)<=light.radius&&traceCover(map,light,to)!=="total");
 }
+
+// Derive dynamic light for both the Inn sight preview and server decisions.
+// Never mutate the terrain snapshot or leave light behind when a spell moves.
+export function spellLight(b:Pick<Battle,"sight"|"spellZone"|"frame">):SightMap|undefined{
+  const map=b.sight,z=b.spellZone;
+  if(!map?.dark||!z||z.rounds<=0||b.frame.focus?.spellName!==z.name)return map;
+  // Both bright and dim light allow sight. This check is for visibility only.
+  const radius=z.name==="flaming sphere"?8:z.name==="moonbeam"?1:0;
+  if(!radius)return map;
+  return {...map,dark:{...map.dark,lights:[...map.dark.lights,{...z.center,radius}]}};
+}

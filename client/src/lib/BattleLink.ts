@@ -55,7 +55,7 @@ export class BattleLink {
   run(round:number,command:Command){
     const task=this.tail.then(async()=>{
       if(["won","lost","left"].includes(this.phase)) return;
-      if(!["leave","advance","react","opportunity","release"].includes(command.kind)&&(this.phase!=="player"||round!==this.round))
+      if(!["leave","advance","react","counter","dropFocus","opportunity","release"].includes(command.kind)&&(this.phase!=="player"||round!==this.round))
         throw Error("Wait for your turn");
       return this.send(command);
     });

@@ -1,0 +1,87 @@
+import {dead} from "./firstAid";
+import {hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
+import {MONSTER_REGISTRY} from "@shared/innMonsters";
+import type {Battle} from "@shared/rulesEngine/battle";
+import {spellBudget} from "@shared/rulesEngine/casting";
+import {createResolver} from "@shared/rulesEngine/resolution";
+import type {Character} from "@shared/schema";
+import {getSpellEffect} from "@shared/spellcasting";
+import {castSpell} from "./battleSpells";
+import {observer,sees} from "./battleVision";
+import {playerCanReact} from "./opportunity";
+
+type Engine=ReturnType<typeof createResolver>;
+const available=(b:Battle)=>b.rules.edition==="2014"&&b.phase==="player"&&
+  playerCanReact(b)&&!b.frame.action&&!b.slots&&!b.ready&&!b.wild&&!b.effects?.["arcane:metamagic"];
+
+export function readyOptions(hero:Character,b:Battle){
+  const options:{spell:string;tier:number;range:number}[]=[];
+  if(!available(b))return options;
+  const {book,max,used}=spellBudget(hero,"2014");
+  const names=new Set<string>();
+  for(const entry of [...book.prepared??[],...book.known??[],...book.cantripsKnown??[]]){
+    const name=typeof entry==="string"?entry:(entry as {name?:string})?.name;
+    if(typeof name==="string")names.add(name.trim().toLowerCase().replace(/[-_ ]+/g," "));
+  }
+  const slots=Object.keys(max).map(Number).filter(t=>t>=1&&t<=9&&max[t]>(used[t]??0));
+  const r=createResolver(()=>{throw new Error("Preview must not roll dice");});
+  for(const spell of names){
+    const effect=getSpellEffect(spell);
+    if(!effect)continue;
+    const tiers=effect.level?slots.filter(t=>t>=effect.level):[0];
+    if(!tiers.length)continue;
+    // Validate once per spell, using the same path as the actual cast.
+    try{
+      castSpell(b,hero,{kind:"cast",spell,tier:tiers[0],target:""},r,undefined,undefined,{
+        phase:"prepare",range:5,preview:range=>{
+          for(const tier of tiers)options.push({spell,tier,range});
+        }
+      });
+    }catch(e){if(!(e instanceof RangeError))throw e;}
+  }
+  return options;
+}
+
+export function readySpell(hero:Character,b:Battle,spell:string,tier:number,range:number,r:Engine){
+  if(!available(b))throw new RangeError("Cannot ready a spell right now");
+  castSpell(b,hero,{kind:"cast",spell,tier,target:""},r,undefined,undefined,{phase:"prepare",range});
+}
+
+export function canRelease(b:Battle,targetId:string){
+  const ready=b.ready;
+  if(!ready?.spell||!ready.source||ready.tier===undefined||b.rules.edition!=="2014"||
+    b.frame.focus?.spellName!=="Readied spell"||b.frame.focus.spellLevel!==ready.tier||!playerCanReact(b))return false;
+  const info=b.initiative.combatants.find(a=>a.id===targetId);
+  if(!info||dead(b,targetId))return false;
+  if(ready.spell==="cure wounds"){
+    const ally=b.frame.party.find(a=>a.id===targetId);
+    return !!ally&&ally.currentHp<info.maxHp&&hexDistance(b.position,ally.position)*5<=ready.reach&&
+      sees(b,observer(b),ally);
+  }
+  const foe=b.frame.enemies.find(a=>a.id===targetId);
+  const m=b.monsters.find(a=>a.id===targetId);
+  if(!foe?.currentHp||!m||!MONSTER_REGISTRY[m.template])return false;
+  if(ready.spell==="hold person"&&MONSTER_REGISTRY[m.template].type!=="humanoid")return false;
+  return hexDistance(b.position,foe.position)*5<=ready.reach&&sees(b,observer(b),foe);
+}
+
+export function releaseSpell(hero:Character,b:Battle,targetId:string,r:Engine){
+  const {spell,tier}=b.ready??{};
+  if(!spell||tier===undefined||!canRelease(b,targetId))throw new RangeError("Spell release unavailable");
+  castSpell(b,hero,{kind:"cast",spell,tier,target:targetId,targets:spell==="hold person"?[targetId]:undefined},
+    r,undefined,undefined,{phase:"release"});
+  b.reacted=true;
+}
+
+// This trigger is explicitly chosen when readying Cure Wounds. It fires
+// automatically once on a visible, wounded companion crossing into reach.
+export function healOnEntry(hero:Character,b:Battle,allyId:string,prior:Hex,r:Engine){
+  if(b.ready?.spell!=="cure wounds"||hexDistance(b.position,prior)*5<=b.ready.reach||
+    !canRelease(b,allyId))return;
+  releaseSpell(hero,b,allyId,r);
+}
+
+export function cancelReadiedSpell(b:Battle){
+  if(b.ready?.spell)delete b.ready;
+  if(b.frame.focus?.spellName==="Readied spell")delete b.frame.focus;
+}

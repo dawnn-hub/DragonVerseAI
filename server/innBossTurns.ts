@@ -11,6 +11,7 @@ type Actor=Frame["enemies"][number];
 type Engine=ReturnType<typeof createResolver>;
 type Hooks={
   targets:()=>Actor[];
+  entered?:(id:string,prior:Actor["position"])=>void;
   attack:(boss:Actor,target:Actor,weapon:MonsterAttack)=>void;
   save:(target:Actor,stat:string,dc:number,cover:number,condition?:string)=>boolean;
   damage:(target:Actor,name:string,dice:string,type:string,half:boolean)=>void;
@@ -62,8 +63,10 @@ export function bossTurn(b:Battle,map:Record<string,number>,r:Engine,h:Hooks){
     return getHexNeighbors(t.position.q,t.position.r).filter(p=>map[key(p)]&&!taken.has(key(p)));
   }
   function shift(t:Actor,p:Actor["position"]){
+    const prior=t.position;
     t.position=p;
     if(t.id==="player")b.position=p;
+    h.entered?.(t.id,prior);
   }
   function warp(t:Actor){
     const cells=free(t);

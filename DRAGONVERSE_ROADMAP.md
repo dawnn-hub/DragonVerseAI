@@ -14,7 +14,13 @@ Shared multiclass slots follow class contributions and the active edition. A hig
 
 The 2014 profile checks hands, grapples, known focuses and supported material costs. Old inventory records with no casting supplies assume a starter pouch for ordinary components only. Priced materials still require explicit items. See tests/innComponents.mjs for examples.
 
-Open combat work includes readied spells and movement, source-specific visibility, mounted combat, Counterspell and dispelling, persistent spell zones, summons, additional component data, and remaining subclass and monster mechanics. The revised rules remain a preview. No catalog count certifies full rules coverage.
+In the 2014 Inn, an eligible Mage can interrupt a visible cast before it resolves. Players may preselect a separate Counterspell slot to protect an action spell. This spends their reaction only if the Mage counters. A Mage casting Magic Missile can pause its initiative entry for Counterspell, Shield or a pass. Counterspell checks use the chosen slot level and the character’s casting ability. The Mage uses a limited spell selection and reuses the bandit illustration. Its encounter budget includes the party level and size.
+
+Ready spends the action, components and slot at preparation. Supported single-target attacks and Hold Person prompt on entry into the chosen radius. Choosing Cure Wounds authorizes automatic release on the first visible wounded companion entering touch range. A readied spell expires on the next turn or when concentration ends. Other triggers, area spells and Metamagic remain outside this Ready implementation.
+
+The server tracks Moonbeam, Cloud of Daggers, Create Bonfire and Flaming Sphere in the battle snapshot. Their timing differs on placement, entry and turn boundaries. Moonbeam moves on later turns with an action. Flaming Sphere can move and ram by bonus action. Both illuminate targets in dark encounters. The map treats blocked terrain as solid and has no loose-object ignition or shapechanger reversion. Run `npm run test:combat` for these paths. With a disposable PostgreSQL server, matching DATABASE_URL and TEST_ORIGIN, run `node --import tsx tests/innSpellReplay.mjs` to verify concurrent replies, reload and slot expenditure.
+
+Open combat work includes reactions to a wider enemy spell list, companion spell interruptions, generalized Ready triggers and movement, dispelling, additional persistent effects, source-specific visibility, mounted combat, summons, additional component data, and remaining subclass and monster mechanics. The revised rules remain a preview. No catalog count certifies full rules coverage.
 
 Combat remains the priority. Run `npm run test:combat` for deterministic command, damage, spell, reaction, class, recovery and boss checks. Run `npm run check` separately. On a disposable PostgreSQL server, point TEST_ORIGIN at the test application and run `node --import tsx tests/weaponStrikes.mjs` and `node --import tsx tests/innBosses.mjs` to exercise the HTTP transactions. These tests create accounts and characters.
 
@@ -86,7 +92,7 @@ Use `node --import tsx tests/battle.mjs` for a focused reducer check. Set TEST_O
    - [x] Resolve equipped weapon strikes on the server. Deduplicate retries and publish read-only results.
    - [x] Pause standard monster hits for Shield or Uncanny Dodge and check spell-slot spending on the server. For regular quest encounters, persist the attack before damage and apply the choice exactly once on the server.
    - [x] Resolve opportunity attacks, Disengage, rogue Cunning Action movement, wolf Pack Tactics and bite knockdown. Resume interrupted moves from recorded state.
-   - [ ] Extend reactions to counterspells and other triggers. Persist pending choices and enforce each effect’s expiry on the correct turn.
+   - [ ] Expand the Mage reaction flow to other casters and triggers. Enforce each effect’s expiry on the correct turn.
    - [x] Persist regular quest encounter snapshots, server initiative, map revision, rules, monster defenses, actor HP and ordered receipts. Validate character ownership and active quest.
    - [x] Lock and deduplicate versioned movement, Dash, player weapon strikes and player turn ending. Use occupied hexes and weighted terrain for player movement and monster pursuit.
    - [x] Drive regular initiative on the server. Resolve enemy and companion turns, spending companion resources, concentration checks, death saves and stabilization. End the encounter on party defeat.

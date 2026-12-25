@@ -1,3 +1,4 @@
+import {zoneEnter} from "./spellZones";
 import {hexDistance} from "@shared/combatAI";
 import {contest,freeHand,hold,smallHero} from "./grapple";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
@@ -36,8 +37,10 @@ export function specialAttack(b:Battle,map:Record<string,number>,hero:Character,
   }
   else if(c.mode==="push"){
     // Forced displacement bypasses voluntary movement and reaction triggers.
+    const prior=a.position;
     a.position=dest;
     log(def.name+" pushed 5 ft to "+key(dest));
+    zoneEnter(b,hero,r,a.id,prior);
   }else{
     a.conditions.push({id:"prone",duration:-1,name:"Prone",source:hero.id});
     log(def.name+" falls prone");

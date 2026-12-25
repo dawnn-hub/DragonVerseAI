@@ -52,6 +52,8 @@ export function classSpellSlots(hero:Sheet,edition:Edition="2014"){
 // common Inn spells before falling back to untagged subclass grants.
 const arcane=["wizard","sorcerer","fighter","rogue"];
 const listHints:Record<string,string[]>={
+  moonbeam:["druid"],"flaming sphere":["druid","wizard"],"cloud of daggers":["bard","warlock","wizard","sorcerer"],
+  "create bonfire":["artificer","druid","sorcerer","warlock","wizard"],counterspell:["warlock","wizard","sorcerer"],
   "magic missile":arcane,shield:arcane,fireball:arcane,"scorching ray":arcane,
   "fire bolt":[...arcane,"artificer"],"ray of frost":[...arcane,"artificer"],
   "misty step":[...arcane,"warlock"],"eldritch blast":["warlock"],hex:["warlock"],
