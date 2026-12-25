@@ -111,9 +111,21 @@ test("a readied cantrip uses no slot and cannot be countered a second time at re
   b.spentReactions=["e"];
   act(b,ready("Fire Bolt",0),1,pc);
   b.spentReactions=[];
-  releaseSpell(pc,b,"e",createResolver(()=>10));
+  releaseSpell(pc,b,"e",createResolver(sides=>sides===20?19:10));
   assert.equal(b.frame.enemies[0].currentHp,30);
   assert.deepEqual(b.spentReactions,[]);
+  assert.deepEqual(pc.spells.slotsUsed,{});
+});
+
+test("a released spell can still trigger Shield on a narrow hit",()=>{
+  const b=fixture("mage"),pc=caster();
+  b.spentReactions=["e"];
+  act(b,ready("Fire Bolt",0),1,pc);
+  b.spentReactions=[];
+  releaseSpell(pc,b,"e",createResolver(()=>10));
+  assert.equal(b.frame.enemies[0].currentHp,50);
+  assert.ok(b.frame.enemies[0].conditions.some(c=>c.id==="shield"));
+  assert.deepEqual(b.spentReactions,["e"]);
   assert.deepEqual(pc.spells.slotsUsed,{});
 });
 
