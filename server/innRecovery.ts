@@ -57,22 +57,27 @@ export function registerInnRecovery(app:Express,auth:RequestHandler){
         const [prior]=await tx.select().from(innRestRequests).where(eq(innRestRequests.key,key));
         if(prior){
           if(prior.fingerprint!==fingerprint)return {status:409,message:"Recovery request changed"};
-          return {status:200,vitals:saved?.vitals,clock:saved?.clock,events:[]};
+          if(saved?.lastRequest!==key)return {status:409,message:"Recovery already superseded"};
+          return {status:200,vitals:saved.vitals,clock:saved.clock,events:saved.clock.careRolls??[]};
         }
         if(input.action.kind==="cast")await lookupSpellClasses(tx,hero,input.action.spell);
         const receipt=care(hero,currentVitals(hero,saved?.vitals,input),input,sides=>randomInt(1,sides+1));
+        const worldMs=Date.now()*GAME_TIME_SCALE;
         let clock=saved?.clock??{};
         if(input.action.kind==="wait"){
           const hours=saved!.vitals!.wakeHours!;
           clock={...clock,elapsedHours:(clock.elapsedHours??0)+hours,
-            ...ageClock(clock,classLevels(hero).druid??0,Date.now()*GAME_TIME_SCALE,hours)};
+            ...ageClock(clock,classLevels(hero).druid??0,worldMs,hours)};
         }
-        carryTravel(receipt.vitals,saved?.vitals,hero,gameMs(clock,Date.now()*GAME_TIME_SCALE));
+        carryTravel(receipt.vitals,saved?.vitals,hero,gameMs(clock,worldMs));
         // A successful field spell ends ordinary Invisibility, even outside initiative.
         if(input.action.kind==="cast"&&revealInField(receipt.vitals)){
           receipt.events.push({kind:"effect",message:"Invisibility ends · spell cast"});
         }
-        const update={vitals:receipt.vitals,clock,lastRequest:null,lastLong:null};
+        // Store the latest trace only. A lost response can replay the dice,
+        // including Song of Rest, without charging a second die or slot.
+        clock={...clock,careRolls:receipt.events};
+        const update={vitals:receipt.vitals,clock,lastRequest:key,lastLong:null};
         await tx.insert(innRestRequests).values({key,characterId,fingerprint});
         await tx.insert(innRecovery).values({characterId,resources:{wind:false,lay:0,rages:0},...update})
           .onConflictDoUpdate({target:innRecovery.characterId,set:update});
@@ -107,14 +112,15 @@ export function registerInnRecovery(app:Express,auth:RequestHandler){
           if(saved.lastLong!==long)return {status:409,message:"Rest request changed"};
           return {status:200,resources:saved.resources,clock:saved.clock,vitals:saved.vitals,events:saved.clock.restRolls??saved.clock.mountRolls??[]};
         }
-        const {waitMinutes,...clock}=restWindow(saved?.clock??{},long,Date.now()*GAME_TIME_SCALE);
-        Object.assign(clock,ageClock(saved?.clock??{},classLevels(hero).druid??0,Date.now()*GAME_TIME_SCALE,long?8:1));
+        const worldMs=Date.now()*GAME_TIME_SCALE;
+        const {waitMinutes,...clock}=restWindow(saved?.clock??{},long,worldMs);
+        Object.assign(clock,ageClock(saved?.clock??{},classLevels(hero).druid??0,worldMs,long?8:1));
         if(waitMinutes)return {status:409,message:"Wait "+waitMinutes+" more game minutes before a long rest."};
         const recovered=recoverAbilities(saved?.resources??resources??{},long,edition,classLevels(hero).bard);
         const current=currentVitals(hero,saved?.vitals,parsed.data);
         if(!current.hp)return {status:422,message:"Seek aid at the Inn before resting."};
         const vitals=restVitals(hero,current,long,edition,requestId);
-        carryTravel(vitals,saved?.vitals,hero,gameMs(clock,Date.now()*GAME_TIME_SCALE));
+        carryTravel(vitals,saved?.vitals,hero,gameMs(clock,worldMs));
         const before=JSON.stringify(hero.spells);
         try{arcaneRest(hero,recovered,long,parsed.data.arcaneRecovery,edition)}
         catch(error){

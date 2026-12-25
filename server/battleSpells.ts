@@ -12,7 +12,7 @@ import {checkComponents,spellComponents} from "@shared/rulesEngine/components";
 import {friendlyArea,flameStrikeDamage,iceStormDamage,thunderwavePush} from "./areaDamage";
 import {declareAttack} from "@shared/rulesEngine/abilities";
 import {resolveCharacter} from "@shared/rulesEngine/character";
-import {attackVision,sees,threatens,observer} from "./battleVision";
+import {attackVision,sees,seesInvisible,threatens,observer} from "./battleVision";
 import {monsterDamage} from "./monsterDamage";
 import {grapplePenalty} from "@shared/rulesEngine/resolution";
 import {coverBetween,forceCells,requirePath,spread,terrainCover} from "@shared/rulesEngine/cover";
@@ -208,7 +208,8 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
   const mirror=name==="mirror image"&&b.rules.edition==="2014";
   const agathys=name==="armor of agathys"&&b.rules.edition==="2014";
   requireRule(c.keepTemp===undefined||agathys,"Temporary HP choice requires Armor of Agathys");
-  const status=agathys||mirror||slowing||holdLabel||statusSpells.has(name)?SPELL_TO_BUFF_MAP[name]:undefined;
+  const support=b.rules.edition==="2014"&&(name==="guidance"||name==="resistance");
+  const status=support||agathys||mirror||slowing||holdLabel||statusSpells.has(name)?SPELL_TO_BUFF_MAP[name]:undefined;
   const healing=spell.type==="healing"&&spell.healing&&spell.healing.dice>0&&!spell.concentration;
   const word=grant&&(name==="power word kill"||name==="power word stun");
   const zone=isZone(name,b.rules.edition);
@@ -299,7 +300,6 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
     const z=b.spellZone;
     requireRule(!hold&&!c.targets&&z?.name==="wall of force"&&z.rounds>0&&f.focus?.spellName===z.name,
       "Choose an active Wall of Force");
-    const own=active(f.conditions);
     // The wall is transparent and invisible. Check a surface cell, not the
     // center or an occupant behind the wall. Terrain still blocks the ray.
     let reachable=false;
@@ -312,7 +312,7 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
         if(!tile||tile==="#")continue;
       }
       if(gear.blindsight>0&&distance<=gear.blindsight||
-        (own.has("see_invisibility")||own.has("truesight"))&&sees(b,observer(b),{id:"wall",position:p,conditions:[]})){
+        seesInvisible(b,p)&&sees(b,observer(b),{id:"wall",position:p,conditions:[]})){
         reachable=true;
         break;
       }
@@ -372,6 +372,7 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
   const target=aimed&&c.center?{...self,id:"ground",position:c.center,conditions:[]}:
     (friend?allies:foes).find(a=>a.id===c.target);
   requireRule(target&&!b.deathSaves?.[target.id]?.dead,"Select a valid "+(friend?"ally":"enemy"));
+  if(support)requireRule(!b.summons?.ids.includes(target.id),"Changing concentration releases this summon");
   if(name==="mage armor"){
     requireRule(target===self&&!calculateACWithBreakdown(hero).armorType,"Mage Armor requires an unarmored caster");
   }

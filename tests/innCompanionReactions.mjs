@@ -221,3 +221,19 @@ test("a frightened companion cannot see the caster through a wall but may automa
   assert.deepEqual(resource.used,{4:1});
   assert.equal(r.events.filter(e=>e.kind==="roll").length,0);
 });
+
+test("Eldric's Counterspell uses his own Guidance before deciding whether Inspiration is needed",()=>{
+  for(const [tier,face,bonus,expected] of [[3,0,0,[]],[4,10,0,[20]],[4,8,2,[20,4]],[4,8,1,[20,4,8]]]){
+    const {hero,b,a,enemy}=setup(wizard,5,"mage");
+    a.conditions=[{...status("guidance"),source:hero.id},status("bardic_inspiration")];
+    b.frame.focus={spellName:"guidance",spellLevel:0,roundsCast:0};
+    b.effects={["inspire:"+a.id]:8};
+    const saved=JSON.parse(JSON.stringify(b)),r=createResolver(n=>n===20?face:n===4?bonus:1);
+    assert.ok(companionCounter(saved,hero,r,enemy,"Spell",tier));
+    assert.deepEqual(r.events.filter(e=>e.kind==="roll").map(e=>e.sides),expected);
+    assert.equal(!!saved.frame.focus,!expected.includes(4));
+    assert.equal(active(saved.frame.party[0].conditions).has("guidance"),!expected.includes(4));
+    assert.equal(active(saved.frame.party[0].conditions).has("bardic_inspiration"),!expected.includes(8));
+    assert.deepEqual(saved.partyResources[a.id].used,{3:1});
+  }
+});

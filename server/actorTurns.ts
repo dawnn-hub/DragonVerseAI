@@ -67,7 +67,12 @@ export function deathSave(b:Battle,id:string,r:Engine,hero:Character){
     }
   }
   const ally=b.frame.party.find(a=>a.id===id);
-  if(ally&&roll.kept>1&&roll.kept<20)bonus+=inspiration(b,ally,r)(10-roll.kept-bonus);
+  // Natural 1 and 20 on death saves have their own outcomes regardless
+  // of the adjusted total. Preserve optional dice for another save.
+  if(roll.kept>1&&roll.kept<20){
+    if(b.rules.edition==="2014")bonus+=r.resistance(conditions,10-roll.kept-bonus);
+    if(ally)bonus+=inspiration(b,ally,r)(10-roll.kept-bonus);
+  }
   const {newState,result}=rollDeathSave(entry,roll.kept,bonus);
   if(result==="revived"){
     delete saves[id];
@@ -391,6 +396,9 @@ export function hurtHero(b:Battle,hero:Character,p:PendingHit,dodge:boolean,r:En
   }
   legendaryHit(b,heroActor(b),p.attack,prior-f.hp,r);
   const dc=Math.max(10,Math.floor(hit.total/2));
+  // A save against this same effect may have already consumed Resistance.
+  // Check before the damage save, never inside a nested partySave roll.
+  if(b.rules.edition==="2014"&&f.focus?.spellName.toLowerCase()==="resistance")expireFocus(b,hero.id);
   if(f.focus&&(!f.hp||cannotAct(active(conditions))||hit.total>0&&!partySave(b,hero,r,"player",f.focus.spellName+" concentration","con",
     wildSave(b,"con")??calculateSavingThrow(hero,"con"),b.rules.edition==="2024"?Math.min(30,dc):dc,conditions,0,
     b.rules.edition==="2014"&&traits.feats.has("war caster")?"War Caster":undefined))){

@@ -209,3 +209,43 @@ test("keeping existing temporary HP spends the cast without attaching a new reta
   assert.equal(b.frame.temp,20);
   assert.equal(b.frame.conditions.find(c=>c.id==="armor_of_agathys").spellLevel,4);
 });
+
+test("Lucky replaces one die per 2014 Dispel check and keeps both raw rolls on the trace",()=>{
+  for(const [conditions,faces,success] of [
+    [[],[1,10],true],[[],[1,1],false],[["poisoned"],[1,9,20],false],
+    [["poisoned"],[1,10,18],true],[["poisoned"],[1,1,20],false],
+    [["foresight"],[9,1,10],true],[["foresight"],[15,1],true],
+    [["poisoned","foresight"],[1,10],true]
+  ]){
+    const b=fixture("goblin"),pc={...mage(),race:"Lightfoot Halfling"},target=b.frame.enemies[0];
+    b.frame.conditions=conditions.map(id=>status(id,"ally"));
+    target.conditions=[spell("shield",4)];
+    const queue=[...faces],r=createResolver(()=>queue.shift());
+    dispel(b,pc,"e",3,"wizard",r);
+    assert.equal(!target.conditions.length,success);
+    assert.deepEqual(r.events.filter(e=>e.kind==="roll").flatMap(e=>e.faces),faces);
+    assert.equal(r.events.filter(e=>e.name?.includes("Lucky")).length<=1,true);
+  }
+});
+
+test("dispelling invisibility exposes a fear source before the next ability check",()=>{
+  const b=fixture("goblin"),pc=mage(),a=b.frame.enemies[0];
+  a.conditions=[spell("greater_invisibility",4),spell("shield",5)];
+  b.frame.conditions=[status("frightened","e")];
+  const faces=[10,20,1],r=createResolver(()=>faces.shift());
+  dispel(b,pc,"e",3,"wizard",r);
+  assert.deepEqual(r.events.filter(e=>e.kind==="roll").map(e=>e.faces),[[10],[20,1]]);
+  assert.deepEqual(a.conditions.map(c=>c.id),["shield"]);
+});
+
+test("Dispel uses the spell's class ability and Improved Abjuration replaces Jack of All Trades",()=>{
+  for(const [wizard,bonus] of [[9,3],[10,6]]){
+    const b=fixture("goblin"),pc={...mage(),cha:12,level:wizard+5,
+      classFeatures:{subclasses:{wizard:"abjuration"},classLevels:{wizard,bard:5}}};
+    b.frame.enemies[0].conditions=[spell("shield",5)];
+    const r=createResolver(()=>10);
+    dispel(b,pc,"e",3,"bard",r);
+    assert.equal(r.events[0].bonus,bonus);
+    assert.equal(b.frame.enemies[0].conditions.length,wizard===9?1:0);
+  }
+});

@@ -146,3 +146,159 @@ test("2014 Entangle escape checks fear from the trapped creature's perspective",
     }
   }
 });
+
+import {stabilize,tendCompanion} from "../server/firstAid.ts";
+import {contest,escapeGrip,hold,tryEscape,grabProneHero} from "../server/grapple.ts";
+import {MONSTER_REGISTRY} from "../shared/innMonsters.ts";
+import {scoutFeature} from "../server/scoutFeatures.ts";
+
+function guided(){
+  const state=setup();
+  state.hero.spells.cantripsKnown=["Guidance"];
+  state.ally.position=at(1);
+  const cast=(target="player")=>{
+    state.act({kind:"cast",target,spell:"Guidance",tier:0});
+    assert.equal(state.f.focus.spellName,"guidance");
+    state.f.action=false;
+    delete state.f.casts;
+  };
+  return {...state,cast};
+}
+const guidedRolls=r=>r.events.filter(e=>e.sides===4&&e.name.startsWith("Guidance · "));
+
+test("Guidance on Medicine belongs to the healer and is spent once on a recoverable miss",()=>{
+  for(const [face,spent,stable] of [[10,false,true],[9,true,true],[7,true,false],[5,false,false]]){
+    const {b,f,hero,ally,cast}=guided();
+    cast();
+    ally.currentHp=0;
+    hero.wis=10;
+    const r=createResolver(n=>n===4?1:face);
+    tendCompanion(b,hero,ally.id,r);
+    assert.equal(!!b.deathSaves?.[ally.id]?.stable,stable);
+    assert.equal(!!f.focus,!spent);
+    assert.equal(guidedRolls(r).length,spent?1:0);
+    assert.equal(f.conditions.some(c=>c.id==="guidance"),!spent);
+  }
+  const {b,f,hero,ally,cast}=guided();
+  cast(ally.id);
+  const r=engine(9);
+  const victim={...ally,id:"player",currentHp:0,conditions:[]};
+  stabilize(b,r,"Thrain",victim,0,ally,hero.id);
+  assert.ok(b.deathSaves.player.stable);
+  assert.ok(!f.focus);
+  assert.ok(!ally.conditions.some(c=>c.id==="guidance"));
+});
+
+test("Guidance on opposed Athletics must break an attacking tie but can preserve a hold by tying",()=>{
+  const goblin=MONSTER_REGISTRY.goblin;
+  for(const [attack,defense,spent,success] of [[10,10,true,true],[11,10,false,true],[6,10,false,false]]){
+    const {b,f,hero,enemy,cast}=guided();
+    cast();
+    const rolls=[attack-5,defense,1]; // hero +7, goblin +2
+    const r=createResolver(()=>rolls.shift());
+    assert.equal(contest(b,hero,goblin,enemy,r,"Shove").success,success);
+    assert.equal(!!f.focus,!spent);
+    assert.equal(guidedRolls(r).length,spent?1:0);
+  }
+  for(const bonus of [1,2]){
+    const {b,f,hero,enemy,cast}=guided();
+    cast();
+    hold(b,hero,goblin,enemy,12);
+    enemy.currentHp=10;
+    const rolls=[10,3,bonus]; // Goblin 12 vs hero 10, who needs only a tie
+    const r=createResolver(()=>rolls.shift());
+    assert.ok(tryEscape(b,hero,enemy,r));
+    assert.equal(!!b.grip,bonus===2);
+    assert.equal(f.focus,undefined);
+    assert.equal(guidedRolls(r).length,1);
+  }
+});
+
+test("Guidance applies to resisting and escaping a grapple with different tie outcomes",()=>{
+  for(const escaping of [false,true]){
+    const {b,f,hero,enemy,cast}=guided();
+    enemy.position=at(-1);
+    b.monsters[0].template="zombie";
+    f.enemies.push({...enemy,id:"other",position:at(1)});
+    cast();
+    const rolls=escaping?[4,11,1]:[11,4,1]; // zombie 12, hero 11 + 1
+    const r=createResolver(()=>rolls.shift());
+    if(escaping){
+      f.conditions.push({id:"grappled",duration:-1,source:enemy.id});
+      escapeGrip(b,hero,r);
+    }else{
+      f.conditions.push({id:"prone",duration:-1,source:"fall"});
+      assert.ok(grabProneHero(b,hero,enemy,r));
+    }
+    assert.equal(f.conditions.some(c=>c.id==="grappled"),escaping);
+    assert.equal(f.focus,undefined);
+  }
+});
+
+test("Guidance only affects a zone escape check, never its saving throw or another caster's focus",()=>{
+  for(const edition of ["2014","2024"]){
+    const {b,hero,f,cast}=setup("Web");
+    f.conditions.push({id:"guidance",name:"Guidance",duration:10,spellLevel:0,source:"ally"});
+    cast();
+    b.round++;
+    zoneStart(b,hero,engine(),"player");
+    b.rules.edition=edition;
+    assert.ok(bound(f));
+    assert.ok(f.conditions.some(c=>c.id==="guidance"));
+    f.action=false;
+    const r=createResolver(n=>n===4?1:b.spellZone.dc-2);
+    assert.ok(escapeZone(b,hero,r,"player"));
+    assert.equal(bound(f),edition==="2024");
+    assert.equal(guidedRolls(r).length,edition==="2014"?1:0);
+    assert.equal(f.focus.spellName,"web");
+  }
+});
+
+test("Guidance adjusts Stealth and Recall without printing hidden thresholds",()=>{
+  for(const hide of [true,false]){
+    const {hero,b,f,cast}=guided();
+    cast();
+    const r=createResolver(n=>n===4?1:hide?8:7);
+    scoutFeature(hero,b,hide?"scout:hide":"scout:study:enemy",r);
+    if(hide)assert.equal(b.effects.hidden,9);
+    else assert.ok(r.events.some(e=>e.message?.includes("Goblin · AC")));
+    assert.ok(!f.focus);
+    assert.equal(guidedRolls(r).length,1);
+    assert.ok(r.events.every(e=>!/(?:vs|DC) \d/.test(e.message??e.name)));
+  }
+});
+
+test("2014 support cantrips need a known spell and a reachable recipient, replace focus and leave slots intact",()=>{
+  const {act,f,hero,ally,b}=setup();
+  const give={kind:"cast",spell:"Guidance",tier:0,target:ally.id};
+  ally.position=at(1);
+  assert.throws(()=>act(give));
+  hero.spells.cantripsKnown=["Guidance","Resistance"];
+  ally.position=at(2);
+  assert.throws(()=>act(give),/out of range/i);
+  assert.equal(f.action,false);
+  ally.position=at(1);
+  act(give);
+  assert.ok(ally.conditions.some(c=>c.id==="guidance"&&c.spellLevel===0));
+  assert.equal(f.action,true);
+  assert.equal(f.focus.spellLevel,0);
+  const ward={...give,spell:"Resistance",target:"player"};
+  assert.throws(()=>act(ward),/limit/i);
+  f.action=false;
+  act(ward);
+  assert.equal(f.focus.spellName,"resistance");
+  assert.ok(!ally.conditions.some(c=>c.id==="guidance"));
+  assert.ok(f.conditions.some(c=>c.id==="resistance_cantrip"));
+  assert.deepEqual(hero.spells.slotsUsed,{});
+  assert.equal(b.slots,0);
+});
+test("support cantrips do not opt the preview into legacy rules",()=>{
+  for(const spell of ["Guidance","Resistance"]){
+    const {act,b,f,hero}=setup();
+    b.rules.edition="2024";
+    hero.spells.cantripsKnown=[spell];
+    assert.throws(()=>act({kind:"cast",spell,tier:0,target:"player"}));
+    assert.equal(f.action,false);
+    assert.equal(f.focus,undefined);
+  }
+});

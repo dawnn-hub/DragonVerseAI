@@ -4,7 +4,7 @@ import type {Battle,ForceWall} from "./battle";
 
 export type Cover=0|2|5|"total";
 type Obscurity={center:Hex;name:string;tier:number};
-export type SightMap={carriedLight?:number;carriedBright?:number;obscurity?:Obscurity;devilsSight?:boolean;playerTruesight?:boolean;q:number;r:number;rows:string[];voidCenter?:Hex;playerBlindsight?:number;dark?:{playerRange:number;lights:(Hex&{radius:number;bright?:number})[]}};
+export type SightMap={carriedLight?:number;carriedBright?:number;obscurity?:Obscurity;devilsSight?:boolean;playerTruesight?:boolean;playerTrueRange?:number;playerSeeInvisible?:number;q:number;r:number;rows:string[];voidCenter?:Hex;playerBlindsight?:number;dark?:{playerRange:number;lights:(Hex&{radius:number;bright?:number})[]}};
 const barriers=new Set<ObjectType>(["boulder","ruins_wall","tent","shipwreck"]);
 const thick=new Set<ObjectType>(["tree_oak","tree_pine","rock_large","ruins_pillar","cave_stalagmite","statue","wagon"]);
 const low=new Set<ObjectType>(["tree_dead","rock_small","barrel","crate","well","altar","chest","cave_crystal"]);
@@ -168,9 +168,9 @@ export function spread(map:SightMap|undefined,center:Hex,feet:number,b?:ForceSta
   return (h:Hex)=>seen.has(h.q+","+h.r);
 }
 
-export function visible(observer:Set<string>,target:Set<string>){
+export function visible(observer:Set<string>,target:Set<string>,seeInvisible=false){
   if(observer.has("blinded")||observer.has("blindness")||target.has("hidden"))return false;
-  return observer.has("see_invisibility")||observer.has("truesight")||target.has("faerie_fire")||!["invisible","invisibility","greater_invisibility"].some(k=>target.has(k));
+  return seeInvisible||observer.has("see_invisibility")||observer.has("truesight")||target.has("faerie_fire")||!["invisible","invisibility","greater_invisibility"].some(k=>target.has(k));
 }
 
 // Treat the void as an opaque footprint, never as physical cover. Ordinary
@@ -231,10 +231,23 @@ export function litOrInRange(map:SightMap|undefined,from:Hex,to:Hex,range?:numbe
   // inherit a character's equipment or racial senses.
   if(range===undefined&&map?.playerBlindsight&&hexDistance(from,to)*5<=map.playerBlindsight)return true;
   if(map?.voidCenter&&crossesVoid(map.voidCenter,from,to))return false;
-  const pierce=range===undefined&&(map?.playerTruesight||map?.devilsSight&&hexDistance(from,to)<=24);
+  const pierce=range===undefined&&(map?.playerTruesight||map?.devilsSight&&hexDistance(from,to)<=24||
+    map?.playerTrueRange&&hexDistance(from,to)*5<=map.playerTrueRange);
   if(map?.obscurity&&(!pierce||map.obscurity.name!=="darkness")&&obscures(map,map.obscurity,from,to))return false;
   if(pierce)return true;
   return !map?.dark||hexDistance(from,to)*5<=(range??map.dark.playerRange)||illumination(map,to)!=="dark";
+}
+
+// The 2014 Inn preview uses the same current conditions and gear ranges
+// as the server. A clear path to a hex does not reveal a hidden creature.
+type Mark={id:string;duration:number};
+export function playerSeesTarget(map:SightMap|undefined,from:Hex,to:Hex,actor:Mark[]=[],target:Mark[]=[]){
+  const flags=(list:Mark[])=>new Set(list.filter(c=>c.duration!==0).map(c=>c.id.toLowerCase().replace(/[ -]/g,"_")));
+  const own=flags(actor),other=flags(target),distance=hexDistance(from,to)*5;
+  if(own.has("unconscious")||other.has("hidden")||traceCover(map,from,to)==="total")return false;
+  if(map?.playerBlindsight&&distance<=map.playerBlindsight)return true;
+  const range=Math.max(map?.playerTrueRange??0,map?.playerSeeInvisible??0);
+  return visible(own,other,range>0&&distance<=range)&&litOrInRange(map,from,to);
 }
 
 // Derive dynamic light for both the Inn sight preview and server decisions.
@@ -242,7 +255,7 @@ export function litOrInRange(map:SightMap|undefined,from:Hex,to:Hex,range?:numbe
 export function spellLight(b:Pick<Battle,"sight"|"spellZone"|"frame"|"wild"|"rules"|"position"|"monsters">):SightMap|undefined{
   // The two supported 2014 wolf forms lack special senses. Equipment
   // melds while transformed. Preserve the real map for reversion.
-  const base=b.wild&&b.sight?{...b.sight,playerBlindsight:0,
+  const base=b.wild&&b.sight?{...b.sight,playerBlindsight:0,playerTrueRange:0,playerSeeInvisible:0,
     dark:b.sight.dark&&{...b.sight.dark,playerRange:0}}:b.sight,z=b.spellZone;
   let map=base&&b.frame.conditions?.some(s=>s.duration!==0&&s.id==="truesight")?{...base,playerTruesight:true}:base;
   if(!map)return;

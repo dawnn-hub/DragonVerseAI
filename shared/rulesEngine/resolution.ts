@@ -142,6 +142,19 @@ export function createResolver(die:Die, rules:Rules=defaults) {
     return {hit,critical,reaction,mode:test.mode,ac,total:test.total,
       canShield:canShield&&!reaction&&!parried,canDodge:canDodge&&!reaction&&!parried};
   }
+  // The Inn spends Resistance after other modifiers, before Inspiration,
+  // and only when a d4 can still turn a failure into a success. The
+  // defense projections share status objects with the live actors.
+  function resistance(list:Status[],needed:number){
+    if(rules.edition!=="2014"||needed<1||needed>4)return 0;
+    for(let i=list.length-1;i>=0;i--){
+      const effect=list[i];
+      if(effect.duration===0||statusKey(effect)!=="resistance_cantrip")continue;
+      effect.duration=0;
+      return roll("Resistance",4).total;
+    }
+    return 0;
+  }
   function save(name:string,key:string,bonus:number,dc:number,list:Status[]=[],cover=0,advantage?:string,inspire?:(needed:number)=>number){
     const ids=active(list);
     if(["str","dex"].includes(key)&&["unconscious","paralyzed","hold_person","stunned","petrified"].some(k=>ids.has(k))){
@@ -160,15 +173,7 @@ export function createResolver(die:Die, rules:Rules=defaults) {
     const mods=[{name:key.toUpperCase(),value:bonus},{name:"cover",value:key==="dex"?cover:0}];
     if(rules.edition==="2014"&&key==="dex"&&ids.has("slow"))mods.push({name:"Slow",value:-2});
     const test=check(name+" save",mods,ids,good,bad,true);
-    // The solo player spends Resistance automatically only on a rescuable miss.
-    // Mark the actual status inactive so a later save cannot reuse the d4.
-    if(rules.edition==="2014"&&test.total<dc&&dc-test.total<=4&&ids.has("resistance_cantrip")){
-      const source=list.find(s=>s.duration!==0&&s.id.toLowerCase().replace(/[ -]/g,"_")==="resistance_cantrip");
-      if(source){
-        source.duration=0;
-        test.total+=roll("Resistance",4).total;
-      }
-    }
+    test.total+=resistance(list,dc-test.total);
     if(inspire&&test.total<dc)test.total+=inspire(dc-test.total);
     const passed=test.total>=dc;
     events.push({kind:"save",message:name+" · "+test.total+" vs DC "+dc+" · "+(passed?"saved":"failed")});
@@ -243,7 +248,7 @@ export function createResolver(die:Die, rules:Rules=defaults) {
   function deathRoll(name:string,list:Status[]){
     return check(name+" · Death save",[],active(list),[],[],true);
   }
-  return {events,attack,save,damage,concentration,roll,deathRoll};
+  return {events,attack,save,damage,concentration,roll,deathRoll,resistance};
 }
 
 export function grapplePenalty(edition:Rules["edition"],conditions:Status[],target:string){

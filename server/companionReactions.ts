@@ -1,3 +1,4 @@
+import {guidedTotal} from "./guidance";
 import {crossesForce} from "@shared/rulesEngine/cover";
 import {hexDistance} from "@shared/combatAI";
 import {getAbilityMod} from "@shared/combatStats";
@@ -102,7 +103,8 @@ export function companionCounter(b:Battle,hero:Character,r:Engine,caster:Actor,s
       const reasons=(poisoned?" · poisoned":"")+(frightened?" · frightened":"");
       const dc=10+incoming;
       const check=r.roll(npc.name+" · Counterspell check DC "+dc+reasons,20,low?2:1,mod,low?"low":"sum").total;
-      success=check+inspiration(b,a,r)(dc-check)>=dc;
+      const total=guidedTotal(b,r,hero.id,a.id,npc.name+" · Counterspell",check,dc);
+      success=total+inspiration(b,a,r)(dc-total)>=dc;
     }
     r.events.push({kind:"reaction",message:npc.name+" · Counterspell (level "+tier+") · "+spell+
       (success?" interrupted":" continues")});

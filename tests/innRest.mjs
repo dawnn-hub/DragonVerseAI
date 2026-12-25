@@ -472,3 +472,74 @@ import {castSpell,stopFocus} from "../server/battleSpells.ts";
   assert.deepEqual(leaveEffects(other,bard,0),[]);
   console.log("Armor of Agathys travels with only its remaining temporary HP, independently of concentration.");
 }
+
+// A custom single-class book can hold non-Pact slots, including one at
+// the same tier as the warlock's two Pact slots. Repeated rests cannot
+// recharge those extra grants simply because warlock is the only class.
+{
+  const warlock={level:5,class:"warlock",spells:{slotsMax:{1:1,3:3},slotsUsed:{}}};
+  const use=tier=>{warlock.spells=JSON.parse(JSON.stringify(consumeBudget(warlock,tier)))};
+  use(1);use(3);use(3);use(3);
+  const preview=structuredClone(warlock);
+  assert.equal(warlock.spells.pactUsed,2);
+  const resources={features:{"arcane:arcanum:6":1}};
+  for(let i=0;i<3;i++){
+    arcaneRest(warlock,resources,false);
+    assert.deepEqual(warlock.spells.slotsUsed,{1:1,3:1});
+    assert.equal(warlock.spells.pactUsed,undefined);
+    assert.equal(resources.features["arcane:arcanum:6"],1);
+    assert.throws(()=>consumeBudget(warlock,1),/exhausted/);
+    use(3);use(3);
+    assert.throws(()=>consumeBudget(warlock,3),/exhausted/);
+  }
+  arcaneRest(warlock,resources,true);
+  assert.deepEqual(warlock.spells.slotsUsed,{});
+  assert.deepEqual(warlock.spells.slotsMax,{1:1,3:3});
+  assert.deepEqual(resources.features,{});
+  arcaneRest(preview,{features:{}},false,[],"2024");
+  assert.deepEqual(preview.spells.slotsUsed,{});
+}
+
+// The second requested tier is invalid. Neither the preceding selection
+// nor the once-per-day use should be charged on a failed recovery.
+for(const [maximum,used] of [[2,0.5],[2,3],[2.5,1]]){
+  const pc={class:"wizard",level:5,spells:{slotsMax:{1:4,2:maximum},slotsUsed:{1:2,2:used}}};
+  const resources={features:{}};
+  const before=structuredClone(pc);
+  assert.throws(()=>arcaneRest(pc,resources,false,[1,2]),/Arcane Recovery limit/);
+  assert.deepEqual(pc,before);
+  assert.deepEqual(resources.features,{});
+}
+console.log("2014 Pact recovery respects custom grants and invalid Arcane Recovery selections commit no changes");
+
+// Losing both responses must not change the Arcane Recovery payment on
+// the next click or skip refreshing the book after a confirmed retry.
+{
+  const character={...bard,class:"wizard"};
+  let hook;
+  const attempts=[],refreshes=[],messages=[],recovered=[];
+  function Harness(){
+    hook=useRestMechanics({character,edition:"2014",resources:{wind:false,rages:0,lay:0},hp:10,spent:0,
+      checkRest:()=>undefined,recover:(_,result)=>recovered.push(result),
+      toast:m=>messages.push(m),queryClient:{invalidateQueries:({queryKey})=>refreshes.push(queryKey)}});
+    return null;
+  }
+  renderToStaticMarkup(React.createElement(Harness));
+  const original=globalThis.fetch;
+  try{
+    globalThis.fetch=async(_,options)=>{
+      attempts.push(options.body);
+      if(attempts.length<3)throw Error("lost response");
+      return Response.json({resources:{},vitals:{hp:10,spent:0},clock:{}});
+    };
+    await hook.handleShortRest([1]);
+    assert.equal(recovered.length,0);
+    await hook.handleShortRest([]);
+    assert.equal(attempts.length,3);
+    assert.equal(new Set(attempts).size,1);
+    assert.deepEqual(JSON.parse(attempts[2]).arcaneRecovery,[1]);
+    assert.equal(recovered.length,1);
+    assert.deepEqual(refreshes,[["threshold-session",character.id],["/api/characters",character.id]]);
+    assert.match(messages.at(-1).description,/Arcane Recovery/);
+  }finally{globalThis.fetch=original}
+}

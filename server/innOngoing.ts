@@ -10,14 +10,15 @@ import {MONSTER_REGISTRY} from "@shared/innMonsters";
 // Keep one spell record per cast. Recruits use their stable Inn identity,
 // never their party index, a summoned actor or a previous map coordinate.
 const names={
+  guidance:"Guidance",resistance_cantrip:"Resistance",
   armor_of_agathys:"Armor of Agathys",mage_armor:"Mage Armor",see_invisibility:"See Invisibility",mirror_image:"Mirror Image",
   blur:"Blur",greater_invisibility:"Greater Invisibility",invisibility:"Invisibility",
   stoneskin:"Stoneskin",shield_of_faith:"Shield of Faith",bless:"Bless"
 } satisfies Record<OngoingSpell["id"],string>;
-const focusLevels={blur:2,greater_invisibility:4,invisibility:2,stoneskin:4,shield_of_faith:1,bless:1};
+const focusLevels={guidance:0,resistance_cantrip:0,blur:2,greater_invisibility:4,invisibility:2,stoneskin:4,shield_of_faith:1,bless:1};
 const needsFocus=(id:string):id is keyof typeof focusLevels=>Object.hasOwn(focusLevels,id);
 const validTier=(id:keyof typeof focusLevels,tier?:number)=>tier!==undefined&&
-  Number.isInteger(tier)&&tier>=focusLevels[id]&&tier<=9;
+  Number.isInteger(tier)&&(focusLevels[id]===0?tier===0:tier>=focusLevels[id]&&tier<=9);
 const canFocus=(f:Battle["frame"])=>f.hp>0&&!f.raging&&!cannotAct(active(f.conditions));
 type Id=keyof typeof names;
 const known=(id:string):id is Id=>Object.hasOwn(names,id);
@@ -65,7 +66,8 @@ export function leaveEffects(b:Battle,hero:Character,now:number):OngoingSpell[]{
     saved.push(entry);
   }
   if(!f.focus||!canFocus(f))return saved;
-  const id=f.focus.spellName.toLowerCase().replaceAll(" ","_"),tier=f.focus.spellLevel;
+  const name=f.focus.spellName.toLowerCase(),tier=f.focus.spellLevel;
+  const id=name==="resistance"?"resistance_cantrip":name.replaceAll(" ","_");
   if(!needsFocus(id)||!validTier(id,tier))return saved;
   const linked=(c:Status)=>c.source===hero.id&&c.id===id&&c.duration!==0;
   if(f.enemies.some(a=>a.conditions.some(linked)))return saved;

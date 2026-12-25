@@ -122,3 +122,75 @@ test("2014 first aid uses the healer's sight and still respects poison and 2024 
     assert.ok(b.frame.action);
   }
 });
+
+import {createResolver,active} from "../shared/rulesEngine/resolution.ts";
+import {deathSave,defenses,hurtHero} from "../server/actorTurns.ts";
+import {partySave} from "../server/divineFeatures.ts";
+const resistance=(source=hero.id)=>({id:"resistance_cantrip",name:"Resistance",source,duration:10,spellLevel:0});
+
+test("2014 Resistance spends one d4 on a rescuable companion death save across reload",()=>{
+  const b=fixture(),a=companion(b);
+  a.currentHp=0;
+  a.conditions.push(resistance());
+  b.frame.focus={spellName:"resistance",spellLevel:0,roundsCast:0};
+  b.deathSaves={[a.id]:fallen(2,2)};
+  act(b,"end");
+  const copy=JSON.parse(JSON.stringify(b));
+  const resolve=battle=>{
+    const faces=[6,4];
+    const result=advanceBattle(battle,map,hero,{kind:"advance"},()=>faces.shift());
+    assert.deepEqual(faces,[]);
+    assert.deepEqual(battle.deathSaves[a.id],fallen(0,0,true));
+    assert.ok(!active(battle.frame.party[0].conditions).has("resistance_cantrip"));
+    return result.events;
+  };
+  const events=resolve(copy);
+  assert.deepEqual(events,resolve(b));
+  assert.deepEqual(events.filter(e=>e.kind==="roll").map(e=>e.sides),[20,4]);
+});
+
+test("death save modifiers precede Resistance, and natural outcomes never spend it",()=>{
+  for(const [face,gear,expected,dice] of [
+    [1,7,fallen(0,2),[20]], [20,0,undefined,[20]], [5,0,fallen(0,1),[20]],
+    [9,1,fallen(1),[20]], [5,1,fallen(1),[20,4]], [6,0,fallen(0,1),[20,4]]
+  ]){
+    const b=fixture();
+    b.frame.hp=0;
+    b.frame.conditions.push(resistance("ally"));
+    const pc={...hero,inventory:gear?[{name:"Test Ring",id:"r",type:"ring",equipped:true,attuned:true,saveBonus:gear}]:[]};
+    const r=createResolver(s=>s===20?face:gear?4:1);
+    assert.equal(deathSave(b,"player",r,pc),face===20);
+    assert.deepEqual(b.deathSaves.player,expected);
+    assert.deepEqual(r.events.filter(e=>e.kind==="roll").map(e=>e.sides),dice);
+    assert.equal(active(b.frame.conditions).has("resistance_cantrip"),dice.length===1);
+  }
+});
+
+test("Aura of Protection precedes Resistance which precedes Bardic Inspiration on death saves",()=>{
+  for(const face of [6,8,1]){
+    const b=fixture(),a=companion(b);
+    a.currentHp=0;
+    a.conditions.push(resistance(),{id:"bardic_inspiration",duration:5,source:"bard"});
+    b.effects={["inspire:"+a.id]:6};
+    const r=createResolver(s=>s===20?face:1);
+    deathSave(b,a.id,r,{...hero,class:"paladin",cha:14});
+    const dice=r.events.filter(e=>e.kind==="roll").map(e=>e.sides);
+    assert.deepEqual(dice,face===6?[20,4,6]:[20]);
+    assert.deepEqual(b.deathSaves[a.id],face===1?fallen(0,2):fallen(1));
+  }
+});
+
+test("Resistance on a projected save expires before damage can demand another concentration roll",()=>{
+  const b=fixture(),f=b.frame;
+  f.conditions.push(resistance());
+  f.focus={spellName:"resistance",spellLevel:0,roundsCast:0};
+  const faces=[9,1];
+  const r=createResolver(()=>faces.shift());
+  assert.ok(partySave(b,hero,r,"player","Blast","dex",0,10,defenses(b,hero)));
+  assert.ok(!active(f.conditions).has("resistance_cantrip"));
+  hurtHero(b,hero,{attack:"Blast",dice:"10",damageType:"fire",critical:false},false,r,true);
+  assert.equal(f.hp,145);
+  assert.equal(f.focus,undefined);
+  assert.deepEqual(r.events.filter(e=>e.kind==="roll").map(e=>e.sides),[20,4]);
+  assert.equal(createResolver(()=>9).save("Hero","con",0,10,defenses(b,hero)),false);
+});

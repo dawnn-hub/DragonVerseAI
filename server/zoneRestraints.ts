@@ -1,3 +1,4 @@
+import {guidedTotal} from "./guidance";
 import {getAbilityMod,calculateSavingThrow,getProficiencyBonus} from "@shared/combatStats";
 import type {CombatPosition as Hex} from "@shared/combatAI";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
@@ -132,8 +133,9 @@ export function escapeZone(b:Battle,hero:Character,r:Engine,id:string){
   if(pc)b.frame.action=true;
   const roll=r.roll(label+" · Strength to escape "+z.name+" DC "+z.dc,20,high===low?1:2,mod,high===low?"sum":high?"high":"low");
   let total=roll.total;
-  if(ally&&total<z.dc)total+=inspiration(b,ally,r)(z.dc-total);
   if(levels&&levels.barbarian>=18)total=Math.max(total,scores.str??10);
+  total=guidedTotal(b,r,hero.id,id,"Strength to escape "+z.name,total,z.dc);
+  if(ally&&total<z.dc)total+=inspiration(b,ally,r)(z.dc-total);
   if(total>=z.dc)a.conditions=a.conditions.filter(s=>!marked(s));
   r.events.push({kind:"effect",message:label+(total>=z.dc?" escapes ":" remains restrained by ")+z.name});
   return true;

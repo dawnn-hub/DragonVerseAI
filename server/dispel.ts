@@ -1,17 +1,15 @@
 import {pruneEnemyFocus} from "./monsterDamage";
-import {observer,visibleFear} from "./battleVision";
+import {abjurationCheck} from "./abjurationCheck";
 import {cleanupSummons} from "./summons";
 import {cleanupZone} from "./spellZones";
 import {reveal} from "./opportunity";
-import {getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
 import {hexDistance} from "@shared/combatAI";
 import {SPELL_TO_BUFF_MAP} from "@shared/data/buffRegistry";
-import {getSpellEffect,getSpellcastingInfo} from "@shared/spellcasting";
-import {classLevels} from "@shared/rulesEngine/classLevels";
+import {getSpellEffect} from "@shared/spellcasting";
 import {requirePath} from "@shared/rulesEngine/cover";
-import {active,type createResolver,type Status} from "@shared/rulesEngine/resolution";
+import type {createResolver,Status} from "@shared/rulesEngine/resolution";
 import type {Battle} from "@shared/rulesEngine/battle";
-import type {Character,ClassFeatures} from "@shared/schema";
+import type {Character} from "@shared/schema";
 
 type Engine=ReturnType<typeof createResolver>;
 const zoneId="active-spell-zone";
@@ -81,17 +79,12 @@ export function validateDispel(b:Battle,hero:Character,id:string,limit:number){
 export function dispel(b:Battle,hero:Character,id:string,tier:number,source:string,r:Engine){
   const target=targets(b,hero).find(t=>t.id===id);
   if(!target)return;
-  const stat=getSpellcastingInfo(source)?.spellcastingAbility??"INT";
-  const levels=classLevels(hero),prof=getProficiencyBonus(hero.level);
-  const sub=(hero.classFeatures as ClassFeatures|null)?.subclasses?.wizard??(hero.class.toLowerCase()==="wizard"?hero.subclass:"");
-  const abjurer=levels.wizard>=10&&/^(school of )?abjuration$/i.test(sub??"");
-  const mod=getAbilityMod(hero[stat.toLowerCase() as "int"|"cha"|"wis"]??10)+
-    (abjurer?prof:levels.bard>=2?Math.floor(prof/2):0);
-  const f=b.frame,ids=active(f.conditions),low=ids.has("poisoned")||visibleFear(b,observer(b),hero.id);
+  const f=b.frame;
   const actor=id==="player"?f:[...f.party,...f.enemies].find(a=>a.id===id);
   for(const e of target.effects){
     const dc=10+e.tier;
-    const success=tier>=e.tier||r.roll("Dispel Magic · "+e.name+" · DC "+dc,20,low?2:1,mod,low?"low":"sum").total>=dc;
+    if(e.condition.id==="guidance"&&!actor?.conditions.includes(e.condition))continue;
+    const success=tier>=e.tier||abjurationCheck(b,hero,r,source,"Dispel Magic · "+e.name+" · DC "+dc,dc);
     r.events.push({kind:"effect",message:target.name+" · "+e.name+(success?" dispelled":" resisted Dispel Magic")});
     if(!success)continue;
     if(id===zoneId){delete b.spellZone;delete f.focus;cleanupZone(b);}

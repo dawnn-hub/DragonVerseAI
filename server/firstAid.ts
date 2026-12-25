@@ -1,3 +1,4 @@
+import {guidedTotal} from "./guidance";
 import {observer,visibleFear} from "./battleVision";
 import {createInitialDeathSaveState} from "@shared/combat";
 import {hexDistance} from "@shared/combatAI";
@@ -32,8 +33,9 @@ export function stabilize(b:Battle,r:Engine,actor:string,target:Actor,bonus:numb
   const name=b.initiative.combatants.find(a=>a.id===target.id)!.name;
   const disadvantage=active(from.conditions).has("poisoned")||visibleFear(b,from,heroId);
   const result=r.roll(actor+" · Medicine → "+name,20,disadvantage?2:1,bonus,disadvantage?"low":"sum");
-  const success=result.total>=10;
-  r.events.push({kind:"effect",message:result.total+" vs DC 10 · "+name+(success?" is stable at 0 HP":" is still dying")});
+  const total=guidedTotal(b,r,heroId,from.id,"Medicine",result.total,10);
+  const success=total>=10;
+  r.events.push({kind:"effect",message:total+" vs DC 10 · "+name+(success?" is stable at 0 HP":" is still dying")});
   if(success)(b.deathSaves??={})[target.id]={...createInitialDeathSaveState(),stable:true};
 }
 

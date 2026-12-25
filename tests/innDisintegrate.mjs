@@ -93,3 +93,17 @@ test("the ray cannot exceed 60 ft, bypass Counterspell or enable 2024",()=>{
   revised.b.rules.edition="2024";
   assert.throws(()=>revised.cast(ray()),/unavailable/);
 });
+test("an attuned Robe of Eyes sees the force wall, but losing attunement removes that option",()=>{
+  const {cast,b,pc}=scene();
+  b.sight={q:0,r:0,rows:["....................."]};
+  pc.inventory=[{name:"Robe of Eyes",equipped:true,requiresAttunement:true,attuned:true}];
+  cast({...wall,center:at(8)});
+  assert.equal(b.sight.playerSeeInvisible,120);
+  b.frame.action=false;
+  pc.inventory[0].attuned=false;
+  assert.throws(()=>cast(ray("active-spell-zone")),/visible/);
+  assert.equal(pc.spells.slotsUsed[6],undefined);
+  pc.inventory[0].attuned=true;
+  cast(ray("active-spell-zone"));
+  assert.equal(b.spellZone,undefined);
+});

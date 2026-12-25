@@ -299,3 +299,25 @@ test("the 2024 preview does not accept a saved 2014 protective counter",()=>{
   assert.deepEqual(pc.spells.slotsUsed,{});
   assert.equal(b.effects["mage:e:3"],undefined);
 });
+
+test("2014 Counterspell applies Halfling Lucky then Guidance only to a check the d4 can rescue",()=>{
+  for(const [face,guide,interrupted] of [[10,null,true],[9,1,true],[6,1,false],[5,null,false]]){
+    const pc={...wizard(),race:"Halfling"},b=open({...fixture(),round:2},pc);
+    b.frame.conditions.push(status("guidance"));
+    b.frame.focus={spellName:"Guidance",spellLevel:0,roundsCast:0};
+    const dice=[1,face],events=advanceBattle(b,map,pc,{kind:"counter",tier:3},
+      sides=>sides===20?(dice.shift()??20):guide??1).events;
+    assert.deepEqual(events.filter(e=>e.sides===20&&/Counterspell check|Halfling Lucky/.test(e.name)).map(e=>e.faces),[[1],[face]]);
+    assert.equal(events.some(e=>e.name?.startsWith("Guidance · ")),!!guide);
+    assert.equal(b.frame.hp===150,interrupted);
+    assert.equal(!!b.frame.focus,!guide);
+    assert.deepEqual(pc.spells.slotsUsed,{3:1});
+  }
+});
+
+test("an automatic Counterspell spends neither Guidance nor a Lucky reroll",()=>{
+  const pc={...wizard(),race:"Stout Halfling"},b=open(fixture(),pc);
+  b.frame.conditions.push(status("guidance","ally"));
+  advanceBattle(b,map,pc,{kind:"counter",tier:3},()=>assert.fail("no check"));
+  assert.ok(b.frame.conditions.some(c=>c.id==="guidance"));
+});

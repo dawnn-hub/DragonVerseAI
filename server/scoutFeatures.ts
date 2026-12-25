@@ -1,3 +1,4 @@
+import {guidedTotal} from "./guidance";
 import type {Character,ClassFeatures} from "@shared/schema";
 import {classLevels} from "@shared/rulesEngine/character";
 import type {Battle,FeatureOption} from "@shared/rulesEngine/battle";
@@ -139,7 +140,8 @@ export function scoutFeature(hero:Character,b:Battle,id:string,r:Roller){
       20,favored===dis?1:2,getAbilityMod(hero.int)+skill(hero,name,expert),favored===dis?"sum":favored?"high":"low");
     effects["studied:"+target]=1;
     const list=(values:string[])=>values.join(", ")||"none";
-    log(roll.total<dc?"Recall failed · DC "+dc:m.name+" · AC "+m.armorClass+" · resists "+list(m.damageResistances)+
+    const total=guidedTotal(b,r,hero.id,"player","Recall · "+name,roll.total,dc);
+    log(total<dc?"Recall failed":m.name+" · AC "+m.armorClass+" · resists "+list(m.damageResistances)+
       " · immune to "+list(m.damageImmunities)+" · vulnerable to "+list(m.damageVulnerabilities));
     return;
   }
@@ -159,10 +161,12 @@ export function scoutFeature(hero:Character,b:Battle,id:string,r:Roller){
   const bonus=(effects.camouflage??0)>=10?10:0;
   const dc=Math.max(legacy(b)?1:15,...foes(b).map(a=>search(b,a,hero.id)?.passive??0));
   const result=r.roll("Hide · Stealth"+(penalty?" · untrained armor":""),20,dis?2:1,getAbilityMod(hero.dex)+skill(hero,"stealth")+bonus,dis?"low":"sum");
-  if(result.total<dc){log("Detected · Stealth "+result.total+" vs "+dc);return;}
-  effects.hidden=result.total;
+  const total=guidedTotal(b,r,hero.id,"player","Stealth",result.total,dc);
+  const score=" · Stealth "+total+(legacy(b)?"":" vs "+dc);
+  if(total<dc){log("Detected"+score);return;}
+  effects.hidden=total;
   b.frame.conditions.push({id:"hidden",name:"Hidden",duration:-1,source:hero.id});
-  log("Hidden · Stealth "+result.total+" vs "+dc);
+  log("Hidden"+score);
 }
 
 export function afterScoutMovement(b:Battle){

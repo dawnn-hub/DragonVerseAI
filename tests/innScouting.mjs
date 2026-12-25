@@ -98,9 +98,9 @@ console.log("Hide, Vanish, stealth, camouflage, awareness, favored checks, rest 
 }
 
 import test from "node:test";
-import {attackVision,observer,searchSense,sees,syncSight} from "../server/battleVision.ts";
+import {attackVision,observer,searchSense,sees,seesInvisible,syncSight} from "../server/battleVision.ts";
 import {companionReactions} from "../server/opportunity.ts";
-import {illumination,spellLight} from "../shared/rulesEngine/cover.ts";
+import {illumination,playerSeesTarget,spellLight} from "../shared/rulesEngine/cover.ts";
 
 const torch={q:5,r:0,radius:8,bright:4};
 function searchScenario(template,lights=[],edition="2014"){
@@ -278,4 +278,117 @@ test("Elusive checks rogue levels, incapacity and defender identity without gran
   b.rules.edition="2024";
   syncSight(b,hero);
   assert.equal(attack(observer(b)).faces.length,2);
+});
+
+function checkPlayerSight(b,feet,expected){
+  const foe=b.frame.enemies[0];
+  foe.position={q:feet/5,r:0};
+  assert.equal(sees(b,observer(b),foe),expected,"server sight at "+feet+" feet");
+  assert.equal(playerSeesTarget(spellLight(b),b.position,foe.position,b.frame.conditions,foe.conditions),
+    expected,"2014 targeting preview at "+feet+" feet");
+}
+
+test("Goggles of Night extend existing darkvision once and unequipping recomputes a resumed battle",()=>{
+  const {b,hero}=searchScenario("bandit");
+  b.sight.rows=[".".repeat(30)];
+  const pair={name:"Goggles of Night",equipped:true,modifiers:{darkvision:60}};
+  hero.inventory.push(pair,{...pair});
+  syncSight(b,hero);
+  checkPlayerSight(b,60,true);
+  checkPlayerSight(b,65,false);
+  hero.race="elf";
+  syncSight(b,hero);
+  checkPlayerSight(b,120,true);
+  checkPlayerSight(b,125,false);
+  const saved=JSON.parse(JSON.stringify(b));
+  for(const item of hero.inventory)item.equipped=false;
+  syncSight(saved,hero);
+  checkPlayerSight(saved,60,true);
+  checkPlayerSight(saved,65,false);
+});
+
+test("Robe of Eyes must be attuned and worn, reveals invisibility but not hiding, barriers or magical darkness",()=>{
+  const {b,hero,foe}=searchScenario("bandit");
+  b.sight.rows=[".".repeat(30)];
+  delete b.sight.dark;
+  foe.conditions=[{id:"invisibility",duration:2}];
+  const robe={name:"Robe of Eyes",equipped:true};
+  hero.inventory.push(robe);
+  syncSight(b,hero);
+  checkPlayerSight(b,15,false);
+  robe.attuned=true;
+  syncSight(b,hero);
+  checkPlayerSight(b,120,true);
+  assert.equal(seesInvisible(b,foe.position),true);
+  checkPlayerSight(b,125,false);
+  assert.equal(seesInvisible(b,foe.position),false);
+  foe.conditions.push({id:"hidden",duration:-1});
+  checkPlayerSight(b,15,false);
+  foe.conditions.pop();
+  b.sight.rows=[".#...."];
+  checkPlayerSight(b,15,false);
+  b.sight.rows=["......"];
+  b.wild={form:"wolf"};
+  checkPlayerSight(b,15,false);
+  delete b.wild;
+  b.spellZone={name:"darkness",tier:2,center:{q:2,r:0},rounds:3};
+  b.frame.focus={spellName:"darkness"};
+  checkPlayerSight(b,15,false);
+  delete b.spellZone;
+  robe.attuned=false;
+  syncSight(b,hero);
+  checkPlayerSight(b,15,false);
+});
+
+test("Truesight equipment bypasses invisibility, Blur and Darkness in range but not Fog Cloud or blindness",()=>{
+  const {b,hero,foe}=searchScenario("bandit");
+  hero.inventory.push({name:"Lens",equipped:true,modifiers:{truesight:30}});
+  foe.conditions=[{id:"invisible",duration:1},{id:"blur",duration:3}];
+  b.spellZone={name:"darkness",tier:2,center:{q:3,r:0},rounds:3};
+  b.frame.focus={spellName:"darkness"};
+  syncSight(b,hero);
+  checkPlayerSight(b,30,true);
+  assert.equal(attackVision(b,observer(b),foe).ignoresBlur,true);
+  checkPlayerSight(b,35,false);
+  assert.equal(attackVision(b,observer(b),foe).ignoresBlur,false);
+  b.frame.conditions.push({id:"blinded",duration:1});
+  checkPlayerSight(b,30,false);
+  b.frame.conditions=[];
+  b.frame.focus.spellName=b.spellZone.name="fog cloud";
+  checkPlayerSight(b,30,false);
+});
+
+test("Sheet updates remove stale blindsight and Devil's Sight independently without changing the preview edition",()=>{
+  const {b,hero,foe}=searchScenario("bandit");
+  hero.class="warlock";
+  hero.classFeatures.invocations=["Devil's Sight"];
+  const mask={name:"Mask",equipped:true,requiresAttunement:true,attuned:true,modifiers:{blindsight:15}};
+  hero.inventory.push(mask);
+  syncSight(b,hero);
+  foe.conditions=[{id:"invisible",duration:3}];
+  checkPlayerSight(b,15,true);
+  checkPlayerSight(b,20,false);
+  mask.attuned=false;
+  syncSight(b,hero);
+  checkPlayerSight(b,15,false);
+  foe.conditions=[];
+  checkPlayerSight(b,20,true);
+  hero.classFeatures.invocations=[];
+  syncSight(b,hero);
+  checkPlayerSight(b,20,false);
+  b.rules.edition="2024";
+  hero.inventory.push({name:"Robe of Eyes",equipped:true,attuned:true});
+  syncSight(b,hero);
+  assert.equal(sees(b,observer(b),foe),false);
+});
+
+test("An Inn attack rebuilds worn senses before resolving disadvantage against an invisible target",()=>{
+  for(const attuned of [true,false]){
+    const {b,hero,act}=scenario();
+    hero.inventory.push({name:"Robe of Eyes",equipped:true,attuned});
+    b.frame.enemies[0].conditions=[{id:"invisible",source:"g",duration:2}];
+    const {events}=act({kind:"strike",target:"g"},4);
+    assert.equal(events.find(e=>e.sides===20).faces.length,attuned?1:2);
+    assert.equal(!!featureOptions(hero,b).find(o=>o.id==="scout:study:g"),attuned);
+  }
 });

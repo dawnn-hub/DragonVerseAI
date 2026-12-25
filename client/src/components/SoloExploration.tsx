@@ -1,6 +1,6 @@
 import {INN_BOSSES} from "@shared/innBosses";
 import {inArea} from "@shared/rulesEngine/area";
-import {obscuredArea,obscureRadius,forceCells,crossesWall,litOrInRange,sightMap,traceCover,type SightMap,type Cover} from "@shared/rulesEngine/cover";
+import {obscuredArea,obscureRadius,forceCells,crossesWall,litOrInRange,playerSeesTarget,sightMap,traceCover,type SightMap,type Cover} from "@shared/rulesEngine/cover";
 import {reachable,key as movementKey} from "@shared/rulesEngine/battle";
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { Button } from '@/components/ui/button';
@@ -1054,7 +1054,9 @@ export function SoloExploration({
   const shot=(from:{q:number;r:number},to:{q:number;r:number})=>{
     const cover:Cover=hazard&&crossesWall(hazard,from,to)?"total":traceCover(sight,from,to,bodies);
     const distance=5*hexDistance(from.q,from.r,to.q,to.r);
-    const dark=!litOrInRange(sight,from,to);
+    const dark=aim&&combatState?.battleEdition==="2014"
+      ?!playerSeesTarget(sight,from,to,combatState.playerConditions,aim.conditions)
+      :!litOrInRange(sight,from,to);
     const label=cover==="total"?"Total cover · blocked":cover===5?"¾ cover · +5 AC":cover===2?"Half cover · +2 AC":dark?"Open path":"Clear";
     return <span className={cover==="total"||dark?"text-red-300":cover?"text-amber-300":"text-emerald-300"}>{distance} ft · {label}{dark&&cover!=="total"?" · Unseen":""}</span>;
   };

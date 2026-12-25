@@ -19,7 +19,7 @@ const spent="arcane:spent",recovery="arcane:recovery";
 // Called under the same character lock as the rest journal. Check the whole
 // request before changing any slots, including repeated selections of one tier.
 export function arcaneRest(hero:Character,resources:Resources,long:boolean,tiers:number[]=[],edition:Battle["rules"]["edition"]="2014"){
-  const {wizard=0,sorcerer=0}=classLevels(hero);
+  const {wizard=0,sorcerer=0,warlock=0}=classLevels(hero);
   const charges={...resources.features};
   const {book,max,used,pactSpent}=spellBudget(hero,edition);
   const slotsMax={...max},slotsUsed={...used};
@@ -27,7 +27,9 @@ export function arcaneRest(hero:Character,resources:Resources,long:boolean,tiers
     if(long||!wizard||charges[recovery])throw new RangeError("Arcane Recovery unavailable");
     let budget=Math.ceil(wizard/2);
     for(const tier of tiers){
-      if(!Number.isInteger(tier)||tier<1||tier>5||tier>budget||!slotsMax[tier]||!(slotsUsed[tier]>(pactSpent[tier]??0)))
+      const maxAtTier=slotsMax[tier],spentAtTier=slotsUsed[tier];
+      if(!Number.isInteger(tier)||tier<1||tier>5||tier>budget||!maxAtTier||!(spentAtTier>(pactSpent[tier]??0))||
+        edition==="2014"&&(!Number.isSafeInteger(maxAtTier)||!Number.isSafeInteger(spentAtTier)||spentAtTier>maxAtTier))
         throw new RangeError("Choose spent slots within the Arcane Recovery limit");
       budget-=tier;
       slotsUsed[tier]--;
@@ -57,9 +59,11 @@ export function arcaneRest(hero:Character,resources:Resources,long:boolean,tiers
     slotsUsed[tier]-=count;
     if(!slotsUsed[tier])delete slotsUsed[tier];
   }
-  if(long||tiers.length||classLevels(hero).warlock){
-    const purePact=classLevels(hero).warlock===hero.level;
-    const restored={...book,slotsMax,slotsUsed:long||purePact?{}:slotsUsed};
+  if(long||tiers.length||warlock){
+    // Even a single-class sheet can hold extra, non-Pact slots. Only the
+    // Pact portion deducted above refreshes on a 2014 short rest.
+    const clearAll=long||edition==="2024"&&warlock===hero.level;
+    const restored={...book,slotsMax,slotsUsed:clearAll?{}:slotsUsed};
     delete restored.pactUsed;
     if(long&&sorcerer>=2)delete restored.bonusSlots;
     hero.spells=restored;

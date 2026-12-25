@@ -6,7 +6,7 @@ export type AllyVitals={
   fallen?:import("./combat").DeathSaveState;wakeHours?:number;
 };
 export type OngoingSpell={
-  id:"armor_of_agathys"|"mage_armor"|"see_invisibility"|"mirror_image"|"blur"|"greater_invisibility"|"invisibility"|"stoneskin"|"shield_of_faith"|"bless";
+  id:"guidance"|"resistance_cantrip"|"armor_of_agathys"|"mage_armor"|"see_invisibility"|"mirror_image"|"blur"|"greater_invisibility"|"invisibility"|"stoneskin"|"shield_of_faith"|"bless";
   until:number;spellLevel?:number;images?:number;temp?:number;focus?:true;targets?:string[];
 };
 export type TravelPack={
@@ -18,7 +18,7 @@ export type InnVitals={
   pack?:TravelPack;
   ongoing?:OngoingSpell[];
   allies?:Record<string,AllyVitals>;wakeHours?:number;hp:number;spent:number;spentByDie?:Record<string,number>;rest?:string;song?:number};
-export type RestClock={restRolls?:import("./rulesEngine/resolution").Trace;mountRolls?:import("./rulesEngine/resolution").Trace;elapsedHours?:number;lastLongEnd?:number;ageWorldMs?:number;biologicalHours?:number};
+export type RestClock={careRolls?:import("./rulesEngine/resolution").Trace;restRolls?:import("./rulesEngine/resolution").Trace;mountRolls?:import("./rulesEngine/resolution").Trace;elapsedHours?:number;lastLongEnd?:number;ageWorldMs?:number;biologicalHours?:number};
 
 // Keep elapsed game time and biological aging separate. A level change must
 // never recalculate all the years already recorded in the expedition ledger.

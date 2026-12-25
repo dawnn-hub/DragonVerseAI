@@ -3,7 +3,8 @@ import {MONSTER_REGISTRY} from "@shared/innMonsters";
 import {summonForm} from "@shared/rulesEngine/conjure";
 import {coverBetween,illumination,obscures,crossesVoid,terrainCover,crossesForce,visible,litOrInRange,spellLight} from "@shared/rulesEngine/cover";
 import {active,cannotAct} from "@shared/rulesEngine/resolution";
-import type {Character} from "@shared/schema";
+import {getRacialTraits,RACE_DARKVISION,type Character} from "@shared/schema";
+import {hasInvocation} from "./battleSpells";
 import {resolveCharacter} from "@shared/rulesEngine/character";
 import type {Battle,Frame} from "@shared/rulesEngine/battle";
 
@@ -16,21 +17,41 @@ export function observer(b:Battle){
 // a light equipped for use is already burning. Never light a backpack.
 export function syncSight(b:Battle,hero:Character){
   // Derived anew even in daylight and when resuming pre-feature battles.
-  const levels=resolveCharacter(hero).levels;
+  const sheet=resolveCharacter(hero),{levels}=sheet;
   if(b.rules.edition==="2014"&&levels.ranger>=18)b.feralSenses=true;
   else delete b.feralSenses;
   if(b.rules.edition==="2014"&&levels.rogue>=18)b.elusive=true;
   else delete b.elusive;
-  if(b.rules.edition!=="2014"||!b.sight?.dark)return;
+  if(b.rules.edition!=="2014"||!b.sight)return;
+  // A saved sight map stores derived values for the UI. Rebuild them
+  // from the current loadout, attunement and ancestry on every command.
+  const map=b.sight;
+  const racial=(name:string)=>getRacialTraits(name)?.darkvision??
+    RACE_DARKVISION[name.trim().toLowerCase().replace(/[ _]+/g,"-")];
+  let night=(hero.subrace?racial(hero.subrace):undefined)??racial(hero.race??"")??0;
+  let goggles=false,eyes=false,trueRange=0;
   let radius=0,bright=0;
   // Multiple carried sources can have different winners in each band.
   function add(core:number,outer:number){
     bright=Math.max(core,bright);
     radius=Math.max(outer,radius);
   }
-  for(const item of resolveCharacter(hero).hero.inventory){
-    if(item.lit===false||item.fuel===0||item.requiresAttunement&&!item.attuned)continue;
-    switch(String(item.name).trim().toLowerCase()){
+  for(const item of sheet.hero.inventory){
+    if(item.requiresAttunement&&!item.attuned)continue;
+    const name=String(item.name).trim().toLowerCase();
+    const mods=item.modifiers;
+    if(name==="robe of eyes"){
+      if(!item.attuned)continue;
+      eyes=true;
+      night=Math.max(night,120);
+    }
+    // Goggles explicitly extend existing darkvision. Never add their
+    // legacy 60-foot modifier a second time, or stack multiple pairs.
+    if(name==="goggles of night")goggles=true;
+    else if(Number.isSafeInteger(mods?.darkvision))night=Math.max(night,mods.darkvision);
+    if(Number.isSafeInteger(mods?.truesight))trueRange=Math.max(trueRange,mods.truesight);
+    if(item.lit===false||item.fuel===0)continue;
+    switch(name){
       case "torch":add(4,8);break;
       case "candle":add(1,2);break;
       case "oil lamp":case "lamp":add(3,9);break;
@@ -39,7 +60,16 @@ export function syncSight(b:Battle,hero:Character){
         break;
     }
   }
-  if(radius){
+  if(map.dark)map.dark.playerRange=night+(goggles?60:0);
+  if(sheet.stats.blindsight>0)map.playerBlindsight=sheet.stats.blindsight;
+  else delete map.playerBlindsight;
+  if(eyes)map.playerSeeInvisible=120;
+  else delete map.playerSeeInvisible;
+  if(trueRange)map.playerTrueRange=trueRange;
+  else delete map.playerTrueRange;
+  if(hasInvocation(sheet.hero,"Devil's Sight"))map.devilsSight=true;
+  else delete map.devilsSight;
+  if(radius&&map.dark){
     b.sight.carriedLight=radius;
     b.sight.carriedBright=bright;
   }else{
@@ -52,6 +82,15 @@ export function syncSight(b:Battle,hero:Character){
 // Summons use their own stat block, never their summoner's senses.
 const darkvisionAllies=new Set(["companion-thrain-ironforge","companion-lirael-whisper"]);
 
+// Some effects target an invisible object, such as Wall of Force. This
+// tests the sense only. The caller must still test sight of that point.
+export function seesInvisible(b:Battle,point:Actor["position"]){
+  const ids=active(b.frame.conditions);
+  if(ids.has("see_invisibility")||ids.has("truesight"))return true;
+  const range=Math.max(b.sight?.playerSeeInvisible??0,b.sight?.playerTrueRange??0);
+  return b.rules.edition==="2014"&&!b.wild&&range>0&&hexDistance(b.position,point)*5<=range;
+}
+
 function perception(b:Battle,from:Actor,to:Actor){
   const player=from.id==="player";
   const template=player?b.wild?.form:b.monsters.find(x=>x.id===from.id)?.template;
@@ -59,11 +98,14 @@ function perception(b:Battle,from:Actor,to:Actor){
   const summonVision=b.rules?.edition==="2014"&&b.summons?.ids.includes(from.id)
     ?summonForm(b.summons.beast).darkvision:undefined;
   const distance=hexDistance(from.position,to.position)*5;
+  const gear=player&&!b.wild&&b.rules?.edition==="2014"?b.sight:undefined;
   const blindsight=senses?.blindsight??(player&&!b.wild?b.sight?.playerBlindsight:undefined);
   return {
     devilsSight:player&&b.rules?.edition==="2014"&&!!b.sight?.devilsSight&&distance<=120,
     blindsight:!!blindsight&&distance<=blindsight,
-    trueSight:!!senses?.truesight&&distance<=senses.truesight||b.rules?.edition==="2014"&&active(from.conditions).has("truesight"),
+    seeInvisible:!!gear?.playerSeeInvisible&&distance<=gear.playerSeeInvisible,
+    trueSight:!!senses?.truesight&&distance<=senses.truesight||!!gear?.playerTrueRange&&distance<=gear.playerTrueRange||
+      b.rules?.edition==="2014"&&active(from.conditions).has("truesight"),
     darkvision:senses?.darkvision??summonVision??(player&&!b.wild?b.sight?.dark?.playerRange??0:
       b.rules?.edition==="2014"&&darkvisionAllies.has(from.id)?60:0)
   };
@@ -83,7 +125,7 @@ export function sees(b:Battle,from:Actor,to:Actor,senses=perception(b,from,to)){
     !(zone.name==="darkness"&&(senses.trueSight||senses.devilsSight))&&
     obscures(b.sight,zone,from.position,to.position))return false;
   if(senses.trueSight)return true;
-  if(!visible(own,target))return false;
+  if(!visible(own,target,senses.seeInvisible))return false;
   return senses.devilsSight||!b.sight?.dark||litOrInRange(spellLight(b),from.position,to.position,senses.darkvision);
 }
 

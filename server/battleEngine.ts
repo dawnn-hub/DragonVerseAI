@@ -23,7 +23,8 @@ import {defeated} from "./firstAid";
 import {getRacialTraits,RACE_DARKVISION} from "@shared/schema";
 import {approachesFear,syncSight,syncCourage,attackVision,observer,threatens} from "./battleVision";
 import {weaponHit,finishHit} from "./divineSmite";
-import {playerCanReady,rangedTrigger,reactionWeapon,reveal} from "./opportunity";
+import {guidedTotal} from "./guidance";
+import {expireFocus,playerCanReady,rangedTrigger,reactionWeapon,reveal} from "./opportunity";
 import {specialAttack} from "./shove";
 import {checkGrip,release,needsBothHands,escapeGrip} from "./grapple";
 import {sightMap,requirePath,crossesForce} from "@shared/rulesEngine/cover";
@@ -187,6 +188,17 @@ export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["
   if(input.rules.edition==="2014"&&ongoing.length){
     battle.frame.conditions.push(...ongoing);
     enterFocus(battle,hero,ongoing);
+    // Initiative is a Dexterity check. An active Guidance handed off by
+    // the server is spent here once, before we choose the opening actor.
+    if(battle.frame.focus?.spellName==="guidance"){
+      for(const t of combatants){
+        if(t.type==="enemy"||!t.currentHp)continue;
+        t.initiative=guidedTotal(battle,roller,hero.id,t.id,t.name+" · Initiative",t.initiative);
+      }
+      combatants.sort((a,b)=>b.initiative-a.initiative||b.dexMod-a.dexMod);
+      battle.initiative.isPlayerTurn=combatants[0].type==="player";
+      battle.phase=battle.initiative.isPlayerTurn?"player":"opening";
+    }
     syncMageArmor(battle,hero,roller.events);
     for(const c of ongoing)if(battle.frame.conditions.includes(c)||battle.frame.party.some(a=>a.conditions.includes(c)))
       roller.events.push({kind:"effect",message:c.name+" continues · "+c.duration+" rounds remaining"});
@@ -489,6 +501,8 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
   cleanupZone(b);
   checkWitchBolt(b,events,playerTurn&&priorLink===b.spellZone&&c.kind!=="moveZone"&&
     ((!priorAction&&f.action)||b.slots>priorSlots));
+  if(b.rules.edition==="2014"&&["guidance","resistance"].includes(f.focus?.spellName.toLowerCase()??""))
+    expireFocus(b,hero.id);
   if(closed&&travel)travel.pack=leaveSummons(b,travel.now);
   cleanupSummons(b,events,closed,false,undefined,closed&&!!travel?.pack);
   for(const a of f.enemies)pruneEnemyFocus(a,events,false,b);

@@ -90,10 +90,14 @@ try{
   const care={requestId:uuid(),edition:"2014",action:{kind:"cast",spell:"Cure Wounds",tier:1}};
   await api(root+"/care",{...care,action:{...care.action,spell:"Blur"}},422);
   assert.ok((await api(root+"/recovery")).vitals.ongoing.some(c=>c.id==="invisibility"&&c.focus));
-  const healed=await api(root+"/care",care);
+  const [healed,retry]=await Promise.all([api(root+"/care",care),api(root+"/care",care)]);
+  assert.deepEqual(retry,healed);
   assert.ok(healed.events.some(e=>e.message?.includes("Invisibility ends")));
   assert.deepEqual((await api(root+"/care",care)).vitals.ongoing??[],[]);
-  check(await begin());
+  const reopened=await begin();
+  check(reopened);
+  await submit(reopened,{kind:"leave"});
+  await api(root+"/care",care,409);
   assert.deepEqual((await api(root)).character.spells.slotsUsed,{1:1,2:2,3:1});
   console.log("Inn concentration survives transfer and resume, upcast replacement and manual dismissal replay once.");
 }finally{await db.$client.end()}
