@@ -1,4 +1,4 @@
-import type {Character} from "@shared/schema";
+import {getRacialTraits,type Character,type CharacterProficiencies} from "@shared/schema";
 import {resolveCharacter} from "@shared/rulesEngine/character";
 import type {Battle,FeatureOption,Frame} from "@shared/rulesEngine/battle";
 import {active,cannotAct,type createResolver,type Status} from "@shared/rulesEngine/resolution";
@@ -175,6 +175,27 @@ export function partySave(b:Battle,hero:Character,r:Engine,id:string,label:strin
   }
   if((condition==="frightened"||condition==="charmed")&&active(b.frame.conditions).has("countercharm")&&
     !cannotAct(active(b.frame.conditions))&&b.frame.hp&&canHear(b,ally??observer(b),30))advantage="Countercharm";
+  if(b.rules.edition==="2014"){
+    if(id==="player"&&(condition==="frightened"||condition==="charmed")){
+      const traits=[hero.race,hero.subrace].map(s=>s&&getRacialTraits(s));
+      if(condition==="frightened"&&traits.some(t=>t&&t.braveHalfling))advantage="Brave";
+      if(condition==="charmed"&&traits.some(t=>t&&t.feyAncestry))advantage="Fey Ancestry";
+    }
+    if(ally&&id==="companion-pip-nimblefingers"&&condition==="frightened")advantage="Brave";
+    if(ally&&id==="companion-lirael-whisper"&&condition==="charmed")advantage="Fey Ancestry";
+    if(stat==="wis"){
+      // The base save already includes equipment, primary class and sheet
+      // proficiencies. Slippery Mind only supplies a missing proficiency.
+      const trained=(hero.proficiencies as CharacterProficiencies|null)?.savingThrows?.includes("wis")||
+        ["cleric","druid","paladin","warlock","wizard"].includes(hero.class.toLowerCase());
+      const level=id==="player"&&!trained&&resolveCharacter(hero).levels.rogue>=15?hero.level:
+        ally&&id==="companion-pip-nimblefingers"?b.levels?.[0]:0;
+      if(level>=15){
+        bonus+=getProficiencyBonus(level);
+        label+=" · Slippery Mind";
+      }
+    }
+  }
   const total=bonus+aura(b,hero,id,r);
   if(r.save(label,stat,total,dc,list,cover,advantage,ally?inspiration(b,ally,r):undefined))return true;
   const fighter=resolveCharacter(hero).levels.fighter;

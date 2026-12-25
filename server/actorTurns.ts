@@ -16,7 +16,7 @@ import {offerRebuke,rebuke} from "./rebuke";
 import {mountedStep,mountedStart,mountActor,mountId,mountedEnd,mountedHit,mountedAC,mountedRedirect,mountedSave,mountedPush} from "./mounted";
 import {crossesForce,coverBetween} from "@shared/rulesEngine/cover";
 import {warCaster,cancelReadiedSpell,releaseSpell,healOnEntry} from "./readiedSpell";
-import {finishSlowedCast,mageShield,expireMageShield,enemyCast,escapeMage,resolveCounter} from "./counterspell";
+import {finishSlowedCast,mageShield,expireMageShield,enemyCast,enemyCounter,escapeMage,resolveCounter} from "./counterspell";
 import {companionDefense,expireCompanionShield} from "./companionReactions";
 import {cleanupZone,escapeZone,spikeTerrain,spikeCost,zonePath,zoneStart,zoneEnd,zoneEnter} from "./spellZones";
 import {componentFailure} from "@shared/rulesEngine/components";
@@ -556,13 +556,16 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine,comp
       .sort((x,y)=>x.currentHp/max(x)-y.currentHp/max(y))[0];
     if(ally){
       spend(tier);
+      const stopped=enemyCounter(b,hero,"Healing Word",tier,r,undefined,a);
       reveal(b,a,hero.id,false);
-      const healing=r.roll(npc.name+" · Healing Word → "+nameOf(b,ally),4,tier*(b.rules.edition==="2024"?2:1),Math.min(5,3+Math.floor(npc.level/4)));
-      ally.currentHp=Math.min(max(ally),ally.currentHp+healing.total);
-      if(b.deathSaves)delete b.deathSaves[ally.id];
-      if(ally.id==="player") f.hp=ally.currentHp;
-      if(ally.id===a.id)a.currentHp=ally.currentHp;
-      effect(r,nameOf(b,ally)+" recovers to "+ally.currentHp+" HP");
+      if(!stopped){
+        const healing=r.roll(npc.name+" · Healing Word → "+nameOf(b,ally),4,tier*(b.rules.edition==="2024"?2:1),Math.min(5,3+Math.floor(npc.level/4)));
+        ally.currentHp=Math.min(max(ally),ally.currentHp+healing.total);
+        if(b.deathSaves)delete b.deathSaves[ally.id];
+        if(ally.id==="player") f.hp=ally.currentHp;
+        if(ally.id===a.id)a.currentHp=ally.currentHp;
+        effect(r,nameOf(b,ally)+" recovers to "+ally.currentHp+" HP");
+      }
       if(slowed)return;
     }
   }
@@ -622,6 +625,18 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine,comp
           effect(r,"Slow · "+npc.name+" must spend the next action to complete "+spell);
           return;
         }
+      }
+    }
+    if(magic&&b.rules.edition==="2014"&&(cls!=="cleric"||seen)){
+      // A delayed spell opens this window only at completion. Conserve
+      // counters for leveled spells or a cantrip threatening a finishing blow.
+      const [dice,sides]=weapon.damage.split("d").map(Number);
+      const threatened=t.currentHp+(t.temporaryHp??0)<=dice*(sides+1)/2;
+      const priority=missile?!active(t.conditions).has("shield"):threatened&&
+        !monster.damageImmunities.includes(cls==="wizard"?"fire":"radiant");
+      if(priority&&enemyCounter(b,hero,missile?"Magic Missile":weapon.name,missile&&tier?tier:0,r,undefined,a)){
+        reveal(b,a,hero.id,false);
+        return;
       }
     }
     const parts:Part[]=[{name:weapon.name,dice:weapon.damage,magic,type:magic?(cls==="wizard"?"fire":"radiant"):damageType(weapon.name)}];
@@ -851,6 +866,8 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     if(a&&actor.type==="companion")expireCompanionShield(a);
     if(a&&actor.type==="enemy"){
       expireMageShield(a);
+      if(b.rules.edition==="2014")a.conditions=a.conditions.filter(c=>
+        !(c.id==="no_reactions"&&c.name==="Shocking Grasp"&&c.source===hero.id));
       // A cornered undead creature's Dodge expires on its own turn, even
       // when damage broke Turn Undead between initiative entries.
       a.conditions=a.conditions.filter(c=>c.source!=="cornered-undead");

@@ -233,3 +233,41 @@ test("Courage checks current distance and consciousness without deleting the fea
     assert.deepEqual(ally.conditions,[status("frightened","e")]);
   }
 });
+
+test("2014 Wisdom saves gain Slippery Mind at rogue 15 and never stack existing proficiency",()=>{
+  const b=fixture(),pc={...hero,class:"rogue",level:15};
+  function roll(h,bonus=0,id="player"){
+    const r=createResolver(()=>10);
+    partySave(b,h,r,id,"Target","wis",bonus,18,[]);
+    return r.events.find(e=>e.sides===20);
+  }
+  assert.equal(roll(pc).bonus,5);
+  assert.equal(roll({...pc,level:14}).bonus,0);
+  assert.equal(roll({...pc,proficiencies:{savingThrows:["wis"]}},5).bonus,5);
+  assert.equal(roll({...pc,class:"wizard",level:16,classFeatures:{classLevels:{wizard:1,rogue:15}}},5).bonus,5);
+  b.levels=[18];
+  const pip=companion(b);
+  pip.id="companion-pip-nimblefingers";
+  assert.equal(roll(hero,1,pip.id).bonus,7);
+  b.rules.edition="2024";
+  assert.equal(roll(pc).bonus,0);
+});
+
+test("Brave and Fey Ancestry grant only the matching 2014 saves to heroes and Inn recruits",()=>{
+  const b=fixture(),ally=companion(b);
+  function roll(race,condition,id="player"){
+    const r=createResolver(()=>7);
+    partySave(b,{...hero,race},r,id,"Target","wis",0,14,[],0,undefined,condition);
+    return r.events.find(e=>e.sides===20);
+  }
+  assert.match(roll("Lightfoot Halfling","frightened").name,/Brave/);
+  assert.equal(roll("Lightfoot Halfling","charmed").faces.length,1);
+  assert.match(roll("Elf","charmed").name,/Fey Ancestry/);
+  assert.equal(roll("Elf","frightened").faces.length,1);
+  ally.id="companion-pip-nimblefingers";
+  assert.equal(roll("human","frightened",ally.id).faces.length,2);
+  ally.id="companion-lirael-whisper";
+  assert.equal(roll("human","charmed",ally.id).faces.length,2);
+  b.rules.edition="2024";
+  assert.equal(roll("Elf","charmed").faces.length,1);
+});

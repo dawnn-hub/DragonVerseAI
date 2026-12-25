@@ -48,6 +48,7 @@ export function effectiveAC(base:number,list:Status[]=[],mageBase=base){
 export type Attack={
   actor:string;target:string;weapon:string;ac:number;mods:Modifier[];
   attacker?:Status[];defender?:Status[];close:boolean;advantages?:string[];disadvantages?:string[];
+  feralSenses?:boolean;elusive?:boolean;
   inspire?:(needed:number)=>number;parry?:()=>void;castShield?:()=>boolean;attackerSees?:boolean;defenderSees?:boolean;fearVisible?:boolean;
   mageBase?:number;cover?:0|2|5;criticalAt?:number;reaction?:"shield"|"uncanny_dodge";ignoresBlur?:boolean;
 };
@@ -92,7 +93,8 @@ export function createResolver(die:Die, rules:Rules=defaults) {
     const attackerSees=a.attackerSees??(!own.has("blinded")&&!own.has("blindness")&&!unseen(target));
     const defenderSees=a.defenderSees??(!target.has("blinded")&&!target.has("blindness")&&!unseen(own));
     if(!defenderSees)good.push("unseen attacker");
-    if(!attackerSees)bad.push("unseen target");
+    const feral=!attackerSees&&rules.edition==="2014"&&a.feralSenses;
+    if(!attackerSees&&!feral)bad.push("unseen target");
     for(const key of ["prone","restrained","poisoned","frightened","disoriented"]) if(own.has(key)) bad.push(key);
     for(const key of ["restrained","stunned","paralyzed","hold_person","petrified","unconscious"]) if(target.has(key)) good.push(key);
     if(target.has("faerie_fire")&&attackerSees) good.push("faerie fire");
@@ -100,7 +102,9 @@ export function createResolver(die:Die, rules:Rules=defaults) {
     if(target.has("blur")&&attackerSees&&!a.ignoresBlur) bad.push("blur");
     if(target.has("dodge")&&!cannotAct(target)&&defenderSees&&!target.has("restrained")&&!target.has("grappled")) bad.push("dodge");
     if(own.has("true_strike")) good.push("true strike");
-    const title=a.actor+" · "+a.weapon+" → "+a.target;
+    const elusive=rules.edition==="2014"&&a.elusive&&!cannotAct(target)&&good.length>0;
+    if(elusive)good.length=0;
+    const title=a.actor+" · "+a.weapon+" → "+a.target+(feral?" · Feral Senses":"")+(elusive?" · Elusive":"");
     const test=check(title,a.mods,own,good,bad);
     const ac=effectiveAC(a.ac,a.defender,a.mageBase)+(a.cover??0);
     const naturalCrit=test.kept>=(a.criticalAt??20);

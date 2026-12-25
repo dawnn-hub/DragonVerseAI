@@ -12,7 +12,7 @@ import {active,type createResolver,type Trace} from "@shared/rulesEngine/resolut
 import type {Character} from "@shared/schema";
 import {getSpellEffect} from "@shared/spellcasting";
 import {friendlyArea} from "./areaDamage";
-import {mountedArea,mountedSave} from "./mounted";
+import {loseMountDodge,mountedArea,mountedSave} from "./mounted";
 import {dead} from "./firstAid";
 import {monsterDamage} from "./monsterDamage";
 
@@ -258,6 +258,7 @@ function bindMount(b:Battle,hero:Character,r:Engine,z:Zone){
   if(!mountedSave(b,hero,r,z.name==="web"?"dex":"str",z.dc,cover)){
     z.boundMount=true;
     log(r,m.name+" restrained by "+z.name);
+    loseMountDodge(b,r.events);
   }
 }
 

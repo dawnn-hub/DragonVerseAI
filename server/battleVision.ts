@@ -14,6 +14,12 @@ export function observer(b:Battle){
 // Inn convention for saves without explicit ignition or fuel metadata:
 // a light equipped for use is already burning. Never light a backpack.
 export function syncSight(b:Battle,hero:Character){
+  // Derived anew even in daylight and when resuming pre-feature battles.
+  const levels=resolveCharacter(hero).levels;
+  if(b.rules.edition==="2014"&&levels.ranger>=18)b.feralSenses=true;
+  else delete b.feralSenses;
+  if(b.rules.edition==="2014"&&levels.rogue>=18)b.elusive=true;
+  else delete b.elusive;
   if(b.rules.edition!=="2014"||!b.sight?.dark)return;
   let radius=0,bright=0;
   // Multiple carried sources can have different winners in each band.
@@ -141,7 +147,11 @@ export function attackVision(b:Battle,from:Actor,to:Actor,heroId?:string){
   const size=target&&MONSTER_REGISTRY[target.template]?.size;
   const smaller=!!mount&&!!size&&(size==="Tiny"||size==="Small"||mount.large&&size==="Medium");
   const senses=perception(b,from,to);
-  return {mounted:!!mount,smaller,fearVisible:visibleFear(b,from,heroId),attackerSees:sees(b,from,to,senses),defenderSees:sees(b,to,from),parry,
+  // Neither feature supplies sight for targeting, parrying or reactions.
+  const expert=b.rules?.edition==="2014"&&b.levels?.[0]>=18;
+  const feralSenses=from.id==="player"?b.feralSenses:expert&&from.id==="companion-lirael-whisper";
+  const elusive=to.id==="player"?b.elusive:expert&&to.id==="companion-pip-nimblefingers";
+  return {feralSenses,elusive,mounted:!!mount,smaller,fearVisible:visibleFear(b,from,heroId),attackerSees:sees(b,from,to,senses),defenderSees:sees(b,to,from),parry,
     ignoresBlur:b.rules?.edition==="2014"&&(senses.blindsight||senses.trueSight)};
 }
 

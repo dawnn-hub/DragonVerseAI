@@ -92,7 +92,7 @@ export type Battle={
   summons?:{ids:string[];rounds:number;beast:string;mighty?:boolean;order?:"auto"|"focus"|"defend";target?:string;
     orders?:Record<string,{order:"auto"|"focus"|"defend";target?:string}>};
   mounts?:MountOption[];
-  mount?:MountOption&{riding:boolean;position:Hex;personal:number;movement:number;action?:"dash"|"disengage"|"dodge";changed?:boolean;prone?:boolean;paralysis?:number};
+  mount?:MountOption&{riding:boolean;position:Hex;personal:number;movement:number;action?:"dash"|"disengage"|"dodge";dodgeLost?:boolean;changed?:boolean;prone?:boolean;paralysis?:number};
 
   features?:FeatureOption[];
   effects?:Record<string,number>;
@@ -110,6 +110,8 @@ export type Battle={
     xpBreakdown:{totalXp:number;partySize:number;xpPerMember:number;monsterXp:{name:string;xp:number}[]};
   };
   courageRange?:10|30;
+  feralSenses?:boolean;
+  elusive?:boolean;
   sight?:import("./cover").SightMap;
   speed?:number;
   dashes?:number;

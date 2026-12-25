@@ -10,11 +10,11 @@ import {castSpell} from "./battleSpells";
 import {observer,sees} from "./battleVision";
 import {resolveCharacter} from "@shared/rulesEngine/character";
 import {coverBetween} from "@shared/rulesEngine/cover";
-import {playerCanReact,reactionWeapon} from "./opportunity";
+import {playerCanReact,playerCanReady,reactionWeapon} from "./opportunity";
 
 type Engine=ReturnType<typeof createResolver>;
 const available=(b:Battle)=>b.rules.edition==="2014"&&b.phase==="player"&&
-  playerCanReact(b)&&!b.frame.action&&!b.slots&&!b.ready&&!b.wild&&!b.effects?.["arcane:metamagic"];
+  playerCanReady(b)&&!b.frame.action&&!b.slots&&!b.ready&&!b.wild&&!b.effects?.["arcane:metamagic"];
 
 export function readyOptions(hero:Character,b:Battle){
   if(!available(b))return [];

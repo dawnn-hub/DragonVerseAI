@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {advanceBattle} from "../server/battleEngine.ts";
 import {INN_BOSSES} from "../shared/innBosses.ts";
+import {MONSTER_REGISTRY} from "../shared/innMonsters.ts";
+import {monsterReaction} from "../server/opportunity.ts";
+import {heroActor} from "../server/actorTurns.ts";
 const map={"0,0":5,"1,0":5,"2,0":5,"3,0":5,"0,1":5};
 const hero={id:"pc",name:"Hero",race:"human",level:8,class:"fighter",str:14,dex:12,con:12,int:10,wis:10,cha:10};
 const status=(id,source="pc")=>({id,name:id,source,duration:5});
@@ -462,19 +465,70 @@ test("empty ammunition blocks Ready and stale shots cannot stall a turn after re
   assert.equal(resumed.ready,undefined);
 });
 
-test("Inn Ready requires an available reaction for both weapons and spells, before any action or slot is spent",()=>{
+test("2014 Ready permits temporary denial but a blocked trigger cannot use a reaction",()=>{
   for(const id of ["slow","no_reactions"]){
     for(const choice of [{kind:"ready"},ready()]){
-      const b=fixture(),pc=caster();
+      const b=fixture("zombie"),pc=caster();
+      b.frame.enemies[0].position.q=3;
       b.frame.conditions.push(status(id));
+      const before=structuredClone({b,pc});
+      assert.ok(readyOptions(pc,b).some(s=>s.spell==="magic missile"));
+      assert.deepEqual({b,pc},before);
+      act(b,choice,1,pc);
+      assert.ok(b.ready&&b.frame.action&&!b.reacted);
+      assert.equal(canRelease(b,"e"),false);
+      act(b,"end",1,pc);
+      act(b,"advance",1,pc);
+      assert.equal(b.phase,"player");
+      assert.ok(!b.ready&&!b.frame.focus&&!b.opportunity&&!b.reacted);
+      assert.deepEqual(pc.spells.slotsUsed,choice.kind==="ready"?{}:{1:1});
+    }
+  }
+});
+
+test("Slow ending at turn end reopens a prepared weapon or spell after reload",()=>{
+  for(const choice of [{kind:"ready"},ready()]){
+    const pc=caster(),initial=fixture("zombie");
+    initial.frame.enemies[0].position.q=3;
+    initial.frame.conditions.push({...status("slow","e"),saveDC:14,saveType:"wis"});
+    act(initial,choice,10,pc);
+    assert.ok(initial.ready&&!initial.delayedCast);
+    const b=JSON.parse(JSON.stringify(initial));
+    act(b,"end",20,pc);
+    assert.ok(!b.frame.conditions.some(c=>c.id==="slow"));
+    act(b,"advance",1,pc);
+    assert.ok(b.opportunity?.readied);
+    act(b,answered,15,pc);
+    assert.ok(b.frame.enemies[0].currentHp<50);
+    assert.deepEqual(pc.spells.slotsUsed,choice.kind==="ready"?{}:{1:1});
+  }
+});
+
+test("a delayed Ready cannot be completed in its trigger window or recycled as a targeted cast",()=>{
+  const b=fixture("zombie"),pc=caster();
+  b.frame.focus={spellName:"Bless",spellLevel:1,roundsCast:1};
+  b.frame.conditions.push(status("bless"),status("slow","e"));
+  const events=act(b,afterAttack(ready()),11,pc);
+  assert.equal(events.filter(e=>e.kind==="roll").length,1);
+  assert.ok(events.some(e=>e.message?.includes("Ready expires")));
+  assert.ok(b.frame.action&&!b.frame.focus&&!b.ready&&!b.delayedCast&&!b.reacted);
+  assert.ok(!b.frame.conditions.some(c=>c.id==="bless"));
+  act(b,"end",1,pc);
+  act(b,"advance",1,pc);
+  assert.throws(()=>act(b,{kind:"feature",id:"finish-cast"},1,pc));
+  assert.deepEqual(pc.spells.slotsUsed,{1:1});
+});
+
+test("spent reactions, incapacity and Slow after a bonus action still prevent Ready",()=>{
+  for(const alter of [b=>{b.reacted=true},b=>b.frame.conditions.push(status("stunned")),
+    b=>{b.frame.bonus=true;b.frame.conditions.push(status("slow"))}]){
+    for(const choice of [{kind:"ready"},ready()]){
+      const b=fixture(),pc=caster();
+      alter(b);
       const before=structuredClone({b,pc});
       assert.deepEqual(readyOptions(pc,b),[]);
       assert.throws(()=>advanceBattle(b,map,pc,choice,()=>assert.fail("unexpected die")));
       assert.deepEqual({b,pc},before);
-      b.frame.conditions[0].duration=0;
-      act(b,choice,1,pc);
-      assert.ok(b.ready);
-      assert.equal(b.frame.action,true);
     }
   }
 });
@@ -500,4 +554,63 @@ test("new Slow or charm suppresses an already prepared hostile spell until the r
     assert.equal(restored.frame.enemies[0].currentHp,44);
     assert.deepEqual(pc.spells.slotsUsed,{1:1});
   }
+});
+
+const shock={kind:"cast",spell:"Shocking Grasp",tier:0,target:"e"};
+const shockCaster=()=>{const pc=caster();pc.spells.cantripsKnown.push(shock.spell);return pc;};
+const shocked=b=>b.frame.enemies[0].conditions.some(s=>s.id==="no_reactions"&&s.name===shock.spell);
+test("2014 Shocking Grasp blocks opportunity attacks even through lightning immunity, then expires on the target's turn",()=>{
+  const b=fixture("zombie"),pc=shockCaster();
+  b.monsters[0].immunities=["lightning"];
+  const reaction=b=>monsterReaction(b,b.frame.enemies[0],heroActor(b),{q:0,r:-1});
+  assert.ok(reaction(b));
+  act(b,shock,15,pc);
+  assert.equal(b.frame.enemies[0].currentHp,50);
+  assert.ok(shocked(b)&&!reaction(b));
+  assert.ok(!b.spentReactions?.length);
+  const restored=JSON.parse(JSON.stringify(b));
+  act(restored,"end",1,pc);
+  assert.ok(shocked(restored));
+  act(restored,"advance",1,pc);
+  assert.ok(!shocked(restored)&&reaction(restored));
+});
+
+test("Shocking Grasp released on entry persists across the player's turn, leaves unrelated denials alone",()=>{
+  const b=fixture("zombie"),pc=shockCaster();
+  b.frame.enemies[0].position.q=3;
+  act(b,ready(shock.spell,0),1,pc);
+  act(b,"end",1,pc);
+  act(b,"advance",1,pc);
+  assert.ok(b.opportunity.readied);
+  act(b,answered,15,pc);
+  assert.ok(shocked(b));
+  if(b.pending)act(b,{kind:"react",choice:"pass"},1,pc);
+  assert.equal(b.phase,"player");
+  assert.ok(shocked(b));
+  b.frame.enemies[0].conditions.push(status("no_reactions","other"));
+  act(b,"end",1,pc);
+  act(b,"advance",1,pc);
+  assert.ok(!shocked(b));
+  assert.ok(b.frame.enemies[0].conditions.some(s=>s.id==="no_reactions"&&s.source==="other"));
+});
+
+test("a miss or the 2024 preview cannot grant the 2014 Shocking Grasp rider",()=>{
+  for(const edition of ["2014","2024"]){
+    const b=fixture(),pc=shockCaster();
+    b.rules.edition=edition;
+    act(b,shock,edition==="2014"?1:15,pc);
+    assert.equal(shocked(b),false);
+  }
+});
+
+test("Shocking Grasp advantage requires explicit metal armor, not leather or a shield",()=>{
+  const id="test-armored-target";
+  try{
+    for(const [armorType,expected] of [["chain mail, shield",2],["studded leather, shield",1],["natural armor",1],[undefined,1]]){
+      MONSTER_REGISTRY[id]={...MONSTER_REGISTRY.goblin,id,armorType};
+      const b=fixture(id),pc=shockCaster();
+      const roll=act(b,shock,15,pc).find(e=>e.kind==="roll"&&e.sides===20);
+      assert.equal(roll.faces.length,expected);
+    }
+  }finally{delete MONSTER_REGISTRY[id];}
 });

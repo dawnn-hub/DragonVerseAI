@@ -52,6 +52,15 @@ export function playerCanReact(b:Battle){
   return b.frame.hp>0&&!b.reacted&&!blockedReaction(b,ids);
 }
 
+// 2014 Ready spends an action now and a reaction only at the trigger.
+// A temporary denial can end between them. A spent reaction cannot refresh
+// before this Ready expires. Keep the preview's existing availability rule.
+export function playerCanReady(b:Battle){
+  if(b.rules.edition!=="2014")return playerCanReact(b);
+  const ids=active(b.frame.conditions);
+  return b.frame.hp>0&&!b.reacted&&!cannotAct(ids)&&!ids.has("surprised");
+}
+
 function canSeeAndReact(b:Battle,a:Actor,mover:Actor){
   if(!a.currentHp||charmedBy(b,a,mover.id)||b.spentReactions?.includes(a.id)||coverBetween(b,a.position,mover.position)==="total")return false;
   const ids=active(a.conditions);

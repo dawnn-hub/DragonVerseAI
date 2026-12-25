@@ -48,6 +48,11 @@ export function stopFocus(b:Battle,source:string){
   delete f.focus;
 }
 
+// Only explicit armor metadata qualifies. AC, a shield, and a creature's
+// name don't establish that the target wears metal armor.
+const metalArmor=new Set(["chain shirt","scale mail","breastplate","half plate","ring mail","chain mail","splint","plate","metal"]);
+const wearsMetal=(type?:string)=>type?.split(",").some(s=>metalArmor.has(s.trim().toLowerCase().replace(/ armor$/,"")));
+
 // The shared catalog also serves legacy games. Never mutate a catalog entry
 // when applying the rules selected for a particular encounter.
 function battleEffect(name:string,edition:Battle["rules"]["edition"]):SpellEffect|null{
@@ -175,10 +180,9 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
   requireRule(bonus||!b.surged||b.rules.edition!=="2024","Action Surge cannot grant a Magic action");
   const slowed=!reacting&&!releasing&&playerSlowed(b);
   if(slowed){
-    requireRule(!hold,"Slow prevents readying a reaction");
     const blocked=slowLimit(b,bonus?"Bonus":"Action");
     if(blocked)throw new RangeError(blocked);
-    if(spell.attackType==="melee"||spell.attackType==="ranged")requireRule(!b.attacked,"Slow allows one attack per turn");
+    if(!hold&&(spell.attackType==="melee"||spell.attackType==="ranged"))requireRule(!b.attacked,"Slow allows one attack per turn");
   }
   const history=nextCast(b.rules.edition,f.casts,bonus,tier);
   if(!releasing&&!reacting)requireRule(history&&!(bonus?f.bonus:f.action||b.slots),"Casting limit reached this turn");
@@ -262,9 +266,15 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
         "Choose a separate unused slot for Counterspell");
     }
     if(!finishing&&slowed&&!bonus&&r.roll("Slow · "+name+" delayed on 11+",20).total>=11){
+      f.conditions=f.conditions.filter(s=>s.id!=="invisibility");
+      // Ready expires before next turn starts. A delayed spell cannot be
+      // held in time for that trigger or turn into an ordinary targeted cast.
+      if(hold?.phase==="prepare"){
+        log("Slow · Ready expires before "+name+" can be completed · spell wasted");
+        return true;
+      }
       b.delayedCast={command:structuredClone(c),round:b.round,source:source!,
         ...(grant?{grant}:{}),...(selected?{metamagic:selected}:{})};
-      f.conditions=f.conditions.filter(s=>s.id!=="invisibility");
       log("Slow · use your next turn’s action to complete "+name+" or lose the spell");
       return true;
     }
@@ -528,15 +538,24 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
       const attack=spell.attackType==="melee"||spell.attackType==="ranged";
       if(attack){
         const vision=attackVision(b,self,a);
+        const shock=b.rules.edition==="2014"&&name==="shocking grasp";
         if(!releasing&&!reacting)declareAttack(b,r.events,spell.attackType==="melee"?a.id:undefined);
         const hit=r.attack({...vision,castShield:()=>mageShield(b,hero,a,r,releasing?undefined:c.counterTier),parry:spell.attackType==="melee"?vision.parry:undefined,actor:hero.name,weapon:label,target:def.name,ac:def.ac,cover,close:feet(b.position,a.position)<=5,
           mods:[{name:ability,value:mod},{name:"Proficiency",value:prof},{name:"Equipment",value:gear.spellAttackBonus}],attacker:f.conditions,defender:a.conditions,
+          advantages:shock&&wearsMetal(m?.armorType)?["Metal armor"]:undefined,
           disadvantages:[...grapplePenalty(b.rules.edition,f.conditions,a.id),...(spell.attackType==="ranged"&&threatened?["enemy within 5 ft"]:[])]});
         if(releasing||reacting)breakHiding(b);
         f.conditions=f.conditions.filter(s=>s.id!=="true_strike"&&s.id!=="invisibility");
         self.conditions=f.conditions;
         if(!hit.hit)continue;
         critical=hit.critical;
+        // The hit itself denies reactions, even against lightning immunity.
+        // Expire on this creature's turn, independently of Turn Undead.
+        if(shock){
+          a.conditions=a.conditions.filter(s=>s.id!=="no_reactions"||s.name!=="Shocking Grasp"||s.source!==hero.id);
+          a.conditions.push({id:"no_reactions",name:"Shocking Grasp",source:hero.id,duration:-1});
+          log(def.name+" · Shocking Grasp · no reactions until the start of its next turn");
+        }
       }
       const expression=plant&&b.rules.edition==="2014"?String(dice.dice*dice.sides+dice.bonus):name==="magic missile"?
         b.rules.edition==="2014"?String(missile??=r.roll("Magic Missile · force per dart",4,1,1).total):"1d4+1":name==="scorching ray"?"2d6":name==="eldritch blast"?"1d10":

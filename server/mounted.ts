@@ -120,7 +120,16 @@ export function mountedStart(b:Battle){
     delete m.prone;
   }
   delete m.action;
+  delete m.dodgeLost;
   delete m.changed;
+}
+// 2014 Dodge ends on incapacitation or zero speed. Keep the action spent
+// even if the condition ends before the start of the mount's next turn.
+export function loseMountDodge(b:Battle,events:Trace){
+  const m=b.mount;
+  if(b.rules.edition!=="2014"||m?.action!=="dodge"||m.dodgeLost)return;
+  m.dodgeLost=true;
+  events.push({kind:"effect",message:m.name+" · Dodge ends"});
 }
 export function mountedStep(b:Battle){
   const m=b.mount;
@@ -149,6 +158,7 @@ export function mountedCommand(hero:Character,b:Battle,c:Extract<Command,{kind:"
     m.action=c.action;
     if(c.action==="dash"){b.movement-=m.speed;m.movement=b.movement}
     log(m.name+" · "+c.action);
+    if(b.spellZone?.boundMount)loseMountDodge(b,events);
     return;
   }
   if(m?.changed)throw new RangeError("Mount or dismount only once on your turn");
@@ -224,7 +234,7 @@ function mountConditions(b:Battle){
   const m=b.mount!,conditions:Frame["conditions"]=[];
   const add=(id:string)=>conditions.push({id,name:id,source:mountId,duration:-1});
   if(b.spellZone?.boundMount)add("restrained");
-  if(m.action==="dodge")add("dodge");
+  if(m.action==="dodge"&&!m.dodgeLost)add("dodge");
   if(m.untrainedBarding)add("armor_penalty");
   if(m.paralysis)add("paralyzed");
   if(m.prone)add("prone");
@@ -255,12 +265,15 @@ export function mountedHit(b:Battle,hero:Character,r:Engine,loss:number,proneDC?
   if(m.hp&&claws&&!mountedSave(b,hero,r,"con",10,0)){
     m.paralysis=10;
     r.events.push({kind:"effect",message:m.name+" paralyzed by ghoul claws"});
+    loseMountDodge(b,r.events);
   }
   mountedCheck(b,hero,r);
 }
 export function mountedEnd(b:Battle,hero:Character,r:Engine){
   const m=b.mount;
   if(!m?.hp||!m.paralysis)return;
+  // Includes saved turns from before the Dodge marker was recorded.
+  loseMountDodge(b,r.events);
   if(--m.paralysis>0&&!mountedSave(b,hero,r,"con",10,0))return;
   delete m.paralysis;
   r.events.push({kind:"effect",message:m.name+" · paralysis ends"});

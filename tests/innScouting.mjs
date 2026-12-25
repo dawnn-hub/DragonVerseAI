@@ -178,3 +178,46 @@ test("blindsight can locate a hidden creature but does not skip discovery, ties 
   assert.ok(sees(b,foe,observer(b)));
   assert.equal(searchScenario("bandit",[torch],"2024").search([10]).found,true);
 });
+
+test("Feral Senses removes only unseen attack disadvantage, even on a resumed ranger turn",()=>{
+  for(const [level,edition,expert] of [[17,"2014",false],[18,"2014",true],[18,"2024",false]]){
+    const {b,hero,act}=scenario("ranger",level);
+    b.rules.edition=edition;
+    b.sight.rows[0]="....";
+    const foe=b.frame.enemies[0];
+    foe.conditions=[{id:"invisible",duration:2,source:"g",name:"Invisible"}];
+    const result=act({kind:"strike",target:"g"},4);
+    const rolled=result.events.find(e=>e.sides===20);
+    assert.equal(rolled.faces.length,expert?1:2);
+    assert.equal(rolled.name.includes("Feral Senses"),expert);
+    assert.equal(sees(b,observer(b),foe),false);
+    assert.equal(attackVision(b,observer(b),foe).attackerSees,false);
+    assert.ok(!featureOptions(hero,b).some(o=>o.id==="scout:study:g"));
+  }
+});
+
+test("Elusive checks rogue levels, incapacity and defender identity without granting sight",()=>{
+  const {b,hero}=scenario("rogue",18);
+  const foe=b.frame.enemies[0];
+  foe.conditions=[{id:"invisible",duration:2}];
+  const attack=(to,own=[])=>{
+    const r=createResolver(()=>4);
+    r.attack({...attackVision(b,foe,to),actor:"Foe",weapon:"Dagger",target:"Hero",ac:16,
+      close:true,attacker:own,defender:to.conditions,mods:[],advantages:["Pack Tactics"]});
+    return r.events.find(e=>e.sides===20);
+  };
+  syncSight(b,hero);
+  assert.equal(attack(observer(b)).faces.length,1);
+  assert.match(attack(observer(b)).name,/Elusive/);
+  assert.equal(sees(b,observer(b),foe),false);
+  assert.match(attack(observer(b),[{id:"poisoned",duration:1}]).name,/disadvantage/);
+  b.frame.conditions=[{id:"stunned",duration:1}];
+  assert.equal(attack(observer(b)).faces.length,2);
+  b.frame.conditions=[];
+  syncSight(b,{...hero,classFeatures:{classLevels:{rogue:17,fighter:1}}});
+  assert.equal(attack(observer(b)).faces.length,2);
+  assert.equal(attack({...observer(b),id:"companion-pip-nimblefingers"}).faces.length,1);
+  b.rules.edition="2024";
+  syncSight(b,hero);
+  assert.equal(attack(observer(b)).faces.length,2);
+});

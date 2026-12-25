@@ -415,6 +415,62 @@ console.log("Redirected Shield pause/resume and full-length mount injury persist
   }
 }
 console.log("Dismounted movement and targeting, and Mule Sure-Footed saves passed");
+// Losing Dodge is permanent for that action, even if the rider releases
+// concentration or the mount shakes off paralysis before the next attack.
+function mountDexDice(b,pc){
+  const r=createResolver(()=>10);
+  mountedSave(b,pc,r,"dex",10,0);
+  return r.events.find(e=>e.kind==="roll").faces.length;
+}
+for(const dodgeFirst of [true,false]){
+  const {pc,b,run}=setup();
+  Object.assign(pc,{class:"druid",wis:16,spells:{prepared:["Entangle"],slotsMax:{1:4},slotsUsed:{}}});
+  run(mount);
+  if(dodgeFirst){
+    run(order("dodge"));
+    assert.equal(mountDexDice(b,pc),2);
+  }
+  run({kind:"cast",spell:"Entangle",tier:1,target:"ground",center:at(1)});
+  assert.equal(b.spellZone.boundMount,true);
+  if(!dodgeFirst)run(order("dodge"));
+  const loaded=JSON.parse(JSON.stringify(b));
+  advanceBattle(loaded,terrain,pc,{kind:"dropFocus"},()=>1);
+  assert.equal(currentSpeed(loaded),60);
+  assert.equal(mountDexDice(loaded,pc),1);
+  assert.equal(loaded.mount.action,"dodge");
+  assert.throws(()=>advanceBattle(loaded,terrain,pc,order("dash"),()=>1),/Mount action unavailable/);
+  mountedStart(loaded);
+  advanceBattle(loaded,terrain,pc,order("dodge"),()=>1);
+  assert.equal(mountDexDice(loaded,pc),2);
+}
+{
+  const {b,run}=hazard("web",3);
+  run(order("dodge"));
+  const entry=run({kind:"move",to:at(4)},1);
+  assert.deepEqual(b.position,at(1));
+  assert.equal(b.spellZone.boundMount,true);
+  assert.equal(entry.events.filter(e=>e.message==="Riding Horse · Dodge ends").length,1);
+  run({kind:"dropFocus"});
+  b.frame.enemies[0].position=at(0);
+  run({kind:"end"});
+  const attack=run({kind:"advance"},10);
+  assert.equal(attack.events.find(e=>e.kind==="roll"&&e.sides===20).faces.length,1);
+  assert.equal(b.mount.hp,5);
+}
+{
+  const {b,pc,run}=ridden("ghoul");
+  run(order("dodge"));
+  mountedHit(b,pc,createResolver(()=>1),4,undefined,true);
+  assert.equal(b.mount.paralysis,10);
+  assert.throws(()=>run({kind:"move",to:at(4)}),/paralyzed/);
+  const loaded=JSON.parse(JSON.stringify(b));
+  advanceBattle(loaded,terrain,pc,{kind:"end"},s=>s);
+  assert.equal(loaded.mount.paralysis,undefined);
+  assert.equal(loaded.mount.action,"dodge");
+  assert.equal(mountDexDice(loaded,pc),1);
+  assert.equal(loaded.reacted??false,false);
+}
+console.log("Lost mount Dodge stays spent through recovery, reload and the next enemy turn");
 import {planEnemySpell,applyEnemySpell} from "../server/enemySpells.ts";
 {
   const {pc,b,run}=ridden("mage",true);

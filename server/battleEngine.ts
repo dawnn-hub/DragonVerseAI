@@ -20,7 +20,7 @@ import {defeated} from "./firstAid";
 import {getRacialTraits,RACE_DARKVISION} from "@shared/schema";
 import {approachesFear,syncSight,syncCourage,attackVision,observer,threatens} from "./battleVision";
 import {weaponHit,finishHit} from "./divineSmite";
-import {playerCanReact,rangedTrigger,reactionWeapon,reveal} from "./opportunity";
+import {playerCanReady,rangedTrigger,reactionWeapon,reveal} from "./opportunity";
 import {specialAttack} from "./shove";
 import {checkGrip,release,needsBothHands,escapeGrip} from "./grapple";
 import {sightMap,requirePath,crossesForce} from "@shared/rulesEngine/cover";
@@ -338,7 +338,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
         events=r.events;
       }else if(c.kind==="ready"){
         requireRule(!b.ready,"Already holding a readied action");
-        requireRule(!f.action&&!b.slots&&playerCanReact(b),"Action or reaction already spent or unavailable");
+        requireRule(!f.action&&!b.slots&&playerCanReady(b),"Action or reaction already spent or unavailable");
         const {name,reach}=c.range?rangedTrigger(b,hero,c.range):reactionWeapon(b,hero);
         requireRule(!c.trigger||b.rules.edition==="2014","This trigger requires 2014 rules");
         b.ready={weapon:name,reach,...(c.trigger?{trigger:c.trigger}:{}),...(c.range?{ranged:true}:{})};

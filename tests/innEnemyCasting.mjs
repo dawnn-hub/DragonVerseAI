@@ -982,3 +982,85 @@ test("Mage respects shared slot exhaustion, total cover, eligible targets, previ
   b.sight={q:0,r:0,rows:["...#...."]};
   assert.notEqual(plan(),"Slow");
 });
+
+function companionCaster(wizard=false){
+  const state=setup(),{b,ally}=state;
+  ally.id=wizard?"companion-eldric-stormweaver":"companion-sister-solara";
+  b.initiative.combatants[1]={...b.initiative.combatants[1],id:ally.id,name:wizard?"Eldric":"Solara"};
+  b.partyResources={[ally.id]:{used:{}}};
+  b.initiative.currentIndex=1;
+  return state;
+}
+
+test("Mage checks the actual Healing Word caster before reveal and leaves the cleric a cantrip",()=>{
+  for(const reason of ["in range","hidden caster","distant player","too far","spent","preview","slowed","force"]){
+    const {b,pc,mage,ally,run}=companionCaster();
+    b.frame.hp=1;
+    const invisible={id:"invisibility",duration:4,source:pc.id,name:"Invisibility"};
+    if(reason==="in range")ally.position.q=-5;
+    if(reason==="hidden caster")ally.conditions.push(invisible);
+    if(reason==="distant player")b.position.q=-6;
+    if(reason==="too far")ally.position.q=-6;
+    if(reason==="spent")b.spentReactions=[mage.id];
+    if(reason==="preview")b.rules.edition="2024";
+    if(reason==="slowed")ally.conditions.push({id:"slow",duration:4,source:mage.id,name:"Slow"});
+    if(reason==="force"){
+      b.frame.focus={spellName:"wall of force",spellLevel:5,roundsCast:1};
+      b.spellZone={name:"wall of force",tier:5,center:mage.position,rounds:100,dc:14,entered:[],wall:{shape:"sphere",radius:5}};
+    }
+    const events=run();
+    const stopped=["in range","distant player","slowed"].includes(reason);
+    assert.equal(events.some(e=>e.message?.includes("Healing Word interrupted")),stopped,reason);
+    assert.equal(b.frame.hp===1,stopped,reason);
+    assert.equal(b.effects?.["mage:mage-id:3"]??0,Number(stopped),reason);
+    assert.deepEqual(b.partyResources[ally.id].used,{1:1},reason);
+    if(stopped)assert.equal(mage.currentHp<40,reason!=="slowed",reason);
+    assert.equal(!!b.reacted,false);
+  }
+});
+
+test("Eldric may guard his own missiles with a separate reaction and spell slot",()=>{
+  for(const canGuard of [true,false]){
+    const {b,mage,ally,run}=companionCaster(true);
+    mage.currentHp=9;
+    if(!canGuard)b.levels=[4,4];
+    const events=run();
+    assert.equal(events.some(e=>e.message?.includes("Counterspell interrupted")),canGuard);
+    assert.equal(events.some(e=>e.message?.includes("Magic Missile interrupted")),!canGuard);
+    assert.deepEqual(b.partyResources[ally.id].used,canGuard?{1:1,3:1}:{1:1});
+    assert.deepEqual(b.spentReactions,canGuard?[mage.id,ally.id]:[mage.id]);
+    assert.equal(b.effects["mage:mage-id:3"],1);
+    assert.equal(mage.currentHp,canGuard?3:9);
+    assert.equal(!!b.reacted,false);
+  }
+});
+
+test("a delayed companion missile opens one interruption after reload without spending twice",()=>{
+  const {b,mage,ally,pc,run}=companionCaster(true);
+  b.levels=[4,4];
+  mage.currentHp=9;
+  ally.conditions.push({id:"slow",duration:4,source:mage.id,name:"Slow"});
+  run({kind:"advance"},()=>11);
+  assert.equal(b.companionCasts[ally.id].spell,"Magic Missile");
+  assert.equal(b.effects?.["mage:mage-id:3"],undefined);
+  const saved=JSON.parse(JSON.stringify(b));
+  saved.round++;
+  saved.initiative.currentIndex=1;
+  const {events}=advanceBattle(saved,{"0,0":5,"1,0":5,"7,0":5},pc,{kind:"advance"},()=>1);
+  assert.equal(events.filter(e=>e.message?.includes("Magic Missile interrupted")).length,1);
+  assert.equal(saved.companionCasts,undefined);
+  assert.deepEqual(saved.partyResources[ally.id].used,{1:1});
+  assert.equal(saved.effects["mage:mage-id:3"],1);
+  assert.equal(saved.frame.enemies[0].currentHp,9);
+});
+
+test("a Mage conserves Counterspell against ordinary cantrips but interrupts a lethal Sacred Flame",()=>{
+  for(const hp of [40,5]){
+    const {b,mage,run}=companionCaster();
+    mage.currentHp=hp;
+    const events=run();
+    assert.equal(events.some(e=>e.message?.includes("Sacred Flame interrupted")),hp===5);
+    assert.equal(b.effects?.["mage:mage-id:3"]??0,Number(hp===5));
+    assert.equal(mage.currentHp,hp===5?5:38);
+  }
+});

@@ -23,7 +23,7 @@ const mage=(b:Battle,a:Actor)=>b.monsters.some(m=>m.id===a.id&&m.template==="mag
 // during the Mage's own turn. It ends before the next creature acts.
 const stepped=(b:Battle,a:Actor)=>b.effects?.["mage:"+a.id+":step"]===b.round&&
   b.initiative.combatants[b.initiative.currentIndex]?.id===a.id;
-const within=(b:Battle,a:Actor,feet:number)=>hexDistance(a.position,b.position)*5<=feet&&!crossesForce(b,a.position,b.position);
+const within=(b:Battle,a:Actor,feet:number,origin=b.position)=>hexDistance(a.position,origin)*5<=feet&&!crossesForce(b,a.position,origin);
 // Per-actor expenditure is part of the persisted battle. Counterspell and
 // Fireball draw from the same three third-level slots.
 const slot=(a:Actor,tier:number)=>"mage:"+a.id+":"+tier;
@@ -116,14 +116,14 @@ function guardReaction(b:Battle,hero:Character,r:Engine,a:Actor,spell:string,tie
   return companionCounter(b,hero,r,a,spell,tier);
 }
 
-export function enemyCounter(b:Battle,hero:Character,name:string,tier:number,r:Engine,counterTier?:number){
+export function enemyCounter(b:Battle,hero:Character,name:string,tier:number,r:Engine,counterTier?:number,caster=observer(b)){
   if(b.rules.edition!=="2014")return false;
   for(const a of b.frame.enemies){
     if(!mage(b,a)||!a.currentHp||stepped(b,a)||b.spentReactions?.includes(a.id))continue;
     const counter=counterSlot(b,a,tier);
     if(!counter)continue;
     const ids=active(a.conditions);
-    if(blockedReaction(b,ids)||!within(b,a,60)||!sees(b,a,observer(b)))continue;
+    if(blockedReaction(b,ids)||!within(b,a,60,caster.position)||!sees(b,a,caster))continue;
     spend(b,a,counter);
     (b.spentReactions??=[]).push(a.id);
     const interrupted=guardReaction(b,hero,r,a,"Counterspell",counter,counterTier);
