@@ -1,3 +1,4 @@
+import {innHalflingLucky} from "./innHalflingLucky";
 import {expireWebFire,binding,cleanupZone,footprint,restrain,webWalker} from "./zoneRestraints";
 export {escapeZone,cleanupZone} from "./zoneRestraints";
 import {observer,sees,visibleFear} from "./battleVision";
@@ -5,14 +6,14 @@ import {coverBetween,crossesForce,obscureRadius} from "@shared/rulesEngine/cover
 import {getHexNeighbors,hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {getAbilityMod} from "@shared/combatStats";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
-import {key,type Battle,type ForceWall} from "@shared/rulesEngine/battle";
+import {key,type Battle,type ForceWall,freedomMoving} from "@shared/rulesEngine/battle";
 import {innParty} from "@shared/innParty";
 import {NPC_CLASS_TEMPLATES,getScaledAbilityScores} from "@shared/npcCompanions";
-import {active,type createResolver,type Trace} from "@shared/rulesEngine/resolution";
+import {active,revivalPenalty,type createResolver,type Trace} from "@shared/rulesEngine/resolution";
 import type {Character} from "@shared/schema";
 import {getSpellEffect} from "@shared/spellcasting";
 import {friendlyArea} from "./areaDamage";
-import {loseMountDodge,mountedArea,mountedSave} from "./mounted";
+import {loseMountDodge,mountBound,mountedArea,mountedSave} from "./mounted";
 import {dead} from "./firstAid";
 import {guardianStep} from "./guardianDamage";
 import {monsterDamage} from "./monsterDamage";
@@ -66,6 +67,7 @@ export function checkWitchBolt(b:Battle,events:Trace,otherAction=false){
 // Difficult terrain from multiple sources does not stack. Keep the
 // generated encounter map immutable and leave blocked cells unchanged.
 export function spikeCost(b:Battle,to:Hex,base:number,id="player"){
+  if(freedomMoving(b,id))return base?5:0;
   if(base&&b.iceStorms?.some(s=>hexDistance(s.center,to)<=4&&coverBetween(b,s.center,to)!=="total"))
     return Math.max(base,10);
   const z=current(b);
@@ -73,10 +75,11 @@ export function spikeCost(b:Battle,to:Hex,base:number,id="player"){
   return base&&z&&difficult(z)&&inside(z,to)&&coverBetween(b,z.center,to)!=="total"?Math.max(base,10):base;
 }
 export function spikeTerrain(b:Battle,map:Record<string,number>,id="player"){
-  const z=current(b);
+  const z=current(b),freedom=freedomMoving(b,id);
+  if(freedom)map=Object.fromEntries(Object.entries(map).map(([cell,cost])=>[cell,cost?5:0]));
   // Hail is independent of concentration. Overlay it even when the mover
   // hasn't recognized Spike Growth, without exposing the hidden spikes.
-  if(b.iceStorms?.length){
+  if(!freedom&&b.iceStorms?.length){
     map={...map};
     for(const {center} of b.iceStorms){
       for(let q=center.q-4;q<=center.q+4;q++)for(let r=center.r-4;r<=center.r+4;r++){
@@ -97,11 +100,11 @@ export function spikeTerrain(b:Battle,map:Record<string,number>,id="player"){
     }
     return accessible;
   }
-  if(!z||!difficult(z)||z.unaware?.includes(id)||z.name==="web"&&webWalker(b,id))return map;
+  if(freedom||!z||!difficult(z)||z.unaware?.includes(id)||z.name==="web"&&webWalker(b,id))return map;
   const costs={...map};
   for(let q=z.center.q-4;q<=z.center.q+4;q++)for(let r=z.center.r-4;r<=z.center.r+4;r++){
     const to={q,r},k=key(to);
-    if(map[k])costs[k]=spikeCost(b,to,map[k]);
+    if(map[k])costs[k]=spikeCost(b,to,map[k],id);
   }
   return costs;
 }
@@ -131,7 +134,7 @@ export function zonePath(b:Battle,id:string,path:Hex[],map:Record<string,number>
   }
   if(z?.name!==guardians||!prior||z.exempt?.includes(id)||id==="player")return path;
   for(let i=0;i<path.length;i++){
-    const reduced=inside(z,prior)&&!protectedFromAura(b,z,id,prior);
+    const reduced=!freedomMoving(b,id)&&inside(z,prior)&&!protectedFromAura(b,z,id,prior);
     spent+=map[key(path[i])]??5;
     if(spent>(reduced?Math.floor(budget/2):budget))return path.slice(0,i);
     prior=path[i];
@@ -209,7 +212,9 @@ export function hiddenSpikes(b:Battle,r:Engine,z:Zone,heroId:string,witnesses?:s
     const bonus=monster?.skills?.perception??getAbilityMod(wis);
     const ids=active(a.conditions),label=def?.name??npc?.name??a.id;
     const fear=visibleFear(b,a,heroId),low=ids.has("poisoned")||fear;
-    const check=r.roll(label+" · spot Spike Growth DC "+z.dc+(fear?" · frightened":""),20,low?2:1,bonus,low?"low":"sum");
+    const penalty=b.rules.edition==="2014"?revivalPenalty(a.conditions):0;
+    const check=r.roll(label+" · spot Spike Growth DC "+z.dc+(fear?" · frightened":"")+
+      (penalty?" · Raise Dead −"+penalty:""),20,low?2:1,bonus-penalty,low?"low":"sum",innHalflingLucky(b,a.id));
     if(check.total<z.dc)concealed.push(a.id);
     log(r,label+(check.total>=z.dc?" spotted the spikes":" did not recognize the hazard"));
   }
@@ -255,7 +260,7 @@ export function castZone(b:Battle,hero:Character,r:Engine,name:string,tier:numbe
 // without consuming the rider’s action or changing their own conditions.
 function bindMount(b:Battle,hero:Character,r:Engine,z:Zone){
   const m=b.mount;
-  if(!m?.hp||!footprint(z,m.position))return;
+  if(!m?.hp||!footprint(z,m.position)||freedomMoving(b,mountId))return;
   const cover=coverBetween(b,z.center,m.position);
   if(cover==="total")return;
   if(!mountedSave(b,hero,r,z.name==="web"?"dex":"str",z.dc,cover)){
@@ -284,12 +289,13 @@ export function zoneStart(b:Battle,hero:Character,r:Engine,id:string,opening=fal
   }
   if(z.name==="web"){
     expireWebFire(b,z);
-    if(id==="player"&&b.mount?.hp){
+    if(id===(b.mount?.independent?mountId:"player")&&b.mount?.hp){
       const p=b.mount.position;
       if(!footprint(z,p))delete z.boundMount;
       if(z.burning?.[key(p)])mountedArea(b,hero,r,{...getSpellEffect("Web")!,save:undefined,
         damage:{dice:2,sides:4,type:"fire"}},r.roll("Burning Web",4,2).total,z.dc,0);
       bindMount(b,hero,r,z);
+      if(id===mountId)return;
     }
     const p=position(b,id);
     if(p&&z.burning?.[key(p)]&&!dead(b,id)){
@@ -306,24 +312,27 @@ export function zoneStart(b:Battle,hero:Character,r:Engine,id:string,opening=fal
   if(z.name===wall||z.name==="entangle"||z.name===spikes||obscureRadius(z.name,z.tier))return;
   if(z.name===witch){checkWitchBolt(b,r.events);return;}
   if(z.name!==bonfire&&z.name!==sphere&&z.name!==lightning){
-    if(id==="player")damage(b,hero,r,z,mountId);
+    if(id==="player"&&!b.mount?.independent)damage(b,hero,r,z,mountId);
     damage(b,hero,r,z,id);
   }
 }
 
-export function zoneEnter(b:Battle,hero:Character,r:Engine,id:string,prior:Hex,teleported=false){
+export function zoneEnter(b:Battle,hero:Character,r:Engine,id:string,prior:Hex,teleported=false,includeMount=true){
   const z=current(b),p=position(b,id);
   if(!teleported)guardianStep(b,r,id,prior);
   if(z&&(z.name===wall||obscureRadius(z.name,z.tier)))return;
   // A normal riding step moves both creatures. Teleporting the rider
   // leaves the mount behind. Do not let a queued path cross the remaining
   // hexes after the mount falls or becomes restrained on this edge.
-  if(z&&id==="player"&&!teleported&&b.mount?.riding&&b.mount.hp&&key(b.mount.position)===key(b.position)){
+  if(z&&id==="player"&&!teleported&&includeMount&&b.mount?.riding&&b.mount.hp&&key(b.mount.position)===key(b.position)){
     if(z.name==="web"){
-      if(z.turn===b.round+":player"&&!footprint(z,prior))bindMount(b,hero,r,z);
+      if(z.turn===b.round+":"+(b.mount.independent?mountId:"player")&&!footprint(z,prior))bindMount(b,hero,r,z);
     }else if(!binding(z.name))zoneEnter(b,hero,r,mountId,prior);
-    if(!b.mount.hp||z.boundMount)b.walk?.splice(1);
+    if(z.name==="web"&&!footprint(z,b.mount.position))delete z.boundMount;
+    if(!b.mount.hp||mountBound(b))b.walk?.splice(1);
   }
+  if(z?.name==="web"&&id===mountId&&b.mount?.independent&&z.turn===b.round+":"+mountId&&!footprint(z,prior))
+    return bindMount(b,hero,r,z);
   if(z&&binding(z.name))return restrain(b,hero,r,id,prior);
   if(z?.name===witch){checkWitchBolt(b,r.events);return;}
   if(!z||z.name===sphere||z.name===lightning||z.name===hadar||!p||z.entered.includes(id))return;
@@ -347,7 +356,7 @@ export function zoneEnd(b:Battle,hero:Character,r:Engine,id:string){
   const z=current(b);
   if(!z||(z.name!==bonfire&&z.name!==sphere&&z.name!==hadar)||z.entered.includes("end:"+id))return;
   z.entered.push("end:"+id);
-  if(id==="player")damage(b,hero,r,z,mountId,true);
+  if(id==="player"&&!b.mount?.independent)damage(b,hero,r,z,mountId,true);
   damage(b,hero,r,z,id,true);
 }
 

@@ -1,3 +1,4 @@
+import {innHalflingLucky} from "./innHalflingLucky";
 import {guidedTotal} from "./guidance";
 import {crossesForce} from "@shared/rulesEngine/cover";
 import {observer,visibleFear} from "./battleVision";
@@ -38,12 +39,12 @@ export function needsBothHands(hero:Character){
     .test([w.name,w.properties].join(" "));
 }
 
-function abilityCheck(r:Engine,label:string,bonus:number,conditions:Set<string>,advantage=false){
+function abilityCheck(r:Engine,label:string,bonus:number,conditions:Set<string>,advantage=false,halflingLucky=false){
   const penalty=conditions.has("armor_penalty");
   const bad=penalty||conditions.has("poisoned")||conditions.has("frightened");
   if(penalty)label+=" · untrained armor"+(advantage?" (advantage cancelled)":"");
   const mode=bad===advantage?"sum":bad?"low":"high";
-  return r.roll(label,20,mode==="sum"?1:2,bonus,mode).total;
+  return r.roll(label,20,mode==="sum"?1:2,bonus,mode,halflingLucky).total;
 }
 
 // Both the 2014 Shove/Grapple contests and attempts to escape use
@@ -60,7 +61,7 @@ function athletics(b:Battle,hero:Character,r:Engine){
   const skills=(hero.skills??{}) as Record<string,{proficient?:boolean;expertise?:boolean}>;
   const skill=skills.athletics??skills.Athletics;
   const bonus=getAbilityMod(hero.str)+getProficiencyBonus(hero.level)*(skill?.expertise?2:skill?.proficient?1:0);
-  return abilityCheck(r,hero.name+" · Athletics",bonus,physicalChecks(b,hero),b.frame.raging);
+  return abilityCheck(r,hero.name+" · Athletics",bonus,physicalChecks(b,hero),b.frame.raging,innHalflingLucky(b,"player",hero));
 }
 
 function resist(m:MonsterRegistryEntry,ids:Set<string>,r:Engine){
@@ -156,7 +157,7 @@ function defendGrip(b:Battle,hero:Character,r:Engine){
   };
   const str=score("Athletics",hero.str),dex=score("Acrobatics",hero.dex);
   if(str>=dex||b.frame.raging&&str+3>=dex)return athletics(b,hero,r);
-  return abilityCheck(r,hero.name+" · Acrobatics",dex,physicalChecks(b,hero));
+  return abilityCheck(r,hero.name+" · Acrobatics",dex,physicalChecks(b,hero),false,innHalflingLucky(b,"player",hero));
 }
 
 // A zombie can use its free hand to pin a prone adventurer for nearby

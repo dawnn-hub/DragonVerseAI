@@ -10,13 +10,18 @@ type Check={reason?:string;legacyPouch?:boolean;consume?:Item;diamondGp?:number;
 const key=(s:unknown)=>String(s??"").toLowerCase().trim().replace(/[-_]+/g," ");
 const costs:Record<string,{name:string;match:RegExp;gp:number;consume?:boolean}>={
   revivify:{name:"diamonds",match:/^diamonds?$/,gp:300,consume:true},
+  "raise dead":{name:"a diamond",match:/^diamonds?$/,gp:500,consume:true},
   "chromatic orb":{name:"diamond",match:/^diamond$/,gp:50},
   "stoneskin":{name:"diamond dust",match:/^diamond dust$/,gp:100,consume:true},
+  "greater restoration":{name:"diamond dust",match:/^diamond dust$/,gp:100,consume:true},
   "circle of death":{name:"powdered black pearl",match:/^(powdered black pearl|black pearl (dust|powder)|crushed black pearl|powder of a crushed black pearl)$/,gp:500}
 };
 const extras:Record<string,{v?:boolean;s?:boolean;m?:string}>={
   "guardian of faith":{v:true},
+  "raise dead":{v:true,s:true,m:"a diamond"},
   "protection from poison":{v:true,s:true},
+  darkvision:{v:true,s:true,m:"dried carrot or an agate"},
+  "freedom of movement":{v:true,s:true,m:"a leather strap"},
   "circle of death":{v:true,s:true,m:"powdered black pearl"},
   "finger of death":{v:true,s:true},"power word stun":{v:true},"power word kill":{v:true},
   "darkness":{v:true,m:"bat fur and pitch or coal"},"fog cloud":{v:true,s:true},
@@ -44,7 +49,7 @@ function gold(item:Item){
 // that pays the cost, then the fewest stones, then stable inventory order.
 // The map stores only subtotals below 300 gp, in integer copper pieces.
 // Split large stacks into binary chunks instead of iterating every gem.
-function diamondPayment(carried:Item[],cost:{gp:number;match:RegExp}):Check{
+function diamondPayment(carried:Item[],cost:{name:string;gp:number;match:RegExp}):Check{
   type Step={item:Item;count:number;total:number;stones:number;prev?:Step};
   const limit=cost.gp*100;
   const partial=new Map<number,Step|undefined>([[0,undefined]]);
@@ -69,7 +74,7 @@ function diamondPayment(carried:Item[],cost:{gp:number;match:RegExp}):Check{
       }
     }
   }
-  if(!best)return {reason:"Requires diamonds worth "+cost.gp+" gp"};
+  if(!best)return {reason:"Requires "+cost.name+" worth "+cost.gp+" gp"};
   const counts=new Map<Item,number>();
   for(let step:Step|undefined=best;step;step=step.prev)
     counts.set(step.item,(counts.get(step.item)??0)+step.count);
@@ -116,14 +121,22 @@ export function checkComponents(hero:Character,b:ComponentState,spell:string,opt
   const cost=costs[name];
   if(cost){
     if(hands>=2)return {reason:"Free a hand to use "+cost.name};
-    if(name==="revivify")return diamondPayment(carried,cost);
-    const item=carried.find(i=>usable(i)&&cost.match.test(key(i.name).replace(/\s*\([0-9]+\s*gp\)$/, ""))&&gold(i)>=cost.gp);
+    if(name==="revivify"||name==="greater restoration")return diamondPayment(carried,cost);
+    const sufficient=(i:Item)=>usable(i)&&cost.match.test(key(i.name).replace(/\s*\([0-9]+\s*gp\)$/, ""))&&gold(i)>=cost.gp;
+    const item=name==="raise dead"?carried.filter(i=>Number.isSafeInteger(i.quantity??1)&&sufficient(i))
+      .sort((a,b)=>gold(a)-gold(b))[0]:carried.find(sufficient);
     if(!item)return {reason:"Requires "+cost.name+" worth "+cost.gp+" gp"};
     return cost.consume?{consume:item}:{};
   }
   if(heldFocus||wornSymbol)return {};
   if(hands>=2)return {reason:"Free a hand to access spell components"};
-  const supply=(i:Item)=>key(i.name)==="component pouch"||focus(i)||key(i.name)===key(material);
+  const supply=(i:Item)=>{
+    const item=key(i.name);
+    return item==="component pouch"||focus(i)||item===key(material)||
+      name==="darkvision"&&["dried carrot","pinch of dried carrot","agate"].includes(item)||
+      name==="freedom of movement"&&item==="leather strap"||
+      name==="false life"&&["alcohol","distilled spirits"].includes(item);
+  };
   if(carried.some(i=>usable(i)&&supply(i)))return {};
   // Older characters had no casting-supply field. Only ordinary materials
   // receive this compatibility allowance. Empty recorded pouches stay empty.

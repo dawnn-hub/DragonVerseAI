@@ -3,8 +3,8 @@ import type {TravelPack} from "@shared/expedition";
 import {frame,key,reachable,type Battle,type Frame} from "@shared/rulesEngine/battle";
 import {beasts,packSize,summonForm} from "@shared/rulesEngine/conjure";
 import {active,cannotAct,type createResolver} from "@shared/rulesEngine/resolution";
-import {joinPack,summonName,summonSenses} from "./summons";
-import {searchSense} from "./battleVision";
+import {joinPack,summonName} from "./summons";
+import {openingPerception} from "./ambush";
 
 const spell="conjure animals";
 const roundMs=6000;
@@ -44,16 +44,17 @@ function canConcentrate(b:Battle){
 // has its own turn-end clock and still allows a save after travel.
 function portable(list:Frame["conditions"],elapsed:number,offsetMs:number,caster?:string):Frame["conditions"]{
   return list.flatMap<Frame["conditions"][number]>(c=>{
-    if(c.id==="death_ward"||c.id==="protection_from_poison"){
-      const poison=c.id==="protection_from_poison",tier=c.spellLevel;
-      if(list.filter(s=>s.id===c.id).length!==1||!caster||c.source!==caster||tier===undefined||
-         !Number.isInteger(tier)||tier<(poison?2:4)||tier>9)return [];
+    if(c.id==="death_ward"||c.id==="protection_from_poison"||c.id==="darkvision"||c.id==="freedom_of_movement"){
+      const poison=c.id==="protection_from_poison",freedom=c.id==="freedom_of_movement",tier=c.spellLevel;
+      if((poison||c.id==="death_ward")&&list.filter(s=>s.id===c.id).length!==1||!caster||c.source!==caster||tier===undefined||
+         !Number.isInteger(tier)||tier<(c.id==="death_ward"||freedom?4:2)||tier>9)return [];
       // The ward can start mid-pack-round. On withdrawal, express its clock
       // relative to the pack's savedAt. On re-entry subtract the full age.
       const before=c.duration*roundMs-(c.elapsedMs??0),left=before-offsetMs;
-      if(!Number.isInteger(left)||left<=0||before<=0||Math.min(left,before)>(poison?1200:9600)*roundMs)return [];
+      if(!Number.isInteger(left)||left<=0||before<=0||Math.min(left,before)>(poison||freedom?1200:9600)*roundMs)return [];
       const duration=Math.ceil(left/roundMs),elapsedMs=duration*roundMs-left;
-      return [{id:c.id,name:poison?"Protection from Poison":"Death Ward",source:caster,spellLevel:c.spellLevel,duration,...(elapsedMs?{elapsedMs}:{})}];
+      const name=poison?"Protection from Poison":c.id==="death_ward"?"Death Ward":freedom?"Freedom of Movement":"Darkvision";
+      return [{id:c.id,name,source:caster,spellLevel:c.spellLevel,duration,...(elapsedMs?{elapsedMs}:{})}];
     }
     if(c.id==="prone"&&c.duration===-1)return [{id:c.id,name:c.name,source:"Travel",duration:-1}];
     if(!["blinded","deafened","poisoned","stunned","silenced"].includes(c.id)||
@@ -122,16 +123,11 @@ export function enterSummons(b:Battle,terrain:Record<string,number>,saved:Travel
   // applicable senses. Poison cancels advantage, dim light matters only
   // for a visual check, and noticing a threat does not reveal it to allies.
   if(stealth?.length)for(const a of members){
-    const poisoned=active(a.conditions).has("poisoned");
     const noticed=b.frame.enemies.some((t,i)=>{
-      const {audible,keen}=summonSenses(b,a,t);
-      const sense=keen||audible?"clear":searchSense(b,a,t);
-      if(sense==="unseen")return false;
-      const penalty=poisoned||sense==="dim";
-      const passive=form.passivePerception+(keen?5:0)-(penalty?5:0);
-      if(!(stealth[i]<=passive))return false;
-      if(keen)r.events.push({kind:"effect",message:summonName(b,a.id)+" · "+keen+
-        " · passive Perception "+passive+" · noticed the ambush"});
+      const cue=openingPerception(b,a,t,form.passivePerception,{keenHearing:form.keen==="Keen Hearing and Smell"});
+      if(!cue||!(stealth[i]<=cue.passive))return false;
+      r.events.push({kind:"effect",message:summonName(b,a.id)+" · "+cue.sense+
+        " · passive Perception "+cue.passive+" · noticed the ambush"});
       return true;
     });
     if(!noticed)a.conditions.push({id:"surprised",name:"Surprised",duration:1,source:"Ambush"});

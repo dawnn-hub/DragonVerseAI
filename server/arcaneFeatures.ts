@@ -70,7 +70,7 @@ export function arcaneRest(hero:Character,resources:Resources,long:boolean,tiers
   }
 }
 
-type Option=FeatureOption&{spell?:string;tier?:number;target?:string};
+type Option=FeatureOption&{spell?:string;tier?:number;target?:string;keepTemp?:boolean};
 function pendingMark(hero:Character,b:Battle){
   const spell=b.frame.focus?.spellName;
   if(spell!=="hunter's mark"&&spell!=="hex")return;
@@ -114,6 +114,12 @@ function available(hero:Character,b:Battle):Option[]{
   const castCost=b.effects?.["arcane:metamagic"]===1?"Bonus":"Action";
   if(warlock>=2&&hasInvocation(hero,"Armor of Shadows")){
     out.push({id:"arcane:armor",label:"Armor of Shadows · Mage Armor",cost:castCost,spell:"Mage Armor",tier:1,target:"player"});
+  }
+  if(warlock>=2&&hasInvocation(hero,"Fiendish Vigor")){
+    const label="Fiendish Vigor · False Life";
+    const cast={cost:castCost,spell:"False Life",tier:1,target:"player"} as const;
+    out.push({id:"arcane:vigor",label:label+(b.frame.temp?" · replace temporary HP":""),...cast});
+    if(b.frame.temp)out.push({id:"arcane:vigor:keep",label:label+" · keep current temporary HP",...cast,keepTemp:true});
   }
   function targeted(prefix:string,index:number,spell:string,tier:number){
     for(const [i,foe] of b.frame.enemies.entries()){
@@ -172,7 +178,8 @@ export function arcaneFeature(hero:Character,b:Battle,id:string,r:ReturnType<typ
     b.resources=resources;
   }else if(option.spell&&option.target){
     // The server re-derives the spell and target from the current options.
-    castSpell(b,hero,{kind:"cast",spell:option.spell,target:option.target,tier:option.tier!},r,"warlock");
+    castSpell(b,hero,{kind:"cast",spell:option.spell,target:option.target,tier:option.tier!,
+      ...(option.keepTemp?{keepTemp:true}:{})},r,"warlock");
     if(action==="arcanum"){
       const saved=b.resources??resources;
       saved.features={...saved.features,["arcane:arcanum:"+tier]:1};

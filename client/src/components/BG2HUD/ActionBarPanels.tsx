@@ -1,3 +1,4 @@
+import {innSpellEffect} from "@shared/rulesEngine/innSpellEffects";
 import {lifeSpellSource,withLifeSpells} from "@shared/rulesEngine/lifeSpells";
 import {innGroundAim} from "@shared/rulesEngine/casting";
 import { useState } from 'react';
@@ -111,20 +112,19 @@ const SCHOOL_COLORS: Record<string, string> = {
   transmutation: 'text-amber-400 bg-amber-900/30',
 };
 
-function getSpellSchool(spellName: string): string {
+function getSpellSchool(spellName: string,innAreas=false): string {
   const slug = spellName.toLowerCase().replace(/\s+/g, '-');
-  const effect = SPELL_EFFECTS[slug];
+  const effect = (innAreas?innSpellEffect(spellName):undefined)??SPELL_EFFECTS[slug];
   return effect?.school || 'evocation';
 }
 
-function getSpellDetails(spellName: string) {
-  const slug = spellName.toLowerCase().replace(/\s+/g, '-');
-  return getSpellEffect(spellName);
+function getSpellDetails(spellName: string,innAreas=false) {
+  return (innAreas?innSpellEffect(spellName):undefined)??getSpellEffect(spellName);
 }
 
 function requiresTarget(spellName: string,innAreas=false): boolean {
   if(innAreas&&innGroundAim(spellName))return false;
-  const details = getSpellDetails(spellName);
+  const details = getSpellDetails(spellName,innAreas);
   if (!details) return true;
   if (["disintegrate","wall of force","conjure animals","entangle","web","hunger of hadar","spike growth","call lightning","spirit guardians","dispel magic","moonbeam","cloud of daggers","create bonfire","flaming sphere"].includes(spellName.toLowerCase().replace(/[-_]/g," "))) return false;
   if (details.type === "healing" || details.type === "buff") return false;
@@ -183,7 +183,7 @@ export function SpellPanel({
   const spellsByLevel: Record<number, PreparedSpell[]> = { 0: [] };
   
   cantrips.forEach(name => {
-    const details = getSpellDetails(name);
+    const details = getSpellDetails(name,innAreas);
     spellsByLevel[0].push({
       name,
       level: 0,
@@ -193,7 +193,7 @@ export function SpellPanel({
   });
   
   preparedSpells.forEach(name => {
-    const details = getSpellDetails(name);
+    const details = getSpellDetails(name,innAreas);
     const level = details?.level ?? 1;
     if (!spellsByLevel[level]) spellsByLevel[level] = [];
     spellsByLevel[level].push({
@@ -331,7 +331,7 @@ export function SpellPanel({
                   {isExpanded && (
                     <div className="pl-6 pr-2 pb-2 space-y-1">
                       {levelSpells.map((spell) => {
-                        const school = spell.school || getSpellSchool(spell.name);
+                        const school = spell.school || getSpellSchool(spell.name,innAreas);
                         const SchoolIcon = SCHOOL_ICONS[school] || Wand2;
                         const colorClass = SCHOOL_COLORS[school] || 'text-purple-400 bg-purple-900/30';
                         const needsTarget = requiresTarget(spell.name,innAreas);

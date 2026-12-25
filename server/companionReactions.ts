@@ -5,7 +5,7 @@ import {getAbilityMod} from "@shared/combatStats";
 import {innParty,type Companion} from "@shared/innParty";
 import {getScaledAbilityScores,NPC_CLASS_TEMPLATES} from "@shared/npcCompanions";
 import type {Battle,Frame} from "@shared/rulesEngine/battle";
-import {active,type createResolver} from "@shared/rulesEngine/resolution";
+import {active,revivalPenalty,type createResolver} from "@shared/rulesEngine/resolution";
 import type {Character} from "@shared/schema";
 import {consumeSpellSlot,findLowestAvailableSlot,getSpellSlots} from "@shared/spellcasting";
 import {sees,visibleFear} from "./battleVision";
@@ -25,7 +25,7 @@ function available(b:Battle,a:Actor){
 
 // Reactions use the same persisted spell slots and reaction as companion
 // actions and opportunity attacks. Prefer a guaranteed counter if available.
-function cast(b:Battle,hero:Character,a:Actor,npc:Companion,name:string,incoming=0){
+function cast(b:Battle,a:Actor,npc:Companion,name:string,incoming=0){
   const resource=b.partyResources?.[a.id];
   if(!resource||!npc.preparedSpells.includes(name))return;
   const max=getSpellSlots(npc.class.toLowerCase(),npc.level);
@@ -34,7 +34,6 @@ function cast(b:Battle,hero:Character,a:Actor,npc:Companion,name:string,incoming
   if(!tier)return;
   resource.used=consumeSpellSlot(resource.used,tier);
   (b.spentReactions??=[]).push(a.id);
-  reveal(b,a,hero.id,false);
   return tier;
 }
 
@@ -57,8 +56,9 @@ export function companionDefense(b:Battle,hero:Character,r:Engine,a:Actor,hit:Hi
 
 function shield(b:Battle,hero:Character,r:Engine,a:Actor,npc:Companion,missile:boolean){
   if(active(a.conditions).has("silenced"))return false;
-  const tier=cast(b,hero,a,npc,"Shield");
+  const tier=cast(b,a,npc,"Shield");
   if(!tier)return false;
+  reveal(b,a,hero.id,false);
   // The general round tick runs on the player's initiative. This expires
   // separately at the start of this particular companion's next turn.
   a.conditions.push({id:"shield",name:"Shield",duration:-1,source:a.id,spellLevel:tier});
@@ -85,14 +85,20 @@ export function companionMissileShield(b:Battle,hero:Character,r:Engine,a:Actor)
   return !!npc&&shield(b,hero,r,a,npc,true);
 }
 
-export function companionCounter(b:Battle,hero:Character,r:Engine,caster:Actor,spell:string,incoming:number){
+export function companionCounter(b:Battle,hero:Character,r:Engine,caster:Actor,spell:string,incoming:number,
+  respond?:(responder:Actor,tier:number,name:string)=>boolean){
   if(b.rules.edition!=="2014")return false;
   for(const a of b.frame.party){
     const npc=available(b,a);
     if(!npc||!npc.preparedSpells.includes("Counterspell")||hexDistance(a.position,caster.position)>12||crossesForce(b,a.position,caster.position)||!sees(b,a,caster))continue;
     // The 2014 spell has a somatic component only, so silence is no bar.
-    const tier=cast(b,hero,a,npc,"Counterspell",incoming);
+    const tier=cast(b,a,npc,"Counterspell",incoming);
     if(!tier)continue;
+    // Spend before permitting a response. An interrupted spell still ends
+    // ordinary Invisibility but never makes an ability check.
+    const interrupted=respond?.(a,tier,npc.name);
+    reveal(b,a,hero.id,false);
+    if(interrupted)continue;
     let success=true;
     if(incoming>tier){
       const cls=NPC_CLASS_TEMPLATES[npc.class.toLowerCase()];
@@ -102,7 +108,9 @@ export function companionCounter(b:Battle,hero:Character,r:Engine,caster:Actor,s
       const low=poisoned||frightened;
       const reasons=(poisoned?" · poisoned":"")+(frightened?" · frightened":"");
       const dc=10+incoming;
-      const check=r.roll(npc.name+" · Counterspell check DC "+dc+reasons,20,low?2:1,mod,low?"low":"sum").total;
+      const penalty=revivalPenalty(a.conditions);
+      const check=r.roll(npc.name+" · Counterspell check DC "+dc+reasons+(penalty?" · Raise Dead −"+penalty:""),
+        20,low?2:1,mod-penalty,low?"low":"sum").total;
       const total=guidedTotal(b,r,hero.id,a.id,npc.name+" · Counterspell",check,dc);
       success=total+inspiration(b,a,r)(dc-total)>=dc;
     }

@@ -71,10 +71,13 @@ const listHints:Record<string,string[]>={
   "misty step":[...arcane,"warlock"],"eldritch blast":["warlock"],hex:["warlock"],
   "hunter's mark":["ranger"],"hunters mark":["ranger"],"sacred flame":["cleric"],
   "healing word":["bard","cleric","druid"],"cure wounds":["cleric","druid","bard","ranger","paladin","artificer"],
-  revivify:["cleric","paladin"],
+  revivify:["cleric","paladin"],"raise dead":["bard","cleric","paladin"],
   "guardian of faith":["cleric"],
   "spiritual weapon":["cleric"],"beacon of hope":["cleric"],"death ward":["cleric","paladin"],
   "protection from poison":["artificer","cleric","druid","paladin","ranger"],
+  "freedom of movement":["artificer","bard","cleric","druid","ranger"],
+  darkvision:["artificer","druid","ranger","sorcerer","wizard"],
+  "false life":["artificer","wizard","sorcerer"],heroism:["bard","paladin"],
   bless:["cleric","paladin"],"shield of faith":["cleric","paladin"],"guiding bolt":["cleric"]
 };
 
@@ -101,6 +104,8 @@ export function spellSource(hero:Sheet,name:string,baseLevel:number,edition:Edit
   const data=hero[catalog];
   const classes=data?.spell===key(name)?data.classes:undefined;
   const preferred=classes??(edition==="2014"&&["resistance","guidance"].includes(key(name))?["cleric","druid","artificer"]:
+    edition==="2014"&&key(name)==="greater restoration"?["artificer","bard","cleric","druid"]:
+    edition==="2014"&&key(name)==="lesser restoration"?["artificer","bard","cleric","druid","paladin","ranger"]:
     edition==="2014"&&key(name)==="spare the dying"?["cleric","artificer"]:
     edition==="2014"&&key(name)==="armor of agathys"?["warlock"]:
     edition==="2014"&&["chill touch","mirror image"].includes(key(name))?[...arcane,"warlock"]:
@@ -110,6 +115,30 @@ export function spellSource(hero:Sheet,name:string,baseLevel:number,edition:Edit
   const eligible=source?candidates:classes||matching.length?matching:candidates;
   return eligible.find(cls=>Object.hasOwn(byClass,cls)&&
     Math.max(...Object.keys(byClass[cls]).map(Number))>=baseLevel);
+}
+
+const freedomClasses=new Set(["artificer","bard","cleric","druid","ranger"]);
+export function freedomSource(hero:Character){
+  const {byClass}=classSpellSlots(hero,"2014");
+  const source=spellSource(hero,"Freedom of Movement",4,"2014");
+  if(!source||!Object.keys(byClass[source]??{}).some(tier=>Number(tier)>=4))return;
+  if(freedomClasses.has(source))return source;
+  const oath=(hero.classFeatures as ClassFeatures|null)?.subclasses?.paladin??
+    (key(hero.class)==="paladin"?hero.subclass:undefined);
+  if(source==="paladin"&&/(?:^|[-_ ])devotion$/i.test(oath??""))return source;
+}
+
+const darkvisionClasses=new Set(["artificer","druid","ranger","rogue","fighter","sorcerer","wizard"]);
+export function darkvisionSource(hero:Character){
+  const {byClass,levels}=classSpellSlots(hero,"2014");
+  const source=spellSource(hero,"Darkvision",2,"2014");
+  if(!source||!Object.keys(byClass[source]??{}).some(tier=>Number(tier)>=2))return;
+  if(darkvisionClasses.has(source))return source;
+  // A known copy in a bard's book can come from Magical Secrets.
+  if(source==="bard"){
+    const subclass=(hero.classFeatures as ClassFeatures|null)?.subclasses?.bard??(key(hero.class)==="bard"?hero.subclass:undefined);
+    if(levels.bard>=10||levels.bard>=6&&/(?:^|[-_ ])lore$/i.test(subclass??""))return source;
+  }
 }
 
 // Pact slots move together when Warlock level increases. Rebase only the

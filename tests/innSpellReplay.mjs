@@ -1,8 +1,9 @@
 // Only run with a disposable server and its matching disposable DATABASE_URL.
 import assert from "node:assert/strict";
 import {db} from "../server/storage.ts";
-import {characters,questBattles} from "../shared/schema.ts";
+import {characters,innRecovery,questBattles} from "../shared/schema.ts";
 import {eq} from "drizzle-orm";
+import {GAME_TIME_SCALE} from "../shared/gameTime.ts";
 let cookie="";
 async function api(path,body,status=200){
   const res=await fetch(process.env.TEST_ORIGIN+"/api/"+path,{method:body?"POST":"GET",
@@ -170,12 +171,23 @@ try{
   const wake=closed.events.find(e=>e.kind==="roll"&&e.sides===4);
   assert.ok(wake&&wake.total>=1&&wake.total<=4);
   assert.deepEqual(await api(rescue+"/battles/"+defeat.id,exit),closed);
-  assert.equal((await api(rescue+"/recovery")).vitals.wakeHours,wake.total);
+  const waiting=(await api(rescue+"/recovery")).vitals;
+  assert.equal(waiting.wakeHours,wake.total);
+  assert.ok(waiting.wakeAt>Date.now()*GAME_TIME_SCALE);
+  await api(rescue+"/rest",{requestId:crypto.randomUUID(),edition:"2014",long:true},422);
+  const overdue={...waiting,wakeAt:Date.now()*GAME_TIME_SCALE-1};
+  await db.update(innRecovery).set({vitals:overdue}).where(eq(innRecovery.characterId,fallen.id));
+  assert.equal((await api(rescue+"/recovery?edition=2024")).vitals.hp,0);
+  const naturallyAwake=(await api(rescue+"/recovery")).vitals;
+  assert.equal(naturallyAwake.hp,1);
+  assert.equal(naturallyAwake.spent,waiting.spent);
+  assert.equal(naturallyAwake.wakeAt,undefined);
+  await db.update(innRecovery).set({vitals:waiting}).where(eq(innRecovery.characterId,fallen.id));
   const wait={requestId:crypto.randomUUID(),edition:"2014",action:{kind:"wait"}};
   const [awakened,repeat]=await Promise.all([api(rescue+"/care",wait),api(rescue+"/care",wait)]);
   assert.equal(awakened.vitals.hp,1);
   assert.deepEqual(awakened.clock,repeat.clock);
-  assert.equal(awakened.clock.elapsedHours,wake.total);
+  assert.ok(awakened.clock.elapsedHours>0&&awakened.clock.elapsedHours<=wake.total);
   assert.equal((await api(rescue+"/recovery")).vitals.wakeHours,undefined);
   await api(rescue+"/care",{...wait,requestId:crypto.randomUUID()},422);
   console.log("Stabilization persisted one d4, returned 1 HP and advanced time once on concurrent retries.");

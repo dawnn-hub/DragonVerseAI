@@ -519,8 +519,40 @@ test("a delayed Ready cannot be completed in its trigger window or recycled as a
   assert.deepEqual(pc.spells.slotsUsed,{1:1});
 });
 
-test("spent reactions, incapacity and Slow after a bonus action still prevent Ready",()=>{
-  for(const alter of [b=>{b.reacted=true},b=>b.frame.conditions.push(status("stunned")),
+test("2014 Ready can spend the action after a reaction, but no release can occur in that window",()=>{
+  for(const choice of [afterAttack({kind:"ready"}),afterAttack(ready())]){
+    const b=fixture(),pc=caster();
+    b.reacted=true;
+    b.frame.focus={spellName:"Bless",spellLevel:1,roundsCast:1};
+    b.frame.conditions.push(status("bless"));
+    assert.ok(readyOptions(pc,b).some(s=>s.spell==="magic missile"));
+    act(b,choice,1,pc);
+    assert.ok(b.reacted&&b.ready&&b.frame.action);
+    assert.equal(b.frame.focus.spellName,choice.kind==="ready"?"Bless":"Readied spell");
+    if(choice.kind==="readySpell"){
+      assert.equal(canRelease(b,"e"),false);
+      assert.equal(canRelease({...b,reacted:false},"e"),true);
+      assert.ok(!b.frame.conditions.some(c=>c.id==="bless"));
+    }
+    const saved=JSON.parse(JSON.stringify(b));
+    act(saved,"end",1,pc);
+    assert.ok(saved.reacted&&saved.ready);
+    assert.ok(!saved.opportunity);
+    act(saved,"advance",1,pc);
+    assert.equal(saved.phase,"player");
+    assert.ok(!saved.opportunity&&!saved.ready&&!saved.reacted);
+    assert.equal(saved.frame.enemies[0].currentHp,50);
+    assert.equal(saved.frame.focus?.spellName,choice.kind==="ready"?"Bless":undefined);
+    assert.deepEqual(pc.spells.slotsUsed,choice.kind==="ready"?{}:{1:1});
+  }
+  const preview=fixture();
+  preview.rules.edition="2024";
+  preview.reacted=true;
+  assert.throws(()=>act(preview,{kind:"ready"}),/unavailable/i);
+});
+
+test("incapacity and Slow after a bonus action still prevent Ready",()=>{
+  for(const alter of [b=>b.frame.conditions.push(status("stunned")),
     b=>{b.frame.bonus=true;b.frame.conditions.push(status("slow"))}]){
     for(const choice of [{kind:"ready"},ready()]){
       const b=fixture(),pc=caster();
@@ -725,4 +757,332 @@ test("entry pause saves only the unused companion path and cannot renew speed or
   assert.equal(copy.frame.party[0].currentHp,ally.currentHp);
   assert.ok(copy.ready&&!copy.reacted);
   assert.deepEqual(pc.spells.slotsUsed,{1:1});
+});
+
+const afterCast=c=>command.parse({...c,trigger:"afterCast"});
+test("2014 Ready after casting resolves all darts and concentration before a replayable response",()=>{
+  for(const [shield,face,offer] of [[false,19,true],[false,1,false],[true,19,false]]){
+    const b=fixture("mage"),pc=caster();
+    b.spentReactions=["e"]; // The Mage can't Counterspell preparation.
+    act(b,afterCast(ready("Hold Person",2)),1,pc);
+    act(b,"end",1,pc);
+    act(b,"advance",1,pc);
+    assert.equal(b.counter.spell,"Magic Missile");
+    assert.ok(!b.opportunity);
+    act(b,{kind:"counter",tier:null,shield},face,pc);
+    assert.equal(b.frame.hp,shield?150:face===1?144:135);
+    assert.equal(!!b.opportunity,offer);
+    assert.equal(b.effects["mage:e:1"],1);
+    if(offer){
+      assert.equal(b.opportunity.afterCast,"Magic Missile");
+      const saved=JSON.parse(JSON.stringify(b)),sheet=structuredClone(pc);
+      const events=act(b,answered,1,pc);
+      assert.equal(b.frame.focus.spellName,"hold person");
+      assert.equal(b.frame.hp,135);
+      assert.equal(b.effects["mage:e:1"],1);
+      assert.deepEqual(act(saved,answered,1,sheet),events);
+      assert.equal(pc.spells.slotsUsed[2],1);
+      assert.throws(()=>act(b,answered,1,pc));
+    }
+    assert.equal(b.phase,"player");
+  }
+});
+
+test("Ready after casting requires a visible caster in range before and after spell resolution",()=>{
+  for(const [round,q,hidden,offer] of [[1,1,false,true],[1,2,false,false],[3,1,true,false],[4,1,false,false]]){
+    const b=fixture("mage");
+    b.round=round;
+    b.frame.enemies[0].position.q=q;
+    if(hidden)b.frame.enemies[0].conditions.push(status("invisibility","e"));
+    act(b,afterCast({kind:"ready"}));
+    act(b,"end");act(b,"advance");
+    assert.equal(!!b.opportunity,offer);
+    if(offer){
+      const hp=b.frame.hp;
+      assert.equal(countAttacks(act(b,answered)),1);
+      assert.equal(b.frame.hp,hp);
+    }
+    assert.equal(b.phase,"player");
+  }
+  const b=fixture("mage");
+  assert.throws(()=>act(b,afterCast(ready("Cure Wounds")),1,caster()));
+  b.rules.edition="2024";
+  assert.throws(()=>act(b,afterCast({kind:"ready"})));
+});
+
+test("Passing Counterspell permits a readied shot, passing Ready never replays the cast",()=>{
+  for(const tier of [null,3]){
+    const b=fixture("mage"),pc=caster();
+    pc.spells.known.push("Counterspell");
+    pc.inventory=[{name:"Longbow",type:"weapon",equipped:true},{name:"Arrows",type:"ammo",quantity:2}];
+    act(b,afterCast({kind:"ready",range:10}),1,pc);
+    act(b,"end",1,pc);act(b,"advance",1,pc);
+    act(b,{kind:"counter",tier},1,pc);
+    assert.equal(!!b.opportunity,tier===null);
+    if(tier===null){
+      assert.ok(b.opportunity.ranged);
+      act(b,ignored,1,pc);
+    }
+    assert.equal(b.frame.hp,tier===null?144:150);
+    assert.equal(b.phase,"player");
+    assert.equal(pc.inventory[1].quantity,2);
+    assert.equal(b.effects["mage:e:1"],1);
+  }
+});
+
+test("Ready after Fire Bolt survives a saved Shield decision but cannot spend the reaction twice",()=>{
+  for(const choice of ["pass","shield"]){
+    const b=fixture("mage"),pc=caster();
+    b.frame.enemies[0].position.q=2;
+    b.effects=Object.fromEntries([4,3,3,3,1].map((n,i)=>["mage:e:"+(i+1),n]));
+    pc.spells.known.push("Counterspell");
+    act(b,afterCast(ready("Magic Missile",1,15)),1,pc);
+    act(b,"end",1,pc);act(b,"advance",1,pc);
+    assert.equal(countAttacks(act(b,{kind:"counter",tier:null},6,pc)),1);
+    assert.equal(b.pending.attack,"Fire Bolt");
+    assert.ok(!b.opportunity);
+    const saved=JSON.parse(JSON.stringify(b));
+    assert.equal(countAttacks(act(saved,{kind:"react",choice},12,pc)),0);
+    if(choice==="pass"){
+      assert.equal(saved.opportunity.afterCast,"Fire Bolt");
+      assert.equal(saved.ready.completedCast,undefined);
+      act(saved,answered,1,pc);
+      assert.equal(saved.frame.enemies[0].currentHp,44);
+    }
+    assert.equal(saved.frame.hp,choice==="pass"?130:150);
+    assert.equal(saved.phase,"player");
+    assert.ok(!saved.opportunity&&!saved.ready);
+    assert.equal(pc.spells.slotsUsed[1],1);
+  }
+});
+
+function spellMedic(trigger="allySpell"){
+  const {pc,b,ally}=medic();
+  b.monsters[0].template="mage";
+  b.frame.enemies[0].position={q:3,r:0};
+  ally.position={q:1,r:0};
+  b.initiative.combatants.push(b.initiative.combatants.splice(1,1)[0]);
+  b.spentReactions=["e"];
+  act(b,readyHealing(trigger),1,pc);
+  b.effects={hidden:20};
+  b.frame.conditions.push(status("hidden"));
+  act(b,"end",1,pc);
+  return {pc,b,ally};
+}
+
+test("a visible spell wounding a companion offers one prepaid heal after all darts, persisted across reload",()=>{
+  for(const choice of [answered,ignored]){
+    const {pc,b,ally}=spellMedic();
+    const before=ally.currentHp;
+    act(b,"advance",1,pc);
+    assert.equal(ally.currentHp,before-6);
+    assert.equal(b.opportunity.healing,"allySpell");
+    assert.equal(b.opportunity.target,ally.id);
+    assert.equal(b.opportunity.afterCast,"Magic Missile");
+    const copy=JSON.parse(JSON.stringify({b,pc}));
+    const events=act(b,choice,1,pc);
+    assert.deepEqual(act(copy.b,choice,1,copy.pc),events);
+    assert.equal(ally.currentHp,before-6+(choice===answered?4:0));
+    assert.equal(b.effects["mage:e:1"],1);
+    assert.equal(!!b.reacted,choice===answered);
+    assert.equal(!!b.ready,choice===ignored);
+    assert.deepEqual(pc.spells.slotsUsed,{1:1});
+    assert.throws(()=>act(b,choice,1,pc));
+  }
+});
+
+test("a readied spell heal requires touch range, actual HP lost, a perceived cast, and a free reaction",()=>{
+  for(const flag of ["temp","unseen","far","spent","denied"]){
+    const {pc,b,ally}=spellMedic();
+    if(flag==="temp")ally.temporaryHp=10;
+    if(flag==="unseen")b.frame.enemies[0].conditions.push(status("invisibility","e"));
+    if(flag==="far")ally.position.q=2;
+    if(flag==="spent")b.reacted=true;
+    if(flag==="denied")b.frame.conditions.push(status("no_reactions"));
+    act(b,"advance",1,pc);
+    assert.equal(b.opportunity,undefined,flag);
+    assert.deepEqual(pc.spells.slotsUsed,{1:1});
+  }
+});
+
+test("a blast checks concentration before offering Cure Wounds to the lowest HP companion who lost HP",()=>{
+  for(const face of [1,19]){
+    const {pc,b,ally}=spellMedic();
+    b.effects={};
+    b.frame.conditions=[];
+    b.round=2;
+    b.frame.enemies[0].position.q=6;
+    const ranger=innParty(8).find(n=>n.class==="Ranger"),id="companion-"+ranger.id;
+    const other={id,position:{q:0,r:1},conditions:[],temporaryHp:0,currentHp:30};
+    b.frame.party.push(other);
+    b.partyResources[id]={used:{}};
+    b.initiative.combatants.push({id,type:"companion",initiative:4,isActive:true,name:ranger.name,maxHp:ranger.maxHp});
+    const originalHp=ally.currentHp;
+    const events=advanceBattle(b,{...map,"4,0":5,"5,0":5,"6,0":5},pc,{kind:"advance"},n=>n===20?face:1).events;
+    assert.ok(events.some(e=>e.name?.includes("Fireball")));
+    assert.ok(ally.currentHp<originalHp);
+    assert.ok(other.currentHp<30);
+    assert.equal(b.opportunity?.target,face===1?undefined:id);
+    assert.equal(!!b.ready,face!==1);
+  }
+});
+
+test("weapon Ready distinguishes hits, misses and intended recipients even when temporary HP absorbs everything",()=>{
+  for(const trigger of ["afterHit","afterMiss","attacksHero","attacksAlly"]){
+    for(const face of [1,19]){
+      const b=fixture();
+      b.frame.temp=50;
+      act(b,command.parse({kind:"ready",trigger}));
+      act(b,"end");
+      act(b,"advance",face);
+      assert.equal(b.frame.hp,150);
+      const expected=trigger==="attacksHero"||trigger===(face===1?"afterMiss":"afterHit");
+      assert.equal(b.opportunity?.attackTrigger,expected?trigger:undefined,trigger+" face "+face);
+      if(expected){
+        act(b,answered);
+        assert.equal(b.phase,"player");
+      }
+    }
+    const preview=fixture();
+    preview.rules.edition="2024";
+    assert.throws(()=>act(preview,{kind:"ready",trigger}));
+    assert.throws(()=>act(fixture(),{...ready("Cure Wounds"),trigger},1,caster()));
+  }
+});
+
+test("Ready on a hit survives save and reload between Shield and Rebuke and only fires once",()=>{
+  const b=fixture("bandit_captain"),pc={...caster(),race:"tiefling"};
+  act(b,command.parse({...ready(),trigger:"afterHit"}),1,pc);
+  act(b,"end",1,pc);
+  act(b,"advance",7,pc);
+  assert.ok(b.pending.shield&&!b.opportunity);
+  const saved=JSON.parse(JSON.stringify({b,pc}));
+  for(const {b:battle,pc:sheet} of [{b,pc},saved]){
+    act(battle,{kind:"react",choice:"pass"},12,sheet);
+    assert.ok(battle.pending.innateRebuke&&!battle.opportunity);
+    act(battle,{kind:"react",choice:"pass"},1,sheet);
+    assert.equal(battle.opportunity.attackTrigger,"afterHit");
+    assert.equal(battle.sequence.weapons.length,2);
+    assert.equal(countAttacks(act(battle,answered,1,sheet)),2);
+    assert.equal(battle.phase,"player");
+    assert.equal(sheet.spells.slotsUsed[1],1);
+    assert.equal(battle.frame.hp,141);
+    assert.ok(!battle.ready&&!battle.sequence);
+  }
+  assert.deepEqual(JSON.parse(JSON.stringify(b)),JSON.parse(JSON.stringify(saved.b)));
+});
+
+test("a missed attack against an ally can release a spell targeting the attacker",()=>{
+  for(const trigger of ["attacksAlly","attacksHero","afterMiss","afterHit"]){
+    const {pc,b,ally}=medic();
+    b.monsters[0].template="zombie";
+    b.frame.enemies[0].position={q:2,r:0};
+    ally.position={q:1,r:0};
+    b.initiative.combatants.push(b.initiative.combatants.splice(1,1)[0]);
+    act(b,command.parse({...ready("Magic Missile",1,10),trigger}),1,pc);
+    b.effects={hidden:20};
+    b.frame.conditions.push(status("hidden"));
+    act(b,"end",1,pc);
+    act(b,"advance",1,pc);
+    const expected=trigger==="attacksAlly"||trigger==="afterMiss";
+    assert.equal(b.opportunity?.attackTrigger,expected?trigger:undefined);
+    if(expected){
+      const hp=b.frame.enemies[0].currentHp;
+      assert.equal(b.opportunity.target,ally.id);
+      act(b,answered,1,pc);
+      assert.ok(b.frame.enemies[0].currentHp<hp);
+    }
+  }
+});
+
+function woundedByBlast(trigger="allySpell",hp=30){
+  const {pc,b,ally}=spellMedic(trigger);
+  b.effects={};
+  b.frame.conditions=[];
+  b.round=2;
+  b.frame.enemies[0].position.q=6;
+  const ranger=innParty(8).find(n=>n.class==="Ranger"),id="companion-"+ranger.id;
+  const other={id,position:{q:0,r:1},conditions:hp===29?[status("paralyzed")]:[],temporaryHp:0,currentHp:hp};
+  b.frame.party.push(other);
+  b.partyResources[id]={used:{}};
+  b.initiative.combatants.push({id,type:"companion",initiative:4,isActive:true,name:ranger.name,maxHp:ranger.maxHp});
+  advanceBattle(b,{...map,"4,0":5,"5,0":5,"6,0":5},pc,{kind:"advance"},n=>n===20?19:hp===29?n:1);
+  return {pc,b,ally,other};
+}
+
+test("one Fireball offers each wounded companion, with one prepaid heal for the chosen recipient after reload",()=>{
+  const {pc,b,ally,other}=woundedByBlast();
+  assert.deepEqual(b.opportunity.recipients.map(x=>x.id),[other.id,ally.id]);
+  const prior=b.frame.party.map(a=>a.currentHp);
+  for(const recipient of [ally.id,other.id,undefined]){
+    const cmd=command.parse({...answered,recipient});
+    const copy=JSON.parse(JSON.stringify({b,pc}));
+    const selected=recipient??other.id;
+    act(copy.b,cmd,1,copy.pc);
+    assert.deepEqual(copy.b.frame.party.map(a=>a.currentHp),b.frame.party.map((a,i)=>prior[i]+(a.id===selected?4:0)));
+    assert.equal(copy.b.reacted,true);
+    assert.ok(!copy.b.ready&&!copy.b.opportunity);
+    assert.deepEqual(copy.pc.spells.slotsUsed,{1:1});
+    assert.throws(()=>act(copy.b,cmd,1,copy.pc));
+  }
+});
+
+test("forged, out-of-range, non-healing and pass choices cannot redirect a readied spell",()=>{
+  const {pc,b,ally}=woundedByBlast();
+  const deny=c=>{
+    const snapshot=structuredClone({pc,b});
+    assert.throws(()=>act(b,c,1,pc),/recipient|unavailable/);
+    assert.deepEqual({pc,b},snapshot);
+  };
+  deny({...answered,recipient:"player"});
+  deny({...answered,recipient:"e"});
+  deny({...ignored,recipient:ally.id});
+  b.frame.party[0].position.q=2;
+  deny({...answered,recipient:ally.id});
+  act(b,ignored,1,pc);
+  assert.ok(!b.reacted&&b.ready&&!b.opportunity);
+  const shot=fixture("zombie");
+  shot.frame.enemies[0].position.q=3;
+  act(shot,{kind:"ready"});
+  act(shot,"end");
+  act(shot,"advance");
+  assert.throws(()=>act(shot,{...answered,recipient:ally.id}),/recipient/);
+});
+
+test("the 0 HP trigger ignores lesser injuries and offers only companions actually dropped by the spell",()=>{
+  const hurt=woundedByBlast("allySpellDown");
+  assert.ok(!hurt.b.opportunity&&hurt.b.ready);
+  const {b,pc,ally,other}=woundedByBlast("allySpellDown",29);
+  assert.equal(b.frame.party[1].currentHp,0);
+  assert.equal(b.opportunity.healing,"allySpellDown");
+  assert.deepEqual(b.opportunity.recipients.map(t=>t.id),[other.id]);
+  assert.throws(()=>act(b,{...answered,recipient:ally.id},1,pc),/recipient/);
+  act(b,{...answered,recipient:other.id},1,pc);
+  assert.equal(b.frame.party[1].currentHp,4);
+  assert.ok(!b.deathSaves?.[other.id]);
+  assert.deepEqual(pc.spells.slotsUsed,{1:1});
+});
+
+test("a visible step already in range opens Ready again after passing without recharging the slot",()=>{
+  const b=fixture("zombie"),pc=caster();
+  b.frame.enemies[0].position.q=3;
+  act(b,command.parse({...ready("Magic Missile",1,20),trigger:"afterMove"}),1,pc);
+  act(b,"end",1,pc);act(b,"advance",1,pc);
+  assert.equal(b.opportunity.afterMove,true);
+  assert.equal(b.opportunity.movementSpent,5);
+  assert.equal(b.frame.enemies[0].position.q,2);
+  act(b,{kind:"opportunity",choice:"pass"},1,pc);
+  assert.equal(b.opportunity.afterMove,true);
+  assert.equal(b.opportunity.movementSpent,10);
+  assert.equal(b.frame.enemies[0].position.q,1);
+  const saved=JSON.parse(JSON.stringify(b)),sheet=structuredClone(pc);
+  const release={kind:"opportunity",choice:"strike"};
+  assert.deepEqual(act(b,release,1,pc),act(saved,release,1,sheet));
+  assert.equal(pc.spells.slotsUsed[1],1);
+  assert.equal(b.frame.enemies[0].currentHp,44);
+  assert.ok(!b.opportunity&&!b.ready);
+  assert.throws(()=>act(b,release,1,pc));
+  const preview=fixture();preview.rules.edition="2024";
+  assert.throws(()=>act(preview,{kind:"ready",trigger:"afterMove"}));
+  assert.throws(()=>act(fixture(),{...ready("Cure Wounds"),trigger:"afterMove"},1,caster()));
 });

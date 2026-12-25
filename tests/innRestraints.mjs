@@ -183,10 +183,20 @@ test("Guidance on Medicine belongs to the healer and is spent once on a recovera
   cast(ally.id);
   const r=engine(9);
   const victim={...ally,id:"player",currentHp:0,conditions:[]};
-  stabilize(b,r,"Thrain",victim,0,ally,hero.id);
+  stabilize(b,r,"Thrain",victim,0,ally,hero);
   assert.ok(b.deathSaves.player.stable);
   assert.ok(!f.focus);
   assert.ok(!ally.conditions.some(c=>c.id==="guidance"));
+});
+
+test("2014 Halfling Lucky belongs to the hero's grapple contest die",()=>{
+  const {b,hero,enemy}=setup();
+  const dice=[1,14,1],r=createResolver(()=>dice.shift());
+  assert.ok(contest(b,{...hero,race:"Stout Halfling"},MONSTER_REGISTRY.goblin,enemy,r,"Shove").success);
+  assert.deepEqual(dice,[]);
+  const [athletics,defense]=r.events.filter(e=>e.kind==="roll");
+  assert.equal(athletics.reroll.to,14);
+  assert.equal(defense.reroll,undefined);
 });
 
 test("Guidance on opposed Athletics must break an attacking tie but can preserve a hold by tying",()=>{

@@ -1,3 +1,5 @@
+import {innHalflingLucky,pipId} from "./innHalflingLucky";
+import {loseHeroismPool} from "./innHeroism";
 import {wardDeath} from "./innDeathWardHit";
 import {lifeLevel,preserveOption,restoreLife} from "./lifeDomain";
 import {dying} from "./firstAid";
@@ -6,7 +8,7 @@ import {componentFailure} from "@shared/rulesEngine/components";
 import {getRacialTraits,type Character,type CharacterProficiencies} from "@shared/schema";
 import {resolveCharacter} from "@shared/rulesEngine/character";
 import type {Battle,FeatureOption,Frame,Command} from "@shared/rulesEngine/battle";
-import {active,cannotAct,type createResolver,type Status} from "@shared/rulesEngine/resolution";
+import {active,cannotAct,heroismProtected,type createResolver,type Status} from "@shared/rulesEngine/resolution";
 import {coverBetween} from "@shared/rulesEngine/cover";
 import {hexDistance} from "@shared/combatAI";
 import {getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
@@ -144,6 +146,7 @@ export function divineFeature(hero:Character,b:Battle,id:string,r:Engine,
   }else if(key==="cleansingTouch"){
     const a=allies(b).find(x=>x.id===target)!;
     const [spell]=a.conditions.splice(Number(index),1);
+    loseHeroismPool(b,a.id,spell);
     if(f.focus&&SPELL_TO_BUFF_MAP[f.focus.spellName.toLowerCase()]===spell.id&&
        ![...allies(b),...f.enemies,...b.mountWards??[]].some(x=>x.conditions.some(c=>c.id===spell.id&&c.source===hero.id)))delete f.focus;
     log(r,"Cleansing Touch · ended "+spell.name+" on "+name(b,a.id));
@@ -196,6 +199,10 @@ export function partySave(b:Battle,hero:Character,r:Engine,id:string,label:strin
   list:Status[],cover=0,advantage?:string,condition?:string){
   const ally=b.frame.party.find(x=>x.id===id);
   if(condition==="frightened"&&(ally||id==="player")){
+    if(b.rules.edition==="2014"&&heroismProtected(list)){
+      log(r,"Heroism · "+label+" immune to frightened");
+      return true;
+    }
     syncCourage(b,hero);
     if(courage(b,ally??observer(b))){
       log(r,"Aura of Courage · "+label+" immune to frightened");
@@ -210,7 +217,7 @@ export function partySave(b:Battle,hero:Character,r:Engine,id:string,label:strin
       if(condition==="frightened"&&traits.some(t=>t&&t.braveHalfling))advantage="Brave";
       if(condition==="charmed"&&traits.some(t=>t&&t.feyAncestry))advantage="Fey Ancestry";
     }
-    if(ally&&id==="companion-pip-nimblefingers"&&condition==="frightened")advantage="Brave";
+    if(ally&&id===pipId&&condition==="frightened")advantage="Brave";
     if(ally&&id==="companion-lirael-whisper"&&condition==="charmed")advantage="Fey Ancestry";
     if(stat==="wis"){
       // The base save already includes equipment, primary class and sheet
@@ -218,7 +225,7 @@ export function partySave(b:Battle,hero:Character,r:Engine,id:string,label:strin
       const trained=(hero.proficiencies as CharacterProficiencies|null)?.savingThrows?.includes("wis")||
         ["cleric","druid","paladin","warlock","wizard"].includes(hero.class.toLowerCase());
       const level=id==="player"&&!trained&&resolveCharacter(hero).levels.rogue>=15?hero.level:
-        ally&&id==="companion-pip-nimblefingers"?b.levels?.[0]:0;
+        ally&&id===pipId?b.levels?.[0]:0;
       if(level>=15){
         bonus+=getProficiencyBonus(level);
         label+=" · Slippery Mind";
@@ -226,10 +233,11 @@ export function partySave(b:Battle,hero:Character,r:Engine,id:string,label:strin
     }
   }
   const total=bonus+aura(b,hero,id,r);
-  if(r.save(label,stat,total,dc,list,cover,advantage,ally?inspiration(b,ally,r):undefined))return true;
+  const lucky=innHalflingLucky(b,id,hero);
+  if(r.save(label,stat,total,dc,list,cover,advantage,ally?inspiration(b,ally,r):undefined,lucky))return true;
   const fighter=resolveCharacter(hero).levels.fighter;
   if(id!=="player"||!b.effects?.indomitable||!(fighter>=9)||spent(b,"indomitable")>=1+Number(fighter>=13)+Number(fighter>=17))return false;
   if(["str","dex"].includes(stat)&&["unconscious","paralyzed","hold_person","stunned","petrified"].some(k=>active(list).has(k)))return false;
   spend(b,"indomitable");delete b.effects.indomitable;
-  return r.save(label+" · Indomitable",stat,total+(b.rules.edition==="2024"?fighter:0),dc,list,cover,advantage);
+  return r.save(label+" · Indomitable",stat,total+(b.rules.edition==="2024"?fighter:0),dc,list,cover,advantage,undefined,lucky);
 }

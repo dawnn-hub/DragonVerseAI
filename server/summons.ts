@@ -1,12 +1,12 @@
 import {getHexNeighbors,hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {fireFormAlly} from "./actorTurns";
 import {getAbilityMod} from "@shared/combatStats";
-import {beasts,packSize,summonForm,type Beast} from "@shared/rulesEngine/conjure";
+import {beasts,packSize,summonForm,summonTraits,type Beast} from "@shared/rulesEngine/conjure";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
 import type {Companion} from "@shared/innParty";
 import {classLevels} from "@shared/rulesEngine/classLevels";
 import type {Character,ClassFeatures} from "@shared/schema";
-import {charmedBy,key,reachable,stillFighting,type Battle,type Command,type Frame} from "@shared/rulesEngine/battle";
+import {charmedBy,freedomMoving,key,reachable,stillFighting,type Battle,type Command,type Frame} from "@shared/rulesEngine/battle";
 import {coverBetween,crossesForce,requirePath} from "@shared/rulesEngine/cover";
 import {active,cannotAct,type createResolver,type Trace} from "@shared/rulesEngine/resolution";
 import {approachesFear,attackVision,observer,sees,visibleFear} from "./battleVision";
@@ -18,6 +18,7 @@ import {inspiration} from "./divineFeatures";
 import {breakHiding} from "./scoutFeatures";
 import {nearbySenses} from "./keenSenses";
 import {mountActor} from "./mounted";
+import {freeCompanionMovement} from "./innFreedom";
 
 type Actor=Frame["party"][number];
 type Engine=ReturnType<typeof createResolver>;
@@ -39,7 +40,7 @@ export function summonProfile(b:Battle,a:Actor):Companion|undefined{
   if(!b.summons?.ids.includes(a.id))return;
   const m=form(b);
   return {id:a.id,name:summonName(b,a.id),class:"Beast",level:1,portrait:undefined,description:"Conjured fey",
-    maxHp:spiritMaximum(b,a.id,m.hitPoints),ac:m.armorClass,attacks:m.attacks,abilities:[m.pounce?"Pounce":m.knockdown?"Pack Tactics":"Multiattack",m.keen],preparedSpells:[],knownCantrips:[]};
+    maxHp:spiritMaximum(b,a.id,m.hitPoints),ac:m.armorClass,attacks:m.attacks,abilities:summonTraits(m),preparedSpells:[],knownCantrips:[]};
 }
 export function summonSave(b:Battle,a:Actor,stat:string){
   if(!b.summons?.ids.includes(a.id))return;
@@ -190,8 +191,8 @@ function primary(m:ReturnType<typeof summonForm>){
 }
 export function summonStrike(b:Battle,hero:Character,a:Actor,t:Actor,r:Engine,weapon=primary(form(b)),pouncing=false){
   const m=form(b),def=b.monsters.find(x=>x.id===t.id)!;
-  const pack=m.knockdown&&[...allies(b),{...observer(b),currentHp:b.frame.hp}].some(x=>x.id!==a.id&&x.currentHp>0&&
-    !cannotAct(active(x.conditions))&&hexDistance(x.position,t.position)===1);
+  const pack=m.packTactics&&[...allies(b),{...observer(b),currentHp:b.frame.hp}].some(x=>x.id!==a.id&&x.currentHp>0&&
+    !cannotAct(active(x.conditions))&&hexDistance(x.position,t.position)<=1);
   const hit=r.attack({...attackVision(b,a,t),castShield:()=>mageShield(b,hero,t,r),
     actor:summonName(b,a.id),weapon:weapon.name,target:def.name,ac:def.ac,close:true,
     mods:[{name:"Attack",value:weapon.toHit}],attacker:a.conditions,defender:t.conditions,
@@ -223,15 +224,17 @@ export function summonTurn(b:Battle,map:Record<string,number>,hero:Character,a:A
   // The caster's turn ticks ordinary timed effects. A spirit's Dodge lasts
   // until the start of its own turn, even across a changed order.
   a.conditions=a.conditions.filter(c=>c.id!=="dodge"||c.source!=="pack-order");
+  if(cannotAct(active(a.conditions))||!a.currentHp)return;
+  const freedom=freedomMoving(b,a.id);
+  const baseSpeed=form(b).speed.walk;
+  const remaining=freedom?freeCompanionMovement(b,a.id,baseSpeed,r.events):baseSpeed;
   const ids=active(a.conditions);
-  if(cannotAct(ids)||!a.currentHp)return;
   const immobile=ids.has("restrained")||ids.has("grappled");
-  let speed=immobile?0:form(b).speed.walk;
-  if(ids.has("slow"))speed/=2;
-  const dash=speed;
+  const dash=immobile?0:ids.has("slow")&&!freedom?Math.floor(baseSpeed/2):baseSpeed;
+  let speed=Math.max(0,dash-(baseSpeed-remaining));
   if(speed&&ids.has("prone")){
     a.conditions=a.conditions.filter(c=>c.id!=="prone");
-    speed/=2;
+    speed=Math.max(0,speed-Math.floor(dash/2));
   }
   const order=b.summons?.orders?.[a.id]??b.summons;
   const defend=()=>{
@@ -263,7 +266,7 @@ export function summonTurn(b:Battle,map:Record<string,number>,hero:Character,a:A
     log(r.events,summonName(b,a.id)+" · "+sense+" locates an unseen foe");
   }
   const inReach=(targets:Actor[])=>{
-    const adjacent=targets.filter(e=>hexDistance(e.position,a.position)===1&&
+    const adjacent=targets.filter(e=>hexDistance(e.position,a.position)<=1&&
       coverBetween(b,a.position,e.position)!=="total");
     const visible=adjacent.find(e=>sees(b,a,e));
     if(visible)return visible;

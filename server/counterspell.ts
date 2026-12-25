@@ -61,7 +61,8 @@ export function expireMageShield(a:Actor){
 }
 
 function interrupt(b:Battle,hero:Character,r:Engine,tier:number,target:string,level:number,enemy?:Actor){
-  const caster=enemy?"Mage":hero.name;
+  const mages=b.monsters.filter(m=>m.template==="mage");
+  const caster=!enemy?hero.name:mages.length>1?"Mage "+(1+mages.findIndex(m=>m.id===enemy.id)):"Mage";
   let success=true;
   if(level>tier){
     const dc=10+level,label=caster+" · Counterspell check DC "+dc;
@@ -92,6 +93,25 @@ export function guardTiers(b:Battle,hero:Character){
   return [];
 }
 
+// Sage Advice (Casting Time) allows a reaction during the caster's own
+// spell. Each link pays before opening the next window, bounding recursion
+// by the number of unspent reactions. Resolve the most recent link first,
+// checking sight of its caster before ending ordinary Invisibility.
+function protectReaction(b:Battle,hero:Character,r:Engine,source:Actor,spell:string,
+  responder:ReturnType<typeof observer>,reaction:string,tier:number,counterTier?:number):boolean{
+  // Keep the original Mage's defensive priorities. Fellow Mages can
+  // protect any allied cast, including Shield and Counterspell.
+  const defendSelf=["Mage Armor","Greater Invisibility","Magic Missile"].includes(spell)&&
+    2*source.currentHp<=b.monsters.find(m=>m.id===source.id)!.maxHp;
+  const defend=(a:Actor)=>mageCounter(b,hero,r,a,responder,reaction,tier,counterTier);
+  return (defendSelf&&defend(source))||b.frame.enemies.some(a=>a.id!==source.id&&defend(a));
+}
+
+function partyCounter(b:Battle,hero:Character,r:Engine,a:Actor,spell:string,tier:number,counterTier?:number){
+  return companionCounter(b,hero,r,a,spell,tier,(ally,level,name)=>
+    protectReaction(b,hero,r,a,spell,ally,name+"’s Counterspell",level,counterTier));
+}
+
 // Guarding a player cast is an opt-in reaction, not a reserved slot. A
 // companion may still respond if the player declined or failed the check.
 function guardReaction(b:Battle,hero:Character,r:Engine,a:Actor,spell:string,tier:number,counterTier?:number){
@@ -99,15 +119,16 @@ function guardReaction(b:Battle,hero:Character,r:Engine,a:Actor,spell:string,tie
     hero.spells=consumeBudget(hero,counterTier,"2014");
     b.reacted=true;
     b.frame.casts={slotSpell:true,bonusSpell:false};
+    const interrupted=protectReaction(b,hero,r,a,spell,observer(b),hero.name+"’s Counterspell",counterTier);
     reveal(b,b.frame,hero.id,false);
     breakHiding(b);
-    if(counterTier>=tier){
+    if(!interrupted&&counterTier>=tier){
       r.events.push({kind:"reaction",message:hero.name+" · Counterspell level "+counterTier+" stops the Mage’s "+spell});
       return true;
     }
-    if(interrupt(b,hero,r,counterTier,spell,tier))return true;
+    if(!interrupted&&interrupt(b,hero,r,counterTier,spell,tier))return true;
   }
-  return companionCounter(b,hero,r,a,spell,tier);
+  return partyCounter(b,hero,r,a,spell,tier,counterTier);
 }
 
 // An Inn Mage carries one dagger, leaving a hand for Counterspell's
@@ -130,6 +151,13 @@ export function enemyCounter(b:Battle,hero:Character,name:string,tier:number,r:E
   return b.frame.enemies.some(a=>mageCounter(b,hero,r,a,caster,name,tier,counterTier));
 }
 
+// Conserve third-level slots on the Mage's own dagger or cantrip.
+// Support another attacker's hit when a new Shield would defeat it.
+export function counterAttackShield(b:Battle,hero:Character,r:Engine,tier:number,attacker?:string){
+  return b.rules.edition==="2014"&&b.frame.enemies.some(a=>
+    a.id!==attacker&&mageCounter(b,hero,r,a,observer(b),"Shield",tier));
+}
+
 function choices(b:Battle,hero:Character,a:Actor){
   const tiers:number[]=[];
   if(!playerCanReact(b)||b.wild||b.frame.raging||untrainedArmor(hero,b.rules.edition))return {tiers};
@@ -150,7 +178,18 @@ function finishCast(b:Battle,hero:Character,a:Actor,p:NonNullable<Battle["counte
   // Eldric conserves slots against a cantrip unless a low-HP ally is at
   // risk. Shield and Uncanny Dodge remain available after a successful hit.
   const targetHP=p.target===mountId?b.mount?.hp:ally?.currentHp??b.frame.hp;
-  const stopped=!blocked&&(p.tier>0||(targetHP??0)<=20)&&companionCounter(b,hero,r,a,p.spell,p.tier);
+  const stopped=!blocked&&(p.tier>0||(targetHP??0)<=20)&&partyCounter(b,hero,r,a,p.spell,p.tier);
+  // Ready follows a perceived, completed action spell. Carry the event
+  // through damage, concentration saves and any intervening defenses.
+  const ready=b.ready;
+  const trackInjuries=ready?.trigger==="allySpell"||ready?.trigger==="allySpellDown";
+  if(!stopped&&p.spell!=="Misty Step"&&b.rules.edition==="2014"&&
+    (ready?.trigger==="afterCast"||trackInjuries)&&playerCanReact(b)&&sees(b,observer(b),a)){
+    // A volley or burst is one trigger. Snapshot HP before the entire
+    // spell, even if a later Shield decision pauses its resolution.
+    ready.completedCast={caster:a.id,spell:p.spell,...(trackInjuries?
+      {partyHp:Object.fromEntries(b.frame.party.map(t=>[t.id,t.currentHp]))}:{})};
+  }
   if(stopped||p.spell!=="Fire Bolt"&&p.spell!=="Shocking Grasp")reveal(b,a,hero.id,false);
   if(!stopped)applyEnemySpell(b,hero,a,p.cube?{...p,center:p.cube}:p,r);
   if(p.spell==="Misty Step")afterStep(b,hero,a,r);
@@ -254,12 +293,7 @@ export function resolveCounter(b:Battle,hero:Character,tier:number|null,r:Engine
   if(shield||tier!==null){
     hero.spells=consumeBudget(hero,shield?p.shield!:tier!,b.rules.edition);
     b.reacted=true;
-    // 2014 permits a reaction while casting on one's own turn. Inn AI
-    // conserves this defense for protective spells at half health or less.
-    // Check sight before the player's reaction ends ordinary Invisibility.
-    const protect=tier!==null&&(p.spell==="Mage Armor"||p.spell==="Greater Invisibility")&&
-      2*a.currentHp<=b.monsters.find(m=>m.id===a.id)!.maxHp&&
-      mageCounter(b,hero,r,a,observer(b),"Counterspell",tier);
+    const protect=protectReaction(b,hero,r,a,p.spell,observer(b),hero.name+"’s "+(shield?"Shield":"Counterspell"),shield?p.shield!:tier!);
     reveal(b,b.frame,hero.id,false);
     breakHiding(b);
     if(protect){

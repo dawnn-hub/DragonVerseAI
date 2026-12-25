@@ -1,4 +1,4 @@
-import {determineSurprise} from "../server/ambush.ts";
+import {rollAmbush} from "../server/ambush.ts";
 import {enterSummons,leaveSummons} from "../server/summonTravel.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -7,7 +7,7 @@ import {frame,command} from "../shared/rulesEngine/battle.ts";
 import {summonForm,summonLabel} from "../shared/rulesEngine/conjure.ts";
 import {companionReactions} from "../server/opportunity.ts";
 import {createResolver} from "../shared/rulesEngine/resolution.ts";
-import {cleanupSummons,summonSave,summonProfile} from "../server/summons.ts";
+import {cleanupSummons,summonSave,summonProfile,summonTurn} from "../server/summons.ts";
 
 function setup(){
   const pc={id:"pc",name:"Rowan",class:"druid",race:"human",level:17,str:10,dex:12,con:12,int:12,wis:18,cha:10,inventory:[],
@@ -842,6 +842,9 @@ test("Returning wolves can hear an ambush at 10 feet, with no bonus to sight-onl
     assert.equal(packAmbush("wolf",[2],[14],effect).surprised,true);
   assert.equal(packAmbush("polar_bear",[2],[14]).surprised,true);
   assert.equal(packAmbush("wolf",[3],[14]).surprised,true);
+  assert.equal(packAmbush("wolf",[3],[1],{dark:true}).surprised,true);
+  assert.equal(packAmbush("wolf",[2],[1],{dark:true}).surprised,false);
+  assert.equal(packAmbush("polar_bear",[2],[1],{dark:true}).surprised,false);
   assert.equal(packAmbush("wolf",[2],[1],{actor:["deafened","blinded"]}).surprised,true);
   // A deafened badger uses its own darkvision, with disadvantage in darkness.
   assert.equal(packAmbush("giant_badger",[3],[6],{actor:["deafened"],dark:true}).surprised,false);
@@ -849,9 +852,8 @@ test("Returning wolves can hear an ambush at 10 feet, with no bonus to sight-onl
 });
 
 test("The server forwards the original ambush rolls in enemy order without rerolling for the pack",()=>{
-  const {pc,b}=setup(),faces=[13,8],r=createResolver(()=>faces.shift());
-  let checks;
-  determineSurprise(pc,{rules:b.rules,party:[]},[{monsterId:"goblin"},{monsterId:"goblin"}],r,v=>{checks=v});
+  const faces=[13,8],r=createResolver(()=>faces.shift());
+  const checks=rollAmbush([{monsterId:"goblin"},{monsterId:"goblin"}],r);
   assert.equal(r.events.filter(e=>e.kind==="roll").length,2);
   assert.deepEqual(checks,[19,14]);
   assert.equal(packAmbush("brown_bear",[1,4],checks).surprised,true);
@@ -865,27 +867,29 @@ function hunt(beast,steps=4){
   const a=b.frame.party[0],t=b.frame.enemies[0];
   a.position={q:3,r:0};
   t.position={q:4+steps,r:0};
-  if(b.frame.party[1])b.frame.party[1].position={q:2,r:2};
+  b.frame.party.slice(1).forEach((ally,i)=>ally.position={q:2,r:i-3});
   run("end");
   return {...game,a,t};
 }
-for(const [beast,base,hp,mighty,dc,weapon,loss] of [
-  ["tiger",2,37,47,13,"Bite",8],
-  ["saber_toothed_tiger",1,52,66,14,"Claw",13]
+for(const [beast,base,hp,mighty,dc,weapon,loss,speed] of [
+  ["tiger",2,37,47,13,"Bite",8,40],
+  ["saber_toothed_tiger",1,52,66,14,"Claw",13,40],
+  ["lion",2,26,34,13,"Bite",8,50],
+  ["panther",8,13,19,12,"Bite",6,50]
 ]){
   test(beast+" uses its 2014 stat block, pack size, senses, Mighty Summoner and travel ledger",()=>{
     const {b,run,pc}=setup();
     const m=summonForm(beast);
-    assert.equal(m.darkvision,base===2?60:undefined);
+    assert.equal(m.darkvision,beast==="tiger"?60:undefined);
     assert.equal(m.hitPoints,hp);
     assert.equal(m.pounce.dc,dc);
     assert.equal(m.armorClass,12);
-    assert.equal(m.speed.walk,40);
+    assert.equal(m.speed.walk,speed);
     pc.subclass="Circle of the Shepherd";
     run(summon(beast,9));
     assert.equal(b.frame.party.length,4*base);
     const [a]=b.frame.party;
-    assert.deepEqual(summonProfile(b,a).abilities,["Pounce","Keen Smell"]);
+    assert.deepEqual(summonProfile(b,a).abilities,beast==="lion"?["Pack Tactics","Pounce","Keen Smell"]:["Pounce","Keen Smell"]);
     assert.equal(a.currentHp,mighty);
     a.currentHp--;
     const saved=JSON.parse(JSON.stringify(leaveSummons(b,1000)));
@@ -918,7 +922,7 @@ for(const [beast,base,hp,mighty,dc,weapon,loss] of [
   });
   test(beast+" allows no free attack after a miss, successful save, Slow, short or bent approach, Dash or lethal claw",()=>{
     for(const mode of ["miss","save","slow","short","bent","dash","kill","adjacent"]){
-      const {a,t,map,run}=hunt(beast,mode==="short"?3:mode==="adjacent"?0:mode==="dash"?9:4);
+      const {a,t,map,run}=hunt(beast,mode==="short"?3:mode==="adjacent"?0:mode==="dash"?speed/5+1:4);
       if(mode==="short")map["4,0"]=10;
       if(mode==="bent")delete map["5,0"];
       if(mode==="slow")a.conditions.push({id:"slow",name:"Slow",source:"e",duration:2});
@@ -1156,4 +1160,33 @@ test("a named spirit's Protection policy expires when concentration ends and nev
   cast(3,1);
   assert.ok(!b.summons.ids.includes(first));
   assert.equal(b.protect,undefined);
+});
+
+test("a conjured wolf attacks a Fire Elemental sharing its hex without stepping away first",()=>{
+  const {b,pc,map,cast}=setup();
+  cast();
+  const wolf=b.frame.party[0],elemental=b.frame.enemies[0];
+  elemental.position={...wolf.position};
+  Object.assign(b.monsters[0],{template:"fire_elemental",name:"Fire Elemental"});
+  const r=createResolver(n=>n===20?19:1,b.rules);
+  summonTurn(b,map,pc,wolf,r,()=>assert.fail("A shared hex is within melee reach"));
+  assert.ok(r.events.some(event=>event.kind==="attack"&&event.message.includes("Bite")));
+  assert.ok(r.events.some(event=>event.kind==="roll"&&event.name.includes("Fire Form")));
+  assert.deepEqual(wolf.position,elemental.position);
+});
+
+test("Lions combine Pack Tactics and Pounce without applying wolf knockdown to a normal bite",()=>{
+  for(const beast of ["lion","panther"])for(const steps of [0,4])for(const stunned of [false,true]){
+    const {b,t,run}=hunt(beast,steps);
+    const ally=b.frame.party[1];
+    ally.position={q:t.position.q,r:1};
+    if(stunned)ally.conditions.push({id:"stunned",name:"Stunned",source:"foe",duration:1});
+    const advantage=beast==="lion"&&!stunned;
+    const faces=advantage?[1,10,1,10,10]:[10,1,10,10];
+    const events=run("advance",n=>n===20?faces.shift():1);
+    assert.equal(events.some(e=>e.name?.includes("Pack Tactics")),advantage);
+    assert.equal(events.filter(e=>e.kind==="attack").length,steps?2:1);
+    assert.equal(t.conditions.some(c=>c.id==="prone"),!!steps);
+    assert.equal(events.filter(e=>e.kind==="save").length,steps?1:0);
+  }
 });

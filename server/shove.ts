@@ -1,10 +1,11 @@
 import {crossesForce} from "@shared/rulesEngine/cover";
 import {reveal} from "./opportunity";
 import {zoneEnter} from "./spellZones";
+import {canEnterWater,fireFormStep,hasFireForm} from "./fireForm";
 import {hexDistance} from "@shared/combatAI";
 import {contest,freeHand,hold,smallHero} from "./grapple";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
-import {key,type Battle,type Command} from "@shared/rulesEngine/battle";
+import {key,stillFighting,type Battle,type Command} from "@shared/rulesEngine/battle";
 import {active,createResolver,defaults,type Die} from "@shared/rulesEngine/resolution";
 import {attacksPerAction} from "@shared/rulesEngine/strike";
 import type {Character} from "@shared/schema";
@@ -26,7 +27,11 @@ export function specialAttack(b:Battle,map:Record<string,number>,hero:Character,
     if(!freeHand(hero))throw new RangeError("Free a hand to grapple");
     if(ids.has("grappled")||m.conditionImmunities.includes("grappled"))throw new RangeError("Target cannot be grappled");
   }else if(c.mode==="push"){
-    if(!map[key(dest)]||b.mount?.hp&&!b.mount.riding&&key(b.mount.position)===key(dest)||crossesForce(b,a.position,dest)||[...f.party,...f.enemies].some(x=>x.currentHp&&key(x.position)===key(dest)))
+    const fire=hasFireForm(b,a.id),cell=key(dest);
+    const blocked=(x:typeof a)=>x.currentHp>0&&key(x.position)===cell;
+    const allyThere=f.party.some(blocked)||b.mount?.hp&&!b.mount.riding&&key(b.mount.position)===cell;
+    const enemyThere=f.enemies.some(x=>key(x.position)===cell&&(fire?stillFighting(b,x):x.currentHp>0));
+    if(!map[cell]&&!canEnterWater(b,a.id,dest)||!fire&&allyThere||enemyThere||crossesForce(b,a.position,dest))
       throw new RangeError("No open hex directly behind the target");
   }else if(ids.has("prone")||m.conditionImmunities.includes("prone")){
     throw new RangeError("Target is already prone or immune");
@@ -48,6 +53,7 @@ export function specialAttack(b:Battle,map:Record<string,number>,hero:Character,
     a.position=dest;
     log(def.name+" pushed 5 ft to "+key(dest));
     zoneEnter(b,hero,r,a.id,prior);
+    fireFormStep(b,hero,a,prior,r);
   }else{
     a.conditions.push({id:"prone",duration:-1,name:"Prone",source:hero.id});
     log(def.name+" falls prone");

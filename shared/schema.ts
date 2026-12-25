@@ -3004,7 +3004,8 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
     skillProficiencies: ['perception'],
     weaponProficiencies: ['rapier', 'shortsword', 'hand crossbow'],
     tranceElf: true,
-    darkvision: 60, // Reduced from 120 but no sunlight sensitivity
+    darkvision: 60,
+    sunlightSensitivity: false,
     innateSpellcasting: {
       ability: 'CHA',
       spells: [

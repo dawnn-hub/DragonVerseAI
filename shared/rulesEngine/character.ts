@@ -12,6 +12,9 @@ const object=(x:unknown):Record<string,any>=>x&&typeof x==="object"&&!Array.isAr
 const number=(x:unknown)=>Number.isSafeInteger(x)?Number(x):0;
 const names=(x:unknown)=>Array.isArray(x)?x.map(v=>key(typeof v==="string"?v:v?.name)):[];
 const resolved=Symbol("derived sheet");
+// Early records sometimes stored a subrace as the whole race label.
+const legacyHalflings=new Set(["lightfoot","stout","ghostwise","halfling lightfoot","halfling stout",
+  "halfling ghostwise","ghostwise halfling","mark of healing halfling","mark of hospitality halfling"]);
 
 export function attunementLimit(hero:LevelSource){
   const {artificer}=classLevels(hero);
@@ -130,6 +133,8 @@ function derive(raw:Character){
   const feats=new Set([...names(features.feats),...names(Array.isArray(raw.features)?
     raw.features.filter(f=>key(f?.source)==="feat"&&(!f.level||f.level<=raw.level)):[])]);
   const ancestry=[getRacialTraits(raw.race||""),raw.subrace?getRacialTraits(raw.subrace):null];
+  const race=key(raw.race).replace(/[()]/g," ").replace(/\s+/g," ").trim();
+  const halflingLucky=!!getRacialTraits(race)?.rerollOnes||legacyHalflings.has(race);
   const halfOrc=key(raw.race)==="half orc";
   const fighter=levels.fighter??0,rogue=levels.rogue??0;
   const champion=key(features.subclasses?.fighter??(key(raw.class)==="fighter"?raw.subclass:""))==="champion";
@@ -143,7 +148,8 @@ function derive(raw:Character){
     if(trait?.innateSpellcasting?.spells.some(s=>key(s.name)==="misty step"&&raw.level>=s.atLevel))
       stepItems.push({id:"ancestry:"+trait.name,name:trait.name});
   }
-  const result={hero,carried:raw.inventory,stats,weapon,levels,feats,style,halfOrc,champion,
+  const result={hero,carried:raw.inventory,stats,weapon,levels,feats,style,halfOrc,champion,halflingLucky,
+    sunlightSensitivity:ancestry[1]?.sunlightSensitivity??ancestry[0]?.sunlightSensitivity??false,
     initiativeAdvantage:initiativeAdvantage||levels.barbarian>=7,stepItems,attacks:attackCount(raw),
     criticalAt:champion&&fighter>=3?(fighter>=15?18:19):20,
     sneakDice:Math.ceil(rogue/2),cunning:rogue>=2,uncanny:rogue>=5,

@@ -709,3 +709,46 @@ import {carryGuardians,enterGuardians,guardianTerrain,leaveGuardians} from "../s
   assert.equal(battle.position.q,1);
 }
 console.log("Guardian footprints, fixed damage budgets, fractional duration, travel, care, rest and blocked movement passed");
+
+// Field Revivify shares normal casting and material rules with combat.
+{
+  const target="companion-thrain-ironforge",now=1_000_000;
+  const fresh=()=>({
+    id:"healer",name:"Healer",class:"cleric",subclass:"Life Domain",race:"human",level:5,
+    wis:16,con:14,inventory:[{name:"Diamond",quantity:4,value:"100 gp"}],
+    spells:{prepared:["Cure Wounds"],slotsUsed:{}}
+  });
+  const dead={hp:0,spent:2,used:{1:1},wind:true,fallen:{dead:true,stable:false,successes:0,failures:3},
+    revival:{savedAt:now-59_999,until:now+1}};
+  const vitals={hp:999,spent:1,rest:"camp",song:6,allies:{[target]:dead,other:{...dead}}};
+  const input={edition:"2014",action:{kind:"cast",spell:"Revivify",tier:3,target}};
+  const noDie=()=>assert.fail("Revivify doesn't roll");
+  for(const [change,check,time] of [
+    [{},/one minute/,now+1],
+    [{edition:"2024"},/one recently deceased recruit/,now],
+    [{action:{...input.action,target:"other"}},/one recently deceased recruit/,now],
+    [{action:{...input.action,tier:2}},/slot/,now],
+    [{action:{...input.action,spell:"Cure Wounds"}},/Choose a healing spell|Already at full health/,now]
+  ]){
+    const hero=fresh();
+    assert.throws(()=>care(hero,vitals,{...input,...change},noDie,time),check);
+    assert.equal(hero.inventory[0].quantity,4);
+    assert.deepEqual(hero.spells.slotsUsed,{});
+  }
+  const noDiamonds=fresh();
+  noDiamonds.inventory=[];
+  assert.throws(()=>care(noDiamonds,vitals,input,noDie,now),/diamonds worth 300 gp/);
+  const hero=fresh();
+  const result=care(hero,vitals,input,noDie,now);
+  assert.equal(result.vitals.hp,vitals.hp);
+  assert.equal(result.vitals.rest,undefined);
+  assert.equal(result.vitals.song,undefined);
+  assert.equal(vitals.rest,"camp");
+  assert.equal(result.vitals.spent,1);
+  assert.deepEqual(result.vitals.allies[target],{hp:1,spent:2,used:{1:1},wind:true});
+  assert.deepEqual(result.vitals.allies.other,dead);
+  assert.equal(dead.hp,0);
+  assert.equal(hero.inventory[0].quantity,1);
+  assert.deepEqual(hero.spells.slotsUsed,{3:1});
+  assert.throws(()=>care(hero,result.vitals,input,noDie,now),/one recently deceased recruit/);
+}

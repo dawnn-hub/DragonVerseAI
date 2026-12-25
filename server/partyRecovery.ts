@@ -1,11 +1,11 @@
 import {reducedMaximum} from "./drainLedger";
-import {finishRevivalClock,leaveRevival} from "./revivalClock";
+import {finishRevivalClock,leaveCorpse,leaveRevival} from "./revivalClock";
 import {getSpellSlots} from "@shared/spellcasting";
 import {innParty} from "@shared/innParty";
 import {getScaledAbilityScores,NPC_CLASS_TEMPLATES} from "@shared/npcCompanions";
 import {getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
-import {hitDie,restMember,type AllyVitals,type InnVitals} from "@shared/expedition";
-import {active,cannotAct,createResolver,type Die,type Trace} from "@shared/rulesEngine/resolution";
+import {corpseDeadline,hitDie,hourMs,restMember,type AllyVitals,type InnRoster,type InnVitals} from "@shared/expedition";
+import {active,cannotAct,createResolver,revivalPenalty,validRevivalPenalty,type Die,type Trace} from "@shared/rulesEngine/resolution";
 import {sing} from "@shared/rulesEngine/songOfRest";
 import type {Battle,Setup} from "@shared/rulesEngine/battle";
 import type {Character} from "@shared/schema";
@@ -28,13 +28,45 @@ export function drainedMaximum(max:number,id:string,drain:InnVitals["drain"]){
 }
 
 export function clearDrain(v:InnVitals,id:string){
-  if(!v.drain?.[id])return;
-  delete v.drain[id];
-  if(!Object.keys(v.drain).length)delete v.drain;
+  if(v.drain){
+    delete v.drain[id];
+    if(!Object.keys(v.drain).length)delete v.drain;
+  }
+  if(v.drainApplications){
+    delete v.drainApplications[id];
+    if(!Object.keys(v.drainApplications).length)delete v.drainApplications;
+  }
 }
 
-export function restoreParty(input:Setup,prior:InnVitals|null|undefined,heroLevel:number){
+export function recruitVitals(heroLevel:number,vitals:InnVitals,ids:string[]):InnVitals{
+  const roster=innParty(heroLevel);
+  const allies={...vitals.allies};
+  for(const id of ids){
+    const npc=roster.find(candidate=>candidate.id===id);
+    if(!npc)throw new RangeError("Unknown Inn recruit");
+    const key="companion-"+id;
+    allies[key]??={hp:npc.maxHp,spent:0,used:{},wind:false};
+  }
+  return {...vitals,allies};
+}
+
+// A roster recorded by the Inn supplies membership, names, maximums and
+// initial resources. The encounter's original level list still drives its map.
+function recordedParty(input:Setup,roster:InnRoster,heroLevel:number){
+  if(input.party.length!==roster.ids.length||roster.ids.some((id,i)=>input.party[i]?.id!=="companion-"+id))
+    throw new RangeError("Refresh the Inn roster before starting another fight");
+  const available=innParty(heroLevel);
+  return roster.ids.map(id=>{
+    const npc=available.find(n=>n.id===id);
+    if(!npc)throw new RangeError("Unknown Inn recruit");
+    return {id:"companion-"+id,name:npc.name,class:npc.class,level:npc.level,
+      maxHp:npc.maxHp,currentHp:npc.maxHp,used:{},wind:false};
+  });
+}
+
+export function restoreParty(input:Setup,prior:InnVitals|null|undefined,heroLevel:number,recorded?:InnRoster){
   const classic=input.rules?.edition==="2014";
+  if(classic&&recorded)input.party=recordedParty(input,recorded,heroLevel);
   const roster=classic?innParty(heroLevel):[];
   // The expedition's original level count can include recruits who have
   // fallen since departure. All Inn recruits scale with the locked sheet.
@@ -117,7 +149,7 @@ export function finishSaves(b:Battle,hero:Character,die:Die,events:Trace){
     const skill=skills?.medicine??skills?.Medicine;
     const bonus=npc?getAbilityMod(stats(npc.class,npc.level).wis):
       getAbilityMod(hero.wis)+getProficiencyBonus(hero.level)*(skill?.expertise?2:skill?.proficient?1:0);
-    stabilize(b,r,turn.name,needsAid()!,bonus,a,hero.id);
+    stabilize(b,r,turn.name,needsAid()!,bonus,a,hero);
   }
   finishRevivalClock(b,settled);
   if(dead(b,"player")&&b.phase==="won")b.phase="lost";
@@ -155,32 +187,125 @@ export function recordParty(b:Battle,prior:InnVitals|null|undefined,die:Die,even
     const imported=npc&&!old?initialParty?.find(p=>p.id===a.id)?.spentDice:undefined;
     const spent=old?.spent??(npc&&imported!==undefined&&Number.isInteger(imported)&&imported>0?
       Math.min(npc.level,imported):0);
-    const revival=closed?leaveRevival(b,a.id,now):undefined;
-    allies[a.id]={hp,spent,...budget,...(revival?{revival}:{}),
-      fallen:hp?undefined:b.deathSaves?.[a.id],wakeHours:timer(a.id,hp,old?.wakeHours)};
+    const classic=b.rules.edition==="2014";
+    const revival=closed&&classic?leaveRevival(b,a.id,now):!classic&&!hp?old?.revival:undefined;
+    const corpse=closed&&classic?leaveCorpse(b,a.id,now):!classic&&!hp?old?.corpse:undefined;
+    const penalty=classic?revivalPenalty(a.conditions):validRevivalPenalty(old?.revivalPenalty);
+    const fall=b.deathSaves?.[a.id];
+    const wakeHours=timer(a.id,hp,old?.wakeHours);
+    const stableDeadline=old?.wakeAt&&(!priorFalls||fall&&priorFalls.has(fall))?old.wakeAt:undefined;
+    const wakeAt=wakeHours?(stableDeadline??(classic&&now!==undefined?now+wakeHours*hourMs:undefined)):undefined;
+    allies[a.id]={hp,spent,...budget,...(old?.arcaneRecoveryUsed?{arcaneRecoveryUsed:true}:{}),...(revival?{revival}:{}),...(corpse?{corpse}:{}),
+      ...(penalty?{revivalPenalty:penalty}:{}),
+      fallen:hp?undefined:fall,wakeHours,...(wakeAt?{wakeAt}:{})};
   }
   const wakeHours=timer("player",b.frame.hp);
+  const wakeAt=wakeHours&&now!==undefined?now+wakeHours*hourMs:undefined;
   events.push(...r.events);
-  return {allies,wakeHours};
+  return {allies,wakeHours,...(wakeAt?{wakeAt}:{})};
 }
 
-function wake(member:AllyVitals,hours:number){
-  if(hours>=1)delete member.revival;
+function wake(member:AllyVitals,hours:number,now?:number){
+  if(hours>=1){
+    // Upgrade a trusted legacy minute before resting clears it. An old
+    // death without a clock never gets a fresh ten-day window.
+    if(!member.corpse&&member.revival){
+      const {savedAt}=member.revival;
+      const until=corpseDeadline(member,savedAt);
+      if(until!==undefined)member.corpse={savedAt,until};
+    }
+    delete member.revival;
+  }
   if(member.hp||member.fallen?.dead||!member.fallen?.stable||!member.wakeHours)return;
-  member.wakeHours-=hours;
-  if(member.wakeHours>0)return;
+  if(member.wakeAt!==undefined&&now!==undefined){
+    if(member.wakeAt>now)return;
+  }else{
+    member.wakeHours-=hours;
+    if(member.wakeHours>0){
+      if(now!==undefined)member.wakeAt=now+member.wakeHours*hourMs;
+      return;
+    }
+  }
   member.hp=1;
   delete member.wakeHours;
+  delete member.wakeAt;
   delete member.fallen;
 }
 
-export function waitForRecovery(v:InnVitals){
-  if(v.hp||!v.wakeHours)throw new RangeError("No stable hero awaiting recovery");
-  for(const ally of Object.values(v.allies??{}))wake(ally,v.wakeHours);
-  return {...v,hp:1,wakeHours:undefined};
+// Advancing the clock is separate from completing a rest. A stabilized
+// recruit who wakes during a rest still lacks that rest's eligibility.
+export function advanceRecruitTime(heroLevel:number,v:InnVitals,hours:number,now?:number){
+  const events:Trace=[];
+  if(!v.allies)return events;
+  v.allies={...v.allies};
+  for(const npc of innParty(heroLevel)){
+    const id="companion-"+npc.id;
+    const old=v.allies[id];
+    if(!old||!drainedMaximum(npc.maxHp,id,v.drain))continue;
+    // Only absolute wake deadlines can age through unscheduled game time.
+    if(!hours&&(!old.wakeAt||now===undefined||old.wakeAt>now))continue;
+    const member={...old};
+    wake(member,hours,now);
+    v.allies[id]=member;
+    if(!old.hp&&member.hp)events.push({kind:"effect",message:npc.name+" wakes with 1 HP."});
+  }
+  return events;
 }
 
-export function restAllies(hero:Character,v:InnVitals,long:boolean,edition:"2014"|"2024",die:Die){
+// Trance advances time for the expedition. Only the hero takes this rest.
+export function waitThroughTrance(hero:Character,v:InnVitals,now?:number,hours=4){
+  return advanceRecruitTime(hero.level,v,hours,now);
+}
+
+export function remainingHeroWakeHours(v:InnVitals,now?:number){
+  if(v.hp||!v.wakeHours)throw new RangeError("No stable hero awaiting recovery");
+  return now!==undefined&&v.wakeAt!==undefined&&Number.isSafeInteger(v.wakeAt)?
+    Math.min(v.wakeHours,Math.max(0,(v.wakeAt-now)/hourMs)):v.wakeHours;
+}
+
+export function wakeStableHero(v:InnVitals,now:number){
+  if(v.hp||!v.wakeHours||v.wakeAt===undefined||!Number.isSafeInteger(v.wakeAt)||v.wakeAt>now)return false;
+  v.hp=1;
+  delete v.wakeHours;
+  delete v.wakeAt;
+  return true;
+}
+
+export function waitForRecovery(v:InnVitals,now?:number){
+  const hours=remainingHeroWakeHours(v,now);
+  for(const ally of Object.values(v.allies??{}))wake(ally,hours,now!==undefined?now+hours*hourMs:undefined);
+  return {...v,hp:1,wakeHours:undefined,wakeAt:undefined};
+}
+
+// Pick the largest legal total, preferring higher tiers for ties. Taking
+// the highest slot greedily can waste a point (e.g. 3 vs 2+2 at level 8).
+function recoverWizardSlots(level:number,member:AllyVitals){
+  if(member.arcaneRecoveryUsed)return [];
+  const limit=Math.ceil(level/2),slots=getSpellSlots("wizard",level);
+  const plans=new Map<number,number[]>([[0,[]]]);
+  for(let tier=5;tier>=1;tier--){
+    const count=member.used[tier]??0;
+    if(!Number.isSafeInteger(count)||count>(slots[tier]??0))continue;
+    for(let i=0;i<count;i++){
+      for(let total=limit;tier<=total;total--){
+        const previous=plans.get(total-tier);
+        if(previous&&!plans.has(total))plans.set(total,[...previous,tier]);
+      }
+    }
+  }
+  const choice=plans.get(Math.max(...plans.keys()))!;
+  if(choice.length){
+    member.arcaneRecoveryUsed=true;
+    member.used={...member.used};
+    for(const tier of choice){
+      member.used[tier]--;
+      if(!member.used[tier])delete member.used[tier];
+    }
+  }
+  return choice;
+}
+
+export function restAllies(hero:Character,v:InnVitals,long:boolean,edition:"2014"|"2024",die:Die,now?:number,camp?:import("@shared/innCamp").InterruptedCamp){
   const r=createResolver(die);
   for(const npc of innParty(hero.level)){
     const id="companion-"+npc.id,member=v.allies?.[id];
@@ -189,19 +314,40 @@ export function restAllies(hero:Character,v:InnVitals,long:boolean,edition:"2014
     member.hp=Math.min(member.hp,cap);
     if(!cap)continue;
     if(!member.hp){
-      wake(member,long?8:1);
+      wake(member,long?8-(camp?.hours??0):1,edition==="2014"?now:undefined);
       if(member.hp)r.events.push({kind:"effect",message:npc.name+" wakes with 1 HP."});
       continue;
     }
+    if(camp&&!camp.eligible.includes(id))continue;
     const con=stats(npc.class,npc.level).con,sides=hitDie(npc.class);
     // Waking at 1 HP during the rest does not qualify for its benefits.
-    if(long&&edition==="2014")clearDrain(v,id);
+    if(long&&edition==="2014"){
+      clearDrain(v,id);
+      delete member.arcaneRecoveryUsed;
+      const penalty=validRevivalPenalty(member.revivalPenalty);
+      if(penalty>1)member.revivalPenalty=penalty-1;
+      else delete member.revivalPenalty;
+      if(penalty)r.events.push({kind:"effect",message:npc.name+" · Raise Dead · "+
+        (penalty>1?"penalty reduced to −"+(penalty-1):"penalty cleared")});
+    }
     const before=member.hp,spent=Math.min(member.spent,npc.level);
-    const next=restMember({...npc,maxHp:long?npc.maxHp:cap,currentHp:before,spent,con},long,
-      ()=>(r.roll(npc.name+" · Hit Die",sides).kept-1)/sides,edition);
-    const result=sing(spent,next,v.song??0,d=>r.roll(npc.name+" · Song of Rest",d).kept,before);
-    member.hp=result.currentHp;
-    member.spent=result.spent;
+    const roll=()=>(r.roll(npc.name+" · Hit Die",sides).kept-1)/sides;
+    // Reassess after each roll. Conserve remaining dice once out of
+    // immediate danger. A failed roll does not consume Song of Rest.
+    let song=v.song??0;
+    let state={...npc,maxHp:long?npc.maxHp:cap,currentHp:before,spent,con};
+    do{
+      const next=restMember(state,long,roll,edition);
+      const result=sing(state.spent,next,song,d=>r.roll(npc.name+" · Song of Rest",d).kept,state.currentHp);
+      if(result.currentHp>state.currentHp)song=0;
+      state={...state,...result};
+    }while(!long&&edition==="2014"&&state.spent<npc.level&&state.currentHp*2<cap);
+    member.hp=state.currentHp;
+    member.spent=state.spent;
+    if(!long&&edition==="2014"&&npc.class==="Wizard"){
+      const tiers=recoverWizardSlots(npc.level,member);
+      if(tiers.length)r.events.push({kind:"effect",message:npc.name+" · Arcane Recovery · restored slot levels "+tiers.join(", ")});
+    }
     member.wind=false;
     if(long||npc.class.toLowerCase()==="warlock")member.used={};
     if(member.hp>before)r.events.push({kind:"effect",message:npc.name+" regains "+(member.hp-before)+" HP."});

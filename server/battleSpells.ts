@@ -1,3 +1,7 @@
+import {endHeroismPools,loseHeroismPool} from "./innHeroism";
+import {innHeroism,willingHeroism} from "@shared/rulesEngine/innHeroism";
+import {innDarkvision} from "@shared/rulesEngine/innDarkvision";
+import {innFreedom} from "@shared/rulesEngine/innFreedom";
 import {fireFormHero} from "./fireForm";
 import {prepareGuardian} from "./guardianCast";
 import {prepareRevival} from "./innRevivify";
@@ -5,7 +9,7 @@ import {prepareSpiritualWeapon} from "./spiritualWeapon";
 import {wardDeath} from "./innDeathWardHit";
 import {lifeSpellSource} from "@shared/rulesEngine/lifeSpells";
 import {lifeLevel,restorativeRoll} from "./lifeDomain";
-import {prepareRestoration} from "./innRestoration";
+import {greaterRestorationSource,prepareGreaterRestoration,prepareRestoration} from "./innRestoration";
 import {mountActor,mountedHeal,mountId,mountWardKey,applyMountWard} from "./mounted";
 import {expireFocus} from "./opportunity";
 import {charmedBy,playerSlowed,slowLimit} from "@shared/rulesEngine/battle";
@@ -22,7 +26,7 @@ import {checkComponents,spellComponents} from "@shared/rulesEngine/components";
 import {friendlyArea,flameStrikeDamage,iceStormDamage,thunderwavePush} from "./areaDamage";
 import {declareAttack} from "@shared/rulesEngine/abilities";
 import {resolveCharacter} from "@shared/rulesEngine/character";
-import {attackVision,sees,seesInvisible,threatens,observer} from "./battleVision";
+import {heroAttackVision,sees,seesInvisible,threatens,observer} from "./battleVision";
 import {monsterDamage} from "./monsterDamage";
 import {grapplePenalty} from "@shared/rulesEngine/resolution";
 import {coverBetween,forceCells,requirePath,spread,terrainCover} from "@shared/rulesEngine/cover";
@@ -31,7 +35,7 @@ import {hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {BUFF_REGISTRY,SPELL_TO_BUFF_MAP} from "@shared/data/buffRegistry";
 import {getSpellByName} from "@shared/data/spellRegistry";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
-import {nextCast,consumeBudget,spellSource,spellBudget,projectileCount} from "@shared/rulesEngine/casting";
+import {nextCast,consumeBudget,darkvisionSource,freedomSource,spellSource,spellBudget,projectileCount} from "@shared/rulesEngine/casting";
 import {active,cannotAct,type createResolver} from "@shared/rulesEngine/resolution";
 import {command,type Battle,type Command,type Frame} from "@shared/rulesEngine/battle";
 import type {Character,ClassFeatures} from "@shared/schema";
@@ -72,6 +76,7 @@ export function stopFocus(b:Battle,source:string){
   if(!f.focus)return;
   if(f.focus.spellName==="Readied spell")delete b.ready;
   const id=SPELL_TO_BUFF_MAP[f.focus.spellName.toLowerCase()];
+  if(id==="heroism")endHeroismPools(b,source);
   const keep=(s:Frame["conditions"][number])=>s.id!==id||s.source!==source;
   f.conditions=f.conditions.filter(keep);
   for(const a of [...f.enemies,...f.party,...b.mountWards??[]])a.conditions=a.conditions.filter(keep);
@@ -86,6 +91,11 @@ export const wearsMetal=(type?:string)=>type?.split(",").some(s=>metalArmor.has(
 // The shared catalog also serves legacy games. Never mutate a catalog entry
 // when applying the rules selected for a particular encounter.
 function battleEffect(name:string,edition:Battle["rules"]["edition"]):SpellEffect|null{
+  if(name==="heroism")return edition==="2014"?innHeroism:null;
+  if(edition==="2014"&&name==="greater restoration")return {type:"healing",school:"abjuration",level:5,range:"Touch",targetType:"creature"};
+  if(name==="darkvision")return edition==="2014"?innDarkvision:null;
+  if(name==="freedom of movement")return edition==="2014"?innFreedom:null;
+  if(name==="false life"&&edition!=="2014")return null;
   if(name==="protection from poison")return edition==="2014"?
     {type:"buff",school:"abjuration",level:2,range:"Touch",targetType:"creature",condition:"protection_from_poison",duration:600}:null;
   if(edition==="2014"&&name==="guardian of faith")return {type:"summon",school:"conjuration",level:4,
@@ -193,6 +203,9 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
   // Wisdom, even if the primary class can learn a spell of the same name.
   const domain=lifeSpellSource(hero,name,b.rules.edition);
   const source=finishing?finishing.source:releasing?b.ready?.source:grant?"warlock":
+    name==="greater restoration"&&b.rules.edition==="2014"?greaterRestorationSource(hero):
+    name==="darkvision"?darkvisionSource(hero):
+    name==="freedom of movement"?freedomSource(hero):
     domain&&!listed?domain:spellSource(hero,name,spell.level,b.rules.edition)??domain;
   requireRule(source,"Spell unavailable at these class levels");
   requireRule(releasing||grant||listed||domain,"Spell is not known or prepared");
@@ -207,11 +220,12 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
     if(meta.name==="Extended Spell")requireRule((spell.duration??0)>=10,"Extended Spell needs a duration of at least a minute");
   }
   const components=spellComponents(name);
+  const materialFree=grant==="warlock"&&(name==="mage armor"||name==="false life");
   // Missing metadata defaults to verbal, except known nonverbal legacy spells.
   const verbal=components?!!components.v:name!=="ice knife";
   if(!releasing)requireRule(!f.raging&&(!verbal||meta?.name==="Subtle Spell"||!active(f.conditions).has("silenced")),"Cannot cast right now");
   const supplies:ReturnType<typeof checkComponents>=releasing?{}:checkComponents(hero,b,name,{source,subtle:meta?.name==="Subtle Spell",
-    ignoreMaterial:grant==="warlock"&&name==="mage armor"||!!finishing&&(name==="stoneskin"||name==="revivify")});
+    ignoreMaterial:materialFree||!!finishing&&["stoneskin","revivify","greater restoration"].includes(name)});
   requireRule(!supplies.reason,supplies.reason??"Missing spell component");
   let bonus=time==="bonus action"||["healing word","mass healing word","hex","hunter's mark","shield of faith"].includes(name);
   if(meta?.name==="Quickened Spell"){
@@ -248,11 +262,16 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
   const slowing=name==="slow"&&b.rules.edition==="2014";
   const mirror=name==="mirror image"&&b.rules.edition==="2014";
   const agathys=name==="armor of agathys"&&b.rules.edition==="2014";
-  requireRule(c.keepTemp===undefined||agathys,"Temporary HP choice requires Armor of Agathys");
+  const falseLife=name==="false life";
+  const wardHP=agathys||falseLife;
+  requireRule(c.keepTemp===undefined||wardHP,"This spell does not grant a temporary HP choice");
   const beacon=b.rules.edition==="2014"&&name==="beacon of hope";
+  const heroic=b.rules.edition==="2014"&&name==="heroism";
+  const nightSight=name==="darkvision";
+  const freedom=name==="freedom of movement";
   const antidote=b.rules.edition==="2014"&&name==="protection from poison";
   const support=beacon||b.rules.edition==="2014"&&(name==="guidance"||name==="resistance");
-  const status=support||antidote||agathys||mirror||slowing||holdLabel||statusSpells.has(name)?SPELL_TO_BUFF_MAP[name]:undefined;
+  const status=heroic||nightSight||freedom||support||antidote||wardHP||mirror||slowing||holdLabel||statusSpells.has(name)?SPELL_TO_BUFF_MAP[name]:undefined;
   const healing=spell.type==="healing"&&spell.healing&&spell.healing.dice>0&&!spell.concentration;
   const word=grant&&(name==="power word kill"||name==="power word stun");
   const zone=isZone(name,b.rules.edition);
@@ -279,8 +298,9 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
   const dispelling=name==="dispel magic"&&b.rules.edition==="2014";
   const reviving=name==="revivify"&&b.rules.edition==="2014";
   const restoring=name==="lesser restoration"&&b.rules.edition==="2014";
-  requireRule(c.restore===undefined||restoring||antidote,"Affliction choices require Lesser Restoration or Protection from Poison");
-  requireRule(guardian||reviving||restoring||spare||summoning||witch||dispelling||zone||word||status||healing||damage&&damage.dice>0&&!spell.concentration&&
+  const greaterRestoring=name==="greater restoration"&&b.rules.edition==="2014";
+  requireRule(c.restore===undefined||restoring||greaterRestoring||antidote,"Affliction choices require a supported spell");
+  requireRule(guardian||reviving||restoring||greaterRestoring||spare||summoning||witch||dispelling||zone||word||status||healing||damage&&damage.dice>0&&!spell.concentration&&
     (spell.save||spell.attackType==="ranged"||spell.attackType==="melee"||name==="magic missile"),"This spell needs additional rules. No slot spent.");
   // A War Caster reaction targets only the provoking creature. Multi-ray
   // spells use the same target for every ray. Areas and splash are excluded.
@@ -324,7 +344,7 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
       item.quantity=(item.quantity??1)-count;
       log("Consumed "+count+" × "+item.name);
     }
-    const perceptible=meta?.name!=="Subtle Spell"||!!components?.m||name==="ice knife"||witch;
+    const perceptible=meta?.name!=="Subtle Spell"||!materialFree&&!!components?.m||name==="ice knife"||witch;
     if(!finishing&&c.counterTier!==undefined){
       requireRule(!hold&&!grant&&!bonus&&b.rules.edition==="2014","Cannot protect this cast with Counterspell");
       const remaining=spellBudget(hero,b.rules.edition);
@@ -410,9 +430,9 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
     revealCast();
     return r.events;
   }
-  if(restoring){
-    requireRule(!hold&&!c.targets&&!c.center,"Lesser Restoration needs one creature");
-    const remedy=prepareRestoration(b,c,limit);
+  if(restoring||greaterRestoring){
+    requireRule(!hold&&!c.targets&&!c.center,"Restoration needs one creature");
+    const remedy=greaterRestoring?prepareGreaterRestoration(b,c,limit):prepareRestoration(b,c,limit);
     c={...c,restore:remedy.restore};
     if(!payAndCounter())log(remedy.apply());
     revealCast();
@@ -454,7 +474,7 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
     return r.events;
   }
   const self={id:"player",position:b.position,currentHp:f.hp,temporaryHp:f.temp,conditions:f.conditions};
-  const mount=(!hold||releasing)&&(beacon||antidote||name==="death ward"||healing)?mountActor(b,true):undefined;
+  const mount=(!hold||releasing)&&(beacon||antidote||nightSight||freedom||name==="death ward"||healing)?mountActor(b,true):undefined;
   const allies=[self,...f.party,...(mount?[mount]:[])],foes=f.enemies.filter(a=>a.currentHp>0);
   const target=aimed&&c.center?{...self,id:"ground",position:c.center,conditions:[]}:
     (friend?allies:foes).find(a=>a.id===c.target);
@@ -464,6 +484,9 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
   if(spare)requireRule(target!==self&&!b.summons?.ids.includes(target.id)&&dying(b,target.id),
     "Choose a dying companion");
   if(support)requireRule(!b.summons?.ids.includes(target.id),"Changing concentration releases this summon");
+  if(heroic)requireRule(willingHeroism(target)&&!b.summons?.ids.includes(target.id),
+    "Heroism needs a willing, conscious companion or yourself");
+  if(nightSight||freedom)requireRule(willingHeroism(target),"Choose a willing, conscious creature");
   if(name==="mage armor"){
     requireRule(target===self&&!calculateACWithBreakdown(hero).armorType,"Mage Armor requires an unarmored caster");
   }
@@ -485,7 +508,7 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
   let targets=[target];
   const projectiles=projectileCount(name,tier,hero.level);
   const recipients=b.rules.edition==="2014"&&friend?
-    (beacon?allies.length:name==="bless"?tier+2:name==="invisibility"?tier-1:0):0;
+    (beacon?allies.length:heroic?tier:name==="bless"?tier+2:name==="invisibility"?tier-1:0):0;
   if(c.targets!==undefined&&!slowing){
     requireRule(Array.isArray(c.targets)&&c.targets.length>0&&c.targets[0]===c.target,
       "Select the primary target first");
@@ -503,6 +526,8 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
       const ally=allies.find(a=>a.id===id);
       requireRule(ally&&!b.deathSaves?.[id]?.dead&&!b.summons?.ids.includes(id)&&
         feet(b.position,ally.position)<=reach,"Choose allies in range who remain after concentration changes");
+      if(heroic)requireRule(willingHeroism(ally),
+        "Heroism needs willing, conscious creatures");
       requirePath(b,b.position,ally.position);
       return ally;
     });
@@ -658,20 +683,24 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
         if(b.effects)delete b.effects.markRecast;
       }
       if(meta?.name==="Extended Spell")duration=Math.min(duration*2,14400);
-      if(agathys&&c.keepTemp&&f.temp){
-        log("Armor of Agathys · kept the existing temporary HP instead");
-        continue;
+      if(wardHP){
+        const label=agathys?"Armor of Agathys":"False Life";
+        const points=agathys?5*tier:r.roll(label,4,1,4+5*(tier-1)).total;
+        if(c.keepTemp&&f.temp){
+          log(label+" · kept the existing temporary HP");
+          continue;
+        }
+        // Only the selected pool supplies temporary HP. In particular,
+        // replacing Armor of Agathys removes its cold retaliation.
+        for(const effect of f.conditions)loseHeroismPool(b,"player",effect);
+        f.temp=points;
+        a.conditions=a.conditions.filter(s=>s.id!=="armor_of_agathys"&&s.id!=="false_life");
+        log(label+" · "+points+" temporary HP");
       }
-      if(agathys){
-        // A successful cast grants a fresh pool. Only those points can
-        // retaliate. Neither an upcast nor a recast adds to the old pool.
-        f.temp=5*tier;
-        log("Armor of Agathys · "+f.temp+" temporary HP");
-      }
-      a.conditions=a.conditions.filter(s=>s.id!==status);
-      a.conditions.push({id:status,name,...(mirror?{images:3}:{}),source:hero.id,spellLevel:tier,duration,saveDC:dc,saveType:save});
+      if(!nightSight&&!freedom)a.conditions=a.conditions.filter(s=>s.id!==status);
+      a.conditions.push({id:status,name,...(mirror?{images:3}:{}),...(heroic?{heroismPoints:Math.max(0,mod)}:{}),source:hero.id,spellLevel:tier,duration,...(!heroic?{saveDC:dc,saveType:save}:{})});
       if(a===mount)applyMountWard(b,mountWardKey(b.mount!.id),a.conditions[a.conditions.length-1]);
-      log(info.name+" · "+name+" for "+duration+" rounds");
+      log(info.name+" · "+name+" for "+(nightSight||freedom?duration/600+" hours":duration+" rounds"));
       applied=true;
     }else if(dice&&damage&&def){
       const label=projectiles?name+" "+(index+1):name;
@@ -682,7 +711,7 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
       let critical=false;
       const attack=spell.attackType==="melee"||spell.attackType==="ranged";
       if(attack){
-        const vision=attackVision(b,self,a);
+        const vision=heroAttackVision(b,hero,self,a,spell.attackType==="melee");
         const shock=b.rules.edition==="2014"&&name==="shocking grasp";
         if(!releasing&&!reacting)declareAttack(b,r.events,spell.attackType==="melee"?a.id:undefined);
         const hit=r.attack({...vision,castShield:()=>mageShield(b,hero,a,r,releasing?undefined:c.counterTier),parry:spell.attackType==="melee"?vision.parry:undefined,actor:hero.name,weapon:label,target:def.name,ac:def.ac,cover,close:feet(b.position,a.position)<=5,

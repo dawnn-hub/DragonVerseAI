@@ -1,5 +1,6 @@
+import {innHalflingLucky} from "./innHalflingLucky";
 import {guidedTotal} from "./guidance";
-import {getRacialTraits,type Character,type ClassFeatures} from "@shared/schema";
+import type {Character,ClassFeatures} from "@shared/schema";
 import {getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
 import {getSpellcastingInfo} from "@shared/spellcasting";
 import {classLevels} from "@shared/rulesEngine/classLevels";
@@ -25,16 +26,6 @@ export function abjurationCheck(b:Battle,hero:Character,r:ReturnType<typeof crea
   const mode=high===low?"sum":high?"high":"low";
   const name=label+" · "+ability+(improved?" · Improved Abjuration":jack?" · Jack of All Trades":"")+
     (mode==="low"?" · disadvantage":mode==="high"?" · advantage":"");
-  const first=r.roll(name,20,mode==="sum"?1:2,bonus,mode);
-  let total=first.total;
-  // Inn policy: take the free Halfling reroll on a failed check. Replace
-  // just one natural 1 and compare again, keeping both roll events intact.
-  if(legacy&&total<dc&&first.faces.includes(1)&&
-    (getRacialTraits(hero.race??"")?.rerollOnes||getRacialTraits(hero.subrace??"")?.rerollOnes)){
-    const faces=[...first.faces];
-    faces[faces.indexOf(1)]=r.roll("Halfling Lucky · reroll one 1",20).kept;
-    total=bonus+(mode==="low"?Math.min(...faces):Math.max(...faces));
-    r.events.push({kind:"effect",message:"Lucky · "+label+" · revised total "+total});
-  }
-  return guidedTotal(b,r,hero.id,"player",label,total,dc)>=dc;
+  const check=r.roll(name,20,mode==="sum"?1:2,bonus,mode,innHalflingLucky(b,"player",hero));
+  return guidedTotal(b,r,hero.id,"player",label,check.total,dc)>=dc;
 }

@@ -1,8 +1,9 @@
+import {isAttackTrigger,matchesAttack,attackTriggerText} from "@shared/rulesEngine/readyAttack";
 import {fireFormHero} from "./fireForm";
 import {projectile} from "@shared/rulesEngine/projectiles";
 import {fireFormAlly} from "./actorTurns";
 import {summonName,summonStrike} from "./summons";
-import {controlledWeapon,mountActor,mountedRedirect,mountId} from "./mounted";
+import {mountWeapon,mountActor,mountedRedirect,mountId} from "./mounted";
 import {mageShield} from "./counterspell";
 import {canRelease} from "./readiedSpell";
 import {inspiration} from "./divineFeatures";
@@ -11,7 +12,7 @@ import {breakHiding} from "./scoutFeatures";
 import {SPELL_TO_BUFF_MAP} from "@shared/data/buffRegistry";
 import {resolveCharacter} from "@shared/rulesEngine/character";
 import {weaponModifiers,weaponProfile} from "@shared/combatStats";
-import {attackVision,observer,sees,threatens} from "./battleVision";
+import {attackVision,heroAttackVision,observer,sees,threatens} from "./battleVision";
 import {monsterDamage} from "./monsterDamage";
 import {consumeHelp} from "./firstAid";
 import {needsBothHands} from "./grapple";
@@ -56,12 +57,12 @@ export function playerCanReact(b:Battle){
 }
 
 // 2014 Ready spends an action now and a reaction only at the trigger.
-// A temporary denial can end between them. A spent reaction cannot refresh
-// before this Ready expires. Keep the preview's existing availability rule.
+// Temporary denials or an exhausted reaction do not remove the action.
+// Keep the preview's existing availability rule.
 export function playerCanReady(b:Battle){
   if(b.rules.edition!=="2014")return playerCanReact(b);
   const ids=active(b.frame.conditions);
-  return b.frame.hp>0&&!b.reacted&&!cannotAct(ids)&&!ids.has("surprised");
+  return b.frame.hp>0&&!cannotAct(ids)&&!ids.has("surprised");
 }
 
 function canSeeAndReact(b:Battle,a:Actor,mover:Actor){
@@ -111,14 +112,23 @@ export function rangedTrigger(b:Battle,hero:Character,reach:number){
 
 export function onEntry(b:Battle,hero:Character,player:Actor,mover:Actor,prior:Hex,path:Hex[],target:string,r:Engine){
   const ready=b.ready;
-  if(!ready||ready.trigger||hexDistance(player.position,prior)*5<=ready.reach)return false;
+  if(!ready)return false;
+  if(ready.trigger==="afterMove"){
+    if(b.rules.edition!=="2014"||!hexDistance(prior,mover.position))return false;
+  }else if(ready.trigger||hexDistance(player.position,prior)*5<=ready.reach)return false;
   return offerReady(b,hero,player,mover,path,target,r);
 }
 
 // A single weapon attack can be the declared trigger even during Multiattack.
 // Keep the remaining attacks on the battle rather than queuing a movement path.
 export function afterAttack(b:Battle,hero:Character,player:Actor,r:Engine,priorHp?:number){
-  if(readyAfterAttack(b,hero,player,r,priorHp))return true;
+  if(readyAfterAttack(b,hero,player,r,priorHp)){
+    const choice=b.opportunity;
+    const attacker=b.frame.enemies.find(a=>a.id===choice?.mover);
+    if(choice&&attacker&&sentinelEligible(b,hero,attacker,choice.target))
+      choice.sentinelAlternative="Sentinel · "+reactionWeapon(b,hero).name;
+    return true;
+  }
   const seq=b.sequence;
   if(!seq||seq.target==="player")return false;
   const attacker=b.frame.enemies.find(a=>a.id===seq.actor);
@@ -139,8 +149,8 @@ function canRetaliate(b:Battle,hero:Character,a:Actor){
   const ids=active(a.conditions),own=active(b.frame.conditions);
   return !ids.has("hidden")&&!ids.has("silenced")&&!own.has("deafened")&&!own.has("silenced");
 }
-export function offerSentinel(b:Battle,hero:Character,a:Actor,target:string,r:Engine){
-  if(target==="player"||b.pending||b.opportunity||!canRetaliate(b,hero,a))return false;
+export function sentinelEligible(b:Battle,hero:Character,a:Actor,target:string){
+  if(target==="player"||b.pending||!canRetaliate(b,hero,a))return false;
   if(target===mountId){
     if(!b.mount||mountedRedirect(b,hero))return false;
   }else{
@@ -148,6 +158,10 @@ export function offerSentinel(b:Battle,hero:Character,a:Actor,target:string,r:En
     const recruit=innParty(hero.level).find(p=>"companion-"+p.id===target);
     if(recruit?.abilities.some(label=>label.toLowerCase()==="sentinel"))return false;
   }
+  return true;
+}
+export function offerSentinel(b:Battle,hero:Character,a:Actor,target:string,r:Engine){
+  if(b.opportunity||!sentinelEligible(b,hero,a,target))return false;
   const name=b.monsters.find(m=>m.id===a.id)!.name;
   const weapon=reactionWeapon(b,hero);
   b.opportunity={sentinel:true,afterAttack:true,mover:a.id,name,path:[],target,weapon:"Sentinel · "+weapon.name};
@@ -176,10 +190,42 @@ function readyAfterAttack(b:Battle,hero:Character,player:Actor,r:Engine,priorHp?
     r.events.push({kind:"reaction",message:info.name+" lost HP · release Cure Wounds or pass"});
     return true;
   }
-  return b.ready.trigger==="afterAttack"&&offerReady(b,hero,player,attacker,[],seq.target,r);
+  return isAttackTrigger(b.ready.trigger)&&matchesAttack(b.ready.trigger,seq.outcome)&&
+    offerReady(b,hero,player,attacker,[],seq.target,r);
 }
 
-function offerReady(b:Battle,hero:Character,player:Actor,mover:Actor,path:Hex[],target:string,r:Engine){
+// Consume the event once, even if concentration broke or the spell made
+// its caster invisible. Passing does not end Ready for a later caster.
+export function afterCast(b:Battle,hero:Character,player:Actor,r:Engine){
+  const ready=b.ready;
+  if(!ready?.completedCast)return false;
+  const {caster,spell,partyHp}=ready.completedCast;
+  delete ready.completedCast;
+  if(b.rules.edition!=="2014"||b.initiative.combatants[b.initiative.currentIndex]?.id!==caster)return false;
+  const mage=b.frame.enemies.find(a=>a.id===caster);
+  if((ready.trigger==="allySpell"||ready.trigger==="allySpellDown")&&ready.spell==="cure wounds"&&partyHp){
+    // The player can choose any one affected recipient. Keep the old
+    // lowest-HP, stable party order default for clients without a picker.
+    const recipients=b.frame.party.filter(t=>partyHp[t.id]>t.currentHp&&
+      (ready.trigger!=="allySpellDown"||t.currentHp===0)&&canRelease(b,t.id))
+      .sort((a,b)=>a.currentHp-b.currentHp)
+      .map(t=>{
+        const {name,maxHp}=b.initiative.combatants.find(a=>a.id===t.id)!;
+        return {id:t.id,name,hp:t.currentHp,maxHp};
+      });
+    const first=recipients[0];
+    if(!first)return false;
+    const name=b.monsters.find(m=>m.id===caster)?.name??"Caster";
+    b.opportunity={readied:true,healing:ready.trigger,afterCast:spell,mover:caster,name,path:[],target:first.id,
+      recipients,weapon:"Heal "+first.name+" · "+first.hp+"/"+first.maxHp+" HP"};
+    b.phase="reaction";
+    r.events.push({kind:"reaction",message:recipients.map(t=>t.name).join(", ")+" lost HP to "+spell+" · release Cure Wounds or pass"});
+    return true;
+  }
+  return ready.trigger==="afterCast"&&!!mage?.currentHp&&offerReady(b,hero,player,mage,[],caster,r,spell);
+}
+
+function offerReady(b:Battle,hero:Character,player:Actor,mover:Actor,path:Hex[],target:string,r:Engine,afterCast?:string){
   const ready=b.ready;
   if(!ready||b.reacted||hexDistance(player.position,mover.position)*5>ready.reach||!canSeeAndReact(b,player,mover))return false;
   if(ready.spell&&!canRelease(b,mover.id))return false;
@@ -196,11 +242,12 @@ function offerReady(b:Battle,hero:Character,player:Actor,mover:Actor,path:Hex[],
   }
   if(!ready.spell&&(weapon.name!==ready.weapon||weapon.reach!==ready.reach))return false;
   const name=b.monsters.find(x=>x.id===mover.id)!.name;
-  const attacked=ready.trigger==="afterAttack";
-  b.opportunity={readied:true,...(attacked?{afterAttack:true}:{}),...(ready.ranged?{ranged:true}:{}),
+  const attacked=isAttackTrigger(ready.trigger)?ready.trigger:undefined;
+  b.opportunity={readied:true,...(ready.trigger==="afterMove"?{afterMove:true as const}:{}),...(afterCast?{afterCast}:{}),...(attacked?{afterAttack:true}:{}),
+    ...(attacked&&attacked!=="afterAttack"?{attackTrigger:attacked}:{}),...(ready.ranged?{ranged:true}:{}),
     mover:mover.id,name,path,target,weapon:weapon.name};
   b.phase="reaction";
-  r.events.push({kind:"reaction",message:name+(attacked?" finished a weapon attack":" entered your reach")});
+  r.events.push({kind:"reaction",message:name+(ready.trigger==="afterMove"?" moved within your chosen range":afterCast?" finished casting "+afterCast:attacked&&attacked!=="afterAttack"?" "+attackTriggerText[attacked]:attacked?" finished a weapon attack":" entered your reach")});
   return true;
 }
 
@@ -229,6 +276,7 @@ export function strikeLeavingEnemy(b:Battle,hero:Character,a:Actor,r:Engine,die:
     if(b.reacted||b.opportunity?.weapon!==expected||!f.hp||!a.currentHp)throw new RangeError("Wild Shape reaction unavailable");
     const hit=wildBite(hero,b,a.id,r);
     b.reacted=true;
+    if(b.opportunity?.readied)delete b.ready;
     return !!hit;
   }
   const attacker=b.grip&&needsBothHands(hero)?{...hero,equipment:{},inventory:[]}:hero;
@@ -239,8 +287,9 @@ export function strikeLeavingEnemy(b:Battle,hero:Character,a:Actor,r:Engine,die:
     playerCombatPosition:b.position,playerConditions:f.conditions,playerIsRaging:f.raging,
     allies:f.party.filter(x=>x.currentHp&&!cannotAct(active(x.conditions))).map(x=>x.position),
     hostiles:f.enemies.filter(e=>e.currentHp&&threatens(b,e,player)).map(e=>e.position),
-    enemy:{...def,...a,specialResistances:[]}},die,false,!ranged,requirePath(b,b.position,a.position),monsterDamage(b,a),{...attackVision(b,observer(b),a),mageShield:resolver=>mageShield(b,hero,a,resolver),reckless:b.reckless==="active"});
+    enemy:{...def,...a,specialResistances:[]}},die,false,!ranged,requirePath(b,b.position,a.position),monsterDamage(b,a),{...heroAttackVision(b,hero,observer(b),a),mageShield:resolver=>mageShield(b,hero,a,resolver),reckless:b.reckless==="active"});
   b.reacted=true;
+  if(b.opportunity?.readied)delete b.ready;
   reveal(b,f,hero.id);breakHiding(b);
   a.currentHp=hit.hp;a.temporaryHp=hit.temporaryHp;
   r.events.push({kind:"reaction",message:(sentinel?"Sentinel retaliation":b.opportunity?.readied?"Readied attack":"Opportunity attack")+" · "+hero.name},...hit.events);
@@ -280,27 +329,31 @@ export function companionReactions(b:Battle,mover:Actor,next:Hex,player:Actor,r:
     monsterDamage(b,mover)(r,parts,{critical:attack.critical});
     fireFormAlly(b,hero,a,mover,r);
   }
-  // A controlled mount's action is limited, but its reaction belongs
-  // to the mount. Resolve it last, before the departing creature moves.
+  // The mount owns its reaction. Resolve it last, before the
+  // departing creature moves.
   if(!mover.currentHp)return;
-  const a=mountActor(b),weapon=controlledWeapon(b);
-  if(!a||!weapon||!leaving(a,mover,next,5)||!canSeeAndReact(b,a,mover))return;
-  const def=b.monsters.find(x=>x.id===mover.id)!;
-  const name=b.mount!.name;
+  const a=mountActor(b);
+  if(!a||!mountWeapon(b)||!leaving(a,mover,next,5)||!canSeeAndReact(b,a,mover))return;
   (b.spentReactions??=[]).push(a.id);
-  r.events.push({kind:"reaction",message:name+" · Opportunity attack"});
+  r.events.push({kind:"reaction",message:b.mount!.name+" · Opportunity attack"});
+  mountStrike(b,hero,a,mover,r);
+}
+
+export function mountStrike(b:Battle,hero:Character,a:Actor,mover:Actor,r:Engine,cover:0|2|5=0){
+  const def=b.monsters.find(x=>x.id===mover.id)!,weapon=mountWeapon(b)!;
   const attack=r.attack({...attackVision(b,a,mover),castShield:()=>mageShield(b,hero,mover,r),
-    actor:name,target:def.name,weapon:weapon.name,ac:def.ac,close:true,
+    actor:b.mount!.name,target:def.name,weapon:weapon.name,ac:def.ac,close:true,cover,
     mods:[{name:"Attack",value:weapon.toHit}],attacker:a.conditions,defender:mover.conditions,
     disadvantages:b.mount!.untrainedBarding?["untrained barding"]:[]});
-  if(!attack.hit)return;
+  if(!attack.hit)return false;
   monsterDamage(b,mover)(r,[{name:weapon.name,type:weapon.type,dice:weapon.dice}],{critical:attack.critical});
   fireFormAlly(b,hero,a,mover,r);
-  if(!weapon.proneDC||!mover.currentHp||active(mover.conditions).has("prone"))return;
+  if(!weapon.proneDC||!mover.currentHp||active(mover.conditions).has("prone"))return true;
   const foe=MONSTER_REGISTRY[def.template];
   if(!foe.conditionImmunities.includes("prone")&&
     !r.save(def.name+" · Bite","str",foe.savingThrows?.str??getAbilityMod(foe.abilityScores.str),weapon.proneDC,mover.conditions)){
     mover.conditions.push({id:"prone",name:"Prone",source:a.id,duration:-1});
     r.events.push({kind:"effect",message:def.name+" knocked prone"});
   }
+  return true;
 }

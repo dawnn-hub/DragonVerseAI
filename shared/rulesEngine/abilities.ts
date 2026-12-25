@@ -61,13 +61,13 @@ export function abilityChoices(hero:Character,b:Battle):Choice[]{
 }
 
 // Only rest clears these counters. Battle completion leaves them intact.
-export function recoverAbilities(used:Partial<NonNullable<Battle["resources"]>>,long:boolean,edition:"2014"|"2024",bardLevel=0):NonNullable<Battle["resources"]>{
+export function recoverAbilities(used:Partial<NonNullable<Battle["resources"]>>,long:boolean,edition:"2014"|"2024",bardLevel=0,keepMountResources=false):NonNullable<Battle["resources"]>{
   const features={...used.features};
   for(const key of ["channelDivinity","wildShape"])delete features[key];
   if(long||bardLevel>=5)delete features.bardicInspiration;
   if(long){
     delete features.infernalLegacy;
-    for(const key of Object.keys(features)){
+    if(!keepMountResources)for(const key of Object.keys(features)){
       if(key.startsWith("mount:damage:"))delete features[key];
       if(edition==="2014"&&key.startsWith("mount:drain:")&&!features["mount:fallen:"+key.slice("mount:drain:".length)])
         delete features[key];

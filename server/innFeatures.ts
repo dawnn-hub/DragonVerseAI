@@ -1,3 +1,7 @@
+import {heroismChoice,heroismEffect} from "./innHeroism";
+import {freedomOptions,spendFreedomMovement} from "./innFreedom";
+import {freedomProtected} from "@shared/rulesEngine/innFreedom";
+import {antitoxinOptions} from "./innAntitoxin";
 import {protectionChoices} from "./protectionChoices";
 import {escapeSpider,webEscapeOption} from "./webEscape";
 import {douseAction,douseOptions} from "./douse";
@@ -12,7 +16,7 @@ import {dualDefense,secondaryOptions} from "./twoWeapon";
 import {nextCast} from "@shared/rulesEngine/casting";
 import type {Character} from "@shared/schema";
 import {slowLimit,playerSlowed,type Battle,type FeatureOption,type Command} from "@shared/rulesEngine/battle";
-import type {createResolver} from "@shared/rulesEngine/resolution";
+import {active,cannotAct,type createResolver} from "@shared/rulesEngine/resolution";
 import {divineOptions,divineFeature} from "./divineFeatures";
 import {primalOptions,primalFeature} from "./primalFeatures";
 import {arcaneOptions,arcaneFeature} from "./arcaneFeatures";
@@ -28,8 +32,13 @@ export function featureOptions(hero:Character,b:Battle,terrain?:Record<string,nu
   if(b.phase!=="player"||b.smite||!b.frame.hp)return [];
   const choices:FeatureOption[]=providers.flatMap(([,options])=>options(hero,b));
   choices.unshift(...douseOptions(b),...protectionChoices(hero,b));
+  choices.push(...antitoxinOptions(b,hero));
+  const conditions=active(b.frame.conditions);
+  if(b.rules.edition==="2014"&&!b.mount?.riding&&!cannotAct(conditions)&&!conditions.has("prone"))
+    choices.push({id:"drop-prone",label:"Drop prone",cost:"Free"});
   const web=webEscapeOption(b);
   if(web)choices.unshift(web);
+  choices.push(...freedomOptions(b));
   choices.push(...revivalOptions(hero,b),...wardOptions(hero,b),...spiritualOptions(hero,b,terrain),...restorationOptions(hero,b),...secondaryOptions(hero,b));
   if(dualDefense(hero,b))choices.push({id:"dual-info",label:"Dual Wielder",cost:"Free",reason:"+1 AC while both weapons are held"});
   const strike=divineStrikeOption(hero,b);
@@ -47,6 +56,19 @@ export function featureOptions(hero:Character,b:Battle,terrain?:Record<string,nu
   if(b.rules.edition==="2014"&&frost?.spellLevel&&b.frame.temp)
     choices.push({id:"agathys-info",label:"Armor of Agathys",cost:"Free",
       reason:b.frame.temp+" temporary HP · "+(5*frost.spellLevel)+" cold per melee hit"});
+  if(b.rules.edition==="2014"&&b.frame.temp&&b.frame.conditions.some(c=>
+    c.id==="false_life"&&c.source===hero.id&&c.duration>0))
+    choices.push({id:"false-life-info",label:"False Life",cost:"Free",reason:b.frame.temp+" temporary HP"});
+  const heroic=heroismEffect(b,"player");
+  if(heroic&&heroic.heroismPoints){
+    const poolChoice=heroic.heroismChoice??"auto";
+    for(const [choice,label] of [
+      ["auto","Keep the larger pool (preserve Armor of Agathys)"],
+      ["keep","Keep any pre-existing pool"],
+      ["replace","Take the Heroism pool"]
+    ] as const)choices.push({id:"heroism:"+choice,cost:"Free",label:"Heroism · "+label,
+      reason:choice===poolChoice?"Current preference":undefined});
+  }
   const images=b.frame.conditions.find(c=>c.id==="mirror_image"&&c.source===hero.id&&c.duration>0)?.images;
   if(b.rules.edition==="2014"&&images)
     choices.push({id:"dismiss-images",cost:"Action",label:`Dismiss Mirror Image (${images} duplicate${images===1?"":"s"})`});
@@ -57,7 +79,8 @@ export function featureOptions(hero:Character,b:Battle,terrain?:Record<string,nu
         !nextCast("2014",b.frame.casts,false,delayed.command.tier)?"Casting limit reached this turn":undefined});
   }
   if(playerSlowed(b))choices.push({id:"slow-info",cost:"Free",label:"Slow",
-    reason:"Half speed on foot, −2 AC and Dexterity saves, no reactions, one action or bonus action, one attack"});
+    reason:(freedomProtected(b.frame.conditions)?"Speed protected by Freedom of Movement":"Half speed on foot")+
+      ", −2 AC and Dexterity saves, no reactions, one action or bonus action, one attack"});
   return choices.map(option=>{
     const reason=option.reason??(b.wild&&/^(divine:channelDivinity|scout:camouflage)/.test(option.id)?"Revert Wild Shape":option.cost==="Bonus"&&b.frame.bonus?"Bonus action spent":
       option.cost==="Action"&&(b.frame.action||b.slots)?"Action spent":undefined);
@@ -70,6 +93,20 @@ export function runFeature(hero:Character,b:Battle,id:string,r:ReturnType<typeof
   allocation?:Extract<Command,{kind:"feature"}>["allocation"]){
   // Rebuild from the locked sheet. Never trust labels, targets or costs in a saved menu.
   const option=featureOptions(hero,b,terrain).find(item=>item.id===id);
+  if(option&&!option.reason&&(id==="heroism:auto"||id==="heroism:keep"||id==="heroism:replace")){
+    heroismChoice(b,id==="heroism:keep"?"keep":id==="heroism:replace"?"replace":undefined);
+    r.events.push({kind:"effect",message:option.label+" at the start of your next turn"});
+    return;
+  }
+  if(id.startsWith("freedom:")&&option&&!option.reason){
+    spendFreedomMovement(b,id,r.events);
+    return;
+  }
+  if(id==="drop-prone"&&option&&!option.reason){
+    b.frame.conditions.push({id:"prone",name:"Prone",duration:-1,source:"voluntary"});
+    r.events.push({kind:"effect",message:"Dropped prone · no movement spent"});
+    return;
+  }
   if(id.startsWith("protect:")&&option&&!option.reason){
     const choice=id.slice("protect:".length);
     if(choice==="off")delete b.protect;
@@ -98,7 +135,7 @@ export function runFeature(hero:Character,b:Battle,id:string,r:ReturnType<typeof
   if(id.startsWith("mount:")&&option&&!option.reason){
     if(id.startsWith("mount:land:")){
       const [q,s]=id.slice("mount:land:".length).split(",").map(Number);
-      mountedCommand(hero,b,{kind:"dismount"},r.events);
+      mountedCommand(hero,b,{kind:"dismount"},r);
       // The pending edge and paid movement survive reaction pauses.
       b.walk=[{q,r:s}];
       (b.effects??={}).dismountLanding=1;

@@ -102,6 +102,22 @@ import {attackVision,observer,searchSense,sees,seesInvisible,syncSight} from "..
 import {companionReactions} from "../server/opportunity.ts";
 import {illumination,playerSeesTarget,spellLight} from "../shared/rulesEngine/cover.ts";
 
+test("an Inn hide check applies 2014 Halfling Lucky before Guidance",()=>{
+  for(const edition of ["2014","2024"]){
+    const {b,hero}=scenario("rogue",2);
+    b.rules.edition=edition;
+    b.frame.conditions.push({id:"guidance",name:"Guidance",source:"ally",duration:3});
+    hero.race="Halfling";
+    hero.dex=10;
+    const dice=edition==="2014"?[1,14]:[1];
+    const {events}=advanceBattle(b,{"0,0":5,"0,1":5},hero,{kind:"feature",id:"scout:hide"},()=>dice.shift());
+    assert.equal(events.find(e=>e.sides===20).reroll?.to,edition==="2014"?14:undefined);
+    assert.equal(b.effects.hidden,edition==="2014"?16:undefined);
+    assert.ok(b.frame.conditions.some(c=>c.id==="guidance"));
+    assert.deepEqual(dice,[]);
+  }
+});
+
 const torch={q:5,r:0,radius:8,bright:4};
 function searchScenario(template,lights=[],edition="2014"){
   const {b,hero,act}=scenario("rogue",2);
@@ -112,7 +128,8 @@ function searchScenario(template,lights=[],edition="2014"){
   const foe=b.frame.enemies[0];
   function search(faces=[18,2],dc=10){
     b.effects={hidden:dc};
-    b.frame.conditions=[{id:"hidden",source:"mira",duration:-1,name:"Hidden"}];
+    b.frame.conditions=b.frame.conditions.filter(c=>c.id!=="hidden");
+    b.frame.conditions.push({id:"hidden",source:"mira",duration:-1,name:"Hidden"});
     const r=createResolver(()=>faces.shift());
     const found=detectHidden(b,foe.id,r);
     return {found,roll:r.events.find(e=>e.kind==="roll")};
@@ -190,6 +207,23 @@ test("dim visual checks reduce passive Perception by five and disadvantage Searc
     assert.equal(found,!penalty);
   }
 });
+test("Sunlight Sensitivity lowers sight-based passive Perception and Search only",()=>{
+  for(const template of ["wraith","wight"]){
+    const {b,act,foe,search}=searchScenario(template);
+    delete b.sight.dark;
+    b.dayClockAtStart=8*3600000;
+    act("hide",3); // Dexterity and proficiency make this enough only in sunlight.
+    assert.ok(b.effects.hidden);
+    const visual=search();
+    assert.equal(visual.roll.faces.length,2);
+    assert.match(visual.roll.name,/Sunlight Sensitivity/);
+    foe.conditions.push({id:"blinded",duration:1});
+    const auditory=search([18]);
+    assert.equal(auditory.roll.faces.length,1);
+    assert.doesNotMatch(auditory.roll.name,/Sunlight Sensitivity/);
+    assert.ok(auditory.found);
+  }
+});
 test("overlapping light takes the brightest unobstructed source and respects the exact radius",()=>{
   const {b,hero}=searchScenario("bandit",[torch]);
   const at=q=>illumination(spellLight(b),{q,r:0});
@@ -223,7 +257,52 @@ test("a blind search can locate by sound without granting sight, or fails when h
   foe.conditions.push({id:"deafened",duration:1});
   assert.deepEqual(search([]),{found:false,roll:undefined});
   b.monsters[0].template="wolf";
-  assert.ok(search([1,14]).found); // keen smell
+  assert.equal(search().roll,undefined); // Too far to smell the adventurer.
+  foe.position.q=1;
+  assert.ok(search([1,14]).found); // Keen Smell, even while deafened.
+});
+test("Close Troll and Owlbear scent raises passive Perception without granting vision",()=>{
+  for(const [monster,base] of [["troll",12],["owlbear",13]]){
+    const {b,foe,act,search}=searchScenario(monster);
+    b.frame.conditions.push({id:"invisibility",duration:4});
+    foe.position.q=1;
+    // Dexterity +4 and proficiency +2 make a 16 Stealth. The monster
+    // detects it with +5 from smell. The target is still invisible.
+    act("hide",10);
+    assert.equal(b.effects?.hidden,undefined);
+    const result=search([1,14],base+1);
+    assert.deepEqual(result.roll.faces,[1,14]);
+    assert.match(result.roll.name,/Keen Smell/);
+    assert.equal(sees(b,foe,observer(b)),false);
+    foe.conditions.push({id:"poisoned",duration:3});
+    assert.deepEqual(search([14]).roll.faces,[14]);
+  }
+});
+test("Keen hearing needs sound within 10 ft, and scent cannot follow through total cover",()=>{
+  for(const beast of ["wolf","dire_wolf"]){
+    const {b,foe,search}=searchScenario(beast);
+    foe.position.q=2;
+    assert.match(search([3,18]).roll.name,/Keen Hearing/);
+    assert.equal(search([3,18]).roll.faces.length,2);
+    foe.position.q=3;
+    assert.doesNotMatch(search([18]).roll.name,/Keen/);
+    foe.position.q=2;
+    b.sight.rows=[".#.........."];
+    b.spellZone=undefined;
+    foe.conditions.push({id:"deafened",duration:2});
+    assert.equal(search().roll,undefined);
+  }
+});
+test("Owlbear keen sight cancels dim-light disadvantage outside its scent range",()=>{
+  const {b,foe,search}=searchScenario("owlbear");
+  b.sight.rows=["................"];
+  foe.position.q=13; // 65 ft, beyond its 60 ft darkvision.
+  b.sight.dark.lights=[{q:0,r:0,radius:2,bright:0}];
+  const visual=search([17]);
+  assert.match(visual.roll.name,/dim light.*Keen Sight/);
+  assert.deepEqual(visual.roll.faces,[17]);
+  b.rules.edition="2024";
+  assert.doesNotMatch(search([17]).roll.name,/Keen|dim light/);
 });
 test("blindsight can locate a hidden creature but does not skip discovery, ties keep hiding",()=>{
   const {b,foe,search}=searchScenario("spider");
@@ -495,4 +574,81 @@ test("shared hexes in 2014 still need light or a sense for both sight and Percep
   b.rules.edition="2024";
   b.sight.dark.playerRange=0;
   assert.equal(sees(b,observer(b),other),true);
+});
+
+import {heroSunlightSensitivity} from "../server/innSunlight.ts";
+
+function sunlitHero(cls="fighter"){
+  const scene=scenario(cls,5);
+  const {b,hero}=scene;
+  hero.race="elf";
+  hero.subrace="dark-elf";
+  hero.inventory=[{type:"weapon",name:"Longsword",damage:"1d8 slashing",equipped:true}];
+  b.dayClockAtStart=12*3600000;
+  b.sight={q:-6,r:0,rows:[".".repeat(16)]};
+  b.frame.enemies[0].position.q=1;
+  return scene;
+}
+
+test("2014 character sheets apply Sunlight Sensitivity only when the attacker or target is sunlit",()=>{
+  const {b,hero}=sunlitHero(),target=b.frame.enemies[0].position;
+  assert.equal(heroSunlightSensitivity(b,hero,target),true);
+  b.frame.focus={spellName:"darkness"};
+  for(const [center,expected] of [[-3,true],[4,true],[0,false]]){
+    b.spellZone={name:"darkness",center:{q:center,r:0},tier:2,rounds:2};
+    assert.equal(heroSunlightSensitivity(b,hero,target),expected);
+  }
+  delete b.spellZone;
+  b.dayClockAtStart=23*3600000;
+  assert.equal(heroSunlightSensitivity(b,hero,target),false);
+  b.dayClockAtStart=12*3600000;
+  hero.race="drow";
+  hero.subrace="purified";
+  assert.equal(heroSunlightSensitivity(b,hero,target),false);
+  hero.race="kobold";
+  delete hero.subrace;
+  assert.equal(heroSunlightSensitivity(b,hero,target),true);
+  b.wild={form:"wolf"};
+  assert.equal(heroSunlightSensitivity(b,hero,target),false);
+  delete b.wild;
+  b.rules.edition="2024";
+  assert.equal(heroSunlightSensitivity(b,hero,target),false);
+  delete b.dayClockAtStart;
+  b.rules.edition="2014";
+  assert.equal(heroSunlightSensitivity(b,hero,target),false);
+});
+
+test("Sunlight Sensitivity reaches weapon, readied weapon, opportunity, and spell-attack rolls",()=>{
+  for(const mode of ["weapon","ready","opportunity","spell","cancelled"]){
+    const {b,hero,act}=sunlitHero(mode==="spell"?"wizard":"fighter");
+    let receipt;
+    if(mode==="spell"){
+      hero.spells={cantripsKnown:["Fire Bolt"]};
+      b.frame.enemies[0].position.q=3;
+      receipt=act({kind:"cast",spell:"Fire Bolt",tier:0,target:"g"});
+    }else if(mode==="ready"||mode==="opportunity"){
+      b.phase="reaction"; b.initiative.currentIndex=1;
+      b.opportunity={mover:"g",target:"player",path:[],name:"Goblin",weapon:"Longsword",movementSpent:0};
+      if(mode==="ready"){
+        b.opportunity.readied=true;
+        b.ready={weapon:"Longsword",reach:5};
+      }
+      receipt=act({kind:"opportunity",choice:"strike"});
+    }else{
+      if(mode==="cancelled")b.frame.enemies[0].conditions.push({id:"faerie_fire",duration:2});
+      receipt=act({kind:"strike",target:"g"});
+    }
+    const roll=receipt.events.find(e=>e.kind==="roll"&&e.sides===20&&e.name?.startsWith("Mira"));
+    assert.equal(roll.faces.length,mode==="cancelled"?1:2,mode);
+    assert.ok(roll.name.includes("Sunlight Sensitivity"),mode);
+  }
+});
+
+test("goblin Hide uses the hero's sight-based passive Perception in direct sunlight",()=>{
+  const {b,hero}=sunlitHero(),archer=b.frame.enemies[0];
+  archer.position.q=2;
+  const target={...observer(b),currentHp:b.frame.hp};
+  assert.equal(goblinHide(b,hero,archer,target,createResolver(()=>4)),true);
+  b.dayClockAtStart=23*3600000;
+  assert.equal(goblinHide(b,hero,archer,target,createResolver(()=>4)),false);
 });

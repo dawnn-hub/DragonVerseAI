@@ -1,3 +1,6 @@
+import {isHeroism,willingHeroism} from "@shared/rulesEngine/innHeroism";
+import {isDarkvision} from "@shared/rulesEngine/innDarkvision";
+import {isFreedomOfMovement} from "@shared/rulesEngine/innFreedom";
 import type {Battle,Command} from "@shared/rulesEngine/battle";
 import {hexDistance} from "@shared/combatAI";
 import {coverBetween} from "@shared/rulesEngine/cover";
@@ -8,21 +11,24 @@ type Cast=Extract<Command,{kind:"cast"}>;
 export function recipientOptions(b:Battle,c:Cast){
   if(b.rules.edition!=="2014"||c.targets)return;
   const name=c.spell.toLowerCase().trim();
-  const protection=name==="protection from poison";
+  const protection=name==="protection from poison",heroic=isHeroism(name);
+  const darkvision=isDarkvision(name),freedom=isFreedomOfMovement(name),consent=heroic||darkvision||freedom;
   const ward=name==="death ward"||protection,beacon=name==="beacon of hope";
   const cure=name==="cure wounds"||name==="healing word";
-  const mount=(b.mount?.hp||b.mount?.stable)&&(ward||beacon||cure&&b.mount.hp<b.mount.maxHp)?b.mount:undefined;
-  if(!mount&&!protection&&(cure||!b.frame.party.length))return;
-  const single=ward||cure;
-  const max=single?1:beacon?1+Number(!!mount)+b.frame.party.filter(a=>!b.summons?.ids.includes(a.id)).length:name==="bless"?c.tier+2:name==="invisibility"?c.tier-1:0;
+  const mount=(b.mount?.hp||b.mount?.stable)&&(ward||beacon||darkvision||freedom||cure&&b.mount.hp<b.mount.maxHp)?b.mount:undefined;
+  if(!mount&&!protection&&!consent&&(cure||!b.frame.party.length))return;
+  const single=ward||cure||darkvision||freedom||heroic&&c.tier===1;
+  const max=single?1:beacon?1+Number(!!mount)+b.frame.party.filter(a=>!b.summons?.ids.includes(a.id)).length:heroic?c.tier:name==="bless"?c.tier+2:name==="invisibility"?c.tier-1:0;
   if(max<2&&!single&&!beacon)return;
   const distant=b.effects?.["arcane:metamagic"]===2;
   const range=name==="healing word"?(distant?120:60):beacon||name==="bless"?(distant?60:30):(distant?30:5);
-  const allies=[...b.frame.party,...(mount?[{id:"inn-mount",position:mount.position}]:[])];
+  const allies=[...b.frame.party,...(mount?[{id:"inn-mount",position:mount.position,currentHp:mount.hp,conditions:[]}]:[])];
   const recipients=[{id:"player",label:"You",reason:""},...allies.map(a=>{
     const feet=hexDistance(b.position,a.position)*5;
     const label=a.id==="inn-mount"?mount!.name+(mount!.stable?" · stable at 0 HP":mount!.venom?" · paralyzed":""):b.initiative.combatants.find(t=>t.id===a.id)?.name??a.id;
-    const reason=b.deathSaves?.[a.id]?.dead?"Dead":!single&&b.summons?.ids.includes(a.id)?"Summon will disappear":
+    const reason=b.deathSaves?.[a.id]?.dead?"Dead":
+      (!single||heroic)&&b.summons?.ids.includes(a.id)?"Summon will disappear":
+      consent&&!willingHeroism(a)?"Cannot consent":
       feet>range?"Out of range":coverBetween(b,b.position,a.position)==="total"?"Total cover":"";
     return {id:a.id,label:label+" · "+feet+" ft",reason};
   })];
@@ -40,9 +46,10 @@ export function activePoisons(b:Battle,target:string){
 // Run inside the Inn command queue. Cancellation sends no request and
 // retries reuse the confirmed IDs even if the roster is subsequently sorted.
 export async function chooseRecipients(b:Battle,c:Cast):Promise<Cast|undefined>{
-  if(typeof document!=="undefined"&&b.rules.edition==="2014"&&b.frame.temp>0&&
-     c.keepTemp===undefined&&c.spell.toLowerCase().trim().replace(/[-_]/g," ")==="armor of agathys")
-    return chooseTemporaryHP(b.frame.temp,c);
+  const spell=c.spell.toLowerCase().trim().replace(/[-_]/g," ");
+  if(typeof document!=="undefined"&&b.rules.edition==="2014"&&b.frame.temp>0&&c.keepTemp===undefined&&
+    (spell==="armor of agathys"||spell==="false life"))
+    return chooseTemporaryHP(b.frame.temp,c,spell);
   const options=recipientOptions(b,c);
   if(!options||typeof document==="undefined")return c;
   const {max,range,recipients,single}=options;
@@ -55,7 +62,9 @@ export async function chooseRecipients(b:Battle,c:Cast):Promise<Cast|undefined>{
   const note=document.createElement("p");
   note.className="my-3 text-sm text-amber-200";
   note.textContent="Choose up to "+max+" within "+range+" ft."+
-    (!single&&b.frame.focus?" This ends "+b.frame.focus.spellName+".":"");
+    ((!single||isHeroism(spell))&&b.frame.focus?" This ends "+b.frame.focus.spellName+".":"");
+  if(isHeroism(spell))note.textContent+=" Recruits accept this spell while conscious. Temporary HP refresh at the start of each recipient’s turn.";
+  if(isDarkvision(spell)||isFreedomOfMovement(spell))note.textContent="Choose one willing, conscious creature within "+range+" ft.";
   dialog.append(title,note);
   const boxes=recipients.map(({id,label,reason})=>{
     const row=document.createElement("label");
@@ -121,13 +130,16 @@ export async function chooseRecipients(b:Battle,c:Cast):Promise<Cast|undefined>{
 
 // Accepting a new pool replaces its predecessor. Keeping the previous
 // points still spends the cast, so provide a separate no-cost exit.
-function chooseTemporaryHP(current:number,c:Cast):Promise<Cast|undefined>{
+function chooseTemporaryHP(current:number,c:Cast,spell:"armor of agathys"|"false life"):Promise<Cast|undefined>{
   const dialog=document.createElement("dialog");
   dialog.className="m-auto w-[min(25rem,92vw)] rounded-xl border border-amber-700 bg-stone-950 p-5 text-amber-50 backdrop:bg-black/70";
-  dialog.setAttribute("aria-label","Armor of Agathys");
+  const frost=spell==="armor of agathys";
+  dialog.setAttribute("aria-label",frost?"Armor of Agathys":"False Life");
   const text=document.createElement("p");
-  text.textContent="You have "+current+" temporary HP. Only the new "+5*c.tier+
-    " points grant this cast’s cold damage. Both casting options spend a spell slot.";
+  const bonus=4+5*(c.tier-1);
+  text.textContent="You have "+current+" temporary HP. "+(frost?"Only the new "+5*c.tier+
+    " points grant this cast’s cold damage.":"False Life rolls 1d4 + "+bonus+".")+
+    " Both casting options spend a spell slot.";
   dialog.append(text);
   for(const [value,label] of [["replace","Cast and replace"],["keep","Cast and keep existing HP"],["cancel","Cancel"]]){
     const button=document.createElement("button");

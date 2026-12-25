@@ -46,8 +46,9 @@ function setup(edition="2014"){
 for(const save of [1,20]){
   const {ally,cast}=setup();
   ally.id="companion-pip-nimblefingers";
-  cast("Fireball",3,[1,save,20]);
+  const events=cast("Fireball",3,save===1?[1,1,1,20]:[1,20,20]);
   assert.equal(ally.currentHp,save===1?38:50);
+  if(save===1)assert.ok(events.some(e=>e.kind==="roll"&&e.reroll?.from===1&&e.reroll?.to===1));
 }
 for(const [name,tier,expected] of [["Thunderwave",1,44],["Word of Radiance",0,50],["Thunderclap",0,44]]){
   const {f,ally,enemy,cast}=setup();

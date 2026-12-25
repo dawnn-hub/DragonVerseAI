@@ -1,4 +1,6 @@
+import {attackTriggers,type AttackTrigger,type SwingResult} from "./readyAttack";
 import {beasts} from "./conjure";
+import {freedomProtected} from "./innFreedom";
 import {z} from "zod";
 import {getHexNeighbors,type CombatPosition as Hex} from "../combatAI";
 import type {InitiativeState} from "../initiativeManager";
@@ -15,9 +17,14 @@ export const forceWall=z.discriminatedUnion("shape",[
 export type ForceWall=z.infer<typeof forceWall>;
 const hp=z.number().int().min(0).max(100000);
 const level=z.number().int().min(1).max(20);
-const conditions=z.array(z.object({id,name:id,spellLevel:z.number().int().min(0).max(9).optional(),mageArmorAC:hp.optional(),elapsedMs:z.number().int().min(0).max(5999).optional(),images:z.number().int().min(1).max(3).optional(),source:z.string().max(200),duration:z.number().int(),saveDC:z.number().optional(),saveType:z.string().optional()})).max(64);
+const conditions=z.array(z.object({
+  heroismPoints:z.number().int().min(0).max(30).optional(),
+  heroismChoice:z.enum(["keep","replace"]).optional(),heroismTemp:z.literal(true).optional(),
+  revivalPenalty:z.number().int().min(1).max(4).optional(),
+  id,name:id,spellLevel:z.number().int().min(0).max(9).optional(),mageArmorAC:hp.optional(),elapsedMs:z.number().int().min(0).max(5999).optional(),images:z.number().int().min(1).max(3).optional(),source:z.string().max(200),duration:z.number().int(),saveDC:z.number().optional(),saveType:z.string().optional()})).max(64);
 const actor=z.object({id,position:pos,currentHp:hp,maxHp:hp.optional(),temporaryHp:hp,conditions});
 export const setup=z.object({
+  camp:z.enum(["short","long","trance"]).optional(),
   resources:z.object({features:z.record(z.string().regex(/^(?:mount:(?:damage|fallen|dice|drain):)?[a-zA-Z0-9:_ -]{1,80}$/),hp).optional(),wind:z.boolean(),ki:hp.optional(),relentless:hp.optional(),winds:hp.optional(),surges:hp.optional(),endurance:z.boolean().optional(),freeSmite:z.boolean().optional(),spentItems:z.array(id).max(100).optional(),rages:hp,lay:hp}).optional(),
   spentDice:z.number().int().min(0).max(20).optional(),
   checkpoint:z.string().max(60000).optional(),
@@ -42,39 +49,41 @@ export const command=z.discriminatedUnion("kind",[
   z.object({kind:z.literal("feature"),id:z.string().min(1).max(512),
     allocation:z.array(z.object({target:id,amount:z.number().int().min(1).max(100)}).strict()).min(1).max(44).optional()}).strict(),
   z.object({kind:z.literal("advance")}).strict(),
-  z.object({kind:z.literal("opportunity"),choice:z.enum(["strike","pass","cast"]),spell:id.optional(),tier:z.number().int().min(0).max(9).optional()}).strict(),
+  z.object({kind:z.literal("opportunity"),recipient:id.optional(),useSentinel:z.literal(true).optional(),choice:z.enum(["strike","pass","cast"]),spell:id.optional(),tier:z.number().int().min(0).max(9).optional()}).strict(),
   z.object({kind:z.literal("disengage"),bonus:z.boolean()}).strict(),
   z.object({kind:z.literal("summonOrder"),order:z.enum(["auto","focus","defend"]),target:id.optional()}).strict(),
-  z.object({kind:z.literal("react"),innate:z.boolean().optional(),choice:z.enum(["shield","dodge","pass","rebuke","duelist","deflect","return"]),tier:z.number().int().min(1).max(9).optional()}).strict(),
+  z.object({kind:z.literal("react"),innate:z.boolean().optional(),choice:z.enum(["shield","dodge","pass","rebuke","duelist","deflect","return"]),tier:z.number().int().min(1).max(9).optional(),target:id.optional()}).strict(),
   z.object({kind:z.literal("counter"),tier:z.number().int().min(3).max(9).nullable(),shield:z.boolean().optional()}).strict(),
-  z.object({kind:z.literal("readySpell"),trigger:z.enum(["afterAttack","allyEntry","allyHit"]).optional(),spell:id,tier:z.number().int().min(0).max(9),range:z.number().int().min(5).max(600).multipleOf(5)}).strict(),
+  z.object({kind:z.literal("readySpell"),trigger:z.enum([...attackTriggers,"afterMove","afterCast","allyEntry","allyHit","allySpell","allySpellDown"]).optional(),spell:id,tier:z.number().int().min(0).max(9),range:z.number().int().min(5).max(600).multipleOf(5)}).strict(),
   z.object({kind:z.literal("moveZone"),to:pos}).strict(),
   z.object({kind:z.literal("dropFocus")}).strict(),
   z.object({kind:z.literal("completeCast")}).strict(),
   z.object({kind:z.literal("cast"),spell:id,guardianDirection:z.number().int().min(0).max(5).optional(),restore:z.object({id,name:id,source:z.string().max(200)}).strict().optional(),keepTemp:z.boolean().optional(),flameBonus:z.enum(["fire","radiant"]).optional(),wall:forceWall.optional(),beast:z.enum(beasts).optional(),counterTier:z.number().int().min(3).max(9).optional(),center:pos.optional(),tier:z.number().int().min(0).max(9),target:id,targets:z.array(id).min(1).max(11).optional()}).strict(),
   z.object({kind:z.literal("lay"),target:id,amount:hp.max(100),remedies:z.array(z.number().int().min(0).max(63)).max(20)}).strict(),
   z.object({kind:z.literal("ability"),name:z.enum(["Dodge","Rage","End Rage","Extend Rage","Second Wind","Lay on Hands","Action Surge","Reckless Attack","Patient Defense","Step of the Wind","Step of the Wind (Disengage)","Stillness of Mind"])}).strict(),
-  z.object({kind:z.literal("drink"),name:id}).strict(),
+  z.object({kind:z.literal("drink"),name:id,fast:z.literal(true).optional()}).strict(),
   z.object({kind:z.literal("stabilize"),target:id}).strict(),
   z.object({kind:z.literal("grapple"),target:id}).strict(),
-  z.object({kind:z.literal("ready"),trigger:z.literal("afterAttack").optional(),range:z.number().int().min(5).max(600).multipleOf(5).optional()}).strict(),
+  z.object({kind:z.literal("ready"),trigger:z.enum([...attackTriggers,"afterMove","afterCast"]).optional(),range:z.number().int().min(5).max(600).multipleOf(5).optional()}).strict(),
   z.object({kind:z.literal("help"),target:id,ally:id}).strict(),
   z.object({kind:z.literal("escape")}).strict(),
   z.object({kind:z.literal("release")}).strict(),
   z.object({kind:z.literal("shove"),target:id,mode:z.enum(["push","prone"])}).strict(),
   z.object({kind:z.literal("smite"),tier:z.number().int().min(0).max(9).nullable()}).strict(),
-  z.object({kind:z.literal("strike"),target:id}).strict(),
+  z.object({kind:z.literal("strike"),target:id,counterTier:z.number().int().min(3).max(9).optional()}).strict(),
   z.object({kind:z.literal("step"),to:pos,tier:z.number().int().min(0).max(9),item:id.optional()}).strict(),
   z.object({kind:z.literal("move"),to:pos}).strict(),
   z.object({kind:z.literal("escapeZone")}).strict(),
   z.object({kind:z.literal("stand")}).strict(),
-  z.object({kind:z.literal("mount"),id}).strict(),
+  z.object({kind:z.literal("mount"),id,independent:z.literal(true).optional()}).strict(),
   z.object({kind:z.literal("dismount")}).strict(),
   z.object({kind:z.literal("mountGuard"),enabled:z.boolean()}).strict(),
   z.object({kind:z.literal("mountAction"),action:z.enum(["dash","disengage","dodge"])}).strict(),
   z.object({kind:z.literal("dash"),bonus:z.boolean().optional()}).strict(),
   z.object({kind:z.literal("end")}).strict(),
-  z.object({kind:z.literal("leave")}).strict(),
+  z.object({kind:z.literal("leave"),revive:z.object({
+    target:id,tier:z.number().int().min(3).max(9)
+  }).strict().optional()}).strict(),
 ]);
 export type Command=z.infer<typeof command>;
 export const envelope=z.object({commandId:z.string().uuid(),revision:z.number().int().nonnegative(),command}).strict();
@@ -82,6 +91,8 @@ export type PendingHit={
   melee?:boolean;
   parts?:import("./resolution").Part[];
   attackerId?:string;duelist?:number;deflect?:boolean;returnMissile?:boolean;rebuke?:number[];innateRebuke?:boolean;
+  returnTargets?:{id:string;name:string;feet:number;position:Hex}[];
+  caughtMissile?:true;
   attacker:string;attack:string;ac:number;total:number;critical:boolean;shield:number|null;dodge:boolean;
   dice:string;damageType:string;proneDC?:number;ghoulClaws?:boolean;
 };
@@ -93,9 +104,11 @@ export type MountOption={untrainedBarding?:boolean;ac?:number;barding?:string;gu
 export type Battle={
   // Fire Elemental ignition belongs to each victim, not to the attacker.
   burning?:string[];
+  fireFormEntries?:{turn:string;targets:Record<string,string[]>};
   webbing?:Record<string,{source:string;hp:number}>;
   webSpent?:string[];
   drain?:Record<string,number>;
+  drainApplications?:import("../expedition").LifeDrainApplications;
   guardians?:{id:string;cells:Hex[];tier:number;dc:number;rounds:number;elapsedMs?:number;dealt:number;turn?:string;entered?:string[]}[];
   spiritualWeapon?:{position:Hex;tier:number;source:string;rounds:number;elapsedMs?:number};
   delayedCast?:{command:Extract<Command,{kind:"cast"}>;round:number;source:string;metamagic?:number;grant?:"warlock"};
@@ -107,7 +120,7 @@ export type Battle={
   mounts?:MountOption[];
   // Stable inventory identity survives dismounts and later encounters.
   mountWards?:{id:string;conditions:Frame["conditions"]}[];
-  mount?:MountOption&{riding:boolean;position:Hex;personal:number;movement:number;action?:"dash"|"disengage"|"dodge";dodgeLost?:boolean;changed?:boolean;prone?:boolean;paralysis?:number;
+  mount?:MountOption&{independent?:true;riding:boolean;position:Hex;personal:number;movement:number;action?:"dash"|"disengage"|"dodge"|"attack";dodgeLost?:boolean;changed?:boolean;prone?:boolean;paralysis?:number;
     stable?:boolean;venom?:number;venomElapsedMs?:number;wakeRounds?:number;wakeElapsedMs?:number};
 
   features?:FeatureOption[];
@@ -129,6 +142,7 @@ export type Battle={
   feralSenses?:boolean;
   elusive?:boolean;
   sight?:import("./cover").SightMap;
+  dayClockAtStart?:number;
   speed?:number;
   dashes?:number;
   mobileTargets?:string[];
@@ -136,13 +150,17 @@ export type Battle={
   disengaged?:boolean;
   spentReactions?:string[];
   walk?:Hex[];
-  ready?:{trigger?:"afterAttack"|"allyEntry"|"allyHit";weapon:string;reach:number;ranged?:boolean;spell?:string;tier?:number;source?:string};
+  moveOptions?:Record<string,number>;
+  walkEntry?:Hex;
+  walkMountId?:string;
+  mountWalk?:{path:Hex[];track:Hex[]};
+  ready?:{completedCast?:{caster:string;spell:string;partyHp?:Record<string,number>};trigger?:"afterMove"|"afterCast"|AttackTrigger|"allyEntry"|"allyHit"|"allySpell"|"allySpellDown";weapon:string;reach:number;ranged?:boolean;spell?:string;tier?:number;source?:string};
   readyOptions?:{spell:string;tier:number;range:number;hitOnly?:boolean}[];
   spellZone?:{elapsedMs?:number;wall?:ForceWall;boundMount?:boolean;name:string;center:Hex;tier:number;dc:number;rounds:number;entered:string[];turn?:string;target?:string;reach?:number;burning?:Record<string,{round:number;index:number;elapsedMs?:number}>;burned?:string[];unaware?:string[];exempt?:string[];damageType?:string};
   guardTiers?:number[];
   dispelTargets?:{id:string;name:string;spells:string[]}[];
   counter?:{cube?:Hex;targets?:string[];target?:string;targetName?:string;center?:Hex;caster:string;name:string;spell:string;tier:number;tiers:number[];shield?:number};
-  opportunity?:{sentinel?:boolean;healing?:"allyEntry"|"allyHit";movementSpent?:number;afterAttack?:boolean;spells?:{spell:string;tier:number}[];readied?:boolean;ranged?:boolean;mover:string;target:string;path:Hex[];weapon:string;name:string};
+  opportunity?:{afterMove?:true;sentinelAlternative?:string;attackTrigger?:AttackTrigger;sentinel?:boolean;recipients?:{id:string;name:string;hp:number;maxHp:number}[];healing?:"allyEntry"|"allyHit"|"allySpell"|"allySpellDown";movementSpent?:number;transitEntry?:Hex;afterCast?:string;afterAttack?:boolean;spells?:{spell:string;tier:number}[];readied?:boolean;ranged?:boolean;mover:string;target:string;path:Hex[];weapon:string;name:string};
   resources?:Setup["resources"];
   surged?:boolean;
   attacked?:boolean;
@@ -152,12 +170,12 @@ export type Battle={
   smite?:{target:string;parts:import("./resolution").Part[];options:Omit<import("./resolution").DamageOptions,"onDamage">;
     choices:{tier:number;dice:string}[]};
   stepSources?:{label:string;tier:number;item?:string}[];
-  revivals?:Record<string,{round:number;turn?:string;remainingMs:number}>;
+  revivals?:Record<string,{round:number;turn?:string;remainingMs:number;bodyMs?:number}>;
   deathSaves?:Record<string,import("../combat").DeathSaveState>;
   clawTurns?:Record<string,number>;
   ambushed?:string[];
   regeneration?:Record<string,"pending"|"blocked">;
-  sequence?:{actor:string;target:string;weapons:string[]};
+  sequence?:{actor:string;target:string;weapons:string[];outcome?:SwingResult};
   help?:{target:string;ally:string};
   // Opt-in Protection style reaction. An actor id or "any" for this encounter.
   protect?:string;
@@ -192,12 +210,27 @@ export function slowLimit(b:Battle,cost:"Action"|"Bonus"|"Free"){
     return "Slow · choose an action or a bonus action this turn";
 }
 
+export function freedomMoving(b:Battle,id="player"){
+  if(b.rules.edition!=="2014")return false;
+  if(id==="player")return !b.mount?.riding&&freedomProtected(b.frame.conditions);
+  if(id==="inn-mount"){
+    const mount=b.mount;
+    return !!mount?.hp&&freedomProtected(b.mountWards?.find(a=>a.id==="mount:"+mount.id)?.conditions);
+  }
+  return freedomProtected(b.frame.party.find(a=>a.id===id)?.conditions);
+}
+
+export function playerMoveActor(b:Battle){
+  return b.mount?.riding?"inn-mount":"player";
+}
+
 export function riderSpeed(b:Battle){
-  return playerSlowed(b)?Math.floor((b.speed??30)/2):b.speed??30;
+  return playerSlowed(b)&&!freedomProtected(b.frame.conditions)?Math.floor((b.speed??30)/2):b.speed??30;
 }
 
 export function currentSpeed(b:Battle){
-  if(b.mount?.riding)return b.mount.venom||b.mount.paralysis||b.spellZone?.boundMount||
+  if(b.mount?.riding)return b.mount.independent||b.mount.venom||b.mount.paralysis||
+    b.spellZone?.boundMount&&!freedomMoving(b,"inn-mount")||
     b.rules.edition==="2014"&&(b.webbing?.["inn-mount"]?.hp??0)>0?0:b.mount.speed;
   const speed=riderSpeed(b);
   return b.grip&&!b.grip.light&&b.rules.edition==="2014"?Math.floor(speed/2):speed;
@@ -210,7 +243,7 @@ export function dragCost(b:Battle){
 export type Receipt={battle?:Battle;revision:number;phase:Battle["phase"];round:number;events:Trace;strike?:StrikeResult;movement:number;position:Hex};
 export type Started={battle:Battle;events:Trace;checkpoint?:string};
 export const key=(h:Hex)=>h.q+","+h.r;
-export function* reachable(start:Hex,terrain:Record<string,number>,occupied:Hex[],budget:number,blockedEdge?:(from:Hex,to:Hex)=>boolean){
+export function* reachable(start:Hex,terrain:Record<string,number>,occupied:Hex[],budget:number,blockedEdge?:(from:Hex,to:Hex)=>boolean,transit?:ReadonlySet<string>){
   const blocked=new Set(occupied.map(key));
   const queue=[{pos:start,cost:0,path:[] as Hex[]}];
   const costs=new Map([[key(start),0]]);
@@ -218,7 +251,7 @@ export function* reachable(start:Hex,terrain:Record<string,number>,occupied:Hex[
     queue.sort((a,b)=>b.cost-a.cost);
     const cur=queue.pop()!;
     if(cur.cost!==costs.get(key(cur.pos))) continue;
-    if(cur.cost>0)yield cur;
+    if(cur.cost>0&&!transit?.has(key(cur.pos)))yield cur;
     for(const pos of getHexNeighbors(cur.pos.q,cur.pos.r)){
       const k=key(pos),step=terrain[k],cost=cur.cost+step;
       if(!step||blocked.has(k)||cost>budget||cost>=(costs.get(k)??Infinity)||blockedEdge?.(cur.pos,pos)) continue;

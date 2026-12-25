@@ -272,6 +272,26 @@ test("Brave and Fey Ancestry grant only the matching 2014 saves to heroes and In
   assert.equal(roll("Elf","charmed").faces.length,1);
 });
 
+test("2014 Halfling Lucky applies to the saving actor and respects armor, immunity and auto-failure",()=>{
+  const run=(edition,race,recruit,stat,advantage,statuses,dice,expected)=>{
+    const b=fixture(),ally=recruit&&companion(b);
+    b.rules.edition=edition;
+    if(ally)ally.id="companion-"+recruit;
+    const queue=[...dice],r=createResolver(()=>queue.shift(),{edition});
+    const save=partySave(b,{...hero,race},r,ally?ally.id:"player","Target",stat,0,12,statuses.map(s=>status(s)),0,advantage);
+    assert.equal(save,expected);
+    assert.deepEqual(queue,[]);
+    return r.events.find(e=>e.sides===20);
+  };
+  const low=run("2014","Halfling",null,"dex",undefined,["armor_penalty"],[1,12,16],true);
+  assert.equal(low.kept,12);
+  assert.deepEqual(low.reroll,{source:"Halfling Lucky",index:0,from:1,to:16});
+  assert.equal(run("2014","Human","pip-nimblefingers","wis","Brave",[],[13,1,19],true).kept,19);
+  assert.ok(!run("2014","Halfling","thrain-ironforge","wis",undefined,[],[1],false).reroll);
+  assert.ok(!run("2024","Halfling",null,"wis",undefined,[],[1],false).reroll);
+  assert.equal(run("2014","Halfling",null,"dex",undefined,["restrained","paralyzed"],[],false),undefined);
+});
+
 const primary={kind:"strike",target:"e"};
 const secondary={kind:"feature",id:"offhand:e"};
 function armed(features={},main="Shortsword",off="Dagger"){
@@ -531,4 +551,168 @@ test("a second Guardian cannot overlap the first and status retains each footpri
   assert.match(info[0].label,/2,0 \/ 3,0 \/ 3,-1/);
   assert.match(info[0].reason,/20\/60/);
   assert.match(info[1].reason,/0\/60/);
+});
+
+import {lifeDrain} from "../server/lifeDrain.ts";
+import {recordDrain} from "../server/drainLedger.ts";
+
+function restorationFixture(){
+  const b=fixture("wight");
+  b.levels=[9];
+  b.maxHp=141;
+  b.frame.hp=45;
+  b.drain={player:9};
+  b.initiative.combatants[0].maxHp=141;
+  const caster={...hero,class:"cleric",level:9,wis:18,spells:{prepared:["Greater Restoration"],slotsUsed:{}},
+    inventory:[{name:"Diamond dust",value:"50 gp",quantity:2},{name:"Diamond",value:"100 gp",quantity:1}]};
+  return {b,caster};
+}
+
+test("Greater Restoration removes one selected Life Drain, consumes diamond dust, and leaves current HP unchanged",()=>{
+  const {b,caster}=restorationFixture(),r=createResolver(()=>1);
+  lifeDrain(b,caster,"player","e",6,r);
+  lifeDrain(b,caster,"player","e",4,r);
+  assert.equal(b.maxHp,131);
+  const selected={kind:"feature",id:"restore:greater:5:1:player"};
+  const saved=JSON.parse(JSON.stringify(b));
+  const loaded=structuredClone(caster);
+  const original=advanceBattle(b,map,caster,selected,()=>assert.fail("No restoration roll"));
+  const replay=advanceBattle(saved,map,loaded,selected,()=>assert.fail("No restoration roll"));
+  assert.deepEqual(JSON.parse(JSON.stringify(original)),JSON.parse(JSON.stringify(replay)));
+  assert.equal(b.maxHp,135);
+  assert.equal(b.frame.hp,45);
+  assert.equal(b.frame.action,true);
+  assert.equal(b.drain.player,15);
+  assert.deepEqual(recordDrain(b,{drain:{player:19}}),{player:15});
+  assert.deepEqual(b.drainApplications.player,[{id:b.id+":0:0",amount:6}]);
+  assert.equal(caster.inventory[0].quantity,0);
+  assert.equal(caster.inventory[1].quantity,1);
+  assert.deepEqual(caster.spells.slotsUsed,{5:1});
+});
+
+test("Greater Restoration checks its target, old saves, edition, prepared spell, and exact dust before spending",()=>{
+  const cast={kind:"cast",spell:"Greater Restoration",tier:5,target:"player"};
+  for(const invalid of ["legacy","wrong material","unprepared","preview","unknown effect","duplicate saved effects"]){
+    const {b,caster}=restorationFixture();
+    lifeDrain(b,caster,"player","e",4,createResolver(()=>1));
+    if(invalid==="legacy")delete b.drainApplications;
+    if(invalid==="duplicate saved effects")b.drainApplications.player.push({...b.drainApplications.player[0]});
+    if(invalid==="wrong material")caster.inventory.shift();
+    if(invalid==="unprepared")caster.spells.prepared=[];
+    if(invalid==="preview")b.rules.edition="2024";
+    const command=invalid==="unknown effect"?{...cast,restore:{id:"life_drain",name:"Life Drain",source:"0:99"}}:cast;
+    const before=structuredClone(caster.inventory);
+    assert.throws(()=>act(b,command,1,caster));
+    assert.deepEqual(caster.inventory,before);
+    assert.deepEqual(caster.spells.slotsUsed,{});
+    assert.equal(b.frame.action,false);
+  }
+});
+
+test("Greater Restoration can end one charm or petrification on a living ally, including at zero HP",()=>{
+  for(const effect of ["charmed","petrified"]){
+    const {b,caster}=restorationFixture();
+    const recruit=companion(b),turn=b.initiative.combatants.find(t=>t.id===recruit.id);
+    turn.maxHp=recruit.currentHp-6;
+    recruit.currentHp=0;
+    const deathSaves={stable:true,successes:3,failures:0};
+    b.deathSaves={[recruit.id]:deathSaves};
+    const charm={id:"charmed",name:"Charm Gaze",source:"inn-boss:Charm Gaze",duration:2};
+    const stone={id:"petrified",name:"Petrified",source:"monster",duration:-1};
+    recruit.conditions=[charm,stone];
+    b.drain={[recruit.id]:6};
+    b.drainApplications={[recruit.id]:[{id:"fixture:6",amount:6}]};
+    const maxHp=turn.maxHp;
+    const raw={kind:"cast",spell:"Greater Restoration",tier:5,target:recruit.id};
+    assert.throws(()=>act(b,raw,1,caster),/eligible affliction/i);
+    assert.deepEqual(caster.spells.slotsUsed,{});
+    const index=effect==="charmed"?0:1;
+    act(b,{kind:"feature",id:"restore:greater:5:affliction:"+index+":"+recruit.id},1,caster);
+    assert.deepEqual(recruit.conditions,[effect==="charmed"?stone:charm]);
+    assert.equal(turn.maxHp,maxHp);
+    assert.equal(recruit.currentHp,0);
+    assert.deepEqual(b.deathSaves[recruit.id],deathSaves);
+    assert.deepEqual(caster.spells.slotsUsed,{5:1});
+    assert.equal(caster.inventory[0].quantity,0);
+  }
+});
+
+test("Greater Restoration restores a downed recruit's maximum HP without waking or stabilizing them",()=>{
+  const {b,caster}=restorationFixture();
+  const recruit=companion(b),turn=b.initiative.combatants.find(t=>t.id===recruit.id);
+  turn.maxHp=recruit.currentHp-6;
+  recruit.currentHp=0;
+  const dying={stable:false,successes:1,failures:2};
+  b.deathSaves={[recruit.id]:dying};
+  b.drain={[recruit.id]:6};
+  b.drainApplications={[recruit.id]:[{id:"fixture:6",amount:6}]};
+  const prior=turn.maxHp;
+  const cast={kind:"cast",spell:"Greater Restoration",tier:5,target:recruit.id};
+  act(b,cast,1,caster);
+  assert.equal(turn.maxHp,prior+6);
+  assert.equal(recruit.currentHp,0);
+  assert.deepEqual(b.deathSaves[recruit.id],dying);
+  assert.deepEqual(b.drainApplications[recruit.id],[]);
+});
+
+import {care,careRequest} from "../server/innVitals.ts";
+import {fieldRestorationOptions} from "../shared/rulesEngine/fieldRestoration.ts";
+const fieldNow=1_500_000;
+function fieldRemedies(){
+  const {caster}=restorationFixture();
+  caster.spells.prepared.push("Lesser Restoration");
+  const npc=innParty(9)[0],id="companion-"+npc.id,clock={roster:{revision:2,ids:[npc.id]}};
+  const member={hp:0,spent:2,wind:true,used:{},fallen:{stable:true,dead:false,failures:0,successes:0},wakeHours:2};
+  const v={hp:20,spent:1,rest:"camp",song:6,allies:{[id]:member},drain:{player:8,[id]:5},
+    drainApplications:{player:[{id:"old",amount:3},{id:"new",amount:4}],[id]:[{id:"npc",amount:5}]},
+    venom:{[id]:fieldNow+35000,"companion-pip-nimblefingers":fieldNow+30000}};
+  const options=fieldRestorationOptions(caster,v,clock,fieldNow);
+  const apply=(action,edition="2014")=>care(caster,v,careRequest.parse({requestId:crypto.randomUUID(),edition,action}),
+    ()=>assert.fail("No die expected"),fieldNow,clock.roster.ids);
+  return {caster,v,options,apply,id,clock};
+}
+test("Field Greater Restoration selects the chosen effect and retains untracked reductions, HP and wake clocks",()=>{
+  for(const drainId of ["new","npc"]){
+    const {caster,v,options,apply,id}=fieldRemedies();
+    const before=structuredClone(v);
+    const result=apply(options.find(o=>o.action.drainId===drainId).action);
+    assert.deepEqual(v,before);
+    assert.deepEqual(result.vitals.allies,v.allies);
+    assert.deepEqual(result.vitals.venom,v.venom);
+    assert.equal(result.vitals.hp,v.hp);
+    assert.equal(result.vitals.rest,undefined);
+    assert.deepEqual(result.vitals.drain,drainId==="new"?{player:4,[id]:5}:{player:8});
+    assert.deepEqual(result.vitals.drainApplications,drainId==="new"?
+      {...v.drainApplications,player:[v.drainApplications.player[0]]}:{player:v.drainApplications.player});
+    assert.equal(caster.inventory[0].quantity,0);
+    assert.deepEqual(caster.spells.slotsUsed,{5:1});
+  }
+});
+test("Field Lesser Restoration removes only the chosen recruit's spider venom without waking them",()=>{
+  const {caster,v,options,apply,id}=fieldRemedies();
+  const action=options.find(o=>o.action.venomUntil).action;
+  assert.equal(action.target,id);
+  const result=apply(action);
+  assert.equal(result.updatedTravel,true);
+  assert.deepEqual(result.vitals.venom,{"companion-pip-nimblefingers":fieldNow+30000});
+  assert.deepEqual(result.vitals.allies,v.allies);
+  assert.deepEqual(result.vitals.drainApplications,v.drainApplications);
+  assert.deepEqual(caster.spells.slotsUsed,{2:1});
+  assert.equal(caster.inventory[0].quantity,2);
+});
+test("Field cures reject stale effects, dismissed or dead targets, preview, paralysis and missing components before spending",()=>{
+  for(const fail of ["clock","effect","dismissed","dead","preview","paralyzed","dust","wrong spell"]){
+    const {caster,v,options,apply,id,clock}=fieldRemedies();
+    const action=options.find(o=>fail==="clock"?o.action.venomUntil:o.action.drainId==="npc").action;
+    if(fail==="clock")v.venom[id]++;
+    if(fail==="effect")action.drainId="stale";
+    if(fail==="dismissed")clock.roster.ids=[];
+    if(fail==="dead")v.allies[id].fallen.dead=true;
+    if(fail==="paralyzed")v.venom.player=fieldNow+1;
+    if(fail==="dust")caster.inventory[0].quantity=1;
+    if(fail==="wrong spell")action.spell="Lesser Restoration";
+    const before=structuredClone({caster,v});
+    assert.throws(()=>apply(action,fail==="preview"?"2024":"2014"),RangeError,fail);
+    assert.deepEqual({caster,v},before);
+  }
 });

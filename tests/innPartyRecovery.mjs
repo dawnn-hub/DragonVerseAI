@@ -4,9 +4,10 @@ import test from "node:test";
 import {advanceBattle} from "../server/battleEngine.ts";
 import {fall} from "../server/actorTurns.ts";
 import {createResolver} from "../shared/rulesEngine/resolution.ts";
-import {partyBudget,finishSaves,recordParty,restoreParty,restAllies,waitForRecovery} from "../server/partyRecovery.ts";
+import {advanceRecruitTime,partyBudget,finishSaves,recordParty,recruitVitals,restoreParty,restAllies,wakeStableHero,waitForRecovery,waitThroughTrance} from "../server/partyRecovery.ts";
 import {care,restVitals} from "../server/innVitals.ts";
 import {innParty} from "../shared/innParty.ts";
+import {enterDrainApplications,recordDrainVitals} from "../server/drainLedger.ts";
 
 const hero={id:"pc",name:"Aster",class:"fighter",level:8,race:"human",str:16,dex:14,con:14,int:10,wis:12,cha:10};
 const roster=innParty(hero.level);
@@ -19,6 +20,63 @@ const noDie=()=>assert.fail("Unexpected roll");
 const terrain=Object.fromEntries(Array.from({length:8},(_,q)=>[q+",0",5]));
 const strike={kind:"strike",target:"foe"};
 const rolls=events=>events.filter(e=>e.kind==="roll");
+
+test("tracked Life Drain persists across encounters without changing an older aggregate cap",()=>{
+  const f=id(fighter),w=id(wizard);
+  const first={rules:{edition:"2014"},drain:{player:12,[f]:9,[w]:7},
+    drainApplications:{player:[{id:"older:0:0",amount:6}],[f]:[{id:"0:0",amount:9}]}};
+  const saved=JSON.parse(JSON.stringify(recordDrainVitals(first)));
+  assert.deepEqual(saved,{drain:first.drain,drainApplications:first.drainApplications});
+  const next={rules:{edition:"2014"},drain:{player:12,[w]:7}};
+  enterDrainApplications(next,saved.drainApplications);
+  assert.deepEqual(next.drainApplications,{player:first.drainApplications.player});
+  assert.notEqual(next.drainApplications.player,saved.drainApplications.player);
+  assert.deepEqual(recordDrainVitals(next,saved),saved);
+  next.drain.player=6;
+  next.drainApplications.player=[];
+  assert.deepEqual(recordDrainVitals(next,saved),
+    {drain:{player:6,[f]:9,[w]:7},drainApplications:{[f]:[{id:"0:0",amount:9}]}});
+  const preview={rules:{edition:"2024"},drain:{player:0}};
+  enterDrainApplications(preview,saved.drainApplications);
+  assert.equal(preview.drainApplications,undefined);
+  assert.deepEqual(recordDrainVitals(preview,saved),saved);
+});
+
+test("invalid or duplicate Life Drain applications never erase or inflate the aggregate",()=>{
+  const id="same",b={rules:{edition:"2014"},drain:{player:9}};
+  for(const malformed of [
+    [{id,amount:10}],
+    [{id,amount:2},{id,amount:2}],
+    [{id,amount:5},{id:"other",amount:5}],
+    [{id:"",amount:2}],
+    [{id,amount:0}],
+    [{id,amount:"2"}],
+    [{id,"amount":2.5}],
+    [null],
+    {id,amount:2}
+  ]){
+    enterDrainApplications(b,{player:malformed});
+    assert.equal(b.drainApplications,undefined);
+    assert.deepEqual(recordDrainVitals({...b,drainApplications:{player:malformed}}),
+      {drain:{player:9},drainApplications:undefined});
+  }
+});
+
+test("only an eligible 2014 long rest clears matching tracked Life Drain",()=>{
+  const f=id(fighter),p={hp:12,spent:0,drain:{player:4,[f]:5},
+    drainApplications:{player:[{id:"a",amount:4}],[f]:[{id:"b",amount:5}]},
+    allies:{[f]:{hp:0,spent:0,used:{},wind:false,fallen:stable,wakeHours:1}}};
+  const preview=restVitals(hero,structuredClone(p),true,"2024","preview");
+  assert.deepEqual(preview.drainApplications,p.drainApplications);
+  const rested=restVitals(hero,p,true,"2014","camp");
+  restAllies(hero,rested,true,"2014",noDie);
+  assert.deepEqual(rested.drain,{[f]:5});
+  assert.deepEqual(rested.drainApplications,{[f]:[{id:"b",amount:5}]});
+  restAllies(hero,rested,true,"2014",noDie);
+  assert.equal(rested.drain,undefined);
+  assert.equal(rested.drainApplications,undefined);
+  assert.ok(p.drainApplications.player);
+});
 
 function setup(...companions){
   const party=companions.map((npc,i)=>({id:id(npc),position:{q:0,r:1+i},currentHp:0,temporaryHp:0,conditions:[]}));
@@ -155,6 +213,76 @@ test("stable survivors independently regain 1 HP after 1d4 hours, without resurr
   assert.equal(next.allies[id(wizard)].hp,0);
 });
 
+test("a stable hero's saved deadline expires at exactly 1 HP and explicit waiting spends only the remainder",()=>{
+  const b=setup(fighter),start=10*hourMs;
+  b.frame.hp=0;
+  b.phase="lost";
+  b.deathSaves={player:stable,[id(fighter)]:stable};
+  const initial={hp:0,spent:3,...recordParty(b,null,()=>3,[],undefined,undefined,start)};
+  const loaded=JSON.parse(JSON.stringify(initial));
+  assert.equal(loaded.wakeAt,start+3*hourMs);
+  assert.equal(wakeStableHero(loaded,loaded.wakeAt-1),false);
+  assert.throws(()=>restVitals(hero,loaded,true,"2014","early"),/Seek aid/);
+  const wait={edition:"2014",action:{kind:"wait"}};
+  const skipped=care(hero,structuredClone(initial),wait,noDie,start+2*hourMs);
+  assert.equal(skipped.elapsedHours,1);
+  assert.equal(skipped.vitals.hp,1);
+  assert.equal(skipped.vitals.wakeAt,undefined);
+  assert.equal(skipped.vitals.allies[id(fighter)].hp,1);
+  assert.equal(care(hero,structuredClone(initial),wait,noDie,initial.wakeAt).elapsedHours,0);
+  assert.equal(care(hero,structuredClone(initial),{...wait,edition:"2024"},noDie,start+2*hourMs).elapsedHours,3);
+  assert.equal(wakeStableHero(loaded,loaded.wakeAt),true);
+  assert.equal(loaded.hp,1);
+  assert.equal(loaded.spent,3);
+  assert.equal(loaded.wakeAt,undefined);
+  assert.equal(wakeStableHero(loaded,start+3*hourMs),false);
+  assert.equal(wakeStableHero({hp:0,spent:0},start+3*hourMs),false);
+});
+
+test("a recruit's saved wake deadline survives re-entry and damage replaces it",()=>{
+  const b=setup(fighter,wizard),f=id(fighter),w=id(wizard),now=8*hourMs;
+  b.phase="left";
+  b.deathSaves={[f]:{...stable},[w]:dead};
+  b.partyResources[f].wind=true;
+  const events=[];
+  const v={hp:16,spent:1,...recordParty(b,null,()=>3,events,undefined,undefined,now)};
+  assert.deepEqual(rolls(events).map(roll=>roll.kept),[3]);
+  assert.equal(v.allies[f].wakeAt,now+3*hourMs);
+  assert.equal(v.allies[w].wakeAt,undefined);
+
+  const saved=JSON.parse(JSON.stringify(v));
+  const earlier=now+3*hourMs-1;
+  assert.deepEqual(advanceRecruitTime(hero.level,saved,0,earlier),[]);
+  assert.equal(saved.allies[f].hp,0);
+  const stillStable=new Set(Object.values(b.deathSaves));
+  assert.equal(recordParty(b,saved,noDie,[],stillStable,undefined,earlier).allies[f].wakeAt,now+3*hourMs);
+
+  const wakes=advanceRecruitTime(hero.level,saved,0,earlier+1);
+  assert.deepEqual(wakes,[{kind:"effect",message:fighter.name+" wakes with 1 HP."}]);
+  assert.deepEqual(saved.allies[f],{hp:1,spent:0,used:{},wind:true});
+  assert.equal(saved.allies[w].hp,0);
+  assert.deepEqual(advanceRecruitTime(hero.level,saved,0,earlier+1),[]);
+
+  fall(b,f,1,fighter.maxHp,createResolver(noDie),false);
+  b.deathSaves[f]={...stable};
+  const replacement=recordParty(b,v,()=>1,[],stillStable,undefined,earlier);
+  assert.equal(replacement.allies[f].wakeAt,earlier+hourMs);
+});
+
+test("only a recruit who wakes before a 2014 long rest gets its benefits",()=>{
+  const f=id(fighter),w=id(wizard),start=10*hourMs;
+  const v={hp:16,spent:0,drain:{[f]:5,[w]:3},allies:{
+    [f]:{hp:0,spent:5,used:{},wind:true,fallen:stable,wakeHours:1,wakeAt:start},
+    [w]:{hp:0,spent:4,used:{2:1},wind:false,fallen:stable,wakeHours:3,wakeAt:start+3*hourMs}
+  }};
+  assert.equal(advanceRecruitTime(hero.level,v,0,start).length,1);
+  const receipt=restAllies(hero,v,true,"2014",noDie,start+8*hourMs);
+  assert.deepEqual(v.allies[f],{hp:fighter.maxHp,spent:1,used:{},wind:false});
+  assert.deepEqual(v.allies[w],{hp:1,spent:4,used:{2:1},wind:false});
+  assert.deepEqual(v.drain,{[w]:3});
+  assert.ok(receipt.some(event=>event.message===wizard.name+" wakes with 1 HP."));
+});
+
 test("short and long rests recover only eligible companion resources, including capped 2014 Hit Dice",()=>{
   const f=id(fighter),w=id(wizard);
   const prior={hp:20,spent:0,allies:{
@@ -166,7 +294,8 @@ test("short and long rests recover only eligible companion resources, including 
   assert.equal(rolls(events).length,1);
   assert.equal(short.allies[f].spent,fighter.level);
   assert.equal(short.allies[f].wind,false);
-  assert.deepEqual(short.allies[w].used,{1:1});
+  assert.deepEqual(short.allies[w].used,{});
+  assert.equal(short.allies[w].arcaneRecoveryUsed,true);
   restAllies(hero,short,false,"2014",noDie);
   const long=restVitals(hero,short,true,"2014","second");
   restAllies(hero,long,true,"2014",noDie);
@@ -196,11 +325,13 @@ test("Song of Rest adds one die per recovering companion and preserves the hero'
     [id(wizard)]:{hp:1,spent:0,wind:false,used:{1:1}}
   }},false,"2014","camp");
   const events=restAllies(bard,v,false,"2014",s=>s);
-  assert.deepEqual(rolls(events).map(r=>r.kept),[10,6,6,6]);
+  assert.deepEqual(rolls(events).map(r=>r.kept),[10,6,10,10,6,6,6,6]);
   assert.equal(rolls(events).filter(r=>r.name.includes("Song of Rest")).length,2);
   assert.equal(v.song,6);
-  assert.equal(v.allies[id(fighter)].spent,1);
-  assert.equal(v.allies[id(wizard)].spent,1);
+  for(const npc of [fighter,wizard]){
+    assert.equal(v.allies[id(npc)].spent,3);
+    assert.ok(v.allies[id(npc)].hp*2>=npc.maxHp);
+  }
 });
 
 test("recruits carry only legal class costs and server records override stale first-entry costs",()=>{
@@ -287,7 +418,7 @@ import {setup as parseStart} from "../shared/rulesEngine/battle.ts";
 test("a 2014 recruit imports spent Hit Dice once by identity and never overwrites saved balances",()=>{
   const b=setup(fighter,wizard),f=id(fighter),w=id(wizard);
   b.frame.party[0].currentHp=4;
-  b.frame.party[1].currentHp=6;
+  b.frame.party[1].currentHp=wizard.maxHp-1;
   const first=entry(recruit(wizard,{spentDice:2}),recruit(fighter,{spentDice:20}));
   restoreParty(first,null,hero.level);
   const record=(prior,input)=>recordParty(b,prior,noDie,[],undefined,input.party);
@@ -451,12 +582,14 @@ test("Life Drain caps loaded HP and field care until a qualifying long rest",()=
     const pc={...hero,class:"cleric",wis:16,inventory:[{name:"Healing Potion",quantity:2}],
       spells:{prepared:["Cure Wounds"],slotsMax:{1:3},slotsUsed:{}}};
     const max=currentVitals(pc,null,{}).hp,drain={player:7,[id(wizard)]:4};
-    const saved=currentVitals(pc,{hp:max,spent:0,drain},{hp:max,edition:"2014"});
+    const drainApplications={player:[{id:"hero-drain",amount:7}],[id(wizard)]:[{id:"npc-drain",amount:4}]};
+    const saved=currentVitals(pc,{hp:max,spent:0,drain,drainApplications},{hp:max,edition:"2014"});
     assert.equal(saved.hp,max-7);
     const camp=restVitals(pc,{...saved,hp:max-8},false,"2014","camp");
     const result=care(pc,JSON.parse(JSON.stringify(camp)),{edition:"2014",action},s=>s);
     assert.equal(result.vitals.hp,max-7);
     assert.deepEqual(result.vitals.drain,drain);
+    assert.deepEqual(result.vitals.drainApplications,drainApplications);
     const after=structuredClone(pc);
     assert.throws(()=>care(pc,result.vitals,{edition:"2014",action},noDie),/full health/);
     assert.deepEqual(pc,after);
@@ -494,7 +627,10 @@ test("Life Drain trusts only the saved reduction and caps companion Hit Dice and
 });
 test("Inn rescue clears only lethal Life Drain, preserving unrelated reductions and resources",()=>{
   const f=id(fighter),w=id(wizard);
-  const v={hp:0,spent:3,drain:{player:currentVitals(hero,null,{}).hp,[f]:fighter.maxHp,[w]:8},allies:{
+  const full=currentVitals(hero,null,{}).hp;
+  const drainApplications={player:[{id:"kill-hero",amount:full}],
+    [f]:[{id:"kill-fighter",amount:fighter.maxHp}],[w]:[{id:"drain-wizard",amount:8}]};
+  const v={hp:0,spent:3,drain:{player:full,[f]:fighter.maxHp,[w]:8},drainApplications,allies:{
     [f]:{hp:0,spent:3,used:{},wind:true,fallen:dead,revival:{savedAt:0,until:60000}},
     [w]:{hp:0,spent:1,used:{1:1},wind:false,fallen:dead}
   }};
@@ -502,6 +638,7 @@ test("Inn rescue clears only lethal Life Drain, preserving unrelated reductions 
   assert.throws(()=>care(hero,{...v,wakeHours:1},{edition:"2014",action:{kind:"wait"}},noDie),/aid/);
   const {vitals,events}=care(hero,v,{edition:"2014",action:{kind:"rescue"}},noDie);
   assert.deepEqual(vitals.drain,{[w]:8});
+  assert.deepEqual(vitals.drainApplications,{[w]:drainApplications[w]});
   assert.equal(vitals.hp,1);
   assert.equal(vitals.spent,3);
   assert.deepEqual(vitals.allies[f],{hp:1,spent:3,used:{},wind:true});
@@ -527,4 +664,243 @@ test("only a living mount loses its 2014 Life Drain after a long rest",()=>{
   assert.deepEqual(recoverAbilities(states,false,"2014").features,states.features);
   assert.deepEqual(recoverAbilities(states,true,"2024").features,states.features);
   assert.deepEqual(recoverAbilities(states,true,"2014").features,{"mount:drain:horse":8,"mount:fallen:horse":1});
+});
+
+import {corpseLifetimeMs,hourMs} from "../shared/expedition.ts";
+import {remainingCorpseMs} from "../server/revivalClock.ts";
+import {stabilize} from "../server/firstAid.ts";
+
+test("a corpse stays eligible after the Revivify minute and carries its ten-day deadline across encounters",()=>{
+  const target=id(fighter),now=6_000_000;
+  const b=setup(fighter);
+  fall(b,target,100,fighter.maxHp,createResolver(noDie));
+  b.phase="left";
+  const saved=recordParty(b,null,noDie,[],undefined,undefined,now);
+  assert.deepEqual(saved.allies[target].corpse,{savedAt:now,until:now+corpseLifetimeMs});
+  const legacy=structuredClone(saved);
+  delete legacy.allies[target].corpse;
+  restAllies(hero,legacy,false,"2014",noDie);
+  assert.deepEqual(legacy.allies[target].corpse,saved.allies[target].corpse);
+  restAllies(hero,saved,false,"2014",noDie);
+  assert.equal(saved.allies[target].revival,undefined);
+  const resumed=setup(fighter);
+  resumed.deathSaves[target]={...dead};
+  enterRevivals(resumed,saved.allies,now+hourMs+23);
+  assert.equal(remainingRevivalMs(resumed,target),0);
+  assert.equal(remainingCorpseMs(resumed,target),corpseLifetimeMs-hourMs-23);
+  resumed.round+=3;
+  resumed.phase="won";
+  const second=recordParty(resumed,saved,noDie,[],undefined,undefined,now+hourMs+23);
+  assert.equal(second.allies[target].corpse.until,now+corpseLifetimeMs-18000);
+  const expired=setup(fighter);
+  expired.deathSaves[target]={...dead};
+  enterRevivals(expired,second.allies,now+corpseLifetimeMs);
+  assert.equal(remainingCorpseMs(expired,target),0);
+});
+
+test("Raise Dead at touch consumes one diamond and a valid slot at the ten-day boundary",()=>{
+  const target=id(fighter),now=2*corpseLifetimeMs;
+  const fallen={hp:0,spent:2,used:{1:1},wind:true,fallen:{...dead},
+    corpse:{savedAt:now-30,until:now+hourMs}};
+  const vitals={hp:35,spent:1,rest:"camp",song:6,allies:{[target]:fallen},
+    venom:{[target]:now+60_000,[id(wizard)]:now+1},ongoing:[
+      {id:"bless",focus:true,spellLevel:1,until:now+50_000},
+      {id:"death_ward",spellLevel:4,until:now+2*hourMs}
+    ]};
+  const cleric={...hero,class:"cleric",subclass:"Life Domain",level:9,spells:{prepared:["Cure Wounds"],slotsUsed:{}},
+    inventory:[{name:"Diamond",value:"300 gp",quantity:2},{name:"Diamond",value:"800 gp"},{name:"Diamond",value:"500 gp",quantity:2}]};
+  const request={edition:"2014",action:{kind:"cast",spell:"Raise Dead",tier:5,target}};
+  const input=structuredClone(vitals);
+  const result=care(cleric,vitals,request,noDie,now);
+  assert.equal(result.elapsedHours,1);
+  assert.deepEqual(cleric.spells.slotsUsed,{5:1});
+  assert.deepEqual(cleric.inventory.map(item=>item.quantity),[2,undefined,1]);
+  assert.deepEqual(result.vitals.allies[target],{hp:1,spent:2,used:{1:1},wind:true,revivalPenalty:4});
+  assert.deepEqual(result.vitals.venom,{[id(wizard)]:now+1});
+  assert.deepEqual(result.vitals.ongoing,[vitals.ongoing[1]]);
+  assert.equal(result.vitals.rest,undefined);
+  assert.equal(result.vitals.song,undefined);
+  assert.deepEqual(vitals,input);
+  assert.equal(result.events.filter(event=>event.kind==="roll").length,0);
+});
+
+test("Raise Dead rejects expired or unverifiable bodies, preview, missing stone, unauthorized source and exhausted slots",()=>{
+  const target=id(fighter),now=2*corpseLifetimeMs;
+  const fallen={hp:0,spent:2,used:{},wind:true,fallen:{...dead},
+    corpse:{savedAt:now-30,until:now+hourMs}};
+  const vitals={hp:30,spent:1,allies:{[target]:fallen}};
+  const fresh=()=>({...hero,class:"cleric",level:9,spells:{prepared:["Raise Dead"],slotsUsed:{}},
+    inventory:[{name:"Diamond",value:"500 gp",quantity:1}]});
+  const request={edition:"2014",action:{kind:"cast",spell:"Raise Dead",tier:5,target}};
+  for(const [configure,error] of [
+    [({v})=>{v.allies[target].corpse.until--},/within 10 days/],
+    [({v})=>{delete v.allies[target].corpse},/recorded death/],
+    [({v})=>{v.allies[target].corpse.savedAt=now+1},/recorded death/],
+    [({v})=>{v.drain={[target]:100000}},/Life Drain/],
+    [({q})=>{q.edition="2024"},/2014 Raise Dead/],
+    [({q})=>{q.action.tier=4},/level 5/],
+    [({h})=>{h.inventory=[{name:"Diamond",value:"300 gp",quantity:2}]},/diamond.*500 gp/],
+    [({h})=>{h.class="wizard"},/class levels/],
+    [({h})=>{h.classFeatures={classLevels:{cleric:3,wizard:6}}},/class levels/],
+    [({h})=>{h.spells.prepared=["Bless"]},/not known or prepared/],
+    [({h})=>{h.spells.slotsUsed={5:1}},/exhausted/],
+  ]){
+    const h=fresh(),v=structuredClone(vitals),q=structuredClone(request);
+    configure({h,v,q});
+    const before=structuredClone({h,v});
+    assert.throws(()=>care(h,v,q,noDie,now),error);
+    assert.deepEqual({h,v},before);
+  }
+});
+
+test("Raise Dead penalizes attack, saving throw, death save and Medicine, then reduces only on qualified long rests",()=>{
+  const penalty={id:"raise_dead",name:"Raise Dead · −4",source:"inn-revival",duration:-1,revivalPenalty:4};
+  const r=createResolver(()=>16);
+  const check={actor:fighter.name,target:"Goblin",weapon:"Sword",ac:15,mods:[],attacker:[penalty],close:true};
+  assert.equal(r.attack(check).hit,false);
+  assert.equal(r.save(fighter.name,"con",0,15,[penalty]),false);
+  assert.equal(r.deathRoll(fighter.name,[penalty]).bonus,-4);
+  const preview=createResolver(()=>16,{edition:"2024",flanking:false,autoDodge:false,showDice:true});
+  assert.equal(preview.attack(check).hit,true);
+  assert.equal(preview.save(fighter.name,"con",0,15,[penalty]),true);
+  const b=setup(fighter,wizard),ally=b.frame.party[0],target=b.frame.party[1];
+  ally.currentHp=1;
+  ally.conditions.push(penalty);
+  stabilize(b,createResolver(()=>12),fighter.name,target,0,ally,hero);
+  assert.equal(b.deathSaves[target.id].stable,false);
+  const ledger=recordParty(b,null,noDie,[]);
+  assert.equal(ledger.allies[ally.id].revivalPenalty,4);
+  restAllies(hero,ledger,false,"2014",()=>1);
+  restAllies(hero,ledger,true,"2024",noDie);
+  assert.equal(ledger.allies[ally.id].revivalPenalty,4);
+  for(const value of [3,2,1,undefined]){
+    restAllies(hero,ledger,true,"2014",noDie);
+    assert.equal(ledger.allies[ally.id].revivalPenalty,value);
+  }
+});
+
+test("a hero's Trance lets a stable recruit wake without restoring other party resources",()=>{
+  const guard={hp:6,spent:2,used:{},wind:true,revivalPenalty:4};
+  const mage={hp:0,spent:4,used:{2:1},wind:false,fallen:stable,wakeHours:3};
+  const before={hp:6,spent:4,allies:{[id(fighter)]:guard,[id(wizard)]:mage},drain:{[id(fighter)]:3}};
+  const v=restVitals(hero,before,true,"2014","trance");
+  assert.equal(v.spent,0);
+  assert.equal(v.hp,restVitals(hero,{hp:1,spent:0},true,"2014","normal").hp);
+  const events=waitThroughTrance(hero,v);
+  assert.deepEqual(v.allies[id(fighter)],guard);
+  assert.deepEqual(v.allies[id(wizard)],{hp:1,spent:4,used:{2:1},wind:false});
+  assert.equal(v.drain[id(fighter)],3);
+  assert.equal(before.allies[id(wizard)].hp,0);
+  assert.equal(events[0].message,wizard.name+" wakes with 1 HP.");
+});
+
+test("recorded 2014 recruitment overrides the first client profile and retains previously saved injury",()=>{
+  const injured={hp:4,spent:3,used:{2:1},wind:false};
+  const saved=recruitVitals(hero.level,{hp:23,spent:1,allies:{[id(wizard)]:injured}},[wizard.id,fighter.id]);
+  assert.deepEqual(saved.allies[id(wizard)],injured);
+  assert.deepEqual(saved.allies[id(fighter)],{hp:fighter.maxHp,spent:0,used:{},wind:false});
+  const bad=recruit(wizard,{name:"Unknown",class:"Fighter",level:20,maxHp:1,currentHp:1,spentDice:16,wind:true});
+  const data=entry(bad,recruit(fighter,{currentHp:0,fallen:dead}));
+  data.levels=[hero.level,wizard.level,fighter.level];
+  const roster={revision:1,ids:[wizard.id,fighter.id]};
+  restoreParty(data,saved,hero.level,roster);
+  assert.equal(data.party[0].name,wizard.name);
+  assert.equal(data.party[0].level,wizard.level);
+  assert.equal(data.party[0].class,wizard.class);
+  assert.equal(data.party[0].currentHp,4);
+  assert.deepEqual(data.party[0].used,{2:1});
+  assert.equal(data.party[0].spentDice,undefined);
+  assert.equal(data.party[1].currentHp,fighter.maxHp);
+  assert.equal(data.party[1].fallen,undefined);
+  assert.throws(()=>restoreParty(entry(recruit(fighter)),saved,hero.level,roster),/Inn roster/);
+  const preview={...entry(recruit(fighter)),rules:{edition:"2024"}};
+  restoreParty(preview,saved,hero.level,roster);
+  assert.deepEqual(preview.party.map(npc=>npc.id),[id(fighter)]);
+});
+
+test("Eldric recovers the best legal slot combination only once across combat and rehire",()=>{
+  const w=id(wizard);
+  const v={hp:10,spent:0,allies:{[w]:{hp:wizard.maxHp,spent:0,wind:false,used:{2:2,3:1}}}};
+  const events=restAllies(hero,v,false,"2014",noDie);
+  assert.deepEqual(v.allies[w].used,{3:1});
+  assert.match(events[0].message,/Arcane Recovery.*2, 2/);
+  const b=setup(wizard);
+  b.frame.party[0].currentHp=wizard.maxHp;
+  b.partyResources[w].used={3:1};
+  const updated=recordParty(b,v,noDie,[]);
+  const saved=recruitVitals(hero.level,JSON.parse(JSON.stringify(updated)),[wizard.id]);
+  restAllies(hero,saved,false,"2014",noDie);
+  assert.deepEqual(saved.allies[w].used,{3:1});
+  restAllies(hero,saved,true,"2014",noDie);
+  assert.equal(saved.allies[w].arcaneRecoveryUsed,undefined);
+  saved.allies[w].used={3:1};
+  restAllies(hero,saved,false,"2014",noDie);
+  assert.deepEqual(saved.allies[w].used,{});
+});
+
+test("no automatic high-tier, unconscious or preview Arcane Recovery",()=>{
+  const mage=innParty(20).find(n=>n.class==="Wizard"),w=id(mage);
+  const ally={hp:mage.maxHp,spent:0,used:{6:1},wind:false};
+  const v={allies:{[w]:ally}};
+  const sheet={...hero,level:20};
+  restAllies(sheet,v,false,"2014",noDie);
+  assert.deepEqual(ally.used,{6:1});
+  assert.equal(ally.arcaneRecoveryUsed,undefined);
+  ally.used[1]=1;
+  ally.hp=1;
+  restAllies(sheet,v,false,"2024",()=>1);
+  assert.equal(ally.spent,1);
+  ally.hp=0;
+  ally.wakeHours=1;
+  ally.fallen={...stable};
+  restAllies(sheet,v,false,"2014",noDie);
+  assert.equal(ally.hp,1);
+  assert.deepEqual(ally.used,{1:1,6:1});
+  assert.equal(ally.arcaneRecoveryUsed,undefined);
+});
+
+import {threatensCamp} from "../shared/innCamp.ts";
+import {interruptCamp,closeCamp} from "../server/innCamp.ts";
+import {restWindow} from "../shared/expedition.ts";
+
+test("patrol interruption needs a path within reach, excludes bosses and protected rest points",()=>{
+  const tiles=new Map([0,1,2,3].map(q=>[q+",0",{isWalkable:true}]));
+  const site={q:0,r:0},enemy={id:"patrol",hexPosition:{q:3,r:0},triggerRadius:2};
+  assert.equal(threatensCamp(tiles,site,enemy),true);
+  assert.equal(threatensCamp(tiles,site,{...enemy,id:"socket_boss_1"}),false);
+  assert.equal(threatensCamp(tiles,site,{...enemy,triggerRadius:1}),false);
+  tiles.get("0,0").pointOfInterest="rest_point";
+  assert.equal(threatensCamp(tiles,site,enemy),false);
+  delete tiles.get("0,0").pointOfInterest;
+  tiles.delete("1,0");
+  assert.equal(threatensCamp(tiles,site,enemy),false);
+});
+
+test("2014 camp suspends recovery and only a qualifying victory retains long-rest credit",()=>{
+  const input={camp:"long",quest:"q",salt:"s",zone:"z",origin:{q:2,r:3},rules:{edition:"2014"}};
+  const clock={roster:{revision:2},expedition:{quest:"q",salt:"s",rosterRevision:2}};
+  const v={hp:3,spent:3,allies:{[id(wizard)]:{hp:0,spent:4,used:{1:1},wind:false}}};
+  const asleep=interruptCamp(hero,input,clock,v,0);
+  assert.deepEqual(asleep.camp.eligible,[]);
+  assert.equal(asleep.elapsedHours,4);
+  assert.equal(asleep.lastLongEnd,undefined);
+  assert.equal(v.hp,3);
+  asleep.camp.battle="b";
+  const b={id:"b",phase:"won",round:599,frame:{hp:1}};
+  const resume=closeCamp(structuredClone(asleep),b,[]);
+  assert.ok(resume.camp.resume);
+  assert.equal(restWindow(resume,true,0,false,resume.camp.hours).elapsedHours,8);
+  v.allies[id(wizard)].hp=1;
+  restAllies(hero,v,true,"2014",noDie,8*hourMs,resume.camp);
+  assert.equal(v.allies[id(wizard)].hp,1);
+  assert.deepEqual(v.allies[id(wizard)].used,{1:1});
+  for(const change of [{phase:"left"},{phase:"lost"},{frame:{hp:0}},{round:600}])
+    assert.equal(closeCamp(asleep,{...b,...change},[]).camp,undefined);
+  assert.equal(closeCamp({...asleep,camp:{...asleep.camp,kind:"short"}},b,[]).camp,undefined);
+  assert.throws(()=>interruptCamp(hero,input,clock,{hp:0},0),/conscious/);
+  assert.throws(()=>interruptCamp(hero,input,{...clock,lastLongEnd:0},v,0),/unavailable/);
+  assert.throws(()=>interruptCamp(hero,{...input,rules:{edition:"2024"}},clock,v,0),/requires/);
+  const trance=interruptCamp({...hero,race:"elf"},{...input,camp:"trance"},clock,v,0);
+  assert.equal(trance.elapsedHours,2);
+  assert.equal(restWindow(trance,true,0,true,trance.camp.hours).elapsedHours,4);
 });

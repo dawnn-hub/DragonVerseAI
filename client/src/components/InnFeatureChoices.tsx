@@ -57,7 +57,7 @@ export function InnFeatureChoices({hero,locked}:{hero:Character;locked:boolean})
       {ranger>0&&[1,6,14].map((n,i)=>ranger>=n&&select("favoredEnemy"+(i||""),"Favored Enemy "+(i+1),types,"favoredEnemy"))}
       {ranger>0&&[1,6,10].map((n,i)=>ranger>=n&&select("favoredTerrain"+(i||""),"Natural Explorer "+(i+1),terrains,"favoredTerrain"))}
       {sorcerer>=3&&multiple("metamagic","Metamagic",["Distant Spell","Quickened Spell","Subtle Spell","Extended Spell"],2+Number(sorcerer>=10)+Number(sorcerer>=17))}
-      {warlock>=2&&multiple("invocations","Eldritch Invocations",["Agonizing Blast","Eldritch Spear","Armor of Shadows","Devil's Sight"],2+[5,7,9,12,15,18].filter(n=>warlock>=n).length)}
+      {warlock>=2&&multiple("invocations","Eldritch Invocations",["Agonizing Blast","Eldritch Spear","Armor of Shadows","Devil's Sight","Fiendish Vigor"],2+[5,7,9,12,15,18].filter(n=>warlock>=n).length)}
       {warlock>=3&&select("pactBoon","Pact Boon",["Pact of the Tome"])}
       {warlock>=3&&/tome/i.test(data.pactBoon??"")&&[1,2,3].map(i=>select("tome"+i,"Tome cantrip "+i,cantrips,"tome"))}
       {arcanum.map((spell,i)=>warlock>=11+2*i&&select("mysticArcanum"+(6+i),"Mystic Arcanum · level "+(6+i),[spell]))}

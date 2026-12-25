@@ -117,13 +117,19 @@ if(process.env.TEST_ORIGIN){
   assert.equal((await api(base+"/recovery")).clock.elapsedHours,9);
   await api(base+"/rest",{...long,requestId:crypto.randomUUID()},409);
   for(const cls of ["warlock","wizard"]){
-    const caster=await api("characters",{name:"Vera",level:3,class:cls,race:"elf",
-      spells:{known:["Shield"],slotsMax:{"1":3,"2":1},slotsUsed:{"1":1}}});
+    const warlock=cls==="warlock";
+    // The level-3 warlock spends a second-level Pact slot and an
+    // independent, custom first-level slot. Recover only Pact Magic.
+    const known=warlock?["Armor of Agathys"]:["Shield"];
+    const slotsMax={1:3,2:warlock?2:1};
+    const spellsBefore=warlock?{known,slotsMax,slotsUsed:{1:1,2:1},pactUsed:1}:{known,slotsMax,slotsUsed:{1:1}};
+    const caster=await api("characters",{name:"Vera",level:3,class:cls,race:"elf",spells:spellsBefore});
     const route="threshold/"+caster.id;
     await api(route+"/rest",rest);
     const spells=(await api(route)).character.spells;
-    assert.deepEqual(spells.known,["Shield"]);
-    assert.deepEqual(spells.slotsUsed,cls==="warlock"?{}:{"1":1});
+    assert.deepEqual(spells.known,known);
+    assert.deepEqual(spells.slotsUsed,{1:1});
+    assert.equal(spells.pactUsed,undefined);
     if(cls==="wizard"){
       const recover={...rest,requestId:crypto.randomUUID(),arcaneRecovery:[1]};
       await api(route+"/rest",{...recover,arcaneRecovery:[1,1]},422);
@@ -135,7 +141,7 @@ if(process.env.TEST_ORIGIN){
     await api(route+"/rest",long);
     const recovered=(await api(route)).character.spells;
     assert.deepEqual(recovered.slotsUsed,{});
-    assert.deepEqual(recovered.slotsMax,{"1":3,"2":1});
+    assert.deepEqual(recovered.slotsMax,slotsMax);
   }
   const singer=await api("characters",{name:"Lyra",class:"bard",race:"elf",level:10,con:16,cha:18,
     inventory:[{name:"Potion of Healing",quantity:2,type:"potion"}],

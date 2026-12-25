@@ -8,7 +8,7 @@ import {active,cannotAct,grapplePenalty,type createResolver} from "@shared/rules
 import {coverBetween,crossesForce,requirePath} from "@shared/rulesEngine/cover";
 import {declareAttack} from "@shared/rulesEngine/abilities";
 import {resolveCharacter} from "@shared/rulesEngine/character";
-import {attackVision,observer} from "./battleVision";
+import {heroAttackVision,observer} from "./battleVision";
 import {mageShield} from "./counterspell";
 import {consumeHelp} from "./firstAid";
 import {monsterDamage} from "./monsterDamage";
@@ -40,7 +40,7 @@ function strike(hero:Character,b:Battle,a:Actor,r:Engine){
   const def=b.monsters.find(m=>m.id===a.id)!;
   const ability=getSpellcastingInfo(source)?.spellcastingAbility??"INT";
   const mod=getAbilityMod(hero[ability.toLowerCase() as "int"|"wis"|"cha"]??10);
-  const vision=attackVision(b,observer(b),a,hero.id);
+  const vision=heroAttackVision(b,hero,observer(b),a,true);
   declareAttack(b,r.events,a.id);
   // Reach and cover originate at the spectral weapon. The caster makes
   // the roll, so senses, prone and automatic criticals use the attacker.

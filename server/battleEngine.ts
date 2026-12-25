@@ -1,7 +1,12 @@
+import {isAttackTrigger,attackTriggerText} from "@shared/rulesEngine/readyAttack";
+import {threatensCamp} from "@shared/innCamp";
+import {pipId} from "./innHalflingLucky";
+import {startHeroism} from "./innHeroism";
+import {playerMoveOptions, playerRoutes, returnFromSharedHex} from "./innMovement";
 import {pruneProtection} from "./protectionChoices";
 import {pruneWebbing} from "./spiderWeb";
 import {attackWeb} from "./webAttack";
-import {reducedMaximum,syncMaximums} from "./drainLedger";
+import {enterDrainApplications,reducedMaximum,syncMaximums} from "./drainLedger";
 import {fireFormHero,pruneBurning} from "./fireForm";
 import {restorationCast} from "./innRestoration";
 import {secondWeapon,secondaryOptions} from "./twoWeapon";
@@ -17,13 +22,13 @@ import {enterFocus,syncMageArmor} from "./innOngoing";
 import {dispelTargets} from "./dispel";
 import {projectMonsterDefenses,pruneEnemyFocus} from "./monsterDamage";
 import {cleanupSummons,summonOrder} from "./summons";
-import {mountedOptions,mountedCommand,mountedAllowed,mountedCheck} from "./mounted";
+import {mountedOptions,mountedCommand,mountedAllowed,mountedCheck,mountId} from "./mounted";
 import {guardTiers} from "./counterspell";
 import {warOptions,readySpell,readyOptions,cancelReadiedSpell} from "./readiedSpell";
 import {mageShield} from "./counterspell";
-import {cleanupZone,escapeZone,spikeTerrain,checkWitchBolt,moveZone,zoneEnter,zoneStart} from "./spellZones";
+import {cleanupZone,escapeZone,checkWitchBolt,moveZone,zoneEnter,zoneStart} from "./spellZones";
 import {completeCast,hasInvocation,stopFocus} from "./battleSpells";
-import {determineSurprise} from "./ambush";
+import {markOpeningSurprise,previewSurprise,rollAmbush} from "./ambush";
 import {spendAmmunition} from "./ammunition";
 import {innMenu,runFeature} from "./innFeatures";
 import {primalAllowed,primalAfterStrike,primalCleanup} from "./primalFeatures";
@@ -34,13 +39,13 @@ import {declareAttack,abilityChoices} from "@shared/rulesEngine/abilities";
 import {finishSaves,partyBudget} from "./partyRecovery";
 import {defeated} from "./firstAid";
 import {getRacialTraits,RACE_DARKVISION} from "@shared/schema";
-import {approachesFear,syncSight,syncCourage,attackVision,observer,threatens} from "./battleVision";
+import {syncSight,syncCourage,heroAttackVision,observer,threatens} from "./battleVision";
 import {weaponHit,finishHit} from "./divineSmite";
 import {guidedTotal} from "./guidance";
 import {expireFocus,playerCanReady,rangedTrigger,reactionWeapon,reveal} from "./opportunity";
 import {specialAttack} from "./shove";
 import {checkGrip,release,needsBothHands,escapeGrip} from "./grapple";
-import {sightMap,requirePath,crossesForce} from "@shared/rulesEngine/cover";
+import {sightMap,requirePath} from "@shared/rulesEngine/cover";
 import {tendCompanion} from "./firstAid";
 import {resolvePlayerAction} from "./playerActions";
 import {innParty} from "@shared/innParty";
@@ -53,9 +58,9 @@ import {getAbilityMod,calculateMaxHP,walkingSpeed,initiativeRules} from "@shared
 import {getHexNeighbors,hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
 import {getScaledAbilityScores,NPC_CLASS_TEMPLATES} from "@shared/npcCompanions";
-import {active,cannotAct,createResolver,defaults,type Die,type Trace} from "@shared/rulesEngine/resolution";
+import {active,cannotAct,createResolver,defaults,validRevivalPenalty,type Die,type Trace} from "@shared/rulesEngine/resolution";
 import {resolveStrike,type StrikeResult} from "@shared/rulesEngine/strike";
-import {playerSlowed,slowLimit,stillFighting,currentSpeed,mobileDash,charmedBy,dragCost,key,route,type Battle,type Setup,type Command,type Receipt} from "@shared/rulesEngine/battle";
+import {playerSlowed,slowLimit,stillFighting,currentSpeed,charmedBy,key,type Battle,type Setup,type Command,type Receipt} from "@shared/rulesEngine/battle";
 import type {Character} from "@shared/schema";
 
 function requireRule(ok:unknown,message:string):asserts ok {
@@ -83,7 +88,7 @@ export function entryComponent(costs:Record<string,number>){
 // commands or initiative rolls. Every encounter still checks quest ownership.
 const plans=new Map<string,ReturnType<QuestOrchestrator["getState"]>>();
 // Only server code may supply the clock and the expedition transfer.
-type Travel={now:number;mountRecovery?:InnVitals["mountRecovery"];venom?:InnVitals["venom"];drain?:InnVitals["drain"];guardianEffects?:InnVitals["guardianEffects"];allies?:InnVitals["allies"];weaponEffect?:TravelWeapon;pack?:TravelPack;zoneEffect?:TravelZone};
+type Travel={now:number;mountRecovery?:InnVitals["mountRecovery"];venom?:InnVitals["venom"];drain?:InnVitals["drain"];drainApplications?:InnVitals["drainApplications"];guardianEffects?:InnVitals["guardianEffects"];allies?:InnVitals["allies"];weaponEffect?:TravelWeapon;pack?:TravelPack;zoneEffect?:TravelZone};
 export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["frame"]["conditions"]=[],travel?:Travel){
   const rawHero=hero,sheet=resolveCharacter(hero);
   hero=sheet.hero;
@@ -106,7 +111,8 @@ export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["
     requireRule(template.bossId&&arena?.bossSpec.monsterId===template.bossId&&
       encounter.enemies.length===1&&encounter.enemies[0].monsterId===template.bossId,"Invalid boss encounter");
   }
-  requireRule(hexDistance(input.origin,encounter.hexPosition)<=encounter.triggerRadius,"Encounter out of reach");
+  if(input.camp)requireRule(input.rules.edition==="2014"&&threatensCamp(zone.hexes,input.origin,encounter),"Encounter cannot reach camp");
+  else requireRule(hexDistance(input.origin,encounter.hexPosition)<=encounter.triggerRadius,"Encounter out of reach");
   const costs:Record<string,number>={};
   const cells:Hex[]=[];
   for(const h of zone.hexes.values()) if(h.isWalkable){
@@ -139,9 +145,14 @@ export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["
   const maxHp=maximum("player",hero.name,calculateMaxHP(hero));
   const hp=Math.min(input.hp,maxHp);
   requireRule(hp>0,"Get help at the inn before starting a battle");
-  let ambushStealth:readonly number[]|undefined;
-  const surprised=encounter.socket.spawnPattern==="ambush"?
-    determineSurprise(hero,input,encounter.enemies,roller,checks=>{ambushStealth=checks}):new Set<string>();
+  const raised=(id:string)=>input.rules.edition==="2014"?
+    validRevivalPenalty(travel?.allies?.[id]?.revivalPenalty):0;
+  // Preserve encounter order. Two observers may rely on different senses
+  // against the same foe. Neither needs another Stealth roll.
+  const ambushStealth=encounter.socket.spawnPattern==="ambush"?rollAmbush(encounter.enemies,roller):undefined;
+  const surpriseTraceAt=roller.events.length;
+  const surprised=ambushStealth?.length&&input.rules.edition==="2024"?
+    previewSurprise(hero,input.party,ambushStealth,roller.events):new Set<string>();
   const combatants:Battle["initiative"]["combatants"]=[];
   function add(id:string,name:string,type:"player"|"enemy"|"companion",dex:number,position:Hex,currentHp:number,maxHp:number){
     requireRule(!combatants.some(c=>c.id===id),"Duplicate actor");
@@ -154,10 +165,15 @@ export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["
       activeVenom(travel.venom?.[id],travel.now)&&(type!=="player"||venomPoisons(hero));
     const mode=poisoned?(type==="player"&&sheet.initiativeAdvantage?"sum":"low"):baseMode;
     const label=mode==="high"?" · advantage":mode==="low"?" · disadvantage":"";
-    const initiative=roller.roll(name+" · Initiative"+label,20,mode==="sum"?1:2,dexMod+bonus,mode).total;
+    const penalty=type==="companion"?raised(id):0;
+    const lucky=input.rules.edition==="2014"&&(type==="player"?sheet.halflingLucky:type==="companion"&&id===pipId);
+    const initiative=roller.roll(name+" · Initiative"+label+(penalty?" · Raise Dead −"+penalty:""),
+      20,mode==="sum"?1:2,dexMod+bonus-penalty,mode,lucky).total;
     combatants.push({id,name,type,dexMod,initiative,position,currentHp,maxHp,isActive:currentHp>0,hasActed:false,hasMoved:false});
-    return {id,position,currentHp,temporaryHp:0,conditions:input.rules.edition==="2014"&&surprised.has(id)?
-      [{id:"surprised",name:"Surprised",duration:1,source:"Ambush"}]:[]};
+    const conditions:Battle["frame"]["conditions"]=[];
+    if(penalty)conditions.push({id:"raise_dead",name:"Raise Dead · −"+penalty,duration:-1,
+      source:"inn-revival",revivalPenalty:penalty});
+    return {id,position,currentHp,temporaryHp:0,conditions};
   }
   const position={q:0,r:0};
   const pc=add("player",hero.name,"player",hero.dex,position,hp,maxHp);
@@ -211,7 +227,13 @@ export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["
     phase:player?"player":"opening",round:1,position,movement:0,maxHp,slots:0,sneak:false,monsters,
     initiative:{combatants,currentIndex:0,roundNumber:1,isPlayerTurn:player,turnPhase:"movement"},
     frame:{hp,temp:0,raging:false,conditions:pc.conditions,action:false,bonus:false,enemies,party}};
+  // The surrounding expedition runs in accelerated time. Once initiative
+  // starts, pause that snapshot and add only six seconds per combat round.
+  if(input.rules.edition==="2014"&&travel&&Number.isSafeInteger(travel.now)&&
+    plan.quest.zones.find(def=>def.id===input.zone)?.openSky)
+    battle.dayClockAtStart=travel.now;
   if(Object.keys(drain).length)battle.drain=drain;
+  enterDrainApplications(battle,travel?.drainApplications);
   // New Inn Mages trade Fly for Slow and Prestidigitation for
   // Shocking Grasp. Existing encounters retain the original loadout.
   if(input.rules.edition==="2014")for(const m of monsters){
@@ -247,6 +269,13 @@ export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["
   if(travel?.weaponEffect)enterWeapon(battle,travel.weaponEffect,travel.now,roller.events);
   if(travel?.zoneEffect&&!travel.pack&&!ongoing.some(c=>c.id==="guidance"))
     enterZone(battle,hero.id,travel.zoneEffect,travel.now,roller);
+  if(input.rules.edition==="2014"&&ambushStealth?.length){
+    // Sense checks need loaded conditions and actual spawn positions.
+    // In 2014 surprise does not modify initiative or consume another die.
+    const surpriseEvents:typeof roller.events=[];
+    markOpeningSurprise(battle,hero,input.party,ambushStealth,surpriseEvents,raised);
+    roller.events.splice(surpriseTraceAt,0,...surpriseEvents);
+  }
   if(input.rules.edition==="2014"&&travel?.pack)
     enterSummons(battle,ground,travel.pack,travel.now,roller,ambushStealth,hero.id);
   syncCourage(battle,hero);
@@ -254,6 +283,7 @@ export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["
   controller?.beforeTurn();
   // Automatic actors run zoneStart in runActor. When the hero wins
   // initiative, the first client command otherwise skips this boundary.
+  if(battle.phase==="player")startHeroism(battle,"player",roller.events);
   if(battle.phase==="player"&&battle.spellZone){
     zoneStart(battle,hero,roller,"player",true);
     const turn=combatants.find(t=>t.type==="player")!;
@@ -271,7 +301,9 @@ export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["
   battle.readyOptions=readyOptions(hero,battle);
   battle.stepSources=stepSources(hero,battle);
   syncMaximums(battle);
-  battle.features=innMenu(hero,battle,guardianTerrain(battle,terrain));
+  const openTerrain=guardianTerrain(battle,terrain);
+  if(battle.rules.edition==="2014")battle.moveOptions=playerMoveOptions(battle,openTerrain,hero);
+  battle.features=innMenu(hero,battle,openTerrain);
   battle.choices=abilityChoices(hero,battle);battle.cunning=bonusMovement(sheet,battle);
   return {battle,terrain,events:roller.events};
 }
@@ -314,6 +346,8 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
   // checks. A browser cannot submit a new spell, tier, target or price.
   if(c.kind==="feature"&&c.allocation&&c.id!=="divine:preserveLife")throw new RangeError("Unexpected healing allocation");
   if(c.kind==="feature"&&c.id==="finish-cast")c={kind:"completeCast"};
+  if(c.kind==="feature"&&(c.id==="drink-antitoxin"||c.id==="drink-antitoxin:fast"))
+    c={kind:"drink",name:"Antitoxin",...(c.id.endsWith(":fast")?{fast:true}:{})};
   if(b.rules.edition==="2014"&&c.kind==="feature"&&c.id.startsWith("divine:spare:"))
     c={kind:"cast",spell:"Spare the Dying",tier:0,target:c.id.slice("divine:spare:".length)};
   if(c.kind==="feature"&&c.id.startsWith("restore:"))c=restorationCast(c.id,b);
@@ -353,7 +387,13 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
     const r=createResolver(die,{...defaults,...b.rules});
     finishHit(hero,b,c.tier,r);
     events=r.events;
-  }else if(c.kind==="leave"){ delete b.smite;b.phase="left";log("Party withdrew"); }
+  }else if(c.kind==="leave"){
+    delete b.smite;
+    returnFromSharedHex(b,terrain);
+    delete b.walk;
+    b.phase="left";
+    log("Party withdrew");
+  }
   else if(c.kind==="release"){
     requireRule(b.grip,"No active hold");
     release(b,events,"released voluntarily");
@@ -393,8 +433,9 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
           case "step":blocked=slowLimit(b,"Bonus");break;
           case "disengage":case "dash":blocked=slowLimit(b,c.bonus?"Bonus":"Action");break;
           case "moveZone":blocked=slowLimit(b,b.spellZone?.name==="flaming sphere"?"Bonus":"Action");break;
+          case "drink":blocked=slowLimit(b,c.fast?"Bonus":"Action");break;
           case "completeCast":case "strike":case "shove":case "grapple":case "escape":case "escapeZone":
-          case "ready":case "readySpell":case "help":case "drink":case "stabilize":case "lay":
+          case "ready":case "readySpell":case "help":case "stabilize":case "lay":
             blocked=slowLimit(b,"Action");break;
         }
         if(blocked)throw new RangeError(blocked);
@@ -409,7 +450,11 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
       }else if(c.kind==="summonOrder"){
         summonOrder(b,c,events);
       }else if(c.kind==="mount"||c.kind==="dismount"||c.kind==="mountGuard"||c.kind==="mountAction"){
-        mountedCommand(raw,b,c,events);
+        const r=createResolver(die,{...defaults,...b.rules});
+        const prior=b.position;
+        mountedCommand(raw,b,c,r);
+        if(c.kind==="mount"&&hexDistance(prior,b.position)>0)zoneEnter(b,hero,r,"player",prior,false,false);
+        events=r.events;
       }else if(c.kind==="feature"&&c.id.startsWith("cut-web:")){
         events=attackWeb(b,hero,raw,c.id.slice("cut-web:".length),die);
       }else if(c.kind==="feature"){
@@ -434,14 +479,18 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
         if(c.kind==="readySpell"){
           const healing=c.spell.trim().toLowerCase().replace(/[-_ ]+/g," ")==="cure wounds";
           requireRule(!c.trigger||b.rules.edition==="2014"&&
-            (healing?c.trigger==="allyEntry"||c.trigger==="allyHit":c.trigger==="afterAttack"),
+            (healing?c.trigger==="allyEntry"||c.trigger==="allyHit"||c.trigger==="allySpell"||c.trigger==="allySpellDown":isAttackTrigger(c.trigger)||c.trigger==="afterMove"||c.trigger==="afterCast"),
             "Choose a 2014 spell matching this trigger");
           readySpell(hero,b,c.spell,c.tier,c.range,r,c.trigger);
           if(c.trigger&&b.ready){
             b.ready.trigger=c.trigger;
             r.events.push({kind:"effect",message:c.trigger==="allyEntry"?"Ready · when a wounded companion enters reach":
+              c.trigger==="allySpellDown"?"Ready · when a visible enemy spell drops a companion in reach to 0 HP":
+              c.trigger==="allySpell"?"Ready · when a visible enemy spell costs a companion in reach HP":
               c.trigger==="allyHit"?"Ready · when a visible enemy wounds an ally or mount in reach on its turn":
-              "Ready · after a visible enemy makes a weapon attack on its turn"});
+              c.trigger==="afterMove"?"Ready · after a visible enemy moves a step in range":
+              c.trigger==="afterCast"?"Ready · after a visible enemy completes a one-action spell on its turn":
+              "Ready · after a visible enemy "+attackTriggerText[c.trigger]+" on its turn"});
           }
         }
         else{
@@ -451,12 +500,12 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
         events=r.events;
       }else if(c.kind==="ready"){
         requireRule(!b.ready,"Already holding a readied action");
-        requireRule(!f.action&&!b.slots&&playerCanReady(b),"Action or reaction already spent or unavailable");
+        requireRule(!f.action&&!b.slots&&playerCanReady(b),"Ready action unavailable");
         const {name,reach}=c.range?rangedTrigger(b,hero,c.range):reactionWeapon(b,hero);
         requireRule(!c.trigger||b.rules.edition==="2014","This trigger requires 2014 rules");
         b.ready={weapon:name,reach,...(c.trigger?{trigger:c.trigger}:{}),...(c.range?{ranged:true}:{})};
         f.action=true;
-        log("Ready · "+name+(c.trigger?" after an enemy weapon attack on its turn within ":" when a visible enemy enters ")+reach+" ft");
+        log("Ready · "+name+(c.trigger==="afterMove"?" after an enemy moves a step within ":c.trigger==="afterCast"?" after an enemy completes a one-action spell within ":c.trigger?" after an enemy "+attackTriggerText[c.trigger]+" on its turn within ":" when a visible enemy enters ")+reach+" ft");
       }else if(c.kind==="help"){
         requireRule(!f.action&&!b.slots,"Action already spent");
         const target=foes.find(a=>a.id===c.target);
@@ -485,20 +534,16 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
         events.push(...r.events);
       }else if(c.kind==="move"){
         requireRule(!["restrained","grappled","petrified"].some(id=>ids.has(id)),"Movement prevented");
-        // Crawling adds 5 ft per hex, including on difficult ground.
-        const extra=(ids.has("prone")?5:0)+dragCost(b);
-        const ground=spikeTerrain(b,terrain);
-        const mobile=mobileDash(b);
-        const costs=extra||mobile?Object.fromEntries(Object.entries(ground).map(([k,v])=>[k,v?(mobile?5:v)+extra:0])):ground;
-        const occupied=[...f.enemies.filter(e=>stillFighting(b,e)),...allies].map(e=>e.position);
-        if((b.mount?.hp||b.mount?.stable)&&!b.mount.riding)occupied.push(b.mount.position);
-        const walker=observer(b);
-        const afraid=b.rules.edition==="2014"&&ids.has("frightened");
-        requireRule(!afraid||!approachesFear(b,walker,b.position,c.to,hero.id),"Frightened · cannot approach the source of fear");
-        const path=route(b.position,c.to,costs,occupied,speed-b.movement,
-          (from,to)=>crossesForce(b,from,to)||afraid&&approachesFear(b,walker,from,to,hero.id));
+        const {cells,blockedByFear}=playerRoutes(b,terrain,hero);
+        requireRule(!blockedByFear(b.position,c.to),"Frightened · cannot approach the source of fear");
+        const destination=key(c.to);
+        let path:Battle["walk"];
+        for(const cell of cells)if(key(cell.pos)===destination){
+          path=cell.path;
+          break;
+        }
         requireRule(path,"Blocked route or insufficient movement");
-        b.walk=path.path;
+        b.walk=path;
         events=walkHero(b,terrain,hero,die);
       }else if(c.kind==="disengage"||c.kind==="dash"){
         requireRule(c.kind!=="dash"||!ids.has("grappled")&&!ids.has("restrained"),"Speed is zero");
@@ -520,7 +565,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
           log(label+"Disengage · movement avoids opportunity attacks this turn");
         }
       }else if(c.kind==="stand"){
-        requireRule(ids.has("prone")&&!ids.has("grappled")&&!ids.has("restrained")&&b.movement<=speed-Math.floor(speed/2),
+        requireRule((b.rules.edition!=="2014"||speed>0&&!b.mount?.riding)&&ids.has("prone")&&!ids.has("grappled")&&!ids.has("restrained")&&b.movement<=speed-Math.floor(speed/2),
           "Cannot stand without half your speed available");
         f.conditions=f.conditions.filter(x=>x.id!=="prone");
         b.movement+=Math.floor(speed/2);
@@ -530,10 +575,12 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
         const target=foes.find(e=>e.id===c.target),def=b.monsters.find(m=>m.id===c.target);
         requireRule(target&&def,"Target is not active");
         requireRule(!b.grip||!needsBothHands(hero),"Release the grapple before using this weapon");
+        const counterTier=c.kind==="strike"?c.counterTier:undefined;
+        if(counterTier!==undefined)requireRule(guardTiers(b,hero).includes(counterTier),"Counterspell guard unavailable");
         strike=resolveStrike(hero,{battle:b.id,round:b.round,slot:secondary?0:b.slots,...b.rules,
           playerCombatPosition:b.position,playerConditions:f.conditions,playerIsRaging:f.raging,
           allies:allies.filter(a=>!cannotAct(active(a.conditions))).map(a=>a.position),hostiles:foes.filter(e=>threatens(b,e,observer(b))).map(e=>e.position),
-          enemy:{...def,...target,specialResistances:[]}},die,b.sneak,false,requirePath(b,b.position,target.position),weaponHit(hero,b,target),{secondary,...attackVision(b,observer(b),target),loadingShot:b.loadingShot??(b.slots>0),mageShield:r=>mageShield(b,hero,target,r),reckless:!!b.reckless});
+          enemy:{...def,...target,specialResistances:[]}},die,b.sneak,false,requirePath(b,b.position,target.position),weaponHit(hero,b,target),{secondary,...heroAttackVision(b,hero,observer(b),target),loadingShot:b.loadingShot??(b.slots>0),mageShield:r=>mageShield(b,hero,target,r,counterTier),reckless:!!b.reckless});
         declareAttack(b,events,strike.melee?target.id:undefined);
         target.currentHp=strike.hp;target.temporaryHp=strike.temporaryHp;
         primalAfterStrike(b,hero,target.id,strike.hit);
@@ -560,9 +607,9 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
   if(b.effects?.hidden||b.effects?.camouflage){
     if(from!==key(b.position))afterScoutMovement(b);
     if(c.kind==="opportunity"&&c.choice==="cast"||["cast","completeCast","readySpell","strike","step","grapple","shove"].includes(c.kind)||
-      c.kind==="feature"&&/^(cut-web:|primal:(bite|flurry)|arcane:(tome|arcanum|armor))/.test(c.id))breakHiding(b);
+      c.kind==="feature"&&/^(cut-web:|primal:(bite|flurry)|arcane:(tome|arcanum|armor|vigor))/.test(c.id))breakHiding(b);
     else if(b.effects.camouflage&&c.kind!=="end"&&c.kind!=="advance"&&
-      !(c.kind==="feature"&&(c.id.startsWith("protect:")||["scout:hide","scout:quick","scout:camouflage"].includes(c.id))))delete b.effects.camouflage;
+      !(c.kind==="feature"&&(c.id.startsWith("protect:")||c.id.startsWith("heroism:")||["scout:hide","scout:quick","scout:camouflage","drop-prone"].includes(c.id))))delete b.effects.camouflage;
   }
   if(b.mount&&!b.walk){
     const r=createResolver(die,{...defaults,...b.rules});
@@ -587,6 +634,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
   checkGrip(b,events);
   const closed=["won","lost","left"].includes(b.phase);
   if(closed){
+    delete b.mountWalk;
     delete b.delayedCast;
     delete b.companionCasts;
     delete b.slowCasts;
@@ -599,7 +647,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
     log("Slow · another action taken, "+pendingCast.command.spell+" wasted");
   }
   if(b.ready?.spell&&f.focus?.spellName!=="Readied spell")delete b.ready;
-  if(b.reacted||!f.hp||cannotAct(active(f.conditions))||closed){
+  if((b.rules.edition!=="2014"&&b.reacted)||!f.hp||cannotAct(active(f.conditions))||closed){
     if(b.ready?.spell)cancelReadiedSpell(b);
     delete b.ready;
   }
@@ -629,7 +677,9 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
   raw.spells=hero.spells;
   b.stepSources=stepSources(hero,b);
   syncMaximums(b);
-  b.features=innMenu(hero,b,guardianTerrain(b,baseTerrain));
+  const openTerrain=guardianTerrain(b,baseTerrain);
+  if(b.rules.edition==="2014")b.moveOptions=playerMoveOptions(b,openTerrain,hero);
+  b.features=innMenu(hero,b,openTerrain);
   b.choices=abilityChoices(hero,b);b.cunning=bonusMovement(sheet,b);
   b.revision++;
   const order=b.initiative;
@@ -637,6 +687,13 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
   order.isPlayerTurn=b.phase==="player";
 
   for(const a of order.combatants){
+    if(a.id===mountId&&b.mount?.independent){
+      a.position=b.mount.position;
+      a.currentHp=b.mount.hp;
+      a.maxHp=b.mount.maxHp;
+      a.isActive=a.currentHp>0;
+      continue;
+    }
     const actor=[...b.frame.party,...b.frame.enemies].find(e=>e.id===a.id);
     a.position=actor?.position??b.position;a.currentHp=actor?.currentHp??b.frame.hp;a.isActive=a.currentHp>0;
   }

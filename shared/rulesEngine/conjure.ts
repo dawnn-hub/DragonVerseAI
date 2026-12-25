@@ -1,7 +1,7 @@
 import {MONSTER_REGISTRY,type MonsterRegistryEntry} from "../monsterRegistry";
 
 // The Inn DM offers these 2014 stat blocks at each Conjure Animals tier.
-export const beasts=["polar_bear","dire_wolf","black_bear","wolf","brown_bear","giant_badger","tiger","saber_toothed_tiger"] as const;
+export const beasts=["polar_bear","dire_wolf","black_bear","wolf","brown_bear","giant_badger","tiger","saber_toothed_tiger","lion","panther"] as const;
 export type Beast=typeof beasts[number];
 const baseCount={"2":1,"1":2,"1/2":4,"1/4":8};
 export function packSize(beast:Beast,tier:number){
@@ -14,6 +14,7 @@ export function summonLabel(beast:Beast,tier:number){
 
 type Profile=Pick<MonsterRegistryEntry,"name"|"hitDice"|"hitPoints"|"armorClass"|"speed"|"abilityScores"|"attacks">&{
   passivePerception:number;keen:"Keen Smell"|"Keen Hearing and Smell";
+  packTactics?:boolean;
   pounce?:{dc:number;primary:"Claw"|"Bite"};
   cr:keyof typeof baseCount;darkvision?:number;knockdown?:number;plural:string;portraitPath?:string;
 };
@@ -22,9 +23,27 @@ type Profile=Pick<MonsterRegistryEntry,"name"|"hitDice"|"hitPoints"|"armorClass"
 const melee={type:"melee",normal:5} as const;
 const forms:Record<Beast,Profile>={
   wolf:{...MONSTER_REGISTRY.wolf,passivePerception:MONSTER_REGISTRY.wolf.senses.passivePerception,
-    keen:"Keen Hearing and Smell",cr:"1/4",knockdown:11,plural:"Wolves"},
+    keen:"Keen Hearing and Smell",packTactics:true,cr:"1/4",knockdown:11,plural:"Wolves"},
   dire_wolf:{...MONSTER_REGISTRY.dire_wolf,passivePerception:MONSTER_REGISTRY.dire_wolf.senses.passivePerception,
-    keen:"Keen Hearing and Smell",cr:"1",knockdown:13,plural:"Dire Wolves"},
+    keen:"Keen Hearing and Smell",packTactics:true,cr:"1",knockdown:13,plural:"Dire Wolves"},
+  lion:{
+    passivePerception:13,keen:"Keen Smell",packTactics:true,pounce:{dc:13,primary:"Bite"},
+    cr:"1",name:"Lion",plural:"Lions",armorClass:12,hitPoints:26,hitDice:"4d10+4",speed:{walk:50},
+    abilityScores:{str:17,dex:15,con:13,int:3,wis:12,cha:8},
+    attacks:[
+      {name:"Bite",toHit:5,damage:"1d8+3",damageType:"piercing",range:melee},
+      {name:"Claw",toHit:5,damage:"1d6+3",damageType:"slashing",range:melee}
+    ]
+  },
+  panther:{
+    passivePerception:14,keen:"Keen Smell",pounce:{dc:12,primary:"Bite"},
+    cr:"1/4",name:"Panther",plural:"Panthers",armorClass:12,hitPoints:13,hitDice:"3d8",speed:{walk:50,climb:40},
+    abilityScores:{str:14,dex:15,con:10,int:3,wis:14,cha:7},
+    attacks:[
+      {name:"Bite",toHit:4,damage:"1d6+2",damageType:"piercing",range:melee},
+      {name:"Claw",toHit:4,damage:"1d4+2",damageType:"slashing",range:melee}
+    ]
+  },
   tiger:{
     passivePerception:13,keen:"Keen Smell",darkvision:60,pounce:{dc:13,primary:"Bite"},
     cr:"1",name:"Tiger",plural:"Tigers",armorClass:12,hitPoints:37,hitDice:"5d10+10",speed:{walk:40},
@@ -86,4 +105,14 @@ const forms:Record<Beast,Profile>={
 export function summonForm(beast:string|undefined,mighty=false){
   const m=forms[beasts.find(id=>id===beast)??"dire_wolf"];
   return mighty?{...m,hitPoints:m.hitPoints+2*parseInt(m.hitDice,10)}:m;
+}
+
+// Keep the selection preview and the in-battle companion profile in sync.
+// Pack Tactics grants advantage independently of knockdown on a wolf's bite.
+export function summonTraits(m:Profile){
+  const traits:string[]=[];
+  if(m.packTactics)traits.push("Pack Tactics");
+  if(m.pounce)traits.push("Pounce");
+  else if(m.attacks.length>1)traits.push("Multiattack");
+  return [...traits,m.keen];
 }

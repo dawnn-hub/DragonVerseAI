@@ -166,6 +166,66 @@ test("death save modifiers precede Resistance, and natural outcomes never spend 
   }
 });
 
+test("2014 Halfling Lucky uses the replacement face for death saves after reload",()=>{
+  for(const [id,race,edition,dice,expected] of [
+    ["player","Ghostwise Halfling","2014",[1,20],undefined],
+    ["player","Halfling","2014",[1,1],fallen(0,2)],
+    ["player","Halfling","2014",[1,10],fallen(1)],
+    ["player","Halfling","2014",[1,4],fallen(0,1)],
+    ["player","Human","2014",[1],fallen(0,2)],
+    ["player","Halfling","2024",[1],fallen(0,2)],
+    ["companion-pip-nimblefingers","Human","2014",[1,20],undefined]
+  ]){
+    const b=fixture();
+    if(id==="player"){
+      b.frame.hp=0;
+      b.frame.conditions.push(resistance("ally"));
+    }else{
+      b.frame.party.push({id,position:{q:0,r:1},currentHp:0,temporaryHp:0,conditions:[resistance("ally")]});
+      b.initiative.combatants.push({id,type:"companion",name:"Pip",initiative:3,isActive:true});
+    }
+    b.rules.edition=edition;
+    const resolve=loaded=>{
+      const queue=[...dice],r=createResolver(()=>queue.shift(),{edition});
+      assert.equal(deathSave(loaded,id,r,{...hero,race}),!expected);
+      assert.deepEqual(loaded.deathSaves[id],expected);
+      assert.deepEqual(queue,[]);
+      assert.equal(r.events[0].reroll?.to,dice[1]);
+      const conditions=id==="player"?loaded.frame.conditions:loaded.frame.party[0].conditions;
+      assert.ok(active(conditions).has("resistance_cantrip"));
+      return r.events;
+    };
+    assert.deepEqual(resolve(JSON.parse(JSON.stringify(b))),resolve(b));
+  }
+});
+
+test("a 2014 halfling hero can keep concentration through a natural 1",()=>{
+  for(const [edition,race,dice,concentrates] of [
+    ["2014","Halfling",[1,14],true],["2014","Human",[1],false],["2024","Halfling",[1],false]
+  ]){
+    const b=fixture();
+    b.rules.edition=edition;
+    b.frame.focus={spellName:"bless",spellLevel:1,roundsCast:0};
+    const queue=[...dice],r=createResolver(()=>queue.shift(),{edition});
+    hurtHero(b,{...hero,race},{attack:"Hit",dice:"10",damageType:"fire",critical:false},false,r);
+    assert.equal(b.frame.hp,140);
+    assert.equal(!!b.frame.focus,concentrates);
+    assert.equal(r.events.find(e=>e.sides===20).reroll?.to,dice[1]);
+    assert.deepEqual(queue,[]);
+  }
+});
+
+test("a halfling's Medicine check can stabilize a downed companion through the Inn command",()=>{
+  const b=fixture(),target=companion(b);
+  target.currentHp=0;
+  const dice=[1,14];
+  const {events}=advanceBattle(b,map,{...hero,race:"Halfling"},{kind:"stabilize",target:target.id},()=>dice.shift());
+  assert.equal(b.deathSaves[target.id].stable,true);
+  assert.equal(b.frame.action,true);
+  assert.equal(events.find(e=>e.kind==="roll").reroll?.to,14);
+  assert.deepEqual(dice,[]);
+});
+
 test("Aura of Protection precedes Resistance which precedes Bardic Inspiration on death saves",()=>{
   for(const face of [6,8,1]){
     const b=fixture(),a=companion(b);

@@ -49,6 +49,7 @@ try{
   // Use an actual generated fight and the server damage pipeline to
   // preload deterministic failed saves before exercising live receipts.
   const first=await begin();
+  first.dayClockAtStart=0; // A nighttime fixture avoids Wight Sunlight Sensitivity.
   const [hero]=await db.select().from(characters).where(eq(characters.id,id));
   const full=first.maxHp,ally=first.frame.party[0],target=ally.id,allyFull=party[0].maxHp;
   const foe=first.frame.enemies[0];
@@ -72,12 +73,16 @@ try{
   const exit=async b=>submit(b,{kind:"leave"});
   const ledger=async()=> (await api(root+"/recovery")).vitals;
   const reduced={player:6,[target]:6};
+  const tracked=first.drainApplications;
+  assert.deepEqual(tracked,{player:[{id:first.id+":0:0",amount:6}],[target]:[{id:first.id+":0:0",amount:6}]});
   await exit(first);
   assert.deepEqual((await ledger()).drain,reduced);
+  assert.deepEqual((await ledger()).drainApplications,tracked);
   // The field service replaces vitals on healing. It must not lose the debt.
   const healing={requestId:uuid(),edition:"2014",action:{kind:"cast",spell:"Healing Word",tier:1}};
   const healed=await api(root+"/care",healing);
   assert.deepEqual(healed.vitals.drain,reduced);
+  assert.deepEqual(healed.vitals.drainApplications,tracked);
   assert.deepEqual(await api(root+"/care",healing),healed);
   const rest=async long=>{
     const req={requestId:uuid(),long,edition:"2014"};
@@ -94,6 +99,7 @@ try{
   assert.equal(solo.frame.hp,healed.vitals.hp);
   await exit(solo);
   assert.deepEqual((await ledger()).drain,reduced);
+  assert.deepEqual((await ledger()).drainApplications,tracked);
   setup.party=structuredClone(party);
   setup.party[0].maxHp=allyFull-6;
   setup.party[0].currentHp=allyFull;
@@ -103,11 +109,13 @@ try{
   assert.equal(resumed.frame.party[0].currentHp,allyFull-6);
   assert.equal(resumed.initiative.combatants.find(t=>t.id===target).maxHp,allyFull-6);
   assert.deepEqual((await api(path+"/"+resumed.id+"?resume=1")).battle.drain,reduced);
+  assert.deepEqual(resumed.drainApplications,tracked);
   await api(root+"/rest",{requestId:uuid(),long:true,edition:"2014"},409);
   assert.deepEqual((await ledger()).drain,reduced);
   await exit(resumed);
   const long=await rest(true);
   assert.equal(long.drain,undefined);
+  assert.equal(long.drainApplications,undefined);
   assert.equal(long.hp,full);
   assert.equal(long.allies[target].hp,allyFull);
   // Reject a stale reduced maximum unless backed by a live reduction.

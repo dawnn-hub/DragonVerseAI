@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {advanceBattle} from "../server/battleEngine.ts";
 import {INN_BOSSES} from "../shared/innBosses.ts";
+import {coverBetween} from "../shared/rulesEngine/cover.ts";
 const map={"0,0":5,"1,0":5,"2,0":5,"3,0":5,"0,1":5,"1,1":5};
 const hero={id:"pc",name:"Hero",race:"human",level:8,class:"fighter",str:14,dex:12,con:12,int:10,wis:10,cha:10};
 const act=(b,kind,face=1,pc=hero)=>advanceBattle(b,map,pc,typeof kind==="string"?{kind}:kind,n=>Math.min(n,face)).events;
@@ -14,24 +15,97 @@ function fixture(template="goblin"){
     initiative:{currentIndex:0,combatants:[{id:"player",type:"player",name:hero.name,initiative:22,isActive:true},
       {id:"e",type:"enemy",name:def.name,initiative:10,isActive:true}]}};
 }
-import {determineSurprise} from "../server/ambush.ts";
+import {markOpeningSurprise,previewSurprise,rollAmbush} from "../server/ambush.ts";
 import {createResolver} from "../shared/rulesEngine/resolution.ts";
 import {initiativeRules} from "../shared/combatStats.ts";
 import {command} from "../shared/rulesEngine/battle.ts";
 test("ambush compares individual passive Perception to every threat",()=>{
-  const input={party:[{class:"fighter",id:"ally",name:"Fighter",level:1,currentHp:10}],rules:{edition:"2014"}};
+  const party=[{class:"fighter",id:"ally",name:"Fighter",level:1,currentHp:10}];
   const foes=[{monsterId:"goblin"},{monsterId:"goblin"}];
   const alert={...hero,classFeatures:{feats:["Alert"]}};
-  const ambush=(h,roll)=>[...determineSurprise(h,input,foes,createResolver(roll))];
+  const ambush=(h,roll)=>{
+    const b=fixture(),enemy=b.frame.enemies[0];
+    b.frame.party=[{id:"ally",position:{q:0,r:1},conditions:[],currentHp:10}];
+    b.frame.enemies.push({...enemy,id:"second",position:{q:2,r:0}});
+    markOpeningSurprise(b,h,party,rollAmbush(foes,createResolver(roll)),[],()=>0);
+    return [b.frame.conditions.some(c=>c.id==="surprised")?"player":undefined,
+      b.frame.party[0].conditions.some(c=>c.id==="surprised")?"ally":undefined].filter(Boolean);
+  };
   assert.deepEqual(ambush(hero,()=>18),["player","ally"]);
   assert.deepEqual(ambush(alert,()=>18),["ally"]);
   assert.deepEqual(ambush({...hero,wis:20,skills:{perception:{expertise:true}}},()=>13),["ally"]);
   const faces=[18,1];
   assert.deepEqual(ambush(hero,()=>faces.shift()),[]);
-  input.rules.edition="2024";
-  assert.deepEqual(ambush(alert,()=>18),["player","ally"]);
+  assert.deepEqual([...previewSurprise(alert,party,rollAmbush(foes,createResolver(()=>18)),[])],["player","ally"]);
   assert.equal(initiativeRules(alert,"2024",true).mode,"low");
   assert.equal(initiativeRules({...hero,class:"barbarian"},"2024",true).mode,"sum");
+});
+
+const hasSurprise=actor=>actor.conditions.some(c=>c.id==="surprised");
+test("opening ambush evaluates each threat and recruit against its own sight or hearing",()=>{
+  const b=fixture(),target=b.frame.enemies[0];
+  target.position.q=4;
+  b.sight={q:0,r:0,rows:["..#....","......."]};
+  const recruit={id:"companion-thrain-ironforge",position:{q:4,r:1},conditions:[],currentHp:12,temporaryHp:0};
+  b.frame.party=[recruit];
+  const second={...target,id:"other",position:{q:5,r:1}};
+  b.frame.enemies.push(second);
+  const inputs=[{id:recruit.id,name:"Thrain",class:"fighter",level:1,currentHp:12}];
+  const events=[];
+  const run=()=>markOpeningSurprise(b,hero,inputs,[3,20],events,()=>0);
+  run();
+  assert.equal(hasSurprise({conditions:b.frame.conditions}),true);
+  assert.equal(hasSurprise(recruit),false);
+  assert.match(events[0].message,/no sensory cue · surprised|passive Perception 10 \(sight\) · surprised/);
+  assert.match(events[1].message,/hearing.*spotted the ambush/);
+});
+
+test("opening sunlight lowers visual passive only, and darkness and deafness can remove the last cue",()=>{
+  const drow={...hero,race:"elf",subrace:"dark-elf"};
+  for(const [label,q,light,deafened,expected] of [
+    ["sunlight at a distance",4,"day",false,true],
+    ["nearby hearing in sunlight",2,"day",false,false],
+    ["nearby without hearing in sunlight",2,"day",true,true],
+    ["clear sight without direct sun",4,"night",false,false],
+    ["darkvision uses dim sight",4,"darkvision",false,true],
+    ["sound without vision",2,"dark",false,false],
+    ["neither sound nor sight",2,"dark",true,true]
+  ]){
+    const b=fixture();
+    b.sight={q:0,r:0,rows:["........."]};
+    if(light==="darkvision"||light==="dark")
+      b.sight.dark={playerRange:light==="darkvision"?120:0,lights:[]};
+    b.dayClockAtStart=(light==="day"?12:23)*3600000;
+    b.frame.enemies[0].position.q=q;
+    if(deafened)b.frame.conditions.push({id:"deafened",duration:1,source:"test"});
+    markOpeningSurprise(b,drow,[],[8],[],()=>0);
+    assert.equal(hasSurprise({conditions:b.frame.conditions}),expected,label);
+  }
+});
+
+test("opening Blindsight detects a foe without sight or sound, and poison only reduces passive once",()=>{
+  for(const poisoned of [false,true]){
+    const b=fixture();
+    b.sight={q:0,r:0,rows:["....."],dark:{playerRange:0,lights:[]},playerBlindsight:15};
+    b.frame.enemies[0].position.q=3;
+    b.frame.conditions=[{id:"blinded",duration:1,source:"test"},{id:"deafened",duration:1,source:"test"}];
+    if(poisoned)b.frame.conditions.push({id:"poisoned",duration:1,source:"test"});
+    markOpeningSurprise(b,hero,[],[8],[],()=>0);
+    assert.equal(hasSurprise({conditions:b.frame.conditions}),poisoned);
+  }
+});
+
+test("an attuned Robe of Eyes can cancel both glare and poison on an opening visual check",()=>{
+  const pc={...hero,race:"drow"};
+  for(const robe of [false,true]){
+    const b=fixture();
+    b.dayClockAtStart=12*3600000;
+    b.sight={q:0,r:0,rows:["....."],...(robe?{playerSeeInvisible:120}:{})};
+    b.frame.conditions=[{id:"poisoned",duration:1,source:"test"}];
+    b.frame.enemies[0].position.q=4;
+    markOpeningSurprise(b,pc,[],[8],[],()=>0);
+    assert.equal(hasSurprise({conditions:b.frame.conditions}),!robe);
+  }
 });
 const archer=()=>({...hero,inventory:[{name:"Longbow",type:"weapon",equipped:true},{name:"Arrows",type:"ammo",quantity:2}]});
 function ready(pc){
@@ -79,8 +153,14 @@ test("the generated socket determines surprise before initiative, with no player
       patterns.add(pattern);
       const input={quest:template.id,zone,salt,levels:[1],hp:10,encounter:enc.id,
         origin:enc.hexPosition,rules:{edition:"2014",flanking:false,autoDodge:false},party:[]};
-      const {battle}=createBattle(pc,input,()=>20);
+      const {battle,events}=createBattle(pc,input,()=>20);
       assert.equal(battle.frame.conditions.some(c=>c.id==="surprised"),pattern==="ambush");
+      const initiative=events.findIndex(e=>e.name?.startsWith("Hero · Initiative"));
+      if(pattern==="ambush"){
+        const mark=events.findIndex(e=>e.message?.endsWith(" · surprised"));
+        assert.ok(mark>0&&mark<initiative);
+        assert.ok(events.slice(0,mark).every(e=>e.name?.endsWith("Ambush Stealth")));
+      }else assert.equal(initiative,0);
       input.rules.edition="2024";
       const modern=createBattle(pc,input,()=>20);
       assert.equal(modern.battle.frame.conditions.length,0);
@@ -91,6 +171,167 @@ test("the generated socket determines surprise before initiative, with no player
 });
 
 const road=Object.fromEntries(Array.from({length:23},(_,i)=>[i+",0",5]));
+function wraithLane({row="....#..",enemyQ=6,blocker=false,pc=hero}={}){
+  const b=fixture("wraith"),a=b.frame.enemies[0];
+  b.monsters[0].name="Wraith";
+  b.initiative.combatants[1].name="Wraith";
+  a.position.q=enemyQ;
+  b.sight={q:0,r:0,rows:[row]};
+  const terrain=Object.fromEntries([...row].flatMap((cell,q)=>cell==="."?[[q+",0",5]]:[]));
+  if(blocker){
+    b.frame.enemies.push({id:"screen",position:{q:3,r:0},conditions:[],currentHp:20,temporaryHp:0});
+    b.monsters.push({id:"screen",template:"goblin",name:"Goblin",maxHp:20,ac:15,resistances:[],immunities:[],vulnerabilities:[]});
+    b.initiative.combatants.push({id:"screen",type:"enemy",name:"Goblin",initiative:9,isActive:true});
+  }
+  const run=(kind,die=()=>1)=>advanceBattle(b,terrain,pc,typeof kind==="string"?{kind}:kind,die).events;
+  return {b,a,terrain,run};
+}
+import {directSunlight} from "../server/innSunlight.ts";
+const hour=3600000;
+test("Only authored open Inn zones capture the server clock for 2014 sunlight",()=>{
+  const template=QUEST_TEMPLATES[0],salt="sunlight-check";
+  const game=new QuestOrchestrator(convertQuestTemplateToQuestBlock(template),1,salt,[1]);
+  const pc={...hero,level:1,activeQuests:[{questId:template.id}]};
+  for(const [zone,cache] of game.getState().encounterCache){
+    const enc=cache.encounters[0];
+    const input={quest:template.id,zone,salt,levels:[1],hp:10,encounter:enc.id,
+      origin:enc.hexPosition,rules:{edition:"2014",flanking:false,autoDodge:false},party:[]};
+    const {battle}=createBattle(pc,input,()=>20,[],{now:8*hour});
+    assert.equal(battle.dayClockAtStart,zone.endsWith("_0")?8*hour:undefined);
+    assert.equal(directSunlight(battle,battle.position),zone.endsWith("_0"));
+    const old=createBattle(pc,input,()=>20).battle;
+    assert.equal(directSunlight(old,old.position),false);
+    const preview=createBattle(pc,{...input,rules:{...input.rules,edition:"2024"}},()=>20,[],{now:8*hour}).battle;
+    assert.equal(preview.dayClockAtStart,undefined);
+  }
+});
+test("Sunlight penalizes Wraith and Wight attacks from the exposed hex across reloads",()=>{
+  for(const template of ["wraith","wight"]){
+    for(const [clock,round,penalty] of [[6*hour,1,true],[20*hour-5000,1,true],
+      [20*hour-5000,2,false],[3*hour,1,false],[undefined,1,false]]){
+      const {b,terrain}=wraithLane({row:"...",enemyQ:1});
+      b.dayClockAtStart=clock;
+      b.round=round;
+      b.monsters[0].template=template;
+      advanceBattle(b,terrain,hero,{kind:"end"},()=>1);
+      const saved=JSON.parse(JSON.stringify(b));
+      const c={kind:"advance"};
+      const events=advanceBattle(b,terrain,hero,c,()=>1).events;
+      assert.deepEqual(advanceBattle(saved,terrain,hero,c,()=>1).events,events);
+      const attacks=events.filter(e=>e.kind==="roll"&&e.sides===20);
+      assert.ok(attacks.length);
+      for(const roll of attacks){
+        assert.equal(roll.faces.length,penalty?2:1);
+        assert.equal(roll.name.includes("Sunlight Sensitivity"),penalty);
+      }
+    }
+  }
+});
+test("Artificial light never adds sunlight, and magical Darkness blocks daylight on its footprint",()=>{
+  const {b,a}=wraithLane({row:"..#.......",enemyQ:1});
+  b.dayClockAtStart=3*hour;
+  b.sight.dark={playerRange:60,lights:[{q:1,r:0,radius:15,bright:15}]};
+  assert.equal(directSunlight(b,a.position),false);
+  b.dayClockAtStart=8*hour;
+  delete b.sight.dark;
+  assert.equal(directSunlight(b,a.position),true);
+  assert.equal(directSunlight(b,{q:2,r:0}),false);
+  assert.equal(directSunlight(b,{q:30,r:0}),false);
+  b.spellZone={name:"darkness",center:a.position,tier:2,rounds:1};
+  b.frame.focus={spellName:"darkness"};
+  assert.equal(directSunlight(b,a.position),false);
+  assert.equal(directSunlight(b,{q:6,r:0}),true);
+  b.spellZone.rounds=0;
+  assert.equal(directSunlight(b,a.position),true);
+});
+
+test("A Wraith phases through a solid object and occupied hex, paying difficult terrain across a saved Ready prompt",()=>{
+  const pc=archer(),{b,a,terrain,run}=wraithLane({blocker:true,pc});
+  run({kind:"ready",range:10});
+  run("end");
+  const events=run("advance");
+  assert.deepEqual(events.filter(e=>e.message?.includes("Wraith moves")).map(e=>e.message.split(" ").at(-1)),
+    ["5,0","4,0","3,0","2,0"]);
+  assert.equal(b.opportunity?.movementSpent,30);
+  const saved=structuredClone(b),pass={kind:"opportunity",choice:"pass"};
+  const resumed=run(pass);
+  assert.deepEqual(advanceBattle(saved,terrain,pc,pass,()=>1).events,resumed);
+  assert.deepEqual(saved,b);
+  assert.equal(a.position.q,1);
+  assert.ok(resumed.some(e=>e.name?.includes("Life Drain")));
+  assert.ok(![...events,...resumed].some(e=>e.name?.includes("inside an object")));
+});
+test("A Wraith cannot phase through Wall of Force or use the legacy trait in the 2024 preview",()=>{
+  for(const mode of ["force","preview"]){
+    const {b,a,run}=wraithLane({row:"..#...."});
+    run("end");
+    if(mode==="force"){
+      b.frame.focus={spellName:"wall of force",spellLevel:5,roundsCast:1};
+      b.spellZone={name:"wall of force",center:b.position,tier:5,rounds:20,dc:15,entered:[],wall:{shape:"sphere",radius:5}};
+    }else b.rules.edition="2024";
+    const events=run("advance");
+    assert.equal(a.position.q,6,mode);
+    assert.ok(!events.some(e=>e.name?.includes("Life Drain")),mode);
+  }
+});
+test("A slowed Wraith stops before a creature if it cannot afford to leave that creature's hex",()=>{
+  const {a,run}=wraithLane({row:".........",enemyQ:8,blocker:true});
+  a.conditions.push({id:"slow",name:"Slow",source:hero.id,duration:3});
+  run("end");
+  const events=run("advance");
+  assert.equal(a.position.q,4);
+  assert.ok(!events.some(e=>e.message==="Wraith moves to 3,0"));
+  assert.ok(!events.some(e=>e.name?.includes("Life Drain")));
+});
+test("A Wraith ending inside a solid object is under total cover and takes one d10 force at turn end",()=>{
+  const {b,a,run}=wraithLane({row:".#.",enemyQ:1});
+  assert.equal(coverBetween(b,b.position,a.position),"total");
+  assert.equal(coverBetween(b,a.position,b.position),"total");
+  assert.throws(()=>run({kind:"strike",target:a.id}),/cover/i);
+  a.conditions.push({id:"stunned",name:"Stunned",source:hero.id,duration:3});
+  run("end");
+  const dice=[];
+  const events=run("advance",sides=>{dice.push(sides);return 7;});
+  assert.deepEqual(dice,[10]);
+  assert.equal(a.currentHp,43);
+  assert.ok(events.some(e=>e.name?.includes("inside an object")));
+  assert.ok(!events.some(e=>e.name?.includes("Life Drain")));
+});
+test("A Wraith starts within a wall and emerges into a clear melee hex",()=>{
+  const {b,a,terrain}=wraithLane({row:".#.",enemyQ:1});
+  terrain["0,1"]=5;
+  b.sight.rows.push(".  ");
+  advanceBattle(b,terrain,hero,{kind:"end"},()=>1);
+  const events=advanceBattle(b,terrain,hero,{kind:"advance"},()=>1).events;
+  assert.deepEqual(a.position,{q:0,r:1});
+  assert.ok(events.some(e=>e.name?.includes("Life Drain")));
+  assert.ok(!events.some(e=>e.name?.includes("inside an object")));
+});
+test("Sentinel stops a Wraith leaving a shared hex after reload without replaying movement",()=>{
+  const pc={...hero,classFeatures:{feats:["Sentinel"]}};
+  for(const strike of [true,false]){
+    const {b,a,terrain,run}=wraithLane({row:"....",blocker:true,pc});
+    a.position={q:0,r:1};
+    terrain["0,1"]=5;
+    b.frame.enemies[1].position={q:1,r:0};
+    a.conditions.push({id:"turned",name:"Turned",source:"turn-undead",duration:6});
+    run("end");
+    const opening=run("advance");
+    assert.equal(opening.filter(e=>e.message?.startsWith("Wraith moves")).length,1);
+    assert.deepEqual(a.position,{q:1,r:0});
+    assert.equal(b.opportunity?.movementSpent,10);
+    assert.deepEqual(b.opportunity?.transitEntry,{q:0,r:1});
+    const saved=structuredClone(b),command={kind:"opportunity",choice:strike?"strike":"pass"};
+    const face=sides=>Math.min(13,sides);
+    const events=run(command,face);
+    assert.deepEqual(advanceBattle(saved,terrain,pc,command,face).events,events);
+    assert.deepEqual(saved,b);
+    assert.deepEqual(a.position,strike?{q:0,r:1}:{q:3,r:0});
+    assert.equal(events.some(e=>e.message?.includes("placed at 0,1")),strike);
+    assert.ok(!events.some(e=>e.message==="Wraith moves to 1,0"));
+    assert.equal(b.opportunity,undefined);
+  }
+});
 function skirmish(type,q,hp,pc=hero){
   const b=fixture(type),a=b.frame.enemies[0];
   Object.assign(b.monsters[0],{name:type==="orc"?"Orc":"Goblin",maxHp:type==="orc"?15:7});
@@ -226,13 +467,21 @@ test("Sentinel can kill a multiattacker after the first hit without rolling back
   assert.equal(b.phase,"won");
 });
 test("a passed readied attack can yield to Sentinel on the same trigger without rerolling that attack",()=>{
-  const {b,run}=protect();
+  const {b,pc,run}=protect();
   run({kind:"ready",trigger:"afterAttack"});run("end");run("advance");
   assert.ok(b.opportunity.readied&&!b.opportunity.sentinel);
   assert.equal(attacksIn(run(passAttack)).length,0);
   assert.ok(b.opportunity.sentinel&&!b.opportunity.readied&&b.ready);
-  run(retaliate);
-  assert.ok(!b.ready&&!b.opportunity&&b.reacted);
+  const saved=JSON.parse(JSON.stringify(b));
+  const remaining=b.sequence.weapons.length;
+  const resumed=run(retaliate);
+  assert.deepEqual(advanceBattle(saved,road,pc,retaliate,()=>1).events,resumed);
+  assert.equal(attacksIn(resumed).length,1+remaining);
+  assert.ok(b.ready&&!b.opportunity&&b.reacted);
+  assert.throws(()=>run(retaliate));
+  run("advance");
+  assert.equal(b.phase,"player");
+  assert.ok(!b.ready&&!b.opportunity&&!b.reacted);
 });
 test("Sentinel rechecks the sheet and adjacency, blocks denial conditions, and only watches attacks against others",()=>{
   for(const mode of ["absent","spent","no_reactions","slow","charmed","distance","self","preview","stale","staleRange"]){
@@ -509,12 +758,79 @@ test("an interrupted Fire Elemental attack only rolls its remaining Touch on res
   act(b,"end",1,pc);
   const first=act(b,"advance",12,pc);
   assert.equal(attacksIn(first).length,1);
+  assert.equal(first.filter(e=>e.name==="Fire Form · entry").length,1);
   assert.deepEqual(b.sequence.weapons,["Touch"]);
   const saved=JSON.parse(JSON.stringify(b));
   const next=act(saved,{kind:"react",choice:"dodge"},12,pc);
   assert.equal(attacksIn(next).length,1);
-  assert.equal(saved.frame.hp,118); // 7 + 15 Touch damage, one 10-point burn at turn start
+  assert.ok(!next.some(e=>e.name==="Fire Form · entry"));
+  assert.equal(saved.frame.hp,108); // 10 entry, 7 + 15 Touch and 10 burning
   assert.ok(!saved.pending&&!saved.sequence);
+});
+
+import {fireFormEntry} from "../server/fireForm.ts";
+test("Fire Form enters and stops in a hostile hex after a reloaded readied reaction, only in 2014",()=>{
+  for(const edition of ["2014","2024"]){
+    const b=fixture("fire_elemental");
+    b.rules.edition=edition;
+    b.frame.enemies[0].position.q=2;
+    act(b,{kind:"ready"});
+    act(b,"end");
+    const first=act(b,"advance");
+    assert.ok(b.opportunity?.readied);
+    assert.deepEqual(b.frame.enemies[0].position,{q:1,r:0});
+    assert.ok(!first.some(e=>e.name==="Fire Form · entry"));
+    const copy=JSON.parse(JSON.stringify(b));
+    const command={kind:"opportunity",choice:"pass"};
+    const trace=act(copy,command);
+    assert.deepEqual(act(b,command),trace);
+    assert.deepEqual(JSON.parse(JSON.stringify(copy)),JSON.parse(JSON.stringify(b)));
+    const legacy=edition==="2014";
+    assert.equal(trace.filter(e=>e.name==="Fire Form · entry").length,Number(legacy));
+    assert.equal(trace.filter(e=>e.name==="Burning").length,Number(legacy));
+    assert.deepEqual(b.frame.enemies[0].position,{q:legacy?0:1,r:0});
+    assert.equal(b.frame.hp,legacy?148:150);
+  }
+});
+
+test("Fire Form entry damages the rider and mount once each per turn, across re-entry and reload",()=>{
+  const b=fixture("fire_elemental"),pc={...hero,classFeatures:{feats:["Mounted Combatant"]}};
+  b.mount={id:"horse",name:"Riding Horse",hp:30,maxHp:30,speed:60,large:true,
+    position:{...b.position},riding:true,personal:0,movement:0};
+  const hit=b=>{
+    const a=b.frame.enemies[0],prior={q:1,r:0};
+    a.position={...b.position};
+    const r=createResolver(()=>4,b.rules);
+    fireFormEntry(b,pc,a,prior,r);
+    return r.events;
+  };
+  assert.equal(hit(b).filter(e=>e.name==="Fire Form · entry").length,2);
+  assert.equal(b.frame.hp,146);
+  assert.equal(b.mount.hp,26);
+  assert.deepEqual(b.burning,["player","inn-mount"]);
+  const saved=JSON.parse(JSON.stringify(b));
+  assert.deepEqual(hit(saved),[]);
+  saved.initiative.currentIndex=1;
+  assert.equal(hit(saved).filter(e=>e.name==="Fire Form · entry").length,2);
+  assert.equal(saved.frame.hp,142);
+  assert.equal(saved.mount.hp,22);
+  assert.deepEqual(saved.burning,["player","inn-mount"]);
+});
+
+test("a slowed Fire Elemental still pays difficult terrain to enter a hostile hex",()=>{
+  const lane={...map,"4,0":5,"5,0":5};
+  for(const [start,final,entries] of [[4,0,1],[5,1,0]]){
+    const b=fixture("fire_elemental");
+    const a=b.frame.enemies[0];
+    a.position.q=start;
+    a.conditions=[{id:"slow",source:hero.id,duration:3,name:"Slow"}];
+    const turn=kind=>advanceBattle(b,lane,hero,{kind},()=>1).events;
+    turn("end");
+    const trace=turn("advance");
+    assert.equal(a.position.q,final);
+    assert.equal(trace.filter(e=>e.name==="Fire Form · entry").length,entries);
+    assert.equal(attacksIn(trace).length,1);
+  }
 });
 
 import {webbed} from "../server/spiderWeb.ts";
@@ -750,4 +1066,60 @@ test("dwarven recruit and summoned beast use their own venom defenses and casual
     assert.equal(!!b.deathSaves?.[id]?.stable,!spirit);
     assert.equal(ally.conditions.some(c=>c.id==="paralyzed"),!spirit);
   }
+});
+
+test("Halfling Lucky uses the hero's and Pip's initiative die once and leaves other actors alone",()=>{
+  const template=QUEST_TEMPLATES[0],salt="ambush-check",levels=[1,1,1];
+  const state=new QuestOrchestrator(convertQuestTemplateToQuestBlock(template),1,salt,levels).getState();
+  const pack=[...state.encounterCache].flatMap(([zone,cache])=>cache.encounters
+    .filter(enc=>enc.socket.spawnPattern==="pack").map(enc=>({zone,enc})))[0];
+  assert.ok(pack);
+  const pc={...hero,race:"Lightfoot Halfling",level:1,activeQuests:[{questId:template.id}]};
+  const party=innParty(1).filter(npc=>["Rogue","Fighter"].includes(npc.class))
+    .map(npc=>({...npc,id:"companion-"+npc.id,currentHp:npc.maxHp}));
+  const setup={quest:template.id,zone:pack.zone,salt,levels,hp:10,encounter:pack.enc.id,origin:pack.enc.hexPosition,party};
+  for(const edition of ["2014","2024"]){
+    const legacy=edition==="2014";
+    const dice=[1,...(legacy?[12]:[]),...Array(pack.enc.enemies.length+2).fill(1),...(legacy?[19]:[])];
+    const input={...setup,rules:{edition,flanking:false,autoDodge:false}};
+    const {battle,events}=createBattle(pc,input,()=>dice.shift());
+    assert.deepEqual(dice,[]);
+    const rolls=events.filter(event=>event.kind==="roll"&&event.name.includes("Initiative"));
+    for(const [prefix,id,reroll] of [["Hero","player",12],["Pip","companion-pip-nimblefingers",19]]){
+      const roll=rolls.find(e=>e.name.startsWith(prefix));
+      assert.deepEqual(roll.faces,legacy?[reroll]:[1]);
+      assert.equal(roll.reroll?.to,legacy?reroll:undefined);
+      assert.equal(battle.initiative.combatants.find(actor=>actor.id===id).initiative,roll.total);
+    }
+    for(const other of rolls.filter(event=>!event.name.startsWith("Hero")&&!event.name.startsWith("Pip"))){
+      assert.deepEqual(other.faces,[1]);
+      assert.equal(other.reroll,undefined);
+    }
+  }
+});
+
+test("choose Sentinel directly over Ready on the same attack, once, after reload",()=>{
+  const {pc,b,run}=protect();
+  run({kind:"ready",trigger:"afterAttack"});run("end");run("advance");
+  assert.match(b.opportunity.sentinelAlternative,/Sentinel/);
+  const direct=command.parse({...retaliate,useSentinel:true});
+  const saved=JSON.parse(JSON.stringify(b));
+  const strikes=b.sequence.weapons.length;
+  assert.throws(()=>run({...passAttack,useSentinel:true}),/Sentinel/);
+  const events=run(direct);
+  assert.deepEqual(advanceBattle(saved,road,pc,direct,()=>1).events,events);
+  assert.equal(attacksIn(events).length,strikes+1);
+  assert.ok(events.some(e=>e.message?.includes("Sentinel retaliation")));
+  assert.ok(b.ready&&b.reacted&&!b.opportunity&&!b.sequence);
+  assert.throws(()=>run(direct));
+});
+test("forged or stale Sentinel alternatives cannot bypass the declaration or sheet",()=>{
+  const {pc,b,run}=protect();
+  run({kind:"ready",trigger:"afterAttack"});run("end");run("advance");
+  pc.classFeatures.feats=[];
+  assert.throws(()=>run({...retaliate,useSentinel:true}),/Sentinel/);
+  assert.ok(b.opportunity.readied&&!b.reacted);
+  const bow=archer(),entry=ready(bow);
+  assert.throws(()=>act(entry,{...retaliate,useSentinel:true},1,bow),/Sentinel/);
+  assert.equal(bow.inventory[1].quantity,2);
 });

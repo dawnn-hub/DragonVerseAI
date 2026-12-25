@@ -1,3 +1,4 @@
+import {innHalflingLucky} from "./innHalflingLucky";
 import {guidedTotal} from "./guidance";
 import {observer,visibleFear} from "./battleVision";
 import {createInitialDeathSaveState} from "@shared/combat";
@@ -6,7 +7,7 @@ import {getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
 import type {Character} from "@shared/schema";
 import type {Battle,Frame} from "@shared/rulesEngine/battle";
 import {crossesForce} from "@shared/rulesEngine/cover";
-import {active,type createResolver} from "@shared/rulesEngine/resolution";
+import {active,revivalPenalty,type createResolver} from "@shared/rulesEngine/resolution";
 
 type Engine=ReturnType<typeof createResolver>;
 type Actor=Frame["party"][number];
@@ -29,11 +30,13 @@ export function defeated(b:Battle){
     b.frame.party.every(a=>b.summons?.ids.includes(a.id)||!a.currentHp&&!dying(b,a.id)));
 }
 
-export function stabilize(b:Battle,r:Engine,actor:string,target:Actor,bonus:number,from:ReturnType<typeof observer>,heroId:string){
+export function stabilize(b:Battle,r:Engine,actor:string,target:Actor,bonus:number,from:ReturnType<typeof observer>,hero:Character){
   const name=b.initiative.combatants.find(a=>a.id===target.id)!.name;
-  const disadvantage=active(from.conditions).has("poisoned")||visibleFear(b,from,heroId);
-  const result=r.roll(actor+" · Medicine → "+name,20,disadvantage?2:1,bonus,disadvantage?"low":"sum");
-  const total=guidedTotal(b,r,heroId,from.id,"Medicine",result.total,10);
+  const disadvantage=active(from.conditions).has("poisoned")||visibleFear(b,from,hero.id);
+  const penalty=b.rules.edition==="2014"?revivalPenalty(from.conditions):0;
+  const result=r.roll(actor+" · Medicine → "+name+(penalty?" · Raise Dead −"+penalty:""),20,
+    disadvantage?2:1,bonus-penalty,disadvantage?"low":"sum",innHalflingLucky(b,from.id,hero));
+  const total=guidedTotal(b,r,hero.id,from.id,"Medicine",result.total,10);
   const success=total>=10;
   r.events.push({kind:"effect",message:total+" vs DC 10 · "+name+(success?" is stable at 0 HP":" is still dying")});
   if(success)(b.deathSaves??={})[target.id]={...createInitialDeathSaveState(),stable:true};
@@ -48,7 +51,7 @@ export function tendCompanion(b:Battle,hero:Character,id:string,r:Engine){
   const skills=(hero.skills??{}) as Record<string,{proficient?:boolean;expertise?:boolean}>;
   const medicine=skills.medicine??skills.Medicine;
   const bonus=getAbilityMod(hero.wis)+(medicine?.expertise?2:medicine?.proficient?1:0)*getProficiencyBonus(hero.level);
-  stabilize(b,r,hero.name,target,bonus,observer(b),hero.id);
+  stabilize(b,r,hero.name,target,bonus,observer(b),hero);
   b.frame.action=true;
 }
 

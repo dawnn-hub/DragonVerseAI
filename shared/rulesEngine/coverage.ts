@@ -24,7 +24,7 @@ export const innAutomation:Record<string,string>={
   "primeval-awareness":"Detect qualifying creature types in the generated zone",
   "hide-in-plain-sight":"Ten stationary preparation actions and camouflage bonus",
   vanish:"Ranger bonus Hide",
-  "eldritch-invocations":"Agonizing Blast, Eldritch Spear, Devil's Sight and Armor of Shadows",
+  "eldritch-invocations":"Agonizing Blast, Eldritch Spear, Devil's Sight, Armor of Shadows and Fiendish Vigor",
   "pact-boon":"Pact of the Tome cantrip selection",
   "mystic-arcanum":"One supported spell per tier from 6 to 9",
   "wild-shape":"Wolf and Dire Wolf, overflow damage and reversion",

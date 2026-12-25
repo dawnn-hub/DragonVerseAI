@@ -133,6 +133,7 @@ export interface ZoneDefinition {
   name: string;
   description: string;
   biome: BiomeType;
+  openSky?: boolean;
   size: 'small' | 'medium' | 'large' | 'huge';
   dimensions: {
     minWidth: number;

@@ -23,7 +23,7 @@ try{
       {id:"player",type:"player",name:"Fern",isActive:true}]}};
   const send=(revision,command)=>({commandId:crypto.randomUUID(),revision,command});
   const terrain=Object.fromEntries(Array.from({length:12},(_,q)=>[q+",0",5]));
-  for(const [beast,count,hp] of [["brown_bear",2,34],["giant_badger",8,13]]){
+  for(const [beast,count,hp] of [["brown_bear",2,34],["giant_badger",8,13],["lion",2,26],["panther",8,13]]){
     const owner=await api("characters",{name:"Fern",level:5,class:"druid",race:"human",wis:16});
     await db.update(characters).set({spells:{prepared:["Conjure Animals"],slotsMax:{3:2},slotsUsed:{}},
       inventory:[],equipment:{}}).where(eq(characters.id,owner.id));
@@ -44,5 +44,5 @@ try{
     assert.equal(cleared.frame.party.length,0);
     assert.deepEqual((await api(root)).character.spells.slotsUsed,{3:1});
   }
-  console.log("Brown Bear and Giant Badger packs replayed concurrently and dismissed without a second slot.");
+  console.log("Brown Bear, Giant Badger, Lion and Panther packs replayed concurrently and dismissed without a second slot.");
 }finally{await db.$client.end()}
