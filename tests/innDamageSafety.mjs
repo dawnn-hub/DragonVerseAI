@@ -62,3 +62,42 @@ assert.equal(resolve.damage(mixed,{immunities:["nonmagical piercing"]}).total,3)
 assert.equal(resolve.damage(mixed,{resistances:["nonmagical slashing","piercing"]}).total,3);
 assert.throws(()=>resolve.damage([{...p,dice:"9999999999999999999999"}],{}),/Invalid damage/);
 console.log("Inn damage passed: action rejection, ranges, finesse, typed riders, marks, critical dice, attunement and resistance rounding");
+
+import {MONSTER_REGISTRY} from "../shared/innMonsters.ts";
+import {monsterDamage,projectMonsterDefenses} from "../server/monsterDamage.ts";
+function creature(template,edition="2014"){
+  const m=MONSTER_REGISTRY[template];
+  const def={id:"orc",template,name:m.name,ac:m.armorClass,maxHp:100,resistances:m.damageResistances,
+    vulnerabilities:m.damageVulnerabilities,immunities:m.damageImmunities};
+  const battle={rules:{edition},monsters:[def]};
+  const state=input(1,def);
+  state.edition=edition;
+  const actor={...state.enemy};
+  return {def,battle,state,actor,damage:monsterDamage(battle,actor)};
+}
+for(const template of ["fire_elemental","shadow"]){
+  const base=structuredClone(MONSTER_REGISTRY[template]);
+  const {def,damage}=creature(template);
+  assert.equal(damage(resolve,mixed,{}).hp,96);
+  assert.ok(def.resistances.includes("nonmagical"));
+  const next=creature(template);
+  projectMonsterDefenses(next.def,"2014");
+  projectMonsterDefenses(next.def,"2014");
+  assert.deepEqual(next.def,def);
+  assert.equal(next.damage(resolve,[{...p,type:"cold",dice:"6",magic:true}],{}).hp,template==="shadow"?97:94);
+  assert.equal(creature(template,"2024").damage(resolve,mixed,{}).hp,97);
+  assert.deepEqual(MONSTER_REGISTRY[template],base);
+}
+for(const template of ["wraith","wight","shadow"]){
+  const sword=(properties,condition=false,edition="2014")=>{
+    const {damage,state,actor}=creature(template,edition);
+    if(condition)actor.conditions.push({id:"stoneskin",name:"Stoneskin",source:"pc",duration:10});
+    return resolveStrike(hero("Longsword",{properties}),state,s=>s===20?15:4,false,false,0,damage).hp;
+  };
+  assert.equal(sword(""),96);
+  assert.equal(sword("Silvered"),template==="shadow"?96:92);
+  assert.equal(sword("Silvered",true),96);
+  assert.equal(sword("Silvered",false,"2024"),96);
+  assert.equal(sword("Magical"),92);
+}
+console.log("Elemental and Shadow physical damage, silvered attacks, Stoneskin and snapshot upgrades passed");

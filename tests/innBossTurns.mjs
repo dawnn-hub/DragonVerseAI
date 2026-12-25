@@ -136,6 +136,7 @@ choose(storm,80,"Gust of Wind");
 choose(storm,40);
 choose(lord,240);
 assert.equal(choose(lord,110).monsters.at(-1).template,"shadow");
+assert.ok(choose(lord,110).monsters.at(-1).resistances.includes("nonmagical"));
 choose(lord,110,"Summon Echo");
 choose(lord,50);
 assert.deepEqual(exercised,new Set(Object.values(INN_BOSSES).flatMap(b=>b.legendaryAttacks.map(w=>w.name))));

@@ -1,3 +1,4 @@
+import {mountId} from "./mounted";
 import {crossesForce} from "@shared/rulesEngine/cover";
 import type {Character,ClassFeatures} from "@shared/schema";
 import type {Battle,Frame} from "@shared/rulesEngine/battle";
@@ -12,16 +13,26 @@ import {observer,sees} from "./battleVision";
 import {playerCanReact,reveal} from "./opportunity";
 import {breakHiding} from "./scoutFeatures";
 import {companionCounter,preferMissileShield} from "./companionReactions";
-import {applyEnemySpell,planEnemySpell} from "./enemySpells";
+import {applyEnemySpell,escapeDestination,planEnemySpell} from "./enemySpells";
 
 type Actor=Frame["enemies"][number];
 type Engine=ReturnType<typeof createResolver>;
 const mage=(b:Battle,a:Actor)=>b.monsters.some(m=>m.id===a.id&&m.template==="mage");
+// The bonus-action casting restriction also applies to reaction spells
+// during the Mage's own turn. It ends before the next creature acts.
+const stepped=(b:Battle,a:Actor)=>b.effects?.["mage:"+a.id+":step"]===b.round&&
+  b.initiative.combatants[b.initiative.currentIndex]?.id===a.id;
 const within=(b:Battle,a:Actor,feet:number)=>hexDistance(a.position,b.position)*5<=feet&&!crossesForce(b,a.position,b.position);
 // Per-actor expenditure is part of the persisted battle. Counterspell and
 // Fireball draw from the same three third-level slots.
 const slot=(a:Actor,tier:number)=>"mage:"+a.id+":"+tier;
 const remaining=(b:Battle,a:Actor,tier:number)=>[0,4,3,3,3,1][tier]-(b.effects?.[slot(a,tier)]??0);
+// Inn policy: counter from the lowest legal slot first. Save higher
+// slots for incoming spells of level 3 or greater when level 3 runs out.
+function counterSlot(b:Battle,a:Actor,incoming:number){
+  if(remaining(b,a,3)>0)return 3;
+  if(incoming>=3)return [4,5].find(tier=>remaining(b,a,tier)>0);
+}
 function spend(b:Battle,a:Actor,tier:number){
   const key=slot(a,tier),effects=b.effects??={};
   effects[key]=(effects[key]??0)+1;
@@ -30,7 +41,7 @@ function spend(b:Battle,a:Actor,tier:number){
 // Shield has verbal and somatic components and no sight requirement. The
 // caller supplies the trigger: a blockable hit or a Magic Missile target.
 export function mageShield(b:Battle,hero:Character,a:Actor,r:Engine,counterTier?:number){
-  if(b.rules.edition!=="2014"||!mage(b,a)||!a.currentHp||b.spentReactions?.includes(a.id))return false;
+  if(b.rules.edition!=="2014"||!mage(b,a)||!a.currentHp||stepped(b,a)||b.spentReactions?.includes(a.id))return false;
   const ids=active(a.conditions);
   if(cannotAct(ids)||ids.has("silenced")||ids.has("surprised")||ids.has("slow")||
     ids.has("no_reactions")||ids.has("shield"))return false;
@@ -68,7 +79,7 @@ export function guardTiers(b:Battle,hero:Character){
     if(!mage(b,a)||!a.currentHp||b.spentReactions?.includes(a.id))continue;
     const ids=active(a.conditions);
     if(cannotAct(ids)||ids.has("surprised")||ids.has("slow")||ids.has("no_reactions"))continue;
-    const counter=remaining(b,a,3)>0&&within(b,a,60)&&sees(b,a,observer(b));
+    const counter=counterSlot(b,a,3)&&within(b,a,60)&&sees(b,a,observer(b));
     const shield=!ids.has("silenced")&&!ids.has("shield")&&[1,2,3,4,5].some(t=>remaining(b,a,t)>0);
     if(counter||shield){
       const tiers=choices(b,hero,a).tiers;
@@ -109,16 +120,18 @@ function guardReaction(b:Battle,hero:Character,r:Engine,a:Actor,spell:string,tie
 export function enemyCounter(b:Battle,hero:Character,name:string,tier:number,r:Engine,counterTier?:number){
   if(b.rules.edition!=="2014")return false;
   for(const a of b.frame.enemies){
-    if(!mage(b,a)||!a.currentHp||b.spentReactions?.includes(a.id)||remaining(b,a,3)<=0)continue;
+    if(!mage(b,a)||!a.currentHp||stepped(b,a)||b.spentReactions?.includes(a.id))continue;
+    const counter=counterSlot(b,a,tier);
+    if(!counter)continue;
     const ids=active(a.conditions);
     if(cannotAct(ids)||ids.has("no_reactions")||ids.has("slow")||ids.has("surprised")||
       !within(b,a,60)||!sees(b,a,observer(b)))continue;
-    spend(b,a,3);
+    spend(b,a,counter);
     (b.spentReactions??=[]).push(a.id);
-    const interrupted=guardReaction(b,hero,r,a,"Counterspell",3,counterTier);
+    const interrupted=guardReaction(b,hero,r,a,"Counterspell",counter,counterTier);
     reveal(b,a,hero.id,false);
     if(interrupted)continue;
-    if(interrupt(r,"Mage",3,name,tier,3,ids))return true;
+    if(interrupt(r,"Mage",counter,name,tier,3,ids))return true;
   }
   return false;
 }
@@ -139,10 +152,35 @@ function choices(b:Battle,hero:Character,a:Actor){
 
 function finishCast(b:Battle,hero:Character,a:Actor,p:NonNullable<Battle["counter"]>,r:Engine){
   const ally=p.target?b.frame.party.find(c=>c.id===p.target):undefined;
-  const blocked=p.spell==="Magic Missile"&&(ally?preferMissileShield(b,ally):active(b.frame.conditions).has("shield"));
-  const stopped=!blocked&&companionCounter(b,hero,r,a,p.spell,p.tier);
-  reveal(b,a,hero.id,false);
+  const blocked=p.spell==="Magic Missile"&&p.target!==mountId&&(ally?preferMissileShield(b,ally):active(b.frame.conditions).has("shield"));
+  // Eldric conserves slots against a cantrip unless a low-HP ally is at
+  // risk. Shield and Uncanny Dodge remain available after a successful hit.
+  const targetHP=p.target===mountId?b.mount?.hp:ally?.currentHp??b.frame.hp;
+  const stopped=!blocked&&(p.tier>0||(targetHP??0)<=20)&&companionCounter(b,hero,r,a,p.spell,p.tier);
+  if(stopped||p.spell!=="Fire Bolt")reveal(b,a,hero.id,false);
   if(!stopped)applyEnemySpell(b,hero,a,p,r);
+  if(p.spell==="Misty Step")afterStep(b,hero,a,r);
+}
+
+// One bonus-action attempt per encounter, only for an actual bind. The
+// second-level slot and attempt are spent even when the step is countered.
+export function escapeMage(b:Battle,hero:Character,a:Actor,map:Record<string,number>,r:Engine){
+  if(b.rules.edition!=="2014"||!mage(b,a)||!a.currentHp||remaining(b,a,2)<=0)return false;
+  const key="mage:"+a.id+":step",ids=active(a.conditions);
+  if(b.effects?.[key]!==undefined||cannotAct(ids)||ids.has("slow")||ids.has("silenced")||
+    ids.has("charmed")||ids.has("turned")||ids.has("surprised"))return false;
+  const center=escapeDestination(b,a,map);
+  if(!center)return false;
+  (b.effects??={})[key]=b.round;
+  return declareCast(b,hero,a,{spell:"Misty Step",tier:2,center},r);
+}
+
+function afterStep(b:Battle,hero:Character,a:Actor,r:Engine){
+  if(!a.currentHp||cannotAct(active(a.conditions)))return;
+  // Only a one-action cantrip is legal here. Visibility and counter range
+  // are evaluated anew at the final position, including a failed escape.
+  const bolt=planEnemySpell(b,a,()=>false);
+  if(bolt?.spell==="Fire Bolt")declareCast(b,hero,a,bolt,r);
 }
 
 export function enemyCast(b:Battle,hero:Character,a:Actor,r:Engine){
@@ -151,13 +189,17 @@ export function enemyCast(b:Battle,hero:Character,a:Actor,r:Engine){
   if(cannotAct(ids)||ids.has("silenced")||ids.has("charmed"))return false;
   const plan=planEnemySpell(b,a,t=>remaining(b,a,t)>0);
   if(!plan)return false;
-  spend(b,a,plan.tier);
+  return declareCast(b,hero,a,plan,r);
+}
+
+function declareCast(b:Battle,hero:Character,a:Actor,plan:NonNullable<ReturnType<typeof planEnemySpell>>,r:Engine){
+  if(plan.tier)spend(b,a,plan.tier);
   if(plan.spell==="Fireball"||plan.spell==="Cone of Cold")(b.effects??={})["mage:"+a.id+":lastBlast"]=b.round;
   if(plan.spell==="Fireball")(b.effects??={})["mage:"+a.id+":fireball"]=1;
   const {tiers,shield}=choices(b,hero,a);
   const missile=plan.spell==="Magic Missile"&&!plan.target;
   const pending={caster:a.id,name:"Mage",...plan,tiers,shield:missile?shield:undefined};
-  r.events.push({kind:"effect",message:"Mage casts "+plan.spell+(plan.targetName?" at "+plan.targetName:"")+" · level "+plan.tier});
+  r.events.push({kind:"effect",message:"Mage casts "+plan.spell+(plan.targetName?" at "+plan.targetName:"")+(plan.tier?" · level "+plan.tier:" · cantrip")});
   if((tiers.length||pending.shield)&&!(missile&&active(b.frame.conditions).has("shield"))){
     b.counter=pending;
     b.phase="reaction";
@@ -187,6 +229,7 @@ export function resolveCounter(b:Battle,hero:Character,tier:number|null,r:Engine
     }
     if(interrupt(r,hero.name,tier!,p.spell,p.tier,counterModifier(hero),active(b.frame.conditions))){
       reveal(b,a,hero.id,false);
+      if(p.spell==="Misty Step")afterStep(b,hero,a,r);
       return;
     }
   }

@@ -3,7 +3,7 @@ import {useState} from "react";
 import {Dialog,DialogContent,DialogTitle,DialogDescription} from "@/components/ui/dialog";
 import {Button} from "@/components/ui/button";
 import {hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
-import {forceCells} from "@shared/rulesEngine/cover";
+import {forceCells,obscuredArea,obscureRadius} from "@shared/rulesEngine/cover";
 import {beasts,packSize,type Beast} from "@shared/rulesEngine/conjure";
 import type {Battle,Command,ForceWall} from "@shared/rulesEngine/battle";
 
@@ -12,15 +12,17 @@ export function ReadyMenu({options,busy,submit,focus}:{options:Ready[];busy:bool
   submit:(c:Extract<Command,{kind:"readySpell"}>)=>void}){
   const [index,pick]=useState(0);
   const [range,setRange]=useState(10);
+  const [afterAttack,arm]=useState(false);
   const [open,toggle]=useState(false);
   const option=options[index]??options[0];
   if(!option)return null;
+  const attack=afterAttack&&option.spell!=="cure wounds";
   const distance=Math.min(option.range,range);
   return <>
     <Button size="sm" variant="outline" disabled={busy} onClick={()=>toggle(true)}>Ready spell · Action</Button>
     <Dialog open={open} onOpenChange={toggle}><DialogContent>
       <DialogTitle>Ready a spell</DialogTitle>
-      <DialogDescription>{option.spell==="cure wounds"?"Automatically spend your reaction on the first wounded ally entering reach.":"Cast now and use your reaction when a visible enemy enters the chosen range."}
+      <DialogDescription>{option.spell==="cure wounds"?"Automatically spend your reaction on the first wounded ally entering reach.":attack?"React after a visible enemy makes a weapon attack on its turn within range.":"Cast now and use your reaction when a visible enemy enters the chosen range."}
         The spell expires at the start of your next turn. Losing concentration wastes the spell and its slot.</DialogDescription>
       {focus&&<p className="text-amber-500">This ends concentration on {focus}.</p>}
       <label>Spell and slot
@@ -28,12 +30,18 @@ export function ReadyMenu({options,busy,submit,focus}:{options:Ready[];busy:bool
           {options.map((s,i)=><option key={i} value={i}>{s.spell} · {s.tier?"Level "+s.tier:"Cantrip"}</option>)}
         </select>
       </label>
+      {option.spell!=="cure wounds"&&<label>Trigger
+        <select className="block bg-background border rounded w-full p-2" value={attack?"attack":"entry"} onChange={e=>arm(e.target.value==="attack")}>
+          <option value="entry">Enemy enters range</option>
+          <option value="attack">After enemy weapon attack</option>
+        </select>
+      </label>}
       <label>Trigger distance in feet
         <input className="block bg-background border p-2 rounded" type="number" min={5} max={option.range} step={5}
           value={distance} onChange={e=>setRange(Number(e.target.value))}/>
       </label>
       <Button disabled={busy||distance<5||distance%5!==0} onClick={()=>{
-        toggle(false);submit({kind:"readySpell",spell:option.spell,tier:option.tier,range:distance});
+        toggle(false);submit({kind:"readySpell",spell:option.spell,tier:option.tier,range:distance,...(attack?{trigger:"afterAttack" as const}:{})});
       }}>{option.spell==="cure wounds"?"Ready automatic healing":"Ready "+option.spell}</Button>
     </DialogContent></Dialog>
   </>;
@@ -51,17 +59,19 @@ export function ZoneAim({origin,initial,tokens,spell,moving,close,submit,busy,fo
   const bolt=spell.toLowerCase()==="call lightning";
   const moon=spell.toLowerCase()==="moonbeam";
   const sphere=spell.toLowerCase()==="flaming sphere";
-  const range=wall?24:spell.toLowerCase()==="entangle"?18:wide?30:sphere&&moving?6:moon&&!moving?24:12;
+  const range=wall||spell.toLowerCase()==="fog cloud"?24:spell.toLowerCase()==="entangle"?18:wide?30:sphere&&moving?6:moon&&!moving?24:12;
   const [center,choose]=useState(hexDistance(origin,initial)<=range?initial:origin);
   const [view,pan]=useState(center);
   const cells=wall?forceCells(center,shape):[];
-  const includesHex=(p:Hex)=>wall?cells.some(h=>!hexDistance(h,p)):square?inArea(origin,center,p,{type:"square",size:20}):
+  const radius=obscureRadius(spell.toLowerCase(),tier);
+  const obscured=obscuredArea(sight,center,spell.toLowerCase(),tier);
+  const includesHex=(p:Hex)=>radius?obscured(p):wall?cells.some(h=>!hexDistance(h,p)):square?inArea(origin,center,p,{type:"square",size:20}):
     hexDistance(p,center)<=(wide?4:moon||sphere||bolt?1:0);
   const near=tokens.filter(t=>includesHex(t.position));
   const legal=hexDistance(origin,center)<=range;
   return <Dialog open onOpenChange={open=>{if(!open)close()}}><DialogContent className="max-h-[95vh] overflow-y-auto">
     <DialogTitle className="capitalize">{bolt?"Aim ":moving?"Move ":"Place "}{spell}</DialogTitle>
-    <DialogDescription>Choose a hex within {range*5} ft of {moving?bolt?"the storm center":sphere?"the sphere":"the beam":"you"}. {summon?"Choose an empty hex. The pack appears in visible free spaces nearby.":wall?"The invisible wall blocks attacks and movement. Panels run along the right edge of highlighted hexes in the selected direction.":"Amber hexes show the affected area."}
+    <DialogDescription>Choose a hex within {range*5} ft of {moving?bolt?"the storm center":sphere?"the sphere":"the beam":"you"}. {summon?"Choose an empty hex. The pack appears in visible free spaces nearby.":radius?"Obscures sight within "+radius*5+" ft and spreads around corners.":wall?"The invisible wall blocks attacks and movement. Panels run along the right edge of highlighted hexes in the selected direction.":"Amber hexes show the affected area."}
       {moving?bolt?" Calling a bolt takes an action.":sphere?" Choose a creature to ram or an empty hex to move. Costs a bonus action.":" Moving the beam takes an action.":focus?" Replaces "+focus+".":" Requires concentration."}</DialogDescription>
     {summon&&<fieldset className="flex flex-wrap gap-2"><legend>Choose a pack</legend>
       {beasts.map(id=><Button key={id} type="button" disabled={busy}

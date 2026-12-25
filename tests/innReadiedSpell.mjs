@@ -254,3 +254,192 @@ test("2014 War Caster gives advantage on concentration after damage, including d
     assert.equal(next,feat?2:1);
   }
 });
+
+const answered={kind:"opportunity",choice:"strike"},ignored={kind:"opportunity",choice:"pass"};
+const afterAttack=c=>command.parse({...c,trigger:"afterAttack"});
+const countAttacks=events=>events.filter(e=>e.kind==="attack").length;
+function prepared(b,pc,c,roll=1){
+  act(b,afterAttack(c),1,pc);
+  assert.equal(b.ready.trigger,"afterAttack");
+  act(b,"end",1,pc);
+  return act(b,"advance",roll,pc);
+}
+test("a visible attack triggers Ready after that swing, then Hold Person interrupts the rest of Multiattack",()=>{
+  const b=fixture("bandit_captain"),pc=caster();
+  assert.equal(countAttacks(prepared(b,pc,ready("Hold Person",2))),1);
+  assert.equal(b.phase,"reaction");
+  assert.equal(b.opportunity.afterAttack,true);
+  assert.deepEqual(b.sequence.weapons,["Scimitar","Dagger"]);
+  const saved=JSON.parse(JSON.stringify(b));
+  const release=act(b,answered,1,pc);
+  assert.equal(countAttacks(release),0);
+  assert.equal(b.sequence,undefined);
+  assert.equal(b.frame.focus.spellName,"hold person");
+  assert.equal(b.phase,"player");
+  assert.equal(pc.spells.slotsUsed[2],1);
+  assert.deepEqual(act(saved,answered,1,pc),release);
+  assert.deepEqual(JSON.parse(JSON.stringify(b)),JSON.parse(JSON.stringify(saved)));
+  assert.throws(()=>act(b,answered,1,pc));
+});
+test("passing preserves Ready for later attacks, a readied strike resumes only unrolled swings",()=>{
+  const b=fixture("bandit_captain");
+  assert.equal(countAttacks(prepared(b,hero,{kind:"ready"})),1);
+  assert.equal(countAttacks(act(b,ignored)),1);
+  assert.deepEqual(b.sequence.weapons,["Dagger"]);
+  assert.ok(b.opportunity.afterAttack&&!b.reacted);
+  const released=act(b,answered);
+  assert.equal(countAttacks(released),2); // Readied strike and final dagger
+  assert.ok(released.some(e=>e.message?.startsWith("Readied attack")));
+  assert.equal(b.round,2);
+  assert.ok(!b.ready&&!b.sequence&&!b.opportunity);
+});
+test("defensive reaction and concentration resolve before the after-attack spell prompt",()=>{
+  for(const [choice,face,offer] of [["pass",19,true],["pass",1,false],["shield",1,false]]){
+    const b=fixture(),pc=caster();
+    assert.equal(countAttacks(prepared(b,pc,ready(),8)),1);
+    assert.ok(b.pending.shield&&!b.opportunity);
+    act(b,{kind:"react",choice},face,pc);
+    assert.equal(!!b.opportunity?.afterAttack,offer);
+    assert.equal(b.frame.hp,choice==="shield"?150:face===1?147:142);
+    if(offer){
+      const hp=b.frame.hp;
+      act(b,answered,1,pc);
+      assert.equal(b.frame.hp,hp);
+      assert.equal(b.frame.enemies[0].currentHp,44);
+    }
+    assert.equal(b.phase,"player");
+    assert.equal(pc.spells.slotsUsed[1],1);
+    assert.equal(pc.spells.slotsUsed[2]??0,choice==="shield"?1:0);
+  }
+});
+test("readied shots wait for the attack, respect range and consume ammunition exactly once",()=>{
+  const pc={...hero,inventory:[{name:"Longbow",type:"weapon",equipped:true},{name:"Arrows",type:"ammo",quantity:2}]};
+  const far=fixture();
+  far.frame.enemies[0].position.q=3;
+  prepared(far,pc,{kind:"ready",range:10});
+  assert.equal(far.phase,"player");
+  const b=fixture("zombie");
+  b.frame.enemies[0].position.q=3;
+  const trigger=prepared(b,pc,{kind:"ready",range:10});
+  assert.equal(b.frame.enemies[0].position.q,1);
+  assert.equal(countAttacks(trigger),1);
+  assert.ok(b.opportunity.afterAttack&&b.opportunity.ranged);
+  assert.equal(pc.inventory[1].quantity,2);
+  assert.equal(countAttacks(act(b,answered,1,pc)),1);
+  assert.equal(pc.inventory[1].quantity,1);
+});
+test("2014 Slow limits a monster to one swing, including after a passed readied trigger",()=>{
+  const b=fixture("bandit_captain");
+  b.frame.enemies[0].conditions.push(status("slow"));
+  assert.equal(countAttacks(prepared(b,hero,{kind:"ready"})),1);
+  assert.deepEqual(b.sequence.weapons,[]);
+  assert.equal(countAttacks(act(b,ignored)),0);
+  assert.equal(b.phase,"player");
+});
+test("Ready after attack rejects preview mode, unsupported triggers, Cure Wounds and invisible attackers",()=>{
+  const b=fixture(),pc=caster();
+  b.rules.edition="2024";
+  assert.throws(()=>act(b,afterAttack({kind:"ready"})));
+  assert.throws(()=>command.parse({kind:"ready",trigger:"anywhere"}));
+  b.rules.edition="2014";
+  assert.throws(()=>act(b,afterAttack(ready("Cure Wounds")),1,pc));
+  b.frame.enemies[0].conditions.push(status("greater_invisibility","e"));
+  prepared(b,pc,ready());
+  assert.equal(b.phase,"player");
+  assert.ok(!b.ready&&!b.opportunity);
+});
+
+test("Mage Fire Bolt is a spell attack, passing Counterspell and Shield cannot trigger a readied weapon response",()=>{
+  for(const defense of ["shield","pass"]){
+    const b=fixture("mage"),pc=caster();
+    b.frame.enemies[0].position.q=2;
+    b.effects=Object.fromEntries([4,3,3,3,1].map((n,i)=>["mage:e:"+(i+1),n]));
+    pc.spells.known.push("Counterspell");
+    prepared(b,pc,ready("Magic Missile",1,15));
+    assert.equal(b.counter?.spell,"Fire Bolt");
+    assert.equal(b.opportunity,undefined);
+    const attack=act(b,{kind:"counter",tier:null},6,pc);
+    assert.equal(countAttacks(attack),1);
+    assert.equal(b.pending?.attack,"Fire Bolt");
+    assert.equal(b.pending?.shield,2);
+    assert.equal(b.sequence,undefined);
+    const saved=JSON.parse(JSON.stringify(b));
+    const events=act(saved,{kind:"react",choice:defense},12,pc);
+    assert.equal(countAttacks(events),0);
+    assert.equal(saved.frame.hp,defense==="shield"?150:130);
+    assert.equal(saved.phase,"player");
+    assert.ok(!saved.opportunity&&!saved.pending&&!saved.counter&&!saved.ready);
+    assert.equal(pc.spells.slotsUsed[1],1);
+    assert.equal(pc.spells.slotsUsed[2]??0,defense==="shield"?1:0);
+  }
+});
+
+test("post-damage Rebuke and Ready are exclusive, and passing both resumes only unrolled attacks",()=>{
+  const b=fixture("bandit_captain"),pc={...caster(),race:"tiefling"};
+  prepared(b,pc,ready(),7);
+  assert.ok(b.pending.shield&&!b.pending.rebuke&&!b.opportunity);
+  act(b,{kind:"react",choice:"pass"},12,pc);
+  assert.ok(b.pending.innateRebuke&&!b.opportunity);
+  assert.equal(b.frame.hp,141);
+  const copy=structuredClone(b),savedPC=structuredClone(pc);
+  const rebuke=act(copy,{kind:"react",choice:"rebuke",tier:2,innate:true},1,savedPC);
+  assert.equal(countAttacks(rebuke),2);
+  assert.equal(copy.resources.features.infernalLegacy,1);
+  assert.ok(!copy.opportunity&&!copy.sequence&&!copy.ready);
+  assert.equal(copy.phase,"player");
+  const deferred=act(b,{kind:"react",choice:"pass"},1,pc);
+  assert.equal(countAttacks(deferred),0);
+  assert.equal(b.frame.hp,141);
+  assert.ok(!b.pending&&b.opportunity.afterAttack);
+  assert.equal(countAttacks(act(b,ignored,1,pc)),1);
+  assert.equal(b.sequence.weapons.length,1);
+  assert.equal(countAttacks(act(b,ignored,1,pc)),1);
+  assert.equal(b.sequence.weapons.length,0);
+  assert.equal(countAttacks(act(b,ignored,1,pc)),0);
+  assert.equal(b.frame.hp,141);
+  assert.equal(b.phase,"player");
+});
+
+test("Auto Uncanny Dodge cannot silently consume the reaction reserved by Ready",()=>{
+  const pc={...hero,class:"rogue"},b=fixture();
+  b.rules.autoDodge=true;
+  prepared(b,pc,{kind:"ready"},10);
+  assert.ok(b.pending?.dodge&&!b.opportunity);
+  const dodged=structuredClone(b);
+  act(dodged,{kind:"react",choice:"dodge"},3,pc);
+  assert.ok(!dodged.opportunity&&!dodged.ready);
+  assert.equal(dodged.frame.hp,148);
+  act(b,{kind:"react",choice:"pass"},3,pc);
+  assert.equal(b.frame.hp,145);
+  assert.ok(b.opportunity.afterAttack);
+  act(b,answered,1,pc);
+  assert.equal(b.phase,"player");
+});
+
+test("a weapon attack on a ridden mount also provokes the declared Ready trigger without repeating mount damage",()=>{
+  const b=fixture(),pc={...hero,inventory:[{id:"horse",name:"Riding Horse",quantity:1}]};
+  act(b,{kind:"mount",id:"horse"},1,pc);
+  const triggered=prepared(b,pc,{kind:"ready"},10);
+  assert.equal(countAttacks(triggered),1);
+  assert.ok(b.opportunity?.afterAttack);
+  assert.equal(b.mount.hp,5);
+  assert.equal(b.frame.hp,150);
+  act(b,ignored,1,pc);
+  assert.equal(b.mount.hp,5);
+  assert.equal(b.phase,"player");
+});
+
+test("2014 Slow limits a companion to one attack or a bonus-action recovery",()=>{
+  const npc=innParty(8).find(p=>p.class.toLowerCase()==="fighter"),id="companion-"+npc.id;
+  for(const wounded of [true,false]){
+    const b=fixture();
+    const ally={id,position:{q:0,r:1},conditions:[status("slow")],temporaryHp:0,currentHp:wounded?1:npc.maxHp};
+    b.frame.party.push(ally);
+    b.partyResources[id]={used:{}};
+    b.initiative.combatants.splice(1,0,{id,type:"companion",initiative:21,isActive:true,name:npc.name});
+    act(b,"end");
+    const events=act(b,"advance");
+    assert.equal(!!b.partyResources[id].wind,wounded);
+    assert.equal(countAttacks(events),wounded?0:1);
+  }
+});

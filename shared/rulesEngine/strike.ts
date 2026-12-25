@@ -142,7 +142,11 @@ export function resolveStrike(character:Character,input:StrikeInput,liveDie:Die,
       const savage=hit.critical&&!rangedAttack&&weaponItem&&sheet.halfOrc&&input.edition==="2014"?1:0;
       const brutal=hit.critical&&!rangedAttack&&weaponItem&&input.edition==="2014"?
         [9,13,17].filter(level=>sheet.levels.barbarian>=level).length:0;
-      const options={critical:hit.critical,flat:mods.damage,greatWeapon,savage,brutal};
+      // A silvered launcher does not silver its ammunition. Keep the
+      // actual weapon's property through the pending Divine Smite receipt.
+      const silvered=legacy&&item&&!ammunition&&(!isRanged||throwable)&&
+        ((item as {silvered?:boolean}).silvered===true||/\bsilvered\b/i.test([item.name,item.properties].join(" ")));
+      const options={critical:hit.critical,flat:mods.damage,greatWeapon,savage,brutal,...(silvered?{silvered:true}:{})};
       if(applyDamage){
         ({hp,temporaryHp}=applyDamage(rulesRoll,parts,options,!rangedAttack&&(!!weaponItem||rules.edition==="2024")));
       }else{

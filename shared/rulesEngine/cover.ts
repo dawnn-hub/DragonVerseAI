@@ -3,7 +3,8 @@ import type {HexCell,ObjectType} from "../mapEngine";
 import type {Battle,ForceWall} from "./battle";
 
 export type Cover=0|2|5|"total";
-export type SightMap={q:number;r:number;rows:string[];voidCenter?:Hex;playerBlindsight?:number;dark?:{playerRange:number;lights:(Hex&{radius:number})[]}};
+type Obscurity={center:Hex;name:string;tier:number};
+export type SightMap={obscurity?:Obscurity;devilsSight?:boolean;playerTruesight?:boolean;q:number;r:number;rows:string[];voidCenter?:Hex;playerBlindsight?:number;dark?:{playerRange:number;lights:(Hex&{radius:number})[]}};
 const barriers=new Set<ObjectType>(["boulder","ruins_wall","tent","shipwreck"]);
 const thick=new Set<ObjectType>(["tree_oak","tree_pine","rock_large","ruins_pillar","cave_stalagmite","statue","wagon"]);
 const low=new Set<ObjectType>(["tree_dead","rock_small","barrel","crate","well","altar","chest","cave_crystal"]);
@@ -43,6 +44,10 @@ const same=(a:Hex,b:Hex)=>a.q===b.q&&a.r===b.r;
 // For a ray lying exactly along an edge, evaluate both sides consistently.
 export function traceCover(map:SightMap|undefined,from:Hex,to:Hex,bodies:Hex[]=[]):Cover{
   if(hexDistance(from,to)<=1)return 0;
+  return rayCover(map,from,to,bodies);
+}
+
+function rayCover(map:SightMap|undefined,from:Hex,to:Hex,bodies:Hex[],obscured?:(p:Hex)=>boolean):Cover{
   const dq=to.q-from.q,dr=to.r-from.r;
   const cuts=new Set([0,1]);
   for(const n of [dq-dr,2*dq+dr,dq+2*dr].map(Math.abs))
@@ -57,7 +62,7 @@ export function traceCover(map:SightMap|undefined,from:Hex,to:Hex,bodies:Hex[]=[
       const h=round(from.q+dq*t+e,from.r+dr*t+2*e);
       if(same(h,from)||same(h,to))continue;
       const cell=tile(map,h.q,h.r);
-      const rating=cell==="#"?9:cell==="5"?5:cell==="2"||bodies.some(p=>same(h,p))?2:0;
+      const rating=cell==="#"||obscured?.(h)?9:cell==="5"?5:cell==="2"||bodies.some(p=>same(h,p))?2:0;
       sides[side]=Math.max(sides[side],rating);
     }
   }
@@ -174,6 +179,35 @@ export function crossesVoid(center:Hex,from:Hex,to:Hex){
   return intersectsFootprint(center,4,from,to);
 }
 
+// 2014 Fog Cloud and Darkness spread around corners. Cache the flood fill
+// on the immutable terrain rows, never in a battle receipt. A higher slot
+// changes the radius only for fog. All distances here are in hexes.
+export function obscureRadius(name:string,tier:number){
+  return name==="fog cloud"?4*tier:name==="darkness"?3:0;
+}
+type Area=(p:Hex)=>boolean;
+const clouds=new WeakMap<string[],{key:string;area:Area}>();
+export function obscuredArea(map:SightMap|undefined,center:Hex,name:string,tier:number):Area{
+  const radius=obscureRadius(name,tier);
+  if(!radius)return ()=>false;
+  if(!map)return p=>hexDistance(center,p)<=radius;
+  const key=[center.q,center.r,radius,map.q,map.r].join(",");
+  const cached=clouds.get(map.rows);
+  if(cached?.key===key)return cached.area;
+  const area=spread(map,center,5*radius);
+  clouds.set(map.rows,{key,area});
+  return area;
+}
+
+// Check both sides of a ray on a hex edge exactly as for solid cover.
+// The fog itself must never supply cover or increase movement cost.
+export function obscures(map:SightMap|undefined,z:Obscurity,from:Hex,to:Hex){
+  const radius=obscureRadius(z.name,z.tier);
+  if(!radius||!intersectsFootprint(z.center,radius,from,to))return false;
+  const area=obscuredArea(map,z.center,z.name,z.tier);
+  return area(from)||area(to)||rayCover(map,from,to,[],area)==="total";
+}
+
 // Darkness is evaluated at the target. A combatant in shadow can see
 // someone in torchlight even when the reverse is not true.
 export function litOrInRange(map:SightMap|undefined,from:Hex,to:Hex,range?:number){
@@ -181,9 +215,12 @@ export function litOrInRange(map:SightMap|undefined,from:Hex,to:Hex,range?:numbe
   // inherit a character's equipment or racial senses.
   if(range===undefined&&map?.playerBlindsight&&hexDistance(from,to)*5<=map.playerBlindsight)return true;
   if(map?.voidCenter&&crossesVoid(map.voidCenter,from,to))return false;
+  const pierce=range===undefined&&(map?.playerTruesight||map?.devilsSight&&hexDistance(from,to)<=24);
+  if(map?.obscurity&&(!pierce||map.obscurity.name!=="darkness")&&obscures(map,map.obscurity,from,to))return false;
+  if(pierce)return true;
   return !map?.dark||hexDistance(from,to)*5<=(range??map.dark.playerRange)||map.dark.lights.some(light=>
     hexDistance(light,to)<=light.radius&&(!map.voidCenter||!crossesVoid(map.voidCenter,light,to))&&
-    traceCover(map,light,to)!=="total");
+    (!map.obscurity||!obscures(map,map.obscurity,light,to))&&traceCover(map,light,to)!=="total");
 }
 
 // Derive dynamic light for both the Inn sight preview and server decisions.
@@ -191,9 +228,11 @@ export function litOrInRange(map:SightMap|undefined,from:Hex,to:Hex,range?:numbe
 export function spellLight(b:Pick<Battle,"sight"|"spellZone"|"frame"|"wild">):SightMap|undefined{
   // The two supported 2014 wolf forms lack special senses. Equipment
   // melds while transformed. Preserve the real map for reversion.
-  const map=b.wild&&b.sight?{...b.sight,playerBlindsight:0,
+  const base=b.wild&&b.sight?{...b.sight,playerBlindsight:0,
     dark:b.sight.dark&&{...b.sight.dark,playerRange:0}}:b.sight,z=b.spellZone;
+  const map=base&&b.frame.conditions?.some(s=>s.duration!==0&&s.id==="truesight")?{...base,playerTruesight:true}:base;
   if(!z||z.rounds<=0||b.frame.focus?.spellName!==z.name)return map;
+  if(obscureRadius(z.name,z.tier)&&map)return {...map,obscurity:{name:z.name,center:z.center,tier:z.tier}};
   if(z.name==="hunger of hadar"&&map)return {...map,voidCenter:z.center};
   if(!map?.dark)return map;
   // Both bright and dim light allow sight. This check is for visibility only.

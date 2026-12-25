@@ -1,3 +1,4 @@
+import {projectMonsterDefenses} from "./monsterDamage";
 import {INN_BOSSES} from "@shared/innBosses";
 import {BOSS_SPECS} from "@shared/innBossSpecs";
 import {MONSTER_REGISTRY,type MonsterAttack} from "@shared/innMonsters";
@@ -148,6 +149,7 @@ export function bossTurn(b:Battle,map:Record<string,number>,r:Engine,h:Hooks){
     const m=MONSTER_REGISTRY[template],sid=id+"-summon",hp=m.hitPoints;
     b.monsters.push({id:sid,name:m.name,template,maxHp:hp,ac:m.armorClass,summoned:true,xp:0,
       immunities:m.damageImmunities,resistances:m.damageResistances,vulnerabilities:m.damageVulnerabilities});
+    projectMonsterDefenses(b.monsters[b.monsters.length-1],b.rules.edition);
     b.frame.enemies.push({id:sid,position:pos,currentHp:hp,temporaryHp:0,conditions:[]});
     b.initiative.combatants.push({id:sid,name:m.name,type:"enemy",position:pos,initiative:0,dexMod:0,
       currentHp:hp,maxHp:hp,isActive:true,hasMoved:false,hasActed:false});

@@ -1,6 +1,6 @@
 import {hexDistance} from "@shared/combatAI";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
-import {crossesVoid,terrainCover,crossesForce,visible,litOrInRange,spellLight} from "@shared/rulesEngine/cover";
+import {obscures,crossesVoid,terrainCover,crossesForce,visible,litOrInRange,spellLight} from "@shared/rulesEngine/cover";
 import {active,cannotAct} from "@shared/rulesEngine/resolution";
 import type {Battle,Frame} from "@shared/rulesEngine/battle";
 
@@ -16,6 +16,7 @@ function perception(b:Battle,from:Actor,to:Actor){
   const distance=hexDistance(from.position,to.position)*5;
   const blindsight=senses?.blindsight??(player&&!b.wild?b.sight?.playerBlindsight:undefined);
   return {
+    devilsSight:player&&b.rules?.edition==="2014"&&!!b.sight?.devilsSight&&distance<=120,
     blindsight:!!blindsight&&distance<=blindsight,
     trueSight:!!senses?.truesight&&distance<=senses.truesight||b.rules?.edition==="2014"&&active(from.conditions).has("truesight"),
     darkvision:senses?.darkvision??(player&&!b.wild?b.sight?.dark?.playerRange??0:0)
@@ -32,9 +33,12 @@ export function sees(b:Battle,from:Actor,to:Actor,senses=perception(b,from,to)){
   const zone=b.spellZone;
   if(zone?.name==="hunger of hadar"&&zone.rounds>0&&b.frame.focus?.spellName===zone.name&&
     crossesVoid(zone.center,from.position,to.position))return false;
+  if(zone&&zone.rounds>0&&b.frame.focus?.spellName===zone.name&&
+    !(zone.name==="darkness"&&(senses.trueSight||senses.devilsSight))&&
+    obscures(b.sight,zone,from.position,to.position))return false;
   if(senses.trueSight)return true;
   if(!visible(own,target))return false;
-  return !b.sight?.dark||litOrInRange(spellLight(b),from.position,to.position,senses.darkvision);
+  return senses.devilsSight||!b.sight?.dark||litOrInRange(spellLight(b),from.position,to.position,senses.darkvision);
 }
 
 export function attackVision(b:Battle,from:Actor,to:Actor){

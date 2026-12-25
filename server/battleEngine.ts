@@ -1,12 +1,12 @@
 import {dispelTargets} from "./dispel";
-import {pruneEnemyFocus} from "./monsterDamage";
+import {projectMonsterDefenses,pruneEnemyFocus} from "./monsterDamage";
 import {cleanupSummons,summonOrder} from "./summons";
 import {mountedOptions,mountedCommand,mountedAllowed,mountedCheck} from "./mounted";
 import {guardTiers} from "./counterspell";
 import {warOptions,readySpell,readyOptions,cancelReadiedSpell} from "./readiedSpell";
 import {mageShield} from "./counterspell";
 import {cleanupZone,escapeZone,spikeTerrain,checkWitchBolt,moveZone,zoneEnter} from "./spellZones";
-import {stopFocus} from "./battleSpells";
+import {hasInvocation,stopFocus} from "./battleSpells";
 import {determineSurprise} from "./ambush";
 import {spendAmmunition} from "./ammunition";
 import {featureOptions,runFeature} from "./innFeatures";
@@ -15,6 +15,7 @@ import {afterScoutMovement,breakHiding} from "./scoutFeatures";
 import {mistyStep,stepSources} from "./mistyStep";
 import {resolveCharacter} from "@shared/rulesEngine/character";
 import {declareAttack,abilityChoices} from "@shared/rulesEngine/abilities";
+import {finishSaves} from "./partyRecovery";
 import {defeated} from "./firstAid";
 import {getRacialTraits,RACE_DARKVISION} from "@shared/schema";
 import {attackVision,observer,threatens} from "./battleVision";
@@ -133,6 +134,7 @@ export function createBattle(hero:Character,input:Setup,die:Die){
     return add(id,m.name,"enemy",MONSTER_REGISTRY[e.monsterId].abilityScores.dex,
       spawn({q:e.position.q-input.origin.q,r:e.position.r-input.origin.r}),m.hitPoints,m.hitPoints);
   });
+  for(const def of monsters)projectMonsterDefenses(def,input.rules.edition);
   const partyResources:Battle["partyResources"]={};
   const roster=innParty(hero.level);
   requireRule(input.party.length<=3,"Too many companions");
@@ -147,12 +149,15 @@ export function createBattle(hero:Character,input:Setup,die:Die){
     partyResources[p.id]={used:{...p.used},wind:!!p.wind};
     const npc=NPC_CLASS_TEMPLATES[p.class.toLowerCase()];
     const dex=npc?getScaledAbilityScores(npc.baseStats,npc.primaryAbility,p.level).dex:10;
-    return add(p.id,template.name,"companion",dex,spawn({q:i%2?1:-1,r:i<2?-1:1}),Math.min(p.currentHp,p.maxHp),p.maxHp);
+    const ally=add(p.id,template.name,"companion",dex,spawn({q:i%2?1:-1,r:i<2?-1:1}),Math.min(p.currentHp,p.maxHp),p.maxHp);
+    if(!p.currentHp&&input.rules.edition==="2014")ally.conditions.push({id:"prone",name:"Prone",duration:-1,source:"fall"});
+    return ally;
   });
   combatants.sort((a,b)=>b.initiative-a.initiative||b.dexMod-a.dexMod);
   const player=combatants[0].type==="player";
   const sight=sightMap(zone.hexes.values(),input.origin);
   if(input.rules.edition==="2014"&&sheet.stats.blindsight>0)sight.playerBlindsight=sheet.stats.blindsight;
+  if(input.rules.edition==="2014"&&hasInvocation(hero,"Devil's Sight"))sight.devilsSight=true;
   if(zone.biome==="cave"||zone.biome==="dungeon"){
     const darkvision=(name:string)=>getRacialTraits(name)?.darkvision??
       RACE_DARKVISION[name.trim().toLowerCase().replace(/[ _]+/g,"-")];
@@ -274,7 +279,15 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
         events=r.events;
       }else if(c.kind==="readySpell"||c.kind==="moveZone"){
         const r=createResolver(die,{...defaults,...b.rules});
-        if(c.kind==="readySpell")readySpell(hero,b,c.spell,c.tier,c.range,r);
+        if(c.kind==="readySpell"){
+          requireRule(!c.trigger||b.rules.edition==="2014"&&c.spell.trim().toLowerCase().replace(/[-_ ]+/g," ")!=="cure wounds",
+            "Choose an offensive 2014 spell for this trigger");
+          readySpell(hero,b,c.spell,c.tier,c.range,r);
+          if(c.trigger&&b.ready){
+            b.ready.trigger=c.trigger;
+            r.events.push({kind:"effect",message:"Ready · after a visible enemy makes a weapon attack on its turn"});
+          }
+        }
         else{
           requireRule(terrain[key(c.to)],"Choose an open hex");
           moveZone(b,hero,r,c.to,terrain);
@@ -284,9 +297,10 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
         requireRule(!b.ready,"Already holding a readied action");
         requireRule(!f.action&&!b.slots&&!b.reacted,"Action or reaction already spent");
         const {name,reach}=c.range?rangedTrigger(b,hero,c.range):reactionWeapon(b,hero);
-        b.ready={weapon:name,reach,...(c.range?{ranged:true}:{})};
+        requireRule(!c.trigger||b.rules.edition==="2014","This trigger requires 2014 rules");
+        b.ready={weapon:name,reach,...(c.trigger?{trigger:c.trigger}:{}),...(c.range?{ranged:true}:{})};
         f.action=true;
-        log("Ready · "+name+" when a visible enemy enters "+reach+" ft reach");
+        log("Ready · "+name+(c.trigger?" after an enemy weapon attack on its turn within ":" when a visible enemy enters ")+reach+" ft");
       }else if(c.kind==="help"){
         requireRule(!f.action&&!b.slots,"Action already spent");
         const target=foes.find(a=>a.id===c.target);
@@ -397,6 +411,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
   checkWitchBolt(b,events,playerTurn&&priorLink===b.spellZone&&c.kind!=="moveZone"&&
     ((!priorAction&&f.action)||b.slots>priorSlots));
   cleanupSummons(b,events,closed);
+  if(closed)finishSaves(b,hero,die,events);
   b.mounts=mountedOptions(raw,b);
   b.dispelTargets=dispelTargets(b,hero);
   b.guardTiers=guardTiers(b,hero);

@@ -425,3 +425,235 @@ test("a visible fireball caster can be rebuked after a pass, but not after spend
     assert.equal(b.phase,"player");
   }
 });
+
+function outOfSlots(){
+  const f=setup(1);
+  f.b.effects=Object.fromEntries([4,3,3,3,1].map((n,i)=>["mage:mage-id:"+(i+1),n]));
+  return f;
+}
+test("A spent 2014 Mage casts Fire Bolt without spending or inventing a slot, even when countered",()=>{
+  const {b,run,pc}=outOfSlots(),slots=structuredClone(b.effects);
+  run();
+  assert.equal(b.counter.spell,"Fire Bolt");
+  assert.equal(b.counter.tier,0);
+  assert.equal(b.counter.shield,undefined);
+  assert.deepEqual(b.effects,slots);
+  assert.throws(()=>run({kind:"counter",tier:null,shield:true}),/unavailable/);
+  run({kind:"counter",tier:3},()=>assert.fail("No roll for a stopped cantrip"));
+  assert.equal(b.frame.hp,50);
+  assert.deepEqual(pc.spells.slotsUsed,{3:1});
+  assert.equal(b.effects["mage:mage-id:0"],undefined);
+  assert.equal(b.phase,"player");
+});
+
+test("A passed counter leads to one +6 attack and a distinct, resumable Shield trigger before damage",()=>{
+  const {b,pc,run,ally}=outOfSlots();
+  ally.position.r=1;
+  run();
+  b.counter=JSON.parse(JSON.stringify(b.counter));
+  const rolls=run({kind:"counter",tier:null},()=>6);
+  assert.equal(rolls.filter(e=>e.kind==="attack").length,1);
+  assert.equal(b.counter,undefined);
+  assert.equal(b.pending.attack,"Fire Bolt");
+  assert.equal(b.pending.total,12);
+  assert.equal(b.pending.shield,1);
+  assert.equal(b.pending.deflect,undefined);
+  assert.equal(b.frame.hp,50);
+  b.pending=JSON.parse(JSON.stringify(b.pending));
+  run({kind:"react",choice:"shield"},()=>assert.fail("No attack replay or damage through Shield"));
+  assert.deepEqual(pc.spells.slotsUsed,{1:1});
+  assert.equal(b.frame.hp,50);
+  assert.equal(b.phase,"player");
+});
+
+test("A ninth-level Mage rolls two fire dice, four on critical, and triggers Hellish Rebuke only after damage",()=>{
+  for(const face of [17,20]){
+    const {b,pc,run}=outOfSlots();
+    pc.race="tiefling";
+    run();
+    const events=run({kind:"counter",tier:null},n=>n===20?face:4);
+    assert.deepEqual(events.filter(e=>e.sides===10).map(e=>e.faces.length),[face===20?4:2]);
+    assert.equal(b.frame.hp,face===20?42:46);
+    assert.equal(b.pending.innateRebuke,true);
+    assert.equal(b.pending.attackerId,"mage-id");
+    run({kind:"react",choice:"pass"});
+    assert.equal(b.phase,"player");
+  }
+});
+
+test("Mage cantrips respect nearby hostiles, visibility, range, intervening cover and preview isolation",()=>{
+  const {b,ally,run}=outOfSlots();
+  ally.position.q=6;
+  run();
+  const events=run({kind:"counter",tier:null},()=>1);
+  const roll=events.find(e=>e.sides===20);
+  assert.equal(roll.faces.length,2);
+  assert.match(roll.name,/close range/);
+  for(const change of [
+    ({b})=>b.rules.edition="2024",
+    ({mage})=>mage.position.q=26,
+    ({b})=>b.sight={q:0,r:0,rows:["...#...."]},
+    ({mage})=>mage.conditions.push({id:"blinded",name:"Blind",duration:2,source:"pc"})
+  ]){
+    const f=outOfSlots();
+    change(f);
+    assert.equal(planEnemySpell(f.b,f.mage,()=>false),undefined);
+  }
+});
+
+test("Mage avoids wasting darts against Shield and switches to a ranged attack",()=>{
+  const {b,ally,run}=setup(1);
+  for(const target of [b.frame,ally])target.conditions.push({id:"shield",name:"Shield",duration:1,source:"pc"});
+  run();
+  assert.equal(b.counter.spell,"Fire Bolt");
+  assert.equal(b.effects?.["mage:mage-id:1"],undefined);
+});
+
+test("An exposed mount can receive a volley without redirecting an automatic hit to its shielded rider",()=>{
+  const {b,pc,ally,run}=setup(1);
+  pc.classFeatures={feats:["Mounted Combatant"]};
+  pc.inventory=[{id:"h",name:"Warhorse",quantity:1}];
+  b.mount={id:"h",name:"Warhorse",riding:true,position:{...b.position},hp:19,maxHp:19,
+    guard:true,large:true,speed:60,personal:0,movement:0};
+  b.frame.conditions.push({id:"shield",name:"Shield",duration:1,source:"pc"});
+  ally.currentHp=0;
+  run();
+  assert.equal(b.counter.target,"inn-mount");
+  assert.equal(b.counter.targetName,"Warhorse");
+  assert.equal(b.counter.shield,undefined);
+  run({kind:"counter",tier:null},()=>1);
+  assert.equal(b.mount.hp,13);
+  assert.equal(b.resources.features["mount:damage:h"],6);
+  assert.equal(b.frame.hp,50);
+});
+
+function boundMage(web=false){
+  const f=setup(1),{b,pc,mage}=f;
+  b.frame.party=[];
+  b.initiative.combatants.splice(1,1);
+  b.initiative.currentIndex=1;
+  mage.position={q:1,r:0};
+  if(web){
+    b.frame.focus={spellName:"web",spellLevel:2,roundsCast:1};
+    b.spellZone={name:"web",tier:2,center:{q:1,r:0},rounds:10,dc:14,entered:[]};
+    mage.conditions.push({id:"restrained",source:"inn-zone",duration:-1,name:"web",spellLevel:2});
+  }else{
+    b.grip={target:mage.id,source:pc.id,dc:15,light:false};
+    mage.conditions.push({id:"grappled",name:"Grappled",source:pc.id,duration:-1});
+  }
+  return f;
+}
+test("A grappled Mage spends one bonus spell and only the following Fire Bolt can be countered after arrival",()=>{
+  const {b,mage,run,pc}=boundMage();
+  run();
+  assert.equal(b.counter.spell,"Misty Step");
+  assert.deepEqual(b.counter.center,{q:7,r:0});
+  assert.equal(b.effects["mage:mage-id:2"],1);
+  assert.equal(mage.position.q,1);
+  b.counter=JSON.parse(JSON.stringify(b.counter));
+  const events=run({kind:"counter",tier:null});
+  assert.equal(b.phase,"reaction");
+  assert.equal(b.counter.spell,"Fire Bolt");
+  assert.equal(mage.position.q,7);
+  assert.equal(b.grip,undefined);
+  assert.equal(b.opportunity,undefined);
+  assert.ok(events.some(e=>e.message?.includes("Grapple ends")));
+  assert.equal(enemyCounter(b,pc,"Hellish Rebuke",1,createResolver(()=>1)),false);
+  assert.equal(mageShield(b,pc,mage,createResolver(()=>1)),false);
+  run({kind:"counter",tier:3},()=>assert.fail("Countered cantrip"));
+  assert.equal(b.phase,"player");
+  assert.equal(b.effects["mage:mage-id:2"],1);
+  assert.equal(b.effects["mage:mage-id:1"],undefined);
+  assert.deepEqual(pc.spells.slotsUsed,{3:1});
+  assert.equal(mageShield(b,pc,mage,createResolver(()=>1)),true);
+});
+test("Interrupting a Mage teleport preserves the grip and rolls one adjacent cantrip with disadvantage",()=>{
+  const {b,mage,run,pc}=boundMage();
+  run();
+  const events=run({kind:"counter",tier:3},()=>1);
+  assert.equal(b.effects["mage:mage-id:2"],1);
+  assert.equal(b.grip.target,mage.id);
+  assert.equal(mage.position.q,1);
+  assert.equal(b.phase,"player");
+  assert.equal(events.filter(e=>e.kind==="attack").length,1);
+  const shot=events.find(e=>e.sides===20);
+  assert.equal(shot.faces.length,2);
+  assert.match(shot.name,/close range/);
+  assert.deepEqual(pc.spells.slotsUsed,{3:1});
+});
+test("Teleporting out of Web clears its restraint without a separate escape check",()=>{
+  const {b,run,mage}=boundMage(true);
+  const start=run();
+  assert.ok(!start.some(e=>e.name?.includes("Strength to escape")));
+  assert.equal(b.counter.spell,"Misty Step");
+  run({kind:"counter",tier:null});
+  assert.equal(mage.position.q,7);
+  assert.ok(mage.conditions.every(c=>c.id!=="restrained"));
+  assert.equal(b.counter.spell,"Fire Bolt");
+});
+test("A Mage needs a valid free destination, sight, speech and a remaining escape attempt and slot",()=>{
+  for(const change of [
+    ({b})=>b.rules.edition="2024",
+    ({b})=>b.effects={"mage:mage-id:2":3},
+    ({b})=>b.effects={"mage:mage-id:step":1},
+    ({b})=>b.sight={q:0,r:0,rows:["..#....."]},
+    ({b})=>b.frame.party.push({id:"other",position:{q:7,r:0},currentHp:40,conditions:[]}),
+    ({mage})=>mage.conditions.push({id:"silenced",name:"Silence",duration:2,source:"pc"}),
+    ({mage})=>mage.conditions.push({id:"blinded",name:"Blind",duration:2,source:"pc"})
+  ]){
+    const f=boundMage();
+    change(f);
+    const before=f.b.effects?.["mage:mage-id:2"];
+    f.run();
+    assert.notEqual(f.b.counter?.spell,"Misty Step");
+    assert.equal(f.b.effects?.["mage:mage-id:2"],before);
+  }
+});
+
+test("A Mage with no third-level slots uses the actual fourth or fifth slot for a costly interrupt",()=>{
+  for(const tier of [4,5]){
+    const {b,pc,mage}=guardFixture();
+    b.effects["mage:mage-id:4"]=tier===4?2:3;
+    const r=createResolver(()=>assert.fail("Matching upcast automatically interrupts"));
+    assert.equal(enemyCounter(b,pc,"High-level cast",tier,r),true);
+    assert.equal(b.effects["mage:mage-id:3"],3);
+    assert.equal(b.effects["mage:mage-id:4"],3);
+    assert.equal(b.effects["mage:mage-id:5"]??0,tier===5?1:0);
+    assert.match(r.events.at(-1).message,new RegExp("level "+tier));
+    assert.equal(mageShield(b,pc,mage,r),false);
+    if(tier===5){
+      b.spentReactions=[];
+      assert.equal(enemyCounter(b,pc,"Another cast",tier,r),false);
+      assert.equal(mageShield(b,pc,mage,r),true);
+    }
+  }
+});
+
+test("The original spell and its protection each spend a slot even if the upcast counter defeats the guard",()=>{
+  for(const guardRoll of [9,10]){
+    const {b,pc,mage,run}=guardFixture();
+    const events=run({kind:"cast",spell:"Magic Missile",target:mage.id,tier:4,counterTier:3},s=>s===20?guardRoll:1);
+    assert.equal(b.effects["mage:mage-id:4"],1);
+    assert.deepEqual(pc.spells.slotsUsed,{3:1,4:1});
+    assert.ok(events.some(e=>e.name?.includes("Counterspell check DC 14")));
+    assert.equal(mage.currentHp,guardRoll===9?40:28);
+  }
+});
+
+test("Mage Counterspell needs current sight but only somatic components, and Shield still works in fog",()=>{
+  const {b,pc,mage}=guardFixture();
+  const r=createResolver(()=>assert.fail("Unexpected check"));
+  b.frame.focus={spellName:"fog cloud",spellLevel:1,roundsCast:1};
+  b.spellZone={name:"fog cloud",tier:1,center:{q:5,r:0},dc:15,rounds:10,entered:[]};
+  assert.equal(enemyCounter(b,pc,"Spell",4,r),false);
+  assert.equal(b.effects["mage:mage-id:4"],undefined);
+  assert.deepEqual(guardTiers(b,pc),[]);
+  assert.equal(mageShield(b,pc,mage,r),true);
+
+  const g=guardFixture();
+  g.mage.conditions.push({id:"silenced",source:"pc",name:"Silence",duration:1});
+  assert.deepEqual(guardTiers(g.b,g.pc),[3,4]);
+  assert.equal(mageShield(g.b,g.pc,g.mage,r),false);
+  assert.equal(enemyCounter(g.b,g.pc,"Spell",4,r),true);
+  assert.equal(g.b.effects["mage:mage-id:4"],1);
+});

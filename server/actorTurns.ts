@@ -15,11 +15,11 @@ import {offerRebuke,rebuke} from "./rebuke";
 import {mountedStep,mountedStart,mountActor,mountId,mountedEnd,mountedHit,mountedAC,mountedRedirect,mountedSave,mountedPush} from "./mounted";
 import {crossesForce,coverBetween} from "@shared/rulesEngine/cover";
 import {warCaster,cancelReadiedSpell,releaseSpell,healOnEntry} from "./readiedSpell";
-import {mageShield,expireMageShield,enemyCast,resolveCounter} from "./counterspell";
+import {mageShield,expireMageShield,enemyCast,escapeMage,resolveCounter} from "./counterspell";
 import {companionDefense,expireCompanionShield} from "./companionReactions";
 import {cleanupZone,escapeZone,spikeTerrain,spikeCost,zonePath,zoneStart,zoneEnd,zoneEnter} from "./spellZones";
 import {componentFailure} from "@shared/rulesEngine/components";
-import {duelistBonus,playerCanReact,expireFocus,reveal,onEntry,monsterReaction,companionReactions,offerStrike,strikeLeavingEnemy} from "./opportunity";
+import {duelistBonus,playerCanReact,expireFocus,reveal,onEntry,afterAttack,monsterReaction,companionReactions,offerStrike,strikeLeavingEnemy} from "./opportunity";
 import {dead,defeated,dying,stabilize,consumeHelp} from "./firstAid";
 import {rollDeathSave,createInitialDeathSaveState} from "@shared/combat";
 import {calculateAC,untrainedArmor,calculateSavingThrow,getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
@@ -42,14 +42,14 @@ const effect=(r:Engine,message:string)=>r.events.push({kind:"effect",message});
 const tag=(id:string)=>({id,name:id,duration:1,source:"action"});
 export const profile=(b:Battle,a:Actor)=>summonProfile(b,a)??innParty(b.levels[0]).find(p=>"companion-"+p.id===a.id)!;
 const nameOf=(b:Battle,a:Actor)=>a.id===mountId?b.mount!.name:b.initiative.combatants.find(t=>t.id===a.id)!.name;
-function heroActor(b:Battle):Actor{
+export function heroActor(b:Battle):Actor{
   return {id:"player",position:b.position,currentHp:b.frame.hp,temporaryHp:b.frame.temp,conditions:b.frame.conditions};
 }
 function partyTargets(b:Battle){
   const mount=mountActor(b);
   return [heroActor(b),...b.frame.party,...(mount?[mount]:[])];
 }
-function deathSave(b:Battle,id:string,r:Engine,hero:Character){
+export function deathSave(b:Battle,id:string,r:Engine,hero:Character){
   const saves=b.deathSaves??={};
   const entry=saves[id]??createInitialDeathSaveState();
   if(!dying(b,id))return false;
@@ -413,7 +413,8 @@ function finishEnemyAttack(b:Battle,hero:Character,a:Actor,target:Actor,r:Engine
   const sequence=m.id==="bandit_captain"?(distance(a,target)<=5?
     ["Scimitar","Scimitar","Dagger"]:["Dagger","Dagger"]):
     m.id==="owlbear"?["Beak","Claws"]:m.id==="troll"?["Bite","Claw","Claw"]:[weapon.name];
-  b.sequence={actor:a.id,target:target.id,weapons:sequence};
+  const slow=b.rules.edition==="2014"&&active(a.conditions).has("slow");
+  b.sequence={actor:a.id,target:target.id,weapons:slow?sequence.slice(0,1):sequence};
   continueAttacks(b,hero,r);
 }
 
@@ -436,13 +437,14 @@ function continueAttacks(b:Battle,hero:Character,r:Engine){
     if(!target)continue;
     seq.target=target.id;
     monsterAttack(b,hero,a,target,weapon,r);
-    if(b.pending)return;
+    // Resolve defenses, damage and concentration before a readied response.
+    if(b.pending||afterAttack(b,hero,heroActor(b),r))return;
     if(b.deathSaves?.player?.dead)break;
   }
   delete b.sequence;
 }
 
-function monsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapon:MonsterAttack,r:Engine,opportunity=false){
+export function monsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapon:MonsterAttack,r:Engine,opportunity=false){
   const f=b.frame,m=MONSTER_REGISTRY[b.monsters.find(x=>x.id===a.id)!.template];
   if(target.id===mountId&&mountedRedirect(b,hero)){
     target=heroActor(b);
@@ -495,7 +497,8 @@ function monsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapon:Monst
   const pending:PendingHit={attackerId:a.id,attacker:m.name,attack:weapon.name,ac:hit.ac,total:hit.total,critical:hit.critical,
     dice:weapon.damage,damageType:weapon.damageType,shield,duelist,dodge:canDodge,proneDC,ghoulClaws};
   if(ranged)Object.assign(pending,missileOptions(b,hero,pending));
-  if(canDodge&&b.rules.autoDodge&&!duelist&&!pending.deflect){
+  // A deliberately readied action reserves the player's choice of reaction.
+  if(canDodge&&b.rules.autoDodge&&!duelist&&!pending.deflect&&!(b.rules.edition==="2014"&&b.ready)){
     b.reacted=true;hurtHero(b,hero,pending,true,r);
   }else if(canDodge||shield||duelist||pending.deflect){
     b.pending=pending;b.phase="reaction";
@@ -512,9 +515,11 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
   const allies=[heroActor(b),...f.party];
   const tier=findLowestAvailableSlot(resource.used,getSpellSlots(cls,npc.level),1);
   const spend=(level:number)=>{resource.used=consumeSpellSlot(resource.used,level)};
+  const slowed=b.rules.edition==="2014"&&active(a.conditions).has("slow");
   if(cls==="fighter"&&!resource.wind&&a.currentHp*2<=npc.maxHp){
     const heal=r.roll(npc.name+" · Second Wind",10,1,npc.level);
     a.currentHp=Math.min(npc.maxHp,a.currentHp+heal.total);resource.wind=true;
+    if(slowed)return;
   }
   if(cls==="cleric"&&tier){
     const max=(x:Actor)=>x.id==="player"?b.maxHp:profile(b,x).maxHp;
@@ -529,6 +534,7 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
       if(ally.id==="player") f.hp=ally.currentHp;
       if(ally.id===a.id)a.currentHp=ally.currentHp;
       effect(r,nameOf(b,ally)+" recovers to "+ally.currentHp+" HP");
+      if(slowed)return;
     }
   }
   // Offer first aid when healing did not reach a downed ally. Prefer the
@@ -543,7 +549,8 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
   }
   const speed=stand(a.conditions,npc.name,r)?15:30;
   let sneak=false;
-  for(let i=0;i<getAttackCount(cls,npc.level);i++){
+  const attacks=slowed?1:getAttackCount(cls,npc.level);
+  for(let i=0;i<attacks;i++){
     const threats=f.enemies.filter(t=>t.currentHp).sort((x,y)=>distance(a,x)-distance(a,y)||x.currentHp-y.currentHp);
     const t=threats.find(x=>!blocked(b,a,x))??threats[0];
     if(!t)return;
@@ -678,7 +685,7 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
   }else if(c.kind==="counter"){
     if(!b.counter||b.phase!=="reaction"||actor.id!==b.counter.caster)throw new RangeError("No spell pending");
     resolveCounter(b,hero,c.tier,r,c.shield);
-    if(b.pending)return r.events;
+    if(b.pending||b.counter)return r.events;
   }else if(c.kind==="opportunity"){
     const choice=b.opportunity;
     if(!choice||b.phase!=="reaction"||actor.id!==choice.mover||b.reacted)
@@ -688,6 +695,8 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     if(c.choice!=="cast"&&(c.spell!==undefined||c.tier!==undefined))throw new RangeError("Unexpected opportunity spell");
     if(c.choice==="cast")warCaster(hero,b,c.spell,c.tier,r);
     else if(c.choice==="strike"){
+      if(choice.readied&&(!b.ready||!!choice.afterAttack!==(b.ready.trigger==="afterAttack")))
+        throw new RangeError("Readied action expired");
       if(choice.readied&&b.ready?.spell)releaseSpell(hero,b,a.id,r);
       else{
         strikeLeavingEnemy(b,hero,a,r,die);
@@ -697,7 +706,8 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     else effect(r,"Passed · reaction available");
     delete b.opportunity;
     b.phase="others";
-    if(a.currentHp)moveEnemy(b,hero,a,t,choice.path,r,!choice.readied);
+    if(choice.afterAttack)continueAttacks(b,hero,r);
+    else if(a.currentHp)moveEnemy(b,hero,a,t,choice.path,r,!choice.readied);
     if(b.pending||b.opportunity||b.counter)return r.events;
   }else if(c.kind==="react"){
     const p=b.pending,wasProne=active(f.conditions).has("prone");
@@ -740,8 +750,9 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
       return r.events;
     }
     b.phase="others";
+    if(afterAttack(b,hero,heroActor(b),r))return r.events;
     continueAttacks(b,hero,r);
-    if(b.pending)return r.events;
+    if(b.pending||b.opportunity)return r.events;
   }else{
     if(!["opening","others"].includes(b.phase)||actor.type==="player")throw new RangeError("Not an automatic turn");
     effect(r,actor.name+"’s turn");
@@ -763,7 +774,8 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     if(a){
       const surprised=b.rules.edition==="2014"&&active(a.conditions).has("surprised");
       if(surprised)effect(r,actor.name+" is surprised · no movement or actions");
-      else if(a.currentHp&&(cannotAct(active(a.conditions))||!escapeZone(b,hero,r,a.id))){
+      else if(a.currentHp&&!(actor.type==="enemy"&&escapeMage(b,hero,a,map,r))&&
+        (cannotAct(active(a.conditions))||!escapeZone(b,hero,r,a.id))){
         if(actor.type==="enemy")enemyTurn(b,map,hero,a,r);
         else if(b.summons?.ids.includes(a.id))summonTurn(b,map,hero,a,r,next=>stepPastMonsters(b,hero,a,next,r));
         else companionTurn(b,map,hero,a,r);

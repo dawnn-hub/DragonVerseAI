@@ -15,6 +15,20 @@ export function pruneEnemyFocus(a:Actor,events:Trace,failed=false){
   events.push({kind:"effect",message:"Mage · concentration broken · "+focus.name});
 }
 
+// The legacy templates also serve other modes. Normalize only their
+// 2014 Inn snapshots, without changing a custom boss or the source table.
+export function projectMonsterDefenses(def:Battle["monsters"][number],edition:Battle["rules"]["edition"]){
+  if(edition!=="2014"||!["fire_elemental","shadow"].includes(def.template))return;
+  const physical=["bludgeoning","piercing","slashing"];
+  if(physical.every(t=>def.resistances?.includes(t))){
+    const other=def.resistances.filter(t=>!physical.includes(t));
+    def.resistances=other.includes("nonmagical")?other:[...other,"nonmagical"];
+  }
+  // Water Susceptibility is a specific trigger, not cold vulnerability.
+  if(def.template==="fire_elemental"&&def.vulnerabilities?.includes("cold"))
+    def.vulnerabilities=def.vulnerabilities.filter(t=>t!=="cold");
+}
+
 // The attack, spell or reaction owns its dice stream. Resolve survival
 // before the caller can declare a kill, end combat or issue a receipt.
 export function monsterDamage(b:Battle,a:Actor,disintegrates=false){
@@ -22,7 +36,12 @@ export function monsterDamage(b:Battle,a:Actor,disintegrates=false){
   const m=MONSTER_REGISTRY[def.template];
   return (r:Engine,parts:Part[],options:DamageOptions)=>{
     const types=new Set<string>();
-    const hit=r.damage(parts,{...def,...a},{...options,onDamage:type=>types.add(type)});
+    projectMonsterDefenses(def,b.rules.edition); // also upgrade a resumed encounter
+    const bypass=options.silvered&&b.rules.edition==="2014"&&(m.id==="wight"||m.id==="wraith");
+    // Silver bypasses only the creature's natural resistance. A spell
+    // such as Stoneskin can still resist an otherwise mundane weapon.
+    const resistances=bypass?def.resistances.filter(t=>t!=="nonmagical"):def.resistances;
+    const hit=r.damage(parts,{...a,...def,resistances},{...options,onDamage:type=>types.add(type)});
     if(hit.total>0&&a.conditions.some(s=>s.source==="turn-undead")){
       a.conditions=a.conditions.filter(s=>s.source!=="turn-undead");
       r.events.push({kind:"effect",message:def.name+" · damage ends Turn Undead"});

@@ -64,6 +64,7 @@ interface ConsumableItem {
 }
 
 interface SpellPanelProps {
+  innAreas?:boolean;
   isOpen: boolean;
   onClose: () => void;
   character: Character;
@@ -119,15 +120,17 @@ function getSpellDetails(spellName: string) {
   return getSpellEffect(spellName);
 }
 
-function requiresTarget(spellName: string): boolean {
+function requiresTarget(spellName: string,innAreas=false): boolean {
   const details = getSpellDetails(spellName);
   if (!details) return true;
+  if (innAreas&&["fog cloud","darkness"].includes(spellName.toLowerCase().replace(/[-_]/g," "))) return false;
   if (["disintegrate","wall of force","conjure animals","entangle","web","hunger of hadar","spike growth","call lightning","spirit guardians","dispel magic","moonbeam","cloud of daggers","create bonfire","flaming sphere"].includes(spellName.toLowerCase().replace(/[-_]/g," "))) return false;
   if (details.type === "healing" || details.type === "buff") return false;
   return details.targetType === 'creature' || details.targetType === 'area';
 }
 
-export function SpellPanel({ 
+export function SpellPanel({
+  innAreas,
   isOpen, 
   onClose, 
   character, 
@@ -214,7 +217,7 @@ export function SpellPanel({
       if (used >= max) return;
     }
     
-    if (requiresTarget(spell.name) && !selectedTargetId && spell.level > 0) {
+    if (requiresTarget(spell.name,innAreas) && !selectedTargetId && spell.level > 0) {
       return;
     }
     
@@ -328,7 +331,7 @@ export function SpellPanel({
                         const school = spell.school || getSpellSchool(spell.name);
                         const SchoolIcon = SCHOOL_ICONS[school] || Wand2;
                         const colorClass = SCHOOL_COLORS[school] || 'text-purple-400 bg-purple-900/30';
-                        const needsTarget = requiresTarget(spell.name);
+                        const needsTarget = requiresTarget(spell.name,innAreas);
                         const canCast = tierFor(level) !== undefined;
                         const hasValidTarget = !needsTarget || selectedTargetId;
                         const isReaction=/^(shield|counterspell|hellish rebuke)$/i.test(spell.name.trim().replace(/[-_]/g," "));

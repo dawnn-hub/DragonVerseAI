@@ -1,3 +1,4 @@
+import {waitForRecovery} from "./partyRecovery";
 import {z} from "zod";
 import type {Character} from "@shared/schema";
 import type {InnVitals} from "@shared/expedition";
@@ -15,6 +16,7 @@ export const baseline=z.object({hp:z.number().int().min(0).max(100000).optional(
 export const careRequest=baseline.extend({
   requestId:z.string().uuid(),edition:z.enum(["2014","2024"]),
   action:z.discriminatedUnion("kind",[
+    z.object({kind:z.literal("wait")}),
     z.object({kind:z.literal("rescue")}),
     z.object({kind:z.literal("die"),sides:z.number().int().min(6).max(12).optional(),rest:z.string().uuid(),expected:z.number().int().min(0).max(20)}),
     z.object({kind:z.literal("drink"),name:z.string().min(1).max(160)}),
@@ -40,12 +42,18 @@ export function restVitals(hero:Character,prior:InnVitals,long:boolean,edition:"
     pool.spent-=n;
     recover-=n;
   }
-  return {hp:next.currentHp,spent:next.spent,...dieLedger(pools)};
+  return {hp:next.currentHp,spent:next.spent,...dieLedger(pools),...(prior.allies?{allies:prior.allies}:{})};
 }
 
 export function care(hero:Character,v:InnVitals,input:z.infer<typeof careRequest>,die:Die):{vitals:InnVitals;events:Trace}{
   const {action,edition}=input;
-  if(action.kind==="rescue")return {vitals:{...v,hp:v.hp||1},events:[]};
+  if(action.kind==="wait")return {vitals:waitForRecovery(v),events:[]};
+  if(action.kind==="rescue"){
+    for(const member of Object.values(v.allies??{}))if(!member.hp){
+      member.hp=1;delete member.fallen;delete member.wakeHours;
+    }
+    return {vitals:{...v,hp:v.hp||1,wakeHours:undefined},events:[]};
+  }
   const sheet=resolveCharacter(hero),maxHp=calculateMaxHP(sheet.hero);
   if(!v.hp||v.hp>=maxHp)throw new RangeError(v.hp?"Already at full health":"Seek aid at the Inn.");
   if(action.kind==="die"){
@@ -73,5 +81,5 @@ export function care(hero:Character,v:InnVitals,input:z.infer<typeof careRequest
   const caster=action.kind==="drink"?hero:sheet.hero;
   const events=resolvePlayerAction(b,caster,action.kind==="drink"?action:{...action,target:"player"},die);
   if(action.kind==="cast")hero.spells=caster.spells;
-  return {vitals:{hp:b.frame.hp,spent:v.spent,...dieLedger(hitDice(hero,v))},events};
+  return {vitals:{...(v.allies?{allies:v.allies}:{}),hp:b.frame.hp,spent:v.spent,...dieLedger(hitDice(hero,v))},events};
 }

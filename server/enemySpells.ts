@@ -3,11 +3,15 @@ import {hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {getSpellEffect} from "@shared/spellcasting";
 import {inArea} from "@shared/rulesEngine/area";
 import {coverBetween,spread} from "@shared/rulesEngine/cover";
-import type {Battle,Frame} from "@shared/rulesEngine/battle";
+import {checkGrip} from "./grapple";
+import {zoneEnter} from "./spellZones";
+import {footprint} from "./zoneRestraints";
+import {key,type Battle,type Frame} from "@shared/rulesEngine/battle";
 import {active,type createResolver} from "@shared/rulesEngine/resolution";
 import {observer,sees} from "./battleVision";
 import {friendlyArea} from "./areaDamage";
-import {fall,hurtHero,profile} from "./actorTurns";
+import {mountActor,mountId,mountedHit} from "./mounted";
+import {fall,heroActor,hurtHero,monsterAttack,profile} from "./actorTurns";
 import {companionMissileShield} from "./companionReactions";
 import {legendaryHit} from "./innBossTurns";
 
@@ -44,6 +48,32 @@ function coldSafe(b:Battle,a:Actor){
   return allies.every(p=>p.currentHp>36)&&allies.some(p=>sees(b,a,p));
 }
 
+// Only flee a live grapple or Web. In the Inn Entangle's vines remain
+// attached until broken, so teleportation is no substitute for its check.
+// Search in fixed axial order, never by object-key or insertion order.
+export function escapeDestination(b:Battle,a:Actor,map:Record<string,number>):Hex|undefined{
+  const z=b.spellZone;
+  const caught=b.grip?.target===a.id&&active(a.conditions).has("grappled");
+  const webbed=z?.name==="web"&&a.conditions.some(c=>c.id==="restrained"&&c.source==="inn-zone"&&c.duration!==0);
+  if(!caught&&!webbed)return;
+  const taken=[b.position,...b.frame.enemies.map(t=>t.position),...b.frame.party.map(t=>t.position)];
+  if(b.mount?.hp)taken.push(b.mount.position);
+  const threats=[b.position,...b.frame.party.filter(t=>t.currentHp).map(t=>t.position)];
+  let best=1,dest:Hex|undefined;
+  for(let dq=-6;dq<=6;dq++)for(let dr=-6;dr<=6;dr++){
+    const p={q:a.position.q+dq,r:a.position.r+dr};
+    if(hexDistance(p,a.position)>6||!map[key(p)]||taken.some(t=>key(t)===key(p)))continue;
+    const distance=Math.min(...threats.map(t=>hexDistance(t,p)));
+    if(distance<=best||!sees(b,a,{id:"destination",conditions:[],position:p}))continue;
+    if(z&&(["web","entangle"].includes(z.name)&&footprint(z,p)||
+      ["moonbeam","flaming sphere"].includes(z.name)&&hexDistance(z.center,p)<=1||
+      ["cloud of daggers","create bonfire"].includes(z.name)&&key(z.center)===key(p)||
+      z.name==="spirit guardians"&&hexDistance(b.position,p)<=3))continue;
+    best=distance;dest=p;
+  }
+  return dest;
+}
+
 export function planEnemySpell(b:Battle,a:Actor,available:(tier:number)=>boolean):Plan|undefined{
   const ids=active(a.conditions);
   if(b.rules.edition==="2014"){
@@ -59,22 +89,37 @@ export function planEnemySpell(b:Battle,a:Actor,available:(tier:number)=>boolean
   }
 
   const tier=(b.round===2?[4,1,2]:[1,2,4]).find(available);
-  if(!tier)return;
-  const missile={spell:"Magic Missile",tier};
   const player=seesHero&&hexDistance(a.position,b.position)<=24;
-  if(b.rules.edition!=="2014")return player?missile:undefined;
-  if(player&&!active(b.frame.conditions).has("shield"))return missile;
+  if(b.rules.edition!=="2014")return player&&tier?{spell:"Magic Missile",tier}:undefined;
+  // Prefer missiles against an unprotected creature. Save fourth-level
+  // slots after the second round and never waste a volley into Shield.
+  const mount=mountActor(b);
   const distance=(p:Actor)=>hexDistance(p.position,a.position);
-  const ally=b.frame.party.filter(p=>p.currentHp>0&&distance(p)<=24&&
-    !active(p.conditions).has("shield")&&coverBetween(b,a.position,p.position)!=="total"&&sees(b,a,p)).sort((x,y)=>distance(x)-distance(y))[0];
-  if(ally)return {...missile,target:ally.id,targetName:b.initiative.combatants.find(t=>t.id===ally.id)?.name??ally.id};
-  if(player)return missile;
+  const allies=[...b.frame.party,...(mount?[mount]:[])].filter(p=>p.currentHp>0&&distance(p)<=24&&
+    coverBetween(b,a.position,p.position)!=="total"&&sees(b,a,p)).sort((x,y)=>distance(x)-distance(y));
+  const candidates=player?[heroActor(b),...allies]:allies;
+  const exposed=candidates.find(t=>!active(t.conditions).has("shield"));
+  const target=exposed??candidates[0];
+  if(!target)return;
+  const missile=tier!==undefined&&!!exposed&&(tier<4||b.round===2);
+  const attack=missile?{spell:"Magic Missile",tier}:{spell:"Fire Bolt",tier:0};
+  if(target.id==="player")return attack;
+  const targetName=target.id===mountId?b.mount!.name:b.initiative.combatants.find(t=>t.id===target.id)?.name;
+  return {...attack,target:target.id,targetName:targetName??target.id};
 }
 
 // Resolve only after reactions. This function never consumes another slot
 // and never selects a new target when a saved encounter is resumed.
 export function applyEnemySpell(b:Battle,hero:Character,a:Actor,plan:Plan,r:Engine){
   const {tier,spell,center}=plan;
+  if(spell==="Misty Step"&&center&&b.rules.edition==="2014"){
+    const prior=a.position;
+    a.position={...center};
+    checkGrip(b,r.events);
+    zoneEnter(b,hero,r,a.id,prior,true);
+    r.events.push({kind:"effect",message:"Mage · Misty Step to "+key(center)});
+    return;
+  }
   if(spell==="Mage Armor"||spell==="Greater Invisibility"){
     const armor=spell==="Mage Armor",id=armor?"mage_armor":"greater_invisibility";
     a.conditions=a.conditions.filter(c=>c.id!==id);
@@ -91,14 +136,29 @@ export function applyEnemySpell(b:Battle,hero:Character,a:Actor,plan:Plan,r:Engi
       fireball?spread(b.sight,center,20,b):undefined,undefined,undefined,"Mage",a.id);
     return;
   }
+  const target=plan.target===mountId?mountActor(b):plan.target?b.frame.party.find(p=>p.id===plan.target):undefined;
+  if(plan.target&&!target)throw new RangeError("Missing enemy spell target");
+  if(spell==="Fire Bolt"&&tier===0&&b.rules.edition==="2014"){
+    // The 2014 Mage is a ninth-level caster. Reuse the attack pipeline
+    // for cover, adjacent threats, natural 20s and post-hit reactions.
+    monsterAttack(b,hero,a,target??heroActor(b),{
+      name:spell,toHit:6,range:{type:"ranged",normal:120},damage:"2d10",damageType:"fire"
+    },r);
+    return;
+  }
   if(spell!=="Magic Missile")throw new RangeError("Invalid pending enemy spell");
-  const target=plan.target?b.frame.party.find(p=>p.id===plan.target):undefined;
-  if(plan.target&&!target)throw new RangeError("Missing Magic Missile target");
   if(target?companionMissileShield(b,hero,r,target):active(b.frame.conditions).has("shield")){
     r.events.push({kind:"effect",message:"Shield blocks all Magic Missiles"});
     return;
   }
   const damage=r.roll("Magic Missile · force per dart",4,1,1).total;
+  if(target?.id===mountId){
+    // Magic Missile has no attack roll. Redirection applies only to attacks.
+    // A single target takes the entire simultaneous volley before falling.
+    const hit=r.damage([{name:spell,dice:String(damage*(tier+2)),type:"force",magic:true}],target);
+    mountedHit(b,hero,r,hit.hpLoss);
+    return;
+  }
   for(let i=1;i<=tier+2;i++){
     const attack="Magic Missile · dart "+i;
     if(target){

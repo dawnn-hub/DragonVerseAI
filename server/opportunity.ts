@@ -94,15 +94,32 @@ export function rangedTrigger(b:Battle,hero:Character,reach:number){
 
 export function onEntry(b:Battle,hero:Character,player:Actor,mover:Actor,prior:Hex,path:Hex[],target:string,r:Engine){
   const ready=b.ready;
-  if(!ready||b.reacted||hexDistance(player.position,prior)*5<=ready.reach||
-    hexDistance(player.position,mover.position)*5>ready.reach||!canSeeAndReact(b,player,mover))return false;
+  if(!ready||ready.trigger==="afterAttack"||hexDistance(player.position,prior)*5<=ready.reach)return false;
+  return offerReady(b,hero,player,mover,path,target,r);
+}
+
+// A single weapon attack can be the declared trigger even during Multiattack.
+// Keep the remaining attacks on the battle rather than queuing a movement path.
+export function afterAttack(b:Battle,hero:Character,player:Actor,r:Engine){
+  const seq=b.sequence;
+  if(b.rules.edition!=="2014"||b.ready?.trigger!=="afterAttack"||!seq||b.pending||
+    b.initiative.combatants[b.initiative.currentIndex].id!==seq.actor)return false;
+  const attacker=b.frame.enemies.find(a=>a.id===seq.actor);
+  return !!attacker?.currentHp&&offerReady(b,hero,player,attacker,[],seq.target,r);
+}
+
+function offerReady(b:Battle,hero:Character,player:Actor,mover:Actor,path:Hex[],target:string,r:Engine){
+  const ready=b.ready;
+  if(!ready||b.reacted||hexDistance(player.position,mover.position)*5>ready.reach||!canSeeAndReact(b,player,mover))return false;
   if(ready.spell&&!canRelease(b,mover.id))return false;
   const weapon=ready.spell?{name:ready.spell,reach:ready.reach}:ready.ranged?rangedTrigger(b,hero,ready.reach):reactionWeapon(b,hero);
   if(!ready.spell&&(weapon.name!==ready.weapon||weapon.reach!==ready.reach))return false;
   const name=b.monsters.find(x=>x.id===mover.id)!.name;
-  b.opportunity={readied:true,...(ready.ranged?{ranged:true}:{}),mover:mover.id,name,path,target,weapon:weapon.name};
+  const attacked=ready.trigger==="afterAttack";
+  b.opportunity={readied:true,...(attacked?{afterAttack:true}:{}),...(ready.ranged?{ranged:true}:{}),
+    mover:mover.id,name,path,target,weapon:weapon.name};
   b.phase="reaction";
-  r.events.push({kind:"reaction",message:name+" entered your reach"});
+  r.events.push({kind:"reaction",message:name+(attacked?" finished a weapon attack":" entered your reach")});
   return true;
 }
 

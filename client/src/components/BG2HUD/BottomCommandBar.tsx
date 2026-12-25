@@ -44,6 +44,7 @@ interface DiceRoll {
 }
 
 interface BottomCommandBarProps {
+  innAreas?:boolean;
   character: {
     id: string;
     name: string;
@@ -244,6 +245,7 @@ function DiceDisplay({ diceRoll }: { diceRoll: DiceRoll | null | undefined }) {
 }
 
 export function BottomCommandBar({
+  innAreas,
   character,
   isInCombat,
   isPlayerTurn,
@@ -403,6 +405,7 @@ export function BottomCommandBar({
         {fullCharacter && (
           <>
             <SpellPanel
+              innAreas={innAreas}
               isOpen={openPanel === 'spell'}
               onClose={() => setOpenPanel(null)}
               character={fullCharacter}

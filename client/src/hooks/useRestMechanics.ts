@@ -51,7 +51,7 @@ export function useRestMechanics({character, queryClient, toast, edition, resour
       const rolls:Trace=result.events??[];
       const recovery=rolls.map(describe).join(" ");
       toast({title:long ? "Long Rest Complete" : "Short Rest Complete",
-        description:long ? "Eight hours pass. Eligible party members recover HP and spell slots." : "One hour passes. Choose how many Hit Dice to spend." +
+        description:(long ? "Eight hours pass. Eligible party members recover HP and spell slots." : "One hour passes. Choose how many Hit Dice to spend.") +
           (arcaneRecovery.length?" Arcane Recovery restored the selected slots.":"") +
           (pact?" Pact slots restored.":"")+(recovery?" "+recovery:"")});
     } catch {

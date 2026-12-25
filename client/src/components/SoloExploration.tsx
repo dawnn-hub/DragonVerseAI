@@ -1,6 +1,6 @@
 import {INN_BOSSES} from "@shared/innBosses";
 import {inArea} from "@shared/rulesEngine/area";
-import {forceCells,crossesWall,litOrInRange,sightMap,traceCover,type SightMap,type Cover} from "@shared/rulesEngine/cover";
+import {obscuredArea,obscureRadius,forceCells,crossesWall,litOrInRange,sightMap,traceCover,type SightMap,type Cover} from "@shared/rulesEngine/cover";
 import {reachable,key as movementKey} from "@shared/rulesEngine/battle";
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { Button } from '@/components/ui/button';
@@ -128,6 +128,7 @@ interface InlineCombatCompanion {
 export interface InlineCombatState {
   spellZone?:import("@shared/rulesEngine/battle").Battle["spellZone"];
   serverPhase?:string;
+  battleEdition?:"2014"|"2024";
   dragExtra?:number;
   sight?:SightMap;
   enemies: CombatEnemy[];
@@ -1031,6 +1032,12 @@ export function SoloExploration({
       for(let dq=-3;dq<=3;dq++)for(let dr=-3;dr<=3;dr++)
         if(!hazard.burned?.includes(movementKey({q:hazard.center.q+dq,r:hazard.center.r+dr}))&&inArea({q,r},{q,r},{q:q+dq,r:r+dr},{type:"square",size:20}))
           footprint.add(hexKey(q+dq,r+dr));
+    const obscurity=obscureRadius(hazard.name,hazard.tier);
+    if(obscurity){
+      const covers=obscuredArea(combatState?.sight,hazard.center,hazard.name,hazard.tier);
+      for(let x=-obscurity;x<=obscurity;x++)for(let y=-obscurity;y<=obscurity;y++)
+        if(covers({q:hazard.center.q+x,r:hazard.center.r+y}))footprint.add(hexKey(q+x,r+y));
+    }
     if(hazard.name==="wall of force")
       for(const cell of forceCells(hazard.center,hazard.wall))footprint.add(hexKey(cell.q+offsetQ,cell.r+offsetR));
     const radius=hazard.name==="spirit guardians"?3:["spike growth","hunger of hadar"].includes(hazard.name)?4:0;
@@ -1049,7 +1056,7 @@ export function SoloExploration({
     const distance=5*hexDistance(from.q,from.r,to.q,to.r);
     const dark=!litOrInRange(sight,from,to);
     const label=cover==="total"?"Total cover · blocked":cover===5?"¾ cover · +5 AC":cover===2?"Half cover · +2 AC":dark?"Open path":"Clear";
-    return <span className={cover==="total"||dark?"text-red-300":cover?"text-amber-300":"text-emerald-300"}>{distance} ft · {label}{dark&&cover!=="total"?" · Unseen in darkness":""}</span>;
+    return <span className={cover==="total"||dark?"text-red-300":cover?"text-amber-300":"text-emerald-300"}>{distance} ft · {label}{dark&&cover!=="total"?" · Unseen":""}</span>;
   };
   const maxMovementPoints = character.speed / 5;
   

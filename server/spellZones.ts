@@ -1,7 +1,7 @@
 import {expireWebFire,binding,cleanupZone,footprint,restrain} from "./zoneRestraints";
 export {escapeZone,cleanupZone} from "./zoneRestraints";
 import {observer,sees} from "./battleVision";
-import {coverBetween,crossesForce} from "@shared/rulesEngine/cover";
+import {coverBetween,crossesForce,obscureRadius} from "@shared/rulesEngine/cover";
 import {getHexNeighbors,hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {getAbilityMod} from "@shared/combatStats";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
@@ -25,7 +25,7 @@ const wall="wall of force";
 const witch="witch bolt";
 const guardians="spirit guardians",lightning="call lightning";
 const log=(r:Engine,message:string)=>r.events.push({kind:"effect",message});
-export const isZone=(name:string,edition:string)=>edition==="2014"&&[wall,moon,daggers,bonfire,sphere,guardians,lightning,spikes,hadar,"entangle","web"].includes(name);
+export const isZone=(name:string,edition:string)=>edition==="2014"&&[wall,"fog cloud","darkness",moon,daggers,bonfire,sphere,guardians,lightning,spikes,hadar,"entangle","web"].includes(name);
 const inside=(z:Zone,p:Hex)=>binding(z.name)?footprint(z,p):hexDistance(z.center,p)<=(difficult(z)?4:z.name===guardians?3:z.name===moon||z.name===sphere?1:0);
 function current(b:Battle){
   const z=b.spellZone;
@@ -205,6 +205,8 @@ function hiddenSpikes(b:Battle,r:Engine,z:Zone){
 export function castZone(b:Battle,hero:Character,r:Engine,name:string,tier:number,dc:number,center:Hex,rounds:number,shape?:ForceWall){
   if(!isZone(name,b.rules.edition))throw new RangeError("Unsupported persistent spell");
   const z:Zone={name,tier,dc,center:{...center},rounds,entered:[],turn:b.round+":player"};
+  const radius=obscureRadius(name,tier);
+  if(radius)log(r,name+" · "+radius*5+" ft radius · heavily obscured");
   if(name===wall&&shape){
     z.wall={...shape};
     log(r,shape.shape==="panels"?"Wall of Force · "+shape.count*10+" ft wall · "+["E","SE","SW","W","NW","NE"][shape.direction]:
@@ -282,7 +284,7 @@ export function zoneStart(b:Battle,hero:Character,r:Engine,id:string){
     }
     return restrain(b,hero,r,id);
   }
-  if(z.name===wall||z.name==="entangle"||z.name===spikes)return;
+  if(z.name===wall||z.name==="entangle"||z.name===spikes||obscureRadius(z.name,z.tier))return;
   if(z.name===witch){checkWitchBolt(b,r.events);return;}
   if(z.name!==bonfire&&z.name!==sphere&&z.name!==lightning){
     if(id==="player")damage(b,hero,r,z,mountId);
@@ -292,7 +294,7 @@ export function zoneStart(b:Battle,hero:Character,r:Engine,id:string){
 
 export function zoneEnter(b:Battle,hero:Character,r:Engine,id:string,prior:Hex,teleported=false){
   const z=current(b),p=position(b,id);
-  if(z?.name===wall)return;
+  if(z&&(z.name===wall||obscureRadius(z.name,z.tier)))return;
   // A normal riding step moves both creatures. Teleporting the rider
   // leaves the mount behind. Do not let a queued path cross the remaining
   // hexes after the mount falls or becomes restrained on this edge.

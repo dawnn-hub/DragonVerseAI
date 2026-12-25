@@ -51,7 +51,7 @@ export type Attack={
   inspire?:(needed:number)=>number;parry?:()=>void;castShield?:()=>boolean;attackerSees?:boolean;defenderSees?:boolean;
   mageBase?:number;cover?:0|2|5;criticalAt?:number;reaction?:"shield"|"uncanny_dodge";ignoresBlur?:boolean;
 };
-export type DamageOptions={reduce?:(amount:number)=>number;greatWeapon?:boolean;savage?:number;brutal?:number;onDamage?:(type:string)=>void;critical?:boolean;half?:boolean;uncanny?:boolean;flat?:Modifier[]};
+export type DamageOptions={silvered?:boolean;reduce?:(amount:number)=>number;greatWeapon?:boolean;savage?:number;brutal?:number;onDamage?:(type:string)=>void;critical?:boolean;half?:boolean;uncanny?:boolean;flat?:Modifier[]};
 export function createResolver(die:Die, rules:Rules=defaults) {
   const events:Trace=[];
   function roll(name:string,sides:number,count=1,bonus=0,mode:"high"|"low"|"sum"="sum"){

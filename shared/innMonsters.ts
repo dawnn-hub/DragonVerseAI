@@ -38,6 +38,6 @@ export const INN_MAGE:MonsterRegistryEntry={
   attacks:[{name:"Dagger",damage:"1d4+2",damageType:"piercing",toHit:5,range:{type:"melee",normal:5},reach:5}],
   spritePath:ordinary.bandit.spritePath,portraitPath:ordinary.bandit.portraitPath,
   lore:{description:"An arcane duelist.",habitat:"Ruins",behavior:"Keeps enemies in sight.",
-    tactics:"Fires Magic Missile and interrupts spellcasters.",weaknesses:"Break line of sight or cast Shield."}
+    tactics:"Fires Magic Missile or Fire Bolt and interrupts spellcasters.",weaknesses:"Break line of sight or cast Shield."}
 };
 MONSTER_REGISTRY.mage=INN_MAGE;

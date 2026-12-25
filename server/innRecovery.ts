@@ -7,6 +7,7 @@ import {setup} from "@shared/rulesEngine/battle";
 import {recoverAbilities} from "@shared/rulesEngine/abilities";
 import {ageClock,restWindow} from "@shared/expedition";
 import {GAME_TIME_SCALE} from "@shared/gameTime";
+import {restAllies} from "./partyRecovery";
 import {restMounts} from "./mounted";
 import {arcaneRest} from "./arcaneFeatures";
 import {classLevels} from "@shared/rulesEngine/character";
@@ -47,17 +48,23 @@ export function registerInnRecovery(app:Express,auth:RequestHandler){
         const [prior]=await tx.select().from(innRestRequests).where(eq(innRestRequests.key,key));
         if(prior){
           if(prior.fingerprint!==fingerprint)return {status:409,message:"Recovery request changed"};
-          return {status:200,vitals:saved?.vitals,events:[]};
+          return {status:200,vitals:saved?.vitals,clock:saved?.clock,events:[]};
         }
         if(input.action.kind==="cast")await lookupSpellClasses(tx,hero,input.action.spell);
         const receipt=care(hero,currentVitals(hero,saved?.vitals,input),input,sides=>randomInt(1,sides+1));
-        const update={vitals:receipt.vitals,lastRequest:null,lastLong:null};
+        let clock=saved?.clock??{};
+        if(input.action.kind==="wait"){
+          const hours=saved!.vitals!.wakeHours!;
+          clock={...clock,elapsedHours:(clock.elapsedHours??0)+hours,
+            ...ageClock(clock,classLevels(hero).druid??0,Date.now()*GAME_TIME_SCALE,hours)};
+        }
+        const update={vitals:receipt.vitals,clock,lastRequest:null,lastLong:null};
         await tx.insert(innRestRequests).values({key,characterId,fingerprint});
         await tx.insert(innRecovery).values({characterId,resources:{wind:false,lay:0,rages:0},...update})
           .onConflictDoUpdate({target:innRecovery.characterId,set:update});
         if(input.action.kind==="drink"||input.action.kind==="cast")
           await tx.update(characters).set(input.action.kind==="drink"?{inventory:hero.inventory}:{spells:hero.spells,inventory:hero.inventory}).where(eq(characters.id,characterId));
-        return {status:200,...receipt};
+        return {status:200,...receipt,clock};
       });
       res.status(result.status).json(result);
     }catch(error){
@@ -84,7 +91,7 @@ export function registerInnRecovery(app:Express,auth:RequestHandler){
         if(previous&&saved?.lastRequest!==requestId)return {status:409,message:"Rest already superseded"};
         if(saved?.lastRequest===requestId){
           if(saved.lastLong!==long)return {status:409,message:"Rest request changed"};
-          return {status:200,resources:saved.resources,clock:saved.clock,vitals:saved.vitals,events:saved.clock.mountRolls??[]};
+          return {status:200,resources:saved.resources,clock:saved.clock,vitals:saved.vitals,events:saved.clock.restRolls??saved.clock.mountRolls??[]};
         }
         const {waitMinutes,...clock}=restWindow(saved?.clock??{},long,Date.now()*GAME_TIME_SCALE);
         Object.assign(clock,ageClock(saved?.clock??{},classLevels(hero).druid??0,Date.now()*GAME_TIME_SCALE,long?8:1));
@@ -99,10 +106,11 @@ export function registerInnRecovery(app:Express,auth:RequestHandler){
           if(error instanceof RangeError)return {status:422,message:error.message};
           throw error;
         }
-        const events=restMounts(hero,recovered,long,edition,sides=>randomInt(1,sides+1));
+        const die=(sides:number)=>randomInt(1,sides+1);
+        const events=[...restMounts(hero,recovered,long,edition,die),...restAllies(hero,vitals,long,edition,die)];
         // A concurrent retry must display the same dice as the committed
         // request. restWindow creates a fresh clock for the next rest.
-        if(events.length)Object.assign(clock,{mountRolls:events});
+        if(events.length)Object.assign(clock,{restRolls:events});
         await tx.insert(innRestRequests).values({key,characterId,fingerprint});
         const update={resources:recovered,vitals,clock,lastRequest:requestId,lastLong:long};
         await tx.insert(innRecovery).values({characterId,...update})

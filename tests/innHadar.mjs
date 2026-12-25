@@ -190,3 +190,119 @@ test("2014 wolf forms temporarily suppress racial and equipment senses in both p
     assert.equal(JSON.stringify(b.sight),sight);
   }
 });
+
+import {obscuredArea,obscureRadius} from "../shared/rulesEngine/cover.ts";
+import {monsterReaction} from "../server/opportunity.ts";
+import {hasInvocation} from "../server/battleSpells.ts";
+function cloudSetup(spell="Fog Cloud",tier=1){
+  const ctx=setup(),{hero,b,terrain}=ctx;
+  Object.assign(hero,{class:"wizard",spells:{prepared:[spell,"Dispel Magic","Magic Missile"],slotsMax:{1:3,2:2,3:2,4:2,5:1},slotsUsed:{}}});
+  b.sight={q:0,r:0,rows:[".".repeat(32)]};
+  const action=(c,face=1)=>resolvePlayerAction(b,hero,{kind:"cast",spell,tier,target:"ground",center:at(5),...c},()=>face,terrain);
+  return {...ctx,action};
+}
+
+test("2014 fog expands each level, Darkness does not, and both wrap around corners",()=>{
+  for(const [spell,tier,radius] of [["Fog Cloud",1,4],["Fog Cloud",2,8],["Fog Cloud",5,20],["Darkness",2,3],["Darkness",4,3]]){
+    const {b,hero,f,action,terrain,enemy}=cloudSetup(spell,tier);
+    action();
+    const z=b.spellZone;
+    assert.equal(z.rounds,spell==="Darkness"?100:600);
+    assert.equal(hero.spells.slotsUsed[tier],1);
+    assert.equal(obscureRadius(z.name,z.tier),radius);
+    assert.equal(obscureRadius(z.name,9),spell==="Darkness"?3:36);
+    const area=obscuredArea(b.sight,z.center,z.name,z.tier);
+    assert.equal(area(at(5+radius)),true);
+    assert.equal(area(at(6+radius)),false);
+    assert.ok(obscuredArea({q:0,r:0,rows:[".#.","..."]},at(0),z.name,tier)(at(2)));
+    assert.ok(!obscuredArea({q:0,r:0,rows:[".#.",".#."]},at(0),z.name,tier)(at(2)));
+    const r=engine();
+    zoneStart(b,hero,r,enemy.id);
+    zoneEnter(b,hero,r,enemy.id,at(4));
+    zoneEnd(b,hero,r,enemy.id);
+    assert.equal(enemy.currentHp,50);
+    assert.equal(f.hp,50);
+    assert.equal(spikeTerrain(b,terrain),terrain);
+    assert.deepEqual(r.events,[]);
+    z.rounds=1;
+    b.round++;
+    zoneStart(b,hero,r,"player");
+    assert.ok(!f.focus&&!b.spellZone);
+    assert.ok(sees(b,observer(b),enemy));
+  }
+});
+test("clouds block sight-based casting and reactions both ways but do not provide physical cover",()=>{
+  for(const [spell,tier] of [["Fog Cloud",1],["Darkness",2]]){
+    const {b,hero,f,action,enemy}=cloudSetup(spell,tier);
+    action({center:at(4)});
+    const pc=observer(b);
+    b.sight.dark={playerRange:120,lights:[{...at(5),radius:10}]};
+    for(const q of [1,5,10]){
+      enemy.position=at(q);
+      assert.equal(sees(b,pc,enemy),false);
+      assert.equal(sees(b,enemy,pc),false);
+      assert.equal(litOrInRange(spellLight(b),pc.position,enemy.position),false);
+      assert.equal(traceCover(b.sight,pc.position,enemy.position),0);
+    }
+    enemy.position=at(1);
+    const mover={...pc,currentHp:50};
+    assert.equal(monsterReaction(b,enemy,mover,at(3)),undefined);
+    f.action=false;delete f.casts;
+    const prior=structuredClone(hero.spells.slotsUsed);
+    assert.throws(()=>action({spell:"Magic Missile",tier:1,target:"enemy",center:undefined}),/see/);
+    assert.deepEqual(hero.spells.slotsUsed,prior);
+    const saved=JSON.parse(JSON.stringify(b));
+    assert.equal(sees(saved,observer(saved),saved.frame.enemies[0]),false);
+    action({spell:"Dispel Magic",tier:3,target:"active-spell-zone",center:undefined});
+    assert.ok(!f.focus&&!b.spellZone);
+    assert.ok(monsterReaction(b,enemy,mover,at(3)));
+    assert.equal(b.sight.obscurity,undefined);
+  }
+});
+test("Devil's Sight and truesight see through Darkness but not fog, blindsight sees through either",()=>{
+  for(const [spell,tier] of [["Fog Cloud",1],["Darkness",2]]){
+    const {b,action,enemy,f}=cloudSetup(spell,tier);
+    const pc=observer(b);
+    action();
+    enemy.position=at(24);
+    b.sight.devilsSight=true;
+    assert.equal(sees(b,pc,enemy),spell==="Darkness");
+    assert.equal(sees(b,enemy,pc),false);
+    assert.equal(litOrInRange(spellLight(b),pc.position,enemy.position),spell==="Darkness");
+    enemy.position=at(25);
+    assert.equal(sees(b,pc,enemy),false);
+    assert.equal(litOrInRange(spellLight(b),pc.position,enemy.position),false);
+    f.conditions.push(effect("truesight"));
+    assert.equal(sees(b,observer(b),enemy),spell==="Darkness");
+    assert.equal(litOrInRange(spellLight(b),pc.position,enemy.position),spell==="Darkness");
+    f.conditions=[];
+    b.sight.playerBlindsight=125;
+    assert.equal(sees(b,observer(b),enemy),true);
+    assert.equal(litOrInRange(spellLight(b),pc.position,enemy.position),true);
+  }
+  const {hero}=setup();
+  hero.classFeatures={invocations:["Devil’s Sight"]};
+  assert.ok(hasInvocation(hero,"Devil's Sight"));
+  hero.level=1;
+  assert.ok(!hasInvocation(hero,"Devil's Sight"));
+});
+test("2014 obscuring spells validate components, class spell slots, range and edition before payment",()=>{
+  for(const [name,tier,max] of [["Fog Cloud",1,24],["Darkness",2,12]]){
+    const {b,f,hero,action}=cloudSetup(name,tier);
+    assert.throws(()=>action({center:at(max+1)}),/range/);
+    b.rules.edition="2024";
+    assert.throws(()=>action());
+    b.rules.edition="2014";
+    f.conditions.push(effect("silenced"));
+    assert.throws(()=>action());
+    f.conditions=[];
+    hero.inventory=name==="Darkness"?[{name:"Component Pouch",quantity:0}]:
+      [{name:"Dagger",type:"weapon",equipped:true},{name:"Staff",type:"weapon",equipped:true}];
+    assert.throws(()=>action(),/component pouch|hand/);
+    assert.deepEqual(hero.spells.slotsUsed,{});
+    assert.ok(!f.action&&!f.focus&&!b.spellZone);
+    hero.inventory=[];
+    action({center:at(max)});
+    assert.equal(hero.spells.slotsUsed[tier],1);
+  }
+});

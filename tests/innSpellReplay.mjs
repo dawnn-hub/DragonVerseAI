@@ -155,4 +155,28 @@ try{
   assert.deepEqual(overnight.events,[]);
   await api(rest,short,409);
   console.log("Mount rest retries return identical dice, spend one hour, and cannot overwrite a later long rest.");
+  // A stable hero with a lost encounter may choose natural recovery
+  // independently of the explicit rescue house rule.
+  cookie="";
+  await api("auth/register",{email:crypto.randomUUID()+"@example.org",password:crypto.randomUUID()});
+  const fallen=await api("characters",{name:"Dawn",level:3,class:"fighter",race:"human"});
+  const defeat={...structuredClone(state),id:crypto.randomUUID(),levels:[3]};
+  defeat.frame.hp=0;
+  defeat.deathSaves={player:{successes:0,failures:0,stable:true,dead:false}};
+  const rescue="threshold/"+fallen.id;
+  await db.insert(questBattles).values({id:defeat.id,characterId:fallen.id,state:defeat,terrain});
+  const exit=send(0,{kind:"leave"});
+  const closed=await api(rescue+"/battles/"+defeat.id,exit);
+  const wake=closed.events.find(e=>e.kind==="roll"&&e.sides===4);
+  assert.ok(wake&&wake.total>=1&&wake.total<=4);
+  assert.deepEqual(await api(rescue+"/battles/"+defeat.id,exit),closed);
+  assert.equal((await api(rescue+"/recovery")).vitals.wakeHours,wake.total);
+  const wait={requestId:crypto.randomUUID(),edition:"2014",action:{kind:"wait"}};
+  const [awakened,repeat]=await Promise.all([api(rescue+"/care",wait),api(rescue+"/care",wait)]);
+  assert.equal(awakened.vitals.hp,1);
+  assert.deepEqual(awakened.clock,repeat.clock);
+  assert.equal(awakened.clock.elapsedHours,wake.total);
+  assert.equal((await api(rescue+"/recovery")).vitals.wakeHours,undefined);
+  await api(rescue+"/care",{...wait,requestId:crypto.randomUUID()},422);
+  console.log("Stabilization persisted one d4, returned 1 HP and advanced time once on concurrent retries.");
 }finally{await db.$client.end()}

@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import {createBattle,advanceBattle} from "../server/battleEngine.ts";
 import {route,setup,envelope} from "../shared/rulesEngine/battle.ts";
+import {innParty} from "../shared/innParty.ts";
 import {QUEST_TEMPLATES} from "../shared/innQuests.ts";
 import {QuestOrchestrator} from "../client/src/lib/QuestOrchestrator.ts";
 import {convertQuestTemplateToQuestBlock} from "../client/src/lib/questAdapter.ts";
@@ -101,6 +102,34 @@ if(process.env.TEST_ORIGIN){
   assert.equal(read.battle.revision,revision+1);
   assert.equal(read.battle.frame.enemies[0].currentHp,a.strike.hp);
   assert.equal(read.history.filter(h=>h.action==="strike").length,1);
+  const rider=await call("characters",{...hero,id:undefined,name:"Ash",activeQuests:undefined});
+  await call("characters/"+rider.id+"/quests/accept",{questId:input.quest,name:"Spider Den",objectives:[{type:"kill",target:"Giant Spider",count:8}]});
+  const camp="threshold/"+rider.id;
+  const npc=innParty(5).find(n=>n.class==="Wizard");
+  const ally={...npc,id:"companion-"+npc.id,currentHp:1,used:{1:2}};
+  const beginParty=(member)=>call(camp+"/battles",{...input,requestId:crypto.randomUUID(),party:[member]});
+  const partyStart=await beginParty(ally);
+  const retreat=async battle=>call(camp+"/battles/"+battle.id,{commandId:crypto.randomUUID(),revision:battle.revision,command:{kind:"leave"}});
+  await retreat(partyStart.battle);
+  const rest={requestId:crypto.randomUUID(),long:false,edition:"2014"};
+  const [s1,s2]=await Promise.all([call(camp+"/rest",rest),call(camp+"/rest",rest)]);
+  assert.deepEqual(s1,s2);
+  const mage=s1.vitals.allies[ally.id];
+  assert.equal(mage.spent,1);
+  assert.equal(mage.used[1],2);
+  assert.ok(mage.hp>1&&mage.hp<npc.maxHp);
+  const stale=await beginParty({...ally,currentHp:npc.maxHp,used:{}});
+  assert.equal(stale.battle.frame.party[0].currentHp,mage.hp);
+  assert.equal(stale.battle.partyResources[ally.id].used[1],2);
+  await retreat(stale.battle);
+  const full=await call(camp+"/rest",{requestId:crypto.randomUUID(),long:true,edition:"2014"});
+  assert.equal(full.vitals.allies[ally.id].hp,npc.maxHp);
+  assert.equal(full.vitals.allies[ally.id].spent,0);
+  assert.deepEqual(full.vitals.allies[ally.id].used,{});
+  const joined=await beginParty(ally);
+  assert.equal(joined.battle.frame.party[0].currentHp,npc.maxHp);
+  assert.deepEqual(joined.battle.partyResources[ally.id].used,{});
+  console.log("Companion HP, Hit Dice and slots survived concurrent rests, stale browser inputs and three generated encounter starts.");
   const bard=await call("characters",{...hero,id:undefined,class:"bard",name:"Rill",activeQuests:undefined,
     spells:{known:["Healing Word"],slotsMax:{1:4,2:3},slotsUsed:{}}});
   await call("characters/"+bard.id+"/quests/accept",{questId:input.quest,name:"Spider Den",objectives:[{type:"kill",target:"Giant Spider",count:8}]});
@@ -122,10 +151,12 @@ if(process.env.TEST_ORIGIN){
   console.log("Database start replay, concurrent strike, stale revision and journal passed");
 }
 
-const {innParty}=await import("../shared/innParty.ts");
 const ally=innParty(5).find(c=>c.class==="Cleric");
 const cleric="companion-"+ally.id;
 const group=createBattle(hero,{...input,party:[{...ally,id:cleric,currentHp:ally.maxHp}]},()=>8);
+const carried=createBattle(hero,{...input,party:[{...ally,id:cleric,currentHp:0,fallen:{successes:0,failures:0,stable:true}}]},()=>8);
+assert.equal(carried.battle.deathSaves[cleric].stable,true);
+assert.ok(carried.battle.frame.party[0].conditions.some(c=>c.id==="prone"));
 const allies=group.battle;
 allies.frame.hp=0;
 allies.phase="others";

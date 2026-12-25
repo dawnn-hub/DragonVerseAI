@@ -1957,7 +1957,7 @@ export default function EchoingThreshold() {
   },[character,rules.edition]);
 
   // The inn and exploration screens outlive individual combat states.
-  type Expedition = RestClock & {spentByDie?:Record<string,number>;rest?:string;features?:Record<string,number>;ki?:number;relentless?:number;freeSmite?:boolean;spentItems?:string[];winds?:number;surges?:number;endurance?:boolean;wind?:boolean;rages?:number;lay?:number;hp?:number; spent:number; companions:Record<string,CombatCompanion>; spentByNpc:Record<string,number>};
+  type Expedition = RestClock & {wakeHours?:number;spentByDie?:Record<string,number>;rest?:string;features?:Record<string,number>;ki?:number;relentless?:number;freeSmite?:boolean;spentItems?:string[];winds?:number;surges?:number;endurance?:boolean;wind?:boolean;rages?:number;lay?:number;hp?:number; spent:number; companions:Record<string,CombatCompanion>; spentByNpc:Record<string,number>};
   const saveKey = "threshold-party-v1:" + id;
   const [expedition, setExpedition] = useState<Expedition>(() => {
     try { const saved = sessionStorage.getItem(saveKey); if (saved) return JSON.parse(saved); } catch {}
@@ -1981,6 +1981,8 @@ export default function EchoingThreshold() {
   const [recoverySlots,setRecoverySlots]=useState<number[]|null>(null);
   const [song,setSong]=useState(0);
   const [triggerFeet,setTriggerFeet]=useState(10);
+  const [respondToAttack,setRespondToAttack]=useState(false);
+  const readyTrigger=combatState?.battleEdition==="2014"&&respondToAttack?"afterAttack" as const:undefined;
   const [layOpen,setLayOpen]=useState(false);
   const [spendingDice,setSpendingDice]=useState(false);
   useEffect(()=>{
@@ -2000,8 +2002,24 @@ export default function EchoingThreshold() {
   });
   useEffect(()=>{
     if(ledger?.resources&&!combatState&&gameMode==="inn")
-      setExpedition(old=>({...old,...ledger.resources,...ledger.clock,...ledger.vitals,rest:ledger.vitals?.rest}));
-  },[ledger]);
+      setExpedition(old=>({...old,...ledger.resources,...ledger.clock,...ledger.vitals,...restoreAllies(old,ledger.vitals),rest:ledger.vitals?.rest}));
+  },[ledger,character?.level]);
+  function restoreAllies(old:Expedition,vitals?:InnVitals){
+    const companions={...old.companions},spentByNpc={...old.spentByNpc};
+    if(character&&vitals?.allies){
+      for(const npc of getScaledCompanions(character.level)){
+        const id="companion-"+npc.id,record=vitals.allies[id];
+        if(!record)continue;
+        const base=freshCompanion(npc,{q:0,r:0},0);
+        for(const [tier,slot] of Object.entries(base.spellSlots))slot.used=record.used[tier]??0;
+        if(record.wind&&base.classResources.secondWind)base.classResources.secondWind.current=0;
+        companions[id]={...base,currentHp:Math.min(record.hp,base.maxHp),isActive:record.hp>0,
+          isUnconscious:!record.hp,deathSaves:record.fallen??base.deathSaves};
+        spentByNpc[id]=record.spent;
+      }
+    }
+    return {companions,spentByNpc,wakeHours:vitals?.wakeHours};
+  }
   const checkRest=(long:boolean)=>{
     if(combatState||opening)return "Finish the encounter first.";
     if(expedition.hp===0)return "You need at least 1 HP. Seek aid at the inn.";
@@ -2019,6 +2037,8 @@ export default function EchoingThreshold() {
     const spentByNpc={...expedition.spentByNpc},companions={...expedition.companions};
     for(const npc of partyMembers){
       const base=freshCompanion(npc,{q:0,r:0},0);
+      // Only legacy allies without an Inn ledger use browser recovery.
+      if(result.vitals.allies?.[base.id])continue;
       const last=companions[base.id]??base;
       if(last.currentHp<=0)continue;
       const spent=spentByNpc[base.id]??0;
@@ -2034,14 +2054,15 @@ export default function EchoingThreshold() {
         classResources:long?base.classResources:resources,
         spellSlots:long||npc.class.toLowerCase()==="warlock"?base.spellSlots:last.spellSlots};
     }
-    setExpedition({...expedition,...result.clock,rest:result.vitals.rest,hp:hero.currentHp,spent:hero.spent,spentByDie:result.vitals.spentByDie,spentByNpc,companions,
+    setExpedition({...expedition,...result.clock,rest:result.vitals.rest,hp:hero.currentHp,spent:hero.spent,spentByDie:result.vitals.spentByDie,
+      ...restoreAllies({...expedition,companions,spentByNpc},result.vitals),
       ...result.resources});
     void refreshLedger();
     setSpendingDice(!long&&hero.currentHp<maxHp&&hero.spent<hero.level);
   };
   const {handleShortRest,handleLongRest}=useRestMechanics({character:character??null,edition:rules.edition,resources:expeditionResources,hp:expedition.hp,spent:expedition.spent,recover,checkRest,queryClient,toast});
   const carePending=useRef(false);
-  const fieldCare=async(action:{kind:"rescue"}|{kind:"die";sides:number;rest:string;expected:number}|{kind:"cast";spell:string;tier:number}|{kind:"drink";name:string})=>{
+  const fieldCare=async(action:{kind:"wait"}|{kind:"rescue"}|{kind:"die";sides:number;rest:string;expected:number}|{kind:"cast";spell:string;tier:number}|{kind:"drink";name:string})=>{
     if(!character||combatState||carePending.current)return false;
     carePending.current=true;
     try{
@@ -2051,7 +2072,7 @@ export default function EchoingThreshold() {
       const result=await response.json();
       if(!response.ok)throw new Error(result.message??"Recovery failed");
       const vitals:InnVitals=result.vitals;
-      setExpedition(old=>({...old,...vitals,rest:vitals.rest}));
+      setExpedition(old=>({...old,...vitals,...result.clock,...restoreAllies(old,vitals),rest:vitals.rest}));
       setSong(vitals.song??0);
       const lines=publish(result.events);
       for(const line of lines)addActivityLog(line,"heal");
@@ -5621,7 +5642,7 @@ export default function EchoingThreshold() {
       }
       if(combatState.battleEdition==="2014"&&slug==="spirit guardians")
         return playerAction({kind:"cast",spell:slug,tier:castLevel,target:"player"});
-      if(combatState.battleEdition==="2014"&&["wall of force","conjure animals","entangle","web","hunger of hadar","spike growth","call lightning","moonbeam","cloud of daggers","create bonfire","flaming sphere"].includes(slug)){
+      if(combatState.battleEdition==="2014"&&["fog cloud","darkness","wall of force","conjure animals","entangle","web","hunger of hadar","spike growth","call lightning","moonbeam","cloud of daggers","create bonfire","flaming sphere"].includes(slug)){
         aimZone({spell:slug,tier:castLevel,moving:false});
         return false;
       }
@@ -6328,8 +6349,8 @@ export default function EchoingThreshold() {
             onCancel={e=>{e.preventDefault();void advanceServer({kind:"counter",tier:null})}}
             className="m-auto max-w-[min(27rem,92vw)] rounded-xl border border-amber-600 bg-stone-950 text-amber-50 p-5 shadow-xl backdrop:bg-black/65">
             <h2 id="incoming-spell" className="text-xl font-serif text-amber-300">{combatState.counter.name} casts {combatState.counter.spell}{combatState.counter.targetName&&" at "+combatState.counter.targetName}</h2>
-            {combatState.counter.center&&<p>{combatState.counter.spell==="Cone of Cold"?"60 ft cone toward hex ":"20 ft radius around hex "}{combatState.counter.center.q}, {combatState.counter.center.r}</p>}
-            <p className="my-3">Level {combatState.counter.tier} · Choose one reaction or let the spell resolve.</p>
+            {combatState.counter.center&&<p>{combatState.counter.spell==="Misty Step"?"Teleport to hex ":combatState.counter.spell==="Cone of Cold"?"60 ft cone toward hex ":"20 ft radius around hex "}{combatState.counter.center.q}, {combatState.counter.center.r}</p>}
+            <p className="my-3">{combatState.counter.tier?"Level "+combatState.counter.tier:"Cantrip"} · Choose one reaction or let the spell resolve.</p>
             {turnError&&<p role="alert" className="text-red-300">{turnError}</p>}
             <div className="grid gap-2">
               {combatState.counter.tiers.map(tier=><Button key={tier} onClick={()=>void advanceServer({kind:"counter",tier})}>
@@ -6346,7 +6367,7 @@ export default function EchoingThreshold() {
             onCancel={e=>{e.preventDefault();void advanceServer({kind:"opportunity",choice:"pass"})}}
             className="m-auto max-w-[min(26rem,92vw)] rounded-xl border border-amber-600 bg-stone-950 text-amber-50 p-5 shadow-xl backdrop:bg-black/65">
             <h2 id="opportunity-label" className="text-xl font-serif text-amber-300">{combatState.ready?.spell&&combatState.opportunity.readied?"Release "+combatState.ready.spell:combatState.opportunity.readied?"Readied attack":"Opportunity attack"}</h2>
-            <p className="my-3">{combatState.opportunity.name} {combatState.opportunity.readied?"entered your chosen range. Strike now or keep your reaction.":"is leaving your reach. You can strike before it moves."}</p>
+            <p className="my-3">{combatState.opportunity.name} {combatState.opportunity.afterAttack?"just made a weapon attack. React before the next attack or pass.":combatState.opportunity.readied?"entered your chosen range. Strike now or keep your reaction.":"is leaving your reach. You can strike before it moves."}</p>
             {turnError&&<p role="alert" className="text-red-300">{turnError}</p>}
             <div className="grid gap-2">
               <Button onClick={()=>void advanceServer({kind:"opportunity",choice:"strike"})}>
@@ -6470,17 +6491,23 @@ export default function EchoingThreshold() {
                 <Button variant="ghost" size="sm" className="h-7 text-xs text-rose-200"
                   disabled={turnBusy||combatState.playerMovementUsed>Math.ceil((combatState.walkSpeed??30)/2)}
                   onClick={()=>void playerAction({kind:"stand"})}>Stand · {Math.floor((combatState.walkSpeed??30)/2)} ft</Button>}
+              {combatState.battleEdition==="2014"&&!combatState.playerActionUsed&&!combatState.attacksUsed&&!combatState.playerHasUsedReaction&&
+                <label className="text-xs text-sky-200">Ready weapon
+                  <select className="ml-1 bg-stone-900" value={readyTrigger??"entry"} onChange={e=>setRespondToAttack(e.target.value==="afterAttack")}>
+                    <option value="entry">On entry</option><option value="afterAttack">After enemy weapon attack</option>
+                  </select>
+                </label>}
               {!combatState.playerActionUsed&&!combatState.attacksUsed&&!combatState.playerHasUsedReaction&&
                 <Button variant="ghost" size="sm" className="h-7 text-xs text-sky-200" disabled={turnBusy}
-                  title="Use an action now. React with one melee attack when a visible enemy enters your reach before your next turn."
-                  onClick={()=>void playerAction({kind:"ready"})}>Ready melee · Action</Button>}
+                  title={readyTrigger?"React after a visible enemy in reach makes a weapon attack on its turn.":"React when a visible enemy enters your reach."}
+                  onClick={()=>void playerAction({kind:"ready",trigger:readyTrigger})}>Ready melee · Action</Button>}
               {!combatState.playerActionUsed&&!combatState.attacksUsed&&!combatState.playerHasUsedReaction&&
                 !combatState.grip&&!combatState.wild&&weaponProfile(resolveCharacter(character).weapon).ranged&&
-                <label className="text-xs text-sky-200">Enemy enters
+                <label className="text-xs text-sky-200">{readyTrigger?"Attack within":"Enemy enters"}
                   <input aria-label="Readied shot distance in feet" type="number" min={5} step={5} max={weaponProfile(resolveCharacter(character).weapon).far}
                     className="w-14 mx-1 bg-stone-900" value={triggerFeet} onChange={e=>setTriggerFeet(Number(e.target.value))}/>ft
                   <Button size="sm" variant="ghost" disabled={turnBusy||triggerFeet<5||triggerFeet%5!==0||triggerFeet>weaponProfile(resolveCharacter(character).weapon).far}
-                    onClick={()=>void playerAction({kind:"ready",range:triggerFeet})}>Ready shot · Action</Button>
+                    onClick={()=>void playerAction({kind:"ready",range:triggerFeet,trigger:readyTrigger})}>Ready shot · Action</Button>
                 </label>}
               {!!combatState.guardTiers?.length&&<label className="text-xs text-sky-100">
                 Protect next action spell
@@ -6550,7 +6577,7 @@ export default function EchoingThreshold() {
             </div>)}
           {combatState.sight?.dark&&<p className="text-xs text-slate-300">Darkness · {combatState.sight.dark.playerRange?"Darkvision "+combatState.sight.dark.playerRange+" ft":"Light required for sight"}</p>}
           {combatState.spellZone&&<p className="text-xs text-amber-200 capitalize">{combatState.spellZone.name} · Hex {combatState.spellZone.center.q}, {combatState.spellZone.center.r} · {combatState.spellZone.rounds} rounds left</p>}
-          {combatState.ready&&<p className="text-xs text-sky-200">Ready · {combatState.ready.weapon} when {combatState.ready.spell==="cure wounds"?"a wounded ally":"an enemy"} enters {combatState.ready.reach} ft</p>}
+          {combatState.ready&&<p className="text-xs text-sky-200">Ready · {combatState.ready.weapon} {combatState.ready.trigger?"after an enemy weapon attack within":combatState.ready.spell==="cure wounds"?"when a wounded ally enters":"when an enemy enters"} {combatState.ready.reach} ft</p>}
           {combatState.grip&&<div className="flex flex-wrap items-center justify-center gap-2 text-xs text-amber-100 mt-1">
             <span>Holding {combatState.enemies.find(a=>a.id===combatState.grip?.target)?.name} · {combatState.grip.light?"Full speed":
               combatState.dragExtra?"+5 ft per hex":"Half speed"}</span>
@@ -10021,6 +10048,8 @@ export default function EchoingThreshold() {
         </div>
 
         <div className="absolute bottom-4 right-4 flex flex-col gap-2">
+          {expedition.hp===0&&!!expedition.wakeHours&&<Button disabled={!!ledger?.active}
+            onClick={()=>void fieldCare({kind:"wait"})}>Stable · Wait {expedition.wakeHours} h to wake with 1 HP</Button>}
           {(expedition.hp===0||Object.values(expedition.companions).some(c=>c.currentHp===0))&&
             <Button onClick={async()=>{
               if(!await fieldCare({kind:"rescue"}))return;

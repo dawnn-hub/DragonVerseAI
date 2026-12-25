@@ -1,4 +1,5 @@
 import {lookupSpellClasses} from "./spellSlots";
+import {recordParty,restoreParty} from "./partyRecovery";
 import {registerInnRecovery} from "./innRecovery";
 import {settleVictory} from "./innVictory";
 import type {Express,RequestHandler} from "express";
@@ -43,9 +44,10 @@ export function registerBattles(app:Express,auth:RequestHandler){
           if(cleared)throw fail(409,"This encounter was already cleared on this expedition.");
           init.resources=ledger?.resources??init.resources??{wind:false,rages:0,lay:0};
           if(ledger?.vitals)init.hp=ledger.vitals.hp;
+          restoreParty(init,ledger?.vitals);
           const {battle,terrain,events}=createBattle(hero,init,die);
           await tx.insert(battles).values({id:battle.id,characterId,state:battle,terrain});
-          const update={resources:init.resources,vitals:{spentByDie:ledger?.vitals?.spentByDie,hp:battle.frame.hp,spent:ledger?.vitals?.spent??Math.min(hero.level,init.spentDice??0)},activeBattle:battle.id,lastRequest:null,lastLong:null};
+          const update={resources:init.resources,vitals:{...recordParty(battle,ledger?.vitals,die,events),spentByDie:ledger?.vitals?.spentByDie,hp:battle.frame.hp,spent:ledger?.vitals?.spent??Math.min(hero.level,init.spentDice??0)},activeBattle:battle.id,lastRequest:null,lastLong:null};
           await tx.insert(innRecovery).values({characterId,...update})
             .onConflictDoUpdate({target:innRecovery.characterId,set:update});
           const result={battle,events,checkpoint:init.checkpoint};
@@ -67,6 +69,7 @@ export function registerBattles(app:Express,auth:RequestHandler){
         if(cmd.command.kind==="step"&&!cmd.command.item)await lookupSpellClasses(tx,hero,"Misty Step");
         if(cmd.command.kind==="counter")await lookupSpellClasses(tx,hero,cmd.command.shield?"Shield":"Counterspell");
         const bookBefore=JSON.stringify(hero.spells),itemsBefore=JSON.stringify(hero.inventory);
+        const priorFalls=new Set<object>(Object.values(row.state.deathSaves??{}));
         const result=advanceBattle(row.state,row.terrain,hero,cmd.command,die);
         if(JSON.stringify(hero.inventory)!==itemsBefore){
           await tx.update(characters).set({inventory:hero.inventory}).where(eq(characters.id,characterId));
@@ -77,7 +80,7 @@ export function registerBattles(app:Express,auth:RequestHandler){
         }
         if(result.phase==="won")await settleVictory(tx,hero,row.state);
         const update={resources:row.state.resources??{wind:false,rages:0,lay:0},
-          vitals:{spentByDie:ledger?.vitals?.spentByDie,hp:row.state.wild?.hp??row.state.frame.hp,spent:ledger?.vitals?.spent??0},
+          vitals:{...recordParty(row.state,ledger?.vitals,die,result.events,priorFalls),spentByDie:ledger?.vitals?.spentByDie,hp:row.state.wild?.hp??row.state.frame.hp,spent:ledger?.vitals?.spent??0},
           activeBattle:["left","lost","won"].includes(result.phase)?null:battleId};
         await tx.insert(innRecovery).values({characterId,...update})
           .onConflictDoUpdate({target:innRecovery.characterId,set:update});
