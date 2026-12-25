@@ -1,3 +1,4 @@
+import {isAttackTrigger} from "@shared/rulesEngine/readyAttack";
 import {innHalflingLucky} from "./innHalflingLucky";
 import {endHeroismPools,startHeroism} from "./innHeroism";
 import {freeCompanionMovement} from "./innFreedom";
@@ -35,12 +36,12 @@ import {mountedStep,mountedCheck,mountedStart,mountActor,mountId,mountedEnd,moun
 import {crossesForce,coverBetween,openWater,solidBarrier,waterHexes} from "@shared/rulesEngine/cover";
 import {walkSpeed} from "./enemySpeed";
 import {warCaster,cancelReadiedSpell,releaseSpell,healOnEntry} from "./readiedSpell";
-import {finishSlowedCast,mageShield,expireMageShield,enemyCast,enemyCounter,escapeMage,resolveCounter} from "./counterspell";
+import {finishSlowedCast,mageShield,expireMageShield,enemyCast,enemyCounter,counterAttackShield,escapeMage,resolveCounter} from "./counterspell";
 import {companionDefense,expireCompanionShield} from "./companionReactions";
 import {webSense} from "./zoneRestraints";
 import {cleanupZone,escapeZone,spikeTerrain,spikeCost,zonePath,zoneStart,zoneEnd,zoneEnter} from "./spellZones";
 import {componentFailure} from "@shared/rulesEngine/components";
-import {duelistBonus,playerCanReact,expireFocus,reveal,onEntry,afterAttack,afterCast,offerSentinel,monsterReaction,companionReactions,offerStrike,strikeLeavingEnemy} from "./opportunity";
+import {duelistBonus,playerCanReact,expireFocus,reveal,onEntry,afterAttack,afterCast,offerSentinel,sentinelEligible,monsterReaction,companionReactions,offerStrike,strikeLeavingEnemy} from "./opportunity";
 import {dead,defeated,dying,stabilize,consumeHelp} from "./firstAid";
 import {rollDeathSave,createInitialDeathSaveState} from "@shared/combat";
 import {calculateAC,calculateACWithBreakdown,untrainedArmor,calculateSavingThrow,getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
@@ -875,6 +876,7 @@ function continueAttacks(b:Battle,hero:Character,r:Engine){
     if(!target)continue;
     seq.target=target.id;
     const priorHp=target.currentHp;
+    delete seq.outcome;
     monsterAttack(b,hero,a,target,weapon,r);
     // Resolve defenses, damage and concentration before a readied response.
     if(b.pending||afterAttack(b,hero,heroActor(b),r,priorHp))return;
@@ -973,6 +975,11 @@ function resolveMonsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapo
     attacker:a.conditions,defender:image?[]:[...(player?defenses(b,hero):target.conditions),...(!target.currentHp?[tag("unconscious")]:[])],
     mods:[{name:"Attack",value:weapon.toHit},...(b.boss?.warCry?[{name:"War Cry",value:2}]:[])],advantages,
     disadvantages});
+  // Carry the actual roll through a saved defense or Rebuke prompt.
+  // A redirected attack can target a different creature or a duplicate.
+  const seq=!opportunity&&b.sequence?.actor===a.id?b.sequence:undefined;
+  if(seq&&isAttackTrigger(b.ready?.trigger)&&b.ready.trigger!=="afterAttack")
+    seq.outcome={recipient:image?"image":player?"hero":"ally",hit:hit.hit};
   a.conditions=a.conditions.filter(s=>s.id!=="invisibility"&&s.id!=="true_strike");
   if(image)return image.finish(hit.hit);
   if(!hit.hit)return;
@@ -997,7 +1004,10 @@ function resolveMonsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapo
   }
   if(!player){
     const defense=companionDefense(b,hero,r,target,web?{...hit,canDodge:false}:hit);
-    if(defense==="shield")return;
+    if(defense==="shield"){
+      if(seq?.outcome)seq.outcome.hit=false;
+      return;
+    }
     if(web)return webHit(b,target.id,a.id,r);
     if(touch)ignite(b,target.id,r);
     if(shock)shockHit(target,a.id,nameOf(b,target),r);
@@ -1362,24 +1372,40 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     resolveCounter(b,hero,c.tier,r,c.shield);
     if(b.pending||b.counter||b.opportunity)return r.events;
   }else if(c.kind==="opportunity"){
-    const choice=b.opportunity;
+    let choice=b.opportunity;
     if(!choice||b.phase!=="reaction"||actor.id!==choice.mover||b.reacted)
       throw new RangeError("No opportunity attack pending");
-    const a=f.enemies.find(x=>x.id===choice.mover)!;
+    const a=f.enemies.find(x=>x.id===actor.id)!;
     if(c.choice!=="cast"&&(c.spell!==undefined||c.tier!==undefined))throw new RangeError("Unexpected opportunity spell");
     let stopped=false;
+    if(c.useSentinel){
+      if(c.recipient!==undefined||c.choice!=="strike"||!choice.readied||!choice.afterAttack||!choice.sentinelAlternative||
+        !a||!sentinelEligible(b,hero,a,choice.target))
+        throw new RangeError("Sentinel alternative unavailable");
+      choice=b.opportunity={sentinel:true,afterAttack:true,mover:a.id,name:choice.name,
+        path:[],target:choice.target,weapon:choice.sentinelAlternative};
+    }
     if(choice.sentinel&&(c.choice==="cast"||choice.readied||!choice.afterAttack||choice.target==="player"))
       throw new RangeError("Sentinel allows only a melee attack or pass");
+    // A submitted recipient can only select a victim of this exact cast.
+    // Older single-target prompts retain their original locked target.
+    if(c.recipient!==undefined&&(c.choice!=="strike"||!choice.afterCast||
+      choice.healing!=="allySpell"&&choice.healing!=="allySpellDown"||
+      !choice.recipients?.some(t=>t.id===c.recipient)))
+      throw new RangeError("Invalid readied healing recipient");
     if(choice.healing){
       if(c.choice==="cast"||b.rules.edition!=="2014")throw new RangeError("Invalid healing reaction");
       if(c.choice==="strike"){
         if(!choice.readied||b.ready?.spell!=="cure wounds"||b.ready.trigger!==choice.healing)
           throw new RangeError("Readied healing expired");
-        releaseSpell(hero,b,choice.healing==="allyEntry"?choice.mover:choice.target,r);
+        const recipient=c.recipient??(choice.healing==="allyEntry"?choice.mover:choice.target);
+        if(choice.healing==="allySpellDown"&&f.party.find(a=>a.id===recipient)?.currentHp!==0)
+          throw new RangeError("Companion is no longer at 0 HP");
+        releaseSpell(hero,b,recipient,r);
       }else effect(r,"Passed · reaction available");
     }else if(c.choice==="cast")warCaster(hero,b,c.spell,c.tier,r);
     else if(c.choice==="strike"){
-      const expectedTrigger=choice.afterCast?"afterCast":choice.afterAttack?"afterAttack":undefined;
+      const expectedTrigger=choice.afterMove?"afterMove":choice.afterCast?"afterCast":choice.afterAttack?(choice.attackTrigger??"afterAttack"):undefined;
       if(choice.readied&&(!b.ready||b.ready.trigger!==expectedTrigger))
         throw new RangeError("Readied action expired");
       if(choice.readied&&b.ready?.spell)releaseSpell(hero,b,a.id,r);
@@ -1399,7 +1425,7 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     // Remove vanished allies before checking further reactions or targets.
     if(b.summons&&b.rules.edition==="2014"&&!f.focus)cleanupSummons(b,r.events,false,true);
     if(choice.healing==="allyEntry"){
-      const ally=f.party.find(x=>x.id===choice.mover);
+      const ally=f.party.find(x=>x.id===actor.id);
       if(ally?.currentHp)companionTurn(b,map,hero,ally,r,undefined,choice);
     }else if(choice.afterAttack){
       // A prepared response has priority. Declining it still allows
@@ -1411,7 +1437,7 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
       const terrain=enemyTerrain(b,map,a),spent=choice.movementSpent??0;
       // A Sentinel hit cancels this departure and prevents standing, but
       // leaves an action for any legal attack from the interrupted hex.
-      const t=partyTargets(b).find(x=>x.id===choice.target)??heroActor(b);
+      const targetId=choice.target;const t=partyTargets(b).find(x=>x.id===targetId)??heroActor(b);
       moveEnemy(b,hero,a,t,stopped?[]:choice.path,r,terrain,spent,!choice.readied,!stopped&&choice.movementSpent!==undefined,choice.transitEntry);
     }
     if(b.pending||b.opportunity||b.counter)return r.events;
@@ -1444,9 +1470,19 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
         f.casts=history;
       }
       hero.spells=consumeBudget(hero,p.shield,b.rules.edition);
+      // The triggering roll is already final. Commit the reaction before
+      // the Mage can answer it and resolve damage only if Shield fails.
+      b.reacted=true;
+      const stopped=counterAttackShield(b,hero,r,p.shield,p.attackerId);
       reveal(b,f,hero.id,false);breakHiding(b);
-      f.conditions.push({...tag("shield"),spellLevel:p.shield});b.reacted=true;
-      r.events.push({kind:"reaction",message:"Shield · level "+p.shield+" slot · AC "+p.ac+" → "+(p.ac+5)+" · MISS"});
+      if(stopped){
+        if(p.attack==="Web"&&p.attackerId&&b.monsters.some(m=>m.id===p.attackerId&&m.template==="spider"))
+          webHit(b,"player",p.attackerId,r);
+        else hurtHero(b,hero,p,false,r);
+      }else{
+        f.conditions.push({...tag("shield"),spellLevel:p.shield});
+        r.events.push({kind:"reaction",message:"Shield · level "+p.shield+" slot · AC "+p.ac+" → "+(p.ac+5)+" · MISS"});
+      }
     }else{
       if(c.choice==="dodge"&&!p.dodge)throw new RangeError("Uncanny Dodge unavailable");
       b.reacted=c.choice==="dodge";

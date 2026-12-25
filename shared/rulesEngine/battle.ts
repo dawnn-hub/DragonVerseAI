@@ -1,3 +1,4 @@
+import {attackTriggers,type AttackTrigger,type SwingResult} from "./readyAttack";
 import {beasts} from "./conjure";
 import {freedomProtected} from "./innFreedom";
 import {z} from "zod";
@@ -48,12 +49,12 @@ export const command=z.discriminatedUnion("kind",[
   z.object({kind:z.literal("feature"),id:z.string().min(1).max(512),
     allocation:z.array(z.object({target:id,amount:z.number().int().min(1).max(100)}).strict()).min(1).max(44).optional()}).strict(),
   z.object({kind:z.literal("advance")}).strict(),
-  z.object({kind:z.literal("opportunity"),choice:z.enum(["strike","pass","cast"]),spell:id.optional(),tier:z.number().int().min(0).max(9).optional()}).strict(),
+  z.object({kind:z.literal("opportunity"),recipient:id.optional(),useSentinel:z.literal(true).optional(),choice:z.enum(["strike","pass","cast"]),spell:id.optional(),tier:z.number().int().min(0).max(9).optional()}).strict(),
   z.object({kind:z.literal("disengage"),bonus:z.boolean()}).strict(),
   z.object({kind:z.literal("summonOrder"),order:z.enum(["auto","focus","defend"]),target:id.optional()}).strict(),
   z.object({kind:z.literal("react"),innate:z.boolean().optional(),choice:z.enum(["shield","dodge","pass","rebuke","duelist","deflect","return"]),tier:z.number().int().min(1).max(9).optional(),target:id.optional()}).strict(),
   z.object({kind:z.literal("counter"),tier:z.number().int().min(3).max(9).nullable(),shield:z.boolean().optional()}).strict(),
-  z.object({kind:z.literal("readySpell"),trigger:z.enum(["afterAttack","afterCast","allyEntry","allyHit","allySpell"]).optional(),spell:id,tier:z.number().int().min(0).max(9),range:z.number().int().min(5).max(600).multipleOf(5)}).strict(),
+  z.object({kind:z.literal("readySpell"),trigger:z.enum([...attackTriggers,"afterMove","afterCast","allyEntry","allyHit","allySpell","allySpellDown"]).optional(),spell:id,tier:z.number().int().min(0).max(9),range:z.number().int().min(5).max(600).multipleOf(5)}).strict(),
   z.object({kind:z.literal("moveZone"),to:pos}).strict(),
   z.object({kind:z.literal("dropFocus")}).strict(),
   z.object({kind:z.literal("completeCast")}).strict(),
@@ -63,7 +64,7 @@ export const command=z.discriminatedUnion("kind",[
   z.object({kind:z.literal("drink"),name:id,fast:z.literal(true).optional()}).strict(),
   z.object({kind:z.literal("stabilize"),target:id}).strict(),
   z.object({kind:z.literal("grapple"),target:id}).strict(),
-  z.object({kind:z.literal("ready"),trigger:z.enum(["afterAttack","afterCast"]).optional(),range:z.number().int().min(5).max(600).multipleOf(5).optional()}).strict(),
+  z.object({kind:z.literal("ready"),trigger:z.enum([...attackTriggers,"afterMove","afterCast"]).optional(),range:z.number().int().min(5).max(600).multipleOf(5).optional()}).strict(),
   z.object({kind:z.literal("help"),target:id,ally:id}).strict(),
   z.object({kind:z.literal("escape")}).strict(),
   z.object({kind:z.literal("release")}).strict(),
@@ -153,13 +154,13 @@ export type Battle={
   walkEntry?:Hex;
   walkMountId?:string;
   mountWalk?:{path:Hex[];track:Hex[]};
-  ready?:{completedCast?:{caster:string;spell:string;partyHp?:Record<string,number>};trigger?:"afterCast"|"afterAttack"|"allyEntry"|"allyHit"|"allySpell";weapon:string;reach:number;ranged?:boolean;spell?:string;tier?:number;source?:string};
+  ready?:{completedCast?:{caster:string;spell:string;partyHp?:Record<string,number>};trigger?:"afterMove"|"afterCast"|AttackTrigger|"allyEntry"|"allyHit"|"allySpell"|"allySpellDown";weapon:string;reach:number;ranged?:boolean;spell?:string;tier?:number;source?:string};
   readyOptions?:{spell:string;tier:number;range:number;hitOnly?:boolean}[];
   spellZone?:{elapsedMs?:number;wall?:ForceWall;boundMount?:boolean;name:string;center:Hex;tier:number;dc:number;rounds:number;entered:string[];turn?:string;target?:string;reach?:number;burning?:Record<string,{round:number;index:number;elapsedMs?:number}>;burned?:string[];unaware?:string[];exempt?:string[];damageType?:string};
   guardTiers?:number[];
   dispelTargets?:{id:string;name:string;spells:string[]}[];
   counter?:{cube?:Hex;targets?:string[];target?:string;targetName?:string;center?:Hex;caster:string;name:string;spell:string;tier:number;tiers:number[];shield?:number};
-  opportunity?:{sentinel?:boolean;healing?:"allyEntry"|"allyHit"|"allySpell";movementSpent?:number;transitEntry?:Hex;afterCast?:string;afterAttack?:boolean;spells?:{spell:string;tier:number}[];readied?:boolean;ranged?:boolean;mover:string;target:string;path:Hex[];weapon:string;name:string};
+  opportunity?:{afterMove?:true;sentinelAlternative?:string;attackTrigger?:AttackTrigger;sentinel?:boolean;recipients?:{id:string;name:string;hp:number;maxHp:number}[];healing?:"allyEntry"|"allyHit"|"allySpell"|"allySpellDown";movementSpent?:number;transitEntry?:Hex;afterCast?:string;afterAttack?:boolean;spells?:{spell:string;tier:number}[];readied?:boolean;ranged?:boolean;mover:string;target:string;path:Hex[];weapon:string;name:string};
   resources?:Setup["resources"];
   surged?:boolean;
   attacked?:boolean;
@@ -174,7 +175,7 @@ export type Battle={
   clawTurns?:Record<string,number>;
   ambushed?:string[];
   regeneration?:Record<string,"pending"|"blocked">;
-  sequence?:{actor:string;target:string;weapons:string[]};
+  sequence?:{actor:string;target:string;weapons:string[];outcome?:SwingResult};
   help?:{target:string;ally:string};
   // Opt-in Protection style reaction. An actor id or "any" for this encounter.
   protect?:string;

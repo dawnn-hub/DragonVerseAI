@@ -1097,3 +1097,29 @@ test("Halfling Lucky uses the hero's and Pip's initiative die once and leaves ot
     }
   }
 });
+
+test("choose Sentinel directly over Ready on the same attack, once, after reload",()=>{
+  const {pc,b,run}=protect();
+  run({kind:"ready",trigger:"afterAttack"});run("end");run("advance");
+  assert.match(b.opportunity.sentinelAlternative,/Sentinel/);
+  const direct=command.parse({...retaliate,useSentinel:true});
+  const saved=JSON.parse(JSON.stringify(b));
+  const strikes=b.sequence.weapons.length;
+  assert.throws(()=>run({...passAttack,useSentinel:true}),/Sentinel/);
+  const events=run(direct);
+  assert.deepEqual(advanceBattle(saved,road,pc,direct,()=>1).events,events);
+  assert.equal(attacksIn(events).length,strikes+1);
+  assert.ok(events.some(e=>e.message?.includes("Sentinel retaliation")));
+  assert.ok(b.ready&&b.reacted&&!b.opportunity&&!b.sequence);
+  assert.throws(()=>run(direct));
+});
+test("forged or stale Sentinel alternatives cannot bypass the declaration or sheet",()=>{
+  const {pc,b,run}=protect();
+  run({kind:"ready",trigger:"afterAttack"});run("end");run("advance");
+  pc.classFeatures.feats=[];
+  assert.throws(()=>run({...retaliate,useSentinel:true}),/Sentinel/);
+  assert.ok(b.opportunity.readied&&!b.reacted);
+  const bow=archer(),entry=ready(bow);
+  assert.throws(()=>act(entry,{...retaliate,useSentinel:true},1,bow),/Sentinel/);
+  assert.equal(bow.inventory[1].quantity,2);
+});

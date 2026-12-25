@@ -445,3 +445,93 @@ test("a selected weapon guard checks the sheet before rolls and costs nothing on
     }
   }
 });
+
+const eldric="companion-eldric-stormweaver";
+function addEldric(b,q=0){
+  b.frame.party.push({id:eldric,position:{q,r:1},currentHp:25,temporaryHp:0,conditions:[]});
+  b.partyResources[eldric]={used:{}};
+  b.levels.push(8);
+}
+function addMage(b,id,q){
+  b.frame.enemies.push({...b.frame.enemies[0],id,position:{q,r:0},conditions:[]});
+  b.monsters.push({...b.monsters[0],id});
+}
+
+test("a wounded Mage can answer Eldric when the hero passes, including after reload",()=>{
+  for(const hidden of [false,true]){
+    const {pc,b,mage}=woundedMage();
+    addEldric(b);
+    if(hidden)b.frame.party[0].conditions.push(status("invisibility"));
+    const events=act(b,{kind:"counter",tier:null},1,pc);
+    assert.equal(mage.conditions.some(c=>c.id==="mage_armor"),!hidden);
+    assert.deepEqual(b.spentReactions,hidden?[eldric]:[eldric,"e"]);
+    assert.deepEqual(b.partyResources[eldric].used,{3:1});
+    assert.deepEqual(pc.spells.slotsUsed,{});
+    assert.equal(events.some(e=>e.message?.includes("Counterspell interrupted")),!hidden);
+    assert.equal(b.frame.party[0].conditions.some(c=>c.id==="invisibility"),false);
+  }
+});
+
+test("counter chains resolve inside out with no check on an interrupted spell",()=>{
+  for(const third of [false,true]){
+    const pc=wizard(),b=fixture();
+    addMage(b,"second",2);
+    addEldric(b,3);
+    // Too far to see the hero within Counterspell range. Only the reply
+    // to Eldric is possible. The original cast requires DC 14 if reached.
+    if(third)addMage(b,"third",14);
+    const events=act(b,{kind:"cast",spell:"Magic Missile",tier:4,target:"e",counterTier:3},11,pc);
+    assert.deepEqual(b.spentReactions,["e","second",eldric,...(third?["third"]:[])]);
+    assert.deepEqual(pc.spells.slotsUsed,{3:1,4:1});
+    assert.deepEqual(b.partyResources[eldric].used,{3:1});
+    assert.ok(b.reacted);
+    for(const m of b.frame.enemies)assert.equal(b.effects["mage:"+m.id+":3"],1);
+    assert.equal(events.filter(e=>e.name?.includes("Counterspell check DC 14")).length,third?1:0);
+    const chain=events.filter(e=>e.kind==="reaction").map(e=>e.message);
+    if(third){
+      assert.match(chain[0],/^Mage 3 .*Eldric.*Counterspell interrupted/);
+      assert.match(chain[1],/^Mage 2 .*Hero’s Counterspell interrupted/);
+      assert.match(chain[2],/^Mage 1 .*magic missile interrupted/);
+    }else{
+      assert.match(chain[0],/^Eldric.*Counterspell interrupted/);
+      assert.match(chain[1],/^Hero .*stops the Mage/);
+    }
+    assert.equal(b.frame.enemies[0].currentHp,third?40:10);
+  }
+});
+
+test("a failed allied Mage check resumes the hero's reaction at the original tier",()=>{
+  for(const face of [10,11]){
+    const pc=wizard(),b=fixture();
+    addMage(b,"second",2);
+    const events=act(b,{kind:"cast",spell:"Magic Missile",tier:1,target:"e",counterTier:4},face,pc);
+    assert.deepEqual(b.spentReactions,["e","second"]);
+    assert.equal(events.filter(e=>e.name?.includes("Counterspell check DC 14")).length,1);
+    assert.deepEqual(pc.spells.slotsUsed,{1:1,4:1});
+    assert.equal(b.frame.enemies[0].currentHp,face===10?25:40);
+  }
+});
+
+test("a saved weapon hit survives a countered Shield unless Eldric restores the defense",()=>{
+  for(const mode of ["counter","guard","blind","spent","preview"]){
+    const b=fixture("goblin"),pc=wizard();
+    if(mode==="preview")b.rules.edition="2024";
+    act(b,"end",1,pc);act(b,"advance",8,pc);
+    assert.equal(b.pending.shield,1);
+    addMage(b,"second",2);
+    b.monsters[1].template="mage";
+    if(mode==="guard")addEldric(b);
+    if(mode==="blind")b.frame.enemies[1].conditions=[status("blinded")];
+    if(mode==="spent")b.spentReactions=["second"];
+    const saved=JSON.parse(JSON.stringify(b)),sheet=structuredClone(pc);
+    const shield={kind:"react",choice:"shield"};
+    const events=act(b,shield,4,pc);
+    assert.deepEqual(events,act(saved,shield,4,sheet));
+    assert.equal(events.filter(e=>e.kind==="attack").length,0);
+    assert.equal(b.frame.hp<150,mode==="counter",mode);
+    assert.equal(b.effects?.["mage:second:3"]??0,["counter","guard"].includes(mode)?1:0,mode);
+    assert.equal(pc.spells.slotsUsed[1],1);
+    if(mode==="guard")assert.equal(b.partyResources[eldric].used[3],1);
+    assert.throws(()=>act(b,shield,4,pc));
+  }
+});

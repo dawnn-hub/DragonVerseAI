@@ -1,3 +1,4 @@
+import {isAttackTrigger,attackTriggerText} from "@shared/rulesEngine/readyAttack";
 import {threatensCamp} from "@shared/innCamp";
 import {pipId} from "./innHalflingLucky";
 import {startHeroism} from "./innHeroism";
@@ -478,16 +479,18 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
         if(c.kind==="readySpell"){
           const healing=c.spell.trim().toLowerCase().replace(/[-_ ]+/g," ")==="cure wounds";
           requireRule(!c.trigger||b.rules.edition==="2014"&&
-            (healing?c.trigger==="allyEntry"||c.trigger==="allyHit"||c.trigger==="allySpell":c.trigger==="afterAttack"||c.trigger==="afterCast"),
+            (healing?c.trigger==="allyEntry"||c.trigger==="allyHit"||c.trigger==="allySpell"||c.trigger==="allySpellDown":isAttackTrigger(c.trigger)||c.trigger==="afterMove"||c.trigger==="afterCast"),
             "Choose a 2014 spell matching this trigger");
           readySpell(hero,b,c.spell,c.tier,c.range,r,c.trigger);
           if(c.trigger&&b.ready){
             b.ready.trigger=c.trigger;
             r.events.push({kind:"effect",message:c.trigger==="allyEntry"?"Ready · when a wounded companion enters reach":
+              c.trigger==="allySpellDown"?"Ready · when a visible enemy spell drops a companion in reach to 0 HP":
               c.trigger==="allySpell"?"Ready · when a visible enemy spell costs a companion in reach HP":
               c.trigger==="allyHit"?"Ready · when a visible enemy wounds an ally or mount in reach on its turn":
+              c.trigger==="afterMove"?"Ready · after a visible enemy moves a step in range":
               c.trigger==="afterCast"?"Ready · after a visible enemy completes a one-action spell on its turn":
-              "Ready · after a visible enemy makes a weapon attack on its turn"});
+              "Ready · after a visible enemy "+attackTriggerText[c.trigger]+" on its turn"});
           }
         }
         else{
@@ -502,7 +505,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
         requireRule(!c.trigger||b.rules.edition==="2014","This trigger requires 2014 rules");
         b.ready={weapon:name,reach,...(c.trigger?{trigger:c.trigger}:{}),...(c.range?{ranged:true}:{})};
         f.action=true;
-        log("Ready · "+name+(c.trigger==="afterCast"?" after an enemy completes a one-action spell within ":c.trigger?" after an enemy weapon attack on its turn within ":" when a visible enemy enters ")+reach+" ft");
+        log("Ready · "+name+(c.trigger==="afterMove"?" after an enemy moves a step within ":c.trigger==="afterCast"?" after an enemy completes a one-action spell within ":c.trigger?" after an enemy "+attackTriggerText[c.trigger]+" on its turn within ":" when a visible enemy enters ")+reach+" ft");
       }else if(c.kind==="help"){
         requireRule(!f.action&&!b.slots,"Action already spent");
         const target=foes.find(a=>a.id===c.target);
