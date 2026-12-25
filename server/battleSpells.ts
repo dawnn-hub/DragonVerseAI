@@ -1,3 +1,4 @@
+import {resolveCharacter} from "@shared/rulesEngine/character";
 import {attackVision,sees,threatens} from "./battleVision";
 import {monsterDamage} from "./monsterDamage";
 import {grapplePenalty} from "@shared/rulesEngine/resolution";
@@ -58,12 +59,14 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
   requireRule(spell.level?tier>=spell.level&&(max[tier]??0)>(used[tier]??0):tier===0,"Invalid or exhausted spell slot");
   requireRule(!f.raging&&!active(f.conditions).has("silenced"),"Cannot cast right now");
   const bonus=time==="bonus action"||["healing word","mass healing word","hex","hunter's mark","shield of faith"].includes(name);
+  requireRule(bonus||!b.surged||b.rules.edition!=="2024","Action Surge cannot grant a Magic action");
   const history=nextCast(b.rules.edition,f.casts,bonus,tier);
   requireRule(history&&!(bonus?f.bonus:f.action||b.slots),"Casting limit reached this turn");
 
   const ability=getSpellcastingInfo(hero.class)?.spellcastingAbility??"INT";
   const mod=getAbilityMod(hero[ability.toLowerCase() as "int"|"wis"|"cha"]??10);
-  const prof=getProficiencyBonus(hero.level),dc=8+mod+prof;
+  const gear=resolveCharacter(hero).stats;
+  const prof=getProficiencyBonus(hero.level),dc=8+mod+prof+gear.spellSaveDCBonus;
   const range=spell.range?.toLowerCase()??"";
   const limit=range.includes("touch")?5:parseInt(range)||0;
   const area=spell.areaOfEffect,friend=spell.type==="healing"||spell.type==="buff";
@@ -156,7 +159,7 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
       if(attack){
         const vision=attackVision(b,self,a);
         const hit=r.attack({...vision,parry:spell.attackType==="melee"?vision.parry:undefined,actor:hero.name,weapon:label,target:def.name,ac:def.ac,cover,close:feet(b.position,a.position)<=5,
-          mods:[{name:ability,value:mod},{name:"Proficiency",value:prof}],attacker:f.conditions,defender:a.conditions,
+          mods:[{name:ability,value:mod},{name:"Proficiency",value:prof},{name:"Equipment",value:gear.spellAttackBonus}],attacker:f.conditions,defender:a.conditions,
           disadvantages:[...grapplePenalty(b.rules.edition,f.conditions,a.id),...(spell.attackType==="ranged"&&threatened?["enemy within 5 ft"]:[])]});
         f.conditions=f.conditions.filter(s=>s.id!=="true_strike"&&s.id!=="invisibility");
         if(!hit.hit)continue;

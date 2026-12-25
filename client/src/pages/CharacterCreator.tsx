@@ -1,3 +1,4 @@
+import {fightingStyles} from "@shared/rulesEngine/character";
 import { getAbilitiesForCharacter } from "@shared/data/classAbilityRegistry";
 import "./builder.css";
 import { abilities, ancestryScores, resolveBuild, startingHP, type Ability, type Scores } from "@shared/characterBuild";
@@ -64,6 +65,7 @@ interface CharacterDraft {
   dndClass: ClassDetail | null;
   selectedSubclass: { name: string; slug: string; desc: string } | null;
   subclassChoice: string;
+  fightingStyle?: string;
   selectedWeapon: string;
   selectedArmor: string;
   selectedGear: string;
@@ -213,12 +215,16 @@ interface InventoryItem {
   acBonus?: number;
   magicBonus?: number;
   statModifiers?: { stat: string; value: number }[];
+  modifiers?: { speedBonus?:number; initiativeAdvantage?:boolean; grantedSpell?:{name:string;recharge:"long"} };
   saveBonus?: number;
   slot?: 'armor' | 'shield' | 'mainHand' | 'offHand' | 'ring' | 'amulet' | 'cloak' | 'boots' | 'belt' | 'gloves' | 'helm' | 'other';
 }
 
 // Common magic items for the inventory
 const COMMON_MAGIC_ITEMS: Partial<InventoryItem>[] = [
+  { name: "Wayfarer's Boots", category: "magic", weight: 1, requiresAttunement: true, slot: "boots",
+    description: "Homebrew · +5 ft walking speed, advantage on initiative and Misty Step once per long rest while attuned.",
+    modifiers:{speedBonus:5,initiativeAdvantage:true,grantedSpell:{name:"Misty Step",recharge:"long"}} },
   { name: "Ring of Protection", category: "magic", weight: 0, requiresAttunement: true, acBonus: 1, saveBonus: 1, slot: "ring", description: "+1 AC and saving throws while attuned" },
   { name: "Cloak of Protection", category: "magic", weight: 1, requiresAttunement: true, acBonus: 1, saveBonus: 1, slot: "cloak", description: "+1 AC and saving throws while attuned" },
   { name: "Amulet of Health", category: "magic", weight: 1, requiresAttunement: true, statModifiers: [{ stat: "con", value: 19 }], slot: "amulet", description: "Constitution becomes 19 while attuned" },
@@ -1052,6 +1058,7 @@ export default function CharacterCreator() {
         next.selectedCantrips=[];
         next.selectedSpells=[];
       }
+      if(newClass||!fightingStyles(next.dndClass?.slug??"",next.level).includes(next.fightingStyle??""))next.fightingStyle=undefined;
       if(newClass) { next.subclassChoice=""; next.skills={}; }
       if(newBackground || newAncestry || newClass) next.selectedLanguages=[];
       if(newAncestry && next.dndClass) {
@@ -1091,6 +1098,7 @@ export default function CharacterCreator() {
       damage: item.damage,
       acBonus: item.acBonus,
       magicBonus: item.magicBonus,
+      modifiers:item.modifiers,
       statModifiers: item.statModifiers,
       saveBonus: item.saveBonus,
       slot: item.slot,
@@ -1301,7 +1309,7 @@ export default function CharacterCreator() {
     
     // Apply stat modifiers from attuned items
     draft.inventory
-      .filter(item => item.attuned && item.statModifiers)
+      .filter(item => item.equipped && item.attuned && item.statModifiers)
       .forEach(item => {
         item.statModifiers?.forEach(mod => {
           const statKey = mod.stat as keyof typeof stats;
@@ -1318,14 +1326,14 @@ export default function CharacterCreator() {
   // Get total AC bonus from magic items
   const getMagicACBonus = () => {
     return draft.inventory
-      .filter(item => (item.equipped || item.attuned) && item.acBonus)
+      .filter(item => item.equipped && (!item.requiresAttunement||item.attuned) && item.acBonus)
       .reduce((total, item) => total + (item.acBonus || 0), 0);
   };
 
   // Get total save bonus from magic items
   const getMagicSaveBonus = () => {
     return draft.inventory
-      .filter(item => item.attuned && item.saveBonus)
+      .filter(item => item.equipped && item.attuned && item.saveBonus)
       .reduce((total, item) => total + (item.saveBonus || 0), 0);
   };
 
@@ -1786,7 +1794,7 @@ export default function CharacterCreator() {
     createCharacterMutation.mutate({
       name:draft.name.trim(), level:draft.level, experience:XP_FOR_LEVEL[draft.level],
       backgroundDetails,
-      classFeatures:{selectedOptions:{specialization:draft.subclassChoice}},
+      classFeatures:{fightingStyle:draft.fightingStyle,selectedOptions:{specialization:draft.subclassChoice}},
       proficiencies:{armor:split(draft.dndClass.prof_armor),weapons:split(draft.dndClass.prof_weapons),
         tools,languages:allLangs,savingThrows:split(draft.dndClass.prof_saving_throws).map(s=>s.slice(0,3).toLowerCase())},
       race: draft.race.slug,
@@ -1799,7 +1807,8 @@ export default function CharacterCreator() {
       inventory:[...startingInventory,...draft.inventory.map(item=>({...item,type:item.category,category:item.category==="magic"?"magic-item":item.category==="focus"?"gear":item.category}))],
       equipment: equipment,
       coins: draft.coins,
-      features: features,
+      features: features.filter((f,index,list)=>list.findIndex(x=>x.source===f.source&&
+        x.name.trim().toLowerCase()===f.name.trim().toLowerCase())===index),
       skills: finalSkills,
       background: draft.background?.slug || null,
       spells: spellsData,
@@ -2239,6 +2248,15 @@ export default function CharacterCreator() {
                           <p className="my-2">Use the selected rules and give your subclass a personal name.</p>
                           <Input aria-label="Subclass name" maxLength={80} className="bg-amber-50" value={story.customSubclass} onChange={e=>setStory({...story,customSubclass:e.target.value})}/>
                         </details>
+                          {fightingStyles(classSlug,draft.level).length>0&&
+                            <label className="block px-4 py-3 text-sm font-semibold text-amber-950 bg-amber-50">
+                              Fighting style
+                              <select className="ml-3 border border-amber-600 rounded px-2 py-1 bg-white"
+                                value={draft.fightingStyle??""} onChange={e=>updateDraft({fightingStyle:e.target.value})}>
+                                <option value="">Choose later</option>
+                                {fightingStyles(classSlug,draft.level).map(style=><option key={style}>{style}</option>)}
+                              </select>
+                            </label>}
                           {/* Class Header - Hero Style */}
                           <div className="bg-gradient-to-br from-amber-100 via-amber-50 to-orange-50 p-6 border-b border-amber-200">
                             <div className="flex gap-5">
@@ -3697,7 +3715,7 @@ export default function CharacterCreator() {
               // Add magic item AC bonuses
               const magicBonus = getMagicACBonus();
               if (magicBonus > 0) {
-                const magicItems = draft.inventory.filter(item => (item.equipped || item.attuned) && item.acBonus).map(i => i.name);
+                const magicItems = draft.inventory.filter(item => item.equipped && (!item.requiresAttunement||item.attuned) && item.acBonus).map(i => i.name);
                 breakdown.push({ 
                   label: 'Magic Items', 
                   value: magicBonus, 

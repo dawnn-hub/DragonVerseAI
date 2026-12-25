@@ -1,3 +1,5 @@
+import {loadout,resolveCharacter} from "@shared/rulesEngine/character";
+import {getCharacterCombatStats} from "@shared/combatStats";
 import { calculateMaxHP as characterHP } from "@shared/combatStats";
 import { useState, useMemo, useEffect, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -974,19 +976,14 @@ export default function CharacterSheet() {
 
   const isSpellcaster = character ? SPELLCASTING_CLASSES.includes(character.class.toLowerCase()) : false;
   
-  const equipmentStats = useMemo(() => {
-    const equippedItems = editedInventory.filter(item => {
-      const itemData = item as any;
-      return itemData.equipped || itemData.equippedSlot;
-    }).map(item => ({
-      ...item,
-      equipped: true,
-      attuned: (item as any).attuned || false,
-    })) as unknown as CharacterInventoryItem[];
-    
-    return calculateEquipmentStats(equippedItems);
-  }, [editedInventory]);
-  
+  const equipmentStats = useMemo(()=>loadout({inventory:editedInventory,equipment:{}}).stats,[editedInventory]);
+  const combatPreview=useMemo(()=>{
+    if(!character)return null;
+    const sheet=resolveCharacter({...character,inventory:editedInventory,equipment:{}});
+    return {...getCharacterCombatStats(sheet.hero),weapon:sheet.weapon?.name??"Unarmed strike",
+      attacks:sheet.attacks,criticalAt:sheet.criticalAt,style:sheet.style};
+  },[character,editedInventory]);
+
   const acBreakdown = useMemo((): ACBreakdown => {
     if (!character) return {
       total: 10,
@@ -1020,10 +1017,7 @@ export default function CharacterSheet() {
   
   const calculatedAC = acBreakdown.total;
   
-  const calculatedSpeed = useMemo(() => {
-    const baseSpeed = 30;
-    return baseSpeed + equipmentStats.speedBonus;
-  }, [equipmentStats]);
+  const calculatedSpeed=combatPreview?.speed??30;
 
   const { data: classSpells = [] } = useQuery({
     queryKey: ['class-spells-db', character?.class],
@@ -1184,7 +1178,7 @@ export default function CharacterSheet() {
   const profBonus = getProficiencyBonus(character?.level || 1);
   const conMod = getModifier(character?.con || 10);
   const hitDie = getHitDie(character?.class || 'fighter');
-  const maxHP = character ? characterHP(character) : 1;
+  const maxHP = combatPreview?.maxHp??1;
 
   // Spellcasting calculations
   const spellcastingInfo = character ? getSpellcastingInfo(character.class) : null;
@@ -1996,11 +1990,6 @@ export default function CharacterSheet() {
                       <Zap className="w-6 h-6 mx-auto text-amber-600 mb-1" />
                       <div className="text-2xl font-bold text-amber-800">
                         {calculatedSpeed}
-                        {equipmentStats.speedBonus !== 0 && (
-                          <span className={`text-sm ml-1 ${equipmentStats.speedBonus > 0 ? 'text-green-600' : 'text-red-600'}`}>
-                            {equipmentStats.speedBonus > 0 ? '+' : ''}{equipmentStats.speedBonus}
-                          </span>
-                        )}
                       </div>
                       <div className="text-xs text-amber-600">Speed</div>
                       {equipmentStats.flySpeed > 0 && <div className="text-[10px] text-purple-600 mt-1">Fly {equipmentStats.flySpeed} ft</div>}
@@ -2541,6 +2530,13 @@ export default function CharacterSheet() {
                 </CardTitle>
               </CardHeader>
               <CardContent>
+                {combatPreview&&<div className="mb-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+                  <div className="font-semibold">{combatPreview.weapon} · {combatPreview.attacks} {combatPreview.attacks===1?"attack":"attacks"} per action</div>
+                  <div>To hit {combatPreview.attackBonus>=0?"+":""}{combatPreview.attackBonus} · Damage {combatPreview.damageDice} {combatPreview.damageBonus>=0?"+":""}{combatPreview.damageBonus} · Critical {combatPreview.criticalAt===20?"20":combatPreview.criticalAt+"–20"}</div>
+                  {combatPreview.style&&<p className="capitalize">{combatPreview.style}</p>}
+                  <div className="mt-1 flex flex-wrap gap-2">Saves {Object.entries(combatPreview.savingThrows).map(([ability,n])=>
+                    <span key={ability}>{ability.toUpperCase()} {n>=0?"+":""}{n}</span>)}</div>
+                </div>}
                 {(() => {
                   const classLower = character.class.toLowerCase();
                   const classFeatures = CLASS_FEATURES[classLower] || [];

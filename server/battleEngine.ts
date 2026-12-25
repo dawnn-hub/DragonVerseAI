@@ -1,3 +1,6 @@
+import {mistyStep,stepSources} from "./mistyStep";
+import {resolveCharacter} from "@shared/rulesEngine/character";
+import {abilityChoices} from "@shared/rulesEngine/abilities";
 import {defeated} from "./firstAid";
 import {getRacialTraits,RACE_DARKVISION} from "@shared/schema";
 import {attackVision,observer,threatens} from "./battleVision";
@@ -31,6 +34,8 @@ function requireRule(ok:unknown,message:string):asserts ok {
 // commands or initiative rolls. Every encounter still checks quest ownership.
 const plans=new Map<string,ReturnType<QuestOrchestrator["getState"]>>();
 export function createBattle(hero:Character,input:Setup,die:Die){
+  const sheet=resolveCharacter(hero);
+  hero=sheet.hero;
   const template=QUEST_TEMPLATES.find(q=>q.id===input.quest);
   requireRule(template&&Array.isArray(hero.activeQuests)&&hero.activeQuests.some(q=>q.questId===input.quest),"Quest is not active");
   requireRule(input.levels[0]===hero.level&&input.levels.length<=input.party.length+1,"Invalid party level");
@@ -75,7 +80,10 @@ export function createBattle(hero:Character,input:Setup,die:Die){
   function add(id:string,name:string,type:"player"|"enemy"|"companion",dex:number,position:Hex,currentHp:number,maxHp:number){
     requireRule(!combatants.some(c=>c.id===id),"Duplicate actor");
     const dexMod=getAbilityMod(dex);
-    const initiative=roller.roll(name+" · Initiative",20,1,dexMod).total;
+    const alert=sheet.feats.has("alert")?(input.rules.edition==="2024"?2+Math.floor((hero.level-1)/4):5):0;
+    const bonus=type==="player"?sheet.stats.initiativeBonus+alert:0;
+    const advantage=type==="player"&&sheet.initiativeAdvantage;
+    const initiative=roller.roll(name+" · Initiative"+(advantage?" · advantage":""),20,advantage?2:1,dexMod+bonus,advantage?"high":"sum").total;
     combatants.push({id,name,type,dexMod,initiative,position,currentHp,maxHp,isActive:currentHp>0,hasActed:false,hasMoved:false});
     return {id,position,currentHp,temporaryHp:0,conditions:[]};
   }
@@ -113,7 +121,7 @@ export function createBattle(hero:Character,input:Setup,die:Die){
   if(zone.biome==="cave"||zone.biome==="dungeon"){
     const darkvision=(name:string)=>getRacialTraits(name)?.darkvision??
       RACE_DARKVISION[name.trim().toLowerCase().replace(/[ _]+/g,"-")];
-    const playerRange=(hero.subrace?darkvision(hero.subrace):undefined)??darkvision(hero.race)??0;
+    const playerRange=Math.max(sheet.stats.darkvision,(hero.subrace?darkvision(hero.subrace):undefined)??darkvision(hero.race)??0);
     const lights=[...zone.hexes.values()].filter(h=>h.object==="torch"||h.pointOfInterest==="camp")
       .map(h=>({q:h.q-input.origin.q,r:h.r-input.origin.r,radius:4}));
     sight.dark={playerRange,lights};
@@ -126,11 +134,15 @@ export function createBattle(hero:Character,input:Setup,die:Die){
   const controller=encounterBoss(battle,terrain,hero,roller);
   controller?.beforeTurn();
   controller?.phases();
+  battle.stepSources=stepSources(hero,battle);
+  battle.choices=abilityChoices(hero,battle);battle.cunning=sheet.cunning;
   return {battle,terrain,events:roller.events};
 }
 
 // Mutate a transaction-local snapshot. The caller commits it and the receipt together.
 export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Character,c:Command,die:Die):Receipt{
+  const raw=hero,sheet=resolveCharacter(raw);
+  hero=sheet.hero;
   const f=b.frame;
   let events:Trace=[],strike:StrikeResult|undefined;
   const log=(message:string)=>events.push({kind:"effect",message});
@@ -175,7 +187,9 @@ export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Charac
         tendCompanion(b,hero,c.target,r);
         events=r.events;
       }else if(c.kind==="cast"||c.kind==="ability"||c.kind==="drink"){
-        events=resolvePlayerAction(b,hero,c,die);
+        events=resolvePlayerAction(b,c.kind==="drink"?raw:hero,c,die);
+      }else if(c.kind==="step"){
+        log(mistyStep(hero,b,terrain,c));
       }else if(c.kind==="move"){
         requireRule(!["restrained","grappled","petrified"].some(id=>ids.has(id)),"Movement prevented");
         // Crawling adds 5 ft per hex, including on difficult ground.
@@ -189,7 +203,7 @@ export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Charac
         requireRule(c.kind!=="dash"||!ids.has("grappled")&&!ids.has("restrained"),"Speed is zero");
         requireRule(c.kind==="dash"||!b.disengaged,"Already disengaged");
         if(c.bonus){
-          requireRule(hero.class.toLowerCase()==="rogue"&&hero.level>=2&&!f.bonus,"Cunning Action unavailable");
+          requireRule(sheet.cunning&&!f.bonus,"Cunning Action unavailable");
           f.bonus=true;
         }else{
           requireRule(!f.action&&!b.slots,"Action already spent");
@@ -236,6 +250,9 @@ export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Charac
   if(b.phase!=="left"&&!b.frame.enemies.some(e=>stillFighting(b,e))) b.phase="won";
   checkGrip(b,events);
   if(b.reacted||!f.hp||cannotAct(active(f.conditions))||["won","lost","left"].includes(b.phase))delete b.ready;
+  raw.spells=hero.spells;
+  b.stepSources=stepSources(hero,b);
+  b.choices=abilityChoices(hero,b);b.cunning=sheet.cunning;
   b.revision++;
   const order=b.initiative;
   order.roundNumber=b.round;

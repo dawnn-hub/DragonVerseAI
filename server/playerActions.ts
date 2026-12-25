@@ -1,5 +1,5 @@
-import {calculateACWithBreakdown} from "@shared/combatStats";
-import {getRageUses} from "@shared/data/classAbilityRegistry";
+import {abilityChoices} from "@shared/rulesEngine/abilities";
+import {resolveCharacter} from "@shared/rulesEngine/character";
 import {createResolver,defaults,type Die} from "@shared/rulesEngine/resolution";
 import type {Battle,Command} from "@shared/rulesEngine/battle";
 import type {Character} from "@shared/schema";
@@ -17,11 +17,18 @@ export function resolvePlayerAction(b:Battle,hero:Character,c:Action,die:Die){
   const r=createResolver(die,{...defaults,...b.rules}),f=b.frame;
   if(c.kind==="cast")return castSpell(b,hero,c,r);
   const log=(message:string)=>r.events.push({kind:"effect",message});
-  const bonus=c.kind==="drink"?b.rules.edition==="2024":c.name==="Rage"||c.name==="Second Wind"||
-    (c.name==="Lay on Hands"&&b.rules.edition==="2024");
-  if(bonus?f.bonus:f.action||b.slots)throw new RangeError(bonus?"Bonus action spent":"Action spent");
+  const choice=c.kind==="ability"?abilityChoices(hero,b).find(a=>a.name===c.name):undefined;
+  if(c.kind==="ability"&&(!choice||choice.reason))throw new RangeError(c.name+" unavailable"+(choice?.reason?" · "+choice.reason:""));
+  const bonus=c.kind==="drink"?b.rules.edition==="2024":choice?.cost==="Bonus";
   const resources=b.resources??{wind:false,rages:0,lay:0};
-  const cls=hero.class.toLowerCase();
+  if(c.kind==="ability"&&c.name==="Action Surge"){
+    b.resources={...resources,surges:(resources.surges??0)+1};
+    b.surged=true;f.action=false;b.slots=0;
+    log("Action Surge · additional action"+(b.rules.edition==="2024"?" except Magic":""));
+    return r.events;
+  }
+  if(bonus?f.bonus:f.action||b.slots)throw new RangeError(bonus?"Bonus action spent":"Action spent");
+  const {levels}=resolveCharacter(hero);
   const missing=b.maxHp-f.hp;
   let healing=0;
   if(c.kind==="drink"){
@@ -36,18 +43,15 @@ export function resolvePlayerAction(b:Battle,hero:Character,c:Action,die:Die){
     f.dodge=true;
     log("Dodge until the start of your next turn");
   }else if(c.name==="Rage"){
-    if(cls!=="barbarian"||f.raging||resources.rages>=getRageUses(hero.level)||
-       calculateACWithBreakdown(hero).armorType==="heavy")throw new RangeError("Rage unavailable");
     stopFocus(b,hero.id);
     f.raging=true;f.rageTurns=10;resources.rages++;
     log("Rage · physical resistance and Strength attack damage bonus");
   }else if(c.name==="Second Wind"){
-    if(cls!=="fighter"||resources.wind||!missing)throw new RangeError("Second Wind unavailable");
-    healing=r.roll(c.name,10,1,hero.level).total;
+    healing=r.roll(c.name,10,1,levels.fighter).total;
+    if(b.rules.edition==="2024")resources.winds=(resources.winds??Number(!!resources.wind))+1;
     resources.wind=true;
   }else{
-    healing=Math.min(missing,5,hero.level*5-resources.lay);
-    if(cls!=="paladin"||healing<=0)throw new RangeError("Lay on Hands unavailable");
+    healing=Math.min(missing,5,levels.paladin*5-resources.lay);
     resources.lay+=healing;
   }
   if(healing){

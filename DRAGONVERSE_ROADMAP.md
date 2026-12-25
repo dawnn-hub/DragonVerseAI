@@ -4,6 +4,13 @@ The first playable target is a two-hour single-player adventure from the Inn, al
 
 ## Current handoff
 
+The Inn reads a fresh character projection per command. See shared/rulesEngine/character.ts for equipment normalization, class levels and ancestry. Saved ability scores remain unchanged when an item sets a higher score. The server and the Inn action buttons use shared/rulesEngine/abilities.ts. Combat saves store action usage, HP and conditions separately from permanent traits. The expedition still carries rest resources in browser session storage between battles.
+
+The creator offers four implemented fighting styles where eligible. The character sheet previews attacks, saves and critical range. The optional homebrew Wayfarer's Boots demonstrate how an equipped, attuned item grants speed, initiative advantage and a once-per-long-rest Misty Step. The same teleport supports prepared Misty Step with a spell slot.
+
+Run `node --import tsx tests/characterRules.mjs` for character-to-combat checks. Class level splits can be read from classFeatures.classLevels when positive levels include the primary class and sum to character level. The creator still builds single-class characters. Multiclass casting and complete class, ancestry, feat and magic-item coverage remain in progress. Do not treat a description in the character builder as proof of combat automation.
+
+
 The active Inn quest map now uses the same server commands and saved initiative for ordinary encounters and all five named bosses. The final zone places the actual boss outside the random encounter budget. Approach lair follows a walkable route using the current travel allowance. The final step is labeled Enter combat. The boss retains its original HP, AC, CR, attacks and resistances. Supplemental ability scores, sizes, senses and damage types live in shared/innMonsters.ts. The five boss profiles now share phase definitions in shared/innBossSpecs.ts. The server saves phase, remaining legendary points, cooldowns and pending reactions with the encounter. The Inn HUD shows phase, points and upcoming triggers.
 
 Boss design decisions for solo balance

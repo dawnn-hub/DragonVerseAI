@@ -1,3 +1,4 @@
+import {resolveCharacter} from "@shared/rulesEngine/character";
 import {MONSTER_REGISTRY as innBestiary} from "@shared/innMonsters";
 import {INN_BOSSES} from "@shared/innBosses";
 import {BattleLink} from "@/lib/BattleLink";
@@ -287,6 +288,10 @@ interface CombatEnemy {
 
 interface CombatState {
   foePhase?:Battle["boss"];
+  choices?:Battle["choices"];
+  cunning?:boolean;
+  usedResources?:Battle["resources"];
+  stepSources?:Battle["stepSources"];
   serverPhase?:Battle["phase"];
   walkSpeed?:number;
   ready?:Battle["ready"];
@@ -1473,7 +1478,7 @@ function applySnapshot(state:CombatState,b:Battle,lines:string[]):CombatState{
     const update=[...f.enemies,...f.party].find(x=>x.id===a.id)!;
     return {...a,...update,isActive:update.currentHp>0};
   };
-  return {...state,foePhase:b.boss,victory:b.victory,serverPhase:b.phase,sight:b.sight,walkSpeed:currentSpeed(b),ready:b.ready,grip:b.grip,dragExtra:dragCost(b),pendingHit:b.pending,opportunity:b.opportunity,playerUsedDisengage:!!b.disengaged,battle:b.id,turnOrder:b.initiative.combatants,
+  return {...state,stepSources:b.stepSources,foePhase:b.boss,choices:b.choices,cunning:b.cunning,usedResources:b.resources,victory:b.victory,serverPhase:b.phase,sight:b.sight,walkSpeed:currentSpeed(b),ready:b.ready,grip:b.grip,dragExtra:dragCost(b),pendingHit:b.pending,opportunity:b.opportunity,playerUsedDisengage:!!b.disengaged,battle:b.id,turnOrder:b.initiative.combatants,
     currentTurnIndex:b.initiative.currentIndex,initiativeState:b.initiative,roundNumber:b.round,
     playerDeathSaves:b.deathSaves?.player??{successes:0,failures:0,stable:false},
     playerCurrentHp:f.hp,playerIsUnconscious:!f.hp,playerTemporaryHp:f.temp,playerConditions:f.conditions,
@@ -1899,7 +1904,7 @@ export default function EchoingThreshold() {
   const character = data?.character;
 
   // The inn and exploration screens outlive individual combat states.
-  type Expedition = RestClock & {wind?:boolean;rages?:number;lay?:number;hp?:number; spent:number; companions:Record<string,CombatCompanion>; spentByNpc:Record<string,number>};
+  type Expedition = RestClock & {spentItems?:string[];winds?:number;surges?:number;endurance?:boolean;wind?:boolean;rages?:number;lay?:number;hp?:number; spent:number; companions:Record<string,CombatCompanion>; spentByNpc:Record<string,number>};
   const saveKey = "threshold-party-v1:" + id;
   const [expedition, setExpedition] = useState<Expedition>(() => {
     try { const saved = sessionStorage.getItem(saveKey); if (saved) return JSON.parse(saved); } catch {}
@@ -1910,7 +1915,7 @@ export default function EchoingThreshold() {
   }, [saveKey, expedition]);
   useEffect(() => {
     if (!combatState) return;
-    setExpedition(old => ({...old, hp:combatState.playerCurrentHp,
+    setExpedition(old => ({...old,...combatState.usedResources, hp:combatState.playerCurrentHp,
       companions:{...old.companions, ...Object.fromEntries((combatState.companions ?? []).map(c=>[c.id, structuredClone(c)]))}}));
   }, [combatState]);
   const createCombatCompanion = (...args:Parameters<typeof freshCompanion>) => {
@@ -1937,7 +1942,7 @@ export default function EchoingThreshold() {
     if (!character || combatState) return;
     const {elapsedHours,lastLongEnd}=restWindow(expedition,long,Date.now()*GAME_TIME_SCALE);
     const maxHp=calculateMaxHP(character);
-    const member={...character,currentHp:expedition.hp??maxHp,maxHp,spent:expedition.spent};
+    const member={...resolveCharacter(character).hero,currentHp:expedition.hp??maxHp,maxHp,spent:expedition.spent};
     const hero=long?restMember(member,true,Math.random,rules.edition):member;
     const spentByNpc={...expedition.spentByNpc},companions={...expedition.companions};
     for(const npc of partyMembers){
@@ -1957,6 +1962,8 @@ export default function EchoingThreshold() {
         spellSlots:long||npc.class.toLowerCase()==="warlock"?base.spellSlots:last.spellSlots};
     }
     setExpedition({...expedition,elapsedHours,lastLongEnd,hp:hero.currentHp,spent:hero.spent,spentByNpc,companions,
+      surges:0,spentItems:long?[]:expedition.spentItems,endurance:long?false:expedition.endurance,
+      winds:long||rules.edition==="2014"?0:Math.max(0,(expedition.winds??Number(!!expedition.wind))-1),
       lay:long?0:expedition.lay,rages:long?0:rules.edition==="2024"?Math.max(0,(expedition.rages??0)-1):expedition.rages,wind:false});
     setSpendingDice(!long&&hero.currentHp<maxHp&&hero.spent<hero.level);
   };
@@ -1965,8 +1972,8 @@ export default function EchoingThreshold() {
     if(!character||combatState||!spendingDice)return;
     const maxHp=calculateMaxHP(character);
     const sides=hitDie(character.class),roller=createResolver(liveDie,rules);
-    const roll=roller.roll("Hit Die",sides,1,getAbilityMod(character.con));
-    const healed=restMember({...character,currentHp:expedition.hp??maxHp,maxHp,spent:expedition.spent},false,()=>(roll.kept-1)/sides);
+    const roll=roller.roll("Hit Die",sides,1,getAbilityMod(resolveCharacter(character).hero.con));
+    const healed=restMember({...resolveCharacter(character).hero,currentHp:expedition.hp??maxHp,maxHp,spent:expedition.spent},false,()=>(roll.kept-1)/sides);
     setExpedition({...expedition,hp:healed.currentHp,spent:healed.spent});
     toast({title:"Hit Die · "+roll.kept+" on d"+sides,description:"Recovered "+(healed.currentHp-(expedition.hp??maxHp))+" HP."});
   };
@@ -5420,7 +5427,9 @@ export default function EchoingThreshold() {
   }, [getSpellcastingAbilityScore]);
 
   // Comprehensive spell resolution for combat
-  const playerAction=useCallback(async(command:Extract<Command,{kind:"cast"|"ability"|"drink"|"stabilize"|"disengage"|"stand"|"dash"|"shove"|"grapple"|"release"|"escape"|"help"|"ready"}>)=>{
+  const [step,setStep]=useState<{tier:number;item?:string;label:string}>();
+  useEffect(()=>setStep(undefined),[combatState?.battle,combatState?.roundNumber,combatState?.serverPhase]);
+  const playerAction=useCallback(async(command:Extract<Command,{kind:"step"|"cast"|"ability"|"drink"|"stabilize"|"disengage"|"stand"|"dash"|"shove"|"grapple"|"release"|"escape"|"help"|"ready"}>)=>{
     if(!combatState||resolvingTurns.current)return false;
     const link=linkFor(combatState);
     if(!link)return false;
@@ -5432,6 +5441,10 @@ export default function EchoingThreshold() {
       const resources=receipt.battle.resources;
       if(resources)setExpedition(old=>({...old,...resources}));
       setCombatState(applySnapshot(combatState,receipt.battle,publish(receipt.events)));
+      if(command.kind==="step"){
+        setStep(undefined);setSelectedEnemy(null);
+        if(!command.item)void queryClient.invalidateQueries({queryKey:["threshold-session",id]});
+      }
       if(command.kind==="cast")setSelectedEnemy(null);
       if(command.kind==="shove"||command.kind==="grapple"){
         const moved=receipt.battle.frame.enemies.find(a=>a.id===command.target);
@@ -5476,6 +5489,11 @@ export default function EchoingThreshold() {
       }
     }
     
+    if(combatState.serverPhase&&spellName.toLowerCase()==="misty step"){
+      const source=combatState.stepSources?.find(s=>!s.item&&(!spellLevel||s.tier===spellLevel));
+      if(source)setStep(source);else toast({title:"No available Misty Step slot"});
+      return false;
+    }
     // Get spell effect data
     const spellEffect = getSpellEffect(spellName);
     if (!spellEffect) {
@@ -5739,7 +5757,7 @@ export default function EchoingThreshold() {
     if(!character || !combatState || !isPlayerTurnGlobal || resolvingTurns.current ||
         combatState.playerCurrentHp<=0 || cannotAct(active(combatState.playerConditions))) return;
     if(combatState.serverPhase){
-      if(name==="Dodge"||name==="Rage"||name==="Lay on Hands"||name==="Second Wind")
+      if(name==="Action Surge"||name==="Dodge"||name==="Rage"||name==="Lay on Hands"||name==="Second Wind")
         void playerAction({kind:"ability",name});
       else toast({title:"Ability unavailable",description:name});
       return;
@@ -6006,7 +6024,7 @@ export default function EchoingThreshold() {
       return;
     }
     const team=partyMembers.map(c=>createCombatCompanion(c,{q:0,r:0},0));
-    const setup={...plan,resources:{lay:expedition.lay??0,rages:expedition.rages??0,wind:!!expedition.wind},checkpoint:questOrchestrator.serialize()??undefined,requestId:crypto.randomUUID(),quest:activeQuest.id,zone:zoneId,encounter:encounterId,
+    const setup={...plan,resources:{spentItems:expedition.spentItems,winds:expedition.winds,surges:expedition.surges,endurance:expedition.endurance,lay:expedition.lay??0,rages:expedition.rages??0,wind:!!expedition.wind},checkpoint:questOrchestrator.serialize()??undefined,requestId:crypto.randomUUID(),quest:activeQuest.id,zone:zoneId,encounter:encounterId,
       origin:{q:position.q,r:position.r},hp:expedition.hp??calculateMaxHP(character),
       rules:{edition:rules.edition,flanking:rules.flanking,autoDodge:rules.autoDodge},
       party:team.map(({id,name,class:cls,level,currentHp,maxHp,spellSlots,classResources,deathSaves})=>({id,name,class:cls,level,currentHp,maxHp,
@@ -6126,6 +6144,27 @@ export default function EchoingThreshold() {
             <Button onClick={()=>{setTurnError("");returnToInn()}}>Leave encounter</Button>
           </div>
         </div>}
+        {step&&combatState&&isPlayerTurnGlobal&&<div className="fixed inset-0 z-[153] grid place-items-center bg-black/65">
+          <div role="dialog" aria-label="Misty Step destination" className="bg-stone-950 text-stone-100 p-4 rounded-lg border border-sky-600 text-center">
+            <h3 className="text-sky-200">Misty Step · {step.label}</h3>
+            <p className="text-xs">Choose an open, visible hex within 30 ft. Each hex is 5 ft.</p>
+            <div className="relative mx-auto my-3 w-[min(80vw,56vh,380px)] aspect-square">
+              {Array.from({length:169},(_,i)=>{
+                const q=i%13-6,r=Math.floor(i/13)-6;
+                if(Math.abs(q+r)>6)return null;
+                const to={q:q+combatState.playerCombatPosition.q,r:r+combatState.playerCombatPosition.r};
+                const at=(a:{position:{q:number;r:number}})=>a.position.q===to.q&&a.position.r===to.r;
+                const enemy=combatState.enemies.find(at),ally=combatState.companions?.find(at);
+                const label=q===0&&r===0?"You":enemy?"Foe":ally?"Ally":"";
+                return <button key={i} title={enemy?.name??ally?.name??("Hex "+to.q+", "+to.r)}
+                  disabled={turnBusy||!!label} className={"absolute w-[7%] h-[8%] text-[9px] "+(enemy?"bg-red-800":label?"bg-green-800":"bg-sky-950 hover:bg-sky-600")}
+                  style={{left:(46.5+(q+r/2)*7.5)+"%",top:(46+r*6.5)+"%",clipPath:"polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%)"}}
+                  onClick={()=>void playerAction({kind:"step",tier:step.tier,item:step.item,to})}>{label}</button>;
+              })}
+            </div>
+            <Button variant="outline" disabled={turnBusy} onClick={()=>setStep(undefined)}>Cancel</Button>
+          </div>
+        </div>}
         {combatState?.serverPhase&&<div className="fixed top-3 left-1/2 -translate-x-1/2 z-[72] pointer-events-none bg-stone-950/95 border border-amber-700/70 rounded-lg px-4 py-2 shadow-xl text-center" role="status">
           <div className="flex gap-3 items-center justify-center text-xs">
             <span className="uppercase tracking-wider text-amber-400">Round {combatState.roundNumber}</span>
@@ -6143,7 +6182,7 @@ export default function EchoingThreshold() {
           {isPlayerTurnGlobal&&combatState.playerCurrentHp>0&&!cannotAct(active(combatState.playerConditions))&&
             <div className="mt-1 flex flex-wrap justify-center gap-1 pointer-events-auto">
               <span className="text-xs self-center text-stone-300">{active(combatState.playerConditions).has("grappled")?0:Math.max(0,(combatState.walkSpeed??30)-combatState.playerMovementUsed)} ft left</span>
-              {character.class.toLowerCase()==="rogue"&&character.level>=2&&!combatState.playerBonusUsed&&
+              {combatState.cunning&&!combatState.playerBonusUsed&&
                 <Button variant="ghost" size="sm" className="h-7 text-xs text-sky-200" disabled={turnBusy}
                   onClick={()=>void playerAction({kind:"dash",bonus:true})}>Dash · Bonus</Button>}
               {active(combatState.playerConditions).has("grappled")&&
@@ -6163,11 +6202,26 @@ export default function EchoingThreshold() {
                   title="Leave enemy reach without provoking opportunity attacks this turn"
                   disabled={turnBusy||combatState.playerActionUsed||!!combatState.attacksUsed}
                   onClick={()=>void playerAction({kind:"disengage",bonus:false})}>Disengage · Action</Button>
-                {character.class.toLowerCase()==="rogue"&&character.level>=2&&
+                {combatState.cunning&&
                   <Button variant="ghost" size="sm" className="h-7 text-xs text-sky-200"
                     disabled={turnBusy||combatState.playerBonusUsed}
                     onClick={()=>void playerAction({kind:"disengage",bonus:true})}>Disengage · Bonus</Button>}
               </>}
+            </div>}
+          {isPlayerTurnGlobal&&combatState.playerCurrentHp>0&&!cannotAct(active(combatState.playerConditions))&&
+            <div className="flex flex-wrap justify-center gap-1 mt-1 pointer-events-auto">
+              {!!combatState.stepSources?.length&&<select aria-label="Cast Misty Step" className="bg-sky-950 rounded border border-sky-700 text-xs text-sky-100"
+                disabled={turnBusy||combatState.playerBonusUsed||combatState.playerIsRaging}
+                value="" onChange={e=>setStep(combatState.stepSources?.[Number(e.target.value)])}>
+                <option value="" disabled>Misty Step · Bonus</option>
+                {combatState.stepSources.map((s,i)=><option key={i} value={i}>{s.label}</option>)}
+              </select>}
+              {combatState.choices?.map(({name,cost,reason,remaining})=>
+                <button type="button" key={name} disabled={turnBusy||!!reason} title={reason??cost}
+                  className="text-xs bg-amber-950 border border-amber-700 rounded px-2 py-1 text-amber-100 disabled:text-stone-400 disabled:border-stone-700 disabled:bg-stone-900 hover:border-amber-300"
+                  onClick={()=>void playerAction({kind:"ability",name})}>
+                  {name}{remaining==null?"":" ("+remaining+")"} · {reason??cost}
+                </button>)}
             </div>}
           {combatState.enemies.filter(e=>e.isBoss&&e.currentHp>0).map(e=>
             <div key={e.id} className="flex items-center justify-center gap-2 text-sm text-amber-100 mt-1">

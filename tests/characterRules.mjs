@@ -1,0 +1,98 @@
+// node --import tsx tests/characterRules.mjs
+import assert from "node:assert/strict";
+import {resolveCharacter,attackCount} from "../shared/rulesEngine/character.ts";
+import {abilityChoices} from "../shared/rulesEngine/abilities.ts";
+import {getCharacterCombatStats,calculateAC,calculateSavingThrow} from "../shared/combatStats.ts";
+import {advanceBattle} from "../server/battleEngine.ts";
+import {command} from "../shared/rulesEngine/battle.ts";
+import {stepSources} from "../server/mistyStep.ts";
+
+const sword={id:"s",name:"Greatsword",equipped:true,type:"weapon",damage:"2d6 slashing",magicBonus:1};
+const ring={id:"r",name:"Ring of Protection",equipped:true,requiresAttunement:true,attuned:true,acBonus:1,saveBonus:1};
+const boots={id:"boots",name:"Boots",equipped:true,requiresAttunement:true,attuned:true,modifiers:{
+  speedBonus:5,initiativeAdvantage:true,grantedSpell:{name:"Misty Step",recharge:"long"}}};
+const base={id:"one",name:"Hero",race:"half-orc",class:"fighter",subclass:"champion",level:8,
+  str:18,dex:12,con:14,int:10,wis:10,cha:8,classFeatures:{fightingStyle:"Great Weapon Fighting"},
+  inventory:[sword,ring,boots,{id:"p",name:"Plate",type:"armor",equipped:true}],
+  equipment:{mainHandWeapon:"Greatsword",ring1:{...ring}}};
+function battle(){
+  const enemy={id:"e",name:"Goblin",template:"goblin",ac:12,maxHp:400,resistances:[],immunities:[],vulnerabilities:[]};
+  return {id:"b",revision:0,phase:"player",round:1,levels:[8],rules:{edition:"2014",flanking:false,autoDodge:false},
+    maxHp:68,monsters:[enemy],position:{q:0,r:0},slots:0,movement:0,sneak:false,
+    frame:{hp:50,temp:0,conditions:[],party:[],action:false,bonus:false,
+      enemies:[{id:"e",conditions:[],position:{q:1,r:0},currentHp:400,temporaryHp:0}]},
+    initiative:{currentIndex:0,combatants:[{id:"player",type:"player",isActive:true,name:"Hero"},
+      {id:"e",type:"enemy",name:"Goblin",isActive:true}]}};
+}
+const terrain={"0,0":5,"1,0":5,"2,0":5,"6,0":5,"7,0":5};
+const act=(hero,b,c,die=()=>3)=>advanceBattle(b,terrain,hero,command.parse(c),die);
+const ability=name=>({kind:"ability",name});
+{
+  const h=structuredClone(base),original=structuredClone(h);
+  const stats=getCharacterCombatStats(h);
+  assert.equal(stats.ac,19);
+  assert.equal(stats.savingThrows.str,8);
+  assert.equal(stats.attackBonus,8);
+  assert.equal(stats.damageBonus,5);
+  assert.equal(stats.speed,35);
+  assert.equal(resolveCharacter(h).initiativeAdvantage,true);
+  assert.deepEqual(h,original);
+  h.inventory[1].attuned=false;
+  assert.equal(calculateAC(h),18);
+  assert.equal(calculateSavingThrow(h,"str"),7);
+  h.inventory[1].equipped=false;
+  assert.equal(calculateAC(h),18);
+  h.inventory.push({name:"Belt",equipped:true,attuned:true,statModifiers:[{stat:"str",value:21}]});
+  assert.equal(getCharacterCombatStats(h).attackBonus,9);
+  assert.equal(h.str,18);
+  h.inventory[0].equipped=false;
+  assert.equal(resolveCharacter(h).weapon,null);
+}
+{
+  const hero={...base,classFeatures:{classLevels:{fighter:3,rogue:5},feats:["Alert","Tough"]}};
+  const sheet=resolveCharacter(hero);
+  assert.equal(sheet.attacks,1);
+  assert.equal(sheet.criticalAt,19);
+  assert.equal(sheet.sneakDice,3);
+  assert.ok(sheet.cunning&&sheet.uncanny);
+  assert.equal(getCharacterCombatStats(hero).initiative,6);
+  assert.equal(attackCount({...hero,level:10,classFeatures:{classLevels:{fighter:5,ranger:5}}}),2);
+  assert.equal(abilityChoices(hero,battle()).find(x=>x.name==="Action Surge").remaining,1);
+  const b=battle();
+  act(hero,b,ability("Second Wind"),()=>5);
+  assert.equal(b.frame.hp,58);
+  assert.throws(()=>act(hero,b,ability("Rage")));
+}
+{
+  const b=battle(),strike={kind:"strike",target:"e"};
+  const dice=[19,1,2,3,4,5,6,1];
+  act(base,b,strike,()=>dice.shift());
+  // Champion critical, five weapon dice including Savage Attacks, two single rerolls.
+  assert.equal(b.frame.enemies[0].currentHp,400-(6+1+3+4+5+5));
+  assert.equal(dice.length,0);
+  assert.throws(()=>act(base,b,ability("Action Surge")));
+  act(base,b,strike);
+  act(base,b,ability("Action Surge"));
+  assert.equal(b.slots,0);
+  act(base,b,strike);act(base,b,strike);
+  assert.throws(()=>act(base,b,strike));
+  assert.throws(()=>act(base,b,ability("Action Surge")));
+  assert.equal(b.resources.surges,1);
+}
+{
+  const b=battle(),step={kind:"step",item:"boots",tier:0,to:{q:6,r:0}};
+  assert.equal(stepSources(base,b).length,1);
+  for(const q of [1,3,7])assert.throws(()=>act(base,b,{...step,to:{q,r:0}}));
+  assert.equal(b.frame.bonus,false);
+  act(base,b,step);
+  assert.equal(b.movement,0);
+  assert.deepEqual(b.position,step.to);
+  assert.equal(b.frame.bonus,true);
+  const saved=JSON.parse(JSON.stringify(b));
+  saved.frame.bonus=false;
+  assert.throws(()=>act(base,saved,{...step,to:{q:0,r:0}}));
+  const caster={...base,inventory:[],spells:{prepared:["Misty Step"],slotsMax:{2:1},slotsUsed:{}}};
+  act(caster,battle(),{...step,item:undefined,tier:2});
+  assert.equal(caster.spells.slotsUsed[2],1);
+}
+console.log("Character projection, attunement, multiclass limits, Champion, Savage Attacks, fighting style, Action Surge and Misty Step passed");

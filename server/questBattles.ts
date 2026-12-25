@@ -45,7 +45,7 @@ export function registerBattles(app:Express,auth:RequestHandler){
         const result=advanceBattle(row.state,row.terrain,hero,cmd.command,die);
         if(cmd.command.kind==="drink"){
           await tx.update(characters).set({inventory:hero.inventory}).where(eq(characters.id,characterId));
-        }else if(cmd.command.kind==="cast"||cmd.command.kind==="react"&&cmd.command.choice==="shield"){
+        }else if(cmd.command.kind==="cast"||cmd.command.kind==="step"&&!cmd.command.item||cmd.command.kind==="react"&&cmd.command.choice==="shield"){
           await tx.update(characters).set({spells:hero.spells}).where(eq(characters.id,characterId));
         }
         if(result.phase==="won")await settleVictory(tx,hero,row.state);
@@ -53,7 +53,7 @@ export function registerBattles(app:Express,auth:RequestHandler){
         await tx.insert(journal).values({key,battleId,revision:result.revision,
           action:cmd.command.kind,fingerprint,result});
         if(result.strike) await tx.insert(weaponStrikes).values({
-          key:JSON.stringify([characterId,battleId,result.round,result.strike.slot]),characterId,fingerprint,result:result.strike
+          key:JSON.stringify([characterId,battleId,result.round,result.strike.slot+(row.state.surged?4:0)]),characterId,fingerprint,result:result.strike
         });
         return result;
       });

@@ -1,3 +1,4 @@
+import {resolveCharacter} from "@shared/rulesEngine/character";
 import {bossTurn,currentPhase,expireBossEffects,legendaryHit} from "./innBossTurns";
 import {claws,endClaws} from "./ghoul";
 import {attackVision,sees,threatens} from "./battleVision";
@@ -189,13 +190,18 @@ function knockdown(b:Battle,hero:Character,target:Actor,dc:number,r:Engine){
 
 function hurtHero(b:Battle,hero:Character,p:PendingHit,dodge:boolean,r:Engine,half=false){
   const f=b.frame;
-  const traits=getRacialTraits(hero.subrace||hero.race)??getRacialTraits(hero.race);
+  const traits=resolveCharacter(hero);
   const conditions=defenses(b);
   const hit=r.damage([{name:p.attack,dice:p.dice,type:p.damageType}],{
     conditions,temporaryHp:f.temp,resistances:traits?.resistances,immunities:traits?.immunities
   },{critical:p.critical,uncanny:dodge,half});
   const prior=f.hp;
   f.hp=Math.max(0,f.hp-hit.hpLoss);
+  if(prior&&!f.hp&&hit.hpLoss-prior<b.maxHp&&traits.halfOrc&&!b.resources?.endurance&&b.rules.edition==="2014"){
+    f.hp=1;
+    b.resources={wind:false,rages:0,lay:0,...b.resources,endurance:true};
+    effect(r,"Relentless Endurance · 1 HP remaining");
+  }
   f.temp=hit.temporaryHp;
   legendaryHit(b,heroActor(b),p.attack,prior-f.hp,r);
   if(f.focus&&!r.concentration(f.focus.spellName,hit.total,f.hp,calculateSavingThrow(hero,"con"),conditions)){
@@ -328,7 +334,7 @@ function monsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapon:Monst
     if(!target.currentHp)fall(b,target.id,damage.hpLoss-prior,profile(b,target).maxHp,r,!prior,hit.critical);
     return;
   }
-  const canDodge=!b.reacted&&hit.canDodge&&hero.class.toLowerCase()==="rogue"&&hero.level>=5;
+  const canDodge=!b.reacted&&hit.canDodge&&resolveCharacter(hero).uncanny;
   const shield=(!b.walk||nextCast(b.rules.edition,f.casts,false,1))&&!b.reacted&&hit.canShield&&!f.raging&&!active(f.conditions).has("silenced")?spellBudget(hero).shieldTier:null;
   const pending:PendingHit={attacker:m.name,attack:weapon.name,ac:hit.ac,total:hit.total,critical:hit.critical,
     dice:weapon.damage,damageType:weapon.damageType,shield,dodge:canDodge,proneDC,ghoulClaws};
@@ -433,7 +439,7 @@ export function encounterBoss(b:Battle,map:Terrain,hero:Character,r:Engine){
     attack:(a,t,w)=>monsterAttack(b,hero,a,t,w,r),
     save:(t,stat,dc,cover,condition)=>{
       const traits=t.id==="player"?(getRacialTraits(hero.subrace||hero.race)??getRacialTraits(hero.race)):null;
-      if(condition&&traits?.conditionImmunities?.some(c=>c===condition)){
+      if(condition&&t.id==="player"&&resolveCharacter(hero).conditionImmunities.includes(condition)){
         effect(r,hero.name+" · immune to "+condition);
         return true;
       }
@@ -555,7 +561,7 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
   boss?.beforeTurn();
   if(defeated(b)){b.phase="lost";return r.events;}
   if(order.combatants[order.currentIndex].type==="player"){
-    b.phase="player";b.movement=0;b.dashes=0;b.slots=0;b.sneak=false;b.reacted=false;
+    b.phase="player";b.movement=0;b.dashes=0;b.slots=0;delete b.surged;b.sneak=false;b.reacted=false;
     f.action=f.conditions.some(c=>c.source==="inn-boss:Charm Gaze");
     if(f.action)effect(r,"Charm Gaze · action lost, movement and bonus action available");
     f.bonus=false;f.dodge=false;delete f.casts;

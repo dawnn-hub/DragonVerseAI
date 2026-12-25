@@ -180,6 +180,9 @@ export const backgroundDetailsSchema = z.object({
 export const classFeaturesSchema = z.object({
   selectedOptions: z.record(z.string(), z.string()).optional(),
   fightingStyle: z.string().optional(),
+  classLevels: z.record(z.string(),z.number().int().min(1).max(20)).optional(),
+  subclasses: z.record(z.string(),z.string()).optional(),
+  feats: z.array(z.string()).optional(),
   metamagic: z.array(z.string()).optional(),
   invocations: z.array(z.string()).optional(),
   maneuvers: z.array(z.string()).optional(),

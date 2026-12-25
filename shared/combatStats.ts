@@ -1,3 +1,4 @@
+import {resolveCharacter,scoreNames} from "./rulesEngine/character";
 import { startingHP } from "./characterBuild";
 import type { Character, EquipmentSlots, EquipmentItem, CharacterSpells, CharacterFeature, CharacterProficiencies, ClassFeatures } from './schema';
 import { SRD_WEAPONS } from './equipment';
@@ -41,7 +42,9 @@ export interface ACBreakdown {
   isUnarmoredDefense: boolean;
 }
 
-export function calculateACWithBreakdown(character: Character): ACBreakdown {
+export function calculateACWithBreakdown(character: Character): ACBreakdown { 
+  const sheet=resolveCharacter(character);
+  character=sheet.hero;
   const equipment = character.equipment as EquipmentSlots | null;
   const inventory = character.inventory as any[] || [];
   const dexMod = getAbilityMod(character.dex);
@@ -244,19 +247,12 @@ export function calculateACWithBreakdown(character: Character): ACBreakdown {
     breakdown.sources.push('Defense Fighting Style +1');
   }
   
-  // Other equipment bonuses (rings, cloaks, etc.)
-  if (equipment) {
-    const acBonusSlots: (keyof EquipmentSlots)[] = ['ring1', 'ring2', 'neck', 'back', 'feet', 'waist', 'hands', 'head', 'wrist'];
-    for (const slot of acBonusSlots) {
-      const item = equipment[slot] as EquipmentItem | undefined;
-      if (item?.acBonus) {
-        breakdown.otherBonuses += item.acBonus;
-        totalAC += item.acBonus;
-        breakdown.sources.push(`${item.name} +${item.acBonus}`);
-      }
-    }
+  if(sheet.stats.acBonuses){
+    breakdown.otherBonuses+=sheet.stats.acBonuses;
+    totalAC+=sheet.stats.acBonuses;
+    breakdown.sources.push("Equipment "+sheet.stats.acBonuses);
   }
-  
+
   // Unarmored Defense class features (only when not wearing armor)
   if (!wearingArmor && !breakdown.isNaturalArmor) {
     // Barbarian Unarmored Defense: 10 + DEX + CON (can use shield)
@@ -306,7 +302,9 @@ export function calculateAC(character: Character): number {
 }
 
 // Calculate attack bonus for a weapon
-export function weaponModifiers(character: Character, weapon: EquipmentItem | null, isRanged=false) {
+export function weaponModifiers(character: Character, weapon: EquipmentItem | null, isRanged=false) { 
+  const sheet=resolveCharacter(character);
+  character=sheet.hero;
   const proficiencyBonus = getProficiencyBonus(character.level);
   const proficiencies = character.proficiencies as CharacterProficiencies | null;
   
@@ -387,6 +385,7 @@ export function weaponModifiers(character: Character, weapon: EquipmentItem | nu
   
   // Check class-based proficiency
   const classProficiency = classWeaponProficiencies[classLower];
+  if(Object.keys(sheet.levels).some(cls=>["fighter","paladin","barbarian","ranger"].includes(cls)))isProficient=true;
   
   if (classProficiency) {
     // Check all simple weapons
@@ -414,9 +413,12 @@ export function weaponModifiers(character: Character, weapon: EquipmentItem | nu
     {name:"Weapon",value:weapon?.attackBonus??0},
     {name:"Archery",value:isRanged&&style==="archery"?2:0}];
   const damage=[...base];
-  if(weapon && style==="dueling" && !isRanged && !/two.handed/.test(weaponProps+" "+weaponDesc)
+  if(weapon && style==="dueling" && !isRanged && !/two.handed|greatsword|greataxe|maul|glaive|halberd|pike/.test(weaponProps+" "+weaponDesc+" "+weaponName)
     && !(character.inventory as EquipmentItem[]|null)?.some(i=>i.equipped && i.category==="weapon" && i.name!==weapon.name))
     damage.push({name:"Dueling",value:2});
+  const gear=sheet.stats;
+  attack.push({name:"Equipment",value:isRanged?gear.rangedAttackBonus:gear.meleeAttackBonus});
+  damage.push({name:"Equipment",value:isRanged?gear.rangedDamageBonus:gear.meleeDamageBonus});
   return {attack,damage,ability};
 }
 
@@ -608,7 +610,9 @@ export function getWeaponDamageType(weapon: EquipmentItem | null): string {
 }
 
 // Calculate spell save DC
-export function calculateSpellSaveDC(character: Character): number {
+export function calculateSpellSaveDC(character: Character): number { 
+  const sheet=resolveCharacter(character);
+  character=sheet.hero;
   const proficiencyBonus = getProficiencyBonus(character.level);
   const classLower = character.class.toLowerCase();
   
@@ -637,11 +641,13 @@ export function calculateSpellSaveDC(character: Character): number {
       );
   }
   
-  return 8 + proficiencyBonus + spellcastingMod;
+  return 8 + proficiencyBonus + spellcastingMod + sheet.stats.spellSaveDCBonus;
 }
 
 // Calculate spell attack bonus
-export function calculateSpellAttackBonus(character: Character): number {
+export function calculateSpellAttackBonus(character: Character): number { 
+  const sheet=resolveCharacter(character);
+  character=sheet.hero;
   const proficiencyBonus = getProficiencyBonus(character.level);
   const classLower = character.class.toLowerCase();
   
@@ -669,11 +675,13 @@ export function calculateSpellAttackBonus(character: Character): number {
       );
   }
   
-  return proficiencyBonus + spellcastingMod;
+  return proficiencyBonus + spellcastingMod + sheet.stats.spellAttackBonus;
 }
 
 // Get max HP for a character
-export function calculateMaxHP(character: Character): number {
+export function calculateMaxHP(character: Character): number { 
+  const sheet=resolveCharacter(character);
+  character=sheet.hero;
   const conMod = getAbilityMod(character.con);
   const classLower = character.class.toLowerCase();
   
@@ -695,11 +703,24 @@ export function calculateMaxHP(character: Character): number {
   
   const die = hitDie[classLower] || 8;
   
-  return startingHP(die, character.level, conMod, (character.backgroundDetails as {hpRolls?:number[]} | null)?.hpRolls);
+  const rolls=(character.backgroundDetails as {hpRolls?:number[]} | null)?.hpRolls;
+  let hp=startingHP(die,sheet.levels[classLower]??character.level,conMod,rolls);
+  let offset=(sheet.levels[classLower]??character.level)-1;
+  for(const [cls,count] of Object.entries(sheet.levels)){
+    if(cls===classLower)continue;
+    const sides=hitDie[cls]??8;
+    for(let i=0;i<count;i++){
+      const roll=rolls?.[offset++];
+      hp+=Math.max(1,conMod+(roll&&Number.isInteger(roll)&&roll>0&&roll<=sides?roll:sides/2+1));
+    }
+  }
+  return hp+sheet.stats.maxHpBonus+character.level*(sheet.stats.maxHpBonusPerLevel+(sheet.feats.has("tough")?2:0));
 }
 
 // Calculate saving throw bonus
-export function calculateSavingThrow(character: Character, ability: string): number {
+export function calculateSavingThrow(character: Character, ability: string): number { 
+  const sheet=resolveCharacter(character);
+  character=sheet.hero;
   const proficiencyBonus = getProficiencyBonus(character.level);
   const proficiencies = character.proficiencies as CharacterProficiencies | null;
   
@@ -737,11 +758,9 @@ export function calculateSavingThrow(character: Character, ability: string): num
   const classLower = character.class.toLowerCase();
   const classIsProficient = classSaves[classLower]?.includes(ability.toLowerCase());
   
-  if (isProficient || classIsProficient) {
-    return abilityMod + proficiencyBonus;
-  }
-  
-  return abilityMod;
+  const stat=scoreNames[ability.toLowerCase() as keyof typeof scoreNames];
+  return abilityMod+(isProficient||classIsProficient?proficiencyBonus:0)+
+    sheet.stats.savingThrowBonus+(sheet.stats.savingThrowBonuses[stat]??0);
 }
 
 // Get combat-relevant character stats
@@ -760,22 +779,27 @@ export interface CharacterCombatStats {
   passivePerception: number;
 }
 
-export function walkingSpeed(character:Character,edition:"2014"|"2024"="2014"){
+export function walkingSpeed(character:Character,edition:"2014"|"2024"="2014"){ 
+  const sheet=resolveCharacter(character);
+  character=sheet.hero;
   const ancestry=[character.subrace,character.race].join(" ").toLowerCase().replace(/[-_]/g," ");
   let speed=/wood elf/.test(ancestry)?35:edition==="2014"&&/dwarf|halfling|gnome|lightfoot|stout/.test(ancestry)?25:30;
-  const cls=character.class.toLowerCase(),level=character.level;
-  if(cls==="monk"||cls==="barbarian"){
+  const {barbarian,monk}=sheet.levels;
+  if(monk||barbarian){
     const armor=calculateACWithBreakdown(character);
-    if(cls==="barbarian"&&level>=5&&armor.armorType!=="heavy")speed+=10;
-    if(cls==="monk"&&level>=2&&!armor.armorType&&!armor.shieldBonus)
-      speed+=10+5*[6,10,14,18].filter(tier=>level>=tier).length;
+    if(barbarian>=5&&armor.armorType!=="heavy")speed+=10;
+    if(monk>=2&&!armor.armorType&&!armor.shieldBonus)
+      speed+=10+5*[6,10,14,18].filter(tier=>monk>=tier).length;
   }
-  return speed;
+  return Math.max(0,speed+sheet.stats.speedBonus+(edition==="2014"&&sheet.feats.has("mobile")?10:0));
 }
 
-export function getCharacterCombatStats(character: Character): CharacterCombatStats {
+export function getCharacterCombatStats(character: Character): CharacterCombatStats { 
+  const sheet=resolveCharacter(character);
+  character=sheet.hero;
   const equipment = character.equipment as EquipmentSlots | null;
-  const mainWeapon = equipment?.mainHand || null;
+  const mainWeapon = sheet.weapon;
+  const ranged=/bow|dart|sling|ammunition|ranged/i.test([mainWeapon?.name,mainWeapon?.properties,mainWeapon?.description].join(" "));
   
   const speed = walkingSpeed(character);
 
@@ -792,12 +816,12 @@ export function getCharacterCombatStats(character: Character): CharacterCombatSt
     maxHp: calculateMaxHP(character),
     speed,
     proficiencyBonus: profBonus,
-    attackBonus: calculateAttackBonus(character, mainWeapon, false),
-    damageBonus: calculateDamageBonus(character, mainWeapon, false),
+    attackBonus: calculateAttackBonus(character, mainWeapon, ranged),
+    damageBonus: calculateDamageBonus(character, mainWeapon, ranged),
     damageDice: getWeaponDamage(mainWeapon, character),
     spellSaveDC: calculateSpellSaveDC(character),
     spellAttackBonus: calculateSpellAttackBonus(character),
-    initiative: getAbilityMod(character.dex),
+    initiative: getAbilityMod(character.dex)+sheet.stats.initiativeBonus+(sheet.feats.has("alert")?5:0),
     savingThrows: {
       str: calculateSavingThrow(character, 'str'),
       dex: calculateSavingThrow(character, 'dex'),
