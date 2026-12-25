@@ -128,3 +128,21 @@ test("fire burns only exposed Web cells for one initiative cycle and releases th
   assert.equal(enemy.currentHp,48);
   assert.equal(bound(enemy),false);
 });
+
+test("2014 Entangle escape checks fear from the trapped creature's perspective",()=>{
+  for(const id of ["player","companion","enemy"]){
+    for(const blinded of [false,true]){
+      const {b,hero,f,enemy,ally,cast}=setup();
+      cast();
+      f.action=false;
+      const actor=id==="player"?f:id==="companion"?ally:enemy;
+      const source=actor===enemy?hero.id:enemy.id;
+      actor.conditions.push({id:"frightened",name:"Frightened",duration:2,source});
+      if(blinded)actor.conditions.push({id:"blinded",name:"Blinded",duration:2,source:"spell"});
+      const r=engine();
+      assert.ok(escapeZone(b,hero,r,actor.id??"player"));
+      assert.equal(r.events.find(e=>e.kind==="roll").faces.length,blinded?1:2);
+      assert.ok(bound(actor));
+    }
+  }
+});

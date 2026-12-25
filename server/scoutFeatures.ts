@@ -66,7 +66,7 @@ export function breakHiding(b:Battle){
 // The Inn searches visually when possible and listens when the target
 // cannot be seen. A creature with Keen Smell may still use scent. Locating
 // a concealed target never grants sight through walls or invisibility.
-function search(b:Battle,a:Battle["frame"]["enemies"][number]){
+function search(b:Battle,a:Battle["frame"]["enemies"][number],heroId?:string){
   const z=b.spellZone,m=monster(b,a.id);
   const web=z?.name==="web"&&z.rounds>0&&b.frame.focus?.spellName===z.name&&
     footprint(z,b.position)&&coverBetween(b,z.center,b.position)!=="total";
@@ -89,6 +89,7 @@ function search(b:Battle,a:Battle["frame"]["enemies"][number]){
       if(hearing&&traits.includes("Keen Hearing and Smell"))keen=true;
     }
     if(ids.has("poisoned"))reasons.push("poisoned");
+    if(visibleFear(b,a,heroId))reasons.push("frightened");
   }
   const disadvantage=reasons.length>0;
   const mode=disadvantage===keen?"sum":keen?"high":"low";
@@ -131,9 +132,10 @@ export function scoutFeature(hero:Character,b:Battle,id:string,r:Roller){
     const favored=choices(hero,"favoredEnemy",1+Number(level>=6)+Number(level>=14)).includes(m.type);
     const name=["beast","plant","fey","giant","monstrosity"].includes(m.type)?"nature":
       ["undead","fiend","celestial"].includes(m.type)?"religion":"arcana";
-    const expert=familiar(hero,b),dis=active(b.frame.conditions).has("poisoned");
+    const expert=familiar(hero,b),fear=legacy(b)&&visibleFear(b,observer(b),hero.id);
+    const dis=active(b.frame.conditions).has("poisoned")||fear;
     const dc=10+Math.ceil(m.challengeRating/2);
-    const roll=r.roll("Recall · "+name+(favored?" · Favored Enemy":"")+(expert?" · Natural Explorer":""),
+    const roll=r.roll("Recall · "+name+(favored?" · Favored Enemy":"")+(expert?" · Natural Explorer":"")+(fear?" · frightened":""),
       20,favored===dis?1:2,getAbilityMod(hero.int)+skill(hero,name,expert),favored===dis?"sum":favored?"high":"low");
     effects["studied:"+target]=1;
     const list=(values:string[])=>values.join(", ")||"none";
@@ -155,7 +157,7 @@ export function scoutFeature(hero:Character,b:Battle,id:string,r:Roller){
   const penalty=!b.wild&&!!untrainedArmor(hero,b.rules.edition);
   const dis=penalty||ids.has("poisoned")||visibleFear(b,observer(b),hero.id)||/padded|scale mail|half plate|ring mail|chain mail|splint|^plate/i.test(armor);
   const bonus=(effects.camouflage??0)>=10?10:0;
-  const dc=Math.max(legacy(b)?1:15,...foes(b).map(a=>search(b,a)?.passive??0));
+  const dc=Math.max(legacy(b)?1:15,...foes(b).map(a=>search(b,a,hero.id)?.passive??0));
   const result=r.roll("Hide · Stealth"+(penalty?" · untrained armor":""),20,dis?2:1,getAbilityMod(hero.dex)+skill(hero,"stealth")+bonus,dis?"low":"sum");
   if(result.total<dc){log("Detected · Stealth "+result.total+" vs "+dc);return;}
   effects.hidden=result.total;

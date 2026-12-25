@@ -8,7 +8,7 @@ import {zoneEnter} from "./spellZones";
 import {footprint} from "./zoneRestraints";
 import {key,type Battle,type Frame} from "@shared/rulesEngine/battle";
 import {active,type createResolver} from "@shared/rulesEngine/resolution";
-import {observer,sees} from "./battleVision";
+import {observer,sees,approachesFear} from "./battleVision";
 import {friendlyArea,iceStormDamage} from "./areaDamage";
 import {mountActor,mountId,mountedHit} from "./mounted";
 import {fall,heroActor,hurtHero,monsterAttack,profile} from "./actorTurns";
@@ -52,7 +52,7 @@ function coldSafe(b:Battle,a:Actor){
 // Only flee a live grapple or Web. In the Inn Entangle's vines remain
 // attached until broken, so teleportation is no substitute for its check.
 // Search in fixed axial order, never by object-key or insertion order.
-export function escapeDestination(b:Battle,a:Actor,map:Record<string,number>):Hex|undefined{
+export function escapeDestination(b:Battle,a:Actor,map:Record<string,number>,heroId?:string):Hex|undefined{
   const z=b.spellZone;
   const caught=b.grip?.target===a.id&&active(a.conditions).has("grappled");
   const webbed=z?.name==="web"&&a.conditions.some(c=>c.id==="restrained"&&c.source==="inn-zone"&&c.duration!==0);
@@ -66,6 +66,7 @@ export function escapeDestination(b:Battle,a:Actor,map:Record<string,number>):He
   for(let dq=-6;dq<=6;dq++)for(let dr=-6;dr<=6;dr++){
     const p={q:a.position.q+dq,r:a.position.r+dr};
     if(hexDistance(p,a.position)>6||!map[key(p)]||taken.some(t=>key(t)===key(p)))continue;
+    if(b.rules.edition==="2014"&&approachesFear(b,a,a.position,p,heroId))continue;
     const distance=threats.length?Math.min(...threats.map(t=>hexDistance(t.position,p))):hexDistance(a.position,p);
     if(distance<=1||!sees(b,a,{id:"destination",conditions:[],position:p}))continue;
     if(z&&(["web","entangle"].includes(z.name)&&footprint(z,p)||

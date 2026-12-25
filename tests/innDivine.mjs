@@ -199,3 +199,37 @@ test("resuming a readied response never moves or attacks with an incapacitated e
   assert.equal(enemy.position.q,2);
   assert.ok(!events.some(e=>e.kind==="attack"));
 });
+
+import {visibleFear,approachesFear} from "../server/battleVision.ts";
+test("2014 Aura of Courage prevents War Drums fear only from paladin level 10 while conscious",()=>{
+  for(const [paladin,edition,immune] of [[9,"2014",false],[10,"2014",true],[10,"2024",false]]){
+    const b=fixture("ironclad-warlord");
+    b.rules.edition=edition;
+    const pc={...hero,level:12,classFeatures:{classLevels:{fighter:12-paladin,paladin}}};
+    const events=act(b,"end",1,pc);
+    assert.equal(events.some(e=>e.message?.includes("Aura of Courage")),immune);
+    assert.equal(b.frame.conditions.some(c=>c.id==="frightened"),!immune);
+  }
+});
+test("Courage checks current distance and consciousness without deleting the fear effect",()=>{
+  for(const level of [10,17,18]){
+    const b=fixture(),ally=companion(b),paladin={...hero,class:"paladin",level};
+    const r=createResolver(()=>1),radius=level===18?6:2;
+    b.frame.enemies[0].position={q:radius+3,r:0};
+    ally.position={q:radius,r:0};
+    ally.conditions=[status("frightened","e")];
+    const save=()=>partySave(b,paladin,r,ally.id,"Ally","wis",0,20,ally.conditions,0,undefined,"frightened");
+    assert.equal(save(),true);
+    assert.equal(r.events.some(e=>e.sides===20),false);
+    assert.equal(visibleFear(b,ally),false);
+    assert.equal(approachesFear(b,ally,ally.position,{q:radius+1,r:0}),false);
+    ally.position={q:radius+1,r:0};
+    assert.equal(visibleFear(b,ally),true);
+    assert.equal(save(),false);
+    ally.position={q:radius,r:0};
+    b.frame.conditions=[status("unconscious")];
+    assert.equal(save(),false);
+    assert.equal(visibleFear(b,ally),true);
+    assert.deepEqual(ally.conditions,[status("frightened","e")]);
+  }
+});

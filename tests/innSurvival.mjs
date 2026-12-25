@@ -86,3 +86,39 @@ test("lair damage breaks stability, adds failures and gives unconscious targets 
   assert.equal(b.deathSaves.player.failures,2);
   assert.deepEqual(b.deathSaves[a.id],fallen(0,1));
 });
+
+const frightened=source=>({id:"frightened",name:"Frightened",duration:2,source});
+const blind={id:"blinded",name:"Blinded",duration:2,source:"spell"};
+test("2014 grapple, escape and shove check fear from each participant's own sight",()=>{
+  for(const kind of ["grapple","escape","shove"]){
+    for(const blindHero of [true,false]){
+      const b=fixture(),enemy=b.frame.enemies[0];
+      b.frame.conditions.push(frightened(enemy.id));
+      enemy.conditions.push(frightened(hero.id));
+      (blindHero?b.frame:enemy).conditions.push({...blind});
+      if(kind==="escape")b.frame.conditions.push({id:"grappled",name:"Grappled",duration:-1,source:enemy.id});
+      const command=kind==="escape"?{kind}:kind==="grapple"?{kind,target:enemy.id}:{kind,mode:"prone",target:enemy.id};
+      const rolls=act(b,command).filter(e=>e.kind==="roll"&&/Athletics|Acrobatics/.test(e.name));
+      assert.deepEqual(rolls.map(e=>e.faces.length),blindHero?[1,2]:[2,1]);
+      assert.ok(b.frame.conditions.some(c=>c.id==="frightened"));
+    }
+  }
+});
+
+test("2014 first aid uses the healer's sight and still respects poison and 2024 preview",()=>{
+  for(const [edition,blinded,poisoned,dice] of [
+    ["2014",false,false,2],["2014",true,false,1],["2014",true,true,2],["2024",true,false,2]
+  ]){
+    const b=fixture(),target=companion(b);
+    b.rules.edition=edition;
+    target.currentHp=0;
+    b.frame.conditions.push(frightened("e"));
+    if(blinded)b.frame.conditions.push({...blind});
+    if(poisoned)b.frame.conditions.push({id:"poisoned",name:"Poisoned",source:"trap",duration:1});
+    const faces=[12,2];
+    const {events}=advanceBattle(b,map,hero,{kind:"stabilize",target:target.id},()=>faces.shift());
+    assert.equal(events.find(e=>e.kind==="roll"&&e.name.includes("Medicine")).faces.length,dice);
+    assert.equal(dying(b,target.id),dice===2);
+    assert.ok(b.frame.action);
+  }
+});

@@ -55,7 +55,7 @@ export function finishSaves(b:Battle,hero:Character,die:Die,events:Trace){
     const skill=skills?.medicine??skills?.Medicine;
     const bonus=npc?getAbilityMod(stats(npc.class,npc.level).wis):
       getAbilityMod(hero.wis)+getProficiencyBonus(hero.level)*(skill?.expertise?2:skill?.proficient?1:0);
-    stabilize(b,r,turn.name,needsAid()!,bonus,a.conditions);
+    stabilize(b,r,turn.name,needsAid()!,bonus,a,hero.id);
   }
   if(dead(b,"player")&&b.phase==="won")b.phase="lost";
   events.push(...r.events);

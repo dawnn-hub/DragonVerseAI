@@ -91,3 +91,49 @@ for(const key of ["str","dex","con","int","wis","cha"]){
   assert.equal(engine.save("Mara",key,0,12,penalties),key!=="str"&&key!=="dex");
 }
 console.log("Armor training from class, multiclass, subclass, ancestry, feats and explicit grants passed");
+
+import test from "node:test";
+import {advanceBattle} from "../server/battleEngine.ts";
+import {approachesFear,observer} from "../server/battleVision.ts";
+const floor={"0,0":5,"1,0":5,"2,0":5,"3,0":5,"0,1":5,"1,1":5,"-1,0":5};
+function afraid(){
+  const actors=[["near",-1],["source",3]].map(([id,q])=>({
+    id,currentHp:30,temporaryHp:0,conditions:[],position:{q,r:0}
+  }));
+  return {id:"test",phase:"player",revision:0,round:1,levels:[6],maxHp:30,position:{q:0,r:0},movement:0,slots:0,
+    rules:{edition:"2014",flanking:false,autoDodge:false},
+    frame:{hp:30,temp:0,action:false,bonus:false,conditions:[{...status("frightened"),source:"source"}],party:[],enemies:actors},
+    monsters:actors.map(a=>({id:a.id,name:a.id,template:"goblin",ac:12,maxHp:30})),
+    initiative:{currentIndex:0,combatants:[{id:"player",type:"player",name:"Mara",isActive:true},
+      ...actors.map(a=>({id:a.id,type:"enemy",name:a.id,isActive:true}))]}};
+}
+test("2014 attacks test the fear source separately from the visible target, including after a reload",()=>{
+  for(const scenario of ["visible","hidden","expired","defeated","poison","preview"]){
+    const b=afraid(),source=b.frame.enemies[1];
+    if(["hidden","poison","preview"].includes(scenario))source.conditions=[status("invisibility")];
+    if(scenario==="preview")b.rules.edition="2024";
+    if(scenario==="poison")b.frame.conditions.push(status("poisoned"));
+    if(scenario==="expired")b.frame.conditions[0].duration=0;
+    if(scenario==="defeated")source.currentHp=0;
+    const restored=JSON.parse(JSON.stringify(b));
+    const result=advanceBattle(restored,floor,armed("Dagger"),{kind:"strike",target:"near"},()=>1);
+    const attack=result.events.find(e=>e.sides===20);
+    assert.equal(attack.faces.length,["visible","poison","preview"].includes(scenario)?2:1,scenario);
+    assert.equal(attack.name.includes("frightened"),["visible","preview"].includes(scenario),scenario);
+    assert.deepEqual(restored.frame.conditions,b.frame.conditions);
+  }
+});
+test("a hidden fear source still prevents approach without consuming any movement or dice",()=>{
+  const b=afraid(),pc=armed("Dagger");
+  b.frame.enemies[1].conditions=[status("invisibility")];
+  const snapshot=structuredClone(b),noDice=()=>assert.fail("unexpected roll");
+  assert.throws(()=>advanceBattle(b,floor,pc,{kind:"move",to:{q:1,r:0}},noDice),/Frightened/);
+  assert.deepEqual(b,snapshot);
+  b.disengaged=true;
+  advanceBattle(b,floor,pc,{kind:"move",to:{q:0,r:1}},noDice);
+  assert.equal(b.movement,5);
+  assert.equal(approachesFear(b,observer(b),b.position,{q:1,r:1}),true);
+  b.frame.conditions[0].duration=0;
+  advanceBattle(b,floor,pc,{kind:"move",to:{q:1,r:1}},noDice);
+  assert.equal(b.movement,10);
+});

@@ -45,7 +45,7 @@ export const attacksPerAction=attackCount;
 
 export function resolveStrike(character:Character,input:StrikeInput,liveDie:Die,usedSneak:boolean,opportunity=false,cover:0|2|5=0,
   applyDamage?:(r:ReturnType<typeof createResolver>,parts:Part[],options:DamageOptions,melee?:boolean)=>{hp:number;temporaryHp:number},
-  vision?:{loadingShot?:boolean;mounted?:boolean;smaller?:boolean;mageShield?:(r:ReturnType<typeof createResolver>)=>boolean;reckless?:boolean;attackerSees:boolean;defenderSees:boolean;parry?:()=>void}):StrikeResult {
+  vision?:{fearVisible?:boolean;loadingShot?:boolean;mounted?:boolean;smaller?:boolean;mageShield?:(r:ReturnType<typeof createResolver>)=>boolean;reckless?:boolean;attackerSees:boolean;defenderSees:boolean;parry?:()=>void}):StrikeResult {
     const sheet=resolveCharacter(character);
   character=sheet.hero;
   const {enemy}=input;

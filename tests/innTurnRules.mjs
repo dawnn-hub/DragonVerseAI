@@ -272,3 +272,75 @@ test("a parked mount blocks a shove before rolls and a slowed shove spends the e
   assert.equal(b.frame.action,true);
   assert.throws(()=>act(b,{kind:"strike",target:"e"}),/spent/);
 });
+
+test("2014 fear blocks pursuit of a visible or unseen source, including a saved character id",()=>{
+  for(const [edition,source,invisible] of [["2014","pc",false],["2014","player",true],["2024","pc",false]]){
+    const b=fixture("wolf");
+    b.rules.edition=edition;
+    b.frame.enemies[0].position.q=3;
+    b.frame.enemies[0].conditions.push(status("frightened",source));
+    if(invisible)b.frame.conditions.push(status("invisibility"));
+    act(b,"end");
+    const loaded=JSON.parse(JSON.stringify(b));
+    const events=act(loaded,"advance");
+    assert.equal(loaded.frame.enemies[0].position.q,edition==="2014"?3:1);
+    assert.equal(events.some(e=>e.kind==="attack"),edition==="2024");
+  }
+});
+
+test("fear prevents closing but permits an attack from current range",()=>{
+  const b=fixture("goblin");
+  b.frame.enemies[0].position.q=3;
+  b.frame.enemies[0].conditions.push(status("frightened"));
+  act(b,"end");
+  const events=act(b,"advance");
+  assert.equal(b.frame.enemies[0].position.q,3);
+  assert.equal(events.some(e=>e.kind==="attack"),true);
+  assert.ok(events.some(e=>e.kind==="roll"&&e.name.includes("frightened")));
+});
+
+import {innParty} from "../shared/innParty.ts";
+import {hexDistance} from "../shared/combatAI.ts";
+test("a frightened fighter declines an out-of-range attack but can skirt the source to reach another foe",()=>{
+  for(const source of ["e","pc"]){
+    const npc=innParty(8).find(ally=>ally.class==="Fighter"),id="companion-"+npc.id;
+    const b=fixture();
+    const terrain={};
+    for(let q=-5;q<=2;q++)for(let r=-2;r<=2;r++)terrain[q+","+r]=5;
+    const ally={id,position:{q:2,r:0},currentHp:npc.maxHp,temporaryHp:0,conditions:[status("frightened",source)]};
+    b.frame.enemies[0].position.q=source==="pc"?-2:-5;
+    b.frame.party.push(ally);
+    b.partyResources[id]={used:{}};
+    b.initiative.combatants.splice(1,0,{id,type:"companion",initiative:21,isActive:true,name:npc.name});
+    act(b,"end");
+    const {events}=advanceBattle(b,terrain,hero,{kind:"advance"},()=>1);
+    const moves=events.flatMap(e=>{
+      const m=e.message?.match(/moves to (-?\d+),(-?\d+)/);
+      return m?[{q:Number(m[1]),r:Number(m[2])}]:[];
+    });
+    const origin=source==="pc"?b.position:b.frame.enemies[0].position;
+    let previous=hexDistance(origin,{q:2,r:0});
+    for(const p of moves){
+      const d=hexDistance(origin,p);
+      assert.ok(d>=previous);
+      previous=d;
+    }
+    assert.equal(moves.length>0,source==="pc");
+    assert.equal(events.some(e=>e.kind==="attack"),source==="pc");
+    if(source==="pc")assert.equal(hexDistance(ally.position,b.frame.enemies[0].position),1);
+  }
+});
+
+test("resuming a readied prompt checks fear before a queued step and rechecks weapon reach",()=>{
+  const b=fixture("wolf");
+  b.phase="reaction";b.initiative.currentIndex=1;
+  const enemy=b.frame.enemies[0];
+  enemy.position.q=2;
+  enemy.conditions.push(status("frightened",hero.id));
+  b.opportunity={readied:true,mover:"e",name:"Wolf",path:[{q:1,r:0}],target:"player",weapon:"Unarmed strike"};
+  const events=act(b,{kind:"opportunity",choice:"pass"});
+  assert.equal(enemy.position.q,2);
+  assert.ok(!events.some(e=>e.kind==="attack"));
+  assert.equal(b.opportunity,undefined);
+  assert.equal(b.phase,"player");
+});

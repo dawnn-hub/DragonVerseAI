@@ -48,7 +48,7 @@ export function effectiveAC(base:number,list:Status[]=[],mageBase=base){
 export type Attack={
   actor:string;target:string;weapon:string;ac:number;mods:Modifier[];
   attacker?:Status[];defender?:Status[];close:boolean;advantages?:string[];disadvantages?:string[];
-  inspire?:(needed:number)=>number;parry?:()=>void;castShield?:()=>boolean;attackerSees?:boolean;defenderSees?:boolean;
+  inspire?:(needed:number)=>number;parry?:()=>void;castShield?:()=>boolean;attackerSees?:boolean;defenderSees?:boolean;fearVisible?:boolean;
   mageBase?:number;cover?:0|2|5;criticalAt?:number;reaction?:"shield"|"uncanny_dodge";ignoresBlur?:boolean;
 };
 export type DamageOptions={silvered?:boolean;reduce?:(amount:number)=>number;greatWeapon?:boolean;savage?:number;brutal?:number;onDamage?:(type:string)=>void;critical?:boolean;half?:boolean;uncanny?:boolean;flat?:Modifier[]};
@@ -86,6 +86,7 @@ export function createResolver(die:Die, rules:Rules=defaults) {
   }
   function attack(a:Attack){
     const own=active(a.attacker), target=active(a.defender);
+    if(rules.edition==="2014"&&a.fearVisible===false)own.delete("frightened");
     const good=[...(a.advantages??[])],bad=[...(a.disadvantages??[])];
     const unseen=(s:Set<string>)=>!s.has("faerie_fire")&&["invisible","invisibility","greater_invisibility"].some(k=>s.has(k));
     const attackerSees=a.attackerSees??(!own.has("blinded")&&!own.has("blindness")&&!unseen(target));

@@ -9,7 +9,7 @@ import type {Character} from "@shared/schema";
 import {enemyCounter} from "./counterspell";
 import {reveal} from "./opportunity";
 import {hasMetamagic} from "./battleSpells";
-import {observer,sees} from "./battleVision";
+import {observer,sees,approachesFear} from "./battleVision";
 
 export function stepSources(hero:Character,b:Battle){
   if(!b.wild&&untrainedArmor(hero,b.rules.edition))return [];
@@ -44,6 +44,12 @@ export function mistyStep(hero:Character,b:Battle,map:Record<string,number>,c:Ex
   const verbal=!meta&&!componentless;
   if(!history||f.bonus||f.raging||(verbal&&ids.has("silenced")))throw new RangeError("Cannot cast Misty Step now");
   const distance=hexDistance(b.position,c.to);
+  // Inn ruling for 2014, by analogy with Sage Advice on Compelled Duel.
+  // A voluntary teleport chooses an endpoint, without traversing intervening spaces.
+  if(b.rules.edition==="2014"&&approachesFear(b,observer(b),b.position,c.to,hero.id))
+    throw new RangeError("Misty Step cannot move closer to the source of your fear");
+  if(b.rules.edition==="2014"&&b.mount?.hp&&key(b.mount.position)===key(c.to))
+    throw new RangeError("A mount occupies that space");
   if(!distance||distance>6||!map[key(c.to)]||[...f.enemies,...f.party].some(t=>key(t.position)===key(c.to))||
     !sees(b,observer(b),{id:"destination",position:c.to,conditions:[]}))
     throw new RangeError("Choose a visible, open space within 30 feet");

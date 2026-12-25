@@ -18,7 +18,7 @@ import {declareAttack,abilityChoices} from "@shared/rulesEngine/abilities";
 import {finishSaves} from "./partyRecovery";
 import {defeated} from "./firstAid";
 import {getRacialTraits,RACE_DARKVISION} from "@shared/schema";
-import {syncSight,attackVision,observer,threatens} from "./battleVision";
+import {approachesFear,syncSight,syncCourage,attackVision,observer,threatens} from "./battleVision";
 import {weaponHit,finishHit} from "./divineSmite";
 import {rangedTrigger,reactionWeapon,reveal} from "./opportunity";
 import {specialAttack} from "./shove";
@@ -174,6 +174,7 @@ export function createBattle(hero:Character,input:Setup,die:Die){
     initiative:{combatants,currentIndex:0,roundNumber:1,isPlayerTurn:player,turnPhase:"movement"},
     frame:{hp,temp:0,raging:false,conditions:pc.conditions,action:false,bonus:false,enemies,party}};
   syncSight(battle,hero);
+  syncCourage(battle,hero);
   const controller=encounterBoss(battle,terrain,hero,roller);
   controller?.beforeTurn();
   controller?.phases();
@@ -222,6 +223,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
   const raw=hero,sheet=resolveCharacter(raw);
   hero=sheet.hero;
   syncSight(b,hero);
+  syncCourage(b,hero);
   const f=b.frame;
   if(b.rules.edition==="2014"&&sheet.feats.has("mobile")&&b.phase==="player")b.mobileTargets??=[];
   else if(!sheet.feats.has("mobile")||b.rules.edition!=="2014")delete b.mobileTargets;
@@ -339,7 +341,11 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
         const costs=extra||mobile?Object.fromEntries(Object.entries(ground).map(([k,v])=>[k,v?(mobile?5:v)+extra:0])):ground;
         const occupied=[...f.enemies.filter(e=>stillFighting(b,e)),...allies].map(e=>e.position);
         if(b.mount?.hp&&!b.mount.riding)occupied.push(b.mount.position);
-        const path=route(b.position,c.to,costs,occupied,speed-b.movement,(from,to)=>crossesForce(b,from,to));
+        const walker=observer(b);
+        const afraid=b.rules.edition==="2014"&&ids.has("frightened");
+        requireRule(!afraid||!approachesFear(b,walker,b.position,c.to,hero.id),"Frightened · cannot approach the source of fear");
+        const path=route(b.position,c.to,costs,occupied,speed-b.movement,
+          (from,to)=>crossesForce(b,from,to)||afraid&&approachesFear(b,walker,from,to,hero.id));
         requireRule(path,"Blocked route or insufficient movement");
         b.walk=path.path;
         events=walkHero(b,terrain,hero,die);

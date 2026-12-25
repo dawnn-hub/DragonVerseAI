@@ -1,6 +1,6 @@
 import {hexDistance} from "@shared/combatAI";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
-import {illumination,obscures,crossesVoid,terrainCover,crossesForce,visible,litOrInRange,spellLight} from "@shared/rulesEngine/cover";
+import {coverBetween,illumination,obscures,crossesVoid,terrainCover,crossesForce,visible,litOrInRange,spellLight} from "@shared/rulesEngine/cover";
 import {active,cannotAct} from "@shared/rulesEngine/resolution";
 import type {Character} from "@shared/schema";
 import {resolveCharacter} from "@shared/rulesEngine/character";
@@ -90,21 +90,48 @@ export function searchSense(b:Battle,from:Actor,to:Actor){
   return light==="dark"||light==="dim"&&!darkvision?"dim":"clear";
 }
 
-// Fear affects ability checks only while its source is in sight. This
-// does not end the condition or lift the restriction on approaching it.
+export function syncCourage(b:Battle,hero:Character){
+  const level=resolveCharacter(hero).levels.paladin;
+  if(b.rules.edition==="2014"&&level>=10)b.courageRange=level>=18?30:10;
+  else delete b.courageRange;
+}
+
+// Range and consciousness can change during a single command. Suppression
+// leaves existing effects intact if a creature later moves out of the aura.
+export function courage(b:Battle,a:Actor){
+  if(!b.courageRange||b.rules.edition!=="2014"||!b.frame.hp||active(b.frame.conditions).has("unconscious"))return false;
+  return a.id==="player"||b.frame.party.some(x=>x.id===a.id)&&
+    hexDistance(b.position,a.position)*5<=b.courageRange&&coverBetween(b,b.position,a.position)!=="total";
+}
+
+// Keep the condition even when the source falls out of sight. Checks and
+// attacks need sight, but voluntary movement still cannot close the gap.
+function fearSource(b:Battle,source:string,heroId?:string):Actor|undefined{
+  const id=source==="inn-boss:War Drums"?b.boss?.id:source;
+  if(!id)return;
+  if(id==="player"||id===heroId)return b.frame.hp>0?observer(b):undefined;
+  return b.frame.enemies.find(a=>a.id===id&&a.currentHp>0)??b.frame.party.find(a=>a.id===id&&a.currentHp>0);
+}
+
 export function visibleFear(b:Battle,from:Actor,heroId?:string){
   return from.conditions.some(c=>{
     if(c.id.toLowerCase()!=="frightened"||c.duration===0)return false;
-    if(b.rules.edition!=="2014")return true;
-    const id=c.source==="inn-boss:War Drums"?b.boss?.id:c.source;
-    if(!id||id===from.id)return false;
-    if(id==="player"||id===heroId)return from.id!=="player"&&b.frame.hp>0&&sees(b,from,observer(b));
-    const source=[...b.frame.enemies,...b.frame.party].find(a=>a.id===id);
-    return !!source?.currentHp&&sees(b,from,source);
+    if(b.rules?.edition!=="2014")return true;
+    const source=fearSource(b,c.source,heroId);
+    return !!source&&source.id!==from.id&&!courage(b,from)&&sees(b,from,source);
   });
 }
 
-export function attackVision(b:Battle,from:Actor,to:Actor){
+export function approachesFear(b:Battle,actor:Actor,from:Actor["position"],to:Actor["position"],heroId?:string){
+  return actor.conditions.some(c=>{
+    if(c.id.toLowerCase()!=="frightened"||c.duration===0)return false;
+    if(b.rules?.edition!=="2014"&&c.source!=="inn-boss:War Drums")return false;
+    const source=fearSource(b,c.source,heroId);
+    return !!source&&source.id!==actor.id&&!courage(b,{...actor,position:from})&&hexDistance(to,source.position)<hexDistance(from,source.position);
+  });
+}
+
+export function attackVision(b:Battle,from:Actor,to:Actor,heroId?:string){
   const captain=b.monsters.some(m=>m.id===to.id&&m.template==="bandit_captain");
   const parry=captain&&!b.spentReactions?.includes(to.id)?()=>{
     (b.spentReactions??=[]).push(to.id);
@@ -114,7 +141,7 @@ export function attackVision(b:Battle,from:Actor,to:Actor){
   const size=target&&MONSTER_REGISTRY[target.template]?.size;
   const smaller=!!mount&&!!size&&(size==="Tiny"||size==="Small"||mount.large&&size==="Medium");
   const senses=perception(b,from,to);
-  return {mounted:!!mount,smaller,attackerSees:sees(b,from,to,senses),defenderSees:sees(b,to,from),parry,
+  return {mounted:!!mount,smaller,fearVisible:visibleFear(b,from,heroId),attackerSees:sees(b,from,to,senses),defenderSees:sees(b,to,from),parry,
     ignoresBlur:b.rules?.edition==="2014"&&(senses.blindsight||senses.trueSight)};
 }
 

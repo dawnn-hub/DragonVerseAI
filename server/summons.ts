@@ -8,7 +8,7 @@ import type {Character,ClassFeatures} from "@shared/schema";
 import {charmedBy,key,reachable,stillFighting,type Battle,type Command,type Frame} from "@shared/rulesEngine/battle";
 import {coverBetween,crossesForce,requirePath} from "@shared/rulesEngine/cover";
 import {active,cannotAct,type createResolver,type Trace} from "@shared/rulesEngine/resolution";
-import {attackVision,observer,sees} from "./battleVision";
+import {approachesFear,attackVision,observer,sees} from "./battleVision";
 import {mageShield} from "./counterspell";
 import {monsterDamage} from "./monsterDamage";
 import {spikeTerrain,zoneEnter} from "./spellZones";
@@ -26,10 +26,6 @@ const log=(events:Trace,message:string)=>events.push({kind:"effect",message});
 function allies(b:Battle){
   const mount=mountActor(b);
   return mount?[...b.frame.party,mount]:b.frame.party;
-}
-function fearSource(b:Battle,source:string){
-  const id=source==="inn-boss:War Drums"?b.boss?.id:source;
-  return b.frame.enemies.find(e=>e.id===id&&e.currentHp>0);
 }
 export const summonName=(b:Battle,id:string)=>b.initiative.combatants.find(t=>t.id===id)?.name??form(b).name;
 
@@ -170,16 +166,9 @@ export function summonStrike(b:Battle,hero:Character,a:Actor,t:Actor,r:Engine,we
   const m=form(b),def=b.monsters.find(x=>x.id===t.id)!;
   const pack=m.knockdown&&[...allies(b),{...observer(b),currentHp:b.frame.hp}].some(x=>x.id!==a.id&&x.currentHp>0&&
     !cannotAct(active(x.conditions))&&hexDistance(x.position,t.position)===1);
-  // Fear penalizes attacks only while its source is visible. Keep the
-  // actual condition for movement restrictions and subsequent attacks.
-  const attacker=a.conditions.filter(c=>{
-    if(c.id!=="frightened")return true;
-    const source=fearSource(b,c.source);
-    return !source||sees(b,a,source);
-  });
   const hit=r.attack({...attackVision(b,a,t),castShield:()=>mageShield(b,hero,t,r),
     actor:summonName(b,a.id),weapon:weapon.name,target:def.name,ac:def.ac,close:true,
-    mods:[{name:"Attack",value:weapon.toHit}],attacker,defender:t.conditions,
+    mods:[{name:"Attack",value:weapon.toHit}],attacker:a.conditions,defender:t.conditions,
     advantages:[...(pack?["Pack Tactics"]:[]),...consumeHelp(b,a.id,t.id)],inspire:inspiration(b,a,r)});
   a.conditions=a.conditions.filter(c=>c.id!=="invisibility");
   if(!hit.hit)return;
@@ -257,9 +246,7 @@ export function summonTurn(b:Battle,map:Record<string,number>,hero:Character,a:A
     if(goals.size){
       // Frightened creatures may still move laterally or away. Evaluate every
       // edge of the detour, even when the source is out of sight.
-      const fears=a.conditions.filter(c=>c.id==="frightened"&&c.duration!==0).map(c=>fearSource(b,c.source));
-      const blockedEdge=(from:Hex,to:Hex)=>crossesForce(b,from,to)||
-        fears.some(source=>!source||hexDistance(source.position,to)<hexDistance(source.position,from));
+      const blockedEdge=(from:Hex,to:Hex)=>crossesForce(b,from,to)||approachesFear(b,a,from,to,hero.id);
       for(const cell of reachable(a.position,terrain,occupied,index?speed:Infinity,blockedEdge)){
         if(!goals.has(key(cell.pos)))continue;
         const dashing=cell.cost>speed;

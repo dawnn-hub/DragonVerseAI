@@ -1,3 +1,4 @@
+import {observer,visibleFear} from "./battleVision";
 import {createInitialDeathSaveState} from "@shared/combat";
 import {hexDistance} from "@shared/combatAI";
 import {getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
@@ -27,10 +28,9 @@ export function defeated(b:Battle){
     b.frame.party.every(a=>b.summons?.ids.includes(a.id)||!a.currentHp&&!dying(b,a.id)));
 }
 
-export function stabilize(b:Battle,r:Engine,actor:string,target:Actor,bonus:number,conditions:Frame["conditions"]){
+export function stabilize(b:Battle,r:Engine,actor:string,target:Actor,bonus:number,from:ReturnType<typeof observer>,heroId:string){
   const name=b.initiative.combatants.find(a=>a.id===target.id)!.name;
-  const ids=active(conditions);
-  const disadvantage=["poisoned","frightened"].some(key=>ids.has(key));
+  const disadvantage=active(from.conditions).has("poisoned")||visibleFear(b,from,heroId);
   const result=r.roll(actor+" · Medicine → "+name,20,disadvantage?2:1,bonus,disadvantage?"low":"sum");
   const success=result.total>=10;
   r.events.push({kind:"effect",message:result.total+" vs DC 10 · "+name+(success?" is stable at 0 HP":" is still dying")});
@@ -46,7 +46,7 @@ export function tendCompanion(b:Battle,hero:Character,id:string,r:Engine){
   const skills=(hero.skills??{}) as Record<string,{proficient?:boolean;expertise?:boolean}>;
   const medicine=skills.medicine??skills.Medicine;
   const bonus=getAbilityMod(hero.wis)+(medicine?.expertise?2:medicine?.proficient?1:0)*getProficiencyBonus(hero.level);
-  stabilize(b,r,hero.name,target,bonus,b.frame.conditions);
+  stabilize(b,r,hero.name,target,bonus,observer(b),hero.id);
   b.frame.action=true;
 }
 

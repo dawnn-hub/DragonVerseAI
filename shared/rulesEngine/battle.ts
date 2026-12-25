@@ -106,6 +106,7 @@ export type Battle={
     claimId:string;defeatedEnemies:string[];
     xpBreakdown:{totalXp:number;partySize:number;xpPerMember:number;monsterXp:{name:string;xp:number}[]};
   };
+  courageRange?:10|30;
   sight?:import("./cover").SightMap;
   speed?:number;
   dashes?:number;

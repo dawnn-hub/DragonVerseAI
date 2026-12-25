@@ -9,7 +9,7 @@ import {resolveCharacter} from "@shared/rulesEngine/character";
 import {bossTurn,currentPhase,expireBossEffects,legendaryHit} from "./innBossTurns";
 import {stopFocus} from "./battleSpells";
 import {claws,endClaws} from "./ghoul";
-import {attackVision,sees,threatens} from "./battleVision";
+import {approachesFear,attackVision,sees,threatens} from "./battleVision";
 import {monsterDamage,regenerate} from "./monsterDamage";
 import {release,tryEscape,grabProneHero} from "./grapple";
 import {offerRebuke,rebuke} from "./rebuke";
@@ -153,25 +153,30 @@ export function defenses(b:Battle,hero:Character){
   return [...conditions,...(!b.wild&&untrainedArmor(hero,b.rules.edition)?[tag("armor_penalty")]:[]),
     ...(f.dodge&&currentSpeed(b)>0?[tag("dodge")]:[]),...(f.raging?[tag("rage")]:[])];
 }
-function pursuit(b:Battle,map:Terrain,a:Actor,t:Actor,speed:number){
+function pursuit(b:Battle,map:Terrain,a:Actor,t:Actor,speed:number,heroId:string){
   const ids=active(a.conditions);
   if(ids.has("grappled")||ids.has("restrained"))return [];
   const occupied=[...partyTargets(b),...b.frame.enemies].filter(x=>stillFighting(b,x)&&x.id!==a.id);
-  return approach(a.position,t.position,map,occupied.map(x=>x.position),ids.has("slow")?speed/2:speed,(from,to)=>crossesForce(b,from,to)).steps;
+  // approach plans through the target's own hex, then drops that last
+  // step. A fear source may bar entry, but not a legal adjacent attack.
+  return approach(a.position,t.position,map,occupied.map(x=>x.position),ids.has("slow")?speed/2:speed,
+    (from,to)=>crossesForce(b,from,to)||b.rules.edition==="2014"&&key(to)!==key(t.position)&&
+      approachesFear(b,a,from,to,heroId)).steps;
 }
 
 // Seek the cheapest firing position before falling back to pursuit. Check
 // actual movement one step at a time so moving to fire can still provoke.
-function firingPath(b:Battle,map:Terrain,a:Actor,t:Actor,speed:number,range:number){
+function firingPath(b:Battle,map:Terrain,a:Actor,t:Actor,speed:number,range:number,heroId:string){
   const ids=active(a.conditions);
   if(ids.has("grappled")||ids.has("restrained"))return [];
   const occupied=[...partyTargets(b),...b.frame.enemies].filter(x=>stillFighting(b,x)&&x.id!==a.id);
   if(range>5){
-    for(const cell of reachable(a.position,map,occupied.map(x=>x.position),ids.has("slow")?speed/2:speed,(from,to)=>crossesForce(b,from,to))){
+    for(const cell of reachable(a.position,map,occupied.map(x=>x.position),ids.has("slow")?speed/2:speed,
+      (from,to)=>crossesForce(b,from,to)||b.rules.edition==="2014"&&approachesFear(b,a,from,to,heroId))){
       if(hexDistance(cell.pos,t.position)*5<=range&&coverBetween(b,cell.pos,t.position)!=="total")return cell.path;
     }
   }
-  return pursuit(b,map,a,t,speed);
+  return pursuit(b,map,a,t,speed,heroId);
 }
 function blocked(b:Battle,a:Actor,t:Actor){
   return coverBetween(b,a.position,t.position)==="total";
@@ -204,9 +209,7 @@ function stepPastMonsters(b:Battle,hero:Character,mover:Actor,next:Actor["positi
 }
 
 function fearsApproach(b:Battle,a:Actor,next:Actor["position"]){
-  if(!a.conditions.some(c=>c.source==="inn-boss:War Drums"))return false;
-  const boss=b.frame.enemies.find(x=>x.id===b.boss?.id);
-  return boss&&boss.currentHp>0&&hexDistance(next,boss.position)<hexDistance(a.position,boss.position);
+  return approachesFear(b,a,a.position,next);
 }
 export function walkHero(b:Battle,map:Terrain,hero:Character,die:Die){
   const r=createResolver(die,{...defaults,...b.rules});
@@ -214,7 +217,7 @@ export function walkHero(b:Battle,map:Terrain,hero:Character,die:Die){
     const next=b.walk[0];
     if(crossesForce(b,b.position,next))break;
     if(fearsApproach(b,heroActor(b),next)){
-      effect(r,"War Drums prevent moving closer to the Warlord");break;
+      effect(r,"Frightened · cannot approach the source of fear");break;
     }
     if(!stepPastMonsters(b,hero,heroActor(b),next,r))break;
     const cost=(mobileDash(b)?5:spikeCost(b,next,map[key(next)]))+(active(b.frame.conditions).has("prone")?5:0)+dragCost(b);
@@ -251,7 +254,9 @@ export function walkHero(b:Battle,map:Terrain,hero:Character,die:Die){
 function moveEnemy(b:Battle,hero:Character,a:Actor,t:Actor,path:Actor["position"][],r:Engine,passed=false){
   if(!a.currentHp||cannotAct(active(a.conditions)))return;
   for(let i=0;i<path.length;i++){
-    if(active(a.conditions).has("restrained")||crossesForce(b,a.position,path[i]))break;
+    // Revalidate saved paths before provoking, even after a readied spell.
+    if(active(a.conditions).has("restrained")||crossesForce(b,a.position,path[i])||
+      b.rules.edition==="2014"&&!b.effects?.fleeing&&approachesFear(b,a,a.position,path[i],hero.id))break;
     if(b.effects?.fleeing&&!active(a.conditions).has("turned"))return;
     if(!(passed&&i===0)&&offerStrike(b,hero,heroActor(b),a,path.slice(i),t.id,r))return;
     companionReactions(b,a,path[i],heroActor(b),r,hero);
@@ -395,8 +400,8 @@ function enemyTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
   const threatened=targets.some(x=>threatens(b,x,a));
   const closeIn=threatened&&distance(a,target)>5&&m.attacks.some(w=>w.range.type==="melee");
   const range=Math.max(5,...m.attacks.filter(w=>w.damage!=="0").map(w=>w.range.normal));
-  const steps=closeIn?pursuit(b,map,a,target,speed):inRange&&!blocked(b,a,target)?[]:
-    firingPath(b,map,a,target,speed,range);
+  const steps=closeIn?pursuit(b,map,a,target,speed,hero.id):inRange&&!blocked(b,a,target)?[]:
+    firingPath(b,map,a,target,speed,range,hero.id);
   moveEnemy(b,hero,a,target,zonePath(b,a.id,steps,map,active(a.conditions).has("slow")?speed/2:speed),r);
 }
 
@@ -467,7 +472,7 @@ export function monsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapo
   if(b.rules.edition==="2024"&&b.grip?.target===a.id&&!player)disadvantages.push("grappled");
   if(ranged&&targets.some(x=>threatens(b,x,a)))disadvantages.push("close range");
   if(ranged&&distance(a,target)>weapon.range.normal)disadvantages.push("long range");
-  const hit=r.attack({...attackVision(b,a,target),actor:m.name,target:nameOf(b,target),weapon:weapon.name,close,cover,
+  const hit=r.attack({...attackVision(b,a,target,hero.id),actor:m.name,target:nameOf(b,target),weapon:weapon.name,close,cover,
     ac:player?(wildAC(b)??calculateAC(hero,b.rules.edition)):target.id===mountId?mountedAC(b):profile(b,target).ac,
     mageBase:player?13+getAbilityMod(hero.dex):undefined,
     attacker:a.conditions,defender:[...(player?defenses(b,hero):target.conditions),...(!target.currentHp?[tag("unconscious")]:[])],
@@ -546,7 +551,7 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
   if(rescue){
     const template=NPC_CLASS_TEMPLATES[cls];
     const wis=template?getScaledAbilityScores(template.baseStats,template.primaryAbility,npc.level).wis:10;
-    stabilize(b,r,npc.name,rescue,getAbilityMod(wis),a.conditions);
+    stabilize(b,r,npc.name,rescue,getAbilityMod(wis),a,hero.id);
     return;
   }
   const speed=stand(a.conditions,npc.name,r)?15:30;
@@ -560,8 +565,8 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
     const monster=MONSTER_REGISTRY[def.template];
     const range=cls==="ranger"?150:cls==="wizard"?120:cls==="cleric"?60:5;
     if(!i&&(distance(a,t)>range||blocked(b,a,t))){
-      for(const next of zonePath(b,a.id,firingPath(b,map,a,t,speed,range),map,active(a.conditions).has("slow")?speed/2:speed)){
-        if(fearsApproach(b,a,next))break;
+      for(const next of zonePath(b,a.id,firingPath(b,map,a,t,speed,range,hero.id),map,active(a.conditions).has("slow")?speed/2:speed)){
+        if(approachesFear(b,a,a.position,next,hero.id))break;
         if(!stepPastMonsters(b,hero,a,next,r))return;
         const prior=a.position;
         a.position=next;
@@ -600,7 +605,7 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
       }
       parts[0]={name:npc.name+" · Magic Missile",type:"force",magic:true,dice:(tier+2)+"d4+"+(tier+2)};
     }else{
-      const vision=attackVision(b,a,t);
+      const vision=attackVision(b,a,t,hero.id);
       const attack=r.attack({...vision,castShield:()=>mageShield(b,hero,t,r),parry:ranged?undefined:vision.parry,actor:npc.name,target:def.name,weapon:weapon.name,ac:def.ac,close,cover,
         mods:[{name:"Attack",value:weapon.toHit}],inspire:inspiration(b,a,r),attacker:a.conditions,defender:t.conditions,
         advantages:[...consumeHelp(b,a.id,t.id),...(ranged?[]:flank(b,a,t,allies))],disadvantages:ranged&&f.enemies.some(e=>threatens(b,e,a))?["close range"]:[]});
@@ -618,6 +623,7 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
 
 export function encounterBoss(b:Battle,map:Terrain,hero:Character,r:Engine){
   return bossTurn(b,map,r,{
+    heroId:hero.id,
     targets:()=>[heroActor(b),...b.frame.party],
     gustMount:path=>{
       if(!mountedSave(b,hero,r,"str",15,0))mountedPush(b,hero,r,path,(id,prior)=>zoneEnter(b,hero,r,id,prior));

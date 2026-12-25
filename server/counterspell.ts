@@ -168,7 +168,7 @@ export function escapeMage(b:Battle,hero:Character,a:Actor,map:Record<string,num
   const key="mage:"+a.id+":step",ids=active(a.conditions);
   if(b.effects?.[key]!==undefined||cannotAct(ids)||ids.has("slow")||ids.has("silenced")||
     ids.has("charmed")||ids.has("turned")||ids.has("surprised"))return false;
-  const center=escapeDestination(b,a,map);
+  const center=escapeDestination(b,a,map,hero.id);
   if(!center)return false;
   (b.effects??={})[key]=b.round;
   return declareCast(b,hero,a,{spell:"Misty Step",tier:2,center},r);

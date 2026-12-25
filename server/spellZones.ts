@@ -1,6 +1,6 @@
 import {expireWebFire,binding,cleanupZone,footprint,restrain} from "./zoneRestraints";
 export {escapeZone,cleanupZone} from "./zoneRestraints";
-import {observer,sees} from "./battleVision";
+import {observer,sees,visibleFear} from "./battleVision";
 import {coverBetween,crossesForce,obscureRadius} from "@shared/rulesEngine/cover";
 import {getHexNeighbors,hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {getAbilityMod} from "@shared/combatStats";
@@ -195,7 +195,7 @@ function bolt(b:Battle,hero:Character,r:Engine,z:Zone,to:Hex){
 
 // NPCs who did not see the transformation get a Perception check before
 // planning their route. The caster knows where they created the hazard.
-function hiddenSpikes(b:Battle,r:Engine,z:Zone){
+function hiddenSpikes(b:Battle,r:Engine,z:Zone,heroId:string){
   const concealed:string[]=[];
   for(const a of [...b.frame.enemies,...b.frame.party]){
     if(!a.currentHp||sees(b,a,{id:"ground",position:z.center,conditions:[]}))continue;
@@ -205,8 +205,8 @@ function hiddenSpikes(b:Battle,r:Engine,z:Zone){
     const wis=monster?.abilityScores.wis??(npc&&cls?getScaledAbilityScores(cls.baseStats,cls.primaryAbility,npc.level).wis:10);
     const bonus=monster?.skills?.perception??getAbilityMod(wis);
     const ids=active(a.conditions),label=def?.name??npc?.name??a.id;
-    const low=ids.has("poisoned")||ids.has("frightened");
-    const check=r.roll(label+" · spot Spike Growth DC "+z.dc,20,low?2:1,bonus,low?"low":"sum");
+    const fear=visibleFear(b,a,heroId),low=ids.has("poisoned")||fear;
+    const check=r.roll(label+" · spot Spike Growth DC "+z.dc+(fear?" · frightened":""),20,low?2:1,bonus,low?"low":"sum");
     if(check.total<z.dc)concealed.push(a.id);
     log(r,label+(check.total>=z.dc?" spotted the spikes":" did not recognize the hazard"));
   }
@@ -233,7 +233,7 @@ export function castZone(b:Battle,hero:Character,r:Engine,name:string,tier:numbe
     z.damageType=/evil|^[lcn]e$/i.test(alignment.trim())?"necrotic":"radiant";
     log(r,"Spirit Guardians · "+z.damageType+" · "+z.exempt.length+" companions protected");
   }
-  if(name===spikes)z.unaware=hiddenSpikes(b,r,z);
+  if(name===spikes)z.unaware=hiddenSpikes(b,r,z,hero.id);
   if(name===lightning)z.center={...b.position};
   b.spellZone=z;
   log(r,name+" · "+key(center)+" · "+rounds+" rounds");

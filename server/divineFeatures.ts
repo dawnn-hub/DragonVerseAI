@@ -8,7 +8,7 @@ import {getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
 import {SPELL_TO_BUFF_MAP} from "@shared/data/buffRegistry";
 import {innParty} from "@shared/innParty";
-import {sees,observer} from "./battleVision";
+import {sees,observer,syncCourage,courage} from "./battleVision";
 
 type Engine=ReturnType<typeof createResolver>;
 type Actor=Frame["party"][number];
@@ -166,6 +166,13 @@ export function aura(b:Battle,hero:Character,target:string|NonNullable<Battle["m
 export function partySave(b:Battle,hero:Character,r:Engine,id:string,label:string,stat:string,bonus:number,dc:number,
   list:Status[],cover=0,advantage?:string,condition?:string){
   const ally=b.frame.party.find(x=>x.id===id);
+  if(condition==="frightened"&&(ally||id==="player")){
+    syncCourage(b,hero);
+    if(courage(b,ally??observer(b))){
+      log(r,"Aura of Courage · "+label+" immune to frightened");
+      return true;
+    }
+  }
   if((condition==="frightened"||condition==="charmed")&&active(b.frame.conditions).has("countercharm")&&
     !cannotAct(active(b.frame.conditions))&&b.frame.hp&&canHear(b,ally??observer(b),30))advantage="Countercharm";
   const total=bonus+aura(b,hero,id,r);

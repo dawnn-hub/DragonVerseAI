@@ -6,11 +6,12 @@ import {getHexNeighbors,hexDistance} from "@shared/combatAI";
 import {approach,key,type Battle,type Frame} from "@shared/rulesEngine/battle";
 import {active,cannotAct,type createResolver} from "@shared/rulesEngine/resolution";
 import {crossesForce,coverBetween} from "@shared/rulesEngine/cover";
-import {sees} from "./battleVision";
+import {approachesFear,sees} from "./battleVision";
 
 type Actor=Frame["enemies"][number];
 type Engine=ReturnType<typeof createResolver>;
 type Hooks={
+  heroId?:string;
   targets:()=>Actor[];
   gustMount?:(path:Actor["position"][])=>void;
   movementTerrain?:(id:string)=>Record<string,number>;
@@ -192,10 +193,12 @@ export function bossTurn(b:Battle,map:Record<string,number>,r:Engine,h:Hooks){
         });
         if(phase>=2)attack("Life Drain","necrotic",5,true);
         if(range>5&&!active(a.conditions).has("restrained")&&!active(a.conditions).has("grappled")){
-          const path=approach(a.position,t.position,h.movementTerrain?.(id)??map,occupied(),15,(from,to)=>crossesForce(b,from,to));
+          const path=approach(a.position,t.position,h.movementTerrain?.(id)??map,occupied(),15,
+            (from,to)=>crossesForce(b,from,to)||b.rules.edition==="2014"&&key(to)!==key(t.position)&&approachesFear(b,a,from,to,h.heroId));
           add("Move",!!path.cost,()=>{
             for(const cell of path.steps){
-              if(!canAct()||active(a.conditions).has("restrained")||crossesForce(b,a.position,cell))break;
+              if(!canAct()||active(a.conditions).has("restrained")||crossesForce(b,a.position,cell)||
+                b.rules.edition==="2014"&&approachesFear(b,a,a.position,cell,h.heroId))break;
               shift(a,cell);
             }
           });

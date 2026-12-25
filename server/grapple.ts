@@ -1,4 +1,5 @@
 import {crossesForce} from "@shared/rulesEngine/cover";
+import {observer,visibleFear} from "./battleVision";
 import {partySave} from "./divineFeatures";
 import {wildSave} from "./primalFeatures";
 import {dangerSense} from "@shared/rulesEngine/abilities";
@@ -46,9 +47,11 @@ function abilityCheck(r:Engine,label:string,bonus:number,conditions:Set<string>,
 
 // Both the 2014 Shove/Grapple contests and attempts to escape use
 // physical checks. The monster's opposing roll never borrows hero armor.
-function physicalChecks(b:Battle,hero:Character){
-  const ids=active(b.frame.conditions);
-  if(!b.wild&&untrainedArmor(hero,b.rules.edition))ids.add("armor_penalty");
+function physicalChecks(b:Battle,hero:Character,actor?:Actor){
+  const from=actor??observer(b);
+  const ids=active(from.conditions);
+  if(ids.has("frightened")&&!visibleFear(b,from,hero.id))ids.delete("frightened");
+  if(!actor&&!b.wild&&untrainedArmor(hero,b.rules.edition))ids.add("armor_penalty");
   return ids;
 }
 
@@ -67,7 +70,7 @@ function resist(m:MonsterRegistryEntry,ids:Set<string>,r:Engine){
 
 export function contest(b:Battle,hero:Character,m:MonsterRegistryEntry,a:Actor,r:Engine,label:string){
   const dc=8+getAbilityMod(hero.str)+getProficiencyBonus(hero.level);
-  const ids=active(a.conditions);
+  const ids=physicalChecks(b,hero,a);
   let success:boolean;
   if(b.rules.edition==="2024"){
     const str=m.savingThrows?.str??getAbilityMod(m.abilityScores.str);
@@ -129,7 +132,7 @@ export function checkGrip(b:Battle,events:Trace){
 export function tryEscape(b:Battle,hero:Character,a:Actor,r:Engine){
   if(b.grip?.target!==a.id)return false;
   const def=b.monsters.find(x=>x.id===a.id)!;
-  const m=MONSTER_REGISTRY[def.template],ids=active(a.conditions);
+  const m=MONSTER_REGISTRY[def.template],ids=physicalChecks(b,hero,a);
   // A healthy melee creature can fight the grappler in place. Ranged
   // creatures, prone creatures and wounded enemies prioritize escape.
   if(!ids.has("prone")&&a.currentHp*2>def.maxHp&&!m.attacks.some(w=>w.range.type==="ranged"))return false;
@@ -173,7 +176,7 @@ export function grabProneHero(b:Battle,hero:Character,a:Actor,r:Engine){
       conditions.push({id:"armor_penalty",name:"Untrained armor",duration:1,source:hero.id});
     success=!partySave(b,hero,r,"player",hero.name,strength?"str":"dex",strength?s:d,dc,
       conditions,0,strength?undefined:dangerSense(hero,b,true));
-  }else success=cannotAct(ids)||abilityCheck(r,m.name+" · Athletics",m.skills?.athletics??str,active(a.conditions))>defendGrip(b,hero,r);
+  }else success=cannotAct(ids)||abilityCheck(r,m.name+" · Athletics",m.skills?.athletics??str,physicalChecks(b,hero,a))>defendGrip(b,hero,r);
   if(success)f.conditions.push({id:"grappled",name:"Grappled",source:a.id,duration:-1,saveDC:dc});
   r.events.push({kind:"effect",message:success?m.name+" grapples "+hero.name:hero.name+" avoids the grapple"});
   return true;
@@ -187,7 +190,7 @@ export function escapeGrip(b:Battle,hero:Character,r:Engine){
   const m=MONSTER_REGISTRY[b.monsters.find(x=>x.id===a.id)!.template];
   const result=defendGrip(b,hero,r);
   const preview=b.rules.edition==="2024";
-  const target=preview?hold.saveDC!:abilityCheck(r,m.name+" · Athletics",m.skills?.athletics??getAbilityMod(m.abilityScores.str),active(a.conditions));
+  const target=preview?hold.saveDC!:abilityCheck(r,m.name+" · Athletics",m.skills?.athletics??getAbilityMod(m.abilityScores.str),physicalChecks(b,hero,a));
   const free=preview?result>=target:result>target;
   if(free)f.conditions=f.conditions.filter(c=>c!==hold);
   f.action=true;

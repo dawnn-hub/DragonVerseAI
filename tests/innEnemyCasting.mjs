@@ -3,10 +3,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {advanceBattle} from "../server/battleEngine.ts";
 import {monsterDamage} from "../server/monsterDamage.ts";
-import {planEnemySpell} from "../server/enemySpells.ts";
+import {escapeDestination,planEnemySpell} from "../server/enemySpells.ts";
 import {enemyCast,enemyCounter,mageShield,guardTiers} from "../server/counterspell.ts";
 import {createResolver} from "../shared/rulesEngine/resolution.ts";
 import {sees,observer} from "../server/battleVision.ts";
+import {castZone} from "../server/spellZones.ts";
+import {scoutFeature,detectHidden} from "../server/scoutFeatures.ts";
 
 function setup(round=2){
   const pc={id:"pc",name:"Aria",race:"human",level:8,class:"wizard",str:10,dex:12,con:12,int:18,wis:10,cha:10,
@@ -845,4 +847,55 @@ test("Misty Step favors a visible destination with a legal follow-up over an iso
   advanceBattle(b,{"0,0":5,"1,0":5,"4,0":5,"7,0":5},pc,{kind:"advance"},()=>1);
   assert.equal(b.counter.spell,"Misty Step");
   assert.deepEqual(b.counter.center,{q:4,r:0});
+});
+
+test("2014 Inn ruling checks voluntary Misty Step endpoints against unseen fear before spending",()=>{
+  const {b,pc,mage}=setup(1);
+  b.phase="player";b.initiative.currentIndex=0;
+  pc.spells.prepared.push("Misty Step");pc.spells.slotsMax[2]=1;
+  b.frame.conditions.push({id:"frightened",name:"Fear",duration:3,source:mage.id});
+  mage.conditions.push({id:"invisibility",name:"Invisible",duration:2,source:mage.id});
+  b.spentReactions=[mage.id];
+  b.mount={position:{q:-3,r:0},hp:12,riding:false};
+  const step=q=>advanceBattle(b,{"0,0":5,"2,0":5,"-2,0":5,"-3,0":5},pc,{kind:"step",to:{q,r:0},tier:2},()=>1);
+  assert.throws(()=>step(2),/fear/);
+  assert.throws(()=>step(-3),/mount/);
+  assert.deepEqual(pc.spells.slotsUsed,{});
+  assert.equal(b.frame.bonus,false);
+  step(-2);
+  assert.equal(b.position.q,-2);
+  assert.equal(pc.spells.slotsUsed[2],1);
+});
+
+test("A grappled Mage chooses an escape away from its fear source or forgoes Misty Step",()=>{
+  const {b,mage,ally,pc}=boundMage();
+  ally.position={q:8,r:0};
+  ally.conditions.push({id:"invisibility",name:"Invisible",duration:3,source:ally.id});
+  b.frame.party.push(ally);
+  mage.conditions.push({id:"frightened",name:"Fear",duration:2,source:ally.id});
+  assert.equal(escapeDestination(b,mage,{"7,0":5},pc.id),undefined);
+  assert.deepEqual(escapeDestination(b,mage,{"7,0":5,"-2,0":5},pc.id),{q:-2,r:0});
+});
+
+test("2014 Spike Growth discovery, Search and Recall only take fear disadvantage in sight",()=>{
+  for(const unseen of [false,true]){
+    const {b,mage,pc,ally}=setup(1);
+    const r=createResolver(()=>3);
+    b.sight={q:0,r:0,rows:[".".repeat(16)],dark:{playerRange:60,lights:[{q:0,r:0,radius:1}]}};
+    mage.conditions.push({id:"frightened",name:"Fear",duration:3,source:pc.id});
+    if(unseen)b.frame.conditions.push({id:"invisibility",name:"Invisible",duration:3,source:pc.id});
+    castZone(b,pc,r,"spike growth",2,14,{q:5,r:0},20);
+    assert.equal(r.events.find(e=>e.name?.includes("spot Spike Growth")).faces.length,unseen?1:2);
+    delete b.sight;
+    mage.conditions[0].source=ally.id;
+    if(unseen)ally.conditions.push({id:"invisibility",name:"Invisible",duration:3,source:ally.id});
+    b.effects={hidden:20};
+    detectHidden(b,mage.id,r);
+    assert.equal(r.events.find(e=>e.name?.includes("Search")).faces.length,unseen?1:2);
+    pc.class="ranger";
+    b.frame.conditions.push({id:"frightened",name:"Fear",duration:3,source:mage.id});
+    if(unseen)mage.conditions.push({id:"invisibility",name:"Invisible",duration:3,source:mage.id});
+    scoutFeature(pc,b,"scout:study:"+mage.id,r);
+    assert.equal(r.events.find(e=>e.name?.includes("Recall")).faces.length,unseen?1:2);
+  }
 });

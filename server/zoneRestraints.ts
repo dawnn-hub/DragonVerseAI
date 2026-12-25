@@ -10,7 +10,7 @@ import {coverBetween} from "@shared/rulesEngine/cover";
 import {active,cannotAct,type createResolver,type Status} from "@shared/rulesEngine/resolution";
 import type {Character} from "@shared/schema";
 import {defenses,profile} from "./actorTurns";
-import {observer,sees} from "./battleVision";
+import {observer,sees,visibleFear} from "./battleVision";
 import {partySave,inspiration} from "./divineFeatures";
 import {dead} from "./firstAid";
 import {wildSave} from "./primalFeatures";
@@ -127,7 +127,8 @@ export function escapeZone(b:Battle,hero:Character,r:Engine,id:string){
   const half=levels&&(levels.bard>=2||levels.fighter>=7&&/champion/i.test(hero.subclass??""))?
     (levels.fighter>=7&&/champion/i.test(hero.subclass??"")?Math.ceil:Math.floor)(getProficiencyBonus(hero.level)/2):0;
   const mod=getAbilityMod(scores.str??10)+half;
-  const high=ids.has("rage"),low=ids.has("poisoned")||ids.has("frightened")||ids.has("armor_penalty");
+  const from="currentHp" in a?a:observer(b);
+  const high=ids.has("rage"),low=ids.has("poisoned")||visibleFear(b,from,hero.id)||ids.has("armor_penalty");
   if(pc)b.frame.action=true;
   const roll=r.roll(label+" · Strength to escape "+z.name+" DC "+z.dc,20,high===low?1:2,mod,high===low?"sum":high?"high":"low");
   let total=roll.total;
