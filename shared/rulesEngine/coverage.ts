@@ -44,7 +44,7 @@ export const innAutomation:Record<string,string>={
   "cunning-action":"Dash and Disengage",
   "uncanny-dodge":"Incoming attack reaction",
   evasion:"Chain Lightning in the Storm Myrmidon lair",
-  "lay-on-hands":"Self healing, up to 5 HP per use",
+  "lay-on-hands":"Allocate touch healing and cure tracked conditions on yourself or a companion",
   "divine-smite":"Melee hits during your Attack action",
   attack:"Equipped weapon",
   dash:"Movement",

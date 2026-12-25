@@ -4,6 +4,12 @@ The first playable target is a two-hour single-player adventure from the Inn, al
 
 ## Current handoff
 
+The 2014 audit now exercises armor training across attacks, casting, initiative, saves and contests, plus Rage upkeep, surprise timing, Dodge, spell targeting, mark transfers and boss interrupts. Check tests/innAttackRules.mjs, tests/innCastingRules.mjs, tests/innTurnRules.mjs and tests/innClassRules.mjs for exact cases. Lay on Hands allocates points to a reachable party member and can cure supported condition records. The 2024 preview uses a bonus action and includes Restoring Touch.
+
+Multiclass Hit Dice are stored by size in the existing vitals JSON. Older saves allocate recorded spending to the primary class first. A 2014 long rest recovers larger spent dice first within its budget. The preview restores all dice.
+
+Open combat work includes automatic surprise determination in generated encounters, non-melee Ready actions, costly materials and spell hand requirements, friendly fire in areas, source-specific visibility, mounted combat, multiclass spell progression, and the remaining subclass and monster mechanics. The revised rules remain a preview. No catalog count certifies full rules coverage.
+
 Combat remains the priority. Run `npm run test:combat` for deterministic command, damage, spell, reaction, class, recovery and boss checks. Run `npm run check` separately. On a disposable PostgreSQL server, point TEST_ORIGIN at the test application and run `node --import tsx tests/weaponStrikes.mjs` and `node --import tsx tests/innBosses.mjs` to exercise the HTTP transactions. These tests create accounts and characters.
 
 A completed fight is protected against repeat starts for the same hero, quest, expedition seed, zone and encounter. The client still supplies the expedition seed. Rest request fingerprints prevent repeat recovery after intervening rests or new battles. Reconnect reads the original checkpoint and the recent combat log. New encounters restrict placement to walkable cells connected to the entry point.
@@ -79,7 +85,7 @@ Use `node --import tsx tests/battle.mjs` for a focused reducer check. Set TEST_O
    - [x] Lock and deduplicate versioned movement, Dash, player weapon strikes and player turn ending. Use occupied hexes and weighted terrain for player movement and monster pursuit.
    - [x] Drive regular initiative on the server. Resolve enemy and companion turns, spending companion resources, concentration checks, death saves and stabilization. End the encounter on party defeat.
    - [x] Resume the latest unfinished regular encounter from the inn, including pending Shield and Uncanny Dodge choices.
-   - [x] Replace regular encounter frame submissions with server commands for spells, Dodge, Rage, Second Wind, self Lay on Hands and healing potions.
+   - [x] Replace regular encounter frame submissions with server commands for spells, Dodge, Rage, Second Wind, touch Lay on Hands and healing potions.
    - [ ] Move expedition seed, recruitment and initial resources to the server. Reconcile older saves without recorded class resources.
    - [x] Share weighted pathfinding between move highlights and server movement. Apply basic ancestry speeds, monk and barbarian speed increases, crawling and standing costs.
    - [x] Resolve terrain and intervening creature cover for standard attacks and spells. Share previews with players. Resolve Shove and monster standing costs.

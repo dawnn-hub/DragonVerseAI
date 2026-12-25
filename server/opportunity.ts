@@ -35,15 +35,19 @@ export function reveal(b:Battle,actor:Actor|Frame,source:string,attack=true){
   expireFocus(b,source);
 }
 
+function blockedReaction(b:Battle,ids:Set<string>){
+  return cannotAct(ids)||ids.has("no_reactions")||ids.has("slow")||b.rules.edition==="2014"&&ids.has("surprised");
+}
+
 export function playerCanReact(b:Battle){
   const ids=active(b.frame.conditions);
-  return b.frame.hp>0&&!b.reacted&&!cannotAct(ids)&&!["no_reactions","slow","surprised"].some(id=>ids.has(id));
+  return b.frame.hp>0&&!b.reacted&&!blockedReaction(b,ids);
 }
 
 function canSeeAndReact(b:Battle,a:Actor,mover:Actor){
   if(!a.currentHp||b.spentReactions?.includes(a.id)||coverBetween(b,a.position,mover.position)==="total")return false;
   const ids=active(a.conditions);
-  if(cannotAct(ids)||["no_reactions","slow","surprised"].some(id=>ids.has(id)))return false;
+  if(blockedReaction(b,ids))return false;
   return sees(b,a,mover);
 }
 

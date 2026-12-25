@@ -4,6 +4,7 @@ import {afterScoutMovement,breakHiding,detectHidden} from "./scoutFeatures";
 import {dangerSense} from "@shared/rulesEngine/abilities";
 import {resolveCharacter} from "@shared/rulesEngine/character";
 import {bossTurn,currentPhase,expireBossEffects,legendaryHit} from "./innBossTurns";
+import {stopFocus} from "./battleSpells";
 import {claws,endClaws} from "./ghoul";
 import {attackVision,sees,threatens} from "./battleVision";
 import {monsterDamage,regenerate} from "./monsterDamage";
@@ -12,7 +13,7 @@ import {coverBetween} from "@shared/rulesEngine/cover";
 import {playerCanReact,expireFocus,reveal,onEntry,monsterReaction,companionReactions,offerStrike,strikeLeavingEnemy} from "./opportunity";
 import {dead,defeated,dying,stabilize,consumeHelp} from "./firstAid";
 import {rollDeathSave,createInitialDeathSaveState} from "@shared/combat";
-import {calculateAC,calculateSavingThrow,getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
+import {calculateAC,untrainedArmor,calculateSavingThrow,getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
 import {checkFlanking,hexDistance} from "@shared/combatAI";
 import {SPELL_TO_BUFF_MAP} from "@shared/data/buffRegistry";
 import {innParty} from "@shared/innParty";
@@ -90,9 +91,52 @@ function stand(conditions:Actor["conditions"],name:string,r:Engine){
   effect(r,name+" stands · half movement spent");
   return true;
 }
-function defenses(b:Battle){
+// Surprise in legacy encounters lasts through the affected combatant's
+// first turn, independently of the player's duration clock.
+function tickRound(b:Battle,list:Actor["conditions"]){
+  return tick(list.filter(s=>s.id!=="surprised")).concat(
+    b.rules.edition==="2014"?list.filter(s=>s.id==="surprised"&&s.duration!==0):[]);
+}
+function endSurprise(a:Actor|Frame){
+  a.conditions=a.conditions.filter(c=>c.id!=="surprised");
+}
+
+function loseDefenses(b:Battle,hero:Character,r:Engine){
+  const f=b.frame,ids=active(f.conditions),disabled=!f.hp||cannotAct(ids);
+  if(disabled||ids.has("restrained")||ids.has("grappled")||currentSpeed(b)===0)f.dodge=false;
+  if(!disabled)return;
+  if(f.focus){
+    effect(r,"Concentration ended · incapacitated");
+    stopFocus(b,hero.id);
+  }
+  if(f.raging&&(!f.hp||ids.has("unconscious")||
+    b.rules.edition==="2024"&&!(resolveCharacter(hero).levels.barbarian>=15))){
+    f.raging=false;f.rageTurns=0;
+    effect(r,"Rage ended");
+  }
+}
+function finishRageTurn(b:Battle,hero:Character,r:Engine){
+  const f=b.frame,e=b.effects;
+  if(f.raging&&!(resolveCharacter(hero).levels.barbarian>=15)){
+    // In 2014 damage and attacks on another creature's turn also count.
+    // The revised rule instead looks for an extension on this turn only.
+    const maintain=b.rules.edition==="2014"?b.attacked||e?.rageAttack||e?.rageDamage:
+      f.rageTurns===100||b.attacked||e?.rageExtend;
+    if(!maintain){
+      f.raging=false;f.rageTurns=0;
+      effect(r,b.rules.edition==="2014"?"Rage ended · no hostile attack or damage":"Rage ended · not extended");
+    }
+  }
+  if(e){delete e.rageAttack;delete e.rageDamage;delete e.rageExtend;}
+}
+
+function defenses(b:Battle,hero:Character){
   const f=b.frame;
-  return [...f.conditions,...(f.dodge?[tag("dodge")]:[]),...(f.raging?[tag("rage")]:[])];
+  const sheet=resolveCharacter(hero);
+  const alert=b.rules.edition==="2024"||f.hp>0&&sheet.feats.has("alert");
+  const conditions=alert?f.conditions.filter(c=>c.id!=="surprised"):f.conditions;
+  return [...conditions,...(!b.wild&&untrainedArmor(hero,b.rules.edition)?[tag("armor_penalty")]:[]),
+    ...(f.dodge&&currentSpeed(b)>0?[tag("dodge")]:[]),...(f.raging?[tag("rage")]:[])];
 }
 function pursuit(b:Battle,map:Terrain,a:Actor,t:Actor,speed:number){
   const ids=active(a.conditions);
@@ -210,7 +254,7 @@ function knockdown(b:Battle,hero:Character,target:Actor,dc:number,r:Engine){
     const stats=getScaledAbilityScores(t.baseStats,t.primaryAbility,npc.level);
     bonus=getAbilityMod(stats.str)+(t.savingThrows.includes("str")?getProficiencyBonus(npc.level):0);
   }
-  if(partySave(b,hero,r,target.id,nameOf(b,target),"str",bonus,dc,player?defenses(b):target.conditions))return;
+  if(partySave(b,hero,r,target.id,nameOf(b,target),"str",bonus,dc,player?defenses(b,hero):target.conditions))return;
   target.conditions.push({id:"prone",name:"Prone",duration:-1,source:"Bite"});
   effect(r,nameOf(b,target)+" is knocked prone");
 }
@@ -218,10 +262,11 @@ function knockdown(b:Battle,hero:Character,target:Actor,dc:number,r:Engine){
 function hurtHero(b:Battle,hero:Character,p:PendingHit,dodge:boolean,r:Engine,half=false){
   const f=b.frame;
   const traits=resolveCharacter(hero);
-  const conditions=defenses(b);
+  const conditions=defenses(b,hero);
   const hit=r.damage([{name:p.attack,dice:p.dice,type:p.damageType}],{
     conditions,temporaryHp:f.temp,resistances:traits?.resistances,immunities:traits?.immunities
   },{critical:p.critical,uncanny:dodge,half});
+  if(hit.total>0&&b.rules.edition==="2014"&&traits.levels.barbarian)(b.effects??={}).rageDamage=1;
   const hpLoss=wildDamage(b,hit.hpLoss,r);
   const prior=f.hp;
   f.hp=Math.max(0,f.hp-hpLoss);
@@ -254,6 +299,7 @@ function hurtHero(b:Battle,hero:Character,p:PendingHit,dodge:boolean,r:Engine,ha
     delete f.focus;
   }
   if(p.ghoulClaws&&hpLoss-prior<b.maxHp)claws(b,hero,"player",r);
+  loseDefenses(b,hero,r);
   if(cannotAct(active(f.conditions)))f.conditions=f.conditions.filter(c=>c.id!=="countercharm");
   if(f.hp&&p.proneDC)knockdown(b,hero,heroActor(b),p.proneDC,r);
   if(!f.hp){
@@ -382,9 +428,9 @@ function monsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapon:Monst
   if(ranged&&targets.some(x=>threatens(b,x,a)))disadvantages.push("close range");
   if(ranged&&distance(a,target)>weapon.range.normal)disadvantages.push("long range");
   const hit=r.attack({...attackVision(b,a,target),actor:m.name,target:nameOf(b,target),weapon:weapon.name,close,cover,
-    ac:player?(wildAC(b)??calculateAC(hero)):profile(b,target).ac,
+    ac:player?(wildAC(b)??calculateAC(hero,b.rules.edition)):profile(b,target).ac,
     mageBase:player?13+getAbilityMod(hero.dex):undefined,
-    attacker:a.conditions,defender:[...(player?defenses(b):target.conditions),...(!target.currentHp?[tag("unconscious")]:[])],
+    attacker:a.conditions,defender:[...(player?defenses(b,hero):target.conditions),...(!target.currentHp?[tag("unconscious")]:[])],
     mods:[{name:"Attack",value:weapon.toHit},...(b.boss?.warCry?[{name:"War Cry",value:2}]:[])],advantages,
     disadvantages});
   a.conditions=a.conditions.filter(s=>s.id!=="invisibility"&&s.id!=="true_strike");
@@ -401,7 +447,7 @@ function monsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapon:Monst
     return;
   }
   const canDodge=!b.reacted&&hit.canDodge&&resolveCharacter(hero).uncanny;
-  const shield=!b.wild&&(!b.walk||nextCast(b.rules.edition,f.casts,false,1))&&!b.reacted&&hit.canShield&&!f.raging&&!active(f.conditions).has("silenced")?spellBudget(hero).shieldTier:null;
+  const shield=!b.wild&&!untrainedArmor(hero,b.rules.edition)&&(!b.walk||nextCast(b.rules.edition,f.casts,false,1))&&!b.reacted&&hit.canShield&&!f.raging&&!active(f.conditions).has("silenced")?spellBudget(hero).shieldTier:null;
   const pending:PendingHit={attacker:m.name,attack:weapon.name,ac:hit.ac,total:hit.total,critical:hit.critical,
     dice:weapon.damage,damageType:weapon.damageType,shield,dodge:canDodge,proneDC,ghoulClaws};
   if(canDodge&&b.rules.autoDodge){
@@ -523,7 +569,7 @@ export function encounterBoss(b:Battle,map:Terrain,hero:Character,r:Engine){
         const key=stat as keyof typeof stats;
         bonus=getAbilityMod(stats[key])+(cls.savingThrows.includes(key)?getProficiencyBonus(npc.level):0);
       }
-      const conditions=t.id==="player"?defenses(b):t.conditions;
+      const conditions=t.id==="player"?defenses(b,hero):t.conditions;
       return partySave(b,hero,r,t.id,nameOf(b,t),stat,bonus,dc,
         t.currentHp?conditions:[...conditions,tag("unconscious")],cover,advantage,condition);
     },
@@ -559,7 +605,10 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
   const resumed=!!b.boss?.interrupt;
   if(c.kind==="end"){
     if(actor.type!=="player"||b.phase!=="player")throw new RangeError("Wait for your turn");
+    loseDefenses(b,hero,r);
+    finishRageTurn(b,hero,r);
     endClaws(b,hero,"player",r);
+    endSurprise(f);
     primalEndTurn(b);
     if(b.effects)delete b.effects["arcane:metamagic"];
     if(b.effects?.countercharm&&b.effects.countercharm!==b.round){
@@ -574,7 +623,10 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
       throw new RangeError("No opportunity attack pending");
     const a=f.enemies.find(x=>x.id===choice.mover)!;
     const t=[heroActor(b),...f.party].find(x=>x.id===choice.target)!;
-    if(c.choice==="strike")strikeLeavingEnemy(b,hero,a,r,die);
+    if(c.choice==="strike"){
+      strikeLeavingEnemy(b,hero,a,r,die);
+      if(b.rules.edition==="2014"&&resolveCharacter(hero).levels.barbarian)(b.effects??={}).rageAttack=1;
+    }
     else effect(r,"Passed · reaction available");
     delete b.opportunity;
     b.phase="others";
@@ -586,7 +638,7 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     if(c.choice!=="pass"&&!playerCanReact(b))throw new RangeError("Cannot react while incapacitated or unconscious");
     if(c.choice==="shield"){
       const {shieldTier,book,used}=spellBudget(hero);
-      if(!p.shield||shieldTier!==p.shield)throw new RangeError("Shield slot unavailable. Choose another reaction or pass.");
+      if(b.wild||untrainedArmor(hero,b.rules.edition)||f.raging||active(f.conditions).has("silenced")||!p.shield||shieldTier!==p.shield)throw new RangeError("Shield slot unavailable. Choose another reaction or pass.");
       if(b.walk){
         const history=nextCast(b.rules.edition,f.casts,false,p.shield);
         if(!history)throw new RangeError("Casting limit reached");
@@ -612,6 +664,7 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
   }else{
     if(!["opening","others"].includes(b.phase)||actor.type==="player")throw new RangeError("Not an automatic turn");
     effect(r,actor.name+"’s turn");
+    if(f.hp&&(b.rules.edition==="2024"||resolveCharacter(hero).feats.has("alert")))endSurprise(f);
     b.spentReactions=b.spentReactions?.filter(id=>id!==actor.id);
     const a=[...f.enemies,...f.party].find(x=>x.id===actor.id);
     if(a&&actor.type==="enemy"){
@@ -621,12 +674,18 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
       regenerate(b,a,r);
     }
     if(a&&!a.currentHp&&actor.type==="companion"&&deathSave(b,a.id,r,hero)) a.currentHp=1;
-    if(a?.currentHp){
-      if(actor.type==="enemy")enemyTurn(b,map,hero,a,r);
-      else companionTurn(b,map,hero,a,r);
+    if(a){
+      const surprised=b.rules.edition==="2014"&&active(a.conditions).has("surprised");
+      if(surprised)effect(r,actor.name+" is surprised · no movement or actions");
+      else if(a.currentHp){
+        if(actor.type==="enemy")enemyTurn(b,map,hero,a,r);
+        else companionTurn(b,map,hero,a,r);
+      }
+      endSurprise(a);
     }
     if(b.pending||b.opportunity)return r.events;
   }
+  loseDefenses(b,hero,r);
   if(!resumed){
     if(b.effects?.fleeing)delete b.effects.fleeing;
     if(actor.type==="enemy"){
@@ -668,10 +727,16 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     if(f.action)effect(r,"Charm Gaze · action lost, movement and bonus action available");
     f.bonus=false;f.dodge=false;delete f.casts;
     delete b.help;delete b.ready;
-    f.conditions=tick(f.conditions);
-    for(const e of [...f.enemies,...f.party])e.conditions=tick(e.conditions);
+    f.conditions=tickRound(b,f.conditions);
+    if(f.hp&&resolveCharacter(hero).feats.has("alert"))endSurprise(f);
+    for(const e of [...f.enemies,...f.party])e.conditions=tickRound(b,e.conditions);
     if(f.raging){f.rageTurns=Math.max(0,(f.rageTurns??1)-1);f.raging=!!f.rageTurns&&!!f.hp;}
     expireFocus(b,hero.id);
+    // Hex and the legacy Hunter's Mark can move only on a subsequent turn.
+    delete b.effects?.markRecast;
+    if(f.enemies.some(e=>e.currentHp===0&&e.conditions.some(s=>
+      (s.id==="hunters_mark"||s.id==="hex")&&s.source===hero.id&&s.duration!==0)))
+      (b.effects??={}).markRecast=1;
     if(b.rules.edition==="2014"&&f.hp>0&&2*f.hp<=b.maxHp){
       const sheet=resolveCharacter(hero);
       if(sheet.champion&&sheet.levels.fighter>=18){
@@ -681,7 +746,7 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
       }
     }
     if(!f.hp&&deathSave(b,"player",r,hero))f.hp=1;
-    if(f.hp&&stand(f.conditions,hero.name,r))b.movement=Math.floor(currentSpeed(b)/2);
+    if(f.hp&&!active(f.conditions).has("surprised")&&stand(f.conditions,hero.name,r))b.movement=Math.floor(currentSpeed(b)/2);
     if(defeated(b))b.phase="lost";
     else effect(r,"Round "+b.round+(f.hp?" · Your turn":" · Unconscious · End turn to continue"));
   }else b.phase="others";

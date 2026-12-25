@@ -190,3 +190,14 @@ console.log("Incoming critical hit consumed temporary HP, wolf HP and original H
   assert.throws(()=>run(h,b,{kind:"feature",id:"primal:stun"}),/unavailable/);
 }
 console.log("Wild Shape equipment, readied attacks, Beast Spells and missed Flurry follow-ups passed");
+{
+  const h=hero("monk",6),b=combat();
+  h.inventory=[{name:"Plate",type:"armor",equipped:true}];
+  b.frame.action=true;b.slots=2;
+  run(h,b,{kind:"feature",id:"primal:flurry:a"},19,1);
+  assert.equal(b.frame.enemies[0].currentHp,40);
+  h.proficiencies={armor:["Heavy armor"]};
+  run(h,b,{kind:"feature",id:"primal:flurry:a"},17);
+  assert.equal(b.frame.enemies[0].currentHp,39);
+}
+console.log("Flurry uses armor training and loses Martial Arts while armored");

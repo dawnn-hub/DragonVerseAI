@@ -1,7 +1,8 @@
 import type {Battle,Frame} from "@shared/rulesEngine/battle";
 import {resolveCharacter} from "@shared/rulesEngine/character";
-import {active,type Part,type DamageOptions,type createResolver} from "@shared/rulesEngine/resolution";
-import {nextCast} from "@shared/rulesEngine/casting";
+import {untrainedArmor} from "@shared/combatStats";
+import {active,cannotAct,type Part,type DamageOptions,type createResolver} from "@shared/rulesEngine/resolution";
+import {nextCast,spellBudget} from "@shared/rulesEngine/casting";
 import {consumeSpellSlot} from "@shared/spellcasting";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
 import type {Character} from "@shared/schema";
@@ -11,8 +12,12 @@ function smiteOptions(hero:Character,b:Battle,target:string){
   const sheet=resolveCharacter(hero),modern=b.rules.edition==="2024",f=b.frame;
   const choices:{tier:number;dice:string}[]=[];
   if(!(sheet.levels.paladin>=2))return choices;
-  if(modern&&(f.bonus||f.raging||active(f.conditions).has("silenced")))return choices;
-  const {max,used}=sheet.spells;
+  // Only the revised Smite is a spell. Recheck the free cast and slotted
+  // options against current restrictions again when resolving a saved hit.
+  const conditions=active(f.conditions);
+  if(modern&&(b.phase!=="player"||b.wild||!f.hp||cannotAct(conditions)||f.bonus||f.raging||
+    conditions.has("silenced")||untrainedArmor(hero,"2024")||!nextCast("2024",f.casts,true,0)))return choices;
+  const {max,used}=spellBudget(hero);
   const type=MONSTER_REGISTRY[b.monsters.find(m=>m.id===target)!.template].type;
   const extra=Number(type==="undead"||type==="fiend");
   if(modern&&!b.resources?.freeSmite)choices.push({tier:0,dice:(2+extra)+"d8"});
@@ -46,7 +51,7 @@ export function finishHit(hero:Character,b:Battle,tier:number|null,r:ReturnType<
     const choice=smiteOptions(hero,b,t.id).find(x=>x.tier===tier);
     if(!choice||!hit.choices.some(x=>x.tier===tier))throw new RangeError("Divine Smite unavailable");
     if(tier){
-      const {book,used}=resolveCharacter(hero).spells;
+      const {book,used}=spellBudget(hero);
       hero.spells={...book,slotsUsed:consumeSpellSlot(used,tier)};
     }else{
       b.resources??={wind:false,lay:0,rages:0};

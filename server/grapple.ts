@@ -2,7 +2,7 @@ import {partySave} from "./divineFeatures";
 import {wildSave} from "./primalFeatures";
 import {dangerSense} from "@shared/rulesEngine/abilities";
 import {hexDistance} from "@shared/combatAI";
-import {getAbilityMod,getProficiencyBonus,calculateSavingThrow} from "@shared/combatStats";
+import {getAbilityMod,getProficiencyBonus,calculateSavingThrow,untrainedArmor} from "@shared/combatStats";
 import {equippedWeapon} from "@shared/expedition";
 import {MONSTER_REGISTRY,type MonsterRegistryEntry} from "@shared/innMonsters";
 import {currentSpeed,type Battle,type Frame} from "@shared/rulesEngine/battle";
@@ -36,16 +36,26 @@ export function needsBothHands(hero:Character){
 }
 
 function abilityCheck(r:Engine,label:string,bonus:number,conditions:Set<string>,advantage=false){
-  const bad=conditions.has("poisoned")||conditions.has("frightened");
+  const penalty=conditions.has("armor_penalty");
+  const bad=penalty||conditions.has("poisoned")||conditions.has("frightened");
+  if(penalty)label+=" · untrained armor"+(advantage?" (advantage cancelled)":"");
   const mode=bad===advantage?"sum":bad?"low":"high";
   return r.roll(label,20,mode==="sum"?1:2,bonus,mode).total;
+}
+
+// Both the 2014 Shove/Grapple contests and attempts to escape use
+// physical checks. The monster's opposing roll never borrows hero armor.
+function physicalChecks(b:Battle,hero:Character){
+  const ids=active(b.frame.conditions);
+  if(!b.wild&&untrainedArmor(hero,b.rules.edition))ids.add("armor_penalty");
+  return ids;
 }
 
 function athletics(b:Battle,hero:Character,r:Engine){
   const skills=(hero.skills??{}) as Record<string,{proficient?:boolean;expertise?:boolean}>;
   const skill=skills.athletics??skills.Athletics;
   const bonus=getAbilityMod(hero.str)+getProficiencyBonus(hero.level)*(skill?.expertise?2:skill?.proficient?1:0);
-  return abilityCheck(r,hero.name+" · Athletics",bonus,active(b.frame.conditions),b.frame.raging);
+  return abilityCheck(r,hero.name+" · Athletics",bonus,physicalChecks(b,hero),b.frame.raging);
 }
 
 function resist(m:MonsterRegistryEntry,ids:Set<string>,r:Engine){
@@ -140,7 +150,7 @@ function defendGrip(b:Battle,hero:Character,r:Engine){
   };
   const str=score("Athletics",hero.str),dex=score("Acrobatics",hero.dex);
   if(str>=dex||b.frame.raging&&str+3>=dex)return athletics(b,hero,r);
-  return abilityCheck(r,hero.name+" · Acrobatics",dex,active(b.frame.conditions));
+  return abilityCheck(r,hero.name+" · Acrobatics",dex,physicalChecks(b,hero));
 }
 
 // A zombie can use its free hand to pin a prone adventurer for nearby
@@ -155,8 +165,12 @@ export function grabProneHero(b:Battle,hero:Character,a:Actor,r:Engine){
   if(b.rules.edition==="2024"){
     const s=wildSave(b,"str")??calculateSavingThrow(hero,"str"),d=wildSave(b,"dex")??calculateSavingThrow(hero,"dex");
     const strength=s>=d||ids.has("restrained")||f.raging;
-    success=!partySave(b,hero,r,"player",hero.name,strength?"str":"dex",strength?s:d,dc,f.raging?
-      [...f.conditions,{id:"rage",name:"Rage",duration:1,source:hero.id}]:f.conditions,0,strength?undefined:dangerSense(hero,b,true));
+    const conditions=[...f.conditions];
+    if(f.raging)conditions.push({id:"rage",name:"Rage",duration:1,source:hero.id});
+    if(physicalChecks(b,hero).has("armor_penalty"))
+      conditions.push({id:"armor_penalty",name:"Untrained armor",duration:1,source:hero.id});
+    success=!partySave(b,hero,r,"player",hero.name,strength?"str":"dex",strength?s:d,dc,
+      conditions,0,strength?undefined:dangerSense(hero,b,true));
   }else success=cannotAct(ids)||abilityCheck(r,m.name+" · Athletics",m.skills?.athletics??str,active(a.conditions))>defendGrip(b,hero,r);
   if(success)f.conditions.push({id:"grappled",name:"Grappled",source:a.id,duration:-1,saveDC:dc});
   r.events.push({kind:"effect",message:success?m.name+" grapples "+hero.name:hero.name+" avoids the grapple"});

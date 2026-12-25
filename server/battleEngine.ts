@@ -21,7 +21,7 @@ import {createHash,randomUUID} from "node:crypto";
 import {QuestOrchestrator} from "../client/src/lib/QuestOrchestrator";
 import {convertQuestTemplateToQuestBlock} from "../client/src/lib/questAdapter";
 import {QUEST_TEMPLATES} from "@shared/innQuests";
-import {getAbilityMod,calculateMaxHP,walkingSpeed} from "@shared/combatStats";
+import {getAbilityMod,calculateMaxHP,walkingSpeed,initiativeRules} from "@shared/combatStats";
 import {getHexNeighbors,hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
 import {getScaledAbilityScores,NPC_CLASS_TEMPLATES} from "@shared/npcCompanions";
@@ -101,10 +101,9 @@ export function createBattle(hero:Character,input:Setup,die:Die){
   function add(id:string,name:string,type:"player"|"enemy"|"companion",dex:number,position:Hex,currentHp:number,maxHp:number){
     requireRule(!combatants.some(c=>c.id===id),"Duplicate actor");
     const dexMod=getAbilityMod(dex);
-    const alert=sheet.feats.has("alert")?(input.rules.edition==="2024"?2+Math.floor((hero.level-1)/4):5):0;
-    const bonus=type==="player"?sheet.stats.initiativeBonus+alert:0;
-    const advantage=type==="player"&&sheet.initiativeAdvantage;
-    const initiative=roller.roll(name+" · Initiative"+(advantage?" · advantage":""),20,advantage?2:1,dexMod+bonus,advantage?"high":"sum").total;
+    const {bonus,mode}=type==="player"?initiativeRules(hero,input.rules.edition):{bonus:0,mode:"sum" as const};
+    const label=mode==="high"?" · advantage":mode==="low"?" · disadvantage":"";
+    const initiative=roller.roll(name+" · Initiative"+label,20,mode==="sum"?1:2,dexMod+bonus,mode).total;
     combatants.push({id,name,type,dexMod,initiative,position,currentHp,maxHp,isActive:currentHp>0,hasActed:false,hasMoved:false});
     return {id,position,currentHp,temporaryHp:0,conditions:[]};
   }
@@ -222,6 +221,10 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
     {
       const ids=active(f.conditions);
       requireRule(f.hp>0&&!cannotAct(ids),"Cannot act");
+      if(b.rules.edition==="2014"&&ids.has("surprised")&&!sheet.feats.has("alert")){
+        requireRule(sheet.levels.barbarian>=7&&c.kind==="ability"&&c.name==="Rage","Surprised until end of turn");
+        f.conditions=f.conditions.filter(s=>s.id.toLowerCase()!=="surprised");
+      }
       if(c.kind==="feature"){
         const r=createResolver(die,{...defaults,...b.rules});
         runFeature(hero,b,c.id,r);
@@ -229,6 +232,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
       }else if(c.kind==="shove"||c.kind==="grapple"){
         events=specialAttack(b,terrain,hero,c,die);
         if(b.rules.edition==="2014")declareAttack(b,events);
+        else (b.effects??={}).rageExtend=1;
       }else if(c.kind==="escape"){
         const r=createResolver(die,{...defaults,...b.rules});
         escapeGrip(b,hero,r);
@@ -252,7 +256,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
         const r=createResolver(die);
         tendCompanion(b,hero,c.target,r);
         events=r.events;
-      }else if(c.kind==="cast"||c.kind==="ability"||c.kind==="drink"){
+      }else if(c.kind==="cast"||c.kind==="ability"||c.kind==="lay"||c.kind==="drink"){
         events=resolvePlayerAction(b,c.kind==="drink"?raw:hero,c,die);
       }else if(c.kind==="step"){
         log(mistyStep(hero,b,terrain,c));
@@ -297,7 +301,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
         requireRule(!b.grip||!needsBothHands(hero),"Release the grapple before using this weapon");
         strike=resolveStrike(hero,{battle:b.id,round:b.round,slot:b.slots,...b.rules,
           playerCombatPosition:b.position,playerConditions:f.conditions,playerIsRaging:f.raging,
-          allies:allies.map(a=>a.position),hostiles:foes.filter(e=>threatens(b,e,observer(b))).map(e=>e.position),
+          allies:allies.filter(a=>!cannotAct(active(a.conditions))).map(a=>a.position),hostiles:foes.filter(e=>threatens(b,e,observer(b))).map(e=>e.position),
           enemy:{...def,...target,specialResistances:[]}},die,b.sneak,false,requirePath(b,b.position,target.position),weaponHit(hero,b,target),{...attackVision(b,observer(b),target),reckless:!!b.reckless});
         declareAttack(b,events);
         target.currentHp=strike.hp;target.temporaryHp=strike.temporaryHp;

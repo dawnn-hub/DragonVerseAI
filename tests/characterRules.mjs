@@ -150,6 +150,7 @@ for(const edition of ["2014","2024"]){
   act(hero,low,ability("Rage"));
   for(const dc of [10,15]){
     low.frame.hp=1;
+    act(hero,low,strike);
     act(hero,low,{kind:"end"});
     const result=act(hero,low,{kind:"advance"},n=>Math.min(n,18));
     assert.ok(result.events.some(e=>e.message?.includes("Relentless Rage")&&e.message.includes("DC "+dc)));

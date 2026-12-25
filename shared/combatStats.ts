@@ -1,4 +1,5 @@
 import {resolveCharacter,scoreNames} from "./rulesEngine/character";
+import {getRacialTraits} from "./schema";
 import { startingHP } from "./characterBuild";
 import type { Character, EquipmentSlots, EquipmentItem, CharacterSpells, CharacterFeature, CharacterProficiencies, ClassFeatures } from './schema';
 import { SRD_WEAPONS } from './equipment';
@@ -42,7 +43,64 @@ export interface ACBreakdown {
   isUnarmoredDefense: boolean;
 }
 
-export function calculateACWithBreakdown(character: Character): ACBreakdown { 
+type Edition="2014"|"2024";
+const armorClasses=new Set(["fighter","barbarian","bard","cleric","druid","ranger","paladin","rogue","monk","warlock","wizard","sorcerer","artificer"]);
+function armorTraining(sheet:ReturnType<typeof resolveCharacter>,edition:Edition){
+  const {hero,levels,feats}=sheet,primary=hero.class.toLowerCase().trim(),legacy=edition==="2014";
+  const features=hero.classFeatures as {subclasses?:Record<string,string>;selectedOptions?:Record<string,string>}|null;
+  const subclass=(cls:string)=>String(features?.subclasses?.[cls]??(primary===cls?hero.subclass:"")).toLowerCase().replace(/[-_]+/g," ");
+  const selections=Object.values(features?.selectedOptions??{}).map(s=>String(s).toLowerCase());
+  const training=new Set<string>();
+  // The primary class supplies starting proficiencies. Dipping into Fighter
+  // grants medium armor and shields, not heavy armor. Barbarian grants shields.
+  if(["fighter","paladin"].includes(primary))training.add("heavy");
+  if(primary==="barbarian"){training.add("light");training.add("medium")}
+  for(const cls of Object.keys(levels)){
+    if(["bard","rogue","warlock"].includes(cls))training.add("light");
+    if(cls==="barbarian")training.add("shield");
+    if(["fighter","paladin","ranger","cleric","druid","artificer"].includes(cls)){
+      training.add("shield");training.add("light");
+      if(cls!=="druid"||legacy||selections.includes("warden"))training.add("medium");
+    }
+  }
+  if(levels.cleric&&(legacy?/\b(life|war|tempest|forge|nature|order|twilight)\b/.test(subclass("cleric")):selections.includes("protector")))
+    training.add("heavy");
+  if(levels.bard>=3&&/\bvalor\b/.test(subclass("bard"))||
+    legacy&&levels.warlock&&/\bhexblade\b/.test(subclass("warlock"))){
+    training.add("medium");training.add("shield");
+  }
+  if(levels.artificer>=3&&/\barmorer\b/.test(subclass("artificer")))training.add("heavy");
+  if(feats.has("lightly armored")){training.add("light");if(!legacy)training.add("shield")}
+  if(feats.has("moderately armored")){training.add("medium");if(legacy)training.add("shield")}
+  if(feats.has("heavily armored"))training.add("heavy");
+  const explicit=(hero.proficiencies as CharacterProficiencies|null)?.armor;
+  const descriptions=[...(Array.isArray(explicit)?explicit:[]),
+    ...[hero.race,hero.subrace].flatMap(name=>name?getRacialTraits(name)?.armorProficiencies??[]:[])];
+  for(const entry of descriptions){
+    const label=String(entry).trim().toLowerCase();
+    if(/\ball armou?r\b/.test(label)||label==="all"){
+      training.add("light");training.add("medium");training.add("heavy");
+    }
+    for(const category of ["light","medium","heavy","shield"])
+      if(label.includes(category))training.add(category);
+  }
+  return training;
+}
+
+// Unknown classes and legacy NPC stat blocks have no reliable class grants.
+// Only penalize a known equipped item on a class-backed character.
+export function untrainedArmor(hero:Character,edition:Edition="2014"):string|undefined{
+  if(!hero?.class||!armorClasses.has(hero.class.toLowerCase().trim()))return;
+  const sheet=resolveCharacter(hero);
+  if(!sheet.hero.inventory.length)return;
+  const ac=calculateACWithBreakdown(sheet.hero,edition);
+  const trained=armorTraining(sheet,edition);
+  if(ac.armorType&&["light","medium","heavy"].includes(ac.armorType)&&!trained.has(ac.armorType))
+    return ac.armorName??ac.armorType+" armor";
+  if(edition==="2014"&&ac.shieldBonus&&!trained.has("shield"))return "Shield";
+}
+
+export function calculateACWithBreakdown(character: Character,edition:Edition="2014"): ACBreakdown { 
   const sheet=resolveCharacter(character);
   character=sheet.hero;
   const equipment = character.equipment as EquipmentSlots | null;
@@ -144,9 +202,8 @@ export function calculateACWithBreakdown(character: Character): ACBreakdown {
     wearingArmor = true;
     breakdown.isNaturalArmor = false;
     
-    if (armor.baseAC !== undefined && armor.baseAC > 0) {
-      baseAC = armor.baseAC;
-    } else {
+    // A saved base AC does not replace the armor category or its Dexterity cap.
+    {
       const armorName = (armor.name || '').toLowerCase();
       const armorSubtype = (armor.subtype || '').toLowerCase();
       
@@ -178,6 +235,7 @@ export function calculateACWithBreakdown(character: Character): ACBreakdown {
       }
     }
     
+    if (armor.baseAC !== undefined && armor.baseAC > 0) baseAC = armor.baseAC;
     if (armor.armorType) {
       armorType = armor.armorType.toLowerCase();
     }
@@ -218,14 +276,10 @@ export function calculateACWithBreakdown(character: Character): ACBreakdown {
   breakdown.base = baseAC;
   let totalAC = baseAC + breakdown.dexBonus + breakdown.armorMagicBonus;
   
-  // Shield bonus
-  const shieldProficientClasses = ['fighter', 'paladin', 'ranger', 'cleric', 'druid', 'barbarian'];
-  const proficiencies = character.proficiencies as CharacterProficiencies | null;
-  
-  const hasShieldProficiency = shieldProficientClasses.includes(classLower) ||
-    proficiencies?.armor?.some(a => a.toLowerCase().includes('shield') || a.toLowerCase() === 'shields');
-  
-  if (shield && hasShieldProficiency) {
+  // In 2014 untrained shield use has the normal armor penalties. The
+  // 2024 rule instead withholds the shield's AC bonus.
+  const shieldApplies=shield&&(edition==="2014"||armorTraining(sheet,edition).has("shield"));
+  if (shield && shieldApplies) {
     breakdown.shieldBonus = 2;
     totalAC += 2;
     breakdown.sources.push('Shield +2');
@@ -258,19 +312,19 @@ export function calculateACWithBreakdown(character: Character): ACBreakdown {
     // Barbarian Unarmored Defense: 10 + DEX + CON (can use shield)
     if (classLower === 'barbarian') {
       const barbarianAC = 10 + dexMod + conMod;
-      if (barbarianAC > totalAC - breakdown.shieldBonus - breakdown.shieldMagicBonus) {
+      if (barbarianAC > totalAC - breakdown.otherBonuses - breakdown.shieldBonus - breakdown.shieldMagicBonus) {
         breakdown.base = 10;
         breakdown.dexBonus = dexMod;
         breakdown.isUnarmoredDefense = true;
         totalAC = barbarianAC + breakdown.shieldBonus + breakdown.shieldMagicBonus + breakdown.otherBonuses;
         breakdown.sources = [`Unarmored Defense (10 + DEX ${dexMod} + CON ${conMod})`];
-        if (shield && hasShieldProficiency) breakdown.sources.push(`Shield +${breakdown.shieldBonus + breakdown.shieldMagicBonus}`);
+        if (shield && shieldApplies) breakdown.sources.push(`Shield +${breakdown.shieldBonus + breakdown.shieldMagicBonus}`);
       }
     }
     // Monk Unarmored Defense: 10 + DEX + WIS (no shield)
     else if (classLower === 'monk' && !shield) {
       const monkAC = 10 + dexMod + wisMod;
-      if (monkAC > totalAC) {
+      if (monkAC > totalAC - breakdown.otherBonuses) {
         breakdown.base = 10;
         breakdown.dexBonus = dexMod;
         breakdown.isUnarmoredDefense = true;
@@ -281,13 +335,13 @@ export function calculateACWithBreakdown(character: Character): ACBreakdown {
     // Draconic Sorcerer: 13 + DEX when unarmored (Draconic Resilience)
     else if (classLower === 'sorcerer' && (subclass.includes('draconic') || subclass.includes('dragon'))) {
       const draconicAC = 13 + dexMod;
-      if (draconicAC > totalAC - breakdown.shieldBonus - breakdown.shieldMagicBonus) {
+      if (draconicAC > totalAC - breakdown.otherBonuses - breakdown.shieldBonus - breakdown.shieldMagicBonus) {
         breakdown.base = 13;
         breakdown.dexBonus = dexMod;
         breakdown.isUnarmoredDefense = true;
         totalAC = draconicAC + breakdown.shieldBonus + breakdown.shieldMagicBonus + breakdown.otherBonuses;
         breakdown.sources = [`Draconic Resilience (13 + DEX ${dexMod})`];
-        if (shield && hasShieldProficiency) breakdown.sources.push(`Shield +${breakdown.shieldBonus + breakdown.shieldMagicBonus}`);
+        if (shield && shieldApplies) breakdown.sources.push(`Shield +${breakdown.shieldBonus + breakdown.shieldMagicBonus}`);
       }
     }
   }
@@ -297,8 +351,8 @@ export function calculateACWithBreakdown(character: Character): ACBreakdown {
 }
 
 // Original function for backward compatibility
-export function calculateAC(character: Character): number {
-  return calculateACWithBreakdown(character).total;
+export function calculateAC(character: Character,edition:Edition="2014"): number {
+  return calculateACWithBreakdown(character,edition).total;
 }
 
 // Calculate attack bonus for a weapon
@@ -315,10 +369,30 @@ export function weaponProfile(weapon: EquipmentItem | null){
   const item=weapon as (EquipmentItem & {rangeNormal?:number;rangeLong?:number})|null;
   const normal=range?Number(range[1]):item?.rangeNormal??base?.rangeNormal??(thrown?20:80);
   const far=range?Number(range[2]):item?.rangeLong??base?.rangeLong??(thrown?60:320);
-  return {tags,ranged,thrown,normal,far};
+  const properties=[weapon?.properties,base?.properties].join(" ").toLowerCase();
+  return {tags,ranged,thrown,normal,far,baseName,
+    simple:(weapon?.weaponType??base?.weaponType)==="simple",
+    heavy:/\bheavy\b/.test(properties),twoHanded:/two[-_ ]?handed/.test(properties),
+    ammunition:/\bammunition\b/.test(tags)};
 }
 
-export function weaponModifiers(character: Character, weapon: EquipmentItem | null, isRanged=false) { 
+// Use class levels for scaling. A bow still in hand disables the 2014
+// unarmed Martial Arts bonus even when making an opportunity attack.
+export function martialArtsDie(character:Character,weapon:EquipmentItem|null){
+  const sheet=resolveCharacter(character),level=sheet.levels.monk;
+  if(!level)return 0;
+  const armor=calculateACWithBreakdown(sheet.hero);
+  if(armor.armorName||sheet.hero.inventory.some(i=>i.category==="shield"||i.type==="shield"||/\bshield\b/i.test(i.name)))return 0;
+  function valid(w:EquipmentItem){
+    const profile=weaponProfile(w);
+    return !profile.ranged&&!profile.twoHanded&&!profile.heavy&&(profile.simple||profile.baseName==="shortsword");
+  }
+  if(weapon&&!valid(weapon))return 0;
+  if(sheet.hero.inventory.some(i=>i.category==="weapon"&&!valid(i as EquipmentItem)))return 0;
+  return level>=17?10:level>=11?8:level>=5?6:4;
+}
+
+export function weaponModifiers(character: Character, weapon: EquipmentItem | null, isRanged=false,edition:"2014"|"2024"="2014") { 
   const sheet=resolveCharacter(character);
   character=sheet.hero;
   const proficiencyBonus = getProficiencyBonus(character.level);
@@ -336,7 +410,8 @@ export function weaponModifiers(character: Character, weapon: EquipmentItem | nu
     weaponName.includes('shortsword') || weaponName.includes('scimitar') ||
     weaponName.includes('whip') || weaponName.includes('dart');
   
-  const ability = (isRanged&&!isFinesse)||(isFinesse&&character.dex>character.str) ? "DEX" : "STR";
+  const flexible=isFinesse||(edition==="2014"&&martialArtsDie(character,weapon)>0);
+  const ability = (isRanged&&!isFinesse)||(flexible&&character.dex>character.str) ? "DEX" : "STR";
   abilityMod=getAbilityMod(ability==="DEX"?character.dex:character.str);
 
   // Add proficiency if proficient with weapon (PHB rules)
@@ -554,12 +629,20 @@ export function getBaseWeaponType(weaponName: string): string | null {
 
 // Get weapon damage dice - checks damage property or looks up by weapon name
 // Set versatile=true to get the two-handed damage for versatile weapons
-export function getWeaponDamage(weapon: EquipmentItem | null, character: Character, versatile: boolean = false): string {
+export function getWeaponDamage(weapon: EquipmentItem | null, character: Character, versatile=false,edition:"2014"|"2024"="2014"): string {
+  const base=baseWeaponDamage(weapon,character,versatile,edition);
+  const sides=edition==="2014"?martialArtsDie(character,weapon):0;
+  if(!sides)return base;
+  // Martial Arts replaces only the base weapon die, never an elemental rider.
+  return base.replace(/^(?:1?d(\d+)|1)(?=\s|[+-]|$)/i,(term,n)=>Number(n??1)<sides?"1d"+sides:term);
+}
+
+function baseWeaponDamage(weapon:EquipmentItem|null,character:Character,versatile:boolean,edition:"2014"|"2024"):string {
   if (!weapon) {
     // Unarmed strike
     const classLower = character.class.toLowerCase();
-    if (classLower === 'monk') {
-      // Monk martial arts die
+    if (edition==="2024"&&classLower === 'monk') {
+      // Preserve the separate preview behavior.
       if (character.level >= 17) return '1d10';
       if (character.level >= 11) return '1d8';
       if (character.level >= 5) return '1d6';
@@ -777,7 +860,7 @@ export function calculateSavingThrow(character: Character, ability: string): num
   const classIsProficient = classSaves[classLower]?.includes(ability.toLowerCase());
   
   const stat=scoreNames[ability.toLowerCase() as keyof typeof scoreNames];
-  return abilityMod+(isProficient||classIsProficient?proficiencyBonus:0)+
+  return abilityMod+(isProficient||classIsProficient||sheet.levels.monk>=14?proficiencyBonus:0)+
     sheet.stats.savingThrowBonus+(sheet.stats.savingThrowBonuses[stat]??0)+
     (sheet.levels.artificer>=20?sheet.stats.attunedCount:0);
 }
@@ -822,6 +905,18 @@ export function walkingSpeed(character:Character,edition:"2014"|"2024"="2014"){
   return Math.max(0,speed-armorSpeedPenalty(character,edition)+sheet.stats.speedBonus+(edition==="2014"&&sheet.feats.has("mobile")?10:0));
 }
 
+export function initiativeRules(hero:Character,edition:Edition="2014"){
+  const sheet=resolveCharacter(hero),pb=getProficiencyBonus(hero.level),modern=edition==="2024";
+  const alert=sheet.feats.has("alert")?(modern?pb:5):0;
+  const athlete=sheet.champion&&sheet.levels.fighter>=(modern?3:7);
+  // Only one fraction of proficiency can apply to the Dexterity check.
+  const proficiency=modern?0:athlete?Math.ceil(pb/2):sheet.levels.bard>=2?Math.floor(pb/2):0;
+  const advantage=sheet.initiativeAdvantage||modern&&athlete;
+  const disadvantage=!!untrainedArmor(hero,edition);
+  const mode=advantage===disadvantage?"sum":advantage?"high":"low";
+  return {bonus:sheet.stats.initiativeBonus+alert+proficiency,mode} as const;
+}
+
 export function getCharacterCombatStats(character: Character): CharacterCombatStats { 
   const sheet=resolveCharacter(character);
   character=sheet.hero;
@@ -849,7 +944,7 @@ export function getCharacterCombatStats(character: Character): CharacterCombatSt
     damageDice: getWeaponDamage(mainWeapon, character),
     spellSaveDC: calculateSpellSaveDC(character),
     spellAttackBonus: calculateSpellAttackBonus(character),
-    initiative: getAbilityMod(character.dex)+sheet.stats.initiativeBonus+(sheet.feats.has("alert")?5:0),
+    initiative: getAbilityMod(character.dex)+initiativeRules(character).bonus,
     savingThrows: {
       str: calculateSavingThrow(character, 'str'),
       dex: calculateSavingThrow(character, 'dex'),

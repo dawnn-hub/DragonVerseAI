@@ -1,0 +1,177 @@
+// node --import tsx tests/innTurnRules.mjs
+import assert from "node:assert/strict";
+import test from "node:test";
+import {advanceBattle} from "../server/battleEngine.ts";
+import {INN_BOSSES} from "../shared/innBosses.ts";
+const map={"0,0":5,"1,0":5,"2,0":5,"3,0":5,"0,1":5,"1,1":5};
+const hero={id:"pc",name:"Hero",race:"human",level:8,class:"fighter",str:14,dex:12,con:12,int:10,wis:10,cha:10};
+const status=(id,source="pc")=>({id,name:id,source,duration:5});
+const act=(b,kind,face=1,pc=hero)=>advanceBattle(b,map,pc,typeof kind==="string"?{kind}:kind,n=>Math.min(n,face)).events;
+function fixture(template="goblin"){
+  const def=INN_BOSSES[template]??{name:"Goblin",ac:12,maxHp:50,resistances:[],immunities:[],vulnerabilities:[]};
+  const enemy={id:"e",position:{q:1,r:0},conditions:[],currentHp:def.maxHp,temporaryHp:0};
+  return {id:"battle",revision:0,round:1,phase:"player",rules:{edition:"2014",autoDodge:false,flanking:false},
+    levels:[8],position:{q:0,r:0},movement:0,slots:0,maxHp:150,monsters:[{id:"e",template,...def}],
+    frame:{hp:150,temp:0,action:false,bonus:false,conditions:[],party:[],enemies:[enemy]},partyResources:{},
+    initiative:{currentIndex:0,combatants:[{id:"player",type:"player",name:hero.name,initiative:22,isActive:true},
+      {id:"e",type:"enemy",name:def.name,initiative:10,isActive:true}]}};
+}
+import {createResolver} from "../shared/rulesEngine/resolution.ts";
+import {claws} from "../server/ghoul.ts";
+import {monsterReaction,playerCanReact} from "../server/opportunity.ts";
+const ability=name=>({kind:"ability",name});
+const barb={...hero,class:"barbarian"};
+test("surprise prevents a 2014 first action, reaction and legendary/lair use, then clears",()=>{
+  const b=fixture("ironclad-warlord"),enemy=b.frame.enemies[0];
+  enemy.conditions.push({...status("surprised"),duration:1});
+  const target={id:"player",position:b.position,conditions:[],currentHp:20};
+  assert.ok(!monsterReaction(b,enemy,target,{q:-1,r:0}));
+  const start=act(b,"end");
+  assert.ok(!start.some(e=>/Legendary|Lair/.test(e.message)));
+  const skipped=act(b,"advance");
+  assert.ok(skipped.some(e=>e.message?.includes("surprised")));
+  assert.ok(!skipped.some(e=>e.kind==="attack"));
+  assert.ok(monsterReaction(b,enemy,target,{q:-1,r:0}));
+  const next=act(b,"end");
+  assert.ok(next.some(e=>e.message?.startsWith("Legendary")));
+  assert.ok(next.some(e=>e.message?.startsWith("Lair")));
+});
+test("2024 surprise does not remove actions or reactions",()=>{
+  const b=fixture();b.rules.edition="2024";
+  b.frame.conditions.push(status("surprised"));
+  b.frame.enemies[0].conditions.push(status("surprised"));
+  assert.ok(playerCanReact(b));
+  act(b,"end");
+  assert.ok(act(b,"advance").some(e=>e.kind==="attack"));
+});
+test("2014 surprise survives other turns and the shared round clock",()=>{
+  const b=fixture();b.phase="opening";b.initiative.currentIndex=1;
+  b.frame.conditions.push({...status("surprised"),duration:1},status("prone"));
+  act(b,"advance");
+  assert.equal(playerCanReact(b),false);
+  assert.equal(b.movement,0);
+  assert.ok(b.frame.conditions.some(s=>s.id==="prone"));
+  act(b,"end");
+  assert.equal(playerCanReact(b),true);
+});
+test("2014 Rage requires activity before ending even the activation turn, except Persistent Rage",()=>{
+  for(const [level,attack,expected] of [[8,false,false],[8,true,true],[15,false,true]]){
+    const b=fixture(),pc={...barb,level};
+    act(b,ability("Rage"),1,pc);
+    if(attack)act(b,{kind:"strike",target:"e"},1,pc);
+    act(b,"end",1,pc);
+    assert.equal(b.frame.raging,expected);
+  }
+});
+test("damage between turns sustains legacy Rage once, even when absorbed by temporary HP",()=>{
+  const b=fixture();b.frame.temp=20;
+  act(b,ability("Rage"),1,barb);
+  act(b,{kind:"strike",target:"e"},1,barb);
+  act(b,"end",1,barb);act(b,"advance",18,barb);
+  assert.ok(b.frame.temp<20);assert.equal(b.frame.hp,150);
+  act(b,"end",1,barb);assert.ok(b.frame.raging);
+  act(b,"advance",1,barb);act(b,"end",1,barb);
+  assert.equal(b.frame.raging,false);
+});
+test("2024 Rage lasts through the following turn, then needs an attack, save or bonus extension",()=>{
+  for(const choice of ["none","attack","bonus"]){
+    const b=fixture();b.rules.edition="2024";
+    act(b,ability("Rage"),1,barb);act(b,"end",1,barb);act(b,"advance",16,barb);
+    assert.ok(b.frame.raging);
+    if(choice==="attack")act(b,{kind:"strike",target:"e"},1,barb);
+    if(choice==="bonus")act(b,ability("Extend Rage"),1,barb);
+    act(b,"end",1,barb);
+    assert.equal(b.frame.raging,choice!=="none");
+  }
+});
+test("incapacitation breaks concentration and Dodge with no additional damage",()=>{
+  const b=fixture();
+  b.frame.dodge=true;
+  b.frame.focus={spellName:"bless",spellLevel:1,roundsCast:0};
+  b.frame.conditions=[status("stunned"),status("bless")];
+  act(b,"end");
+  assert.equal(b.frame.dodge,false);
+  assert.equal(b.frame.focus,undefined);
+  assert.ok(!b.frame.conditions.some(c=>c.id==="bless"));
+});
+test("ghoul immunity includes the Inn's elven ranger, and Persistent Rage survives paralysis",()=>{
+  const b=fixture();
+  claws(b,hero,"companion-lirael-whisper",createResolver(()=>assert.fail("immune target rolled")));
+  b.rules.edition="2024";
+  for(const level of [8,15]){
+    b.frame.raging=true;
+    claws(b,{...barb,level},"player",createResolver(()=>1));
+    assert.equal(b.frame.raging,level===15);
+  }
+});
+test("zero speed ends Dodge before the next incoming hit",()=>{
+  const b=fixture();b.speed=0;
+  act(b,ability("Dodge"));
+  act(b,"end");
+  assert.equal(b.frame.dodge,false);
+  const attacks=act(b,"advance").filter(e=>e.sides===20);
+  assert.equal(attacks[0].faces.length,1);
+});
+test("a turned boss cannot spend legendary or lair actions while fleeing",()=>{
+  const b=fixture("vampire-spawn");b.frame.enemies[0].currentHp=40;
+  b.frame.enemies[0].conditions.push({...status("turned"),source:"turn-undead"});
+  const events=act(b,"end");
+  assert.ok(!events.some(e=>/Legendary|Lair/.test(e.message)));
+});
+test("the legacy Rage clock includes a missed readied attack on another turn",()=>{
+  const b=fixture("zombie");
+  b.frame.enemies[0].position.q=3;
+  b.frame.raging=true;b.frame.rageTurns=8;b.effects={rageDamage:1};
+  act(b,"ready",1,barb);act(b,"end",1,barb);act(b,"advance",1,barb);
+  assert.ok(b.opportunity?.readied);
+  act(b,{kind:"opportunity",choice:"strike"},1,barb);
+  assert.equal(b.frame.hp,150);
+  act(b,"end",1,barb);
+  assert.ok(b.frame.raging);
+});
+test("a surprised legacy barbarian must enter Rage before attacking",()=>{
+  const b=fixture();
+  b.frame.conditions.push(status("surprised"));
+  assert.throws(()=>act(b,{kind:"strike",target:"e"},5,barb),/Surprised/);
+  act(b,ability("Rage"),5,barb);
+  assert.ok(act(b,{kind:"strike",target:"e"},5,barb).some(e=>e.kind==="attack"));
+});
+test("both editions prevent Shield and impose Dexterity save disadvantage in untrained plate",()=>{
+  for(const edition of ["2014","2024"]){
+    const wizard={...hero,class:"wizard",inventory:[{name:"Plate",type:"armor",equipped:true,armorType:"heavy"}],
+      spells:{prepared:["Shield"],slotsMax:{1:1},slotsUsed:{}}};
+    const b=fixture();b.rules.edition=edition;
+    act(b,"end",1,wizard);
+    const incoming=act(b,"advance",15,wizard);
+    assert.ok(incoming.some(e=>e.kind==="attack"&&e.message.includes("HIT")));
+    assert.ok(!b.pending);
+    const boss=fixture("storm-myrmidon");boss.round=2;boss.rules.edition=edition;
+    const events=act(boss,"end",15,wizard);
+    const save=events.find(e=>e.name?.includes("DEX"));
+    assert.equal(save.faces.length,2);
+    assert.match(save.name,/disadvantage/);
+  }
+});
+test("untrained leather affects physical contests, escape and stealth without stacking disadvantage",()=>{
+  const pc={...hero,class:"wizard",dex:18,inventory:[{name:"Leather",type:"armor",armorType:"light",equipped:true}]};
+  for(const kind of ["shove","grapple"]){
+    const b=fixture();
+    const cmd=kind==="shove"?{kind,target:"e",mode:"prone"}:{kind,target:"e"};
+    const rolls=act(b,cmd,10,pc).filter(e=>e.sides===20);
+    assert.deepEqual(rolls.map(e=>e.faces.length),[2,1]);
+    assert.match(rolls[0].name,/untrained armor/);
+    const raging=fixture();raging.frame.raging=true;raging.frame.conditions.push(status("poisoned"));
+    assert.equal(act(raging,cmd,10,pc).find(e=>e.sides===20).faces.length,1);
+  }
+  for(const edition of ["2014","2024"]){
+    const b=fixture();b.rules.edition=edition;
+    b.frame.conditions.push({...status("grappled","e"),saveDC:11});
+    const escape=act(b,"escape",10,pc).find(e=>e.sides===20);
+    assert.equal(escape.faces.length,2);assert.match(escape.name,/Acrobatics/);
+    const stealth=fixture();stealth.rules.edition=edition;
+    stealth.frame.enemies[0].position.q=3;
+    stealth.sight={q:0,r:0,rows:[".5.."]};
+    const conceal=act(stealth,{kind:"feature",id:"scout:hide"},15,pc);
+    assert.equal(conceal.find(e=>e.sides===20).faces.length,2);
+  }
+});

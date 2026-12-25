@@ -51,7 +51,10 @@ export function bossTurn(b:Battle,map:Record<string,number>,r:Engine,h:Hooks){
   b.boss??={id,template,phase:1,points:def.legendaryActions,lastLair:{}};
   const state=b.boss,a=b.frame.enemies.find(x=>x.id===id)!;
   const log=(message:string)=>r.events.push({kind:"effect",message});
-  const canAct=()=>a.currentHp>0&&!cannotAct(active(a.conditions));
+  const canAct=()=>{
+    const ids=active(a.conditions);
+    return a.currentHp>0&&!cannotAct(ids)&&!ids.has("turned")&&!(b.rules.edition==="2014"&&ids.has("surprised"));
+  };
   const group=(fallen=false)=>h.targets().filter(t=>(t.currentHp>0||fallen&&!b.deathSaves?.[t.id]?.dead)&&coverBetween(b,a.position,t.position)!=="total");
   const occupied=()=>[...h.targets(),...b.frame.enemies].map(x=>x.position);
   function free(t:Actor){

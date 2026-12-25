@@ -1,3 +1,4 @@
+import {layTargets} from "./layOnHands";
 import {getRageUses} from "../data/classAbilityRegistry";
 import {calculateACWithBreakdown} from "../combatStats";
 import type {Character} from "../schema";
@@ -6,7 +7,7 @@ import {active,cannotAct} from "./resolution";
 import {resolveCharacter} from "./character";
 
 type Ability=Extract<Command,{kind:"ability"}>["name"];
-export type Choice={name:Ability;cost:"Action"|"Bonus"|"Free";reason?:string;remaining?:number};
+export type Choice={name:Ability;cost:"Action"|"Bonus"|"Free";reason?:string;remaining?:number;lay?:{targets:ReturnType<typeof layTargets>;modern:boolean}};
 
 // Both the Inn controls and the command handler consume the same decision.
 export function abilityChoices(hero:Character,b:Battle):Choice[]{
@@ -30,7 +31,8 @@ export function abilityChoices(hero:Character,b:Battle):Choice[]{
     }
   }
   if(barbarian){
-    const left=getRageUses(barbarian)-(used?.rages??0);
+    if(f.raging&&(!modern||barbarian<15))offer(modern?"Extend Rage":"End Rage","Bonus");
+    const left=getRageUses(modern?Math.min(19,barbarian):barbarian)-(used?.rages??0);
     offer("Rage","Bonus",f.raging?"Already raging":left<=0?"Rest to recover Rage":
       calculateACWithBreakdown(sheet.hero).armorType==="heavy"?"Remove heavy armor":undefined,left);
   }
@@ -50,7 +52,10 @@ export function abilityChoices(hero:Character,b:Battle):Choice[]{
   }
   if(paladin){
     const left=paladin*5-(used?.lay??0);
-    offer("Lay on Hands",modern?"Bonus":"Action",left<=0?"Long rest required":!missing?"Full HP":undefined,left);
+    const targets=layTargets(hero,b,paladin);
+    offer("Lay on Hands",modern?"Bonus":"Action",left<=0?"Long rest required":
+      !targets.some(t=>t.missing||left>=5&&t.remedies.length)?"No eligible target in reach":undefined,left);
+    choices[choices.length-1].lay={targets,modern};
   }
   return choices;
 }

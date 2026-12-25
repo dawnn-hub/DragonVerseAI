@@ -17,13 +17,14 @@ export function spellBudget(hero:Pick<Character,"class"|"level"|"spells">){
 
 export type CastHistory={bonusSpell:boolean;slotSpell:boolean};
 export function nextCast(edition:Rules["edition"],prior:CastHistory|undefined,bonus:boolean,tier:number):CastHistory|null {
+  if(!Number.isInteger(tier)||tier<0||tier>9||bonus&&prior?.bonusSpell)return null;
   const slot=tier>0;
   if(edition==="2014" && ((prior?.bonusSpell&&slot)||(prior?.slotSpell&&bonus))) return null;
   if(edition==="2024" && prior?.slotSpell&&slot) return null;
   return {bonusSpell:bonus||!!prior?.bonusSpell,slotSpell:slot||!!prior?.slotSpell};
 }
 
-// Only spells with independently assigned projectiles accept a target list.
+// Projectile spells take an exact list. Hold Person uses a separate optional list.
 export function projectileCount(spell:string,tier:number,level:number){
   switch(spell.trim().toLowerCase().replace(/[-_ ]+/g," ")){
     case "magic missile":return tier+2;

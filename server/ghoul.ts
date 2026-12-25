@@ -6,6 +6,7 @@ import type {createResolver} from "@shared/rulesEngine/resolution";
 import type {Character} from "@shared/schema";
 import {partySave} from "./divineFeatures";
 import {wildSave} from "./primalFeatures";
+import {resolveCharacter} from "@shared/rulesEngine/character";
 import {stopFocus} from "./battleSpells";
 
 type Engine=ReturnType<typeof createResolver>;
@@ -26,14 +27,22 @@ function victim(b:Battle,id:string){
 
 export function claws(b:Battle,hero:Character,id:string,r:Engine){
   const race=hero.race.toLowerCase().replace(/[-_]+/g," ");
-  if(id==="player"&&!race.includes("half")&&/\b(elf|drow|eladrin|shadar kai|undead)\b/.test(race)){
-    r.events.push({kind:"effect",message:hero.name+" is immune to ghoul paralysis"});
+  const traits=resolveCharacter(hero);
+  const immune=traits.conditionImmunities.includes("paralyzed")||
+    (!race.includes("half")&&/\b(elf|drow|eladrin|shadar kai|undead)\b/.test(race));
+  // Lirael is the Inn's elven ranger. Companion profiles lack a race field.
+  if(id==="companion-lirael-whisper"||id==="player"&&immune){
+    const name=b.initiative.combatants.find(a=>a.id===id)?.name??hero.name;
+    r.events.push({kind:"effect",message:name+" is immune to ghoul paralysis"});
     return;
   }
   if(check(b,hero,id,r))return;
   if(id==="player"){
     stopFocus(b,hero.id);
-    if(b.rules.edition==="2024")b.frame.raging=false;
+    b.frame.dodge=false;
+    if(b.rules.edition==="2024"&&!(traits.levels.barbarian>=15)){
+      b.frame.raging=false;b.frame.rageTurns=0;
+    }
   }
   const a=victim(b,id);
   (b.clawTurns??={})[id]=10;

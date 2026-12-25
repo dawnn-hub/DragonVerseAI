@@ -3,7 +3,7 @@ import {classLevels} from "@shared/rulesEngine/character";
 import type {Battle,FeatureOption} from "@shared/rulesEngine/battle";
 import {active,cannotAct,type createResolver} from "@shared/rulesEngine/resolution";
 import {coverBetween} from "@shared/rulesEngine/cover";
-import {calculateACWithBreakdown,getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
+import {untrainedArmor,calculateACWithBreakdown,getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
 import {getHexNeighbors} from "@shared/combatAI";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
 import {spellBudget} from "@shared/rulesEngine/casting";
@@ -110,11 +110,12 @@ export function scoutFeature(hero:Character,b:Battle,id:string,r:Roller){
     return;
   }
   const ids=active(b.frame.conditions);
-  const armor=calculateACWithBreakdown(hero).armorName??"";
-  const dis=ids.has("poisoned")||ids.has("frightened")||/padded|scale mail|half plate|ring mail|chain mail|splint|^plate/i.test(armor);
+  const armor=b.wild?"":calculateACWithBreakdown(hero,b.rules.edition).armorName??"";
+  const penalty=!b.wild&&!!untrainedArmor(hero,b.rules.edition);
+  const dis=penalty||ids.has("poisoned")||ids.has("frightened")||/padded|scale mail|half plate|ring mail|chain mail|splint|^plate/i.test(armor);
   const bonus=(effects.camouflage??0)>=10?10:0;
   const dc=Math.max(legacy(b)?1:15,...foes(b).map(a=>monster(b,a.id)?.senses.passivePerception??10));
-  const result=r.roll("Hide · Stealth",20,dis?2:1,getAbilityMod(hero.dex)+skill(hero,"stealth")+bonus,dis?"low":"sum");
+  const result=r.roll("Hide · Stealth"+(penalty?" · untrained armor":""),20,dis?2:1,getAbilityMod(hero.dex)+skill(hero,"stealth")+bonus,dis?"low":"sum");
   if(result.total<dc){log("Detected · Stealth "+result.total+" vs "+dc);return;}
   effects.hidden=result.total;
   b.frame.conditions.push({id:"hidden",name:"Hidden",duration:-1,source:hero.id});

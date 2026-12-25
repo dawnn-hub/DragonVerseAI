@@ -1,7 +1,7 @@
 import type {Character, EquipmentItem} from "./schema";
 
 export const hourMs=3600000;
-export type InnVitals={hp:number;spent:number;rest?:string;song?:number};
+export type InnVitals={hp:number;spent:number;spentByDie?:Record<string,number>;rest?:string;song?:number};
 export type RestClock={elapsedHours?:number;lastLongEnd?:number;ageWorldMs?:number;biologicalHours?:number};
 
 // Keep elapsed game time and biological aging separate. A level change must

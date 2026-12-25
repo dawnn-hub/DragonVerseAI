@@ -5,7 +5,7 @@ import {currentSpeed,type Battle,type Command} from "@shared/rulesEngine/battle"
 import type {Character} from "@shared/schema";
 import {castSpell,stopFocus} from "./battleSpells";
 
-type Action=Extract<Command,{kind:"cast"|"drink"|"ability"}>;
+type Action=Extract<Command,{kind:"cast"|"drink"|"ability"|"lay"}>;
 const potions=new Map([
   ["potion of healing",[2,2]],["healing potion",[2,2]],
   ["greater healing potion",[4,4]],["potion of greater healing",[4,4]],
@@ -17,8 +17,9 @@ export function resolvePlayerAction(b:Battle,hero:Character,c:Action,die:Die){
   const r=createResolver(die,{...defaults,...b.rules}),f=b.frame;
   if(c.kind==="cast")return castSpell(b,hero,c,r);
   const log=(message:string)=>r.events.push({kind:"effect",message});
-  const choice=c.kind==="ability"?abilityChoices(hero,b).find(a=>a.name===c.name):undefined;
-  if(c.kind==="ability"&&(!choice||choice.reason))throw new RangeError(c.name+" unavailable"+(choice?.reason?" · "+choice.reason:""));
+  const name=c.kind==="lay"?"Lay on Hands":c.name;
+  const choice=c.kind!=="drink"?abilityChoices(hero,b).find(a=>a.name===name):undefined;
+  if(c.kind!=="drink"&&(!choice||choice.reason))throw new RangeError(name+" unavailable"+(choice?.reason?" · "+choice.reason:""));
   const bonus=c.kind==="drink"?b.rules.edition==="2024":choice?.cost==="Bonus";
   const resources=b.resources??{wind:false,rages:0,lay:0};
   if(c.kind==="ability"&&c.name==="Reckless Attack"){
@@ -44,6 +45,30 @@ export function resolvePlayerAction(b:Battle,hero:Character,c:Action,die:Die){
     healing=r.roll(c.name,4,formula[0],formula[1]).total;
     if((item.quantity??1)>1)item.quantity=item.quantity!-1;
     else items.splice(items.indexOf(item),1);
+  }else if(c.kind==="lay"||c.name==="Lay on Hands"){
+    const plan=choice!.lay!;
+    const target=plan.targets.find(a=>a.id===(c.kind==="lay"?c.target:"player"));
+    if(!target)throw new RangeError("Target unavailable or out of reach");
+    const amount=c.kind==="lay"?c.amount:Math.min(target.missing,choice!.remaining!);
+    const indices=new Set(c.kind==="lay"?c.remedies:[]);
+    const cures=target.remedies.filter(s=>indices.has(s.index));
+    const cost=amount+5*cures.length;
+    if(!cost||cost>choice!.remaining!||amount>target.missing||(!plan.modern&&amount&&indices.size)||
+       cures.length!==indices.size||c.kind==="lay"&&indices.size!==c.remedies.length)
+      throw new RangeError("Invalid Lay on Hands allocation");
+    const ally=f.party.find(a=>a.id===target.id);
+    if(ally)ally.currentHp+=amount;
+    else f.hp+=amount;
+    if(amount&&b.deathSaves)delete b.deathSaves[target.id];
+    const actor=ally??f;
+    actor.conditions=actor.conditions.filter((s,i)=>{
+      if(!indices.has(i))return true;
+      if(s.source==="Ghoul claws"&&b.clawTurns)delete b.clawTurns[target.id];
+      log("Lay on Hands · "+target.name+" recovered from "+s.name);
+      return false;
+    });
+    resources.lay+=cost;
+    if(amount)log("Lay on Hands restores "+amount+" HP to "+target.name);
   }else if(c.name==="Dodge"){
     f.dodge=true;
     log("Dodge until the start of your next turn");
@@ -68,21 +93,24 @@ export function resolvePlayerAction(b:Battle,hero:Character,c:Action,die:Die){
       b.movement-=speed;
       log("Step of the Wind · "+speed+" ft extra movement"+(modern?" and Disengage":""));
     }else log("Step of the Wind · Disengage");
+  }else if(c.name==="End Rage"){
+    f.raging=false;f.rageTurns=0;
+    log("Rage ended voluntarily");
+  }else if(c.name==="Extend Rage"){
+    (b.effects??={}).rageExtend=1;
+    log("Rage extended");
   }else if(c.name==="Rage"){
     stopFocus(b,hero.id);
-    f.raging=true;f.rageTurns=10;resources.rages++;
+    f.raging=true;f.rageTurns=b.rules.edition==="2024"?100:10;resources.rages++;
     log("Rage · physical resistance and Strength attack damage bonus");
   }else if(c.name==="Second Wind"){
     healing=r.roll(c.name,10,1,levels.fighter).total;
     if(b.rules.edition==="2024")resources.winds=(resources.winds??Number(!!resources.wind))+1;
     resources.wind=true;
-  }else if(c.name==="Lay on Hands"){
-    healing=Math.min(missing,5,levels.paladin*5-resources.lay);
-    resources.lay+=healing;
   }
   if(healing){
     f.hp+=Math.min(missing,healing);
-    log(c.name+" restores "+Math.min(missing,healing)+" HP");
+    log(name+" restores "+Math.min(missing,healing)+" HP");
   }
   b.resources=resources;
   if(bonus)f.bonus=true;else f.action=true;

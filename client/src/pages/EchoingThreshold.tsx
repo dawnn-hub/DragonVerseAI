@@ -1,3 +1,4 @@
+import {InnLayOnHands} from "@/components/InnLayOnHands";
 import {InnFeatureChoices} from "@/components/InnFeatureChoices";
 import {songDie,sing} from "@shared/rulesEngine/songOfRest";
 import {ageClock,type InnVitals} from "@shared/expedition";
@@ -18,7 +19,8 @@ import {effectiveAC,active, cannotAct, createResolver, damageType as typedDamage
 import {BUFF_REGISTRY} from "@shared/data/buffRegistry";
 import {getRacialTraits} from "@shared/schema";
 import {calculateSavingThrow as heroSave} from "@shared/combatStats";
-import { castTier, hitDie, hourMs, restWindow, restMember, type RestClock } from "@shared/expedition";
+import {hitDice} from "@shared/rulesEngine/hitDice";
+import { castTier, hourMs, restWindow, restMember, type RestClock } from "@shared/expedition";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Link, useParams } from "wouter";
@@ -1912,7 +1914,7 @@ export default function EchoingThreshold() {
   const character = data?.character;
 
   // The inn and exploration screens outlive individual combat states.
-  type Expedition = RestClock & {rest?:string;features?:Record<string,number>;ki?:number;relentless?:number;freeSmite?:boolean;spentItems?:string[];winds?:number;surges?:number;endurance?:boolean;wind?:boolean;rages?:number;lay?:number;hp?:number; spent:number; companions:Record<string,CombatCompanion>; spentByNpc:Record<string,number>};
+  type Expedition = RestClock & {spentByDie?:Record<string,number>;rest?:string;features?:Record<string,number>;ki?:number;relentless?:number;freeSmite?:boolean;spentItems?:string[];winds?:number;surges?:number;endurance?:boolean;wind?:boolean;rages?:number;lay?:number;hp?:number; spent:number; companions:Record<string,CombatCompanion>; spentByNpc:Record<string,number>};
   const saveKey = "threshold-party-v1:" + id;
   const [expedition, setExpedition] = useState<Expedition>(() => {
     try { const saved = sessionStorage.getItem(saveKey); if (saved) return JSON.parse(saved); } catch {}
@@ -1935,6 +1937,7 @@ export default function EchoingThreshold() {
   };
   const [recoverySlots,setRecoverySlots]=useState<number[]|null>(null);
   const [song,setSong]=useState(0);
+  const [layOpen,setLayOpen]=useState(false);
   const [spendingDice,setSpendingDice]=useState(false);
   useEffect(()=>{
     const update=()=>setGameTime(getGameTimeFromReal(Date.now()+(expedition.elapsedHours??0)*hourMs/GAME_TIME_SCALE));
@@ -1987,14 +1990,14 @@ export default function EchoingThreshold() {
         classResources:long?base.classResources:resources,
         spellSlots:long||npc.class.toLowerCase()==="warlock"?base.spellSlots:last.spellSlots};
     }
-    setExpedition({...expedition,...result.clock,rest:result.vitals.rest,hp:hero.currentHp,spent:hero.spent,spentByNpc,companions,
+    setExpedition({...expedition,...result.clock,rest:result.vitals.rest,hp:hero.currentHp,spent:hero.spent,spentByDie:result.vitals.spentByDie,spentByNpc,companions,
       ...result.resources});
     void refreshLedger();
     setSpendingDice(!long&&hero.currentHp<maxHp&&hero.spent<hero.level);
   };
   const {handleShortRest,handleLongRest}=useRestMechanics({character:character??null,edition:rules.edition,resources:expeditionResources,hp:expedition.hp,spent:expedition.spent,recover,checkRest,queryClient,toast});
   const carePending=useRef(false);
-  const fieldCare=async(action:{kind:"rescue"}|{kind:"die";rest:string;expected:number}|{kind:"cast";spell:string;tier:number}|{kind:"drink";name:string})=>{
+  const fieldCare=async(action:{kind:"rescue"}|{kind:"die";sides:number;rest:string;expected:number}|{kind:"cast";spell:string;tier:number}|{kind:"drink";name:string})=>{
     if(!character||combatState||carePending.current)return false;
     carePending.current=true;
     try{
@@ -2017,9 +2020,9 @@ export default function EchoingThreshold() {
       return false;
     }finally{carePending.current=false}
   };
-  const spendHitDie=()=>{
+  const spendHitDie=(sides:number)=>{
     if(!character||combatState||!spendingDice||!expedition.rest)return;
-    void fieldCare({kind:"die",rest:expedition.rest,expected:expedition.spent});
+    void fieldCare({kind:"die",sides,rest:expedition.rest,expected:expedition.spent});
   };
 
   // Initialize encounteredMonsters from character data when it loads
@@ -5473,7 +5476,7 @@ export default function EchoingThreshold() {
   // Comprehensive spell resolution for combat
   const [step,setStep]=useState<{tier:number;item?:string;label:string}>();
   useEffect(()=>setStep(undefined),[combatState?.battle,combatState?.roundNumber,combatState?.serverPhase]);
-  const playerAction=useCallback(async(command:Extract<Command,{kind:"feature"|"smite"|"step"|"cast"|"ability"|"drink"|"stabilize"|"disengage"|"stand"|"dash"|"shove"|"grapple"|"release"|"escape"|"help"|"ready"}>)=>{
+  const playerAction=useCallback(async(command:Extract<Command,{kind:"feature"|"smite"|"step"|"cast"|"ability"|"lay"|"drink"|"stabilize"|"disengage"|"stand"|"dash"|"shove"|"grapple"|"release"|"escape"|"help"|"ready"}>)=>{
     if(!combatState||resolvingTurns.current)return false;
     const link=linkFor(combatState);
     if(!link)return false;
@@ -5803,7 +5806,8 @@ export default function EchoingThreshold() {
         combatState.playerCurrentHp<=0 || cannotAct(active(combatState.playerConditions))) return;
     if(combatState.serverPhase){
       const choice=combatState.choices?.find(option=>option.name===name);
-      if(choice&&!choice.reason)
+      if(choice?.lay&&!choice.reason)setLayOpen(true);
+      else if(choice&&!choice.reason)
         void playerAction({kind:"ability",name:choice.name});
       else toast({title:"Ability unavailable",description:name});
       return;
@@ -5839,7 +5843,7 @@ export default function EchoingThreshold() {
         const pool=character.level*5-(expedition.lay??0);
         if(!wind&&pool<=0) return reject("No healing points left.");
         const engine=createResolver(liveDie,rules);
-        const amount=Math.min(missing,wind?engine.roll(name,10,1,character.level).total:Math.min(5,pool));
+        const amount=Math.min(missing,wind?engine.roll(name,10,1,character.level).total:pool);
         setExpedition(old=>wind?{...old,wind:true}:{...old,lay:(old.lay??0)+amount});
         apply({playerCurrentHp:combatState.playerCurrentHp+amount,...(wind?{playerBonusUsed:true}:{playerActionUsed:true})},
           [...publish(engine.events),name+" restores "+amount+" HP"].join(" · "));
@@ -6139,6 +6143,8 @@ export default function EchoingThreshold() {
             <Button onClick={()=>{setRecoverySlots(null);void handleShortRest(recoverySlots)}}>{recoverySlots.length?"Rest and recover slots":"Rest without recovery"}</Button>
           </DialogContent>
         </Dialog>}
+        {layOpen&&combatState?.choices?.filter(c=>c.lay).map(c=>
+          <InnLayOnHands key={c.name} choice={c} close={()=>setLayOpen(false)} submit={playerAction}/>)}
         <Dialog open={spendingDice&&!combatState} onOpenChange={setSpendingDice}>
           <DialogContent className="bg-stone-950 border-amber-800 text-amber-100 max-w-sm">
             <DialogHeader>
@@ -6148,8 +6154,9 @@ export default function EchoingThreshold() {
                 Each roll adds your Constitution modifier ({getAbilityMod(character.con)}). {song>0&&"Song of Rest adds 1d"+song+" once."}
               </DialogDescription>
             </DialogHeader>
-            <Button disabled={expedition.spent>=character.level||(expedition.hp??0)>=calculateMaxHP(character)}
-              onClick={spendHitDie}>Spend 1d{hitDie(character.class)}</Button>
+            {hitDice(character,expedition).map(({sides,spent,total})=>
+              <Button key={sides} disabled={spent>=total||(expedition.hp??0)>=calculateMaxHP(character)}
+                onClick={()=>spendHitDie(sides)}>Spend 1d{sides} · {total-spent} left</Button>)}
             <Button variant="outline" onClick={()=>setSpendingDice(false)}>Finish rest</Button>
           </DialogContent>
         </Dialog>
@@ -6311,7 +6318,7 @@ export default function EchoingThreshold() {
               {combatState.choices?.map(({name,cost,reason,remaining})=>
                 <button type="button" key={name} disabled={turnBusy||!!reason} title={reason??cost}
                   className="text-xs bg-amber-950 border border-amber-700 rounded px-2 py-1 text-amber-100 disabled:text-stone-400 disabled:border-stone-700 disabled:bg-stone-900 hover:border-amber-300"
-                  onClick={()=>void playerAction({kind:"ability",name})}>
+                  onClick={()=>useCombatAbility(name)}>
                   {name}{remaining==null?"":" ("+remaining+")"} · {reason??cost}
                 </button>)}
             </div>}

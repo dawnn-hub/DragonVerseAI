@@ -4,7 +4,7 @@ import {attackVision,sees,threatens} from "./battleVision";
 import {monsterDamage} from "./monsterDamage";
 import {grapplePenalty} from "@shared/rulesEngine/resolution";
 import {coverBetween,requirePath,spread} from "@shared/rulesEngine/cover";
-import {calculateACWithBreakdown,getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
+import {untrainedArmor,calculateACWithBreakdown,getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
 import {hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {BUFF_REGISTRY,SPELL_TO_BUFF_MAP} from "@shared/data/buffRegistry";
 import {getSpellByName} from "@shared/data/spellRegistry";
@@ -38,7 +38,10 @@ export function stopFocus(b:Battle,source:string){
 // when applying the rules selected for a particular encounter.
 function battleEffect(name:string,edition:Battle["rules"]["edition"]):SpellEffect|null{
   const spell=getSpellEffect(name);
-  if(!spell||edition==="2014")return spell;
+  if(!spell)return null;
+  if(name==="sword burst")return {...spell,areaOfEffect:{type:"sphere",size:5}};
+  if(name==="primal savagery")return {...spell,range:"Touch"};
+  if(edition==="2014")return spell;
   if(spell.healing){
     const healing=spell.healing;
     switch(name){
@@ -103,6 +106,8 @@ const arcanum:Record<string,SpellEffect>={
 export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:ReturnType<typeof createResolver>,grant?:"warlock"){
   const f=b.frame,{tier}=c,{book,max,used}=spellBudget(hero);
   const log=(message:string)=>r.events.push({kind:"effect",message});
+  const armor=!b.wild&&untrainedArmor(hero,b.rules.edition);
+  requireRule(!armor,"Cannot cast without training in "+armor);
   const key=normalize(c.spell),name=key==="hunters mark"?"hunter's mark":key;
   const spell=grant&&tier>=6?arcanum[name]:battleEffect(name,b.rules.edition),time=getSpellByName(name)?.castingTime;
   requireRule(spell&&name!=="shield"&&(!time||["action","1 action","bonus action"].includes(time)),"Spell unavailable as a turn action");
@@ -120,7 +125,10 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
       "Metamagic unavailable");
     if(meta.name==="Extended Spell")requireRule((spell.duration??0)>=10,"Extended Spell needs a duration of at least a minute");
   }
-  requireRule(!f.raging&&(meta?.name==="Subtle Spell"||!active(f.conditions).has("silenced")),"Cannot cast right now");
+  const components=getSpellByName(name)?.components;
+  // Missing metadata defaults to verbal, except known nonverbal legacy spells.
+  const verbal=components?!!components.v:name!=="ice knife";
+  requireRule(!f.raging&&(!verbal||meta?.name==="Subtle Spell"||!active(f.conditions).has("silenced")),"Cannot cast right now");
   let bonus=time==="bonus action"||["healing word","mass healing word","hex","hunter's mark","shield of faith"].includes(name);
   if(meta?.name==="Quickened Spell"){
     requireRule(!bonus,"Only action spells can be quickened");
@@ -162,11 +170,13 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
   // Check the chosen point before any expenditure or concentration change.
   requirePath(b,b.position,target.position);
   const needsSight=word||["magic missile","healing word","mass healing word","hold person","hex","hunter's mark",
-    "sacred flame","vicious mockery","toll the dead","bane"].includes(name)||
+    "sacred flame","vicious mockery","toll the dead","bane","blight","finger of death"].includes(name)||
     (b.rules.edition==="2014"&&["poison spray","acid splash"].includes(name));
   const seen=(a:Actor)=>!needsSight||sees(b,self,a);
   requireRule(seen(target),"You must be able to see the target");
   const origin=area&&!selfRange&&!friend?target.position:b.position;
+  if(name==="mass cure wounds"&&b.rules.edition==="2024")
+    requireRule(sees(b,self,{id:"center",position:target.position,conditions:[]}),"You must see the center of the healing area");
   const around=area&&name==="fireball"&&b.rules.edition==="2014"?spread(b.sight,origin,area.size):undefined;
   let targets=[target];
   const projectiles=projectileCount(name,tier,hero.level);
@@ -191,8 +201,10 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
     targets=foes.filter(a=>inArea(b.position,center,a.position,area)&&
       (coverBetween(b,origin,a.position)!=="total"||around?.(a.position)));
   }else if(["bless","bane","mass healing word","mass cure wounds"].includes(name)){
-    const others=(friend?allies:foes).filter(a=>a!==target&&seen(a)&&coverBetween(b,b.position,a.position)!=="total"&&feet(b.position,a.position)<=limit&&!b.deathSaves?.[a.id]?.dead&&
-      (name!=="mass cure wounds"||feet(target.position,a.position)<=30));
+    const center=name==="mass cure wounds"?target.position:b.position;
+    const radius=name==="mass cure wounds"?30:limit;
+    const others=(friend?allies:foes).filter(a=>a!==target&&seen(a)&&coverBetween(b,center,a.position)!=="total"&&
+      feet(center,a.position)<=radius&&!b.deathSaves?.[a.id]?.dead);
     targets=[target,...others].slice(0,name.startsWith("mass")?6:2+tier);
   }
   requireRule(targets.length,"No targets in the area");
@@ -231,6 +243,7 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
   const heal=spell.healing&&calculateSpellHealing(spell,tier,mod);
   const amount=heal?Math.max(0,r.roll(name,heal.sides,heal.dice,heal.bonus).total):0;
   const dice=damage&&calculateSpellDamage(spell,tier,hero.level,mod);
+  if(dice&&name==="toll the dead"&&target.currentHp>=b.monsters.find(m=>m.id===target.id)!.maxHp)dice.sides=8;
   const shared=area&&dice?r.roll(name,dice.sides,dice.dice,dice.bonus).total:undefined;
   let applied=false;
   const threatened=foes.some(a=>threatens(b,a,self));
@@ -240,7 +253,12 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
     const m=def&&monster(a),save=spell.save;
     const obstruction=coverBetween(b,origin,a.position);
     const cover=obstruction==="total"||name==="sacred flame"?0:obstruction;
-    const saved=!!(m&&save&&r.save(info.name,save,m.savingThrows?.[save]??getAbilityMod(m.abilityScores[save]),dc,a.conditions,cover));
+    if(name==="blight"&&b.rules.edition==="2014"&&(m?.type==="construct"||m?.type==="undead")){
+      log(info.name+" · unaffected by Blight");
+      continue;
+    }
+    const plant=name==="blight"&&m?.type==="plant";
+    const saved=!!(m&&save&&!(plant&&b.rules.edition==="2024")&&r.save(info.name,save,m.savingThrows?.[save]??getAbilityMod(m.abilityScores[save]),dc,a.conditions,cover));
     if(saved&&!spell.saveHalf)continue;
     if(word&&m){
       if(name==="power word kill"){
@@ -267,6 +285,11 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
         log(info.name+" is immune to "+name);continue;
       }
       let duration=spell.conditionDuration??spell.duration??BUFF_REGISTRY[status].defaultDuration;
+      if(name==="mage armor")duration=4800;
+      if(name==="hex"||name==="hunter's mark"){
+        duration=tier>=5?14400:tier>=3?4800:tier===2&&name==="hex"&&b.rules.edition==="2024"?2400:600;
+        if(b.effects)delete b.effects.markRecast;
+      }
       if(meta?.name==="Extended Spell")duration=Math.min(duration*2,14400);
       a.conditions=a.conditions.filter(s=>s.id!==status);
       a.conditions.push({id:status,name,source:hero.id,duration,saveDC:dc,saveType:save});
@@ -291,11 +314,13 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
         if(!hit.hit)continue;
         critical=hit.critical;
       }
-      const expression=name==="magic missile"?"1d4+1":name==="scorching ray"?"2d6":name==="eldritch blast"?"1d10":
+      const expression=plant&&b.rules.edition==="2014"?String(dice.dice*dice.sides+dice.bonus):name==="magic missile"?"1d4+1":name==="scorching ray"?"2d6":name==="eldritch blast"?"1d10":
         shared!==undefined?String(shared):dice.dice+"d"+dice.sides+(dice.bonus>=0?"+":"")+dice.bonus;
       const parts=[{name:label,dice:expression,type:String(damage.type),magic:true}];
       if(attack&&a.conditions.some(s=>s.id==="hex"&&s.source===hero.id))
         parts.push({name:"Hex",dice:"1d6",type:"necrotic",magic:true});
+      if(attack&&b.rules.edition==="2024"&&a.conditions.some(s=>s.id==="hunters_mark"&&s.source===hero.id&&s.duration!==0))
+        parts.push({name:"Hunter's Mark",dice:"1d6",type:"force",magic:true});
       const flat=beam&&hasInvocation(hero,"Agonizing Blast")?[{name:"Agonizing Blast",value:getAbilityMod(hero.cha??10)}]:undefined;
       monsterDamage(b,a)(r,parts,{critical,half:saved,flat});
       log(def.name+" · "+a.currentHp+" HP remaining");

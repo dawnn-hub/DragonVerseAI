@@ -76,7 +76,7 @@ export function createResolver(die:Die, rules:Rules=defaults) {
         parts.push({name:buff.name,value:(key==="bane"?-1:1)*roll(buff.name,4).kept});
       } else {
         const bonus=save?buff?.effects.savingThrowBonus:buff?.effects.attackBonus;
-        if(bonus && key!=="true_strike") parts.push({name:buff.name,value:bonus});
+        if(bonus && key!=="true_strike"&&!(rules.edition==="2014"&&(key==="slow"||key==="resistance_cantrip"))) parts.push({name:buff.name,value:bonus});
       }
     }
     const why=[adv?"advantage ("+advantages.join(", ")+")":"",dis?"disadvantage ("+disadvantages.join(", ")+")":"",adv&&dis?"cancelled":""].filter(Boolean);
@@ -132,13 +132,25 @@ export function createResolver(die:Die, rules:Rules=defaults) {
     }
     const good:string[]=[],bad:string[]=[];
     if(advantage)good.push(advantage);
+    if((key==="str"||key==="dex")&&ids.has("armor_penalty"))bad.push("untrained armor");
     if(key==="dex"){
       if(ids.has("restrained")) bad.push("restrained");
       if(ids.has("haste")) good.push("haste");
       if(ids.has("dodge")&&!cannotAct(ids)&&!ids.has("restrained")&&!ids.has("grappled")) good.push("dodge");
     }
     if(key==="str"&&ids.has("rage")) good.push("rage");
-    const test=check(name+" save",[{name:key.toUpperCase(),value:bonus},{name:"cover",value:key==="dex"?cover:0}],ids,good,bad,true);
+    const mods=[{name:key.toUpperCase(),value:bonus},{name:"cover",value:key==="dex"?cover:0}];
+    if(rules.edition==="2014"&&key==="dex"&&ids.has("slow"))mods.push({name:"Slow",value:-2});
+    const test=check(name+" save",mods,ids,good,bad,true);
+    // The solo player spends Resistance automatically only on a rescuable miss.
+    // Mark the actual status inactive so a later save cannot reuse the d4.
+    if(rules.edition==="2014"&&test.total<dc&&dc-test.total<=4&&ids.has("resistance_cantrip")){
+      const source=list.find(s=>s.duration!==0&&s.id.toLowerCase().replace(/[ -]/g,"_")==="resistance_cantrip");
+      if(source){
+        source.duration=0;
+        test.total+=roll("Resistance",4).total;
+      }
+    }
     if(inspire&&test.total<dc)test.total+=inspire(dc-test.total);
     const passed=test.total>=dc;
     events.push({kind:"save",message:name+" · "+test.total+" vs DC "+dc+" · "+(passed?"saved":"failed")});

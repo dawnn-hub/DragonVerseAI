@@ -44,7 +44,7 @@ export function registerBattles(app:Express,auth:RequestHandler){
           if(ledger?.vitals)init.hp=ledger.vitals.hp;
           const {battle,terrain,events}=createBattle(hero,init,die);
           await tx.insert(battles).values({id:battle.id,characterId,state:battle,terrain});
-          const update={resources:init.resources,vitals:{hp:battle.frame.hp,spent:ledger?.vitals?.spent??Math.min(hero.level,init.spentDice??0)},activeBattle:battle.id,lastRequest:null,lastLong:null};
+          const update={resources:init.resources,vitals:{spentByDie:ledger?.vitals?.spentByDie,hp:battle.frame.hp,spent:ledger?.vitals?.spent??Math.min(hero.level,init.spentDice??0)},activeBattle:battle.id,lastRequest:null,lastLong:null};
           await tx.insert(innRecovery).values({characterId,...update})
             .onConflictDoUpdate({target:innRecovery.characterId,set:update});
           const result={battle,events,checkpoint:init.checkpoint};
@@ -68,7 +68,7 @@ export function registerBattles(app:Express,auth:RequestHandler){
         }
         if(result.phase==="won")await settleVictory(tx,hero,row.state);
         const update={resources:row.state.resources??{wind:false,rages:0,lay:0},
-          vitals:{hp:row.state.wild?.hp??row.state.frame.hp,spent:ledger?.vitals?.spent??0},
+          vitals:{spentByDie:ledger?.vitals?.spentByDie,hp:row.state.wild?.hp??row.state.frame.hp,spent:ledger?.vitals?.spent??0},
           activeBattle:["left","lost","won"].includes(result.phase)?null:battleId};
         await tx.insert(innRecovery).values({characterId,...update})
           .onConflictDoUpdate({target:innRecovery.characterId,set:update});

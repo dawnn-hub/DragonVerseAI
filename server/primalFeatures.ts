@@ -1,5 +1,5 @@
 import type {Character} from "@shared/schema";
-import {calculateACWithBreakdown,calculateSavingThrow,getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
+import {martialArtsDie,untrainedArmor,calculateSavingThrow,getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
 import {hexDistance} from "@shared/combatAI";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
 import type {Battle,Command,FeatureOption} from "@shared/rulesEngine/battle";
@@ -158,12 +158,10 @@ function strike(hero:Character,b:Battle,id:string,r:Engine,bite:boolean){
   hero=sheet.hero;
   const form=b.wild?.form;
   const weapon=bite&&form?MONSTER_REGISTRY[form].attacks[0]:undefined;
-  const armor=calculateACWithBreakdown(hero);
-  const tags=[sheet.weapon?.name,sheet.weapon?.properties].join(" ");
-  const monkWeapon=!sheet.weapon||/shortsword/i.test(tags)||
-    (!meleeProfile(hero).unarmed&&!/two.?handed|heavy|greatclub/i.test(tags)&&
-      (sheet.weapon.weaponType==="simple"||/club|dagger|handaxe|javelin|light hammer|mace|quarterstaff|sickle|spear/i.test(tags)));
-  const art=monkWeapon&&!armor.armorType&&!armor.shieldBonus;
+  const art=bite?0:martialArtsDie(hero,null);
+  const penalties=grapplePenalty(b.rules.edition,b.frame.conditions,id);
+  const armor=!bite&&untrainedArmor(hero,b.rules.edition);
+  if(armor)penalties.push("untrained armor · "+armor);
   const dex=art&&hero.dex>hero.str;
   const modifier=getAbilityMod(dex?hero.dex:hero.str);
   const pack=b.frame.party.some(a=>a.currentHp&&!cannotAct(active(a.conditions))&&hexDistance(a.position,target.position)<=1);
@@ -171,7 +169,7 @@ function strike(hero:Character,b:Battle,id:string,r:Engine,bite:boolean){
   const hit=r.attack({...attackVision(b,observer(b),target),actor:hero.name,weapon:name,target:def.name,
     ac:def.ac,cover,close:true,attacker:b.frame.conditions,defender:target.conditions,
     advantages:bite&&pack?["Pack Tactics"]:[],
-    disadvantages:grapplePenalty(b.rules.edition,b.frame.conditions,id),
+    disadvantages:penalties,
     mods:weapon?[{name:"Beast",value:weapon.toHit}]:[
       {name:dex?"DEX":"STR",value:modifier},{name:"Proficiency",value:getProficiencyBonus(hero.level)},
       {name:"Equipment",value:sheet.stats.meleeAttackBonus}
@@ -180,7 +178,7 @@ function strike(hero:Character,b:Battle,id:string,r:Engine,bite:boolean){
   reveal(b,b.frame,hero.id);
   breakHiding(b);
   if(!hit.hit)return;
-  const dice=weapon?.damage??(art?monk>=17?"1d10":monk>=11?"1d8":monk>=5?"1d6":"1d4":"1");
+  const dice=weapon?.damage??(art?"1d"+art:"1");
   const magic=bite?moon(hero)&&druid>=6:monk>=6;
   const flat=weapon?[]:[{name:dex?"DEX":"STR",value:modifier},{name:"Equipment",value:sheet.stats.meleeDamageBonus}];
   monsterDamage(b,target)(r,[{name,dice,type:weapon?.damageType??"bludgeoning",magic}],{critical:hit.critical,flat});

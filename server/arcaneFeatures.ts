@@ -5,6 +5,8 @@ import {classLevels} from "@shared/rulesEngine/character";
 import {spellBudget} from "@shared/rulesEngine/casting";
 import {consumeSpellSlot} from "@shared/spellcasting";
 import {castSpell,metamagic,hasInvocation,hasMetamagic} from "./battleSpells";
+import {hexDistance} from "@shared/combatAI";
+import {observer,sees} from "./battleVision";
 
 type Resources=NonNullable<Battle["resources"]>;
 const price=[0,2,3,5,6,7];
@@ -45,12 +47,28 @@ export function arcaneRest(hero:Character,resources:Resources,long:boolean,tiers
 }
 
 type Option=FeatureOption&{spell?:string;tier?:number;target?:string};
+function pendingMark(hero:Character,b:Battle){
+  const spell=b.frame.focus?.spellName;
+  if(spell!=="hunter's mark"&&spell!=="hex")return;
+  if(!(spell==="hunter's mark"&&b.rules.edition==="2024")&&!b.effects?.markRecast)return;
+  const id=spell==="hex"?"hex":"hunters_mark";
+  for(const enemy of b.frame.enemies){
+    const mark=enemy.conditions.find(s=>s.id===id&&s.source===hero.id&&s.duration!==0);
+    if(mark&&!enemy.currentHp)return {enemy,mark};
+  }
+}
 function available(hero:Character,b:Battle):Option[]{
   const {sorcerer=0,warlock=0}=classLevels(hero);
   const sheet=(hero.classFeatures??{}) as ClassFeatures;
   const choices=sheet.selectedOptions??{},charges=b.resources?.features??{};
   const {max,used,book}=spellBudget(hero);
   const out:Option[]=[];
+  const pending=pendingMark(hero,b);
+  if(pending)b.frame.enemies.forEach((foe,i)=>{
+    if(foe.currentHp<=0||hexDistance(b.position,foe.position)>18||!sees(b,observer(b),foe))return;
+    const name=b.monsters.find(m=>m.id===foe.id)?.name??foe.id;
+    out.push({id:"arcane:transfer:"+i,cost:"Bonus",label:"Move "+pending.mark.name+" → "+name+" #"+(i+1)});
+  });
   if(b.rules.edition!=="2014")return out;
   if(sorcerer>=2){
     const points=sorcerer-(charges[spent]??0);
@@ -103,7 +121,15 @@ export function arcaneFeature(hero:Character,b:Battle,id:string,r:ReturnType<typ
   const [,action,index]=id.split(":"),tier=Number(index);
   const resources=b.resources??{wind:false,lay:0,rages:0};
   const charges={...resources.features};
-  if(action==="meta"){
+  if(action==="transfer"){
+    const pending=pendingMark(hero,b);
+    if(!pending)throw new RangeError("No mark to move");
+    // Moving an existing effect is not casting again. Preserve its remaining
+    // duration and caster, including when the caster is currently silenced.
+    pending.enemy.conditions=pending.enemy.conditions.filter(s=>s!==pending.mark);
+    b.frame.enemies[tier].conditions.push(pending.mark);
+    if(b.effects)delete b.effects.markRecast;
+  }else if(action==="meta"){
     const effects=b.effects??={};
     if(effects["arcane:metamagic"]===tier)delete effects["arcane:metamagic"];
     else effects["arcane:metamagic"]=tier;
