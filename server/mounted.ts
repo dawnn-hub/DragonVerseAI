@@ -114,6 +114,8 @@ export function mountedAllowed(b:Battle,c:Command){
 export function mountedStart(b:Battle){
   const m=b.mount;
   if(!m)return;
+  if(b.rules.edition==="2014"&&b.spentReactions?.includes(mountId))
+    b.spentReactions=b.spentReactions.filter(id=>id!==mountId);
   m.movement=m.personal=0;
   if(m.prone&&m.hp&&!m.paralysis&&!b.spellZone?.boundMount){
     m.movement=m.speed/2;
@@ -230,6 +232,22 @@ function mountedDamage(b:Battle,hero:Character,r:Engine,amount:number){
 }
 
 export const mountId="inn-mount";
+// 2014 Basic Rules, individual stat blocks. The mule's printed attack
+// bonus, camel's bludgeoning bite and mastiff's save are intentional.
+const hooves=(toHit:number,dice:string)=>({name:"Hooves",type:"bludgeoning",toHit,dice});
+const attacks:Record<string,{name:string;type:string;toHit:number;dice:string;proneDC?:number}>={
+  "Riding Horse":hooves(5,"2d4+3"),
+  "Draft Horse":hooves(6,"2d4+4"),
+  Warhorse:hooves(6,"2d6+4"),
+  Pony:hooves(4,"2d4+2"),
+  Mule:hooves(2,"1d4+2"),
+  Mastiff:{name:"Bite",type:"piercing",toHit:3,dice:"1d6+1",proneDC:11},
+  Camel:{name:"Bite",type:"bludgeoning",toHit:5,dice:"1d4"}
+};
+export function controlledWeapon(b:Battle){
+  const m=b.mount;
+  if(m?.riding&&Object.hasOwn(attacks,m.name))return attacks[m.name];
+}
 function mountConditions(b:Battle){
   const m=b.mount!,conditions:Frame["conditions"]=[];
   const add=(id:string)=>conditions.push({id,name:id,source:mountId,duration:-1});

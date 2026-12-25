@@ -13,15 +13,19 @@ export function summonLabel(beast:Beast,tier:number){
 }
 
 type Profile=Pick<MonsterRegistryEntry,"name"|"hitDice"|"hitPoints"|"armorClass"|"speed"|"abilityScores"|"attacks">&{
+  passivePerception:number;keen:"Keen Smell"|"Keen Hearing and Smell";
   cr:keyof typeof baseCount;darkvision?:number;knockdown?:number;plural:string;portraitPath?:string;
 };
 // Basic Rules (2014), monster stat blocks. Keep summoned stat blocks
 // local so these choices cannot change the encounter generator.
 const melee={type:"melee",normal:5} as const;
 const forms:Record<Beast,Profile>={
-  wolf:{...MONSTER_REGISTRY.wolf,cr:"1/4",knockdown:11,plural:"Wolves"},
-  dire_wolf:{...MONSTER_REGISTRY.dire_wolf,cr:"1",knockdown:13,plural:"Dire Wolves"},
+  wolf:{...MONSTER_REGISTRY.wolf,passivePerception:MONSTER_REGISTRY.wolf.senses.passivePerception,
+    keen:"Keen Hearing and Smell",cr:"1/4",knockdown:11,plural:"Wolves"},
+  dire_wolf:{...MONSTER_REGISTRY.dire_wolf,passivePerception:MONSTER_REGISTRY.dire_wolf.senses.passivePerception,
+    keen:"Keen Hearing and Smell",cr:"1",knockdown:13,plural:"Dire Wolves"},
   giant_badger:{
+    passivePerception:11,keen:"Keen Smell",
     cr:"1/4",name:"Giant Badger",plural:"Giant Badgers",armorClass:10,hitPoints:13,hitDice:"2d8+4",
     speed:{walk:30,burrow:10},darkvision:30,
     abilityScores:{str:13,dex:10,con:15,int:2,wis:12,cha:5},
@@ -31,6 +35,7 @@ const forms:Record<Beast,Profile>={
     ]
   },
   black_bear:{
+    passivePerception:13,keen:"Keen Smell",
     cr:"1/2",name:"Black Bear",plural:"Black Bears",armorClass:11,hitPoints:19,hitDice:"3d8+6",speed:{walk:40,climb:30},
     abilityScores:{str:15,dex:10,con:14,int:2,wis:12,cha:7},
     attacks:[
@@ -39,6 +44,7 @@ const forms:Record<Beast,Profile>={
     ]
   },
   brown_bear:{
+    passivePerception:13,keen:"Keen Smell",
     cr:"1",name:"Brown Bear",plural:"Brown Bears",armorClass:11,hitPoints:34,hitDice:"4d10+12",speed:{walk:40,climb:30},
     abilityScores:{str:19,dex:10,con:16,int:2,wis:13,cha:7},
     attacks:[
@@ -47,6 +53,7 @@ const forms:Record<Beast,Profile>={
     ]
   },
   polar_bear:{
+    passivePerception:13,keen:"Keen Smell",
     cr:"2",name:"Polar Bear",plural:"Polar Bears",armorClass:12,hitPoints:42,hitDice:"5d10+15",speed:{walk:40,swim:30},
     abilityScores:{str:20,dex:10,con:16,int:2,wis:13,cha:7},
     attacks:[

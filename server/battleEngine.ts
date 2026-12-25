@@ -1,3 +1,4 @@
+import {syncMageArmor} from "./innOngoing";
 import {dispelTargets} from "./dispel";
 import {projectMonsterDefenses,pruneEnemyFocus} from "./monsterDamage";
 import {cleanupSummons,summonOrder} from "./summons";
@@ -65,7 +66,7 @@ export function entryComponent(costs:Record<string,number>){
 // Keep a small, bounded cache of immutable generated zones. Never cache HP,
 // commands or initiative rolls. Every encounter still checks quest ownership.
 const plans=new Map<string,ReturnType<QuestOrchestrator["getState"]>>();
-export function createBattle(hero:Character,input:Setup,die:Die){
+export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["frame"]["conditions"]=[]){
   const sheet=resolveCharacter(hero);
   hero=sheet.hero;
   const template=QUEST_TEMPLATES.find(q=>q.id===input.quest);
@@ -178,6 +179,12 @@ export function createBattle(hero:Character,input:Setup,die:Die){
   if(input.rules.edition==="2014")for(const m of monsters){
     if(m.template==="mage")(battle.effects??={})["mage:"+m.id+":slowPrepared"]=1;
   }
+  if(input.rules.edition==="2014"&&ongoing.length){
+    battle.frame.conditions.push(...ongoing);
+    syncMageArmor(battle,hero,roller.events);
+    for(const c of ongoing)if(battle.frame.conditions.includes(c))
+      roller.events.push({kind:"effect",message:c.name+" continues · "+c.duration+" rounds remaining"});
+  }
   syncSight(battle,hero);
   syncCourage(battle,hero);
   const controller=encounterBoss(battle,terrain,hero,roller);
@@ -238,6 +245,8 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
   const pendingCast=b.delayedCast;
   const playerTurn=b.phase==="player",priorLink=b.spellZone,priorAction=f.action,priorSlots=b.slots;
   let events:Trace=[],strike:StrikeResult|undefined;
+  const gearEvents:Trace=[];
+  syncMageArmor(b,hero,gearEvents);
   const log=(message:string)=>events.push({kind:"effect",message});
   requireRule(b.phase!=="lost"&&b.phase!=="left"&&b.phase!=="won","Battle is closed");
   requireRule(!b.smite||c.kind==="smite"||c.kind==="leave","Resolve Divine Smite first");
@@ -475,6 +484,8 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
   cleanupSummons(b,events,closed);
   for(const a of f.enemies)pruneEnemyFocus(a,events,false,b);
   if(closed)finishSaves(b,hero,die,events);
+  if(gearEvents.length)events.unshift(...gearEvents);
+  syncMageArmor(b,hero,events);
   b.mounts=mountedOptions(raw,b);
   b.dispelTargets=dispelTargets(b,hero);
   b.guardTiers=guardTiers(b,hero);

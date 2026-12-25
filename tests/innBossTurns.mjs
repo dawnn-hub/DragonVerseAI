@@ -174,3 +174,10 @@ for(const template of [vamp,lord]){
   }
 }
 console.log("Legendary movement pays terrain costs and Warp Reality skips Spike Growth travel damage");
+for(const [conditions,q] of [[["ray_of_frost"],2],[["slow"],3],[["slow","ray_of_frost"],3]]){
+  const b=fixture("vampire-spawn",90),v=b.frame.enemies[0];
+  v.position.q=4;
+  v.conditions=conditions.map(id=>({id,name:id,source:"pc",duration:1}));
+  act(b,"end");
+  assert.equal(v.position.q,q,"Legendary Move uses half current speed");
+}

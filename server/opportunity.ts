@@ -1,5 +1,6 @@
 import {projectile} from "@shared/rulesEngine/projectiles";
 import {summonName,summonStrike} from "./summons";
+import {controlledWeapon,mountActor} from "./mounted";
 import {mageShield} from "./counterspell";
 import {canRelease} from "./readiedSpell";
 import {inspiration} from "./divineFeatures";
@@ -216,5 +217,27 @@ export function companionReactions(b:Battle,mover:Actor,next:Hex,player:Actor,r:
       x.id!==a.id&&x.currentHp&&!cannotAct(active(x.conditions))&&hexDistance(x.position,mover.position)<=1)))
       parts.push({name:"Sneak Attack",type,dice:Math.ceil(npc.level/2)+"d6"});
     monsterDamage(b,mover)(r,parts,{critical:attack.critical});
+  }
+  // A controlled mount's action is limited, but its reaction belongs
+  // to the mount. Resolve it last, before the departing creature moves.
+  if(!mover.currentHp)return;
+  const a=mountActor(b),weapon=controlledWeapon(b);
+  if(!a||!weapon||!leaving(a,mover,next,5)||!canSeeAndReact(b,a,mover))return;
+  const def=b.monsters.find(x=>x.id===mover.id)!;
+  const name=b.mount!.name;
+  (b.spentReactions??=[]).push(a.id);
+  r.events.push({kind:"reaction",message:name+" · Opportunity attack"});
+  const attack=r.attack({...attackVision(b,a,mover),castShield:()=>mageShield(b,hero,mover,r),
+    actor:name,target:def.name,weapon:weapon.name,ac:def.ac,close:true,
+    mods:[{name:"Attack",value:weapon.toHit}],attacker:a.conditions,defender:mover.conditions,
+    disadvantages:b.mount!.untrainedBarding?["untrained barding"]:[]});
+  if(!attack.hit)return;
+  monsterDamage(b,mover)(r,[{name:weapon.name,type:weapon.type,dice:weapon.dice}],{critical:attack.critical});
+  if(!weapon.proneDC||!mover.currentHp||active(mover.conditions).has("prone"))return;
+  const foe=MONSTER_REGISTRY[def.template];
+  if(!foe.conditionImmunities.includes("prone")&&
+    !r.save(def.name+" · Bite","str",foe.savingThrows?.str??getAbilityMod(foe.abilityScores.str),weapon.proneDC,mover.conditions)){
+    mover.conditions.push({id:"prone",name:"Prone",source:a.id,duration:-1});
+    r.events.push({kind:"effect",message:def.name+" knocked prone"});
   }
 }

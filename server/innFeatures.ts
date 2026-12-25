@@ -15,6 +15,8 @@ const providers=[
 export function featureOptions(hero:Character,b:Battle):FeatureOption[]{
   if(b.phase!=="player"||b.smite||!b.frame.hp)return [];
   const choices:FeatureOption[]=providers.flatMap(([,options])=>options(hero,b));
+  if(b.rules.edition==="2014"&&b.frame.conditions.some(c=>c.id==="mage_armor"&&c.source===hero.id&&c.duration>0))
+    choices.push({id:"dismiss-armor",cost:"Action",label:"Dismiss Mage Armor"});
   const delayed=b.delayedCast;
   if(delayed&&b.rules.edition==="2014"){
     choices.unshift({id:"finish-cast",label:"Finish "+delayed.command.spell,cost:"Action",
@@ -34,6 +36,12 @@ export function featureOptions(hero:Character,b:Battle):FeatureOption[]{
 export function runFeature(hero:Character,b:Battle,id:string,r:ReturnType<typeof createResolver>){
   // Rebuild from the locked sheet. Never trust labels, targets or costs in a saved menu.
   const option=featureOptions(hero,b).find(item=>item.id===id);
+  if(id==="dismiss-armor"&&option&&!option.reason){
+    b.frame.conditions=b.frame.conditions.filter(c=>c.id!=="mage_armor"||c.source!==hero.id);
+    b.frame.action=true;
+    r.events.push({kind:"effect",message:"Mage Armor dismissed"});
+    return;
+  }
   const provider=providers.find(([prefix])=>id.startsWith(prefix));
   if(!option||!provider||option.reason)throw new RangeError(option?.reason??"Feature unavailable");
   b.resources??={wind:false,lay:0,rages:0};

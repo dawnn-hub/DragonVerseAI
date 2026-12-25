@@ -564,7 +564,7 @@ test("a bear can move after Bite and use Claws on a second foe with the movement
   }
 });
 
-test("a beast may attack an adjacent audible foe it cannot see, but cannot react to it",()=>{
+test("a bear uses hearing or adjacent scent to strike an unseen foe, without gaining a reaction",()=>{
   for(const variant of ["audible","hidden","silenced","deafened","distant"]){
     const {pc,b,run}=setup();
     run(summon("polar_bear"));
@@ -580,8 +580,11 @@ test("a beast may attack an adjacent audible foe it cannot see, but cannot react
     assert.ok(!b.spentReactions?.length);
     run("end");
     const events=run("advance",n=>n===20?10:1);
-    assert.equal(events.filter(e=>e.kind==="attack").length,variant==="audible"?2:0,variant);
-    assert.equal(events.some(e=>e.name?.includes("unseen target")),variant==="audible",variant);
+    const scent=variant==="silenced"||variant==="deafened";
+    const detected=scent||variant==="audible";
+    assert.equal(events.filter(e=>e.kind==="attack").length,detected?2:0,variant);
+    assert.equal(events.some(e=>e.name?.includes("unseen target")),detected,variant);
+    assert.equal(events.filter(e=>e.message?.includes("Keen Smell")).length,scent?1:0,variant);
     assert.equal(spirit.position.q,3);
   }
 });
@@ -595,4 +598,67 @@ test("releasing the last slowed spirit also releases the Mage's concentration th
   assert.equal(b.frame.party.length,0);
   assert.deepEqual(b.frame.enemies[0].conditions,[]);
   assert.ok(events.some(e=>e.message?.includes("no remaining targets")));
+});
+
+test("only wolves can locate an audible unseen target at 10 ft, without a new roll or revealing the foe",()=>{
+  for(const variant of ["dire_wolf","wolf","brown_bear","hidden","deafened","silenced","poisoned","cover","distant"]){
+    const {pc,b,run,map}=setup();
+    const beast=variant==="brown_bear"||variant==="wolf"?variant:"dire_wolf";
+    run(summon(beast));
+    const a=b.frame.party[0],t=b.frame.enemies[0],heard=variant==="dire_wolf"||variant==="wolf";
+    const status=id=>({id,name:id,source:"test",duration:-1});
+    t.conditions.push(status("greater_invisibility"));
+    t.position.q=variant==="distant"?6:5;
+    if(["hidden","silenced"].includes(variant))t.conditions.push(status(variant));
+    if(["deafened","poisoned"].includes(variant))a.conditions.push(status(variant));
+    if(variant==="cover")b.sight={q:0,r:0,rows:["....#......"]};
+    run("end");
+    const saved=JSON.parse(JSON.stringify({b,pc}));
+    const die=()=>1;
+    const events=run("advance",die);
+    assert.deepEqual(advanceBattle(saved.b,map,saved.pc,{kind:"advance"},die).events,events);
+    assert.equal(events.some(e=>e.message?.includes("Keen Hearing · passive Perception 18")),heard,variant);
+    assert.equal(events.filter(e=>e.kind==="attack").length,heard?1:0,variant);
+    assert.equal(events.filter(e=>e.sides===20).length,heard?1:0,variant);
+    assert.equal(events.some(e=>e.name?.includes("unseen target")),heard,variant);
+    assert.equal(t.conditions[0].id,"greater_invisibility");
+    assert.equal(a.position.q,heard?4:3,variant);
+  }
+});
+
+test("Keen Smell locates a silenced adjacent foe without conferring sight, but poison cancels the passive bonus",()=>{
+  for(const beast of ["wolf","dire_wolf","giant_badger","black_bear","brown_bear","polar_bear"]){
+    for(const poisoned of [true,false]){
+      const {b,run}=setup();
+      run(summon(beast));
+      const a=b.frame.party[0],t=b.frame.enemies[0];
+      const status=id=>({id,name:id,source:"test",duration:-1});
+      t.conditions.push(status("invisible"),status("silenced"));
+      if(poisoned)a.conditions.push(status("poisoned"));
+      run("end");
+      const events=run("advance",()=>1);
+      const expected=beast==="giant_badger"?16:18;
+      assert.equal(events.some(e=>e.message?.includes("Keen Smell · passive Perception "+expected)),!poisoned,beast);
+      assert.equal(events.some(e=>e.name?.includes("unseen target")),!poisoned,beast);
+      assert.equal(a.conditions.some(c=>c.id==="dodge"),poisoned,beast);
+    }
+  }
+});
+
+test("a visible fear source cancels Keen Smell but an invisible one does not",()=>{
+  for(const visible of [true,false]){
+    const {b,run}=setup();
+    addEnemy(b,1);
+    run(summon("polar_bear"));
+    run(order("focus","e"));
+    const [foe,source]=b.frame.enemies;
+    const status=id=>({id,name:id,source:source.id,duration:-1});
+    foe.conditions.push(status("invisible"),status("silenced"));
+    if(!visible)source.conditions.push(status("invisible"));
+    b.frame.party[0].conditions.push(status("frightened"));
+    run("end");
+    const events=run("advance",()=>1);
+    assert.equal(events.some(e=>e.message?.includes("Keen Smell")),!visible);
+    assert.equal(events.some(e=>e.kind==="attack"),!visible);
+  }
 });

@@ -4,6 +4,15 @@ The first playable target is a two-hour single-player adventure from the Inn, al
 
 ## Current handoff
 
+### Inn combat, December 25, from eccc8fbb
+
+- Self-cast [Mage Armor and See Invisibility](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/spells) now cross 2014 encounter boundaries through the server's recovery ledger. Combat uses six-second rounds. Between battles the existing game clock counts travel, idle time and rest hours. Extended durations survive if time remains. Opening a battle or submitting a command rechecks armor. Equipping armor ends Mage Armor when observed by the server. Shields and other compatible bonuses remain. Combat features offers dismissal as an action. The server cannot infer armor equipped and removed between observations.
+- Ray of Frost now reduces walking speed on a hit, including movement interrupted by Ready or War Caster, turned creatures using Dash, Slow and legendary Move. New reaction saves store distance already spent. Old reactions lack that distance. The Inn applies the flat reduction before halving speed.
+- A ridden controlled mount can make its own [opportunity attack](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/combat#OpportunityAttacks) after companions. A knockdown stops the AI walking route. Replanning a crawl or standing mid-route is still open. Parked mounts do not attack.
+- Conjured beasts use [passive Perception](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/using-ability-scores) with Keen Smell and wolf hearing. Inn rulings use DC 15 for scent within 5 feet or wolf hearing within 10 feet. These can locate unseen foes without granting sight, revealing hidden creatures or sensing through total cover.
+- TypeScript, 393 combat checks and disposable PostgreSQL battle, innSpellReplay, innSpellCatalog, innSummonReplay and new innOngoingReplay passed. The latter used generated Spider Den battles, concurrent command submission, withdrawal, resumption, re-entry, rejection of rest during combat, a short rest and a long rest. It covers API play, not a browser campaign.
+- **Combat remains incomplete.** Next cover more spell hit effects, interrupted rests, persistence for concentration and summons, independent mounts, manual nested reactions, more class and monster features, initial companion authority and the full playable campaign audit.
+
 ### Inn combat, December 25, from 5453ff4d
 
 - Added [Brown Bears](https://www.dndbeyond.com/monsters/16816-brown-bear) and [Giant Badgers](https://www.dndbeyond.com/monsters/16874-giant-badger) to the 2014 Inn [Conjure Animals](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/spells#ConjureAnimals) menu. The Inn DM offers six fixed profiles. The player chooses a pack, an Inn convention. Counts and labels come from the same challenge rating and slot tier. The default remains dire wolves. All forms still use ground movement. Badgers have their own 30-foot darkvision.

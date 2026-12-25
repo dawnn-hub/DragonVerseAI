@@ -551,6 +551,13 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
         critical=hit.critical;
         // The hit itself denies reactions, even against lightning immunity.
         // Expire on this creature's turn, independently of Turn Undead.
+        if(b.rules.edition==="2014"&&name==="ray of frost"){
+          // This is a hit rider, independent of damage or cold resistance.
+          // Duration 1 expires on the caster's tick, including readied casts.
+          a.conditions=a.conditions.filter(s=>s.id!=="ray_of_frost"||s.source!==hero.id);
+          a.conditions.push({id:"ray_of_frost",name:"Ray of Frost",source:hero.id,duration:1});
+          log(def.name+" · Ray of Frost · speed −10 ft until your next turn");
+        }
         if(shock){
           a.conditions=a.conditions.filter(s=>s.id!=="no_reactions"||s.name!=="Shocking Grasp"||s.source!==hero.id);
           a.conditions.push({id:"no_reactions",name:"Shocking Grasp",source:hero.id,duration:-1});

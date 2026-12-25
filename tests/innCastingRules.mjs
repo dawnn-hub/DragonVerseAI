@@ -246,3 +246,51 @@ test("a delayed cast rechecks sight and range and cannot be retried after a wast
     assert.deepEqual(hero.spells.slotsUsed,{1:1});
   }
 });
+
+import {advanceBattle} from "../server/battleEngine.ts";
+function frostLane(edition="2014"){
+  const {hero,b,a}=example(edition);
+  Object.assign(hero,{name:"Frost",dex:12,str:10,con:12,wis:12});
+  hero.spells.cantripsKnown.push("Ray of Frost");
+  Object.assign(b,{id:"lane",revision:0,round:1,levels:[7],maxHp:30,movement:0,partyResources:{},
+    initiative:{currentIndex:0,combatants:[{id:"player",name:hero.name,type:"player",isActive:true},
+      {id:"a",name:"Zombie",type:"enemy",isActive:true}]}});
+  a.position.q=6;
+  b.frame.enemies=[a];b.frame.party=[];
+  b.monsters=[{id:"a",name:"Zombie",template:"zombie",maxHp:100,ac:8}];
+  const map=Object.fromEntries(Array.from({length:18},(_,q)=>[q+",0",5]));
+  const act=(cmd,n=14,state=b)=>advanceBattle(state,map,hero,typeof cmd==="string"?{kind:cmd}:cmd,s=>Math.min(s,n)).events;
+  return {b,a,act,map};
+}
+const ray={kind:"cast",spell:"Ray of Frost",tier:0,target:"a"};
+test("Ray of Frost slows on a 2014 hit even through cold immunity, before Slow and Dash, until caster start",()=>{
+  for(const [edition,face,condition,end] of [["2014",14,"",4],["2014",1,"",2],["2024",14,"",2],
+      ["2014",14,"slow",5],["2014",14,"turned",10],["2014",14,"prone",5]]){
+    const {b,a,act}=frostLane(edition);
+    b.monsters[0].immunities=["cold"];
+    if(condition)a.conditions.push({id:condition,source:"other",name:condition,duration:2});
+    act(ray,face);
+    assert.equal(a.currentHp,100);
+    assert.equal(a.conditions.some(c=>c.id==="ray_of_frost"),edition==="2014"&&face>1);
+    act("end");
+    act("advance");
+    assert.equal(a.position.q,end,condition||edition);
+    assert.ok(!a.conditions.some(c=>c.id==="ray_of_frost"));
+  }
+});
+test("a reloaded readied Ray of Frost checks movement already paid, including difficult ground",()=>{
+  for(const [cost,face,end] of [[5,14,4],[10,14,5],[5,1,2]]){
+    const {b,act,map}=frostLane();
+    map["5,0"]=cost;
+    act({kind:"readySpell",spell:"Ray of Frost",tier:0,range:25});
+    act("end");
+    act("advance");
+    assert.equal(b.opportunity.movementSpent,cost);
+    const copy=JSON.parse(JSON.stringify(b));
+    const release={kind:"opportunity",choice:"strike"};
+    assert.deepEqual(act(release,face,copy),act(release,face));
+    assert.equal(copy.frame.enemies[0].position.q,end);
+    assert.equal(copy.phase,"player");
+    assert.ok(!copy.frame.enemies[0].conditions.some(c=>c.id==="ray_of_frost"));
+  }
+});

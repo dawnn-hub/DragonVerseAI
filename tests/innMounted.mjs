@@ -645,3 +645,84 @@ console.log("Thunderwave moves parked mounts on failed saves, respects walls and
   assert.deepEqual(b.mount.position,at(4));
   assert.equal(b.spellZone.boundMount,undefined);
 }
+
+import test from "node:test";
+import {companionReactions} from "../server/opportunity.ts";
+
+function mountReaction(name="Riding Horse"){
+  const {b,pc,run}=setup();
+  pc.race="gnome";
+  pc.inventory=[{id:"horse",name,quantity:1}];
+  const foe=b.frame.enemies[0];
+  foe.position=at(1);
+  run(mount);
+  run(order("dodge"));
+  return {b,pc,foe};
+}
+function depart(b,pc,die,next=at(2)){
+  const r=createResolver(die);
+  companionReactions(b,b.frame.enemies[0],next,{id:"player",position:b.position,currentHp:b.frame.hp},r,pc);
+  return r.events;
+}
+test("each controlled mount reacts with its own single natural attack, without spending the rider's reaction",()=>{
+  for(const [name,bonus,damage,sides] of [
+    ["Riding Horse",5,5,[4,4]],["Warhorse",6,6,[6,6]],["Draft Horse",6,6,[4,4]],
+    ["Pony",4,4,[4,4]],["Mule",2,3,[4]],["Camel",5,1,[4]],["Mastiff",3,2,[6]]
+  ]){
+    const {b,pc,foe}=mountReaction(name);
+    const events=depart(b,pc,s=>s===20?15:1);
+    assert.equal(foe.currentHp,60-damage,name);
+    assert.equal(events.find(e=>e.sides===20).bonus,bonus);
+    assert.deepEqual(events.filter(e=>e.sides&&e.sides!==20).flatMap(e=>e.faces.map(()=>e.sides)),sides);
+    assert.equal(events.filter(e=>e.kind==="attack").length,1);
+    assert.equal(b.mount.action,"dodge");
+    assert.ok(!b.reacted);
+    assert.deepEqual(b.spentReactions,["inn-mount"]);
+    const saved=JSON.parse(JSON.stringify(b));
+    depart(saved,pc,()=>assert.fail("a second opportunity attack before refresh"));
+    saved.spentReactions.push("other");
+    mountedStart(saved);
+    assert.deepEqual(saved.spentReactions,["other"]);
+    saved.reacted=true;
+    depart(saved,pc,()=>1);
+    assert.deepEqual(saved.spentReactions,["other","inn-mount"]);
+  }
+});
+test("only a living, ridden, sighted and capable mount can react to leaving reach",()=>{
+  for(const block of ["dead","dismount","paralyzed","hidden","wall","dark","preview","adjacent"]){
+    const {b,pc,foe}=mountReaction();
+    if(block==="dead")b.mount.hp=0;
+    if(block==="dismount")b.mount.riding=false;
+    if(block==="paralyzed")b.mount.paralysis=1;
+    if(block==="hidden")foe.conditions.push({id:"invisible",duration:2});
+    if(block==="wall"){
+      b.frame.focus={spellName:"wall of force"};
+      castZone(b,pc,createResolver(()=>1),"wall of force",5,13,at(3),10);
+    }
+    if(block==="dark")b.sight={q:0,r:0,rows:["..."],dark:{playerRange:60,lights:[]}};
+    if(block==="preview")b.rules.edition="2024";
+    depart(b,pc,()=>assert.fail(block),block==="adjacent"?{q:0,r:1}:at(2));
+    assert.ok(!b.spentReactions?.length);
+  }
+  const {b,pc}=mountReaction();
+  b.mount.untrainedBarding=true;
+  const events=depart(b,pc,()=>1);
+  assert.equal(events.find(e=>e.sides===20).faces.length,2);
+});
+test("passing a reloaded rider prompt permits the mastiff's bite and a failed save interrupts departure",()=>{
+  for(const save of [1,20]){
+    const {b,pc,foe}=mountReaction("Mastiff");
+    b.phase="reaction";b.initiative.currentIndex=1;
+    b.opportunity={mover:"e",name:"Goblin",path:[at(2)],target:"player",weapon:"Unarmed strike"};
+    const saved=JSON.parse(JSON.stringify(b));
+    const resolve=state=>{
+      const faces=[15,save];
+      return advanceBattle(state,terrain,pc,{kind:"opportunity",choice:"pass"},s=>s===20?faces.shift()??1:1);
+    };
+    const events=resolve(b).events;
+    assert.deepEqual(events,resolve(saved).events);
+    assert.deepEqual(foe.position,at(save===1?1:2));
+    assert.equal(foe.conditions.some(c=>c.id==="prone"),save===1);
+    assert.equal(events.filter(e=>e.message?.includes("Mastiff · Opportunity attack")).length,1);
+  }
+});

@@ -180,3 +180,44 @@ for(const [from,to,oldTier,newTier] of [[2,3,1,2],[4,5,2,3],[6,7,3,4],[8,9,4,5]]
   assert.deepEqual(spellBudget(hero).max,{2:4,3:1});
 }
 console.log("Pact expenditure follows class level across tier changes, preserving ordinary slots on short rests");
+
+import {carryEffects,gameMs,enterEffects,leaveEffects,syncMageArmor} from "../server/innOngoing.ts";
+import {featureOptions,runFeature} from "../server/innFeatures.ts";
+import {createResolver} from "../shared/rulesEngine/resolution.ts";
+{
+  const pc={...bard,dex:14,str:10,wis:10,int:12,cha:16,class:"fighter",inventory:[
+    {name:"Shield",type:"armor",equipped:true,slot:"offHand",magicBonus:1}
+  ]};
+  const effect=(id,duration,source=pc.id)=>({name:id,id,duration,source,spellLevel:2});
+  const f={hp:12,action:false,bonus:false,conditions:[effect("mage_armor",9600),effect("see_invisibility",600),
+    effect("shield",1),effect("blur",5),effect("mage_armor",10,"other"),effect("see_invisibility",0)],party:[],enemies:[]};
+  const b={frame:f,round:1,phase:"player",position:{q:0,r:0},slots:0,monsters:[],maxHp:30,
+    levels:[5],rules:{edition:"2014"},initiative:{combatants:[]}};
+  const start=gameMs({elapsedHours:3},12000),saved={hp:12,spent:0,ongoing:leaveEffects(b,pc,start)};
+  assert.deepEqual(saved.ongoing.map(s=>s.id),["mage_armor","see_invisibility"]);
+  const long=restVitals(pc,saved,true,"2014","camp");
+  const end=gameMs({elapsedHours:11},12000);
+  carryEffects(long,saved,pc,end);
+  f.conditions=enterEffects(pc,JSON.parse(JSON.stringify(long)),end);
+  assert.equal(f.conditions.length,1);
+  assert.equal(f.conditions[0].duration,4800);
+  assert.deepEqual(enterEffects(pc,long,end+4800*6000),[]);
+  const events=[];
+  syncMageArmor(b,pc,events);
+  assert.equal(f.conditions[0].mageArmorAC,18);
+  const id="dismiss-armor";
+  assert.equal(featureOptions(pc,b).find(o=>o.id===id).cost,"Action");
+  const r=createResolver(()=>assert.fail("dismissal rolled"));
+  runFeature(pc,b,id,r);
+  assert.ok(f.action);
+  assert.deepEqual(leaveEffects(b,pc,end),[]);
+  assert.throws(()=>runFeature(pc,b,id,r));
+  f.conditions=enterEffects(pc,long,end);
+  syncMageArmor(b,{...pc,inventory:[{name:"Leather Armor",type:"armor",equipped:true,slot:"chest"}]},events);
+  assert.deepEqual(f.conditions,[]);
+  assert.match(events[0].message,/armor equipped/);
+  b.rules.edition="2024";
+  f.conditions=enterEffects(pc,long,end);
+  assert.ok(!featureOptions(pc,b).some(o=>o.id===id));
+  console.log("Persisted effects honor the game clock, armor equipment, dismissal cost and preview separation.");
+}

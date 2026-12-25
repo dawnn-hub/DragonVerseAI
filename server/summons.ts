@@ -8,7 +8,7 @@ import type {Character,ClassFeatures} from "@shared/schema";
 import {charmedBy,key,reachable,stillFighting,type Battle,type Command,type Frame} from "@shared/rulesEngine/battle";
 import {coverBetween,crossesForce,requirePath} from "@shared/rulesEngine/cover";
 import {active,cannotAct,type createResolver,type Trace} from "@shared/rulesEngine/resolution";
-import {approachesFear,attackVision,observer,sees} from "./battleVision";
+import {approachesFear,attackVision,observer,sees,visibleFear} from "./battleVision";
 import {mageShield} from "./counterspell";
 import {monsterDamage} from "./monsterDamage";
 import {spikeTerrain,zoneEnter} from "./spellZones";
@@ -33,7 +33,7 @@ export function summonProfile(b:Battle,a:Actor):Companion|undefined{
   if(!b.summons?.ids.includes(a.id))return;
   const m=form(b);
   return {id:a.id,name:summonName(b,a.id),class:"Beast",level:1,portrait:undefined,description:"Conjured fey",
-    maxHp:m.hitPoints,ac:m.armorClass,attacks:m.attacks,abilities:m.knockdown?["Pack Tactics"]:["Multiattack"],preparedSpells:[],knownCantrips:[]};
+    maxHp:m.hitPoints,ac:m.armorClass,attacks:m.attacks,abilities:[m.knockdown?"Pack Tactics":"Multiattack",m.keen],preparedSpells:[],knownCantrips:[]};
 }
 export function summonSave(b:Battle,a:Actor,stat:string){
   if(!b.summons?.ids.includes(a.id))return;
@@ -205,23 +205,43 @@ export function summonTurn(b:Battle,map:Record<string,number>,hero:Character,a:A
   };
   if(order?.order==="defend")return defend();
 
-  // A nearby, audible creature that hasn't hidden can be attacked even
-  // when unseen. Never infer a distant location or grant a sight reaction.
+  // Inn adjudication: adjacent sound is obvious. Pinpointing an unseen
+  // creature by scent within 5 ft or keen hearing within 10 ft is a medium
+  // passive Perception check. No search through walls or hidden markers.
+  // These senses never supply sight for attack rolls or reactions.
+  const m=form(b);
+  const locate=(t:Actor)=>{
+    const distance=hexDistance(a.position,t.position);
+    if(distance>2||coverBetween(b,a.position,t.position)==="total")return;
+    const own=active(a.conditions),target=active(t.conditions);
+    if(target.has("hidden"))return;
+    const audible=!own.has("deafened")&&!own.has("silenced")&&!target.has("silenced");
+    if(distance===1&&audible)return "sound";
+    if(b.rules.edition!=="2014")return;
+    if(distance===2&&(!audible||m.keen!=="Keen Hearing and Smell"))return;
+    const penalty=own.has("poisoned")||visibleFear(b,a,hero.id);
+    const passive=m.passivePerception+(penalty?0:5);
+    if(passive>=15)return (distance===1?"Keen Smell":"Keen Hearing")+" · passive Perception "+passive;
+  };
+  const detected=new Set<string>();
+  function report(t:Actor,sense:string){
+    if(sense==="sound"||detected.has(t.id))return;
+    detected.add(t.id);
+    log(r.events,summonName(b,a.id)+" · "+sense+" locates an unseen foe");
+  }
   const inReach=(targets:Actor[])=>{
     const adjacent=targets.filter(e=>hexDistance(e.position,a.position)===1&&
       coverBetween(b,a.position,e.position)!=="total");
     const visible=adjacent.find(e=>sees(b,a,e));
     if(visible)return visible;
-    const own=active(a.conditions);
-    if(own.has("deafened")||own.has("silenced"))return;
-    return adjacent.find(e=>{
-      const status=active(e.conditions);
-      return !status.has("hidden")&&!status.has("silenced");
-    });
+    for(const t of adjacent){
+      const sense=locate(t);
+      if(sense){report(t,sense);return t;}
+    }
   };
   // Moving Between Attacks (2014). One movement pool for the entire
   // Multiattack. After the first strike there is no action left for Dash.
-  const attacks=form(b).attacks;
+  const attacks=m.attacks;
   const sequence=ids.has("slow")?attacks.slice(-1):attacks;
   for(const [index,weapon] of sequence.entries()){
     const focus=order?.order==="focus"&&b.frame.enemies.find(e=>e.id===order.target&&e.currentHp);
@@ -239,9 +259,18 @@ export function summonTurn(b:Battle,map:Record<string,number>,hero:Character,a:A
       .filter(t=>t.id!==a.id&&stillFighting(b,t)).map(t=>t.position)];
     const blocked=new Set(occupied.map(key));
     const goals=new Set<string>();
-    for(const t of targets.filter(e=>sees(b,a,e)))for(const p of getHexNeighbors(t.position.q,t.position.r)){
-      const k=key(p);
-      if(terrain[k]&&!blocked.has(k)&&coverBetween(b,p,t.position)!=="total"&&sees(b,{...a,position:p},t))goals.add(k);
+    for(const t of targets){
+      const visible=sees(b,a,t);
+      if(!visible){
+        const sense=locate(t);
+        if(!sense)continue;
+        report(t,sense);
+      }
+      for(const p of getHexNeighbors(t.position.q,t.position.r)){
+        const k=key(p);
+        if(terrain[k]&&!blocked.has(k)&&coverBetween(b,p,t.position)!=="total"&&
+          (!visible||sees(b,{...a,position:p},t)))goals.add(k);
+      }
     }
     if(goals.size){
       // Frightened creatures may still move laterally or away. Evaluate every

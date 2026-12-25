@@ -15,6 +15,7 @@ import {release,tryEscape,grabProneHero} from "./grapple";
 import {offerRebuke,rebuke} from "./rebuke";
 import {mountedStep,mountedStart,mountActor,mountId,mountedEnd,mountedHit,mountedAC,mountedRedirect,mountedSave,mountedPush} from "./mounted";
 import {crossesForce,coverBetween} from "@shared/rulesEngine/cover";
+import {walkSpeed} from "./enemySpeed";
 import {warCaster,cancelReadiedSpell,releaseSpell,healOnEntry} from "./readiedSpell";
 import {finishSlowedCast,mageShield,expireMageShield,enemyCast,enemyCounter,escapeMage,resolveCounter} from "./counterspell";
 import {companionDefense,expireCompanionShield} from "./companionReactions";
@@ -251,17 +252,27 @@ export function walkHero(b:Battle,map:Terrain,hero:Character,die:Die){
   return r.events;
 }
 
-function moveEnemy(b:Battle,hero:Character,a:Actor,t:Actor,path:Actor["position"][],r:Engine,passed=false){
+// Carry distance already paid (including standing and difficult ground)
+// across an interrupt. A speed reduction affects any Dash as well.
+function moveEnemy(b:Battle,hero:Character,a:Actor,t:Actor,path:Actor["position"][],r:Engine,map:Terrain,spent:number,passed=false){
   if(!a.currentHp||cannotAct(active(a.conditions)))return;
   for(let i=0;i<path.length;i++){
     // Revalidate saved paths before provoking, even after a readied spell.
     if(active(a.conditions).has("restrained")||crossesForce(b,a.position,path[i])||
       b.rules.edition==="2014"&&!b.effects?.fleeing&&approachesFear(b,a,a.position,path[i],hero.id))break;
     if(b.effects?.fleeing&&!active(a.conditions).has("turned"))return;
-    if(!(passed&&i===0)&&offerStrike(b,hero,heroActor(b),a,path.slice(i),t.id,r))return;
+    if(!(passed&&i===0)&&offerStrike(b,hero,heroActor(b),a,path.slice(i),t.id,r)){
+      if(b.rules.edition==="2014"&&b.opportunity)b.opportunity.movementSpent=spent;
+      return;
+    }
+    const prone=active(a.conditions).has("prone");
     companionReactions(b,a,path[i],heroActor(b),r,hero);
     if(!a.currentHp||cannotAct(active(a.conditions))||b.effects?.fleeing&&!active(a.conditions).has("turned"))return;
+    // A reaction can knock the mover down before it leaves the hex.
+    // Stop the saved walking route and reassess attacks from here.
+    if(b.rules.edition==="2014"&&!prone&&active(a.conditions).has("prone"))break;
     const prior=a.position;
+    spent+=map[key(path[i])]??5;
     a.position=path[i];
     zoneEnter(b,hero,r,a.id,prior);
     if(!a.currentHp||cannotAct(active(a.conditions)))return;
@@ -271,7 +282,10 @@ function moveEnemy(b:Battle,hero:Character,a:Actor,t:Actor,path:Actor["position"
       effect(r,nameOf(b,a)+" spotted you from a new angle");
     }
     effect(r,nameOf(b,a)+" moves to "+key(a.position));
-    if(onEntry(b,hero,heroActor(b),a,prior,path.slice(i+1),t.id,r))return;
+    if(onEntry(b,hero,heroActor(b),a,prior,path.slice(i+1),t.id,r)){
+      if(b.rules.edition==="2014"&&b.opportunity)b.opportunity.movementSpent=spent;
+      return;
+    }
   }
   if(!b.effects?.fleeing)finishEnemyAttack(b,hero,a,t,r);
 }
@@ -362,12 +376,14 @@ function enemyTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
     if(!b.grip)stand(a.conditions,m.name,r);
     return;
   }
-  const speed=stand(a.conditions,m.name,r)?Math.ceil(m.speed.walk/2):m.speed.walk;
+  const walk=walkSpeed(b,a,m.speed.walk),standing=walk>0&&stand(a.conditions,m.name,r);
+  const speed=standing?Math.ceil(walk/2):walk;
+  const spent=(walk-speed)/(active(a.conditions).has("slow")?2:1);
   if(active(a.conditions).has("turned")){
     const occupied=[...partyTargets(b),...f.enemies].filter(x=>x.id!==a.id&&x.currentHp).map(x=>x.position);
     const away=(p:Actor["position"])=>hexDistance(p,b.position);
     const ids=active(a.conditions);
-    const budget=ids.has("restrained")||ids.has("grappled")?0:(speed+m.speed.walk)/(ids.has("slow")?2:1);
+    const budget=ids.has("restrained")||ids.has("grappled")?0:(speed+walk)/(ids.has("slow")?2:1);
     let best=away(a.position),path:Actor["position"][]=[];
     for(const cell of reachable(a.position,map,occupied,budget,(from,to)=>crossesForce(b,from,to))){
       if(away(cell.pos)<=best||cell.path.some((p,i)=>away(p)<away(i?cell.path[i-1]:a.position)))continue;
@@ -379,7 +395,7 @@ function enemyTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
     }else{
       effect(r,m.name+" · turned, flees");
       (b.effects??={}).fleeing=1;
-      moveEnemy(b,hero,a,heroActor(b),zonePath(b,a.id,path,map,budget),r);
+      moveEnemy(b,hero,a,heroActor(b),zonePath(b,a.id,path,map,budget),r,map,spent);
     }
     return;
   }
@@ -402,7 +418,7 @@ function enemyTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
   const range=Math.max(5,...m.attacks.filter(w=>w.damage!=="0").map(w=>w.range.normal));
   const steps=closeIn?pursuit(b,map,a,target,speed,hero.id):inRange&&!blocked(b,a,target)?[]:
     firingPath(b,map,a,target,speed,range,hero.id);
-  moveEnemy(b,hero,a,target,zonePath(b,a.id,steps,map,active(a.conditions).has("slow")?speed/2:speed),r);
+  moveEnemy(b,hero,a,target,zonePath(b,a.id,steps,map,active(a.conditions).has("slow")?speed/2:speed),r,map,spent);
 }
 
 function finishEnemyAttack(b:Battle,hero:Character,a:Actor,target:Actor,r:Engine){
@@ -474,7 +490,7 @@ export function monsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapo
   if(ranged&&distance(a,target)>weapon.range.normal)disadvantages.push("long range");
   const hit=r.attack({...attackVision(b,a,target,hero.id),actor:m.name,target:nameOf(b,target),weapon:weapon.name,close,cover,
     ac:player?(wildAC(b)??calculateAC(hero,b.rules.edition)):target.id===mountId?mountedAC(b):profile(b,target).ac,
-    mageBase:player?13+getAbilityMod(hero.dex):undefined,
+    mageBase:player&&(!b.wild||b.rules.edition!=="2014")?13+getAbilityMod(hero.dex):undefined,
     attacker:a.conditions,defender:[...(player?defenses(b,hero):target.conditions),...(!target.currentHp?[tag("unconscious")]:[])],
     mods:[{name:"Attack",value:weapon.toHit},...(b.boss?.warCry?[{name:"War Cry",value:2}]:[])],advantages,
     disadvantages});
@@ -811,7 +827,20 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     delete b.opportunity;
     b.phase="others";
     if(choice.afterAttack)continueAttacks(b,hero,r);
-    else if(a.currentHp)moveEnemy(b,hero,a,t,choice.path,r,!choice.readied);
+    else if(a.currentHp){
+      const terrain=spikeTerrain(b,map,a.id),spent=choice.movementSpent??0;
+      const ids=active(a.conditions);
+      let path=choice.path;
+      if(b.rules.edition==="2014"&&ids.has("ray_of_frost")){
+        const m=MONSTER_REGISTRY[b.monsters.find(x=>x.id===a.id)!.template];
+        const speed=walkSpeed(b,a,m.speed.walk)/(ids.has("slow")?2:1);
+        const remaining=speed*(b.effects?.fleeing?2:1)-spent;
+        let cost=0;
+        const at=path.findIndex(p=>(cost+=terrain[key(p)]??5)>remaining);
+        if(at>=0)path=path.slice(0,at);
+      }
+      moveEnemy(b,hero,a,t,path,r,terrain,spent,!choice.readied);
+    }
     if(b.pending||b.opportunity||b.counter)return r.events;
   }else if(c.kind==="react"){
     const p=b.pending,wasProne=active(f.conditions).has("prone");

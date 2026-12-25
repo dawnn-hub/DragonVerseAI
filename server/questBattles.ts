@@ -1,3 +1,5 @@
+import {gameMs,enterEffects,leaveEffects} from "./innOngoing";
+import {GAME_TIME_SCALE} from "@shared/gameTime";
 import {lookupSpellClasses} from "./spellSlots";
 import {recordParty,restoreParty} from "./partyRecovery";
 import {registerInnRecovery} from "./innRecovery";
@@ -45,9 +47,10 @@ export function registerBattles(app:Express,auth:RequestHandler){
           init.resources=ledger?.resources??init.resources??{wind:false,rages:0,lay:0};
           if(ledger?.vitals)init.hp=ledger.vitals.hp;
           restoreParty(init,ledger?.vitals);
-          const {battle,terrain,events}=createBattle(hero,init,die);
+          const now=gameMs(ledger?.clock,Date.now()*GAME_TIME_SCALE);
+          const {battle,terrain,events}=createBattle(hero,init,die,enterEffects(hero,ledger?.vitals,now));
           await tx.insert(battles).values({id:battle.id,characterId,state:battle,terrain});
-          const update={resources:init.resources,vitals:{...recordParty(battle,ledger?.vitals,die,events),spentByDie:ledger?.vitals?.spentByDie,hp:battle.frame.hp,spent:ledger?.vitals?.spent??Math.min(hero.level,init.spentDice??0)},activeBattle:battle.id,lastRequest:null,lastLong:null};
+          const update={resources:init.resources,vitals:{ongoing:ledger?.vitals?.ongoing,...recordParty(battle,ledger?.vitals,die,events),spentByDie:ledger?.vitals?.spentByDie,hp:battle.frame.hp,spent:ledger?.vitals?.spent??Math.min(hero.level,init.spentDice??0)},activeBattle:battle.id,lastRequest:null,lastLong:null};
           await tx.insert(innRecovery).values({characterId,...update})
             .onConflictDoUpdate({target:innRecovery.characterId,set:update});
           const result={battle,events,checkpoint:init.checkpoint};
@@ -79,9 +82,12 @@ export function registerBattles(app:Express,auth:RequestHandler){
           await tx.update(characters).set({spells:hero.spells}).where(eq(characters.id,characterId));
         }
         if(result.phase==="won")await settleVictory(tx,hero,row.state);
+        const closed=["left","lost","won"].includes(result.phase);
+        const ongoing=closed&&row.state.rules.edition==="2014"?
+          leaveEffects(row.state,hero,gameMs(ledger?.clock,Date.now()*GAME_TIME_SCALE)):ledger?.vitals?.ongoing;
         const update={resources:row.state.resources??{wind:false,rages:0,lay:0},
-          vitals:{...recordParty(row.state,ledger?.vitals,die,result.events,priorFalls),spentByDie:ledger?.vitals?.spentByDie,hp:row.state.wild?.hp??row.state.frame.hp,spent:ledger?.vitals?.spent??0},
-          activeBattle:["left","lost","won"].includes(result.phase)?null:battleId};
+          vitals:{ongoing,...recordParty(row.state,ledger?.vitals,die,result.events,priorFalls),spentByDie:ledger?.vitals?.spentByDie,hp:row.state.wild?.hp??row.state.frame.hp,spent:ledger?.vitals?.spent??0},
+          activeBattle:closed?null:battleId};
         await tx.insert(innRecovery).values({characterId,...update})
           .onConflictDoUpdate({target:innRecovery.characterId,set:update});
         await tx.update(battles).set({state:row.state}).where(eq(battles.id,battleId));

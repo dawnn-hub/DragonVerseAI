@@ -1,3 +1,4 @@
+import {walkSpeed} from "./enemySpeed";
 import {projectMonsterDefenses} from "./monsterDamage";
 import {INN_BOSSES} from "@shared/innBosses";
 import {BOSS_SPECS} from "@shared/innBossSpecs";
@@ -193,7 +194,9 @@ export function bossTurn(b:Battle,map:Record<string,number>,r:Engine,h:Hooks){
         });
         if(phase>=2)attack("Life Drain","necrotic",5,true);
         if(range>5&&!active(a.conditions).has("restrained")&&!active(a.conditions).has("grappled")){
-          const path=approach(a.position,t.position,h.movementTerrain?.(id)??map,occupied(),15,
+          const half=walkSpeed(b,a,INN_BOSSES[template].speed)/2;
+          const budget=b.rules.edition==="2014"&&active(a.conditions).has("slow")?half/2:half;
+          const path=approach(a.position,t.position,h.movementTerrain?.(id)??map,occupied(),budget,
             (from,to)=>crossesForce(b,from,to)||b.rules.edition==="2014"&&key(to)!==key(t.position)&&approachesFear(b,a,from,to,h.heroId));
           add("Move",!!path.cost,()=>{
             for(const cell of path.steps){

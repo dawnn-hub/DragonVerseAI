@@ -1,3 +1,4 @@
+import {gameMs,carryEffects} from "./innOngoing";
 import {lookupSpellClasses} from "./spellSlots";
 import type {Express,RequestHandler} from "express";
 import {and,eq} from "drizzle-orm";
@@ -58,6 +59,7 @@ export function registerInnRecovery(app:Express,auth:RequestHandler){
           clock={...clock,elapsedHours:(clock.elapsedHours??0)+hours,
             ...ageClock(clock,classLevels(hero).druid??0,Date.now()*GAME_TIME_SCALE,hours)};
         }
+        carryEffects(receipt.vitals,saved?.vitals,hero,gameMs(clock,Date.now()*GAME_TIME_SCALE));
         const update={vitals:receipt.vitals,clock,lastRequest:null,lastLong:null};
         await tx.insert(innRestRequests).values({key,characterId,fingerprint});
         await tx.insert(innRecovery).values({characterId,resources:{wind:false,lay:0,rages:0},...update})
@@ -100,6 +102,7 @@ export function registerInnRecovery(app:Express,auth:RequestHandler){
         const current=currentVitals(hero,saved?.vitals,parsed.data);
         if(!current.hp)return {status:422,message:"Seek aid at the Inn before resting."};
         const vitals=restVitals(hero,current,long,edition,requestId);
+        carryEffects(vitals,saved?.vitals,hero,gameMs(clock,Date.now()*GAME_TIME_SCALE));
         const before=JSON.stringify(hero.spells);
         try{arcaneRest(hero,recovered,long,parsed.data.arcaneRecovery,edition)}
         catch(error){
