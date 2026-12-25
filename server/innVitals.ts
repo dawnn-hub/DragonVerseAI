@@ -1,5 +1,7 @@
+import {canRestoreInField} from "@shared/rulesEngine/fieldRestoration";
 import {isAntitoxin} from "./innAntitoxin";
-import {venomParalyzes,activeVenom} from "./venomLedger";
+import {enterDrainApplications,recordDrainVitals} from "./drainLedger";
+import {venomParalyzes,activeVenom,enterVenom} from "./venomLedger";
 import {enterEffects,leaveEffects,revealInField} from "./innOngoing";
 import {isDarkvision} from "@shared/rulesEngine/innDarkvision";
 import {isFreedomOfMovement} from "@shared/rulesEngine/innFreedom";
@@ -32,7 +34,8 @@ export const careRequest=baseline.extend({
     z.object({kind:z.literal("die"),sides:z.number().int().min(6).max(12).optional(),rest:z.string().uuid(),expected:z.number().int().min(0).max(20)}),
     z.object({kind:z.literal("drink"),name:z.string().min(1).max(160)}),
     z.object({kind:z.literal("cast"),spell:z.string().min(1).max(160),tier:z.number().int().min(1).max(9),
-      target:z.string().min(1).max(160).optional()})
+      target:z.string().min(1).max(160).optional(),drainId:z.string().min(1).max(200).optional(),
+      venomUntil:z.number().int().positive().safe().optional()})
   ])
 });
 
@@ -116,7 +119,7 @@ function raiseDead(hero:Character,v:InnVitals,action:CareCast,edition:"2014"|"20
   return {vitals,events,elapsedHours:1};
 }
 
-export function care(hero:Character,v:InnVitals,input:z.infer<typeof careRequest>,die:Die,now?:number):CareReceipt{
+export function care(hero:Character,v:InnVitals,input:z.infer<typeof careRequest>,die:Die,now?:number,roster?:readonly string[]):CareReceipt{
   const {action,edition}=input;
   const antitoxin=action.kind==="drink"&&isAntitoxin(action.name);
   const fieldEffect=action.kind==="cast"?(isDarkvision(action.spell)?"darkvision":
@@ -125,6 +128,9 @@ export function care(hero:Character,v:InnVitals,input:z.infer<typeof careRequest
     throw new RangeError("Antitoxin needs the 2014 expedition clock");
   if(fieldEffect&&action.kind==="cast"&&(edition!=="2014"||now===undefined||action.target!==undefined))
     throw new RangeError("Field "+action.spell+" needs the 2014 expedition clock and targets yourself");
+  const remedy=action.kind==="cast"&&/^(lesser|greater)[-_ ]+restoration$/i.test(action.spell.trim());
+  if(action.kind==="cast"&&!remedy&&(action.drainId!==undefined||action.venomUntil!==undefined))
+    throw new RangeError("Only Restoration can select an affliction");
   const raising=action.kind==="cast"&&/^raise[-_ ]+dead$/i.test(action.spell.trim());
   const reviving=action.kind==="cast"&&/^revivify$/i.test(action.spell.trim());
   const sheet=resolveCharacter(hero),base=calculateMaxHP(sheet.hero);
@@ -158,7 +164,7 @@ export function care(hero:Character,v:InnVitals,input:z.infer<typeof careRequest
     const at=edition==="2014"?now:undefined;
     return {vitals:waitForRecovery(v,at),events:[],elapsedHours:remainingHeroWakeHours(v,at)};
   }
-  if(!v.hp||!reviving&&!raising&&!antitoxin&&!fieldEffect&&v.hp>=maxHp)throw new RangeError(v.hp?"Already at full health":"Seek aid at the Inn.");
+  if(!v.hp||!reviving&&!remedy&&!raising&&!antitoxin&&!fieldEffect&&v.hp>=maxHp)throw new RangeError(v.hp?"Already at full health":"Seek aid at the Inn.");
   if(edition==="2014"&&(action.kind==="cast"||action.kind==="drink")&&
      activeVenom(v.venom?.player,now??0)&&venomParalyzes(hero))
     throw new RangeError("Paralyzed by spider venom. Rest before taking an action.");
@@ -199,7 +205,7 @@ export function care(hero:Character,v:InnVitals,input:z.infer<typeof careRequest
     // successful recovery during this same rest, even across a reload.
     return {vitals:{...v,...dieLedger(pools),hp:next.currentHp,spent:next.spent,song:next.currentHp>v.hp?0:v.song??0},events:r.events};
   }
-  if(action.kind==="cast"&&!reviving&&!fieldEffect&&(action.target!==undefined||getSpellEffect(action.spell)?.type!=="healing"))
+  if(action.kind==="cast"&&!reviving&&!remedy&&!fieldEffect&&(action.target!==undefined||getSpellEffect(action.spell)?.type!=="healing"))
     throw new RangeError("Choose a healing spell for yourself");
   // Reuse spell authorization and spending from combat. In field care the
   // hero tends a body already in the expedition ledger at touch distance.
@@ -211,6 +217,42 @@ export function care(hero:Character,v:InnVitals,input:z.infer<typeof careRequest
     position,maxHp,partyResources:{},frame:{hp:v.hp,temp:0,raging:false,conditions:beacon?[beacon]:[],party:[],enemies:[],action:false,bonus:false},
     initiative:{currentIndex:0,roundNumber:1,isPlayerTurn:true,turnPhase:"movement",combatants:[
       {id:"player",name:hero.name,type:"player",maxHp,currentHp:v.hp,position,initiative:0,dexMod:0,isActive:true,hasActed:false,hasMoved:false}]}};
+  if(remedy&&action.kind==="cast"){
+    const {target,drainId,venomUntil,tier}=action;
+    if(edition!=="2014"||now===undefined||!target)throw new RangeError("Choose a 2014 field restoration target");
+    // Only the locked roster can establish touch range outside initiative.
+    // Older saves without a recorded roster can still target the caster.
+    if(target!=="player"){
+      const npc=innParty(hero.level).find(n=>"companion-"+n.id===target);
+      const member=v.allies?.[target];
+      const cap=npc&&drainedMaximum(npc.maxHp,target,v.drain);
+      if(!npc||!member||!cap||!roster?.includes(npc.id)||member.fallen?.dead||(member.fallen?.failures??0)>=3)
+        throw new RangeError("Choose a living recruit in the current party");
+      b.frame.party.push({id:target,position,currentHp:member.hp,temporaryHp:0,conditions:[]});
+      b.initiative.combatants.push({id:target,name:npc.name,type:"companion",maxHp:cap,currentHp:member.hp,
+        position,initiative:0,dexMod:0,isActive:!!member.hp,hasActed:false,hasMoved:false});
+    }
+    // Select a saved application by identity, never by array index or by
+    // a client-supplied amount. Combat handles slot, dust and class checks.
+    const greater=/^greater/i.test(action.spell.trim());
+    if(!canRestoreInField(hero,greater?5:2))throw new RangeError("Restoration unavailable at these class levels");
+    if(greater){
+      if(!drainId||venomUntil!==undefined)throw new RangeError("Choose one tracked Life Drain");
+      b.drain={...v.drain};
+      enterDrainApplications(b,v.drainApplications);
+      const events=resolvePlayerAction(b,hero,{kind:"cast",spell:"Greater Restoration",target,tier,
+        restore:{id:"life_drain",name:"Life Drain",source:drainId}},die);
+      return {vitals:{...v,...recordDrainVitals(b,v)},events};
+    }
+    if(drainId!==undefined||!activeVenom(venomUntil,now)||venomUntil!==v.venom?.[target])
+      throw new RangeError("This spider venom is no longer active");
+    enterVenom(b,v.venom,now,[],hero);
+    const events=resolvePlayerAction(b,hero,{kind:"cast",spell:"Lesser Restoration",target,tier,
+      restore:{id:"poisoned",name:"Poisoned",source:"inn-spider-venom"}},die);
+    const vitals={...v,venom:{...v.venom}};
+    delete vitals.venom[target];
+    return {vitals,events,updatedTravel:true};
+  }
   if(reviving&&action.kind==="cast"){
     const target=action.target;
     const record=target?v.allies?.[target]:undefined;

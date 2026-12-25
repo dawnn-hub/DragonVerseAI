@@ -167,7 +167,7 @@ interface SoloExplorationProps {
   mapSeed?: number;
   onEncounter: (encounter: CombatEncounter) => void;
   onExit: () => void;
-  onRest?: (type: 'short' | 'long') => void;
+  onRest?: (type: 'short' | 'long',site:{q:number;r:number}) => void;
   combatState?: InlineCombatState | null;
   selectedEnemy?: CombatEnemy | null;
   onSelectEnemy?: (enemy: CombatEnemy | null) => void;
@@ -1005,8 +1005,8 @@ export function SoloExploration({
   }, [zone, lootedHexes, character.level, questInfo, addNarrativeEntry, addLog, onChestLoot, portalData, onPortalUse]);
   
   const handleRest = useCallback((type: 'short' | 'long') => {
-    if(!combatState)onRest?.(type);
-  }, [onRest, combatState]);
+    if(!combatState)onRest?.(type,playerPosition);
+  }, [onRest, combatState,playerPosition]);
   
   // Follow the existing movement handler so travel costs and encounter
   // triggers still run on every traversed hex. Never teleport to a boss.

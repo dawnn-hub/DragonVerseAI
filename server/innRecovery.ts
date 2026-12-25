@@ -38,6 +38,7 @@ function carryTravel(v:InnVitals,prior:InnVitals|null|undefined,hero:Parameters<
 
 const request=baseline.extend({
   requestId:z.string().uuid(),long:z.boolean(),edition:z.enum(["2014","2024"]),
+  resumeCamp:z.string().uuid().optional(),
   trance:z.literal(true).optional(),
   arcaneRecovery:z.array(z.number().int().min(1).max(5)).max(10).optional(),
   resources:setup.shape.resources
@@ -86,7 +87,7 @@ export function registerInnRecovery(app:Express,auth:RequestHandler){
         const levels=[hero.level,...saved.clock.roster.ids.flatMap(id=>vitals.allies?.["companion-"+id]?.hp?
           [hero.level]:[])];
         const expedition:InnExpedition={requestId,quest,salt:randomUUID(),levels,rosterRevision};
-        const clock={...saved.clock,expedition};
+        const clock={...saved.clock,camp:undefined,expedition};
         await tx.insert(innRestRequests).values({key,characterId,fingerprint});
         await tx.update(innRecovery).set({clock,vitals,lastRequest:null,lastLong:null}).where(eq(innRecovery.characterId,characterId));
         return {status:200,expedition};
@@ -123,7 +124,7 @@ export function registerInnRecovery(app:Express,auth:RequestHandler){
         wakeStableHero(vitals,now);
         advanceRecruitTime(hero.level,vitals,0,now);
         const resources=saved?.resources??{wind:false,lay:0,rages:0};
-        const clock={...saved?.clock,roster:{revision:expected+1,ids}};
+        const clock={...saved?.clock,camp:undefined,roster:{revision:expected+1,ids}};
         const update={resources,vitals,clock,lastRequest:null,lastLong:null};
         await tx.insert(innRecovery).values({characterId,...update})
           .onConflictDoUpdate({target:innRecovery.characterId,set:update});
@@ -183,7 +184,7 @@ export function registerInnRecovery(app:Express,auth:RequestHandler){
         const awakened=input.edition==="2014"?advanceRecruitTime(hero.level,current,0,at):[];
         if(input.edition==="2014"&&input.action.kind!=="wait"&&wakeStableHero(current,at))
           awakened.unshift({kind:"effect",message:hero.name+" wakes with 1 HP."});
-        const receipt=care(hero,current,input,sides=>randomInt(1,sides+1),at);
+        const receipt=care(hero,current,input,sides=>randomInt(1,sides+1),at,saved?.clock.roster?.ids);
         receipt.events.unshift(...awakened);
         let clock=saved?.clock??{};
         if(receipt.elapsedHours){
@@ -201,7 +202,7 @@ export function registerInnRecovery(app:Express,auth:RequestHandler){
         }
         // Store the latest trace only. A lost response can replay the dice,
         // including Song of Rest, without charging a second die or slot.
-        clock={...clock,careRolls:receipt.events};
+        clock={...clock,camp:undefined,careRolls:receipt.events};
         const resources=saved?.resources??{wind:false,lay:0,rages:0};
         carryMountRecovery(receipt.vitals,saved?.vitals,hero,resources,gameMs(clock,worldMs),input.edition);
         const update={resources,vitals:receipt.vitals,clock,lastRequest:key,lastLong:null};
@@ -217,6 +218,26 @@ export function registerInnRecovery(app:Express,auth:RequestHandler){
       if(error instanceof RangeError)return void res.status(422).json({message:error.message});
       next(error);
     }
+  });
+  // A player must settle the saved camp before walking away. A delayed
+  // dismissal must never erase a newer camp or supersede its receipt.
+  app.post("/api/threshold/:characterId/camp/leave",auth,async(req,res,next)=>{
+    const battle=z.string().uuid().safeParse(req.body?.battle);
+    if(!battle.success)return void res.status(400).json({message:"Invalid camp"});
+    const characterId=String(req.params.characterId);
+    try{
+      const status=await db.transaction(async tx=>{
+        const [hero]=await tx.select({id:characters.id}).from(characters).where(and(
+          eq(characters.id,characterId),eq(characters.userId,req.session.userId!))).for("update");
+        if(!hero)return 404;
+        const [saved]=await tx.select().from(innRecovery).where(eq(innRecovery.characterId,characterId));
+        if(!saved?.clock.camp)return 204;
+        if(saved.activeBattle||!saved.clock.camp.resume||saved.clock.camp.battle!==battle.data)return 409;
+        await tx.update(innRecovery).set({clock:{...saved.clock,camp:undefined}}).where(eq(innRecovery.characterId,characterId));
+        return 204;
+      });
+      res.sendStatus(status);
+    }catch(error){next(error)}
   });
   app.post("/api/threshold/:characterId/rest",auth,async(req,res,next)=>{
     const parsed=request.safeParse(req.body);
@@ -242,7 +263,12 @@ export function registerInnRecovery(app:Express,auth:RequestHandler){
         if(trance&&(!long||!canTrance(hero,edition)))return {status:422,message:"Trance requires an eligible 2014 character taking a long rest."};
         const worldMs=Date.now()*GAME_TIME_SCALE;
         const previousClock=saved?.clock??{};
-        const {waitMinutes,...window}=restWindow(previousClock,long,worldMs,trance);
+        const camp=parsed.data.resumeCamp?previousClock.camp:undefined;
+        if(parsed.data.resumeCamp&&(!camp?.resume||camp.battle!==parsed.data.resumeCamp||
+          edition!=="2014"||!long||camp.kind!==(trance?"trance":"long")||
+          camp.salt!==previousClock.expedition?.salt||camp.hours!==(trance?2:4)))
+          return {status:409,message:"This camp can no longer be resumed. Start a new rest."};
+        const {waitMinutes,...window}=restWindow(previousClock,long,worldMs,trance,camp?.hours);
         const clock:RestClock={...window,roster:previousClock.roster,expedition:previousClock.expedition};
         Object.assign(clock,ageClock(previousClock,classLevels(hero).druid??0,worldMs,window.elapsedHours-(previousClock.elapsedHours??0)));
         if(waitMinutes)return {status:409,message:"Wait "+waitMinutes+" more game minutes before a long rest."};
@@ -266,8 +292,8 @@ export function registerInnRecovery(app:Express,auth:RequestHandler){
           edition,saved?.resources,gameMs(saved?.clock,worldMs));
         const ends=gameMs(clock,worldMs);
         const events=[...awakened,...(trance?
-          [{kind:"effect" as const,message:"Trance · 4 hours · hero completes a long rest"},...waitThroughTrance(hero,vitals,ends)]:
-          [...restMounts(hero,recovered,long,edition,die,skip),...restAllies(hero,vitals,long,edition,die,ends)])];
+          [{kind:"effect" as const,message:camp?"Trance · final 2 hours complete":"Trance · 4 hours · hero completes a long rest"},...waitThroughTrance(hero,vitals,ends,4-(camp?.hours??0))]:
+          [...restMounts(hero,recovered,long,edition,die,skip),...restAllies(hero,vitals,long,edition,die,ends,camp)])];
         // A concurrent retry must display the same dice as the committed
         // request. restWindow creates a fresh clock for the next rest.
         if(events.length)Object.assign(clock,{restRolls:events});

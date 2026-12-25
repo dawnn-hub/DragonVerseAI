@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {db} from "../server/storage.ts";
 import {characters,innRecovery,questBattles} from "../shared/schema.ts";
 import {eq} from "drizzle-orm";
+import {fieldRestorationOptions} from "../shared/rulesEngine/fieldRestoration.ts";
+import {GAME_TIME_SCALE} from "../shared/gameTime.ts";
 import {QUEST_TEMPLATES} from "../shared/innQuests.ts";
 import {QuestOrchestrator} from "../client/src/lib/QuestOrchestrator.ts";
 import {convertQuestTemplateToQuestBlock} from "../client/src/lib/questAdapter.ts";
@@ -96,5 +98,29 @@ try{
   assert.deepEqual(cureReload.frame.conditions.find(c=>c.id==="frightened"),fear);
   assert.deepEqual((await api(root)).character.spells.slotsUsed,{5:1});
   assert.equal((await api(root)).character.inventory[0].quantity,0);
+  const healer=await api("characters",{name:"Ena",level:9,class:"cleric",race:"human",con:16,wis:18});
+  const spells={prepared:["Greater Restoration","Lesser Restoration"],slotsUsed:{}};
+  await db.update(characters).set({spells,inventory:[{name:"Diamond dust",value:"100 gp",quantity:1}]})
+    .where(eq(characters.id,healer.id));
+  const field="threshold/"+healer.id,thrain="companion-thrain-ironforge";
+  const enrolled=await api(field+"/recruits",{expected:0,ids:["thrain-ironforge"]});
+  const vitals={...enrolled.vitals,venom:{[thrain]:Date.now()*GAME_TIME_SCALE+3600000},
+    drain:{[thrain]:8},drainApplications:{[thrain]:[{id:"field:1",amount:5}]}};
+  await db.update(innRecovery).set({vitals}).where(eq(innRecovery.characterId,healer.id));
+  const menu=fieldRestorationOptions((await api(field)).character,vitals,enrolled.clock,Date.now()*GAME_TIME_SCALE);
+  for(const spell of ["Lesser Restoration","Greater Restoration"]){
+    const action=menu.find(o=>o.action.spell===spell).action;
+    const payload={requestId:uuid(),edition:"2014",action};
+    const [first,again]=await Promise.all([api(field+"/care",payload),api(field+"/care",payload)]);
+    assert.deepEqual(first,again);
+    const refreshed=(await api(field+"/recovery")).vitals;
+    assert.deepEqual(refreshed.allies,vitals.allies);
+    assert.equal(refreshed.venom,undefined);
+    assert.deepEqual(refreshed.drain,{[thrain]:spell==="Lesser Restoration"?8:3});
+  }
+  const result=(await api(field)).character;
+  assert.deepEqual(result.spells.slotsUsed,{2:1,5:1});
+  assert.equal(result.inventory[0].quantity,0);
+  console.log("Concurrent field cures persist the selected Life Drain and venom removals, paying one slot each.");
   console.log("Greater Restoration replays one tracked Life Drain across encounters and removes one selected charm. Both persist one payment, the original HP, and unrelated effects.");
 }finally{await db.$client.end()}

@@ -253,8 +253,8 @@ export function advanceRecruitTime(heroLevel:number,v:InnVitals,hours:number,now
 }
 
 // Trance advances time for the expedition. Only the hero takes this rest.
-export function waitThroughTrance(hero:Character,v:InnVitals,now?:number){
-  return advanceRecruitTime(hero.level,v,4,now);
+export function waitThroughTrance(hero:Character,v:InnVitals,now?:number,hours=4){
+  return advanceRecruitTime(hero.level,v,hours,now);
 }
 
 export function remainingHeroWakeHours(v:InnVitals,now?:number){
@@ -305,7 +305,7 @@ function recoverWizardSlots(level:number,member:AllyVitals){
   return choice;
 }
 
-export function restAllies(hero:Character,v:InnVitals,long:boolean,edition:"2014"|"2024",die:Die,now?:number){
+export function restAllies(hero:Character,v:InnVitals,long:boolean,edition:"2014"|"2024",die:Die,now?:number,camp?:import("@shared/innCamp").InterruptedCamp){
   const r=createResolver(die);
   for(const npc of innParty(hero.level)){
     const id="companion-"+npc.id,member=v.allies?.[id];
@@ -314,10 +314,11 @@ export function restAllies(hero:Character,v:InnVitals,long:boolean,edition:"2014
     member.hp=Math.min(member.hp,cap);
     if(!cap)continue;
     if(!member.hp){
-      wake(member,long?8:1,edition==="2014"?now:undefined);
+      wake(member,long?8-(camp?.hours??0):1,edition==="2014"?now:undefined);
       if(member.hp)r.events.push({kind:"effect",message:npc.name+" wakes with 1 HP."});
       continue;
     }
+    if(camp&&!camp.eligible.includes(id))continue;
     const con=stats(npc.class,npc.level).con,sides=hitDie(npc.class);
     // Waking at 1 HP during the rest does not qualify for its benefits.
     if(long&&edition==="2014"){

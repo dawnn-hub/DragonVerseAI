@@ -855,3 +855,74 @@ test("Ready after Fire Bolt survives a saved Shield decision but cannot spend th
     assert.equal(pc.spells.slotsUsed[1],1);
   }
 });
+
+function spellMedic(){
+  const {pc,b,ally}=medic();
+  b.monsters[0].template="mage";
+  b.frame.enemies[0].position={q:3,r:0};
+  ally.position={q:1,r:0};
+  b.initiative.combatants.push(b.initiative.combatants.splice(1,1)[0]);
+  b.spentReactions=["e"];
+  act(b,readyHealing("allySpell"),1,pc);
+  b.effects={hidden:20};
+  b.frame.conditions.push(status("hidden"));
+  act(b,"end",1,pc);
+  return {pc,b,ally};
+}
+
+test("a visible spell wounding a companion offers one prepaid heal after all darts, persisted across reload",()=>{
+  for(const choice of [answered,ignored]){
+    const {pc,b,ally}=spellMedic();
+    const before=ally.currentHp;
+    act(b,"advance",1,pc);
+    assert.equal(ally.currentHp,before-6);
+    assert.equal(b.opportunity.healing,"allySpell");
+    assert.equal(b.opportunity.target,ally.id);
+    assert.equal(b.opportunity.afterCast,"Magic Missile");
+    const copy=JSON.parse(JSON.stringify({b,pc}));
+    const events=act(b,choice,1,pc);
+    assert.deepEqual(act(copy.b,choice,1,copy.pc),events);
+    assert.equal(ally.currentHp,before-6+(choice===answered?4:0));
+    assert.equal(b.effects["mage:e:1"],1);
+    assert.equal(!!b.reacted,choice===answered);
+    assert.equal(!!b.ready,choice===ignored);
+    assert.deepEqual(pc.spells.slotsUsed,{1:1});
+    assert.throws(()=>act(b,choice,1,pc));
+  }
+});
+
+test("a readied spell heal requires touch range, actual HP lost, a perceived cast, and a free reaction",()=>{
+  for(const flag of ["temp","unseen","far","spent","denied"]){
+    const {pc,b,ally}=spellMedic();
+    if(flag==="temp")ally.temporaryHp=10;
+    if(flag==="unseen")b.frame.enemies[0].conditions.push(status("invisibility","e"));
+    if(flag==="far")ally.position.q=2;
+    if(flag==="spent")b.reacted=true;
+    if(flag==="denied")b.frame.conditions.push(status("no_reactions"));
+    act(b,"advance",1,pc);
+    assert.equal(b.opportunity,undefined,flag);
+    assert.deepEqual(pc.spells.slotsUsed,{1:1});
+  }
+});
+
+test("a blast checks concentration before offering Cure Wounds to the lowest HP companion who lost HP",()=>{
+  for(const face of [1,19]){
+    const {pc,b,ally}=spellMedic();
+    b.effects={};
+    b.frame.conditions=[];
+    b.round=2;
+    b.frame.enemies[0].position.q=6;
+    const ranger=innParty(8).find(n=>n.class==="Ranger"),id="companion-"+ranger.id;
+    const other={id,position:{q:0,r:1},conditions:[],temporaryHp:0,currentHp:30};
+    b.frame.party.push(other);
+    b.partyResources[id]={used:{}};
+    b.initiative.combatants.push({id,type:"companion",initiative:4,isActive:true,name:ranger.name,maxHp:ranger.maxHp});
+    const originalHp=ally.currentHp;
+    const events=advanceBattle(b,{...map,"4,0":5,"5,0":5,"6,0":5},pc,{kind:"advance"},n=>n===20?face:1).events;
+    assert.ok(events.some(e=>e.name?.includes("Fireball")));
+    assert.ok(ally.currentHp<originalHp);
+    assert.ok(other.currentHp<30);
+    assert.equal(b.opportunity?.target,face===1?undefined:id);
+    assert.equal(!!b.ready,face!==1);
+  }
+});

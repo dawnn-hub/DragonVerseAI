@@ -1,5 +1,6 @@
+import {interruptCamp,closeCamp} from "./innCamp";
 import {reviveAfterWithdrawal} from "./innVitals";
-import type {InnVitals} from "@shared/expedition";
+import type {InnVitals,RestClock} from "@shared/expedition";
 import {active,cannotAct} from "@shared/rulesEngine/resolution";
 import {playerMoveOptions} from "./innMovement";
 import {guardianTerrain} from "./guardianTravel";
@@ -53,11 +54,19 @@ export function registerBattles(app:Express,auth:RequestHandler){
               salt:init.salt,encounter:init.encounter})}::jsonb`)).limit(1);
           if(cleared)throw fail(409,"This encounter was already cleared on this expedition.");
           init.resources=ledger?.resources??init.resources??{wind:false,rages:0,lay:0};
-          const now=gameMs(ledger?.clock,Date.now()*GAME_TIME_SCALE);
+          const world=Date.now()*GAME_TIME_SCALE;
+          let now=gameMs(ledger?.clock,world);
           const priorVitals=ledger?.vitals;
           const awakened=init.rules.edition==="2014"&&priorVitals?advanceRecruitTime(hero.level,priorVitals,0,now):[];
           if(init.rules.edition==="2014"&&priorVitals&&wakeStableHero(priorVitals,now))
             awakened.unshift({kind:"effect",message:hero.name+" wakes with 1 HP."});
+          const clock:RestClock=init.camp?interruptCamp(hero,init,ledger?.clock??{},priorVitals??undefined,world):
+            {...ledger?.clock,camp:undefined};
+          if(clock.camp&&priorVitals){
+            now=gameMs(clock,world);
+            awakened.push({kind:"effect",message:"Rest interrupted after "+(clock.camp.hours*60)+" minutes · no rest benefits yet."});
+            awakened.push(...advanceRecruitTime(hero.level,priorVitals,clock.camp.hours,now));
+          }
           if(priorVitals)init.hp=priorVitals.hp;
           restoreParty(init,ledger?.vitals,hero.level,ledger?.clock.roster);
           if(init.rules.edition==="2014"&&ledger?.clock.roster){
@@ -67,9 +76,13 @@ export function registerBattles(app:Express,auth:RequestHandler){
               throw fail(409,"The expedition changed. Return to the Inn and embark again.");
           }
           const {battle,terrain,events}=createBattle(hero,init,die,enterEffects(hero,ledger?.vitals,now),{now,mountRecovery:ledger?.vitals?.mountRecovery,venom:ledger?.vitals?.venom,drain:ledger?.vitals?.drain,drainApplications:ledger?.vitals?.drainApplications,allies:ledger?.vitals?.allies,guardianEffects:ledger?.vitals?.guardianEffects,weaponEffect:ledger?.vitals?.weaponEffect,pack:ledger?.vitals?.pack,zoneEffect:ledger?.vitals?.zoneEffect});
+          if(clock.camp){
+            clock.camp.battle=battle.id;
+            if(battle.phase==="lost")delete clock.camp;
+          }
           events.unshift(...awakened);
           await tx.insert(battles).values({id:battle.id,characterId,state:battle,terrain});
-          const update={resources:battle.resources??init.resources,vitals:{
+          const update={clock,resources:battle.resources??init.resources,vitals:{
             mountRecovery:recordMountRecovery(battle,ledger?.vitals,now),venom:recordVenom(battle,ledger?.vitals,now),...recordDrainVitals(battle,ledger?.vitals),ongoing:ledger?.vitals?.ongoing,guardianEffects:init.rules.edition==="2024"?ledger?.vitals?.guardianEffects:undefined,weaponEffect:init.rules.edition==="2024"?ledger?.vitals?.weaponEffect:undefined,zoneEffect:init.rules.edition==="2024"?ledger?.vitals?.zoneEffect:undefined,pack:init.rules.edition==="2024"?ledger?.vitals?.pack:undefined,...recordParty(battle,ledger?.vitals,die,events,undefined,init.party,now),spentByDie:ledger?.vitals?.spentByDie,hp:battle.frame.hp,spent:ledger?.vitals?.spent??Math.min(hero.level,init.spentDice??0)},activeBattle:battle.phase==="lost"?null:battle.id,lastRequest:null,lastLong:null};
           await tx.insert(innRecovery).values({characterId,...update})
             .onConflictDoUpdate({target:innRecovery.characterId,set:update});
@@ -101,6 +114,8 @@ export function registerBattles(app:Express,auth:RequestHandler){
           await lookupSpellClasses(tx,hero,"Hellish Rebuke");
         if(cmd.command.kind==="react"&&cmd.command.choice==="shield")await lookupSpellClasses(tx,hero,"Shield");
         if(cmd.command.kind==="step"&&!cmd.command.item)await lookupSpellClasses(tx,hero,"Misty Step");
+        if(cmd.command.kind==="strike"&&cmd.command.counterTier!==undefined)
+          await lookupSpellClasses(tx,hero,"Counterspell");
         if(cmd.command.kind==="counter")await lookupSpellClasses(tx,hero,cmd.command.shield?"Shield":"Counterspell");
         const bookBefore=JSON.stringify(hero.spells),itemsBefore=JSON.stringify(hero.inventory);
         const priorFalls=new Set<object>(Object.values(row.state.deathSaves??{}));
@@ -119,7 +134,7 @@ export function registerBattles(app:Express,auth:RequestHandler){
           await tx.update(characters).set({spells:hero.spells}).where(eq(characters.id,characterId));
         }
         if(result.phase==="won")await settleVictory(tx,hero,row.state);
-        const update={resources:row.state.resources??{wind:false,rages:0,lay:0},vitals,
+        const update={...(closed&&ledger?.clock.camp?{clock:closeCamp(ledger.clock,row.state,result.events)}:{}),resources:row.state.resources??{wind:false,rages:0,lay:0},vitals,
           activeBattle:closed?null:battleId};
         await tx.insert(innRecovery).values({characterId,...update})
           .onConflictDoUpdate({target:innRecovery.characterId,set:update});

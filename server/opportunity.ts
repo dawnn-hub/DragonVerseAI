@@ -184,12 +184,25 @@ function readyAfterAttack(b:Battle,hero:Character,player:Actor,r:Engine,priorHp?
 export function afterCast(b:Battle,hero:Character,player:Actor,r:Engine){
   const ready=b.ready;
   if(!ready?.completedCast)return false;
-  const {caster,spell}=ready.completedCast;
+  const {caster,spell,partyHp}=ready.completedCast;
   delete ready.completedCast;
-  if(b.rules.edition!=="2014"||ready.trigger!=="afterCast"||
-    b.initiative.combatants[b.initiative.currentIndex]?.id!==caster)return false;
+  if(b.rules.edition!=="2014"||b.initiative.combatants[b.initiative.currentIndex]?.id!==caster)return false;
   const mage=b.frame.enemies.find(a=>a.id===caster);
-  return !!mage?.currentHp&&offerReady(b,hero,player,mage,[],caster,r,spell);
+  if(ready.trigger==="allySpell"&&ready.spell==="cure wounds"&&partyHp){
+    // Touch range applies to the ally. Use lowest remaining HP, then
+    // stable party order for simultaneous injuries from a single blast.
+    const ally=b.frame.party.filter(t=>partyHp[t.id]>t.currentHp&&canRelease(b,t.id))
+      .sort((a,b)=>a.currentHp-b.currentHp)[0];
+    if(!ally)return false;
+    const info=b.initiative.combatants.find(a=>a.id===ally.id)!;
+    const name=b.monsters.find(m=>m.id===caster)?.name??"Caster";
+    b.opportunity={readied:true,healing:"allySpell",afterCast:spell,mover:caster,name,path:[],target:ally.id,
+      weapon:"Heal "+info.name+" · "+ally.currentHp+"/"+info.maxHp+" HP"};
+    b.phase="reaction";
+    r.events.push({kind:"reaction",message:info.name+" lost HP to "+spell+" · release Cure Wounds or pass"});
+    return true;
+  }
+  return ready.trigger==="afterCast"&&!!mage?.currentHp&&offerReady(b,hero,player,mage,[],caster,r,spell);
 }
 
 function offerReady(b:Battle,hero:Character,player:Actor,mover:Actor,path:Hex[],target:string,r:Engine,afterCast?:string){

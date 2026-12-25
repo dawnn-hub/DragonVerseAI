@@ -1,3 +1,4 @@
+import {threatensCamp,type CampKind} from "@shared/innCamp";
 import {availableAntitoxin} from "@shared/rulesEngine/innAntitoxin";
 import {isDarkvision} from "@shared/rulesEngine/innDarkvision";
 import {freedomProtected,isFreedomOfMovement} from "@shared/rulesEngine/innFreedom";
@@ -9,6 +10,7 @@ import {ReadyMenu,ZoneAim} from "@/components/InnSpellTiming";
 import {InnLayOnHands} from "@/components/InnLayOnHands";
 import {InnFeatureChoices} from "@/components/InnFeatureChoices";
 import {songDie,sing} from "@shared/rulesEngine/songOfRest";
+import {fieldRestorationOptions} from "@shared/rulesEngine/fieldRestoration";
 import {lifeSpellSource,raiseDeadSource} from "@shared/rulesEngine/lifeSpells";
 import {ageClock,corpseDeadline,type InnVitals} from "@shared/expedition";
 
@@ -2130,10 +2132,19 @@ export default function EchoingThreshold() {
     void refreshLedger();
     setSpendingDice(!long&&hero.currentHp<maxHp&&hero.spent<hero.level);
   };
-  const {handleShortRest,handleLongRest,handleTrance}=useRestMechanics({character:character??null,edition:rules.edition,resources:expeditionResources,hp:expedition.hp,spent:expedition.spent,recover,checkRest,queryClient,toast});
+  const campSite=useRef<{q:number;r:number}|null>(null);
+  const {handleShortRest,handleLongRest,handleTrance,resumeRest}=useRestMechanics({
+    interrupt:kind=>{
+      const site=campSite.current;
+      if(!site||!currentQuestZone||!expeditionPlan.current)return false;
+      const threat=currentPlannedEncounters.find(e=>!e.triggered&&threatensCamp(currentQuestZone.hexes,site,e));
+      if(!threat)return false;
+      void handleQuestEncounterTrigger(threat.id,site,kind);
+      return true;
+    },character:character??null,edition:rules.edition,resources:expeditionResources,hp:expedition.hp,spent:expedition.spent,recover,checkRest,queryClient,toast});
   const carePending=useRef(false);
   const [fieldReviving,setFieldReviving]=useState(false);
-  const fieldCare=async(action:{kind:"wait"}|{kind:"rescue"}|{kind:"die";sides:number;rest:string;expected:number}|{kind:"cast";spell:string;tier:number;target?:string}|{kind:"drink";name:string})=>{
+  const fieldCare=async(action:{kind:"wait"}|{kind:"rescue"}|{kind:"die";sides:number;rest:string;expected:number}|{kind:"cast";spell:string;tier:number;target?:string;drainId?:string;venomUntil?:number}|{kind:"drink";name:string})=>{
     if(!character||combatState||carePending.current)return false;
     carePending.current=true;
     try{
@@ -2148,7 +2159,10 @@ export default function EchoingThreshold() {
       if(!vitals.rest)setSpendingDice(false);
       const lines=publish(result.events);
       for(const line of lines)addActivityLog(line,"heal");
-      if(action.kind==="cast"&&action.target){
+      if(action.kind==="cast"&&(action.drainId||action.venomUntil)){
+        toast({title:action.spell,description:lines.find(line=>line.includes(action.spell))??"Affliction removed."});
+        await refreshLedger();
+      }else if(action.kind==="cast"&&action.target){
         toast({title:action.spell,description:lines.find(line=>line.includes("returns to life"))??"The recruit returns with 1 HP."});
         void refreshLedger();
       }else if(action.kind==="cast"&&isDarkvision(action.spell)){
@@ -2188,6 +2202,20 @@ export default function EchoingThreshold() {
         Cast {name} · {time}
       </Button>;
     });
+  }
+  function fieldRestorationControls(){
+    if(!character||combatState||opening||ledger?.active||rules.edition!=="2014"||!ledger?.vitals?.hp)return null;
+    const choices=fieldRestorationOptions(character,ledger.vitals,ledger.clock,Date.now()*GAME_TIME_SCALE);
+    if(!choices.length)return null;
+    return <details className="bg-stone-950/95 text-amber-100 rounded p-2 max-h-60 max-w-[90vw] overflow-y-auto">
+      <summary className="cursor-pointer">Field restoration</summary>
+      {choices.map(({label,action},i)=><Button key={i} size="sm" className="block mt-1 h-auto whitespace-normal"
+        disabled={fieldReviving} onClick={async()=>{
+          setFieldReviving(true);
+          try{await fieldCare(action);}
+          finally{setFieldReviving(false);}
+        }}>{label}</Button>)}
+    </details>;
   }
   function fieldRevivalControls(){
     if(!character||combatState||opening||ledger?.active||rules.edition!=="2014"||!ledger?.vitals?.hp)return null;
@@ -2683,7 +2711,7 @@ export default function EchoingThreshold() {
       hexPosition: enc.hexPosition,
       difficulty: enc.difficulty,
       monsterIds: enc.enemies.map(e => e.monsterId),
-      triggerRadius: enc.triggerRadius || 2,
+      triggerRadius: enc.triggerRadius ?? 2,
       triggered: enc.id===saved?.encounter||orchestratorState.progress.defeatedEncounters.includes(enc.id)
     }));
     setCurrentPlannedEncounters(plannedEncountersForUI);
@@ -5287,6 +5315,7 @@ export default function EchoingThreshold() {
     }
   }, [combatState, mapState, toast, questOrchestrator, activeCharacterQuest, questProgressMutation, id, refetch, partyMembers, calculateMovementRange]);
 
+  const [protect,protectWith]=useState(0);
   const [waitingForStrike,setWaitingForStrike]=useState(false);
   const battleRef=useRef(combatState?.battle);
   battleRef.current=combatState?.battle;
@@ -5342,7 +5371,12 @@ export default function EchoingThreshold() {
     try {
       const link=linkFor(combatState);
       if(link){
-        const receipt=await link.run(combatState.roundNumber,{kind:"strike",target:enemy.id});
+        const counterTier=protect&&combatState.guardTiers?.includes(protect)?protect:undefined;
+        const receipt=await link.run(combatState.roundNumber,{kind:"strike",target:enemy.id,counterTier});
+        if(counterTier){
+          protectWith(0);
+          void queryClient.invalidateQueries({queryKey:["threshold-session",id]});
+        }
         if(!receipt?.strike) throw Error("The battle has ended");
         if(receipt.battle){
           if(battleRef.current!==combatState.battle)return;
@@ -5390,7 +5424,7 @@ export default function EchoingThreshold() {
     if (livingEnemies.length === 0) {
       setTimeout(() => endCombatGlobal(true, updatedEnemies), 500);
     }
-  }, [combatState, character, isPlayerTurnGlobal, endCombatGlobal,rules,publish]);
+  }, [combatState, character, isPlayerTurnGlobal, endCombatGlobal,rules,publish,protect,queryClient,id]);
 
   const advanceServer=useCallback(async(command:Extract<Command,{kind:"advance"|"react"|"end"|"opportunity"|"counter"}>)=>{
     if(!combatState||resolvingTurns.current)return;
@@ -5736,7 +5770,6 @@ export default function EchoingThreshold() {
   }, [getSpellcastingAbilityScore]);
 
   // Comprehensive spell resolution for combat
-  const [protect,protectWith]=useState(0);
   useEffect(()=>protectWith(0),[combatState?.battle,combatState?.roundNumber,combatState?.serverPhase]);
   const [rayTier,setRayTier]=useState<number>();
   const [dispelTier,setDispelTier]=useState<number>();
@@ -6274,7 +6307,7 @@ export default function EchoingThreshold() {
           hexPosition: enc.hexPosition,
           difficulty: enc.difficulty,
           monsterIds: enc.enemies.map(e => e.monsterId),
-          triggerRadius: enc.triggerRadius || 2,
+          triggerRadius: enc.triggerRadius ?? 2,
           triggered: newState.progress.defeatedEncounters.includes(enc.id)
         }));
         setCurrentPlannedEncounters(newEncounters);
@@ -6358,7 +6391,7 @@ export default function EchoingThreshold() {
     addActivityLog(label+" · "+enemies.length+" enemies","combat");
   };
 
-  const handleQuestEncounterTrigger = useCallback(async (encounterId: string, position: { q: number; r: number }) => {
+  const handleQuestEncounterTrigger = useCallback(async (encounterId: string, position: { q: number; r: number },camp?:CampKind) => {
     if (!character) return;
     
     if(expedition.hp===0){
@@ -6382,7 +6415,7 @@ export default function EchoingThreshold() {
       return;
     }
     const team=partyMembers.map(c=>createCombatCompanion(c,{q:0,r:0},0));
-    const setup={...plan,spentDice:expedition.spent,resources:expeditionResources,checkpoint:questOrchestrator.serialize()??undefined,requestId:crypto.randomUUID(),quest:activeQuest.id,zone:zoneId,encounter:encounterId,
+    const setup={...plan,camp,spentDice:expedition.spent,resources:expeditionResources,checkpoint:questOrchestrator.serialize()??undefined,requestId:crypto.randomUUID(),quest:activeQuest.id,zone:zoneId,encounter:encounterId,
       origin:{q:position.q,r:position.r},hp:expedition.hp??calculateMaxHP(character),
       rules:{edition:rules.edition,flanking:rules.flanking,autoDodge:rules.autoDodge},
       party:team.map(({id,name,class:cls,level,currentHp,maxHp,spellSlots,classResources,deathSaves})=>({id,name,class:cls,level,currentHp,maxHp,
@@ -6394,7 +6427,7 @@ export default function EchoingThreshold() {
         const link=await BattleLink.begin(character.id,setup);
         if(expeditionPlan.current!==plan) return;
         const boss=link.start.battle.monsters.find(m=>INN_BOSSES[m.template]);
-        installBattle(link,team,boss?"Boss battle · "+boss.name:"Quest encounter · "+encounter.difficulty);
+        installBattle(link,team,camp?"Rest interrupted · no recovery yet":boss?"Boss battle · "+boss.name:"Quest encounter · "+encounter.difficulty);
       }catch(error){reportBattleError(error);setRetryBattle(()=>begin)}
       finally{setOpening(false)}
     };
@@ -6405,6 +6438,35 @@ export default function EchoingThreshold() {
     questOrchestrator.collectItem(itemId);
     addActivityLog(`Collected quest item: ${itemId}`, 'discovery');
   }, [questOrchestrator, addActivityLog]);
+
+  const camp=ledger?.clock?.camp;
+  const resumeCampDialog=character&&camp?.resume&&!combatState&&!ledger?.active&&!victoryRewards&&rules.edition==="2014"?
+    <Dialog open>
+      <DialogContent className="bg-stone-950 border-amber-800 text-amber-100 max-w-sm [&>button]:hidden">
+        <DialogHeader>
+          <DialogTitle>Camp secured</DialogTitle>
+          <DialogDescription>
+            You fought off the patrol. Finish resting here, or break camp without recovering resources.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-2">
+          <Button disabled={resuming} data-testid="resume-camp" onClick={async()=>{
+            setResuming(true);
+            try{await resumeRest(camp.battle,camp.kind==="trance")}
+            finally{await refreshLedger();setResuming(false)}
+          }}>Resume {camp.kind==="trance"?"Trance":"long rest"} · {camp.hours} hours left</Button>
+          <Button variant="outline" disabled={resuming} data-testid="leave-camp" onClick={async()=>{
+            setResuming(true);
+            try{
+              const response=await fetch("/api/threshold/"+character.id+"/camp/leave",{method:"POST",
+                headers:{"Content-Type":"application/json"},body:JSON.stringify({battle:camp.battle}),signal:AbortSignal.timeout(10000)});
+              if(!response.ok)throw Error("Could not leave this camp.");
+            }catch(error){reportBattleError(error)}
+            finally{await refreshLedger();setResuming(false)}
+          }}>Break camp</Button>
+        </div>
+      </DialogContent>
+    </Dialog>:null;
 
   const HEX_SIZE = 45;
 
@@ -6432,7 +6494,7 @@ export default function EchoingThreshold() {
       return (
         <>
         {reactionDialog}
-        <div className="fixed top-20 right-4 z-[80]">{fieldAntitoxinButton()}{fieldWardButtons()}{fieldRevivalControls()}</div>
+        <div className="fixed top-20 right-4 z-[80]">{resumeCampDialog}{fieldAntitoxinButton()}{fieldWardButtons()}{fieldRestorationControls()}{fieldRevivalControls()}</div>
         {restChoice&&<Dialog open onOpenChange={setRestChoice}>
           <DialogContent className="bg-stone-950 border-amber-800 text-amber-100 max-w-sm">
             <DialogHeader>
@@ -6736,12 +6798,12 @@ export default function EchoingThreshold() {
                     onClick={()=>void playerAction({kind:"ready",range:triggerFeet,trigger:readyTrigger})}>Ready shot · Action</Button>
                 </label>}
               {!!combatState.guardTiers?.length&&<label className="text-xs text-sky-100">
-                Protect next action spell
+                Protect next action spell or main weapon strike
                 <select className="bg-sky-950 ml-1" value={protect} disabled={turnBusy} onChange={e=>protectWith(Number(e.target.value))}>
                   <option value={0}>Off</option>
                   {combatState.guardTiers.map(t=><option key={t} value={t}>Counterspell · Level {t}</option>)}
                 </select>
-                {!!protect&&<span className="block">Uses your reaction and a separate slot against an eligible Mage Counterspell or Shield.</span>}
+                {!!protect&&<span className="block">Uses your reaction and a slot only if a visible Mage casts Counterspell or Shield within 60 ft.</span>}
               </label>}
               {combatState.battleEdition==="2014"&&combatState.playerHasUsedReaction&&
                 (canReadyWeapon||!!combatState.readyOptions?.length)&&<span className="text-xs text-amber-200">
@@ -7016,8 +7078,9 @@ export default function EchoingThreshold() {
               }
             }}
             onExit={returnToInn}
-            onRest={async (type) => {
-              if (combatState) return;
+            onRest={async (type,site) => {
+              if (combatState||opening) return;
+              campSite.current=site;
               if (type === 'long') {
                 if(mayTrance)setRestChoice(true);
                 else await handleLongRest();
@@ -7086,6 +7149,9 @@ export default function EchoingThreshold() {
                 return;
               }
               
+              if(rules.edition==="2014"&&/^(lesser|greater)[-_ ]+restoration$/i.test(spellName.trim())){
+                toast({title:"Field restoration",description:"Choose a tracked Life Drain or active spider venom under Field restoration when available. No slot spent."});return;
+              }
               if(spellName.trim().toLowerCase()==="shield"){
                 toast({title:"Shield is available as a reaction in combat"});return;
               }
@@ -10050,6 +10116,7 @@ export default function EchoingThreshold() {
           Timeless Body · {ageClock(expedition,resolveCharacter(character).levels.druid,Date.now()*GAME_TIME_SCALE).biologicalHours.toFixed(1)} biological hours since tracking began
         </p>}
         <RollSharing key={character.id} characterId={character.id}/>
+        {resumeCampDialog}
         {ledger?.active&&<button disabled={resuming} className="m-4 rounded border border-amber-700 px-3 py-2 text-amber-100"
           onClick={async()=>{
             if(!confirm("Withdraw from your saved fight? Spent abilities and spell slots stay spent."))return;
@@ -10300,6 +10367,7 @@ export default function EchoingThreshold() {
         <div className="absolute bottom-4 right-4 flex flex-col gap-2">
           {fieldAntitoxinButton()}
           {fieldWardButtons()}
+          {fieldRestorationControls()}
           {fieldRevivalControls()}
           {expedition.hp===0&&!!expedition.wakeHours&&<Button disabled={!!ledger?.active}
             onClick={()=>void fieldCare({kind:"wait"})}>{rules.edition==="2014"?"Stable · Wait to wake with 1 HP":

@@ -13,7 +13,7 @@ export function ReadyMenu({options,busy,submit,focus}:{options:Ready[];busy:bool
   const [index,pick]=useState(0);
   const [range,setRange]=useState(10);
   const [response,arm]=useState<"entry"|"afterAttack"|"afterCast">("entry");
-  const [healing,chooseHealing]=useState<"allyEntry"|"allyHit"|"auto">("allyEntry");
+  const [healing,chooseHealing]=useState<"allyEntry"|"allyHit"|"allySpell"|"auto">("allyEntry");
   const [open,toggle]=useState(false);
   const option=options[index]??options[0];
   if(!option)return null;
@@ -25,6 +25,7 @@ export function ReadyMenu({options,busy,submit,focus}:{options:Ready[];busy:bool
     <Dialog open={open} onOpenChange={toggle}><DialogContent>
       <DialogTitle>Ready a spell</DialogTitle>
       <DialogDescription>{cure?(!trigger?"Automatically heal the first visible wounded companion entering reach.":
+        trigger==="allySpell"?"After a visible enemy spell deals damage, offer healing to the wounded companion in reach with the lowest HP among those who lost HP.":
         trigger==="allyHit"?"Choose whether to heal a companion or mount within reach after a visible enemy's weapon attack costs them HP on its turn.":
         "Choose whether to heal a visible wounded companion entering reach. Passing keeps your spell and reaction."):trigger==="afterCast"?"React after a visible enemy finishes casting a one-action spell in range. The enemy spell resolves first.":trigger==="afterAttack"?"React after a visible enemy makes a weapon attack on its turn within range.":"Cast now and use your reaction when a visible enemy enters the chosen range."}
         The spell expires at the start of your next turn. Losing concentration wastes the spell and its slot.</DialogDescription>
@@ -38,6 +39,7 @@ export function ReadyMenu({options,busy,submit,focus}:{options:Ready[];busy:bool
         <select className="block bg-background border rounded w-full p-2" value={trigger??"auto"} onChange={e=>chooseHealing(e.target.value as typeof healing)}>
           {!option.hitOnly&&<option value="allyEntry">Ask when an ally enters reach</option>}
           <option value="allyHit">Ask when an ally loses HP to an attack</option>
+          {!option.hitOnly&&<option value="allySpell">Ask when a companion loses HP to a spell</option>}
           {!option.hitOnly&&<option value="auto">Auto-heal on entry</option>}
         </select>
       </label>:<label>Trigger

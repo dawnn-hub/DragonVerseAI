@@ -654,3 +654,65 @@ test("Greater Restoration restores a downed recruit's maximum HP without waking 
   assert.deepEqual(b.deathSaves[recruit.id],dying);
   assert.deepEqual(b.drainApplications[recruit.id],[]);
 });
+
+import {care,careRequest} from "../server/innVitals.ts";
+import {fieldRestorationOptions} from "../shared/rulesEngine/fieldRestoration.ts";
+const fieldNow=1_500_000;
+function fieldRemedies(){
+  const {caster}=restorationFixture();
+  caster.spells.prepared.push("Lesser Restoration");
+  const npc=innParty(9)[0],id="companion-"+npc.id,clock={roster:{revision:2,ids:[npc.id]}};
+  const member={hp:0,spent:2,wind:true,used:{},fallen:{stable:true,dead:false,failures:0,successes:0},wakeHours:2};
+  const v={hp:20,spent:1,rest:"camp",song:6,allies:{[id]:member},drain:{player:8,[id]:5},
+    drainApplications:{player:[{id:"old",amount:3},{id:"new",amount:4}],[id]:[{id:"npc",amount:5}]},
+    venom:{[id]:fieldNow+35000,"companion-pip-nimblefingers":fieldNow+30000}};
+  const options=fieldRestorationOptions(caster,v,clock,fieldNow);
+  const apply=(action,edition="2014")=>care(caster,v,careRequest.parse({requestId:crypto.randomUUID(),edition,action}),
+    ()=>assert.fail("No die expected"),fieldNow,clock.roster.ids);
+  return {caster,v,options,apply,id,clock};
+}
+test("Field Greater Restoration selects the chosen effect and retains untracked reductions, HP and wake clocks",()=>{
+  for(const drainId of ["new","npc"]){
+    const {caster,v,options,apply,id}=fieldRemedies();
+    const before=structuredClone(v);
+    const result=apply(options.find(o=>o.action.drainId===drainId).action);
+    assert.deepEqual(v,before);
+    assert.deepEqual(result.vitals.allies,v.allies);
+    assert.deepEqual(result.vitals.venom,v.venom);
+    assert.equal(result.vitals.hp,v.hp);
+    assert.equal(result.vitals.rest,undefined);
+    assert.deepEqual(result.vitals.drain,drainId==="new"?{player:4,[id]:5}:{player:8});
+    assert.deepEqual(result.vitals.drainApplications,drainId==="new"?
+      {...v.drainApplications,player:[v.drainApplications.player[0]]}:{player:v.drainApplications.player});
+    assert.equal(caster.inventory[0].quantity,0);
+    assert.deepEqual(caster.spells.slotsUsed,{5:1});
+  }
+});
+test("Field Lesser Restoration removes only the chosen recruit's spider venom without waking them",()=>{
+  const {caster,v,options,apply,id}=fieldRemedies();
+  const action=options.find(o=>o.action.venomUntil).action;
+  assert.equal(action.target,id);
+  const result=apply(action);
+  assert.equal(result.updatedTravel,true);
+  assert.deepEqual(result.vitals.venom,{"companion-pip-nimblefingers":fieldNow+30000});
+  assert.deepEqual(result.vitals.allies,v.allies);
+  assert.deepEqual(result.vitals.drainApplications,v.drainApplications);
+  assert.deepEqual(caster.spells.slotsUsed,{2:1});
+  assert.equal(caster.inventory[0].quantity,2);
+});
+test("Field cures reject stale effects, dismissed or dead targets, preview, paralysis and missing components before spending",()=>{
+  for(const fail of ["clock","effect","dismissed","dead","preview","paralyzed","dust","wrong spell"]){
+    const {caster,v,options,apply,id,clock}=fieldRemedies();
+    const action=options.find(o=>fail==="clock"?o.action.venomUntil:o.action.drainId==="npc").action;
+    if(fail==="clock")v.venom[id]++;
+    if(fail==="effect")action.drainId="stale";
+    if(fail==="dismissed")clock.roster.ids=[];
+    if(fail==="dead")v.allies[id].fallen.dead=true;
+    if(fail==="paralyzed")v.venom.player=fieldNow+1;
+    if(fail==="dust")caster.inventory[0].quantity=1;
+    if(fail==="wrong spell")action.spell="Lesser Restoration";
+    const before=structuredClone({caster,v});
+    assert.throws(()=>apply(action,fail==="preview"?"2024":"2014"),RangeError,fail);
+    assert.deepEqual({caster,v},before);
+  }
+});

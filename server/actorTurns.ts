@@ -76,6 +76,16 @@ function partyTargets(b:Battle){
   const mount=mountActor(b);
   return [heroActor(b),...b.frame.party,...(mount?[mount]:[])];
 }
+// 2014 Unseen Attackers and Targets. A located invisible opponent
+// still allows an attack with the normal vision modifiers. The Inn AI
+// never guesses the exact hex of a hidden creature. Web Sense locates
+// the adventurer, but does not give a spider sight for its Web attack.
+function knownFoe(b:Battle,a:Actor,t:Actor,heroId:string){
+  const player=t.id==="player";
+  if(charmedBy(b,a,t.id)||player&&charmedBy(b,a,heroId))return false;
+  const hidden=player&&!!b.effects?.hidden||b.rules.edition==="2014"&&active(t.conditions).has("hidden");
+  return !hidden||player&&webSense(b,a.id);
+}
 export function deathSave(b:Battle,id:string,r:Engine,hero:Character){
   const saves=b.deathSaves??={};
   const entry=saves[id]??createInitialDeathSaveState();
@@ -248,7 +258,7 @@ function stepPastMonsters(b:Battle,hero:Character,mover:Actor,next:Actor["positi
     // The mount provokes, even when the rider is invisible. The attacker
     // may choose either target, preferring the easier visible victim.
     const mount=independent||mover.id==="player"&&b.mount?.riding?mountActor(b):undefined;
-    if(!mount&&mover.id==="player"&&b.mobileTargets?.includes(enemy.id))continue;
+    if(!mount&&mover.id==="player"&&(b.mobileTargets?.includes(enemy.id)||charmedBy(b,enemy,hero.id)))continue;
     const weapon=monsterReaction(b,enemy,mount??mover,next);
     if(!weapon)continue;
     (b.spentReactions??=[]).push(enemy.id);
@@ -536,7 +546,7 @@ function moveEnemy(b:Battle,hero:Character,a:Actor,t:Actor,path:Actor["position"
     // a different threat. A sensed location also permits an unseen attack.
     if(legacy&&!m.attacks.some(w=>w.damage!=="0"&&distance(a,t)<=(w.reach??w.range.long??w.range.normal))){
       t=partyTargets(b).find(x=>x.currentHp&&distance(a,x)<=5&&
-        !blocked(b,a,x)&&((x.id!=="player"||!b.effects?.hidden)&&sees(b,a,x)||x.id==="player"&&webSense(b,a.id)))??t;
+        knownFoe(b,a,x,hero.id)&&!blocked(b,a,x)&&(sees(b,a,x)||x.id==="player"&&webSense(b,a.id)))??t;
     }
     finishEnemyAttack(b,hero,a,t,r);
   }
@@ -730,7 +740,7 @@ function enemyTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
   if(enemyCast(b,hero,a,r))return;
   const sensed=!!b.effects?.hidden&&webSense(b,a.id);
   if(sensed)effect(r,m.name+" · Web Sense locates the hidden adventurer");
-  const targets=partyTargets(b).filter(x=>x.currentHp&&(x.id!=="player"||!b.effects?.hidden||sensed));
+  const targets=partyTargets(b).filter(x=>x.currentHp&&knownFoe(b,a,x,hero.id));
   if(f.hp&&!targets.length&&b.effects?.hidden){detectHidden(b,a.id,r);return;}
   const healer=(x:Actor)=>x.id!=="player"&&x.id!==mountId&&profile(b,x).class==="Cleric";
   const cost=(x:Actor)=>distance(a,x)-(m.abilityScores.int>=10&&
@@ -739,8 +749,14 @@ function enemyTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
   const rank=(x:Actor)=>priority==="lowest_hp"?x.currentHp:
     priority==="healers"&&healer(x)?-100:cost(x);
   const ranked=targets.sort((x,y)=>rank(x)-rank(y)||x.currentHp-y.currentHp);
-  const holding=!b.effects?.hidden&&f.conditions.some(c=>c.id==="grappled"&&c.source===a.id);
-  const target=holding&&f.hp?heroActor(b):ranked.find(t=>!blocked(b,a,t))??ranked[0];
+  const holding=!b.effects?.hidden&&targets.some(t=>t.id==="player")&&f.conditions.some(c=>c.id==="grappled"&&c.source===a.id);
+  // Preserve encounter-specific targeting. Ordinary attackers prefer a
+  // clear shot already in range to swinging blindly at a nearer opponent.
+  const best=ranked.find(t=>!blocked(b,a,t));
+  // Web Sense keeps the spider focused on its located prey without granting sight.
+  const clear=b.rules.edition==="2014"&&!priority&&best&&!(sensed&&best.id==="player")&&!sees(b,a,best)&&ranked.find(t=>
+    !blocked(b,a,t)&&sees(b,a,t)&&m.attacks.some(w=>w.damage!=="0"&&distance(a,t)<=(w.reach??w.range.normal)));
+  const target=holding?heroActor(b):clear||best||ranked[0];
   if(!target)return;
   if(m.id==="spider"&&distance(a,target)>5){
     const prey=ranked.find(t=>spiderShot(b,a,t,m));
@@ -818,6 +834,7 @@ function enemyTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
 
 function finishEnemyAttack(b:Battle,hero:Character,a:Actor,target:Actor,r:Engine){
   const m=MONSTER_REGISTRY[b.monsters.find(x=>x.id===a.id)!.template];
+  if(!knownFoe(b,a,target,hero.id))return;
   if(target.id==="player"&&grabProneHero(b,hero,a,r))return;
   const phase=currentPhase(b,a.id);
   const weapons=m.attacks.filter(w=>w.damage!=="0");
@@ -849,7 +866,7 @@ function continueAttacks(b:Battle,hero:Character,r:Engine){
     const weapon=m.attacks.find(w=>w.name===name);
     if(!weapon)continue;
     const reach=weapon.reach??weapon.range.long??weapon.range.normal;
-    const choices=partyTargets(b).filter(t=>(t.id!=="player"||!b.effects?.hidden||webSense(b,a.id))&&!dead(b,t.id)&&
+    const choices=partyTargets(b).filter(t=>knownFoe(b,a,t,hero.id)&&!dead(b,t.id)&&
       distance(a,t)<=reach&&!blocked(b,a,t));
     const original=choices.find(t=>t.id===seq.target);
     // Prefer a standing threat. Only continue on a fallen target when
@@ -1025,7 +1042,7 @@ function finishCompanionCast(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engin
   const ids=active(a.conditions),t=b.frame.enemies.find(x=>x.id===plan.target);
   const range=plan.spell==="Sacred Flame"?60:120;
   if(plan.round+1!==b.round||!a.currentHp||cannotAct(ids)||ids.has("surprised")||ids.has("silenced")||
-    !t?.currentHp||charmedBy(b,a,t.id)||a.conditions.some(c=>c.source==="inn-boss:Charm Gaze")||
+    !t?.currentHp||!knownFoe(b,a,t,hero.id)||a.conditions.some(c=>c.source==="inn-boss:Charm Gaze")||
     distance(a,t)>range||blocked(b,a,t)||plan.spell!=="Fire Bolt"&&!sees(b,a,t)){
     effect(r,"Slow · "+nameOf(b,a)+" cannot complete "+plan.spell+" · spell wasted");
     return true;
@@ -1116,18 +1133,18 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine,comp
   let sneak=false;
   const attacks=slowed?1:getAttackCount(cls,npc.level);
   for(let i=0;i<attacks;i++){
-    const threats=f.enemies.filter(t=>t.currentHp&&!charmedBy(b,a,t.id)).sort((x,y)=>distance(a,x)-distance(a,y)||x.currentHp-y.currentHp);
+    const threats=f.enemies.filter(t=>t.currentHp&&knownFoe(b,a,t,hero.id)).sort((x,y)=>distance(a,x)-distance(a,y)||x.currentHp-y.currentHp);
     // The cleric can pursue a located enemy with her equipped mace when
     // she cannot cast. She cannot infer the hex of a hidden creature.
     const cleric=cls==="cleric"&&!completing&&b.rules.edition==="2014";
     const silenced=cleric&&active(a.conditions).has("silenced");
-    const candidates=cleric?threats.filter(x=>!active(x.conditions).has("hidden")):threats;
-    const visible=cleric&&!silenced&&candidates.find(x=>distance(a,x)<=60&&!blocked(b,a,x)&&sees(b,a,x));
-    const t=resume&&!i?threats.find(x=>x.id===resume.target):completing?threats.find(x=>x.id===completing.target):visible||candidates.find(x=>!blocked(b,a,x))||candidates[0];
+    const reach=cls==="ranger"?150:cls==="wizard"?120:cleric&&!silenced?60:5;
+    const visible=b.rules.edition==="2014"&&threats.find(x=>distance(a,x)<=reach&&!blocked(b,a,x)&&sees(b,a,x));
+    const t=resume&&!i?threats.find(x=>x.id===resume.target):completing?threats.find(x=>x.id===completing.target):visible||threats.find(x=>!blocked(b,a,x))||threats[0];
     if(!t)return;
     const def=b.monsters.find(m=>m.id===t.id)!;
     const monster=MONSTER_REGISTRY[def.template];
-    const useMace=cleric&&(silenced||monster.damageImmunities.includes("radiant"));
+    const useMace=cleric&&(silenced||!sees(b,a,t)||monster.damageImmunities.includes("radiant"));
     const range=cls==="ranger"?150:cls==="wizard"?120:cls==="cleric"&&!useMace?60:5;
     if(!i&&(resume||distance(a,t)>range||blocked(b,a,t))){
       const path=resume?.path??zonePath(b,a.id,firingPath(b,map,a,t,speed,range,hero.id),map,slowed&&!freedomMoving(b,a.id)?speed/2:speed);

@@ -61,7 +61,7 @@ export type InnVitals={
   allies?:Record<string,AllyVitals>;wakeHours?:number;wakeAt?:number;hp:number;spent:number;spentByDie?:Record<string,number>;rest?:string;song?:number};
 export type InnRoster={revision:number;ids:string[]};
 export type InnExpedition={requestId:string;quest:string;salt:string;levels:number[];rosterRevision:number};
-export type RestClock={roster?:InnRoster;expedition?:InnExpedition;careRolls?:import("./rulesEngine/resolution").Trace;restRolls?:import("./rulesEngine/resolution").Trace;mountRolls?:import("./rulesEngine/resolution").Trace;elapsedHours?:number;lastLongEnd?:number;ageWorldMs?:number;biologicalHours?:number};
+export type RestClock={camp?:import("./innCamp").InterruptedCamp;roster?:InnRoster;expedition?:InnExpedition;careRolls?:import("./rulesEngine/resolution").Trace;restRolls?:import("./rulesEngine/resolution").Trace;mountRolls?:import("./rulesEngine/resolution").Trace;elapsedHours?:number;lastLongEnd?:number;ageWorldMs?:number;biologicalHours?:number};
 
 // Keep elapsed game time and biological aging separate. A level change must
 // never recalculate all the years already recorded in the expedition ledger.
@@ -77,9 +77,9 @@ export function canTrance(hero:Pick<Character,"race"|"subrace">,edition:"2014"|"
   return subrace?.tranceElf??ancestry?.tranceElf??false;
 }
 
-export function restWindow(clock:RestClock,long:boolean,worldMs:number,trance=false){
+export function restWindow(clock:RestClock,long:boolean,worldMs:number,trance=false,credit=0){
   const now=worldMs+(clock.elapsedHours??0)*hourMs;
-  const duration=long?(trance?4:8):1;
+  const duration=long?(trance?4:8)-credit:1;
   const wait=long&&clock.lastLongEnd!==undefined?
     Math.max(0,clock.lastLongEnd+(24-duration)*hourMs-now):0;
   return {waitMinutes:Math.ceil(wait/60000),elapsedHours:(clock.elapsedHours??0)+duration,

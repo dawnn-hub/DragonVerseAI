@@ -858,3 +858,49 @@ test("no automatic high-tier, unconscious or preview Arcane Recovery",()=>{
   assert.deepEqual(ally.used,{1:1,6:1});
   assert.equal(ally.arcaneRecoveryUsed,undefined);
 });
+
+import {threatensCamp} from "../shared/innCamp.ts";
+import {interruptCamp,closeCamp} from "../server/innCamp.ts";
+import {restWindow} from "../shared/expedition.ts";
+
+test("patrol interruption needs a path within reach, excludes bosses and protected rest points",()=>{
+  const tiles=new Map([0,1,2,3].map(q=>[q+",0",{isWalkable:true}]));
+  const site={q:0,r:0},enemy={id:"patrol",hexPosition:{q:3,r:0},triggerRadius:2};
+  assert.equal(threatensCamp(tiles,site,enemy),true);
+  assert.equal(threatensCamp(tiles,site,{...enemy,id:"socket_boss_1"}),false);
+  assert.equal(threatensCamp(tiles,site,{...enemy,triggerRadius:1}),false);
+  tiles.get("0,0").pointOfInterest="rest_point";
+  assert.equal(threatensCamp(tiles,site,enemy),false);
+  delete tiles.get("0,0").pointOfInterest;
+  tiles.delete("1,0");
+  assert.equal(threatensCamp(tiles,site,enemy),false);
+});
+
+test("2014 camp suspends recovery and only a qualifying victory retains long-rest credit",()=>{
+  const input={camp:"long",quest:"q",salt:"s",zone:"z",origin:{q:2,r:3},rules:{edition:"2014"}};
+  const clock={roster:{revision:2},expedition:{quest:"q",salt:"s",rosterRevision:2}};
+  const v={hp:3,spent:3,allies:{[id(wizard)]:{hp:0,spent:4,used:{1:1},wind:false}}};
+  const asleep=interruptCamp(hero,input,clock,v,0);
+  assert.deepEqual(asleep.camp.eligible,[]);
+  assert.equal(asleep.elapsedHours,4);
+  assert.equal(asleep.lastLongEnd,undefined);
+  assert.equal(v.hp,3);
+  asleep.camp.battle="b";
+  const b={id:"b",phase:"won",round:599,frame:{hp:1}};
+  const resume=closeCamp(structuredClone(asleep),b,[]);
+  assert.ok(resume.camp.resume);
+  assert.equal(restWindow(resume,true,0,false,resume.camp.hours).elapsedHours,8);
+  v.allies[id(wizard)].hp=1;
+  restAllies(hero,v,true,"2014",noDie,8*hourMs,resume.camp);
+  assert.equal(v.allies[id(wizard)].hp,1);
+  assert.deepEqual(v.allies[id(wizard)].used,{1:1});
+  for(const change of [{phase:"left"},{phase:"lost"},{frame:{hp:0}},{round:600}])
+    assert.equal(closeCamp(asleep,{...b,...change},[]).camp,undefined);
+  assert.equal(closeCamp({...asleep,camp:{...asleep.camp,kind:"short"}},b,[]).camp,undefined);
+  assert.throws(()=>interruptCamp(hero,input,clock,{hp:0},0),/conscious/);
+  assert.throws(()=>interruptCamp(hero,input,{...clock,lastLongEnd:0},v,0),/unavailable/);
+  assert.throws(()=>interruptCamp(hero,{...input,rules:{edition:"2024"}},clock,v,0),/requires/);
+  const trance=interruptCamp({...hero,race:"elf"},{...input,camp:"trance"},clock,v,0);
+  assert.equal(trance.elapsedHours,2);
+  assert.equal(restWindow(trance,true,0,true,trance.camp.hours).elapsedHours,4);
+});

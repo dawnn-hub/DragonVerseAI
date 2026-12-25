@@ -7,7 +7,8 @@ import type {RestClock,InnVitals} from "@shared/expedition";
 type Recovery={vitals:InnVitals;clock:RestClock;resources:NonNullable<Battle["resources"]>};
 import { useRef } from "react";
 
-export function useRestMechanics({character, queryClient, toast, edition, resources, hp, spent, recover, checkRest}: {
+export function useRestMechanics({character, queryClient, toast, edition, resources, hp, spent, recover, checkRest, interrupt}: {
+  interrupt?:(kind:import("@shared/innCamp").CampKind)=>boolean;
   character: Character | null;
   queryClient: QueryClient;
   toast: (options: {title:string;description:string;variant?:"destructive"})=>void;
@@ -18,23 +19,24 @@ export function useRestMechanics({character, queryClient, toast, edition, resour
   checkRest:(long:boolean,trance:boolean)=>string|undefined;
 }) {
   const pending = useRef(false);
-  const retry=useRef<{id:string;long:boolean;edition:typeof edition;arcane:boolean;trance:boolean;body:string}|null>(null);
-  const rest = async (long: boolean,arcaneRecovery:number[]=[],trance=false) => {
+  const retry=useRef<{id:string;long:boolean;edition:typeof edition;arcane:boolean;trance:boolean;resumeCamp?:string;body:string}|null>(null);
+  const rest = async (long: boolean,arcaneRecovery:number[]=[],trance=false,resumeCamp?:string) => {
     if (!character || pending.current) return;
     const queued=retry.current;
-    const replay=queued?.id===character.id&&queued.long===long&&queued.edition===edition?queued:null;
+    const replay=queued?.id===character.id&&queued.long===long&&queued.edition===edition&&queued.resumeCamp===resumeCamp&&queued.trance===trance?queued:null;
     const reason=replay?undefined:checkRest(long,trance);
     if(reason){
       toast({title:"Unable to rest",description:reason,variant:"destructive"});
       return;
     }
+    if(!replay&&!resumeCamp&&edition==="2014"&&interrupt?.(trance?"trance":long?"long":"short"))return;
     pending.current = true;
     try {
       // Pact slots can belong to a secondary class. Refresh the same book
       // that arcaneRest updated, regardless of which class was taken first.
       const pact = !!classLevels(character).warlock;
-      const request=replay??{id:character.id,long,edition,trance,arcane:arcaneRecovery.length>0,
-        body:JSON.stringify({requestId:crypto.randomUUID(),long,edition,resources,hp,spent,arcaneRecovery,...(trance?{trance:true}:{})})};
+      const request=replay??{id:character.id,long,edition,trance,resumeCamp,arcane:arcaneRecovery.length>0,
+        body:JSON.stringify({requestId:crypto.randomUUID(),long,edition,resources,hp,spent,resumeCamp,arcaneRecovery,...(trance?{trance:true}:{})})};
       retry.current=request;
       const {body,arcane}=request;
       const send=()=>fetch(`/api/threshold/${character.id}/rest`,{
@@ -54,7 +56,7 @@ export function useRestMechanics({character, queryClient, toast, edition, resour
       const rolls:Trace=result.events??[];
       const recovery=rolls.map(describe).join(" ");
       toast({title:long ? "Long Rest Complete" : "Short Rest Complete",
-        description:(long ? request.trance?"Four hours pass. Your hero completes a long rest.":"Eight hours pass. Eligible party members recover HP and spell slots." :
+        description:(resumeCamp?"The interrupted rest is complete.":long ? request.trance?"Four hours pass. Your hero completes a long rest.":"Eight hours pass. Eligible party members recover HP and spell slots." :
           "One hour passes. Choose how many Hit Dice to spend.") +
           (arcane?" Arcane Recovery restored the selected slots.":"") +
           (pact?" Pact slots restored.":"")+(recovery?" "+recovery:"")});
@@ -62,5 +64,5 @@ export function useRestMechanics({character, queryClient, toast, edition, resour
       toast({title:"Rest failed", description:"Could not save the party’s recovery. Try again.",variant:"destructive"});
     } finally { pending.current=false; }
   };
-  return {handleLongRest:()=>rest(true), handleTrance:()=>rest(true,[],true), handleShortRest:(tiers?:number[])=>rest(false,tiers)};
+  return {resumeRest:(battle:string,trance:boolean)=>rest(true,[],trance,battle),handleLongRest:()=>rest(true), handleTrance:()=>rest(true,[],true), handleShortRest:(tiers?:number[])=>rest(false,tiers)};
 }

@@ -1,3 +1,4 @@
+import {threatensCamp} from "@shared/innCamp";
 import {pipId} from "./innHalflingLucky";
 import {startHeroism} from "./innHeroism";
 import {playerMoveOptions, playerRoutes, returnFromSharedHex} from "./innMovement";
@@ -109,7 +110,8 @@ export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["
     requireRule(template.bossId&&arena?.bossSpec.monsterId===template.bossId&&
       encounter.enemies.length===1&&encounter.enemies[0].monsterId===template.bossId,"Invalid boss encounter");
   }
-  requireRule(hexDistance(input.origin,encounter.hexPosition)<=encounter.triggerRadius,"Encounter out of reach");
+  if(input.camp)requireRule(input.rules.edition==="2014"&&threatensCamp(zone.hexes,input.origin,encounter),"Encounter cannot reach camp");
+  else requireRule(hexDistance(input.origin,encounter.hexPosition)<=encounter.triggerRadius,"Encounter out of reach");
   const costs:Record<string,number>={};
   const cells:Hex[]=[];
   for(const h of zone.hexes.values()) if(h.isWalkable){
@@ -476,12 +478,13 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
         if(c.kind==="readySpell"){
           const healing=c.spell.trim().toLowerCase().replace(/[-_ ]+/g," ")==="cure wounds";
           requireRule(!c.trigger||b.rules.edition==="2014"&&
-            (healing?c.trigger==="allyEntry"||c.trigger==="allyHit":c.trigger==="afterAttack"||c.trigger==="afterCast"),
+            (healing?c.trigger==="allyEntry"||c.trigger==="allyHit"||c.trigger==="allySpell":c.trigger==="afterAttack"||c.trigger==="afterCast"),
             "Choose a 2014 spell matching this trigger");
           readySpell(hero,b,c.spell,c.tier,c.range,r,c.trigger);
           if(c.trigger&&b.ready){
             b.ready.trigger=c.trigger;
             r.events.push({kind:"effect",message:c.trigger==="allyEntry"?"Ready · when a wounded companion enters reach":
+              c.trigger==="allySpell"?"Ready · when a visible enemy spell costs a companion in reach HP":
               c.trigger==="allyHit"?"Ready · when a visible enemy wounds an ally or mount in reach on its turn":
               c.trigger==="afterCast"?"Ready · after a visible enemy completes a one-action spell on its turn":
               "Ready · after a visible enemy makes a weapon attack on its turn"});
@@ -569,10 +572,12 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
         const target=foes.find(e=>e.id===c.target),def=b.monsters.find(m=>m.id===c.target);
         requireRule(target&&def,"Target is not active");
         requireRule(!b.grip||!needsBothHands(hero),"Release the grapple before using this weapon");
+        const counterTier=c.kind==="strike"?c.counterTier:undefined;
+        if(counterTier!==undefined)requireRule(guardTiers(b,hero).includes(counterTier),"Counterspell guard unavailable");
         strike=resolveStrike(hero,{battle:b.id,round:b.round,slot:secondary?0:b.slots,...b.rules,
           playerCombatPosition:b.position,playerConditions:f.conditions,playerIsRaging:f.raging,
           allies:allies.filter(a=>!cannotAct(active(a.conditions))).map(a=>a.position),hostiles:foes.filter(e=>threatens(b,e,observer(b))).map(e=>e.position),
-          enemy:{...def,...target,specialResistances:[]}},die,b.sneak,false,requirePath(b,b.position,target.position),weaponHit(hero,b,target),{secondary,...heroAttackVision(b,hero,observer(b),target),loadingShot:b.loadingShot??(b.slots>0),mageShield:r=>mageShield(b,hero,target,r),reckless:!!b.reckless});
+          enemy:{...def,...target,specialResistances:[]}},die,b.sneak,false,requirePath(b,b.position,target.position),weaponHit(hero,b,target),{secondary,...heroAttackVision(b,hero,observer(b),target),loadingShot:b.loadingShot??(b.slots>0),mageShield:r=>mageShield(b,hero,target,r,counterTier),reckless:!!b.reckless});
         declareAttack(b,events,strike.melee?target.id:undefined);
         target.currentHp=strike.hp;target.temporaryHp=strike.temporaryHp;
         primalAfterStrike(b,hero,target.id,strike.hit);

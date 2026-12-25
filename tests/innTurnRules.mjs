@@ -751,3 +751,137 @@ test("Walking out of reach can kill a melee attacker with Armor of Agathys witho
   assert.equal(b.movement,5);
   assert.equal(b.position.q,-1);
 });
+
+test("2014 enemy weapon selection cannot pursue the charmer, including a saved sheet identity",()=>{
+  for(const [source,edition,expires,attack] of [["pc","2014",false,false],["player","2014",false,false],
+    ["other","2014",false,true],["pc","2014",true,true],["player","2024",false,true]]){
+    const b=fixture("wolf"),enemy=b.frame.enemies[0];
+    b.rules.edition=edition;
+    enemy.position.q=3;
+    enemy.conditions.push({...status("charmed",source),duration:expires?0:3});
+    act(b,"end");
+    const saved=JSON.parse(JSON.stringify(b));
+    const result=act(saved,"advance");
+    assert.equal(result.some(e=>e.kind==="attack"),attack,source);
+    assert.equal(saved.frame.enemies[0].position.q,attack?1:3);
+  }
+});
+
+test("2014 enemies choose a legal, visible threat over the nearer unseen hero",()=>{
+  for(const variant of ["charmed","invisible","hidden recruit","charming recruit"]){
+    const {b,ally,id}=slowedCompanion("Fighter"),enemy=b.frame.enemies[0];
+    b.initiative.currentIndex=2;
+    ally.conditions=[];
+    enemy.position.q=1;
+    ally.position={q:3,r:0};
+    if(variant==="charmed")enemy.conditions.push(status("charmed","pc"));
+    if(variant==="invisible"){
+      b.frame.conditions.push(status("invisibility"));
+      b.position.q=-1;ally.position.q=4;
+    }
+    if(variant==="hidden recruit"||variant==="charming recruit"){
+      enemy.position.q=2;
+      if(variant==="hidden recruit")ally.conditions.push(status("hidden"));
+      else enemy.conditions.push(status("charmed",id));
+    }
+    const events=act(b,"advance",18);
+    const attacks=events.filter(e=>e.kind==="attack");
+    assert.equal(attacks.length,1,variant);
+    const heroTarget=variant.endsWith("recruit");
+    assert.equal(b.frame.hp<150,heroTarget,variant);
+    assert.equal(ally.currentHp<innParty(8)[0].maxHp,!heroTarget,variant);
+  }
+});
+
+test("no 2014 recruit pursues, attacks or spends a spell on a hidden enemy",()=>{
+  for(const cls of ["Wizard","Rogue","Ranger","Fighter","Cleric"]){
+    const {b,id,ally}=slowedCompanion(cls,true);
+    ally.conditions=[];
+    const start={...ally.position};
+    b.frame.enemies[0].conditions=[status("hidden","e")];
+    const events=act(b,"advance",20);
+    assert.deepEqual(ally.position,start,cls);
+    assert.equal(events.some(e=>e.kind==="roll"||e.kind==="attack"),false,cls);
+    assert.deepEqual(b.partyResources[id].used,{});
+    assert.equal(b.frame.enemies[0].currentHp,9);
+  }
+});
+
+test("an archer prefers a visible enemy but can still shoot a located invisible one",()=>{
+  for(const second of [true,false]){
+    const {b,ally}=slowedCompanion("Ranger");
+    ally.conditions=[];
+    const first=b.frame.enemies[0];
+    first.conditions=[status("invisibility","e")];
+    if(second){
+      b.frame.enemies.push({...first,id:"other",position:{q:3,r:0},conditions:[]});
+      b.monsters.push({...b.monsters[0],id:"other",name:"Other"});
+      b.initiative.combatants.push({...b.initiative.combatants[2],id:"other",name:"Other"});
+    }
+    const events=act(b,"advance",16);
+    assert.equal(first.currentHp<50,!second);
+    if(second)assert.ok(b.frame.enemies[1].currentHp<50);
+    assert.equal(events.some(e=>e.name?.includes("unseen target")),!second);
+  }
+});
+
+test("a delayed Fire Bolt cannot track a hidden creature or switch targets on reload",()=>{
+  const {b,id}=slowedCompanion("Wizard");
+  act(b,"advance",11);
+  assert.equal(b.companionCasts[id].spell,"Fire Bolt");
+  act(b,"advance");
+  act(b,"end");
+  b.frame.enemies[0].conditions=[status("hidden","e")];
+  b.frame.enemies.push({...b.frame.enemies[0],id:"spare",position:{q:3,r:0},conditions:[]});
+  b.monsters.push({...b.monsters[0],id:"spare",name:"Other"});
+  b.initiative.combatants.push({...b.initiative.combatants[2],id:"spare",name:"Other"});
+  const saved=JSON.parse(JSON.stringify(b));
+  const events=act(saved,"advance",20);
+  assert.ok(events.some(e=>e.message?.includes("Fire Bolt")&&e.message.includes("wasted")));
+  assert.equal(saved.companionCasts,undefined);
+  assert.equal(saved.frame.enemies[0].currentHp,50);
+  assert.equal(saved.frame.enemies[1].currentHp,50);
+});
+
+test("Solara closes for a mace attack when a located enemy cannot be targeted with Sacred Flame",()=>{
+  const {b,ally}=slowedCompanion("Cleric");
+  ally.conditions=[];
+  const enemy=b.frame.enemies[0];
+  enemy.conditions=[status("invisibility","e")];
+  const events=act(b,"advance",18);
+  assert.equal(hexDistance(ally.position,enemy.position),1);
+  assert.ok(events.some(e=>e.name?.includes("unseen target")&&e.name.includes("Mace")));
+  assert.ok(enemy.currentHp<50);
+});
+
+test("a charmed opponent cannot spend an opportunity attack on the hero under either identity",()=>{
+  for(const source of ["pc","player","other"]){
+    const b=fixture();
+    b.frame.enemies[0].conditions=[status("charmed",source)];
+    const {events}=advanceBattle(b,{...map,"-1,0":5},hero,{kind:"move",to:{q:-1,r:0}},()=>1);
+    assert.equal(events.some(e=>e.kind==="attack"),source==="other");
+    assert.equal(!!b.spentReactions?.includes("e"),source==="other");
+    assert.equal(b.position.q,-1);
+  }
+});
+
+test("a saved Multiattack cannot redirect its remaining swings to a charmer or a hidden recruit",()=>{
+  for(const condition of ["charmed","hidden","normal"]){
+    const {b,ally,id}=slowedCompanion("Fighter");
+    b.monsters[0].template="bandit_captain";
+    const enemy=b.frame.enemies[0];
+    enemy.position.q=1;
+    ally.conditions=condition==="hidden"?[status("hidden")]:[];
+    if(condition==="charmed")enemy.conditions.push(status("charmed",id));
+    b.initiative.currentIndex=2;
+    b.phase="reaction";
+    b.frame.conditions=[status("hidden")];
+    b.effects={hidden:15};
+    b.sequence={actor:"e",target:"player",weapons:["Scimitar","Dagger"]};
+    b.opportunity={readied:true,afterAttack:true,mover:"e",name:"Captain",target:"player",path:[],weapon:"Dagger"};
+    const saved=JSON.parse(JSON.stringify(b));
+    const events=act(saved,{kind:"opportunity",choice:"pass"},15);
+    assert.equal(events.filter(e=>e.kind==="attack").length,condition==="normal"?2:0);
+    assert.equal(saved.sequence,undefined);
+  }
+});

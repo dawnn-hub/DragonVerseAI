@@ -153,9 +153,14 @@ function finishCast(b:Battle,hero:Character,a:Actor,p:NonNullable<Battle["counte
   const stopped=!blocked&&(p.tier>0||(targetHP??0)<=20)&&companionCounter(b,hero,r,a,p.spell,p.tier);
   // Ready follows a perceived, completed action spell. Carry the event
   // through damage, concentration saves and any intervening defenses.
-  if(!stopped&&p.spell!=="Misty Step"&&b.rules.edition==="2014"&&b.ready?.trigger==="afterCast"&&
-    playerCanReact(b)&&sees(b,observer(b),a))
-    b.ready.completedCast={caster:a.id,spell:p.spell};
+  const ready=b.ready;
+  if(!stopped&&p.spell!=="Misty Step"&&b.rules.edition==="2014"&&
+    (ready?.trigger==="afterCast"||ready?.trigger==="allySpell")&&playerCanReact(b)&&sees(b,observer(b),a)){
+    // A volley or burst is one trigger. Snapshot HP before the entire
+    // spell, even if a later Shield decision pauses its resolution.
+    ready.completedCast={caster:a.id,spell:p.spell,...(ready.trigger==="allySpell"?
+      {partyHp:Object.fromEntries(b.frame.party.map(t=>[t.id,t.currentHp]))}:{})};
+  }
   if(stopped||p.spell!=="Fire Bolt"&&p.spell!=="Shocking Grasp")reveal(b,a,hero.id,false);
   if(!stopped)applyEnemySpell(b,hero,a,p.cube?{...p,center:p.cube}:p,r);
   if(p.spell==="Misty Step")afterStep(b,hero,a,r);

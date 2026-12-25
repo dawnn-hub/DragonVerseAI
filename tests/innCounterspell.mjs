@@ -405,3 +405,43 @@ test("The Mage tests against Shield's cast level when a lower slot is unavailabl
     assert.equal(b.effects["mage:e:3"],1);
   }
 });
+
+test("a guarded main-hand hit can interrupt Shield and closes bonus-action spellcasting",()=>{
+  for(const guarded of [false,true]){
+    const b=fixture(),pc=wizard();
+    pc.inventory=[{name:"Dagger",type:"weapon",equipped:true,quantity:1}];
+    const cmd={kind:"strike",target:"e",...(guarded?{counterTier:3}:{})};
+    const events=act(b,cmd,9,pc);
+    assert.equal(b.effects["mage:e:1"],1);
+    assert.deepEqual(b.spentReactions,["e"]);
+    assert.equal(b.frame.enemies[0].currentHp<40,guarded);
+    assert.deepEqual(pc.spells.slotsUsed,guarded?{3:1}:{});
+    assert.equal(!!b.reacted,guarded);
+    assert.equal(!!b.frame.casts?.slotSpell,guarded);
+    assert.equal(events.some(e=>e.message?.includes("stops the Mage’s Shield")),guarded);
+    assert.throws(()=>act(b,cmd,9,pc));
+  }
+});
+
+test("a selected weapon guard checks the sheet before rolls and costs nothing on a miss or critical",()=>{
+  for(const reason of ["empty","bonus","reaction","preview","blind","hands","miss","critical"]){
+    const b=fixture(),pc=wizard();
+    if(reason==="empty")pc.spells.slotsUsed={3:2};
+    if(reason==="bonus")b.frame.casts={slotSpell:true,bonusSpell:true};
+    if(reason==="reaction")b.reacted=true;
+    if(reason==="preview")b.rules.edition="2024";
+    if(reason==="blind")b.frame.conditions.push(status("blinded"));
+    if(reason==="hands")pc.inventory=["mainHand","offHand"].map((equippedSlot,i)=>({name:"Dagger",
+      id:"weapon"+i,type:"weapon",quantity:1,equipped:true,equippedSlot}));
+    const cmd={kind:"strike",target:"e",counterTier:3},prior=structuredClone([b,pc]);
+    if(reason==="miss"||reason==="critical"){
+      act(b,cmd,reason==="miss"?1:20,pc);
+      assert.equal(b.effects?.["mage:e:1"],undefined);
+      assert.deepEqual(pc.spells.slotsUsed,{});
+      assert.ok(!b.reacted);
+    }else{
+      assert.throws(()=>advanceBattle(b,map,pc,cmd,()=>assert.fail("premature roll")),/guard unavailable/,reason);
+      assert.deepEqual([b,pc],prior);
+    }
+  }
+});
