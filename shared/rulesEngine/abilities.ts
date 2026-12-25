@@ -27,7 +27,7 @@ export function abilityChoices(hero:Character,b:Battle):Choice[]{
     if(sheet.surgeUses){
       const available=sheet.surgeUses-(used?.surges??0);
       offer("Action Surge","Free",b.surged?"Already surged this turn":available<=0?"Rest to recover Action Surge":
-        !f.action?"Finish your action first":undefined,available);
+        !f.action&&(modern||!b.loadingShot)?"Finish your action first":undefined,available);
     }
   }
   if(barbarian){

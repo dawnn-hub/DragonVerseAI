@@ -29,7 +29,7 @@ export function resolvePlayerAction(b:Battle,hero:Character,c:Action,die:Die,ter
   }
   if(c.kind==="ability"&&c.name==="Action Surge"){
     b.resources={...resources,surges:(resources.surges??0)+1};
-    b.surged=true;f.action=false;b.slots=0;
+    b.surged=true;f.action=false;b.slots=0;delete b.loadingShot;
     log("Action Surge · additional action"+(b.rules.edition==="2024"?" except Magic":""));
     return r.events;
   }

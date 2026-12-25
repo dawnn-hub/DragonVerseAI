@@ -8,7 +8,7 @@ import {footprint} from "./zoneRestraints";
 import {getHexNeighbors} from "@shared/combatAI";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
 import {consumeBudget,spellBudget} from "@shared/rulesEngine/casting";
-import {observer,sees,searchSense} from "./battleVision";
+import {observer,sees,searchSense,visibleFear} from "./battleVision";
 
 type Roller=ReturnType<typeof createResolver>;
 const monster=(b:Battle,id:string)=>MONSTER_REGISTRY[b.monsters.find(m=>m.id===id)?.template??""];
@@ -153,7 +153,7 @@ export function scoutFeature(hero:Character,b:Battle,id:string,r:Roller){
   const ids=active(b.frame.conditions);
   const armor=b.wild?"":calculateACWithBreakdown(hero,b.rules.edition).armorName??"";
   const penalty=!b.wild&&!!untrainedArmor(hero,b.rules.edition);
-  const dis=penalty||ids.has("poisoned")||ids.has("frightened")||/padded|scale mail|half plate|ring mail|chain mail|splint|^plate/i.test(armor);
+  const dis=penalty||ids.has("poisoned")||visibleFear(b,observer(b),hero.id)||/padded|scale mail|half plate|ring mail|chain mail|splint|^plate/i.test(armor);
   const bonus=(effects.camouflage??0)>=10?10:0;
   const dc=Math.max(legacy(b)?1:15,...foes(b).map(a=>search(b,a)?.passive??0));
   const result=r.roll("Hide · Stealth"+(penalty?" · untrained armor":""),20,dis?2:1,getAbilityMod(hero.dex)+skill(hero,"stealth")+bonus,dis?"low":"sum");

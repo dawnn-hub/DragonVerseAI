@@ -858,7 +858,7 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
   boss?.beforeTurn();
   if(defeated(b)){b.phase="lost";return r.events;}
   if(order.combatants[order.currentIndex].type==="player"){
-    delete b.mobileTargets;b.phase="player";b.movement=0;b.dashes=0;b.slots=0;delete b.surged;delete b.attacked;delete b.reckless;b.sneak=false;b.reacted=false;
+    delete b.mobileTargets;b.phase="player";b.movement=0;b.dashes=0;b.slots=0;delete b.loadingShot;delete b.surged;delete b.attacked;delete b.reckless;b.sneak=false;b.reacted=false;
     f.action=f.conditions.some(c=>c.source==="inn-boss:Charm Gaze");
     if(f.action)effect(r,"Charm Gaze · action lost, movement and bonus action available");
     f.bonus=false;f.dodge=false;delete f.casts;

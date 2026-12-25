@@ -81,3 +81,42 @@ for(const edition of ["2014","2024"]){
   assert.deepEqual(h.inventory.slice(1).map(i=>i.quantity),[0,0]);
 }
 console.log("Enchanted launcher and ammunition bonuses use the same stack for the hit and damage rolls");
+
+const attack={kind:"strike",target:"g"},shove={kind:"shove",mode:"prone",target:"g"};
+const action=(b,h,c)=>advanceBattle(b,{"0,0":5,"1,0":5,"2,0":5},h,c,()=>1);
+for(const sequence of [[attack,shove],[shove,attack]]){
+  let b=battle(1);
+  const h=hero("Heavy Crossbow",ammo("Bolts",4));
+  action(b,h,sequence[0]);
+  assert.equal(b.frame.action,false);
+  b=JSON.parse(JSON.stringify(b));
+  if(sequence[0]===attack){
+    const snapshot=structuredClone(b);
+    assert.throws(()=>action(b,h,attack),/Loading/);
+    assert.deepEqual(b,snapshot);
+  }
+  action(b,h,sequence[1]);
+  assert.equal(b.frame.action,true);
+  assert.equal(h.inventory[1].quantity,3);
+  action(b,h,{kind:"ability",name:"Action Surge"});
+  assert.equal(action(b,h,attack).strike.remaining,1);
+  assert.equal(h.inventory[1].quantity,2);
+  assert.throws(()=>action(b,h,attack),/Loading/);
+}
+{
+  const b=battle(),h=hero("Light Crossbow",ammo("Bolts",4));
+  action(b,h,attack);
+  action(b,h,{kind:"ability",name:"Action Surge"});
+  action(b,h,attack);
+  assert.equal(h.inventory[1].quantity,2);
+  assert.throws(()=>action(b,h,{kind:"ability",name:"Action Surge"}),/Already surged/);
+}
+{
+  const b=battle(),h=hero("Light Crossbow",ammo("Bolts",4));
+  h.classFeatures={feats:["Crossbow Expert"]};
+  action(b,h,attack);
+  action(b,h,attack);
+  assert.equal(h.inventory[1].quantity,2);
+  assert.equal(b.frame.action,true);
+}
+console.log("Inn Loading applies per action across shoves, reloads and Action Surge");

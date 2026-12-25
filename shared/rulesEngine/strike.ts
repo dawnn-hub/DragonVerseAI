@@ -29,7 +29,7 @@ export const strikeInput=z.object({
 }).strict();
 export type StrikeInput=z.infer<typeof strikeInput>;
 export type StrikeResult={
-  melee?:boolean,hit:boolean,events:Trace,enemyId:string,hp:number,temporaryHp:number,sneakUsed:boolean,
+  loadingShot?:true,melee?:boolean,hit:boolean,events:Trace,enemyId:string,hp:number,temporaryHp:number,sneakUsed:boolean,
   spent:boolean,remaining:number,round:number,slot:number
 };
 export function meleeProfile(character:Character){
@@ -45,7 +45,7 @@ export const attacksPerAction=attackCount;
 
 export function resolveStrike(character:Character,input:StrikeInput,liveDie:Die,usedSneak:boolean,opportunity=false,cover:0|2|5=0,
   applyDamage?:(r:ReturnType<typeof createResolver>,parts:Part[],options:DamageOptions,melee?:boolean)=>{hp:number;temporaryHp:number},
-  vision?:{mounted?:boolean;smaller?:boolean;mageShield?:(r:ReturnType<typeof createResolver>)=>boolean;reckless?:boolean;attackerSees:boolean;defenderSees:boolean;parry?:()=>void}):StrikeResult {
+  vision?:{loadingShot?:boolean;mounted?:boolean;smaller?:boolean;mageShield?:(r:ReturnType<typeof createResolver>)=>boolean;reckless?:boolean;attackerSees:boolean;defenderSees:boolean;parry?:()=>void}):StrikeResult {
     const sheet=resolveCharacter(character);
   character=sheet.hero;
   const {enemy}=input;
@@ -65,8 +65,12 @@ export function resolveStrike(character:Character,input:StrikeInput,liveDie:Die,
     const crossbowExpert=sheet.feats.has("crossbow expert");
     const loading=/loading|crossbow/.test(tags)&&!(crossbowExpert&&/crossbow/.test(tags));
     const slowed=legacy&&!opportunity&&active(input.playerConditions).has("slow");
-    const spent=attacksUsed>=attacks || loading || slowed;
-    if(attacksUsed>attacks || (input.slot>0 && (loading||slowed))) throw new RangeError("Action spent");
+    // Only the server-owned Inn Attack action records which attack consumed
+    // Loading. Standalone strike requests must not control this state.
+    const trackLoading=legacy&&!opportunity&&loading&&vision?.loadingShot!==undefined;
+    if(trackLoading&&vision.loadingShot)throw new RangeError("Loading · one shot per action");
+    const spent=attacksUsed>=attacks || (loading&&!trackLoading) || slowed;
+    if(attacksUsed>attacks || (input.slot>0 && ((loading&&!trackLoading)||slowed))) throw new RangeError("Action spent");
     const weaponDamage = getWeaponDamage(weaponItem,character,false,input.edition);
     if(weaponDamage==="0")throw new RangeError("This weapon needs a special action rather than a damage roll");
     
@@ -167,6 +171,6 @@ export function resolveStrike(character:Character,input:StrikeInput,liveDie:Die,
         if(!hp) rulesRoll.events.push({kind:"effect",message:enemy.name+" is defeated!"});
       }
     }
-    return {melee:!rangedAttack,hit:hit.hit,events:rulesRoll.events,enemyId:enemy.id,hp,temporaryHp,sneakUsed,spent,
+    return {...(trackLoading?{loadingShot:true as const}:{}),melee:!rangedAttack,hit:hit.hit,events:rulesRoll.events,enemyId:enemy.id,hp,temporaryHp,sneakUsed,spent,
       remaining:spent?0:attacks-attacksUsed,round:input.round,slot:input.slot};
 }

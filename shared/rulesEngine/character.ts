@@ -96,10 +96,16 @@ export function loadout(hero:Pick<Character,"inventory"|"equipment">){
   return {stats,weapon,items,slots,initiativeAdvantage,stepItems};
 }
 
+function collegeOfValor(hero:LevelSource){
+  const id=object(object(hero.classFeatures).subclasses).bard??(key(hero.class)==="bard"?(hero as Character).subclass:"");
+  return typeof id==="string"&&getSubclassById("bard",id)?.id==="valor";
+}
+
 export function attackCount(hero:LevelSource){
   const levels=classLevels(hero);
-  if(levels.bard>=6&&key(hero.class)==="bard"&&getSubclassById("bard",(hero as Character).subclass??"")?.id==="valor")return 2;
+  // Extra Attack never stacks. Fighter 11/20 takes precedence even for a bard first.
   if(levels.fighter>=11)return levels.fighter>=20?4:3;
+  if(levels.bard>=6&&collegeOfValor(hero))return 2;
   return ["fighter","monk","barbarian","ranger","paladin"].some(c=>levels[c]>=5)?2:1;
 }
 
@@ -111,6 +117,16 @@ function derive(raw:Character){
     hero[k]=Math.max((raw[k]??10)+stats.abilityBonuses[name],stats.abilitySetValues[name]??0);
   }
   const levels=classLevels(raw),features=object(raw.classFeatures);
+  // Project only the added weapon training, never the secondary class's full
+  // starting list. This copy is shared by attacks, Defensive Duelist and previews.
+  const training:string[]=[];
+  if(levels.monk)training.push("simple weapons","shortsword");
+  if(levels.warlock)training.push("simple weapons");
+  if(levels.bard>=3&&collegeOfValor(raw))training.push("martial weapons");
+  if(training.length){
+    const known=object(raw.proficiencies);
+    hero.proficiencies={...known,weapons:[...new Set([...(Array.isArray(known.weapons)?known.weapons:[]),...training])]};
+  }
   const feats=new Set([...names(features.feats),...names(Array.isArray(raw.features)?
     raw.features.filter(f=>key(f?.source)==="feat"&&(!f.level||f.level<=raw.level)):[])]);
   const ancestry=[getRacialTraits(raw.race||""),raw.subrace?getRacialTraits(raw.subrace):null];

@@ -9,7 +9,7 @@ import {componentFailure} from "@shared/rulesEngine/components";
 import {getSpellcastingInfo} from "@shared/spellcasting";
 import {getAbilityMod,getProficiencyBonus,untrainedArmor} from "@shared/combatStats";
 import {hexDistance} from "@shared/combatAI";
-import {observer,sees} from "./battleVision";
+import {observer,sees,visibleFear} from "./battleVision";
 import {playerCanReact,reveal} from "./opportunity";
 import {breakHiding} from "./scoutFeatures";
 import {companionCounter,preferMissileShield} from "./companionReactions";
@@ -61,10 +61,9 @@ export function expireMageShield(a:Actor){
   a.conditions=a.conditions.filter(c=>c.id!=="shield"||c.source!==a.id);
 }
 
-function interrupt(r:Engine,caster:string,tier:number,target:string,level:number,mod:number,ids:Set<string>){
+function interrupt(r:Engine,caster:string,tier:number,target:string,level:number,mod:number,low:boolean){
   let success=true;
   if(level>tier){
-    const low=ids.has("poisoned")||ids.has("frightened");
     success=r.roll(caster+" · Counterspell check DC "+(10+level),20,low?2:1,mod,low?"low":"sum").total>=10+level;
   }
   r.events.push({kind:"reaction",message:caster+" · Counterspell (level "+tier+") · "+target+(success?" interrupted":" continues")});
@@ -93,7 +92,7 @@ function counterModifier(hero:Character){
   const source=spellSource(hero,"counterspell",3,"2014")!;
   const ability=getSpellcastingInfo(source)?.spellcastingAbility??"INT";
   const levels=classLevels(hero),prof=getProficiencyBonus(hero.level);
-  const sub=(hero.classFeatures as ClassFeatures|null)?.subclasses?.wizard??hero.subclass;
+  const sub=(hero.classFeatures as ClassFeatures|null)?.subclasses?.wizard??(hero.class.toLowerCase()==="wizard"?hero.subclass:"");
   const abjurer=levels.wizard>=10&&/^(school of )?abjuration$/i.test(sub??"");
   return getAbilityMod(hero[ability.toLowerCase() as "int"|"wis"|"cha"]??10)+
     (abjurer?prof:levels.bard>=2?Math.floor(prof/2):0);
@@ -112,7 +111,7 @@ function guardReaction(b:Battle,hero:Character,r:Engine,a:Actor,spell:string,tie
       r.events.push({kind:"reaction",message:hero.name+" · Counterspell level "+counterTier+" stops the Mage’s "+spell});
       return true;
     }
-    if(interrupt(r,hero.name,counterTier,spell,tier,counterModifier(hero),active(b.frame.conditions)))return true;
+    if(interrupt(r,hero.name,counterTier,spell,tier,counterModifier(hero),active(b.frame.conditions).has("poisoned")||visibleFear(b,observer(b),hero.id)))return true;
   }
   return companionCounter(b,hero,r,a,spell,tier);
 }
@@ -131,7 +130,7 @@ export function enemyCounter(b:Battle,hero:Character,name:string,tier:number,r:E
     const interrupted=guardReaction(b,hero,r,a,"Counterspell",counter,counterTier);
     reveal(b,a,hero.id,false);
     if(interrupted)continue;
-    if(interrupt(r,"Mage",counter,name,tier,3,ids))return true;
+    if(interrupt(r,"Mage",counter,name,tier,3,ids.has("poisoned")||visibleFear(b,a,hero.id)))return true;
   }
   return false;
 }
@@ -259,7 +258,7 @@ export function resolveCounter(b:Battle,hero:Character,tier:number|null,r:Engine
       r.events.push({kind:"reaction",message:"Shield · level "+p.shield+" slot · all darts blocked"});
       return;
     }
-    if(interrupt(r,hero.name,tier!,p.spell,p.tier,counterModifier(hero),active(b.frame.conditions))){
+    if(interrupt(r,hero.name,tier!,p.spell,p.tier,counterModifier(hero),active(b.frame.conditions).has("poisoned")||visibleFear(b,observer(b),hero.id))){
       reveal(b,a,hero.id,false);
       if(p.spell==="Misty Step")afterStep(b,hero,a,r);
       return;

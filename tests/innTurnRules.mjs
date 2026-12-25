@@ -260,3 +260,15 @@ test("a known charm source blocks strikes and special attacks without losing the
   act(b,{kind:"strike",target:"e"});
   assert.equal(b.slots,1);
 });
+
+test("a parked mount blocks a shove before rolls and a slowed shove spends the entire action",()=>{
+  const b=fixture();
+  b.mount={hp:10,position:{q:2,r:0},riding:false};
+  assert.throws(()=>advanceBattle(b,map,hero,{kind:"shove",mode:"push",target:"e"},()=>assert.fail("unexpected roll")),/open hex/);
+  assert.equal(b.slots,0);
+  delete b.mount;
+  b.frame.conditions.push(status("slow"));
+  act(b,{kind:"shove",mode:"prone",target:"e"});
+  assert.equal(b.frame.action,true);
+  assert.throws(()=>act(b,{kind:"strike",target:"e"}),/spent/);
+});

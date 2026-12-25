@@ -90,6 +90,20 @@ export function searchSense(b:Battle,from:Actor,to:Actor){
   return light==="dark"||light==="dim"&&!darkvision?"dim":"clear";
 }
 
+// Fear affects ability checks only while its source is in sight. This
+// does not end the condition or lift the restriction on approaching it.
+export function visibleFear(b:Battle,from:Actor,heroId?:string){
+  return from.conditions.some(c=>{
+    if(c.id.toLowerCase()!=="frightened"||c.duration===0)return false;
+    if(b.rules.edition!=="2014")return true;
+    const id=c.source==="inn-boss:War Drums"?b.boss?.id:c.source;
+    if(!id||id===from.id)return false;
+    if(id==="player"||id===heroId)return from.id!=="player"&&b.frame.hp>0&&sees(b,from,observer(b));
+    const source=[...b.frame.enemies,...b.frame.party].find(a=>a.id===id);
+    return !!source?.currentHp&&sees(b,from,source);
+  });
+}
+
 export function attackVision(b:Battle,from:Actor,to:Actor){
   const captain=b.monsters.some(m=>m.id===to.id&&m.template==="bandit_captain");
   const parry=captain&&!b.spentReactions?.includes(to.id)?()=>{

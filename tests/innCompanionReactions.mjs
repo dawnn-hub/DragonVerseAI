@@ -173,3 +173,51 @@ console.log("Inn companion Shield, Uncanny Dodge, Counterspell, visibility, reso
   assert.equal(enemy.currentHp,0);
   console.log("A companion Magic Missile spends one slot and shares the damage roll across darts");
 }
+
+import test from "node:test";
+test("2014 companion Counterspell checks fear against its own source, including War Drums after reload",()=>{
+  for(const [cause,low] of [["visible",true],["wall",false],["war drums",true],["obscured drums",false],
+    ["expired",false],["hidden",false],["defeated",false],["multiple",true],["poisoned",true],["poisoned behind wall",true],["unknown",false]]){
+    const {b,hero,a,enemy}=setup(wizard,5,"mage");
+    const foe={...structuredClone(enemy),id:"war",position:{q:0,r:0}};
+    b.frame.enemies.push(foe);
+    b.monsters.push({id:foe.id,template:"goblin",name:"War drummer",ac:12,maxHp:30});
+    const fear={...status("frightened"),source:foe.id};
+    if(cause.includes("drums")){
+      b.boss={id:foe.id};
+      fear.source="inn-boss:War Drums";
+    }
+    if(["wall","obscured drums","multiple","poisoned behind wall"].includes(cause))b.sight={q:0,r:0,rows:[".#.."]};
+    if(cause==="unknown")fear.source="untracked";
+    if(cause==="expired")fear.duration=0;
+    if(cause==="hidden")foe.conditions=[status("invisibility")];
+    if(cause==="defeated")foe.currentHp=0;
+    a.conditions=[fear];
+    if(cause==="multiple")a.conditions.push({...fear,source:enemy.id});
+    if(cause.startsWith("poisoned"))a.conditions.push(status("poisoned"));
+    const saved=JSON.parse(JSON.stringify(b)),faces=[10,2];
+    const r=createResolver(s=>{assert.equal(s,20);return faces.shift()});
+    assert.equal(companionCounter(saved,hero,r,saved.frame.enemies[0],"Ice Storm",4),!low,cause);
+    assert.deepEqual(r.events[0].faces,low?[10,2]:[10]);
+    assert.equal(r.events[0].name.includes("frightened"),low&&cause!=="poisoned behind wall");
+    assert.equal(r.events[0].name.includes("poisoned"),cause.startsWith("poisoned"));
+    assert.deepEqual(saved.frame.party[0].conditions,a.conditions);
+    assert.deepEqual(saved.spentReactions,[a.id]);
+    assert.deepEqual(saved.partyResources[a.id].used,{3:1});
+    assert.equal(companionCounter(saved,hero,r,saved.frame.enemies[0],"Ice Storm",4),false);
+  }
+});
+
+test("a frightened companion cannot see the caster through a wall but may automatically counter in sight",()=>{
+  const {b,hero,a,enemy,resource}=setup(wizard,7,"mage");
+  a.conditions=[{...status("frightened"),source:enemy.id}];
+  enemy.position.q=4;
+  b.sight={q:0,r:0,rows:["...#."]};
+  const r=createResolver(noDie);
+  assert.equal(companionCounter(b,hero,r,enemy,"Ice Storm",4),false);
+  assert.deepEqual(resource.used,{});
+  b.sight.rows=["....."];
+  assert.equal(companionCounter(b,hero,r,enemy,"Ice Storm",4),true);
+  assert.deepEqual(resource.used,{4:1});
+  assert.equal(r.events.filter(e=>e.kind==="roll").length,0);
+});

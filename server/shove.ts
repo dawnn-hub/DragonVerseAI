@@ -9,7 +9,8 @@ import {attacksPerAction} from "@shared/rulesEngine/strike";
 import type {Character} from "@shared/schema";
 
 export function specialAttack(b:Battle,map:Record<string,number>,hero:Character,c:Extract<Command,{kind:"shove"|"grapple"}>,die:Die){
-  const f=b.frame,limit=attacksPerAction(hero);
+  const f=b.frame,legacy=b.rules.edition==="2014";
+  const limit=legacy&&active(f.conditions).has("slow")?1:attacksPerAction(hero);
   if(f.action||b.slots>=limit)throw new RangeError("No attacks left");
   const a=f.enemies.find(e=>e.id===c.target&&e.currentHp>0);
   const def=b.monsters.find(e=>e.id===c.target);
@@ -24,7 +25,7 @@ export function specialAttack(b:Battle,map:Record<string,number>,hero:Character,
     if(!freeHand(hero))throw new RangeError("Free a hand to grapple");
     if(ids.has("grappled")||m.conditionImmunities.includes("grappled"))throw new RangeError("Target cannot be grappled");
   }else if(c.mode==="push"){
-    if(!map[key(dest)]||crossesForce(b,a.position,dest)||[...f.party,...f.enemies].some(x=>x.currentHp&&key(x.position)===key(dest)))
+    if(!map[key(dest)]||b.mount?.hp&&!b.mount.riding&&key(b.mount.position)===key(dest)||crossesForce(b,a.position,dest)||[...f.party,...f.enemies].some(x=>x.currentHp&&key(x.position)===key(dest)))
       throw new RangeError("No open hex directly behind the target");
   }else if(ids.has("prone")||m.conditionImmunities.includes("prone")){
     throw new RangeError("Target is already prone or immune");
@@ -49,6 +50,7 @@ export function specialAttack(b:Battle,map:Record<string,number>,hero:Character,
   }
   f.conditions=f.conditions.filter(x=>x.id!=="invisibility");
   if(f.focus?.spellName.toLowerCase()==="invisibility")delete f.focus;
+  if(legacy&&!b.slots)b.loadingShot=false;
   f.action=++b.slots>=limit;
   if(!f.action)log("Extra Attack · "+(limit-b.slots)+" remaining");
   return r.events;

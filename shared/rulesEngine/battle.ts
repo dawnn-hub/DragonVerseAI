@@ -140,7 +140,7 @@ export type Battle={
 
   id:string;revision:number;quest:string;zone:string;encounter:string;origin:Hex;mapRevision:string;
   rules:Setup["rules"];initiative:InitiativeState;round:number;phase:"opening"|"player"|"others"|"reaction"|"lost"|"won"|"left";
-  position:Hex;movement:number;slots:number;sneak:boolean;maxHp:number;frame:Frame;
+  position:Hex;movement:number;slots:number;loadingShot?:boolean;sneak:boolean;maxHp:number;frame:Frame;
   monsters:{id:string;template:string;summoned?:boolean;xp?:number;name:string;maxHp:number;ac:number;resistances:string[];immunities:string[];vulnerabilities:string[]}[];
 };
 // 2014 Charmed prevents hostile targeting of the source, including on

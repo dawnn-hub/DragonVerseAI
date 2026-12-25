@@ -15,7 +15,7 @@ export function attachSpellClasses(hero:Sheet,spell:string,classes:string[]){
 type Edition=Rules["edition"];
 type Slots=Record<number,number>;
 type Book={cantripsKnown?:unknown[];known?:unknown[];prepared?:unknown[];slotsMax?:Record<string,number>;
-  slotsUsed?:Record<string,number>;pactUsed?:number;bonusSlots?:Slots};
+  slotsUsed?:Record<string,number>;pactUsed?:number;pactClassLevel?:number;bonusSlots?:Slots};
 const key=(x:unknown)=>String(x??"").trim().toLowerCase().replace(/[-_ ]+/g," ");
 // The Inn aiming dialog selects its own center and any creature choices.
 const groundSpells=new Set(["slow","ice storm","flame strike","shatter","fireball","fog cloud","darkness","wall of force","conjure animals","entangle","web","hunger of hadar","spike growth","call lightning","moonbeam","cloud of daggers","create bonfire","flaming sphere"]);
@@ -104,9 +104,40 @@ export function spellSource(hero:Sheet,name:string,baseLevel:number,edition:Edit
     Math.max(...Object.keys(byClass[cls]).map(Number))>=baseLevel);
 }
 
+// Pact slots move together when Warlock level increases. Rebase only the
+// recorded Pact portion of a shared tier, leaving expended Spellcasting
+// slots in place. A read-only projection must never mutate the saved book.
+function currentBook(saved:Book,tables:ReturnType<typeof classSpellSlots>):Book{
+  const {pact,pactTier,levels,multi}=tables;
+  if(!pactTier)return saved;
+  const level=levels.warlock,prior=saved.pactClassLevel;
+  const book={...saved,pactClassLevel:level};
+  if(!prior||!Number.isSafeInteger(prior)||prior<1||prior>=level)return book;
+  const previous=getSpellSlots("warlock",prior);
+  const oldTier=Number(Object.keys(previous)[0]);
+  // Only replace a cached standard Pact table. Preserve custom maxima.
+  if(!multi&&saved.slotsMax&&Object.keys(saved.slotsMax).length){
+    if(Object.keys(saved.slotsMax).length!==1||saved.slotsMax[oldTier]!==previous[oldTier])return book;
+    book.slotsMax={...pact};
+  }
+  if(oldTier===pactTier)return book;
+  const used={...saved.slotsUsed};
+  const recorded=multi?saved.pactUsed??0:used[oldTier]??0;
+  const moved=Number.isSafeInteger(recorded)?Math.max(0,Math.min(recorded,previous[oldTier],used[oldTier]??0)):0;
+  if(moved){
+    used[oldTier]-=moved;
+    if(!used[oldTier])delete used[oldTier];
+    used[pactTier]=(used[pactTier]??0)+moved;
+    book.slotsUsed=used;
+  }
+  book.pactUsed=moved;
+  return book;
+}
+
 export function spellBudget(hero:Sheet,edition:Edition="2014"){
-  const book=(hero.spells??{}) as Book;
-  const {multi,standard,pact,pactTier,levels}=classSpellSlots(hero,edition);
+  const tables=classSpellSlots(hero,edition);
+  const book=currentBook((hero.spells??{}) as Book,tables);
+  const {multi,standard,pact,pactTier,levels}=tables;
   const max:Slots={...standard};
   if(pactTier)max[pactTier]=(max[pactTier]??0)+pact[pactTier];
   // A single-class custom book can narrow or extend its own class table.

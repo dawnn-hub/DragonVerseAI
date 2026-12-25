@@ -376,10 +376,11 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
         strike=resolveStrike(hero,{battle:b.id,round:b.round,slot:b.slots,...b.rules,
           playerCombatPosition:b.position,playerConditions:f.conditions,playerIsRaging:f.raging,
           allies:allies.filter(a=>!cannotAct(active(a.conditions))).map(a=>a.position),hostiles:foes.filter(e=>threatens(b,e,observer(b))).map(e=>e.position),
-          enemy:{...def,...target,specialResistances:[]}},die,b.sneak,false,requirePath(b,b.position,target.position),weaponHit(hero,b,target),{...attackVision(b,observer(b),target),mageShield:r=>mageShield(b,hero,target,r),reckless:!!b.reckless});
+          enemy:{...def,...target,specialResistances:[]}},die,b.sneak,false,requirePath(b,b.position,target.position),weaponHit(hero,b,target),{...attackVision(b,observer(b),target),loadingShot:b.loadingShot??(b.slots>0),mageShield:r=>mageShield(b,hero,target,r),reckless:!!b.reckless});
         declareAttack(b,events,strike.melee?target.id:undefined);
         target.currentHp=strike.hp;target.temporaryHp=strike.temporaryHp;
         primalAfterStrike(b,hero,target.id,strike.hit);
+        if(strike.loadingShot)b.loadingShot=true;
         f.action=strike.spent;b.sneak=strike.sneakUsed;b.slots++;
         reveal(b,f,hero.id);
         events.push(...strike.events);

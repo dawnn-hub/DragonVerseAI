@@ -1,3 +1,4 @@
+import {observer,visibleFear} from "./battleVision";
 import {cleanupSummons} from "./summons";
 import {cleanupZone} from "./spellZones";
 import {reveal} from "./opportunity";
@@ -74,7 +75,7 @@ export function dispel(b:Battle,hero:Character,id:string,tier:number,source:stri
   const abjurer=levels.wizard>=10&&/^(school of )?abjuration$/i.test(sub??"");
   const mod=getAbilityMod(hero[stat.toLowerCase() as "int"|"cha"|"wis"]??10)+
     (abjurer?prof:levels.bard>=2?Math.floor(prof/2):0);
-  const f=b.frame,ids=active(f.conditions),low=ids.has("poisoned")||ids.has("frightened");
+  const f=b.frame,ids=active(f.conditions),low=ids.has("poisoned")||visibleFear(b,observer(b),hero.id);
   const actor=id==="player"?f:[...f.party,...f.enemies].find(a=>a.id===id);
   for(const e of target.effects){
     const dc=10+e.tier;

@@ -331,6 +331,7 @@ interface CombatState {
   casts?:CastHistory;
   battle:string;
   attacksUsed?:number;
+  loadingShot?:boolean;
   sneakUsed?:boolean;
   enemies: CombatEnemy[];
   turnOrder: { id: string; type: "player" | "enemy" | "companion"; initiative: number }[];
@@ -1512,7 +1513,7 @@ function applySnapshot(state:CombatState,b:Battle,lines:string[]):CombatState{
     playerCurrentHp:f.hp,playerIsUnconscious:!f.hp,playerTemporaryHp:f.temp,playerConditions:f.conditions,
     playerIsRaging:f.raging,playerRageTurnsRemaining:f.rageTurns??0,playerConcentration:f.focus,casts:f.casts,
     playerCombatPosition:b.position,playerMovementUsed:b.movement,playerIsDodging:!!f.dodge,
-    playerActionUsed:f.action,playerBonusUsed:f.bonus,playerHasUsedReaction:!!b.reacted,attacksUsed:b.slots,sneakUsed:b.sneak,
+    playerActionUsed:f.action,playerBonusUsed:f.bonus,playerHasUsedReaction:!!b.reacted,attacksUsed:b.slots,loadingShot:b.loadingShot,sneakUsed:b.sneak,
     combatLog:[...state.combatLog,...lines],enemies:b.monsters.map((m,i)=>{
       const e=state.enemies.find(x=>x.id===m.id)??createCombatEnemy(BOSS_MONSTERS[m.template]??ENCOUNTER_MONSTERS[m.template],
         m.id,f.enemies[i].position,b.initiative.combatants.find(a=>a.id===m.id)!.initiative);
@@ -5103,6 +5104,10 @@ export default function EchoingThreshold() {
   battleRef.current=combatState?.battle;
   const attackEnemyGlobal = useCallback(async (enemy: CombatEnemy) => {
     if (!combatState || !character || combatState.playerActionUsed || !isPlayerTurnGlobal) return;
+    if(combatState.loadingShot){
+      toast({title:"Loading · one shot per action",description:"Use a remaining attack to shove or grapple an adjacent enemy."});
+      return;
+    }
     if(resolvingTurns.current) return;
     enemy=combatState.enemies.find(e=>e.id===enemy.id)??enemy;
     
@@ -6588,6 +6593,7 @@ export default function EchoingThreshold() {
           {Object.entries(combatState.slowCasts??{}).map(([id,plan])=><p key={id} className="text-xs text-sky-200">
             Slow · Mage must spend its next action to finish {plan.spell}
           </p>)}
+          {combatState.loadingShot&&!combatState.playerActionUsed&&<p className="text-xs text-amber-200">Loading · select an adjacent enemy to shove or grapple with a remaining attack.</p>}
           {combatState.ready&&<p className="text-xs text-sky-200">Ready · {combatState.ready.weapon} {combatState.ready.trigger?"after an enemy weapon attack within":combatState.ready.spell==="cure wounds"?"when a wounded ally enters":"when an enemy enters"} {combatState.ready.reach} ft</p>}
           {combatState.grip&&<div className="flex flex-wrap items-center justify-center gap-2 text-xs text-amber-100 mt-1">
             <span>Holding {combatState.enemies.find(a=>a.id===combatState.grip?.target)?.name} · {combatState.grip.light?"Full speed":

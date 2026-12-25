@@ -196,3 +196,24 @@ test("the same d4 applies to every dart of a split 2014 Magic Missile volley",()
   assert.deepEqual(events.filter(e=>e.sides===4).map(e=>e.faces),[[3]]);
   assert.deepEqual(b.frame.enemies.map(a=>a.currentHp),[32,36]);
 });
+
+import {enemyCounter} from "../server/counterspell.ts";
+import {createResolver as counterResolver} from "../shared/rulesEngine/resolution.ts";
+test("player and Mage Counterspell check sight of the fear source independently of the spellcaster",()=>{
+  for(const visible of [true,false]){
+    const pc=wizard(),b=open({...fixture(),round:2},pc);
+    const source={...b.frame.enemies[0],id:"fear",position:{q:0,r:1},conditions:visible?[]:[status("invisibility")]};
+    b.frame.enemies.push(source);
+    b.monsters.push({...b.monsters[0],id:"fear",template:"goblin"});
+    b.frame.conditions.push(status("frightened",source.id));
+    const checks=act(b,{kind:"counter",tier:3},12,pc);
+    assert.equal(checks.find(e=>e.name?.includes("Counterspell check")).faces.length,visible?2:1);
+    assert.deepEqual(pc.spells.slotsUsed,{3:1});
+    const m=fixture(),r=counterResolver(()=>13);
+    m.frame.party.push({...source,id:"companion"});
+    m.frame.enemies[0].conditions.push(status("frightened","companion"));
+    assert.equal(enemyCounter(m,wizard(),"Ice Storm",4,r),true);
+    assert.equal(r.events[0].faces.length,visible?2:1);
+    assert.equal(m.effects["mage:e:3"],1);
+  }
+});

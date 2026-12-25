@@ -208,59 +208,85 @@ export function summonTurn(b:Battle,map:Record<string,number>,hero:Character,a:A
     speed/=2;
   }
   const order=b.summons?.orders?.[a.id]??b.summons;
-  const focus=order?.order==="focus"&&b.frame.enemies.find(e=>e.id===order.target&&e.currentHp);
-  const targets=b.frame.enemies.filter(e=>e.currentHp>0&&(!focus||e===focus)&&!charmedBy(b,a,e.id)&&sees(b,a,e));
   const defend=()=>{
-    if(!immobile){
+    if(!immobile&&!active(a.conditions).has("restrained")){
       a.conditions.push({id:"dodge",name:"Dodge",source:"pack-order",duration:-1});
       log(r.events,summonName(b,a.id)+" holds position and Dodges");
     }
   };
-  if(order?.order==="defend"||!targets.length)return defend();
-  // Seek an actual striking position, not merely a closer hex. The cheapest
-  // route can start by moving away from the target or take several turns.
-  const terrain=spikeTerrain(b,map,a.id);
-  const occupied=[b.position,...[...allies(b),...b.frame.enemies]
-    .filter(t=>t.id!==a.id&&stillFighting(b,t)).map(t=>t.position)];
-  const blocked=new Set(occupied.map(key));
-  const goals=new Set<string>();
-  for(const t of targets)for(const p of getHexNeighbors(t.position.q,t.position.r)){
-    const k=key(p);
-    if(terrain[k]&&!blocked.has(k)&&coverBetween(b,p,t.position)!=="total"&&sees(b,{...a,position:p},t))goals.add(k);
-  }
-  if(speed&&goals.size&&!goals.has(key(a.position))){
-    // Frightened creatures may still move laterally or away. Evaluate every
-    // edge of the detour, even when the source is out of sight.
-    const fears=a.conditions.filter(c=>c.id==="frightened"&&c.duration!==0).map(c=>fearSource(b,c.source));
-    const blockedEdge=(from:Hex,to:Hex)=>crossesForce(b,from,to)||
-      fears.some(source=>!source||hexDistance(source.position,to)<hexDistance(source.position,from));
-    for(const cell of reachable(a.position,terrain,occupied,Infinity,blockedEdge)){
-      if(!goals.has(key(cell.pos)))continue;
-      const dashing=cell.cost>speed;
-      if(dashing){
-        speed+=dash;
-        log(r.events,summonName(b,a.id)+" uses Dash");
-      }
-      for(const step of cell.path){
-        if(terrain[key(step)]>speed)break;
-        if(!canMove(step))return;
-        speed-=terrain[key(step)];
-        const prior=a.position;
-        a.position=step;
-        zoneEnter(b,hero,r,a.id,prior);
-        if(!a.currentHp||cannotAct(active(a.conditions)))return;
-        if(active(a.conditions).has("restrained"))break;
-      }
-      log(r.events,summonName(b,a.id)+" moves to "+key(a.position));
-      if(dashing)return;
-      break;
-    }
-  }
-  if(!goals.has(key(a.position)))return defend();
+  if(order?.order==="defend")return defend();
+
+  // A nearby, audible creature that hasn't hidden can be attacked even
+  // when unseen. Never infer a distant location or grant a sight reaction.
+  const inReach=(targets:Actor[])=>{
+    const adjacent=targets.filter(e=>hexDistance(e.position,a.position)===1&&
+      coverBetween(b,a.position,e.position)!=="total");
+    const visible=adjacent.find(e=>sees(b,a,e));
+    if(visible)return visible;
+    const own=active(a.conditions);
+    if(own.has("deafened")||own.has("silenced"))return;
+    return adjacent.find(e=>{
+      const status=active(e.conditions);
+      return !status.has("hidden")&&!status.has("silenced");
+    });
+  };
+  // Moving Between Attacks (2014). One movement pool for the entire
+  // Multiattack. After the first strike there is no action left for Dash.
   const attacks=form(b).attacks;
-  for(const weapon of active(a.conditions).has("slow")?attacks.slice(-1):attacks){
-    const t=targets.find(e=>e.currentHp>0&&hexDistance(e.position,a.position)===1&&sees(b,a,e)&&coverBetween(b,a.position,e.position)!=="total");
-    if(!t)break;
+  const sequence=ids.has("slow")?attacks.slice(-1):attacks;
+  for(const [index,weapon] of sequence.entries()){
+    const focus=order?.order==="focus"&&b.frame.enemies.find(e=>e.id===order.target&&e.currentHp);
+    const targets=b.frame.enemies.filter(e=>e.currentHp>0&&(!focus||e===focus)&&!charmedBy(b,a,e.id));
+    const nearby=inReach(targets);
+    if(nearby){
+      summonStrike(b,hero,a,nearby,r,weapon);
+      continue;
+    }
+    if(!speed||active(a.conditions).has("restrained"))return;
+    // Seek an actual striking position, not merely a closer hex. The cheapest
+    // route can start by moving away from the target or take several turns.
+    const terrain=spikeTerrain(b,map,a.id);
+    const occupied=[b.position,...[...allies(b),...b.frame.enemies]
+      .filter(t=>t.id!==a.id&&stillFighting(b,t)).map(t=>t.position)];
+    const blocked=new Set(occupied.map(key));
+    const goals=new Set<string>();
+    for(const t of targets.filter(e=>sees(b,a,e)))for(const p of getHexNeighbors(t.position.q,t.position.r)){
+      const k=key(p);
+      if(terrain[k]&&!blocked.has(k)&&coverBetween(b,p,t.position)!=="total"&&sees(b,{...a,position:p},t))goals.add(k);
+    }
+    if(goals.size){
+      // Frightened creatures may still move laterally or away. Evaluate every
+      // edge of the detour, even when the source is out of sight.
+      const fears=a.conditions.filter(c=>c.id==="frightened"&&c.duration!==0).map(c=>fearSource(b,c.source));
+      const blockedEdge=(from:Hex,to:Hex)=>crossesForce(b,from,to)||
+        fears.some(source=>!source||hexDistance(source.position,to)<hexDistance(source.position,from));
+      for(const cell of reachable(a.position,terrain,occupied,index?speed:Infinity,blockedEdge)){
+        if(!goals.has(key(cell.pos)))continue;
+        const dashing=cell.cost>speed;
+        if(dashing){
+          speed+=dash;
+          log(r.events,summonName(b,a.id)+" uses Dash");
+        }
+        for(const step of cell.path){
+          if(terrain[key(step)]>speed)break;
+          if(!canMove(step))return;
+          speed-=terrain[key(step)];
+          const prior=a.position;
+          a.position=step;
+          zoneEnter(b,hero,r,a.id,prior);
+          if(!a.currentHp||cannotAct(active(a.conditions)))return;
+          if(active(a.conditions).has("restrained"))break;
+        }
+        log(r.events,summonName(b,a.id)+" moves to "+key(a.position));
+        if(dashing)return;
+        break;
+      }
+    }
+    const t=inReach(targets);
+    if(!t){
+      if(!index)defend();
+      return;
+    }
     summonStrike(b,hero,a,t,r,weapon);
   }
 }

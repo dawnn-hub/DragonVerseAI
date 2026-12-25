@@ -474,3 +474,47 @@ test("a charmed bear cannot react to the charmer, and retains its reaction for o
   assert.deepEqual(b.spentReactions,[a.id]);
   assert.equal(target.currentHp,83);
 });
+
+test("a bear can move after Bite and use Claws on a second foe with the movement left",()=>{
+  for(const [far,attacks] of [[10,2],[11,1]]){
+    const {b,run}=setup();
+    run({...bear("polar_bear"),center:{q:1,r:0}});
+    const first=b.frame.enemies[0];
+    first.currentHp=1;
+    b.frame.enemies.push({...first,id:"second",currentHp:90,position:{q:far,r:0},conditions:[]});
+    b.monsters.push({...b.monsters[0],id:"second",name:"Second"});
+    run(order("focus","e"));
+    run("end");
+    Object.assign(b,JSON.parse(JSON.stringify(b)));
+    const events=run("advance",n=>n===20?10:1);
+    const hits=events.filter(e=>e.kind==="attack");
+    assert.equal(hits.length,attacks);
+    assert.equal(b.frame.enemies[0].currentHp,0);
+    assert.equal(b.frame.enemies[1].currentHp,attacks===2?83:90);
+    assert.equal(events.some(e=>/Dash|Dodges/.test(e.message??"")),false);
+    assert.equal(b.frame.party[0].position.q,attacks===2?9:3);
+    if(attacks===2)assert.match(hits[1].message,/Claws → Second/);
+  }
+});
+
+test("a beast may attack an adjacent audible foe it cannot see, but cannot react to it",()=>{
+  for(const variant of ["audible","hidden","silenced","deafened","distant"]){
+    const {pc,b,run}=setup();
+    run(bear("polar_bear"));
+    const spirit=b.frame.party[0],foe=b.frame.enemies[0];
+    const status=id=>({id,name:id,source:"foe",duration:-1});
+    foe.conditions.push(status("greater_invisibility"));
+    if(variant==="deafened")spirit.conditions.push(status(variant));
+    if(["hidden","silenced"].includes(variant))foe.conditions.push(status(variant));
+    if(variant==="distant")foe.position.q=6;
+    const r=createResolver(()=>1,b.rules);
+    companionReactions(b,foe,{q:7,r:0},{id:"player",position:b.position},r,pc);
+    assert.equal(r.events.length,0);
+    assert.ok(!b.spentReactions?.length);
+    run("end");
+    const events=run("advance",n=>n===20?10:1);
+    assert.equal(events.filter(e=>e.kind==="attack").length,variant==="audible"?2:0,variant);
+    assert.equal(events.some(e=>e.name?.includes("unseen target")),variant==="audible",variant);
+    assert.equal(spirit.position.q,3);
+  }
+});

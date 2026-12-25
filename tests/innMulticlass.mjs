@@ -107,3 +107,21 @@ test("repeated short rests never duplicate a shared slot or renew Arcane Recover
   arcaneRest(hero,res,true);
   assert.deepEqual(spellBudget(hero).used,{});
 });
+
+import {resolveCharacter} from "../shared/rulesEngine/character.ts";
+import {weaponModifiers} from "../shared/combatStats.ts";
+test("College of Valor grants training at 3 and Extra Attack at 6 without overriding Fighter 11",()=>{
+  const bard=n=>sheet({wizard:1,bard:n},{bard:"College of Valor"});
+  const prof=(h,name)=>weaponModifiers(h,{name}).attack.find(x=>x.name==="Proficiency").value;
+  assert.equal(prof(bard(2),"Whip"),0);
+  assert.equal(prof(bard(3),"Whip"),2);
+  assert.equal(prof(bard(3),"Handaxe"),0);
+  assert.equal(resolveCharacter(bard(5)).attacks,1);
+  assert.equal(resolveCharacter(bard(6)).attacks,2);
+  assert.equal(resolveCharacter(sheet({bard:6,fighter:11},{bard:"valor"})).attacks,3);
+  assert.equal(resolveCharacter(sheet({fighter:5,bard:6},{bard:"valor"})).attacks,2);
+  assert.equal(resolveCharacter({...sheet({bard:6},{bard:"lore"}),subclass:"valor"}).attacks,1);
+  assert.equal(prof(sheet({wizard:4,monk:1}),"Shortsword"),3);
+  assert.equal(prof(sheet({wizard:4,warlock:1}),"Handaxe"),3);
+  assert.equal(prof(sheet({wizard:4,rogue:1}),"Shortsword"),0);
+});

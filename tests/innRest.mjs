@@ -137,3 +137,46 @@ import {setup} from "../shared/rulesEngine/battle.ts";
   assert.equal(used.features["mount:damage:c"],undefined);
 }
 console.log("Injured mounts spend individual Hit Dice, benefit from Song of Rest and never revive from a rest");
+
+import {consumeBudget,spellBudget} from "../shared/rulesEngine/casting.ts";
+
+// Inn ruling for crossing a level boundary without an intervening rest:
+// the spent Pact slots change tier with their pool. No free refresh, and
+// the new tier must never steal the wizard's short-rest recovery.
+for(const [from,to,oldTier,newTier] of [[2,3,1,2],[4,5,2,3],[6,7,3,4],[8,9,4,5]]){
+  const hero={class:"wizard",level:from+10,classFeatures:{classLevels:{wizard:10,warlock:from}},spells:{}};
+  const spend=tier=>{hero.spells=JSON.parse(JSON.stringify(consumeBudget(hero,tier)))};
+  spend(oldTier);spend(oldTier);spend(oldTier); // 2 Pact, 1 wizard
+  spend(newTier); // wizard
+  const before=structuredClone(hero.spells);
+  hero.level=to+10;
+  hero.classFeatures.classLevels.warlock=to;
+  assert.deepEqual(spellBudget(hero).used,{[oldTier]:1,[newTier]:3});
+  assert.deepEqual(hero.spells,before);
+  assert.deepEqual(spellBudget(hero).pactSpent,{[newTier]:2});
+  spend(newTier);
+  assert.equal(hero.spells.pactClassLevel,to);
+  assert.deepEqual(hero.spells.slotsUsed,{[oldTier]:1,[newTier]:4});
+  for(let i=0;i<2;i++){
+    arcaneRest(hero,{features:{}},false);
+    assert.deepEqual(hero.spells.slotsUsed,{[oldTier]:1,[newTier]:2});
+  }
+  arcaneRest(hero,{features:{}},true);
+  assert.deepEqual(hero.spells.slotsUsed,{});
+}
+{
+  const hero={class:"warlock",level:2,spells:{}};
+  hero.spells=consumeBudget(hero,1);
+  hero.level=3;
+  assert.deepEqual(spellBudget(hero).max,{2:2});
+  assert.deepEqual(spellBudget(hero).used,{2:1});
+  assert.throws(()=>consumeBudget(hero,1));
+  arcaneRest(hero,{features:{}},false);
+  assert.deepEqual(hero.spells.slotsMax,{2:2});
+  assert.deepEqual(hero.spells.slotsUsed,{});
+  hero.level=11;
+  assert.deepEqual(spellBudget(hero).max,{5:3});
+  hero.spells.slotsMax={2:4,3:1};
+  assert.deepEqual(spellBudget(hero).max,{2:4,3:1});
+}
+console.log("Pact expenditure follows class level across tier changes, preserving ordinary slots on short rests");

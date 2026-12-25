@@ -220,4 +220,29 @@ try{
   const stepInHail=await api(stormPath,send(1,{kind:"move",to:{q:1,r:0}}));
   assert.equal(stepInHail.battle.movement,10);
   console.log("Upcast Ice Storm replayed one slot, two typed rolls and restored hail terrain on reload.");
+  {
+    const fighter=await api("characters",{name:"Bolt",level:5,class:"fighter",race:"human",dex:16});
+    await db.update(characters).set({equipment:{},inventory:[
+      {name:"Heavy Crossbow",equipped:true,type:"weapon",quantity:1},
+      {name:"Bolts",type:"ammo",quantity:4}
+    ]}).where(eq(characters.id,fighter.id));
+    const bolts={...structuredClone(bowDuel),id:crypto.randomUUID()};
+    await db.insert(questBattles).values({id:bolts.id,characterId:fighter.id,state:bolts,terrain});
+    const boltBase="threshold/"+fighter.id,boltPath=boltBase+"/battles/"+bolts.id;
+    const volley=send(0,{kind:"strike",target:"e"});
+    const [one,two]=await Promise.all([api(boltPath,volley),api(boltPath,volley)]);
+    assert.deepEqual(one,two);
+    assert.equal(one.strike.remaining,1);
+    assert.equal((await api(boltPath+"?resume=1")).battle.loadingShot,true);
+    await api(boltPath,send(1,volley.command),422);
+    assert.equal((await api(boltBase)).character.inventory[1].quantity,3);
+    const shove=await api(boltPath,send(1,{kind:"shove",target:"e",mode:"prone"}));
+    assert.equal(shove.battle.frame.action,true);
+    const surge=send(2,{kind:"ability",name:"Action Surge"});
+    assert.deepEqual(await api(boltPath,surge),await api(boltPath,surge));
+    await api(boltPath,send(3,volley.command));
+    assert.equal((await api(boltPath+"?resume=1")).battle.resources.surges,1);
+    assert.equal((await api(boltBase)).character.inventory[1].quantity,2);
+    console.log("Loading survived retries and reload, permitted a shove, and reset on one Action Surge.");
+  }
 }finally{await db.$client.end()}
