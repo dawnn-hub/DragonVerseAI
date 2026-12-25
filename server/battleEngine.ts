@@ -1,3 +1,4 @@
+import {fireFormHero} from "./fireForm";
 import {restorationCast} from "./innRestoration";
 import {secondWeapon,secondaryOptions} from "./twoWeapon";
 import {enterZone,leaveZone} from "./zoneTravel";
@@ -37,7 +38,7 @@ import {sightMap,requirePath,crossesForce} from "@shared/rulesEngine/cover";
 import {tendCompanion} from "./firstAid";
 import {resolvePlayerAction} from "./playerActions";
 import {innParty} from "@shared/innParty";
-import {runActor,walkHero,encounterBoss} from "./actorTurns";
+import {runActor,walkHero,encounterBoss,rememberAmbush} from "./actorTurns";
 import {createHash,randomUUID} from "node:crypto";
 import {QuestOrchestrator} from "../client/src/lib/QuestOrchestrator";
 import {convertQuestTemplateToQuestBlock} from "../client/src/lib/questAdapter";
@@ -298,6 +299,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
   }
   const raw=hero,sheet=resolveCharacter(raw);
   hero=sheet.hero;
+  rememberAmbush(b,hero);
   syncSight(b,hero);
   syncCourage(b,hero);
   const f=b.frame;
@@ -310,7 +312,11 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
   syncMageArmor(b,hero,gearEvents);
   const log=(message:string)=>events.push({kind:"effect",message});
   requireRule(b.phase!=="lost"&&b.phase!=="left"&&b.phase!=="won","Battle is closed");
-  requireRule(!b.smite||c.kind==="smite"||c.kind==="leave","Resolve Divine Smite first");
+  // A confirmed 2014 hit still owes weapon damage and contact effects
+  // when the player declines to spend a slot. Allow withdrawal from
+  // legacy empty prompts that have no damage packet to resolve.
+  const canWithdraw=c.kind==="leave"&&(b.rules.edition!=="2014"||!b.smite?.parts.length);
+  requireRule(!b.smite||c.kind==="smite"||canWithdraw,"Resolve Divine Smite first");
   primalAllowed(b,hero,c);
   const from=key(b.position);
   if(c.kind==="smite"){
@@ -510,6 +516,11 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
         }
         reveal(b,f,hero.id);
         events.push(...strike.events);
+        if(strike.hit&&strike.melee&&!b.smite){
+          const contact=createResolver(die,{...defaults,...b.rules});
+          fireFormHero(b,hero,target,contact);
+          events.push(...contact.events);
+        }
         if(!secondary)spendAmmunition(raw,b,target.id,events);
       }
     }

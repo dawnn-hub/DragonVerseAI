@@ -382,3 +382,135 @@ test("a pending Shield response sees the exposed shooter and never replays Hide,
   assert.equal(attacksIn(events).length,0);
   assert.equal(copy.round,2);
 });
+
+const ambushMarker=()=>({id:"surprised",name:"Surprised",source:"Ambush",duration:1});
+function bugbear(q=1){
+  const b=fixture("bugbear");
+  b.monsters[0].name=b.initiative.combatants[1].name="Bugbear";
+  b.frame.enemies[0].position.q=q;
+  b.frame.conditions.push(ambushMarker());
+  return b;
+}
+const extraDice=log=>log.filter(e=>e.name==="Surprise Attack").map(e=>e.faces.length);
+test("Bugbear Surprise Attack applies once per opening hit on either side of the victim's turn, with Brute already in Morningstar",()=>{
+  for(const first of [false,true])for(const [distance,face] of [[1,10],[1,20],[3,10],[3,20]]){
+    let b=bugbear(distance);
+    if(first){
+      b.initiative.combatants.reverse();
+      b.phase="opening";
+    }else{
+      act(b,"end");
+      assert.ok(!b.frame.conditions.some(c=>c.id==="surprised"));
+      b=JSON.parse(JSON.stringify(b));
+    }
+    const log=act(b,"advance",face);
+    const factor=face===20?2:1;
+    assert.deepEqual(extraDice(log),[2*factor]);
+    const attack=log.find(e=>e.name===(distance===1?"Morningstar":"Javelin"));
+    assert.equal(attack.faces.length,(distance===1?2:1)*factor);
+    assert.equal(b.frame.hp,150-2-factor*(12+(distance===1?16:6)));
+    if(first)act(b,"end");
+    assert.ok(!b.ambushed);
+    if(!first)act(b,"end");
+    assert.deepEqual(extraDice(act(b,"advance",10)),[]);
+  }
+});
+test("a bugbear cannot gain extra damage from hiding, an Alert victim, a miss, later rounds or the preview",()=>{
+  for(const mode of ["invisible","alert","miss","late","preview"]){
+    const b=bugbear(),pc=mode==="alert"?{...hero,classFeatures:{feats:["Alert"]}}:hero;
+    if(mode==="invisible"){
+      b.frame.conditions=[];
+      b.frame.enemies[0].conditions.push({id:"invisibility",name:"Invisible",source:"ally",duration:5});
+    }
+    if(mode==="late")b.round=2;
+    if(mode==="preview")b.rules.edition="2024";
+    act(b,"end",1,pc);
+    const log=act(b,"advance",mode==="miss"?1:10,pc);
+    assert.deepEqual(extraDice(log),[]);
+    assert.equal(b.frame.hp,mode==="miss"?150:132);
+  }
+});
+test("Bugbear bonus dice stay pending across a reload, Shield negates both and Uncanny Dodge halves the combined hit",()=>{
+  for(const choice of ["shield","pass","dodge"]){
+    const b=bugbear(),pc={...hero,class:"rogue",spells:{prepared:["Shield"],slotsMax:{1:1},slotsUsed:{}}};
+    act(b,"end",1,pc);
+    const attack=act(b,"advance",9,pc);
+    assert.deepEqual(extraDice(attack),[]);
+    assert.equal(b.pending.parts.length,2);
+    assert.ok(b.pending.shield&&b.pending.dodge);
+    const copy=JSON.parse(JSON.stringify({b,pc}));
+    const cmd={kind:"react",choice};
+    const log=act(b,cmd,3,pc);
+    assert.deepEqual(act(copy.b,cmd,3,copy.pc),log);
+    assert.deepEqual(extraDice(log),choice==="shield"?[]:[2]);
+    assert.equal(b.frame.hp,150-(choice==="shield"?0:choice==="dodge"?7:14));
+    assert.ok(!b.pending&&!b.ambushed);
+  }
+});
+test("Bugbear Surprise Attack checks the actual recruit after its skipped turn, independently of the hero",()=>{
+  for(const marked of [false,true]){
+    const b=bugbear(2),id="companion-thrain-ironforge";
+    const ally={id,position:{q:1,r:0},conditions:marked?[ambushMarker()]:[],currentHp:80,temporaryHp:0};
+    b.frame.party=[ally];
+    b.partyResources[id]={used:{}};
+    b.initiative.combatants.splice(1,0,{id,type:"companion",name:"Thrain",initiative:18,isActive:true});
+    if(marked)b.frame.conditions=[];
+    act(b,"end");
+    act(b,"advance",1);
+    const log=act(b,"advance",20);
+    assert.deepEqual(extraDice(log),marked?[4]:[]);
+    assert.equal(ally.currentHp,80-34-(marked?24:0));
+    assert.equal(b.frame.hp,150);
+  }
+});
+
+import {heroActor,monsterAttack} from "../server/actorTurns.ts";
+import {MONSTER_REGISTRY} from "../shared/innMonsters.ts";
+test("Feral Instinct allows movement but does not erase the initial ambush or prevent a qualifying opportunity hit",()=>{
+  const b=bugbear(),pc={...hero,class:"barbarian"};
+  act(b,{kind:"ability",name:"Rage"},1,pc);
+  assert.ok(!b.frame.conditions.some(c=>c.id==="surprised"));
+  const {events}=advanceBattle(b,{...map,"-1,0":5},pc,{kind:"move",to:{q:-1,r:0}},n=>Math.min(n,17));
+  assert.deepEqual(extraDice(events),[2]);
+  assert.equal(b.frame.hp,135); // Rage halves all 30 piercing damage once.
+  act(b,"end",1,pc);
+  assert.deepEqual(extraDice(act(b,"advance",17,pc)),[2]);
+});
+test("the 2014 bugbear's melee javelin gains Brute separately from Surprise Attack",()=>{
+  for(const melee of [true,false]){
+    const b=bugbear(melee?1:3),r=createResolver(n=>Math.min(n,14));
+    act(b,"end");
+    const javelin=MONSTER_REGISTRY.bugbear.attacks.find(w=>w.name==="Javelin");
+    monsterAttack(b,hero,b.frame.enemies[0],heroActor(b),javelin,r);
+    assert.equal(r.events.filter(e=>e.name==="Brute").length,Number(melee));
+    assert.deepEqual(extraDice(r.events),[2]);
+    assert.equal(b.frame.hp,150-(melee?26:20));
+  }
+});
+
+test("2014 Wight and Fire Elemental Multiattack respect Slow and leave the preview unchanged",()=>{
+  for(const [template,q,weapon] of [["wight",1,"Longsword"],["wight",3,"Longbow"],["fire_elemental",1,"Touch"]]){
+    for(const mode of ["normal","slow","preview"]){
+      const b=fixture(template);
+      b.frame.enemies[0].position.q=q;
+      if(mode==="slow")b.frame.enemies[0].conditions=[{id:"slow",duration:3,name:"Slow",source:"pc"}];
+      if(mode==="preview")b.rules.edition="2024";
+      act(b,"end");
+      const events=act(b,"advance",14);
+      assert.equal(attacksIn(events).length,mode==="normal"?2:1,template+" "+mode);
+      assert.equal(events.filter(e=>e.name===weapon).length,mode==="normal"?2:1);
+    }
+  }
+});
+test("an interrupted Fire Elemental attack only rolls its remaining Touch on resume",()=>{
+  const b=fixture("fire_elemental"),pc={...hero,class:"rogue"};
+  act(b,"end",1,pc);
+  const first=act(b,"advance",12,pc);
+  assert.equal(attacksIn(first).length,1);
+  assert.deepEqual(b.sequence.weapons,["Touch"]);
+  const saved=JSON.parse(JSON.stringify(b));
+  const next=act(saved,{kind:"react",choice:"dodge"},12,pc);
+  assert.equal(attacksIn(next).length,1);
+  assert.equal(saved.frame.hp,128);
+  assert.ok(!saved.pending&&!saved.sequence);
+});

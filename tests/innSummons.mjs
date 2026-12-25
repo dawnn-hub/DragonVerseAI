@@ -994,3 +994,51 @@ test("Invalid or duplicate Death Wards cannot ride with a pack",()=>{
     assert.deepEqual(n.b.frame.party[0].conditions,[]);
   }
 });
+
+test("Fire Form stops a fallen bear's Multiattack and uses summon cleanup, not death saves",()=>{
+  const {b,run}=setup();
+  b.monsters[0].template="fire_elemental";
+  run(summon("polar_bear"));
+  const bear=b.frame.party[0];
+  bear.currentHp=1;
+  run("end");
+  const events=run("advance");
+  assert.equal(events.filter(e=>e.kind==="attack").length,1);
+  assert.equal(bear.currentHp,0);
+  assert.ok(!b.frame.party.some(a=>a.id===bear.id));
+  assert.ok(!b.deathSaves?.[bear.id]);
+});
+
+test("a summoned bear takes Fire Form once on an opportunity attack, even on a killing blow",()=>{
+  const {b,run,pc}=setup();
+  run(summon("polar_bear"));
+  b.monsters[0].template="fire_elemental";
+  const foe=b.frame.enemies[0],bear=b.frame.party[0];
+  foe.currentHp=1;
+  const r=createResolver(n=>Math.min(n,10),b.rules);
+  companionReactions(b,foe,{q:5,r:0},{id:"player",position:b.position},r,pc);
+  assert.equal(foe.currentHp,0);
+  assert.equal(bear.currentHp,32);
+});
+
+test("Fire Form resolves the hero's concentration before a spirit can react to the same departure",()=>{
+  for(const saved of [false,true]){
+    const {b,run}=setup();
+    run(summon("polar_bear"));
+    const bear=b.frame.party[0];
+    bear.position={q:1,r:-1};
+    b.monsters[0].template="fire_elemental";
+    b.frame.enemies[0].position={q:1,r:0};
+    b.initiative.currentIndex=b.initiative.combatants.findIndex(t=>t.id==="e");
+    b.phase="reaction";
+    b.opportunity={mover:"e",name:"Fire Elemental",path:[{q:2,r:0}],target:"player",weapon:"Unarmed strike"};
+    Object.assign(b,JSON.parse(JSON.stringify(b)));
+    let rolls=0;
+    const events=run({kind:"opportunity",choice:"strike"},n=>n!==20?1:++rolls===1||saved?20:1);
+    assert.equal(b.frame.hp,89);
+    assert.equal(!!b.frame.focus,saved);
+    assert.equal(!!b.summons,saved);
+    assert.equal(events.filter(e=>e.kind==="reaction"&&/Polar Bear/.test(e.message)).length,Number(saved));
+    assert.equal(b.initiative.combatants[b.initiative.currentIndex].id,"player");
+  }
+});

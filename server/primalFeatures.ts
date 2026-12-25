@@ -1,3 +1,4 @@
+import {fireFormHero} from "./fireForm";
 import {divineStrike} from "./divineStrike";
 import type {Character} from "@shared/schema";
 import {martialArtsDie,untrainedArmor,calculateSavingThrow,getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
@@ -183,6 +184,7 @@ function strike(hero:Character,b:Battle,id:string,r:Engine,bite:boolean){
   const magic=bite?moon(hero)&&druid>=6:monk>=6;
   const flat=weapon?[]:[{name:dex?"DEX":"STR",value:modifier},{name:"Equipment",value:sheet.stats.meleeDamageBonus}];
   monsterDamage(b,target)(r,divineStrike(hero,b,[{name,dice,type:weapon?.damageType??"bludgeoning",magic}]),{critical:hit.critical,flat});
+  fireFormHero(b,hero,target,r);
   if(!target.currentHp)return true;
   if(monk>=5&&b.phase==="player")b.stunTarget=id;
   if(bite&&!active(target.conditions).has("prone")&&!monster.conditionImmunities.includes("prone")&&

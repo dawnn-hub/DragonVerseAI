@@ -1,4 +1,5 @@
 import {getHexNeighbors,hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
+import {fireFormAlly} from "./actorTurns";
 import {getAbilityMod} from "@shared/combatStats";
 import {beasts,packSize,summonForm,type Beast} from "@shared/rulesEngine/conjure";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
@@ -15,6 +16,7 @@ import {spikeTerrain,zoneEnter} from "./spellZones";
 import {consumeHelp} from "./firstAid";
 import {inspiration} from "./divineFeatures";
 import {breakHiding} from "./scoutFeatures";
+import {nearbySenses} from "./keenSenses";
 import {mountActor} from "./mounted";
 
 type Actor=Frame["party"][number];
@@ -191,6 +193,8 @@ export function summonStrike(b:Battle,hero:Character,a:Actor,t:Actor,r:Engine,we
   a.conditions=a.conditions.filter(c=>c.id!=="invisibility");
   if(!hit.hit)return;
   monsterDamage(b,t)(r,[{name:weapon.name,dice:weapon.damage,type:weapon.damageType,magic:b.summons?.mighty}],{critical:hit.critical});
+  fireFormAlly(b,hero,a,t,r);
+  if(!a.currentHp)return;
   const dc=pouncing?m.pounce?.dc:m.knockdown;
   if(!dc||!t.currentHp)return;
   const foe=MONSTER_REGISTRY[def.template];
@@ -205,16 +209,8 @@ export function summonStrike(b:Battle,hero:Character,a:Actor,t:Actor,r:Engine,we
   }
 }
 
-// Inn ruling shared by ambush and combat. A nearby scent or sound can
-// qualify for Perception advantage, never line of sight or blindsight.
 export function summonSenses(b:Battle,a:Actor,t:Actor){
-  const own=active(a.conditions),target=active(t.conditions);
-  const audible=!own.has("deafened")&&!own.has("silenced")&&!target.has("silenced");
-  const distance=hexDistance(a.position,t.position);
-  const near=distance<=2&&coverBetween(b,a.position,t.position)!=="total";
-  const keen=b.rules.edition!=="2014"||!near?undefined:distance===1?"Keen Smell":
-    audible&&form(b).keen==="Keen Hearing and Smell"?"Keen Hearing":undefined;
-  return {audible,keen,adjacent:near&&distance===1};
+  return nearbySenses(b,a,t,form(b).keen==="Keen Hearing and Smell");
 }
 
 export function summonTurn(b:Battle,map:Record<string,number>,hero:Character,a:Actor,r:Engine,canMove:(p:Hex)=>boolean){
@@ -279,6 +275,7 @@ export function summonTurn(b:Battle,map:Record<string,number>,hero:Character,a:A
   // a planned path, or the distance from a previous turn.
   let dq=0,dr=0,straight=0;
   for(const [index,weapon] of sequence.entries()){
+    if(!a.currentHp)return;
     const focus=order?.order==="focus"&&b.frame.enemies.find(e=>e.id===order.target&&e.currentHp);
     const targets=b.frame.enemies.filter(e=>e.currentHp>0&&(!focus||e===focus)&&!charmedBy(b,a,e.id));
     const nearby=inReach(targets);

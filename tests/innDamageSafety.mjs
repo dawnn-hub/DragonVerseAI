@@ -101,3 +101,76 @@ for(const template of ["wraith","wight","shadow"]){
   assert.equal(sword("Magical"),92);
 }
 console.log("Elemental and Shadow physical damage, silvered attacks, Stoneskin and snapshot upgrades passed");
+
+import {advanceBattle} from "../server/battleEngine.ts";
+import {strikeLeavingEnemy} from "../server/opportunity.ts";
+
+function flameScene(name="Longsword",distance=1,edition="2014"){
+  const pc=hero(name),{actor,def}=creature("fire_elemental",edition);
+  actor.position={q:distance,r:0};
+  const b={id:"contact",revision:0,round:1,phase:"player",levels:[5],position:{q:0,r:0},movement:0,slots:0,
+    maxHp:50,rules:{edition,autoDodge:false,flanking:false},monsters:[def],partyResources:{},
+    frame:{hp:50,temp:0,bonus:false,action:false,enemies:[actor],party:[],conditions:[]},
+    initiative:{currentIndex:0,combatants:[{id:"player",type:"player",name:"Ada",maxHp:50},
+      {id:actor.id,type:"enemy",name:def.name,maxHp:100}]}};
+  return {b,pc,actor};
+}
+const swing={kind:"strike",target:"orc"};
+const inFlames=({b,pc},cmd=swing,d20=15)=>advanceBattle(b,{"0,0":5,"1,0":5,"2,0":5},pc,cmd,
+  s=>s===20?d20:s===10?7:2).events;
+{
+  for(const [name,distance,d20,edition,loss] of [
+    ["Longsword",1,15,"2014",7],["Longsword",1,20,"2014",7],["Longsword",1,1,"2014",0],
+    ["Glaive",2,15,"2014",0],["Shortbow",1,15,"2014",0],["Longsword",1,15,"2024",0]]){
+    const scene=flameScene(name,distance,edition);
+    const events=inFlames(scene,swing,d20);
+    assert.equal(scene.b.frame.hp,50-loss,name);
+    assert.equal(events.filter(e=>e.kind==="roll"&&e.name?.includes("Fire Form")).length,loss?1:0);
+  }
+  const scene=flameScene();
+  scene.actor.currentHp=1;
+  scene.b.frame.temp=4;
+  inFlames(scene);
+  assert.equal(scene.b.phase,"won");
+  assert.equal(scene.b.frame.hp,47);
+  assert.equal(scene.b.frame.temp,0);
+}
+{
+  const scene=flameScene();
+  scene.pc.class="paladin";
+  scene.pc.spells={slotsMax:{1:2},slotsUsed:{}};
+  inFlames(scene);
+  assert.ok(scene.b.smite);
+  assert.throws(()=>inFlames(scene,{kind:"leave"}),/Resolve Divine Smite/);
+  assert.ok(scene.b.smite);
+  assert.equal(scene.b.frame.hp,50);
+  const again=structuredClone(scene);
+  for(const [copy,tier] of [[scene,1],[again,null]]){
+    inFlames(copy,{kind:"smite",tier});
+    assert.equal(copy.b.frame.hp,43);
+    assert.throws(()=>inFlames(copy,{kind:"smite",tier}));
+    assert.equal(copy.b.frame.hp,43);
+  }
+}
+{
+  const scene=flameScene();
+  scene.pc.class="wizard";
+  scene.pc.int=18;
+  scene.pc.inventory=[];
+  scene.pc.spells={cantripsKnown:["Shocking Grasp"],slotsUsed:{}};
+  inFlames(scene,{kind:"cast",spell:"Shocking Grasp",tier:0,target:"orc"});
+  assert.equal(scene.b.frame.hp,43);
+  assert.ok(scene.actor.conditions.some(c=>c.id==="no_reactions"));
+  const fragile=flameScene();
+  fragile.b.frame.hp=5;
+  fragile.pc=structuredClone(scene.pc);
+  inFlames(fragile,{kind:"cast",spell:"Shocking Grasp",tier:0,target:"orc"});
+  assert.equal(fragile.b.frame.hp,0);
+  const reaction=flameScene();
+  reaction.b.opportunity={weapon:"Longsword",mover:"orc",path:[],target:"player"};
+  const die=s=>s===20?15:s===10?7:2;
+  strikeLeavingEnemy(reaction.b,reaction.pc,reaction.actor,createResolver(die),die);
+  assert.ok(reaction.b.reacted);
+  assert.equal(reaction.b.frame.hp,43);
+}
+console.log("Fire Form melee contact, killing blows, resumed smites, spells, attack reach and reactions passed");

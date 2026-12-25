@@ -1,3 +1,4 @@
+import {fireFormHero} from "./fireForm";
 import type {Character} from "@shared/schema";
 import {getHexNeighbors,hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
@@ -56,6 +57,7 @@ function strike(hero:Character,b:Battle,a:Actor,r:Engine){
   if(a.conditions.some(s=>s.id==="hex"&&s.source===hero.id&&s.duration!==0))
     parts.push({name:"Hex",dice:"1d6",type:"necrotic",magic:true});
   monsterDamage(b,a)(r,parts,{critical:hit.critical,flat:[{name:ability,value:mod}]});
+  fireFormHero(b,hero,a,r);
 }
 
 // Lock the destination and optional attack before payment. Installation

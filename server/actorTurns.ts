@@ -1,5 +1,6 @@
 import {goblinHide} from "./goblinHide";
 import {stampRevival} from "./revivalClock";
+import {fireFormContact} from "./fireForm";
 import {wardLoss} from "./innDeathWardHit";
 import {dualDefense} from "./twoWeapon";
 import {wearsPeriapt} from "./innWoundClosure";
@@ -18,7 +19,7 @@ import {approachesFear,attackVision,sees,threatens} from "./battleVision";
 import {monsterDamage,regenerate,pruneEnemyFocus} from "./monsterDamage";
 import {release,tryEscape,grabProneHero} from "./grapple";
 import {offerRebuke,rebuke} from "./rebuke";
-import {mountedStep,mountedCheck,mountedStart,mountActor,mountId,mountedEnd,mountedHit,mountedAC,mountedRedirect,mountedSave,mountedPush} from "./mounted";
+import {mountedStep,mountedCheck,mountedStart,mountActor,mountId,mountedEnd,mountedHeal,mountedHit,mountedAC,mountedRedirect,mountedSave,mountedPush} from "./mounted";
 import {crossesForce,coverBetween} from "@shared/rulesEngine/cover";
 import {walkSpeed} from "./enemySpeed";
 import {warCaster,cancelReadiedSpell,releaseSpell,healOnEntry} from "./readiedSpell";
@@ -130,6 +131,14 @@ function stand(conditions:Actor["conditions"],name:string,r:Engine){
 function tickRound(b:Battle,list:Actor["conditions"]){
   return tick(list.filter(s=>s.id!=="surprised")).concat(
     b.rules.edition==="2014"?list.filter(s=>s.id==="surprised"&&s.duration!==0):[]);
+}
+// Losing the restriction on actions and reactions at the end of a turn
+// does not erase who was surprised at the start of this first round.
+// Capture before Feral Instinct or an earlier initiative entry clears it.
+export function rememberAmbush(b:Battle,hero:Character){
+  if(b.rules.edition!=="2014"||b.round!==1||b.ambushed||!b.monsters.some(m=>m.template==="bugbear"))return;
+  b.ambushed=[heroActor(b),...b.frame.party].filter(t=>active(t.conditions).has("surprised")&&
+    (t.id!=="player"||!resolveCharacter(hero).feats.has("alert"))).map(t=>t.id);
 }
 function endSurprise(a:Actor|Frame){
   a.conditions=a.conditions.filter(c=>c.id!=="surprised");
@@ -577,7 +586,11 @@ function finishEnemyAttack(b:Battle,hero:Character,a:Actor,target:Actor,r:Engine
   if(!weapon){effect(r,m.name+" cannot reach "+nameOf(b,target));return;}
   // Keep only unrolled attacks. A reaction receipt records the triggering
   // hit separately, so resuming never replays it or grants another action.
-  const sequence=m.id==="bandit_captain"?(distance(a,target)<=5?
+  // Wights choose the two-handed sword or bow routine. Life Drain
+  // requires its own maximum-HP ledger before the AI can substitute it.
+  const double=b.rules.edition==="2014"&&(m.id==="fire_elemental"||
+    m.id==="wight"&&(weapon.name==="Longsword"||weapon.name==="Longbow"));
+  const sequence=double?[weapon.name,weapon.name]:m.id==="bandit_captain"?(distance(a,target)<=5?
     ["Scimitar","Scimitar","Dagger"]:["Dagger","Dagger"]):
     m.id==="owlbear"?["Beak","Claws"]:m.id==="troll"?["Bite","Claw","Claw"]:[weapon.name];
   const slow=b.rules.edition==="2014"&&active(a.conditions).has("slow");
@@ -689,8 +702,16 @@ function resolveMonsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapo
   a.conditions=a.conditions.filter(s=>s.id!=="invisibility"&&s.id!=="true_strike");
   if(image)return image.finish(hit.hit);
   if(!hit.hit)return;
+  const parts:Part[]=[{name:weapon.name,dice:weapon.damage,type:weapon.damageType}];
+  if(b.rules.edition==="2014"&&m.id==="bugbear"){
+    // Brute is already in the Morningstar entry. A javelin's listed die
+    // is for throwing. Only melee javelin hits gain the extra weapon die.
+    if(!ranged&&weapon.name==="Javelin")parts.push({name:"Brute",dice:"1d6",type:weapon.damageType});
+    if(b.round===1&&b.ambushed?.includes(target.id))
+      parts.push({name:"Surprise Attack",dice:"2d6",type:weapon.damageType});
+  }
   if(target.id===mountId){
-    const damage=r.damage([{name:weapon.name,dice:weapon.damage,type:weapon.damageType}],target,{critical:hit.critical});
+    const damage=r.damage(parts,target,{critical:hit.critical});
     mountedHit(b,hero,r,damage.hpLoss,proneDC,ghoulClaws);
     return;
   }
@@ -698,7 +719,7 @@ function resolveMonsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapo
     const defense=companionDefense(b,hero,r,target,hit);
     if(defense==="shield")return;
     if(shock)shockHit(target,a.id,nameOf(b,target),r);
-    const damage=r.damage([{name:weapon.name,dice:weapon.damage,type:weapon.damageType}],target,{critical:hit.critical,uncanny:defense==="dodge"});
+    const damage=r.damage(parts,target,{critical:hit.critical,uncanny:defense==="dodge"});
     const prior=target.currentHp;
     target.currentHp=Math.max(0,prior-wardLoss(b,target,r,damage.hpLoss));
     target.temporaryHp=damage.temporaryHp;
@@ -713,6 +734,7 @@ function resolveMonsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapo
   const shield=!b.wild&&!componentFailure(hero,b,"shield")&&!untrainedArmor(hero,b.rules.edition)&&(!b.walk||nextCast(b.rules.edition,f.casts,false,1))&&!b.reacted&&hit.canShield&&!f.raging&&!active(f.conditions).has("silenced")?spellBudget(hero,b.rules.edition).shieldTier:null;
   const pending:PendingHit={attackerId:a.id,attacker:m.name,attack:weapon.name,ac:hit.ac,total:hit.total,critical:hit.critical,
     dice:weapon.damage,damageType:weapon.damageType,shield,duelist,dodge:canDodge,proneDC,ghoulClaws,
+    ...(parts.length>1?{parts}:{}),
     ...(b.rules.edition==="2014"?{melee:!ranged}:{})};
   if(ranged)Object.assign(pending,missileOptions(b,hero,pending));
   // A deliberately readied action reserves the player's choice of reaction.
@@ -745,6 +767,22 @@ function finishCompanionCast(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engin
   return true;
 }
 
+// Fire Form is passive damage, not another attack. It cannot trigger
+// attack defenses or inherit a critical hit from the triggering strike.
+export function fireFormAlly(b:Battle,hero:Character,a:Actor,t:Actor,r:Engine){
+  if(!a.currentHp||!fireFormContact(b,a.position,t))return;
+  const hit=r.damage([{name:"Fire Form",type:"fire",dice:"1d10"}],a);
+  if(a.id===mountId){
+    mountedHit(b,hero,r,hit.hpLoss);
+    return;
+  }
+  const prior=a.currentHp;
+  a.currentHp=Math.max(0,prior-wardLoss(b,a,r,hit.hpLoss));
+  a.temporaryHp=hit.temporaryHp;
+  effect(r,nameOf(b,a)+" · Fire Form · "+a.currentHp+" HP remaining");
+  if(!a.currentHp)fall(b,a.id,hit.hpLoss-prior,profile(b,a).maxHp,r);
+}
+
 function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine,completing?:CompanionCast,
   resume?:Pick<NonNullable<Battle["opportunity"]>,"target"|"path">){
   map=spikeTerrain(b,map,a.id);
@@ -763,9 +801,15 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine,comp
     if(slowed)return;
   }
   if(!resume&&cls==="cleric"&&tier&&!(b.rules.edition==="2014"&&active(a.conditions).has("silenced"))){
-    const max=(x:Actor)=>x.id==="player"?b.maxHp:profile(b,x).maxHp;
-    const ally=allies.filter(x=>!dead(b,x.id)&&x.currentHp*2<=max(x)&&distance(a,x)<=60&&!blocked(b,a,x)&&sees(b,a,x))
-      .sort((x,y)=>x.currentHp/max(x)-y.currentHp/max(y))[0];
+    // Save the slot for wounded party members first. Help a living ridden
+    // mount only when no eligible party member needs Healing Word. A mount
+    // has a separate injury ledger, never a recruited companion's profile.
+    const mount=b.mount?.riding?mountActor(b):undefined;
+    const max=(x:Actor)=>x.id==="player"?b.maxHp:x.id===mountId?b.mount!.maxHp:profile(b,x).maxHp;
+    const canHeal=(x:Actor)=>!dead(b,x.id)&&x.currentHp*2<=max(x)&&distance(a,x)<=60&&
+      !blocked(b,a,x)&&sees(b,a,x);
+    const ally=allies.filter(canHeal).sort((x,y)=>x.currentHp/max(x)-y.currentHp/max(y))[0]??
+      (mount&&canHeal(mount)?mount:undefined);
     if(ally){
       spend(tier);
       const stopped=enemyCounter(b,hero,"Healing Word",tier,r,undefined,a);
@@ -775,6 +819,7 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine,comp
           Math.min(5,3+Math.floor(npc.level/4)),ally.conditions);
         ally.currentHp=Math.min(max(ally),ally.currentHp+healing);
         if(b.deathSaves)delete b.deathSaves[ally.id];
+        if(ally.id===mountId)mountedHeal(b,hero,ally.currentHp);
         if(ally.id==="player") f.hp=ally.currentHp;
         if(ally.id===a.id)a.currentHp=ally.currentHp;
         effect(r,nameOf(b,ally)+" recovers to "+ally.currentHp+" HP");
@@ -901,6 +946,8 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine,comp
       }
     }
     monsterDamage(b,t)(r,parts,{critical});
+    if(!magic&&!ranged)fireFormAlly(b,hero,a,t,r);
+    if(!a.currentHp)return;
   }
 }
 
@@ -1026,7 +1073,6 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     if(!choice||b.phase!=="reaction"||actor.id!==choice.mover||b.reacted)
       throw new RangeError("No opportunity attack pending");
     const a=f.enemies.find(x=>x.id===choice.mover)!;
-    const t=partyTargets(b).find(x=>x.id===choice.target)??heroActor(b);
     if(c.choice!=="cast"&&(c.spell!==undefined||c.tier!==undefined))throw new RangeError("Unexpected opportunity spell");
     let stopped=false;
     if(choice.sentinel&&(c.choice==="cast"||choice.readied||!choice.afterAttack||choice.target==="player"))
@@ -1055,6 +1101,9 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     else effect(r,"Passed · reaction available");
     delete b.opportunity;
     b.phase="others";
+    // Contact damage during the interrupt may have broken concentration.
+    // Remove vanished allies before checking further reactions or targets.
+    if(b.summons&&b.rules.edition==="2014"&&!f.focus)cleanupSummons(b,r.events,false,true);
     if(choice.healing==="allyEntry"){
       const ally=f.party.find(x=>x.id===choice.mover);
       if(ally?.currentHp)companionTurn(b,map,hero,ally,r,undefined,choice);
@@ -1068,6 +1117,7 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
       const terrain=spikeTerrain(b,map,a.id),spent=choice.movementSpent??0;
       // A Sentinel hit cancels this departure and prevents standing, but
       // leaves an action for any legal attack from the interrupted hex.
+      const t=partyTargets(b).find(x=>x.id===choice.target)??heroActor(b);
       moveEnemy(b,hero,a,t,stopped?[]:choice.path,r,terrain,spent,!choice.readied,!stopped&&choice.movementSpent!==undefined);
     }
     if(b.pending||b.opportunity||b.counter)return r.events;
@@ -1229,6 +1279,7 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
   order.currentIndex=(order.currentIndex+1)%order.combatants.length;
   if(!order.currentIndex){
     b.round++;
+    delete b.ambushed;
     for(const t of order.combatants)t.hasActed=false;
   }
   if(b.boss&&order.combatants[order.currentIndex].id===b.boss.id)delete b.boss.warCry;

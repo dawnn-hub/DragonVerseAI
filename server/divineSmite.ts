@@ -1,3 +1,4 @@
+import {fireFormHero} from "./fireForm";
 import {divineStrike} from "./divineStrike";
 import type {Battle,Frame} from "@shared/rulesEngine/battle";
 import {resolveCharacter} from "@shared/rulesEngine/character";
@@ -66,4 +67,5 @@ export function finishHit(hero:Character,b:Battle,tier:number|null,r:ReturnType<
   }
   monsterDamage(b,t)(r,hit.parts,hit.options);
   delete b.smite;
+  fireFormHero(b,hero,t,r);
 }

@@ -392,3 +392,47 @@ test("An Inn attack rebuilds worn senses before resolving disadvantage against a
     assert.equal(!!featureOptions(hero,b).find(o=>o.id==="scout:study:g"),attuned);
   }
 });
+
+import {goblinHide} from "../server/goblinHide.ts";
+import {mountId} from "../server/mounted.ts";
+
+function noticeArcher(kind,q,{condition,silent,wall,dim}={}){
+  const {b,hero}=scenario("druid",8);
+  const a=b.frame.enemies[0];
+  b.sight.rows=[wall?".#..":"...."];
+  if(dim)b.sight.dark={playerRange:0,lights:[{q:0,r:0,radius:4,bright:0}]};
+  a.position={q,r:0};
+  if(silent)a.conditions.push({id:"silenced",duration:1});
+  const target={id:"ally",conditions:[],currentHp:20,position:{...b.position}};
+  if(condition)target.conditions.push({id:condition,duration:1});
+  if(kind==="mastiff"){
+    b.mount={name:"Mastiff",position:target.position,hp:20};
+    target.id=mountId;
+  }else if(kind==="wild"){
+    target.id="player";
+    b.frame.conditions=target.conditions;
+    b.wild={form:"dire_wolf"};
+  }else{
+    b.frame.party=[target];
+    b.summons={ids:[target.id],beast:kind};
+  }
+  const r=createResolver(()=>10); // 16 Stealth, between normal and keen Perception.
+  const hidden=goblinHide(b,hero,a,target,r);
+  return {hidden,passive:r.events.at(-1)?.message?.match(/passive Perception (\d+)/)?.[1]};
+}
+test("Nimble Escape uses the same nearby senses for a summoned wolf, Wild Shape and a mastiff",()=>{
+  for(const kind of ["wolf","wild","mastiff"]){
+    assert.deepEqual(noticeArcher(kind,2),{hidden:false,passive:"18"});
+    assert.deepEqual(noticeArcher(kind,3),{hidden:true,passive:"13"});
+    assert.equal(noticeArcher(kind,2,{silent:true}).passive,"13");
+    assert.equal(noticeArcher(kind,2,{condition:"deafened"}).passive,"13");
+    assert.equal(noticeArcher(kind,2,{condition:"poisoned"}).passive,"13");
+    assert.equal(noticeArcher(kind,2,{dim:true}).passive,"18");
+    assert.equal(noticeArcher(kind,2,{wall:true}).passive,undefined);
+  }
+});
+test("a silent adjacent archer can be smelled but a bear cannot use keen hearing",()=>{
+  for(const kind of ["wolf","wild","mastiff","brown_bear"])
+    assert.equal(noticeArcher(kind,1,{silent:true,condition:"deafened"}).passive,"18");
+  assert.equal(noticeArcher("brown_bear",2).passive,"13");
+});

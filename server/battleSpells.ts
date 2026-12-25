@@ -1,3 +1,4 @@
+import {fireFormHero} from "./fireForm";
 import {prepareGuardian} from "./guardianCast";
 import {prepareRevival} from "./innRevivify";
 import {prepareSpiritualWeapon} from "./spiritualWeapon";
@@ -713,6 +714,7 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
         parts.push({name:"Hunter's Mark",dice:"1d6",type:"force",magic:true});
       const flat=beam&&hasInvocation(hero,"Agonizing Blast")?[{name:"Agonizing Blast",value:getAbilityMod(hero.cha??10)}]:undefined;
       monsterDamage(b,a,name==="disintegrate")(r,mixed?.parts??parts,{critical,half:saved,flat});
+      if(spell.attackType==="melee")fireFormHero(b,hero,a,r);
       if(name==="disintegrate"&&!a.currentHp){
         // A survival feature can leave a target standing. Only decide
         // disintegration after reductions, temporary HP and survival rolls.
@@ -734,7 +736,8 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
     self.currentHp+=gain;
     if(gain)log("Blessed Healer · "+hero.name+" regains "+gain+" HP");
   }
-  f.hp=self.currentHp;
+  // Offensive spells can hurt the caster on contact. Only allied effects use the proxy.
+  if(friend)f.hp=self.currentHp;
   if(friend)f.conditions=self.conditions;
   if(b.rules.edition==="2014"&&area&&damage&&shared!==undefined){
     const center=selfRange&&area.type==="cube"&&b.rules.edition==="2014"?{...target.position,fromFace:true}:

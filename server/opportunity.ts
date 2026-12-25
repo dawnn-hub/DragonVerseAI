@@ -1,4 +1,6 @@
+import {fireFormHero} from "./fireForm";
 import {projectile} from "@shared/rulesEngine/projectiles";
+import {fireFormAlly} from "./actorTurns";
 import {summonName,summonStrike} from "./summons";
 import {controlledWeapon,mountActor,mountedRedirect,mountId} from "./mounted";
 import {mageShield} from "./counterspell";
@@ -242,6 +244,7 @@ export function strikeLeavingEnemy(b:Battle,hero:Character,a:Actor,r:Engine,die:
   reveal(b,f,hero.id);breakHiding(b);
   a.currentHp=hit.hp;a.temporaryHp=hit.temporaryHp;
   r.events.push({kind:"reaction",message:(sentinel?"Sentinel retaliation":b.opportunity?.readied?"Readied attack":"Opportunity attack")+" · "+hero.name},...hit.events);
+  if(hit.hit&&hit.melee)fireFormHero(b,hero,a,r);
   return hit.hit;
 }
 
@@ -275,6 +278,7 @@ export function companionReactions(b:Battle,mover:Actor,next:Hex,player:Actor,r:
       x.id!==a.id&&x.currentHp&&!cannotAct(active(x.conditions))&&hexDistance(x.position,mover.position)<=1)))
       parts.push({name:"Sneak Attack",type,dice:Math.ceil(npc.level/2)+"d6"});
     monsterDamage(b,mover)(r,parts,{critical:attack.critical});
+    fireFormAlly(b,hero,a,mover,r);
   }
   // A controlled mount's action is limited, but its reaction belongs
   // to the mount. Resolve it last, before the departing creature moves.
@@ -291,6 +295,7 @@ export function companionReactions(b:Battle,mover:Actor,next:Hex,player:Actor,r:
     disadvantages:b.mount!.untrainedBarding?["untrained barding"]:[]});
   if(!attack.hit)return;
   monsterDamage(b,mover)(r,[{name:weapon.name,type:weapon.type,dice:weapon.dice}],{critical:attack.critical});
+  fireFormAlly(b,hero,a,mover,r);
   if(!weapon.proneDC||!mover.currentHp||active(mover.conditions).has("prone"))return;
   const foe=MONSTER_REGISTRY[def.template];
   if(!foe.conditionImmunities.includes("prone")&&

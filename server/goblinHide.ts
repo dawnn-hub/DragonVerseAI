@@ -1,5 +1,6 @@
 import {heroPassive,recruitPassive} from "./ambush";
 import {searchSense,visibleFear} from "./battleVision";
+import {nearbySenses} from "./keenSenses";
 import {mountId} from "./mounted";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
 import {innParty} from "@shared/innParty";
@@ -20,29 +21,31 @@ export function goblinHide(b:Battle,hero:Character,a:Actor,target:Actor,r:Return
   const sense=searchSense(b,target,a);
   if(sense==="blindsight"||sense==="unseen")return false;
   const victim=active(target.conditions);
-  let base:number,advantage=false;
+  let base:number,keenHearing:boolean|undefined,visualAdvantage=false;
   if(target.id==="player"){
     const form=b.wild&&MONSTER_REGISTRY[b.wild.form];
     base=Math.max(heroPassive(hero,false),form?.senses.passivePerception??0);
-    advantage=!form&&!!b.sight?.playerSeeInvisible; // Attuned Robe of Eyes
+    if(form)keenHearing=true; // Wolf and Dire Wolf
+    else visualAdvantage=!!b.sight?.playerSeeInvisible; // Attuned Robe of Eyes
   }else if(b.summons?.ids.includes(target.id)){
     const form=summonForm(b.summons.beast);
     base=form.passivePerception;
-    advantage=form.keen==="Keen Hearing and Smell"&&!victim.has("deafened")&&
-      !victim.has("silenced")&&!ids.has("silenced");
+    keenHearing=form.keen==="Keen Hearing and Smell";
   }else if(target.id===mountId){
     // A trained mastiff has Perception proficiency and Keen Hearing.
     const name=b.mount?.name;
     base=name==="Mastiff"?13:name==="Camel"?9:10;
-    advantage=name==="Mastiff"&&!victim.has("deafened")&&!victim.has("silenced")&&!ids.has("silenced");
+    if(name==="Mastiff")keenHearing=true;
   }else{
     const npc=innParty(b.levels[0]).find(p=>"companion-"+p.id===target.id);
     if(!npc)return false;
     base=recruitPassive(npc);
   }
-  const penalty=victim.has("poisoned")||visibleFear(b,target,hero.id)||sense==="dim"&&
-    !(advantage&&target.id!=="player");
-  const passive=base+(advantage?5:0)-(penalty?5:0);
+  // All these beast forms can use smell. A visual bonus (Robe of
+  // Eyes) still suffers dim light. Hearing and smell do not.
+  const keen=keenHearing!==undefined&&nearbySenses(b,target,a,keenHearing).keen;
+  const penalty=victim.has("poisoned")||visibleFear(b,target,hero.id)||sense==="dim"&&!keen;
+  const passive=base+(visualAdvantage||keen?5:0)-(penalty?5:0);
   const dis=ids.has("poisoned")||visibleFear(b,a,hero.id);
   const stealth=r.roll("Goblin · Nimble Escape · bonus action Hide · Stealth",20,dis?2:1,
     MONSTER_REGISTRY.goblin.skills!.stealth!,dis?"low":"sum");

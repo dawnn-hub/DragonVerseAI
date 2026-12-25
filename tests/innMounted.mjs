@@ -1104,3 +1104,127 @@ test("a solo rider may ready Cure Wounds for mount HP loss and resume the paused
     assert.throws(()=>run(answer));
   }
 });
+
+import {innParty} from "../shared/innParty.ts";
+import {getSpellSlots} from "../shared/spellcasting.ts";
+import {recordParty} from "../server/partyRecovery.ts";
+function ridingWithSolara(){
+  const {pc,b,run}=setup();
+  run(mount);
+  mountedHit(b,pc,createResolver(()=>1),12);
+  const npc=innParty(pc.level).find(n=>n.class==="Cleric");
+  const id="companion-"+npc.id;
+  const healer={id,currentHp:npc.maxHp,temporaryHp:0,position:at(1),conditions:[]};
+  b.frame.party.push(healer);
+  const budget=b.partyResources[id]={wind:false,used:{}};
+  b.initiative.combatants.splice(1,0,{...healer,name:npc.name,type:"companion",isActive:true,maxHp:npc.maxHp});
+  b.frame.enemies[0].position=at(3);
+  run({kind:"end"});
+  return {b,pc,run,healer,budget};
+}
+const healingEvents=events=>events.filter(e=>e.kind==="roll"&&e.name.includes("Healing Word"));
+test("Solara heals a ridden mount, spends her own lowest slot, then casts her action cantrip",()=>{
+  const {b,pc,run,healer,budget}=ridingWithSolara();
+  const replay=structuredClone(b);
+  const result=run({kind:"advance"});
+  assert.deepEqual(result,advanceBattle(replay,terrain,structuredClone(pc),{kind:"advance"},()=>1));
+  assert.equal(healingEvents(result.events).length,1);
+  assert.match(healingEvents(result.events)[0].name,/Riding Horse/);
+  assert.ok(result.events.some(e=>e.name?.includes("Sacred Flame")));
+  assert.deepEqual(budget.used,{1:1});
+  assert.equal(b.mount.hp,6);
+  assert.equal(b.mounts[0].hp,6);
+  assert.equal(b.resources.features["mount:damage:horse"],7);
+  assert.equal(b.frame.hp,50);
+  const ledger=recordParty(b,null,()=>assert.fail("unexpected roll"),[]);
+  assert.deepEqual(Object.keys(ledger.allies),[healer.id]);
+  assert.deepEqual(ledger.allies[healer.id].used,{1:1});
+});
+test("a slowed cleric maximizes the mount's Beacon healing with an upcast and spends no action cantrip",()=>{
+  const {b,pc,run,healer,budget}=ridingWithSolara();
+  b.mountWards=[{id:"mount:horse",conditions:[{id:"beacon_of_hope",name:"Beacon of Hope",duration:8,source:pc.id,spellLevel:3}]}];
+  b.frame.focus={spellName:"beacon of hope",spellLevel:3,roundsCast:0};
+  healer.conditions.push({id:"slow",duration:-1,source:"e",name:"Slow",saveDC:20});
+  budget.used={1:4};
+  const {events}=run({kind:"advance"});
+  assert.equal(healingEvents(events).length,0);
+  assert.ok(events.some(e=>e.message?.includes("Beacon of Hope")));
+  assert.ok(!events.some(e=>e.name?.includes("Sacred Flame")));
+  assert.deepEqual(budget.used,{1:4,2:1});
+  assert.equal(b.mount.hp,13);
+  assert.equal(b.resources.features["mount:damage:horse"],0);
+});
+test("wounded party members take priority over a more badly injured mount",()=>{
+  for(const hp of [0,20]){
+    const {b,run,budget}=ridingWithSolara();
+    b.frame.hp=hp;
+    if(!hp)b.deathSaves={player:{stable:false,successes:0,failures:2}};
+    run({kind:"advance"});
+    assert.equal(b.frame.hp,hp+5);
+    assert.ok(!b.deathSaves?.player);
+    assert.equal(b.mount.hp,1);
+    assert.equal(b.resources.features["mount:damage:horse"],12);
+    assert.deepEqual(budget.used,{1:1});
+  }
+});
+test("a mount cannot draw a companion heal while parked, fallen, healthy, unseen or beyond the spell's reach",()=>{
+  for(const reason of ["parked","fallen","healthy","blind","far","silenced","spent","preview"]){
+    const {b,pc,run,healer,budget}=ridingWithSolara();
+    if(reason==="parked")b.mount.riding=false;
+    if(reason==="fallen")mountedHit(b,pc,createResolver(()=>1),1);
+    if(reason==="healthy")b.mount.hp=7;
+    if(reason==="blind"||reason==="silenced")healer.conditions.push({id:reason==="blind"?"blinded":"silenced",duration:-1,name:reason,source:"e"});
+    if(reason==="far")healer.position=at(13);
+    if(reason==="spent")budget.used=getSpellSlots("cleric",pc.level);
+    if(reason==="preview")b.rules.edition="2024";
+    const prior=structuredClone(budget.used),hp=b.mount.hp;
+    const {events}=run({kind:"advance"});
+    assert.equal(healingEvents(events).length,0,reason);
+    assert.deepEqual(budget.used,prior,reason);
+    assert.equal(b.mount.hp,hp,reason);
+  }
+});
+test("a Mage can interrupt the companion's mount heal without changing its injury or refunding the caster",()=>{
+  const {b,run,budget}=ridingWithSolara();
+  b.monsters[0].template="mage";
+  const {events}=run({kind:"advance"});
+  assert.ok(events.some(e=>e.message?.includes("Healing Word interrupted")));
+  assert.equal(healingEvents(events).length,0);
+  assert.equal(b.mount.hp,1);
+  assert.equal(b.resources.features["mount:damage:horse"],12);
+  assert.deepEqual(budget.used,{1:1});
+  assert.ok(b.spentReactions.includes("e"));
+});
+
+test("Fire Form hits a reacting mount once, recording its injuries without burning the rider",()=>{
+  for(const face of [1,20]){
+    const {b,pc}=mountReaction();
+    b.monsters[0].template="fire_elemental";
+    depart(b,pc,s=>Math.min(s,face));
+    assert.equal(b.mount.hp,face===1?13:3);
+    assert.equal(b.resources?.features["mount:damage:horse"]??0,face===1?0:10);
+    assert.equal(b.frame.hp,50);
+  }
+});
+
+test("Fire Form interrupts companion Extra Attack on a fall and applies temporary HP and Death Ward",()=>{
+  for(const ward of [false,true]){
+    const {pc,b,run}=setup();
+    const npc=innParty(pc.level).find(n=>n.class==="Fighter");
+    const id="companion-"+npc.id;
+    const ally={id,currentHp:4,temporaryHp:2,position:at(1),conditions:[]};
+    if(ward)ally.conditions.push({id:"death_ward",name:"Death Ward",source:"player",duration:20,spellLevel:4});
+    b.frame.party.push(ally);
+    b.partyResources[id]={wind:true,used:{}};
+    b.initiative.combatants.splice(1,0,{...ally,name:npc.name,type:"companion",isActive:true,maxHp:npc.maxHp});
+    b.monsters[0].template="fire_elemental";
+    b.frame.enemies[0].position=at(2);
+    run({kind:"end"});
+    const {events}=run({kind:"advance"},10);
+    assert.equal(events.filter(e=>e.kind==="attack").length,ward?2:1);
+    assert.equal(ally.temporaryHp,0);
+    assert.equal(ally.currentHp,0);
+    assert.ok(b.deathSaves[id]);
+    assert.ok(!ally.conditions.some(c=>c.id==="death_ward"));
+  }
+});

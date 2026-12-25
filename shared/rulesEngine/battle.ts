@@ -149,6 +149,7 @@ export type Battle={
   revivals?:Record<string,{round:number;turn?:string;remainingMs:number}>;
   deathSaves?:Record<string,import("../combat").DeathSaveState>;
   clawTurns?:Record<string,number>;
+  ambushed?:string[];
   regeneration?:Record<string,"pending"|"blocked">;
   sequence?:{actor:string;target:string;weapons:string[]};
   help?:{target:string;ally:string};
