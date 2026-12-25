@@ -1,5 +1,6 @@
 import {availableAntitoxin} from "@shared/rulesEngine/innAntitoxin";
-import {innHeroism,isHeroism} from "@shared/rulesEngine/innHeroism";
+import {isDarkvision} from "@shared/rulesEngine/innDarkvision";
+import {innSpellEffect} from "@shared/rulesEngine/innSpellEffects";
 import {weaponProfile} from "@shared/combatStats";
 import {inArea} from "@shared/rulesEngine/area";
 import {crossesWall,spellLight} from "@shared/rulesEngine/cover";
@@ -18,7 +19,7 @@ import {BattleLink} from "@/lib/BattleLink";
 import {approach,currentSpeed,dragCost,type Battle,type Command} from "@shared/rulesEngine/battle";
 import {QUEST_TEMPLATES as innQuests,type QuestTemplate,type ZoneTemplate,type QuestObjective,type QuestReward} from "@shared/innQuests";
 import {getSpellByName} from "@shared/data/spellRegistry";
-import {innGroundAim,nextCast,spellBudget,spellSource,projectileCount,type CastHistory} from "@shared/rulesEngine/casting";
+import {innGroundAim,nextCast,darkvisionSource,spellBudget,spellSource,projectileCount,type CastHistory} from "@shared/rulesEngine/casting";
 import {RollSharing} from "@/components/RollSharing";
 import type {StrikeResult} from "@shared/rulesEngine/strike";
 import {getRageUses} from "@shared/data/classAbilityRegistry";
@@ -28,7 +29,7 @@ import {BUFF_REGISTRY} from "@shared/data/buffRegistry";
 import {getRacialTraits} from "@shared/schema";
 import {calculateSavingThrow as heroSave} from "@shared/combatStats";
 import {hitDice} from "@shared/rulesEngine/hitDice";
-import { castTier, hourMs, restWindow, restMember, type RestClock } from "@shared/expedition";
+import { canTrance, castTier, hourMs, restWindow, restMember, type RestClock } from "@shared/expedition";
 import { useMemo, useState, useEffect, useCallback, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Link, useParams } from "wouter";
@@ -1992,6 +1993,9 @@ export default function EchoingThreshold() {
   const [triggerFeet,setTriggerFeet]=useState(10);
   const [respondToAttack,setRespondToAttack]=useState(false);
   const readyTrigger=combatState?.battleEdition==="2014"&&respondToAttack?"afterAttack" as const:undefined;
+  const canReadyWeapon=!!combatState&&!combatState.playerActionUsed&&!combatState.attacksUsed&&
+    (combatState.battleEdition==="2014"? !combatState.ready&&!active(combatState.playerConditions).has("surprised")&&
+      !(combatState.playerBonusUsed&&active(combatState.playerConditions).has("slow")):!combatState.playerHasUsedReaction);
   const [layOpen,setLayOpen]=useState(false);
   const [spendingDice,setSpendingDice]=useState(false);
   useEffect(()=>{
@@ -2029,13 +2033,15 @@ export default function EchoingThreshold() {
     }
     return {companions,spentByNpc,wakeHours:vitals?.wakeHours};
   }
-  const checkRest=(long:boolean)=>{
+  const mayTrance=!!character&&canTrance(character,rules.edition);
+  const [restChoice,setRestChoice]=useState(false);
+  const checkRest=(long:boolean,trance=false)=>{
     if(combatState||opening)return "Finish the encounter first.";
     if(expedition.hp===0)return "You need at least 1 HP. Seek aid at the inn.";
-    const wait=restWindow(expedition,long,Date.now()*GAME_TIME_SCALE).waitMinutes;
+    const wait=restWindow(expedition,long,Date.now()*GAME_TIME_SCALE,trance).waitMinutes;
     if(wait)return "Another long rest is available in "+Math.floor(wait/60)+"h "+wait%60+"m of game time.";
   };
-  const recover = (long:boolean,result:{vitals:InnVitals;clock:RestClock;resources:NonNullable<Battle["resources"]>}) => {
+  const recover = (long:boolean,result:{vitals:InnVitals;clock:RestClock;resources:NonNullable<Battle["resources"]>},trance:boolean) => {
     if (!character || combatState) return;
     const bard=Math.max(resolveCharacter(character).levels.bard??0,...partyMembers.map(npc=>
       npc.class.toLowerCase()==="bard"&&(expedition.companions["companion-"+npc.id]?.currentHp??npc.maxHp)>0?npc.level:0));
@@ -2047,7 +2053,7 @@ export default function EchoingThreshold() {
     for(const npc of partyMembers){
       const base=freshCompanion(npc,{q:0,r:0},0);
       // Only legacy allies without an Inn ledger use browser recovery.
-      if(result.vitals.allies?.[base.id])continue;
+      if(trance||result.vitals.allies?.[base.id])continue;
       const last=companions[base.id]??base;
       if(last.currentHp<=0)continue;
       const spent=spentByNpc[base.id]??0;
@@ -2069,7 +2075,7 @@ export default function EchoingThreshold() {
     void refreshLedger();
     setSpendingDice(!long&&hero.currentHp<maxHp&&hero.spent<hero.level);
   };
-  const {handleShortRest,handleLongRest}=useRestMechanics({character:character??null,edition:rules.edition,resources:expeditionResources,hp:expedition.hp,spent:expedition.spent,recover,checkRest,queryClient,toast});
+  const {handleShortRest,handleLongRest,handleTrance}=useRestMechanics({character:character??null,edition:rules.edition,resources:expeditionResources,hp:expedition.hp,spent:expedition.spent,recover,checkRest,queryClient,toast});
   const carePending=useRef(false);
   const [fieldReviving,setFieldReviving]=useState(false);
   const fieldCare=async(action:{kind:"wait"}|{kind:"rescue"}|{kind:"die";sides:number;rest:string;expected:number}|{kind:"cast";spell:string;tier:number;target?:string}|{kind:"drink";name:string})=>{
@@ -2089,6 +2095,8 @@ export default function EchoingThreshold() {
       if(action.kind==="cast"&&action.target){
         toast({title:action.spell,description:lines.find(line=>line.includes("returns to life"))??"The recruit returns with 1 HP."});
         void refreshLedger();
+      }else if(action.kind==="cast"&&isDarkvision(action.spell)){
+        toast({title:"Darkvision",description:"See up to 60 feet in ordinary darkness for 8 hours."});
       }else if(action.kind!=="rescue")toast({title:"Recovery",description:vitals.hp+" / "+calculateMaxHP(character)+" HP · "+vitals.spent+" Hit Dice spent"});
       if(action.kind==="cast"||action.kind==="drink")
         void queryClient.invalidateQueries({queryKey:["threshold-session",id]});
@@ -2104,6 +2112,19 @@ export default function EchoingThreshold() {
     if(!item)return null;
     return <Button size="sm" variant="outline" onClick={()=>void fieldCare({kind:"drink",name:item.name})}>
       Drink Antitoxin · 1 hour
+    </Button>;
+  }
+  function fieldDarkvisionButton(){
+    if(!character||combatState||opening||ledger?.active||rules.edition!=="2014"||
+      !darkvisionSource(character)||(ledger?.vitals?.hp??expedition.hp)===0)return null;
+    const {max,used,book}=spellBudget(character,"2014");
+    const listed=(book.prepared?.length?book.prepared:book.known)?.some(entry=>
+      isDarkvision((typeof entry==="string"?entry:(entry as {name?:string})?.name)??""));
+    if(!listed)return null;
+    const tier=Array.from({length:8},(_,i)=>i+2).find(t=>(max[t]??0)>(used[t]??0));
+    if(!tier)return null;
+    return <Button size="sm" variant="outline" onClick={()=>void fieldCare({kind:"cast",spell:"Darkvision",tier})}>
+      Cast Darkvision · 8 hours
     </Button>;
   }
   function fieldRevivalControls(){
@@ -5704,8 +5725,8 @@ export default function EchoingThreshold() {
       return false;
     }
     // Get spell effect data
-    const spellEffect = combatState.serverPhase&&combatState.battleEdition==="2014"&&isHeroism(spellName)?
-      innHeroism:getSpellEffect(spellName);
+    const spellEffect = (combatState.serverPhase&&combatState.battleEdition==="2014"?
+      innSpellEffect(spellName):undefined)??getSpellEffect(spellName);
     if (!spellEffect) {
       toast({ title: "Unknown Spell", description: `No data found for ${spellName}.`, variant: "destructive" });
       return false;
@@ -6082,8 +6103,8 @@ export default function EchoingThreshold() {
       case 'spell':
         // Proper spell resolution with dice, modifiers, and slot consumption
         if (inCombat && combatState) {
-          const spellEffect = combatState.serverPhase&&combatState.battleEdition==="2014"&&isHeroism(action.name)?
-            innHeroism:getSpellEffect(action.name);
+          const spellEffect = (combatState.serverPhase&&combatState.battleEdition==="2014"?
+            innSpellEffect(action.name):undefined)??getSpellEffect(action.name);
           const isHealingSpell = spellEffect?.type === 'healing';
           const isSelfSpell = spellEffect?.targetType === 'self' || spellEffect?.selfOnly;
           const isAreaSpell = !!spellEffect?.areaOfEffect;
@@ -6319,7 +6340,17 @@ export default function EchoingThreshold() {
       return (
         <>
         {reactionDialog}
-        <div className="fixed top-20 right-4 z-[80]">{fieldAntitoxinButton()}{fieldRevivalControls()}</div>
+        <div className="fixed top-20 right-4 z-[80]">{fieldAntitoxinButton()}{fieldDarkvisionButton()}{fieldRevivalControls()}</div>
+        {restChoice&&<Dialog open onOpenChange={setRestChoice}>
+          <DialogContent className="bg-stone-950 border-amber-800 text-amber-100 max-w-sm">
+            <DialogHeader>
+              <DialogTitle>Long rest</DialogTitle>
+              <DialogDescription>Choose how long the expedition stays here.</DialogDescription>
+            </DialogHeader>
+            <Button onClick={()=>{setRestChoice(false);void handleLongRest()}}>Party rest · 8 hours</Button>
+            {mayTrance&&<Button variant="outline" onClick={()=>{setRestChoice(false);void handleTrance()}}>Trance · 4 hours · hero only</Button>}
+          </DialogContent>
+        </Dialog>}
         {recoverySlots&&<Dialog open onOpenChange={open=>{if(!open)setRecoverySlots(null)}}>
           <DialogContent className="bg-stone-950 border-amber-800 text-amber-100">
             <DialogHeader><DialogTitle>Short rest · Arcane Recovery</DialogTitle>
@@ -6580,17 +6611,17 @@ export default function EchoingThreshold() {
                   disabled={turnBusy||combatState.battleEdition==="2014"&&(!combatState.walkSpeed||!!combatState.mount?.riding)||
                     combatState.playerMovementUsed>Math.ceil((combatState.walkSpeed??30)/2)}
                   onClick={()=>void playerAction({kind:"stand"})}>Stand · {Math.floor((combatState.walkSpeed??30)/2)} ft</Button>}
-              {combatState.battleEdition==="2014"&&!combatState.playerActionUsed&&!combatState.attacksUsed&&!combatState.playerHasUsedReaction&&
+              {combatState.battleEdition==="2014"&&canReadyWeapon&&
                 <label className="text-xs text-sky-200">Ready weapon
                   <select className="ml-1 bg-stone-900" value={readyTrigger??"entry"} onChange={e=>setRespondToAttack(e.target.value==="afterAttack")}>
                     <option value="entry">On entry</option><option value="afterAttack">After enemy weapon attack</option>
                   </select>
                 </label>}
-              {!combatState.playerActionUsed&&!combatState.attacksUsed&&!combatState.playerHasUsedReaction&&
+              {canReadyWeapon&&
                 <Button variant="ghost" size="sm" className="h-7 text-xs text-sky-200" disabled={turnBusy}
                   title={readyTrigger?"React after a visible enemy in reach makes a weapon attack on its turn.":"React when a visible enemy enters your reach."}
                   onClick={()=>void playerAction({kind:"ready",trigger:readyTrigger})}>Ready melee · Action</Button>}
-              {!combatState.playerActionUsed&&!combatState.attacksUsed&&!combatState.playerHasUsedReaction&&
+              {canReadyWeapon&&
                 !combatState.grip&&!combatState.wild&&weaponProfile(resolveCharacter(character).weapon).ranged&&
                 <label className="text-xs text-sky-200">{readyTrigger?"Attack within":"Enemy enters"}
                   <input aria-label="Readied shot distance in feet" type="number" min={5} step={5} max={weaponProfile(resolveCharacter(character).weapon).far}
@@ -6606,6 +6637,10 @@ export default function EchoingThreshold() {
                 </select>
                 {!!protect&&<span className="block">Uses your reaction and a separate slot against an eligible Mage Counterspell or Shield.</span>}
               </label>}
+              {combatState.battleEdition==="2014"&&combatState.playerHasUsedReaction&&
+                (canReadyWeapon||!!combatState.readyOptions?.length)&&<span className="text-xs text-amber-200">
+                  Reaction spent. Ready expires before your reaction refreshes.
+                </span>}
               {!!combatState.readyOptions?.length&&<ReadyMenu options={combatState.readyOptions} busy={turnBusy}
                 focus={combatState.playerConcentration?.spellName} submit={playerAction}/>}
               {combatState.playerConcentration&&<Button size="sm" variant="ghost" disabled={turnBusy}
@@ -6878,7 +6913,8 @@ export default function EchoingThreshold() {
             onRest={async (type) => {
               if (combatState) return;
               if (type === 'long') {
-                await handleLongRest();
+                if(mayTrance)setRestChoice(true);
+                else await handleLongRest();
               } else {
                 const wizard=resolveCharacter(character).levels.wizard;
                 if(wizard&&!expedition.features?.["arcane:recovery"]&&Object.entries(spellBudget(character,rules.edition).used)
@@ -10155,6 +10191,7 @@ export default function EchoingThreshold() {
 
         <div className="absolute bottom-4 right-4 flex flex-col gap-2">
           {fieldAntitoxinButton()}
+          {fieldDarkvisionButton()}
           {fieldRevivalControls()}
           {expedition.hp===0&&!!expedition.wakeHours&&<Button disabled={!!ledger?.active}
             onClick={()=>void fieldCare({kind:"wait"})}>Stable · Wait {expedition.wakeHours} h to wake with 1 HP</Button>}
@@ -10167,6 +10204,9 @@ export default function EchoingThreshold() {
                 }]))}));
               toast({title:"Inn rescue · house rule",description:"Fallen party members return with 1 HP. No slots or class resources restored."});
             }}>Inn rescue · return fallen allies to 1 HP</Button>}
+          {mayTrance&&<Button variant="outline" onClick={handleTrance} data-testid="button-trance">
+            Trance at Inn · 4 hours · hero only
+          </Button>}
           <Button
             variant="outline"
             className="border-amber-700 text-amber-200 hover:bg-amber-900/50"

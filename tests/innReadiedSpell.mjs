@@ -519,8 +519,40 @@ test("a delayed Ready cannot be completed in its trigger window or recycled as a
   assert.deepEqual(pc.spells.slotsUsed,{1:1});
 });
 
-test("spent reactions, incapacity and Slow after a bonus action still prevent Ready",()=>{
-  for(const alter of [b=>{b.reacted=true},b=>b.frame.conditions.push(status("stunned")),
+test("2014 Ready can spend the action after a reaction, but no release can occur in that window",()=>{
+  for(const choice of [afterAttack({kind:"ready"}),afterAttack(ready())]){
+    const b=fixture(),pc=caster();
+    b.reacted=true;
+    b.frame.focus={spellName:"Bless",spellLevel:1,roundsCast:1};
+    b.frame.conditions.push(status("bless"));
+    assert.ok(readyOptions(pc,b).some(s=>s.spell==="magic missile"));
+    act(b,choice,1,pc);
+    assert.ok(b.reacted&&b.ready&&b.frame.action);
+    assert.equal(b.frame.focus.spellName,choice.kind==="ready"?"Bless":"Readied spell");
+    if(choice.kind==="readySpell"){
+      assert.equal(canRelease(b,"e"),false);
+      assert.equal(canRelease({...b,reacted:false},"e"),true);
+      assert.ok(!b.frame.conditions.some(c=>c.id==="bless"));
+    }
+    const saved=JSON.parse(JSON.stringify(b));
+    act(saved,"end",1,pc);
+    assert.ok(saved.reacted&&saved.ready);
+    assert.ok(!saved.opportunity);
+    act(saved,"advance",1,pc);
+    assert.equal(saved.phase,"player");
+    assert.ok(!saved.opportunity&&!saved.ready&&!saved.reacted);
+    assert.equal(saved.frame.enemies[0].currentHp,50);
+    assert.equal(saved.frame.focus?.spellName,choice.kind==="ready"?"Bless":undefined);
+    assert.deepEqual(pc.spells.slotsUsed,choice.kind==="ready"?{}:{1:1});
+  }
+  const preview=fixture();
+  preview.rules.edition="2024";
+  preview.reacted=true;
+  assert.throws(()=>act(preview,{kind:"ready"}),/unavailable/i);
+});
+
+test("incapacity and Slow after a bonus action still prevent Ready",()=>{
+  for(const alter of [b=>b.frame.conditions.push(status("stunned")),
     b=>{b.frame.bonus=true;b.frame.conditions.push(status("slow"))}]){
     for(const choice of [{kind:"ready"},ready()]){
       const b=fixture(),pc=caster();

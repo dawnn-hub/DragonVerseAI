@@ -14,7 +14,7 @@ const names={
   antitoxin:"Antitoxin",
   heroism:"Heroism",death_ward:"Death Ward",protection_from_poison:"Protection from Poison",beacon_of_hope:"Beacon of Hope",
   guidance:"Guidance",resistance_cantrip:"Resistance",
-  armor_of_agathys:"Armor of Agathys",false_life:"False Life",mage_armor:"Mage Armor",see_invisibility:"See Invisibility",mirror_image:"Mirror Image",
+  armor_of_agathys:"Armor of Agathys",false_life:"False Life",mage_armor:"Mage Armor",see_invisibility:"See Invisibility",mirror_image:"Mirror Image",darkvision:"Darkvision",
   blur:"Blur",greater_invisibility:"Greater Invisibility",invisibility:"Invisibility",
   stoneskin:"Stoneskin",shield_of_faith:"Shield of Faith",bless:"Bless"
 } satisfies Record<OngoingSpell["id"],string>;
@@ -41,8 +41,9 @@ const recruits=new Set(innParty(1).map(a=>"companion-"+a.id));
 type TravelStatus=Status & {targets?:string[];temp?:number;heroismTravel?:OngoingSpell["heroism"]};
 const mountTarget=(id:string)=>typeof id==="string"&&/^mount:[a-zA-Z0-9:_ -]{1,80}$/.test(id);
 const ward=(id:string):id is "death_ward"|"protection_from_poison"=>id==="death_ward"||id==="protection_from_poison";
+const individual=(id:Id)=>ward(id)||id==="darkvision";
 function validTargets(id:Id,tier:number,targets?:string[]){
-  if(ward(id))return Number.isInteger(tier)&&tier>=(id==="death_ward"?4:2)&&tier<=9&&
+  if(individual(id))return Number.isInteger(tier)&&tier>=(id==="death_ward"?4:2)&&tier<=9&&
     (targets===undefined||Array.isArray(targets)&&targets.length===1&&(recruits.has(targets[0])||mountTarget(targets[0])));
   if(targets===undefined)return true; // Legacy self-only effect.
   const limit=id==="beacon_of_hope"?5:id==="bless"?tier+2:id==="invisibility"?tier-1:id==="heroism"?tier:1;
@@ -72,9 +73,9 @@ function wardRecipient(b:Battle,hero:Character,id:string){
 
 // False Life and Protection from Poison last an hour, or two with
 // Extended Spell. Travel carries only the remaining duration and pool.
-function validHourStatus(c:Status){
+function validHourStatus(c:Status,maxRounds=1200){
   const elapsed=c.elapsedMs??0;
-  return Number.isInteger(c.duration)&&c.duration>0&&c.duration<=1200&&
+  return Number.isInteger(c.duration)&&c.duration>0&&c.duration<=maxRounds&&
     Number.isInteger(elapsed)&&elapsed>=0&&elapsed<roundMs;
 }
 
@@ -94,6 +95,7 @@ export function leaveEffects(b:Battle,hero:Character,now:number,prior?:InnVitals
   for(const c of f.conditions){
     if(c.source!==hero.id||!known(c.id)||needsFocus(c.id)||!survives(c)||!(c.duration>0))continue;
     if(c.id==="protection_from_poison"&&(!validHourStatus(c)||!validTargets(c.id,c.spellLevel??0)))continue;
+    if(c.id==="darkvision"&&(!validHourStatus(c,9600)||!validTargets(c.id,c.spellLevel??0)))continue;
     if(c.id==="antitoxin"&&(!validHourStatus(c)||c.duration>600||c.spellLevel!==undefined))continue;
     const entry:OngoingSpell={id:c.id,spellLevel:c.spellLevel,until:now+timeLeft(c)};
     if(c.id==="mirror_image")entry.images=c.images;
@@ -108,8 +110,9 @@ export function leaveEffects(b:Battle,hero:Character,now:number,prior?:InnVitals
   for(const a of [...f.party??[],...mounts]){
     if(!recruits.has(a.id)&&!mounts.includes(a)||b.deathSaves?.[a.id]?.dead)continue;
     for(const c of a.conditions){
-      if(!ward(c.id)||c.source!==hero.id||!(c.duration>0)||!validTargets(c.id,c.spellLevel??0,[a.id]))continue;
+      if(!known(c.id)||!individual(c.id)||c.source!==hero.id||!(c.duration>0)||!validTargets(c.id,c.spellLevel??0,[a.id]))continue;
       if(c.id==="protection_from_poison"&&!validHourStatus(c))continue;
+      if(c.id==="darkvision"&&!validHourStatus(c,9600))continue;
       saved.push({id:c.id,spellLevel:c.spellLevel,until:now+timeLeft(c),targets:[a.id]});
     }
   }
@@ -117,7 +120,7 @@ export function leaveEffects(b:Battle,hero:Character,now:number,prior?:InnVitals
   // can lose the spell in combat, so never reapply its old ledger entry.
   if(prior?.ongoing)for(const c of savedEffects(prior,now)){
     const target=c.targets?.[0];
-    if(c.id==="protection_from_poison"&&target&&recruits.has(target)&&
+    if((c.id==="protection_from_poison"||c.id==="darkvision")&&target&&recruits.has(target)&&
       !f.party.some(a=>a.id===target)&&!prior.allies?.[target]?.fallen?.dead)saved.push(c);
   }
   if(!f.focus||!canFocus(f))return saved;
@@ -157,15 +160,17 @@ function savedEffects(prior:InnVitals|null|undefined,now:number){
     validTargets(c.id,c.spellLevel??0,c.targets)&&
     (c.id!=="antitoxin"||c.targets===undefined&&c.spellLevel===undefined&&Number.isSafeInteger(c.until-now)&&c.until-now<=hourMs)&&
     (c.id!=="protection_from_poison"&&c.id!=="false_life"||Number.isSafeInteger(c.until-now)&&c.until-now<=2*hourMs)&&
+    (c.id!=="darkvision"||Number.isSafeInteger(c.until-now)&&c.until-now<=16*hourMs)&&
     (!temporaryPool(c.id)||validPool(c.id,c.spellLevel,c.temp))&&
     (c.id!=="heroism"||validHeroism(c.heroism,c.until-now,c.targets)));
   // Never infer concentration from an orphan condition or choose arbitrarily
   // between two contradictory saved spells. Old non-focus records still work.
   const single=live.filter(c=>c.focus===true&&needsFocus(c.id)).length===1;
   const singlePool=live.filter(c=>temporaryPool(c.id)).length===1;
-  const uniqueWard=(entry:OngoingSpell)=>!ward(entry.id)||
+  // Darkvision castings carry independent timers and slots but project one sense.
+  const uniqueIndividual=(entry:OngoingSpell)=>!ward(entry.id)||
     live.filter(c=>c.id===entry.id&&c.targets?.[0]===entry.targets?.[0]).length===1;
-  return live.filter(uniqueWard).filter(c=>needsFocus(c.id)?single&&c.focus===true&&!!prior&&prior.hp>0&&
+  return live.filter(uniqueIndividual).filter(c=>needsFocus(c.id)?single&&c.focus===true&&!!prior&&prior.hp>0&&
     validTier(c.id,c.spellLevel):!c.focus&&(!temporaryPool(c.id)||singlePool));
 }
 
@@ -213,10 +218,11 @@ export function enterFocus(b:Battle,hero:Character,ongoing:TravelStatus[]){
       else f.conditions=f.conditions.filter(s=>s!==c);
       continue;
     }
-    if(ward(c.id)){
+    if(known(c.id)&&individual(c.id)){
       const recipient=c.targets?.[0]??"player";
       const valid=b.rules.edition==="2014"&&c.source===hero.id&&c.duration>0&&
-        (c.id!=="protection_from_poison"||validHourStatus(c))&&validTargets(c.id,c.spellLevel??0,c.targets)&&!b.deathSaves?.[recipient]?.dead;
+        (c.id!=="protection_from_poison"||validHourStatus(c))&&(c.id!=="darkvision"||validHourStatus(c,9600))&&
+        validTargets(c.id,c.spellLevel??0,c.targets)&&!b.deathSaves?.[recipient]?.dead;
       delete c.targets;
       if(!valid||recipient!=="player")f.conditions=f.conditions.filter(s=>s!==c);
       if(valid&&available(recipient))applyMountWard(b,recipient,c);

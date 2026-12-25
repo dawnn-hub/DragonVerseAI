@@ -1,4 +1,4 @@
-import {innHeroism,isHeroism} from "@shared/rulesEngine/innHeroism";
+import {innSpellEffect} from "@shared/rulesEngine/innSpellEffects";
 import {lifeSpellSource,withLifeSpells} from "@shared/rulesEngine/lifeSpells";
 import {innGroundAim} from "@shared/rulesEngine/casting";
 import { useState } from 'react';
@@ -112,14 +112,14 @@ const SCHOOL_COLORS: Record<string, string> = {
   transmutation: 'text-amber-400 bg-amber-900/30',
 };
 
-function getSpellSchool(spellName: string): string {
+function getSpellSchool(spellName: string,innAreas=false): string {
   const slug = spellName.toLowerCase().replace(/\s+/g, '-');
-  const effect = SPELL_EFFECTS[slug];
+  const effect = (innAreas?innSpellEffect(spellName):undefined)??SPELL_EFFECTS[slug];
   return effect?.school || 'evocation';
 }
 
 function getSpellDetails(spellName: string,innAreas=false) {
-  return innAreas&&isHeroism(spellName)?innHeroism:getSpellEffect(spellName);
+  return (innAreas?innSpellEffect(spellName):undefined)??getSpellEffect(spellName);
 }
 
 function requiresTarget(spellName: string,innAreas=false): boolean {
@@ -331,7 +331,7 @@ export function SpellPanel({
                   {isExpanded && (
                     <div className="pl-6 pr-2 pb-2 space-y-1">
                       {levelSpells.map((spell) => {
-                        const school = spell.school || getSpellSchool(spell.name);
+                        const school = spell.school || getSpellSchool(spell.name,innAreas);
                         const SchoolIcon = SCHOOL_ICONS[school] || Wand2;
                         const colorClass = SCHOOL_COLORS[school] || 'text-purple-400 bg-purple-900/30';
                         const needsTarget = requiresTarget(spell.name,innAreas);

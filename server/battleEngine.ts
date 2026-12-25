@@ -25,7 +25,7 @@ import {warOptions,readySpell,readyOptions,cancelReadiedSpell} from "./readiedSp
 import {mageShield} from "./counterspell";
 import {cleanupZone,escapeZone,checkWitchBolt,moveZone,zoneEnter,zoneStart} from "./spellZones";
 import {completeCast,hasInvocation,stopFocus} from "./battleSpells";
-import {determineSurprise} from "./ambush";
+import {markOpeningSurprise,previewSurprise,rollAmbush} from "./ambush";
 import {spendAmmunition} from "./ammunition";
 import {innMenu,runFeature} from "./innFeatures";
 import {primalAllowed,primalAfterStrike,primalCleanup} from "./primalFeatures";
@@ -143,9 +143,12 @@ export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["
   requireRule(hp>0,"Get help at the inn before starting a battle");
   const raised=(id:string)=>input.rules.edition==="2014"?
     validRevivalPenalty(travel?.allies?.[id]?.revivalPenalty):0;
-  let ambushStealth:readonly number[]|undefined;
-  const surprised=encounter.socket.spawnPattern==="ambush"?
-    determineSurprise(hero,input,encounter.enemies,roller,checks=>{ambushStealth=checks},raised):new Set<string>();
+  // Preserve encounter order. Two observers may rely on different senses
+  // against the same foe. Neither needs another Stealth roll.
+  const ambushStealth=encounter.socket.spawnPattern==="ambush"?rollAmbush(encounter.enemies,roller):undefined;
+  const surpriseTraceAt=roller.events.length;
+  const surprised=ambushStealth?.length&&input.rules.edition==="2024"?
+    previewSurprise(hero,input.party,ambushStealth,roller.events):new Set<string>();
   const combatants:Battle["initiative"]["combatants"]=[];
   function add(id:string,name:string,type:"player"|"enemy"|"companion",dex:number,position:Hex,currentHp:number,maxHp:number){
     requireRule(!combatants.some(c=>c.id===id),"Duplicate actor");
@@ -162,8 +165,6 @@ export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["
     const initiative=roller.roll(name+" · Initiative"+label+(penalty?" · Raise Dead −"+penalty:""),20,mode==="sum"?1:2,dexMod+bonus-penalty,mode).total;
     combatants.push({id,name,type,dexMod,initiative,position,currentHp,maxHp,isActive:currentHp>0,hasActed:false,hasMoved:false});
     const conditions:Battle["frame"]["conditions"]=[];
-    if(input.rules.edition==="2014"&&surprised.has(id))
-      conditions.push({id:"surprised",name:"Surprised",duration:1,source:"Ambush"});
     if(penalty)conditions.push({id:"raise_dead",name:"Raise Dead · −"+penalty,duration:-1,
       source:"inn-revival",revivalPenalty:penalty});
     return {id,position,currentHp,temporaryHp:0,conditions};
@@ -261,6 +262,13 @@ export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["
   if(travel?.weaponEffect)enterWeapon(battle,travel.weaponEffect,travel.now,roller.events);
   if(travel?.zoneEffect&&!travel.pack&&!ongoing.some(c=>c.id==="guidance"))
     enterZone(battle,hero.id,travel.zoneEffect,travel.now,roller);
+  if(input.rules.edition==="2014"&&ambushStealth?.length){
+    // Sense checks need loaded conditions and actual spawn positions.
+    // In 2014 surprise does not modify initiative or consume another die.
+    const surpriseEvents:typeof roller.events=[];
+    markOpeningSurprise(battle,hero,input.party,ambushStealth,surpriseEvents,raised);
+    roller.events.splice(surpriseTraceAt,0,...surpriseEvents);
+  }
   if(input.rules.edition==="2014"&&travel?.pack)
     enterSummons(battle,ground,travel.pack,travel.now,roller,ambushStealth,hero.id);
   syncCourage(battle,hero);
@@ -477,7 +485,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
         events=r.events;
       }else if(c.kind==="ready"){
         requireRule(!b.ready,"Already holding a readied action");
-        requireRule(!f.action&&!b.slots&&playerCanReady(b),"Action or reaction already spent or unavailable");
+        requireRule(!f.action&&!b.slots&&playerCanReady(b),"Ready action unavailable");
         const {name,reach}=c.range?rangedTrigger(b,hero,c.range):reactionWeapon(b,hero);
         requireRule(!c.trigger||b.rules.edition==="2014","This trigger requires 2014 rules");
         b.ready={weapon:name,reach,...(c.trigger?{trigger:c.trigger}:{}),...(c.range?{ranged:true}:{})};
@@ -621,7 +629,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
     log("Slow · another action taken, "+pendingCast.command.spell+" wasted");
   }
   if(b.ready?.spell&&f.focus?.spellName!=="Readied spell")delete b.ready;
-  if(b.reacted||!f.hp||cannotAct(active(f.conditions))||closed){
+  if((b.rules.edition!=="2014"&&b.reacted)||!f.hp||cannotAct(active(f.conditions))||closed){
     if(b.ready?.spell)cancelReadiedSpell(b);
     delete b.ready;
   }

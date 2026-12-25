@@ -15,24 +15,97 @@ function fixture(template="goblin"){
     initiative:{currentIndex:0,combatants:[{id:"player",type:"player",name:hero.name,initiative:22,isActive:true},
       {id:"e",type:"enemy",name:def.name,initiative:10,isActive:true}]}};
 }
-import {determineSurprise} from "../server/ambush.ts";
+import {markOpeningSurprise,previewSurprise,rollAmbush} from "../server/ambush.ts";
 import {createResolver} from "../shared/rulesEngine/resolution.ts";
 import {initiativeRules} from "../shared/combatStats.ts";
 import {command} from "../shared/rulesEngine/battle.ts";
 test("ambush compares individual passive Perception to every threat",()=>{
-  const input={party:[{class:"fighter",id:"ally",name:"Fighter",level:1,currentHp:10}],rules:{edition:"2014"}};
+  const party=[{class:"fighter",id:"ally",name:"Fighter",level:1,currentHp:10}];
   const foes=[{monsterId:"goblin"},{monsterId:"goblin"}];
   const alert={...hero,classFeatures:{feats:["Alert"]}};
-  const ambush=(h,roll)=>[...determineSurprise(h,input,foes,createResolver(roll))];
+  const ambush=(h,roll)=>{
+    const b=fixture(),enemy=b.frame.enemies[0];
+    b.frame.party=[{id:"ally",position:{q:0,r:1},conditions:[],currentHp:10}];
+    b.frame.enemies.push({...enemy,id:"second",position:{q:2,r:0}});
+    markOpeningSurprise(b,h,party,rollAmbush(foes,createResolver(roll)),[],()=>0);
+    return [b.frame.conditions.some(c=>c.id==="surprised")?"player":undefined,
+      b.frame.party[0].conditions.some(c=>c.id==="surprised")?"ally":undefined].filter(Boolean);
+  };
   assert.deepEqual(ambush(hero,()=>18),["player","ally"]);
   assert.deepEqual(ambush(alert,()=>18),["ally"]);
   assert.deepEqual(ambush({...hero,wis:20,skills:{perception:{expertise:true}}},()=>13),["ally"]);
   const faces=[18,1];
   assert.deepEqual(ambush(hero,()=>faces.shift()),[]);
-  input.rules.edition="2024";
-  assert.deepEqual(ambush(alert,()=>18),["player","ally"]);
+  assert.deepEqual([...previewSurprise(alert,party,rollAmbush(foes,createResolver(()=>18)),[])],["player","ally"]);
   assert.equal(initiativeRules(alert,"2024",true).mode,"low");
   assert.equal(initiativeRules({...hero,class:"barbarian"},"2024",true).mode,"sum");
+});
+
+const hasSurprise=actor=>actor.conditions.some(c=>c.id==="surprised");
+test("opening ambush evaluates each threat and recruit against its own sight or hearing",()=>{
+  const b=fixture(),target=b.frame.enemies[0];
+  target.position.q=4;
+  b.sight={q:0,r:0,rows:["..#....","......."]};
+  const recruit={id:"companion-thrain-ironforge",position:{q:4,r:1},conditions:[],currentHp:12,temporaryHp:0};
+  b.frame.party=[recruit];
+  const second={...target,id:"other",position:{q:5,r:1}};
+  b.frame.enemies.push(second);
+  const inputs=[{id:recruit.id,name:"Thrain",class:"fighter",level:1,currentHp:12}];
+  const events=[];
+  const run=()=>markOpeningSurprise(b,hero,inputs,[3,20],events,()=>0);
+  run();
+  assert.equal(hasSurprise({conditions:b.frame.conditions}),true);
+  assert.equal(hasSurprise(recruit),false);
+  assert.match(events[0].message,/no sensory cue · surprised|passive Perception 10 \(sight\) · surprised/);
+  assert.match(events[1].message,/hearing.*spotted the ambush/);
+});
+
+test("opening sunlight lowers visual passive only, and darkness and deafness can remove the last cue",()=>{
+  const drow={...hero,race:"elf",subrace:"dark-elf"};
+  for(const [label,q,light,deafened,expected] of [
+    ["sunlight at a distance",4,"day",false,true],
+    ["nearby hearing in sunlight",2,"day",false,false],
+    ["nearby without hearing in sunlight",2,"day",true,true],
+    ["clear sight without direct sun",4,"night",false,false],
+    ["darkvision uses dim sight",4,"darkvision",false,true],
+    ["sound without vision",2,"dark",false,false],
+    ["neither sound nor sight",2,"dark",true,true]
+  ]){
+    const b=fixture();
+    b.sight={q:0,r:0,rows:["........."]};
+    if(light==="darkvision"||light==="dark")
+      b.sight.dark={playerRange:light==="darkvision"?120:0,lights:[]};
+    b.dayClockAtStart=(light==="day"?12:23)*3600000;
+    b.frame.enemies[0].position.q=q;
+    if(deafened)b.frame.conditions.push({id:"deafened",duration:1,source:"test"});
+    markOpeningSurprise(b,drow,[],[8],[],()=>0);
+    assert.equal(hasSurprise({conditions:b.frame.conditions}),expected,label);
+  }
+});
+
+test("opening Blindsight detects a foe without sight or sound, and poison only reduces passive once",()=>{
+  for(const poisoned of [false,true]){
+    const b=fixture();
+    b.sight={q:0,r:0,rows:["....."],dark:{playerRange:0,lights:[]},playerBlindsight:15};
+    b.frame.enemies[0].position.q=3;
+    b.frame.conditions=[{id:"blinded",duration:1,source:"test"},{id:"deafened",duration:1,source:"test"}];
+    if(poisoned)b.frame.conditions.push({id:"poisoned",duration:1,source:"test"});
+    markOpeningSurprise(b,hero,[],[8],[],()=>0);
+    assert.equal(hasSurprise({conditions:b.frame.conditions}),poisoned);
+  }
+});
+
+test("an attuned Robe of Eyes can cancel both glare and poison on an opening visual check",()=>{
+  const pc={...hero,race:"drow"};
+  for(const robe of [false,true]){
+    const b=fixture();
+    b.dayClockAtStart=12*3600000;
+    b.sight={q:0,r:0,rows:["....."],...(robe?{playerSeeInvisible:120}:{})};
+    b.frame.conditions=[{id:"poisoned",duration:1,source:"test"}];
+    b.frame.enemies[0].position.q=4;
+    markOpeningSurprise(b,pc,[],[8],[],()=>0);
+    assert.equal(hasSurprise({conditions:b.frame.conditions}),!robe);
+  }
 });
 const archer=()=>({...hero,inventory:[{name:"Longbow",type:"weapon",equipped:true},{name:"Arrows",type:"ammo",quantity:2}]});
 function ready(pc){
@@ -80,8 +153,14 @@ test("the generated socket determines surprise before initiative, with no player
       patterns.add(pattern);
       const input={quest:template.id,zone,salt,levels:[1],hp:10,encounter:enc.id,
         origin:enc.hexPosition,rules:{edition:"2014",flanking:false,autoDodge:false},party:[]};
-      const {battle}=createBattle(pc,input,()=>20);
+      const {battle,events}=createBattle(pc,input,()=>20);
       assert.equal(battle.frame.conditions.some(c=>c.id==="surprised"),pattern==="ambush");
+      const initiative=events.findIndex(e=>e.name?.startsWith("Hero · Initiative"));
+      if(pattern==="ambush"){
+        const mark=events.findIndex(e=>e.message?.endsWith(" · surprised"));
+        assert.ok(mark>0&&mark<initiative);
+        assert.ok(events.slice(0,mark).every(e=>e.name?.endsWith("Ambush Stealth")));
+      }else assert.equal(initiative,0);
       input.rules.edition="2024";
       const modern=createBattle(pc,input,()=>20);
       assert.equal(modern.battle.frame.conditions.length,0);
@@ -388,13 +467,21 @@ test("Sentinel can kill a multiattacker after the first hit without rolling back
   assert.equal(b.phase,"won");
 });
 test("a passed readied attack can yield to Sentinel on the same trigger without rerolling that attack",()=>{
-  const {b,run}=protect();
+  const {b,pc,run}=protect();
   run({kind:"ready",trigger:"afterAttack"});run("end");run("advance");
   assert.ok(b.opportunity.readied&&!b.opportunity.sentinel);
   assert.equal(attacksIn(run(passAttack)).length,0);
   assert.ok(b.opportunity.sentinel&&!b.opportunity.readied&&b.ready);
-  run(retaliate);
-  assert.ok(!b.ready&&!b.opportunity&&b.reacted);
+  const saved=JSON.parse(JSON.stringify(b));
+  const remaining=b.sequence.weapons.length;
+  const resumed=run(retaliate);
+  assert.deepEqual(advanceBattle(saved,road,pc,retaliate,()=>1).events,resumed);
+  assert.equal(attacksIn(resumed).length,1+remaining);
+  assert.ok(b.ready&&!b.opportunity&&b.reacted);
+  assert.throws(()=>run(retaliate));
+  run("advance");
+  assert.equal(b.phase,"player");
+  assert.ok(!b.ready&&!b.opportunity&&!b.reacted);
 });
 test("Sentinel rechecks the sheet and adjacency, blocks denial conditions, and only watches attacks against others",()=>{
   for(const mode of ["absent","spent","no_reactions","slow","charmed","distance","self","preview","stale","staleRange"]){

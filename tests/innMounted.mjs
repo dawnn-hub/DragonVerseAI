@@ -1926,3 +1926,48 @@ test("a falling controlled mount and rider leave an occupied transit hex without
   };
   assert.deepEqual(JSON.parse(JSON.stringify(cross(saved))),JSON.parse(JSON.stringify(cross(b))));
 });
+
+test("2014 Mounted Combatant gives melee spell attacks advantage against smaller creatures only",()=>{
+  for(const [spell,feat,monster,mounted,expected] of [
+    ["Shocking Grasp",true,"goblin",true,2],
+    ["Shocking Grasp",false,"goblin",true,1],
+    ["Shocking Grasp",true,"ogre",true,1],
+    ["Shocking Grasp",true,"goblin",false,1],
+    ["Fire Bolt",true,"goblin",true,1]
+  ]){
+    const {b,pc,run}=setup();
+    pc.class="wizard";
+    pc.int=16;
+    pc.spells={cantripsKnown:[spell]};
+    if(feat)pc.classFeatures={feats:["Mounted Combatant"]};
+    b.monsters[0].template=monster;
+    b.frame.enemies[0].position=at(spell==="Fire Bolt"?2:1);
+    if(mounted)run(mount);
+    const receipt=run({kind:"cast",spell,tier:0,target:"e"},12);
+    const attack=receipt.events.find(event=>event.kind==="roll"&&event.sides===20);
+    assert.equal(attack.faces.length,expected,JSON.stringify({spell,feat,monster,mounted}));
+    assert.equal(attack.name.includes("Mounted Combatant"),expected===2);
+  }
+});
+
+test("the rider's Spiritual Weapon and Flurry of Blows get the melee benefit",()=>{
+  const cleric=setup();
+  cleric.pc.class="cleric";
+  cleric.pc.wis=18;
+  cleric.pc.spells={prepared:["Spiritual Weapon"],slotsUsed:{}};
+  cleric.pc.classFeatures={feats:["Mounted Combatant"]};
+  cleric.b.frame.enemies[0].position=at(4);
+  cleric.run(mount);
+  const weapon=cleric.run({kind:"cast",spell:"Spiritual Weapon",tier:2,center:at(3),target:"e"},12);
+  assert.equal(weapon.events.find(event=>event.kind==="roll"&&event.sides===20)?.faces.length,2);
+
+  const monk=setup();
+  monk.pc.class="monk";
+  monk.pc.classFeatures={feats:["Mounted Combatant"]};
+  monk.b.frame.enemies[0].position=at(1);
+  monk.run(mount);
+  monk.run({kind:"strike",target:"e"},12);
+  monk.run({kind:"strike",target:"e"},12);
+  const unarmed=monk.run({kind:"feature",id:"primal:flurry:e"},12);
+  assert.equal(unarmed.events.find(event=>event.kind==="roll"&&event.sides===20)?.faces.length,2);
+});

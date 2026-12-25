@@ -1,6 +1,7 @@
 import {isAntitoxin} from "./innAntitoxin";
 import {venomParalyzes,activeVenom} from "./venomLedger";
-import {enterEffects,revealInField} from "./innOngoing";
+import {enterEffects,leaveEffects,revealInField} from "./innOngoing";
+import {isDarkvision} from "@shared/rulesEngine/innDarkvision";
 import {wearsPeriapt} from "./innWoundClosure";
 import {clearDrain,drainedMaximum,waitForRecovery} from "./partyRecovery";
 import {innParty} from "@shared/innParty";
@@ -115,8 +116,11 @@ function raiseDead(hero:Character,v:InnVitals,action:CareCast,edition:"2014"|"20
 export function care(hero:Character,v:InnVitals,input:z.infer<typeof careRequest>,die:Die,now?:number):CareReceipt{
   const {action,edition}=input;
   const antitoxin=action.kind==="drink"&&isAntitoxin(action.name);
+  const nightSight=action.kind==="cast"&&isDarkvision(action.spell);
   if(antitoxin&&(edition!=="2014"||now===undefined))
     throw new RangeError("Antitoxin needs the 2014 expedition clock");
+  if(nightSight&&(edition!=="2014"||now===undefined||action.target!==undefined))
+    throw new RangeError("Field Darkvision needs the 2014 expedition clock and targets yourself");
   const raising=action.kind==="cast"&&/^raise[-_ ]+dead$/i.test(action.spell.trim());
   const reviving=action.kind==="cast"&&/^revivify$/i.test(action.spell.trim());
   const sheet=resolveCharacter(hero),base=calculateMaxHP(sheet.hero);
@@ -146,7 +150,7 @@ export function care(hero:Character,v:InnVitals,input:z.infer<typeof careRequest
   }
   if(!maxHp)throw new RangeError("Seek aid at the Inn.");
   if(action.kind==="wait")return {vitals:waitForRecovery(v),events:[]};
-  if(!v.hp||!reviving&&!raising&&!antitoxin&&v.hp>=maxHp)throw new RangeError(v.hp?"Already at full health":"Seek aid at the Inn.");
+  if(!v.hp||!reviving&&!raising&&!antitoxin&&!nightSight&&v.hp>=maxHp)throw new RangeError(v.hp?"Already at full health":"Seek aid at the Inn.");
   if(edition==="2014"&&(action.kind==="cast"||action.kind==="drink")&&
      activeVenom(v.venom?.player,now??0)&&venomParalyzes(hero))
     throw new RangeError("Paralyzed by spider venom. Rest before taking an action.");
@@ -180,7 +184,7 @@ export function care(hero:Character,v:InnVitals,input:z.infer<typeof careRequest
     // successful recovery during this same rest, even across a reload.
     return {vitals:{...v,...dieLedger(pools),hp:next.currentHp,spent:next.spent,song:next.currentHp>v.hp?0:v.song??0},events:r.events};
   }
-  if(action.kind==="cast"&&!reviving&&(action.target!==undefined||getSpellEffect(action.spell)?.type!=="healing"))
+  if(action.kind==="cast"&&!reviving&&!nightSight&&(action.target!==undefined||getSpellEffect(action.spell)?.type!=="healing"))
     throw new RangeError("Choose a healing spell for yourself");
   // Reuse spell authorization and spending from combat. In field care the
   // hero tends a body already in the expedition ledger at touch distance.
@@ -223,6 +227,12 @@ export function care(hero:Character,v:InnVitals,input:z.infer<typeof careRequest
     return {vitals:{...v,ongoing:activeEffects},events,updatedTravel:true};
   }
   if(action.kind==="cast")hero.spells=caster.spells;
+  if(nightSight){
+    const activeEffects=[...v.ongoing??[]];
+    const effect=leaveEffects(b,hero,now!).find(status=>status.id==="darkvision");
+    if(effect)activeEffects.push(effect);
+    return {vitals:{...v,ongoing:activeEffects},events,updatedTravel:true};
+  }
   return {vitals:{...(v.allies?{allies:v.allies}:{}),...(v.drain?{drain:v.drain}:{}),hp:b.frame.hp,spent:v.spent,...dieLedger(hitDice(hero,v))},events};
 }
 

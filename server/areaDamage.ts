@@ -4,11 +4,12 @@ import {mountedArea,mountActor,mountId} from "./mounted";
 import {summonSave} from "./summons";
 import {footprint,igniteWeb} from "./zoneRestraints";
 import {zoneEnter} from "./spellZones";
+import {canEnterWater,fireFormStep,hasFireForm} from "./fireForm";
 import {getHexNeighbors,hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {getAbilityMod,getProficiencyBonus,calculateSavingThrow} from "@shared/combatStats";
 import {NPC_CLASS_TEMPLATES,getScaledAbilityScores} from "@shared/npcCompanions";
 import {dangerSense} from "@shared/rulesEngine/abilities";
-import {key,type Battle} from "@shared/rulesEngine/battle";
+import {key,stillFighting,type Battle} from "@shared/rulesEngine/battle";
 import {resolveCharacter} from "@shared/rulesEngine/character";
 import {coverBetween} from "@shared/rulesEngine/cover";
 import {poisonSaveAdvantage,type createResolver,type Part} from "@shared/rulesEngine/resolution";
@@ -127,12 +128,14 @@ export function thunderwavePush(b:Battle,terrain:Record<string,number>,pushed:Se
   // Even a mount that saved can prevent a nearer target from moving.
   const beast=mountActor(b,true);
   if(beast&&!b.mount!.riding)actors.push(beast);
-  const occupied=new Set([key(origin),...actors.map(a=>key(a.position))]);
   const targets=actors.filter(a=>pushed.has(a.id)).sort((a,c)=>
     hexDistance(c.position,origin)-hexDistance(a.position,origin)||(a.id<c.id?-1:a.id>c.id?1:0));
   for(const a of targets){
     const start=a.position,d=hexDistance(origin,start);
     if(!d)continue;
+    const fire=hasFireForm(b,a.id);
+    const blockers=fire?b.frame.enemies.filter(enemy=>stillFighting(b,enemy)):actors;
+    const occupied=(cell:Hex)=>blockers.some(other=>other.id!==a.id&&key(other.position)===key(cell));
     let moved=0;
     for(let i=1;i<=2;i++){
       // Nearest hex to the extension of this particular caster-target ray.
@@ -145,11 +148,9 @@ export function thunderwavePush(b:Battle,terrain:Record<string,number>,pushed:Se
       };
       const next=getHexNeighbors(a.position.q,a.position.r)
         .filter(p=>hexDistance(origin,p)===d+i).sort((u,v)=>error(u)-error(v))[0];
-      if(!next||!terrain[key(next)]||occupied.has(key(next))||crossesForce(b,a.position,next))break;
-      occupied.delete(key(a.position));
+      if(!next||!terrain[key(next)]&&!canEnterWater(b,a.id,next)||occupied(next)||crossesForce(b,a.position,next))break;
       const prior=a.position;
       a.position=next;
-      occupied.add(key(next));
       moved+=5;
       if(a===beast){
         // The mount actor is a projection. Zone damage reads the saved mount.
@@ -158,6 +159,10 @@ export function thunderwavePush(b:Battle,terrain:Record<string,number>,pushed:Se
         if(zone?.name==="web"&&!footprint(zone,next))delete zone.boundMount;
       }
       zoneEnter(b,hero,r,a.id,prior);
+      if(fire){
+        fireFormStep(b,hero,a,prior,r);
+        if(!a.currentHp)break;
+      }
       if(a===beast&&!b.mount!.hp)break;
     }
     const label=a===beast?b.mount!.name:b.initiative.combatants.find(t=>t.id===a.id)?.name??a.id;

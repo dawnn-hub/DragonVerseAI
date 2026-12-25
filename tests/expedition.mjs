@@ -81,7 +81,7 @@ for(const [target,required,densities] of [["Giant Spider",8,["low","medium","hig
   assert.ok(matches>=required);
 }
 
-const {hourMs,restWindow}=await import("../shared/expedition.ts");
+const {canTrance,hourMs,restWindow}=await import("../shared/expedition.ts");
 assert.equal(restMember({...hurt,currentHp:0},true).currentHp,0);
 assert.equal(restMember({...hurt,spent:4},true,()=>0,"2024").spent,0);
 const night=restWindow({},true,0);
@@ -91,3 +91,16 @@ const breakTime=restWindow(night,false,0);
 assert.equal(restWindow(breakTime,true,0).waitMinutes,900);
 assert.equal(restWindow(breakTime,true,15*hourMs).waitMinutes,0);
 console.log("Rest timing, zero HP and edition-specific Hit Dice passed");
+
+const elf={race:"elf",subrace:"dark-elf"};
+assert.equal(canTrance(elf,"2014"),true);
+assert.equal(canTrance(elf,"2024"),false);
+assert.equal(canTrance({race:"half-elf"},"2014"),false);
+assert.equal(canTrance({race:"human"},"2014"),false);
+const firstTrance=restWindow({},true,0,true);
+assert.equal(firstTrance.elapsedHours,4);
+assert.equal(firstTrance.lastLongEnd,4*hourMs);
+assert.equal(restWindow(firstTrance,true,0,true).waitMinutes,1200);
+assert.equal(restWindow(firstTrance,true,19*hourMs,true).waitMinutes,60);
+assert.equal(restWindow(firstTrance,true,20*hourMs,true).lastLongEnd,28*hourMs);
+assert.equal(restWindow(firstTrance,true,16*hourMs).lastLongEnd,28*hourMs);

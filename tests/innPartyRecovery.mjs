@@ -4,7 +4,7 @@ import test from "node:test";
 import {advanceBattle} from "../server/battleEngine.ts";
 import {fall} from "../server/actorTurns.ts";
 import {createResolver} from "../shared/rulesEngine/resolution.ts";
-import {partyBudget,finishSaves,recordParty,restoreParty,restAllies,waitForRecovery} from "../server/partyRecovery.ts";
+import {partyBudget,finishSaves,recordParty,restoreParty,restAllies,waitForRecovery,waitThroughTrance} from "../server/partyRecovery.ts";
 import {care,restVitals} from "../server/innVitals.ts";
 import {innParty} from "../shared/innParty.ts";
 
@@ -640,4 +640,19 @@ test("Raise Dead penalizes attack, saving throw, death save and Medicine, then r
     restAllies(hero,ledger,true,"2014",noDie);
     assert.equal(ledger.allies[ally.id].revivalPenalty,value);
   }
+});
+
+test("a hero's Trance lets a stable recruit wake without restoring other party resources",()=>{
+  const guard={hp:6,spent:2,used:{},wind:true,revivalPenalty:4};
+  const mage={hp:0,spent:4,used:{2:1},wind:false,fallen:stable,wakeHours:3};
+  const before={hp:6,spent:4,allies:{[id(fighter)]:guard,[id(wizard)]:mage},drain:{[id(fighter)]:3}};
+  const v=restVitals(hero,before,true,"2014","trance");
+  assert.equal(v.spent,0);
+  assert.equal(v.hp,restVitals(hero,{hp:1,spent:0},true,"2014","normal").hp);
+  const events=waitThroughTrance(hero,v);
+  assert.deepEqual(v.allies[id(fighter)],guard);
+  assert.deepEqual(v.allies[id(wizard)],{hp:1,spent:4,used:{2:1},wind:false});
+  assert.equal(v.drain[id(fighter)],3);
+  assert.equal(before.allies[id(wizard)].hp,0);
+  assert.equal(events[0].message,wizard.name+" wakes with 1 HP.");
 });

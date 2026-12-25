@@ -1,17 +1,19 @@
 import {getHexNeighbors,hexDistance,type CombatPosition as Hex} from "../combatAI";
 import type {HexCell,ObjectType} from "../mapEngine";
 import type {Battle,ForceWall} from "./battle";
+import {darkvisionRange} from "./innDarkvision";
 
 export type Cover=0|2|5|"total";
 type Obscurity={center:Hex;name:string;tier:number};
-export type SightMap={carriedLight?:number;carriedBright?:number;obscurity?:Obscurity;devilsSight?:boolean;playerTruesight?:boolean;playerTrueRange?:number;playerSeeInvisible?:number;q:number;r:number;rows:string[];voidCenter?:Hex;playerBlindsight?:number;dark?:{playerRange:number;lights:(Hex&{radius:number;bright?:number})[]}};
+export type SightMap={carriedLight?:number;carriedBright?:number;obscurity?:Obscurity;devilsSight?:boolean;playerTruesight?:boolean;playerTrueRange?:number;playerSeeInvisible?:number;q:number;r:number;rows:string[];voidCenter?:Hex;playerBlindsight?:number;dark?:{playerRange:number;nightGoggles?:true;lights:(Hex&{radius:number;bright?:number})[]}};
 const barriers=new Set<ObjectType>(["boulder","ruins_wall","tent","shipwreck"]);
 const thick=new Set<ObjectType>(["tree_oak","tree_pine","rock_large","ruins_pillar","cave_stalagmite","statue","wagon"]);
 const low=new Set<ObjectType>(["tree_dead","rock_small","barrel","crate","well","altar","chest","cave_crystal"]);
+const water="~";
 
 // Store one character per tile. Water can block walking without blocking sight.
 // Coordinates in the snapshot are relative to the encounter's origin.
-export function sightMap(cells:Iterable<Pick<HexCell,"q"|"r"|"object"|"isWalkable">>,origin:Hex):SightMap{
+export function sightMap(cells:Iterable<Pick<HexCell,"q"|"r"|"object"|"isWalkable">&Partial<Pick<HexCell,"isWater">>>,origin:Hex):SightMap{
   const tiles=Array.from(cells);
   let q=Infinity,r=Infinity,right=-Infinity,bottom=-Infinity;
   for(const h of tiles){
@@ -21,7 +23,8 @@ export function sightMap(cells:Iterable<Pick<HexCell,"q"|"r"|"object"|"isWalkabl
   const rows=Array.from({length:bottom-r+1},()=>Array<string>(right-q+1).fill("."));
   for(const h of tiles){
     const o=h.object;
-    rows[h.r-r][h.q-q]=barriers.has(o)||o==="door"&&!h.isWalkable?"#":thick.has(o)?"5":low.has(o)?"2":".";
+    rows[h.r-r][h.q-q]=barriers.has(o)||o==="door"&&!h.isWalkable?"#":thick.has(o)?"5":low.has(o)?"2":
+      h.isWater&&o!=="bridge"?water:".";
   }
   return {q:q-origin.q,r:r-origin.r,rows:rows.map(row=>row.join(""))};
 }
@@ -32,6 +35,19 @@ function tile(map:SightMap|undefined,q:number,r:number){
 
 export function solidBarrier(map:SightMap|undefined,position:Hex){
   return tile(map,position.q,position.r)==="#";
+}
+
+export function openWater(map:SightMap|undefined,position:Hex){
+  return tile(map,position.q,position.r)===water;
+}
+
+export function waterHexes(map:SightMap|undefined):Hex[]{
+  if(!map)return [];
+  const cells:Hex[]=[];
+  map.rows.forEach((row,r)=>{
+    for(let q=row.indexOf(water);q>=0;q=row.indexOf(water,q+1))cells.push({q:map.q+q,r:map.r+r});
+  });
+  return cells;
 }
 function round(q:number,r:number){
   const s=-q-r;
@@ -269,10 +285,12 @@ export function spellLight(b:Pick<Battle,"sight"|"spellZone"|"frame"|"wild"|"rul
   // The two supported 2014 wolf forms lack special senses. Equipment
   // melds while transformed. Preserve the real map for reversion.
   const base=b.wild&&b.sight?{...b.sight,playerBlindsight:0,playerTrueRange:0,playerSeeInvisible:0,
-    dark:b.sight.dark&&{...b.sight.dark,playerRange:0}}:b.sight,z=b.spellZone;
+    dark:b.sight.dark&&{...b.sight.dark,playerRange:0,nightGoggles:undefined}}:b.sight,z=b.spellZone;
   let map=base&&b.frame.conditions?.some(s=>s.duration!==0&&s.id==="truesight")?{...base,playerTruesight:true}:base;
   if(!map)return;
   if(map.dark&&b.rules?.edition==="2014"){
+    const range=darkvisionRange(b.frame.conditions,map.dark.playerRange,map.dark.nightGoggles);
+    if(range!==map.dark.playerRange)map={...map,dark:{...map.dark,playerRange:range}};
     // Rebuild from live positions for each visibility query. Copies contain
     // only coordinates and radius, never condition or inventory references.
     const sources:(Hex&{radius:number;bright:number})[]=[];
@@ -289,7 +307,7 @@ export function spellLight(b:Pick<Battle,"sight"|"spellZone"|"frame"|"wild"|"rul
       // ability to see invisible creatures or through opaque terrain.
       else if(a.currentHp>0&&a.conditions.some(c=>c.id==="guiding_bolt"&&c.duration!==0))add(a.position,0);
     }
-    if(sources.length)map={...map,dark:{...map.dark,lights:[...map.dark.lights,...sources]}};
+    if(sources.length&&map.dark)map={...map,dark:{...map.dark,lights:[...map.dark.lights,...sources]}};
   }
   if(!z||z.rounds<=0||b.frame.focus?.spellName!==z.name)return map;
   if(obscureRadius(z.name,z.tier)&&map)return {...map,obscurity:{name:z.name,center:z.center,tier:z.tier}};

@@ -1,4 +1,4 @@
-import type {Character, EquipmentItem} from "./schema";
+import {getRacialTraits,type Character,type EquipmentItem} from "./schema";
 
 export const hourMs=3600000;
 export const corpseLifetimeMs=10*24*hourMs;
@@ -22,7 +22,7 @@ export function corpseDeadline(member:AllyVitals|undefined,now:number){
 }
 
 export type OngoingSpell={
-  id:"antitoxin"|"guidance"|"resistance_cantrip"|"armor_of_agathys"|"false_life"|"mage_armor"|"see_invisibility"|"mirror_image"|"blur"|"greater_invisibility"|"invisibility"|"stoneskin"|"shield_of_faith"|"bless"|"beacon_of_hope"|"death_ward"|"protection_from_poison"|"heroism";
+  id:"antitoxin"|"guidance"|"resistance_cantrip"|"armor_of_agathys"|"false_life"|"mage_armor"|"see_invisibility"|"mirror_image"|"blur"|"greater_invisibility"|"invisibility"|"stoneskin"|"shield_of_faith"|"bless"|"beacon_of_hope"|"death_ward"|"protection_from_poison"|"heroism"|"darkvision";
   until:number;spellLevel?:number;images?:number;temp?:number;focus?:true;targets?:string[];
   heroism?:{points:number;pools?:Record<string,number>;choice?:import("./rulesEngine/innHeroism").HeroismPoolChoice};
 };
@@ -66,10 +66,17 @@ export function ageClock(clock:RestClock,druidLevel:number,worldMs:number,durati
   const biologicalHours=(clock.biologicalHours??clock.elapsedHours??0)+elapsed/(druidLevel>=18?10:1);
   return {ageWorldMs,biologicalHours};
 }
-export function restWindow(clock:RestClock,long:boolean,worldMs:number){
+export function canTrance(hero:Pick<Character,"race"|"subrace">,edition:"2014"|"2024"){
+  if(edition!=="2014")return false;
+  const ancestry=getRacialTraits(hero.race),subrace=hero.subrace?getRacialTraits(hero.subrace):null;
+  return subrace?.tranceElf??ancestry?.tranceElf??false;
+}
+
+export function restWindow(clock:RestClock,long:boolean,worldMs:number,trance=false){
   const now=worldMs+(clock.elapsedHours??0)*hourMs;
-  const wait=long&&clock.lastLongEnd!==undefined?Math.max(0,clock.lastLongEnd+16*hourMs-now):0;
-  const duration=long?8:1;
+  const duration=long?(trance?4:8):1;
+  const wait=long&&clock.lastLongEnd!==undefined?
+    Math.max(0,clock.lastLongEnd+(24-duration)*hourMs-now):0;
   return {waitMinutes:Math.ceil(wait/60000),elapsedHours:(clock.elapsedHours??0)+duration,
     lastLongEnd:long?now+duration*hourMs:clock.lastLongEnd};
 }

@@ -338,7 +338,7 @@ export function applyMountWard(b:Battle,id:string,condition:Frame["conditions"][
   const entries=b.mountWards??=[];
   let a=entries.find(a=>a.id===id);
   if(!a)entries.push(a={id,conditions:[]});
-  a.conditions=a.conditions.filter(c=>c.id!==condition.id);
+  if(condition.id!=="darkvision")a.conditions=a.conditions.filter(c=>c.id!==condition.id);
   a.conditions.push(condition);
 }
 export function mountedHeal(b:Battle,hero:Character,hp:number){

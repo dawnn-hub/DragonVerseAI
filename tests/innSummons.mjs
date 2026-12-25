@@ -1,4 +1,4 @@
-import {determineSurprise} from "../server/ambush.ts";
+import {rollAmbush} from "../server/ambush.ts";
 import {enterSummons,leaveSummons} from "../server/summonTravel.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -842,6 +842,9 @@ test("Returning wolves can hear an ambush at 10 feet, with no bonus to sight-onl
     assert.equal(packAmbush("wolf",[2],[14],effect).surprised,true);
   assert.equal(packAmbush("polar_bear",[2],[14]).surprised,true);
   assert.equal(packAmbush("wolf",[3],[14]).surprised,true);
+  assert.equal(packAmbush("wolf",[3],[1],{dark:true}).surprised,true);
+  assert.equal(packAmbush("wolf",[2],[1],{dark:true}).surprised,false);
+  assert.equal(packAmbush("polar_bear",[2],[1],{dark:true}).surprised,false);
   assert.equal(packAmbush("wolf",[2],[1],{actor:["deafened","blinded"]}).surprised,true);
   // A deafened badger uses its own darkvision, with disadvantage in darkness.
   assert.equal(packAmbush("giant_badger",[3],[6],{actor:["deafened"],dark:true}).surprised,false);
@@ -849,9 +852,8 @@ test("Returning wolves can hear an ambush at 10 feet, with no bonus to sight-onl
 });
 
 test("The server forwards the original ambush rolls in enemy order without rerolling for the pack",()=>{
-  const {pc,b}=setup(),faces=[13,8],r=createResolver(()=>faces.shift());
-  let checks;
-  determineSurprise(pc,{rules:b.rules,party:[]},[{monsterId:"goblin"},{monsterId:"goblin"}],r,v=>{checks=v});
+  const faces=[13,8],r=createResolver(()=>faces.shift());
+  const checks=rollAmbush([{monsterId:"goblin"},{monsterId:"goblin"}],r);
   assert.equal(r.events.filter(e=>e.kind==="roll").length,2);
   assert.deepEqual(checks,[19,14]);
   assert.equal(packAmbush("brown_bear",[1,4],checks).surprised,true);

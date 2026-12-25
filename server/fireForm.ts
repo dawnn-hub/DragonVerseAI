@@ -2,7 +2,9 @@ import {hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import type {Character} from "@shared/schema";
 import type {Battle,Frame} from "@shared/rulesEngine/battle";
 import type {createResolver} from "@shared/rulesEngine/resolution";
+import {openWater} from "@shared/rulesEngine/cover";
 import {fireDamageAlly,heroActor,hurtHero} from "./actorTurns";
+import {monsterDamage} from "./monsterDamage";
 import {mountActor,mountId} from "./mounted";
 import {dead} from "./firstAid";
 
@@ -51,6 +53,21 @@ export function fireFormContact(b:Battle,from:Hex,target:Enemy){
 
 export function hasFireForm(b:Battle,id:string){
   return b.rules.edition==="2014"&&b.monsters.some(m=>m.id===id&&m.template==="fire_elemental");
+}
+
+export function canEnterWater(b:Battle,id:string,destination:Hex){
+  return hasFireForm(b,id)&&openWater(b.sight,destination);
+}
+
+// A paid or forced edge represents five feet of travel into its destination.
+// Apply the flat cold packet before checking Fire Form contact. Merely being
+// in water, or being placed there without traversing an edge, does no damage.
+export function fireFormStep(b:Battle,hero:Character,elemental:Enemy,prior:Hex,r:Engine){
+  if(!elemental.currentHp||!hasFireForm(b,elemental.id)||hexDistance(prior,elemental.position)!==1)return;
+  if(openWater(b.sight,elemental.position)){
+    monsterDamage(b,elemental)(r,[{name:"Water Susceptibility",dice:"1",type:"cold"}],{});
+  }
+  fireFormEntry(b,hero,elemental,prior,r);
 }
 
 export function fireFormEntry(b:Battle,hero:Character,elemental:Enemy,prior:Hex,r:Engine){

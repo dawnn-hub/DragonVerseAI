@@ -56,12 +56,12 @@ export function playerCanReact(b:Battle){
 }
 
 // 2014 Ready spends an action now and a reaction only at the trigger.
-// A temporary denial can end between them. A spent reaction cannot refresh
-// before this Ready expires. Keep the preview's existing availability rule.
+// Temporary denials or an exhausted reaction do not remove the action.
+// Keep the preview's existing availability rule.
 export function playerCanReady(b:Battle){
   if(b.rules.edition!=="2014")return playerCanReact(b);
   const ids=active(b.frame.conditions);
-  return b.frame.hp>0&&!b.reacted&&!cannotAct(ids)&&!ids.has("surprised");
+  return b.frame.hp>0&&!cannotAct(ids)&&!ids.has("surprised");
 }
 
 function canSeeAndReact(b:Battle,a:Actor,mover:Actor){
@@ -229,6 +229,7 @@ export function strikeLeavingEnemy(b:Battle,hero:Character,a:Actor,r:Engine,die:
     if(b.reacted||b.opportunity?.weapon!==expected||!f.hp||!a.currentHp)throw new RangeError("Wild Shape reaction unavailable");
     const hit=wildBite(hero,b,a.id,r);
     b.reacted=true;
+    if(b.opportunity?.readied)delete b.ready;
     return !!hit;
   }
   const attacker=b.grip&&needsBothHands(hero)?{...hero,equipment:{},inventory:[]}:hero;
@@ -241,6 +242,7 @@ export function strikeLeavingEnemy(b:Battle,hero:Character,a:Actor,r:Engine,die:
     hostiles:f.enemies.filter(e=>e.currentHp&&threatens(b,e,player)).map(e=>e.position),
     enemy:{...def,...a,specialResistances:[]}},die,false,!ranged,requirePath(b,b.position,a.position),monsterDamage(b,a),{...heroAttackVision(b,hero,observer(b),a),mageShield:resolver=>mageShield(b,hero,a,resolver),reckless:b.reckless==="active"});
   b.reacted=true;
+  if(b.opportunity?.readied)delete b.ready;
   reveal(b,f,hero.id);breakHiding(b);
   a.currentHp=hit.hp;a.temporaryHp=hit.temporaryHp;
   r.events.push({kind:"reaction",message:(sentinel?"Sentinel retaliation":b.opportunity?.readied?"Readied attack":"Opportunity attack")+" · "+hero.name},...hit.events);

@@ -19,6 +19,7 @@ const extras:Record<string,{v?:boolean;s?:boolean;m?:string}>={
   "guardian of faith":{v:true},
   "raise dead":{v:true,s:true,m:"a diamond"},
   "protection from poison":{v:true,s:true},
+  darkvision:{v:true,s:true,m:"dried carrot or an agate"},
   "circle of death":{v:true,s:true,m:"powdered black pearl"},
   "finger of death":{v:true,s:true},"power word stun":{v:true},"power word kill":{v:true},
   "darkness":{v:true,m:"bat fur and pitch or coal"},"fog cloud":{v:true,s:true},
@@ -130,6 +131,7 @@ export function checkComponents(hero:Character,b:ComponentState,spell:string,opt
   const supply=(i:Item)=>{
     const item=key(i.name);
     return item==="component pouch"||focus(i)||item===key(material)||
+      name==="darkvision"&&["dried carrot","pinch of dried carrot","agate"].includes(item)||
       name==="false life"&&["alcohol","distilled spirits"].includes(item);
   };
   if(carried.some(i=>usable(i)&&supply(i)))return {};

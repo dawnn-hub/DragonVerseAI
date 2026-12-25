@@ -9,7 +9,7 @@ import {lifeDrain} from "./lifeDrain";
 import {stampRevival} from "./revivalClock";
 import {escapeSpider} from "./webEscape";
 import {companionDouse} from "./douse";
-import {burnStart,fireFormContact,fireFormEntry,hasFireForm,ignite,pruneBurning} from "./fireForm";
+import {burnStart,fireFormContact,fireFormStep,hasFireForm,ignite,pruneBurning} from "./fireForm";
 import {wardLoss} from "./innDeathWardHit";
 import {dualDefense} from "./twoWeapon";
 import {wearsPeriapt} from "./innWoundClosure";
@@ -29,7 +29,7 @@ import {monsterDamage,regenerate,pruneEnemyFocus} from "./monsterDamage";
 import {release,tryEscape,grabProneHero} from "./grapple";
 import {offerRebuke,rebuke} from "./rebuke";
 import {mountedStep,mountedCheck,mountedStart,mountActor,mountId,mountedEnd,mountedHeal,mountedHit,mountedAC,mountedRedirect,mountedSave,mountedPush,mountedVenom} from "./mounted";
-import {crossesForce,coverBetween,solidBarrier} from "@shared/rulesEngine/cover";
+import {crossesForce,coverBetween,openWater,solidBarrier,waterHexes} from "@shared/rulesEngine/cover";
 import {walkSpeed} from "./enemySpeed";
 import {warCaster,cancelReadiedSpell,releaseSpell,healOnEntry} from "./readiedSpell";
 import {finishSlowedCast,mageShield,expireMageShield,enemyCast,enemyCounter,escapeMage,resolveCounter} from "./counterspell";
@@ -385,10 +385,19 @@ function enemyTerrain(b:Battle,map:Terrain,a:Actor){
   }
   if(hasFireForm(b,a.id)){
     map={...map};
+    const wet=waterHexes(b.sight).map(key);
+    for(const cell of wet)map[cell]??=5;
     for(const target of partyTargets(b)){
       const cell=key(target.position);
       if(!dead(b,target.id)&&map[cell])map[cell]=occupiedMovementCost(map[cell],true);
     }
+    // Swimming costs another foot per foot on top of difficult terrain.
+    // Overlay obstacles first so this cannot restore cells sealed by a wall.
+    const routes=spikeTerrain(b,map,a.id);
+    for(const cell of wet){
+      if(routes[cell])routes[cell]+=5;
+    }
+    return routes;
   }
   return spikeTerrain(b,map,a.id);
 }
@@ -467,6 +476,8 @@ function moveEnemy(b:Battle,hero:Character,a:Actor,t:Actor,path:Actor["position"
     if(active(a.conditions).has("restrained")||crossesForce(b,a.position,path[i])||
       b.rules.edition==="2014"&&!b.effects?.fleeing&&approachesFear(b,a,a.position,path[i],hero.id))break;
     if(fireForm&&(hexDistance(a.position,path[i])!==1||elementalObstacles(b,a).some(p=>!hexDistance(p,path[i]))))break;
+    const swimming=fireForm&&openWater(b.sight,path[i]);
+    if(swimming&&a.currentHp+a.temporaryHp<=1)break;
     if(b.effects?.fleeing&&!active(a.conditions).has("turned"))return finishTransit();
     if(aggressive&&spent+cost>speed&&(!sees(b,a,t)||
       hexDistance(path[i],t.position)>=hexDistance(a.position,t.position)))break;
@@ -476,6 +487,7 @@ function moveEnemy(b:Battle,hero:Character,a:Actor,t:Actor,path:Actor["position"
     }
     if(!escaped)companionReactions(b,a,path[i],heroActor(b),r,hero);
     if(!a.currentHp||cannotAct(active(a.conditions))||b.effects?.fleeing&&!active(a.conditions).has("turned"))return finishTransit();
+    if(swimming&&a.currentHp+a.temporaryHp<=1)break;
     // A mount or summoned wolf may have knocked this creature down again.
     if(legacy&&(!upright()||spent+cost>budget))break;
     const prior=a.position;
@@ -494,9 +506,9 @@ function moveEnemy(b:Battle,hero:Character,a:Actor,t:Actor,path:Actor["position"
     }
     effect(r,nameOf(b,a)+" moves to "+key(a.position));
     if(fireForm){
-      fireFormEntry(b,hero,a,prior,r);
+      fireFormStep(b,hero,a,prior,r);
       cleanupSummons(b,r.events,false,true);
-      if(defeated(b))return;
+      if(!a.currentHp||defeated(b))return;
     }
     if(onEntry(b,hero,heroActor(b),a,prior,path.slice(i+1),t.id,r)){
       saveProgress();
@@ -769,8 +781,23 @@ function enemyTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
   }
   const closeIn=threatened&&distance(a,target)>5&&m.attacks.some(w=>w.range.type==="melee");
   const range=Math.max(5,...m.attacks.filter(w=>w.damage!=="0").map(w=>w.range.normal));
-  const steps=fireFormPath(b,map,a,target,speed,hero.id)??(closeIn?pursuit(b,map,a,target,speed,hero.id):
-    inRange&&!blocked(b,a,target)?[]:firingPath(b,map,a,target,speed,range,hero.id));
+  const path=(terrain:Terrain)=>fireFormPath(b,terrain,a,target,speed,hero.id)??(closeIn?
+    pursuit(b,terrain,a,target,speed,hero.id):inRange&&!blocked(b,a,target)?[]:
+    firingPath(b,terrain,a,target,speed,range,hero.id));
+  let steps=path(map);
+  if(hasFireForm(b,a.id)){
+    const water=new Set(waterHexes(b.sight).map(key));
+    const wetSteps=steps.filter(step=>water.has(key(step))).length;
+    if(wetSteps){
+      // Attack from dry ground when an alternative reaches melee. The
+      // movement budget and the saved path still use normal swim costs.
+      const dry=Object.fromEntries(Object.entries(map).filter(([k])=>!water.has(k)));
+      const drySteps=path(dry);
+      const end=drySteps.at(-1)??a.position;
+      if(wetSteps>=a.currentHp+a.temporaryHp||hexDistance(end,target.position)<=1&&
+        coverBetween(b,end,target.position)!=="total")steps=drySteps;
+    }
+  }
   moveEnemy(b,hero,a,target,zonePath(b,a.id,steps,map,active(a.conditions).has("slow")?speed/2:speed),r,map,spent);
 }
 

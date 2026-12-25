@@ -7,6 +7,7 @@ import {active,cannotAct,heroismProtected} from "@shared/rulesEngine/resolution"
 import {getRacialTraits,RACE_DARKVISION,type Character} from "@shared/schema";
 import {hasInvocation} from "./battleSpells";
 import {resolveCharacter} from "@shared/rulesEngine/character";
+import {darkvisionRange} from "@shared/rulesEngine/innDarkvision";
 import type {Battle,Frame} from "@shared/rulesEngine/battle";
 
 type Actor=Pick<Frame["enemies"][number],"id"|"position"|"conditions">;
@@ -61,7 +62,11 @@ export function syncSight(b:Battle,hero:Character){
         break;
     }
   }
-  if(map.dark)map.dark.playerRange=night+(goggles?60:0);
+  if(map.dark){
+    map.dark.playerRange=night+(goggles?60:0);
+    if(goggles)map.dark.nightGoggles=true;
+    else delete map.dark.nightGoggles;
+  }
   if(sheet.stats.blindsight>0)map.playerBlindsight=sheet.stats.blindsight;
   else delete map.playerBlindsight;
   if(eyes)map.playerSeeInvisible=120;
@@ -101,14 +106,15 @@ function perception(b:Battle,from:Actor,to:Actor){
   const distance=hexDistance(from.position,to.position)*5;
   const gear=player&&!b.wild&&b.rules?.edition==="2014"?b.sight:undefined;
   const blindsight=senses?.blindsight??(player&&!b.wild?b.sight?.playerBlindsight:undefined);
+  const baseRange=senses?.darkvision??summonVision??(player&&!b.wild?b.sight?.dark?.playerRange??0:
+    b.rules?.edition==="2014"&&darkvisionAllies.has(from.id)?60:0);
   return {
     devilsSight:player&&b.rules?.edition==="2014"&&!!b.sight?.devilsSight&&distance<=120,
     blindsight:!!blindsight&&distance<=blindsight,
     seeInvisible:!!gear?.playerSeeInvisible&&distance<=gear.playerSeeInvisible,
     trueSight:!!senses?.truesight&&distance<=senses.truesight||!!gear?.playerTrueRange&&distance<=gear.playerTrueRange||
       b.rules?.edition==="2014"&&active(from.conditions).has("truesight"),
-    darkvision:senses?.darkvision??summonVision??(player&&!b.wild?b.sight?.dark?.playerRange??0:
-      b.rules?.edition==="2014"&&darkvisionAllies.has(from.id)?60:0)
+    darkvision:b.rules?.edition==="2014"?darkvisionRange(from.conditions,baseRange,gear?.dark?.nightGoggles):baseRange
   };
 }
 
@@ -203,8 +209,11 @@ export function attackVision(b:Battle,from:Actor,to:Actor,heroId?:string){
     ignoresBlur:b.rules?.edition==="2014"&&(senses.blindsight||senses.trueSight)};
 }
 
-export function heroAttackVision(b:Battle,hero:Character,from:Actor,to:Actor){
-  return {...attackVision(b,from,to,hero.id),sunlightSensitivity:heroSunlightSensitivity(b,hero,to.position)};
+export function heroAttackVision(b:Battle,hero:Character,from:Actor,to:Actor,melee=false){
+  const vision=attackVision(b,from,to,hero.id);
+  const mountedCombatant=melee&&b.rules.edition==="2014"&&vision.smaller&&
+    !cannotAct(active(from.conditions))&&resolveCharacter(hero).feats.has("mounted combatant");
+  return {...vision,mountedCombatant,sunlightSensitivity:heroSunlightSensitivity(b,hero,to.position)};
 }
 
 export function threatens(b:Battle,enemy:Frame["enemies"][number],target:Actor){

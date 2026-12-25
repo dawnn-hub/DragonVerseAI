@@ -40,7 +40,7 @@ function strike(hero:Character,b:Battle,a:Actor,r:Engine){
   const def=b.monsters.find(m=>m.id===a.id)!;
   const ability=getSpellcastingInfo(source)?.spellcastingAbility??"INT";
   const mod=getAbilityMod(hero[ability.toLowerCase() as "int"|"wis"|"cha"]??10);
-  const vision=heroAttackVision(b,hero,observer(b),a);
+  const vision=heroAttackVision(b,hero,observer(b),a,true);
   declareAttack(b,r.events,a.id);
   // Reach and cover originate at the spectral weapon. The caster makes
   // the roll, so senses, prone and automatic criticals use the attacker.

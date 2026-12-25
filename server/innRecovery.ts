@@ -9,9 +9,9 @@ import {z} from "zod";
 import {characters,innRecovery,innRestRequests} from "@shared/schema";
 import {setup} from "@shared/rulesEngine/battle";
 import {recoverAbilities} from "@shared/rulesEngine/abilities";
-import {ageClock,restWindow,type InnVitals} from "@shared/expedition";
+import {ageClock,canTrance,restWindow,type InnVitals} from "@shared/expedition";
 import {GAME_TIME_SCALE} from "@shared/gameTime";
-import {restAllies} from "./partyRecovery";
+import {restAllies,waitThroughTrance} from "./partyRecovery";
 import {restMounts} from "./mounted";
 import {arcaneRest} from "./arcaneFeatures";
 import {classLevels} from "@shared/rulesEngine/character";
@@ -37,6 +37,7 @@ function carryTravel(v:InnVitals,prior:InnVitals|null|undefined,hero:Parameters<
 
 const request=baseline.extend({
   requestId:z.string().uuid(),long:z.boolean(),edition:z.enum(["2014","2024"]),
+  trance:z.literal(true).optional(),
   arcaneRecovery:z.array(z.number().int().min(1).max(5)).max(10).optional(),
   resources:setup.shape.resources
 });
@@ -118,7 +119,7 @@ export function registerInnRecovery(app:Express,auth:RequestHandler){
   app.post("/api/threshold/:characterId/rest",auth,async(req,res,next)=>{
     const parsed=request.safeParse(req.body);
     if(!parsed.success)return void res.status(400).json({message:"Invalid rest"});
-    const {requestId,long,edition,resources}=parsed.data;
+    const {requestId,long,edition,resources,trance}=parsed.data;
     const characterId=String(req.params.characterId);
     try{
       const result=await db.transaction(async tx=>{
@@ -136,11 +137,13 @@ export function registerInnRecovery(app:Express,auth:RequestHandler){
           if(saved.lastLong!==long)return {status:409,message:"Rest request changed"};
           return {status:200,resources:saved.resources,clock:saved.clock,vitals:saved.vitals,events:saved.clock.restRolls??saved.clock.mountRolls??[]};
         }
+        if(trance&&(!long||!canTrance(hero,edition)))return {status:422,message:"Trance requires an eligible 2014 character taking a long rest."};
         const worldMs=Date.now()*GAME_TIME_SCALE;
-        const {waitMinutes,...clock}=restWindow(saved?.clock??{},long,worldMs);
-        Object.assign(clock,ageClock(saved?.clock??{},classLevels(hero).druid??0,worldMs,long?8:1));
+        const previousClock=saved?.clock??{};
+        const {waitMinutes,...clock}=restWindow(previousClock,long,worldMs,trance);
+        Object.assign(clock,ageClock(previousClock,classLevels(hero).druid??0,worldMs,clock.elapsedHours-(previousClock.elapsedHours??0)));
         if(waitMinutes)return {status:409,message:"Wait "+waitMinutes+" more game minutes before a long rest."};
-        const recovered=recoverAbilities(saved?.resources??resources??{},long,edition,classLevels(hero).bard);
+        const recovered=recoverAbilities(saved?.resources??resources??{},long,edition,classLevels(hero).bard,trance);
         const current=currentVitals(hero,saved?.vitals,parsed.data);
         if(!current.hp)return {status:422,message:"Seek aid at the Inn before resting."};
         const vitals=restVitals(hero,current,long,edition,requestId);
@@ -154,7 +157,9 @@ export function registerInnRecovery(app:Express,auth:RequestHandler){
         const die=(sides:number)=>randomInt(1,sides+1);
         const skip=carryMountRecovery(vitals,saved?.vitals,hero,recovered,gameMs(clock,worldMs),
           edition,saved?.resources,gameMs(saved?.clock,worldMs));
-        const events=[...restMounts(hero,recovered,long,edition,die,skip),...restAllies(hero,vitals,long,edition,die)];
+        const events=trance?
+          [{kind:"effect" as const,message:"Trance · 4 hours · hero completes a long rest"},...waitThroughTrance(hero,vitals)]:
+          [...restMounts(hero,recovered,long,edition,die,skip),...restAllies(hero,vitals,long,edition,die)];
         // A concurrent retry must display the same dice as the committed
         // request. restWindow creates a fresh clock for the next rest.
         if(events.length)Object.assign(clock,{restRolls:events});

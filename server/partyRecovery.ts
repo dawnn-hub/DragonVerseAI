@@ -187,6 +187,21 @@ function wake(member:AllyVitals,hours:number){
   delete member.fallen;
 }
 
+// Trance advances time for the expedition. Only the hero takes this rest.
+export function waitThroughTrance(hero:Character,v:InnVitals){
+  const events:Trace=[];
+  if(!v.allies)return events;
+  v.allies={...v.allies};
+  const names=new Map(innParty(hero.level).map(npc=>["companion-"+npc.id,npc.name]));
+  for(const [id,old] of Object.entries(v.allies)){
+    const ally={...old};
+    wake(ally,4);
+    v.allies[id]=ally;
+    if(!old.hp&&ally.hp)events.push({kind:"effect",message:(names.get(id)??"A stabilized recruit")+" wakes with 1 HP."});
+  }
+  return events;
+}
+
 export function waitForRecovery(v:InnVitals){
   if(v.hp||!v.wakeHours)throw new RangeError("No stable hero awaiting recovery");
   for(const ally of Object.values(v.allies??{}))wake(ally,v.wakeHours);
