@@ -20,7 +20,7 @@ try{
   const uuid=()=>crypto.randomUUID();
   await api("auth/register",{email:uuid()+"@example.org",password:uuid()});
   const {id}=await api("characters",{name:"Rhea",level:5,class:"wizard",race:"human",int:18,dex:18,con:20});
-  await db.update(characters).set({spells:{prepared:["Mage Armor","See Invisibility"],slotsMax:{1:4,2:3},slotsUsed:{}},
+  await db.update(characters).set({spells:{prepared:["Mage Armor","See Invisibility","Mirror Image"],slotsMax:{1:4,2:3},slotsUsed:{}},
     inventory:[],equipment:{}}).where(eq(characters.id,id));
   const plan=new QuestOrchestrator(convertQuestTemplateToQuestBlock(QUEST_TEMPLATES[0]),5,"road",[5]).getState();
   const enc=plan.encounters[0],root="threshold/"+id,path=root+"/battles";
@@ -40,7 +40,7 @@ try{
     return one.battle;
   };
   const rest=long=>({requestId:uuid(),long,edition:"2014"});
-  for(const [spell,tier] of [["Mage Armor",1],["See Invisibility",2]]){
+  for(const [spell,tier] of [["Mage Armor",1],["See Invisibility",2],["Mirror Image",2]]){
     let b=await begin();
     while(b.phase==="opening"||b.phase==="others")b=await submit(b,{kind:"advance"});
     assert.equal(b.phase,"player");
@@ -49,16 +49,17 @@ try{
     await submit(b,{kind:"leave"});
   }
   const b=await begin(),has=(battle,id)=>battle.frame.conditions.find(c=>c.id===id);
+  assert.equal(has(b,"mirror_image")?.images,3);
   assert.ok(has(b,"see_invisibility")?.duration>0);
   assert.equal(has(b,"mage_armor").mageArmorAC,17);
   assert.deepEqual((await api(path+"/"+b.id+"?resume=1")).battle.frame.conditions,b.frame.conditions);
-  assert.deepEqual((await api(root)).character.spells.slotsUsed,{1:1,2:1});
+  assert.deepEqual((await api(root)).character.spells.slotsUsed,{1:1,2:2});
   await submit(b,{kind:"leave"});
   const req=rest(false);
   assert.deepEqual(await api(root+"/rest",req),await api(root+"/rest",req));
   const after=await begin();
   assert.ok(has(after,"mage_armor").duration<=4200);
-  assert.ok(!has(after,"see_invisibility"));
+  assert.ok(!has(after,"see_invisibility")&&!has(after,"mirror_image"));
   await submit(after,{kind:"leave"});
   await api(root+"/rest",rest(true));
   const end=await begin();

@@ -17,6 +17,9 @@ export function featureOptions(hero:Character,b:Battle):FeatureOption[]{
   const choices:FeatureOption[]=providers.flatMap(([,options])=>options(hero,b));
   if(b.rules.edition==="2014"&&b.frame.conditions.some(c=>c.id==="mage_armor"&&c.source===hero.id&&c.duration>0))
     choices.push({id:"dismiss-armor",cost:"Action",label:"Dismiss Mage Armor"});
+  const images=b.frame.conditions.find(c=>c.id==="mirror_image"&&c.source===hero.id&&c.duration>0)?.images;
+  if(b.rules.edition==="2014"&&images)
+    choices.push({id:"dismiss-images",cost:"Action",label:`Dismiss Mirror Image (${images} duplicate${images===1?"":"s"})`});
   const delayed=b.delayedCast;
   if(delayed&&b.rules.edition==="2014"){
     choices.unshift({id:"finish-cast",label:"Finish "+delayed.command.spell,cost:"Action",
@@ -36,10 +39,11 @@ export function featureOptions(hero:Character,b:Battle):FeatureOption[]{
 export function runFeature(hero:Character,b:Battle,id:string,r:ReturnType<typeof createResolver>){
   // Rebuild from the locked sheet. Never trust labels, targets or costs in a saved menu.
   const option=featureOptions(hero,b).find(item=>item.id===id);
-  if(id==="dismiss-armor"&&option&&!option.reason){
-    b.frame.conditions=b.frame.conditions.filter(c=>c.id!=="mage_armor"||c.source!==hero.id);
+  if((id==="dismiss-armor"||id==="dismiss-images")&&option&&!option.reason){
+    const armor=id==="dismiss-armor";
+    b.frame.conditions=b.frame.conditions.filter(c=>c.id!==(armor?"mage_armor":"mirror_image")||c.source!==hero.id);
     b.frame.action=true;
-    r.events.push({kind:"effect",message:"Mage Armor dismissed"});
+    r.events.push({kind:"effect",message:(armor?"Mage Armor":"Mirror Image")+" dismissed"});
     return;
   }
   const provider=providers.find(([prefix])=>id.startsWith(prefix));

@@ -204,7 +204,8 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
     name==="hold monster"&&b.rules.edition==="2014"?"Hold Monster":undefined;
   const holdCount=1+tier-spell.level;
   const slowing=name==="slow"&&b.rules.edition==="2014";
-  const status=slowing||holdLabel||statusSpells.has(name)?SPELL_TO_BUFF_MAP[name]:undefined;
+  const mirror=name==="mirror image"&&b.rules.edition==="2014";
+  const status=mirror||slowing||holdLabel||statusSpells.has(name)?SPELL_TO_BUFF_MAP[name]:undefined;
   const healing=spell.type==="healing"&&spell.healing&&spell.healing.dice>0&&!spell.concentration;
   const word=grant&&(name==="power word kill"||name==="power word stun");
   const zone=isZone(name,b.rules.edition);
@@ -489,6 +490,13 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
       log(info.name+" is immune to "+name);
       continue;
     }
+    if(name==="vicious mockery"&&b.rules.edition==="2014"){
+      const hearing=active(a.conditions);
+      if(hearing.has("deafened")||hearing.has("silenced")||active(f.conditions).has("silenced")){
+        log(info.name+" cannot hear Vicious Mockery · no effect");
+        continue;
+      }
+    }
     const plant=name==="blight"&&m?.type==="plant";
     const saved=!!(m&&save&&!(plant&&b.rules.edition==="2024")&&r.save(info.name,save,m.savingThrows?.[save]??getAbilityMod(m.abilityScores[save]),dc,a.conditions,cover));
     if(!saved)pushed?.add(a.id);
@@ -525,7 +533,7 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
       }
       if(meta?.name==="Extended Spell")duration=Math.min(duration*2,14400);
       a.conditions=a.conditions.filter(s=>s.id!==status);
-      a.conditions.push({id:status,name,source:hero.id,spellLevel:tier,duration,saveDC:dc,saveType:save});
+      a.conditions.push({id:status,name,...(mirror?{images:3}:{}),source:hero.id,spellLevel:tier,duration,saveDC:dc,saveType:save});
       log(info.name+" · "+name+" for "+duration+" rounds");
       applied=true;
     }else if(dice&&damage&&def){
@@ -549,8 +557,6 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
         self.conditions=f.conditions;
         if(!hit.hit)continue;
         critical=hit.critical;
-        // The hit itself denies reactions, even against lightning immunity.
-        // Expire on this creature's turn, independently of Turn Undead.
         if(b.rules.edition==="2014"&&name==="ray of frost"){
           // This is a hit rider, independent of damage or cold resistance.
           // Duration 1 expires on the caster's tick, including readied casts.
@@ -558,10 +564,32 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
           a.conditions.push({id:"ray_of_frost",name:"Ray of Frost",source:hero.id,duration:1});
           log(def.name+" · Ray of Frost · speed −10 ft until your next turn");
         }
+        // A hit denies reactions even through lightning immunity.
         if(shock){
           a.conditions=a.conditions.filter(s=>s.id!=="no_reactions"||s.name!=="Shocking Grasp"||s.source!==hero.id);
           a.conditions.push({id:"no_reactions",name:"Shocking Grasp",source:hero.id,duration:-1});
           log(def.name+" · Shocking Grasp · no reactions until the start of its next turn");
+        }
+      }
+      if(b.rules.edition==="2014"){
+        // Replacing a rider refreshes it. Attack riders have already checked
+        // for misses. Vicious Mockery reaches here only on a failed save.
+        const rider=(id:string,title:string,duration:number)=>{
+          a.conditions=a.conditions.filter(s=>s.id!==id||s.source!==hero.id);
+          a.conditions.push({id,name:title,duration,source:hero.id,spellLevel:tier});
+        };
+        if(name==="chill touch"){
+          rider("chill_touch","Chill Touch",1);
+          if(m?.type==="undead")rider("chill_undead","Chill Touch · undead",2);
+          log(def.name+" · cannot regain HP until your next turn"+(m?.type==="undead"?" · disadvantage against you through that turn":""));
+        }else if(name==="guiding bolt"){
+          rider("guiding_bolt","Guiding Bolt",2);
+          log(def.name+" · next attack against this target has advantage through your next turn");
+        }else if(name==="vicious mockery"){
+          // A reaction during this enemy's turn must survive its current end.
+          const during=b.initiative.combatants[b.initiative.currentIndex]?.id===a.id;
+          rider("vicious_mockery","Vicious Mockery",during?-2:-1);
+          log(def.name+" · disadvantage on its next attack through its next turn");
         }
       }
       const expression=plant&&b.rules.edition==="2014"?String(dice.dice*dice.sides+dice.bonus):name==="magic missile"?

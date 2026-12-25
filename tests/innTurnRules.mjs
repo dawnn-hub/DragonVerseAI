@@ -437,3 +437,78 @@ test("Slow leaves Healing Word immediate and 10 on a delayed-cast roll still cas
   assert.equal(mage.companionCasts,undefined);
   assert.equal(mage.frame.enemies[0].currentHp,0);
 });
+
+import {heroActor,monsterAttack} from "../server/actorTurns.ts";
+import {legendaryHit} from "../server/innBossTurns.ts";
+const necromancer={...hero,class:"wizard",int:16,spells:{cantripsKnown:["Chill Touch"]}};
+const chill={kind:"cast",spell:"Chill Touch",tier:0,target:"e"};
+test("a troll blocked by Chill Touch dies at its own turn at zero or resumes healing after caster start",()=>{
+  for(const hp of [1,35]){
+    const b=fixture("troll"),a=b.frame.enemies[0];
+    a.currentHp=hp;
+    act(b,chill,14,necromancer);
+    const hurt=a.currentHp;
+    assert.equal(hurt,Math.max(0,hp-16));
+    if(!hurt)assert.equal(b.regeneration.e,"pending");
+    assert.equal(b.phase,"player");
+    act(b,"end",1,necromancer);
+    const resumed=JSON.parse(JSON.stringify(b));
+    const events=act(resumed,"advance",1,necromancer);
+    assert.ok(events.some(e=>e.message?.includes("Chill Touch prevents healing")));
+    assert.equal(resumed.frame.enemies[0].currentHp,hurt);
+    assert.equal(resumed.regeneration?.e,undefined);
+    if(!hurt)assert.equal(resumed.phase,"won");
+    else{
+      assert.equal(resumed.phase,"player");
+      act(resumed,"end",1,necromancer);
+      act(resumed,"advance",1,necromancer);
+      assert.equal(resumed.frame.enemies[0].currentHp,hurt+10);
+    }
+  }
+});
+
+test("on undead the Chill Touch penalty is caster-specific and lasts past the healing block through next turn",()=>{
+  const b=fixture("zombie");
+  b.monsters[0].immunities=["necrotic"];
+  const a=b.frame.enemies[0];
+  act(b,chill,14,necromancer);
+  assert.equal(a.currentHp,50);
+  act(b,"end",1,necromancer);
+  const events=act(b,"advance",1,necromancer);
+  assert.match(events.find(e=>e.sides===20).name,/Chill Touch/);
+  assert.equal(b.phase,"player");
+  assert.deepEqual(a.conditions.map(c=>c.id),["chill_undead"]);
+  function swing(pc){
+    const r=createResolver(()=>1);
+    monsterAttack(b,pc,a,heroActor(b),{name:"Slam",toHit:3,damage:"1d6+1",damageType:"bludgeoning",range:{type:"melee",normal:5}},r,true);
+    return r.events.find(e=>e.sides===20).faces.length;
+  }
+  assert.equal(swing(necromancer),2);
+  assert.equal(swing({...necromancer,id:"other"}),1);
+  act(b,"end",1,necromancer);
+  assert.equal(swing(necromancer),1);
+});
+
+test("Chill Touch denies a boss's drain healing without undoing the damage dealt",()=>{
+  for(const [template,name] of [["vampire-spawn","Life Drain"],["threshold-overlord","Consume Essence"]]){
+    const b=fixture(template),a=b.frame.enemies[0];
+    b.boss={id:a.id,template};
+    a.currentHp=20;
+    a.conditions=[{...status("chill_touch"),duration:1}];
+    const r=createResolver(()=>1);
+    legendaryHit(b,heroActor(b),name,8,r);
+    assert.equal(a.currentHp,20);
+    assert.ok(r.events.some(e=>e.message.includes("Chill Touch prevents healing")));
+    a.conditions=[];
+    legendaryHit(b,heroActor(b),name,8,r);
+    assert.equal(a.currentHp,28);
+  }
+});
+test("a miss or a preview cast never creates the 2014 Chill Touch riders",()=>{
+  for(const [edition,face] of [["2014",1],["2024",14]]){
+    const b=fixture("zombie");
+    b.rules.edition=edition;
+    act(b,chill,face,necromancer);
+    assert.equal(b.frame.enemies[0].conditions.some(c=>c.id.startsWith("chill_")),false);
+  }
+});

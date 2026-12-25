@@ -15,7 +15,7 @@ const forceWall=z.discriminatedUnion("shape",[
 export type ForceWall=z.infer<typeof forceWall>;
 const hp=z.number().int().min(0).max(100000);
 const level=z.number().int().min(1).max(20);
-const conditions=z.array(z.object({id,name:id,spellLevel:z.number().int().min(0).max(9).optional(),mageArmorAC:hp.optional(),source:z.string().max(200),duration:z.number().int(),saveDC:z.number().optional(),saveType:z.string().optional()})).max(64);
+const conditions=z.array(z.object({id,name:id,spellLevel:z.number().int().min(0).max(9).optional(),mageArmorAC:hp.optional(),images:z.number().int().min(1).max(3).optional(),source:z.string().max(200),duration:z.number().int(),saveDC:z.number().optional(),saveType:z.string().optional()})).max(64);
 const actor=z.object({id,position:pos,currentHp:hp,temporaryHp:hp,conditions});
 export const setup=z.object({
   resources:z.object({features:z.record(z.string().regex(/^(?:mount:(?:damage|fallen|dice):)?[a-zA-Z0-9:_ -]{1,80}$/),hp).optional(),wind:z.boolean(),ki:hp.optional(),relentless:hp.optional(),winds:hp.optional(),surges:hp.optional(),endurance:z.boolean().optional(),freeSmite:z.boolean().optional(),spentItems:z.array(id).max(100).optional(),rages:hp,lay:hp}).optional(),

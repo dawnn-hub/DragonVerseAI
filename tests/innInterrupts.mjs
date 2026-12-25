@@ -148,3 +148,179 @@ test("a pending Magic Missile cannot spend a slowed player's reaction after relo
   assert.equal(saved.effects["mage:e:1"],1);
   assert.equal(saved.counter,undefined);
 });
+
+const mirror={kind:"cast",spell:"Mirror Image",tier:2,target:"player"};
+const duplicates=b=>b.frame.conditions.find(c=>c.id==="mirror_image"&&c.duration!==0);
+function illusion(template="goblin"){
+  const b=fixture(template),pc={...hero,class:"wizard",int:18,dex:18,inventory:[],
+    spells:{prepared:["Mirror Image","Shield","Dispel Magic"],slotsMax:{1:2,2:2,3:2},slotsUsed:{}}};
+  return {b,pc};
+}
+function rollCommand(b,pc,cmd,...faces){
+  const result=advanceBattle(b,map,pc,typeof cmd==="string"?{kind:cmd}:cmd,sides=>{
+    const face=faces.shift();
+    assert.ok(face&&face<=sides,"unexpected d"+sides+" during "+JSON.stringify(cmd));
+    return face;
+  });
+  assert.deepEqual(faces,[],"unused rolls");
+  return result.events;
+}
+
+test("Mirror Image costs one slot, keeps concentration, refreshes on recast and dispels as one spell",()=>{
+  const {b,pc}=illusion();
+  b.frame.focus=focus("blur");
+  b.frame.conditions.push(status("blur"));
+  rollCommand(b,pc,mirror);
+  assert.equal(duplicates(b).images,3);
+  assert.equal(duplicates(b).duration,10);
+  assert.equal(duplicates(b).spellLevel,2);
+  assert.equal(b.frame.focus.spellName,"blur");
+  assert.ok(b.frame.action);
+  assert.deepEqual(pc.spells.slotsUsed,{2:1});
+  rollCommand(b,pc,"end");
+  // Blur on the wizard does not defend an illusory duplicate.
+  rollCommand(b,pc,"advance",6,10);
+  assert.equal(duplicates(b).images,2);
+  rollCommand(b,pc,{...mirror,tier:3});
+  assert.equal(b.frame.conditions.filter(c=>c.id==="mirror_image").length,1);
+  assert.equal(duplicates(b).images,3);
+  assert.equal(duplicates(b).spellLevel,3);
+  assert.equal(duplicates(b).duration,10);
+  rollCommand(b,pc,"end");
+  rollCommand(b,pc,"advance",6,1);
+  rollCommand(b,pc,{kind:"cast",spell:"Dispel Magic",tier:3,target:"player"});
+  assert.equal(duplicates(b),undefined);
+  assert.deepEqual(pc.spells.slotsUsed,{2:1,3:2});
+});
+
+test("Mirror Image redirects on 6, 8 and 11, checks 10 + Dex and never offers Shield for an image",()=>{
+  for(const [count,threshold] of [[3,6],[2,8],[1,11]]){
+    for(const face of [9,10,20]){
+      const {b,pc}=illusion();
+      b.frame.conditions.push({...status("mage_armor"),mageArmorAC:17});
+      rollCommand(b,pc,mirror);
+      duplicates(b).images=count;
+      rollCommand(b,pc,"end");
+      // Goblin +4 against duplicate AC 14 instead of the caster's 17.
+      const events=rollCommand(b,pc,"advance",threshold,face);
+      assert.equal(duplicates(b)?.images??0,count-Number(face>=10));
+      assert.equal(events.filter(e=>e.kind==="attack").length,1);
+      assert.equal(b.frame.hp,150);
+      assert.equal(b.phase,"player");
+      assert.ok(!b.pending);
+      assert.deepEqual(pc.spells.slotsUsed,{2:1});
+    }
+    const {b,pc}=illusion();
+    rollCommand(b,pc,mirror);
+    duplicates(b).images=count;
+    rollCommand(b,pc,"end");
+    rollCommand(b,pc,"advance",threshold-1,10);
+    assert.equal(b.phase,"reaction");
+    assert.equal(b.pending.shield,1);
+    assert.equal(b.pending.ac,14);
+    const copy=JSON.parse(JSON.stringify({b,pc}));
+    const shield={kind:"react",choice:"shield"};
+    assert.deepEqual(rollCommand(copy.b,copy.pc,shield),rollCommand(b,pc,shield));
+    assert.equal(copy.b.frame.hp,150);
+    assert.equal(duplicates(copy.b).images,count);
+    assert.deepEqual(copy.pc.spells.slotsUsed,{1:1,2:1});
+    assert.throws(()=>act(copy.b,shield,1,copy.pc),/No reaction/);
+  }
+});
+
+test("Multiattack recalculates each redirection and removes the spell after three image hits",()=>{
+  const {b,pc}=illusion("bandit_captain");
+  rollCommand(b,pc,mirror);
+  rollCommand(b,pc,"end");
+  const saved=JSON.parse(JSON.stringify(b));
+  const attacks=state=>rollCommand(state,pc,"advance",6,18,8,18,11,18);
+  assert.deepEqual(attacks(saved),attacks(b));
+  assert.equal(duplicates(saved),undefined);
+  assert.equal(saved.frame.hp,150);
+  assert.equal(saved.phase,"player");
+  rollCommand(saved,pc,"end");
+  rollCommand(saved,pc,"advance",1,1,1);
+});
+
+test("a blinded attacker, blindsight and truesight bypass Mirror Image without a redirect roll",()=>{
+  for(const sense of ["blinded","truesight","blindsight"]){
+    const {b,pc}=illusion(sense==="blindsight"?"spider":"goblin");
+    if(sense!=="blindsight")b.frame.enemies[0].conditions.push(status(sense,"e"));
+    rollCommand(b,pc,mirror);
+    rollCommand(b,pc,"end");
+    const events=rollCommand(b,pc,"advance",...(sense==="blinded"?[1,1]:[1]));
+    assert.equal(events.filter(e=>e.sides===20).length,1);
+    assert.equal(duplicates(b).images,3);
+  }
+});
+
+test("Mirror Image expires after ten rounds and a Mage counter wastes the slot before images appear",()=>{
+  const {b,pc}=illusion();
+  rollCommand(b,pc,mirror);
+  for(let i=0;i<10;i++){
+    assert.equal(duplicates(b).duration,10-i);
+    rollCommand(b,pc,"end");
+    rollCommand(b,pc,"advance",1,1);
+  }
+  assert.equal(duplicates(b),undefined);
+  const mage=illusion("mage");
+  rollCommand(mage.b,mage.pc,mirror);
+  assert.equal(duplicates(mage.b),undefined);
+  assert.deepEqual(mage.pc.spells.slotsUsed,{2:1});
+  assert.equal(mage.b.effects["mage:e:3"],1);
+});
+
+test("Mirror Image can intercept an opportunity attack but never redirects Magic Missile",()=>{
+  const {b,pc}=illusion();
+  b.position.q=1;b.frame.enemies[0].position.q=0;
+  rollCommand(b,pc,mirror);
+  rollCommand(b,pc,{kind:"move",to:{q:2,r:0}},6,20);
+  assert.equal(duplicates(b).images,2);
+  assert.equal(b.frame.hp,150);
+  assert.equal(b.position.q,2);
+  assert.deepEqual(b.spentReactions,["e"]);
+
+  const mage=illusion("mage");
+  mage.b.spentReactions=["e"];
+  rollCommand(mage.b,mage.pc,mirror);
+  rollCommand(mage.b,mage.pc,"end");
+  rollCommand(mage.b,mage.pc,"advance");
+  assert.equal(mage.b.counter.spell,"Magic Missile");
+  rollCommand(mage.b,mage.pc,{kind:"counter",tier:null},1);
+  assert.equal(mage.b.frame.hp,144);
+  assert.equal(duplicates(mage.b).images,3);
+});
+
+test("a wolf-shaped wizard druid uses the form's Dexterity for duplicate AC",()=>{
+  const {b,pc}=illusion();
+  pc.classFeatures={classLevels:{wizard:6,druid:2},subclasses:{druid:"Moon"}};
+  rollCommand(b,pc,mirror);
+  rollCommand(b,pc,{kind:"feature",id:"primal:wolf"});
+  assert.equal(b.wild.form,"wolf");
+  const hp=b.frame.hp;
+  rollCommand(b,pc,"end");
+  rollCommand(b,pc,"advance",6,8);
+  assert.equal(duplicates(b).images,2);
+  assert.equal(b.frame.hp,hp);
+});
+
+test("dismissing duplicates requires an available action and the 2024 preview gets no Mirror Image rider",()=>{
+  const {b,pc}=illusion();
+  const dismiss={kind:"feature",id:"dismiss-images"};
+  assert.throws(()=>act(b,dismiss,1,pc),RangeError);
+  rollCommand(b,pc,mirror);
+  assert.throws(()=>act(b,dismiss,1,pc),RangeError);
+  assert.equal(duplicates(b).images,3);
+  rollCommand(b,pc,"end");
+  rollCommand(b,pc,"advance",6,1);
+  assert.ok(b.features.some(x=>x.id===dismiss.id&&!x.reason));
+  rollCommand(b,pc,dismiss);
+  assert.equal(duplicates(b),undefined);
+  assert.equal(b.frame.action,true);
+  assert.deepEqual(pc.spells.slotsUsed,{2:1});
+  const preview=illusion();
+  preview.b.rules.edition="2024";
+  assert.throws(()=>act(preview.b,mirror,1,preview.pc),RangeError);
+  assert.deepEqual(preview.pc.spells.slotsUsed,{});
+  assert.equal(duplicates(preview.b),undefined);
+});

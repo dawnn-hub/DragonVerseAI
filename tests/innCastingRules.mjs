@@ -248,7 +248,7 @@ test("a delayed cast rechecks sight and range and cannot be retried after a wast
 });
 
 import {advanceBattle} from "../server/battleEngine.ts";
-function frostLane(edition="2014"){
+function castingLane(edition="2014"){
   const {hero,b,a}=example(edition);
   Object.assign(hero,{name:"Frost",dex:12,str:10,con:12,wis:12});
   hero.spells.cantripsKnown.push("Ray of Frost");
@@ -260,13 +260,13 @@ function frostLane(edition="2014"){
   b.monsters=[{id:"a",name:"Zombie",template:"zombie",maxHp:100,ac:8}];
   const map=Object.fromEntries(Array.from({length:18},(_,q)=>[q+",0",5]));
   const act=(cmd,n=14,state=b)=>advanceBattle(state,map,hero,typeof cmd==="string"?{kind:cmd}:cmd,s=>Math.min(s,n)).events;
-  return {b,a,act,map};
+  return {b,a,act,map,hero};
 }
 const ray={kind:"cast",spell:"Ray of Frost",tier:0,target:"a"};
 test("Ray of Frost slows on a 2014 hit even through cold immunity, before Slow and Dash, until caster start",()=>{
   for(const [edition,face,condition,end] of [["2014",14,"",4],["2014",1,"",2],["2024",14,"",2],
       ["2014",14,"slow",5],["2014",14,"turned",10],["2014",14,"prone",5]]){
-    const {b,a,act}=frostLane(edition);
+    const {b,a,act}=castingLane(edition);
     b.monsters[0].immunities=["cold"];
     if(condition)a.conditions.push({id:condition,source:"other",name:condition,duration:2});
     act(ray,face);
@@ -280,7 +280,7 @@ test("Ray of Frost slows on a 2014 hit even through cold immunity, before Slow a
 });
 test("a reloaded readied Ray of Frost checks movement already paid, including difficult ground",()=>{
   for(const [cost,face,end] of [[5,14,4],[10,14,5],[5,1,2]]){
-    const {b,act,map}=frostLane();
+    const {b,act,map}=castingLane();
     map["5,0"]=cost;
     act({kind:"readySpell",spell:"Ray of Frost",tier:0,range:25});
     act("end");
@@ -293,4 +293,114 @@ test("a reloaded readied Ray of Frost checks movement already paid, including di
     assert.equal(copy.phase,"player");
     assert.ok(!copy.frame.enemies[0].conditions.some(c=>c.id==="ray_of_frost"));
   }
+});
+
+// Use the battle command path for mark timing, including turns and reactions.
+const bolt={kind:"cast",spell:"Guiding Bolt",tier:1,target:"a"};
+const mock={kind:"cast",spell:"Vicious Mockery",tier:0,target:"a"};
+const hasRider=(a,id)=>a.conditions.some(c=>c.id===id&&c.duration!==0);
+const d20s=events=>events.filter(e=>e.sides===20).map(e=>e.faces.length);
+function riderLane(cmd,edition="2014"){
+  const lane=castingLane(edition),{hero}=lane;
+  Object.assign(hero,{class:cmd===bolt?"cleric":"bard",wis:18});
+  hero.spells.prepared=["Guiding Bolt"];
+  hero.spells.cantripsKnown=["Vicious Mockery"];
+  return lane;
+}
+test("Guiding Bolt requires a hit and grants advantage only on the next attack, even a miss",()=>{
+  for(const [edition,face,marked] of [["2014",1,false],["2014",12,true],["2024",12,false]]){
+    const {b,a,hero,act}=riderLane(bolt,edition);
+    const rolls=act({...bolt,tier:2},face);
+    assert.equal(hasRider(a,"guiding_bolt"),marked);
+    assert.equal(a.currentHp,face===1?100:70);
+    assert.deepEqual(hero.spells.slotsUsed,{2:1});
+    assert.deepEqual(d20s(rolls),[1]);
+    if(!marked)continue;
+    act("end");act("advance");
+    assert.equal(b.phase,"player");
+    const saved=JSON.parse(JSON.stringify(b));
+    assert.deepEqual(d20s(act(bolt,1,saved)),[2]);
+    assert.equal(hasRider(saved.frame.enemies[0],"guiding_bolt"),false);
+    assert.deepEqual(hero.spells.slotsUsed,{1:1,2:1});
+    act("end",1,saved);act("advance",1,saved);
+    assert.equal(hasRider(saved.frame.enemies[0],"guiding_bolt"),false);
+  }
+});
+test("Guiding Bolt expires at the end of the caster's following turn, also after readied release",()=>{
+  for(const held of [true,false]){
+    const {b,a,hero,act}=riderLane(bolt);
+    if(held)act({kind:"readySpell",spell:bolt.spell,tier:1,range:25});
+    else act(bolt);
+    act("end");act("advance");
+    if(held)act({kind:"opportunity",choice:"strike"});
+    assert.equal(b.phase,"player");
+    assert.equal(hasRider(a,"guiding_bolt"),true);
+    assert.deepEqual(hero.spells.slotsUsed,{1:1});
+    act("end");
+    assert.equal(hasRider(a,"guiding_bolt"),false);
+  }
+});
+test("Vicious Mockery checks hearing separately from sight, and a successful save negates both effects",()=>{
+  for(const id of ["deafened","silenced","invisible","save"]){
+    const {b,a,act}=riderLane(mock);
+    if(id!=="save")a.conditions.push({id,name:id,duration:3,source:"other"});
+    if(id==="invisible"){
+      assert.throws(()=>act(mock,1),RangeError);
+      assert.equal(b.frame.action,false);
+    }else{
+      assert.deepEqual(d20s(act(mock,id==="save"?20:1)),id==="save"?[1]:[]);
+      assert.equal(b.frame.action,true);
+    }
+    assert.equal(hasRider(a,"vicious_mockery"),false);
+    assert.equal(a.currentHp,100);
+  }
+});
+test("Mockery penalizes the first opportunity attack, not the subsequent turn attack",()=>{
+  const {b,a,act}=riderLane(mock);
+  b.position.q=2;a.position.q=3;
+  act(mock,1);
+  assert.equal(a.currentHp,98);
+  assert.ok(hasRider(a,"vicious_mockery"));
+  const saved=JSON.parse(JSON.stringify(b));
+  const leave={kind:"move",to:{q:1,r:0}};
+  const departure=act(leave,1);
+  assert.deepEqual(d20s(departure),[2]);
+  assert.deepEqual(act(leave,1,saved),departure);
+  assert.equal(hasRider(a,"vicious_mockery"),false);
+  act("end");
+  assert.deepEqual(d20s(act("advance",1)),[1]);
+});
+test("unused Mockery expires at target turn end, but a spell released during that turn survives until its next one",()=>{
+  for(const held of [true,false]){
+    const {b,a,act}=riderLane(mock);
+    if(held)act({kind:"readySpell",spell:mock.spell,tier:0,range:25});
+    else act(mock,1);
+    act("end");act("advance");
+    if(held)act({kind:"opportunity",choice:"strike"},1);
+    assert.equal(b.phase,"player");
+    assert.equal(hasRider(a,"vicious_mockery"),held);
+    act("end");
+    assert.deepEqual(d20s(act("advance",1)),[held?2:1]);
+    assert.equal(hasRider(a,"vicious_mockery"),false);
+  }
+});
+
+
+test("a fighter cleric gets only one advantaged roll across Extra Attack after Guiding Bolt",()=>{
+  const {b,a,hero,act}=riderLane(bolt);
+  hero.classFeatures={classLevels:{cleric:2,fighter:5}};
+  a.position.q=5;
+  act(bolt);
+  act("end");act("advance",1);
+  assert.equal(b.phase,"player");
+  const strike={kind:"strike",target:"a"};
+  assert.deepEqual(d20s(act(strike,1)),[2]);
+  assert.deepEqual(d20s(act(strike,1)),[1]);
+});
+
+test("Vicious Mockery keeps preview damage dice and leaves the next attack unaffected",()=>{
+  const {a,act}=riderLane(mock,"2024");
+  const events=act(mock,1);
+  assert.deepEqual(events.find(e=>e.sides===6).faces,[1,1]);
+  assert.equal(hasRider(a,"vicious_mockery"),false);
 });

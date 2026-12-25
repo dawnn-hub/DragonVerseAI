@@ -92,6 +92,12 @@ export function monsterDamage(b:Battle,a:Actor,disintegrates=false){
   };
 }
 
+export function healingBlocked(b:Battle,a:Actor,r:Engine,ability:string){
+  if(b.rules.edition!=="2014"||!active(a.conditions).has("chill_touch"))return false;
+  r.events.push({kind:"effect",message:ability+" · Chill Touch prevents healing"});
+  return true;
+}
+
 export function regenerate(b:Battle,a:Actor,r:Engine){
   const def=b.monsters.find(x=>x.id===a.id);
   if(def?.template!=="troll")return;
@@ -100,6 +106,12 @@ export function regenerate(b:Battle,a:Actor,r:Engine){
   if(state==="blocked"||!a.currentHp&&state!=="pending")return;
   const gain=Math.max(0,Math.min(10,def.maxHp-a.currentHp));
   if(!gain)return;
+  if(healingBlocked(b,a,r,def.name+" · Regeneration")){
+    // At 0 HP only a failed regeneration on the troll's own turn kills
+    // it. The pending marker was cleared above, so victory can now settle.
+    if(!a.currentHp)r.events.push({kind:"effect",message:def.name+" · defeated!"});
+    return;
+  }
   a.currentHp+=gain;
   r.events.push({kind:"effect",message:def.name+" · Regeneration +"+gain+" HP"});
 }

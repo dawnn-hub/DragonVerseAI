@@ -259,6 +259,9 @@ export function spellLight(b:Pick<Battle,"sight"|"spellZone"|"frame"|"wild"|"rul
     for(const a of b.frame.enemies){
       if(a.currentHp>0&&elementals.has(a.id))add(a.position,12,6);
       else if(outlined(a.conditions))add(a.position,2);
+      // Guiding Bolt lights the target's own space only. It grants no
+      // ability to see invisible creatures or through opaque terrain.
+      else if(a.currentHp>0&&a.conditions.some(c=>c.id==="guiding_bolt"&&c.duration!==0))add(a.position,0);
     }
     if(sources.length)map={...map,dark:{...map.dark,lights:[...map.dark.lights,...sources]}};
   }

@@ -36,6 +36,15 @@ function targets(b:Battle,hero:Character){
   const entries=actors.filter(a=>!b.deathSaves?.[a.id]?.dead).map(a=>({
     id:a.id,name:b.initiative.combatants.find(t=>t.id===a.id)?.name??(a.id==="player"?hero.name:a.id),
     position:a.position,effects:a.conditions.flatMap(condition=>{
+      // One Chill Touch can have two expiry boundaries, but it is one
+      // ongoing spell. Mockery, Ray of Frost and Shocking Grasp are instant.
+      if(condition.duration&&condition.spellLevel!==undefined){
+        if(condition.id==="guiding_bolt")return [{condition,tier:condition.spellLevel,name:"Guiding Bolt"}];
+        if(condition.id==="chill_touch"||condition.id==="chill_undead"){
+          if(condition.id==="chill_undead"&&a.conditions.some(c=>c.id==="chill_touch"&&c.duration&&c.source===condition.source))return [];
+          return [{condition,tier:0,name:"Chill Touch"}];
+        }
+      }
       const tier=spellLevel(b,hero,condition);
       return tier===undefined?[]:[{condition,tier,name:condition.name}];
     })
@@ -88,7 +97,8 @@ export function dispel(b:Battle,hero:Character,id:string,tier:number,source:stri
     if(id===zoneId){delete b.spellZone;delete f.focus;cleanupZone(b);}
     else if(e.condition.id==="summoned-fey")cleanupSummons(b,r.events,false,false,id);
     else if(actor){
-      actor.conditions=actor.conditions.filter(c=>c!==e.condition);
+      actor.conditions=actor.conditions.filter(c=>c!==e.condition&&
+        !(e.condition.id==="chill_touch"&&c.id==="chill_undead"&&c.source===e.condition.source));
       if(e.condition.id==="slow"&&e.condition.source!==hero.id){
         const caster=f.enemies.find(a=>a.id===e.condition.source);
         if(caster)pruneEnemyFocus(caster,r.events,false,b);

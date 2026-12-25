@@ -221,3 +221,40 @@ import {createResolver} from "../shared/rulesEngine/resolution.ts";
   assert.ok(!featureOptions(pc,b).some(o=>o.id===id));
   console.log("Persisted effects honor the game clock, armor equipment, dismissal cost and preview separation.");
 }
+
+{
+  const now=gameMs({elapsedHours:1},0);
+  const image={id:"mirror_image",name:"Mirror Image",source:bard.id,images:3,duration:10,spellLevel:4};
+  const leave=condition=>leaveEffects({rules:{edition:"2014"},frame:{conditions:[condition]}},bard,now);
+  const saved={hp:12,spent:0,ongoing:leave(image)};
+  assert.deepEqual(saved.ongoing,[{id:image.id,until:now+60000,spellLevel:4,images:3}]);
+  assert.equal(enterEffects(bard,saved,now+59999)[0].duration,1);
+  assert.deepEqual(enterEffects(bard,saved,now+60000),[]);
+  const rested={hp:12,spent:0};
+  carryEffects(rested,saved,bard,gameMs({elapsedHours:2},0));
+  assert.equal(rested.ongoing,undefined);
+  const restored=enterEffects(bard,JSON.parse(JSON.stringify(saved)),now+6000)[0];
+  assert.deepEqual(restored,{...image,duration:9});
+  for(const count of [2,1]){
+    restored.images=count;
+    restored.duration--;
+    const next=leaveEffects({rules:{edition:"2014"},frame:{conditions:[restored]}},bard,now+6000);
+    const held={hp:12,spent:0};
+    carryEffects(held,{ongoing:next},bard,now+12000);
+    const entry=enterEffects(bard,JSON.parse(JSON.stringify(held)),now+12000);
+    assert.deepEqual(entry,[{...restored,duration:restored.duration-1}]);
+    assert.equal(saved.ongoing[0].images,3);
+  }
+  for(const images of [0,undefined,null,4,-1,1.5,"3"]){
+    assert.deepEqual(leave({...image,images}),[]);
+    const malformed={ongoing:[{...saved.ongoing[0],images}]};
+    assert.deepEqual(enterEffects(bard,malformed,now),[]);
+    const next={...malformed};
+    carryEffects(next,malformed,bard,now);
+    assert.equal(next.ongoing,undefined);
+  }
+  assert.deepEqual(leave({...image,source:"somebody else"}),[]);
+  assert.deepEqual(leave({...image,duration:0}),[]);
+  assert.deepEqual(leaveEffects({rules:{edition:"2024"},frame:{conditions:[image]}},bard,now),[]);
+  console.log("Mirror Image preserves surviving duplicates across encounters and expires at one minute or depletion.");
+}

@@ -4,7 +4,7 @@ import { DAMAGE_TYPES, resolveDamage, type DamageTypeId } from "../damageTypes";
 export type Die = (sides:number)=>number;
 export type Rules = {edition:"2014"|"2024"; flanking:boolean; autoDodge:boolean; showDice:boolean};
 export const defaults:Rules={edition:"2014",flanking:true,autoDodge:true,showDice:true};
-export type Status={spellLevel?:number;mageArmorAC?:number;id:string;name:string;source:string;duration:number};
+export type Status={spellLevel?:number;mageArmorAC?:number;images?:number;id:string;name:string;source:string;duration:number};
 export type Defense={
   resistances?:string[];immunities?:string[];vulnerabilities?:string[];specialResistances?:string[];
   conditions?:Status[]; temporaryHp?:number;
@@ -26,8 +26,14 @@ export function damageType(label:string, fallback="bludgeoning") {
     (/bow|arrow|bite|spear|dagger|rapier|pierc|shortsword|javelin|dart|pike|lance/.test(value)?"piercing":
     /axe|sword|claw|scimitar|glaive|halberd|whip/.test(value)?"slashing":fallback);
 }
+const statusKey=(c:Status)=>c.id.toLowerCase().replace(/[ -]/g,"_");
 export function active(list:Status[]=[]){
-  return new Set(list.filter(c=>c.duration!==0).map(c=>c.id.toLowerCase().replace(/[ -]/g,"_")));
+  return new Set(list.filter(c=>c.duration!==0).map(statusKey));
+}
+function spendAttackEffect(list:Status[]=[],key:string){
+  // Defense and reaction views copy the array but share the status objects.
+  // All overlapping instances applied to this one roll expire together.
+  for(const c of list)if(statusKey(c)===key)c.duration=0;
 }
 export function cannotAct(ids:Set<string>){
   return ["unconscious","incapacitated","stunned","paralyzed","petrified","hold_person"].some(key=>ids.has(key));
@@ -102,10 +108,17 @@ export function createResolver(die:Die, rules:Rules=defaults) {
     if(target.has("blur")&&attackerSees&&!a.ignoresBlur) bad.push("blur");
     if(target.has("dodge")&&!cannotAct(target)&&defenderSees&&!target.has("restrained")&&!target.has("grappled")) bad.push("dodge");
     if(own.has("true_strike")) good.push("true strike");
+    const guided=rules.edition==="2014"&&target.has("guiding_bolt");
+    const mocked=rules.edition==="2014"&&own.has("vicious_mockery");
+    if(guided)good.push("Guiding Bolt");
+    if(mocked)bad.push("Vicious Mockery");
     const elusive=rules.edition==="2014"&&a.elusive&&!cannotAct(target)&&good.length>0;
     if(elusive)good.length=0;
     const title=a.actor+" · "+a.weapon+" → "+a.target+(feral?" · Feral Senses":"")+(elusive?" · Elusive":"");
     const test=check(title,a.mods,own,good,bad);
+    // The roll itself consumes these effects, even on cancellation or a miss.
+    if(guided)spendAttackEffect(a.defender,"guiding_bolt");
+    if(mocked)spendAttackEffect(a.attacker,"vicious_mockery");
     const ac=effectiveAC(a.ac,a.defender,a.mageBase)+(a.cover??0);
     const naturalCrit=test.kept>=(a.criticalAt??20);
     if(!naturalCrit&&test.kept!==1&&test.total<ac&&a.inspire)test.total+=a.inspire(ac-test.total);

@@ -467,6 +467,27 @@ function continueAttacks(b:Battle,hero:Character,r:Engine){
   delete b.sequence;
 }
 
+// Mirror Image redirects before the attack roll. A duplicate shares the
+// caster's space and current Dexterity, not their armor or conditions.
+function mirrorTarget(b:Battle,hero:Character,r:Engine,vision:ReturnType<typeof attackVision>){
+  if(b.rules.edition!=="2014"||!vision.attackerSees||vision.ignoresBlur)return;
+  const mirror=b.frame.conditions.find(c=>c.id==="mirror_image"&&c.duration!==0&&c.source===hero.id);
+  if(!mirror?.images)return;
+  const threshold=mirror.images===3?6:mirror.images===2?8:11;
+  if(r.roll("Mirror Image · redirect on "+threshold+"+",20).kept<threshold)return;
+  const dex=b.wild?MONSTER_REGISTRY[b.wild.form].abilityScores.dex:resolveCharacter(hero).hero.dex;
+  return {
+    ac:10+getAbilityMod(dex),
+    finish(hit:boolean){
+      if(!hit){effect(r,"Mirror Image · duplicate missed");return;}
+      const remaining=(mirror.images??1)-1;
+      if(remaining)mirror.images=remaining;
+      else b.frame.conditions=b.frame.conditions.filter(c=>c!==mirror);
+      effect(r,"Mirror Image · duplicate destroyed · "+remaining+" remaining");
+    }
+  };
+}
+
 export function monsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapon:MonsterAttack,r:Engine,opportunity=false){
   const f=b.frame,m=MONSTER_REGISTRY[b.monsters.find(x=>x.id===a.id)!.template];
   if(target.id===mountId&&mountedRedirect(b,hero)){
@@ -478,23 +499,29 @@ export function monsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapo
   if(cover==="total"){effect(r,nameOf(b,target)+" has total cover");return;}
   const player=target.id==="player",close=distance(a,target)<=5;
   const ranged=!opportunity&&(weapon.range.type==="ranged"||(weapon.range.type==="thrown"&&!close));
+  const vision=attackVision(b,a,target,hero.id);
+  const image=player?mirrorTarget(b,hero,r,vision):undefined;
   const advantages=ranged?[]:flank(b,a,target,f.enemies);
-  if(player&&b.reckless==="active")advantages.push("Reckless Attack");
+  if(player&&!image&&b.reckless==="active")advantages.push("Reckless Attack");
   if(m.specialAbilities?.some(t=>t.name==="Pack Tactics")&&f.enemies.some(x=>
     x.id!==a.id&&x.currentHp&&distance(x,target)<=5&&!cannotAct(active(x.conditions))))advantages.push("Pack Tactics");
   const ghoulClaws=m.id==="ghoul"&&weapon.name==="Claws";
   const proneDC=weapon.name==="Bite"?(m.id==="wolf"?11:m.id==="dire_wolf"?13:undefined):undefined;
   const disadvantages:string[]=[];
   if(b.rules.edition==="2024"&&b.grip?.target===a.id&&!player)disadvantages.push("grappled");
+  if(player&&!image&&b.rules.edition==="2014"&&a.conditions.some(s=>
+    s.id==="chill_undead"&&s.duration!==0&&s.source===hero.id))disadvantages.push("Chill Touch");
   if(ranged&&targets.some(x=>threatens(b,x,a)))disadvantages.push("close range");
   if(ranged&&distance(a,target)>weapon.range.normal)disadvantages.push("long range");
-  const hit=r.attack({...attackVision(b,a,target,hero.id),actor:m.name,target:nameOf(b,target),weapon:weapon.name,close,cover,
-    ac:player?(wildAC(b)??calculateAC(hero,b.rules.edition)):target.id===mountId?mountedAC(b):profile(b,target).ac,
-    mageBase:player&&(!b.wild||b.rules.edition!=="2014")?13+getAbilityMod(hero.dex):undefined,
-    attacker:a.conditions,defender:[...(player?defenses(b,hero):target.conditions),...(!target.currentHp?[tag("unconscious")]:[])],
+  const hit=r.attack({...(image?{fearVisible:vision.fearVisible,attackerSees:true,defenderSees:true}:vision),
+    actor:m.name,target:image?"Mirror Image":nameOf(b,target),weapon:weapon.name,close,cover,
+    ac:image?image.ac:player?(wildAC(b)??calculateAC(hero,b.rules.edition)):target.id===mountId?mountedAC(b):profile(b,target).ac,
+    mageBase:player&&!image&&(!b.wild||b.rules.edition!=="2014")?13+getAbilityMod(hero.dex):undefined,
+    attacker:a.conditions,defender:image?[]:[...(player?defenses(b,hero):target.conditions),...(!target.currentHp?[tag("unconscious")]:[])],
     mods:[{name:"Attack",value:weapon.toHit},...(b.boss?.warCry?[{name:"War Cry",value:2}]:[])],advantages,
     disadvantages});
   a.conditions=a.conditions.filter(s=>s.id!=="invisibility"&&s.id!=="true_strike");
+  if(image)return image.finish(hit.hit);
   if(!hit.hit)return;
   if(target.id===mountId){
     const damage=r.damage([{name:weapon.name,dice:weapon.damage,type:weapon.damageType}],target,{critical:hit.critical});
@@ -954,6 +981,19 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
       }
     }
     if(actor.type!=="enemy")endPartySlow(b,hero,r,actor.id);
+    // The attack riders survive the caster's next start, but expire before
+    // the legendary action taken immediately after that turn.
+    if(actor.type==="player"&&b.rules.edition==="2014"){
+      for(const foe of f.enemies)foe.conditions=foe.conditions.filter(s=>
+        !((s.id==="chill_undead"||s.id==="guiding_bolt")&&s.source===hero.id&&s.duration===1));
+    }
+    // A reaction during this creature's own turn must survive this turn
+    // end. A subsequent attack can still consume the penalty early.
+    if(actor.type==="enemy"&&b.rules.edition==="2014"){
+      const foe=f.enemies.find(e=>e.id===actor.id);
+      if(foe)foe.conditions=foe.conditions.filter(s=>s.id!=="vicious_mockery"||s.duration!==-1)
+        .map(s=>s.id==="vicious_mockery"&&s.duration===-2?{...s,duration:-1}:s);
+    }
     if(actor.type==="companion"&&!dead(b,actor.id))endClaws(b,hero,actor.id,r);
     const ending=actor.type==="player"?heroActor(b):f.party.find(x=>x.id===actor.id);
     if(ending)expireBossEffects(ending);

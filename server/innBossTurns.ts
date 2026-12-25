@@ -1,5 +1,5 @@
 import {walkSpeed} from "./enemySpeed";
-import {projectMonsterDefenses} from "./monsterDamage";
+import {healingBlocked,projectMonsterDefenses} from "./monsterDamage";
 import {INN_BOSSES} from "@shared/innBosses";
 import {BOSS_SPECS} from "@shared/innBossSpecs";
 import {MONSTER_REGISTRY,type MonsterAttack} from "@shared/innMonsters";
@@ -40,7 +40,7 @@ export function legendaryHit(b:Battle,target:Actor,name:string,lost:number,r:Eng
   if(name!=="Life Drain"&&name!=="Consume Essence")return;
   const a=b.frame.enemies.find(x=>x.id===b.boss!.id)!;
   const heal=Math.min(lost,INN_BOSSES[b.boss.template].maxHp-a.currentHp);
-  if(a.currentHp&&heal>0){
+  if(a.currentHp&&heal>0&&!healingBlocked(b,a,r,name)){
     a.currentHp+=heal;
     r.events.push({kind:"effect",message:name+" · recovered "+heal+" HP"});
   }

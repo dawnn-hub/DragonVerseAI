@@ -126,3 +126,25 @@ test("incapacity immediately releases everyone, but one successful Slow save lea
   pruneEnemyFocus(caster,events,false,b);
   assert.equal(events.length,1);
 });
+
+import {illumination,spellLight} from "../shared/rulesEngine/cover.ts";
+test("Guiding Bolt lights just its target and Dispel uses the slot. Both Chill Touch timers form one spell",()=>{
+  const pc=mage(),b=fixture("goblin"),a=b.frame.enemies[0];
+  b.sight={q:0,r:0,rows:["...."],dark:{playerRange:0,lights:[]}};
+  a.conditions=[spell("guiding_bolt",4,"pc"),spell("chill_touch",0,"pc"),spell("chill_undead",0,"pc"),
+    spell("vicious_mockery",0,"pc"),spell("ray_of_frost",0,"pc")];
+  assert.deepEqual(dispelTargets(b,pc)[0].spells,["Guiding Bolt (level 4)","Chill Touch (level 0)"]);
+  const light=()=>illumination(spellLight(b),a.position);
+  assert.equal(light(),"dim");
+  assert.equal(illumination(spellLight(b),b.position),"dark");
+  act(b,cast(),1,pc);
+  assert.deepEqual(a.conditions.map(c=>c.id),["guiding_bolt","vicious_mockery","ray_of_frost"]);
+  assert.equal(light(),"dim");
+  b.frame.action=false;delete b.frame.casts;
+  act(b,cast("e",4),1,pc);
+  assert.equal(light(),"dark");
+  assert.deepEqual(dispelTargets(b,pc),[]);
+  a.conditions.push(spell("chill_undead",0,"pc"),{...spell("guiding_bolt",1,"pc"),duration:0});
+  assert.deepEqual(dispelTargets(b,pc)[0].spells,["Chill Touch (level 0)"]);
+  assert.equal(light(),"dark");
+});

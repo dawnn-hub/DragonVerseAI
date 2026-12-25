@@ -4,6 +4,13 @@ The first playable target is a two-hour single-player adventure from the Inn, al
 
 ## Current handoff
 
+### Inn combat, December 25, from 6039ef5b
+
+- Implemented 2014 [Mirror Image](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/spells#MirrorImage) for player casts. Monster attacks roll for diversion before the attack, respect senses, use Dexterity for duplicate AC and skip rider damage and defensive reactions on a duplicate. Combat features shows the count and charges an action to dismiss. Recasting replaces duplicates. Surviving images carry between fights on the same clock as Mage Armor. Partial rounds round up at re-entry.
+- [Chill Touch, Guiding Bolt and Vicious Mockery](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/spells) now apply separate 2014 hit or failed-save effects. Chill Touch blocks regeneration and has a separate undead attack timer. Guiding Bolt and Mockery affect one roll, including a miss or cancelled advantage. The Inn treats Guiding Bolt's dim light as occupying the target hex. Dispel Magic groups both Chill Touch timers and excludes instantaneous spell riders.
+- Passed TypeScript and 413 combat checks without skips. Isolated PostgreSQL battle, innSpellReplay, innSpellCatalog, innSummonReplay and innOngoingReplay passed. The latter lost its first connection during parallel verification and passed alone, including three saved images after withdrawal, a resumed battle, slot debits and rest expiry.
+- **Combat remains incomplete.** Next address concentration transfers and Invisibility ending on attacks or spells. Pending areas include persistent summons and terrain, independent mounts, manual reaction chains, visibility, additional enemy spells, class features, rest interruptions and integrated browser campaign verification.
+
 ### Inn combat, December 25, from eccc8fbb
 
 - Self-cast [Mage Armor and See Invisibility](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/spells) now cross 2014 encounter boundaries through the server's recovery ledger. Combat uses six-second rounds. Between battles the existing game clock counts travel, idle time and rest hours. Extended durations survive if time remains. Opening a battle or submitting a command rechecks armor. Equipping armor ends Mage Armor when observed by the server. Shields and other compatible bonuses remain. Combat features offers dismissal as an action. The server cannot infer armor equipped and removed between observations.
