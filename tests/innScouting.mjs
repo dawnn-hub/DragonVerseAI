@@ -98,7 +98,8 @@ console.log("Hide, Vanish, stealth, camouflage, awareness, favored checks, rest 
 }
 
 import test from "node:test";
-import {attackVision,observer,sees,syncSight} from "../server/battleVision.ts";
+import {attackVision,observer,searchSense,sees,syncSight} from "../server/battleVision.ts";
+import {companionReactions} from "../server/opportunity.ts";
 import {illumination,spellLight} from "../shared/rulesEngine/cover.ts";
 
 const torch={q:5,r:0,radius:8,bright:4};
@@ -118,6 +119,63 @@ function searchScenario(template,lights=[],edition="2014"){
   }
   return {b,hero,act,foe,search};
 }
+function nightPack(beast="giant_badger",edition="2014"){
+  const {b,foe}=searchScenario("bandit",[],edition);
+  b.sight.rows=["............"];
+  foe.position.q=7;
+  const ally={id:"summon-1",position:{q:1,r:0},currentHp:10,temporaryHp:0,conditions:[]};
+  b.frame.party=[ally];
+  b.summons={ids:[ally.id],rounds:10,beast};
+  b.frame.focus={spellName:"conjure animals",spellLevel:3,roundsCast:1};
+  return b;
+}
+test("2014 Giant Badger darkvision reaches exactly 30 ft and treats unlit hexes as dim after reload",()=>{
+  const b=JSON.parse(JSON.stringify(nightPack()));
+  const ally=b.frame.party[0],foe=b.frame.enemies[0];
+  assert.equal(searchSense(b,ally,foe),"dim");
+  const attack=attackVision(b,ally,foe);
+  assert.ok(attack.attackerSees&&!attack.defenderSees);
+  assert.ok(!sees(b,observer(b),foe));
+  assert.ok(!sees(b,{...ally,id:"unrelated"},foe));
+  foe.position.q=8;
+  assert.equal(searchSense(b,ally,foe),"unseen");
+  b.sight.dark.lights=[{q:9,r:0,radius:2,bright:0}];
+  assert.equal(searchSense(b,ally,foe),"dim");
+  foe.position.q=7;
+  assert.equal(searchSense(b,ally,foe),"clear");
+});
+test("summon vision respects cover, hiding, invisibility and blindness",()=>{
+  const b=nightPack(),ally=b.frame.party[0],foe=b.frame.enemies[0];
+  b.sight.rows=["...#........"];
+  assert.ok(!sees(b,ally,foe));
+  b.sight.rows=["............"];
+  for(const [actor,id] of [[foe,"invisible"],[foe,"hidden"],[ally,"blinded"]]){
+    actor.conditions=[{id,duration:1}];
+    assert.ok(!sees(b,ally,foe));
+    actor.conditions=[];
+  }
+  assert.ok(sees(b,ally,foe));
+});
+test("a Giant Badger sees a departing foe in darkness, while a wolf's keen senses cannot grant a reaction",()=>{
+  for(const beast of ["giant_badger","wolf"]){
+    const b=nightPack(beast),foe=b.frame.enemies[0],r=createResolver(()=>1);
+    foe.position.q=2;
+    companionReactions(b,foe,{q:3,r:0},observer(b),r,{id:"mira"});
+    assert.deepEqual(b.spentReactions??[],beast==="giant_badger"?b.summons.ids:[]);
+    assert.equal(r.events.some(e=>e.kind==="reaction"),beast==="giant_badger");
+  }
+});
+test("2014 bears and wolves do not see in darkness or inherit player senses, and preview is unchanged",()=>{
+  for(const beast of ["brown_bear","polar_bear","black_bear","dire_wolf","wolf","giant_badger"]){
+    const b=nightPack(beast,beast==="giant_badger"?"2024":"2014");
+    b.sight.dark.playerRange=120;
+    b.sight.playerBlindsight=60;
+    const ally=b.frame.party[0],foe=b.frame.enemies[0];
+    foe.position.q=2;
+    assert.ok(sees(b,observer(b),foe));
+    assert.equal(sees(b,ally,foe),false,beast);
+  }
+});
 test("dim visual checks reduce passive Perception by five and disadvantage Search, never attacks",()=>{
   for(const [template,lights,penalty] of [
     ["bandit",[torch],true],["bandit",[{...torch,q:4}],false],

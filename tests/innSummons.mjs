@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {advanceBattle} from "../server/battleEngine.ts";
 import {frame,command} from "../shared/rulesEngine/battle.ts";
+import {summonForm,summonLabel} from "../shared/rulesEngine/conjure.ts";
 import {companionReactions} from "../server/opportunity.ts";
 import {createResolver} from "../shared/rulesEngine/resolution.ts";
 import {cleanupSummons,summonSave,summonProfile} from "../server/summons.ts";
@@ -229,23 +230,31 @@ test("Unsupported beasts or too little space for all eight wolves leave the cast
   assert.deepEqual(pc.spells.slotsUsed,{});
 });
 
-const bear=(beast,tier=3)=>command.parse({...wolves(tier),beast});
-for(const [beast,label,base,hp,ac,con,bonus,dice,damage] of [
-  ["black_bear","Black Bear",4,19,11,2,4,[6,4,4],7],
-  ["polar_bear","Polar Bear",1,42,12,3,7,[8,6,6],13]
+const summon=(beast,tier=3)=>command.parse({...wolves(tier),beast});
+for(const [beast,label,cr,base,hp,ac,con,bonus,dice,damage] of [
+  ["black_bear","Black Bear","1/2",4,19,11,2,4,[6,4,4],7],
+  ["polar_bear","Polar Bear","2",1,42,12,3,7,[8,6,6],13],
+  ["brown_bear","Brown Bear","1",2,34,11,3,6,[8,6,6],11],
+  ["giant_badger","Giant Badger","1/4",8,13,10,2,3,[6,4,4],5]
 ]){
   test(label+" counts, defenses and group initiative survive reload at every tier",()=>{
     for(const [tier,multiplier] of [[3,1],[4,1],[5,2],[6,2],[7,3],[8,3],[9,4]]){
       const {b,pc,run}=setup();
-      const events=run(bear(beast,tier));
+      const count=base*multiplier;
+      assert.equal(summonLabel(beast,tier),count+" "+label+(count===1?"":"s")+" · CR "+cr);
+      const events=run(summon(beast,tier));
       Object.assign(b,JSON.parse(JSON.stringify(b)));
       assert.equal(b.summons.beast,beast);
-      assert.equal(b.frame.party.length,base*multiplier);
+      assert.equal(b.frame.party.length,count);
+      assert.equal(new Set(b.frame.party.map(a=>JSON.stringify(a.position))).size,count);
+      assert.deepEqual(b.summons.ids,b.frame.party.map(a=>a.id));
+      assert.equal(b.frame.focus.spellLevel,tier);
       assert.deepEqual(pc.spells.slotsUsed,{[tier]:1});
       assert.equal(events.filter(e=>e.kind==="roll").length,1);
       for(const a of b.frame.party){
         const spirit=summonProfile(b,a);
         assert.equal(a.currentHp,hp);
+        assert.equal(spirit.maxHp,hp);
         assert.equal(spirit.ac,ac);
         assert.equal(summonSave(b,a,"con"),con);
         assert.equal(b.initiative.combatants.find(t=>t.id===a.id).initiative,10);
@@ -254,7 +263,7 @@ for(const [beast,label,base,hp,ac,con,bonus,dice,damage] of [
   });
   test(label+" uses its own Bite and Claws without wolf benefits",()=>{
     const {b,run}=setup();
-    run(bear(beast));
+    run(summon(beast));
     b.position={q:4,r:-1}; // Adjacent ally must not grant Pack Tactics.
     run("end");
     const rolled=[];
@@ -263,12 +272,70 @@ for(const [beast,label,base,hp,ac,con,bonus,dice,damage] of [
     assert.deepEqual(events.filter(e=>e.kind==="roll"&&e.sides===20).map(e=>e.bonus),[bonus,bonus]);
     assert.equal(b.frame.enemies[0].currentHp,90-damage);
     assert.deepEqual(b.frame.enemies[0].conditions,[]);
-    assert.match(events.find(e=>e.kind==="attack").message,new RegExp(label+" 1 · Bite"));
+    const attacks=events.filter(e=>e.kind==="attack");
+    assert.equal(attacks.length,2);
+    assert.match(attacks[0].message,new RegExp(label+" 1 · Bite"));
+    assert.match(attacks[1].message,new RegExp(label+" 1 · Claws"));
   });
 }
+for(const [beast,scores,walk,bite,claws] of [
+  ["brown_bear",[19,10,16,2,13,7],40,"1d8+4","2d6+4"],
+  ["giant_badger",[13,10,15,2,12,5],30,"1d6+1","2d4+1"]
+]){
+  test(beast+" uses the 2014 ability scores and natural weapon damage types",()=>{
+    const form=summonForm(beast);
+    assert.deepEqual(["str","dex","con","int","wis","cha"].map(key=>form.abilityScores[key]),scores);
+    assert.equal(form.speed.walk,walk);
+    assert.deepEqual(form.attacks.map(a=>[a.name,a.damage,a.damageType,a.range.normal]),[
+      ["Bite",bite,"piercing",5],["Claws",claws,"slashing",5]
+    ]);
+  });
+  test(beast+" replays an upcast group turn and removes its remaining initiative entries on concentration loss",()=>{
+    const {b,pc,map,run}=setup();
+    run(summon(beast,5));
+    run(order("focus","e"));
+    run("end");
+    const [first,second]=b.summons.ids;
+    assert.equal(b.initiative.combatants[b.initiative.currentIndex].id,first);
+    const saved=JSON.parse(JSON.stringify({b,pc}));
+    const die=n=>n===20?10:1;
+    const original=run("advance",die);
+    const replay=advanceBattle(saved.b,map,saved.pc,{kind:"advance"},die);
+    assert.deepEqual(replay.events,original);
+    assert.deepEqual(JSON.parse(JSON.stringify(saved.b)),JSON.parse(JSON.stringify(b)));
+    assert.equal(saved.b.initiative.combatants[saved.b.initiative.currentIndex].id,second);
+    assert.equal(saved.b.summons.target,"e");
+    advanceBattle(saved.b,map,saved.pc,{kind:"dropFocus"},()=>assert.fail("no extra roll on dismissal"));
+    assert.deepEqual(saved.b.initiative.combatants.map(t=>t.id),["player","e"]);
+    assert.equal(saved.b.initiative.currentIndex,1);
+    assert.deepEqual(saved.b.frame.party,[]);
+    assert.equal(saved.b.summons,undefined);
+    assert.equal(saved.b.frame.focus,undefined);
+    assert.deepEqual(saved.b.partyResources,{});
+    assert.deepEqual(saved.pc.spells.slotsUsed,{5:1});
+  });
+}
+test("a conjured badger can react in ordinary darkness where a brown bear cannot",()=>{
+  for(const beast of ["giant_badger","brown_bear"]){
+    const {b,pc,run}=setup();
+    run(summon(beast));
+    b.sight={q:-3,r:-3,rows:Array(7).fill(".".repeat(19)),dark:{playerRange:0,lights:[]}};
+    const r=createResolver(n=>n===20?10:1,b.rules);
+    const target=b.frame.enemies[0],first=b.summons.ids[0];
+    const leave=()=>companionReactions(b,target,{q:5,r:0},{id:"player",position:b.position},r,pc);
+    leave();
+    const reactions=b.spentReactions??[];
+    assert.equal(reactions.includes(first),beast==="giant_badger");
+    assert.equal(target.currentHp,90-3*reactions.length);
+    assert.equal(r.events.filter(e=>e.kind==="attack").length,reactions.length);
+    const hp=target.currentHp;
+    leave();
+    assert.equal(target.currentHp,hp);
+  }
+});
 test("Polar bear Claws are a single opportunity attack, with one reaction per turn cycle",()=>{
   const {b,pc,run}=setup();
-  run(bear("polar_bear"));
+  run(summon("polar_bear"));
   const r=createResolver(n=>n===20?10:1,b.rules);
   const target=b.frame.enemies[0];
   const move=()=>companionReactions(b,target,{q:5,r:0},{id:"player",position:b.position},r,pc);
@@ -282,7 +349,7 @@ test("Polar bear Claws are a single opportunity attack, with one reaction per tu
 test("Slow caps bear attacks and Multiattack cannot hit a defeated target",()=>{
   for(const slow of [true,false]){
     const {b,run}=setup();
-    run(bear("polar_bear"));
+    run(summon("polar_bear"));
     if(slow)b.frame.party[0].conditions.push({id:"slow",name:"Slow",source:"test",duration:2});
     else b.frame.enemies[0].currentHp=1;
     run("end");
@@ -294,7 +361,7 @@ test("Slow caps bear attacks and Multiattack cannot hit a defeated target",()=>{
 test("A multiclass druid’s Divine Intervention heals a spirit to its combat maximum",()=>{
   const {b,pc,run}=setup();
   pc.classFeatures={classLevels:{cleric:10,druid:7}};
-  run(bear("polar_bear"));
+  run(summon("polar_bear"));
   run(order("defend"));
   run("end");
   run("advance");
@@ -310,7 +377,7 @@ test("Dispel Magic tests the upcast conjuration level and dismisses only the sel
   for(const [slot,face,success] of [[3,10,false],[3,11,true],[5,0,true]]){
     const {pc,b,run}=setup();
     pc.spells.prepared.push("Dispel Magic");
-    run(bear("polar_bear",5));
+    run(summon("polar_bear",5));
     const [one,two]=b.summons.ids;
     assert.deepEqual(b.dispelTargets.map(t=>[t.id,t.spells]),[[one,["Conjure Animals (level 5)"]],[two,["Conjure Animals (level 5)"]]]);
     run(order("defend"));
@@ -335,7 +402,7 @@ test("Dispel Magic tests the upcast conjuration level and dismisses only the sel
 test("Dispelling the final summoned creature ends concentration and retires its initiative",()=>{
   const {pc,b,run}=setup();
   pc.spells.prepared.push("Dispel Magic");
-  run(bear("polar_bear"));
+  run(summon("polar_bear"));
   const [target]=b.summons.ids;
   run(order("defend"));
   run("end");run("advance");run("advance",()=>1);
@@ -352,7 +419,7 @@ test("A slowed beast can Dash around a detour without also making an attack",()=
   for(const k of Object.keys(map))delete map[k];
   const corridor=["0,0","1,0","1,-1","1,-2","1,-3","2,-3","3,-3","4,-3","4,-2","4,-1","4,0"];
   for(const k of corridor)map[k]=5;
-  run({...bear("polar_bear"),center:{q:1,r:0}});
+  run({...summon("polar_bear"),center:{q:1,r:0}});
   const spirit=b.frame.party[0];
   spirit.conditions.push({id:"slow",name:"Slow",source:"test",duration:2});
   run("end");
@@ -364,10 +431,10 @@ test("A slowed beast can Dash around a detour without also making an attack",()=
 });
 
 test("Mighty Summoner uses the druid subclass and Hit Dice, with the same maximum after reload",()=>{
-  for(const [beast,hp] of [["wolf",15],["dire_wolf",47],["black_bear",25],["polar_bear",52]]){
+  for(const [beast,hp] of [["wolf",15],["dire_wolf",47],["black_bear",25],["polar_bear",52],["brown_bear",42],["giant_badger",17]]){
     const {b,pc,run}=setup();
     pc.subclass="Circle of the Shepherd";
-    const events=run(bear(beast));
+    const events=run(summon(beast));
     assert.ok(events.some(e=>e.message?.includes("Mighty Summoner")));
     Object.assign(b,JSON.parse(JSON.stringify(b)));
     assert.equal(b.summons.mighty,true);
@@ -377,7 +444,7 @@ test("Mighty Summoner uses the druid subclass and Hit Dice, with the same maximu
       assert.equal(b.initiative.combatants.find(t=>t.id===a.id).maxHp,hp);
     }
   }
-  assert.throws(()=>command.parse({...bear("wolf"),mighty:true}));
+  assert.throws(()=>command.parse({...summon("wolf"),mighty:true}));
 });
 test("Mighty Summoner needs six druid levels and bypasses only nonmagical physical defenses",()=>{
   for(const [druid,subclass,resistances,immunities,damage] of [
@@ -391,7 +458,7 @@ test("Mighty Summoner needs six druid levels and bypasses only nonmagical physic
     const {b,pc,run}=setup();
     pc.classFeatures={classLevels:{druid,cleric:17-druid},subclasses:{druid:subclass}};
     Object.assign(b.monsters[0],{resistances,immunities});
-    run(bear("polar_bear"));
+    run(summon("polar_bear"));
     Object.assign(b,JSON.parse(JSON.stringify(b)));
     run("end");
     run("advance",n=>n===20?10:1);
@@ -415,9 +482,9 @@ const horse=(q,r=0)=>({id:"horse",name:"Riding Horse",hp:13,maxHp:13,large:true,
 test("Summon placement and attack destinations exclude the dismounted horse",()=>{
   const {b,run,pc}=setup();
   b.mount=horse(3);
-  assert.throws(()=>run(bear("polar_bear")),/unoccupied/);
+  assert.throws(()=>run(summon("polar_bear")),/unoccupied/);
   assert.deepEqual(pc.spells.slotsUsed,{});
-  run({...bear("polar_bear"),center:{q:2,r:0}});
+  run({...summon("polar_bear"),center:{q:2,r:0}});
   run("end");
   const events=run("advance");
   assert.notDeepEqual(b.frame.party[0].position,b.mount.position);
@@ -440,7 +507,7 @@ test("Only a conscious, capable mount enables Pack Tactics on a wolf's opportuni
 test("Frightened spirits can pursue away from the source, or Dodge when only approaching it would work",()=>{
   for(const source of ["near","behind","hidden"]){
     const {pc,b,run}=setup();
-    run({...bear("polar_bear"),center:{q:1,r:0}});
+    run({...summon("polar_bear"),center:{q:1,r:0}});
     const spirit=b.frame.party[0];
     if(source!=="near"){
       b.frame.enemies.push({...b.frame.enemies[0],id:"fear",position:{q:-2,r:0},
@@ -460,7 +527,7 @@ test("Frightened spirits can pursue away from the source, or Dodge when only app
 
 test("a charmed bear cannot react to the charmer, and retains its reaction for other foes",()=>{
   const {b,pc,run}=setup();
-  run(bear("polar_bear"));
+  run(summon("polar_bear"));
   const r=createResolver(n=>n===20?10:1,b.rules);
   const target=b.frame.enemies[0],a=b.frame.party[0];
   a.conditions.push({id:"charmed",name:"Charm Gaze",source:"inn-boss:Charm Gaze",duration:-1});
@@ -478,7 +545,7 @@ test("a charmed bear cannot react to the charmer, and retains its reaction for o
 test("a bear can move after Bite and use Claws on a second foe with the movement left",()=>{
   for(const [far,attacks] of [[10,2],[11,1]]){
     const {b,run}=setup();
-    run({...bear("polar_bear"),center:{q:1,r:0}});
+    run({...summon("polar_bear"),center:{q:1,r:0}});
     const first=b.frame.enemies[0];
     first.currentHp=1;
     b.frame.enemies.push({...first,id:"second",currentHp:90,position:{q:far,r:0},conditions:[]});
@@ -500,7 +567,7 @@ test("a bear can move after Bite and use Claws on a second foe with the movement
 test("a beast may attack an adjacent audible foe it cannot see, but cannot react to it",()=>{
   for(const variant of ["audible","hidden","silenced","deafened","distant"]){
     const {pc,b,run}=setup();
-    run(bear("polar_bear"));
+    run(summon("polar_bear"));
     const spirit=b.frame.party[0],foe=b.frame.enemies[0];
     const status=id=>({id,name:id,source:"foe",duration:-1});
     foe.conditions.push(status("greater_invisibility"));

@@ -1,5 +1,6 @@
 import {hexDistance} from "@shared/combatAI";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
+import {summonForm} from "@shared/rulesEngine/conjure";
 import {coverBetween,illumination,obscures,crossesVoid,terrainCover,crossesForce,visible,litOrInRange,spellLight} from "@shared/rulesEngine/cover";
 import {active,cannotAct} from "@shared/rulesEngine/resolution";
 import type {Character} from "@shared/schema";
@@ -48,20 +49,22 @@ export function syncSight(b:Battle,hero:Character){
 }
 
 // These two ancestries are explicit in the saved Inn roster descriptions.
-// Do not infer senses for the rest of the roster or for summoned beasts.
+// Summons use their own stat block, never their summoner's senses.
 const darkvisionAllies=new Set(["companion-thrain-ironforge","companion-lirael-whisper"]);
 
 function perception(b:Battle,from:Actor,to:Actor){
   const player=from.id==="player";
   const template=player?b.wild?.form:b.monsters.find(x=>x.id===from.id)?.template;
   const senses=template?MONSTER_REGISTRY[template]?.senses:undefined;
+  const summonVision=b.rules?.edition==="2014"&&b.summons?.ids.includes(from.id)
+    ?summonForm(b.summons.beast).darkvision:undefined;
   const distance=hexDistance(from.position,to.position)*5;
   const blindsight=senses?.blindsight??(player&&!b.wild?b.sight?.playerBlindsight:undefined);
   return {
     devilsSight:player&&b.rules?.edition==="2014"&&!!b.sight?.devilsSight&&distance<=120,
     blindsight:!!blindsight&&distance<=blindsight,
     trueSight:!!senses?.truesight&&distance<=senses.truesight||b.rules?.edition==="2014"&&active(from.conditions).has("truesight"),
-    darkvision:senses?.darkvision??(player&&!b.wild?b.sight?.dark?.playerRange??0:
+    darkvision:senses?.darkvision??summonVision??(player&&!b.wild?b.sight?.dark?.playerRange??0:
       b.rules?.edition==="2014"&&darkvisionAllies.has(from.id)?60:0)
   };
 }

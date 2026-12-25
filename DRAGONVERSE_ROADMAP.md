@@ -4,6 +4,13 @@ The first playable target is a two-hour single-player adventure from the Inn, al
 
 ## Current handoff
 
+### Inn combat, December 25, from 5453ff4d
+
+- Added [Brown Bears](https://www.dndbeyond.com/monsters/16816-brown-bear) and [Giant Badgers](https://www.dndbeyond.com/monsters/16874-giant-badger) to the 2014 Inn [Conjure Animals](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/spells#ConjureAnimals) menu. The Inn DM offers six fixed profiles. The player chooses a pack, an Inn convention. Counts and labels come from the same challenge rating and slot tier. The default remains dire wolves. All forms still use ground movement. Badgers have their own 30-foot darkvision.
+- The combat spell picker screens the anchor against occupied spaces, range, light and cover. The server checks sight, conditions and space for the entire pack before payment. A legal anchor does not guarantee enough spaces nearby.
+- Passed TypeScript, 386 combat checks with zero skips and 54 focused summon and scouting checks. Spell picker and targeting checks used the real ZoneAim component in Chromium with synthetic inputs for tier 5, occupancy, darkvision boundary and cast payloads. PostgreSQL passed innSpellReplay and innSpellCatalog. Run tests/innSummonReplay.mjs against a separate disposable server to stay within account and request limits. Both new packs passed simultaneous requests, reload, initiative preservation, dismissal and single slot debit. The picker and database were checked separately.
+- **Combat remains incomplete.** Open summon work includes climbing, burrowing, swimming, Keen Smell and persistence outside combat. Earlier gaps remain, particularly nested reactions, independent mounts, additional spells, broader class and monster automation, initial companion authority and interrupted rests. The full playable campaign audit remains outstanding. Graphics stay deferred.
+
 ### Inn combat, December 25, from d65899dc
 
 - A Mage can now [Counterspell](https://www.dndbeyond.com/spells/2051-counterspell) a visible companion's Healing Word, unshielded Magic Missile or a potentially lethal Fire Bolt or Sacred Flame. Range, barriers and sight use the actual caster. Delayed casts open this window on completion. Eldric can guard using his own reaction and slots. The AI estimates lethal cantrips from average damage and current HP plus temporary HP.

@@ -3,8 +3,8 @@ import {useState} from "react";
 import {Dialog,DialogContent,DialogTitle,DialogDescription} from "@/components/ui/dialog";
 import {Button} from "@/components/ui/button";
 import {hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
-import {forceCells,obscuredArea,obscureRadius,spread,traceCover,crossesWall} from "@shared/rulesEngine/cover";
-import {beasts,packSize,type Beast} from "@shared/rulesEngine/conjure";
+import {litOrInRange,forceCells,obscuredArea,obscureRadius,spread,traceCover,crossesWall} from "@shared/rulesEngine/cover";
+import {beasts,summonLabel,type Beast} from "@shared/rulesEngine/conjure";
 import type {Battle,Command,ForceWall} from "@shared/rulesEngine/battle";
 
 type Ready=NonNullable<Battle["readyOptions"]>[number];
@@ -81,7 +81,11 @@ export function ZoneAim({origin,initial,tokens,spell,moving,close,submit,busy,fo
   const eligible=near.filter((t):t is Token&{id:string}=>!t.friendly&&!!t.id);
   const choices=eligible.filter(t=>selected.includes(t.id)).map(t=>t.id);
   const tile=sight?.rows[center.r-sight.r]?.[center.q-sight.q];
-  const legal=hexDistance(origin,center)<=range&&(!(blast||slow)||(!sight||!!tile&&tile!=="#")&&open(origin,center));
+  // The server checks the entire pack at cast time. Screen the anchor here
+  // against the same carried light, sight range and obstruction snapshots.
+  const summonAnchor=(p:Hex)=>open(origin,p)&&litOrInRange(sight,origin,p);
+  const legal=hexDistance(origin,center)<=range&&(!(blast||slow||summon)||(!sight||!!tile&&tile!=="#")&&
+    (summon?summonAnchor(center)&&near.length===0:open(origin,center)));
   return <Dialog open onOpenChange={open=>{if(!open)close()}}><DialogContent className="max-h-[95vh] overflow-y-auto">
     <DialogTitle className="capitalize">{bolt?"Aim ":moving?"Move ":"Place "}{spell}</DialogTitle>
     <DialogDescription>Choose a hex within {range*5} ft of {moving?bolt?"the storm center":sphere?"the sphere":"the beam":"you"}. {summon?"Choose an empty hex. The pack appears in visible free spaces nearby.":radius?"Obscures sight within "+radius*5+" ft and spreads around corners.":wall?"The invisible wall blocks attacks and movement. Panels run along the right edge of highlighted hexes in the selected direction.":"Amber hexes show the affected area."}
@@ -100,8 +104,7 @@ export function ZoneAim({origin,initial,tokens,spell,moving,close,submit,busy,fo
     {summon&&<fieldset className="flex flex-wrap gap-2"><legend>Choose a pack</legend>
       {beasts.map(id=><Button key={id} type="button" disabled={busy}
         variant={beast===id?"default":"outline"} aria-pressed={beast===id} onClick={()=>chooseBeast(id)}>
-        {packSize(id,tier)} {id==="wolf"?"wolves · CR ¼":id==="dire_wolf"?"dire wolves · CR 1":
-          id==="black_bear"?"black bears · CR ½":packSize(id,tier)===1?"polar bear · CR 2":"polar bears · CR 2"}
+        {summonLabel(id,tier)}
       </Button>)}
     </fieldset>}
     {wall&&<fieldset disabled={busy} className="flex gap-3 flex-wrap items-center text-sm"><legend>Wall shape</legend>
@@ -128,7 +131,7 @@ export function ZoneAim({origin,initial,tokens,spell,moving,close,submit,busy,fo
         const affected=includesHex(to);
         const label=token?.name??(moving&&!hexDistance(origin,to)?bolt?"Storm":sphere?"Orb":"Beam":"");
         const tile=sight?.rows[to.r-sight.r]?.[to.q-sight.q];
-        const disabled=hexDistance(origin,to)>range||tile==="#"||!!sight&&!tile;
+        const disabled=hexDistance(origin,to)>range||tile==="#"||!!sight&&!tile||summon&&(!!token||!summonAnchor(to));
         return <button key={i} disabled={disabled||busy} type="button" aria-label={label+" hex "+to.q+", "+to.r}
           title={label+" · "+hexDistance(origin,to)*5+" ft"} aria-pressed={!hexDistance(to,center)}
           onClick={()=>choose(to)} className={"absolute text-[10px] w-[8.7%] h-[9.8%] disabled:opacity-25 hover:brightness-150 "+
@@ -142,9 +145,10 @@ export function ZoneAim({origin,initial,tokens,spell,moving,close,submit,busy,fo
       <Button variant="outline" size="sm" onClick={()=>pan(center)}>Center on selection</Button>
       <Button variant="outline" size="sm" onClick={()=>{pan(origin);choose(origin)}}>Reset view</Button>
     </div>
+    {summon&&!legal&&<p role="alert">Choose a visible, unoccupied hex in range.</p>}
     {(blast||slow)&&!legal&&<p role="alert">Choose a center in range with a clear path.</p>}
     <p className="text-sm">{hexDistance(origin,center)*5} ft · {near.map(t=>t.name).join(", ")||"Empty area"}</p>
-    {(!wall||shape.shape!=="panels")&&!slow&&near.some(t=>t.friendly)&&<p className="text-amber-500">Your party is inside the area.</p>}
-    <Button disabled={busy||!legal||slow&&!choices.length||summon&&near.length>0} onClick={()=>submit(center,summon?beast:undefined,wall?shape:undefined,flame&&tier>5?bonus:undefined,slow?choices:undefined)}>{moving?bolt?"Call another bolt":sphere?"Move or ram":"Move beam":"Cast "+spell}</Button>
+    {!summon&&(!wall||shape.shape!=="panels")&&!slow&&near.some(t=>t.friendly)&&<p className="text-amber-500">Your party is inside the area.</p>}
+    <Button disabled={busy||!legal||slow&&!choices.length} onClick={()=>submit(center,summon?beast:undefined,wall?shape:undefined,flame&&tier>5?bonus:undefined,slow?choices:undefined)}>{moving?bolt?"Call another bolt":sphere?"Move or ram":"Move beam":"Cast "+spell}</Button>
   </DialogContent></Dialog>;
 }
