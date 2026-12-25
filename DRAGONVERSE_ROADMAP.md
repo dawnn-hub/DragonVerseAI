@@ -4,7 +4,14 @@ The first playable target is a two-hour single-player adventure from the Inn, al
 
 ## Current handoff
 
-The active Inn quest map now uses the same server commands and saved initiative for ordinary encounters and all five named bosses. The final zone places the actual boss outside the random encounter budget. Approach lair follows a walkable route using the current travel allowance. The final step is labeled Enter combat. The boss retains its original HP, AC, CR, attacks and resistances. Supplemental ability scores, sizes, senses and damage types live in shared/innMonsters.ts. Legendary actions, lair effects and phase behaviors still need server implementations.
+The active Inn quest map now uses the same server commands and saved initiative for ordinary encounters and all five named bosses. The final zone places the actual boss outside the random encounter budget. Approach lair follows a walkable route using the current travel allowance. The final step is labeled Enter combat. The boss retains its original HP, AC, CR, attacks and resistances. Supplemental ability scores, sizes, senses and damage types live in shared/innMonsters.ts. The five boss profiles now share phase definitions in shared/innBossSpecs.ts. The server saves phase, remaining legendary points, cooldowns and pending reactions with the encounter. The Inn HUD shows phase, points and upcoming triggers.
+
+Boss design decisions for solo balance
+
+- A boss can use one affordable legendary option after another active creature finishes its turn. Points refresh at the start of its own turn. Bosses alternate legal choices and unlock abilities at HP thresholds. Healing never reverses a phase.
+- War Drums, Web Eruption and Chain Lightning resolve at initiative 20 after ties, starting in rounds 1, 3 and 2 respectively. Darkness Falls, Reality Warp and Void Pulse use HP or phase triggers. Each effect respects its own cooldown even when a single hit crosses multiple thresholds.
+- Each summoner can call one registry creature during the fight. It acts last, vanishes on boss death and awards no XP or loot. The Queen calls a Giant Spider and the Overlord calls a Shadow. Darkness applies temporary blindness on a failed save. Rifts move creatures to free adjacent hexes. These are encounter effects, without persistent terrain edits.
+- Run `node --import tsx tests/innBossTurns.mjs` for timing, action selection and save/resume tests. Still needed are visual playtesting and balance passes with leveled solo heroes and recruited parties.
 
 A winning command now rolls and credits Inn loot, XP, gold, collection and combat objectives and boss unlocks in the command transaction. Repeated requests with the same ID return the original result. The victory dialog acknowledges an already saved reward. Quest turn-in and chest claims are separate. Bunny Berry Hills keeps its own combat and crafting. The Inn continues to copy eligible sold crafts with maker attribution.
 
@@ -59,7 +66,7 @@ Use `node --import tsx tests/battle.mjs` for a focused reducer check. Set TEST_O
    - [x] Resolve monster darkvision and blindsight, cave and dungeon light and attacks against unseen targets.
    - [ ] Extend movement to other modes, equipment and speed effects, multiple reach options, further forced movement, additional Ready triggers and other monster grapples. Resolve interrupts in order with pass, timeout and disconnect policies.
    - [x] Resolve all five Inn boss fights on the server and settle each recorded victory once.
-   - [ ] Migrate non-quest travel and legacy solo paths. Expand special attacks, concentration, stacking, durations, environmental hazards, legendary and lair actions.
+   - [ ] Migrate non-quest travel and legacy solo paths. Expand special attacks, concentration, stacking, durations, environmental hazards and support for legendary monsters beyond the five Inn bosses.
    - **Exit check** — two clients agree after a move, interrupt, attack, defeat, retry and reconnect. No client can choose a die, overwrite HP or manufacture an extra turn.
 2. **Spells and recovery**
    - [x] Check prepared or known spells, slot availability, tier, target distance and turn limits in regular encounters. Resolve direct damage, healing, selected buffs and debuffs, upcasting, separate rays, shared area rolls and individual saves.

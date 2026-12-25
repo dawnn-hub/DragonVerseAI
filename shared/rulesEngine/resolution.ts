@@ -92,7 +92,7 @@ export function createResolver(die:Die, rules:Rules=defaults) {
     const defenderSees=a.defenderSees??(!target.has("blinded")&&!target.has("blindness")&&!unseen(own));
     if(!defenderSees)good.push("unseen attacker");
     if(!attackerSees)bad.push("unseen target");
-    for(const key of ["prone","restrained","poisoned","frightened"]) if(own.has(key)) bad.push(key);
+    for(const key of ["prone","restrained","poisoned","frightened","disoriented"]) if(own.has(key)) bad.push(key);
     for(const key of ["restrained","stunned","paralyzed","hold_person","petrified","unconscious","faerie_fire"]) if(target.has(key)) good.push(key);
     if(target.has("prone")) (a.close?good:bad).push("prone target");
     if(target.has("blur")) bad.push("blur");
@@ -122,13 +122,14 @@ export function createResolver(die:Die, rules:Rules=defaults) {
     return {hit,critical,reaction,mode:test.mode,ac,total:test.total,
       canShield:canShield&&!reaction&&!parried,canDodge:canDodge&&!reaction&&!parried};
   }
-  function save(name:string,key:string,bonus:number,dc:number,list:Status[]=[],cover=0){
+  function save(name:string,key:string,bonus:number,dc:number,list:Status[]=[],cover=0,advantage?:string){
     const ids=active(list);
     if(["str","dex"].includes(key)&&["unconscious","paralyzed","hold_person","stunned","petrified"].some(k=>ids.has(k))){
       events.push({kind:"save",message:name+" · "+key+" save automatically fails"});
       return false;
     }
     const good:string[]=[],bad:string[]=[];
+    if(advantage)good.push(advantage);
     if(key==="dex"){
       if(ids.has("restrained")) bad.push("restrained");
       if(ids.has("haste")) good.push("haste");

@@ -59,6 +59,11 @@ export type PendingHit={
   dice:string;damageType:string;proneDC?:number;ghoulClaws?:boolean;
 };
 export type Battle={
+  boss?:{
+    id:string;template:string;phase:number;points:number;lastLair:Record<string,number>;
+    lastAction?:string;interrupt?:boolean;warning?:string;warCry?:boolean;
+    scheduledRound?:number;
+  };
   victory?:import("../lootEngine").LootResult&{
     claimId:string;defeatedEnemies:string[];
     xpBreakdown:{totalXp:number;partySize:number;xpPerMember:number;monsterXp:{name:string;xp:number}[]};
@@ -84,7 +89,7 @@ export type Battle={
   id:string;revision:number;quest:string;zone:string;encounter:string;origin:Hex;mapRevision:string;
   rules:Setup["rules"];initiative:InitiativeState;round:number;phase:"opening"|"player"|"others"|"reaction"|"lost"|"won"|"left";
   position:Hex;movement:number;slots:number;sneak:boolean;maxHp:number;frame:Frame;
-  monsters:{id:string;template:string;xp?:number;name:string;maxHp:number;ac:number;resistances:string[];immunities:string[];vulnerabilities:string[]}[];
+  monsters:{id:string;template:string;summoned?:boolean;xp?:number;name:string;maxHp:number;ac:number;resistances:string[];immunities:string[];vulnerabilities:string[]}[];
 };
 export function currentSpeed(b:Battle){
   const speed=b.speed??30;

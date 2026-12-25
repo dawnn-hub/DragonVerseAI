@@ -818,6 +818,7 @@ for(const race of ["human","high elf"]){
   if(race==="human"){
     assert.ok(!battle.frame.focus);
     battle.phase="player";
+    battle.initiative.currentIndex=battle.initiative.combatants.findIndex(t=>t.type==="player");
     assert.throws(()=>act(walk),/Cannot act/);
     act({kind:"end"},()=>20);
     assert.ok(!battle.frame.conditions.some(c=>c.id==="paralyzed"));

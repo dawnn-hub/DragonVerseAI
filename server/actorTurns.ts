@@ -1,3 +1,4 @@
+import {bossTurn,currentPhase,expireBossEffects,legendaryHit} from "./innBossTurns";
 import {claws,endClaws} from "./ghoul";
 import {attackVision,sees,threatens} from "./battleVision";
 import {monsterDamage,regenerate} from "./monsterDamage";
@@ -121,10 +122,18 @@ function stepPastMonsters(b:Battle,hero:Character,mover:Actor,next:Actor["positi
   return true;
 }
 
+function fearsApproach(b:Battle,a:Actor,next:Actor["position"]){
+  if(!a.conditions.some(c=>c.source==="inn-boss:War Drums"))return false;
+  const boss=b.frame.enemies.find(x=>x.id===b.boss?.id);
+  return boss&&boss.currentHp>0&&hexDistance(next,boss.position)<hexDistance(a.position,boss.position);
+}
 export function walkHero(b:Battle,map:Terrain,hero:Character,die:Die){
   const r=createResolver(die,{...defaults,...b.rules});
   while(b.walk?.length&&b.frame.hp&&!cannotAct(active(b.frame.conditions))){
     const next=b.walk[0];
+    if(fearsApproach(b,heroActor(b),next)){
+      effect(r,"War Drums prevent moving closer to the Warlord");break;
+    }
     if(!stepPastMonsters(b,hero,heroActor(b),next,r))break;
     const cost=map[key(next)]+(active(b.frame.conditions).has("prone")?5:0)+dragCost(b);
     // Move the captive only after every reaction on this edge has resolved.
@@ -178,16 +187,17 @@ function knockdown(b:Battle,hero:Character,target:Actor,dc:number,r:Engine){
   effect(r,nameOf(b,target)+" is knocked prone");
 }
 
-function hurtHero(b:Battle,hero:Character,p:PendingHit,dodge:boolean,r:Engine){
+function hurtHero(b:Battle,hero:Character,p:PendingHit,dodge:boolean,r:Engine,half=false){
   const f=b.frame;
   const traits=getRacialTraits(hero.subrace||hero.race)??getRacialTraits(hero.race);
   const conditions=defenses(b);
   const hit=r.damage([{name:p.attack,dice:p.dice,type:p.damageType}],{
     conditions,temporaryHp:f.temp,resistances:traits?.resistances,immunities:traits?.immunities
-  },{critical:p.critical,uncanny:dodge});
+  },{critical:p.critical,uncanny:dodge,half});
   const prior=f.hp;
   f.hp=Math.max(0,f.hp-hit.hpLoss);
   f.temp=hit.temporaryHp;
+  legendaryHit(b,heroActor(b),p.attack,prior-f.hp,r);
   if(f.focus&&!r.concentration(f.focus.spellName,hit.total,f.hp,calculateSavingThrow(hero,"con"),conditions)){
     const key=SPELL_TO_BUFF_MAP[f.focus.spellName.toLowerCase()];
     effect(r,"Concentration broken · "+f.focus.spellName);
@@ -223,7 +233,10 @@ function enemyTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
   const targets=[heroActor(b),...f.party].filter(x=>x.currentHp);
   const cost=(x:Actor)=>distance(a,x)-(m.abilityScores.int>=10&&
     (x.id==="player"?!!f.focus:profile(b,x).class==="Cleric")?10:0);
-  const ranked=targets.sort((x,y)=>cost(x)-cost(y)||x.currentHp-y.currentHp);
+  const priority=currentPhase(b,a.id)?.behaviorModifiers.targetPriority;
+  const rank=(x:Actor)=>priority==="lowest_hp"?x.currentHp:
+    priority==="healers"&&x.id!=="player"&&profile(b,x).class==="Cleric"?-100:cost(x);
+  const ranked=targets.sort((x,y)=>rank(x)-rank(y)||x.currentHp-y.currentHp);
   const holding=f.conditions.some(c=>c.id==="grappled"&&c.source===a.id);
   const target=holding&&f.hp?heroActor(b):ranked.find(t=>!blocked(b,a,t))??ranked[0];
   if(!target)return;
@@ -239,7 +252,9 @@ function enemyTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
 function finishEnemyAttack(b:Battle,hero:Character,a:Actor,target:Actor,r:Engine){
   const m=MONSTER_REGISTRY[b.monsters.find(x=>x.id===a.id)!.template];
   if(target.id==="player"&&grabProneHero(b,hero,a,r))return;
+  const phase=currentPhase(b,a.id);
   const weapons=m.attacks.filter(w=>w.damage!=="0");
+  if(phase)weapons.sort((x,y)=>Number(phase.abilities.includes(y.name))-Number(phase.abilities.includes(x.name)));
   if(m.id==="ghoul"&&!active(target.conditions).has("paralyzed"))weapons.reverse();
   const weapon=weapons.find(w=>distance(a,target)<=(w.reach??w.range.normal))??
     weapons.find(w=>w.range.long&&distance(a,target)<=w.range.long);
@@ -298,7 +313,7 @@ function monsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapon:Monst
     ac:player?calculateAC(hero):profile(b,target).ac,
     mageBase:player?13+getAbilityMod(hero.dex):undefined,
     attacker:a.conditions,defender:[...(player?defenses(b):target.conditions),...(!target.currentHp?[tag("unconscious")]:[])],
-    mods:[{name:"Attack",value:weapon.toHit}],advantages,
+    mods:[{name:"Attack",value:weapon.toHit},...(b.boss?.warCry?[{name:"War Cry",value:2}]:[])],advantages,
     disadvantages});
   a.conditions=a.conditions.filter(s=>s.id!=="invisibility"&&s.id!=="true_strike");
   if(!hit.hit)return;
@@ -307,6 +322,7 @@ function monsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapon:Monst
     const prior=target.currentHp;
     target.currentHp=Math.max(0,target.currentHp-damage.hpLoss);
     target.temporaryHp=damage.temporaryHp;
+    legendaryHit(b,target,weapon.name,prior-target.currentHp,r);
     if(ghoulClaws)claws(b,hero,target.id,r);
     if(target.currentHp&&proneDC)knockdown(b,hero,target,proneDC,r);
     if(!target.currentHp)fall(b,target.id,damage.hpLoss-prior,profile(b,target).maxHp,r,!prior,hit.critical);
@@ -325,6 +341,9 @@ function monsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapon:Monst
 
 function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
   if(cannotAct(active(a.conditions)))return;
+  if(a.conditions.some(c=>c.source==="inn-boss:Charm Gaze")){
+    effect(r,nameOf(b,a)+" loses their action to Charm Gaze");return;
+  }
   const f=b.frame,npc=profile(b,a),cls=npc.class.toLowerCase(),resource=b.partyResources[a.id];
   const allies=[heroActor(b),...f.party];
   const tier=findLowestAvailableSlot(resource.used,getSpellSlots(cls,npc.level),1);
@@ -368,6 +387,7 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
     const range=cls==="ranger"?150:cls==="wizard"?120:cls==="cleric"?60:5;
     if(!i&&(distance(a,t)>range||blocked(b,a,t))){
       for(const next of firingPath(b,map,a,t,speed,range)){
+        if(fearsApproach(b,a,next))break;
         if(!stepPastMonsters(b,hero,a,next,r))return;
         a.position=next;
         effect(r,npc.name+" moves to "+key(next));
@@ -394,7 +414,7 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
     }else{
       const vision=attackVision(b,a,t);
       const attack=r.attack({...vision,parry:ranged?undefined:vision.parry,actor:npc.name,target:def.name,weapon:weapon.name,ac:def.ac,close,cover,
-        mods:[{name:"Attack",value:weapon.toHit}],attacker:a.conditions,defender:t.conditions,
+        mods:[{name:"Attack",value:weapon.toHit},...(b.boss?.warCry?[{name:"War Cry",value:2}]:[])],attacker:a.conditions,defender:t.conditions,
         advantages:[...consumeHelp(b,a.id,t.id),...(ranged?[]:flank(b,a,t,allies))],disadvantages:ranged&&f.enemies.some(e=>threatens(b,e,a))?["close range"]:[]});
       if(!attack.hit)continue;
       critical=attack.critical;
@@ -407,12 +427,60 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
   }
 }
 
+export function encounterBoss(b:Battle,map:Terrain,hero:Character,r:Engine){
+  return bossTurn(b,map,r,{
+    targets:()=>[heroActor(b),...b.frame.party],
+    attack:(a,t,w)=>monsterAttack(b,hero,a,t,w,r),
+    save:(t,stat,dc,cover,condition)=>{
+      const traits=t.id==="player"?(getRacialTraits(hero.subrace||hero.race)??getRacialTraits(hero.race)):null;
+      if(condition&&traits?.conditionImmunities?.some(c=>c===condition)){
+        effect(r,hero.name+" · immune to "+condition);
+        return true;
+      }
+      const advantage=condition&&traits?.savingThrowAdvantage?.includes(condition)?hero.race+" · "+condition:undefined;
+      let bonus=calculateSavingThrow(hero,stat);
+      if(t.id!=="player"){
+        const npc=profile(b,t),cls=NPC_CLASS_TEMPLATES[npc.class.toLowerCase()];
+        const stats=getScaledAbilityScores(cls.baseStats,cls.primaryAbility,npc.level);
+        const key=stat as keyof typeof stats;
+        bonus=getAbilityMod(stats[key])+(cls.savingThrows.includes(key)?getProficiencyBonus(npc.level):0);
+      }
+      return r.save(nameOf(b,t),stat,bonus,dc,t.id==="player"?defenses(b):t.conditions,cover,advantage);
+    },
+    damage:(t,name,dice,type,half)=>{
+      const pc=t.id==="player"?hero:profile(b,t);
+      if(name==="Chain Lightning"&&pc.level>=7&&["rogue","monk"].includes(pc.class.toLowerCase())&&
+        (b.rules.edition==="2014"||!cannotAct(active(t.conditions)))){
+        effect(r,pc.name+" · Evasion");
+        if(half)return;
+        half=true;
+      }
+      if(t.id==="player"){
+        hurtHero(b,hero,{attacker:"Lair",attack:name,dice,damageType:type,critical:false,ac:0,total:0,
+          shield:null,dodge:false},false,r,half);
+      }else{
+        const hit=r.damage([{name,dice,type}],t,{half}),prior=t.currentHp;
+        t.currentHp=Math.max(0,prior-hit.hpLoss);
+        t.temporaryHp=hit.temporaryHp;
+        if(!t.currentHp)fall(b,t.id,hit.hpLoss-prior,profile(b,t).maxHp,r);
+      }
+    }
+  });
+}
+
 // One command resolves one initiative entry. A pending hit retains the cursor
 // on the attacker until the owner chooses a reaction. No second attack roll.
-export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{kind:"advance"|"react"|"opportunity"}>,die:Die){
+export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{kind:"advance"|"react"|"opportunity"|"end"}>,die:Die){
   const order=b.initiative,f=b.frame,r=createResolver(die,{...defaults,...b.rules});
   const actor=order.combatants[order.currentIndex];
-  if(c.kind==="opportunity"){
+  const boss=encounterBoss(b,map,hero,r);
+  const resumed=!!b.boss?.interrupt;
+  if(c.kind==="end"){
+    if(actor.type!=="player"||b.phase!=="player")throw new RangeError("Wait for your turn");
+    endClaws(b,hero,"player",r);
+    delete b.disengaged;
+    b.phase="others";effect(r,"Player ended turn");
+  }else if(c.kind==="opportunity"){
     const choice=b.opportunity;
     if(!choice||b.phase!=="reaction"||actor.id!==choice.mover||b.reacted)
       throw new RangeError("No opportunity attack pending");
@@ -464,20 +532,33 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     }
     if(b.pending||b.opportunity)return r.events;
   }
-  if(actor.type==="companion")endClaws(b,hero,actor.id,r);
+  if(!resumed){
+    if(actor.type==="companion")endClaws(b,hero,actor.id,r);
+    const ending=actor.type==="player"?heroActor(b):f.party.find(x=>x.id===actor.id);
+    if(ending)expireBossEffects(ending);
+    boss?.phases();
+    if(actor.id===b.boss?.id)delete b.boss.warCry;
+    else if(actor.isActive&&!defeated(b))boss?.legendary();
+    if(b.pending)return r.events;
+  }else if(b.boss)delete b.boss.interrupt;
   actor.hasActed=true;
   if(defeated(b)){
     b.phase="lost";effect(r,"The party has fallen.");return r.events;
   }
   if(!f.enemies.some(a=>stillFighting(b,a))){b.phase="won";return r.events;}
+  if(order.currentIndex===order.combatants.length-1)boss?.schedule();
   order.currentIndex=(order.currentIndex+1)%order.combatants.length;
   if(!order.currentIndex){
     b.round++;
     for(const t of order.combatants)t.hasActed=false;
   }
+  boss?.beforeTurn();
+  if(defeated(b)){b.phase="lost";return r.events;}
   if(order.combatants[order.currentIndex].type==="player"){
     b.phase="player";b.movement=0;b.dashes=0;b.slots=0;b.sneak=false;b.reacted=false;
-    f.action=false;f.bonus=false;f.dodge=false;delete f.casts;
+    f.action=f.conditions.some(c=>c.source==="inn-boss:Charm Gaze");
+    if(f.action)effect(r,"Charm Gaze · action lost, movement and bonus action available");
+    f.bonus=false;f.dodge=false;delete f.casts;
     delete b.help;delete b.ready;
     f.conditions=tick(f.conditions);
     for(const e of [...f.enemies,...f.party])e.conditions=tick(e.conditions);

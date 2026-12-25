@@ -23,7 +23,7 @@ export async function settleVictory(tx:Tx,hero:Character,b:Battle){
     [session]=await tx.insert(thresholdSessions).values({characterId:hero.id,gold}).returning();
   }
   const slain=new Set((session.bossesSlain??[]) as string[]);
-  const enemies=b.monsters.map(m=>{
+  const enemies=b.monsters.filter(m=>!m.summoned).map(m=>{
     const entry=MONSTER_REGISTRY[m.template],isBoss=!!INN_BOSSES[m.template];
     if(isBoss)slain.add(m.template);
     return {name:m.name,cr:entry.challengeRating,xp:m.xp??entry.experiencePoints,isBoss};

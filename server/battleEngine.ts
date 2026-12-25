@@ -1,4 +1,4 @@
-import {endClaws} from "./ghoul";
+import {defeated} from "./firstAid";
 import {getRacialTraits,RACE_DARKVISION} from "@shared/schema";
 import {attackVision,observer,threatens} from "./battleVision";
 import {monsterDamage} from "./monsterDamage";
@@ -9,7 +9,7 @@ import {sightMap,requirePath} from "@shared/rulesEngine/cover";
 import {tendCompanion} from "./firstAid";
 import {resolvePlayerAction} from "./playerActions";
 import {innParty} from "@shared/innParty";
-import {runActor,walkHero} from "./actorTurns";
+import {runActor,walkHero,encounterBoss} from "./actorTurns";
 import {createHash,randomUUID} from "node:crypto";
 import {QuestOrchestrator} from "../client/src/lib/QuestOrchestrator";
 import {convertQuestTemplateToQuestBlock} from "../client/src/lib/questAdapter";
@@ -123,6 +123,9 @@ export function createBattle(hero:Character,input:Setup,die:Die){
     phase:player?"player":"opening",round:1,position,movement:0,maxHp,slots:0,sneak:false,monsters,
     initiative:{combatants,currentIndex:0,roundNumber:1,isPlayerTurn:player,turnPhase:"movement"},
     frame:{hp,temp:0,raging:false,conditions:[],action:false,bonus:false,enemies,party}};
+  const controller=encounterBoss(battle,terrain,hero,roller);
+  controller?.beforeTurn();
+  controller?.phases();
   return {battle,terrain,events:roller.events};
 }
 
@@ -136,27 +139,14 @@ export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Charac
   else if(c.kind==="release"){
     requireRule(b.grip,"No active hold");
     release(b,events,"released voluntarily");
-  }else if(c.kind==="advance"||c.kind==="react"||c.kind==="opportunity"){
+  }else if(c.kind==="advance"||c.kind==="react"||c.kind==="opportunity"||c.kind==="end"){
     events=runActor(b,terrain,hero,c,die);
   }else{
     requireRule(b.phase==="player","Wait for your turn");
     const speed=currentSpeed(b);
     const foes=f.enemies.filter(e=>e.currentHp>0);
     const allies=f.party.filter(e=>e.currentHp>0);
-    if(c.kind==="end"){
-      const r=createResolver(die,{...defaults,...b.rules});
-      endClaws(b,hero,"player",r);
-      events.push(...r.events);
-      const order=b.initiative;
-      order.combatants[order.currentIndex].hasActed=true;
-      order.currentIndex=(order.currentIndex+1)%order.combatants.length;
-      if(!order.currentIndex){
-        b.round++;
-        for(const t of order.combatants)t.hasActed=false;
-      }
-      delete b.disengaged;
-      b.phase="others";log("Player ended turn");
-    }else{
+    {
       const ids=active(f.conditions);
       requireRule(f.hp>0&&!cannotAct(ids),"Cannot act");
       if(c.kind==="shove"||c.kind==="grapple"){
@@ -236,6 +226,12 @@ export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Charac
         events=strike.events;
       }
     }
+  }
+  if(b.phase!=="left"&&b.phase!=="reaction"){
+    const r=createResolver(die,{...defaults,...b.rules});
+    encounterBoss(b,terrain,hero,r)?.phases();
+    events.push(...r.events);
+    if(defeated(b))b.phase="lost";
   }
   if(b.phase!=="left"&&!b.frame.enemies.some(e=>stillFighting(b,e))) b.phase="won";
   checkGrip(b,events);
