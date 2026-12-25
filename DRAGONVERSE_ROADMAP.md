@@ -4,6 +4,14 @@ The first playable target is a two-hour single-player adventure from the Inn, al
 
 ## Current handoff
 
+### Inn combat, December 25, from 50db64d2
+
+- [2014 Wights and Wraiths](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/monster-stat-blocks-w#Wight) use Life Drain with DC 13 or 14 Constitution respectively. Wights replace one sword attack, never a bow shot. Wraiths use flying speed on legal paths. A successful defense avoids the hit or reduces its damage before the save. The reduction uses damage taken, including damage to temporary HP, and does not inflict a second hit. Zero maximum kills. A remaining Death Ward can prevent this separate lethal effect.
+- A server ledger subtracts reductions from sheet and roster maximums, including on dismissal and rehire. The Inn projects the effective maximum in the battle snapshot and turn order, shows a reminder on re-entry and caps healing, Hit Dice and short rests. Active and original Wild Shape pools share the effect. The Inn disables forms with no remaining maximum. Stable item IDs protect mount reductions. Travelling spirits keep their own limits until dismissed.
+- A completed [long rest](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/adventuring#Resting) clears the reduction for eligible living creatures. Revivify cannot restore 1 HP to a recruit whose maximum is zero. In this game the Inn's rescue service clears a lethal reduction to avoid trapping a dead party. It leaves ordinary reductions intact. Field displays may still show sheet maximums outside battle.
+- TypeScript and all 649 combat tests passed with zero skips. Disposable PostgreSQL innDrainReplay used deterministic Wight hits in a generated encounter. It verified duplicate requests, field healing, short rest, solo return, rehiring, reload, rejected active-battle rest and long rest. A stale unsupported maximum failed validation. innFireReplay, innRevivalReplay, innCareReplay and innSummonReplay passed.
+- **Combat remains incomplete.** Continue Giant Spider attacks, webbing, monster movement through occupied spaces, Wraith incorporeal movement and undead creation, sunlight sensitivity, broader recovery and spell choices, extended reaction chains, independent mounts, rest interruption, expedition authority and campaign verification. No art work has started.
+
 ### Inn combat, December 25, from 203d7d27
 
 - [2014 Fire Elemental](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/monster-stat-blocks-f#FireElemental) Touch ignites its actual victim after hit defenses. Multiple hits produce one ongoing 1d10 fire roll at each victim's turn start. A ridden or parked mount uses the rider's initiative. Dropping a summon removes its fire. Redirection, damage resistance, temporary HP, concentration, Death Ward and fallen actors use the normal damage pipeline.

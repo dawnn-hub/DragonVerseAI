@@ -1,3 +1,4 @@
+import {reducedMaximum,syncMaximums} from "./drainLedger";
 import {fireFormHero,pruneBurning} from "./fireForm";
 import {restorationCast} from "./innRestoration";
 import {secondWeapon,secondaryOptions} from "./twoWeapon";
@@ -77,7 +78,7 @@ export function entryComponent(costs:Record<string,number>){
 // commands or initiative rolls. Every encounter still checks quest ownership.
 const plans=new Map<string,ReturnType<QuestOrchestrator["getState"]>>();
 // Only server code may supply the clock and the expedition transfer.
-type Travel={now:number;guardianEffects?:InnVitals["guardianEffects"];allies?:InnVitals["allies"];weaponEffect?:TravelWeapon;pack?:TravelPack;zoneEffect?:TravelZone};
+type Travel={now:number;drain?:InnVitals["drain"];guardianEffects?:InnVitals["guardianEffects"];allies?:InnVitals["allies"];weaponEffect?:TravelWeapon;pack?:TravelPack;zoneEffect?:TravelZone};
 export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["frame"]["conditions"]=[],travel?:Travel){
   const sheet=resolveCharacter(hero);
   hero=sheet.hero;
@@ -120,7 +121,17 @@ export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["
     occupied.add(key(p));
     return p;
   }
-  const maxHp=calculateMaxHP(hero);
+  const drain:Record<string,number>={};
+  function maximum(id:string,name:string,base:number){
+    const amount=input.rules.edition==="2014"?travel?.drain?.[id]:undefined;
+    const cap=reducedMaximum(base,amount);
+    if(cap<base){
+      drain[id]=amount!;
+      roller.events.push({kind:"effect",message:name+" · Life Drain · maximum "+cap+" HP until long rest"});
+    }
+    return cap;
+  }
+  const maxHp=maximum("player",hero.name,calculateMaxHP(hero));
   const hp=Math.min(input.hp,maxHp);
   requireRule(hp>0,"Get help at the inn before starting a battle");
   let ambushStealth:readonly number[]|undefined;
@@ -165,7 +176,8 @@ export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["
     partyResources[p.id]=partyBudget(template,p,input.rules.edition);
     const npc=NPC_CLASS_TEMPLATES[p.class.toLowerCase()];
     const dex=npc?getScaledAbilityScores(npc.baseStats,npc.primaryAbility,p.level).dex:10;
-    const ally=add(p.id,template.name,"companion",dex,spawn({q:i%2?1:-1,r:i<2?-1:1}),Math.min(p.currentHp,p.maxHp),p.maxHp);
+    const cap=maximum(p.id,template.name,p.maxHp);
+    const ally=add(p.id,template.name,"companion",dex,spawn({q:i%2?1:-1,r:i<2?-1:1}),Math.min(p.currentHp,cap),cap);
     if(!p.currentHp&&input.rules.edition==="2014")ally.conditions.push({id:"prone",name:"Prone",duration:-1,source:"fall"});
     return ally;
   });
@@ -189,6 +201,7 @@ export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["
     phase:player?"player":"opening",round:1,position,movement:0,maxHp,slots:0,sneak:false,monsters,
     initiative:{combatants,currentIndex:0,roundNumber:1,isPlayerTurn:player,turnPhase:"movement"},
     frame:{hp,temp:0,raging:false,conditions:pc.conditions,action:false,bonus:false,enemies,party}};
+  if(Object.keys(drain).length)battle.drain=drain;
   // New Inn Mages trade Fly for Slow and Prestidigitation for
   // Shocking Grasp. Existing encounters retain the original loadout.
   if(input.rules.edition==="2014")for(const m of monsters){
@@ -244,6 +257,7 @@ export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["
   battle.guardTiers=guardTiers(battle,hero);
   battle.readyOptions=readyOptions(hero,battle);
   battle.stepSources=stepSources(hero,battle);
+  syncMaximums(battle);
   battle.features=innMenu(hero,battle,guardianTerrain(battle,terrain));
   battle.choices=abilityChoices(hero,battle);battle.cunning=bonusMovement(sheet,battle);
   return {battle,terrain,events:roller.events};
@@ -597,6 +611,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
   if(b.opportunity)b.opportunity.spells=warOptions(hero,b);
   raw.spells=hero.spells;
   b.stepSources=stepSources(hero,b);
+  syncMaximums(b);
   b.features=innMenu(hero,b,guardianTerrain(b,baseTerrain));
   b.choices=abilityChoices(hero,b);b.cunning=bonusMovement(sheet,b);
   b.revision++;

@@ -12,7 +12,7 @@ export type OngoingSpell={
 };
 export type TravelPack={
   beast:string;mighty?:boolean;tier:number;until:number;savedAt:number;order:"auto"|"defend";
-  members:{id:string;currentHp:number;temporaryHp:number;order?:"auto"|"defend";clawTurns?:number;
+  members:{id:string;currentHp:number;temporaryHp:number;drain?:number;order?:"auto"|"defend";clawTurns?:number;
     conditions:import("./rulesEngine/battle").Frame["conditions"]}[];
 };
 export type TravelZone={
@@ -29,6 +29,8 @@ export type TravelGuardian=Pick<TravelZone,"tier"|"dc"|"savedAt"|"until"|"quest"
   id:string;cells:{q:number;r:number}[];dealt:number
 };
 export type InnVitals={
+  // Server-owned Life Drain reductions for the hero and recruits.
+  drain?:Record<string,number>;
   guardianEffects?:TravelGuardian[];
   weaponEffect?:TravelWeapon;
   zoneEffect?:TravelZone;

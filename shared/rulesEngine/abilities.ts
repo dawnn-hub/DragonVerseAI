@@ -67,7 +67,11 @@ export function recoverAbilities(used:Partial<NonNullable<Battle["resources"]>>,
   if(long||bardLevel>=5)delete features.bardicInspiration;
   if(long){
     delete features.infernalLegacy;
-    for(const key of Object.keys(features))if(key.startsWith("mount:damage:"))delete features[key];
+    for(const key of Object.keys(features)){
+      if(key.startsWith("mount:damage:"))delete features[key];
+      if(edition==="2014"&&key.startsWith("mount:drain:")&&!features["mount:fallen:"+key.slice("mount:drain:".length)])
+        delete features[key];
+    }
     for(const key of ["indomitable","cleansingTouch","divineSense"])delete features[key];
     if(features.divineIntervention>1)features.divineIntervention--;
     else delete features.divineIntervention;

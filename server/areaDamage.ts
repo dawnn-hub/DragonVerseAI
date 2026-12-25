@@ -88,7 +88,8 @@ export function friendlyArea(b:Battle,hero:Character,r:ReturnType<typeof createR
     const evasion=stat==="dex"&&spell.saveHalf&&(levels.rogue>=7||levels.monk>=7);
     if(evasion)r.events.push({kind:"effect",message:label+" · Evasion"});
     if(saved&&(evasion||!spell.saveHalf))continue;
-    hits.push({a,label,half:saved||!!evasion,max:npc?.maxHp??entry?.maxHp??Infinity});
+    // Instant death uses the current maximum, including Life Drain.
+    hits.push({a,label,half:saved||!!evasion,max:entry?.maxHp??npc?.maxHp??Infinity});
   }
 
   const mount=b.mount;

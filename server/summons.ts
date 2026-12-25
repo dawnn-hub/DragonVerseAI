@@ -31,11 +31,15 @@ function allies(b:Battle){
 }
 export const summonName=(b:Battle,id:string)=>b.initiative.combatants.find(t=>t.id===id)?.name??form(b).name;
 
+function spiritMaximum(b:Battle,id:string,base:number){
+  return b.rules.edition==="2014"?Math.max(0,base-(b.drain?.[id]??0)):base;
+}
+
 export function summonProfile(b:Battle,a:Actor):Companion|undefined{
   if(!b.summons?.ids.includes(a.id))return;
   const m=form(b);
   return {id:a.id,name:summonName(b,a.id),class:"Beast",level:1,portrait:undefined,description:"Conjured fey",
-    maxHp:m.hitPoints,ac:m.armorClass,attacks:m.attacks,abilities:[m.pounce?"Pounce":m.knockdown?"Pack Tactics":"Multiattack",m.keen],preparedSpells:[],knownCantrips:[]};
+    maxHp:spiritMaximum(b,a.id,m.hitPoints),ac:m.armorClass,attacks:m.attacks,abilities:[m.pounce?"Pounce":m.knockdown?"Pack Tactics":"Multiattack",m.keen],preparedSpells:[],knownCantrips:[]};
 }
 export function summonSave(b:Battle,a:Actor,stat:string){
   if(!b.summons?.ids.includes(a.id))return;
@@ -92,7 +96,7 @@ export function joinPack(b:Battle,r:Engine,members:Actor[],beast:Beast,mighty:bo
   const entries=members.map(({id,position,currentHp})=>{
     const number=Number(id.split("-").at(-1))+1;
     return {id,name:m.name+" "+number,type:"companion" as const,initiative,dexMod,position,
-      currentHp,maxHp:m.hitPoints,isActive:true,hasActed:false,hasMoved:false};
+      currentHp,maxHp:spiritMaximum(b,id,m.hitPoints),isActive:true,hasActed:false,hasMoved:false};
   });
   b.frame.party.push(...members);
   const next=order.combatants.findIndex(c=>c.initiative<initiative||
@@ -158,9 +162,11 @@ export function cleanupSummons(b:Battle,events:Trace,closed=false,keepActing=fal
     if(b.help?.ally===id)delete b.help;
     delete b.effects?.["inspire:"+id];
     delete b.clawTurns?.[id];
+    delete b.drain?.[id];
     delete b.deathSaves?.[id];
     delete pack.orders?.[id];
   }
+  if(b.drain&&!Object.keys(b.drain).length)delete b.drain;
   const next=order.combatants.slice(order.currentIndex).find(t=>!gone.has(t.id));
   order.combatants=order.combatants.filter(t=>!gone.has(t.id));
   order.currentIndex=next?order.combatants.indexOf(next):0;

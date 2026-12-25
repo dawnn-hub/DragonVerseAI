@@ -279,3 +279,149 @@ for(const spirit of [false,true]){
   }
 }
 console.log("Touch ignition, interrupted/replayed defenses, persistent burning, mounts, allies and summons passed");
+
+import {profile} from "../server/actorTurns.ts";
+import {primalCleanup} from "../server/primalFeatures.ts";
+function drainScene(template="wight",edition="2014"){
+  const scene=flameScene("Longsword",1,edition);
+  const m=MONSTER_REGISTRY[template];
+  Object.assign(scene.b.monsters[0],{template,name:m.name});
+  scene.b.initiative.combatants[1].name=m.name;
+  scene.drain=(save=1,target=heroActor(scene.b),attack=14,damage=2)=>{
+    let attacked=false;
+    const r=createResolver(n=>{
+      if(n!==20)return damage;
+      if(attacked)return save;
+      attacked=true;
+      return attack;
+    },scene.b.rules);
+    monsterAttack(scene.b,scene.pc,scene.actor,target,m.attacks.find(w=>w.name==="Life Drain"),r,true);
+    return r.events;
+  };
+  return scene;
+}
+for(const [template,dc,damage] of [["wight",13,4],["wraith",14,11]]){
+  const scene=drainScene(template);
+  const {b,drain}=scene;
+  const saved=drain(20);
+  assert.ok(saved.some(e=>e.kind==="save"&&e.message.includes("DC "+dc)&&e.message.includes("saved")));
+  assert.equal(b.frame.hp,50-damage);
+  assert.equal(b.drain,undefined);
+  b.frame.hp=50;
+  b.frame.temp=20;
+  drain();
+  assert.equal(b.maxHp,50-damage);
+  assert.equal(b.frame.hp,50-damage);
+  assert.equal(b.frame.temp,20-damage);
+  drain();
+  assert.deepEqual(b.drain,{player:2*damage});
+  assert.equal(b.maxHp,50-2*damage);
+  const preview=drainScene(template,"2024");
+  assert.ok(!preview.drain().some(e=>e.kind==="save"));
+  assert.equal(preview.b.drain,undefined);
+}
+{
+  const {b,drain}=drainScene();
+  assert.ok(!drain(1,undefined,1).some(e=>e.kind==="save"));
+  assert.equal(b.drain,undefined);
+  drain(1,undefined,20);
+  assert.equal(b.maxHp,44);
+  assert.equal(b.frame.hp,44);
+}
+{
+  const {b,pc,drain}=drainScene("wraith");
+  pc.race="aasimar";
+  drain();
+  assert.equal(b.drain.player,5); // 11 necrotic, rounded down once
+  assert.equal(b.maxHp,45);
+  assert.equal(b.frame.hp,45);
+}
+for(const choice of ["shield","pass","dodge"]){
+  const scene=drainScene();
+  const {b,pc}=scene;
+  pc.class="rogue";
+  pc.spells={prepared:["Shield"],slotsMax:{1:1},slotsUsed:{}};
+  inFlames(scene,{kind:"end"});
+  inFlames(scene,{kind:"advance"},7);
+  assert.equal(b.pending.attack,"Life Drain");
+  assert.deepEqual(b.sequence.weapons,["Longsword"]);
+  assert.equal(b.drain,undefined);
+  const copy=JSON.parse(JSON.stringify({b,pc}));
+  const command={kind:"react",choice};
+  const log=inFlames(scene,command,1);
+  assert.deepEqual(inFlames(copy,command,1),log);
+  assert.equal(log.filter(e=>e.kind==="save"&&e.message.includes("Life Drain")).length,choice==="shield"?0:1);
+  assert.equal(b.frame.hp,choice==="shield"?50:choice==="pass"?46:48);
+  assert.equal(b.maxHp,b.frame.hp);
+  assert.equal(b.pending,undefined);
+  assert.equal(b.sequence,undefined);
+}
+{
+  const scene=drainScene("wraith");
+  scene.actor.position.q=2;
+  inFlames(scene,{kind:"end"});
+  const events=inFlames(scene,{kind:"advance"});
+  assert.equal(scene.actor.position.q,1);
+  assert.ok(events.some(e=>e.name==="Life Drain"));
+}
+for(const temporary of [false,true]){
+  const {b,drain}=drainScene();
+  b.maxHp=b.frame.hp=4;
+  b.frame.temp=temporary?5:0;
+  b.frame.conditions.push({id:"death_ward",name:"Death Ward",source:"ada",duration:10,spellLevel:4});
+  drain();
+  assert.equal(b.frame.conditions.some(c=>c.id==="death_ward"),false);
+  // With no buffer the damage consumes the ward first. With temporary HP
+  // it remains available for the otherwise lethal maximum reduction.
+  assert.equal(b.maxHp,temporary?4:0);
+  assert.equal(b.frame.hp,temporary?4:0);
+  assert.equal(!!b.deathSaves?.player.dead,!temporary);
+}
+{
+  const {b,drain}=drainScene();
+  b.maxHp=6;b.frame.hp=1;
+  drain();
+  assert.equal(b.maxHp,2);
+  assert.equal(b.frame.hp,0);
+  assert.equal(b.deathSaves.player.dead,false); // 3 excess, below the original 6
+}
+for(const hp of [11,2]){
+  const {b,pc,drain}=drainScene();
+  pc.class="druid";
+  b.wild={form:"wolf",hp:50,maxHp:50,saves:{con:1},speed:30};
+  b.frame.hp=hp;b.maxHp=11;
+  drain();
+  assert.equal(b.drain.player,4);
+  assert.equal(b.maxHp,hp===11?7:46);
+  primalCleanup(b,[]);
+  assert.equal(b.maxHp,46);
+  assert.equal(b.frame.hp,46);
+}
+{
+  const {b,pc,drain}=drainScene("wraith");
+  pc.class="druid";
+  b.wild={form:"wolf",hp:50,maxHp:50,saves:{con:1},speed:30};
+  b.frame.hp=b.maxHp=11;
+  b.frame.temp=2;
+  drain();
+  assert.equal(b.deathSaves.player.dead,true);
+  primalCleanup(b,[]);
+  assert.equal(b.frame.hp,0);
+  assert.equal(b.maxHp,39);
+}
+for(const spirit of [true,false]){
+  const {b,drain}=drainScene();
+  const npc=innParty(5).find(n=>n.class==="Fighter");
+  const id=spirit?"summon-0-0":"companion-"+npc.id;
+  const ally={id,position:{q:2,r:0},conditions:[],currentHp:15,temporaryHp:0};
+  if(spirit)b.summons={ids:[id],beast:"dire_wolf",rounds:8};
+  b.frame.party.push(ally);
+  const maxHp=profile(b,ally).maxHp;
+  b.initiative.combatants.push({id,name:"Ally",type:"companion",maxHp});
+  drain(1,ally);
+  assert.equal(ally.currentHp,11);
+  assert.equal(b.drain[id],4);
+  assert.equal(profile(b,ally).maxHp,maxHp-4);
+  assert.equal(b.initiative.combatants.at(-1).maxHp,maxHp-4);
+}
+console.log("Wight and Wraith Life Drain, defenses, saves, caps, Wild Shape, recruits and spirits passed");

@@ -201,3 +201,23 @@ console.log("Wild Shape equipment, readied attacks, Beast Spells and missed Flur
   assert.equal(b.frame.enemies[0].currentHp,39);
 }
 console.log("Flurry uses armor training and loses Martial Arts while armored");
+
+{
+  const h=hero("druid",8),b=battle();
+  b.drain={player:7};
+  b.maxHp=43;
+  use(h,b,"wolf");
+  assert.equal(b.maxHp,4);
+  assert.equal(b.frame.hp,4);
+  use(h,b,"revert");
+  assert.equal(b.maxHp,43);
+  assert.equal(b.frame.hp,19);
+  const next=battle();
+  next.drain={player:11};
+  next.maxHp=39;
+  assert.throws(()=>use(h,next,"wolf"),/Life Drain/);
+  assert.equal(next.resources,undefined);
+  use(h,next,"dire_wolf");
+  assert.equal(next.frame.hp,26);
+  assert.equal(next.maxHp,26);
+}

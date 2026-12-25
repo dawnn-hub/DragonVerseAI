@@ -1343,3 +1343,71 @@ test("Douse can aid a living conjured creature without spending its turn or endi
   assert.deepEqual(b.frame.focus,focus);
   assert.deepEqual(b.summons,pack);
 });
+
+import {MONSTER_REGISTRY} from "../shared/innMonsters.ts";
+import {monsterAttack} from "../server/actorTurns.ts";
+import {drainMount,mountedHeal,restMounts} from "../server/mounted.ts";
+test("a Wight's Life Drain uses the mount's Constitution save rather than the rider's",()=>{
+  for(const save of [11,12]){
+    const {pc,b,run}=setup();
+    run(mount);
+    const foe=b.frame.enemies[0];
+    b.monsters[0].template="wight";
+    foe.position=at(1);
+    const faces=[12,save],r=createResolver(n=>n===20?faces.shift():1);
+    monsterAttack(b,pc,foe,mountActor(b),MONSTER_REGISTRY.wight.attacks.find(w=>w.name==="Life Drain"),r);
+    assert.equal(faces.length,0);
+    assert.equal(b.mount.hp,10);
+    assert.equal(b.mount.maxHp,save===11?10:13);
+    assert.equal(b.resources.features["mount:damage:horse"],save===11?0:3);
+    assert.equal(b.frame.hp,50);
+  }
+});
+test("Life Drain on a mount persists by inventory ID across remounting and short rests without double charging injury",()=>{
+  const {pc,b,run}=setup();
+  pc.inventory.push({id:"other",name:"Riding Horse",quantity:1});
+  run(mount);
+  const r=createResolver(()=>1);
+  mountedHit(b,pc,r,2);
+  for(const loss of [3,2]){
+    mountedHit(b,pc,r,loss);
+    drainMount(b,pc,loss,r);
+  }
+  assert.deepEqual([b.mount.hp,b.mount.maxHp],[6,8]);
+  assert.equal(b.resources.features["mount:damage:horse"],2);
+  assert.equal(b.resources.features["mount:drain:horse"],5);
+  assert.deepEqual(b.mounts.map(m=>[m.id,m.hp,m.maxHp]),[["horse",6,8],["other",13,13]]);
+  mountedStart(b);
+  run({kind:"dismount"});
+  mountedStart(b);
+  run(mount);
+  assert.deepEqual([b.mount.hp,b.mount.maxHp],[6,8]);
+  const short=recoverAbilities(b.resources,false,"2014");
+  restMounts(pc,short,false,"2014",()=>10);
+  const rested=mountedOptions(pc,{...b,resources:short})[0];
+  assert.deepEqual([rested.hp,rested.maxHp],[8,8]);
+  assert.equal(short.features["mount:dice:horse"],1);
+  assert.equal(short.features["mount:drain:horse"],5);
+  const long=recoverAbilities(short,true,"2014");
+  assert.equal(long.features["mount:drain:horse"],undefined);
+  assert.equal(mountedOptions(pc,{...b,resources:long})[0].hp,13);
+  mountedHeal(b,pc,13);
+  assert.equal(b.mount.hp,8);
+  b.rules.edition="2024";
+  const before=structuredClone(b);
+  drainMount(b,pc,1,r);
+  assert.deepEqual(b,before);
+});
+test("Death Ward saves a mount from the hit but a subsequent zero maximum still causes a single dismount",()=>{
+  const {pc,b,run}=mountedCleric();
+  run(wardHorse);
+  const r=createResolver(()=>1);
+  mountedHit(b,pc,r,15);
+  assert.equal(b.mount.hp,1);
+  drainMount(b,pc,15,r);
+  assert.deepEqual([b.mount.hp,b.mount.maxHp,b.mount.riding],[0,0,false]);
+  assert.equal(b.resources.features["mount:fallen:horse"],1);
+  assert.equal(b.resources.features["mount:drain:horse"],13);
+  assert.equal(r.events.filter(e=>e.kind==="reaction").length,1);
+  assert.equal(mountedOptions(pc,{...b,resources:recoverAbilities(b.resources,true,"2014")}).length,0);
+});

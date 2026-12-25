@@ -1,4 +1,5 @@
 import {goblinHide} from "./goblinHide";
+import {lifeDrain} from "./lifeDrain";
 import {stampRevival} from "./revivalClock";
 import {companionDouse} from "./douse";
 import {burnStart,fireFormContact,ignite,pruneBurning} from "./fireForm";
@@ -49,7 +50,13 @@ type Terrain=Record<string,number>;
 const distance=(a:Actor,b:Actor)=>hexDistance(a.position,b.position)*5;
 const effect=(r:Engine,message:string)=>r.events.push({kind:"effect",message});
 const tag=(id:string)=>({id,name:id,duration:1,source:"action"});
-export const profile=(b:Battle,a:Actor)=>summonProfile(b,a)??innParty(b.levels[0]).find(p=>"companion-"+p.id===a.id)!;
+export function profile(b:Battle,a:Actor){
+  const spirit=summonProfile(b,a);
+  if(spirit)return spirit;
+  const npc=innParty(b.levels[0]).find(p=>"companion-"+p.id===a.id)!;
+  const lost=b.rules.edition==="2014"&&b.drain?.[a.id];
+  return lost?{...npc,maxHp:Math.max(0,npc.maxHp-lost)}:npc;
+}
 const nameOf=(b:Battle,a:Actor)=>a.id===mountId?b.mount!.name:b.initiative.combatants.find(t=>t.id===a.id)!.name;
 export function heroActor(b:Battle):Actor{
   return {id:"player",position:b.position,currentHp:b.frame.hp,temporaryHp:b.frame.temp,conditions:b.frame.conditions};
@@ -287,6 +294,12 @@ export function walkHero(b:Battle,map:Terrain,hero:Character,die:Die){
   return r.events;
 }
 
+// Wraiths have no walking speed. Use their flight allowance on the Inn's
+// existing legal paths, including the unwalked part of a paused route.
+function enemySpeed(b:Battle,a:Actor,m:typeof MONSTER_REGISTRY[string]){
+  return walkSpeed(b,a,b.rules.edition==="2014"&&m.id==="wraith"?m.speed.fly??0:m.speed.walk);
+}
+
 // Carry distance already paid (including standing and difficult ground)
 // across an interrupt. A speed reduction affects any Dash as well.
 function moveEnemy(b:Battle,hero:Character,a:Actor,t:Actor,path:Actor["position"][],r:Engine,map:Terrain,spent:number,passed=false,knownCost=true){
@@ -294,7 +307,7 @@ function moveEnemy(b:Battle,hero:Character,a:Actor,t:Actor,path:Actor["position"
   if(!a.currentHp||cannotAct(ids))return;
   const legacy=b.rules.edition==="2014";
   const m=MONSTER_REGISTRY[b.monsters.find(x=>x.id===a.id)!.template];
-  const speed=walkSpeed(b,a,m.speed.walk)/(ids.has("slow")?2:1);
+  const speed=enemySpeed(b,a,m)/(ids.has("slow")?2:1);
   // The bonus choice is recorded once before departure. Recompute the
   // available distance after an interrupt without spending the bonus twice.
   const aggressive=legacy&&m.id==="orc"&&b.effects?.aggressive;
@@ -434,6 +447,10 @@ export function hurtHero(b:Battle,hero:Character,p:PendingHit,dodge:boolean,r:En
     }
   }
   f.temp=hit.temporaryHp;
+  // A later reduction cannot retroactively turn this into massive damage.
+  const impactMax=b.maxHp;
+  if(p.attack==="Life Drain"&&p.attackerId&&hpLoss-prior<impactMax)
+    lifeDrain(b,hero,"player",p.attackerId,hit.total,r);
   if(ward){
     if(!f.temp)f.conditions=f.conditions.filter(c=>c!==ward);
     // Only a confirmed hit has reached here. Shield or a redirected
@@ -469,7 +486,7 @@ export function hurtHero(b:Battle,hero:Character,p:PendingHit,dodge:boolean,r:En
   if(f.hp&&p.proneDC)knockdown(b,hero,heroActor(b),p.proneDC,r,p.attackerId);
   if(!f.hp){
     f.raging=false;
-    fall(b,"player",hpLoss-prior,b.maxHp,r,!prior,p.critical);
+    fall(b,"player",hpLoss-prior,impactMax,r,!prior,p.critical);
     release(b,r.events,"grappler incapacitated");
   }
   block?.finish();
@@ -488,7 +505,7 @@ function enemyTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
     if(!b.grip)stand(a.conditions,m.name,r);
     return;
   }
-  const walk=walkSpeed(b,a,m.speed.walk),standing=walk>0&&stand(a.conditions,m.name,r);
+  const walk=enemySpeed(b,a,m),standing=walk>0&&stand(a.conditions,m.name,r);
   const speed=standing?Math.ceil(walk/2):walk;
   const spent=(walk-speed)/(active(a.conditions).has("slow")?2:1);
   if(active(a.conditions).has("turned")){
@@ -591,11 +608,10 @@ function finishEnemyAttack(b:Battle,hero:Character,a:Actor,target:Actor,r:Engine
   if(!weapon){effect(r,m.name+" cannot reach "+nameOf(b,target));return;}
   // Keep only unrolled attacks. A reaction receipt records the triggering
   // hit separately, so resuming never replays it or grants another action.
-  // Wights choose the two-handed sword or bow routine. Life Drain
-  // requires its own maximum-HP ledger before the AI can substitute it.
-  const double=b.rules.edition==="2014"&&(m.id==="fire_elemental"||
-    m.id==="wight"&&(weapon.name==="Longsword"||weapon.name==="Longbow"));
-  const sequence=double?[weapon.name,weapon.name]:m.id==="bandit_captain"?(distance(a,target)<=5?
+  // A wight replaces one sword attack with Life Drain, never a bow shot.
+  const double=b.rules.edition==="2014"&&(m.id==="fire_elemental"||m.id==="wight"&&weapon.name==="Longbow");
+  const sequence=b.rules.edition==="2014"&&m.id==="wight"&&weapon.name==="Longsword"?["Life Drain","Longsword"]:
+    double?[weapon.name,weapon.name]:m.id==="bandit_captain"?(distance(a,target)<=5?
     ["Scimitar","Scimitar","Dagger"]:["Dagger","Dagger"]):
     m.id==="owlbear"?["Beak","Claws"]:m.id==="troll"?["Bite","Claw","Claw"]:[weapon.name];
   const slow=b.rules.edition==="2014"&&active(a.conditions).has("slow");
@@ -720,6 +736,7 @@ function resolveMonsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapo
     if(touch)ignite(b,target.id,r);
     const damage=r.damage(parts,target,{critical:hit.critical});
     mountedHit(b,hero,r,damage.hpLoss,proneDC,ghoulClaws);
+    if(weapon.name==="Life Drain")lifeDrain(b,hero,target.id,a.id,damage.total,r);
     return;
   }
   if(!player){
@@ -735,6 +752,7 @@ function resolveMonsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapo
     if(ghoulClaws&&(target.currentHp||damage.hpLoss-prior<profile(b,target).maxHp))claws(b,hero,target.id,r);
     if(target.currentHp&&proneDC)knockdown(b,hero,target,proneDC,r);
     if(!target.currentHp)fall(b,target.id,damage.hpLoss-prior,profile(b,target).maxHp,r,!prior,hit.critical);
+    if(weapon.name==="Life Drain")lifeDrain(b,hero,target.id,a.id,damage.total,r);
     return;
   }
   const duelist=!ranged?duelistBonus(b,hero,hit):undefined;

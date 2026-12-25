@@ -15,6 +15,7 @@ const travel=z.object({
   members:z.array(z.object({
     id:z.string().regex(/^summon-(0|[1-9]\d{0,15})-(0|[1-9]\d?)$/),
     currentHp:z.number().int().positive(),temporaryHp:z.number().int().min(0).max(100000),
+    drain:z.number().int().nonnegative().optional(),
     clawTurns:z.number().int().min(1).max(10).optional(),
     order:order.optional(),conditions:frame.shape.conditions
   })).min(1).max(32)
@@ -29,7 +30,7 @@ function validPack(input:TravelPack,now:number){
   const seen=new Set<string>();
   for(const m of p.members){
     const [,cast,index]=m.id.split("-");
-    if(seen.has(m.id)||cast!==revision||Number(index)>=limit||m.currentHp>maxHp)return;
+    if(seen.has(m.id)||cast!==revision||Number(index)>=limit||m.currentHp>maxHp-(m.drain??0))return;
     seen.add(m.id);
   }
   return p;
@@ -73,7 +74,7 @@ export function leaveSummons(b:Battle,now:number,caster?:string):TravelPack|unde
     const heard=pack.orders?.[id];
     const clawTurns=a.conditions.some(c=>c.id==="paralyzed"&&c.source==="Ghoul claws")?b.clawTurns?.[id]:undefined;
     return [{id,currentHp:a.currentHp,temporaryHp:a.temporaryHp,conditions:portable(a.conditions,0,-elapsedMs,caster),
-      ...(clawTurns?{clawTurns}:{}),...(heard?{order:directive(heard.order)}:{})}];
+      ...(b.drain?.[id]?{drain:b.drain[id]}:{}),...(clawTurns?{clawTurns}:{}),...(heard?{order:directive(heard.order)}:{})}];
   });
   // Anchor at the start of the partial round. Alternating withdrawal and
   // re-entry must never renew the last fraction of a round.
@@ -108,6 +109,8 @@ export function enterSummons(b:Battle,terrain:Record<string,number>,saved:Travel
       (b.clawTurns??={})[m.id]=m.clawTurns-elapsed;
       conditions.push({id:"paralyzed",name:"Paralyzed",source:"Ghoul claws",duration:-1});
     }
+    // Restore the reduced ceiling before group initiative is projected.
+    if(m.drain)(b.drain??={})[m.id]=m.drain;
     if(m.order&&m.order!==p.order)orders[m.id]={order:m.order};
     return {id:m.id,position:spaces[i],currentHp:m.currentHp,temporaryHp:m.temporaryHp,conditions};
   });

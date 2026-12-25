@@ -1,6 +1,7 @@
 import {enterEffects} from "./innOngoing";
 import {wearsPeriapt} from "./innWoundClosure";
-import {waitForRecovery} from "./partyRecovery";
+import {clearDrain,drainedMaximum,waitForRecovery} from "./partyRecovery";
+import {innParty} from "@shared/innParty";
 import {z} from "zod";
 import type {Character} from "@shared/schema";
 import type {InnVitals} from "@shared/expedition";
@@ -26,16 +27,17 @@ export const careRequest=baseline.extend({
   ])
 });
 
-export function currentVitals(hero:Character,old:InnVitals|null|undefined,input:z.infer<typeof baseline>):InnVitals{
-  const max=calculateMaxHP(resolveCharacter(hero).hero);
+export function currentVitals(hero:Character,old:InnVitals|null|undefined,input:z.infer<typeof baseline>&{edition?:"2014"|"2024"}):InnVitals{
+  const max=drainedMaximum(calculateMaxHP(resolveCharacter(hero).hero),"player",input.edition==="2024"?undefined:old?.drain);
   return {...old,hp:Math.min(old?.hp??input.hp??max,max),spent:Math.min(hero.level,old?.spent??input.spent??0)};
 }
 
 export function restVitals(hero:Character,prior:InnVitals,long:boolean,edition:"2014"|"2024",requestId:string):InnVitals{
-  if(!prior.hp)throw new RangeError("Seek aid at the Inn before resting.");
-  const sheet=resolveCharacter(hero);
-  if(!long)return {...prior,rest:requestId,song:songDie(sheet.levels.bard??0,edition)};
-  const next=restMember({...sheet.hero,spent:prior.spent,currentHp:prior.hp,maxHp:calculateMaxHP(sheet.hero)},true,Math.random,edition);
+  const sheet=resolveCharacter(hero),maxHp=calculateMaxHP(sheet.hero);
+  const hp=Math.min(prior.hp,drainedMaximum(maxHp,"player",edition==="2014"?prior.drain:undefined));
+  if(!hp)throw new RangeError("Seek aid at the Inn before resting.");
+  if(!long)return {...prior,hp,rest:requestId,song:songDie(sheet.levels.bard??0,edition)};
+  const next=restMember({...sheet.hero,spent:prior.spent,currentHp:hp,maxHp},true,Math.random,edition);
   const pools=hitDice(hero,prior);
   // When the 2014 recovery budget is limited, replenish larger dice first.
   let recover=prior.spent-next.spent;
@@ -44,19 +46,39 @@ export function restVitals(hero:Character,prior:InnVitals,long:boolean,edition:"
     pool.spent-=n;
     recover-=n;
   }
-  return {hp:next.currentHp,spent:next.spent,...dieLedger(pools),...(prior.allies?{allies:prior.allies}:{})};
+  const result:InnVitals={hp:next.currentHp,spent:next.spent,...dieLedger(pools),...(prior.allies?{allies:prior.allies}:{})};
+  // Companions qualify individually in restAllies, including dismissed recruits.
+  if(prior.drain)result.drain={...prior.drain};
+  if(edition==="2014")clearDrain(result,"player");
+  return result;
 }
 
 export function care(hero:Character,v:InnVitals,input:z.infer<typeof careRequest>,die:Die,now?:number):{vitals:InnVitals;events:Trace}{
   const {action,edition}=input;
-  if(action.kind==="wait")return {vitals:waitForRecovery(v),events:[]};
+  const sheet=resolveCharacter(hero),base=calculateMaxHP(sheet.hero);
+  const maxHp=drainedMaximum(base,"player",edition==="2014"?v.drain:undefined);
   if(action.kind==="rescue"){
-    for(const member of Object.values(v.allies??{}))if(!member.hp){
-      member.hp=1;delete member.fallen;delete member.wakeHours;
+    const events:Trace=[],vitals:InnVitals={...v,hp:v.hp||1,wakeHours:undefined};
+    // Inn service, not ordinary healing. Only lethal reductions must be
+    // removed to permit revival. Nonlethal drain still needs a long rest.
+    if(v.drain)vitals.drain={...v.drain};
+    function rescue(id:string,name:string,max:number){
+      if(edition!=="2014"||!vitals.drain?.[id]||drainedMaximum(max,id,vitals.drain))return;
+      clearDrain(vitals,id);
+      events.push({kind:"effect",message:"Inn rescue · "+name+" · lethal Life Drain removed · revived at 1 HP"});
     }
-    return {vitals:{...v,hp:v.hp||1,wakeHours:undefined},events:[]};
+    if(!v.hp)rescue("player",hero.name,base);
+    const roster=innParty(hero.level);
+    for(const [id,member] of Object.entries(vitals.allies??{}))if(!member.hp){
+      const npc=roster.find(n=>"companion-"+n.id===id);
+      if(npc)rescue(id,npc.name,npc.maxHp);
+      member.hp=1;delete member.fallen;delete member.wakeHours;
+      if(edition==="2014")delete member.revival;
+    }
+    return {vitals,events};
   }
-  const sheet=resolveCharacter(hero),maxHp=calculateMaxHP(sheet.hero);
+  if(!maxHp)throw new RangeError("Seek aid at the Inn.");
+  if(action.kind==="wait")return {vitals:waitForRecovery(v),events:[]};
   if(!v.hp||v.hp>=maxHp)throw new RangeError(v.hp?"Already at full health":"Seek aid at the Inn.");
   if(action.kind==="die"){
     if(v.rest!==action.rest||v.spent!==action.expected||v.spent>=hero.level)throw new RangeError("Hit Die unavailable for this rest");
@@ -100,5 +122,5 @@ export function care(hero:Character,v:InnVitals,input:z.infer<typeof careRequest
   const caster=action.kind==="drink"?hero:sheet.hero;
   const events=resolvePlayerAction(b,caster,action.kind==="drink"?action:{...action,target:"player"},die);
   if(action.kind==="cast")hero.spells=caster.spells;
-  return {vitals:{...(v.allies?{allies:v.allies}:{}),hp:b.frame.hp,spent:v.spent,...dieLedger(hitDice(hero,v))},events};
+  return {vitals:{...(v.allies?{allies:v.allies}:{}),...(v.drain?{drain:v.drain}:{}),hp:b.frame.hp,spent:v.spent,...dieLedger(hitDice(hero,v))},events};
 }

@@ -439,3 +439,92 @@ test("old saves, untrusted death imports, summoned actors and living recruits ca
     assert.ok(!b.revivals);
   }
 });
+
+import {currentVitals} from "../server/innVitals.ts";
+import {prepareRevival} from "../server/innRevivify.ts";
+import {friendlyArea} from "../server/areaDamage.ts";
+import {recoverAbilities} from "../shared/rulesEngine/abilities.ts";
+
+test("Life Drain caps loaded HP and field care until a qualifying long rest",()=>{
+  for(const action of [{kind:"drink",name:"Healing Potion"},{kind:"cast",spell:"Cure Wounds",tier:1},
+    {kind:"die",rest:"camp",expected:0}]){
+    const pc={...hero,class:"cleric",wis:16,inventory:[{name:"Healing Potion",quantity:2}],
+      spells:{prepared:["Cure Wounds"],slotsMax:{1:3},slotsUsed:{}}};
+    const max=currentVitals(pc,null,{}).hp,drain={player:7,[id(wizard)]:4};
+    const saved=currentVitals(pc,{hp:max,spent:0,drain},{hp:max,edition:"2014"});
+    assert.equal(saved.hp,max-7);
+    const camp=restVitals(pc,{...saved,hp:max-8},false,"2014","camp");
+    const result=care(pc,JSON.parse(JSON.stringify(camp)),{edition:"2014",action},s=>s);
+    assert.equal(result.vitals.hp,max-7);
+    assert.deepEqual(result.vitals.drain,drain);
+    const after=structuredClone(pc);
+    assert.throws(()=>care(pc,result.vitals,{edition:"2014",action},noDie),/full health/);
+    assert.deepEqual(pc,after);
+    const recovered=restVitals(pc,result.vitals,true,"2014","night");
+    assert.deepEqual(recovered.drain,{[id(wizard)]:4});
+    assert.equal(restVitals(pc,{...result.vitals,drain:{player:7}},true,"2014","night").drain,undefined);
+    assert.equal(recovered.hp,max);
+    assert.equal(currentVitals(pc,{hp:max,spent:0,drain},{edition:"2024"}).hp,max);
+  }
+});
+test("Life Drain trusts only the saved reduction and caps companion Hit Dice and Song of Rest",()=>{
+  const f=id(fighter),w=id(wizard),cap=fighter.maxHp-8;
+  const v={hp:12,spent:0,drain:{[f]:8,[w]:5},song:6,allies:{
+    [f]:{hp:cap-1,spent:0,used:{},wind:true},
+    [w]:{hp:0,fallen:stable,wakeHours:3,spent:2,used:{1:1},wind:false}
+  }};
+  restAllies(hero,v,false,"2014",s=>s);
+  assert.equal(v.allies[f].hp,cap);
+  assert.equal(v.allies[f].spent,1);
+  restAllies(hero,v,false,"2014",noDie);
+  assert.equal(v.allies[f].spent,1);
+  for(const maxHp of [cap,fighter.maxHp]){
+    const npc=recruit(fighter,{maxHp});
+    restoreParty(entry(npc),v,hero.level);
+    assert.equal(npc.maxHp,fighter.maxHp);
+    assert.equal(npc.currentHp,cap);
+  }
+  assert.throws(()=>restoreParty(entry(recruit(fighter,{maxHp:cap-1})),v,hero.level),/Invalid companion/);
+  restAllies(hero,v,true,"2014",noDie);
+  assert.equal(v.allies[f].hp,fighter.maxHp);
+  assert.equal(v.allies[w].hp,1);
+  assert.deepEqual(v.drain,{[w]:5});
+  restAllies(hero,v,true,"2014",noDie);
+  assert.equal(v.drain,undefined);
+});
+test("Inn rescue clears only lethal Life Drain, preserving unrelated reductions and resources",()=>{
+  const f=id(fighter),w=id(wizard);
+  const v={hp:0,spent:3,drain:{player:currentVitals(hero,null,{}).hp,[f]:fighter.maxHp,[w]:8},allies:{
+    [f]:{hp:0,spent:3,used:{},wind:true,fallen:dead,revival:{savedAt:0,until:60000}},
+    [w]:{hp:0,spent:1,used:{1:1},wind:false,fallen:dead}
+  }};
+  assert.throws(()=>restVitals(hero,v,true,"2014","night"),/aid/);
+  assert.throws(()=>care(hero,{...v,wakeHours:1},{edition:"2014",action:{kind:"wait"}},noDie),/aid/);
+  const {vitals,events}=care(hero,v,{edition:"2014",action:{kind:"rescue"}},noDie);
+  assert.deepEqual(vitals.drain,{[w]:8});
+  assert.equal(vitals.hp,1);
+  assert.equal(vitals.spent,3);
+  assert.deepEqual(vitals.allies[f],{hp:1,spent:3,used:{},wind:true});
+  assert.deepEqual(vitals.allies[w],{hp:1,spent:1,used:{1:1},wind:false});
+  assert.equal(events.filter(e=>e.message?.includes("Life Drain")).length,2);
+  assert.deepEqual(care(hero,vitals,{edition:"2014",action:{kind:"rescue"}},noDie).events,[]);
+});
+test("a reduced maximum controls instant death from area damage and Revivify cannot exceed zero",()=>{
+  const b=setup(fighter),f=id(fighter);
+  b.frame.party[0].currentHp=2;
+  b.drain={[f]:fighter.maxHp-3};
+  b.initiative.combatants[1].maxHp=3;
+  delete b.deathSaves[f];
+  friendlyArea(b,hero,createResolver(noDie),{damage:{type:"cold"},areaOfEffect:{type:"sphere",size:10}},5,10,"Frost",b.position,p=>p.r===1);
+  assert.equal(b.deathSaves[f].dead,true);
+  b.drain[f]=fighter.maxHp;
+  b.initiative.combatants[1].maxHp=0;
+  assert.throws(()=>prepareRevival(b,{target:f},5),/Life Drain/);
+  assert.equal(b.frame.party[0].currentHp,0);
+});
+test("only a living mount loses its 2014 Life Drain after a long rest",()=>{
+  const states={features:{"mount:drain:pony":3,"mount:drain:horse":8,"mount:fallen:horse":1}};
+  assert.deepEqual(recoverAbilities(states,false,"2014").features,states.features);
+  assert.deepEqual(recoverAbilities(states,true,"2024").features,states.features);
+  assert.deepEqual(recoverAbilities(states,true,"2014").features,{"mount:drain:horse":8,"mount:fallen:horse":1});
+});

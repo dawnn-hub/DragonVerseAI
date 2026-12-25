@@ -1,3 +1,4 @@
+import {reducedMaximum} from "./drainLedger";
 import {finishRevivalClock,leaveRevival} from "./revivalClock";
 import {getSpellSlots} from "@shared/spellcasting";
 import {innParty} from "@shared/innParty";
@@ -22,6 +23,16 @@ function normalizeFall(fall:Setup["party"][number]["fallen"]){
   return {...fall,dead:false};
 }
 
+export function drainedMaximum(max:number,id:string,drain:InnVitals["drain"]){
+  return reducedMaximum(max,drain?.[id]);
+}
+
+export function clearDrain(v:InnVitals,id:string){
+  if(!v.drain?.[id])return;
+  delete v.drain[id];
+  if(!Object.keys(v.drain).length)delete v.drain;
+}
+
 export function restoreParty(input:Setup,prior:InnVitals|null|undefined,heroLevel:number){
   const classic=input.rules?.edition==="2014";
   const roster=classic?innParty(heroLevel):[];
@@ -40,11 +51,16 @@ export function restoreParty(input:Setup,prior:InnVitals|null|undefined,heroLeve
     }
     if(!classic)continue;
     const npc=roster.find(n=>"companion-"+n.id===p.id);
-    if(!npc||seen.has(p.id)||npc.class!==p.class||npc.level!==p.level||npc.maxHp!==p.maxHp)
+    if(!npc||seen.has(p.id)||npc.class!==p.class||npc.level!==p.level)
       throw new RangeError("Invalid companion");
+    // A resumed UI may show either maximum. Only the saved ledger can
+    // validate a reduced one. Encounter setup applies the drain once.
+    const cap=drainedMaximum(npc.maxHp,p.id,prior?.drain);
+    if(p.maxHp!==npc.maxHp&&p.maxHp!==cap)throw new RangeError("Invalid companion");
     seen.add(p.id);
     p.name=npc.name;
-    p.currentHp=Math.min(p.currentHp,npc.maxHp);
+    p.maxHp=npc.maxHp;
+    p.currentHp=Math.min(p.currentHp,cap);
     p.fallen=p.currentHp?undefined:normalizeFall(p.fallen);
     Object.assign(p,partyBudget(npc,p,"2014"));
   }
@@ -132,7 +148,7 @@ export function recordParty(b:Battle,prior:InnVitals|null|undefined,die:Die,even
     const npc=roster?.find(n=>"companion-"+n.id===a.id);
     if(roster&&!npc)continue;
     const old=allies[a.id];
-    const hp=npc?Math.min(a.currentHp,npc.maxHp):a.currentHp;
+    const hp=npc?Math.min(a.currentHp,drainedMaximum(npc.maxHp,a.id,b.drain)):a.currentHp;
     const budget=npc?partyBudget(npc,resource,"2014"):{used:{...resource.used},wind:resource.wind};
     // A first import can account for spent Hit Dice, but can never
     // refresh a ledger entry, even one whose recorded cost is zero.
@@ -167,16 +183,21 @@ export function waitForRecovery(v:InnVitals){
 export function restAllies(hero:Character,v:InnVitals,long:boolean,edition:"2014"|"2024",die:Die){
   const r=createResolver(die);
   for(const npc of innParty(hero.level)){
-    const member=v.allies?.["companion-"+npc.id];
+    const id="companion-"+npc.id,member=v.allies?.[id];
     if(!member)continue;
+    const cap=edition==="2014"?drainedMaximum(npc.maxHp,id,v.drain):npc.maxHp;
+    member.hp=Math.min(member.hp,cap);
+    if(!cap)continue;
     if(!member.hp){
       wake(member,long?8:1);
       if(member.hp)r.events.push({kind:"effect",message:npc.name+" wakes with 1 HP."});
       continue;
     }
     const con=stats(npc.class,npc.level).con,sides=hitDie(npc.class);
-    const before=Math.min(member.hp,npc.maxHp),spent=Math.min(member.spent,npc.level);
-    const next=restMember({...npc,currentHp:before,spent,con},long,
+    // Waking at 1 HP during the rest does not qualify for its benefits.
+    if(long&&edition==="2014")clearDrain(v,id);
+    const before=member.hp,spent=Math.min(member.spent,npc.level);
+    const next=restMember({...npc,maxHp:long?npc.maxHp:cap,currentHp:before,spent,con},long,
       ()=>(r.roll(npc.name+" · Hit Die",sides).kept-1)/sides,edition);
     const result=sing(spent,next,v.song??0,d=>r.roll(npc.name+" · Song of Rest",d).kept,before);
     member.hp=result.currentHp;

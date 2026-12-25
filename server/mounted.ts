@@ -30,6 +30,7 @@ const beasts:Beast[]=[
 const label=(s:string)=>s.trim().toLowerCase().replace(/[-_, ]+/g," ");
 const alias:Record<string,string>={"horse riding":"riding horse","horse draft":"draft horse","war horse":"warhorse",donkey:"mule","donkey or mule":"mule"};
 const injury=(id:string)=>"mount:damage:"+id;
+const drain=(id:string)=>"mount:drain:"+id;
 // 2014 equipment table, [base AC, max Dexterity contribution, minimum Strength].
 // All seven trained mounts have Dex +2 or less.
 const barding:Record<string,[number,number,number]>={
@@ -65,9 +66,12 @@ export function mountedOptions(hero:Character,b:{rules:Pick<Battle["rules"],"edi
     if(!beast||(!beast.large&&!smallHero(hero)))continue;
     const id=String(item.visibleId??item.id??label(beast.name)).replace(/[^A-Za-z0-9:_ -]/g,"_").slice(0,80);
     if(!id||options.some(m=>m.id===id))continue;
-    const hp=beast.hp-(b.resources?.features?.[injury(id)]??0);
+    const lost=b.resources?.features?.[drain(id)]??0;
+    if(!Number.isInteger(lost)||lost<0)continue;
+    const maxHp=beast.hp-lost;
+    const hp=maxHp-(b.resources?.features?.[injury(id)]??0);
     if(hp>0&&!b.resources?.features?.["mount:fallen:"+id])
-      options.push({id,name:beast.name,hp,maxHp:beast.hp,large:beast.large,guard,
+      options.push({id,name:beast.name,hp,maxHp,large:beast.large,guard,
         ...defenses(beast,id,(item as any).bardingProficient,carried)});
   }
   return options;
@@ -280,7 +284,14 @@ function syncMountHP(b:Battle,hero:Character){
   const resources=b.resources??={wind:false,rages:0,lay:0};
   const ledger=resources.features??={};
   ledger[injury(m.id)]=m.maxHp-m.hp;
-  if(!m.hp)ledger["mount:fallen:"+m.id]=1;
+  if(!m.hp){
+    ledger["mount:fallen:"+m.id]=1;
+    const wards=mountWardEntry(b);
+    if(wards){
+      wards.conditions=[];
+      expireFocus(b,hero.id);
+    }
+  }
   b.mounts=mountedOptions(hero,b);
 }
 
@@ -307,12 +318,26 @@ function mountedDamage(b:Battle,hero:Character,r:Engine,amount:number){
   // the actual ward on the stable inventory animal, never a temporary copy.
   if(wards&&m.hp)amount=wardLoss(b,{...mountActor(b)!,conditions:wards.conditions},r,amount);
   m.hp=Math.max(0,m.hp-amount);
-  if(!m.hp&&wards){
-    wards.conditions=[];
-    expireFocus(b,hero.id);
-  }
   syncMountHP(b,hero);
   r.events.push({kind:"effect",message:m.name+" · "+m.hp+" HP remaining"});
+}
+
+// The attack has already applied its damage. Reduce the healing ceiling
+// separately, then rebase recoverable injury on that ceiling. The same
+// stable inventory ID follows the animal through remounts and short rests.
+export function drainMount(b:Battle,hero:Character,amount:number,r:Engine){
+  const m=b.mount;
+  if(b.rules.edition!=="2014"||!m?.hp||!Number.isInteger(amount)||amount<=0)return;
+  const lost=Math.min(amount,m.maxHp);
+  const resources=b.resources??={wind:false,rages:0,lay:0};
+  const ledger=resources.features??={};
+  ledger[drain(m.id)]=(ledger[drain(m.id)]??0)+lost;
+  m.maxHp-=lost;
+  m.hp=Math.min(m.hp,m.maxHp);
+  syncMountHP(b,hero);
+  r.events.push({kind:"effect",message:m.name+" · Life Drain · maximum HP reduced by "+lost+
+    (m.maxHp?" to "+m.maxHp+" until a long rest":" to 0 · dies")});
+  if(!m.hp)mountedCheck(b,hero,r);
 }
 
 export const mountId="inn-mount";

@@ -1,4 +1,5 @@
 import {fireFormHero} from "./fireForm";
+import {reducedMaximum} from "./drainLedger";
 import {divineStrike} from "./divineStrike";
 import type {Character} from "@shared/schema";
 import {martialArtsDie,untrainedArmor,calculateSavingThrow,getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
@@ -37,14 +38,14 @@ function transform(hero:Character,b:Battle,form:Form,r:Engine){
   }
   delete b.ready; // A readied weapon is no longer available in this body.
   b.wild={form,hp:b.frame.hp,maxHp:b.maxHp,speed:b.speed??30,saves};
-  b.frame.hp=b.maxHp=beast.hitPoints;
+  b.frame.hp=b.maxHp=reducedMaximum(beast.hitPoints,b.drain?.player);
   b.speed=beast.speed.walk;
   if(level<20){
     const resources=b.resources??={wind:false,lay:0,rages:0};
     const features=resources.features??={};
     features.wildShape=(features.wildShape??0)+1;
   }
-  effect(r.events,"Wild Shape · "+beast.name+" · "+beast.hitPoints+" HP, AC "+beast.armorClass+", "+b.speed+" ft speed");
+  effect(r.events,"Wild Shape · "+beast.name+" · "+b.maxHp+" HP, AC "+beast.armorClass+", "+b.speed+" ft speed");
 }
 
 export function wildAC(b:Battle){return b.wild?MONSTER_REGISTRY[b.wild.form].armorClass:undefined}
@@ -124,8 +125,10 @@ export function primalOptions(hero:Character,b:Battle):FeatureOption[]{
   else if(druid>=2){
     const reason=b.grip?"Release your grapple first":druid<20&&forms>=2?"Rest to recover Wild Shape":undefined;
     const cost=moon(hero)&&!f.bonus?"Bonus":"Action";
-    add("wolf","Wild Shape · Wolf",cost,reason);
-    if(druid>=8||moon(hero))add("dire_wolf","Wild Shape · Dire Wolf",cost,reason);
+    const blocked=(form:Form)=>reason??(reducedMaximum(MONSTER_REGISTRY[form].hitPoints,b.drain?.player)===0?
+      "Life Drain leaves this form with no HP":undefined);
+    add("wolf","Wild Shape · Wolf",cost,blocked("wolf"));
+    if(druid>=8||moon(hero))add("dire_wolf","Wild Shape · Dire Wolf",cost,blocked("dire_wolf"));
   }
   const pending=b.effects?.flurry;
   for(const target of f.enemies){

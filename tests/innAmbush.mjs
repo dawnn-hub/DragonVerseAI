@@ -498,7 +498,9 @@ test("2014 Wight and Fire Elemental Multiattack respect Slow and leave the previ
       act(b,"end");
       const events=act(b,"advance",14);
       assert.equal(attacksIn(events).length,mode==="normal"?2:1,template+" "+mode);
-      assert.equal(events.filter(e=>e.name===weapon).length,mode==="normal"?2:1);
+      const expected=weapon==="Longsword"&&mode!=="preview"?["Life Drain","Longsword"]:[weapon,weapon];
+      assert.deepEqual(events.filter(e=>e.name===weapon||e.name==="Life Drain").map(e=>e.name),
+        expected.slice(0,mode==="normal"?2:1));
     }
   }
 });

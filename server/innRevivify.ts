@@ -18,6 +18,8 @@ function fallen(b:Battle,a:Actor){
   return !a.currentHp&&dead(b,a.id)&&!b.summons?.ids.includes(a.id);
 }
 function obstacle(b:Battle,a:Actor,range:number,remaining:number){
+  if(b.drain?.[a.id]&&b.initiative.combatants.find(t=>t.id===a.id)?.maxHp===0)
+    return "Life Drain reduced maximum HP to zero · seek Inn rescue";
   if(!(remaining>0))return "No recent death within one minute";
   if(hexDistance(b.position,a.position)*5>range)return "Move within "+range+" ft";
   if(coverBetween(b,b.position,a.position)==="total")return "Total cover";

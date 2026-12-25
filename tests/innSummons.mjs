@@ -1042,3 +1042,48 @@ test("Fire Form resolves the hero's concentration before a spirit can react to t
     assert.equal(b.initiative.combatants[b.initiative.currentIndex].id,"player");
   }
 });
+
+import {MONSTER_REGISTRY} from "../shared/innMonsters.ts";
+test("Life Drain follows one spirit through re-entry and reduced healing, then clears only when that spirit vanishes",()=>{
+  const {b,pc,map,run}=setup();
+  pc.subclass="Circle of the Shepherd";
+  run(summon("polar_bear",5));
+  const [one,two]=b.summons.ids;
+  b.monsters[0].template="wight";
+  b.drain={player:2};
+  const faces=[12,1],r=createResolver(n=>n===20?faces.shift():6);
+  monsterAttack(b,pc,b.frame.enemies[0],b.frame.party[0],MONSTER_REGISTRY.wight.attacks.find(w=>w.name==="Life Drain"),r);
+  assert.equal(b.frame.party[0].currentHp,44);
+  assert.equal(b.drain[one],8);
+  assert.equal(b.initiative.combatants.find(a=>a.id===one).maxHp,44);
+  b.frame.party[0].currentHp=12;
+  assert.equal(summonProfile(b,b.frame.party[0]).maxHp,44);
+  assert.equal(summonProfile(b,b.frame.party[1]).maxHp,52);
+  const travel={now:10};
+  advanceBattle(b,map,pc,{kind:"leave"},()=>10,travel);
+  assert.equal(travel.pack.members[0].drain,8);
+  assert.deepEqual(b.drain,{player:2});
+  const next=setup();
+  next.pc.classFeatures={classLevels:{cleric:10,druid:7}};
+  enterSummons(next.b,next.map,JSON.parse(JSON.stringify(travel.pack)),100,createResolver(()=>10));
+  assert.deepEqual(next.b.drain,{[one]:8});
+  assert.equal(next.b.initiative.combatants.find(a=>a.id===one).maxHp,44);
+  assert.equal(next.b.initiative.combatants.find(a=>a.id===two).maxHp,52);
+  next.run({kind:"feature",id:"divine:divineIntervention"},()=>1);
+  assert.equal(next.b.frame.party[0].currentHp,44);
+  assert.equal(leaveSummons(next.b,150).members[0].drain,8);
+  cleanupSummons(next.b,[],false,false,one);
+  assert.equal(next.b.drain,undefined);
+  assert.deepEqual(next.b.summons.ids,[two]);
+});
+test("travel rejects invalid Life Drain and HP beyond the spirit's reduced maximum without rolling",()=>{
+  const {b,cast}=setup();
+  cast();
+  const saved=leaveSummons(b,0);
+  for(const drain of [-1,1,1.5,37,"2"]){
+    const next=setup();
+    saved.members[0].drain=drain;
+    enterSummons(next.b,next.map,saved,1,createResolver(()=>assert.fail()));
+    assert.ok(!next.b.summons&&!next.b.drain);
+  }
+});
