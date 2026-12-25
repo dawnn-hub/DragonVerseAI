@@ -2022,6 +2022,10 @@ export default function EchoingThreshold() {
   const expeditionResources={features:expedition.features,ki:expedition.ki,relentless:expedition.relentless,freeSmite:expedition.freeSmite,spentItems:expedition.spentItems,winds:expedition.winds,surges:expedition.surges,endurance:expedition.endurance,lay:expedition.lay??0,rages:expedition.rages??0,wind:!!expedition.wind};
   const {data:ledger,refetch:refreshLedger}=useQuery<{resources:Battle["resources"];vitals?:InnVitals;clock:RestClock;active:string|null}>({
     queryKey:["inn-recovery",id],enabled:!!id&&!combatState&&(gameMode==="inn"||gameMode==="exploration"),staleTime:0,refetchOnMount:"always",
+    refetchInterval:query=>{
+      const data=query.state.data;
+      return rules.edition==="2014"&&gameMode==="inn"&&!data?.active&&data?.vitals?.hp===0&&data.vitals.wakeAt?3000:false;
+    },
     queryFn:async()=>{
       const response=await fetch("/api/threshold/"+id+"/recovery"+(rules.edition==="2024"?"?edition=2024":""),{cache:"no-store"});
       if(!response.ok)throw Error("Could not retrieve Inn resources");
@@ -10295,7 +10299,8 @@ export default function EchoingThreshold() {
           {fieldWardButtons()}
           {fieldRevivalControls()}
           {expedition.hp===0&&!!expedition.wakeHours&&<Button disabled={!!ledger?.active}
-            onClick={()=>void fieldCare({kind:"wait"})}>Stable · Wait {expedition.wakeHours} h to wake with 1 HP</Button>}
+            onClick={()=>void fieldCare({kind:"wait"})}>{rules.edition==="2014"?"Stable · Wait to wake with 1 HP":
+              "Stable · Wait "+expedition.wakeHours+" h to wake with 1 HP"}</Button>}
           {(expedition.hp===0||Object.values(expedition.companions).some(c=>c.currentHp===0))&&
             <Button onClick={async()=>{
               if(!await fieldCare({kind:"rescue"}))return;

@@ -4,7 +4,7 @@ import test from "node:test";
 import {advanceBattle} from "../server/battleEngine.ts";
 import {fall} from "../server/actorTurns.ts";
 import {createResolver} from "../shared/rulesEngine/resolution.ts";
-import {advanceRecruitTime,partyBudget,finishSaves,recordParty,recruitVitals,restoreParty,restAllies,waitForRecovery,waitThroughTrance} from "../server/partyRecovery.ts";
+import {advanceRecruitTime,partyBudget,finishSaves,recordParty,recruitVitals,restoreParty,restAllies,wakeStableHero,waitForRecovery,waitThroughTrance} from "../server/partyRecovery.ts";
 import {care,restVitals} from "../server/innVitals.ts";
 import {innParty} from "../shared/innParty.ts";
 import {enterDrainApplications,recordDrainVitals} from "../server/drainLedger.ts";
@@ -211,6 +211,32 @@ test("stable survivors independently regain 1 HP after 1d4 hours, without resurr
   assert.equal(next.allies[id(wizard)].hp,0);
   restAllies(hero,next,true,"2014",noDie);
   assert.equal(next.allies[id(wizard)].hp,0);
+});
+
+test("a stable hero's saved deadline expires at exactly 1 HP and explicit waiting spends only the remainder",()=>{
+  const b=setup(fighter),start=10*hourMs;
+  b.frame.hp=0;
+  b.phase="lost";
+  b.deathSaves={player:stable,[id(fighter)]:stable};
+  const initial={hp:0,spent:3,...recordParty(b,null,()=>3,[],undefined,undefined,start)};
+  const loaded=JSON.parse(JSON.stringify(initial));
+  assert.equal(loaded.wakeAt,start+3*hourMs);
+  assert.equal(wakeStableHero(loaded,loaded.wakeAt-1),false);
+  assert.throws(()=>restVitals(hero,loaded,true,"2014","early"),/Seek aid/);
+  const wait={edition:"2014",action:{kind:"wait"}};
+  const skipped=care(hero,structuredClone(initial),wait,noDie,start+2*hourMs);
+  assert.equal(skipped.elapsedHours,1);
+  assert.equal(skipped.vitals.hp,1);
+  assert.equal(skipped.vitals.wakeAt,undefined);
+  assert.equal(skipped.vitals.allies[id(fighter)].hp,1);
+  assert.equal(care(hero,structuredClone(initial),wait,noDie,initial.wakeAt).elapsedHours,0);
+  assert.equal(care(hero,structuredClone(initial),{...wait,edition:"2024"},noDie,start+2*hourMs).elapsedHours,3);
+  assert.equal(wakeStableHero(loaded,loaded.wakeAt),true);
+  assert.equal(loaded.hp,1);
+  assert.equal(loaded.spent,3);
+  assert.equal(loaded.wakeAt,undefined);
+  assert.equal(wakeStableHero(loaded,start+3*hourMs),false);
+  assert.equal(wakeStableHero({hp:0,spent:0},start+3*hourMs),false);
 });
 
 test("a recruit's saved wake deadline survives re-entry and damage replaces it",()=>{

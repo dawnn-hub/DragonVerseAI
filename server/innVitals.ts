@@ -4,7 +4,7 @@ import {enterEffects,leaveEffects,revealInField} from "./innOngoing";
 import {isDarkvision} from "@shared/rulesEngine/innDarkvision";
 import {isFreedomOfMovement} from "@shared/rulesEngine/innFreedom";
 import {wearsPeriapt} from "./innWoundClosure";
-import {clearDrain,drainedMaximum,waitForRecovery} from "./partyRecovery";
+import {clearDrain,drainedMaximum,remainingHeroWakeHours,waitForRecovery} from "./partyRecovery";
 import {innParty} from "@shared/innParty";
 import {z} from "zod";
 import type {Character} from "@shared/schema";
@@ -130,7 +130,7 @@ export function care(hero:Character,v:InnVitals,input:z.infer<typeof careRequest
   const sheet=resolveCharacter(hero),base=calculateMaxHP(sheet.hero);
   const maxHp=drainedMaximum(base,"player",edition==="2014"?v.drain:undefined);
   if(action.kind==="rescue"){
-    const events:Trace=[],vitals:InnVitals={...v,hp:v.hp||1,wakeHours:undefined};
+    const events:Trace=[],vitals:InnVitals={...v,hp:v.hp||1,wakeHours:undefined,wakeAt:undefined};
     // Inn service, not ordinary healing. Only lethal reductions must be
     // removed to permit revival. Nonlethal drain still needs a long rest.
     if(v.drain)vitals.drain={...v.drain};
@@ -154,7 +154,10 @@ export function care(hero:Character,v:InnVitals,input:z.infer<typeof careRequest
     return {vitals,events};
   }
   if(!maxHp)throw new RangeError("Seek aid at the Inn.");
-  if(action.kind==="wait")return {vitals:waitForRecovery(v,edition==="2014"?now:undefined),events:[]};
+  if(action.kind==="wait"){
+    const at=edition==="2014"?now:undefined;
+    return {vitals:waitForRecovery(v,at),events:[],elapsedHours:remainingHeroWakeHours(v,at)};
+  }
   if(!v.hp||!reviving&&!raising&&!antitoxin&&!fieldEffect&&v.hp>=maxHp)throw new RangeError(v.hp?"Already at full health":"Seek aid at the Inn.");
   if(edition==="2014"&&(action.kind==="cast"||action.kind==="drink")&&
      activeVenom(v.venom?.player,now??0)&&venomParalyzes(hero))

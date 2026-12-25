@@ -9,7 +9,7 @@ import {recordDrainVitals} from "./drainLedger";
 import {gameMs,enterEffects,leaveEffects} from "./innOngoing";
 import {GAME_TIME_SCALE} from "@shared/gameTime";
 import {lookupSpellClasses} from "./spellSlots";
-import {advanceRecruitTime,recordParty,restoreParty} from "./partyRecovery";
+import {advanceRecruitTime,recordParty,restoreParty,wakeStableHero} from "./partyRecovery";
 import {registerInnRecovery} from "./innRecovery";
 import {settleVictory} from "./innVictory";
 import type {Express,RequestHandler} from "express";
@@ -56,6 +56,8 @@ export function registerBattles(app:Express,auth:RequestHandler){
           const now=gameMs(ledger?.clock,Date.now()*GAME_TIME_SCALE);
           const priorVitals=ledger?.vitals;
           const awakened=init.rules.edition==="2014"&&priorVitals?advanceRecruitTime(hero.level,priorVitals,0,now):[];
+          if(init.rules.edition==="2014"&&priorVitals&&wakeStableHero(priorVitals,now))
+            awakened.unshift({kind:"effect",message:hero.name+" wakes with 1 HP."});
           if(priorVitals)init.hp=priorVitals.hp;
           restoreParty(init,ledger?.vitals,hero.level,ledger?.clock.roster);
           if(init.rules.edition==="2014"&&ledger?.clock.roster){

@@ -57,7 +57,7 @@ export type InnVitals={
   zoneEffect?:TravelZone;
   pack?:TravelPack;
   ongoing?:OngoingSpell[];
-  allies?:Record<string,AllyVitals>;wakeHours?:number;hp:number;spent:number;spentByDie?:Record<string,number>;rest?:string;song?:number};
+  allies?:Record<string,AllyVitals>;wakeHours?:number;wakeAt?:number;hp:number;spent:number;spentByDie?:Record<string,number>;rest?:string;song?:number};
 export type InnRoster={revision:number;ids:string[]};
 export type InnExpedition={requestId:string;quest:string;salt:string;levels:number[];rosterRevision:number};
 export type RestClock={roster?:InnRoster;expedition?:InnExpedition;careRolls?:import("./rulesEngine/resolution").Trace;restRolls?:import("./rulesEngine/resolution").Trace;mountRolls?:import("./rulesEngine/resolution").Trace;elapsedHours?:number;lastLongEnd?:number;ageWorldMs?:number;biologicalHours?:number};

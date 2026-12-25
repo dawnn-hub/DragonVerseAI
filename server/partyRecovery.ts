@@ -200,8 +200,9 @@ export function recordParty(b:Battle,prior:InnVitals|null|undefined,die:Die,even
       fallen:hp?undefined:fall,wakeHours,...(wakeAt?{wakeAt}:{})};
   }
   const wakeHours=timer("player",b.frame.hp);
+  const wakeAt=wakeHours&&now!==undefined?now+wakeHours*hourMs:undefined;
   events.push(...r.events);
-  return {allies,wakeHours};
+  return {allies,wakeHours,...(wakeAt?{wakeAt}:{})};
 }
 
 function wake(member:AllyVitals,hours:number,now?:number){
@@ -256,10 +257,24 @@ export function waitThroughTrance(hero:Character,v:InnVitals,now?:number){
   return advanceRecruitTime(hero.level,v,4,now);
 }
 
-export function waitForRecovery(v:InnVitals,now?:number){
+export function remainingHeroWakeHours(v:InnVitals,now?:number){
   if(v.hp||!v.wakeHours)throw new RangeError("No stable hero awaiting recovery");
-  for(const ally of Object.values(v.allies??{}))wake(ally,v.wakeHours,now!==undefined?now+v.wakeHours*hourMs:undefined);
-  return {...v,hp:1,wakeHours:undefined};
+  return now!==undefined&&v.wakeAt!==undefined&&Number.isSafeInteger(v.wakeAt)?
+    Math.min(v.wakeHours,Math.max(0,(v.wakeAt-now)/hourMs)):v.wakeHours;
+}
+
+export function wakeStableHero(v:InnVitals,now:number){
+  if(v.hp||!v.wakeHours||v.wakeAt===undefined||!Number.isSafeInteger(v.wakeAt)||v.wakeAt>now)return false;
+  v.hp=1;
+  delete v.wakeHours;
+  delete v.wakeAt;
+  return true;
+}
+
+export function waitForRecovery(v:InnVitals,now?:number){
+  const hours=remainingHeroWakeHours(v,now);
+  for(const ally of Object.values(v.allies??{}))wake(ally,hours,now!==undefined?now+hours*hourMs:undefined);
+  return {...v,hp:1,wakeHours:undefined,wakeAt:undefined};
 }
 
 export function restAllies(hero:Character,v:InnVitals,long:boolean,edition:"2014"|"2024",die:Die,now?:number){

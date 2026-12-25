@@ -4,6 +4,13 @@ The first playable target is a two-hour single-player adventure from the Inn, al
 
 ## Current handoff
 
+### Inn combat, December 25, after e832c11
+
+- The 2014 Inn records a stabilized hero's wake deadline on the expedition clock. At expiry the hero wakes with 1 HP. Explicit waiting advances only the remaining time and settles once on retry. A hero at 0 HP cannot start a rest. Older stable saves that only have wake hours can still use explicit waiting. See the [2014 stabilization rules](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/combat#StabilizingaCreature).
+- All 853 combat tests passed with zero skips. TypeScript and the production build passed. Disposable PostgreSQL verified passive hero recovery, the 2024 preview, a denied early rest, and the same clock advance across concurrent wait requests. The Inn replay also confirmed Counterspell, summoned orders, mounted redirection and persistent area spells.
+- Production Chromium verified a resumed mounted Shield prompt and, separately, removed Charm Gaze using the live Greater Restoration menu. Both choices remained recorded after reload.
+- **Combat remains incomplete.** Actual interruption of a rest still needs an in-progress camp and encounter transition. The outstanding combat audit also covers deeper reactions and readied triggers, additional spell and monster mechanics, wider summon and mount behavior including pre-battle surprise, and a complete playable Inn campaign. The forest pass remains gated.
+
 ### Inn combat, December 25, after dcc280c
 
 - The 2014 Inn saves individual [Wight and Wraith Life Drain](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/monster-stat-blocks-w) applications for the hero and permanent recruits across withdrawal, reload and a new encounter. [Greater Restoration](https://www.dndbeyond.com/spells/2129-greater-restoration) can remove one chosen recorded application in a later fight. The application keeps its ID and exact HP reduction. Old aggregate-only reductions preserve their cap until qualifying long-rest recovery.
