@@ -1,3 +1,6 @@
+import {inArea} from "@shared/rulesEngine/area";
+import {checkComponents} from "@shared/rulesEngine/components";
+import {friendlyArea,thunderwavePush} from "./areaDamage";
 import {declareAttack} from "@shared/rulesEngine/abilities";
 import {resolveCharacter} from "@shared/rulesEngine/character";
 import {attackVision,sees,threatens} from "./battleVision";
@@ -9,11 +12,11 @@ import {hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {BUFF_REGISTRY,SPELL_TO_BUFF_MAP} from "@shared/data/buffRegistry";
 import {getSpellByName} from "@shared/data/spellRegistry";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
-import {nextCast,spellBudget,projectileCount} from "@shared/rulesEngine/casting";
+import {nextCast,consumeBudget,spellSource,spellBudget,projectileCount} from "@shared/rulesEngine/casting";
 import {active,type createResolver} from "@shared/rulesEngine/resolution";
 import type {Battle,Command,Frame} from "@shared/rulesEngine/battle";
 import type {Character,ClassFeatures} from "@shared/schema";
-import {calculateSpellDamage,calculateSpellHealing,consumeSpellSlot,getSpellEffect,getSpellcastingInfo,type SpellEffect} from "@shared/spellcasting";
+import {calculateSpellDamage,calculateSpellHealing,getSpellEffect,getSpellcastingInfo,type SpellEffect} from "@shared/spellcasting";
 
 type Actor=Frame["enemies"][number];
 const feet=(a:Hex,b:Hex)=>5*hexDistance(a,b);
@@ -65,18 +68,6 @@ function battleEffect(name:string,edition:Battle["rules"]["edition"]):SpellEffec
   return spell;
 }
 
-// Use hex distances for range. Project centers onto the caster-to-target axis
-// for a five-foot line or a cone as wide as its distance from the origin.
-function inArea(origin:Hex,aim:Hex,p:Hex,area:NonNullable<SpellEffect["areaOfEffect"]>){
-  const {type,size}=area;
-  if(type==="sphere"||type==="cylinder")return feet(aim,p)<=size;
-  const xy=(h:Hex,c:Hex)=>[5*(h.q-c.q+(h.r-c.r)/2),5*Math.sqrt(3)*(h.r-c.r)/2];
-  if(type==="cube"||type==="square")return xy(p,aim).every(x=>Math.abs(x)<=size/2);
-  const [x,y]=xy(aim,origin),[a,b]=xy(p,origin),len=Math.hypot(x,y);
-  const along=(x*a+y*b)/len,across=Math.abs(x*b-y*a)/len;
-  return along>0&&along<=size+1e-6&&across<=(type==="cone"?along/2:2.5)+1e-6;
-}
-
 // Indices are persisted for this turn. Append future options after these.
 export const metamagic=[
   {name:"Quickened Spell",cost:2},{name:"Distant Spell",cost:1},
@@ -103,14 +94,16 @@ const arcanum:Record<string,SpellEffect>={
   "power word kill":{type:"control",level:9,school:"enchantment",range:"60 feet"}
 };
 
-export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:ReturnType<typeof createResolver>,grant?:"warlock"){
-  const f=b.frame,{tier}=c,{book,max,used}=spellBudget(hero);
+export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:ReturnType<typeof createResolver>,grant?:"warlock",terrain?:Record<string,number>){
+  const f=b.frame,{tier}=c,{book,max,used}=spellBudget(hero,b.rules.edition);
   const log=(message:string)=>r.events.push({kind:"effect",message});
   const armor=!b.wild&&untrainedArmor(hero,b.rules.edition);
   requireRule(!armor,"Cannot cast without training in "+armor);
   const key=normalize(c.spell),name=key==="hunters mark"?"hunter's mark":key;
   const spell=grant&&tier>=6?arcanum[name]:battleEffect(name,b.rules.edition),time=getSpellByName(name)?.castingTime;
   requireRule(spell&&name!=="shield"&&(!time||["action","1 action","bonus action"].includes(time)),"Spell unavailable as a turn action");
+  const source=grant?"warlock":spellSource(hero,name,spell.level,b.rules.edition);
+  requireRule(source,"Spell unavailable at these class levels");
   const ready=spell.level?(book.prepared?.length?book.prepared:book.known):[...book.cantripsKnown??[],...book.known??[]];
   requireRule(grant||ready?.some(entry=>{
     const s=typeof entry==="string"?entry:(entry as {name?:string})?.name;
@@ -129,6 +122,9 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
   // Missing metadata defaults to verbal, except known nonverbal legacy spells.
   const verbal=components?!!components.v:name!=="ice knife";
   requireRule(!f.raging&&(!verbal||meta?.name==="Subtle Spell"||!active(f.conditions).has("silenced")),"Cannot cast right now");
+  const supplies=checkComponents(hero,b,name,{source,subtle:meta?.name==="Subtle Spell",
+    ignoreMaterial:grant==="warlock"&&name==="mage armor"});
+  requireRule(!supplies.reason,supplies.reason??"Missing spell component");
   let bonus=time==="bonus action"||["healing word","mass healing word","hex","hunter's mark","shield of faith"].includes(name);
   if(meta?.name==="Quickened Spell"){
     requireRule(!bonus,"Only action spells can be quickened");
@@ -138,7 +134,7 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
   const history=nextCast(b.rules.edition,f.casts,bonus,tier);
   requireRule(history&&!(bonus?f.bonus:f.action||b.slots),"Casting limit reached this turn");
 
-  const ability=grant?"CHA":getSpellcastingInfo(hero.class)?.spellcastingAbility??"INT";
+  const ability=getSpellcastingInfo(source)?.spellcastingAbility??"INT";
   const mod=getAbilityMod(hero[ability.toLowerCase() as "int"|"wis"|"cha"]??10);
   const gear=resolveCharacter(hero).stats;
   const prof=getProficiencyBonus(hero.level),dc=8+mod+prof+gear.spellSaveDCBonus;
@@ -197,7 +193,8 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
       return foe;
     });
   }else if(area&&!friend){
-    const center=selfRange&&area.type!=="line"&&area.type!=="cone"?b.position:target.position;
+    const center=selfRange&&area.type==="cube"&&b.rules.edition==="2014"?{...target.position,fromFace:true}:
+      selfRange&&area.type!=="line"&&area.type!=="cone"?b.position:target.position;
     targets=foes.filter(a=>inArea(b.position,center,a.position,area)&&
       (coverBetween(b,origin,a.position)!=="total"||around?.(a.position)));
   }else if(["bless","bane","mass healing word","mass cure wounds"].includes(name)){
@@ -238,12 +235,14 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
   }
 
   log(hero.name+" casts "+name+(grant&&tier?" · no slot":tier?" · slot "+tier:" · cantrip"));
+  if(supplies.legacyPouch)log("Legacy sheet · starter component pouch assumed");
   if(spell.concentration)stopFocus(b,hero.id);
   self.conditions=f.conditions;
   const heal=spell.healing&&calculateSpellHealing(spell,tier,mod);
   const amount=heal?Math.max(0,r.roll(name,heal.sides,heal.dice,heal.bonus).total):0;
   const dice=damage&&calculateSpellDamage(spell,tier,hero.level,mod);
   if(dice&&name==="toll the dead"&&target.currentHp>=b.monsters.find(m=>m.id===target.id)!.maxHp)dice.sides=8;
+  const pushed=name==="thunderwave"&&b.rules.edition==="2014"?new Set<string>():undefined;
   const shared=area&&dice?r.roll(name,dice.sides,dice.dice,dice.bonus).total:undefined;
   let applied=false;
   const threatened=foes.some(a=>threatens(b,a,self));
@@ -259,6 +258,7 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
     }
     const plant=name==="blight"&&m?.type==="plant";
     const saved=!!(m&&save&&!(plant&&b.rules.edition==="2024")&&r.save(info.name,save,m.savingThrows?.[save]??getAbilityMod(m.abilityScores[save]),dc,a.conditions,cover));
+    if(!saved)pushed?.add(a.id);
     if(saved&&!spell.saveHalf)continue;
     if(word&&m){
       if(name==="power word kill"){
@@ -328,6 +328,12 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
   }
   f.hp=self.currentHp;
   if(friend)f.conditions=self.conditions;
+  if(b.rules.edition==="2014"&&area&&damage&&shared!==undefined){
+    const center=selfRange&&area.type==="cube"&&b.rules.edition==="2014"?{...target.position,fromFace:true}:
+      selfRange&&area.type!=="line"&&area.type!=="cone"?b.position:target.position;
+    friendlyArea(b,hero,r,spell,shared,dc,name,origin,p=>inArea(b.position,center,p,area),around,pushed);
+    if(pushed&&terrain)thunderwavePush(b,terrain,pushed,r);
+  }
   f.conditions=f.conditions.filter(s=>s.id!=="invisibility"||name==="invisibility");
   if(applied&&spell.concentration)f.focus={spellName:name,spellLevel:tier,roundsCast:0};
   // An attack or spell can end invisibility on the caster. Keep concentration
@@ -346,6 +352,10 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
     delete b.effects!["arcane:metamagic"];
     log(meta.name+" · "+meta.cost+" SP");
   }
-  if(tier&&!grant)hero.spells={...book,slotsUsed:consumeSpellSlot(used,tier)};
+  if(tier&&!grant)hero.spells=consumeBudget(hero,tier,b.rules.edition);
+  if(supplies.consume){
+    supplies.consume.quantity=(supplies.consume.quantity??1)-1;
+    log("Consumed "+supplies.consume.name);
+  }
   return r.events;
 }

@@ -1,3 +1,4 @@
+import {determineSurprise} from "./ambush";
 import {spendAmmunition} from "./ammunition";
 import {featureOptions,runFeature} from "./innFeatures";
 import {primalAllowed,primalAfterStrike,primalCleanup} from "./primalFeatures";
@@ -9,7 +10,7 @@ import {defeated} from "./firstAid";
 import {getRacialTraits,RACE_DARKVISION} from "@shared/schema";
 import {attackVision,observer,threatens} from "./battleVision";
 import {weaponHit,finishHit} from "./divineSmite";
-import {reactionWeapon,reveal} from "./opportunity";
+import {rangedTrigger,reactionWeapon,reveal} from "./opportunity";
 import {specialAttack} from "./shove";
 import {checkGrip,release,needsBothHands,escapeGrip} from "./grapple";
 import {sightMap,requirePath} from "@shared/rulesEngine/cover";
@@ -97,18 +98,22 @@ export function createBattle(hero:Character,input:Setup,die:Die){
   const hp=Math.min(input.hp,maxHp);
   requireRule(hp>0,"Get help at the inn before starting a battle");
   const roller=createResolver(die);
+  const surprised=encounter.socket.spawnPattern==="ambush"?
+    determineSurprise(hero,input,encounter.enemies,roller):new Set<string>();
   const combatants:Battle["initiative"]["combatants"]=[];
   function add(id:string,name:string,type:"player"|"enemy"|"companion",dex:number,position:Hex,currentHp:number,maxHp:number){
     requireRule(!combatants.some(c=>c.id===id),"Duplicate actor");
     const dexMod=getAbilityMod(dex);
-    const {bonus,mode}=type==="player"?initiativeRules(hero,input.rules.edition):{bonus:0,mode:"sum" as const};
+    const {bonus,mode}=type==="player"?initiativeRules(hero,input.rules.edition,surprised.has(id)):
+      {bonus:0,mode:input.rules.edition==="2024"&&surprised.has(id)?"low" as const:"sum" as const};
     const label=mode==="high"?" · advantage":mode==="low"?" · disadvantage":"";
     const initiative=roller.roll(name+" · Initiative"+label,20,mode==="sum"?1:2,dexMod+bonus,mode).total;
     combatants.push({id,name,type,dexMod,initiative,position,currentHp,maxHp,isActive:currentHp>0,hasActed:false,hasMoved:false});
-    return {id,position,currentHp,temporaryHp:0,conditions:[]};
+    return {id,position,currentHp,temporaryHp:0,conditions:input.rules.edition==="2014"&&surprised.has(id)?
+      [{id:"surprised",name:"Surprised",duration:1,source:"Ambush"}]:[]};
   }
   const position={q:0,r:0};
-  add("player",hero.name,"player",hero.dex,position,hp,maxHp);
+  const pc=add("player",hero.name,"player",hero.dex,position,hp,maxHp);
   const monsters:Battle["monsters"]=[];
   const enemies=encounter.enemies.map((e,i)=>{
     const m=MONSTER_REGISTRY[e.monsterId];
@@ -152,7 +157,7 @@ export function createBattle(hero:Character,input:Setup,die:Die){
     mapRevision:createHash("sha256").update(JSON.stringify({terrain,sight})).digest("hex"),rules:input.rules,revision:0,
     phase:player?"player":"opening",round:1,position,movement:0,maxHp,slots:0,sneak:false,monsters,
     initiative:{combatants,currentIndex:0,roundNumber:1,isPlayerTurn:player,turnPhase:"movement"},
-    frame:{hp,temp:0,raging:false,conditions:[],action:false,bonus:false,enemies,party}};
+    frame:{hp,temp:0,raging:false,conditions:pc.conditions,action:false,bonus:false,enemies,party}};
   const controller=encounterBoss(battle,terrain,hero,roller);
   controller?.beforeTurn();
   controller?.phases();
@@ -185,7 +190,7 @@ export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Charac
   try{
     const receipt=applyCommand(b,terrain,sheetState,c,die);
     hero.spells=sheetState.spells;
-    if(c.kind==="drink"||c.kind==="strike")hero.inventory=sheetState.inventory;
+    hero.inventory=sheetState.inventory;
     return receipt;
   }catch(error){
     restoreFrame(b,before);
@@ -212,7 +217,9 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
     requireRule(b.grip,"No active hold");
     release(b,events,"released voluntarily");
   }else if(c.kind==="advance"||c.kind==="react"||c.kind==="opportunity"||c.kind==="end"){
+    const shot=c.kind==="opportunity"&&c.choice==="strike"&&b.opportunity?.ranged?b.opportunity.mover:undefined;
     events=runActor(b,terrain,hero,c,die);
+    if(shot)spendAmmunition(raw,b,shot,events);
   }else{
     requireRule(b.phase==="player","Wait for your turn");
     const speed=currentSpeed(b);
@@ -239,8 +246,8 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
         events=r.events;
       }else if(c.kind==="ready"){
         requireRule(!f.action&&!b.slots&&!b.reacted,"Action or reaction already spent");
-        const {name,reach}=reactionWeapon(b,hero);
-        b.ready={weapon:name,reach};
+        const {name,reach}=c.range?rangedTrigger(b,hero,c.range):reactionWeapon(b,hero);
+        b.ready={weapon:name,reach,...(c.range?{ranged:true}:{})};
         f.action=true;
         log("Ready · "+name+" when a visible enemy enters "+reach+" ft reach");
       }else if(c.kind==="help"){
@@ -257,7 +264,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
         tendCompanion(b,hero,c.target,r);
         events=r.events;
       }else if(c.kind==="cast"||c.kind==="ability"||c.kind==="lay"||c.kind==="drink"){
-        events=resolvePlayerAction(b,c.kind==="drink"?raw:hero,c,die);
+        events=resolvePlayerAction(b,c.kind==="drink"?raw:hero,c,die,terrain);
       }else if(c.kind==="step"){
         log(mistyStep(hero,b,terrain,c));
       }else if(c.kind==="move"){

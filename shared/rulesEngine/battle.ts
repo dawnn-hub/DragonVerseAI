@@ -43,7 +43,7 @@ export const command=z.discriminatedUnion("kind",[
   z.object({kind:z.literal("drink"),name:id}).strict(),
   z.object({kind:z.literal("stabilize"),target:id}).strict(),
   z.object({kind:z.literal("grapple"),target:id}).strict(),
-  z.object({kind:z.literal("ready")}).strict(),
+  z.object({kind:z.literal("ready"),range:z.number().int().min(5).max(600).multipleOf(5).optional()}).strict(),
   z.object({kind:z.literal("help"),target:id,ally:id}).strict(),
   z.object({kind:z.literal("escape")}).strict(),
   z.object({kind:z.literal("release")}).strict(),
@@ -87,8 +87,8 @@ export type Battle={
   disengaged?:boolean;
   spentReactions?:string[];
   walk?:Hex[];
-  ready?:{weapon:string;reach:number};
-  opportunity?:{readied?:boolean;mover:string;target:string;path:Hex[];weapon:string;name:string};
+  ready?:{weapon:string;reach:number;ranged?:boolean};
+  opportunity?:{readied?:boolean;ranged?:boolean;mover:string;target:string;path:Hex[];weapon:string;name:string};
   resources?:Setup["resources"];
   surged?:boolean;
   attacked?:boolean;

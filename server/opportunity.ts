@@ -2,7 +2,9 @@ import {inspiration} from "./divineFeatures";
 import {wildBite} from "./primalFeatures";
 import {breakHiding} from "./scoutFeatures";
 import {SPELL_TO_BUFF_MAP} from "@shared/data/buffRegistry";
-import {attackVision,observer,sees} from "./battleVision";
+import {resolveCharacter} from "@shared/rulesEngine/character";
+import {weaponProfile} from "@shared/combatStats";
+import {attackVision,observer,sees,threatens} from "./battleVision";
 import {monsterDamage} from "./monsterDamage";
 import {consumeHelp} from "./firstAid";
 import {needsBothHands} from "./grapple";
@@ -67,14 +69,21 @@ export function reactionWeapon(b:Battle,hero:Character){
   return meleeProfile(b.grip&&needsBothHands(hero)?{...hero,equipment:{},inventory:[]}:hero);
 }
 
+export function rangedTrigger(b:Battle,hero:Character,reach:number){
+  const weapon=resolveCharacter(hero).weapon,profile=weaponProfile(weapon);
+  if(!weapon||b.wild||b.grip||!profile.ranged||reach>profile.far||reach<5||reach%5)
+    throw new RangeError("Choose a valid trigger distance for an equipped ranged weapon");
+  return {name:weapon.name,reach};
+}
+
 export function onEntry(b:Battle,hero:Character,player:Actor,mover:Actor,prior:Hex,path:Hex[],target:string,r:Engine){
   const ready=b.ready;
   if(!ready||b.reacted||hexDistance(player.position,prior)*5<=ready.reach||
     hexDistance(player.position,mover.position)*5>ready.reach||!canSeeAndReact(b,player,mover))return false;
-  const weapon=reactionWeapon(b,hero);
+  const weapon=ready.ranged?rangedTrigger(b,hero,ready.reach):reactionWeapon(b,hero);
   if(weapon.name!==ready.weapon||weapon.reach!==ready.reach)return false;
   const name=b.monsters.find(x=>x.id===mover.id)!.name;
-  b.opportunity={readied:true,mover:mover.id,name,path,target,weapon:weapon.name};
+  b.opportunity={readied:true,...(ready.ranged?{ranged:true}:{}),mover:mover.id,name,path,target,weapon:weapon.name};
   b.phase="reaction";
   r.events.push({kind:"reaction",message:name+" entered your reach"});
   return true;
@@ -94,7 +103,9 @@ export function offerStrike(b:Battle,hero:Character,player:Actor,mover:Actor,pat
 export function strikeLeavingEnemy(b:Battle,hero:Character,a:Actor,r:Engine,die:Parameters<typeof resolveStrike>[2]){
   const f=b.frame,def=b.monsters.find(x=>x.id===a.id)!;
   const player={...observer(b),currentHp:f.hp,temporaryHp:f.temp};
-  if(!playerCanReact(b)||!canSeeAndReact(b,player,a)||hexDistance(player.position,a.position)*5>reactionWeapon(b,hero).reach)
+  const ranged=!!(b.opportunity?.readied&&b.opportunity.ranged&&b.ready?.ranged);
+  const weapon=ranged?rangedTrigger(b,hero,b.ready!.reach):reactionWeapon(b,hero);
+  if(!playerCanReact(b)||!canSeeAndReact(b,player,a)||hexDistance(player.position,a.position)*5>weapon.reach)
     throw new RangeError("Reaction or target unavailable");
   if(b.wild){
     if(b.reacted||b.opportunity?.weapon!=="Bite"||!f.hp||!a.currentHp)throw new RangeError("Wild Shape reaction unavailable");
@@ -103,13 +114,14 @@ export function strikeLeavingEnemy(b:Battle,hero:Character,a:Actor,r:Engine,die:
     return;
   }
   const attacker=b.grip&&needsBothHands(hero)?{...hero,equipment:{},inventory:[]}:hero;
-  if(b.reacted||!f.hp||!a.currentHp||meleeProfile(attacker).name!==b.opportunity?.weapon)
+  if(b.reacted||!f.hp||!a.currentHp||weapon.name!==b.opportunity?.weapon)
     throw new RangeError("Reaction or weapon unavailable");
   // A different creature's turn has its own Sneak Attack allowance.
   const hit=resolveStrike(attacker,{battle:b.id,round:b.round,slot:0,...b.rules,
     playerCombatPosition:b.position,playerConditions:f.conditions,playerIsRaging:f.raging,
     allies:f.party.filter(x=>x.currentHp&&!cannotAct(active(x.conditions))).map(x=>x.position),
-    hostiles:[],enemy:{...def,...a,specialResistances:[]}},die,false,true,requirePath(b,b.position,a.position),monsterDamage(b,a),{...attackVision(b,observer(b),a),reckless:b.reckless==="active"});
+    hostiles:f.enemies.filter(e=>e.currentHp&&threatens(b,e,player)).map(e=>e.position),
+    enemy:{...def,...a,specialResistances:[]}},die,false,!ranged,requirePath(b,b.position,a.position),monsterDamage(b,a),{...attackVision(b,observer(b),a),reckless:b.reckless==="active"});
   b.reacted=true;
   reveal(b,f,hero.id);breakHiding(b);
   a.currentHp=hit.hp;a.temporaryHp=hit.temporaryHp;

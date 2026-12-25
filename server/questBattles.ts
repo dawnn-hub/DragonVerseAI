@@ -1,3 +1,4 @@
+import {lookupSpellClasses} from "./spellSlots";
 import {registerInnRecovery} from "./innRecovery";
 import {settleVictory} from "./innVictory";
 import type {Express,RequestHandler} from "express";
@@ -57,9 +58,11 @@ export function registerBattles(app:Express,auth:RequestHandler){
         if(!row) throw fail(404,"Encounter unavailable");
         if(ledger&&ledger.activeBattle!==battleId)throw fail(409,"Encounter superseded");
         if(cmd.revision!==row.state.revision) throw fail(409,"Battle changed in another session");
-        const bookBefore=JSON.stringify(hero.spells);
+        if(cmd.command.kind==="cast")await lookupSpellClasses(tx,hero,cmd.command.spell);
+        if(cmd.command.kind==="step"&&!cmd.command.item)await lookupSpellClasses(tx,hero,"Misty Step");
+        const bookBefore=JSON.stringify(hero.spells),itemsBefore=JSON.stringify(hero.inventory);
         const result=advanceBattle(row.state,row.terrain,hero,cmd.command,die);
-        if(cmd.command.kind==="drink"||cmd.command.kind==="strike"){
+        if(JSON.stringify(hero.inventory)!==itemsBefore){
           await tx.update(characters).set({inventory:hero.inventory}).where(eq(characters.id,characterId));
         }
         // Persist any change to the spellbook, including reaction and item paths.

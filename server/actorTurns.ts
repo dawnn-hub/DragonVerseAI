@@ -10,6 +10,7 @@ import {attackVision,sees,threatens} from "./battleVision";
 import {monsterDamage,regenerate} from "./monsterDamage";
 import {release,tryEscape,grabProneHero} from "./grapple";
 import {coverBetween} from "@shared/rulesEngine/cover";
+import {componentFailure} from "@shared/rulesEngine/components";
 import {playerCanReact,expireFocus,reveal,onEntry,monsterReaction,companionReactions,offerStrike,strikeLeavingEnemy} from "./opportunity";
 import {dead,defeated,dying,stabilize,consumeHelp} from "./firstAid";
 import {rollDeathSave,createInitialDeathSaveState} from "@shared/combat";
@@ -21,7 +22,7 @@ import {MONSTER_REGISTRY,type MonsterAttack} from "@shared/innMonsters";
 import {getAttackCount,getScaledAbilityScores,NPC_CLASS_TEMPLATES} from "@shared/npcCompanions";
 import {getRacialTraits,type Character} from "@shared/schema";
 import {consumeSpellSlot,findLowestAvailableSlot,getSpellSlots} from "@shared/spellcasting";
-import {spellBudget,nextCast} from "@shared/rulesEngine/casting";
+import {consumeBudget,spellBudget,nextCast} from "@shared/rulesEngine/casting";
 import {stillFighting,currentSpeed,dragCost,approach,reachable,key,type Battle,type Command,type Frame,type PendingHit} from "@shared/rulesEngine/battle";
 import {active,cannotAct,createResolver,damageType,defaults,tick,type Die,type Part} from "@shared/rulesEngine/resolution";
 
@@ -31,7 +32,7 @@ type Terrain=Record<string,number>;
 const distance=(a:Actor,b:Actor)=>hexDistance(a.position,b.position)*5;
 const effect=(r:Engine,message:string)=>r.events.push({kind:"effect",message});
 const tag=(id:string)=>({id,name:id,duration:1,source:"action"});
-const profile=(b:Battle,a:Actor)=>innParty(b.levels[0]).find(p=>"companion-"+p.id===a.id)!;
+export const profile=(b:Battle,a:Actor)=>innParty(b.levels[0]).find(p=>"companion-"+p.id===a.id)!;
 const nameOf=(b:Battle,a:Actor)=>b.initiative.combatants.find(t=>t.id===a.id)!.name;
 function heroActor(b:Battle):Actor{
   return {id:"player",position:b.position,currentHp:b.frame.hp,temporaryHp:b.frame.temp,conditions:b.frame.conditions};
@@ -65,7 +66,7 @@ function deathSave(b:Battle,id:string,r:Engine,hero:Character){
     " · "+newState.successes+" successes · "+newState.failures+" failures"));
   return false;
 }
-function fall(b:Battle,id:string,excess:number,max:number,r:Engine,alreadyDown=false,critical=false){
+export function fall(b:Battle,id:string,excess:number,max:number,r:Engine,alreadyDown=false,critical=false){
   if(dead(b,id)||alreadyDown&&excess<=0)return;
   const saves=b.deathSaves??={};
   const conditions=id==="player"?b.frame.conditions:b.frame.party.find(a=>a.id===id)!.conditions;
@@ -130,7 +131,7 @@ function finishRageTurn(b:Battle,hero:Character,r:Engine){
   if(e){delete e.rageAttack;delete e.rageDamage;delete e.rageExtend;}
 }
 
-function defenses(b:Battle,hero:Character){
+export function defenses(b:Battle,hero:Character){
   const f=b.frame;
   const sheet=resolveCharacter(hero);
   const alert=b.rules.edition==="2024"||f.hp>0&&sheet.feats.has("alert");
@@ -259,7 +260,7 @@ function knockdown(b:Battle,hero:Character,target:Actor,dc:number,r:Engine){
   effect(r,nameOf(b,target)+" is knocked prone");
 }
 
-function hurtHero(b:Battle,hero:Character,p:PendingHit,dodge:boolean,r:Engine,half=false){
+export function hurtHero(b:Battle,hero:Character,p:PendingHit,dodge:boolean,r:Engine,half=false){
   const f=b.frame;
   const traits=resolveCharacter(hero);
   const conditions=defenses(b,hero);
@@ -447,7 +448,7 @@ function monsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapon:Monst
     return;
   }
   const canDodge=!b.reacted&&hit.canDodge&&resolveCharacter(hero).uncanny;
-  const shield=!b.wild&&!untrainedArmor(hero,b.rules.edition)&&(!b.walk||nextCast(b.rules.edition,f.casts,false,1))&&!b.reacted&&hit.canShield&&!f.raging&&!active(f.conditions).has("silenced")?spellBudget(hero).shieldTier:null;
+  const shield=!b.wild&&!componentFailure(hero,b,"shield")&&!untrainedArmor(hero,b.rules.edition)&&(!b.walk||nextCast(b.rules.edition,f.casts,false,1))&&!b.reacted&&hit.canShield&&!f.raging&&!active(f.conditions).has("silenced")?spellBudget(hero,b.rules.edition).shieldTier:null;
   const pending:PendingHit={attacker:m.name,attack:weapon.name,ac:hit.ac,total:hit.total,critical:hit.critical,
     dice:weapon.damage,damageType:weapon.damageType,shield,dodge:canDodge,proneDC,ghoulClaws};
   if(canDodge&&b.rules.autoDodge){
@@ -637,14 +638,14 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     if(!p||b.phase!=="reaction"||b.reacted)throw new RangeError("No reaction pending");
     if(c.choice!=="pass"&&!playerCanReact(b))throw new RangeError("Cannot react while incapacitated or unconscious");
     if(c.choice==="shield"){
-      const {shieldTier,book,used}=spellBudget(hero);
-      if(b.wild||untrainedArmor(hero,b.rules.edition)||f.raging||active(f.conditions).has("silenced")||!p.shield||shieldTier!==p.shield)throw new RangeError("Shield slot unavailable. Choose another reaction or pass.");
+      const {shieldTier}=spellBudget(hero,b.rules.edition);
+      if(b.wild||componentFailure(hero,b,"shield")||untrainedArmor(hero,b.rules.edition)||f.raging||active(f.conditions).has("silenced")||!p.shield||shieldTier!==p.shield)throw new RangeError("Shield slot unavailable. Choose another reaction or pass.");
       if(b.walk){
         const history=nextCast(b.rules.edition,f.casts,false,p.shield);
         if(!history)throw new RangeError("Casting limit reached");
         f.casts=history;
       }
-      hero.spells={...book,slotsUsed:consumeSpellSlot(used,p.shield)};
+      hero.spells=consumeBudget(hero,p.shield,b.rules.edition);
       reveal(b,f,hero.id,false);breakHiding(b);
       f.conditions.push(tag("shield"));b.reacted=true;
       r.events.push({kind:"reaction",message:"Shield · level "+p.shield+" slot · AC "+p.ac+" → "+(p.ac+5)+" · MISS"});

@@ -599,6 +599,8 @@ function wrestler(edition="2014"){
 }
 {
   const {pc,battle,enemy,map,act,takeHold}=wrestler();
+  // Stow the bow so the hand not grappling can cast Shield.
+  pc.inventory=[];
   takeHold();
   // A second attacker interrupts the drag. Both positions must remain
   // unchanged until the saved choice is resolved.

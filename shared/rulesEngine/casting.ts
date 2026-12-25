@@ -1,18 +1,141 @@
-import {findLowestAvailableSlot,getSpellSlots} from "../spellcasting";
-import type {Character} from "../schema";
+import {consumeSpellSlot,findLowestAvailableSlot,getSpellSlots} from "../spellcasting";
+import {PREPARED_SPELLS_BY_CLASS} from "../npcCompanions";
+import type {Character,ClassFeatures} from "../schema";
+import {classLevels,type LevelSource} from "./classLevels";
 import type {Rules} from "./resolution";
 
-type Book={cantripsKnown?:unknown[];known?:unknown[];prepared?:unknown[];slotsMax?:Record<string,number>;slotsUsed?:Record<string,number>};
-export function spellBudget(hero:Pick<Character,"class"|"level"|"spells">){
+// This symbol survives sheet projection but never enters the character JSON.
+const catalog=Symbol("spell class lookup");
+type Sheet=LevelSource&Pick<Character,"spells">&Partial<Pick<Character,"subclass">>&{
+  [catalog]?:{spell:string;classes:string[]}
+};
+export function attachSpellClasses(hero:Sheet,spell:string,classes:string[]){
+  if(classes.length)hero[catalog]={spell:key(spell),classes:classes.map(key)};
+}
+type Edition=Rules["edition"];
+type Slots=Record<number,number>;
+type Book={cantripsKnown?:unknown[];known?:unknown[];prepared?:unknown[];slotsMax?:Record<string,number>;
+  slotsUsed?:Record<string,number>;pactUsed?:number;bonusSlots?:Slots};
+const key=(x:unknown)=>String(x??"").trim().toLowerCase().replace(/[-_ ]+/g," ");
+const full=new Set(["wizard","cleric","bard","sorcerer","druid"]);
+const fullSlots=(level:number):Slots=>level>0?{...getSpellSlots("wizard",level)}:{};
+
+// Only classes that have gained Spellcasting contribute. With one such class
+// use its individual table even when another class grants Pact Magic.
+export function classSpellSlots(hero:Sheet,edition:Edition="2014"){
+  const levels=classLevels(hero),primary=key(hero.class);
+  const subs=(hero.classFeatures as ClassFeatures|null)?.subclasses;
+  const byClass:Record<string,Slots>={};
+  let casterLevel=0;
+  for(const [cls,n] of Object.entries(levels)){
+    const sub=key(subs?.[cls]??(cls===primary?hero.subclass:""));
+    if(full.has(cls)){
+      byClass[cls]=fullSlots(n);
+      casterLevel+=n;
+    }else if(cls==="artificer"||(["paladin","ranger"].includes(cls)&&(edition==="2024"||n>=2))){
+      byClass[cls]=fullSlots(Math.ceil(n/2));
+      casterLevel+=cls==="artificer"||edition==="2024"?Math.ceil(n/2):Math.floor(n/2);
+    }else if(n>=3&&((cls==="fighter"&&sub==="eldritch knight")||(cls==="rogue"&&sub==="arcane trickster"))){
+      byClass[cls]=fullSlots(Math.ceil(n/3));
+      casterLevel+=Math.floor(n/3);
+    }
+  }
+  const tables=Object.values(byClass);
+  const standard=tables.length===1?{...tables[0]}:fullSlots(casterLevel);
+  const pact:Slots=levels.warlock?getSpellSlots("warlock",levels.warlock):{};
+  if(levels.warlock)byClass.warlock=pact;
+  const pactTier=Number(Object.keys(pact)[0]??0);
+  return {standard,pact,pactTier,byClass,levels,multi:Object.keys(levels).length>1};
+}
+
+// Many older books store names only. Prefer the matching spell list for
+// common Inn spells before falling back to untagged subclass grants.
+const arcane=["wizard","sorcerer","fighter","rogue"];
+const listHints:Record<string,string[]>={
+  "magic missile":arcane,shield:arcane,fireball:arcane,"scorching ray":arcane,
+  "fire bolt":[...arcane,"artificer"],"ray of frost":[...arcane,"artificer"],
+  "misty step":[...arcane,"warlock"],"eldritch blast":["warlock"],hex:["warlock"],
+  "hunter's mark":["ranger"],"hunters mark":["ranger"],"sacred flame":["cleric"],
+  "healing word":["bard","cleric","druid"],"cure wounds":["cleric","druid","bard","ranger","paladin","artificer"],
+  bless:["cleric","paladin"],"shield of faith":["cleric","paladin"],"guiding bolt":["cleric"]
+};
+
+for(const [cls,levels] of Object.entries(PREPARED_SPELLS_BY_CLASS)){
+  for(const list of Object.values(levels))for(const name of [...list.cantrips,...list.spells]){
+    const hints=listHints[key(name)]??=[];
+    if(!hints.includes(cls))hints.push(cls);
+  }
+}
+
+// Individual spell access never comes from the combined slot table. A tagged
+// source is authoritative. For legacy name-only lists prefer the primary
+// class if eligible, followed by the other casting classes on the sheet.
+export function spellSource(hero:Sheet,name:string,baseLevel:number,edition:Edition="2014"){
+  const {multi,byClass}=classSpellSlots(hero,edition);
+  const primary=key(hero.class);
+  if(!multi)return primary;
   const book=(hero.spells??{}) as Book;
-  const max=book.slotsMax&&Object.keys(book.slotsMax).length?book.slotsMax:getSpellSlots(hero.class,hero.level);
+  const entries=[...book.prepared??[],...book.known??[],...book.cantripsKnown??[]];
+  const entry=entries.find(x=>x&&typeof x==="object"&&key((x as {name?:string}).name)===key(name)) as
+    {sourceClass?:string;className?:string;class?:string}|undefined;
+  const source=key(entry?.sourceClass??entry?.className??entry?.class);
+  const candidates=source?[source]:[primary,...Object.keys(byClass)];
+  const data=hero[catalog];
+  const classes=data?.spell===key(name)?data.classes:undefined;
+  const preferred=classes??(Object.hasOwn(listHints,key(name))?listHints[key(name)]:[]);
+  const matching=candidates.filter(cls=>Object.hasOwn(byClass,cls)&&
+    (preferred.includes(cls)||(["fighter","rogue"].includes(cls)&&preferred.includes("wizard"))));
+  const eligible=source?candidates:classes||matching.length?matching:candidates;
+  return eligible.find(cls=>Object.hasOwn(byClass,cls)&&
+    Math.max(...Object.keys(byClass[cls]).map(Number))>=baseLevel);
+}
+
+export function spellBudget(hero:Sheet,edition:Edition="2014"){
+  const book=(hero.spells??{}) as Book;
+  const {multi,standard,pact,pactTier,levels}=classSpellSlots(hero,edition);
+  const max:Slots={...standard};
+  if(pactTier)max[pactTier]=(max[pactTier]??0)+pact[pactTier];
+  // A single-class custom book can narrow or extend its own class table.
+  // Legacy multiclass maxima often encode the primary class at total level.
+  const custom=!multi&&book.slotsMax&&Object.keys(book.slotsMax).length;
+  if(custom){
+    for(const k of Object.keys(max))delete max[Number(k)];
+    Object.assign(max,book.slotsMax);
+  }else if(levels.sorcerer){
+    for(const [k,count] of Object.entries(book.bonusSlots??{})){
+      const tier=Number(k);
+      if(tier>=1&&tier<=5&&Number.isInteger(tier)&&Number.isSafeInteger(count)&&count>0)
+        max[tier]=(max[tier]??0)+count;
+    }
+  }
   const used=book.slotsUsed??{};
+  const pactSpent:Slots={};
+  if(pactTier){
+    const total=used[pactTier]??0;
+    // Legacy mixed books lack provenance. Only credit pact usage that
+    // could not have come from the shared pool, avoiding free short rests.
+    const proven=Math.max(0,total-((max[pactTier]??0)-pact[pactTier]));
+    const marked=Number.isSafeInteger(book.pactUsed)?book.pactUsed!:0;
+    pactSpent[pactTier]=Math.min(total,pact[pactTier],Math.max(0,marked,proven));
+  }
   const ready=book.prepared?.length?book.prepared:book.known??[];
   const shield=ready.some(entry=>{
     const name=typeof entry==="string"?entry:(entry as {name?:string})?.name;
-    return typeof name==="string" && name.trim().toLowerCase()==="shield";
-  });
-  return {book,max,used,shieldTier:shield?findLowestAvailableSlot(used,max,1):null};
+    return key(name)==="shield";
+  })&&!!spellSource(hero,"shield",1,edition);
+  return {book,max,used,pact,pactSpent,shieldTier:shield?findLowestAvailableSlot(used,max,1):null};
+}
+
+// Slot commands select a tier. Prefer the expiring short-rest supply at an
+// overlapping tier and persist its exact contribution across reloads.
+export function consumeBudget(hero:Sheet,tier:number,edition:Edition="2014"){
+  const {book,max,used,pact,pactSpent}=spellBudget(hero,edition);
+  const spent=used[tier]??0;
+  if(!Number.isInteger(tier)||tier<1||tier>9||!Number.isSafeInteger(spent)||spent<0||spent>=(max[tier]??0))
+    throw new RangeError("Invalid or exhausted spell slot");
+  const pactUsed=pactSpent[tier]??0;
+  return {...book,slotsMax:max,slotsUsed:consumeSpellSlot(used,tier),
+    ...(pact[tier]?{pactUsed:Math.min(pact[tier],pactUsed+1)}:{})};
 }
 
 export type CastHistory={bonusSpell:boolean;slotSpell:boolean};

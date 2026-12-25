@@ -905,14 +905,14 @@ export function walkingSpeed(character:Character,edition:"2014"|"2024"="2014"){
   return Math.max(0,speed-armorSpeedPenalty(character,edition)+sheet.stats.speedBonus+(edition==="2014"&&sheet.feats.has("mobile")?10:0));
 }
 
-export function initiativeRules(hero:Character,edition:Edition="2014"){
+export function initiativeRules(hero:Character,edition:Edition="2014",surprised=false){
   const sheet=resolveCharacter(hero),pb=getProficiencyBonus(hero.level),modern=edition==="2024";
   const alert=sheet.feats.has("alert")?(modern?pb:5):0;
   const athlete=sheet.champion&&sheet.levels.fighter>=(modern?3:7);
   // Only one fraction of proficiency can apply to the Dexterity check.
   const proficiency=modern?0:athlete?Math.ceil(pb/2):sheet.levels.bard>=2?Math.floor(pb/2):0;
   const advantage=sheet.initiativeAdvantage||modern&&athlete;
-  const disadvantage=!!untrainedArmor(hero,edition);
+  const disadvantage=modern&&surprised||!!untrainedArmor(hero,edition);
   const mode=advantage===disadvantage?"sum":advantage?"high":"low";
   return {bonus:sheet.stats.initiativeBonus+alert+proficiency,mode} as const;
 }

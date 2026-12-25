@@ -13,9 +13,9 @@ const potions=new Map([
   ["supreme healing potion",[10,20]],["potion of supreme healing",[10,20]]
 ]);
 
-export function resolvePlayerAction(b:Battle,hero:Character,c:Action,die:Die){
+export function resolvePlayerAction(b:Battle,hero:Character,c:Action,die:Die,terrain?:Record<string,number>){
   const r=createResolver(die,{...defaults,...b.rules}),f=b.frame;
-  if(c.kind==="cast")return castSpell(b,hero,c,r);
+  if(c.kind==="cast")return castSpell(b,hero,c,r,undefined,terrain);
   const log=(message:string)=>r.events.push({kind:"effect",message});
   const name=c.kind==="lay"?"Lay on Hands":c.name;
   const choice=c.kind!=="drink"?abilityChoices(hero,b).find(a=>a.name===name):undefined;

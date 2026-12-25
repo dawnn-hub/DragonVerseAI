@@ -117,6 +117,7 @@ for(const [i,spell] of ["Circle of Death","Finger of Death","Power Word Stun","P
   const level=11+i*2,id="arcanum:"+tier+":0";
   assert.throws(()=>fixture("warlock",level-1,features).act(id));
   const {hero,b,act,foe,rest,turn}=fixture("warlock",level,features);
+  if(tier===6)hero.inventory=[{name:"Powdered Black Pearl",quantity:1,value:500}];
   foe.position.q=40;
   assert.throws(()=>act(id));
   assert.deepEqual(b.resources.features,{});

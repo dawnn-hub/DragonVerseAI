@@ -1,3 +1,5 @@
+import {classLevels,type LevelSource} from "./classLevels";
+export {classLevels} from "./classLevels";
 import {getSubclassById} from "../leveling";
 import {calculateEquipmentStats,type CharacterInventoryItem} from "../equipment";
 import {getRacialTraits,type Character} from "../schema";
@@ -92,14 +94,6 @@ export function loadout(hero:Pick<Character,"inventory"|"equipment">){
   return {stats,weapon,items,slots,initiativeAdvantage,stepItems};
 }
 
-type LevelSource=Pick<Character,"class"|"level">&Partial<Pick<Character,"classFeatures">>;
-export function classLevels(hero:LevelSource){
-  const primary=key(hero.class),levels=object(object(hero.classFeatures).classLevels);
-  const entries=Object.entries(levels).map(([cls,n])=>[key(cls),number(n)] as const);
-  const result:Record<string,number>=Object.fromEntries(entries);
-  return result[primary]&&Object.keys(result).length===entries.length&&entries.every(([,n])=>n>0)&&
-    entries.reduce((sum,[,n])=>sum+n,0)===hero.level?result:{[primary]:hero.level};
-}
 export function attackCount(hero:LevelSource){
   const levels=classLevels(hero);
   if(levels.bard>=6&&key(hero.class)==="bard"&&getSubclassById("bard",(hero as Character).subclass??"")?.id==="valor")return 2;
@@ -131,7 +125,7 @@ function derive(raw:Character){
     if(trait?.innateSpellcasting?.spells.some(s=>key(s.name)==="misty step"&&raw.level>=s.atLevel))
       stepItems.push({id:"ancestry:"+trait.name,name:trait.name});
   }
-  const result={hero,stats,weapon,levels,feats,style,halfOrc,champion,
+  const result={hero,carried:raw.inventory,stats,weapon,levels,feats,style,halfOrc,champion,
     initiativeAdvantage:initiativeAdvantage||levels.barbarian>=7,stepItems,attacks:attackCount(raw),
     criticalAt:champion&&fighter>=3?(fighter>=15?18:19):20,
     sneakDice:Math.ceil(rogue/2),cunning:rogue>=2,uncanny:rogue>=5,

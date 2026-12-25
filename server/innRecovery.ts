@@ -1,3 +1,4 @@
+import {lookupSpellClasses} from "./spellSlots";
 import type {Express,RequestHandler} from "express";
 import {and,eq} from "drizzle-orm";
 import {z} from "zod";
@@ -47,13 +48,14 @@ export function registerInnRecovery(app:Express,auth:RequestHandler){
           if(prior.fingerprint!==fingerprint)return {status:409,message:"Recovery request changed"};
           return {status:200,vitals:saved?.vitals,events:[]};
         }
+        if(input.action.kind==="cast")await lookupSpellClasses(tx,hero,input.action.spell);
         const receipt=care(hero,currentVitals(hero,saved?.vitals,input),input,sides=>randomInt(1,sides+1));
         const update={vitals:receipt.vitals,lastRequest:null,lastLong:null};
         await tx.insert(innRestRequests).values({key,characterId,fingerprint});
         await tx.insert(innRecovery).values({characterId,resources:{wind:false,lay:0,rages:0},...update})
           .onConflictDoUpdate({target:innRecovery.characterId,set:update});
         if(input.action.kind==="drink"||input.action.kind==="cast")
-          await tx.update(characters).set(input.action.kind==="drink"?{inventory:hero.inventory}:{spells:hero.spells}).where(eq(characters.id,characterId));
+          await tx.update(characters).set(input.action.kind==="drink"?{inventory:hero.inventory}:{spells:hero.spells,inventory:hero.inventory}).where(eq(characters.id,characterId));
         return {status:200,...receipt};
       });
       res.status(result.status).json(result);
@@ -91,7 +93,7 @@ export function registerInnRecovery(app:Express,auth:RequestHandler){
         if(!current.hp)return {status:422,message:"Seek aid at the Inn before resting."};
         const vitals=restVitals(hero,current,long,edition,requestId);
         const before=JSON.stringify(hero.spells);
-        try{arcaneRest(hero,recovered,long,parsed.data.arcaneRecovery)}
+        try{arcaneRest(hero,recovered,long,parsed.data.arcaneRecovery,edition)}
         catch(error){
           if(error instanceof RangeError)return {status:422,message:error.message};
           throw error;

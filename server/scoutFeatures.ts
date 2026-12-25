@@ -6,8 +6,7 @@ import {coverBetween} from "@shared/rulesEngine/cover";
 import {untrainedArmor,calculateACWithBreakdown,getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
 import {getHexNeighbors} from "@shared/combatAI";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
-import {spellBudget} from "@shared/rulesEngine/casting";
-import {consumeSpellSlot} from "@shared/spellcasting";
+import {consumeBudget,spellBudget} from "@shared/rulesEngine/casting";
 import {observer,sees} from "./battleVision";
 
 type Roller=ReturnType<typeof createResolver>;
@@ -49,7 +48,7 @@ export function scoutOptions(hero:Character,b:Battle):FeatureOption[]{
       options.push({id:"scout:study:"+enemy.id,label:"Study "+m.name+" · "+m.type,cost:"Action"});
   }
   if(ranger>=3){
-    const {max,used}=spellBudget(hero);
+    const {max,used}=spellBudget(hero,b.rules.edition);
     for(const [tier,limit] of Object.entries(max))if(limit>(used[tier]??0)&&Number(tier)>0)
       options.push({id:"scout:sense:"+tier,label:"Primeval Awareness · slot "+tier,cost:"Action"});
   }
@@ -101,8 +100,8 @@ export function scoutFeature(hero:Character,b:Battle,id:string,r:Roller){
     return;
   }
   if(id.startsWith("scout:sense:")){
-    const tier=Number(id.split(":")[2]),{book,used}=spellBudget(hero);
-    hero.spells={...book,slotsUsed:consumeSpellSlot(used,tier)};
+    const tier=Number(id.split(":")[2]);
+    hero.spells=consumeBudget(hero,tier,b.rules.edition);
     effects.awareness=b.round+10*tier;
     const types=b.nearbyTypes??b.monsters.map(m=>MONSTER_REGISTRY[m.template].type);
     const sensed=[...new Set(types.filter(t=>["aberration","celestial","dragon","elemental","fey","fiend","undead"].includes(t)))];

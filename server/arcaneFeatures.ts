@@ -2,8 +2,8 @@ import type {Character,ClassFeatures} from "@shared/schema";
 import type {Battle,FeatureOption} from "@shared/rulesEngine/battle";
 import type {createResolver} from "@shared/rulesEngine/resolution";
 import {classLevels} from "@shared/rulesEngine/character";
-import {spellBudget} from "@shared/rulesEngine/casting";
-import {consumeSpellSlot} from "@shared/spellcasting";
+import {spellBudget,consumeBudget} from "@shared/rulesEngine/casting";
+
 import {castSpell,metamagic,hasInvocation,hasMetamagic} from "./battleSpells";
 import {hexDistance} from "@shared/combatAI";
 import {observer,sees} from "./battleVision";
@@ -18,16 +18,16 @@ const spent="arcane:spent",recovery="arcane:recovery";
 
 // Called under the same character lock as the rest journal. Check the whole
 // request before changing any slots, including repeated selections of one tier.
-export function arcaneRest(hero:Character,resources:Resources,long:boolean,tiers:number[]=[]){
+export function arcaneRest(hero:Character,resources:Resources,long:boolean,tiers:number[]=[],edition:Battle["rules"]["edition"]="2014"){
   const {wizard=0,sorcerer=0}=classLevels(hero);
   const charges={...resources.features};
-  const {book,max,used}=spellBudget(hero);
+  const {book,max,used,pactSpent}=spellBudget(hero,edition);
   const slotsMax={...max},slotsUsed={...used};
   if(tiers.length){
     if(long||!wizard||charges[recovery])throw new RangeError("Arcane Recovery unavailable");
     let budget=Math.ceil(wizard/2);
     for(const tier of tiers){
-      if(!Number.isInteger(tier)||tier<1||tier>5||tier>budget||!slotsMax[tier]||!(slotsUsed[tier]>0))
+      if(!Number.isInteger(tier)||tier<1||tier>5||tier>budget||!slotsMax[tier]||!(slotsUsed[tier]>(pactSpent[tier]??0)))
         throw new RangeError("Choose spent slots within the Arcane Recovery limit");
       budget-=tier;
       slotsUsed[tier]--;
@@ -42,8 +42,18 @@ export function arcaneRest(hero:Character,resources:Resources,long:boolean,tiers
     for(const k of Object.keys(charges))if(k.startsWith("arcane:"))delete charges[k];
   }else if(sorcerer>=20&&charges[spent])charges[spent]=Math.max(0,charges[spent]-4);
   resources.features=charges;
-  const reset=long||hero.class.toLowerCase()==="warlock";
-  if(reset||tiers.length)hero.spells={...book,slotsMax,slotsUsed:reset?{}:slotsUsed};
+  for(const [tier,count] of Object.entries(pactSpent)){
+    if(!count)continue;
+    slotsUsed[tier]-=count;
+    if(!slotsUsed[tier])delete slotsUsed[tier];
+  }
+  if(long||tiers.length||classLevels(hero).warlock){
+    const purePact=classLevels(hero).warlock===hero.level;
+    const restored={...book,slotsMax,slotsUsed:long||purePact?{}:slotsUsed};
+    delete restored.pactUsed;
+    if(long)delete restored.bonusSlots;
+    hero.spells=restored;
+  }
 }
 
 type Option=FeatureOption&{spell?:string;tier?:number;target?:string};
@@ -61,7 +71,7 @@ function available(hero:Character,b:Battle):Option[]{
   const {sorcerer=0,warlock=0}=classLevels(hero);
   const sheet=(hero.classFeatures??{}) as ClassFeatures;
   const choices=sheet.selectedOptions??{},charges=b.resources?.features??{};
-  const {max,used,book}=spellBudget(hero);
+  const {max,used,book}=spellBudget(hero,b.rules.edition);
   const out:Option[]=[];
   const pending=pendingMark(hero,b);
   if(pending)b.frame.enemies.forEach((foe,i)=>{
@@ -134,14 +144,15 @@ export function arcaneFeature(hero:Character,b:Battle,id:string,r:ReturnType<typ
     if(effects["arcane:metamagic"]===tier)delete effects["arcane:metamagic"];
     else effects["arcane:metamagic"]=tier;
   }else if(action==="create"||action==="convert"){
-    const {book,max,used}=spellBudget(hero);
+    const {book,max}=spellBudget(hero,b.rules.edition);
     if(action==="create"){
       charges[spent]=(charges[spent]??0)+price[tier];
       charges[grant(tier)]=(charges[grant(tier)]??0)+1;
-      hero.spells={...book,slotsMax:{...max,[tier]:(max[tier]??0)+1}};
+      hero.spells={...book,slotsMax:{...max,[tier]:(max[tier]??0)+1},
+        bonusSlots:{...book.bonusSlots,[tier]:(book.bonusSlots?.[tier]??0)+1}};
     }else{
       charges[spent]=Math.max(0,charges[spent]-tier);
-      hero.spells={...book,slotsUsed:consumeSpellSlot(used,tier)};
+      hero.spells=consumeBudget(hero,tier,b.rules.edition);
     }
     resources.features=charges;
     b.resources=resources;
