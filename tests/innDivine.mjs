@@ -584,7 +584,7 @@ test("Greater Restoration removes one selected Life Drain, consumes diamond dust
   assert.equal(b.frame.action,true);
   assert.equal(b.drain.player,15);
   assert.deepEqual(recordDrain(b,{drain:{player:19}}),{player:15});
-  assert.deepEqual(b.drainApplications.player,[{id:"0:0",amount:6}]);
+  assert.deepEqual(b.drainApplications.player,[{id:b.id+":0:0",amount:6}]);
   assert.equal(caster.inventory[0].quantity,0);
   assert.equal(caster.inventory[1].quantity,1);
   assert.deepEqual(caster.spells.slotsUsed,{5:1});
@@ -592,10 +592,11 @@ test("Greater Restoration removes one selected Life Drain, consumes diamond dust
 
 test("Greater Restoration checks its target, old saves, edition, prepared spell, and exact dust before spending",()=>{
   const cast={kind:"cast",spell:"Greater Restoration",tier:5,target:"player"};
-  for(const invalid of ["legacy","wrong material","unprepared","preview","unknown effect"]){
+  for(const invalid of ["legacy","wrong material","unprepared","preview","unknown effect","duplicate saved effects"]){
     const {b,caster}=restorationFixture();
     lifeDrain(b,caster,"player","e",4,createResolver(()=>1));
     if(invalid==="legacy")delete b.drainApplications;
+    if(invalid==="duplicate saved effects")b.drainApplications.player.push({...b.drainApplications.player[0]});
     if(invalid==="wrong material")caster.inventory.shift();
     if(invalid==="unprepared")caster.spells.prepared=[];
     if(invalid==="preview")b.rules.edition="2024";
@@ -606,4 +607,50 @@ test("Greater Restoration checks its target, old saves, edition, prepared spell,
     assert.deepEqual(caster.spells.slotsUsed,{});
     assert.equal(b.frame.action,false);
   }
+});
+
+test("Greater Restoration can end one charm or petrification on a living ally, including at zero HP",()=>{
+  for(const effect of ["charmed","petrified"]){
+    const {b,caster}=restorationFixture();
+    const recruit=companion(b),turn=b.initiative.combatants.find(t=>t.id===recruit.id);
+    turn.maxHp=recruit.currentHp-6;
+    recruit.currentHp=0;
+    const deathSaves={stable:true,successes:3,failures:0};
+    b.deathSaves={[recruit.id]:deathSaves};
+    const charm={id:"charmed",name:"Charm Gaze",source:"inn-boss:Charm Gaze",duration:2};
+    const stone={id:"petrified",name:"Petrified",source:"monster",duration:-1};
+    recruit.conditions=[charm,stone];
+    b.drain={[recruit.id]:6};
+    b.drainApplications={[recruit.id]:[{id:"fixture:6",amount:6}]};
+    const maxHp=turn.maxHp;
+    const raw={kind:"cast",spell:"Greater Restoration",tier:5,target:recruit.id};
+    assert.throws(()=>act(b,raw,1,caster),/eligible affliction/i);
+    assert.deepEqual(caster.spells.slotsUsed,{});
+    const index=effect==="charmed"?0:1;
+    act(b,{kind:"feature",id:"restore:greater:5:affliction:"+index+":"+recruit.id},1,caster);
+    assert.deepEqual(recruit.conditions,[effect==="charmed"?stone:charm]);
+    assert.equal(turn.maxHp,maxHp);
+    assert.equal(recruit.currentHp,0);
+    assert.deepEqual(b.deathSaves[recruit.id],deathSaves);
+    assert.deepEqual(caster.spells.slotsUsed,{5:1});
+    assert.equal(caster.inventory[0].quantity,0);
+  }
+});
+
+test("Greater Restoration restores a downed recruit's maximum HP without waking or stabilizing them",()=>{
+  const {b,caster}=restorationFixture();
+  const recruit=companion(b),turn=b.initiative.combatants.find(t=>t.id===recruit.id);
+  turn.maxHp=recruit.currentHp-6;
+  recruit.currentHp=0;
+  const dying={stable:false,successes:1,failures:2};
+  b.deathSaves={[recruit.id]:dying};
+  b.drain={[recruit.id]:6};
+  b.drainApplications={[recruit.id]:[{id:"fixture:6",amount:6}]};
+  const prior=turn.maxHp;
+  const cast={kind:"cast",spell:"Greater Restoration",tier:5,target:recruit.id};
+  act(b,cast,1,caster);
+  assert.equal(turn.maxHp,prior+6);
+  assert.equal(recruit.currentHp,0);
+  assert.deepEqual(b.deathSaves[recruit.id],dying);
+  assert.deepEqual(b.drainApplications[recruit.id],[]);
 });

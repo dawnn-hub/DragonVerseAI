@@ -4,7 +4,7 @@ import {playerMoveOptions, playerRoutes, returnFromSharedHex} from "./innMovemen
 import {pruneProtection} from "./protectionChoices";
 import {pruneWebbing} from "./spiderWeb";
 import {attackWeb} from "./webAttack";
-import {reducedMaximum,syncMaximums} from "./drainLedger";
+import {enterDrainApplications,reducedMaximum,syncMaximums} from "./drainLedger";
 import {fireFormHero,pruneBurning} from "./fireForm";
 import {restorationCast} from "./innRestoration";
 import {secondWeapon,secondaryOptions} from "./twoWeapon";
@@ -86,7 +86,7 @@ export function entryComponent(costs:Record<string,number>){
 // commands or initiative rolls. Every encounter still checks quest ownership.
 const plans=new Map<string,ReturnType<QuestOrchestrator["getState"]>>();
 // Only server code may supply the clock and the expedition transfer.
-type Travel={now:number;mountRecovery?:InnVitals["mountRecovery"];venom?:InnVitals["venom"];drain?:InnVitals["drain"];guardianEffects?:InnVitals["guardianEffects"];allies?:InnVitals["allies"];weaponEffect?:TravelWeapon;pack?:TravelPack;zoneEffect?:TravelZone};
+type Travel={now:number;mountRecovery?:InnVitals["mountRecovery"];venom?:InnVitals["venom"];drain?:InnVitals["drain"];drainApplications?:InnVitals["drainApplications"];guardianEffects?:InnVitals["guardianEffects"];allies?:InnVitals["allies"];weaponEffect?:TravelWeapon;pack?:TravelPack;zoneEffect?:TravelZone};
 export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["frame"]["conditions"]=[],travel?:Travel){
   const rawHero=hero,sheet=resolveCharacter(hero);
   hero=sheet.hero;
@@ -230,6 +230,7 @@ export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["
     plan.quest.zones.find(def=>def.id===input.zone)?.openSky)
     battle.dayClockAtStart=travel.now;
   if(Object.keys(drain).length)battle.drain=drain;
+  enterDrainApplications(battle,travel?.drainApplications);
   // New Inn Mages trade Fly for Slow and Prestidigitation for
   // Shocking Grasp. Existing encounters retain the original loadout.
   if(input.rules.edition==="2014")for(const m of monsters){

@@ -58,6 +58,7 @@ export function restVitals(hero:Character,prior:InnVitals,long:boolean,edition:"
   const result:InnVitals={hp:next.currentHp,spent:next.spent,...dieLedger(pools),...(prior.allies?{allies:prior.allies}:{})};
   // Companions qualify individually in restAllies, including dismissed recruits.
   if(prior.drain)result.drain={...prior.drain};
+  if(prior.drainApplications)result.drainApplications={...prior.drainApplications};
   if(edition==="2014")clearDrain(result,"player");
   return result;
 }
@@ -133,6 +134,7 @@ export function care(hero:Character,v:InnVitals,input:z.infer<typeof careRequest
     // Inn service, not ordinary healing. Only lethal reductions must be
     // removed to permit revival. Nonlethal drain still needs a long rest.
     if(v.drain)vitals.drain={...v.drain};
+    if(v.drainApplications)vitals.drainApplications={...v.drainApplications};
     function rescue(id:string,name:string,max:number){
       if(edition!=="2014"||!vitals.drain?.[id]||drainedMaximum(max,id,vitals.drain))return;
       clearDrain(vitals,id);
@@ -244,7 +246,8 @@ export function care(hero:Character,v:InnVitals,input:z.infer<typeof careRequest
     if(effect)activeEffects.push(effect);
     return {vitals:{...v,ongoing:activeEffects},events,updatedTravel:true};
   }
-  return {vitals:{...(v.allies?{allies:v.allies}:{}),...(v.drain?{drain:v.drain}:{}),hp:b.frame.hp,spent:v.spent,...dieLedger(hitDice(hero,v))},events};
+  return {vitals:{...(v.allies?{allies:v.allies}:{}),...(v.drain?{drain:v.drain}:{}),
+    ...(v.drainApplications?{drainApplications:v.drainApplications}:{}),hp:b.frame.hp,spent:v.spent,...dieLedger(hitDice(hero,v))},events};
 }
 
 

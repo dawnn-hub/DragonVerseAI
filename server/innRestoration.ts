@@ -9,6 +9,7 @@ import {hexDistance} from "@shared/combatAI";
 import type {Character} from "@shared/schema";
 import {mountActor,mountId} from "./mounted";
 import {dead} from "./firstAid";
+import {validDrainApplications} from "./drainLedger";
 
 type Cast=Extract<Command,{kind:"cast"}>;
 type Status=Frame["conditions"][number];
@@ -70,6 +71,13 @@ function lesserOptions(hero:Character,b:Battle):FeatureOption[]{
 // Read the index only on the command's locked revision. A delayed cast
 // retains the original affliction even if other conditions move or expire.
 export function restorationCast(id:string,b:Battle):Cast{
+  const affliction=/^restore:greater:([5-9]):affliction:(\d+):(.+)$/.exec(id);
+  if(affliction){
+    const holder=greaterHolder(b,affliction[3]);
+    const condition=holder?.conditions[Number(affliction[2])];
+    if(!condition||!greaterAffliction(condition))throw new RangeError("Choose an active charm or petrification");
+    return {kind:"cast",spell:greater,tier:Number(affliction[1]),target:affliction[3],restore:identity(condition)};
+  }
   const higher=/^restore:greater:([5-9]):(\d+):(.+)$/.exec(id);
   if(higher){
     const application=drainRecipient(b,higher[3])?.applications[Number(higher[2])];
@@ -113,14 +121,20 @@ function drainIdentity(source:string){
   return {id:"life_drain",name:"Life Drain",source};
 }
 
+function greaterHolder(b:Battle,id:string){
+  if(b.rules.edition!=="2014"||dead(b,id))return;
+  if(id==="player")return b.frame;
+  return b.frame.party.find(actor=>actor.id===id&&(!b.summons?.ids.includes(id)||actor.currentHp>0));
+}
+const greaterAffliction=(c:Status)=>c.duration!==0&&(c.id==="charmed"||c.id==="petrified");
+
 function drainRecipient(b:Battle,id:string){
-  if(b.rules.edition!=="2014"||b.wild||!(b.drain?.[id])||!b.drainApplications?.[id]?.length||
-    b.summons?.ids.includes(id)||dead(b,id))return;
-  const a=id==="player"?{id,position:b.position,currentHp:b.frame.hp,conditions:b.frame.conditions}:
-    b.frame.party.find(actor=>actor.id===id);
+  if(id==="player"&&b.wild||b.summons?.ids.includes(id)||!greaterHolder(b,id))return;
+  const applications=validDrainApplications(b.drainApplications?.[id],b.drain?.[id]);
+  if(!applications)return;
   const turn=b.initiative.combatants.find(actor=>actor.id===id);
-  if(!a||a.currentHp<=0||active(a.conditions).has("unconscious")||!turn?.maxHp)return;
-  return {a,turn,applications:b.drainApplications[id]};
+  if(!turn?.maxHp)return;
+  return {turn,applications};
 }
 
 export function greaterRestorationSource(hero:Character){
@@ -131,8 +145,14 @@ export function greaterRestorationSource(hero:Character){
 
 function greaterOptions(hero:Character,b:Battle):FeatureOption[]{
   const affected=["player",...b.frame.party.map(a=>a.id)].flatMap(id=>{
-    const target=drainRecipient(b,id);
-    return target?[target]:[];
+    const holder=greaterHolder(b,id);
+    if(!holder)return [];
+    const effects=holder.conditions.flatMap((condition,index)=>greaterAffliction(condition)?
+      [{key:"affliction:"+index,text:condition.name}]:[]);
+    const drains=drainRecipient(b,id)?.applications.map((application,index)=>({
+      key:String(index),text:"restore "+application.amount+" maximum HP"
+    }))??[];
+    return effects.length||drains.length?[{id,position:"position" in holder?holder.position:b.position,effects:[...drains,...effects]}]:[];
   });
   if(!affected.length)return [];
   const {book,max,used}=spellBudget(hero,"2014");
@@ -150,12 +170,12 @@ function greaterOptions(hero:Character,b:Battle):FeatureOption[]{
     untrainedArmor(hero,"2014")?"Untrained armor":meta===3?"Cannot extend an instantaneous spell":
     !nextCast("2014",b.frame.casts,cost==="Bonus",5)?"Casting limit reached":
     componentFailure(hero,b,greater,{source,subtle:meta===4});
-  return affected.flatMap(({a,applications})=>{
-    const reason=blocked??(hexDistance(b.position,a.position)*5>range?"Move within "+range+" ft":
-      coverBetween(b,b.position,a.position)==="total"?"Total cover":undefined);
-    return applications.flatMap((application,index)=>(tiers.length?tiers:[5]).map(tier=>({
-      id:"restore:greater:"+tier+":"+index+":"+a.id,cost,reason,
-      label:greater+" · "+label(b,a.id)+" · restore "+application.amount+" maximum HP · Level "+tier
+  return affected.flatMap(({id,position,effects})=>{
+    const reason=blocked??(hexDistance(b.position,position)*5>range?"Move within "+range+" ft":
+      coverBetween(b,b.position,position)==="total"?"Total cover":undefined);
+    return effects.flatMap(effect=>(tiers.length?tiers:[5]).map(tier=>({
+      id:"restore:greater:"+tier+":"+effect.key+":"+id,cost,reason,
+      label:greater+" · "+label(b,id)+" · "+effect.text+" · Level "+tier
     })));
   });
 }
@@ -165,21 +185,31 @@ export function restorationOptions(hero:Character,b:Battle){
 }
 
 export function prepareGreaterRestoration(b:Battle,c:Cast,range:number){
-  const target=drainRecipient(b,c.target);
-  if(!target||hexDistance(b.position,target.a.position)*5>range)
-    throw new RangeError("Choose a conscious ally in range with a tracked Life Drain effect");
-  requirePath(b,b.position,target.a.position);
-  const {applications,turn}=target;
+  const holder=greaterHolder(b,c.target);
+  const position=holder&&"position" in holder?holder.position:b.position;
+  if(!holder||hexDistance(b.position,position)*5>range)
+    throw new RangeError("Choose a living ally in range");
+  requirePath(b,b.position,position);
+  const target=drainRecipient(b,c.target),conditions=holder.conditions.filter(greaterAffliction);
   const choice=c.restore;
+  const singleEffect=conditions.length+(target?.applications.length??0)===1;
+  const condition=choice?conditions.find(s=>s.id===choice.id&&s.name===choice.name&&s.source===choice.source):
+    singleEffect?conditions[0]:undefined;
+  if(condition)return {restore:identity(condition),apply(){
+    holder.conditions=holder.conditions.filter(s=>s!==condition);
+    return greater+" · "+label(b,c.target)+" · "+condition.name+" ends";
+  }};
+  if(!target)throw new RangeError("Choose one eligible affliction under Combat features");
+  const {applications,turn}=target;
   const application=choice?applications.find(s=>choice.id==="life_drain"&&choice.name==="Life Drain"&&choice.source===s.id):
-    applications.length===1?applications[0]:undefined;
+    singleEffect?applications[0]:undefined;
   if(!application||!Number.isSafeInteger(application.amount)||application.amount<=0||application.amount>(b.drain?.[c.target]??0))
-    throw new RangeError("Choose one eligible Life Drain effect under Combat features");
+    throw new RangeError("Choose one eligible affliction under Combat features");
   return {restore:drainIdentity(application.id),apply(){
     // Keep zero as a tombstone until settlement, or the expedition will
     // fall back to the older cap. Other Life Drain applications stay active.
     b.drain![c.target]-=application.amount;
-    b.drainApplications![c.target]=applications.filter(s=>s!==application);
+    b.drainApplications![c.target]=applications.filter(s=>s.id!==application.id);
     turn.maxHp+=application.amount;
     if(c.target==="player")b.maxHp+=application.amount;
     return greater+" · "+turn.name+" · restored "+application.amount+" maximum HP";

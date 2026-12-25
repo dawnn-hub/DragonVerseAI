@@ -4,6 +4,14 @@ The first playable target is a two-hour single-player adventure from the Inn, al
 
 ## Current handoff
 
+### Inn combat, December 25, after dcc280c
+
+- The 2014 Inn saves individual [Wight and Wraith Life Drain](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/monster-stat-blocks-w) applications for the hero and permanent recruits across withdrawal, reload and a new encounter. [Greater Restoration](https://www.dndbeyond.com/spells/2129-greater-restoration) can remove one chosen recorded application in a later fight. The application keeps its ID and exact HP reduction. Old aggregate-only reductions preserve their cap until qualifying long-rest recovery.
+- Greater Restoration can end one charm or petrification and can restore maximum HP on a living, downed recruit. The cast preserves other conditions, current HP and death saves. The Inn's Combat features menu checks the selected effect and the saved caster and component budgets.
+- The mounted HUD shows active Freedom of Movement separately from physical spider webbing. A mounted Shield reaction was also verified in production Chromium by resuming a saved encounter, choosing Shield at the prompt and reloading the paid slot.
+- All 852 combat tests, the TypeScript check and the production build passed. Disposable PostgreSQL verified the Wight's actual attack through treatment, rest, dismissal and rehire, and Greater Restoration through withdrawal, re-entry, duplicate casts, selective charm removal, slot and diamond-dust payment, reload and long-rest cleanup.
+- **Combat remains incomplete.** The remaining gates include actual combat interruptions during a rest, wider reaction triggers and chains, additional spells and summon abilities, pre-battle mounting and surprise, broader field targeting and the end-to-end playable Inn campaign audit. Greater Restoration still needs curses, exhaustion, ability-score loss and additional recipient types. The forest pass remains gated.
+
 ### Inn combat, December 25, after 10a48de
 
 - An independent mount plans around opportunity attacks when it can reach an equally useful position. It can take a provoking route if that gets it closer. The 2014 opponent chooses a legal rider or mount target, and Mounted Combatant can redirect. A rider's reaction prompt saves the original path and completed steps, then resumes that edge without rerolling the attack or restarting Trampling Charge. See the [2014 mounted combat rules](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/combat#ControllingaMount).

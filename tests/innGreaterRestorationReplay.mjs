@@ -1,7 +1,6 @@
 // Run against an isolated TEST_ORIGIN and its disposable DATABASE_URL.
 import assert from "node:assert/strict";
 import {db} from "../server/storage.ts";
-import {restorationOptions} from "../server/innRestoration.ts";
 import {characters,innRecovery,questBattles} from "../shared/schema.ts";
 import {eq} from "drizzle-orm";
 import {QUEST_TEMPLATES} from "../shared/innQuests.ts";
@@ -25,39 +24,77 @@ try{
   const {id}=await api("characters",{name:"Dena",level:9,class:"cleric",race:"human",con:16,wis:18});
   await db.update(characters).set({classFeatures:{feats:["Alert"]},
     equipment:{ring1:{name:"Initiative fixture",initiativeBonus:30}},
-    inventory:[{name:"Diamond dust",value:"100 gp",quantity:1}],
+    inventory:[{name:"Diamond dust",value:"100 gp",quantity:2}],
     spells:{prepared:["Greater Restoration"],slotsUsed:{}}}).where(eq(characters.id,id));
   const quest=QUEST_TEMPLATES[0],salt="greater-restoration";
   const plan=new QuestOrchestrator(convertQuestTemplateToQuestBlock(quest),9,salt,[9]).getState();
   const encounter=plan.encounters[0],root="threshold/"+id,path=root+"/battles";
   await api("characters/"+id+"/quests/accept",{questId:quest.id,name:quest.name,
     objectives:[{type:"kill",target:"Giant Spider",count:8}]});
-  const first=(await api(path,{quest:quest.id,zone:plan.currentZoneDef.id,encounter:encounter.id,salt,
+  const begin=async()=>(await api(path,{quest:quest.id,zone:plan.currentZoneDef.id,encounter:encounter.id,salt,
     origin:encounter.hexPosition,levels:[9],hp:30,rules:{edition:"2014",flanking:false},party:[],requestId:uuid()})).battle;
+  const first=await begin();
   assert.equal(first.phase,"player");
   const full=first.maxHp,wasHp=first.frame.hp;
-  first.maxHp-=9;
-  first.drain={player:9};
-  first.drainApplications={player:[{id:"fixture:1",amount:9}]};
+  first.maxHp-=19;
+  first.drain={player:19};
+  first.drainApplications={player:[{id:"fixture:1",amount:9},{id:"fixture:2",amount:6}]};
   first.initiative.combatants.find(a=>a.id==="player").maxHp=first.maxHp;
-  const [caster]=await db.select().from(characters).where(eq(characters.id,id));
-  first.features=[...first.features??[],...restorationOptions(caster,first)];
   await db.update(questBattles).set({state:first}).where(eq(questBattles.id,first.id));
   const [state]=await db.select().from(innRecovery).where(eq(innRecovery.characterId,id));
-  await db.update(innRecovery).set({vitals:{...state.vitals,drain:{player:9}}}).where(eq(innRecovery.characterId,id));
-  const endpoint=path+"/"+first.id;
+  await db.update(innRecovery).set({vitals:{...state.vitals,drain:{player:19}}}).where(eq(innRecovery.characterId,id));
+  const leave={revision:first.revision,commandId:uuid(),command:{kind:"leave"}};
+  const [withdrawn,retry]=await Promise.all([api(path+"/"+first.id,leave),api(path+"/"+first.id,leave)]);
+  assert.deepEqual(withdrawn,retry);
+  assert.deepEqual((await api(root+"/recovery")).vitals.drainApplications,first.drainApplications);
+  const next=await begin();
+  assert.equal(next.maxHp,full-19);
+  assert.deepEqual(next.drainApplications,first.drainApplications);
+  const endpoint=path+"/"+next.id;
   const save=await api(endpoint+"?resume=1");
   const option=save.battle.features.find(f=>f.id==="restore:greater:5:0:player"&&!f.reason);
   assert.ok(option);
-  const command={revision:first.revision,commandId:uuid(),command:{kind:"feature",id:option.id}};
+  const command={revision:next.revision,commandId:uuid(),command:{kind:"feature",id:option.id}};
   const [one,two]=await Promise.all([api(endpoint,command),api(endpoint,command)]);
   assert.deepEqual(one,two);
-  assert.equal(one.battle.maxHp,full);
+  assert.equal(one.battle.maxHp,full-10);
   assert.equal(one.battle.frame.hp,wasHp);
   assert.equal(one.battle.frame.action,true);
   assert.deepEqual((await api(root)).character.spells.slotsUsed,{5:1});
+  assert.equal((await api(root)).character.inventory[0].quantity,1);
+  const remaining={player:[{id:"fixture:2",amount:6}]};
+  const recovery=await api(root+"/recovery");
+  assert.deepEqual(recovery.vitals.drain,{player:10});
+  assert.deepEqual(recovery.vitals.drainApplications,remaining);
+  const resumed=(await api(endpoint+"?resume=1")).battle;
+  assert.equal(resumed.maxHp,full-10);
+  assert.deepEqual(resumed.drainApplications,remaining);
+  await api(endpoint,{...leave,revision:resumed.revision,commandId:uuid()});
+  const rest=await api(root+"/rest",{requestId:uuid(),edition:"2014",long:true});
+  assert.equal(rest.vitals.hp,full);
+  assert.equal(rest.vitals.drain,undefined);
+  assert.equal(rest.vitals.drainApplications,undefined);
+  const conditionBattle=await begin();
+  assert.equal(conditionBattle.phase,"player");
+  const charm={id:"charmed",name:"Charm Gaze",source:"inn-boss:Charm Gaze",duration:2};
+  const fear={id:"frightened",name:"Fear",source:"fixture:dragon",duration:2};
+  conditionBattle.frame.conditions.push(charm,fear);
+  await db.update(questBattles).set({state:conditionBattle}).where(eq(questBattles.id,conditionBattle.id));
+  const afflictionEndpoint=path+"/"+conditionBattle.id;
+  // The seeded afflictions have no saved menu until an ordinary action
+  // projects them. Dropping prone refreshes the snapshot at no action cost.
+  const afflicted=(await api(afflictionEndpoint,{revision:conditionBattle.revision,commandId:uuid(),
+    command:{kind:"feature",id:"drop-prone"}})).battle;
+  const reloadedAffliction=(await api(afflictionEndpoint+"?resume=1")).battle;
+  const charmOption=reloadedAffliction.features.find(f=>f.id.includes(":affliction:")&&f.label.includes("Charm Gaze")&&!f.reason);
+  assert.ok(charmOption);
+  const castAffliction={revision:afflicted.revision,commandId:uuid(),command:{kind:"feature",id:charmOption.id}};
+  const [cured,repeated]=await Promise.all([api(afflictionEndpoint,castAffliction),api(afflictionEndpoint,castAffliction)]);
+  assert.deepEqual(cured,repeated);
+  const cureReload=(await api(afflictionEndpoint+"?resume=1")).battle;
+  assert.ok(!cureReload.frame.conditions.some(c=>c.id==="charmed"));
+  assert.deepEqual(cureReload.frame.conditions.find(c=>c.id==="frightened"),fear);
+  assert.deepEqual((await api(root)).character.spells.slotsUsed,{5:1});
   assert.equal((await api(root)).character.inventory[0].quantity,0);
-  assert.equal((await api(root+"/recovery")).vitals.drain,undefined);
-  assert.equal((await api(endpoint+"?resume=1")).battle.maxHp,full);
-  console.log("Greater Restoration replays one slot, one diamond-dust payment, and a persisted maximum-HP recovery.");
+  console.log("Greater Restoration replays one tracked Life Drain across encounters and removes one selected charm. Both persist one payment, the original HP, and unrelated effects.");
 }finally{await db.$client.end()}

@@ -7,6 +7,7 @@ import {createResolver} from "../shared/rulesEngine/resolution.ts";
 import {advanceRecruitTime,partyBudget,finishSaves,recordParty,recruitVitals,restoreParty,restAllies,waitForRecovery,waitThroughTrance} from "../server/partyRecovery.ts";
 import {care,restVitals} from "../server/innVitals.ts";
 import {innParty} from "../shared/innParty.ts";
+import {enterDrainApplications,recordDrainVitals} from "../server/drainLedger.ts";
 
 const hero={id:"pc",name:"Aster",class:"fighter",level:8,race:"human",str:16,dex:14,con:14,int:10,wis:12,cha:10};
 const roster=innParty(hero.level);
@@ -19,6 +20,63 @@ const noDie=()=>assert.fail("Unexpected roll");
 const terrain=Object.fromEntries(Array.from({length:8},(_,q)=>[q+",0",5]));
 const strike={kind:"strike",target:"foe"};
 const rolls=events=>events.filter(e=>e.kind==="roll");
+
+test("tracked Life Drain persists across encounters without changing an older aggregate cap",()=>{
+  const f=id(fighter),w=id(wizard);
+  const first={rules:{edition:"2014"},drain:{player:12,[f]:9,[w]:7},
+    drainApplications:{player:[{id:"older:0:0",amount:6}],[f]:[{id:"0:0",amount:9}]}};
+  const saved=JSON.parse(JSON.stringify(recordDrainVitals(first)));
+  assert.deepEqual(saved,{drain:first.drain,drainApplications:first.drainApplications});
+  const next={rules:{edition:"2014"},drain:{player:12,[w]:7}};
+  enterDrainApplications(next,saved.drainApplications);
+  assert.deepEqual(next.drainApplications,{player:first.drainApplications.player});
+  assert.notEqual(next.drainApplications.player,saved.drainApplications.player);
+  assert.deepEqual(recordDrainVitals(next,saved),saved);
+  next.drain.player=6;
+  next.drainApplications.player=[];
+  assert.deepEqual(recordDrainVitals(next,saved),
+    {drain:{player:6,[f]:9,[w]:7},drainApplications:{[f]:[{id:"0:0",amount:9}]}});
+  const preview={rules:{edition:"2024"},drain:{player:0}};
+  enterDrainApplications(preview,saved.drainApplications);
+  assert.equal(preview.drainApplications,undefined);
+  assert.deepEqual(recordDrainVitals(preview,saved),saved);
+});
+
+test("invalid or duplicate Life Drain applications never erase or inflate the aggregate",()=>{
+  const id="same",b={rules:{edition:"2014"},drain:{player:9}};
+  for(const malformed of [
+    [{id,amount:10}],
+    [{id,amount:2},{id,amount:2}],
+    [{id,amount:5},{id:"other",amount:5}],
+    [{id:"",amount:2}],
+    [{id,amount:0}],
+    [{id,amount:"2"}],
+    [{id,"amount":2.5}],
+    [null],
+    {id,amount:2}
+  ]){
+    enterDrainApplications(b,{player:malformed});
+    assert.equal(b.drainApplications,undefined);
+    assert.deepEqual(recordDrainVitals({...b,drainApplications:{player:malformed}}),
+      {drain:{player:9},drainApplications:undefined});
+  }
+});
+
+test("only an eligible 2014 long rest clears matching tracked Life Drain",()=>{
+  const f=id(fighter),p={hp:12,spent:0,drain:{player:4,[f]:5},
+    drainApplications:{player:[{id:"a",amount:4}],[f]:[{id:"b",amount:5}]},
+    allies:{[f]:{hp:0,spent:0,used:{},wind:false,fallen:stable,wakeHours:1}}};
+  const preview=restVitals(hero,structuredClone(p),true,"2024","preview");
+  assert.deepEqual(preview.drainApplications,p.drainApplications);
+  const rested=restVitals(hero,p,true,"2014","camp");
+  restAllies(hero,rested,true,"2014",noDie);
+  assert.deepEqual(rested.drain,{[f]:5});
+  assert.deepEqual(rested.drainApplications,{[f]:[{id:"b",amount:5}]});
+  restAllies(hero,rested,true,"2014",noDie);
+  assert.equal(rested.drain,undefined);
+  assert.equal(rested.drainApplications,undefined);
+  assert.ok(p.drainApplications.player);
+});
 
 function setup(...companions){
   const party=companions.map((npc,i)=>({id:id(npc),position:{q:0,r:1+i},currentHp:0,temporaryHp:0,conditions:[]}));
@@ -495,12 +553,14 @@ test("Life Drain caps loaded HP and field care until a qualifying long rest",()=
     const pc={...hero,class:"cleric",wis:16,inventory:[{name:"Healing Potion",quantity:2}],
       spells:{prepared:["Cure Wounds"],slotsMax:{1:3},slotsUsed:{}}};
     const max=currentVitals(pc,null,{}).hp,drain={player:7,[id(wizard)]:4};
-    const saved=currentVitals(pc,{hp:max,spent:0,drain},{hp:max,edition:"2014"});
+    const drainApplications={player:[{id:"hero-drain",amount:7}],[id(wizard)]:[{id:"npc-drain",amount:4}]};
+    const saved=currentVitals(pc,{hp:max,spent:0,drain,drainApplications},{hp:max,edition:"2014"});
     assert.equal(saved.hp,max-7);
     const camp=restVitals(pc,{...saved,hp:max-8},false,"2014","camp");
     const result=care(pc,JSON.parse(JSON.stringify(camp)),{edition:"2014",action},s=>s);
     assert.equal(result.vitals.hp,max-7);
     assert.deepEqual(result.vitals.drain,drain);
+    assert.deepEqual(result.vitals.drainApplications,drainApplications);
     const after=structuredClone(pc);
     assert.throws(()=>care(pc,result.vitals,{edition:"2014",action},noDie),/full health/);
     assert.deepEqual(pc,after);
@@ -538,7 +598,10 @@ test("Life Drain trusts only the saved reduction and caps companion Hit Dice and
 });
 test("Inn rescue clears only lethal Life Drain, preserving unrelated reductions and resources",()=>{
   const f=id(fighter),w=id(wizard);
-  const v={hp:0,spent:3,drain:{player:currentVitals(hero,null,{}).hp,[f]:fighter.maxHp,[w]:8},allies:{
+  const full=currentVitals(hero,null,{}).hp;
+  const drainApplications={player:[{id:"kill-hero",amount:full}],
+    [f]:[{id:"kill-fighter",amount:fighter.maxHp}],[w]:[{id:"drain-wizard",amount:8}]};
+  const v={hp:0,spent:3,drain:{player:full,[f]:fighter.maxHp,[w]:8},drainApplications,allies:{
     [f]:{hp:0,spent:3,used:{},wind:true,fallen:dead,revival:{savedAt:0,until:60000}},
     [w]:{hp:0,spent:1,used:{1:1},wind:false,fallen:dead}
   }};
@@ -546,6 +609,7 @@ test("Inn rescue clears only lethal Life Drain, preserving unrelated reductions 
   assert.throws(()=>care(hero,{...v,wakeHours:1},{edition:"2014",action:{kind:"wait"}},noDie),/aid/);
   const {vitals,events}=care(hero,v,{edition:"2014",action:{kind:"rescue"}},noDie);
   assert.deepEqual(vitals.drain,{[w]:8});
+  assert.deepEqual(vitals.drainApplications,{[w]:drainApplications[w]});
   assert.equal(vitals.hp,1);
   assert.equal(vitals.spent,3);
   assert.deepEqual(vitals.allies[f],{hp:1,spent:3,used:{},wind:true});

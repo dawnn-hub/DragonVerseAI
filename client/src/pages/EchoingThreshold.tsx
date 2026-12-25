@@ -17,7 +17,7 @@ import {summonForm} from "@shared/rulesEngine/conjure";
 import {MONSTER_REGISTRY as innBestiary} from "@shared/innMonsters";
 import {INN_BOSSES} from "@shared/innBosses";
 import {BattleLink} from "@/lib/BattleLink";
-import {approach,currentSpeed,dragCost,type Battle,type Command} from "@shared/rulesEngine/battle";
+import {approach,currentSpeed,dragCost,freedomMoving,type Battle,type Command} from "@shared/rulesEngine/battle";
 import {QUEST_TEMPLATES as innQuests,type QuestTemplate,type ZoneTemplate,type QuestObjective,type QuestReward} from "@shared/innQuests";
 import {getSpellByName} from "@shared/data/spellRegistry";
 import {innGroundAim,nextCast,darkvisionSource,freedomSource,spellBudget,spellSource,projectileCount,type CastHistory} from "@shared/rulesEngine/casting";
@@ -331,6 +331,8 @@ interface CombatState {
   sight?:Battle["sight"];
   summons?:Battle["summons"];
   mount?:Battle["mount"];
+  mountFreedom?:boolean;
+  mountWebbed?:boolean;
   mounts?:Battle["mounts"];
   pendingHit?:Battle["pending"];
   opportunity?:Battle["opportunity"];
@@ -1513,7 +1515,8 @@ function applySnapshot(state:CombatState,b:Battle,lines:string[]):CombatState{
     const update=[...f.enemies,...f.party].find(x=>x.id===a.id)!;
     return {...a,...update,isActive:update.currentHp>0};
   };
-  return {...state,battleEdition:b.rules.edition,smite:b.smite,stepSources:b.stepSources,foePhase:b.boss,choices:b.choices,features:b.features,wild:b.wild,playerMaxHp:b.maxHp,cunning:b.cunning,usedResources:b.resources,victory:b.victory,serverPhase:b.phase,sight:spellLight(b),walkSpeed:currentSpeed(b),moveOptions:b.moveOptions,ready:b.ready,counter:b.counter,dispelTargets:b.dispelTargets,guardTiers:b.guardTiers,spellZone:b.spellZone,quickenedSpell:b.effects?.["arcane:metamagic"]===1,distantSpell:b.effects?.["arcane:metamagic"]===2,iceStorms:b.iceStorms,slowCasts:b.slowCasts,readyOptions:b.readyOptions,grip:b.grip,dragExtra:dragCost(b),summons:b.summons,mount:b.mount,mounts:b.mounts,pendingHit:b.pending,opportunity:b.opportunity,playerUsedDisengage:!!b.disengaged,battle:b.id,turnOrder:b.initiative.combatants,
+  return {...state,battleEdition:b.rules.edition,smite:b.smite,stepSources:b.stepSources,foePhase:b.boss,choices:b.choices,features:b.features,wild:b.wild,playerMaxHp:b.maxHp,cunning:b.cunning,usedResources:b.resources,victory:b.victory,serverPhase:b.phase,sight:spellLight(b),walkSpeed:currentSpeed(b),moveOptions:b.moveOptions,ready:b.ready,counter:b.counter,dispelTargets:b.dispelTargets,guardTiers:b.guardTiers,spellZone:b.spellZone,quickenedSpell:b.effects?.["arcane:metamagic"]===1,distantSpell:b.effects?.["arcane:metamagic"]===2,iceStorms:b.iceStorms,slowCasts:b.slowCasts,readyOptions:b.readyOptions,grip:b.grip,dragExtra:dragCost(b),summons:b.summons,mount:b.mount,mountFreedom:freedomMoving(b,"inn-mount"),
+    mountWebbed:!!b.webbing?.["inn-mount"]?.hp,mounts:b.mounts,pendingHit:b.pending,opportunity:b.opportunity,playerUsedDisengage:!!b.disengaged,battle:b.id,turnOrder:b.initiative.combatants,
     currentTurnIndex:b.initiative.currentIndex,initiativeState:b.initiative,roundNumber:b.round,
     playerDeathSaves:b.deathSaves?.player??{successes:0,failures:0,stable:false},
     playerCurrentHp:f.hp,playerIsUnconscious:!f.hp,playerTemporaryHp:f.temp,playerConditions:f.conditions,
@@ -6673,7 +6676,9 @@ export default function EchoingThreshold() {
                   onClick={()=>void playerAction({kind:"mountGuard",enabled:!combatState.mount?.guard})}>
                   Redirect attacks to me · {combatState.mount.guard?"On":"Off"}
                 </Button>}
-                {combatState.spellZone?.boundMount&&<span>Restrained · Dismount or end concentration</span>}
+                {combatState.mountFreedom&&<span>Freedom of Movement</span>}
+                {combatState.mountWebbed?<span>Restrained by spider webbing</span>:
+                  combatState.spellZone?.boundMount&&!combatState.mountFreedom&&<span>Restrained · Dismount or end concentration</span>}
                 {combatState.mount.independent&&<span>Independent · moves and acts on its own initiative</span>}
                 {!combatState.mount.independent&&(["dash","disengage","dodge"] as const).map(action=><Button key={action} size="sm" variant="outline"
                   disabled={turnBusy||!!combatState.mount?.paralysis||!!combatState.mount?.action} onClick={()=>void playerAction({kind:"mountAction",action})}>Mount · {action}</Button>)}

@@ -44,12 +44,14 @@ export type TravelWeapon=Pick<TravelZone,"tier"|"savedAt"|"until"|"quest"|"zone"
 export type TravelGuardian=Pick<TravelZone,"tier"|"dc"|"savedAt"|"until"|"quest"|"zone"|"salt"|"levels">&{
   id:string;cells:{q:number;r:number}[];dealt:number
 };
+export type LifeDrainApplications=Record<string,{id:string;amount:number}[]>;
 export type InnVitals={
   mountRecovery?:Record<string,{venomUntil?:number;wakeAt?:number}>;
   // Absolute game-time expiries for the hero and permanent recruits.
   venom?:Record<string,number>;
   // Server-owned Life Drain reductions for the hero and recruits.
   drain?:Record<string,number>;
+  drainApplications?:LifeDrainApplications;
   guardianEffects?:TravelGuardian[];
   weaponEffect?:TravelWeapon;
   zoneEffect?:TravelZone;

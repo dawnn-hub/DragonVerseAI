@@ -28,9 +28,14 @@ export function drainedMaximum(max:number,id:string,drain:InnVitals["drain"]){
 }
 
 export function clearDrain(v:InnVitals,id:string){
-  if(!v.drain?.[id])return;
-  delete v.drain[id];
-  if(!Object.keys(v.drain).length)delete v.drain;
+  if(v.drain){
+    delete v.drain[id];
+    if(!Object.keys(v.drain).length)delete v.drain;
+  }
+  if(v.drainApplications){
+    delete v.drainApplications[id];
+    if(!Object.keys(v.drainApplications).length)delete v.drainApplications;
+  }
 }
 
 export function recruitVitals(heroLevel:number,vitals:InnVitals,ids:string[]):InnVitals{

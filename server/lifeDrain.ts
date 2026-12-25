@@ -12,6 +12,7 @@ import {drainMount,mountedSave,mountId} from "./mounted";
 import {wildSave} from "./primalFeatures";
 import {stampRevival} from "./revivalClock";
 import {summonSave} from "./summons";
+import {validDrainApplications} from "./drainLedger";
 
 type Engine=ReturnType<typeof createResolver>;
 type Actor=Frame["party"][number];
@@ -51,10 +52,15 @@ export function lifeDrain(b:Battle,hero:Character,id:string,attacker:string,amou
   if(fatal&&wardDeath(b,a,r,"Life Drain"))return;
   const ledger=b.drain??={};
   const applied=Math.min(amount,player&&b.wild?b.wild.maxHp:cap);
-  ledger[id]=(ledger[id]??0)+applied;
+  const prior=ledger[id]??0;
+  ledger[id]=prior+applied;
   if(!spirit&&applied>0){
-    const applications=(b.drainApplications??={})[id]??=[];
-    applications.push({id:b.revision+":"+applications.length,amount:applied});
+    const applications=validDrainApplications(b.drainApplications?.[id],prior)??[];
+    const prefix=b.id+":"+b.revision+":";
+    let index=applications.length;
+    while(applications.some(entry=>entry.id===prefix+index))index++;
+    applications.push({id:prefix+index,amount:applied});
+    (b.drainApplications??={})[id]=applications;
   }
   if(entry)entry.maxHp=original;
   if(player){
