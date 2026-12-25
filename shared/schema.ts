@@ -1848,6 +1848,7 @@ export const RACE_DARKVISION: Record<string, number> = {
   'kobold': 60,
   'orc': 60,
   'yuan-ti': 60,
+  'yuan-ti-pureblood': 60,
   // Races with 120 ft superior darkvision
   'drow': 120,
   'dark-elf': 120,
@@ -2724,6 +2725,16 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
     skillProficiencies: ['survival'],
   },
   
+  hadozee: {
+    name:"Hadozee",description:"Gliding climbers with dexterous feet.",climbSpeed:30,
+    specialFeatures:[
+      {name:"Dexterous Feet",description:"Handle objects with your feet as a bonus action."},
+      {name:"Glide",description:"Move horizontally while falling."},
+      {name:"Hadozee Resilience",description:"Spend a reaction to reduce damage by 1d6 plus proficiency.",
+        usesPerRest:"longRest",usesCount:"proficiency"}
+    ]
+  },
+  gith: {name:"Gith",description:"Select Githyanki or Githzerai for specific psionic traits.",abilityScores:{int:1}},
   // GITH
   'githyanki': {
     name: 'Githyanki',
@@ -3023,7 +3034,7 @@ export function getRacialTraits(raceName: string): RacialTrait | null {
     .replace(/\s+/g, '-')
     .replace(/[^a-z0-9-]/g, '');
   
-  return RACIAL_TRAITS[normalizedRace] || null;
+  return RACIAL_TRAITS[normalizedRace==="yuan-ti-pureblood"?"yuan-ti":normalizedRace] || null;
 }
 
 // Ability score bonuses from racial traits

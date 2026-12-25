@@ -12,7 +12,7 @@ const level=z.number().int().min(1).max(20);
 const conditions=z.array(z.object({id,name:id,source:z.string().max(200),duration:z.number().int(),saveDC:z.number().optional(),saveType:z.string().optional()})).max(64);
 const actor=z.object({id,position:pos,currentHp:hp,temporaryHp:hp,conditions});
 export const setup=z.object({
-  resources:z.object({wind:z.boolean(),winds:hp.optional(),surges:hp.optional(),endurance:z.boolean().optional(),spentItems:z.array(id).max(100).optional(),rages:hp,lay:hp}).optional(),
+  resources:z.object({wind:z.boolean(),winds:hp.optional(),surges:hp.optional(),endurance:z.boolean().optional(),freeSmite:z.boolean().optional(),spentItems:z.array(id).max(100).optional(),rages:hp,lay:hp}).optional(),
   checkpoint:z.string().max(60000).optional(),
   requestId:z.string().uuid(),quest:id,zone:id,encounter:id,salt:id,levels:z.array(level).min(1).max(12),
   origin:pos,hp,rules:z.object({edition:z.enum(["2014","2024"]),flanking:z.boolean(),autoDodge:z.boolean().default(true)}),
@@ -45,6 +45,7 @@ export const command=z.discriminatedUnion("kind",[
   z.object({kind:z.literal("escape")}).strict(),
   z.object({kind:z.literal("release")}).strict(),
   z.object({kind:z.literal("shove"),target:id,mode:z.enum(["push","prone"])}).strict(),
+  z.object({kind:z.literal("smite"),tier:z.number().int().min(0).max(9).nullable()}).strict(),
   z.object({kind:z.literal("strike"),target:id}).strict(),
   z.object({kind:z.literal("step"),to:pos,tier:z.number().int().min(0).max(9),item:id.optional()}).strict(),
   z.object({kind:z.literal("move"),to:pos}).strict(),
@@ -82,6 +83,8 @@ export type Battle={
   surged?:boolean;
   choices?:import("./abilities").Choice[];
   cunning?:boolean;
+  smite?:{target:string;parts:import("./resolution").Part[];options:Omit<import("./resolution").DamageOptions,"onDamage">;
+    choices:{tier:number;dice:string}[]};
   stepSources?:{label:string;tier:number;item?:string}[];
   deathSaves?:Record<string,import("../combat").DeathSaveState>;
   clawTurns?:Record<string,number>;

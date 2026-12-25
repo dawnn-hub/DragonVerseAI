@@ -6,7 +6,11 @@ The first playable target is a two-hour single-player adventure from the Inn, al
 
 The Inn reads a fresh character projection per command. See shared/rulesEngine/character.ts for equipment normalization, class levels and ancestry. Saved ability scores remain unchanged when an item sets a higher score. The server and the Inn action buttons use shared/rulesEngine/abilities.ts. Combat saves store action usage, HP and conditions separately from permanent traits. The expedition still carries rest resources in browser session storage between battles.
 
-The creator offers four implemented fighting styles where eligible. The character sheet previews attacks, saves and critical range. The optional homebrew Wayfarer's Boots demonstrate how an equipped, attuned item grants speed, initiative advantage and a once-per-long-rest Misty Step. The same teleport supports prepared Misty Step with a spell slot.
+The creator and character sheet share combat calculations with the Inn. The creator exposes four fighting styles where eligible and five optional feat selections with their implemented effects. A Paladin can choose Divine Smite after a qualifying Attack action hit. The pending hit survives reload and the eventual damage packet resolves once, including critical dice. Opportunity attacks do not yet offer Smite.
+
+Run `node --import tsx tests/innCoverage.mjs` for the local catalog audit. It tests 598 level-one class and race combinations and samples 29 subclasses across six levels. There are 20 of 53 registry entries with at least one mapped Inn behavior. The remaining 33 entries need implementation or verification. A passing projection proves that basic stats resolve. It does not certify feature completeness.
+
+ The character sheet previews attacks, saves and critical range. The optional homebrew Wayfarer's Boots demonstrate how an equipped, attuned item grants speed, initiative advantage and a once-per-long-rest Misty Step. The same teleport supports prepared Misty Step with a spell slot.
 
 Run `node --import tsx tests/characterRules.mjs` for character-to-combat checks. Class level splits can be read from classFeatures.classLevels when positive levels include the primary class and sum to character level. The creator still builds single-class characters. Multiclass casting and complete class, ancestry, feat and magic-item coverage remain in progress. Do not treat a description in the character builder as proof of combat automation.
 

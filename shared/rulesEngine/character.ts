@@ -1,3 +1,4 @@
+import {getSubclassById} from "../leveling";
 import {calculateEquipmentStats,type CharacterInventoryItem} from "../equipment";
 import {getRacialTraits,type Character} from "../schema";
 import {equippedWeapon} from "../expedition";
@@ -9,6 +10,11 @@ const object=(x:unknown):Record<string,any>=>x&&typeof x==="object"&&!Array.isAr
 const number=(x:unknown)=>Number.isSafeInteger(x)?Number(x):0;
 const names=(x:unknown)=>Array.isArray(x)?x.map(v=>key(typeof v==="string"?v:v?.name)):[];
 const resolved=Symbol("derived sheet");
+
+export function attunementLimit(hero:LevelSource){
+  const {artificer}=classLevels(hero);
+  return 3+[10,14,18].filter(t=>artificer>=t).length;
+}
 
 export function fightingStyles(cls:string,level:number){
   switch(key(cls)){
@@ -34,7 +40,7 @@ export function loadout(hero:Pick<Character,"inventory"|"equipment">){
     const enabled=!requires||item.attuned===true;
     const normalized={...item,equipped:true,equippedSlot:slot,requiresAttunement:!!requires,
       category:item.category??item.type,modifiers:mods,baseAC:item.baseAC??item.acBase,
-      savingThrowBonus:item.savingThrowBonus??item.saveBonus??props.saveBonus,
+      savingThrowBonus:number(item.savingThrowBonus??item.saveBonus??props.saveBonus),
       magicBonus:enabled?number(item.magicBonus??props.magicBonus):0,
       attackBonus:enabled?number(item.attackBonus??mods.attackBonus):0};
     if(!enabled)Object.assign(normalized,{modifiers:{},magical:false,acBonus:undefined});
@@ -46,7 +52,7 @@ export function loadout(hero:Pick<Character,"inventory"|"equipment">){
     const ref=object(entry),id=ref.visibleId??ref.id??entry;
     const match=inventory.find(i=>i.visibleId===id||i.id===id)??
       inventory.find(i=>i.name===(ref.name??entry)&&!ref.id&&!ref.visibleId);
-    if(match||ref.name)include(match??ref,slot);
+    if(match||ref.name)include(match??ref,match?.equippedSlot??slot);
   }
   for(const item of inventory)if(item.equipped||item.equippedSlot)include(item,item.equippedSlot??item.slot);
   const weapon=equippedWeapon({equipment:slots,inventory:items});
@@ -96,6 +102,7 @@ export function classLevels(hero:LevelSource){
 }
 export function attackCount(hero:LevelSource){
   const levels=classLevels(hero);
+  if(levels.bard>=6&&key(hero.class)==="bard"&&getSubclassById("bard",(hero as Character).subclass??"")?.id==="valor")return 2;
   if(levels.fighter>=11)return levels.fighter>=20?4:3;
   return ["fighter","monk","barbarian","ranger","paladin"].some(c=>levels[c]>=5)?2:1;
 }
@@ -115,7 +122,17 @@ function derive(raw:Character){
   const fighter=levels.fighter??0,rogue=levels.rogue??0;
   const champion=key(features.subclasses?.fighter??(key(raw.class)==="fighter"?raw.subclass:""))==="champion";
   const style=key(features.fightingStyle);
-  const result={hero,stats,weapon,levels,feats,style,halfOrc,initiativeAdvantage,stepItems,attacks:attackCount(raw),
+  const savant=levels.artificer>=15&&getSubclassById(raw.class,raw.subclass??"")?.id==="alchemist";
+  if(savant){
+    stats.damageResistances.push("acid","poison");
+    stats.conditionImmunities.push("poisoned");
+  }
+  for(const trait of ancestry){
+    if(trait?.innateSpellcasting?.spells.some(s=>key(s.name)==="misty step"&&raw.level>=s.atLevel))
+      stepItems.push({id:"ancestry:"+trait.name,name:trait.name});
+  }
+  const result={hero,stats,weapon,levels,feats,style,halfOrc,champion,
+    initiativeAdvantage:initiativeAdvantage||levels.barbarian>=7,stepItems,attacks:attackCount(raw),
     criticalAt:champion&&fighter>=3?(fighter>=15?18:19):20,
     sneakDice:Math.ceil(rogue/2),cunning:rogue>=2,uncanny:rogue>=5,
     surgeUses:fighter>=2?(fighter>=17?2:1):0,

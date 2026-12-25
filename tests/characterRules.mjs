@@ -96,3 +96,38 @@ const ability=name=>({kind:"ability",name});
   assert.equal(caster.spells.slotsUsed[2],1);
 }
 console.log("Character projection, attunement, multiclass limits, Champion, Savage Attacks, fighting style, Action Surge and Misty Step passed");
+for(const edition of ["2014","2024"]){
+  const b=battle(),hero={...base,class:"paladin",subclass:null,race:"human",classFeatures:{},
+    spells:{slotsMax:{1:1,2:1},slotsUsed:{}}};
+  b.rules.edition=edition;
+  b.monsters[0].template="zombie";
+  act(hero,b,{kind:"strike",target:"e"},n=>{assert.equal(n,20);return 20;});
+  assert.equal(b.frame.enemies[0].currentHp,400);
+  assert.equal(b.smite.choices.find(c=>c.tier===2).dice,"4d8");
+  assert.throws(()=>act(hero,b,{kind:"end"}),/Divine Smite/);
+  assert.throws(()=>act(hero,b,{kind:"smite",tier:3}),/unavailable/);
+  const saved=JSON.parse(JSON.stringify(b));
+  act(hero,saved,{kind:"smite",tier:edition==="2014"?2:0},()=>2);
+  assert.equal(saved.frame.enemies[0].currentHp,400-8-5-(edition==="2014"?16:12));
+  assert.equal(saved.frame.bonus,edition==="2024");
+  assert.equal(hero.spells.slotsUsed[2]??0,edition==="2014"?1:0);
+  assert.throws(()=>act(hero,saved,{kind:"smite",tier:1}));
+  act(hero,b,{kind:"smite",tier:null},()=>2);
+  assert.equal(b.frame.enemies[0].currentHp,387);
+}
+console.log("Divine Smite critical dice, undead, pass, slot use, 2024 bonus action and pending save restoration passed");
+{
+  const {recoverAbilities}=await import("../shared/rulesEngine/abilities.ts");
+  const {attunementLimit}=await import("../shared/rulesEngine/character.ts");
+  const used={surges:1,wind:true,winds:2,rages:3,lay:4,freeSmite:true,spentItems:["boots"],endurance:true};
+  const short=recoverAbilities(used,false,"2024");
+  assert.deepEqual(short,{...used,surges:0,winds:1,rages:2});
+  assert.equal(recoverAbilities(used,false,"2014").winds,0);
+  assert.equal(recoverAbilities(used,false,"2014").rages,3);
+  assert.deepEqual(recoverAbilities(used,true,"2024"),{surges:0,wind:false,winds:0,rages:0,lay:0,freeSmite:false,spentItems:[],endurance:false});
+  assert.equal(attunementLimit({class:"artificer",level:18}),6);
+  assert.equal(getCharacterCombatStats({...base,str:10}).speed,25);
+  assert.equal(resolveCharacter({...base,race:"yuan-ti-pureblood"}).immunities.includes("poison"),true);
+  assert.equal(stepSources({...base,race:"gith",subrace:"githyanki",inventory:[]},battle()).length,1);
+}
+console.log("Rest resources, heavy armor, Artificer attunement and ancestry passed");

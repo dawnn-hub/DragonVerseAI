@@ -39,3 +39,16 @@ export function abilityChoices(hero:Character,b:Battle):Choice[]{
   }
   return choices;
 }
+
+// Only rest clears these counters. Battle completion leaves them intact.
+export function recoverAbilities(used:Partial<NonNullable<Battle["resources"]>>,long:boolean,edition:"2014"|"2024"):NonNullable<Battle["resources"]>{
+  const winds=long||edition==="2014"?0:Math.max(0,(used.winds??Number(!!used.wind))-1);
+  return {
+    surges:0,wind:winds>0,winds,
+    rages:long?0:Math.max(0,(used.rages??0)-(edition==="2024"?1:0)),
+    lay:long?0:used.lay??0,
+    spentItems:long?[]:used.spentItems??[],
+    freeSmite:!long&&!!used.freeSmite,
+    endurance:!long&&!!used.endurance
+  };
+}

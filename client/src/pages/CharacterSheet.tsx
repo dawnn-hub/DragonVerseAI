@@ -1,4 +1,4 @@
-import {loadout,resolveCharacter} from "@shared/rulesEngine/character";
+import {attunementLimit,loadout,resolveCharacter} from "@shared/rulesEngine/character";
 import {getCharacterCombatStats} from "@shared/combatStats";
 import { calculateMaxHP as characterHP } from "@shared/combatStats";
 import { useState, useMemo, useEffect, useRef } from "react";
@@ -110,7 +110,6 @@ import {
 } from "lucide-react";
 import {
   EQUIPMENT_SLOTS,
-  MAX_ATTUNEMENT_SLOTS,
   getRarityStyle,
   ITEM_CATEGORY_ICONS,
   WEAPON_SUBTYPE_ICONS,
@@ -976,6 +975,7 @@ export default function CharacterSheet() {
 
   const isSpellcaster = character ? SPELLCASTING_CLASSES.includes(character.class.toLowerCase()) : false;
   
+  const MAX_ATTUNEMENT_SLOTS=character?attunementLimit(character):3;
   const equipmentStats = useMemo(()=>loadout({inventory:editedInventory,equipment:{}}).stats,[editedInventory]);
   const combatPreview=useMemo(()=>{
     if(!character)return null;

@@ -4,7 +4,7 @@ import {abilityChoices} from "@shared/rulesEngine/abilities";
 import {defeated} from "./firstAid";
 import {getRacialTraits,RACE_DARKVISION} from "@shared/schema";
 import {attackVision,observer,threatens} from "./battleVision";
-import {monsterDamage} from "./monsterDamage";
+import {weaponHit,finishHit} from "./divineSmite";
 import {reactionWeapon} from "./opportunity";
 import {specialAttack} from "./shove";
 import {checkGrip,release,needsBothHands,escapeGrip} from "./grapple";
@@ -147,7 +147,12 @@ export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Charac
   let events:Trace=[],strike:StrikeResult|undefined;
   const log=(message:string)=>events.push({kind:"effect",message});
   requireRule(b.phase!=="lost"&&b.phase!=="left"&&b.phase!=="won","Battle is closed");
-  if(c.kind==="leave"){ b.phase="left";log("Party withdrew"); }
+  requireRule(!b.smite||c.kind==="smite","Resolve Divine Smite first");
+  if(c.kind==="smite"){
+    const r=createResolver(die,{...defaults,...b.rules});
+    finishHit(hero,b,c.tier,r);
+    events=r.events;
+  }else if(c.kind==="leave"){ b.phase="left";log("Party withdrew"); }
   else if(c.kind==="release"){
     requireRule(b.grip,"No active hold");
     release(b,events,"released voluntarily");
@@ -232,7 +237,7 @@ export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Charac
         strike=resolveStrike(hero,{battle:b.id,round:b.round,slot:b.slots,...b.rules,
           playerCombatPosition:b.position,playerConditions:f.conditions,playerIsRaging:f.raging,
           allies:allies.map(a=>a.position),hostiles:foes.filter(e=>threatens(b,e,observer(b))).map(e=>e.position),
-          enemy:{...def,...target,specialResistances:[]}},die,b.sneak,false,requirePath(b,b.position,target.position),monsterDamage(b,target),attackVision(b,observer(b),target));
+          enemy:{...def,...target,specialResistances:[]}},die,b.sneak,false,requirePath(b,b.position,target.position),weaponHit(hero,b,target),attackVision(b,observer(b),target));
         target.currentHp=strike.hp;target.temporaryHp=strike.temporaryHp;
         f.action=strike.spent;b.sneak=strike.sneakUsed;b.slots++;
         f.conditions=f.conditions.filter(s=>s.id!=="invisibility"&&s.id!=="true_strike");

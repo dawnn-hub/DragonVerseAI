@@ -619,6 +619,7 @@ export function calculateSpellSaveDC(character: Character): number {
   // Determine spellcasting ability
   let spellcastingMod: number;
   switch (classLower) {
+    case 'artificer':
     case 'wizard':
       spellcastingMod = getAbilityMod(character.int);
       break;
@@ -653,6 +654,7 @@ export function calculateSpellAttackBonus(character: Character): number {
   
   let spellcastingMod: number;
   switch (classLower) {
+    case 'artificer':
     case 'wizard':
       spellcastingMod = getAbilityMod(character.int);
       break;
@@ -741,6 +743,7 @@ export function calculateSavingThrow(character: Character, ability: string): num
   
   // Default class saving throw proficiencies
   const classSaves: Record<string, string[]> = {
+    artificer: ['con','int'],
     barbarian: ['str', 'con'],
     bard: ['dex', 'cha'],
     cleric: ['wis', 'cha'],
@@ -760,7 +763,8 @@ export function calculateSavingThrow(character: Character, ability: string): num
   
   const stat=scoreNames[ability.toLowerCase() as keyof typeof scoreNames];
   return abilityMod+(isProficient||classIsProficient?proficiencyBonus:0)+
-    sheet.stats.savingThrowBonus+(sheet.stats.savingThrowBonuses[stat]??0);
+    sheet.stats.savingThrowBonus+(sheet.stats.savingThrowBonuses[stat]??0)+
+    (sheet.levels.artificer>=20?sheet.stats.attunedCount:0);
 }
 
 // Get combat-relevant character stats
@@ -779,6 +783,15 @@ export interface CharacterCombatStats {
   passivePerception: number;
 }
 
+export function armorSpeedPenalty(character:Character,edition:"2014"|"2024"="2014"){
+  const sheet=resolveCharacter(character);
+  if(edition==="2014"&&/dwarf/i.test(character.race))return 0;
+  const armor=calculateACWithBreakdown(sheet.hero);
+  if(armor.armorType!=="heavy")return 0;
+  const required=sheet.stats.strengthRequirement||(/splint|plate/i.test(armor.armorName??"")?15:/chain mail/i.test(armor.armorName??"")?13:0);
+  return sheet.hero.str<required?10:0;
+}
+
 export function walkingSpeed(character:Character,edition:"2014"|"2024"="2014"){ 
   const sheet=resolveCharacter(character);
   character=sheet.hero;
@@ -791,7 +804,7 @@ export function walkingSpeed(character:Character,edition:"2014"|"2024"="2014"){
     if(monk>=2&&!armor.armorType&&!armor.shieldBonus)
       speed+=10+5*[6,10,14,18].filter(tier=>monk>=tier).length;
   }
-  return Math.max(0,speed+sheet.stats.speedBonus+(edition==="2014"&&sheet.feats.has("mobile")?10:0));
+  return Math.max(0,speed-armorSpeedPenalty(character,edition)+sheet.stats.speedBonus+(edition==="2014"&&sheet.feats.has("mobile")?10:0));
 }
 
 export function getCharacterCombatStats(character: Character): CharacterCombatStats { 

@@ -1,3 +1,4 @@
+import {recoverAbilities} from "@shared/rulesEngine/abilities";
 import {resolveCharacter} from "@shared/rulesEngine/character";
 import {MONSTER_REGISTRY as innBestiary} from "@shared/innMonsters";
 import {INN_BOSSES} from "@shared/innBosses";
@@ -291,6 +292,8 @@ interface CombatState {
   choices?:Battle["choices"];
   cunning?:boolean;
   usedResources?:Battle["resources"];
+  battleEdition?:Battle["rules"]["edition"];
+  smite?:Battle["smite"];
   stepSources?:Battle["stepSources"];
   serverPhase?:Battle["phase"];
   walkSpeed?:number;
@@ -1478,7 +1481,7 @@ function applySnapshot(state:CombatState,b:Battle,lines:string[]):CombatState{
     const update=[...f.enemies,...f.party].find(x=>x.id===a.id)!;
     return {...a,...update,isActive:update.currentHp>0};
   };
-  return {...state,stepSources:b.stepSources,foePhase:b.boss,choices:b.choices,cunning:b.cunning,usedResources:b.resources,victory:b.victory,serverPhase:b.phase,sight:b.sight,walkSpeed:currentSpeed(b),ready:b.ready,grip:b.grip,dragExtra:dragCost(b),pendingHit:b.pending,opportunity:b.opportunity,playerUsedDisengage:!!b.disengaged,battle:b.id,turnOrder:b.initiative.combatants,
+  return {...state,battleEdition:b.rules.edition,smite:b.smite,stepSources:b.stepSources,foePhase:b.boss,choices:b.choices,cunning:b.cunning,usedResources:b.resources,victory:b.victory,serverPhase:b.phase,sight:b.sight,walkSpeed:currentSpeed(b),ready:b.ready,grip:b.grip,dragExtra:dragCost(b),pendingHit:b.pending,opportunity:b.opportunity,playerUsedDisengage:!!b.disengaged,battle:b.id,turnOrder:b.initiative.combatants,
     currentTurnIndex:b.initiative.currentIndex,initiativeState:b.initiative,roundNumber:b.round,
     playerDeathSaves:b.deathSaves?.player??{successes:0,failures:0,stable:false},
     playerCurrentHp:f.hp,playerIsUnconscious:!f.hp,playerTemporaryHp:f.temp,playerConditions:f.conditions,
@@ -1904,7 +1907,7 @@ export default function EchoingThreshold() {
   const character = data?.character;
 
   // The inn and exploration screens outlive individual combat states.
-  type Expedition = RestClock & {spentItems?:string[];winds?:number;surges?:number;endurance?:boolean;wind?:boolean;rages?:number;lay?:number;hp?:number; spent:number; companions:Record<string,CombatCompanion>; spentByNpc:Record<string,number>};
+  type Expedition = RestClock & {freeSmite?:boolean;spentItems?:string[];winds?:number;surges?:number;endurance?:boolean;wind?:boolean;rages?:number;lay?:number;hp?:number; spent:number; companions:Record<string,CombatCompanion>; spentByNpc:Record<string,number>};
   const saveKey = "threshold-party-v1:" + id;
   const [expedition, setExpedition] = useState<Expedition>(() => {
     try { const saved = sessionStorage.getItem(saveKey); if (saved) return JSON.parse(saved); } catch {}
@@ -1962,9 +1965,7 @@ export default function EchoingThreshold() {
         spellSlots:long||npc.class.toLowerCase()==="warlock"?base.spellSlots:last.spellSlots};
     }
     setExpedition({...expedition,elapsedHours,lastLongEnd,hp:hero.currentHp,spent:hero.spent,spentByNpc,companions,
-      surges:0,spentItems:long?[]:expedition.spentItems,endurance:long?false:expedition.endurance,
-      winds:long||rules.edition==="2014"?0:Math.max(0,(expedition.winds??Number(!!expedition.wind))-1),
-      lay:long?0:expedition.lay,rages:long?0:rules.edition==="2024"?Math.max(0,(expedition.rages??0)-1):expedition.rages,wind:false});
+      ...recoverAbilities(expedition,long,rules.edition)});
     setSpendingDice(!long&&hero.currentHp<maxHp&&hero.spent<hero.level);
   };
   const {handleShortRest,handleLongRest}=useRestMechanics({character:character??null,recover,checkRest,queryClient,toast});
@@ -5429,7 +5430,7 @@ export default function EchoingThreshold() {
   // Comprehensive spell resolution for combat
   const [step,setStep]=useState<{tier:number;item?:string;label:string}>();
   useEffect(()=>setStep(undefined),[combatState?.battle,combatState?.roundNumber,combatState?.serverPhase]);
-  const playerAction=useCallback(async(command:Extract<Command,{kind:"step"|"cast"|"ability"|"drink"|"stabilize"|"disengage"|"stand"|"dash"|"shove"|"grapple"|"release"|"escape"|"help"|"ready"}>)=>{
+  const playerAction=useCallback(async(command:Extract<Command,{kind:"smite"|"step"|"cast"|"ability"|"drink"|"stabilize"|"disengage"|"stand"|"dash"|"shove"|"grapple"|"release"|"escape"|"help"|"ready"}>)=>{
     if(!combatState||resolvingTurns.current)return false;
     const link=linkFor(combatState);
     if(!link)return false;
@@ -5450,7 +5451,7 @@ export default function EchoingThreshold() {
         const moved=receipt.battle.frame.enemies.find(a=>a.id===command.target);
         if(moved)setSelectedEnemy(prev=>prev?.id===moved.id?{...prev,...moved}:prev);
       }
-      if(command.kind==="drink"||command.kind==="cast"&&command.tier)
+      if(command.kind==="drink"||(command.kind==="cast"||command.kind==="smite")&&command.tier)
         void queryClient.invalidateQueries({queryKey:["threshold-session",id]});
       return true;
     }catch(error){
@@ -6024,7 +6025,7 @@ export default function EchoingThreshold() {
       return;
     }
     const team=partyMembers.map(c=>createCombatCompanion(c,{q:0,r:0},0));
-    const setup={...plan,resources:{spentItems:expedition.spentItems,winds:expedition.winds,surges:expedition.surges,endurance:expedition.endurance,lay:expedition.lay??0,rages:expedition.rages??0,wind:!!expedition.wind},checkpoint:questOrchestrator.serialize()??undefined,requestId:crypto.randomUUID(),quest:activeQuest.id,zone:zoneId,encounter:encounterId,
+    const setup={...plan,resources:{freeSmite:expedition.freeSmite,spentItems:expedition.spentItems,winds:expedition.winds,surges:expedition.surges,endurance:expedition.endurance,lay:expedition.lay??0,rages:expedition.rages??0,wind:!!expedition.wind},checkpoint:questOrchestrator.serialize()??undefined,requestId:crypto.randomUUID(),quest:activeQuest.id,zone:zoneId,encounter:encounterId,
       origin:{q:position.q,r:position.r},hp:expedition.hp??calculateMaxHP(character),
       rules:{edition:rules.edition,flanking:rules.flanking,autoDodge:rules.autoDodge},
       party:team.map(({id,name,class:cls,level,currentHp,maxHp,spellSlots,classResources,deathSaves})=>({id,name,class:cls,level,currentHp,maxHp,
@@ -6144,6 +6145,23 @@ export default function EchoingThreshold() {
             <Button onClick={()=>{setTurnError("");returnToInn()}}>Leave encounter</Button>
           </div>
         </div>}
+        {combatState?.smite&&<Dialog open>
+          <DialogContent className="max-w-sm border-amber-800 bg-stone-950 text-amber-100" onEscapeKeyDown={e=>e.preventDefault()}>
+            <DialogHeader>
+              <DialogTitle>{combatState.smite.options.critical?"Critical hit":"Hit"} · Divine Smite</DialogTitle>
+              <DialogDescription className="text-stone-300">
+                {combatState.enemies.find(e=>e.id===combatState.smite?.target)?.name}
+                {combatState.smite.options.critical?" · All damage dice double":""}
+                {combatState.battleEdition==="2024"?" · Uses your bonus action":""}
+              </DialogDescription>
+            </DialogHeader>
+            {combatState.smite.choices.map(({tier,dice})=>
+              <Button key={tier} disabled={turnBusy} onClick={()=>void playerAction({kind:"smite",tier})}>
+                {tier?"Level "+tier+" slot":"Once per long rest"} · +{dice} radiant
+              </Button>)}
+            <Button variant="ghost" disabled={turnBusy} onClick={()=>void playerAction({kind:"smite",tier:null})}>Roll without Smite</Button>
+          </DialogContent>
+        </Dialog>}
         {step&&combatState&&isPlayerTurnGlobal&&<div className="fixed inset-0 z-[153] grid place-items-center bg-black/65">
           <div role="dialog" aria-label="Misty Step destination" className="bg-stone-950 text-stone-100 p-4 rounded-lg border border-sky-600 text-center">
             <h3 className="text-sky-200">Misty Step · {step.label}</h3>

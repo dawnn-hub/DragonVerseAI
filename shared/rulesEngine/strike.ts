@@ -43,7 +43,7 @@ export function meleeProfile(character:Character){
 export const attacksPerAction=attackCount;
 
 export function resolveStrike(character:Character,input:StrikeInput,liveDie:Die,usedSneak:boolean,opportunity=false,cover:0|2|5=0,
-  applyDamage?:(r:ReturnType<typeof createResolver>,parts:Part[],options:DamageOptions)=>{hp:number;temporaryHp:number},
+  applyDamage?:(r:ReturnType<typeof createResolver>,parts:Part[],options:DamageOptions,melee?:boolean)=>{hp:number;temporaryHp:number},
   vision?:{attackerSees:boolean;defenderSees:boolean;parry?:()=>void}):StrikeResult {
     const sheet=resolveCharacter(character);
   character=sheet.hero;
@@ -98,6 +98,8 @@ export function resolveStrike(character:Character,input:StrikeInput,liveDie:Die,
       const type=typedDamage(weaponDamage,getWeaponDamageType(weaponItem));
       const magic=!!(weaponItem?.magicBonus || (weaponItem as {magical?:boolean})?.magical);
       const parts:Part[]=[{name:weapon,dice:weaponDamage,type,magic}];
+      if(sheet.levels.paladin>=11&&!rangedAttack&&(weaponItem||rules.edition==="2024"))
+        parts.push({name:rules.edition==="2024"?"Radiant Strikes":"Improved Divine Smite",dice:"1d8",type:"radiant",magic:true});
       const adjacent=companionPositions.some(c=>companionHexDistance(c.position,enemy.position)<=1);
       if(sheet.sneakDice && !sneakUsed && hit.mode!=="low" &&
          (hit.mode==="high"||adjacent) && (isRanged||/finesse|rapier|dagger|shortsword|scimitar|whip/.test(tags))){
@@ -117,9 +119,11 @@ export function resolveStrike(character:Character,input:StrikeInput,liveDie:Die,
       const greatWeapon=sheet.style==="great weapon fighting"&&!rangedAttack&&
         /two.handed|greatsword|greataxe|maul|glaive|halberd|pike/.test(tags);
       const savage=hit.critical&&!rangedAttack&&weaponItem&&sheet.halfOrc&&input.edition==="2014"?1:0;
-      const options={critical:hit.critical,flat:mods.damage,greatWeapon,savage};
+      const brutal=hit.critical&&!rangedAttack&&weaponItem&&input.edition==="2014"?
+        [9,13,17].filter(level=>sheet.levels.barbarian>=level).length:0;
+      const options={critical:hit.critical,flat:mods.damage,greatWeapon,savage,brutal};
       if(applyDamage){
-        ({hp,temporaryHp}=applyDamage(rulesRoll,parts,options));
+        ({hp,temporaryHp}=applyDamage(rulesRoll,parts,options,!rangedAttack&&(!!weaponItem||rules.edition==="2024")));
       }else{
         const damage=rulesRoll.damage(parts,enemy,options);
         hp=Math.max(0,enemy.currentHp-damage.hpLoss);

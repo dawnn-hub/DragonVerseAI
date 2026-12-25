@@ -51,7 +51,7 @@ export type Attack={
   parry?:()=>void;attackerSees?:boolean;defenderSees?:boolean;
   mageBase?:number;cover?:0|2|5;criticalAt?:number;reaction?:"shield"|"uncanny_dodge";
 };
-export type DamageOptions={greatWeapon?:boolean;savage?:number;onDamage?:(type:string)=>void;critical?:boolean;half?:boolean;uncanny?:boolean;flat?:Modifier[]};
+export type DamageOptions={greatWeapon?:boolean;savage?:number;brutal?:number;onDamage?:(type:string)=>void;critical?:boolean;half?:boolean;uncanny?:boolean;flat?:Modifier[]};
 export function createResolver(die:Die, rules:Rules=defaults) {
   const events:Trace=[];
   function roll(name:string,sides:number,count=1,bonus=0,mode:"high"|"low"|"sum"="sum"){
@@ -163,8 +163,8 @@ export function createResolver(die:Die, rules:Rules=defaults) {
       const bonus=Number(parsed[3]??0)+(parsed[4]==="-"?-1:1)*Number(parsed[5]??0)+flat.reduce((n,m)=>n+m.value,0);
       const name=[p.name,...flat.map(m=>m.name+" "+signed(m.value))].join(" · ");
       if(parsed[2]){
-        const sides=+parsed[2],extra=i===0&&options.critical?options.savage??0:0;
-        const result=roll(name+(extra?" · Savage Attacks":""),sides,Number(parsed[1]||1)*(options.critical?2:1)+extra,bonus);
+        const sides=+parsed[2],extra=i===0&&options.critical?(options.savage??0)+(options.brutal??0):0;
+        const result=roll(name+(extra&&options.savage?" · Savage Attacks":"")+(extra&&options.brutal?" · Brutal Critical":""),sides,Number(parsed[1]||1)*(options.critical?2:1)+extra,bonus);
         packet.amount+=result.total;
         if(i===0&&options.greatWeapon){
           for(const face of result.faces)if(face<=2){

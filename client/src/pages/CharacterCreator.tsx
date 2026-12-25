@@ -1,7 +1,11 @@
-import {fightingStyles} from "@shared/rulesEngine/character";
+import type {Character as SavedHero} from "@shared/schema";
+import {calculateACWithBreakdown,getCharacterCombatStats,armorSpeedPenalty} from "@shared/combatStats";
+import {getSubclassById,getSubclassOptions} from "@shared/leveling";
+import {innAutomation,featChoices,featSlots} from "@shared/rulesEngine/coverage";
+import {attunementLimit,fightingStyles,resolveCharacter} from "@shared/rulesEngine/character";
 import { getAbilitiesForCharacter } from "@shared/data/classAbilityRegistry";
 import "./builder.css";
-import { abilities, ancestryScores, resolveBuild, startingHP, type Ability, type Scores } from "@shared/characterBuild";
+import { abilities, ancestryScores, resolveBuild, type Ability, type Scores } from "@shared/characterBuild";
 import { XP_FOR_LEVEL } from "@shared/leveling";
 import { useState, createContext, useContext, ReactNode, useEffect } from "react";
 import { useLocation } from "wouter";
@@ -66,6 +70,7 @@ interface CharacterDraft {
   selectedSubclass: { name: string; slug: string; desc: string } | null;
   subclassChoice: string;
   fightingStyle?: string;
+  feats?:string[];
   selectedWeapon: string;
   selectedArmor: string;
   selectedGear: string;
@@ -259,7 +264,7 @@ const SPELLCASTING_FOCI: Partial<InventoryItem>[] = [
 ];
 
 // Max attunement slots (normally 3, some features increase this)
-const MAX_ATTUNEMENT_SLOTS = 3;
+
 
 // Shield weight from PHB
 const SHIELD_WEIGHT = 6;
@@ -979,6 +984,14 @@ export default function CharacterCreator() {
   const pactCasterClasses = ['warlock'];
   const halfCasterClasses = ['paladin', 'ranger', 'artificer'];
   const classSlug = draft.dndClass?.slug.toLowerCase() || '';
+  const MAX_ATTUNEMENT_SLOTS=attunementLimit({class:classSlug,level:draft.level});
+  const archetypes=[...(draft.dndClass?.archetypes??[])];
+  for(const option of getSubclassOptions(classSlug)){
+    const existing=archetypes.find(a=>getSubclassById(classSlug,a.slug)?.id===option.id||a.name===option.name);
+    if(!existing)archetypes.push({name:option.name,slug:option.id,desc:option.description});
+    else if(!existing.desc||existing.desc.startsWith("You can record your own"))
+      archetypes[archetypes.indexOf(existing)]={...existing,desc:option.description};
+  }
   const isFullCaster = fullCasterClasses.includes(classSlug);
   const isPactCaster = pactCasterClasses.includes(classSlug);
   const isHalfCaster = halfCasterClasses.includes(classSlug);
@@ -1058,6 +1071,7 @@ export default function CharacterCreator() {
         next.selectedCantrips=[];
         next.selectedSpells=[];
       }
+      if(newClass||updates.level)next.feats=newClass?[]:next.feats?.slice(0,featSlots(next.dndClass?.slug??"",next.level));
       if(newClass||!fightingStyles(next.dndClass?.slug??"",next.level).includes(next.fightingStyle??""))next.fightingStyle=undefined;
       if(newClass) { next.subclassChoice=""; next.skills={}; }
       if(newBackground || newAncestry || newClass) next.selectedLanguages=[];
@@ -1303,40 +1317,6 @@ export default function CharacterCreator() {
     }));
   };
 
-  // Get effective stats after magic item modifiers
-  const getEffectiveStats = () => {
-    let stats = {...scores};
-    
-    // Apply stat modifiers from attuned items
-    draft.inventory
-      .filter(item => item.equipped && item.attuned && item.statModifiers)
-      .forEach(item => {
-        item.statModifiers?.forEach(mod => {
-          const statKey = mod.stat as keyof typeof stats;
-          if (statKey in stats) {
-            // "Set to X" type items (like Amulet of Health) - use the value directly if higher
-            stats[statKey] = Math.max(stats[statKey], mod.value);
-          }
-        });
-      });
-    
-    return stats;
-  };
-
-  // Get total AC bonus from magic items
-  const getMagicACBonus = () => {
-    return draft.inventory
-      .filter(item => item.equipped && (!item.requiresAttunement||item.attuned) && item.acBonus)
-      .reduce((total, item) => total + (item.acBonus || 0), 0);
-  };
-
-  // Get total save bonus from magic items
-  const getMagicSaveBonus = () => {
-    return draft.inventory
-      .filter(item => item.equipped && item.attuned && item.saveBonus)
-      .reduce((total, item) => total + (item.saveBonus || 0), 0);
-  };
-
   // Check if character has a spellcasting focus equipped
   const hasSpellcastingFocus = () => {
     return draft.inventory.some(item => item.isFocus && (item.equipped || item.category === 'gear'));
@@ -1370,24 +1350,6 @@ export default function CharacterCreator() {
     return { isProficient, type: armor.type };
   };
 
-  // Check heavy armor strength requirement - considers both selectedArmor and equipped inventory armor
-  const getArmorStrengthPenalty = () => {
-    // First check equipped armor from inventory, then fall back to selectedArmor
-    const equippedArmorItem = draft.equippedArmor 
-      ? draft.inventory.find(i => i.id === draft.equippedArmor)
-      : null;
-    const activeArmorName = equippedArmorItem?.name || draft.selectedArmor;
-    
-    const armor = findArmorByName(activeArmorName);
-    if (!armor || armor.strReq === 0) return 0;
-    
-    const effectiveStats = getEffectiveStats();
-    if (effectiveStats.str < armor.strReq) {
-      return 10; // Speed reduced by 10 ft
-    }
-    return 0;
-  };
-
   const getMod = (score: number) => {
     const mod = Math.floor((score - 10) / 2);
     return mod >= 0 ? `+${mod}` : `${mod}`;
@@ -1414,17 +1376,8 @@ export default function CharacterCreator() {
     const values=Object.fromEntries(order.map((a,i)=>[a,abilityMethod==="standard"?STANDARD_ARRAY[i]:8]));
     updateDraft({abilityMethod,...(abilityMethod==="manual"?{}:values)});
   };
-  const handleSave = () => {
-    if (!draft.name || !draft.race || !draft.dndClass) {
-      toast({ title: "Incomplete", description: "Please complete all required steps.", variant: "destructive" });
-      return;
-    }
-    // Check if dragonborn requires draconic ancestry
-    if (draft.race.slug === 'dragonborn' && !draft.draconicAncestry) {
-      toast({ title: "Incomplete", description: "Please select your Draconic Ancestry.", variant: "destructive" });
-      return;
-    }
-    
+  const split = (value?:string) => (value??"").split(",").map(v=>v.trim()).filter(v=>v && v.toLowerCase()!=="none");
+  function startingGear(saving=false){
     // Build starting inventory from selected equipment
     const startingInventory: Array<{
       id: string;
@@ -1444,7 +1397,7 @@ export default function CharacterCreator() {
       const weaponData = allWeapons.find(w => w.name === draft.selectedWeapon);
       if (weaponData) {
         const weaponItem = {
-          id: `weapon_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+          id: saving?generateItemId():"preview-weapon",
           name: weaponData.name,
           type: 'weapon',
           weight: weaponData.weight,
@@ -1463,12 +1416,13 @@ export default function CharacterCreator() {
       const armorData = ARMOR_OPTIONS.find(a => a.name === draft.selectedArmor);
       if (armorData) {
         const armorItem = {
-          id: `armor_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+          id: saving?generateItemId():"preview-armor",
           name: armorData.name,
           type: 'armor',
           weight: armorData.weight,
           quantity: 1,
           equipped: true,
+          baseAC:armorData.baseAC,armorType:armorData.type,strRequirement:armorData.strReq,
           description: `AC: ${armorData.ac}`,
         };
         startingInventory.push(armorItem);
@@ -1479,7 +1433,7 @@ export default function CharacterCreator() {
     // Add shield if selected
     if (draft.hasShield) {
       const shieldItem = {
-        id: `shield_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+        id: saving?generateItemId():"preview-shield",
         name: 'Shield',
         type: "shield",
         weight: SHIELD_WEIGHT,
@@ -1496,7 +1450,7 @@ export default function CharacterCreator() {
       const gearPack = GEAR_PACKS.find(g => g.name === draft.selectedGear);
       if (gearPack) {
         const gearItem = {
-          id: `gear_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+          id: saving?generateItemId():"preview-gear",
           name: gearPack.name,
           type: 'gear',
           weight: gearPack.weight,
@@ -1508,6 +1462,22 @@ export default function CharacterCreator() {
       }
     }
     
+    return {equipment,
+      inventory:[...startingInventory,...draft.inventory.map(item=>({...item,type:item.category,category:item.category==="magic"?"magic-item":item.category==="focus"?"gear":item.category}))],
+    };
+  }
+  const handleSave = () => {
+    if (!draft.name || !draft.race || !draft.dndClass) {
+      toast({ title: "Incomplete", description: "Please complete all required steps.", variant: "destructive" });
+      return;
+    }
+    // Check if dragonborn requires draconic ancestry
+    if (draft.race.slug === 'dragonborn' && !draft.draconicAncestry) {
+      toast({ title: "Incomplete", description: "Please select your Draconic Ancestry.", variant: "destructive" });
+      return;
+    }
+    
+    const {inventory,equipment}=startingGear(true);
     // Build character features array
     const features: Array<{
       id: string;
@@ -1733,6 +1703,10 @@ export default function CharacterCreator() {
           source:"class",level:ability.level,actionType:ability.actionType,isPassive:false,combatAction:true});
       }
     }
+    for(const name of draft.feats??[]){
+      const feat=featChoices.find(x=>x.name===name);
+      if(feat)features.push({name,id:"feat_"+name.toLowerCase().replaceAll(" ","_"),source:"feat",isPassive:true,description:feat.effect});
+    }
     // Add background feature
     if (draft.background && draft.background.feature) {
       features.push({
@@ -1782,7 +1756,6 @@ export default function CharacterCreator() {
     }
     
     const abilityBreakdown = {...sources,legacyImport:false,lastUpdated:new Date().toISOString()};
-    const split = (value?:string) => (value??"").split(",").map(v=>v.trim()).filter(v=>v && v.toLowerCase()!=="none");
     const tools = [...split(draft.dndClass.prof_tools),...split(draft.background?.tool_proficiencies)];
     const list = (value:string)=>value.trim()?[value.trim()]:[];
     const backgroundDetails = {
@@ -1794,7 +1767,7 @@ export default function CharacterCreator() {
     createCharacterMutation.mutate({
       name:draft.name.trim(), level:draft.level, experience:XP_FOR_LEVEL[draft.level],
       backgroundDetails,
-      classFeatures:{fightingStyle:draft.fightingStyle,selectedOptions:{specialization:draft.subclassChoice}},
+      classFeatures:{feats:draft.feats,fightingStyle:draft.fightingStyle,selectedOptions:{specialization:draft.subclassChoice}},
       proficiencies:{armor:split(draft.dndClass.prof_armor),weapons:split(draft.dndClass.prof_weapons),
         tools,languages:allLangs,savingThrows:split(draft.dndClass.prof_saving_throws).map(s=>s.slice(0,3).toLowerCase())},
       race: draft.race.slug,
@@ -1804,7 +1777,7 @@ export default function CharacterCreator() {
       subclass: draft.selectedSubclass?.slug || null,
       ...scores,
       userId: null,
-      inventory:[...startingInventory,...draft.inventory.map(item=>({...item,type:item.category,category:item.category==="magic"?"magic-item":item.category==="focus"?"gear":item.category}))],
+      inventory,
       equipment: equipment,
       coins: draft.coins,
       features: features.filter((f,index,list)=>list.findIndex(x=>x.source===f.source&&
@@ -1819,6 +1792,7 @@ export default function CharacterCreator() {
   const required = CLASS_SKILL_OPTIONS[classSlug]?.choose ?? 0;
   const remaining = required - trained.filter(s=>!backgroundIds.includes(s.id)).length;
   const problems = [
+    draft.attunedItems.length>MAX_ATTUNEMENT_SLOTS?"Remove excess attunements on the gear step":"",
     draft.name.trim().length<2 ? "Enter at least two characters" : "",
     !draft.race ? "Choose a race" : draft.race.slug==="dragonborn" && !draft.draconicAncestry ? "Choose dragon ancestry" : "",
     !draft.dndClass ? "Choose a class" : "",
@@ -2257,6 +2231,18 @@ export default function CharacterCreator() {
                                 {fightingStyles(classSlug,draft.level).map(style=><option key={style}>{style}</option>)}
                               </select>
                             </label>}
+                          {featSlots(classSlug,draft.level)>0&&<details className="bg-amber-50 px-4 py-2 text-sm text-amber-950">
+                            <summary className="cursor-pointer font-semibold">Optional feats · {draft.feats?.length??0} / {featSlots(classSlug,draft.level)}</summary>
+                            <p className="my-1">Each selection uses an ability improvement. Only the effects shown here are automated in the Inn.</p>
+                            {featChoices.map(({name,effect})=>{
+                              const selected=draft.feats??[],checked=selected.includes(name);
+                              return <label key={name} className="flex gap-2 py-1 items-start">
+                                <input type="checkbox" className="mt-1" checked={checked} disabled={!checked&&selected.length>=featSlots(classSlug,draft.level)}
+                                  onChange={()=>updateDraft({feats:checked?selected.filter(x=>x!==name):[...selected,name]})}/>
+                                <span><b>{name}</b> · {effect}</span>
+                              </label>;
+                            })}
+                          </details>}
                           {/* Class Header - Hero Style */}
                           <div className="bg-gradient-to-br from-amber-100 via-amber-50 to-orange-50 p-6 border-b border-amber-200">
                             <div className="flex gap-5">
@@ -2571,7 +2557,7 @@ export default function CharacterCreator() {
                             </Accordion>
 
                             {/* Subclasses Section - Polished */}
-                            {draft.dndClass.archetypes && draft.dndClass.archetypes.length > 0 && (
+                            {archetypes.length > 0 && (
                               <div className="space-y-3">
                                 <h3 className="text-sm font-bold text-amber-900 uppercase tracking-wide flex items-center gap-2">
                                   <div className="w-1.5 h-4 bg-amber-600 rounded-full"></div>
@@ -2579,7 +2565,7 @@ export default function CharacterCreator() {
                                 </h3>
                                 <p className="text-xs text-amber-700 italic">Choose your specialization (selected at the appropriate level)</p>
                                 <div className="grid grid-cols-2 gap-2">
-                                  {draft.dndClass.archetypes.map((arch) => (
+                                  {archetypes.map((arch) => (
                                     <div 
                                       key={arch.slug} 
                                       onClick={() => updateDraft({ selectedSubclass: arch, subclassChoice: "" })}
@@ -3527,14 +3513,15 @@ export default function CharacterCreator() {
           {/* Step 7: Review - Official D&D 5e Character Sheet with Dark Glass Styling */}
           {STEPS[step].id === 'review' && (() => {
 
-            // Calculate final ability scores with racial bonuses
-            const finalStr = draft.str + getRacialBonus('str');
-            const finalDex = draft.dex + getRacialBonus('dex');
-            const finalCon = draft.con + getRacialBonus('con');
-            const finalInt = draft.int + getRacialBonus('int');
-            const finalWis = draft.wis + getRacialBonus('wis');
-            const finalCha = draft.cha + getRacialBonus('cha');
-            
+            const sheet=resolveCharacter({...scores,...startingGear(),race:draft.race?.slug??"",subrace:draft.subrace,
+              class:draft.dndClass?.slug??"",subclass:draft.selectedSubclass?.slug,level:draft.level,
+              classFeatures:{feats:draft.feats,fightingStyle:draft.fightingStyle},
+              proficiencies:{armor:split(draft.dndClass?.prof_armor),weapons:split(draft.dndClass?.prof_weapons),
+                savingThrows:split(draft.dndClass?.prof_saving_throws).map(s=>s.slice(0,3).toLowerCase())},
+              backgroundDetails:{hpRolls:draft.hpRolls}} as unknown as SavedHero);
+            const preview=getCharacterCombatStats(sheet.hero);
+            const {str:finalStr,dex:finalDex,con:finalCon,int:finalInt,wis:finalWis,cha:finalCha}=sheet.hero;
+
             // Calculate modifiers from FINAL scores
             const strMod = Math.floor((finalStr - 10) / 2);
             const dexMod = Math.floor((finalDex - 10) / 2);
@@ -3553,63 +3540,16 @@ export default function CharacterCreator() {
             const level1HP = hitDieValue + conMod;
             
             // Calculate total HP for levels > 1 using stored rolls
-            const maxHP = startingHP(hitDieValue,characterLevel,conMod,draft.hpRolls);
+            const maxHP = preview.maxHp;
             
             // Hit Dice display (e.g., "5d10" for level 5 Fighter)
             const dieType = hitDieMatch ? `d${hitDieMatch[1]}` : 'd8';
             const hitDiceDisplay = `${characterLevel}${dieType}`;
             
-            // Calculate AC following PHB armor rules
-            // Light armor: base + full DEX
-            // Medium armor: base + DEX (max +2)
-            // Heavy armor: base only (no DEX)
-            const getBaseAC = () => {
-              const className = draft.dndClass?.name?.toLowerCase() || '';
-              
-              // Determine the active armor - check equipped inventory armor first, then fall back to selectedArmor
-              const equippedArmorItem = draft.equippedArmor 
-                ? draft.inventory.find(i => i.id === draft.equippedArmor)
-                : null;
-              const activeArmorName = equippedArmorItem?.name || draft.selectedArmor;
-              
-              // Use findArmorByName to properly match magic armor variants to their base type
-              const armor = findArmorByName(activeArmorName);
-              
-              // Unarmored Defense check (no armor worn, can use shield for Barbarian)
-              if (!armor || armor.type === 'none') {
-                // Barbarian: 10 + DEX + CON (can use shield)
-                if (className === 'barbarian') {
-                  return 10 + dexMod + conMod;
-                }
-                // Monk: 10 + DEX + WIS (no shield)
-                if (className === 'monk') {
-                  return 10 + dexMod + wisMod;
-                }
-                // Normal unarmored: 10 + DEX
-                return 10 + dexMod;
-              }
-              
-              // Calculate AC based on armor type using PHB rules
-              if (armor.type === 'light') {
-                return armor.baseAC + dexMod;
-              } else if (armor.type === 'medium') {
-                return armor.baseAC + Math.min(dexMod, 2);
-              } else if (armor.type === 'heavy') {
-                return armor.baseAC;
-              }
-              return 10 + dexMod;
-            };
-            const magicACBonus = getMagicACBonus();
-            // Check if shield is equipped from inventory or from hasShield toggle
-            const hasEquippedShield = draft.equippedShield !== null || draft.hasShield;
-            const totalAC = getBaseAC() + (hasEquippedShield ? 2 : 0) + magicACBonus;
-            
-            // Calculate speed with armor penalties
-            const baseSpeed = draft.race?.speed?.walk || 30;
-            const armorStrPenalty = getArmorStrengthPenalty();
-            const speed = Math.max(0, baseSpeed - armorStrPenalty);
-            const initiative = dexMod;
-            
+            const totalAC=preview.ac;
+            const armorStrPenalty=armorSpeedPenalty(sheet.hero);
+            const speed=preview.speed,baseSpeed=speed+armorStrPenalty;
+            const initiative=preview.initiative;
             const isPerceptionProficient = trained.some(s=>s.id==="perception");
             const passivePerception = 10 + wisMod + (isPerceptionProficient ? profBonus : 0);
             
@@ -3639,95 +3579,17 @@ export default function CharacterCreator() {
             ];
             
             // AC breakdown for display - follows PHB armor rules exactly
-            // This must match the getBaseAC() calculation used for totalAC
-            const getACBreakdown = () => {
-              const breakdown: { label: string; value: number; note?: string }[] = [];
-              let armorType: 'none' | 'light' | 'medium' | 'heavy' = 'none';
-              let calculatedTotal = 0;
-              const className = draft.dndClass?.name?.toLowerCase() || '';
-              
-              // Determine the active armor - check equipped inventory armor first, then fall back to selectedArmor
-              const equippedArmorItem = draft.equippedArmor 
-                ? draft.inventory.find(i => i.id === draft.equippedArmor)
-                : null;
-              const activeArmorName = equippedArmorItem?.name || draft.selectedArmor;
-              
-              // Use findArmorByName to properly match magic armor variants to their base type
-              const armor = findArmorByName(activeArmorName);
-              
-              if (!armor || armor.type === 'none') {
-                // Unarmored Defense for Barbarian and Monk
-                if (className === 'barbarian') {
-                  breakdown.push({ label: 'Unarmored Defense (Barbarian)', value: 10, note: '10 + DEX + CON' });
-                  breakdown.push({ label: 'DEX Modifier', value: dexMod });
-                  breakdown.push({ label: 'CON Modifier', value: conMod });
-                  calculatedTotal = 10 + dexMod + conMod;
-                } else if (className === 'monk') {
-                  breakdown.push({ label: 'Unarmored Defense (Monk)', value: 10, note: '10 + DEX + WIS' });
-                  breakdown.push({ label: 'DEX Modifier', value: dexMod });
-                  breakdown.push({ label: 'WIS Modifier', value: wisMod });
-                  calculatedTotal = 10 + dexMod + wisMod;
-                } else {
-                  breakdown.push({ label: 'Unarmored Base', value: 10 });
-                  breakdown.push({ label: 'DEX Modifier', value: dexMod });
-                  calculatedTotal = 10 + dexMod;
-                }
-              } else {
-                armorType = armor.type as 'light' | 'medium' | 'heavy';
-                let dexContribution = 0;
-                
-                // Display the actual armor name (which may be a magic variant) with type
-                const displayName = activeArmorName || armor.name;
-                breakdown.push({ label: `${displayName} (${armorType})`, value: armor.baseAC });
-                
-                // Calculate DEX contribution per PHB rules
-                if (armorType === 'light') {
-                  // Light armor: add full DEX modifier
-                  dexContribution = dexMod;
-                  breakdown.push({ label: 'DEX Modifier', value: dexContribution });
-                } else if (armorType === 'medium') {
-                  // Medium armor: DEX modifier capped at +2 (but can still be negative)
-                  dexContribution = Math.min(dexMod, 2);
-                  const note = dexMod > 2 ? `(your +${dexMod} capped to +2)` : '';
-                  breakdown.push({ label: 'DEX (max +2)', value: dexContribution, note });
-                } else if (armorType === 'heavy') {
-                  // Heavy armor: no DEX bonus or penalty
-                  dexContribution = 0;
-                  if (dexMod !== 0) {
-                    breakdown.push({ label: 'DEX Modifier', value: 0, note: `(your ${dexMod >= 0 ? '+' : ''}${dexMod} ignored)` });
-                  }
-                }
-                
-                calculatedTotal = armor.baseAC + dexContribution;
-              }
-              
-              // Check for shield from inventory or from hasShield toggle
-              const hasEquippedShield = draft.equippedShield !== null || draft.hasShield;
-              if (hasEquippedShield) {
-                const shieldItem = draft.equippedShield 
-                  ? draft.inventory.find(i => i.id === draft.equippedShield)
-                  : null;
-                const shieldLabel = shieldItem ? shieldItem.name : 'Shield';
-                breakdown.push({ label: shieldLabel, value: 2 });
-                calculatedTotal += 2;
-              }
-              
-              // Add magic item AC bonuses
-              const magicBonus = getMagicACBonus();
-              if (magicBonus > 0) {
-                const magicItems = draft.inventory.filter(item => item.equipped && (!item.requiresAttunement||item.attuned) && item.acBonus).map(i => i.name);
-                breakdown.push({ 
-                  label: 'Magic Items', 
-                  value: magicBonus, 
-                  note: magicItems.length > 0 ? `(${magicItems.join(', ')})` : undefined 
-                });
-                calculatedTotal += magicBonus;
-              }
-              
-              return { breakdown, armorType, calculatedTotal };
-            };
-            const { breakdown: acBreakdown, armorType: selectedArmorType, calculatedTotal: breakdownTotal } = getACBreakdown();
-            
+            const armor=calculateACWithBreakdown(sheet.hero);
+            const acBreakdown:{label:string;value:number;note?:string}[]=[
+              {label:armor.armorName??"Base defense",value:armor.base},
+              {label:"Dexterity",value:armor.dexBonus},
+              {label:"Shield",value:armor.shieldBonus+armor.shieldMagicBonus},
+              {label:"Armor enchantment",value:armor.armorMagicBonus},
+              {label:"Equipment and features",value:armor.otherBonuses}
+            ].filter(item=>item.value!==0);
+            const remainder=totalAC-acBreakdown.reduce((n,item)=>n+item.value,0);
+            if(remainder)acBreakdown.push({label:"Other defenses",value:remainder});
+
             // Parse racial senses (darkvision, etc.)
             const parseSenses = () => {
               const senses: { name: string; range?: string; desc: string }[] = [];
@@ -4001,7 +3863,7 @@ export default function CharacterCreator() {
                         </h3>
                         <div className="space-y-1">
                           {(() => {
-                            const magicSaveBonus = getMagicSaveBonus();
+                            const magicSaveBonus = sheet.stats.savingThrowBonus;
                             return [
                               { name: 'Strength', mod: strMod },
                               { name: 'Dexterity', mod: dexMod },
@@ -4011,7 +3873,7 @@ export default function CharacterCreator() {
                               { name: 'Charisma', mod: chaMod },
                             ].map((save) => {
                               const isProficient = savingThrows.toLowerCase().includes(save.name.toLowerCase().slice(0, 3));
-                              const total = save.mod + (isProficient ? profBonus : 0) + magicSaveBonus;
+                              const total=preview.savingThrows[save.name.slice(0,3).toLowerCase() as Ability];
                               return (
                                 <div key={save.name} className={`flex items-center gap-2 text-sm p-1.5 rounded ${isProficient ? 'bg-green-100' : ''}`}>
                                   <div className={`w-3 h-3 rounded-full border-2 ${isProficient ? 'bg-amber-600 border-amber-500' : 'border-amber-400'}`}></div>
@@ -4419,6 +4281,7 @@ export default function CharacterCreator() {
                                     <details key={ability.id} className="bg-blue-100 rounded p-2">
                                       <summary className="cursor-pointer text-blue-900">{ability.name} · Level {ability.level}</summary>
                                       <p className="mt-1">{ability.description}</p>
+                                      <p className="mt-1 text-xs text-blue-800">{innAutomation[ability.id]?"Inn · "+innAutomation[ability.id]:"Reference only · Inn automation unverified"}</p>
                                     </details>)}
                                   {/* Accumulated features from all levels */}
                                   {draft.dndClass.parsedTable && draft.dndClass.parsedTable.headers.length > 0 && characterLevel > 1 && (() => {
@@ -4545,31 +4408,16 @@ export default function CharacterCreator() {
                               <div>
                                 <div className="text-xs text-indigo-600 uppercase font-bold">Spell Save DC</div>
                                 <div className="text-lg font-bold text-indigo-900">
-                                  {(() => {
-                                    const ability = draft.dndClass?.spellcasting_ability?.toLowerCase() || '';
-                                    const abilityScore = ability.includes('int') ? finalInt :
-                                                        ability.includes('wis') ? finalWis :
-                                                        ability.includes('cha') ? finalCha : 10;
-                                    const mod = Math.floor((abilityScore - 10) / 2);
-                                    return 8 + profBonus + mod;
-                                  })()}
+                                  {preview.spellSaveDC}
                                 </div>
-                                <div className="text-xs text-indigo-500">8 + prof + mod</div>
+                                <div className="text-xs text-indigo-500">Includes equipment</div>
                               </div>
                               <div>
                                 <div className="text-xs text-indigo-600 uppercase font-bold">Spell Attack</div>
                                 <div className="text-lg font-bold text-indigo-900">
-                                  {(() => {
-                                    const ability = draft.dndClass?.spellcasting_ability?.toLowerCase() || '';
-                                    const abilityScore = ability.includes('int') ? finalInt :
-                                                        ability.includes('wis') ? finalWis :
-                                                        ability.includes('cha') ? finalCha : 10;
-                                    const mod = Math.floor((abilityScore - 10) / 2);
-                                    const bonus = profBonus + mod;
-                                    return bonus >= 0 ? `+${bonus}` : bonus;
-                                  })()}
+                                  {preview.spellAttackBonus>=0?"+":""}{preview.spellAttackBonus}
                                 </div>
-                                <div className="text-xs text-indigo-500">prof + mod</div>
+                                <div className="text-xs text-indigo-500">Includes equipment</div>
                               </div>
                             </div>
                             {isHalfCaster && classSlug !== 'artificer' && characterLevel < 2 && (
@@ -4787,7 +4635,7 @@ export default function CharacterCreator() {
                                     {(() => {
                                       const armor = ARMOR_OPTIONS.find(a => a.name === draft.selectedArmor);
                                       const profStatus = getArmorProficiencyStatus();
-                                      const strPenalty = getArmorStrengthPenalty();
+                                      const strPenalty = armorStrPenalty;
                                       return armor && (
                                         <div className="text-xs space-y-1">
                                           <div className="flex justify-between text-amber-700">
@@ -4869,16 +4717,9 @@ export default function CharacterCreator() {
                                     <div className="font-medium text-amber-900 text-sm">{draft.selectedWeapon}</div>
                                     {(() => {
                                       const weapon = [...SIMPLE_WEAPONS, ...MARTIAL_WEAPONS].find(w => w.name === draft.selectedWeapon);
-                                      const effectiveStats = getEffectiveStats();
-                                      const effStrMod = Math.floor((effectiveStats.str - 10) / 2);
-                                      const effDexMod = Math.floor((effectiveStats.dex - 10) / 2);
-                                      const isFinesse = weapon?.properties?.includes('Finesse');
-                                      const isRanged = weapon?.properties?.includes('Ammunition');
-                                      const attackMod = isRanged ? effDexMod : (isFinesse ? Math.max(effStrMod, effDexMod) : effStrMod);
-                                      const magicBonus = draft.inventory.find(i => i.equipped && i.category === 'weapon' && i.magicBonus)?.magicBonus || 0;
                                       return weapon && (
                                         <div className="text-xs text-amber-700">
-                                          <span className="text-green-700 font-bold">+{attackMod + profBonus + magicBonus}</span> | {weapon.damage}{magicBonus > 0 ? ` +${magicBonus}` : ''} | {weapon.weight} lbs
+                                          <span className="text-green-700 font-bold">{preview.attackBonus>=0?"+":""}{preview.attackBonus}</span> | {preview.damageDice} {preview.damageBonus>=0?"+":""}{preview.damageBonus} | {weapon.weight} lbs
                                         </div>
                                       );
                                     })()}
@@ -5175,21 +5016,12 @@ export default function CharacterCreator() {
                           <div>Damage/Type</div>
                           <div>Properties</div>
                         </div>
-                        {draft.selectedWeapon ? (() => {
-                          const weapon = [...SIMPLE_WEAPONS, ...MARTIAL_WEAPONS].find(w => w.name === draft.selectedWeapon);
-                          const isFinesse = weapon?.properties?.includes('Finesse');
-                          const attackMod = isFinesse ? Math.max(strMod, dexMod) : strMod;
-                          return (
-                            <div className="grid grid-cols-4 gap-2 text-sm bg-amber-100 p-2 rounded border border-amber-300">
-                              <div className="text-amber-900 font-medium">{draft.selectedWeapon}</div>
-                              <div className="text-center text-green-700 font-bold">+{attackMod + profBonus}</div>
-                              <div className="text-amber-800">{weapon?.damage}</div>
-                              <div className="text-amber-600 text-xs">{weapon?.properties || '—'}</div>
-                            </div>
-                          );
-                        })() : (
-                          <div className="text-amber-600 text-sm italic text-center py-4">No attacks configured</div>
-                        )}
+                        <div className="grid grid-cols-4 gap-2 text-sm bg-amber-100 p-2 rounded border border-amber-300">
+                          <div className="text-amber-900 font-medium">{sheet.weapon?.name??"Unarmed strike"}</div>
+                          <div className="text-center text-green-700 font-bold">{preview.attackBonus>=0?"+":""}{preview.attackBonus}</div>
+                          <div className="text-amber-800">{preview.damageDice} {preview.damageBonus>=0?"+":""}{preview.damageBonus}</div>
+                          <div className="text-amber-600 text-xs">{sheet.weapon?.properties||"—"}</div>
+                        </div>
                       </CardContent>
                     </Card>
                     

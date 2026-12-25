@@ -571,6 +571,14 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     if(f.raging){f.rageTurns=Math.max(0,(f.rageTurns??1)-1);f.raging=!!f.rageTurns&&!!f.hp;}
     const focus=f.focus&&SPELL_TO_BUFF_MAP[f.focus.spellName.toLowerCase()];
     if(focus&&![...f.conditions,...[...f.enemies,...f.party].flatMap(x=>x.conditions)].some(x=>x.id===focus))delete f.focus;
+    if(b.rules.edition==="2014"&&f.hp>0&&2*f.hp<=b.maxHp){
+      const sheet=resolveCharacter(hero);
+      if(sheet.champion&&sheet.levels.fighter>=18){
+        const gain=Math.min(b.maxHp-f.hp,5+getAbilityMod(hero.con));
+        f.hp+=gain;
+        effect(r,"Survivor · recovered "+gain+" HP");
+      }
+    }
     if(!f.hp&&deathSave(b,"player",r))f.hp=1;
     if(f.hp&&stand(f.conditions,hero.name,r))b.movement=Math.floor(currentSpeed(b)/2);
     if(defeated(b))b.phase="lost";

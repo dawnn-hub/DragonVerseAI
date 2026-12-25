@@ -45,7 +45,10 @@ export function registerBattles(app:Express,auth:RequestHandler){
         const result=advanceBattle(row.state,row.terrain,hero,cmd.command,die);
         if(cmd.command.kind==="drink"){
           await tx.update(characters).set({inventory:hero.inventory}).where(eq(characters.id,characterId));
-        }else if(cmd.command.kind==="cast"||cmd.command.kind==="step"&&!cmd.command.item||cmd.command.kind==="react"&&cmd.command.choice==="shield"){
+        }else if(cmd.command.kind==="cast"||
+          cmd.command.kind==="step"&&!cmd.command.item||
+          cmd.command.kind==="smite"&&cmd.command.tier||
+          cmd.command.kind==="react"&&cmd.command.choice==="shield"){
           await tx.update(characters).set({spells:hero.spells}).where(eq(characters.id,characterId));
         }
         if(result.phase==="won")await settleVictory(tx,hero,row.state);
